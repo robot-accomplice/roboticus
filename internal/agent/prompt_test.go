@@ -69,7 +69,7 @@ func TestBuildSystemPrompt_FirmwarePrecedesAgentHeaderAndIdentity(t *testing.T) 
 	if identityIdx < 0 {
 		t.Fatal("system prompt missing identity section")
 	}
-	if !(firmwareIdx < headerIdx && headerIdx < identityIdx) {
+	if firmwareIdx >= headerIdx || headerIdx >= identityIdx {
 		t.Fatalf("system prompt order = firmware:%d header:%d identity:%d, want firmware before header before identity", firmwareIdx, headerIdx, identityIdx)
 	}
 }
