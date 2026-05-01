@@ -95,6 +95,20 @@ func TestDecideVerifierRetryAfterProgress_AllowsExecutionCriticalIssues(t *testi
 	}
 }
 
+func TestDecideVerifierRetryAfterProgress_AllowsSubgoalCoverageAfterPartialToolProgress(t *testing.T) {
+	progress := ExecutionProgress{SuccessfulToolResults: 1}
+	ctx := VerificationContext{PlannedAction: "execute_directly"}
+	result := VerificationResult{
+		Passed: false,
+		Issues: []VerificationIssue{{Code: "subgoal_coverage"}},
+	}
+
+	disposition := decideVerifierRetryAfterProgress(result, ctx, progress)
+	if !disposition.Allow {
+		t.Fatal("Allow = false, want true")
+	}
+}
+
 func TestDecideVerifierRetryAfterProgress_AllowsArtifactContentMismatchAfterProgress(t *testing.T) {
 	progress := ExecutionProgress{SuccessfulToolResults: 1, SuccessfulArtifactWrites: 1}
 	ctx := VerificationContext{PlannedAction: "execute_directly"}

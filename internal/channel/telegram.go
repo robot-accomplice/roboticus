@@ -245,21 +245,64 @@ func (t *TelegramAdapter) Send(ctx context.Context, msg OutboundMessage) error {
 	// Best-effort typing indicator.
 	t.sendChatAction(ctx, msg.RecipientID, "typing")
 
+	if raw, ok := rawOutboundContent(msg); ok {
+		for _, rawChunk := range chunkText(raw, 4096) {
+			formattedChunk := FormatFor("telegram").Format(rawChunk)
+			if err := t.sendMessage(ctx, msg.RecipientID, formattedChunk, rawChunk); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
 	chunks := chunkText(msg.Content, 4096)
 	for _, chunk := range chunks {
-		if err := t.sendMessage(ctx, msg.RecipientID, chunk); err != nil {
+		if err := t.sendMessage(ctx, msg.RecipientID, chunk, telegramUnescapeMarkdownV2(chunk)); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (t *TelegramAdapter) sendMessage(ctx context.Context, chatID, text string) error {
+func rawOutboundContent(msg OutboundMessage) (string, bool) {
+	if msg.Metadata == nil {
+		return "", false
+	}
+	raw, ok := msg.Metadata["raw_content"].(string)
+	if !ok || strings.TrimSpace(raw) == "" {
+		return "", false
+	}
+	return raw, true
+}
+
+func telegramUnescapeMarkdownV2(text string) string {
+	var b strings.Builder
+	b.Grow(len(text))
+	escaped := false
+	for _, r := range text {
+		if escaped {
+			b.WriteRune(r)
+			escaped = false
+			continue
+		}
+		if r == '\\' {
+			escaped = true
+			continue
+		}
+		b.WriteRune(r)
+	}
+	if escaped {
+		b.WriteRune('\\')
+	}
+	return b.String()
+}
+
+func (t *TelegramAdapter) sendMessage(ctx context.Context, chatID, text, plainFallback string) error {
 	// Try MarkdownV2 first.
 	err := t.postMessage(ctx, chatID, text, "MarkdownV2")
 	if err != nil {
 		// Fallback to plain text.
-		return t.postMessage(ctx, chatID, text, "")
+		return t.postMessage(ctx, chatID, plainFallback, "")
 	}
 	return nil
 }

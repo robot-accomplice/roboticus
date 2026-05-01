@@ -125,6 +125,7 @@ func decideVerifierRetryAfterProgress(result VerificationResult, ctx Verificatio
 func verifierRetryRemainsBlockingAfterProgress(code string) bool {
 	switch code {
 	case "unsupported_subgoal",
+		"subgoal_coverage",
 		"missing_action_plan",
 		"abandoned_unresolved_question",
 		"stopping_criteria_unmet",

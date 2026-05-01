@@ -953,6 +953,37 @@ func TestTelegramSendMessage_FallbackToPlain(t *testing.T) {
 	}
 }
 
+func TestTelegramSendMessage_FallbackToPlainUsesRawContent(t *testing.T) {
+	mock := &telegramMockHTTP{
+		responses: []mockResponse{
+			{200, `{"ok":true}`},
+			{400, `{"ok":false}`},
+			{200, `{"ok":true}`},
+		},
+	}
+	a := NewTelegramAdapterWithHTTP(TelegramConfig{Token: "tok"}, mock)
+	err := a.Send(context.Background(), OutboundMessage{
+		Content:     `Architecture \(draft\) \- compare \{code\}`,
+		RecipientID: "123",
+		Metadata: map[string]any{
+			"raw_content": "Architecture (draft) - compare {code}",
+		},
+	})
+	if err != nil {
+		t.Fatalf("send with fallback should succeed: %v", err)
+	}
+	if len(mock.bodies) < 3 {
+		t.Fatalf("expected typing, formatted send, and plain fallback bodies, got %d", len(mock.bodies))
+	}
+	plainBody := mock.bodies[2]
+	if strings.Contains(plainBody, `\\(`) || strings.Contains(plainBody, `\\-`) || strings.Contains(plainBody, `\\{`) {
+		t.Fatalf("plain fallback leaked MarkdownV2 escapes: %s", plainBody)
+	}
+	if !strings.Contains(plainBody, "Architecture (draft) - compare {code}") {
+		t.Fatalf("plain fallback did not use raw content: %s", plainBody)
+	}
+}
+
 func TestTelegramRecv_RateLimited429(t *testing.T) {
 	mock := &telegramMockHTTP{
 		responses: []mockResponse{{429, `{"ok":false}`}},

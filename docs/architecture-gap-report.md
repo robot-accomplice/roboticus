@@ -2463,6 +2463,16 @@ The corrected ownership rule is:
   expected fitness than the prior model, the notice must mark expected
   degradation; otherwise it should report only the switch. This is turn
   metadata/UI notification, not generated answer prose.
+- Channel formatting must preserve raw operator-facing content until the
+  adapter has completed delivery. Platform-specific rendering such as Telegram
+  MarkdownV2 is a delivery encoding, not the canonical assistant answer. If a
+  platform render path falls back to plain text, it must fall back to the raw
+  model/tool-grounded answer rather than exposing escaped transport syntax.
+- Verifier retry suppression after "substantive progress" is valid only when
+  the remaining verifier finding is genuinely narrative-only. A multi-part task
+  with uncovered requested subgoals is still execution-incomplete even if one
+  tool call succeeded; the system must continue, retry, or fail with concrete
+  blocking evidence instead of shipping a partial raw document synthesis.
 
 This is not a Telegram-specific fix. It closes a systemic gap where an
 optimization layer could outrank operator intent and runtime capability truth.
