@@ -147,6 +147,39 @@ func TestExerciseModels_FiltersToExactPromptRow(t *testing.T) {
 	}
 }
 
+func TestExerciseModels_FiltersToExactPromptRows(t *testing.T) {
+	var dispatched []string
+	req := ExerciseRequest{
+		Models:        []string{"m"},
+		PromptFilters: []string{"TOOL_USE:C0", "CODING:C0"},
+		Iterations:    1,
+		SendPrompt: func(ctx context.Context, model, content string, timeout time.Duration) (PromptDispatch, error) {
+			dispatched = append(dispatched, content)
+			return PromptDispatch{ResponseText: "4", LatencyMs: 1}, nil
+		},
+		SendWarmup:   func(context.Context, string, time.Duration) WarmupResult { return WarmupResult{LatencyMs: 1} },
+		IsLocal:      func(string) bool { return false },
+		ModelTimeout: func(string) time.Duration { return time.Second },
+	}
+
+	report, err := ExerciseModels(context.Background(), req)
+	if err != nil {
+		t.Fatalf("ExerciseModels: %v", err)
+	}
+	if len(dispatched) != 2 {
+		t.Fatalf("dispatched prompts = %d, want 2", len(dispatched))
+	}
+	if dispatched[0] != "What is 2 + 2?" {
+		t.Fatalf("first prompt = %q, want TOOL_USE:C0", dispatched[0])
+	}
+	if dispatched[1] != "In Go, what does `len(slice)` return when the slice is nil?" {
+		t.Fatalf("second prompt = %q, want CODING:C0", dispatched[1])
+	}
+	if got := report.Models[0].Pass + report.Models[0].Fail; got != 2 {
+		t.Fatalf("scored rows = %d, want 2", got)
+	}
+}
+
 func TestExerciseModels_WarmupSkipBypassesLocalWarmup(t *testing.T) {
 	warmups := 0
 	req := ExerciseRequest{

@@ -16,6 +16,7 @@ import (
 	"roboticus/internal/db"
 	"roboticus/internal/hostresources"
 	"roboticus/internal/llm"
+	"roboticus/internal/modelbench"
 	"roboticus/internal/modelstate"
 	"roboticus/internal/pipeline"
 )
@@ -267,9 +268,11 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 			writeError(w, http.StatusInternalServerError, "failed to start exercise run")
 			return
 		}
+		runStatus := "completed"
+		runNotes := ""
 		defer func() {
-			status := "completed"
-			notes := ""
+			status := runStatus
+			notes := runNotes
 			if r.Context().Err() != nil {
 				status = "canceled"
 				notes = r.Context().Err().Error()
@@ -305,6 +308,7 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 			promptCapacity = 1
 		}
 		promptResults := make([]promptResult, 0, promptCapacity*req.Iterations)
+		var persistErr error
 
 		onPrompt := func(o llm.PromptOutcome) {
 			pr := promptResult{
@@ -326,11 +330,14 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 			if store == nil {
 				return
 			}
+			if persistErr != nil {
+				return
+			}
 			errMsg := ""
 			if o.Err != nil {
 				errMsg = o.Err.Error()
 			}
-			_ = db.InsertExerciseResult(context.Background(), store, db.ExerciseResultRow{
+			if err := db.InsertExerciseResult(context.Background(), store, db.ExerciseResultRow{
 				ID:              db.NewID(),
 				RunID:           runID,
 				TurnID:          o.TurnID,
@@ -341,7 +348,7 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 				Content:         o.Content,
 				Quality:         o.Quality,
 				LatencyMs:       o.LatencyMs,
-				PhaseTimings:    marshalExercisePhaseTimings(o.PhaseTimings),
+				PhaseTimings:    modelbench.MarshalExercisePhaseTimings(o.PhaseTimings),
 				Passed:          o.Passed,
 				ResultClass:     string(o.OutcomeClass),
 				ErrorMsg:        errMsg,
@@ -349,7 +356,9 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 				ResourceEnd:     o.ResourceEnd,
 				ModelStateStart: o.ModelStateStart,
 				ModelStateEnd:   o.ModelStateEnd,
-			})
+			}); err != nil {
+				persistErr = err
+			}
 		}
 
 		report, err := llm.ExerciseModels(r.Context(), llm.ExerciseRequest{
@@ -357,8 +366,8 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 			IntentFilter: intentFilter,
 			PromptFilter: req.PromptRow,
 			Iterations:   req.Iterations,
-			SendPrompt:   pipelineExercisePromptSender(p, store, agentName),
-			SendWarmup:   pipelineExerciseWarmupSender(p, store, agentName),
+			SendPrompt:   modelbench.PipelinePromptSender(p, store, agentName),
+			SendWarmup:   modelbench.PipelineWarmupSender(p, store, agentName),
 			OnPrompt:     onPrompt,
 			SampleModelState: func(ctx context.Context, model string) *modelstate.Snapshot {
 				snapshot := modelstate.Sample(ctx, cfg, model)
@@ -377,6 +386,12 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 				status = http.StatusRequestTimeout
 			}
 			writeError(w, status, err.Error())
+			return
+		}
+		if persistErr != nil {
+			runStatus = "failed"
+			runNotes = persistErr.Error()
+			writeError(w, http.StatusInternalServerError, "failed to persist exercise result")
 			return
 		}
 		modelResult := report.Models[0]

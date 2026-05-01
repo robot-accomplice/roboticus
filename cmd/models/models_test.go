@@ -5,11 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"roboticus/cmd/internal/testhelp"
+	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
 	"strings"
@@ -117,6 +119,13 @@ func withModelsListConfig(t *testing.T, dbPath string) {
 	})
 }
 
+func testModelsConfig(primary string, fallbacks []string) core.Config {
+	cfg := core.DefaultConfig()
+	cfg.Models.Primary = primary
+	cfg.Models.Fallback = fallbacks
+	return cfg
+}
+
 func captureStdout(t *testing.T, fn func()) string {
 	t.Helper()
 	original := os.Stdout
@@ -155,25 +164,40 @@ func TestModelsDiagnosticsCmd_ServerError(t *testing.T) {
 }
 
 func TestResolveExerciseModelList_NewOnlyExercisesAllZeroRows(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != "/api/models/exercise/status" {
-			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+	store, err := db.Open(filepath.Join(t.TempDir(), "exercise.db"))
+	if err != nil {
+		t.Fatalf("open exercise db: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	if err := db.InsertBaselineRun(context.Background(), store, db.BaselineRunRow{
+		RunID:      "run-proven",
+		Initiator:  "test",
+		Status:     "completed",
+		ModelCount: 1,
+		Models:     []string{"ollama/proven"},
+		Iterations: 1,
+	}); err != nil {
+		t.Fatalf("InsertBaselineRun: %v", err)
+	}
+	for i, prompt := range llm.ExerciseMatrix {
+		if err := db.InsertExerciseResult(context.Background(), store, db.ExerciseResultRow{
+			ID:          fmt.Sprintf("row-proven-%d", i),
+			RunID:       "run-proven",
+			Model:       "ollama/proven",
+			IntentClass: prompt.Intent.String(),
+			Complexity:  prompt.Complexity.String(),
+			Prompt:      prompt.Prompt,
+			Content:     "4",
+			Quality:     0.86,
+			LatencyMs:   1200,
+			Passed:      true,
+			ResultClass: string(llm.ExerciseOutcomeCleanPass),
+		}); err != nil {
+			t.Fatalf("InsertExerciseResult: %v", err)
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"models": map[string]any{
-				"ollama/all-zero": 0,
-				"ollama/proven":   3,
-			},
-		})
-	}))
-	defer cleanup()
+	}
 
-	models, err := resolveExerciseModelList(map[string]any{
-		"models": map[string]any{
-			"primary":   "ollama/all-zero",
-			"fallbacks": []any{"ollama/proven"},
-		},
-	}, nil, true)
+	models, err := resolveExerciseModelList(context.Background(), testModelsConfig("ollama/all-zero", []string{"ollama/proven"}), store, nil, true)
 	if err != nil {
 		t.Fatalf("resolveExerciseModelList: %v", err)
 	}
@@ -182,7 +206,67 @@ func TestResolveExerciseModelList_NewOnlyExercisesAllZeroRows(t *testing.T) {
 	}
 }
 
+func TestResolveExercisePlan_NewOnlyResumesMissingPromptRows(t *testing.T) {
+	store, err := db.Open(filepath.Join(t.TempDir(), "exercise.db"))
+	if err != nil {
+		t.Fatalf("open exercise db: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	if err := db.InsertBaselineRun(context.Background(), store, db.BaselineRunRow{
+		RunID:      "run-partial",
+		Initiator:  "test",
+		Status:     "canceled",
+		ModelCount: 1,
+		Models:     []string{"ollama/qwen32b-tq"},
+		Iterations: 1,
+	}); err != nil {
+		t.Fatalf("InsertBaselineRun: %v", err)
+	}
+	completedRows := []llm.ExercisePrompt{llm.ExerciseMatrix[0], llm.ExerciseMatrix[1]}
+	for i, prompt := range completedRows {
+		if err := db.InsertExerciseResult(context.Background(), store, db.ExerciseResultRow{
+			ID:          fmt.Sprintf("row-partial-%d", i),
+			RunID:       "run-partial",
+			Model:       "ollama/qwen32b-tq",
+			IntentClass: prompt.Intent.String(),
+			Complexity:  prompt.Complexity.String(),
+			Prompt:      prompt.Prompt,
+			Content:     "ok",
+			Quality:     0.83,
+			LatencyMs:   1200,
+			Passed:      true,
+			ResultClass: string(llm.ExerciseOutcomeCleanPass),
+		}); err != nil {
+			t.Fatalf("InsertExerciseResult: %v", err)
+		}
+	}
+
+	plans, err := resolveExercisePlan(context.Background(), testModelsConfig("ollama/qwen32b-tq", nil), store, nil, true, nil, "")
+	if err != nil {
+		t.Fatalf("resolveExercisePlan: %v", err)
+	}
+	if len(plans) != 1 {
+		t.Fatalf("plans = %#v, want one partial model plan", plans)
+	}
+	if plans[0].Model != "ollama/qwen32b-tq" {
+		t.Fatalf("model = %q", plans[0].Model)
+	}
+	if got, want := len(plans[0].PromptFilters), len(llm.ExerciseMatrix)-2; got != want {
+		t.Fatalf("remaining rows = %d, want %d", got, want)
+	}
+	for _, selector := range plans[0].PromptFilters {
+		if selector == "EXECUTION:C0" || selector == "DELEGATION:C0" {
+			t.Fatalf("completed selector %s should not be resumed", selector)
+		}
+	}
+}
+
 func TestCliPromptSender_SetsNoEscalate(t *testing.T) {
+	store, err := db.Open(filepath.Join(t.TempDir(), "exercise.db"))
+	if err != nil {
+		t.Fatalf("open exercise db: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
 	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/agent/message" {
 			t.Fatalf("path = %q, want /api/agent/message", r.URL.Path)
@@ -204,7 +288,7 @@ func TestCliPromptSender_SetsNoEscalate(t *testing.T) {
 	}))
 	defer cleanup()
 
-	dispatch, err := cliPromptSender(context.Background(), "ollama/gemma3:12b", "test prompt", 5*time.Second)
+	dispatch, err := cliPromptSender(store)(context.Background(), "ollama/gemma3:12b", "test prompt", 5*time.Second)
 	if err != nil {
 		t.Fatalf("cliPromptSender: %v", err)
 	}
@@ -291,63 +375,21 @@ func TestPrintModelComparisonRows_ExplainsIntentClasses(t *testing.T) {
 }
 
 func TestExerciseRunLifecycleHelpers(t *testing.T) {
-	var (
-		sawStart    bool
-		sawResult   bool
-		sawComplete bool
-	)
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodPost && r.URL.Path == "/api/models/exercise/runs":
-			sawStart = true
-			var body map[string]any
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				t.Fatalf("decode start body: %v", err)
-			}
-			if body["initiator"] != "cli" {
-				t.Fatalf("initiator = %#v, want cli", body["initiator"])
-			}
-			if body["notes"] != "intent filter: TOOL_USE prompt filter: TOOL_USE:C2 warmup: skip" {
-				t.Fatalf("notes = %#v, want combined filter/warmup note", body["notes"])
-			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"run_id": "run-123"})
-		case r.Method == http.MethodPost && r.URL.Path == "/api/models/exercise/runs/run-123/results":
-			sawResult = true
-			var body map[string]any
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				t.Fatalf("decode result body: %v", err)
-			}
-			if body["model"] != "ollama/gemma4" {
-				t.Fatalf("model = %#v, want ollama/gemma4", body["model"])
-			}
-			if body["result_class"] != "clean_pass" {
-				t.Fatalf("result_class = %#v, want clean_pass", body["result_class"])
-			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
-		case r.Method == http.MethodPost && r.URL.Path == "/api/models/exercise/runs/run-123/complete":
-			sawComplete = true
-			var body map[string]any
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				t.Fatalf("decode complete body: %v", err)
-			}
-			if body["status"] != "completed" {
-				t.Fatalf("status = %#v, want completed", body["status"])
-			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
-		default:
-			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
-		}
-	}))
-	defer cleanup()
+	store, err := db.Open(filepath.Join(t.TempDir(), "exercise.db"))
+	if err != nil {
+		t.Fatalf("open exercise db: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	cfg := testModelsConfig("ollama/gemma4", nil)
 
-	runID, err := startExerciseRun([]string{"ollama/gemma4"}, 1, map[string]any{"llm": map[string]any{"primary": "ollama/gemma4"}}, "TOOL_USE", "TOOL_USE:C2", "skip")
+	runID, err := startExerciseRun(context.Background(), store, cfg, []string{"ollama/gemma4"}, 1, exerciseConfigMap(cfg), "TOOL_USE", "TOOL_USE:C2", "skip")
 	if err != nil {
 		t.Fatalf("startExerciseRun: %v", err)
 	}
-	if runID != "run-123" {
-		t.Fatalf("runID = %q, want run-123", runID)
+	if runID == "" {
+		t.Fatal("runID should be generated")
 	}
-	err = appendExerciseRunResult("run-123", llm.PromptOutcome{
+	err = appendExerciseRunResult(context.Background(), store, runID, llm.PromptOutcome{
 		Model: "ollama/gemma4",
 		Prompt: llm.ExercisePrompt{
 			Prompt:     "Say hello.",
@@ -363,33 +405,43 @@ func TestExerciseRunLifecycleHelpers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("appendExerciseRunResult: %v", err)
 	}
-	err = completeExerciseRun("run-123", "completed", "", []string{"ollama/gemma4"})
+	err = completeExerciseRun(context.Background(), store, cfg, runID, "completed", "", []string{"ollama/gemma4"})
 	if err != nil {
 		t.Fatalf("completeExerciseRun: %v", err)
 	}
-	if !sawStart || !sawResult || !sawComplete {
-		t.Fatalf("lifecycle missing: start=%v result=%v complete=%v", sawStart, sawResult, sawComplete)
+	runs := db.ListBaselineRuns(context.Background(), store, 1)
+	if len(runs) != 1 {
+		t.Fatalf("baseline runs = %d, want 1", len(runs))
+	}
+	if runs[0].Initiator != "cli" {
+		t.Fatalf("initiator = %q, want cli", runs[0].Initiator)
+	}
+	if runs[0].Notes != "intent filter: TOOL_USE prompt filter: TOOL_USE:C2 warmup: skip" {
+		t.Fatalf("notes = %q, want combined filter/warmup note", runs[0].Notes)
+	}
+	entries := db.ExerciseScorecard(context.Background(), store)
+	if len(entries) != 1 || entries[0].Model != "ollama/gemma4" {
+		t.Fatalf("scorecard entries = %#v, want persisted ollama/gemma4 result", entries)
 	}
 }
 
 func TestStartExerciseRun_OmitsNotesWithoutIntentFilter(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/api/models/exercise/runs" {
-			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
-		}
-		var body map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Fatalf("decode start body: %v", err)
-		}
-		if _, ok := body["notes"]; ok {
-			t.Fatalf("notes should be omitted when no intent filter is set")
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"run_id": "run-123"})
-	}))
-	defer cleanup()
+	store, err := db.Open(filepath.Join(t.TempDir(), "exercise.db"))
+	if err != nil {
+		t.Fatalf("open exercise db: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	cfg := testModelsConfig("ollama/gemma4", nil)
 
-	if _, err := startExerciseRun([]string{"ollama/gemma4"}, 1, map[string]any{}, "", "", ""); err != nil {
+	if _, err := startExerciseRun(context.Background(), store, cfg, []string{"ollama/gemma4"}, 1, exerciseConfigMap(cfg), "", "", ""); err != nil {
 		t.Fatalf("startExerciseRun: %v", err)
+	}
+	runs := db.ListBaselineRuns(context.Background(), store, 1)
+	if len(runs) != 1 {
+		t.Fatalf("baseline runs = %d, want 1", len(runs))
+	}
+	if runs[0].Notes != "" {
+		t.Fatalf("notes = %q, want empty", runs[0].Notes)
 	}
 }
 
@@ -419,45 +471,6 @@ func TestFormatExercisePreviewSingleLineSafe(t *testing.T) {
 }
 
 func TestBuildComparisonRows_MergesHistoricalScorecardEntriesWithFreshResults(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != "/api/models/exercise/scorecard" {
-			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"entries": []any{
-				map[string]any{
-					"model":          "moonshot/kimi-k2.6",
-					"intent_class":   "CONVERSATION",
-					"avg_quality":    0.72,
-					"avg_latency_ms": 20000,
-					"count":          5,
-				},
-				map[string]any{
-					"model":          "moonshot/kimi-k2.6",
-					"intent_class":   "CODING",
-					"avg_quality":    0.65,
-					"avg_latency_ms": 30000,
-					"count":          5,
-				},
-				map[string]any{
-					"model":          "anthropic/claude-opus-4.1",
-					"intent_class":   "CONVERSATION",
-					"avg_quality":    0.91,
-					"avg_latency_ms": 12000,
-					"count":          5,
-				},
-				map[string]any{
-					"model":          "anthropic/claude-opus-4.1",
-					"intent_class":   "CODING",
-					"avg_quality":    0.89,
-					"avg_latency_ms": 8000,
-					"count":          5,
-				},
-			},
-		})
-	}))
-	defer cleanup()
-
 	report := llm.ExerciseReport{
 		Models: []llm.ModelExerciseResult{
 			{
@@ -472,7 +485,12 @@ func TestBuildComparisonRows_MergesHistoricalScorecardEntriesWithFreshResults(t 
 		},
 	}
 
-	rows := buildComparisonRows(report, nil)
+	rows := buildComparisonRows(report, []db.ExerciseScorecardEntry{
+		{Model: "moonshot/kimi-k2.6", IntentClass: "CONVERSATION", AvgQuality: 0.72, AvgLatencyMs: 20000, Count: 5},
+		{Model: "moonshot/kimi-k2.6", IntentClass: "CODING", AvgQuality: 0.65, AvgLatencyMs: 30000, Count: 5},
+		{Model: "anthropic/claude-opus-4.1", IntentClass: "CONVERSATION", AvgQuality: 0.91, AvgLatencyMs: 12000, Count: 5},
+		{Model: "anthropic/claude-opus-4.1", IntentClass: "CODING", AvgQuality: 0.89, AvgLatencyMs: 8000, Count: 5},
+	})
 	if len(rows) != 2 {
 		t.Fatalf("comparison rows = %d, want 2", len(rows))
 	}
@@ -529,25 +547,9 @@ func TestBuildComparisonRows_MergesHistoricalScorecardEntriesWithFreshResults(t 
 }
 
 func TestBuildComparisonRows_AggregateQualityCountsMissingCanonicalIntentSlicesAsZero(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != "/api/models/exercise/scorecard" {
-			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"entries": []any{
-				map[string]any{
-					"model":          "ollama/qwen2.5-coder:14b",
-					"intent_class":   "TOOL_USE",
-					"avg_quality":    0.86,
-					"avg_latency_ms": 52000,
-					"count":          5,
-				},
-			},
-		})
-	}))
-	defer cleanup()
-
-	rows := buildComparisonRows(llm.ExerciseReport{}, nil)
+	rows := buildComparisonRows(llm.ExerciseReport{}, []db.ExerciseScorecardEntry{
+		{Model: "ollama/qwen2.5-coder:14b", IntentClass: "TOOL_USE", AvgQuality: 0.86, AvgLatencyMs: 52000, Count: 5},
+	})
 	if len(rows) != 1 {
 		t.Fatalf("comparison rows = %d, want 1", len(rows))
 	}
@@ -562,24 +564,6 @@ func TestBuildComparisonRows_AggregateQualityCountsMissingCanonicalIntentSlicesA
 }
 
 func TestBuildComparisonRows_DoesNotOverwriteHistoricalEvidenceWithValidityOnlyFreshRun(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != "/api/models/exercise/scorecard" {
-			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"entries": []any{
-				map[string]any{
-					"model":          "ollama/phi4-mini:latest",
-					"intent_class":   "TOOL_USE",
-					"avg_quality":    0.83,
-					"avg_latency_ms": 1200,
-					"count":          5,
-				},
-			},
-		})
-	}))
-	defer cleanup()
-
 	report := llm.ExerciseReport{
 		Models: []llm.ModelExerciseResult{
 			{
@@ -592,7 +576,9 @@ func TestBuildComparisonRows_DoesNotOverwriteHistoricalEvidenceWithValidityOnlyF
 		},
 	}
 
-	rows := buildComparisonRows(report, nil)
+	rows := buildComparisonRows(report, []db.ExerciseScorecardEntry{
+		{Model: "ollama/phi4-mini:latest", IntentClass: "TOOL_USE", AvgQuality: 0.83, AvgLatencyMs: 1200, Count: 5},
+	})
 	if len(rows) != 1 {
 		t.Fatalf("comparison rows = %d, want 1", len(rows))
 	}
@@ -615,14 +601,6 @@ func TestBuildComparisonRows_DoesNotOverwriteHistoricalEvidenceWithValidityOnlyF
 }
 
 func TestBuildComparisonRows_FreshValidityOnlyRunDoesNotCreateEvidenceCoverage(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != "/api/models/exercise/scorecard" {
-			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"entries": []any{}})
-	}))
-	defer cleanup()
-
 	report := llm.ExerciseReport{
 		Models: []llm.ModelExerciseResult{
 			{

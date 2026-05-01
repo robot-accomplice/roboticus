@@ -234,6 +234,50 @@ func ExerciseEvidenceCountByModel(ctx context.Context, store *Store) map[string]
 	return counts
 }
 
+// ExerciseCoveredPromptRow identifies one usable benchmark row that can count
+// toward resumable prompt-row coverage.
+type ExerciseCoveredPromptRow struct {
+	Model       string
+	IntentClass string
+	Complexity  string
+	Prompt      string
+}
+
+// ExerciseCoveredPromptRows returns usable prompt-level benchmark evidence.
+// Validity-only provider/runtime failures and all-zero placeholder rows are not
+// coverage; they remain RCA evidence but must not suppress resumed baselines.
+func ExerciseCoveredPromptRows(ctx context.Context, store *Store) []ExerciseCoveredPromptRow {
+	rows, err := store.QueryContext(ctx,
+		`SELECT model, intent_class, complexity, prompt
+		   FROM exercise_results
+		  WHERE NOT (
+		    COALESCE(result_class, '') IN ('transport_error', 'provider_timeout', 'provider_unreachable', 'model_unavailable', 'invalid_request', 'provider_server_error', 'runner_failure', 'validity_ambiguous')
+		    OR (COALESCE(result_class, '') = '' AND TRIM(COALESCE(error_msg, '')) <> '')
+		    OR (
+		      COALESCE(result_class, '') = ''
+		      AND TRIM(COALESCE(error_msg, '')) = ''
+		      AND TRIM(COALESCE(content, '')) = ''
+		      AND COALESCE(passed, 0) = 0
+		      AND COALESCE(quality, 0) = 0
+		    )
+		  )
+		  ORDER BY model, intent_class, complexity, rowid`)
+	if err != nil {
+		log.Warn().Err(err).Msg("exercise: covered prompt-row query failed")
+		return nil
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []ExerciseCoveredPromptRow
+	for rows.Next() {
+		var row ExerciseCoveredPromptRow
+		if err := rows.Scan(&row.Model, &row.IntentClass, &row.Complexity, &row.Prompt); err == nil {
+			out = append(out, row)
+		}
+	}
+	return out
+}
+
 // ExerciseScorecardEntry holds per-model per-intent average quality.
 type ExerciseScorecardEntry struct {
 	Model        string  `json:"model"`

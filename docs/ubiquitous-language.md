@@ -25,9 +25,9 @@ create compatibility churn. New prose should still use the terms below.
 
 | Term | Meaning | Avoid Using As |
 | --- | --- | --- |
-| **API Surface** | `/api/**` routes intended for externally addressable clients and independently permissioned access. | Do not use as the dashboard's private state bus. |
+| **API Surface** | `/api/**` routes intended for externally addressable clients and independently permissioned access. Treat as an insecure integration surface unless explicit route authentication and authorization prove otherwise. | Do not use as an intra-application bus for dashboard, TUI, mechanic, benchmark, upgrade, or local CLI flows when an in-process producer/service can be called instead. |
 | **Dashboard Webchannel** | Dashboard-private websocket/topic delivery for UI state snapshots and UI events. | Do not expose as an external API contract. |
-| **Producer / Composition Seam** | Shared code that builds domain truth consumed by both APIs and webchannels. | Do not duplicate business logic separately in API routes and dashboard code. |
+| **Producer / Composition Seam** | Shared code that builds domain truth consumed by APIs, webchannels, CLI, TUI, and other local connectors without requiring HTTP loopback. | Do not duplicate business logic separately in API routes and dashboard code. |
 | **Channel Adapter** | A connector for a specific external channel such as Telegram or WhatsApp. | Do not let channel adapters own capability truth. |
 | **SSE Stream** | Server-sent event transport for streaming responses. | Do not use as a separate pipeline. |
 | **Websocket Topic** | Named dashboard/webchannel topic carrying state updates. | Do not make topics reconstruct state from unrelated API payloads. |

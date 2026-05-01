@@ -151,6 +151,11 @@ type ExerciseRequest struct {
 	// row in the form INTENT:Cn, for RCA-grade scope diagnosis.
 	PromptFilter string
 
+	// PromptFilters optionally narrows the canonical ExerciseMatrix to multiple
+	// exact INTENT:Cn rows. This is used for resumable baselines where completed
+	// rows should be skipped without skipping the whole model.
+	PromptFilters []string
+
 	// Iterations is the number of passes each model makes through
 	// ExerciseMatrix. Values < 1 are coerced to 1.
 	Iterations int
@@ -280,6 +285,12 @@ func ExerciseModels(ctx context.Context, req ExerciseRequest) (ExerciseReport, e
 	}
 	if strings.TrimSpace(req.PromptFilter) != "" {
 		filtered, err := filterExerciseMatrixRow(prompts, req.PromptFilter)
+		if err != nil {
+			return ExerciseReport{}, err
+		}
+		prompts = filtered
+	} else if len(req.PromptFilters) > 0 {
+		filtered, err := filterExerciseMatrixRows(prompts, req.PromptFilters)
 		if err != nil {
 			return ExerciseReport{}, err
 		}
@@ -610,6 +621,31 @@ func filterExerciseMatrixRow(prompts []ExercisePrompt, selector string) ([]Exerc
 		}
 	}
 	return nil, fmt.Errorf("ExerciseModels: no prompt matched row selector %s", strings.ToUpper(strings.TrimSpace(selector)))
+}
+
+func filterExerciseMatrixRows(prompts []ExercisePrompt, selectors []string) ([]ExercisePrompt, error) {
+	wanted := make(map[string]struct{}, len(selectors))
+	for _, selector := range selectors {
+		intent, complexity, err := ParseExerciseRowSelector(selector)
+		if err != nil {
+			return nil, err
+		}
+		wanted[exerciseRowSelector(intent, complexity)] = struct{}{}
+	}
+	filtered := make([]ExercisePrompt, 0, len(wanted))
+	for _, prompt := range prompts {
+		if _, ok := wanted[exerciseRowSelector(prompt.Intent, prompt.Complexity)]; ok {
+			filtered = append(filtered, prompt)
+		}
+	}
+	if len(filtered) == 0 {
+		return nil, fmt.Errorf("ExerciseModels: no prompts matched row selectors %s", strings.Join(selectors, ", "))
+	}
+	return filtered, nil
+}
+
+func exerciseRowSelector(intent IntentClass, complexity ComplexityLevel) string {
+	return fmt.Sprintf("%s:C%d", intent.String(), complexity)
 }
 
 func appendPhaseLatencies(target map[string][]int64, timings *ExercisePhaseTimings) {

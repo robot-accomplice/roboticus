@@ -1,4 +1,4 @@
-package routes
+package modelbench
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 	"roboticus/internal/pipeline"
 )
 
-func marshalExercisePhaseTimings(t *llm.ExercisePhaseTimings) string {
+func MarshalExercisePhaseTimings(t *llm.ExercisePhaseTimings) string {
 	if t == nil {
 		return ""
 	}
@@ -24,7 +24,7 @@ func marshalExercisePhaseTimings(t *llm.ExercisePhaseTimings) string {
 	return string(b)
 }
 
-func exercisePhaseTimingsFromStore(ctx context.Context, store *db.Store, turnID string) *llm.ExercisePhaseTimings {
+func ExercisePhaseTimingsFromStore(ctx context.Context, store *db.Store, turnID string) *llm.ExercisePhaseTimings {
 	if store == nil || strings.TrimSpace(turnID) == "" {
 		return nil
 	}
@@ -99,7 +99,7 @@ func exercisePhaseTimingsFromStore(ctx context.Context, store *db.Store, turnID 
 	return timings
 }
 
-func pipelineExercisePromptSender(p pipeline.Runner, store *db.Store, agentName string) llm.ModelSender {
+func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string) llm.ModelSender {
 	return func(ctx context.Context, model, content string, timeout time.Duration) (llm.PromptDispatch, error) {
 		turnID := db.NewID()
 		callCtx, cancel := context.WithTimeout(ctx, llm.ExerciseTurnTimeout(timeout))
@@ -121,7 +121,7 @@ func pipelineExercisePromptSender(p pipeline.Runner, store *db.Store, agentName 
 			return llm.PromptDispatch{
 				LatencyMs:    latencyMs,
 				TurnID:       turnID,
-				PhaseTimings: exercisePhaseTimingsFromStore(ctx, store, turnID),
+				PhaseTimings: ExercisePhaseTimingsFromStore(ctx, store, turnID),
 			}, err
 		}
 		if outcome.TurnID != "" {
@@ -131,13 +131,13 @@ func pipelineExercisePromptSender(p pipeline.Runner, store *db.Store, agentName 
 			ResponseText: outcome.Content,
 			LatencyMs:    latencyMs,
 			TurnID:       turnID,
-			PhaseTimings: exercisePhaseTimingsFromStore(ctx, store, turnID),
+			PhaseTimings: ExercisePhaseTimingsFromStore(ctx, store, turnID),
 		}, nil
 	}
 }
 
-func pipelineExerciseWarmupSender(p pipeline.Runner, store *db.Store, agentName string) llm.WarmupSender {
-	sendPrompt := pipelineExercisePromptSender(p, store, agentName)
+func PipelineWarmupSender(p pipeline.Runner, store *db.Store, agentName string) llm.WarmupSender {
+	sendPrompt := PipelinePromptSender(p, store, agentName)
 	return func(ctx context.Context, model string, timeout time.Duration) llm.WarmupResult {
 		dispatch, err := sendPrompt(ctx, model, llm.WarmupPrompt, timeout)
 		res := llm.WarmupResult{LatencyMs: dispatch.LatencyMs}

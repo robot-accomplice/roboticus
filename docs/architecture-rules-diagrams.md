@@ -1319,11 +1319,17 @@ instead of broad runtime introspection, because the requested proof is an
 attempt to access the web target, not a generic self-inventory answer.
 
 Dashboard webchannels are not public API aliases. `/api/**` denotes an
-externally addressable API/control/data surface with its own permission model;
-webchannels are dashboard-private state and event delivery lanes. When both
-surfaces need the same truth, they share a producer. The dashboard must not use
-direct API polling as its normal control path, and webchannels must not
-reimplement API route logic.
+externally addressable API/control/data surface with its own permission model
+and must be treated as an insecure integration surface unless the caller has
+been explicitly authenticated and authorized for that route. Local application
+surfaces such as the dashboard, TUI, mechanic, benchmarking, upgrade, and normal
+CLI commands must call in-process producers/services rather than loop back
+through `/api/**`. API loopback is allowed only when there is no secure
+in-process alternative, and that exception must be documented at the callsite
+with the threat model and removal path. Webchannels are dashboard-private state
+and event delivery lanes. When both surfaces need the same truth, they share a
+producer. The dashboard must not use direct API polling as its normal control
+path, and webchannels must not reimplement API route logic.
 
 Memory-index rows are derived recall handles, not independent truth. Index
 queries must verify source memory state before injecting entries into the model

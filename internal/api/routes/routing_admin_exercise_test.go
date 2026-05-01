@@ -268,6 +268,42 @@ func TestExerciseModel_FiltersExactPromptRowAndSkipsWarmup(t *testing.T) {
 	}
 }
 
+func TestExerciseModel_FailsRunWhenPromptResultPersistenceFails(t *testing.T) {
+	stubResourceSamplerForTest(t)
+	stubModelStateSamplerForTest(t)
+	store := testutil.TempStore(t)
+	runner := &stubExerciseRunner{}
+	cfg := &core.Config{}
+	if _, err := store.ExecContext(context.Background(), `
+CREATE TRIGGER fail_exercise_result_insert
+BEFORE INSERT ON exercise_results
+BEGIN
+    SELECT RAISE(ABORT, 'forced exercise result insert failure');
+END;
+`); err != nil {
+		t.Fatalf("create failing trigger: %v", err)
+	}
+
+	handler := ExerciseModel(runner, store, cfg, "ExerciseBot")
+	req := httptest.NewRequest(http.MethodPost, "/api/models/exercise", strings.NewReader(`{"model":"ollama/test-model","prompt_row":"TOOL_USE:C0","warmup":"skip"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", rec.Code)
+	}
+	var status, notes string
+	if err := store.QueryRowContext(context.Background(), `SELECT status, COALESCE(notes, '') FROM baseline_runs ORDER BY started_at DESC LIMIT 1`).Scan(&status, &notes); err != nil {
+		t.Fatalf("query baseline run: %v", err)
+	}
+	if status != "failed" {
+		t.Fatalf("baseline run status = %q, want failed", status)
+	}
+	if !strings.Contains(notes, "forced exercise result insert failure") {
+		t.Fatalf("baseline run notes = %q, want insert failure detail", notes)
+	}
+}
+
 func TestExerciseModel_RejectsUnknownIntent(t *testing.T) {
 	store := testutil.TempStore(t)
 	runner := &stubExerciseRunner{}
