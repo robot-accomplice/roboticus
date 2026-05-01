@@ -674,6 +674,12 @@ older architecture docs had left too generic:
   original operation. If corruption extends beyond rebuildable derived
   structures, boot or write paths must fail loudly instead of pretending the
   store is trustworthy.
+- **Benchmark exercise rows are diagnostic artifacts, not authoritative
+  operator state.** If `exercise_results` is corrupted or absent after a
+  database salvage operation, startup compatibility repair may recreate the
+  table and lose historical benchmark rows. That loss is acceptable only when
+  session, turn, and memory tables remain authoritative and the repair surface
+  reports the distinction clearly.
 - **Filesystem inspection turns are their own focused execution class.**
   Imperative count/list/find/scan turns over files or directories are not
   allowed to rely on semantically lucky default pruning or arrive with only

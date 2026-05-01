@@ -31,7 +31,7 @@ type mechanicRepairAction struct {
 var mechanicCmd = &cobra.Command{
 	Use:     "mechanic",
 	Aliases: []string{"doctor"},
-	Short:   "Database diagnostics and repair",
+	Short:   "Agent install diagnostics and repair",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		repair, _ := cmd.Flags().GetBool("repair")
 
@@ -98,9 +98,8 @@ var mechanicCmd = &cobra.Command{
 		if !jsonOut {
 			printMechanicSection("Table row counts")
 		}
-		tables := []string{"sessions", "turns", "episodic_memory", "semantic_memory"}
 		rowCounts := map[string]any{}
-		for _, t := range tables {
+		for _, t := range []string{"sessions", "turns", "episodic_memory", "semantic_memory"} {
 			var count int
 			query := fmt.Sprintf(`SELECT COUNT(*) FROM %s`, t) //nolint:gosec // table names are static constants
 			if err := store.QueryRowContext(ctx, query).Scan(&count); err == nil {

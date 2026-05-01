@@ -955,6 +955,10 @@ type optionalNullableColumn struct {
 // ensureOptionalColumns checks for columns that may be missing from older installs
 // and adds them if needed. Uses PRAGMA table_info to detect column existence.
 func (s *Store) ensureOptionalColumns() error {
+	if err := s.ensureExerciseResultsTable(); err != nil {
+		return err
+	}
+
 	// Columns with NOT NULL DEFAULT constraints.
 	columns := []optionalColumn{
 		{Table: "episodic_memory", Column: "memory_state", ColType: "TEXT", Default: "'active'"},
@@ -1045,6 +1049,31 @@ func (s *Store) ensureOptionalColumns() error {
 		return err
 	}
 
+	return nil
+}
+
+func (s *Store) ensureExerciseResultsTable() error {
+	_, err := s.db.Exec(`
+CREATE TABLE IF NOT EXISTS exercise_results (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    model TEXT NOT NULL,
+    intent_class TEXT NOT NULL,
+    complexity TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    content TEXT,
+    quality REAL NOT NULL DEFAULT 0.0,
+    latency_ms INTEGER NOT NULL DEFAULT 0,
+    passed INTEGER NOT NULL DEFAULT 0,
+    error_msg TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_exercise_results_model ON exercise_results(model);
+CREATE INDEX IF NOT EXISTS idx_exercise_results_run ON exercise_results(run_id);
+`)
+	if err != nil {
+		return core.WrapError(core.ErrDatabase, "failed to ensure exercise_results table", err)
+	}
 	return nil
 }
 
