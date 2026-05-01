@@ -374,7 +374,10 @@ older architecture docs had left too generic:
   source-backed code surgery need a longer authoritative execution budget than
   trivial/direct rows, and the benchmark client must be allowed a bounded
   cushion beyond that so the server can return a truthful terminal result
-  instead of being canceled mid-turn by its own observer.
+  instead of being canceled mid-turn by its own observer. Prompt complexity may
+  extend a baseline model-call budget, but it must not shrink the configured or
+  resolved per-model baseline budget; otherwise the benchmark silently converts
+  slow-but-valid local behavior into artificial timeout/provider failures.
 - **Benchmark model-call budgets reset per inference call.** Baselining exists
   to observe model behavior, not to penalize a model for wrapper latency or for
   a task legitimately requiring multiple `R-TEOR-R` inference calls. The
@@ -400,6 +403,14 @@ older architecture docs had left too generic:
   slow pass, provider timeout, transport/API failure, empty response, and
   quality-gate failure so scorecards can separate model behavior from harness
   failure and release-gate policy.
+- **Provider-boundary failures require actionable subtypes when evidence
+  exists.** `transport_error` is only acceptable when the failure cannot be
+  classified more specifically. If benchmark evidence shows provider
+  reachability, model availability, model runner state, elapsed budget, or HTTP
+  status/body class, the row must classify that evidence as provider timeout,
+  provider unreachable, model unavailable, invalid request, provider/server
+  error, or runner failure rather than collapsing everything into a generic
+  transport label.
 - **Benchmark comparison evidence must exclude invalid transport cohorts.**
   Rows that failed before an evaluable model response path, including API
   transport failures and provider/model-call timeouts, are validity and

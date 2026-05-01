@@ -124,6 +124,9 @@ func TestExerciseScorecard_ExcludesValidityOnlyFailures(t *testing.T) {
 		{ID: "row-valid", RunID: "run-valid", Model: "model-a", IntentClass: "TOOL_USE", Complexity: "trivial", Prompt: "p", Content: "4", Quality: 0.9, LatencyMs: 100, Passed: true, ResultClass: "clean_pass"},
 		{ID: "row-invalid", RunID: "run-invalid", Model: "model-a", IntentClass: "TOOL_USE", Complexity: "trivial", Prompt: "p", Quality: 0, LatencyMs: 200, Passed: false, ResultClass: "transport_error", ErrorMsg: "API error: internal error"},
 		{ID: "row-legacy-invalid", RunID: "run-invalid", Model: "model-a", IntentClass: "TOOL_USE", Complexity: "trivial", Prompt: "p", Quality: 0, LatencyMs: 250, Passed: false, ErrorMsg: "API error: internal error"},
+		{ID: "row-provider-server", RunID: "run-invalid", Model: "model-a", IntentClass: "TOOL_USE", Complexity: "trivial", Prompt: "p", Quality: 0, LatencyMs: 260, Passed: false, ResultClass: "provider_server_error", ErrorMsg: "API error: internal error"},
+		{ID: "row-invalid-request", RunID: "run-invalid", Model: "model-a", IntentClass: "TOOL_USE", Complexity: "trivial", Prompt: "p", Quality: 0, LatencyMs: 270, Passed: false, ResultClass: "invalid_request", ErrorMsg: "bad request"},
+		{ID: "row-runner-failure", RunID: "run-invalid", Model: "model-a", IntentClass: "TOOL_USE", Complexity: "trivial", Prompt: "p", Quality: 0, LatencyMs: 280, Passed: false, ResultClass: "runner_failure", ErrorMsg: "runner process exited"},
 		{ID: "row-empty", RunID: "run-invalid", Model: "model-a", IntentClass: "MEMORY_RECALL", Complexity: "trivial", Prompt: "p", Quality: 0, LatencyMs: 300, Passed: false, ResultClass: "empty_response"},
 	}
 	for _, row := range rows {

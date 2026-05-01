@@ -38,13 +38,18 @@ import (
 type ExerciseOutcomeClass string
 
 const (
-	ExerciseOutcomeCleanPass          ExerciseOutcomeClass = "clean_pass"
-	ExerciseOutcomeSlowPass           ExerciseOutcomeClass = "slow_pass"
-	ExerciseOutcomeProviderTimeout    ExerciseOutcomeClass = "provider_timeout"
-	ExerciseOutcomeTransportError     ExerciseOutcomeClass = "transport_error"
-	ExerciseOutcomeValidityAmbiguous  ExerciseOutcomeClass = "validity_ambiguous"
-	ExerciseOutcomeEmptyResponse      ExerciseOutcomeClass = "empty_response"
-	ExerciseOutcomeQualityGateFailure ExerciseOutcomeClass = "quality_gate_failure"
+	ExerciseOutcomeCleanPass           ExerciseOutcomeClass = "clean_pass"
+	ExerciseOutcomeSlowPass            ExerciseOutcomeClass = "slow_pass"
+	ExerciseOutcomeProviderTimeout     ExerciseOutcomeClass = "provider_timeout"
+	ExerciseOutcomeProviderUnreachable ExerciseOutcomeClass = "provider_unreachable"
+	ExerciseOutcomeModelUnavailable    ExerciseOutcomeClass = "model_unavailable"
+	ExerciseOutcomeInvalidRequest      ExerciseOutcomeClass = "invalid_request"
+	ExerciseOutcomeProviderServerError ExerciseOutcomeClass = "provider_server_error"
+	ExerciseOutcomeRunnerFailure       ExerciseOutcomeClass = "runner_failure"
+	ExerciseOutcomeTransportError      ExerciseOutcomeClass = "transport_error"
+	ExerciseOutcomeValidityAmbiguous   ExerciseOutcomeClass = "validity_ambiguous"
+	ExerciseOutcomeEmptyResponse       ExerciseOutcomeClass = "empty_response"
+	ExerciseOutcomeQualityGateFailure  ExerciseOutcomeClass = "quality_gate_failure"
 )
 
 type ExerciseWarmupMode string
@@ -398,7 +403,7 @@ func ExerciseModels(ctx context.Context, req ExerciseRequest) (ExerciseReport, e
 				case err != nil:
 					mr.Fail++
 					outcome.Err = err
-					outcome.OutcomeClass = classifyExerciseFailure(err)
+					outcome.OutcomeClass = classifyExerciseFailure(err, dispatch.LatencyMs, promptTimeout, outcome.ModelStateStart, outcome.ModelStateEnd)
 				case dispatch.ResponseText == "":
 					mr.Fail++
 					outcome.OutcomeClass = ExerciseOutcomeEmptyResponse
@@ -466,7 +471,7 @@ func classifyExercisePass(modelLatencyMs int64, promptTimeout time.Duration) Exe
 	return ExerciseOutcomeCleanPass
 }
 
-func classifyExerciseFailure(err error) ExerciseOutcomeClass {
+func classifyExerciseFailure(err error, latencyMs int64, promptTimeout time.Duration, startState, endState *modelstate.Snapshot) ExerciseOutcomeClass {
 	if err == nil {
 		return ExerciseOutcomeQualityGateFailure
 	}
@@ -480,16 +485,89 @@ func classifyExerciseFailure(err error) ExerciseOutcomeClass {
 		strings.Contains(msg, "awaiting headers") {
 		return ExerciseOutcomeProviderTimeout
 	}
+	if promptTimeout > 0 && latencyMs > 0 && latencyMs >= promptTimeout.Milliseconds()-500 {
+		return ExerciseOutcomeProviderTimeout
+	}
+	if providerUnreachable(startState) || providerUnreachable(endState) {
+		return ExerciseOutcomeProviderUnreachable
+	}
+	if modelUnavailable(startState) || modelUnavailable(endState) {
+		return ExerciseOutcomeModelUnavailable
+	}
+	if runnerFailure(startState) || runnerFailure(endState) ||
+		strings.Contains(msg, "runner") ||
+		strings.Contains(msg, "process exited") ||
+		strings.Contains(msg, "signal: killed") ||
+		strings.Contains(msg, "out of memory") ||
+		strings.Contains(msg, "oom") ||
+		strings.Contains(msg, "panic") {
+		return ExerciseOutcomeRunnerFailure
+	}
+	if strings.Contains(msg, "400") ||
+		strings.Contains(msg, "422") ||
+		strings.Contains(msg, "bad request") ||
+		strings.Contains(msg, "invalid request") ||
+		strings.Contains(msg, "invalid template") ||
+		strings.Contains(msg, "template") ||
+		strings.Contains(msg, "schema") ||
+		strings.Contains(msg, "context length") ||
+		strings.Contains(msg, "too many tokens") {
+		return ExerciseOutcomeInvalidRequest
+	}
+	if strings.Contains(msg, "500") ||
+		strings.Contains(msg, "502") ||
+		strings.Contains(msg, "503") ||
+		strings.Contains(msg, "504") ||
+		strings.Contains(msg, "internal error") ||
+		strings.Contains(msg, "server error") {
+		return ExerciseOutcomeProviderServerError
+	}
 	return ExerciseOutcomeTransportError
 }
 
 func exerciseOutcomeCountsAsEfficacyEvidence(class ExerciseOutcomeClass) bool {
 	switch class {
-	case ExerciseOutcomeTransportError, ExerciseOutcomeProviderTimeout, ExerciseOutcomeValidityAmbiguous:
+	case ExerciseOutcomeTransportError,
+		ExerciseOutcomeProviderTimeout,
+		ExerciseOutcomeProviderUnreachable,
+		ExerciseOutcomeModelUnavailable,
+		ExerciseOutcomeInvalidRequest,
+		ExerciseOutcomeProviderServerError,
+		ExerciseOutcomeRunnerFailure,
+		ExerciseOutcomeValidityAmbiguous:
 		return false
 	default:
 		return true
 	}
+}
+
+func providerUnreachable(snapshot *modelstate.Snapshot) bool {
+	if snapshot == nil || snapshot.Empty() {
+		return false
+	}
+	if snapshot.ProviderConfigured && !snapshot.ProviderReachable {
+		return true
+	}
+	return strings.EqualFold(snapshot.StateClass, "provider_unreachable")
+}
+
+func modelUnavailable(snapshot *modelstate.Snapshot) bool {
+	if snapshot == nil || snapshot.Empty() {
+		return false
+	}
+	if snapshot.ProviderReachable && !snapshot.ModelAvailable {
+		return true
+	}
+	return strings.EqualFold(snapshot.StateClass, "model_missing") ||
+		strings.EqualFold(snapshot.StateClass, "model_unavailable")
+}
+
+func runnerFailure(snapshot *modelstate.Snapshot) bool {
+	if snapshot == nil || snapshot.Empty() {
+		return false
+	}
+	return strings.EqualFold(snapshot.StateClass, "runner_failure") ||
+		strings.EqualFold(snapshot.StateClass, "runner_failed")
 }
 
 func filterExerciseMatrix(intent IntentClass) []ExercisePrompt {

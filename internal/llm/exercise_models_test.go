@@ -516,6 +516,119 @@ func TestExerciseModels_TransportErrorsAreValidityOnlyEvidence(t *testing.T) {
 	}
 }
 
+func TestExerciseModels_ProviderBoundaryFailuresUseActionableOutcomeClasses(t *testing.T) {
+	ready := &modelstate.Snapshot{
+		ProviderConfigured: true,
+		ProviderReachable:  true,
+		ModelAvailable:     true,
+		StateClass:         "ready",
+	}
+	unreachable := &modelstate.Snapshot{
+		ProviderConfigured: true,
+		ProviderReachable:  false,
+		ModelAvailable:     false,
+		StateClass:         "provider_unreachable",
+	}
+	missingModel := &modelstate.Snapshot{
+		ProviderConfigured: true,
+		ProviderReachable:  true,
+		ModelAvailable:     false,
+		StateClass:         "model_unavailable",
+	}
+	runnerFailed := &modelstate.Snapshot{
+		ProviderConfigured: true,
+		ProviderReachable:  true,
+		ModelAvailable:     true,
+		StateClass:         "runner_failure",
+	}
+
+	cases := []struct {
+		name          string
+		err           error
+		latencyMs     int64
+		promptTimeout time.Duration
+		start         *modelstate.Snapshot
+		end           *modelstate.Snapshot
+		want          ExerciseOutcomeClass
+	}{
+		{
+			name:          "near budget provider timeout",
+			err:           errString("API error: internal error"),
+			latencyMs:     90_010,
+			promptTimeout: 90 * time.Second,
+			start:         ready,
+			end:           ready,
+			want:          ExerciseOutcomeProviderTimeout,
+		},
+		{
+			name:          "provider unreachable",
+			err:           errString("Post http://localhost:11434/api/generate: connection refused"),
+			latencyMs:     120,
+			promptTimeout: 5 * time.Minute,
+			start:         unreachable,
+			end:           unreachable,
+			want:          ExerciseOutcomeProviderUnreachable,
+		},
+		{
+			name:          "model unavailable",
+			err:           errString("model not found"),
+			latencyMs:     120,
+			promptTimeout: 5 * time.Minute,
+			start:         missingModel,
+			end:           missingModel,
+			want:          ExerciseOutcomeModelUnavailable,
+		},
+		{
+			name:          "invalid request",
+			err:           errString("API error: bad request: context length exceeded"),
+			latencyMs:     120,
+			promptTimeout: 5 * time.Minute,
+			start:         ready,
+			end:           ready,
+			want:          ExerciseOutcomeInvalidRequest,
+		},
+		{
+			name:          "provider server error",
+			err:           errString("API error: internal error"),
+			latencyMs:     120,
+			promptTimeout: 5 * time.Minute,
+			start:         ready,
+			end:           ready,
+			want:          ExerciseOutcomeProviderServerError,
+		},
+		{
+			name:          "runner failure",
+			err:           errString("llama runner process exited"),
+			latencyMs:     120,
+			promptTimeout: 5 * time.Minute,
+			start:         ready,
+			end:           runnerFailed,
+			want:          ExerciseOutcomeRunnerFailure,
+		},
+		{
+			name:          "opaque transport error remains last resort",
+			err:           errString("provider returned unusable completion"),
+			latencyMs:     120,
+			promptTimeout: 5 * time.Minute,
+			start:         ready,
+			end:           ready,
+			want:          ExerciseOutcomeTransportError,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := classifyExerciseFailure(tc.err, tc.latencyMs, tc.promptTimeout, tc.start, tc.end)
+			if got != tc.want {
+				t.Fatalf("classifyExerciseFailure() = %q, want %q", got, tc.want)
+			}
+			if exerciseOutcomeCountsAsEfficacyEvidence(got) {
+				t.Fatalf("%q should be validity/classification evidence, not efficacy evidence", got)
+			}
+		})
+	}
+}
+
 func TestExerciseModels_CapturesModelStateSnapshots(t *testing.T) {
 	promptSender := func(ctx context.Context, model, content string, timeout time.Duration) (PromptDispatch, error) {
 		return PromptDispatch{ResponseText: "ok", LatencyMs: 1}, nil

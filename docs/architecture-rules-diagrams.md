@@ -180,7 +180,8 @@ This file follows the same C4 conventions used elsewhere in the repo:
 - benchmark exercise timeout policy must be prompt-aware: trivial/direct rows
   and complex multi-step `T-E-O-R` rows are not allowed to share one flat
   cloud timeout, and the benchmark client's wait budget must remain distinct
-  from the server-side execution budget
+  from the server-side execution budget. Complexity multipliers may extend but
+  never reduce the resolved per-model baseline call budget
 - benchmark scope diagnosis must support exact canonical row replay
   (`INTENT:Cn`) through the shared exercise orchestrator, not just broad intent
   slices, so RCA can isolate one suspect inference without re-running unrelated
@@ -216,8 +217,9 @@ This file follows the same C4 conventions used elsewhere in the repo:
   contracts: baseline timeouts classify observability limits, while release
   gates may enforce product latency thresholds
 - exercise rows persist an explicit outcome class such as clean pass, slow
-  pass, provider timeout, transport/API failure, empty response, or
-  quality-gate failure; pass/fail alone is not RCA truth
+  pass, provider timeout, provider unreachable, model unavailable, invalid
+  request, provider/server error, runner failure, transport/API failure, empty
+  response, or quality-gate failure; pass/fail alone is not RCA truth
 - benchmark efficacy scorecards must distinguish evaluable model behavior from
   benchmark validity incidents: transport/API failures and provider timeouts
   remain persisted RCA evidence, but they are not allowed to count as exercised

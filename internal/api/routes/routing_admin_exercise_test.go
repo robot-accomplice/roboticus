@@ -368,7 +368,7 @@ func TestExerciseRunLifecycleRoutes_PersistHistory(t *testing.T) {
 	}
 }
 
-func TestRescoreExerciseResults_ClassifiesLegacyTransportErrors(t *testing.T) {
+func TestRescoreExerciseResults_ClassifiesLegacyProviderErrors(t *testing.T) {
 	store := testutil.TempStore(t)
 	ctx := context.Background()
 	if err := db.InsertBaselineRun(ctx, store, db.BaselineRunRow{
@@ -410,13 +410,13 @@ func TestRescoreExerciseResults_ClassifiesLegacyTransportErrors(t *testing.T) {
 	if err := store.QueryRowContext(ctx, `SELECT quality, passed, COALESCE(result_class, '') FROM exercise_results WHERE id = ?`, "row-legacy-error").Scan(&quality, &passed, &resultClass); err != nil {
 		t.Fatalf("query rescored row: %v", err)
 	}
-	if quality != 0 || passed != 0 || resultClass != string(llm.ExerciseOutcomeTransportError) {
-		t.Fatalf("rescored row = quality %.2f passed %d class %q, want 0/0/transport_error", quality, passed, resultClass)
+	if quality != 0 || passed != 0 || resultClass != string(llm.ExerciseOutcomeProviderServerError) {
+		t.Fatalf("rescored row = quality %.2f passed %d class %q, want 0/0/provider_server_error", quality, passed, resultClass)
 	}
 
 	entries := db.ExerciseScorecard(ctx, store)
 	if len(entries) != 0 {
-		t.Fatalf("legacy transport error should be validity-only scorecard evidence, got %#v", entries)
+		t.Fatalf("legacy provider error should be validity-only scorecard evidence, got %#v", entries)
 	}
 }
 

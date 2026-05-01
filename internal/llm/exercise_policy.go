@@ -50,8 +50,8 @@ func ExerciseModelTimeout(cfg *core.Config, model string) time.Duration {
 }
 
 // ExercisePromptTimeout resolves the authoritative execution budget for one
-// exercise row. The per-model timeout remains the base policy, but complex
-// TEOR rows need a longer server-side budget than trivial/direct rows.
+// exercise row. The per-model timeout remains the minimum policy; complexity
+// may extend that budget for multi-step rows, but must never reduce it.
 func ExercisePromptTimeout(base time.Duration, prompt ExercisePrompt) time.Duration {
 	if base <= 0 {
 		base = exerciseCloudTimeout
@@ -59,10 +59,7 @@ func ExercisePromptTimeout(base time.Duration, prompt ExercisePrompt) time.Durat
 
 	switch prompt.Complexity {
 	case ComplexityTrivial:
-		if base < 90*time.Second {
-			return base
-		}
-		return 90 * time.Second
+		return base
 	case ComplexitySimple:
 		return base
 	case ComplexityModerate:

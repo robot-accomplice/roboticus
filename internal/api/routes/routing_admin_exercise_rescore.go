@@ -109,14 +109,7 @@ func normalizeExerciseResultClass(row db.ExerciseResultRow) string {
 		return class
 	}
 	if strings.TrimSpace(row.ErrorMsg) != "" {
-		msg := strings.ToLower(row.ErrorMsg)
-		if strings.Contains(msg, "timeout") ||
-			strings.Contains(msg, "deadline exceeded") ||
-			strings.Contains(msg, "client.timeout") ||
-			strings.Contains(msg, "awaiting headers") {
-			return string(llm.ExerciseOutcomeProviderTimeout)
-		}
-		return string(llm.ExerciseOutcomeTransportError)
+		return classifyLegacyExerciseError(row.ErrorMsg)
 	}
 	if legacyBlankZeroFailure(row) {
 		return string(llm.ExerciseOutcomeValidityAmbiguous)
@@ -132,10 +125,69 @@ func normalizeExerciseResultClass(row db.ExerciseResultRow) string {
 
 func exerciseResultClassCountsAsEfficacy(class string) bool {
 	switch strings.TrimSpace(class) {
-	case string(llm.ExerciseOutcomeTransportError), string(llm.ExerciseOutcomeProviderTimeout), string(llm.ExerciseOutcomeValidityAmbiguous):
+	case string(llm.ExerciseOutcomeTransportError),
+		string(llm.ExerciseOutcomeProviderTimeout),
+		string(llm.ExerciseOutcomeProviderUnreachable),
+		string(llm.ExerciseOutcomeModelUnavailable),
+		string(llm.ExerciseOutcomeInvalidRequest),
+		string(llm.ExerciseOutcomeProviderServerError),
+		string(llm.ExerciseOutcomeRunnerFailure),
+		string(llm.ExerciseOutcomeValidityAmbiguous):
 		return false
 	default:
 		return true
+	}
+}
+
+func classifyLegacyExerciseError(errorMsg string) string {
+	msg := strings.ToLower(strings.TrimSpace(errorMsg))
+	switch {
+	case msg == "":
+		return string(llm.ExerciseOutcomeTransportError)
+	case strings.Contains(msg, "timeout") ||
+		strings.Contains(msg, "deadline exceeded") ||
+		strings.Contains(msg, "client.timeout") ||
+		strings.Contains(msg, "awaiting headers"):
+		return string(llm.ExerciseOutcomeProviderTimeout)
+	case strings.Contains(msg, "connection refused") ||
+		strings.Contains(msg, "connection reset") ||
+		strings.Contains(msg, "no such host") ||
+		strings.Contains(msg, "provider unreachable") ||
+		strings.Contains(msg, "provider not reachable") ||
+		strings.Contains(msg, "ollama is not running"):
+		return string(llm.ExerciseOutcomeProviderUnreachable)
+	case strings.Contains(msg, "model not found") ||
+		strings.Contains(msg, "model unavailable") ||
+		strings.Contains(msg, "model is unavailable") ||
+		strings.Contains(msg, "not installed") ||
+		strings.Contains(msg, "pull model") ||
+		strings.Contains(msg, "pull the model"):
+		return string(llm.ExerciseOutcomeModelUnavailable)
+	case strings.Contains(msg, "400") ||
+		strings.Contains(msg, "422") ||
+		strings.Contains(msg, "bad request") ||
+		strings.Contains(msg, "invalid request") ||
+		strings.Contains(msg, "invalid template") ||
+		strings.Contains(msg, "invalid schema") ||
+		strings.Contains(msg, "context length") ||
+		strings.Contains(msg, "too many tokens"):
+		return string(llm.ExerciseOutcomeInvalidRequest)
+	case strings.Contains(msg, "runner") ||
+		strings.Contains(msg, "process exited") ||
+		strings.Contains(msg, "signal: killed") ||
+		strings.Contains(msg, "out of memory") ||
+		strings.Contains(msg, "oom") ||
+		strings.Contains(msg, "panic"):
+		return string(llm.ExerciseOutcomeRunnerFailure)
+	case strings.Contains(msg, "500") ||
+		strings.Contains(msg, "502") ||
+		strings.Contains(msg, "503") ||
+		strings.Contains(msg, "504") ||
+		strings.Contains(msg, "internal error") ||
+		strings.Contains(msg, "server error"):
+		return string(llm.ExerciseOutcomeProviderServerError)
+	default:
+		return string(llm.ExerciseOutcomeTransportError)
 	}
 }
 
