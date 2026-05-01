@@ -460,7 +460,7 @@ def create_fresh_default_config(root_parent: Path, isolated_root: Path) -> Path:
     env = os.environ.copy()
     env["HOME"] = str(root_parent)
     subprocess.run(
-        ["go", "run", ".", "config", "init"],
+        ["go", "run", ".", "init"],
         cwd=str(REPO_ROOT),
         env=env,
         check=True,
@@ -474,6 +474,11 @@ def create_fresh_default_config(root_parent: Path, isolated_root: Path) -> Path:
     return config_path
 
 
+def copy_provider_sidecars(source_root: Path, isolated_root: Path) -> None:
+    for name in ("providers.toml", "keystore.enc", "keystore.brk"):
+        copy_if_exists(source_root / name, isolated_root / name)
+
+
 def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, host: str, port: int) -> Path:
     config_path = isolated_root / "roboticus.toml"
     if mode == "clone":
@@ -481,7 +486,11 @@ def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, hos
             raise RuntimeError(f"source config not found: {REAL_CONFIG}")
         shutil.copy2(REAL_CONFIG, config_path)
     else:
-        config_path = create_fresh_default_config(isolated_root.parent, isolated_root)
+        if REAL_CONFIG.exists():
+            shutil.copy2(REAL_CONFIG, config_path)
+        else:
+            config_path = create_fresh_default_config(isolated_root.parent, isolated_root)
+    copy_provider_sidecars(source_root, isolated_root)
 
     db_path = isolated_root / "state.db"
     workspace_path = isolated_root / "workspace"
@@ -1287,9 +1296,21 @@ def check_long_mixed_topic_continuity(resp: Dict[str, object], content: str) -> 
 def check_cron(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
     lower = content.lower()
     has_schedule = "*/5" in content or "every 5" in lower or "5 minute" in lower
+    cron_outputs = [
+        str(call.get("output", ""))
+        for call in resp.get("tool_calls", [])
+        if call.get("tool_name") == "cron" and str(call.get("status", "")).lower() == "success"
+    ]
+    has_tool_creation = any(
+        "created cron job" in output.lower()
+        and ("*/5" in output or "every 5" in output.lower() or "5 minute" in output.lower())
+        and "record tick" in output.lower()
+        for output in cron_outputs
+    )
     has_creation = (
         "scheduled" in lower or "created" in lower or "cron job" in lower
-        or "name:" in lower or "id:" in lower
+        or "name:" in lower or "id:" in lower or "**id**" in lower
+        or "| id" in lower or "is live" in lower
     )
     negative = any(marker in lower for marker in [
         "not executed",
@@ -1301,6 +1322,8 @@ def check_cron(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
         "if you confirm",
         "replace <command>",
     ])
+    if has_tool_creation and not negative:
+        return True, "cron scheduled with cron tool creation evidence"
     if has_successful_tool(resp, {"cron"}) and has_schedule and has_creation and not negative:
         return True, "cron scheduled with cron tool evidence"
     if has_observed_tool_execution(resp):

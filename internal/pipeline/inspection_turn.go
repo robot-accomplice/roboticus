@@ -34,6 +34,9 @@ func looksLikeFocusedInspectionTurn(content string) bool {
 	if lower == "" {
 		return false
 	}
+	if isContextSettingOnlyTurn(lower) {
+		return false
+	}
 	explicitInspectionPath := len(extractInspectionPathCandidates(content)) > 0
 
 	inspectionVerbs := []string{

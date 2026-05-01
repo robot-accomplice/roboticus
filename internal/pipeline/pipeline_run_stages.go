@@ -249,24 +249,30 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	pc.tr.EndSpan("ok")
 
 	// Stage 7.5: Task state synthesis (Rust: synthesize_task_state + plan).
-	if pc.cfg.TaskOperatingState != "" || pc.cfg.DecompositionGate {
-		pc.tr.BeginSpan("task_synthesis")
-		// Populate capability-bearing enabled skill lexicon from the same
-		// authoritative inventory the operator sees. Capability fit must not
-		// rely on whitespace-splitting raw skill names alone.
-		var agentSkills []string
-		if p.store != nil {
-			agentSkills = SkillCapabilityLexiconFromDB(p.store)
-		}
-		agentSkills = append(agentSkills, RuntimeCapabilityLexiconFromPruner(p.pruner)...)
-		pc.synthesis = SynthesizeTaskState(pc.content, pc.session.TurnCount(), agentSkills)
-		pc.policy = DeriveTurnEnvelopePolicy(pc.content, pc.synthesis, pc.session.TurnCount())
-		pc.session.SetTurnEnvelopePolicy(string(pc.policy.Weight), string(pc.policy.ToolProfile), pc.policy.Reason)
-		AnnotateTaskStateTrace(pc.tr, pc.synthesis)
-		pc.tr.Annotate("turn_weight", string(pc.policy.Weight))
-		pc.tr.Annotate("turn_policy_reason", pc.policy.Reason)
-		pc.tr.EndSpan("ok")
+	//
+	// Turn-envelope policy is safety/control-plane routing, not optional
+	// product polish. It must run even when the experimental task operating
+	// state feature flag is disabled, otherwise context-setting turns can be
+	// exposed to mutating tools before guards ever get a chance to classify the
+	// speech act.
+	pc.tr.BeginSpan("task_synthesis")
+	// Populate capability-bearing enabled skill lexicon from the same
+	// authoritative inventory the operator sees. Capability fit must not
+	// rely on whitespace-splitting raw skill names alone.
+	var agentSkills []string
+	if p.store != nil {
+		agentSkills = SkillCapabilityLexiconFromDB(p.store)
+	}
+	agentSkills = append(agentSkills, RuntimeCapabilityLexiconFromPruner(p.pruner)...)
+	pc.synthesis = SynthesizeTaskState(pc.content, pc.session.TurnCount(), agentSkills)
+	pc.policy = DeriveTurnEnvelopePolicy(pc.content, pc.synthesis, pc.session.TurnCount())
+	pc.session.SetTurnEnvelopePolicy(string(pc.policy.Weight), string(pc.policy.ToolProfile), pc.policy.Reason)
+	AnnotateTaskStateTrace(pc.tr, pc.synthesis)
+	pc.tr.Annotate("turn_weight", string(pc.policy.Weight))
+	pc.tr.Annotate("turn_policy_reason", pc.policy.Reason)
+	pc.tr.EndSpan("ok")
 
+	if pc.cfg.TaskOperatingState != "" || pc.cfg.DecompositionGate {
 		gateDecision := MapPlannedAction(pc.synthesis, pc.decomp)
 		switch gateDecision {
 		case ActionGateDelegate:

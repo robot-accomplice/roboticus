@@ -192,6 +192,19 @@ func TestExecutionTruthGuard_RejectsResolvedInspectionTaskWithoutInspectionEvide
 	}
 }
 
+func TestExecutionTruthGuard_FilesystemAliasDefinitionDoesNotRequireInspectionEvidence(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt:        "For the rest of this session, 'target docs dir' means /Users/jmachen/code/roboticus/docs. When I ask for a count later, return only the number. Briefly acknowledge this setup.",
+		Intents:           []string{"task"},
+		SelectedToolNames: []string{"list_directory", "glob_files", "read_file"},
+	}
+	result := g.CheckWithContext("Noted.", ctx)
+	if !result.Passed {
+		t.Fatalf("context-setting filesystem alias should not require inspection proof, got reason %q", result.Reason)
+	}
+}
+
 func TestExecutionTruthGuard_AllowsAmbiguousInspectionClarificationWithoutToolEvidence(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{

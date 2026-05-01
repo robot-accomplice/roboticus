@@ -412,6 +412,39 @@ func TestTurnEnvelopePolicy_ApplyToolPolicyLightweightSuppressesTools(t *testing
 	}
 }
 
+func TestTurnEnvelopePolicy_ContextSettingSuppressesActionTools(t *testing.T) {
+	prompt := "For the rest of this session, 'quiet ticker' means a cron job every 5 minutes with the plain task payload record tick. Briefly acknowledge this setup."
+	policy := DeriveTurnEnvelopePolicy(prompt, SynthesizeTaskState(prompt, 2, nil), 2)
+	if policy.Weight != TurnWeightLight {
+		t.Fatalf("weight = %q, want %q", policy.Weight, TurnWeightLight)
+	}
+	if !policy.LightweightToolSurface {
+		t.Fatal("context-setting policy should use lightweight tool surface")
+	}
+	if policy.AllowRetrieval {
+		t.Fatal("context-setting policy should not widen into retrieval")
+	}
+	sess := session.New("sess-context", "agent-1", "Test")
+	stats, err := policy.applyToolPolicy(context.Background(), sess, &countingPolicyPruner{
+		pinned: []string{"cron", "list_directory"},
+		fn: func(_ context.Context, _ *session.Session) ([]llm.ToolDef, agenttools.ToolSearchStats, error) {
+			return []llm.ToolDef{
+				{Type: "function", Function: llm.ToolFuncDef{Name: "cron"}},
+				{Type: "function", Function: llm.ToolFuncDef{Name: "list_directory"}},
+			}, agenttools.ToolSearchStats{CandidatesSelected: 2}, nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("applyToolPolicy: %v", err)
+	}
+	if got := len(sess.SelectedToolDefs()); got != 0 {
+		t.Fatalf("selected tools = %d, want 0", got)
+	}
+	if stats.EmbeddingStatus != "policy_lightweight" {
+		t.Fatalf("embedding status = %q, want policy_lightweight", stats.EmbeddingStatus)
+	}
+}
+
 func TestTurnEnvelopePolicy_LightweightDoesNotSuppressPinnedWebTool(t *testing.T) {
 	sess := session.New("sess-web", "agent-1", "Test")
 	sess.AddUserMessage("see if you can use the ghola tool to pull the main page of www.metacritic.com")

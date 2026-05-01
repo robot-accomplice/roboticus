@@ -129,6 +129,21 @@ func TestSynthesizeTaskState_SimpleDirectTaskDoesNotRequireRetrieval(t *testing.
 	}
 }
 
+func TestSynthesizeTaskState_FilesystemAliasDefinitionIsContextSettingNotInspection(t *testing.T) {
+	prompt := "For the rest of this session, 'target docs dir' means /Users/jmachen/code/roboticus/docs. When I ask for a count later, return only the number. Briefly acknowledge this setup."
+	if looksLikeFocusedInspectionTurn(prompt) {
+		t.Fatal("filesystem alias definition should not be classified as focused inspection")
+	}
+
+	result := SynthesizeTaskState(prompt, 2, nil)
+	if result.PlannedAction != "execute_directly" {
+		t.Fatalf("planned action = %q, want execute_directly", result.PlannedAction)
+	}
+	if result.RetrievalNeeded {
+		t.Fatal("context-setting filesystem alias should not require retrieval")
+	}
+}
+
 func TestSynthesizeTaskState_CountPromptIsTaskNotConversation(t *testing.T) {
 	result := SynthesizeTaskState("Count markdown files recursively in /Users/jmachen/code and return only the number.", 1, nil)
 	if result.Intent != "task" {

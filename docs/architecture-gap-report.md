@@ -763,6 +763,22 @@ older architecture docs had left too generic:
   minutes; reply only with noted,” is a context-setting contract, not a request
   to create a cron job now. Conversely, a direct scheduling request must still
   require `cron` evidence or a concrete missing-input/tool/policy block.
+- **Context-setting turns are non-mutating across all action classes.** Alias
+  definitions and other continuity setup turns can mention filesystem paths,
+  cron cadences, tools, or future execution instructions without becoming the
+  action itself. The turn envelope must suppress mutating/focused action tools
+  for those setup turns, and evidence guards must not demand filesystem or cron
+  proof until a later explicit execution turn consumes the alias.
+- **Output contracts have scope.** A future-scoped output rule captured during
+  a context-setting turn, such as “when I ask later, return only the number,”
+  must be stored as continuity context for the later execution turn. It must
+  not be applied to the setup acknowledgement unless the prompt also includes
+  an immediate reply-only contract.
+- **Turn-envelope policy is not feature-flag polish.** Task synthesis and
+  envelope selection own control-plane safety for tool exposure, context
+  budget, and retrieval posture. Optional task-operating-state behavior may gate
+  delegation/action decisions, but it must not disable the baseline policy pass
+  that prevents setup turns from reaching mutating tool surfaces.
 - **Scheduling metadata should not block complete scheduling intent.** If an
   operator gives a complete cadence and task but omits only a human-friendly
   job name, the cron tool may derive a deterministic label from the task rather

@@ -351,6 +351,9 @@ func resolvedInspectionTaskRequiresEvidence(ctx *GuardContext) bool {
 	if ctx == nil || !looksLikeFocusedInspectionTurn(ctx.UserPrompt) {
 		return false
 	}
+	if isContextSettingOnlyTurn(ctx.UserPrompt) {
+		return false
+	}
 	if !inspectionPromptHasResolvableTarget(ctx.UserPrompt) {
 		return false
 	}

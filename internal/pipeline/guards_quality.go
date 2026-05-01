@@ -222,7 +222,7 @@ func (g *OutputContractGuard) CheckWithContext(content string, ctx *GuardContext
 			Reason: "response violated reply-only literal output contract",
 		}
 	}
-	if countOnlyContractRe.MatchString(ctx.UserPrompt) {
+	if countOnlyContractRe.MatchString(ctx.UserPrompt) && !isFutureScopedOutputContract(ctx.UserPrompt) {
 		if bareDigitsRe.MatchString(trimmed) {
 			return GuardResult{Passed: true}
 		}
@@ -268,6 +268,23 @@ func (g *OutputContractGuard) CheckWithContext(content string, ctx *GuardContext
 		}
 	}
 	return GuardResult{Passed: true}
+}
+
+func isFutureScopedOutputContract(prompt string) bool {
+	lower := strings.ToLower(prompt)
+	return isContextSettingOnlyTurn(lower) && containsAnyMarker(lower, []string{
+		"when i ask",
+		"when i request",
+		"when i say",
+		"when i mention",
+		"later",
+		"future",
+		"going forward",
+		"from now on",
+		"for later",
+		"for future",
+		"next time",
+	})
 }
 
 func replyOnlyLiteral(prompt string) string {

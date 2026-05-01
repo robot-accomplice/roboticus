@@ -55,6 +55,16 @@ func DeriveTurnEnvelopePolicy(content string, synthesis TaskSynthesis, sessionTu
 	requiresToolDemonstration := looksLikeToolDemonstrationTurn(lower)
 
 	switch {
+	case isContextSettingOnlyTurn(lower):
+		return TurnEnvelopePolicy{
+			Weight:                 TurnWeightLight,
+			ContextBudget:          1536,
+			AllowRetrieval:         false,
+			LightweightToolSurface: true,
+			MaxTools:               0,
+			AllowRetryExpansion:    true,
+			Reason:                 "context-setting alias definition should not expose mutating action tools",
+		}
 	case requiresWebRead:
 		return TurnEnvelopePolicy{
 			Weight:              TurnWeightStandard,
@@ -210,6 +220,13 @@ type AlwaysIncluder interface {
 func (p TurnEnvelopePolicy) applyToolPolicy(ctx context.Context, session *Session, pruner ToolPruner) (agenttools.ToolSearchStats, error) {
 	if session == nil {
 		return agenttools.ToolSearchStats{}, nil
+	}
+	if p.LightweightToolSurface && p.MaxTools == 0 {
+		session.SetSelectedToolDefs([]llm.ToolDef{})
+		return agenttools.ToolSearchStats{
+			CandidatesSelected: 0,
+			EmbeddingStatus:    "policy_lightweight",
+		}, nil
 	}
 	pinSet := pinSetFromPruner(pruner, session)
 	if p.LightweightToolSurface && len(pinSet) == 0 {
