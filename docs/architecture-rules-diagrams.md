@@ -121,6 +121,17 @@ This file follows the same C4 conventions used elsewhere in the repo:
   Context views must render the final request-owned footprint from trace
   metadata when no durable `context_snapshots` row exists, and missing snapshot
   coverage must be labeled separately from missing context evidence.
+- pipeline stages may measure context pressure but must not rewrite session
+  history before request assembly. Final prompt compaction, topic-summary
+  selection, and footprint attribution are owned by the agent context builder;
+  earlier mutation risks deleting topic tags and replacing current-session
+  continuity with lossy summaries before ranking can occur.
+- topic summaries and reflection excerpts are elastic context surfaces. Request
+  assembly must rank them by relevance and recency, cap their token budget, and
+  persist the selected footprint instead of force-feeding every available
+  summary into the model. Older relevant continuity can be preserved, but
+  framework-generated continuity hints are not allowed to crowd out the latest
+  user message or active task evidence.
 - system prompt footprint must be inspectable below the aggregate `System`
   slice. Operators need to see whether budget pressure comes from platform
   instructions, identity/personality, tool-use rules, runtime notes, inspection

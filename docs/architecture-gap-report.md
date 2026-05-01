@@ -22,6 +22,12 @@ older architecture docs had left too generic:
   user message, align prompt-layer tool guidance with the structured tool list,
   and drop empty compacted history before inference. Baseline/exercise now uses
   that same runtime request path rather than a direct-LLM bypass.
+- **Pipeline stages must not pre-compact session history.** The pipeline may
+  classify context pressure and record diagnostics, but it must not rewrite
+  durable session messages before the agent request builder assembles the final
+  `llm.Request`. Pre-compaction destroys topic tags and current-session
+  continuity evidence before the builder can rank, cap, and attribute context
+  correctly.
 - **Context pressure must be request-footprint truth, not dashboard inference.**
   The final `llm.Request` assembly path owns token-footprint attribution for
   system/personality prompt, tool definitions, active memory, memory index,
@@ -57,6 +63,14 @@ older architecture docs had left too generic:
   lossy generic summary as the first move, an unbounded corpus dump, or forced
   long-term memory injection. Recursive model calls remain deferred until RCA
   and soaks can prove marginal value.
+- **Topic and reflection continuity are elastic evidence, not mandatory bulk.**
+  Long conversations may need short continuity hints when returning to older
+  topics, but the request builder is not allowed to inject every off-topic
+  summary or reflective artifact by default. Topic summaries, reflection
+  excerpts, and similar continuity aids must be relevance-ranked, budget-capped,
+  and visible in the request-footprint artifact so RCA can tell whether a
+  failure came from missing continuity, excessive framework context, or model
+  behavior.
 - **Turn analysis must expose one stable operator-facing payload.**
   `/api/turns/{id}/analyze` may include compatibility aliases, but the route
   boundary owns the canonical analysis summary and recommendation list. The

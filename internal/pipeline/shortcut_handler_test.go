@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -94,6 +95,29 @@ func TestIntrospectionShortcut_DoesNotMatchWithoutSummary(t *testing.T) {
 	handler := &IntrospectionShortcut{}
 	if m := handler.TryMatch("what can you do?", &ShortcutContext{}); m != nil {
 		t.Fatal("should not match without runtime-owned capability summary")
+	}
+}
+
+func TestCronMutationContractShortcut_MatchesMissingTask(t *testing.T) {
+	handler := &CronMutationContractShortcut{}
+	match := handler.TryMatch("schedule a cron job that runs every 5 minutes and tell me exactly what was scheduled", &ShortcutContext{})
+	if match == nil {
+		t.Fatal("expected under-specified cron create request to match")
+	}
+	if match.Handler != "cron_mutation_contract" {
+		t.Fatalf("unexpected handler: %s", match.Handler)
+	}
+	resp := handler.Respond("", &ShortcutContext{})
+	if !strings.Contains(resp, "no task or command") {
+		t.Fatalf("response should identify missing task/payload, got %q", resp)
+	}
+}
+
+func TestCronMutationContractShortcut_AllowsSpecifiedTask(t *testing.T) {
+	handler := &CronMutationContractShortcut{}
+	match := handler.TryMatch("schedule a cron job every 5 minutes to check disk usage and record the result", &ShortcutContext{})
+	if match != nil {
+		t.Fatalf("fully specified cron task should not short-circuit: %+v", match)
 	}
 }
 

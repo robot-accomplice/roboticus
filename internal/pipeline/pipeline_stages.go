@@ -36,22 +36,9 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 	dr := concreteDiagnosticsRecorderFromContext(ctx)
 	policy := turnEnvelopePolicyFromContext(ctx)
 
-	// Compact context window before inference to stay within token budget.
-	if msgs := session.Messages(); len(msgs) > 0 {
-		budget := defaultTokenBudget
-		if policy.ContextBudget > 0 {
-			budget = policy.ContextBudget
-		}
-		compacted := CompactContext(msgs, budget)
-		if len(compacted) < len(msgs) {
-			session.SetMessages(compacted)
-			log.Trace().
-				Int("before", len(msgs)).
-				Int("after", len(compacted)).
-				Str("turn_weight", string(policy.Weight)).
-				Msg("context compacted before inference")
-		}
-	}
+	// Request assembly owns compaction. The pipeline records pressure here, but
+	// must not rewrite session history before the agent context builder can use
+	// topic tags and current-session evidence for relevance-ranked selection.
 	if dr != nil {
 		msgCount := len(session.Messages())
 		toolCount := len(session.SelectedToolDefs())
@@ -715,8 +702,8 @@ func (p *Pipeline) BuildAndPrepareInference(ctx context.Context, cfg Config, ses
 }
 
 // PrepareForInference performs post-retrieval preparation before inference:
-// injects retrieval context as system notes, persists a context snapshot,
-// and optionally compresses the prompt to fit the context budget.
+// injects retrieval context as system notes and leaves final prompt compaction
+// to request assembly.
 // Matches Rust's prepare_for_inference().
 func (p *Pipeline) PrepareForInference(ctx context.Context, session *Session, memoryBlock string, budgetTier int, policy TurnEnvelopePolicy) {
 	if session != nil && policy.Weight == TurnWeightLight && session.TaskIntent() == "conversational" {
@@ -740,29 +727,7 @@ func (p *Pipeline) PrepareForInference(ctx context.Context, session *Session, me
 		}
 	}
 
-	// 2. Context compaction: trim to fit budget tier.
-	if msgs := session.Messages(); len(msgs) > 0 {
-		// Resolve budget from config tier — no more hardcoded values.
-		budget := policy.ContextBudget
-		if budget <= 0 {
-			budget = defaultTokenBudget
-			cfg := Config{BudgetTier: budgetTier}
-			if resolved := cfg.ResolveBudget(); resolved > 0 {
-				budget = resolved
-			}
-		}
-		compacted := CompactContext(msgs, budget)
-		if len(compacted) < len(msgs) {
-			session.SetMessages(compacted)
-			log.Trace().
-				Int("before", len(msgs)).
-				Int("after", len(compacted)).
-				Int("budget_tier", budgetTier).
-				Msg("pre-inference context compacted")
-		}
-	}
-
-	// 3. Context snapshot for checkpoint persistence (handled by post-turn).
+	// 2. Context snapshot for checkpoint persistence (handled by post-turn).
 	// The snapshot is persisted asynchronously in PostTurnIngest → maybeCheckpoint.
 }
 

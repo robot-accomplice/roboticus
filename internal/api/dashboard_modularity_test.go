@@ -253,7 +253,8 @@ func TestDashboard_ContextFootprintGraphContract(t *testing.T) {
 		`ctx-slice-tiny`,
 		`data-slice-label`,
 		`style="flex-basis:' + displayPct + '%;color:var(--text)"`,
-		`details.length > 0 ? ' · ' + details.length + ' items' : ''`,
+		`detailHint = details.length > 0 ? ' · ' + details.length + ' items' : ''`,
+		`tokens.toLocaleString() + ' tokens</span>'`,
 		`classList.toggle('active', el === ctxSegment)`,
 		`No item-level details recorded for this segment.`,
 	}
@@ -331,6 +332,26 @@ func TestDashboard_TurnAnalyzeRendersCanonicalAnalysisPayload(t *testing.T) {
 	}
 	if strings.Contains(content, `var tips = r.tips || []`) {
 		t.Fatal("turn analysis renderer must prefer heuristic_tips from the canonical route contract")
+	}
+}
+
+func TestDashboard_ModelSelectionForensicsSkipsBlankCandidateRows(t *testing.T) {
+	data, err := os.ReadFile("dashboard_spa.html")
+	if err != nil {
+		t.Skipf("dashboard_spa.html not found: %v", err)
+	}
+	content := string(data)
+
+	required := []string{
+		`var candidateRows = candidates.filter(function(c)`,
+		`c.model || c.candidate || c.source || c.note || c.reason`,
+		`Candidate count was captured (`,
+		`No candidate-level routing evidence was captured for this turn.`,
+	}
+	for _, needle := range required {
+		if !strings.Contains(content, needle) {
+			t.Errorf("dashboard_spa.html missing routing-forensics empty-state contract string %q", needle)
+		}
 	}
 }
 

@@ -467,6 +467,7 @@
     .ctx-tip.critical .tip-dot { background: #ef4444; }
     .ctx-tip-detail { margin-top: 0.375rem; padding: 0.375rem 0.5rem; background: rgba(0,0,0,0.15); border-radius: 3px; font-size: 0.6875rem; color: var(--muted); }
     .ctx-tip-detail strong { color: var(--text); font-weight: 600; }
+    .ctx-empty-state { margin: 0.5rem 0 0; padding: 0.625rem 0.75rem; border: 1px dashed var(--border-ghost); border-radius: 4px; color: var(--muted); font-size: 0.75rem; background: rgba(0,0,0,0.12); }
     .ctx-footprint-shell { display: grid; grid-template-columns: minmax(260px, 34%) 1fr; gap: 1rem; align-items: stretch; margin-top: 0.5rem; }
     .ctx-footprint-summary { font-size: 0.6875rem; color: var(--muted); margin-bottom: 0.5rem; }
     .ctx-footprint-bar-wrap { position: relative; min-height: 360px; border: 1px solid var(--border-ghost); border-radius: 8px; background: rgba(0,0,0,0.16); padding: 0.625rem; }
@@ -1275,10 +1276,10 @@
       var compactClass = displayPct >= 8 && displayPct < 14 ? ' ctx-slice-compact' : '';
       var tinyClass = displayPct >= 2 && displayPct < 8 ? ' ctx-slice-tiny' : '';
       var microClass = displayPct > 0 && displayPct < 2 ? ' ctx-slice-micro' : '';
-      var suffix = details.length > 0 ? ' · ' + details.length + ' items' : '';
-      html += '<button type="button" class="ctx-slice ' + ctxSegmentClass(seg.key) + active + zeroClass + compactClass + tinyClass + microClass + '" style="flex-basis:' + displayPct + '%;color:var(--text)" title="' + esc(seg.label || seg.key) + ': ' + tokens.toLocaleString() + ' tokens" data-slice-label="' + esc(seg.label || seg.key) + '" data-footprint-target="' + id + '-' + idx + '">';
+      var detailHint = details.length > 0 ? ' · ' + details.length + ' items' : '';
+      html += '<button type="button" class="ctx-slice ' + ctxSegmentClass(seg.key) + active + zeroClass + compactClass + tinyClass + microClass + '" style="flex-basis:' + displayPct + '%;color:var(--text)" title="' + esc(seg.label || seg.key) + ': ' + tokens.toLocaleString() + ' tokens (' + pct + '% of budget)' + detailHint + '" data-slice-label="' + esc(seg.label || seg.key) + '" data-footprint-target="' + id + '-' + idx + '">';
       html += '<span class="ctx-slice-label"><span>' + esc(seg.label || seg.key) + '</span><span class="ctx-slice-tokens">' + tokens.toLocaleString() + '</span></span>';
-      html += '<span class="ctx-slice-meta">' + pct + '% of budget' + suffix + '</span>';
+      html += '<span class="ctx-slice-meta">' + tokens.toLocaleString() + ' tokens</span>';
       html += '</button>';
     });
     html += '</div></div></div>';
@@ -7308,19 +7309,27 @@
               if (modelSel.user_excerpt) {
                 detailHtml += '<div style="font-size:0.7rem;color:var(--muted);margin-bottom:0.5rem">Task excerpt: <span style="color:var(--text)">' + esc(modelSel.user_excerpt) + '</span></div>';
               }
-              if (candidates.length > 0) {
+              var candidateRows = candidates.filter(function(c) {
+                return String(c.model || c.candidate || c.source || c.note || c.reason || '').trim() !== '';
+              });
+              if (candidateRows.length > 0) {
                 detailHtml += '<div class="table-wrap"><table><thead><tr><th>Candidate</th><th>Source</th><th>Provider</th><th>Breaker</th><th>Usable</th><th>Reason</th></tr></thead><tbody>';
-                candidates.forEach(function(c) {
+                candidateRows.forEach(function(c) {
+                  var reason = c.note || c.reason || '';
                   detailHtml += '<tr>'
-                    + '<td class="card-mono">' + esc(c.model || '') + '</td>'
+                    + '<td class="card-mono">' + esc(c.model || c.candidate || '') + '</td>'
                     + '<td>' + esc(c.source || '') + '</td>'
                     + '<td>' + (c.provider_available ? '<span class="badge success">yes</span>' : '<span class="badge error">no</span>') + '</td>'
                     + '<td>' + (c.breaker_blocked ? '<span class="badge error">open</span>' : '<span class="badge success">closed</span>') + '</td>'
                     + '<td>' + (c.usable ? '<span class="badge success">yes</span>' : '<span class="badge error">no</span>') + '</td>'
-                    + '<td>' + esc(c.note || '') + '</td>'
+                    + '<td>' + esc(reason) + '</td>'
                     + '</tr>';
                 });
                 detailHtml += '</tbody></table></div>';
+              } else if (candidates.length > 0) {
+                detailHtml += '<div class="ctx-empty-state">Candidate count was captured (' + esc(String(candidates.length)) + '), but candidate names, sources, and reasons were not persisted for this turn.</div>';
+              } else {
+                detailHtml += '<div class="ctx-empty-state">No candidate-level routing evidence was captured for this turn.</div>';
               }
               detailHtml += '</details>';
             }

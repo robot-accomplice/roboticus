@@ -30,6 +30,16 @@ func (s *stubExecutor) RunLoop(_ context.Context, session *Session) (string, int
 	return content, 1, nil
 }
 
+type failIfCalledExecutor struct {
+	calls int
+}
+
+func (e *failIfCalledExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
+	e.calls++
+	session.AddAssistantMessage("executor should not have been called", nil)
+	return "executor should not have been called", 1, nil
+}
+
 type sequencedExecutor struct {
 	responses []string
 	calls     int
@@ -854,6 +864,33 @@ func TestPipeline_Run_Shortcut(t *testing.T) {
 	}
 	if outcome.Content != "normal inference" {
 		t.Fatalf("expected acknowledgement to flow through normal inference, got %q", outcome.Content)
+	}
+}
+
+func TestPipeline_UnderspecifiedCronCreateClarifiesBeforeInference(t *testing.T) {
+	store := testutil.TempStore(t)
+	exec := &failIfCalledExecutor{}
+	pipe := New(PipelineDeps{
+		Store:    store,
+		Executor: exec,
+	})
+	cfg := PresetAPI()
+
+	outcome, err := pipe.Run(context.Background(), cfg, Input{
+		Content: "schedule a cron job that runs every 5 minutes and tell me exactly what was scheduled",
+		AgentID: "test",
+	})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if outcome == nil {
+		t.Fatal("run should produce outcome")
+	}
+	if exec.calls != 0 {
+		t.Fatalf("executor calls = %d, want 0", exec.calls)
+	}
+	if !strings.Contains(outcome.Content, "no task or command") {
+		t.Fatalf("expected missing-task clarification, got %q", outcome.Content)
 	}
 }
 

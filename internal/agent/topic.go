@@ -160,10 +160,10 @@ func SummarizeTopicBlock(block TopicBlock) string {
 	}
 	outcome := topicSnippet(block.OutcomeContent)
 	if outcome == "" {
-		return fmt.Sprintf("[Earlier topic (%s, %d messages): request=\"%s\"]",
+		return fmt.Sprintf("[Current-session earlier topic (%s, %d messages): request=\"%s\"]",
 			block.Tag, len(block.Messages), request)
 	}
-	return fmt.Sprintf("[Earlier topic (%s, %d messages): request=\"%s\" outcome=\"%s\"]",
+	return fmt.Sprintf("[Current-session earlier topic (%s, %d messages): request=\"%s\" outcome=\"%s\"]",
 		block.Tag, len(block.Messages), request, outcome)
 }
 

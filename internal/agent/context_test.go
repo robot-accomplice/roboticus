@@ -3,6 +3,8 @@ package agent
 import (
 	"strings"
 	"testing"
+
+	"roboticus/internal/llm"
 )
 
 func TestSplitSentences(t *testing.T) {
@@ -205,5 +207,60 @@ func TestContextBuilder_TrailingOverlayPreservesWorkingMemory(t *testing.T) {
 	}
 	if memoryIdx >= userIdx || indexIdx >= userIdx || userIdx >= overlayIdx {
 		t.Fatalf("unexpected order: memory=%d index=%d user=%d overlay=%d", memoryIdx, indexIdx, userIdx, overlayIdx)
+	}
+}
+
+func TestBuildRequest_TopicSummariesAreRelevanceCapped(t *testing.T) {
+	cfg := DefaultContextConfig()
+	cfg.MaxTokens = 4000
+	cb := NewContextBuilder(cfg)
+	cb.SetSystemPrompt("base system prompt")
+
+	sess := NewSession("ctx-topic-cap", "agent-1", "TestBot")
+	var messages []llm.Message
+	for i := 0; i < 24; i++ {
+		tag := "noise"
+		request := "discuss unrelated chat filler and social background"
+		outcome := "unrelated outcome with no durable task evidence"
+		if i == 3 {
+			tag = "docs"
+			request = "review architecture docs and count markdown files"
+			outcome = "found 37 markdown files and architecture roadmap alignment notes"
+		}
+		messages = append(messages,
+			llm.Message{Role: "user", Content: request, TopicTag: tag},
+			llm.Message{Role: "assistant", Content: outcome, TopicTag: tag},
+		)
+	}
+	messages = append(messages, llm.Message{
+		Role:     "user",
+		Content:  "return to the architecture docs topic and use the markdown count",
+		TopicTag: "current",
+	})
+	sess.SetMessages(messages)
+
+	req := cb.BuildRequest(sess)
+
+	var summaries []llm.Message
+	for _, msg := range req.Messages {
+		if msg.ContextKind == llm.ContextKindTopicSummary {
+			summaries = append(summaries, msg)
+		}
+	}
+	if len(summaries) == 0 {
+		t.Fatal("expected at least one relevant topic summary")
+	}
+	if len(summaries) >= 24 {
+		t.Fatalf("topic summaries were not capped: got %d summaries", len(summaries))
+	}
+	joined := ""
+	for _, summary := range summaries {
+		joined += summary.Content + "\n"
+	}
+	if !strings.Contains(joined, "37 markdown files") {
+		t.Fatalf("relevant older topic summary was dropped: %s", joined)
+	}
+	if strings.Count(joined, "unrelated outcome") > 12 {
+		t.Fatalf("irrelevant summaries dominated selected context: %s", joined)
 	}
 }

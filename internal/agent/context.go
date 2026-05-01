@@ -2,7 +2,9 @@ package agent
 
 import (
 	"fmt"
+	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/rs/zerolog/log"
 
@@ -93,6 +95,124 @@ func (cc ContextConfig) effectiveBudget() int {
 		return cc.BudgetConfig.BudgetForTier(cc.BudgetTier)
 	}
 	return cc.MaxTokens
+}
+
+func topicSummaryTokenBudget(remaining, totalBudget int) int {
+	if remaining <= 0 || totalBudget <= 0 {
+		return 0
+	}
+	return int(float64(totalBudget) * 0.08)
+}
+
+type topicSummaryCandidate struct {
+	message llm.Message
+	tokens  int
+	score   int
+	order   int
+}
+
+func (cb *ContextBuilder) selectTopicSummaries(blocks []TopicBlock, latestUserContent string, tokenBudget int) []llm.Message {
+	if len(blocks) == 0 || tokenBudget <= 0 {
+		return nil
+	}
+
+	latestTerms := relevanceTerms(latestUserContent)
+	candidates := make([]topicSummaryCandidate, 0, len(blocks))
+	for i, block := range blocks {
+		summary := SummarizeTopicBlock(block)
+		tokens := cb.estimateTokens(summary)
+		if tokens <= 0 {
+			continue
+		}
+		score := relevanceScore(summary, latestTerms)
+		// Recency is a tiebreaker, not the primary selection criterion.
+		score += i
+		candidates = append(candidates, topicSummaryCandidate{
+			message: llm.Message{
+				Role:        "system",
+				Content:     summary,
+				ContextKind: llm.ContextKindTopicSummary,
+			},
+			tokens: tokens,
+			score:  score,
+			order:  i,
+		})
+	}
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].score == candidates[j].score {
+			return candidates[i].order > candidates[j].order
+		}
+		return candidates[i].score > candidates[j].score
+	})
+
+	var selected []topicSummaryCandidate
+	used := 0
+	for _, candidate := range candidates {
+		if used+candidate.tokens > tokenBudget {
+			continue
+		}
+		selected = append(selected, candidate)
+		used += candidate.tokens
+	}
+	sort.SliceStable(selected, func(i, j int) bool {
+		return selected[i].order < selected[j].order
+	})
+
+	messages := make([]llm.Message, 0, len(selected))
+	for _, candidate := range selected {
+		messages = append(messages, candidate.message)
+	}
+	return messages
+}
+
+func relevanceTerms(text string) map[string]struct{} {
+	terms := make(map[string]struct{})
+	for _, raw := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}) {
+		if len(raw) < 4 || isTopicStopword(raw) {
+			continue
+		}
+		terms[raw] = struct{}{}
+	}
+	if _, ok := terms["interrupted"]; ok {
+		addImpliedContinuityTerms(terms)
+	}
+	if _, ok := terms["interruption"]; ok {
+		addImpliedContinuityTerms(terms)
+	}
+	if _, ok := terms["continuity"]; ok {
+		addImpliedContinuityTerms(terms)
+	}
+	return terms
+}
+
+func addImpliedContinuityTerms(terms map[string]struct{}) {
+	for _, term := range []string{"context", "pressure", "reflection", "window", "resume", "preserve"} {
+		terms[term] = struct{}{}
+	}
+}
+
+func relevanceScore(text string, terms map[string]struct{}) int {
+	if len(terms) == 0 {
+		return 0
+	}
+	score := 0
+	for term := range terms {
+		if strings.Contains(strings.ToLower(text), term) {
+			score += 100
+		}
+	}
+	return score
+}
+
+func isTopicStopword(term string) bool {
+	switch term {
+	case "about", "again", "also", "because", "could", "from", "have", "into", "just", "please", "return", "should", "that", "there", "this", "what", "when", "where", "with", "would":
+		return true
+	default:
+		return false
+	}
 }
 
 // ContextBuilder constructs LLM requests from session state with progressive
@@ -338,16 +458,18 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 
 	currentTopicMsgs, offTopicBlocks := PartitionByTopic(messages, currentTopic)
 
-	// Inject off-topic summaries as system notes (cheap, ~20 tokens each).
-	var topicSummaries []llm.Message
-	for _, block := range offTopicBlocks {
-		summary := SummarizeTopicBlock(block)
-		topicSummaries = append(topicSummaries, llm.Message{
-			Role:        "system",
-			Content:     summary,
-			ContextKind: llm.ContextKindTopicSummary,
-		})
+	latestUserContent := ""
+	for i := len(currentTopicMsgs) - 1; i >= 0; i-- {
+		if currentTopicMsgs[i].Role == "user" {
+			latestUserContent = currentTopicMsgs[i].Content
+			break
+		}
 	}
+
+	// Inject only the most useful off-topic summaries. These are continuity
+	// hints, not mandatory context bulk, so they are relevance-ranked and
+	// capped before they can crowd out active task evidence.
+	topicSummaries := cb.selectTopicSummaries(offTopicBlocks, latestUserContent, topicSummaryTokenBudget(remaining, budget))
 
 	// Use current-topic messages for the main history budget.
 	// Off-topic summaries are prepended (small, fixed cost).
