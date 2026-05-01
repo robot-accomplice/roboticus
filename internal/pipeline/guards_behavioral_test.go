@@ -1,6 +1,10 @@
 package pipeline
 
-import "testing"
+import (
+	"testing"
+
+	agenttools "roboticus/internal/agent/tools"
+)
 
 func TestSubagentClaimGuard_NarratedDelegation(t *testing.T) {
 	g := &SubagentClaimGuard{}
@@ -236,6 +240,114 @@ func TestTaskDeferralGuard_DownloadsFolderAliasRequiresInspectionEvidence(t *tes
 	result := g.CheckWithContext("Could you please confirm the exact path to your Downloads folder?", ctx)
 	if result.Passed {
 		t.Fatal("allowed common-folder alias should require inspection evidence instead of confirmation")
+	}
+}
+
+func TestTaskDeferralGuard_RejectsPartialArchitectureReviewAsNextSteps(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{
+		UserPrompt:        "Please review all of the subdirectories associated with the project at ~/code/roboticus and try to locate the architecture documentation. When you find it, review that documentation and compare it directly with the code. Then provide me with a summary of the alignment between architecture documentation and code implementation.",
+		SelectedToolNames: []string{"list_directory", "glob_files", "read_file"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "list_directory", Output: "ARCHITECTURE.md\narchitecture_rules.md\ncmd\ninternal\ndocs"},
+		},
+	}
+	result := g.CheckWithContext(`I located the architecture documentation files: ARCHITECTURE.md and architecture_rules.md.
+
+Next steps will involve reading these documents and comparing their content to the corresponding code implementations to evaluate alignment.
+
+Please confirm if you'd like me to proceed.`, ctx)
+	if result.Passed {
+		t.Fatal("multi-step architecture review should not finalize after locating files and defer the requested read/compare work")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry for partial architecture review deferral, got %#v", result)
+	}
+}
+
+func TestTaskDeferralGuard_RejectsArchitectureReviewWithoutCodeEvidence(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{
+		UserPrompt:        "Please review all of the subdirectories associated with the project at ~/code/roboticus and try to locate the architecture documentation. When you find it, review that documentation and compare it directly with the code. Then provide me with a summary of the alignment between architecture documentation and code implementation.",
+		SelectedToolNames: []string{"list_directory", "read_file"},
+		ToolResults: []ToolResultEntry{
+			{
+				ToolName:   "list_directory",
+				Output:     "ARCHITECTURE.md\ncmd\ninternal\ndocs",
+				Inspection: &agenttools.InspectionProof{ProofType: "inspection_result", Path: "/Users/jmachen/code/roboticus", Count: 20},
+			},
+			{
+				ToolName: "read_file",
+				Output:   "# Roboticus -- Architectural Principles\nConnector-Factory pattern...",
+				ReadProof: &agenttools.ArtifactReadProof{
+					ProofType:    "artifact_read",
+					ArtifactKind: "workspace_file",
+					Path:         "/Users/jmachen/code/roboticus/ARCHITECTURE.md",
+					Bytes:        9956,
+				},
+			},
+		},
+	}
+	result := g.CheckWithContext(`The architectural documentation for the project has been located. It outlines several key architectural principles.
+
+To properly assess the alignment between the architecture documentation and the actual code implementation, the following points should be analyzed:
+
+- Pipeline Implementation: Review internal/pipeline/pipeline.go.
+- Duplication Check: Inspect connectors and factories.
+
+The next step would be to perform code inspections of relevant files and directories based on the plans outlined above.`, ctx)
+	if result.Passed {
+		t.Fatal("architecture review should not pass after reading only documentation and no code-side evidence")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry for missing code-side comparison evidence, got %#v", result)
+	}
+
+	result = g.CheckWithContext(`The architectural principles for the Roboticus codebase outline several key guidelines that must be adhered to by contributors.
+
+### Comparison with Code Implementation
+
+- Separation of Concerns: Most connectors adhere to the outlined responsibilities, primarily parsing input and formatting output. Business logic remains isolated within factory functions, as evidenced in the internal/pipeline/pipeline.go file.
+- Error Handling: The use of core.GobError demonstrates a consistent approach to error management across the codebase.
+
+Overall, the Roboticus project follows a well-defined architectural structure that aligns with the documentation.`, ctx)
+	if result.Passed {
+		t.Fatal("architecture review should not pass by claiming code comparison without code-side read proof")
+	}
+
+	result = g.CheckWithContext(`### Summary of Alignment Between Architecture Documentation and Code Implementation
+
+#### Architecture Overview
+The architecture documentation outlines several foundational principles and guidelines.
+
+#### Code Implementation Review
+Based on the principles stated in the architecture documentation, the code implementation should reflect these guidelines.
+
+- Implementation of Connectors and Factories: Verify that connectors strictly handle inputs and outputs without incorporating business logic.
+- Duplication Check: Examine the code for any repeated logic across connectors.
+
+If you need a more detailed examination or specific code segments checked against the architecture principles, please let me know!`, ctx)
+	if result.Passed {
+		t.Fatal("architecture review should not pass with generic code-review suggestions and only documentation read evidence")
+	}
+
+	result = g.CheckWithContext(`### Summary of the Alignment between Architecture Documentation and Code Implementation for the Roboticus Project
+
+#### Key Architectural Principles
+
+1. **Connector-Factory Pattern**:
+   - The architecture emphasizes a division between connectors and factories, with a central Unified Pipeline responsible for the request lifecycle.
+   - **Alignment**: Check the implementation of the internal/pipeline/pipeline.go file to ensure that the pipeline stages are strictly adhered to the specified lifecycle stages outlined in the documentation.
+
+### Next Steps
+To finalize your evaluation, you should systematically:
+1. Inspect relevant code files in the internal/pipeline directory and any connector implementations.
+2. Document findings of compliance and deviations regarding the outlined architecture principles.
+3. Provide a specific review report indicating areas of alignment and divergence.
+
+If you prefer me to automatically run further inspection of mentioned files or provide specific code samples, please confirm, and I can proceed with that.`, ctx)
+	if result.Passed {
+		t.Fatal("architecture review should reject the live generic alignment/next-steps response without code-side read proof")
 	}
 }
 

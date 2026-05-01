@@ -692,6 +692,11 @@ older architecture docs had left too generic:
   job name, the cron tool may derive a deterministic label from the task rather
   than forcing a retry loop. The derived name must be returned in tool evidence
   so the operator can inspect or correct it.
+- **Cron mutation contracts must be explicit.** Creating a cron job requires a
+  schedule and an executable task/payload. The tool schema, prompt-facing
+  contract, guards, and live soaks must agree on that boundary: missing
+  required cron input is a clarification/blocking condition, while cron health
+  proof requires a fully specified successful create/list/delete path.
 - **Inspection-shaped questions must share the same focused-inspection
   authority as imperative inspection turns.** Questions like `what's in the
   vault`, `show me the files`, or `what about the vault in your workspace`
@@ -722,6 +727,15 @@ older architecture docs had left too generic:
   is already known.
   `code folder` must resolve onto the same focused inspection path instead of
   widening into generic question/retrieval behavior.
+- **Partial inspection progress is not task completion.** A multi-step
+  repository review request such as "locate architecture documentation, review
+  it, compare it to code, and summarize alignment" already grants permission to
+  perform the whole bounded review. Listing directories or locating candidate
+  documents is only the first observation. The guard/verifier path must reject
+  final answers that convert the remaining requested work into future "next
+  steps", a confirmation prompt, or a request for the operator to spur the
+  agent onward, unless current tool evidence proves the remaining work is
+  blocked.
 - **Filesystem destination resolution must use that same authority for authoring
   turns.** If the operator asks to write into an allowlisted non-workspace
   destination such as the Desktop Obsidian vault, the runtime is not allowed to
@@ -1090,6 +1104,13 @@ older architecture docs had left too generic:
   tool that is not on the selected surface is not allowed to stay named in
   generic prompt instructions, and an out-of-surface tool call is not allowed
   to execute merely because the global registry knows the tool name.
+- **Verbose prompt tool rosters are a context-pressure regression.**
+  Structured `llm.Request.Tools` remains the execution authority for providers
+  that support tool definitions. Prompt text should carry a compact capability
+  hint and model-accessible discovery/introspection path rather than restating
+  every selected tool description. Provider-specific text rosters are allowed
+  only behind an explicit compatibility profile when structured tools are not
+  enough.
 - **Artifact names are not authority-layer mutation directives.**
   A request to create or update a file/note named `runbook`, `policy`, `spec`,
   or similar is not allowed to flip the turn into authority-mutation mode by
@@ -1611,6 +1632,22 @@ therefore has a stronger invariant: `BuildRequestWithTrailingSystemOverlay`
 must preserve memory and memory-index system notes as well as chat history, and
 tests must fail if TOTOF or continuation ever become a synthetic replacement
 for working state.
+
+The long mixed-topic continuity soak exposed a second continuity failure mode:
+active working memory can exist but still be ineffective if it is selected by
+recency alone. After an interruption and a by-the-way topic, relevant
+current-session tool observations were older than newer low-value summaries, so
+the final return turn fell back to long-term memory search and missed the actual
+short-term record. Working-memory assembly must rank relevant current-session
+entries ahead of merely recent entries when the prompt asks to resume,
+reconcile, or return to an earlier topic.
+
+The follow-up soak exposed a third, adjacent compression failure: topic
+summaries preserved the initiating user prompt but not the assistant/tool
+outcome. That let the model see that a filesystem count happened without seeing
+the count, roadmap names, or top-level directories it needed to answer. Topic
+compression must keep the smallest useful request/outcome pair, not a
+question-only breadcrumb.
 
 The same audit exposed a capability-discovery seam adjacent to the skill-use
 regression: `introspect` is registered and classified, but was not pinned in
@@ -2213,6 +2250,43 @@ The corrected ownership rule is:
   The selected slice must have an explicit visual indicator so operators can
   connect aggregate budget pressure to the exact system, tools, memory,
   history, user, reflection, or unused-budget payload behind it.
+- Reflection payload pressure is now a first-class architecture gap. Reflection
+  should behave like memory retrieval: provide a compact index/hint that useful
+  evidence exists, then expose detailed reflective artifacts through tools or
+  explicit drill-down. Large always-on reflection overlays are a force-feed
+  pattern that can crowd out user instructions and working context.
+- The `System` context slice must expose constituent prompt sections in the
+  selected-slice detail pane. An aggregate system-token number is insufficient
+  for tuning because it hides whether pressure comes from platform rules,
+  identity/personality text, tool-use contracts, runtime notes, inspection
+  target context, or another prompt component.
+- System section labels must preserve prompt-source provenance. Broad labels
+  such as "Identity / Personality" are insufficient when multiple sections
+  originate from different sources; operators need to distinguish the
+  `FIRMWARE` immutable user-agent contract from the agent header and `OS`
+  identity/voice entries. `FIRMWARE` must be first when present because it
+  defines fundamental agent behavior in RFC 2119-style terms before malleable
+  personality or platform metadata enter the prompt.
+- FIRMWARE and OS are expectation/coherency mechanisms, not decorative prompt
+  text. FIRMWARE is mandatory and immutable; OS is expected for operator-facing
+  agents but may be omitted for subagents or constrained model profiles when
+  the overhead would reduce execution reliability.
+- FIRMWARE absence is a runtime defect, not an optional configuration state.
+  Missing, empty, or unparsable custom firmware may fall back to defaults, but
+  the final model request must still contain a FIRMWARE contract section before
+  agent identity/personality.
+- Mandatory FIRMWARE must be budget-bounded. If it grows large enough to crowd
+  out working context, the failure is architectural: expectations should move
+  into OS/operator/directive layers or retrievable context instead of bloating
+  the immutable contract.
+- Selected context-footprint slices need the same visual decomposition as the
+  top-level request footprint. Operators should be able to see, for example,
+  how the `System` slice is divided across FIRMWARE, OS, skills, tool-use
+  rules, and runtime notes without reading a long list first.
+- Model-selection forensics rendering must distinguish missing candidate
+  detail from negative evidence. Blank rows with repeated "no" badges are
+  worse than useless because they imply evaluated candidates while hiding
+  candidate names, sources, providers, and reasons.
 - Turn analysis rendering must follow the route contract. `/api/turns/{id}/analyze`
   returns `analysis` and `heuristic_tips`; dashboard renderers must not invent
   a parallel `summary`/`tips` contract that silently degrades successful
@@ -2237,10 +2311,30 @@ The corrected ownership rule is:
   narrows through clarification, uses tools, waits, resumes with shorthand, and
   expects prior observed facts to remain authoritative. The soak gate must
   model at least 25 turns of that pattern so context resets and false access or
-  capability denials are caught before release. The same interaction must stay
-  available to post-turn memory mining so useful relationship, workflow, and
-  project context can be persisted or deliberately ignored by policy instead
-  of disappearing with the prompt window.
+  capability denials are caught before release. The canonical long soak must
+  include a broad-to-narrow topic, a tool-use interruption with drilldown
+  questions, an unrelated "by the way" topic, and a return to the original
+  narrowed topic that incorporates intervening observed facts. The same
+  interaction must stay available to post-turn memory mining so useful
+  relationship, workflow, and project context can be persisted or deliberately
+  ignored by policy instead of disappearing with the prompt window.
+- current-turn tool evidence is itself a guard-relevance authority. A truth
+  guard must not exit early just because a classifier assigned a weak or
+  unrelated intent label when the same turn has successful tool results or a
+  selected tool surface. Runtime evidence outranks inferred intent labels for
+  capability-denial and execution-truth decisions.
+- reflection open issues are control state, not a writing prompt. When a
+  previous guard/verifier issue says a required evidence class is missing,
+  reflection cannot finalize unless the session now contains the matching typed
+  proof or a concrete block. Otherwise the loop must continue execution without
+  inventing an unrelated rewrite target
+- inspection guard requirements must follow the operator's requested output
+  shape. Listing/report-entry requests need concrete observed entries in the
+  answer, but count/aggregate requests need the numeric aggregate and method or
+  tool evidence. Applying entry-listing proof requirements to count prompts is
+  a verifier overconstraint and can produce a false HTTP 500 after successful
+  tool execution
+  requiring the model to say a magic phrase.
 
 This is not a Telegram-specific fix. It closes a systemic gap where an
 optimization layer could outrank operator intent and runtime capability truth.

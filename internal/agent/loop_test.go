@@ -14,6 +14,7 @@ import (
 	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
+	"roboticus/internal/session"
 	"roboticus/testutil"
 )
 
@@ -831,7 +832,7 @@ func TestLoop_PassesDatabaseStoreIntoToolContext(t *testing.T) {
 	})
 
 	session := NewSession("sess", "agent", "Duncan")
-	session.AddUserMessage("schedule quiet ticker")
+	session.AddUserMessage("schedule quiet ticker to run heartbeat")
 
 	if _, err := loop.Run(context.Background(), session); err != nil {
 		t.Fatalf("loop run failed: %v", err)
@@ -1669,6 +1670,88 @@ func TestLoop_FocusedAnalysisAuthoringEvidenceDoesNotCountAsExploratoryChurn(t *
 	}
 }
 
+func TestLoop_FocusedInspectionLargeArtifactReadsDoNotCountAsExploratoryChurn(t *testing.T) {
+	longDoc := strings.Repeat("architecture evidence\n", 180)
+	mock := &mockCompleter{
+		responses: []*llm.Response{
+			{
+				Model:    "gpt-4o-mini",
+				Provider: "openai",
+				ToolCalls: []llm.ToolCall{{
+					ID:   "call-1",
+					Type: "function",
+					Function: llm.ToolCallFunc{
+						Name:      "read_file",
+						Arguments: `{"path":"docs/architecture-gap-report.md"}`,
+					},
+				}},
+			},
+			{
+				Model:    "gpt-4o-mini",
+				Provider: "openai",
+				ToolCalls: []llm.ToolCall{{
+					ID:   "call-2",
+					Type: "function",
+					Function: llm.ToolCallFunc{
+						Name:      "read_file",
+						Arguments: `{"path":"docs/architecture-rules-diagrams.md"}`,
+					},
+				}},
+			},
+			{Content: "The architecture documentation partially aligns with the implementation; the main gap is route ownership."},
+		},
+	}
+	reg := NewToolRegistry()
+	reg.Register(&artifactReadEvidenceTool{name: "read_file", path: "docs/architecture-gap-report.md", content: longDoc})
+
+	cfg := DefaultLoopConfig()
+	cfg.MaxReadOnlyExploration = 1
+	loop := NewLoop(cfg, LoopDeps{
+		LLM:     mock,
+		Tools:   reg,
+		Context: NewContextBuilder(DefaultContextConfig()),
+	})
+
+	session := NewSession("sess-1", "agent-1", "TestBot")
+	session.AddUserMessage("Locate the architecture documentation, read it, compare it directly with the code, and summarize alignment.")
+	session.SetTaskVerificationHints("task", "complex", "execute_directly", nil)
+	session.SetTurnEnvelopePolicy("standard", "focused_inspection", "test")
+
+	result, err := loop.Run(context.Background(), session)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(result, "architecture documentation") {
+		t.Fatalf("result = %q, want architecture review completion", result)
+	}
+	if got := loop.DoneReason(); got != "" {
+		t.Fatalf("done reason = %q, want empty", got)
+	}
+}
+
+func TestValidateMutationToolContract_BlocksUngroundedCronPayload(t *testing.T) {
+	sess := session.New("sess-cron-contract", "agent", "Agent")
+	sess.AddUserMessage("schedule a cron job that runs every 5 minutes and tell me exactly what was scheduled")
+
+	output, blocked := validateMutationToolContract("cron", `{"action":"create","schedule":"*/5 * * * *","task":"echo \"Cron heartbeat: $(date)\""}`, sess)
+	if !blocked {
+		t.Fatal("expected ungrounded invented cron payload to be blocked")
+	}
+	if !strings.Contains(output, "ask the operator what task should run") {
+		t.Fatalf("block output should ask for missing task, got %q", output)
+	}
+}
+
+func TestValidateMutationToolContract_AllowsGroundedCronPayload(t *testing.T) {
+	sess := session.New("sess-cron-contract-grounded", "agent", "Agent")
+	sess.AddUserMessage("schedule a cron job named quiet ticker that records tick every 5 minutes")
+
+	output, blocked := validateMutationToolContract("cron", `{"action":"create","schedule":"*/5 * * * *","task":"record tick"}`, sess)
+	if blocked {
+		t.Fatalf("expected grounded cron payload to pass, got %q", output)
+	}
+}
+
 func TestTurnProfileCountsReadOnlyEvidenceAsProgress_FocusedSourceCode(t *testing.T) {
 	if !turnProfileCountsReadOnlyEvidenceAsProgress("focused_source_code") {
 		t.Fatal("focused source code profile should count bounded read-only evidence as progress")
@@ -2151,6 +2234,43 @@ func TestLoop_ReflectPromissoryExecutionContinuesInsteadOfFinalizing(t *testing.
 
 func TestLoop_ReflectEmbeddedPromissoryExecutionContinuesInsteadOfFinalizing(t *testing.T) {
 	assertReflectContinueLeavesNoSentinelInSession(t, "sess-embedded-promissory-reflect", "The preliminary fetch did not provide the actual score. I will now proceed to use the browser tool to extract the relevant information.\n\nContinuing execution to extract the score.")
+}
+
+func TestLoop_ReflectOpenCodeEvidenceIssueContinuesWithoutMagicPhrase(t *testing.T) {
+	contextBuilder := NewContextBuilder(DefaultContextConfig())
+	mock := &requestCapturingCompleter{
+		responses: []*llm.Response{{
+			Content: "The architecture documentation outlines several principles. The code implementation should be checked against those principles.",
+		}},
+	}
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+		LLM:     mock,
+		Context: contextBuilder,
+	})
+
+	session := NewSession("sess-open-code-evidence", "agent-1", "TestBot")
+	session.AddUserMessage("review the architecture documentation and compare it directly with the code")
+	docProof := agenttools.NewArtifactReadProof("workspace_file", "/Users/jmachen/code/roboticus/ARCHITECTURE.md", "# architecture")
+	session.AddToolResultWithMetadata("call-doc", "read_file", "# architecture", docProof.Metadata(), false)
+	session.AddSystemMessage("Your previous response was rejected by the task_deferral guard: architecture review finalized without code-side comparison evidence.")
+
+	action, err := loop.reflect(context.Background(), session)
+	if err != nil {
+		t.Fatalf("reflect: %v", err)
+	}
+	if action != ActionThink {
+		t.Fatalf("action = %v, want ActionThink continuation", action)
+	}
+	artifact := session.ContinuationArtifact()
+	if artifact == nil {
+		t.Fatal("expected continuation artifact for unresolved code-side evidence issue")
+	}
+	if !strings.Contains(artifact.RemainingWork, "code-side comparison evidence") {
+		t.Fatalf("remaining work = %q, want code-side evidence issue", artifact.RemainingWork)
+	}
+	if got := session.LastAssistantContent(); strings.Contains(got, "architecture documentation outlines") {
+		t.Fatalf("reflection final content was persisted despite unresolved evidence issue: %q", got)
+	}
 }
 
 func TestLoop_ReflectNeverPersistsContinueExecutionSentinel(t *testing.T) {

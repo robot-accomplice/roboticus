@@ -18,6 +18,21 @@ func TestBuildSystemPrompt_ContainsAgentName(t *testing.T) {
 	}
 }
 
+func TestBuildSystemPrompt_FirmwareAlwaysPresentAndFirst(t *testing.T) {
+	cfg := PromptConfig{AgentName: "Roboticus"}
+	prompt := BuildSystemPrompt(cfg)
+
+	if !strings.HasPrefix(prompt, "## Immutable User-Agent Contract\n") {
+		t.Fatalf("system prompt should start with FIRMWARE contract, got prefix %q", prompt[:min(len(prompt), 80)])
+	}
+	if !strings.Contains(prompt, "MUST: Preserve user trust") {
+		t.Fatal("system prompt should include default FIRMWARE contract when custom firmware is absent")
+	}
+	if strings.Index(prompt, "## Immutable User-Agent Contract") > strings.Index(prompt, "You are Roboticus") {
+		t.Fatal("FIRMWARE contract should precede agent header")
+	}
+}
+
 func TestBuildSystemPrompt_ContainsVersion(t *testing.T) {
 	cfg := PromptConfig{AgentName: "Bot", Version: "1.0.0"}
 	prompt := BuildSystemPrompt(cfg)
@@ -32,6 +47,38 @@ func TestBuildSystemPrompt_ContainsFirmware(t *testing.T) {
 	if !strings.Contains(prompt, "Custom firmware text") {
 		t.Error("should contain firmware")
 	}
+}
+
+func TestBuildSystemPrompt_FirmwarePrecedesAgentHeaderAndIdentity(t *testing.T) {
+	cfg := PromptConfig{
+		AgentName:   "Bot",
+		Firmware:    "The agent MUST preserve user trust.",
+		Personality: "Friendly and helpful.",
+	}
+	prompt := BuildSystemPrompt(cfg)
+
+	firmwareIdx := strings.Index(prompt, "## Immutable User-Agent Contract")
+	headerIdx := strings.Index(prompt, "You are Bot, an autonomous AI agent.")
+	identityIdx := strings.Index(prompt, "## Identity")
+	if firmwareIdx < 0 {
+		t.Fatal("system prompt missing immutable user-agent contract section")
+	}
+	if headerIdx < 0 {
+		t.Fatal("system prompt missing agent header")
+	}
+	if identityIdx < 0 {
+		t.Fatal("system prompt missing identity section")
+	}
+	if !(firmwareIdx < headerIdx && headerIdx < identityIdx) {
+		t.Fatalf("system prompt order = firmware:%d header:%d identity:%d, want firmware before header before identity", firmwareIdx, headerIdx, identityIdx)
+	}
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
 }
 
 func TestBuildSystemPrompt_ContainsPersonality(t *testing.T) {
@@ -133,14 +180,17 @@ func TestBuildSystemPrompt_OperationalIntrospectionBlock(t *testing.T) {
 		t.Error("should contain introspection block")
 	}
 
-	// L2+ uses full introspection with tool listing.
+	// L2+ uses full introspection with a compact tool-surface hint.
 	cfg.BudgetTier = 2
 	prompt = BuildSystemPrompt(cfg)
 	if !strings.Contains(prompt, "Operational Introspection") {
 		t.Error("L2 should contain full operational introspection block")
 	}
-	if !strings.Contains(prompt, "3 tools") {
-		t.Error("L2 should list tool count")
+	if !strings.Contains(prompt, "3 selected tool(s) as structured definitions") {
+		t.Error("L2 should expose selected tool count without a verbose roster")
+	}
+	if strings.Contains(prompt, "search, read_file, shell") {
+		t.Error("L2 should not list selected tool names as prompt roster text")
 	}
 	if !strings.Contains(prompt, "use that first") {
 		t.Error("L2 should treat injected current-turn evidence as the first memory authority")
@@ -246,6 +296,12 @@ func TestBuildSystemPrompt_FocusedSourceCodeContract(t *testing.T) {
 	if !strings.Contains(prompt, "Prefer list_directory, glob_files, and read_file") {
 		t.Fatal("prompt should steer source-backed code turns toward authoritative source reads")
 	}
+	if !strings.Contains(prompt, "Do not stop after locating files") {
+		t.Fatal("prompt should forbid partial locate-only completion on multi-step code reviews")
+	}
+	if !strings.Contains(prompt, "at least one representative implementation artifact") {
+		t.Fatal("prompt should require code-side evidence for architecture alignment reviews")
+	}
 	if !strings.Contains(prompt, "Do not broaden the search to parent code directories") {
 		t.Fatal("prompt should discourage broad parent-directory inventory")
 	}
@@ -279,6 +335,30 @@ func TestBuildSystemPrompt_BashGuidanceUsesEffectivePathConstraints(t *testing.T
 	}
 	if strings.Contains(prompt, "allowed paths and security policy") {
 		t.Fatalf("prompt should not overclaim security policy visibility, got %q", prompt)
+	}
+}
+
+func TestBuildSystemPrompt_ToolBlockUsesCompactCapabilityHint(t *testing.T) {
+	cfg := PromptConfig{
+		AgentName: "Bot",
+		ToolNames: []string{"echo", "web_search"},
+		ToolDescs: [][2]string{
+			{"echo", "Echo a string back"},
+			{"web_search", "Search the web"},
+		},
+	}
+	prompt := BuildSystemPrompt(cfg)
+	if !strings.Contains(prompt, "This request includes 2 selected runtime tool(s)") {
+		t.Fatal("tool block should include compact selected-tool count")
+	}
+	if !strings.Contains(prompt, "Tool names and schemas are attached to this request as structured tool definitions") {
+		t.Fatal("tool block should point to structured tool definitions")
+	}
+	if strings.Contains(prompt, "### Available Tools") {
+		t.Fatal("tool block should not render verbose available-tools roster")
+	}
+	if strings.Contains(prompt, "Echo a string back") || strings.Contains(prompt, "Search the web") {
+		t.Fatal("tool block should not restate selected tool descriptions")
 	}
 }
 

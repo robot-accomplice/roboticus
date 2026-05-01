@@ -54,13 +54,7 @@ func RequestContextFootprint(req *Request) ContextFootprint {
 		}
 		kind := normalizeContextKind(msg.ContextKind, msg.Role)
 		fp.Categories[kind] += tokens
-		fp.Details[kind] = append(fp.Details[kind], ContextFootprintDetail{
-			Kind:    "message",
-			Role:    msg.Role,
-			Name:    msg.Name,
-			Tokens:  tokens,
-			Preview: boundedPreview(text, 240),
-		})
+		fp.Details[kind] = append(fp.Details[kind], contextDetailsForMessage(kind, msg, text, tokens)...)
 		fp.UsedTokens += tokens
 	}
 	toolTokens := 0
@@ -96,6 +90,19 @@ func RequestContextFootprint(req *Request) ContextFootprint {
 	return fp
 }
 
+func contextDetailsForMessage(kind string, msg Message, text string, tokens int) []ContextFootprintDetail {
+	if kind == ContextKindSystem && strings.EqualFold(msg.Role, "system") {
+		return systemPromptSectionDetails(text, tokens)
+	}
+	return []ContextFootprintDetail{{
+		Kind:    "message",
+		Role:    msg.Role,
+		Name:    msg.Name,
+		Tokens:  tokens,
+		Preview: boundedPreview(text, 240),
+	}}
+}
+
 func messageTextForFootprint(msg Message) string {
 	if len(msg.ContentParts) == 0 {
 		return msg.Content
@@ -127,6 +134,139 @@ func normalizeContextKind(kind, role string) string {
 		return ContextKindSystem
 	}
 	return ContextKindHistory
+}
+
+func systemPromptSectionDetails(text string, totalTokens int) []ContextFootprintDetail {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return []ContextFootprintDetail{{
+			Kind:   "system_section",
+			Name:   "System",
+			Tokens: totalTokens,
+		}}
+	}
+	type section struct {
+		name string
+		text string
+	}
+	sections := make([]section, 0, 8)
+	var currentName string
+	var current strings.Builder
+	flush := func() {
+		part := strings.TrimSpace(current.String())
+		if part == "" {
+			current.Reset()
+			return
+		}
+		name := strings.TrimSpace(currentName)
+		if name == "" {
+			name = classifySystemPreamble(part)
+		}
+		sections = append(sections, section{name: name, text: part})
+		current.Reset()
+	}
+	for _, line := range strings.Split(text, "\n") {
+		if name, ok := systemPromptHeadingName(line); ok {
+			flush()
+			currentName = name
+			current.WriteString(line)
+			current.WriteByte('\n')
+			continue
+		}
+		current.WriteString(line)
+		current.WriteByte('\n')
+	}
+	flush()
+	if len(sections) <= 1 {
+		return []ContextFootprintDetail{{
+			Kind:    "message",
+			Role:    "system",
+			Name:    "System",
+			Tokens:  totalTokens,
+			Preview: boundedPreview(text, 240),
+		}}
+	}
+	details := make([]ContextFootprintDetail, 0, len(sections))
+	for _, sec := range sections {
+		details = append(details, ContextFootprintDetail{
+			Kind:    "system_section",
+			Role:    "system",
+			Name:    sec.name,
+			Tokens:  EstimateTokens(sec.text),
+			Preview: boundedPreview(sec.text, 240),
+		})
+	}
+	return details
+}
+
+func systemPromptHeadingName(line string) (string, bool) {
+	trimmed := strings.TrimSpace(line)
+	if !strings.HasPrefix(trimmed, "#") {
+		return "", false
+	}
+	level := 0
+	for level < len(trimmed) && trimmed[level] == '#' {
+		level++
+	}
+	if level > 2 {
+		return "", false
+	}
+	trimmed = strings.TrimLeft(trimmed, "#")
+	trimmed = strings.TrimSpace(trimmed)
+	if trimmed == "" {
+		return "", false
+	}
+	if idx := strings.Index(trimmed, "{"); idx >= 0 {
+		trimmed = strings.TrimSpace(trimmed[:idx])
+	}
+	if idx := strings.Index(trimmed, " - "); idx >= 0 {
+		trimmed = strings.TrimSpace(trimmed[:idx])
+	}
+	return normalizeSystemSectionName(trimmed), true
+}
+
+func classifySystemPreamble(text string) string {
+	lower := strings.ToLower(text)
+	switch {
+	case strings.Contains(lower, "you are"):
+		return "Agent Header"
+	case strings.Contains(lower, "personality") || strings.Contains(lower, "voice"):
+		return "System Preamble: Identity"
+	case strings.Contains(lower, "trust_boundary") || strings.Contains(lower, "boundary:"):
+		return "Trust Boundaries"
+	default:
+		return "System Preamble"
+	}
+}
+
+func normalizeSystemSectionName(name string) string {
+	lower := strings.ToLower(name)
+	switch {
+	case strings.Contains(lower, "immutable user-agent contract") || strings.Contains(lower, "framework rules") || strings.Contains(lower, "platform"):
+		return "FIRMWARE: Immutable User-Agent Contract"
+	case strings.Contains(lower, "voice"):
+		return "OS: Voice Profile"
+	case strings.Contains(lower, "identity") || strings.Contains(lower, "personality"):
+		return "OS: Identity"
+	case strings.Contains(lower, "operator"):
+		return "OPERATOR: Context"
+	case strings.Contains(lower, "directive"):
+		return "DIRECTIVES: Active Directives"
+	case strings.Contains(lower, "tool"):
+		return "Tool Use Rules"
+	case strings.Contains(lower, "runtime"):
+		return "Runtime Context"
+	case strings.Contains(lower, "inspection") || strings.Contains(lower, "target"):
+		return "Inspection Target"
+	case strings.Contains(lower, "memory"):
+		return "Memory Instructions"
+	case strings.Contains(lower, "safety") || strings.Contains(lower, "policy"):
+		return "Safety / Policy"
+	case strings.Contains(lower, "reflect"):
+		return "Reflection Instructions"
+	default:
+		return name
+	}
 }
 
 func toolDefinitionDetails(tools []ToolDef) []ContextFootprintDetail {

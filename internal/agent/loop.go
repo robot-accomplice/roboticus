@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -777,6 +778,22 @@ func (l *Loop) reflect(ctx context.Context, session *Session) (Action, error) {
 		return ActionThink, nil
 	}
 
+	if continueNeeded, reason := reflectionOpenIssueStillRequiresExecution(totof.OpenIssues, session); continueNeeded {
+		artifact := session.BuildContinuationArtifact(reason, continuationInstruction)
+		session.SetContinuationArtifact(&artifact)
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("reflection_continues_execution", "warning",
+				"post-observation reflection still has unmet evidence requirements",
+				"The reflection artifact contained a structured open issue whose required typed proof was still absent, so the framework continued execution without relying on a model control phrase.",
+				map[string]any{
+					"source": "structured_open_issue",
+					"reason": reason,
+				},
+			)
+		}
+		return ActionThink, nil
+	}
+
 	if trimmed == "" {
 		if toolResultCount(session) > 0 {
 			content := strings.TrimSpace(l.synthesizeFromToolResults(session))
@@ -789,6 +806,59 @@ func (l *Loop) reflect(ctx context.Context, session *Session) (Action, error) {
 
 	session.AddAssistantMessageWithPhase(scrubControlSentinels(resp.Content), nil, "reflect")
 	return ActionFinish, nil
+}
+
+func reflectionOpenIssueStillRequiresExecution(openIssues []string, session *Session) (bool, string) {
+	for _, issue := range openIssues {
+		trimmed := strings.TrimSpace(issue)
+		lower := strings.ToLower(trimmed)
+		if strings.Contains(lower, "without code-side comparison evidence") ||
+			strings.Contains(lower, "lacks code-side evidence") ||
+			strings.Contains(lower, "missing code-side evidence") {
+			if !sessionHasCodeSideEvidence(session) {
+				return true, trimmed
+			}
+		}
+	}
+	return false, ""
+}
+
+func sessionHasCodeSideEvidence(session *Session) bool {
+	if session == nil {
+		return false
+	}
+	for _, msg := range session.Messages() {
+		if msg.Role != "tool" {
+			continue
+		}
+		if proof, ok := agenttools.ParseArtifactReadProof(msg.Metadata); ok && reflectionCodeEvidencePath(proof.Path) {
+			return true
+		}
+		if proof, ok := agenttools.ParseInspectionProof(msg.Metadata); ok && reflectionCodeEvidencePath(proof.Path) {
+			return true
+		}
+	}
+	return false
+}
+
+func reflectionCodeEvidencePath(path string) bool {
+	lower := strings.ToLower(strings.TrimSpace(path))
+	if lower == "" {
+		return false
+	}
+	if strings.HasSuffix(lower, ".go") ||
+		strings.HasSuffix(lower, ".ts") ||
+		strings.HasSuffix(lower, ".tsx") ||
+		strings.HasSuffix(lower, ".js") ||
+		strings.HasSuffix(lower, ".jsx") ||
+		strings.HasSuffix(lower, ".py") ||
+		strings.HasSuffix(lower, ".sh") {
+		return true
+	}
+	return strings.Contains(lower, "/internal/") ||
+		strings.Contains(lower, "/cmd/") ||
+		strings.Contains(lower, "/testutil/") ||
+		strings.Contains(lower, "/scripts/")
 }
 
 // act executes pending tool calls from the last LLM response.
@@ -982,6 +1052,30 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 				)
 			}
 			execArgs = normalizedArgs
+		}
+		if output, blocked := validateMutationToolContract(tc.Function.Name, execArgs, session); blocked {
+			l.resetReadOnlyExploration()
+			session.AddToolResult(tc.ID, tc.Function.Name, output, true)
+			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+				obs.RecordEvent("tool_call_contract_blocked", "warning",
+					"state-changing tool call blocked by mutation contract",
+					"The framework rejected a state-changing tool call whose required payload was not grounded in the operator request or recent session context.",
+					map[string]any{
+						"tool_call_id": tc.ID,
+						"tool_name":    tc.Function.Name,
+						"reason_code":  "ungrounded_mutation_payload",
+					},
+				)
+			}
+			l.recordToolExecution(ctx, ToolExecutionRecord{
+				TurnID:     core.TurnIDFromCtx(ctx),
+				ToolCallID: tc.ID,
+				ToolName:   tc.Function.Name,
+				Input:      execArgs,
+				Output:     output,
+				Status:     "invalid_arguments",
+			})
+			continue
 		}
 		replayFingerprint := agenttools.ReplayFingerprintForCall(tc.Function.Name, execArgs)
 		l.mu.Lock()
@@ -1322,6 +1416,82 @@ func successfulReplayCount(session *Session, toolName string, fingerprint agentt
 	return count
 }
 
+func validateMutationToolContract(toolName, args string, session *Session) (string, bool) {
+	if strings.TrimSpace(strings.ToLower(toolName)) != "cron" {
+		return "", false
+	}
+	var payload struct {
+		Action string `json:"action"`
+		Task   string `json:"task"`
+	}
+	if err := json.Unmarshal([]byte(args), &payload); err != nil {
+		return "", false
+	}
+	if strings.TrimSpace(strings.ToLower(payload.Action)) != "create" {
+		return "", false
+	}
+	task := strings.TrimSpace(payload.Task)
+	if task == "" {
+		return "", false
+	}
+	if mutationPayloadGroundedInUserContext(task, recentUserContext(session, 4)) {
+		return "", false
+	}
+	return "error: cron create requires a concrete task/payload grounded in the current request or recent session context; ask the operator what task should run before scheduling", true
+}
+
+func recentUserContext(session *Session, limit int) string {
+	if session == nil || limit <= 0 {
+		return ""
+	}
+	msgs := session.Messages()
+	parts := make([]string, 0, limit)
+	for i := len(msgs) - 1; i >= 0 && len(parts) < limit; i-- {
+		if msgs[i].Role == "user" {
+			parts = append(parts, msgs[i].Content)
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
+func mutationPayloadGroundedInUserContext(payload, context string) bool {
+	payloadTokens := meaningfulMutationTokens(payload)
+	if len(payloadTokens) == 0 {
+		return false
+	}
+	contextTokens := meaningfulMutationTokens(context)
+	if len(contextTokens) == 0 {
+		return false
+	}
+	for token := range payloadTokens {
+		if contextTokens[token] {
+			return true
+		}
+	}
+	return false
+}
+
+func meaningfulMutationTokens(text string) map[string]bool {
+	tokens := make(map[string]bool)
+	for _, raw := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}) {
+		if len(raw) < 3 || mutationGroundingStopwords[raw] {
+			continue
+		}
+		tokens[raw] = true
+	}
+	return tokens
+}
+
+var mutationGroundingStopwords = map[string]bool{
+	"cron": true, "job": true, "jobs": true, "schedule": true, "scheduled": true,
+	"every": true, "minute": true, "minutes": true, "hour": true, "hours": true,
+	"run": true, "runs": true, "running": true, "task": true, "payload": true,
+	"create": true, "created": true, "named": true, "name": true, "tell": true,
+	"exactly": true, "what": true, "the": true, "and": true, "that": true,
+}
+
 func isPlaceholderAssistantContent(content string) bool {
 	trimmed := strings.ToLower(strings.TrimSpace(content))
 	switch trimmed {
@@ -1515,7 +1685,9 @@ func inspectionEvidenceCountsAsProgress(session *Session, toolName string, resul
 		}
 	case agenttools.OperationArtifactRead:
 		if proof, ok := agenttools.ParseArtifactReadProof(result.Metadata); ok {
-			return strings.TrimSpace(proof.Content) != ""
+			return proof.Bytes > 0 ||
+				strings.TrimSpace(proof.Content) != "" ||
+				strings.TrimSpace(proof.ContentPreview) != ""
 		}
 	}
 	return false

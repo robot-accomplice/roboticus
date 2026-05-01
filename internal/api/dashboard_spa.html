@@ -475,21 +475,22 @@
     .ctx-footprint-shell.compact .ctx-footprint-pane { min-height: 0; }
     .ctx-bar.ctx-bar-vertical { display: flex; flex-direction: column; width: 100%; height: 330px; border-radius: 6px; overflow: visible; background: rgba(255,255,255,0.04); }
     .ctx-footprint-shell.compact .ctx-bar.ctx-bar-vertical { min-height: 190px; }
-    .ctx-bar.ctx-bar-vertical .ctx-slice { position: relative; display: flex; flex-direction: column; justify-content: center; min-height: 0; width: 100%; border: 0; border-bottom: 1px solid rgba(0,0,0,0.35); padding: 0.15rem 0.5rem; cursor: pointer; color: rgba(255,255,255,0.92); overflow: visible; transition: filter 0.15s, box-shadow 0.15s, transform 0.15s; font: inherit; text-align: left; flex-grow: 0; flex-shrink: 0; }
+    .ctx-bar.ctx-bar-vertical .ctx-slice { position: relative; display: flex; flex-direction: column; justify-content: center; min-height: 0; width: 100%; border: 0; border-bottom: 1px solid rgba(0,0,0,0.35); padding: 0.15rem 0.5rem; cursor: pointer; color: rgba(255,255,255,0.92); overflow: hidden; transition: filter 0.15s, box-shadow 0.15s, transform 0.15s; font: inherit; text-align: left; flex-grow: 0; flex-shrink: 0; }
     .ctx-bar.ctx-bar-vertical .ctx-slice.zero-slice { flex-basis: 0 !important; height: 0; min-height: 0; padding-top: 0; padding-bottom: 0; border-bottom: 0; }
     .ctx-bar.ctx-bar-vertical .ctx-slice.zero-slice::before { content: ''; position: absolute; left: 0; right: 0; top: -2px; height: 3px; background: currentColor; box-shadow: 0 0 8px currentColor; }
     .ctx-bar.ctx-bar-vertical .ctx-slice:last-child { border-bottom: 0; }
     .ctx-bar.ctx-bar-vertical .ctx-slice:hover { filter: brightness(1.18); }
     .ctx-bar.ctx-bar-vertical .ctx-slice.active { box-shadow: inset 0 0 0 2px rgba(255,255,255,0.55), 0 0 14px rgba(255,255,255,0.12); z-index: 2; }
     .ctx-bar.ctx-bar-vertical .ctx-slice.active::after { content: ''; position: absolute; right: -18px; top: 50%; transform: translateY(-50%); border-top: 8px solid transparent; border-bottom: 8px solid transparent; border-left: 12px solid currentColor; filter: drop-shadow(0 0 6px rgba(255,255,255,0.35)); }
-    .ctx-slice-label { display: flex; justify-content: space-between; gap: 0.75rem; align-items: baseline; font-size: 0.72rem; font-weight: 700; line-height: 1.25; text-transform: uppercase; letter-spacing: 0.05em; text-shadow: 0 1px 2px rgba(0,0,0,0.45); }
-    .ctx-slice-label .ctx-slice-tokens { font-size: 0.66rem; font-weight: 500; white-space: nowrap; opacity: 0.9; }
+    .ctx-slice-label { display: block; font-size: 0.72rem; font-weight: 700; line-height: 1.2; text-transform: uppercase; letter-spacing: 0.05em; text-shadow: 0 1px 2px rgba(0,0,0,0.45); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ctx-slice-label .ctx-slice-tokens { display: none; }
     .ctx-slice-meta { margin-top: 0.1rem; font-size: 0.62rem; color: rgba(255,255,255,0.78); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .ctx-slice.ctx-slice-compact .ctx-slice-label, .ctx-slice.ctx-slice-compact .ctx-slice-meta,
-    .ctx-slice.ctx-slice-tiny .ctx-slice-label, .ctx-slice.ctx-slice-tiny .ctx-slice-meta { opacity: 0; pointer-events: none; }
-    .ctx-slice.ctx-slice-compact::before,
-    .ctx-slice.ctx-slice-tiny::before { content: attr(data-slice-label); position: absolute; left: 0.5rem; top: 50%; transform: translateY(-50%); font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: rgba(255,255,255,0.94); text-shadow: 0 1px 2px rgba(0,0,0,0.45); white-space: nowrap; }
-    .ctx-slice.ctx-slice-tiny::before { content: ''; left: 0; right: 0; height: 3px; background: currentColor; box-shadow: 0 0 8px currentColor; }
+    .ctx-slice.ctx-slice-tiny .ctx-slice-label, .ctx-slice.ctx-slice-tiny .ctx-slice-meta,
+    .ctx-slice.ctx-slice-micro .ctx-slice-label, .ctx-slice.ctx-slice-micro .ctx-slice-meta { display: none; }
+    .ctx-slice.ctx-slice-compact::before { content: attr(data-slice-label); position: absolute; left: 0.5rem; top: 50%; transform: translateY(-50%); font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: rgba(255,255,255,0.94); text-shadow: 0 1px 2px rgba(0,0,0,0.45); white-space: nowrap; }
+    .ctx-slice.ctx-slice-tiny::before,
+    .ctx-slice.ctx-slice-micro::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 3px; transform: translateY(-50%); background: currentColor; box-shadow: 0 0 8px currentColor; }
     .ctx-slice.zero-slice .ctx-slice-label, .ctx-slice.zero-slice .ctx-slice-meta { position: absolute; left: 0.5rem; top: -0.72rem; opacity: 0; pointer-events: none; }
     .ctx-footprint-pane { position: relative; min-height: 360px; border: 1px solid var(--border-ghost); border-radius: 8px; background: rgba(0,0,0,0.18); padding: 0.875rem; }
     .ctx-footprint-pane::before { content: 'Selected Slice'; display: block; margin-bottom: 0.5rem; color: var(--muted); font-size: 0.625rem; text-transform: uppercase; letter-spacing: 0.08em; }
@@ -1271,10 +1272,11 @@
       var details = seg.details || [];
       var active = idx === selectedIdx ? ' active' : '';
       var zeroClass = displayPct === 0 ? ' zero-slice' : '';
-      var compactClass = displayPct >= 4 && displayPct < 9 ? ' ctx-slice-compact' : '';
-      var tinyClass = displayPct > 0 && displayPct < 4 ? ' ctx-slice-tiny' : '';
+      var compactClass = displayPct >= 8 && displayPct < 14 ? ' ctx-slice-compact' : '';
+      var tinyClass = displayPct >= 2 && displayPct < 8 ? ' ctx-slice-tiny' : '';
+      var microClass = displayPct > 0 && displayPct < 2 ? ' ctx-slice-micro' : '';
       var suffix = details.length > 0 ? ' · ' + details.length + ' items' : '';
-      html += '<button type="button" class="ctx-slice ' + ctxSegmentClass(seg.key) + active + zeroClass + compactClass + tinyClass + '" style="flex-basis:' + displayPct + '%;color:var(--text)" title="' + esc(seg.label || seg.key) + ': ' + tokens.toLocaleString() + ' tokens" data-slice-label="' + esc(seg.label || seg.key) + '" data-footprint-target="' + id + '-' + idx + '">';
+      html += '<button type="button" class="ctx-slice ' + ctxSegmentClass(seg.key) + active + zeroClass + compactClass + tinyClass + microClass + '" style="flex-basis:' + displayPct + '%;color:var(--text)" title="' + esc(seg.label || seg.key) + ': ' + tokens.toLocaleString() + ' tokens" data-slice-label="' + esc(seg.label || seg.key) + '" data-footprint-target="' + id + '-' + idx + '">';
       html += '<span class="ctx-slice-label"><span>' + esc(seg.label || seg.key) + '</span><span class="ctx-slice-tokens">' + tokens.toLocaleString() + '</span></span>';
       html += '<span class="ctx-slice-meta">' + pct + '% of budget' + suffix + '</span>';
       html += '</button>';

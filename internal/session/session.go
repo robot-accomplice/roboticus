@@ -146,7 +146,12 @@ func (s *Session) SetMessages(messages []llm.Message) {
 
 // AddUserMessage appends a user message.
 func (s *Session) AddUserMessage(content string) {
-	s.messages = append(s.messages, llm.Message{Role: "user", Content: content})
+	s.AddUserMessageWithTopic(content, "")
+}
+
+// AddUserMessageWithTopic appends a user message with its persisted topic tag.
+func (s *Session) AddUserMessageWithTopic(content, topicTag string) {
+	s.messages = append(s.messages, llm.Message{Role: "user", Content: content, TopicTag: topicTag})
 }
 
 // AddSystemMessage appends a system message.
@@ -327,13 +332,22 @@ func (s *Session) AddAssistantMessage(content string, toolCalls []llm.ToolCall) 
 	s.AddAssistantMessageWithPhase(content, toolCalls, "")
 }
 
+// AddAssistantMessageWithTopic appends an assistant message with a persisted topic tag.
+func (s *Session) AddAssistantMessageWithTopic(content string, toolCalls []llm.ToolCall, topicTag string) {
+	s.addAssistantMessage(content, toolCalls, "", topicTag)
+}
+
 // AddAssistantMessageWithPhase appends an assistant message and records which
 // execution phase produced it when the caller knows that provenance.
 func (s *Session) AddAssistantMessageWithPhase(content string, toolCalls []llm.ToolCall, phase string) {
+	s.addAssistantMessage(content, toolCalls, phase, "")
+}
+
+func (s *Session) addAssistantMessage(content string, toolCalls []llm.ToolCall, phase, topicTag string) {
 	historyToolCalls := append([]llm.ToolCall(nil), toolCalls...)
 	pendingToolCalls := append([]llm.ToolCall(nil), toolCalls...)
 	s.messages = append(s.messages, llm.Message{
-		Role: "assistant", Content: content, ToolCalls: historyToolCalls,
+		Role: "assistant", Content: content, ToolCalls: historyToolCalls, TopicTag: topicTag,
 	})
 	s.pendingCalls = pendingToolCalls
 	s.lastAssistantPhase = phase

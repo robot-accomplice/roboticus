@@ -45,6 +45,17 @@ create compatibility churn. New prose should still use the terms below.
 | **Delegation** | Orchestrator assigns bounded work to a subagent and receives structured results. | Do not use for operator-facing final reporting. |
 | **Task State** | Structured current-turn/task interpretation: intent, complexity, source of truth, required tools, risk, and expected outputs. | Do not replace with prose-only inference. |
 
+## Agent Configuration Layers
+
+| Term | Meaning | Avoid Using As |
+| --- | --- | --- |
+| **FIRMWARE** | Mandatory immutable user-agent contract, normally sourced from `FIRMWARE.toml`, that communicates fundamental user expectations to the model before personality enters the picture. It uses RFC 2119-style language (`MUST`, `MUST NOT`, etc.) to define core agent behavior and preserve behavioral coherency. | Do not call it platform instructions, personality, style, or optional guardrails. |
+| **FIRMWARE Section** | The first system-prompt section when a model request is assembled. It must be non-empty, budget-bounded, and present even when custom firmware is missing by falling back to the default contract. | Do not let agent identity, OS personality, tool instructions, reflection, memory, or runtime notes precede it. |
+| **OS** | Identity, voice, and personality layer, normally sourced from `OS.toml`, used to communicate user expectations about how the operator-facing agent should behave once FIRMWARE has established the immutable contract. | Do not use for immutable behavioral rules. |
+| **OS Optionality** | OS is expected for operator-facing agents, but may be omitted for subagents or constrained model profiles where the model cannot absorb the overhead without degrading execution. | Do not omit OS for normal orchestrator turns merely to save prompt tokens without evidence. |
+| **OPERATOR** | Operator profile/context layer, normally sourced from `OPERATOR.toml`, carrying operator-specific preferences and context. | Do not put immutable agent behavior here. |
+| **DIRECTIVES** | Active goals, missions, and priorities, normally sourced from `DIRECTIVES.toml`. | Do not use as a replacement for FIRMWARE or OS. |
+
 ## Turn Lifecycle
 
 | Term | Meaning | Avoid Using As |
@@ -103,6 +114,9 @@ create compatibility churn. New prose should still use the terms below.
 | **Tool Pruning** | Selection of which tools enter the current model request. | Do not let pruning hide an operator-named available tool. |
 | **Pinned Tool** | A registered tool explicitly named or required by the operator/current task. It must survive pruning unless policy blocks it. | Do not use semantic ranking to drop it silently. |
 | **Selected Tool Surface** | Final tool set attached to the model request. | Do not diagnose capability denial without checking it. |
+| **Capability Hint** | Compact prompt text that tells the model tool capability exists in the structured request surface and can be inspected through discovery/introspection tools when needed. | Do not list every tool description in the prompt by default. |
+| **Tool Discovery Path** | Model-accessible way to inspect available tools/skills/capabilities on demand, such as selected structured tool definitions, runtime introspection, or capability-search tools. | Do not force-feed the full registry into every prompt. |
+| **Tool Mutation Contract** | Required input/evidence boundary for a state-changing tool such as cron creation or file writing. | Do not let optional metadata and required payload blur together. |
 | **Policy Denial** | Real runtime decision blocking a tool/action. | Do not rewrite into fabricated model limitation prose. |
 | **Capability Denial** | Assistant claim that it lacks a capability. Valid only when selected tool/runtime/policy evidence proves it. | Do not use as generic fallback. |
 

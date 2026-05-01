@@ -259,7 +259,7 @@ func TestLiveValidation_FullPipeline(t *testing.T) {
 	_, _ = store.ExecContext(ctx,
 		`INSERT INTO sessions (id, agent_id, status) VALUES (?, 'live-test', 'active')`, newSessionID)
 
-	working := retriever.retrieveWorkingMemory(ctx, newSessionID, 500)
+	working := retriever.retrieveWorkingMemory(ctx, newSessionID, "", 500)
 	if !strings.Contains(working, "Previously:") {
 		t.Error("MEDIUM-4 REGRESSION: new session missing 'Previously:' injection")
 	} else {

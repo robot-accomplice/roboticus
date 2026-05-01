@@ -125,7 +125,7 @@ func (g *ExecutionTruthGuard) CheckWithContext(content string, ctx *GuardContext
 
 	// Rust parity: truthfulness.rs — 11 relevant intents (not 3).
 	if len(ctx.Intents) > 0 {
-		relevant := selectedToolSurfaceMakesExecutionTruthRelevant(ctx)
+		relevant := selectedToolSurfaceMakesExecutionTruthRelevant(ctx) || len(ctx.ToolResults) > 0
 		for _, intent := range ctx.Intents {
 			switch intent {
 			case "execution", "task", "delegation", "cron",
@@ -473,9 +473,25 @@ func hasSuccessfulArtifactWriteEvidence(results []ToolResultEntry) bool {
 
 func inspectionListingCoverageRequired(prompt string) bool {
 	lower := strings.ToLower(prompt)
+	if inspectionAggregatePrompt(lower) && !inspectionEntryListingPrompt(lower) {
+		return false
+	}
 	actionMarkers := []string{"list", "report", "summarize", "summary", "top-level", "entries", "contents", "what is there", "what's there"}
 	targetMarkers := []string{"directory", "folder", "path", "vault", "files", "entries", "contents"}
 	return containsAnyMarker(lower, actionMarkers) && containsAnyMarker(lower, targetMarkers)
+}
+
+func inspectionAggregatePrompt(lowerPrompt string) bool {
+	return containsAnyMarker(lowerPrompt, []string{
+		"count", "how many", "number of", "total", "aggregate",
+	})
+}
+
+func inspectionEntryListingPrompt(lowerPrompt string) bool {
+	return containsAnyMarker(lowerPrompt, []string{
+		"list", "entries", "contents", "names", "filenames", "file names",
+		"top-level", "top level", "show me", "what is there", "what's there",
+	})
 }
 
 func inspectionEvidenceEntries(results []ToolResultEntry) []string {

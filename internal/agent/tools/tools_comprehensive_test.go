@@ -1119,6 +1119,22 @@ func TestCronTool_CreateDerivesNameFromTask(t *testing.T) {
 	}
 }
 
+func TestCronTool_ParameterSchemaRequiresCreatePayload(t *testing.T) {
+	tool := &CronTool{}
+	schema := string(tool.ParameterSchema())
+	for _, want := range []string{
+		`"const": "create"`,
+		`"required": ["schedule", "task"]`,
+		`"const": "delete"`,
+		`"required": ["id"]`,
+		"ask for missing create inputs before calling",
+	} {
+		if !strings.Contains(schema+"\n"+tool.Description(), want) {
+			t.Fatalf("cron schema/description missing %q:\n%s\n%s", want, schema, tool.Description())
+		}
+	}
+}
+
 func TestCronTool_CreateValidation(t *testing.T) {
 	store := testutil.TempStore(t)
 	tool := &CronTool{}

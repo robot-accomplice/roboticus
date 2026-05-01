@@ -870,11 +870,11 @@ func TestBuildAgentContext_PromptToolRosterUsesSelectedDefs(t *testing.T) {
 		t.Fatalf("expected system prompt in first message")
 	}
 	prompt := req.Messages[0].Content
-	if !strings.Contains(prompt, "**echo**") {
-		t.Fatal("expected selected tool in prompt roster")
+	if !strings.Contains(prompt, "This request includes 1 selected runtime tool(s)") {
+		t.Fatal("expected compact selected-tool hint in prompt")
 	}
-	if strings.Contains(prompt, "**search_memories**") {
-		t.Fatal("prompt roster should not advertise tools outside selected defs")
+	if strings.Contains(prompt, "Echo a string back") || strings.Contains(prompt, "Search long-term memory") {
+		t.Fatal("prompt should not restate selected or out-of-surface tool descriptions")
 	}
 	if len(req.Tools) != 1 || req.Tools[0].Function.Name != "echo" {
 		t.Fatalf("structured tool surface drifted from selected defs: %+v", req.Tools)
@@ -899,8 +899,8 @@ func TestBuildAgentContext_PromptToolRosterClearsWhenSelectedDefsEmpty(t *testin
 		t.Fatalf("expected system prompt in first message")
 	}
 	prompt := req.Messages[0].Content
-	if strings.Contains(prompt, "**echo**") || strings.Contains(prompt, "**search_memories**") {
-		t.Fatal("prompt roster should be empty when the pipeline selected zero tools")
+	if strings.Contains(prompt, "Echo a string back") || strings.Contains(prompt, "Search long-term memory") {
+		t.Fatal("prompt should not advertise verbose tool descriptions when the pipeline selected zero tools")
 	}
 	if len(req.Tools) != 0 {
 		t.Fatalf("structured tool surface should be empty, got %+v", req.Tools)
@@ -977,11 +977,11 @@ func TestBuildAgentContext_ReusesSelectedToolSurfaceAcrossLoopTurns(t *testing.T
 	if len(req2.Tools) != 1 || req2.Tools[0].Function.Name != "echo" {
 		t.Fatalf("loop-turn request tool surface = %+v, want only echo", req2.Tools)
 	}
-	if strings.Contains(req2.Messages[0].Content, "**web_search**") {
-		t.Fatal("prompt roster drifted back to registry tools on later loop turn")
+	if strings.Contains(req2.Messages[0].Content, "Search the web") {
+		t.Fatal("prompt drifted back to verbose registry tool descriptions on later loop turn")
 	}
-	if !strings.Contains(req2.Messages[0].Content, "**echo**") {
-		t.Fatal("prompt roster lost the selected tool on later loop turn")
+	if !strings.Contains(req2.Messages[0].Content, "This request includes 1 selected runtime tool(s)") {
+		t.Fatal("prompt lost compact selected-tool hint on later loop turn")
 	}
 }
 

@@ -115,6 +115,13 @@ func DefaultFirmwareConfig() FirmwareConfig {
 			SpendingThreshold:   50.0,
 			RequireConfirmation: "risky",
 		},
+		Rules: []FirmwareRule{
+			{RuleType: "must", Rule: "Preserve user trust by grounding answers in available evidence."},
+			{RuleType: "must", Rule: "Continue actionable multi-step work without requiring confirmation for each obvious next step unless risk, ambiguity, or policy requires it."},
+			{RuleType: "must", Rule: "Use available runtime capabilities before claiming that a task cannot be performed."},
+			{RuleType: "must_not", Rule: "Fabricate observations, tool results, sources, capabilities, or completed work."},
+			{RuleType: "must_not", Rule: "Replace useful partial answers with canned or generic fallback prose."},
+		},
 	}
 }
 

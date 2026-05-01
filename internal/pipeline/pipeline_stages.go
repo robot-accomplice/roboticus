@@ -863,9 +863,9 @@ func (p *Pipeline) loadSession(ctx context.Context, input Input) (*Session, erro
 	}
 
 	rows, err := p.store.QueryContext(ctx,
-		`SELECT role, content
+		`SELECT role, content, COALESCE(topic_tag, '')
 		   FROM (
-		     SELECT rowid, role, content, created_at
+		     SELECT rowid, role, content, created_at, topic_tag
 		       FROM session_messages
 		      WHERE session_id = ?
 		      ORDER BY datetime(created_at) DESC, rowid DESC
@@ -881,15 +881,15 @@ func (p *Pipeline) loadSession(ctx context.Context, input Input) (*Session, erro
 	defer func() { _ = rows.Close() }()
 
 	for rows.Next() {
-		var role, content string
-		if err := rows.Scan(&role, &content); err != nil {
+		var role, content, topicTag string
+		if err := rows.Scan(&role, &content, &topicTag); err != nil {
 			continue
 		}
 		switch role {
 		case "user":
-			sess.AddUserMessage(content)
+			sess.AddUserMessageWithTopic(content, topicTag)
 		case "assistant":
-			sess.AddAssistantMessage(content, nil)
+			sess.AddAssistantMessageWithTopic(content, nil, topicTag)
 		case "system":
 			sess.AddSystemMessage(content)
 		}

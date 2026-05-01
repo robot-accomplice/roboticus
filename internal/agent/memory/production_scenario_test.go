@@ -262,7 +262,7 @@ func TestProductionScenario_MixedWorkload(t *testing.T) {
 	newSessionID := db.NewID()
 	_, _ = store.ExecContext(ctx,
 		`INSERT INTO sessions (id, agent_id, status) VALUES (?, 'test', 'active')`, newSessionID)
-	working := retriever.retrieveWorkingMemory(ctx, newSessionID, 500)
+	working := retriever.retrieveWorkingMemory(ctx, newSessionID, "", 500)
 	if !strings.Contains(working, "Previously:") {
 		t.Error("cross-session continuity failed")
 	}

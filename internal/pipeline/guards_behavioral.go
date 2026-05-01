@@ -95,6 +95,20 @@ func (g *TaskDeferralGuard) CheckWithContext(content string, ctx *GuardContext) 
 			Reason: "action-bearing turn finalized without action-specific tool evidence or concrete block",
 		}
 	}
+	if requiresBoundedReviewCompletion(ctx) && reviewResponseDefersRemainingWork(content) && !hasConcreteActionBlock(ctx, content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "multi-step review turn finalized after partial progress by deferring remaining requested work",
+		}
+	}
+	if requiresBoundedReviewCompletion(ctx) && !boundedReviewHasCodeEvidence(ctx) && !hasConcreteActionBlock(ctx, content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "architecture review finalized without code-side comparison evidence",
+		}
+	}
 	if requiresGenericToolDemonstrationEvidence(ctx) && genericToolDemonstrationIgnoresExecutedTool(ctx, content) {
 		return GuardResult{
 			Passed: false,
@@ -174,6 +188,107 @@ func requiresActionSpecificEvidence(ctx *GuardContext) bool {
 	}) && containsAnyMarker(lower, []string{
 		"tool", "tools", "skill", "skills", "ghola", "playwright", "browser",
 	})
+}
+
+func requiresBoundedReviewCompletion(ctx *GuardContext) bool {
+	if ctx == nil || strings.TrimSpace(ctx.UserPrompt) == "" {
+		return false
+	}
+	lower := strings.ToLower(ctx.UserPrompt)
+	hasArchitectureDocs := containsAnyMarker(lower, []string{
+		"architecture documentation",
+		"architecture docs",
+		"architecture document",
+		"architectural documentation",
+		"architectural docs",
+		"architecture.md",
+		"architecture_rules",
+	})
+	hasCodeComparison := containsAnyMarker(lower, []string{
+		"compare",
+		"alignment",
+		"stands up to",
+		"against the code",
+		"with the code",
+		"code implementation",
+		"implementation",
+	})
+	hasReviewAction := containsAnyMarker(lower, []string{
+		"review",
+		"audit",
+		"analyze",
+		"inspect",
+	})
+	return hasArchitectureDocs && hasCodeComparison && hasReviewAction
+}
+
+func boundedReviewHasCodeEvidence(ctx *GuardContext) bool {
+	if ctx == nil {
+		return false
+	}
+	for _, tr := range ctx.ToolResults {
+		if toolResultSignalsFailure(tr) {
+			continue
+		}
+		if tr.ReadProof != nil && architectureReviewCodePath(tr.ReadProof.Path) {
+			return true
+		}
+		if tr.Inspection != nil && architectureReviewCodePath(tr.Inspection.Path) {
+			return true
+		}
+	}
+	return false
+}
+
+func architectureReviewCodePath(path string) bool {
+	lower := strings.ToLower(strings.TrimSpace(path))
+	if lower == "" {
+		return false
+	}
+	if strings.HasSuffix(lower, ".go") ||
+		strings.HasSuffix(lower, ".ts") ||
+		strings.HasSuffix(lower, ".tsx") ||
+		strings.HasSuffix(lower, ".js") ||
+		strings.HasSuffix(lower, ".jsx") ||
+		strings.HasSuffix(lower, ".py") ||
+		strings.HasSuffix(lower, ".sh") {
+		return true
+	}
+	return containsAnyMarker(lower, []string{
+		"/internal/",
+		"/cmd/",
+		"/testutil/",
+		"/scripts/",
+	})
+}
+
+func reviewResponseDefersRemainingWork(content string) bool {
+	lower := strings.ToLower(content)
+	if strings.TrimSpace(lower) == "" {
+		return false
+	}
+	if containsAnyMarker(lower, []string{
+		"next steps",
+		"next step",
+		"will involve",
+		"would involve",
+		"i will focus",
+		"i need to read",
+		"i need to review",
+		"i need to examine",
+		"i will now",
+		"i'll now",
+		"proceeding to read",
+		"proceeding to review",
+		"please confirm",
+		"if you'd like me to proceed",
+		"if you would like me to proceed",
+		"would you like me to proceed",
+	}) {
+		return true
+	}
+	return containsAnyMarker(lower, []string{"to finalize", "to complete"}) &&
+		containsAnyMarker(lower, []string{"need to", "will", "would"})
 }
 
 func requiresGenericToolDemonstrationEvidence(ctx *GuardContext) bool {

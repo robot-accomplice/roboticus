@@ -189,7 +189,7 @@ func (mr *Retriever) RetrieveActiveContext(ctx context.Context, sessionID string
 	}
 	workingText := ""
 	if budget := int(float64(totalTokens) * mr.budgets.Working); budget > 0 {
-		workingText = mr.retrieveWorkingMemory(ctx, sessionID, budget)
+		workingText = mr.retrieveWorkingMemory(ctx, sessionID, "", budget)
 	}
 	ambientText := mr.retrieveAmbientRecent(ctx, 2)
 	assembled := AssembleContext(ctx, mr.store, sessionID, nil, workingText, ambientText)
@@ -252,7 +252,7 @@ func (mr *Retriever) RetrieveWithMetrics(ctx context.Context, sessionID, query s
 	// Working memory is active state, not a retrieval tier.
 	var workingText, ambientText string
 	if budget := int(float64(totalTokens) * mr.budgets.Working); budget > 0 {
-		workingText = mr.retrieveWorkingMemory(ctx, sessionID, budget)
+		workingText = mr.retrieveWorkingMemory(ctx, sessionID, query, budget)
 		if workingText != "" {
 			metrics.WorkingCount = strings.Count(workingText, "\n- ") + 1
 		}
@@ -451,31 +451,63 @@ func (mr *Retriever) retrieveAmbientRecent(ctx context.Context, hours int) strin
 	return strings.Join(lines, "\n")
 }
 
-// retrieveWorkingMemory fetches from the working_memory table.
-func (mr *Retriever) retrieveWorkingMemory(ctx context.Context, sessionID string, budgetTokens int) string {
+type workingMemoryCandidate struct {
+	entryType string
+	content   string
+	recency   int
+	score     float64
+}
+
+// retrieveWorkingMemory fetches compact short-term state from the working_memory
+// table. When a current query is available, selection is relevance-aware so
+// older but directly related current-session facts are not crowded out by newer
+// low-value summaries.
+func (mr *Retriever) retrieveWorkingMemory(ctx context.Context, sessionID, query string, budgetTokens int) string {
 	maxChars := budgetTokens * mr.charsPerToken
 	rows, err := mr.store.QueryContext(ctx,
 		`SELECT entry_type, content FROM working_memory
-		 WHERE session_id = ? ORDER BY created_at DESC LIMIT 20`, sessionID)
+		 WHERE session_id = ? ORDER BY created_at DESC LIMIT 60`, sessionID)
 	if err != nil {
 		return ""
 	}
 	defer func() { _ = rows.Close() }()
 
-	var b strings.Builder
-	used := 0
+	queryTokens := workingMemoryTokens(query)
+	var candidates []workingMemoryCandidate
+	recency := 0
 	for rows.Next() {
 		var entryType, content string
 		if rows.Scan(&entryType, &content) != nil {
 			continue
 		}
-		if used+len(content) > maxChars {
+		recency++
+		score := workingMemoryRelevanceScore(entryType, content, queryTokens, recency)
+		candidates = append(candidates, workingMemoryCandidate{
+			entryType: entryType,
+			content:   content,
+			recency:   recency,
+			score:     score,
+		})
+	}
+	if len(queryTokens) > 0 {
+		sort.SliceStable(candidates, func(i, j int) bool {
+			if candidates[i].score == candidates[j].score {
+				return candidates[i].recency < candidates[j].recency
+			}
+			return candidates[i].score > candidates[j].score
+		})
+	}
+
+	var b strings.Builder
+	used := 0
+	for _, candidate := range candidates {
+		if used+len(candidate.content) > maxChars {
 			break
 		}
 		b.WriteString("- ")
-		b.WriteString(content)
+		b.WriteString(candidate.content)
 		b.WriteString("\n")
-		used += len(content)
+		used += len(candidate.content)
 	}
 
 	// Cross-session continuity: if working memory is empty for this session,
@@ -494,6 +526,57 @@ func (mr *Retriever) retrieveWorkingMemory(ctx context.Context, sessionID string
 	}
 
 	return b.String()
+}
+
+func workingMemoryRelevanceScore(entryType, content string, queryTokens map[string]struct{}, recency int) float64 {
+	if len(queryTokens) == 0 {
+		return 0
+	}
+	contentTokens := workingMemoryTokens(content)
+	if len(contentTokens) == 0 {
+		return 0
+	}
+	matches := 0
+	for tok := range queryTokens {
+		if _, ok := contentTokens[tok]; ok {
+			matches++
+		}
+	}
+	score := float64(matches)
+	switch entryType {
+	case "plan", "verified_conclusion", "assumption":
+		score += 0.35
+	case "turn_summary":
+		score += 0.15
+	}
+	if recency <= 5 {
+		score += 0.25
+	} else if recency <= 15 {
+		score += 0.1
+	}
+	return score
+}
+
+func workingMemoryTokens(text string) map[string]struct{} {
+	stop := map[string]struct{}{
+		"about": {}, "after": {}, "again": {}, "also": {}, "because": {},
+		"from": {}, "have": {}, "into": {}, "only": {}, "should": {},
+		"that": {}, "this": {}, "what": {}, "when": {}, "where": {},
+		"which": {}, "with": {}, "would": {}, "your": {},
+	}
+	tokens := make(map[string]struct{})
+	for _, tok := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < '0' || r > '9')
+	}) {
+		if len(tok) < 4 {
+			continue
+		}
+		if _, skip := stop[tok]; skip {
+			continue
+		}
+		tokens[tok] = struct{}{}
+	}
+	return tokens
 }
 
 // retrieveTier dispatches a query to a specific memory tier and returns content strings.

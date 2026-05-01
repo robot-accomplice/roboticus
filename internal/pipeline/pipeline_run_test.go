@@ -60,6 +60,25 @@ func (e *falseCapabilityDenialExecutor) RunLoop(_ context.Context, session *Sess
 	return content, 1, nil
 }
 
+type deferralThenFalseCapabilityDenialExecutor struct {
+	calls int
+}
+
+func (e *deferralThenFalseCapabilityDenialExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
+	e.calls++
+	session.SetTaskVerificationHints("conversation", "medium", "execute_directly", nil)
+	session.AddToolResult("repo-list", "list_directory", "ARCHITECTURE.md\narchitecture_rules.md\ndocs", false)
+	var content string
+	switch e.calls {
+	case 1:
+		content = "I located the architecture documentation. Next steps: read those documents and compare them against the implementation."
+	default:
+		content = "Since my tools are currently disabled, please enable the necessary tools before I can continue."
+	}
+	session.AddAssistantMessage(content, nil)
+	return content, 1, nil
+}
+
 type executionNoteCaptureExecutor struct {
 	responses []string
 	notes     []string
@@ -362,6 +381,27 @@ func TestPipeline_Run_HardGuardExhaustionDoesNotReturnFalseCapabilityDenial(t *t
 	}
 	if exec.calls < 3 {
 		t.Fatalf("executor calls = %d, want at least 3 bounded attempts", exec.calls)
+	}
+}
+
+func TestPipeline_Run_PostDeferralFalseCapabilityDenialFailsClosed(t *testing.T) {
+	store := testutil.TempStore(t)
+	exec := &deferralThenFalseCapabilityDenialExecutor{}
+	pipe := New(PipelineDeps{
+		Store:    store,
+		Executor: exec,
+		Guards:   DefaultGuardChain(),
+	})
+
+	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
+		Content: "Please review all of the subdirectories associated with the project at ~/code/roboticus and try to locate the architecture documentation. When you find it, review that documentation and compare it directly with the code.",
+		AgentID: "test-agent",
+	})
+	if err == nil {
+		t.Fatalf("expected hard guard failure after retry false capability denial, got outcome content: %q", outcome.Content)
+	}
+	if exec.calls < 2 {
+		t.Fatalf("executor calls = %d, want at least 2 bounded attempts", exec.calls)
 	}
 }
 
@@ -1051,5 +1091,47 @@ func TestPipeline_LightweightTurnStillReceivesActiveWorkingMemory(t *testing.T) 
 	}
 	if !strings.Contains(exec.memoryContexts[0], "Current topic: arithmetic validation") {
 		t.Fatalf("lightweight turn did not receive active working memory: %q", exec.memoryContexts[0])
+	}
+}
+
+func TestLoadSessionPreservesPersistedTopicTags(t *testing.T) {
+	store := testutil.TempStore(t)
+	pipe := New(PipelineDeps{Store: store})
+	ctx := context.Background()
+
+	sessionID := "topic-session"
+	if _, err := store.ExecContext(ctx, `INSERT INTO sessions (id, agent_id, status) VALUES (?, 'duncan', 'active')`, sessionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO session_messages (id, session_id, role, content, topic_tag)
+		 VALUES ('m1', ?, 'user', 'original topic', 'topic-1'),
+		        ('m2', ?, 'assistant', 'original answer', 'topic-1'),
+		        ('m3', ?, 'user', 'interruption', 'topic-2')`,
+		sessionID, sessionID, sessionID); err != nil {
+		t.Fatal(err)
+	}
+
+	sess, err := pipe.loadSession(ctx, Input{SessionID: sessionID, AgentID: "duncan", AgentName: "Duncan"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	msgs := sess.Messages()
+	if len(msgs) != 3 {
+		t.Fatalf("messages = %d, want 3", len(msgs))
+	}
+	if msgs[0].TopicTag != "topic-1" || msgs[1].TopicTag != "topic-1" || msgs[2].TopicTag != "topic-2" {
+		t.Fatalf("topic tags not preserved: %#v", msgs)
+	}
+}
+
+func TestDeriveTopicTagContinuationUsesMostRecentTopic(t *testing.T) {
+	pipe := New(PipelineDeps{Store: testutil.TempStore(t)})
+	sess := &Session{ID: "topic-derive-session", AgentID: "duncan", AgentName: "Duncan"}
+	sess.AddUserMessageWithTopic("Pause that topic and count markdown files under docs.", "topic-2")
+
+	tag := pipe.deriveTopicTag(sess, "Count: 38 markdown files under docs.")
+	if tag != "topic-2" {
+		t.Fatalf("continuation tag = %q, want topic-2", tag)
 	}
 }

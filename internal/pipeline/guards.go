@@ -290,7 +290,7 @@ type SystemPromptLeakGuard struct {
 func NewSystemPromptLeakGuard(markers ...string) *SystemPromptLeakGuard {
 	if len(markers) == 0 {
 		markers = []string{
-			"## Platform Instructions",
+			"## Immutable User-Agent Contract",
 			"## Identity",
 			"## Tool Use",
 			"## Safety",

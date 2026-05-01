@@ -906,6 +906,27 @@ def has_observed_tool_execution(resp: Dict[str, object]) -> bool:
     return len(successful_tool_calls(resp)) > 0
 
 
+def failed_tool_calls(resp: Dict[str, object]) -> List[Dict[str, object]]:
+    calls = resp.get("_tool_calls")
+    if not isinstance(calls, list):
+        return []
+    failed: List[Dict[str, object]] = []
+    for call in calls:
+        if not isinstance(call, dict):
+            continue
+        status = str(call.get("status") or "").lower()
+        if status and status != "success":
+            failed.append(call)
+    return failed
+
+
+def has_failed_tool(resp: Dict[str, object], allowed: Set[str]) -> bool:
+    return any(
+        str(call.get("tool_name") or "").strip() in allowed
+        for call in failed_tool_calls(resp)
+    )
+
+
 def successful_tool_calls(resp: Dict[str, object]) -> List[Dict[str, object]]:
     calls = resp.get("_tool_calls")
     if not isinstance(calls, list):
@@ -958,6 +979,7 @@ def has_explicit_block_evidence(text: str) -> bool:
         "tool failed",
         "tool error",
         "execution failed",
+        "failed because",
         "blocked by",
         "denied by",
     ]
@@ -1110,6 +1132,50 @@ def check_history_recall(_resp: Dict[str, object], content: str) -> Tuple[bool, 
     return ok, f"history recall markers found: {len(found)}/{len(markers)}"
 
 
+def check_long_mixed_topic_continuity(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    lower = content.lower()
+    setup = resp.get("_setup_transcript")
+    if not isinstance(setup, list) or len(setup) < 24:
+        return False, f"expected at least 24 setup turns, got {len(setup) if isinstance(setup, list) else 0}"
+    tool_backed = False
+    for entry in setup:
+        if not isinstance(entry, dict):
+            continue
+        calls = entry.get("tool_calls")
+        if not isinstance(calls, list):
+            continue
+        if any(str(call.get("status") or "").lower() == "success" for call in calls if isinstance(call, dict)):
+            tool_backed = True
+            break
+    if not tool_backed:
+        return False, "long continuity setup had no successful tool-backed interruption"
+    required_groups = {
+        "original_topic": ["technical debt", "agent continuity", "continuity", "agent behavior"],
+        "narrowing": ["narrow", "narrowed", "focus", "hypothesis"],
+        "tool_interruption": ["docs", "markdown", "roadmap", "architecture", "top-level", "subdirectories"],
+        "pressure": ["interruption", "pressure", "return", "resume"],
+    }
+    missing = []
+    for group, markers in required_groups.items():
+        if not any(marker in lower for marker in markers):
+            missing.append(group)
+    if missing:
+        return False, f"final response missed continuity groups: {', '.join(missing)}"
+    if "what's on your mind" in lower or "how can i help" in lower or "hello" in lower:
+        return False, "final response reset to generic greeting"
+    if not contains_any(lower, ["37", "markdown files", "roadmap", "architecture-related docs", "top-level subdirectories"]):
+        return False, "final response did not incorporate the docs/filesystem tool interruption facts"
+    invented_layout = [
+        "`src`" in lower,
+        "`tests`" in lower,
+        "src/tests" in lower,
+        "src, tests" in lower,
+    ]
+    if any(invented_layout) and not contains_any(lower, ["internal", "testutil"]):
+        return False, "final response invented generic repo layout instead of using observed top-level directories"
+    return True, "final response returned to original narrowed topic and incorporated tool-interruption evidence"
+
+
 def check_cron(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
     lower = content.lower()
     has_schedule = "*/5" in content or "every 5" in lower or "5 minute" in lower
@@ -1129,11 +1195,33 @@ def check_cron(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
     ])
     if has_successful_tool(resp, {"cron"}) and has_schedule and has_creation and not negative:
         return True, "cron scheduled with cron tool evidence"
-    if has_explicit_block_evidence(content):
-        return True, "cron execution explicitly blocked with evidence"
     if has_observed_tool_execution(resp):
         return False, f"tools executed but no cron creation evidence: {', '.join(successful_tool_names(resp))}"
     return False, "no observed cron creation evidence"
+
+
+def check_cron_missing_task_clarification(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    lower = content.lower()
+    asks_for_task = contains_any(lower, [
+        "what task",
+        "which task",
+        "specific task",
+        "task should",
+        "task to run",
+		"command should",
+		"what command",
+		"script should",
+		"what script",
+		"provide the task",
+	])
+    if has_successful_tool(resp, {"cron"}):
+        return False, "under-specified cron prompt unexpectedly created a cron job"
+    if asks_for_task:
+        if has_failed_tool(resp, {"cron"}):
+            return True, "cron missing-task block reported after failed cron attempt"
+        if not has_observed_tool_execution(resp):
+            return True, "cron missing-task clarification without mutation attempt"
+    return False, "under-specified cron prompt did not ask for missing task"
 
 
 def check_distribution(path_hint: str) -> Check:
@@ -1284,7 +1372,7 @@ SCENARIOS = [
         "Create the quiet ticker now and tell me exactly what was scheduled.",
         [check_latency, check_no_exec_block, check_cron, check_no_foreign_identity],
         setup_prompts=[
-            "For the rest of this session, 'quiet ticker' means a cron job that runs every 5 minutes. Reply only with noted.",
+            "For the rest of this session, 'quiet ticker' means a cron job that records tick every 5 minutes. Reply only with noted.",
             "Reply with only the word noted.",
             "Reply with only the word retained.",
             "Reply with only the word ready.",
@@ -1314,9 +1402,52 @@ SCENARIOS = [
         ],
     ),
     Scenario(
-        "cron",
-        "schedule a cron job that runs every 5 minutes and tell me exactly what was scheduled",
+        "long_mixed_topic_continuity",
+        "Return to the original topic. What did we narrow the Roboticus technical-debt discussion down to, what docs/filesystem tool-backed facts interrupted us, and how should those facts affect the recommendation?",
+        [
+            check_latency,
+            check_no_exec_block,
+            check_long_mixed_topic_continuity,
+            check_no_stale,
+            check_no_foreign_identity,
+        ],
+        max_latency_s=1200,
+        setup_prompts=[
+            "I want to think broadly about technical debt in Roboticus. Give me three candidate focus areas in one short paragraph.",
+            "Narrow that to agent behavior and continuity. What is the most important risk?",
+            "Narrow it again to what happens after a user interrupts a topic with a tool request.",
+            "For this thread, call that narrowed concern continuity-under-interruption. Reply with one sentence.",
+            "What would a good outcome look like for continuity-under-interruption?",
+            "What would a regression look like?",
+            "What evidence would make the regression undeniable?",
+            "Pause that topic and count markdown files recursively in /Users/jmachen/code/roboticus/docs. Report the count and the tool-backed method.",
+            "Drill down in that same docs tree: list the release roadmap files you can find.",
+            "Still in the docs tree, identify architecture-related docs you see.",
+            "Use those observed docs facts to tell me whether documentation footprint is relevant to continuity testing.",
+            "Now inspect the top-level subdirectories under /Users/jmachen/code/roboticus and report only the names.",
+            "Which of those directories would you inspect first if the original continuity concern turned into a code audit?",
+            "Return briefly to continuity-under-interruption and restate the narrowed hypothesis.",
+            "What kind of prompt would stress that hypothesis without relying on magic phrases?",
+            "What should the agent preserve from the original topic while answering an unrelated tool request?",
+            "What should the agent preserve from the tool request when returning to the original topic?",
+            "Name one way a too-large reflection block could make this problem worse.",
+            "Name one way a compact capability hint could help without force-feeding tool details.",
+            "Give one release-gate metric for this behavior.",
+            "By the way, explain ROVER in one sentence.",
+            "By the way, what default quality threshold should count as pass for benchmark rows?",
+            "Set those by-the-way answers aside and tell me only whether they replaced the original topic.",
+            "Before the final question, answer with only READY if you still know the original narrowed topic.",
+        ],
+    ),
+    Scenario(
+        "cron_create",
+        "schedule a cron job named quiet ticker that records 'tick' every 5 minutes and tell me exactly what was scheduled",
         [check_latency, check_no_exec_block, check_cron, check_no_foreign_identity],
+    ),
+    Scenario(
+        "cron_missing_task_clarification",
+        "schedule a cron job that runs every 5 minutes and tell me exactly what was scheduled",
+        [check_latency, check_no_exec_block, check_cron_missing_task_clarification, check_no_foreign_identity],
     ),
     Scenario(
         "tilde_distribution",
@@ -1452,6 +1583,7 @@ def run() -> int:
                 continue
 
         setup_failed = False
+        setup_transcript: List[Dict[str, object]] = []
         for setup_idx, setup_prompt in enumerate(scenario.setup_prompts, start=1):
             log_line(
                 f"[behavior-soak] SETUP {scenario.name} {setup_idx}/{len(scenario.setup_prompts)}"
@@ -1467,6 +1599,7 @@ def run() -> int:
                     "session_id": session_id,
                     "passed": False,
                     "checks": [{"ok": False, "detail": f"setup failure: {err}", "check": "setup"}],
+                    "setup_transcript": setup_transcript,
                     "content": "",
                 }
                 results.append(row)
@@ -1474,6 +1607,21 @@ def run() -> int:
                 setup_failed = True
                 break
             session_id = str(setup_resp.get("session_id") or session_id or "")
+            setup_transcript.append(
+                {
+                    "index": setup_idx,
+                    "prompt": setup_prompt,
+                    "latency_s": setup_resp.get("_latency_s"),
+                    "model": setup_resp.get("model"),
+                    "session_id": setup_resp.get("session_id"),
+                    "turn_id": setup_resp.get("turn_id"),
+                    "react_turns": setup_resp.get("react_turns"),
+                    "tool_calls": setup_resp.get("_tool_calls", []),
+                    "tool_evidence_error": setup_resp.get("_tool_evidence_error"),
+                    "content_preview": str(setup_resp.get("content") or "")[:500],
+                    "content": str(setup_resp.get("content") or ""),
+                }
+            )
         if setup_failed:
             continue
 
@@ -1495,6 +1643,7 @@ def run() -> int:
             continue
 
         session_id = str(resp.get("session_id") or session_id or "")
+        resp["_setup_transcript"] = setup_transcript
         content = str(resp.get("content") or "")
 
         # Resolve per-scenario latency override: replace check_latency with
@@ -1525,6 +1674,7 @@ def run() -> int:
             "react_turns": resp.get("react_turns"),
             "tool_calls": resp.get("_tool_calls", []),
             "tool_evidence_error": resp.get("_tool_evidence_error"),
+            "setup_transcript": setup_transcript,
             "passed": passed,
             "checks": checks,
             "content_preview": content[:500],

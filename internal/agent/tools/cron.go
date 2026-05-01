@@ -13,20 +13,32 @@ import (
 // CronTool lets the agent manage scheduled cron jobs.
 type CronTool struct{}
 
-func (t *CronTool) Name() string        { return "cron" }
-func (t *CronTool) Description() string { return "Manage scheduled cron jobs (create, list, delete)." }
-func (t *CronTool) Risk() RiskLevel     { return RiskCaution }
+func (t *CronTool) Name() string { return "cron" }
+func (t *CronTool) Description() string {
+	return "Manage scheduled cron jobs (create, list, delete). Create requires a cron schedule and the task/payload to run; ask for missing create inputs before calling."
+}
+func (t *CronTool) Risk() RiskLevel { return RiskCaution }
 func (t *CronTool) ParameterSchema() json.RawMessage {
 	return json.RawMessage(`{
 		"type": "object",
 		"properties": {
 			"action":   {"type": "string", "enum": ["create", "list", "delete"], "description": "Action to perform"},
 			"name":     {"type": "string", "description": "Job name (for create; derived from task if omitted)"},
-			"schedule": {"type": "string", "description": "Cron expression (for create)"},
-			"task":     {"type": "string", "description": "Task description / payload (for create)"},
+			"schedule": {"type": "string", "description": "Required for create. Cron expression for when the task should run."},
+			"task":     {"type": "string", "description": "Required for create. Concrete task description / payload the cron job should run."},
 			"id":       {"type": "string", "description": "Job ID or name (for delete)"}
 		},
-		"required": ["action"]
+		"required": ["action"],
+		"allOf": [
+			{
+				"if": {"properties": {"action": {"const": "create"}}},
+				"then": {"required": ["schedule", "task"]}
+			},
+			{
+				"if": {"properties": {"action": {"const": "delete"}}},
+				"then": {"required": ["id"]}
+			}
+		]
 	}`)
 }
 

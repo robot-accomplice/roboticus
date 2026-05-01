@@ -1408,6 +1408,16 @@ func TestDefaultFirmwareConfig(t *testing.T) {
 	if cfg.Approvals.RequireConfirmation != "risky" {
 		t.Errorf("default require_confirmation = %q", cfg.Approvals.RequireConfirmation)
 	}
+	if len(cfg.Rules) == 0 {
+		t.Fatal("default firmware should include an immutable user-agent contract")
+	}
+	rendered := FormatFirmwareRules(cfg)
+	if !strings.Contains(rendered, "MUST: Preserve user trust") {
+		t.Fatalf("default firmware missing trust-preservation rule: %q", rendered)
+	}
+	if strings.Count(rendered, "\n") > 8 {
+		t.Fatalf("default firmware should stay compact, got %d lines: %q", strings.Count(rendered, "\n"), rendered)
+	}
 }
 
 // ---------------------------------------------------------------------------

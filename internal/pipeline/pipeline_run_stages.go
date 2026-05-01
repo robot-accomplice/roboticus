@@ -197,7 +197,7 @@ func (p *Pipeline) stageMessageStorage(ctx context.Context, pc *pipelineContext)
 		pc.tr.EndSpan("error")
 		return core.WrapError(core.ErrDatabase, "failed to store user message", err)
 	}
-	pc.session.AddUserMessage(storedContent)
+	pc.session.AddUserMessageWithTopic(storedContent, topicTag)
 	pc.tr.Annotate("msg_id", pc.msgID)
 	pc.tr.Annotate("topic_tag", topicTag)
 	pc.tr.Annotate("turn_count", pc.session.TurnCount())
@@ -781,7 +781,7 @@ func (p *Pipeline) stageCacheCheck(ctx context.Context, pc *pipelineContext) (*O
 			if cacheStoreErr != nil {
 				log.Error().Err(cacheStoreErr).Str("session", pc.session.ID).Msg("failed to store cached assistant message")
 			}
-			pc.session.AddAssistantMessage(cacheOutcome.Content, nil)
+			pc.session.AddAssistantMessageWithTopic(cacheOutcome.Content, nil, topicTag)
 
 			p.storeTraceWithArtifacts(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel, cacheOutcome)
 			pc.dr.SetSummaryField("session_id", pc.session.ID)

@@ -121,6 +121,44 @@ This file follows the same C4 conventions used elsewhere in the repo:
   Context views must render the final request-owned footprint from trace
   metadata when no durable `context_snapshots` row exists, and missing snapshot
   coverage must be labeled separately from missing context evidence.
+- system prompt footprint must be inspectable below the aggregate `System`
+  slice. Operators need to see whether budget pressure comes from platform
+  instructions, identity/personality, tool-use rules, runtime notes, inspection
+  target context, or other prompt sections so they can tune the right source
+  instead of treating "system prompt" as an opaque blob.
+- system prompt section labels must preserve provenance, not just broad
+  category. The context drill-down should distinguish `FIRMWARE` immutable
+  user-agent contract, the agent header, `OS` identity, `OS` voice profile,
+  operator context, directives, skills, tool-use rules, and runtime notes so
+  operators can tell which configuration source produced each token block.
+- `FIRMWARE` and `OS` are the primary mechanisms for communicating user
+  expectations to the model and enforcing coherent agent behavior. `FIRMWARE`
+  is the immutable contract between the agent and the user, using RFC
+  2119-style language to define fundamental behavior before personality enters
+  the picture. `OS` supplies identity, voice, and other personality/contextual
+  expectations.
+- `FIRMWARE` is mandatory and first. `OS` is expected for operator-facing
+  agents, but may be omitted for subagents or constrained model profiles where
+  the model cannot absorb the overhead without degrading task execution.
+  Agent identity and OS personality are downstream of FIRMWARE.
+- `FIRMWARE` is not optional at runtime. If the configured `FIRMWARE.toml` is
+  missing or contains no rules, the runtime must fall back to the default
+  immutable user-agent contract rather than emitting a prompt with no FIRMWARE
+  section.
+- mandatory FIRMWARE must remain small. It should be compact enough to anchor
+  behavior without crowding out working context, tools, user instructions, or
+  memory; expansion belongs in OS, operator context, directives, retrieved
+  memory, or explicit tools rather than in the immutable contract.
+- selected context-footprint slices should also expose their internal
+  allocation visually. The selected-slice detail pane should render a stacked
+  bar sized by detail-item token share, with only label and token count visible
+  in the bar and tooltip text rendered as end-user readable plain text derived
+  from the detail preview.
+- model-selection forensics must not render placeholder tables as evidence.
+  Candidate rows require candidate, source, provider, breaker, usable, and
+  reason data. When that detail is unavailable, the dashboard should show a
+  concise unavailable/coverage state instead of a long table of blank rows and
+  repeated "no" badges.
 - turn analysis routes return a stable summary/recommendation contract in
   addition to lower-level heuristic details; dashboard controls are not allowed
   to render empty "No summary" states for turns that exist and can be analyzed
@@ -147,6 +185,12 @@ This file follows the same C4 conventions used elsewhere in the repo:
   prior history, latest user input, and unused capacity. Model-native context
   limits may be shown only when provider metadata supplies them; otherwise the
   request envelope budget is the honest denominator.
+- reflection context follows the same constraint as long-term memory: inject
+  indexes, handles, and a brief "mental tickle" that relevant reflective
+  evidence exists; do not force-feed large reflection payloads into every
+  request. The model should receive enough signal to know what evidence is
+  available and how to retrieve it, while detailed reflection artifacts remain
+  tool-addressable and budgeted on demand.
 - RLM-supported Context-as-Environment Mode is the preferred direction for
   large or dense corpora and reinforces the existing memory-as-index/tool
   architecture: repositories, vaults, memory stores, trace sets, and benchmark
@@ -266,6 +310,13 @@ This file follows the same C4 conventions used elsewhere in the repo:
   responses preserve that state unless they are clearly negative, corrective,
   sarcastic, or a new explicit task. The greeting/social shortcut path is not
   allowed to fire while unresolved action state exists.
+- direct multi-step inspection and review requests must be executed as one
+  bounded task when the target and requested comparison are already specified.
+  Locating the first relevant files is progress, not completion. A final answer
+  that turns the remaining requested work into "next steps", asks for
+  confirmation to continue, or otherwise waits for the operator after only
+  partial inspection evidence is a framework failure unless a concrete
+  tool/policy/sandbox block exists.
 - Magic phrases are not an acceptable behavior owner. Exact phrase catalogs may
   exist only as low-confidence detector hints, external protocol tokens,
   safety/security evidence, or compatibility parsers with tests and an explicit
@@ -281,6 +332,17 @@ This file follows the same C4 conventions used elsewhere in the repo:
   the active context is insufficient, contradictory, or explicitly asks for
   historical enrichment; it is not dumped into every turn merely because
   working memory is always present.
+- Working-memory selection must be continuity-aware, not recency-only. When a
+  later turn asks to return to a prior topic or reconcile an interruption, the
+  active context must prefer current-session entries whose content overlaps
+  the current request, including compact tool-backed observations the assistant
+  actually used. Long-term memory search is enrichment; it must not become a
+  substitute for the short-term conversational record.
+- Topic summaries must preserve both sides of a compressed exchange: the
+  operator request and the assistant/tool outcome. A summary that records only
+  "count files" but omits "37 markdown files" is not continuity-preserving; it
+  forces the model to reconstruct or hallucinate evidence that already exists
+  in the current session.
 - short-followup expansion is execution-only scaffolding. It may feed task
   synthesis, retrieval, tool selection, and inference, but persisted
   `session_messages` must keep the operator-authored text so UI transcripts,
@@ -539,10 +601,12 @@ This file follows the same C4 conventions used elsewhere in the repo:
 - `get_runtime_context` must expose the effective sandbox/path rules the tools
   will actually enforce; prompt guidance is not allowed to advertise broader
   “security policy” visibility than the runtime tool truly provides
-- the selected tool surface is one authority consumed twice: the prompt-layer
-  tool roster/instructions and the execution loop must both obey the same
-  bounded set. Out-of-surface tool calls are framework violations, not
-  permission to fall back to the global registry
+- the selected tool surface is one authority consumed twice: structured
+  `llm.Request.Tools` and execution-loop enforcement must both obey the same
+  bounded set. The prompt layer should provide only a compact capability hint
+  and discovery/introspection path; it must not burn context by restating the
+  full selected tool roster with descriptions unless a provider behavior
+  profile proves a compatibility need.
 - artifact names like `runbook`, `policy`, or `spec` do not by themselves
   imply authority-layer mutation. Canonical-memory / policy-store mutation must
   be triggered by explicit persistence semantics, not generic file-authoring
@@ -564,6 +628,10 @@ This file follows the same C4 conventions used elsewhere in the repo:
   retrieval, while shorthand like “create the quiet ticker now” must pull the
   previously defined alias from session continuity and still stay on the same
   focused scheduling envelope
+- cron creation is a state mutation with a real payload contract. The selected
+  cron tool schema must advertise that create requires both a schedule and an
+  executable task/payload; if either is unknown, the agent should ask for the
+  missing input instead of issuing a doomed mutation call
 - verifier retry is not allowed to be a generic rewrite request when the
   verifier has already identified a concrete missing evidence seam. Findings
   like `source_artifact_unread` must become structured corrective guidance,
@@ -795,6 +863,9 @@ This file follows the same C4 conventions used elsewhere in the repo:
   Context-setting turns may complete through the requested output contract;
   direct scheduling turns require `cron` evidence or concrete missing-input,
   tool, policy, or sandbox evidence.
+- cron health proof requires a fully specified create/list/delete path. An
+  under-specified scheduling request that lacks the task/payload proves only
+  missing-input handling, not scheduler health.
 - sandbox allowlist checks must compare canonical path identity rather than raw
   string case so the same real path is not alternately allowed and denied across
   layers; that includes future child paths under symlinked roots, where the
@@ -1065,8 +1136,20 @@ tool facts, repository access, and pending assistant-proposed actions remain
 available across the interaction. That sequence must also reach the post-turn
 memory mining seam so durable memory can preserve useful continuity over time
 instead of relying only on transient conversation history.
+The required long soak includes four phases in one session: a simple topic
+that starts broad and narrows turn-by-turn, a tool-use interruption with
+follow-up drilldown questions, a final unrelated "by the way" topic, and then
+a return to the original topic that must correctly apply the narrowed context
+and the intervening tool-backed facts.
 The soak must verify state-based continuation resolution, not only a fixed list
 of accepted follow-up phrases.
+
+Inspection truth guards must match the requested inspection shape. Listing
+requests must surface concrete observed entries so meta-claims cannot pass as
+execution. Count or aggregate requests must surface the numeric aggregate and
+method/evidence instead; requiring arbitrary listed entries for a count-only or
+count-and-method task is overconstraint and can turn a correct answer into a
+false failure.
 
 ## 6.6 Supplementary Rule View — Tool Execution Admission Ownership
 
@@ -1567,7 +1650,7 @@ flowchart LR
     session --> builder --> request --> router
 
     note1["Operator-authored user messages survive verbatim"]
-    note2["Prompt-layer tool roster matches structured tool defs"]
+    note2["Structured tool defs are authoritative\nPrompt carries compact discovery hint"]
     note3["Empty compacted history messages are dropped before inference"]
     note4["Prompt compression may only rewrite elastic assistant history"]
 
@@ -1981,6 +2064,24 @@ sequenceDiagram
 | Procedural stats | **Tool** (`recall_memory`) | `procedural_memory` by ID |
 | Relationship data | **Tool** (`recall_memory`) | `relationship_memory` by ID |
 | Topic search | **Tool** (`search_memories`) | FTS5 + LIKE across all tiers |
+
+### Guard Evidence Precedence
+
+Truth and capability guards evaluate current-turn runtime evidence before
+intent-classifier relevance gates. Selected tools prove available capability;
+successful tool results prove executed capability. A weak or unrelated intent
+label must never suppress a guard that would otherwise catch a false capability
+denial, false tool-disabled claim, or false execution claim.
+
+### Reflection Open-Issue Control
+
+Reflection is not allowed to treat structured open issues as optional prose
+guidance. If the canonical reflection artifact contains an unmet evidence issue
+and the session still lacks the corresponding typed proof, the loop continues
+execution from a continuation artifact even when the model fails to emit a
+control phrase. Model phrasing may help describe the remaining work; it does
+not own the state-machine decision when framework evidence proves the issue is
+still open.
 
 ---
 

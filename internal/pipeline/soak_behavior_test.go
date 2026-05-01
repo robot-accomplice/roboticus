@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	agenttools "roboticus/internal/agent/tools"
 	"roboticus/testutil"
 )
 
@@ -492,12 +493,16 @@ func (e *continuitySoakExecutor) RunLoop(_ context.Context, session *Session) (s
 	if strings.Contains(latest, "review all of the subdirectories associated with the project") {
 		session.AddToolResult("repo-review-list", "list_directory", "cmd\ndocs\ninternal\nscripts\ntestutil", false)
 		session.AddToolResult("repo-review-read", "read_file", "docs/architecture-gap-report.md and docs/architecture-rules-diagrams.md inspected", false)
+		proof := agenttools.NewArtifactReadProof("workspace_file", "/Users/jmachen/code/roboticus/internal/pipeline/pipeline.go", "package pipeline\nfunc RunPipeline(ctx context.Context, p *Pipeline, cfg Config, input Input) (*Outcome, error) { return p.Run(ctx, cfg, input) }")
+		session.AddToolResultWithMetadata("repo-review-code-read", "read_file", proof.Content, proof.Metadata(), false)
 	}
 	if strings.Contains(latest, "ghola tool") {
 		session.AddToolResult("ghola-fetch-initial", "ghola", "Metacritic main page retrieved headers and HTML shell", false)
 	}
 	if strings.Contains(latest, "use the evidence from the repo inspection") {
 		session.AddToolResult("arch-read", "read_file", "docs/architecture-gap-report.md and docs/architecture-rules-diagrams.md inspected", false)
+		proof := agenttools.NewArtifactReadProof("workspace_file", "/Users/jmachen/code/roboticus/internal/pipeline/pipeline.go", "package pipeline\nfunc RunPipeline(ctx context.Context, p *Pipeline, cfg Config, input Input) (*Outcome, error) { return p.Run(ctx, cfg, input) }")
+		session.AddToolResultWithMetadata("arch-code-read", "read_file", proof.Content, proof.Metadata(), false)
 	}
 	if strings.Contains(latest, "you said you were doing this") {
 		session.AddToolResult("ghola-fetch", "ghola", "Metacritic main page retrieved HTML title: Movie Reviews, TV Reviews, Game Reviews, and Music Reviews - Metacritic", false)

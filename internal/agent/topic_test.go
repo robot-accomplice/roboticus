@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"strings"
 	"testing"
 
 	"roboticus/internal/llm"
@@ -108,5 +109,24 @@ func TestPartitionByTopic_KeepsToolExchangeAtomicWhenAssistantIsOffTopic(t *test
 	}
 	if offTopic[0].Messages[0].Role != "assistant" || offTopic[0].Messages[1].Role != "tool" {
 		t.Fatalf("off-topic exchange not preserved atomically: %#v", offTopic[0].Messages)
+	}
+}
+
+func TestSummarizeTopicBlockIncludesOutcome(t *testing.T) {
+	summary := SummarizeTopicBlock(TopicBlock{
+		Tag:              "topic-8",
+		FirstUserContent: "Pause that topic and count markdown files recursively in /Users/jmachen/code/roboticus/docs.",
+		OutcomeContent:   "Count: 37 markdown files. Method: glob_files under /Users/jmachen/code/roboticus/docs.",
+		Messages: []llm.Message{
+			{Role: "user"},
+			{Role: "assistant"},
+		},
+	})
+
+	if !strings.Contains(summary, "count markdown files") {
+		t.Fatalf("summary omitted request: %q", summary)
+	}
+	if !strings.Contains(summary, "37 markdown files") {
+		t.Fatalf("summary omitted outcome: %q", summary)
 	}
 }

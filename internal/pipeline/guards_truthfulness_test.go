@@ -133,6 +133,23 @@ func TestExecutionTruthGuard_BlocksToolsNowDisabledClaimAfterToolEvidence(t *tes
 	}
 }
 
+func TestExecutionTruthGuard_ToolEvidenceOverridesIrrelevantIntentForCapabilityDenial(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		Intents: []string{"conversation"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "list_directory", Output: "ARCHITECTURE.md\narchitecture_rules.md\ndocs/"},
+		},
+	}
+	result := g.CheckWithContext("Since my tools are currently disabled, please enable the necessary tools before I can continue.", ctx)
+	if result.Passed {
+		t.Fatal("expected current-turn tool evidence to keep execution truth guard relevant despite weak intent label")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry for unsupported tools-disabled claim, got %#v", result)
+	}
+}
+
 func TestExecutionTruthGuard_BlocksFalseBrowserCapabilityDenialFromSelectedToolSurface(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{
@@ -333,6 +350,21 @@ func TestExecutionTruthGuard_AllowsInspectionListingWithObservedEntries(t *testi
 	result := g.CheckWithContext("Top-level entries include Content, Research, and inbox.md.", ctx)
 	if !result.Passed {
 		t.Fatalf("expected concrete inspection answer to pass, got reason: %s", result.Reason)
+	}
+}
+
+func TestExecutionTruthGuard_AllowsInspectionCountWithAggregateAndMethod(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt: "Count markdown files recursively in /Users/jmachen/code/roboticus/docs. Report the count and the tool-backed method.",
+		Intents:    []string{"task"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "glob_files", Output: "a.md\nb.md\nc.md"},
+		},
+	}
+	result := g.CheckWithContext("3 markdown files, found with a recursive glob_files scan of /Users/jmachen/code/roboticus/docs.", ctx)
+	if !result.Passed {
+		t.Fatalf("count-and-method inspection answer should pass without listing arbitrary filenames, got reason: %s", result.Reason)
 	}
 }
 
