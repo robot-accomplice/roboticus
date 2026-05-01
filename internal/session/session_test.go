@@ -77,6 +77,34 @@ func TestPendingToolCalls_ReturnsDefensiveCopy(t *testing.T) {
 	}
 }
 
+func TestAddAssistantMessageWithReasoning_PreservesProviderSideChannel(t *testing.T) {
+	s := New("sess-reasoning", "agent-1", "Duncan")
+	toolCalls := []llm.ToolCall{{
+		ID:   "call_1",
+		Type: "function",
+		Function: llm.ToolCallFunc{
+			Name:      "search",
+			Arguments: `{"query":"metacritic"}`,
+		},
+	}}
+
+	s.AddAssistantMessageWithReasoning("", "reasoning needed for provider continuation", toolCalls, "think")
+
+	msgs := s.Messages()
+	if len(msgs) != 1 {
+		t.Fatalf("messages = %d, want 1", len(msgs))
+	}
+	if msgs[0].ReasoningContent != "reasoning needed for provider continuation" {
+		t.Fatalf("reasoning content = %q", msgs[0].ReasoningContent)
+	}
+	if msgs[0].Content != "" {
+		t.Fatalf("content = %q, want empty", msgs[0].Content)
+	}
+	if len(msgs[0].ToolCalls) != 1 {
+		t.Fatalf("tool calls = %d, want 1", len(msgs[0].ToolCalls))
+	}
+}
+
 func TestAddToolResultWithMetadata_PreservesTypedToolMetadata(t *testing.T) {
 	s := New("sess-3", "agent-1", "Duncan")
 	meta := json.RawMessage(`{"proof_type":"artifact_write","artifact_kind":"workspace_file","path":"tmp/out.txt"}`)

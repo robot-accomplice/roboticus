@@ -29,6 +29,37 @@ func TestToolMessageNormalizationFactory_OpenAICompatible_NoTransform(t *testing
 	}
 }
 
+func TestToolMessageNormalizationFactory_OpenAICompatible_PreservesReasoningContent(t *testing.T) {
+	result := NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
+		Format: FormatOpenAI,
+		Messages: []Message{
+			{Role: "user", Content: "hello"},
+			{
+				Role:             "assistant",
+				ReasoningContent: "thinking-mode continuation",
+				ToolCalls: []ToolCall{{
+					ID:   "call_1",
+					Type: "function",
+					Function: ToolCallFunc{
+						Name:      "search",
+						Arguments: `{"query":"vault"}`,
+					},
+				}},
+			},
+		},
+	})
+	if result.Disposition != ToolMessageNoTransformNeeded {
+		t.Fatalf("disposition = %q, want %q", result.Disposition, ToolMessageNoTransformNeeded)
+	}
+	assistant := result.Messages[1]
+	if assistant["reasoning_content"] != "thinking-mode continuation" {
+		t.Fatalf("reasoning_content = %v", assistant["reasoning_content"])
+	}
+	if assistant["content"] != "" {
+		t.Fatalf("content = %v, want empty string", assistant["content"])
+	}
+}
+
 func TestToolMessageNormalizationFactory_Ollama_RewritesToolMessages(t *testing.T) {
 	result := NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
 		Format: FormatOllama,

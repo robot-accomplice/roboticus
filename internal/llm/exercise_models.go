@@ -111,6 +111,7 @@ type PromptOutcome struct {
 	// model-attributable portion used by benchmark scorecards.
 	LatencyMs       int64
 	ModelLatencyMs  int64
+	PromptTimeoutMs int64
 	TurnID          string
 	Content         string  // response text (empty on err)
 	Quality         float64 // measured quality for evaluable rows
@@ -294,6 +295,8 @@ func ExerciseModels(ctx context.Context, req ExerciseRequest) (ExerciseReport, e
 			return report, err
 		}
 
+		_, _ = fmt.Fprintf(req.Progress, "\n  ▶ Exercising %s\n\n", model)
+
 		modelTimeout := req.ModelTimeout(model)
 		mr := ModelExerciseResult{
 			Model:          model,
@@ -391,6 +394,7 @@ func ExerciseModels(ctx context.Context, req ExerciseRequest) (ExerciseReport, e
 					TotalIterations: req.Iterations,
 					LatencyMs:       dispatch.LatencyMs,
 					ModelLatencyMs:  modelLatencyMs,
+					PromptTimeoutMs: promptTimeout.Milliseconds(),
 					TurnID:          dispatch.TurnID,
 					PhaseTimings:    dispatch.PhaseTimings,
 					ResourceStart:   &resourceStart,
@@ -488,7 +492,22 @@ func classifyExerciseFailure(err error, latencyMs int64, promptTimeout time.Dura
 	if promptTimeout > 0 && latencyMs > 0 && latencyMs >= promptTimeout.Milliseconds()-500 {
 		return ExerciseOutcomeProviderTimeout
 	}
-	if providerUnreachable(startState) || providerUnreachable(endState) {
+	if strings.Contains(msg, "400") ||
+		strings.Contains(msg, "422") ||
+		strings.Contains(msg, "bad request") ||
+		strings.Contains(msg, "invalid request") ||
+		strings.Contains(msg, "invalid_request") ||
+		strings.Contains(msg, "invalid template") ||
+		strings.Contains(msg, "template") ||
+		strings.Contains(msg, "schema") ||
+		strings.Contains(msg, "context length") ||
+		strings.Contains(msg, "too many tokens") {
+		return ExerciseOutcomeInvalidRequest
+	}
+	if providerUnreachable(startState) || providerUnreachable(endState) ||
+		strings.Contains(msg, "connection refused") ||
+		strings.Contains(msg, "network is unreachable") ||
+		strings.Contains(msg, "no such host") {
 		return ExerciseOutcomeProviderUnreachable
 	}
 	if modelUnavailable(startState) || modelUnavailable(endState) {
@@ -502,17 +521,6 @@ func classifyExerciseFailure(err error, latencyMs int64, promptTimeout time.Dura
 		strings.Contains(msg, "oom") ||
 		strings.Contains(msg, "panic") {
 		return ExerciseOutcomeRunnerFailure
-	}
-	if strings.Contains(msg, "400") ||
-		strings.Contains(msg, "422") ||
-		strings.Contains(msg, "bad request") ||
-		strings.Contains(msg, "invalid request") ||
-		strings.Contains(msg, "invalid template") ||
-		strings.Contains(msg, "template") ||
-		strings.Contains(msg, "schema") ||
-		strings.Contains(msg, "context length") ||
-		strings.Contains(msg, "too many tokens") {
-		return ExerciseOutcomeInvalidRequest
 	}
 	if strings.Contains(msg, "500") ||
 		strings.Contains(msg, "502") ||
@@ -544,9 +552,6 @@ func exerciseOutcomeCountsAsEfficacyEvidence(class ExerciseOutcomeClass) bool {
 func providerUnreachable(snapshot *modelstate.Snapshot) bool {
 	if snapshot == nil || snapshot.Empty() {
 		return false
-	}
-	if snapshot.ProviderConfigured && !snapshot.ProviderReachable {
-		return true
 	}
 	return strings.EqualFold(snapshot.StateClass, "provider_unreachable")
 }

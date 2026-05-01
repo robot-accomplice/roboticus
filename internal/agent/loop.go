@@ -605,7 +605,7 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 		if nonTerminalFiller {
 			content = ""
 		}
-		session.AddAssistantMessageWithPhase(scrubControlSentinels(content), resp.ToolCalls, "think")
+		session.AddAssistantMessageWithReasoning(scrubControlSentinels(content), resp.ReasoningContent, resp.ToolCalls, "think")
 		return ActionAct, nil
 	}
 
@@ -758,7 +758,7 @@ func (l *Loop) reflect(ctx context.Context, session *Session) (Action, error) {
 		// false here, so the sentinel should not be present — but we
 		// scrub regardless so a future model behavior change cannot leak
 		// the framework control token into chat (R-AGENT-198).
-		session.AddAssistantMessageWithPhase(scrubControlSentinels(resp.Content), resp.ToolCalls, "reflect")
+		session.AddAssistantMessageWithReasoning(scrubControlSentinels(resp.Content), resp.ReasoningContent, resp.ToolCalls, "reflect")
 		return ActionAct, nil
 	}
 

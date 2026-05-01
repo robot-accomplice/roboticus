@@ -41,15 +41,16 @@ const (
 
 // Message is a single chat message in the conversation.
 type Message struct {
-	Role         string          `json:"role"`
-	Content      string          `json:"content,omitempty"`
-	ContentParts []ContentPart   `json:"content_parts,omitempty"` // multimodal; takes precedence over Content
-	ToolCalls    []ToolCall      `json:"tool_calls,omitempty"`
-	ToolCallID   string          `json:"tool_call_id,omitempty"`
-	Name         string          `json:"name,omitempty"`
-	Metadata     json.RawMessage `json:"metadata,omitempty"`
-	TopicTag     string          `json:"-"` // Set by pipeline; not sent to provider.
-	ContextKind  string          `json:"-"` // Request-footprint category; not sent to provider.
+	Role             string          `json:"role"`
+	Content          string          `json:"content,omitempty"`
+	ContentParts     []ContentPart   `json:"content_parts,omitempty"` // multimodal; takes precedence over Content
+	ReasoningContent string          `json:"reasoning_content,omitempty"`
+	ToolCalls        []ToolCall      `json:"tool_calls,omitempty"`
+	ToolCallID       string          `json:"tool_call_id,omitempty"`
+	Name             string          `json:"name,omitempty"`
+	Metadata         json.RawMessage `json:"metadata,omitempty"`
+	TopicTag         string          `json:"-"` // Set by pipeline; not sent to provider.
+	ContextKind      string          `json:"-"` // Request-footprint category; not sent to provider.
 }
 
 // ToolCall represents a tool invocation requested by the model.
@@ -170,12 +171,13 @@ type Request struct {
 
 // Response is a provider-agnostic inference response.
 type Response struct {
-	ID           string     `json:"id"`
-	Model        string     `json:"model"`
-	Content      string     `json:"content"`
-	ToolCalls    []ToolCall `json:"tool_calls,omitempty"`
-	FinishReason string     `json:"finish_reason"`
-	Usage        Usage      `json:"usage"`
+	ID               string     `json:"id"`
+	Model            string     `json:"model"`
+	Content          string     `json:"content"`
+	ReasoningContent string     `json:"reasoning_content,omitempty"`
+	ToolCalls        []ToolCall `json:"tool_calls,omitempty"`
+	FinishReason     string     `json:"finish_reason"`
+	Usage            Usage      `json:"usage"`
 	// Metadata set by the service — not from the provider wire format.
 	Provider  string `json:"-"` // provider name that produced this response
 	IsLocal   bool   `json:"-"` // whether the provider is local

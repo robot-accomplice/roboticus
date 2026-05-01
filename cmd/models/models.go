@@ -17,6 +17,7 @@ import (
 	"unicode"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
 
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/internal/core"
@@ -826,20 +827,84 @@ func renderPromptProgress(o llm.PromptOutcome) {
 	latencyLabel := formatPromptLatency(o)
 	switch {
 	case o.Err != nil:
-		fmt.Printf("FAIL  %s  %s\n", formatOutcomeClass(o.OutcomeClass), formatExercisePreview(o.Err.Error(), 80))
+		fmt.Printf("%s  %s  %s\n", exerciseStatus("FAIL"), formatOutcomeClass(o.OutcomeClass), formatExerciseFailureDetail(o))
 	case !o.Passed && strings.TrimSpace(o.Content) == "":
-		fmt.Printf("FAIL  %s  %s%s\n", formatOutcomeClass(o.OutcomeClass), latencyLabel, formatModelStateSummary(o.ModelStateEnd))
+		fmt.Printf("%s  %s  %s%s\n", exerciseStatus("FAIL"), formatOutcomeClass(o.OutcomeClass), latencyLabel, formatModelStateSummary(o.ModelStateEnd))
 	case !o.Passed:
 		preview := formatExercisePreview(o.Content, 50)
-		fmt.Printf("FAIL  %s  %s: %s%s\n", formatOutcomeClass(o.OutcomeClass), latencyLabel, preview, formatModelStateSummary(o.ModelStateEnd))
+		fmt.Printf("%s  %s  %s: %s%s\n", exerciseStatus("FAIL"), formatOutcomeClass(o.OutcomeClass), latencyLabel, preview, formatModelStateSummary(o.ModelStateEnd))
 	default:
 		preview := formatExercisePreview(o.Content, 50)
 		label := ""
 		if o.OutcomeClass == llm.ExerciseOutcomeSlowPass {
 			label = "  slow"
 		}
-		fmt.Printf("PASS%s  Q=%.2f  %s: %s\n", label, o.Quality, latencyLabel, preview)
+		fmt.Printf("%s%s  Q=%.2f  %s: %s\n", exerciseStatus("PASS"), label, o.Quality, latencyLabel, preview)
 	}
+}
+
+func exerciseStatus(status string) string {
+	switch status {
+	case "PASS":
+		return exerciseColor("\x1b[32m", "🟢 PASS")
+	case "FAIL":
+		return exerciseColor("\x1b[31m", "🔴 FAIL")
+	default:
+		return status
+	}
+}
+
+func exerciseColor(code, text string) string {
+	if !exerciseColorEnabled() || code == "" {
+		return text
+	}
+	return code + text + "\x1b[0m"
+}
+
+func exerciseColorEnabled() bool {
+	color := strings.ToLower(strings.TrimSpace(viper.GetString("color")))
+	if color == "never" {
+		return false
+	}
+	if color == "always" {
+		return true
+	}
+	info, err := os.Stdout.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}
+
+func formatExerciseFailureDetail(o llm.PromptOutcome) string {
+	switch o.OutcomeClass {
+	case llm.ExerciseOutcomeProviderTimeout:
+		if o.PromptTimeoutMs > 0 {
+			return "timeout after " + formatDurationMs(o.PromptTimeoutMs)
+		}
+		return "model call exceeded configured per-call timeout"
+	case llm.ExerciseOutcomeProviderUnreachable:
+		if summary := strings.TrimSpace(formatModelStateSummary(o.ModelStateEnd)); summary != "" {
+			return summary
+		}
+		return "provider reachability failed"
+	case llm.ExerciseOutcomeInvalidRequest,
+		llm.ExerciseOutcomeProviderServerError,
+		llm.ExerciseOutcomeModelUnavailable,
+		llm.ExerciseOutcomeRunnerFailure,
+		llm.ExerciseOutcomeTransportError:
+		if o.Err != nil {
+			return formatExercisePreview(o.Err.Error(), 120)
+		}
+	}
+	if o.Err != nil {
+		return formatExercisePreview(o.Err.Error(), 80)
+	}
+	return ""
+}
+
+func formatDurationMs(ms int64) string {
+	if ms <= 0 {
+		return "0s"
+	}
+	return (time.Duration(ms) * time.Millisecond).String()
 }
 
 func formatExercisePreview(content string, maxRunes int) string {
@@ -1145,10 +1210,39 @@ func printModelComparisonRows(title string, rows []comparisonRow, showExercised 
 			}
 		}
 		if best != "" {
-			fmt.Printf("    %-18s  %s (%.0f%%)\n", intent, best, bestQ*100)
+			fmt.Printf("    %-48s  %s (%.0f%%)\n", formatIntentClassLabel(intent), best, bestQ*100)
 		}
 	}
 	fmt.Println()
+}
+
+func formatIntentClassLabel(intent string) string {
+	desc := intentClassDescription(intent)
+	if desc == "" {
+		return intent
+	}
+	return fmt.Sprintf("%s (%s)", intent, desc)
+}
+
+func intentClassDescription(intent string) string {
+	switch strings.ToUpper(strings.TrimSpace(intent)) {
+	case "EXECUTION":
+		return "direct task completion"
+	case "DELEGATION":
+		return "orchestration and handoff"
+	case "INTROSPECTION":
+		return "self-assessment and limits"
+	case "CONVERSATION":
+		return "natural dialogue"
+	case "MEMORY_RECALL":
+		return "continuity and memory use"
+	case "TOOL_USE":
+		return "tool selection and results"
+	case "CODING":
+		return "code reasoning and artifacts"
+	default:
+		return ""
+	}
 }
 
 // comparisonRow is the merged view of one model in the comparison

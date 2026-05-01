@@ -120,6 +120,9 @@ func (openAICompatibleMessageNormalizer) Normalize(input ProviderMessageNormaliz
 
 		if m.Role == "assistant" && len(m.ToolCalls) > 0 {
 			msg["content"] = m.Content
+			if m.ReasoningContent != "" {
+				msg["reasoning_content"] = m.ReasoningContent
+			}
 			msg["tool_calls"] = openAICompatibleToolCalls(m.ToolCalls)
 			msgs = append(msgs, msg)
 			continue

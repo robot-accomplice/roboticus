@@ -411,6 +411,34 @@ older architecture docs had left too generic:
   provider unreachable, model unavailable, invalid request, provider/server
   error, or runner failure rather than collapsing everything into a generic
   transport label.
+- **Provider-unreachable requires explicit reachability evidence.** A cloud
+  provider that is merely managed/unprobed is not unreachable just because a
+  boolean field defaults false. HTTP 400/request-contract failures, including
+  provider-specific request-shape errors, are invalid requests; HTTP
+  500/internal-error bodies are provider/server errors unless a separate
+  reachability probe proves the provider boundary itself is unreachable.
+- **Provider thinking-mode state is wire-format state, not prompt prose.**
+  OpenAI-compatible providers that emit side-channel reasoning fields during
+  tool-call loops may require that field to be echoed in the same in-progress
+  tool cycle. The internal message model must preserve that provider-facing
+  field when required for request validity, while keeping it out of
+  user-facing prose and out of durable memory as standalone content.
+- **Benchmark direct measurement forbids fallback.** `models exercise` and
+  other baseline paths exist to measure the named model/provider pair. When an
+  explicit model is requested with escalation disabled, provider fallback,
+  all-provider fanout, and policy substitution are forbidden; failures must
+  stay attached to the measured target or become explicit routing/configuration
+  errors.
+- **Benchmark failure text must not contradict the outcome class.** Once a row
+  is classified as a provider timeout, the operator-facing progress line must
+  report the model-call timeout budget rather than appending a misleading raw
+  `API error: internal error` suffix. Raw provider errors remain RCA evidence,
+  but the CLI summary must lead with the classified cause.
+- **Intent-class names are not self-documenting operator language.** Benchmark
+  comparison reports must explain the canonical intent classes at the point of
+  use so operators can tell whether a model won direct task execution,
+  delegation/orchestration, introspection, conversation, memory continuity,
+  tool-use, or coding fitness.
 - **Benchmark comparison evidence must exclude invalid transport cohorts.**
   Rows that failed before an evaluable model response path, including API
   transport failures and provider/model-call timeouts, are validity and

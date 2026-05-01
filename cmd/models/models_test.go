@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -213,6 +214,38 @@ func TestCliWarmupSender_SetsNoEscalate(t *testing.T) {
 	res := sender(context.Background(), "ollama/gemma3:12b", 5*time.Second)
 	if res.Err != nil {
 		t.Fatalf("cliWarmupSender err: %v", res.Err)
+	}
+}
+
+func TestFormatExerciseFailureDetail_ProviderTimeoutShowsBudget(t *testing.T) {
+	got := formatExerciseFailureDetail(llm.PromptOutcome{
+		OutcomeClass:    llm.ExerciseOutcomeProviderTimeout,
+		PromptTimeoutMs: int64((90 * time.Second) / time.Millisecond),
+		Err:             errors.New("API error: internal error"),
+	})
+	if !strings.Contains(got, "1m30s") {
+		t.Fatalf("timeout detail = %q, want timeout budget", got)
+	}
+	if strings.Contains(got, "internal error") {
+		t.Fatalf("timeout detail leaked raw provider text: %q", got)
+	}
+}
+
+func TestPrintModelComparisonRows_ExplainsIntentClasses(t *testing.T) {
+	cases := map[string]string{
+		"EXECUTION":     "direct task completion",
+		"DELEGATION":    "orchestration and handoff",
+		"INTROSPECTION": "self-assessment and limits",
+		"CONVERSATION":  "natural dialogue",
+		"MEMORY_RECALL": "continuity and memory use",
+		"TOOL_USE":      "tool selection and results",
+		"CODING":        "code reasoning and artifacts",
+	}
+	for intent, want := range cases {
+		got := formatIntentClassLabel(intent)
+		if !strings.Contains(got, want) {
+			t.Fatalf("formatIntentClassLabel(%q) = %q, want description %q", intent, got, want)
+		}
 	}
 }
 

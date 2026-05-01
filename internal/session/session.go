@@ -332,22 +332,30 @@ func (s *Session) AddAssistantMessage(content string, toolCalls []llm.ToolCall) 
 	s.AddAssistantMessageWithPhase(content, toolCalls, "")
 }
 
+// AddAssistantMessageWithReasoning appends an assistant message with
+// provider-facing reasoning side-channel state. The reasoning content is used
+// only for providers that require same-turn thinking-mode tool-call continuity;
+// it is not user-facing answer prose.
+func (s *Session) AddAssistantMessageWithReasoning(content, reasoningContent string, toolCalls []llm.ToolCall, phase string) {
+	s.addAssistantMessage(content, reasoningContent, toolCalls, phase, "")
+}
+
 // AddAssistantMessageWithTopic appends an assistant message with a persisted topic tag.
 func (s *Session) AddAssistantMessageWithTopic(content string, toolCalls []llm.ToolCall, topicTag string) {
-	s.addAssistantMessage(content, toolCalls, "", topicTag)
+	s.addAssistantMessage(content, "", toolCalls, "", topicTag)
 }
 
 // AddAssistantMessageWithPhase appends an assistant message and records which
 // execution phase produced it when the caller knows that provenance.
 func (s *Session) AddAssistantMessageWithPhase(content string, toolCalls []llm.ToolCall, phase string) {
-	s.addAssistantMessage(content, toolCalls, phase, "")
+	s.addAssistantMessage(content, "", toolCalls, phase, "")
 }
 
-func (s *Session) addAssistantMessage(content string, toolCalls []llm.ToolCall, phase, topicTag string) {
+func (s *Session) addAssistantMessage(content, reasoningContent string, toolCalls []llm.ToolCall, phase, topicTag string) {
 	historyToolCalls := append([]llm.ToolCall(nil), toolCalls...)
 	pendingToolCalls := append([]llm.ToolCall(nil), toolCalls...)
 	s.messages = append(s.messages, llm.Message{
-		Role: "assistant", Content: content, ToolCalls: historyToolCalls, TopicTag: topicTag,
+		Role: "assistant", Content: content, ReasoningContent: reasoningContent, ToolCalls: historyToolCalls, TopicTag: topicTag,
 	})
 	s.pendingCalls = pendingToolCalls
 	s.lastAssistantPhase = phase

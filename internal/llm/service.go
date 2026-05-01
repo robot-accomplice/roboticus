@@ -351,8 +351,10 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 		} else {
 			// No configured primary — last-resort fanout across providers.
 			primaryModel = req.Model
-			for name := range s.providers {
-				chain = append(chain, providerModel{name, primaryModel})
+			if !req.NoEscalate {
+				for name := range s.providers {
+					chain = append(chain, providerModel{name, primaryModel})
+				}
 			}
 		}
 	}
@@ -389,6 +391,15 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 	}
 	chain = s.filterInteractiveFallbackChain(req, chain)
 
+	// NoEscalate is used by benchmarks and other direct-measurement paths.
+	// It must never fan out across providers or silently test fallback behavior.
+	if req.NoEscalate {
+		if len(chain) == 0 {
+			return nil, core.NewError(core.ErrLLM, fmt.Sprintf("no provider route available for explicit model %q", req.Model))
+		}
+		chain = chain[:1]
+	}
+
 	// If chain is still empty, try all providers with the original model name.
 	if len(chain) == 0 {
 		for name := range s.providers {
@@ -419,7 +430,11 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 
 		cb := s.breakers.Get(pm.provider)
 		if !cb.Allow() {
-			log.Warn().Str("provider", pm.provider).Msg("circuit breaker open, trying next")
+			if req.NoEscalate {
+				log.Warn().Str("provider", pm.provider).Msg("measured provider circuit breaker open")
+			} else {
+				log.Warn().Str("provider", pm.provider).Msg("circuit breaker open, trying next")
+			}
 			continue
 		}
 
@@ -439,19 +454,25 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 		prepared, err := client.prepareRequest(&inferReq, false)
 		if err != nil {
 			lastErr = err
-			log.Warn().Err(err).Str("provider", pm.provider).Str("model", pm.model).Msg("provider request preparation failed, trying next")
+			if req.NoEscalate {
+				log.Warn().Err(err).Str("provider", pm.provider).Str("model", pm.model).Msg("measured provider request preparation failed")
+			} else {
+				log.Warn().Err(err).Str("provider", pm.provider).Str("model", pm.model).Msg("provider request preparation failed, trying next")
+			}
 			if obs := inferenceObserverFromContext(ctx); obs != nil {
 				reasonCode, pressure := classifyInferenceError(err)
-				obs.RecordEvent("fallback_triggered", "error",
-					"fallback triggered before provider call",
-					"The system could not safely serialize the provider request, so it switched to another model.",
-					map[string]any{
-						"provider":    pm.provider,
-						"model":       pm.model,
-						"reason_code": reasonCode,
-					},
-				)
-				obs.IncrementSummaryCounter("fallback_count", 1)
+				if !req.NoEscalate {
+					obs.RecordEvent("fallback_triggered", "error",
+						"fallback triggered before provider call",
+						"The system could not safely serialize the provider request, so it switched to another model.",
+						map[string]any{
+							"provider":    pm.provider,
+							"model":       pm.model,
+							"reason_code": reasonCode,
+						},
+					)
+					obs.IncrementSummaryCounter("fallback_count", 1)
+				}
 				obs.SetSummaryField("resource_pressure", pressure)
 			}
 			continue
@@ -515,7 +536,11 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 				cb.RecordFailure()
 			}
 			lastErr = err
-			log.Warn().Err(err).Str("provider", pm.provider).Str("model", pm.model).Msg("provider failed, trying next")
+			if req.NoEscalate {
+				log.Warn().Err(err).Str("provider", pm.provider).Str("model", pm.model).Msg("measured provider failed")
+			} else {
+				log.Warn().Err(err).Str("provider", pm.provider).Str("model", pm.model).Msg("provider failed, trying next")
+			}
 			if obs != nil {
 				reasonCode, pressure := classifyInferenceError(err)
 				responseJSON, responseTruncated := traceEnvelopeValue(rawResponse)
@@ -530,25 +555,32 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 					details["provider_response_json"] = responseJSON
 					details["provider_response_truncated"] = responseTruncated
 				}
+				eventDescription := "One model attempt failed, so the system will try another option."
+				if req.NoEscalate {
+					eventDescription = "The directly measured model failed; fallback is disabled for this request."
+				} else {
+					obs.IncrementSummaryCounter("fallback_count", 1)
+				}
 				obs.RecordTimedEvent("model_attempt_finished", "error",
 					"inference attempt failed",
-					"One model attempt failed, so the system will try another option.",
+					eventDescription,
 					start, parentEventID, details,
 				)
-				obs.IncrementSummaryCounter("fallback_count", 1)
 				obs.SetSummaryField("resource_pressure", pressure)
 				obs.SetSummaryField("resource_snapshot", attemptEndResources)
 				obs.SetSummaryField("primary_diagnosis", inferPrimaryDiagnosis(reasonCode))
 				obs.SetSummaryField("diagnosis_confidence", 0.72)
-				obs.RecordEvent("fallback_triggered", "error",
-					"fallback triggered after provider/model failure",
-					"The system switched to another model because the previous one failed.",
-					map[string]any{
-						"provider":    pm.provider,
-						"model":       pm.model,
-						"reason_code": reasonCode,
-					},
-				)
+				if !req.NoEscalate {
+					obs.RecordEvent("fallback_triggered", "error",
+						"fallback triggered after provider/model failure",
+						"The system switched to another model because the previous one failed.",
+						map[string]any{
+							"provider":    pm.provider,
+							"model":       pm.model,
+							"reason_code": reasonCode,
+						},
+					)
+				}
 			}
 			continue
 		}

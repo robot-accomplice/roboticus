@@ -541,6 +541,13 @@ func TestExerciseModels_ProviderBoundaryFailuresUseActionableOutcomeClasses(t *t
 		ModelAvailable:     true,
 		StateClass:         "runner_failure",
 	}
+	managedUnprobedCloud := &modelstate.Snapshot{
+		Provider:           "deepseek",
+		ProviderConfigured: true,
+		ProviderReachable:  false,
+		ModelAvailable:     false,
+		StateClass:         "provider_managed",
+	}
 
 	cases := []struct {
 		name          string
@@ -595,6 +602,15 @@ func TestExerciseModels_ProviderBoundaryFailuresUseActionableOutcomeClasses(t *t
 			start:         ready,
 			end:           ready,
 			want:          ExerciseOutcomeProviderServerError,
+		},
+		{
+			name:          "managed unprobed cloud provider does not imply unreachable",
+			err:           errString(`provider deepseek returned 400: {"error":{"message":"The reasoning_content in the thinking mode must be passed back","type":"invalid_request_error"}}`),
+			latencyMs:     120,
+			promptTimeout: 5 * time.Minute,
+			start:         managedUnprobedCloud,
+			end:           managedUnprobedCloud,
+			want:          ExerciseOutcomeInvalidRequest,
 		},
 		{
 			name:          "runner failure",

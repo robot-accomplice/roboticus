@@ -275,6 +275,38 @@ func TestUnmarshalOpenAIResponse(t *testing.T) {
 	}
 }
 
+func TestUnmarshalOpenAIResponse_PreservesReasoningContent(t *testing.T) {
+	c := &Client{provider: &Provider{Format: FormatOpenAI}}
+	body := `{
+		"id": "chatcmpl-123",
+		"model": "deepseek-v4-pro",
+		"choices": [{
+			"message": {
+				"role": "assistant",
+				"content": "",
+				"reasoning_content": "I need a tool result.",
+				"tool_calls": [{
+					"id": "call_1",
+					"type": "function",
+					"function": {"name": "search", "arguments": "{\"query\":\"x\"}"}
+				}]
+			},
+			"finish_reason": "tool_calls"
+		}],
+		"usage": {"prompt_tokens": 10, "completion_tokens": 5}
+	}`
+	resp, err := c.unmarshalResponse(io.NopCloser(strings.NewReader(body)))
+	if err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if resp.ReasoningContent != "I need a tool result." {
+		t.Fatalf("reasoning content = %q", resp.ReasoningContent)
+	}
+	if len(resp.ToolCalls) != 1 {
+		t.Fatalf("tool calls = %d, want 1", len(resp.ToolCalls))
+	}
+}
+
 func TestUnmarshalAnthropicResponse(t *testing.T) {
 	c := &Client{provider: &Provider{Format: FormatAnthropic}}
 	body := `{
@@ -422,6 +454,43 @@ func TestMarshalOpenAI_AssistantToolCallsContentPresent(t *testing.T) {
 	toolMsg := msgs[2].(map[string]any)
 	if toolMsg["tool_call_id"] != "call_123" {
 		t.Errorf("tool_call_id = %v, want call_123", toolMsg["tool_call_id"])
+	}
+}
+
+func TestMarshalOpenAI_AssistantToolCallsPreservesReasoningContent(t *testing.T) {
+	c := &Client{provider: &Provider{Format: FormatOpenAI}}
+	req := &Request{
+		Model: "deepseek-v4-pro",
+		Messages: []Message{
+			{Role: "user", Content: "look this up"},
+			{
+				Role:             "assistant",
+				Content:          "",
+				ReasoningContent: "I need the tool result before finalizing.",
+				ToolCalls: []ToolCall{{
+					ID: "call_1", Type: "function",
+					Function: ToolCallFunc{Name: "search", Arguments: `{"query":"metacritic"}`},
+				}},
+			},
+			{Role: "tool", ToolCallID: "call_1", Name: "search", Content: "result"},
+		},
+	}
+
+	data, err := c.marshalRequest(req)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	msgs := raw["messages"].([]any)
+	assistantMsg := msgs[1].(map[string]any)
+	if assistantMsg["reasoning_content"] != "I need the tool result before finalizing." {
+		t.Fatalf("reasoning_content = %v", assistantMsg["reasoning_content"])
+	}
+	if assistantMsg["content"] != "" {
+		t.Fatalf("assistant content = %v, want empty string", assistantMsg["content"])
 	}
 }
 

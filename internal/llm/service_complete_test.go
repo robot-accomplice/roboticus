@@ -151,6 +151,46 @@ func TestService_Complete_NoEscalateSkipsFallbackChain(t *testing.T) {
 	}
 }
 
+func TestService_Complete_NoEscalateExplicitModelDoesNotFallback(t *testing.T) {
+	deepSeekHTTP := &recordingHTTP{
+		statusCode: 400,
+		body:       `{"error":{"message":"The reasoning_content in the thinking mode must be passed back to the API.","type":"invalid_request_error"}}`,
+	}
+	moonshotHTTP := &recordingHTTP{
+		statusCode: 200,
+		body:       `{"id":"ms","model":"kimi-k2.6","choices":[{"message":{"content":"fallback response"},"finish_reason":"stop"}],"usage":{}}`,
+	}
+
+	deepSeekClient, _ := NewClientWithHTTP(&Provider{
+		Name: "deepseek", URL: "http://deepseek", Format: FormatOpenAI,
+	}, deepSeekHTTP)
+	moonshotClient, _ := NewClientWithHTTP(&Provider{
+		Name: "moonshot", URL: "http://moonshot", Format: FormatOpenAI,
+	}, moonshotHTTP)
+
+	svc, _ := NewService(ServiceConfig{
+		Primary:   "moonshot/kimi-k2.6",
+		Fallbacks: []string{"moonshot/kimi-k2-turbo-preview"},
+	}, nil)
+	svc.providers["deepseek"] = deepSeekClient
+	svc.providers["moonshot"] = moonshotClient
+
+	_, err := svc.Complete(context.Background(), &Request{
+		Model:      "deepseek/deepseek-v4-flash",
+		Messages:   []Message{{Role: "user", Content: "test"}},
+		NoEscalate: true,
+	})
+	if err == nil {
+		t.Fatal("expected explicit measured model failure without fallback")
+	}
+	if len(deepSeekHTTP.requests) != 1 {
+		t.Fatalf("deepseek requests = %d, want 1", len(deepSeekHTTP.requests))
+	}
+	if len(moonshotHTTP.requests) != 0 {
+		t.Fatalf("moonshot requests = %d, want 0 fallback requests", len(moonshotHTTP.requests))
+	}
+}
+
 func TestService_Complete_RoutedOpenRouterNamespacePreservesOuterProvider(t *testing.T) {
 	openRouterHTTP := &recordingHTTP{
 		statusCode: 200,

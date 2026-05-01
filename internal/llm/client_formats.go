@@ -193,8 +193,12 @@ func (c *Client) unmarshalOpenAIResponse(data []byte) (*Response, error) {
 		ID      string `json:"id"`
 		Model   string `json:"model"`
 		Choices []struct {
-			Message      Message `json:"message"`
-			FinishReason string  `json:"finish_reason"`
+			Message struct {
+				Content          string     `json:"content"`
+				ReasoningContent string     `json:"reasoning_content"`
+				ToolCalls        []ToolCall `json:"tool_calls"`
+			} `json:"message"`
+			FinishReason string `json:"finish_reason"`
 		} `json:"choices"`
 		Usage struct {
 			PromptTokens     int `json:"prompt_tokens"`
@@ -208,12 +212,13 @@ func (c *Client) unmarshalOpenAIResponse(data []byte) (*Response, error) {
 		return nil, core.NewError(core.ErrLLM, "empty choices in OpenAI response")
 	}
 	return &Response{
-		ID:           raw.ID,
-		Model:        raw.Model,
-		Content:      raw.Choices[0].Message.Content,
-		ToolCalls:    raw.Choices[0].Message.ToolCalls,
-		FinishReason: raw.Choices[0].FinishReason,
-		Usage:        Usage{InputTokens: raw.Usage.PromptTokens, OutputTokens: raw.Usage.CompletionTokens},
+		ID:               raw.ID,
+		Model:            raw.Model,
+		Content:          raw.Choices[0].Message.Content,
+		ReasoningContent: raw.Choices[0].Message.ReasoningContent,
+		ToolCalls:        raw.Choices[0].Message.ToolCalls,
+		FinishReason:     raw.Choices[0].FinishReason,
+		Usage:            Usage{InputTokens: raw.Usage.PromptTokens, OutputTokens: raw.Usage.CompletionTokens},
 	}, nil
 }
 
