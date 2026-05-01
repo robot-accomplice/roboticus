@@ -39,8 +39,8 @@ func TestRunInstallCleanup_ReconcilesUpdaterState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunInstallCleanup second pass: %v", err)
 	}
-	if !hasRepairAction(second, "updater_state", "skipped") {
-		t.Fatalf("expected idempotent updater_state skipped action, got %#v", second.Actions)
+	if !hasRepairAction(second, "updater_state", "healthy") {
+		t.Fatalf("expected idempotent updater_state healthy action, got %#v", second.Actions)
 	}
 }
 

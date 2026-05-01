@@ -1921,8 +1921,22 @@ paths. `roboticus upgrade all` may replace the binary, reconcile provider and
 skill state, and run post-upgrade maintenance; `roboticus mechanic --repair`
 must be able to re-run the same safe cleanup primitives later if an existing
 install is already drifted. Cleanup actions must be idempotent and explicitly
-reported as repaired, skipped, needs manual action, or failed. Silent cleanup
+reported as healthy, repaired, skipped, needs manual action, or failed.
+`healthy` means the primitive was checked and required no mutation; `skipped`
+is reserved for not-applicable or intentionally-not-run work. Silent cleanup
 that changes operator state without evidence is an architecture defect.
+
+The repair contract is stronger than health checking. Any repair activity that
+can be completed without human interaction, elevated external package-manager
+authority, or destructive state loss belongs in `roboticus mechanic --repair`.
+The command's job is to return the local install to a coherent runnable state
+where that can be proven safely. When it cannot safely act, it must report
+`needs_manual_action` with the blocked primitive and concrete evidence; it must
+not merely observe the defect and leave the operator to infer what happened.
+For authority-sensitive corrective actions that are safe but not silent, the
+text-mode mechanic may prompt with the exact proposed action and a default-no
+`[y/N]` confirmation. JSON mode and non-interactive stdin must never prompt;
+they must report the same proposed action as structured evidence.
 
 **v1.0.8 pending-action addendum**:
 

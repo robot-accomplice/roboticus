@@ -166,8 +166,10 @@ create compatibility churn. New prose should still use the terms below.
 
 | Term | Meaning | Avoid Using As |
 | --- | --- | --- |
-| **Mechanic** | Local repair/hygiene command family for deterministic safe remediation. | Do not make it superficial health checks only. |
-| **Repair Primitive** | Idempotent repair operation with evidence and status: repaired, skipped, needs_manual_action, or failed. | Do not silently mutate state. |
+| **Mechanic** | Local repair/hygiene command family whose `--repair` mode should return the install to a coherent runnable state whenever safe automatic repair is possible. | Do not make it superficial health checks only. |
+| **Repair Primitive** | Idempotent repair operation with evidence and status: healthy, repaired, skipped, needs_manual_action, or failed. Safe non-interactive primitives belong in `mechanic --repair`; unsafe or authority-requiring primitives must report manual action. | Do not silently mutate state or leave repairable drift as a passive warning. |
+| **Healthy Repair Check** | A repair primitive that was actually evaluated and required no mutation. | Do not report checked-and-good items as skipped. |
+| **Prompted Repair** | Text-mode mechanic action that offers an exact corrective command and defaults to `[y/N]`; JSON and non-interactive runs report the proposal without prompting. | Do not hide package installs, external commands, or authority-sensitive changes behind silent repair. |
 | **Upgrade Cleanup** | Pre/post-upgrade repair primitives for stale updater state, sidecars, provider/skill state, schema drift, and partial failures. | Do not leave installs ambiguous after non-binary failures. |
 | **Schema Drift** | Local DB shape differs from runtime expectations. | Do not report 500s instead of compatibility status and repair path. |
 | **Provider Drift** | Provider endpoint/model metadata changes without runtime wire-format change. | Do not solve with binary updates. |

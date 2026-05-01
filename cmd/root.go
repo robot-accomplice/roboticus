@@ -74,6 +74,7 @@ func init() {
 	_ = viper.BindPFlag("server.bind", rootCmd.PersistentFlags().Lookup("bind"))
 	_ = viper.BindPFlag("gateway.url", rootCmd.PersistentFlags().Lookup("url"))
 	_ = viper.BindPFlag("profile", rootCmd.PersistentFlags().Lookup("profile"))
+	_ = viper.BindPFlag("color", rootCmd.PersistentFlags().Lookup("color"))
 	_ = viper.BindPFlag("quiet", rootCmd.PersistentFlags().Lookup("quiet"))
 	_ = viper.BindPFlag("json", rootCmd.PersistentFlags().Lookup("json"))
 	_ = viper.BindEnv("config", "ROBOTICUS_CONFIG")
@@ -222,13 +223,9 @@ func initConfig() {
 		}
 		return
 	}
-	// Successfully loaded — record the resolved file path so operators
-	// can see in startup output which config was actually used. This is
-	// the audit trail that prevents future "I'm running Duncan but the
-	// daemon is acting like default roboticus" mysteries.
-	if used := viper.ConfigFileUsed(); used != "" {
-		fmt.Fprintf(os.Stderr, "config: loaded %s\n", used)
-	}
+	// Successfully loaded. Commands that need to surface config provenance
+	// should do so inside their own output contract rather than emitting a
+	// global line before the command renderer starts.
 }
 
 // loadConfig unmarshals viper config into a core.Config struct.

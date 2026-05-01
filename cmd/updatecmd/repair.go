@@ -34,7 +34,7 @@ func RunInstallCleanup(ctx context.Context, configPath, currentVersion string) (
 	} else if repaired {
 		summary.add("updater_state", "repaired", "reconciled update_state.json from local install artifacts")
 	} else {
-		summary.add("updater_state", "skipped", "already reconciled")
+		summary.add("updater_state", "healthy", "already reconciled")
 	}
 
 	execPath, err := os.Executable()
@@ -57,7 +57,7 @@ func cleanupStaleSidecars(execPath string, summary *RepairSummary) {
 		return
 	}
 	if len(matches) == 0 {
-		summary.add("stale_sidecars", "skipped", "no stale updater sidecars found")
+		summary.add("stale_sidecars", "healthy", "no stale updater sidecars found")
 		return
 	}
 
@@ -96,7 +96,7 @@ func cleanupStaleSidecars(execPath string, summary *RepairSummary) {
 	case blocked > 0:
 		summary.add("stale_sidecars", "needs_manual_action", "sidecars exist but could not be removed safely")
 	default:
-		summary.add("stale_sidecars", "skipped", "no stale updater sidecars found")
+		summary.add("stale_sidecars", "healthy", "no stale updater sidecars found")
 	}
 }
 

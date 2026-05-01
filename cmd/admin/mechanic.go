@@ -1,18 +1,32 @@
 package admin
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/cmd/updatecmd"
+	"runtime"
+	"strings"
 
+	toml "github.com/pelletier/go-toml/v2"
+	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 )
+
+type mechanicRepairAction struct {
+	Name             string `json:"name"`
+	Status           string `json:"status"`
+	Detail           string `json:"detail"`
+	SuggestedCommand string `json:"suggested_command,omitempty"`
+}
 
 var mechanicCmd = &cobra.Command{
 	Use:     "mechanic",
@@ -35,25 +49,35 @@ var mechanicCmd = &cobra.Command{
 			"database_path": dbPath,
 			"repair":        repair,
 		}
+		if !jsonOut && repair {
+			fmt.Println("🛠️  Performing health checks and repairs...")
+		}
 
 		// Report disk usage.
 		if info, statErr := os.Stat(dbPath); statErr == nil {
 			report["disk_usage_mb"] = float64(info.Size()) / (1024 * 1024)
 			if !jsonOut {
-				fmt.Printf("Database path: %s\n", dbPath)
-				fmt.Printf("Disk usage:    %.2f MB\n", report["disk_usage_mb"])
+				printMechanicSection("Database summary")
+				if configPath := viper.ConfigFileUsed(); configPath != "" {
+					printMechanicAction(mechanicRepairAction{Name: "config_file_loaded", Status: "healthy", Detail: configPath})
+				}
+				printMechanicAction(mechanicRepairAction{Name: "database_path", Status: "healthy", Detail: dbPath})
+				printMechanicAction(mechanicRepairAction{Name: "disk_usage", Status: "healthy", Detail: fmt.Sprintf("%.2f MB", report["disk_usage_mb"])})
 			}
 		} else {
 			report["status"] = "database_not_found"
 			if jsonOut {
 				cmdutil.PrintJSON(report)
 			} else {
-				fmt.Printf("Database path: %s (not found)\n", dbPath)
+				printMechanicSection("Database summary")
+				printMechanicAction(mechanicRepairAction{Name: "database_path", Status: "failed", Detail: dbPath + " not found"})
 			}
 			return nil
 		}
 
+		restoreLogLevel := suppressMechanicInfoLogs()
 		store, err := db.Open(dbPath)
+		restoreLogLevel()
 		if err != nil {
 			return fmt.Errorf("failed to open database: %w", err)
 		}
@@ -66,13 +90,13 @@ var mechanicCmd = &cobra.Command{
 		if err := store.QueryRowContext(ctx, `SELECT MAX(version) FROM schema_version`).Scan(&version); err == nil {
 			report["schema_version"] = version
 			if !jsonOut {
-				fmt.Printf("Schema version: %d\n", version)
+				printMechanicAction(mechanicRepairAction{Name: "schema_version", Status: "healthy", Detail: fmt.Sprintf("%d", version)})
 			}
 		}
 
 		// Table row counts.
 		if !jsonOut {
-			fmt.Println("\nTable Row Counts:")
+			printMechanicSection("Table row counts")
 		}
 		tables := []string{"sessions", "turns", "episodic_memory", "semantic_memory"}
 		rowCounts := map[string]any{}
@@ -82,12 +106,12 @@ var mechanicCmd = &cobra.Command{
 			if err := store.QueryRowContext(ctx, query).Scan(&count); err == nil {
 				rowCounts[t] = count
 				if !jsonOut {
-					fmt.Printf("  %-20s %d\n", t, count)
+					printMechanicAction(mechanicRepairAction{Name: t, Status: "healthy", Detail: fmt.Sprintf("%d row(s)", count)})
 				}
 			} else {
 				rowCounts[t] = map[string]string{"error": err.Error()}
 				if !jsonOut {
-					fmt.Printf("  %-20s (error: %v)\n", t, err)
+					printMechanicAction(mechanicRepairAction{Name: t, Status: "failed", Detail: err.Error()})
 				}
 			}
 		}
@@ -95,34 +119,167 @@ var mechanicCmd = &cobra.Command{
 
 		// Always run integrity check.
 		if !jsonOut {
-			fmt.Println("\nIntegrity check:")
+			printMechanicSection("Integrity check")
 		}
 		var integrityResult string
 		if err := store.QueryRowContext(ctx, `PRAGMA integrity_check`).Scan(&integrityResult); err != nil {
 			report["integrity_check"] = map[string]string{"status": "failed", "detail": err.Error()}
 			if !jsonOut {
-				fmt.Printf("  FAIL: %v\n", err)
+				printMechanicAction(mechanicRepairAction{Name: "database_integrity", Status: "failed", Detail: err.Error()})
 			}
 		} else {
 			report["integrity_check"] = map[string]string{"status": integrityResult}
 			if !jsonOut {
-				fmt.Printf("  %s\n", integrityResult)
+				printMechanicAction(mechanicRepairAction{Name: "database_integrity", Status: "healthy", Detail: integrityResult})
 			}
 		}
 
 		if repair {
 			if !jsonOut {
-				fmt.Println("\nRunning VACUUM...")
+				printMechanicSection("Database maintenance")
+				fmt.Println("  🧹 Running VACUUM...")
 			}
 			if _, err := store.ExecContext(ctx, `VACUUM`); err != nil {
 				report["vacuum"] = map[string]string{"status": "failed", "detail": err.Error()}
 				if !jsonOut {
-					fmt.Printf("  VACUUM failed: %v\n", err)
+					fmt.Printf("  %s VACUUM failed: %v\n", mechanicStatusIcon("failed"), err)
 				}
 			} else {
 				report["vacuum"] = map[string]string{"status": "repaired", "detail": "VACUUM complete"}
 				if !jsonOut {
-					fmt.Println("  VACUUM complete.")
+					fmt.Printf("  %s VACUUM complete.\n", mechanicStatusIcon("repaired"))
+				}
+			}
+
+			if !jsonOut {
+				printMechanicSection("Database hygiene")
+			}
+
+			orphaned, orphanErr := repairOrphanReactTraces(ctx, store)
+			if orphanErr != nil {
+				report["orphan_react_traces"] = map[string]any{"status": "failed", "detail": orphanErr.Error()}
+				if !jsonOut {
+					printMechanicAction(mechanicRepairAction{Name: "orphan_react_traces", Status: "failed", Detail: orphanErr.Error()})
+				}
+			} else if orphaned > 0 {
+				report["orphan_react_traces"] = map[string]any{"status": "repaired", "deleted": orphaned}
+				if !jsonOut {
+					printMechanicAction(mechanicRepairAction{Name: "orphan_react_traces", Status: "repaired", Detail: fmt.Sprintf("deleted %d orphan row(s)", orphaned)})
+				}
+			} else {
+				report["orphan_react_traces"] = map[string]any{"status": "healthy", "deleted": 0}
+				if !jsonOut {
+					printMechanicAction(mechanicRepairAction{Name: "orphan_react_traces", Status: "healthy", Detail: "no orphan rows found"})
+				}
+			}
+
+			staled, deletedFacts, denialErr := repairFalseCapabilityDenialMemories(ctx, store)
+			if denialErr != nil {
+				report["false_capability_denial_memories"] = map[string]any{"status": "failed", "detail": denialErr.Error()}
+				if !jsonOut {
+					printMechanicAction(mechanicRepairAction{Name: "false_capability_denial_memories", Status: "failed", Detail: denialErr.Error()})
+				}
+			} else if staled > 0 || deletedFacts > 0 {
+				report["false_capability_denial_memories"] = map[string]any{
+					"status":           "repaired",
+					"staled_rows":      staled,
+					"deleted_facts":    deletedFacts,
+					"repair_rationale": "false capability-denial memories are non-reinforcing audit artifacts",
+				}
+				if !jsonOut {
+					printMechanicAction(mechanicRepairAction{Name: "false_capability_denial_memories", Status: "repaired", Detail: fmt.Sprintf("staled %d memory row(s); deleted %d fact row(s)", staled, deletedFacts)})
+				}
+			} else {
+				report["false_capability_denial_memories"] = map[string]any{"status": "healthy", "staled_rows": 0, "deleted_facts": 0}
+				if !jsonOut {
+					printMechanicAction(mechanicRepairAction{Name: "false_capability_denial_memories", Status: "healthy", Detail: "no active false capability-denial rows found"})
+				}
+			}
+
+			indexRows, ftsRows, derivedErr := repairInactiveMemoryDerivedRows(ctx, store)
+			if derivedErr != nil {
+				report["derived_memory_hygiene"] = map[string]any{"status": "failed", "detail": derivedErr.Error()}
+				if !jsonOut {
+					printMechanicAction(mechanicRepairAction{Name: "derived_memory_hygiene", Status: "failed", Detail: derivedErr.Error()})
+				}
+			} else if indexRows > 0 || ftsRows > 0 {
+				report["derived_memory_hygiene"] = map[string]any{
+					"status":                    "repaired",
+					"deleted_memory_index_rows": indexRows,
+					"deleted_memory_fts_rows":   ftsRows,
+					"repair_rationale":          "derived memory rows must not outlive active source memory state",
+				}
+				if !jsonOut {
+					printMechanicAction(mechanicRepairAction{Name: "derived_memory_hygiene", Status: "repaired", Detail: fmt.Sprintf("deleted %d index row(s); deleted %d FTS row(s)", indexRows, ftsRows)})
+				}
+			} else {
+				report["derived_memory_hygiene"] = map[string]any{
+					"status":                    "healthy",
+					"deleted_memory_index_rows": 0,
+					"deleted_memory_fts_rows":   0,
+				}
+				if !jsonOut {
+					printMechanicAction(mechanicRepairAction{Name: "derived_memory_hygiene", Status: "healthy", Detail: "no stale derived memory rows found"})
+				}
+			}
+
+			deadCount, oldest, deadErr := db.NewRouteQueries(store).DeadLetterSummary(ctx)
+			if deadErr != nil {
+				report["dead_letters"] = map[string]any{"status": "failed", "detail": deadErr.Error()}
+				if !jsonOut {
+					printMechanicAction(mechanicRepairAction{Name: "dead_letters", Status: "failed", Detail: deadErr.Error()})
+				}
+			} else if deadCount > 0 {
+				detail := fmt.Sprintf("%d dead-letter item(s)", deadCount)
+				if oldest != "" {
+					detail += "; oldest " + oldest
+				}
+				report["dead_letters"] = map[string]any{"status": "needs_manual_action", "count": deadCount, "oldest_created_at": oldest}
+				if !jsonOut {
+					printMechanicAction(mechanicRepairAction{Name: "dead_letters", Status: "needs_manual_action", Detail: detail})
+				}
+			} else {
+				report["dead_letters"] = map[string]any{"status": "healthy", "count": deadCount, "oldest_created_at": oldest}
+				if !jsonOut {
+					printMechanicAction(mechanicRepairAction{Name: "dead_letters", Status: "healthy", Detail: "queue is empty"})
+				}
+			}
+
+			// Re-check after repair.
+			if !jsonOut {
+				printMechanicSection("Integrity recheck")
+			}
+			var result string
+			if err := store.QueryRowContext(ctx, `PRAGMA integrity_check`).Scan(&result); err != nil {
+				report["integrity_recheck"] = map[string]string{"status": "failed", "detail": err.Error()}
+				if !jsonOut {
+					printMechanicAction(mechanicRepairAction{Name: "database_integrity", Status: "failed", Detail: err.Error()})
+				}
+			} else {
+				report["integrity_recheck"] = map[string]string{"status": result}
+				if !jsonOut {
+					printMechanicAction(mechanicRepairAction{Name: "database_integrity", Status: "healthy", Detail: result})
+				}
+			}
+
+			localActions, localErr := repairLocalInstallLayout(cfg, cmdutil.EffectiveConfigPath(), true)
+			report["local_install_layout"] = localActions
+			if localErr != nil {
+				report["local_install_layout_error"] = localErr.Error()
+			}
+			if !jsonOut {
+				printMechanicSection("Local install layout")
+				for _, action := range localActions {
+					printMechanicAction(action)
+				}
+			}
+
+			toolchainActions := repairToolchainHelpers(ctx, !jsonOut && isInteractiveStdin())
+			report["toolchain_helpers"] = toolchainActions
+			if !jsonOut {
+				printMechanicSection("Toolchain helpers")
+				for _, action := range toolchainActions {
+					printMechanicAction(action)
 				}
 			}
 
@@ -132,73 +289,13 @@ var mechanicCmd = &cobra.Command{
 				report["install_cleanup_error"] = cleanupErr.Error()
 			}
 			if !jsonOut {
+				printMechanicSection("Install cleanup")
 				for _, action := range repairSummary.Actions {
-					fmt.Printf("  %-20s %-20s %s\n", action.Name, action.Status, action.Detail)
-				}
-			}
-
-			orphaned, orphanErr := repairOrphanReactTraces(ctx, store)
-			if orphanErr != nil {
-				report["orphan_react_traces"] = map[string]any{"status": "failed", "detail": orphanErr.Error()}
-			} else if orphaned > 0 {
-				report["orphan_react_traces"] = map[string]any{"status": "repaired", "deleted": orphaned}
-			} else {
-				report["orphan_react_traces"] = map[string]any{"status": "skipped", "deleted": 0}
-			}
-
-			staled, deletedFacts, denialErr := repairFalseCapabilityDenialMemories(ctx, store)
-			if denialErr != nil {
-				report["false_capability_denial_memories"] = map[string]any{"status": "failed", "detail": denialErr.Error()}
-			} else if staled > 0 || deletedFacts > 0 {
-				report["false_capability_denial_memories"] = map[string]any{
-					"status":           "repaired",
-					"staled_rows":      staled,
-					"deleted_facts":    deletedFacts,
-					"repair_rationale": "false capability-denial memories are non-reinforcing audit artifacts",
-				}
-			} else {
-				report["false_capability_denial_memories"] = map[string]any{"status": "skipped", "staled_rows": 0, "deleted_facts": 0}
-			}
-
-			indexRows, ftsRows, derivedErr := repairInactiveMemoryDerivedRows(ctx, store)
-			if derivedErr != nil {
-				report["derived_memory_hygiene"] = map[string]any{"status": "failed", "detail": derivedErr.Error()}
-			} else if indexRows > 0 || ftsRows > 0 {
-				report["derived_memory_hygiene"] = map[string]any{
-					"status":                    "repaired",
-					"deleted_memory_index_rows": indexRows,
-					"deleted_memory_fts_rows":   ftsRows,
-					"repair_rationale":          "derived memory rows must not outlive active source memory state",
-				}
-			} else {
-				report["derived_memory_hygiene"] = map[string]any{
-					"status":                    "skipped",
-					"deleted_memory_index_rows": 0,
-					"deleted_memory_fts_rows":   0,
-				}
-			}
-
-			deadCount, oldest, deadErr := db.NewRouteQueries(store).DeadLetterSummary(ctx)
-			if deadErr != nil {
-				report["dead_letters"] = map[string]any{"status": "failed", "detail": deadErr.Error()}
-			} else {
-				report["dead_letters"] = map[string]any{"status": "skipped", "count": deadCount, "oldest_created_at": oldest}
-			}
-
-			// Re-check after repair.
-			if !jsonOut {
-				fmt.Println("Re-checking integrity...")
-			}
-			var result string
-			if err := store.QueryRowContext(ctx, `PRAGMA integrity_check`).Scan(&result); err != nil {
-				report["integrity_recheck"] = map[string]string{"status": "failed", "detail": err.Error()}
-				if !jsonOut {
-					fmt.Printf("  FAIL: %v\n", err)
-				}
-			} else {
-				report["integrity_recheck"] = map[string]string{"status": result}
-				if !jsonOut {
-					fmt.Printf("  %s\n", result)
+					printMechanicAction(mechanicRepairAction{
+						Name:   action.Name,
+						Status: mechanicDisplayStatus(action.Status, action.Detail),
+						Detail: action.Detail,
+					})
 				}
 			}
 		}
@@ -212,6 +309,350 @@ var mechanicCmd = &cobra.Command{
 
 func init() {
 	mechanicCmd.Flags().Bool("repair", false, "run VACUUM and integrity check")
+}
+
+func printMechanicSection(title string) {
+	fmt.Printf("\n%s %s\n", mechanicColor("\x1b[1m", "▶"), mechanicColor("\x1b[1m", title))
+}
+
+func printMechanicAction(action mechanicRepairAction) {
+	status := mechanicDisplayStatus(action.Status, action.Detail)
+	fmt.Printf("  %s %-36s %-20s %s\n", mechanicStatusIcon(status), action.Name, mechanicColor(mechanicStatusColor(status), status), action.Detail)
+	if action.SuggestedCommand != "" {
+		fmt.Printf("    suggested: %s\n", action.SuggestedCommand)
+	}
+}
+
+func mechanicDisplayStatus(status, detail string) string {
+	if status != "skipped" {
+		return status
+	}
+	lower := strings.ToLower(detail)
+	if strings.Contains(lower, "exists") ||
+		strings.Contains(lower, "already") ||
+		strings.Contains(lower, "no stale") ||
+		strings.Contains(lower, "no sensitive") ||
+		strings.Contains(lower, "permissions already tight") ||
+		strings.Contains(lower, "found ") {
+		return "healthy"
+	}
+	return status
+}
+
+func mechanicStatusIcon(status string) string {
+	switch status {
+	case "healthy":
+		return "🟢"
+	case "repaired":
+		return "🛠️"
+	case "needs_manual_action":
+		return "🟡"
+	case "failed":
+		return "🔴"
+	default:
+		return "⚪"
+	}
+}
+
+func mechanicStatusColor(status string) string {
+	switch status {
+	case "healthy":
+		return "\x1b[32m"
+	case "repaired":
+		return "\x1b[36m"
+	case "needs_manual_action":
+		return "\x1b[33m"
+	case "failed":
+		return "\x1b[31m"
+	default:
+		return "\x1b[2m"
+	}
+}
+
+func mechanicColor(code, text string) string {
+	if !mechanicColorEnabled() || code == "" {
+		return text
+	}
+	return code + text + "\x1b[0m"
+}
+
+func mechanicColorEnabled() bool {
+	color := strings.ToLower(strings.TrimSpace(viper.GetString("color")))
+	if color == "never" {
+		return false
+	}
+	if color == "always" {
+		return true
+	}
+	info, err := os.Stdout.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}
+
+func suppressMechanicInfoLogs() func() {
+	previous := zerolog.GlobalLevel()
+	if previous <= zerolog.InfoLevel {
+		zerolog.SetGlobalLevel(zerolog.WarnLevel)
+		return func() { zerolog.SetGlobalLevel(previous) }
+	}
+	return func() {}
+}
+
+func repairLocalInstallLayout(cfg core.Config, configPath string, repair bool) ([]mechanicRepairAction, error) {
+	var actions []mechanicRepairAction
+	add := func(name, status, detail string) {
+		actions = append(actions, mechanicRepairAction{Name: name, Status: status, Detail: detail})
+	}
+	if configPath == "" {
+		configPath = core.ConfigFilePath()
+	}
+
+	requiredDirs := []struct {
+		name string
+		path string
+	}{
+		{name: "config_dir", path: core.ConfigDir()},
+		{name: "workspace", path: cfg.Agent.Workspace},
+		{name: "skills_dir", path: filepath.Join(core.ConfigDir(), "skills")},
+		{name: "plugins", path: cfg.Plugins.Dir},
+		{name: "logs", path: cfg.Server.LogDir},
+		{name: "data_dir", path: filepath.Join(core.ConfigDir(), "data")},
+	}
+	for _, required := range requiredDirs {
+		name := required.name
+		dir := required.path
+		if dir == "" {
+			add(name, "needs_manual_action", "path is empty in effective configuration")
+			continue
+		}
+		info, err := os.Stat(dir)
+		switch {
+		case err == nil && info.IsDir():
+			add(name, "healthy", dir+" exists")
+		case err == nil && !info.IsDir():
+			add(name, "needs_manual_action", dir+" exists but is not a directory")
+		case os.IsNotExist(err):
+			if !repair {
+				add(name, "needs_manual_action", dir+" is missing")
+				continue
+			}
+			if mkErr := os.MkdirAll(dir, 0o700); mkErr != nil {
+				add(name, "failed", fmt.Sprintf("create %s: %v", dir, mkErr))
+			} else {
+				add(name, "repaired", "created "+dir)
+			}
+		default:
+			add(name, "failed", fmt.Sprintf("stat %s: %v", dir, err))
+		}
+	}
+
+	if _, err := os.Stat(configPath); err == nil {
+		add("config_file", "healthy", configPath+" exists")
+	} else if os.IsNotExist(err) {
+		if !repair {
+			add("config_file", "needs_manual_action", configPath+" is missing")
+		} else if writeErr := writeDefaultMechanicConfig(configPath); writeErr != nil {
+			add("config_file", "failed", writeErr.Error())
+		} else {
+			add("config_file", "repaired", "created "+configPath)
+		}
+	} else {
+		add("config_file", "failed", fmt.Sprintf("stat %s: %v", configPath, err))
+	}
+
+	actions = append(actions, repairSensitiveFilePermissions(cfg, configPath, repair)...)
+	return actions, nil
+}
+
+func writeDefaultMechanicConfig(configPath string) error {
+	if err := os.MkdirAll(filepath.Dir(configPath), 0o700); err != nil {
+		return fmt.Errorf("create config parent %s: %w", filepath.Dir(configPath), err)
+	}
+	data, err := toml.Marshal(core.DefaultConfig())
+	if err != nil {
+		return fmt.Errorf("marshal default config: %w", err)
+	}
+	if err := os.WriteFile(configPath, data, 0o600); err != nil {
+		return fmt.Errorf("write default config %s: %w", configPath, err)
+	}
+	return nil
+}
+
+func repairSensitiveFilePermissions(cfg core.Config, configPath string, repair bool) []mechanicRepairAction {
+	if runtime.GOOS == "windows" {
+		return []mechanicRepairAction{{Name: "sensitive_file_permissions", Status: "skipped", Detail: "not applicable on Windows"}}
+	}
+
+	paths := []string{
+		configPath,
+		cfg.Database.Path,
+		cfg.Wallet.Path,
+		filepath.Join(core.ConfigDir(), "wallet.json"),
+		filepath.Join(core.ConfigDir(), "keystore.enc"),
+		filepath.Join(core.ConfigDir(), "machine-id"),
+	}
+	seen := make(map[string]struct{}, len(paths))
+	var checked, repaired int
+	for _, path := range paths {
+		if path == "" {
+			continue
+		}
+		clean := filepath.Clean(path)
+		if _, ok := seen[clean]; ok {
+			continue
+		}
+		seen[clean] = struct{}{}
+		info, err := os.Stat(clean)
+		if err != nil || info.IsDir() {
+			continue
+		}
+		checked++
+		if info.Mode().Perm()&0o077 == 0 {
+			continue
+		}
+		if !repair {
+			return []mechanicRepairAction{{
+				Name:   "sensitive_file_permissions",
+				Status: "needs_manual_action",
+				Detail: clean + " has permissions wider than 0600",
+			}}
+		}
+		if err := os.Chmod(clean, 0o600); err != nil {
+			return []mechanicRepairAction{{
+				Name:   "sensitive_file_permissions",
+				Status: "failed",
+				Detail: fmt.Sprintf("chmod 0600 %s: %v", clean, err),
+			}}
+		}
+		repaired++
+	}
+	switch {
+	case repaired > 0:
+		return []mechanicRepairAction{{
+			Name:   "sensitive_file_permissions",
+			Status: "repaired",
+			Detail: fmt.Sprintf("tightened %d sensitive file permission set(s)", repaired),
+		}}
+	case checked > 0:
+		return []mechanicRepairAction{{
+			Name:   "sensitive_file_permissions",
+			Status: "healthy",
+			Detail: fmt.Sprintf("checked %d sensitive file(s); permissions already tight", checked),
+		}}
+	default:
+		return []mechanicRepairAction{{
+			Name:   "sensitive_file_permissions",
+			Status: "healthy",
+			Detail: "no sensitive files present",
+		}}
+	}
+}
+
+func repairToolchainHelpers(ctx context.Context, prompt bool) []mechanicRepairAction {
+	return repairToolchainHelpersWithDeps(ctx, prompt, exec.LookPath, runCommand)
+}
+
+func repairToolchainHelpersWithDeps(
+	ctx context.Context,
+	prompt bool,
+	lookPath func(string) (string, error),
+	run func(context.Context, string, ...string) ([]byte, error),
+) []mechanicRepairAction {
+	var actions []mechanicRepairAction
+	goPath, err := lookPath("go")
+	if err != nil {
+		actions = append(actions, mechanicRepairAction{
+			Name:             "go_toolchain",
+			Status:           "needs_manual_action",
+			Detail:           "Go toolchain is required for Go-backed skill/plugin helpers",
+			SuggestedCommand: platformGoInstallCommand(),
+		})
+		return append(actions, mechanicRepairAction{
+			Name:             "gosh_scripting_engine",
+			Status:           "needs_manual_action",
+			Detail:           "gosh cannot be installed until Go is available",
+			SuggestedCommand: "go install github.com/drewwalton19216801/gosh@latest",
+		})
+	}
+	actions = append(actions, mechanicRepairAction{
+		Name:   "go_toolchain",
+		Status: "healthy",
+		Detail: "found " + goPath,
+	})
+
+	if goshPath, err := lookPath("gosh"); err == nil {
+		actions = append(actions, mechanicRepairAction{
+			Name:   "gosh_scripting_engine",
+			Status: "healthy",
+			Detail: "found " + goshPath,
+		})
+		return actions
+	}
+
+	command := goPath + " install github.com/drewwalton19216801/gosh@latest"
+	if !prompt || !confirmMechanicAction("Install missing gosh scripting engine?", command) {
+		actions = append(actions, mechanicRepairAction{
+			Name:             "gosh_scripting_engine",
+			Status:           "needs_manual_action",
+			Detail:           "gosh is missing; it is used by Go-backed script/plugin workflows",
+			SuggestedCommand: command,
+		})
+		return actions
+	}
+	output, err := run(ctx, goPath, "install", "github.com/drewwalton19216801/gosh@latest")
+	if err != nil {
+		actions = append(actions, mechanicRepairAction{
+			Name:             "gosh_scripting_engine",
+			Status:           "failed",
+			Detail:           fmt.Sprintf("install failed: %v: %s", err, strings.TrimSpace(string(output))),
+			SuggestedCommand: command,
+		})
+		return actions
+	}
+	if goshPath, err := lookPath("gosh"); err == nil {
+		actions = append(actions, mechanicRepairAction{
+			Name:   "gosh_scripting_engine",
+			Status: "repaired",
+			Detail: "installed " + goshPath,
+		})
+		return actions
+	}
+	actions = append(actions, mechanicRepairAction{
+		Name:             "gosh_scripting_engine",
+		Status:           "needs_manual_action",
+		Detail:           "gosh install completed but the binary is not visible on PATH",
+		SuggestedCommand: "add $(go env GOPATH)/bin to PATH, then rerun roboticus mechanic --repair",
+	})
+	return actions
+}
+
+func runCommand(ctx context.Context, name string, args ...string) ([]byte, error) {
+	return exec.CommandContext(ctx, name, args...).CombinedOutput()
+}
+
+func isInteractiveStdin() bool {
+	info, err := os.Stdin.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}
+
+func confirmMechanicAction(question, command string) bool {
+	fmt.Printf("  %s\n  %s [y/N]: ", question, command)
+	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil {
+		return false
+	}
+	answer := strings.ToLower(strings.TrimSpace(line))
+	return answer == "y" || answer == "yes"
+}
+
+func platformGoInstallCommand() string {
+	switch runtime.GOOS {
+	case "darwin":
+		return "brew install go or install from https://go.dev/dl/"
+	case "windows":
+		return "winget install -e --id GoLang.Go or install from https://go.dev/dl/"
+	default:
+		return "install Go from https://go.dev/dl/ or your OS package manager"
+	}
 }
 
 func repairOrphanReactTraces(ctx context.Context, store *db.Store) (int64, error) {
