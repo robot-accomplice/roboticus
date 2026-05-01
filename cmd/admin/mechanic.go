@@ -21,6 +21,8 @@ import (
 	"roboticus/internal/db"
 )
 
+var MemoryTypes = []string{"sessions", "turns", "episodic_memory", "semantic_memory"}
+
 type mechanicRepairAction struct {
 	Name             string `json:"name"`
 	Status           string `json:"status"`
@@ -99,7 +101,7 @@ var mechanicCmd = &cobra.Command{
 			printMechanicSection("Table row counts")
 		}
 		rowCounts := map[string]any{}
-		for _, t := range []string{"sessions", "turns", "episodic_memory", "semantic_memory"} {
+		for _, t := range MemoryTypes {
 			var count int
 			query := fmt.Sprintf(`SELECT COUNT(*) FROM %s`, t) //nolint:gosec // table names are static constants
 			if err := store.QueryRowContext(ctx, query).Scan(&count); err == nil {
