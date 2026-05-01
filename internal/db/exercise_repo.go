@@ -223,6 +223,17 @@ func ExerciseResultCountByModel(ctx context.Context, store *Store) map[string]in
 	return counts
 }
 
+// ExerciseEvidenceCountByModel returns a map of model -> canonical intent slices
+// with usable benchmark evidence. Placeholder rows created by interrupted or
+// recovered runs do not count as baseline evidence.
+func ExerciseEvidenceCountByModel(ctx context.Context, store *Store) map[string]int {
+	counts := make(map[string]int)
+	for _, entry := range ExerciseScorecard(ctx, store) {
+		counts[entry.Model]++
+	}
+	return counts
+}
+
 // ExerciseScorecardEntry holds per-model per-intent average quality.
 type ExerciseScorecardEntry struct {
 	Model        string  `json:"model"`

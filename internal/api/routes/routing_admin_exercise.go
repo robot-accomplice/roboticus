@@ -399,10 +399,12 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 	}
 }
 
-// GetExerciseStatus returns which models have existing exercise data and how many results.
+// GetExerciseStatus returns which models have usable exercise evidence and how
+// many intent slices are represented. Raw placeholder rows are intentionally not
+// baseline evidence for --new-only selection.
 func GetExerciseStatus(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		counts := db.ExerciseResultCountByModel(r.Context(), store)
+		counts := db.ExerciseEvidenceCountByModel(r.Context(), store)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"models": counts,
 		})

@@ -154,6 +154,34 @@ func TestModelsDiagnosticsCmd_ServerError(t *testing.T) {
 	}
 }
 
+func TestResolveExerciseModelList_NewOnlyExercisesAllZeroRows(t *testing.T) {
+	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/models/exercise/status" {
+			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"models": map[string]any{
+				"ollama/all-zero": 0,
+				"ollama/proven":   3,
+			},
+		})
+	}))
+	defer cleanup()
+
+	models, err := resolveExerciseModelList(map[string]any{
+		"models": map[string]any{
+			"primary":   "ollama/all-zero",
+			"fallbacks": []any{"ollama/proven"},
+		},
+	}, nil, true)
+	if err != nil {
+		t.Fatalf("resolveExerciseModelList: %v", err)
+	}
+	if len(models) != 1 || models[0] != "ollama/all-zero" {
+		t.Fatalf("models = %#v, want only all-zero model re-exercised", models)
+	}
+}
+
 func TestCliPromptSender_SetsNoEscalate(t *testing.T) {
 	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/agent/message" {

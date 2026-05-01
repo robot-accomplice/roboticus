@@ -198,3 +198,51 @@ func TestExerciseScorecard_ExcludesLegacyBlankZeroFailures(t *testing.T) {
 		t.Fatalf("explicit empty_response entry = %#v, want zero-quality count 1", entry)
 	}
 }
+
+func TestExerciseEvidenceCountByModel_IgnoresAllZeroPlaceholders(t *testing.T) {
+	store := testTempStore(t)
+	ctx := context.Background()
+
+	if err := InsertBaselineRun(ctx, store, BaselineRunRow{
+		RunID:      "run-placeholder",
+		Initiator:  "test",
+		Status:     "completed",
+		ModelCount: 2,
+		Models:     []string{"model-placeholder", "model-evidence"},
+		Iterations: 1,
+	}); err != nil {
+		t.Fatalf("InsertBaselineRun: %v", err)
+	}
+	rows := []ExerciseResultRow{
+		{
+			ID:          "row-placeholder",
+			RunID:       "run-placeholder",
+			Model:       "model-placeholder",
+			IntentClass: "TOOL_USE",
+			Complexity:  "trivial",
+			Prompt:      "p",
+		},
+		{
+			ID:          "row-classified-zero",
+			RunID:       "run-placeholder",
+			Model:       "model-evidence",
+			IntentClass: "MEMORY_RECALL",
+			Complexity:  "trivial",
+			Prompt:      "p",
+			ResultClass: "empty_response",
+		},
+	}
+	for _, row := range rows {
+		if err := InsertExerciseResult(ctx, store, row); err != nil {
+			t.Fatalf("InsertExerciseResult %s: %v", row.ID, err)
+		}
+	}
+
+	counts := ExerciseEvidenceCountByModel(ctx, store)
+	if counts["model-placeholder"] != 0 {
+		t.Fatalf("placeholder evidence count = %d, want 0", counts["model-placeholder"])
+	}
+	if counts["model-evidence"] != 1 {
+		t.Fatalf("classified zero-quality evidence count = %d, want 1", counts["model-evidence"])
+	}
+}
