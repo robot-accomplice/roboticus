@@ -72,6 +72,63 @@ func TestTablesExist(t *testing.T) {
 	}
 }
 
+func TestEnsureOptionalColumns_RepairsTurnDiagnosticsReplaySuppressionDrift(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+
+	if _, err := store.ExecContext(ctx, `ALTER TABLE turn_diagnostics RENAME TO turn_diagnostics_drifted`); err != nil {
+		t.Fatalf("rename turn_diagnostics: %v", err)
+	}
+	if _, err := store.ExecContext(ctx, `
+CREATE TABLE turn_diagnostics (
+    id TEXT PRIMARY KEY,
+    turn_id TEXT NOT NULL,
+    session_id TEXT NOT NULL DEFAULT '',
+    channel TEXT NOT NULL DEFAULT 'api',
+    status TEXT NOT NULL DEFAULT 'ok',
+    final_model TEXT,
+    final_provider TEXT,
+    total_ms INTEGER NOT NULL DEFAULT 0,
+    inference_attempts INTEGER NOT NULL DEFAULT 0,
+    fallback_count INTEGER NOT NULL DEFAULT 0,
+    tool_call_count INTEGER NOT NULL DEFAULT 0,
+    guard_retry_count INTEGER NOT NULL DEFAULT 0,
+    verifier_retry_count INTEGER NOT NULL DEFAULT 0,
+    request_messages INTEGER NOT NULL DEFAULT 0,
+    request_tools INTEGER NOT NULL DEFAULT 0,
+    request_approx_tokens INTEGER NOT NULL DEFAULT 0,
+    context_pressure TEXT,
+    resource_pressure TEXT,
+    primary_diagnosis TEXT,
+    diagnosis_confidence REAL NOT NULL DEFAULT 0,
+    user_narrative TEXT,
+    operator_narrative TEXT,
+    recommendations_json TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+)`); err != nil {
+		t.Fatalf("create drifted turn_diagnostics: %v", err)
+	}
+	if _, err := store.ExecContext(ctx, `DROP TABLE turn_diagnostics_drifted`); err != nil {
+		t.Fatalf("drop original turn_diagnostics: %v", err)
+	}
+
+	if err := store.ensureOptionalColumns(); err != nil {
+		t.Fatalf("ensureOptionalColumns: %v", err)
+	}
+
+	if exists, err := store.columnExists("turn_diagnostics", "replay_suppression_count"); err != nil {
+		t.Fatalf("columnExists: %v", err)
+	} else if !exists {
+		t.Fatal("expected replay_suppression_count compatibility column")
+	}
+	if _, err := store.ExecContext(ctx, `
+		INSERT INTO turn_diagnostics (id, turn_id, replay_suppression_count)
+		VALUES ('diag-drift', 'turn-drift', 2)
+	`); err != nil {
+		t.Fatalf("insert with replay_suppression_count: %v", err)
+	}
+}
+
 func TestInTx(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()

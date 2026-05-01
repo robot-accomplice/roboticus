@@ -62,7 +62,9 @@ Required cleanup scope:
 - report and remove stale Windows updater sidecars when safe to delete
 - preserve customized provider and skill packs unless explicit refresh was
   requested
-- repair known observability schema drift without requiring a database wipe
+- repair known observability schema drift without requiring a database wipe,
+  including recovered diagnostic tables whose migration history claims a
+  column exists but whose physical table shape is missing it
 - clean orphan ReAct trace rows and expose stale dead-letter state
 - remove stale or orphaned derived memory index/FTS rows after source memories
   are quarantined, pruned, promoted, or otherwise made non-active
@@ -139,6 +141,8 @@ Before calling install/upgrade healthy, verify:
 9. stale Windows `.old*` sidecars are removed or reported as manual action
 10. `mechanic --repair` and `upgrade all` agree on updater-state reconciliation
 11. known observability schema drift is repaired in place rather than producing persistent 500s
+12. recovered `turn_diagnostics` tables are upgraded in place with
+    `replay_suppression_count` before RCA writes resume
 
 ## Follow-On Procedure Audit Work
 

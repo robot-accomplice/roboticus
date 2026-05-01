@@ -680,6 +680,13 @@ older architecture docs had left too generic:
   table and lose historical benchmark rows. That loss is acceptable only when
   session, turn, and memory tables remain authoritative and the repair surface
   reports the distinction clearly.
+- **Recovered diagnostic tables must receive all post-create compatibility
+  columns before runtime writes resume.** Salvage can recreate canonical
+  diagnostic tables from an older embedded shape even when `schema_version`
+  says later migrations have already run. Startup repair must therefore
+  reapply optional diagnostic columns such as
+  `turn_diagnostics.replay_suppression_count` instead of relying solely on
+  migration history.
 - **Filesystem inspection turns are their own focused execution class.**
   Imperative count/list/find/scan turns over files or directories are not
   allowed to rely on semantically lucky default pruning or arrive with only
