@@ -163,6 +163,34 @@ func TestContextBuilder_BuildRequestWithTrailingSystemOverlay_LayersAfterHistory
 	}
 }
 
+func TestContextBuilder_PreservesReasoningContentForToolContinuation(t *testing.T) {
+	cb := NewContextBuilder(DefaultContextConfig())
+	cb.SetSystemPrompt("base system prompt")
+	sess := NewSession("ctx-reasoning-tool", "agent-1", "TestBot")
+	sess.AddUserMessage("Do you have memories stored?")
+	sess.AddAssistantMessageWithReasoning("", "I need to inspect memory state before answering.", []llm.ToolCall{{
+		ID:   "call_memory_stats",
+		Type: "function",
+		Function: llm.ToolCallFunc{
+			Name:      "get_memory_stats",
+			Arguments: `{}`,
+		},
+	}}, "think")
+	sess.AddToolResult("call_memory_stats", "get_memory_stats", `{"working":1733}`, false)
+
+	req := cb.BuildRequestWithTrailingSystemOverlay(sess, []string{"reflection brief"})
+
+	for _, msg := range req.Messages {
+		if msg.Role == "assistant" && len(msg.ToolCalls) == 1 && msg.ToolCalls[0].ID == "call_memory_stats" {
+			if msg.ReasoningContent != "I need to inspect memory state before answering." {
+				t.Fatalf("reasoning content = %q, want provider side-channel preserved", msg.ReasoningContent)
+			}
+			return
+		}
+	}
+	t.Fatal("assistant tool-call message not found in reflection request")
+}
+
 func TestContextBuilder_TrailingOverlayPreservesWorkingMemory(t *testing.T) {
 	cb := NewContextBuilder(DefaultContextConfig())
 	cb.SetSystemPrompt("base system prompt")

@@ -69,6 +69,17 @@ func HTTPStatusForError(err error) int {
 	if err == nil {
 		return 200
 	}
+	// Wrapped pipeline errors often carry the actionable category in the cause
+	// chain, e.g. ErrLLM -> all providers failed -> ErrCreditExhausted. Preserve
+	// those categories before falling back to the outer subsystem error.
+	switch {
+	case errors.Is(err, ErrCreditExhausted):
+		return 402 // Payment Required
+	case errors.Is(err, ErrRateLimited):
+		return 429
+	case errors.Is(err, ErrUnauthorized):
+		return 403 // Forbidden
+	}
 	var ge *GobError
 	if errors.As(err, &ge) {
 		switch {

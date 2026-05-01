@@ -44,6 +44,7 @@ const (
 	ExerciseOutcomeProviderUnreachable ExerciseOutcomeClass = "provider_unreachable"
 	ExerciseOutcomeModelUnavailable    ExerciseOutcomeClass = "model_unavailable"
 	ExerciseOutcomeInvalidRequest      ExerciseOutcomeClass = "invalid_request"
+	ExerciseOutcomeCreditExhausted     ExerciseOutcomeClass = "provider_credit_exhausted"
 	ExerciseOutcomeProviderServerError ExerciseOutcomeClass = "provider_server_error"
 	ExerciseOutcomeRunnerFailure       ExerciseOutcomeClass = "runner_failure"
 	ExerciseOutcomeTransportError      ExerciseOutcomeClass = "transport_error"
@@ -483,6 +484,18 @@ func classifyExerciseFailure(err error, latencyMs int64, promptTimeout time.Dura
 		return ExerciseOutcomeProviderTimeout
 	}
 	msg := strings.ToLower(err.Error())
+	if errors.Is(err, core.ErrCreditExhausted) ||
+		strings.Contains(msg, "credit exhausted") ||
+		strings.Contains(msg, "credits exhausted") ||
+		strings.Contains(msg, "insufficient balance") ||
+		strings.Contains(msg, "insufficient_quota") ||
+		strings.Contains(msg, "exceeded_current_quota") ||
+		strings.Contains(msg, "exceeded quota") ||
+		strings.Contains(msg, "current quota") ||
+		strings.Contains(msg, "no tokens left") ||
+		strings.Contains(msg, "account_suspended") {
+		return ExerciseOutcomeCreditExhausted
+	}
 	if strings.Contains(msg, "timeout") ||
 		strings.Contains(msg, "deadline exceeded") ||
 		strings.Contains(msg, "client.timeout") ||
@@ -540,6 +553,7 @@ func exerciseOutcomeCountsAsEfficacyEvidence(class ExerciseOutcomeClass) bool {
 		ExerciseOutcomeProviderUnreachable,
 		ExerciseOutcomeModelUnavailable,
 		ExerciseOutcomeInvalidRequest,
+		ExerciseOutcomeCreditExhausted,
 		ExerciseOutcomeProviderServerError,
 		ExerciseOutcomeRunnerFailure,
 		ExerciseOutcomeValidityAmbiguous:

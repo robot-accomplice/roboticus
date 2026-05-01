@@ -541,13 +541,14 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 				contextKind = llm.ContextKindCurrentUser
 			}
 			chunkMessages = append(chunkMessages, llm.Message{
-				Role:        m.Role,
-				Content:     content,
-				ToolCalls:   m.ToolCalls,
-				ToolCallID:  m.ToolCallID,
-				Name:        m.Name,
-				Metadata:    m.Metadata,
-				ContextKind: contextKind,
+				Role:             m.Role,
+				Content:          content,
+				ReasoningContent: m.ReasoningContent,
+				ToolCalls:        m.ToolCalls,
+				ToolCallID:       m.ToolCallID,
+				Name:             m.Name,
+				Metadata:         m.Metadata,
+				ContextKind:      contextKind,
 			})
 			chunkTokens += cb.estimateTokens(content)
 		}

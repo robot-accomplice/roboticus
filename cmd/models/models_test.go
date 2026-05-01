@@ -231,6 +231,19 @@ func TestFormatExerciseFailureDetail_ProviderTimeoutShowsBudget(t *testing.T) {
 	}
 }
 
+func TestFormatExerciseFailureDetail_CreditExhaustionPreservesProviderDetail(t *testing.T) {
+	got := formatExerciseFailureDetail(llm.PromptOutcome{
+		OutcomeClass: llm.ExerciseOutcomeCreditExhausted,
+		Err:          errors.New(`API error: provider moonshot returned 500: {"error":{"message":"insufficient balance"}}`),
+	})
+	if !strings.Contains(got, "insufficient balance") {
+		t.Fatalf("credit exhaustion detail = %q, want provider quota detail", got)
+	}
+	if strings.Contains(got, "internal error") {
+		t.Fatalf("credit exhaustion detail should not collapse to internal error: %q", got)
+	}
+}
+
 func TestPrintModelComparisonRows_ExplainsIntentClasses(t *testing.T) {
 	cases := map[string]string{
 		"EXECUTION":     "direct task completion",

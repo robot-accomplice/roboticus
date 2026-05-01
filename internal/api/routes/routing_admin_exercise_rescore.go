@@ -163,6 +163,16 @@ func classifyLegacyExerciseError(errorMsg string) string {
 		strings.Contains(msg, "pull model") ||
 		strings.Contains(msg, "pull the model"):
 		return string(llm.ExerciseOutcomeModelUnavailable)
+	case strings.Contains(msg, "credit exhausted") ||
+		strings.Contains(msg, "credits exhausted") ||
+		strings.Contains(msg, "insufficient balance") ||
+		strings.Contains(msg, "insufficient_quota") ||
+		strings.Contains(msg, "exceeded_current_quota") ||
+		strings.Contains(msg, "exceeded quota") ||
+		strings.Contains(msg, "current quota") ||
+		strings.Contains(msg, "no tokens left") ||
+		strings.Contains(msg, "account_suspended"):
+		return string(llm.ExerciseOutcomeCreditExhausted)
 	case strings.Contains(msg, "400") ||
 		strings.Contains(msg, "422") ||
 		strings.Contains(msg, "bad request") ||

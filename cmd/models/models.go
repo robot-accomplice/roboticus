@@ -885,6 +885,11 @@ func formatExerciseFailureDetail(o llm.PromptOutcome) string {
 			return summary
 		}
 		return "provider reachability failed"
+	case llm.ExerciseOutcomeCreditExhausted:
+		if o.Err != nil {
+			return formatExercisePreview(o.Err.Error(), 160)
+		}
+		return "provider quota or credit exhausted"
 	case llm.ExerciseOutcomeInvalidRequest,
 		llm.ExerciseOutcomeProviderServerError,
 		llm.ExerciseOutcomeModelUnavailable,

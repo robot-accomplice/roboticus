@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"roboticus/internal/core"
 	"roboticus/internal/modelstate"
 )
 
@@ -593,6 +594,24 @@ func TestExerciseModels_ProviderBoundaryFailuresUseActionableOutcomeClasses(t *t
 			start:         ready,
 			end:           ready,
 			want:          ExerciseOutcomeInvalidRequest,
+		},
+		{
+			name:          "nested credit exhaustion",
+			err:           core.WrapError(core.ErrLLM, "all providers failed", core.NewError(core.ErrCreditExhausted, `provider moonshot returned 500: {"error":{"message":"insufficient balance"}}`)),
+			latencyMs:     120,
+			promptTimeout: 5 * time.Minute,
+			start:         ready,
+			end:           ready,
+			want:          ExerciseOutcomeCreditExhausted,
+		},
+		{
+			name:          "masked quota body",
+			err:           errString(`API error: provider moonshot returned 500: {"error":{"message":"no tokens left"}}`),
+			latencyMs:     120,
+			promptTimeout: 5 * time.Minute,
+			start:         ready,
+			end:           ready,
+			want:          ExerciseOutcomeCreditExhausted,
 		},
 		{
 			name:          "provider server error",

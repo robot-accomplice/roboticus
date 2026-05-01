@@ -417,11 +417,17 @@ older architecture docs had left too generic:
   provider-specific request-shape errors, are invalid requests; HTTP
   500/internal-error bodies are provider/server errors unless a separate
   reachability probe proves the provider boundary itself is unreachable.
+  Quota, credit, billing, and no-token-budget failures are provider
+  credit/quota exhaustion even when the provider reports them with a misleading
+  server status, the pipeline wraps them under a broader LLM error, or a
+  permanently credit-tripped circuit breaker blocks the measured provider
+  before an HTTP request is attempted.
 - **Provider thinking-mode state is wire-format state, not prompt prose.**
   OpenAI-compatible providers that emit side-channel reasoning fields during
   tool-call loops may require that field to be echoed in the same in-progress
   tool cycle. The internal message model must preserve that provider-facing
-  field when required for request validity, while keeping it out of
+  field through session history, context request assembly, and provider
+  serialization when required for request validity, while keeping it out of
   user-facing prose and out of durable memory as standalone content.
 - **Benchmark direct measurement forbids fallback.** `models exercise` and
   other baseline paths exist to measure the named model/provider pair. When an

@@ -2,10 +2,13 @@ package llm
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+
+	"roboticus/internal/core"
 )
 
 type recordingHTTP struct {
@@ -21,6 +24,24 @@ func (m *recordingHTTP) Do(r *http.Request) (*http.Response, error) {
 		Body:       io.NopCloser(strings.NewReader(m.body)),
 		Header:     make(http.Header),
 	}, nil
+}
+
+func TestService_Complete_CreditTrippedBreakerReturnsCreditError(t *testing.T) {
+	client, _ := NewClientWithHTTP(&Provider{
+		Name: "moonshot", URL: "http://moonshot", Format: FormatOpenAI,
+	}, &recordingHTTP{statusCode: 200, body: `{}`})
+	svc, _ := NewService(ServiceConfig{Primary: "moonshot/kimi-k2.6"}, nil)
+	svc.providers["moonshot"] = client
+	svc.breakers.Get("moonshot").RecordCreditError()
+
+	_, err := svc.Complete(context.Background(), &Request{
+		Model:      "moonshot/kimi-k2-turbo-preview",
+		Messages:   []Message{{Role: "user", Content: "test"}},
+		NoEscalate: true,
+	})
+	if !errors.Is(err, core.ErrCreditExhausted) {
+		t.Fatalf("Complete() err = %v, want ErrCreditExhausted", err)
+	}
 }
 
 func TestService_Complete_WithMockProvider(t *testing.T) {

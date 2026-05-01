@@ -499,8 +499,14 @@ func (c *Client) parseErrorResponseBody(statusCode int, body []byte) error {
 	// Some providers (e.g. Moonshot) return 429 for billing/quota exhaustion
 	// instead of 402. Detect these by inspecting the error body.
 	isBillingError := statusCode == 402 ||
+		strings.Contains(bodyStr, "credit exhausted") ||
+		strings.Contains(bodyStr, "credits exhausted") ||
 		strings.Contains(bodyStr, "insufficient balance") ||
+		strings.Contains(bodyStr, "insufficient_quota") ||
 		strings.Contains(bodyStr, "exceeded_current_quota") ||
+		strings.Contains(bodyStr, "exceeded quota") ||
+		strings.Contains(bodyStr, "current quota") ||
+		strings.Contains(bodyStr, "no tokens left") ||
 		strings.Contains(bodyStr, "account_suspended") ||
 		strings.Contains(bodyStr, "billing")
 

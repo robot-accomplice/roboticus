@@ -218,8 +218,9 @@ This file follows the same C4 conventions used elsewhere in the repo:
   gates may enforce product latency thresholds
 - exercise rows persist an explicit outcome class such as clean pass, slow
   pass, provider timeout, provider unreachable, model unavailable, invalid
-  request, provider/server error, runner failure, transport/API failure, empty
-  response, or quality-gate failure; pass/fail alone is not RCA truth
+  request, provider credit/quota exhaustion, provider/server error, runner
+  failure, transport/API failure, empty response, or quality-gate failure;
+  pass/fail alone is not RCA truth
 - benchmark efficacy scorecards must distinguish evaluable model behavior from
   benchmark validity incidents: transport/API failures and provider timeouts
   remain persisted RCA evidence, but they are not allowed to count as exercised

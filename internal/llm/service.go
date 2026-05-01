@@ -430,6 +430,13 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 
 		cb := s.breakers.Get(pm.provider)
 		if !cb.Allow() {
+			if cb.IsCreditTripped() {
+				lastErr = core.NewError(core.ErrCreditExhausted, fmt.Sprintf("provider %s circuit breaker open due to credit exhaustion", pm.provider))
+			} else if cb.IsForcedOpen() {
+				lastErr = core.NewError(core.ErrLLM, fmt.Sprintf("provider %s circuit breaker force-opened", pm.provider))
+			} else {
+				lastErr = core.NewError(core.ErrLLM, fmt.Sprintf("provider %s circuit breaker open", pm.provider))
+			}
 			if req.NoEscalate {
 				log.Warn().Str("provider", pm.provider).Msg("measured provider circuit breaker open")
 			} else {
