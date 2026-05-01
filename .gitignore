@@ -41,7 +41,7 @@ __pycache__/
 *.pyc
 *.pyo
 
-.serena/**
+.serena/
 .cursor/
 roboticus
 
