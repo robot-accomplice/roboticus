@@ -2084,6 +2084,15 @@ successful tool results prove executed capability. A weak or unrelated intent
 label must never suppress a guard that would otherwise catch a false capability
 denial, false tool-disabled claim, or false execution claim.
 
+### Turn Model Identity
+
+The selected/actual model for a turn is part of the turn's execution evidence.
+Pipeline traces, API responses, and live soak reports must surface the same
+model identity from the inference/routing metadata instead of deriving it from
+current settings after the fact. If a turn has a canonical `turn_id`, every
+diagnostic surface that reports that turn should be able to correlate quality,
+latency, context pressure, and model identity without manual database forensics.
+
 ### Reflection Open-Issue Control
 
 Reflection is not allowed to treat structured open issues as optional prose

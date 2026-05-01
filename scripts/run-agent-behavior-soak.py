@@ -829,6 +829,7 @@ def send_message(prompt: str, session_id: str = None, retries: int = 6) -> Dict[
                 body = json.loads(resp.read().decode("utf-8", "replace"))
             body["_latency_s"] = round(time.time() - started, 2)
             attach_turn_tool_evidence(body)
+            attach_turn_trace_evidence(body)
             return body
         except urllib.error.HTTPError as e:
             retryable = e.code in (429, 500, 502, 503, 504)
@@ -868,6 +869,113 @@ def attach_turn_tool_evidence(body: Dict[str, object]) -> None:
     except Exception as err:
         body["_tool_calls"] = []
         body["_tool_evidence_error"] = str(err)
+
+
+def attach_turn_trace_evidence(body: Dict[str, object]) -> None:
+    """Attach canonical trace evidence used for model and latency attribution."""
+    turn_id = str(body.get("turn_id") or "").strip()
+    if not turn_id:
+        body["_model_evidence_error"] = "missing turn_id"
+        body["_trace_evidence_error"] = "missing turn_id"
+        return
+    req = urllib.request.Request(
+        BASE_URL + f"/api/traces/{urllib.parse.quote(turn_id)}",
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            payload = json.loads(resp.read().decode("utf-8", "replace"))
+        evidence = trace_evidence_from_payload(payload)
+        body["_trace_total_ms"] = evidence.get("trace_total_ms")
+        body["_inference_duration_ms"] = evidence.get("inference_duration_ms")
+        body["_guard_total_ms"] = evidence.get("guard_total_ms")
+        body["_context_footprint_categories"] = evidence.get("context_footprint_categories")
+        body["_context_footprint_overhead_pct"] = evidence.get("context_footprint_overhead_pct")
+        if not (isinstance(body.get("model"), str) and str(body.get("model")).strip()):
+            model = str(evidence.get("model") or "").strip()
+            if not model:
+                body["_model_evidence_error"] = "model not found in trace"
+            else:
+                body["model"] = model
+                body["_model_evidence_source"] = "trace"
+        if evidence:
+            body["_trace_evidence_source"] = "trace"
+        else:
+            body["_trace_evidence_error"] = "trace had no usable metadata"
+    except Exception as err:
+        body["_model_evidence_error"] = str(err)
+        body["_trace_evidence_error"] = str(err)
+
+
+def trace_evidence_from_payload(payload: Dict[str, object]) -> Dict[str, object]:
+    evidence: Dict[str, object] = {}
+    total_ms = payload.get("total_ms")
+    if isinstance(total_ms, (int, float)):
+        evidence["trace_total_ms"] = int(total_ms)
+    stages = payload.get("stages")
+    if not isinstance(stages, list):
+        return evidence
+    model = model_from_trace_stages(stages)
+    if model:
+        evidence["model"] = model
+    for stage in reversed(stages):
+        if not isinstance(stage, dict):
+            continue
+        if stage.get("name") != "inference":
+            continue
+        duration_ms = stage.get("duration_ms")
+        if isinstance(duration_ms, (int, float)):
+            evidence["inference_duration_ms"] = int(duration_ms)
+        meta = stage.get("metadata")
+        if isinstance(meta, dict):
+            guard_total = meta.get("guard.total_ms")
+            if isinstance(guard_total, (int, float)):
+                evidence["guard_total_ms"] = int(guard_total)
+            categories = meta.get("inference.context_footprint.categories")
+            if isinstance(categories, dict):
+                evidence["context_footprint_categories"] = categories
+            overhead_pct = meta.get("inference.context_footprint.overhead_pct")
+            if isinstance(overhead_pct, (int, float)):
+                evidence["context_footprint_overhead_pct"] = overhead_pct
+        break
+    return evidence
+
+
+def model_from_trace_stages(stages: List[object]) -> str:
+    keys = (
+        "inference.routing.winner",
+        "inference.model",
+    )
+    for stage in reversed(stages):
+        if not isinstance(stage, dict):
+            continue
+        meta = stage.get("metadata")
+        if not isinstance(meta, dict):
+            continue
+        for key in keys:
+            value = meta.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+    return ""
+
+
+def model_from_trace_payload(payload: Dict[str, object]) -> str:
+    stages = payload.get("stages")
+    if not isinstance(stages, list):
+        return ""
+    model = model_from_trace_stages(stages)
+    if model:
+        return model
+    for stage in reversed(stages):
+        if not isinstance(stage, dict):
+            continue
+        meta = stage.get("metadata")
+        if not isinstance(meta, dict):
+            continue
+        value = meta.get("inference.provider")
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
 
 
 def create_session(agent_id: str = AGENT_ID) -> str:
@@ -1613,6 +1721,15 @@ def run() -> int:
                     "prompt": setup_prompt,
                     "latency_s": setup_resp.get("_latency_s"),
                     "model": setup_resp.get("model"),
+                    "model_evidence_source": setup_resp.get("_model_evidence_source"),
+                    "model_evidence_error": setup_resp.get("_model_evidence_error"),
+                    "trace_evidence_source": setup_resp.get("_trace_evidence_source"),
+                    "trace_evidence_error": setup_resp.get("_trace_evidence_error"),
+                    "trace_total_ms": setup_resp.get("_trace_total_ms"),
+                    "inference_duration_ms": setup_resp.get("_inference_duration_ms"),
+                    "guard_total_ms": setup_resp.get("_guard_total_ms"),
+                    "context_footprint_categories": setup_resp.get("_context_footprint_categories"),
+                    "context_footprint_overhead_pct": setup_resp.get("_context_footprint_overhead_pct"),
                     "session_id": setup_resp.get("session_id"),
                     "turn_id": setup_resp.get("turn_id"),
                     "react_turns": setup_resp.get("react_turns"),
@@ -1669,6 +1786,15 @@ def run() -> int:
             "prompt": scenario.prompt,
             "latency_s": resp.get("_latency_s"),
             "model": resp.get("model"),
+            "model_evidence_source": resp.get("_model_evidence_source"),
+            "model_evidence_error": resp.get("_model_evidence_error"),
+            "trace_evidence_source": resp.get("_trace_evidence_source"),
+            "trace_evidence_error": resp.get("_trace_evidence_error"),
+            "trace_total_ms": resp.get("_trace_total_ms"),
+            "inference_duration_ms": resp.get("_inference_duration_ms"),
+            "guard_total_ms": resp.get("_guard_total_ms"),
+            "context_footprint_categories": resp.get("_context_footprint_categories"),
+            "context_footprint_overhead_pct": resp.get("_context_footprint_overhead_pct"),
             "session_id": resp.get("session_id"),
             "turn_id": resp.get("turn_id"),
             "react_turns": resp.get("react_turns"),

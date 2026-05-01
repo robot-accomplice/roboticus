@@ -383,8 +383,10 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 	}
 
 	// Build inference params for trace persistence (Rust parity).
+	actualModel := modelIdentityFromInferenceTrace(tr, cfg.ModelOverride)
 	params := &InferenceParams{
 		ModelRequested: cfg.ModelOverride,
+		ModelActual:    actualModel,
 		ReactTurns:     turns,
 	}
 	params.GuardRetried = guardRetried
@@ -408,9 +410,30 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 		MessageID:       msgID,
 		TurnID:          turnID,
 		Content:         result,
+		Model:           actualModel,
 		ReactTurns:      turns,
 		inferenceParams: params,
 	}, nil
+}
+
+func modelIdentityFromInferenceTrace(tr *TraceRecorder, fallback string) string {
+	for _, key := range []string{
+		TraceNSInference + ".routing.winner",
+		TraceNSInference + ".model",
+	} {
+		if v := traceStringMetadata(tr, key); v != "" {
+			return v
+		}
+	}
+	return strings.TrimSpace(fallback)
+}
+
+func traceStringMetadata(tr *TraceRecorder, key string) string {
+	if tr == nil {
+		return ""
+	}
+	v, _ := tr.MetadataValue(key).(string)
+	return strings.TrimSpace(v)
 }
 
 func annotateSelectedToolSurfaceForRCA(tr *TraceRecorder, session *Session) {

@@ -114,6 +114,32 @@ func (r *TraceRecorder) Annotate(key string, value any) {
 	r.current.meta[key] = value
 }
 
+// MetadataValue returns the latest metadata value for key from the in-flight
+// span, or from completed spans if the trace has already advanced. It is used
+// for same-turn evidence such as the routed model, where callers need the
+// authoritative routing annotation before the trace is persisted.
+func (r *TraceRecorder) MetadataValue(key string) any {
+	if r == nil {
+		return nil
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if r.current != nil && r.current.meta != nil {
+		if v, ok := r.current.meta[key]; ok {
+			return v
+		}
+	}
+	for i := len(r.spans) - 1; i >= 0; i-- {
+		if r.spans[i].Metadata == nil {
+			continue
+		}
+		if v, ok := r.spans[i].Metadata[key]; ok {
+			return v
+		}
+	}
+	return nil
+}
+
 // EndSpan finishes the current span with the given outcome.
 func (r *TraceRecorder) EndSpan(outcome string) {
 	r.mu.Lock()

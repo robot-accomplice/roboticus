@@ -126,6 +126,20 @@ func (e *memoryContextCaptureExecutor) RunLoop(_ context.Context, session *Sessi
 	return "The answer is 4.", 1, nil
 }
 
+type routingTraceExecutor struct {
+	model string
+	trace *TraceRecorder
+}
+
+func (e *routingTraceExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
+	if e.trace != nil {
+		e.trace.Annotate(TraceNSInference+".routing.winner", e.model)
+		e.trace.Annotate(TraceNSInference+".routing.trace_source", "actual_request")
+	}
+	session.AddAssistantMessage("routed model response", nil)
+	return "routed model response", 1, nil
+}
+
 type mismatchedArtifactRetryExecutor struct {
 	calls int
 }
@@ -891,6 +905,36 @@ func TestPipeline_UnderspecifiedCronCreateClarifiesBeforeInference(t *testing.T)
 	}
 	if !strings.Contains(outcome.Content, "no task or command") {
 		t.Fatalf("expected missing-task clarification, got %q", outcome.Content)
+	}
+}
+
+func TestPipeline_ResponseIncludesRoutedModelFromTrace(t *testing.T) {
+	store := testutil.TempStore(t)
+	tr := NewTraceRecorder()
+	tr.BeginSpan("inference")
+	exec := &routingTraceExecutor{model: "openrouter/openai/gpt-4o-mini", trace: tr}
+	pipe := New(PipelineDeps{
+		Store:    store,
+		Executor: exec,
+	})
+	sess := NewSession("sess-routed-model", "default", "Duncan")
+	sess.AddUserMessage("Tell me what model handled this turn.")
+
+	outcome, err := pipe.runStandardInferenceWithTrace(context.Background(), Config{
+		GuardSet:     GuardSetNone,
+		ChannelLabel: "test",
+	}, sess, "msg-routed-model", "turn-routed-model", tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outcome.Model != "openrouter/openai/gpt-4o-mini" {
+		t.Fatalf("outcome.Model = %q, want routed model", outcome.Model)
+	}
+	if outcome.inferenceParams == nil {
+		t.Fatal("inference params should be populated")
+	}
+	if outcome.inferenceParams.ModelActual != outcome.Model {
+		t.Fatalf("ModelActual = %q, want %q", outcome.inferenceParams.ModelActual, outcome.Model)
 	}
 }
 

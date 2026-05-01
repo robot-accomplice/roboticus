@@ -2349,6 +2349,13 @@ The corrected ownership rule is:
   a verifier overconstraint and can produce a false HTTP 500 after successful
   tool execution
   requiring the model to say a magic phrase.
+- model identity is turn evidence, not a UI inference. Any channel that returns
+  a completed turn ID must also return or expose the model that actually handled
+  the inference. Soaks and RCA cannot diagnose latency, quality, or routing
+  regressions if they have to guess the model from ambient configuration or a
+  later dashboard state. The authoritative source is the live routing metadata
+  attached during the inference span, with explicit fallback to configured
+  override only when routing metadata is absent.
 
 This is not a Telegram-specific fix. It closes a systemic gap where an
 optimization layer could outrank operator intent and runtime capability truth.
