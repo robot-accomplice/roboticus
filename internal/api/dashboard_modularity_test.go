@@ -247,6 +247,9 @@ func TestDashboard_ContextFootprintGraphContract(t *testing.T) {
 		`ctx-slice-label`,
 		`ctx-detail-metric`,
 		`ctx-footprint-detail`,
+		`ctx-footprint-detail-bar`,
+		`ctx-footprint-detail-segment`,
+		`plainTooltipText`,
 		`seg.details`,
 		`zero-slice`,
 		`ctx-slice-compact`,
@@ -255,6 +258,8 @@ func TestDashboard_ContextFootprintGraphContract(t *testing.T) {
 		`style="flex-basis:' + displayPct + '%;color:var(--text)"`,
 		`detailHint = details.length > 0 ? ' · ' + details.length + ' items' : ''`,
 		`tokens.toLocaleString() + ' tokens</span>'`,
+		`omittedTokens = omittedDetails.reduce`,
+		`detailTotal = visibleDetails.reduce`,
 		`classList.toggle('active', el === ctxSegment)`,
 		`No item-level details recorded for this segment.`,
 	}
@@ -343,8 +348,10 @@ func TestDashboard_ModelSelectionForensicsSkipsBlankCandidateRows(t *testing.T) 
 	content := string(data)
 
 	required := []string{
+		`function hasModelSelectionCandidateEvidence(c)`,
 		`var candidateRows = candidates.filter(function(c)`,
-		`c.model || c.candidate || c.source || c.note || c.reason`,
+		`return hasModelSelectionCandidateEvidence(c);`,
+		`candidate !== '' && source !== '' && reason !== '' && hasProviderEvidence && hasBreakerEvidence && hasUsableEvidence`,
 		`Candidate count was captured (`,
 		`No candidate-level routing evidence was captured for this turn.`,
 	}
