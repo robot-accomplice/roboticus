@@ -107,7 +107,7 @@ func annotateRoutingDecision(ctx context.Context, svc *Service, req *Request, ta
 		tr.Annotate("inference.routing.evidence_refs", append([]string(nil), target.EvidenceRefs...))
 	}
 	tr.Annotate("inference.routing.live_routable", liveRoutingAllowedForState(target.State))
-	tr.Annotate("inference.routing.benchmark_eligible", benchmarkAllowedForState(target.State))
+	tr.Annotate("inference.routing.benchmark_eligible", true)
 	tr.Annotate("inference.routing.orchestrator_eligible", target.OrchestratorEligible)
 	tr.Annotate("inference.routing.subagent_eligible", target.SubagentEligible)
 	if reason := strings.TrimSpace(target.EligibilityReason); reason != "" {

@@ -620,6 +620,7 @@
     .toast { padding: 0.75rem 1.25rem; background: var(--surface-3); border: 1px solid var(--border-ghost); border-radius: var(--radius); box-shadow: var(--shadow); font-size: 0.8125rem; animation: toastIn 0.25s ease; backdrop-filter: blur(20px); max-width: 480px; line-height: 1.4; }
     .toast.toast-error { background: rgba(239,68,68,0.15); border-color: #ef4444; color: #fca5a5; }
     .toast.toast-success { background: rgba(34,197,94,0.15); border-color: #22c55e; color: #86efac; }
+    .toast.toast-warning { background: rgba(245,158,11,0.15); border-color: #f59e0b; color: #fcd34d; }
     @keyframes toastIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
     .mobile-nav { display: none; position: fixed; bottom: 0; left: 0; right: 0; background: rgba(6,14,32,0.9); backdrop-filter: blur(20px); border-top: 1px solid var(--border-ghost); padding: 0.375rem 0.25rem calc(0.375rem + env(safe-area-inset-bottom, 0px)); z-index: 100; overflow-x: auto; -webkit-overflow-scrolling: touch; }
     .mobile-nav a { flex: 0 0 auto; min-width: 3.5rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.25rem; padding: 0.375rem 0.5rem; font-family: var(--font-headline); font-size: 0.5625rem; letter-spacing: 0.05em; text-decoration: none; color: rgba(222, 229, 255, 0.4); cursor: pointer; white-space: nowrap; }
@@ -3049,7 +3050,7 @@
       }
     }
     var el = document.createElement('div');
-    el.className = 'toast' + (type === 'error' ? ' toast-error' : type === 'success' ? ' toast-success' : '');
+    el.className = 'toast' + (type === 'error' ? ' toast-error' : type === 'success' ? ' toast-success' : type === 'warning' ? ' toast-warning' : '');
     el.textContent = msg;
     c.appendChild(el);
     // Errors linger 8s so they can be read/captured. Normal toasts 4s.
@@ -12448,9 +12449,16 @@
           }
         }
         if (event && (event.type === 'model_selection' || event.type === 'model_shift')) {
+          if (event.type === 'model_shift') {
+            var shift = event.data || {};
+            var shiftMsg = shift.warning || (shift.from && shift.to ? ('Model switched from ' + shift.from + ' to ' + shift.to + '.') : '');
+            if (shiftMsg) {
+              toast(shiftMsg, shift.degraded ? 'warning' : undefined);
+            }
+          }
           if (App.page === 'efficiency') {
             App.navigate('efficiency');
-          } else if (isContextExplorerActive() && App._ctxActiveTurn && event.turn_id === App._ctxActiveTurn.id) {
+          } else if (isContextExplorerActive() && App._ctxActiveTurn && ((event.data && event.data.turn_id) || event.turn_id) === App._ctxActiveTurn.id) {
             navigateContextExplorer();
           }
         }

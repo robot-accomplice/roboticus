@@ -469,31 +469,21 @@ func (iq *IntentQualityTracker) SeedFromExerciseResults(ctx context.Context, sto
 		return
 	}
 
-	rows, err := store.QueryContext(ctx,
-		`SELECT model, intent_class, quality
-		 FROM exercise_results
-		 WHERE model != '' AND intent_class != ''
-		 ORDER BY created_at DESC
-		 LIMIT 1000`)
-	if err != nil {
-		log.Warn().Err(err).Msg("intent quality tracker: failed to seed from exercise results")
-		return
-	}
-	defer func() { _ = rows.Close() }()
-
+	scorecard := db.ExerciseScorecard(ctx, store)
 	seeded := 0
-	for rows.Next() {
-		var model, intentClass string
-		var quality float64
-		if err := rows.Scan(&model, &intentClass, &quality); err != nil {
-			continue
+	for _, entry := range scorecard {
+		repeat := entry.Count
+		if repeat <= 0 {
+			repeat = 1
 		}
-		iq.RecordWithIntent(model, intentClass, quality)
-		seeded++
+		for i := 0; i < repeat; i++ {
+			iq.RecordWithIntent(entry.Model, entry.IntentClass, entry.AvgQuality)
+			seeded++
+		}
 	}
 
 	if seeded > 0 {
-		log.Info().Int("seeded", seeded).Msg("intent quality tracker: warm-started from exercise results")
+		log.Info().Int("seeded", seeded).Msg("intent quality tracker: warm-started from exercise scorecard")
 	}
 }
 

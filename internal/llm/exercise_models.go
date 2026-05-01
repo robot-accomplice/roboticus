@@ -377,9 +377,6 @@ func ExerciseModels(ctx context.Context, req ExerciseRequest) (ExerciseReport, e
 				modelLatencyMs := modelAttributableLatencyMs(dispatch)
 
 				intent := ep.Intent.String()
-				mr.Latencies[intent] = append(mr.Latencies[intent], modelLatencyMs)
-				appendPhaseLatencies(mr.PhaseLatencies, dispatch.PhaseTimings)
-
 				outcome := PromptOutcome{
 					PromptIndex:     promptNum,
 					TotalPrompts:    totalPrompts,
@@ -423,6 +420,8 @@ func ExerciseModels(ctx context.Context, req ExerciseRequest) (ExerciseReport, e
 				}
 
 				if exerciseOutcomeCountsAsEfficacyEvidence(outcome.OutcomeClass) {
+					mr.Latencies[intent] = append(mr.Latencies[intent], modelLatencyMs)
+					appendPhaseLatencies(mr.PhaseLatencies, dispatch.PhaseTimings)
 					qualityCount++
 					intentCounts[intent]++
 					qualitySum += outcome.Quality

@@ -1017,6 +1017,9 @@ func (p *Pipeline) stageInference(ctx context.Context, pc *pipelineContext) (*Ou
 		p.storeTurnDiagnostics(ctx, pc.dr)
 		return nil, err
 	}
+	if outcome != nil && outcome.TurnID == "" {
+		outcome.TurnID = pc.turnID
+	}
 	pc.tr.EndSpan("ok")
 	return outcome, nil
 }

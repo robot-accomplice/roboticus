@@ -244,6 +244,7 @@ type RoutingConfig struct {
 	EstimatedOutputTokens  int                 `json:"estimated_output_tokens" toml:"estimated_output_tokens" mapstructure:"estimated_output_tokens"`
 	AccuracyFloor          float64             `json:"accuracy_floor" toml:"accuracy_floor" mapstructure:"accuracy_floor"`
 	AccuracyMinObs         int                 `json:"accuracy_min_obs" toml:"accuracy_min_obs" mapstructure:"accuracy_min_obs"`
+	LatencyBudgetFraction  float64             `json:"latency_budget_fraction" toml:"latency_budget_fraction" mapstructure:"latency_budget_fraction"`
 	CostWeight             *float64            `json:"cost_weight,omitempty" toml:"cost_weight" mapstructure:"cost_weight"`
 	CostAware              bool                `json:"cost_aware" toml:"cost_aware" mapstructure:"cost_aware"`
 	CanaryFraction         float64             `json:"canary_fraction" toml:"canary_fraction" mapstructure:"canary_fraction"`

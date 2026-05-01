@@ -1,55 +1,143 @@
 package models
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"roboticus/cmd/internal/testhelp"
+	"roboticus/internal/db"
 	"roboticus/internal/llm"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/spf13/viper"
 )
 
-func TestModelsListCmd_NonArrayModels(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, testhelp.JSONHandler(map[string]any{
-		"info": "model data not available",
-	}))
-	defer cleanup()
+func TestModelsListCmd_NoLocalScorecardDoesNotRequireAPI(t *testing.T) {
+	withModelsListConfig(t, filepath.Join(t.TempDir(), "missing.db"))
 
-	err := modelsListCmd.RunE(modelsListCmd, nil)
-	if err != nil {
-		t.Fatalf("models list non-array: %v", err)
+	out := captureStdout(t, func() {
+		err := modelsListCmd.RunE(modelsListCmd, nil)
+		if err != nil {
+			t.Fatalf("models list no scorecard: %v", err)
+		}
+	})
+	for _, want := range []string{
+		"Configured routing",
+		"Model Comparison",
+		"openrouter/openai/gpt-4o-mini",
+		"ollama/gemma4",
+		"0/7",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("output missing %q:\n%s", want, out)
+		}
 	}
 }
 
-func TestModelsListCmd_MultipleModels(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, testhelp.JSONHandler(map[string]any{
-		"models": []any{
-			map[string]any{"id": "gpt-4o", "provider": "openai", "context_window": float64(128000)},
-			map[string]any{"id": "claude-3-opus", "provider": "anthropic", "context_window": float64(200000)},
-			map[string]any{"id": "gemini-pro", "provider": "google", "context_window": float64(32000)},
-		},
-	}))
-	defer cleanup()
-
-	err := modelsListCmd.RunE(modelsListCmd, nil)
+func TestModelsListCmd_RendersLocalScorecardWithoutAPI(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "scorecard.db")
+	store, err := db.Open(dbPath)
 	if err != nil {
-		t.Fatalf("models list multiple: %v", err)
+		t.Fatalf("open temp scorecard db: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	if err := db.InsertBaselineRun(context.Background(), store, db.BaselineRunRow{
+		RunID:      "run-list",
+		Initiator:  "test",
+		Status:     "completed",
+		ModelCount: 1,
+		Models:     []string{"openrouter/openai/gpt-4o-mini"},
+		Iterations: 1,
+	}); err != nil {
+		t.Fatalf("InsertBaselineRun: %v", err)
+	}
+	if err := db.InsertExerciseResult(context.Background(), store, db.ExerciseResultRow{
+		ID:           "row-tool",
+		RunID:        "run-list",
+		Model:        "openrouter/openai/gpt-4o-mini",
+		IntentClass:  "TOOL_USE",
+		Complexity:   "trivial",
+		Prompt:       "2+2",
+		Content:      "4",
+		Quality:      0.84,
+		LatencyMs:    1200,
+		PhaseTimings: `{"total_ms":1200,"model_inference_ms":800}`,
+		Passed:       true,
+		ResultClass:  string(llm.ExerciseOutcomeCleanPass),
+	}); err != nil {
+		t.Fatalf("InsertExerciseResult: %v", err)
+	}
+	withModelsListConfig(t, dbPath)
+
+	out := captureStdout(t, func() {
+		err := modelsListCmd.RunE(modelsListCmd, nil)
+		if err != nil {
+			t.Fatalf("models list local scorecard: %v", err)
+		}
+	})
+	for _, want := range []string{
+		"Model Comparison",
+		"openrouter/openai/gpt-4o-mini",
+		"EVID",
+		"MODEL AVG MS",
+		"1/7",
+		"12%",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("output missing %q:\n%s", want, out)
+		}
 	}
 }
 
-func TestModelsListCmd_ServerError(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(w).Encode(map[string]any{"error": "internal error"})
-	}))
-	defer cleanup()
+func withModelsListConfig(t *testing.T, dbPath string) {
+	t.Helper()
+	oldDB := viper.GetString("database.path")
+	oldPrimary := viper.GetString("models.primary")
+	oldFallbacks := viper.GetStringSlice("models.fallbacks")
+	oldProvidersFile := viper.GetString("providers_file")
+	oldPort := viper.GetInt("server.port")
+	viper.Set("database.path", dbPath)
+	viper.Set("models.primary", "openrouter/openai/gpt-4o-mini")
+	viper.Set("models.fallbacks", []string{"ollama/gemma4"})
+	viper.Set("providers_file", filepath.Join(t.TempDir(), "providers.toml"))
+	viper.Set("server.port", 18789)
+	t.Cleanup(func() {
+		viper.Set("database.path", oldDB)
+		viper.Set("models.primary", oldPrimary)
+		viper.Set("models.fallbacks", oldFallbacks)
+		viper.Set("providers_file", oldProvidersFile)
+		viper.Set("server.port", oldPort)
+	})
+}
 
-	err := modelsListCmd.RunE(modelsListCmd, nil)
-	if err == nil {
-		t.Fatal("expected error for 500 response")
+func captureStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	original := os.Stdout
+	read, write, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("pipe stdout: %v", err)
 	}
+	os.Stdout = write
+	var buf bytes.Buffer
+	done := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(&buf, read)
+		close(done)
+	}()
+	defer func() {
+		os.Stdout = original
+		_ = read.Close()
+	}()
+	fn()
+	_ = write.Close()
+	<-done
+	return buf.String()
 }
 
 func TestModelsDiagnosticsCmd_ServerError(t *testing.T) {
@@ -324,14 +412,17 @@ func TestBuildComparisonRows_MergesHistoricalScorecardEntriesWithFreshResults(t 
 			if !row.Exercised {
 				t.Fatalf("fresh row should be marked exercised")
 			}
+			if !row.FreshEfficacyEvidence {
+				t.Fatalf("fresh row should be marked as fresh efficacy evidence")
+			}
 			if row.Intent["CONVERSATION"] != 0.84 {
 				t.Fatalf("fresh conversation quality = %.2f, want 0.84", row.Intent["CONVERSATION"])
 			}
 			if row.Intent["CODING"] != 0.65 {
 				t.Fatalf("historical coding quality was not preserved: %.2f, want 0.65", row.Intent["CODING"])
 			}
-			if row.AvgQuality != 0.7042857142857143 {
-				t.Fatalf("merged avg quality = %.4f, want 0.7043", row.AvgQuality)
+			if row.AvgQuality != 0.21285714285714286 {
+				t.Fatalf("merged avg quality = %.4f, want seven-intent aggregate 0.2129", row.AvgQuality)
 			}
 			if row.AvgLatencyMs != 23042 {
 				t.Fatalf("merged avg latency = %d, want 23042", row.AvgLatencyMs)
@@ -360,6 +451,39 @@ func TestBuildComparisonRows_MergesHistoricalScorecardEntriesWithFreshResults(t 
 	}
 	if !sawFresh || !sawHistorical {
 		t.Fatalf("expected both fresh and historical models, sawFresh=%v sawHistorical=%v", sawFresh, sawHistorical)
+	}
+}
+
+func TestBuildComparisonRows_AggregateQualityCountsMissingCanonicalIntentSlicesAsZero(t *testing.T) {
+	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/models/exercise/scorecard" {
+			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"entries": []any{
+				map[string]any{
+					"model":          "ollama/qwen2.5-coder:14b",
+					"intent_class":   "TOOL_USE",
+					"avg_quality":    0.86,
+					"avg_latency_ms": 52000,
+					"count":          5,
+				},
+			},
+		})
+	}))
+	defer cleanup()
+
+	rows := buildComparisonRows(llm.ExerciseReport{}, nil)
+	if len(rows) != 1 {
+		t.Fatalf("comparison rows = %d, want 1", len(rows))
+	}
+	row := rows[0]
+	if row.ObservedIntents != 1 {
+		t.Fatalf("observed intents = %d, want 1", row.ObservedIntents)
+	}
+	want := 0.86 / float64(len(canonicalExerciseIntents))
+	if row.AvgQuality != want {
+		t.Fatalf("avg quality = %.4f, want %.4f", row.AvgQuality, want)
 	}
 }
 
@@ -402,6 +526,9 @@ func TestBuildComparisonRows_DoesNotOverwriteHistoricalEvidenceWithValidityOnlyF
 	if !row.Exercised {
 		t.Fatal("fresh validity-only run should still be marked exercised")
 	}
+	if row.FreshEfficacyEvidence {
+		t.Fatal("validity-only run must not be marked as fresh efficacy evidence")
+	}
 	if row.Intent["TOOL_USE"] != 0.83 {
 		t.Fatalf("tool-use quality = %.2f, want historical evidence preserved", row.Intent["TOOL_USE"])
 	}
@@ -441,6 +568,9 @@ func TestBuildComparisonRows_FreshValidityOnlyRunDoesNotCreateEvidenceCoverage(t
 	row := rows[0]
 	if !row.Exercised {
 		t.Fatal("fresh validity-only row should still be marked exercised")
+	}
+	if row.FreshEfficacyEvidence {
+		t.Fatal("validity-only row must not be marked as fresh efficacy evidence")
 	}
 	if row.ObservedIntents != 0 {
 		t.Fatalf("observed intents = %d, want 0 for validity-only run", row.ObservedIntents)

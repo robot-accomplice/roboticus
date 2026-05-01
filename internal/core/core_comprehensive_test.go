@@ -328,6 +328,15 @@ func TestValidate_AccuracyFloor(t *testing.T) {
 	}
 }
 
+func TestValidate_LatencyBudgetFraction(t *testing.T) {
+	cfg := DefaultConfig()
+
+	cfg.Models.Routing.LatencyBudgetFraction = -0.1
+	if err := cfg.Validate(); err == nil {
+		t.Error("negative latency_budget_fraction should be invalid")
+	}
+}
+
 func TestValidate_CanaryFraction(t *testing.T) {
 	cfg := DefaultConfig()
 

@@ -71,6 +71,11 @@ type RoleEligibility struct {
 	Reason       string `json:"reason,omitempty"`
 }
 
+type providerModel struct {
+	provider string
+	model    string
+}
+
 // NewService creates the LLM orchestrator.
 func NewService(cfg ServiceConfig, store *db.Store) (*Service, error) {
 	clients := make(map[string]*Client)
@@ -324,10 +329,6 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 	// a slash are handled gracefully: if the name matches a known provider,
 	// it's used as the provider with the current model; otherwise it's
 	// treated as a bare model name and tried on all registered providers.
-	type providerModel struct {
-		provider string
-		model    string
-	}
 	var chain []providerModel
 	var primaryModel string
 
@@ -386,6 +387,7 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 			}
 		}
 	}
+	chain = s.filterInteractiveFallbackChain(req, chain)
 
 	// If chain is still empty, try all providers with the original model name.
 	if len(chain) == 0 {
@@ -630,6 +632,75 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 	return nil, core.NewError(core.ErrLLM, "no providers available")
 }
 
+func (s *Service) filterInteractiveFallbackChain(req *Request, chain []providerModel) []providerModel {
+	if s == nil || s.router == nil || len(chain) <= 1 || req == nil || req.NoEscalate {
+		return chain
+	}
+	if normalizeAgentRole(req.AgentRole) != "orchestrator" {
+		return chain
+	}
+	switch requestTurnWeightOrStandard(req) {
+	case "light", "standard":
+	default:
+		return chain
+	}
+
+	targets := s.router.Targets()
+	assessments := assessTargetsForRequest(targets, req, s.toolAllowlist, s.toolBlocklist)
+	requestEligibility := make(map[string]bool, len(assessments)*3)
+	for _, assessment := range assessments {
+		keys := []string{
+			assessment.Target.Provider + "/" + assessment.Target.Model,
+			ModelSpecForTarget(assessment.Target),
+			assessment.Target.Model,
+			assessment.Model,
+		}
+		for _, key := range keys {
+			if key = canonicalModelKey(key); key != "" {
+				requestEligibility[key] = assessment.RequestEligible
+			}
+		}
+	}
+
+	allLatencyNonviable := true
+	for _, pm := range chain {
+		if !providerModelHasReasonCode(pm, targets, "latency_nonviable") {
+			allLatencyNonviable = false
+			break
+		}
+	}
+	if allLatencyNonviable {
+		return chain
+	}
+
+	filtered := make([]providerModel, 0, len(chain))
+	for i, pm := range chain {
+		if i > 0 {
+			key := canonicalModelKey(pm.provider + "/" + pm.model)
+			if eligible, ok := requestEligibility[key]; ok && !eligible {
+				continue
+			}
+			if providerModelHasReasonCode(pm, targets, "latency_nonviable") {
+				continue
+			}
+		}
+		filtered = append(filtered, pm)
+	}
+	if len(filtered) == 0 {
+		return chain
+	}
+	return filtered
+}
+
+func providerModelHasReasonCode(pm providerModel, targets []RouteTarget, code string) bool {
+	for _, target := range targets {
+		if target.Provider == pm.provider && target.Model == pm.model {
+			return modelHasReasonCode(ModelProfile{ReasonCodes: target.ReasonCodes}, code)
+		}
+	}
+	return false
+}
+
 // Stream sends a streaming request through the pipeline. Returns chunk and
 // error channels. The chunk channel closes when streaming completes.
 func (s *Service) Stream(ctx context.Context, req *Request) (<-chan StreamChunk, <-chan error) {
@@ -670,25 +741,21 @@ func (s *Service) Stream(ctx context.Context, req *Request) (<-chan StreamChunk,
 
 	// Build provider/model chain using the same logic as completeWithFallback.
 	// Streaming uses the same cascade but without confidence escalation (Rust parity).
-	type streamPM struct {
-		provider string
-		model    string
-	}
-	var streamChain []streamPM
+	var streamChain []providerModel
 	var streamPrimaryModel string
 
 	sProv, sModel := splitModelSpec(req.Model)
 	if sModel != "" {
 		streamPrimaryModel = sModel
-		streamChain = append(streamChain, streamPM{sProv, sModel})
+		streamChain = append(streamChain, providerModel{sProv, sModel})
 	} else {
 		if _, ok := s.providers[sProv]; ok {
 			streamPrimaryModel = sProv
-			streamChain = append(streamChain, streamPM{sProv, sProv})
+			streamChain = append(streamChain, providerModel{sProv, sProv})
 		} else {
 			streamPrimaryModel = req.Model
 			for name := range s.providers {
-				streamChain = append(streamChain, streamPM{name, streamPrimaryModel})
+				streamChain = append(streamChain, providerModel{name, streamPrimaryModel})
 			}
 		}
 	}
@@ -709,12 +776,13 @@ func (s *Service) Stream(ctx context.Context, req *Request) (<-chan StreamChunk,
 			}
 		}
 		if !dup {
-			streamChain = append(streamChain, streamPM{fbProv, fbModel})
+			streamChain = append(streamChain, providerModel{fbProv, fbModel})
 		}
 	}
+	streamChain = s.filterInteractiveFallbackChain(req, streamChain)
 	if len(streamChain) == 0 {
 		for name := range s.providers {
-			streamChain = append(streamChain, streamPM{name, req.Model})
+			streamChain = append(streamChain, providerModel{name, req.Model})
 		}
 	}
 
@@ -787,6 +855,7 @@ func (s *Service) SeedStartup(ctx context.Context, store *db.Store) {
 	}
 	if s.latency != nil {
 		s.latency.SeedFromHistory(ctx, store)
+		s.latency.SeedFromExerciseResults(ctx, store)
 	}
 
 	// Log cold-start models that may need baselining.

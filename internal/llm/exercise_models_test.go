@@ -511,8 +511,8 @@ func TestExerciseModels_TransportErrorsAreValidityOnlyEvidence(t *testing.T) {
 	if len(got.IntentQuality) != 0 {
 		t.Fatalf("transport failure should not create intent efficacy evidence: %#v", got.IntentQuality)
 	}
-	if len(got.Latencies[IntentConversation.String()]) != 1 {
-		t.Fatalf("validity-only latency should remain available for RCA: %#v", got.Latencies)
+	if len(got.Latencies[IntentConversation.String()]) != 0 {
+		t.Fatalf("transport failure should not create model scorecard latency evidence: %#v", got.Latencies)
 	}
 }
 

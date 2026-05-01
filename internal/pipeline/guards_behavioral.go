@@ -95,6 +95,13 @@ func (g *TaskDeferralGuard) CheckWithContext(content string, ctx *GuardContext) 
 			Reason: "action-bearing turn finalized without action-specific tool evidence or concrete block",
 		}
 	}
+	if schedulingPromptAsksForObservedDetails(ctx) && schedulingResponseOmitsObservedCronDetails(ctx, content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "cron creation finalization omitted observed schedule/job details",
+		}
+	}
 	if requiresBoundedReviewCompletion(ctx) && reviewResponseDefersRemainingWork(content) && !hasConcreteActionBlock(ctx, content) {
 		return GuardResult{
 			Passed: false,
@@ -422,6 +429,64 @@ func hasRequestedActionEvidence(ctx *GuardContext) bool {
 		}
 	}
 	return false
+}
+
+func schedulingPromptAsksForObservedDetails(ctx *GuardContext) bool {
+	if ctx == nil || requestedActionClass(ctx) != agenttools.OperationScheduling {
+		return false
+	}
+	lower := strings.ToLower(ctx.UserPrompt)
+	return containsAnyMarker(lower, []string{
+		"what was scheduled",
+		"exactly what",
+		"tell me what",
+		"show what",
+		"confirm what",
+	})
+}
+
+func schedulingResponseOmitsObservedCronDetails(ctx *GuardContext, content string) bool {
+	if ctx == nil {
+		return false
+	}
+	contentLower := strings.ToLower(content)
+	for _, tr := range ctx.ToolResults {
+		if !strings.EqualFold(strings.TrimSpace(tr.ToolName), "cron") || toolResultSignalsFailure(tr) {
+			continue
+		}
+		outputLower := strings.ToLower(tr.Output)
+		if !containsAnyMarker(outputLower, []string{"created cron job", "schedule="}) {
+			continue
+		}
+		schedule := extractCronScheduleFromOutput(tr.Output)
+		if schedule != "" && !strings.Contains(content, schedule) {
+			return true
+		}
+		jobID := extractCronIDFromOutput(tr.Output)
+		if jobID != "" && !strings.Contains(contentLower, strings.ToLower(jobID)) {
+			return true
+		}
+	}
+	return false
+}
+
+var cronScheduleMarkerRE = regexp.MustCompile(`schedule=([^,\)\s]+)`)
+var cronIDMarkerRE = regexp.MustCompile(`\bid=([^,\)\s]+)`)
+
+func extractCronScheduleFromOutput(output string) string {
+	matches := cronScheduleMarkerRE.FindStringSubmatch(output)
+	if len(matches) < 2 {
+		return ""
+	}
+	return strings.TrimSpace(matches[1])
+}
+
+func extractCronIDFromOutput(output string) string {
+	matches := cronIDMarkerRE.FindStringSubmatch(output)
+	if len(matches) < 2 {
+		return ""
+	}
+	return strings.TrimSpace(matches[1])
 }
 
 func toolResultMatchesRequestedAction(requested agenttools.OperationClass, toolName string) bool {

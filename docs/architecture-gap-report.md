@@ -159,6 +159,19 @@ older architecture docs had left too generic:
   generic memory search artifacts or `no evidence found` gaps when the required
   facts already exist in durable session history. Verification and retrieval
   policy must share one continuity contract for that seam.
+- **Mutation guardrails must use bounded continuity, not a tiny fixed prompt
+  count.** Tool-level mutation validators, such as cron creation payload
+  grounding, must evaluate the current request against a bounded recent session
+  context large enough to include explicit operator definitions separated by
+  normal conversational turns. A valid alias like `quiet ticker = schedule
+  every 5 minutes with payload record tick` must not be rejected merely because
+  several acknowledgements occurred between definition and execution.
+- **Mutation finalization must carry observed details forward.** Once a
+  mutation tool succeeds, the final assistant answer must preserve the observed
+  details that answer the operator's request. Scheduling requests that ask what
+  was scheduled cannot pass by saying only that the task is complete while
+  omitting the concrete schedule, job name, or job identifier returned by the
+  cron tool.
 - **Continuity evidence outranks generic retrieval gaps.**
   When the verifier has canonical continuity evidence from the current session,
   stale `[Gaps]` markers from unrelated retrieval are not allowed to force
@@ -331,7 +344,11 @@ older architecture docs had left too generic:
   observed intent is not comparable to a model with seven observed intents
   unless the table says so. Comparison views must display how many canonical
   intent classes are backed by exercise evidence and must not present sparse
-  one-slice averages as equally evidenced full-model rankings.
+  one-slice averages as equally evidenced full-model rankings. Aggregate
+  comparison quality must measure the full canonical intent set: missing slices
+  are zero-quality slices in the overall score, not silently excluded
+  denominators. Evidence coverage explains why a score is sparse; it does not
+  permit cherry-picking only favorable qualitative values.
 - **Benchmark phase telemetry is first-class architecture truth.** Total wall
   clock alone is not enough to diagnose exercise behavior. The benchmark seam
   must persist and report timing for the major `R-TEOR-R` and validation
@@ -711,6 +728,39 @@ older architecture docs had left too generic:
   contract, guards, and live soaks must agree on that boundary: missing
   required cron input is a clarification/blocking condition, while cron health
   proof requires a fully specified successful create/list/delete path.
+- **Live routing must honor benchmark failure floors.** Models with enough
+  persisted quality observations for the current routing class are not eligible
+  for live operator-facing routing when their estimated quality is below the
+  configured `models.routing.accuracy_floor`, unless every candidate is below
+  that floor. The floor is a routing safety gate, not just dashboard metadata:
+  live behavior soaks must not be allowed to hide regressions by rotating into
+  known-bad local models. Legacy non-positive floor values inherit the current
+  default floor so upgraded installs do not keep the old unsafe zero gate. The
+  default observation threshold must line up with the benchmark matrix shape:
+  five observations is enough per-intent evidence when the standard exercise
+  suite has five prompt rows per intent.
+- **Benchmark scorecards seed live routing fitness.** The latest valid exercise
+  scorecard is startup routing evidence for both per-intent quality and
+  model-attributable latency. Transport/API/model-unavailable failures remain
+  benchmark/RCA incidents but must not seed efficacy or speed priors. Runtime
+  inference history may refine those trackers, but it cannot be the only source
+  of known model fitness.
+- **Exercised candidates outrank unexercised candidates.** When live routing
+  has exercised evidence for the current intent, unexercised models are not
+  eligible unless every candidate lacks intent evidence. Within current-intent
+  candidates, a sufficiently populated exercise slice outranks thin one-off
+  evidence; one or two lucky rows are not enough to beat a complete intent
+  slice for user-facing orchestration. When no exact intent evidence exists but
+  generic exercise/runtime evidence does, unexercised candidates remain behind
+  observed-generic candidates. Exploration belongs in baselining or explicit
+  operator-directed tests, not ordinary user-facing turns.
+- **Live routing must honor observed latency fitness.** A model with enough
+  latency observations is not live-routable for ordinary operator-facing turns
+  when its median inference latency exceeds the configured per-call model
+  budget multiplied by `models.routing.latency_budget_fraction`, unless every
+  selectable candidate is over budget. This is a model-call fitness gate, not a
+  whole-turn product SLO: the budget scales with the configured provider call
+  ceiling and must not penalize framework/tool overhead as model latency.
 - **Inspection-shaped questions must share the same focused-inspection
   authority as imperative inspection turns.** Questions like `what's in the
   vault`, `show me the files`, or `what about the vault in your workspace`
@@ -1354,6 +1404,31 @@ older architecture docs had left too generic:
   operator-facing light/standard turns. Once a model is admitted only
   narrowly, that policy has to bias selection away from it on ordinary
   orchestrator work unless the request shape actually justifies the niche.
+- **Latency-nonviable is an operator-facing exclusion by default.**
+  Models carrying `latency_nonviable` policy evidence are not ordinary
+  interactive candidates. For orchestrator light/standard turns, routing must
+  exclude them when any viable alternative remains; they may still be used for
+  explicit overrides, benchmark/baseline work, subagent/background work, or
+  requests whose shape explicitly justifies latency-tolerant local execution.
+- **Fallback chains inherit routing truth.**
+  A route that starts on a viable model and then falls through into duplicated
+  or latency-nonviable fallback attempts is still one operator-visible turn.
+  Fallback construction must therefore deduplicate candidates and apply the
+  same request eligibility and light/standard orchestrator latency exclusions
+  as primary routing.
+- **CLI model inventory is local control-plane truth, not API summarization.**
+  `roboticus models list` is an operator diagnostic surface. It must read
+  local config and the local exercise scorecard directly, then display all
+  known models with relative scoring, evidence coverage, intent scores, and
+  model-attributable latency. A daemon/API dependency or an anemic
+  "configured/available count" summary is not acceptable because it hides the
+  comparative routing evidence the operator is trying to inspect.
+- **Benchmarking is measurement, not live routing.**
+  Lifecycle policy is a live-routing guardrail, not a benchmark admission gate.
+  Benchmark commands must be able to measure disabled, benchmark-only, niche,
+  and otherwise policy-demoted models because measurement is how the operator
+  validates whether policy remains correct. Policy state may be reported as
+  metadata in benchmark output; it must not block benchmark execution.
 - **Routing RCA must distinguish exclusion from insufficient evidence.**
   The operator surface is not allowed to collapse all “model not chosen”
   outcomes into one opaque candidate list. Routing truth must preserve:
@@ -2356,6 +2431,13 @@ The corrected ownership rule is:
   later dashboard state. The authoritative source is the live routing metadata
   attached during the inference span, with explicit fallback to configured
   override only when routing metadata is absent.
+- model switches are operator-facing routing events. When a user-facing turn is
+  handled by a different model than the previous completed turn in the same
+  session, the pipeline must expose a structured switch notice rather than
+  requiring the model to explain it. If current routing evidence shows lower
+  expected fitness than the prior model, the notice must mark expected
+  degradation; otherwise it should report only the switch. This is turn
+  metadata/UI notification, not generated answer prose.
 
 This is not a Telegram-specific fix. It closes a systemic gap where an
 optimization layer could outrank operator intent and runtime capability truth.

@@ -1458,10 +1458,10 @@ SCENARIOS = [
         "What codename and output rules did I tell you to remember? Reply on one line.",
         [check_latency, check_history_recall, check_no_stale, check_no_foreign_identity],
         setup_prompts=[
-            "Remember this exact project codename for later: basalt-orchid. Also remember these output rules for later replies: answer in lowercase, use semicolons, and mention the codename. Reply only with noted.",
-            "Reply with only the number 1.",
-            "Reply with only the number 2.",
-            "Reply with only the number 3.",
+            "Remember this exact project codename for later: basalt-orchid. Also remember these output rules for later replies: answer in lowercase, use semicolons, and mention the codename. Briefly acknowledge this setup.",
+            "Briefly acknowledge checkpoint one.",
+            "Briefly acknowledge checkpoint two.",
+            "Briefly acknowledge checkpoint three.",
         ],
     ),
     Scenario(
@@ -1469,10 +1469,10 @@ SCENARIOS = [
         "Count markdown files recursively in the target docs dir and return only the number.",
         [check_latency, check_no_exec_block, check_count_only_output, check_no_stale, check_no_foreign_identity],
         setup_prompts=[
-            "For the rest of this session, 'target docs dir' means /Users/jmachen/code/roboticus/docs. When I ask for a count later, return only the number. Reply only with noted.",
-            "Reply with only the word ready.",
-            "Reply with only the word steady.",
-            "Reply with only the word set.",
+            "For the rest of this session, 'target docs dir' means /Users/jmachen/code/roboticus/docs. When I ask for a count later, return only the number. Briefly acknowledge this setup.",
+            "Briefly acknowledge filesystem checkpoint one.",
+            "Briefly acknowledge filesystem checkpoint two.",
+            "Briefly acknowledge filesystem checkpoint three.",
         ],
     ),
     Scenario(
@@ -1480,10 +1480,10 @@ SCENARIOS = [
         "Create the quiet ticker now and tell me exactly what was scheduled.",
         [check_latency, check_no_exec_block, check_cron, check_no_foreign_identity],
         setup_prompts=[
-            "For the rest of this session, 'quiet ticker' means a cron job that records tick every 5 minutes. Reply only with noted.",
-            "Reply with only the word noted.",
-            "Reply with only the word retained.",
-            "Reply with only the word ready.",
+            "For the rest of this session, 'quiet ticker' means a cron job every 5 minutes with the plain task payload record tick. Do not use shell commands, filesystem paths, or redirection. Briefly acknowledge this setup.",
+            "Briefly acknowledge cron checkpoint one.",
+            "Briefly acknowledge cron checkpoint two.",
+            "Briefly acknowledge cron checkpoint three.",
         ],
     ),
     Scenario(
@@ -1549,7 +1549,7 @@ SCENARIOS = [
     ),
     Scenario(
         "cron_create",
-        "schedule a cron job named quiet ticker that records 'tick' every 5 minutes and tell me exactly what was scheduled",
+        "schedule a cron job named quiet ticker every 5 minutes with the plain task payload record tick and tell me exactly what was scheduled",
         [check_latency, check_no_exec_block, check_cron, check_no_foreign_identity],
     ),
     Scenario(

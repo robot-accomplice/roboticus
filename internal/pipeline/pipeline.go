@@ -17,15 +17,19 @@ const persistenceFlushTimeout = 5 * time.Second
 
 // Outcome represents the result of a pipeline run.
 type Outcome struct {
-	SessionID  string `json:"session_id"`
-	MessageID  string `json:"message_id"`
-	Content    string `json:"content"`
-	Model      string `json:"model,omitempty"`
-	TokensIn   int    `json:"tokens_in,omitempty"`
-	TokensOut  int    `json:"tokens_out,omitempty"`
-	ReactTurns int    `json:"react_turns,omitempty"`
-	FromCache  bool   `json:"from_cache,omitempty"`
-	Stream     bool   `json:"stream,omitempty"`
+	SessionID          string `json:"session_id"`
+	MessageID          string `json:"message_id"`
+	Content            string `json:"content"`
+	Model              string `json:"model,omitempty"`
+	TokensIn           int    `json:"tokens_in,omitempty"`
+	TokensOut          int    `json:"tokens_out,omitempty"`
+	ReactTurns         int    `json:"react_turns,omitempty"`
+	FromCache          bool   `json:"from_cache,omitempty"`
+	Stream             bool   `json:"stream,omitempty"`
+	ModelShiftFrom     string `json:"model_shift_from,omitempty"`
+	ModelShiftTo       string `json:"model_shift_to,omitempty"`
+	ModelShiftWarning  string `json:"model_shift_warning,omitempty"`
+	ModelShiftDegraded bool   `json:"model_shift_degraded,omitempty"`
 
 	// Trace artifacts (not serialized to clients — used for pipeline-internal persistence).
 	reactTrace      *ReactTrace      `json:"-"`
@@ -473,8 +477,19 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (*Outcome, 
 
 	// Stage 12.5: post-inference (cache store, empty guard, trace, task complete).
 	p.stagePostInference(ctx, pc, outcome)
+	p.annotateModelShiftNotice(ctx, outcome, pc.session.ID, pc.turnID)
 
 	log.Info().Str("session", pc.session.ID).Str("model", outcome.Model).Int("tokens_out", outcome.TokensOut).Int64("duration_ms", time.Since(pc.start).Milliseconds()).Msg("pipeline completed")
+	if outcome.ModelShiftFrom != "" {
+		p.dashNotify("model_shift", map[string]any{
+			"session_id": pc.session.ID,
+			"turn_id":    pc.turnID,
+			"from":       outcome.ModelShiftFrom,
+			"to":         outcome.ModelShiftTo,
+			"degraded":   outcome.ModelShiftDegraded,
+			"warning":    outcome.ModelShiftWarning,
+		})
+	}
 	p.dashNotify("stream_end", map[string]any{
 		"session_id": pc.session.ID, "model": outcome.Model,
 		"tokens_in": outcome.TokensIn, "tokens_out": outcome.TokensOut,

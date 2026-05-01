@@ -115,7 +115,7 @@ func TestCronMutationContractShortcut_MatchesMissingTask(t *testing.T) {
 
 func TestCronMutationContractShortcut_AllowsSpecifiedTask(t *testing.T) {
 	handler := &CronMutationContractShortcut{}
-	match := handler.TryMatch("schedule a cron job every 5 minutes to check disk usage and record the result", &ShortcutContext{})
+	match := handler.TryMatch("schedule a cron job named quiet ticker every 5 minutes with the plain task payload record tick and tell me exactly what was scheduled", &ShortcutContext{})
 	if match != nil {
 		t.Fatalf("fully specified cron task should not short-circuit: %+v", match)
 	}

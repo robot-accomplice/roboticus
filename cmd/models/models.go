@@ -120,90 +120,18 @@ var modelsCmd = &cobra.Command{
 
 var modelsListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List configured models and routing strategy",
+	Short: "List model scorecards and routing strategy",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		config, configErr := cmdutil.APIGet("/api/config")
-		available, availErr := cmdutil.APIGet("/api/models/available")
-
-		// Configured models from config.
-		if configErr == nil {
-			fmt.Println("Configured:")
-
-			primary := ""
-			var fallbacks []string
-
-			if llm, ok := config["llm"].(map[string]any); ok {
-				if p, ok := llm["primary"].(string); ok {
-					primary = p
-				} else if p, ok := llm["model"].(string); ok {
-					primary = p
-				}
-				if fb, ok := llm["fallbacks"].([]any); ok {
-					for _, f := range fb {
-						if s, ok := f.(string); ok {
-							fallbacks = append(fallbacks, s)
-						}
-					}
-				}
-			}
-
-			if primary != "" {
-				fmt.Printf("  Primary: %s\n", primary)
-			}
-			if len(fallbacks) > 0 {
-				fmt.Printf("  Fallbacks: %s\n", strings.Join(fallbacks, ", "))
-			}
-			if primary == "" && len(fallbacks) == 0 {
-				fmt.Println("  (none)")
-			}
-
-			// Routing strategy.
-			fmt.Println()
-			routing := "default"
-			var traits []string
-			if llm, ok := config["llm"].(map[string]any); ok {
-				if r, ok := llm["routing_strategy"].(string); ok && r != "" {
-					routing = r
-				} else if r, ok := llm["strategy"].(string); ok && r != "" {
-					routing = r
-				}
-				if costAware, ok := llm["cost_aware"].(bool); ok && costAware {
-					traits = append(traits, "cost-aware")
-				}
-				if localFirst, ok := llm["local_first"].(bool); ok && localFirst {
-					traits = append(traits, "local-first")
-				}
-			}
-			if len(traits) > 0 {
-				fmt.Printf("Routing: %s (%s)\n", routing, strings.Join(traits, ", "))
-			} else {
-				fmt.Printf("Routing: %s\n", routing)
-			}
+		cfg, err := cmdutil.LoadConfig()
+		if err != nil {
+			return err
 		}
-
-		// Available models summary.
-		if availErr == nil {
-			modelCount := 0
-			providerCount := 0
-			if models, ok := available["models"].([]any); ok {
-				modelCount = len(models)
-				providers := map[string]bool{}
-				for _, m := range models {
-					mm, _ := m.(map[string]any)
-					if p, ok := mm["provider"].(string); ok {
-						providers[p] = true
-					}
-				}
-				providerCount = len(providers)
-			}
-			fmt.Println()
-			fmt.Printf("Available: %d models from %d providers\n", modelCount, providerCount)
+		rows, err := localModelComparisonRows(cmd.Context(), cfg)
+		if err != nil {
+			return err
 		}
-
-		if configErr != nil && availErr != nil {
-			return fmt.Errorf("could not reach API: %v", configErr)
-		}
-
+		rows = addConfiguredModelsToComparisonRows(rows, cfg)
+		renderModelsListReport(cfg, rows)
 		return nil
 	},
 }
@@ -1061,53 +989,14 @@ func renderExerciseReport(report llm.ExerciseReport, config map[string]any, minQ
 	// (★) in context of the full baselined landscape.
 	rows := buildComparisonRows(report, config)
 	if len(rows) > 0 {
-		fmt.Printf("\n  Model Comparison (ranked by quality; ★ = exercised this run):\n\n")
-		fmt.Printf("  %-5s  %-30s  %-15s  %-5s  %5s  %5s  %5s  %5s  %5s  %5s  %5s  %s\n",
-			"RANK", "MODEL", "QUALITY", "EVID", "EXEC", "DELEG", "INTRO", "CONV", "MEMRC", "TOOLS", "CODE", "MODEL AVG MS")
-		fmt.Println("  " + strings.Repeat("─", 125))
-		for i, row := range rows {
-			if row.Exercised && row.AvgLatencyMs == 0 {
-				if avg, ok := freshModelLatency[row.Model]; ok {
-					row.AvgLatencyMs = avg
+		for i := range rows {
+			if rows[i].Exercised && rows[i].FreshEfficacyEvidence && rows[i].AvgLatencyMs == 0 {
+				if avg, ok := freshModelLatency[rows[i].Model]; ok {
+					rows[i].AvgLatencyMs = avg
 				}
 			}
-			label := row.Model
-			prefix := "  "
-			if row.Exercised {
-				prefix = "★ "
-			}
-			if len(label) > 30 {
-				label = label[:27] + "..."
-			}
-			evidence := fmt.Sprintf("%d/%d", row.ObservedIntents, len(canonicalExerciseIntents))
-			fmt.Printf("%s#%-3d  %-30s  %s %3.0f%%  %-5s  %4.0f%%  %4.0f%%  %4.0f%%  %4.0f%%  %4.0f%%  %4.0f%%  %4.0f%%  %5dms\n",
-				prefix, i+1, label, qualityBar(row.AvgQuality), row.AvgQuality*100,
-				evidence,
-				row.Intent["EXECUTION"]*100, row.Intent["DELEGATION"]*100, row.Intent["INTROSPECTION"]*100,
-				row.Intent["CONVERSATION"]*100, row.Intent["MEMORY_RECALL"]*100, row.Intent["TOOL_USE"]*100,
-				row.Intent["CODING"]*100,
-				row.AvgLatencyMs)
 		}
-		fmt.Println()
-
-		// Best-per-intent across the full landscape. Helpful for
-		// operators deciding which model to route a specific intent
-		// class to.
-		fmt.Printf("  Best per intent class:\n")
-		for _, intent := range intents {
-			best := ""
-			bestQ := 0.0
-			for _, row := range rows {
-				if q, ok := row.Intent[intent]; ok && q > bestQ {
-					bestQ = q
-					best = row.Model
-				}
-			}
-			if best != "" {
-				fmt.Printf("    %-18s  %s (%.0f%%)\n", intent, best, bestQ*100)
-			}
-		}
-		fmt.Println()
+		printModelComparisonRows("Model Comparison (ranked by quality; ★ = exercised with efficacy evidence, ! = exercised but excluded from efficacy)", rows, true)
 	}
 
 	// Flag underperformers from THIS RUN (not historical) — the fresh
@@ -1132,17 +1021,148 @@ func renderExerciseReport(report llm.ExerciseReport, config map[string]any, minQ
 
 var canonicalExerciseIntents = []string{"EXECUTION", "DELEGATION", "INTROSPECTION", "CONVERSATION", "MEMORY_RECALL", "TOOL_USE", "CODING"}
 
+func renderModelsListReport(cfg core.Config, rows []comparisonRow) {
+	fmt.Println("Configured routing:")
+	if strings.TrimSpace(cfg.Models.Primary) != "" {
+		fmt.Printf("  Primary: %s\n", cfg.Models.Primary)
+	}
+	if len(cfg.Models.Fallback) > 0 {
+		fmt.Printf("  Fallbacks: %s\n", strings.Join(cfg.Models.Fallback, ", "))
+	}
+	if strings.TrimSpace(cfg.Models.Primary) == "" && len(cfg.Models.Fallback) == 0 {
+		fmt.Println("  (none)")
+	}
+	fmt.Printf("  Mode: %s\n", nonEmpty(cfg.Models.Routing.Mode, "default"))
+	fmt.Printf("  Accuracy floor: %.0f%%\n", cfg.Models.Routing.AccuracyFloor*100)
+	if cfg.Models.Routing.LatencyBudgetFraction > 0 {
+		fmt.Printf("  Latency budget: %.0f%% of per-call timeout\n", cfg.Models.Routing.LatencyBudgetFraction*100)
+	}
+
+	if len(rows) == 0 {
+		fmt.Println()
+		fmt.Println("No local model exercise scorecard data found.")
+		fmt.Println("Run `roboticus models exercise` to establish comparative model evidence.")
+		return
+	}
+	printModelComparisonRows("Model Comparison (ranked by quality; local scorecard)", rows, false)
+}
+
+func nonEmpty(value, fallback string) string {
+	if strings.TrimSpace(value) == "" {
+		return fallback
+	}
+	return value
+}
+
+func localModelComparisonRows(ctx context.Context, cfg core.Config) ([]comparisonRow, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if strings.TrimSpace(cfg.Database.Path) == "" {
+		return nil, nil
+	}
+	if _, err := os.Stat(cfg.Database.Path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("read model scorecard database: %w", err)
+	}
+	store, err := db.Open(cfg.Database.Path)
+	if err != nil {
+		return nil, fmt.Errorf("open model scorecard database: %w", err)
+	}
+	defer func() { _ = store.Close() }()
+	return buildComparisonRowsFromScorecard(llm.ExerciseReport{}, db.ExerciseScorecard(ctx, store)), nil
+}
+
+func addConfiguredModelsToComparisonRows(rows []comparisonRow, cfg core.Config) []comparisonRow {
+	byModel := make(map[string]int, len(rows))
+	for i, row := range rows {
+		byModel[comparisonModelKey(row.Model)] = i
+	}
+	add := func(model string) {
+		model = strings.TrimSpace(model)
+		if model == "" {
+			return
+		}
+		if _, ok := byModel[comparisonModelKey(model)]; ok {
+			return
+		}
+		rows = append(rows, comparisonRow{Model: model, Intent: map[string]float64{}})
+		byModel[comparisonModelKey(model)] = len(rows) - 1
+	}
+	add(cfg.Models.Primary)
+	for _, fallback := range cfg.Models.Fallback {
+		add(fallback)
+	}
+	sortComparisonRows(rows)
+	return rows
+}
+
+func comparisonModelKey(model string) string {
+	return strings.ToLower(strings.TrimSpace(model))
+}
+
+func printModelComparisonRows(title string, rows []comparisonRow, showExercised bool) {
+	if len(rows) == 0 {
+		return
+	}
+	fmt.Printf("\n  %s:\n\n", title)
+	fmt.Printf("  %-5s  %-30s  %-15s  %-5s  %5s  %5s  %5s  %5s  %5s  %5s  %5s  %s\n",
+		"RANK", "MODEL", "QUALITY", "EVID", "EXEC", "DELEG", "INTRO", "CONV", "MEMRC", "TOOLS", "CODE", "MODEL AVG MS")
+	fmt.Println("  " + strings.Repeat("─", 125))
+	for i, row := range rows {
+		label := row.Model
+		prefix := "  "
+		if showExercised && row.Exercised {
+			prefix = "! "
+			if row.FreshEfficacyEvidence {
+				prefix = "★ "
+			}
+		}
+		if len(label) > 30 {
+			label = label[:27] + "..."
+		}
+		evidence := fmt.Sprintf("%d/%d", row.ObservedIntents, len(canonicalExerciseIntents))
+		fmt.Printf("%s#%-3d  %-30s  %s %3.0f%%  %-5s  %4.0f%%  %4.0f%%  %4.0f%%  %4.0f%%  %4.0f%%  %4.0f%%  %4.0f%%  %5dms\n",
+			prefix, i+1, label, qualityBar(row.AvgQuality), row.AvgQuality*100,
+			evidence,
+			row.Intent["EXECUTION"]*100, row.Intent["DELEGATION"]*100, row.Intent["INTROSPECTION"]*100,
+			row.Intent["CONVERSATION"]*100, row.Intent["MEMORY_RECALL"]*100, row.Intent["TOOL_USE"]*100,
+			row.Intent["CODING"]*100,
+			row.AvgLatencyMs)
+	}
+	fmt.Println()
+
+	fmt.Printf("  Best per intent class:\n")
+	for _, intent := range canonicalExerciseIntents {
+		best := ""
+		bestQ := 0.0
+		for _, row := range rows {
+			if q, ok := row.Intent[intent]; ok && q > bestQ {
+				bestQ = q
+				best = row.Model
+			}
+		}
+		if best != "" {
+			fmt.Printf("    %-18s  %s (%.0f%%)\n", intent, best, bestQ*100)
+		}
+	}
+	fmt.Println()
+}
+
 // comparisonRow is the merged view of one model in the comparison
 // table. Fresh data wins per exercised intent, not per whole model,
 // so partial reruns do not erase historical scores for untouched
 // intents.
 type comparisonRow struct {
-	Model           string
-	Exercised       bool // true if in the current ExerciseReport
-	AvgQuality      float64
-	Intent          map[string]float64
-	AvgLatencyMs    int64
-	ObservedIntents int
+	Model                 string
+	Exercised             bool // true if in the current ExerciseReport
+	FreshEfficacyEvidence bool // true when this run produced scored model-behavior evidence
+	AvgQuality            float64
+	Intent                map[string]float64
+	AvgLatencyMs          int64
+	ObservedIntents       int
 
 	intentCounts    map[string]int64
 	intentLatencyMs map[string]int64
@@ -1154,19 +1174,12 @@ type comparisonRow struct {
 // Falls open on scorecard fetch failure — we'd rather show the
 // fresh-only rows than no comparison at all.
 func buildComparisonRows(report llm.ExerciseReport, config map[string]any) []comparisonRow {
-	byModel := make(map[string]comparisonRow)
-
 	// Start with historical scorecard data for all known models. The API returns
 	// per-intent "entries", so the CLI reconstructs per-model rows here.
+	var entries []db.ExerciseScorecardEntry
 	if data, err := cmdutil.APIGet("/api/models/exercise/scorecard"); err == nil {
-		if entries, ok := data["entries"].([]any); ok {
-			type aggregate struct {
-				intents         map[string]float64
-				intentCounts    map[string]int64
-				intentLatencyMs map[string]int64
-			}
-			aggregates := make(map[string]*aggregate)
-			for _, raw := range entries {
+		if rawEntries, ok := data["entries"].([]any); ok {
+			for _, raw := range rawEntries {
 				entry, ok := raw.(map[string]any)
 				if !ok {
 					continue
@@ -1175,38 +1188,61 @@ func buildComparisonRows(report llm.ExerciseReport, config map[string]any) []com
 				if model == "" {
 					continue
 				}
-				agg := aggregates[model]
-				if agg == nil {
-					agg = &aggregate{
-						intents:         make(map[string]float64),
-						intentCounts:    make(map[string]int64),
-						intentLatencyMs: make(map[string]int64),
-					}
-					aggregates[model] = agg
-				}
 				intentClass, _ := entry["intent_class"].(string)
-				avgQuality := toFloat(entry["avg_quality"])
-				count := toFloat(entry["count"])
-				if intentClass != "" {
-					agg.intents[intentClass] = avgQuality
-					if count <= 0 {
-						count = 1
-					}
-					agg.intentCounts[intentClass] = int64(count)
-					agg.intentLatencyMs[intentClass] = int64(toFloat(entry["avg_latency_ms"]))
-				}
-			}
-			for model, agg := range aggregates {
-				cr := comparisonRow{
-					Model:           model,
-					Intent:          agg.intents,
-					intentCounts:    agg.intentCounts,
-					intentLatencyMs: agg.intentLatencyMs,
-				}
-				recomputeComparisonAggregate(&cr)
-				byModel[model] = cr
+				entries = append(entries, db.ExerciseScorecardEntry{
+					Model:        model,
+					IntentClass:  intentClass,
+					AvgQuality:   toFloat(entry["avg_quality"]),
+					AvgLatencyMs: int64(toFloat(entry["avg_latency_ms"])),
+					Count:        int(toFloat(entry["count"])),
+				})
 			}
 		}
+	}
+	return buildComparisonRowsFromScorecard(report, entries)
+}
+
+func buildComparisonRowsFromScorecard(report llm.ExerciseReport, entries []db.ExerciseScorecardEntry) []comparisonRow {
+	byModel := make(map[string]comparisonRow)
+
+	type aggregate struct {
+		intents         map[string]float64
+		intentCounts    map[string]int64
+		intentLatencyMs map[string]int64
+	}
+	aggregates := make(map[string]*aggregate)
+	for _, entry := range entries {
+		model := strings.TrimSpace(entry.Model)
+		intentClass := strings.TrimSpace(entry.IntentClass)
+		if model == "" || intentClass == "" {
+			continue
+		}
+		agg := aggregates[model]
+		if agg == nil {
+			agg = &aggregate{
+				intents:         make(map[string]float64),
+				intentCounts:    make(map[string]int64),
+				intentLatencyMs: make(map[string]int64),
+			}
+			aggregates[model] = agg
+		}
+		count := int64(entry.Count)
+		if count <= 0 {
+			count = 1
+		}
+		agg.intents[intentClass] = entry.AvgQuality
+		agg.intentCounts[intentClass] = count
+		agg.intentLatencyMs[intentClass] = entry.AvgLatencyMs
+	}
+	for model, agg := range aggregates {
+		cr := comparisonRow{
+			Model:           model,
+			Intent:          agg.intents,
+			intentCounts:    agg.intentCounts,
+			intentLatencyMs: agg.intentLatencyMs,
+		}
+		recomputeComparisonAggregate(&cr)
+		byModel[model] = cr
 	}
 
 	// Overlay fresh exercise results per intent — fresh slices win only for the
@@ -1217,12 +1253,11 @@ func buildComparisonRows(report llm.ExerciseReport, config map[string]any) []com
 			cr.Model = r.Model
 		}
 		cr.Exercised = true
-		ensureComparisonMaps(&cr)
-		freshIntents := make(map[string]struct{}, len(r.IntentQuality))
-		for intent := range r.IntentQuality {
-			freshIntents[intent] = struct{}{}
+		if len(r.IntentQuality) > 0 {
+			cr.FreshEfficacyEvidence = true
 		}
-		for intent := range freshIntents {
+		ensureComparisonMaps(&cr)
+		for intent := range r.IntentQuality {
 			latencies := r.Latencies[intent]
 			count := int64(len(latencies))
 			if count <= 0 {
@@ -1240,15 +1275,20 @@ func buildComparisonRows(report llm.ExerciseReport, config map[string]any) []com
 	for _, cr := range byModel {
 		rows = append(rows, cr)
 	}
-	// Sort by AvgQuality descending (simple selection sort for small N).
-	for i := 0; i < len(rows)-1; i++ {
-		for j := i + 1; j < len(rows); j++ {
-			if rows[j].AvgQuality > rows[i].AvgQuality {
-				rows[i], rows[j] = rows[j], rows[i]
-			}
-		}
-	}
+	sortComparisonRows(rows)
 	return rows
+}
+
+func sortComparisonRows(rows []comparisonRow) {
+	sort.SliceStable(rows, func(i, j int) bool {
+		if rows[i].AvgQuality != rows[j].AvgQuality {
+			return rows[i].AvgQuality > rows[j].AvgQuality
+		}
+		if rows[i].ObservedIntents != rows[j].ObservedIntents {
+			return rows[i].ObservedIntents > rows[j].ObservedIntents
+		}
+		return rows[i].Model < rows[j].Model
+	})
 }
 
 func ensureComparisonMaps(cr *comparisonRow) {
@@ -1275,17 +1315,16 @@ func recomputeComparisonAggregate(cr *comparisonRow) {
 			count = 1
 		}
 		observed++
-		qualitySum += quality * float64(count)
+		qualitySum += quality
 		latencySum += cr.intentLatencyMs[intent] * count
 		countSum += count
 	}
 	cr.ObservedIntents = observed
+	cr.AvgQuality = qualitySum / float64(len(canonicalExerciseIntents))
 	if countSum == 0 {
-		cr.AvgQuality = 0
 		cr.AvgLatencyMs = 0
 		return
 	}
-	cr.AvgQuality = qualitySum / float64(countSum)
 	cr.AvgLatencyMs = latencySum / countSum
 }
 

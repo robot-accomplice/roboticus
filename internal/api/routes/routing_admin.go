@@ -37,20 +37,6 @@ func effectiveModelPolicies(ctx context.Context, store *db.Store, cfg *core.Conf
 	return llm.EffectiveModelPolicies(ctx, store, cfg.Models.Policy)
 }
 
-func benchmarkBlockedModels(models []string, policies map[string]llm.ModelPolicy) []string {
-	blocked := make([]string, 0)
-	for _, model := range models {
-		policy := llm.EffectiveModelPolicy([]string{model}, policies)
-		if len(policy) == 0 {
-			continue
-		}
-		if !policy[0].BenchmarkEligible {
-			blocked = append(blocked, model)
-		}
-	}
-	return blocked
-}
-
 // ListModelPolicies returns persisted and effective model lifecycle policy.
 func ListModelPolicies(store *db.Store, cfg *core.Config) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

@@ -78,7 +78,11 @@ func SanitizeModelOutput(content string, secret []byte, injection *InjectionDete
 		}
 	}
 
-	// Step 2: L4 injection scan.
+	// Step 2: Provider control-token cleanup. Some providers leak stop markers
+	// into content; those are transport artifacts, not model-authored prose.
+	content = StripProviderControlTokens(content)
+
+	// Step 3: L4 injection scan.
 	if injection != nil {
 		score := injection.ScanOutput(content)
 		if score.IsBlocked() {
@@ -87,6 +91,32 @@ func SanitizeModelOutput(content string, secret []byte, injection *InjectionDete
 	}
 
 	return content
+}
+
+// StripProviderControlTokens removes known provider stop markers when they
+// appear as trailing transport artifacts. It intentionally does not remove
+// arbitrary inline text, because inline control-looking content may be part of
+// the user's domain data.
+func StripProviderControlTokens(content string) string {
+	tokens := []string{
+		"<|eom|>",
+		"<|endoftext|>",
+		"<|im_end|>",
+		"</s>",
+	}
+	trimmed := strings.TrimSpace(content)
+	for {
+		changed := false
+		for _, token := range tokens {
+			if strings.HasSuffix(trimmed, token) {
+				trimmed = strings.TrimSpace(strings.TrimSuffix(trimmed, token))
+				changed = true
+			}
+		}
+		if !changed {
+			return trimmed
+		}
+	}
 }
 
 func computeHMAC(data string, secret []byte) string {

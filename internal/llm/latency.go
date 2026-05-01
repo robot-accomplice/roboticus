@@ -100,17 +100,61 @@ func (lt *LatencyTracker) MedianLatency(model string) int64 {
 	return buf.median()
 }
 
+// MedianLatencyForTarget resolves routed/provider-qualified aliases for a
+// model and returns the median across matching latency observations.
+func (lt *LatencyTracker) MedianLatencyForTarget(provider, model string) int64 {
+	keys := modelIdentityKeys(provider, model)
+	if len(keys) == 0 {
+		return 0
+	}
+	lt.mu.RLock()
+	defer lt.mu.RUnlock()
+
+	var vals []int64
+	seen := make(map[string]struct{}, len(keys))
+	for _, key := range keys {
+		canonical := canonicalModelKey(key)
+		if _, exists := seen[canonical]; exists {
+			continue
+		}
+		seen[canonical] = struct{}{}
+		buf, ok := lt.models[canonical]
+		if !ok {
+			continue
+		}
+		vals = append(vals, buf.values()...)
+	}
+	if len(vals) == 0 {
+		return 0
+	}
+	sort.Slice(vals, func(i, j int) bool { return vals[i] < vals[j] })
+	mid := len(vals) / 2
+	if len(vals)%2 == 0 {
+		return (vals[mid-1] + vals[mid]) / 2
+	}
+	return vals[mid]
+}
+
 // SpeedScore converts median latency to a 0-1 speed score.
 // fastMs=1.0 (instant), slowMs=0.0 (unacceptable). Linear interpolation.
 // Default thresholds: fast=500ms, slow=5000ms.
 func (lt *LatencyTracker) SpeedScore(model string, fastMs, slowMs int64) float64 {
+	return speedScoreFromMedian(lt.MedianLatency(model), fastMs, slowMs)
+}
+
+// SpeedScoreForTarget resolves routed/provider-qualified aliases before
+// converting latency evidence to a speed score.
+func (lt *LatencyTracker) SpeedScoreForTarget(provider, model string, fastMs, slowMs int64) float64 {
+	return speedScoreFromMedian(lt.MedianLatencyForTarget(provider, model), fastMs, slowMs)
+}
+
+func speedScoreFromMedian(median, fastMs, slowMs int64) float64 {
 	if fastMs <= 0 {
 		fastMs = 500
 	}
 	if slowMs <= 0 {
 		slowMs = 5000
 	}
-	median := lt.MedianLatency(model)
 	if median == 0 {
 		return 0.5 // no data — neutral
 	}
@@ -151,6 +195,33 @@ func (lt *LatencyTracker) ObservationCount(model string) int {
 	return buf.count
 }
 
+// ObservationCountForTarget resolves routed/provider-qualified aliases for a
+// model and sums matching latency observation counts.
+func (lt *LatencyTracker) ObservationCountForTarget(provider, model string) int {
+	keys := modelIdentityKeys(provider, model)
+	if len(keys) == 0 {
+		return 0
+	}
+	lt.mu.RLock()
+	defer lt.mu.RUnlock()
+
+	total := 0
+	seen := make(map[string]struct{}, len(keys))
+	for _, key := range keys {
+		canonical := canonicalModelKey(key)
+		if _, exists := seen[canonical]; exists {
+			continue
+		}
+		seen[canonical] = struct{}{}
+		buf, ok := lt.models[canonical]
+		if !ok {
+			continue
+		}
+		total += buf.count
+	}
+	return total
+}
+
 // SeedFromHistory warms the tracker from recent inference cost records in the DB.
 func (lt *LatencyTracker) SeedFromHistory(ctx context.Context, store *db.Store) {
 	if store == nil {
@@ -182,5 +253,34 @@ func (lt *LatencyTracker) SeedFromHistory(ctx context.Context, store *db.Store) 
 
 	if seeded > 0 {
 		log.Info().Int("seeded", seeded).Msg("latency tracker: warm-started from history")
+	}
+}
+
+// SeedFromExerciseResults warms the tracker from the latest valid benchmark
+// scorecard. Transport/API/model-unavailable failures are excluded by the
+// scorecard query and therefore do not become model speed priors.
+func (lt *LatencyTracker) SeedFromExerciseResults(ctx context.Context, store *db.Store) {
+	if store == nil {
+		return
+	}
+
+	scorecard := db.ExerciseScorecard(ctx, store)
+	seeded := 0
+	for _, entry := range scorecard {
+		if entry.AvgLatencyMs <= 0 {
+			continue
+		}
+		repeat := entry.Count
+		if repeat <= 0 {
+			repeat = 1
+		}
+		for i := 0; i < repeat; i++ {
+			lt.Record(entry.Model, entry.AvgLatencyMs)
+			seeded++
+		}
+	}
+
+	if seeded > 0 {
+		log.Info().Int("seeded", seeded).Msg("latency tracker: warm-started from exercise scorecard")
 	}
 }

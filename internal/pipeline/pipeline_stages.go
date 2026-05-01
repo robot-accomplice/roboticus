@@ -666,6 +666,18 @@ func (p *Pipeline) FinalizeStream(ctx context.Context, outcome *Outcome, assembl
 		})
 	}
 
+	p.annotateModelShiftNotice(ctx, outcome, session.ID, turnID)
+	if outcome.ModelShiftFrom != "" {
+		p.dashNotify("model_shift", map[string]any{
+			"session_id": session.ID,
+			"turn_id":    turnID,
+			"from":       outcome.ModelShiftFrom,
+			"to":         outcome.ModelShiftTo,
+			"degraded":   outcome.ModelShiftDegraded,
+			"warning":    outcome.ModelShiftWarning,
+		})
+	}
+
 	log.Debug().Str("session", session.ID).Int("content_len", len(assembledContent)).Msg("stream post-turn finalized")
 }
 

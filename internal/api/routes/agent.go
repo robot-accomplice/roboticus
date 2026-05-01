@@ -76,13 +76,22 @@ func AgentMessage(p pipeline.Runner, agentName string, bus ...EventPublisher) ht
 
 		// Publish to WebSocket event bus if available.
 		if len(bus) > 0 && bus[0] != nil {
-			bus[0].PublishEvent("agent.reply", map[string]any{
+			payload := map[string]any{
 				"session_id": outcome.SessionID,
 				"content":    outcome.Content,
 				"model":      outcome.Model,
 				"tokens_in":  outcome.TokensIn,
 				"tokens_out": outcome.TokensOut,
-			})
+			}
+			if outcome.ModelShiftFrom != "" {
+				payload["model_shift"] = map[string]any{
+					"from":     outcome.ModelShiftFrom,
+					"to":       outcome.ModelShiftTo,
+					"warning":  outcome.ModelShiftWarning,
+					"degraded": outcome.ModelShiftDegraded,
+				}
+			}
+			bus[0].PublishEvent("agent.reply", payload)
 		}
 
 		resp := agentMessageResponse{
@@ -96,6 +105,10 @@ func AgentMessage(p pipeline.Runner, agentName string, bus ...EventPublisher) ht
 			ReactTurns:         outcome.ReactTurns,
 			FromCache:          outcome.FromCache,
 			Cached:             outcome.FromCache,
+			ModelShiftFrom:     outcome.ModelShiftFrom,
+			ModelShiftTo:       outcome.ModelShiftTo,
+			ModelShiftWarning:  outcome.ModelShiftWarning,
+			ModelShiftDegraded: outcome.ModelShiftDegraded,
 			AssistantMessageID: outcome.MessageID,
 		}
 		writeJSON(w, http.StatusOK, resp)
@@ -174,6 +187,7 @@ func AgentMessageStream(p pipeline.Runner, llmSvc *llm.Service, agentName string
 
 		// Stream from LLM using the pipeline-prepared request.
 		chunks, errs := llmSvc.Stream(r.Context(), streamReq)
+		outcome.Model = streamReq.Model
 
 		var fullContent strings.Builder
 		for chunk := range chunks {
@@ -210,28 +224,5 @@ func AgentMessageStream(p pipeline.Runner, llmSvc *llm.Service, agentName string
 		if len(finalizer) > 0 && finalizer[0] != nil {
 			finalizer[0].FinalizeStream(r.Context(), outcome, fullContent.String())
 		}
-	}
-}
-
-// AgentStatus returns agent diagnostics matching the Rust response shape.
-func AgentStatus(llmSvc *llm.Service, cfg *core.Config) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		providers := llmSvc.Status()
-		primary := cfg.Models.Primary
-		if primary == "" {
-			primary = "auto"
-		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"state":                  "running",
-			"name":                   cfg.Agent.Name,
-			"agent_name":             cfg.Agent.Name,
-			"agent_id":               cfg.Agent.ID,
-			"primary_model":          primary,
-			"active_model":           primary,
-			"primary_provider_state": "closed",
-			"cache_entries":          0,
-			"cache_hit_rate_pct":     0.0,
-			"providers":              providers,
-		})
 	}
 }

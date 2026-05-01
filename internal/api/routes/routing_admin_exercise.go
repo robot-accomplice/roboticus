@@ -28,7 +28,6 @@ type baselineRunStartRequest struct {
 	ConfigFingerprint string   `json:"config_fingerprint,omitempty"`
 	GitRevision       string   `json:"git_revision,omitempty"`
 	Notes             string   `json:"notes,omitempty"`
-	Force             bool     `json:"force,omitempty"`
 }
 
 type baselineRunResultRequest struct {
@@ -76,13 +75,6 @@ func StartExerciseRun(store *db.Store, cfg *core.Config) http.HandlerFunc {
 		}
 		if req.Iterations < 1 {
 			req.Iterations = 1
-		}
-		if !req.Force {
-			blocked := benchmarkBlockedModels(req.Models, effectiveModelPolicies(r.Context(), store, cfg))
-			if len(blocked) > 0 {
-				writeError(w, http.StatusConflict, "benchmark blocked by model policy: "+strings.Join(blocked, ", "))
-				return
-			}
 		}
 		if err := db.InsertBaselineRun(r.Context(), store, db.BaselineRunRow{
 			RunID:             req.RunID,
@@ -205,7 +197,6 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 			IntentClass string `json:"intent_class,omitempty"`
 			PromptRow   string `json:"prompt_row,omitempty"`
 			WarmupMode  string `json:"warmup_mode,omitempty"`
-			Force       bool   `json:"force,omitempty"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON body")
@@ -249,13 +240,6 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 			}
 			if intentFilter != nil && rowIntent != *intentFilter {
 				writeError(w, http.StatusBadRequest, "prompt_row conflicts with intent_class")
-				return
-			}
-		}
-		if !req.Force {
-			blocked := benchmarkBlockedModels([]string{req.Model}, effectiveModelPolicies(r.Context(), store, cfg))
-			if len(blocked) > 0 {
-				writeError(w, http.StatusConflict, "benchmark blocked by model policy: "+strings.Join(blocked, ", "))
 				return
 			}
 		}

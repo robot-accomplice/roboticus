@@ -532,7 +532,7 @@ func TestRescoreExerciseResults_AppliesDefaultQualityFloor(t *testing.T) {
 	}
 }
 
-func TestStartExerciseRun_RejectsDisabledModelByPolicy(t *testing.T) {
+func TestStartExerciseRun_AllowsDisabledModelPolicyForMeasurement(t *testing.T) {
 	store := testutil.TempStore(t)
 	if err := db.UpsertModelPolicy(context.Background(), store, db.ModelPolicyRow{
 		Model:             "ollama/qwen2.5:32b",
@@ -549,8 +549,15 @@ func TestStartExerciseRun_RejectsDisabledModelByPolicy(t *testing.T) {
 	rec := httptest.NewRecorder()
 	start.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("status = %d, want 409", rec.Code)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	runs := db.ListBaselineRuns(context.Background(), store, 10)
+	if len(runs) != 1 {
+		t.Fatalf("baseline runs = %d, want 1", len(runs))
+	}
+	if runs[0].Models[0] != "ollama/qwen2.5:32b" {
+		t.Fatalf("run model = %#v, want disabled model measured", runs[0].Models)
 	}
 }
 

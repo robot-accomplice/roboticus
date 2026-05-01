@@ -96,6 +96,9 @@ This file follows the same C4 conventions used elsewhere in the repo:
 - benchmark aggregate quality must keep one explicit denominator contract:
   summary and scorecard views are not allowed to silently disagree about
   whether failures counted as zeroes or were excluded from an average
+- benchmark comparison aggregate quality measures all canonical intent slices:
+  missing intent evidence contributes `0` to the displayed overall quality,
+  while `EVID` separately reports how many slices are backed by exercise data
 - benchmark pass/fail has a default evaluable-quality floor of `0.50`; rows
   below that floor are quality-gate failures, but their measured quality still
   contributes to aggregate efficacy because they are model behavior evidence,
@@ -240,6 +243,10 @@ This file follows the same C4 conventions used elsewhere in the repo:
   fallback prose; exhausted guards return structured failure evidence, retry
   through scoped corrective guidance, or preserve authoritative observed
   evidence
+- provider stop markers such as trailing chat-template control tokens are
+  transport artifacts, not answer content. They must be stripped at the model
+  output normalization seam before output-contract guards evaluate exact
+  response-shape requirements
 - Agent Behavioral Contracts are an active v1.0.8 evaluation path for replacing
   ad hoc guardrail methodology with explicit precondition, invariant,
   governance, recovery, satisfaction, and drift evidence where that improves
@@ -643,6 +650,40 @@ This file follows the same C4 conventions used elsewhere in the repo:
   cron tool schema must advertise that create requires both a schedule and an
   executable task/payload; if either is unknown, the agent should ask for the
   missing input instead of issuing a doomed mutation call
+- cron mutation validation must share the same continuity boundary as focused
+  scheduling. It may reject invented payloads, but it must use bounded recent
+  operator context by size rather than a brittle last-few-prompt count that
+  loses explicit alias definitions after normal checkpoint turns
+- successful mutation finalization must include observed mutation details when
+  the operator asks for them. For cron creation this means the final response
+  must report the observed schedule and identifying job details instead of
+  collapsing successful tool output into generic completion prose
+- routing quality floors are execution gates, not presentation hints. When a
+  model has enough quality observations for the request class and falls below
+  `models.routing.accuracy_floor`, the router must exclude it from live
+  operator-facing selection if at least one eligible candidate remains above
+  the floor. Local-first preference cannot override that gate, and legacy
+  non-positive floor values inherit the current default floor rather than
+  silently disabling the gate. The default minimum observation count must be
+  low enough to act on one full standard intent slice
+- benchmark scorecards are routing evidence. Startup must seed model quality
+  and latency trackers from the latest valid exercise scorecard so live routing
+  can use benchmark findings immediately. Validity-only failures remain
+  diagnostic incidents and do not become efficacy or speed observations
+- exercised model evidence is an admission preference for user-facing routing.
+  If any candidate has current-intent evidence, unexercised candidates are
+  excluded. If any current-intent candidates have a complete-enough exercise
+  slice, thin one-off intent evidence is excluded. If no candidate has
+  current-intent evidence but some candidates have generic observations,
+  unexercised candidates are excluded. Explicit benchmark and operator-directed
+  model tests are the exploration path
+- routing latency budgets are also execution gates. When a model has enough
+  latency observations and its median inference duration exceeds
+  `per_provider_timeout_seconds * latency_budget_fraction`, the router must
+  exclude it from live operator-facing selection if another selectable
+  candidate remains within budget. This threshold is percentage-based so it
+  scales with model-call configuration rather than hardcoding one universal
+  wall-clock cutoff
 - verifier retry is not allowed to be a generic rewrite request when the
   verifier has already identified a concrete missing evidence seam. Findings
   like `source_artifact_unread` must become structured corrective guidance,
@@ -728,6 +769,25 @@ This file follows the same C4 conventions used elsewhere in the repo:
 - lifecycle policy is not allowed to stop at admission filters; `niche` and
   `under_scrutiny` models must be actively demoted on ordinary operator-facing
   light/standard turns unless the request shape actually matches the niche
+- `latency_nonviable` is stronger than a score penalty for ordinary
+  operator-facing light/standard turns. It excludes the model when another
+  viable candidate remains, because a user-facing route that predictably waits
+  minutes for a simple tool turn violates routing truth even if the model is
+  useful for background, benchmark, or explicitly latency-tolerant work
+- fallback-chain construction must deduplicate candidates and apply the same
+  request eligibility and operator-facing latency exclusions as primary
+  routing. A fallback path is part of the same turn from the user's
+  perspective, so it cannot bypass model lifecycle policy just because primary
+  selection already happened
+- `roboticus models list` must render local control-plane truth: all known
+  models with relative exercise scoring, evidence coverage, intent slices, and
+  model-attributable latency. It is not allowed to depend on dashboard/API
+  routes or collapse model truth into provider/model counts.
+- benchmark commands are measurement paths, not live-routing paths.
+  Live-routing lifecycle policy must not block benchmark execution for named,
+  broad, disabled, niche, benchmark-only, or otherwise demoted models.
+  Policy state may be reported as benchmark metadata, but it is not an
+  admission gate for measurement.
 - routing explanation is not allowed to stop at “winner” plus raw candidate
   set; the persisted routing artifact must distinguish hard exclusions,
   soft-demotion reasons, and missing capability evidence so the UI can say
@@ -1680,10 +1740,12 @@ weak proxies when structured turn artifacts already exist.
 
 ## 11. Supplementary Rule View — Model Policy And Routing Ownership
 
-This view captures the v1.0.7 routing rule: policy filters come before ranking.
-Model lifecycle state and role eligibility are architecture controls, not
-tuning hints. Policy is resolved centrally from configured defaults plus
-persisted operator overrides before any live or benchmark path can proceed.
+This view captures the v1.0.8 routing/benchmark split. Policy filters come
+before live-routing ranking, but benchmark execution is a measurement path and
+therefore does not use lifecycle policy as an admission gate. Model lifecycle
+state and role eligibility remain architecture controls for user-facing
+routing; benchmark output reports policy state as evidence while still
+measuring the requested model.
 
 ```mermaid
 flowchart LR
@@ -1693,8 +1755,8 @@ flowchart LR
     persisted["Persisted Policy Overrides\noperator-managed model state"]
     resolver["Central Policy Resolver\nnormalize model identity\nmerge defaults + overrides"]
     targets["Configured Model Targets"]
-    filter["Eligibility Filter\nstate + role"]
-    benchfilter["Benchmark Eligibility Filter"]
+    filter["Live Eligibility Filter\nstate + role"]
+    benchobserve["Benchmark Policy Observation\nstate + reasons only"]
     metascore["Metascore / Task-Fit Ranking"]
     selected["Selected Live Candidate"]
     manual["Manual / Benchmark Use"]
@@ -1705,20 +1767,20 @@ flowchart LR
     persisted --> resolver
     targets --> filter
     resolver --> filter
-    resolver --> benchfilter
+    resolver --> benchobserve
     filter --> metascore
     metascore --> selected
-    benchfilter --> manual
+    benchobserve --> manual
 
     note1["disabled / benchmark_only never enter live routing"]
     note2["orchestrator vs subagent eligibility is decided before ranking"]
     note3["ranking chooses among viable candidates; it does not override policy"]
-    note4["benchmark selection shares the same policy seam"]
+    note4["benchmarking reports policy state but does not block measurement"]
 
     filter -.-> note1
     filter -.-> note2
     metascore -.-> note3
-    benchfilter -.-> note4
+    benchobserve -.-> note4
 ```
 
 ## 12. Supplementary Rule View — Orchestrator / Subagent Control Hierarchy
@@ -2092,6 +2154,15 @@ model identity from the inference/routing metadata instead of deriving it from
 current settings after the fact. If a turn has a canonical `turn_id`, every
 diagnostic surface that reports that turn should be able to correlate quality,
 latency, context pressure, and model identity without manual database forensics.
+
+### User-Facing Model Switches
+
+Routing is allowed to switch models, but the switch is part of the operator's
+experience and must be disclosed as structured turn metadata. The pipeline owns
+the notice because it has the authoritative previous/current model evidence and
+routing scores. A model-authored explanation is not sufficient and must not be
+required. Degradation warnings require comparative routing evidence; absent
+evidence, the UI/API reports a neutral switch rather than guessing.
 
 ### Reflection Open-Issue Control
 

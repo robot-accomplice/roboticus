@@ -98,6 +98,9 @@ func (c *Config) Validate() error {
 	if r.AccuracyFloor < 0 || r.AccuracyFloor > 1 {
 		return fmt.Errorf("%w: models.routing.accuracy_floor must be [0,1]", ErrConfig)
 	}
+	if r.LatencyBudgetFraction < 0 {
+		return fmt.Errorf("%w: models.routing.latency_budget_fraction must be >= 0", ErrConfig)
+	}
 	if r.CanaryFraction < 0 || r.CanaryFraction > 1 {
 		return fmt.Errorf("%w: models.routing.canary_fraction must be [0,1]", ErrConfig)
 	}

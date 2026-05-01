@@ -17,17 +17,26 @@ const (
 	TierFrontier                  // most capable, highest cost
 )
 
+const (
+	defaultAccuracyFloor         = 0.5
+	defaultRoutingEvidenceMinObs = 5
+	defaultLatencyBudgetFraction = 1.0
+)
+
 // Router selects the best model for a given request based on complexity
 // heuristics. When MetascoreSelector is set, it overrides the heuristic
 // path with a runtime-feedback-driven selection.
 type Router struct {
-	modelsMu      sync.RWMutex
-	models        []RouteTarget
-	costAware     bool
-	localFirst    bool
-	roundRobin    bool
-	toolAllowlist []string
-	toolBlocklist []string
+	modelsMu        sync.RWMutex
+	models          []RouteTarget
+	costAware       bool
+	localFirst      bool
+	roundRobin      bool
+	accuracyFloor   float64
+	accuracyMinObs  int
+	latencyBudgetMs int64
+	toolAllowlist   []string
+	toolBlocklist   []string
 
 	// roundRobinIdx is atomically incremented for round-robin selection.
 	roundRobinIdx uint64
@@ -71,19 +80,57 @@ type RouteTarget struct {
 
 // RouterConfig controls routing behavior.
 type RouterConfig struct {
-	CostAware  bool
-	LocalFirst bool
-	RoundRobin bool
+	CostAware             bool
+	LocalFirst            bool
+	RoundRobin            bool
+	AccuracyFloor         float64
+	AccuracyMinObs        int
+	PerProviderTimeoutSec int
+	LatencyBudgetFraction float64
 }
 
 // NewRouter creates a model router with the given targets.
 func NewRouter(targets []RouteTarget, cfg RouterConfig) *Router {
-	return &Router{
-		models:     targets,
-		costAware:  cfg.CostAware,
-		localFirst: cfg.LocalFirst,
-		roundRobin: cfg.RoundRobin,
+	minObs := cfg.AccuracyMinObs
+	if minObs < 0 {
+		minObs = 0
 	}
+	return &Router{
+		models:          targets,
+		costAware:       cfg.CostAware,
+		localFirst:      cfg.LocalFirst,
+		roundRobin:      cfg.RoundRobin,
+		accuracyFloor:   effectiveAccuracyFloor(cfg.AccuracyFloor),
+		accuracyMinObs:  minObs,
+		latencyBudgetMs: effectiveLatencyBudgetMs(cfg.PerProviderTimeoutSec, cfg.LatencyBudgetFraction),
+	}
+}
+
+func effectiveAccuracyFloor(v float64) float64 {
+	if v <= 0 {
+		return defaultAccuracyFloor
+	}
+	return clamp01(v)
+}
+
+func clamp01(v float64) float64 {
+	if v < 0 {
+		return 0
+	}
+	if v > 1 {
+		return 1
+	}
+	return v
+}
+
+func effectiveLatencyBudgetMs(timeoutSec int, fraction float64) int64 {
+	if timeoutSec <= 0 {
+		return 0
+	}
+	if fraction <= 0 {
+		fraction = defaultLatencyBudgetFraction
+	}
+	return int64(float64(timeoutSec*1000) * fraction)
 }
 
 // SetToolSupportPolicy installs the allow/block lists used to exclude models
@@ -175,19 +222,124 @@ func (r *Router) EnableMetascoreRouting(quality *QualityTracker, latency *Latenc
 				applyIntentEvidence(&profiles[i], intentClass, r.intentQuality)
 			}
 		}
-		profiles = filterProfilesForCapabilityEvidence(profiles, req)
+		profiles = filterProfilesForCapabilityEvidence(profiles, req, r.accuracyMinObs)
+		profiles = filterProfilesForAccuracyFloor(profiles, r.accuracyFloor, r.accuracyMinObs)
+		profiles = filterProfilesForLatencyBudget(profiles, r.latencyBudgetMs, r.accuracyMinObs)
+		profiles = filterProfilesForInteractiveLatencyViability(profiles, req)
 		w := r.GetRoutingWeights()
 		return selectByMetascoreForRequest(profiles, w, breakers, req)
 	}
 }
 
-func filterProfilesForCapabilityEvidence(profiles []ModelProfile, req *Request) []ModelProfile {
-	if len(profiles) == 0 || req == nil || len(req.Tools) == 0 {
+func filterProfilesForAccuracyFloor(profiles []ModelProfile, floor float64, minObs int) []ModelProfile {
+	if len(profiles) == 0 || floor <= 0 {
 		return profiles
+	}
+	filtered := make([]ModelProfile, 0, len(profiles))
+	for _, profile := range profiles {
+		if profile.Availability <= 0 {
+			continue
+		}
+		if profileHasEnoughQualityEvidence(profile, minObs) && profile.Quality < floor {
+			continue
+		}
+		filtered = append(filtered, profile)
+	}
+	if len(filtered) == 0 {
+		return profiles
+	}
+	return filtered
+}
+
+func profileHasEnoughQualityEvidence(profile ModelProfile, minObs int) bool {
+	if minObs <= 0 {
+		minObs = defaultRoutingEvidenceMinObs
+	}
+	if profile.IntentObservationCount >= minObs || profile.GlobalObservationCount >= minObs {
+		return true
+	}
+	return profile.IntentObservationCount >= defaultRoutingEvidenceMinObs
+}
+
+func filterProfilesForLatencyBudget(profiles []ModelProfile, budgetMs int64, minObs int) []ModelProfile {
+	if len(profiles) == 0 || budgetMs <= 0 {
+		return profiles
+	}
+	filtered := make([]ModelProfile, 0, len(profiles))
+	for _, profile := range profiles {
+		if profile.Availability <= 0 {
+			continue
+		}
+		if profile.LatencyObservationCount >= minObs && profile.MedianLatencyMS > budgetMs {
+			continue
+		}
+		filtered = append(filtered, profile)
+	}
+	if len(filtered) == 0 {
+		return profiles
+	}
+	return filtered
+}
+
+func filterProfilesForInteractiveLatencyViability(profiles []ModelProfile, req *Request) []ModelProfile {
+	if len(profiles) == 0 || req == nil {
+		return profiles
+	}
+	if normalizeAgentRole(req.AgentRole) != "orchestrator" {
+		return profiles
+	}
+	switch requestTurnWeightOrStandard(req) {
+	case "light", "standard":
+	default:
+		return profiles
+	}
+
+	filtered := make([]ModelProfile, 0, len(profiles))
+	for _, profile := range profiles {
+		if profile.Availability <= 0 {
+			continue
+		}
+		if modelHasReasonCode(profile, "latency_nonviable") {
+			continue
+		}
+		filtered = append(filtered, profile)
+	}
+	if len(filtered) == 0 {
+		return profiles
+	}
+	return filtered
+}
+
+func requestTurnWeightOrStandard(req *Request) string {
+	if req == nil || strings.TrimSpace(req.TurnWeight) == "" {
+		return "standard"
+	}
+	return strings.ToLower(strings.TrimSpace(req.TurnWeight))
+}
+
+func filterProfilesForCapabilityEvidence(profiles []ModelProfile, req *Request, minObs int) []ModelProfile {
+	if len(profiles) == 0 || req == nil {
+		return profiles
+	}
+	intentObserved := make([]ModelProfile, 0, len(profiles))
+	intentSufficient := make([]ModelProfile, 0, len(profiles))
+	for _, profile := range profiles {
+		if profile.CapabilityEvidence == "observed_for_intent" {
+			intentObserved = append(intentObserved, profile)
+			if profileHasEnoughIntentEvidence(profile, minObs) {
+				intentSufficient = append(intentSufficient, profile)
+			}
+		}
+	}
+	if len(intentSufficient) > 0 {
+		return intentSufficient
+	}
+	if len(intentObserved) > 0 {
+		return intentObserved
 	}
 	observed := make([]ModelProfile, 0, len(profiles))
 	for _, profile := range profiles {
-		if profile.CapabilityEvidence == "observed_for_intent" {
+		if profile.CapabilityEvidence != "unexercised" {
 			observed = append(observed, profile)
 		}
 	}
@@ -195,6 +347,16 @@ func filterProfilesForCapabilityEvidence(profiles []ModelProfile, req *Request) 
 		return observed
 	}
 	return profiles
+}
+
+func profileHasEnoughIntentEvidence(profile ModelProfile, minObs int) bool {
+	if minObs <= 0 {
+		minObs = defaultRoutingEvidenceMinObs
+	}
+	if profile.IntentObservationCount >= minObs {
+		return true
+	}
+	return profile.IntentObservationCount >= defaultRoutingEvidenceMinObs
 }
 
 // SetIntentQualityTracker installs the per-intent quality tracker used by

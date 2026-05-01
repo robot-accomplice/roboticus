@@ -231,6 +231,60 @@ func TestIntentQualityTracker_SeedFromExerciseResults_ResolvesLocalAliasKeys(t *
 	}
 }
 
+func TestIntentQualityTracker_SeedFromExerciseScorecardExcludesValidityOnlyFailures(t *testing.T) {
+	store := tempStore(t)
+	ctx := context.Background()
+
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO exercise_results (id, run_id, model, intent_class, complexity, prompt, content, quality, latency_ms, passed, result_class, error_msg, created_at)
+		 VALUES
+		   ('exercise-valid', 'run-valid', 'ollama/qwen32b-tq', 'TOOL_USE', 'simple', 'prompt', 'content', 0.82, 900, 1, 'clean_pass', NULL, datetime('now', '-1 minute')),
+		   ('exercise-invalid', 'run-invalid', 'ollama/qwen32b-tq', 'TOOL_USE', 'simple', 'prompt', '', 0.00, 12, 0, 'transport_error', 'API error: internal error', datetime('now'))`,
+	); err != nil {
+		t.Fatalf("insert exercise results: %v", err)
+	}
+
+	iq := NewIntentQualityTracker(50)
+	iq.SeedFromExerciseResults(ctx, store)
+
+	if got := iq.ObservationCountForIntentTarget("ollama", "qwen32b-tq", "TOOL_USE"); got != 1 {
+		t.Fatalf("observations = %d, want 1 valid scorecard row", got)
+	}
+	if quality := iq.EstimatedQualityForIntentTarget("ollama", "qwen32b-tq", "TOOL_USE"); quality < 0.81 || quality > 0.83 {
+		t.Fatalf("quality = %f, want valid row quality", quality)
+	}
+}
+
+func TestLatencyTracker_SeedFromExerciseScorecard(t *testing.T) {
+	store := tempStore(t)
+	ctx := context.Background()
+
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO exercise_results (id, run_id, model, intent_class, complexity, prompt, content, quality, latency_ms, phase_timings_json, passed, result_class, error_msg, created_at)
+		 VALUES
+		   ('exercise-latency-1', 'run-latency', 'ollama/phi4-mini:latest', 'CONVERSATION', 'simple', 'prompt', 'content', 0.62, 300000, '{"model_inference_ms":240000}', 1, 'clean_pass', NULL, datetime('now')),
+		   ('exercise-latency-invalid', 'run-invalid', 'ollama/phi4-mini:latest', 'CONVERSATION', 'simple', 'prompt', '', 0.00, 12, '{"model_inference_ms":12}', 0, 'transport_error', 'API error: internal error', datetime('now', '+1 second'))`,
+	); err != nil {
+		t.Fatalf("insert exercise results: %v", err)
+	}
+
+	lt := NewLatencyTracker(50)
+	lt.SeedFromExerciseResults(ctx, store)
+
+	if got := lt.ObservationCount("ollama/phi4-mini:latest"); got != 1 {
+		t.Fatalf("latency observations = %d, want 1 valid scorecard row", got)
+	}
+	if median := lt.MedianLatency("ollama/phi4-mini:latest"); median != 240000 {
+		t.Fatalf("median latency = %d, want model-attributable scorecard latency", median)
+	}
+	if got := lt.ObservationCountForTarget("ollama", "phi4-mini:latest"); got != 1 {
+		t.Fatalf("target latency observations = %d, want provider-qualified scorecard row", got)
+	}
+	if median := lt.MedianLatencyForTarget("ollama", "phi4-mini:latest"); median != 240000 {
+		t.Fatalf("target median latency = %d, want provider-qualified scorecard latency", median)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Service.Complete full pipeline with store (covers recordCost async path)
 // ---------------------------------------------------------------------------

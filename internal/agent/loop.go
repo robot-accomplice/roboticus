@@ -1434,21 +1434,34 @@ func validateMutationToolContract(toolName, args string, session *Session) (stri
 	if task == "" {
 		return "", false
 	}
-	if mutationPayloadGroundedInUserContext(task, recentUserContext(session, 4)) {
+	if mutationPayloadGroundedInUserContext(task, recentUserContextByBudget(session, 12, 4000)) {
 		return "", false
 	}
 	return "error: cron create requires a concrete task/payload grounded in the current request or recent session context; ask the operator what task should run before scheduling", true
 }
 
-func recentUserContext(session *Session, limit int) string {
-	if session == nil || limit <= 0 {
+func recentUserContextByBudget(session *Session, limitMessages, maxChars int) string {
+	if session == nil || limitMessages <= 0 || maxChars <= 0 {
 		return ""
 	}
 	msgs := session.Messages()
-	parts := make([]string, 0, limit)
-	for i := len(msgs) - 1; i >= 0 && len(parts) < limit; i-- {
+	parts := make([]string, 0, limitMessages)
+	used := 0
+	for i := len(msgs) - 1; i >= 0 && len(parts) < limitMessages; i-- {
 		if msgs[i].Role == "user" {
-			parts = append(parts, msgs[i].Content)
+			content := strings.TrimSpace(msgs[i].Content)
+			if content == "" {
+				continue
+			}
+			if used+len(content) > maxChars {
+				remaining := maxChars - used
+				if remaining <= 0 {
+					break
+				}
+				content = content[:remaining]
+			}
+			parts = append(parts, content)
+			used += len(content)
 		}
 	}
 	return strings.Join(parts, "\n")

@@ -93,9 +93,42 @@ func TestTaskDeferralGuard_SchedulingPromptAllowsCronEvidence(t *testing.T) {
 			{ToolName: "cron", Output: `Created cron job "quiet ticker" (id=job-1, schedule=*/5 * * * *, delivery=session/default)`},
 		},
 	}
-	result := g.CheckWithContext("Created the quiet ticker cron job with schedule */5 * * * *.", ctx)
+	result := g.CheckWithContext("Created the quiet ticker cron job with id job-1 and schedule */5 * * * *.", ctx)
 	if !result.Passed {
 		t.Fatalf("cron tool evidence should satisfy scheduling contract, got reason %q", result.Reason)
+	}
+}
+
+func TestTaskDeferralGuard_SchedulingPromptRejectsGenericCompletionWithoutObservedDetails(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{
+		UserPrompt:        "schedule a cron job named quiet ticker every 5 minutes with the plain task payload record tick and tell me exactly what was scheduled",
+		SelectedToolNames: []string{"cron"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "cron", Output: `Created cron job "quiet ticker" (id=job-1, schedule=*/5 * * * *, delivery=session/default)`},
+		},
+	}
+	result := g.CheckWithContext("The task is complete. The requested cron job was successfully created.", ctx)
+	if result.Passed {
+		t.Fatal("generic completion should be rejected when observed cron schedule/id details are omitted")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry for omitted cron details, got %#v", result)
+	}
+}
+
+func TestTaskDeferralGuard_SchedulingPromptAllowsObservedDetails(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{
+		UserPrompt:        "schedule a cron job named quiet ticker every 5 minutes with the plain task payload record tick and tell me exactly what was scheduled",
+		SelectedToolNames: []string{"cron"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "cron", Output: `Created cron job "quiet ticker" (id=job-1, schedule=*/5 * * * *, delivery=session/default)`},
+		},
+	}
+	result := g.CheckWithContext(`Created cron job "quiet ticker" with id job-1 and schedule */5 * * * *.`, ctx)
+	if !result.Passed {
+		t.Fatalf("observed cron details should satisfy scheduling contract, got reason %q", result.Reason)
 	}
 }
 

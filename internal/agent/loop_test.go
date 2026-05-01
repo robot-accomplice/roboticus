@@ -1752,6 +1752,24 @@ func TestValidateMutationToolContract_AllowsGroundedCronPayload(t *testing.T) {
 	}
 }
 
+func TestValidateMutationToolContract_AllowsAliasPayloadAfterCheckpointTurns(t *testing.T) {
+	sess := session.New("sess-cron-contract-alias", "agent", "Agent")
+	sess.AddUserMessage("For the rest of this session, 'quiet ticker' means a cron job every 5 minutes with the plain task payload record tick.")
+	sess.AddAssistantMessage("Understood: quiet ticker uses task payload record tick.", nil)
+	sess.AddUserMessage("Briefly acknowledge cron checkpoint one.")
+	sess.AddAssistantMessage("Acknowledged.", nil)
+	sess.AddUserMessage("Briefly acknowledge cron checkpoint two.")
+	sess.AddAssistantMessage("Acknowledged.", nil)
+	sess.AddUserMessage("Briefly acknowledge cron checkpoint three.")
+	sess.AddAssistantMessage("Acknowledged.", nil)
+	sess.AddUserMessage("Create the quiet ticker now and tell me exactly what was scheduled.")
+
+	output, blocked := validateMutationToolContract("cron", `{"action":"create","name":"quiet ticker","schedule":"*/5 * * * *","task":"record tick"}`, sess)
+	if blocked {
+		t.Fatalf("expected alias-grounded cron payload to pass, got %q", output)
+	}
+}
+
 func TestTurnProfileCountsReadOnlyEvidenceAsProgress_FocusedSourceCode(t *testing.T) {
 	if !turnProfileCountsReadOnlyEvidenceAsProgress("focused_source_code") {
 		t.Fatal("focused source code profile should count bounded read-only evidence as progress")

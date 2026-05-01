@@ -5,21 +5,23 @@ import "strings"
 // ModelProfile aggregates runtime signals about a model's fitness for routing.
 // All 6 dimensions correspond to the spider graph axes in the dashboard.
 type ModelProfile struct {
-	Model                  string    `json:"model"`
-	Provider               string    `json:"provider"`
-	Tier                   ModelTier `json:"tier"`
-	IsLocal                bool      `json:"is_local"`
-	State                  string    `json:"state,omitempty"`
-	ReasonCodes            []string  `json:"reason_codes,omitempty"`
-	GlobalObservationCount int       `json:"global_observation_count,omitempty"`
-	IntentObservationCount int       `json:"intent_observation_count,omitempty"`
-	CapabilityEvidence     string    `json:"capability_evidence,omitempty"`
-	Quality                float64   `json:"quality"`      // 0-1, from QualityTracker (= Efficacy axis)
-	Availability           float64   `json:"availability"` // 0-1, from circuit breaker state
-	Cost                   float64   `json:"cost"`         // 0-1 normalized cost (lower = cheaper)
-	Locality               float64   `json:"locality"`     // 1.0 = local, 0.0 = cloud
-	Confidence             float64   `json:"confidence"`   // observation-count penalty
-	Speed                  float64   `json:"speed"`        // 0-1, from LatencyTracker
+	Model                   string    `json:"model"`
+	Provider                string    `json:"provider"`
+	Tier                    ModelTier `json:"tier"`
+	IsLocal                 bool      `json:"is_local"`
+	State                   string    `json:"state,omitempty"`
+	ReasonCodes             []string  `json:"reason_codes,omitempty"`
+	GlobalObservationCount  int       `json:"global_observation_count,omitempty"`
+	IntentObservationCount  int       `json:"intent_observation_count,omitempty"`
+	LatencyObservationCount int       `json:"latency_observation_count,omitempty"`
+	MedianLatencyMS         int64     `json:"median_latency_ms,omitempty"`
+	CapabilityEvidence      string    `json:"capability_evidence,omitempty"`
+	Quality                 float64   `json:"quality"`      // 0-1, from QualityTracker (= Efficacy axis)
+	Availability            float64   `json:"availability"` // 0-1, from circuit breaker state
+	Cost                    float64   `json:"cost"`         // 0-1 normalized cost (lower = cheaper)
+	Locality                float64   `json:"locality"`     // 1.0 = local, 0.0 = cloud
+	Confidence              float64   `json:"confidence"`   // observation-count penalty
+	Speed                   float64   `json:"speed"`        // 0-1, from LatencyTracker
 }
 
 // RoutingWeights holds the 6 user-configurable axis weights for metascore.
@@ -134,7 +136,9 @@ func BuildModelProfiles(
 
 		// Speed: from latency tracker (6th spider graph axis).
 		if latency != nil {
-			p.Speed = latency.SpeedScore(t.Model, 500, 5000)
+			p.Speed = latency.SpeedScoreForTarget(t.Provider, t.Model, 500, 5000)
+			p.MedianLatencyMS = latency.MedianLatencyForTarget(t.Provider, t.Model)
+			p.LatencyObservationCount = latency.ObservationCountForTarget(t.Provider, t.Model)
 		} else {
 			p.Speed = 0.5
 		}

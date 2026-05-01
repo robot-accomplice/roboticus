@@ -267,6 +267,14 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 		Primary:   cfg.Models.Primary,
 		Fallbacks: cfg.Models.Fallback,
 		Policies:  llm.EffectiveModelPolicies(context.Background(), store, cfg.Models.Policy),
+		Router: llm.RouterConfig{
+			CostAware:             cfg.Models.Routing.CostAware,
+			LocalFirst:            cfg.Models.Routing.LocalFirst,
+			AccuracyFloor:         cfg.Models.Routing.AccuracyFloor,
+			AccuracyMinObs:        cfg.Models.Routing.AccuracyMinObs,
+			PerProviderTimeoutSec: cfg.Models.Routing.PerProviderTimeoutSecs,
+			LatencyBudgetFraction: cfg.Models.Routing.LatencyBudgetFraction,
+		},
 		RoleEligibility: func() map[string]llm.RoleEligibility {
 			out := make(map[string]llm.RoleEligibility, len(cfg.Models.RoleEligibility))
 			for model, eligibility := range cfg.Models.RoleEligibility {
