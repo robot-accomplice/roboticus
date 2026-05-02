@@ -508,6 +508,33 @@ func TestFormatExerciseFailureDetail_ProviderTimeoutShowsBudget(t *testing.T) {
 	}
 }
 
+func TestFormatExerciseModelPlanLineShowsBaseTimeout(t *testing.T) {
+	cfg := testModelsConfig("ollama/phi4-reasoning:14b", nil)
+	cfg.Providers["ollama"] = core.ProviderConfig{IsLocal: true}
+	line := formatExerciseModelPlanLine(&cfg, exerciseModelPlan{
+		Model:         "ollama/phi4-reasoning:14b",
+		PromptFilters: []string{"EXECUTION:C0", "MEMORY_RECALL:C0"},
+	})
+	if !strings.Contains(line, "local") {
+		t.Fatalf("plan line = %q, want local provider label", line)
+	}
+	if !strings.Contains(line, "2 row(s)") {
+		t.Fatalf("plan line = %q, want row count", line)
+	}
+	if !strings.Contains(line, "base timeout 5m0s") {
+		t.Fatalf("plan line = %q, want resolved local base timeout", line)
+	}
+}
+
+func TestFormatExerciseTimeoutScaleExplainsWarmupAndComplexity(t *testing.T) {
+	got := formatExerciseTimeoutScale()
+	for _, want := range []string{"C0/C1 = base", "C2 = 1.5", "C3 = 2", "C4 = 2.5", "cold warm-up = 2", "warm-transition = base"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("timeout scale = %q, want %q", got, want)
+		}
+	}
+}
+
 func TestFormatExerciseFailureDetail_CreditExhaustionPreservesProviderDetail(t *testing.T) {
 	got := formatExerciseFailureDetail(llm.PromptOutcome{
 		OutcomeClass: llm.ExerciseOutcomeCreditExhausted,

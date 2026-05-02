@@ -562,11 +562,7 @@ scored latency averages. Cloud models skip warm-up.`,
 		totalScoredCalls := totalPromptRows * iterations
 		fmt.Printf("\n  Exercising %d model(s):\n", len(models))
 		for _, plan := range plans {
-			label := "local"
-			if !llm.ExerciseModelIsLocal(exerciseCfg, plan.Model) {
-				label = "cloud"
-			}
-			fmt.Printf("    %-40s  %s  (%d row(s))\n", plan.Model, label, len(plan.PromptFilters))
+			fmt.Println(formatExerciseModelPlanLine(exerciseCfg, plan))
 		}
 		if intentFilter != nil {
 			fmt.Printf("  Intent filter: %s\n", intentLabel)
@@ -578,6 +574,7 @@ scored latency averages. Cloud models skip warm-up.`,
 			fmt.Printf("  Warm-up mode: %s\n", warmupMode)
 		}
 		fmt.Printf("  %d prompt row(s) × %d iteration(s) = %d scored call(s) total.\n", totalPromptRows, iterations, totalScoredCalls)
+		fmt.Printf("  %s\n", formatExerciseTimeoutScale())
 		if flush && len(args) == 0 {
 			fmt.Printf("  Quality scores will be FLUSHED before exercising (--flush).\n")
 		}
@@ -675,6 +672,18 @@ scored latency averages. Cloud models skip warm-up.`,
 type exerciseModelPlan struct {
 	Model         string
 	PromptFilters []string
+}
+
+func formatExerciseModelPlanLine(cfg *core.Config, plan exerciseModelPlan) string {
+	label := "local"
+	if !llm.ExerciseModelIsLocal(cfg, plan.Model) {
+		label = "cloud"
+	}
+	return fmt.Sprintf("    %-40s  %s  (%d row(s), base timeout %s)", plan.Model, label, len(plan.PromptFilters), llm.ExerciseModelTimeout(cfg, plan.Model))
+}
+
+func formatExerciseTimeoutScale() string {
+	return "Timeout scale: C0/C1 = base, C2 = 1.5× base, C3 = 2× base, C4 = 2.5× base; cold warm-up = 2× base, warm-transition = base."
 }
 
 // resolveExerciseModelList is retained for tests and legacy call sites that
