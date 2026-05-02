@@ -414,8 +414,10 @@ older architecture docs had left too generic:
   reachability, model availability, model runner state, elapsed budget, or HTTP
   status/body class, the row must classify that evidence as provider timeout,
   provider unreachable, model unavailable, invalid request, provider/server
-  error, or runner failure rather than collapsing everything into a generic
-  transport label.
+  error, runner failure, or provider-selection failure rather than collapsing
+  everything into a generic transport label. In an explicit single-model
+  benchmark, `no providers available` means the measured target was excluded or
+  ineligible before a provider call; it is not transport evidence.
 - **Provider-unreachable requires explicit reachability evidence.** A cloud
   provider that is merely managed/unprobed is not unreachable just because a
   boolean field defaults false. HTTP 400/request-contract failures, including

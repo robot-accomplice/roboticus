@@ -521,6 +521,19 @@ func TestFormatExerciseFailureDetail_CreditExhaustionPreservesProviderDetail(t *
 	}
 }
 
+func TestFormatExerciseFailureDetail_ProviderSelectionExplainsEligibility(t *testing.T) {
+	got := formatExerciseFailureDetail(llm.PromptOutcome{
+		OutcomeClass: llm.ExerciseOutcomeProviderSelection,
+		Err:          errors.New("llm error: inference failed: llm error: thinking failed: llm error: no providers available"),
+	})
+	if !strings.Contains(got, "no eligible measured target") {
+		t.Fatalf("provider selection detail = %q, want eligibility explanation", got)
+	}
+	if strings.Contains(got, "llm error") || strings.Contains(got, "transport") {
+		t.Fatalf("provider selection detail leaked misleading raw text: %q", got)
+	}
+}
+
 func TestPrintModelComparisonRows_ExplainsIntentClasses(t *testing.T) {
 	cases := map[string]string{
 		"EXECUTION":     "direct task completion",

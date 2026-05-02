@@ -914,6 +914,14 @@ func formatExerciseFailureDetail(o llm.PromptOutcome) string {
 			return formatExercisePreview(o.Err.Error(), 160)
 		}
 		return "provider quota or credit exhausted"
+	case llm.ExerciseOutcomeProviderSelection:
+		if summary := strings.TrimSpace(formatModelStateSummary(o.ModelStateEnd)); summary != "" {
+			return "no eligible measured target before provider call" + summary
+		}
+		if o.Err != nil && strings.Contains(strings.ToLower(o.Err.Error()), "circuit breaker") {
+			return formatExercisePreview(o.Err.Error(), 120)
+		}
+		return "no eligible measured target before provider call; check model policy, breaker state, or provider configuration"
 	case llm.ExerciseOutcomeInvalidRequest,
 		llm.ExerciseOutcomeProviderServerError,
 		llm.ExerciseOutcomeModelUnavailable,

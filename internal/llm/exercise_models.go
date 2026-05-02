@@ -46,6 +46,7 @@ const (
 	ExerciseOutcomeInvalidRequest      ExerciseOutcomeClass = "invalid_request"
 	ExerciseOutcomeCreditExhausted     ExerciseOutcomeClass = "provider_credit_exhausted"
 	ExerciseOutcomeProviderServerError ExerciseOutcomeClass = "provider_server_error"
+	ExerciseOutcomeProviderSelection   ExerciseOutcomeClass = "provider_selection_failure"
 	ExerciseOutcomeRunnerFailure       ExerciseOutcomeClass = "runner_failure"
 	ExerciseOutcomeTransportError      ExerciseOutcomeClass = "transport_error"
 	ExerciseOutcomeValidityAmbiguous   ExerciseOutcomeClass = "validity_ambiguous"
@@ -516,6 +517,13 @@ func classifyExerciseFailure(err error, latencyMs int64, promptTimeout time.Dura
 	if promptTimeout > 0 && latencyMs > 0 && latencyMs >= promptTimeout.Milliseconds()-500 {
 		return ExerciseOutcomeProviderTimeout
 	}
+	if strings.Contains(msg, "no providers available") ||
+		strings.Contains(msg, "no provider available") ||
+		strings.Contains(msg, "no eligible provider") ||
+		strings.Contains(msg, "no eligible model") ||
+		strings.Contains(msg, "circuit breaker open") {
+		return ExerciseOutcomeProviderSelection
+	}
 	if strings.Contains(msg, "400") ||
 		strings.Contains(msg, "422") ||
 		strings.Contains(msg, "bad request") ||
@@ -566,6 +574,7 @@ func exerciseOutcomeCountsAsEfficacyEvidence(class ExerciseOutcomeClass) bool {
 		ExerciseOutcomeInvalidRequest,
 		ExerciseOutcomeCreditExhausted,
 		ExerciseOutcomeProviderServerError,
+		ExerciseOutcomeProviderSelection,
 		ExerciseOutcomeRunnerFailure,
 		ExerciseOutcomeValidityAmbiguous:
 		return false

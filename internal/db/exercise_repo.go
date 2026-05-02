@@ -299,7 +299,7 @@ func ExerciseScorecard(ctx context.Context, store *Store) []ExerciseScorecardEnt
 		            ) AS rn
 		     FROM exercise_results
 		     WHERE NOT (
-		       COALESCE(result_class, '') IN ('transport_error', 'provider_timeout', 'provider_unreachable', 'model_unavailable', 'invalid_request', 'provider_server_error', 'runner_failure', 'validity_ambiguous')
+		       COALESCE(result_class, '') IN ('transport_error', 'provider_timeout', 'provider_unreachable', 'model_unavailable', 'invalid_request', 'provider_server_error', 'provider_selection_failure', 'runner_failure', 'validity_ambiguous')
 		       OR (COALESCE(result_class, '') = '' AND TRIM(COALESCE(error_msg, '')) <> '')
 		       OR (
 		         COALESCE(result_class, '') = ''
@@ -325,7 +325,7 @@ func ExerciseScorecard(ctx context.Context, store *Store) []ExerciseScorecardEnt
 		        AND e.intent_class = lr.intent_class
 		        AND e.run_id = lr.run_id
 		 WHERE NOT (
-		   COALESCE(e.result_class, '') IN ('transport_error', 'provider_timeout', 'provider_unreachable', 'model_unavailable', 'invalid_request', 'provider_server_error', 'runner_failure', 'validity_ambiguous')
+		   COALESCE(e.result_class, '') IN ('transport_error', 'provider_timeout', 'provider_unreachable', 'model_unavailable', 'invalid_request', 'provider_server_error', 'provider_selection_failure', 'runner_failure', 'validity_ambiguous')
 		   OR (COALESCE(e.result_class, '') = '' AND TRIM(COALESCE(e.error_msg, '')) <> '')
 		   OR (
 		     COALESCE(e.result_class, '') = ''

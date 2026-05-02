@@ -144,6 +144,7 @@ func ExerciseResultClassCountsAsEfficacy(class string) bool {
 		string(llm.ExerciseOutcomeModelUnavailable),
 		string(llm.ExerciseOutcomeInvalidRequest),
 		string(llm.ExerciseOutcomeProviderServerError),
+		string(llm.ExerciseOutcomeProviderSelection),
 		string(llm.ExerciseOutcomeRunnerFailure),
 		string(llm.ExerciseOutcomeValidityAmbiguous):
 		return false
@@ -186,6 +187,12 @@ func classifyLegacyExerciseError(errorMsg string) string {
 		strings.Contains(msg, "no tokens left") ||
 		strings.Contains(msg, "account_suspended"):
 		return string(llm.ExerciseOutcomeCreditExhausted)
+	case strings.Contains(msg, "no providers available") ||
+		strings.Contains(msg, "no provider available") ||
+		strings.Contains(msg, "no eligible provider") ||
+		strings.Contains(msg, "no eligible model") ||
+		strings.Contains(msg, "circuit breaker open"):
+		return string(llm.ExerciseOutcomeProviderSelection)
 	case strings.Contains(msg, "400") ||
 		strings.Contains(msg, "422") ||
 		strings.Contains(msg, "bad request") ||
