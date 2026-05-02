@@ -310,7 +310,8 @@ func (e *artifactWritingRetryExecutor) RunLoop(_ context.Context, sess *Session)
 	case 1:
 		return "The dossier has been written to your Obsidian vault.", 1, nil
 	case 2:
-		proof := agenttools.NewArtifactProof("obsidian_note", "Jonathan Machen - Public Dossier.md", "# Dossier", false)
+		proof := agenttools.NewArtifactProof("obsidian_note", "Jonathan Machen - Public Dossier.md", "# Dossier", false).
+			WithResolvedPath("/Users/jmachen/Desktop/My Vault/Jonathan Machen - Public Dossier.md")
 		sess.AddToolResultWithMetadata("call-write", "obsidian_write", proof.Output(), proof.Metadata(), false)
 		return "The dossier has been written to your Obsidian vault at Jonathan Machen - Public Dossier.md.", 1, nil
 	default:
@@ -341,6 +342,13 @@ func TestGuardRetryDetailed_ArtifactWriteProofSatisfiesTaskDeferralRetry(t *test
 	}
 	if result.FinalGuardResult.RetryRequested {
 		t.Fatalf("final guard result still requested retry: %+v", result.FinalGuardResult)
+	}
+	ctx := (&Pipeline{}).buildGuardContext(sess)
+	if len(ctx.ToolResults) != 1 || ctx.ToolResults[0].ArtifactProof == nil {
+		t.Fatalf("tool results = %+v, want artifact proof", ctx.ToolResults)
+	}
+	if got := ctx.ToolResults[0].ArtifactProof.ResolvedPath; got != "/Users/jmachen/Desktop/My Vault/Jonathan Machen - Public Dossier.md" {
+		t.Fatalf("resolved artifact path = %q", got)
 	}
 	if executor.calls != 2 {
 		t.Fatalf("executor calls = %d, want 2", executor.calls)

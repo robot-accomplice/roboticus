@@ -143,7 +143,7 @@ func (t *WriteFileTool) Execute(_ context.Context, params string, tctx *Context)
 		return nil, fmt.Errorf("failed to write file: %w", err)
 	}
 
-	proof := NewArtifactProof("workspace_file", args.Path, args.Content, args.Append)
+	proof := NewArtifactProof("workspace_file", args.Path, args.Content, args.Append).WithResolvedPath(resolved)
 	return &Result{
 		Output:   proof.Output(),
 		Metadata: proof.Metadata(),
@@ -223,7 +223,7 @@ func (t *ObsidianWriteTool) Execute(_ context.Context, params string, tctx *Cont
 		return nil, fmt.Errorf("failed to write note: %w", err)
 	}
 
-	proof := NewArtifactProof("obsidian_note", relPath, args.Content, args.Append)
+	proof := NewArtifactProof("obsidian_note", relPath, args.Content, args.Append).WithResolvedPath(resolved)
 	return &Result{
 		Output:   proof.Output(),
 		Metadata: proof.Metadata(),

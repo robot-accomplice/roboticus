@@ -608,6 +608,10 @@ This file follows the same C4 conventions used elsewhere in the repo:
 - write-tool metadata must describe the real confinement contract: relative
   paths resolve under the workspace, absolute paths are allowed when they fall
   under an allowlisted destination
+- artifact-write proof must carry both the logical path requested by the model
+  and, when known, the resolved absolute filesystem path that was actually
+  written; follow-up answers, guards, RCA, and UI surfaces must use that proof
+  instead of guessing from workspace defaults
 - focused tool profiles are only as good as the central semantics table they
   consume; first-class inspection tools like `search_files` are not allowed to
   fall out of bounded policy because they were left semantically unclassified

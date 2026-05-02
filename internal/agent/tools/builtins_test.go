@@ -328,6 +328,17 @@ func TestWriteFileTool_Execute(t *testing.T) {
 	if proof.Path != "out.txt" || proof.ArtifactKind != "workspace_file" {
 		t.Fatalf("proof = %+v", proof)
 	}
+	wantResolved, err := filepath.EvalSymlinks(filepath.Join(ws, "out.txt"))
+	if err != nil {
+		t.Fatalf("eval written path: %v", err)
+	}
+	gotResolved, err := filepath.EvalSymlinks(proof.ResolvedPath)
+	if err != nil {
+		t.Fatalf("eval proof path: %v", err)
+	}
+	if gotResolved != wantResolved {
+		t.Fatalf("resolved path = %q, want %q", gotResolved, wantResolved)
+	}
 	if !proof.ExactContentIncluded || proof.Content != "data" {
 		t.Fatalf("proof exact content = %+v", proof)
 	}
@@ -411,6 +422,17 @@ func TestObsidianWriteTool_Execute(t *testing.T) {
 	}
 	if proof.Path != "Projects/Daily Note.md" || proof.ArtifactKind != "obsidian_note" {
 		t.Fatalf("proof = %+v", proof)
+	}
+	wantResolved, err := filepath.EvalSymlinks(filepath.Join(vault, "Projects", "Daily Note.md"))
+	if err != nil {
+		t.Fatalf("eval written note path: %v", err)
+	}
+	gotResolved, err := filepath.EvalSymlinks(proof.ResolvedPath)
+	if err != nil {
+		t.Fatalf("eval proof path: %v", err)
+	}
+	if gotResolved != wantResolved {
+		t.Fatalf("resolved path = %q, want %q", gotResolved, wantResolved)
 	}
 	if !proof.ExactContentIncluded || proof.Content != "# Notes" {
 		t.Fatalf("proof exact content = %+v", proof)

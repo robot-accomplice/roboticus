@@ -307,6 +307,16 @@ func VerifyResponse(content string, ctx VerificationContext) VerificationResult 
 		})
 	}
 
+	if verificationRequiresPublicDossierArtifact(ctx.UserPrompt) {
+		if paths := placeholderHeavyArtifactPaths(ctx.ArtifactProofs); len(paths) > 0 {
+			result.Passed = false
+			result.Issues = append(result.Issues, VerificationIssue{
+				Code:   "artifact_placeholder_content",
+				Detail: "the written public-information artifact still contains placeholder scaffolding instead of researched facts: " + strings.Join(paths, ", "),
+			})
+		}
+	}
+
 	if artifactClaims.HasUnsupported() {
 		result.Passed = false
 		result.Issues = append(result.Issues, VerificationIssue{
@@ -996,6 +1006,41 @@ func verificationLooksOperationalStatus(response string) bool {
 	)
 }
 
+func verificationRequiresPublicDossierArtifact(prompt string) bool {
+	lower := strings.ToLower(prompt)
+	if !containsAny(lower, "publicly available", "publically available", "public information", "public info", "public sources") {
+		return false
+	}
+	return containsAny(lower, "dossier", "profile", "report", "wiki", "write", "create", "produce")
+}
+
+func placeholderHeavyArtifactPaths(proofs []agenttools.ArtifactProof) []string {
+	var paths []string
+	for _, proof := range proofs {
+		content := proof.Content
+		if strings.TrimSpace(content) == "" {
+			content = proof.ContentPreview
+		}
+		if !artifactContentHasPlaceholderScaffolding(content) {
+			continue
+		}
+		path := proof.ResolvedPath
+		if strings.TrimSpace(path) == "" {
+			path = proof.Path
+		}
+		paths = append(paths, path)
+	}
+	return paths
+}
+
+func artifactContentHasPlaceholderScaffolding(content string) bool {
+	lower := strings.ToLower(content)
+	return containsAny(lower,
+		"[your ", "[current ", "[list ", "[any ", "[hobbies", "[your degree", "[your university",
+		"(if publicly available)", "(if applicable)", "placeholder", "fill in based on your knowledge",
+	)
+}
+
 func (vr VerificationResult) RetryMessage() string {
 	if vr.Passed || len(vr.Issues) == 0 {
 		return ""
@@ -1021,6 +1066,10 @@ func (vr VerificationResult) RetryMessage() string {
 			return "Your previous response failed verification: " + strings.Join(parts, "; ") +
 				". Revise the answer so it matches the available evidence, covers each requested part, and " + strings.Join(requirements, "; ") + "."
 		}
+	}
+	if vr.HasIssue("artifact_placeholder_content") {
+		return "Your previous response failed verification: " + strings.Join(parts, "; ") +
+			". Continue the research or clearly report the blocking evidence; do not finalize a public-information artifact that still contains placeholders."
 	}
 	return "Your previous response failed verification: " + strings.Join(parts, "; ") +
 		". Revise the answer so it matches the available evidence, covers each requested part, and acknowledges uncertainty where needed."
