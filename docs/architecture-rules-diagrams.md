@@ -860,6 +860,10 @@ This file follows the same C4 conventions used elsewhere in the repo:
   consult fallback chains, fan out, or skip the target because live routing
   would have excluded it. Provider failures remain attached to the measured
   target as validity/RCA evidence.
+- benchmark pipeline turns must use a benchmark connector label. Reusing
+  standard API-stage behavior is allowed where the stage contract is identical,
+  but emitting `channel=api` for CLI exercise/warm-up is false telemetry and
+  makes RCA confuse direct measurement with external API traffic.
 - benchmark request-shape repair may retry the same measured provider/model
   only when provider evidence proves the rejected part is an optional envelope,
   such as structured tools on a model that does not support tools. This is not

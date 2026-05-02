@@ -106,12 +106,12 @@ func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string) 
 		defer cancel()
 		callCtx = core.WithModelCallTimeout(callCtx, timeout)
 		start := time.Now()
-		outcome, err := pipeline.RunPipeline(callCtx, p, pipeline.PresetAPI(), pipeline.Input{
+		outcome, err := pipeline.RunPipeline(callCtx, p, pipeline.PresetBenchmark(), pipeline.Input{
 			Content:       content,
 			TurnID:        turnID,
 			AgentID:       "default",
 			AgentName:     agentName,
-			Platform:      "api",
+			Platform:      "benchmark",
 			ModelOverride: model,
 			NoCache:       true,
 			NoEscalate:    true,

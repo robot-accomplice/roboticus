@@ -522,6 +522,12 @@ older architecture docs had left too generic:
   all-provider fanout, and policy substitution are forbidden; failures must
   stay attached to the measured target or become explicit routing/configuration
   errors.
+- **Benchmark direct measurement is its own connector identity.** The CLI
+  benchmark path may reuse standard pipeline stages, but it is not an external
+  HTTP API request and must not be labeled as one in logs, traces, diagnostics,
+  cost attribution, or cache keys. In-process exercise and warm-up turns use a
+  dedicated `benchmark` channel label so RCA can distinguish direct local
+  measurement from dashboard/API traffic.
 - **Benchmark direct measurement is independent of live breaker state.** Circuit
   breakers are live routing health controls, not benchmark eligibility truth.
   A no-escalate/direct-measurement request must call the named provider/model
