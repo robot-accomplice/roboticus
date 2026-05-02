@@ -51,7 +51,11 @@ func (c *Client) marshalOpenAICompatibleWithMessages(req *Request, msgs []map[st
 		payload["temperature"] = *req.Temperature
 	}
 	if len(req.Tools) > 0 {
-		payload["tools"] = req.Tools
+		tools, err := normalizeOpenAICompatibleToolDefs(req.Tools)
+		if err != nil {
+			return nil, core.WrapError(core.ErrLLM, "provider tool schema normalization failed", err)
+		}
+		payload["tools"] = tools
 		payload["tool_choice"] = "auto"
 	}
 	if len(req.Stop) > 0 {
@@ -427,7 +431,11 @@ func (c *Client) marshalOpenAIResponses(req *Request) ([]byte, error) {
 		payload["temperature"] = *req.Temperature
 	}
 	if len(req.Tools) > 0 {
-		payload["tools"] = req.Tools
+		tools, err := normalizeOpenAICompatibleToolDefs(req.Tools)
+		if err != nil {
+			return nil, core.WrapError(core.ErrLLM, "provider tool schema normalization failed", err)
+		}
+		payload["tools"] = tools
 		payload["tool_choice"] = "auto"
 	}
 	if req.Stream {

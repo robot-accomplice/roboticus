@@ -32,6 +32,98 @@ func TestMarshalOpenAI(t *testing.T) {
 	}
 }
 
+func TestMarshalOpenAI_NormalizesTopLevelToolSchemaComposition(t *testing.T) {
+	c := &Client{provider: &Provider{Format: FormatOpenAI}}
+	req := &Request{
+		Model:    "gpt-4",
+		Messages: []Message{{Role: "user", Content: "schedule this"}},
+		Tools: []ToolDef{{
+			Type: "function",
+			Function: ToolFuncDef{
+				Name:        "cron",
+				Description: "Manage scheduled cron jobs",
+				Parameters: json.RawMessage(`{
+					"type": "object",
+					"properties": {
+						"action": {"type": "string", "enum": ["create", "list", "delete"]},
+						"task": {"type": "string"}
+					},
+					"required": ["action"],
+					"allOf": [{"if": {"properties": {"action": {"const": "create"}}}, "then": {"required": ["task"]}}],
+					"anyOf": [],
+					"oneOf": [],
+					"not": {},
+					"enum": []
+				}`),
+			},
+		}},
+	}
+
+	data, err := c.marshalRequest(req)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	params := openAIToolParametersFromPayload(t, data)
+
+	for _, keyword := range []string{"allOf", "anyOf", "oneOf", "not", "enum"} {
+		if _, ok := params[keyword]; ok {
+			t.Fatalf("top-level %s should be removed from OpenAI-compatible tool schema: %#v", keyword, params)
+		}
+	}
+	if params["type"] != "object" {
+		t.Fatalf("type = %v, want object", params["type"])
+	}
+	action := params["properties"].(map[string]any)["action"].(map[string]any)
+	if _, ok := action["enum"]; !ok {
+		t.Fatalf("property-level enum should be preserved: %#v", action)
+	}
+}
+
+func TestMarshalOpenAIResponses_NormalizesTopLevelToolSchemaComposition(t *testing.T) {
+	c := &Client{provider: &Provider{Format: FormatOpenAIResponses}}
+	req := &Request{
+		Model:    "gpt-4.1",
+		Messages: []Message{{Role: "user", Content: "schedule this"}},
+		Tools: []ToolDef{{
+			Type: "function",
+			Function: ToolFuncDef{
+				Name:        "cron",
+				Description: "Manage scheduled cron jobs",
+				Parameters:  json.RawMessage(`{"type":"object","properties":{"action":{"type":"string","enum":["create","list"]}},"required":["action"],"allOf":[]}`),
+			},
+		}},
+	}
+
+	data, err := c.marshalRequest(req)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	params := openAIToolParametersFromPayload(t, data)
+	if _, ok := params["allOf"]; ok {
+		t.Fatalf("top-level allOf should be removed from OpenAI Responses tool schema: %#v", params)
+	}
+	if params["type"] != "object" {
+		t.Fatalf("type = %v, want object", params["type"])
+	}
+}
+
+func openAIToolParametersFromPayload(t *testing.T, data []byte) map[string]any {
+	t.Helper()
+
+	var raw map[string]any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatalf("unmarshal payload: %v", err)
+	}
+	tools, ok := raw["tools"].([]any)
+	if !ok || len(tools) == 0 {
+		t.Fatalf("tools missing from payload: %#v", raw)
+	}
+	firstTool := tools[0].(map[string]any)
+	fn := firstTool["function"].(map[string]any)
+	params := fn["parameters"].(map[string]any)
+	return params
+}
+
 func TestMarshalAnthropic(t *testing.T) {
 	c := &Client{provider: &Provider{Format: FormatAnthropic}}
 	req := &Request{
