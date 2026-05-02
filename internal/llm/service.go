@@ -531,6 +531,19 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 
 		start := time.Now()
 		resp, rawResponse, err := client.completePrepared(ctx, prepared, inferReq.ModelCallTimeout)
+		if err != nil && req.NoEscalate && len(inferReq.Tools) > 0 && requestRejectedUnsupportedTools(err, rawResponse) {
+			log.Info().Str("provider", pm.provider).Str("model", pm.model).Int("tools", len(inferReq.Tools)).Msg("provider rejected structured tools during direct measurement; retrying same target without tools")
+			retryReq := inferReq
+			retryReq.Tools = nil
+			retryPrepared, prepErr := client.prepareRequest(&retryReq, false)
+			if prepErr != nil {
+				err = prepErr
+				rawResponse = nil
+			} else {
+				resp, rawResponse, err = client.completePrepared(ctx, retryPrepared, retryReq.ModelCallTimeout)
+				inferReq = retryReq
+			}
+		}
 		latencyMs := time.Since(start).Milliseconds()
 		if err != nil {
 			attemptEndResources := hostresources.Sample(ctx)
@@ -671,6 +684,10 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 	}
 
 	if lastErr != nil {
+		if req != nil && req.NoEscalate {
+			log.Error().Err(lastErr).Msg("measured LLM provider failed")
+			return nil, lastErr
+		}
 		log.Error().Err(lastErr).Msg("all LLM providers failed")
 		return nil, core.WrapError(core.ErrLLM, "all providers failed", lastErr)
 	}
@@ -1375,6 +1392,28 @@ func modelSupportsTools(model string, allowlist, blocklist []string) bool {
 	}
 
 	return true
+}
+
+func requestRejectedUnsupportedTools(err error, rawResponse []byte) bool {
+	msg := strings.ToLower(strings.TrimSpace(errStringWithRaw(err, rawResponse)))
+	if msg == "" {
+		return false
+	}
+	return strings.Contains(msg, "support tools") ||
+		strings.Contains(msg, "tools are not supported") ||
+		strings.Contains(msg, "does not support tools") ||
+		strings.Contains(msg, "tool use is not supported")
+}
+
+func errStringWithRaw(err error, rawResponse []byte) string {
+	var parts []string
+	if err != nil {
+		parts = append(parts, err.Error())
+	}
+	if len(rawResponse) > 0 {
+		parts = append(parts, string(rawResponse))
+	}
+	return strings.Join(parts, " ")
 }
 
 // Status returns the health of all providers (for /api/health).

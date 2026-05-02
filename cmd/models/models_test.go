@@ -534,6 +534,22 @@ func TestFormatExerciseFailureDetail_ProviderSelectionExplainsEligibility(t *tes
 	}
 }
 
+func TestFormatExerciseFailureDetail_InvalidRequestShowsProviderRejection(t *testing.T) {
+	got := formatExerciseFailureDetail(llm.PromptOutcome{
+		OutcomeClass: llm.ExerciseOutcomeInvalidRequest,
+		Err:          errors.New(`llm error: inference failed: llm error: thinking failed: llm error: all providers failed: llm error: provider ollama returned 400: {"error":{"message":"invalid template: tools are not supported by this model","type":"invalid_request_error"}}`),
+	})
+	if !strings.Contains(got, "provider ollama returned 400") {
+		t.Fatalf("invalid request detail = %q, want provider status", got)
+	}
+	if !strings.Contains(got, "invalid template") {
+		t.Fatalf("invalid request detail = %q, want provider body", got)
+	}
+	if strings.Contains(got, "all providers failed") || strings.Contains(got, "thinking failed") {
+		t.Fatalf("invalid request detail leaked wrapper chain: %q", got)
+	}
+}
+
 func TestPrintModelComparisonRows_ExplainsIntentClasses(t *testing.T) {
 	cases := map[string]string{
 		"EXECUTION":     "direct task completion",

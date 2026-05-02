@@ -32,6 +32,36 @@ func (m *recordingHTTP) Do(r *http.Request) (*http.Response, error) {
 	}, nil
 }
 
+type sequenceHTTP struct {
+	statusCodes []int
+	bodies      []string
+	requests    []*http.Request
+	requestBody []string
+}
+
+func (m *sequenceHTTP) Do(r *http.Request) (*http.Response, error) {
+	if r.Body != nil {
+		body, _ := io.ReadAll(r.Body)
+		m.requestBody = append(m.requestBody, string(body))
+		r.Body = io.NopCloser(strings.NewReader(string(body)))
+	}
+	m.requests = append(m.requests, r.Clone(r.Context()))
+	idx := len(m.requests) - 1
+	statusCode := http.StatusOK
+	if idx < len(m.statusCodes) {
+		statusCode = m.statusCodes[idx]
+	}
+	body := "{}"
+	if idx < len(m.bodies) {
+		body = m.bodies[idx]
+	}
+	return &http.Response{
+		StatusCode: statusCode,
+		Body:       io.NopCloser(strings.NewReader(body)),
+		Header:     make(http.Header),
+	}, nil
+}
+
 func TestService_Complete_CreditTrippedBreakerReturnsCreditError(t *testing.T) {
 	client, _ := NewClientWithHTTP(&Provider{
 		Name: "moonshot", URL: "http://moonshot", Format: FormatOpenAI,
@@ -210,6 +240,12 @@ func TestService_Complete_NoEscalateExplicitModelDoesNotFallback(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected explicit measured model failure without fallback")
 	}
+	if strings.Contains(err.Error(), "all providers failed") {
+		t.Fatalf("direct measured failure should preserve provider error, got %v", err)
+	}
+	if !strings.Contains(err.Error(), "provider deepseek returned 400") {
+		t.Fatalf("direct measured failure = %v, want provider rejection detail", err)
+	}
 	if len(deepSeekHTTP.requests) != 1 {
 		t.Fatalf("deepseek requests = %d, want 1", len(deepSeekHTTP.requests))
 	}
@@ -252,6 +288,48 @@ func TestService_Complete_NoEscalateToolIncompatibleModelStripsToolsAndStillCall
 	}
 	if strings.Contains(ollamaHTTP.bodies[0], `"tools"`) {
 		t.Fatalf("no-escalate tool-incompatible request still included tools: %s", ollamaHTTP.bodies[0])
+	}
+}
+
+func TestService_Complete_NoEscalateRetriesSameTargetWithoutToolsAfterProviderRejection(t *testing.T) {
+	ollamaHTTP := &sequenceHTTP{
+		statusCodes: []int{400, 200},
+		bodies: []string{
+			`{"error":{"message":"registry.ollama.ai/library/phi4-reasoning:14b does not support tools","type":"invalid_request_error"}}`,
+			`{"id":"ok","model":"phi4-reasoning:14b","choices":[{"message":{"content":"measured without tools"},"finish_reason":"stop"}],"usage":{}}`,
+		},
+	}
+	ollamaClient, _ := NewClientWithHTTP(&Provider{
+		Name: "ollama", URL: "http://ollama", Format: FormatOpenAI,
+	}, ollamaHTTP)
+	svc, _ := NewService(ServiceConfig{
+		Primary: "ollama/phi4-reasoning:14b",
+	}, nil)
+	svc.providers["ollama"] = ollamaClient
+
+	resp, err := svc.Complete(context.Background(), &Request{
+		Model:      "ollama/phi4-reasoning:14b",
+		Messages:   []Message{{Role: "user", Content: "test"}},
+		Tools:      []ToolDef{{Type: "function", Function: ToolFuncDef{Name: "list_tools"}}},
+		NoEscalate: true,
+	})
+	if err != nil {
+		t.Fatalf("Complete() err = %v, want same-target retry success", err)
+	}
+	if resp.Content != "measured without tools" {
+		t.Fatalf("response = %q, want same-target retry response", resp.Content)
+	}
+	if len(ollamaHTTP.requests) != 2 {
+		t.Fatalf("ollama requests = %d, want initial request plus same-target retry", len(ollamaHTTP.requests))
+	}
+	if len(ollamaHTTP.requestBody) != 2 {
+		t.Fatalf("captured request bodies = %d, want 2", len(ollamaHTTP.requestBody))
+	}
+	if !strings.Contains(ollamaHTTP.requestBody[0], `"tools"`) {
+		t.Fatalf("initial measured request did not include tools: %s", ollamaHTTP.requestBody[0])
+	}
+	if strings.Contains(ollamaHTTP.requestBody[1], `"tools"`) {
+		t.Fatalf("same-target retry still included tools: %s", ollamaHTTP.requestBody[1])
 	}
 }
 

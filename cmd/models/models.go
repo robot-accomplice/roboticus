@@ -928,13 +928,44 @@ func formatExerciseFailureDetail(o llm.PromptOutcome) string {
 		llm.ExerciseOutcomeRunnerFailure,
 		llm.ExerciseOutcomeTransportError:
 		if o.Err != nil {
-			return formatExercisePreview(o.Err.Error(), 120)
+			return formatExercisePreview(compactBenchmarkError(o.Err.Error()), 260)
 		}
 	}
 	if o.Err != nil {
-		return formatExercisePreview(o.Err.Error(), 80)
+		return formatExercisePreview(compactBenchmarkError(o.Err.Error()), 120)
 	}
 	return ""
+}
+
+func compactBenchmarkError(raw string) string {
+	msg := strings.TrimSpace(raw)
+	if msg == "" {
+		return ""
+	}
+	prefixes := []string{
+		"llm error: inference failed: ",
+		"llm error: thinking failed: ",
+		"llm error: reflection failed: ",
+		"llm error: all providers failed: ",
+		"llm error: ",
+	}
+	for {
+		changed := false
+		for _, prefix := range prefixes {
+			if strings.HasPrefix(msg, prefix) {
+				msg = strings.TrimSpace(strings.TrimPrefix(msg, prefix))
+				changed = true
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+	lower := strings.ToLower(msg)
+	if idx := strings.Index(lower, "provider "); idx >= 0 {
+		return strings.TrimSpace(msg[idx:])
+	}
+	return msg
 }
 
 func formatDurationMs(ms int64) string {

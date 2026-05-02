@@ -826,6 +826,11 @@ This file follows the same C4 conventions used elsewhere in the repo:
   consult fallback chains, fan out, or skip the target because live routing
   would have excluded it. Provider failures remain attached to the measured
   target as validity/RCA evidence.
+- benchmark request-shape repair may retry the same measured provider/model
+  only when provider evidence proves the rejected part is an optional envelope,
+  such as structured tools on a model that does not support tools. This is not
+  routing and must not substitute another model; it preserves direct
+  measurement while removing framework-introduced request corruption.
 - live routing and benchmark measurement must not rely on hardcoded model-name
   capability lists. Tool compatibility, provider quirks, deprecation state, and
   model fitness are configuration/provider-pack metadata or measured evidence.
