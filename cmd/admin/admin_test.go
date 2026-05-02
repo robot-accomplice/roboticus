@@ -3,7 +3,6 @@ package admin
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,29 +14,30 @@ import (
 	"github.com/spf13/viper"
 )
 
-func TestAdminStatsCmd_PartialFailure(t *testing.T) {
+func TestAdminStatsCmd_DoesNotUseStatsAPILoopback(t *testing.T) {
 	callCount := 0
 	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		callCount++
-		// Let the second endpoint fail with a non-JSON response on a closed connection.
-		if r.URL.Path == "/api/stats/cache" {
-			w.WriteHeader(http.StatusInternalServerError)
-			_, _ = w.Write([]byte(`{"error":"cache unavailable"}`))
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": "ok"})
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":"unexpected api call"}`))
 	}))
 	defer cleanup()
 
-	// admin stats should not return an error even if one endpoint fails;
-	// it prints a warning and continues.
-	err := adminStatsCmd.RunE(adminStatsCmd, nil)
-	if err != nil {
-		t.Fatalf("admin stats with partial failure: %v", err)
-	}
-	if callCount < 3 {
-		t.Errorf("expected at least 3 API calls, got %d", callCount)
+	withMetricsStore(t, func(store *db.Store) {
+		if _, err := store.ExecContext(context.Background(), `
+INSERT INTO inference_costs (id, model, provider, tokens_in, tokens_out, cost, cached, latency_ms)
+VALUES ('c1', 'deepseek-v4-flash', 'deepseek', 100, 25, 0.01, 0, 1200)`); err != nil {
+			t.Fatalf("seed inference_costs: %v", err)
+		}
+	})
+
+	_ = captureAdminStdout(t, func() {
+		if err := adminStatsCmd.RunE(adminStatsCmd, nil); err != nil {
+			t.Fatalf("admin stats local readers: %v", err)
+		}
+	})
+	if callCount != 0 {
+		t.Fatalf("admin stats must not call stats API loopback; got %d call(s)", callCount)
 	}
 }
 
@@ -90,6 +90,40 @@ func TestMetricsDBBackedCmds_DoNotUseStatsAPILoopback(t *testing.T) {
 	}
 	if !strings.Contains(src, `APIGet("/api/stats/capacity"`) {
 		t.Fatalf("capacity should remain an explicit live daemon/API path until daemon-control seam exists")
+	}
+}
+
+func TestAdminStatsCmd_LocalStore(t *testing.T) {
+	withMetricsStore(t, func(store *db.Store) {
+		if _, err := store.ExecContext(context.Background(), `
+INSERT INTO semantic_cache (id, prompt_hash, response, model)
+VALUES ('sc1', 'h1', 'cached response', 'deepseek-v4-flash')`); err != nil {
+			t.Fatalf("seed semantic_cache: %v", err)
+		}
+		if _, err := store.ExecContext(context.Background(), `
+INSERT INTO inference_costs (id, model, provider, tokens_in, tokens_out, cost, cached, latency_ms, quality_score)
+VALUES ('c1', 'deepseek-v4-flash', 'deepseek', 100, 25, 0.01, 1, 1200, 0.9)`); err != nil {
+			t.Fatalf("seed inference_costs: %v", err)
+		}
+	})
+
+	out := captureAdminStdout(t, func() {
+		if err := adminStatsCmd.RunE(adminStatsCmd, nil); err != nil {
+			t.Fatalf("admin stats local store: %v", err)
+		}
+	})
+	for _, want := range []string{
+		"--- Costs ---",
+		"--- Cache ---",
+		"--- Efficiency ---",
+		`"model": "deepseek-v4-flash"`,
+		`"cached_entries": 1`,
+		`"requests": 1`,
+		`"most_expensive_model": "deepseek/deepseek-v4-flash"`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("admin stats output missing %q:\n%s", want, out)
+		}
 	}
 }
 
@@ -160,15 +194,18 @@ func withAdminModelsConfig(t *testing.T) {
 	oldPrimary := viper.GetString("models.primary")
 	oldFallbacks := viper.GetStringSlice("models.fallbacks")
 	oldProvidersFile := viper.GetString("providers_file")
+	oldDB := viper.GetString("database.path")
 	oldPort := viper.GetInt("server.port")
 	viper.Set("models.primary", "deepseek/deepseek-v4-flash")
 	viper.Set("models.fallbacks", []string{"ollama/gemma4"})
 	viper.Set("providers_file", filepath.Join(t.TempDir(), "providers.toml"))
+	viper.Set("database.path", filepath.Join(t.TempDir(), "state.db"))
 	viper.Set("server.port", 18789)
 	t.Cleanup(func() {
 		viper.Set("models.primary", oldPrimary)
 		viper.Set("models.fallbacks", oldFallbacks)
 		viper.Set("providers_file", oldProvidersFile)
+		viper.Set("database.path", oldDB)
 		viper.Set("server.port", oldPort)
 	})
 }

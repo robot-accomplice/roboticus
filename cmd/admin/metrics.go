@@ -24,7 +24,7 @@ var metricsCostsCmd = &cobra.Command{
 	Use:   "costs",
 	Short: "Show LLM usage costs",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := readLocalCosts(cmd.Context(), 500)
+		data, err := readLocalCosts(adminCommandContext(cmd), 500)
 		if err != nil {
 			return err
 		}
@@ -37,7 +37,7 @@ var metricsCacheCmd = &cobra.Command{
 	Use:   "cache",
 	Short: "Show cache hit/miss statistics",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := readLocalCacheStats(cmd.Context())
+		data, err := readLocalCacheStats(adminCommandContext(cmd))
 		if err != nil {
 			return err
 		}
@@ -63,7 +63,7 @@ var metricsTransactionsCmd = &cobra.Command{
 	Use:   "transactions",
 	Short: "Show transaction metrics",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := readLocalTransactions(cmd.Context(), 50)
+		data, err := readLocalTransactions(adminCommandContext(cmd), 50)
 		if err != nil {
 			return err
 		}
@@ -97,6 +97,15 @@ func readLocalTransactions(ctx context.Context, limit int) (map[string]any, erro
 	}
 	defer closeStore()
 	return statsstate.ReadTransactions(ctx, store, limit)
+}
+
+func readLocalEfficiency(ctx context.Context, period string) (map[string]any, error) {
+	store, closeStore, err := openStatsStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	return statsstate.ReadEfficiency(ctx, store, period)
 }
 
 func openStatsStore() (*db.Store, func(), error) {

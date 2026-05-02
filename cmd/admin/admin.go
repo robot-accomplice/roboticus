@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strings"
@@ -115,21 +116,35 @@ var adminStatsCmd = &cobra.Command{
 	Use:   "stats",
 	Short: "Show cost, cache, and efficiency stats",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		for _, endpoint := range []struct{ name, path string }{
-			{"Costs", "/api/stats/costs"},
-			{"Cache", "/api/stats/cache"},
-			{"Efficiency", "/api/stats/efficiency"},
+		ctx := adminCommandContext(cmd)
+		for _, section := range []struct {
+			name string
+			read func() (map[string]any, error)
+		}{
+			{"Costs", func() (map[string]any, error) { return readLocalCosts(ctx, 500) }},
+			{"Cache", func() (map[string]any, error) { return readLocalCacheStats(ctx) }},
+			{"Efficiency", func() (map[string]any, error) { return readLocalEfficiency(ctx, "24h") }},
 		} {
-			data, err := cmdutil.APIGet(endpoint.path)
+			data, err := section.read()
 			if err != nil {
-				fmt.Printf("%s: error (%v)\n", endpoint.name, err)
+				fmt.Printf("%s: error (%v)\n", section.name, err)
 				continue
 			}
-			fmt.Printf("--- %s ---\n", endpoint.name)
+			fmt.Printf("--- %s ---\n", section.name)
 			cmdutil.PrintJSON(data)
 		}
 		return nil
 	},
+}
+
+func adminCommandContext(cmd *cobra.Command) context.Context {
+	if cmd == nil {
+		return context.Background()
+	}
+	if ctx := cmd.Context(); ctx != nil {
+		return ctx
+	}
+	return context.Background()
 }
 
 func init() {

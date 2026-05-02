@@ -181,6 +181,11 @@ older architecture docs had left too generic:
   CLI channel list/health/dead-letter commands must use config and the
   delivery queue store directly, while test sends, replay, and adapter lifecycle
   remain explicit live-control seams until channel services are extracted.
+- **Admin stats is a local metrics aggregation, not an API fan-out.**
+  Cost, cache, and efficiency summaries are persisted state. The legacy
+  `admin stats` convenience command must aggregate the same local metrics
+  readers used by `admin metrics` instead of calling `/api/stats/*`; live
+  capacity remains a daemon-observability exception.
 - **Verification coverage must derive one canonical subgoal set.** The verifier
   and executive-plan seam is not allowed to count both the unsplit whole prompt
   and the later conjunction-split parts as separate requested subgoals. Coverage,
