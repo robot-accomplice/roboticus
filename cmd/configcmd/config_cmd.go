@@ -3,7 +3,6 @@ package configcmd
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"roboticus/cmd/internal/cmdutil"
 	"strconv"
 	"strings"
@@ -25,11 +24,11 @@ var configShowCmd = &cobra.Command{
 	Use:   "show",
 	Short: "Display current configuration",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIGet("/api/config")
+		cfg, err := cmdutil.LoadConfig()
 		if err != nil {
 			return err
 		}
-		cmdutil.PrintJSON(data)
+		cmdutil.PrintJSON(cfg)
 		return nil
 	},
 }
@@ -41,15 +40,8 @@ var configGetCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		key := args[0]
 
-		// Try live runtime first via API.
-		if data, err := cmdutil.APIGet("/api/config"); err == nil {
-			if val, found := navigatePath(data, key); found {
-				fmt.Printf("%s = %v\n", key, val)
-				return nil
-			}
-		}
-
-		// Fall back to local file via TOML parse.
+		// The CLI owns local config inspection. The daemon API is an external
+		// admin surface and must not be required for local config reads.
 		if tree, _, err := readConfigTOML(); err == nil {
 			if val, found := navigatePath(tree, key); found {
 				fmt.Printf("%s = %v\n", key, val)
@@ -134,11 +126,7 @@ var configCapabilitiesCmd = &cobra.Command{
 	Use:   "capabilities",
 	Short: "List available capabilities",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIGet("/api/config/capabilities")
-		if err != nil {
-			return err
-		}
-		cmdutil.PrintJSON(data)
+		cmdutil.PrintJSON(localConfigCapabilities())
 		return nil
 	},
 }
@@ -164,13 +152,8 @@ var configSetCmd = &cobra.Command{
 			return fmt.Errorf("failed to marshal TOML: %w", err)
 		}
 
-		_, err = cmdutil.APIPut("/api/config/raw", map[string]any{"raw": string(newRaw)})
-		if err != nil {
-			// Fall back to writing the local file directly.
-			configPath := filepath.Join(core.ConfigDir(), "roboticus.toml")
-			if writeErr := os.WriteFile(configPath, newRaw, 0o600); writeErr != nil {
-				return fmt.Errorf("API unreachable and local write failed: %w", writeErr)
-			}
+		if _, err := writeConfigTOML(newRaw); err != nil {
+			return err
 		}
 		fmt.Printf("Set %s = %s\n", key, value)
 		return nil
@@ -197,12 +180,8 @@ var configUnsetCmd = &cobra.Command{
 			return fmt.Errorf("failed to marshal TOML: %w", err)
 		}
 
-		_, err = cmdutil.APIPut("/api/config/raw", map[string]any{"raw": string(newRaw)})
-		if err != nil {
-			configPath := filepath.Join(core.ConfigDir(), "roboticus.toml")
-			if writeErr := os.WriteFile(configPath, newRaw, 0o600); writeErr != nil {
-				return fmt.Errorf("API unreachable and local write failed: %w", writeErr)
-			}
+		if _, err := writeConfigTOML(newRaw); err != nil {
+			return err
 		}
 		fmt.Printf("Unset %s\n", key)
 		return nil
@@ -213,8 +192,10 @@ var configBackupCmd = &cobra.Command{
 	Use:   "backup",
 	Short: "Create a backup of the config file",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		configDir := core.ConfigDir()
-		configPath := filepath.Join(configDir, "roboticus.toml")
+		configPath, err := cmdutil.EffectiveConfigPathAbs()
+		if err != nil {
+			return err
+		}
 
 		content, err := os.ReadFile(configPath)
 		if err != nil {
@@ -234,31 +215,46 @@ var configBackupCmd = &cobra.Command{
 }
 
 // readConfigTOML reads the config file as raw bytes and parses into a map.
-// It tries the API /api/config/raw first, then falls back to the local file.
+// It reads the effective local config path. The daemon API is intentionally not
+// part of this path; CLI config commands must work while the daemon is stopped.
 func readConfigTOML() (map[string]any, []byte, error) {
-	// Try API first.
-	data, err := cmdutil.APIGet("/api/config/raw")
-	if err == nil {
-		if raw, ok := data["raw"].(string); ok {
-			var tree map[string]any
-			if parseErr := toml.Unmarshal([]byte(raw), &tree); parseErr != nil {
-				return nil, nil, fmt.Errorf("failed to parse TOML from API: %w", parseErr)
-			}
-			return tree, []byte(raw), nil
-		}
+	configPath, err := cmdutil.EffectiveConfigPathAbs()
+	if err != nil {
+		return nil, nil, err
 	}
-
-	// Fall back to local file.
-	configPath := filepath.Join(core.ConfigDir(), "roboticus.toml")
-	raw, readErr := os.ReadFile(configPath)
-	if readErr != nil {
-		return nil, nil, fmt.Errorf("cannot read config (API unreachable, local read failed): %w", readErr)
+	raw, err := os.ReadFile(configPath)
+	if err != nil {
+		return nil, nil, fmt.Errorf("cannot read config %s: %w", configPath, err)
 	}
 	var tree map[string]any
 	if parseErr := toml.Unmarshal(raw, &tree); parseErr != nil {
 		return nil, nil, fmt.Errorf("failed to parse TOML: %w", parseErr)
 	}
 	return tree, raw, nil
+}
+
+func writeConfigTOML(raw []byte) (string, error) {
+	configPath, err := cmdutil.EffectiveConfigPathAbs()
+	if err != nil {
+		return "", err
+	}
+	if err := cmdutil.EnsureParentDir(configPath); err != nil {
+		return "", fmt.Errorf("create config directory for %s: %w", configPath, err)
+	}
+	if err := os.WriteFile(configPath, raw, 0o600); err != nil {
+		return "", fmt.Errorf("write config %s: %w", configPath, err)
+	}
+	return configPath, nil
+}
+
+func localConfigCapabilities() map[string]any {
+	return map[string]any{
+		"capabilities": []string{
+			"chat", "tool-use", "multi-model", "memory",
+			"multi-channel", "scheduling", "multi-agent",
+		},
+		"immutable_sections": []string{"server", "a2a", "wallet"},
+	}
 }
 
 // navigatePath walks a dotted path (e.g. "models.primary") through nested maps.
