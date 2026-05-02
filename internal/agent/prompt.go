@@ -439,8 +439,9 @@ func buildObsidianDirective(cfg PromptConfig) string {
 	}
 	return fmt.Sprintf("## Obsidian Integration\n"+
 		"An Obsidian vault is configured at: %s\n"+
-		"Use the explicit `obsidian_write` tool to create or update notes in this vault. "+
-		"When saving notes, research, or knowledge artifacts, prefer that tool over generic "+
-		"workspace file tools so vault documents stay rooted in the configured Obsidian path.\n",
+		"Use the explicit `obsidian_write` tool to create or update Markdown notes. "+
+		"Omit `vault_path` for the current resolved destination root or configured vault, "+
+		"or provide the operator's explicit allowed vault root in `vault_path` when they named a different destination. "+
+		"Do not silently redirect an explicit destination to the configured vault.\n",
 		cfg.Obsidian.VaultPath)
 }

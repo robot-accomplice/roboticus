@@ -901,8 +901,10 @@ older architecture docs had left too generic:
   pipeline/session seam must resolve explicit destination paths and obvious
   authoring aliases (for example `my obsidian vault on my desktop`) once, pass
   that resolved destination into the prompt/runtime context, and preserve the
-  distinction between the configured default vault (`obsidian_write`) and other
-  allowlisted vaults or folders (`write_file` with an absolute allowed path).
+  root through execution. `obsidian_write` is a note-writing affordance over
+  the same allowed filesystem destination model: it may default to the
+  configured vault, but an explicit operator-supplied vault root must be
+  accepted only when it validates under the workspace/allowed-path contract.
 - **Inspection-backed report authoring is task execution, not creative writing.**
   If the operator asks for a report or inventory derived from a concrete
   filesystem target and also asks that report to be written as an artifact, the

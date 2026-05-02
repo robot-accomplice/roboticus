@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -436,6 +437,112 @@ func TestObsidianWriteTool_Execute(t *testing.T) {
 	}
 	if !proof.ExactContentIncluded || proof.Content != "# Notes" {
 		t.Fatalf("proof exact content = %+v", proof)
+	}
+}
+
+func TestObsidianWriteTool_ExecuteExplicitAllowedVaultPath(t *testing.T) {
+	configuredVault := t.TempDir()
+	explicitVault := t.TempDir()
+	tool := &ObsidianWriteTool{VaultPath: configuredVault}
+	tctx := &Context{
+		Workspace:    t.TempDir(),
+		AllowedPaths: []string{explicitVault},
+	}
+
+	result, err := tool.Execute(context.Background(), fmt.Sprintf(`{"vault_path":%q,"path":"People/Jonathan Machen","content":"# Public Dossier"}`, explicitVault), tctx)
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(configuredVault, "People", "Jonathan Machen.md")); !os.IsNotExist(err) {
+		t.Fatalf("configured vault should not receive explicit destination write, stat err=%v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(explicitVault, "People", "Jonathan Machen.md"))
+	if err != nil {
+		t.Fatalf("read explicit vault note: %v", err)
+	}
+	if string(data) != "# Public Dossier" {
+		t.Fatalf("written note = %q, want explicit content", string(data))
+	}
+	proof, ok := ParseArtifactProof(result.Metadata)
+	if !ok {
+		t.Fatal("expected artifact proof metadata")
+	}
+	wantResolved, err := filepath.EvalSymlinks(filepath.Join(explicitVault, "People", "Jonathan Machen.md"))
+	if err != nil {
+		t.Fatalf("eval explicit path: %v", err)
+	}
+	gotResolved, err := filepath.EvalSymlinks(proof.ResolvedPath)
+	if err != nil {
+		t.Fatalf("eval proof path: %v", err)
+	}
+	if gotResolved != wantResolved {
+		t.Fatalf("resolved path = %q, want %q", gotResolved, wantResolved)
+	}
+}
+
+func TestObsidianWriteTool_ExecuteExplicitAllowedVaultPathWithoutConfiguredDefault(t *testing.T) {
+	explicitVault := t.TempDir()
+	tool := &ObsidianWriteTool{}
+	tctx := &Context{
+		Workspace:    t.TempDir(),
+		AllowedPaths: []string{explicitVault},
+	}
+
+	_, err := tool.Execute(context.Background(), fmt.Sprintf(`{"vault_path":%q,"path":"Research/Public Footprint","content":"# Public Footprint"}`, explicitVault), tctx)
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(explicitVault, "Research", "Public Footprint.md"))
+	if err != nil {
+		t.Fatalf("read explicit vault note: %v", err)
+	}
+	if string(data) != "# Public Footprint" {
+		t.Fatalf("written note = %q, want explicit content", string(data))
+	}
+}
+
+func TestObsidianWriteTool_UsesResolvedDestinationRootBeforeConfiguredVault(t *testing.T) {
+	configuredVault := t.TempDir()
+	destinationVault := t.TempDir()
+	tool := &ObsidianWriteTool{VaultPath: configuredVault}
+	tctx := &Context{
+		Workspace:       t.TempDir(),
+		DestinationRoot: destinationVault,
+		AllowedPaths:    []string{destinationVault},
+	}
+
+	_, err := tool.Execute(context.Background(), `{"path":"Jonathan Machen - Public Footprint","content":"# Public Footprint"}`, tctx)
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(configuredVault, "Jonathan Machen - Public Footprint.md")); !os.IsNotExist(err) {
+		t.Fatalf("configured vault should not receive active destination write, stat err=%v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(destinationVault, "Jonathan Machen - Public Footprint.md"))
+	if err != nil {
+		t.Fatalf("read destination note: %v", err)
+	}
+	if string(data) != "# Public Footprint" {
+		t.Fatalf("written note = %q, want destination content", string(data))
+	}
+}
+
+func TestObsidianWriteTool_RejectsExplicitUnallowedVaultPath(t *testing.T) {
+	tool := &ObsidianWriteTool{VaultPath: t.TempDir()}
+	tctx := &Context{
+		Workspace:    t.TempDir(),
+		AllowedPaths: []string{t.TempDir()},
+	}
+	unallowed := filepath.Join(t.TempDir(), "Vault")
+
+	_, err := tool.Execute(context.Background(), fmt.Sprintf(`{"vault_path":%q,"path":"Note","content":"# Notes"}`, unallowed), tctx)
+	if err == nil {
+		t.Fatal("expected explicit unallowed vault_path to fail")
+	}
+	if !strings.Contains(err.Error(), "vault_path must be an explicit allowed absolute path") {
+		t.Fatalf("error = %v", err)
 	}
 }
 

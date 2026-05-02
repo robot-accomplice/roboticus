@@ -152,36 +152,39 @@ func (t *WriteFileTool) Execute(_ context.Context, params string, tctx *Context)
 
 // --- Obsidian Write Tool ---
 
-// ObsidianWriteTool writes Markdown notes into the configured Obsidian vault.
-// It is a first-class vault-authoring capability, not a prompt hint layered on
-// top of generic file tools.
+// ObsidianWriteTool writes Markdown notes into an allowed Obsidian vault. The
+// configured vault is only the default root; explicit operator-supplied vault
+// roots are validated through the same workspace/allowed_paths sandbox as
+// generic file tools.
 type ObsidianWriteTool struct {
 	VaultPath string
 }
 
 func (t *ObsidianWriteTool) Name() string { return "obsidian_write" }
 func (t *ObsidianWriteTool) Description() string {
-	return "Create or update a Markdown note in the configured Obsidian vault using a vault-relative path."
+	return "Create or update a Markdown note in the current resolved destination root, configured Obsidian vault, or explicit allowed vault_path."
 }
 func (t *ObsidianWriteTool) Risk() RiskLevel { return RiskCaution }
 func (t *ObsidianWriteTool) ParameterSchema() json.RawMessage {
-	return json.RawMessage(`{"type":"object","properties":{"path":{"type":"string","description":"Vault-relative note path or note title"},"content":{"type":"string","description":"Markdown content to write"},"append":{"type":"boolean","description":"Append instead of overwrite","default":false}},"required":["path","content"]}`)
+	return json.RawMessage(`{"type":"object","properties":{"path":{"type":"string","description":"Vault-relative note path or note title"},"content":{"type":"string","description":"Markdown content to write"},"append":{"type":"boolean","description":"Append instead of overwrite","default":false},"vault_path":{"type":"string","description":"Optional absolute allowed vault root. Omit to use the configured default vault."}},"required":["path","content"]}`)
 }
 func (t *ObsidianWriteTool) Execute(_ context.Context, params string, tctx *Context) (*Result, error) {
-	if strings.TrimSpace(t.VaultPath) == "" {
-		return nil, fmt.Errorf("obsidian vault is not configured")
-	}
-
 	var args struct {
-		Path    string `json:"path"`
-		Content string `json:"content"`
-		Append  bool   `json:"append"`
+		Path      string `json:"path"`
+		Content   string `json:"content"`
+		Append    bool   `json:"append"`
+		VaultPath string `json:"vault_path"`
 	}
 	if err := json.Unmarshal([]byte(params), &args); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
 	}
 	if strings.TrimSpace(args.Path) == "" {
 		return nil, fmt.Errorf("path is required")
+	}
+
+	vaultRoot, err := t.resolveVaultRoot(args.VaultPath, tctx)
+	if err != nil {
+		return nil, err
 	}
 
 	relPath := strings.TrimSpace(args.Path)
@@ -193,7 +196,7 @@ func (t *ObsidianWriteTool) Execute(_ context.Context, params string, tctx *Cont
 		return nil, err
 	}
 
-	resolved, err := resolvePath(t.VaultPath, filepath.Join(t.VaultPath, relPath), tctx.AllowedPaths)
+	resolved, err := resolvePath(vaultRoot, filepath.Join(vaultRoot, relPath), tctx.AllowedPaths)
 	if err != nil {
 		return nil, err
 	}
@@ -228,6 +231,35 @@ func (t *ObsidianWriteTool) Execute(_ context.Context, params string, tctx *Cont
 		Output:   proof.Output(),
 		Metadata: proof.Metadata(),
 	}, nil
+}
+
+func (t *ObsidianWriteTool) resolveVaultRoot(explicitRoot string, tctx *Context) (string, error) {
+	if strings.TrimSpace(explicitRoot) == "" {
+		if tctx != nil && strings.TrimSpace(tctx.DestinationRoot) != "" {
+			root := filepath.Clean(tctx.DestinationRoot)
+			resolved, err := resolvePath(tctx.Workspace, root, tctx.AllowedPaths)
+			if err != nil {
+				return "", fmt.Errorf("destination root is not writable: %w", err)
+			}
+			return resolved, nil
+		}
+		if strings.TrimSpace(t.VaultPath) == "" {
+			return "", fmt.Errorf("obsidian vault is not configured; provide vault_path for an explicit allowed vault root")
+		}
+		return filepath.Clean(t.VaultPath), nil
+	}
+	if tctx == nil {
+		return "", fmt.Errorf("tool context is required")
+	}
+	root := filepath.Clean(strings.TrimSpace(explicitRoot))
+	if strings.TrimSpace(t.VaultPath) != "" && strings.EqualFold(root, filepath.Clean(t.VaultPath)) {
+		return filepath.Clean(t.VaultPath), nil
+	}
+	resolved, err := resolvePath(tctx.Workspace, root, tctx.AllowedPaths)
+	if err != nil {
+		return "", fmt.Errorf("vault_path must be an explicit allowed absolute path: %w", err)
+	}
+	return resolved, nil
 }
 
 // --- Edit File Tool ---

@@ -441,7 +441,7 @@ func buildDestinationSummary(root string, configuredVault bool) string {
 	if configuredVault {
 		return fmt.Sprintf("This turn requests authoring into the configured Obsidian vault at %s. Use obsidian_write for vault-relative notes, or write_file with an absolute path under this root when the operator requests a specific absolute destination.", root)
 	}
-	return fmt.Sprintf("This turn requests authoring into the allowlisted destination root %s. This path is writable. Because it is not the configured default Obsidian vault, use write_file or edit_file with an absolute path under this root. If the operator asked for a new document without naming a file, choose a concise descriptive markdown filename under this root instead of claiming incapacity.", root)
+	return fmt.Sprintf("This turn requests authoring into the allowlisted destination root %s. This path is writable. If writing a Markdown note with obsidian_write, pass this root as vault_path; otherwise use write_file or edit_file with an absolute path under this root. If the operator asked for a new document without naming a file, choose a concise descriptive markdown filename under this root instead of claiming incapacity.", root)
 }
 
 func samePath(a, b string) bool {

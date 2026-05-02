@@ -47,6 +47,7 @@ type Session struct {
 	inspectionTarget  string
 	inspectionRoots   []string
 	destinationTarget string
+	destinationRoot   string
 
 	// v1.0.6 typed evidence artifact (see verification_evidence.go).
 	// Populated by the pipeline after retrieval; consumed by the
@@ -303,6 +304,15 @@ func (s *Session) SetDestinationTargetSummary(summary string) { s.destinationTar
 // DestinationTargetSummary returns the authoritative destination hint for the
 // current turn's filesystem authoring, if any.
 func (s *Session) DestinationTargetSummary() string { return s.destinationTarget }
+
+// SetDestinationTargetRoot records the resolved writable root for the current
+// turn's filesystem authoring, if any. This is execution state, not transcript
+// prose.
+func (s *Session) SetDestinationTargetRoot(root string) { s.destinationRoot = root }
+
+// DestinationTargetRoot returns the resolved writable root for the current
+// turn's filesystem authoring, if any.
+func (s *Session) DestinationTargetRoot() string { return s.destinationRoot }
 
 // SetSelectedToolDefs records the tool set the pipeline selected for this
 // turn (after query-time semantic ranking + token-budget enforcement).

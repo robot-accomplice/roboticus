@@ -968,6 +968,7 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 			AgentName:              session.AgentName,
 			Workspace:              session.Workspace,
 			PathAnchor:             singleInspectionRoot(session),
+			DestinationRoot:        session.DestinationTargetRoot(),
 			AllowedPaths:           session.AllowedPaths,
 			ProtectedReadOnlyPaths: session.SourceArtifacts(),
 			Channel:                session.Channel,

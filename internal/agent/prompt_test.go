@@ -380,6 +380,9 @@ func TestBuildSystemPrompt_ObsidianDirective_Enabled(t *testing.T) {
 	if !strings.Contains(prompt, "obsidian_write") {
 		t.Error("should mention the explicit obsidian_write tool")
 	}
+	if !strings.Contains(prompt, "vault_path") {
+		t.Error("should explain explicit vault_path handling")
+	}
 }
 
 func TestBuildSystemPrompt_ObsidianDirective_Disabled(t *testing.T) {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -296,7 +295,7 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 		artifactContract := ParseArtifactPromptContract(pc.content)
 		inspectionTarget := ResolveInspectionTarget(pc.content, p.workspace, p.allowedPaths)
 		sourceCodeTarget := ResolveSourceCodeTarget(pc.content, p.currentRoot, p.allowedPaths)
-		destinationTarget := ResolveFilesystemDestination(pc.content, p.workspace, p.allowedPaths, filepath.Join(p.workspace, "Vault"))
+		destinationTarget := ResolveFilesystemDestination(pc.content, p.workspace, p.allowedPaths, "")
 		verificationSubgoalsHint = normalizeSemanticSubgoals(verificationSubgoalsHint)
 		pc.session.SetTaskVerificationHints(
 			pc.synthesis.Intent,
@@ -316,6 +315,7 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 		}
 		pc.session.SetInspectionTargetRoots(inspectionRoots)
 		pc.session.SetDestinationTargetSummary(destinationTarget.PromptSummary)
+		pc.session.SetDestinationTargetRoot(destinationTarget.ResolvedRoot)
 
 		// Build and stash the unified perception artifact (Milestone 2)
 		// so downstream stages consume a single classifier output.

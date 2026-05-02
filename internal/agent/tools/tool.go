@@ -53,6 +53,7 @@ type Context struct {
 	AgentName              string
 	Workspace              string
 	PathAnchor             string // optional per-turn anchor for relative read/inspection paths
+	DestinationRoot        string // optional per-turn root for artifact authoring destinations
 	AllowedPaths           []string
 	Channel                string
 	ProtectedReadOnlyPaths []string

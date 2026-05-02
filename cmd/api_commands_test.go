@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"roboticus/internal/core"
 	"roboticus/internal/db"
 
 	"github.com/spf13/cobra"
@@ -20,12 +21,23 @@ func setupMockAPI(t *testing.T, handler http.Handler) func() {
 	t.Helper()
 	server := httptest.NewServer(handler)
 	port := strings.TrimPrefix(server.URL, "http://127.0.0.1:")
-	old := viper.GetInt("server.port")
+	oldPort := viper.GetInt("server.port")
+	oldDB := viper.GetString("database.path")
 	viper.Set("server.port", port)
+	viper.Set("database.path", filepath.Join(t.TempDir(), "api-command.db"))
 	return func() {
-		viper.Set("server.port", old)
+		viper.Set("server.port", oldPort)
+		restoreAPITestDatabasePath(oldDB)
 		server.Close()
 	}
+}
+
+func restoreAPITestDatabasePath(old string) {
+	if strings.TrimSpace(old) == "" {
+		viper.Set("database.path", core.DefaultConfig().Database.Path)
+		return
+	}
+	viper.Set("database.path", old)
 }
 
 func jsonHandler(data any) http.HandlerFunc {
@@ -119,7 +131,7 @@ func configureAPITestSessionsDB(t *testing.T, seed bool) {
 	viper.Set("database.path", dbPath)
 	viper.Set("server.port", 18789)
 	t.Cleanup(func() {
-		viper.Set("database.path", oldDB)
+		restoreAPITestDatabasePath(oldDB)
 		viper.Set("server.port", oldPort)
 	})
 	store, err := db.Open(dbPath)
@@ -425,7 +437,7 @@ func configureAPITestWalletDB(t *testing.T) {
 	old := viper.GetString("database.path")
 	viper.Set("database.path", dbPath)
 	t.Cleanup(func() {
-		viper.Set("database.path", old)
+		restoreAPITestDatabasePath(old)
 	})
 	store, err := db.Open(dbPath)
 	if err != nil {

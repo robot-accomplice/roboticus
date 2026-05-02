@@ -594,9 +594,12 @@ This file follows the same C4 conventions used elsewhere in the repo:
   workspace folder`) stay on that same seam once the alias resolves to an
   allowlisted inspection target
 - authoring turns reuse the same target-resolution authority for destination
-  folders and vaults: a configured default vault stays on `obsidian_write`,
-  while other allowlisted destinations are surfaced as resolved absolute write
-  targets for `write_file`/`edit_file`
+  folders and vaults: an Obsidian vault is an allowlisted filesystem
+  destination with note-oriented affordances, not a separate destination
+  authority. `obsidian_write` may default to the configured vault when no
+  explicit vault root is supplied, but explicit operator-supplied vault roots
+  must be carried into tool execution and validated against the same
+  workspace/allowed-path contract as `write_file` and `edit_file`.
 - inspection-backed report authoring is a bounded execution class: once a turn
   combines a concrete inspection target with a requested written report or
   inventory artifact, it stays on a focused analysis+authoring surface instead
