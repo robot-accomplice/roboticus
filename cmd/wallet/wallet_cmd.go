@@ -1,9 +1,17 @@
 package wallet
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"os"
 	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/walletstate"
+	"strings"
 
+	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
 )
 
@@ -16,11 +24,11 @@ var walletBalanceCmd = &cobra.Command{
 	Use:   "balance",
 	Short: "Show wallet balance",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIGet("/api/wallet/balance")
+		balance, err := readLocalWalletBalance(cmd.Context())
 		if err != nil {
 			return err
 		}
-		cmdutil.PrintJSON(data)
+		cmdutil.PrintJSON(balance)
 		return nil
 	},
 }
@@ -29,11 +37,11 @@ var walletAddressCmd = &cobra.Command{
 	Use:   "address",
 	Short: "Show wallet address",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIGet("/api/wallet/address")
+		address, err := readLocalWalletAddress(cmd.Context())
 		if err != nil {
 			return err
 		}
-		cmdutil.PrintJSON(data)
+		cmdutil.PrintJSON(address)
 		return nil
 	},
 }
@@ -42,97 +50,37 @@ var walletShowCmd = &cobra.Command{
 	Use:   "show",
 	Short: "Show wallet summary with treasury policy",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIGet("/api/wallet/balance")
+		balance, address, treasury, err := readLocalWalletSummary(cmd.Context())
 		if err != nil {
 			return err
 		}
 
-		// Address.
-		address := ""
-		if a, ok := data["address"].(string); ok {
-			address = a
-		} else {
-			// Fall back to separate address endpoint.
-			if addrData, err := cmdutil.APIGet("/api/wallet/address"); err == nil {
-				if a, ok := addrData["address"].(string); ok {
-					address = a
-				}
-			}
-		}
-		if address != "" {
-			fmt.Printf("Wallet Address: %s\n", address)
+		if address.Address != "" {
+			fmt.Printf("Wallet Address: %s\n", address.Address)
 		}
 
 		// Chain.
-		chain := ""
-		chainID := ""
-		if c, ok := data["chain"].(string); ok {
-			chain = c
-		}
-		if id, ok := data["chain_id"].(float64); ok {
-			chainID = fmt.Sprintf("%.0f", id)
-		} else if id, ok := data["chain_id"].(string); ok {
-			chainID = id
-		}
-		if chain != "" || chainID != "" {
-			if chain != "" && chainID != "" {
-				fmt.Printf("Chain: %s (%s)\n", chain, chainID)
-			} else if chain != "" {
-				fmt.Printf("Chain: %s\n", chain)
-			} else {
-				fmt.Printf("Chain: %s\n", chainID)
-			}
+		if balance.Network != "" || balance.ChainID != 0 {
+			fmt.Printf("Chain: %s (%d)\n", balance.Network, balance.ChainID)
 		}
 
 		// Balance.
-		balance := "0.00"
-		token := "USDC"
-		if b, ok := data["balance"].(string); ok {
-			balance = b
-		} else if b, ok := data["balance"].(float64); ok {
-			balance = fmt.Sprintf("%.2f", b)
-		}
-		if t, ok := data["token"].(string); ok && t != "" {
-			token = t
-		}
-		fmt.Printf("Balance: %s %s\n", balance, token)
+		fmt.Printf("Balance: %.2f %s\n", balance.Balance, balance.Currency)
 
-		// Treasury policy.
-		treasury, _ := data["treasury"].(map[string]any)
-		if treasury == nil {
-			treasury, _ = data["treasury_policy"].(map[string]any)
-		}
-		if treasury != nil {
-			fmt.Println()
-			fmt.Println("Treasury Policy:")
-			if cap := fmtDollar(treasury, "per_payment_cap"); cap != "" {
-				fmt.Printf("  Per-payment cap: %s\n", cap)
-			}
-			if budget := fmtDollar(treasury, "daily_budget"); budget != "" {
-				fmt.Printf("  Daily budget: %s\n", budget)
-			}
-			if reserve := fmtDollar(treasury, "minimum_reserve"); reserve != "" {
-				fmt.Printf("  Minimum reserve: %s\n", reserve)
-			}
-		}
+		fmt.Println()
+		fmt.Println("Treasury Policy:")
+		fmt.Printf("  Per-payment cap: $%.2f\n", treasury.PerPaymentCap)
+		fmt.Printf("  Daily budget: $%.2f\n", treasury.DailyCap)
+		fmt.Printf("  Minimum reserve: $%.2f\n", treasury.MinimumReserve)
 
 		// Tokens.
 		fmt.Println()
 		fmt.Println("Tokens:")
-		tokens, _ := data["tokens"].([]any)
-		if len(tokens) == 0 {
+		if len(balance.Tokens) == 0 {
 			fmt.Println("  (none cached)")
 		} else {
-			for _, t := range tokens {
-				tm, _ := t.(map[string]any)
-				symbol, _ := tm["symbol"].(string)
-				bal := "0.00"
-				if b, ok := tm["balance"].(string); ok {
-					bal = b
-				} else if b, ok := tm["balance"].(float64); ok {
-					bal = fmt.Sprintf("%.2f", b)
-				}
-				fmt.Printf("  %s: %s\n", symbol, bal)
+			for _, token := range balance.Tokens {
+				fmt.Printf("  %s: %.2f\n", token.Symbol, token.Balance)
 			}
 		}
 
@@ -140,15 +88,73 @@ var walletShowCmd = &cobra.Command{
 	},
 }
 
-// fmtDollar extracts a numeric value from a map and formats it as a dollar amount.
-func fmtDollar(m map[string]any, key string) string {
-	if v, ok := m[key].(float64); ok {
-		return fmt.Sprintf("$%.2f", v)
+func readLocalWalletBalance(ctx context.Context) (walletstate.Balance, error) {
+	store, closeStore, err := openWalletStore()
+	if err != nil {
+		return walletstate.EmptyBalance(), err
 	}
-	if v, ok := m[key].(string); ok {
-		return v
+	defer closeStore()
+	return walletstate.ReadBalance(ctx, store)
+}
+
+func readLocalWalletAddress(ctx context.Context) (walletstate.Address, error) {
+	store, closeStore, err := openWalletStore()
+	if err != nil {
+		return walletstate.EmptyAddress(), err
 	}
-	return ""
+	defer closeStore()
+	return walletstate.ReadAddress(ctx, store)
+}
+
+func readLocalWalletSummary(ctx context.Context) (walletstate.Balance, walletstate.Address, core.TreasuryConfig, error) {
+	cfg, err := cmdutil.LoadConfig()
+	if err != nil {
+		return walletstate.EmptyBalance(), walletstate.EmptyAddress(), core.TreasuryConfig{}, err
+	}
+	store, closeStore, err := openWalletStore()
+	if err != nil {
+		return walletstate.EmptyBalance(), walletstate.EmptyAddress(), cfg.Treasury, err
+	}
+	defer closeStore()
+	balance, err := walletstate.ReadBalance(ctx, store)
+	if err != nil {
+		return balance, walletstate.EmptyAddress(), cfg.Treasury, err
+	}
+	address, err := walletstate.ReadAddress(ctx, store)
+	return balance, address, cfg.Treasury, err
+}
+
+func openWalletStore() (*db.Store, func(), error) {
+	cfg, err := cmdutil.LoadConfig()
+	if err != nil {
+		return nil, func() {}, err
+	}
+	dbPath := strings.TrimSpace(cfg.Database.Path)
+	if dbPath == "" {
+		return nil, func() {}, nil
+	}
+	if _, err := os.Stat(dbPath); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, func() {}, nil
+		}
+		return nil, func() {}, fmt.Errorf("read wallet state database: %w", err)
+	}
+	restoreLogLevel := suppressWalletInfoLogs()
+	store, err := db.Open(dbPath)
+	restoreLogLevel()
+	if err != nil {
+		return nil, func() {}, fmt.Errorf("open wallet state database: %w", err)
+	}
+	return store, func() { _ = store.Close() }, nil
+}
+
+func suppressWalletInfoLogs() func() {
+	previous := zerolog.GlobalLevel()
+	if previous <= zerolog.InfoLevel {
+		zerolog.SetGlobalLevel(zerolog.WarnLevel)
+		return func() { zerolog.SetGlobalLevel(previous) }
+	}
+	return func() {}
 }
 
 func init() {

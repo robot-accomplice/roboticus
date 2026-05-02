@@ -1,82 +1,34 @@
 package routes
 
 import (
-	"database/sql"
 	"net/http"
 
 	"roboticus/internal/db"
+	"roboticus/internal/walletstate"
 )
 
 // GetWalletBalance returns cached on-chain wallet balances.
 // Balances are periodically refreshed by the daemon's wallet poller.
 func GetWalletBalance(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		// Read cached balances from wallet_balances table.
-		rows, err := db.NewRouteQueries(store).ListWalletBalances(r.Context())
+		balance, err := walletstate.ReadBalance(r.Context(), store)
 		if err != nil {
-			// Table may not exist yet — return empty.
-			writeJSON(w, http.StatusOK, map[string]any{
-				"balance":  0.0,
-				"currency": "USDC",
-				"network":  "Base",
-				"chain_id": baseChainID,
-				"tokens":   []any{},
-			})
+			writeError(w, http.StatusInternalServerError, "failed to query wallet balance")
 			return
 		}
-		defer func() { _ = rows.Close() }()
-
-		tokens := make([]map[string]any, 0)
-		usdcBalance := 0.0
-		for rows.Next() {
-			var symbol, name, contract, updatedAt string
-			var balance float64
-			var decimals int
-			var isNative bool
-			if err := rows.Scan(&symbol, &name, &balance, &contract, &decimals, &isNative, &updatedAt); err != nil {
-				continue
-			}
-			tokens = append(tokens, map[string]any{
-				"symbol":     symbol,
-				"name":       name,
-				"balance":    balance,
-				"contract":   contract,
-				"decimals":   decimals,
-				"is_native":  isNative,
-				"updated_at": updatedAt,
-			})
-			if symbol == "USDC" {
-				usdcBalance = balance
-			}
-		}
-
-		writeJSON(w, http.StatusOK, map[string]any{
-			"balance":  usdcBalance,
-			"currency": "USDC",
-			"network":  "Base",
-			"chain_id": baseChainID,
-			"tokens":   tokens,
-		})
+		writeJSON(w, http.StatusOK, balance)
 	}
 }
 
 // GetWalletAddress returns wallet address from the identity table.
 func GetWalletAddress(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var address string
-		row := db.NewRouteQueries(store).GetIdentityValue(r.Context(), "wallet_address")
-		if err := row.Scan(&address); err != nil {
-			if err != sql.ErrNoRows {
-				writeError(w, http.StatusInternalServerError, "failed to query wallet address")
-				return
-			}
+		address, err := walletstate.ReadAddress(r.Context(), store)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to query wallet address")
+			return
 		}
-
-		writeJSON(w, http.StatusOK, map[string]any{
-			"address":  address,
-			"chain_id": baseChainID,
-			"network":  "Base",
-		})
+		writeJSON(w, http.StatusOK, address)
 	}
 }
 

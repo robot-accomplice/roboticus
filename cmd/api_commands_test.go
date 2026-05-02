@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"roboticus/internal/db"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -378,11 +381,8 @@ func TestModelsDiagnosticsCmd_WithMockServer(t *testing.T) {
 	}
 }
 
-func TestWalletBalanceCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"balance": "0.0",
-	}))
-	defer cleanup()
+func TestWalletBalanceCmd_WithLocalStore(t *testing.T) {
+	configureAPITestWalletDB(t)
 
 	cmd := findSubCmd(t, "wallet", "balance")
 	if err := cmd.RunE(cmd, nil); err != nil {
@@ -390,14 +390,26 @@ func TestWalletBalanceCmd_WithMockServer(t *testing.T) {
 	}
 }
 
-func TestWalletAddressCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"address": "0x1234",
-	}))
-	defer cleanup()
+func TestWalletAddressCmd_WithLocalStore(t *testing.T) {
+	configureAPITestWalletDB(t)
 
 	cmd := findSubCmd(t, "wallet", "address")
 	if err := cmd.RunE(cmd, nil); err != nil {
 		t.Fatalf("wallet address: %v", err)
 	}
+}
+
+func configureAPITestWalletDB(t *testing.T) {
+	t.Helper()
+	dbPath := filepath.Join(t.TempDir(), "wallet.db")
+	old := viper.GetString("database.path")
+	viper.Set("database.path", dbPath)
+	t.Cleanup(func() {
+		viper.Set("database.path", old)
+	})
+	store, err := db.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open wallet db: %v", err)
+	}
+	_ = store.Close()
 }

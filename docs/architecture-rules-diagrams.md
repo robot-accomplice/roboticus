@@ -163,6 +163,10 @@ This file follows the same C4 conventions used elsewhere in the repo:
   behavior without crowding out working context, tools, user instructions, or
   memory; expansion belongs in OS, operator context, directives, retrieved
   memory, or explicit tools rather than in the immutable contract.
+- CLI state-inspection commands read local state through shared producer
+  seams, not daemon API loopback. Cached wallet state is one such projection:
+  the API route and CLI both consume the shared wallet-state reader, while the
+  HTTP route remains only an independently permissioned external connector.
 - selected context-footprint slices should also expose their internal
   allocation visually. The selected-slice detail pane should render a stacked
   bar sized by detail-item token share, with only label and token count visible

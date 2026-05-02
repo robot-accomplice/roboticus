@@ -135,6 +135,11 @@ older architecture docs had left too generic:
   not allowed to accrete inside the main exercise route file merely because it
   operates on exercise rows; bounded files are part of keeping the connector
   layer honest.
+- **CLI local-state reads must not depend on the external API surface.**
+  Cached wallet balance/address inspection is a local-state projection over the
+  configured database. The API route and CLI may share a wallet-state producer,
+  but the CLI is not allowed to require `/api/wallet/*` for data already owned
+  by the local store.
 - **Verification coverage must derive one canonical subgoal set.** The verifier
   and executive-plan seam is not allowed to count both the unsplit whole prompt
   and the later conjunction-split parts as separate requested subgoals. Coverage,

@@ -1,0 +1,124 @@
+package walletstate
+
+import (
+	"context"
+	"database/sql"
+	"strings"
+
+	"roboticus/internal/db"
+)
+
+const (
+	BaseChainID     = 8453
+	DefaultCurrency = "USDC"
+	DefaultNetwork  = "Base"
+)
+
+type Token struct {
+	Symbol    string  `json:"symbol"`
+	Name      string  `json:"name"`
+	Balance   float64 `json:"balance"`
+	Contract  string  `json:"contract"`
+	Decimals  int     `json:"decimals"`
+	IsNative  bool    `json:"is_native"`
+	UpdatedAt string  `json:"updated_at"`
+}
+
+type Balance struct {
+	Balance  float64 `json:"balance"`
+	Currency string  `json:"currency"`
+	Network  string  `json:"network"`
+	ChainID  int     `json:"chain_id"`
+	Tokens   []Token `json:"tokens"`
+}
+
+type Address struct {
+	Address string `json:"address"`
+	ChainID int    `json:"chain_id"`
+	Network string `json:"network"`
+}
+
+func EmptyBalance() Balance {
+	return Balance{
+		Currency: DefaultCurrency,
+		Network:  DefaultNetwork,
+		ChainID:  BaseChainID,
+		Tokens:   []Token{},
+	}
+}
+
+func EmptyAddress() Address {
+	return Address{
+		ChainID: BaseChainID,
+		Network: DefaultNetwork,
+	}
+}
+
+func ReadBalance(ctx context.Context, store *db.Store) (Balance, error) {
+	balance := EmptyBalance()
+	if store == nil {
+		return balance, nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	rows, err := db.NewRouteQueries(store).ListWalletBalances(ctx)
+	if err != nil {
+		if isMissingTableError(err) {
+			return balance, nil
+		}
+		return balance, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		var token Token
+		if err := rows.Scan(
+			&token.Symbol,
+			&token.Name,
+			&token.Balance,
+			&token.Contract,
+			&token.Decimals,
+			&token.IsNative,
+			&token.UpdatedAt,
+		); err != nil {
+			return balance, err
+		}
+		balance.Tokens = append(balance.Tokens, token)
+		if token.Symbol == DefaultCurrency {
+			balance.Balance = token.Balance
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return balance, err
+	}
+	return balance, nil
+}
+
+func ReadAddress(ctx context.Context, store *db.Store) (Address, error) {
+	address := EmptyAddress()
+	if store == nil {
+		return address, nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	var value string
+	row := db.NewRouteQueries(store).GetIdentityValue(ctx, "wallet_address")
+	if err := row.Scan(&value); err != nil {
+		if err == sql.ErrNoRows || isMissingTableError(err) {
+			return address, nil
+		}
+		return address, err
+	}
+	address.Address = value
+	return address, nil
+}
+
+func isMissingTableError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "no such table")
+}
