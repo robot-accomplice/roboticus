@@ -359,14 +359,14 @@ func TestModelsExercise_DoesNotUseAgentMessageAPILoopback(t *testing.T) {
 	}
 }
 
-func TestSuppressBenchmarkInfoLogsRaisesInfoToWarn(t *testing.T) {
+func TestSuppressBenchmarkLogsDisablesFrameworkLogs(t *testing.T) {
 	previous := zerolog.GlobalLevel()
 	zerolog.SetGlobalLevel(zerolog.InfoLevel)
-	restore := suppressBenchmarkInfoLogs()
-	if got := zerolog.GlobalLevel(); got != zerolog.WarnLevel {
+	restore := suppressBenchmarkFrameworkLogs()
+	if got := zerolog.GlobalLevel(); got != zerolog.Disabled {
 		restore()
 		zerolog.SetGlobalLevel(previous)
-		t.Fatalf("global log level = %s, want warn", got)
+		t.Fatalf("global log level = %s, want disabled", got)
 	}
 	restore()
 	if got := zerolog.GlobalLevel(); got != zerolog.InfoLevel {

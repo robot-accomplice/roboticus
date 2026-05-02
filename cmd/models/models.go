@@ -144,10 +144,10 @@ func snapshotPtr(s hostresources.Snapshot) *hostresources.Snapshot {
 	return &s
 }
 
-func suppressBenchmarkInfoLogs() func() {
+func suppressBenchmarkFrameworkLogs() func() {
 	previous := zerolog.GlobalLevel()
-	if previous <= zerolog.InfoLevel {
-		zerolog.SetGlobalLevel(zerolog.WarnLevel)
+	if previous != zerolog.Disabled {
+		zerolog.SetGlobalLevel(zerolog.Disabled)
 		return func() { zerolog.SetGlobalLevel(previous) }
 	}
 	return func() {}
@@ -517,7 +517,7 @@ scored latency averages. Cloud models skip warm-up.`,
 		}
 		config := exerciseConfigMap(cfg)
 		exerciseCfg := &cfg
-		restoreLogLevel := suppressBenchmarkInfoLogs()
+		restoreLogLevel := suppressBenchmarkFrameworkLogs()
 		defer restoreLogLevel()
 		store, err := db.Open(cfg.Database.Path)
 		if err != nil {
