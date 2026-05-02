@@ -128,6 +128,35 @@ func flushExerciseScorecard(ctx context.Context, store *db.Store) error {
 	return err
 }
 
+func resetExerciseScorecard(ctx context.Context, store *db.Store, model string) (int64, error) {
+	if store == nil {
+		return 0, fmt.Errorf("exercise store is required")
+	}
+	model = strings.TrimSpace(model)
+	if model == "" {
+		res, err := store.ExecContext(ctx, `DELETE FROM exercise_results`)
+		if err != nil {
+			return 0, err
+		}
+		cleared, _ := res.RowsAffected()
+		if _, err := store.ExecContext(ctx, `DELETE FROM baseline_runs`); err != nil {
+			return cleared, err
+		}
+		return cleared, nil
+	}
+	res, err := store.ExecContext(ctx, `DELETE FROM exercise_results WHERE model = ?`, model)
+	if err != nil {
+		return 0, err
+	}
+	cleared, _ := res.RowsAffected()
+	_, err = store.ExecContext(ctx, `
+DELETE FROM baseline_runs
+WHERE NOT EXISTS (
+	SELECT 1 FROM exercise_results e WHERE e.run_id = baseline_runs.run_id
+)`)
+	return cleared, err
+}
+
 func exerciseConfigMap(cfg core.Config) map[string]any {
 	var out map[string]any
 	b, err := json.Marshal(cfg)
@@ -1668,28 +1697,32 @@ directly to your config, merge it with existing fallbacks, or copy a TOML snippe
 
 var modelsResetCmd = &cobra.Command{
 	Use:   "reset [model]",
-	Short: "Reset quality scores for a model (or all models)",
+	Short: "Reset persisted exercise scorecard evidence for a model (or all models)",
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		body := map[string]any{}
-		if len(args) > 0 {
-			body["model"] = args[0]
-		}
-		data, err := cmdutil.APIPost("/api/models/reset", body)
+		cfg, err := cmdutil.LoadConfig()
 		if err != nil {
 			return err
 		}
-
-		if msg, ok := data["message"].(string); ok {
-			fmt.Println(msg)
-		} else {
-			cleared, _ := data["cleared"].(float64)
-			model := "(all)"
-			if m, ok := data["model"].(string); ok && m != "" {
-				model = m
-			}
-			fmt.Printf("Cleared %d quality observation(s) for %s\n", int(cleared), model)
+		store, err := db.Open(cfg.Database.Path)
+		if err != nil {
+			return err
 		}
+		defer func() { _ = store.Close() }()
+
+		model := ""
+		if len(args) > 0 {
+			model = strings.TrimSpace(args[0])
+		}
+		cleared, err := resetExerciseScorecard(cmd.Context(), store, model)
+		if err != nil {
+			return err
+		}
+		target := "all models"
+		if model != "" {
+			target = model
+		}
+		fmt.Printf("Cleared %d persisted exercise scorecard row(s) for %s.\n", cleared, target)
 		return nil
 	},
 }

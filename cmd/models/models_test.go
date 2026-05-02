@@ -412,6 +412,64 @@ func TestModelsScanSuggest_DoNotUseConfigAPILoopback(t *testing.T) {
 	}
 }
 
+func TestModelsReset_DoesNotUseModelsResetAPILoopback(t *testing.T) {
+	data, err := os.ReadFile("models.go")
+	if err != nil {
+		t.Fatalf("read models.go: %v", err)
+	}
+	src := string(data)
+	if strings.Contains(src, `APIPost("/api/models/reset"`) {
+		t.Fatal("models reset retained API loopback to /api/models/reset")
+	}
+	if !strings.Contains(src, "resetExerciseScorecard") {
+		t.Fatal("models reset missing local persisted scorecard reset seam")
+	}
+}
+
+func TestResetExerciseScorecardClearsModelRows(t *testing.T) {
+	store, err := db.Open(filepath.Join(t.TempDir(), "reset-scorecard.db"))
+	if err != nil {
+		t.Fatalf("open temp db: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	ctx := context.Background()
+	if err := db.InsertBaselineRun(ctx, store, db.BaselineRunRow{RunID: "run-a", Models: []string{"model-a"}, Status: "completed"}); err != nil {
+		t.Fatalf("InsertBaselineRun run-a: %v", err)
+	}
+	if err := db.InsertBaselineRun(ctx, store, db.BaselineRunRow{RunID: "run-b", Models: []string{"model-b"}, Status: "completed"}); err != nil {
+		t.Fatalf("InsertBaselineRun run-b: %v", err)
+	}
+	for _, row := range []db.ExerciseResultRow{
+		{ID: "row-a", RunID: "run-a", Model: "model-a", IntentClass: "EXECUTION", Complexity: "trivial", Prompt: "a"},
+		{ID: "row-b", RunID: "run-b", Model: "model-b", IntentClass: "EXECUTION", Complexity: "trivial", Prompt: "b"},
+	} {
+		if err := db.InsertExerciseResult(ctx, store, row); err != nil {
+			t.Fatalf("InsertExerciseResult %s: %v", row.ID, err)
+		}
+	}
+
+	cleared, err := resetExerciseScorecard(ctx, store, "model-a")
+	if err != nil {
+		t.Fatalf("resetExerciseScorecard(model-a): %v", err)
+	}
+	if cleared != 1 {
+		t.Fatalf("cleared = %d, want 1", cleared)
+	}
+	var remaining int
+	if err := store.QueryRowContext(ctx, `SELECT COUNT(*) FROM exercise_results WHERE model = 'model-b'`).Scan(&remaining); err != nil {
+		t.Fatalf("count model-b rows: %v", err)
+	}
+	if remaining != 1 {
+		t.Fatalf("remaining model-b rows = %d, want 1", remaining)
+	}
+	if err := store.QueryRowContext(ctx, `SELECT COUNT(*) FROM baseline_runs WHERE run_id = 'run-a'`).Scan(&remaining); err != nil {
+		t.Fatalf("count run-a rows: %v", err)
+	}
+	if remaining != 0 {
+		t.Fatalf("orphaned run-a baseline rows = %d, want 0", remaining)
+	}
+}
+
 func TestSuppressBenchmarkLogsDisablesFrameworkLogs(t *testing.T) {
 	previous := zerolog.GlobalLevel()
 	zerolog.SetGlobalLevel(zerolog.InfoLevel)
