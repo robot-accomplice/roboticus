@@ -180,13 +180,56 @@ var modelsDiagnosticsCmd = &cobra.Command{
 	Use:   "diagnostics",
 	Short: "Show model routing diagnostics",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIGet("/api/models/routing-diagnostics")
+		cfg, err := cmdutil.LoadConfig()
 		if err != nil {
 			return err
 		}
+		data := localRoutingDiagnostics(cmd.Context(), cfg)
 		cmdutil.PrintJSON(data)
 		return nil
 	},
+}
+
+func localRoutingDiagnostics(ctx context.Context, cfg core.Config) map[string]any {
+	var store *db.Store
+	if strings.TrimSpace(cfg.Database.Path) != "" {
+		if opened, err := db.Open(cfg.Database.Path); err == nil {
+			store = opened
+			defer func() { _ = store.Close() }()
+		}
+	}
+	specs := make([]string, 0, 1+len(cfg.Models.Fallback))
+	if strings.TrimSpace(cfg.Models.Primary) != "" {
+		specs = append(specs, cfg.Models.Primary)
+	}
+	specs = append(specs, cfg.Models.Fallback...)
+	policies := llm.EffectiveModelPolicies(ctx, store, cfg.Models.Policy)
+	overrides := make(map[string]llm.RoleEligibility, len(cfg.Models.RoleEligibility))
+	for model, eligibility := range cfg.Models.RoleEligibility {
+		overrides[model] = llm.RoleEligibility{
+			Orchestrator: eligibility.Orchestrator,
+			Subagent:     eligibility.Subagent,
+			Reason:       eligibility.Reason,
+		}
+	}
+	persistedPolicies := []db.ModelPolicyRow{}
+	if store != nil {
+		persistedPolicies = db.ListModelPolicies(ctx, store)
+	}
+	return map[string]any{
+		"config": map[string]any{
+			"routing_mode":      cfg.Models.Routing.Mode,
+			"primary":           cfg.Models.Primary,
+			"fallbacks":         cfg.Models.Fallback,
+			"policy":            cfg.Models.Policy,
+			"persisted_policy":  persistedPolicies,
+			"cost_aware":        cfg.Models.Routing.CostAware,
+			"cost_weight":       cfg.Models.Routing.CostWeight,
+			"role_eligibility":  cfg.Models.RoleEligibility,
+			"effective_policy":  llm.EffectiveModelPolicy(specs, policies),
+			"effective_targets": llm.EffectiveRoleEligibility(specs, overrides),
+		},
+	}
 }
 
 var modelsScanCmd = &cobra.Command{

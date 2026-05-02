@@ -373,6 +373,20 @@ func TestModelsRescore_DoesNotUseExerciseRescoreAPILoopback(t *testing.T) {
 	}
 }
 
+func TestModelsDiagnostics_DoesNotUseRoutingDiagnosticsAPILoopback(t *testing.T) {
+	data, err := os.ReadFile("models.go")
+	if err != nil {
+		t.Fatalf("read models.go: %v", err)
+	}
+	src := string(data)
+	if strings.Contains(src, `APIGet("/api/models/routing-diagnostics"`) {
+		t.Fatal("models diagnostics retained API loopback to /api/models/routing-diagnostics")
+	}
+	if !strings.Contains(src, "localRoutingDiagnostics") {
+		t.Fatal("models diagnostics missing local routing diagnostics seam")
+	}
+}
+
 func TestSuppressBenchmarkLogsDisablesFrameworkLogs(t *testing.T) {
 	previous := zerolog.GlobalLevel()
 	zerolog.SetGlobalLevel(zerolog.InfoLevel)
