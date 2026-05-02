@@ -173,6 +173,11 @@ This file follows the same C4 conventions used elsewhere in the repo:
   from config/provider-pack state, but it must mark health as unknown when it
   lacks current daemon breaker evidence rather than calling `/api/models/*` or
   inventing liveness.
+- CLI metrics commands distinguish persisted projections from runtime-only
+  state. Costs, cache statistics, and financial transactions are DB-backed
+  projections and should use a shared stats-state producer directly. Provider
+  capacity is live daemon breaker/capacity state and remains behind a
+  daemon-control surface until that replacement exists.
 - selected context-footprint slices should also expose their internal
   allocation visually. The selected-slice detail pane should render a stacked
   bar sized by detail-item token share, with only label and token count visible

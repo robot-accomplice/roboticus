@@ -9,64 +9,31 @@ import (
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
+	"roboticus/internal/statsstate"
 )
 
 // GetCosts returns per-request cost rows for the dashboard cost table and charts.
 func GetCosts(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		limit := parseIntParam(r, "limit", 500)
-		rows, err := db.NewRouteQueries(store).ListCostRows(r.Context(), limit)
+		costs, err := statsstate.ReadCosts(r.Context(), store, limit)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to query cost rows")
 			return
 		}
-		defer func() { _ = rows.Close() }()
-
-		costs := make([]map[string]any, 0)
-		for rows.Next() {
-			var id, model, provider, createdAt string
-			var cost float64
-			var tokensIn, tokensOut, cached, latencyMs int64
-			if err := rows.Scan(&id, &model, &provider, &cost, &tokensIn, &tokensOut, &createdAt, &cached, &latencyMs); err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to read cost row")
-				return
-			}
-			costs = append(costs, map[string]any{
-				"id":          id,
-				"model":       model,
-				"provider":    provider,
-				"cost":        cost,
-				"cost_source": inferCostSource(cost, tokensIn, tokensOut, cached == 1),
-				"tokens_in":   tokensIn,
-				"tokens_out":  tokensOut,
-				"created_at":  createdAt,
-				"cached":      cached == 1,
-				"latency_ms":  latencyMs,
-				"error":       nil,
-			})
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"costs": costs})
+		writeJSON(w, http.StatusOK, costs)
 	}
 }
 
 // GetCacheStats returns semantic cache statistics including hit_rate.
 func GetCacheStats(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		count, total, cached, err := db.NewRouteQueries(store).CacheStats(r.Context())
+		stats, err := statsstate.ReadCacheStats(r.Context(), store)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-
-		hitRate := 0.0
-		if total > 0 {
-			hitRate = float64(cached) / float64(total)
-		}
-
-		writeJSON(w, http.StatusOK, map[string]any{
-			"cached_entries": count,
-			"hit_rate":       hitRate,
-		})
+		writeJSON(w, http.StatusOK, stats)
 	}
 }
 
@@ -74,35 +41,12 @@ func GetCacheStats(store *db.Store) http.HandlerFunc {
 func GetTransactions(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		limit := parseIntParam(r, "limit", 50)
-		rows, err := db.NewRouteQueries(store).ListFinancialTransactions(r.Context(), limit)
+		txns, err := statsstate.ReadTransactions(r.Context(), store, limit)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to query transactions")
 			return
 		}
-		defer func() { _ = rows.Close() }()
-
-		txns := make([]map[string]any, 0)
-		for rows.Next() {
-			var id, txType, currency, createdAt string
-			var amount float64
-			var counterparty, txHash *string
-			if err := rows.Scan(&id, &txType, &amount, &currency, &counterparty, &txHash, &createdAt); err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to read transaction row")
-				return
-			}
-			t := map[string]any{
-				"id": id, "tx_type": txType, "amount": amount,
-				"currency": currency, "created_at": createdAt,
-			}
-			if counterparty != nil {
-				t["counterparty"] = *counterparty
-			}
-			if txHash != nil {
-				t["tx_hash"] = *txHash
-			}
-			txns = append(txns, t)
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"transactions": txns})
+		writeJSON(w, http.StatusOK, txns)
 	}
 }
 
@@ -284,16 +228,7 @@ func GetEfficiency(store *db.Store) http.HandlerFunc {
 }
 
 func inferCostSource(cost float64, tokensIn, tokensOut int64, cached bool) string {
-	if cached {
-		return "cached"
-	}
-	if cost == 0 && tokensIn == 0 && tokensOut == 0 {
-		return "unknown"
-	}
-	if cost == 0 {
-		return "zero_or_unpriced"
-	}
-	return "estimated"
+	return statsstate.InferCostSource(cost, tokensIn, tokensOut, cached)
 }
 
 func aggregateCostSource(cost float64, requests, tokensIn, tokensOut int64) string {
