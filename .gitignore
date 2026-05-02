@@ -43,6 +43,7 @@ __pycache__/
 
 .serena/
 .cursor/
+.playwright-mcp/
 roboticus
 
 # Ad-hoc ops/monitoring scripts (not part of the Go project)
