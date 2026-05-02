@@ -227,10 +227,6 @@ func GetEfficiency(store *db.Store) http.HandlerFunc {
 	}
 }
 
-func inferCostSource(cost float64, tokensIn, tokensOut int64, cached bool) string {
-	return statsstate.InferCostSource(cost, tokensIn, tokensOut, cached)
-}
-
 func aggregateCostSource(cost float64, requests, tokensIn, tokensOut int64) string {
 	if requests == 0 {
 		return "unavailable"

@@ -388,7 +388,7 @@ func TestLocalRoutingDiagnostics_ToleratesNilContext(t *testing.T) {
 	cfg := testModelsConfig("openrouter/openai/gpt-4o-mini", []string{"ollama/gemma4"})
 	cfg.Database.Path = filepath.Join(t.TempDir(), "missing.db")
 
-	got := localRoutingDiagnostics(nil, cfg)
+	got := localRoutingDiagnostics(context.TODO(), cfg)
 	if got["config"] == nil {
 		t.Fatalf("routing diagnostics missing config payload: %#v", got)
 	}

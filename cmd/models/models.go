@@ -2002,18 +2002,6 @@ func isCloudModel(config map[string]any, model string) bool {
 // modelbench.PipelineWarmupSender directly; it must not loop through the HTTP
 // API because benchmarking is an in-process measurement surface.
 
-// toFloat extracts a float64 from an any value (JSON numbers decode as float64).
-func toFloat(v any) float64 {
-	switch n := v.(type) {
-	case float64:
-		return n
-	case int:
-		return float64(n)
-	default:
-		return 0
-	}
-}
-
 // qualityBar renders a visual quality bar: ████████░░ for 0.8.
 func qualityBar(q float64) string {
 	const width = 10
