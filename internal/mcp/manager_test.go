@@ -1,7 +1,6 @@
 package mcp
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"testing"
@@ -38,7 +37,7 @@ func TestConnectionManager_CloseAll_Empty(t *testing.T) {
 
 func TestConnectionManager_Connect_UnsupportedTransport(t *testing.T) {
 	mgr := NewConnectionManager()
-	err := mgr.Connect(context.TODO(), McpServerConfig{
+	err := mgr.Connect(t.Context(), McpServerConfig{
 		Name:      "test",
 		Transport: "invalid",
 	})
@@ -49,7 +48,7 @@ func TestConnectionManager_Connect_UnsupportedTransport(t *testing.T) {
 
 func TestConnectionManager_Connect_SSE_MissingURL(t *testing.T) {
 	mgr := NewConnectionManager()
-	err := mgr.Connect(context.TODO(), McpServerConfig{
+	err := mgr.Connect(t.Context(), McpServerConfig{
 		Name:      "test-sse",
 		Transport: "sse",
 		URL:       "",
@@ -273,7 +272,7 @@ func TestConnectionManager_CallTool_Success(t *testing.T) {
 		transport: mt,
 	})
 
-	result, err := mgr.CallTool(context.Background(), "my-server", "test_tool", json.RawMessage(`{"key":"val"}`))
+	result, err := mgr.CallTool(t.Context(), "my-server", "test_tool", json.RawMessage(`{"key":"val"}`))
 	if err != nil {
 		t.Fatalf("CallTool: %v", err)
 	}
@@ -284,7 +283,7 @@ func TestConnectionManager_CallTool_Success(t *testing.T) {
 
 func TestConnectionManager_CallTool_NoServer(t *testing.T) {
 	mgr := NewConnectionManager()
-	_, err := mgr.CallTool(context.TODO(), "nonexistent", "tool", nil)
+	_, err := mgr.CallTool(t.Context(), "nonexistent", "tool", nil)
 	if err == nil {
 		t.Error("should error for missing server")
 	}
@@ -309,7 +308,7 @@ func TestConnectionManager_RefreshTools_UpdatesLiveConnection(t *testing.T) {
 		transport: qt,
 	})
 
-	tools, err := mgr.RefreshTools(context.Background(), "refreshable")
+	tools, err := mgr.RefreshTools(t.Context(), "refreshable")
 	if err != nil {
 		t.Fatalf("RefreshTools: %v", err)
 	}
@@ -333,7 +332,7 @@ func TestConnectionManager_RefreshTools_UpdatesLiveConnection(t *testing.T) {
 
 func TestConnectionManager_RefreshTools_NoServer(t *testing.T) {
 	mgr := NewConnectionManager()
-	_, err := mgr.RefreshTools(context.Background(), "nonexistent")
+	_, err := mgr.RefreshTools(t.Context(), "nonexistent")
 	if err == nil {
 		t.Fatal("expected error for missing server")
 	}
@@ -406,7 +405,7 @@ func TestConnectionManager_Connect_ReplacesExisting(t *testing.T) {
 	injectConnection(mgr, &Connection{Name: "replaceable", transport: oldMt})
 
 	// Attempt to connect with an unsupported transport (will fail after closing old).
-	err := mgr.Connect(context.TODO(), McpServerConfig{
+	err := mgr.Connect(t.Context(), McpServerConfig{
 		Name:      "replaceable",
 		Transport: "invalid",
 	})

@@ -1,7 +1,6 @@
 package memory
 
 import (
-	"context"
 	"strings"
 	"testing"
 
@@ -16,7 +15,7 @@ func TestAssembleContext_FullStructure(t *testing.T) {
 		{Content: "deploy-to-prod: 4 runs", SourceTier: TierProcedural, Score: 0.71, AgeDays: 45},
 	}
 
-	ac := AssembleContext(context.TODO(), nil, "", evidence, "- goal: finish deployment", "- [14:32] checked logs")
+	ac := AssembleContext(t.Context(), nil, "", evidence, "- goal: finish deployment", "- [14:32] checked logs")
 
 	if ac.WorkingState == "" {
 		t.Error("working state should be populated")
@@ -55,7 +54,7 @@ func TestAssembleContext_DetectsGaps(t *testing.T) {
 		{Content: "some fact", SourceTier: TierSemantic, Score: 0.8},
 	}
 
-	ac := AssembleContext(context.TODO(), nil, "", evidence, "", "")
+	ac := AssembleContext(t.Context(), nil, "", evidence, "", "")
 
 	if ac.Gaps == "" {
 		t.Error("gaps should be detected when tiers are missing")
@@ -79,7 +78,7 @@ func TestAssembleContext_NoGapsWhenAllTiersPresent(t *testing.T) {
 		{Content: "entity", SourceTier: TierRelationship, Score: 0.5},
 	}
 
-	ac := AssembleContext(context.TODO(), nil, "", evidence, "", "")
+	ac := AssembleContext(t.Context(), nil, "", evidence, "", "")
 
 	if ac.Gaps != "" {
 		t.Errorf("no gaps expected when all tiers present, got: %s", ac.Gaps)
@@ -87,7 +86,7 @@ func TestAssembleContext_NoGapsWhenAllTiersPresent(t *testing.T) {
 }
 
 func TestAssembleContext_EmptyEvidence(t *testing.T) {
-	ac := AssembleContext(context.TODO(), nil, "", nil, "", "")
+	ac := AssembleContext(t.Context(), nil, "", nil, "", "")
 
 	if ac.Evidence != "" {
 		t.Error("evidence should be empty")
@@ -110,7 +109,7 @@ func TestAssembleContext_EmptyFormat(t *testing.T) {
 func TestAssembleContext_SurfacesExecutiveStateFromStore(t *testing.T) {
 	store := testutil.TempStore(t)
 	mm := NewManager(DefaultConfig(), store)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	if err := mm.RecordPlan(ctx, "s-exec", "t-1", "investigate auth outage", PlanPayload{
 		Subgoals: []string{"root cause", "remediation"},
@@ -149,7 +148,7 @@ func TestAssembleContext_ContradictionDetection(t *testing.T) {
 		{Content: "weak match", SourceTier: TierSemantic, Score: 0.3},
 	}
 
-	ac := AssembleContext(context.TODO(), nil, "", evidence, "", "")
+	ac := AssembleContext(t.Context(), nil, "", evidence, "", "")
 
 	if ac.Contradictions == "" {
 		t.Error("should detect contradiction signal from high score spread")
@@ -168,7 +167,7 @@ func TestAssembleContext_DetectsStructuredValueConflict(t *testing.T) {
 		{Content: "Refund policy v2 specified a 60 day refund window", SourceTier: TierSemantic, Score: 0.91},
 	}
 
-	ac := AssembleContext(context.TODO(), nil, "", evidence, "", "")
+	ac := AssembleContext(t.Context(), nil, "", evidence, "", "")
 
 	if ac.EvidenceArtifact == nil || len(ac.EvidenceArtifact.Contradictions) == 0 {
 		t.Fatal("expected structured contradiction evidence")
@@ -192,7 +191,7 @@ func TestAssembleContext_NoContradictionHealthySpread(t *testing.T) {
 		{Content: "c", SourceTier: TierSemantic, Score: 0.6},
 	}
 
-	ac := AssembleContext(context.TODO(), nil, "", evidence, "", "")
+	ac := AssembleContext(t.Context(), nil, "", evidence, "", "")
 
 	if ac.Contradictions != "" {
 		t.Errorf("healthy spread should not trigger contradiction, got: %s", ac.Contradictions)
@@ -200,7 +199,7 @@ func TestAssembleContext_NoContradictionHealthySpread(t *testing.T) {
 }
 
 func TestAssembleContext_WorkingStateOnly(t *testing.T) {
-	ac := AssembleContext(context.TODO(), nil, "", nil, "- goal: test", "")
+	ac := AssembleContext(t.Context(), nil, "", nil, "- goal: test", "")
 
 	formatted := ac.Format()
 	if !strings.Contains(formatted, "[Working State]") {
@@ -216,7 +215,7 @@ func TestAssembleContext_DetectsFreshnessRisk(t *testing.T) {
 		{Content: "old policy", SourceTier: TierSemantic, Score: 0.8, AgeDays: 91},
 	}
 
-	ac := AssembleContext(context.TODO(), nil, "", evidence, "", "")
+	ac := AssembleContext(t.Context(), nil, "", evidence, "", "")
 
 	if ac.FreshnessRisks == "" {
 		t.Fatal("expected freshness risks for stale evidence")
