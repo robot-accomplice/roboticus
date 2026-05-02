@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 )
@@ -101,5 +102,23 @@ func TestCheckForUpdate_404ClassifiedAsReleaseLookupFailure(t *testing.T) {
 	msg := err.Error()
 	if !strings.Contains(msg, "release lookup failed") || !strings.Contains(msg, "404 Not Found") || !strings.Contains(msg, server.URL) {
 		t.Fatalf("unexpected 404 error: %v", err)
+	}
+}
+
+func TestRunUpdateMaintenance_DoesNotUseDaemonAPILoopback(t *testing.T) {
+	src, err := os.ReadFile("update.go")
+	if err != nil {
+		t.Fatalf("read update.go: %v", err)
+	}
+	text := string(src)
+	for _, banned := range []string{
+		`APIGet("/api/health"`,
+		`APIGet("/api/config"`,
+		`APIGet("/api/keystore/status"`,
+		"func refreshOAuthTokens(",
+	} {
+		if strings.Contains(text, banned) {
+			t.Fatalf("update maintenance still contains daemon API/no-op path %q", banned)
+		}
 	}
 }

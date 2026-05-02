@@ -849,16 +849,13 @@ func runUpdateMaintenance(configPath string) error {
 		}
 	}
 
-	// Step 4: OAuth token refresh (for providers using OAuth PKCE).
-	refreshOAuthTokens()
-
-	// Step 5: Post-update health check.
-	if data, err := cmdutil.APIGet("/api/health"); err == nil {
-		if status, ok := data["status"].(string); ok && status == "ok" {
-			fmt.Println("Post-update health check: OK")
-		} else {
-			fmt.Fprintln(os.Stderr, "warning: post-update health check returned non-OK status")
-		}
+	// Step 4: Local config validation. Update maintenance must remain useful
+	// even when the daemon is stopped or broken, so this deliberately avoids
+	// daemon API health checks.
+	if _, err := core.LoadConfigFromFile(configPath); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: post-update config validation: %v\n", err)
+	} else {
+		fmt.Println("Post-update config validation: OK")
 	}
 
 	return nil
@@ -898,37 +895,6 @@ func migrateFirmwareRules(firmwarePath string) error {
 	}
 
 	return os.WriteFile(firmwarePath, out, 0o644)
-}
-
-// refreshOAuthTokens attempts to refresh OAuth tokens for providers that use them.
-// This runs during update maintenance to ensure tokens don't expire silently.
-func refreshOAuthTokens() {
-	data, err := cmdutil.APIGet("/api/config")
-	if err != nil {
-		return // Server not running — skip.
-	}
-	providers, _ := data["providers"].(map[string]any)
-	for name, v := range providers {
-		pm, _ := v.(map[string]any)
-		authMode, _ := pm["auth_mode"].(string)
-		if authMode != "oauth" {
-			continue
-		}
-		// Check if provider has a refresh token in keystore.
-		ksData, err := cmdutil.APIGet("/api/keystore/status")
-		if err != nil {
-			continue
-		}
-		keys, _ := ksData["keys"].(map[string]any)
-		refreshKey := name + "_refresh_token"
-		if _, hasRefresh := keys[refreshKey]; !hasRefresh {
-			continue
-		}
-		fmt.Printf("Refreshing OAuth token for %s...\n", name)
-		// The actual refresh would need the token URL and client ID.
-		// For now, log the intent — full implementation requires provider config.
-		fmt.Printf("  (Token refresh for %s would require provider-specific config)\n", name)
-	}
 }
 
 func applyRemovedLegacyConfigMigration(configPath string) error {
