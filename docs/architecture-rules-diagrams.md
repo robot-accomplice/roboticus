@@ -178,6 +178,13 @@ This file follows the same C4 conventions used elsewhere in the repo:
   projections and should use a shared stats-state producer directly. Provider
   capacity is live daemon breaker/capacity state and remains behind a
   daemon-control surface until that replacement exists.
+- CLI scheduler inspection commands distinguish persisted scheduler
+  projections from live scheduler control. `cron list`/`schedule list` and
+  `cron history`/`schedule history` read local DB-backed scheduler state
+  through a shared producer. Creating, deleting, manually running, or
+  recovering jobs remains a live scheduler-control operation until a secure
+  daemon-control seam can replace API loopback without losing scheduler
+  reload, lease, retry, or run-history semantics.
 - selected context-footprint slices should also expose their internal
   allocation visually. The selected-slice detail pane should render a stacked
   bar sized by detail-item token share, with only label and token count visible

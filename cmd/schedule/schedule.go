@@ -1,10 +1,16 @@
 package schedule
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"os"
 	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/cronstate"
+	"roboticus/internal/db"
 	"strings"
 
+	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
 )
 
@@ -17,7 +23,7 @@ var cronListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List all cron jobs",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIGet("/api/cron/jobs")
+		data, err := readLocalCronJobs(cmd.Context())
 		if err != nil {
 			return err
 		}
@@ -105,13 +111,12 @@ var cronDeleteCmd = &cobra.Command{
 
 // resolveJobID resolves a job argument to a UUID. If the argument contains
 // a dash it is assumed to be a UUID already; otherwise it is treated as a
-// job name and resolved via the API.
-func resolveJobID(arg string) (string, error) {
+// job name and resolved from the local scheduler projection.
+func resolveJobID(ctx context.Context, arg string) (string, error) {
 	if strings.Contains(arg, "-") {
 		return arg, nil
 	}
-	// Treat as a name — look up from the jobs list.
-	data, err := cmdutil.APIGet("/api/cron/jobs")
+	data, err := readLocalCronJobs(ctx)
 	if err != nil {
 		return "", fmt.Errorf("failed to list jobs for name resolution: %w", err)
 	}
@@ -132,7 +137,7 @@ var cronRunCmd = &cobra.Command{
 	Short: "Trigger a cron job immediately (accepts UUID or job name)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		id, err := resolveJobID(args[0])
+		id, err := resolveJobID(cmd.Context(), args[0])
 		if err != nil {
 			return err
 		}
@@ -149,7 +154,7 @@ var cronHistoryCmd = &cobra.Command{
 	Use:   "history",
 	Short: "Show recent cron run history",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIGet("/api/cron/runs")
+		data, err := readLocalCronRuns(cmd.Context(), 50)
 		if err != nil {
 			return err
 		}
@@ -227,4 +232,55 @@ func init() {
 			RunE:  cronRecoverCmd.RunE,
 		},
 	)
+}
+
+func readLocalCronJobs(ctx context.Context) (map[string]any, error) {
+	store, closeStore, err := openCronStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	return cronstate.ReadJobs(ctx, store)
+}
+
+func readLocalCronRuns(ctx context.Context, limit int) (map[string]any, error) {
+	store, closeStore, err := openCronStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	return cronstate.ReadRuns(ctx, store, limit)
+}
+
+func openCronStore() (*db.Store, func(), error) {
+	cfg, err := cmdutil.LoadConfig()
+	if err != nil {
+		return nil, func() {}, err
+	}
+	dbPath := strings.TrimSpace(cfg.Database.Path)
+	if dbPath == "" {
+		return nil, func() {}, nil
+	}
+	if _, err := os.Stat(dbPath); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, func() {}, nil
+		}
+		return nil, func() {}, fmt.Errorf("read cron database: %w", err)
+	}
+	restoreLogLevel := suppressCronInfoLogs()
+	store, err := db.Open(dbPath)
+	restoreLogLevel()
+	if err != nil {
+		return nil, func() {}, fmt.Errorf("open cron database: %w", err)
+	}
+	return store, func() { _ = store.Close() }, nil
+}
+
+func suppressCronInfoLogs() func() {
+	previous := zerolog.GlobalLevel()
+	if previous <= zerolog.InfoLevel {
+		zerolog.SetGlobalLevel(zerolog.WarnLevel)
+		return func() { zerolog.SetGlobalLevel(previous) }
+	}
+	return func() {}
 }
