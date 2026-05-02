@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // Sentinel errors for common failure modes.
@@ -79,6 +80,24 @@ func HTTPStatusForError(err error) int {
 		return 429
 	case errors.Is(err, ErrUnauthorized):
 		return 403 // Forbidden
+	case errors.Is(err, ErrNetwork):
+		return 503
+	}
+	lowerErr := strings.ToLower(err.Error())
+	if errors.Is(err, ErrLLM) && containsAny(lowerErr,
+		"invalid_request",
+		"invalid request",
+		"returned 400",
+		"returned 422") {
+		return 502 // Bad Gateway: provider rejected Roboticus' request contract.
+	}
+	if errors.Is(err, ErrLLM) && containsAny(lowerErr,
+		"circuit breaker open",
+		"circuit breaker force-opened",
+		"no providers available",
+		"all providers failed: llm error: provider",
+		"all providers failed: network error") {
+		return 503
 	}
 	var ge *GobError
 	if errors.As(err, &ge) {
@@ -100,6 +119,8 @@ func HTTPStatusForError(err error) int {
 			return 429
 		case errors.Is(ge.Category, ErrCreditExhausted):
 			return 402 // Payment Required
+		case errors.Is(ge.Category, ErrNetwork):
+			return 503
 		}
 	}
 	return 500

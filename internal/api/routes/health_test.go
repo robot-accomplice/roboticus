@@ -43,6 +43,26 @@ func TestWriteError_ServerError(t *testing.T) {
 	}
 }
 
+func TestWriteError_ServiceUnavailableIsActionable(t *testing.T) {
+	rec := httptest.NewRecorder()
+	writeError(rec, http.StatusServiceUnavailable, "provider ollama circuit breaker open")
+
+	body := jsonBody(t, rec)
+	if body["detail"] != "provider ollama circuit breaker open" {
+		t.Errorf("503 error should preserve operational detail, got %v", body["detail"])
+	}
+}
+
+func TestWriteError_BadGatewayProviderContractIsActionable(t *testing.T) {
+	rec := httptest.NewRecorder()
+	writeError(rec, http.StatusBadGateway, `provider deepseek returned 400: {"error":{"type":"invalid_request_error","message":"bad wire shape"}}`)
+
+	body := jsonBody(t, rec)
+	if body["detail"] != "provider request rejected as invalid_request; see logs for provider response" {
+		t.Errorf("502 error should preserve sanitized provider-contract detail, got %v", body["detail"])
+	}
+}
+
 func TestWriteJSON(t *testing.T) {
 	rec := httptest.NewRecorder()
 	writeJSON(rec, http.StatusOK, map[string]string{"hello": "world"})

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -139,10 +140,12 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// writeError writes an RFC 9457 Problem Details response for client errors (4xx)
-// and a masked generic response for server errors (5xx).
+// writeError writes an RFC 9457 Problem Details response. Unexpected server
+// faults are masked, but controlled operational unavailability remains
+// actionable so local dashboards and CLI callers can distinguish a tripped
+// provider breaker from a daemon crash.
 func writeError(w http.ResponseWriter, status int, msg string) {
-	if status >= 500 {
+	if status >= 500 && status != http.StatusServiceUnavailable && status != http.StatusBadGateway {
 		log.Warn().Str("error", msg).Int("status", status).Msg("internal server error")
 		w.Header().Set("Content-Type", "application/problem+json")
 		w.WriteHeader(status)
@@ -160,6 +163,20 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 		"type":   "about:blank",
 		"title":  http.StatusText(status),
 		"status": status,
-		"detail": msg,
+		"detail": controlledErrorDetail(status, msg),
 	})
+}
+
+func controlledErrorDetail(status int, msg string) string {
+	if status != http.StatusBadGateway {
+		return msg
+	}
+	lower := strings.ToLower(msg)
+	if strings.Contains(lower, "invalid_request") ||
+		strings.Contains(lower, "invalid request") ||
+		strings.Contains(lower, "returned 400") ||
+		strings.Contains(lower, "returned 422") {
+		return "provider request rejected as invalid_request; see logs for provider response"
+	}
+	return msg
 }
