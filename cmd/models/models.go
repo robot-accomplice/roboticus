@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
@@ -141,6 +142,15 @@ func exerciseConfigMap(cfg core.Config) map[string]any {
 
 func snapshotPtr(s hostresources.Snapshot) *hostresources.Snapshot {
 	return &s
+}
+
+func suppressBenchmarkInfoLogs() func() {
+	previous := zerolog.GlobalLevel()
+	if previous <= zerolog.InfoLevel {
+		zerolog.SetGlobalLevel(zerolog.WarnLevel)
+		return func() { zerolog.SetGlobalLevel(previous) }
+	}
+	return func() {}
 }
 
 var modelsCmd = &cobra.Command{
@@ -507,6 +517,8 @@ scored latency averages. Cloud models skip warm-up.`,
 		}
 		config := exerciseConfigMap(cfg)
 		exerciseCfg := &cfg
+		restoreLogLevel := suppressBenchmarkInfoLogs()
+		defer restoreLogLevel()
 		store, err := db.Open(cfg.Database.Path)
 		if err != nil {
 			return fmt.Errorf("open exercise store: %w", err)

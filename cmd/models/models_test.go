@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rs/zerolog"
 	"github.com/spf13/viper"
 )
 
@@ -356,6 +357,23 @@ func TestModelsExercise_DoesNotUseAgentMessageAPILoopback(t *testing.T) {
 			t.Fatalf("models exercise missing direct pipeline marker %q", want)
 		}
 	}
+}
+
+func TestSuppressBenchmarkInfoLogsRaisesInfoToWarn(t *testing.T) {
+	previous := zerolog.GlobalLevel()
+	zerolog.SetGlobalLevel(zerolog.InfoLevel)
+	restore := suppressBenchmarkInfoLogs()
+	if got := zerolog.GlobalLevel(); got != zerolog.WarnLevel {
+		restore()
+		zerolog.SetGlobalLevel(previous)
+		t.Fatalf("global log level = %s, want warn", got)
+	}
+	restore()
+	if got := zerolog.GlobalLevel(); got != zerolog.InfoLevel {
+		zerolog.SetGlobalLevel(previous)
+		t.Fatalf("restored log level = %s, want info", got)
+	}
+	zerolog.SetGlobalLevel(previous)
 }
 
 func TestFormatExerciseFailureDetail_ProviderTimeoutShowsBudget(t *testing.T) {
