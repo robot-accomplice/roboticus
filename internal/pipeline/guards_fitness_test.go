@@ -331,6 +331,8 @@ func TestGuardChain_Ordering(t *testing.T) {
 	// The runtime full chain should follow the registry-authoritative order.
 	expectedOrder := []string{
 		"empty_response",
+		"code_audit_evidence_order",
+		"named_topic_continuity",
 		"subagent_claim",
 		"execution_truth",
 		"action_verification",

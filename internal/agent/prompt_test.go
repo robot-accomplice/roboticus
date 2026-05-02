@@ -119,6 +119,19 @@ func TestBuildSystemPrompt_SubagentOmitsPersonalityOperatorAndDirectives(t *test
 	if !strings.Contains(prompt, "Separate completed work, evidence, and remaining gaps or uncertainty") {
 		t.Fatal("subagent prompt should require explicit evidence and gap reporting")
 	}
+	if strings.Contains(prompt, "ROVER means Retrieve") {
+		t.Fatal("subagent prompt should omit orchestrator framework vocabulary unless explicitly required")
+	}
+}
+
+func TestBuildSystemPrompt_FrameworkVocabulary(t *testing.T) {
+	prompt := BuildSystemPrompt(PromptConfig{AgentName: "Bot"})
+	if !strings.Contains(prompt, "ROVER means Retrieve, Orient, Validate, Execute, Reflect") {
+		t.Fatal("prompt should include compact ROVER vocabulary")
+	}
+	if !strings.Contains(prompt, "evaluable quality is at least 0.50") {
+		t.Fatal("prompt should include benchmark pass-floor vocabulary")
+	}
 }
 
 func TestBuildSystemPrompt_Empty(t *testing.T) {
@@ -179,6 +192,9 @@ func TestBuildSystemPrompt_OperationalIntrospectionBlock(t *testing.T) {
 	if !strings.Contains(prompt, "Introspection") {
 		t.Error("should contain introspection block")
 	}
+	if !strings.Contains(prompt, "For code audits, inspect source/docs/tests/config before `.git`") {
+		t.Error("compact introspection should prioritize implementation evidence for code audits")
+	}
 
 	// L2+ uses full introspection with a compact tool-surface hint.
 	cfg.BudgetTier = 2
@@ -197,6 +213,9 @@ func TestBuildSystemPrompt_OperationalIntrospectionBlock(t *testing.T) {
 	}
 	if !strings.Contains(prompt, "effective path constraints") {
 		t.Error("introspection should reference effective path constraints instead of vague policy")
+	}
+	if !strings.Contains(prompt, "For code audits, inspect source, documentation, tests, and configuration before version-control metadata") {
+		t.Fatal("full introspection should prioritize implementation evidence for code audits")
 	}
 	if strings.Contains(prompt, "ALWAYS call `recall_memory` to search — even if injected memories are present") {
 		t.Error("L2 should not instruct unconditional memory re-search when injected evidence exists")
@@ -304,6 +323,9 @@ func TestBuildSystemPrompt_FocusedSourceCodeContract(t *testing.T) {
 	}
 	if !strings.Contains(prompt, "Do not broaden the search to parent code directories") {
 		t.Fatal("prompt should discourage broad parent-directory inventory")
+	}
+	if !strings.Contains(prompt, "Do not inspect `.git`, generated artifacts, caches, tool state, or hidden integration directories first") {
+		t.Fatal("prompt should prevent code audits from starting with repository/tooling state")
 	}
 }
 

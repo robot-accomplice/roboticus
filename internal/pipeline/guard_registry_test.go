@@ -8,9 +8,9 @@ func TestGuardRegistry_Chain(t *testing.T) {
 		preset    GuardSetPreset
 		wantCount int
 	}{
-		{"full set", GuardSetFull, 28},
+		{"full set", GuardSetFull, 30},
 		{"stream set", GuardSetStream, 7},
-		{"cached set", GuardSetCached, 25}, // Includes Go-only additive guards such as placeholder_content
+		{"cached set", GuardSetCached, 27}, // Includes Go-only additive guards such as placeholder_content
 		{"none set", GuardSetNone, 0},
 	}
 	for _, tt := range tests {

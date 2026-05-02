@@ -47,6 +47,10 @@ type GuardContext struct {
 
 	// DelegationProvenance tracks subagent lifecycle events in this turn.
 	DelegationProvenance DelegationProvenance
+
+	// NamedTopicAnchors are explicit current-session names the operator gave
+	// to narrowed topics or concerns before the current user prompt.
+	NamedTopicAnchors []string
 }
 
 // ToolResultEntry pairs a tool name with its output.

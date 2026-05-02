@@ -455,6 +455,19 @@ This file follows the same C4 conventions used elsewhere in the repo:
   follow-up relative read/list/search/glob tool calls within that turn must
   anchor to that resolved root rather than silently falling back to the generic
   workspace root.
+- filesystem inspection root identity must also survive session reloads.
+  Channel and dashboard turns may reconstruct a session from persisted rows
+  between messages, so the pipeline must recover the latest explicit successful
+  filesystem-inspection root from durable tool evidence before same-tree
+  follow-ups run.
+- code audits start with implementation evidence. Source, documentation, tests,
+  and configuration come before `.git`, generated artifacts, caches, tool
+  state, or hidden integration directories unless the operator explicitly asks
+  for history or tooling/repository hygiene.
+- named current-session topic anchors are durable continuity evidence. If the
+  operator explicitly names a narrowed concern, return-to-topic turns must
+  preserve that name and treat broader brainstorm summaries as background; the
+  guard context must expose these anchors for retry validation.
 - user correction turns must update the active task interpretation before
   response generation. Corrections such as "section, not session" are not
   license to invent unrelated server/config work

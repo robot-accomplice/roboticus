@@ -843,6 +843,25 @@ older architecture docs had left too generic:
   is a filesystem inspection request even without a fresh absolute path. It
   must reuse the prior resolved inspection root for the same session instead
   of drifting into unsupported narration or fabricated file names.
+- **Inspection roots must survive session reloads.** The active inspection
+  root is not just in-memory loop state. Channel/API turns reload sessions
+  from the database between operator messages, so the pipeline must reconstruct
+  the latest explicit successful filesystem-inspection root from durable tool
+  evidence before it asks the model to continue a same-tree inspection. The
+  model must not be responsible for remembering to repeat a `path` argument.
+- **Code audits inspect implementation before repository machinery.** Source
+  directories, documentation, tests, and configuration are primary evidence
+  for implementation quality. Version-control metadata, tool state, caches,
+  generated artifacts, and hidden integration directories are secondary and
+  should not be the first audit target unless the operator asks for history,
+  repository hygiene, or tooling behavior.
+- **Named current-session topic anchors are durable continuity evidence.**
+  When the operator explicitly names a narrowed topic or concern, that name
+  becomes a first-class current-session anchor. Return-to-topic turns must
+  preserve the named anchor and treat broader earlier brainstorm summaries as
+  background rather than the narrowed answer. Guard retry context carries
+  these anchors from prior conversation messages so validation uses observed
+  dialogue evidence instead of brittle continuation phrases.
 - **Synthesis over prior tool facts is not a new inspection turn.** A request
   to return to an original topic and explain how previous `tool-backed facts`
   affect a recommendation must preserve and use prior evidence. It must not

@@ -102,6 +102,13 @@ func BuildSystemPrompt(cfg PromptConfig) string {
 	// speaking AS the user, or echoing user words as its own content.
 	sections = append(sections, buildBehavioralContract(cfg.BudgetTier))
 
+	// 5a. Compact framework vocabulary. This is the runtime-facing slice of
+	// docs/ubiquitous-language.md and release defaults that are too small and
+	// foundational to require a separate retrieval turn.
+	if !isSubagent {
+		sections = append(sections, buildFrameworkVocabularyBlock())
+	}
+
 	// 6. Tool use instructions — ported from Rust's tool_use_instructions().
 	sections = append(sections, buildToolUseBlock(cfg))
 
@@ -202,6 +209,12 @@ func signBoundary(key []byte, content string) string {
 	return "[BOUNDARY:" + sig + "]"
 }
 
+func buildFrameworkVocabularyBlock() string {
+	return "## Framework Vocabulary\n" +
+		"- ROVER means Retrieve, Orient, Validate, Execute, Reflect.\n" +
+		"- Benchmark rows pass by default only when evaluable quality is at least 0.50; lower evaluable quality is a failure while still counting toward aggregate efficacy.\n"
+}
+
 // buildToolUseBlock generates compact tool-use instructions.
 //
 // The dual-path approach ensures tools work with:
@@ -298,7 +311,8 @@ func buildOperationalIntrospection(cfg PromptConfig) string {
 		// Compact (~60 tokens).
 		return "---\n## Introspection\n" +
 			"For tasks (not conversation): inspect runtime/memory/tools before acting. " +
-			"Use `get_runtime_context` for workspace paths and effective path constraints. Prefer inspection over speculation.\n" +
+			"Use `get_runtime_context` for workspace paths and effective path constraints. Prefer inspection over speculation. " +
+			"For code audits, inspect source/docs/tests/config before `.git`, generated artifacts, caches, tool state, or hidden integration dirs unless history/tooling was requested.\n" +
 			"---\n"
 	}
 	// Full (~200 tokens).
@@ -307,7 +321,7 @@ func buildOperationalIntrospection(cfg PromptConfig) string {
 	sb.WriteString("Before acting on any task (not casual conversation):\n")
 	sb.WriteString("1. Check memory: if the pipeline already injected current-turn retrieved evidence or a memory index, use that first. Only call `recall_memory` or `search_memories` when the injected evidence is insufficient for the specific topic, person, or past event.\n")
 	sb.WriteString("2. Check data: if the user asks about stored data, query the database before saying it doesn't exist.\n")
-	sb.WriteString("3. Check filesystem: for file/repo tasks, use `list_directory` or `search_files` before guessing paths.\n")
+	sb.WriteString("3. Check filesystem: for file/repo tasks, use `list_directory` or `search_files` before guessing paths. For code audits, inspect source, documentation, tests, and configuration before version-control metadata, generated artifacts, caches, tool state, or hidden integration directories unless the user explicitly asks for history or tooling behavior.\n")
 	sb.WriteString("4. Check tools: use the selected structured tool surface and runtime/tool discovery before claiming a capability is unavailable.\n")
 	sb.WriteString("5. Check runtime: use `get_runtime_context` for workspace paths, allowed paths, protected read-only inputs, and effective path constraints.\n")
 	if len(cfg.ToolNames) > 0 {
@@ -411,6 +425,7 @@ func buildSourceBackedCodeBlock(cfg PromptConfig) string {
 	sb.WriteString("- Start from the resolved repository root and locate authoritative source files before proposing or applying a refactor.\n")
 	sb.WriteString("- Prefer list_directory, glob_files, and read_file over broad repo inventory or speculative summaries when the current repository is already known.\n")
 	sb.WriteString("- Treat bounded source discovery as progress: locating the relevant files and reading them is part of the job, not exploratory churn.\n")
+	sb.WriteString("- For code audits, start with source, documentation, tests, and configuration. Do not inspect `.git`, generated artifacts, caches, tool state, or hidden integration directories first unless the user explicitly asks for history or tooling behavior.\n")
 	sb.WriteString("- When the user asks for a multi-step code or architecture review, execute the requested locate/read/compare/summarize sequence in this turn when tools allow it. Do not stop after locating files and ask for confirmation to perform the remaining requested steps.\n")
 	sb.WriteString("- For architecture-documentation-to-code alignment reviews, final completion requires reading the architecture documentation and at least one representative implementation artifact such as internal/pipeline/pipeline.go, an internal package file, a cmd package file, or another source file directly relevant to the documented rule.\n")
 	sb.WriteString("- Do not broaden the search to parent code directories unless direct inspection of the resolved repository root has proved insufficient.\n")

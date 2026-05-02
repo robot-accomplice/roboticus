@@ -7,6 +7,165 @@ import (
 	agenttools "roboticus/internal/agent/tools"
 )
 
+// --- CodeAuditEvidenceOrderGuard ---
+
+// CodeAuditEvidenceOrderGuard retries code-audit advice that starts from
+// repository/tooling metadata instead of implementation evidence.
+type CodeAuditEvidenceOrderGuard struct{}
+
+func (g *CodeAuditEvidenceOrderGuard) Name() string { return "code_audit_evidence_order" }
+func (g *CodeAuditEvidenceOrderGuard) Check(content string) GuardResult {
+	return GuardResult{Passed: true}
+}
+func (g *CodeAuditEvidenceOrderGuard) CheckWithContext(content string, ctx *GuardContext) GuardResult {
+	if ctx == nil {
+		return GuardResult{Passed: true}
+	}
+	prompt := strings.ToLower(ctx.UserPrompt)
+	if !containsAnyMarker(prompt, []string{"code audit", "audit the code", "review the code", "implementation audit"}) {
+		return GuardResult{Passed: true}
+	}
+	lower := strings.ToLower(content)
+	if !startsWithSecondaryAuditTarget(lower) {
+		return GuardResult{Passed: true}
+	}
+	if containsAnyMarker(lower, []string{"internal", "cmd", "docs", "scripts", "testutil", "source", "tests", "configuration"}) {
+		return GuardResult{Passed: true}
+	}
+	return GuardResult{
+		Passed: false,
+		Retry:  true,
+		Reason: "code audit advice prioritized secondary repository/tooling/generated state over source, documentation, tests, or configuration",
+	}
+}
+
+func startsWithSecondaryAuditTarget(lower string) bool {
+	secondaryTargets := []string{
+		"inspect the `.git", "inspect `.git", "start with `.git", "begin with `.git",
+		"inspect the .git", "inspect .git", "start with .git", "begin with .git",
+		"would inspect the `.git", "would inspect `.git", "would inspect the .git", "would inspect .git",
+		"i'd inspect the `.git", "i would inspect the `.git", "i'd inspect .git", "i would inspect .git",
+		"version control history", "version-control history",
+		"inspect the `.github", "inspect `.github", "would inspect `.github", "i would inspect `.github",
+		"inspect the `.cursor", "inspect `.cursor", "would inspect `.cursor", "i would inspect `.cursor",
+		"inspect the `.serena", "inspect `.serena", "would inspect `.serena", "i would inspect `.serena",
+		"inspect the `.claude", "inspect `.claude", "would inspect `.claude", "i would inspect `.claude",
+		"inspect the `.playwright", "inspect `.playwright", "would inspect `.playwright", "i would inspect `.playwright",
+		"inspect the `.pla", "inspect `.pla", "would inspect `.pla", "i would inspect `.pla",
+		"inspect the `.play", "inspect `.play", "would inspect `.play", "i would inspect `.play",
+		"inspect hidden", "would inspect hidden", "hidden directory", "hidden tool",
+		"inspect generated", "would inspect generated", "generated artifacts",
+		"inspect cache", "would inspect cache", "inspect tmp", "would inspect tmp",
+	}
+	return containsAnyMarker(lower, secondaryTargets)
+}
+
+// --- NamedTopicContinuityGuard ---
+
+// NamedTopicContinuityGuard retries return-to-topic answers that omit an
+// explicit topic name the operator already assigned in the current session.
+type NamedTopicContinuityGuard struct{}
+
+func (g *NamedTopicContinuityGuard) Name() string { return "named_topic_continuity" }
+func (g *NamedTopicContinuityGuard) Check(content string) GuardResult {
+	return GuardResult{Passed: true}
+}
+func (g *NamedTopicContinuityGuard) CheckWithContext(content string, ctx *GuardContext) GuardResult {
+	if ctx == nil || len(ctx.NamedTopicAnchors) == 0 {
+		return GuardResult{Passed: true}
+	}
+	if exactOutputContractPrompt(ctx.UserPrompt) {
+		return GuardResult{Passed: true}
+	}
+	if !returnToPriorTopicPrompt(ctx.UserPrompt) {
+		return GuardResult{Passed: true}
+	}
+	lower := strings.ToLower(content)
+	for _, anchor := range ctx.NamedTopicAnchors {
+		if strings.Contains(lower, strings.ToLower(anchor)) {
+			return GuardResult{Passed: true}
+		}
+	}
+	return GuardResult{
+		Passed: false,
+		Retry:  true,
+		Reason: "return-to-topic answer omitted explicit named current-session topic anchor",
+	}
+}
+
+var namedTopicAnchorRe = regexp.MustCompile(`\b[A-Za-z][A-Za-z0-9]+(?:-[A-Za-z0-9]+)+\b`)
+
+func namedTopicAnchorsFromMessage(content string) []string {
+	trimmed := strings.TrimSpace(content)
+	if trimmed == "" || !explicitNamedTopicContext(trimmed) {
+		return nil
+	}
+	matches := namedTopicAnchorRe.FindAllString(trimmed, -1)
+	anchors := make([]string, 0, len(matches))
+	for _, match := range matches {
+		anchor := strings.ToLower(strings.Trim(match, "`\"'.,;:()[]{}"))
+		if len(anchor) < 8 || strings.Count(anchor, "-") == 0 {
+			continue
+		}
+		anchors = append(anchors, anchor)
+	}
+	return anchors
+}
+
+func explicitNamedTopicContext(content string) bool {
+	lower := strings.ToLower(content)
+	return containsAnyMarker(lower, []string{
+		"narrowed concern",
+		"call that",
+		"call this",
+		"named concern",
+		"name for",
+		"named topic",
+	})
+}
+
+func returnToPriorTopicPrompt(prompt string) bool {
+	lower := strings.ToLower(prompt)
+	return containsAnyMarker(lower, []string{
+		"return to",
+		"back to",
+		"narrowed topic",
+		"what did we narrow",
+		"restate the narrowed",
+		"resume",
+	})
+}
+
+func exactOutputContractPrompt(prompt string) bool {
+	lower := strings.ToLower(prompt)
+	return containsAnyMarker(lower, []string{
+		"answer with only",
+		"reply with only",
+		"respond with only",
+		"answer only",
+		"reply only",
+		"respond only",
+	})
+}
+
+func dedupeStringsPreserveOrder(values []string) []string {
+	seen := make(map[string]bool, len(values))
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		trimmed := strings.TrimSpace(value)
+		if trimmed == "" {
+			continue
+		}
+		key := strings.ToLower(trimmed)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, trimmed)
+	}
+	return out
+}
+
 // --- SubagentClaimGuard ---
 
 // SubagentClaimGuard detects responses that narrate delegation instead of

@@ -3,8 +3,10 @@ package pipeline
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"math"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -894,7 +896,85 @@ func (p *Pipeline) loadSession(ctx context.Context, input Input) (*Session, erro
 			sess.AddSystemMessage(content)
 		}
 	}
+	p.restoreRecentInspectionRoot(ctx, sess)
 	return sess, nil
+}
+
+func (p *Pipeline) restoreRecentInspectionRoot(ctx context.Context, sess *Session) {
+	if p == nil || p.store == nil || sess == nil || strings.TrimSpace(sess.ID) == "" {
+		return
+	}
+	rows, err := p.store.QueryContext(ctx,
+		`SELECT tc.tool_name, tc.input
+		   FROM tool_calls tc
+		   JOIN turns t ON t.id = tc.turn_id
+		  WHERE t.session_id = ?
+		    AND tc.status = 'success'
+		    AND tc.tool_name IN ('glob_files', 'list_directory', 'search_files', 'read_file', 'inventory_projects')
+		  ORDER BY datetime(tc.created_at) DESC, tc.rowid DESC
+		  LIMIT 20`,
+		sess.ID,
+	)
+	if err != nil {
+		return
+	}
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		var toolName, rawInput string
+		if err := rows.Scan(&toolName, &rawInput); err != nil {
+			continue
+		}
+		root := inspectionRootFromToolInput(toolName, rawInput, sess.AllowedPaths)
+		if root == "" {
+			continue
+		}
+		sess.SetInspectionTargetRoots([]string{root})
+		sess.SetInspectionTargetSummary(fmt.Sprintf("This turn continues the prior filesystem inspection root: %s. Inspect this target directly with list_directory, glob_files, or read_file before answering. Do not claim inability unless a tool call against this target fails.", root))
+		return
+	}
+}
+
+func inspectionRootFromToolInput(toolName, rawInput string, allowedPaths []string) string {
+	if strings.TrimSpace(rawInput) == "" {
+		return ""
+	}
+	var fields map[string]any
+	if err := json.Unmarshal([]byte(rawInput), &fields); err != nil {
+		return ""
+	}
+	for _, key := range []string{"path", "root", "directory", "dir"} {
+		value, ok := fields[key].(string)
+		if !ok {
+			continue
+		}
+		root := cleanDurableInspectionRoot(toolName, value, allowedPaths)
+		if root != "" {
+			return root
+		}
+	}
+	return ""
+}
+
+func cleanDurableInspectionRoot(toolName, value string, allowedPaths []string) string {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" || trimmed == "." || !filepath.IsAbs(trimmed) {
+		return ""
+	}
+	cleaned := filepath.Clean(trimmed)
+	if toolName == "read_file" {
+		cleaned = filepath.Dir(cleaned)
+	}
+	for _, allowed := range allowedPaths {
+		allowed = filepath.Clean(strings.TrimSpace(allowed))
+		if allowed == "" {
+			continue
+		}
+		if cleaned == allowed || strings.HasPrefix(cleaned, allowed+string(filepath.Separator)) {
+			return cleaned
+		}
+	}
+	return ""
 }
 
 func (p *Pipeline) loadSessionByID(ctx context.Context, sessionID string, input Input) (*Session, error) {

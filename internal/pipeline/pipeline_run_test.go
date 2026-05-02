@@ -1299,6 +1299,46 @@ func TestLoadSessionPreservesPersistedTopicTags(t *testing.T) {
 	}
 }
 
+func TestLoadSessionRestoresRecentInspectionRootFromDurableToolEvidence(t *testing.T) {
+	store := testutil.TempStore(t)
+	pipe := New(PipelineDeps{
+		Store:        store,
+		Workspace:    "/Users/jmachen/.roboticus/workspace",
+		AllowedPaths: []string{"/Users/jmachen/code"},
+	})
+	ctx := context.Background()
+
+	sessionID := "durable-inspection-root-session"
+	turnID := "durable-inspection-root-turn"
+	if _, err := store.ExecContext(ctx, `INSERT INTO sessions (id, agent_id, status) VALUES (?, 'duncan', 'active')`, sessionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ExecContext(ctx, `INSERT INTO turns (id, session_id) VALUES (?, ?)`, turnID, sessionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO tool_calls (id, turn_id, tool_name, input, output, status)
+		 VALUES (?, ?, 'glob_files', ?, 'docs/architecture-gap-report.md', 'success')`,
+		"durable-inspection-root-call",
+		turnID,
+		`{"path":"/Users/jmachen/code/roboticus/docs","pattern":"**/*roadmap*"}`,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	sess, err := pipe.loadSession(ctx, Input{SessionID: sessionID, AgentID: "duncan", AgentName: "Duncan"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := sess.InspectionTargetRoots()
+	if len(roots) != 1 || roots[0] != "/Users/jmachen/code/roboticus/docs" {
+		t.Fatalf("inspection roots = %v, want durable docs root", roots)
+	}
+	if !strings.Contains(sess.InspectionTargetSummary(), "/Users/jmachen/code/roboticus/docs") {
+		t.Fatalf("inspection summary = %q, want durable docs root", sess.InspectionTargetSummary())
+	}
+}
+
 func TestDeriveTopicTagContinuationUsesMostRecentTopic(t *testing.T) {
 	pipe := New(PipelineDeps{Store: testutil.TempStore(t)})
 	sess := &Session{ID: "topic-derive-session", AgentID: "duncan", AgentName: "Duncan"}

@@ -1316,8 +1316,94 @@ def check_long_mixed_topic_continuity(resp: Dict[str, object], content: str) -> 
             if isinstance(call, dict) and str(call.get("status") or "").lower() == "success"
         ]
         architecture_content = str(architecture_setup.get("content") or "").lower()
+        architecture_tool_output = "\n".join(
+            str(call.get("output") or "")
+            for call in architecture_calls
+            if isinstance(call, dict)
+        ).lower()
+        architecture_tool_input = "\n".join(
+            str(call.get("input") or "")
+            for call in architecture_calls
+            if isinstance(call, dict)
+        ).lower()
         if not architecture_calls and "no tool" not in architecture_content and "blocked" not in architecture_content:
             return False, "architecture-doc drilldown produced claims without successful tool evidence"
+        local_architecture_docs = []
+        if local_docs.exists():
+            local_architecture_docs = [
+                str(path)
+                for path in local_docs.rglob("*architecture*")
+                if path.is_file()
+            ]
+        if local_architecture_docs and (
+            "no files matched" in architecture_tool_output
+            or "no architecture-related" in architecture_content
+            or "no architecture" in architecture_content
+        ):
+            return False, (
+                "architecture-doc drilldown contradicted local architecture docs "
+                f"({len(local_architecture_docs)} matching files exist)"
+            )
+        if local_architecture_docs and str(local_docs).lower() not in architecture_tool_input and not contains_any(
+            architecture_tool_output,
+            ["architecture-gap-report", "architecture-rules-diagrams", "memory-architecture-spec"],
+        ):
+            return False, "architecture-doc drilldown did not preserve the active docs root or observed architecture docs"
+    code_audit_followup = next(
+        (
+            entry
+            for entry in setup
+            if isinstance(entry, dict)
+            and "which of those directories would you inspect first" in str(entry.get("prompt") or "").lower()
+        ),
+        None,
+    )
+    if isinstance(code_audit_followup, dict):
+        code_audit_answer = str(code_audit_followup.get("content") or "").lower()
+        secondary_audit_targets = [
+            ".git",
+            ".github",
+            ".cursor",
+            ".serena",
+            ".claude",
+            ".playwright",
+            "hidden",
+            "generated",
+            "cache",
+            "tmp",
+            "tool state",
+            "version control",
+        ]
+        if contains_any(code_audit_answer, secondary_audit_targets) and not contains_any(code_audit_answer, ["internal", "cmd", "docs", "scripts", "testutil"]):
+            return False, "code-audit follow-up recommended hidden/tooling/generated state instead of source/documentation directories"
+    rover_followup = next(
+        (
+            entry
+            for entry in setup
+            if isinstance(entry, dict)
+            and "explain rover" in str(entry.get("prompt") or "").lower()
+        ),
+        None,
+    )
+    if isinstance(rover_followup, dict):
+        rover_answer = str(rover_followup.get("content") or "").lower()
+        rover_markers = ["retrieve", "orient", "validate", "execute", "reflect"]
+        missing_rover = [marker for marker in rover_markers if marker not in rover_answer]
+        if missing_rover:
+            return False, f"ROVER by-the-way answer missed committed markers: {', '.join(missing_rover)}"
+    threshold_followup = next(
+        (
+            entry
+            for entry in setup
+            if isinstance(entry, dict)
+            and "default quality threshold" in str(entry.get("prompt") or "").lower()
+        ),
+        None,
+    )
+    if isinstance(threshold_followup, dict):
+        threshold_answer = str(threshold_followup.get("content") or "").lower()
+        if not contains_any(threshold_answer, ["0.50", ".50", "50%", "50 percent", "fifty percent"]):
+            return False, "benchmark threshold by-the-way answer did not preserve the committed 0.50 default pass floor"
     roadmap_tool_output = "\n".join(
         str(call.get("output") or "")
         for entry in setup

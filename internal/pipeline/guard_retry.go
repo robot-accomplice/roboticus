@@ -56,6 +56,11 @@ var guardRetryDirectives = map[string]RetryDirective{
 		TokenBudget: 0,
 		Instruction: "Only claim tool execution if you actually called a tool. Check your tool results.",
 	},
+	"code_audit_evidence_order": {
+		GuardName:   "code_audit_evidence_order",
+		TokenBudget: 0,
+		Instruction: "For code audits, choose implementation evidence first: source directories, documentation, tests, and configuration. Do not choose .git, generated artifacts, caches, tool state, or hidden integration directories first unless the user explicitly asked for history or tooling behavior.",
+	},
 	"financial_action_truth": {
 		GuardName:   "financial_action_truth",
 		TokenBudget: 512,
@@ -234,15 +239,27 @@ func retryWithGuardsDetailed(
 func retryInstructionForGuardResult(violations []string, reason string, guardCtx *GuardContext) string {
 	for _, violation := range violations {
 		name := strings.TrimSpace(strings.SplitN(violation, ":", 2)[0])
-		if name != "task_deferral" {
-			continue
+		switch name {
+		case "named_topic_continuity":
+			if instruction := namedTopicContinuityRetryInstruction(guardCtx); instruction != "" {
+				return instruction
+			}
+		case "task_deferral":
+			if taskDeferralNeedsArtifactWriteRetry(reason, guardCtx) {
+				return artifactWriteRetryInstruction(guardCtx)
+			}
 		}
-		if taskDeferralNeedsArtifactWriteRetry(reason, guardCtx) {
-			return artifactWriteRetryInstruction(guardCtx)
-		}
-		break
 	}
 	return retryInstructionForViolations(violations)
+}
+
+func namedTopicContinuityRetryInstruction(guardCtx *GuardContext) string {
+	if guardCtx == nil || len(guardCtx.NamedTopicAnchors) == 0 {
+		return ""
+	}
+	return "Use the explicit named current-session topic anchor(s): " +
+		strings.Join(guardCtx.NamedTopicAnchors, ", ") +
+		". When the user asks to return to the original or narrowed topic, preserve these anchor names and treat broader earlier brainstorm summaries as background."
 }
 
 func retryInstructionForViolations(violations []string) string {
