@@ -49,12 +49,51 @@ func BuildRegistryView(ctx context.Context, store *db.Store, cfg *core.Config) (
 		},
 	}
 
-	subagents, _, _, _, err := BuildSubagentRosterCards(ctx, rq, nil, primaryName)
+	allSkillNames, err := ListSkillNames(ctx, rq)
+	if err != nil {
+		allSkillNames = []string{}
+	}
+	subagents, _, _, _, err := BuildSubagentRosterCards(ctx, rq, allSkillNames, primaryName)
 	if err != nil {
 		return agents, err
 	}
 	agents = append(agents, subagents...)
 	return agents, nil
+}
+
+// BuildSubagentRegistryView returns the persisted subagent inventory using the
+// same normalized projection as the full registry.
+func BuildSubagentRegistryView(ctx context.Context, store *db.Store, supervisor string) ([]map[string]any, error) {
+	rq := db.NewRouteQueries(store)
+	allSkillNames, err := ListSkillNames(ctx, rq)
+	if err != nil {
+		allSkillNames = []string{}
+	}
+	subagents, _, _, _, err := BuildSubagentRosterCards(ctx, rq, allSkillNames, supervisor)
+	return subagents, err
+}
+
+// ListSkillNames reads the loaded skill names used for shared-skill metadata.
+func ListSkillNames(ctx context.Context, rq *db.RouteQueries) ([]string, error) {
+	skillRows, err := rq.ListSkillNamesAndKinds(ctx)
+	if err != nil {
+		return []string{}, err
+	}
+	defer func() { _ = skillRows.Close() }()
+
+	names := make([]string, 0)
+	for skillRows.Next() {
+		var name, kind string
+		var enabled bool
+		if err := skillRows.Scan(&name, &kind, &enabled); err != nil {
+			return []string{}, err
+		}
+		names = append(names, name)
+	}
+	if names == nil {
+		names = []string{}
+	}
+	return names, skillRows.Err()
 }
 
 // BuildSubagentRosterCards returns the normalized subagent read model shared by

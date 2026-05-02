@@ -2,12 +2,16 @@ package admin
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 
 	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/agentstate"
 	"roboticus/internal/core"
+	"roboticus/internal/db"
 
 	"github.com/spf13/cobra"
 )
@@ -21,7 +25,7 @@ var adminRosterCmd = &cobra.Command{
 	Use:   "roster",
 	Short: "List all agents in the roster",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIGet("/api/roster")
+		data, err := readLocalAdminRoster(adminCommandContext(cmd))
 		if err != nil {
 			return err
 		}
@@ -103,13 +107,76 @@ var adminSubagentsCmd = &cobra.Command{
 	Use:   "subagents",
 	Short: "List registered sub-agents",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIGet("/api/subagents")
+		data, err := readLocalAdminSubagents(adminCommandContext(cmd))
 		if err != nil {
 			return err
 		}
 		cmdutil.PrintJSON(data)
 		return nil
 	},
+}
+
+func readLocalAdminRoster(ctx context.Context) (map[string]any, error) {
+	store, cfg, closeStore, err := openAdminAgentStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	agents, err := agentstate.BuildRegistryView(ctx, store, cfg)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"agents":   agents,
+		"roster":   agents,
+		"count":    len(agents),
+		"evidence": "local_agent_registry",
+	}, nil
+}
+
+func readLocalAdminSubagents(ctx context.Context) (map[string]any, error) {
+	store, cfg, closeStore, err := openAdminAgentStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	supervisor := "orchestrator"
+	if cfg != nil && strings.TrimSpace(cfg.Agent.Name) != "" {
+		supervisor = cfg.Agent.Name
+	}
+	agents, err := agentstate.BuildSubagentRegistryView(ctx, store, supervisor)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"agents":   agents,
+		"count":    len(agents),
+		"evidence": "local_agent_registry",
+	}, nil
+}
+
+func openAdminAgentStore() (*db.Store, *core.Config, func(), error) {
+	cfg, err := cmdutil.LoadConfig()
+	if err != nil {
+		return nil, nil, func() {}, err
+	}
+	dbPath := strings.TrimSpace(cfg.Database.Path)
+	if dbPath == "" {
+		return nil, nil, func() {}, fmt.Errorf("database path is not configured")
+	}
+	if _, err := os.Stat(dbPath); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil, func() {}, fmt.Errorf("agent registry database not found at %s", dbPath)
+		}
+		return nil, nil, func() {}, fmt.Errorf("read agent registry database: %w", err)
+	}
+	restoreLogLevel := suppressStatsInfoLogs()
+	store, err := db.Open(dbPath)
+	restoreLogLevel()
+	if err != nil {
+		return nil, nil, func() {}, fmt.Errorf("open agent registry database: %w", err)
+	}
+	return store, &cfg, func() { _ = store.Close() }, nil
 }
 
 var adminStatsCmd = &cobra.Command{

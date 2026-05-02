@@ -73,6 +73,84 @@ func TestAdminModelsCmd_LocalConfigInventory(t *testing.T) {
 	}
 }
 
+func TestAdminRosterSubagentsCmds_DoNotUseAgentInventoryAPILoopback(t *testing.T) {
+	withAdminAgentStore(t, seedAdminAgentRows)
+
+	callCount := 0
+	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		callCount++
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":"unexpected api call"}`))
+	}))
+	defer cleanup()
+
+	for _, tc := range []struct {
+		name string
+		cmd  func() error
+	}{
+		{"roster", func() error { return adminRosterCmd.RunE(adminRosterCmd, nil) }},
+		{"subagents", func() error { return adminSubagentsCmd.RunE(adminSubagentsCmd, nil) }},
+	} {
+		if err := tc.cmd(); err != nil {
+			t.Fatalf("admin %s local registry: %v", tc.name, err)
+		}
+	}
+	if callCount != 0 {
+		t.Fatalf("admin roster/subagents must not call agent inventory API loopback; got %d call(s)", callCount)
+	}
+
+	source, err := os.ReadFile("admin.go")
+	if err != nil {
+		t.Fatalf("read admin.go: %v", err)
+	}
+	for _, banned := range []string{`/api/roster`, `/api/subagents`} {
+		if strings.Contains(string(source), banned) {
+			t.Fatalf("admin inventory retained API loopback marker %q", banned)
+		}
+	}
+}
+
+func TestAdminRosterAndSubagentsCmd_LocalStore(t *testing.T) {
+	withAdminAgentStore(t, seedAdminAgentRows)
+
+	rosterOut := captureAdminStdout(t, func() {
+		if err := adminRosterCmd.RunE(adminRosterCmd, nil); err != nil {
+			t.Fatalf("admin roster local store: %v", err)
+		}
+	})
+	for _, want := range []string{
+		`"evidence": "local_agent_registry"`,
+		`"role": "orchestrator"`,
+		`"role": "subagent"`,
+		`"source_role": "specialist"`,
+		`"shared_skills": [`,
+		`"audit-service"`,
+	} {
+		if !strings.Contains(rosterOut, want) {
+			t.Fatalf("admin roster output missing %q:\n%s", want, rosterOut)
+		}
+	}
+
+	subagentsOut := captureAdminStdout(t, func() {
+		if err := adminSubagentsCmd.RunE(adminSubagentsCmd, nil); err != nil {
+			t.Fatalf("admin subagents local store: %v", err)
+		}
+	})
+	if strings.Contains(subagentsOut, `"role": "orchestrator"`) {
+		t.Fatalf("admin subagents should not include orchestrator:\n%s", subagentsOut)
+	}
+	for _, want := range []string{
+		`"count": 2`,
+		`"id": "market_analysis"`,
+		`"id": "risk_management"`,
+		`"supervisor": "duncan"`,
+	} {
+		if !strings.Contains(subagentsOut, want) {
+			t.Fatalf("admin subagents output missing %q:\n%s", want, subagentsOut)
+		}
+	}
+}
+
 func TestMetricsDBBackedCmds_DoNotUseStatsAPILoopback(t *testing.T) {
 	source, err := os.ReadFile("metrics.go")
 	if err != nil {
@@ -236,6 +314,70 @@ func withMetricsStore(t *testing.T, seed func(*db.Store)) {
 		viper.Set("providers_file", oldProvidersFile)
 		viper.Set("server.port", oldPort)
 	})
+}
+
+func withAdminAgentStore(t *testing.T, seed func(*testing.T, *db.Store)) {
+	t.Helper()
+	dbPath := filepath.Join(t.TempDir(), "agents.db")
+	store, err := db.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open admin agents db: %v", err)
+	}
+	if seed != nil {
+		seed(t, store)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close admin agents db: %v", err)
+	}
+
+	oldDB := viper.GetString("database.path")
+	oldProvidersFile := viper.GetString("providers_file")
+	oldAgentIDSet := viper.IsSet("agent.id")
+	oldAgentID := viper.GetString("agent.id")
+	oldAgentNameSet := viper.IsSet("agent.name")
+	oldAgentName := viper.GetString("agent.name")
+	oldPrimarySet := viper.IsSet("models.primary")
+	oldPrimary := viper.GetString("models.primary")
+	oldPort := viper.GetInt("server.port")
+	viper.Set("database.path", dbPath)
+	viper.Set("providers_file", filepath.Join(t.TempDir(), "providers.toml"))
+	viper.Set("agent.id", "default")
+	viper.Set("agent.name", "Duncan")
+	viper.Set("models.primary", "deepseek/deepseek-v4-flash")
+	viper.Set("server.port", 18789)
+	t.Cleanup(func() {
+		viper.Set("database.path", oldDB)
+		viper.Set("providers_file", oldProvidersFile)
+		restoreViperString("agent.id", oldAgentID, oldAgentIDSet)
+		restoreViperString("agent.name", oldAgentName, oldAgentNameSet)
+		restoreViperString("models.primary", oldPrimary, oldPrimarySet)
+		viper.Set("server.port", oldPort)
+	})
+}
+
+func restoreViperString(key string, value string, wasSet bool) {
+	if wasSet {
+		viper.Set(key, value)
+		return
+	}
+	viper.Set(key, nil)
+}
+
+func seedAdminAgentRows(t *testing.T, store *db.Store) {
+	t.Helper()
+	statements := []string{
+		`INSERT INTO skills (id, name, kind, source_path, content_hash, enabled)
+		 VALUES ('skill-1', 'audit-service', 'structured', '/tmp/audit-service/SKILL.md', 'hash-1', 1)`,
+		`INSERT INTO sub_agents (id, name, display_name, model, role, description, skills_json, enabled, session_count, status)
+		 VALUES ('sa1', 'market_analysis', 'Market Analysis', 'auto', 'specialist', 'Analyze markets', '["market-analysis"]', 1, 5, 'registered')`,
+		`INSERT INTO sub_agents (id, name, display_name, model, role, description, skills_json, enabled, session_count, status)
+		 VALUES ('sa2', 'risk_management', 'Risk Management', 'auto', 'worker', 'Manage risk', '["risk-management"]', 0, 2, 'stopped')`,
+	}
+	for _, stmt := range statements {
+		if _, err := store.ExecContext(t.Context(), stmt); err != nil {
+			t.Fatalf("seed admin agent statement failed: %v\n%s", err, stmt)
+		}
+	}
 }
 
 func captureAdminStdout(t *testing.T, fn func()) string {

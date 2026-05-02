@@ -286,6 +286,7 @@ func TestAdminRosterCmd_WithMockServer(t *testing.T) {
 		"agents": []any{},
 	}))
 	defer cleanup()
+	ensureAPITestDatabase(t)
 
 	cmd := findSubCmd(t, "admin", "roster")
 	if err := cmd.RunE(cmd, nil); err != nil {
@@ -310,10 +311,22 @@ func TestAdminSubagentsCmd_WithMockServer(t *testing.T) {
 		"subagents": []any{},
 	}))
 	defer cleanup()
+	ensureAPITestDatabase(t)
 
 	cmd := findSubCmd(t, "admin", "subagents")
 	if err := cmd.RunE(cmd, nil); err != nil {
 		t.Fatalf("admin subagents: %v", err)
+	}
+}
+
+func ensureAPITestDatabase(t *testing.T) {
+	t.Helper()
+	store, err := db.Open(viper.GetString("database.path"))
+	if err != nil {
+		t.Fatalf("open api command test database: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close api command test database: %v", err)
 	}
 }
 

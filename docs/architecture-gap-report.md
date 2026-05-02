@@ -1169,6 +1169,12 @@ older architecture docs had left too generic:
   now flow through one authoritative orchestration control surface that writes
   the same `tasks`, `task_events`, and `agent_delegation_outcomes` artifacts
   the runtime already exposes for task inspection and retry.
+- **Admin roster inventory now consumes the shared agent registry producer.**
+  `roboticus admin roster` and `roboticus admin subagents` are no longer
+  allowed to treat the external API as their source of truth for persisted
+  agent inventory. The CLI reads the same `internal/agentstate` projection used
+  by operator-facing roster surfaces, while live mutation/control remains a
+  separately permissioned daemon surface.
 - **Operator RCA flow is now a canonical diagnostics surface, not a trace dump.**
   The WebUI observability surface is expected to consume `turn_diagnostics`
   summary + events as the authoritative RCA artifact and render them as one
