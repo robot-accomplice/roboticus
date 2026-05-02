@@ -680,7 +680,7 @@ func (l *Loop) reflect(ctx context.Context, session *Session) (Action, error) {
 	req.Tools = nil
 
 	lastUserSnippet := lastRoleSnippet(req.Messages, "user", 200)
-	log.Info().
+	log.Debug().
 		Int("turn", turn).
 		Str("session", session.ID).
 		Int("messages", len(req.Messages)).

@@ -68,6 +68,21 @@ func (m *requestCapturingCompleter) Stream(_ context.Context, _ *llm.Request) (<
 	return ch, errs
 }
 
+func TestLoop_ReflectionRequestLogIsDebugOnly(t *testing.T) {
+	src, err := os.ReadFile("loop.go")
+	if err != nil {
+		t.Fatalf("read loop.go: %v", err)
+	}
+
+	needle := "log.Debug().\n\t\tInt(\"turn\", turn)"
+	if !strings.Contains(string(src), needle) || !strings.Contains(string(src), "Msg(\"agent loop: sending reflection request\")") {
+		t.Fatalf("reflection request lifecycle log should remain debug-only")
+	}
+	if strings.Contains(string(src), "log.Info().\n\t\tInt(\"turn\", turn).\n\t\tStr(\"session\", session.ID).\n\t\tInt(\"messages\", len(req.Messages)).\n\t\tInt(\"totof_observations\"") {
+		t.Fatalf("reflection request lifecycle log must not be emitted at info level")
+	}
+}
+
 type observerEvent struct {
 	eventType string
 	status    string
