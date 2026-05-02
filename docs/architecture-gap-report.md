@@ -165,6 +165,12 @@ older architecture docs had left too generic:
   `/api/agents` for persisted orchestrator/subagent truth. Live start/stop
   controls remain explicit daemon-control exceptions until the control seam is
   extracted.
+- **Agent status local snapshot is not a daemon health API client.**
+  `roboticus status` must not treat `/api/health` as mandatory just to show
+  persisted local state. It may report live-only daemon facts as `unknown` or
+  add a future explicit daemon-status mode, but the default CLI snapshot owns
+  config and DB-backed summaries locally through a shared status-state
+  projection.
 - **Verification coverage must derive one canonical subgoal set.** The verifier
   and executive-plan seam is not allowed to count both the unsplit whole prompt
   and the later conjunction-split parts as separate requested subgoals. Coverage,
