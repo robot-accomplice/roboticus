@@ -2,13 +2,9 @@ package updatecmd
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"roboticus/cmd/internal/cmdutil"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -24,24 +20,27 @@ var authStatusCmd = &cobra.Command{
 	Use:   "status",
 	Short: "Show which providers have API keys configured",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIGet("/api/config")
+		cfg, err := cmdutil.LoadConfig()
 		if err != nil {
-			return err
+			return fmt.Errorf("failed to load config: %w", err)
 		}
-
-		providers, ok := data["providers"].(map[string]any)
-		if !ok {
+		if len(cfg.Providers) == 0 {
 			fmt.Println("No providers configured.")
 			return nil
 		}
 
+		ks, ksErr := core.OpenKeystoreMachine()
 		fmt.Println("Provider Authentication Status:")
-		for name, v := range providers {
-			pm, _ := v.(map[string]any)
-			keyEnv, _ := pm["api_key_env"].(string)
-			status := "not configured"
-			if keyEnv != "" {
-				status = fmt.Sprintf("env: %s", keyEnv)
+		for name, provider := range cfg.Providers {
+			ref := provider.APIKeyRef
+			if ref == "" {
+				ref = providerKeystoreName(name)
+			}
+			status := fmt.Sprintf("missing (keystore ref: %s)", ref)
+			if ksErr != nil {
+				status = fmt.Sprintf("unknown (keystore unavailable: %v)", ksErr)
+			} else if ks.GetOrEmpty(ref) != "" || localKeystoreHasProviderKey(ks, name) {
+				status = fmt.Sprintf("configured (keystore ref: %s)", ref)
 			}
 			fmt.Printf("  %-20s %s\n", name, status)
 		}
@@ -84,19 +83,8 @@ func runAPIKeyLogin(provider string) error {
 		return fmt.Errorf("API key cannot be empty")
 	}
 
-	payload, _ := json.Marshal(map[string]string{"key": apiKey})
-	client := &http.Client{Timeout: 10 * time.Second}
-	req, _ := http.NewRequest("PUT", cmdutil.APIBaseURL()+"/api/providers/"+provider+"/key", strings.NewReader(string(payload)))
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := client.Do(req)
-	if err != nil {
-		return fmt.Errorf("connection failed (is roboticus running?): %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("failed to set key: HTTP %d: %s", resp.StatusCode, string(body))
+	if err := storeProviderKey(provider, apiKey); err != nil {
+		return err
 	}
 
 	fmt.Printf("API key set for provider %q.\n", provider)
@@ -104,54 +92,38 @@ func runAPIKeyLogin(provider string) error {
 }
 
 func runOAuthLogin(provider string) error {
-	// Look up provider's OAuth config from the running server.
-	data, err := cmdutil.APIGet("/api/config")
+	cfg, err := cmdutil.LoadConfig()
 	if err != nil {
-		return fmt.Errorf("failed to fetch config: %w", err)
+		return fmt.Errorf("failed to load config: %w", err)
 	}
-
-	providers, _ := data["providers"].(map[string]any)
-	pm, _ := providers[provider].(map[string]any)
-	authMode, _ := pm["auth_mode"].(string)
-	if authMode != "oauth" {
-		return fmt.Errorf("provider %q does not support OAuth (auth_mode=%q). Use API key login instead", provider, authMode)
+	providerCfg, ok := cfg.Providers[provider]
+	if !ok {
+		return fmt.Errorf("provider %q is not configured", provider)
 	}
-
-	clientID, _ := pm["oauth_client_id"].(string)
-	if clientID == "" {
+	if providerCfg.AuthMode != "oauth" {
+		return fmt.Errorf("provider %q does not support OAuth (auth_mode=%q). Use API key login instead", provider, providerCfg.AuthMode)
+	}
+	if providerCfg.OAuthClientID == "" {
 		return fmt.Errorf("provider %q has no OAuth client ID configured", provider)
 	}
 
 	// Derive OAuth endpoints from provider URL.
-	providerURL, _ := pm["url"].(string)
-	authURL := providerURL + "/oauth/authorize"
-	tokenURL := providerURL + "/oauth/token"
+	authURL := providerCfg.URL + "/oauth/authorize"
+	tokenURL := providerCfg.URL + "/oauth/token"
 
 	fmt.Printf("Starting OAuth PKCE flow for %s...\n", provider)
 	token, err := core.RunOAuthPKCEFlow(context.Background(), core.OAuthPKCEConfig{
 		AuthURL:  authURL,
 		TokenURL: tokenURL,
-		ClientID: clientID,
+		ClientID: providerCfg.OAuthClientID,
 		Scopes:   []string{"read", "write"},
 	})
 	if err != nil {
 		return fmt.Errorf("OAuth flow failed: %w", err)
 	}
 
-	// Store the access token in the keystore via the API.
-	payload, _ := json.Marshal(map[string]string{"key": token.AccessToken})
-	client := &http.Client{Timeout: 10 * time.Second}
-	req, _ := http.NewRequest("PUT", cmdutil.APIBaseURL()+"/api/providers/"+provider+"/key", strings.NewReader(string(payload)))
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := client.Do(req)
-	if err != nil {
+	if err := storeProviderKey(provider, token.AccessToken); err != nil {
 		return fmt.Errorf("failed to store OAuth token: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("failed to store token: HTTP %d: %s", resp.StatusCode, string(body))
 	}
 
 	fmt.Printf("OAuth authentication complete for %q. Token stored in keystore.\n", provider)
@@ -167,12 +139,36 @@ var authLogoutCmd = &cobra.Command{
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		provider := args[0]
-		if err := cmdutil.APIDelete("/api/providers/" + provider + "/key"); err != nil {
+		ks, err := core.OpenKeystoreMachine()
+		if err != nil {
+			return err
+		}
+		removed := false
+		for _, name := range providerKeystoreNames(provider) {
+			if err := ks.Delete(name); err == nil {
+				removed = true
+			}
+		}
+		if !removed {
+			return fmt.Errorf("provider key %q not found", provider)
+		}
+		if err := ks.Save(); err != nil {
 			return err
 		}
 		fmt.Printf("API key removed for provider %q.\n", provider)
 		return nil
 	},
+}
+
+func storeProviderKey(provider, key string) error {
+	ks, err := core.OpenKeystoreMachine()
+	if err != nil {
+		return err
+	}
+	if err := ks.Set(providerKeystoreName(provider), key); err != nil {
+		return err
+	}
+	return ks.Save()
 }
 
 func init() {
