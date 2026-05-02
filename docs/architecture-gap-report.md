@@ -504,6 +504,14 @@ older architecture docs had left too generic:
   all-provider fanout, and policy substitution are forbidden; failures must
   stay attached to the measured target or become explicit routing/configuration
   errors.
+- **Benchmark direct measurement is independent of live breaker state.** Circuit
+  breakers are live routing health controls, not benchmark eligibility truth.
+  A no-escalate/direct-measurement request must call the named provider/model
+  even when the live breaker is open, force-open, capacity-throttled, or
+  credit-tripped, and benchmark failures must not mutate the live breaker. Any
+  auth, quota, invalid-request, timeout, or provider/server failure discovered
+  by that call is row-level RCA evidence for the measured boundary, not routing
+  state inherited from previous traffic.
 - **Direct measurement must not skip the only target for structured-tool
   incompatibility.** If a no-escalate benchmark request attaches structured
   tools to a model that configured/provider metadata marks as not accepting

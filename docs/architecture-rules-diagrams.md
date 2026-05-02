@@ -233,6 +233,10 @@ This file follows the same C4 conventions used elsewhere in the repo:
   stopwatch. If a task requires think, tool observation, and reflection calls,
   the model/provider timer resets after each completed inference while total row
   wall-clock remains separately reported
+- direct benchmark measurement bypasses live circuit-breaker gating and does
+  not record breaker success/failure. Breakers are routing health controls for
+  ordinary traffic; baseline truth comes from calling the named provider/model
+  and classifying the observed provider boundary result.
 - context-window pressure is emitted by the final request assembly/routing seam,
   not guessed by the dashboard. Sessions > Context renders a stacked footprint
   of the active turn envelope budget: system/personality prompt, tools, memory,

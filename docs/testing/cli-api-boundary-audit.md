@@ -39,6 +39,9 @@ producers unless no secure alternative exists.
 For v1.0.8, the release blocker is closed only when:
 
 1. `cmd/models` benchmark paths remain free of Roboticus API loopback.
+   Direct benchmark requests must also bypass live routing circuit-breaker
+   state and must not mutate those breakers while measuring a named
+   provider/model.
 2. Remaining loopback users are captured in this audit with a disposition.
 3. Any loopback retained for v1.0.8 is either live-daemon control by nature or
    has a documented removal path.

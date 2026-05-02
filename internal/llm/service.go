@@ -429,7 +429,8 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 		}
 
 		cb := s.breakers.Get(pm.provider)
-		if !cb.Allow() {
+		trackBreaker := !req.NoEscalate
+		if trackBreaker && !cb.Allow() {
 			if cb.IsCreditTripped() {
 				lastErr = core.NewError(core.ErrCreditExhausted, fmt.Sprintf("provider %s circuit breaker open due to credit exhaustion", pm.provider))
 			} else if cb.IsForcedOpen() {
@@ -437,11 +438,7 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 			} else {
 				lastErr = core.NewError(core.ErrLLM, fmt.Sprintf("provider %s circuit breaker open", pm.provider))
 			}
-			if req.NoEscalate {
-				log.Warn().Str("provider", pm.provider).Msg("measured provider circuit breaker open")
-			} else {
-				log.Warn().Str("provider", pm.provider).Msg("circuit breaker open, trying next")
-			}
+			log.Warn().Str("provider", pm.provider).Msg("circuit breaker open, trying next")
 			continue
 		}
 
@@ -552,14 +549,16 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 			// the account genuinely can't pay.
 			// Auth errors (401) use normal failure recording — API keys can
 			// be added or rotated, so these should auto-recover via cooldown.
-			if errors.Is(err, core.ErrCreditExhausted) {
-				cb.RecordCreditError()
-				log.Error().Str("provider", pm.provider).Msg("provider credit exhausted — circuit breaker tripped permanently")
-			} else if errors.Is(err, core.ErrUnauthorized) {
-				cb.RecordFailure()
-				log.Warn().Str("provider", pm.provider).Msg("provider unauthorized — breaker recording failure (will auto-recover after cooldown)")
-			} else {
-				cb.RecordFailure()
+			if trackBreaker {
+				if errors.Is(err, core.ErrCreditExhausted) {
+					cb.RecordCreditError()
+					log.Error().Str("provider", pm.provider).Msg("provider credit exhausted — circuit breaker tripped permanently")
+				} else if errors.Is(err, core.ErrUnauthorized) {
+					cb.RecordFailure()
+					log.Warn().Str("provider", pm.provider).Msg("provider unauthorized — breaker recording failure (will auto-recover after cooldown)")
+				} else {
+					cb.RecordFailure()
+				}
 			}
 			lastErr = err
 			if req.NoEscalate {
@@ -611,7 +610,9 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 			continue
 		}
 
-		cb.RecordSuccess()
+		if trackBreaker {
+			cb.RecordSuccess()
+		}
 
 		// Tag response with provider metadata so the pipeline can make
 		// routing decisions (confidence evaluation, escalation) at its layer.

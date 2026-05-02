@@ -62,7 +62,7 @@ func (m *sequenceHTTP) Do(r *http.Request) (*http.Response, error) {
 	}, nil
 }
 
-func TestService_Complete_CreditTrippedBreakerReturnsCreditError(t *testing.T) {
+func TestService_Complete_LiveCreditTrippedBreakerReturnsCreditError(t *testing.T) {
 	client, _ := NewClientWithHTTP(&Provider{
 		Name: "moonshot", URL: "http://moonshot", Format: FormatOpenAI,
 	}, &recordingHTTP{statusCode: 200, body: `{}`})
@@ -71,12 +71,104 @@ func TestService_Complete_CreditTrippedBreakerReturnsCreditError(t *testing.T) {
 	svc.breakers.Get("moonshot").RecordCreditError()
 
 	_, err := svc.Complete(context.Background(), &Request{
-		Model:      "moonshot/kimi-k2-turbo-preview",
-		Messages:   []Message{{Role: "user", Content: "test"}},
-		NoEscalate: true,
+		Model:    "moonshot/kimi-k2-turbo-preview",
+		Messages: []Message{{Role: "user", Content: "test"}},
 	})
 	if !errors.Is(err, core.ErrCreditExhausted) {
 		t.Fatalf("Complete() err = %v, want ErrCreditExhausted", err)
+	}
+}
+
+func TestService_Complete_NoEscalateBypassesLiveBreakerState(t *testing.T) {
+	cases := []struct {
+		name      string
+		setup     func(*CircuitBreaker)
+		calls     int
+		wantState CircuitState
+	}{
+		{
+			name:      "force-open",
+			setup:     func(cb *CircuitBreaker) { cb.ForceOpen() },
+			calls:     1,
+			wantState: CircuitOpen,
+		},
+		{
+			name:      "credit-tripped",
+			setup:     func(cb *CircuitBreaker) { cb.RecordCreditError() },
+			calls:     1,
+			wantState: CircuitOpen,
+		},
+		{
+			name:      "capacity-throttled",
+			setup:     func(cb *CircuitBreaker) { cb.SetCapacityPressure(true) },
+			calls:     2,
+			wantState: CircuitHalfOpen,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			mock := &recordingHTTP{
+				statusCode: 200,
+				body:       `{"id":"ok","model":"phi4-reasoning:14b","choices":[{"message":{"content":"measured response"},"finish_reason":"stop"}],"usage":{}}`,
+			}
+			client, _ := NewClientWithHTTP(&Provider{
+				Name: "ollama", URL: "http://ollama", Format: FormatOpenAI,
+			}, mock)
+			svc, _ := NewService(ServiceConfig{Primary: "ollama/phi4-reasoning:14b"}, nil)
+			svc.providers["ollama"] = client
+			tc.setup(svc.breakers.Get("ollama"))
+
+			for i := 0; i < tc.calls; i++ {
+				resp, err := svc.Complete(context.Background(), &Request{
+					Model:      "ollama/phi4-reasoning:14b",
+					Messages:   []Message{{Role: "user", Content: "test " + string(rune('A'+i))}},
+					NoEscalate: true,
+				})
+				if err != nil {
+					t.Fatalf("Complete() err = %v, want direct measured provider call", err)
+				}
+				if resp.Content != "measured response" {
+					t.Fatalf("response = %q, want measured response", resp.Content)
+				}
+			}
+			if len(mock.requests) != tc.calls {
+				t.Fatalf("provider requests = %d, want %d", len(mock.requests), tc.calls)
+			}
+			if svc.breakers.Get("ollama").State() != tc.wantState {
+				t.Fatalf("no-escalate success mutated live breaker state")
+			}
+		})
+	}
+}
+
+func TestService_Complete_NoEscalateFailureDoesNotMutateLiveBreaker(t *testing.T) {
+	mock := &recordingHTTP{
+		statusCode: 500,
+		body:       `{"error":{"message":"runner failed"}}`,
+	}
+	client, _ := NewClientWithHTTP(&Provider{
+		Name: "ollama", URL: "http://ollama", Format: FormatOpenAI,
+	}, mock)
+	svc, _ := NewService(ServiceConfig{Primary: "ollama/phi4-reasoning:14b"}, nil)
+	svc.providers["ollama"] = client
+
+	_, err := svc.Complete(context.Background(), &Request{
+		Model:      "ollama/phi4-reasoning:14b",
+		Messages:   []Message{{Role: "user", Content: "test"}},
+		NoEscalate: true,
+	})
+	if err == nil {
+		t.Fatal("expected measured provider failure")
+	}
+	if len(mock.requests) != 1 {
+		t.Fatalf("provider requests = %d, want 1", len(mock.requests))
+	}
+	if svc.breakers.Get("ollama").State() != CircuitClosed {
+		t.Fatalf("no-escalate failure should not trip live breaker")
+	}
+	if !svc.breakers.Get("ollama").Allow() {
+		t.Fatalf("no-escalate failure should leave live breaker allowing ordinary traffic")
 	}
 }
 
