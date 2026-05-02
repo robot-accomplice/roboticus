@@ -152,6 +152,12 @@ older architecture docs had left too generic:
   configured database. The API route and CLI may share a wallet-state producer,
   but the CLI is not allowed to require `/api/wallet/*` for data already owned
   by the local store.
+- **Memory CLI inspection is local-state, not daemon API ownership.**
+  Working, episodic, semantic, search, and analytics reads are DB-backed
+  memory projections over the configured store. The API routes remain external
+  connectors over equivalent persisted memory data, while live curation and
+  reindex operations stay explicit daemon-control exceptions until mechanic
+  owns the safe local repair and memory-curation execution seam.
 - **Verification coverage must derive one canonical subgoal set.** The verifier
   and executive-plan seam is not allowed to count both the unsplit whole prompt
   and the later conjunction-split parts as separate requested subgoals. Coverage,

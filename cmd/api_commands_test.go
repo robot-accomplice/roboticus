@@ -245,54 +245,6 @@ func TestMCPListCmd_Empty(t *testing.T) {
 	}
 }
 
-func TestMemoryWorkingCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"entries": []any{},
-	}))
-	defer cleanup()
-
-	cmd := findSubCmd(t, "memory", "working")
-	if err := cmd.RunE(cmd, nil); err != nil {
-		t.Fatalf("memory working: %v", err)
-	}
-}
-
-func TestMemoryEpisodicCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"entries": []any{},
-	}))
-	defer cleanup()
-
-	cmd := findSubCmd(t, "memory", "episodic")
-	if err := cmd.RunE(cmd, nil); err != nil {
-		t.Fatalf("memory episodic: %v", err)
-	}
-}
-
-func TestMemorySemanticCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"entries": []any{},
-	}))
-	defer cleanup()
-
-	cmd := findSubCmd(t, "memory", "semantic")
-	if err := cmd.RunE(cmd, nil); err != nil {
-		t.Fatalf("memory semantic: %v", err)
-	}
-}
-
-func TestMemorySearchCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"results": []any{},
-	}))
-	defer cleanup()
-
-	cmd := findSubCmd(t, "memory", "search")
-	if err := cmd.RunE(cmd, []string{"test-query"}); err != nil {
-		t.Fatalf("memory search: %v", err)
-	}
-}
-
 func TestMetricsCostsCmd_WithMockServer(t *testing.T) {
 	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
 		"total": 0.0,

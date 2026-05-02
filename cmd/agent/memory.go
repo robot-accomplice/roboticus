@@ -1,8 +1,14 @@
 package agent
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"os"
 	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/db"
+	"roboticus/internal/memorystate"
+	"strings"
 
 	"github.com/spf13/cobra"
 )
@@ -16,12 +22,8 @@ var memoryWorkingCmd = &cobra.Command{
 	Use:   "working",
 	Short: "List working memory entries",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		path := "/api/memory/working"
 		sessionID, _ := cmd.Flags().GetString("session")
-		if sessionID != "" {
-			path += "?session_id=" + sessionID
-		}
-		data, err := cmdutil.APIGet(path)
+		data, err := readLocalWorkingMemory(commandContext(cmd), sessionID, 100)
 		if err != nil {
 			return err
 		}
@@ -34,7 +36,7 @@ var memoryEpisodicCmd = &cobra.Command{
 	Use:   "episodic",
 	Short: "List episodic memory entries",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIGet("/api/memory/episodic")
+		data, err := readLocalEpisodicMemory(commandContext(cmd), 100)
 		if err != nil {
 			return err
 		}
@@ -48,11 +50,11 @@ var memorySemanticCmd = &cobra.Command{
 	Short: "List semantic memory entries",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		category, _ := cmd.Flags().GetString("category")
-		path := "/api/memory/semantic"
+		limit := 200
 		if category != "" {
-			path = "/api/memory/semantic/" + category
+			limit = 100
 		}
-		data, err := cmdutil.APIGet(path)
+		data, err := readLocalSemanticMemory(commandContext(cmd), category, limit)
 		if err != nil {
 			return err
 		}
@@ -66,7 +68,7 @@ var memorySearchCmd = &cobra.Command{
 	Short: "Search across all memory tiers",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIGet(fmt.Sprintf("/api/memory/search?q=%s", args[0]))
+		data, err := readLocalMemorySearch(commandContext(cmd), args[0], 20)
 		if err != nil {
 			return err
 		}
@@ -79,8 +81,7 @@ var memoryStatsCmd = &cobra.Command{
 	Use:   "stats",
 	Short: "Show memory tier statistics and health",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		// Fetch analytics from the dedicated endpoint.
-		data, err := cmdutil.APIGet("/api/stats/memory-analytics")
+		data, err := readLocalMemoryStats(commandContext(cmd), 24)
 		if err != nil {
 			return err
 		}
@@ -89,14 +90,11 @@ var memoryStatsCmd = &cobra.Command{
 		fmt.Println()
 
 		// Entry counts by tier.
-		if counts, ok := data["entry_counts"].(map[string]any); ok {
+		if counts := memoryCountMap(data["entry_counts"]); counts != nil {
 			fmt.Println("  Tier           Entries")
 			fmt.Println("  ─────────────  ───────")
 			for _, tier := range []string{"working", "episodic", "semantic", "procedural", "relationship"} {
-				count := 0
-				if v, ok := counts[tier].(float64); ok {
-					count = int(v)
-				}
+				count := counts[tier]
 				fmt.Printf("  %-15s %d\n", tier, count)
 			}
 		}
@@ -104,20 +102,20 @@ var memoryStatsCmd = &cobra.Command{
 		fmt.Println()
 
 		// Retrieval stats.
-		if hits, ok := data["retrieval_hits"].(float64); ok {
-			fmt.Printf("  Retrieval hits:     %.0f\n", hits)
+		if hits := int64Value(data["retrieval_hits"]); hits > 0 {
+			fmt.Printf("  Retrieval hits:     %d\n", hits)
 		}
-		if rate, ok := data["hit_rate"].(float64); ok {
+		if rate, ok := float64Value(data["hit_rate"]); ok {
 			fmt.Printf("  Hit rate:           %.1f%%\n", rate*100)
 		}
-		if roi, ok := data["memory_roi"].(float64); ok {
+		if roi, ok := float64Value(data["memory_roi"]); ok {
 			fmt.Printf("  Memory ROI:         %.2f\n", roi)
 		}
-		if util, ok := data["avg_budget_utilization"].(float64); ok {
+		if util, ok := float64Value(data["avg_budget_utilization"]); ok {
 			fmt.Printf("  Budget utilization: %.1f%%\n", util*100)
 		}
-		if turns, ok := data["total_turns"].(float64); ok {
-			fmt.Printf("  Total turns:        %.0f\n", turns)
+		if turns := int64Value(data["total_turns"]); turns > 0 {
+			fmt.Printf("  Total turns:        %d\n", turns)
 		}
 
 		return nil
@@ -164,4 +162,121 @@ func init() {
 
 	memoryCmd.AddCommand(memoryWorkingCmd, memoryEpisodicCmd, memorySemanticCmd,
 		memorySearchCmd, memoryStatsCmd, memoryConsolidateCmd, memoryReindexCmd)
+}
+
+func readLocalWorkingMemory(ctx context.Context, sessionID string, limit int) (map[string]any, error) {
+	store, closeStore, err := openMemoryStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	return memorystate.ReadWorking(ctx, store, sessionID, limit)
+}
+
+func readLocalEpisodicMemory(ctx context.Context, limit int) (map[string]any, error) {
+	store, closeStore, err := openMemoryStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	return memorystate.ReadEpisodic(ctx, store, limit)
+}
+
+func readLocalSemanticMemory(ctx context.Context, category string, limit int) (map[string]any, error) {
+	store, closeStore, err := openMemoryStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	return memorystate.ReadSemantic(ctx, store, category, limit)
+}
+
+func readLocalMemorySearch(ctx context.Context, query string, limit int) (map[string]any, error) {
+	store, closeStore, err := openMemoryStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	return memorystate.Search(ctx, store, query, limit)
+}
+
+func readLocalMemoryStats(ctx context.Context, hours int) (map[string]any, error) {
+	store, closeStore, err := openMemoryStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	return memorystate.Analytics(ctx, store, hours)
+}
+
+func openMemoryStore() (*db.Store, func(), error) {
+	cfg, err := cmdutil.LoadConfig()
+	if err != nil {
+		return nil, func() {}, err
+	}
+	dbPath := strings.TrimSpace(cfg.Database.Path)
+	if dbPath == "" {
+		return nil, func() {}, fmt.Errorf("database path is not configured")
+	}
+	if _, err := os.Stat(dbPath); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, func() {}, fmt.Errorf("memory database not found at %s", dbPath)
+		}
+		return nil, func() {}, fmt.Errorf("read memory database: %w", err)
+	}
+	restoreLogLevel := suppressSessionInfoLogs()
+	store, err := db.Open(dbPath)
+	restoreLogLevel()
+	if err != nil {
+		return nil, func() {}, fmt.Errorf("open memory database: %w", err)
+	}
+	return store, func() { _ = store.Close() }, nil
+}
+
+func commandContext(cmd *cobra.Command) context.Context {
+	if cmd == nil || cmd.Context() == nil {
+		return context.Background()
+	}
+	return cmd.Context()
+}
+
+func int64Value(value any) int64 {
+	switch v := value.(type) {
+	case int:
+		return int64(v)
+	case int64:
+		return v
+	case float64:
+		return int64(v)
+	default:
+		return 0
+	}
+}
+
+func memoryCountMap(value any) map[string]int64 {
+	switch counts := value.(type) {
+	case map[string]int64:
+		return counts
+	case map[string]any:
+		out := make(map[string]int64, len(counts))
+		for key, value := range counts {
+			out[key] = int64Value(value)
+		}
+		return out
+	default:
+		return nil
+	}
+}
+
+func float64Value(value any) (float64, bool) {
+	switch v := value.(type) {
+	case float64:
+		return v, true
+	case int64:
+		return float64(v), true
+	case int:
+		return float64(v), true
+	default:
+		return 0, false
+	}
 }
