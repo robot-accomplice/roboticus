@@ -1,9 +1,16 @@
 package agent
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"os"
 	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/db"
+	"roboticus/internal/sessionstate"
+	"strings"
 
+	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
 )
 
@@ -16,7 +23,7 @@ var sessionsListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List all sessions",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIGet("/api/sessions")
+		data, err := readLocalSessions(cmd.Context(), 100)
 		if err != nil {
 			return err
 		}
@@ -41,13 +48,13 @@ var sessionsShowCmd = &cobra.Command{
 	Short: "Show session details and messages",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIGet("/api/sessions/" + args[0])
+		data, err := readLocalSession(cmd.Context(), args[0])
 		if err != nil {
 			return err
 		}
 		cmdutil.PrintJSON(data)
 
-		msgs, err := cmdutil.APIGet("/api/sessions/" + args[0] + "/messages")
+		msgs, err := readLocalSessionMessages(cmd.Context(), args[0], 200)
 		if err == nil {
 			if messages, ok := msgs["messages"].([]any); ok {
 				fmt.Printf("\n--- %d messages ---\n", len(messages))
@@ -89,7 +96,7 @@ var sessionsExportCmd = &cobra.Command{
 		format, _ := cmd.Flags().GetString("format")
 		sessionID := args[0]
 
-		msgs, err := cmdutil.APIGet("/api/sessions/" + sessionID + "/messages")
+		msgs, err := readLocalSessionMessages(cmd.Context(), sessionID, 200)
 		if err != nil {
 			return err
 		}
@@ -151,4 +158,64 @@ func init() {
 	sessionsExportCmd.Flags().String("format", "json", "output format (json/markdown)")
 	sessionsCmd.AddCommand(sessionsListCmd, sessionsShowCmd, sessionsDeleteCmd, sessionsExportCmd,
 		sessionsCreateCmd, sessionsBackfillNicknamesCmd)
+}
+
+func readLocalSessions(ctx context.Context, limit int) (map[string]any, error) {
+	store, closeStore, err := openSessionStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	return sessionstate.ReadSessions(ctx, store, limit)
+}
+
+func readLocalSession(ctx context.Context, id string) (map[string]any, error) {
+	store, closeStore, err := openSessionStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	return sessionstate.ReadSession(ctx, store, id)
+}
+
+func readLocalSessionMessages(ctx context.Context, id string, limit int) (map[string]any, error) {
+	store, closeStore, err := openSessionStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	return sessionstate.ReadMessages(ctx, store, id, limit)
+}
+
+func openSessionStore() (*db.Store, func(), error) {
+	cfg, err := cmdutil.LoadConfig()
+	if err != nil {
+		return nil, func() {}, err
+	}
+	dbPath := strings.TrimSpace(cfg.Database.Path)
+	if dbPath == "" {
+		return nil, func() {}, nil
+	}
+	if _, err := os.Stat(dbPath); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, func() {}, nil
+		}
+		return nil, func() {}, fmt.Errorf("read sessions database: %w", err)
+	}
+	restoreLogLevel := suppressSessionInfoLogs()
+	store, err := db.Open(dbPath)
+	restoreLogLevel()
+	if err != nil {
+		return nil, func() {}, fmt.Errorf("open sessions database: %w", err)
+	}
+	return store, func() { _ = store.Close() }, nil
+}
+
+func suppressSessionInfoLogs() func() {
+	previous := zerolog.GlobalLevel()
+	if previous <= zerolog.InfoLevel {
+		zerolog.SetGlobalLevel(zerolog.WarnLevel)
+		return func() { zerolog.SetGlobalLevel(previous) }
+	}
+	return func() {}
 }

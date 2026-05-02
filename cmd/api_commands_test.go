@@ -94,12 +94,7 @@ func TestCronHistoryCmd_WithMockServer(t *testing.T) {
 }
 
 func TestSessionsListCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"sessions": []any{
-			map[string]any{"id": "s1", "agent_id": "default", "scope_key": "test", "nickname": "Bot"},
-		},
-	}))
-	defer cleanup()
+	configureAPITestSessionsDB(t, true)
 
 	cmd := findSubCmd(t, "sessions", "list")
 	if err := cmd.RunE(cmd, nil); err != nil {
@@ -108,14 +103,39 @@ func TestSessionsListCmd_WithMockServer(t *testing.T) {
 }
 
 func TestSessionsListCmd_Empty(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"sessions": []any{},
-	}))
-	defer cleanup()
+	configureAPITestSessionsDB(t, false)
 
 	cmd := findSubCmd(t, "sessions", "list")
 	if err := cmd.RunE(cmd, nil); err != nil {
 		t.Fatalf("sessions list empty: %v", err)
+	}
+}
+
+func configureAPITestSessionsDB(t *testing.T, seed bool) {
+	t.Helper()
+	dbPath := filepath.Join(t.TempDir(), "sessions.db")
+	oldDB := viper.GetString("database.path")
+	oldPort := viper.GetInt("server.port")
+	viper.Set("database.path", dbPath)
+	viper.Set("server.port", 18789)
+	t.Cleanup(func() {
+		viper.Set("database.path", oldDB)
+		viper.Set("server.port", oldPort)
+	})
+	store, err := db.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open sessions db: %v", err)
+	}
+	if seed {
+		_, err = store.ExecContext(t.Context(),
+			`INSERT INTO sessions (id, agent_id, scope_key, status, nickname)
+			 VALUES ('s1', 'default', 'test', 'active', 'Bot')`)
+		if err != nil {
+			t.Fatalf("insert session: %v", err)
+		}
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close sessions db: %v", err)
 	}
 }
 

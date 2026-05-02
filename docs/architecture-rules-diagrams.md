@@ -185,6 +185,12 @@ This file follows the same C4 conventions used elsewhere in the repo:
   recovering jobs remains a live scheduler-control operation until a secure
   daemon-control seam can replace API loopback without losing scheduler
   reload, lease, retry, or run-history semantics.
+- CLI session inspection commands distinguish persisted conversation
+  projections from live session control. `sessions list`, `sessions show`, and
+  `sessions export` read local session/message state through a shared producer.
+  Creating sessions, deleting sessions, and nickname backfill remain live
+  control/maintenance operations until a secure non-API daemon-control seam
+  exists.
 - selected context-footprint slices should also expose their internal
   allocation visually. The selected-slice detail pane should render a stacked
   bar sized by detail-item token share, with only label and token count visible

@@ -9,7 +9,7 @@ import (
 
 func ReadJobs(ctx context.Context, store *db.Store) (map[string]any, error) {
 	if store == nil {
-		return map[string]any{"jobs": []map[string]any{}}, nil
+		return map[string]any{"jobs": []any{}}, nil
 	}
 	if ctx == nil {
 		ctx = context.Background()
@@ -17,13 +17,13 @@ func ReadJobs(ctx context.Context, store *db.Store) (map[string]any, error) {
 	rows, err := db.NewRouteQueries(store).ListCronJobs(ctx)
 	if err != nil {
 		if isMissingSchemaError(err) {
-			return map[string]any{"jobs": []map[string]any{}}, nil
+			return map[string]any{"jobs": []any{}}, nil
 		}
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 
-	jobs := make([]map[string]any, 0)
+	jobs := make([]any, 0)
 	for rows.Next() {
 		var id, name, scheduleKind, agentID, payloadJSON string
 		var description, scheduleExpr, lastRunAt, lastStatus, nextRunAt *string
@@ -73,7 +73,7 @@ func ReadJobs(ctx context.Context, store *db.Store) (map[string]any, error) {
 
 func ReadRuns(ctx context.Context, store *db.Store, limit int) (map[string]any, error) {
 	if store == nil {
-		return map[string]any{"runs": []map[string]any{}}, nil
+		return map[string]any{"runs": []any{}}, nil
 	}
 	if ctx == nil {
 		ctx = context.Background()
@@ -84,13 +84,13 @@ func ReadRuns(ctx context.Context, store *db.Store, limit int) (map[string]any, 
 	rows, err := db.NewRouteQueries(store).ListCronRuns(ctx, limit)
 	if err != nil {
 		if isMissingSchemaError(err) {
-			return map[string]any{"runs": []map[string]any{}}, nil
+			return map[string]any{"runs": []any{}}, nil
 		}
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 
-	runs := make([]map[string]any, 0)
+	runs := make([]any, 0)
 	for rows.Next() {
 		var id, jobID, status, createdAt string
 		var durationMs *int64

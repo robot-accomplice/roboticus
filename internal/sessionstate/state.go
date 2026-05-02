@@ -1,0 +1,161 @@
+package sessionstate
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+
+	"roboticus/internal/db"
+)
+
+var ErrNotFound = errors.New("session not found")
+
+func ReadSessions(ctx context.Context, store *db.Store, limit int) (map[string]any, error) {
+	if store == nil {
+		return map[string]any{"sessions": []any{}}, nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if limit <= 0 {
+		limit = 100
+	}
+	rows, err := db.NewRouteQueries(store).ListSessions(ctx, limit)
+	if err != nil {
+		if isMissingSchemaError(err) {
+			return map[string]any{"sessions": []any{}}, nil
+		}
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	sessions := make([]any, 0)
+	for rows.Next() {
+		var id, agentID, scopeKey, status, createdAt, updatedAt string
+		var nickname *string
+		var turnCount, messageCount, traceCount, snapshotCount, totalTokens int64
+		var totalCost float64
+		var lastActivityAt string
+		if err := rows.Scan(
+			&id,
+			&agentID,
+			&scopeKey,
+			&status,
+			&nickname,
+			&createdAt,
+			&updatedAt,
+			&turnCount,
+			&messageCount,
+			&traceCount,
+			&snapshotCount,
+			&totalTokens,
+			&totalCost,
+			&lastActivityAt,
+		); err != nil {
+			return nil, err
+		}
+		session := map[string]any{
+			"id":               id,
+			"agent_id":         agentID,
+			"scope":            scopeKey,
+			"scope_key":        scopeKey,
+			"status":           status,
+			"created_at":       createdAt,
+			"updated_at":       updatedAt,
+			"turn_count":       turnCount,
+			"message_count":    messageCount,
+			"trace_count":      traceCount,
+			"snapshot_count":   snapshotCount,
+			"total_tokens":     totalTokens,
+			"total_cost":       totalCost,
+			"last_activity_at": lastActivityAt,
+		}
+		if nickname != nil {
+			session["nickname"] = *nickname
+		}
+		sessions = append(sessions, session)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return map[string]any{"sessions": sessions}, nil
+}
+
+func ReadSession(ctx context.Context, store *db.Store, id string) (map[string]any, error) {
+	if store == nil {
+		return nil, ErrNotFound
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	row := db.NewRouteQueries(store).GetSession(ctx, id)
+
+	var agentID, scopeKey, status, createdAt, updatedAt string
+	var nickname *string
+	if err := row.Scan(&id, &agentID, &scopeKey, &status, &nickname, &createdAt, &updatedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) || isMissingSchemaError(err) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	session := map[string]any{
+		"id":         id,
+		"agent_id":   agentID,
+		"scope":      scopeKey,
+		"scope_key":  scopeKey,
+		"status":     status,
+		"created_at": createdAt,
+		"updated_at": updatedAt,
+	}
+	if nickname != nil {
+		session["nickname"] = *nickname
+	}
+	return session, nil
+}
+
+func ReadMessages(ctx context.Context, store *db.Store, sessionID string, limit int) (map[string]any, error) {
+	if _, err := ReadSession(ctx, store, sessionID); err != nil {
+		return nil, err
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if limit <= 0 {
+		limit = 200
+	}
+	rows, err := db.NewRouteQueries(store).SessionMessages(ctx, sessionID, limit)
+	if err != nil {
+		if isMissingSchemaError(err) {
+			return map[string]any{"messages": []any{}}, nil
+		}
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	messages := make([]any, 0)
+	for rows.Next() {
+		var id, role, content, createdAt string
+		if err := rows.Scan(&id, &role, &content, &createdAt); err != nil {
+			return nil, err
+		}
+		messages = append(messages, map[string]any{
+			"id":         id,
+			"role":       role,
+			"content":    content,
+			"created_at": createdAt,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return map[string]any{"messages": messages}, nil
+}
+
+func isMissingSchemaError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "no such table") || strings.Contains(msg, "no such column")
+}
