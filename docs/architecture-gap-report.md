@@ -2634,6 +2634,11 @@ The corrected ownership rule is:
   must be secured as such. Dashboard webchannels are dashboard-private state and
   event delivery lanes; they may share producers with API routes, but they are
   not API calls and must not inherit API permission assumptions by accident
+- the API-boundary audit must cover the whole application, not only CLI
+  commands. `docs/testing/application-api-boundary-audit.md` is the canonical
+  inventory for CLI, TUI, dashboard SPA, webchannel topic bridges, live soak
+  scripts, route tests, and documentation examples until shared producers and
+  dashboard-private webchannels replace public API loopback where appropriate
 - memory-index injection is part of retrieval, not a loophole around memory
   state. Stale, pruned, deduped, and otherwise non-active memories must not be
   surfaced through `memory_index` just because the derived index row still

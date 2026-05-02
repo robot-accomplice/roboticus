@@ -8,6 +8,9 @@ not an internal application bus. Normal CLI, dashboard, mechanic, benchmark,
 upgrade, and local repair flows should use in-process services or shared
 producers unless no secure alternative exists.
 
+This document is the command-level CLI subset of the broader application audit
+in `docs/testing/application-api-boundary-audit.md`.
+
 ## v1.0.8 Rule
 
 - Release-critical measurement paths must not use API loopback.
