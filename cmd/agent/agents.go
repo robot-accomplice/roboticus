@@ -1,8 +1,15 @@
 package agent
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"os"
 	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/agentstate"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"strings"
 
 	"github.com/spf13/cobra"
 )
@@ -16,11 +23,11 @@ var agentsListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List all agents",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIGet("/api/agents")
+		data, err := readLocalAgentRegistry(commandContext(cmd))
 		if err != nil {
 			return err
 		}
-		agents, ok := data["agents"].([]any)
+		agents, ok := data["agents"].([]map[string]any)
 		if !ok {
 			cmdutil.PrintJSON(data)
 			return nil
@@ -30,9 +37,8 @@ var agentsListCmd = &cobra.Command{
 			return nil
 		}
 		for _, a := range agents {
-			am, _ := a.(map[string]any)
 			fmt.Printf("  %-20v status=%-10v model=%v\n",
-				am["id"], am["status"], am["model"])
+				a["id"], a["status"], a["model"])
 		}
 		return nil
 	},
@@ -70,4 +76,41 @@ var agentsStopCmd = &cobra.Command{
 
 func init() {
 	agentsCmd.AddCommand(agentsListCmd, agentsStartCmd, agentsStopCmd)
+}
+
+func readLocalAgentRegistry(ctx context.Context) (map[string]any, error) {
+	store, cfg, closeStore, err := openAgentStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	agents, err := agentstate.BuildRegistryView(ctx, store, cfg)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"agents": agents}, nil
+}
+
+func openAgentStore() (*db.Store, *core.Config, func(), error) {
+	cfg, err := cmdutil.LoadConfig()
+	if err != nil {
+		return nil, nil, func() {}, err
+	}
+	dbPath := strings.TrimSpace(cfg.Database.Path)
+	if dbPath == "" {
+		return nil, nil, func() {}, fmt.Errorf("database path is not configured")
+	}
+	if _, err := os.Stat(dbPath); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil, func() {}, fmt.Errorf("agent registry database not found at %s", dbPath)
+		}
+		return nil, nil, func() {}, fmt.Errorf("read agent registry database: %w", err)
+	}
+	restoreLogLevel := suppressSessionInfoLogs()
+	store, err := db.Open(dbPath)
+	restoreLogLevel()
+	if err != nil {
+		return nil, nil, func() {}, fmt.Errorf("open agent registry database: %w", err)
+	}
+	return store, &cfg, func() { _ = store.Close() }, nil
 }

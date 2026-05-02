@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"roboticus/internal/agentstate"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
@@ -438,7 +439,7 @@ func ListSubagents(store *db.Store) http.HandlerFunc {
 			allSkillNames = append(allSkillNames, name)
 		}
 
-		agents, _, _, _, rosterErr := buildSubagentRosterCards(r.Context(), rq, allSkillNames, "orchestrator")
+		agents, _, _, _, rosterErr := agentstate.BuildSubagentRosterCards(r.Context(), rq, allSkillNames, "orchestrator")
 		if rosterErr != nil {
 			writeError(w, http.StatusInternalServerError, "failed to query subagent roster")
 			return

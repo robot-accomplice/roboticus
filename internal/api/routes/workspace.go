@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/rs/zerolog/log"
 
+	"roboticus/internal/agentstate"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 )
@@ -37,7 +38,7 @@ func BuildWorkspaceStatePayload(ctx context.Context, store *db.Store, cfg *core.
 		log.Warn().Err(err).Msg("failed to query active session count")
 	}
 
-	agents, registryErr := buildAgentRegistryView(ctx, store, cfg)
+	agents, registryErr := agentstate.BuildRegistryView(ctx, store, cfg)
 	if registryErr != nil {
 		log.Warn().Err(registryErr).Msg("failed to query agent registry")
 	}

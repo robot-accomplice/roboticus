@@ -158,6 +158,13 @@ older architecture docs had left too generic:
   connectors over equivalent persisted memory data, while live curation and
   reindex operations stay explicit daemon-control exceptions until mechanic
   owns the safe local repair and memory-curation execution seam.
+- **Agent registry CLI inspection is local-state, not API ownership.**
+  Agent inventory is a DB-backed registry projection, not daemon HTTP data.
+  The CLI, API routes, and dashboard/webchannel producers may share one
+  registry read model, but `roboticus agents list` must not require
+  `/api/agents` for persisted orchestrator/subagent truth. Live start/stop
+  controls remain explicit daemon-control exceptions until the control seam is
+  extracted.
 - **Verification coverage must derive one canonical subgoal set.** The verifier
   and executive-plan seam is not allowed to count both the unsplit whole prompt
   and the later conjunction-split parts as separate requested subgoals. Coverage,
@@ -1446,8 +1453,11 @@ older architecture docs had left too generic:
 - **Agent roster surfaces must share one authoritative subagent projection.**
   The roster view and the editable subagent list are not allowed to drift by
   querying different route-local shapes over the same `sub_agents` corpus. The
-  enriched roster projection is now the shared read model, with the roster page
-  layering the orchestrator card on top only where that page actually needs it.
+  enriched roster projection is now the shared read model under
+  `internal/agentstate`, with API routes, dashboard workspace state, and local
+  CLI inventory acting as connectors over the same producer. The roster page
+  may layer richer personality/mission data on top only where that page
+  actually needs it.
 - **Skill composition now has to use one shared runtime control plane as well.**
   Creating or updating skills is not allowed to remain a route-only file-write
   helper. The live runtime tool surface, admin/catalog install flow, and skill

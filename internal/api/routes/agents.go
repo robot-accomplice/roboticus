@@ -6,6 +6,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"roboticus/internal/agentstate"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 )
@@ -17,7 +18,7 @@ func ListAgents(store *db.Store, cfgs ...*core.Config) http.HandlerFunc {
 		if len(cfgs) > 0 {
 			cfg = cfgs[0]
 		}
-		agents, err := buildAgentRegistryView(r.Context(), store, cfg)
+		agents, err := agentstate.BuildRegistryView(r.Context(), store, cfg)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to query agents")
 			return

@@ -1,7 +1,6 @@
 package routes
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -9,116 +8,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"roboticus/internal/agentstate"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 )
-
-func buildSubagentRosterCards(ctx context.Context, rq *db.RouteQueries, allSkillNames []string, supervisor string) ([]map[string]any, []string, int, int, error) {
-	rows, err := rq.ListSubAgentRosterEnriched(ctx)
-	if err != nil {
-		return []map[string]any{}, []string{}, 0, 0, err
-	}
-	defer func() { _ = rows.Close() }()
-
-	subTotal, subRunning := 0, 0
-	var subordinateNames []string
-	var subagentCards []map[string]any
-	for rows.Next() {
-		var name, displayName, model, sourceRole, description string
-		var fallbackJSON, skillsJSON string
-		var enabled bool
-		var sessionCount int
-		var lastUsedAt, status *string
-		if err := rows.Scan(&name, &displayName, &model, &enabled,
-			&sourceRole, &description, &fallbackJSON, &skillsJSON,
-			&sessionCount, &lastUsedAt, &status); err != nil {
-			continue
-		}
-		subTotal++
-		if enabled {
-			subRunning++
-		}
-		subordinateNames = append(subordinateNames, name)
-
-		var fallbackModels []string
-		_ = json.Unmarshal([]byte(fallbackJSON), &fallbackModels)
-		if fallbackModels == nil {
-			fallbackModels = []string{}
-		}
-
-		var fixedSkills []string
-		_ = json.Unmarshal([]byte(skillsJSON), &fixedSkills)
-		if fixedSkills == nil {
-			fixedSkills = []string{}
-		}
-
-		statusStr := "stopped"
-		if status != nil {
-			statusStr = *status
-		}
-		stateStr := subagentState(enabled, statusStr)
-
-		entry := map[string]any{
-			"id":              name,
-			"name":            name,
-			"display_name":    displayName,
-			"model":           model,
-			"resolved_model":  model,
-			"model_mode":      "assigned",
-			"enabled":         enabled,
-			"role":            "subagent",
-			"source_role":     sourceRole,
-			"description":     description,
-			"color":           "",
-			"fallback_models": fallbackModels,
-			"fixed_skills":    fixedSkills,
-			"shared_skills":   allSkillNames,
-			"skills":          fixedSkills,
-			"session_count":   sessionCount,
-			"supervisor":      strings.ToLower(supervisor),
-			"state":           stateStr,
-			"activity":        subagentActivity(stateStr),
-			"status":          statusStr,
-		}
-		if lastUsedAt != nil {
-			entry["last_used_at"] = *lastUsedAt
-		}
-		subagentCards = append(subagentCards, entry)
-	}
-	if subagentCards == nil {
-		subagentCards = []map[string]any{}
-	}
-	if subordinateNames == nil {
-		subordinateNames = []string{}
-	}
-	return subagentCards, subordinateNames, subTotal, subRunning, rows.Err()
-}
-
-func subagentState(enabled bool, status string) string {
-	status = strings.ToLower(strings.TrimSpace(status))
-	if !enabled {
-		return "stopped"
-	}
-	switch status {
-	case "running", "working":
-		return "running"
-	case "error", "failed", "unhealthy":
-		return "unhealthy"
-	case "stopped", "disabled":
-		return "stopped"
-	default:
-		return "idle"
-	}
-}
-
-func subagentActivity(state string) string {
-	switch strings.ToLower(strings.TrimSpace(state)) {
-	case "running", "working":
-		return "working"
-	default:
-		return "idle"
-	}
-}
 
 // GetRoster returns the agent roster with rich personality data.
 // Rust parity: workspace_roster.rs — includes voice, missions, firmware rules,
@@ -161,7 +54,7 @@ func GetRoster(store *db.Store, cfg *core.Config) http.HandlerFunc {
 		}
 
 		primaryName := primaryNameOrDefault(cfg)
-		subagentCards, subordinateNames, subTotal, subRunning, rosterErr := buildSubagentRosterCards(ctx, rq, allSkillNames, primaryName)
+		subagentCards, subordinateNames, subTotal, subRunning, rosterErr := agentstate.BuildSubagentRosterCards(ctx, rq, allSkillNames, primaryName)
 		if rosterErr != nil {
 			subagentCards = []map[string]any{}
 			subordinateNames = []string{}
@@ -210,7 +103,7 @@ func GetRoster(store *db.Store, cfg *core.Config) http.HandlerFunc {
 		if primaryModel == "" {
 			primaryModel = "auto"
 		}
-		primaryState, primaryActivity := primaryAgentRuntimeState(ctx, rq)
+		primaryState, primaryActivity := agentstate.PrimaryRuntimeState(ctx, rq)
 
 		primaryCard := map[string]any{
 			"id":              cfg.Agent.ID,
