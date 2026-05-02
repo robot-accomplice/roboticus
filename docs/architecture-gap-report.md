@@ -276,6 +276,14 @@ older architecture docs had left too generic:
   implied by generic loop re-entry. The explicit signal may be textual
   (`CONTINUE_EXECUTION ...`) or structural (a reflect response that returns
   tool calls). Both are continuation signals, not final operator output.
+- **Reflection must honor typed proof obligations before finalizing.** Pipeline
+  task synthesis owns the classification that a turn requires action-specific
+  proof such as `artifact_write`. That obligation must be carried as typed
+  session state into the agent loop. Reflective `R` is not allowed to convert
+  read-only exploration, search results, or failed tool attempts into a
+  successful artifact-creation claim when the matching typed proof is absent.
+  It must either continue from canonical continuation state or report the
+  concrete blocker from tool/policy/sandbox evidence.
 - **Post-reflection validation is not allowed to reopen generic inference.**
   Once the trailing reflective `R` has produced a final operator answer after
   successful `E/O`, any remaining validation or verifier concerns must either:

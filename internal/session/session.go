@@ -5,6 +5,7 @@ package session
 
 import (
 	"encoding/json"
+	"strings"
 
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
@@ -31,6 +32,7 @@ type Session struct {
 	taskComplexity    string
 	taskPlannedAction string
 	taskSubgoals      []string
+	requiredEvidence  []string
 
 	// Perception artifact (Milestone 2): unified decision record produced
 	// after task synthesis. Later stages read these fields instead of
@@ -215,6 +217,31 @@ func (s *Session) TaskPlannedAction() string { return s.taskPlannedAction }
 
 // TaskSubgoals returns verifier-oriented subgoals computed by the pipeline.
 func (s *Session) TaskSubgoals() []string { return append([]string(nil), s.taskSubgoals...) }
+
+// SetRequiredActionEvidence stores pipeline-owned proof obligations for the
+// current turn. Values are semantic operation class names such as
+// "artifact_write"; downstream loops must not finalize claimed completion
+// until matching proof exists or a concrete blocker is observed.
+func (s *Session) SetRequiredActionEvidence(evidence []string) {
+	seen := make(map[string]struct{}, len(evidence))
+	s.requiredEvidence = s.requiredEvidence[:0]
+	for _, item := range evidence {
+		trimmed := strings.TrimSpace(item)
+		if trimmed == "" {
+			continue
+		}
+		if _, ok := seen[trimmed]; ok {
+			continue
+		}
+		seen[trimmed] = struct{}{}
+		s.requiredEvidence = append(s.requiredEvidence, trimmed)
+	}
+}
+
+// RequiredActionEvidence returns the current turn's proof obligations.
+func (s *Session) RequiredActionEvidence() []string {
+	return append([]string(nil), s.requiredEvidence...)
+}
 
 // SetPerception stores the pipeline-computed perception artifact so later
 // stages can consume risk, source-of-truth, required tiers, and freshness

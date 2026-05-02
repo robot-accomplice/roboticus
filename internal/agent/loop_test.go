@@ -2306,6 +2306,42 @@ func TestLoop_ReflectOpenCodeEvidenceIssueContinuesWithoutMagicPhrase(t *testing
 	}
 }
 
+func TestLoop_ReflectMissingArtifactWriteProofContinuesInsteadOfFinalizing(t *testing.T) {
+	contextBuilder := NewContextBuilder(DefaultContextConfig())
+	mock := &requestCapturingCompleter{
+		responses: []*llm.Response{{
+			Content: "The dossier has been successfully created and written to your Obsidian vault.",
+		}},
+	}
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+		LLM:     mock,
+		Context: contextBuilder,
+	})
+
+	session := NewSession("sess-missing-artifact-proof", "agent-1", "TestBot")
+	session.AddUserMessage("Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault")
+	session.SetRequiredActionEvidence([]string{string(agenttools.OperationArtifactWrite)})
+	session.AddToolResult("call-search", "browser_navigate", "Metacritic page loaded", false)
+
+	action, err := loop.reflect(context.Background(), session)
+	if err != nil {
+		t.Fatalf("reflect: %v", err)
+	}
+	if action != ActionThink {
+		t.Fatalf("action = %v, want ActionThink continuation", action)
+	}
+	artifact := session.ContinuationArtifact()
+	if artifact == nil {
+		t.Fatal("expected continuation artifact for missing artifact-write proof")
+	}
+	if !strings.Contains(artifact.RemainingWork, "artifact-write proof") {
+		t.Fatalf("remaining work = %q, want artifact-write proof issue", artifact.RemainingWork)
+	}
+	if got := session.LastAssistantContent(); strings.Contains(got, "successfully created") {
+		t.Fatalf("reflection false success was persisted despite missing proof: %q", got)
+	}
+}
+
 func TestLoop_ReflectNeverPersistsContinueExecutionSentinel(t *testing.T) {
 	t.Run("mid_line_sentinel", func(t *testing.T) {
 		assertReflectMidMessageContinueLeavesNoSentinelInSession(t)

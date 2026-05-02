@@ -794,6 +794,22 @@ func (l *Loop) reflect(ctx context.Context, session *Session) (Action, error) {
 		return ActionThink, nil
 	}
 
+	if continueNeeded, reason := reflectionMissingRequiredActionEvidence(session, trimmed); continueNeeded {
+		artifact := session.BuildContinuationArtifact(reason, continuationInstruction)
+		session.SetContinuationArtifact(&artifact)
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("reflection_continues_execution", "warning",
+				"post-observation reflection still lacks required action proof",
+				"The pipeline required action-specific proof for this turn, but the reflection response tried to finalize before that proof existed.",
+				map[string]any{
+					"source": "required_action_evidence",
+					"reason": reason,
+				},
+			)
+		}
+		return ActionThink, nil
+	}
+
 	if trimmed == "" {
 		if toolResultCount(session) > 0 {
 			content := strings.TrimSpace(l.synthesizeFromToolResults(session))
@@ -821,6 +837,71 @@ func reflectionOpenIssueStillRequiresExecution(openIssues []string, session *Ses
 		}
 	}
 	return false, ""
+}
+
+func reflectionMissingRequiredActionEvidence(session *Session, content string) (bool, string) {
+	if session == nil {
+		return false, ""
+	}
+	for _, required := range session.RequiredActionEvidence() {
+		switch strings.TrimSpace(required) {
+		case string(agenttools.OperationArtifactWrite):
+			if sessionHasArtifactWriteEvidence(session) || reflectionReportsConcreteActionBlock(content, session) {
+				continue
+			}
+			return true, "artifact-writing turn still lacks artifact-write proof; call the artifact-writing tool or report the concrete tool, policy, sandbox, provider, or filesystem blocker"
+		}
+	}
+	return false, ""
+}
+
+func sessionHasArtifactWriteEvidence(session *Session) bool {
+	if session == nil {
+		return false
+	}
+	for _, msg := range session.Messages() {
+		if msg.Role != "tool" || !agenttools.WritesPersistentArtifact(msg.Name) {
+			continue
+		}
+		if strings.HasPrefix(strings.TrimSpace(msg.Content), "Error:") {
+			continue
+		}
+		if _, ok := agenttools.ParseArtifactProof(msg.Metadata); ok {
+			return true
+		}
+	}
+	return false
+}
+
+func reflectionReportsConcreteActionBlock(content string, session *Session) bool {
+	lower := strings.ToLower(strings.TrimSpace(content))
+	if !containsAnyLower(lower, []string{
+		"error", "failed", "denied", "blocked", "not allowed", "policy", "sandbox",
+		"unavailable", "couldn't", "could not", "cannot", "can't",
+	}) {
+		return false
+	}
+	if session == nil {
+		return false
+	}
+	for _, msg := range session.Messages() {
+		if msg.Role != "tool" || !agenttools.WritesPersistentArtifact(msg.Name) {
+			continue
+		}
+		if strings.HasPrefix(strings.TrimSpace(msg.Content), "Error:") {
+			return true
+		}
+	}
+	return false
+}
+
+func containsAnyLower(content string, markers []string) bool {
+	for _, marker := range markers {
+		if strings.Contains(content, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func sessionHasCodeSideEvidence(session *Session) bool {

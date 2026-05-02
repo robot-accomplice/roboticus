@@ -192,6 +192,23 @@ func TestPendingActionArtifact_NotCreatedForOrdinarySuggestion(t *testing.T) {
 	}
 }
 
+func TestSession_RequiredActionEvidenceDefensiveCopy(t *testing.T) {
+	s := New("sess-required-evidence", "agent-1", "Duncan")
+	source := []string{"artifact_write", "artifact_write", " "}
+	s.SetRequiredActionEvidence(source)
+	source[0] = "mutated"
+
+	got := s.RequiredActionEvidence()
+	if len(got) != 1 || got[0] != "artifact_write" {
+		t.Fatalf("required evidence = %#v, want artifact_write", got)
+	}
+	got[0] = "mutated"
+	again := s.RequiredActionEvidence()
+	if len(again) != 1 || again[0] != "artifact_write" {
+		t.Fatalf("required evidence was not defensively copied: %#v", again)
+	}
+}
+
 func TestBuildTOTOF_UsesObservationWindowAndOpenIssues(t *testing.T) {
 	s := New("sess-4", "agent-1", "Duncan")
 	s.AddUserMessage("What is 2 + 2?")

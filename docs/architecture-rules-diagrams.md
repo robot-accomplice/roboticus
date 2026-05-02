@@ -768,6 +768,13 @@ This file follows the same C4 conventions used elsewhere in the repo:
   observation, not a retry of pre-execution planning. RCA must distinguish
   execution success followed by reflection/protocol failure from genuine model
   inability to answer
+- post-observation reflection must consume pipeline-owned proof obligations as
+  typed session state. If task synthesis requires `artifact_write`, reflection
+  cannot finalize with a created/written/saved artifact claim until the session
+  carries matching artifact-write proof or a concrete action blocker. This
+  keeps the proof contract systemic instead of relying on model wording,
+  sentinel phrases, or guard retries after a false final answer has already
+  been appended to history
 - rebuildable derived SQLite storage is not allowed to become a caller-local
   concern. If corruption is confined to observability tables or FTS internals,
   one database-owned repair path must detect it, back up the damaged files,

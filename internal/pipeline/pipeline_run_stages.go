@@ -304,6 +304,11 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 			pc.synthesis.PlannedAction,
 			verificationSubgoalsHint,
 		)
+		if pc.policy.RequireArtifactWrite {
+			pc.session.SetRequiredActionEvidence([]string{string(agenttools.OperationArtifactWrite)})
+		} else {
+			pc.session.SetRequiredActionEvidence(nil)
+		}
 		pc.session.SetSourceArtifacts(artifactContract.SourceInputs)
 		inspectionSummary := inspectionTarget.PromptSummary
 		if strings.TrimSpace(inspectionSummary) == "" {
