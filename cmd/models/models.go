@@ -677,17 +677,17 @@ func resolveExercisePlan(ctx context.Context, cfg core.Config, store *db.Store, 
 		return exercisePlansForModels(configured, selectors), nil
 	}
 
-	coverage := exercisePromptCoverageByModel(ctx, store)
+	coverage := exercisePromptAttemptCoverageByModel(ctx, store)
 	plans := make([]exerciseModelPlan, 0, len(configured))
 	for _, m := range configured {
 		covered := coveredPromptSelectors(coverage, m)
 		missing := missingExerciseSelectors(selectors, covered)
 		switch {
 		case len(missing) == 0:
-			fmt.Printf("  Skipping %s (%d/%d prompt rows already baselined)\n", m, len(selectors), len(selectors))
+			fmt.Printf("  Skipping %s (%d/%d prompt rows already attempted)\n", m, len(selectors), len(selectors))
 			continue
 		case len(missing) < len(selectors):
-			fmt.Printf("  Resuming %s (%d/%d prompt rows already baselined; %d remaining)\n", m, len(selectors)-len(missing), len(selectors), len(missing))
+			fmt.Printf("  Resuming %s (%d/%d prompt rows already attempted; %d remaining)\n", m, len(selectors)-len(missing), len(selectors), len(missing))
 		}
 		plans = append(plans, exerciseModelPlan{Model: m, PromptFilters: missing})
 	}
@@ -739,14 +739,14 @@ func exercisePlanPromptRows(plans []exerciseModelPlan) int {
 	return total
 }
 
-func exercisePromptCoverageByModel(ctx context.Context, store *db.Store) map[string]map[string]bool {
+func exercisePromptAttemptCoverageByModel(ctx context.Context, store *db.Store) map[string]map[string]bool {
 	canonicalRows := make(map[string]string, len(llm.ExerciseMatrix))
 	for _, prompt := range llm.ExerciseMatrix {
 		key := exercisePromptCoverageKey(prompt.Intent.String(), prompt.Complexity.String(), prompt.Prompt)
 		canonicalRows[key] = exercisePromptSelector(prompt.Intent, prompt.Complexity)
 	}
 	coverage := make(map[string]map[string]bool)
-	for _, row := range db.ExerciseCoveredPromptRows(ctx, store) {
+	for _, row := range db.ExerciseAttemptedPromptRows(ctx, store) {
 		selector, ok := canonicalRows[exercisePromptCoverageKey(row.IntentClass, row.Complexity, row.Prompt)]
 		if !ok {
 			continue

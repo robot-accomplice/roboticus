@@ -261,6 +261,76 @@ func TestResolveExercisePlan_NewOnlyResumesMissingPromptRows(t *testing.T) {
 	}
 }
 
+func TestResolveExercisePlan_NewOnlySkipsClassifiedFailures(t *testing.T) {
+	store, err := db.Open(filepath.Join(t.TempDir(), "exercise.db"))
+	if err != nil {
+		t.Fatalf("open exercise db: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	if err := db.InsertBaselineRun(context.Background(), store, db.BaselineRunRow{
+		RunID:      "run-classified",
+		Initiator:  "test",
+		Status:     "canceled",
+		ModelCount: 1,
+		Models:     []string{"ollama/qwen32b-tq"},
+		Iterations: 1,
+	}); err != nil {
+		t.Fatalf("InsertBaselineRun: %v", err)
+	}
+	classifiedFailure := llm.ExerciseMatrix[0]
+	allZeroPlaceholder := llm.ExerciseMatrix[1]
+	if err := db.InsertExerciseResult(context.Background(), store, db.ExerciseResultRow{
+		ID:          "row-classified-failure",
+		RunID:       "run-classified",
+		Model:       "ollama/qwen32b-tq",
+		IntentClass: classifiedFailure.Intent.String(),
+		Complexity:  classifiedFailure.Complexity.String(),
+		Prompt:      classifiedFailure.Prompt,
+		Quality:     0,
+		LatencyMs:   300000,
+		Passed:      false,
+		ResultClass: string(llm.ExerciseOutcomeProviderTimeout),
+		ErrorMsg:    "timeout after 5m0s",
+	}); err != nil {
+		t.Fatalf("InsertExerciseResult classified failure: %v", err)
+	}
+	if err := db.InsertExerciseResult(context.Background(), store, db.ExerciseResultRow{
+		ID:          "row-all-zero",
+		RunID:       "run-classified",
+		Model:       "ollama/qwen32b-tq",
+		IntentClass: allZeroPlaceholder.Intent.String(),
+		Complexity:  allZeroPlaceholder.Complexity.String(),
+		Prompt:      allZeroPlaceholder.Prompt,
+		Quality:     0,
+		LatencyMs:   0,
+		Passed:      false,
+	}); err != nil {
+		t.Fatalf("InsertExerciseResult all-zero placeholder: %v", err)
+	}
+
+	plans, err := resolveExercisePlan(context.Background(), testModelsConfig("ollama/qwen32b-tq", nil), store, nil, true, nil, "")
+	if err != nil {
+		t.Fatalf("resolveExercisePlan: %v", err)
+	}
+	if len(plans) != 1 {
+		t.Fatalf("plans = %#v, want one partial model plan", plans)
+	}
+	for _, selector := range plans[0].PromptFilters {
+		if selector == "EXECUTION:C0" {
+			t.Fatalf("classified failure selector %s should not be new-only resumed", selector)
+		}
+	}
+	foundPlaceholder := false
+	for _, selector := range plans[0].PromptFilters {
+		if selector == "DELEGATION:C0" {
+			foundPlaceholder = true
+		}
+	}
+	if !foundPlaceholder {
+		t.Fatal("all-zero placeholder selector DELEGATION:C0 should be resumed")
+	}
+}
+
 func TestCliPromptSender_SetsNoEscalate(t *testing.T) {
 	store, err := db.Open(filepath.Join(t.TempDir(), "exercise.db"))
 	if err != nil {
