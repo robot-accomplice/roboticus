@@ -15,9 +15,15 @@ type recordingHTTP struct {
 	statusCode int
 	body       string
 	requests   []*http.Request
+	bodies     []string
 }
 
 func (m *recordingHTTP) Do(r *http.Request) (*http.Response, error) {
+	if r.Body != nil {
+		body, _ := io.ReadAll(r.Body)
+		m.bodies = append(m.bodies, string(body))
+		r.Body = io.NopCloser(strings.NewReader(string(body)))
+	}
 	m.requests = append(m.requests, r.Clone(r.Context()))
 	return &http.Response{
 		StatusCode: m.statusCode,
@@ -209,6 +215,56 @@ func TestService_Complete_NoEscalateExplicitModelDoesNotFallback(t *testing.T) {
 	}
 	if len(moonshotHTTP.requests) != 0 {
 		t.Fatalf("moonshot requests = %d, want 0 fallback requests", len(moonshotHTTP.requests))
+	}
+}
+
+func TestService_Complete_NoEscalateToolIncompatibleModelStripsToolsAndStillCallsTarget(t *testing.T) {
+	ollamaHTTP := &recordingHTTP{
+		statusCode: 200,
+		body:       `{"id":"ok","model":"phi4-reasoning:14b","choices":[{"message":{"content":"measured response"},"finish_reason":"stop"}],"usage":{}}`,
+	}
+	ollamaClient, _ := NewClientWithHTTP(&Provider{
+		Name: "ollama", URL: "http://ollama", Format: FormatOpenAI,
+	}, ollamaHTTP)
+	svc, _ := NewService(ServiceConfig{
+		Primary:       "ollama/phi4-reasoning:14b",
+		ToolBlocklist: []string{"phi4-reasoning"},
+	}, nil)
+	svc.providers["ollama"] = ollamaClient
+
+	resp, err := svc.Complete(context.Background(), &Request{
+		Model:      "ollama/phi4-reasoning:14b",
+		Messages:   []Message{{Role: "user", Content: "test"}},
+		Tools:      []ToolDef{{Type: "function", Function: ToolFuncDef{Name: "list_tools"}}},
+		NoEscalate: true,
+	})
+	if err != nil {
+		t.Fatalf("Complete() err = %v, want measured target call", err)
+	}
+	if resp.Content != "measured response" {
+		t.Fatalf("response = %q, want measured response", resp.Content)
+	}
+	if len(ollamaHTTP.requests) != 1 {
+		t.Fatalf("ollama requests = %d, want 1", len(ollamaHTTP.requests))
+	}
+	if len(ollamaHTTP.bodies) != 1 {
+		t.Fatalf("captured request bodies = %d, want 1", len(ollamaHTTP.bodies))
+	}
+	if strings.Contains(ollamaHTTP.bodies[0], `"tools"`) {
+		t.Fatalf("no-escalate tool-incompatible request still included tools: %s", ollamaHTTP.bodies[0])
+	}
+}
+
+func TestModelSupportsTools_UsesConfiguredPolicyOnly(t *testing.T) {
+	model := "ollama/phi4-reasoning:14b"
+	if !modelSupportsTools(model, nil, nil) {
+		t.Fatalf("unknown model was treated as tool-incompatible without configured policy")
+	}
+	if modelSupportsTools(model, nil, []string{"phi4-reasoning"}) {
+		t.Fatalf("configured blocklist did not mark model as tool-incompatible")
+	}
+	if !modelSupportsTools(model, []string{"phi4-reasoning"}, []string{"phi4-reasoning"}) {
+		t.Fatalf("configured allowlist should override configured blocklist")
 	}
 }
 

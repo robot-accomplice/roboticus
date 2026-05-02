@@ -442,6 +442,18 @@ older architecture docs had left too generic:
   all-provider fanout, and policy substitution are forbidden; failures must
   stay attached to the measured target or become explicit routing/configuration
   errors.
+- **Direct measurement must not skip the only target for structured-tool
+  incompatibility.** If a no-escalate benchmark request attaches structured
+  tools to a model that configured/provider metadata marks as not accepting
+  tool schemas, the benchmark must strip the structured tool envelope and still
+  call the measured model. Tool-capable live routing may choose another model;
+  benchmark routing may not convert a non-tool prompt into `no providers
+  available` before the provider call.
+- **Routing capability policy must not be hardcoded by model name.** Provider
+  quirks, tool compatibility, deprecation state, and routing fitness belong in
+  configuration, provider-pack metadata, or measured scorecards. Binary string
+  lists that quietly mark named models as incapable are hidden policy and make
+  both live routing and benchmarking untrustworthy.
 - **Benchmark failure text must not contradict the outcome class.** Once a row
   is classified as a provider timeout, the operator-facing progress line must
   report the model-call timeout budget rather than appending a misleading raw

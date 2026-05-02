@@ -820,6 +820,17 @@ This file follows the same C4 conventions used elsewhere in the repo:
   broad, disabled, niche, benchmark-only, or otherwise demoted models.
   Policy state may be reported as benchmark metadata, but it is not an
   admission gate for measurement.
+- benchmark commands must not invoke normal model routing once the operator has
+  named a provider/model. The benchmark may resolve that identity to a provider
+  client and provider-local model id, but it may not substitute candidates,
+  consult fallback chains, fan out, or skip the target because live routing
+  would have excluded it. Provider failures remain attached to the measured
+  target as validity/RCA evidence.
+- live routing and benchmark measurement must not rely on hardcoded model-name
+  capability lists. Tool compatibility, provider quirks, deprecation state, and
+  model fitness are configuration/provider-pack metadata or measured evidence.
+  Unknown models default to measurable; live routing can exclude them only
+  through explicit policy, current health, or observed fitness gates.
 - routing explanation is not allowed to stop at “winner” plus raw candidate
   set; the persisted routing artifact must distinguish hard exclusions,
   soft-demotion reasons, and missing capability evidence so the UI can say

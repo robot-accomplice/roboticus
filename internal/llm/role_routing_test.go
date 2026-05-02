@@ -264,7 +264,8 @@ func TestRouterSelect_OperatorFacingStandardTaskDemotesNicheUnderScrutinyLocalMo
 
 func TestRouterSelect_ToolBearingTurnExcludesNonToolCapableModelsAtSelectionTime(t *testing.T) {
 	svc, err := NewService(ServiceConfig{
-		Primary: "ollama/phi4-reasoning:14b",
+		Primary:       "ollama/phi4-reasoning:14b",
+		ToolBlocklist: []string{"phi4-reasoning"},
 		Fallbacks: []string{
 			"moonshot/kimi-k2-turbo-preview",
 		},

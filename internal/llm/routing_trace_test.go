@@ -152,7 +152,8 @@ func TestAnnotateRoutingDecision_IncludesPolicyAnnotations(t *testing.T) {
 
 func TestAnnotateRoutingDecision_ExplainsEvidenceAndExclusions(t *testing.T) {
 	svc, err := NewService(ServiceConfig{
-		Primary: "moonshot/kimi-k2-turbo-preview",
+		Primary:       "moonshot/kimi-k2-turbo-preview",
+		ToolBlocklist: []string{"phi4-reasoning"},
 		Fallbacks: []string{
 			"ollama/phi4-mini:latest",
 			"ollama/phi4-reasoning:14b",

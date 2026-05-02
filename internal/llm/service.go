@@ -445,16 +445,22 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 			continue
 		}
 
-		// Skip models known to not support tools when tools are present.
-		// Avoids wasting fallback slots and latency on guaranteed 400s.
-		if len(req.Tools) > 0 && !modelSupportsTools(pm.model, s.toolAllowlist, s.toolBlocklist) {
-			log.Trace().Str("model", pm.model).Str("provider", pm.provider).Msg("skipping model: does not support tools")
-			continue
-		}
-
 		// Set the model for this provider.
 		inferReq := *req
 		inferReq.Model = pm.model
+		// Live routing may skip tool-incompatible models and try another
+		// candidate. Direct measurement may not: strip the structured tool
+		// envelope and still call the requested model so benchmark rows measure
+		// the target instead of reporting a pre-call eligibility failure.
+		if len(inferReq.Tools) > 0 && !modelSupportsTools(pm.model, s.toolAllowlist, s.toolBlocklist) {
+			if req.NoEscalate {
+				log.Trace().Str("model", pm.model).Str("provider", pm.provider).Int("tools", len(inferReq.Tools)).Msg("stripping tools for no-escalate tool-incompatible model")
+				inferReq.Tools = nil
+			} else {
+				log.Trace().Str("model", pm.model).Str("provider", pm.provider).Msg("skipping model: does not support tools")
+				continue
+			}
+		}
 		if inferReq.ModelCallTimeout <= 0 {
 			inferReq.ModelCallTimeout = core.ModelCallTimeoutFromCtx(ctx)
 		}
@@ -1349,35 +1355,25 @@ func (s *Service) CapacityTracker() *CapacityTracker {
 	return nil
 }
 
-// modelSupportsTools returns false for models known to reject tool-use requests.
-// Checks config overrides first (allowlist > blocklist > hardcoded fallback).
+// modelSupportsTools uses configured/provider metadata only.
+// Unknown models default to tool-capable so routing truth is driven by
+// configuration and measured behavior, not hidden binary model-name opinions.
 func modelSupportsTools(model string, allowlist, blocklist []string) bool {
 	lower := strings.ToLower(model)
 
-	// Config allowlist takes precedence — force tool support.
+	// Config allowlist takes precedence over blocklist.
 	for _, a := range allowlist {
 		if strings.Contains(lower, strings.ToLower(a)) {
 			return true
 		}
 	}
 
-	// Config blocklist — deny tool support.
 	for _, b := range blocklist {
 		if strings.Contains(lower, strings.ToLower(b)) {
 			return false
 		}
 	}
 
-	// Hardcoded fallback for models known to not support tools.
-	noToolModels := []string{
-		"phi4-reasoning", "gemma3:", "gemma2:", "llama-guard",
-		"nomic-embed", "mxbai-embed", "all-minilm",
-	}
-	for _, prefix := range noToolModels {
-		if strings.Contains(lower, prefix) {
-			return false
-		}
-	}
 	return true
 }
 

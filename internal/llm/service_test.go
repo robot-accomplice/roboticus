@@ -238,8 +238,9 @@ func TestNewService_AppliesConfiguredModelPolicyToTargets(t *testing.T) {
 
 func TestFilterInteractiveFallbackChain_FiltersLatencyNonviableFallbacks(t *testing.T) {
 	svc, err := NewService(ServiceConfig{
-		Primary:   "openrouter/ai21/jamba-large-1.7",
-		Fallbacks: []string{"ollama/gemma4", "ollama/phi4-reasoning:14b", "deepseek/deepseek-v4-flash"},
+		Primary:       "openrouter/ai21/jamba-large-1.7",
+		ToolBlocklist: []string{"phi4-reasoning"},
+		Fallbacks:     []string{"ollama/gemma4", "ollama/phi4-reasoning:14b", "deepseek/deepseek-v4-flash"},
 		Providers: []Provider{
 			{Name: "openrouter", URL: "http://test", Format: FormatOpenAI},
 			{Name: "ollama", URL: "http://test", Format: FormatOllama, IsLocal: true},
