@@ -26,6 +26,13 @@ type Provider struct {
 	TPMLimit         uint64            `json:"tpm_limit,omitempty"`
 	RPMLimit         uint64            `json:"rpm_limit,omitempty"`
 	TimeoutSecs      int               `json:"timeout_seconds,omitempty"`
+	Behavior         ProviderBehavior  `json:"behavior,omitempty"`
+}
+
+// ProviderBehavior describes provider-specific deviations from a shared wire
+// format. These are provider-profile facts, not live routing fitness signals.
+type ProviderBehavior struct {
+	RequireReasoningContentForToolCalls bool `json:"require_reasoning_content_for_tool_calls,omitempty"`
 }
 
 // APIFormat identifies which wire format a provider speaks.

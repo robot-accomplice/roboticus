@@ -103,6 +103,9 @@ api_key_env = "DEEPSEEK_API_KEY"
 cost_per_input_token = 0.0
 cost_per_output_token = 0.0
 
+[providers.deepseek.behavior]
+require_reasoning_content_for_tool_calls = true
+
 [providers.llama-cpp]
 url = "http://localhost:8080"
 tier = "T1"

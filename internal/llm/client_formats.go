@@ -67,6 +67,7 @@ func (c *Client) marshalOpenAICompatibleWithMessages(req *Request, msgs []map[st
 func (c *Client) normalizeOpenAICompatibleMessages(format APIFormat, messages []Message) ([]map[string]any, error) {
 	result := NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
 		Format:   format,
+		Behavior: c.provider.Behavior,
 		Messages: messages,
 	})
 	if result.Disposition == ToolMessageTransformFailed || result.Disposition == ToolMessageNoQualifiedTransformer {

@@ -227,6 +227,9 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 			TPMLimit:         pc.TPMLimit,
 			RPMLimit:         pc.RPMLimit,
 			TimeoutSecs:      pc.TimeoutSecs,
+			Behavior: llm.ProviderBehavior{
+				RequireReasoningContentForToolCalls: pc.Behavior.RequiresReasoningContentForToolCalls(),
+			},
 		})
 	}
 	bgWorker := core.NewBackgroundWorker(32)

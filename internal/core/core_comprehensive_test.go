@@ -638,6 +638,9 @@ func TestMergeBundledProviders(t *testing.T) {
 	if deepseek.ChatPath != "/chat/completions" {
 		t.Errorf("deepseek chat path = %q, want /chat/completions", deepseek.ChatPath)
 	}
+	if !deepseek.Behavior.RequiresReasoningContentForToolCalls() {
+		t.Error("deepseek should require reasoning_content for assistant tool-call replay")
+	}
 }
 
 func TestMergeBundledProviders_UserOverride(t *testing.T) {
@@ -659,6 +662,36 @@ func TestMergeBundledProviders_UserOverride(t *testing.T) {
 	// Other bundled providers should still be added.
 	if _, ok := cfg.Providers["openai"]; !ok {
 		t.Error("non-overridden bundled providers should be added")
+	}
+}
+
+func TestMergeBundledProviders_FillsMissingBehaviorButPreservesExplicitOverride(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Providers = map[string]ProviderConfig{
+		"deepseek": {URL: "https://operator.deepseek.test"},
+	}
+
+	cfg.MergeBundledProviders()
+
+	if !cfg.Providers["deepseek"].Behavior.RequiresReasoningContentForToolCalls() {
+		t.Fatal("bundled behavior should fill missing operator provider behavior")
+	}
+
+	disabled := false
+	cfg = DefaultConfig()
+	cfg.Providers = map[string]ProviderConfig{
+		"deepseek": {
+			URL: "https://operator.deepseek.test",
+			Behavior: ProviderBehavior{
+				RequireReasoningContentForToolCalls: &disabled,
+			},
+		},
+	}
+
+	cfg.MergeBundledProviders()
+
+	if cfg.Providers["deepseek"].Behavior.RequiresReasoningContentForToolCalls() {
+		t.Fatal("explicit operator provider behavior override should be preserved")
 	}
 }
 

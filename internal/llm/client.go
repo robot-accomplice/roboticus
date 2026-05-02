@@ -159,6 +159,7 @@ func (c *Client) prepareRequest(req *Request, stream bool) (*preparedRequest, er
 	default:
 		meta = NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
 			Format:   c.provider.Format,
+			Behavior: c.provider.Behavior,
 			Messages: req.Messages,
 		})
 		if meta.Disposition == ToolMessageTransformFailed || meta.Disposition == ToolMessageNoQualifiedTransformer {

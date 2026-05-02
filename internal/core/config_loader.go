@@ -116,6 +116,9 @@ func (c *Config) mergeProviderDefaults(defaults map[string]ProviderConfig) {
 			if existing.APIKeyRef == "" {
 				existing.APIKeyRef = bcfg.APIKeyRef
 			}
+			if existing.Behavior.RequireReasoningContentForToolCalls == nil {
+				existing.Behavior.RequireReasoningContentForToolCalls = bcfg.Behavior.RequireReasoningContentForToolCalls
+			}
 			if !existing.IsLocal && bcfg.IsLocal {
 				existing.IsLocal = true
 			}

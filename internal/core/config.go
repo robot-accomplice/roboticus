@@ -290,6 +290,20 @@ type ProviderConfig struct {
 	OAuthRedirectURI    string            `json:"oauth_redirect_uri,omitempty" toml:"oauth_redirect_uri" mapstructure:"oauth_redirect_uri"`
 	APIKeyRef           string            `json:"api_key_ref,omitempty" toml:"api_key_ref" mapstructure:"api_key_ref"`
 	TimeoutSecs         int               `json:"timeout_seconds,omitempty" toml:"timeout_seconds" mapstructure:"timeout_seconds"`
+	Behavior            ProviderBehavior  `json:"behavior,omitempty" toml:"behavior" mapstructure:"behavior"`
+}
+
+// ProviderBehavior describes provider-specific deviations from a shared wire
+// format. It is configuration-owned so provider drift does not require
+// hardcoded model/provider conditionals.
+type ProviderBehavior struct {
+	RequireReasoningContentForToolCalls *bool `json:"require_reasoning_content_for_tool_calls,omitempty" toml:"require_reasoning_content_for_tool_calls" mapstructure:"require_reasoning_content_for_tool_calls"`
+}
+
+// RequiresReasoningContentForToolCalls reports whether provider replay must
+// include the provider reasoning side-channel on assistant tool-call messages.
+func (b ProviderBehavior) RequiresReasoningContentForToolCalls() bool {
+	return b.RequireReasoningContentForToolCalls != nil && *b.RequireReasoningContentForToolCalls
 }
 
 // SessionConfig holds session scoping and timeout settings.

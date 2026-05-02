@@ -586,6 +586,62 @@ func TestMarshalOpenAI_AssistantToolCallsPreservesReasoningContent(t *testing.T)
 	}
 }
 
+func TestMarshalOpenAI_ProviderProfileDowngradesHistoricalToolReplayMissingReasoningContent(t *testing.T) {
+	c := &Client{provider: &Provider{
+		Format: FormatOpenAI,
+		Behavior: ProviderBehavior{
+			RequireReasoningContentForToolCalls: true,
+		},
+	}}
+	req := &Request{
+		Model: "deepseek-v4-flash",
+		Messages: []Message{
+			{Role: "user", Content: "look this up"},
+			{
+				Role: "assistant",
+				ToolCalls: []ToolCall{{
+					ID: "call_old", Type: "function",
+					Function: ToolCallFunc{Name: "search", Arguments: `{"query":"metacritic"}`},
+				}},
+			},
+			{Role: "tool", ToolCallID: "call_old", Name: "search", Content: "result"},
+			{
+				Role:             "assistant",
+				ReasoningContent: "I need the current tool result.",
+				ToolCalls: []ToolCall{{
+					ID: "call_current", Type: "function",
+					Function: ToolCallFunc{Name: "read_file", Arguments: `{"path":"note.md"}`},
+				}},
+			},
+		},
+	}
+
+	data, err := c.marshalRequest(req)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	msgs := raw["messages"].([]any)
+	oldAssistant := msgs[1].(map[string]any)
+	if _, hasToolCalls := oldAssistant["tool_calls"]; hasToolCalls {
+		t.Fatalf("historical assistant should not replay structured tool_calls: %v", oldAssistant)
+	}
+	oldTool := msgs[2].(map[string]any)
+	if oldTool["role"] == "tool" {
+		t.Fatalf("historical tool message should be downgraded: %v", oldTool)
+	}
+	currentAssistant := msgs[3].(map[string]any)
+	if currentAssistant["reasoning_content"] != "I need the current tool result." {
+		t.Fatalf("current reasoning_content = %v", currentAssistant["reasoning_content"])
+	}
+	if _, hasToolCalls := currentAssistant["tool_calls"]; !hasToolCalls {
+		t.Fatalf("current assistant should keep structured tool_calls: %v", currentAssistant)
+	}
+}
+
 func TestMarshalOpenAI_ToolResultContentPresent(t *testing.T) {
 	c := &Client{provider: &Provider{Format: FormatOpenAI}}
 	req := &Request{

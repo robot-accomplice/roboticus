@@ -58,6 +58,9 @@ func NewBenchmarkRuntime(ctx context.Context, cfg *core.Config, store *db.Store)
 			TPMLimit:         pc.TPMLimit,
 			RPMLimit:         pc.RPMLimit,
 			TimeoutSecs:      pc.TimeoutSecs,
+			Behavior: llm.ProviderBehavior{
+				RequireReasoningContentForToolCalls: pc.Behavior.RequiresReasoningContentForToolCalls(),
+			},
 		})
 	}
 

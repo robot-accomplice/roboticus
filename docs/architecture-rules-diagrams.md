@@ -899,6 +899,13 @@ This file follows the same C4 conventions used elsewhere in the repo:
   parsing-sensitive behavior, such as malformed text tool-call JSON that needs
   bounded brace repair, the quirk belongs in declarative provider metadata and
   RCA evidence instead of scattered model-name conditionals.
+- provider thinking-mode replay requirements are owned by that same provider
+  profile. If a provider requires `reasoning_content` on replayed assistant
+  tool-call messages, the OpenAI-compatible normalizer must preserve exact
+  structured messages when the side-channel exists and downgrade only
+  unsatisfied historical tool-call exchanges into factual transcript text.
+  That downgrade is repaired fidelity evidence, not model quality evidence and
+  not provider reachability evidence.
 - provider key identity is canonical configuration, not UI folklore. The
   operator-facing key-management API, setup wizard, daemon key resolver, and
   status surfaces must converge on the Rust-compatible `<provider>_api_key`

@@ -498,6 +498,16 @@ older architecture docs had left too generic:
   field through session history, context request assembly, and provider
   serialization when required for request validity, while keeping it out of
   user-facing prose and out of durable memory as standalone content.
+- **Provider thinking-mode replay repair is provider-profile behavior, not a
+  model-name conditional.** Some OpenAI-compatible thinking-mode providers
+  reject any replayed assistant `tool_calls` message that lacks the provider
+  side-channel reasoning field. Roboticus must preserve exact structured tool
+  calls when the field is present, but historical tool-call exchanges that
+  cannot satisfy the provider's replay contract must be downgraded at the
+  provider-message normalization seam into factual transcript text plus tool
+  observations. That repair is lossy and must be marked as repaired RCA
+  evidence; it is preferable to misclassifying Roboticus request corruption as
+  provider unreachability.
 - **Benchmark direct measurement forbids fallback.** `models exercise` and
   other baseline paths exist to measure the named model/provider pair. When an
   explicit model is requested with escalation disabled, provider fallback,

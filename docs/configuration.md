@@ -164,6 +164,9 @@ url = "https://api.deepseek.com"
 tier = "T3"
 format = "openai"
 chat_path = "/chat/completions"
+
+[providers.deepseek.behavior]
+require_reasoning_content_for_tool_calls = true
 ```
 
 DeepSeek is an OpenAI-compatible provider. Prefer provider-qualified model
@@ -185,6 +188,14 @@ OpenAI-compatible provider consistently varies from the shared contract, such
 as returning text tool-call JSON that needs bounded truncation repair, that
 behavior should be documented in the provider profile and surfaced in RCA
 rather than silently embedded as a model-specific code path.
+
+Behavior-profile fields are provider wire-contract facts. For example,
+`require_reasoning_content_for_tool_calls = true` tells the OpenAI-compatible
+message normalizer that replayed assistant tool-call messages must include the
+provider reasoning side-channel. Exact messages keep the side-channel; older
+historical tool-call exchanges that lack it are downgraded into factual
+transcript text before dispatch so Roboticus does not send an invalid provider
+request.
 
 The setup wizard supports the bundled cloud provider set directly: OpenAI,
 Anthropic, Google, Moonshot, OpenRouter, and DeepSeek. Local-host onboarding is

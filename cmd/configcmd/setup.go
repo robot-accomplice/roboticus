@@ -139,6 +139,8 @@ func buildConfigTOML(name, provider, apiKey string) string {
 		sb.WriteString("format = \"openai\"\n")
 		sb.WriteString("chat_path = \"/chat/completions\"\n")
 		sb.WriteString("api_key_ref = \"deepseek_api_key\"\n")
+		sb.WriteString("\n[providers.deepseek.behavior]\n")
+		sb.WriteString("require_reasoning_content_for_tool_calls = true\n")
 	default:
 		sb.WriteString("primary = \"llama3.2\"\n\n")
 		sb.WriteString("[providers.ollama]\n")
