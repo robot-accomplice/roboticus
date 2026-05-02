@@ -58,6 +58,16 @@ func (s *sequencedExecutor) RunLoop(_ context.Context, session *Session) (string
 	return content, 1, nil
 }
 
+type inspectionRootCaptureExecutor struct {
+	rootsByCall [][]string
+}
+
+func (e *inspectionRootCaptureExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
+	e.rootsByCall = append(e.rootsByCall, session.InspectionTargetRoots())
+	session.AddAssistantMessage("captured inspection root", nil)
+	return "captured inspection root", 1, nil
+}
+
 type falseCapabilityDenialExecutor struct {
 	calls int
 }
@@ -958,6 +968,45 @@ func TestRunPipeline_Wrapper(t *testing.T) {
 	}
 	if outcome.Content != "wrapper inference" {
 		t.Fatalf("expected disabled acknowledgement shortcut to fall through to executor, got %q", outcome.Content)
+	}
+}
+
+func TestPipeline_SameTreeInspectionFollowupReusesPriorRoot(t *testing.T) {
+	store := testutil.TempStore(t)
+	exec := &inspectionRootCaptureExecutor{}
+	pipe := New(PipelineDeps{
+		Store:        store,
+		Executor:     exec,
+		BGWorker:     testutil.BGWorker(t, 4),
+		Workspace:    "/Users/jmachen/.roboticus/workspace",
+		AllowedPaths: []string{"/Users/jmachen/code"},
+	})
+	cfg := PresetAPI()
+	cfg.GuardSet = GuardSetNone
+	cfg.CacheGuardSet = GuardSetNone
+	first, err := RunPipeline(context.Background(), pipe, cfg, Input{
+		AgentID: "default",
+		Content: "Pause that topic and count markdown files recursively in /Users/jmachen/code/roboticus/docs. Report the count and the tool-backed method.",
+		NoCache: true,
+	})
+	if err != nil {
+		t.Fatalf("first RunPipeline: %v", err)
+	}
+	_, err = RunPipeline(context.Background(), pipe, cfg, Input{
+		SessionID: first.SessionID,
+		AgentID:   "default",
+		Content:   "Still in the docs tree, identify architecture-related docs you see.",
+		NoCache:   true,
+	})
+	if err != nil {
+		t.Fatalf("follow-up RunPipeline: %v", err)
+	}
+	if len(exec.rootsByCall) < 2 {
+		t.Fatalf("executor calls = %d, want at least 2", len(exec.rootsByCall))
+	}
+	got := exec.rootsByCall[1]
+	if len(got) != 1 || got[0] != "/Users/jmachen/code/roboticus/docs" {
+		t.Fatalf("follow-up inspection roots = %v", got)
 	}
 }
 

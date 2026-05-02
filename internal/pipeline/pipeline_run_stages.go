@@ -293,6 +293,7 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	perception := BuildPerception(pc.content, pc.synthesis)
 	if pc.session != nil {
 		artifactContract := ParseArtifactPromptContract(pc.content)
+		previousInspectionRoots := pc.session.InspectionTargetRoots()
 		inspectionTarget := ResolveInspectionTarget(pc.content, p.workspace, p.allowedPaths)
 		sourceCodeTarget := ResolveSourceCodeTarget(pc.content, p.currentRoot, p.allowedPaths)
 		destinationTarget := ResolveFilesystemDestination(pc.content, p.workspace, p.allowedPaths, "")
@@ -312,6 +313,11 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 		inspectionRoots := inspectionTarget.ResolvedPaths
 		if len(inspectionRoots) == 0 && strings.TrimSpace(sourceCodeTarget.ResolvedRoot) != "" {
 			inspectionRoots = []string{sourceCodeTarget.ResolvedRoot}
+		}
+		if len(inspectionRoots) == 0 && len(previousInspectionRoots) == 1 && referencesPriorInspectionRoot(pc.content) {
+			inspectionRoots = previousInspectionRoots
+			inspectionSummary = fmt.Sprintf("This turn continues the prior filesystem inspection root: %s. Inspect this target directly with list_directory, glob_files, or read_file before answering. Do not claim inability unless a tool call against this target fails.", previousInspectionRoots[0])
+			pc.session.SetInspectionTargetSummary(inspectionSummary)
 		}
 		pc.session.SetInspectionTargetRoots(inspectionRoots)
 		pc.session.SetDestinationTargetSummary(destinationTarget.PromptSummary)

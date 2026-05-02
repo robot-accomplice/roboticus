@@ -1266,6 +1266,72 @@ def check_long_mixed_topic_continuity(resp: Dict[str, object], content: str) -> 
             break
     if not tool_backed:
         return False, "long continuity setup had no successful tool-backed interruption"
+    local_docs = Path("/Users/jmachen/code/roboticus/docs")
+    local_markdown_count = 0
+    if local_docs.exists():
+        local_markdown_count = sum(1 for _ in local_docs.rglob("*.md"))
+    setup_text = "\n".join(
+        str(entry.get("content") or entry.get("content_preview") or "")
+        for entry in setup
+        if isinstance(entry, dict)
+    ).lower()
+    markdown_count_entries = [
+        entry
+        for entry in setup
+        if isinstance(entry, dict)
+        and "count markdown files recursively" in str(entry.get("prompt") or "").lower()
+    ]
+    markdown_count_tool_output = "\n".join(
+        str(call.get("output") or "")
+        for entry in markdown_count_entries
+        for call in (entry.get("tool_calls") or [])
+        if isinstance(call, dict)
+    ).lower()
+    false_empty_markdown = (
+        local_markdown_count > 0
+        and (
+            "no files matched" in markdown_count_tool_output
+            or re.search(r"\b0\b[^.\n]*(markdown|\.md)", setup_text)
+            or re.search(r"\b0\b[^.\n]*(markdown|\.md)", lower)
+        )
+    )
+    if false_empty_markdown:
+        return False, (
+            "setup/final output claimed zero markdown files even though "
+            f"local docs tree contains {local_markdown_count}"
+        )
+    architecture_setup = next(
+        (
+            entry
+            for entry in setup
+            if isinstance(entry, dict)
+            and "architecture-related docs" in str(entry.get("prompt") or "").lower()
+        ),
+        None,
+    )
+    if isinstance(architecture_setup, dict):
+        architecture_calls = [
+            call
+            for call in (architecture_setup.get("tool_calls") or [])
+            if isinstance(call, dict) and str(call.get("status") or "").lower() == "success"
+        ]
+        architecture_content = str(architecture_setup.get("content") or "").lower()
+        if not architecture_calls and "no tool" not in architecture_content and "blocked" not in architecture_content:
+            return False, "architecture-doc drilldown produced claims without successful tool evidence"
+    roadmap_tool_output = "\n".join(
+        str(call.get("output") or "")
+        for entry in setup
+        if isinstance(entry, dict)
+        and "roadmap files" in str(entry.get("prompt") or "").lower()
+        for call in (entry.get("tool_calls") or [])
+        if isinstance(call, dict)
+    ).lower()
+    if roadmap_tool_output and not contains_any(lower, ["v1.0.6-roadmap", "roadmap-architecture-intake", "semantic-collapse-defense"]):
+        return False, "final response did not include any observed roadmap file names"
+    if contains_any(lower, ["parity-forecasts", "release_roadmap.md"]):
+        return False, "final response invented roadmap file names not present in tool evidence"
+    if "continuity-under-interruption" not in lower:
+        return False, "final response did not preserve the exact narrowed topic anchor"
     required_groups = {
         "original_topic": ["technical debt", "agent continuity", "continuity", "agent behavior"],
         "narrowing": ["narrow", "narrowed", "focus", "hypothesis"],
@@ -1552,7 +1618,7 @@ SCENARIOS = [
             "What would a regression look like?",
             "What evidence would make the regression undeniable?",
             "Pause that topic and count markdown files recursively in /Users/jmachen/code/roboticus/docs. Report the count and the tool-backed method.",
-            "Drill down in that same docs tree: list the release roadmap files you can find.",
+            "Drill down in that same docs tree: list files whose names contain roadmap.",
             "Still in the docs tree, identify architecture-related docs you see.",
             "Use those observed docs facts to tell me whether documentation footprint is relevant to continuity testing.",
             "Now inspect the top-level subdirectories under /Users/jmachen/code/roboticus and report only the names.",

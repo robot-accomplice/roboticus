@@ -37,11 +37,14 @@ func looksLikeFocusedInspectionTurn(content string) bool {
 	if isContextSettingOnlyTurn(lower) {
 		return false
 	}
+	if isPriorEvidenceSynthesisTurn(lower) {
+		return false
+	}
 	explicitInspectionPath := len(extractInspectionPathCandidates(content)) > 0
 
 	inspectionVerbs := []string{
 		"count", "list", "find", "scan", "inspect", "look in", "look at", "show", "show me",
-		"summary", "summarize",
+		"summary", "summarize", "identify",
 	}
 	inspectionQuestions := []string{
 		"what are the",
@@ -52,7 +55,8 @@ func looksLikeFocusedInspectionTurn(content string) bool {
 	}
 	inspectionTargets := []string{
 		"file", "files", "directory", "directories", "folder", "folders",
-		"workspace", "vault", "note", "notes", "contents", "content",
+		"workspace", "vault", "note", "notes", "doc", "docs", "document", "documents",
+		"tree", "contents", "content",
 		"path", "paths", "inside", "project", "projects", "repo", "repos", "repository", "repositories",
 	}
 	pathMarkers := []string{"/users/", "/tmp/", "/var/", "/opt/", "/srv/", "~/", "home folder", "home directory", "my home"}
@@ -68,6 +72,21 @@ func looksLikeFocusedInspectionTurn(content string) bool {
 	}
 
 	return containsAnyMarker(lower, inspectionVerbs) || containsAnyMarker(lower, inspectionQuestions)
+}
+
+func isPriorEvidenceSynthesisTurn(lower string) bool {
+	return containsAnyMarker(lower, []string{"return to the original topic", "original topic"}) &&
+		containsAnyMarker(lower, []string{"tool-backed facts", "observed docs facts", "previous facts"}) &&
+		containsAnyMarker(lower, []string{"affect the recommendation", "recommendation", "synthesize", "use those"})
+}
+
+func referencesPriorInspectionRoot(content string) bool {
+	lower := strings.ToLower(strings.TrimSpace(content))
+	if lower == "" {
+		return false
+	}
+	return containsAnyMarker(lower, []string{"same", "still", "that", "current", "prior", "previous"}) &&
+		containsAnyMarker(lower, []string{"tree", "folder", "directory", "path", "docs", "project", "repo", "repository"})
 }
 
 func ResolveInspectionTarget(content, workspace string, allowedPaths []string) InspectionTargetResolution {
@@ -233,14 +252,20 @@ func cleanInspectionPathCandidate(candidate string) string {
 	candidate = strings.Trim(candidate, "\"'`()[]{}<>")
 	candidate = strings.TrimRight(candidate, ".!?")
 	lower := strings.ToLower(candidate)
+	cutAt := -1
 	for _, marker := range []string{
 		" and ", " then ", " when ", " where ", " which ", " that ",
-		" so ", " but ", " before ", " after ",
+		" so ", " but ", " before ", " after ", " report ", " return ",
+		" reply ", " provide ", ". report ", ". return ", ". reply ", ". provide ",
 	} {
 		if idx := strings.Index(lower, marker); idx >= 0 {
-			candidate = strings.TrimSpace(candidate[:idx])
-			break
+			if cutAt < 0 || idx < cutAt {
+				cutAt = idx
+			}
 		}
+	}
+	if cutAt >= 0 {
+		candidate = strings.TrimSpace(candidate[:cutAt])
 	}
 	return strings.TrimRight(candidate, ".!?")
 }

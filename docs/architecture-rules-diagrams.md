@@ -138,6 +138,10 @@ This file follows the same C4 conventions used elsewhere in the repo:
 - user-defined current-session topic anchors are working-memory evidence. A
   return-to-topic turn after tool interruptions must be able to recover the
   narrowed concern without exact magic phrases or whole-transcript injection.
+- explicitly named narrowed concerns outrank incidental hyphenated labels from
+  interrupted tool work or side topics. The request builder should label those
+  anchors as named concerns so the model can distinguish the user's active
+  thread state from ordinary transcript vocabulary.
 - system prompt footprint must be inspectable below the aggregate `System`
   slice. Operators need to see whether budget pressure comes from platform
   instructions, identity/personality, tool-use rules, runtime notes, inspection
@@ -1006,6 +1010,10 @@ This file follows the same C4 conventions used elsewhere in the repo:
 - filesystem tool schemas and descriptions must reflect the real sandbox
   contract: workspace-relative paths and absolute allowed paths are both valid
   when policy allows them.
+- filesystem tool schemas and descriptions must reflect the real matcher
+  contract. If a tool advertises recursive patterns such as `**/*.md`, that
+  recursive behavior must be implemented by the tool, not assumed from a host
+  library whose glob dialect does not support it.
 - deterministic contract exits are not magic phrases or canned prose. A user
   request to acknowledge in one sentence and wait may complete without a full
   tool loop only when the requested contract is explicit, bounded, and contains

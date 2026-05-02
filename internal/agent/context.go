@@ -126,10 +126,12 @@ func (cb *ContextBuilder) selectCurrentSessionTopicAnchors(messages []llm.Messag
 	type anchorCandidate struct {
 		anchor  string
 		context string
+		named   bool
 		score   int
 		order   int
 		tokens  int
 	}
+	latestLower := strings.ToLower(latestUserContent)
 	latestTerms := relevanceTerms(latestUserContent)
 	byAnchor := make(map[string]anchorCandidate)
 	for i, msg := range messages {
@@ -151,13 +153,19 @@ func (cb *ContextBuilder) selectCurrentSessionTopicAnchors(messages []llm.Messag
 				continue
 			}
 			score := relevanceScore(context, latestTerms) + 50 + i
-			if strings.Contains(strings.ToLower(latestUserContent), normalized) {
+			if strings.Contains(latestLower, normalized) {
 				score += 200
+			}
+			contextLower := strings.ToLower(context)
+			named := isExplicitNamedConcernContext(contextLower)
+			if named {
+				score += 300
 			}
 			if prev, ok := byAnchor[normalized]; !ok || score > prev.score {
 				byAnchor[normalized] = anchorCandidate{
 					anchor:  normalized,
 					context: context,
+					named:   named,
 					score:   score,
 					order:   i,
 					tokens:  tokens,
@@ -173,6 +181,17 @@ func (cb *ContextBuilder) selectCurrentSessionTopicAnchors(messages []llm.Messag
 	for _, candidate := range byAnchor {
 		candidates = append(candidates, candidate)
 	}
+	if wantsReturnToPriorTopic(latestLower) {
+		var namedCandidates []anchorCandidate
+		for _, candidate := range candidates {
+			if candidate.named {
+				namedCandidates = append(namedCandidates, candidate)
+			}
+		}
+		if len(namedCandidates) > 0 {
+			candidates = namedCandidates
+		}
+	}
 	sort.SliceStable(candidates, func(i, j int) bool {
 		if candidates[i].score == candidates[j].score {
 			return candidates[i].order > candidates[j].order
@@ -186,9 +205,15 @@ func (cb *ContextBuilder) selectCurrentSessionTopicAnchors(messages []llm.Messag
 		if used+candidate.tokens > tokenBudget {
 			continue
 		}
+		label := "Current-session topic anchor"
+		content := fmt.Sprintf("[%s] %s: %s", label, candidate.anchor, candidate.context)
+		if candidate.named {
+			label = "Current-session named narrowed topic"
+			content = fmt.Sprintf("[%s] %s: This is the named answer to what the discussion narrowed to. Prefer this named concern when the user asks to return to the original or narrowed topic; treat earlier broad brainstorm summaries as background, not the narrowed answer. Evidence: %s", label, candidate.anchor, candidate.context)
+		}
 		selected = append(selected, llm.Message{
 			Role:        "system",
-			Content:     fmt.Sprintf("[Current-session topic anchor] %s: %s", candidate.anchor, candidate.context),
+			Content:     content,
 			ContextKind: llm.ContextKindTopicSummary,
 		})
 		used += candidate.tokens
@@ -197,6 +222,21 @@ func (cb *ContextBuilder) selectCurrentSessionTopicAnchors(messages []llm.Messag
 		}
 	}
 	return selected
+}
+
+func isExplicitNamedConcernContext(contextLower string) bool {
+	return strings.Contains(contextLower, "narrowed concern") ||
+		strings.Contains(contextLower, "call that") ||
+		strings.Contains(contextLower, "call this") ||
+		strings.Contains(contextLower, "named concern") ||
+		strings.Contains(contextLower, "name for")
+}
+
+func wantsReturnToPriorTopic(textLower string) bool {
+	return strings.Contains(textLower, "return to") ||
+		strings.Contains(textLower, "back to") ||
+		strings.Contains(textLower, "original topic") ||
+		strings.Contains(textLower, "narrow")
 }
 
 func wantsCurrentSessionTopicAnchor(text string) bool {

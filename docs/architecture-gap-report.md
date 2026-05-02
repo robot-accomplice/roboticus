@@ -76,6 +76,13 @@ older architecture docs had left too generic:
   broad-to-narrow conversation must remain available as a compact hint when a
   later turn returns after tool-use or by-the-way interruptions. This is not
   canned prose and not long-term memory retrieval; it is active session state.
+- **Explicit named concerns outrank incidental labels.** Hyphenated words in a
+  transcript are not all equal. When the user explicitly says that a narrowed
+  concern, hypothesis, or thread topic has a name, that named concern is the
+  continuity anchor to prefer on return-to-topic turns, and incidental labels
+  from tool interruptions or side topics must not dilute that hint. Earlier
+  broad brainstorm summaries remain available as background evidence, but they
+  must not be presented as the answer to what the topic narrowed to.
 - **Turn analysis must expose one stable operator-facing payload.**
   `/api/turns/{id}/analyze` may include compatibility aliases, but the route
   boundary owns the canonical analysis summary and recommendation list. The
@@ -738,6 +745,27 @@ older architecture docs had left too generic:
   must emit one shared typed evidence artifact (scope, count, emptiness) so
   direct-execution inspection turns can distinguish useful progress from
   dead-end exploration on one central seam.
+- **Inspection tool dialects are part of the contract.** If `glob_files`
+  advertises recursive patterns such as `**/*.md`, the implementation must
+  provide recursive matching across the resolved allowed root. A false empty
+  result from a dialect mismatch is worse than no tool call because the model
+  will treat it as authoritative evidence and may build a fabricated report
+  from it.
+- **Inspection path extraction must stop at prose boundaries.** Resolved roots
+  are execution authority, not free-form natural language snippets. A prompt
+  such as `count files in /path/docs. Report the count` must resolve to
+  `/path/docs`, never `/path/docs. Report the count`; otherwise every later
+  relative filesystem tool call inherits a poisoned root.
+- **Same-tree inspection follow-ups inherit the active inspection root.** A
+  turn such as `Still in the docs tree, identify architecture-related docs`
+  is a filesystem inspection request even without a fresh absolute path. It
+  must reuse the prior resolved inspection root for the same session instead
+  of drifting into unsupported narration or fabricated file names.
+- **Synthesis over prior tool facts is not a new inspection turn.** A request
+  to return to an original topic and explain how previous `tool-backed facts`
+  affect a recommendation must preserve and use prior evidence. It must not
+  be reclassified as fresh filesystem inspection merely because the phrase
+  `docs/filesystem` appears in the prompt.
 - **Resolved inspection turns cannot finalize without inspection evidence.**
   When task synthesis has enough information to resolve an inspection target
   and the selected tool surface includes filesystem/read tools, the final

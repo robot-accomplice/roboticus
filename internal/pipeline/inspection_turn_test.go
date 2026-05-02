@@ -157,6 +157,41 @@ func TestResolveInspectionTarget_TildeProjectDoesNotSwallowTrailingProse(t *test
 	}
 }
 
+func TestResolveInspectionTarget_ExplicitPathDoesNotSwallowTrailingReportProse(t *testing.T) {
+	content := "Pause that topic and count markdown files recursively in /Users/jmachen/code/roboticus/docs. Report the count and the tool-backed method."
+	resolution := ResolveInspectionTarget(
+		content,
+		"/Users/jmachen/.roboticus/workspace",
+		[]string{"/Users/jmachen/code"},
+	)
+	if resolution.ClarificationRequired {
+		t.Fatal("explicit docs path should resolve without clarification")
+	}
+	want := "/Users/jmachen/code/roboticus/docs"
+	if len(resolution.ResolvedPaths) != 1 || resolution.ResolvedPaths[0] != want {
+		t.Fatalf("resolved paths = %v, want %q", resolution.ResolvedPaths, want)
+	}
+	if strings.Contains(strings.ToLower(resolution.ResolvedPaths[0]), "report") {
+		t.Fatalf("resolved path swallowed prose: %q", resolution.ResolvedPaths[0])
+	}
+}
+
+func TestReferencesPriorInspectionRoot_SameDocsTree(t *testing.T) {
+	if !looksLikeFocusedInspectionTurn("Still in the docs tree, identify architecture-related docs you see.") {
+		t.Fatal("same docs-tree follow-up should be a focused inspection turn")
+	}
+	if !referencesPriorInspectionRoot("Still in the docs tree, identify architecture-related docs you see.") {
+		t.Fatal("same docs-tree follow-up should reference prior inspection root")
+	}
+}
+
+func TestLooksLikeFocusedInspectionTurn_ReturnToTopicUsesPriorToolFactsIsSynthesis(t *testing.T) {
+	content := "Return to the original topic. What did we narrow the Roboticus technical-debt discussion down to, what docs/filesystem tool-backed facts interrupted us, and how should those facts affect the recommendation?"
+	if looksLikeFocusedInspectionTurn(content) {
+		t.Fatal("return-to-topic synthesis over prior tool-backed facts should not become a fresh inspection turn")
+	}
+}
+
 func TestResolveFilesystemDestination_DesktopVaultAlias(t *testing.T) {
 	resolution := ResolveFilesystemDestination(
 		"write the report as a new document to my obsidian vault on my desktop",

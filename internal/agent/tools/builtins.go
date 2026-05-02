@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	pathmatch "path"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -495,14 +497,16 @@ func (t *GlobFilesTool) Execute(_ context.Context, params string, tctx *Context)
 	if args.Limit > 500 {
 		args.Limit = 500
 	}
+	if args.Limit <= 0 {
+		args.Limit = 50
+	}
 
 	resolved, err := tctx.ResolveReadPath(args.Path)
 	if err != nil {
 		return nil, err
 	}
 
-	pattern := filepath.Join(resolved, args.Pattern)
-	matches, err := tctx.GetFS().Glob(pattern)
+	matches, err := globFilesWithPattern(tctx.GetFS(), resolved, args.Pattern)
 	if err != nil {
 		return nil, fmt.Errorf("invalid glob pattern: %w", err)
 	}
@@ -527,6 +531,91 @@ func (t *GlobFilesTool) Execute(_ context.Context, params string, tctx *Context)
 	}
 	proof := NewInspectionProof("file_glob", t.Name(), args.Path, len(results)).WithPattern(args.Pattern)
 	return &Result{Output: strings.Join(results, "\n"), Metadata: proof.Metadata()}, nil
+}
+
+func globFilesWithPattern(fs FileSystem, root, pattern string) ([]string, error) {
+	pattern = strings.TrimSpace(pattern)
+	if pattern == "" {
+		return nil, fmt.Errorf("pattern is required")
+	}
+	if !strings.Contains(pattern, "**") {
+		matches, err := fs.Glob(filepath.Join(root, pattern))
+		if err != nil {
+			return nil, err
+		}
+		sort.Strings(matches)
+		return matches, nil
+	}
+
+	root = filepath.Clean(root)
+	var matches []string
+	err := fs.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if info == nil || info.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		ok, err := recursiveGlobMatch(pattern, rel)
+		if err != nil {
+			return err
+		}
+		if ok {
+			matches = append(matches, path)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	sort.Strings(matches)
+	return matches, nil
+}
+
+func recursiveGlobMatch(pattern, relPath string) (bool, error) {
+	patternParts := cleanGlobSegments(pattern)
+	pathParts := cleanGlobSegments(relPath)
+	return matchGlobSegments(patternParts, pathParts)
+}
+
+func cleanGlobSegments(value string) []string {
+	value = filepath.ToSlash(filepath.Clean(strings.TrimSpace(value)))
+	value = strings.TrimPrefix(value, "./")
+	value = strings.Trim(value, "/")
+	if value == "" || value == "." {
+		return nil
+	}
+	return strings.Split(value, "/")
+}
+
+func matchGlobSegments(patternParts, pathParts []string) (bool, error) {
+	if len(patternParts) == 0 {
+		return len(pathParts) == 0, nil
+	}
+	if patternParts[0] == "**" {
+		if len(patternParts) == 1 {
+			return true, nil
+		}
+		for i := 0; i <= len(pathParts); i++ {
+			ok, err := matchGlobSegments(patternParts[1:], pathParts[i:])
+			if err != nil || ok {
+				return ok, err
+			}
+		}
+		return false, nil
+	}
+	if len(pathParts) == 0 {
+		return false, nil
+	}
+	ok, err := pathmatch.Match(patternParts[0], pathParts[0])
+	if err != nil || !ok {
+		return ok, err
+	}
+	return matchGlobSegments(patternParts[1:], pathParts[1:])
 }
 
 // --- Bash Tool ---

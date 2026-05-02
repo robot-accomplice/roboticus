@@ -259,8 +259,14 @@ func TestContextBuilder_ReturnToOriginalTopicIncludesCurrentSessionTopicAnchor(t
 
 	req := cb.BuildRequest(sess)
 	joined := strings.ToLower(joinRequestMessages(req.Messages))
-	if !strings.Contains(joined, "[current-session topic anchor] continuity-under-interruption") {
-		t.Fatalf("request did not include current-session topic anchor:\n%s", joined)
+	if !strings.Contains(joined, "[current-session named narrowed topic] continuity-under-interruption") {
+		t.Fatalf("request did not include named current-session topic anchor:\n%s", joined)
+	}
+	if !strings.Contains(joined, "this is the named answer to what the discussion narrowed to") {
+		t.Fatalf("request did not label the anchor as a return-to-topic continuity hint:\n%s", joined)
+	}
+	if strings.Contains(joined, "[current-session topic anchor] by-the-way") {
+		t.Fatalf("incidental side-topic anchor diluted the named concern:\n%s", joined)
 	}
 	if strings.Count(joined, "[current-session topic anchor]") > 3 {
 		t.Fatalf("too many topic anchors injected:\n%s", joined)
