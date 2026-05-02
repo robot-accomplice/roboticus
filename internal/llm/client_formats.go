@@ -181,8 +181,8 @@ func (c *Client) unmarshalResponse(body io.Reader) (*Response, error) {
 	}
 
 	// Fallback: if no structured tool calls found but content contains
-	// tool_call markers, parse them from text (Rust: parse_tool_calls).
-	if len(resp.ToolCalls) == 0 && strings.Contains(resp.Content, `"tool_call"`) {
+	// tool-call markers, parse them from text (Rust: parse_tool_calls).
+	if len(resp.ToolCalls) == 0 && containsTextToolCallMarker(resp.Content) {
 		resp.ToolCalls = ParseToolCallsFromText(resp.Content)
 		if len(resp.ToolCalls) > 0 {
 			resp.Content = StripToolCallsFromText(resp.Content)

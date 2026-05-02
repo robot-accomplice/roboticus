@@ -8,6 +8,13 @@ import (
 )
 
 var blankLinePattern = regexp.MustCompile(`\n[ \t]*\n+`)
+var dsmlInvokePattern = regexp.MustCompile(`(?s)<｜｜DSML｜｜invoke\s+name="([^"]+)"\s*>(.*?)</｜｜DSML｜｜invoke>`)
+var dsmlParameterPattern = regexp.MustCompile(`(?s)<｜｜DSML｜｜parameter\s+name="([^"]+)"[^>]*>(.*?)</｜｜DSML｜｜parameter>`)
+var dsmlToolCallsPattern = regexp.MustCompile(`(?s)<｜｜DSML｜｜tool_calls>\s*(.*?)\s*</｜｜DSML｜｜tool_calls>`)
+
+func containsTextToolCallMarker(content string) bool {
+	return strings.Contains(content, `"tool_call"`) || strings.Contains(content, "<｜｜DSML｜｜tool_calls>")
+}
 
 // ParseToolCallsFromText extracts tool calls embedded in LLM text output.
 // This is the fallback parser for models that don't use structured tool calls.
@@ -18,6 +25,7 @@ var blankLinePattern = regexp.MustCompile(`\n[ \t]*\n+`)
 // content contains tool call markers.
 func ParseToolCallsFromText(content string) []ToolCall {
 	var calls []ToolCall
+	calls = append(calls, parseDSMLToolCallsFromText(content)...)
 
 	// Forward scan for "tool_call" markers.
 	searchFrom := 0
@@ -115,9 +123,10 @@ func ParseToolCallsFromText(content string) []ToolCall {
 // content after they've been parsed into structured ToolCalls. This prevents
 // raw invocation payloads from leaking back into assistant-visible content.
 func StripToolCallsFromText(content string) string {
-	if !strings.Contains(content, `"tool_call"`) {
+	if !containsTextToolCallMarker(content) {
 		return strings.TrimSpace(content)
 	}
+	content = dsmlToolCallsPattern.ReplaceAllString(content, "")
 
 	type span struct {
 		start int
@@ -184,7 +193,7 @@ func StripToolCallsFromText(content string) string {
 	}
 
 	if len(spans) == 0 {
-		return strings.TrimSpace(content)
+		return normalizeStrippedToolCallText(content)
 	}
 
 	var out strings.Builder
@@ -198,9 +207,60 @@ func StripToolCallsFromText(content string) string {
 	if last < len(content) {
 		out.WriteString(content[last:])
 	}
-	cleaned := strings.ReplaceAll(out.String(), "\r\n", "\n")
+	return normalizeStrippedToolCallText(out.String())
+}
+
+func normalizeStrippedToolCallText(content string) string {
+	cleaned := strings.ReplaceAll(content, "\r\n", "\n")
 	cleaned = blankLinePattern.ReplaceAllString(cleaned, "\n")
 	return strings.TrimSpace(cleaned)
+}
+
+func parseDSMLToolCallsFromText(content string) []ToolCall {
+	blocks := dsmlToolCallsPattern.FindAllStringSubmatch(content, -1)
+	if len(blocks) == 0 {
+		return nil
+	}
+
+	var calls []ToolCall
+	for _, block := range blocks {
+		if len(block) < 2 {
+			continue
+		}
+		for _, match := range dsmlInvokePattern.FindAllStringSubmatch(block[1], -1) {
+			if len(match) < 3 {
+				continue
+			}
+			name := strings.TrimSpace(match[1])
+			if name == "" {
+				continue
+			}
+			args := map[string]string{}
+			for _, param := range dsmlParameterPattern.FindAllStringSubmatch(match[2], -1) {
+				if len(param) < 3 {
+					continue
+				}
+				paramName := strings.TrimSpace(param[1])
+				if paramName == "" {
+					continue
+				}
+				args[paramName] = strings.TrimSpace(param[2])
+			}
+			encoded, err := json.Marshal(args)
+			if err != nil {
+				continue
+			}
+			calls = append(calls, ToolCall{
+				ID:   fmt.Sprintf("text_dsml_%d", len(calls)+1),
+				Type: "function",
+				Function: ToolCallFunc{
+					Name:      name,
+					Arguments: string(encoded),
+				},
+			})
+		}
+	}
+	return calls
 }
 
 // extractToolInvocation parses a JSON block into a ToolCall.
