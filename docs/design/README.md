@@ -1,0 +1,10 @@
+# Design documentation
+
+Reference material for security and capability modeling. Normative runtime behavior is still defined in code, [ARCHITECTURE.md](../../ARCHITECTURE.md), and [architecture_rules.md](../../architecture_rules.md).
+
+| Document | Description |
+|----------|-------------|
+| [capability_security_model.md](capability_security_model.md) | Baseline capability-based security model (multi-tenant oriented design notes). |
+| [enhanced_capability_security_model.md](enhanced_capability_security_model.md) | Extended design elaboration on delegation, isolation, and audit. |
+
+**Historical note:** Root-level stubs with the same basenames redirect here so older bookmarks still resolve.

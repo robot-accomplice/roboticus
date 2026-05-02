@@ -36,6 +36,11 @@ a protocol leaves no alternative. Explanations trace to the model, tool results,
 and structured errors—not boilerplate stitched in after inference. (See
 `ARCHITECTURE.md` §0, `architecture_rules.md` §4.0, and `AGENTS.md` / `CLAUDE.md`.)
 
+### Documentation taxonomy
+
+- **Full index:** [docs/README.md](docs/README.md) — normative vs reference vs historical material, release runbook, design docs, and plans.
+- **Contributing (canonical):** [docs/contributing.md](docs/contributing.md) — day-to-day build, test, architecture summary, and pointers to release ceremony.
+
 ---
 
 ## What Makes Roboticus Different

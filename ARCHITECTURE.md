@@ -181,7 +181,7 @@ not a convenience feature, and must never be bypassed or made implicit.
 
 ## 5. Dependency DAG
 
-Primary import flow (see **Supplementary: Go package import graph** in `docs/diagrams.md` — that graph is not a C4 diagram; C4 Code views there use a UML-style class sketch):
+Primary import flow (see **Supplementary: Go package import graph** in `docs/architecture-rules-diagrams.md` (appendix) — that graph is not a C4 diagram; C4 Code views in the appendix use a UML-style class sketch where noted):
 
 ```
 cmd/ ──> daemon/ ──> api/ ──> pipeline/ ──> agent/ ──> llm/ ──> core/

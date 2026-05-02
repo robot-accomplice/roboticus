@@ -3,7 +3,7 @@
 **Date**: 2026-04-19
 **Auditor**: Automated deep audit (3 parallel agents)
 **Scope**: Connector-factory compliance, security architecture, tool execution, context management, real-time transport, agentic retrieval architecture
-**Reference**: `/Users/jmachen/code/roboticus-rust/ARCHITECTURE.md`
+**Reference**: sibling checkout `roboticus-rust/ARCHITECTURE.md` (path on disk depends on your workspace layout)
 
 ---
 
@@ -2194,7 +2194,7 @@ surfaces. State transitions must remain reasoned and evidenced; hidden
 blocklists are not an acceptable substitute.
 
 **Documentation follow-through**: the primary C4 document
-(`docs/diagrams.md`) now reflects this seam directly. Model lifecycle policy,
+(`docs/architecture-rules-diagrams.md`, appendix) now reflects this seam directly. Model lifecycle policy,
 benchmark history, canonical turn diagnostics, and the operator-facing
 WebSocket/webchannel observability surface are shown as first-class containers
 instead of being implied only by code or supplementary rules diagrams.

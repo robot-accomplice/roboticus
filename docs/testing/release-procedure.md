@@ -1,5 +1,9 @@
 # Release Procedure
 
+**This is the canonical executable runbook** (exact order of operations). For release objectives, multi-surface sync expectations, and control-plane narrative, see [docs/release-ceremony.md](../release-ceremony.md).
+
+---
+
 This is the canonical Roboticus release ceremony.
 
 Review this document every time a release is prepared. Do not improvise the

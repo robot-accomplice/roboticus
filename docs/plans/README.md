@@ -1,0 +1,23 @@
+# Plans and roadmaps
+
+Versioned and topic plans for Roboticus. Status is editorial; update when a plan is superseded or shipped.
+
+| Document | Status | Notes |
+|----------|--------|--------|
+| [v1.0.9-mechanic-memory-lifecycle-repair.md](v1.0.9-mechanic-memory-lifecycle-repair.md) | Active / next | Memory lifecycle repair track |
+| [v1.0.8-vault-capability-liveness-intake.md](v1.0.8-vault-capability-liveness-intake.md) | Active | v1.0.8 intake |
+| [v1.0.8-rlm-application-extraction.md](v1.0.8-rlm-application-extraction.md) | Active | RLM-related extraction |
+| [v1.0.8-observability-control-plane-coherence.md](v1.0.8-observability-control-plane-coherence.md) | Active | Observability / control plane |
+| [v1.0.8-abc-guardrail-extraction.md](v1.0.8-abc-guardrail-extraction.md) | Active | ABC guardrail extraction |
+| [semantic-collapse-defense-roadmap.md](semantic-collapse-defense-roadmap.md) | Reference | Retrieval / collapse defense roadmap |
+| [v1.0.7-benchmark-rca-hardening.md](v1.0.7-benchmark-rca-hardening.md) | Completed / reference | Shipped in v1.0.7 era |
+| [v1.0.7-turn-diagnostics-rca.md](v1.0.7-turn-diagnostics-rca.md) | Completed / reference | Turn diagnostics RCA |
+| [v1.0.7-behavior-hardening-roadmap.md](v1.0.7-behavior-hardening-roadmap.md) | Completed / reference | Behavior hardening |
+| [v1.0.7-behavior-hardening-program.md](v1.0.7-behavior-hardening-program.md) | Completed / reference | Program umbrella |
+| [v1.0.6-roadmap.md](v1.0.6-roadmap.md) | Superseded | Historical v1.0.6 roadmap |
+| [v1.0.5-roadmap.md](v1.0.5-roadmap.md) | Superseded | Historical v1.0.5 roadmap |
+| [v1.0.4-release-spec.md](v1.0.4-release-spec.md) | Historical | Release spec archive |
+| [v1.0.3-release-spec.md](v1.0.3-release-spec.md) | Historical | Release spec archive |
+| [settings-page-overhaul-handoff.md](settings-page-overhaul-handoff.md) | Handoff / historical | UI settings handoff artifact |
+
+**Index:** [docs/README.md](../README.md) · **Parity forensics (migration audit):** [docs/parity-forensics/README.md](../parity-forensics/README.md)

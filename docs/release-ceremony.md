@@ -1,5 +1,9 @@
 # Roboticus Release Ceremony
 
+**Runbook (step order):** [docs/testing/release-procedure.md](testing/release-procedure.md) — follow that document for the exact sequence. **This file** explains objectives, invariants, and why the control plane is shaped the way it is.
+
+---
+
 This document defines the mature release ceremony required before Roboticus can
 replace Roboticus in production.
 
