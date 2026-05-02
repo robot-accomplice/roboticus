@@ -3,14 +3,11 @@ package models
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
-	"roboticus/cmd/internal/testhelp"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
@@ -151,16 +148,16 @@ func captureStdout(t *testing.T, fn func()) string {
 	return buf.String()
 }
 
-func TestModelsDiagnosticsCmd_ServerError(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(w).Encode(map[string]any{"error": "routing error"})
-	}))
-	defer cleanup()
+func TestModelsDiagnosticsCmd_UsesLocalConfigWithoutAPI(t *testing.T) {
+	withModelsListConfig(t, filepath.Join(t.TempDir(), "missing.db"))
 
-	err := modelsDiagnosticsCmd.RunE(modelsDiagnosticsCmd, nil)
-	if err == nil {
-		t.Fatal("expected error for routing diagnostics failure")
+	out := captureStdout(t, func() {
+		if err := modelsDiagnosticsCmd.RunE(modelsDiagnosticsCmd, nil); err != nil {
+			t.Fatalf("models diagnostics local config: %v", err)
+		}
+	})
+	if !strings.Contains(out, `"routing_mode": "auto"`) {
+		t.Fatalf("diagnostics output missing local routing config:\n%s", out)
 	}
 }
 
@@ -384,6 +381,16 @@ func TestModelsDiagnostics_DoesNotUseRoutingDiagnosticsAPILoopback(t *testing.T)
 	}
 	if !strings.Contains(src, "localRoutingDiagnostics") {
 		t.Fatal("models diagnostics missing local routing diagnostics seam")
+	}
+}
+
+func TestLocalRoutingDiagnostics_ToleratesNilContext(t *testing.T) {
+	cfg := testModelsConfig("openrouter/openai/gpt-4o-mini", []string{"ollama/gemma4"})
+	cfg.Database.Path = filepath.Join(t.TempDir(), "missing.db")
+
+	got := localRoutingDiagnostics(nil, cfg)
+	if got["config"] == nil {
+		t.Fatalf("routing diagnostics missing config payload: %#v", got)
 	}
 }
 

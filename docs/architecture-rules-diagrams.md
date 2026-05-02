@@ -167,6 +167,12 @@ This file follows the same C4 conventions used elsewhere in the repo:
   seams, not daemon API loopback. Cached wallet state is one such projection:
   the API route and CLI both consume the shared wallet-state reader, while the
   HTTP route remains only an independently permissioned external connector.
+- CLI provider/model inventory is a local configuration projection unless the
+  command explicitly asks for live daemon health. `admin models` may report
+  configured providers, format, local/cloud classification, and routing chain
+  from config/provider-pack state, but it must mark health as unknown when it
+  lacks current daemon breaker evidence rather than calling `/api/models/*` or
+  inventing liveness.
 - selected context-footprint slices should also expose their internal
   allocation visually. The selected-slice detail pane should render a stacked
   bar sized by detail-item token share, with only label and token count visible

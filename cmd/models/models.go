@@ -220,6 +220,9 @@ var modelsDiagnosticsCmd = &cobra.Command{
 }
 
 func localRoutingDiagnostics(ctx context.Context, cfg core.Config) map[string]any {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	var store *db.Store
 	if strings.TrimSpace(cfg.Database.Path) != "" {
 		if opened, err := db.Open(cfg.Database.Path); err == nil {
