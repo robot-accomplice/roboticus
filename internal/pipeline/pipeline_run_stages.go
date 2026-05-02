@@ -296,7 +296,7 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 		previousInspectionRoots := pc.session.InspectionTargetRoots()
 		inspectionTarget := ResolveInspectionTarget(pc.content, p.workspace, p.allowedPaths)
 		sourceCodeTarget := ResolveSourceCodeTarget(pc.content, p.currentRoot, p.allowedPaths)
-		destinationTarget := ResolveFilesystemDestination(pc.content, p.workspace, p.allowedPaths, "")
+		destinationTarget := ResolveFilesystemDestination(pc.content, p.workspace, p.allowedPaths, p.obsidianVault)
 		verificationSubgoalsHint = normalizeSemanticSubgoals(verificationSubgoalsHint)
 		pc.session.SetTaskVerificationHints(
 			pc.synthesis.Intent,

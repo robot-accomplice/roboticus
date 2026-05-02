@@ -1006,6 +1006,11 @@ older architecture docs had left too generic:
   the same allowed filesystem destination model: it may default to the
   configured vault, but an explicit operator-supplied vault root must be
   accepted only when it validates under the workspace/allowed-path contract.
+  The pipeline destination resolver must receive the configured Obsidian vault
+  path as runtime configuration instead of reconstructing or guessing a
+  workspace-local `Vault` fallback; otherwise the prompt, session destination
+  root, and tool default can disagree about where an authoring turn should
+  write.
 - **Inspection-backed report authoring is task execution, not creative writing.**
   If the operator asks for a report or inventory derived from a concrete
   filesystem target and also asks that report to be written as an artifact, the

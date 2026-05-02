@@ -379,6 +379,17 @@ func ResolveFilesystemDestination(content, workspace string, allowedPaths []stri
 		}
 	}
 
+	if strings.Contains(lower, "vault") && strings.TrimSpace(configuredVault) != "" {
+		root := filepath.Clean(configuredVault)
+		if path, ok := qualifyInspectionPath(root, workspace, allowedPaths); ok {
+			return FilesystemDestinationResolution{
+				ResolvedRoot:       path,
+				UseConfiguredVault: true,
+				PromptSummary:      buildDestinationSummary(path, true),
+			}
+		}
+	}
+
 	for _, candidate := range extractInspectionPathCandidates(content) {
 		if path, ok := qualifyInspectionPath(candidate, workspace, allowedPaths); ok {
 			return FilesystemDestinationResolution{

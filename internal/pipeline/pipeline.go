@@ -130,6 +130,7 @@ type Pipeline struct {
 	workspace        string   // agent workspace root — propagated to sessions for tool sandbox
 	currentRoot      string   // current repository / process working directory for source-backed code turns
 	allowedPaths     []string // extra paths outside workspace that tools may access
+	obsidianVault    string   // configured Obsidian vault root for authoring destination resolution
 	cacheTTL         time.Duration
 	checkpointPolicy CheckpointPolicy
 }
@@ -154,9 +155,10 @@ type PipelineDeps struct {
 	Capabilities CapabilitySummarizer
 
 	// Sandbox: workspace root and extra allowed paths propagated to every session.
-	Workspace    string
-	AllowedPaths []string
-	CacheTTL     time.Duration
+	Workspace     string
+	AllowedPaths  []string
+	ObsidianVault string
+	CacheTTL      time.Duration
 
 	// Optional lifecycle policy. Nil means use package defaults so tests and
 	// ad-hoc callers keep the historical behavior unless they opt in.
@@ -219,6 +221,7 @@ func New(deps PipelineDeps) *Pipeline {
 		workspace:        deps.Workspace,
 		currentRoot:      currentRoot,
 		allowedPaths:     deps.AllowedPaths,
+		obsidianVault:    deps.ObsidianVault,
 		cacheTTL:         cacheTTL,
 		checkpointPolicy: cp,
 	}

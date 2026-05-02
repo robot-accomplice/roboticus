@@ -68,6 +68,17 @@ func (e *inspectionRootCaptureExecutor) RunLoop(_ context.Context, session *Sess
 	return "captured inspection root", 1, nil
 }
 
+type destinationRootCaptureExecutor struct {
+	rootsByCall []string
+}
+
+func (e *destinationRootCaptureExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
+	e.rootsByCall = append(e.rootsByCall, session.DestinationTargetRoot())
+	content := "I will use the configured Obsidian vault destination root for the requested public dossier."
+	session.AddAssistantMessage(content, nil)
+	return content, 1, nil
+}
+
 type falseCapabilityDenialExecutor struct {
 	calls int
 }
@@ -1007,6 +1018,39 @@ func TestPipeline_SameTreeInspectionFollowupReusesPriorRoot(t *testing.T) {
 	got := exec.rootsByCall[1]
 	if len(got) != 1 || got[0] != "/Users/jmachen/code/roboticus/docs" {
 		t.Fatalf("follow-up inspection roots = %v", got)
+	}
+}
+
+func TestPipeline_Run_ConfiguredVaultDestinationRootPropagatesToSession(t *testing.T) {
+	store := testutil.TempStore(t)
+	exec := &destinationRootCaptureExecutor{}
+	pipe := New(PipelineDeps{
+		Store:         store,
+		Executor:      exec,
+		BGWorker:      testutil.BGWorker(t, 4),
+		Workspace:     "/Users/jmachen/.roboticus/workspace",
+		AllowedPaths:  []string{"/Users/jmachen/Desktop/My Vault", "/Users/jmachen/.roboticus/workspace/Vault"},
+		ObsidianVault: "/Users/jmachen/Desktop/My Vault",
+	})
+	cfg := PresetAPI()
+	cfg.GuardSet = GuardSetNone
+	cfg.CacheGuardSet = GuardSetNone
+
+	_, err := RunPipeline(context.Background(), pipe, cfg, Input{
+		AgentID: "default",
+		Content: "Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault",
+		NoCache: true,
+	})
+	if err != nil {
+		t.Fatalf("RunPipeline: %v", err)
+	}
+	if len(exec.rootsByCall) == 0 {
+		t.Fatal("executor was not called")
+	}
+	for i, got := range exec.rootsByCall {
+		if got != "/Users/jmachen/Desktop/My Vault" {
+			t.Fatalf("destination root call %d = %q, want configured Desktop vault", i, got)
+		}
 	}
 }
 

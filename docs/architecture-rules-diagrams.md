@@ -615,7 +615,11 @@ This file follows the same C4 conventions used elsewhere in the repo:
   authority. `obsidian_write` may default to the configured vault when no
   explicit vault root is supplied, but explicit operator-supplied vault roots
   must be carried into tool execution and validated against the same
-  workspace/allowed-path contract as `write_file` and `edit_file`.
+  workspace/allowed-path contract as `write_file` and `edit_file`. The
+  configured vault path must be passed into the pipeline destination resolver
+  as runtime configuration; destination resolution is not allowed to invent a
+  workspace-local `Vault` fallback when the operator configured a different
+  vault.
 - inspection-backed report authoring is a bounded execution class: once a turn
   combines a concrete inspection target with a requested written report or
   inventory artifact, it stays on a focused analysis+authoring surface instead
