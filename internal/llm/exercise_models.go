@@ -221,9 +221,11 @@ type ModelExerciseResult struct {
 
 	// Per-intent breakdown. IntentQuality values are already-averaged
 	// over the model's iterations × matrix-entries-for-that-intent.
-	IntentQuality  map[string]float64
-	Latencies      map[string][]int64 // intent → model-attributable observations, in ms
-	PhaseLatencies map[string][]int64 // phase key → every observation, in ms
+	IntentQuality        map[string]float64
+	IntentAttempts       map[string]int
+	IntentEfficacyCounts map[string]int
+	Latencies            map[string][]int64 // intent → model-attributable observations, in ms
+	PhaseLatencies       map[string][]int64 // phase key → every observation, in ms
 }
 
 // ExerciseReport is the final aggregated outcome of an ExerciseModels
@@ -312,10 +314,12 @@ func ExerciseModels(ctx context.Context, req ExerciseRequest) (ExerciseReport, e
 
 		modelTimeout := req.ModelTimeout(model)
 		mr := ModelExerciseResult{
-			Model:          model,
-			IntentQuality:  make(map[string]float64),
-			Latencies:      make(map[string][]int64),
-			PhaseLatencies: make(map[string][]int64),
+			Model:                model,
+			IntentQuality:        make(map[string]float64),
+			IntentAttempts:       make(map[string]int),
+			IntentEfficacyCounts: make(map[string]int),
+			Latencies:            make(map[string][]int64),
+			PhaseLatencies:       make(map[string][]int64),
 		}
 
 		// Warm-up BEFORE the scored matrix. Fires once per model;
@@ -398,6 +402,7 @@ func ExerciseModels(ctx context.Context, req ExerciseRequest) (ExerciseReport, e
 				modelLatencyMs := modelAttributableLatencyMs(dispatch)
 
 				intent := ep.Intent.String()
+				mr.IntentAttempts[intent]++
 				outcome := PromptOutcome{
 					PromptIndex:     promptNum,
 					TotalPrompts:    totalPrompts,
@@ -446,6 +451,7 @@ func ExerciseModels(ctx context.Context, req ExerciseRequest) (ExerciseReport, e
 					appendPhaseLatencies(mr.PhaseLatencies, dispatch.PhaseTimings)
 					qualityCount++
 					intentCounts[intent]++
+					mr.IntentEfficacyCounts[intent]++
 					qualitySum += outcome.Quality
 					intentSums[intent] += outcome.Quality
 				}

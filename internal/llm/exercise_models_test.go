@@ -114,6 +114,12 @@ func TestExerciseModels_FiltersToSingleIntent(t *testing.T) {
 	if _, ok := report.Models[0].IntentQuality[intent.String()]; !ok {
 		t.Fatalf("missing intent quality for %s", intent.String())
 	}
+	if got := report.Models[0].IntentAttempts[intent.String()]; got != expectedPrompts {
+		t.Fatalf("intent attempts = %d, want %d", got, expectedPrompts)
+	}
+	if got := report.Models[0].IntentEfficacyCounts[intent.String()]; got != expectedPrompts {
+		t.Fatalf("intent efficacy count = %d, want %d", got, expectedPrompts)
+	}
 }
 
 func TestExerciseModels_FiltersToExactPromptRow(t *testing.T) {

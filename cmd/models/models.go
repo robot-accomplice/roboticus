@@ -1101,8 +1101,15 @@ func renderExerciseReport(report llm.ExerciseReport, scorecard []db.ExerciseScor
 
 		fmt.Printf("    Intent Quality:\n")
 		for _, intent := range intents {
-			q := r.IntentQuality[intent]
-			fmt.Printf("      %-16s %s %.2f\n", intent, qualityBar(q), q)
+			switch {
+			case r.IntentAttempts[intent] == 0:
+				fmt.Printf("      %-16s %-10s %s\n", intent, "—", "not exercised")
+			case r.IntentEfficacyCounts[intent] == 0:
+				fmt.Printf("      %-16s %-10s %s\n", intent, "—", "excluded from efficacy")
+			default:
+				q := r.IntentQuality[intent]
+				fmt.Printf("      %-16s %s %.2f\n", intent, qualityBar(q), q)
+			}
 		}
 		printLatencyScorecard(r.Latencies)
 		printPhaseLatencyScorecard(r.PhaseLatencies)

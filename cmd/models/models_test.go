@@ -879,3 +879,35 @@ func TestBuildComparisonRows_FreshValidityOnlyRunDoesNotCreateEvidenceCoverage(t
 		t.Fatalf("intent evidence = %#v, want none", row.Intent)
 	}
 }
+
+func TestRenderExerciseReport_DistinguishesUnattemptedAndExcludedIntentSlices(t *testing.T) {
+	report := llm.ExerciseReport{
+		Models: []llm.ModelExerciseResult{
+			{
+				Model:                "deepseek/deepseek-v4-flash",
+				Pass:                 1,
+				Fail:                 1,
+				AvgQuality:           0.86,
+				IntentQuality:        map[string]float64{"TOOL_USE": 0.86},
+				IntentAttempts:       map[string]int{"TOOL_USE": 1, "MEMORY_RECALL": 1},
+				IntentEfficacyCounts: map[string]int{"TOOL_USE": 1},
+				Latencies:            map[string][]int64{"TOOL_USE": {1800}},
+				PhaseLatencies:       map[string][]int64{"model": {1800}},
+			},
+		},
+	}
+
+	out := captureStdout(t, func() {
+		renderExerciseReport(report, nil, 0)
+	})
+
+	if !strings.Contains(out, "EXECUTION") || !strings.Contains(out, "not exercised") {
+		t.Fatalf("unattempted intent was not labelled as not exercised:\n%s", out)
+	}
+	if !strings.Contains(out, "MEMORY_RECALL") || !strings.Contains(out, "excluded from efficacy") {
+		t.Fatalf("validity-only intent was not labelled as excluded from efficacy:\n%s", out)
+	}
+	if !strings.Contains(out, "TOOL_USE") || !strings.Contains(out, "0.86") {
+		t.Fatalf("evaluable intent quality was not rendered:\n%s", out)
+	}
+}
