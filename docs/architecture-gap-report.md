@@ -171,6 +171,11 @@ older architecture docs had left too generic:
   add a future explicit daemon-status mode, but the default CLI snapshot owns
   config and DB-backed summaries locally through a shared status-state
   projection.
+- **Skill inventory reads are local state, not daemon API probes.**
+  Loaded skill list/detail/export/catalog commands are read-side projections
+  over the configured local store and must not call `/api/skills*`. Runtime
+  reload/install/activate remains a documented control seam until the runtime
+  refresh protocol has a secure non-API command path.
 - **Verification coverage must derive one canonical subgoal set.** The verifier
   and executive-plan seam is not allowed to count both the unsplit whole prompt
   and the later conjunction-split parts as separate requested subgoals. Coverage,
