@@ -387,6 +387,31 @@ func TestModelsDiagnostics_DoesNotUseRoutingDiagnosticsAPILoopback(t *testing.T)
 	}
 }
 
+func TestModelsScanSuggest_DoNotUseConfigAPILoopback(t *testing.T) {
+	data, err := os.ReadFile("models.go")
+	if err != nil {
+		t.Fatalf("read models.go: %v", err)
+	}
+	src := string(data)
+	for _, banned := range []string{
+		`APIGet("/api/config"`,
+		`APIPut("/api/config"`,
+		`"/api/models/available`,
+	} {
+		if strings.Contains(src, banned) {
+			t.Fatalf("models scan/suggest retained API loopback marker %q", banned)
+		}
+	}
+	for _, want := range []string{
+		"providerURLsFromCore",
+		"core.ApplyConfigPatch",
+	} {
+		if !strings.Contains(src, want) {
+			t.Fatalf("models scan/suggest missing local config marker %q", want)
+		}
+	}
+}
+
 func TestSuppressBenchmarkLogsDisablesFrameworkLogs(t *testing.T) {
 	previous := zerolog.GlobalLevel()
 	zerolog.SetGlobalLevel(zerolog.InfoLevel)

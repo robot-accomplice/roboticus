@@ -237,20 +237,20 @@ var modelsScanCmd = &cobra.Command{
 	Short: "Scan providers for available models",
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		// Try to get provider URLs from config for direct probing.
-		config, configErr := cmdutil.APIGet("/api/config")
+		cfg, err := cmdutil.LoadConfig()
+		if err != nil {
+			return err
+		}
 		directResults := map[string][]string{}
 
-		if configErr == nil {
-			providers := extractProviders(config)
-			for name, url := range providers {
-				if len(args) > 0 && !strings.EqualFold(name, args[0]) {
-					continue
-				}
-				models := probeProvider(name, url)
-				if len(models) > 0 {
-					directResults[name] = models
-				}
+		providers := providerURLsFromCore(cfg)
+		for name, url := range providers {
+			if len(args) > 0 && !strings.EqualFold(name, args[0]) {
+				continue
+			}
+			models := probeProvider(name, url)
+			if len(models) > 0 {
+				directResults[name] = models
 			}
 		}
 
@@ -276,13 +276,7 @@ var modelsScanCmd = &cobra.Command{
 			if strings.ToLower(input) == "y" || strings.ToLower(input) == "yes" {
 				// Set the first as primary, rest as fallbacks.
 				if len(allDiscovered) > 0 {
-					body := map[string]any{
-						"models": map[string]any{
-							"primary":   allDiscovered[0],
-							"fallbacks": allDiscovered[1:],
-						},
-					}
-					if _, err := cmdutil.APIPut("/api/config", body); err != nil {
+					if _, err := applyModelChainConfig(cmd.Context(), cfg, allDiscovered[0], allDiscovered[1:]); err != nil {
 						fmt.Printf("  Failed to update config: %v\n", err)
 					} else {
 						fmt.Printf("  Config updated: primary=%s, %d fallback(s)\n", allDiscovered[0], len(allDiscovered)-1)
@@ -311,84 +305,36 @@ var modelsScanCmd = &cobra.Command{
 			return nil
 		}
 
-		// Fall back to API-only scan.
-		path := "/api/models/available?validation_level=scan"
-		if len(args) > 0 {
-			path += "&provider=" + args[0]
-		}
-		data, err := cmdutil.APIGet(path)
-		if err != nil {
-			return err
-		}
-		models, ok := data["models"].([]any)
-		if !ok || len(models) == 0 {
-			fmt.Println("No models discovered.")
-			return nil
-		}
-
-		// Group by provider.
-		grouped := map[string][]string{}
-		for _, m := range models {
-			mm, _ := m.(map[string]any)
-			provider, _ := mm["provider"].(string)
-			id, _ := mm["id"].(string)
-			if provider == "" {
-				provider = "unknown"
-			}
-			grouped[provider] = append(grouped[provider], id)
-		}
-
-		fmt.Println("Discovered models:")
-		fmt.Println()
-		for provider, ids := range grouped {
-			fmt.Printf("  %s (%d models):\n", provider, len(ids))
-			for _, id := range ids {
-				fmt.Printf("    %s\n", id)
-			}
-		}
+		fmt.Println("No models discovered from locally configured providers.")
 		return nil
 	},
 }
 
-// extractProviders pulls provider name->URL mappings from the config response.
-func extractProviders(config map[string]any) map[string]string {
+func providerURLsFromCore(cfg core.Config) map[string]string {
 	result := map[string]string{}
-
-	// Try llm.providers array.
-	if llm, ok := config["llm"].(map[string]any); ok {
-		if providers, ok := llm["providers"].([]any); ok {
-			for _, p := range providers {
-				pm, _ := p.(map[string]any)
-				name, _ := pm["name"].(string)
-				url, _ := pm["url"].(string)
-				if url == "" {
-					url, _ = pm["base_url"].(string)
-				}
-				if name != "" && url != "" {
-					result[name] = strings.TrimRight(url, "/")
-				}
-			}
+	for name, provider := range cfg.Providers {
+		if strings.TrimSpace(provider.URL) == "" {
+			continue
 		}
+		result[name] = strings.TrimRight(provider.URL, "/")
 	}
-
-	// Try top-level providers map.
-	if providers, ok := config["providers"].(map[string]any); ok {
-		for name, v := range providers {
-			pm, _ := v.(map[string]any)
-			if pm == nil {
-				continue
-			}
-			url, _ := pm["url"].(string)
-			if url == "" {
-				url, _ = pm["base_url"].(string)
-			}
-			if url != "" {
-				result[name] = strings.TrimRight(url, "/")
-			}
-		}
-	}
-
 	return result
+}
+
+func applyModelChainConfig(ctx context.Context, cfg core.Config, primary string, fallbacks []string) (string, error) {
+	var store *db.Store
+	if strings.TrimSpace(cfg.Database.Path) != "" {
+		if opened, err := db.Open(cfg.Database.Path); err == nil {
+			store = opened
+			defer func() { _ = store.Close() }()
+		}
+	}
+	return core.ApplyConfigPatch(ctx, store, map[string]any{
+		"models": map[string]any{
+			"primary":   primary,
+			"fallbacks": fallbacks,
+		},
+	})
 }
 
 // probeProvider attempts to discover models by hitting the provider's model endpoint directly.
@@ -1485,12 +1431,12 @@ directly to your config, merge it with existing fallbacks, or copy a TOML snippe
 		fmt.Println()
 		fmt.Println("  Scanning for available models...")
 
-		config, err := cmdutil.APIGet("/api/config")
+		cfg, err := cmdutil.LoadConfig()
 		if err != nil {
-			return fmt.Errorf("cannot reach API: %w", err)
+			return err
 		}
 
-		providers := extractProviders(config)
+		providers := providerURLsFromCore(cfg)
 		if len(providers) == 0 {
 			fmt.Println("  No providers configured. Nothing to suggest.")
 			return nil
@@ -1511,13 +1457,9 @@ directly to your config, merge it with existing fallbacks, or copy a TOML snippe
 			models := probeProvider(provName, provURL)
 			isLocal := false
 			costRate := 0.0
-			if pc, ok := config["providers"].(map[string]any); ok {
-				if p, ok := pc[provName].(map[string]any); ok {
-					isLocal, _ = p["is_local"].(bool)
-					if c, ok := p["cost_per_output_token"].(float64); ok {
-						costRate = c
-					}
-				}
+			if provider, ok := cfg.Providers[provName]; ok {
+				isLocal = provider.IsLocal
+				costRate = provider.CostPerOutputToken
 			}
 			for _, m := range models {
 				fullName := provName + "/" + m
@@ -1671,13 +1613,7 @@ directly to your config, merge it with existing fallbacks, or copy a TOML snippe
 
 		switch choice {
 		case "a", "apply":
-			body := map[string]any{
-				"models": map[string]any{
-					"primary":   chainNames[0],
-					"fallbacks": chainNames[1:],
-				},
-			}
-			if _, err := cmdutil.APIPut("/api/config", body); err != nil {
+			if _, err := applyModelChainConfig(cmd.Context(), cfg, chainNames[0], chainNames[1:]); err != nil {
 				fmt.Printf("  Failed to update config: %v\n", err)
 			} else {
 				fmt.Printf("  Config updated: primary=%s, %d fallback(s)\n", chainNames[0], len(chainNames)-1)
@@ -1686,16 +1622,8 @@ directly to your config, merge it with existing fallbacks, or copy a TOML snippe
 
 		case "m", "merge":
 			// Fetch current config to preserve existing primary.
-			currentModels, _ := config["models"].(map[string]any)
-			currentPrimary, _ := currentModels["primary"].(string)
-			currentFallbacks := []string{}
-			if fb, ok := currentModels["fallbacks"].([]any); ok {
-				for _, f := range fb {
-					if s, ok := f.(string); ok {
-						currentFallbacks = append(currentFallbacks, s)
-					}
-				}
-			}
+			currentPrimary := cfg.Models.Primary
+			currentFallbacks := append([]string(nil), cfg.Models.Fallback...)
 			if currentPrimary == "" {
 				currentPrimary = chainNames[0]
 			}
@@ -1711,13 +1639,7 @@ directly to your config, merge it with existing fallbacks, or copy a TOML snippe
 					existing[name] = true
 				}
 			}
-			body := map[string]any{
-				"models": map[string]any{
-					"primary":   currentPrimary,
-					"fallbacks": merged,
-				},
-			}
-			if _, err := cmdutil.APIPut("/api/config", body); err != nil {
+			if _, err := applyModelChainConfig(cmd.Context(), cfg, currentPrimary, merged); err != nil {
 				fmt.Printf("  Failed to update config: %v\n", err)
 			} else {
 				fmt.Printf("  Config merged: primary=%s (kept), %d total fallback(s)\n", currentPrimary, len(merged))
