@@ -331,71 +331,30 @@ func TestResolveExercisePlan_NewOnlySkipsClassifiedFailures(t *testing.T) {
 	}
 }
 
-func TestCliPromptSender_SetsNoEscalate(t *testing.T) {
-	store, err := db.Open(filepath.Join(t.TempDir(), "exercise.db"))
+func TestModelsExercise_DoesNotUseAgentMessageAPILoopback(t *testing.T) {
+	data, err := os.ReadFile("models.go")
 	if err != nil {
-		t.Fatalf("open exercise db: %v", err)
+		t.Fatalf("read models.go: %v", err)
 	}
-	t.Cleanup(func() { _ = store.Close() })
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/agent/message" {
-			t.Fatalf("path = %q, want /api/agent/message", r.URL.Path)
+	src := string(data)
+	for _, banned := range []string{
+		`APIPostSlow("/api/agent/message"`,
+		`APIPost("/api/agent/message"`,
+		"cliPromptSender",
+		"cliWarmupSender",
+	} {
+		if strings.Contains(src, banned) {
+			t.Fatalf("models exercise retained API loopback marker %q", banned)
 		}
-		var body map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Fatalf("decode body: %v", err)
-		}
-		if body["no_cache"] != true {
-			t.Fatalf("no_cache = %#v, want true", body["no_cache"])
-		}
-		if body["no_escalate"] != true {
-			t.Fatalf("no_escalate = %#v, want true", body["no_escalate"])
-		}
-		if body["turn_id"] == "" {
-			t.Fatal("turn_id should be established before benchmark execution")
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"content": "ok"})
-	}))
-	defer cleanup()
-
-	dispatch, err := cliPromptSender(store)(context.Background(), "ollama/gemma3:12b", "test prompt", 5*time.Second)
-	if err != nil {
-		t.Fatalf("cliPromptSender: %v", err)
 	}
-	if dispatch.ResponseText != "ok" {
-		t.Fatalf("content = %q, want ok", dispatch.ResponseText)
-	}
-	if dispatch.TurnID == "" {
-		t.Fatal("dispatch turn id should be preserved even when response omits it")
-	}
-}
-
-func TestCliWarmupSender_SetsNoEscalate(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/agent/message" {
-			t.Fatalf("path = %q, want /api/agent/message", r.URL.Path)
+	for _, want := range []string{
+		"daemon.NewBenchmarkRuntime",
+		"modelbench.PipelinePromptSender",
+		"modelbench.PipelineWarmupSender",
+	} {
+		if !strings.Contains(src, want) {
+			t.Fatalf("models exercise missing direct pipeline marker %q", want)
 		}
-		var body map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Fatalf("decode body: %v", err)
-		}
-		if body["content"] != "Reply with just: ready" {
-			t.Fatalf("content = %#v, want warmup prompt", body["content"])
-		}
-		if body["no_cache"] != true {
-			t.Fatalf("no_cache = %#v, want true", body["no_cache"])
-		}
-		if body["no_escalate"] != true {
-			t.Fatalf("no_escalate = %#v, want true", body["no_escalate"])
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"content": "ready"})
-	}))
-	defer cleanup()
-
-	sender := cliWarmupSender(map[string]any{})
-	res := sender(context.Background(), "ollama/gemma3:12b", 5*time.Second)
-	if res.Err != nil {
-		t.Fatalf("cliWarmupSender err: %v", res.Err)
 	}
 }
 

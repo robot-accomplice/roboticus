@@ -21,6 +21,7 @@ import (
 
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/internal/core"
+	"roboticus/internal/daemon"
 	"roboticus/internal/db"
 	"roboticus/internal/hostresources"
 	"roboticus/internal/llm"
@@ -569,6 +570,13 @@ scored latency averages. Cloud models skip warm-up.`,
 		}
 		runStatus := "completed"
 		runNotes := ""
+		runtime, err := daemon.NewBenchmarkRuntime(cmd.Context(), &cfg, store)
+		if err != nil {
+			runStatus = "failed"
+			runNotes = err.Error()
+			return err
+		}
+		defer runtime.Close()
 		defer func() {
 			if err := completeExerciseRun(context.Background(), store, cfg, runID, runStatus, runNotes, models); err != nil {
 				fmt.Fprintf(os.Stderr, "  warning: failed to finalize exercise run %s: %v\n", runID, err)
@@ -582,8 +590,8 @@ scored latency averages. Cloud models skip warm-up.`,
 				Models:        []string{plan.Model},
 				PromptFilters: plan.PromptFilters,
 				Iterations:    iterations,
-				SendPrompt:    cliPromptSender(store),
-				SendWarmup:    cliWarmupSender(config),
+				SendPrompt:    modelbench.PipelinePromptSender(runtime.Pipeline, store, cfg.Agent.Name),
+				SendWarmup:    modelbench.PipelineWarmupSender(runtime.Pipeline, store, cfg.Agent.Name),
 				OnPrompt: func(o llm.PromptOutcome) {
 					renderPromptProgress(o)
 					if persistErr != nil {
@@ -792,78 +800,6 @@ func missingExerciseSelectors(selectors []string, covered map[string]bool) []str
 
 func exercisePromptSelector(intent llm.IntentClass, complexity llm.ComplexityLevel) string {
 	return fmt.Sprintf("%s:C%d", intent.String(), complexity)
-}
-
-// cliPromptSender is the CLI-side llm.ModelSender. The remaining HTTP call is
-// the daemon dispatch seam; durable run/result state and telemetry reads stay
-// local so benchmark evidence is not dependent on API persistence endpoints.
-func cliPromptSender(store *db.Store) llm.ModelSender {
-	return func(ctx context.Context, model, content string, timeout time.Duration) (llm.PromptDispatch, error) {
-		const clientTimeoutCushion = 15 * time.Second
-
-		turnID := db.NewID()
-		body := map[string]any{
-			"content":               content,
-			"turn_id":               turnID,
-			"no_cache":              true,
-			"no_escalate":           true,
-			"execution_timeout_ms":  llm.ExerciseTurnTimeout(timeout).Milliseconds(),
-			"model_call_timeout_ms": timeout.Milliseconds(),
-		}
-		if model != "" {
-			body["model"] = model
-		}
-		start := time.Now()
-		resp, err := cmdutil.APIPostSlow("/api/agent/message", body, llm.ExerciseTurnTimeout(timeout)+clientTimeoutCushion)
-		latencyMs := time.Since(start).Milliseconds()
-		if err != nil {
-			return llm.PromptDispatch{
-				LatencyMs:    latencyMs,
-				TurnID:       turnID,
-				PhaseTimings: modelbench.ExercisePhaseTimingsFromStore(ctx, store, turnID),
-			}, err
-		}
-		contentStr := fmt.Sprintf("%v", resp["content"])
-		if contentStr == "<nil>" {
-			contentStr = ""
-		}
-		dispatch := llm.PromptDispatch{
-			ResponseText: contentStr,
-			LatencyMs:    latencyMs,
-			TurnID:       turnID,
-		}
-		if turnID, _ := resp["turn_id"].(string); turnID != "" {
-			dispatch.TurnID = turnID
-			dispatch.PhaseTimings = modelbench.ExercisePhaseTimingsFromStore(ctx, store, turnID)
-		}
-		return dispatch, nil
-	}
-}
-
-// cliWarmupSender returns a WarmupSender bound to the current config
-// for timeout resolution. Captures `config` so the returned closure
-// doesn't need to refetch it per call.
-func cliWarmupSender(config map[string]any) llm.WarmupSender {
-	return func(ctx context.Context, model string, timeout time.Duration) llm.WarmupResult {
-		body := map[string]any{
-			"content":     llm.WarmupPrompt,
-			"model":       model,
-			"no_cache":    true,
-			"no_escalate": true,
-		}
-		start := time.Now()
-		_, err := cmdutil.APIPostSlow("/api/agent/message", body, timeout)
-		latencyMs := time.Since(start).Milliseconds()
-		res := llm.WarmupResult{LatencyMs: latencyMs}
-		if err != nil {
-			if latencyMs >= timeout.Milliseconds()-500 {
-				res.TimedOut = true
-			} else {
-				res.Err = err
-			}
-		}
-		return res
-	}
 }
 
 // renderPromptPrefix is the OnBeforePromptFn callback. Prints the
@@ -2016,8 +1952,9 @@ func isCloudModel(config map[string]any, model string) bool {
 
 // Warm-up orchestration (runWarmupStage, runWarmupCall) moved to
 // internal/llm.RunWarmupStage + internal/llm.WarmupSender in the v1.0.6
-// consolidation. CLI calls cliWarmupSender (defined near
-// modelsExerciseCmd above) which delegates to the HTTP API.
+// consolidation. CLI exercise now builds a local benchmark runtime and uses
+// modelbench.PipelineWarmupSender directly; it must not loop through the HTTP
+// API because benchmarking is an in-process measurement surface.
 
 // toFloat extracts a float64 from an any value (JSON numbers decode as float64).
 func toFloat(v any) float64 {
