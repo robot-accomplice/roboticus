@@ -191,6 +191,10 @@ older architecture docs had left too generic:
   state operations and must use local session state/repository seams. Nickname
   backfill remains live daemon work only because it may require model-backed
   generation.
+- **Persisted scheduler CRUD is not daemon execution.** CLI scheduler
+  list/history/create/delete operations are durable schedule state and should
+  use the local scheduler repository. `run now` and recovery remain daemon
+  control because they execute live work.
 - **Verification coverage must derive one canonical subgoal set.** The verifier
   and executive-plan seam is not allowed to count both the unsplit whole prompt
   and the later conjunction-split parts as separate requested subgoals. Coverage,

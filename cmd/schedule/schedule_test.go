@@ -11,48 +11,31 @@ import (
 	"github.com/spf13/viper"
 )
 
-func TestCronCreateCmd_WithMockServer(t *testing.T) {
+func TestCronCRUDCmds_DoNotUseCronAPILoopback(t *testing.T) {
+	configureCronTestDB(t, func(store *db.Store) {
+		_, err := store.ExecContext(t.Context(),
+			`INSERT INTO cron_jobs (id, name, enabled, schedule_kind, schedule_expr, agent_id, payload_json)
+			 VALUES ('cron-42', 'daily-backup', 1, 'cron', '0 3 * * *', 'default', '{}')`)
+		if err != nil {
+			t.Fatalf("insert cron job: %v", err)
+		}
+	})
+
+	apiCalls := 0
 	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			t.Errorf("expected POST, got %s", r.Method)
-		}
-		if r.URL.Path != "/api/cron/jobs" {
-			t.Errorf("unexpected path: %s", r.URL.Path)
-		}
-		var body map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		if body["name"] != "daily-backup" {
-			t.Errorf("unexpected name: %v", body["name"])
-		}
-		if body["schedule_expr"] != "0 3 * * *" {
-			t.Errorf("unexpected schedule: %v", body["schedule_expr"])
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"id": "cron-42"})
+		apiCalls++
+		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer cleanup()
 
-	err := cronCreateCmd.RunE(cronCreateCmd, []string{"daily-backup", "0 3 * * *"})
-	if err != nil {
+	if err := cronCreateCmd.RunE(cronCreateCmd, []string{"weekly-review", "0 9 * * 1"}); err != nil {
 		t.Fatalf("cron create: %v", err)
 	}
-}
-
-func TestCronDeleteCmd_WithMockServer(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodDelete {
-			t.Errorf("expected DELETE, got %s", r.Method)
-		}
-		if r.URL.Path != "/api/cron/jobs/cron-42" {
-			t.Errorf("unexpected path: %s", r.URL.Path)
-		}
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	defer cleanup()
-
-	err := cronDeleteCmd.RunE(cronDeleteCmd, []string{"cron-42"})
-	if err != nil {
+	if err := cronDeleteCmd.RunE(cronDeleteCmd, []string{"cron-42"}); err != nil {
 		t.Fatalf("cron delete: %v", err)
+	}
+	if apiCalls != 0 {
+		t.Fatalf("cron CRUD commands made %d API call(s), want 0", apiCalls)
 	}
 }
 
@@ -142,6 +125,42 @@ func TestCronHistoryCmd_LocalStore(t *testing.T) {
 	err := cronHistoryCmd.RunE(cronHistoryCmd, nil)
 	if err != nil {
 		t.Fatalf("cron history local store: %v", err)
+	}
+}
+
+func TestCronCreateAndDeleteCmd_LocalStore(t *testing.T) {
+	configureCronTestDB(t, nil)
+
+	if err := cronCreateCmd.RunE(cronCreateCmd, []string{"daily-backup", "0 3 * * *"}); err != nil {
+		t.Fatalf("cron create local store: %v", err)
+	}
+	data, err := readLocalCronJobs(t.Context())
+	if err != nil {
+		t.Fatalf("read cron jobs after create: %v", err)
+	}
+	jobs, _ := data["jobs"].([]any)
+	if len(jobs) != 1 {
+		t.Fatalf("created cron jobs = %d, want 1", len(jobs))
+	}
+	job, _ := jobs[0].(map[string]any)
+	id, _ := job["id"].(string)
+	if id == "" {
+		t.Fatalf("created cron job missing id: %#v", job)
+	}
+	if job["name"] != "daily-backup" || job["schedule_expr"] != "0 3 * * *" {
+		t.Fatalf("created cron job mismatch: %#v", job)
+	}
+
+	if err := cronDeleteCmd.RunE(cronDeleteCmd, []string{id}); err != nil {
+		t.Fatalf("cron delete local store: %v", err)
+	}
+	data, err = readLocalCronJobs(t.Context())
+	if err != nil {
+		t.Fatalf("read cron jobs after delete: %v", err)
+	}
+	jobs, _ = data["jobs"].([]any)
+	if len(jobs) != 0 {
+		t.Fatalf("cron jobs after delete = %d, want 0", len(jobs))
 	}
 }
 

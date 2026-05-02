@@ -23,7 +23,7 @@ var cronListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List all cron jobs",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := readLocalCronJobs(cmd.Context())
+		data, err := readLocalCronJobs(commandContext(cmd))
 		if err != nil {
 			return err
 		}
@@ -81,13 +81,7 @@ var cronCreateCmd = &cobra.Command{
 	Short: "Create a cron job",
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIPost("/api/cron/jobs", map[string]any{
-			"name":          args[0],
-			"schedule_kind": "cron",
-			"schedule_expr": args[1],
-			"agent_id":      "default",
-			"payload_json":  "{}",
-		})
+		data, err := createLocalCronJob(commandContext(cmd), args[0], args[1])
 		if err != nil {
 			return err
 		}
@@ -101,7 +95,7 @@ var cronDeleteCmd = &cobra.Command{
 	Short: "Delete a cron job",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := cmdutil.APIDelete("/api/cron/jobs/" + args[0]); err != nil {
+		if err := deleteLocalCronJob(commandContext(cmd), args[0]); err != nil {
 			return err
 		}
 		fmt.Println("Cron job deleted.")
@@ -137,7 +131,7 @@ var cronRunCmd = &cobra.Command{
 	Short: "Trigger a cron job immediately (accepts UUID or job name)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		id, err := resolveJobID(cmd.Context(), args[0])
+		id, err := resolveJobID(commandContext(cmd), args[0])
 		if err != nil {
 			return err
 		}
@@ -154,7 +148,7 @@ var cronHistoryCmd = &cobra.Command{
 	Use:   "history",
 	Short: "Show recent cron run history",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := readLocalCronRuns(cmd.Context(), 50)
+		data, err := readLocalCronRuns(commandContext(cmd), 50)
 		if err != nil {
 			return err
 		}
@@ -252,6 +246,24 @@ func readLocalCronRuns(ctx context.Context, limit int) (map[string]any, error) {
 	return cronstate.ReadRuns(ctx, store, limit)
 }
 
+func createLocalCronJob(ctx context.Context, name, expr string) (map[string]any, error) {
+	store, closeStore, err := openCronStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	return cronstate.CreateJob(ctx, store, name, expr)
+}
+
+func deleteLocalCronJob(ctx context.Context, id string) error {
+	store, closeStore, err := openCronStore()
+	if err != nil {
+		return err
+	}
+	defer closeStore()
+	return cronstate.DeleteJob(ctx, store, id)
+}
+
 func openCronStore() (*db.Store, func(), error) {
 	cfg, err := cmdutil.LoadConfig()
 	if err != nil {
@@ -283,4 +295,11 @@ func suppressCronInfoLogs() func() {
 		return func() { zerolog.SetGlobalLevel(previous) }
 	}
 	return func() {}
+}
+
+func commandContext(cmd *cobra.Command) context.Context {
+	if cmd == nil || cmd.Context() == nil {
+		return context.Background()
+	}
+	return cmd.Context()
 }
