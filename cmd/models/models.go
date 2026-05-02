@@ -1739,58 +1739,52 @@ blind reruns when raw prompt/response artifacts are already stored.
 Examples:
   roboticus models rescore --dry-run
   roboticus models rescore moonshot/kimi-k2.6
-  roboticus models rescore --run-id <run_id>`,
+ roboticus models rescore --run-id <run_id>`,
 	Args: cobra.ArbitraryArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		runID, _ := cmd.Flags().GetString("run-id")
-		dryRun, _ := cmd.Flags().GetBool("dry-run")
-
-		body := map[string]any{
-			"dry_run": dryRun,
-		}
-		if len(args) > 0 {
-			body["models"] = args
-		}
-		if strings.TrimSpace(runID) != "" {
-			body["run_id"] = strings.TrimSpace(runID)
-		}
-
-		data, err := cmdutil.APIPost("/api/models/exercise/rescore", body)
+		cfg, err := cmdutil.LoadConfig()
 		if err != nil {
 			return err
 		}
+		runID, _ := cmd.Flags().GetString("run-id")
+		dryRun, _ := cmd.Flags().GetBool("dry-run")
 
-		totalRows := int(toFloat(data["total_rows"]))
-		qualityChanged := int(toFloat(data["quality_changed"]))
-		passFlips := int(toFloat(data["pass_flips"]))
-		updated := int(toFloat(data["updated"]))
-		regime, _ := data["scoring_regime"].(string)
+		store, err := db.Open(cfg.Database.Path)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = store.Close() }()
+
+		result, err := modelbench.RescoreExerciseResults(cmd.Context(), store, modelbench.RescoreRequest{
+			Models: args,
+			RunID:  runID,
+			DryRun: dryRun,
+		})
+		if err != nil {
+			return fmt.Errorf("rescore exercise rows: %w", err)
+		}
+
+		regime := result.ScoringRegime
 		if regime == "" {
 			regime = "current"
 		}
 
-		fmt.Printf("Rescored %d persisted exercise row(s) under %s.\n", totalRows, regime)
+		fmt.Printf("Rescored %d persisted exercise row(s) under %s.\n", result.TotalRows, regime)
 		if dryRun {
-			fmt.Printf("Dry run only — %d quality change(s), %d pass flip(s), 0 rows updated.\n", qualityChanged, passFlips)
+			fmt.Printf("Dry run only — %d quality change(s), %d pass flip(s), 0 rows updated.\n", result.QualityChanged, result.PassFlips)
 		} else {
-			fmt.Printf("%d quality change(s), %d pass flip(s), %d row(s) updated.\n", qualityChanged, passFlips, updated)
+			fmt.Printf("%d quality change(s), %d pass flip(s), %d row(s) updated.\n", result.QualityChanged, result.PassFlips, result.Updated)
 		}
 
-		if preview, ok := data["preview_changes"].([]any); ok && len(preview) > 0 {
+		if len(result.PreviewChanges) > 0 {
 			fmt.Println()
 			fmt.Println("Sample changes:")
-			for _, raw := range preview {
-				entry, _ := raw.(map[string]any)
-				model, _ := entry["model"].(string)
-				prompt, _ := entry["prompt"].(string)
-				oldQuality := toFloat(entry["old_quality"])
-				newQuality := toFloat(entry["new_quality"])
-				oldPassed, _ := entry["old_passed"].(bool)
-				newPassed, _ := entry["new_passed"].(bool)
+			for _, entry := range result.PreviewChanges {
+				prompt := entry.Prompt
 				if len(prompt) > 72 {
 					prompt = prompt[:72] + "..."
 				}
-				fmt.Printf("  %-36s  %.2f -> %.2f  %v -> %v  %s\n", model, oldQuality, newQuality, oldPassed, newPassed, prompt)
+				fmt.Printf("  %-36s  %.2f -> %.2f  %v -> %v  %s\n", entry.Model, entry.OldQuality, entry.NewQuality, entry.OldPassed, entry.NewPassed, prompt)
 			}
 		}
 		return nil

@@ -359,6 +359,20 @@ func TestModelsExercise_DoesNotUseAgentMessageAPILoopback(t *testing.T) {
 	}
 }
 
+func TestModelsRescore_DoesNotUseExerciseRescoreAPILoopback(t *testing.T) {
+	data, err := os.ReadFile("models.go")
+	if err != nil {
+		t.Fatalf("read models.go: %v", err)
+	}
+	src := string(data)
+	if strings.Contains(src, `APIPost("/api/models/exercise/rescore"`) {
+		t.Fatal("models rescore retained API loopback to /api/models/exercise/rescore")
+	}
+	if !strings.Contains(src, "modelbench.RescoreExerciseResults") {
+		t.Fatal("models rescore missing direct benchmark rescore service call")
+	}
+}
+
 func TestSuppressBenchmarkLogsDisablesFrameworkLogs(t *testing.T) {
 	previous := zerolog.GlobalLevel()
 	zerolog.SetGlobalLevel(zerolog.InfoLevel)
