@@ -2024,6 +2024,77 @@
       ['Roboticus RSS', formatResourceBytes(snapshot.roboticus_rss_bytes)]
     ];
   }
+  function renderHostResourceMiniGrid(snapshot) {
+    var rows = renderHostResourceSummaryRows(snapshot);
+    if (!rows.length) return '<div style="color:var(--muted);font-size:0.75rem">No host resource snapshot recorded.</div>';
+    return '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:0.35rem">'
+      + rows.map(function(row) {
+        return '<div style="padding:0.35rem 0.45rem;background:rgba(0,0,0,0.15);border:1px solid var(--border-ghost);border-radius:4px">'
+          + '<div style="font-size:0.58rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em">' + esc(row[0]) + '</div>'
+          + '<div style="font-size:0.72rem;color:var(--text);font-family:var(--mono);margin-top:0.15rem">' + esc(row[1]) + '</div>'
+          + '</div>';
+      }).join('')
+      + '</div>';
+  }
+  function renderModelStateEvidence(states) {
+    if (!Array.isArray(states) || states.length === 0) {
+      return '<div style="color:var(--muted);font-size:0.75rem">No model-state snapshot recorded.</div>';
+    }
+    var shown = states.slice(0, 8);
+    var rows = shown.map(function(s) {
+      var state = s.state_class || (s.provider_reachable ? 'reachable' : 'unknown');
+      var loaded = s.model_loaded ? 'loaded' : (s.model_available ? 'available' : 'not loaded');
+      var vram = s.ollama_vram_bytes ? ' · VRAM ' + formatResourceBytes(s.ollama_vram_bytes) : '';
+      var statusColor = s.provider_reachable || s.state_class === 'provider_managed' ? 'var(--success)' : 'var(--warning)';
+      return '<div style="padding:0.35rem 0;border-bottom:1px solid var(--border-ghost);font-size:0.75rem">'
+        + '<span class="card-mono" style="color:var(--text)">' + esc(s.model || 'unknown') + '</span>'
+        + '<span style="color:' + statusColor + ';margin-left:0.5rem">' + esc(state) + '</span>'
+        + '<span style="color:var(--muted);margin-left:0.5rem">' + esc(loaded + vram) + '</span>'
+        + '</div>';
+    }).join('');
+    if (states.length > shown.length) {
+      rows += '<div style="color:var(--muted);font-size:0.7rem;margin-top:0.35rem">+' + (states.length - shown.length) + ' more model snapshot(s)</div>';
+    }
+    return rows;
+  }
+  function renderBaselineResourceEvidence(runs) {
+    runs = Array.isArray(runs) ? runs : [];
+    var usable = runs.filter(function(run) {
+      return run && (run.start_resources || run.end_resources || (run.start_model_states && run.start_model_states.length) || (run.end_model_states && run.end_model_states.length));
+    }).slice(0, 5);
+    var html = '<div class="card" style="margin-bottom:1.25rem">'
+      + '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;margin-bottom:0.75rem;flex-wrap:wrap">'
+      + '<div><div style="font-weight:600">Baseline Resource Evidence</div>'
+      + '<div style="font-size:0.75rem;color:var(--muted);margin-top:0.25rem">Run-level CPU, memory, process RSS, and model-state snapshots captured during model exercise. Prompt-level snapshots are retained for RCA/rescore evidence.</div></div>'
+      + '<span class="badge muted" style="font-size:0.6rem">diagnostic trust</span>'
+      + '</div>';
+    if (!usable.length) {
+      return html + '<div style="color:var(--muted);font-size:0.8125rem">No baseline resource snapshots are available yet. Run <code style="background:var(--surface);padding:0.1rem 0.35rem;border-radius:3px;font-size:0.6875rem">roboticus models exercise</code> to capture resource evidence.</div></div>';
+    }
+    usable.forEach(function(run) {
+      var models = Array.isArray(run.models) ? run.models : [];
+      var title = (models.length ? models.slice(0, 3).join(', ') + (models.length > 3 ? ' +' + (models.length - 3) : '') : 'model exercise run');
+      html += '<details class="ctx-section" open style="margin-top:0.5rem"><summary>'
+        + esc(title)
+        + ' <span class="badge muted" style="font-size:0.56rem;margin-left:0.35rem">' + esc(run.status || 'unknown') + '</span>'
+        + '</summary>'
+        + '<div style="font-size:0.7rem;color:var(--muted);margin:0.35rem 0 0.55rem">'
+        + 'Started ' + esc(run.started_at || 'unknown')
+        + (run.finished_at ? ' · finished ' + esc(run.finished_at) : '')
+        + ' · ' + esc(String(run.model_count || models.length || 0)) + ' model(s)'
+        + '</div>'
+        + '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:0.75rem">'
+        + '<div><div style="font-size:0.65rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:0.35rem">Start host resources</div>' + renderHostResourceMiniGrid(run.start_resources) + '</div>'
+        + '<div><div style="font-size:0.65rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:0.35rem">End host resources</div>' + renderHostResourceMiniGrid(run.end_resources) + '</div>'
+        + '</div>'
+        + '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:0.75rem;margin-top:0.75rem">'
+        + '<div><div style="font-size:0.65rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:0.35rem">Start model state</div>' + renderModelStateEvidence(run.start_model_states) + '</div>'
+        + '<div><div style="font-size:0.65rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:0.35rem">End model state</div>' + renderModelStateEvidence(run.end_model_states) + '</div>'
+        + '</div>'
+        + '</details>';
+    });
+    return html + '</div>';
+  }
   function diagDistinctCount(values) {
     var seen = {};
     var count = 0;
@@ -5451,12 +5522,14 @@
         api('/api/models/selections?limit=80').catch(function() { return { events: [] }; }),
         api('/api/models/routing-diagnostics').catch(function() { return { config: {} }; }),
         api('/api/config').catch(function() { return {}; }),
-        api('/api/models/exercise/scorecard').catch(function() { return { entries: [] }; })
+        api('/api/models/exercise/scorecard').catch(function() { return { entries: [] }; }),
+        api('/api/models/exercise/runs?limit=8').catch(function() { return { runs: [] }; })
       ]).then(function(arr) {
         var report = arr[0] || {};
         var modelSelections = (arr[1] && arr[1].events) ? arr[1].events : [];
         var configData = arr[3] || {};
         var scorecardEntries = (arr[4] && arr[4].entries) ? arr[4].entries : [];
+        var exerciseRuns = (arr[5] && arr[5].runs) ? arr[5].runs : [];
         var persistedRoutingConfig = (configData && configData.models && configData.models.routing) ? configData.models.routing : {};
         var routingConfig = Object.assign({}, (arr[2] && arr[2].config) ? arr[2].config : {}, persistedRoutingConfig);
         // Prefer persisted 6-axis profile (lossless) over derived profile (lossy).
@@ -5885,10 +5958,12 @@
           scorecard += '</div>';
         }
 
+        var baselineResourceEvidence = renderBaselineResourceEvidence(exerciseRuns);
+
         if (effTab === 'tuning') {
           return tabBar + profileCard + budgetCard + policyCard + breakerCard + decisionGraph + assignmentSection + tips;
         }
-        return tabBar + periodBar + banner + cards + tsChart + table + scorecard;
+        return tabBar + periodBar + banner + cards + tsChart + table + scorecard + baselineResourceEvidence;
       });
     },
 

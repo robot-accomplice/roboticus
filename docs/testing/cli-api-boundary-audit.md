@@ -1,0 +1,49 @@
+# CLI/API Boundary Audit
+
+## Purpose
+
+This audit tracks CLI commands that still loop back through `/api/**`.
+Roboticus treats `/api/**` as an externally permissioned integration surface,
+not an internal application bus. Normal CLI, dashboard, mechanic, benchmark,
+upgrade, and local repair flows should use in-process services or shared
+producers unless no secure alternative exists.
+
+## v1.0.8 Rule
+
+- Release-critical measurement paths must not use API loopback.
+- Operator-facing read/report commands should prefer direct store/service
+  access when the daemon is not required for live state.
+- Commands that intentionally control a live daemon may retain API calls only
+  as a documented temporary exception with a removal path.
+- New CLI features must not add `cmdutil.API*` calls without an architecture
+  note and regression coverage.
+
+## Current Findings
+
+| Area | API loopback currently present | v1.0.8 disposition |
+| --- | --- | --- |
+| `cmd/models` exercise/rescore/diagnostics/reset/list | Removed from the release-critical benchmark and local scorecard paths; Ollama `/api/tags` is provider runtime probing, not Roboticus API loopback. | Closed for benchmark blocker. Keep tests that ban `/api/agent/message`, `/api/models/exercise/rescore`, `/api/models/routing-diagnostics`, and `/api/models/reset`. |
+| `cmd/configcmd`, `cmd/updatecmd`, `cmd/wallet` | Tests already assert no Roboticus API loopback for critical config/update/wallet paths. | Closed for current release scope. |
+| `cmd/admin` metrics/logs/roster/subagents | Uses API for daemon-owned live observability and roster data. Some stats have DB-backed replacements; capacity/log streaming are daemon-live surfaces. | Temporary exception. Split into direct read paths where data is persisted; keep daemon-live paths documented. |
+| `cmd/agent status` | Aggregates health, sessions, skills, cron, cache, wallet, and channels through API. | Open. This is useful as a daemon status probe, but it should not be the only way to inspect local state. Needs direct snapshot producer or explicit `--daemon` semantics. |
+| `cmd/agent sessions` | Delete/create/backfill use API. | Open. Session CRUD has direct DB/service alternatives; backfill may remain daemon-owned only if it depends on live agent services. |
+| `cmd/agent memory` | Memory reads/search/analytics/curation/reindex use API. | Open. Read/search/analytics should move to direct store services; live curation/reindex can remain controlled daemon operations until mechanic owns safe local repair. |
+| `cmd/agent agents` | Agent list/start/stop uses API. | Open. Start/stop are daemon-control actions; list should use the shared agent registry producer rather than an external API dependency. |
+| `cmd/skills` and `cmd/skills plugins` | Skill/plugin list, reload, install, enable/disable use API. | Open. File-backed inventory and provider-pack-like catalog operations need direct services. Runtime reload is daemon-control and may retain an explicit live-daemon path. |
+| `cmd/channels` and `cmd/channels mcp` | Channel/MCP status, connect/disconnect/test, dead-letter replay use API. | Open. Status/dead-letter reads should use direct stores where possible; connect/test actions may remain daemon-control until channel services are extracted. |
+| `cmd/schedule` | Cron create/delete/run/list uses API. | Open. Cron list and persisted CRUD should move to scheduler store/service. `run now` may remain daemon-control when it executes live jobs. |
+| `cmd/models circuit` | Breaker status/reset uses API. | Open. Breaker state is live daemon state today; needs a daemon-control producer or explicit live-only command semantics. |
+
+## Release Gate
+
+For v1.0.8, the release blocker is closed only when:
+
+1. `cmd/models` benchmark paths remain free of Roboticus API loopback.
+2. Remaining loopback users are captured in this audit with a disposition.
+3. Any loopback retained for v1.0.8 is either live-daemon control by nature or
+   has a documented removal path.
+4. New regressions prevent reintroducing loopback into benchmark, config,
+   update, wallet, and model scorecard paths.
+
+Full elimination across all CLI families is larger than one release blocker
+and should proceed by extracting shared producers one area at a time.

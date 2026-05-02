@@ -165,6 +165,33 @@ func TestDashboard_PromptPerformanceTuningContract(t *testing.T) {
 	}
 }
 
+func TestDashboard_PromptPerformanceResourceEvidenceContract(t *testing.T) {
+	data, err := os.ReadFile("dashboard_spa.html")
+	if err != nil {
+		t.Skipf("dashboard_spa.html not found: %v", err)
+	}
+	content := string(data)
+
+	required := []string{
+		`/api/models/exercise/runs?limit=8`,
+		`Baseline Resource Evidence`,
+		`renderBaselineResourceEvidence`,
+		`Start host resources`,
+		`End host resources`,
+		`Start model state`,
+		`End model state`,
+		`Ollama RSS`,
+		`Roboticus RSS`,
+		`VRAM`,
+		`Prompt-level snapshots are retained for RCA/rescore evidence`,
+	}
+	for _, needle := range required {
+		if !strings.Contains(content, needle) {
+			t.Errorf("dashboard_spa.html missing prompt performance resource evidence contract string %q", needle)
+		}
+	}
+}
+
 func TestDashboard_WorkspaceOrchestratorShelterContract(t *testing.T) {
 	data, err := os.ReadFile("dashboard_spa.html")
 	if err != nil {

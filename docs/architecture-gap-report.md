@@ -2473,8 +2473,15 @@ The corrected ownership rule is:
   agent identity/personality.
 - Mandatory FIRMWARE must be budget-bounded. If it grows large enough to crowd
   out working context, the failure is architectural: expectations should move
-  into OS/operator/directive layers or retrievable context instead of bloating
-  the immutable contract.
+  into a smaller contract, OS/operator/directive layers, or retrievable context
+  instead of bloating the immutable contract.
+- Benchmark resource telemetry must be operator-visible at the same surface
+  where baseline fitness is evaluated. Persisting `baseline_runs` and
+  `exercise_results` resource/model-state snapshots is insufficient if Prompt
+  Performance only renders quality and latency. Operators need current UI
+  evidence for CPU, load, memory, Roboticus RSS, Ollama RSS, model reachability,
+  loaded state, and VRAM before attributing latency or quality variance to the
+  model under test.
 - Selected context-footprint slices need the same visual decomposition as the
   top-level request footprint. Operators should be able to see, for example,
   how the `System` slice is divided across FIRMWARE, OS, skills, tool-use

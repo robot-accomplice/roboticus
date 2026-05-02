@@ -532,14 +532,15 @@ scored latency averages. Cloud models skip warm-up.`,
 			}
 		}
 
+		restoreLogLevel := suppressBenchmarkFrameworkLogs()
+		defer restoreLogLevel()
+
 		cfg, err := cmdutil.LoadConfig()
 		if err != nil {
 			return err
 		}
 		config := exerciseConfigMap(cfg)
 		exerciseCfg := &cfg
-		restoreLogLevel := suppressBenchmarkFrameworkLogs()
-		defer restoreLogLevel()
 		store, err := db.Open(cfg.Database.Path)
 		if err != nil {
 			return fmt.Errorf("open exercise store: %w", err)
