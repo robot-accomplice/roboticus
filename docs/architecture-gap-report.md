@@ -176,6 +176,11 @@ older architecture docs had left too generic:
   over the configured local store and must not call `/api/skills*`. Runtime
   reload/install/activate remains a documented control seam until the runtime
   refresh protocol has a secure non-API command path.
+- **Channel read-side truth is split from live adapter control.**
+  Channel configuration and dead-letter inspection are local-state reads.
+  CLI channel list/health/dead-letter commands must use config and the
+  delivery queue store directly, while test sends, replay, and adapter lifecycle
+  remain explicit live-control seams until channel services are extracted.
 - **Verification coverage must derive one canonical subgoal set.** The verifier
   and executive-plan seam is not allowed to count both the unsplit whole prompt
   and the later conjunction-split parts as separate requested subgoals. Coverage,
