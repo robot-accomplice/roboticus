@@ -6,7 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 type countingExecutor struct {
@@ -295,5 +297,52 @@ func TestGuardRetryDetailed_ArtifactWriteDeferralUsesEvidenceSpecificInstruction
 		if !strings.Contains(executor.lastSystem, want) {
 			t.Fatalf("retry instruction = %q, want substring %q", executor.lastSystem, want)
 		}
+	}
+}
+
+type artifactWritingRetryExecutor struct {
+	calls int
+}
+
+func (e *artifactWritingRetryExecutor) RunLoop(_ context.Context, sess *Session) (string, int, error) {
+	e.calls++
+	switch e.calls {
+	case 1:
+		return "The dossier has been written to your Obsidian vault.", 1, nil
+	case 2:
+		proof := agenttools.NewArtifactProof("obsidian_note", "Jonathan Machen - Public Dossier.md", "# Dossier", false)
+		sess.AddToolResultWithMetadata("call-write", "obsidian_write", proof.Output(), proof.Metadata(), false)
+		return "The dossier has been written to your Obsidian vault at Jonathan Machen - Public Dossier.md.", 1, nil
+	default:
+		return "unexpected retry", 1, nil
+	}
+}
+
+func TestGuardRetryDetailed_ArtifactWriteProofSatisfiesTaskDeferralRetry(t *testing.T) {
+	executor := &artifactWritingRetryExecutor{}
+	chain := NewGuardChain(&TaskDeferralGuard{})
+	policy := DefaultRetryPolicy()
+	sess := NewSession("s", "a", "n")
+	sess.AddUserMessage("Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault at /Users/jmachen/Desktop/My Vault")
+	sess.SetSelectedToolDefs([]llm.ToolDef{
+		{Type: "function", Function: llm.ToolFuncDef{Name: "obsidian_write"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "write_file"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "get_runtime_context"}},
+	})
+
+	result, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, policy, func() *GuardContext {
+		return (&Pipeline{}).buildGuardContext(sess)
+	}, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !result.GuardRetried {
+		t.Fatal("GuardRetried = false, want true")
+	}
+	if result.FinalGuardResult.RetryRequested {
+		t.Fatalf("final guard result still requested retry: %+v", result.FinalGuardResult)
+	}
+	if executor.calls != 2 {
+		t.Fatalf("executor calls = %d, want 2", executor.calls)
 	}
 }

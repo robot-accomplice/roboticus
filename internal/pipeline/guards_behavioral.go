@@ -317,6 +317,8 @@ func requestedActionClass(ctx *GuardContext) agenttools.OperationClass {
 	switch {
 	case looksLikeSchedulingTask(lower):
 		return agenttools.OperationScheduling
+	case looksLikeArtifactWriteTurn(ctx.UserPrompt):
+		return agenttools.OperationArtifactWrite
 	case looksLikePublicWebReadTurn(ctx.UserPrompt):
 		return agenttools.OperationWebRead
 	case looksLikeFocusedInspectionTurn(ctx.UserPrompt) && inspectionPromptHasResolvableTarget(ctx.UserPrompt):
@@ -324,6 +326,16 @@ func requestedActionClass(ctx *GuardContext) agenttools.OperationClass {
 	default:
 		return agenttools.OperationUnknown
 	}
+}
+
+func looksLikeArtifactWriteTurn(content string) bool {
+	lower := strings.ToLower(strings.TrimSpace(content))
+	if lower == "" {
+		return false
+	}
+	return len(ParseExpectedArtifactSpecs(content)) > 0 ||
+		looksLikeBoundedAuthoringTask(lower) ||
+		looksLikeFilesystemAuthoringTurn(lower)
 }
 
 func genericToolDemonstrationIgnoresExecutedTool(ctx *GuardContext, content string) bool {
