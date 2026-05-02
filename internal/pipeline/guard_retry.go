@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/core"
 )
 
@@ -173,6 +174,7 @@ func retryWithGuardsDetailed(
 	run := GuardRetryRun{}
 	var lastReason string
 	var lastViolations []string
+	var lastGuardContext *GuardContext
 
 	for attempt := 0; attempt <= policy.MaxRetries; attempt++ {
 		if attempt > 0 && policy.InjectReason && lastReason != "" {
@@ -180,7 +182,7 @@ func retryWithGuardsDetailed(
 			if len(lastViolations) > 0 {
 				prefix = fmt.Sprintf("%s by the %s guard", prefix, strings.Join(lastViolations, ", "))
 			}
-			instruction := retryInstructionForViolations(lastViolations)
+			instruction := retryInstructionForGuardResult(lastViolations, lastReason, lastGuardContext)
 			session.AddSystemMessage(fmt.Sprintf("%s: %s. %s", prefix, lastReason, instruction))
 		}
 
@@ -219,6 +221,7 @@ func retryWithGuardsDetailed(
 		run.GuardRetried = true
 		lastReason = guardResult.RetryReason
 		lastViolations = append([]string(nil), guardResult.Violations...)
+		lastGuardContext = guardCtx
 	}
 
 	if !policy.ErrorOnExhaust {
@@ -226,6 +229,20 @@ func retryWithGuardsDetailed(
 	}
 	return run, fmt.Errorf("%w: after %d attempts, last reason: %s",
 		core.ErrGuardExhausted, policy.MaxRetries+1, lastReason)
+}
+
+func retryInstructionForGuardResult(violations []string, reason string, guardCtx *GuardContext) string {
+	for _, violation := range violations {
+		name := strings.TrimSpace(strings.SplitN(violation, ":", 2)[0])
+		if name != "task_deferral" {
+			continue
+		}
+		if taskDeferralNeedsArtifactWriteRetry(reason, guardCtx) {
+			return artifactWriteRetryInstruction(guardCtx)
+		}
+		break
+	}
+	return retryInstructionForViolations(violations)
 }
 
 func retryInstructionForViolations(violations []string) string {
@@ -236,6 +253,46 @@ func retryInstructionForViolations(violations []string) string {
 		}
 	}
 	return "Please revise."
+}
+
+func taskDeferralNeedsArtifactWriteRetry(reason string, guardCtx *GuardContext) bool {
+	if guardCtx == nil {
+		return false
+	}
+	if strings.TrimSpace(reason) != "action-bearing turn finalized without action-specific tool evidence or concrete block" {
+		return false
+	}
+	return persistentArtifactProofRequired(guardCtx.UserPrompt) || selectedArtifactWriteTools(guardCtx) != ""
+}
+
+func artifactWriteRetryInstruction(guardCtx *GuardContext) string {
+	tools := selectedArtifactWriteTools(guardCtx)
+	if tools == "" {
+		tools = "the selected artifact-writing tool"
+	}
+	return "This is an artifact-writing turn. Continue by calling " + tools +
+		" and finalize only from the resulting artifact-write proof. If the write cannot be performed, report the exact missing tool, policy, sandbox, provider, or filesystem result that blocked it. Do not claim the artifact exists without artifact-write evidence."
+}
+
+func selectedArtifactWriteTools(guardCtx *GuardContext) string {
+	if guardCtx == nil {
+		return ""
+	}
+	names := make([]string, 0, len(guardCtx.SelectedToolNames))
+	seen := map[string]bool{}
+	for _, name := range guardCtx.SelectedToolNames {
+		trimmed := strings.TrimSpace(name)
+		if trimmed == "" || !agenttools.WritesPersistentArtifact(trimmed) {
+			continue
+		}
+		key := strings.ToLower(trimmed)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		names = append(names, trimmed)
+	}
+	return strings.Join(names, " or ")
 }
 
 func applyGuardChainWithOptionalContext(guards *GuardChain, content string, guardCtx *GuardContext) ApplyResult {

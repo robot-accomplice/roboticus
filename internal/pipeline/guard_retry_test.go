@@ -225,11 +225,18 @@ func (e *captureRetryInstructionExecutor) RunLoop(_ context.Context, sess *Sessi
 	return "I'll do that next.", 1, nil
 }
 
-type namedRetryGuard struct{ name string }
+type namedRetryGuard struct {
+	name   string
+	reason string
+}
 
 func (g namedRetryGuard) Name() string { return g.name }
 func (g namedRetryGuard) Check(string) GuardResult {
-	return GuardResult{Passed: false, Retry: true, Reason: "missing action evidence"}
+	reason := g.reason
+	if reason == "" {
+		reason = "missing action evidence"
+	}
+	return GuardResult{Passed: false, Retry: true, Reason: reason}
 }
 
 func TestGuardRetryDetailed_UsesGuardSpecificRetryInstruction(t *testing.T) {
@@ -250,5 +257,43 @@ func TestGuardRetryDetailed_UsesGuardSpecificRetryInstruction(t *testing.T) {
 	}
 	if !strings.Contains(executor.lastSystem, "Perform the requested action with the selected tools now") {
 		t.Fatalf("retry instruction = %q, want task_deferral directive", executor.lastSystem)
+	}
+}
+
+func TestGuardRetryDetailed_ArtifactWriteDeferralUsesEvidenceSpecificInstruction(t *testing.T) {
+	executor := &captureRetryInstructionExecutor{}
+	chain := NewGuardChain(namedRetryGuard{
+		name:   "task_deferral",
+		reason: "action-bearing turn finalized without action-specific tool evidence or concrete block",
+	})
+	policy := DefaultRetryPolicy()
+	policy.MaxRetries = 1
+	policy.ErrorOnExhaust = false
+	sess := NewSession("s", "a", "n")
+	sess.AddUserMessage("Write a public dossier to my Obsidian vault as Jonathan Machen - Public Dossier.md")
+	guardCtx := &GuardContext{
+		UserPrompt:        "Write a public dossier to my Obsidian vault as Jonathan Machen - Public Dossier.md",
+		SelectedToolNames: []string{"get_runtime_context", "obsidian_write", "write_file"},
+		PreviousAssistant: "I created the dossier.",
+	}
+
+	_, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, policy, func() *GuardContext {
+		return guardCtx
+	}, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if executor.calls != 2 {
+		t.Fatalf("executor calls = %d, want 2", executor.calls)
+	}
+	for _, want := range []string{
+		"This is an artifact-writing turn",
+		"obsidian_write or write_file",
+		"artifact-write proof",
+		"Do not claim the artifact exists without artifact-write evidence",
+	} {
+		if !strings.Contains(executor.lastSystem, want) {
+			t.Fatalf("retry instruction = %q, want substring %q", executor.lastSystem, want)
+		}
 	}
 }
