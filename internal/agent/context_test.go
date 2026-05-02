@@ -238,6 +238,43 @@ func TestContextBuilder_TrailingOverlayPreservesWorkingMemory(t *testing.T) {
 	}
 }
 
+func TestContextBuilder_ReturnToOriginalTopicIncludesCurrentSessionTopicAnchor(t *testing.T) {
+	cfg := DefaultContextConfig()
+	cfg.MaxTokens = 8000
+	cb := NewContextBuilder(cfg)
+	cb.SetSystemPrompt("base system prompt")
+
+	sess := NewSession("ctx-topic-anchor", "agent-1", "TestBot")
+	sess.AddUserMessageWithTopic("I want to think broadly about technical debt in Roboticus.", "topic-1")
+	sess.AddAssistantMessageWithTopic("Consider maintainability, scalability, and tests.", nil, "topic-1")
+	sess.AddUserMessageWithTopic("Narrow that to agent behavior and continuity.", "topic-2")
+	sess.AddAssistantMessageWithTopic("The most important risk is losing context across turns.", nil, "topic-2")
+	sess.AddUserMessageWithTopic("For this thread, call that narrowed concern continuity-under-interruption.", "topic-3")
+	sess.AddAssistantMessageWithTopic("Continuity-under-interruption is the narrowed concern.", nil, "topic-3")
+	sess.AddUserMessageWithTopic("Pause that topic and count markdown files under docs.", "topic-4")
+	sess.AddAssistantMessageWithTopic("There are 63 markdown files under docs.", nil, "topic-4")
+	sess.AddUserMessageWithTopic("By the way, explain ROVER in one sentence.", "topic-5")
+	sess.AddAssistantMessageWithTopic("ROVER means Retrieve, Orient, Validate, Execute, Reflect.", nil, "topic-5")
+	sess.AddUserMessageWithTopic("Return to the original topic. What did we narrow the Roboticus technical-debt discussion down to?", "topic-6")
+
+	req := cb.BuildRequest(sess)
+	joined := strings.ToLower(joinRequestMessages(req.Messages))
+	if !strings.Contains(joined, "[current-session topic anchor] continuity-under-interruption") {
+		t.Fatalf("request did not include current-session topic anchor:\n%s", joined)
+	}
+	if strings.Count(joined, "[current-session topic anchor]") > 3 {
+		t.Fatalf("too many topic anchors injected:\n%s", joined)
+	}
+}
+
+func joinRequestMessages(messages []llm.Message) string {
+	var parts []string
+	for _, msg := range messages {
+		parts = append(parts, msg.Role+": "+msg.Content)
+	}
+	return strings.Join(parts, "\n")
+}
+
 func TestBuildRequest_TopicSummariesAreRelevanceCapped(t *testing.T) {
 	cfg := DefaultContextConfig()
 	cfg.MaxTokens = 4000

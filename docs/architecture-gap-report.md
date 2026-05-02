@@ -71,6 +71,11 @@ older architecture docs had left too generic:
   and visible in the request-footprint artifact so RCA can tell whether a
   failure came from missing continuity, excessive framework context, or model
   behavior.
+- **Current-session topic anchors are working-memory evidence.** A user-defined
+  narrowed concern, named hypothesis, or thread label established during a
+  broad-to-narrow conversation must remain available as a compact hint when a
+  later turn returns after tool-use or by-the-way interruptions. This is not
+  canned prose and not long-term memory retrieval; it is active session state.
 - **Turn analysis must expose one stable operator-facing payload.**
   `/api/turns/{id}/analyze` may include compatibility aliases, but the route
   boundary owns the canonical analysis summary and recommendation list. The

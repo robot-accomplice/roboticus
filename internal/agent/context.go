@@ -2,6 +2,7 @@ package agent
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"unicode"
@@ -109,6 +110,106 @@ type topicSummaryCandidate struct {
 	tokens  int
 	score   int
 	order   int
+}
+
+var currentSessionAnchorRe = regexp.MustCompile(`\b[A-Za-z][A-Za-z0-9]+(?:-[A-Za-z0-9]+)+\b`)
+
+func (cb *ContextBuilder) selectCurrentSessionTopicAnchors(messages []llm.Message, latestUserContent string, tokenBudget int) []llm.Message {
+	if len(messages) == 0 || tokenBudget <= 0 || !wantsCurrentSessionTopicAnchor(latestUserContent) {
+		return nil
+	}
+	latestUserContent = strings.TrimSpace(latestUserContent)
+	if latestUserContent == "" {
+		return nil
+	}
+
+	type anchorCandidate struct {
+		anchor  string
+		context string
+		score   int
+		order   int
+		tokens  int
+	}
+	latestTerms := relevanceTerms(latestUserContent)
+	byAnchor := make(map[string]anchorCandidate)
+	for i, msg := range messages {
+		if msg.Role != "user" && msg.Role != "assistant" {
+			continue
+		}
+		if strings.TrimSpace(msg.Content) == "" || msg.Content == latestUserContent {
+			continue
+		}
+		for _, anchor := range currentSessionAnchorRe.FindAllString(msg.Content, -1) {
+			normalized := strings.ToLower(strings.Trim(anchor, "`\"'.,;:()[]{}"))
+			if len(normalized) < 8 || strings.Count(normalized, "-") == 0 {
+				continue
+			}
+			context := topicSnippet(msg.Content)
+			summary := fmt.Sprintf("[Current-session topic anchor] %s: %s", normalized, context)
+			tokens := cb.estimateTokens(summary)
+			if tokens <= 0 || tokens > tokenBudget {
+				continue
+			}
+			score := relevanceScore(context, latestTerms) + 50 + i
+			if strings.Contains(strings.ToLower(latestUserContent), normalized) {
+				score += 200
+			}
+			if prev, ok := byAnchor[normalized]; !ok || score > prev.score {
+				byAnchor[normalized] = anchorCandidate{
+					anchor:  normalized,
+					context: context,
+					score:   score,
+					order:   i,
+					tokens:  tokens,
+				}
+			}
+		}
+	}
+	if len(byAnchor) == 0 {
+		return nil
+	}
+
+	candidates := make([]anchorCandidate, 0, len(byAnchor))
+	for _, candidate := range byAnchor {
+		candidates = append(candidates, candidate)
+	}
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].score == candidates[j].score {
+			return candidates[i].order > candidates[j].order
+		}
+		return candidates[i].score > candidates[j].score
+	})
+
+	used := 0
+	var selected []llm.Message
+	for _, candidate := range candidates {
+		if used+candidate.tokens > tokenBudget {
+			continue
+		}
+		selected = append(selected, llm.Message{
+			Role:        "system",
+			Content:     fmt.Sprintf("[Current-session topic anchor] %s: %s", candidate.anchor, candidate.context),
+			ContextKind: llm.ContextKindTopicSummary,
+		})
+		used += candidate.tokens
+		if len(selected) >= 3 {
+			break
+		}
+	}
+	return selected
+}
+
+func wantsCurrentSessionTopicAnchor(text string) bool {
+	terms := relevanceTerms(text)
+	for _, term := range []string{
+		"original", "topic", "narrow", "narrowed", "concern", "hypothesis",
+		"return", "resume", "interruption", "continuity", "preserve", "replaced",
+	} {
+		if _, ok := terms[term]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 func (cb *ContextBuilder) selectTopicSummaries(blocks []TopicBlock, latestUserContent string, tokenBudget int) []llm.Message {
@@ -469,11 +570,20 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 	// Inject only the most useful off-topic summaries. These are continuity
 	// hints, not mandatory context bulk, so they are relevance-ranked and
 	// capped before they can crowd out active task evidence.
-	topicSummaries := cb.selectTopicSummaries(offTopicBlocks, latestUserContent, topicSummaryTokenBudget(remaining, budget))
+	topicContinuityBudget := topicSummaryTokenBudget(remaining, budget)
+	topicAnchors := cb.selectCurrentSessionTopicAnchors(messages, latestUserContent, topicContinuityBudget/2)
+	anchorTokens := 0
+	for _, a := range topicAnchors {
+		anchorTokens += cb.estimateTokens(a.Content)
+	}
+	topicSummaries := cb.selectTopicSummaries(offTopicBlocks, latestUserContent, topicContinuityBudget-anchorTokens)
 
 	// Use current-topic messages for the main history budget.
 	// Off-topic summaries are prepended (small, fixed cost).
 	summaryTokens := 0
+	for _, a := range topicAnchors {
+		summaryTokens += cb.estimateTokens(a.Content)
+	}
 	for _, s := range topicSummaries {
 		summaryTokens += cb.estimateTokens(s.Content)
 	}
@@ -617,6 +727,7 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 	}
 
 	// Inject off-topic summaries before current-topic history.
+	result = append(result, topicAnchors...)
 	result = append(result, topicSummaries...)
 	result = append(result, historyMessages...)
 

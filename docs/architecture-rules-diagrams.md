@@ -135,6 +135,9 @@ This file follows the same C4 conventions used elsewhere in the repo:
   summary into the model. Older relevant continuity can be preserved, but
   framework-generated continuity hints are not allowed to crowd out the latest
   user message or active task evidence.
+- user-defined current-session topic anchors are working-memory evidence. A
+  return-to-topic turn after tool interruptions must be able to recover the
+  narrowed concern without exact magic phrases or whole-transcript injection.
 - system prompt footprint must be inspectable below the aggregate `System`
   slice. Operators need to see whether budget pressure comes from platform
   instructions, identity/personality, tool-use rules, runtime notes, inspection
