@@ -23,7 +23,7 @@ var sessionsListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List all sessions",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := readLocalSessions(cmd.Context(), 100)
+		data, err := readLocalSessions(commandContext(cmd), 100)
 		if err != nil {
 			return err
 		}
@@ -48,13 +48,13 @@ var sessionsShowCmd = &cobra.Command{
 	Short: "Show session details and messages",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := readLocalSession(cmd.Context(), args[0])
+		data, err := readLocalSession(commandContext(cmd), args[0])
 		if err != nil {
 			return err
 		}
 		cmdutil.PrintJSON(data)
 
-		msgs, err := readLocalSessionMessages(cmd.Context(), args[0], 200)
+		msgs, err := readLocalSessionMessages(commandContext(cmd), args[0], 200)
 		if err == nil {
 			if messages, ok := msgs["messages"].([]any); ok {
 				fmt.Printf("\n--- %d messages ---\n", len(messages))
@@ -73,7 +73,7 @@ var sessionsDeleteCmd = &cobra.Command{
 	Short: "Delete a session",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := cmdutil.APIDelete("/api/sessions/" + args[0]); err != nil {
+		if err := deleteLocalSession(commandContext(cmd), args[0]); err != nil {
 			return err
 		}
 		fmt.Println("Session deleted.")
@@ -96,7 +96,7 @@ var sessionsExportCmd = &cobra.Command{
 		format, _ := cmd.Flags().GetString("format")
 		sessionID := args[0]
 
-		msgs, err := readLocalSessionMessages(cmd.Context(), sessionID, 200)
+		msgs, err := readLocalSessionMessages(commandContext(cmd), sessionID, 200)
 		if err != nil {
 			return err
 		}
@@ -130,9 +130,7 @@ var sessionsCreateCmd = &cobra.Command{
 	Short: "Create a new session for an agent",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIPost("/api/sessions", map[string]any{
-			"agent_id": args[0],
-		})
+		data, err := createLocalSession(commandContext(cmd), args[0], "api")
 		if err != nil {
 			return err
 		}
@@ -185,6 +183,24 @@ func readLocalSessionMessages(ctx context.Context, id string, limit int) (map[st
 	}
 	defer closeStore()
 	return sessionstate.ReadMessages(ctx, store, id, limit)
+}
+
+func createLocalSession(ctx context.Context, agentID, scopeKey string) (map[string]any, error) {
+	store, closeStore, err := openSessionStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	return sessionstate.CreateSession(ctx, store, agentID, scopeKey)
+}
+
+func deleteLocalSession(ctx context.Context, id string) error {
+	store, closeStore, err := openSessionStore()
+	if err != nil {
+		return err
+	}
+	defer closeStore()
+	return sessionstate.DeleteSession(ctx, store, id)
 }
 
 func openSessionStore() (*db.Store, func(), error) {

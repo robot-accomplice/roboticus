@@ -152,6 +152,49 @@ func ReadMessages(ctx context.Context, store *db.Store, sessionID string, limit 
 	return map[string]any{"messages": messages}, nil
 }
 
+func CreateSession(ctx context.Context, store *db.Store, agentID, scopeKey string) (map[string]any, error) {
+	if store == nil {
+		return nil, errors.New("session database unavailable")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	agentID = strings.TrimSpace(agentID)
+	if agentID == "" {
+		return nil, errors.New("agent id is required")
+	}
+	scopeKey = strings.TrimSpace(scopeKey)
+	if scopeKey == "" {
+		scopeKey = "api"
+	}
+	id := db.NewID()
+	if err := db.NewSessionRepository(store).CreateSession(ctx, id, agentID, scopeKey); err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"id":        id,
+		"agent_id":  agentID,
+		"scope_key": scopeKey,
+	}, nil
+}
+
+func DeleteSession(ctx context.Context, store *db.Store, sessionID string) error {
+	if store == nil {
+		return ErrNotFound
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		return ErrNotFound
+	}
+	if _, err := ReadSession(ctx, store, sessionID); err != nil {
+		return err
+	}
+	return db.NewSessionRepository(store).DeleteSession(ctx, sessionID)
+}
+
 func isMissingSchemaError(err error) bool {
 	if err == nil {
 		return false

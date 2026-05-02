@@ -186,6 +186,11 @@ older architecture docs had left too generic:
   `admin stats` convenience command must aggregate the same local metrics
   readers used by `admin metrics` instead of calling `/api/stats/*`; live
   capacity remains a daemon-observability exception.
+- **Session CRUD belongs to the session repository, not HTTP loopback.**
+  CLI session list/show/export/create/delete operations are persisted session
+  state operations and must use local session state/repository seams. Nickname
+  backfill remains live daemon work only because it may require model-backed
+  generation.
 - **Verification coverage must derive one canonical subgoal set.** The verifier
   and executive-plan seam is not allowed to count both the unsplit whole prompt
   and the later conjunction-split parts as separate requested subgoals. Coverage,

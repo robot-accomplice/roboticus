@@ -1,7 +1,9 @@
 package agent
 
 import (
+	"bytes"
 	"net/http"
+	"os"
 	"path/filepath"
 	"roboticus/cmd/internal/testhelp"
 	"roboticus/internal/db"
@@ -35,6 +37,29 @@ func TestSessionReadCmds_DoNotUseSessionsAPILoopback(t *testing.T) {
 	}
 	if apiCalls != 0 {
 		t.Fatalf("session read commands made %d API call(s), want 0", apiCalls)
+	}
+}
+
+func TestSessionCRUDCmds_DoNotUseSessionsAPILoopback(t *testing.T) {
+	configureSessionTestDB(t, func(store *db.Store) {
+		insertTestSession(t, store, "s123", "default", "test", "Bot")
+	})
+
+	apiCalls := 0
+	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		apiCalls++
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer cleanup()
+
+	if err := sessionsCreateCmd.RunE(sessionsCreateCmd, []string{"default"}); err != nil {
+		t.Fatalf("sessions create: %v", err)
+	}
+	if err := sessionsDeleteCmd.RunE(sessionsDeleteCmd, []string{"s123"}); err != nil {
+		t.Fatalf("sessions delete: %v", err)
+	}
+	if apiCalls != 0 {
+		t.Fatalf("session CRUD commands made %d API call(s), want 0", apiCalls)
 	}
 }
 
@@ -79,34 +104,51 @@ func TestSessionsListCmd_LocalStore(t *testing.T) {
 	}
 }
 
-func TestSessionsDeleteCmd_WithMockServer(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodDelete {
-			t.Errorf("expected DELETE, got %s", r.Method)
-		}
-		if r.URL.Path != "/api/sessions/s123" {
-			t.Errorf("unexpected path: %s", r.URL.Path)
-		}
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	defer cleanup()
+func TestSessionsCreateAndDeleteCmd_LocalStore(t *testing.T) {
+	configureSessionTestDB(t, nil)
 
-	err := sessionsDeleteCmd.RunE(sessionsDeleteCmd, []string{"s123"})
+	out := captureAgentStdout(t, func() {
+		err := sessionsCreateCmd.RunE(sessionsCreateCmd, []string{"default"})
+		if err != nil {
+			t.Fatalf("sessions create: %v", err)
+		}
+	})
+	if !strings.Contains(out, "Session created:") {
+		t.Fatalf("create output missing session id:\n%s", out)
+	}
+
+	data, err := readLocalSessions(t.Context(), 10)
 	if err != nil {
+		t.Fatalf("read sessions after create: %v", err)
+	}
+	sessions, _ := data["sessions"].([]any)
+	if len(sessions) != 1 {
+		t.Fatalf("created sessions = %d, want 1", len(sessions))
+	}
+	sessionMap, _ := sessions[0].(map[string]any)
+	sessionID, _ := sessionMap["id"].(string)
+	if sessionID == "" {
+		t.Fatalf("created session missing id: %#v", sessionMap)
+	}
+
+	if err := sessionsDeleteCmd.RunE(sessionsDeleteCmd, []string{sessionID}); err != nil {
 		t.Fatalf("sessions delete: %v", err)
+	}
+	data, err = readLocalSessions(t.Context(), 10)
+	if err != nil {
+		t.Fatalf("read sessions after delete: %v", err)
+	}
+	sessions, _ = data["sessions"].([]any)
+	if len(sessions) != 0 {
+		t.Fatalf("sessions after delete = %d, want 0", len(sessions))
 	}
 }
 
 func TestSessionsDeleteCmd_NotFound(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusNotFound)
-		_, _ = w.Write([]byte("session not found"))
-	}))
-	defer cleanup()
-
+	configureSessionTestDB(t, nil)
 	err := sessionsDeleteCmd.RunE(sessionsDeleteCmd, []string{"nonexistent"})
 	if err == nil {
-		t.Fatal("expected error for 404 response")
+		t.Fatal("expected error for missing session")
 	}
 }
 
@@ -167,4 +209,25 @@ func insertTestMessage(t *testing.T, store *db.Store, id, sessionID, role, conte
 	if err != nil {
 		t.Fatalf("insert message %s: %v", id, err)
 	}
+}
+
+func captureAgentStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	original := os.Stdout
+	read, write, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("pipe stdout: %v", err)
+	}
+	os.Stdout = write
+	var buf bytes.Buffer
+	done := make(chan struct{})
+	go func() {
+		_, _ = buf.ReadFrom(read)
+		close(done)
+	}()
+	fn()
+	_ = write.Close()
+	os.Stdout = original
+	<-done
+	return buf.String()
 }
