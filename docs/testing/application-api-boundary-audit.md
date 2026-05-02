@@ -40,6 +40,31 @@ loopback and are outside this audit.
 | API route tests | Route and response-shape tests use `/api/**` paths through `httptest`. | Accepted. These are API contract tests, not intra-application loopback. |
 | Documentation examples/specs | Docs list public route contracts such as memory, trace, config, and observability endpoints. | Accepted. Documentation is describing the external API surface. |
 
+## Pinned Source Inventory
+
+`internal/api/architecture_test.go::TestArchitecture_ApplicationAPIBoundaryInventoryStaysExplicit`
+pins the current production-source inventory below. If a file leaves the list,
+the audit and test should both be reduced. If a file enters the list, the change
+must either be rejected or documented with a disposition and removal path.
+
+- `cmd/admin/logs.go`
+- `cmd/admin/metrics.go`
+- `cmd/agent/agents.go`
+- `cmd/agent/memory.go`
+- `cmd/agent/sessions.go`
+- `cmd/channels/channels.go`
+- `cmd/channels/mcp_cmd.go`
+- `cmd/client.go`
+- `cmd/models/circuit.go`
+- `cmd/schedule/schedule.go`
+- `cmd/skills/plugins.go`
+- `cmd/skills/skills.go`
+- `internal/api/dashboard_spa.html`
+- `internal/api/ws_topics.go`
+- `internal/tui/api_client.go`
+- `internal/tui/app.go`
+- `scripts/run-agent-behavior-soak.py`
+
 ## Required Migration Order
 
 1. Keep benchmark paths closed first. They are the diagnostic-trust gate.
