@@ -176,6 +176,13 @@ older architecture docs had left too generic:
   over the configured local store and must not call `/api/skills*`. Runtime
   reload/install/activate remains a documented control seam until the runtime
   refresh protocol has a secure non-API command path.
+- **Plugin inventory reads use the configured manifest registry, not API
+  loopback.** The installed plugin list/detail view is a read-side projection
+  over configured plugin manifests and the shared registry construction policy.
+  The daemon and CLI must build that registry through one internal producer so
+  allow/deny lists, permission policy, manifest validation, and tool discovery
+  do not split. Live install/enable/disable/uninstall remains runtime-control
+  work until a secure non-API control seam exists.
 - **Channel read-side truth is split from live adapter control.**
   Channel configuration and dead-letter inspection are local-state reads.
   CLI channel list/health/dead-letter commands must use config and the

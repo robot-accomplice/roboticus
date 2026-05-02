@@ -27,6 +27,7 @@ import (
 	"roboticus/internal/mcp"
 	"roboticus/internal/pipeline"
 	"roboticus/internal/plugin"
+	"roboticus/internal/pluginstate"
 	"roboticus/internal/update"
 )
 
@@ -814,40 +815,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 }
 
 func buildPluginRegistry(cfg *core.Config) (*plugin.Registry, error) {
-	reg := plugin.NewRegistry(cfg.Plugins.Allow, cfg.Plugins.Deny, plugin.PermissionPolicy{
-		StrictMode:          cfg.Plugins.StrictPermissions,
-		AllowedInterpreters: append([]string(nil), cfg.Skills.AllowedInterpreters...),
-		MaxOutputBytes:      cfg.Skills.ScriptMaxOutputBytes,
-		SandboxEnv:          cfg.Skills.SandboxEnv,
-	})
-
-	dir := strings.TrimSpace(cfg.Plugins.Dir)
-	if dir == "" {
-		return reg, nil
-	}
-
-	info, err := os.Stat(dir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return reg, nil
-		}
-		return nil, fmt.Errorf("plugin registry: stat %q: %w", dir, err)
-	}
-	if !info.IsDir() {
-		return nil, fmt.Errorf("plugin registry: %q is not a directory", dir)
-	}
-
-	loaded, err := reg.ScanDirectory(dir)
-	if err != nil {
-		return nil, fmt.Errorf("plugin registry: scan %q: %w", dir, err)
-	}
-	for _, initErr := range reg.InitAll() {
-		log.Warn().Err(initErr).Str("dir", dir).Msg("plugin init failed")
-	}
-	if loaded > 0 {
-		log.Info().Int("count", loaded).Str("dir", dir).Msg("plugin registry loaded")
-	}
-	return reg, nil
+	return pluginstate.BuildRegistry(cfg, true)
 }
 
 // Start implements service.Interface. Called by the OS service manager.

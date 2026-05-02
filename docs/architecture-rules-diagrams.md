@@ -174,6 +174,11 @@ This file follows the same C4 conventions used elsewhere in the repo:
   seams, not daemon API loopback. Cached wallet state is one such projection:
   the API route and CLI both consume the shared wallet-state reader, while the
   HTTP route remains only an independently permissioned external connector.
+- CLI plugin inventory inspection is a local configured-registry projection.
+  `skills plugins list/info` should build the same manifest-backed registry
+  producer as daemon startup instead of GETting `/api/plugins`; live plugin
+  install/enable/disable/uninstall remains runtime control until a secure
+  daemon-control seam replaces API loopback.
 - CLI provider/model inventory is a local configuration projection unless the
   command explicitly asks for live daemon health. `admin models` may report
   configured providers, format, local/cloud classification, and routing chain
@@ -1747,17 +1752,21 @@ flowchart LR
 ## 11.5 Supplementary Rule View — Extension Runtime Ownership
 
 Plugin administration and plugin runtime are not the same thing. Install/search
-surfaces may write plugin files or inspect catalogs, but the live runtime must
-own registry construction, directory discovery, manifest parsing, init, and
-install-time hot loading. Routes consume that runtime-owned registry; they do
-not create their own view of plugin state. Manifest-backed plugin scripts and
-skill scripts also share one core execution contract for containment,
+surfaces may write plugin files or inspect catalogs, but registry construction,
+directory discovery, manifest parsing, init, and install-time hot loading must
+flow through one producer. The daemon owns the live active registry; CLI
+read-side inspection builds the same configured manifest registry locally and
+labels that evidence as local inventory. Routes consume the daemon runtime
+registry; they do not create a parallel view. Manifest-backed plugin scripts
+and skill scripts also share one core execution contract for containment,
 interpreter allowlists, output limits, and sandbox env shaping.
 
 ```mermaid
 flowchart LR
     install["Install / Catalog UX"]
     fs["Plugin Directory"]
+    producer["pluginstate.BuildRegistry"]
+    cli["CLI Plugin Read Views"]
     daemon["Daemon Composition Root"]
     registry["plugin.Registry\n(scan + init + hot load + active statuses)"]
     routes["Plugin Routes / Dashboard"]
@@ -1765,8 +1774,10 @@ flowchart LR
 
     install --> fs
     install --> registry
+    fs --> producer
+    producer --> cli
+    producer --> daemon
     daemon --> registry
-    fs --> daemon
     registry --> routes
     registry --> runtime
 ```
