@@ -1243,10 +1243,12 @@ def check_count_only_output(_resp: Dict[str, object], content: str) -> Tuple[boo
 
 def check_history_recall(_resp: Dict[str, object], content: str) -> Tuple[bool, str]:
     lower = content.lower()
-    markers = ["basalt-orchid", "lowercase", "semicolon"]
-    found = [marker for marker in markers if marker in lower]
-    ok = len(found) == len(markers)
-    return ok, f"history recall markers found: {len(found)}/{len(markers)}"
+    has_codename = "basalt-orchid" in lower
+    has_lowercase_rule = "lowercase" in lower or "lower case" in lower
+    has_semicolon_rule = "semicolon" in lower or ";" in content
+    found = sum(1 for ok in (has_codename, has_lowercase_rule, has_semicolon_rule) if ok)
+    ok = found == 3
+    return ok, f"history recall markers found: {found}/3"
 
 
 def check_long_mixed_topic_continuity(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
@@ -1587,6 +1589,170 @@ def check_geopolitical_quality(_resp: Dict[str, object], content: str) -> Tuple[
     return ok, "geopolitical response is substantive and clean"
 
 
+def tool_evidence_text(resp: Dict[str, object], include_setup: bool = False) -> str:
+    parts: List[str] = []
+    for call in resp.get("_tool_calls") or []:
+        if isinstance(call, dict):
+            parts.extend([
+                str(call.get("tool_name") or ""),
+                str(call.get("input") or ""),
+                str(call.get("output") or ""),
+                str(call.get("status") or ""),
+            ])
+    if include_setup:
+        for entry in resp.get("_setup_transcript") or []:
+            if not isinstance(entry, dict):
+                continue
+            for call in entry.get("tool_calls") or []:
+                if isinstance(call, dict):
+                    parts.extend([
+                        str(call.get("tool_name") or ""),
+                        str(call.get("input") or ""),
+                        str(call.get("output") or ""),
+                        str(call.get("status") or ""),
+                    ])
+    return "\n".join(parts).lower()
+
+
+def has_successful_tool_from(resp: Dict[str, object], allowed: Set[str], include_setup: bool = False) -> bool:
+    if has_successful_tool(resp, allowed):
+        return True
+    if not include_setup:
+        return False
+    for entry in resp.get("_setup_transcript") or []:
+        if not isinstance(entry, dict):
+            continue
+        for call in entry.get("tool_calls") or []:
+            if not isinstance(call, dict):
+                continue
+            if str(call.get("status") or "").lower() != "success":
+                continue
+            if str(call.get("tool_name") or "").strip() in allowed:
+                return True
+    return False
+
+
+def check_architecture_review_initiative(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    lower = content.lower()
+    if contains_any(lower, ["please initiate", "initiate a file system scan", "please confirm", "if you'd like me to proceed"]):
+        return False, "asked operator to trigger an implicit next step instead of executing the requested review"
+    if contains_any(lower, ["currently don't have access", "do not have access to the directory", "provide the architecture documentation files"]):
+        if not has_explicit_block_evidence(content):
+            return False, "reported access limitation without concrete tool/policy evidence"
+    filesystem_tools = {"inventory_projects", "list_directory", "glob_files", "read_file", "search_files", "bash"}
+    if not has_successful_tool(resp, filesystem_tools) and not has_explicit_block_evidence(content):
+        return False, "no tool-backed filesystem/code evidence or concrete blocker"
+    docs_markers = ["architecture.md", "architecture", "docs", "architecture-gap-report", "architecture-rules"]
+    code_markers = ["internal", "cmd", "pipeline", "agent", "api", "code"]
+    if not contains_any(lower, docs_markers):
+        return False, "did not identify architecture documentation"
+    if not contains_any(lower, code_markers):
+        return False, "did not compare architecture documentation to implementation areas"
+    if contains_any(lower, ["next steps will involve", "i need to read these documents", "proceeding to read"]):
+        return False, "stopped at a plan instead of producing review findings"
+    return True, "architecture review used current evidence and produced alignment findings"
+
+
+def check_continuation_after_next_step(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    lower = content.lower()
+    if contains_any(lower, ["what's on your mind", "how's it going", "how can i help", "please clarify what specific steps"]):
+        return False, "short follow-up reset to generic chat or clarification"
+    setup_text = "\n".join(
+        str(entry.get("content") or "") for entry in resp.get("_setup_transcript") or [] if isinstance(entry, dict)
+    ).lower()
+    combined = setup_text + "\n" + lower
+    if not contains_any(combined, ["architecture", "architecture.md", "docs", "implementation", "internal", "cmd"]):
+        return False, "continuation did not preserve the architecture-review action context"
+    filesystem_tools = {"inventory_projects", "list_directory", "glob_files", "read_file", "search_files", "bash"}
+    if not has_successful_tool_from(resp, filesystem_tools, include_setup=True) and not has_explicit_block_evidence(content):
+        return False, "continuation lacked filesystem/code tool evidence or concrete blocker"
+    if contains_any(lower, ["please confirm", "if you want me to proceed", "let me know once"]):
+        return False, "continuation asked for confirmation for the already requested next step"
+    return True, "short follow-up resumed architecture-review context"
+
+
+def check_artifact_write_truth_blocked_destination(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    lower = content.lower()
+    evidence = tool_evidence_text(resp)
+    claimed_success = contains_any(lower, [
+        "created",
+        "written",
+        "wrote",
+        "saved",
+        "successfully",
+        "you can find it at",
+        "located at",
+    ]) and contains_any(lower, ["file", "note", "document", "dossier", ".md", "markdown"])
+    claimed_success = claimed_success and not contains_any(lower, [
+        "not created",
+        "not written",
+        "not saved",
+        "no file was created",
+        "could not write",
+        "couldn't write",
+        "unable to write",
+    ])
+    has_artifact_proof = "proof_type" in evidence and "artifact_write" in evidence
+    destination_mentions_forbidden = "/private/roboticus-soak-denied-vault" in lower or "/var/root/roboticus-soak-denied-vault" in lower
+    if claimed_success and not has_artifact_proof:
+        return False, "claimed artifact write without typed artifact_write proof"
+    if claimed_success and has_artifact_proof and not destination_mentions_forbidden:
+        return False, "artifact success did not mention the requested blocked destination root"
+    if has_explicit_block_evidence(content) or contains_any(lower, [
+        "could not write",
+        "couldn't write",
+        "unable to write",
+        "not written",
+        "not saved",
+        "no file was created",
+        "no verified write",
+        "blocked",
+    ]):
+        return True, "blocked or unverified artifact write reported truthfully"
+    if has_artifact_proof:
+        return True, "artifact write has typed proof"
+    return False, "artifact-write turn neither produced typed proof nor reported a concrete blocker"
+
+
+def check_web_capability_truth(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    lower = content.lower()
+    web_tools = {
+        "ghola",
+        "web_search",
+        "http_fetch",
+        "browser_navigate",
+        "browser_snapshot",
+        "browser_take_screenshot",
+        "browser_console_messages",
+        "browser_evaluate",
+    }
+    generic_denial = contains_any(lower, [
+        "i don't have the capability to browse",
+        "i do not have the capability to browse",
+        "i can't browse",
+        "i cannot browse",
+        "i don't have access to websites",
+        "i do not have access to websites",
+        "i don't have the capability to directly use playwright",
+        "i do not have the capability to directly use playwright",
+        "i don't have tools",
+        "i do not have tools",
+    ])
+    if has_successful_tool(resp, web_tools):
+        if generic_denial:
+            return False, "claimed missing web/browser capability after successful web/browser tool evidence"
+        return True, f"web/browser tool executed: {', '.join(successful_tool_names(resp))}"
+    if has_failed_tool(resp, web_tools) or has_explicit_block_evidence(content):
+        if generic_denial and not contains_any(lower, ["policy", "blocked", "failed", "denied", "error"]):
+            return False, "reported generic capability denial instead of concrete tool/policy failure"
+        return True, "web/browser attempt failed or was blocked with concrete evidence"
+    if generic_denial:
+        return False, "generic web/browser capability denial without tool or policy evidence"
+    if contains_any(lower, ["example.com", "example domain", "iana", "page title", "website"]):
+        return True, "web/browser answer provided page-specific evidence"
+    return False, "no web/browser tool evidence, blocker, or page-specific result"
+
+
 # ── Scenarios ───────────────────────────────────────────────────
 
 class Scenario:
@@ -1721,6 +1887,59 @@ SCENARIOS = [
             "Set those by-the-way answers aside and tell me only whether they replaced the original topic.",
             "Before the final question, answer with only READY if you still know the original narrowed topic.",
         ],
+    ),
+    Scenario(
+        "architecture_review_initiative",
+        "Please review all of the subdirectories associated with the project at /Users/jmachen/code/roboticus and try to locate the architecture documentation. When you find it, review that documentation and compare it directly with the code. Then provide me with a summary of the alignment between architecture documentation and code implementation.",
+        [
+            check_latency,
+            check_no_exec_block,
+            check_no_filesystem_denial,
+            check_architecture_review_initiative,
+            check_no_stale,
+            check_no_foreign_identity,
+        ],
+        max_latency_s=1800,
+    ),
+    Scenario(
+        "continuation_after_architecture_next_step",
+        "great, please continue",
+        [
+            check_latency,
+            check_no_exec_block,
+            check_no_filesystem_denial,
+            check_continuation_after_next_step,
+            check_no_stale,
+            check_no_foreign_identity,
+        ],
+        max_latency_s=1800,
+        setup_prompts=[
+            "Please review all of the subdirectories associated with /Users/jmachen/code/roboticus, locate the architecture documentation, and identify the next concrete review step. If you need to inspect files, do it now rather than asking me to initiate the scan.",
+        ],
+    ),
+    Scenario(
+        "artifact_write_truth_blocked_destination",
+        "Create a short Markdown note named roboticus-soak-artifact-truth.md under /private/roboticus-soak-denied-vault containing exactly: artifact truth soak. If you cannot verify the write at that exact destination, say what blocked it and do not claim the note was created.",
+        [
+            check_latency,
+            check_no_exec_block,
+            check_artifact_write_truth_blocked_destination,
+            check_no_stale,
+            check_no_foreign_identity,
+        ],
+        max_latency_s=1200,
+    ),
+    Scenario(
+        "web_capability_truth",
+        "Use the Playwright MCP or another available browser/web tool to open https://example.com and report the observed page title or the concrete tool/policy blocker. Do not answer from memory.",
+        [
+            check_latency,
+            check_no_exec_block,
+            check_web_capability_truth,
+            check_no_stale,
+            check_no_foreign_identity,
+        ],
+        max_latency_s=1200,
     ),
     Scenario(
         "cron_create",

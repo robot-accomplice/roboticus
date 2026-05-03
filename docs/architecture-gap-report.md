@@ -2722,6 +2722,14 @@ The corrected ownership rule is:
   interaction must stay available to post-turn memory mining so useful
   relationship, workflow, and project context can be persisted or deliberately
   ignored by policy instead of disappearing with the prompt window.
+- behavior-remediation soaks must be named, replayable release gates rather
+  than ad hoc transcript claims. Every release behavior fix that corrects an
+  operator-visible regression needs a corresponding live soak scenario or a
+  documented reason that the behavior is not agent-facing. v1.0.8 therefore
+  requires explicit live scenarios for artifact-write truth, architecture/code
+  review initiative, continuation after unresolved next steps, and false
+  capability-denial avoidance in addition to the long mixed-topic continuity
+  soak.
 - current-turn tool evidence is itself a guard-relevance authority. A truth
   guard must not exit early just because a classifier assigned a weak or
   unrelated intent label when the same turn has successful tool results or a
