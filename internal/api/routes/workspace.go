@@ -111,8 +111,8 @@ func countIdleNonOrchestratorAgents(agents []map[string]any) int {
 // applyConfigPatch delegates to core.ApplyConfigPatch — the canonical config
 // mutation path. Route handlers call this thin wrapper; they do not implement
 // config persistence directly (architecture_rules.md §4.1, §4.2).
-func applyConfigPatch(ctx context.Context, store *db.Store, patch map[string]any) (string, error) {
-	return core.ApplyConfigPatch(ctx, store, patch)
+func applyConfigPatch(ctx context.Context, store *db.Store, patch map[string]any, opts core.ConfigPatchOptions) (string, error) {
+	return core.ApplyConfigPatchWithOptions(ctx, store, patch, opts)
 }
 
 // UpdateConfig applies a JSON config patch by loading the existing TOML config,
@@ -130,8 +130,14 @@ func UpdateConfig(cfg *core.Config, store *db.Store) http.HandlerFunc {
 			return
 		}
 
-		path, err := applyConfigPatch(r.Context(), store, patch)
+		path, err := applyConfigPatch(r.Context(), store, patch, core.ConfigPatchOptions{
+			ConfirmUnsafe: unsafeConfigConfirmed(r),
+		})
 		if err != nil {
+			if unsafeErr, ok := core.IsUnsafeConfigChangeError(err); ok {
+				writeJSON(w, http.StatusConflict, unsafeConfigConfirmationPayload(unsafeErr.Warnings))
+				return
+			}
 			// Distinguish validation errors (client's fault) from internal errors.
 			errMsg := err.Error()
 			if strings.HasPrefix(errMsg, "validation failed:") || strings.HasPrefix(errMsg, "patch produced invalid config:") {
@@ -148,6 +154,23 @@ func UpdateConfig(cfg *core.Config, store *db.Store) http.HandlerFunc {
 			"path":             path,
 			"restart_required": true,
 		})
+	}
+}
+
+func unsafeConfigConfirmed(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	v := strings.TrimSpace(strings.ToLower(r.Header.Get("X-Roboticus-Confirm-Unsafe")))
+	return v == "true" || v == "1" || v == "yes"
+}
+
+func unsafeConfigConfirmationPayload(warnings []string) map[string]any {
+	return map[string]any{
+		"status":                "confirmation_required",
+		"confirmation_required": true,
+		"warnings":              warnings,
+		"detail":                "Unsafe configuration change requires explicit confirmation",
 	}
 }
 

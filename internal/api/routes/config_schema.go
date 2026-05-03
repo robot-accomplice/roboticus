@@ -167,7 +167,7 @@ var fieldDescriptions = map[string]string{
 	"session.scope_mode":                          "Session scoping: agent, peer, or group.",
 	"session.ttl_seconds":                         "Session time-to-live in seconds. 0 = no expiry.",
 	"security.workspace_only":                     "Restrict all file operations to the workspace.",
-	"security.deny_on_empty_allowlist":            "When true (default), deny all when allowlist is empty. When false, fail-open (warning logged on load).",
+	"security.filesystem.deny_on_empty_allowlist": "When true (default), deny all when allowlist is empty. When false, fail-open and requires explicit confirmation when saving.",
 	"security.sandbox_required":                   "Require sandboxed execution for all tools.",
 	"wallet.chain_id":                             "Blockchain chain ID. Requires restart.",
 	"wallet.rpc_url":                              "RPC endpoint URL for blockchain. Requires restart.",

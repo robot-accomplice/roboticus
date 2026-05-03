@@ -2763,6 +2763,13 @@ The corrected ownership rule is:
   with uncovered requested subgoals is still execution-incomplete even if one
   tool call succeeded; the system must continue, retry, or fail with concrete
   blocking evidence instead of shipping a partial raw document synthesis.
+- Fail-open filesystem security is an operator-owned choice, not an invalid
+  configuration. The config mutation seam must allow
+  `security.filesystem.deny_on_empty_allowlist=false`, but only after explicit
+  confirmation on the save that introduces or preserves the unsafe state. The
+  dashboard and API must use the same confirmation contract, and there must be
+  no split path between legacy `security.deny_on_empty_allowlist` UI fields and
+  the canonical nested filesystem setting.
 
 This is not a Telegram-specific fix. It closes a systemic gap where an
 optimization layer could outrank operator intent and runtime capability truth.

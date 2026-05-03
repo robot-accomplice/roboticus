@@ -3237,6 +3237,20 @@
     });
   }
 
+  function isUnsafeConfigConfirmationError(err) {
+    return !!(err && err.status === 409 && err.problem && err.problem.confirmation_required);
+  }
+
+  function unsafeConfigWarningText(problem) {
+    var warnings = problem && Array.isArray(problem.warnings) ? problem.warnings : [];
+    var msg = warnings.length ? warnings.join('\n\n') : (problem && problem.detail) || 'Unsafe configuration change requires confirmation.';
+    return msg + '\n\nSave this unsafe configuration anyway?';
+  }
+
+  function requestUnsafeConfigConfirmation(err) {
+    return isUnsafeConfigConfirmationError(err) && confirm(unsafeConfigWarningText(err.problem));
+  }
+
   function fetchWithFallback(url, fallback, label) {
     return api(url)
       .then(function(data) { return { ok: true, data: data, label: label }; })
@@ -7658,10 +7672,11 @@
             + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.75rem">'
             + 'Authority resolution: effective = min(max(positive grants\u2026), min(negative ceilings\u2026))'
             + '</div>';
-          var denyEmpty = sec.deny_on_empty_allowlist !== false;
+          var fsSecForPolicy = (sec.filesystem || {});
+          var denyEmpty = fsSecForPolicy.deny_on_empty_allowlist !== false;
           accHtml += '<div class="settings-row"><div class="settings-label">Deny on empty allow-list</div>'
             + '<div class="settings-toggle-wrap"><label class="toggle">'
-            + '<input type="checkbox" data-settings-path="security.deny_on_empty_allowlist"' + (denyEmpty ? ' checked' : '') + '>'
+            + '<input type="checkbox" data-settings-path="security.filesystem.deny_on_empty_allowlist"' + (denyEmpty ? ' checked' : '') + '>'
             + '<span class="toggle-track"></span></label>'
             + '<span class="settings-toggle-label">' + (denyEmpty ? 'On' : 'Off') + '</span></div></div>'
             + '<div style="font-size:0.68rem;color:var(--muted);margin:-0.25rem 0 0.6rem 0;padding-left:0.5rem">'
@@ -8766,7 +8781,7 @@
             html += '<div style="font-size:0.72rem;color:var(--muted);margin-bottom:0.75rem">Core security policy. For the full authority matrix, see the <strong>Access Control</strong> tab.</div>';
             var secFields = [
               'threat_caution_ceiling', 'allowlist_authority', 'trusted_authority',
-              'api_authority', 'deny_on_empty_allowlist', 'sandbox_required',
+              'api_authority', 'sandbox_required',
               'trusted_sender_ids'
             ];
             var secRendered = {};
@@ -8784,7 +8799,7 @@
             if (secData.filesystem && typeof secData.filesystem === 'object') {
               secRendered.filesystem = true;
               html += '<div class="settings-nested"><div style="font-size:0.625rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);margin-bottom:0.5rem">filesystem</div>';
-              var fsFields = ['workspace_only', 'script_fs_confinement', 'protected_paths', 'extra_protected_paths', 'script_allowed_paths', 'tool_allowed_paths'];
+              var fsFields = ['workspace_only', 'deny_on_empty_allowlist', 'script_fs_confinement', 'protected_paths', 'extra_protected_paths', 'script_allowed_paths', 'tool_allowed_paths'];
               var fsRendered = {};
               var fsData = secData.filesystem;
               fsFields.forEach(function(key) {
@@ -10833,7 +10848,16 @@
     if (e.target.closest('#settings-save') || e.target.closest('#settings-apply')) {
       var isApply = !!e.target.closest('#settings-apply');
       if (App._settingsMode === 'raw') {
-        api('/api/config/raw', { method: 'PUT', headers: { 'Content-Type': 'text/plain' }, body: App._settingsRawText || '' }).then(function() {
+        var rawBody = App._settingsRawText || '';
+        var saveRaw = function(confirmUnsafe) {
+          var headers = { 'Content-Type': 'text/plain' };
+          if (confirmUnsafe) headers['X-Roboticus-Confirm-Unsafe'] = 'true';
+          return api('/api/config/raw', { method: 'PUT', headers: headers, body: rawBody });
+        };
+        saveRaw(false).catch(function(err) {
+          if (requestUnsafeConfigConfirmation(err)) return saveRaw(true);
+          throw err;
+        }).then(function() {
           App._settingsDraft = null;
           App._settingsDirty = false;
           App._settingsRawText = null;
@@ -10845,7 +10869,15 @@
       var draft = App._getSettingsDraft();
       var patch = App._buildMutableConfigPatch(draft);
       var statusEl = document.getElementById('settings-status');
-      api('/api/config', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) }).then(function() {
+      var savePatch = function(confirmUnsafe) {
+        var headers = { 'Content-Type': 'application/json' };
+        if (confirmUnsafe) headers['X-Roboticus-Confirm-Unsafe'] = 'true';
+        return api('/api/config', { method: 'PUT', headers: headers, body: JSON.stringify(patch) });
+      };
+      savePatch(false).catch(function(err) {
+        if (requestUnsafeConfigConfirmation(err)) return savePatch(true);
+        throw err;
+      }).then(function() {
         var merged = JSON.parse(JSON.stringify(_cachedConfig || {}));
         Object.keys(patch || {}).forEach(function(k) { merged[k] = patch[k]; });
         _cachedConfig = merged;

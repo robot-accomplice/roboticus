@@ -3221,3 +3221,44 @@ flowchart TB
 4. Followers poll the lease row every 10 seconds; if expired, they attempt acquisition
 5. Only one instance can hold the lease at a time (SQLite WAL serializes the UPDATE)
 6. Per-job leases in `cron_jobs` use the same pattern for individual job locking
+
+---
+
+## Diagram: Unsafe Config Confirmation Contract
+
+How do dashboard and API config writes permit operator choice without silently
+saving unsafe filesystem policy?
+
+```mermaid
+flowchart LR
+    User["Operator changes settings"]
+    Dashboard["Dashboard settings UI"]
+    API["/api/config or /api/config/raw connector"]
+    Core["core config mutation service"]
+    Confirm{"Unsafe fail-open requested?\nsecurity.filesystem.deny_on_empty_allowlist=false"}
+    Block["409 confirmation_required\nwarnings + no mutation"]
+    Retry["Retry with\nX-Roboticus-Confirm-Unsafe: true"]
+    Save["Validate and write TOML"]
+
+    User --> Dashboard
+    Dashboard --> API
+    API --> Core
+    Core --> Confirm
+    Confirm -->|"yes, no confirmation"| Block
+    Block -->|"operator confirms"| Retry
+    Retry --> API
+    Confirm -->|"no or confirmed"| Save
+
+    style Confirm fill:#fff3cd,stroke:#333
+    style Block fill:#f8d7da,stroke:#333
+    style Save fill:#d4edda,stroke:#333
+```
+
+Rules:
+
+1. `security.filesystem.deny_on_empty_allowlist` is the canonical field.
+2. Legacy top-level dashboard/config paths must not be emitted.
+3. Fail-open is valid, but saving it requires explicit confirmation.
+4. A missing confirmation returns a controlled 409 response, not a validation
+   failure or masked server error.
+5. Confirmed saves still validate all other config rules before writing.

@@ -235,6 +235,35 @@ func TestUpdateConfig(t *testing.T) {
 	}
 }
 
+func TestUpdateConfig_FailOpenRequiresConfirmation(t *testing.T) {
+	store := testutil.TempStore(t)
+	tmpDir := t.TempDir()
+	t.Setenv("HOME", tmpDir)
+
+	cfg := core.DefaultConfig()
+	handler := UpdateConfig(&cfg, store)
+	body := `{"security":{"filesystem":{"deny_on_empty_allowlist":false}}}`
+	req := httptest.NewRequest("PUT", "/api/config", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409, body = %s", rec.Code, rec.Body.String())
+	}
+	resp := jsonBody(t, rec)
+	if resp["confirmation_required"] != true {
+		t.Fatalf("confirmation_required = %v, want true", resp["confirmation_required"])
+	}
+
+	req = httptest.NewRequest("PUT", "/api/config", strings.NewReader(body))
+	req.Header.Set("X-Roboticus-Confirm-Unsafe", "true")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("confirmed status = %d, want 200, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestUpdateConfig_InvalidJSON(t *testing.T) {
 	store := testutil.TempStore(t)
 	cfg := core.DefaultConfig()

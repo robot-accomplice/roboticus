@@ -43,8 +43,14 @@ func UpdateConfigRaw() http.HandlerFunc {
 			return
 		}
 
-		writtenPath, err := core.WriteConfigRaw(body)
+		writtenPath, err := core.WriteConfigRawWithOptions(body, core.ConfigPatchOptions{
+			ConfirmUnsafe: unsafeConfigConfirmed(r),
+		})
 		if err != nil {
+			if unsafeErr, ok := core.IsUnsafeConfigChangeError(err); ok {
+				writeJSON(w, http.StatusConflict, unsafeConfigConfirmationPayload(unsafeErr.Warnings))
+				return
+			}
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}

@@ -55,8 +55,14 @@ func ConfigApply(cfg *core.Config, store *db.Store) http.HandlerFunc {
 
 		// Build a patch where the key is the section name and the value is the section values.
 		patch := map[string]any{req.Section: req.Values}
-		_, err := applyConfigPatch(r.Context(), store, patch)
+		_, err := applyConfigPatch(r.Context(), store, patch, core.ConfigPatchOptions{
+			ConfirmUnsafe: unsafeConfigConfirmed(r),
+		})
 		if err != nil {
+			if unsafeErr, ok := core.IsUnsafeConfigChangeError(err); ok {
+				writeJSON(w, http.StatusConflict, unsafeConfigConfirmationPayload(unsafeErr.Warnings))
+				return
+			}
 			errMsg := err.Error()
 			status := http.StatusInternalServerError
 			if strings.HasPrefix(errMsg, "validation failed:") || strings.HasPrefix(errMsg, "patch produced invalid config:") {

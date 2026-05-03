@@ -75,6 +75,24 @@ func TestDashboard_PageCount(t *testing.T) {
 	}
 }
 
+func TestDashboard_FailOpenSecurityUsesCanonicalFilesystemPath(t *testing.T) {
+	data, err := os.ReadFile("dashboard_spa.html")
+	if err != nil {
+		t.Skipf("dashboard_spa.html not found: %v", err)
+	}
+	content := string(data)
+
+	if !strings.Contains(content, `data-settings-path="security.filesystem.deny_on_empty_allowlist"`) {
+		t.Fatal("dashboard does not render canonical filesystem fail-open settings path")
+	}
+	if strings.Contains(content, `data-settings-path="security.deny_on_empty_allowlist"`) {
+		t.Fatal("dashboard still renders removed top-level security.deny_on_empty_allowlist path")
+	}
+	if !strings.Contains(content, "X-Roboticus-Confirm-Unsafe") {
+		t.Fatal("dashboard save path does not retry unsafe saves with explicit confirmation header")
+	}
+}
+
 func TestDashboard_ObservabilityNarrativeContract(t *testing.T) {
 	data, err := os.ReadFile("dashboard_spa.html")
 	if err != nil {
