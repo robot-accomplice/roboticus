@@ -939,7 +939,20 @@ This file follows the same C4 conventions used elsewhere in the repo:
   structured messages when the side-channel exists and downgrade only
   unsatisfied historical tool-call exchanges into factual transcript text.
   That downgrade is repaired fidelity evidence, not model quality evidence and
-  not provider reachability evidence.
+  not provider reachability evidence. The normalizer is a dispatch-boundary
+  rule, not a marshal-helper convenience: every OpenAI-compatible provider
+  path that can replay assistant/tool history must pass through the provider
+  profile before the HTTP request is built.
+- provider-pack refreshes may update endpoint and model metadata, but they must
+  not erase behavior-profile facts that remain required by the existing wire
+  contract. When a provider-pack entry omits a behavior field, embedded bundled
+  behavior fills the missing field after operator/provider-pack precedence is
+  applied; only an explicit operator/provider-pack value may override it.
+- provider-facing tool schemas must be normalized at the same dispatch seam.
+  OpenAI-compatible tool definitions may preserve property-level enums and
+  constraints, but top-level composition/negation/enumeration keywords rejected
+  by the target provider must be stripped before request dispatch and classified
+  as provider-contract invalid requests if a provider still rejects the schema.
 - provider key identity is canonical configuration, not UI folklore. The
   operator-facing key-management API, setup wizard, daemon key resolver, and
   status surfaces must converge on the Rust-compatible `<provider>_api_key`

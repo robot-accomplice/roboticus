@@ -276,7 +276,7 @@ func TestMarshalOpenAIResponses(t *testing.T) {
 		Tools:       []ToolDef{{Type: "function", Function: ToolFuncDef{Name: "test_tool"}}},
 		Stream:      true,
 	}
-	data, err := client.marshalOpenAIResponses(req)
+	data, err := client.marshalRequest(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1007,7 +1007,7 @@ func TestMarshalOpenAI_AllFields(t *testing.T) {
 			},
 		}},
 	}
-	data, err := client.marshalOpenAI(req)
+	data, err := client.marshalRequest(req)
 	if err != nil {
 		t.Fatal(err)
 	}

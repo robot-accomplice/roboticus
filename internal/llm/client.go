@@ -151,7 +151,15 @@ func (c *Client) prepareRequest(req *Request, stream bool) (*preparedRequest, er
 	)
 	switch c.provider.Format {
 	case FormatOpenAIResponses:
-		body, err = c.marshalOpenAIResponses(req)
+		meta = NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
+			Format:   c.provider.Format,
+			Behavior: c.provider.Behavior,
+			Messages: req.Messages,
+		})
+		if meta.Disposition == ToolMessageTransformFailed || meta.Disposition == ToolMessageNoQualifiedTransformer {
+			return nil, core.NewError(core.ErrLLM, fmt.Sprintf("provider message normalization failed: %s", meta.Reason))
+		}
+		body, err = c.marshalOpenAIResponsesWithMessages(req, meta.Messages)
 	case FormatAnthropic:
 		body, err = c.marshalAnthropic(req)
 	case FormatGoogle:

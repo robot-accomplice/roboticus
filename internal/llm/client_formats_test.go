@@ -79,6 +79,48 @@ func TestMarshalOpenAI_NormalizesTopLevelToolSchemaComposition(t *testing.T) {
 	}
 }
 
+func TestPrepareRequest_NormalizesOpenAICompatibleToolSchemasBeforeDispatch(t *testing.T) {
+	c := &Client{provider: &Provider{Format: FormatOpenAI}}
+	req := &Request{
+		Model:    "gpt-4o-mini",
+		Messages: []Message{{Role: "user", Content: "schedule this"}},
+		Tools: []ToolDef{{
+			Type: "function",
+			Function: ToolFuncDef{
+				Name:        "cron",
+				Description: "Manage scheduled cron jobs",
+				Parameters: json.RawMessage(`{
+					"type": "object",
+					"properties": {
+						"action": {"type": "string", "enum": ["create", "list", "delete"]}
+					},
+					"required": ["action"],
+					"oneOf": [],
+					"anyOf": [],
+					"allOf": [],
+					"enum": [],
+					"not": {}
+				}`),
+			},
+		}},
+	}
+
+	prepared, err := c.prepareRequest(req, false)
+	if err != nil {
+		t.Fatalf("prepareRequest: %v", err)
+	}
+	params := openAIToolParametersFromPayload(t, prepared.body)
+	for _, keyword := range []string{"allOf", "anyOf", "oneOf", "not", "enum"} {
+		if _, ok := params[keyword]; ok {
+			t.Fatalf("top-level %s should be removed before provider dispatch: %#v", keyword, params)
+		}
+	}
+	action := params["properties"].(map[string]any)["action"].(map[string]any)
+	if _, ok := action["enum"]; !ok {
+		t.Fatalf("property-level enum should survive dispatch normalization: %#v", action)
+	}
+}
+
 func TestMarshalOpenAIResponses_NormalizesTopLevelToolSchemaComposition(t *testing.T) {
 	c := &Client{provider: &Provider{Format: FormatOpenAIResponses}}
 	req := &Request{
@@ -639,6 +681,58 @@ func TestMarshalOpenAI_ProviderProfileDowngradesHistoricalToolReplayMissingReaso
 	}
 	if _, hasToolCalls := currentAssistant["tool_calls"]; !hasToolCalls {
 		t.Fatalf("current assistant should keep structured tool_calls: %v", currentAssistant)
+	}
+}
+
+func TestPrepareRequest_ProviderProfileDowngradesMissingReasoningContentBeforeDispatch(t *testing.T) {
+	c := &Client{provider: &Provider{
+		Format: FormatOpenAI,
+		Behavior: ProviderBehavior{
+			RequireReasoningContentForToolCalls: true,
+		},
+	}}
+	req := &Request{
+		Model: "deepseek-v4-flash",
+		Messages: []Message{
+			{Role: "user", Content: "look this up"},
+			{
+				Role: "assistant",
+				ToolCalls: []ToolCall{{
+					ID: "call_missing_reasoning", Type: "function",
+					Function: ToolCallFunc{Name: "search", Arguments: `{"query":"metacritic"}`},
+				}},
+			},
+			{Role: "tool", ToolCallID: "call_missing_reasoning", Name: "search", Content: "result"},
+		},
+	}
+
+	prepared, err := c.prepareRequest(req, false)
+	if err != nil {
+		t.Fatalf("prepareRequest: %v", err)
+	}
+	if prepared.messageNormalization.Fidelity != ToolMessageRepaired {
+		t.Fatalf("normalization fidelity = %q, want repaired", prepared.messageNormalization.Fidelity)
+	}
+
+	var raw map[string]any
+	if err := json.Unmarshal(prepared.body, &raw); err != nil {
+		t.Fatalf("unmarshal payload: %v", err)
+	}
+	msgs := raw["messages"].([]any)
+	if len(msgs) != 3 {
+		t.Fatalf("message count = %d, want 3", len(msgs))
+	}
+	for _, item := range msgs {
+		msg := item.(map[string]any)
+		if msg["role"] == "tool" {
+			t.Fatalf("missing-reasoning tool result should be downgraded before dispatch: %v", msg)
+		}
+		if _, hasToolCalls := msg["tool_calls"]; hasToolCalls {
+			t.Fatalf("missing-reasoning assistant tool_calls should be downgraded before dispatch: %v", msg)
+		}
+		if _, hasReasoning := msg["reasoning_content"]; hasReasoning {
+			t.Fatalf("downgraded transcript should not synthesize reasoning_content: %v", msg)
+		}
 	}
 }
 

@@ -731,6 +731,9 @@ chat_path = "/v1/chat/completions"
 	if cfg.Providers["deepseek"].ChatPath != "/chat/completions" {
 		t.Fatal("provider pack should fill missing operator provider fields")
 	}
+	if !cfg.Providers["deepseek"].Behavior.RequiresReasoningContentForToolCalls() {
+		t.Fatal("bundled behavior should fill missing provider-pack behavior fields")
+	}
 	if cfg.Providers["example"].URL != "https://example.test" {
 		t.Fatal("provider pack should add providers absent from operator config")
 	}

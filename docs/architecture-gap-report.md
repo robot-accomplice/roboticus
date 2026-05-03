@@ -605,6 +605,12 @@ older architecture docs had left too generic:
   as Kimi responses dropping a trailing `}` from JSON tool-call text should be
   represented as provider-profile parsing/repair rules that are visible in
   configuration and RCA, not hidden as model-specific conditionals.
+- **Provider request-shape failures are contract evidence, not availability
+  evidence.** A reachable provider returning `invalid_request_error`, rejected
+  reasoning replay, or invalid tool schema means Roboticus shaped the request
+  incorrectly for that provider profile. Benchmarks and live RCA must classify
+  those as invalid request/provider-contract failures, preserve the provider
+  body, and avoid relabeling them as provider unreachable or model efficacy.
 - **Provider key references must match the operator key-management seam.** Rust
   stores dashboard/API provider secrets under `<provider>_api_key`; older Go
   code stored them under `provider_key:<name>`. The Go path must converge on

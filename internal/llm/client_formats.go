@@ -12,30 +12,11 @@ import (
 
 // marshalRequest translates the provider-agnostic Request into the provider's wire format.
 func (c *Client) marshalRequest(req *Request) ([]byte, error) {
-	switch c.provider.Format {
-	case FormatAnthropic:
-		return c.marshalAnthropic(req)
-	case FormatGoogle:
-		return c.marshalGoogle(req)
-	case FormatOpenAIResponses:
-		return c.marshalOpenAIResponses(req)
-	case FormatOllama:
-		return c.marshalOpenAICompatible(req, FormatOllama)
-	default:
-		return c.marshalOpenAICompatible(req, FormatOpenAI)
-	}
-}
-
-func (c *Client) marshalOpenAI(req *Request) ([]byte, error) {
-	return c.marshalOpenAICompatible(req, FormatOpenAI)
-}
-
-func (c *Client) marshalOpenAICompatible(req *Request, format APIFormat) ([]byte, error) {
-	msgs, err := c.normalizeOpenAICompatibleMessages(format, req.Messages)
+	prepared, err := c.prepareRequest(req, req.Stream)
 	if err != nil {
 		return nil, err
 	}
-	return c.marshalOpenAICompatibleWithMessages(req, msgs)
+	return prepared.body, nil
 }
 
 func (c *Client) marshalOpenAICompatibleWithMessages(req *Request, msgs []map[string]any) ([]byte, error) {
@@ -62,18 +43,6 @@ func (c *Client) marshalOpenAICompatibleWithMessages(req *Request, msgs []map[st
 		payload["stop"] = req.Stop
 	}
 	return json.Marshal(payload)
-}
-
-func (c *Client) normalizeOpenAICompatibleMessages(format APIFormat, messages []Message) ([]map[string]any, error) {
-	result := NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
-		Format:   format,
-		Behavior: c.provider.Behavior,
-		Messages: messages,
-	})
-	if result.Disposition == ToolMessageTransformFailed || result.Disposition == ToolMessageNoQualifiedTransformer {
-		return nil, core.NewError(core.ErrLLM, fmt.Sprintf("provider message normalization failed: %s", result.Reason))
-	}
-	return result.Messages, nil
 }
 
 func (c *Client) marshalAnthropic(req *Request) ([]byte, error) {
@@ -408,15 +377,12 @@ func (c *Client) unmarshalAnthropicChunk(data []byte) (*StreamChunk, error) {
 	return chunk, nil
 }
 
-// marshalOpenAIResponses formats a request for the OpenAI Responses API
-// (POST /v1/responses), which uses an `input` field instead of `messages`.
-func (c *Client) marshalOpenAIResponses(req *Request) ([]byte, error) {
-	// Convert messages to the Responses API input format.
-	var input []map[string]any
-	for _, m := range req.Messages {
+func (c *Client) marshalOpenAIResponsesWithMessages(req *Request, msgs []map[string]any) ([]byte, error) {
+	input := make([]map[string]any, 0, len(msgs))
+	for _, m := range msgs {
 		item := map[string]any{
-			"role":    m.Role,
-			"content": m.Content,
+			"role":    m["role"],
+			"content": m["content"],
 		}
 		input = append(input, item)
 	}
