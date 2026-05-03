@@ -41,6 +41,53 @@ type RetryDisposition struct {
 	Reason string
 }
 
+func blockedOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {
+	if !guardExhaustionIsArtifactProofGap(result, ctx) {
+		return "", false
+	}
+	tools := selectedArtifactWriteTools(ctx)
+	if tools == "" {
+		tools = "the selected artifact-writing tool"
+	}
+	reason := strings.TrimSpace(result.RetryReason)
+	if reason == "" {
+		reason = "artifact-writing turn finalized without artifact-write proof"
+	}
+	return "I could not complete the requested artifact write. The turn exhausted bounded retries while still lacking typed artifact-write proof. Last guard reason: " +
+		reason + ". Selected write surface: " + tools + ". No file or note has been verified as written.", true
+}
+
+func guardExhaustionIsArtifactProofGap(result ApplyResult, ctx *GuardContext) bool {
+	if !result.RetryRequested || ctx == nil {
+		return false
+	}
+	if !artifactProofGapRetryReason(result.RetryReason) {
+		return false
+	}
+	if !persistentArtifactProofRequired(ctx.UserPrompt) &&
+		selectedArtifactWriteTools(ctx) == "" &&
+		strings.TrimSpace(ctx.DestinationRoot) == "" {
+		return false
+	}
+	for _, violation := range result.Violations {
+		switch strings.TrimSpace(strings.SplitN(violation, ":", 2)[0]) {
+		case "task_deferral", "action_verification", "execution_truth":
+			return true
+		}
+	}
+	return false
+}
+
+func artifactProofGapRetryReason(reason string) bool {
+	switch strings.TrimSpace(reason) {
+	case "action-bearing turn finalized without action-specific tool evidence or concrete block",
+		"claimed persistent artifact creation without artifact-writing tool evidence":
+		return true
+	default:
+		return false
+	}
+}
+
 func decideGuardRetryAfterProgress(result ApplyResult, ctx *GuardContext) RetryDisposition {
 	if !result.RetryRequested {
 		return RetryDisposition{Allow: false}

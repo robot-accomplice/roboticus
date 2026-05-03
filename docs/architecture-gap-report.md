@@ -1081,6 +1081,13 @@ older architecture docs had left too generic:
   workspace-local `Vault` fallback; otherwise the prompt, session destination
   root, and tool default can disagree about where an authoring turn should
   write.
+- **Artifact guard exhaustion must fail closed to truth, not fail silent to the
+  operator.** When an artifact-writing turn exhausts bounded guard retries
+  without typed artifact-write proof, the pipeline must not return a transport
+  style 500 and must not preserve the model's false success claim. It should
+  finalize a grounded blocked-action response that states the unresolved proof
+  obligation and selected write surface, while RCA records the exhausted guard
+  as degraded execution evidence.
 - **Inspection-backed report authoring is task execution, not creative writing.**
   If the operator asks for a report or inventory derived from a concrete
   filesystem target and also asks that report to be written as an artifact, the

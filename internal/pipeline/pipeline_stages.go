@@ -89,6 +89,7 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 
 	finalGuardResult := ApplyResult{}
 	guardRetried := false
+	guardExhaustedBlocked := false
 	activeGuards := p.guardsForPreset(cfg.GuardSet)
 	if cfg.NoEscalate {
 		activeGuards = nil
@@ -142,8 +143,27 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 			}
 		}
 		if guardRetried && finalGuardResult.RetryRequested && guardExhaustionMustFailClosed(finalGuardResult.Violations) {
-			return nil, core.WrapError(core.ErrLLM, "inference failed",
-				fmt.Errorf("%w: after bounded retries, last reason: %s", core.ErrGuardExhausted, finalGuardResult.RetryReason))
+			guardCtx := p.buildGuardContext(session)
+			if blocked, ok := blockedOutcomeForGuardExhaustion(finalGuardResult, guardCtx); ok {
+				result = blocked
+				guardRun.Content = blocked
+				guardExhaustedBlocked = true
+				if dr != nil {
+					dr.RecordEvent("guard_exhaustion_blocked_outcome", "error",
+						"artifact write blocked after bounded guard retries",
+						"The model repeatedly claimed artifact-writing success without typed artifact-write proof, so the pipeline returned a grounded blocked-action response instead of a false completion claim.",
+						map[string]any{
+							"violations":           finalGuardResult.Violations,
+							"retry_reason":         finalGuardResult.RetryReason,
+							"selected_write_tools": selectedArtifactWriteTools(guardCtx),
+						},
+					)
+					p.storeTurnDiagnostics(ctx, dr)
+				}
+			} else {
+				return nil, core.WrapError(core.ErrLLM, "inference failed",
+					fmt.Errorf("%w: after bounded retries, last reason: %s", core.ErrGuardExhausted, finalGuardResult.RetryReason))
+			}
 		}
 		if dr != nil && guardRetried {
 			dr.IncrementSummaryCounter("guard_retry_count", 1)
@@ -230,6 +250,12 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 	// persist the assistant message.
 	verifyCtx, verifyResult, verifySummary := p.verifyAssistantResult(session, result, tr)
 	verifyRetryDisposition := decideVerifierRetryAfterProgress(verifyResult, verifyCtx, executionProgressFromGuardContext(p.buildGuardContext(session)))
+	if !verifyResult.Passed && guardExhaustedBlocked {
+		verifyRetryDisposition = RetryDisposition{
+			Allow:  false,
+			Reason: "turn already reached a truthful artifact-proof blocker after bounded guard retries",
+		}
+	}
 	if !verifyResult.Passed && session.LastAssistantPhase() == "reflect" {
 		verifyRetryDisposition = RetryDisposition{
 			Allow:  false,

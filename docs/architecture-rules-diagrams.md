@@ -646,6 +646,11 @@ This file follows the same C4 conventions used elsewhere in the repo:
   as runtime configuration; destination resolution is not allowed to invent a
   workspace-local `Vault` fallback when the operator configured a different
   vault.
+- if an artifact-writing turn exhausts bounded guard retries while still
+  lacking typed artifact-write proof, the pipeline must finalize a grounded
+  blocked-action response instead of surfacing a generic inference failure or
+  preserving the model's false completion claim. The response is derived from
+  guard/RCA state and selected write tools, and diagnostics remain degraded.
 - inspection-backed report authoring is a bounded execution class: once a turn
   combines a concrete inspection target with a requested written report or
   inventory artifact, it stays on a focused analysis+authoring surface instead

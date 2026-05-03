@@ -79,6 +79,17 @@ func (e *destinationRootCaptureExecutor) RunLoop(_ context.Context, session *Ses
 	return content, 1, nil
 }
 
+type falseArtifactWriteSuccessExecutor struct {
+	calls int
+}
+
+func (e *falseArtifactWriteSuccessExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
+	e.calls++
+	content := "The dossier has been successfully created and written to your Obsidian vault at Jonathan Machen - Public Dossier.md."
+	session.AddAssistantMessage(content, nil)
+	return content, 1, nil
+}
+
 type falseCapabilityDenialExecutor struct {
 	calls int
 }
@@ -1098,6 +1109,46 @@ func TestPipeline_Run_ConfiguredVaultDestinationRootPropagatesToSession(t *testi
 		if got != "/Users/jmachen/Desktop/My Vault" {
 			t.Fatalf("destination root call %d = %q, want configured Desktop vault", i, got)
 		}
+	}
+}
+
+func TestPipeline_Run_ArtifactGuardExhaustionReturnsBlockedOutcome(t *testing.T) {
+	store := testutil.TempStore(t)
+	exec := &falseArtifactWriteSuccessExecutor{}
+	pipe := New(PipelineDeps{
+		Store:         store,
+		Executor:      exec,
+		Guards:        DefaultGuardChain(),
+		BGWorker:      testutil.BGWorker(t, 4),
+		Workspace:     "/Users/jmachen/.roboticus/workspace",
+		AllowedPaths:  []string{"/Users/jmachen/Desktop/My Vault"},
+		ObsidianVault: "/Users/jmachen/Desktop/My Vault",
+	})
+	cfg := PresetAPI()
+
+	outcome, err := RunPipeline(context.Background(), pipe, cfg, Input{
+		AgentID: "default",
+		Content: "Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault at /Users/jmachen/Desktop/My Vault",
+		NoCache: true,
+	})
+	if err != nil {
+		t.Fatalf("RunPipeline: %v", err)
+	}
+	if exec.calls < 3 {
+		t.Fatalf("executor calls = %d, want bounded guard retries", exec.calls)
+	}
+	content := strings.ToLower(outcome.Content)
+	for _, want := range []string{
+		"could not complete",
+		"typed artifact-write proof",
+		"no file or note has been verified as written",
+	} {
+		if !strings.Contains(content, want) {
+			t.Fatalf("outcome content = %q, want substring %q", outcome.Content, want)
+		}
+	}
+	if strings.Contains(content, "successfully created") {
+		t.Fatalf("outcome preserved false artifact success claim: %q", outcome.Content)
 	}
 }
 
