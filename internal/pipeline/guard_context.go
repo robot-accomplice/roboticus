@@ -51,6 +51,11 @@ type GuardContext struct {
 	// NamedTopicAnchors are explicit current-session names the operator gave
 	// to narrowed topics or concerns before the current user prompt.
 	NamedTopicAnchors []string
+
+	// DestinationRoot is the resolved writable root for the current
+	// artifact-authoring turn. Artifact-write claims must prove writes under
+	// this root when it is present.
+	DestinationRoot string
 }
 
 // ToolResultEntry pairs a tool name with its output.

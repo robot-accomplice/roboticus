@@ -141,6 +141,11 @@ older architecture docs had left too generic:
   instead of leaked business flow. Architecture enforcement must follow that
   connector surface rather than pinning the unified pipeline-path requirement
   to one historical filename after the split.
+- **Artifact-write truth is destination-scoped.** Operator-facing claims that a
+  note, document, report, or file was written must be supported by typed
+  artifact-write proof at the requested/resolved destination root. A successful
+  write elsewhere is still a tool event, but it is not proof that the requested
+  vault or folder was updated.
 - **Benchmark route sub-surfaces stay bounded.** Exercise execution,
   historical rescore, scorecard reads, and RCA/classification views are distinct
   connector surfaces even when they share persistence helpers. Rescore logic is

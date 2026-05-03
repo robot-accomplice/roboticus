@@ -291,6 +291,12 @@ This file follows the same C4 conventions used elsewhere in the repo:
   fallback prose; exhausted guards return structured failure evidence, retry
   through scoped corrective guidance, or preserve authoritative observed
   evidence
+- artifact-authoring truth is destination-specific. If the operator names or
+  the pipeline resolves a writable destination root such as an Obsidian vault,
+  a final claim that a document/note/file was created must be backed by typed
+  artifact-write proof whose resolved path is under that exact root. A write
+  to the workspace, fallback vault, memory store, or policy-ingest path is not
+  equivalent evidence.
 - provider stop markers such as trailing chat-template control tokens are
   transport artifacts, not answer content. They must be stripped at the model
   output normalization seam before output-contract guards evaluate exact

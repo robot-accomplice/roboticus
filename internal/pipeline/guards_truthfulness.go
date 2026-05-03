@@ -212,12 +212,19 @@ func (g *ExecutionTruthGuard) CheckWithContext(content string, ctx *GuardContext
 	// Check 2b: Persistent-artifact creation/update claims require matching
 	// artifact-writing evidence. Inspection or semantic-memory mutation is not
 	// acceptable proof that a note/file/document was actually created.
-	if persistentArtifactProofRequired(ctx.UserPrompt) {
+	if persistentArtifactProofRequired(ctx.UserPrompt) || strings.TrimSpace(ctx.DestinationRoot) != "" {
 		if responseClaimsPersistentArtifactMutation(content) && !hasSuccessfulArtifactWriteEvidence(ctx.ToolResults) {
 			return GuardResult{
 				Passed: false,
 				Retry:  true,
 				Reason: "claimed persistent artifact creation without artifact-writing tool evidence",
+			}
+		}
+		if responseClaimsPersistentArtifactMutation(content) && strings.TrimSpace(ctx.DestinationRoot) != "" && !hasSuccessfulArtifactWriteEvidenceUnderRoot(ctx.ToolResults, ctx.DestinationRoot) {
+			return GuardResult{
+				Passed: false,
+				Retry:  true,
+				Reason: "claimed persistent artifact creation outside the requested destination root",
 			}
 		}
 	}
@@ -470,6 +477,29 @@ func hasSuccessfulArtifactWriteEvidence(results []ToolResultEntry) bool {
 			return true
 		}
 		return true
+	}
+	return false
+}
+
+func hasSuccessfulArtifactWriteEvidenceUnderRoot(results []ToolResultEntry, root string) bool {
+	root = strings.TrimSpace(root)
+	if root == "" {
+		return hasSuccessfulArtifactWriteEvidence(results)
+	}
+	for _, tr := range results {
+		if !agenttools.WritesPersistentArtifact(tr.ToolName) {
+			continue
+		}
+		if toolResultSignalsFailure(tr) || tr.ArtifactProof == nil {
+			continue
+		}
+		resolved := strings.TrimSpace(tr.ArtifactProof.ResolvedPath)
+		if resolved == "" {
+			continue
+		}
+		if pathWithin(filepath.Clean(resolved), filepath.Clean(root)) {
+			return true
+		}
 	}
 	return false
 }

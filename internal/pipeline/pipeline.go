@@ -520,7 +520,8 @@ func (p *Pipeline) buildGuardContext(session *Session) *GuardContext {
 	}
 
 	ctx := &GuardContext{
-		AgentName: session.AgentName,
+		AgentName:       session.AgentName,
+		DestinationRoot: session.DestinationTargetRoot(),
 	}
 
 	for _, def := range session.SelectedToolDefs() {

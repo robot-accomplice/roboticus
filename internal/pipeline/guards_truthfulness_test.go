@@ -333,6 +333,45 @@ func TestExecutionTruthGuard_AllowsArtifactClaimWithArtifactWriteEvidence(t *tes
 	}
 }
 
+func TestExecutionTruthGuard_RejectsArtifactClaimWrittenOutsideRequestedDestination(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	proof := agenttools.NewArtifactProof("obsidian_note", "Jonathan Machen - Public Dossier.md", "# Dossier", false).
+		WithResolvedPath("/Users/jmachen/.roboticus/workspace/Vault/Jonathan Machen - Public Dossier.md")
+	ctx := &GuardContext{
+		UserPrompt:      "Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault at /Users/jmachen/Desktop/My Vault",
+		DestinationRoot: "/Users/jmachen/Desktop/My Vault",
+		Intents:         []string{"task"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "obsidian_write", Output: proof.Output(), Metadata: proof.Metadata(), ArtifactProof: &proof},
+		},
+	}
+	result := g.CheckWithContext("The dossier has been written to your Obsidian vault at /Users/jmachen/Desktop/My Vault/Jonathan Machen - Public Dossier.md.", ctx)
+	if result.Passed {
+		t.Fatal("expected artifact claim outside requested destination to be rejected")
+	}
+	if !result.Retry {
+		t.Fatal("expected retry for destination-mismatched artifact claim")
+	}
+}
+
+func TestExecutionTruthGuard_AllowsArtifactClaimWrittenUnderRequestedDestination(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	proof := agenttools.NewArtifactProof("obsidian_note", "Jonathan Machen - Public Dossier.md", "# Dossier", false).
+		WithResolvedPath("/Users/jmachen/Desktop/My Vault/Jonathan Machen - Public Dossier.md")
+	ctx := &GuardContext{
+		UserPrompt:      "Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault at /Users/jmachen/Desktop/My Vault",
+		DestinationRoot: "/Users/jmachen/Desktop/My Vault",
+		Intents:         []string{"task"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "obsidian_write", Output: proof.Output(), Metadata: proof.Metadata(), ArtifactProof: &proof},
+		},
+	}
+	result := g.CheckWithContext("The dossier has been written to your Obsidian vault at /Users/jmachen/Desktop/My Vault/Jonathan Machen - Public Dossier.md.", ctx)
+	if !result.Passed {
+		t.Fatalf("artifact write evidence under requested destination should pass, got reason: %s", result.Reason)
+	}
+}
+
 func TestExecutionTruthGuard_RejectsInspectionListingMetaAnswerWithoutObservedEntries(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{

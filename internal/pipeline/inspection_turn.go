@@ -351,7 +351,17 @@ func ResolveFilesystemDestination(content, workspace string, allowedPaths []stri
 		if root == "." || root == "" {
 			root = filepath.Join(workspace, "Vault")
 		}
-		if path, ok := qualifyInspectionPath(root, workspace, allowedPaths); ok {
+		if path, ok := qualifyDestinationPath(root, workspace, allowedPaths, configuredVault); ok {
+			return FilesystemDestinationResolution{
+				ResolvedRoot:       path,
+				UseConfiguredVault: samePath(path, configuredVault),
+				PromptSummary:      buildDestinationSummary(path, samePath(path, configuredVault)),
+			}
+		}
+	}
+
+	for _, candidate := range extractInspectionPathCandidates(content) {
+		if path, ok := qualifyDestinationPath(candidate, workspace, allowedPaths, configuredVault); ok {
 			return FilesystemDestinationResolution{
 				ResolvedRoot:       path,
 				UseConfiguredVault: samePath(path, configuredVault),
@@ -381,7 +391,7 @@ func ResolveFilesystemDestination(content, workspace string, allowedPaths []stri
 
 	if strings.Contains(lower, "vault") && strings.TrimSpace(configuredVault) != "" {
 		root := filepath.Clean(configuredVault)
-		if path, ok := qualifyInspectionPath(root, workspace, allowedPaths); ok {
+		if path, ok := qualifyDestinationPath(root, workspace, allowedPaths, configuredVault); ok {
 			return FilesystemDestinationResolution{
 				ResolvedRoot:       path,
 				UseConfiguredVault: true,
@@ -390,17 +400,14 @@ func ResolveFilesystemDestination(content, workspace string, allowedPaths []stri
 		}
 	}
 
-	for _, candidate := range extractInspectionPathCandidates(content) {
-		if path, ok := qualifyInspectionPath(candidate, workspace, allowedPaths); ok {
-			return FilesystemDestinationResolution{
-				ResolvedRoot:       path,
-				UseConfiguredVault: samePath(path, configuredVault),
-				PromptSummary:      buildDestinationSummary(path, samePath(path, configuredVault)),
-			}
-		}
-	}
-
 	return FilesystemDestinationResolution{}
+}
+
+func qualifyDestinationPath(candidate, workspace string, allowedPaths []string, configuredVault string) (string, bool) {
+	if strings.TrimSpace(configuredVault) != "" && samePath(candidate, configuredVault) {
+		return filepath.Clean(configuredVault), true
+	}
+	return qualifyInspectionPath(candidate, workspace, allowedPaths)
 }
 
 func looksLikeFilesystemAuthoringTurn(lower string) bool {

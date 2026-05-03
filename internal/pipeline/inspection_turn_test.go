@@ -235,6 +235,26 @@ func TestResolveFilesystemDestination_ConfiguredVaultDefault(t *testing.T) {
 	}
 }
 
+func TestResolveFilesystemDestination_ExplicitConfiguredVaultPathWinsBeforeDesktopAlias(t *testing.T) {
+	resolution := ResolveFilesystemDestination(
+		"Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault at /Users/jmachen/Desktop/My Vault",
+		"/Users/jmachen/.roboticus/workspace",
+		[]string{
+			"/Users/jmachen/.roboticus/workspace/Vault",
+		},
+		"/Users/jmachen/Desktop/My Vault",
+	)
+	if resolution.ClarificationRequired {
+		t.Fatal("explicit configured vault path should resolve without clarification")
+	}
+	if resolution.ResolvedRoot != "/Users/jmachen/Desktop/My Vault" {
+		t.Fatalf("resolved root = %q, want configured Desktop vault", resolution.ResolvedRoot)
+	}
+	if !resolution.UseConfiguredVault {
+		t.Fatal("explicit configured vault path should be marked as configured vault")
+	}
+}
+
 func TestResolveSourceCodeTarget_CurrentRepoRoot(t *testing.T) {
 	content := "Refactor the configuration parser to support hot-reload with validation, rollback on failure, and emit structured change events."
 	if !looksLikeSourceBackedCodeTask(content) {
