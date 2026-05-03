@@ -453,7 +453,11 @@ func TestLoop_TEORReflectDisablesToolsAfterObservation(t *testing.T) {
 	session := NewSession("sess-teor-1", "agent-1", "TestBot")
 	session.AddUserMessage("run the tool and tell me what happened")
 
-	result, err := loop.Run(context.Background(), session)
+	ctx := context.Background()
+	ctx = core.WithModelOverride(ctx, "ollama/phi4-mini:latest")
+	ctx = core.WithNoEscalate(ctx)
+	ctx = core.WithModelCallTimeout(ctx, 42*time.Second)
+	result, err := loop.Run(ctx, session)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -468,6 +472,17 @@ func TestLoop_TEORReflectDisablesToolsAfterObservation(t *testing.T) {
 	}
 	if len(mock.requests[1].Tools) != 0 {
 		t.Fatalf("reflect request tools = %d, want 0", len(mock.requests[1].Tools))
+	}
+	for i, req := range mock.requests {
+		if req.Model != "ollama/phi4-mini:latest" {
+			t.Fatalf("request[%d] model = %q, want benchmark override", i, req.Model)
+		}
+		if !req.NoEscalate {
+			t.Fatalf("request[%d] NoEscalate = false, want true", i)
+		}
+		if req.ModelCallTimeout != 42*time.Second {
+			t.Fatalf("request[%d] timeout = %s, want 42s", i, req.ModelCallTimeout)
+		}
 	}
 	// Contract: reflect request layers the TOTOF brief as a TRAILING
 	// SYSTEM OVERLAY on top of full conversation history rather than
@@ -590,7 +605,11 @@ func TestLoop_TEORReflectMayExplicitlyReopenExecution(t *testing.T) {
 	session := NewSession("sess-teor-2", "agent-1", "TestBot")
 	session.AddUserMessage("perform the task completely")
 
-	result, err := loop.Run(context.Background(), session)
+	ctx := context.Background()
+	ctx = core.WithModelOverride(ctx, "deepseek/deepseek-v4-flash")
+	ctx = core.WithNoEscalate(ctx)
+	ctx = core.WithModelCallTimeout(ctx, 90*time.Second)
+	result, err := loop.Run(ctx, session)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -605,6 +624,17 @@ func TestLoop_TEORReflectMayExplicitlyReopenExecution(t *testing.T) {
 	}
 	if len(mock.requests[2].Tools) == 0 {
 		t.Fatal("post-reflection think request unexpectedly had no tools")
+	}
+	for i, req := range mock.requests {
+		if req.Model != "deepseek/deepseek-v4-flash" {
+			t.Fatalf("request[%d] model = %q, want benchmark override", i, req.Model)
+		}
+		if !req.NoEscalate {
+			t.Fatalf("request[%d] NoEscalate = false, want true", i)
+		}
+		if req.ModelCallTimeout != 90*time.Second {
+			t.Fatalf("request[%d] timeout = %s, want 90s", i, req.ModelCallTimeout)
+		}
 	}
 	// Contract: continuation think request layers the continuation
 	// brief as a TRAILING SYSTEM OVERLAY on top of full conversation

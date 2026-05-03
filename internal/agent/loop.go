@@ -508,6 +508,7 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	} else {
 		req = l.context.BuildRequest(session)
 	}
+	applyRequestControlsFromContext(ctx, req)
 
 	// v1.0.6: turn-by-turn instrumentation. Pre-v1.0.6 these log
 	// lines existed at DEBUG level without content snippets, so an
@@ -677,6 +678,7 @@ func (l *Loop) reflect(ctx context.Context, session *Session) (Action, error) {
 	totof := session.BuildTOTOF(reflectInstruction)
 	overlay := []string{reflectInstruction, totof.Render()}
 	req := l.context.BuildRequestWithTrailingSystemOverlay(session, overlay)
+	applyRequestControlsFromContext(ctx, req)
 	req.Tools = nil
 
 	lastUserSnippet := lastRoleSnippet(req.Messages, "user", 200)
@@ -822,6 +824,21 @@ func (l *Loop) reflect(ctx context.Context, session *Session) (Action, error) {
 
 	session.AddAssistantMessageWithPhase(scrubControlSentinels(resp.Content), nil, "reflect")
 	return ActionFinish, nil
+}
+
+func applyRequestControlsFromContext(ctx context.Context, req *llm.Request) {
+	if req == nil {
+		return
+	}
+	if override := core.ModelOverrideFromCtx(ctx); override != "" && strings.TrimSpace(req.Model) == "" {
+		req.Model = override
+	}
+	if core.NoEscalateFromCtx(ctx) {
+		req.NoEscalate = true
+	}
+	if timeout := core.ModelCallTimeoutFromCtx(ctx); timeout > 0 && req.ModelCallTimeout <= 0 {
+		req.ModelCallTimeout = timeout
+	}
 }
 
 func reflectionOpenIssueStillRequiresExecution(openIssues []string, session *Session) (bool, string) {

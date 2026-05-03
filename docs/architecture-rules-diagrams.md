@@ -895,6 +895,11 @@ This file follows the same C4 conventions used elsewhere in the repo:
   standard API-stage behavior is allowed where the stage contract is identical,
   but emitting `channel=api` for CLI exercise/warm-up is false telemetry and
   makes RCA confuse direct measurement with external API traffic.
+- benchmark model override, no-escalate, and model-call timeout are whole-row
+  controls. They must be applied to every model dispatch in the row, including
+  tool follow-up, reflection, and continuation requests, before request logging
+  and provider dispatch. The benchmark path is measuring the named target, not
+  the first call before the ReAct loop resumes normal routing.
 - benchmark request-shape repair may retry the same measured provider/model
   only when provider evidence proves the rejected part is an optional envelope,
   such as structured tools on a model that does not support tools. This is not

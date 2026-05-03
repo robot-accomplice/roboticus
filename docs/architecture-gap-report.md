@@ -548,6 +548,14 @@ older architecture docs had left too generic:
   auth, quota, invalid-request, timeout, or provider/server failure discovered
   by that call is row-level RCA evidence for the measured boundary, not routing
   state inherited from previous traffic.
+- **Benchmark direct measurement controls survive the whole ReAct loop.** A
+  benchmark turn is not only the first model call. Tool-call follow-up,
+  post-observation reflection, and continuation calls remain part of the same
+  measured row, so the same model override, no-escalate contract, timeout
+  budget, and benchmark channel label must be materialized before each
+  inference dispatch. Otherwise the framework can accidentally measure routing
+  or fallback behavior after the first tool call while claiming it measured a
+  named model.
 - **Direct measurement must not skip the only target for structured-tool
   incompatibility.** If a no-escalate benchmark request attaches structured
   tools to a model that configured/provider metadata marks as not accepting
