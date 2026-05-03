@@ -191,6 +191,9 @@ var modelsListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List model scorecards and routing strategy",
 	RunE: func(cmd *cobra.Command, args []string) error {
+		restoreLogLevel := suppressBenchmarkFrameworkLogs()
+		defer restoreLogLevel()
+
 		cfg, err := cmdutil.LoadConfig()
 		if err != nil {
 			return err

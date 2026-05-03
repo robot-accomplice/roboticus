@@ -518,6 +518,30 @@ func TestModelsExerciseSuppressesLogsBeforeConfigLoad(t *testing.T) {
 	}
 }
 
+func TestModelsListSuppressesLogsBeforeConfigLoad(t *testing.T) {
+	source, err := os.ReadFile("models.go")
+	if err != nil {
+		t.Fatalf("read models.go: %v", err)
+	}
+	src := string(source)
+	cmdIdx := strings.Index(src, "var modelsListCmd = &cobra.Command")
+	if cmdIdx < 0 {
+		t.Fatal("models.go missing modelsListCmd")
+	}
+	cmdSource := src[cmdIdx:]
+	suppressIdx := strings.Index(cmdSource, "restoreLogLevel := suppressBenchmarkFrameworkLogs()")
+	loadIdx := strings.Index(cmdSource, "cfg, err := cmdutil.LoadConfig()")
+	if suppressIdx < 0 {
+		t.Fatal("models list missing scorecard log suppression")
+	}
+	if loadIdx < 0 {
+		t.Fatal("models list missing config load")
+	}
+	if suppressIdx > loadIdx {
+		t.Fatalf("models list log suppression starts after config load: suppress=%d load=%d", suppressIdx, loadIdx)
+	}
+}
+
 func TestFormatExerciseFailureDetail_ProviderTimeoutShowsBudget(t *testing.T) {
 	got := formatExerciseFailureDetail(llm.PromptOutcome{
 		OutcomeClass:    llm.ExerciseOutcomeProviderTimeout,
