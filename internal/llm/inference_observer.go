@@ -42,21 +42,77 @@ func classifyInferenceError(err error) (string, string) {
 	if err == nil {
 		return "", "low"
 	}
-	msg := err.Error()
+	msg := strings.ToLower(err.Error())
 	switch {
-	case strings.Contains(msg, "context deadline exceeded"):
+	case strings.Contains(msg, "context deadline exceeded") ||
+		strings.Contains(msg, "timeout") ||
+		strings.Contains(msg, "client.timeout") ||
+		strings.Contains(msg, "awaiting headers"):
 		return "provider_timeout", "high"
-	case strings.Contains(msg, "model runner has unexpectedly stopped"):
+	case ProviderContractErrorSignature(msg):
+		return "invalid_request", "high"
+	case inferenceCreditExhausted(msg):
+		return "provider_credit_exhausted", "high"
+	case strings.Contains(msg, "no providers available") ||
+		strings.Contains(msg, "no provider available") ||
+		strings.Contains(msg, "no eligible provider") ||
+		strings.Contains(msg, "no eligible model") ||
+		strings.Contains(msg, "circuit breaker open"):
+		return "provider_selection_failure", "high"
+	case strings.Contains(msg, "connection refused") ||
+		strings.Contains(msg, "network is unreachable") ||
+		strings.Contains(msg, "no such host"):
+		return "provider_unreachable", "high"
+	case strings.Contains(msg, "model not found") ||
+		strings.Contains(msg, "model unavailable") ||
+		strings.Contains(msg, "model is unavailable") ||
+		strings.Contains(msg, "not installed"):
+		return "model_unavailable", "high"
+	case strings.Contains(msg, "model runner has unexpectedly stopped") ||
+		strings.Contains(msg, "runner") ||
+		strings.Contains(msg, "process exited") ||
+		strings.Contains(msg, "signal: killed") ||
+		strings.Contains(msg, "out of memory") ||
+		strings.Contains(msg, "oom"):
 		return "model_runner_stopped", "high"
+	case strings.Contains(msg, "500") ||
+		strings.Contains(msg, "502") ||
+		strings.Contains(msg, "503") ||
+		strings.Contains(msg, "504") ||
+		strings.Contains(msg, "internal error") ||
+		strings.Contains(msg, "server error"):
+		return "provider_server_error", "high"
 	default:
 		return "provider_error", "medium"
 	}
+}
+
+func inferenceCreditExhausted(msg string) bool {
+	return strings.Contains(msg, "credit exhausted") ||
+		strings.Contains(msg, "credits exhausted") ||
+		strings.Contains(msg, "insufficient balance") ||
+		strings.Contains(msg, "insufficient_quota") ||
+		strings.Contains(msg, "exceeded_current_quota") ||
+		strings.Contains(msg, "exceeded quota") ||
+		strings.Contains(msg, "current quota") ||
+		strings.Contains(msg, "no tokens left") ||
+		strings.Contains(msg, "account_suspended")
 }
 
 func inferPrimaryDiagnosis(reasonCode string) string {
 	switch reasonCode {
 	case "provider_timeout", "model_runner_stopped":
 		return "local_model_resource_instability"
+	case "invalid_request":
+		return "provider_contract_rejected"
+	case "provider_selection_failure":
+		return "provider_selection_blocked"
+	case "provider_credit_exhausted":
+		return "provider_credit_exhausted"
+	case "provider_unreachable", "model_unavailable":
+		return "provider_or_model_unavailable"
+	case "provider_server_error":
+		return "provider_boundary_error"
 	default:
 		return "inference_path_degraded"
 	}

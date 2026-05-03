@@ -970,6 +970,11 @@ This file follows the same C4 conventions used elsewhere in the repo:
   constraints, but top-level composition/negation/enumeration keywords rejected
   by the target provider must be stripped before request dispatch and classified
   as provider-contract invalid requests if a provider still rejects the schema.
+  The same classification applies to explicit provider bad-request signatures
+  such as `invalid_request_error`, `invalid_function_parameters`,
+  `tools[].function.parameters`, rejected thinking/reasoning replay, invalid
+  templates, and context-window overflow. These are request-contract defects,
+  not provider reachability defects.
 - provider key identity is canonical configuration, not UI folklore. The
   operator-facing key-management API, setup wizard, daemon key resolver, and
   status surfaces must converge on the Rust-compatible `<provider>_api_key`

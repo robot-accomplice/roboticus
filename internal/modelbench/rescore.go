@@ -193,14 +193,7 @@ func classifyLegacyExerciseError(errorMsg string) string {
 		strings.Contains(msg, "no eligible model") ||
 		strings.Contains(msg, "circuit breaker open"):
 		return string(llm.ExerciseOutcomeProviderSelection)
-	case strings.Contains(msg, "400") ||
-		strings.Contains(msg, "422") ||
-		strings.Contains(msg, "bad request") ||
-		strings.Contains(msg, "invalid request") ||
-		strings.Contains(msg, "invalid template") ||
-		strings.Contains(msg, "invalid schema") ||
-		strings.Contains(msg, "context length") ||
-		strings.Contains(msg, "too many tokens"):
+	case llm.ProviderContractErrorSignature(msg):
 		return string(llm.ExerciseOutcomeInvalidRequest)
 	case strings.Contains(msg, "runner") ||
 		strings.Contains(msg, "process exited") ||

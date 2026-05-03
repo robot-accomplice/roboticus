@@ -626,6 +626,11 @@ older architecture docs had left too generic:
   incorrectly for that provider profile. Benchmarks and live RCA must classify
   those as invalid request/provider-contract failures, preserve the provider
   body, and avoid relabeling them as provider unreachable or model efficacy.
+  Contract signatures include nested OpenRouter/OpenAI
+  `invalid_function_parameters` tool-schema errors, DeepSeek
+  `reasoning_content` replay errors, context-window overflows, invalid
+  templates, and any provider body that explicitly identifies a bad request or
+  invalid request.
 - **Provider key references must match the operator key-management seam.** Rust
   stores dashboard/API provider secrets under `<provider>_api_key`; older Go
   code stored them under `provider_key:<name>`. The Go path must converge on

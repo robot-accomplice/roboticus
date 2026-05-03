@@ -530,16 +530,7 @@ func classifyExerciseFailure(err error, latencyMs int64, promptTimeout time.Dura
 		strings.Contains(msg, "circuit breaker open") {
 		return ExerciseOutcomeProviderSelection
 	}
-	if strings.Contains(msg, "400") ||
-		strings.Contains(msg, "422") ||
-		strings.Contains(msg, "bad request") ||
-		strings.Contains(msg, "invalid request") ||
-		strings.Contains(msg, "invalid_request") ||
-		strings.Contains(msg, "invalid template") ||
-		strings.Contains(msg, "template") ||
-		strings.Contains(msg, "schema") ||
-		strings.Contains(msg, "context length") ||
-		strings.Contains(msg, "too many tokens") {
+	if ProviderContractErrorSignature(msg) {
 		return ExerciseOutcomeInvalidRequest
 	}
 	if providerUnreachable(startState) || providerUnreachable(endState) ||
@@ -569,6 +560,41 @@ func classifyExerciseFailure(err error, latencyMs int64, promptTimeout time.Dura
 		return ExerciseOutcomeProviderServerError
 	}
 	return ExerciseOutcomeTransportError
+}
+
+// ProviderContractErrorSignature reports provider-boundary request-shape
+// failures. These are Roboticus/provider-profile contract defects, not
+// availability or model-quality evidence.
+func ProviderContractErrorSignature(errorText string) bool {
+	msg := strings.ToLower(strings.TrimSpace(errorText))
+	if msg == "" {
+		return false
+	}
+	if strings.Contains(msg, "400") ||
+		strings.Contains(msg, "422") ||
+		strings.Contains(msg, "bad request") ||
+		strings.Contains(msg, "invalid request") ||
+		strings.Contains(msg, "invalid_request") ||
+		strings.Contains(msg, "invalid_function_parameters") ||
+		strings.Contains(msg, "invalid function parameters") ||
+		strings.Contains(msg, "invalid template") ||
+		strings.Contains(msg, "template:") ||
+		strings.Contains(msg, "invalid schema") ||
+		strings.Contains(msg, "schema must have type") ||
+		strings.Contains(msg, "tool schema") ||
+		strings.Contains(msg, "function.parameters") ||
+		strings.Contains(msg, "tools[") ||
+		strings.Contains(msg, "reasoning_content") ||
+		strings.Contains(msg, "thinking mode must be passed back") ||
+		strings.Contains(msg, "context length") ||
+		strings.Contains(msg, "context window") ||
+		strings.Contains(msg, "too many tokens") ||
+		strings.Contains(msg, "maximum context") {
+		return true
+	}
+	return strings.Contains(msg, "oneof") ||
+		strings.Contains(msg, "anyof") ||
+		strings.Contains(msg, "allof")
 }
 
 func exerciseOutcomeCountsAsEfficacyEvidence(class ExerciseOutcomeClass) bool {
