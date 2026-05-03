@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -124,6 +125,22 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 		result = guardRun.Content
 		turns = guardRun.Turns
 		guardRetried = guardRun.GuardRetried
+		if projected, ok := projectCountOnlyResultFromToolEvidence(result, p.buildGuardContext(session)); ok {
+			result = projected
+			guardRun.Content = projected
+			if activeGuards != nil {
+				finalGuardResult = activeGuards.ApplyFullWithContext(result, p.buildGuardContext(session))
+				guardRun.FinalGuardResult = finalGuardResult
+			}
+			if dr != nil {
+				dr.RecordEvent("response_projected_from_tool_evidence", "ok",
+					"strict output contract satisfied from tool evidence",
+					"The model returned a non-conforming count answer after current-turn inspection. The runtime emitted the bare aggregate from typed tool evidence instead of leaking raw tool output.",
+					map[string]any{"content": result},
+				)
+				p.storeTurnDiagnostics(ctx, dr)
+			}
+		}
 		if guardRetried && finalGuardResult.RetryRequested && guardExhaustionMustFailClosed(finalGuardResult.Violations) {
 			return nil, core.WrapError(core.ErrLLM, "inference failed",
 				fmt.Errorf("%w: after bounded retries, last reason: %s", core.ErrGuardExhausted, finalGuardResult.RetryReason))
@@ -1098,4 +1115,21 @@ func synthesizePipelineResultFromToolObservations(session *Session) string {
 		sb.WriteString(result)
 	}
 	return sb.String()
+}
+
+func projectCountOnlyResultFromToolEvidence(content string, ctx *GuardContext) (string, bool) {
+	if ctx == nil || !countOnlyContractRe.MatchString(ctx.UserPrompt) || isFutureScopedOutputContract(ctx.UserPrompt) {
+		return content, false
+	}
+	if bareDigitsRe.MatchString(strings.TrimSpace(content)) {
+		return content, false
+	}
+	for i := len(ctx.ToolResults) - 1; i >= 0; i-- {
+		tr := ctx.ToolResults[i]
+		if toolResultSignalsFailure(tr) || tr.Inspection == nil {
+			continue
+		}
+		return strconv.Itoa(tr.Inspection.Count), true
+	}
+	return content, false
 }

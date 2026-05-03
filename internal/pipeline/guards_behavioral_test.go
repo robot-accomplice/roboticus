@@ -325,6 +325,25 @@ func TestTaskDeferralGuard_GenericToolUseRejectsFutureTenseFinalizationAfterActi
 	}
 }
 
+func TestTaskDeferralGuard_GenericToolUseRejectsConfirmToProceedAfterAction(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{
+		UserPrompt:        "Tell me about the tools you can use, pick one at random, and use it.",
+		SelectedToolNames: []string{"get_runtime_context", "glob_files"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "get_runtime_context", Output: "{}"},
+			{ToolName: "glob_files", Output: "notes/a.txt\nnotes/b.txt"},
+		},
+	}
+	result := g.CheckWithContext("I used glob_files and found notes/a.txt and notes/b.txt. To finalize the task properly, I must now select another tool. Please confirm if you want to proceed.", ctx)
+	if result.Passed {
+		t.Fatal("generic tool-use prompt should reject confirmation tails after successful non-inventory tool execution")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry for post-action confirmation tail, got %#v", result)
+	}
+}
+
 func TestTaskDeferralGuard_GenericToolUseRejectsOpenEndedTailAfterToolError(t *testing.T) {
 	g := &TaskDeferralGuard{}
 	ctx := &GuardContext{

@@ -319,6 +319,13 @@ This file follows the same C4 conventions used elsewhere in the repo:
   post-inference guard seam validates that shape from the normalized prompt
   contract. It may retry with scoped corrective guidance or surface structured
   failure evidence, but it must not synthesize a fixed operator-facing answer.
+- strict aggregate output-shape contracts may be satisfied by deterministic
+  projection from typed tool evidence. For example, if a count-only filesystem
+  prompt has a successful `glob_files`/inspection proof with a result count,
+  the runtime may emit that bare count instead of letting raw file listings or
+  explanatory prose violate the requested shape. This is evidence projection,
+  not canned prose: the value must come from current-turn tool metadata or
+  enumerable observed output.
 - action-bearing requests require capability-matched evidence. Generic ReAct
   activity, runtime-context lookup, memory recall, and skill inventory calls do
   not prove that filesystem, cron, browser, skill, or other requested actions

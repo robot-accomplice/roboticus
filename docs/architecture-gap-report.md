@@ -338,6 +338,13 @@ older architecture docs had left too generic:
   Enforcement must not rewrite the answer into canned text; it either accepts
   the model output, retries with the violated shape contract, or reports a
   structured guard failure.
+- **Evidence-derived aggregates are allowed when the output contract is
+  stricter than the model's prose.** If the current turn has typed inspection
+  evidence for an aggregate the operator explicitly requested, such as a
+  count-only filesystem prompt backed by `glob_files` metadata, the runtime may
+  project the bare aggregate from that evidence. This seam must never invent
+  explanatory prose or unstated facts; it only emits the derived value that can
+  be traced to current-turn tool output.
 - **Action-bearing prompts require action-specific evidence.** A ReAct loop,
   runtime-context lookup, memory recall, skill discovery call, or other generic
   introspection step proves that the framework was active, not that the

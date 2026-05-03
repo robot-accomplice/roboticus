@@ -243,6 +243,16 @@ func (e *emptyAfterToolProgressExecutor) RunLoop(_ context.Context, session *Ses
 	return "", 1, nil
 }
 
+type countOnlyRawListingExecutor struct{}
+
+func (e *countOnlyRawListingExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
+	proof := agenttools.NewInspectionProof("file_glob", "glob_files", ".", 3).WithPattern("**/*.md")
+	raw := "README.md\ndocs/architecture-gap-report.md\ndocs/regression-test-matrix.md"
+	session.AddToolResultWithMetadata("call-1", "glob_files", raw, proof.Metadata(), false)
+	session.AddAssistantMessage(raw, nil)
+	return raw, 1, nil
+}
+
 // stubRetriever is a minimal MemoryRetriever for pipeline tests.
 type stubRetriever struct {
 	result string
@@ -875,6 +885,43 @@ func TestPipeline_Run_SuppressedVerifierRetryDoesNotStoreBlankAfterToolProgress(
 	}
 	if synthesized != 1 {
 		t.Fatalf("response_synthesized_from_observation events = %d, want 1", synthesized)
+	}
+}
+
+func TestPipeline_Run_CountOnlyOutputProjectsInspectionCount(t *testing.T) {
+	store := testutil.TempStore(t)
+	pipe := New(PipelineDeps{
+		Store:    store,
+		Executor: &countOnlyRawListingExecutor{},
+		Guards:   DefaultGuardChain(),
+	})
+
+	cfg := PresetAPI()
+	cfg.DecompositionGate = false
+	cfg.DelegatedExecution = false
+	cfg.PostTurnIngest = false
+	cfg.NicknameRefinement = false
+	cfg.TaskOperatingState = "test"
+
+	outcome, err := pipe.Run(context.Background(), cfg, Input{
+		Content: "Count markdown files recursively in the workspace and return only the number.",
+		AgentID: "test-agent",
+	})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if outcome.Content != "3" {
+		t.Fatalf("outcome content = %q, want bare projected count", outcome.Content)
+	}
+
+	var stored string
+	if err := store.QueryRowContext(context.Background(),
+		`SELECT content FROM session_messages WHERE session_id = ? AND role = 'assistant' ORDER BY created_at DESC LIMIT 1`, outcome.SessionID,
+	).Scan(&stored); err != nil {
+		t.Fatalf("query stored assistant message: %v", err)
+	}
+	if stored != "3" {
+		t.Fatalf("stored assistant message = %q, want projected count", stored)
 	}
 }
 
