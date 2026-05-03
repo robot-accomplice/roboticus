@@ -156,6 +156,19 @@ var mechanicCmd = &cobra.Command{
 				printMechanicSection("Database hygiene")
 			}
 
+			derivedStructureReport, derivedStructureErr := store.RepairDerivedStructures(ctx, true)
+			if derivedStructureErr != nil {
+				report["derived_structure_integrity"] = map[string]any{"status": "failed", "detail": derivedStructureErr.Error()}
+				if !jsonOut {
+					printMechanicAction(mechanicRepairAction{Name: "derived_structure_integrity", Status: "failed", Detail: derivedStructureErr.Error()})
+				}
+			} else {
+				report["derived_structure_integrity"] = derivedStructureReport
+				if !jsonOut {
+					printMechanicAction(mechanicRepairAction{Name: "derived_structure_integrity", Status: derivedStructureReport.Status, Detail: derivedStructureReport.Detail})
+				}
+			}
+
 			orphaned, orphanErr := repairOrphanReactTraces(ctx, store)
 			if orphanErr != nil {
 				report["orphan_react_traces"] = map[string]any{"status": "failed", "detail": orphanErr.Error()}

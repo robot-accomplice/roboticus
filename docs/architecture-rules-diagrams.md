@@ -800,6 +800,11 @@ This file follows the same C4 conventions used elsewhere in the repo:
   rebuild the affected derived structures from authoritative state, and retry
   the interrupted operation once. If corruption reaches authoritative tables,
   the store must fail loudly instead of silently degrading trust
+- `mechanic --repair` must invoke that same database-owned derived repair path
+  explicitly. Startup repair remains the automatic safety net for malformed
+  open/write failures, but the operator repair command is not allowed to stop at
+  superficial integrity checks when the database layer can safely classify and
+  rebuild non-authoritative derived structures.
 - direct execution turns are not allowed to drift into a successful read-only
   research loop. After a small amount of legitimate exploration, repeated
   successful runtime-context, workspace, capability, task-inspection, or

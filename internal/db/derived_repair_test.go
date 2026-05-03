@@ -107,6 +107,80 @@ func TestRebuildDerivedStructures_RecreatesTracesAndBackfillsFTS(t *testing.T) {
 	}
 }
 
+func TestRepairDerivedStructures_ReportsHealthyQuickCheck(t *testing.T) {
+	store := tempDerivedRepairStore(t)
+	ctx := context.Background()
+
+	report, err := store.RepairDerivedStructures(ctx, true)
+	if err != nil {
+		t.Fatalf("RepairDerivedStructures: %v", err)
+	}
+	if report.Status != "healthy" {
+		t.Fatalf("status = %q, want healthy; report=%#v", report.Status, report)
+	}
+	if !strings.Contains(report.Detail, "quick_check ok") {
+		t.Fatalf("detail = %q, want quick_check evidence", report.Detail)
+	}
+}
+
+func TestRepairDerivedStructures_ReportsManualActionForAuthoritativeCorruption(t *testing.T) {
+	store := tempDerivedRepairStore(t)
+	ctx := context.Background()
+
+	report, err := store.repairDerivedStructuresFromAssessment(ctx, derivedRepairAssessment{
+		ReportLines: []string{"Tree 17 page 88: btreeInitPage() returns error code 11"},
+		Objects:     []string{"sessions"},
+		Repairable:  false,
+	}, true)
+	if err != nil {
+		t.Fatalf("repairDerivedStructuresFromAssessment: %v", err)
+	}
+	if report.Status != "needs_manual_action" {
+		t.Fatalf("status = %q, want needs_manual_action; report=%#v", report.Status, report)
+	}
+	if !strings.Contains(report.Detail, "sessions") {
+		t.Fatalf("detail = %q, want authoritative object evidence", report.Detail)
+	}
+}
+
+func TestRepairDerivedStructures_RebuildsRepairableDerivedDamage(t *testing.T) {
+	store := tempDerivedRepairStore(t)
+	ctx := context.Background()
+
+	mustExecDB(t, store, `INSERT INTO episodic_memory (id, classification, content) VALUES ('ep-repair', 'observation', 'repairable memory content')`)
+	mustExecDB(t, store, `INSERT INTO pipeline_traces (id, turn_id, session_id, channel, total_ms, stages_json) VALUES ('pt-repair', 'turn1', 'sess1', 'api', 10, '[]')`)
+	mustExecDB(t, store, `INSERT INTO exercise_results (id, run_id, model, intent_class, complexity, prompt) VALUES ('ex-repair', 'run1', 'model1', 'execution', 'c0', 'prompt')`)
+
+	report, err := store.repairDerivedStructuresFromAssessment(ctx, derivedRepairAssessment{
+		ReportLines: []string{
+			"Tree 101 page 27407: btreeInitPage() returns error code 11",
+			"Tree 57 page 27408: btreeInitPage() returns error code 11",
+		},
+		Objects:    []string{"exercise_results", "pipeline_traces"},
+		Repairable: true,
+	}, true)
+	if err != nil {
+		t.Fatalf("repairDerivedStructuresFromAssessment: %v", err)
+	}
+	if report.Status != "repaired" {
+		t.Fatalf("status = %q, want repaired; report=%#v", report.Status, report)
+	}
+	var traceCount int
+	if err := store.QueryRowContext(ctx, `SELECT COUNT(*) FROM pipeline_traces`).Scan(&traceCount); err != nil {
+		t.Fatalf("count pipeline_traces: %v", err)
+	}
+	if traceCount != 0 {
+		t.Fatalf("pipeline_traces rows = %d, want rebuilt empty derived table", traceCount)
+	}
+	var ftsCount int
+	if err := store.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_fts WHERE memory_fts MATCH 'repairable'`).Scan(&ftsCount); err != nil {
+		t.Fatalf("query rebuilt memory_fts: %v", err)
+	}
+	if ftsCount == 0 {
+		t.Fatal("expected rebuilt memory_fts to include authoritative memory")
+	}
+}
+
 func TestEnsureMemoryFTSBackfilled_RebuildsEmptyFTSFromAuthoritativeMemory(t *testing.T) {
 	store := tempDerivedRepairStore(t)
 	ctx := context.Background()

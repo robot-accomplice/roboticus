@@ -68,6 +68,11 @@ Required cleanup scope:
 - clean orphan ReAct trace rows and expose stale dead-letter state
 - remove stale or orphaned derived memory index/FTS rows after source memories
   are quarantined, pruned, promoted, or otherwise made non-active
+- explicitly assess rebuildable derived SQLite structures with the database-owned
+  corruption repair seam; if corruption is confined to observability,
+  diagnostics, exercise artifacts, or memory FTS internals, `mechanic --repair`
+  must back up the damaged database files, rebuild those derived structures from
+  authoritative state, and report the mutation
 - keep all repair steps idempotent so a second run reports skipped/unchanged
   instead of performing another mutation
 
@@ -143,6 +148,9 @@ Before calling install/upgrade healthy, verify:
 11. known observability schema drift is repaired in place rather than producing persistent 500s
 12. recovered `turn_diagnostics` tables are upgraded in place with
     `replay_suppression_count` before RCA writes resume
+13. rebuildable derived SQLite corruption is either repaired through the shared
+    DB repair seam or reported as unsafe/manual action when authoritative tables
+    are implicated
 
 ## Follow-On Procedure Audit Work
 

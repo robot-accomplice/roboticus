@@ -37,6 +37,13 @@ type derivedRepairAssessment struct {
 	Repairable  bool
 }
 
+type DerivedStructureRepairReport struct {
+	Status     string   `json:"status"`
+	Detail     string   `json:"detail"`
+	Objects    []string `json:"objects,omitempty"`
+	QuickCheck []string `json:"quick_check,omitempty"`
+}
+
 func isMalformedDatabaseError(err error) bool {
 	return err != nil && strings.Contains(strings.ToLower(err.Error()), "database disk image is malformed")
 }
@@ -81,6 +88,53 @@ func (s *Store) assessDerivedCorruption(ctx context.Context) (derivedRepairAsses
 		return derivedRepairAssessment{}, err
 	}
 	return s.assessQuickCheckReport(lines, rootpages)
+}
+
+func (s *Store) RepairDerivedStructures(ctx context.Context, repair bool) (DerivedStructureRepairReport, error) {
+	assessment, err := s.assessDerivedCorruption(ctx)
+	if err != nil {
+		return DerivedStructureRepairReport{}, err
+	}
+	return s.repairDerivedStructuresFromAssessment(ctx, assessment, repair)
+}
+
+func (s *Store) repairDerivedStructuresFromAssessment(
+	ctx context.Context,
+	assessment derivedRepairAssessment,
+	repair bool,
+) (DerivedStructureRepairReport, error) {
+	report := DerivedStructureRepairReport{
+		Objects:    append([]string(nil), assessment.Objects...),
+		QuickCheck: append([]string(nil), assessment.ReportLines...),
+	}
+	if len(assessment.ReportLines) == 1 && strings.EqualFold(strings.TrimSpace(assessment.ReportLines[0]), "ok") {
+		report.Status = "healthy"
+		report.Detail = "database quick_check ok"
+		return report, nil
+	}
+	if !assessment.Repairable {
+		report.Status = "needs_manual_action"
+		if len(assessment.Objects) == 0 {
+			report.Detail = "quick_check failed but affected objects could not be mapped to repairable derived structures"
+		} else {
+			report.Detail = "quick_check failure involves authoritative or unknown structures: " + strings.Join(assessment.Objects, ", ")
+		}
+		return report, nil
+	}
+	if !repair {
+		report.Status = "needs_manual_action"
+		report.Detail = "derived structures are repairable; rerun with repair enabled to back up and rebuild: " + strings.Join(assessment.Objects, ", ")
+		return report, nil
+	}
+	if err := s.backupDamagedDatabaseFiles(); err != nil {
+		return report, err
+	}
+	if err := s.rebuildDerivedStructures(ctx); err != nil {
+		return report, err
+	}
+	report.Status = "repaired"
+	report.Detail = "rebuilt repairable derived structures: " + strings.Join(assessment.Objects, ", ")
+	return report, nil
 }
 
 func (s *Store) assessQuickCheckReport(lines []string, rootpages map[int]string) (derivedRepairAssessment, error) {

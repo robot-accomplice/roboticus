@@ -798,6 +798,12 @@ older architecture docs had left too generic:
   original operation. If corruption extends beyond rebuildable derived
   structures, boot or write paths must fail loudly instead of pretending the
   store is trustworthy.
+- **Mechanic repair must call the same derived-storage seam.** Open-time
+  malformed-database repair is not sufficient operator hygiene by itself.
+  `roboticus mechanic --repair` must explicitly ask the store to classify
+  `quick_check` evidence, rebuild only non-authoritative derived structures when
+  safe, and report `healthy`, `repaired`, `needs_manual_action`, or `failed`
+  rather than forcing operators to wait for a future runtime failure.
 - **Benchmark exercise rows are diagnostic artifacts, not authoritative
   operator state.** If `exercise_results` is corrupted or absent after a
   database salvage operation, startup compatibility repair may recreate the
@@ -2176,6 +2182,8 @@ The command's job is to return the local install to a coherent runnable state
 where that can be proven safely. When it cannot safely act, it must report
 `needs_manual_action` with the blocked primitive and concrete evidence; it must
 not merely observe the defect and leave the operator to infer what happened.
+Database-derived corruption is included in that contract: the DB layer owns the
+repair decision, and mechanic owns invoking it and displaying the evidence.
 For authority-sensitive corrective actions that are safe but not silent, the
 text-mode mechanic may prompt with the exact proposed action and a default-no
 `[y/N]` confirmation. JSON mode and non-interactive stdin must never prompt;
