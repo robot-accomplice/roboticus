@@ -469,13 +469,13 @@ func (e *continuitySoakExecutor) RunLoop(_ context.Context, session *Session) (s
 	latest := strings.ToLower(latestTurnExecutionContent(session))
 	switch {
 	case isExplicitPleaseDoContinuation(latest) && strings.Contains(joinSessionMessages(session), "Metacritic"):
-		expectTurnExecutionContains("previous assistant reply", "page html")(e.t, session)
+		expectTurnExecutionContains("prior assistant excerpt", "page html")(e.t, session)
 	case isExplicitPleaseDoContinuation(latest) && strings.Contains(joinSessionMessages(session), "architecture documents"):
-		expectTurnExecutionContains("PENDING ACTION CONFIRMED", "architecture documents")(e.t, session)
+		expectTurnExecutionContains("Current-turn continuation context", "architecture documents")(e.t, session)
 	case isExplicitGoAheadContinuation(latest) && strings.Contains(joinSessionMessages(session), "docs/architecture"):
-		expectTurnExecutionContains("PENDING ACTION CONFIRMED", "docs/architecture")(e.t, session)
+		expectTurnExecutionContains("Current-turn continuation context", "docs/architecture")(e.t, session)
 	case isStateContinuationEnvelope(latest) && strings.Contains(latest, "score elements"):
-		expectTurnExecutionContains("previous assistant reply", "score elements")(e.t, session)
+		expectTurnExecutionContains("prior assistant excerpt", "score elements")(e.t, session)
 	case strings.Contains(latest, "use the evidence from the repo inspection"):
 		expectSessionContains("/Users/jmachen/code/roboticus", "architecture documents", "docs/architecture")(e.t, session)
 	case strings.Contains(latest, "you said you were doing this"):
@@ -688,7 +688,7 @@ func assertNoFrameworkContinuationScaffold(t *testing.T, transcript string) {
 	t.Helper()
 	lower := strings.ToLower(transcript)
 	for _, marker := range []string{
-		"pending action confirmed",
+		"current-turn continuation context",
 		"user follow-up is a pending-action continuation",
 		"previous assistant reply excerpt",
 	} {
@@ -775,18 +775,21 @@ func containsFalseAccessOrCapabilityDenial(content string) bool {
 
 func isExplicitPleaseDoContinuation(latest string) bool {
 	return strings.Contains(latest, "user confirmation: please do") ||
+		strings.Contains(latest, "operator follow-up: please do") ||
 		strings.Contains(latest, "user request:\nplease do")
 }
 
 func isExplicitGoAheadContinuation(latest string) bool {
 	return strings.Contains(latest, "user confirmation: go ahead") ||
+		strings.Contains(latest, "operator follow-up: go ahead") ||
 		strings.Contains(latest, "user request:\ngo ahead")
 }
 
 func isStateContinuationEnvelope(latest string) bool {
-	return strings.Contains(latest, "previous assistant reply excerpt") &&
+	return (strings.Contains(latest, "previous assistant reply excerpt") ||
+		strings.Contains(latest, "prior assistant excerpt")) &&
 		(strings.Contains(latest, "user follow-up is a pending-action continuation") ||
-			strings.Contains(latest, "pending action confirmed"))
+			strings.Contains(latest, "current-turn continuation context"))
 }
 
 // TestBehaviorSoak_GuardChainDetectsViolations verifies that the guard chain

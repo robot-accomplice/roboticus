@@ -1533,7 +1533,7 @@ func TestWebSearchTool_EmptyQuery(t *testing.T) {
 
 func TestWebSearchTool_DefaultURL(t *testing.T) {
 	tool := NewWebSearchTool("", "")
-	if tool.searchURL != "http://localhost:8888/search" {
+	if tool.searchURL != defaultWebSearchURL {
 		t.Errorf("default URL = %q", tool.searchURL)
 	}
 }
@@ -1801,6 +1801,32 @@ func TestWebSearchTool_NonJSONResponse(t *testing.T) {
 	// Non-JSON gets returned raw after failed unmarshal
 	if !strings.Contains(result.Output, "plain text response") {
 		t.Errorf("output = %q", result.Output)
+	}
+}
+
+func TestWebSearchTool_HTMLResponseParsesSearchResults(t *testing.T) {
+	htmlBody := `<html><body>
+		<a rel="nofollow" class="result__a" href="/l/?uddg=https%3A%2F%2Fexample.com%2Falpha">Alpha <b>Result</b></a>
+		<a rel="nofollow" class="result__a" href="https://example.org/beta">Beta Result</a>
+	</body></html>`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("q") != "alpha" {
+			t.Errorf("query = %q", r.URL.Query().Get("q"))
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(htmlBody))
+	}))
+	defer srv.Close()
+
+	tool := NewWebSearchTool(srv.URL+"/html/", "")
+	result, err := tool.Execute(context.Background(), `{"query":"alpha","num_results":2}`, &Context{})
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	for _, want := range []string{"Alpha Result", "https://example.com/alpha", "Beta Result", "https://example.org/beta"} {
+		if !strings.Contains(result.Output, want) {
+			t.Fatalf("HTML search output missing %q: %q", want, result.Output)
+		}
 	}
 }
 

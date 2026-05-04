@@ -2056,10 +2056,12 @@ tools that operators believed were available were unreachable, and several
 concentric admission gates silently stripped tools the operator pinned via
 `AlwaysInclude`:
 
-1. **Unregistered built-ins.** `WebSearchTool` and `HTTPFetchTool` were fully
-   implemented in `internal/agent/tools/web.go` (with SSRF defenses and tests)
-   but never registered in `internal/daemon/daemon.go`. Operators saw no
-   `web_search` or `http_fetch` tool at runtime regardless of profile.
+1. **Unregistered / non-core web discovery.** `WebSearchTool` and
+   `HTTPFetchTool` were fully implemented in `internal/agent/tools/web.go`
+   (with SSRF defenses and tests), but the runtime did not provide a reliable
+   default search path. Operators saw no dependable public-web discovery
+   capability unless they had separately configured an external search service,
+   ghola, or Playwright MCP.
 2. **Dead approval surface.** `agent.ExecutionRegistry` and a duplicate
    `agent.ApprovalManager` (in `internal/agent/capabilities.go`) defined a
    policy-aware unified-dispatch path that was never instantiated. The real
@@ -2124,8 +2126,12 @@ reachable on the turn surface.
    `obsidian_write`. Pinning a name that is not registered remains a silent
    no-op by design (Obsidian-disabled deployments simply never expose the
    tool).
-5. Add a `core.WebToolsConfig` section and register `WebSearchTool` and
-   `HTTPFetchTool` in `daemon.go` when web tools are enabled.
+5. Add a `core.WebToolsConfig` section and register web tools in `daemon.go`
+   from one canonical config seam. `web_search` is now the default core
+   public-web discovery surface, backed by a configurable endpoint and a
+   built-in no-key search fallback. Raw URL fetch (`http_fetch`), ghola, and
+   browser automation remain separate opt-in / externally registered
+   capabilities because they execute broader network or browser actions.
 6. Wire `policy.ApprovalManager.ClassifyTool` into the agent loop dispatch
    site. Blocked tools fail closed with a structured rejection result before
    policy-engine evaluation. Gated tools currently log and execute with a
@@ -2136,7 +2142,14 @@ reachable on the turn surface.
    The single approval surface is `policy.ApprovalManager`; the single tool
    dispatch is `Loop.act` calling `ToolRegistry.Get(...).Execute(...)`.
 
-8. Startup DB compatibility repair owns task-event schema drift. Older stores
+8. Internal continuation overlays are non-renderable framework context. They
+   may tell the model how to resolve a shorthand confirmation against prior
+   action state, but guard retry and finalization must reject outputs that echo
+   overlay labels such as `PENDING ACTION CONFIRMED`, `Background task`,
+   `Previous assistant reply excerpt`, or `User confirmation`. Those labels are
+   execution hints, not operator-facing prose.
+
+9. Startup DB compatibility repair owns task-event schema drift. Older stores
    that created `task_events` with a narrow `event_type IN (...)` CHECK
    constraint must be rebuilt without that stale constraint during `Open()`,
    preserving rows and current runtime event names instead of forcing runtime

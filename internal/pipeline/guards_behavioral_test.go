@@ -545,6 +545,20 @@ func TestInternalJargonGuard_Clean(t *testing.T) {
 	}
 }
 
+func TestInternalProtocolGuard_RejectsContinuationScaffoldLeak(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	result := g.Check(`PENDING ACTION CONFIRMED
+Background task: write a dossier
+Previous assistant reply excerpt: I will do it
+User confirmation: please move forward`)
+	if result.Passed || !result.Retry {
+		t.Fatalf("expected retry for continuation scaffold leak, got %#v", result)
+	}
+	if !strings.Contains(result.Reason, "continuation scaffold") {
+		t.Fatalf("reason = %q", result.Reason)
+	}
+}
+
 func TestDeclaredActionGuard_UnresolvedAction(t *testing.T) {
 	g := &DeclaredActionGuard{}
 	ctx := &GuardContext{UserPrompt: "I attack the goblin with my sword"}

@@ -136,11 +136,11 @@ func TestContextualizeShortFollowup_PendingActionConfirmation(t *testing.T) {
 		t.Fatal("pending action confirmation should not be treated as correction")
 	}
 	for _, want := range []string{
-		"PENDING ACTION CONFIRMED",
-		"Instruction: execute the confirmed next action now",
-		"Background task",
+		"Current-turn continuation context",
+		"Execution instruction: execute the resolved pending action now",
+		"Original user task",
 		"Use the ghola tool",
-		"Confirmed next action",
+		"Resolved pending action",
 		"retrieved HTML content",
 		"extracting the relevant game scores",
 	} {
@@ -166,12 +166,12 @@ Next Steps:
 		t.Fatal("structured next-step continuation should not be treated as correction")
 	}
 	for _, want := range []string{
-		"PENDING ACTION CONFIRMED",
-		"Instruction: execute the confirmed next action now",
-		"Background task",
+		"Current-turn continuation context",
+		"Execution instruction: execute the resolved pending action now",
+		"Original user task",
 		"Review ARCHITECTURE.md",
 		"Compare those rules directly with the code",
-		"User confirmation: Great, execute the next steps identified in your last message.",
+		"Operator follow-up: Great, execute the next steps identified in your last message.",
 	} {
 		if !strings.Contains(expanded, want) {
 			t.Fatalf("expanded structured continuation missing %q: %q", want, expanded)
@@ -190,10 +190,10 @@ func TestContextualizeShortFollowup_StateBasedContinuationWithoutMagicPhrase(t *
 		t.Fatal("state-based continuation should not be treated as correction")
 	}
 	for _, want := range []string{
-		"PENDING ACTION CONFIRMED",
+		"Current-turn continuation context",
 		"targeted parsing",
 		"observed page",
-		"User confirmation: Fine.",
+		"Operator follow-up: Fine.",
 	} {
 		if !strings.Contains(expanded, want) {
 			t.Fatalf("expanded state continuation missing %q: %q", want, expanded)
@@ -219,10 +219,10 @@ If you'd like me to proceed with reviewing the architecture documentation in det
 		t.Fatal("typo/non-English low-information confirmation should not be treated as correction")
 	}
 	for _, want := range []string{
-		"PENDING ACTION CONFIRMED",
+		"Current-turn continuation context",
 		"Read ARCHITECTURE.md",
 		"Review the implementation under cmd/ and internal/",
-		"User confirmation: confirme",
+		"Operator follow-up: confirme",
 	} {
 		if !strings.Contains(expanded, want) {
 			t.Fatalf("expanded state continuation missing %q: %q", want, expanded)

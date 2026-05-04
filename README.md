@@ -409,8 +409,12 @@ per_payment_cap = 1.0
 workspace_only = true
 deny_on_empty_allowlist = true
 
-# Optional: external network tools (off by default). Install ghola separately; same authority policy as http_fetch (RiskCaution).
+# Public web discovery is a core read-only capability. Override the endpoint if
+# you run SearXNG or another compatible search gateway. Raw URL fetching and
+# ghola stay opt-in because they expose broader external network behavior.
 [web_tools]
+web_search_enabled = true
+# web_search_url = "https://html.duckduckgo.com/html/"
 http_fetch_enabled = false
 ghola_enabled = false
 # ghola_path = "/usr/local/bin/ghola"

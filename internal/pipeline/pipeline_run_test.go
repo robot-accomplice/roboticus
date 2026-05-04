@@ -1224,7 +1224,7 @@ func TestPipeline_ShortFollowupExpansionDoesNotRewriteStoredUserMessage(t *testi
 	if exec.users[1] != "Please do" {
 		t.Fatalf("durable session user message = %q, want original follow-up", exec.users[1])
 	}
-	if len(exec.notes) < 2 || !strings.Contains(strings.ToLower(exec.notes[1]), "pending action confirmed") {
+	if len(exec.notes) < 2 || !strings.Contains(strings.ToLower(exec.notes[1]), "current-turn continuation context") {
 		t.Fatalf("execution note did not receive resolved continuation context: %#v", exec.notes)
 	}
 
@@ -1256,12 +1256,45 @@ func TestPipeline_ShortFollowupExpansionDoesNotRewriteStoredUserMessage(t *testi
 	}
 	joined := strings.ToLower(strings.Join(stored, "\n"))
 	for _, marker := range []string{
-		"pending action confirmed",
+		"current-turn continuation context",
 		"user follow-up is a pending-action continuation",
 		"previous assistant reply excerpt",
 	} {
 		if strings.Contains(joined, marker) {
 			t.Fatalf("stored user transcript contains framework scaffold %q: %#v", marker, stored)
+		}
+	}
+}
+
+func TestPipeline_FrameworkContinuationScaffoldCannotBecomeFinalOutput(t *testing.T) {
+	store := testutil.TempStore(t)
+	exec := &sequencedExecutor{responses: []string{
+		"PENDING ACTION CONFIRMED\nBackground task: write a dossier\nPrevious assistant reply excerpt: I will do it\nUser confirmation: please move forward\n\nRETRY\nI will now search locally.",
+		"I used the selected tools and found a concrete blocker: public search is unavailable in this test harness.",
+	}}
+	pipe := New(PipelineDeps{Store: store, Executor: exec})
+	cfg := PresetAPI()
+
+	out, err := pipe.Run(context.Background(), cfg, Input{
+		Content:   "please move forward",
+		AgentID:   "duncan",
+		AgentName: "Duncan",
+	})
+	if err != nil {
+		t.Fatalf("pipeline run failed: %v", err)
+	}
+	if exec.calls < 2 {
+		t.Fatalf("expected guard retry after framework scaffold leak, calls=%d", exec.calls)
+	}
+	lower := strings.ToLower(out.Content)
+	for _, marker := range []string{
+		"pending action confirmed",
+		"background task:",
+		"previous assistant reply excerpt:",
+		"user confirmation:",
+	} {
+		if strings.Contains(lower, marker) {
+			t.Fatalf("final output leaked framework scaffold marker %q: %q", marker, out.Content)
 		}
 	}
 }
@@ -1330,10 +1363,10 @@ If you'd like me to proceed with reviewing the architecture documentation in det
 	}
 	note := strings.ToLower(exec.notes[0])
 	for _, want := range []string{
-		"pending action confirmed",
+		"current-turn continuation context",
 		"read architecture.md",
 		"review the implementation under cmd/ and internal/",
-		"user confirmation: confirme",
+		"operator follow-up: confirme",
 	} {
 		if !strings.Contains(note, want) {
 			t.Fatalf("recent pending-action note missing %q: %q", want, exec.notes[0])

@@ -187,6 +187,12 @@ func DefaultConfig() Config {
 			TimeoutSeconds: 30,
 			Headless:       true,
 		},
+		WebTools: WebToolsConfig{
+			WebSearchEnabled: true,
+			WebSearchURL:     DefaultWebSearchURL,
+			HTTPFetchEnabled: false,
+			GholaEnabled:     false,
+		},
 		Daemon: DaemonConfig{
 			AutoRestart: false,
 		},

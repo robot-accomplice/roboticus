@@ -1015,6 +1015,13 @@ var subtaskDigitPattern = regexp.MustCompile(`(?i)\bsubtask \d`)
 
 func (g *InternalProtocolGuard) Name() string { return "internal_protocol" }
 func (g *InternalProtocolGuard) Check(content string) GuardResult {
+	if containsContinuationScaffoldLeak(content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "internal continuation scaffold leaked into assistant output",
+		}
+	}
 	modified := content
 	for _, marker := range internalProtocolMarkers {
 		if strings.Contains(modified, marker) {
@@ -1061,6 +1068,30 @@ func (g *InternalProtocolGuard) Check(content string) GuardResult {
 }
 func (g *InternalProtocolGuard) CheckWithContext(content string, _ *GuardContext) GuardResult {
 	return g.Check(content)
+}
+
+func containsContinuationScaffoldLeak(content string) bool {
+	lower := strings.ToLower(content)
+	markers := []string{
+		"pending action confirmed",
+		"confirmed next action:",
+		"current-turn continuation context",
+		"resolved pending action:",
+		"execution instruction:",
+		"original user task:",
+		"prior assistant excerpt:",
+		"operator follow-up:",
+		"background task:",
+		"previous assistant reply excerpt:",
+		"user confirmation:",
+		"user follow-up is a state-based continuation",
+	}
+	for _, marker := range markers {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 // --- PlaceholderContentGuard ---

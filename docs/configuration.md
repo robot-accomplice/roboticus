@@ -213,6 +213,28 @@ historical tool-call exchanges that lack it are downgraded into factual
 transcript text before dispatch so Roboticus does not send an invalid provider
 request.
 
+## Web Tools
+
+`web_search` is the default public-web discovery capability. It is read-only,
+uses the `[web_tools]` configuration seam, and should be the agent's first
+answer to ordinary "look this up" or "find public information" requests when no
+browser-specific interaction is required.
+
+```toml
+[web_tools]
+web_search_enabled = true
+web_search_url = "https://html.duckduckgo.com/html/"
+http_fetch_enabled = false
+ghola_enabled = false
+```
+
+Operators may point `web_search_url` at a SearXNG-compatible JSON endpoint or
+another configured search gateway. Raw URL fetching (`http_fetch`), ghola, and
+Playwright/browser MCP tools remain distinct capabilities with broader network
+or browser behavior. They must not be used as a substitute for the canonical
+search surface unless the task specifically requires page rendering, raw fetch
+evidence, or the operator names that tool.
+
 The setup wizard supports the bundled cloud provider set directly: OpenAI,
 Anthropic, Google, Moonshot, OpenRouter, and DeepSeek. Local-host onboarding is
 still intentionally simpler than the Rust wizard; richer SGLang/Apertus

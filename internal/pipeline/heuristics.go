@@ -245,12 +245,12 @@ func ContextualizeShortFollowup(session *Session, content string) (string, bool)
 		if pending != nil {
 			originalTask := lastUserBeforeLastAssistant(session.Messages())
 			return fmt.Sprintf(
-				"PENDING ACTION CONFIRMED\n"+
-					"Confirmed next action: %s\n"+
-					"Instruction: execute the confirmed next action now; do not merely restate or re-answer the background task.\n"+
-					"Background task: %s\n"+
-					"Previous assistant reply excerpt: %s\n"+
-					"User confirmation: %s",
+				"Current-turn continuation context\n"+
+					"Resolved pending action: %s\n"+
+					"Execution instruction: execute the resolved pending action now; do not merely restate or re-answer the original user task.\n"+
+					"Original user task: %s\n"+
+					"Prior assistant excerpt: %s\n"+
+					"Operator follow-up: %s",
 				quoteOrUnknown(pending.ProposedAction),
 				quoteOrUnknown(originalTask),
 				quoteOrUnknown(pending.SourceAssistantExcerpt),

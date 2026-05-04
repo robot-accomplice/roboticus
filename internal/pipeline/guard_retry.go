@@ -86,6 +86,11 @@ var guardRetryDirectives = map[string]RetryDirective{
 		TokenBudget: 0,
 		Instruction: "Return the requested output shape exactly. Do not add preface, explanation, bullets, or extra sentences unless the user requested them.",
 	},
+	"internal_protocol": {
+		GuardName:   "internal_protocol",
+		TokenBudget: 0,
+		Instruction: "Do not quote or expose internal framework continuation labels. Execute the user's pending action from the available conversation and tool context, or report the exact blocker with evidence.",
+	},
 }
 
 // GetRetryDirective returns the retry directive for a guard, or nil if none exists.

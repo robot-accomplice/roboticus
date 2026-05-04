@@ -47,13 +47,17 @@ func TestConfigValidate(t *testing.T) {
 	}
 }
 
-// TestWebToolsConfigDefaultsAreSafe verifies that the new WebTools
-// config block ships with conservative defaults: the unfiltered
-// http_fetch tool stays disabled by default so operators must
-// explicitly opt in. web_search may be enabled because it is read-only
-// against an external search endpoint that the operator configures.
+// TestWebToolsConfigDefaultsAreSafe verifies that the WebTools config block
+// ships with a core public-search path while broader fetch/browser-like tools
+// remain opt-in.
 func TestWebToolsConfigDefaultsAreSafe(t *testing.T) {
 	cfg := DefaultConfig()
+	if !cfg.WebTools.WebSearchEnabled {
+		t.Fatal("WebTools.WebSearchEnabled defaults to false; expected true so public web discovery is a core capability")
+	}
+	if cfg.WebTools.WebSearchURL == "" {
+		t.Fatal("WebTools.WebSearchURL is empty; expected default public search endpoint")
+	}
 	if cfg.WebTools.HTTPFetchEnabled {
 		t.Fatal("WebTools.HTTPFetchEnabled defaults to true; expected false so operators opt in explicitly")
 	}
