@@ -609,7 +609,7 @@ func TestMergeBundledProviders(t *testing.T) {
 	}
 
 	// Check specific known providers from bundled_providers.toml.
-	for _, name := range []string{"ollama", "openai", "anthropic", "google", "deepseek"} {
+	for _, name := range []string{"ollama", "openai", "anthropic", "google", "deepseek", "venice"} {
 		if _, ok := cfg.Providers[name]; !ok {
 			t.Errorf("missing bundled provider %q", name)
 		}
@@ -640,6 +640,20 @@ func TestMergeBundledProviders(t *testing.T) {
 	}
 	if !deepseek.Behavior.RequiresReasoningContentForToolCalls() {
 		t.Error("deepseek should require reasoning_content for assistant tool-call replay")
+	}
+
+	venice := cfg.Providers["venice"]
+	if venice.URL != "https://api.venice.ai/api/v1" {
+		t.Errorf("venice URL = %q", venice.URL)
+	}
+	if venice.Format != "openai" {
+		t.Errorf("venice format = %q, want openai", venice.Format)
+	}
+	if venice.ChatPath != "/chat/completions" {
+		t.Errorf("venice chat path = %q, want /chat/completions", venice.ChatPath)
+	}
+	if venice.APIKeyRef != "venice_api_key" {
+		t.Errorf("venice api_key_ref = %q, want venice_api_key", venice.APIKeyRef)
 	}
 }
 

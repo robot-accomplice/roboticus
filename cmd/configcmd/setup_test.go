@@ -122,6 +122,16 @@ func TestBuildConfigTOML_AdditionalBundledCloudProviders(t *testing.T) {
 				`api_key_ref = "openrouter_api_key"`,
 			},
 		},
+		{
+			provider: "venice",
+			want: []string{
+				`primary = "venice/zai-org-glm-5.1"`,
+				`[providers.venice]`,
+				`url = "https://api.venice.ai/api/v1"`,
+				`chat_path = "/chat/completions"`,
+				`api_key_ref = "venice_api_key"`,
+			},
+		},
 	}
 	for _, tc := range tests {
 		out := buildConfigTOML("Cloud", tc.provider, "")

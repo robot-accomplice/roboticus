@@ -30,15 +30,15 @@ var setupCmd = &cobra.Command{
 		}
 
 		// 2. LLM provider.
-		fmt.Print("Primary LLM provider (ollama/openai/anthropic/google/moonshot/openrouter/deepseek) [ollama]: ")
+		fmt.Print("Primary LLM provider (ollama/openai/anthropic/google/moonshot/openrouter/deepseek/venice) [ollama]: ")
 		provider := "ollama"
 		if scanner.Scan() {
 			if v := strings.TrimSpace(strings.ToLower(scanner.Text())); v != "" {
 				switch v {
-				case "ollama", "openai", "anthropic", "google", "moonshot", "openrouter", "deepseek":
+				case "ollama", "openai", "anthropic", "google", "moonshot", "openrouter", "deepseek", "venice":
 					provider = v
 				default:
-					return fmt.Errorf("unsupported provider %q — choose ollama, openai, anthropic, google, moonshot, openrouter, or deepseek", v)
+					return fmt.Errorf("unsupported provider %q — choose ollama, openai, anthropic, google, moonshot, openrouter, deepseek, or venice", v)
 				}
 			}
 		}
@@ -141,6 +141,15 @@ func buildConfigTOML(name, provider, apiKey string) string {
 		sb.WriteString("api_key_ref = \"deepseek_api_key\"\n")
 		sb.WriteString("\n[providers.deepseek.behavior]\n")
 		sb.WriteString("require_reasoning_content_for_tool_calls = true\n")
+	case "venice":
+		sb.WriteString("# Provider/model drift belongs in providers.toml; pin the Venice model you intend to route here.\n")
+		sb.WriteString("primary = \"venice/zai-org-glm-5.1\"\n\n")
+		sb.WriteString("[providers.venice]\n")
+		sb.WriteString("url = \"https://api.venice.ai/api/v1\"\n")
+		sb.WriteString("tier = \"T3\"\n")
+		sb.WriteString("format = \"openai\"\n")
+		sb.WriteString("chat_path = \"/chat/completions\"\n")
+		sb.WriteString("api_key_ref = \"venice_api_key\"\n")
 	default:
 		sb.WriteString("primary = \"llama3.2\"\n\n")
 		sb.WriteString("[providers.ollama]\n")

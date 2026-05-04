@@ -167,6 +167,14 @@ chat_path = "/chat/completions"
 
 [providers.deepseek.behavior]
 require_reasoning_content_for_tool_calls = true
+
+[providers.venice]
+url = "https://api.venice.ai/api/v1"
+tier = "T3"
+format = "openai"
+chat_path = "/chat/completions"
+api_key_env = "VENICE_API_KEY"
+api_key_ref = "venice_api_key"
 ```
 
 DeepSeek is an OpenAI-compatible provider. Prefer provider-qualified model
@@ -182,6 +190,14 @@ names in `[models]`:
 Provider/model availability and deprecation status should be refreshed through
 the provider pack when possible. The main config should only pin a specific
 model when the operator intentionally chooses it for routing.
+
+Venice is also OpenAI-compatible. Its documented base URL is
+`https://api.venice.ai/api/v1`, so provider-qualified model names use the
+normal `venice/<model-id>` form. Venice's public documentation shows model
+examples such as `zai-org-glm-5.1`, `zai-org-glm-5`, and
+`venice-uncensored-1-2`, but model catalog drift should remain provider-pack
+or operator-config data rather than binary routing defaults. If the operator
+does not pin a Venice model, Roboticus should not invent one.
 
 Provider compatibility quirks are also provider metadata. If an ostensibly
 OpenAI-compatible provider consistently varies from the shared contract, such

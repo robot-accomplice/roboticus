@@ -437,6 +437,8 @@ Pre-configured and available without TOML entries:
 | Google | `generativelanguage.googleapis.com` | T3 (cloud) | Google |
 | OpenRouter | `openrouter.ai/api` | T2 (proxy) | OpenAI |
 | Moonshot | `api.moonshot.cn` | T2 (proxy) | OpenAI |
+| DeepSeek | `api.deepseek.com` | T3 (cloud) | OpenAI |
+| Venice | `api.venice.ai/api/v1` | T3 (cloud) | OpenAI |
 
 ---
 

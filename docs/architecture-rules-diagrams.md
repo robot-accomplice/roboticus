@@ -949,7 +949,10 @@ This file follows the same C4 conventions used elsewhere in the repo:
   cost/locality facts), not as a bespoke client, unless its request/response
   contract cannot be represented by the existing adapter. Embedded bundled
   providers are fallback bootstrap data; `providers.toml` is the preferred
-  provider update channel.
+  provider update channel. Venice is the current example: its documented
+  OpenAI-compatible chat surface at `https://api.venice.ai/api/v1` can be
+  represented with provider metadata, so it must not introduce a Venice-specific
+  client, router branch, or model-name conditional.
 - provider compatibility quirks are owned by the same provider-profile seam.
   If an implementation claims an existing standard but consistently varies in
   parsing-sensitive behavior, such as malformed text tool-call JSON that needs
