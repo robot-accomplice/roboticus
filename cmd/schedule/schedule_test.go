@@ -164,6 +164,80 @@ func TestCronCreateAndDeleteCmd_LocalStore(t *testing.T) {
 	}
 }
 
+func TestCronAuditDeliveryCmd_LocalStore(t *testing.T) {
+	configureCronTestDB(t, func(store *db.Store) {
+		_, err := store.ExecContext(t.Context(),
+			`INSERT INTO cron_jobs (id, name, enabled, schedule_kind, schedule_expr, agent_id, payload_json, delivery_mode, delivery_channel, delivery_recipient)
+			 VALUES
+			 ('job-bad-api', 'bad-api', 1, 'cron', '*/5 * * * *', 'default', '{}', 'push', 'api', ''),
+			 ('job-good', 'good', 1, 'cron', '*/5 * * * *', 'default', '{}', 'push', 'telegram', 'chat-1')`)
+		if err != nil {
+			t.Fatalf("insert cron jobs: %v", err)
+		}
+	})
+
+	data, err := auditLocalCronDelivery(t.Context())
+	if err != nil {
+		t.Fatalf("audit cron delivery: %v", err)
+	}
+	jobs, _ := data["jobs"].([]any)
+	if len(jobs) != 1 {
+		t.Fatalf("affected jobs = %d, want 1", len(jobs))
+	}
+	job, _ := jobs[0].(map[string]any)
+	if job["name"] != "bad-api" {
+		t.Fatalf("unexpected affected job: %#v", job)
+	}
+}
+
+func TestCronRepairDelivery_DisablePush(t *testing.T) {
+	configureCronTestDB(t, func(store *db.Store) {
+		_, err := store.ExecContext(t.Context(),
+			`INSERT INTO cron_jobs (id, name, enabled, schedule_kind, schedule_expr, agent_id, payload_json, delivery_mode, delivery_channel, delivery_recipient)
+			 VALUES ('job-bad-api', 'bad-api', 1, 'cron', '*/5 * * * *', 'default', '{}', 'push', 'api', '')`)
+		if err != nil {
+			t.Fatalf("insert cron job: %v", err)
+		}
+	})
+
+	data, err := repairLocalCronDelivery(t.Context(), "job-bad-api", "none", "", "")
+	if err != nil {
+		t.Fatalf("repair cron delivery: %v", err)
+	}
+	if data["delivery_mode"] != "none" {
+		t.Fatalf("repair result = %#v", data)
+	}
+
+	jobs, err := readLocalCronJobs(t.Context())
+	if err != nil {
+		t.Fatalf("read jobs: %v", err)
+	}
+	rows, _ := jobs["jobs"].([]any)
+	job, _ := rows[0].(map[string]any)
+	if job["delivery_mode"] != "none" || job["delivery_channel"] != "" || job["delivery_recipient"] != "" {
+		t.Fatalf("job not repaired: %#v", job)
+	}
+}
+
+func TestCronRepairDelivery_AssignsExplicitTarget(t *testing.T) {
+	configureCronTestDB(t, func(store *db.Store) {
+		_, err := store.ExecContext(t.Context(),
+			`INSERT INTO cron_jobs (id, name, enabled, schedule_kind, schedule_expr, agent_id, payload_json, delivery_mode, delivery_channel, delivery_recipient)
+			 VALUES ('job-bad-api', 'bad-api', 1, 'cron', '*/5 * * * *', 'default', '{}', 'push', 'api', '')`)
+		if err != nil {
+			t.Fatalf("insert cron job: %v", err)
+		}
+	})
+
+	data, err := repairLocalCronDelivery(t.Context(), "job-bad-api", "push", "telegram", "chat-123")
+	if err != nil {
+		t.Fatalf("repair cron delivery: %v", err)
+	}
+	if data["delivery_channel"] != "telegram" || data["delivery_recipient"] != "chat-123" {
+		t.Fatalf("repair result = %#v", data)
+	}
+}
+
 func configureCronTestDB(t *testing.T, seed func(*db.Store)) {
 	t.Helper()
 	dbPath := filepath.Join(t.TempDir(), "cron.db")

@@ -2372,6 +2372,24 @@ func TestLoop_ReflectMissingArtifactWriteProofContinuesInsteadOfFinalizing(t *te
 	}
 }
 
+func TestSynthesizeFromToolResults_ConvertsBlockedArtifactWriteErrorIntoOperatorFacingBlocker(t *testing.T) {
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{})
+	session := NewSession("sess-artifact-blocker-synth", "agent-1", "TestBot")
+	session.AddUserMessage("write the dossier to /private/roboticus-soak-denied-vault")
+	session.AddToolResult("call-1", "obsidian_write", "error: vault_path must be an explicit allowed absolute path: absolute paths must be in allowed_paths list", true)
+
+	got := loop.synthesizeFromToolResults(session)
+	if !strings.Contains(strings.ToLower(got), "could not be created") {
+		t.Fatalf("synthesized blocker = %q, want operator-facing blocked-write explanation", got)
+	}
+	if !strings.Contains(strings.ToLower(got), "no verified write was completed") {
+		t.Fatalf("synthesized blocker = %q, want explicit unverified-write statement", got)
+	}
+	if strings.HasPrefix(strings.TrimSpace(got), "Error:") {
+		t.Fatalf("synthesized blocker leaked raw error prefix: %q", got)
+	}
+}
+
 func TestLoop_ReflectNeverPersistsContinueExecutionSentinel(t *testing.T) {
 	t.Run("mid_line_sentinel", func(t *testing.T) {
 		assertReflectMidMessageContinueLeavesNoSentinelInSession(t)

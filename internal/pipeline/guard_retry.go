@@ -284,7 +284,7 @@ func taskDeferralNeedsArtifactWriteRetry(reason string, guardCtx *GuardContext) 
 	if strings.TrimSpace(reason) != "action-bearing turn finalized without action-specific tool evidence or concrete block" {
 		return false
 	}
-	return persistentArtifactProofRequired(guardCtx.UserPrompt) || selectedArtifactWriteTools(guardCtx) != ""
+	return persistentArtifactProofRequired(guardCtx.UserPrompt) || strings.TrimSpace(guardCtx.DestinationRoot) != ""
 }
 
 func artifactWriteRetryInstruction(guardCtx *GuardContext) string {

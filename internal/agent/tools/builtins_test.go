@@ -583,6 +583,19 @@ func TestEditFileTool_Execute(t *testing.T) {
 	if string(data) != "func new() {}" {
 		t.Errorf("edited = %q", string(data))
 	}
+	proof, ok := ParseArtifactProof(result.Metadata)
+	if !ok {
+		t.Fatal("expected artifact proof metadata")
+	}
+	if proof.Path != "code.go" || proof.ArtifactKind != "workspace_file" {
+		t.Fatalf("proof = %+v", proof)
+	}
+	if !proof.ExactContentIncluded || proof.Content != "func new() {}" {
+		t.Fatalf("proof exact content = %+v", proof)
+	}
+	if !strings.Contains(result.Output, `"proof_type":"artifact_write"`) {
+		t.Fatalf("result output should carry structured proof, got %q", result.Output)
+	}
 }
 
 func TestBashTool_Execute(t *testing.T) {

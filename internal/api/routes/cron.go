@@ -1,11 +1,14 @@
 package routes
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
 
+	"roboticus/internal/cronstate"
 	"roboticus/internal/db"
 )
 
@@ -25,22 +28,23 @@ func ListCronJobs(store *db.Store) http.HandlerFunc {
 			var description, scheduleExpr, lastRunAt, lastStatus, nextRunAt *string
 			var scheduleEveryMs *int64
 			var enabled bool
-			var deliveryMode, deliveryChannel string
+			var deliveryMode, deliveryChannel, deliveryRecipient string
 			if err := rows.Scan(&id, &name, &description, &enabled, &scheduleKind, &scheduleExpr,
 				&scheduleEveryMs, &agentID, &payloadJSON, &lastRunAt, &lastStatus, &nextRunAt,
-				&deliveryMode, &deliveryChannel); err != nil {
+				&deliveryMode, &deliveryChannel, &deliveryRecipient); err != nil {
 				writeError(w, http.StatusInternalServerError, "failed to read cron job row")
 				return
 			}
 			j := map[string]any{
-				"id":               id,
-				"name":             name,
-				"enabled":          enabled,
-				"schedule_kind":    scheduleKind,
-				"agent_id":         agentID,
-				"payload":          payloadJSON,
-				"delivery_mode":    deliveryMode,
-				"delivery_channel": deliveryChannel,
+				"id":                 id,
+				"name":               name,
+				"enabled":            enabled,
+				"schedule_kind":      scheduleKind,
+				"agent_id":           agentID,
+				"payload":            payloadJSON,
+				"delivery_mode":      deliveryMode,
+				"delivery_channel":   deliveryChannel,
+				"delivery_recipient": deliveryRecipient,
 			}
 			if description != nil {
 				j["description"] = *description
@@ -73,39 +77,35 @@ func ListCronJobs(store *db.Store) http.HandlerFunc {
 func CreateCronJob(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Name            string `json:"name"`
-			Description     string `json:"description"`
-			ScheduleKind    string `json:"schedule_kind"`
-			ScheduleExpr    string `json:"schedule_expr"`
-			ScheduleEveryMs *int64 `json:"schedule_every_ms"`
-			AgentID         string `json:"agent_id"`
-			PayloadJSON     string `json:"payload_json"`
-			DeliveryMode    string `json:"delivery_mode"`
-			DeliveryChannel string `json:"delivery_channel"`
+			Name              string `json:"name"`
+			Description       string `json:"description"`
+			ScheduleKind      string `json:"schedule_kind"`
+			ScheduleExpr      string `json:"schedule_expr"`
+			ScheduleEveryMs   *int64 `json:"schedule_every_ms"`
+			AgentID           string `json:"agent_id"`
+			PayloadJSON       string `json:"payload_json"`
+			DeliveryMode      string `json:"delivery_mode"`
+			DeliveryChannel   string `json:"delivery_channel"`
+			DeliveryRecipient string `json:"delivery_recipient"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON body")
 			return
 		}
-		if req.Name == "" || req.ScheduleKind == "" {
-			writeError(w, http.StatusBadRequest, "name and schedule_kind are required")
-			return
-		}
-		if req.AgentID == "" {
-			req.AgentID = "default"
-		}
-		if req.PayloadJSON == "" {
-			req.PayloadJSON = "{}"
-		}
-
-		id := db.NewID()
-		cronRepo := db.NewCronRepository(store)
-		deliveryMode := req.DeliveryMode
-		if deliveryMode == "" {
-			deliveryMode = "none"
-		}
-		if err := cronRepo.CreateJob(r.Context(), id, req.Name, req.Description, req.ScheduleKind, req.ScheduleExpr, req.ScheduleEveryMs, req.AgentID, req.PayloadJSON, deliveryMode, req.DeliveryChannel); err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+		id, err := cronstate.CreateJobRecord(r.Context(), store, cronstate.JobCreate{
+			Name:              req.Name,
+			Description:       req.Description,
+			ScheduleKind:      req.ScheduleKind,
+			ScheduleExpr:      req.ScheduleExpr,
+			ScheduleEveryMs:   req.ScheduleEveryMs,
+			AgentID:           req.AgentID,
+			PayloadJSON:       req.PayloadJSON,
+			DeliveryMode:      req.DeliveryMode,
+			DeliveryChannel:   req.DeliveryChannel,
+			DeliveryRecipient: req.DeliveryRecipient,
+		})
+		if err != nil {
+			writeCronStateError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusCreated, map[string]string{"id": id, "job_id": id})
@@ -165,17 +165,17 @@ func GetCronJob(store *db.Store) http.HandlerFunc {
 		var description, scheduleExpr, lastRunAt, lastStatus, nextRunAt *string
 		var scheduleEveryMs *int64
 		var enabled bool
-		var deliveryMode, deliveryChannel string
+		var deliveryMode, deliveryChannel, deliveryRecipient string
 		if err := row.Scan(&id, &name, &description, &enabled, &scheduleKind, &scheduleExpr,
 			&scheduleEveryMs, &agentID, &payloadJSON, &lastRunAt, &lastStatus, &nextRunAt,
-			&deliveryMode, &deliveryChannel); err != nil {
+			&deliveryMode, &deliveryChannel, &deliveryRecipient); err != nil {
 			writeError(w, http.StatusNotFound, "cron job not found")
 			return
 		}
 		j := map[string]any{
 			"id": id, "name": name, "enabled": enabled,
 			"schedule_kind": scheduleKind, "agent_id": agentID, "payload": payloadJSON,
-			"delivery_mode": deliveryMode, "delivery_channel": deliveryChannel,
+			"delivery_mode": deliveryMode, "delivery_channel": deliveryChannel, "delivery_recipient": deliveryRecipient,
 		}
 		if description != nil {
 			j["description"] = *description
@@ -205,65 +205,38 @@ func UpdateCronJob(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
 		var req struct {
-			Name            *string `json:"name"`
-			Description     *string `json:"description"`
-			ScheduleKind    *string `json:"schedule_kind"`
-			ScheduleExpr    *string `json:"schedule_expr"`
-			Enabled         *bool   `json:"enabled"`
-			PayloadJSON     *string `json:"payload_json"`
-			DeliveryMode    *string `json:"delivery_mode"`
-			DeliveryChannel *string `json:"delivery_channel"`
+			Name              *string `json:"name"`
+			Description       *string `json:"description"`
+			ScheduleKind      *string `json:"schedule_kind"`
+			ScheduleExpr      *string `json:"schedule_expr"`
+			Enabled           *bool   `json:"enabled"`
+			PayloadJSON       *string `json:"payload_json"`
+			DeliveryMode      *string `json:"delivery_mode"`
+			DeliveryChannel   *string `json:"delivery_channel"`
+			DeliveryRecipient *string `json:"delivery_recipient"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON body")
 			return
 		}
 
-		// Build a single UPDATE with dynamic SET clauses.
-		var setClauses []string
-		var args []any
-
-		if req.Name != nil {
-			setClauses = append(setClauses, "name = ?")
-			args = append(args, *req.Name)
-		}
-		if req.Description != nil {
-			setClauses = append(setClauses, "description = ?")
-			args = append(args, *req.Description)
-		}
-		if req.ScheduleKind != nil {
-			setClauses = append(setClauses, "schedule_kind = ?")
-			args = append(args, *req.ScheduleKind)
-		}
-		if req.ScheduleExpr != nil {
-			setClauses = append(setClauses, "schedule_expr = ?")
-			args = append(args, *req.ScheduleExpr)
-		}
-		if req.Enabled != nil {
-			setClauses = append(setClauses, "enabled = ?")
-			args = append(args, *req.Enabled)
-		}
-		if req.PayloadJSON != nil {
-			setClauses = append(setClauses, "payload_json = ?")
-			args = append(args, *req.PayloadJSON)
-		}
-		if req.DeliveryMode != nil {
-			setClauses = append(setClauses, "delivery_mode = ?")
-			args = append(args, *req.DeliveryMode)
-		}
-		if req.DeliveryChannel != nil {
-			setClauses = append(setClauses, "delivery_channel = ?")
-			args = append(args, *req.DeliveryChannel)
-		}
-
-		if len(setClauses) == 0 {
+		err := cronstate.UpdateJobRecord(r.Context(), store, id, cronstate.JobUpdate{
+			Name:              req.Name,
+			Description:       req.Description,
+			ScheduleKind:      req.ScheduleKind,
+			ScheduleExpr:      req.ScheduleExpr,
+			Enabled:           req.Enabled,
+			PayloadJSON:       req.PayloadJSON,
+			DeliveryMode:      req.DeliveryMode,
+			DeliveryChannel:   req.DeliveryChannel,
+			DeliveryRecipient: req.DeliveryRecipient,
+		})
+		if errors.Is(err, cronstate.ErrNoChanges) {
 			writeJSON(w, http.StatusOK, map[string]string{"status": "no changes"})
 			return
 		}
-
-		cronRepo := db.NewCronRepository(store)
-		if err := cronRepo.UpdateJob(r.Context(), id, setClauses, args); err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to update cron job")
+		if err != nil {
+			writeCronStateError(w, err)
 			return
 		}
 
@@ -271,23 +244,23 @@ func UpdateCronJob(store *db.Store) http.HandlerFunc {
 	}
 }
 
-// DeleteCronJob deletes a cron job and its associated run history.
-// cron_runs has a foreign key referencing cron_jobs(id), so we must
-// delete child rows first to avoid a constraint violation.
+func writeCronStateError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, sql.ErrNoRows), errors.Is(err, cronstate.ErrNotFound):
+		writeError(w, http.StatusNotFound, "cron job not found")
+	case errors.Is(err, cronstate.ErrInvalidJob), errors.Is(err, cronstate.ErrInvalidDeliveryTarget):
+		writeError(w, http.StatusBadRequest, err.Error())
+	default:
+		writeError(w, http.StatusInternalServerError, err.Error())
+	}
+}
+
+// DeleteCronJob deletes a cron job through the cron state command path.
 func DeleteCronJob(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
-		ctx := r.Context()
-
-		// Delete child run history first (FK constraint: cron_runs.job_id -> cron_jobs.id).
-		cronRepo := db.NewCronRepository(store)
-		affected, err := cronRepo.DeleteJob(ctx, id)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		if affected == 0 {
-			writeError(w, http.StatusNotFound, "cron job not found")
+		if err := cronstate.DeleteJob(r.Context(), store, id); err != nil {
+			writeCronStateError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})

@@ -1104,6 +1104,33 @@ func TestCronTool_CreateAndList(t *testing.T) {
 	}
 }
 
+func TestCronTool_CreatePersistsDeliveryRecipientFromReplyTarget(t *testing.T) {
+	store := testutil.TempStore(t)
+	tool := &CronTool{}
+	tctx := &Context{
+		Store:       store,
+		AgentID:     "agent1",
+		Channel:     "telegram",
+		RecipientID: "chat-123",
+	}
+
+	_, err := tool.Execute(context.Background(),
+		`{"action":"create","name":"daily-check","schedule":"0 9 * * *","task":"run health check"}`, tctx)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	var mode, channel, recipient string
+	if err := store.QueryRowContext(context.Background(),
+		`SELECT COALESCE(delivery_mode, ''), COALESCE(delivery_channel, ''), COALESCE(delivery_recipient, '')
+		   FROM cron_jobs WHERE name = 'daily-check'`).Scan(&mode, &channel, &recipient); err != nil {
+		t.Fatalf("select cron job: %v", err)
+	}
+	if mode != "push" || channel != "telegram" || recipient != "chat-123" {
+		t.Fatalf("delivery = %s/%s/%s, want push/telegram/chat-123", mode, channel, recipient)
+	}
+}
+
 func TestCronTool_CreateDerivesNameFromTask(t *testing.T) {
 	store := testutil.TempStore(t)
 	tool := &CronTool{}

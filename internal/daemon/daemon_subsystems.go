@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -125,14 +126,13 @@ func (d *Daemon) run() {
 				}
 
 				// Deliver the pipeline outcome to the configured channel.
-				if job.DeliveryMode != "" && job.DeliveryMode != "none" && job.DeliveryChannel != "" && outcome.Content != "" {
-					dq := d.router.DeliveryQueue()
-					dq.Enqueue(job.DeliveryChannel, "", outcome.Content)
-					log.Info().
-						Str("job", job.Name).
-						Str("channel", job.DeliveryChannel).
-						Str("mode", job.DeliveryMode).
-						Msg("cron job outcome enqueued for delivery")
+				if outcome.Content != "" {
+					if err := enqueueCronOutcomeForDelivery(d.router.DeliveryQueue(), job, outcome.Content); err != nil {
+						if !errors.Is(err, errCronDeliveryDisabled) {
+							log.Error().Err(err).Str("job", job.Name).Msg("cron job delivery failed")
+							return err
+						}
+					}
 				}
 
 				return nil
@@ -194,6 +194,34 @@ func (d *Daemon) run() {
 	}
 
 	log.Info().Msg("all subsystems started")
+}
+
+var errCronDeliveryDisabled = errors.New("cron delivery disabled")
+
+func enqueueCronOutcomeForDelivery(dq *channel.DeliveryQueue, job *schedule.CronJob, content string) error {
+	if dq == nil || job == nil || strings.TrimSpace(content) == "" {
+		return errCronDeliveryDisabled
+	}
+	mode := strings.TrimSpace(job.DeliveryMode)
+	if mode == "" || mode == "none" {
+		return errCronDeliveryDisabled
+	}
+	channelName := strings.TrimSpace(job.DeliveryChannel)
+	if channelName == "" {
+		return fmt.Errorf("cron job %s configured for %s delivery without delivery_channel", job.ID, mode)
+	}
+	recipient := strings.TrimSpace(job.DeliveryRecipient)
+	if recipient == "" {
+		return fmt.Errorf("cron job %s configured for %s delivery on %s without delivery_recipient", job.ID, mode, channelName)
+	}
+	dq.Enqueue(channelName, recipient, content)
+	log.Info().
+		Str("job", job.Name).
+		Str("channel", channelName).
+		Str("recipient", recipient).
+		Str("mode", mode).
+		Msg("cron job outcome enqueued for delivery")
+	return nil
 }
 
 func (d *Daemon) consolidationHeartbeatInterval() time.Duration {

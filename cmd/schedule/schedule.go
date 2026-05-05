@@ -183,13 +183,75 @@ var cronRecoverCmd = &cobra.Command{
 	},
 }
 
+var cronAuditDeliveryCmd = &cobra.Command{
+	Use:   "audit-delivery",
+	Short: "List cron jobs with invalid push-delivery targets",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		data, err := auditLocalCronDelivery(commandContext(cmd))
+		if err != nil {
+			return err
+		}
+		jobs, _ := data["jobs"].([]any)
+		if len(jobs) == 0 {
+			fmt.Println("No undeliverable push cron jobs.")
+			return nil
+		}
+		fmt.Printf("%-36s %-24s %-10s %-12s %-20s %s\n", "ID", "NAME", "MODE", "CHANNEL", "RECIPIENT", "ISSUE")
+		for _, row := range jobs {
+			job, _ := row.(map[string]any)
+			fmt.Printf("%-36v %-24v %-10v %-12v %-20v %v\n",
+				job["id"], job["name"], job["delivery_mode"], job["delivery_channel"], job["delivery_recipient"], job["issue"])
+		}
+		return nil
+	},
+}
+
+var cronRepairDeliveryChannel string
+var cronRepairDeliveryRecipient string
+var cronRepairDeliveryDisable bool
+
+var cronRepairDeliveryCmd = &cobra.Command{
+	Use:   "repair-delivery [id-or-name]",
+	Short: "Repair a cron job's delivery target",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		id, err := resolveJobID(commandContext(cmd), args[0])
+		if err != nil {
+			return err
+		}
+		mode := "push"
+		if cronRepairDeliveryDisable {
+			mode = "none"
+		}
+		data, err := repairLocalCronDelivery(commandContext(cmd), id, mode, cronRepairDeliveryChannel, cronRepairDeliveryRecipient)
+		if err != nil {
+			return err
+		}
+		cmdutil.PrintJSON(data)
+		return nil
+	},
+}
+
 var scheduleCmd = &cobra.Command{
 	Use:   "schedule",
 	Short: "Manage scheduled jobs (alias for cron)",
 }
 
 func init() {
-	cronCmd.AddCommand(cronListCmd, cronCreateCmd, cronDeleteCmd, cronRunCmd, cronHistoryCmd, cronRecoverCmd)
+	cronRepairDeliveryCmd.Flags().StringVar(&cronRepairDeliveryChannel, "channel", "", "Outbound delivery channel for push delivery")
+	cronRepairDeliveryCmd.Flags().StringVar(&cronRepairDeliveryRecipient, "recipient", "", "Outbound delivery recipient/chat/room target for push delivery")
+	cronRepairDeliveryCmd.Flags().BoolVar(&cronRepairDeliveryDisable, "disable-push", false, "Disable push delivery for the job instead of assigning a target")
+	cronCmd.AddCommand(cronListCmd, cronCreateCmd, cronDeleteCmd, cronRunCmd, cronHistoryCmd, cronRecoverCmd, cronAuditDeliveryCmd, cronRepairDeliveryCmd)
+
+	scheduleRepairDeliveryCmd := &cobra.Command{
+		Use:   "repair-delivery [id-or-name]",
+		Short: "Repair a scheduled job's delivery target",
+		Args:  cobra.ExactArgs(1),
+		RunE:  cronRepairDeliveryCmd.RunE,
+	}
+	scheduleRepairDeliveryCmd.Flags().StringVar(&cronRepairDeliveryChannel, "channel", "", "Outbound delivery channel for push delivery")
+	scheduleRepairDeliveryCmd.Flags().StringVar(&cronRepairDeliveryRecipient, "recipient", "", "Outbound delivery recipient/chat/room target for push delivery")
+	scheduleRepairDeliveryCmd.Flags().BoolVar(&cronRepairDeliveryDisable, "disable-push", false, "Disable push delivery for the job instead of assigning a target")
 	// Register schedule as an alias command with duplicated subcommands.
 	scheduleCmd.AddCommand(
 		&cobra.Command{
@@ -225,6 +287,12 @@ func init() {
 			Short: "Recover paused or failed scheduled jobs",
 			RunE:  cronRecoverCmd.RunE,
 		},
+		&cobra.Command{
+			Use:   "audit-delivery",
+			Short: "List scheduled jobs with invalid push-delivery targets",
+			RunE:  cronAuditDeliveryCmd.RunE,
+		},
+		scheduleRepairDeliveryCmd,
 	)
 }
 
@@ -262,6 +330,24 @@ func deleteLocalCronJob(ctx context.Context, id string) error {
 	}
 	defer closeStore()
 	return cronstate.DeleteJob(ctx, store, id)
+}
+
+func auditLocalCronDelivery(ctx context.Context) (map[string]any, error) {
+	store, closeStore, err := openCronStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	return cronstate.AuditUndeliverablePushJobs(ctx, store)
+}
+
+func repairLocalCronDelivery(ctx context.Context, id, mode, channel, recipient string) (map[string]any, error) {
+	store, closeStore, err := openCronStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	return cronstate.RepairJobDelivery(ctx, store, id, mode, channel, recipient)
 }
 
 func openCronStore() (*db.Store, func(), error) {

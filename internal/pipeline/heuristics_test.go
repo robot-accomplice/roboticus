@@ -261,6 +261,29 @@ func TestContextualizeShortFollowup_StateBasedContinuationDoesNotSwallowExplicit
 	}
 }
 
+func TestContextualizeShortFollowup_ExplicitCorrectionContinuation(t *testing.T) {
+	sess := newTestSession("s-explicit-correction")
+	sess.AddUserMessage("Inspect docs/testing and tell me which section is most relevant to release behavior.")
+	sess.AddAssistantMessage("The most relevant session is release-procedure.md because it controls the release flow.", nil)
+
+	expanded, correction := ContextualizeShortFollowup(sess, "section, not session. Continue the same task in one sentence and name one docs/testing file you observed.")
+
+	if !correction {
+		t.Fatal("explicit correction follow-up should be treated as correction")
+	}
+	for _, want := range []string{
+		"short correction",
+		"continue the same task",
+		"keep any explicit output contract",
+		"release flow",
+		"section, not session",
+	} {
+		if !strings.Contains(strings.ToLower(expanded), strings.ToLower(want)) {
+			t.Fatalf("expanded correction missing %q: %q", want, expanded)
+		}
+	}
+}
+
 func TestContextualizeShortFollowup_NoHistory(t *testing.T) {
 	sess := newTestSession("s-empty")
 	expanded, correction := ContextualizeShortFollowup(sess, "sure")

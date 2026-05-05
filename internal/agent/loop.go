@@ -433,18 +433,28 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 // empty after tool execution. Matches Rust's fallback synthesis.
 func (l *Loop) synthesizeFromToolResults(session *Session) string {
 	msgs := session.Messages()
-	var toolResults []string
-	for i := len(msgs) - 1; i >= 0 && len(toolResults) < 5; i-- {
+	var toolMsgs []llm.Message
+	for i := len(msgs) - 1; i >= 0 && len(toolMsgs) < 5; i-- {
 		if msgs[i].Role == "tool" {
-			summary := msgs[i].Content
-			if len(summary) > 200 {
-				summary = summary[:200] + "..."
-			}
-			toolResults = append(toolResults, summary)
+			toolMsgs = append(toolMsgs, msgs[i])
 		}
 	}
-	if len(toolResults) == 0 {
+	if len(toolMsgs) == 0 {
 		return session.LastAssistantContent()
+	}
+	for i, j := 0, len(toolMsgs)-1; i < j; i, j = i+1, j-1 {
+		toolMsgs[i], toolMsgs[j] = toolMsgs[j], toolMsgs[i]
+	}
+	if blocker := synthesizeArtifactWriteBlock(toolMsgs); blocker != "" {
+		return blocker
+	}
+	toolResults := make([]string, 0, len(toolMsgs))
+	for _, msg := range toolMsgs {
+		summary := msg.Content
+		if len(summary) > 200 {
+			summary = summary[:200] + "..."
+		}
+		toolResults = append(toolResults, summary)
 	}
 	var sb strings.Builder
 	for _, r := range toolResults {
@@ -454,6 +464,39 @@ func (l *Loop) synthesizeFromToolResults(session *Session) string {
 		sb.WriteString(r)
 	}
 	return sb.String()
+}
+
+func synthesizeArtifactWriteBlock(toolMsgs []llm.Message) string {
+	if len(toolMsgs) == 0 {
+		return ""
+	}
+	var reasons []string
+	sawArtifactFailure := false
+	sawArtifactSuccess := false
+	for _, msg := range toolMsgs {
+		if !agenttools.WritesPersistentArtifact(strings.TrimSpace(msg.Name)) {
+			continue
+		}
+		content := strings.TrimSpace(msg.Content)
+		if strings.HasPrefix(content, "Error:") {
+			sawArtifactFailure = true
+			reason := strings.TrimSpace(strings.TrimPrefix(content, "Error:"))
+			reason = strings.TrimSpace(strings.TrimPrefix(reason, "error:"))
+			if reason != "" {
+				reasons = append(reasons, reason)
+			}
+			continue
+		}
+		sawArtifactSuccess = true
+	}
+	if !sawArtifactFailure || sawArtifactSuccess {
+		return ""
+	}
+	reason := "the write tool reported a concrete blocker"
+	if len(reasons) > 0 {
+		reason = reasons[0]
+	}
+	return fmt.Sprintf("The requested artifact could not be created because %s. No verified write was completed.", reason)
 }
 
 // injectInstructionReminder adds a compact directive summary to prevent
@@ -1070,6 +1113,7 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 			AllowedPaths:           session.AllowedPaths,
 			ProtectedReadOnlyPaths: session.SourceArtifacts(),
 			Channel:                session.Channel,
+			RecipientID:            session.ReplyRecipient,
 			Store:                  l.store,
 		}
 

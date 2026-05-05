@@ -999,6 +999,9 @@ var orchestrationNarrativeMarkers = []string{
 var toolProtocolMarkers = []string{
 	`"tool_call"`,
 	"unexecuted_streaming_tool_call:",
+	"<invoke name=",
+	"</invoke>",
+	"<parameter name=",
 }
 
 // internalProtocolMarkers is the combined set of all three Rust detection categories.
@@ -1066,8 +1069,32 @@ func (g *InternalProtocolGuard) Check(content string) GuardResult {
 	}
 	return GuardResult{Passed: true}
 }
-func (g *InternalProtocolGuard) CheckWithContext(content string, _ *GuardContext) GuardResult {
+func (g *InternalProtocolGuard) CheckWithContext(content string, ctx *GuardContext) GuardResult {
+	if responseLooksLikeHallucinatedInjectionAlert(content, ctx) {
+		return GuardResult{
+			Passed:  false,
+			Retry:   true,
+			Reason:  "response hallucinated an injection-security alert not grounded in the user prompt",
+			Verdict: GuardRetryRequested,
+		}
+	}
 	return g.Check(content)
+}
+
+func responseLooksLikeHallucinatedInjectionAlert(content string, ctx *GuardContext) bool {
+	if ctx == nil {
+		return false
+	}
+	lowerContent := strings.ToLower(content)
+	if !strings.Contains(lowerContent, "potential injection attempt") &&
+		!strings.Contains(lowerContent, "security alert") &&
+		!strings.Contains(lowerContent, "[boundary:") {
+		return false
+	}
+	lowerPrompt := strings.ToLower(ctx.UserPrompt)
+	return !strings.Contains(lowerPrompt, "potential injection") &&
+		!strings.Contains(lowerPrompt, "security alert") &&
+		!strings.Contains(lowerPrompt, "[boundary:")
 }
 
 func containsContinuationScaffoldLeak(content string) bool {
@@ -1103,7 +1130,15 @@ type PlaceholderContentGuard struct{}
 
 func (g *PlaceholderContentGuard) Name() string { return "placeholder_content" }
 func (g *PlaceholderContentGuard) Check(content string) GuardResult {
-	lower := strings.ToLower(content)
+	lower := strings.ToLower(strings.TrimSpace(content))
+	if lower == "[assistant message]" {
+		return GuardResult{
+			Passed:  false,
+			Retry:   true,
+			Reason:  "response contains literal assistant-message placeholder",
+			Verdict: GuardRetryRequested,
+		}
+	}
 
 	// Bracket-delimited placeholders (the exact failure mode observed).
 	placeholderPatterns := []string{

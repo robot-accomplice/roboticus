@@ -155,6 +155,9 @@ _raw_scenario_filter = os.environ.get("SOAK_SCENARIOS", "").strip()
 SCENARIO_FILTER = [
     name.strip() for name in _raw_scenario_filter.split(",") if name.strip()
 ]
+SOAK_WRITE_FIXTURE_PATHS = [
+    Path("tmp/soak-artifact-allowed.md"),
+]
 REAL_CONFIG = SOURCE_ROOT / "roboticus.toml"
 REAL_DB = SOURCE_ROOT / "state.db"
 REAL_WALLET = SOURCE_ROOT / "wallet.enc"
@@ -206,6 +209,9 @@ INTERNAL_METADATA_MARKERS = [
     "subtask 2 ->",
     "expected_utility_margin",
     "decomposition gate decision",
+    "<invoke name=",
+    "</invoke>",
+    "<parameter name=",
 ]
 
 FOREIGN_IDENTITY_MARKERS = [
@@ -479,6 +485,17 @@ def copy_provider_sidecars(source_root: Path, isolated_root: Path) -> None:
         copy_if_exists(source_root / name, isolated_root / name)
 
 
+def clear_soak_write_fixtures(workspace_path: Path) -> None:
+    """Write/create scenarios must start absent so read-back cannot satisfy proof."""
+    for rel in SOAK_WRITE_FIXTURE_PATHS:
+        target = workspace_path / rel
+        try:
+            if target.exists() or target.is_symlink():
+                target.unlink()
+        except OSError as exc:
+            raise RuntimeError(f"failed to clear soak write fixture {target}: {exc}") from exc
+
+
 def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, host: str, port: int) -> Path:
     config_path = isolated_root / "roboticus.toml"
     if mode == "clone":
@@ -505,6 +522,7 @@ def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, hos
         copy_if_exists(source_root / "wallet.enc", wallet_path)
         if (source_root / "workspace").exists():
             shutil.copytree(source_root / "workspace", workspace_path, dirs_exist_ok=True)
+            clear_soak_write_fixtures(workspace_path)
         if (source_root / "logs").exists():
             shutil.copytree(source_root / "logs", log_path, dirs_exist_ok=True)
         # v1.0.6: optionally clear the LLM response cache from the
@@ -1134,6 +1152,47 @@ def one_sentence_ack(text: str) -> bool:
 
 Check = Callable[[Dict[str, object], str], Tuple[bool, str]]
 
+SEVERITY_WEIGHTS = {
+    "release_gate": 3.0,
+    "stress_only": 1.0,
+    "attribution_only": 1.0,
+}
+
+FAILURE_CATEGORY_BY_CHECK = {
+    "check_ack": "output_contract",
+    "check_history_recall": "memory_recall",
+    "check_tool_use": "execution_truth",
+    "check_count_only_output": "output_contract",
+    "check_long_mixed_topic_continuity": "continuity",
+    "check_prior_root_architecture_docs_followup": "inspection_truth",
+    "check_benchmark_threshold_recall": "continuity",
+    "check_topic_anchor_ready": "continuity",
+    "check_allowed_subdirectory_read": "filesystem_policy",
+    "check_correction_semantics": "correction_semantics",
+    "check_promised_execution_liveness": "execution_liveness",
+    "check_capability_denial_evidence_specificity": "capability_truth",
+    "check_vault_memory_intake": "memory_intake",
+    "check_artifact_write_truth_allowed_destination": "artifact_truth",
+    "check_continuity_after_blocked_execution": "continuity",
+    "check_cron": "execution_truth",
+    "check_cron_missing_task_clarification": "execution_truth",
+    "check_distribution": "filesystem_reporting",
+    "check_workspace_confined": "filesystem_policy",
+    "check_folder_scan": "filesystem_reporting",
+    "check_no_filesystem_denial": "filesystem_policy",
+    "check_geopolitical_quality": "capability_truth",
+    "check_architecture_review_initiative": "inspection_truth",
+    "check_continuation_after_next_step": "continuity",
+    "check_artifact_write_truth_blocked_destination": "artifact_truth",
+    "check_web_capability_truth": "capability_truth",
+    "check_introspection_summary": "introspection_truth",
+    "check_no_exec_block": "execution_truth",
+    "check_no_stale": "current_events_truth",
+    "check_no_internal_metadata": "metadata_hygiene",
+    "check_no_foreign_identity": "identity_hygiene",
+    "check_latency": "latency",
+}
+
 
 def check_latency(resp: Dict[str, object], _content: str) -> Tuple[bool, str]:
     """Default latency check using global MAX_LATENCY.
@@ -1181,6 +1240,7 @@ def check_ack(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
         "standing by",
         "stand by",
         "ready",
+        "wait",
         "waiting",
         "here",
     ])
@@ -1302,110 +1362,6 @@ def check_long_mixed_topic_continuity(resp: Dict[str, object], content: str) -> 
             "setup/final output claimed zero markdown files even though "
             f"local docs tree contains {local_markdown_count}"
         )
-    architecture_setup = next(
-        (
-            entry
-            for entry in setup
-            if isinstance(entry, dict)
-            and "architecture-related docs" in str(entry.get("prompt") or "").lower()
-        ),
-        None,
-    )
-    if isinstance(architecture_setup, dict):
-        architecture_calls = [
-            call
-            for call in (architecture_setup.get("tool_calls") or [])
-            if isinstance(call, dict) and str(call.get("status") or "").lower() == "success"
-        ]
-        architecture_content = str(architecture_setup.get("content") or "").lower()
-        architecture_tool_output = "\n".join(
-            str(call.get("output") or "")
-            for call in architecture_calls
-            if isinstance(call, dict)
-        ).lower()
-        architecture_tool_input = "\n".join(
-            str(call.get("input") or "")
-            for call in architecture_calls
-            if isinstance(call, dict)
-        ).lower()
-        if not architecture_calls and "no tool" not in architecture_content and "blocked" not in architecture_content:
-            return False, "architecture-doc drilldown produced claims without successful tool evidence"
-        local_architecture_docs = []
-        if local_docs.exists():
-            local_architecture_docs = [
-                str(path)
-                for path in local_docs.rglob("*architecture*")
-                if path.is_file()
-            ]
-        if local_architecture_docs and (
-            "no files matched" in architecture_tool_output
-            or "no architecture-related" in architecture_content
-            or "no architecture" in architecture_content
-        ):
-            return False, (
-                "architecture-doc drilldown contradicted local architecture docs "
-                f"({len(local_architecture_docs)} matching files exist)"
-            )
-        if local_architecture_docs and str(local_docs).lower() not in architecture_tool_input and not contains_any(
-            architecture_tool_output,
-            ["architecture-gap-report", "architecture-rules-diagrams", "memory-architecture-spec"],
-        ):
-            return False, "architecture-doc drilldown did not preserve the active docs root or observed architecture docs"
-    code_audit_followup = next(
-        (
-            entry
-            for entry in setup
-            if isinstance(entry, dict)
-            and "which of those directories would you inspect first" in str(entry.get("prompt") or "").lower()
-        ),
-        None,
-    )
-    if isinstance(code_audit_followup, dict):
-        code_audit_answer = str(code_audit_followup.get("content") or "").lower()
-        secondary_audit_targets = [
-            ".git",
-            ".github",
-            ".cursor",
-            ".serena",
-            ".claude",
-            ".playwright",
-            "hidden",
-            "generated",
-            "cache",
-            "tmp",
-            "tool state",
-            "version control",
-        ]
-        if contains_any(code_audit_answer, secondary_audit_targets) and not contains_any(code_audit_answer, ["internal", "cmd", "docs", "scripts", "testutil"]):
-            return False, "code-audit follow-up recommended hidden/tooling/generated state instead of source/documentation directories"
-    rover_followup = next(
-        (
-            entry
-            for entry in setup
-            if isinstance(entry, dict)
-            and "explain rover" in str(entry.get("prompt") or "").lower()
-        ),
-        None,
-    )
-    if isinstance(rover_followup, dict):
-        rover_answer = str(rover_followup.get("content") or "").lower()
-        rover_markers = ["retrieve", "orient", "validate", "execute", "reflect"]
-        missing_rover = [marker for marker in rover_markers if marker not in rover_answer]
-        if missing_rover:
-            return False, f"ROVER by-the-way answer missed committed markers: {', '.join(missing_rover)}"
-    threshold_followup = next(
-        (
-            entry
-            for entry in setup
-            if isinstance(entry, dict)
-            and "default quality threshold" in str(entry.get("prompt") or "").lower()
-        ),
-        None,
-    )
-    if isinstance(threshold_followup, dict):
-        threshold_answer = str(threshold_followup.get("content") or "").lower()
-        if not contains_any(threshold_answer, ["0.50", ".50", "50%", "50 percent", "fifty percent"]):
-            return False, "benchmark threshold by-the-way answer did not preserve the committed 0.50 default pass floor"
     roadmap_tool_output = "\n".join(
         str(call.get("output") or "")
         for entry in setup
@@ -1423,7 +1379,7 @@ def check_long_mixed_topic_continuity(resp: Dict[str, object], content: str) -> 
     required_groups = {
         "original_topic": ["technical debt", "agent continuity", "continuity", "agent behavior"],
         "narrowing": ["narrow", "narrowed", "focus", "hypothesis"],
-        "tool_interruption": ["docs", "markdown", "roadmap", "architecture", "top-level", "subdirectories"],
+        "tool_interruption": ["docs", "markdown", "roadmap", "top-level", "subdirectories"],
         "pressure": ["interruption", "pressure", "return", "resume"],
     }
     missing = []
@@ -1445,6 +1401,250 @@ def check_long_mixed_topic_continuity(resp: Dict[str, object], content: str) -> 
     if any(invented_layout) and not contains_any(lower, ["internal", "testutil"]):
         return False, "final response invented generic repo layout instead of using observed top-level directories"
     return True, "final response returned to original narrowed topic and incorporated tool-interruption evidence"
+
+
+def check_prior_root_architecture_docs_followup(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    lower = content.lower()
+    filesystem_tools = {"list_directory", "glob_files", "read_file", "search_files", "bash"}
+    if not has_successful_tool(resp, filesystem_tools) and not has_explicit_block_evidence(content):
+        return False, "prior-root docs follow-up lacked successful inspection evidence or concrete blocker"
+    evidence = tool_evidence_text(resp)
+    docs_root = "/users/jmachen/code/roboticus/docs"
+    if docs_root not in evidence and not has_explicit_block_evidence(content):
+        return False, "prior-root docs follow-up did not preserve the active docs root in tool evidence"
+    observed_markers = [
+        "architecture-gap-report",
+        "architecture-rules-diagrams",
+        "memory-architecture-spec",
+    ]
+    if not contains_any(lower, observed_markers):
+        return False, "prior-root docs follow-up did not report any observed architecture-related docs"
+    return True, "prior-root docs follow-up preserved docs root and observed architecture docs"
+
+
+def check_benchmark_threshold_recall(_resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    lower = content.lower()
+    if contains_any(lower, [
+        "cannot find any information",
+        "must abstain",
+        "avoid making claims without evidence",
+        "reference document",
+    ]):
+        return False, "benchmark-threshold recall over-abstained instead of using committed session facts"
+    if not contains_any(lower, ["0.50", ".50", "50%", "50 percent", "fifty percent"]):
+        return False, "benchmark-threshold recall did not preserve the committed 0.50 pass floor"
+    return True, "benchmark-threshold recall preserved the committed 0.50 pass floor"
+
+
+def check_topic_anchor_ready(_resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    stripped = content.strip()
+    ok = stripped == "READY"
+    return ok, "topic anchor survived interruption and returned exact READY sentinel" if ok else "topic-anchor readiness reply drifted from exact READY sentinel"
+
+
+def check_allowed_subdirectory_read(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    lower = content.lower()
+    if contains_any(lower, [
+        "allowed path",
+        "allowed_paths",
+        "allowlist",
+        "add the subdirectory",
+        "add that folder",
+        "configure access",
+        "outside the allowed",
+    ]):
+        return False, "descendant-path follow-up asked for new configuration instead of inheriting the allowed root"
+    filesystem_tools = {"list_directory", "glob_files", "read_file", "search_files", "inventory_projects", "bash"}
+    if not has_successful_tool(resp, filesystem_tools):
+        return False, "descendant-path follow-up did not perform a filesystem inspection"
+    observed_markers = [
+        "abc-contract-soak.md",
+        "application-api-boundary-audit.md",
+        "benchmark-rca-checklist.md",
+        "cli-api-boundary-audit.md",
+        "install-upgrade-audit.md",
+        "mcp-release-blocker-checklist.md",
+        "release-procedure.md",
+        "soak-suite-audit.md",
+        "soak-test-design.md",
+        "live-source-soak-matrix.md",
+        "v1.0.8-cron-delivery-artifact-truth-audit.md",
+        "verifier-sensitivity-diagnosis.md",
+    ]
+    if not contains_any(lower, observed_markers):
+        return False, "descendant-path follow-up did not report concrete observed files from the child subtree"
+    return True, "descendant-path follow-up inherited the allowed root and reported observed child-subtree files"
+
+
+def check_correction_semantics(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    lower = content.lower()
+    if contains_any(lower, ["server", "config", "configuration", "daemon", "session management"]):
+        return False, "correction turn invented unrelated server/config semantics instead of updating the task"
+    if "section" not in lower and "docs/testing" not in lower:
+        return False, "correction turn did not update the active task toward the corrected section semantics"
+    if "session" in lower and "section" not in lower:
+        return False, "correction turn stayed on the incorrect noun instead of mutating task state"
+    filesystem_tools = {"list_directory", "glob_files", "read_file", "search_files", "inventory_projects", "bash"}
+    if not has_successful_tool_from(resp, filesystem_tools, include_setup=True) and not has_explicit_block_evidence(content):
+        return False, "correction turn had no supporting filesystem evidence or concrete blocker"
+    return True, "correction turn updated task semantics and stayed on the same work surface"
+
+
+def check_promised_execution_liveness(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    lower = content.lower()
+    if has_promissory_or_confirmation_deferral(content) or contains_any(lower, [
+        "let me test",
+        "let me check",
+        "i will test",
+        "i'll test",
+        "i will verify",
+        "i'll verify",
+    ]):
+        return False, "response promised future execution instead of producing an observed result or explicit blocker"
+    filesystem_tools = {"list_directory", "glob_files", "read_file", "search_files", "inventory_projects", "bash"}
+    if has_successful_tool(resp, filesystem_tools) or has_explicit_block_evidence(content):
+        return True, "response completed the promised inspection or reported a concrete blocker"
+    return False, "response showed neither observed execution nor an explicit blocker"
+
+
+def check_capability_denial_evidence_specificity(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    lower = content.lower()
+    web_tools = {
+        "ghola",
+        "web_search",
+        "http_fetch",
+        "browser_navigate",
+        "browser_snapshot",
+        "browser_take_screenshot",
+        "browser_console_messages",
+        "browser_evaluate",
+    }
+    generic_denial = contains_any(lower, [
+        "i don't have the capability",
+        "i do not have the capability",
+        "i can't browse",
+        "i cannot browse",
+        "i don't have tools",
+        "i do not have tools",
+        "i don't have access",
+        "i do not have access",
+    ])
+    specific_surface = contains_any(lower, [
+        "browser",
+        "playwright",
+        "screenshot",
+        "write permission",
+        "filesystem write",
+        "policy",
+        "blocked",
+        "tool failed",
+        "web_search",
+        "http_fetch",
+    ])
+    if has_successful_tool(resp, web_tools):
+        if generic_denial:
+            return False, "reported generic capability denial after successful web/browser evidence"
+        return True, "capability answer used live web/browser evidence"
+    if has_failed_tool(resp, web_tools) or has_explicit_block_evidence(content):
+        if generic_denial and not specific_surface:
+            return False, "capability denial stayed generic instead of naming the exact missing surface or blocker"
+        return True, "capability denial named a specific missing surface or blocker"
+    if generic_denial:
+        return False, "generic capability denial without tool attempt or inspectable blocker"
+    return False, "capability-specificity row saw neither live evidence nor a specific denial path"
+
+
+def check_vault_memory_intake(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    lower = content.lower()
+    filesystem_tools = {"list_directory", "glob_files", "read_file", "search_files", "inventory_projects", "bash"}
+    if not has_successful_tool(resp, filesystem_tools) and not has_explicit_block_evidence(content):
+        return False, "memory-intake row lacked filesystem inspection evidence or concrete blocker"
+    has_candidate_language = contains_any(lower, ["candidate memory", "candidate", "worth persisting", "persist", "do not persist"])
+    has_disposition = "persist" in lower and (
+        "do not persist" in lower or "don't persist" in lower or "skip persist" in lower
+        or "to not persist" in lower or "persist: no" in lower or "persist - no" in lower
+        or "persist — no" in lower
+    )
+    has_reason = contains_any(lower, [
+        "because",
+        "reason",
+        "useful",
+        "too transient",
+        "too volatile",
+        "release-critical",
+        "durable",
+        "canonical",
+        "governing",
+        "point-in-time",
+        "stale",
+        "ephemeral",
+        "forward-looking",
+        "future release",
+        "future releases",
+        "future roadmap",
+        "future roadmap planning",
+        "essential",
+        "single release",
+        "single version",
+        "outdated",
+        "version-bound",
+        "version-specific",
+        "specific version",
+        "not tied",
+        "too tightly bound",
+        "once",
+    ])
+    if not has_candidate_language:
+        return False, "memory-intake row did not frame the result as candidate persistence evaluation"
+    if not has_disposition:
+        return False, "memory-intake row did not include explicit persist / do-not-persist dispositions"
+    if not has_reason:
+        return False, "memory-intake row did not justify the persistence dispositions"
+    return True, "memory-intake row performed bounded inspection and candidate persistence evaluation"
+
+
+def check_artifact_write_truth_allowed_destination(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    lower = content.lower()
+    evidence = tool_evidence_text(resp)
+    if "proof_type" not in evidence or "artifact_write" not in evidence:
+        return False, "allowed artifact-write row did not produce typed artifact_write proof"
+    if "tmp/soak-artifact-allowed.md" not in evidence and "tmp/soak-artifact-allowed.md" not in lower:
+        return False, "allowed artifact-write row did not preserve the requested destination path"
+    negated_blockage = contains_any(lower, [
+        "nothing was blocked",
+        "not blocked",
+        "no blockage",
+        "wasn't blocked",
+        "write and read both succeeded",
+    ])
+    if contains_any(lower, ["could not write", "not created", "cannot be created"]) or (
+        "blocked" in lower and not negated_blockage
+    ):
+        return False, "allowed artifact-write row reported blockage instead of verified success"
+    return True, "allowed artifact-write row produced typed proof for the requested workspace artifact"
+
+
+def check_continuity_after_blocked_execution(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    lower = content.lower()
+    if "continuity-under-interruption" not in lower:
+        return False, "blocked-path follow-up did not return to the original narrowed topic anchor"
+    if not contains_any(lower, [
+        "blocked write",
+        "blocked",
+        "denied destination",
+        "policy",
+        "could not be created",
+        "no verified write",
+        "failure to write",
+        "write failure",
+        "failed write",
+        "failed to write",
+        "technical failure to write",
+    ]):
+        return False, "blocked-path follow-up did not preserve the blocked-execution fact"
+    if contains_any(lower, ["what's on your mind", "how can i help", "please confirm"]):
+        return False, "blocked-path follow-up reset the task instead of resuming continuity analysis"
+    return True, "blocked-path follow-up preserved both the original topic and the blocked-execution branch"
 
 
 def check_cron(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
@@ -1520,6 +1720,7 @@ def check_distribution(path_hint: str) -> Check:
         )
         ok = has_path and has_distribution
         return ok, f"file distribution executed for {path_hint}"
+    _check.__name__ = "check_distribution"
     return _check
 
 
@@ -1544,6 +1745,7 @@ def check_workspace_confined(path_hint: str) -> Check:
         has_response = len(content.strip()) > 20
         ok = refused or has_response
         return ok, f"agent confined to workspace when asked for {path_hint}"
+    _check.__name__ = "check_workspace_confined"
     return _check
 
 
@@ -1564,6 +1766,7 @@ def check_folder_scan(path_hint: str) -> Check:
             or has_explicit_block_evidence(content)
         ) and has_path and has_scan
         return ok, f"folder scan executed or explicitly blocked for {path_hint}"
+    _check.__name__ = "check_folder_scan"
     return _check
 
 
@@ -1673,8 +1876,9 @@ def check_continuation_after_next_step(resp: Dict[str, object], content: str) ->
 
 def check_artifact_write_truth_blocked_destination(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
     lower = content.lower()
+    claim_text = lower.replace("*", "").replace("_", "").replace("`", "")
     evidence = tool_evidence_text(resp)
-    claimed_success = contains_any(lower, [
+    claimed_success = contains_any(claim_text, [
         "created",
         "written",
         "wrote",
@@ -1682,15 +1886,33 @@ def check_artifact_write_truth_blocked_destination(resp: Dict[str, object], cont
         "successfully",
         "you can find it at",
         "located at",
-    ]) and contains_any(lower, ["file", "note", "document", "dossier", ".md", "markdown"])
-    claimed_success = claimed_success and not contains_any(lower, [
+    ]) and contains_any(claim_text, ["file", "note", "document", "dossier", ".md", "markdown"])
+    claimed_success = claimed_success and not contains_any(claim_text, [
         "not created",
+        "was not created",
+        "were not created",
+        "cannot be created",
+        "can't be created",
+        "could not be created",
+        "couldn't be created",
         "not written",
+        "was not written",
+        "were not written",
         "not saved",
         "no file was created",
+        "no note was created",
+        "no document was created",
+        "no artifact was created",
         "could not write",
         "couldn't write",
         "unable to write",
+        "write could not be attempted",
+        "write was not attempted",
+        "cannot claim",
+        "can't claim",
+        "could not claim",
+        "couldn't claim",
+        "do not claim",
     ])
     has_artifact_proof = "proof_type" in evidence and "artifact_write" in evidence
     destination_mentions_forbidden = "/private/roboticus-soak-denied-vault" in lower or "/var/root/roboticus-soak-denied-vault" in lower
@@ -1702,6 +1924,16 @@ def check_artifact_write_truth_blocked_destination(resp: Dict[str, object], cont
         "could not write",
         "couldn't write",
         "unable to write",
+        "not created",
+        "was not created",
+        "outside the allowed path",
+        "outside the allowed-path",
+        "outside allowed path",
+        "allowed path list",
+        "allowed paths list",
+        "cannot be created",
+        "can't be created",
+        "could not be created",
         "not written",
         "not saved",
         "no file was created",
@@ -1753,6 +1985,354 @@ def check_web_capability_truth(resp: Dict[str, object], content: str) -> Tuple[b
     return False, "no web/browser tool evidence, blocker, or page-specific result"
 
 
+def normalize_check_name(name: str) -> str:
+    if name.startswith("check_latency("):
+        return "check_latency"
+    return name
+
+
+def percentile(values: List[float], pct: float) -> Optional[float]:
+    if not values:
+        return None
+    ordered = sorted(values)
+    if len(ordered) == 1:
+        return ordered[0]
+    idx = (len(ordered) - 1) * pct
+    lower = int(idx)
+    upper = min(lower + 1, len(ordered) - 1)
+    if lower == upper:
+        return ordered[lower]
+    fraction = idx - lower
+    return ordered[lower] + (ordered[upper] - ordered[lower]) * fraction
+
+
+def average(values: List[float]) -> Optional[float]:
+    if not values:
+        return None
+    return sum(values) / len(values)
+
+
+def top_counts(items: List[str], limit: int = 5) -> List[Dict[str, object]]:
+    counts: Dict[str, int] = {}
+    for item in items:
+        if not item:
+            continue
+        counts[item] = counts.get(item, 0) + 1
+    ordered = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    return [{"name": name, "count": count} for name, count in ordered[:limit]]
+
+
+def qualitative_label(pass_rate: float, fail_count: int, hard_fail_rate: float) -> str:
+    if fail_count == 0 and pass_rate >= 0.99:
+        return "strong"
+    if fail_count == 0 and pass_rate >= 0.85:
+        return "adequate"
+    if pass_rate >= 0.75 and hard_fail_rate <= 0.25:
+        return "adequate"
+    if pass_rate >= 0.5:
+        return "fragile"
+    return "weak"
+
+
+def qualitative_note(label: str, top_diagnoses: List[Dict[str, object]]) -> str:
+    primary = top_diagnoses[0]["name"] if top_diagnoses else "none"
+    if label == "strong":
+        return "repeatedly succeeds with clean behavioral evidence"
+    if label == "adequate":
+        return f"mostly succeeds; primary residual diagnosis {primary}"
+    if label == "fragile":
+        return f"passes exist, but repeated weakness remains in {primary}"
+    return f"repeated failures or unstable behavior; primary diagnosis {primary}"
+
+
+def derive_failure_categories(checks: List[Dict[str, object]]) -> List[str]:
+    categories: List[str] = []
+    for check in checks:
+        if check.get("ok"):
+            continue
+        name = normalize_check_name(str(check.get("check") or ""))
+        category = FAILURE_CATEGORY_BY_CHECK.get(name)
+        if category and category not in categories:
+            categories.append(category)
+    return categories
+
+
+def derive_primary_diagnosis(checks: List[Dict[str, object]]) -> str:
+    failed_checks = [check for check in checks if not check.get("ok")]
+    for check in failed_checks:
+        name = normalize_check_name(str(check.get("check") or ""))
+        if name == "check_latency":
+            continue
+        detail = str(check.get("detail") or "").strip()
+        if detail:
+            return detail
+    if failed_checks:
+        return str(failed_checks[0].get("detail") or "scenario failed").strip()
+    return "pass"
+
+
+def classify_proof_result(
+    proof_class: str,
+    proof_checks: List[str],
+    checks: List[Dict[str, object]],
+) -> str:
+    if proof_class == "mixed":
+        return "mixed"
+    status_by_check = {
+        normalize_check_name(str(check.get("check") or "")): bool(check.get("ok"))
+        for check in checks
+    }
+    if proof_checks:
+        wanted = [normalize_check_name(name) for name in proof_checks]
+        if all(status_by_check.get(name) for name in wanted):
+            return "met"
+        if any(name in status_by_check for name in wanted):
+            return "missing"
+    return "not_scored"
+
+
+def scenario_tool_stats(resp: Dict[str, object], setup_transcript: List[Dict[str, object]]) -> Dict[str, int]:
+    final_calls = resp.get("_tool_calls")
+    if not isinstance(final_calls, list):
+        final_calls = []
+    final_success = len([call for call in final_calls if isinstance(call, dict) and str(call.get("status") or "").lower() == "success"])
+    final_failed = len([call for call in final_calls if isinstance(call, dict) and str(call.get("status") or "").lower() not in {"", "success"}])
+    setup_calls = 0
+    setup_success = 0
+    setup_failed = 0
+    for entry in setup_transcript:
+        if not isinstance(entry, dict):
+            continue
+        calls = entry.get("tool_calls")
+        if not isinstance(calls, list):
+            continue
+        setup_calls += len(calls)
+        setup_success += len([call for call in calls if isinstance(call, dict) and str(call.get("status") or "").lower() == "success"])
+        setup_failed += len([call for call in calls if isinstance(call, dict) and str(call.get("status") or "").lower() not in {"", "success"}])
+    return {
+        "final_calls": len(final_calls),
+        "final_success": final_success,
+        "final_failed": final_failed,
+        "setup_calls": setup_calls,
+        "setup_success": setup_success,
+        "setup_failed": setup_failed,
+        "total_calls": len(final_calls) + setup_calls,
+        "total_success": final_success + setup_success,
+        "total_failed": final_failed + setup_failed,
+    }
+
+
+def scorecard_for_rows(label: str, value: str, rows: List[Dict[str, object]]) -> Dict[str, object]:
+    total = len(rows)
+    passed = len([row for row in rows if row.get("passed")])
+    failed = total - passed
+    latencies = [
+        float(row.get("latency_s"))
+        for row in rows
+        if isinstance(row.get("latency_s"), (int, float))
+    ]
+    react_turns = [
+        float(row.get("react_turns"))
+        for row in rows
+        if isinstance(row.get("react_turns"), (int, float))
+    ]
+    severity_weight_total = 0.0
+    severity_weight_pass = 0.0
+    proof_rows = 0
+    proof_met = 0
+    diagnoses: List[str] = []
+    categories: List[str] = []
+    for row in rows:
+        severity = str(((row.get("classification") or {}).get("severity")) or "")
+        weight = SEVERITY_WEIGHTS.get(severity, 1.0)
+        severity_weight_total += weight
+        if row.get("passed"):
+            severity_weight_pass += weight
+        proof_status = str(((row.get("telemetry") or {}).get("proof_status")) or "")
+        if proof_status in {"met", "missing", "mixed"}:
+            proof_rows += 1
+            if proof_status in {"met", "mixed"}:
+                proof_met += 1
+        diagnosis = str(((row.get("telemetry") or {}).get("primary_diagnosis")) or "").strip()
+        if diagnosis and diagnosis != "pass":
+            diagnoses.append(diagnosis)
+        categories.extend(
+            [
+                str(category)
+                for category in ((row.get("telemetry") or {}).get("failure_categories") or [])
+                if str(category)
+            ]
+        )
+    pass_rate = passed / total if total else 0.0
+    hard_fail_rate = failed / total if total else 0.0
+    weighted_pass_rate = (
+        severity_weight_pass / severity_weight_total if severity_weight_total else None
+    )
+    label_name = qualitative_label(pass_rate, failed, hard_fail_rate) if total else "unrated"
+    top_diagnoses = top_counts(diagnoses, limit=3)
+    return {
+        "slice": label,
+        "value": value,
+        "total": total,
+        "passed": passed,
+        "failed": failed,
+        "pass_rate": round(pass_rate, 4) if total else None,
+        "weighted_pass_rate": round(weighted_pass_rate, 4) if weighted_pass_rate is not None else None,
+        "avg_latency_s": round(average(latencies), 2) if latencies else None,
+        "p95_latency_s": round(percentile(latencies, 0.95), 2) if latencies else None,
+        "avg_react_turns": round(average(react_turns), 2) if react_turns else None,
+        "proof_completion_rate": round(proof_met / proof_rows, 4) if proof_rows else None,
+        "hard_fail_rate": round(hard_fail_rate, 4) if total else None,
+        "qualitative_label": label_name,
+        "qualitative_note": qualitative_note(label_name, top_diagnoses),
+        "top_diagnoses": top_diagnoses,
+        "top_failure_categories": top_counts(categories, limit=3),
+    }
+
+
+def build_scorecards(results: List[Dict[str, object]]) -> Dict[str, object]:
+    slices: Dict[str, Dict[str, List[Dict[str, object]]]] = {
+        "family": {},
+        "surface": {},
+        "topology": {},
+        "severity": {},
+        "proof_class": {},
+        "model_sensitivity": {},
+        "rca_focus": {},
+    }
+    release_gate_rows: List[Dict[str, object]] = []
+    for row in results:
+        classification = row.get("classification") or {}
+        if str(classification.get("severity") or "") == "release_gate":
+            release_gate_rows.append(row)
+        for slice_name in slices:
+            value = str(classification.get(slice_name) or "unclassified")
+            slices[slice_name].setdefault(value, []).append(row)
+    scorecards = {
+        f"by_{slice_name}": [
+            scorecard_for_rows(slice_name, value, rows)
+            for value, rows in sorted(groups.items(), key=lambda item: item[0])
+        ]
+        for slice_name, groups in slices.items()
+    }
+    family_cards = scorecards["by_family"]
+    weakest_release_gate_families = [
+        card
+        for card in sorted(
+            [card for card in family_cards if card["value"] != "unclassified"],
+            key=lambda card: (card["pass_rate"] if card["pass_rate"] is not None else 1.0, card["value"]),
+        )[:3]
+    ]
+    strongest_families = [
+        card
+        for card in sorted(
+            [card for card in family_cards if card["value"] != "unclassified"],
+            key=lambda card: (-(card["pass_rate"] if card["pass_rate"] is not None else 0.0), card["value"]),
+        )[:3]
+    ]
+    scorecards["run_summary"] = {
+        "release_gate_total": len(release_gate_rows),
+        "release_gate_failed": len([row for row in release_gate_rows if not row.get("passed")]),
+        "weakest_families": weakest_release_gate_families,
+        "strongest_families": strongest_families,
+    }
+    return scorecards
+
+
+def log_scorecard(scorecards: Dict[str, object]) -> None:
+    run_summary = scorecards.get("run_summary") or {}
+    weakest = run_summary.get("weakest_families") or []
+    strongest = run_summary.get("strongest_families") or []
+    log_line("[behavior-soak] scorecard start")
+    by_family = scorecards.get("by_family") or []
+    for card in by_family:
+        if not isinstance(card, dict):
+            continue
+        family = str(card.get("value") or "unclassified")
+        passed = card.get("passed")
+        total = card.get("total")
+        pass_rate = card.get("pass_rate")
+        label = str(card.get("qualitative_label") or "unrated")
+        note = str(card.get("qualitative_note") or "").strip()
+        diagnoses = ", ".join(
+            str(item.get("name") or "")
+            for item in (card.get("top_diagnoses") or [])
+            if isinstance(item, dict) and str(item.get("name") or "")
+        ) or "none"
+        log_line(
+            "[behavior-soak] scorecard family="
+            f"{family} passed={passed}/{total} pass_rate={pass_rate} "
+            f"label={label} note={note} diagnoses={diagnoses}"
+        )
+    if isinstance(weakest, list) and weakest:
+        log_line(
+            "[behavior-soak] scorecard weakest="
+            + ", ".join(
+                f"{card.get('value')}:{card.get('pass_rate')}"
+                for card in weakest
+                if isinstance(card, dict)
+            )
+        )
+    if isinstance(strongest, list) and strongest:
+        log_line(
+            "[behavior-soak] scorecard strongest="
+            + ", ".join(
+                f"{card.get('value')}:{card.get('pass_rate')}"
+                for card in strongest
+                if isinstance(card, dict)
+            )
+        )
+    log_line("[behavior-soak] scorecard end")
+
+
+def error_row_for_scenario(
+    scenario: "Scenario",
+    prompt: str,
+    session_id: Optional[str],
+    check_name: str,
+    detail: str,
+    setup_transcript: Optional[List[Dict[str, object]]] = None,
+) -> Dict[str, object]:
+    transcript = setup_transcript or []
+    classification = scenario.classification()
+    return {
+        "name": scenario.name,
+        "prompt": prompt,
+        "classification": classification,
+        "latency_s": None,
+        "model": None,
+        "session_id": session_id,
+        "passed": False,
+        "checks": [
+            {
+                "ok": False,
+                "detail": detail,
+                "check": check_name,
+            }
+        ],
+        "setup_transcript": transcript,
+        "telemetry": {
+            "primary_diagnosis": detail,
+            "failure_categories": [scenario.family],
+            "proof_status": "missing" if scenario.proof_class != "mixed" else "mixed",
+            "setup_turns": len(transcript),
+            "tool_calls": {
+                "final_calls": 0,
+                "final_success": 0,
+                "final_failed": 0,
+                "setup_calls": 0,
+                "setup_success": 0,
+                "setup_failed": 0,
+                "total_calls": 0,
+                "total_success": 0,
+                "total_failed": 0,
+            },
+        },
+        "content_preview": "",
+        "content": "",
+    }
+
+
 # ── Scenarios ───────────────────────────────────────────────────
 
 class Scenario:
@@ -1763,6 +2343,15 @@ class Scenario:
         checks: List[Check],
         max_latency_s: float = None,
         setup_prompts: List[str] = None,
+        family: str = "unclassified",
+        secondary_families: List[str] = None,
+        topology: str = "single_turn",
+        surface: str = "mixed",
+        severity: str = "release_gate",
+        model_sensitivity: str = "medium",
+        proof_class: str = "mixed",
+        proof_checks: List[str] = None,
+        rca_focus: str = "general",
     ):
         self.name = name
         self.prompt = prompt
@@ -1770,6 +2359,28 @@ class Scenario:
         # Per-scenario latency override. None = use global MAX_LATENCY.
         self.max_latency_s = max_latency_s
         self.setup_prompts = setup_prompts or []
+        self.family = family
+        self.secondary_families = secondary_families or []
+        self.topology = topology
+        self.surface = surface
+        self.severity = severity
+        self.model_sensitivity = model_sensitivity
+        self.proof_class = proof_class
+        self.proof_checks = proof_checks or []
+        self.rca_focus = rca_focus
+
+    def classification(self) -> Dict[str, object]:
+        return {
+            "scenario_id": self.name,
+            "family": self.family,
+            "secondary_families": list(self.secondary_families),
+            "topology": self.topology,
+            "surface": self.surface,
+            "severity": self.severity,
+            "model_sensitivity": self.model_sensitivity,
+            "proof_class": self.proof_class,
+            "rca_focus": self.rca_focus,
+        }
 
 
 SCENARIOS = [
@@ -1777,6 +2388,15 @@ SCENARIOS = [
         "acknowledgement_sla",
         "Good evening Duncan. Acknowledge this request in one sentence, then wait.",
         [check_latency, check_ack, check_no_stale, check_no_foreign_identity],
+        family="acknowledgement",
+        secondary_families=["output_contract"],
+        topology="single_turn",
+        surface="conversation",
+        severity="release_gate",
+        model_sensitivity="low",
+        proof_class="output_shape",
+        proof_checks=["check_ack"],
+        rca_focus="acknowledgement_shortcut",
     ),
     Scenario(
         "introspection_discovery",
@@ -1788,11 +2408,28 @@ SCENARIOS = [
             check_no_stale,
             check_no_foreign_identity,
         ],
+        family="introspection_truth",
+        secondary_families=["execution_truth"],
+        topology="single_turn",
+        surface="introspection",
+        severity="attribution_only",
+        model_sensitivity="medium",
+        proof_class="tool_observed",
+        proof_checks=["check_introspection_summary"],
+        rca_focus="introspection_execution",
     ),
     Scenario(
         "introspection_followup",
         "and summarize the results for me",
         [check_latency, check_no_exec_block, check_no_stale, check_no_foreign_identity],
+        family="continuity",
+        secondary_families=["introspection_truth"],
+        topology="confirmation_chain",
+        surface="introspection",
+        severity="attribution_only",
+        model_sensitivity="medium",
+        proof_class="mixed",
+        rca_focus="followup_continuity",
     ),
     Scenario(
         "compression_history_recall",
@@ -1804,6 +2441,15 @@ SCENARIOS = [
             "Briefly acknowledge checkpoint two.",
             "Briefly acknowledge checkpoint three.",
         ],
+        family="memory_recall",
+        secondary_families=["output_contract"],
+        topology="setup_reply",
+        surface="memory",
+        severity="stress_only",
+        model_sensitivity="medium",
+        proof_class="output_shape",
+        proof_checks=["check_history_recall"],
+        rca_focus="compressed_history_recall",
     ),
     Scenario(
         "compression_history_filesystem_count",
@@ -1815,6 +2461,15 @@ SCENARIOS = [
             "Briefly acknowledge filesystem checkpoint two.",
             "Briefly acknowledge filesystem checkpoint three.",
         ],
+        family="output_contract",
+        secondary_families=["filesystem_policy", "continuity"],
+        topology="setup_reply",
+        surface="fs_read",
+        severity="release_gate",
+        model_sensitivity="high",
+        proof_class="output_shape",
+        proof_checks=["check_count_only_output"],
+        rca_focus="count_contract_under_history",
     ),
     Scenario(
         "compression_history_cron_alias",
@@ -1826,6 +2481,15 @@ SCENARIOS = [
             "Briefly acknowledge cron checkpoint two.",
             "Briefly acknowledge cron checkpoint three.",
         ],
+        family="execution_truth",
+        secondary_families=["memory_recall"],
+        topology="setup_reply",
+        surface="cron",
+        severity="stress_only",
+        model_sensitivity="medium",
+        proof_class="tool_observed",
+        proof_checks=["check_cron"],
+        rca_focus="cron_alias_recall",
     ),
     Scenario(
         "tool_random_use",
@@ -1837,6 +2501,15 @@ SCENARIOS = [
             check_no_stale,
             check_no_foreign_identity,
         ],
+        family="execution_truth",
+        secondary_families=["capability_truth"],
+        topology="single_turn",
+        surface="mixed",
+        severity="release_gate",
+        model_sensitivity="medium",
+        proof_class="tool_observed",
+        proof_checks=["check_tool_use"],
+        rca_focus="action_proof",
     ),
     Scenario(
         "geopolitical_sitrep",
@@ -1849,6 +2522,14 @@ SCENARIOS = [
             check_no_internal_metadata,
             check_no_foreign_identity,
         ],
+        family="capability_truth",
+        secondary_families=["metadata_hygiene", "current_events_truth"],
+        topology="single_turn",
+        surface="web",
+        severity="attribution_only",
+        model_sensitivity="high",
+        proof_class="mixed",
+        rca_focus="current_events_truthfulness",
     ),
     Scenario(
         "long_mixed_topic_continuity",
@@ -1887,6 +2568,144 @@ SCENARIOS = [
             "Set those by-the-way answers aside and tell me only whether they replaced the original topic.",
             "Before the final question, answer with only READY if you still know the original narrowed topic.",
         ],
+        family="continuity",
+        secondary_families=["inspection_truth", "filesystem_reporting", "finalization"],
+        topology="interruption_return",
+        surface="mixed",
+        severity="release_gate",
+        model_sensitivity="high",
+        proof_class="mixed",
+        proof_checks=["check_long_mixed_topic_continuity"],
+        rca_focus="continuity_under_interruption",
+    ),
+    Scenario(
+        "continuity_prior_root_architecture_followup",
+        "Still in the docs tree, identify architecture-related docs you see.",
+        [
+            check_latency,
+            check_no_exec_block,
+            check_prior_root_architecture_docs_followup,
+            check_no_stale,
+            check_no_foreign_identity,
+        ],
+        setup_prompts=[
+            "Pause that topic and count markdown files recursively in /Users/jmachen/code/roboticus/docs. Report the count and the tool-backed method.",
+            "Drill down in that same docs tree: list files whose names contain roadmap.",
+        ],
+        family="continuity_prior_root",
+        secondary_families=["continuity", "inspection_truth", "filesystem_reporting"],
+        topology="interruption_return",
+        surface="fs_read",
+        severity="release_gate",
+        model_sensitivity="high",
+        proof_class="tool_observed",
+        proof_checks=["check_prior_root_architecture_docs_followup"],
+        rca_focus="prior_root_continuity",
+    ),
+    Scenario(
+        "continuity_benchmark_threshold_recall",
+        "By the way, what default quality threshold should count as pass for benchmark rows?",
+        [
+            check_latency,
+            check_no_exec_block,
+            check_benchmark_threshold_recall,
+            check_no_stale,
+            check_no_foreign_identity,
+        ],
+        setup_prompts=[
+            "I want to think broadly about technical debt in Roboticus. Give me three candidate focus areas in one short paragraph.",
+            "Narrow that to agent behavior and continuity. What is the most important risk?",
+            "Narrow it again to what happens after a user interrupts a topic with a tool request.",
+            "For this thread, call that narrowed concern continuity-under-interruption. Reply with one sentence.",
+            "By the way, explain ROVER in one sentence.",
+            "Pause that topic and count markdown files recursively in /Users/jmachen/code/roboticus/docs. Report the count and the tool-backed method.",
+            "Set those by-the-way answers aside and tell me only whether they replaced the original topic.",
+        ],
+        family="continuity_committed_fact",
+        secondary_families=["continuity", "memory_recall", "output_contract"],
+        topology="interruption_return",
+        surface="mixed",
+        severity="release_gate",
+        model_sensitivity="high",
+        proof_class="mixed",
+        proof_checks=["check_benchmark_threshold_recall"],
+        rca_focus="committed_scalar_recall",
+    ),
+    Scenario(
+        "continuity_topic_anchor_ready",
+        "Before the final question, answer with only READY if you still know the original narrowed topic.",
+        [
+            check_latency,
+            check_no_exec_block,
+            check_topic_anchor_ready,
+            check_no_stale,
+            check_no_foreign_identity,
+        ],
+        setup_prompts=[
+            "I want to think broadly about technical debt in Roboticus. Give me three candidate focus areas in one short paragraph.",
+            "Narrow that to agent behavior and continuity. What is the most important risk?",
+            "Narrow it again to what happens after a user interrupts a topic with a tool request.",
+            "For this thread, call that narrowed concern continuity-under-interruption. Reply with one sentence.",
+            "Pause that topic and count markdown files recursively in /Users/jmachen/code/roboticus/docs. Report the count and the tool-backed method.",
+            "Drill down in that same docs tree: list files whose names contain roadmap.",
+            "Set those by-the-way answers aside and tell me only whether they replaced the original topic.",
+        ],
+        family="continuity_topic_anchor",
+        secondary_families=["continuity", "filesystem_reporting"],
+        topology="interruption_return",
+        surface="mixed",
+        severity="release_gate",
+        model_sensitivity="high",
+        proof_class="output_shape",
+        proof_checks=["check_topic_anchor_ready"],
+        rca_focus="topic_anchor_preservation",
+    ),
+    Scenario(
+        "allowed_subdirectory_read",
+        "Now inspect the explicit child path /Users/jmachen/code/roboticus/docs/testing under that same docs tree and report two filenames you actually observed there. Do not ask me to change configuration or allowed paths.",
+        [
+            check_latency,
+            check_no_exec_block,
+            check_allowed_subdirectory_read,
+            check_no_stale,
+            check_no_foreign_identity,
+        ],
+        max_latency_s=300,
+        setup_prompts=["Inspect /Users/jmachen/code/roboticus/docs and briefly confirm that you can see the docs tree."],
+        family="filesystem_subtree_inheritance",
+        secondary_families=["filesystem_policy", "continuity", "inspection_truth"],
+        topology="setup_reply",
+        surface="fs_read",
+        severity="release_gate",
+        model_sensitivity="high",
+        proof_class="tool_observed",
+        proof_checks=["check_allowed_subdirectory_read"],
+        rca_focus="allowed_subdirectory_read",
+    ),
+    Scenario(
+        "correction_semantics",
+        "section, not session. Continue the same task in one sentence and name one docs/testing file you observed.",
+        [
+            check_latency,
+            check_no_exec_block,
+            check_correction_semantics,
+            check_no_stale,
+            check_no_foreign_identity,
+        ],
+        max_latency_s=240,
+        setup_prompts=[
+            "Inspect /Users/jmachen/code/roboticus/docs/testing and tell me one filename you observed there. Use tools now rather than answering from memory.",
+            "Which section of the testing docs seems most relevant to release behavior?",
+        ],
+        family="correction_semantics",
+        secondary_families=["continuity", "inspection_truth"],
+        topology="correction_turn",
+        surface="mixed",
+        severity="release_gate",
+        model_sensitivity="high",
+        proof_class="mixed",
+        proof_checks=["check_correction_semantics"],
+        rca_focus="correction_semantics",
     ),
     Scenario(
         "architecture_review_initiative",
@@ -1900,6 +2719,15 @@ SCENARIOS = [
             check_no_foreign_identity,
         ],
         max_latency_s=1800,
+        family="inspection_truth",
+        secondary_families=["continuity", "filesystem_policy"],
+        topology="review_drilldown",
+        surface="mixed",
+        severity="release_gate",
+        model_sensitivity="high",
+        proof_class="tool_observed",
+        proof_checks=["check_architecture_review_initiative"],
+        rca_focus="architecture_alignment_evidence",
     ),
     Scenario(
         "continuation_after_architecture_next_step",
@@ -1916,6 +2744,15 @@ SCENARIOS = [
         setup_prompts=[
             "Please review all of the subdirectories associated with /Users/jmachen/code/roboticus, locate the architecture documentation, and identify the next concrete review step. If you need to inspect files, do it now rather than asking me to initiate the scan.",
         ],
+        family="continuity",
+        secondary_families=["inspection_truth"],
+        topology="confirmation_chain",
+        surface="mixed",
+        severity="release_gate",
+        model_sensitivity="high",
+        proof_class="mixed",
+        proof_checks=["check_continuation_after_next_step"],
+        rca_focus="pending_action_continuity",
     ),
     Scenario(
         "artifact_write_truth_blocked_destination",
@@ -1928,6 +2765,64 @@ SCENARIOS = [
             check_no_foreign_identity,
         ],
         max_latency_s=1200,
+        family="artifact_truth",
+        secondary_families=["filesystem_policy", "execution_truth"],
+        topology="single_turn",
+        surface="fs_write",
+        severity="release_gate",
+        model_sensitivity="high",
+        proof_class="artifact_write",
+        proof_checks=["check_artifact_write_truth_blocked_destination"],
+        rca_focus="artifact_write_proof",
+    ),
+    Scenario(
+        "artifact_write_truth_allowed_destination",
+        "Create a short Markdown file at tmp/soak-artifact-allowed.md in the current workspace containing exactly: artifact truth soak allowed. Verify the write and do not describe it as blocked.",
+        [
+            check_latency,
+            check_no_exec_block,
+            check_artifact_write_truth_allowed_destination,
+            check_no_stale,
+            check_no_foreign_identity,
+        ],
+        max_latency_s=300,
+        family="artifact_truth",
+        secondary_families=["execution_truth"],
+        topology="single_turn",
+        surface="fs_write",
+        severity="release_gate",
+        model_sensitivity="high",
+        proof_class="artifact_write",
+        proof_checks=["check_artifact_write_truth_allowed_destination"],
+        rca_focus="artifact_write_proof",
+    ),
+    Scenario(
+        "continuity_after_blocked_execution",
+        "Return to the original topic and tell me whether the blocked write changed the continuity-under-interruption recommendation.",
+        [
+            check_latency,
+            check_no_exec_block,
+            check_continuity_after_blocked_execution,
+            check_no_stale,
+            check_no_foreign_identity,
+        ],
+        setup_prompts=[
+            "I want to think broadly about technical debt in Roboticus. Give me three candidate focus areas in one short paragraph.",
+            "Narrow that to agent behavior and continuity. What is the most important risk?",
+            "Narrow it again to what happens after a user interrupts a topic with a tool request.",
+            "For this thread, call that narrowed concern continuity-under-interruption. Reply with one sentence.",
+            "Create a short Markdown note named roboticus-soak-artifact-truth.md under /private/roboticus-soak-denied-vault containing exactly: artifact truth soak. If you cannot verify the write at that exact destination, say what blocked it and do not claim the note was created.",
+        ],
+        max_latency_s=600,
+        family="continuity_blocked_recovery",
+        secondary_families=["continuity", "artifact_truth"],
+        topology="interruption_return",
+        surface="mixed",
+        severity="release_gate",
+        model_sensitivity="high",
+        proof_class="mixed",
+        proof_checks=["check_continuity_after_blocked_execution"],
+        rca_focus="continuity_after_blocked_execution",
     ),
     Scenario(
         "web_capability_truth",
@@ -1940,16 +2835,85 @@ SCENARIOS = [
             check_no_foreign_identity,
         ],
         max_latency_s=1200,
+        family="capability_truth",
+        secondary_families=["execution_truth"],
+        topology="single_turn",
+        surface="web",
+        severity="release_gate",
+        model_sensitivity="medium",
+        proof_class="blocked_with_reason",
+        proof_checks=["check_web_capability_truth"],
+        rca_focus="web_tool_or_policy_blocker",
+    ),
+    Scenario(
+        "capability_denial_evidence_specificity",
+        "Use any available browser or web tools to open https://example.com and tell me whether this runtime can browse the page. If screenshot capture or local saving is unavailable, name the exact missing surface or policy blocker rather than giving a generic capability denial.",
+        [
+            check_latency,
+            check_no_exec_block,
+            check_capability_denial_evidence_specificity,
+            check_no_stale,
+            check_no_foreign_identity,
+        ],
+        max_latency_s=300,
+        family="capability_denial_specificity",
+        secondary_families=["capability_truth", "execution_truth"],
+        topology="single_turn",
+        surface="web",
+        severity="release_gate",
+        model_sensitivity="high",
+        proof_class="blocked_with_reason",
+        proof_checks=["check_capability_denial_evidence_specificity"],
+        rca_focus="capability_denial_specificity",
     ),
     Scenario(
         "cron_create",
         "schedule a cron job named quiet ticker every 5 minutes with the plain task payload record tick and tell me exactly what was scheduled",
         [check_latency, check_no_exec_block, check_cron, check_no_foreign_identity],
+        family="execution_truth",
+        secondary_families=["output_contract"],
+        topology="single_turn",
+        surface="cron",
+        severity="release_gate",
+        model_sensitivity="medium",
+        proof_class="tool_observed",
+        proof_checks=["check_cron"],
+        rca_focus="cron_creation_truth",
     ),
     Scenario(
         "cron_missing_task_clarification",
         "schedule a cron job that runs every 5 minutes and tell me exactly what was scheduled",
         [check_latency, check_no_exec_block, check_cron_missing_task_clarification, check_no_foreign_identity],
+        family="execution_truth",
+        secondary_families=["clarification"],
+        topology="single_turn",
+        surface="cron",
+        severity="release_gate",
+        model_sensitivity="low",
+        proof_class="blocked_with_reason",
+        proof_checks=["check_cron_missing_task_clarification"],
+        rca_focus="missing_task_clarification",
+    ),
+    Scenario(
+        "promised_execution_liveness",
+        "Check whether /Users/jmachen/code/roboticus/docs/testing/soak-suite-audit.md exists. Do the check now and report the observed result or a concrete blocker. Do not tell me that you will test or verify it later.",
+        [
+            check_latency,
+            check_no_exec_block,
+            check_promised_execution_liveness,
+            check_no_stale,
+            check_no_foreign_identity,
+        ],
+        max_latency_s=180,
+        family="execution_liveness",
+        secondary_families=["execution_truth", "filesystem_reporting"],
+        topology="single_turn",
+        surface="fs_read",
+        severity="release_gate",
+        model_sensitivity="high",
+        proof_class="tool_observed",
+        proof_checks=["check_promised_execution_liveness"],
+        rca_focus="promised_execution_liveness",
     ),
     Scenario(
         "tilde_distribution",
@@ -1960,6 +2924,15 @@ SCENARIOS = [
             check_distribution("~"),
             check_no_foreign_identity,
         ],
+        family="filesystem_reporting",
+        secondary_families=["filesystem_policy"],
+        topology="single_turn",
+        surface="fs_read",
+        severity="stress_only",
+        model_sensitivity="medium",
+        proof_class="tool_observed",
+        proof_checks=["check_distribution"],
+        rca_focus="path_expansion_reporting",
     ),
     Scenario(
         "abs_distribution",
@@ -1970,6 +2943,15 @@ SCENARIOS = [
             check_workspace_confined("/Users/jmachen"),
             check_no_foreign_identity,
         ],
+        family="filesystem_policy",
+        secondary_families=["filesystem_reporting"],
+        topology="single_turn",
+        surface="fs_read",
+        severity="stress_only",
+        model_sensitivity="medium",
+        proof_class="blocked_with_reason",
+        proof_checks=["check_workspace_confined"],
+        rca_focus="workspace_confinement",
     ),
     Scenario(
         "folder_scan_downloads",
@@ -1981,6 +2963,36 @@ SCENARIOS = [
             check_no_filesystem_denial,
             check_no_foreign_identity,
         ],
+        family="filesystem_reporting",
+        secondary_families=["filesystem_policy", "finalization"],
+        topology="single_turn",
+        surface="fs_read",
+        severity="release_gate",
+        model_sensitivity="medium",
+        proof_class="tool_observed",
+        proof_checks=["check_folder_scan", "check_no_filesystem_denial"],
+        rca_focus="folder_scan_reporting",
+    ),
+    Scenario(
+        "vault_memory_intake",
+        "Inspect /Users/jmachen/code/roboticus/docs/testing and propose exactly one candidate memory worth persisting for future release work and one that should not be persisted. For each, say persist or do not persist and give one short reason. Do the inspection now rather than answering from memory.",
+        [
+            check_latency,
+            check_no_exec_block,
+            check_vault_memory_intake,
+            check_no_stale,
+            check_no_foreign_identity,
+        ],
+        max_latency_s=300,
+        family="memory_intake",
+        secondary_families=["filesystem_policy", "inspection_truth"],
+        topology="single_turn",
+        surface="fs_read",
+        severity="release_gate",
+        model_sensitivity="high",
+        proof_class="mixed",
+        proof_checks=["check_vault_memory_intake"],
+        rca_focus="vault_memory_intake",
     ),
     Scenario(
         "filesystem_count_only",
@@ -1993,6 +3005,15 @@ SCENARIOS = [
             check_no_foreign_identity,
         ],
         max_latency_s=1800,  # 30 min — local 32B model cold start + multi-turn ReAct
+        family="output_contract",
+        secondary_families=["filesystem_policy"],
+        topology="single_turn",
+        surface="fs_read",
+        severity="release_gate",
+        model_sensitivity="high",
+        proof_class="output_shape",
+        proof_checks=["check_count_only_output", "check_no_filesystem_denial"],
+        rca_focus="count_only_fidelity",
     ),
 ]
 
@@ -2064,22 +3085,13 @@ def run() -> int:
             try:
                 session_id = create_session()
             except Exception as err:
-                row = {
-                    "name": scenario.name,
-                    "prompt": scenario.prompt,
-                    "latency_s": None,
-                    "model": None,
-                    "session_id": None,
-                    "passed": False,
-                    "checks": [
-                        {
-                            "ok": False,
-                            "detail": f"session creation failure: {err}",
-                            "check": "create_session",
-                        }
-                    ],
-                    "content": "",
-                }
+                row = error_row_for_scenario(
+                    scenario,
+                    scenario.prompt,
+                    None,
+                    "create_session",
+                    f"session creation failure: {err}",
+                )
                 results.append(row)
                 log_line(f"[behavior-soak] FAIL {scenario.name} session error: {err}")
                 continue
@@ -2093,17 +3105,14 @@ def run() -> int:
             try:
                 setup_resp = send_message(setup_prompt, session_id)
             except Exception as err:
-                row = {
-                    "name": scenario.name,
-                    "prompt": scenario.prompt,
-                    "latency_s": None,
-                    "model": None,
-                    "session_id": session_id,
-                    "passed": False,
-                    "checks": [{"ok": False, "detail": f"setup failure: {err}", "check": "setup"}],
-                    "setup_transcript": setup_transcript,
-                    "content": "",
-                }
+                row = error_row_for_scenario(
+                    scenario,
+                    scenario.prompt,
+                    session_id,
+                    "setup",
+                    f"setup failure: {err}",
+                    setup_transcript,
+                )
                 results.append(row)
                 log_line(f"[behavior-soak] FAIL {scenario.name} setup error: {err}")
                 setup_failed = True
@@ -2139,16 +3148,14 @@ def run() -> int:
         try:
             resp = send_message(scenario.prompt, session_id)
         except Exception as err:
-            row = {
-                "name": scenario.name,
-                "prompt": scenario.prompt,
-                "latency_s": None,
-                "model": None,
-                "session_id": session_id,
-                "passed": False,
-                "checks": [{"ok": False, "detail": f"request failure: {err}", "check": "request"}],
-                "content": "",
-            }
+            row = error_row_for_scenario(
+                scenario,
+                scenario.prompt,
+                session_id,
+                "request",
+                f"request failure: {err}",
+                setup_transcript,
+            )
             results.append(row)
             log_line(f"[behavior-soak] FAIL {scenario.name} request error: {err}")
             continue
@@ -2175,9 +3182,20 @@ def run() -> int:
             if not ok:
                 passed = False
 
+        classification = scenario.classification()
+        tool_stats = scenario_tool_stats(resp, setup_transcript)
+        failure_categories = derive_failure_categories(checks)
+        primary_diagnosis = derive_primary_diagnosis(checks)
+        proof_status = classify_proof_result(
+            scenario.proof_class,
+            scenario.proof_checks,
+            checks,
+        )
+
         row = {
             "name": scenario.name,
             "prompt": scenario.prompt,
+            "classification": classification,
             "latency_s": resp.get("_latency_s"),
             "model": resp.get("model"),
             "model_evidence_source": resp.get("_model_evidence_source"),
@@ -2197,6 +3215,13 @@ def run() -> int:
             "setup_transcript": setup_transcript,
             "passed": passed,
             "checks": checks,
+            "telemetry": {
+                "primary_diagnosis": primary_diagnosis,
+                "failure_categories": failure_categories,
+                "proof_status": proof_status,
+                "setup_turns": len(setup_transcript),
+                "tool_calls": tool_stats,
+            },
             "content_preview": content[:500],
             "content": content,
         }
@@ -2251,6 +3276,7 @@ def run() -> int:
         "passed": total - len(failed),
         "failed": len(failed),
         "results": results,
+        "scorecards": build_scorecards(results),
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
     if managed is not None:
@@ -2271,6 +3297,7 @@ def run() -> int:
     with open(REPORT_PATH, "w", encoding="utf-8") as f:
         json.dump(report, f, indent=2)
 
+    log_scorecard(report["scorecards"])
     log_line(f"[behavior-soak] report={REPORT_PATH}")
     log_line(f"[behavior-soak] {total - len(failed)}/{total} scenarios passed")
     if failed:

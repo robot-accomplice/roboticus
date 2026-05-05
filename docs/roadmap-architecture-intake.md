@@ -65,6 +65,9 @@ Architecture implication:
 - Roboticus browser support should be built behind a backend interface:
   - native browser backend
   - external `agent-browser`-compatible backend
+- Carbonyl or any comparable terminal/web renderer should be evaluated as one
+  concrete external backend candidate, not as a plugin-owned browser policy
+  surface
 - policy, provenance, and tool surfaces must be backend-agnostic
 
 Must preserve:

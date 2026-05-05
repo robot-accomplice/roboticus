@@ -1028,6 +1028,7 @@ func (s *Store) ensureOptionalColumns() error {
 		{Table: "exercise_results", Column: "model_state_start_json", ColType: "TEXT"},
 		{Table: "exercise_results", Column: "model_state_end_json", ColType: "TEXT"},
 		{Table: "turn_diagnostics", Column: "resource_snapshot_json", ColType: "TEXT"},
+		{Table: "cron_jobs", Column: "delivery_recipient", ColType: "TEXT"},
 	}
 
 	for _, col := range nullableColumns {

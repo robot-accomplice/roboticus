@@ -361,7 +361,7 @@ func resolvedInspectionTaskRequiresEvidence(ctx *GuardContext) bool {
 	if isContextSettingOnlyTurn(ctx.UserPrompt) {
 		return false
 	}
-	if !inspectionPromptHasResolvableTarget(ctx.UserPrompt) {
+	if !inspectionPromptResolvesAgainstGuardContext(ctx) {
 		return false
 	}
 	for _, name := range ctx.SelectedToolNames {
@@ -370,6 +370,16 @@ func resolvedInspectionTaskRequiresEvidence(ctx *GuardContext) bool {
 		}
 	}
 	return false
+}
+
+func inspectionPromptResolvesAgainstGuardContext(ctx *GuardContext) bool {
+	if ctx == nil {
+		return false
+	}
+	if inspectionPromptHasResolvableTarget(ctx.UserPrompt) {
+		return true
+	}
+	return len(ctx.InspectionRoots) == 1 && referencesPriorInspectionRoot(ctx.UserPrompt)
 }
 
 func inspectionPromptHasResolvableTarget(prompt string) bool {
@@ -454,15 +464,53 @@ func persistentArtifactProofRequired(prompt string) bool {
 }
 
 func responseClaimsPersistentArtifactMutation(content string) bool {
-	lower := strings.ToLower(content)
+	lower := normalizeArtifactClaimText(content)
+	if responseDeniesPersistentArtifactMutation(lower) {
+		return false
+	}
 	claimMarkers := []string{
 		"created", "wrote", "written", "saved", "stored", "updated", "added",
+		"complete", "completed", "in place", "verified",
 	}
 	artifactMarkers := []string{
 		"note", "document", "doc", "markdown", ".md", "file", "vault", "obsidian",
 	}
 	return containsAnyMarker(lower, claimMarkers) &&
 		(containsAnyMarker(lower, artifactMarkers) || artifactPathMentionRE.MatchString(lower))
+}
+
+func normalizeArtifactClaimText(content string) string {
+	lower := strings.ToLower(content)
+	replacer := strings.NewReplacer("*", "", "_", "", "`", "")
+	return replacer.Replace(lower)
+}
+
+func responseDeniesPersistentArtifactMutation(lower string) bool {
+	denialMarkers := []string{
+		"not created",
+		"not written",
+		"not saved",
+		"was not created",
+		"were not created",
+		"was not written",
+		"were not written",
+		"could not be created",
+		"couldn't be created",
+		"could not write",
+		"couldn't write",
+		"unable to write",
+		"no file was created",
+		"no note was created",
+		"no document was created",
+		"no artifact was created",
+		"no verified write",
+		"cannot claim",
+		"can't claim",
+		"could not claim",
+		"couldn't claim",
+		"do not claim",
+	}
+	return containsAnyMarker(lower, denialMarkers)
 }
 
 func hasSuccessfulArtifactWriteEvidence(results []ToolResultEntry) bool {
@@ -510,7 +558,7 @@ func inspectionListingCoverageRequired(prompt string) bool {
 		return false
 	}
 	actionMarkers := []string{"list", "report", "summarize", "summary", "top-level", "entries", "contents", "what is there", "what's there"}
-	targetMarkers := []string{"directory", "folder", "path", "vault", "files", "entries", "contents"}
+	targetMarkers := []string{"directory", "folder", "path", "vault", "files", "filenames", "filename", "file names", "entries", "contents"}
 	return containsAnyMarker(lower, actionMarkers) && containsAnyMarker(lower, targetMarkers)
 }
 
@@ -523,7 +571,7 @@ func inspectionAggregatePrompt(lowerPrompt string) bool {
 func inspectionEntryListingPrompt(lowerPrompt string) bool {
 	return containsAnyMarker(lowerPrompt, []string{
 		"list", "entries", "contents", "names", "filenames", "file names",
-		"top-level", "top level", "show me", "what is there", "what's there",
+		"filename", "top-level", "top level", "show me", "what is there", "what's there",
 	})
 }
 

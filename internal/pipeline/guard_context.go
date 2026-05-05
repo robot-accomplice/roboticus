@@ -56,6 +56,11 @@ type GuardContext struct {
 	// artifact-authoring turn. Artifact-write claims must prove writes under
 	// this root when it is present.
 	DestinationRoot string
+
+	// InspectionRoots are the resolved filesystem roots for the current
+	// focused inspection turn, including prior-root carry-forward when the
+	// operator says "still in that tree" or equivalent.
+	InspectionRoots []string
 }
 
 // ToolResultEntry pairs a tool name with its output.

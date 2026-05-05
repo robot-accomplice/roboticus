@@ -212,6 +212,14 @@ func (g *OutputContractGuard) CheckWithContext(content string, ctx *GuardContext
 		return GuardResult{Passed: true}
 	}
 	trimmed := strings.TrimSpace(content)
+	if required := explicitCorrectionRequiredTerm(ctx.UserPrompt); required != "" {
+		if !strings.Contains(strings.ToLower(trimmed), required) {
+			return GuardResult{
+				Passed: false, Retry: true,
+				Reason: "explicit correction response omitted corrected term: " + required,
+			}
+		}
+	}
 	if literal := replyOnlyLiteral(ctx.UserPrompt); literal != "" {
 		if strings.EqualFold(strings.Trim(trimmed, " \t\r\n.!,;:\"'`"), literal) && !strings.Contains(trimmed, "\n") {
 			return GuardResult{Passed: true}
@@ -270,6 +278,19 @@ func (g *OutputContractGuard) CheckWithContext(content string, ctx *GuardContext
 	return GuardResult{Passed: true}
 }
 
+var explicitCorrectionRequiredTermRe = regexp.MustCompile(`(?i)^\s*([a-z][a-z0-9_-]{1,40})\s*,\s*not\s+[a-z][a-z0-9_-]{1,40}\b`)
+
+func explicitCorrectionRequiredTerm(prompt string) string {
+	if !isShortExplicitCorrectionFollowup(prompt) {
+		return ""
+	}
+	matches := explicitCorrectionRequiredTermRe.FindStringSubmatch(prompt)
+	if len(matches) < 2 {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(matches[1]))
+}
+
 func isFutureScopedOutputContract(prompt string) bool {
 	lower := strings.ToLower(prompt)
 	return isContextSettingOnlyTurn(lower) && containsAnyMarker(lower, []string{
@@ -306,11 +327,27 @@ func countSentences(content string) int {
 	if content == "" {
 		return 0
 	}
+	runes := []rune(content)
 	count := 0
 	inSentence := false
-	for _, r := range content {
+	inCodeSpan := false
+	for i, r := range runes {
+		if r == '`' {
+			inCodeSpan = !inCodeSpan
+			continue
+		}
+		if inCodeSpan {
+			continue
+		}
 		switch r {
-		case '.', '!', '?':
+		case '.':
+			prevAlphaNum := i > 0 && isSentenceTokenAlphaNum(runes[i-1])
+			nextAlphaNum := i+1 < len(runes) && isSentenceTokenAlphaNum(runes[i+1])
+			if prevAlphaNum && nextAlphaNum {
+				continue
+			}
+			fallthrough
+		case '!', '?':
 			if inSentence {
 				count++
 				inSentence = false
@@ -327,6 +364,12 @@ func countSentences(content string) int {
 		count++
 	}
 	return count
+}
+
+func isSentenceTokenAlphaNum(r rune) bool {
+	return (r >= 'a' && r <= 'z') ||
+		(r >= 'A' && r <= 'Z') ||
+		(r >= '0' && r <= '9')
 }
 
 // --- UserEchoGuard ---

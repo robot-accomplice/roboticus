@@ -18,10 +18,17 @@ release branch:
 1. architecture changes are complete
 2. documentation changes are complete
 3. code changes are complete
-4. unit, integration, e2e, smoke, soak, and behavioral soak gates are green
-5. code audit is complete
-6. deployment / upgrade audit is complete
-7. release notes, architecture docs, regression matrix, and site changelog are updated
+4. the release-required soak-suite audit exists, is current, and includes a
+   decision-complete closure plan for every release-gate blind spot
+5. connector business-logic audit exists for any connector touched by the
+   release, and any newly introduced connector-level business logic is removed
+6. unit, integration, e2e, smoke, soak, and behavioral soak gates are green
+7. code audit is complete
+8. deployment / upgrade audit is complete
+9. release notes, architecture docs, regression matrix, and site changelog are updated
+10. the release notes include the final successful full behavioral-soak
+   scorecard, copied from the authoritative soak report rather than summarized
+   from memory
 
 If any of those are still open, stop. The ceremony has not started yet.
 
