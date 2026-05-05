@@ -60,6 +60,15 @@ func isShortStructuralActionReference(content string) bool {
 	return hasExecutionVerb(lower) && referencesPriorAssistantAction(lower)
 }
 
+func isShortExplicitCorrectionFollowup(content string) bool {
+	lower := strings.TrimSpace(strings.ToLower(content))
+	if lower == "" || len(lower) > 160 {
+		return false
+	}
+	return strings.Contains(lower, ", not ") ||
+		strings.Contains(lower, " not ") && strings.ContainsAny(lower, ".,;:")
+}
+
 func hasExecutionVerb(lower string) bool {
 	for _, verb := range []string{
 		"audit", "check", "compare", "continue", "execute", "examine",
@@ -190,6 +199,7 @@ func ContextualizeShortFollowup(session *Session, content string) (string, bool)
 	isFollowup := isShortFollowupForPreviousReply(content)
 	isReferentialExecution := isShortReferentialExecutionFollowup(content)
 	isStructuralActionReference := isShortStructuralActionReference(content)
+	isExplicitCorrection := isShortExplicitCorrectionFollowup(content)
 
 	// Find last assistant message.
 	msgs := session.Messages()
@@ -202,24 +212,25 @@ func ContextualizeShortFollowup(session *Session, content string) (string, bool)
 	}
 
 	if previousAssistant == "" {
-		return content, isSarcasm || isContradiction
+		return content, isSarcasm || isContradiction || isExplicitCorrection
 	}
 
 	pending := session.PendingActionArtifact()
 	hasPendingActionState := pending != nil || assistantProposedNextAction(previousAssistant)
 	isStateContinuation := !isSarcasm &&
 		!isContradiction &&
+		!isExplicitCorrection &&
 		!isFollowup &&
 		!isReferentialExecution &&
 		!isStructuralActionReference &&
 		hasPendingActionState &&
 		isShortStateContinuation(content)
 
-	if !isSarcasm && !isContradiction && !isFollowup && !isReferentialExecution && !isStructuralActionReference && !isStateContinuation {
+	if !isSarcasm && !isContradiction && !isExplicitCorrection && !isFollowup && !isReferentialExecution && !isStructuralActionReference && !isStateContinuation {
 		return content, false
 	}
 
-	correction := isSarcasm || isContradiction
+	correction := isSarcasm || isContradiction || isExplicitCorrection
 
 	if isSarcasm {
 		excerpt := truncateChars(previousAssistant, 240)
@@ -237,6 +248,17 @@ func ContextualizeShortFollowup(session *Session, content string) (string, bool)
 			"User directly disputed your previous reply as incorrect. "+
 				"Acknowledge the error and provide a corrected answer grounded in available tools/delegation.\n"+
 				"Previous assistant reply excerpt:\n\"%s\"\n\nUser follow-up:\n%s",
+			excerpt, content,
+		), correction
+	}
+
+	if isExplicitCorrection {
+		excerpt := truncateChars(previousAssistant, 300)
+		return fmt.Sprintf(
+			"User issued a short correction to your immediately previous interpretation or wording. "+
+				"Apply the correction and continue the same task instead of restarting or broadening the scope. "+
+				"Treat the corrected wording as authoritative, keep any explicit output contract from the user follow-up, and answer the corrected task directly.\n"+
+				"Previous assistant reply excerpt:\n\"%s\"\n\nUser correction/follow-up:\n%s",
 			excerpt, content,
 		), correction
 	}

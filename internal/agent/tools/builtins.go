@@ -317,7 +317,11 @@ func (t *EditFileTool) Execute(_ context.Context, params string, tctx *Context) 
 		return nil, fmt.Errorf("failed to write file: %w", err)
 	}
 
-	return &Result{Output: "file edited successfully"}, nil
+	proof := NewArtifactProof("workspace_file", args.Path, newContent, false).WithResolvedPath(resolved)
+	return &Result{
+		Output:   proof.Output(),
+		Metadata: proof.Metadata(),
+	}, nil
 }
 
 // --- List Directory Tool ---

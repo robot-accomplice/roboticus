@@ -111,6 +111,12 @@ Connectors MUST do exactly three things:
 2. Call the unified pipeline with a `PipelineConfig` preset
 3. Format the resulting `PipelineOutcome`
 
+For non-turn command/query surfaces, the same rule applies with the
+appropriate connector-agnostic use case seam in place of `PipelineOutcome`:
+the connector MAY decode transport input, delegate once to a shared
+application/state/core service, map typed service errors to transport status,
+and serialize the returned projection.
+
 Connectors MUST NOT:
 
 - resolve sessions
@@ -122,10 +128,16 @@ Connectors MUST NOT:
 - execute tools
 - perform cache decisions
 - contain duplicated business rules from another connector
+- apply domain defaults, validate domain invariants, merge old/new domain
+  state, construct domain lifecycle queries, perform rollback/compensation, or
+  classify domain errors by string matching
 
-If a connector contains control flow that is not strictly about parsing,
-transport-specific validation, or response formatting, that logic MUST be
-presumed to belong in the pipeline until proven otherwise.
+If a connector contains or invokes control flow that is not strictly about
+parsing, transport-specific validation, delegation, typed error mapping, or
+response formatting, that logic MUST be presumed to belong behind a
+connector-agnostic pipeline/application/service seam until proven otherwise.
+Moving helper functions into the connector package is not sufficient if the
+route still executes business sequencing through those helpers.
 
 #### Rationale
 

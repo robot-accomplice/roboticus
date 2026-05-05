@@ -141,6 +141,22 @@ older architecture docs had left too generic:
   instead of leaked business flow. Architecture enforcement must follow that
   connector surface rather than pinning the unified pipeline-path requirement
   to one historical filename after the split.
+- **Connector helpers are not application services.** v1.0.8 clarified that the
+  connector-factory rule is about executed responsibility, not helper file
+  location. Non-turn command/query routes may delegate to connector-agnostic
+  state, core, or application services, but they may not execute domain
+  defaults, domain validation, state merge, rollback, dynamic domain querying,
+  or string-prefix domain error classification through route-local helpers.
+  Cron delivery commands now live in `internal/cronstate`; config-section apply
+  ownership and typed validation errors now live in `internal/core`.
+- **Connector debt closure requires single-path runtime execution.** The
+  v1.0.8 connector audit moved the high-priority legacy debt behind shared
+  seams: plugin install/control in `internal/pluginstate`, trace
+  query/classification in `internal/tracestate`, workspace/channel projections
+  in `internal/workspacestate`, feedback mutation in `internal/sessionstate`,
+  and theme catalog/lifecycle/asset ownership in `internal/themestate`.
+  Static route fitness tests now block the historical debt patterns from being
+  reintroduced in non-test route files.
 - **Artifact-write truth is destination-scoped.** Operator-facing claims that a
   note, document, report, or file was written must be supported by typed
   artifact-write proof at the requested/resolved destination root. A successful

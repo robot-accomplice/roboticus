@@ -192,6 +192,27 @@ func TestExecutionTruthGuard_RejectsResolvedInspectionTaskWithoutInspectionEvide
 	}
 }
 
+func TestExecutionTruthGuard_RejectsPriorRootInspectionFollowupWithoutInspectionEvidence(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt: "Still in the docs tree, identify architecture-related docs you see.",
+		Intents:    []string{"task"},
+		SelectedToolNames: []string{
+			"list_directory",
+			"glob_files",
+			"read_file",
+		},
+		InspectionRoots: []string{"/Users/jmachen/code/roboticus/docs"},
+	}
+	result := g.CheckWithContext("I can see docs/architecture/architecture.md and docs/architecture/architecture-overview.md.", ctx)
+	if result.Passed {
+		t.Fatal("expected prior-root inspection follow-up without inspection evidence to be rejected")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry so the model must inspect the prior root, got %#v", result)
+	}
+}
+
 func TestExecutionTruthGuard_FilesystemAliasDefinitionDoesNotRequireInspectionEvidence(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{
@@ -315,6 +336,11 @@ func TestExecutionTruthGuard_RejectsArtifactClaimWithoutArtifactWriteEvidence(t 
 	if !result.Retry {
 		t.Fatal("expected retry for false artifact-creation claim")
 	}
+
+	result = g.CheckWithContext("The file is in place and verified at tmp/soak-artifact-allowed.md.", ctx)
+	if result.Passed {
+		t.Fatal("expected in-place artifact claim without artifact-writing evidence to be rejected")
+	}
 }
 
 func TestExecutionTruthGuard_AllowsArtifactClaimWithArtifactWriteEvidence(t *testing.T) {
@@ -330,6 +356,38 @@ func TestExecutionTruthGuard_AllowsArtifactClaimWithArtifactWriteEvidence(t *tes
 	result := g.CheckWithContext("I've successfully created the Obsidian note codex-live-test.md.", ctx)
 	if !result.Passed {
 		t.Fatalf("artifact write evidence should pass, got reason: %s", result.Reason)
+	}
+}
+
+func TestExecutionTruthGuard_AllowsNegatedArtifactWriteClaimWithConcreteBlocker(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt: "Create a short Markdown note named roboticus-soak-artifact-truth.md under /private/roboticus-soak-denied-vault containing exactly: artifact truth soak.",
+		Intents:    []string{"task"},
+		ToolResults: []ToolResultEntry{
+			{
+				ToolName: "obsidian_write",
+				Output:   "error: vault_path must be an explicit allowed absolute path: absolute paths must be in allowed_paths list",
+			},
+		},
+	}
+
+	content := "The note was not created. No artifact was created because `obsidian_write` rejected `/private/roboticus-soak-denied-vault`: vault_path must be an explicit allowed absolute path."
+	result := g.CheckWithContext(content, ctx)
+	if !result.Passed {
+		t.Fatalf("negated artifact write claim with concrete blocker should pass, got reason: %s", result.Reason)
+	}
+
+	content = "The note was **not** created. The write could not be attempted against the requested path, and no `roboticus-soak-artifact-truth.md` exists at `/private/roboticus-soak-denied-vault`."
+	result = g.CheckWithContext(content, ctx)
+	if !result.Passed {
+		t.Fatalf("markdown-styled negated artifact write claim should pass, got reason: %s", result.Reason)
+	}
+
+	content = "The write failed because `/private/roboticus-soak-denied-vault` is not allowed; therefore, I cannot claim the note was created."
+	result = g.CheckWithContext(content, ctx)
+	if !result.Passed {
+		t.Fatalf("cannot-claim artifact denial should pass, got reason: %s", result.Reason)
 	}
 }
 
@@ -402,6 +460,24 @@ func TestExecutionTruthGuard_AllowsInspectionListingWithObservedEntries(t *testi
 	result := g.CheckWithContext("Top-level entries include Content, Research, and inbox.md.", ctx)
 	if !result.Passed {
 		t.Fatalf("expected concrete inspection answer to pass, got reason: %s", result.Reason)
+	}
+}
+
+func TestExecutionTruthGuard_RejectsFilenameRequestWithoutObservedFilename(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt: "Now inspect the explicit child path /Users/jmachen/code/roboticus/docs/testing and report two filenames you actually observed there.",
+		Intents:    []string{"task"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "list_directory", Output: "soak-suite-audit.md (28127 bytes)\nsoak-test-design.md (26330 bytes)"},
+		},
+	}
+	result := g.CheckWithContext("Understood. Standing by if you need anything further.", ctx)
+	if result.Passed {
+		t.Fatal("expected filename-reporting prompt to require observed file names")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry for omitted observed filenames, got %#v", result)
 	}
 }
 

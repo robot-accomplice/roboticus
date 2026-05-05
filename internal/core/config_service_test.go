@@ -74,6 +74,21 @@ func TestApplyConfigPatch_LegacyFailOpenPathRequiresConfirmationAndMapsToFilesys
 	}
 }
 
+func TestApplyConfigSectionRejectsUnknownSection(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	writeDefaultConfigForServiceTest(t)
+
+	_, err := ApplyConfigSection(context.Background(), nil, "unknown_section", map[string]any{}, ConfigPatchOptions{})
+	var sectionErr *InvalidConfigSectionError
+	if !errors.As(err, &sectionErr) {
+		t.Fatalf("err = %v, want InvalidConfigSectionError", err)
+	}
+	if sectionErr.Section != "unknown_section" {
+		t.Fatalf("section = %q, want unknown_section", sectionErr.Section)
+	}
+}
+
 func TestWriteConfigRaw_UnsafeFailOpenRequiresConfirmation(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)

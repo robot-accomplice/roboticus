@@ -169,8 +169,8 @@ func TestCLI_SubcommandSets(t *testing.T) {
 		{"update", []string{"check", "all", "binary"}},
 		{"upgrade", []string{"all"}},
 		{"admin", []string{"roster", "models", "subagents", "stats"}},
-		{"cron", []string{"list", "create", "delete", "run", "history"}},
-		{"schedule", []string{"list", "create", "delete", "run", "history"}},
+		{"cron", []string{"list", "create", "delete", "run", "history", "audit-delivery", "repair-delivery"}},
+		{"schedule", []string{"list", "create", "delete", "run", "history", "audit-delivery", "repair-delivery"}},
 		{"sessions", []string{"list", "show", "delete", "export", "create"}},
 		{"memory", []string{"working", "episodic", "semantic", "search", "stats"}},
 		// v1.0.6: `baseline` consolidated into `exercise` — see

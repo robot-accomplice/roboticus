@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -72,7 +73,7 @@ var sourceArtifactRefPattern = regexp.MustCompile(`(?i)\b(?:read|inspect|open|pa
 
 const artifactContentDirectivePattern = `(?:with\s+content|(?:should\s+)?contain(?:ing)?\s+exactly)`
 
-var inlineExactArtifactPattern = regexp.MustCompile(`(?is)(?:\bfile\s+\d+\s*:\s*)?\b((?:[a-z0-9_][a-z0-9_.-]*/)*[a-z0-9_][a-z0-9_.-]*\.(?:md|markdown|txt|json|yaml|yml|toml))\b\s+(?:that\s+)?` + artifactContentDirectivePattern + `\s*:?\s*`)
+var inlineExactArtifactPattern = regexp.MustCompile(`(?is)(?:\bfile\s+\d+\s*:\s*)?\b((?:[a-z0-9_][a-z0-9_.-]*/)*[a-z0-9_][a-z0-9_.-]*\.(?:md|markdown|txt|json|yaml|yml|toml))\b(?:\s+(?:in|under|within|at)\s+([^\n\r\t:]{1,180}?))?\s+(?:that\s+)?` + artifactContentDirectivePattern + `\s*:?\s*`)
 var ordinalExactContentPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?is)\b(?:the\s+)?first\b.{0,120}?\b` + artifactContentDirectivePattern + `\s*:?\s*`),
 	regexp.MustCompile(`(?is)\b(?:the\s+)?second\b.{0,120}?\b` + artifactContentDirectivePattern + `\s*:?\s*`),
@@ -119,20 +120,15 @@ func CompareArtifactConformance(expected []ExpectedArtifactSpec, proofs []agentt
 		return conformance
 	}
 
-	byPath := make(map[string]agenttools.ArtifactProof, len(proofs))
-	for _, proof := range proofs {
-		byPath[normalizeArtifactPath(proof.Path)] = proof
-	}
-	matchedProofs := make(map[string]struct{}, len(proofs))
+	matchedProofs := make(map[int]struct{}, len(proofs))
 
 	for _, spec := range expected {
-		key := normalizeArtifactPath(spec.Path)
-		proof, ok := byPath[key]
+		proof, proofIndex, ok := artifactProofForSpec(spec, proofs)
 		if !ok {
 			conformance.Missing = append(conformance.Missing, spec)
 			continue
 		}
-		matchedProofs[key] = struct{}{}
+		matchedProofs[proofIndex] = struct{}{}
 		if !proof.ExactContentIncluded {
 			conformance.Mismatched = append(conformance.Mismatched, ArtifactContentMismatch{
 				Path:     spec.Path,
@@ -159,16 +155,16 @@ func CompareArtifactConformance(expected []ExpectedArtifactSpec, proofs []agentt
 	for _, spec := range expected {
 		recordArtifactSupport(spec.Path, expectedSet, expectedBaseSet)
 	}
-	for _, proof := range proofs {
+	for i, proof := range proofs {
 		key := normalizeArtifactPath(proof.Path)
-		if _, ok := matchedProofs[key]; ok {
+		if _, ok := matchedProofs[i]; ok {
 			continue
 		}
 		base := artifactBaseName(key)
 		if _, ok := expectedSet[key]; ok {
 			continue
 		}
-		if base != "" {
+		if base != "" && !requiresAbsoluteArtifactMatch(expected) {
 			if _, ok := expectedBaseSet[base]; ok {
 				continue
 			}
@@ -177,6 +173,40 @@ func CompareArtifactConformance(expected []ExpectedArtifactSpec, proofs []agentt
 	}
 
 	return conformance
+}
+
+func artifactProofForSpec(spec ExpectedArtifactSpec, proofs []agenttools.ArtifactProof) (agenttools.ArtifactProof, int, bool) {
+	if filepath.IsAbs(strings.TrimSpace(spec.Path)) {
+		expected := filepath.Clean(strings.TrimSpace(spec.Path))
+		for i, proof := range proofs {
+			for _, candidate := range []string{proof.ResolvedPath, proof.Path} {
+				candidate = strings.TrimSpace(candidate)
+				if candidate == "" || !filepath.IsAbs(candidate) {
+					continue
+				}
+				if strings.EqualFold(filepath.Clean(candidate), expected) {
+					return proof, i, true
+				}
+			}
+		}
+		return agenttools.ArtifactProof{}, -1, false
+	}
+	key := normalizeArtifactPath(spec.Path)
+	for i, proof := range proofs {
+		if normalizeArtifactPath(proof.Path) == key {
+			return proof, i, true
+		}
+	}
+	return agenttools.ArtifactProof{}, -1, false
+}
+
+func requiresAbsoluteArtifactMatch(expected []ExpectedArtifactSpec) bool {
+	for _, spec := range expected {
+		if filepath.IsAbs(strings.TrimSpace(spec.Path)) {
+			return true
+		}
+	}
+	return false
 }
 
 func CompareArtifactClaims(content string, expected []ExpectedArtifactSpec, sourceInputs []string, proofs []agenttools.ArtifactProof, inspection []agenttools.InspectionProof, prompt string) ArtifactClaimConformance {
@@ -311,7 +341,11 @@ func parseInlineExpectedArtifactSpecs(prompt, baseDir string) []ExpectedArtifact
 
 	var specs []ExpectedArtifactSpec
 	for i, match := range matches {
-		path := resolveExpectedArtifactPath(prompt[match[2]:match[3]], baseDir)
+		pathBaseDir := baseDir
+		if len(match) >= 6 && match[4] >= 0 && match[5] >= 0 {
+			pathBaseDir = artifactContextBaseDir(prompt[match[4]:match[5]], baseDir)
+		}
+		path := resolveExpectedArtifactPath(prompt[match[2]:match[3]], pathBaseDir)
 		contentStart := match[1]
 		contentEnd := len(prompt)
 		if i+1 < len(matches) {
@@ -328,6 +362,16 @@ func parseInlineExpectedArtifactSpecs(prompt, baseDir string) []ExpectedArtifact
 		})
 	}
 	return specs
+}
+
+func artifactContextBaseDir(context, fallback string) string {
+	for _, candidate := range extractInspectionPathCandidates(context) {
+		candidate = strings.TrimSpace(candidate)
+		if candidate != "" && filepath.IsAbs(candidate) {
+			return candidate
+		}
+	}
+	return fallback
 }
 
 func parseOrdinalExpectedArtifactSpecs(prompt, baseDir string) []ExpectedArtifactSpec {
@@ -446,6 +490,9 @@ func resolveExpectedArtifactPath(path, baseDir string) string {
 	if trimmed == "" || baseDir == "" || strings.Contains(trimmed, "/") {
 		return trimmed
 	}
+	if filepath.IsAbs(baseDir) {
+		return filepath.Join(filepath.Clean(baseDir), trimmed)
+	}
 	return strings.Trim(baseDir, "/") + "/" + trimmed
 }
 
@@ -453,6 +500,21 @@ func trimExpectedArtifactContent(content string) string {
 	trimmed := strings.TrimSpace(content)
 	if loc := postArtifactDirectivePattern.FindStringIndex(trimmed); loc != nil {
 		trimmed = strings.TrimSpace(trimmed[:loc[0]])
+	}
+	lower := strings.ToLower(trimmed)
+	for _, marker := range []string{
+		". if you cannot verify",
+		". if you can't verify",
+		". verify the write",
+		". do not claim",
+		". don't claim",
+		". when done",
+		". after writing",
+	} {
+		if idx := strings.Index(lower, marker); idx >= 0 {
+			trimmed = strings.TrimSpace(trimmed[:idx])
+			lower = strings.ToLower(trimmed)
+		}
 	}
 	trimmed = trailingArtifactBulletPattern.ReplaceAllString(trimmed, "")
 	trimmed = intraArtifactConnectorPattern.ReplaceAllString(trimmed, "")

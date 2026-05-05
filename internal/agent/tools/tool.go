@@ -56,6 +56,7 @@ type Context struct {
 	DestinationRoot        string // optional per-turn root for artifact authoring destinations
 	AllowedPaths           []string
 	Channel                string
+	RecipientID            string
 	ProtectedReadOnlyPaths []string
 	Store                  *db.Store          // database access; may be nil in tests
 	FS                     FileSystem         // file operations; nil defaults to OSFileSystem

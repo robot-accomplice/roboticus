@@ -106,7 +106,7 @@ func (w *CronWorker) listEnabledJobs(ctx context.Context) ([]*CronJob, error) {
 		`SELECT id, name, agent_id, schedule_kind, schedule_expr, schedule_every_ms,
 		        payload_json, enabled, last_run_at, next_run_at,
 		        COALESCE(retry_count, 0), COALESCE(max_retries, 3), COALESCE(retry_delay_ms, 60000),
-		        COALESCE(delivery_mode, 'none'), COALESCE(delivery_channel, '')
+		        COALESCE(delivery_mode, 'none'), COALESCE(delivery_channel, ''), COALESCE(delivery_recipient, '')
 		 FROM cron_jobs WHERE enabled = 1`)
 	if err != nil {
 		return nil, err
@@ -120,7 +120,7 @@ func (w *CronWorker) listEnabledJobs(ctx context.Context) ([]*CronJob, error) {
 		if err := rows.Scan(&job.ID, &job.Name, &job.AgentID, &job.Kind, &job.Expression,
 			&job.IntervalMs, &job.PayloadJSON, &job.Enabled, &lastRun, &nextRun,
 			&job.RetryCount, &job.MaxRetries, &job.RetryDelayMs,
-			&job.DeliveryMode, &job.DeliveryChannel); err != nil {
+			&job.DeliveryMode, &job.DeliveryChannel, &job.DeliveryRecipient); err != nil {
 			continue
 		}
 		if lastRun != nil {
@@ -192,7 +192,7 @@ func (w *CronWorker) loadEnabledJob(ctx context.Context, jobID string) (*CronJob
 		`SELECT id, name, agent_id, schedule_kind, schedule_expr, schedule_every_ms,
 		        payload_json, enabled, last_run_at, next_run_at,
 		        COALESCE(retry_count, 0), COALESCE(max_retries, 3), COALESCE(retry_delay_ms, 60000),
-		        COALESCE(delivery_mode, 'none'), COALESCE(delivery_channel, '')
+		        COALESCE(delivery_mode, 'none'), COALESCE(delivery_channel, ''), COALESCE(delivery_recipient, '')
 		 FROM cron_jobs
 		 WHERE id = ? AND enabled = 1`,
 		jobID,
@@ -204,7 +204,7 @@ func (w *CronWorker) loadEnabledJob(ctx context.Context, jobID string) (*CronJob
 	if err := row.Scan(&job.ID, &job.Name, &job.AgentID, &job.Kind, &job.Expression,
 		&intervalMs, &job.PayloadJSON, &job.Enabled, &lastRun, &nextRun,
 		&job.RetryCount, &job.MaxRetries, &job.RetryDelayMs,
-		&job.DeliveryMode, &job.DeliveryChannel); err != nil {
+		&job.DeliveryMode, &job.DeliveryChannel, &job.DeliveryRecipient); err != nil {
 		return nil, err
 	}
 	if intervalMs != nil {

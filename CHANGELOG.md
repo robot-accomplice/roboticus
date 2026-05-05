@@ -4,6 +4,32 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.8] - 2026-05-04
+
+### Changed
+
+- Turned `v1.0.8` into a diagnostic-trust release focused on benchmark/RCA
+  truth, direct-measurement discipline, continuity repair, provider wire
+  contracts, and operator-facing control-plane honesty.
+- Made `web_search` the canonical built-in public-web discovery surface through
+  `[web_tools]`, while keeping broader raw-fetch and browser-like capabilities
+  explicitly distinct.
+- Tightened release and upgrade expectations around version truth, deterministic
+  repair semantics, and explicit release-process evidence instead of relying on
+  implicit operator assumptions.
+
+### Fixed
+
+- Removed release-critical benchmark CLI loopback through Roboticus `/api/**`
+  paths so exercise, rescore, diagnostics, reset, and scorecard flows now use
+  local/runtime seams with benchmark-owned labeling and RCA.
+- Improved provider/RCA classification for request-shape defects, breaker-open
+  conditions, and other non-efficacy failures so they no longer masquerade as
+  model unavailability or generic internal errors.
+- Hardened behavior/continuity truth around pending-action follow-ups, false
+  capability denials, artifact-write proof, and observed-vs-inferred-vs-blocked
+  reporting.
+
 ## [1.0.7] - 2026-04-23
 
 ### Changed

@@ -67,6 +67,17 @@ This file follows the same C4 conventions used elsewhere in the repo:
   behavior can silently change between releases
 - route handlers may share connector-local helpers, but policy/exercise/export
   admin surfaces are not allowed to collapse into one monolithic route file
+- connector-local helpers are not a loophole for business sequencing. If a
+  route executes defaults, domain validation, state merge, rollback, dynamic
+  domain querying, or error classification through a helper, the connector is
+  still executing business logic at the wrong layer. Non-turn command/query
+  surfaces must delegate to connector-agnostic application, state, or core
+  services just as agent-turn connectors delegate to the unified pipeline.
+- connector centralization is a runtime reliability rule, not only a code
+  organization rule. Plugin installation/control, trace query/classification,
+  workspace projection, feedback mutation, and theme catalog/lifecycle now run
+  through one shared state/service path so HTTP routes, dashboard projections,
+  CLI surfaces, and future channels cannot silently diverge.
 - unified pipeline-path enforcement follows the whole connector surface for a
   route family, not one legacy filename after a bounded split
 - benchmark route sub-surfaces such as exercise execution, historical rescore,

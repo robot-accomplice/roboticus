@@ -1,0 +1,131 @@
+package workspacestate
+
+import (
+	"context"
+	"errors"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/rs/zerolog/log"
+
+	"roboticus/internal/agentstate"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+)
+
+var ErrUnknownChannel = errors.New("unknown channel platform")
+
+func BuildState(ctx context.Context, store *db.Store, cfg *core.Config, processStart time.Time) (map[string]any, error) {
+	dbStats := store.Stats()
+	rq := db.NewRouteQueries(store)
+	sessionCount, err := rq.CountActiveSessions(ctx)
+	if err != nil {
+		log.Warn().Err(err).Msg("failed to query active session count")
+	}
+
+	agents, registryErr := agentstate.BuildRegistryView(ctx, store, cfg)
+	if registryErr != nil {
+		log.Warn().Err(registryErr).Msg("failed to query agent registry")
+	}
+
+	var lastEventAt *string
+	if traceTS, err := rq.LatestPipelineTraceTime(ctx); err == nil && traceTS.Valid {
+		lastEventAt = &traceTS.String
+	}
+
+	var activeTaskSummary *string
+	var activeTaskPercentage *int
+	if goal, pct, err := rq.ActiveTaskSummary(ctx); err == nil && goal != "" {
+		activeTaskSummary = &goal
+		activeTaskPercentage = &pct
+	}
+
+	resp := map[string]any{
+		"uptime":          time.Since(processStart).Seconds(),
+		"goroutines":      runtime.NumGoroutine(),
+		"connections":     dbStats.OpenConnections,
+		"active_sessions": sessionCount,
+		"db_in_use":       dbStats.InUse,
+		"db_idle":         dbStats.Idle,
+		"status":          "running",
+		"agents":          agents,
+		"systems":         CanvasSystems(),
+		"updated_at":      time.Now().UTC().Format(time.RFC3339),
+	}
+	if lastEventAt != nil {
+		resp["last_event_at"] = *lastEventAt
+	}
+	if activeTaskSummary != nil {
+		resp["active_task_summary"] = *activeTaskSummary
+		resp["active_task_percentage"] = *activeTaskPercentage
+	}
+	resp["idle_agents_count"] = CountIdleNonOrchestratorAgents(agents)
+	return resp, registryErr
+}
+
+func CanvasSystems() []map[string]any {
+	return []map[string]any{
+		{"id": "llm", "name": "LLM Inference", "kind": "Inference", "x": 0.18, "y": 0.22},
+		{"id": "memory", "name": "Memory", "kind": "Storage", "x": 0.82, "y": 0.22},
+		{"id": "exec", "name": "Code Execution", "kind": "Execution", "x": 0.18, "y": 0.78},
+		{"id": "blockchain", "name": "Blockchain", "kind": "Blockchain", "x": 0.82, "y": 0.78},
+		{"id": "web", "name": "Web / APIs", "kind": "Tool", "x": 0.50, "y": 0.12},
+		{"id": "files", "name": "File System", "kind": "Tool", "x": 0.50, "y": 0.88},
+		{"id": "tools_plugins", "name": "Tools / Plugins", "kind": "Plugin", "x": 0.965, "y": 0.50},
+		{"id": "shelter", "name": "Idle Agents", "kind": "Shelter", "x": 0.035, "y": 0.50},
+	}
+}
+
+func CountIdleNonOrchestratorAgents(agents []map[string]any) int {
+	count := 0
+	for _, agent := range agents {
+		role, _ := agent["role"].(string)
+		if strings.EqualFold(role, "orchestrator") {
+			continue
+		}
+		state, _ := agent["state"].(string)
+		activity, _ := agent["activity"].(string)
+		if strings.EqualFold(state, "idle") || strings.EqualFold(activity, "idle") || strings.TrimSpace(activity) == "" {
+			count++
+		}
+	}
+	return count
+}
+
+type ChannelProbe struct {
+	Platform   string `json:"platform"`
+	Configured bool   `json:"configured"`
+	Enabled    bool   `json:"enabled"`
+}
+
+func TestChannel(cfg *core.Config, platform string) (ChannelProbe, error) {
+	platform = strings.TrimSpace(platform)
+	if cfg == nil || platform == "" {
+		return ChannelProbe{}, ErrUnknownChannel
+	}
+	var configured, enabled bool
+	switch platform {
+	case "telegram":
+		configured = cfg.Channels.Telegram != nil
+		enabled = configured && cfg.Channels.Telegram.Enabled
+	case "whatsapp":
+		configured = cfg.Channels.WhatsApp != nil
+		enabled = configured && cfg.Channels.WhatsApp.Enabled
+	case "discord":
+		configured = cfg.Channels.Discord != nil
+		enabled = configured && cfg.Channels.Discord.Enabled
+	case "signal":
+		configured = cfg.Channels.Signal != nil
+		enabled = configured && cfg.Channels.Signal.Enabled
+	case "email":
+		configured = cfg.Channels.Email != nil
+		enabled = configured && cfg.Channels.Email.Enabled
+	case "matrix":
+		configured = cfg.Matrix.HomeserverURL != ""
+		enabled = cfg.Matrix.Enabled
+	default:
+		return ChannelProbe{}, ErrUnknownChannel
+	}
+	return ChannelProbe{Platform: platform, Configured: configured, Enabled: enabled}, nil
+}

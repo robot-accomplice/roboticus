@@ -3,6 +3,7 @@ package routes
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -11,6 +12,7 @@ import (
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
 	"roboticus/internal/pipeline"
+	"roboticus/internal/sessionstate"
 )
 
 // GetTurnContext returns context window analysis for a turn from context_snapshots.
@@ -91,17 +93,21 @@ func PutTurnFeedback(store *db.Store) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "invalid JSON body")
 			return
 		}
-		if req.Grade < 1 || req.Grade > 5 {
-			writeError(w, http.StatusBadRequest, "grade must be between 1 and 5")
+		err := sessionstate.UpdateTurnFeedback(r.Context(), store, sessionstate.TurnFeedbackInput{
+			TurnID:  id,
+			Grade:   req.Grade,
+			Comment: req.Comment,
+		})
+		if errors.Is(err, sessionstate.ErrInvalidFeedback) {
+			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		n, err := db.NewRouteQueries(store).UpdateTurnFeedback(r.Context(), id, req.Grade, req.Comment)
+		if errors.Is(err, sessionstate.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "feedback not found for this turn")
+			return
+		}
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		if n == 0 {
-			writeError(w, http.StatusNotFound, "feedback not found for this turn")
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "updated", "turn_id": id})

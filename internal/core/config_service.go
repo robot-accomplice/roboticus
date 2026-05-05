@@ -46,6 +46,84 @@ func IsUnsafeConfigChangeError(err error) (*UnsafeConfigChangeError, bool) {
 	return nil, false
 }
 
+// InvalidConfigSectionError reports a request for a config section that is not
+// part of the supported mutable config surface.
+type InvalidConfigSectionError struct {
+	Section string
+}
+
+func (e *InvalidConfigSectionError) Error() string {
+	if strings.TrimSpace(e.Section) == "" {
+		return "section is required"
+	}
+	return "unknown config section"
+}
+
+// IsInvalidConfigSectionError unwraps invalid section errors.
+func IsInvalidConfigSectionError(err error) (*InvalidConfigSectionError, bool) {
+	var sectionErr *InvalidConfigSectionError
+	if errors.As(err, &sectionErr) {
+		return sectionErr, true
+	}
+	return nil, false
+}
+
+// ConfigValidationError reports a client-supplied config mutation that failed
+// schema or semantic validation.
+type ConfigValidationError struct {
+	Message string
+	Err     error
+}
+
+func (e *ConfigValidationError) Error() string {
+	if e == nil {
+		return "config validation failed"
+	}
+	if e.Message != "" {
+		return e.Message
+	}
+	if e.Err != nil {
+		return e.Err.Error()
+	}
+	return "config validation failed"
+}
+
+func (e *ConfigValidationError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.Err
+}
+
+// IsConfigValidationError unwraps config validation errors so connectors do not
+// classify domain failures by string prefix.
+func IsConfigValidationError(err error) (*ConfigValidationError, bool) {
+	var validationErr *ConfigValidationError
+	if errors.As(err, &validationErr) {
+		return validationErr, true
+	}
+	return nil, false
+}
+
+// ApplyConfigSection applies one mutable config section through the canonical
+// patch path. Section ownership lives here rather than in HTTP/CLI connectors.
+func ApplyConfigSection(ctx context.Context, store DBExecer, section string, values map[string]any, opts ConfigPatchOptions) (string, error) {
+	section = strings.TrimSpace(section)
+	if !isMutableConfigSection(section) {
+		return ConfigFilePath(), &InvalidConfigSectionError{Section: section}
+	}
+	return ApplyConfigPatchWithOptions(ctx, store, map[string]any{section: values}, opts)
+}
+
+func isMutableConfigSection(section string) bool {
+	switch section {
+	case "agent", "server", "models", "memory", "cache", "skills", "channels", "wallet":
+		return true
+	default:
+		return false
+	}
+}
+
 // ApplyConfigPatch loads the config from disk, merges the patch via JSON
 // round-trip, validates the result, writes valid TOML back to disk, and
 // persists an audit trail entry. This is the canonical config mutation path.
@@ -96,12 +174,14 @@ func ApplyConfigPatchWithOptions(ctx context.Context, store DBExecer, patch map[
 	}
 
 	if err := json.Unmarshal(patchedJSON, &merged); err != nil {
-		return path, fmt.Errorf("patch produced invalid config: %w", err)
+		msg := fmt.Sprintf("patch produced invalid config: %v", err)
+		return path, &ConfigValidationError{Message: msg, Err: err}
 	}
 
 	// Validate the merged config.
 	if err := merged.Validate(); err != nil {
-		return path, fmt.Errorf("validation failed: %w", err)
+		msg := fmt.Sprintf("validation failed: %v", err)
+		return path, &ConfigValidationError{Message: msg, Err: err}
 	}
 	if warnings := unsafeFilesystemWarningsFromPatch(patch); len(warnings) > 0 && !opts.ConfirmUnsafe {
 		return path, &UnsafeConfigChangeError{Warnings: warnings}

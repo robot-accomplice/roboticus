@@ -40,6 +40,11 @@ Central index for this repository’s docs. **Normative** items define what you 
 | Area | Entry |
 |------|--------|
 | Regression inventory | [regression-test-matrix.md](regression-test-matrix.md) |
+| Behavioral soak audit | [docs/testing/soak-suite-audit.md](testing/soak-suite-audit.md) |
+| Cron/artifact audit | [docs/testing/v1.0.8-cron-delivery-artifact-truth-audit.md](testing/v1.0.8-cron-delivery-artifact-truth-audit.md) |
+| Connector business-logic audit | [docs/testing/v1.0.8-connector-business-logic-audit.md](testing/v1.0.8-connector-business-logic-audit.md) |
+| Release code audit | [docs/testing/v1.0.8-release-code-audit.md](testing/v1.0.8-release-code-audit.md) |
+| Deployment / upgrade audit | [docs/testing/v1.0.8-deployment-upgrade-audit.md](testing/v1.0.8-deployment-upgrade-audit.md) |
 | Procedures / checklists | [docs/testing/](testing/) |
 
 ## Design and security (reference)

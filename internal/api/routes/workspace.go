@@ -3,17 +3,16 @@ package routes
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
-	"runtime"
 	"strings"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/agentstate"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
+	"roboticus/internal/workspacestate"
 )
 
 // GetWorkspaceState returns live runtime state for the workspace page.
@@ -31,81 +30,7 @@ func GetWorkspaceState(store *db.Store, cfg *core.Config) http.HandlerFunc {
 // WebSocket topics call this directly; the HTTP route is a management/debug
 // projection over the same producer, not the dashboard control path.
 func BuildWorkspaceStatePayload(ctx context.Context, store *db.Store, cfg *core.Config) (map[string]any, error) {
-	dbStats := store.Stats()
-	rq := db.NewRouteQueries(store)
-	sessionCount, err := rq.CountActiveSessions(ctx)
-	if err != nil {
-		log.Warn().Err(err).Msg("failed to query active session count")
-	}
-
-	agents, registryErr := agentstate.BuildRegistryView(ctx, store, cfg)
-	if registryErr != nil {
-		log.Warn().Err(registryErr).Msg("failed to query agent registry")
-	}
-
-	// Fetch last pipeline trace timestamp for last_event_at.
-	var lastEventAt *string
-	if traceTS, err := rq.LatestPipelineTraceTime(ctx); err == nil && traceTS.Valid {
-		lastEventAt = &traceTS.String
-	}
-
-	// Fetch active task summary if any task is in-progress.
-	var activeTaskSummary *string
-	var activeTaskPercentage *int
-	if goal, pct, err := rq.ActiveTaskSummary(ctx); err == nil && goal != "" {
-		activeTaskSummary = &goal
-		activeTaskPercentage = &pct
-	}
-
-	// Systems/workstations for workspace canvas (Rust parity).
-	systems := []map[string]any{
-		{"id": "llm", "name": "LLM Inference", "kind": "Inference", "x": 0.18, "y": 0.22},
-		{"id": "memory", "name": "Memory", "kind": "Storage", "x": 0.82, "y": 0.22},
-		{"id": "exec", "name": "Code Execution", "kind": "Execution", "x": 0.18, "y": 0.78},
-		{"id": "blockchain", "name": "Blockchain", "kind": "Blockchain", "x": 0.82, "y": 0.78},
-		{"id": "web", "name": "Web / APIs", "kind": "Tool", "x": 0.50, "y": 0.12},
-		{"id": "files", "name": "File System", "kind": "Tool", "x": 0.50, "y": 0.88},
-		{"id": "tools_plugins", "name": "Tools / Plugins", "kind": "Plugin", "x": 0.965, "y": 0.50},
-		{"id": "shelter", "name": "Idle Agents", "kind": "Shelter", "x": 0.035, "y": 0.50},
-	}
-
-	resp := map[string]any{
-		"uptime":          time.Since(processStartTime).Seconds(),
-		"goroutines":      runtime.NumGoroutine(),
-		"connections":     dbStats.OpenConnections,
-		"active_sessions": sessionCount,
-		"db_in_use":       dbStats.InUse,
-		"db_idle":         dbStats.Idle,
-		"status":          "running",
-		"agents":          agents,
-		"systems":         systems,
-		"updated_at":      time.Now().UTC().Format(time.RFC3339),
-	}
-	if lastEventAt != nil {
-		resp["last_event_at"] = *lastEventAt
-	}
-	if activeTaskSummary != nil {
-		resp["active_task_summary"] = *activeTaskSummary
-		resp["active_task_percentage"] = *activeTaskPercentage
-	}
-	resp["idle_agents_count"] = countIdleNonOrchestratorAgents(agents)
-	return resp, registryErr
-}
-
-func countIdleNonOrchestratorAgents(agents []map[string]any) int {
-	count := 0
-	for _, agent := range agents {
-		role, _ := agent["role"].(string)
-		if strings.EqualFold(role, "orchestrator") {
-			continue
-		}
-		state, _ := agent["state"].(string)
-		activity, _ := agent["activity"].(string)
-		if strings.EqualFold(state, "idle") || strings.EqualFold(activity, "idle") || strings.TrimSpace(activity) == "" {
-			count++
-		}
-	}
-	return count
+	return workspacestate.BuildState(ctx, store, cfg, processStartTime)
 }
 
 // applyConfigPatch delegates to core.ApplyConfigPatch — the canonical config
@@ -140,7 +65,7 @@ func UpdateConfig(cfg *core.Config, store *db.Store) http.HandlerFunc {
 			}
 			// Distinguish validation errors (client's fault) from internal errors.
 			errMsg := err.Error()
-			if strings.HasPrefix(errMsg, "validation failed:") || strings.HasPrefix(errMsg, "patch produced invalid config:") {
+			if _, ok := core.IsConfigValidationError(err); ok {
 				writeError(w, http.StatusBadRequest, errMsg)
 			} else {
 				writeError(w, http.StatusInternalServerError, errMsg)
@@ -184,38 +109,12 @@ func TestChannel(cfg *core.Config) http.HandlerFunc {
 			return
 		}
 
-		configured := false
-		enabled := false
-
-		switch platform {
-		case "telegram":
-			configured = cfg.Channels.Telegram != nil
-			enabled = configured && cfg.Channels.Telegram.Enabled
-		case "whatsapp":
-			configured = cfg.Channels.WhatsApp != nil
-			enabled = configured && cfg.Channels.WhatsApp.Enabled
-		case "discord":
-			configured = cfg.Channels.Discord != nil
-			enabled = configured && cfg.Channels.Discord.Enabled
-		case "signal":
-			configured = cfg.Channels.Signal != nil
-			enabled = configured && cfg.Channels.Signal.Enabled
-		case "email":
-			configured = cfg.Channels.Email != nil
-			enabled = configured && cfg.Channels.Email.Enabled
-		case "matrix":
-			configured = cfg.Matrix.HomeserverURL != ""
-			enabled = cfg.Matrix.Enabled
-		default:
+		result, err := workspacestate.TestChannel(cfg, platform)
+		if errors.Is(err, workspacestate.ErrUnknownChannel) {
 			writeError(w, http.StatusNotFound, "unknown platform: "+platform)
 			return
 		}
-
-		writeJSON(w, http.StatusOK, map[string]any{
-			"platform":   platform,
-			"configured": configured,
-			"enabled":    enabled,
-		})
+		writeJSON(w, http.StatusOK, result)
 	}
 }
 

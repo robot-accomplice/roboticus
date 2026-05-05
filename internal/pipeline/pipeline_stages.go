@@ -142,9 +142,56 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 				p.storeTurnDiagnostics(ctx, dr)
 			}
 		}
+		if projected, ok := projectReplyOnlyLiteralResult(result, p.buildGuardContext(session)); ok {
+			result = projected
+			guardRun.Content = projected
+			if activeGuards != nil {
+				finalGuardResult = activeGuards.ApplyFullWithContext(result, p.buildGuardContext(session))
+				guardRun.FinalGuardResult = finalGuardResult
+			}
+			if dr != nil {
+				dr.RecordEvent("response_projected_from_contract", "ok",
+					"reply-only literal contract satisfied deterministically",
+					"The model returned an empty or over-shaped answer for a reply-only literal contract. The runtime emitted the requested literal.",
+					map[string]any{"content": result},
+				)
+				p.storeTurnDiagnostics(ctx, dr)
+			}
+		}
+		if projected, ok := projectInspectionListingResultFromToolEvidence(result, p.buildGuardContext(session)); ok {
+			result = projected
+			guardRun.Content = projected
+			if activeGuards != nil {
+				finalGuardResult = activeGuards.ApplyFullWithContext(result, p.buildGuardContext(session))
+				guardRun.FinalGuardResult = finalGuardResult
+			}
+			if dr != nil {
+				dr.RecordEvent("response_projected_from_tool_evidence", "ok",
+					"inspection listing satisfied from tool evidence",
+					"The model omitted concrete observed entries after current-turn inspection. The runtime emitted representative entries from typed tool evidence instead of preserving meta-prose.",
+					map[string]any{"content": result},
+				)
+				p.storeTurnDiagnostics(ctx, dr)
+			}
+		}
 		if guardRetried && finalGuardResult.RetryRequested && guardExhaustionMustFailClosed(finalGuardResult.Violations) {
 			guardCtx := p.buildGuardContext(session)
-			if blocked, ok := blockedOutcomeForGuardExhaustion(finalGuardResult, guardCtx); ok {
+			if recovered, ok := recoveredOutcomeForGuardExhaustion(finalGuardResult, guardCtx); ok {
+				result = recovered
+				guardRun.Content = recovered
+				if dr != nil {
+					dr.RecordEvent("guard_exhaustion_recovered_outcome", "ok",
+						"inspection/reporting answer recovered after bounded guard retries",
+						"The model exhausted retries on the final reporting shape, but the runtime already had concrete inspection evidence and emitted a grounded recovery answer instead of surfacing an internal error.",
+						map[string]any{
+							"violations":       finalGuardResult.Violations,
+							"retry_reason":     finalGuardResult.RetryReason,
+							"inspection_roots": guardCtx.InspectionRoots,
+						},
+					)
+					p.storeTurnDiagnostics(ctx, dr)
+				}
+			} else if blocked, ok := blockedOutcomeForGuardExhaustion(finalGuardResult, guardCtx); ok {
 				result = blocked
 				guardRun.Content = blocked
 				guardExhaustedBlocked = true
@@ -1052,6 +1099,7 @@ func (p *Pipeline) createSessionWithID(ctx context.Context, input Input, id, sco
 
 func (p *Pipeline) applyRuntimeSessionContext(sess *Session, input Input) {
 	sess.Channel = input.Platform
+	sess.ReplyRecipient = input.ChatID
 	sess.Workspace = p.workspace
 	sess.AllowedPaths = append([]string(nil), p.allowedPaths...)
 }

@@ -4,12 +4,70 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 
 	"roboticus/internal/db"
 )
 
 var ErrNotFound = errors.New("session not found")
+
+var ErrInvalidFeedback = errors.New("invalid turn feedback")
+
+type TurnFeedbackInput struct {
+	TurnID    string
+	SessionID string
+	Grade     int
+	Comment   string
+}
+
+type TurnFeedbackResult struct {
+	ID string
+}
+
+func CreateTurnFeedback(ctx context.Context, store *db.Store, input TurnFeedbackInput) (TurnFeedbackResult, error) {
+	if store == nil {
+		return TurnFeedbackResult{}, errors.New("session database unavailable")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if input.Grade < 1 || input.Grade > 5 {
+		return TurnFeedbackResult{}, fmt.Errorf("%w: grade must be between 1 and 5", ErrInvalidFeedback)
+	}
+	rq := db.NewRouteQueries(store)
+	sessionID := strings.TrimSpace(input.SessionID)
+	if sessionID == "" {
+		if err := rq.GetSessionIDForTurn(ctx, input.TurnID).Scan(&sessionID); err != nil {
+			sessionID = ""
+		}
+	}
+	feedbackID := db.NewID()
+	if err := rq.InsertTurnFeedback(ctx, feedbackID, input.TurnID, sessionID, input.Grade, input.Comment); err != nil {
+		return TurnFeedbackResult{}, err
+	}
+	return TurnFeedbackResult{ID: feedbackID}, nil
+}
+
+func UpdateTurnFeedback(ctx context.Context, store *db.Store, input TurnFeedbackInput) error {
+	if store == nil {
+		return errors.New("session database unavailable")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if input.Grade < 1 || input.Grade > 5 {
+		return fmt.Errorf("%w: grade must be between 1 and 5", ErrInvalidFeedback)
+	}
+	n, err := db.NewRouteQueries(store).UpdateTurnFeedback(ctx, input.TurnID, input.Grade, input.Comment)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
 
 func ReadSessions(ctx context.Context, store *db.Store, limit int) (map[string]any, error) {
 	if store == nil {

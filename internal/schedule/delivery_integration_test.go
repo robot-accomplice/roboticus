@@ -21,11 +21,11 @@ func TestCronDeliveryE2E(t *testing.T) {
 	_, err := store.ExecContext(ctx,
 		`INSERT INTO cron_jobs (id, name, agent_id, schedule_kind, schedule_expr,
 		    schedule_every_ms, payload_json, enabled,
-		    delivery_mode, delivery_channel,
+		    delivery_mode, delivery_channel, delivery_recipient,
 		    retry_count, max_retries, retry_delay_ms)
 		 VALUES (?, 'delivery-test', 'agent-1', 'interval', '', 60000,
 		    '{"prompt":"hello world"}', 1,
-		    'push', 'test',
+		    'push', 'test', 'chat-1',
 		    0, 3, 60000)`,
 		jobID)
 	if err != nil {
@@ -46,12 +46,15 @@ func TestCronDeliveryE2E(t *testing.T) {
 		if job.DeliveryChannel != "test" {
 			t.Errorf("expected delivery_channel=test, got %q", job.DeliveryChannel)
 		}
+		if job.DeliveryRecipient != "chat-1" {
+			t.Errorf("expected delivery_recipient=chat-1, got %q", job.DeliveryRecipient)
+		}
 
 		// Simulate pipeline output → delivery queue INSERT.
 		_, err := store.ExecContext(ctx,
 			`INSERT INTO delivery_queue (id, channel, recipient_id, content, idempotency_key, status)
 			 VALUES (?, ?, ?, ?, ?, 'pending')`,
-			"dq-"+job.ID, job.DeliveryChannel, job.AgentID, "pipeline output for: "+job.Name, "idem-"+job.ID)
+			"dq-"+job.ID, job.DeliveryChannel, job.DeliveryRecipient, "pipeline output for: "+job.Name, "idem-"+job.ID)
 		return err
 	})
 
@@ -84,8 +87,8 @@ func TestCronDeliveryE2E(t *testing.T) {
 	if dqChannel != "test" {
 		t.Errorf("delivery_queue.channel = %q, want %q", dqChannel, "test")
 	}
-	if dqRecipient != "agent-1" {
-		t.Errorf("delivery_queue.recipient_id = %q, want %q", dqRecipient, "agent-1")
+	if dqRecipient != "chat-1" {
+		t.Errorf("delivery_queue.recipient_id = %q, want %q", dqRecipient, "chat-1")
 	}
 	if dqContent != "pipeline output for: delivery-test" {
 		t.Errorf("delivery_queue.content = %q", dqContent)
@@ -117,11 +120,11 @@ func TestCronDeliveryE2E_ExecutorFailure(t *testing.T) {
 	_, err := store.ExecContext(ctx,
 		`INSERT INTO cron_jobs (id, name, agent_id, schedule_kind, schedule_expr,
 		    schedule_every_ms, payload_json, enabled,
-		    delivery_mode, delivery_channel,
+		    delivery_mode, delivery_channel, delivery_recipient,
 		    retry_count, max_retries, retry_delay_ms)
 		 VALUES (?, 'fail-test', 'agent-2', 'interval', '', 60000,
 		    '{}', 1,
-		    'push', 'test',
+		    'push', 'test', 'chat-2',
 		    0, 3, 60000)`,
 		jobID)
 	if err != nil {

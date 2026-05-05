@@ -1,0 +1,277 @@
+package themestate
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"mime"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/rs/zerolog/log"
+
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+)
+
+var (
+	ErrInvalidThemeRequest = errors.New("invalid theme request")
+	ErrThemeNotFound       = errors.New("theme not found")
+	ErrBuiltinTheme        = errors.New("builtin theme cannot be uninstalled")
+)
+
+type ThemeTexture struct {
+	Kind  string `json:"kind"`
+	Value string `json:"value"`
+	Tile  bool   `json:"tile,omitempty"`
+}
+
+type ThemeManifest struct {
+	ID          string                  `json:"id"`
+	Name        string                  `json:"name"`
+	Description string                  `json:"description"`
+	Author      string                  `json:"author"`
+	Swatch      string                  `json:"swatch"`
+	Variables   map[string]string       `json:"variables"`
+	Source      string                  `json:"source"`
+	Textures    map[string]ThemeTexture `json:"textures,omitempty"`
+	Fonts       []string                `json:"fonts,omitempty"`
+	Thumbnail   string                  `json:"thumbnail,omitempty"`
+	Version     string                  `json:"version,omitempty"`
+}
+
+func InstalledThemeIDs(ctx context.Context, store *db.Store) map[string]bool {
+	installed := make(map[string]bool)
+	if store == nil {
+		return installed
+	}
+	rows, err := db.NewRouteQueries(store).ListInstalledThemeIDs(ctx)
+	if err != nil {
+		return installed
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) == nil {
+			installed[id] = true
+		}
+	}
+	return installed
+}
+
+func FindThemeByID(ctx context.Context, store *db.Store, id string) (ThemeManifest, bool) {
+	for _, t := range builtinThemes {
+		if t.ID == id {
+			return t, true
+		}
+	}
+	installed := InstalledThemeIDs(ctx, store)
+	for _, t := range catalogThemes {
+		if t.ID == id && installed[id] {
+			return t, true
+		}
+	}
+	return ThemeManifest{}, false
+}
+
+func Catalog(ctx context.Context, store *db.Store) []map[string]any {
+	installed := InstalledThemeIDs(ctx, store)
+	themes := make([]map[string]any, 0, len(builtinThemes)+len(catalogThemes))
+	for _, t := range builtinThemes {
+		themes = append(themes, catalogEntry(t, t.Source == "builtin" || installed[t.ID]))
+	}
+	for _, t := range catalogThemes {
+		themes = append(themes, catalogEntry(t, installed[t.ID]))
+	}
+	return themes
+}
+
+func CatalogOnly(ctx context.Context, store *db.Store) []map[string]any {
+	installed := InstalledThemeIDs(ctx, store)
+	themes := make([]map[string]any, 0, len(catalogThemes))
+	for _, t := range catalogThemes {
+		entry := catalogEntry(t, installed[t.ID])
+		entry["version"] = t.Version
+		themes = append(themes, entry)
+	}
+	return themes
+}
+
+func catalogEntry(t ThemeManifest, installed bool) map[string]any {
+	entry := map[string]any{
+		"id": t.ID, "name": t.Name, "description": t.Description,
+		"author": t.Author, "swatch": t.Swatch, "source": t.Source,
+		"installed": installed,
+	}
+	if len(t.Variables) > 0 {
+		entry["variables"] = t.Variables
+	}
+	if len(t.Textures) > 0 {
+		entry["textures"] = ResolveTextureURLs(t.ID, t.Textures)
+	}
+	if len(t.Fonts) > 0 {
+		entry["fonts"] = t.Fonts
+	}
+	return entry
+}
+
+func InstallCatalogTheme(ctx context.Context, store *db.Store, id string) (ThemeManifest, error) {
+	if strings.TrimSpace(id) == "" {
+		return ThemeManifest{}, fmt.Errorf("%w: id required", ErrInvalidThemeRequest)
+	}
+	var theme ThemeManifest
+	found := false
+	for _, t := range catalogThemes {
+		if t.ID == id {
+			theme = t
+			found = true
+			break
+		}
+	}
+	if !found {
+		return ThemeManifest{}, ErrThemeNotFound
+	}
+	if len(theme.Textures) > 0 {
+		if err := DownloadThemeTextures(id, &theme); err != nil {
+			log.Warn().Err(err).Str("theme", id).Msg("texture download failed (theme installed without textures)")
+		}
+	}
+	if err := WriteThemeManifest(id, theme); err != nil {
+		log.Warn().Err(err).Str("theme", id).Msg("manifest write failed")
+	}
+	content, err := json.Marshal(theme)
+	if err != nil {
+		return ThemeManifest{}, fmt.Errorf("encode theme: %w", err)
+	}
+	if err := db.NewRouteQueries(store).InstallTheme(ctx, id, theme.Name, string(content)); err != nil {
+		return ThemeManifest{}, err
+	}
+	theme.Textures = ResolveTextureURLs(id, theme.Textures)
+	return theme, nil
+}
+
+func UninstallCatalogTheme(ctx context.Context, store *db.Store, id string) error {
+	if strings.TrimSpace(id) == "" {
+		return fmt.Errorf("%w: id required", ErrInvalidThemeRequest)
+	}
+	for _, t := range builtinThemes {
+		if t.ID == id {
+			return ErrBuiltinTheme
+		}
+	}
+	return db.NewRouteQueries(store).UninstallTheme(ctx, id)
+}
+
+func ActiveTheme(ctx context.Context, store *db.Store) ThemeManifest {
+	themeID := "ai-purple"
+	if store != nil {
+		var stored string
+		if db.NewRouteQueries(store).GetIdentityValue(ctx, "active_theme").Scan(&stored) == nil {
+			themeID = stored
+		}
+	}
+	if t, ok := FindThemeByID(ctx, store, themeID); ok {
+		return t
+	}
+	return builtinThemes[0]
+}
+
+func SetActiveTheme(ctx context.Context, store *db.Store, themeID string) error {
+	if strings.TrimSpace(themeID) == "" {
+		return fmt.Errorf("%w: theme_id required", ErrInvalidThemeRequest)
+	}
+	if _, ok := FindThemeByID(ctx, store, themeID); !ok {
+		return ErrThemeNotFound
+	}
+	return db.NewRouteQueries(store).SetActiveThemeID(ctx, themeID)
+}
+
+func WriteThemeManifest(themeID string, manifest ThemeManifest) error {
+	data, err := core.MarshalThemeManifest(manifest)
+	if err != nil {
+		return fmt.Errorf("marshal manifest: %w", err)
+	}
+	return core.WriteThemeManifest(themeID, data)
+}
+
+func DownloadThemeTextures(themeID string, manifest *ThemeManifest) error {
+	coreTextures := make(map[string]core.ThemeTextureEntry, len(manifest.Textures))
+	for name, tex := range manifest.Textures {
+		coreTextures[name] = core.ThemeTextureEntry{Kind: tex.Kind, Value: tex.Value, Tile: tex.Tile}
+	}
+	updated, err := core.DownloadThemeTextures(themeID, coreTextures)
+	if err != nil {
+		return err
+	}
+	for name, tex := range updated {
+		manifest.Textures[name] = ThemeTexture{Kind: tex.Kind, Value: tex.Value, Tile: tex.Tile}
+	}
+	return nil
+}
+
+type TextureAsset struct {
+	Path        string
+	Data        []byte
+	ContentType string
+	Found       bool
+}
+
+func ResolveTextureAsset(themeID, filename string) (TextureAsset, error) {
+	if strings.Contains(filename, "..") || strings.Contains(themeID, "..") {
+		return TextureAsset{}, fmt.Errorf("%w: invalid path", ErrInvalidThemeRequest)
+	}
+	path := filepath.Join(core.ThemeAssetDir(themeID), "textures", filename)
+	if _, err := os.Stat(path); err == nil {
+		return TextureAsset{Path: path, Found: true}, nil
+	}
+	data, err := core.ReadBundledThemeAsset(filepath.ToSlash(filepath.Join(themeID, filename)))
+	if err == nil {
+		return TextureAsset{Data: data, ContentType: mime.TypeByExtension(strings.ToLower(filepath.Ext(filename))), Found: true}, nil
+	}
+	return TextureAsset{}, nil
+}
+
+func ServeTextureAsset(w http.ResponseWriter, r *http.Request, asset TextureAsset) {
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	if asset.Path != "" {
+		http.ServeFile(w, r, asset.Path)
+		return
+	}
+	if asset.ContentType != "" {
+		w.Header().Set("Content-Type", asset.ContentType)
+	}
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(asset.Data)
+}
+
+func ResolveTextureURLs(themeID string, textures map[string]ThemeTexture) map[string]ThemeTexture {
+	resolved := make(map[string]ThemeTexture, len(textures))
+	for name, tex := range textures {
+		switch tex.Kind {
+		case "file":
+			resolved[name] = ThemeTexture{
+				Kind:  "css",
+				Value: fmt.Sprintf("url(/api/themes/%s/textures/%s)", themeID, tex.Value),
+				Tile:  tex.Tile,
+			}
+		case "bundled":
+			resolved[name] = ThemeTexture{
+				Kind:  "css",
+				Value: fmt.Sprintf("url(/api/themes/%s/textures/%s)", themeID, filepath.Base(tex.Value)),
+				Tile:  tex.Tile,
+			}
+		case "url":
+			resolved[name] = ThemeTexture{
+				Kind:  "css",
+				Value: fmt.Sprintf("url(%s)", tex.Value),
+				Tile:  tex.Tile,
+			}
+		default:
+			resolved[name] = tex
+		}
+	}
+	return resolved
+}

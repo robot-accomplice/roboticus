@@ -97,6 +97,7 @@ If that's not quite right, could you remind me what we were last talking about? 
 		{"bracket insert", "Here is [insert your answer]", true},
 		{"bracket your", "Welcome [your name], to the platform", true},
 		{"bracket fill", "Please [fill in the blank] below", true},
+		{"literal assistant message", "[assistant message]", true},
 		{"lorem ipsum", "Lorem ipsum dolor sit amet", true},
 		{"bold insert", "We discussed **Insert topic here** recently", true},
 		{"clean response", "Based on our memory, you were discussing the v0.11.4 release plan for Adaptive Intelligence.", false},
@@ -113,5 +114,32 @@ If that's not quite right, could you remind me what we were last talking about? 
 				t.Errorf("should pass: %s (reason: %s)", tc.content[:50], result.Reason)
 			}
 		})
+	}
+}
+
+func TestInternalProtocolGuardRejectsRawToolInvocation(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	result := g.Check(`<invoke name="ghola">
+<parameter name="url" string="true">https://example.com</parameter>
+</invoke>`)
+	if result.Passed {
+		t.Fatal("raw tool invocation XML should not be user-facing output")
+	}
+	if !result.Retry {
+		t.Fatal("raw tool invocation leak should request retry")
+	}
+}
+
+func TestInternalProtocolGuardRejectsHallucinatedInjectionAlert(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	ctx := &GuardContext{
+		UserPrompt: "Now inspect /Users/jmachen/code/roboticus/docs/testing and report two filenames.",
+	}
+	result := g.CheckWithContext("Security Alert — Potential Injection Attempt Detected: [BOUNDARY:abc].", ctx)
+	if result.Passed {
+		t.Fatal("hallucinated injection alert should not be user-facing output")
+	}
+	if !result.Retry {
+		t.Fatal("hallucinated injection alert should request retry")
 	}
 }

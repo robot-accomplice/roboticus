@@ -135,20 +135,22 @@ func (t *CronTool) create(ctx context.Context, name, schedule, task string, tctx
 	// Default delivery to the current session's channel so cron output reaches the user.
 	deliveryMode := "none"
 	deliveryChannel := ""
-	if tctx.Channel != "" {
+	deliveryRecipient := ""
+	if tctx.Channel != "" && strings.TrimSpace(tctx.RecipientID) != "" {
 		deliveryMode = "push"
 		deliveryChannel = tctx.Channel
+		deliveryRecipient = strings.TrimSpace(tctx.RecipientID)
 	}
 
 	_, err = tctx.Store.ExecContext(ctx,
-		`INSERT INTO cron_jobs (id, name, schedule_kind, schedule_expr, agent_id, payload_json, delivery_mode, delivery_channel)
-		 VALUES (?, ?, 'cron', ?, ?, ?, ?, ?)`,
-		id, name, schedule, tctx.AgentID, string(payload), deliveryMode, deliveryChannel)
+		`INSERT INTO cron_jobs (id, name, schedule_kind, schedule_expr, agent_id, payload_json, delivery_mode, delivery_channel, delivery_recipient)
+		 VALUES (?, ?, 'cron', ?, ?, ?, ?, ?, ?)`,
+		id, name, schedule, tctx.AgentID, string(payload), deliveryMode, deliveryChannel, deliveryRecipient)
 	if err != nil {
 		return nil, fmt.Errorf("insert cron_job: %w", err)
 	}
 
-	return &Result{Output: fmt.Sprintf("Created cron job %q (id=%s, schedule=%s, delivery=%s/%s)", name, id, schedule, deliveryMode, deliveryChannel)}, nil
+	return &Result{Output: fmt.Sprintf("Created cron job %q (id=%s, schedule=%s, delivery=%s/%s, recipient=%s)", name, id, schedule, deliveryMode, deliveryChannel, deliveryRecipient)}, nil
 }
 
 func deriveCronJobName(task string) string {

@@ -49,6 +49,55 @@ func TestFitness_Routes_DoNotOwnConfigMutation(t *testing.T) {
 	}
 }
 
+// TestFitness_Routes_DoNotOwnKnownConnectorDebtSeams locks down connector
+// debt that has been moved behind connector-agnostic services. These are not
+// generic style checks; each pattern corresponds to a historical route-owned
+// business decision that caused connector/factory drift.
+func TestFitness_Routes_DoNotOwnKnownConnectorDebtSeams(t *testing.T) {
+	routesDir := repoRootPath("internal", "api", "routes")
+	for _, pattern := range []string{
+		"os.Stat(",
+		"plugin.Install",
+		"LoadDirectory(",
+		"RemoveInstall(",
+		"reg.Enable(",
+		"reg.Disable(",
+		"Query(r.Context(), query",
+		"traceContainsGuard",
+		"jsonBlobContainsNeedle",
+		"countIdleNonOrchestratorAgents",
+		"GetSessionIDForTurn",
+		"InsertTurnFeedback",
+		"builtinThemes",
+		"catalogThemes",
+		"installedThemes",
+		"catalogMu",
+		"ThemeRegistryBaseURL",
+	} {
+		matches := routeContains(t, routesDir, pattern)
+		if len(matches) > 0 {
+			t.Fatalf("route layer contains remediated connector debt pattern %q in: %s", pattern, strings.Join(matches, ", "))
+		}
+	}
+}
+
+// TestFitness_Routes_DoNotClassifyConfigErrorsByStringPrefix enforces typed
+// service errors at the connector boundary. Routes may map core error types to
+// HTTP status codes, but domain classification by message prefix belongs in the
+// config service.
+func TestFitness_Routes_DoNotClassifyConfigErrorsByStringPrefix(t *testing.T) {
+	routesDir := repoRootPath("internal", "api", "routes")
+	for _, pattern := range []string{
+		`"validation failed:"`,
+		`"patch produced invalid config:"`,
+	} {
+		matches := routeContains(t, routesDir, pattern)
+		if len(matches) > 0 {
+			t.Fatalf("route layer contains forbidden config error string classification %q in: %s", pattern, strings.Join(matches, ", "))
+		}
+	}
+}
+
 // TestFitness_Routes_DoNotOwnRuntimeIdentity enforces that runtime identity
 // generation and persistence belong in a runtime capability, not a route file.
 func TestFitness_Routes_DoNotOwnRuntimeIdentity(t *testing.T) {

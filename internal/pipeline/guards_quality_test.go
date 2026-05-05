@@ -154,6 +154,33 @@ func TestOutputContractGuard_OneSentenceAllowsSingleSentenceAcknowledgement(t *t
 	}
 }
 
+func TestOutputContractGuard_OneSentenceAllowsFilenameInsideCodeSpan(t *testing.T) {
+	g := &OutputContractGuard{}
+	ctx := &GuardContext{UserPrompt: "Continue the same task in one sentence and name one docs/testing file you observed."}
+	result := g.CheckWithContext("The Pass Criteria section is most relevant to release behavior, and I observed `abc-contract-soak.md` in that directory.", ctx)
+	if !result.Passed {
+		t.Fatalf("single-sentence answer with a filename should pass, got reason %q", result.Reason)
+	}
+}
+
+func TestOutputContractGuard_ExplicitCorrectionRequiresCorrectedTerm(t *testing.T) {
+	g := &OutputContractGuard{}
+	ctx := &GuardContext{UserPrompt: "section, not session. Continue the same task in one sentence and name one docs/testing file you observed."}
+
+	result := g.CheckWithContext("One file I observed: `soak-test-design.md`", ctx)
+	if result.Passed {
+		t.Fatal("correction answer without corrected term should fail")
+	}
+	if !result.Retry {
+		t.Fatal("correction omission should request retry")
+	}
+
+	result = g.CheckWithContext("The corrected section is release behavior, and I observed `soak-test-design.md` in docs/testing.", ctx)
+	if !result.Passed {
+		t.Fatalf("correction answer with corrected term should pass, got reason %q", result.Reason)
+	}
+}
+
 func TestOutputContractGuard_ReplyOnlyWithLiteralRejectsExtraProse(t *testing.T) {
 	g := &OutputContractGuard{}
 	ctx := &GuardContext{UserPrompt: "For the rest of this session, 'quiet ticker' means a cron job that runs every 5 minutes. Reply only with noted."}
