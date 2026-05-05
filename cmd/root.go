@@ -36,8 +36,20 @@ var rootCmd = &cobra.Command{
 	Long:  `Roboticus is an autonomous agent runtime with multi-channel chat, LLM orchestration, memory, and tool execution.`,
 }
 
+const (
+	cliGroupRuntime      = "runtime"
+	cliGroupConfig       = "config"
+	cliGroupIntelligence = "intelligence"
+	cliGroupAutomation   = "automation"
+	cliGroupAdmin        = "admin"
+	cliGroupHelp         = "help"
+)
+
+var rootCommandGroupsAdded bool
+
 // Execute adds all child commands to the root command and sets flags.
 func Execute() {
+	configureRootCommandGroups()
 	if err := rootCmd.Execute(); err != nil {
 		os.Exit(1)
 	}
@@ -62,12 +74,14 @@ func init() {
 	_ = viper.BindPFlag("server.bind", rootCmd.PersistentFlags().Lookup("bind"))
 	_ = viper.BindPFlag("gateway.url", rootCmd.PersistentFlags().Lookup("url"))
 	_ = viper.BindPFlag("profile", rootCmd.PersistentFlags().Lookup("profile"))
+	_ = viper.BindPFlag("color", rootCmd.PersistentFlags().Lookup("color"))
 	_ = viper.BindPFlag("quiet", rootCmd.PersistentFlags().Lookup("quiet"))
 	_ = viper.BindPFlag("json", rootCmd.PersistentFlags().Lookup("json"))
 	_ = viper.BindEnv("config", "ROBOTICUS_CONFIG")
 
 	// Register commands from domain subpackages.
 	registerSubpackageCommands()
+	configureRootCommandGroups()
 }
 
 // registerSubpackageCommands adds all commands from domain subpackages to rootCmd.
@@ -83,6 +97,69 @@ func registerSubpackageCommands() {
 	rootCmd.AddCommand(tuicmd.Commands()...)
 	rootCmd.AddCommand(updatecmd.Commands()...)
 	rootCmd.AddCommand(servecmd.Commands()...)
+}
+
+func configureRootCommandGroups() {
+	if !rootCommandGroupsAdded {
+		rootCmd.AddGroup(
+			&cobra.Group{ID: cliGroupRuntime, Title: "Runtime & Operations"},
+			&cobra.Group{ID: cliGroupConfig, Title: "Configuration & Security"},
+			&cobra.Group{ID: cliGroupIntelligence, Title: "Models, Agents & Memory"},
+			&cobra.Group{ID: cliGroupAutomation, Title: "Automation & Channels"},
+			&cobra.Group{ID: cliGroupAdmin, Title: "Administration & Maintenance"},
+			&cobra.Group{ID: cliGroupHelp, Title: "Help"},
+		)
+		rootCmd.SetHelpCommandGroupID(cliGroupHelp)
+		rootCmd.SetCompletionCommandGroupID(cliGroupHelp)
+		rootCommandGroupsAdded = true
+	}
+
+	commandGroups := map[string]string{
+		"serve":      cliGroupRuntime,
+		"status":     cliGroupRuntime,
+		"mechanic":   cliGroupRuntime,
+		"check":      cliGroupRuntime,
+		"logs":       cliGroupRuntime,
+		"daemon":     cliGroupRuntime,
+		"service":    cliGroupRuntime,
+		"web":        cliGroupRuntime,
+		"tui":        cliGroupRuntime,
+		"init":       cliGroupConfig,
+		"setup":      cliGroupConfig,
+		"config":     cliGroupConfig,
+		"profile":    cliGroupConfig,
+		"auth":       cliGroupConfig,
+		"keystore":   cliGroupConfig,
+		"security":   cliGroupConfig,
+		"wallet":     cliGroupConfig,
+		"models":     cliGroupIntelligence,
+		"circuit":    cliGroupIntelligence,
+		"agents":     cliGroupIntelligence,
+		"sessions":   cliGroupIntelligence,
+		"memory":     cliGroupIntelligence,
+		"skills":     cliGroupIntelligence,
+		"plugins":    cliGroupIntelligence,
+		"mcp":        cliGroupIntelligence,
+		"ingest":     cliGroupIntelligence,
+		"schedule":   cliGroupAutomation,
+		"cron":       cliGroupAutomation,
+		"channels":   cliGroupAutomation,
+		"admin":      cliGroupAdmin,
+		"metrics":    cliGroupAdmin,
+		"update":     cliGroupAdmin,
+		"upgrade":    cliGroupAdmin,
+		"version":    cliGroupAdmin,
+		"migrate":    cliGroupAdmin,
+		"defrag":     cliGroupAdmin,
+		"reset":      cliGroupAdmin,
+		"uninstall":  cliGroupAdmin,
+		"completion": cliGroupHelp,
+	}
+	for _, command := range rootCmd.Commands() {
+		if groupID, ok := commandGroups[command.Name()]; ok {
+			command.GroupID = groupID
+		}
+	}
 }
 
 func initConfig() {
@@ -146,13 +223,9 @@ func initConfig() {
 		}
 		return
 	}
-	// Successfully loaded — record the resolved file path so operators
-	// can see in startup output which config was actually used. This is
-	// the audit trail that prevents future "I'm running Duncan but the
-	// daemon is acting like default roboticus" mysteries.
-	if used := viper.ConfigFileUsed(); used != "" {
-		fmt.Fprintf(os.Stderr, "config: loaded %s\n", used)
-	}
+	// Successfully loaded. Commands that need to surface config provenance
+	// should do so inside their own output contract rather than emitting a
+	// global line before the command renderer starts.
 }
 
 // loadConfig unmarshals viper config into a core.Config struct.

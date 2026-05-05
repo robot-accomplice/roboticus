@@ -72,6 +72,63 @@ func TestTablesExist(t *testing.T) {
 	}
 }
 
+func TestEnsureOptionalColumns_RepairsTurnDiagnosticsReplaySuppressionDrift(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+
+	if _, err := store.ExecContext(ctx, `ALTER TABLE turn_diagnostics RENAME TO turn_diagnostics_drifted`); err != nil {
+		t.Fatalf("rename turn_diagnostics: %v", err)
+	}
+	if _, err := store.ExecContext(ctx, `
+CREATE TABLE turn_diagnostics (
+    id TEXT PRIMARY KEY,
+    turn_id TEXT NOT NULL,
+    session_id TEXT NOT NULL DEFAULT '',
+    channel TEXT NOT NULL DEFAULT 'api',
+    status TEXT NOT NULL DEFAULT 'ok',
+    final_model TEXT,
+    final_provider TEXT,
+    total_ms INTEGER NOT NULL DEFAULT 0,
+    inference_attempts INTEGER NOT NULL DEFAULT 0,
+    fallback_count INTEGER NOT NULL DEFAULT 0,
+    tool_call_count INTEGER NOT NULL DEFAULT 0,
+    guard_retry_count INTEGER NOT NULL DEFAULT 0,
+    verifier_retry_count INTEGER NOT NULL DEFAULT 0,
+    request_messages INTEGER NOT NULL DEFAULT 0,
+    request_tools INTEGER NOT NULL DEFAULT 0,
+    request_approx_tokens INTEGER NOT NULL DEFAULT 0,
+    context_pressure TEXT,
+    resource_pressure TEXT,
+    primary_diagnosis TEXT,
+    diagnosis_confidence REAL NOT NULL DEFAULT 0,
+    user_narrative TEXT,
+    operator_narrative TEXT,
+    recommendations_json TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+)`); err != nil {
+		t.Fatalf("create drifted turn_diagnostics: %v", err)
+	}
+	if _, err := store.ExecContext(ctx, `DROP TABLE turn_diagnostics_drifted`); err != nil {
+		t.Fatalf("drop original turn_diagnostics: %v", err)
+	}
+
+	if err := store.ensureOptionalColumns(); err != nil {
+		t.Fatalf("ensureOptionalColumns: %v", err)
+	}
+
+	if exists, err := store.columnExists("turn_diagnostics", "replay_suppression_count"); err != nil {
+		t.Fatalf("columnExists: %v", err)
+	} else if !exists {
+		t.Fatal("expected replay_suppression_count compatibility column")
+	}
+	if _, err := store.ExecContext(ctx, `
+		INSERT INTO turn_diagnostics (id, turn_id, replay_suppression_count)
+		VALUES ('diag-drift', 'turn-drift', 2)
+	`); err != nil {
+		t.Fatalf("insert with replay_suppression_count: %v", err)
+	}
+}
+
 func TestInTx(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
@@ -180,6 +237,138 @@ CREATE TABLE treasury_state (
 	}
 	if tier != core.SurvivalTierStable.String() {
 		t.Fatalf("survival_tier = %q, want %q", tier, core.SurvivalTierStable.String())
+	}
+}
+
+func TestOpen_RepairsLegacyTaskEventsPayloadShape(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "legacy-task-events.db")
+
+	rawDB, err := sql.Open("sqlite", "file:"+dbPath)
+	if err != nil {
+		t.Fatalf("sql.Open legacy db: %v", err)
+	}
+	_, err = rawDB.Exec(`
+CREATE TABLE schema_version (
+	version INTEGER NOT NULL,
+	applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+INSERT INTO schema_version (version) VALUES (30);
+CREATE TABLE task_events (
+	id TEXT PRIMARY KEY,
+	task_id TEXT NOT NULL,
+	parent_task_id TEXT,
+	assigned_to TEXT,
+	event_type TEXT NOT NULL,
+	summary TEXT,
+	detail_json TEXT,
+	percentage REAL,
+	retry_count INTEGER NOT NULL DEFAULT 0,
+	created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);`)
+	if err != nil {
+		_ = rawDB.Close()
+		t.Fatalf("seed legacy task_events db: %v", err)
+	}
+	if err := rawDB.Close(); err != nil {
+		t.Fatalf("close legacy db: %v", err)
+	}
+
+	store, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("Open legacy task_events db: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+
+	exists, err := store.columnExists("task_events", "payload_json")
+	if err != nil {
+		t.Fatalf("columnExists(task_events.payload_json): %v", err)
+	}
+	if !exists {
+		t.Fatal("task_events missing repaired payload_json column")
+	}
+
+	repo := NewTaskEventsRepository(store)
+	if err := repo.Append(context.Background(), TaskEventRow{
+		ID:          "evt-legacy-repair",
+		TaskID:      "task-legacy-repair",
+		EventType:   "created",
+		PayloadJSON: `{"status":"ok"}`,
+	}); err != nil {
+		t.Fatalf("append repaired task event: %v", err)
+	}
+
+	events, err := repo.ListRecent(context.Background(), "task-legacy-repair", 1)
+	if err != nil {
+		t.Fatalf("list repaired task events: %v", err)
+	}
+	if len(events) != 1 || events[0].PayloadJSON != `{"status":"ok"}` {
+		t.Fatalf("unexpected repaired task event rows: %+v", events)
+	}
+}
+
+func TestOpen_RepairsLegacyTaskEventsEventTypeConstraint(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "legacy-task-events-check.db")
+
+	rawDB, err := sql.Open("sqlite", "file:"+dbPath)
+	if err != nil {
+		t.Fatalf("sql.Open legacy db: %v", err)
+	}
+	_, err = rawDB.Exec(`
+CREATE TABLE schema_version (
+	version INTEGER NOT NULL,
+	applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+INSERT INTO schema_version (version) VALUES (30);
+CREATE TABLE task_events (
+	id TEXT PRIMARY KEY,
+	task_id TEXT NOT NULL,
+	parent_task_id TEXT,
+	assigned_to TEXT,
+	event_type TEXT NOT NULL CHECK (event_type IN ('pending', 'assigned', 'running', 'progress', 'completed', 'failed', 'cancelled', 'retry')),
+	payload_json TEXT NOT NULL DEFAULT '{}',
+	created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+INSERT INTO task_events (id, task_id, event_type, payload_json)
+VALUES ('evt-old', 'task-old', 'pending', '{"old":true}');`)
+	if err != nil {
+		_ = rawDB.Close()
+		t.Fatalf("seed legacy task_events constrained db: %v", err)
+	}
+	if err := rawDB.Close(); err != nil {
+		t.Fatalf("close legacy db: %v", err)
+	}
+
+	store, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("Open legacy constrained task_events db: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+
+	repo := NewTaskEventsRepository(store)
+	if err := repo.Append(context.Background(), TaskEventRow{
+		ID:          "evt-workflow-completed",
+		TaskID:      "task-old",
+		EventType:   "workflow_completed",
+		PayloadJSON: `{"summary":"ok"}`,
+	}); err != nil {
+		t.Fatalf("append current workflow event after repair: %v", err)
+	}
+
+	events, err := repo.ListRecent(context.Background(), "task-old", 10)
+	if err != nil {
+		t.Fatalf("list repaired constrained task events: %v", err)
+	}
+	if len(events) != 2 {
+		t.Fatalf("event count = %d, want 2: %+v", len(events), events)
+	}
+	seen := map[string]bool{}
+	for _, event := range events {
+		seen[event.EventType] = true
+	}
+	if !seen["workflow_completed"] || !seen["pending"] {
+		t.Fatalf("unexpected event types after repair: %+v", events)
 	}
 }
 

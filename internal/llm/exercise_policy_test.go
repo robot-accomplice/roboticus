@@ -14,9 +14,9 @@ func TestExercisePromptTimeout_ScalesByComplexity(t *testing.T) {
 		want   time.Duration
 	}{
 		{
-			name:   "trivial rows are capped lower than generic cloud timeout",
+			name:   "trivial rows keep the resolved per-model timeout",
 			prompt: ExercisePrompt{Intent: IntentExecution, Complexity: ComplexityTrivial},
-			want:   90 * time.Second,
+			want:   120 * time.Second,
 		},
 		{
 			name:   "simple rows keep base timeout",

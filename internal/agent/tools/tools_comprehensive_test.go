@@ -1104,6 +1104,64 @@ func TestCronTool_CreateAndList(t *testing.T) {
 	}
 }
 
+func TestCronTool_CreatePersistsDeliveryRecipientFromReplyTarget(t *testing.T) {
+	store := testutil.TempStore(t)
+	tool := &CronTool{}
+	tctx := &Context{
+		Store:       store,
+		AgentID:     "agent1",
+		Channel:     "telegram",
+		RecipientID: "chat-123",
+	}
+
+	_, err := tool.Execute(context.Background(),
+		`{"action":"create","name":"daily-check","schedule":"0 9 * * *","task":"run health check"}`, tctx)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	var mode, channel, recipient string
+	if err := store.QueryRowContext(context.Background(),
+		`SELECT COALESCE(delivery_mode, ''), COALESCE(delivery_channel, ''), COALESCE(delivery_recipient, '')
+		   FROM cron_jobs WHERE name = 'daily-check'`).Scan(&mode, &channel, &recipient); err != nil {
+		t.Fatalf("select cron job: %v", err)
+	}
+	if mode != "push" || channel != "telegram" || recipient != "chat-123" {
+		t.Fatalf("delivery = %s/%s/%s, want push/telegram/chat-123", mode, channel, recipient)
+	}
+}
+
+func TestCronTool_CreateDerivesNameFromTask(t *testing.T) {
+	store := testutil.TempStore(t)
+	tool := &CronTool{}
+	tctx := &Context{Store: store, AgentID: "agent1"}
+
+	result, err := tool.Execute(context.Background(),
+		`{"action":"create","schedule":"*/5 * * * *","task":"Run every 5 minutes"}`, tctx)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if !strings.Contains(result.Output, `"run-every-5-minutes"`) {
+		t.Fatalf("output should include derived job name, got: %q", result.Output)
+	}
+}
+
+func TestCronTool_ParameterSchemaRequiresCreatePayload(t *testing.T) {
+	tool := &CronTool{}
+	schema := string(tool.ParameterSchema())
+	for _, want := range []string{
+		`"const": "create"`,
+		`"required": ["schedule", "task"]`,
+		`"const": "delete"`,
+		`"required": ["id"]`,
+		"ask for missing create inputs before calling",
+	} {
+		if !strings.Contains(schema+"\n"+tool.Description(), want) {
+			t.Fatalf("cron schema/description missing %q:\n%s\n%s", want, schema, tool.Description())
+		}
+	}
+}
+
 func TestCronTool_CreateValidation(t *testing.T) {
 	store := testutil.TempStore(t)
 	tool := &CronTool{}
@@ -1114,7 +1172,6 @@ func TestCronTool_CreateValidation(t *testing.T) {
 		params string
 		errMsg string
 	}{
-		{"missing name", `{"action":"create","schedule":"* * * * *","task":"t"}`, "name is required"},
 		{"missing schedule", `{"action":"create","name":"j","task":"t"}`, "schedule is required"},
 		{"missing task", `{"action":"create","name":"j","schedule":"* * * * *"}`, "task is required"},
 	}
@@ -1503,7 +1560,7 @@ func TestWebSearchTool_EmptyQuery(t *testing.T) {
 
 func TestWebSearchTool_DefaultURL(t *testing.T) {
 	tool := NewWebSearchTool("", "")
-	if tool.searchURL != "http://localhost:8888/search" {
+	if tool.searchURL != defaultWebSearchURL {
 		t.Errorf("default URL = %q", tool.searchURL)
 	}
 }
@@ -1740,6 +1797,7 @@ func TestAllToolRiskLevels(t *testing.T) {
 		{NewIntrospectionTool("", "", func() []string { return nil }), RiskSafe},
 		{NewWebSearchTool("", ""), RiskCaution},
 		{NewHTTPFetchTool(), RiskCaution},
+		{NewGholaTool(""), RiskCaution},
 	}
 
 	for _, tc := range tests {
@@ -1770,6 +1828,32 @@ func TestWebSearchTool_NonJSONResponse(t *testing.T) {
 	// Non-JSON gets returned raw after failed unmarshal
 	if !strings.Contains(result.Output, "plain text response") {
 		t.Errorf("output = %q", result.Output)
+	}
+}
+
+func TestWebSearchTool_HTMLResponseParsesSearchResults(t *testing.T) {
+	htmlBody := `<html><body>
+		<a rel="nofollow" class="result__a" href="/l/?uddg=https%3A%2F%2Fexample.com%2Falpha">Alpha <b>Result</b></a>
+		<a rel="nofollow" class="result__a" href="https://example.org/beta">Beta Result</a>
+	</body></html>`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("q") != "alpha" {
+			t.Errorf("query = %q", r.URL.Query().Get("q"))
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(htmlBody))
+	}))
+	defer srv.Close()
+
+	tool := NewWebSearchTool(srv.URL+"/html/", "")
+	result, err := tool.Execute(context.Background(), `{"query":"alpha","num_results":2}`, &Context{})
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	for _, want := range []string{"Alpha Result", "https://example.com/alpha", "Beta Result", "https://example.org/beta"} {
+		if !strings.Contains(result.Output, want) {
+			t.Fatalf("HTML search output missing %q: %q", want, result.Output)
+		}
 	}
 }
 

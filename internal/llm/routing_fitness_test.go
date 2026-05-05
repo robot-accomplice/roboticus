@@ -524,7 +524,7 @@ func TestRouter_HeavyTurnDemotesStalledLocalModel(t *testing.T) {
 
 	qt := NewQualityTracker(32)
 	seedQuality(qt, "gemma4", 0.80, 16)
-	seedQuality(qt, "kimi-k2-turbo-preview", 0.40, 16)
+	seedQuality(qt, "kimi-k2-turbo-preview", 0.60, 16)
 
 	lt := NewLatencyTracker(32)
 	for i := 0; i < 8; i++ {
@@ -890,6 +890,108 @@ func TestRoutingFitness_HighQualityCloudBeatsLowQualityLocal(t *testing.T) {
 	}
 }
 
+func TestRoutingFitness_AccuracyFloorExcludesObservedLowQualityCandidate(t *testing.T) {
+	targets := []RouteTarget{
+		{Model: "known-bad-local", Provider: "ollama", Tier: TierSmall, IsLocal: true, Cost: 0.00001},
+		{Model: "known-good-cloud", Provider: "openrouter", Tier: TierSmall, Cost: 0.00008},
+	}
+	qt := NewQualityTracker(64)
+	seedQuality(qt, "known-bad-local", 0.10, 12)
+	seedQuality(qt, "known-good-cloud", 0.82, 12)
+
+	router := NewRouter(targets, RouterConfig{
+		CostAware:      true,
+		LocalFirst:     true,
+		AccuracyFloor:  0.50,
+		AccuracyMinObs: 10,
+	})
+	router.EnableMetascoreRouting(qt, nil, nil, nil)
+
+	req := &Request{Messages: []Message{{Role: "user", Content: "list the files in my downloads folder"}}}
+	got := router.Select(req)
+	if got.Model != "known-good-cloud" {
+		t.Fatalf("accuracy floor should exclude observed low-quality local candidate, got %q", got.Model)
+	}
+}
+
+func TestRoutingFitness_AccuracyFloorUsesStandardIntentSliceEvidence(t *testing.T) {
+	profiles := []ModelProfile{
+		{Model: "bad-intent-fit", Provider: "ollama", Availability: 1, Quality: 0.10, IntentObservationCount: 5},
+		{Model: "good-intent-fit", Provider: "openrouter", Availability: 1, Quality: 0.80, IntentObservationCount: 5},
+	}
+	filtered := filterProfilesForAccuracyFloor(profiles, 0.50, 10)
+	if len(filtered) != 1 || filtered[0].Model != "good-intent-fit" {
+		t.Fatalf("standard five-row intent slice should be enough floor evidence, got %#v", filtered)
+	}
+}
+
+func TestRoutingFitness_LatencyBudgetExcludesObservedSlowCandidate(t *testing.T) {
+	targets := []RouteTarget{
+		{Model: "known-slow-local", Provider: "ollama", Tier: TierMedium, IsLocal: true, Cost: 0.00001},
+		{Model: "known-fast-cloud", Provider: "openrouter", Tier: TierMedium, Cost: 0.00005},
+	}
+	qt := NewQualityTracker(32)
+	seedQuality(qt, "known-slow-local", 0.82, 12)
+	seedQuality(qt, "known-fast-cloud", 0.78, 12)
+
+	lt := NewLatencyTracker(32)
+	for i := 0; i < 12; i++ {
+		lt.Record("known-slow-local", 45000)
+		lt.Record("known-fast-cloud", 3000)
+	}
+
+	router := NewRouter(targets, RouterConfig{
+		CostAware:             true,
+		LocalFirst:            true,
+		AccuracyFloor:         0.50,
+		AccuracyMinObs:        10,
+		PerProviderTimeoutSec: 30,
+		LatencyBudgetFraction: 1.0,
+	})
+	router.EnableMetascoreRouting(qt, lt, nil, nil)
+
+	req := &Request{Messages: []Message{{Role: "user", Content: "keep working through the architecture review"}}}
+	got := router.Select(req)
+	if got.Model != "known-fast-cloud" {
+		t.Fatalf("latency budget should exclude observed slow local candidate, got %q", got.Model)
+	}
+}
+
+func TestRoutingFitness_LatencyNonviableExcludedForInteractiveOrchestratorTurns(t *testing.T) {
+	profiles := []ModelProfile{
+		{Model: "slow-local", Provider: "ollama", Availability: 1, ReasonCodes: []string{"latency_nonviable"}},
+		{Model: "fast-cloud", Provider: "openrouter", Availability: 1},
+	}
+	req := &Request{AgentRole: "orchestrator", TurnWeight: "standard"}
+
+	got := filterProfilesForInteractiveLatencyViability(profiles, req)
+	if len(got) != 1 || got[0].Model != "fast-cloud" {
+		t.Fatalf("interactive viability filter = %#v, want only fast-cloud", got)
+	}
+
+	implicitStandard := filterProfilesForInteractiveLatencyViability(profiles, &Request{AgentRole: "orchestrator"})
+	if len(implicitStandard) != 1 || implicitStandard[0].Model != "fast-cloud" {
+		t.Fatalf("missing turn weight should default to standard viability, got %#v", implicitStandard)
+	}
+}
+
+func TestRoutingFitness_LatencyNonviablePreservedForHeavyOrExhaustedRouting(t *testing.T) {
+	profiles := []ModelProfile{
+		{Model: "slow-local", Provider: "ollama", Availability: 1, ReasonCodes: []string{"latency_nonviable"}},
+		{Model: "slower-local", Provider: "ollama", Availability: 1, ReasonCodes: []string{"latency_nonviable"}},
+	}
+
+	heavy := filterProfilesForInteractiveLatencyViability(profiles, &Request{AgentRole: "orchestrator", TurnWeight: "heavy"})
+	if len(heavy) != len(profiles) {
+		t.Fatalf("heavy routing should preserve latency-nonviable candidates, got %#v", heavy)
+	}
+
+	exhausted := filterProfilesForInteractiveLatencyViability(profiles, &Request{AgentRole: "orchestrator", TurnWeight: "light"})
+	if len(exhausted) != len(profiles) {
+		t.Fatalf("exhausted routing should fall back to original candidates, got %#v", exhausted)
+	}
+}
+
 func TestRoutingFitness_ToolBearingIgnoresUnderEvidencedCandidatesWhenObservedExist(t *testing.T) {
 	targets := []RouteTarget{
 		{Model: "apertus", Provider: "ollama", Tier: TierMedium, IsLocal: true, Cost: 0.00001},
@@ -915,6 +1017,38 @@ func TestRoutingFitness_ToolBearingIgnoresUnderEvidencedCandidatesWhenObservedEx
 	got := router.Select(req)
 	if got.Model != "gemma4" {
 		t.Fatalf("tool-bearing request selected %q, want observed TOOL_USE model gemma4", got.Model)
+	}
+}
+
+func TestRoutingFitness_UnexercisedModelsDoNotBeatExercisedCandidates(t *testing.T) {
+	targets := []RouteTarget{
+		{Model: "unexercised-local", Provider: "ollama", Tier: TierMedium, IsLocal: true, Cost: 0.00001},
+		{Model: "exercised-cloud", Provider: "openrouter", Tier: TierMedium, Cost: 0.00005},
+	}
+	qt := NewQualityTracker(32)
+	seedQuality(qt, "openrouter/exercised-cloud", 0.72, 8)
+
+	iq := NewIntentQualityTracker(32)
+	for i := 0; i < 5; i++ {
+		iq.RecordWithIntent("openrouter/exercised-cloud", IntentConversation.String(), 0.72)
+	}
+
+	router := NewRouter(targets, RouterConfig{
+		CostAware:      true,
+		LocalFirst:     true,
+		AccuracyFloor:  0.50,
+		AccuracyMinObs: 5,
+	})
+	router.SetIntentQualityTracker(iq)
+	router.EnableMetascoreRouting(qt, nil, nil, nil)
+
+	req := &Request{
+		TaskIntent: "conversation",
+		Messages:   []Message{{Role: "user", Content: "thanks for the help"}},
+	}
+	got := router.Select(req)
+	if got.Model != "exercised-cloud" {
+		t.Fatalf("unexercised local candidate should not beat exercised cloud candidate, got %q", got.Model)
 	}
 }
 

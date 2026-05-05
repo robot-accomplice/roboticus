@@ -15,6 +15,7 @@ import (
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/plugin"
+	"roboticus/internal/themestate"
 )
 
 // ListSessionTurns returns turns for a session.
@@ -268,28 +269,7 @@ func GetSkillsCatalog(store *db.Store, reg *plugin.Registry, cfg *core.Config) h
 		}
 
 		// --- Themes section (catalog themes only — builtins are always available) ---
-		catalogMu.RLock()
-		installed := installedThemeIDs(store)
-		themes := make([]map[string]any, 0, len(catalogThemes))
-		for _, t := range catalogThemes {
-			entry := map[string]any{
-				"id": t.ID, "name": t.Name, "description": t.Description,
-				"author": t.Author, "swatch": t.Swatch, "source": t.Source,
-				"version":   t.Version,
-				"installed": installedThemes[t.ID] || installed[t.ID],
-			}
-			if len(t.Variables) > 0 {
-				entry["variables"] = t.Variables
-			}
-			if len(t.Textures) > 0 {
-				entry["textures"] = ResolveTextureURLs(t.ID, t.Textures)
-			}
-			if len(t.Fonts) > 0 {
-				entry["fonts"] = t.Fonts
-			}
-			themes = append(themes, entry)
-		}
-		catalogMu.RUnlock()
+		themes := themestate.CatalogOnly(r.Context(), store)
 
 		// --- Apps section (from registry) ---
 		apps := make([]map[string]any, 0)

@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	pathmatch "path"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -56,7 +58,7 @@ func (t *ReadFileTool) Execute(_ context.Context, params string, tctx *Context) 
 		return nil, fmt.Errorf("invalid params: %w", err)
 	}
 
-	resolved, err := resolvePath(tctx.Workspace, args.Path, tctx.AllowedPaths)
+	resolved, err := tctx.ResolveReadPath(args.Path)
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +119,7 @@ func (t *WriteFileTool) Execute(_ context.Context, params string, tctx *Context)
 		return nil, err
 	}
 
-	resolved, err := resolvePath(tctx.Workspace, args.Path, tctx.AllowedPaths)
+	resolved, err := tctx.ResolveReadPath(args.Path)
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +145,7 @@ func (t *WriteFileTool) Execute(_ context.Context, params string, tctx *Context)
 		return nil, fmt.Errorf("failed to write file: %w", err)
 	}
 
-	proof := NewArtifactProof("workspace_file", args.Path, args.Content, args.Append)
+	proof := NewArtifactProof("workspace_file", args.Path, args.Content, args.Append).WithResolvedPath(resolved)
 	return &Result{
 		Output:   proof.Output(),
 		Metadata: proof.Metadata(),
@@ -152,36 +154,39 @@ func (t *WriteFileTool) Execute(_ context.Context, params string, tctx *Context)
 
 // --- Obsidian Write Tool ---
 
-// ObsidianWriteTool writes Markdown notes into the configured Obsidian vault.
-// It is a first-class vault-authoring capability, not a prompt hint layered on
-// top of generic file tools.
+// ObsidianWriteTool writes Markdown notes into an allowed Obsidian vault. The
+// configured vault is only the default root; explicit operator-supplied vault
+// roots are validated through the same workspace/allowed_paths sandbox as
+// generic file tools.
 type ObsidianWriteTool struct {
 	VaultPath string
 }
 
 func (t *ObsidianWriteTool) Name() string { return "obsidian_write" }
 func (t *ObsidianWriteTool) Description() string {
-	return "Create or update a Markdown note in the configured Obsidian vault using a vault-relative path."
+	return "Create or update a Markdown note in the current resolved destination root, configured Obsidian vault, or explicit allowed vault_path."
 }
 func (t *ObsidianWriteTool) Risk() RiskLevel { return RiskCaution }
 func (t *ObsidianWriteTool) ParameterSchema() json.RawMessage {
-	return json.RawMessage(`{"type":"object","properties":{"path":{"type":"string","description":"Vault-relative note path or note title"},"content":{"type":"string","description":"Markdown content to write"},"append":{"type":"boolean","description":"Append instead of overwrite","default":false}},"required":["path","content"]}`)
+	return json.RawMessage(`{"type":"object","properties":{"path":{"type":"string","description":"Vault-relative note path or note title"},"content":{"type":"string","description":"Markdown content to write"},"append":{"type":"boolean","description":"Append instead of overwrite","default":false},"vault_path":{"type":"string","description":"Optional absolute allowed vault root. Omit to use the configured default vault."}},"required":["path","content"]}`)
 }
 func (t *ObsidianWriteTool) Execute(_ context.Context, params string, tctx *Context) (*Result, error) {
-	if strings.TrimSpace(t.VaultPath) == "" {
-		return nil, fmt.Errorf("obsidian vault is not configured")
-	}
-
 	var args struct {
-		Path    string `json:"path"`
-		Content string `json:"content"`
-		Append  bool   `json:"append"`
+		Path      string `json:"path"`
+		Content   string `json:"content"`
+		Append    bool   `json:"append"`
+		VaultPath string `json:"vault_path"`
 	}
 	if err := json.Unmarshal([]byte(params), &args); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
 	}
 	if strings.TrimSpace(args.Path) == "" {
 		return nil, fmt.Errorf("path is required")
+	}
+
+	vaultRoot, err := t.resolveVaultRoot(args.VaultPath, tctx)
+	if err != nil {
+		return nil, err
 	}
 
 	relPath := strings.TrimSpace(args.Path)
@@ -193,7 +198,7 @@ func (t *ObsidianWriteTool) Execute(_ context.Context, params string, tctx *Cont
 		return nil, err
 	}
 
-	resolved, err := resolvePath(t.VaultPath, filepath.Join(t.VaultPath, relPath), tctx.AllowedPaths)
+	resolved, err := resolvePath(vaultRoot, filepath.Join(vaultRoot, relPath), tctx.AllowedPaths)
 	if err != nil {
 		return nil, err
 	}
@@ -223,11 +228,40 @@ func (t *ObsidianWriteTool) Execute(_ context.Context, params string, tctx *Cont
 		return nil, fmt.Errorf("failed to write note: %w", err)
 	}
 
-	proof := NewArtifactProof("obsidian_note", relPath, args.Content, args.Append)
+	proof := NewArtifactProof("obsidian_note", relPath, args.Content, args.Append).WithResolvedPath(resolved)
 	return &Result{
 		Output:   proof.Output(),
 		Metadata: proof.Metadata(),
 	}, nil
+}
+
+func (t *ObsidianWriteTool) resolveVaultRoot(explicitRoot string, tctx *Context) (string, error) {
+	if strings.TrimSpace(explicitRoot) == "" {
+		if tctx != nil && strings.TrimSpace(tctx.DestinationRoot) != "" {
+			root := filepath.Clean(tctx.DestinationRoot)
+			resolved, err := resolvePath(tctx.Workspace, root, tctx.AllowedPaths)
+			if err != nil {
+				return "", fmt.Errorf("destination root is not writable: %w", err)
+			}
+			return resolved, nil
+		}
+		if strings.TrimSpace(t.VaultPath) == "" {
+			return "", fmt.Errorf("obsidian vault is not configured; provide vault_path for an explicit allowed vault root")
+		}
+		return filepath.Clean(t.VaultPath), nil
+	}
+	if tctx == nil {
+		return "", fmt.Errorf("tool context is required")
+	}
+	root := filepath.Clean(strings.TrimSpace(explicitRoot))
+	if strings.TrimSpace(t.VaultPath) != "" && strings.EqualFold(root, filepath.Clean(t.VaultPath)) {
+		return filepath.Clean(t.VaultPath), nil
+	}
+	resolved, err := resolvePath(tctx.Workspace, root, tctx.AllowedPaths)
+	if err != nil {
+		return "", fmt.Errorf("vault_path must be an explicit allowed absolute path: %w", err)
+	}
+	return resolved, nil
 }
 
 // --- Edit File Tool ---
@@ -257,7 +291,7 @@ func (t *EditFileTool) Execute(_ context.Context, params string, tctx *Context) 
 		return nil, err
 	}
 
-	resolved, err := resolvePath(tctx.Workspace, args.Path, tctx.AllowedPaths)
+	resolved, err := tctx.ResolveReadPath(args.Path)
 	if err != nil {
 		return nil, err
 	}
@@ -283,7 +317,11 @@ func (t *EditFileTool) Execute(_ context.Context, params string, tctx *Context) 
 		return nil, fmt.Errorf("failed to write file: %w", err)
 	}
 
-	return &Result{Output: "file edited successfully"}, nil
+	proof := NewArtifactProof("workspace_file", args.Path, newContent, false).WithResolvedPath(resolved)
+	return &Result{
+		Output:   proof.Output(),
+		Metadata: proof.Metadata(),
+	}, nil
 }
 
 // --- List Directory Tool ---
@@ -308,7 +346,7 @@ func (t *ListDirectoryTool) Execute(_ context.Context, params string, tctx *Cont
 		_ = json.Unmarshal([]byte(params), &args)
 	}
 
-	resolved, err := resolvePath(tctx.Workspace, args.Path, tctx.AllowedPaths)
+	resolved, err := tctx.ResolveReadPath(args.Path)
 	if err != nil {
 		return nil, err
 	}
@@ -364,7 +402,7 @@ func (t *SearchFilesTool) Execute(_ context.Context, params string, tctx *Contex
 		args.Limit = 100
 	}
 
-	resolved, err := resolvePath(tctx.Workspace, args.Path, tctx.AllowedPaths)
+	resolved, err := tctx.ResolveReadPath(args.Path)
 	if err != nil {
 		return nil, err
 	}
@@ -463,14 +501,16 @@ func (t *GlobFilesTool) Execute(_ context.Context, params string, tctx *Context)
 	if args.Limit > 500 {
 		args.Limit = 500
 	}
+	if args.Limit <= 0 {
+		args.Limit = 50
+	}
 
-	resolved, err := resolvePath(tctx.Workspace, args.Path, tctx.AllowedPaths)
+	resolved, err := tctx.ResolveReadPath(args.Path)
 	if err != nil {
 		return nil, err
 	}
 
-	pattern := filepath.Join(resolved, args.Pattern)
-	matches, err := tctx.GetFS().Glob(pattern)
+	matches, err := globFilesWithPattern(tctx.GetFS(), resolved, args.Pattern)
 	if err != nil {
 		return nil, fmt.Errorf("invalid glob pattern: %w", err)
 	}
@@ -495,6 +535,91 @@ func (t *GlobFilesTool) Execute(_ context.Context, params string, tctx *Context)
 	}
 	proof := NewInspectionProof("file_glob", t.Name(), args.Path, len(results)).WithPattern(args.Pattern)
 	return &Result{Output: strings.Join(results, "\n"), Metadata: proof.Metadata()}, nil
+}
+
+func globFilesWithPattern(fs FileSystem, root, pattern string) ([]string, error) {
+	pattern = strings.TrimSpace(pattern)
+	if pattern == "" {
+		return nil, fmt.Errorf("pattern is required")
+	}
+	if !strings.Contains(pattern, "**") {
+		matches, err := fs.Glob(filepath.Join(root, pattern))
+		if err != nil {
+			return nil, err
+		}
+		sort.Strings(matches)
+		return matches, nil
+	}
+
+	root = filepath.Clean(root)
+	var matches []string
+	err := fs.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if info == nil || info.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		ok, err := recursiveGlobMatch(pattern, rel)
+		if err != nil {
+			return err
+		}
+		if ok {
+			matches = append(matches, path)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	sort.Strings(matches)
+	return matches, nil
+}
+
+func recursiveGlobMatch(pattern, relPath string) (bool, error) {
+	patternParts := cleanGlobSegments(pattern)
+	pathParts := cleanGlobSegments(relPath)
+	return matchGlobSegments(patternParts, pathParts)
+}
+
+func cleanGlobSegments(value string) []string {
+	value = filepath.ToSlash(filepath.Clean(strings.TrimSpace(value)))
+	value = strings.TrimPrefix(value, "./")
+	value = strings.Trim(value, "/")
+	if value == "" || value == "." {
+		return nil
+	}
+	return strings.Split(value, "/")
+}
+
+func matchGlobSegments(patternParts, pathParts []string) (bool, error) {
+	if len(patternParts) == 0 {
+		return len(pathParts) == 0, nil
+	}
+	if patternParts[0] == "**" {
+		if len(patternParts) == 1 {
+			return true, nil
+		}
+		for i := 0; i <= len(pathParts); i++ {
+			ok, err := matchGlobSegments(patternParts[1:], pathParts[i:])
+			if err != nil || ok {
+				return ok, err
+			}
+		}
+		return false, nil
+	}
+	if len(pathParts) == 0 {
+		return false, nil
+	}
+	ok, err := pathmatch.Match(patternParts[0], pathParts[0])
+	if err != nil || !ok {
+		return ok, err
+	}
+	return matchGlobSegments(patternParts[1:], pathParts[1:])
 }
 
 // --- Bash Tool ---
@@ -562,7 +687,10 @@ func (t *RuntimeContextTool) ParameterSchema() json.RawMessage {
 }
 func (t *RuntimeContextTool) Execute(_ context.Context, _ string, tctx *Context) (*Result, error) {
 	relativeRule := "relative paths resolve inside the workspace root"
-	absoluteRule := "absolute paths must fall under an allowed path"
+	if strings.TrimSpace(tctx.PathAnchor) != "" {
+		relativeRule = "relative read/list/search/glob paths resolve inside the active inspection root"
+	}
+	absoluteRule := "absolute paths must fall under an allowed path; allowed paths are roots, so child files and subdirectories inherit access unless a narrower policy denies them"
 	protected := "none"
 	if len(tctx.ProtectedReadOnlyPaths) > 0 {
 		protected = strings.Join(tctx.ProtectedReadOnlyPaths, ", ")
@@ -570,6 +698,7 @@ func (t *RuntimeContextTool) Execute(_ context.Context, _ string, tctx *Context)
 	info := fmt.Sprintf(`Agent: %s
 Session: %s
 Workspace: %s
+Active Inspection Root: %s
 Channel: %s
 Allowed Paths: %s
 Effective Path Policy: %s; %s
@@ -577,6 +706,7 @@ Protected Read-Only Inputs: %s`,
 		tctx.AgentID,
 		tctx.SessionID,
 		tctx.Workspace,
+		emptyAsNone(tctx.PathAnchor),
 		tctx.Channel,
 		strings.Join(tctx.AllowedPaths, ", "),
 		relativeRule,
@@ -584,6 +714,13 @@ Protected Read-Only Inputs: %s`,
 		protected,
 	)
 	return &Result{Output: info}, nil
+}
+
+func emptyAsNone(s string) string {
+	if strings.TrimSpace(s) == "" {
+		return "none"
+	}
+	return s
 }
 
 // --- Helpers ---

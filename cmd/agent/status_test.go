@@ -1,101 +1,183 @@
 package agent
 
 import (
-	"encoding/json"
 	"net/http"
+	"path/filepath"
 	"roboticus/cmd/internal/testhelp"
+	"roboticus/internal/db"
+	"roboticus/internal/statusstate"
 	"testing"
+
+	"github.com/spf13/viper"
 )
 
-func TestStatusCmd_WithMockServer(t *testing.T) {
+func TestStatusCmd_DoesNotUseStatusAPILoopback(t *testing.T) {
+	configureStatusTestDB(t, seedStatusRows)
+
+	apiCalls := 0
 	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.Path {
-		case "/api/health":
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"status": "ok",
-				"uptime": "2h30m",
-				"go":     "go1.22",
-				"providers": []any{
-					map[string]any{"name": "openai", "format": "openai", "state": "healthy"},
-					map[string]any{"name": "anthropic", "format": "anthropic", "state": "healthy"},
-				},
-			})
-		case "/api/agent/status":
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"status": "running",
-			})
-		default:
-			w.WriteHeader(http.StatusNotFound)
-			_ = json.NewEncoder(w).Encode(map[string]any{"error": "not found"})
-		}
+		apiCalls++
+		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer cleanup()
 
-	err := statusCmd.RunE(statusCmd, nil)
-	if err != nil {
+	if err := statusCmd.RunE(statusCmd, nil); err != nil {
 		t.Fatalf("status: %v", err)
 	}
-}
-
-func TestStatusCmd_HealthFailure(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(w).Encode(map[string]any{"error": "database locked"})
-	}))
-	defer cleanup()
-
-	err := statusCmd.RunE(statusCmd, nil)
-	if err == nil {
-		t.Fatal("expected error when health check fails")
+	if apiCalls != 0 {
+		t.Fatalf("status made %d API call(s), want 0", apiCalls)
 	}
 }
 
-func TestStatusCmd_NoProviders(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.Path {
-		case "/api/health":
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"status": "ok",
-				"uptime": "1m",
-				"go":     "go1.22",
-			})
-		case "/api/agent/status":
-			_ = json.NewEncoder(w).Encode(map[string]any{"status": "idle"})
-		default:
-			w.WriteHeader(http.StatusNotFound)
-			_ = json.NewEncoder(w).Encode(map[string]any{"error": "not found"})
-		}
-	}))
-	defer cleanup()
+func TestStatusCmd_LocalSnapshot(t *testing.T) {
+	configureStatusTestDB(t, seedStatusRows)
 
-	err := statusCmd.RunE(statusCmd, nil)
+	snapshot, err := readLocalStatusSnapshot(t.Context())
 	if err != nil {
-		t.Fatalf("status without providers: %v", err)
+		t.Fatalf("read local status snapshot: %v", err)
+	}
+	if snapshot.AgentName != "Duncan" {
+		t.Fatalf("agent name = %q, want Duncan", snapshot.AgentName)
+	}
+	if snapshot.SessionsActive != 1 {
+		t.Fatalf("active sessions = %d, want 1", snapshot.SessionsActive)
+	}
+	if snapshot.SkillsEnabled != 1 || snapshot.SkillsTotal != 2 {
+		t.Fatalf("skills = %d/%d, want 1/2", snapshot.SkillsEnabled, snapshot.SkillsTotal)
+	}
+	if snapshot.CronJobs != 2 || snapshot.CronFailed != 1 {
+		t.Fatalf("cron = %d/%d failed, want 2/1", snapshot.CronJobs, snapshot.CronFailed)
+	}
+	if snapshot.CacheHitRatePct != 50 {
+		t.Fatalf("cache hit rate = %.1f, want 50.0", snapshot.CacheHitRatePct)
+	}
+	if snapshot.WalletBalance != 12.5 {
+		t.Fatalf("wallet balance = %.2f, want 12.50", snapshot.WalletBalance)
+	}
+	if !hasStatusProvider(snapshot.Providers, "deepseek", "unknown_local_config_only") {
+		t.Fatalf("providers not local-config only: %#v", snapshot.Providers)
+	}
+	if len(snapshot.Channels) != 1 || snapshot.Channels[0].Status != "configured_enabled" {
+		t.Fatalf("channels not config-backed: %#v", snapshot.Channels)
+	}
+	if err := statusCmd.RunE(statusCmd, nil); err != nil {
+		t.Fatalf("status command: %v", err)
 	}
 }
 
-func TestStatusCmd_AgentStatusUnavailable(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.Path {
-		case "/api/health":
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"status": "ok",
-				"uptime": "5s",
-				"go":     "go1.22",
-			})
-		default:
-			// Agent status 404 - should not cause an error.
-			w.WriteHeader(http.StatusNotFound)
-			_ = json.NewEncoder(w).Encode(map[string]any{"error": "not found"})
+func hasStatusProvider(providers []statusstate.ProviderStatus, name string, state string) bool {
+	for _, provider := range providers {
+		if provider.Name == name && provider.State == state {
+			return true
 		}
-	}))
-	defer cleanup()
+	}
+	return false
+}
 
-	err := statusCmd.RunE(statusCmd, nil)
+func TestStatusCmd_MissingDatabaseStillShowsConfig(t *testing.T) {
+	configureStatusTestConfig(t, filepath.Join(t.TempDir(), "missing.db"))
+
+	snapshot, err := readLocalStatusSnapshot(t.Context())
 	if err != nil {
-		t.Fatalf("status with unavailable agent: %v", err)
+		t.Fatalf("read local status snapshot with missing db: %v", err)
+	}
+	if snapshot.AgentName != "Duncan" || snapshot.Model != "deepseek/deepseek-v4-flash" {
+		t.Fatalf("unexpected config snapshot: %#v", snapshot)
+	}
+	if snapshot.SessionsActive != 0 || snapshot.SkillsTotal != 0 {
+		t.Fatalf("missing db should produce zero persisted counts: %#v", snapshot)
+	}
+}
+
+func configureStatusTestDB(t *testing.T, seed func(*testing.T, *db.Store)) {
+	t.Helper()
+	dbPath := filepath.Join(t.TempDir(), "status.db")
+	configureStatusTestConfig(t, dbPath)
+
+	store, err := db.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open status db: %v", err)
+	}
+	if seed != nil {
+		seed(t, store)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close status db: %v", err)
+	}
+}
+
+func configureStatusTestConfig(t *testing.T, dbPath string) {
+	t.Helper()
+	oldDB := viper.GetString("database.path")
+	oldPort := viper.GetInt("server.port")
+	oldAgentNameSet := viper.IsSet("agent.name")
+	oldAgentName := viper.GetString("agent.name")
+	oldPrimarySet := viper.IsSet("models.primary")
+	oldPrimary := viper.GetString("models.primary")
+	oldProvidersSet := viper.IsSet("providers")
+	oldProviders := viper.GetStringMap("providers")
+	oldTelegramSet := viper.IsSet("channels.telegram")
+	oldTelegramEnabled := viper.GetBool("channels.telegram.enabled")
+	oldTelegramTokenRef := viper.GetString("channels.telegram.token_ref")
+
+	viper.Set("database.path", dbPath)
+	viper.Set("server.port", 18789)
+	viper.Set("agent.name", "Duncan")
+	viper.Set("models.primary", "deepseek/deepseek-v4-flash")
+	viper.Set("providers", map[string]any{
+		"deepseek": map[string]any{
+			"url":    "https://api.deepseek.com",
+			"format": "openai",
+			"tier":   "cloud",
+		},
+	})
+	viper.Set("channels.telegram.enabled", true)
+	viper.Set("channels.telegram.token_ref", "telegram_bot_token")
+
+	t.Cleanup(func() {
+		viper.Set("database.path", oldDB)
+		viper.Set("server.port", oldPort)
+		restoreViperString("agent.name", oldAgentName, oldAgentNameSet)
+		restoreViperString("models.primary", oldPrimary, oldPrimarySet)
+		if oldProvidersSet {
+			viper.Set("providers", oldProviders)
+		} else {
+			viper.Set("providers", nil)
+		}
+		if oldTelegramSet {
+			viper.Set("channels.telegram.enabled", oldTelegramEnabled)
+			viper.Set("channels.telegram.token_ref", oldTelegramTokenRef)
+		} else {
+			viper.Set("channels.telegram", nil)
+		}
+	})
+}
+
+func seedStatusRows(t *testing.T, store *db.Store) {
+	t.Helper()
+	statements := []string{
+		`INSERT INTO sessions (id, agent_id, scope_key, status, nickname)
+		 VALUES ('s-active', 'default', 'test', 'active', 'Duncan')`,
+		`INSERT INTO sessions (id, agent_id, scope_key, status, nickname)
+		 VALUES ('s-archived', 'default', 'test', 'archived', 'Old')`,
+		`INSERT INTO skills (id, name, kind, source_path, content_hash, enabled, version, risk_level)
+		 VALUES ('skill-1', 'audit-service', 'instruction', '/tmp/audit.md', 'hash1', 1, '1.0.0', 'Safe')`,
+		`INSERT INTO skills (id, name, kind, source_path, content_hash, enabled, version, risk_level)
+		 VALUES ('skill-2', 'disabled-skill', 'instruction', '/tmp/disabled.md', 'hash2', 0, '1.0.0', 'Caution')`,
+		`INSERT INTO cron_jobs (id, name, enabled, schedule_kind, schedule_expr, agent_id, payload_json, last_status)
+		 VALUES ('cron-1', 'healthy cron', 1, 'cron', '* * * * *', 'default', '{}', 'ok')`,
+		`INSERT INTO cron_jobs (id, name, enabled, schedule_kind, schedule_expr, agent_id, payload_json, last_status)
+		 VALUES ('cron-2', 'failed cron', 1, 'cron', '* * * * *', 'default', '{}', 'failed')`,
+		`INSERT INTO inference_costs (id, model, provider, tokens_in, tokens_out, cost, cached)
+		 VALUES ('cost-1', 'm1', 'p1', 10, 10, 0.01, 1)`,
+		`INSERT INTO inference_costs (id, model, provider, tokens_in, tokens_out, cost, cached)
+		 VALUES ('cost-2', 'm1', 'p1', 10, 10, 0.01, 0)`,
+		`INSERT INTO wallet_balances (symbol, name, balance, contract, decimals, is_native)
+		 VALUES ('USDC', 'USD Coin', 12.5, '0xusdc', 6, 0)`,
+	}
+	for _, stmt := range statements {
+		if _, err := store.ExecContext(t.Context(), stmt); err != nil {
+			t.Fatalf("seed status statement failed: %v\n%s", err, stmt)
+		}
 	}
 }

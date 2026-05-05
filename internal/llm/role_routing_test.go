@@ -61,8 +61,8 @@ func TestEffectiveModelPolicy_UsesProviderQualifiedConfiguredDecision(t *testing
 	if decisions[0].State != ModelStateDisabled {
 		t.Fatalf("state = %q, want disabled", decisions[0].State)
 	}
-	if decisions[0].BenchmarkEligible {
-		t.Fatal("disabled model should not be benchmark eligible")
+	if !decisions[0].BenchmarkEligible {
+		t.Fatal("disabled model should remain benchmark eligible because benchmarking is measurement")
 	}
 	if decisions[0].Source != "persisted_policy" {
 		t.Fatalf("source = %q, want persisted_policy", decisions[0].Source)
@@ -264,7 +264,8 @@ func TestRouterSelect_OperatorFacingStandardTaskDemotesNicheUnderScrutinyLocalMo
 
 func TestRouterSelect_ToolBearingTurnExcludesNonToolCapableModelsAtSelectionTime(t *testing.T) {
 	svc, err := NewService(ServiceConfig{
-		Primary: "ollama/phi4-reasoning:14b",
+		Primary:       "ollama/phi4-reasoning:14b",
+		ToolBlocklist: []string{"phi4-reasoning"},
 		Fallbacks: []string{
 			"moonshot/kimi-k2-turbo-preview",
 		},

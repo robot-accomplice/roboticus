@@ -276,7 +276,7 @@ func TestMarshalOpenAIResponses(t *testing.T) {
 		Tools:       []ToolDef{{Type: "function", Function: ToolFuncDef{Name: "test_tool"}}},
 		Stream:      true,
 	}
-	data, err := client.marshalOpenAIResponses(req)
+	data, err := client.marshalRequest(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -840,6 +840,17 @@ func TestClient_ChatURL_OpenAIResponses(t *testing.T) {
 	}
 }
 
+func TestClient_ChatURL_DeepSeekProviderPath(t *testing.T) {
+	client := &Client{provider: &Provider{
+		URL:      "https://api.deepseek.com",
+		Format:   FormatOpenAI,
+		ChatPath: "/chat/completions",
+	}}
+	if got := client.chatURL(); got != "https://api.deepseek.com/chat/completions" {
+		t.Errorf("DeepSeek chat URL = %q", got)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Client.setHeaders: query auth mode (should skip auth header), extra headers, custom auth header
 // ---------------------------------------------------------------------------
@@ -996,7 +1007,7 @@ func TestMarshalOpenAI_AllFields(t *testing.T) {
 			},
 		}},
 	}
-	data, err := client.marshalOpenAI(req)
+	data, err := client.marshalRequest(req)
 	if err != nil {
 		t.Fatal(err)
 	}

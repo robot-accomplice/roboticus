@@ -858,6 +858,28 @@ func TestVerifyResponse_PassesConciseArtifactBackedReportCompletion(t *testing.T
 	}
 }
 
+func TestVerifyResponse_RejectsPlaceholderPublicDossierArtifact(t *testing.T) {
+	proof := agenttools.NewArtifactProof(
+		"obsidian_note",
+		"Jonathan Machen - Public Dossier.md",
+		"# Dossier\n\n- Public Profile: [Profile Name] (if publicly available)\n",
+		false,
+	).WithResolvedPath("/Users/jmachen/Desktop/My Vault/Jonathan Machen - Public Dossier.md")
+	ctx := VerificationContext{
+		UserPrompt:     "Using only publically available information, produce as detailed and accurate a dossier of me as possible and write it to my obsidian vault at /Users/jmachen/Desktop/My Vault",
+		ToolResults:    []ToolResultEntry{{ToolName: "obsidian_write", Output: proof.Output(), ArtifactProof: &proof}},
+		ArtifactProofs: []agenttools.ArtifactProof{proof},
+	}
+
+	result := VerifyResponse("The dossier has been written to your Obsidian vault.", ctx)
+	if !result.HasIssue("artifact_placeholder_content") {
+		t.Fatalf("issues = %+v, want artifact_placeholder_content", result.Issues)
+	}
+	if !strings.Contains(result.RetryMessage(), "do not finalize a public-information artifact that still contains placeholders") {
+		t.Fatalf("retry message = %q", result.RetryMessage())
+	}
+}
+
 func TestVerifyResponse_MixedOutputTurnStillRequiresChatCoverage(t *testing.T) {
 	ctx := VerificationContext{
 		UserPrompt:    "Generate a report on all development projects in my code directory, write it to my desktop vault, and also summarize the top three most recently updated projects here in chat.",

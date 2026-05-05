@@ -3,9 +3,12 @@ package pipeline
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
+	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 type countingExecutor struct {
@@ -204,5 +207,150 @@ func TestGuardRetryDetailed_SuppressesNarrativeOnlyRetryAfterExecutionProgress(t
 	}
 	if result.RetrySuppressReason == "" {
 		t.Fatal("RetrySuppressReason should explain why the retry was suppressed")
+	}
+}
+
+type captureRetryInstructionExecutor struct {
+	calls      int
+	lastSystem string
+}
+
+func (e *captureRetryInstructionExecutor) RunLoop(_ context.Context, sess *Session) (string, int, error) {
+	e.calls++
+	messages := sess.Messages()
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role == "system" {
+			e.lastSystem = messages[i].Content
+			break
+		}
+	}
+	return "I'll do that next.", 1, nil
+}
+
+type namedRetryGuard struct {
+	name   string
+	reason string
+}
+
+func (g namedRetryGuard) Name() string { return g.name }
+func (g namedRetryGuard) Check(string) GuardResult {
+	reason := g.reason
+	if reason == "" {
+		reason = "missing action evidence"
+	}
+	return GuardResult{Passed: false, Retry: true, Reason: reason}
+}
+
+func TestGuardRetryDetailed_UsesGuardSpecificRetryInstruction(t *testing.T) {
+	executor := &captureRetryInstructionExecutor{}
+	chain := NewGuardChain(namedRetryGuard{name: "task_deferral"})
+	policy := DefaultRetryPolicy()
+	policy.MaxRetries = 1
+	policy.ErrorOnExhaust = false
+	sess := NewSession("s", "a", "n")
+	sess.AddUserMessage("schedule the quiet ticker")
+
+	_, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, policy, nil, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if executor.calls != 2 {
+		t.Fatalf("executor calls = %d, want 2", executor.calls)
+	}
+	if !strings.Contains(executor.lastSystem, "Perform the requested action with the selected tools now") {
+		t.Fatalf("retry instruction = %q, want task_deferral directive", executor.lastSystem)
+	}
+}
+
+func TestGuardRetryDetailed_ArtifactWriteDeferralUsesEvidenceSpecificInstruction(t *testing.T) {
+	executor := &captureRetryInstructionExecutor{}
+	chain := NewGuardChain(namedRetryGuard{
+		name:   "task_deferral",
+		reason: "action-bearing turn finalized without action-specific tool evidence or concrete block",
+	})
+	policy := DefaultRetryPolicy()
+	policy.MaxRetries = 1
+	policy.ErrorOnExhaust = false
+	sess := NewSession("s", "a", "n")
+	sess.AddUserMessage("Write a public dossier to my Obsidian vault as Jonathan Machen - Public Dossier.md")
+	guardCtx := &GuardContext{
+		UserPrompt:        "Write a public dossier to my Obsidian vault as Jonathan Machen - Public Dossier.md",
+		SelectedToolNames: []string{"get_runtime_context", "obsidian_write", "write_file"},
+		PreviousAssistant: "I created the dossier.",
+	}
+
+	_, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, policy, func() *GuardContext {
+		return guardCtx
+	}, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if executor.calls != 2 {
+		t.Fatalf("executor calls = %d, want 2", executor.calls)
+	}
+	for _, want := range []string{
+		"This is an artifact-writing turn",
+		"obsidian_write or write_file",
+		"artifact-write proof",
+		"Do not claim the artifact exists without artifact-write evidence",
+	} {
+		if !strings.Contains(executor.lastSystem, want) {
+			t.Fatalf("retry instruction = %q, want substring %q", executor.lastSystem, want)
+		}
+	}
+}
+
+type artifactWritingRetryExecutor struct {
+	calls int
+}
+
+func (e *artifactWritingRetryExecutor) RunLoop(_ context.Context, sess *Session) (string, int, error) {
+	e.calls++
+	switch e.calls {
+	case 1:
+		return "The dossier has been written to your Obsidian vault.", 1, nil
+	case 2:
+		proof := agenttools.NewArtifactProof("obsidian_note", "Jonathan Machen - Public Dossier.md", "# Dossier", false).
+			WithResolvedPath("/Users/jmachen/Desktop/My Vault/Jonathan Machen - Public Dossier.md")
+		sess.AddToolResultWithMetadata("call-write", "obsidian_write", proof.Output(), proof.Metadata(), false)
+		return "The dossier has been written to your Obsidian vault at Jonathan Machen - Public Dossier.md.", 1, nil
+	default:
+		return "unexpected retry", 1, nil
+	}
+}
+
+func TestGuardRetryDetailed_ArtifactWriteProofSatisfiesTaskDeferralRetry(t *testing.T) {
+	executor := &artifactWritingRetryExecutor{}
+	chain := NewGuardChain(&TaskDeferralGuard{})
+	policy := DefaultRetryPolicy()
+	sess := NewSession("s", "a", "n")
+	sess.AddUserMessage("Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault at /Users/jmachen/Desktop/My Vault")
+	sess.SetSelectedToolDefs([]llm.ToolDef{
+		{Type: "function", Function: llm.ToolFuncDef{Name: "obsidian_write"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "write_file"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "get_runtime_context"}},
+	})
+
+	result, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, policy, func() *GuardContext {
+		return (&Pipeline{}).buildGuardContext(sess)
+	}, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !result.GuardRetried {
+		t.Fatal("GuardRetried = false, want true")
+	}
+	if result.FinalGuardResult.RetryRequested {
+		t.Fatalf("final guard result still requested retry: %+v", result.FinalGuardResult)
+	}
+	ctx := (&Pipeline{}).buildGuardContext(sess)
+	if len(ctx.ToolResults) != 1 || ctx.ToolResults[0].ArtifactProof == nil {
+		t.Fatalf("tool results = %+v, want artifact proof", ctx.ToolResults)
+	}
+	if got := ctx.ToolResults[0].ArtifactProof.ResolvedPath; got != "/Users/jmachen/Desktop/My Vault/Jonathan Machen - Public Dossier.md" {
+		t.Fatalf("resolved artifact path = %q", got)
+	}
+	if executor.calls != 2 {
+		t.Fatalf("executor calls = %d, want 2", executor.calls)
 	}
 }

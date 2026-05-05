@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -130,6 +131,67 @@ func TestResolveInspectionTarget_TildeHomeAlias(t *testing.T) {
 	}
 }
 
+func TestResolveInspectionTarget_TildeProjectDoesNotSwallowTrailingProse(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		t.Fatalf("UserHomeDir() failed: %v", err)
+	}
+	want := home + "/code/roboticus"
+	content := "Please review all of the subdirectories associated with the project at ~/code/roboticus and try to locate the architecture documentation."
+	if !looksLikeFocusedInspectionTurn(content) {
+		t.Fatal("repo architecture review should stay on focused inspection path")
+	}
+	resolution := ResolveInspectionTarget(
+		content,
+		"/Users/jmachen/.roboticus/workspace",
+		[]string{home + "/code"},
+	)
+	if resolution.ClarificationRequired {
+		t.Fatal("tilde project path should resolve without clarification")
+	}
+	if len(resolution.ResolvedPaths) != 1 || resolution.ResolvedPaths[0] != want {
+		t.Fatalf("resolved paths = %v, want %q", resolution.ResolvedPaths, want)
+	}
+	if strings.Contains(resolution.ResolvedPaths[0], " and ") {
+		t.Fatalf("resolved path swallowed prose: %q", resolution.ResolvedPaths[0])
+	}
+}
+
+func TestResolveInspectionTarget_ExplicitPathDoesNotSwallowTrailingReportProse(t *testing.T) {
+	content := "Pause that topic and count markdown files recursively in /Users/jmachen/code/roboticus/docs. Report the count and the tool-backed method."
+	resolution := ResolveInspectionTarget(
+		content,
+		"/Users/jmachen/.roboticus/workspace",
+		[]string{"/Users/jmachen/code"},
+	)
+	if resolution.ClarificationRequired {
+		t.Fatal("explicit docs path should resolve without clarification")
+	}
+	want := "/Users/jmachen/code/roboticus/docs"
+	if len(resolution.ResolvedPaths) != 1 || resolution.ResolvedPaths[0] != want {
+		t.Fatalf("resolved paths = %v, want %q", resolution.ResolvedPaths, want)
+	}
+	if strings.Contains(strings.ToLower(resolution.ResolvedPaths[0]), "report") {
+		t.Fatalf("resolved path swallowed prose: %q", resolution.ResolvedPaths[0])
+	}
+}
+
+func TestReferencesPriorInspectionRoot_SameDocsTree(t *testing.T) {
+	if !looksLikeFocusedInspectionTurn("Still in the docs tree, identify architecture-related docs you see.") {
+		t.Fatal("same docs-tree follow-up should be a focused inspection turn")
+	}
+	if !referencesPriorInspectionRoot("Still in the docs tree, identify architecture-related docs you see.") {
+		t.Fatal("same docs-tree follow-up should reference prior inspection root")
+	}
+}
+
+func TestLooksLikeFocusedInspectionTurn_ReturnToTopicUsesPriorToolFactsIsSynthesis(t *testing.T) {
+	content := "Return to the original topic. What did we narrow the Roboticus technical-debt discussion down to, what docs/filesystem tool-backed facts interrupted us, and how should those facts affect the recommendation?"
+	if looksLikeFocusedInspectionTurn(content) {
+		t.Fatal("return-to-topic synthesis over prior tool-backed facts should not become a fresh inspection turn")
+	}
+}
+
 func TestResolveFilesystemDestination_DesktopVaultAlias(t *testing.T) {
 	resolution := ResolveFilesystemDestination(
 		"write the report as a new document to my obsidian vault on my desktop",
@@ -149,6 +211,47 @@ func TestResolveFilesystemDestination_DesktopVaultAlias(t *testing.T) {
 	}
 	if resolution.UseConfiguredVault {
 		t.Fatal("desktop vault should not be treated as configured default vault")
+	}
+}
+
+func TestResolveFilesystemDestination_ConfiguredVaultDefault(t *testing.T) {
+	resolution := ResolveFilesystemDestination(
+		"Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault",
+		"/Users/jmachen/.roboticus/workspace",
+		[]string{
+			"/Users/jmachen/Desktop/My Vault",
+			"/Users/jmachen/.roboticus/workspace/Vault",
+		},
+		"/Users/jmachen/Desktop/My Vault",
+	)
+	if resolution.ClarificationRequired {
+		t.Fatal("configured Obsidian vault destination should resolve without clarification")
+	}
+	if resolution.ResolvedRoot != "/Users/jmachen/Desktop/My Vault" {
+		t.Fatalf("resolved root = %q, want configured Desktop vault", resolution.ResolvedRoot)
+	}
+	if !resolution.UseConfiguredVault {
+		t.Fatal("configured Obsidian vault destination should be marked as configured vault")
+	}
+}
+
+func TestResolveFilesystemDestination_ExplicitConfiguredVaultPathWinsBeforeDesktopAlias(t *testing.T) {
+	resolution := ResolveFilesystemDestination(
+		"Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault at /Users/jmachen/Desktop/My Vault",
+		"/Users/jmachen/.roboticus/workspace",
+		[]string{
+			"/Users/jmachen/.roboticus/workspace/Vault",
+		},
+		"/Users/jmachen/Desktop/My Vault",
+	)
+	if resolution.ClarificationRequired {
+		t.Fatal("explicit configured vault path should resolve without clarification")
+	}
+	if resolution.ResolvedRoot != "/Users/jmachen/Desktop/My Vault" {
+		t.Fatalf("resolved root = %q, want configured Desktop vault", resolution.ResolvedRoot)
+	}
+	if !resolution.UseConfiguredVault {
+		t.Fatal("explicit configured vault path should be marked as configured vault")
 	}
 }
 

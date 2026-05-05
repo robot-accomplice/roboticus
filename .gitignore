@@ -41,7 +41,10 @@ __pycache__/
 *.pyc
 *.pyo
 
-.serena/**
+.serena/
+.cursor/
+.playwright-mcp/
+example_domain.png
 roboticus
 
 # Ad-hoc ops/monitoring scripts (not part of the Go project)
@@ -57,8 +60,6 @@ disk_monitor.sh
 disk_usage.sh
 duncan/
 duncan.yaml
-enhanced_capability_security_model.md
-capability_security_model.md
 health.json
 health_*.log
 health_check.py
@@ -70,7 +71,5 @@ latest_health.json
 latest_health_summary.json
 monitor.py
 test_parse.py
-HEALTH_CHECK_README.md
-
 # Private roadmap (not for public repo)
 .roadmap.priv

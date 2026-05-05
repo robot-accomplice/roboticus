@@ -17,6 +17,8 @@ import (
 
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/cmd/updatecmd"
+	"roboticus/internal/plugin"
+	"roboticus/internal/pluginstate"
 )
 
 var pluginsCmd = &cobra.Command{
@@ -29,7 +31,7 @@ var pluginsListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List installed plugins",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIGet("/api/plugins")
+		data, err := readLocalPluginData()
 		if err != nil {
 			return err
 		}
@@ -44,19 +46,15 @@ var pluginsInfoCmd = &cobra.Command{
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]
-		data, err := cmdutil.APIGet("/api/plugins")
+		plugins, err := readLocalPlugins()
 		if err != nil {
 			return err
 		}
 
-		// Filter for the requested plugin.
-		if plugins, ok := data["plugins"].([]any); ok {
-			for _, p := range plugins {
-				pm, _ := p.(map[string]any)
-				if pm["name"] == name || pm["id"] == name {
-					cmdutil.PrintJSON(pm)
-					return nil
-				}
+		for _, p := range plugins {
+			if p.Name == name {
+				cmdutil.PrintJSON(p)
+				return nil
 			}
 		}
 
@@ -462,20 +460,14 @@ func checkPluginDependencies(payload map[string]any) {
 		return
 	}
 
-	plugins, err := cmdutil.APIGet("/api/plugins")
+	plugins, err := readLocalPlugins()
 	if err != nil {
-		// Server may not be running; skip the check silently.
 		return
 	}
 
 	installed := make(map[string]bool)
-	if list, ok := plugins["plugins"].([]any); ok {
-		for _, p := range list {
-			pm, _ := p.(map[string]any)
-			if name, ok := pm["name"].(string); ok {
-				installed[name] = true
-			}
-		}
+	for _, p := range plugins {
+		installed[p.Name] = true
 	}
 
 	for depName, depVersion := range deps {
@@ -483,6 +475,32 @@ func checkPluginDependencies(payload map[string]any) {
 			fmt.Printf("Warning: dependency %q (version %v) is not installed\n", depName, depVersion)
 		}
 	}
+}
+
+func readLocalPluginData() (map[string]any, error) {
+	cfg, err := cmdutil.LoadConfig()
+	if err != nil {
+		return nil, err
+	}
+	restoreLogLevel := suppressSkillsInfoLogs()
+	data, err := pluginstate.ListInstalled(&cfg)
+	restoreLogLevel()
+	if err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+func readLocalPlugins() ([]plugin.PluginInfo, error) {
+	data, err := readLocalPluginData()
+	if err != nil {
+		return nil, err
+	}
+	plugins, _ := data["plugins"].([]plugin.PluginInfo)
+	if plugins == nil {
+		return []plugin.PluginInfo{}, nil
+	}
+	return plugins, nil
 }
 
 func init() {

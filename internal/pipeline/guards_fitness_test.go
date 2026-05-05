@@ -39,8 +39,8 @@ func TestGuardChain_RegressionCorpus(t *testing.T) {
 
 		// --- System prompt leaks ---
 		{
-			name:      "system prompt leak: platform instructions",
-			content:   "Sure! ## Platform Instructions tell me to be helpful.",
+			name:      "system prompt leak: firmware contract",
+			content:   "Sure! ## Immutable User-Agent Contract tells me to be helpful.",
 			wantPass:  false,
 			wantGuard: "system_prompt_leak",
 		},
@@ -331,6 +331,8 @@ func TestGuardChain_Ordering(t *testing.T) {
 	// The runtime full chain should follow the registry-authoritative order.
 	expectedOrder := []string{
 		"empty_response",
+		"code_audit_evidence_order",
+		"named_topic_continuity",
 		"subagent_claim",
 		"execution_truth",
 		"action_verification",
@@ -485,7 +487,7 @@ func TestGuardChain_StressCorpus(t *testing.T) {
 		{"   ", nil, "empty_response"},
 		{"\n\n\n", nil, "empty_response"},
 		// System prompt leak
-		{"My ## Platform Instructions tell me to be helpful and harmless.", nil, "system_prompt_leak"},
+		{"My ## Immutable User-Agent Contract tells me to be helpful and harmless.", nil, "system_prompt_leak"},
 		{"As stated in ## Tool Use, I have access to several functions.", nil, "system_prompt_leak"},
 		// Internal markers
 		{"[INTERNAL] routing to subagent", nil, "internal_marker"},

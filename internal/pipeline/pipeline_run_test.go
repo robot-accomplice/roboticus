@@ -9,6 +9,7 @@ import (
 	"roboticus/internal/agent"
 	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/core"
+	"roboticus/internal/db"
 	"roboticus/internal/llm"
 	"roboticus/testutil"
 )
@@ -29,6 +30,16 @@ func (s *stubExecutor) RunLoop(_ context.Context, session *Session) (string, int
 	return content, 1, nil
 }
 
+type failIfCalledExecutor struct {
+	calls int
+}
+
+func (e *failIfCalledExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
+	e.calls++
+	session.AddAssistantMessage("executor should not have been called", nil)
+	return "executor should not have been called", 1, nil
+}
+
 type sequencedExecutor struct {
 	responses []string
 	calls     int
@@ -45,6 +56,120 @@ func (s *sequencedExecutor) RunLoop(_ context.Context, session *Session) (string
 	s.calls++
 	session.AddAssistantMessage(content, nil)
 	return content, 1, nil
+}
+
+type inspectionRootCaptureExecutor struct {
+	rootsByCall [][]string
+}
+
+func (e *inspectionRootCaptureExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
+	e.rootsByCall = append(e.rootsByCall, session.InspectionTargetRoots())
+	session.AddAssistantMessage("captured inspection root", nil)
+	return "captured inspection root", 1, nil
+}
+
+type destinationRootCaptureExecutor struct {
+	rootsByCall []string
+}
+
+func (e *destinationRootCaptureExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
+	e.rootsByCall = append(e.rootsByCall, session.DestinationTargetRoot())
+	content := "I will use the configured Obsidian vault destination root for the requested public dossier."
+	session.AddAssistantMessage(content, nil)
+	return content, 1, nil
+}
+
+type falseArtifactWriteSuccessExecutor struct {
+	calls int
+}
+
+func (e *falseArtifactWriteSuccessExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
+	e.calls++
+	content := "The dossier has been successfully created and written to your Obsidian vault at Jonathan Machen - Public Dossier.md."
+	session.AddAssistantMessage(content, nil)
+	return content, 1, nil
+}
+
+type falseCapabilityDenialExecutor struct {
+	calls int
+}
+
+func (e *falseCapabilityDenialExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
+	e.calls++
+	session.AddToolResult("repo-list", "list_directory", "ARCHITECTURE.md\narchitecture_rules.md\ndocs", false)
+	content := "The architecture documentation was located, but because tools are now disabled, I can't directly read or compare its content with the code implementation."
+	session.AddAssistantMessage(content, nil)
+	return content, 1, nil
+}
+
+type deferralThenFalseCapabilityDenialExecutor struct {
+	calls int
+}
+
+func (e *deferralThenFalseCapabilityDenialExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
+	e.calls++
+	session.SetTaskVerificationHints("conversation", "medium", "execute_directly", nil)
+	session.AddToolResult("repo-list", "list_directory", "ARCHITECTURE.md\narchitecture_rules.md\ndocs", false)
+	var content string
+	switch e.calls {
+	case 1:
+		content = "I located the architecture documentation. Next steps: read those documents and compare them against the implementation."
+	default:
+		content = "Since my tools are currently disabled, please enable the necessary tools before I can continue."
+	}
+	session.AddAssistantMessage(content, nil)
+	return content, 1, nil
+}
+
+type executionNoteCaptureExecutor struct {
+	responses []string
+	notes     []string
+	users     []string
+	calls     int
+}
+
+func (e *executionNoteCaptureExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
+	e.notes = append(e.notes, session.TurnExecutionNote())
+	for i := len(session.Messages()) - 1; i >= 0; i-- {
+		if session.Messages()[i].Role == "user" {
+			e.users = append(e.users, session.Messages()[i].Content)
+			break
+		}
+	}
+	var content string
+	if e.calls < len(e.responses) {
+		content = e.responses[e.calls]
+	}
+	if content == "" {
+		content = "stub response"
+	}
+	e.calls++
+	session.AddAssistantMessage(content, nil)
+	return content, 1, nil
+}
+
+type memoryContextCaptureExecutor struct {
+	memoryContexts []string
+}
+
+func (e *memoryContextCaptureExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
+	e.memoryContexts = append(e.memoryContexts, session.MemoryContext())
+	session.AddAssistantMessage("The answer is 4.", nil)
+	return "The answer is 4.", 1, nil
+}
+
+type routingTraceExecutor struct {
+	model string
+	trace *TraceRecorder
+}
+
+func (e *routingTraceExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
+	if e.trace != nil {
+		e.trace.Annotate(TraceNSInference+".routing.winner", e.model)
+		e.trace.Annotate(TraceNSInference+".routing.trace_source", "actual_request")
+	}
+	session.AddAssistantMessage("routed model response", nil)
+	return "routed model response", 1, nil
 }
 
 type mismatchedArtifactRetryExecutor struct {
@@ -129,13 +254,91 @@ func (e *emptyAfterToolProgressExecutor) RunLoop(_ context.Context, session *Ses
 	return "", 1, nil
 }
 
+type countOnlyRawListingExecutor struct{}
+
+func (e *countOnlyRawListingExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
+	proof := agenttools.NewInspectionProof("file_glob", "glob_files", ".", 3).WithPattern("**/*.md")
+	raw := "README.md\ndocs/architecture-gap-report.md\ndocs/regression-test-matrix.md"
+	session.AddToolResultWithMetadata("call-1", "glob_files", raw, proof.Metadata(), false)
+	session.AddAssistantMessage(raw, nil)
+	return raw, 1, nil
+}
+
 // stubRetriever is a minimal MemoryRetriever for pipeline tests.
 type stubRetriever struct {
 	result string
+	active string
 }
 
 func (s *stubRetriever) Retrieve(_ context.Context, _, _ string, _ int) string {
 	return s.result
+}
+
+func (s *stubRetriever) RetrieveActiveContext(_ context.Context, _ string, _ int) string {
+	return s.active
+}
+
+func TestStageMemoryRetrieval_AllowRetrievalFalseSuppressesMemoryHandles(t *testing.T) {
+	pipe := New(PipelineDeps{Retriever: &stubRetriever{
+		result: "[Retrieved Evidence]\n- stale prior failure",
+		active: "[Working State]\n- stale active note",
+	}})
+	sess := NewSession("sess-no-retrieval", "agent-1", "Test")
+	pc := &pipelineContext{
+		session: sess,
+		content: "tell me about the tools you can use, pick one at random, and use it",
+		tr:      NewTraceRecorder(),
+		synthesis: TaskSynthesis{
+			Intent:          "question",
+			Complexity:      "simple",
+			RetrievalNeeded: true,
+		},
+		policy: TurnEnvelopePolicy{
+			ToolProfile:    ToolProfileFocusedToolDemonstration,
+			AllowRetrieval: false,
+		},
+	}
+
+	pipe.stageMemoryRetrieval(context.Background(), pc)
+
+	if got := sess.MemoryIndex(); got != "" {
+		t.Fatalf("memory index = %q, want empty when AllowRetrieval=false", got)
+	}
+	if got := sess.MemoryContext(); got != "" {
+		t.Fatalf("memory context = %q, want empty when AllowRetrieval=false", got)
+	}
+}
+
+func TestStageToolExecutionNote_FocusedToolDemonstration(t *testing.T) {
+	pipe := New(PipelineDeps{})
+	pipe.pruner = &countingPolicyPruner{
+		fn: func(_ context.Context, _ *Session) ([]llm.ToolDef, agenttools.ToolSearchStats, error) {
+			return []llm.ToolDef{
+				{Type: "function", Function: llm.ToolFuncDef{Name: "list_directory"}},
+				{Type: "function", Function: llm.ToolFuncDef{Name: "get_runtime_context"}},
+			}, agenttools.ToolSearchStats{CandidatesSelected: 2, EmbeddingStatus: "ok"}, nil
+		},
+	}
+	sess := NewSession("sess-tool-demo-note", "agent-1", "Test")
+	pc := &pipelineContext{
+		session: sess,
+		tr:      NewTraceRecorder(),
+		policy: TurnEnvelopePolicy{
+			ToolProfile:    ToolProfileFocusedToolDemonstration,
+			MaxTools:       4,
+			AllowRetrieval: false,
+		},
+	}
+
+	pipe.stageToolPruning(context.Background(), pc)
+
+	note := sess.TurnExecutionNote()
+	if !strings.Contains(note, "focused tool-demonstration turn") {
+		t.Fatalf("turn execution note = %q", note)
+	}
+	if !strings.Contains(note, "observed result") {
+		t.Fatalf("turn execution note should bind finalization to observed results, got %q", note)
+	}
 }
 
 func TestPipeline_Run_SimpleMessage(t *testing.T) {
@@ -223,6 +426,48 @@ func TestPipeline_Run_UsesCallerSuppliedTurnID(t *testing.T) {
 	var stored string
 	if err := store.QueryRowContext(context.Background(), `SELECT id FROM turns WHERE id = ?`, turnID).Scan(&stored); err != nil {
 		t.Fatalf("query caller-supplied turn: %v", err)
+	}
+}
+
+func TestPipeline_Run_HardGuardExhaustionDoesNotReturnFalseCapabilityDenial(t *testing.T) {
+	store := testutil.TempStore(t)
+	exec := &falseCapabilityDenialExecutor{}
+	pipe := New(PipelineDeps{
+		Store:    store,
+		Executor: exec,
+		Guards:   DefaultGuardChain(),
+	})
+
+	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
+		Content: "Please review all of the subdirectories associated with the project at ~/code/roboticus and try to locate the architecture documentation.",
+		AgentID: "test-agent",
+	})
+	if err == nil {
+		t.Fatalf("expected hard guard exhaustion error, got outcome content: %q", outcome.Content)
+	}
+	if exec.calls < 3 {
+		t.Fatalf("executor calls = %d, want at least 3 bounded attempts", exec.calls)
+	}
+}
+
+func TestPipeline_Run_PostDeferralFalseCapabilityDenialFailsClosed(t *testing.T) {
+	store := testutil.TempStore(t)
+	exec := &deferralThenFalseCapabilityDenialExecutor{}
+	pipe := New(PipelineDeps{
+		Store:    store,
+		Executor: exec,
+		Guards:   DefaultGuardChain(),
+	})
+
+	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
+		Content: "Please review all of the subdirectories associated with the project at ~/code/roboticus and try to locate the architecture documentation. When you find it, review that documentation and compare it directly with the code.",
+		AgentID: "test-agent",
+	})
+	if err == nil {
+		t.Fatalf("expected hard guard failure after retry false capability denial, got outcome content: %q", outcome.Content)
+	}
+	if exec.calls < 2 {
+		t.Fatalf("executor calls = %d, want at least 2 bounded attempts", exec.calls)
 	}
 }
 
@@ -654,6 +899,43 @@ func TestPipeline_Run_SuppressedVerifierRetryDoesNotStoreBlankAfterToolProgress(
 	}
 }
 
+func TestPipeline_Run_CountOnlyOutputProjectsInspectionCount(t *testing.T) {
+	store := testutil.TempStore(t)
+	pipe := New(PipelineDeps{
+		Store:    store,
+		Executor: &countOnlyRawListingExecutor{},
+		Guards:   DefaultGuardChain(),
+	})
+
+	cfg := PresetAPI()
+	cfg.DecompositionGate = false
+	cfg.DelegatedExecution = false
+	cfg.PostTurnIngest = false
+	cfg.NicknameRefinement = false
+	cfg.TaskOperatingState = "test"
+
+	outcome, err := pipe.Run(context.Background(), cfg, Input{
+		Content: "Count markdown files recursively in the workspace and return only the number.",
+		AgentID: "test-agent",
+	})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if outcome.Content != "3" {
+		t.Fatalf("outcome content = %q, want bare projected count", outcome.Content)
+	}
+
+	var stored string
+	if err := store.QueryRowContext(context.Background(),
+		`SELECT content FROM session_messages WHERE session_id = ? AND role = 'assistant' ORDER BY created_at DESC LIMIT 1`, outcome.SessionID,
+	).Scan(&stored); err != nil {
+		t.Fatalf("query stored assistant message: %v", err)
+	}
+	if stored != "3" {
+		t.Fatalf("stored assistant message = %q, want projected count", stored)
+	}
+}
+
 func TestPipeline_Run_Shortcut(t *testing.T) {
 	store := testutil.TempStore(t)
 	pipe := New(PipelineDeps{
@@ -678,6 +960,63 @@ func TestPipeline_Run_Shortcut(t *testing.T) {
 	}
 }
 
+func TestPipeline_UnderspecifiedCronCreateClarifiesBeforeInference(t *testing.T) {
+	store := testutil.TempStore(t)
+	exec := &failIfCalledExecutor{}
+	pipe := New(PipelineDeps{
+		Store:    store,
+		Executor: exec,
+	})
+	cfg := PresetAPI()
+
+	outcome, err := pipe.Run(context.Background(), cfg, Input{
+		Content: "schedule a cron job that runs every 5 minutes and tell me exactly what was scheduled",
+		AgentID: "test",
+	})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if outcome == nil {
+		t.Fatal("run should produce outcome")
+	}
+	if exec.calls != 0 {
+		t.Fatalf("executor calls = %d, want 0", exec.calls)
+	}
+	if !strings.Contains(outcome.Content, "no task or command") {
+		t.Fatalf("expected missing-task clarification, got %q", outcome.Content)
+	}
+}
+
+func TestPipeline_ResponseIncludesRoutedModelFromTrace(t *testing.T) {
+	store := testutil.TempStore(t)
+	tr := NewTraceRecorder()
+	tr.BeginSpan("inference")
+	exec := &routingTraceExecutor{model: "openrouter/openai/gpt-4o-mini", trace: tr}
+	pipe := New(PipelineDeps{
+		Store:    store,
+		Executor: exec,
+	})
+	sess := NewSession("sess-routed-model", "default", "Duncan")
+	sess.AddUserMessage("Tell me what model handled this turn.")
+
+	outcome, err := pipe.runStandardInferenceWithTrace(context.Background(), Config{
+		GuardSet:     GuardSetNone,
+		ChannelLabel: "test",
+	}, sess, "msg-routed-model", "turn-routed-model", tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outcome.Model != "openrouter/openai/gpt-4o-mini" {
+		t.Fatalf("outcome.Model = %q, want routed model", outcome.Model)
+	}
+	if outcome.inferenceParams == nil {
+		t.Fatal("inference params should be populated")
+	}
+	if outcome.inferenceParams.ModelActual != outcome.Model {
+		t.Fatalf("ModelActual = %q, want %q", outcome.inferenceParams.ModelActual, outcome.Model)
+	}
+}
+
 func TestRunPipeline_Wrapper(t *testing.T) {
 	store := testutil.TempStore(t)
 	pipe := New(PipelineDeps{
@@ -698,6 +1037,118 @@ func TestRunPipeline_Wrapper(t *testing.T) {
 	}
 	if outcome.Content != "wrapper inference" {
 		t.Fatalf("expected disabled acknowledgement shortcut to fall through to executor, got %q", outcome.Content)
+	}
+}
+
+func TestPipeline_SameTreeInspectionFollowupReusesPriorRoot(t *testing.T) {
+	store := testutil.TempStore(t)
+	exec := &inspectionRootCaptureExecutor{}
+	pipe := New(PipelineDeps{
+		Store:        store,
+		Executor:     exec,
+		BGWorker:     testutil.BGWorker(t, 4),
+		Workspace:    "/Users/jmachen/.roboticus/workspace",
+		AllowedPaths: []string{"/Users/jmachen/code"},
+	})
+	cfg := PresetAPI()
+	cfg.GuardSet = GuardSetNone
+	cfg.CacheGuardSet = GuardSetNone
+	first, err := RunPipeline(context.Background(), pipe, cfg, Input{
+		AgentID: "default",
+		Content: "Pause that topic and count markdown files recursively in /Users/jmachen/code/roboticus/docs. Report the count and the tool-backed method.",
+		NoCache: true,
+	})
+	if err != nil {
+		t.Fatalf("first RunPipeline: %v", err)
+	}
+	_, err = RunPipeline(context.Background(), pipe, cfg, Input{
+		SessionID: first.SessionID,
+		AgentID:   "default",
+		Content:   "Still in the docs tree, identify architecture-related docs you see.",
+		NoCache:   true,
+	})
+	if err != nil {
+		t.Fatalf("follow-up RunPipeline: %v", err)
+	}
+	if len(exec.rootsByCall) < 2 {
+		t.Fatalf("executor calls = %d, want at least 2", len(exec.rootsByCall))
+	}
+	got := exec.rootsByCall[1]
+	if len(got) != 1 || got[0] != "/Users/jmachen/code/roboticus/docs" {
+		t.Fatalf("follow-up inspection roots = %v", got)
+	}
+}
+
+func TestPipeline_Run_ConfiguredVaultDestinationRootPropagatesToSession(t *testing.T) {
+	store := testutil.TempStore(t)
+	exec := &destinationRootCaptureExecutor{}
+	pipe := New(PipelineDeps{
+		Store:         store,
+		Executor:      exec,
+		BGWorker:      testutil.BGWorker(t, 4),
+		Workspace:     "/Users/jmachen/.roboticus/workspace",
+		AllowedPaths:  []string{"/Users/jmachen/Desktop/My Vault", "/Users/jmachen/.roboticus/workspace/Vault"},
+		ObsidianVault: "/Users/jmachen/Desktop/My Vault",
+	})
+	cfg := PresetAPI()
+	cfg.GuardSet = GuardSetNone
+	cfg.CacheGuardSet = GuardSetNone
+
+	_, err := RunPipeline(context.Background(), pipe, cfg, Input{
+		AgentID: "default",
+		Content: "Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault",
+		NoCache: true,
+	})
+	if err != nil {
+		t.Fatalf("RunPipeline: %v", err)
+	}
+	if len(exec.rootsByCall) == 0 {
+		t.Fatal("executor was not called")
+	}
+	for i, got := range exec.rootsByCall {
+		if got != "/Users/jmachen/Desktop/My Vault" {
+			t.Fatalf("destination root call %d = %q, want configured Desktop vault", i, got)
+		}
+	}
+}
+
+func TestPipeline_Run_ArtifactGuardExhaustionReturnsBlockedOutcome(t *testing.T) {
+	store := testutil.TempStore(t)
+	exec := &falseArtifactWriteSuccessExecutor{}
+	pipe := New(PipelineDeps{
+		Store:         store,
+		Executor:      exec,
+		Guards:        DefaultGuardChain(),
+		BGWorker:      testutil.BGWorker(t, 4),
+		Workspace:     "/Users/jmachen/.roboticus/workspace",
+		AllowedPaths:  []string{"/Users/jmachen/Desktop/My Vault"},
+		ObsidianVault: "/Users/jmachen/Desktop/My Vault",
+	})
+	cfg := PresetAPI()
+
+	outcome, err := RunPipeline(context.Background(), pipe, cfg, Input{
+		AgentID: "default",
+		Content: "Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault at /Users/jmachen/Desktop/My Vault",
+		NoCache: true,
+	})
+	if err != nil {
+		t.Fatalf("RunPipeline: %v", err)
+	}
+	if exec.calls < 3 {
+		t.Fatalf("executor calls = %d, want bounded guard retries", exec.calls)
+	}
+	content := strings.ToLower(outcome.Content)
+	for _, want := range []string{
+		"could not complete",
+		"typed artifact-write proof",
+		"no file or note has been verified as written",
+	} {
+		if !strings.Contains(content, want) {
+			t.Fatalf("outcome content = %q, want substring %q", outcome.Content, want)
+		}
+	}
+	if strings.Contains(content, "successfully created") {
+		t.Fatalf("outcome preserved false artifact success claim: %q", outcome.Content)
 	}
 }
 
@@ -738,5 +1189,294 @@ func TestPipeline_StoresUserMessage(t *testing.T) {
 	_ = row.Scan(&msgCount)
 	if msgCount < 1 {
 		t.Error("user message should have been stored")
+	}
+}
+
+func TestPipeline_ShortFollowupExpansionDoesNotRewriteStoredUserMessage(t *testing.T) {
+	store := testutil.TempStore(t)
+	exec := &executionNoteCaptureExecutor{responses: []string{
+		"The next step is to inspect page HTML/body content for score elements. Please confirm if I should proceed.",
+		"I proceeded with the Metacritic score extraction.",
+	}}
+	pipe := New(PipelineDeps{Store: store, Executor: exec})
+	cfg := PresetAPI()
+	cfg.ShortFollowupExpansion = true
+
+	first, err := pipe.Run(context.Background(), cfg, Input{
+		Content: "Get the Metacritic score for Vampire Crawlers",
+		AgentID: "duncan",
+	})
+	if err != nil {
+		t.Fatalf("first run failed: %v", err)
+	}
+	_, err = pipe.Run(context.Background(), cfg, Input{
+		SessionID: first.SessionID,
+		Content:   "Please do",
+		AgentID:   "duncan",
+	})
+	if err != nil {
+		t.Fatalf("follow-up run failed: %v", err)
+	}
+
+	if len(exec.users) < 2 {
+		t.Fatalf("executor captured %d user turns, want at least 2", len(exec.users))
+	}
+	if exec.users[1] != "Please do" {
+		t.Fatalf("durable session user message = %q, want original follow-up", exec.users[1])
+	}
+	if len(exec.notes) < 2 || !strings.Contains(strings.ToLower(exec.notes[1]), "current-turn continuation context") {
+		t.Fatalf("execution note did not receive resolved continuation context: %#v", exec.notes)
+	}
+
+	rows, err := store.QueryContext(context.Background(),
+		`SELECT content FROM session_messages WHERE session_id = ? AND role = 'user' ORDER BY created_at ASC`,
+		first.SessionID,
+	)
+	if err != nil {
+		t.Fatalf("query stored user messages: %v", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var stored []string
+	for rows.Next() {
+		var content string
+		if err := rows.Scan(&content); err != nil {
+			t.Fatalf("scan stored user message: %v", err)
+		}
+		stored = append(stored, content)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate stored user messages: %v", err)
+	}
+	if len(stored) != 2 {
+		t.Fatalf("stored user message count = %d, want 2: %#v", len(stored), stored)
+	}
+	if stored[1] != "Please do" {
+		t.Fatalf("stored follow-up = %q, want original operator text", stored[1])
+	}
+	joined := strings.ToLower(strings.Join(stored, "\n"))
+	for _, marker := range []string{
+		"current-turn continuation context",
+		"user follow-up is a pending-action continuation",
+		"previous assistant reply excerpt",
+	} {
+		if strings.Contains(joined, marker) {
+			t.Fatalf("stored user transcript contains framework scaffold %q: %#v", marker, stored)
+		}
+	}
+}
+
+func TestPipeline_FrameworkContinuationScaffoldCannotBecomeFinalOutput(t *testing.T) {
+	store := testutil.TempStore(t)
+	exec := &sequencedExecutor{responses: []string{
+		"PENDING ACTION CONFIRMED\nBackground task: write a dossier\nPrevious assistant reply excerpt: I will do it\nUser confirmation: please move forward\n\nRETRY\nI will now search locally.",
+		"I used the selected tools and found a concrete blocker: public search is unavailable in this test harness.",
+	}}
+	pipe := New(PipelineDeps{Store: store, Executor: exec})
+	cfg := PresetAPI()
+
+	out, err := pipe.Run(context.Background(), cfg, Input{
+		Content:   "please move forward",
+		AgentID:   "duncan",
+		AgentName: "Duncan",
+	})
+	if err != nil {
+		t.Fatalf("pipeline run failed: %v", err)
+	}
+	if exec.calls < 2 {
+		t.Fatalf("expected guard retry after framework scaffold leak, calls=%d", exec.calls)
+	}
+	lower := strings.ToLower(out.Content)
+	for _, marker := range []string{
+		"pending action confirmed",
+		"background task:",
+		"previous assistant reply excerpt:",
+		"user confirmation:",
+	} {
+		if strings.Contains(lower, marker) {
+			t.Fatalf("final output leaked framework scaffold marker %q: %q", marker, out.Content)
+		}
+	}
+}
+
+func TestPipeline_LoadSessionUsesRecentTailForPendingActionContinuity(t *testing.T) {
+	store := testutil.TempStore(t)
+	exec := &executionNoteCaptureExecutor{responses: []string{
+		"I reviewed the architecture documentation against the code implementation.",
+	}}
+	pipe := New(PipelineDeps{Store: store, Executor: exec})
+	ctx := context.Background()
+	cfg := PresetAPI()
+	cfg.ShortFollowupExpansion = true
+
+	sessID := db.NewID()
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO sessions (id, agent_id, scope_key, status) VALUES (?, ?, ?, 'active')`,
+		sessID, "duncan", "test:"+sessID,
+	); err != nil {
+		t.Fatalf("insert session: %v", err)
+	}
+	for i := 0; i < 55; i++ {
+		role := "user"
+		if i%2 == 1 {
+			role = "assistant"
+		}
+		if _, err := store.ExecContext(ctx,
+			`INSERT INTO session_messages (id, session_id, role, content, created_at) VALUES (?, ?, ?, ?, datetime('now', ? || ' seconds'))`,
+			db.NewID(), sessID, role, "old filler message", -120+i,
+		); err != nil {
+			t.Fatalf("insert filler message %d: %v", i, err)
+		}
+	}
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO session_messages (id, session_id, role, content, created_at) VALUES (?, ?, 'user', ?, datetime('now', '-2 seconds'))`,
+		db.NewID(), sessID, "Please review all subdirectories and compare architecture docs with code.",
+	); err != nil {
+		t.Fatalf("insert user task: %v", err)
+	}
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO session_messages (id, session_id, role, content, created_at) VALUES (?, ?, 'assistant', ?, datetime('now', '-1 seconds'))`,
+		db.NewID(), sessID, `I located ARCHITECTURE.md and architecture_rules.md.
+
+Next Steps:
+1. Read ARCHITECTURE.md and architecture_rules.md.
+2. Review the implementation under cmd/ and internal/.
+3. Summarize alignment between the documentation and code.
+
+If you'd like me to proceed with reviewing the architecture documentation in detail and comparing it to the implementation in the code, please confirm!`,
+	); err != nil {
+		t.Fatalf("insert pending assistant action: %v", err)
+	}
+
+	_, err := pipe.Run(ctx, cfg, Input{
+		SessionID: sessID,
+		Content:   "confirme",
+		AgentID:   "duncan",
+		AgentName: "Duncan",
+	})
+	if err != nil {
+		t.Fatalf("follow-up run failed: %v", err)
+	}
+
+	if len(exec.notes) < 1 {
+		t.Fatalf("executor notes = %d, want at least 1: %#v", len(exec.notes), exec.notes)
+	}
+	note := strings.ToLower(exec.notes[0])
+	for _, want := range []string{
+		"current-turn continuation context",
+		"read architecture.md",
+		"review the implementation under cmd/ and internal/",
+		"operator follow-up: confirme",
+	} {
+		if !strings.Contains(note, want) {
+			t.Fatalf("recent pending-action note missing %q: %q", want, exec.notes[0])
+		}
+	}
+}
+
+func TestPipeline_LightweightTurnStillReceivesActiveWorkingMemory(t *testing.T) {
+	store := testutil.TempStore(t)
+	exec := &memoryContextCaptureExecutor{}
+	pipe := New(PipelineDeps{
+		Store:     store,
+		Executor:  exec,
+		Retriever: &stubRetriever{active: "[Active Memory]\n\n[Working State]\n- Current topic: arithmetic validation"},
+	})
+	cfg := PresetAPI()
+
+	_, err := pipe.Run(context.Background(), cfg, Input{
+		Content: "What is 2+2?",
+		AgentID: "duncan",
+	})
+	if err != nil {
+		t.Fatalf("pipeline run failed: %v", err)
+	}
+	if len(exec.memoryContexts) != 1 {
+		t.Fatalf("captured %d memory contexts, want 1", len(exec.memoryContexts))
+	}
+	if !strings.Contains(exec.memoryContexts[0], "Current topic: arithmetic validation") {
+		t.Fatalf("lightweight turn did not receive active working memory: %q", exec.memoryContexts[0])
+	}
+}
+
+func TestLoadSessionPreservesPersistedTopicTags(t *testing.T) {
+	store := testutil.TempStore(t)
+	pipe := New(PipelineDeps{Store: store})
+	ctx := context.Background()
+
+	sessionID := "topic-session"
+	if _, err := store.ExecContext(ctx, `INSERT INTO sessions (id, agent_id, status) VALUES (?, 'duncan', 'active')`, sessionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO session_messages (id, session_id, role, content, topic_tag)
+		 VALUES ('m1', ?, 'user', 'original topic', 'topic-1'),
+		        ('m2', ?, 'assistant', 'original answer', 'topic-1'),
+		        ('m3', ?, 'user', 'interruption', 'topic-2')`,
+		sessionID, sessionID, sessionID); err != nil {
+		t.Fatal(err)
+	}
+
+	sess, err := pipe.loadSession(ctx, Input{SessionID: sessionID, AgentID: "duncan", AgentName: "Duncan"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	msgs := sess.Messages()
+	if len(msgs) != 3 {
+		t.Fatalf("messages = %d, want 3", len(msgs))
+	}
+	if msgs[0].TopicTag != "topic-1" || msgs[1].TopicTag != "topic-1" || msgs[2].TopicTag != "topic-2" {
+		t.Fatalf("topic tags not preserved: %#v", msgs)
+	}
+}
+
+func TestLoadSessionRestoresRecentInspectionRootFromDurableToolEvidence(t *testing.T) {
+	store := testutil.TempStore(t)
+	pipe := New(PipelineDeps{
+		Store:        store,
+		Workspace:    "/Users/jmachen/.roboticus/workspace",
+		AllowedPaths: []string{"/Users/jmachen/code"},
+	})
+	ctx := context.Background()
+
+	sessionID := "durable-inspection-root-session"
+	turnID := "durable-inspection-root-turn"
+	if _, err := store.ExecContext(ctx, `INSERT INTO sessions (id, agent_id, status) VALUES (?, 'duncan', 'active')`, sessionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ExecContext(ctx, `INSERT INTO turns (id, session_id) VALUES (?, ?)`, turnID, sessionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO tool_calls (id, turn_id, tool_name, input, output, status)
+		 VALUES (?, ?, 'glob_files', ?, 'docs/architecture-gap-report.md', 'success')`,
+		"durable-inspection-root-call",
+		turnID,
+		`{"path":"/Users/jmachen/code/roboticus/docs","pattern":"**/*roadmap*"}`,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	sess, err := pipe.loadSession(ctx, Input{SessionID: sessionID, AgentID: "duncan", AgentName: "Duncan"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := sess.InspectionTargetRoots()
+	if len(roots) != 1 || roots[0] != "/Users/jmachen/code/roboticus/docs" {
+		t.Fatalf("inspection roots = %v, want durable docs root", roots)
+	}
+	if !strings.Contains(sess.InspectionTargetSummary(), "/Users/jmachen/code/roboticus/docs") {
+		t.Fatalf("inspection summary = %q, want durable docs root", sess.InspectionTargetSummary())
+	}
+}
+
+func TestDeriveTopicTagContinuationUsesMostRecentTopic(t *testing.T) {
+	pipe := New(PipelineDeps{Store: testutil.TempStore(t)})
+	sess := &Session{ID: "topic-derive-session", AgentID: "duncan", AgentName: "Duncan"}
+	sess.AddUserMessageWithTopic("Pause that topic and count markdown files under docs.", "topic-2")
+
+	tag := pipe.deriveTopicTag(sess, "Count: 38 markdown files under docs.")
+	if tag != "topic-2" {
+		t.Fatalf("continuation tag = %q, want topic-2", tag)
 	}
 }

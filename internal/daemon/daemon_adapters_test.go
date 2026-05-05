@@ -133,6 +133,169 @@ func TestToolPruningQuery_FocusedAnalysisAuthoringPinsAnalysisAndWriteTools(t *t
 	}
 }
 
+func TestPrunerAdapter_ExplicitRegisteredToolMentionPinsTool(t *testing.T) {
+	reg := agent.NewToolRegistry()
+	reg.Register(&tools.EchoTool{})
+	reg.Register(tools.NewGholaTool(""))
+
+	sess := session.New("s1", "agent1", "Bot")
+	sess.AddUserMessage("Use the ghola tool to pull the main page of https://www.metacritic.com")
+
+	pruner := &prunerAdapter{
+		tools: reg,
+		toolSearchCfg: tools.ToolSearchConfig{
+			TopK:        1,
+			TokenBudget: 10000,
+		},
+	}
+	defs, _, err := pruner.PruneTools(context.Background(), sess)
+	if err != nil {
+		t.Fatalf("PruneTools returned error: %v", err)
+	}
+	if len(defs) != 1 {
+		t.Fatalf("selected tools = %v, want exactly ghola", defs)
+	}
+	if got := defs[0].Function.Name; got != "ghola" {
+		t.Fatalf("selected tool = %q, want ghola", got)
+	}
+}
+
+func TestPrunerAdapter_ExplicitToolPinFeedsAlwaysIncluded(t *testing.T) {
+	reg := agent.NewToolRegistry()
+	reg.Register(&tools.EchoTool{})
+	reg.Register(tools.NewGholaTool(""))
+
+	sess := session.New("s1", "agent1", "Bot")
+	sess.AddUserMessage("Please reattempt the use of the ghola tool.")
+
+	pruner := &prunerAdapter{
+		tools: reg,
+		toolSearchCfg: tools.ToolSearchConfig{
+			TopK:        1,
+			TokenBudget: 10000,
+		},
+	}
+	got := pruner.AlwaysIncluded(sess)
+	if !containsString(got, "ghola") {
+		t.Fatalf("AlwaysIncluded = %v, want ghola", got)
+	}
+}
+
+func TestPrunerAdapter_PublicWebReadPinsRegisteredWebTool(t *testing.T) {
+	reg := agent.NewToolRegistry()
+	reg.Register(&tools.EchoTool{})
+	reg.Register(tools.NewGholaTool(""))
+
+	sess := session.New("s1", "agent1", "Bot")
+	sess.AddUserMessage("Can you pull the main page of www.metacritic.com?")
+
+	pruner := &prunerAdapter{
+		tools: reg,
+		toolSearchCfg: tools.ToolSearchConfig{
+			TopK:        1,
+			TokenBudget: 10000,
+		},
+	}
+	defs, _, err := pruner.PruneTools(context.Background(), sess)
+	if err != nil {
+		t.Fatalf("PruneTools returned error: %v", err)
+	}
+	if len(defs) != 1 {
+		t.Fatalf("selected tools = %v, want exactly ghola", defs)
+	}
+	if got := defs[0].Function.Name; got != "ghola" {
+		t.Fatalf("selected tool = %q, want ghola", got)
+	}
+}
+
+func TestPrunerAdapter_PlaywrightMCPWebRequestPinsBrowserTools(t *testing.T) {
+	reg := agent.NewToolRegistry()
+	reg.Register(&tools.EchoTool{})
+	reg.Register(tools.NewGholaTool(""))
+	reg.Register(stubTool{name: "browser_navigate", description: "Navigate to a URL"})
+	reg.Register(stubTool{name: "browser_snapshot", description: "Capture accessibility snapshot"})
+
+	sess := session.New("s1", "agent1", "Bot")
+	sess.AddUserMessage("Can you use the Playwright MCP to surf the page?")
+
+	pruner := &prunerAdapter{
+		tools: reg,
+		toolSearchCfg: tools.ToolSearchConfig{
+			TopK:        2,
+			TokenBudget: 10000,
+		},
+	}
+	defs, _, err := pruner.PruneTools(context.Background(), sess)
+	if err != nil {
+		t.Fatalf("PruneTools returned error: %v", err)
+	}
+	names := toolDefNames(defs)
+	if !containsString(names, "browser_navigate") {
+		t.Fatalf("selected tools = %v, want browser_navigate pinned for Playwright web request", names)
+	}
+	if containsString(names, "ghola") {
+		t.Fatalf("selected tools = %v, want Playwright-specific request to prefer browser tools over ghola", names)
+	}
+}
+
+func TestPrunerAdapterToolCapabilityLexiconIncludesBrowserAndGhola(t *testing.T) {
+	reg := agent.NewToolRegistry()
+	reg.Register(tools.NewGholaTool(""))
+	reg.Register(stubTool{name: "browser_navigate", description: "Navigate to a URL"})
+	reg.Register(stubTool{name: "browser_snapshot", description: "Capture accessibility snapshot"})
+
+	pruner := &prunerAdapter{tools: reg}
+	lexicon := strings.ToLower(strings.Join(pruner.ToolCapabilityLexicon(), " "))
+	for _, want := range []string{"ghola", "browser", "playwright", "mcp", "surf", "page"} {
+		if !strings.Contains(lexicon, want) {
+			t.Fatalf("ToolCapabilityLexicon missing %q in %q", want, lexicon)
+		}
+	}
+}
+
+func TestExplicitlyRequestedRegisteredTools_DoesNotPinIncidentalMentions(t *testing.T) {
+	got := explicitlyRequestedRegisteredTools("Audit bash scripts in this repo.", []string{"bash", "ghola"})
+	if len(got) != 0 {
+		t.Fatalf("explicitlyRequestedRegisteredTools returned %v, want no pins for incidental mention", got)
+	}
+}
+
+func toolDefNames(defs []llm.ToolDef) []string {
+	out := make([]string, 0, len(defs))
+	for _, def := range defs {
+		out = append(out, def.Function.Name)
+	}
+	return out
+}
+
+type stubTool struct {
+	name        string
+	description string
+}
+
+func (t stubTool) Name() string { return t.name }
+
+func (t stubTool) Description() string { return t.description }
+
+func (t stubTool) Risk() tools.RiskLevel { return tools.RiskSafe }
+
+func (t stubTool) ParameterSchema() json.RawMessage {
+	return json.RawMessage(`{"type":"object","properties":{}}`)
+}
+
+func (t stubTool) Execute(context.Context, string, *tools.Context) (*tools.Result, error) {
+	return &tools.Result{Output: "ok"}, nil
+}
+
+func containsString(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
+}
+
 // ---------------------------------------------------------------------------
 // ingestorAdapter
 // ---------------------------------------------------------------------------
@@ -707,11 +870,11 @@ func TestBuildAgentContext_PromptToolRosterUsesSelectedDefs(t *testing.T) {
 		t.Fatalf("expected system prompt in first message")
 	}
 	prompt := req.Messages[0].Content
-	if !strings.Contains(prompt, "**echo**") {
-		t.Fatal("expected selected tool in prompt roster")
+	if !strings.Contains(prompt, "This request includes 1 selected runtime tool(s)") {
+		t.Fatal("expected compact selected-tool hint in prompt")
 	}
-	if strings.Contains(prompt, "**search_memories**") {
-		t.Fatal("prompt roster should not advertise tools outside selected defs")
+	if strings.Contains(prompt, "Echo a string back") || strings.Contains(prompt, "Search long-term memory") {
+		t.Fatal("prompt should not restate selected or out-of-surface tool descriptions")
 	}
 	if len(req.Tools) != 1 || req.Tools[0].Function.Name != "echo" {
 		t.Fatalf("structured tool surface drifted from selected defs: %+v", req.Tools)
@@ -736,8 +899,8 @@ func TestBuildAgentContext_PromptToolRosterClearsWhenSelectedDefsEmpty(t *testin
 		t.Fatalf("expected system prompt in first message")
 	}
 	prompt := req.Messages[0].Content
-	if strings.Contains(prompt, "**echo**") || strings.Contains(prompt, "**search_memories**") {
-		t.Fatal("prompt roster should be empty when the pipeline selected zero tools")
+	if strings.Contains(prompt, "Echo a string back") || strings.Contains(prompt, "Search long-term memory") {
+		t.Fatal("prompt should not advertise verbose tool descriptions when the pipeline selected zero tools")
 	}
 	if len(req.Tools) != 0 {
 		t.Fatalf("structured tool surface should be empty, got %+v", req.Tools)
@@ -814,11 +977,11 @@ func TestBuildAgentContext_ReusesSelectedToolSurfaceAcrossLoopTurns(t *testing.T
 	if len(req2.Tools) != 1 || req2.Tools[0].Function.Name != "echo" {
 		t.Fatalf("loop-turn request tool surface = %+v, want only echo", req2.Tools)
 	}
-	if strings.Contains(req2.Messages[0].Content, "**web_search**") {
-		t.Fatal("prompt roster drifted back to registry tools on later loop turn")
+	if strings.Contains(req2.Messages[0].Content, "Search the web") {
+		t.Fatal("prompt drifted back to verbose registry tool descriptions on later loop turn")
 	}
-	if !strings.Contains(req2.Messages[0].Content, "**echo**") {
-		t.Fatal("prompt roster lost the selected tool on later loop turn")
+	if !strings.Contains(req2.Messages[0].Content, "This request includes 1 selected runtime tool(s)") {
+		t.Fatal("prompt lost compact selected-tool hint on later loop turn")
 	}
 }
 

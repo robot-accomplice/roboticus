@@ -16,6 +16,7 @@ import (
 	"roboticus/internal/db"
 	"roboticus/internal/hostresources"
 	"roboticus/internal/llm"
+	"roboticus/internal/modelbench"
 	"roboticus/internal/modelstate"
 	"roboticus/internal/pipeline"
 )
@@ -28,7 +29,6 @@ type baselineRunStartRequest struct {
 	ConfigFingerprint string   `json:"config_fingerprint,omitempty"`
 	GitRevision       string   `json:"git_revision,omitempty"`
 	Notes             string   `json:"notes,omitempty"`
-	Force             bool     `json:"force,omitempty"`
 }
 
 type baselineRunResultRequest struct {
@@ -76,13 +76,6 @@ func StartExerciseRun(store *db.Store, cfg *core.Config) http.HandlerFunc {
 		}
 		if req.Iterations < 1 {
 			req.Iterations = 1
-		}
-		if !req.Force {
-			blocked := benchmarkBlockedModels(req.Models, effectiveModelPolicies(r.Context(), store, cfg))
-			if len(blocked) > 0 {
-				writeError(w, http.StatusConflict, "benchmark blocked by model policy: "+strings.Join(blocked, ", "))
-				return
-			}
 		}
 		if err := db.InsertBaselineRun(r.Context(), store, db.BaselineRunRow{
 			RunID:             req.RunID,
@@ -203,7 +196,8 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 			RunID       string `json:"run_id,omitempty"`
 			Iterations  int    `json:"iterations,omitempty"`
 			IntentClass string `json:"intent_class,omitempty"`
-			Force       bool   `json:"force,omitempty"`
+			PromptRow   string `json:"prompt_row,omitempty"`
+			WarmupMode  string `json:"warmup_mode,omitempty"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON body")
@@ -220,6 +214,15 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 		if req.Iterations < 1 {
 			req.Iterations = 1
 		}
+		req.PromptRow = strings.ToUpper(strings.TrimSpace(req.PromptRow))
+		warmupMode := llm.ExerciseWarmupMode(strings.ToLower(strings.TrimSpace(req.WarmupMode)))
+		if warmupMode == "" {
+			warmupMode = llm.ExerciseWarmupAuto
+		}
+		if warmupMode != llm.ExerciseWarmupAuto && warmupMode != llm.ExerciseWarmupSkip && warmupMode != llm.ExerciseWarmupForce {
+			writeError(w, http.StatusBadRequest, "invalid warmup_mode (want auto, skip, or force)")
+			return
+		}
 		var intentFilter *llm.IntentClass
 		if strings.TrimSpace(req.IntentClass) != "" {
 			intent, err := llm.ParseIntentClassStrict(req.IntentClass)
@@ -230,16 +233,26 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 			intentFilter = &intent
 			req.IntentClass = intent.String()
 		}
-		if !req.Force {
-			blocked := benchmarkBlockedModels([]string{req.Model}, effectiveModelPolicies(r.Context(), store, cfg))
-			if len(blocked) > 0 {
-				writeError(w, http.StatusConflict, "benchmark blocked by model policy: "+strings.Join(blocked, ", "))
+		if req.PromptRow != "" {
+			rowIntent, _, err := llm.ParseExerciseRowSelector(req.PromptRow)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			if intentFilter != nil && rowIntent != *intentFilter {
+				writeError(w, http.StatusBadRequest, "prompt_row conflicts with intent_class")
 				return
 			}
 		}
 		notes := ""
 		if req.IntentClass != "" {
 			notes = "intent filter: " + req.IntentClass
+		}
+		if req.PromptRow != "" {
+			notes = strings.TrimSpace(notes + " prompt filter: " + req.PromptRow)
+		}
+		if warmupMode != llm.ExerciseWarmupAuto {
+			notes = strings.TrimSpace(notes + " warmup: " + string(warmupMode))
 		}
 		if err := db.InsertBaselineRun(r.Context(), store, db.BaselineRunRow{
 			RunID:            runID,
@@ -255,9 +268,11 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 			writeError(w, http.StatusInternalServerError, "failed to start exercise run")
 			return
 		}
+		runStatus := "completed"
+		runNotes := ""
 		defer func() {
-			status := "completed"
-			notes := ""
+			status := runStatus
+			notes := runNotes
 			if r.Context().Err() != nil {
 				status = "canceled"
 				notes = r.Context().Err().Error()
@@ -289,7 +304,11 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 				}
 			}
 		}
+		if req.PromptRow != "" {
+			promptCapacity = 1
+		}
 		promptResults := make([]promptResult, 0, promptCapacity*req.Iterations)
+		var persistErr error
 
 		onPrompt := func(o llm.PromptOutcome) {
 			pr := promptResult{
@@ -311,11 +330,14 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 			if store == nil {
 				return
 			}
+			if persistErr != nil {
+				return
+			}
 			errMsg := ""
 			if o.Err != nil {
 				errMsg = o.Err.Error()
 			}
-			_ = db.InsertExerciseResult(context.Background(), store, db.ExerciseResultRow{
+			if err := db.InsertExerciseResult(context.Background(), store, db.ExerciseResultRow{
 				ID:              db.NewID(),
 				RunID:           runID,
 				TurnID:          o.TurnID,
@@ -326,7 +348,7 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 				Content:         o.Content,
 				Quality:         o.Quality,
 				LatencyMs:       o.LatencyMs,
-				PhaseTimings:    marshalExercisePhaseTimings(o.PhaseTimings),
+				PhaseTimings:    modelbench.MarshalExercisePhaseTimings(o.PhaseTimings),
 				Passed:          o.Passed,
 				ResultClass:     string(o.OutcomeClass),
 				ErrorMsg:        errMsg,
@@ -334,15 +356,18 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 				ResourceEnd:     o.ResourceEnd,
 				ModelStateStart: o.ModelStateStart,
 				ModelStateEnd:   o.ModelStateEnd,
-			})
+			}); err != nil {
+				persistErr = err
+			}
 		}
 
 		report, err := llm.ExerciseModels(r.Context(), llm.ExerciseRequest{
 			Models:       []string{req.Model},
 			IntentFilter: intentFilter,
+			PromptFilter: req.PromptRow,
 			Iterations:   req.Iterations,
-			SendPrompt:   pipelineExercisePromptSender(p, store, agentName),
-			SendWarmup:   pipelineExerciseWarmupSender(p, store, agentName),
+			SendPrompt:   modelbench.PipelinePromptSender(p, store, agentName),
+			SendWarmup:   modelbench.PipelineWarmupSender(p, store, agentName),
 			OnPrompt:     onPrompt,
 			SampleModelState: func(ctx context.Context, model string) *modelstate.Snapshot {
 				snapshot := modelstate.Sample(ctx, cfg, model)
@@ -351,6 +376,7 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 				}
 				return &snapshot
 			},
+			WarmupMode:   warmupMode,
 			IsLocal:      func(model string) bool { return llm.ExerciseModelIsLocal(cfg, model) },
 			ModelTimeout: func(model string) time.Duration { return llm.ExerciseModelTimeout(cfg, model) },
 		})
@@ -362,6 +388,12 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 			writeError(w, status, err.Error())
 			return
 		}
+		if persistErr != nil {
+			runStatus = "failed"
+			runNotes = persistErr.Error()
+			writeError(w, http.StatusInternalServerError, "failed to persist exercise result")
+			return
+		}
 		modelResult := report.Models[0]
 
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -369,6 +401,8 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 			"run_id":         runID,
 			"iterations":     req.Iterations,
 			"intent_class":   req.IntentClass,
+			"prompt_row":     req.PromptRow,
+			"warmup_mode":    string(warmupMode),
 			"total":          len(promptResults),
 			"pass":           modelResult.Pass,
 			"fail":           modelResult.Fail,
@@ -380,92 +414,14 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 	}
 }
 
-// GetExerciseStatus returns which models have existing exercise data and how many results.
+// GetExerciseStatus returns which models have usable exercise evidence and how
+// many intent slices are represented. Raw placeholder rows are intentionally not
+// baseline evidence for --new-only selection.
 func GetExerciseStatus(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		counts := db.ExerciseResultCountByModel(r.Context(), store)
+		counts := db.ExerciseEvidenceCountByModel(r.Context(), store)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"models": counts,
-		})
-	}
-}
-
-// RescoreExerciseResults recomputes persisted exercise quality/pass values
-// using the current scoring regime. It exists so benchmark-rubric changes do
-// not force blind reruns when raw prompt/response artifacts are already stored.
-func RescoreExerciseResults(store *db.Store) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			Models []string `json:"models,omitempty"`
-			RunID  string   `json:"run_id,omitempty"`
-			DryRun bool     `json:"dry_run,omitempty"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON body")
-			return
-		}
-
-		rows := db.ListExerciseResultsForRescore(r.Context(), store, req.Models, strings.TrimSpace(req.RunID))
-		if rows == nil {
-			rows = []db.ExerciseResultRow{}
-		}
-
-		updated := 0
-		passFlips := 0
-		qualityChanged := 0
-		var previews []map[string]any
-
-		for _, row := range rows {
-			intent, err := llm.ParseIntentClassStrict(row.IntentClass)
-			if err != nil {
-				continue
-			}
-			complexity, err := llm.ParseComplexityLevel(row.Complexity)
-			if err != nil {
-				continue
-			}
-			prompt := llm.ResolveExercisePrompt(row.Prompt, intent, complexity)
-			newQuality := llm.ScoreExerciseResponse(prompt, row.Content)
-			newPassed := newQuality >= 0.3 && row.ErrorMsg == ""
-
-			if newQuality != row.Quality {
-				qualityChanged++
-			}
-			if newPassed != row.Passed {
-				passFlips++
-			}
-			if !req.DryRun && (newQuality != row.Quality || newPassed != row.Passed) {
-				if err := db.UpdateExerciseResultScore(r.Context(), store, row.ID, newQuality, newPassed); err != nil {
-					writeError(w, http.StatusInternalServerError, "failed to update rescored exercise result")
-					return
-				}
-				updated++
-			}
-
-			if len(previews) < 10 && (newQuality != row.Quality || newPassed != row.Passed) {
-				previews = append(previews, map[string]any{
-					"id":          row.ID,
-					"run_id":      row.RunID,
-					"model":       row.Model,
-					"prompt":      row.Prompt,
-					"old_quality": row.Quality,
-					"new_quality": newQuality,
-					"old_passed":  row.Passed,
-					"new_passed":  newPassed,
-				})
-			}
-		}
-
-		writeJSON(w, http.StatusOK, map[string]any{
-			"total_rows":      len(rows),
-			"quality_changed": qualityChanged,
-			"pass_flips":      passFlips,
-			"updated":         updated,
-			"dry_run":         req.DryRun,
-			"preview_changes": previews,
-			"scoring_regime":  "prompt_contract_v1",
-			"filtered_models": req.Models,
-			"filtered_run_id": strings.TrimSpace(req.RunID),
 		})
 	}
 }

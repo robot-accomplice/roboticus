@@ -27,8 +27,16 @@ func (p *Pipeline) deriveTopicTag(session *Session, content string) string {
 		return "topic-1"
 	}
 
-	// Find the current topic tag from the most recent message.
+	// Find the current topic tag from the most recent persisted message. A
+	// continuation must inherit that tag; defaulting continuations to topic-1
+	// splits user/assistant pairs and destroys topic summaries.
 	currentTag := "topic-1"
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if tag := strings.TrimSpace(msgs[i].TopicTag); tag != "" {
+			currentTag = tag
+			break
+		}
+	}
 
 	// Compare with the most recent assistant/user message content.
 	lastContent := ""

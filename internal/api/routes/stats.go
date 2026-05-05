@@ -9,63 +9,31 @@ import (
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
+	"roboticus/internal/statsstate"
 )
 
 // GetCosts returns per-request cost rows for the dashboard cost table and charts.
 func GetCosts(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		limit := parseIntParam(r, "limit", 500)
-		rows, err := db.NewRouteQueries(store).ListCostRows(r.Context(), limit)
+		costs, err := statsstate.ReadCosts(r.Context(), store, limit)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to query cost rows")
 			return
 		}
-		defer func() { _ = rows.Close() }()
-
-		costs := make([]map[string]any, 0)
-		for rows.Next() {
-			var id, model, provider, createdAt string
-			var cost float64
-			var tokensIn, tokensOut, cached, latencyMs int64
-			if err := rows.Scan(&id, &model, &provider, &cost, &tokensIn, &tokensOut, &createdAt, &cached, &latencyMs); err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to read cost row")
-				return
-			}
-			costs = append(costs, map[string]any{
-				"id":         id,
-				"model":      model,
-				"provider":   provider,
-				"cost":       cost,
-				"tokens_in":  tokensIn,
-				"tokens_out": tokensOut,
-				"created_at": createdAt,
-				"cached":     cached == 1,
-				"latency_ms": latencyMs,
-				"error":      nil,
-			})
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"costs": costs})
+		writeJSON(w, http.StatusOK, costs)
 	}
 }
 
 // GetCacheStats returns semantic cache statistics including hit_rate.
 func GetCacheStats(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		count, total, cached, err := db.NewRouteQueries(store).CacheStats(r.Context())
+		stats, err := statsstate.ReadCacheStats(r.Context(), store)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-
-		hitRate := 0.0
-		if total > 0 {
-			hitRate = float64(cached) / float64(total)
-		}
-
-		writeJSON(w, http.StatusOK, map[string]any{
-			"cached_entries": count,
-			"hit_rate":       hitRate,
-		})
+		writeJSON(w, http.StatusOK, stats)
 	}
 }
 
@@ -73,35 +41,12 @@ func GetCacheStats(store *db.Store) http.HandlerFunc {
 func GetTransactions(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		limit := parseIntParam(r, "limit", 50)
-		rows, err := db.NewRouteQueries(store).ListFinancialTransactions(r.Context(), limit)
+		txns, err := statsstate.ReadTransactions(r.Context(), store, limit)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to query transactions")
 			return
 		}
-		defer func() { _ = rows.Close() }()
-
-		txns := make([]map[string]any, 0)
-		for rows.Next() {
-			var id, txType, currency, createdAt string
-			var amount float64
-			var counterparty, txHash *string
-			if err := rows.Scan(&id, &txType, &amount, &currency, &counterparty, &txHash, &createdAt); err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to read transaction row")
-				return
-			}
-			t := map[string]any{
-				"id": id, "tx_type": txType, "amount": amount,
-				"currency": currency, "created_at": createdAt,
-			}
-			if counterparty != nil {
-				t["counterparty"] = *counterparty
-			}
-			if txHash != nil {
-				t["tx_hash"] = *txHash
-			}
-			txns = append(txns, t)
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"transactions": txns})
+		writeJSON(w, http.StatusOK, txns)
 	}
 }
 
@@ -150,134 +95,12 @@ func GetCapacity(llmSvc *llm.Service) http.HandlerFunc {
 // GetEfficiency returns efficiency metrics aggregated from inference_costs.
 func GetEfficiency(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		hours := parsePeriodHours(r.URL.Query().Get("period"), 24)
-		ctx := r.Context()
-		offset := strconv.Itoa(-hours)
-		rq := db.NewRouteQueries(store)
-
-		totalTokens, count, cachedCount, totalCost, avgLatency, err := rq.EfficiencyMetrics(ctx, offset)
+		efficiency, err := statsstate.ReadEfficiency(r.Context(), store, r.URL.Query().Get("period"))
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to query efficiency metrics")
 			return
 		}
-
-		cacheRate := 0.0
-		if count > 0 {
-			cacheRate = float64(cachedCount) / float64(count) * 100.0
-		}
-
-		modelRows, err := rq.ModelCostBreakdown(ctx, offset)
-		models := make([]map[string]any, 0)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to query efficiency breakdown")
-			return
-		}
-		defer func() { _ = modelRows.Close() }()
-		for modelRows.Next() {
-			var model string
-			var cnt, tokIn, tokOut int64
-			var cost float64
-			if err := modelRows.Scan(&model, &cnt, &cost, &tokIn, &tokOut); err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to read efficiency breakdown row")
-				return
-			}
-			avgOut := 0.0
-			costPerTurn := 0.0
-			if cnt > 0 {
-				avgOut = float64(tokOut) / float64(cnt)
-				costPerTurn = cost / float64(cnt)
-			}
-			models = append(models, map[string]any{
-				"model": model, "requests": cnt,
-				"tokens_in": tokIn, "tokens_out": tokOut,
-				"total_turns":        cnt,
-				"cache_hit_rate":     0.0,
-				"avg_output_tokens":  avgOut,
-				"avg_output_density": 0.0,
-				"cost": map[string]any{
-					"total":              cost,
-					"effective_per_turn": costPerTurn,
-					"cache_savings":      0.0,
-					"per_output_token": func() float64 {
-						if tokOut > 0 {
-							return cost / float64(tokOut)
-						}
-						return 0
-					}(),
-					"cumulative_trend": "stable",
-					"attribution":      map[string]any{},
-				},
-				"trend": map[string]any{},
-			})
-		}
-
-		// Fetch per-model quality metrics (grade, escalations, latency).
-		qualityByModel := map[string]map[string]any{}
-		qualityRows, qErr := rq.ModelQualityBreakdown(ctx, offset)
-		if qErr == nil {
-			defer func() { _ = qualityRows.Close() }()
-			for qualityRows.Next() {
-				var qModel string
-				var avgGrade float64
-				var gradeCount, escalationCount int64
-				var avgLatency float64
-				if qualityRows.Scan(&qModel, &avgGrade, &gradeCount, &escalationCount, &avgLatency) == nil {
-					qualityByModel[qModel] = map[string]any{
-						"avg_quality_score": avgGrade,
-						"graded_turns":      gradeCount,
-						"escalation_count":  escalationCount,
-						"avg_latency_ms":    avgLatency,
-					}
-				}
-			}
-		}
-
-		// Convert models array to object keyed by model name (JS expects Object.keys(models)).
-		modelsMap := make(map[string]any, len(models))
-		var mostExpensiveModel, mostEfficientModel string
-		var maxCost float64
-		var minCostPerTurn float64 = -1
-		for _, m := range models {
-			name := m["model"].(string)
-			entry := map[string]any{
-				"total_turns":        m["total_turns"],
-				"cache_hit_rate":     m["cache_hit_rate"],
-				"avg_output_tokens":  m["avg_output_tokens"],
-				"avg_output_density": m["avg_output_density"],
-				"cost":               m["cost"],
-			}
-			if q, ok := qualityByModel[name]; ok {
-				entry["quality"] = q
-			}
-			modelsMap[name] = entry
-			costObj := m["cost"].(map[string]any)
-			total := costObj["total"].(float64)
-			ept := costObj["effective_per_turn"].(float64)
-			if total > maxCost {
-				maxCost = total
-				mostExpensiveModel = name
-			}
-			if minCostPerTurn < 0 || ept < minCostPerTurn {
-				minCostPerTurn = ept
-				mostEfficientModel = name
-			}
-		}
-
-		writeJSON(w, http.StatusOK, map[string]any{
-			"period":         r.URL.Query().Get("period"),
-			"total_tokens":   totalTokens,
-			"total_cost":     totalCost,
-			"cache_hit_rate": cacheRate,
-			"avg_latency_ms": avgLatency,
-			"requests":       count,
-			"models":         modelsMap,
-			"totals": map[string]any{
-				"total_turns":          count,
-				"total_cost":           totalCost,
-				"most_expensive_model": mostExpensiveModel,
-				"most_efficient_model": mostEfficientModel,
-			},
-		})
+		writeJSON(w, http.StatusOK, efficiency)
 	}
 }
 
@@ -375,6 +198,7 @@ func GetRecommendations(store *db.Store) http.HandlerFunc {
 				"type":     "observability",
 				"priority": "low",
 				"message":  "No inference traffic recorded in the selected period; gather more traffic before tuning routing or cache settings.",
+				"action":   "Run representative inference traffic or a targeted model exercise before changing tuning controls.",
 			})
 		} else {
 			if cacheRate < 20 {
@@ -382,6 +206,7 @@ func GetRecommendations(store *db.Store) http.HandlerFunc {
 					"type":     "cache",
 					"priority": "medium",
 					"message":  "Cache hit rate is low; review prompt normalization and cache TTLs to improve reuse.",
+					"action":   "Enable semantic caching only if responses are safe to reuse, then re-check cache hit rate after new traffic.",
 					"value":    cacheRate,
 				})
 			}
@@ -390,6 +215,7 @@ func GetRecommendations(store *db.Store) http.HandlerFunc {
 					"type":     "latency",
 					"priority": "high",
 					"message":  "Average latency is elevated; investigate provider health, fallback churn, and routing thresholds.",
+					"action":   "Inspect provider health and routing diagnostics before lowering model quality or tightening timeouts.",
 					"value":    avgLatency,
 				})
 			}
@@ -398,6 +224,7 @@ func GetRecommendations(store *db.Store) http.HandlerFunc {
 					"type":     "cost",
 					"priority": "medium",
 					"message":  "Average cost per request is high; audit routed model choices and fallback usage.",
+					"action":   "Compare recent routed models against task complexity and move cheap models earlier only where quality remains acceptable.",
 					"value":    totalCost / float64(requests),
 				})
 			}
@@ -406,6 +233,7 @@ func GetRecommendations(store *db.Store) http.HandlerFunc {
 					"type":     "context",
 					"priority": "medium",
 					"message":  "Average token volume is high; trim context windows or increase pruning for long-running sessions.",
+					"action":   "Review context-budget settings and memory retrieval volume for high-token turns before reducing model capability.",
 					"value":    float64(totalTokens) / float64(requests),
 				})
 			}
@@ -425,7 +253,7 @@ func GetRecommendations(store *db.Store) http.HandlerFunc {
 				"category":         rec["type"],
 				"priority":         priority,
 				"explanation":      title,
-				"action":           "",
+				"action":           rec["action"],
 				"estimated_impact": map[string]any{},
 			}
 			if v, ok := rec["value"]; ok {
@@ -444,13 +272,6 @@ func GetRecommendations(store *db.Store) http.HandlerFunc {
 				"cache_hit_rate": cacheRate,
 			},
 		})
-	}
-}
-
-// GenerateRecommendations triggers deep analysis.
-func GenerateRecommendations(store *db.Store) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		GetRecommendations(store).ServeHTTP(w, r)
 	}
 }
 

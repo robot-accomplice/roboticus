@@ -231,6 +231,60 @@ func TestIntentQualityTracker_SeedFromExerciseResults_ResolvesLocalAliasKeys(t *
 	}
 }
 
+func TestIntentQualityTracker_SeedFromExerciseScorecardExcludesValidityOnlyFailures(t *testing.T) {
+	store := tempStore(t)
+	ctx := context.Background()
+
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO exercise_results (id, run_id, model, intent_class, complexity, prompt, content, quality, latency_ms, passed, result_class, error_msg, created_at)
+		 VALUES
+		   ('exercise-valid', 'run-valid', 'ollama/qwen32b-tq', 'TOOL_USE', 'simple', 'prompt', 'content', 0.82, 900, 1, 'clean_pass', NULL, datetime('now', '-1 minute')),
+		   ('exercise-invalid', 'run-invalid', 'ollama/qwen32b-tq', 'TOOL_USE', 'simple', 'prompt', '', 0.00, 12, 0, 'transport_error', 'API error: internal error', datetime('now'))`,
+	); err != nil {
+		t.Fatalf("insert exercise results: %v", err)
+	}
+
+	iq := NewIntentQualityTracker(50)
+	iq.SeedFromExerciseResults(ctx, store)
+
+	if got := iq.ObservationCountForIntentTarget("ollama", "qwen32b-tq", "TOOL_USE"); got != 1 {
+		t.Fatalf("observations = %d, want 1 valid scorecard row", got)
+	}
+	if quality := iq.EstimatedQualityForIntentTarget("ollama", "qwen32b-tq", "TOOL_USE"); quality < 0.81 || quality > 0.83 {
+		t.Fatalf("quality = %f, want valid row quality", quality)
+	}
+}
+
+func TestLatencyTracker_SeedFromExerciseScorecard(t *testing.T) {
+	store := tempStore(t)
+	ctx := context.Background()
+
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO exercise_results (id, run_id, model, intent_class, complexity, prompt, content, quality, latency_ms, phase_timings_json, passed, result_class, error_msg, created_at)
+		 VALUES
+		   ('exercise-latency-1', 'run-latency', 'ollama/phi4-mini:latest', 'CONVERSATION', 'simple', 'prompt', 'content', 0.62, 300000, '{"model_inference_ms":240000}', 1, 'clean_pass', NULL, datetime('now')),
+		   ('exercise-latency-invalid', 'run-invalid', 'ollama/phi4-mini:latest', 'CONVERSATION', 'simple', 'prompt', '', 0.00, 12, '{"model_inference_ms":12}', 0, 'transport_error', 'API error: internal error', datetime('now', '+1 second'))`,
+	); err != nil {
+		t.Fatalf("insert exercise results: %v", err)
+	}
+
+	lt := NewLatencyTracker(50)
+	lt.SeedFromExerciseResults(ctx, store)
+
+	if got := lt.ObservationCount("ollama/phi4-mini:latest"); got != 1 {
+		t.Fatalf("latency observations = %d, want 1 valid scorecard row", got)
+	}
+	if median := lt.MedianLatency("ollama/phi4-mini:latest"); median != 240000 {
+		t.Fatalf("median latency = %d, want model-attributable scorecard latency", median)
+	}
+	if got := lt.ObservationCountForTarget("ollama", "phi4-mini:latest"); got != 1 {
+		t.Fatalf("target latency observations = %d, want provider-qualified scorecard row", got)
+	}
+	if median := lt.MedianLatencyForTarget("ollama", "phi4-mini:latest"); median != 240000 {
+		t.Fatalf("target median latency = %d, want provider-qualified scorecard latency", median)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Service.Complete full pipeline with store (covers recordCost async path)
 // ---------------------------------------------------------------------------
@@ -543,9 +597,10 @@ func TestNewClient_KeyResolutionCascade(t *testing.T) {
 	defer func() { KeyResolver = origResolver }()
 
 	keystore := map[string]string{
-		"custom_secret":     "key-from-explicit-ref",
-		"openai_api_key":    "key-from-conventional",
-		"anthropic_api_key": "key-from-conventional-anthropic",
+		"custom_secret":         "key-from-explicit-ref",
+		"openai_api_key":        "key-from-conventional",
+		"anthropic_api_key":     "key-from-conventional-anthropic",
+		"provider_key:deepseek": "key-from-legacy-go-provider-key",
 	}
 	KeyResolver = func(keystoreKey string) string {
 		return keystore[keystoreKey]
@@ -603,6 +658,19 @@ func TestNewClient_KeyResolutionCascade(t *testing.T) {
 	}
 	if c4.apiKey != "key-from-explicit-ref" {
 		t.Errorf("case 4: apiKey = %q, want key-from-explicit-ref", c4.apiKey)
+	}
+
+	// Case 5: legacy Go provider-key name remains readable for existing stores.
+	c5, err := NewClient(&Provider{
+		Name:   "deepseek",
+		URL:    "http://test",
+		Format: FormatOpenAI,
+	})
+	if err != nil {
+		t.Fatalf("case 5: %v", err)
+	}
+	if c5.apiKey != "key-from-legacy-go-provider-key" {
+		t.Errorf("case 5: apiKey = %q, want key-from-legacy-go-provider-key", c5.apiKey)
 	}
 }
 

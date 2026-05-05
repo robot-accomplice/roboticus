@@ -48,6 +48,27 @@ func TestSentinelErrors_Exist(t *testing.T) {
 	}
 }
 
+func TestHTTPStatusForError_PreservesNestedActionableCategory(t *testing.T) {
+	err := WrapError(ErrLLM, "all providers failed", NewError(ErrCreditExhausted, "provider quota exhausted"))
+	if got := HTTPStatusForError(err); got != 402 {
+		t.Fatalf("HTTPStatusForError(nested credit exhausted) = %d, want 402", got)
+	}
+}
+
+func TestHTTPStatusForError_ProviderBreakerIsUnavailable(t *testing.T) {
+	err := WrapError(ErrLLM, "all providers failed", NewError(ErrLLM, "provider ollama circuit breaker open"))
+	if got := HTTPStatusForError(err); got != 503 {
+		t.Fatalf("HTTPStatusForError(provider breaker) = %d, want 503", got)
+	}
+}
+
+func TestHTTPStatusForError_InvalidProviderRequestIsBadGateway(t *testing.T) {
+	err := WrapError(ErrLLM, "all providers failed", NewError(ErrLLM, `provider deepseek returned 400: {"error":{"type":"invalid_request_error"}}`))
+	if got := HTTPStatusForError(err); got != 502 {
+		t.Fatalf("HTTPStatusForError(invalid provider request) = %d, want 502", got)
+	}
+}
+
 func TestOrDone_ContextCancelled(t *testing.T) {
 	// OrDone should close output when context done closes.
 	// This is a utility in core/ordone.go.

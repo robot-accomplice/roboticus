@@ -10,50 +10,59 @@ import (
 
 	"roboticus/cmd/internal/testhelp"
 	"roboticus/cmd/updatecmd"
+
+	"github.com/spf13/viper"
 )
 
-func TestPluginsListCmd_WithMockServer(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, testhelp.JSONHandler(map[string]any{
-		"plugins": []any{
-			map[string]any{"name": "calculator", "version": "1.0"},
-		},
-	}))
-	defer cleanup()
+func TestPluginsReadCmds_DoNotUsePluginsAPILoopback(t *testing.T) {
+	configurePluginsTestDir(t, seedPluginManifest(t, "calculator"))
 
-	err := pluginsListCmd.RunE(pluginsListCmd, nil)
-	if err != nil {
-		t.Fatalf("plugins list: %v", err)
-	}
-}
-
-func TestPluginsListCmd_FallbackToSkills(t *testing.T) {
-	callCount := 0
+	apiCalls := 0
 	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		callCount++
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"plugins": []any{}})
-	}))
-	defer cleanup()
-
-	err := pluginsListCmd.RunE(pluginsListCmd, nil)
-	if err != nil {
-		t.Fatalf("plugins list: %v", err)
-	}
-	if callCount < 1 {
-		t.Errorf("expected at least 1 API call, got %d", callCount)
-	}
-}
-
-func TestPluginsListCmd_BothEndpointsFail(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		apiCalls++
 		w.WriteHeader(http.StatusInternalServerError)
 		_ = json.NewEncoder(w).Encode(map[string]any{"error": "server error"})
 	}))
 	defer cleanup()
 
-	err := pluginsListCmd.RunE(pluginsListCmd, nil)
-	if err == nil {
-		t.Fatal("expected error when both endpoints fail")
+	readCmds := []struct {
+		name string
+		run  func() error
+	}{
+		{name: "list", run: func() error { return pluginsListCmd.RunE(pluginsListCmd, nil) }},
+		{name: "info", run: func() error { return pluginsInfoCmd.RunE(pluginsInfoCmd, []string{"calculator"}) }},
+	}
+	for _, tt := range readCmds {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := tt.run(); err != nil {
+				t.Fatalf("%s: %v", tt.name, err)
+			}
+		})
+	}
+	if apiCalls != 0 {
+		t.Fatalf("plugin read commands made %d API call(s), want 0", apiCalls)
+	}
+}
+
+func TestPluginsReadCmds_LocalRegistry(t *testing.T) {
+	configurePluginsTestDir(t, seedPluginManifest(t, "calculator"))
+
+	data, err := readLocalPluginData()
+	if err != nil {
+		t.Fatalf("read local plugins: %v", err)
+	}
+	if data["evidence"] != "local_plugin_registry" {
+		t.Fatalf("evidence = %v, want local_plugin_registry", data["evidence"])
+	}
+	plugins, err := readLocalPlugins()
+	if err != nil {
+		t.Fatalf("read local plugin list: %v", err)
+	}
+	if len(plugins) != 1 {
+		t.Fatalf("plugins len = %d, want 1", len(plugins))
+	}
+	if plugins[0].Name != "calculator" || plugins[0].Version != "1.0.0" || len(plugins[0].Tools) != 1 {
+		t.Fatalf("unexpected plugin info: %#v", plugins[0])
 	}
 }
 
@@ -124,4 +133,37 @@ func TestPluginsSearchCmd_NoCatalog(t *testing.T) {
 	if err := pluginsSearchCmd.RunE(pluginsSearchCmd, []string{"claude"}); err == nil {
 		t.Fatal("expected error when plugin catalog is unavailable")
 	}
+}
+
+func configurePluginsTestDir(t *testing.T, dir string) {
+	t.Helper()
+	oldDir := viper.GetString("plugins.dir")
+	oldPort := viper.GetInt("server.port")
+	viper.Set("plugins.dir", dir)
+	viper.Set("server.port", 18789)
+	t.Cleanup(func() {
+		viper.Set("plugins.dir", oldDir)
+		viper.Set("server.port", oldPort)
+	})
+}
+
+func seedPluginManifest(t *testing.T, name string) string {
+	t.Helper()
+	root := t.TempDir()
+	dir := filepath.Join(root, name)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `name = "` + name + `"
+version = "1.0.0"
+description = "Calculator plugin"
+
+[[tools]]
+name = "add"
+description = "Add numbers"
+`
+	if err := os.WriteFile(filepath.Join(dir, "manifest.toml"), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return root
 }

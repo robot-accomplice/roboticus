@@ -12,30 +12,11 @@ import (
 
 // marshalRequest translates the provider-agnostic Request into the provider's wire format.
 func (c *Client) marshalRequest(req *Request) ([]byte, error) {
-	switch c.provider.Format {
-	case FormatAnthropic:
-		return c.marshalAnthropic(req)
-	case FormatGoogle:
-		return c.marshalGoogle(req)
-	case FormatOpenAIResponses:
-		return c.marshalOpenAIResponses(req)
-	case FormatOllama:
-		return c.marshalOpenAICompatible(req, FormatOllama)
-	default:
-		return c.marshalOpenAICompatible(req, FormatOpenAI)
-	}
-}
-
-func (c *Client) marshalOpenAI(req *Request) ([]byte, error) {
-	return c.marshalOpenAICompatible(req, FormatOpenAI)
-}
-
-func (c *Client) marshalOpenAICompatible(req *Request, format APIFormat) ([]byte, error) {
-	msgs, err := c.normalizeOpenAICompatibleMessages(format, req.Messages)
+	prepared, err := c.prepareRequest(req, req.Stream)
 	if err != nil {
 		return nil, err
 	}
-	return c.marshalOpenAICompatibleWithMessages(req, msgs)
+	return prepared.body, nil
 }
 
 func (c *Client) marshalOpenAICompatibleWithMessages(req *Request, msgs []map[string]any) ([]byte, error) {
@@ -51,24 +32,17 @@ func (c *Client) marshalOpenAICompatibleWithMessages(req *Request, msgs []map[st
 		payload["temperature"] = *req.Temperature
 	}
 	if len(req.Tools) > 0 {
-		payload["tools"] = req.Tools
+		tools, err := normalizeOpenAICompatibleToolDefs(req.Tools)
+		if err != nil {
+			return nil, core.WrapError(core.ErrLLM, "provider tool schema normalization failed", err)
+		}
+		payload["tools"] = tools
 		payload["tool_choice"] = "auto"
 	}
 	if len(req.Stop) > 0 {
 		payload["stop"] = req.Stop
 	}
 	return json.Marshal(payload)
-}
-
-func (c *Client) normalizeOpenAICompatibleMessages(format APIFormat, messages []Message) ([]map[string]any, error) {
-	result := NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
-		Format:   format,
-		Messages: messages,
-	})
-	if result.Disposition == ToolMessageTransformFailed || result.Disposition == ToolMessageNoQualifiedTransformer {
-		return nil, core.NewError(core.ErrLLM, fmt.Sprintf("provider message normalization failed: %s", result.Reason))
-	}
-	return result.Messages, nil
 }
 
 func (c *Client) marshalAnthropic(req *Request) ([]byte, error) {
@@ -177,8 +151,8 @@ func (c *Client) unmarshalResponse(body io.Reader) (*Response, error) {
 	}
 
 	// Fallback: if no structured tool calls found but content contains
-	// tool_call markers, parse them from text (Rust: parse_tool_calls).
-	if len(resp.ToolCalls) == 0 && strings.Contains(resp.Content, `"tool_call"`) {
+	// tool-call markers, parse them from text (Rust: parse_tool_calls).
+	if len(resp.ToolCalls) == 0 && containsTextToolCallMarker(resp.Content) {
 		resp.ToolCalls = ParseToolCallsFromText(resp.Content)
 		if len(resp.ToolCalls) > 0 {
 			resp.Content = StripToolCallsFromText(resp.Content)
@@ -193,8 +167,12 @@ func (c *Client) unmarshalOpenAIResponse(data []byte) (*Response, error) {
 		ID      string `json:"id"`
 		Model   string `json:"model"`
 		Choices []struct {
-			Message      Message `json:"message"`
-			FinishReason string  `json:"finish_reason"`
+			Message struct {
+				Content          string     `json:"content"`
+				ReasoningContent string     `json:"reasoning_content"`
+				ToolCalls        []ToolCall `json:"tool_calls"`
+			} `json:"message"`
+			FinishReason string `json:"finish_reason"`
 		} `json:"choices"`
 		Usage struct {
 			PromptTokens     int `json:"prompt_tokens"`
@@ -208,12 +186,13 @@ func (c *Client) unmarshalOpenAIResponse(data []byte) (*Response, error) {
 		return nil, core.NewError(core.ErrLLM, "empty choices in OpenAI response")
 	}
 	return &Response{
-		ID:           raw.ID,
-		Model:        raw.Model,
-		Content:      raw.Choices[0].Message.Content,
-		ToolCalls:    raw.Choices[0].Message.ToolCalls,
-		FinishReason: raw.Choices[0].FinishReason,
-		Usage:        Usage{InputTokens: raw.Usage.PromptTokens, OutputTokens: raw.Usage.CompletionTokens},
+		ID:               raw.ID,
+		Model:            raw.Model,
+		Content:          raw.Choices[0].Message.Content,
+		ReasoningContent: raw.Choices[0].Message.ReasoningContent,
+		ToolCalls:        raw.Choices[0].Message.ToolCalls,
+		FinishReason:     raw.Choices[0].FinishReason,
+		Usage:            Usage{InputTokens: raw.Usage.PromptTokens, OutputTokens: raw.Usage.CompletionTokens},
 	}, nil
 }
 
@@ -398,15 +377,12 @@ func (c *Client) unmarshalAnthropicChunk(data []byte) (*StreamChunk, error) {
 	return chunk, nil
 }
 
-// marshalOpenAIResponses formats a request for the OpenAI Responses API
-// (POST /v1/responses), which uses an `input` field instead of `messages`.
-func (c *Client) marshalOpenAIResponses(req *Request) ([]byte, error) {
-	// Convert messages to the Responses API input format.
-	var input []map[string]any
-	for _, m := range req.Messages {
+func (c *Client) marshalOpenAIResponsesWithMessages(req *Request, msgs []map[string]any) ([]byte, error) {
+	input := make([]map[string]any, 0, len(msgs))
+	for _, m := range msgs {
 		item := map[string]any{
-			"role":    m.Role,
-			"content": m.Content,
+			"role":    m["role"],
+			"content": m["content"],
 		}
 		input = append(input, item)
 	}
@@ -422,7 +398,11 @@ func (c *Client) marshalOpenAIResponses(req *Request) ([]byte, error) {
 		payload["temperature"] = *req.Temperature
 	}
 	if len(req.Tools) > 0 {
-		payload["tools"] = req.Tools
+		tools, err := normalizeOpenAICompatibleToolDefs(req.Tools)
+		if err != nil {
+			return nil, core.WrapError(core.ErrLLM, "provider tool schema normalization failed", err)
+		}
+		payload["tools"] = tools
 		payload["tool_choice"] = "auto"
 	}
 	if req.Stream {
@@ -494,8 +474,14 @@ func (c *Client) parseErrorResponseBody(statusCode int, body []byte) error {
 	// Some providers (e.g. Moonshot) return 429 for billing/quota exhaustion
 	// instead of 402. Detect these by inspecting the error body.
 	isBillingError := statusCode == 402 ||
+		strings.Contains(bodyStr, "credit exhausted") ||
+		strings.Contains(bodyStr, "credits exhausted") ||
 		strings.Contains(bodyStr, "insufficient balance") ||
+		strings.Contains(bodyStr, "insufficient_quota") ||
 		strings.Contains(bodyStr, "exceeded_current_quota") ||
+		strings.Contains(bodyStr, "exceeded quota") ||
+		strings.Contains(bodyStr, "current quota") ||
+		strings.Contains(bodyStr, "no tokens left") ||
 		strings.Contains(bodyStr, "account_suspended") ||
 		strings.Contains(bodyStr, "billing")
 

@@ -15,7 +15,7 @@ import (
 // narrow. If someone adds a broad dependency, this test forces a conversation
 // about whether the dependency is justified by stage ownership (Rule 5.2).
 func TestBoundary_PipelineDepsFieldCount(t *testing.T) {
-	const maxFields = 20 // Currently 20 after adding the narrow CapabilitySummarizer seam.
+	const maxFields = 21 // Currently 21 after adding the narrow configured Obsidian vault seam.
 
 	rt := reflect.TypeOf(PipelineDeps{})
 	if rt.NumField() > maxFields {

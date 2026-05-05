@@ -27,6 +27,7 @@ import (
 	"roboticus/internal/mcp"
 	"roboticus/internal/pipeline"
 	"roboticus/internal/plugin"
+	"roboticus/internal/pluginstate"
 	"roboticus/internal/update"
 )
 
@@ -45,6 +46,7 @@ type Daemon struct {
 	errBus      *core.ErrorBus
 	embedClient *llm.EmbeddingClient
 	memMgr      *memory.Manager
+	skillInv    *skillInventory
 
 	startupStart time.Time
 	errBusCancel context.CancelFunc
@@ -225,6 +227,9 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 			TPMLimit:         pc.TPMLimit,
 			RPMLimit:         pc.RPMLimit,
 			TimeoutSecs:      pc.TimeoutSecs,
+			Behavior: llm.ProviderBehavior{
+				RequireReasoningContentForToolCalls: pc.Behavior.RequiresReasoningContentForToolCalls(),
+			},
 		})
 	}
 	bgWorker := core.NewBackgroundWorker(32)
@@ -266,6 +271,14 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 		Primary:   cfg.Models.Primary,
 		Fallbacks: cfg.Models.Fallback,
 		Policies:  llm.EffectiveModelPolicies(context.Background(), store, cfg.Models.Policy),
+		Router: llm.RouterConfig{
+			CostAware:             cfg.Models.Routing.CostAware,
+			LocalFirst:            cfg.Models.Routing.LocalFirst,
+			AccuracyFloor:         cfg.Models.Routing.AccuracyFloor,
+			AccuracyMinObs:        cfg.Models.Routing.AccuracyMinObs,
+			PerProviderTimeoutSec: cfg.Models.Routing.PerProviderTimeoutSecs,
+			LatencyBudgetFraction: cfg.Models.Routing.LatencyBudgetFraction,
+		},
 		RoleEligibility: func() map[string]llm.RoleEligibility {
 			out := make(map[string]llm.RoleEligibility, len(cfg.Models.RoleEligibility))
 			for model, eligibility := range cfg.Models.RoleEligibility {
@@ -354,6 +367,17 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	tools.Register(&agenttools.AlterTableTool{})
 	tools.Register(&agenttools.DropTableTool{})
 
+	// Web tools (opt-in: external network reach).
+	if cfg.WebTools.WebSearchEnabled {
+		tools.Register(agenttools.NewWebSearchTool(cfg.WebTools.WebSearchURL, cfg.WebTools.WebSearchAPIKey))
+	}
+	if cfg.WebTools.HTTPFetchEnabled {
+		tools.Register(agenttools.NewHTTPFetchTool())
+	}
+	if cfg.WebTools.GholaEnabled {
+		tools.Register(agenttools.NewGholaTool(cfg.WebTools.GholaPath))
+	}
+
 	bootStep(5, steps, "Identity resolved")
 	bootDetail("name", cfg.Agent.Name)
 	bootDetail("id", cfg.Agent.ID)
@@ -400,15 +424,15 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	log.Info().Msg("[startup 6/12] policy engine + memory management ready")
 
 	// ── Phase 7: Skills ─────────────────────────────────────────────────
-	// Load skills from configured directory.
+	// Load skills through the live runtime inventory. File artifacts remain the
+	// executable source of truth; DB rows provide governance and metadata.
 	skillLoader := skills.NewLoader()
-	var loadedSkills []*skills.Skill
-	if cfg.Skills.Directory != "" {
-		loadedSkills = skillLoader.LoadFromDir(cfg.Skills.Directory)
-		log.Info().Int("count", len(loadedSkills)).Str("dir", cfg.Skills.Directory).Msg("loaded skills")
+	skillMatcher := skills.NewMatcher(nil)
+	skillInv := newSkillInventory(cfg, store, skillLoader, skillMatcher)
+	loadedSkills, err := skillInv.Reload(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("skill inventory reload: %w", err)
 	}
-	loadedSkills = mergeLoadedSkills(loadedSkills, skillLoader.LoadFromPaths(pipeline.EnabledSkillSourcePathsFromDB(store)))
-	skillMatcher := skills.NewMatcher(loadedSkills)
 
 	// Load personality files from workspace.
 	osCfg, err := core.LoadOsConfig(cfg.Agent.Workspace, "OS.toml")
@@ -619,18 +643,31 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	// fall back to the Rust-parity defaults.
 	toolSearchCfg := resolveToolSearchConfig(cfg.ToolSearch)
 
+	// The approval manager must be constructed before the pipeline so
+	// the executor adapter can pass it into agent.LoopDeps. Previously
+	// this was instantiated in Phase 11 — too late for the loop to
+	// consult `ClassifyTool`, which is why blocked/gated tool lists were
+	// architectural dead code (closed in v1.0.8).
+	approvalMgr := policy.NewApprovalManager(policy.ApprovalsConfig{
+		Enabled:        cfg.Approvals.Enabled,
+		GatedTools:     cfg.Approvals.GatedTools,
+		BlockedTools:   cfg.Approvals.BlockedTools,
+		TimeoutSeconds: cfg.Approvals.TimeoutSeconds,
+	})
+
 	eventBus := api.NewEventBus(256)
 	pipe := pipeline.New(pipeline.PipelineDeps{
 		Store:     store,
 		LLM:       llmSvc,
 		Injection: &injectionAdapter{det: injection},
 		Retriever: &retrieverAdapter{r: retriever},
-		Skills:    &skillAdapter{matcher: skillMatcher, tools: tools},
+		Skills:    &skillAdapter{matcher: skillMatcher, tools: tools, store: store},
 		Executor: &executorAdapter{
 			llmSvc:          llmSvc,
 			store:           store,
 			tools:           tools,
 			policy:          policyEngine,
+			approvals:       approvalMgr,
 			injection:       injection,
 			memMgr:          memMgr,
 			embedClient:     embedClient,
@@ -640,6 +677,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 			cacheCfg:        &cfg.Cache,
 			maxTurnDuration: time.Duration(cfg.Agent.AutonomyMaxTurnDurationSecs) * time.Second,
 			toolRecorder:    &toolCallRecorderAdapter{store: store},
+			skillNames:      skillInv.Names,
 		},
 		Ingestor: &ingestorAdapter{m: memMgr},
 		Refiner:  &nicknameAdapter{llm: llmSvc, store: store},
@@ -652,6 +690,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 			promptConfig:  basePromptCfg,
 			budgetCfg:     &cfg.ContextBudget,
 			cacheCfg:      &cfg.Cache,
+			skillNames:    skillInv.Names,
 		},
 		Pruner: &prunerAdapter{
 			tools:         tools,
@@ -662,14 +701,16 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 			store:      store,
 			tools:      tools,
 			promptBase: basePromptCfg,
+			skillNames: skillInv.Names,
 		},
-		BGWorker:     bgWorker,
-		Embeddings:   embedClient,
-		ErrBus:       errBus,
-		Dashboard:    eventBus,
-		Workspace:    cfg.Agent.Workspace,
-		AllowedPaths: cfg.Security.AllowedPaths,
-		CacheTTL:     time.Duration(cfg.Cache.TTLSeconds) * time.Second,
+		BGWorker:      bgWorker,
+		Embeddings:    embedClient,
+		ErrBus:        errBus,
+		Dashboard:     eventBus,
+		Workspace:     cfg.Agent.Workspace,
+		AllowedPaths:  cfg.Security.AllowedPaths,
+		ObsidianVault: cfg.Obsidian.VaultPath,
+		CacheTTL:      time.Duration(cfg.Cache.TTLSeconds) * time.Second,
 		CheckpointPolicy: &pipeline.CheckpointPolicy{
 			Enabled:       cfg.Context.CheckpointEnabled,
 			IntervalTurns: cfg.Context.CheckpointIntervalTurns,
@@ -686,12 +727,9 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 		log.Warn().Err(err).Msg("hippocampus sync failed")
 	}
 
-	approvalMgr := policy.NewApprovalManager(policy.ApprovalsConfig{
-		Enabled:        cfg.Approvals.Enabled,
-		GatedTools:     cfg.Approvals.GatedTools,
-		BlockedTools:   cfg.Approvals.BlockedTools,
-		TimeoutSeconds: cfg.Approvals.TimeoutSeconds,
-	})
+	// approvalMgr is constructed in Phase 10 above so the executor
+	// adapter can inject it into the agent loop. It is also exported via
+	// /api/approvals here for the UI; both consumers share one instance.
 
 	// Log ring buffer: captures structured logs for /api/logs endpoint.
 	logBuf := api.NewLogRingBuffer(5000)
@@ -729,6 +767,10 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 		Plugins:         pluginRegistry,
 		TelegramWebhook: telegramWebhook,
 		WhatsAppWebhook: whatsAppWebhook,
+		ReloadSkills: func(ctx context.Context) error {
+			_, err := skillInv.Reload(ctx)
+			return err
+		},
 	}
 
 	bootStep(11, steps, "Hippocampus, approvals, events ready")
@@ -769,6 +811,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 		errBus:       errBus,
 		embedClient:  embedClient,
 		memMgr:       memMgr,
+		skillInv:     skillInv,
 		startupStart: startupStart,
 		errBusCancel: errBusCancel,
 		pidFilePath:  PIDFilePath(cfg),
@@ -776,40 +819,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 }
 
 func buildPluginRegistry(cfg *core.Config) (*plugin.Registry, error) {
-	reg := plugin.NewRegistry(cfg.Plugins.Allow, cfg.Plugins.Deny, plugin.PermissionPolicy{
-		StrictMode:          cfg.Plugins.StrictPermissions,
-		AllowedInterpreters: append([]string(nil), cfg.Skills.AllowedInterpreters...),
-		MaxOutputBytes:      cfg.Skills.ScriptMaxOutputBytes,
-		SandboxEnv:          cfg.Skills.SandboxEnv,
-	})
-
-	dir := strings.TrimSpace(cfg.Plugins.Dir)
-	if dir == "" {
-		return reg, nil
-	}
-
-	info, err := os.Stat(dir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return reg, nil
-		}
-		return nil, fmt.Errorf("plugin registry: stat %q: %w", dir, err)
-	}
-	if !info.IsDir() {
-		return nil, fmt.Errorf("plugin registry: %q is not a directory", dir)
-	}
-
-	loaded, err := reg.ScanDirectory(dir)
-	if err != nil {
-		return nil, fmt.Errorf("plugin registry: scan %q: %w", dir, err)
-	}
-	for _, initErr := range reg.InitAll() {
-		log.Warn().Err(initErr).Str("dir", dir).Msg("plugin init failed")
-	}
-	if loaded > 0 {
-		log.Info().Int("count", loaded).Str("dir", dir).Msg("plugin registry loaded")
-	}
-	return reg, nil
+	return pluginstate.BuildRegistry(cfg, true)
 }
 
 // Start implements service.Interface. Called by the OS service manager.

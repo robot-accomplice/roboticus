@@ -17,15 +17,19 @@ const persistenceFlushTimeout = 5 * time.Second
 
 // Outcome represents the result of a pipeline run.
 type Outcome struct {
-	SessionID  string `json:"session_id"`
-	MessageID  string `json:"message_id"`
-	Content    string `json:"content"`
-	Model      string `json:"model,omitempty"`
-	TokensIn   int    `json:"tokens_in,omitempty"`
-	TokensOut  int    `json:"tokens_out,omitempty"`
-	ReactTurns int    `json:"react_turns,omitempty"`
-	FromCache  bool   `json:"from_cache,omitempty"`
-	Stream     bool   `json:"stream,omitempty"`
+	SessionID          string `json:"session_id"`
+	MessageID          string `json:"message_id"`
+	Content            string `json:"content"`
+	Model              string `json:"model,omitempty"`
+	TokensIn           int    `json:"tokens_in,omitempty"`
+	TokensOut          int    `json:"tokens_out,omitempty"`
+	ReactTurns         int    `json:"react_turns,omitempty"`
+	FromCache          bool   `json:"from_cache,omitempty"`
+	Stream             bool   `json:"stream,omitempty"`
+	ModelShiftFrom     string `json:"model_shift_from,omitempty"`
+	ModelShiftTo       string `json:"model_shift_to,omitempty"`
+	ModelShiftWarning  string `json:"model_shift_warning,omitempty"`
+	ModelShiftDegraded bool   `json:"model_shift_degraded,omitempty"`
 
 	// Trace artifacts (not serialized to clients — used for pipeline-internal persistence).
 	reactTrace      *ReactTrace      `json:"-"`
@@ -126,6 +130,7 @@ type Pipeline struct {
 	workspace        string   // agent workspace root — propagated to sessions for tool sandbox
 	currentRoot      string   // current repository / process working directory for source-backed code turns
 	allowedPaths     []string // extra paths outside workspace that tools may access
+	obsidianVault    string   // configured Obsidian vault root for authoring destination resolution
 	cacheTTL         time.Duration
 	checkpointPolicy CheckpointPolicy
 }
@@ -150,9 +155,10 @@ type PipelineDeps struct {
 	Capabilities CapabilitySummarizer
 
 	// Sandbox: workspace root and extra allowed paths propagated to every session.
-	Workspace    string
-	AllowedPaths []string
-	CacheTTL     time.Duration
+	Workspace     string
+	AllowedPaths  []string
+	ObsidianVault string
+	CacheTTL      time.Duration
 
 	// Optional lifecycle policy. Nil means use package defaults so tests and
 	// ad-hoc callers keep the historical behavior unless they opt in.
@@ -215,6 +221,7 @@ func New(deps PipelineDeps) *Pipeline {
 		workspace:        deps.Workspace,
 		currentRoot:      currentRoot,
 		allowedPaths:     deps.AllowedPaths,
+		obsidianVault:    deps.ObsidianVault,
 		cacheTTL:         cacheTTL,
 		checkpointPolicy: cp,
 	}
@@ -473,8 +480,19 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (*Outcome, 
 
 	// Stage 12.5: post-inference (cache store, empty guard, trace, task complete).
 	p.stagePostInference(ctx, pc, outcome)
+	p.annotateModelShiftNotice(ctx, outcome, pc.session.ID, pc.turnID)
 
 	log.Info().Str("session", pc.session.ID).Str("model", outcome.Model).Int("tokens_out", outcome.TokensOut).Int64("duration_ms", time.Since(pc.start).Milliseconds()).Msg("pipeline completed")
+	if outcome.ModelShiftFrom != "" {
+		p.dashNotify("model_shift", map[string]any{
+			"session_id": pc.session.ID,
+			"turn_id":    pc.turnID,
+			"from":       outcome.ModelShiftFrom,
+			"to":         outcome.ModelShiftTo,
+			"degraded":   outcome.ModelShiftDegraded,
+			"warning":    outcome.ModelShiftWarning,
+		})
+	}
 	p.dashNotify("stream_end", map[string]any{
 		"session_id": pc.session.ID, "model": outcome.Model,
 		"tokens_in": outcome.TokensIn, "tokens_out": outcome.TokensOut,
@@ -502,7 +520,15 @@ func (p *Pipeline) buildGuardContext(session *Session) *GuardContext {
 	}
 
 	ctx := &GuardContext{
-		AgentName: session.AgentName,
+		AgentName:       session.AgentName,
+		DestinationRoot: session.DestinationTargetRoot(),
+		InspectionRoots: session.InspectionTargetRoots(),
+	}
+
+	for _, def := range session.SelectedToolDefs() {
+		if name := strings.TrimSpace(def.Function.Name); name != "" {
+			ctx.SelectedToolNames = append(ctx.SelectedToolNames, name)
+		}
 	}
 
 	if intent := strings.TrimSpace(session.TaskIntent()); intent != "" {
@@ -533,11 +559,16 @@ func (p *Pipeline) buildGuardContext(session *Session) *GuardContext {
 
 	for i := 0; i < priorAssistantLimit; i++ {
 		if msgs[i].Role != "assistant" {
+			if msgs[i].Role == "user" {
+				ctx.NamedTopicAnchors = append(ctx.NamedTopicAnchors, namedTopicAnchorsFromMessage(msgs[i].Content)...)
+			}
 			continue
 		}
+		ctx.NamedTopicAnchors = append(ctx.NamedTopicAnchors, namedTopicAnchorsFromMessage(msgs[i].Content)...)
 		ctx.PriorAssistantMessages = append(ctx.PriorAssistantMessages, msgs[i].Content)
 		ctx.PreviousAssistant = msgs[i].Content
 	}
+	ctx.NamedTopicAnchors = dedupeStringsPreserveOrder(ctx.NamedTopicAnchors)
 
 	ctx.ToolResults = currentTurnToolResults(session)
 	for _, tr := range ctx.ToolResults {

@@ -23,6 +23,31 @@ func TestService_Status_Empty(t *testing.T) {
 	}
 }
 
+func TestServiceStatus_DoesNotReportClosedCircuitAsHealthy(t *testing.T) {
+	svc, err := NewService(ServiceConfig{
+		Providers: []Provider{{Name: "test", URL: "http://example.invalid", Format: FormatOpenAI}},
+	}, nil)
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+	statuses := svc.Status()
+	if len(statuses) != 1 {
+		t.Fatalf("statuses = %d, want 1", len(statuses))
+	}
+	if statuses[0].State != CircuitClosed {
+		t.Fatalf("circuit state = %v, want closed", statuses[0].State)
+	}
+	if statuses[0].HealthState == "healthy" {
+		t.Fatal("closed circuit state must not be rendered as provider health")
+	}
+	if statuses[0].HealthState != "unknown" {
+		t.Fatalf("health_state = %q, want unknown without live probe", statuses[0].HealthState)
+	}
+	if statuses[0].Evidence == "" {
+		t.Fatal("status must include evidence source")
+	}
+}
+
 func TestService_Escalation_Init(t *testing.T) {
 	svc, _ := NewService(ServiceConfig{}, nil)
 	if svc.Escalation == nil {
@@ -208,6 +233,54 @@ func TestNewService_AppliesConfiguredModelPolicyToTargets(t *testing.T) {
 	}
 	if len(target.EvidenceRefs) != 2 {
 		t.Fatalf("target.EvidenceRefs = %v", target.EvidenceRefs)
+	}
+}
+
+func TestFilterInteractiveFallbackChain_FiltersLatencyNonviableFallbacks(t *testing.T) {
+	svc, err := NewService(ServiceConfig{
+		Primary:       "openrouter/ai21/jamba-large-1.7",
+		ToolBlocklist: []string{"phi4-reasoning"},
+		Fallbacks:     []string{"ollama/gemma4", "ollama/phi4-reasoning:14b", "deepseek/deepseek-v4-flash"},
+		Providers: []Provider{
+			{Name: "openrouter", URL: "http://test", Format: FormatOpenAI},
+			{Name: "ollama", URL: "http://test", Format: FormatOllama, IsLocal: true},
+			{Name: "deepseek", URL: "http://test", Format: FormatOpenAI},
+		},
+		Policies: map[string]ModelPolicy{
+			"gemma4": {
+				State:       ModelStateNiche,
+				ReasonCodes: []string{"latency_nonviable"},
+			},
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+
+	chain := []providerModel{
+		{provider: "openrouter", model: "ai21/jamba-large-1.7"},
+		{provider: "ollama", model: "gemma4"},
+		{provider: "ollama", model: "phi4-reasoning:14b"},
+		{provider: "deepseek", model: "deepseek-v4-flash"},
+	}
+	got := svc.filterInteractiveFallbackChain(&Request{
+		AgentRole: "orchestrator",
+		Tools:     []ToolDef{{Function: ToolFuncDef{Name: "get_runtime_context"}}},
+	}, chain)
+
+	if len(got) != 2 {
+		t.Fatalf("filtered chain length = %d, want 2: %#v", len(got), got)
+	}
+	for _, pm := range got {
+		if pm.provider == "ollama" && pm.model == "gemma4" {
+			t.Fatalf("latency-nonviable fallback survived: %#v", got)
+		}
+		if pm.provider == "ollama" && pm.model == "phi4-reasoning:14b" {
+			t.Fatalf("tool-incapable fallback survived: %#v", got)
+		}
+	}
+	if got[0] != chain[0] {
+		t.Fatalf("primary candidate should be preserved, got %#v", got)
 	}
 }
 

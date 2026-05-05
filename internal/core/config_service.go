@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -17,6 +18,112 @@ type DBExecer interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
+// ConfigPatchOptions controls config mutation behavior that depends on
+// operator confirmation rather than schema validity.
+type ConfigPatchOptions struct {
+	ConfirmUnsafe bool
+}
+
+// UnsafeConfigChangeError reports a valid but unsafe config mutation that
+// requires explicit operator confirmation before persistence.
+type UnsafeConfigChangeError struct {
+	Warnings []string
+}
+
+func (e *UnsafeConfigChangeError) Error() string {
+	if e == nil || len(e.Warnings) == 0 {
+		return "unsafe configuration change requires confirmation"
+	}
+	return strings.Join(e.Warnings, "; ")
+}
+
+// IsUnsafeConfigChangeError unwraps unsafe config confirmation errors.
+func IsUnsafeConfigChangeError(err error) (*UnsafeConfigChangeError, bool) {
+	var unsafeErr *UnsafeConfigChangeError
+	if errors.As(err, &unsafeErr) {
+		return unsafeErr, true
+	}
+	return nil, false
+}
+
+// InvalidConfigSectionError reports a request for a config section that is not
+// part of the supported mutable config surface.
+type InvalidConfigSectionError struct {
+	Section string
+}
+
+func (e *InvalidConfigSectionError) Error() string {
+	if strings.TrimSpace(e.Section) == "" {
+		return "section is required"
+	}
+	return "unknown config section"
+}
+
+// IsInvalidConfigSectionError unwraps invalid section errors.
+func IsInvalidConfigSectionError(err error) (*InvalidConfigSectionError, bool) {
+	var sectionErr *InvalidConfigSectionError
+	if errors.As(err, &sectionErr) {
+		return sectionErr, true
+	}
+	return nil, false
+}
+
+// ConfigValidationError reports a client-supplied config mutation that failed
+// schema or semantic validation.
+type ConfigValidationError struct {
+	Message string
+	Err     error
+}
+
+func (e *ConfigValidationError) Error() string {
+	if e == nil {
+		return "config validation failed"
+	}
+	if e.Message != "" {
+		return e.Message
+	}
+	if e.Err != nil {
+		return e.Err.Error()
+	}
+	return "config validation failed"
+}
+
+func (e *ConfigValidationError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.Err
+}
+
+// IsConfigValidationError unwraps config validation errors so connectors do not
+// classify domain failures by string prefix.
+func IsConfigValidationError(err error) (*ConfigValidationError, bool) {
+	var validationErr *ConfigValidationError
+	if errors.As(err, &validationErr) {
+		return validationErr, true
+	}
+	return nil, false
+}
+
+// ApplyConfigSection applies one mutable config section through the canonical
+// patch path. Section ownership lives here rather than in HTTP/CLI connectors.
+func ApplyConfigSection(ctx context.Context, store DBExecer, section string, values map[string]any, opts ConfigPatchOptions) (string, error) {
+	section = strings.TrimSpace(section)
+	if !isMutableConfigSection(section) {
+		return ConfigFilePath(), &InvalidConfigSectionError{Section: section}
+	}
+	return ApplyConfigPatchWithOptions(ctx, store, map[string]any{section: values}, opts)
+}
+
+func isMutableConfigSection(section string) bool {
+	switch section {
+	case "agent", "server", "models", "memory", "cache", "skills", "channels", "wallet":
+		return true
+	default:
+		return false
+	}
+}
+
 // ApplyConfigPatch loads the config from disk, merges the patch via JSON
 // round-trip, validates the result, writes valid TOML back to disk, and
 // persists an audit trail entry. This is the canonical config mutation path.
@@ -25,6 +132,12 @@ type DBExecer interface {
 // is business logic that affects shared behavior (architecture_rules.md §4.2).
 // Route handlers call this; they do not implement config persistence.
 func ApplyConfigPatch(ctx context.Context, store DBExecer, patch map[string]any) (string, error) {
+	return ApplyConfigPatchWithOptions(ctx, store, patch, ConfigPatchOptions{})
+}
+
+// ApplyConfigPatchWithOptions is ApplyConfigPatch with explicit confirmation
+// controls for valid-but-unsafe operator choices.
+func ApplyConfigPatchWithOptions(ctx context.Context, store DBExecer, patch map[string]any, opts ConfigPatchOptions) (string, error) {
 	path := ConfigFilePath()
 
 	// Load the existing config from disk (falls back to defaults if absent).
@@ -49,6 +162,7 @@ func ApplyConfigPatch(ctx context.Context, store DBExecer, patch map[string]any)
 	for k, v := range patch {
 		baseMap[k] = v
 	}
+	normalizeLegacySecurityPatch(baseMap)
 
 	// Coerce string values to []string for known array fields that the
 	// frontend may send as flat strings (e.g., "path1\npath2" or "path1").
@@ -60,13 +174,19 @@ func ApplyConfigPatch(ctx context.Context, store DBExecer, patch map[string]any)
 	}
 
 	if err := json.Unmarshal(patchedJSON, &merged); err != nil {
-		return path, fmt.Errorf("patch produced invalid config: %w", err)
+		msg := fmt.Sprintf("patch produced invalid config: %v", err)
+		return path, &ConfigValidationError{Message: msg, Err: err}
 	}
 
 	// Validate the merged config.
 	if err := merged.Validate(); err != nil {
-		return path, fmt.Errorf("validation failed: %w", err)
+		msg := fmt.Sprintf("validation failed: %v", err)
+		return path, &ConfigValidationError{Message: msg, Err: err}
 	}
+	if warnings := unsafeFilesystemWarningsFromPatch(patch); len(warnings) > 0 && !opts.ConfirmUnsafe {
+		return path, &UnsafeConfigChangeError{Warnings: warnings}
+	}
+	WarnEmptyFilesystemAllowlistFailureOpen(&merged)
 
 	// Persist patch to identity table for audit trail.
 	if store != nil {
@@ -92,6 +212,63 @@ func ApplyConfigPatch(ctx context.Context, store DBExecer, patch map[string]any)
 	}
 
 	return path, nil
+}
+
+func normalizeLegacySecurityPatch(m map[string]any) {
+	sec, ok := m["security"].(map[string]any)
+	if !ok {
+		return
+	}
+	moveLegacyBoolToFilesystem(sec, "deny_on_empty_allowlist")
+	moveLegacyBoolToFilesystem(sec, "workspace_only")
+}
+
+func moveLegacyBoolToFilesystem(sec map[string]any, key string) {
+	v, exists := sec[key]
+	if !exists {
+		return
+	}
+	if _, ok := v.(bool); !ok {
+		return
+	}
+	fs, _ := sec["filesystem"].(map[string]any)
+	if fs == nil {
+		fs = map[string]any{}
+		sec["filesystem"] = fs
+	}
+	if _, exists := fs[key]; !exists {
+		fs[key] = v
+	}
+	delete(sec, key)
+}
+
+func unsafeFilesystemWarningsFromPatch(patch map[string]any) []string {
+	sec, ok := patch["security"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	if isBoolFalse(sec["deny_on_empty_allowlist"]) {
+		return failOpenFilesystemWarnings()
+	}
+	fs, ok := sec["filesystem"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	if isBoolFalse(fs["deny_on_empty_allowlist"]) {
+		return failOpenFilesystemWarnings()
+	}
+	return nil
+}
+
+func isBoolFalse(v any) bool {
+	b, ok := v.(bool)
+	return ok && !b
+}
+
+func failOpenFilesystemWarnings() []string {
+	return []string{
+		"security.filesystem.deny_on_empty_allowlist=false makes empty filesystem allowlists fail open; confirm this unsafe action before saving",
+	}
 }
 
 // coerceArrayFields walks a config map and converts string values to []string
@@ -193,7 +370,16 @@ func ReadConfigRaw() ([]byte, error) {
 
 // WriteConfigRaw writes raw TOML content directly to the config file.
 func WriteConfigRaw(content []byte) (string, error) {
+	return WriteConfigRawWithOptions(content, ConfigPatchOptions{})
+}
+
+// WriteConfigRawWithOptions writes raw TOML content to the config file after
+// applying the same unsafe-save confirmation contract as structured patches.
+func WriteConfigRawWithOptions(content []byte, opts ConfigPatchOptions) (string, error) {
 	path := ConfigFilePath()
+	if warnings := unsafeFilesystemWarningsFromRaw(content); len(warnings) > 0 && !opts.ConfirmUnsafe {
+		return path, &UnsafeConfigChangeError{Warnings: warnings}
+	}
 	if err := os.MkdirAll(ConfigDir(), 0o755); err != nil {
 		return path, fmt.Errorf("create config dir: %w", err)
 	}
@@ -201,6 +387,22 @@ func WriteConfigRaw(content []byte) (string, error) {
 		return path, fmt.Errorf("write config: %w", err)
 	}
 	return path, nil
+}
+
+func unsafeFilesystemWarningsFromRaw(content []byte) []string {
+	var raw map[string]any
+	if err := tomlUnmarshal(content, &raw); err == nil && unsafeFilesystemWarningsFromPatch(raw) != nil {
+		return failOpenFilesystemWarnings()
+	}
+
+	cfg := DefaultConfig()
+	if err := tomlUnmarshal(content, &cfg); err != nil {
+		return nil
+	}
+	if !cfg.Security.Filesystem.DenyOnEmptyAllowlist {
+		return failOpenFilesystemWarnings()
+	}
+	return nil
 }
 
 // WritePluginFile writes a plugin script to the given directory.

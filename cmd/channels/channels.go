@@ -1,10 +1,16 @@
 package channels
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"os"
 	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/channelstate"
+	"roboticus/internal/db"
 	"strings"
 
+	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
 )
 
@@ -17,21 +23,13 @@ var channelsListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List channel adapter status",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIGet("/api/channels/status")
+		channels, err := readLocalChannels()
 		if err != nil {
 			return err
 		}
-		channels, ok := data["channels"].([]any)
-		if !ok {
-			cmdutil.PrintJSON(data)
-			return nil
-		}
 		fmt.Println("Channels:")
-		for _, c := range channels {
-			cm, _ := c.(map[string]any)
-			platform, _ := cm["platform"].(string)
-			status, _ := cm["status"].(string)
-			fmt.Printf("  %-15s %s\n", platform, status)
+		for _, channel := range channels {
+			fmt.Printf("  %-15s %s\n", channel.Platform, channel.Status)
 		}
 		return nil
 	},
@@ -56,23 +54,17 @@ var channelsDeadLetterCmd = &cobra.Command{
 	Use:   "dead-letter",
 	Short: "View dead-letter queue entries",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIGet("/api/channels/dead-letter")
+		summary, err := readLocalDeadLetters(commandContext(cmd), 50)
 		if err != nil {
 			return err
 		}
-		entries, ok := data["entries"].([]any)
-		if !ok {
-			cmdutil.PrintJSON(data)
-			return nil
-		}
-		if len(entries) == 0 {
+		if len(summary.Entries) == 0 {
 			fmt.Println("Dead-letter queue is empty.")
 			return nil
 		}
-		for _, e := range entries {
-			em, _ := e.(map[string]any)
+		for _, entry := range summary.Entries {
 			fmt.Printf("  [%v] platform=%v  error=%v\n",
-				em["timestamp"], em["platform"], em["error"])
+				entry.CreatedAt, entry.Channel, entry.Error)
 		}
 		return nil
 	},
@@ -168,31 +160,18 @@ var channelsHealthCmd = &cobra.Command{
 	Short: "Check health of channel adapters",
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIGet("/api/channels/status")
+		channels, err := readLocalChannels()
 		if err != nil {
 			return err
 		}
-
-		// The status endpoint returns either a top-level array or {channels: [...]}.
-		var channels []any
-		if arr, ok := data["channels"].([]any); ok {
-			channels = arr
-		}
-
 		if len(args) > 0 {
 			// Filter to specific platform.
 			platform := strings.ToLower(args[0])
-			for _, c := range channels {
-				cm, _ := c.(map[string]any)
-				if strings.ToLower(fmt.Sprint(cm["name"])) == platform {
-					connected := cm["connected"] == true
-					status := "disconnected"
-					if connected {
-						status = "healthy"
-					}
-					fmt.Printf("%s: %s\n", platform, status)
-					if lastErr, ok := cm["last_error"].(string); ok && lastErr != "" {
-						fmt.Printf("  last error: %s\n", lastErr)
+			for _, channel := range channels {
+				if strings.ToLower(channel.Name) == platform || strings.ToLower(channel.Platform) == platform {
+					fmt.Printf("%s: %s\n", platform, channel.Status)
+					if channel.LastError != "" {
+						fmt.Printf("  last error: %s\n", channel.LastError)
 					}
 					return nil
 				}
@@ -207,15 +186,8 @@ var channelsHealthCmd = &cobra.Command{
 			return nil
 		}
 		fmt.Println("Channel Health:")
-		for _, c := range channels {
-			cm, _ := c.(map[string]any)
-			name := fmt.Sprint(cm["name"])
-			connected := cm["connected"] == true
-			status := "❌ disconnected"
-			if connected {
-				status = "✅ healthy"
-			}
-			fmt.Printf("  %-12s %s\n", name, status)
+		for _, channel := range channels {
+			fmt.Printf("  %-12s %s\n", channel.Name, channel.Status)
 		}
 		return nil
 	},
@@ -252,4 +224,63 @@ func init() {
 	channelsCmd.AddCommand(channelsListCmd, channelsTestCmd, channelsDeadLetterCmd, channelsReplayCmd, channelsGuideCmd)
 	channelsCmd.AddCommand(channelsHealthCmd, channelsConnectCmd, channelsDisconnectCmd)
 	channelsCmd.Aliases = []string{"integrations"} // Rust parity: `integrations` is an alias for `channels`
+}
+
+func readLocalChannels() ([]channelstate.Channel, error) {
+	cfg, err := cmdutil.LoadConfig()
+	if err != nil {
+		return nil, err
+	}
+	return channelstate.Channels(&cfg), nil
+}
+
+func readLocalDeadLetters(ctx context.Context, limit int) (channelstate.DeadLetterSummary, error) {
+	store, closeStore, err := openChannelsStore()
+	if err != nil {
+		return channelstate.DeadLetterSummary{}, err
+	}
+	defer closeStore()
+	return channelstate.ReadDeadLetters(ctx, store, limit)
+}
+
+func openChannelsStore() (*db.Store, func(), error) {
+	cfg, err := cmdutil.LoadConfig()
+	if err != nil {
+		return nil, func() {}, err
+	}
+	dbPath := strings.TrimSpace(cfg.Database.Path)
+	if dbPath == "" {
+		return nil, func() {}, nil
+	}
+	if _, err := os.Stat(dbPath); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, func() {}, nil
+		}
+		return nil, func() {}, fmt.Errorf("read channels database: %w", err)
+	}
+	restoreLogLevel := suppressChannelsInfoLogs()
+	store, err := db.Open(dbPath)
+	restoreLogLevel()
+	if err != nil {
+		return nil, func() {}, fmt.Errorf("open channels database: %w", err)
+	}
+	return store, func() { _ = store.Close() }, nil
+}
+
+func suppressChannelsInfoLogs() func() {
+	previous := zerolog.GlobalLevel()
+	if previous <= zerolog.InfoLevel {
+		zerolog.SetGlobalLevel(zerolog.WarnLevel)
+		return func() { zerolog.SetGlobalLevel(previous) }
+	}
+	return func() {}
+}
+
+func commandContext(cmd *cobra.Command) context.Context {
+	if cmd != nil {
+		if ctx := cmd.Context(); ctx != nil {
+			return ctx
+		}
+	}
+	return context.Background()
 }

@@ -85,6 +85,25 @@ func TestParseToolCallsFromText_ShorthandName(t *testing.T) {
 	}
 }
 
+func TestParseToolCallsFromText_DSMLInvoke(t *testing.T) {
+	content := `<｜｜DSML｜｜tool_calls>
+<｜｜DSML｜｜invoke name="read_file">
+<｜｜DSML｜｜parameter name="path" string="true">Vault/Jonathan Machen - Public Footprint.md</｜｜DSML｜｜parameter>
+</｜｜DSML｜｜invoke>
+</｜｜DSML｜｜tool_calls>`
+
+	calls := ParseToolCallsFromText(content)
+	if len(calls) != 1 {
+		t.Fatalf("got %d calls, want 1", len(calls))
+	}
+	if calls[0].Function.Name != "read_file" {
+		t.Fatalf("name = %q, want read_file", calls[0].Function.Name)
+	}
+	if !strings.Contains(calls[0].Function.Arguments, "Vault/Jonathan Machen - Public Footprint.md") {
+		t.Fatalf("arguments = %q, want DSML parameter value", calls[0].Function.Arguments)
+	}
+}
+
 func TestStripToolCallsFromText_RemovesEmbeddedJSON(t *testing.T) {
 	content := `I'll count the files.
 {"tool_call": {"name": "bash", "params": {"command": "find . -type f | wc -l"}}}
@@ -95,6 +114,24 @@ Then I'll answer with just the number.`
 		t.Fatalf("stripped content still contains tool call JSON: %q", stripped)
 	}
 	if stripped != "I'll count the files.\nThen I'll answer with just the number." {
+		t.Fatalf("unexpected stripped content: %q", stripped)
+	}
+}
+
+func TestStripToolCallsFromText_RemovesDSMLInvoke(t *testing.T) {
+	content := `I'll inspect that file.
+<｜｜DSML｜｜tool_calls>
+<｜｜DSML｜｜invoke name="read_file">
+<｜｜DSML｜｜parameter name="path" string="true">Vault/Jonathan Machen - Public Footprint.md</｜｜DSML｜｜parameter>
+</｜｜DSML｜｜invoke>
+</｜｜DSML｜｜tool_calls>
+Then I will report what I found.`
+
+	stripped := StripToolCallsFromText(content)
+	if strings.Contains(stripped, "DSML") || strings.Contains(stripped, "invoke name") {
+		t.Fatalf("stripped content still contains DSML: %q", stripped)
+	}
+	if stripped != "I'll inspect that file.\nThen I will report what I found." {
 		t.Fatalf("unexpected stripped content: %q", stripped)
 	}
 }

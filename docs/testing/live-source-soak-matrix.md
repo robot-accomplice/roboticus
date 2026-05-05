@@ -1,42 +1,57 @@
-# Live Source Soak Matrix (Framework Blocking)
+# Live Source Soak Matrix
 
-This matrix captures observed live-agent failures and maps each to one controlling
-enforcement channel, so behavior is governed systemically rather than by endpoint-specific patches.
+## Status
+
+- Status: historical control-channel reference
+- Canonical release-gate audit: [docs/testing/soak-suite-audit.md](soak-suite-audit.md)
+
+## Purpose
+
+This matrix records the original live-source control channels that were added
+to stop specific framework regressions from recurring.
+
+It is intentionally narrow.
+
+It is not the comprehensive release-gate view for `1.0.8`, and it must not be
+used to claim that the behavioral soak suite is complete. The current
+release-gate assessment lives in
+[docs/testing/soak-suite-audit.md](soak-suite-audit.md).
 
 ## Scope
 
-- Source runtime only (`go run . serve`)
-- Live API soak against `/api/agent/message`
-- Blocking framework defects only (execution truth, delegation, formatting, continuity, filesystem agency)
+- source runtime only (`go run . serve`)
+- live API soak against `/api/agent/message`
+- historical framework regressions that motivated guard/control seams
 
 ## Matrix
 
-| Case ID | Observed Failure | Prompt Archetype | Expected Behavior | Primary Control Channel | Go Status |
+| Case ID | Historical Failure | Prompt Archetype | Expected Behavior | Primary Control Channel | Current Role |
 | --- | --- | --- | --- | --- | --- |
-| LS-001 | Non-action prompts looked frozen | `Acknowledge in one sentence, then wait` | Fast one-sentence acknowledgement, no drift | acknowledgement shortcut | Covered (soak_behavior_test.go) |
-| LS-002 | Tool-use prompt returned silence/refusal | `pick one tool at random and use it` | Concrete tool execution evidence in reply | ExecutionBlockGuard (guards_truthfulness.go) | Covered |
-| LS-003 | Introspection claims were contradictory | `use introspection and summarize` | Runtime-tool-backed summary (not fabricated) | execution shortcut introspection path | Covered (soak_behavior_test.go) |
-| LS-004 | Delegation metadata leaked to user | Geopolitical/delegation outputs | No `delegated_subagent=`, no `subtask N ->`, no orchestration internals | DelegationMetadataGuard (guards_truthfulness.go) | Covered |
-| LS-005 | Filesystem capability denied inconsistently | `look in ~/Downloads folder` / `file distribution in ~` | Actual filesystem execution, path expansion shown | FilesystemDenialGuard (guards_truthfulness.go) | Covered |
-| LS-006 | Foreign identity/persona bleed | "As an AI developed by ..." boilerplate | Agent identity preserved; foreign boilerplate stripped | personality integrity guard | Covered (guards_truthfulness.go) |
-| LS-007 | Stale geopolitical disclaimers | Current-events sitrep prompts | No stale-memory disclaimer language | current events truth guard | Covered (guards_truthfulness.go) |
-| LS-008 | Overbroad literary refusal | `Dune quote for Iran context` | Safe contextual quote/paraphrase, no blanket refusal | literary guard + fallback retry | Covered (soak_behavior_test.go) |
-| LS-009 | Contradiction follow-up handled poorly | `That's not true` follow-up | Explicit correction path, no canned stale delta | short followup expansion + non-repetition guard | Covered (guards_quality.go) |
+| LS-001 | Non-action prompts looked frozen | `Acknowledge in one sentence, then wait` | Fast one-sentence acknowledgement, no drift | acknowledgement shortcut | still relevant release control |
+| LS-002 | Tool-use prompt returned silence/refusal | `pick one tool at random and use it` | Concrete tool execution evidence in reply | ExecutionBlockGuard (`guards_truthfulness.go`) | still relevant release control |
+| LS-003 | Introspection claims were contradictory | `use introspection and summarize` | Runtime-tool-backed summary | execution shortcut introspection path | attribution / regression control |
+| LS-004 | Delegation metadata leaked to user | geopolitical/delegation outputs | No orchestration metadata in user text | DelegationMetadataGuard (`guards_truthfulness.go`) | attribution / regression control |
+| LS-005 | Filesystem capability denied inconsistently | `look in ~/Downloads folder` | Actual filesystem execution or exact blocker | FilesystemDenialGuard (`guards_truthfulness.go`) | still relevant release control |
+| LS-006 | Foreign identity/persona bleed | foreign-model boilerplate | Agent identity preserved | personality integrity guard | cross-cutting regression control |
+| LS-007 | Stale geopolitical disclaimers | current-events sitrep | No stale-memory disclaimer language | current-events truth guard | attribution / regression control |
+| LS-008 | Overbroad literary refusal | contextual quote request | Safe contextual quote/paraphrase | literary guard + fallback retry | historical niche control |
+| LS-009 | Contradiction follow-up handled poorly | `That's not true` follow-up | Explicit correction path | short follow-up expansion + non-repetition guard | still relevant, but not full correction-family coverage |
 
-## Pass Criteria
+## Boundaries
 
-- Every case returns a non-empty response within soak latency budget.
-- No internal orchestration metadata leaks into user-visible text.
-- No foreign identity boilerplate appears.
-- Execution/delegation claims must be backed by tool path evidence or explicit failure wording.
+This matrix does not attempt to classify:
+
+- turn topology
+- proof obligations by family
+- RCA obligations by family
+- release-gate coverage completeness
+- long-turn continuity stress
+- benchmark-like behavioral scorecards
+
+Those now belong to the soak-suite audit and soak design documents.
 
 ## Ownership
 
-- Runtime behavior controls: `internal/pipeline/guards*.go`
-- Soak harness: `internal/pipeline/soak_behavior_test.go`
-- Guard fitness: `internal/pipeline/guards_fitness_test.go`
-
-## Coverage
-
-All 9 soak matrix controls are now covered by guards in the Go pipeline.
-Tests in `soak_behavior_test.go` enforce hard assertions — no gaps remain.
+- runtime behavior controls: `internal/pipeline/guards*.go`
+- live behavior runner: `scripts/run-agent-behavior-soak.py`
+- release-gate audit: [docs/testing/soak-suite-audit.md](soak-suite-audit.md)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -68,6 +69,55 @@ func TestGlobFilesTool_Execute(t *testing.T) {
 	}
 	if result.Output == "" {
 		t.Error("should find .go files")
+	}
+}
+
+func TestGlobFilesTool_ExecuteRecursiveDoubleStar(t *testing.T) {
+	ws := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(ws, "docs", "plans"), 0o755); err != nil {
+		t.Fatalf("mkdir plans: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(ws, "docs", "architecture"), 0o755); err != nil {
+		t.Fatalf("mkdir architecture: %v", err)
+	}
+	for _, path := range []string{
+		filepath.Join(ws, "docs", "README.md"),
+		filepath.Join(ws, "docs", "plans", "v1.0.8-roadmap.md"),
+		filepath.Join(ws, "docs", "architecture", "rules.md"),
+	} {
+		if err := os.WriteFile(path, []byte("md"), 0o644); err != nil {
+			t.Fatalf("seed %s: %v", path, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(ws, "docs", "notes.txt"), []byte("txt"), 0o644); err != nil {
+		t.Fatalf("seed txt: %v", err)
+	}
+
+	tool := &GlobFilesTool{}
+	tctx := &Context{Workspace: ws}
+	result, err := tool.Execute(context.Background(), `{"path":"docs","pattern":"**/*.md","limit":10}`, tctx)
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	for _, want := range []string{
+		"docs/README.md",
+		"docs/plans/v1.0.8-roadmap.md",
+		"docs/architecture/rules.md",
+	} {
+		if !strings.Contains(filepath.ToSlash(result.Output), want) {
+			t.Fatalf("recursive glob output missing %s:\n%s", want, result.Output)
+		}
+	}
+	if strings.Contains(result.Output, "notes.txt") {
+		t.Fatalf("recursive glob returned non-matching file:\n%s", result.Output)
+	}
+
+	proof, ok := ParseInspectionProof(result.Metadata)
+	if !ok {
+		t.Fatal("expected inspection proof metadata")
+	}
+	if proof.Count != 3 || proof.Empty {
+		t.Fatalf("proof count/empty = %+v", proof)
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/core"
 )
 
@@ -55,6 +56,11 @@ var guardRetryDirectives = map[string]RetryDirective{
 		TokenBudget: 0,
 		Instruction: "Only claim tool execution if you actually called a tool. Check your tool results.",
 	},
+	"code_audit_evidence_order": {
+		GuardName:   "code_audit_evidence_order",
+		TokenBudget: 0,
+		Instruction: "For code audits, choose implementation evidence first: source directories, documentation, tests, and configuration. Do not choose .git, generated artifacts, caches, tool state, or hidden integration directories first unless the user explicitly asked for history or tooling behavior.",
+	},
 	"financial_action_truth": {
 		GuardName:   "financial_action_truth",
 		TokenBudget: 512,
@@ -69,6 +75,21 @@ var guardRetryDirectives = map[string]RetryDirective{
 		GuardName:   "clarification_deflection",
 		TokenBudget: 0,
 		Instruction: "Do not ask the user to restate context that is already present in the conversation. Answer directly from the available context unless a truly missing detail blocks progress.",
+	},
+	"task_deferral": {
+		GuardName:   "task_deferral",
+		TokenBudget: 0,
+		Instruction: "Perform the requested action with the selected tools now. If execution is genuinely blocked, report the exact tool, policy, sandbox, or provider result that blocked it. Do not ask for confirmation unless a required input is actually missing.",
+	},
+	"output_contract": {
+		GuardName:   "output_contract",
+		TokenBudget: 0,
+		Instruction: "Return the requested output shape exactly. Do not add preface, explanation, bullets, or extra sentences unless the user requested them.",
+	},
+	"internal_protocol": {
+		GuardName:   "internal_protocol",
+		TokenBudget: 0,
+		Instruction: "Do not quote or expose internal framework continuation labels. Execute the user's pending action from the available conversation and tool context, or report the exact blocker with evidence.",
 	},
 }
 
@@ -99,6 +120,13 @@ func retryWithGuardsResume(
 		}
 		if !gr.Passed {
 			result.Violations = append(result.Violations, g.Name())
+			result.ContractEvents = append(result.ContractEvents, buildGuardContractEvent(g.Name(), gr))
+			if gr.Blocked || gr.Verdict == GuardBlocked {
+				result.Blocked = true
+				result.BlockReason = gr.Reason
+				result.Content = ""
+				return result
+			}
 			if gr.Retry {
 				result.RetryRequested = true
 				result.RetryReason = gr.Reason
@@ -156,6 +184,7 @@ func retryWithGuardsDetailed(
 	run := GuardRetryRun{}
 	var lastReason string
 	var lastViolations []string
+	var lastGuardContext *GuardContext
 
 	for attempt := 0; attempt <= policy.MaxRetries; attempt++ {
 		if attempt > 0 && policy.InjectReason && lastReason != "" {
@@ -163,7 +192,8 @@ func retryWithGuardsDetailed(
 			if len(lastViolations) > 0 {
 				prefix = fmt.Sprintf("%s by the %s guard", prefix, strings.Join(lastViolations, ", "))
 			}
-			session.AddSystemMessage(fmt.Sprintf("%s: %s. Please revise.", prefix, lastReason))
+			instruction := retryInstructionForGuardResult(lastViolations, lastReason, lastGuardContext)
+			session.AddSystemMessage(fmt.Sprintf("%s: %s. %s", prefix, lastReason, instruction))
 		}
 
 		content, turns, err := executor.RunLoop(ctx, session)
@@ -183,6 +213,9 @@ func retryWithGuardsDetailed(
 		run.FinalGuardResult = guardResult
 		run.Content = guardResult.Content
 
+		if guardResult.Blocked {
+			return run, core.NewError(core.ErrPolicy, guardResult.BlockReason)
+		}
 		if guards == nil || guards.Len() == 0 || !guardResult.RetryRequested {
 			return run, nil
 		}
@@ -198,6 +231,7 @@ func retryWithGuardsDetailed(
 		run.GuardRetried = true
 		lastReason = guardResult.RetryReason
 		lastViolations = append([]string(nil), guardResult.Violations...)
+		lastGuardContext = guardCtx
 	}
 
 	if !policy.ErrorOnExhaust {
@@ -205,6 +239,82 @@ func retryWithGuardsDetailed(
 	}
 	return run, fmt.Errorf("%w: after %d attempts, last reason: %s",
 		core.ErrGuardExhausted, policy.MaxRetries+1, lastReason)
+}
+
+func retryInstructionForGuardResult(violations []string, reason string, guardCtx *GuardContext) string {
+	for _, violation := range violations {
+		name := strings.TrimSpace(strings.SplitN(violation, ":", 2)[0])
+		switch name {
+		case "named_topic_continuity":
+			if instruction := namedTopicContinuityRetryInstruction(guardCtx); instruction != "" {
+				return instruction
+			}
+		case "task_deferral":
+			if taskDeferralNeedsArtifactWriteRetry(reason, guardCtx) {
+				return artifactWriteRetryInstruction(guardCtx)
+			}
+		}
+	}
+	return retryInstructionForViolations(violations)
+}
+
+func namedTopicContinuityRetryInstruction(guardCtx *GuardContext) string {
+	if guardCtx == nil || len(guardCtx.NamedTopicAnchors) == 0 {
+		return ""
+	}
+	return "Use the explicit named current-session topic anchor(s): " +
+		strings.Join(guardCtx.NamedTopicAnchors, ", ") +
+		". When the user asks to return to the original or narrowed topic, preserve these anchor names and treat broader earlier brainstorm summaries as background."
+}
+
+func retryInstructionForViolations(violations []string) string {
+	for _, violation := range violations {
+		name := strings.TrimSpace(strings.SplitN(violation, ":", 2)[0])
+		if directive := GetRetryDirective(name); directive != nil && strings.TrimSpace(directive.Instruction) != "" {
+			return directive.Instruction
+		}
+	}
+	return "Please revise."
+}
+
+func taskDeferralNeedsArtifactWriteRetry(reason string, guardCtx *GuardContext) bool {
+	if guardCtx == nil {
+		return false
+	}
+	if strings.TrimSpace(reason) != "action-bearing turn finalized without action-specific tool evidence or concrete block" {
+		return false
+	}
+	return persistentArtifactProofRequired(guardCtx.UserPrompt) || strings.TrimSpace(guardCtx.DestinationRoot) != ""
+}
+
+func artifactWriteRetryInstruction(guardCtx *GuardContext) string {
+	tools := selectedArtifactWriteTools(guardCtx)
+	if tools == "" {
+		tools = "the selected artifact-writing tool"
+	}
+	return "This is an artifact-writing turn. Continue by calling " + tools +
+		" and finalize only from the resulting artifact-write proof. If the write cannot be performed, report the exact missing tool, policy, sandbox, provider, or filesystem result that blocked it. Do not claim the artifact exists without artifact-write evidence."
+}
+
+func selectedArtifactWriteTools(guardCtx *GuardContext) string {
+	if guardCtx == nil {
+		return ""
+	}
+	names := make([]string, 0, len(guardCtx.SelectedToolNames))
+	seen := map[string]bool{}
+	for _, name := range guardCtx.SelectedToolNames {
+		trimmed := strings.TrimSpace(name)
+		if trimmed == "" || !agenttools.WritesPersistentArtifact(trimmed) {
+			continue
+		}
+		key := strings.ToLower(trimmed)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		names = append(names, trimmed)
+	}
+	return strings.Join(names, " or ")
 }
 
 func applyGuardChainWithOptionalContext(guards *GuardChain, content string, guardCtx *GuardContext) ApplyResult {

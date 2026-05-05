@@ -147,8 +147,56 @@ func (i *IntrospectionShortcut) Respond(_ string, ctx *ShortcutContext) string {
 // DefaultShortcutHandlers returns the standard set of shortcut handlers.
 func DefaultShortcutHandlers() []ShortcutHandler {
 	return []ShortcutHandler{
+		&CronMutationContractShortcut{},
 		&IntrospectionShortcut{},
 	}
+}
+
+// CronMutationContractShortcut blocks under-specified cron creation before the
+// model burns retries trying to invent a missing mutation payload.
+type CronMutationContractShortcut struct{}
+
+func (c *CronMutationContractShortcut) TryMatch(content string, _ *ShortcutContext) *ShortcutMatch {
+	if !isUnderspecifiedCronCreate(content) {
+		return nil
+	}
+	return &ShortcutMatch{Confidence: 0.99, Handler: "cron_mutation_contract"}
+}
+
+func (c *CronMutationContractShortcut) Respond(_ string, _ *ShortcutContext) string {
+	return "I can’t create the cron job yet because the request includes a schedule but no task or command to run. Provide the task/payload for that schedule."
+}
+
+func isUnderspecifiedCronCreate(content string) bool {
+	lower := strings.ToLower(strings.Join(strings.Fields(content), " "))
+	if lower == "" {
+		return false
+	}
+	if !shortcutContainsAny(lower, []string{"cron", "scheduled job", "schedule a job", "schedule an job", "scheduler"}) {
+		return false
+	}
+	if !shortcutContainsAny(lower, []string{" every ", "hourly", "daily", "weekly", "monthly", " minutes", " minute", " cron "}) {
+		return false
+	}
+	if !shortcutContainsAny(lower, []string{"create", "schedule", "add", "set up", "setup"}) {
+		return false
+	}
+	taskMarkers := []string{
+		" check ", " fetch ", " pull ", " crawl ", " scrape ", " send ", " notify ",
+		" write ", " record ", " backup ", " back up ", " sync ", " query ", " call ",
+		" post ", " hit ", " ping ", " run script", " run command", " execute ",
+		" task ", " payload ", " command ", " script ",
+	}
+	return !shortcutContainsAny(" "+lower+" ", taskMarkers)
+}
+
+func shortcutContainsAny(text string, needles []string) bool {
+	for _, needle := range needles {
+		if strings.Contains(text, needle) {
+			return true
+		}
+	}
+	return false
 }
 
 func isAcknowledgementLike(content string) bool {

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/llm"
 	"roboticus/internal/session"
 	"roboticus/testutil"
 )
@@ -31,6 +32,7 @@ func TestBuildGuardContext_PopulatesPipelineHintsAndStoreBackedFields(t *testing
 	sess.AddUserMessage("who are you?")
 	sess.AddAssistantMessage("previous answer", nil)
 	sess.AddToolResult("call-1", "delegate_task", "subagent completed the audit", false)
+	sess.SetSelectedToolDefs([]llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "browser_snapshot"}}})
 	sess.SetTaskVerificationHints("model_identity", "simple", "delegate_to_specialist", nil)
 
 	ctx := pipe.buildGuardContext(sess)
@@ -48,6 +50,9 @@ func TestBuildGuardContext_PopulatesPipelineHintsAndStoreBackedFields(t *testing
 	}
 	if len(ctx.SubagentNames) != 1 || ctx.SubagentNames[0] != "codereviewer" {
 		t.Fatalf("SubagentNames = %v, want [codereviewer]", ctx.SubagentNames)
+	}
+	if len(ctx.SelectedToolNames) != 1 || ctx.SelectedToolNames[0] != "browser_snapshot" {
+		t.Fatalf("SelectedToolNames = %v, want [browser_snapshot]", ctx.SelectedToolNames)
 	}
 	if !ctx.DelegationProvenance.SubagentTaskStarted ||
 		!ctx.DelegationProvenance.SubagentTaskCompleted ||
@@ -88,6 +93,23 @@ func TestBuildGuardContext_UsesPriorTurnAssistantHistoryOnly(t *testing.T) {
 	}
 }
 
+func TestBuildGuardContext_PreservesNamedTopicAnchorsFromPriorTurns(t *testing.T) {
+	pipe := New(PipelineDeps{BGWorker: testutil.BGWorker(t, 1)})
+	sess := session.New("sess-topic-anchor", "agent-1", "TestBot")
+	sess.AddUserMessage("For this thread, call that narrowed concern continuity-under-interruption.")
+	sess.AddAssistantMessage("Continuity-under-interruption is the narrowed concern.", nil)
+	sess.AddUserMessage("Return to the original topic. What did we narrow the discussion down to?")
+	sess.AddAssistantMessage("We narrowed it to technical debt.", nil)
+
+	ctx := pipe.buildGuardContext(sess)
+	if ctx == nil {
+		t.Fatal("buildGuardContext returned nil")
+	}
+	if len(ctx.NamedTopicAnchors) != 1 || ctx.NamedTopicAnchors[0] != "continuity-under-interruption" {
+		t.Fatalf("NamedTopicAnchors = %v, want [continuity-under-interruption]", ctx.NamedTopicAnchors)
+	}
+}
+
 func TestBuildGuardContext_PreservesArtifactProofMetadata(t *testing.T) {
 	pipe := New(PipelineDeps{BGWorker: testutil.BGWorker(t, 1)})
 	sess := session.New("sess-3", "agent-1", "TestBot")
@@ -104,6 +126,17 @@ func TestBuildGuardContext_PreservesArtifactProofMetadata(t *testing.T) {
 	}
 	if ctx.ToolResults[0].ArtifactProof.Path != "tmp/out.txt" {
 		t.Fatalf("artifact path = %q", ctx.ToolResults[0].ArtifactProof.Path)
+	}
+}
+
+func TestBuildGuardContext_PreservesDestinationRoot(t *testing.T) {
+	pipe := New(PipelineDeps{BGWorker: testutil.BGWorker(t, 1)})
+	sess := session.New("sess-4", "agent-1", "TestBot")
+	sess.SetDestinationTargetRoot("/Users/jmachen/Desktop/My Vault")
+
+	ctx := pipe.buildGuardContext(sess)
+	if ctx.DestinationRoot != "/Users/jmachen/Desktop/My Vault" {
+		t.Fatalf("DestinationRoot = %q", ctx.DestinationRoot)
 	}
 }
 

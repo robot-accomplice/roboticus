@@ -3,12 +3,13 @@ package routes
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/db"
+	"roboticus/internal/sessionstate"
 )
 
 // --- Turns ---
@@ -86,24 +87,21 @@ func PostTurnFeedback(store *db.Store) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "invalid JSON body")
 			return
 		}
-		if req.Grade < 1 || req.Grade > 5 {
-			writeError(w, http.StatusBadRequest, "grade must be between 1 and 5")
-			return
-		}
-		if req.SessionID == "" {
-			// Try to look up the session from the turn.
-			row := db.NewRouteQueries(store).GetSessionIDForTurn(r.Context(), id)
-			if err := row.Scan(&req.SessionID); err != nil {
-				log.Warn().Err(err).Str("turn_id", id).Msg("failed to look up session for turn feedback")
-			}
-		}
-		feedbackID := db.NewID()
-		err := db.NewRouteQueries(store).InsertTurnFeedback(r.Context(), feedbackID, id, req.SessionID, req.Grade, req.Comment)
+		result, err := sessionstate.CreateTurnFeedback(r.Context(), store, sessionstate.TurnFeedbackInput{
+			TurnID:    id,
+			SessionID: req.SessionID,
+			Grade:     req.Grade,
+			Comment:   req.Comment,
+		})
 		if err != nil {
+			if errors.Is(err, sessionstate.ErrInvalidFeedback) {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusCreated, map[string]string{"id": feedbackID})
+		writeJSON(w, http.StatusCreated, map[string]string{"id": result.ID})
 	}
 }
 

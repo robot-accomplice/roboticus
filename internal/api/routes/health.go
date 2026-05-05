@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
+	buildversion "roboticus/internal/version"
 )
 
 // Health returns the health check endpoint handler.
@@ -22,10 +24,13 @@ func Health(store *db.Store, llmSvc *llm.Service, cfg ...*core.Config) http.Hand
 		if llmSvc != nil {
 			for _, p := range llmSvc.Status() {
 				providers = append(providers, map[string]any{
-					"name":     p.Name,
-					"state":    p.State,
-					"format":   p.Format,
-					"is_local": p.IsLocal,
+					"name":         p.Name,
+					"state":        p.State,
+					"health_state": p.HealthState,
+					"evidence":     p.Evidence,
+					"reason":       p.Reason,
+					"format":       p.Format,
+					"is_local":     p.IsLocal,
 				})
 			}
 		}
@@ -50,7 +55,7 @@ func Health(store *db.Store, llmSvc *llm.Service, cfg ...*core.Config) http.Hand
 			"status":         "ok",
 			"uptime":         time.Since(processStartTime).String(),
 			"uptime_seconds": time.Since(processStartTime).Seconds(),
-			"version":        "0.1.0",
+			"version":        buildversion.Version,
 			"agent":          agentName,
 			"go":             runtime.Version(),
 			"providers":      providers,
@@ -68,7 +73,7 @@ func AgentCard() http.HandlerFunc {
 			"name":        "roboticus",
 			"description": "Autonomous AI agent runtime",
 			"url":         "https://github.com/roboticus",
-			"version":     "0.1.0",
+			"version":     buildversion.Version,
 			"capabilities": []string{
 				"chat",
 				"tool-use",
@@ -135,10 +140,12 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// writeError writes an RFC 9457 Problem Details response for client errors (4xx)
-// and a masked generic response for server errors (5xx).
+// writeError writes an RFC 9457 Problem Details response. Unexpected server
+// faults are masked, but controlled operational unavailability remains
+// actionable so local dashboards and CLI callers can distinguish a tripped
+// provider breaker from a daemon crash.
 func writeError(w http.ResponseWriter, status int, msg string) {
-	if status >= 500 {
+	if status >= 500 && status != http.StatusServiceUnavailable && status != http.StatusBadGateway {
 		log.Warn().Str("error", msg).Int("status", status).Msg("internal server error")
 		w.Header().Set("Content-Type", "application/problem+json")
 		w.WriteHeader(status)
@@ -156,6 +163,20 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 		"type":   "about:blank",
 		"title":  http.StatusText(status),
 		"status": status,
-		"detail": msg,
+		"detail": controlledErrorDetail(status, msg),
 	})
+}
+
+func controlledErrorDetail(status int, msg string) string {
+	if status != http.StatusBadGateway {
+		return msg
+	}
+	lower := strings.ToLower(msg)
+	if strings.Contains(lower, "invalid_request") ||
+		strings.Contains(lower, "invalid request") ||
+		strings.Contains(lower, "returned 400") ||
+		strings.Contains(lower, "returned 422") {
+		return "provider request rejected as invalid_request; see logs for provider response"
+	}
+	return msg
 }

@@ -102,3 +102,147 @@ func TestExerciseScorecard_PartialIntentRunPreservesOtherIntentEvidence(t *testi
 		t.Fatalf("delegation quality = %.2f, want fresh 0.80", qualities["DELEGATION"])
 	}
 }
+
+func TestExerciseScorecard_ExcludesValidityOnlyFailures(t *testing.T) {
+	store := testTempStore(t)
+	ctx := context.Background()
+
+	for _, runID := range []string{"run-valid", "run-invalid"} {
+		if err := InsertBaselineRun(ctx, store, BaselineRunRow{
+			RunID:      runID,
+			Initiator:  "test",
+			Status:     "completed",
+			ModelCount: 1,
+			Models:     []string{"model-a"},
+			Iterations: 1,
+		}); err != nil {
+			t.Fatalf("InsertBaselineRun %s: %v", runID, err)
+		}
+	}
+
+	rows := []ExerciseResultRow{
+		{ID: "row-valid", RunID: "run-valid", Model: "model-a", IntentClass: "TOOL_USE", Complexity: "trivial", Prompt: "p", Content: "4", Quality: 0.9, LatencyMs: 100, Passed: true, ResultClass: "clean_pass"},
+		{ID: "row-invalid", RunID: "run-invalid", Model: "model-a", IntentClass: "TOOL_USE", Complexity: "trivial", Prompt: "p", Quality: 0, LatencyMs: 200, Passed: false, ResultClass: "transport_error", ErrorMsg: "API error: internal error"},
+		{ID: "row-legacy-invalid", RunID: "run-invalid", Model: "model-a", IntentClass: "TOOL_USE", Complexity: "trivial", Prompt: "p", Quality: 0, LatencyMs: 250, Passed: false, ErrorMsg: "API error: internal error"},
+		{ID: "row-provider-server", RunID: "run-invalid", Model: "model-a", IntentClass: "TOOL_USE", Complexity: "trivial", Prompt: "p", Quality: 0, LatencyMs: 260, Passed: false, ResultClass: "provider_server_error", ErrorMsg: "API error: internal error"},
+		{ID: "row-invalid-request", RunID: "run-invalid", Model: "model-a", IntentClass: "TOOL_USE", Complexity: "trivial", Prompt: "p", Quality: 0, LatencyMs: 270, Passed: false, ResultClass: "invalid_request", ErrorMsg: "bad request"},
+		{ID: "row-runner-failure", RunID: "run-invalid", Model: "model-a", IntentClass: "TOOL_USE", Complexity: "trivial", Prompt: "p", Quality: 0, LatencyMs: 280, Passed: false, ResultClass: "runner_failure", ErrorMsg: "runner process exited"},
+		{ID: "row-empty", RunID: "run-invalid", Model: "model-a", IntentClass: "MEMORY_RECALL", Complexity: "trivial", Prompt: "p", Quality: 0, LatencyMs: 300, Passed: false, ResultClass: "empty_response"},
+	}
+	for _, row := range rows {
+		if err := InsertExerciseResult(ctx, store, row); err != nil {
+			t.Fatalf("InsertExerciseResult %s: %v", row.ID, err)
+		}
+	}
+
+	entries := ExerciseScorecard(ctx, store)
+	qualities := map[string]float64{}
+	counts := map[string]int{}
+	for _, entry := range entries {
+		qualities[entry.IntentClass] = entry.AvgQuality
+		counts[entry.IntentClass] = entry.Count
+	}
+	if qualities["TOOL_USE"] != 0.9 {
+		t.Fatalf("tool-use quality = %.2f, want previous valid 0.90 after latest transport-only run", qualities["TOOL_USE"])
+	}
+	if counts["TOOL_USE"] != 1 {
+		t.Fatalf("tool-use count = %d, want transport row excluded", counts["TOOL_USE"])
+	}
+	if _, ok := qualities["MEMORY_RECALL"]; !ok {
+		t.Fatalf("empty response should remain zero-quality efficacy evidence: %#v", entries)
+	}
+	if qualities["MEMORY_RECALL"] != 0 {
+		t.Fatalf("memory-recall quality = %.2f, want empty response zero", qualities["MEMORY_RECALL"])
+	}
+}
+
+func TestExerciseScorecard_ExcludesLegacyBlankZeroFailures(t *testing.T) {
+	store := testTempStore(t)
+	ctx := context.Background()
+
+	for _, runID := range []string{"run-current-transport", "run-legacy-blank", "run-explicit-empty"} {
+		if err := InsertBaselineRun(ctx, store, BaselineRunRow{
+			RunID:      runID,
+			Initiator:  "test",
+			Status:     "completed",
+			ModelCount: 1,
+			Models:     []string{"ollama/broken", "model-empty"},
+			Iterations: 1,
+		}); err != nil {
+			t.Fatalf("InsertBaselineRun %s: %v", runID, err)
+		}
+	}
+
+	rows := []ExerciseResultRow{
+		{ID: "row-current-transport", RunID: "run-current-transport", Model: "ollama/broken", IntentClass: "TOOL_USE", Complexity: "trivial", Prompt: "p", Quality: 0, LatencyMs: 120, Passed: false, ResultClass: "transport_error", ErrorMsg: "API error: internal error"},
+		{ID: "row-legacy-blank", RunID: "run-legacy-blank", Model: "ollama/broken", IntentClass: "TOOL_USE", Complexity: "trivial", Prompt: "p", Quality: 0, LatencyMs: 130, Passed: false},
+		{ID: "row-explicit-empty", RunID: "run-explicit-empty", Model: "model-empty", IntentClass: "TOOL_USE", Complexity: "trivial", Prompt: "p", Quality: 0, LatencyMs: 140, Passed: false, ResultClass: "empty_response"},
+	}
+	for _, row := range rows {
+		if err := InsertExerciseResult(ctx, store, row); err != nil {
+			t.Fatalf("InsertExerciseResult %s: %v", row.ID, err)
+		}
+	}
+
+	entries := ExerciseScorecard(ctx, store)
+	seen := map[string]ExerciseScorecardEntry{}
+	for _, entry := range entries {
+		seen[entry.Model+"|"+entry.IntentClass] = entry
+	}
+	if _, ok := seen["ollama/broken|TOOL_USE"]; ok {
+		t.Fatalf("legacy blank-zero failures should not be resurrected as model efficacy evidence: %#v", entries)
+	}
+	if entry, ok := seen["model-empty|TOOL_USE"]; !ok {
+		t.Fatalf("explicit empty_response should remain model efficacy evidence: %#v", entries)
+	} else if entry.AvgQuality != 0 || entry.Count != 1 {
+		t.Fatalf("explicit empty_response entry = %#v, want zero-quality count 1", entry)
+	}
+}
+
+func TestExerciseEvidenceCountByModel_IgnoresAllZeroPlaceholders(t *testing.T) {
+	store := testTempStore(t)
+	ctx := context.Background()
+
+	if err := InsertBaselineRun(ctx, store, BaselineRunRow{
+		RunID:      "run-placeholder",
+		Initiator:  "test",
+		Status:     "completed",
+		ModelCount: 2,
+		Models:     []string{"model-placeholder", "model-evidence"},
+		Iterations: 1,
+	}); err != nil {
+		t.Fatalf("InsertBaselineRun: %v", err)
+	}
+	rows := []ExerciseResultRow{
+		{
+			ID:          "row-placeholder",
+			RunID:       "run-placeholder",
+			Model:       "model-placeholder",
+			IntentClass: "TOOL_USE",
+			Complexity:  "trivial",
+			Prompt:      "p",
+		},
+		{
+			ID:          "row-classified-zero",
+			RunID:       "run-placeholder",
+			Model:       "model-evidence",
+			IntentClass: "MEMORY_RECALL",
+			Complexity:  "trivial",
+			Prompt:      "p",
+			ResultClass: "empty_response",
+		},
+	}
+	for _, row := range rows {
+		if err := InsertExerciseResult(ctx, store, row); err != nil {
+			t.Fatalf("InsertExerciseResult %s: %v", row.ID, err)
+		}
+	}
+
+	counts := ExerciseEvidenceCountByModel(ctx, store)
+	if counts["model-placeholder"] != 0 {
+		t.Fatalf("placeholder evidence count = %d, want 0", counts["model-placeholder"])
+	}
+	if counts["model-evidence"] != 1 {
+		t.Fatalf("classified zero-quality evidence count = %d, want 1", counts["model-evidence"])
+	}
+}

@@ -9,33 +9,36 @@ import (
 
 // Config is the top-level application configuration, loaded from TOML.
 type Config struct {
-	Agent      AgentConfig               `json:"agent" toml:"agent" mapstructure:"agent"`
-	Server     ServerConfig              `json:"server" toml:"server" mapstructure:"server"`
-	Database   DatabaseConfig            `json:"database" toml:"database" mapstructure:"database"`
-	Models     ModelsConfig              `json:"models" toml:"models" mapstructure:"models"`
-	Providers  map[string]ProviderConfig `json:"providers" toml:"providers" mapstructure:"providers"`
-	Memory     MemoryConfig              `json:"memory" toml:"memory" mapstructure:"memory"`
-	Cache      CacheConfig               `json:"cache" toml:"cache" mapstructure:"cache"`
-	Treasury   TreasuryConfig            `json:"treasury" toml:"treasury" mapstructure:"treasury"`
-	Channels   ChannelsConfig            `json:"channels" toml:"channels" mapstructure:"channels"`
-	Security   SecurityConfig            `json:"security" toml:"security" mapstructure:"security"`
-	Skills     SkillsConfig              `json:"skills" toml:"skills" mapstructure:"skills"`
-	Session    SessionConfig             `json:"session" toml:"session" mapstructure:"session"`
-	Wallet     WalletConfig              `json:"wallet" toml:"wallet" mapstructure:"wallet"`
-	Plugins    PluginsConfig             `json:"plugins" toml:"plugins" mapstructure:"plugins"`
-	Approvals  ApprovalsConfig           `json:"approvals" toml:"approvals" mapstructure:"approvals"`
-	Abuse      AbuseConfig               `json:"abuse" toml:"abuse" mapstructure:"abuse"`
-	RateLimit  RateLimitConfig           `json:"rate_limit" toml:"rate_limit" mapstructure:"rate_limit"`
-	MCP        MCPConfig                 `json:"mcp" toml:"mcp" mapstructure:"mcp"`
-	Matrix     MatrixChannelConfig       `json:"matrix" toml:"matrix" mapstructure:"matrix"`
-	Sandbox    SandboxCfg                `json:"sandbox" toml:"sandbox" mapstructure:"sandbox"`
-	Classifier ClassifierConfig          `json:"classifier" toml:"classifier" mapstructure:"classifier"`
-	Planner    PlannerConfig             `json:"planner" toml:"planner" mapstructure:"planner"`
-	Themes     ThemesConfig              `json:"themes" toml:"themes" mapstructure:"themes"`
-	DKIM       DKIMConfig                `json:"dkim" toml:"dkim" mapstructure:"dkim"`
-	CORS       CORSConfig                `json:"cors" toml:"cors" mapstructure:"cors"`
-	Revenue    RevenueConfig             `json:"revenue" toml:"revenue" mapstructure:"revenue"`
-	Heartbeat  HeartbeatConfig           `json:"heartbeat" toml:"heartbeat" mapstructure:"heartbeat"`
+	Agent     AgentConfig               `json:"agent" toml:"agent" mapstructure:"agent"`
+	Server    ServerConfig              `json:"server" toml:"server" mapstructure:"server"`
+	Database  DatabaseConfig            `json:"database" toml:"database" mapstructure:"database"`
+	Models    ModelsConfig              `json:"models" toml:"models" mapstructure:"models"`
+	Providers map[string]ProviderConfig `json:"providers" toml:"providers" mapstructure:"providers"`
+	// ProvidersFile points at the refreshable provider metadata pack.
+	// Operator config wins over this pack; the pack wins over embedded defaults.
+	ProvidersFile string              `json:"providers_file,omitempty" toml:"providers_file" mapstructure:"providers_file"`
+	Memory        MemoryConfig        `json:"memory" toml:"memory" mapstructure:"memory"`
+	Cache         CacheConfig         `json:"cache" toml:"cache" mapstructure:"cache"`
+	Treasury      TreasuryConfig      `json:"treasury" toml:"treasury" mapstructure:"treasury"`
+	Channels      ChannelsConfig      `json:"channels" toml:"channels" mapstructure:"channels"`
+	Security      SecurityConfig      `json:"security" toml:"security" mapstructure:"security"`
+	Skills        SkillsConfig        `json:"skills" toml:"skills" mapstructure:"skills"`
+	Session       SessionConfig       `json:"session" toml:"session" mapstructure:"session"`
+	Wallet        WalletConfig        `json:"wallet" toml:"wallet" mapstructure:"wallet"`
+	Plugins       PluginsConfig       `json:"plugins" toml:"plugins" mapstructure:"plugins"`
+	Approvals     ApprovalsConfig     `json:"approvals" toml:"approvals" mapstructure:"approvals"`
+	Abuse         AbuseConfig         `json:"abuse" toml:"abuse" mapstructure:"abuse"`
+	RateLimit     RateLimitConfig     `json:"rate_limit" toml:"rate_limit" mapstructure:"rate_limit"`
+	MCP           MCPConfig           `json:"mcp" toml:"mcp" mapstructure:"mcp"`
+	Matrix        MatrixChannelConfig `json:"matrix" toml:"matrix" mapstructure:"matrix"`
+	Sandbox       SandboxCfg          `json:"sandbox" toml:"sandbox" mapstructure:"sandbox"`
+	Classifier    ClassifierConfig    `json:"classifier" toml:"classifier" mapstructure:"classifier"`
+	Planner       PlannerConfig       `json:"planner" toml:"planner" mapstructure:"planner"`
+	Themes        ThemesConfig        `json:"themes" toml:"themes" mapstructure:"themes"`
+	DKIM          DKIMConfig          `json:"dkim" toml:"dkim" mapstructure:"dkim"`
+	CORS          CORSConfig          `json:"cors" toml:"cors" mapstructure:"cors"`
+	Revenue       RevenueConfig       `json:"revenue" toml:"revenue" mapstructure:"revenue"`
+	Heartbeat     HeartbeatConfig     `json:"heartbeat" toml:"heartbeat" mapstructure:"heartbeat"`
 
 	// New roboticus-compatible sections.
 	CircuitBreaker           CircuitBreakerConfig `json:"circuit_breaker" toml:"circuit_breaker" mapstructure:"circuit_breaker"`
@@ -59,6 +62,7 @@ type Config struct {
 	Backups                  BackupsConfig        `json:"backups" toml:"backups" mapstructure:"backups"`
 	ContextBudget            ContextBudgetConfig  `json:"context_budget" toml:"context_budget" mapstructure:"context_budget"`
 	ToolSearch               ToolSearchConfig     `json:"tool_search" toml:"tool_search" mapstructure:"tool_search"`
+	WebTools                 WebToolsConfig       `json:"web_tools" toml:"web_tools" mapstructure:"web_tools"`
 	DisabledBundledProviders []string             `json:"disabled_bundled_providers" toml:"disabled_bundled_providers" mapstructure:"disabled_bundled_providers"`
 }
 
@@ -240,6 +244,7 @@ type RoutingConfig struct {
 	EstimatedOutputTokens  int                 `json:"estimated_output_tokens" toml:"estimated_output_tokens" mapstructure:"estimated_output_tokens"`
 	AccuracyFloor          float64             `json:"accuracy_floor" toml:"accuracy_floor" mapstructure:"accuracy_floor"`
 	AccuracyMinObs         int                 `json:"accuracy_min_obs" toml:"accuracy_min_obs" mapstructure:"accuracy_min_obs"`
+	LatencyBudgetFraction  float64             `json:"latency_budget_fraction" toml:"latency_budget_fraction" mapstructure:"latency_budget_fraction"`
 	CostWeight             *float64            `json:"cost_weight,omitempty" toml:"cost_weight" mapstructure:"cost_weight"`
 	CostAware              bool                `json:"cost_aware" toml:"cost_aware" mapstructure:"cost_aware"`
 	CanaryFraction         float64             `json:"canary_fraction" toml:"canary_fraction" mapstructure:"canary_fraction"`
@@ -285,6 +290,20 @@ type ProviderConfig struct {
 	OAuthRedirectURI    string            `json:"oauth_redirect_uri,omitempty" toml:"oauth_redirect_uri" mapstructure:"oauth_redirect_uri"`
 	APIKeyRef           string            `json:"api_key_ref,omitempty" toml:"api_key_ref" mapstructure:"api_key_ref"`
 	TimeoutSecs         int               `json:"timeout_seconds,omitempty" toml:"timeout_seconds" mapstructure:"timeout_seconds"`
+	Behavior            ProviderBehavior  `json:"behavior,omitempty" toml:"behavior" mapstructure:"behavior"`
+}
+
+// ProviderBehavior describes provider-specific deviations from a shared wire
+// format. It is configuration-owned so provider drift does not require
+// hardcoded model/provider conditionals.
+type ProviderBehavior struct {
+	RequireReasoningContentForToolCalls *bool `json:"require_reasoning_content_for_tool_calls,omitempty" toml:"require_reasoning_content_for_tool_calls" mapstructure:"require_reasoning_content_for_tool_calls"`
+}
+
+// RequiresReasoningContentForToolCalls reports whether provider replay must
+// include the provider reasoning side-channel on assistant tool-call messages.
+func (b ProviderBehavior) RequiresReasoningContentForToolCalls() bool {
+	return b.RequireReasoningContentForToolCalls != nil && *b.RequireReasoningContentForToolCalls
 }
 
 // SessionConfig holds session scoping and timeout settings.

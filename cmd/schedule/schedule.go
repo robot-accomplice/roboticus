@@ -1,10 +1,16 @@
 package schedule
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"os"
 	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/cronstate"
+	"roboticus/internal/db"
 	"strings"
 
+	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
 )
 
@@ -17,7 +23,7 @@ var cronListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List all cron jobs",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIGet("/api/cron/jobs")
+		data, err := readLocalCronJobs(commandContext(cmd))
 		if err != nil {
 			return err
 		}
@@ -75,13 +81,7 @@ var cronCreateCmd = &cobra.Command{
 	Short: "Create a cron job",
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIPost("/api/cron/jobs", map[string]any{
-			"name":          args[0],
-			"schedule_kind": "cron",
-			"schedule_expr": args[1],
-			"agent_id":      "default",
-			"payload_json":  "{}",
-		})
+		data, err := createLocalCronJob(commandContext(cmd), args[0], args[1])
 		if err != nil {
 			return err
 		}
@@ -95,7 +95,7 @@ var cronDeleteCmd = &cobra.Command{
 	Short: "Delete a cron job",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := cmdutil.APIDelete("/api/cron/jobs/" + args[0]); err != nil {
+		if err := deleteLocalCronJob(commandContext(cmd), args[0]); err != nil {
 			return err
 		}
 		fmt.Println("Cron job deleted.")
@@ -105,13 +105,12 @@ var cronDeleteCmd = &cobra.Command{
 
 // resolveJobID resolves a job argument to a UUID. If the argument contains
 // a dash it is assumed to be a UUID already; otherwise it is treated as a
-// job name and resolved via the API.
-func resolveJobID(arg string) (string, error) {
+// job name and resolved from the local scheduler projection.
+func resolveJobID(ctx context.Context, arg string) (string, error) {
 	if strings.Contains(arg, "-") {
 		return arg, nil
 	}
-	// Treat as a name — look up from the jobs list.
-	data, err := cmdutil.APIGet("/api/cron/jobs")
+	data, err := readLocalCronJobs(ctx)
 	if err != nil {
 		return "", fmt.Errorf("failed to list jobs for name resolution: %w", err)
 	}
@@ -132,7 +131,7 @@ var cronRunCmd = &cobra.Command{
 	Short: "Trigger a cron job immediately (accepts UUID or job name)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		id, err := resolveJobID(args[0])
+		id, err := resolveJobID(commandContext(cmd), args[0])
 		if err != nil {
 			return err
 		}
@@ -149,7 +148,7 @@ var cronHistoryCmd = &cobra.Command{
 	Use:   "history",
 	Short: "Show recent cron run history",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIGet("/api/cron/runs")
+		data, err := readLocalCronRuns(commandContext(cmd), 50)
 		if err != nil {
 			return err
 		}
@@ -184,13 +183,75 @@ var cronRecoverCmd = &cobra.Command{
 	},
 }
 
+var cronAuditDeliveryCmd = &cobra.Command{
+	Use:   "audit-delivery",
+	Short: "List cron jobs with invalid push-delivery targets",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		data, err := auditLocalCronDelivery(commandContext(cmd))
+		if err != nil {
+			return err
+		}
+		jobs, _ := data["jobs"].([]any)
+		if len(jobs) == 0 {
+			fmt.Println("No undeliverable push cron jobs.")
+			return nil
+		}
+		fmt.Printf("%-36s %-24s %-10s %-12s %-20s %s\n", "ID", "NAME", "MODE", "CHANNEL", "RECIPIENT", "ISSUE")
+		for _, row := range jobs {
+			job, _ := row.(map[string]any)
+			fmt.Printf("%-36v %-24v %-10v %-12v %-20v %v\n",
+				job["id"], job["name"], job["delivery_mode"], job["delivery_channel"], job["delivery_recipient"], job["issue"])
+		}
+		return nil
+	},
+}
+
+var cronRepairDeliveryChannel string
+var cronRepairDeliveryRecipient string
+var cronRepairDeliveryDisable bool
+
+var cronRepairDeliveryCmd = &cobra.Command{
+	Use:   "repair-delivery [id-or-name]",
+	Short: "Repair a cron job's delivery target",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		id, err := resolveJobID(commandContext(cmd), args[0])
+		if err != nil {
+			return err
+		}
+		mode := "push"
+		if cronRepairDeliveryDisable {
+			mode = "none"
+		}
+		data, err := repairLocalCronDelivery(commandContext(cmd), id, mode, cronRepairDeliveryChannel, cronRepairDeliveryRecipient)
+		if err != nil {
+			return err
+		}
+		cmdutil.PrintJSON(data)
+		return nil
+	},
+}
+
 var scheduleCmd = &cobra.Command{
 	Use:   "schedule",
 	Short: "Manage scheduled jobs (alias for cron)",
 }
 
 func init() {
-	cronCmd.AddCommand(cronListCmd, cronCreateCmd, cronDeleteCmd, cronRunCmd, cronHistoryCmd, cronRecoverCmd)
+	cronRepairDeliveryCmd.Flags().StringVar(&cronRepairDeliveryChannel, "channel", "", "Outbound delivery channel for push delivery")
+	cronRepairDeliveryCmd.Flags().StringVar(&cronRepairDeliveryRecipient, "recipient", "", "Outbound delivery recipient/chat/room target for push delivery")
+	cronRepairDeliveryCmd.Flags().BoolVar(&cronRepairDeliveryDisable, "disable-push", false, "Disable push delivery for the job instead of assigning a target")
+	cronCmd.AddCommand(cronListCmd, cronCreateCmd, cronDeleteCmd, cronRunCmd, cronHistoryCmd, cronRecoverCmd, cronAuditDeliveryCmd, cronRepairDeliveryCmd)
+
+	scheduleRepairDeliveryCmd := &cobra.Command{
+		Use:   "repair-delivery [id-or-name]",
+		Short: "Repair a scheduled job's delivery target",
+		Args:  cobra.ExactArgs(1),
+		RunE:  cronRepairDeliveryCmd.RunE,
+	}
+	scheduleRepairDeliveryCmd.Flags().StringVar(&cronRepairDeliveryChannel, "channel", "", "Outbound delivery channel for push delivery")
+	scheduleRepairDeliveryCmd.Flags().StringVar(&cronRepairDeliveryRecipient, "recipient", "", "Outbound delivery recipient/chat/room target for push delivery")
+	scheduleRepairDeliveryCmd.Flags().BoolVar(&cronRepairDeliveryDisable, "disable-push", false, "Disable push delivery for the job instead of assigning a target")
 	// Register schedule as an alias command with duplicated subcommands.
 	scheduleCmd.AddCommand(
 		&cobra.Command{
@@ -226,5 +287,105 @@ func init() {
 			Short: "Recover paused or failed scheduled jobs",
 			RunE:  cronRecoverCmd.RunE,
 		},
+		&cobra.Command{
+			Use:   "audit-delivery",
+			Short: "List scheduled jobs with invalid push-delivery targets",
+			RunE:  cronAuditDeliveryCmd.RunE,
+		},
+		scheduleRepairDeliveryCmd,
 	)
+}
+
+func readLocalCronJobs(ctx context.Context) (map[string]any, error) {
+	store, closeStore, err := openCronStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	return cronstate.ReadJobs(ctx, store)
+}
+
+func readLocalCronRuns(ctx context.Context, limit int) (map[string]any, error) {
+	store, closeStore, err := openCronStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	return cronstate.ReadRuns(ctx, store, limit)
+}
+
+func createLocalCronJob(ctx context.Context, name, expr string) (map[string]any, error) {
+	store, closeStore, err := openCronStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	return cronstate.CreateJob(ctx, store, name, expr)
+}
+
+func deleteLocalCronJob(ctx context.Context, id string) error {
+	store, closeStore, err := openCronStore()
+	if err != nil {
+		return err
+	}
+	defer closeStore()
+	return cronstate.DeleteJob(ctx, store, id)
+}
+
+func auditLocalCronDelivery(ctx context.Context) (map[string]any, error) {
+	store, closeStore, err := openCronStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	return cronstate.AuditUndeliverablePushJobs(ctx, store)
+}
+
+func repairLocalCronDelivery(ctx context.Context, id, mode, channel, recipient string) (map[string]any, error) {
+	store, closeStore, err := openCronStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	return cronstate.RepairJobDelivery(ctx, store, id, mode, channel, recipient)
+}
+
+func openCronStore() (*db.Store, func(), error) {
+	cfg, err := cmdutil.LoadConfig()
+	if err != nil {
+		return nil, func() {}, err
+	}
+	dbPath := strings.TrimSpace(cfg.Database.Path)
+	if dbPath == "" {
+		return nil, func() {}, nil
+	}
+	if _, err := os.Stat(dbPath); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, func() {}, nil
+		}
+		return nil, func() {}, fmt.Errorf("read cron database: %w", err)
+	}
+	restoreLogLevel := suppressCronInfoLogs()
+	store, err := db.Open(dbPath)
+	restoreLogLevel()
+	if err != nil {
+		return nil, func() {}, fmt.Errorf("open cron database: %w", err)
+	}
+	return store, func() { _ = store.Close() }, nil
+}
+
+func suppressCronInfoLogs() func() {
+	previous := zerolog.GlobalLevel()
+	if previous <= zerolog.InfoLevel {
+		zerolog.SetGlobalLevel(zerolog.WarnLevel)
+		return func() { zerolog.SetGlobalLevel(previous) }
+	}
+	return func() {}
+}
+
+func commandContext(cmd *cobra.Command) context.Context {
+	if cmd == nil || cmd.Context() == nil {
+		return context.Background()
+	}
+	return cmd.Context()
 }

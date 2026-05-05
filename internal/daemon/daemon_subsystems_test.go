@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"roboticus/internal/channel"
 	"roboticus/internal/core"
 	"roboticus/internal/schedule"
 )
@@ -171,5 +172,23 @@ func TestNewMaintenanceHeartbeat_ConfiguresMaintenanceTaskAndIntervals(t *testin
 	tctx := tickCtxFn()
 	if tctx == nil || tctx.Timestamp.IsZero() {
 		t.Fatal("tick context should be populated")
+	}
+}
+
+func TestEnqueueCronOutcomeForDelivery_RequiresRecipientForPushDelivery(t *testing.T) {
+	dq := channel.NewDeliveryQueue(nil)
+	job := &schedule.CronJob{
+		ID:              "cron-1",
+		Name:            "daily-check",
+		DeliveryMode:    "push",
+		DeliveryChannel: "telegram",
+	}
+
+	err := enqueueCronOutcomeForDelivery(dq, job, "hello")
+	if err == nil {
+		t.Fatal("expected missing recipient to fail")
+	}
+	if got := len(dq.DrainReady()); got != 0 {
+		t.Fatalf("queue should remain empty, got %d items", got)
 	}
 }

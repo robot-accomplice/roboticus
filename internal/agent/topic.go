@@ -95,6 +95,7 @@ type TopicBlock struct {
 	Tag              string
 	Messages         []llm.Message
 	FirstUserContent string
+	OutcomeContent   string
 }
 
 type conversationChunk struct {
@@ -135,6 +136,9 @@ func PartitionByTopic(messages []llm.Message, currentTopic string) (currentMsgs 
 				if m.Role == "user" && currentBlock.FirstUserContent == "" {
 					currentBlock.FirstUserContent = m.Content
 				}
+				if (m.Role == "assistant" || m.Role == "tool") && strings.TrimSpace(m.Content) != "" {
+					currentBlock.OutcomeContent = m.Content
+				}
 			}
 		}
 	}
@@ -146,17 +150,29 @@ func PartitionByTopic(messages []llm.Message, currentTopic string) (currentMsgs 
 }
 
 // SummarizeTopicBlock produces a compact summary for an off-topic message block.
-// Format matches Rust: [Earlier topic ({tag}, {N} messages): "{snippet}..."]
+// It preserves both the operator request and the assistant/tool outcome so
+// compressed history retains current-session evidence instead of a question-only
+// breadcrumb.
 func SummarizeTopicBlock(block TopicBlock) string {
-	snippet := block.FirstUserContent
-	if len(snippet) > 80 {
-		snippet = snippet[:80]
+	request := topicSnippet(block.FirstUserContent)
+	if request == "" {
+		request = "(no user message)"
 	}
-	if snippet == "" {
-		snippet = "(no user message)"
+	outcome := topicSnippet(block.OutcomeContent)
+	if outcome == "" {
+		return fmt.Sprintf("[Current-session earlier topic (%s, %d messages): request=\"%s\"]",
+			block.Tag, len(block.Messages), request)
 	}
-	return fmt.Sprintf("[Earlier topic (%s, %d messages): \"%s...\"]",
-		block.Tag, len(block.Messages), snippet)
+	return fmt.Sprintf("[Current-session earlier topic (%s, %d messages): request=\"%s\" outcome=\"%s\"]",
+		block.Tag, len(block.Messages), request, outcome)
+}
+
+func topicSnippet(content string) string {
+	snippet := strings.Join(strings.Fields(content), " ")
+	if len(snippet) > 120 {
+		snippet = snippet[:120]
+	}
+	return snippet
 }
 
 func chunkConversationMessages(messages []llm.Message) []conversationChunk {

@@ -3,7 +3,6 @@ package routes
 import (
 	"encoding/json"
 	"net/http"
-	"strings"
 
 	"roboticus/internal/core"
 	"roboticus/internal/db"
@@ -42,24 +41,19 @@ func ConfigApply(cfg *core.Config, store *db.Store) http.HandlerFunc {
 			return
 		}
 
-		validSections := map[string]bool{
-			"agent": true, "server": true, "models": true, "memory": true,
-			"cache": true, "skills": true, "channels": true, "wallet": true,
-		}
-		if !validSections[req.Section] {
-			writeJSON(w, http.StatusBadRequest, ConfigApplyResponse{
-				Applied: false, Section: req.Section, Message: "unknown config section",
-			})
-			return
-		}
-
-		// Build a patch where the key is the section name and the value is the section values.
-		patch := map[string]any{req.Section: req.Values}
-		_, err := applyConfigPatch(r.Context(), store, patch)
+		_, err := core.ApplyConfigSection(r.Context(), store, req.Section, req.Values, core.ConfigPatchOptions{
+			ConfirmUnsafe: unsafeConfigConfirmed(r),
+		})
 		if err != nil {
+			if unsafeErr, ok := core.IsUnsafeConfigChangeError(err); ok {
+				writeJSON(w, http.StatusConflict, unsafeConfigConfirmationPayload(unsafeErr.Warnings))
+				return
+			}
 			errMsg := err.Error()
 			status := http.StatusInternalServerError
-			if strings.HasPrefix(errMsg, "validation failed:") || strings.HasPrefix(errMsg, "patch produced invalid config:") {
+			if _, ok := core.IsInvalidConfigSectionError(err); ok {
+				status = http.StatusBadRequest
+			} else if _, ok := core.IsConfigValidationError(err); ok {
 				status = http.StatusBadRequest
 			}
 			writeJSON(w, status, ConfigApplyResponse{

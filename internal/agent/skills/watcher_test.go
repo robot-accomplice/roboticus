@@ -174,6 +174,24 @@ func TestWatcher_HasChanges_NonSkillFileIgnored(t *testing.T) {
 	}
 }
 
+func TestWatcher_HasChanges_InvalidMarkdownIgnored(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, "s.md"), []byte("---\nname: s\n---\nbody"), 0644)
+
+	loader := NewLoader()
+	w := NewWatcher(dir, loader, 5*time.Second, nil)
+	w.reload()
+
+	// Project workspaces often contain normal Markdown docs. They are not skills
+	// unless they have valid skill frontmatter, so they must not trigger a
+	// reload every watcher tick.
+	_ = os.WriteFile(filepath.Join(dir, "ARCHITECTURE.md"), []byte("# Architecture\n\nNot a skill."), 0644)
+
+	if w.hasChanges() {
+		t.Error("invalid markdown docs should not trigger skill inventory reloads")
+	}
+}
+
 func TestWatcher_DetectsChangeAndReloads(t *testing.T) {
 	dir := t.TempDir()
 	_ = os.WriteFile(filepath.Join(dir, "s.md"), []byte("---\nname: original\n---\nbody"), 0644)

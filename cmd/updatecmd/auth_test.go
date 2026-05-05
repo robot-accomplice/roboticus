@@ -1,99 +1,89 @@
 package updatecmd
 
 import (
-	"encoding/json"
-	"net/http"
-	"roboticus/cmd/internal/testhelp"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+
+	"roboticus/internal/core"
 )
 
-func TestAuthStatusCmd_WithProviders(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, testhelp.JSONHandler(map[string]any{
-		"providers": map[string]any{
-			"openai": map[string]any{
-				"api_key_env": "OPENAI_API_KEY",
-			},
-			"anthropic": map[string]any{
-				"api_key_env": "ANTHROPIC_API_KEY",
-			},
-		},
-	}))
-	defer cleanup()
-
-	err := authStatusCmd.RunE(authStatusCmd, nil)
+func TestAuthCmd_DoesNotUseProviderKeyAPILoopback(t *testing.T) {
+	src, err := os.ReadFile("auth.go")
 	if err != nil {
+		t.Fatalf("read auth.go: %v", err)
+	}
+	text := string(src)
+	for _, banned := range []string{
+		`APIGet("/api/config"`,
+		`APIBaseURL()+"/api/providers/`,
+		`APIDelete("/api/providers/`,
+		`"/api/providers/`,
+	} {
+		if strings.Contains(text, banned) {
+			t.Fatalf("auth command still contains API loopback %q", banned)
+		}
+	}
+}
+
+func TestAuthStatusCmd_LocalConfigAndKeystore(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("ROBOTICUS_MASTER_KEY", "test-pass")
+
+	if err := storeProviderKey("deepseek", "sk-test"); err != nil {
+		t.Fatalf("store provider key: %v", err)
+	}
+
+	if err := authStatusCmd.RunE(authStatusCmd, nil); err != nil {
 		t.Fatalf("auth status: %v", err)
 	}
 }
 
-func TestAuthStatusCmd_NoProviders(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, testhelp.JSONHandler(map[string]any{
-		"other": "data",
-	}))
-	defer cleanup()
+func TestAuthLogoutCmd_RemovesLocalProviderKeys(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("ROBOTICUS_MASTER_KEY", "test-pass")
 
-	err := authStatusCmd.RunE(authStatusCmd, nil)
+	path := filepath.Join(home, ".roboticus", "keystore.enc")
+	ks, err := core.OpenKeystore(core.KeystoreConfig{Path: path, Passphrase: "test-pass"})
 	if err != nil {
-		t.Fatalf("auth status no providers: %v", err)
+		t.Fatal(err)
 	}
-}
-
-func TestAuthStatusCmd_EmptyKeyEnv(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, testhelp.JSONHandler(map[string]any{
-		"providers": map[string]any{
-			"openai": map[string]any{
-				"api_key_env": "",
-			},
-		},
-	}))
-	defer cleanup()
-
-	err := authStatusCmd.RunE(authStatusCmd, nil)
-	if err != nil {
-		t.Fatalf("auth status empty key env: %v", err)
+	if err := ks.Set("openai_api_key", "new"); err != nil {
+		t.Fatal(err)
 	}
-}
+	if err := ks.Set("provider_key:openai", "legacy"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ks.Save(); err != nil {
+		t.Fatal(err)
+	}
 
-func TestAuthLogoutCmd_WithMockServer(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodDelete {
-			t.Errorf("expected DELETE, got %s", r.Method)
-		}
-		if r.URL.Path != "/api/providers/openai/key" {
-			t.Errorf("unexpected path: %s", r.URL.Path)
-		}
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	defer cleanup()
-
-	err := authLogoutCmd.RunE(authLogoutCmd, []string{"openai"})
-	if err != nil {
+	if err := authLogoutCmd.RunE(authLogoutCmd, []string{"openai"}); err != nil {
 		t.Fatalf("auth logout: %v", err)
 	}
+
+	ks2, err := core.OpenKeystore(core.KeystoreConfig{Path: path, Passphrase: "test-pass"})
+	if err != nil {
+		t.Fatalf("open keystore: %v", err)
+	}
+	if ks2.GetOrEmpty("openai_api_key") != "" {
+		t.Fatal("openai_api_key should have been removed")
+	}
+	if ks2.GetOrEmpty("provider_key:openai") != "" {
+		t.Fatal("legacy provider_key:openai should have been removed")
+	}
 }
 
-func TestAuthLogoutCmd_ServerError(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusNotFound)
-		_, _ = w.Write([]byte("provider not found"))
-	}))
-	defer cleanup()
+func TestAuthLogoutCmd_MissingProviderKey(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("ROBOTICUS_MASTER_KEY", "test-pass")
 
 	err := authLogoutCmd.RunE(authLogoutCmd, []string{"nonexistent"})
 	if err == nil {
-		t.Fatal("expected error for 404 response")
-	}
-}
-
-func TestAuthStatusCmd_ServerError(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(w).Encode(map[string]any{"error": "internal error"})
-	}))
-	defer cleanup()
-
-	err := authStatusCmd.RunE(authStatusCmd, nil)
-	if err == nil {
-		t.Fatal("expected error for 500 response")
+		t.Fatal("expected error for missing provider key")
 	}
 }

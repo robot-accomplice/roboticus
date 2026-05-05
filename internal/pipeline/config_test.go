@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"reflect"
 	"testing"
 
 	"roboticus/internal/core"
@@ -22,6 +23,18 @@ func TestPresetAPI(t *testing.T) {
 	}
 	if cfg.ChannelLabel != "api" {
 		t.Errorf("expected channel label 'api', got %q", cfg.ChannelLabel)
+	}
+}
+
+func TestPresetBenchmark(t *testing.T) {
+	api := PresetAPI()
+	bench := PresetBenchmark()
+	if bench.ChannelLabel != "benchmark" {
+		t.Errorf("expected benchmark channel label, got %q", bench.ChannelLabel)
+	}
+	bench.ChannelLabel = api.ChannelLabel
+	if !reflect.DeepEqual(bench, api) {
+		t.Fatal("benchmark preset should only differ from API preset by connector label")
 	}
 }
 

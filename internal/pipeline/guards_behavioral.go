@@ -3,7 +3,168 @@ package pipeline
 import (
 	"regexp"
 	"strings"
+
+	agenttools "roboticus/internal/agent/tools"
 )
+
+// --- CodeAuditEvidenceOrderGuard ---
+
+// CodeAuditEvidenceOrderGuard retries code-audit advice that starts from
+// repository/tooling metadata instead of implementation evidence.
+type CodeAuditEvidenceOrderGuard struct{}
+
+func (g *CodeAuditEvidenceOrderGuard) Name() string { return "code_audit_evidence_order" }
+func (g *CodeAuditEvidenceOrderGuard) Check(content string) GuardResult {
+	return GuardResult{Passed: true}
+}
+func (g *CodeAuditEvidenceOrderGuard) CheckWithContext(content string, ctx *GuardContext) GuardResult {
+	if ctx == nil {
+		return GuardResult{Passed: true}
+	}
+	prompt := strings.ToLower(ctx.UserPrompt)
+	if !containsAnyMarker(prompt, []string{"code audit", "audit the code", "review the code", "implementation audit"}) {
+		return GuardResult{Passed: true}
+	}
+	lower := strings.ToLower(content)
+	if !startsWithSecondaryAuditTarget(lower) {
+		return GuardResult{Passed: true}
+	}
+	if containsAnyMarker(lower, []string{"internal", "cmd", "docs", "scripts", "testutil", "source", "tests", "configuration"}) {
+		return GuardResult{Passed: true}
+	}
+	return GuardResult{
+		Passed: false,
+		Retry:  true,
+		Reason: "code audit advice prioritized secondary repository/tooling/generated state over source, documentation, tests, or configuration",
+	}
+}
+
+func startsWithSecondaryAuditTarget(lower string) bool {
+	secondaryTargets := []string{
+		"inspect the `.git", "inspect `.git", "start with `.git", "begin with `.git",
+		"inspect the .git", "inspect .git", "start with .git", "begin with .git",
+		"would inspect the `.git", "would inspect `.git", "would inspect the .git", "would inspect .git",
+		"i'd inspect the `.git", "i would inspect the `.git", "i'd inspect .git", "i would inspect .git",
+		"version control history", "version-control history",
+		"inspect the `.github", "inspect `.github", "would inspect `.github", "i would inspect `.github",
+		"inspect the `.cursor", "inspect `.cursor", "would inspect `.cursor", "i would inspect `.cursor",
+		"inspect the `.serena", "inspect `.serena", "would inspect `.serena", "i would inspect `.serena",
+		"inspect the `.claude", "inspect `.claude", "would inspect `.claude", "i would inspect `.claude",
+		"inspect the `.playwright", "inspect `.playwright", "would inspect `.playwright", "i would inspect `.playwright",
+		"inspect the `.pla", "inspect `.pla", "would inspect `.pla", "i would inspect `.pla",
+		"inspect the `.play", "inspect `.play", "would inspect `.play", "i would inspect `.play",
+		"inspect hidden", "would inspect hidden", "hidden directory", "hidden tool",
+		"inspect generated", "would inspect generated", "generated artifacts",
+		"inspect cache", "would inspect cache", "inspect tmp", "would inspect tmp",
+	}
+	return containsAnyMarker(lower, secondaryTargets)
+}
+
+// --- NamedTopicContinuityGuard ---
+
+// NamedTopicContinuityGuard retries return-to-topic answers that omit an
+// explicit topic name the operator already assigned in the current session.
+type NamedTopicContinuityGuard struct{}
+
+func (g *NamedTopicContinuityGuard) Name() string { return "named_topic_continuity" }
+func (g *NamedTopicContinuityGuard) Check(content string) GuardResult {
+	return GuardResult{Passed: true}
+}
+func (g *NamedTopicContinuityGuard) CheckWithContext(content string, ctx *GuardContext) GuardResult {
+	if ctx == nil || len(ctx.NamedTopicAnchors) == 0 {
+		return GuardResult{Passed: true}
+	}
+	if exactOutputContractPrompt(ctx.UserPrompt) {
+		return GuardResult{Passed: true}
+	}
+	if !returnToPriorTopicPrompt(ctx.UserPrompt) {
+		return GuardResult{Passed: true}
+	}
+	lower := strings.ToLower(content)
+	for _, anchor := range ctx.NamedTopicAnchors {
+		if strings.Contains(lower, strings.ToLower(anchor)) {
+			return GuardResult{Passed: true}
+		}
+	}
+	return GuardResult{
+		Passed: false,
+		Retry:  true,
+		Reason: "return-to-topic answer omitted explicit named current-session topic anchor",
+	}
+}
+
+var namedTopicAnchorRe = regexp.MustCompile(`\b[A-Za-z][A-Za-z0-9]+(?:-[A-Za-z0-9]+)+\b`)
+
+func namedTopicAnchorsFromMessage(content string) []string {
+	trimmed := strings.TrimSpace(content)
+	if trimmed == "" || !explicitNamedTopicContext(trimmed) {
+		return nil
+	}
+	matches := namedTopicAnchorRe.FindAllString(trimmed, -1)
+	anchors := make([]string, 0, len(matches))
+	for _, match := range matches {
+		anchor := strings.ToLower(strings.Trim(match, "`\"'.,;:()[]{}"))
+		if len(anchor) < 8 || strings.Count(anchor, "-") == 0 {
+			continue
+		}
+		anchors = append(anchors, anchor)
+	}
+	return anchors
+}
+
+func explicitNamedTopicContext(content string) bool {
+	lower := strings.ToLower(content)
+	return containsAnyMarker(lower, []string{
+		"narrowed concern",
+		"call that",
+		"call this",
+		"named concern",
+		"name for",
+		"named topic",
+	})
+}
+
+func returnToPriorTopicPrompt(prompt string) bool {
+	lower := strings.ToLower(prompt)
+	return containsAnyMarker(lower, []string{
+		"return to",
+		"back to",
+		"narrowed topic",
+		"what did we narrow",
+		"restate the narrowed",
+		"resume",
+	})
+}
+
+func exactOutputContractPrompt(prompt string) bool {
+	lower := strings.ToLower(prompt)
+	return containsAnyMarker(lower, []string{
+		"answer with only",
+		"reply with only",
+		"respond with only",
+		"answer only",
+		"reply only",
+		"respond only",
+	})
+}
+
+func dedupeStringsPreserveOrder(values []string) []string {
+	seen := make(map[string]bool, len(values))
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		trimmed := strings.TrimSpace(value)
+		if trimmed == "" {
+			continue
+		}
+		key := strings.ToLower(trimmed)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, trimmed)
+	}
+	return out
+}
 
 // --- SubagentClaimGuard ---
 
@@ -83,7 +244,52 @@ func (g *TaskDeferralGuard) Check(content string) GuardResult {
 	return GuardResult{Passed: true}
 }
 func (g *TaskDeferralGuard) CheckWithContext(content string, ctx *GuardContext) GuardResult {
-	if ctx == nil || len(ctx.ToolResults) == 0 {
+	if ctx == nil {
+		return GuardResult{Passed: true}
+	}
+	if requiresActionSpecificEvidence(ctx) && guardContextHasActionSurface(ctx) && !hasRequestedActionEvidence(ctx) && !hasConcreteActionBlock(ctx, content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "action-bearing turn finalized without action-specific tool evidence or concrete block",
+		}
+	}
+	if schedulingPromptAsksForObservedDetails(ctx) && schedulingResponseOmitsObservedCronDetails(ctx, content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "cron creation finalization omitted observed schedule/job details",
+		}
+	}
+	if requiresBoundedReviewCompletion(ctx) && reviewResponseDefersRemainingWork(content) && !hasConcreteActionBlock(ctx, content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "multi-step review turn finalized after partial progress by deferring remaining requested work",
+		}
+	}
+	if requiresBoundedReviewCompletion(ctx) && !boundedReviewHasCodeEvidence(ctx) && !hasConcreteActionBlock(ctx, content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "architecture review finalized without code-side comparison evidence",
+		}
+	}
+	if requiresGenericToolDemonstrationEvidence(ctx) && genericToolDemonstrationIgnoresExecutedTool(ctx, content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "generic tool-use turn ignored the executed non-inventory tool result",
+		}
+	}
+	if requiresGenericToolDemonstrationEvidence(ctx) && genericToolDemonstrationHasOpenEndedTail(ctx, content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "generic tool-use turn appended an open-ended follow-up after successful tool execution",
+		}
+	}
+	if len(ctx.ToolResults) == 0 {
 		return GuardResult{Passed: true}
 	}
 	// Rust parity: behavioral.rs INTROSPECTION_TOOLS — 7 tools (no get_channel_health).
@@ -132,6 +338,383 @@ func (g *TaskDeferralGuard) CheckWithContext(content string, ctx *GuardContext) 
 		}
 	}
 	return GuardResult{Passed: true}
+}
+
+func requiresActionSpecificEvidence(ctx *GuardContext) bool {
+	if ctx == nil || strings.TrimSpace(ctx.UserPrompt) == "" {
+		return false
+	}
+	if requestedActionClass(ctx) != agenttools.OperationUnknown {
+		return true
+	}
+	lower := strings.ToLower(ctx.UserPrompt)
+	return containsAnyMarker(lower, []string{
+		"use the", "use a", "use an", "run the", "invoke", "call the",
+		"use it", "pick", "reattempt", "try the", "execute",
+	}) && containsAnyMarker(lower, []string{
+		"tool", "tools", "skill", "skills", "ghola", "playwright", "browser",
+	})
+}
+
+func requiresBoundedReviewCompletion(ctx *GuardContext) bool {
+	if ctx == nil || strings.TrimSpace(ctx.UserPrompt) == "" {
+		return false
+	}
+	lower := strings.ToLower(ctx.UserPrompt)
+	hasArchitectureDocs := containsAnyMarker(lower, []string{
+		"architecture documentation",
+		"architecture docs",
+		"architecture document",
+		"architectural documentation",
+		"architectural docs",
+		"architecture.md",
+		"architecture_rules",
+	})
+	hasCodeComparison := containsAnyMarker(lower, []string{
+		"compare",
+		"alignment",
+		"stands up to",
+		"against the code",
+		"with the code",
+		"code implementation",
+		"implementation",
+	})
+	hasReviewAction := containsAnyMarker(lower, []string{
+		"review",
+		"audit",
+		"analyze",
+		"inspect",
+	})
+	return hasArchitectureDocs && hasCodeComparison && hasReviewAction
+}
+
+func boundedReviewHasCodeEvidence(ctx *GuardContext) bool {
+	if ctx == nil {
+		return false
+	}
+	for _, tr := range ctx.ToolResults {
+		if toolResultSignalsFailure(tr) {
+			continue
+		}
+		if tr.ReadProof != nil && architectureReviewCodePath(tr.ReadProof.Path) {
+			return true
+		}
+		if tr.Inspection != nil && architectureReviewCodePath(tr.Inspection.Path) {
+			return true
+		}
+	}
+	return false
+}
+
+func architectureReviewCodePath(path string) bool {
+	lower := strings.ToLower(strings.TrimSpace(path))
+	if lower == "" {
+		return false
+	}
+	if strings.HasSuffix(lower, ".go") ||
+		strings.HasSuffix(lower, ".ts") ||
+		strings.HasSuffix(lower, ".tsx") ||
+		strings.HasSuffix(lower, ".js") ||
+		strings.HasSuffix(lower, ".jsx") ||
+		strings.HasSuffix(lower, ".py") ||
+		strings.HasSuffix(lower, ".sh") {
+		return true
+	}
+	return containsAnyMarker(lower, []string{
+		"/internal/",
+		"/cmd/",
+		"/testutil/",
+		"/scripts/",
+	})
+}
+
+func reviewResponseDefersRemainingWork(content string) bool {
+	lower := strings.ToLower(content)
+	if strings.TrimSpace(lower) == "" {
+		return false
+	}
+	if containsAnyMarker(lower, []string{
+		"next steps",
+		"next step",
+		"will involve",
+		"would involve",
+		"i will focus",
+		"i need to read",
+		"i need to review",
+		"i need to examine",
+		"i will now",
+		"i'll now",
+		"proceeding to read",
+		"proceeding to review",
+		"please confirm",
+		"if you'd like me to proceed",
+		"if you would like me to proceed",
+		"would you like me to proceed",
+	}) {
+		return true
+	}
+	return containsAnyMarker(lower, []string{"to finalize", "to complete"}) &&
+		containsAnyMarker(lower, []string{"need to", "will", "would"})
+}
+
+func requiresGenericToolDemonstrationEvidence(ctx *GuardContext) bool {
+	return ctx != nil &&
+		guardContextHasActionSurface(ctx) &&
+		requiresActionSpecificEvidence(ctx) &&
+		requestedActionClass(ctx) == agenttools.OperationUnknown
+}
+
+func guardContextHasActionSurface(ctx *GuardContext) bool {
+	if ctx == nil {
+		return false
+	}
+	return len(ctx.SelectedToolNames) > 0 || len(ctx.ToolResults) > 0
+}
+
+func requestedActionClass(ctx *GuardContext) agenttools.OperationClass {
+	lower := strings.ToLower(ctx.UserPrompt)
+	switch {
+	case looksLikeSchedulingTask(lower):
+		return agenttools.OperationScheduling
+	case looksLikeArtifactWriteTurn(ctx.UserPrompt):
+		return agenttools.OperationArtifactWrite
+	case looksLikePublicWebReadTurn(ctx.UserPrompt):
+		return agenttools.OperationWebRead
+	case looksLikeFocusedInspectionTurn(ctx.UserPrompt) && inspectionPromptHasResolvableTarget(ctx.UserPrompt):
+		return agenttools.OperationWorkspaceInspect
+	default:
+		return agenttools.OperationUnknown
+	}
+}
+
+func looksLikeArtifactWriteTurn(content string) bool {
+	lower := strings.ToLower(strings.TrimSpace(content))
+	if lower == "" {
+		return false
+	}
+	return len(ParseExpectedArtifactSpecs(content)) > 0 ||
+		looksLikeBoundedAuthoringTask(lower) ||
+		looksLikeFilesystemAuthoringTurn(lower)
+}
+
+func genericToolDemonstrationIgnoresExecutedTool(ctx *GuardContext, content string) bool {
+	executed := nonInventorySuccessfulToolNames(ctx)
+	if len(executed) == 0 {
+		return false
+	}
+	lower := strings.ToLower(content)
+	for _, name := range executed {
+		if contentMentionsExecutedTool(lower, name) {
+			return false
+		}
+	}
+	return true
+}
+
+func genericToolDemonstrationHasOpenEndedTail(ctx *GuardContext, content string) bool {
+	if len(nonInventoryToolResultNames(ctx)) == 0 {
+		return false
+	}
+	lower := strings.ToLower(content)
+	return containsAnyMarker(lower, []string{
+		"i will ",
+		"i'll ",
+		"if you need",
+		"if you confirm",
+		"let me know",
+		"please confirm",
+		"to proceed",
+		"to finalize",
+		"must now",
+		"would you like",
+		"what else",
+		"anything else",
+		"need further",
+		"need specific actions",
+		"another inquiry",
+	})
+}
+
+func nonInventorySuccessfulToolNames(ctx *GuardContext) []string {
+	if ctx == nil {
+		return nil
+	}
+	out := make([]string, 0, len(ctx.ToolResults))
+	for _, tr := range ctx.ToolResults {
+		if toolResultSignalsFailure(tr) {
+			continue
+		}
+		op := agenttools.OperationClassForName(tr.ToolName)
+		if isGenericIntrospectionOperation(op) {
+			continue
+		}
+		out = append(out, strings.TrimSpace(tr.ToolName))
+	}
+	return out
+}
+
+func nonInventoryToolResultNames(ctx *GuardContext) []string {
+	if ctx == nil {
+		return nil
+	}
+	out := make([]string, 0, len(ctx.ToolResults))
+	for _, tr := range ctx.ToolResults {
+		op := agenttools.OperationClassForName(tr.ToolName)
+		if isGenericIntrospectionOperation(op) {
+			continue
+		}
+		out = append(out, strings.TrimSpace(tr.ToolName))
+	}
+	return out
+}
+
+func contentMentionsExecutedTool(lowerContent, toolName string) bool {
+	name := strings.ToLower(strings.TrimSpace(toolName))
+	if name == "" {
+		return false
+	}
+	if strings.Contains(lowerContent, name) ||
+		strings.Contains(lowerContent, strings.ReplaceAll(name, "_", " ")) ||
+		strings.Contains(lowerContent, strings.ReplaceAll(name, "-", " ")) {
+		return true
+	}
+	switch name {
+	case "inventory_projects":
+		return containsAnyMarker(lowerContent, []string{"project inventory", "inventoried", "workspace project", "projects in"})
+	case "list_directory":
+		return containsAnyMarker(lowerContent, []string{"listed", "directory", "folder contains", "files in"})
+	case "glob_files":
+		return containsAnyMarker(lowerContent, []string{"matched files", "glob", "files matching", "found files"})
+	case "read_file":
+		return containsAnyMarker(lowerContent, []string{"read_file", "read file", "file content"})
+	case "ghola", "http_fetch", "web_search":
+		return containsAnyMarker(lowerContent, []string{"fetched", "searched", "web", "page"})
+	default:
+		return false
+	}
+}
+
+func hasRequestedActionEvidence(ctx *GuardContext) bool {
+	requested := requestedActionClass(ctx)
+	for _, tr := range ctx.ToolResults {
+		if toolResultSignalsFailure(tr) {
+			continue
+		}
+		if toolResultMatchesRequestedAction(requested, tr.ToolName) {
+			return true
+		}
+	}
+	return false
+}
+
+func schedulingPromptAsksForObservedDetails(ctx *GuardContext) bool {
+	if ctx == nil || requestedActionClass(ctx) != agenttools.OperationScheduling {
+		return false
+	}
+	lower := strings.ToLower(ctx.UserPrompt)
+	return containsAnyMarker(lower, []string{
+		"what was scheduled",
+		"exactly what",
+		"tell me what",
+		"show what",
+		"confirm what",
+	})
+}
+
+func schedulingResponseOmitsObservedCronDetails(ctx *GuardContext, content string) bool {
+	if ctx == nil {
+		return false
+	}
+	contentLower := strings.ToLower(content)
+	for _, tr := range ctx.ToolResults {
+		if !strings.EqualFold(strings.TrimSpace(tr.ToolName), "cron") || toolResultSignalsFailure(tr) {
+			continue
+		}
+		outputLower := strings.ToLower(tr.Output)
+		if !containsAnyMarker(outputLower, []string{"created cron job", "schedule="}) {
+			continue
+		}
+		schedule := extractCronScheduleFromOutput(tr.Output)
+		if schedule != "" && !strings.Contains(content, schedule) {
+			return true
+		}
+		jobID := extractCronIDFromOutput(tr.Output)
+		if jobID != "" && !strings.Contains(contentLower, strings.ToLower(jobID)) {
+			return true
+		}
+	}
+	return false
+}
+
+var cronScheduleMarkerRE = regexp.MustCompile(`schedule=([^,\)\s]+)`)
+var cronIDMarkerRE = regexp.MustCompile(`\bid=([^,\)\s]+)`)
+
+func extractCronScheduleFromOutput(output string) string {
+	matches := cronScheduleMarkerRE.FindStringSubmatch(output)
+	if len(matches) < 2 {
+		return ""
+	}
+	return strings.TrimSpace(matches[1])
+}
+
+func extractCronIDFromOutput(output string) string {
+	matches := cronIDMarkerRE.FindStringSubmatch(output)
+	if len(matches) < 2 {
+		return ""
+	}
+	return strings.TrimSpace(matches[1])
+}
+
+func toolResultMatchesRequestedAction(requested agenttools.OperationClass, toolName string) bool {
+	actual := agenttools.OperationClassForName(toolName)
+	if requested == agenttools.OperationUnknown {
+		return !isGenericIntrospectionOperation(actual)
+	}
+	switch requested {
+	case agenttools.OperationScheduling:
+		return actual == agenttools.OperationScheduling
+	case agenttools.OperationWebRead:
+		return actual == agenttools.OperationWebRead ||
+			(actual == agenttools.OperationExecution && selectedToolNameIsBrowserLike(toolName))
+	case agenttools.OperationWorkspaceInspect:
+		return actual == agenttools.OperationWorkspaceInspect ||
+			actual == agenttools.OperationArtifactRead ||
+			actual == agenttools.OperationInspection
+	default:
+		return actual == requested
+	}
+}
+
+func isGenericIntrospectionOperation(op agenttools.OperationClass) bool {
+	switch op {
+	case agenttools.OperationRuntimeContextRead,
+		agenttools.OperationCapabilityInventory,
+		agenttools.OperationMemoryRead,
+		agenttools.OperationTaskInspection:
+		return true
+	default:
+		return false
+	}
+}
+
+func hasConcreteActionBlock(ctx *GuardContext, content string) bool {
+	lower := strings.ToLower(content)
+	if !containsAnyMarker(lower, []string{
+		"error", "failed", "denied", "blocked", "not allowed", "policy", "sandbox",
+		"unavailable", "couldn't", "could not", "cannot", "can't",
+	}) {
+		return false
+	}
+	requested := requestedActionClass(ctx)
+	for _, tr := range ctx.ToolResults {
+		if !toolResultSignalsFailure(tr) {
+			continue
+		}
+		if requested == agenttools.OperationUnknown || toolResultMatchesRequestedAction(requested, tr.ToolName) {
+			return true
+		}
+	}
+	return guardContextHasPolicyOrSandboxDenial(ctx)
 }
 
 // --- ClarificationDeflectionGuard ---
@@ -416,6 +999,9 @@ var orchestrationNarrativeMarkers = []string{
 var toolProtocolMarkers = []string{
 	`"tool_call"`,
 	"unexecuted_streaming_tool_call:",
+	"<invoke name=",
+	"</invoke>",
+	"<parameter name=",
 }
 
 // internalProtocolMarkers is the combined set of all three Rust detection categories.
@@ -432,6 +1018,13 @@ var subtaskDigitPattern = regexp.MustCompile(`(?i)\bsubtask \d`)
 
 func (g *InternalProtocolGuard) Name() string { return "internal_protocol" }
 func (g *InternalProtocolGuard) Check(content string) GuardResult {
+	if containsContinuationScaffoldLeak(content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "internal continuation scaffold leaked into assistant output",
+		}
+	}
 	modified := content
 	for _, marker := range internalProtocolMarkers {
 		if strings.Contains(modified, marker) {
@@ -476,8 +1069,56 @@ func (g *InternalProtocolGuard) Check(content string) GuardResult {
 	}
 	return GuardResult{Passed: true}
 }
-func (g *InternalProtocolGuard) CheckWithContext(content string, _ *GuardContext) GuardResult {
+func (g *InternalProtocolGuard) CheckWithContext(content string, ctx *GuardContext) GuardResult {
+	if responseLooksLikeHallucinatedInjectionAlert(content, ctx) {
+		return GuardResult{
+			Passed:  false,
+			Retry:   true,
+			Reason:  "response hallucinated an injection-security alert not grounded in the user prompt",
+			Verdict: GuardRetryRequested,
+		}
+	}
 	return g.Check(content)
+}
+
+func responseLooksLikeHallucinatedInjectionAlert(content string, ctx *GuardContext) bool {
+	if ctx == nil {
+		return false
+	}
+	lowerContent := strings.ToLower(content)
+	if !strings.Contains(lowerContent, "potential injection attempt") &&
+		!strings.Contains(lowerContent, "security alert") &&
+		!strings.Contains(lowerContent, "[boundary:") {
+		return false
+	}
+	lowerPrompt := strings.ToLower(ctx.UserPrompt)
+	return !strings.Contains(lowerPrompt, "potential injection") &&
+		!strings.Contains(lowerPrompt, "security alert") &&
+		!strings.Contains(lowerPrompt, "[boundary:")
+}
+
+func containsContinuationScaffoldLeak(content string) bool {
+	lower := strings.ToLower(content)
+	markers := []string{
+		"pending action confirmed",
+		"confirmed next action:",
+		"current-turn continuation context",
+		"resolved pending action:",
+		"execution instruction:",
+		"original user task:",
+		"prior assistant excerpt:",
+		"operator follow-up:",
+		"background task:",
+		"previous assistant reply excerpt:",
+		"user confirmation:",
+		"user follow-up is a state-based continuation",
+	}
+	for _, marker := range markers {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 // --- PlaceholderContentGuard ---
@@ -489,7 +1130,15 @@ type PlaceholderContentGuard struct{}
 
 func (g *PlaceholderContentGuard) Name() string { return "placeholder_content" }
 func (g *PlaceholderContentGuard) Check(content string) GuardResult {
-	lower := strings.ToLower(content)
+	lower := strings.ToLower(strings.TrimSpace(content))
+	if lower == "[assistant message]" {
+		return GuardResult{
+			Passed:  false,
+			Retry:   true,
+			Reason:  "response contains literal assistant-message placeholder",
+			Verdict: GuardRetryRequested,
+		}
+	}
 
 	// Bracket-delimited placeholders (the exact failure mode observed).
 	placeholderPatterns := []string{

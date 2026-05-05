@@ -12,6 +12,9 @@ package pipeline
 import (
 	"fmt"
 	"strings"
+
+	"roboticus/internal/llm"
+	"roboticus/internal/session"
 )
 
 // isShortFollowupForPreviousReply detects brief messages that reference the
@@ -36,6 +39,112 @@ func isShortFollowupForPreviousReply(content string) bool {
 		}
 	}
 	return false
+}
+
+func isShortReferentialExecutionFollowup(content string) bool {
+	lower := strings.TrimSpace(strings.ToLower(content))
+	if len(lower) > 96 {
+		return false
+	}
+	return hasExecutionVerb(lower) && hasReferentialTarget(lower)
+}
+
+func isShortStructuralActionReference(content string) bool {
+	lower := strings.TrimSpace(strings.ToLower(content))
+	if lower == "" || len(lower) > 160 || strings.Contains(lower, "?") {
+		return false
+	}
+	if isClearlyNegativeContinuation(lower) {
+		return false
+	}
+	return hasExecutionVerb(lower) && referencesPriorAssistantAction(lower)
+}
+
+func isShortExplicitCorrectionFollowup(content string) bool {
+	lower := strings.TrimSpace(strings.ToLower(content))
+	if lower == "" || len(lower) > 160 {
+		return false
+	}
+	return strings.Contains(lower, ", not ") ||
+		strings.Contains(lower, " not ") && strings.ContainsAny(lower, ".,;:")
+}
+
+func hasExecutionVerb(lower string) bool {
+	for _, verb := range []string{
+		"audit", "check", "compare", "continue", "execute", "examine",
+		"extract", "inspect", "locate", "open", "parse", "pull",
+		"read", "review", "run", "scan", "test", "verify",
+	} {
+		if lower == verb || strings.Contains(lower, verb+" ") || strings.Contains(lower, " "+verb) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasReferentialTarget(lower string) bool {
+	for _, target := range []string{
+		" it", " that", " there", " them", " folder", " directory", " section",
+	} {
+		if strings.Contains(" "+lower, target) {
+			return true
+		}
+	}
+	return false
+}
+
+func referencesPriorAssistantAction(lower string) bool {
+	for _, ref := range []string{
+		"next step", "next steps", "last message", "previous message",
+		"what you identified", "what you said", "your last",
+	} {
+		if strings.Contains(lower, ref) {
+			return true
+		}
+	}
+	return false
+}
+
+func isShortStateContinuation(content string) bool {
+	lower := strings.TrimSpace(strings.ToLower(content))
+	if lower == "" || len(lower) > 96 {
+		return false
+	}
+	if len(strings.Fields(lower)) > 6 {
+		return false
+	}
+	if strings.Contains(lower, "?") {
+		return false
+	}
+	if isClearlyNegativeContinuation(lower) {
+		return false
+	}
+	return true
+}
+
+func isClearlyNegativeContinuation(lower string) bool {
+	trimmed := strings.Trim(lower, " \t\r\n.!;:")
+	negative := []string{
+		"no",
+		"no thanks",
+		"not yet",
+		"stop",
+		"cancel",
+		"don't",
+		"do not",
+		"never mind",
+		"nevermind",
+	}
+	for _, marker := range negative {
+		if trimmed == marker || strings.HasPrefix(trimmed, marker+" ") {
+			return true
+		}
+	}
+	return false
+}
+
+func assistantProposedNextAction(content string) bool {
+	return session.DetectPendingActionArtifact(content) != nil
 }
 
 // isShortReactiveSarcasm detects brief sarcastic reactions (≤32 chars).
@@ -88,10 +197,9 @@ func ContextualizeShortFollowup(session *Session, content string) (string, bool)
 	isSarcasm := isShortReactiveSarcasm(content)
 	isContradiction := isShortContradictionFollowup(content)
 	isFollowup := isShortFollowupForPreviousReply(content)
-
-	if !isSarcasm && !isContradiction && !isFollowup {
-		return content, false
-	}
+	isReferentialExecution := isShortReferentialExecutionFollowup(content)
+	isStructuralActionReference := isShortStructuralActionReference(content)
+	isExplicitCorrection := isShortExplicitCorrectionFollowup(content)
 
 	// Find last assistant message.
 	msgs := session.Messages()
@@ -104,10 +212,25 @@ func ContextualizeShortFollowup(session *Session, content string) (string, bool)
 	}
 
 	if previousAssistant == "" {
-		return content, isSarcasm || isContradiction
+		return content, isSarcasm || isContradiction || isExplicitCorrection
 	}
 
-	correction := isSarcasm || isContradiction
+	pending := session.PendingActionArtifact()
+	hasPendingActionState := pending != nil || assistantProposedNextAction(previousAssistant)
+	isStateContinuation := !isSarcasm &&
+		!isContradiction &&
+		!isExplicitCorrection &&
+		!isFollowup &&
+		!isReferentialExecution &&
+		!isStructuralActionReference &&
+		hasPendingActionState &&
+		isShortStateContinuation(content)
+
+	if !isSarcasm && !isContradiction && !isExplicitCorrection && !isFollowup && !isReferentialExecution && !isStructuralActionReference && !isStateContinuation {
+		return content, false
+	}
+
+	correction := isSarcasm || isContradiction || isExplicitCorrection
 
 	if isSarcasm {
 		excerpt := truncateChars(previousAssistant, 240)
@@ -129,6 +252,43 @@ func ContextualizeShortFollowup(session *Session, content string) (string, bool)
 		), correction
 	}
 
+	if isExplicitCorrection {
+		excerpt := truncateChars(previousAssistant, 300)
+		return fmt.Sprintf(
+			"User issued a short correction to your immediately previous interpretation or wording. "+
+				"Apply the correction and continue the same task instead of restarting or broadening the scope. "+
+				"Treat the corrected wording as authoritative, keep any explicit output contract from the user follow-up, and answer the corrected task directly.\n"+
+				"Previous assistant reply excerpt:\n\"%s\"\n\nUser correction/follow-up:\n%s",
+			excerpt, content,
+		), correction
+	}
+
+	if isReferentialExecution || isStructuralActionReference || isStateContinuation {
+		if pending != nil {
+			originalTask := lastUserBeforeLastAssistant(session.Messages())
+			return fmt.Sprintf(
+				"Current-turn continuation context\n"+
+					"Resolved pending action: %s\n"+
+					"Execution instruction: execute the resolved pending action now; do not merely restate or re-answer the original user task.\n"+
+					"Original user task: %s\n"+
+					"Prior assistant excerpt: %s\n"+
+					"Operator follow-up: %s",
+				quoteOrUnknown(pending.ProposedAction),
+				quoteOrUnknown(originalTask),
+				quoteOrUnknown(pending.SourceAssistantExcerpt),
+				content,
+			), false
+		}
+		excerpt := truncateChars(previousAssistant, 360)
+		return fmt.Sprintf(
+			"User follow-up is a state-based continuation or referential execution request. Resolve it against the immediately previous assistant reply before acting. "+
+				"If the previous assistant reply proposed a concrete next action, resume that pending action. If the request uses pronouns or references the prior response, resolve the target against the previous assistant reply. "+
+				"If the referenced target is a child of an allowed path or an already-retrieved artifact, attempt the relevant tool/parse step instead of asking for separate configuration; the tool/policy result is authoritative.\n"+
+				"Previous assistant reply excerpt:\n\"%s\"\n\nUser request:\n%s",
+			excerpt, content,
+		), false
+	}
+
 	// Quote-back / source followup.
 	quote := truncateChars(previousAssistant, 360)
 	return fmt.Sprintf(
@@ -146,4 +306,31 @@ func truncateChars(s string, maxChars int) string {
 		return s
 	}
 	return string(runes[:maxChars])
+}
+
+func lastUserBeforeLastAssistant(messages []llm.Message) string {
+	lastAssistant := -1
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role == "assistant" && strings.TrimSpace(messages[i].Content) != "" {
+			lastAssistant = i
+			break
+		}
+	}
+	if lastAssistant <= 0 {
+		return ""
+	}
+	for i := lastAssistant - 1; i >= 0; i-- {
+		if messages[i].Role == "user" && strings.TrimSpace(messages[i].Content) != "" {
+			return truncateChars(strings.TrimSpace(messages[i].Content), 360)
+		}
+	}
+	return ""
+}
+
+func quoteOrUnknown(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "(unknown)"
+	}
+	return fmt.Sprintf("%q", s)
 }

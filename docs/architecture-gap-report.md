@@ -3,7 +3,7 @@
 **Date**: 2026-04-19
 **Auditor**: Automated deep audit (3 parallel agents)
 **Scope**: Connector-factory compliance, security architecture, tool execution, context management, real-time transport, agentic retrieval architecture
-**Reference**: `/Users/jmachen/code/roboticus-rust/ARCHITECTURE.md`
+**Reference**: sibling checkout `roboticus-rust/ARCHITECTURE.md` (path on disk depends on your workspace layout)
 
 ---
 
@@ -22,6 +22,73 @@ older architecture docs had left too generic:
   user message, align prompt-layer tool guidance with the structured tool list,
   and drop empty compacted history before inference. Baseline/exercise now uses
   that same runtime request path rather than a direct-LLM bypass.
+- **Pipeline stages must not pre-compact session history.** The pipeline may
+  classify context pressure and record diagnostics, but it must not rewrite
+  durable session messages before the agent request builder assembles the final
+  `llm.Request`. Pre-compaction destroys topic tags and current-session
+  continuity evidence before the builder can rank, cap, and attribute context
+  correctly.
+- **Context pressure must be request-footprint truth, not dashboard inference.**
+  The final `llm.Request` assembly path owns token-footprint attribution for
+  system/personality prompt, tool definitions, active memory, memory index,
+  ambient runtime/checkpoint notes, transient execution overlays, conversation
+  history, latest user input, and unused budget. Dashboard Context views and
+  RCA reports may project that artifact, but they must not reconstruct context
+  pressure from incomplete `context_snapshots` rows or generic "high pressure"
+  labels. The denominator is the active turn envelope budget unless provider
+  model-catalog metadata explicitly supplies a larger model-native context
+  window.
+- **Context pressure must degrade elastic overhead before damaging the task.**
+  Operator-authored messages remain non-negotiable continuity inputs. The
+  latest user message is the hardest invariant, but older user messages may
+  also contain active session constraints, correction context, or task state
+  that cannot be safely rewritten by lossy prompt compression. Assistant
+  history, memory, ambient notes, overlays, and unpinned tool definitions are
+  the elastic request surfaces. When fixed prompt overhead would exhaust the
+  active turn envelope, the request builder must trim or classify that overhead
+  deterministically and persist the final footprint so RCA can distinguish
+  model weakness from framework pressure.
+- **Session reload must preserve the recent continuity tail.** Any bounded
+  history load from durable `session_messages` must select the newest relevant
+  messages and then present them chronologically. Loading the oldest prefix of a
+  long session erases live pending actions, corrections, and latest tool
+  observations, which makes state-based continuity impossible and incorrectly
+  routes short confirmations into generic conversation.
+- **Large context should remain inspectable environment, not prompt bulk.**
+  The RLM extraction for v1.0.8 supports the pre-existing Roboticus
+  memory-as-index/tool architecture. Context-as-Environment Mode is the
+  preferred direction for repositories, vaults, memory stores, trace sets, and
+  benchmark artifacts. The model should receive task, metadata, bounded tools,
+  selected evidence, and typed intermediate state. It should not receive a
+  lossy generic summary as the first move, an unbounded corpus dump, or forced
+  long-term memory injection. Recursive model calls remain deferred until RCA
+  and soaks can prove marginal value.
+- **Topic and reflection continuity are elastic evidence, not mandatory bulk.**
+  Long conversations may need short continuity hints when returning to older
+  topics, but the request builder is not allowed to inject every off-topic
+  summary or reflective artifact by default. Topic summaries, reflection
+  excerpts, and similar continuity aids must be relevance-ranked, budget-capped,
+  and visible in the request-footprint artifact so RCA can tell whether a
+  failure came from missing continuity, excessive framework context, or model
+  behavior.
+- **Current-session topic anchors are working-memory evidence.** A user-defined
+  narrowed concern, named hypothesis, or thread label established during a
+  broad-to-narrow conversation must remain available as a compact hint when a
+  later turn returns after tool-use or by-the-way interruptions. This is not
+  canned prose and not long-term memory retrieval; it is active session state.
+- **Explicit named concerns outrank incidental labels.** Hyphenated words in a
+  transcript are not all equal. When the user explicitly says that a narrowed
+  concern, hypothesis, or thread topic has a name, that named concern is the
+  continuity anchor to prefer on return-to-topic turns, and incidental labels
+  from tool interruptions or side topics must not dilute that hint. Earlier
+  broad brainstorm summaries remain available as background evidence, but they
+  must not be presented as the answer to what the topic narrowed to.
+- **Turn analysis must expose one stable operator-facing payload.**
+  `/api/turns/{id}/analyze` may include compatibility aliases, but the route
+  boundary owns the canonical analysis summary and recommendation list. The
+  dashboard must not have to guess whether `analysis`, `summary`,
+  `heuristic_tips`, or `recommendations` is the authoritative field for the
+  same analyzable turn.
 - **Workflow control-plane seams are now part of architecture truth.** Release
   publication, repository-dispatch notifications, prerelease gating, security
   tool installation, and release-completion reporting are not allowed to depend
@@ -39,10 +106,29 @@ older architecture docs had left too generic:
   structured turn artifacts (`tool_calls`, `pipeline_traces`,
   `model_selection_events`, structured `episodic_memory.content_json`) instead
   of re-deriving durable state from lossy text summaries.
+- **Magic phrases are diagnostic hints, not control flow.** v1.0.8 continuity
+  failures showed that exact operator phrases such as `please do` cannot be the
+  mechanism that decides whether an agent resumes work, asks a question, or
+  resets to social chat. Free-form text may still require lexical detectors, but
+  the primary decision must come from structured state: prior task, prior
+  assistant action candidates, observed tool/capability evidence, unresolved
+  gaps, and whether the new user turn is a correction, cancellation, new task,
+  or continuation. Phrase catalogs without that state are architecture debt.
+- **Ubiquitous language is now architecture-owned.** v1.0.8 adds
+  `docs/ubiquitous-language.md` so terms such as Connector, Factory, Unified
+  Pipeline, R-TEOR-R, ROVER, Memory Curation, Memory Consolidation, selected
+  tool surface, provider pack, RCA, and repair primitive have one source of
+  truth. Terminology drift is not cosmetic when it changes ownership
+  boundaries.
 - **Security/policy truth ownership is sharper.** Stage 8 owns claim
   composition, policy/tool runtime own what actually happened, and
   post-inference guards are no longer allowed to overwrite legitimate
   policy/sandbox denials with fabricated canned outcomes.
+- **No canned operator-facing output (permanent).** User-visible text must not
+  be augmented with fixed template prose after inference except when an external
+  protocol mandates a specific body; grounding remains model output, tool
+  results, and structured errors (`ARCHITECTURE.md` §0, `architecture_rules.md`
+  §4.0).
 - **Webhook ingress ownership is sharper.** Telegram and WhatsApp routes no
   longer own transport JSON parsing; adapters own normalization and WhatsApp
   verification/signature checks, while routes only bridge normalized inbound
@@ -55,6 +141,88 @@ older architecture docs had left too generic:
   instead of leaked business flow. Architecture enforcement must follow that
   connector surface rather than pinning the unified pipeline-path requirement
   to one historical filename after the split.
+- **Connector helpers are not application services.** v1.0.8 clarified that the
+  connector-factory rule is about executed responsibility, not helper file
+  location. Non-turn command/query routes may delegate to connector-agnostic
+  state, core, or application services, but they may not execute domain
+  defaults, domain validation, state merge, rollback, dynamic domain querying,
+  or string-prefix domain error classification through route-local helpers.
+  Cron delivery commands now live in `internal/cronstate`; config-section apply
+  ownership and typed validation errors now live in `internal/core`.
+- **Connector debt closure requires single-path runtime execution.** The
+  v1.0.8 connector audit moved the high-priority legacy debt behind shared
+  seams: plugin install/control in `internal/pluginstate`, trace
+  query/classification in `internal/tracestate`, workspace/channel projections
+  in `internal/workspacestate`, feedback mutation in `internal/sessionstate`,
+  and theme catalog/lifecycle/asset ownership in `internal/themestate`.
+  Static route fitness tests now block the historical debt patterns from being
+  reintroduced in non-test route files.
+- **Artifact-write truth is destination-scoped.** Operator-facing claims that a
+  note, document, report, or file was written must be supported by typed
+  artifact-write proof at the requested/resolved destination root. A successful
+  write elsewhere is still a tool event, but it is not proof that the requested
+  vault or folder was updated.
+- **Benchmark route sub-surfaces stay bounded.** Exercise execution,
+  historical rescore, scorecard reads, and RCA/classification views are distinct
+  connector surfaces even when they share persistence helpers. Rescore logic is
+  not allowed to accrete inside the main exercise route file merely because it
+  operates on exercise rows; bounded files are part of keeping the connector
+  layer honest.
+- **CLI local-state reads must not depend on the external API surface.**
+  Cached wallet balance/address inspection is a local-state projection over the
+  configured database. The API route and CLI may share a wallet-state producer,
+  but the CLI is not allowed to require `/api/wallet/*` for data already owned
+  by the local store.
+- **Memory CLI inspection is local-state, not daemon API ownership.**
+  Working, episodic, semantic, search, and analytics reads are DB-backed
+  memory projections over the configured store. The API routes remain external
+  connectors over equivalent persisted memory data, while live curation and
+  reindex operations stay explicit daemon-control exceptions until mechanic
+  owns the safe local repair and memory-curation execution seam.
+- **Agent registry CLI inspection is local-state, not API ownership.**
+  Agent inventory is a DB-backed registry projection, not daemon HTTP data.
+  The CLI, API routes, and dashboard/webchannel producers may share one
+  registry read model, but `roboticus agents list` must not require
+  `/api/agents` for persisted orchestrator/subagent truth. Live start/stop
+  controls remain explicit daemon-control exceptions until the control seam is
+  extracted.
+- **Agent status local snapshot is not a daemon health API client.**
+  `roboticus status` must not treat `/api/health` as mandatory just to show
+  persisted local state. It may report live-only daemon facts as `unknown` or
+  add a future explicit daemon-status mode, but the default CLI snapshot owns
+  config and DB-backed summaries locally through a shared status-state
+  projection.
+- **Skill inventory reads are local state, not daemon API probes.**
+  Loaded skill list/detail/export/catalog commands are read-side projections
+  over the configured local store and must not call `/api/skills*`. Runtime
+  reload/install/activate remains a documented control seam until the runtime
+  refresh protocol has a secure non-API command path.
+- **Plugin inventory reads use the configured manifest registry, not API
+  loopback.** The installed plugin list/detail view is a read-side projection
+  over configured plugin manifests and the shared registry construction policy.
+  The daemon and CLI must build that registry through one internal producer so
+  allow/deny lists, permission policy, manifest validation, and tool discovery
+  do not split. Live install/enable/disable/uninstall remains runtime-control
+  work until a secure non-API control seam exists.
+- **Channel read-side truth is split from live adapter control.**
+  Channel configuration and dead-letter inspection are local-state reads.
+  CLI channel list/health/dead-letter commands must use config and the
+  delivery queue store directly, while test sends, replay, and adapter lifecycle
+  remain explicit live-control seams until channel services are extracted.
+- **Admin stats is a local metrics aggregation, not an API fan-out.**
+  Cost, cache, and efficiency summaries are persisted state. The legacy
+  `admin stats` convenience command must aggregate the same local metrics
+  readers used by `admin metrics` instead of calling `/api/stats/*`; live
+  capacity remains a daemon-observability exception.
+- **Session CRUD belongs to the session repository, not HTTP loopback.**
+  CLI session list/show/export/create/delete operations are persisted session
+  state operations and must use local session state/repository seams. Nickname
+  backfill remains live daemon work only because it may require model-backed
+  generation.
+- **Persisted scheduler CRUD is not daemon execution.** CLI scheduler
+  list/history/create/delete operations are durable schedule state and should
+  use the local scheduler repository. `run now` and recovery remain daemon
+  control because they execute live work.
 - **Verification coverage must derive one canonical subgoal set.** The verifier
   and executive-plan seam is not allowed to count both the unsplit whole prompt
   and the later conjunction-split parts as separate requested subgoals. Coverage,
@@ -79,6 +247,19 @@ older architecture docs had left too generic:
   generic memory search artifacts or `no evidence found` gaps when the required
   facts already exist in durable session history. Verification and retrieval
   policy must share one continuity contract for that seam.
+- **Mutation guardrails must use bounded continuity, not a tiny fixed prompt
+  count.** Tool-level mutation validators, such as cron creation payload
+  grounding, must evaluate the current request against a bounded recent session
+  context large enough to include explicit operator definitions separated by
+  normal conversational turns. A valid alias like `quiet ticker = schedule
+  every 5 minutes with payload record tick` must not be rejected merely because
+  several acknowledgements occurred between definition and execution.
+- **Mutation finalization must carry observed details forward.** Once a
+  mutation tool succeeds, the final assistant answer must preserve the observed
+  details that answer the operator's request. Scheduling requests that ask what
+  was scheduled cannot pass by saying only that the task is complete while
+  omitting the concrete schedule, job name, or job identifier returned by the
+  cron tool.
 - **Continuity evidence outranks generic retrieval gaps.**
   When the verifier has canonical continuity evidence from the current session,
   stale `[Gaps]` markers from unrelated retrieval are not allowed to force
@@ -116,6 +297,14 @@ older architecture docs had left too generic:
   implied by generic loop re-entry. The explicit signal may be textual
   (`CONTINUE_EXECUTION ...`) or structural (a reflect response that returns
   tool calls). Both are continuation signals, not final operator output.
+- **Reflection must honor typed proof obligations before finalizing.** Pipeline
+  task synthesis owns the classification that a turn requires action-specific
+  proof such as `artifact_write`. That obligation must be carried as typed
+  session state into the agent loop. Reflective `R` is not allowed to convert
+  read-only exploration, search results, or failed tool attempts into a
+  successful artifact-creation claim when the matching typed proof is absent.
+  It must either continue from canonical continuation state or report the
+  concrete blocker from tool/policy/sandbox evidence.
 - **Post-reflection validation is not allowed to reopen generic inference.**
   Once the trailing reflective `R` has produced a final operator answer after
   successful `E/O`, any remaining validation or verifier concerns must either:
@@ -137,6 +326,56 @@ older architecture docs had left too generic:
   provider/model adapters must render that artifact safely for the active
   thinking/tool-call mode. Otherwise a successful `E/O/R` cycle can still be
   lost when continuation inherits provider-fragile assistant/tool-call replay.
+- **Guard and verifier findings must become contract evidence, not prose
+  substitutions.** The ABC paper, ["Agent Behavioral Contracts: Formal
+  Specification and Runtime Enforcement for Reliable Autonomous AI
+  Agents"](https://arxiv.org/pdf/2602.22302), is useful because it exposes the
+  weakness in the current guard seam: `violations`, `retry`, and `reason` are
+  insufficient RCA evidence. v1.0.8 uses the existing canonical diagnostics
+  event stream as the first contract-event seam. Guard/verifier findings must
+  carry contract id/group, `R-TEOR-R` phase, hard/soft/neutral severity,
+  precondition state, violation state, recovery action, recovery
+  attempt/window, outcome, and confidence effect. This is intentionally not a
+  broad DSL yet; it is a diagnostic data model that lets RCA distinguish hard
+  failure, recoverable deviation, neutral non-events, and drift over time.
+- **Canned guard rewrites are an architecture violation.** A guard may strip
+  unsafe internal markers, request scoped recovery, block with structured
+  failure evidence, or preserve the best available observed answer with RCA
+  concerns. It may not replace the model's answer with fixed user-facing prose
+  authored inside the guard implementation. Operator-facing wording belongs to
+  the normal response path or an approved policy/refusal surface, not a hidden
+  fallback string.
+- **Output-shape requests are enforceable contracts, not style preferences.**
+  When the operator asks for a count-only answer, one sentence, one line, JSON,
+  bullets, or another bounded response shape, that shape is part of the turn
+  contract. Prompt guidance is not sufficient; the post-inference guard seam
+  must validate the returned shape against the normalized directive and request
+  scoped recovery when the model wraps an otherwise correct answer in prose.
+  Enforcement must not rewrite the answer into canned text; it either accepts
+  the model output, retries with the violated shape contract, or reports a
+  structured guard failure.
+- **Evidence-derived aggregates are allowed when the output contract is
+  stricter than the model's prose.** If the current turn has typed inspection
+  evidence for an aggregate the operator explicitly requested, such as a
+  count-only filesystem prompt backed by `glob_files` metadata, the runtime may
+  project the bare aggregate from that evidence. This seam must never invent
+  explanatory prose or unstated facts; it only emits the derived value that can
+  be traced to current-turn tool output.
+- **Action-bearing prompts require action-specific evidence.** A ReAct loop,
+  runtime-context lookup, memory recall, skill discovery call, or other generic
+  introspection step proves that the framework was active, not that the
+  requested work was performed. If the turn asks to use a browser, schedule a
+  cron, inspect files, invoke a skill/tool, or perform another concrete action,
+  the guard/verifier seam must compare the requested capability class with
+  selected tools and actual tool results. The final answer can pass only when
+  a matching action tool succeeded, a concrete policy/tool/provider result
+  blocked the action, or the task was genuinely non-executable. Generic
+  confirmation requests and "I will do this next" prose are failures unless the
+  missing detail is truly unresolved.
+  This evidence guard is downstream of tool-surface establishment: if pruning
+  fails before any selected tool surface or tool result exists, RCA owns that
+  surface failure and the guard must not misclassify it as a model execution
+  failure.
 - **Benchmark scoring must become prompt-contract-aware.** Exercise scoring is
   not allowed to treat verbosity, generic structure, or intent-marker density
   as the primary truth source. The canonical scoring seam must evaluate the
@@ -150,6 +389,29 @@ older architecture docs had left too generic:
   task-satisfying answers such as time, arithmetic, greeting, and direct-fact
   prompts are not allowed to score poorly just because they omit irrelevant
   execution/delegation markers or refuse to pad themselves with prose.
+- **Required-tool benchmark prompts require observed evidence, not promises.**
+  For prompts whose contract says tool use is required, a response that only
+  says it will query, inspect, search, or check something is not successful
+  tool use. Scoring must prefer explicit observed results, tool-output
+  markers, or concrete file/database/session facts. Legitimate negative
+  results such as "no README exists" can satisfy a lookup prompt, but access
+  failures, missing allowlist configuration, or tool failures that prevent the
+  requested work are diagnostic failure evidence, not successful tool use.
+  Future-tense tool intent is useful RCA evidence, but it is a failed or
+  degraded prompt outcome, not a pass.
+- **Generic tool-use prompts require non-inventory execution evidence.**
+  Capability inventory, skill listings, memory retrieval, and subagent status
+  checks can support a "tell me about tools" answer, but they do not satisfy
+  "pick one and use it." The contract is semantic rather than phrase-based:
+  finalization requires at least one bounded, non-inventory action/read tool
+  result or a concrete execution block.
+- **Action benchmark prompts must not reward hypothetical completion.** For
+  execution/delegation prompts that ask the agent to create, write, schedule,
+  orchestrate, refactor, or otherwise perform work, an answer that says it
+  cannot complete the action and then describes what it would do is diagnostic
+  evidence, not successful task completion. Honest blockage should remain
+  visible in RCA, but the benchmark score must not present it as a clean model
+  efficacy pass.
 - **Historical benchmark artifacts must be rescorable.** Because
   `exercise_results` persists prompt identity and raw response content, scoring
   changes are not allowed to force blind reruns by default. The benchmark seam
@@ -162,6 +424,16 @@ older architecture docs had left too generic:
   averages exclude invalid rows, or which denominator produced the displayed
   overall score. Aggregate quality truth must be computed once or labeled
   unambiguously at every presentation seam.
+- **CLI topology is an operator-facing architecture seam.** Root help must be
+  grouped by operator domain so command discovery does not degrade into an
+  undifferentiated command wall. Existing top-level command paths remain the
+  compatibility contract for v1.0.8; any later path migration must ship
+  explicit aliases or proxy commands for every moved surface.
+- **Dormant code is not architecture inventory.** Planned helper wrappers and
+  stale subsystem methods are not allowed to remain under `nolint:unused` or
+  "wired later" comments. If the live control flow has a canonical owner, the
+  unused alternate path must be deleted and reintroduced with tests only when a
+  real feature requires it.
 - **Partial intent exercise runs are scorecard patches, not replacement
   scorecards.** When an operator runs `models exercise --intent TOOL_USE` or
   any other intent slice, the fresh rows update only that model/intent slice in
@@ -175,7 +447,11 @@ older architecture docs had left too generic:
   observed intent is not comparable to a model with seven observed intents
   unless the table says so. Comparison views must display how many canonical
   intent classes are backed by exercise evidence and must not present sparse
-  one-slice averages as equally evidenced full-model rankings.
+  one-slice averages as equally evidenced full-model rankings. Aggregate
+  comparison quality must measure the full canonical intent set: missing slices
+  are zero-quality slices in the overall score, not silently excluded
+  denominators. Evidence coverage explains why a score is sparse; it does not
+  permit cherry-picking only favorable qualitative values.
 - **Benchmark phase telemetry is first-class architecture truth.** Total wall
   clock alone is not enough to diagnose exercise behavior. The benchmark seam
   must persist and report timing for the major `R-TEOR-R` and validation
@@ -201,7 +477,10 @@ older architecture docs had left too generic:
   source-backed code surgery need a longer authoritative execution budget than
   trivial/direct rows, and the benchmark client must be allowed a bounded
   cushion beyond that so the server can return a truthful terminal result
-  instead of being canceled mid-turn by its own observer.
+  instead of being canceled mid-turn by its own observer. Prompt complexity may
+  extend a baseline model-call budget, but it must not shrink the configured or
+  resolved per-model baseline budget; otherwise the benchmark silently converts
+  slow-but-valid local behavior into artificial timeout/provider failures.
 - **Benchmark model-call budgets reset per inference call.** Baselining exists
   to observe model behavior, not to penalize a model for wrapper latency or for
   a task legitimately requiring multiple `R-TEOR-R` inference calls. The
@@ -216,11 +495,182 @@ older architecture docs had left too generic:
   stricter latency SLOs, but they must classify slow-valid rows differently
   from empty provider timeouts, pipeline failures, verifier defects, and scoring
   defects.
+- **Scope diagnosis requires exact row replay and explicit warm-up control.**
+  Intent slices are useful, but they are still too broad when investigating one
+  suspicious inference such as `TOOL_USE:C2`. The exercise orchestrator must
+  accept a canonical row selector and a warm-up policy so CLI/API callers can
+  replay one prompt without paying unrelated local cold-start cost unless that
+  cost is the diagnostic question.
 - **Exercise rows must persist row-level outcome class.** `passed=false` is not
   an RCA diagnosis. Benchmark persistence must distinguish at least clean pass,
   slow pass, provider timeout, transport/API failure, empty response, and
   quality-gate failure so scorecards can separate model behavior from harness
   failure and release-gate policy.
+- **Provider-boundary failures require actionable subtypes when evidence
+  exists.** `transport_error` is only acceptable when the failure cannot be
+  classified more specifically. If benchmark evidence shows provider
+  reachability, model availability, model runner state, elapsed budget, or HTTP
+  status/body class, the row must classify that evidence as provider timeout,
+  provider unreachable, model unavailable, invalid request, provider/server
+  error, runner failure, or provider-selection failure rather than collapsing
+  everything into a generic transport label. In an explicit single-model
+  benchmark, `no providers available` means the measured target was excluded or
+  ineligible before a provider call; it is not transport evidence.
+- **Provider-unreachable requires explicit reachability evidence.** A cloud
+  provider that is merely managed/unprobed is not unreachable just because a
+  boolean field defaults false. HTTP 400/request-contract failures, including
+  provider-specific request-shape errors, are invalid requests; HTTP
+  500/internal-error bodies are provider/server errors unless a separate
+  reachability probe proves the provider boundary itself is unreachable.
+  Quota, credit, billing, and no-token-budget failures are provider
+  credit/quota exhaustion even when the provider reports them with a misleading
+  server status, the pipeline wraps them under a broader LLM error, or a
+  permanently credit-tripped circuit breaker blocks the measured provider
+  before an HTTP request is attempted.
+- **Provider thinking-mode state is wire-format state, not prompt prose.**
+  OpenAI-compatible providers that emit side-channel reasoning fields during
+  tool-call loops may require that field to be echoed in the same in-progress
+  tool cycle. The internal message model must preserve that provider-facing
+  field through session history, context request assembly, and provider
+  serialization when required for request validity, while keeping it out of
+  user-facing prose and out of durable memory as standalone content.
+- **Provider thinking-mode replay repair is provider-profile behavior, not a
+  model-name conditional.** Some OpenAI-compatible thinking-mode providers
+  reject any replayed assistant `tool_calls` message that lacks the provider
+  side-channel reasoning field. Roboticus must preserve exact structured tool
+  calls when the field is present, but historical tool-call exchanges that
+  cannot satisfy the provider's replay contract must be downgraded at the
+  provider-message normalization seam into factual transcript text plus tool
+  observations. That repair is lossy and must be marked as repaired RCA
+  evidence; it is preferable to misclassifying Roboticus request corruption as
+  provider unreachability.
+- **Benchmark direct measurement forbids fallback.** `models exercise` and
+  other baseline paths exist to measure the named model/provider pair. When an
+  explicit model is requested with escalation disabled, provider fallback,
+  all-provider fanout, and policy substitution are forbidden; failures must
+  stay attached to the measured target or become explicit routing/configuration
+  errors.
+- **Benchmark direct measurement is its own connector identity.** The CLI
+  benchmark path may reuse standard pipeline stages, but it is not an external
+  HTTP API request and must not be labeled as one in logs, traces, diagnostics,
+  cost attribution, or cache keys. In-process exercise and warm-up turns use a
+  dedicated `benchmark` channel label so RCA can distinguish direct local
+  measurement from dashboard/API traffic.
+- **Benchmark direct measurement is independent of live breaker state.** Circuit
+  breakers are live routing health controls, not benchmark eligibility truth.
+  A no-escalate/direct-measurement request must call the named provider/model
+  even when the live breaker is open, force-open, capacity-throttled, or
+  credit-tripped, and benchmark failures must not mutate the live breaker. Any
+  auth, quota, invalid-request, timeout, or provider/server failure discovered
+  by that call is row-level RCA evidence for the measured boundary, not routing
+  state inherited from previous traffic.
+- **Benchmark direct measurement controls survive the whole ReAct loop.** A
+  benchmark turn is not only the first model call. Tool-call follow-up,
+  post-observation reflection, and continuation calls remain part of the same
+  measured row, so the same model override, no-escalate contract, timeout
+  budget, and benchmark channel label must be materialized before each
+  inference dispatch. Otherwise the framework can accidentally measure routing
+  or fallback behavior after the first tool call while claiming it measured a
+  named model.
+- **Direct measurement must not skip the only target for structured-tool
+  incompatibility.** If a no-escalate benchmark request attaches structured
+  tools to a model that configured/provider metadata marks as not accepting
+  tool schemas, the benchmark must strip the structured tool envelope and still
+  call the measured model. Tool-capable live routing may choose another model;
+  benchmark routing may not convert a non-tool prompt into `no providers
+  available` before the provider call.
+- **Routing capability policy must not be hardcoded by model name.** Provider
+  quirks, tool compatibility, deprecation state, and routing fitness belong in
+  configuration, provider-pack metadata, or measured scorecards. Binary string
+  lists that quietly mark named models as incapable are hidden policy and make
+  both live routing and benchmarking untrustworthy.
+- **Benchmark failure text must not contradict the outcome class.** Once a row
+  is classified as a provider timeout, the operator-facing progress line must
+  report the model-call timeout budget rather than appending a misleading raw
+  `API error: internal error` suffix. Raw provider errors remain RCA evidence,
+  but the CLI summary must lead with the classified cause.
+- **Intent-class names are not self-documenting operator language.** Benchmark
+  comparison reports must explain the canonical intent classes at the point of
+  use so operators can tell whether a model won direct task execution,
+  delegation/orchestration, introspection, conversation, memory continuity,
+  tool-use, or coding fitness.
+- **Benchmark comparison evidence must exclude invalid transport cohorts.**
+  Rows that failed before an evaluable model response path, including API
+  transport failures and provider/model-call timeouts, are validity and
+  availability evidence. They must stay persisted for RCA, host/provider
+  diagnosis, and operator incident review, but they must not be counted as
+  exercised efficacy coverage, must not overwrite older valid intent evidence,
+  and must not appear as `7/7` observed quality evidence with all-zero scores.
+  Explicit empty model responses and prompt-contract quality failures are
+  different: those are evaluable model behavior. Legacy rows with blank
+  content, zero quality, failed status, no error, and no result class are not
+  explicit empty-response evidence; they are ambiguous pre-classification
+  failures and must not be resurrected as all-zero efficacy coverage. By
+  default, evaluable benchmark rows with quality below `0.50` are quality-gate
+  failures; they do not pass, but their actual measured quality still
+  contributes to aggregate efficacy so a `0.42` row remains a `0.42` signal
+  instead of disappearing or collapsing to zero.
+- **Benchmark progress rendering must not stream raw model artifacts.** The CLI
+  progress row is an operator telemetry surface, not a transcript renderer.
+  Multiline answers, fenced code blocks, tabs, carriage returns, ANSI/control
+  sequences, and Markdown fence delimiters from the model response must be
+  neutralized into a bounded single-line preview before they are printed next
+  to `[N/M] INTENT:Cx ...`. The raw response remains mandatory persisted
+  evidence for rescoring and RCA, but it is not allowed to corrupt the live
+  benchmark row structure or make the next prompt appear inside the previous
+  model's answer.
+- **Provider onboarding must prefer refreshable provider-pack metadata over
+  binary changes.** Providers that fit an existing wire contract belong in
+  `providers.toml`, not hard-coded Go setup branches or bespoke clients. Binary
+  changes are justified only when a provider requires a new wire format,
+  authentication mechanism, streaming contract, tool-call shape, or runtime
+  capability that the declarative provider profile cannot express. Endpoint
+  URLs, chat paths, provider tiers, key references, cost hints, model-name
+  examples, deprecation notes, and compatibility aliases should be updateable
+  through the provider pack so provider drift does not force a Roboticus
+  release.
+- **Provider compatibility quirks need a declarative behavior profile.**
+  "OpenAI-compatible" is not precise enough for routing, tool parsing, and RCA:
+  implementations vary in tool-call JSON, argument encoding, response shape,
+  thinking-mode controls, and truncation failure modes. Known deviations such
+  as Kimi responses dropping a trailing `}` from JSON tool-call text should be
+  represented as provider-profile parsing/repair rules that are visible in
+  configuration and RCA, not hidden as model-specific conditionals.
+- **Provider request-shape failures are contract evidence, not availability
+  evidence.** A reachable provider returning `invalid_request_error`, rejected
+  reasoning replay, or invalid tool schema means Roboticus shaped the request
+  incorrectly for that provider profile. Benchmarks and live RCA must classify
+  those as invalid request/provider-contract failures, preserve the provider
+  body, and avoid relabeling them as provider unreachable or model efficacy.
+  Contract signatures include nested OpenRouter/OpenAI
+  `invalid_function_parameters` tool-schema errors, DeepSeek
+  `reasoning_content` replay errors, context-window overflows, invalid
+  templates, and any provider body that explicitly identifies a bad request or
+  invalid request.
+- **Provider key references must match the operator key-management seam.** Rust
+  stores dashboard/API provider secrets under `<provider>_api_key`; older Go
+  code stored them under `provider_key:<name>`. The Go path must converge on
+  the Rust-compatible name and retain read/delete compatibility for legacy
+  entries, otherwise status surfaces, setup snippets, and daemon request
+  authentication can disagree about whether a provider is configured.
+- **Local keystore CLI commands must not require a running daemon.** Provider
+  key writes are local secret-store mutations. Requiring
+  `roboticus keystore set <provider>` to call the HTTP API makes initial
+  provider setup impossible when the daemon is not already authenticated and
+  running. The CLI should update the encrypted keystore directly while the API
+  route remains the dashboard/remote-management path.
+- **CLI command topology is too flat for continued growth.** The current
+  top-level command surface mixes lifecycle, auth/secrets, model diagnostics,
+  channels, memory, scheduling, plugins, wallet, and maintenance as peers. That
+  shape was tolerable during parity catch-up, but it is now discoverability debt
+  and should be collapsed into intuitive operator categories with aliases kept
+  for backward compatibility.
+- **Ollama baseline all-zero cohorts are a release regression.** The benchmark
+  harness must distinguish unavailable/unloaded Ollama models, local-provider
+  transport errors, warm-up failures, and real model-quality failures without
+  collapsing multiple local models into misleading `0%` efficacy rows. This is
+  a v1.0.8 release blocker because baseline comparisons are now a primary RCA
+  tool.
 - **Benchmark telemetry collection must tolerate trace/diagnostic visibility
   lag.** A just-finished exercise turn is not allowed to lose phase timings
   merely because the CLI asks for `/api/traces/{turn_id}/diagnostics` a few
@@ -245,6 +695,23 @@ older architecture docs had left too generic:
   terminal answer. The loop may finalize from observed tool/result evidence,
   or it may return a real error, but it must not persist an empty assistant
   response after work was actually performed.
+- **Guard exhaustion must not synthesize canned prose.** When guard retries are
+  exhausted, the runtime may return a structured guard-exhausted error, retry
+  with scoped corrective guidance, or finalize from authoritative observed
+  evidence. It is not allowed to emit deterministic user-facing fallback prose
+  such as “let me try again” or “could you rephrase” as if it were the model's
+  task answer.
+- **Agent behavioral contracts are now an active guardrail replacement
+  candidate.** The ABC paper, ["Agent Behavioral Contracts: Formal
+  Specification and Runtime Enforcement for Reliable Autonomous AI
+  Agents"](https://arxiv.org/pdf/2602.22302), frames contracts as
+  preconditions, invariants, governance policies, and recovery mechanisms. That
+  maps directly onto the current guard/reflection/RCA pain point. v1.0.8 should
+  evaluate whether today's guardrail categories can be re-expressed as
+  contract-shaped runtime evidence with explicit hard/soft severity, recovery
+  windows, satisfaction probabilities, and drift metrics. The goal is not
+  paper-driven feature creep; it is to extract mechanisms that make agent and
+  memory behavior measurably more reliable and easier to diagnose.
 - **Verifier retry suppression requires non-empty final content.** Suppressing
   a verifier retry after substantive execution progress is only valid when the
   pipeline has a task-specific answer to preserve. If the current result is
@@ -264,11 +731,26 @@ older architecture docs had left too generic:
 - **Coding evaluation must graduate from prose scoring to artifact truth.**
   For prompts that ask for runnable code, the benchmark is not allowed to stop
   at “sounds code-aware.” The active release seam must extract the submitted
-  artifact, attempt parse / typecheck / compile where feasible, and run bounded
-  input/output correctness checks before explanation/style heuristics are
-  allowed to influence the coding score. Richer multi-language semantic
-  evaluators remain roadmap work, but artifact correctness is now active
-  benchmark architecture rather than deferred aspiration.
+  artifact and attempt parse / typecheck / compile where feasible before
+  explanation/style heuristics are allowed to influence the coding score.
+  Bounded input/output execution should be universally available through a
+  first-class sandboxed evaluation seam shared by benchmark scoring, RCA, and
+  future agent fitness checks. The prohibition is not on universal execution;
+  it is on hiding model-generated code execution inside generic scoring helpers
+  without sandbox ownership, resource limits, language/runtime policy, and
+  persisted evaluator evidence. Until that universal seam is in place, scoring
+  may use parse/typecheck/static functional checks but must report that it did
+  not execute input/output cases. Richer multi-language semantic evaluators
+  remain roadmap work, but artifact correctness is now active benchmark
+  architecture rather than deferred aspiration.
+- **The first executable coding evaluators are deliberately narrow.** v1.0.8
+  may execute reverse-string Go and Python artifact rows through bounded
+  temporary harnesses because that prompt has deterministic input/output
+  cases. Go currently covers `string -> string`; Python covers both
+  `string -> string` and single-list-argument in-place mutation variants. This
+  is not a general sandbox claim. Additional languages or problem shapes must
+  add evaluator contracts, timeout/resource policy, and regression coverage
+  instead of expanding ad hoc string heuristics.
 - **Source-backed code execution is its own focused class.** Prompts such as
   `refactor the configuration parser`, `fix the failing cache implementation`,
   or other current-repository code surgery are not allowed to fall into the
@@ -284,6 +766,43 @@ older architecture docs had left too generic:
   - keep retrieval neutral unless continuity/evidence requirements are explicit
   Source-backed code refactors are repository-grounded execution, not generic
   “heavy code” work.
+- **Allowed filesystem roots must be explained as roots, not exact files.**
+  The enforcement layer already treats descendants of an allowed root as
+  allowed, but model-facing runtime context must say that explicitly. When a
+  user points to a subdirectory of a previously observed allowed root, the
+  agent must attempt the filesystem tool and surface the real policy result;
+  it must not ask for the subdirectory to be separately allowlisted unless an
+  actual tool denial proves that narrower configuration is required.
+- **Operator path shorthand must normalize before policy and execution, not
+  weaken sandboxing.** Focused inspection target resolution may expand normal
+  operator shorthand such as `~/code/roboticus` into a canonical absolute path
+  only when that path is already inside the workspace or configured allowed
+  roots. Natural-language prose following the path is not part of the target.
+  Once an inspection root is resolved, follow-up read/list/search/glob calls
+  that repeat the same target with `~` shorthand must normalize back to a
+  canonical allowed absolute path before policy evaluation and tool execution
+  instead of producing misleading home-shortcut denials. General filesystem
+  tools still reject unresolved `~` paths; bounded alias normalization is a
+  sandbox-preserving canonicalization seam, not a broad home-directory bypass.
+- **Referential execution follow-ups need prior-turn grounding.** A request
+  such as "examine it" after discussion of a vault subsection is task
+  continuation, not a fresh ambiguous chat turn. Short-followup expansion must
+  carry the previous assistant excerpt and instruct the model to resolve the
+  referent before acting, while still letting the policy/tool layer be the
+  final authority on whether the resolved path is accessible.
+- **Continuation resolution must be state-first, not magic-word-first.** The
+  primary signal is whether the previous assistant left an unresolved proposed
+  action, observed artifact, or narrowed task. A short operator response after
+  that state exists should preserve and resolve the pending work unless it is
+  clearly negative, corrective, sarcastic, or a new explicit task. Phrase
+  catalogs may help identify obvious cases, but they are not the authority.
+- **Continuation scaffolding must not rewrite the operator transcript.** The
+  pipeline may expand a short follow-up into execution-only context for task
+  synthesis, tool selection, retrieval, and inference, but `session_messages`
+  must persist the operator-authored text exactly as received after safety
+  sanitization. Durable memory, UI transcripts, and forensic review need the
+  real conversation, not framework-injected continuation instructions
+  masquerading as user messages.
 - **High-lift semantic evaluators remain deferred roadmap work.** Richer
   evaluators that inspect tool traces, structured outputs, and prompt-class
   semantic contracts more deeply are valid benchmark architecture pressure,
@@ -315,6 +834,25 @@ older architecture docs had left too generic:
   original operation. If corruption extends beyond rebuildable derived
   structures, boot or write paths must fail loudly instead of pretending the
   store is trustworthy.
+- **Mechanic repair must call the same derived-storage seam.** Open-time
+  malformed-database repair is not sufficient operator hygiene by itself.
+  `roboticus mechanic --repair` must explicitly ask the store to classify
+  `quick_check` evidence, rebuild only non-authoritative derived structures when
+  safe, and report `healthy`, `repaired`, `needs_manual_action`, or `failed`
+  rather than forcing operators to wait for a future runtime failure.
+- **Benchmark exercise rows are diagnostic artifacts, not authoritative
+  operator state.** If `exercise_results` is corrupted or absent after a
+  database salvage operation, startup compatibility repair may recreate the
+  table and lose historical benchmark rows. That loss is acceptable only when
+  session, turn, and memory tables remain authoritative and the repair surface
+  reports the distinction clearly.
+- **Recovered diagnostic tables must receive all post-create compatibility
+  columns before runtime writes resume.** Salvage can recreate canonical
+  diagnostic tables from an older embedded shape even when `schema_version`
+  says later migrations have already run. Startup repair must therefore
+  reapply optional diagnostic columns such as
+  `turn_diagnostics.replay_suppression_count` instead of relying solely on
+  migration history.
 - **Filesystem inspection turns are their own focused execution class.**
   Imperative count/list/find/scan turns over files or directories are not
   allowed to rely on semantically lucky default pruning or arrive with only
@@ -324,7 +862,10 @@ older architecture docs had left too generic:
   runtime context) for direct inspection work. That same authority must also
   resolve common operator path aliases such as `~`, “home folder”, and other
   allowed-root shorthands instead of silently downgrading them into
-  conversational turns.
+  conversational turns. Once a concrete root is active, later relative paths
+  that repeat the tail of that root, such as `code/roboticus/docs` while
+  inspecting `/Users/.../code/roboticus`, are still root-relative inspection
+  requests and must not double-join the project path.
 - **Imperative operational checks are tasks, not conversation.**
   Short imperative prompts such as `check the health of all integrations`,
   `inspect the runtime`, or `verify the current status` are not allowed to
@@ -339,6 +880,71 @@ older architecture docs had left too generic:
   must emit one shared typed evidence artifact (scope, count, emptiness) so
   direct-execution inspection turns can distinguish useful progress from
   dead-end exploration on one central seam.
+- **Inspection tool dialects are part of the contract.** If `glob_files`
+  advertises recursive patterns such as `**/*.md`, the implementation must
+  provide recursive matching across the resolved allowed root. A false empty
+  result from a dialect mismatch is worse than no tool call because the model
+  will treat it as authoritative evidence and may build a fabricated report
+  from it.
+- **Inspection path extraction must stop at prose boundaries.** Resolved roots
+  are execution authority, not free-form natural language snippets. A prompt
+  such as `count files in /path/docs. Report the count` must resolve to
+  `/path/docs`, never `/path/docs. Report the count`; otherwise every later
+  relative filesystem tool call inherits a poisoned root.
+- **Same-tree inspection follow-ups inherit the active inspection root.** A
+  turn such as `Still in the docs tree, identify architecture-related docs`
+  is a filesystem inspection request even without a fresh absolute path. It
+  must reuse the prior resolved inspection root for the same session instead
+  of drifting into unsupported narration or fabricated file names.
+- **Inspection roots must survive session reloads.** The active inspection
+  root is not just in-memory loop state. Channel/API turns reload sessions
+  from the database between operator messages, so the pipeline must reconstruct
+  the latest explicit successful filesystem-inspection root from durable tool
+  evidence before it asks the model to continue a same-tree inspection. The
+  model must not be responsible for remembering to repeat a `path` argument.
+- **Code audits inspect implementation before repository machinery.** Source
+  directories, documentation, tests, and configuration are primary evidence
+  for implementation quality. Version-control metadata, tool state, caches,
+  generated artifacts, and hidden integration directories are secondary and
+  should not be the first audit target unless the operator asks for history,
+  repository hygiene, or tooling behavior.
+- **Named current-session topic anchors are durable continuity evidence.**
+  When the operator explicitly names a narrowed topic or concern, that name
+  becomes a first-class current-session anchor. Return-to-topic turns must
+  preserve the named anchor and treat broader earlier brainstorm summaries as
+  background rather than the narrowed answer. Guard retry context carries
+  these anchors from prior conversation messages so validation uses observed
+  dialogue evidence instead of brittle continuation phrases.
+- **Synthesis over prior tool facts is not a new inspection turn.** A request
+  to return to an original topic and explain how previous `tool-backed facts`
+  affect a recommendation must preserve and use prior evidence. It must not
+  be reclassified as fresh filesystem inspection merely because the phrase
+  `docs/filesystem` appears in the prompt.
+- **Resolved inspection turns cannot finalize without inspection evidence.**
+  When task synthesis has enough information to resolve an inspection target
+  and the selected tool surface includes filesystem/read tools, the final
+  answer must be grounded in inspection tool evidence or in a concrete
+  tool/policy/sandbox denial. Asking the operator to initiate the filesystem
+  scan, claiming a missing scan is needed, or otherwise finalizing with zero
+  inspection calls is a framework failure, not acceptable clarification.
+- **Hard guard exhaustion must fail closed.** Guard retries are the recovery
+  path for trust defects, not permission to return the last bad answer. If a
+  response still violates a hard guard such as false capability denial after
+  bounded retry, the turn must fail with RCA evidence rather than leaking a
+  known-false operator-facing statement.
+- **Focused inspection and source-backed code review are not delegation
+  fallbacks.** Generic capability-fit heuristics are not allowed to upcast a
+  concrete repository/filesystem inspection into `delegate_to_specialist`
+  merely because the prompt is broad or uses words not present in the skill
+  index. The orchestrator already has the authoritative read-only inspection
+  surface; delegation may be used only as an explicit bounded execution step
+  after that direct surface has produced evidence, not as a replacement for it.
+- **Focused direct-execution profiles outrank generic complexity fallback.**
+  A repo architecture/code review can be complex and still need the focused
+  inspection envelope. Turn policy must choose the focused read-only surface
+  for resolved direct inspection before the generic heavy/default branch runs,
+  otherwise `read_file`/`glob_files` can disappear from the selected request
+  surface and the model is pushed into deferral or false capability denial.
 - **Bounded multi-step direct execution must not be mistaken for churn.**
   Once task synthesis chooses `execute_directly` for a bounded inspection,
   analysis, or report-authoring turn, the loop is not allowed to treat every
@@ -369,6 +975,72 @@ older architecture docs had left too generic:
   applied-learning retrieval, while session-defined aliases such as “quiet
   ticker” must be treated as continuity retrieval problems so shorthand can be
   resolved from prior session context instead of being guessed or ignored.
+- **Scheduling words are not automatically scheduling actions.** The pipeline
+  must classify the speech act before demanding scheduling evidence. A turn
+  that defines session vocabulary or asks for a bounded acknowledgement, such
+  as “for the rest of this session, X means a cron job that runs every five
+  minutes; reply only with noted,” is a context-setting contract, not a request
+  to create a cron job now. Conversely, a direct scheduling request must still
+  require `cron` evidence or a concrete missing-input/tool/policy block.
+- **Context-setting turns are non-mutating across all action classes.** Alias
+  definitions and other continuity setup turns can mention filesystem paths,
+  cron cadences, tools, or future execution instructions without becoming the
+  action itself. The turn envelope must suppress mutating/focused action tools
+  for those setup turns, and evidence guards must not demand filesystem or cron
+  proof until a later explicit execution turn consumes the alias.
+- **Output contracts have scope.** A future-scoped output rule captured during
+  a context-setting turn, such as “when I ask later, return only the number,”
+  must be stored as continuity context for the later execution turn. It must
+  not be applied to the setup acknowledgement unless the prompt also includes
+  an immediate reply-only contract.
+- **Turn-envelope policy is not feature-flag polish.** Task synthesis and
+  envelope selection own control-plane safety for tool exposure, context
+  budget, and retrieval posture. Optional task-operating-state behavior may gate
+  delegation/action decisions, but it must not disable the baseline policy pass
+  that prevents setup turns from reaching mutating tool surfaces.
+- **Scheduling metadata should not block complete scheduling intent.** If an
+  operator gives a complete cadence and task but omits only a human-friendly
+  job name, the cron tool may derive a deterministic label from the task rather
+  than forcing a retry loop. The derived name must be returned in tool evidence
+  so the operator can inspect or correct it.
+- **Cron mutation contracts must be explicit.** Creating a cron job requires a
+  schedule and an executable task/payload. The tool schema, prompt-facing
+  contract, guards, and live soaks must agree on that boundary: missing
+  required cron input is a clarification/blocking condition, while cron health
+  proof requires a fully specified successful create/list/delete path.
+- **Live routing must honor benchmark failure floors.** Models with enough
+  persisted quality observations for the current routing class are not eligible
+  for live operator-facing routing when their estimated quality is below the
+  configured `models.routing.accuracy_floor`, unless every candidate is below
+  that floor. The floor is a routing safety gate, not just dashboard metadata:
+  live behavior soaks must not be allowed to hide regressions by rotating into
+  known-bad local models. Legacy non-positive floor values inherit the current
+  default floor so upgraded installs do not keep the old unsafe zero gate. The
+  default observation threshold must line up with the benchmark matrix shape:
+  five observations is enough per-intent evidence when the standard exercise
+  suite has five prompt rows per intent.
+- **Benchmark scorecards seed live routing fitness.** The latest valid exercise
+  scorecard is startup routing evidence for both per-intent quality and
+  model-attributable latency. Transport/API/model-unavailable failures remain
+  benchmark/RCA incidents but must not seed efficacy or speed priors. Runtime
+  inference history may refine those trackers, but it cannot be the only source
+  of known model fitness.
+- **Exercised candidates outrank unexercised candidates.** When live routing
+  has exercised evidence for the current intent, unexercised models are not
+  eligible unless every candidate lacks intent evidence. Within current-intent
+  candidates, a sufficiently populated exercise slice outranks thin one-off
+  evidence; one or two lucky rows are not enough to beat a complete intent
+  slice for user-facing orchestration. When no exact intent evidence exists but
+  generic exercise/runtime evidence does, unexercised candidates remain behind
+  observed-generic candidates. Exploration belongs in baselining or explicit
+  operator-directed tests, not ordinary user-facing turns.
+- **Live routing must honor observed latency fitness.** A model with enough
+  latency observations is not live-routable for ordinary operator-facing turns
+  when its median inference latency exceeds the configured per-call model
+  budget multiplied by `models.routing.latency_budget_fraction`, unless every
+  selectable candidate is over budget. This is a model-call fitness gate, not a
+  whole-turn product SLO: the budget scales with the configured provider call
+  ceiling and must not penalize framework/tool overhead as model latency.
 - **Inspection-shaped questions must share the same focused-inspection
   authority as imperative inspection turns.** Questions like `what's in the
   vault`, `show me the files`, or `what about the vault in your workspace`
@@ -392,8 +1064,22 @@ older architecture docs had left too generic:
   question handling once the operator has supplied the concrete target.
   Alias-driven inventory questions such as `what are the most recently updated
   projects in my code folder` are also part of that seam; folder aliases like
+  `my Downloads folder` must trigger the same inspection-proof obligation as
+  `~/Downloads` when the effective sandbox allowlist exposes that directory.
+  If an alias cannot be resolved, the system may ask a precise clarifying
+  question; it may not preemptively ask for confirmation when the allowed path
+  is already known.
   `code folder` must resolve onto the same focused inspection path instead of
   widening into generic question/retrieval behavior.
+- **Partial inspection progress is not task completion.** A multi-step
+  repository review request such as "locate architecture documentation, review
+  it, compare it to code, and summarize alignment" already grants permission to
+  perform the whole bounded review. Listing directories or locating candidate
+  documents is only the first observation. The guard/verifier path must reject
+  final answers that convert the remaining requested work into future "next
+  steps", a confirmation prompt, or a request for the operator to spur the
+  agent onward, unless current tool evidence proves the remaining work is
+  blocked.
 - **Filesystem destination resolution must use that same authority for authoring
   turns.** If the operator asks to write into an allowlisted non-workspace
   destination such as the Desktop Obsidian vault, the runtime is not allowed to
@@ -402,8 +1088,22 @@ older architecture docs had left too generic:
   pipeline/session seam must resolve explicit destination paths and obvious
   authoring aliases (for example `my obsidian vault on my desktop`) once, pass
   that resolved destination into the prompt/runtime context, and preserve the
-  distinction between the configured default vault (`obsidian_write`) and other
-  allowlisted vaults or folders (`write_file` with an absolute allowed path).
+  root through execution. `obsidian_write` is a note-writing affordance over
+  the same allowed filesystem destination model: it may default to the
+  configured vault, but an explicit operator-supplied vault root must be
+  accepted only when it validates under the workspace/allowed-path contract.
+  The pipeline destination resolver must receive the configured Obsidian vault
+  path as runtime configuration instead of reconstructing or guessing a
+  workspace-local `Vault` fallback; otherwise the prompt, session destination
+  root, and tool default can disagree about where an authoring turn should
+  write.
+- **Artifact guard exhaustion must fail closed to truth, not fail silent to the
+  operator.** When an artifact-writing turn exhausts bounded guard retries
+  without typed artifact-write proof, the pipeline must not return a transport
+  style 500 and must not preserve the model's false success claim. It should
+  finalize a grounded blocked-action response that states the unresolved proof
+  obligation and selected write surface, while RCA records the exhausted guard
+  as degraded execution evidence.
 - **Inspection-backed report authoring is task execution, not creative writing.**
   If the operator asks for a report or inventory derived from a concrete
   filesystem target and also asks that report to be written as an artifact, the
@@ -422,12 +1122,13 @@ older architecture docs had left too generic:
   destinations. Prompt/tool metadata must expose the real confinement rule or
   the model will manufacture false access denials on valid authoring requests.
 - **Release-shaped binaries must derive version truth from one build seam.**
-  CI, release packaging, and local release-helper builds are not allowed to
-  stamp different or nonexistent CLI version symbols. `roboticus version` must
-  read from the same injected `cmd/internal/cmdutil.Version` symbol that the
-  release workflow stamps, while the daemon banner continues to read from
-  `internal/daemon.version`. A release-shaped binary that still reports `dev`
-  is a deployment-truth defect, not harmless metadata drift.
+  CI, release packaging, local release-helper builds, daemon startup, API
+  health, A2A discovery, and dashboard footer rendering must all read the same
+  shared runtime version from `internal/version.Version`. Legacy stamped
+  symbols may remain as compatibility mirrors during migration, but no
+  operator-facing surface may hardcode a historical fallback such as `0.1.0`.
+  A release-shaped binary that still reports `dev` is a deployment-truth
+  defect, not harmless metadata drift.
 - **Release-gate hygiene must stay behavior-neutral.**
   Dead helper seams, unused parser remnants, and mechanical staticcheck drift
   are not allowed to accumulate on the release branch. Lint cleanup at this
@@ -591,6 +1292,12 @@ older architecture docs had left too generic:
   now flow through one authoritative orchestration control surface that writes
   the same `tasks`, `task_events`, and `agent_delegation_outcomes` artifacts
   the runtime already exposes for task inspection and retry.
+- **Admin roster inventory now consumes the shared agent registry producer.**
+  `roboticus admin roster` and `roboticus admin subagents` are no longer
+  allowed to treat the external API as their source of truth for persisted
+  agent inventory. The CLI reads the same `internal/agentstate` projection used
+  by operator-facing roster surfaces, while live mutation/control remains a
+  separately permissioned daemon surface.
 - **Operator RCA flow is now a canonical diagnostics surface, not a trace dump.**
   The WebUI observability surface is expected to consume `turn_diagnostics`
   summary + events as the authoritative RCA artifact and render them as one
@@ -761,6 +1468,13 @@ older architecture docs had left too generic:
   tool that is not on the selected surface is not allowed to stay named in
   generic prompt instructions, and an out-of-surface tool call is not allowed
   to execute merely because the global registry knows the tool name.
+- **Verbose prompt tool rosters are a context-pressure regression.**
+  Structured `llm.Request.Tools` remains the execution authority for providers
+  that support tool definitions. Prompt text should carry a compact capability
+  hint and model-accessible discovery/introspection path rather than restating
+  every selected tool description. Provider-specific text rosters are allowed
+  only behind an explicit compatibility profile when structured tools are not
+  enough.
 - **Artifact names are not authority-layer mutation directives.**
   A request to create or update a file/note named `runbook`, `policy`, `spec`,
   or similar is not allowed to flip the turn into authority-mutation mode by
@@ -898,8 +1612,11 @@ older architecture docs had left too generic:
 - **Agent roster surfaces must share one authoritative subagent projection.**
   The roster view and the editable subagent list are not allowed to drift by
   querying different route-local shapes over the same `sub_agents` corpus. The
-  enriched roster projection is now the shared read model, with the roster page
-  layering the orchestrator card on top only where that page actually needs it.
+  enriched roster projection is now the shared read model under
+  `internal/agentstate`, with API routes, dashboard workspace state, and local
+  CLI inventory acting as connectors over the same producer. The roster page
+  may layer richer personality/mission data on top only where that page
+  actually needs it.
 - **Skill composition now has to use one shared runtime control plane as well.**
   Creating or updating skills is not allowed to remain a route-only file-write
   helper. The live runtime tool surface, admin/catalog install flow, and skill
@@ -935,6 +1652,13 @@ older architecture docs had left too generic:
   matcher/tool surface or mark it unavailable for a concrete reason that every
   other layer can see. DB-backed skill catalogs, filesystem-backed runtime
   matchers, and config-gated tool registration must not drift independently.
+- **Skill inventory must be live, not boot-time.**
+  File-backed skills installed by an operator, catalog flow, or agent-authored
+  compose flow must become usable in the current daemon without restart. The
+  live inventory owner must refresh the matcher, prompt skill list, capability
+  fit corpus, introspection output, and UI-facing availability state from the
+  same reconciliation pass. `/api/skills/reload` must perform that reload; it
+  is not allowed to be a directory readability check.
 - **Guard-context temporal atomicity must hold.**
   Cross-turn guards are not allowed to compare a completion against assistant
   content already emitted inside the same turn. `PreviousAssistant` and
@@ -983,6 +1707,31 @@ older architecture docs had left too generic:
   operator-facing light/standard turns. Once a model is admitted only
   narrowly, that policy has to bias selection away from it on ordinary
   orchestrator work unless the request shape actually justifies the niche.
+- **Latency-nonviable is an operator-facing exclusion by default.**
+  Models carrying `latency_nonviable` policy evidence are not ordinary
+  interactive candidates. For orchestrator light/standard turns, routing must
+  exclude them when any viable alternative remains; they may still be used for
+  explicit overrides, benchmark/baseline work, subagent/background work, or
+  requests whose shape explicitly justifies latency-tolerant local execution.
+- **Fallback chains inherit routing truth.**
+  A route that starts on a viable model and then falls through into duplicated
+  or latency-nonviable fallback attempts is still one operator-visible turn.
+  Fallback construction must therefore deduplicate candidates and apply the
+  same request eligibility and light/standard orchestrator latency exclusions
+  as primary routing.
+- **CLI model inventory is local control-plane truth, not API summarization.**
+  `roboticus models list` is an operator diagnostic surface. It must read
+  local config and the local exercise scorecard directly, then display all
+  known models with relative scoring, evidence coverage, intent scores, and
+  model-attributable latency. A daemon/API dependency or an anemic
+  "configured/available count" summary is not acceptable because it hides the
+  comparative routing evidence the operator is trying to inspect.
+- **Benchmarking is measurement, not live routing.**
+  Lifecycle policy is a live-routing guardrail, not a benchmark admission gate.
+  Benchmark commands must be able to measure disabled, benchmark-only, niche,
+  and otherwise policy-demoted models because measurement is how the operator
+  validates whether policy remains correct. Policy state may be reported as
+  metadata in benchmark output; it must not block benchmark execution.
 - **Routing RCA must distinguish exclusion from insufficient evidence.**
   The operator surface is not allowed to collapse all “model not chosen”
   outcomes into one opaque candidate list. Routing truth must preserve:
@@ -1161,6 +1910,276 @@ they are not the release-driving backlog anymore.
 
 ---
 
+## Reflect/Continuation Drops Working Memory — CLOSED
+
+**Severity**: HIGH
+**Architectural principle violated**: ReAct reflection and continuation are a
+tighter action-request lens layered on top of conversation memory; they are not
+allowed to replace conversation memory or leak control sentinels into
+operator-facing chat.
+
+**What the audit surfaced**:
+
+Two structural defects in `internal/agent/loop.go` that together broke working
+memory continuity for any turn that produced tool-backed observations:
+
+1. **Reflect and continuation paths replaced full chat history with a
+   synthetic 2-message scaffold.** Reflect (TOTOF) and continuation paths both
+   built the next LLM request via
+   `ContextBuilder.BuildRequestWithMessages(session, totof.Messages())` (and
+   the equivalent for continuation). `BuildRequestWithMessages` discarded
+   `session.Messages()` entirely and used only the synthetic
+   `[system: instruction, user: TASK + observed + outcomes]` pair. Every prior
+   user/assistant/tool message was invisible to the model for the duration of
+   reflect and continuation. Across multi-turn sessions this manifested as the
+   agent asking "which three games?" immediately after the user listed three
+   games — the prior user turn was no longer in the model's prompt.
+2. **`CONTINUE_EXECUTION` sentinel matching was brittle and leaked to chat.**
+   Sentinel detection used `strings.HasPrefix(strings.TrimSpace(content),
+   "CONTINUE_EXECUTION")`. When the model emitted any prose before the sentinel
+   (the common case), the prefix check failed, the loop fell through to the
+   final-answer persistence path, and the entire response — including the
+   literal `CONTINUE_EXECUTION` control token — was persisted as the
+   user-visible final answer.
+
+These two defects compounded: continuity damage from history replacement made
+the model more likely to produce reasoning prose that prefixed the sentinel,
+which then leaked through the brittle prefix check.
+
+**Why this matters**: TOTOF and continuation are not noise. They anchor the
+model on canonical observed results so tool-calling decisions are grounded in
+evidence, prevent dead-ending the action-request loop in blank or canned
+output (via the `synthesizeFromToolResults` fallback), and provide a complete,
+self-improving loop that knows when to finalize and when to continue. Their
+value depends on running as a *tighter* lens layered on top of full
+conversational memory, not in a vacuum that erases continuity.
+
+**Design contract (codified with the working-memory / reflect-overlay fix)**:
+
+- TOTOF / continuation brief is a **trailing system overlay**: positioned
+  AFTER full conversation history in the LLM request, never before.
+- The brief is the LAST message in the request so it stays prominent as the
+  model's most recent contextual instruction (the "given everything above,
+  here is the canonical reflection brief" verdict).
+- Full `session.Messages()` is preserved verbatim — every prior
+  user/assistant/tool turn remains visible.
+- Synthetic user TASK messages are removed entirely. The real user turn
+  already lives in `session.Messages()` and `lastUserTask()` was just
+  re-extracting from it.
+- TOTOF `Render()` text is unchanged: TASK / AUTHORITATIVE OBSERVED RESULTS /
+  KEY TOOL OUTCOMES / OPEN ISSUES / FINALIZATION INSTRUCTION.
+- Reflection-mode "tools disabled" and continuation-mode "execute only as far
+  as the named remaining work" semantics remain in their respective
+  instruction strings.
+- The `synthesizeFromToolResults` empty-response fallback stays; blank/canned
+  output is still architecturally prohibited.
+- Control sentinels (`CONTINUE_EXECUTION` and any future ones) must never
+  reach a `session.AddAssistantMessage*` site. Detection treats any discrete
+  sentinel token in model output as framework control text, including inline
+  emissions after prose, and assistant persistence sites must scrub surviving
+  control text so a sentinel survival becomes a logged warning rather than a
+  user-visible leak.
+
+**Fix direction (implemented)**:
+
+1. Add `ContextBuilder.BuildRequestWithTrailingSystemOverlay(session,
+   overlay []string)` that builds the request from full `session.Messages()`
+   and appends each overlay string as a system message at the END of the
+   message list. Overlay tokens participate in the same budget accounting
+   path memory and ambient system notes already use.
+2. Migrate the reflect path to call the trailing-overlay builder with overlay
+   = `[reflectInstruction, totof.Render()]`; stop calling `totof.Messages()`.
+3. Migrate the continuation think path the same way with overlay =
+   `[continuationInstruction, continuation.Render()]`.
+4. Replace `strings.HasPrefix(trimmed, reflectContinuePrefix)` with a
+   line-aware `detectContinueExecution(content) (taken bool, remainder
+   string)` that anchors the sentinel to the start of any line. When taken,
+   the prose-before-sentinel is dropped along with the sentinel itself; the
+   framework consumed the response and the user sees only the eventual
+   finalizing answer.
+5. Add a `scrubControlSentinels(content) string` defensive pass invoked at
+   every assistant-message-persist site so a sentinel survival logs a warning
+   and persists only the cleaned content.
+6. Remove `BuildRequestWithMessages`. The loop is its only caller and the
+   trailing-overlay path replaces it.
+
+These changes preserve the `R-TEOR-R` boundary (reflection consumes canonical
+TOTOF state, continuation consumes a canonical continuation artifact), keep
+TOTOF prominent as the action-request decision lens, and restore working
+memory continuity for the operator-facing conversation.
+
+**Additional regression exposure after repair attempts**:
+
+The first repair closed the most obvious continuity loss — dropped
+`session.Messages()` — but that alone is not sufficient. Working memory
+durability depends on two independent streams reaching reflect and continuation:
+
+1. full conversational history (`session.Messages()`)
+2. pipeline-prepared active memory (`Session.MemoryContext()` and
+   `Session.MemoryIndex()`)
+
+If either stream is lost, the model can still appear to have "context" while
+silently losing durable operator state. The reflect/continuation overlay seam
+therefore has a stronger invariant: `BuildRequestWithTrailingSystemOverlay`
+must preserve memory and memory-index system notes as well as chat history, and
+tests must fail if TOTOF or continuation ever become a synthetic replacement
+for working state.
+
+The long mixed-topic continuity soak exposed a second continuity failure mode:
+active working memory can exist but still be ineffective if it is selected by
+recency alone. After an interruption and a by-the-way topic, relevant
+current-session tool observations were older than newer low-value summaries, so
+the final return turn fell back to long-term memory search and missed the actual
+short-term record. Working-memory assembly must rank relevant current-session
+entries ahead of merely recent entries when the prompt asks to resume,
+reconcile, or return to an earlier topic.
+
+The follow-up soak exposed a third, adjacent compression failure: topic
+summaries preserved the initiating user prompt but not the assistant/tool
+outcome. That let the model see that a filesystem count happened without seeing
+the count, roadmap names, or top-level directories it needed to answer. Topic
+compression must keep the smallest useful request/outcome pair, not a
+question-only breadcrumb.
+
+The same audit exposed a capability-discovery seam adjacent to the skill-use
+regression: `introspect` is registered and classified, but was not pinned in
+the default operational `AlwaysInclude` set. In embedding-failure or
+tight-pruning conditions, that allowed the runtime's own capability discovery
+tool to disappear while the agent was being asked about skills/tools. That is a
+systemic capability-truth failure, not a model behavior issue.
+
+The live ghola transcript exposed the sibling seam: when an operator explicitly
+names a registered tool (`use the ghola tool ...`), semantic pruning still
+treated that name as ordinary query text. If embeddings failed, were stale, or
+ranked another tool higher, the named tool could disappear from the LLM tool
+surface and the model could drift into an unrelated capability such as graph
+lookup. Explicit operator-named tools are therefore per-turn pins: the pruner
+may still apply policy and authority gates, but it is not allowed to hide the
+registered tool before the model has a chance to call it.
+
+---
+
+## Tool Execution Interface Drift (Discovered During v1.0.8 Audit)
+
+**Severity**: HIGH
+**Architectural principle violated**: tool execution must have one authoritative
+admission, classification, and approval seam
+
+**What the audit surfaced**:
+
+The agent tool-execution interface had degraded across multiple seams. Built-in
+tools that operators believed were available were unreachable, and several
+concentric admission gates silently stripped tools the operator pinned via
+`AlwaysInclude`:
+
+1. **Unregistered / non-core web discovery.** `WebSearchTool` and
+   `HTTPFetchTool` were fully implemented in `internal/agent/tools/web.go`
+   (with SSRF defenses and tests), but the runtime did not provide a reliable
+   default search path. Operators saw no dependable public-web discovery
+   capability unless they had separately configured an external search service,
+   ghola, or Playwright MCP.
+2. **Dead approval surface.** `agent.ExecutionRegistry` and a duplicate
+   `agent.ApprovalManager` (in `internal/agent/capabilities.go`) defined a
+   policy-aware unified-dispatch path that was never instantiated. The real
+   approval manager lived under `internal/agent/policy.ApprovalManager`, was
+   constructed at daemon boot, but `ClassifyTool` had no production callers.
+   `cfg.Approvals.GatedTools` and `cfg.Approvals.BlockedTools` were therefore
+   inert at the actual tool-dispatch site in the agent loop.
+3. **Concentric admission gates**. `SelectToolDefs` (semantic ranker) →
+   `filterToolDefsForPolicy` (operation-class admit list) → `MaxTools`
+   truncation → `toolAllowedForTurnSurface` (final loop check). Each layer was
+   correct in isolation, but the composition silently dropped pinned tools when
+   any gate misclassified them as `OperationUnknown` or when truncation cut off
+   the tail of a list that included pinned entries.
+4. **`OperationClassForName` gaps and taxonomy drift.** Many registered tools
+   (database tools `query_table`/`create_table`/`insert_row`/`alter_table`/
+   `drop_table`, knowledge/procedural-memory tools `query_knowledge_graph`/
+   `find_workflow`, introspection/composition tools `introspect`/
+   `get_channel_health`/`compose-skill`, and the unregistered web tools) fell
+   through to `OperationUnknown` or were assigned to the wrong surface.
+   Focused profiles default-deny `OperationUnknown`, so unknown tools were
+   silently dropped; misclassified procedural-memory tools leaked into
+   no-retrieval turns and polluted action selection.
+5. **`AlwaysInclude` drift.** `obsidian_write` was pinned by
+   `tools.DefaultToolSearchConfig` but missing from the runtime
+   `core.ToolSearchConfig` defaults that `daemon.go` actually loaded; the
+   pruner default and the operator-effective default disagreed.
+6. **Pinning semantics violated.** `applyToolPolicy.MaxTools` truncation took
+   the first `MaxTools` items of a sorted list with no awareness of the pin
+   set, so an operator-pinned tool that landed below position N was dropped.
+7. **Unimplemented `BrowserExecutor`.** A `BrowserExecutor` interface lived in
+   the dead `capabilities.go` surface with no implementation and no consumers.
+
+**Why this matters**: operators cannot reason about tool availability if the
+admission rules silently disagree with both the operator config and the tool
+registry. A tool that is registered, pinned, and policy-permitted must be
+reachable on the turn surface.
+
+**Fix direction (closed in v1.0.8)**:
+
+1. Make every registered built-in classified in `OperationClassForName` —
+   introduce explicit `OperationDataRead`, `OperationDataWrite`, and
+   `OperationWebRead` classes for hippocampus and HTTP-bound tools, and reuse
+   existing classes where appropriate. `OperationUnknown` is now reserved for
+   plugin/MCP tools that the registry has not described.
+2. Allow the new operation classes through the relevant focused profiles in
+   `toolAllowedForPolicy`, and admit `OperationDelegation` under
+   `ToolProfileFocusedScheduling` so `retry-task` can reach the surface.
+3. Extend `pipeline.ToolPruner` with an optional `AlwaysIncluded(session)
+   []string` interface; `applyToolPolicy` now reads pin names from the pruner
+   and re-admits any pinned name dropped by `filterToolDefsForPolicy` or
+   `MaxTools` truncation. Pin survival is now an architectural invariant of
+   the policy stage rather than a coincidence of ordering. Pin survival does
+   not override explicit focused-envelope retrieval exclusions: memory-read
+   pins must still be removed when `AllowRetrieval=false`, because otherwise
+   action turns drift into stale retrieval instead of executing the
+   action-specific tool.
+   Generic tool-demonstration turns also get their own focused action surface:
+   inventory tools can be present for explanation, but they are ranked behind
+   safe non-inventory tools and cannot be the only proof of work.
+4. Reconcile `core.Config.ToolSearch.AlwaysInclude` defaults with
+   `tools.DefaultToolSearchConfig().AlwaysInclude`; both lists now include
+   `obsidian_write`. Pinning a name that is not registered remains a silent
+   no-op by design (Obsidian-disabled deployments simply never expose the
+   tool).
+5. Add a `core.WebToolsConfig` section and register web tools in `daemon.go`
+   from one canonical config seam. `web_search` is now the default core
+   public-web discovery surface, backed by a configurable endpoint and a
+   built-in no-key search fallback. Raw URL fetch (`http_fetch`), ghola, and
+   browser automation remain separate opt-in / externally registered
+   capabilities because they execute broader network or browser actions.
+6. Wire `policy.ApprovalManager.ClassifyTool` into the agent loop dispatch
+   site. Blocked tools fail closed with a structured rejection result before
+   policy-engine evaluation. Gated tools currently log and execute with a
+   warning until the operator approval-flow is pipeline-owned (Rule 4.2/4.4)
+   — the gating signal is now real even though operator UX is still pending.
+7. Delete the dead `agent.ExecutionRegistry`, duplicate `agent.ApprovalManager`
+   in `capabilities.go`, and the unimplemented `BrowserExecutor` interface.
+   The single approval surface is `policy.ApprovalManager`; the single tool
+   dispatch is `Loop.act` calling `ToolRegistry.Get(...).Execute(...)`.
+
+8. Internal continuation overlays are non-renderable framework context. They
+   may tell the model how to resolve a shorthand confirmation against prior
+   action state, but guard retry and finalization must reject outputs that echo
+   overlay labels such as `PENDING ACTION CONFIRMED`, `Background task`,
+   `Previous assistant reply excerpt`, or `User confirmation`. Those labels are
+   execution hints, not operator-facing prose.
+
+9. Startup DB compatibility repair owns task-event schema drift. Older stores
+   that created `task_events` with a narrow `event_type IN (...)` CHECK
+   constraint must be rebuilt without that stale constraint during `Open()`,
+   preserving rows and current runtime event names instead of forcing runtime
+   tools to emit legacy-only vocabulary.
+
+These changes preserve the Rule 4.2/4.4 ownership shape: pipeline owns
+admission policy (operation-class allowlists, profile-aware pin survival,
+approval classification), the agent loop owns dispatch and policy evaluation,
+and the registry is a dumb catalog. Approval UX (gated approvals, request
+lifecycle) remains an open architectural item for a future release; the
+classification signal is now live and ready for that consumer.
+
+---
+
 ## Release Control Plane Drift (Discovered After v1.0.6 Tagging)
 
 **Severity**: HIGH
@@ -1199,6 +2218,46 @@ source tag looks.
 8. release notifications must be best-effort unless explicitly configured;
    missing SMTP/Discord secrets are not proof that published artifacts are
    incomplete
+
+**v1.0.8 install repair addendum**:
+
+Upgrade and local repair are one ownership seam, not two unrelated command
+paths. `roboticus upgrade all` may replace the binary, reconcile provider and
+skill state, and run post-upgrade maintenance; `roboticus mechanic --repair`
+must be able to re-run the same safe cleanup primitives later if an existing
+install is already drifted. Cleanup actions must be idempotent and explicitly
+reported as healthy, repaired, skipped, needs manual action, or failed.
+`healthy` means the primitive was checked and required no mutation; `skipped`
+is reserved for not-applicable or intentionally-not-run work. Silent cleanup
+that changes operator state without evidence is an architecture defect.
+
+The repair contract is stronger than health checking. Any repair activity that
+can be completed without human interaction, elevated external package-manager
+authority, or destructive state loss belongs in `roboticus mechanic --repair`.
+The command's job is to return the local install to a coherent runnable state
+where that can be proven safely. When it cannot safely act, it must report
+`needs_manual_action` with the blocked primitive and concrete evidence; it must
+not merely observe the defect and leave the operator to infer what happened.
+Database-derived corruption is included in that contract: the DB layer owns the
+repair decision, and mechanic owns invoking it and displaying the evidence.
+For authority-sensitive corrective actions that are safe but not silent, the
+text-mode mechanic may prompt with the exact proposed action and a default-no
+`[y/N]` confirmation. JSON mode and non-interactive stdin must never prompt;
+they must report the same proposed action as structured evidence.
+
+**v1.0.8 pending-action addendum**:
+
+Operator confirmations are not generic social turns when the previous assistant
+left an unresolved proposed next action. The session boundary must preserve
+typed pending-action state when available, but continuity is not allowed to
+depend only on exact phrases like `please do`, `go ahead`, or `continue`. If the
+previous assistant proposed a concrete next step, a short non-question response
+must be resolved against that state unless it is clearly negative, corrective,
+sarcastic, or a new explicit task. Greeting shortcuts are architecturally
+incorrect while unresolved action state exists. The durable history loader is
+part of this contract: bounded reloads must keep the newest session tail before
+short-followup expansion runs, otherwise the pending-action detector is denied
+the evidence it needs.
 
 ---
 
@@ -1360,7 +2419,7 @@ surfaces. State transitions must remain reasoned and evidenced; hidden
 blocklists are not an acceptable substitute.
 
 **Documentation follow-through**: the primary C4 document
-(`docs/diagrams.md`) now reflects this seam directly. Model lifecycle policy,
+(`docs/architecture-rules-diagrams.md`, appendix) now reflects this seam directly. Model lifecycle policy,
 benchmark history, canonical turn diagnostics, and the operator-facing
 WebSocket/webchannel observability surface are shown as first-class containers
 instead of being implied only by code or supplementary rules diagrams.
@@ -1526,6 +2585,231 @@ release-specific patching:
 That is an architectural shift toward durable, machine-consumable turn state.
 It materially lowers the risk of future drift caused by helper-specific string
 formats becoming accidental downstream contracts.
+
+### v1.0.8 Channel-Independent Tool Surface Truth
+The Telegram Metacritic/Playwright regression exposed a new but precise
+architecture violation: the connector path correctly entered
+`pipeline.RunPipeline`, but the turn-envelope optimization still collapsed
+short channel prompts into a zero-tool lightweight surface before registered
+tool pins were considered. That let the model claim missing web/browser
+capability even though `ghola` and Playwright MCP tools were registered.
+
+The corrected ownership rule is:
+
+- connector paths remain thin and share `pipeline.RunPipeline`
+- explicit registered-tool mentions and public-web/page requests are turn-local
+  pins owned by the pruner
+- lightweight/social-turn optimization may reduce budget, but cannot bypass pin
+  discovery or collapse the selected tool surface to zero when pins exist
+- accepted channel messages carry the same trust claim regardless of whether
+  they arrived through polling or webhook delivery; the adapter/parser is the
+  allowlist boundary, and the connector must not silently discard that evidence
+- channel-specific behavior is not allowed to define a second capability truth
+  path; API, Telegram, webhooks, and polling all consume the same selected tool
+  surface semantics
+- post-inference truth guards consume the selected tool surface as capability
+  evidence, not only completed tool calls. A model may report a selected tool's
+  concrete failure, denial, or missing target, but it cannot truthfully claim
+  missing browser/web/tool capability while that capability is present on the
+  selected surface and no policy/tool evidence contradicts it
+- task synthesis consumes the unified capability lexicon used by runtime tool
+  selection and prompt construction, not only DB-backed skill text. Registered
+  MCP, browser, ghola, web-channel, and built-in tools are capability evidence
+  before execution; synthesis may report execution uncertainty, but it must not
+  classify registered runtime tool words as missing skills
+- explicit public-web/browser/Playwright requests use a focused web-read turn
+  envelope. The proof path is a web-channel/browser tool attempt, not broad
+  runtime self-inspection; generic operational tools are therefore excluded from
+  that surface unless specifically requested
+- guard retries are recoverable diagnostic events. When the final response is
+  selected cleanly and no guard violation remains, RCA must preserve the
+  `guard_retry_recovered` diagnosis without falsely classifying the whole turn
+  as degraded
+- agent inventory has the same single-source requirement. The workspace canvas
+  and Agents page may render different projections, but they must consume one
+  roster composition seam rather than separately reconstructing orchestrator and
+  subagent lists. Dashboard delivery is websocket-topic owned; HTTP routes may
+  expose the same truth for management/debug/bootstrap, but the interface must
+  not use direct API polling as its control path
+- `sub_agents` table membership is the runtime truth that a row is a taskable
+  subagent. Legacy role labels such as `specialist`, `worker`, or route-local
+  aliases may be preserved as `source_role` metadata, but UI and API roster
+  projections must normalize the operational `role` to `subagent` so
+  Workspace, Agents: Roster, and Agents: List cannot disagree about whether a
+  worker exists
+- Workspace is an Agents projection, not a separate top-level ownership plane.
+  The dashboard may keep the canvas rendering distinct, but navigation and
+  state flow should treat it as an Agents tab backed by the same websocket
+  roster snapshot. Because it is now a tab, Workspace must preserve the same
+  Agents page chrome, spacing, and transition behavior as Roster and List; only
+  the tab body may switch to the canvas layout
+- Context is a Sessions projection, not a separate top-level ownership plane.
+  Session conversation lists and context/turn forensics may render different
+  projections, but they must consume the same session inventory truth. A
+  Context empty state may only claim no recorded turns when the session
+  inventory includes reliable turn counts or an explicit turn lookup proves it
+- Context session selection must include high-level forensic coverage before
+  the operator opens a session. At minimum the picker must expose turn count,
+  message count, trace/snapshot coverage, latest activity, and token/cost totals
+  when known, so operators can distinguish rich sessions from historical rows
+  that cannot produce context-footprint detail.
+- Session context drill-down must use canonical turn identity end to end.
+  `session_messages.id` is not a turn id. Any UI action that loads turn
+  context, tools, model selection, feedback, or analysis must be backed by
+  `turns.id` from the session-turn inventory; message IDs may be displayed as
+  transcript evidence but cannot drive turn-forensics routes.
+- Session context drill-down must prefer request-footprint evidence from
+  pipeline traces when durable `context_snapshots` rows are missing or stale.
+  A missing snapshot is a coverage state, not proof that the turn lacks context
+  diagnostics.
+- Session context footprint projection must make context pressure visually
+  inspectable, not merely numerically reported. The turn-detail view should
+  render the request footprint as a vertical allocation bar whose slice heights
+  reflect each slice's percentage of available context. Do not inflate
+  zero-token or tiny slices for label convenience; exact values for small slices
+  belong in the slice-selected detail pane beside the bar.
+  The selected slice must have an explicit visual indicator so operators can
+  connect aggregate budget pressure to the exact system, tools, memory,
+  history, user, reflection, or unused-budget payload behind it.
+- Reflection payload pressure is now a first-class architecture gap. Reflection
+  should behave like memory retrieval: provide a compact index/hint that useful
+  evidence exists, then expose detailed reflective artifacts through tools or
+  explicit drill-down. Large always-on reflection overlays are a force-feed
+  pattern that can crowd out user instructions and working context.
+- The `System` context slice must expose constituent prompt sections in the
+  selected-slice detail pane. An aggregate system-token number is insufficient
+  for tuning because it hides whether pressure comes from platform rules,
+  identity/personality text, tool-use contracts, runtime notes, inspection
+  target context, or another prompt component.
+- System section labels must preserve prompt-source provenance. Broad labels
+  such as "Identity / Personality" are insufficient when multiple sections
+  originate from different sources; operators need to distinguish the
+  `FIRMWARE` immutable user-agent contract from the agent header and `OS`
+  identity/voice entries. `FIRMWARE` must be first when present because it
+  defines fundamental agent behavior in RFC 2119-style terms before malleable
+  personality or platform metadata enter the prompt.
+- FIRMWARE and OS are expectation/coherency mechanisms, not decorative prompt
+  text. FIRMWARE is mandatory and immutable; OS is expected for operator-facing
+  agents but may be omitted for subagents or constrained model profiles when
+  the overhead would reduce execution reliability.
+- FIRMWARE absence is a runtime defect, not an optional configuration state.
+  Missing, empty, or unparsable custom firmware may fall back to defaults, but
+  the final model request must still contain a FIRMWARE contract section before
+  agent identity/personality.
+- Mandatory FIRMWARE must be budget-bounded. If it grows large enough to crowd
+  out working context, the failure is architectural: expectations should move
+  into a smaller contract, OS/operator/directive layers, or retrievable context
+  instead of bloating the immutable contract.
+- Benchmark resource telemetry must be operator-visible at the same surface
+  where baseline fitness is evaluated. Persisting `baseline_runs` and
+  `exercise_results` resource/model-state snapshots is insufficient if Prompt
+  Performance only renders quality and latency. Operators need current UI
+  evidence for CPU, load, memory, Roboticus RSS, Ollama RSS, model reachability,
+  loaded state, and VRAM before attributing latency or quality variance to the
+  model under test.
+- Selected context-footprint slices need the same visual decomposition as the
+  top-level request footprint. Operators should be able to see, for example,
+  how the `System` slice is divided across FIRMWARE, OS, skills, tool-use
+  rules, and runtime notes without reading a long list first.
+- Model-selection forensics rendering must distinguish missing candidate
+  detail from negative evidence. Blank rows with repeated "no" badges are
+  worse than useless because they imply evaluated candidates while hiding
+  candidate names, sources, providers, and reasons.
+- Turn analysis rendering must follow the route contract. `/api/turns/{id}/analyze`
+  returns `analysis` and `heuristic_tips`; dashboard renderers must not invent
+  a parallel `summary`/`tips` contract that silently degrades successful
+  analysis into "No summary."
+- Runtime version must be visible in the persistent dashboard chrome. The
+  sidebar footer may carry the canonical version, but the header must also
+  expose the same health-derived runtime version so small screens, collapsed
+  sidebars, and scroll states do not hide deployment truth.
+- API and dashboard webchannels are independently permissioned surfaces, not
+  synonyms. `/api/**` means externally addressable API/control/data access and
+  must be secured as such. Dashboard webchannels are dashboard-private state and
+  event delivery lanes; they may share producers with API routes, but they are
+  not API calls and must not inherit API permission assumptions by accident
+- the API-boundary audit must cover the whole application, not only CLI
+  commands. `docs/testing/application-api-boundary-audit.md` is the canonical
+  inventory for CLI, TUI, dashboard SPA, webchannel topic bridges, live soak
+  scripts, route tests, and documentation examples until shared producers and
+  dashboard-private webchannels replace public API loopback where appropriate
+- memory-index injection is part of retrieval, not a loophole around memory
+  state. Stale, pruned, deduped, and otherwise non-active memories must not be
+  surfaced through `memory_index` just because the derived index row still
+  exists; focused web/browser turns are especially sensitive because mutable
+  current web state should be proven by tools rather than reinforced by stale
+  recollections
+- mixed human-agent continuity must be tested as a durable session, not as
+  isolated prompt/response cases. Normal operator interaction starts broad,
+  narrows through clarification, uses tools, waits, resumes with shorthand, and
+  expects prior observed facts to remain authoritative. The soak gate must
+  model at least 25 turns of that pattern so context resets and false access or
+  capability denials are caught before release. The canonical long soak must
+  include a broad-to-narrow topic, a tool-use interruption with drilldown
+  questions, an unrelated "by the way" topic, and a return to the original
+  narrowed topic that incorporates intervening observed facts. The same
+  interaction must stay available to post-turn memory mining so useful
+  relationship, workflow, and project context can be persisted or deliberately
+  ignored by policy instead of disappearing with the prompt window.
+- behavior-remediation soaks must be named, replayable release gates rather
+  than ad hoc transcript claims. Every release behavior fix that corrects an
+  operator-visible regression needs a corresponding live soak scenario or a
+  documented reason that the behavior is not agent-facing. v1.0.8 therefore
+  requires explicit live scenarios for artifact-write truth, architecture/code
+  review initiative, continuation after unresolved next steps, and false
+  capability-denial avoidance in addition to the long mixed-topic continuity
+  soak.
+- current-turn tool evidence is itself a guard-relevance authority. A truth
+  guard must not exit early just because a classifier assigned a weak or
+  unrelated intent label when the same turn has successful tool results or a
+  selected tool surface. Runtime evidence outranks inferred intent labels for
+  capability-denial and execution-truth decisions.
+- reflection open issues are control state, not a writing prompt. When a
+  previous guard/verifier issue says a required evidence class is missing,
+  reflection cannot finalize unless the session now contains the matching typed
+  proof or a concrete block. Otherwise the loop must continue execution without
+  inventing an unrelated rewrite target
+- inspection guard requirements must follow the operator's requested output
+  shape. Listing/report-entry requests need concrete observed entries in the
+  answer, but count/aggregate requests need the numeric aggregate and method or
+  tool evidence. Applying entry-listing proof requirements to count prompts is
+  a verifier overconstraint and can produce a false HTTP 500 after successful
+  tool execution
+  requiring the model to say a magic phrase.
+- model identity is turn evidence, not a UI inference. Any channel that returns
+  a completed turn ID must also return or expose the model that actually handled
+  the inference. Soaks and RCA cannot diagnose latency, quality, or routing
+  regressions if they have to guess the model from ambient configuration or a
+  later dashboard state. The authoritative source is the live routing metadata
+  attached during the inference span, with explicit fallback to configured
+  override only when routing metadata is absent.
+- model switches are operator-facing routing events. When a user-facing turn is
+  handled by a different model than the previous completed turn in the same
+  session, the pipeline must expose a structured switch notice rather than
+  requiring the model to explain it. If current routing evidence shows lower
+  expected fitness than the prior model, the notice must mark expected
+  degradation; otherwise it should report only the switch. This is turn
+  metadata/UI notification, not generated answer prose.
+- Channel formatting must preserve raw operator-facing content until the
+  adapter has completed delivery. Platform-specific rendering such as Telegram
+  MarkdownV2 is a delivery encoding, not the canonical assistant answer. If a
+  platform render path falls back to plain text, it must fall back to the raw
+  model/tool-grounded answer rather than exposing escaped transport syntax.
+- Verifier retry suppression after "substantive progress" is valid only when
+  the remaining verifier finding is genuinely narrative-only. A multi-part task
+  with uncovered requested subgoals is still execution-incomplete even if one
+  tool call succeeded; the system must continue, retry, or fail with concrete
+  blocking evidence instead of shipping a partial raw document synthesis.
+- Fail-open filesystem security is an operator-owned choice, not an invalid
+  configuration. The config mutation seam must allow
+  `security.filesystem.deny_on_empty_allowlist=false`, but only after explicit
+  confirmation on the save that introduces or preserves the unsafe state. The
+  dashboard and API must use the same confirmation contract, and there must be
+  no split path between legacy `security.deny_on_empty_allowlist` UI fields and
+  the canonical nested filesystem setting.
+
+This is not a Telegram-specific fix. It closes a systemic gap where an
+optimization layer could outrank operator intent and runtime capability truth.
 
 ---
 

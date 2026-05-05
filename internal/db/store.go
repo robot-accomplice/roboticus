@@ -97,6 +97,12 @@ func Open(dbPath string) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
+	if err := s.runStartupStepWithDerivedRepair(context.Background(), func() error {
+		return s.ensureMemoryFTSBackfilled(context.Background())
+	}); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	if _, err := s.maybeRepairDerivedCorruption(context.Background(), fmt.Errorf("database disk image is malformed")); err != nil {
 		_ = db.Close()
 		return nil, err

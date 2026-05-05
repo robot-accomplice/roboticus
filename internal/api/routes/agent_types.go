@@ -34,6 +34,9 @@ type agentMessageResponse struct {
 	TokensSaved        int     `json:"tokens_saved,omitempty"`
 	Cost               float64 `json:"cost,omitempty"`
 	ModelShiftFrom     string  `json:"model_shift_from,omitempty"`
+	ModelShiftTo       string  `json:"model_shift_to,omitempty"`
+	ModelShiftWarning  string  `json:"model_shift_warning,omitempty"`
+	ModelShiftDegraded bool    `json:"model_shift_degraded,omitempty"`
 	UserMessageID      string  `json:"user_message_id,omitempty"`
 	AssistantMessageID string  `json:"assistant_message_id,omitempty"`
 }

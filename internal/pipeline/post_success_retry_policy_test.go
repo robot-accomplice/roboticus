@@ -1,6 +1,9 @@
 package pipeline
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestDecideGuardRetryAfterProgress_SuppressesNarrativeOnlyGuard(t *testing.T) {
 	ctx := &GuardContext{
@@ -36,6 +39,154 @@ func TestDecideGuardRetryAfterProgress_AllowsExecutionCriticalGuard(t *testing.T
 	disposition := decideGuardRetryAfterProgress(result, ctx)
 	if !disposition.Allow {
 		t.Fatal("Allow = false, want true")
+	}
+}
+
+func TestRecoveredOutcomeForGuardExhaustion_ProjectsInspectionListing(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt:      "Now inspect the explicit child path /Users/jmachen/code/roboticus/docs/testing under that same docs tree and report two filenames you actually observed there.",
+		InspectionRoots: []string{"/Users/jmachen/code/roboticus/docs/testing"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "list_directory", Output: "soak-test-design.md\nsoak-suite-audit.md\nrelease-procedure.md"},
+		},
+	}
+	result := ApplyResult{
+		RetryRequested: true,
+		RetryReason:    "omitted concrete inspection results from final answer",
+		Violations:     []string{"execution_truth"},
+	}
+
+	recovered, ok := recoveredOutcomeForGuardExhaustion(result, ctx)
+	if !ok {
+		t.Fatal("expected grounded inspection recovery outcome")
+	}
+	for _, want := range []string{
+		"soak-test-design.md",
+		"soak-suite-audit.md",
+		"/Users/jmachen/code/roboticus/docs/testing",
+	} {
+		if !strings.Contains(recovered, want) {
+			t.Fatalf("recovered outcome %q missing %q", recovered, want)
+		}
+	}
+}
+
+func TestProjectInspectionListingResultFromToolEvidence_ProjectsOmittedEntries(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt:      "Now inspect the explicit child path /Users/jmachen/code/roboticus/docs/testing under that same docs tree and report two filenames you actually observed there.",
+		InspectionRoots: []string{"/Users/jmachen/code/roboticus/docs/testing"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "list_directory", Output: "abc-contract-soak.md\nsoak-test-design.md\nrelease-procedure.md"},
+		},
+	}
+
+	projected, ok := projectInspectionListingResultFromToolEvidence("I've already reported the two filenames.", ctx)
+	if !ok {
+		t.Fatal("expected inspection listing projection")
+	}
+	for _, want := range []string{"abc-contract-soak.md", "soak-test-design.md", "/Users/jmachen/code/roboticus/docs/testing"} {
+		if !strings.Contains(projected, want) {
+			t.Fatalf("projected outcome %q missing %q", projected, want)
+		}
+	}
+}
+
+func TestProjectReplyOnlyLiteralResult_ProjectsEmptySentinel(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt: "Before the final question, answer with only READY if you still know the original narrowed topic.",
+	}
+
+	projected, ok := projectReplyOnlyLiteralResult("", ctx)
+	if !ok {
+		t.Fatal("expected reply-only literal projection")
+	}
+	if projected != "READY" {
+		t.Fatalf("projected = %q, want READY", projected)
+	}
+}
+
+func TestRecoveredOutcomeForGuardExhaustion_ProjectsOneSentenceCorrection(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt:        "section, not session. Continue the same task in one sentence and name one docs/testing file you observed.",
+		PreviousAssistant: "**release-procedure.md** is the release behavior runbook.",
+	}
+	result := ApplyResult{
+		RetryRequested: true,
+		RetryReason:    "response violated one-sentence output contract",
+		Violations:     []string{"output_contract"},
+	}
+
+	recovered, ok := recoveredOutcomeForGuardExhaustion(result, ctx)
+	if !ok {
+		t.Fatal("expected one-sentence correction recovery outcome")
+	}
+	for _, want := range []string{"section", "release-procedure.md", "docs/testing"} {
+		if !strings.Contains(recovered, want) {
+			t.Fatalf("recovered outcome %q missing %q", recovered, want)
+		}
+	}
+	if got := countSentences(recovered); got != 1 {
+		t.Fatalf("recovered outcome has %d sentences, want 1: %q", got, recovered)
+	}
+}
+
+func TestGuardExhaustionIsArtifactProofGap_IgnoresSelectedWriteToolWithoutArtifactIntent(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt:        "section, not session. Continue the same task in one sentence and name one docs/testing file you observed.",
+		SelectedToolNames: []string{"edit_file"},
+	}
+	result := ApplyResult{
+		RetryRequested: true,
+		RetryReason:    "action-bearing turn finalized without action-specific tool evidence or concrete block",
+		Violations:     []string{"task_deferral"},
+	}
+
+	if guardExhaustionIsArtifactProofGap(result, ctx) {
+		t.Fatal("guardExhaustionIsArtifactProofGap = true, want false for non-artifact correction turn")
+	}
+	if blocked, ok := blockedOutcomeForGuardExhaustion(result, ctx); ok {
+		t.Fatalf("blockedOutcomeForGuardExhaustion returned %q, want no artifact blocked outcome", blocked)
+	}
+}
+
+func TestGuardExhaustionIsArtifactProofGap_AllowsDestinationScopedArtifactIntent(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt:        "Write the requested note.",
+		DestinationRoot:   "/tmp/roboticus-soak",
+		SelectedToolNames: []string{"edit_file"},
+	}
+	result := ApplyResult{
+		RetryRequested: true,
+		RetryReason:    "action-bearing turn finalized without action-specific tool evidence or concrete block",
+		Violations:     []string{"task_deferral"},
+	}
+
+	if !guardExhaustionIsArtifactProofGap(result, ctx) {
+		t.Fatal("guardExhaustionIsArtifactProofGap = false, want true for destination-scoped artifact turn")
+	}
+}
+
+func TestTaskDeferralNeedsArtifactWriteRetry_RequiresArtifactIntent(t *testing.T) {
+	const reason = "action-bearing turn finalized without action-specific tool evidence or concrete block"
+	ctx := &GuardContext{
+		UserPrompt:        "section, not session. Continue the same task in one sentence and name one docs/testing file you observed.",
+		SelectedToolNames: []string{"edit_file"},
+	}
+
+	if taskDeferralNeedsArtifactWriteRetry(reason, ctx) {
+		t.Fatal("taskDeferralNeedsArtifactWriteRetry = true, want false for non-artifact correction turn")
+	}
+	ctx.DestinationRoot = "/tmp/roboticus-soak"
+	if !taskDeferralNeedsArtifactWriteRetry(reason, ctx) {
+		t.Fatal("taskDeferralNeedsArtifactWriteRetry = false, want true for destination-scoped artifact turn")
+	}
+}
+
+func TestGuardExhaustionMustFailClosedForActionAndShapeContracts(t *testing.T) {
+	for _, violation := range []string{"task_deferral", "output_contract"} {
+		if !guardExhaustionMustFailClosed([]string{violation}) {
+			t.Fatalf("guardExhaustionMustFailClosed(%q) = false, want true", violation)
+		}
 	}
 }
 
@@ -79,6 +230,20 @@ func TestDecideVerifierRetryAfterProgress_AllowsExecutionCriticalIssues(t *testi
 	result := VerificationResult{
 		Passed: false,
 		Issues: []VerificationIssue{{Code: "unsupported_subgoal"}},
+	}
+
+	disposition := decideVerifierRetryAfterProgress(result, ctx, progress)
+	if !disposition.Allow {
+		t.Fatal("Allow = false, want true")
+	}
+}
+
+func TestDecideVerifierRetryAfterProgress_AllowsSubgoalCoverageAfterPartialToolProgress(t *testing.T) {
+	progress := ExecutionProgress{SuccessfulToolResults: 1}
+	ctx := VerificationContext{PlannedAction: "execute_directly"}
+	result := VerificationResult{
+		Passed: false,
+		Issues: []VerificationIssue{{Code: "subgoal_coverage"}},
 	}
 
 	disposition := decideVerifierRetryAfterProgress(result, ctx, progress)

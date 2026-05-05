@@ -45,6 +45,9 @@ func TestAgentCard(t *testing.T) {
 	if body["name"] != "roboticus" {
 		t.Errorf("name = %v", body["name"])
 	}
+	if body["version"] != "dev" {
+		t.Errorf("version = %v, want dev", body["version"])
+	}
 }
 
 func TestHealth(t *testing.T) {
@@ -59,6 +62,9 @@ func TestHealth(t *testing.T) {
 	body := jsonBody(t, rec)
 	if body["status"] != "ok" {
 		t.Errorf("status = %v", body["status"])
+	}
+	if body["version"] != "dev" {
+		t.Errorf("version = %v, want dev", body["version"])
 	}
 }
 
@@ -75,18 +81,63 @@ func TestHealth_WithStore(t *testing.T) {
 }
 
 type captureRunner struct {
-	input pipeline.Input
-	ctx   context.Context
+	input   pipeline.Input
+	ctx     context.Context
+	outcome *pipeline.Outcome
 }
 
 func (c *captureRunner) Run(ctx context.Context, _ pipeline.Config, input pipeline.Input) (*pipeline.Outcome, error) {
 	c.ctx = ctx
 	c.input = input
+	if c.outcome != nil {
+		return c.outcome, nil
+	}
 	return &pipeline.Outcome{
 		SessionID: "s1",
 		MessageID: "m1",
 		Content:   "ok",
 	}, nil
+}
+
+func TestAgentMessageIncludesModelShiftNotice(t *testing.T) {
+	runner := &captureRunner{outcome: &pipeline.Outcome{
+		SessionID:          "s1",
+		MessageID:          "m1",
+		TurnID:             "t1",
+		Content:            "ok",
+		Model:              "ollama/qwen32b-tq",
+		ModelShiftFrom:     "openrouter/openai/gpt-4o-mini",
+		ModelShiftTo:       "ollama/qwen32b-tq",
+		ModelShiftWarning:  "Model switched from openrouter/openai/gpt-4o-mini to ollama/qwen32b-tq; routing evidence expects lower behavioral fitness.",
+		ModelShiftDegraded: true,
+	}}
+	handler := AgentMessage(runner, "Duncan")
+
+	body, err := json.Marshal(map[string]any{"content": "test"})
+	if err != nil {
+		t.Fatalf("marshal body: %v", err)
+	}
+
+	req := httptest.NewRequest("POST", "/api/agent/message", bytes.NewReader(body))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	var resp agentMessageResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if resp.ModelShiftFrom != "openrouter/openai/gpt-4o-mini" || resp.ModelShiftTo != "ollama/qwen32b-tq" {
+		t.Fatalf("model shift = %q -> %q", resp.ModelShiftFrom, resp.ModelShiftTo)
+	}
+	if !resp.ModelShiftDegraded {
+		t.Fatal("expected degraded model shift")
+	}
+	if resp.ModelShiftWarning == "" {
+		t.Fatal("expected model shift warning")
+	}
 }
 
 type errorRunner struct {

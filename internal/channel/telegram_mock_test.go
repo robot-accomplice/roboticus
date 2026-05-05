@@ -11,6 +11,7 @@ import (
 type telegramMockHTTP struct {
 	responses []mockResponse
 	callIdx   int
+	bodies    []string
 }
 
 type mockResponse struct {
@@ -18,7 +19,11 @@ type mockResponse struct {
 	body   string
 }
 
-func (m *telegramMockHTTP) Do(_ *http.Request) (*http.Response, error) {
+func (m *telegramMockHTTP) Do(req *http.Request) (*http.Response, error) {
+	if req != nil && req.Body != nil {
+		body, _ := io.ReadAll(req.Body)
+		m.bodies = append(m.bodies, string(body))
+	}
 	if m.callIdx >= len(m.responses) {
 		return &http.Response{
 			StatusCode: 200,

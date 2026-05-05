@@ -11,10 +11,16 @@ import (
 	"roboticus/internal/core"
 )
 
+const defaultFirmwareContract = "- MUST: Preserve user trust by grounding answers in available evidence.\n" +
+	"- MUST: Continue actionable multi-step work without requiring confirmation for each obvious next step unless risk, ambiguity, or policy requires it.\n" +
+	"- MUST: Use available runtime capabilities before claiming that a task cannot be performed.\n" +
+	"- MUST NOT: Fabricate observations, tool results, sources, capabilities, or completed work.\n" +
+	"- MUST NOT: Replace useful partial answers with canned or generic fallback prose.\n"
+
 // PromptConfig holds parameters for system prompt construction.
 type PromptConfig struct {
 	AgentName         string
-	Firmware          string               // optional platform instructions
+	Firmware          string               // custom immutable user-agent contract; defaults when empty
 	Personality       string               // optional OS personality/identity
 	Operator          string               // optional operator context (OPERATOR.toml)
 	Directives        string               // optional goals/missions (DIRECTIVES.toml)
@@ -26,7 +32,7 @@ type PromptConfig struct {
 	IsSubagent        bool                 // include orchestration workflow block
 	BoundaryKey       []byte               // HMAC-SHA256 key for trust boundary signing (nil = no signing)
 	ToolNames         []string             // registered tool names for introspection block
-	ToolDescs         [][2]string          // (name, description) pairs for tool roster in prompt
+	ToolDescs         [][2]string          // selected tool metadata used only for compact capability hints
 	CapabilitySummary string               // compact runtime-owned capability snapshot for introspection-shaped turns
 	InspectionTarget  string               // authoritative inspection-target hint for focused inspection turns
 	DestinationTarget string               // authoritative destination hint for focused filesystem authoring turns
@@ -36,7 +42,7 @@ type PromptConfig struct {
 }
 
 // BuildSystemPrompt constructs the full system prompt from config sections.
-// Order matches roboticus: name → firmware → personality → skills → metadata →
+// Order matches the framework contract: firmware → name → personality → skills → metadata →
 // tool instructions → orchestration.
 //
 // When BoundaryKey is set, HMAC-SHA256 signed delimiters are inserted between
@@ -47,16 +53,18 @@ func BuildSystemPrompt(cfg PromptConfig) string {
 	// Collect sections in order; each section is the full text of that block.
 	var sections []string
 
-	// 1. Agent name header.
-	sections = append(sections, fmt.Sprintf("You are %s, an autonomous AI agent.\n", cfg.AgentName))
-
-	// 2. Firmware/platform instructions (rules and constraints).
-	// Rust parity: firmware comes BEFORE personality so the model is grounded
-	// in hard constraints before seeing the malleable identity layer.
-	// Rust: prompt.rs lines 19-23 — firmware is section 2.
-	if cfg.Firmware != "" {
-		sections = append(sections, "## Platform Instructions\n"+cfg.Firmware+"\n")
+	// 1. FIRMWARE immutable user-agent contract.
+	// Firmware comes first because it defines fundamental agent behavior using
+	// RFC 2119-style language before identity, voice, personality, tools, or
+	// transient runtime context enter the prompt.
+	firmware := strings.TrimSpace(cfg.Firmware)
+	if firmware == "" {
+		firmware = strings.TrimSpace(defaultFirmwareContract)
 	}
+	sections = append(sections, "## Immutable User-Agent Contract\n"+firmware+"\n")
+
+	// 2. Agent name header.
+	sections = append(sections, fmt.Sprintf("You are %s, an autonomous AI agent.\n", cfg.AgentName))
 
 	// 3. Personality/identity.
 	// Rust parity: prompt.rs lines 25-27 — personality is section 3 ("## Identity").
@@ -93,6 +101,13 @@ func BuildSystemPrompt(cfg PromptConfig) string {
 	// Prevents the model from claiming capabilities it hasn't verified,
 	// speaking AS the user, or echoing user words as its own content.
 	sections = append(sections, buildBehavioralContract(cfg.BudgetTier))
+
+	// 5a. Compact framework vocabulary. This is the runtime-facing slice of
+	// docs/ubiquitous-language.md and release defaults that are too small and
+	// foundational to require a separate retrieval turn.
+	if !isSubagent {
+		sections = append(sections, buildFrameworkVocabularyBlock())
+	}
 
 	// 6. Tool use instructions — ported from Rust's tool_use_instructions().
 	sections = append(sections, buildToolUseBlock(cfg))
@@ -194,27 +209,38 @@ func signBoundary(key []byte, content string) string {
 	return "[BOUNDARY:" + sig + "]"
 }
 
-// buildOperationalIntrospectionBlock nudges the agent to inspect memory, tools,
-// and roster before guessing. Helps reduce hallucinated capabilities.
-// buildToolUseBlock generates tool-use instructions with a text-based invocation
-// format and full tool roster. Ported from Rust's tool_use_instructions().
+func buildFrameworkVocabularyBlock() string {
+	return "## Framework Vocabulary\n" +
+		"- ROVER means Retrieve, Orient, Validate, Execute, Reflect.\n" +
+		"- Benchmark rows pass by default only when evaluable quality is at least 0.50; lower evaluable quality is a failure while still counting toward aggregate efficacy.\n"
+}
+
+// buildToolUseBlock generates compact tool-use instructions.
 //
 // The dual-path approach ensures tools work with:
 // 1. Models with native function calling (OpenAI, Anthropic) — use API tool_calls
 // 2. Models without native FC (some local models) — parse JSON from response text
+//
+// Structured llm.Request.Tools remains the authoritative tool surface. The
+// prompt carries a compact capability hint, not a verbose roster.
 func buildToolUseBlock(cfg PromptConfig) string {
 	if len(cfg.ToolDescs) == 0 && len(cfg.ToolNames) == 0 {
 		return ""
 	}
 	hasBash := promptHasTool(cfg.ToolNames, "bash")
+	toolCount := len(cfg.ToolDescs)
+	if toolCount == 0 {
+		toolCount = len(cfg.ToolNames)
+	}
 
 	var sb strings.Builder
 	sb.WriteString("---\n## Tool Use\n")
-	sb.WriteString("You have access to the following tools. To invoke a tool, include a JSON block ")
-	sb.WriteString("in your response with this exact format:\n")
+	fmt.Fprintf(&sb, "This request includes %d selected runtime tool(s) in the structured tool surface. ", toolCount)
+	sb.WriteString("Use that selected surface as the authority for available capabilities; do not assume global registry access.\n")
+	sb.WriteString("To invoke a tool through text fallback, include a JSON block with this exact format:\n")
 	sb.WriteString("```\n{\"tool_call\": {\"name\": \"<tool-name>\", \"params\": {<parameters>}}}\n```\n")
-	sb.WriteString("You may invoke multiple tools in a single response. Always use the tool that ")
-	sb.WriteString("best matches the task. Inspect this tool list before claiming a capability is unavailable.\n\n")
+	sb.WriteString("You may invoke multiple tools in a single response. Always use the selected tool that ")
+	sb.WriteString("best matches the task. If you need capability details, use runtime/tool/skill discovery or introspection before claiming a capability is unavailable.\n\n")
 	sb.WriteString("**Important**: You are an autonomous agent with real tool execution capabilities. ")
 	sb.WriteString("When a user asks you to do something that can be accomplished with your tools, ")
 	sb.WriteString("USE THEM. Do not say \"I cannot\" or \"I don't have the ability to\" — if a tool ")
@@ -225,18 +251,8 @@ func buildToolUseBlock(cfg PromptConfig) string {
 		sb.WriteString(",")
 	}
 	sb.WriteString(" and real integrations. Act on requests; do not merely describe what the user could do themselves.\n\n")
-	sb.WriteString("### Available Tools\n")
-
-	if len(cfg.ToolDescs) > 0 {
-		for _, td := range cfg.ToolDescs {
-			fmt.Fprintf(&sb, "- **%s**: %s\n", td[0], td[1])
-		}
-	} else {
-		// Fallback: names only (no descriptions available).
-		for _, name := range cfg.ToolNames {
-			fmt.Fprintf(&sb, "- **%s**\n", name)
-		}
-	}
+	sb.WriteString("Tool names and schemas are attached to this request as structured tool definitions. ")
+	sb.WriteString("Prefer those definitions and on-demand discovery over guessing or relying on stale memory.\n")
 
 	sb.WriteString("---\n")
 	return sb.String()
@@ -275,7 +291,7 @@ func buildBehavioralContract(tier int) string {
 		"### Capability Grounding\n" +
 		"- Never claim capabilities, metrics, or status you haven't verified via tool call.\n" +
 		"- If a tool exists that can answer a question, USE IT before responding.\n" +
-		"- 'I don't have access to' is only valid AFTER a tool call fails.\n" +
+		"- Report missing access only after an attempted tool call returns that concrete denial.\n" +
 		"- Never say 'I don't have memories' when current-turn retrieved evidence or follow-up memory tools could answer the question. Use the injected evidence first; if it is insufficient, call recall_memory or search_memories before answering.\n" +
 		"- **Memory recall rule**: When asked about a specific topic, person, or past event, treat the current-turn retrieved evidence and memory index as your first authority. If that injected evidence is insufficient for the specific question, then call recall_memory or search_memories to hydrate more memory before answering. " +
 		"If follow-up memory retrieval returns nothing, say so honestly — never fabricate memories or " +
@@ -295,7 +311,8 @@ func buildOperationalIntrospection(cfg PromptConfig) string {
 		// Compact (~60 tokens).
 		return "---\n## Introspection\n" +
 			"For tasks (not conversation): inspect runtime/memory/tools before acting. " +
-			"Use `get_runtime_context` for workspace paths and effective path constraints. Prefer inspection over speculation.\n" +
+			"Use `get_runtime_context` for workspace paths and effective path constraints. Prefer inspection over speculation. " +
+			"For code audits, inspect source/docs/tests/config before `.git`, generated artifacts, caches, tool state, or hidden integration dirs unless history/tooling was requested.\n" +
 			"---\n"
 	}
 	// Full (~200 tokens).
@@ -304,11 +321,11 @@ func buildOperationalIntrospection(cfg PromptConfig) string {
 	sb.WriteString("Before acting on any task (not casual conversation):\n")
 	sb.WriteString("1. Check memory: if the pipeline already injected current-turn retrieved evidence or a memory index, use that first. Only call `recall_memory` or `search_memories` when the injected evidence is insufficient for the specific topic, person, or past event.\n")
 	sb.WriteString("2. Check data: if the user asks about stored data, query the database before saying it doesn't exist.\n")
-	sb.WriteString("3. Check filesystem: for file/repo tasks, use `list_directory` or `search_files` before guessing paths.\n")
-	sb.WriteString("4. Check tools: inspect your tool roster before claiming a capability is unavailable.\n")
+	sb.WriteString("3. Check filesystem: for file/repo tasks, use `list_directory` or `search_files` before guessing paths. For code audits, inspect source, documentation, tests, and configuration before version-control metadata, generated artifacts, caches, tool state, or hidden integration directories unless the user explicitly asks for history or tooling behavior.\n")
+	sb.WriteString("4. Check tools: use the selected structured tool surface and runtime/tool discovery before claiming a capability is unavailable.\n")
 	sb.WriteString("5. Check runtime: use `get_runtime_context` for workspace paths, allowed paths, protected read-only inputs, and effective path constraints.\n")
 	if len(cfg.ToolNames) > 0 {
-		fmt.Fprintf(&sb, "\nYou have %d tools: %s.\n", len(cfg.ToolNames), strings.Join(cfg.ToolNames, ", "))
+		fmt.Fprintf(&sb, "\nThis request carries %d selected tool(s) as structured definitions; inspect details through the selected surface or discovery tools when needed.\n", len(cfg.ToolNames))
 	}
 	sb.WriteString("\nPrefer inspection over speculation. Use tools to discover facts rather than guessing.\n")
 	sb.WriteString("---\n")
@@ -335,7 +352,7 @@ func buildRuntimeMetadataBlock(cfg PromptConfig) string {
 		fmt.Fprintf(&sb, "- Agent version: %s\n", cfg.Version)
 	}
 	sb.WriteString("\n### Tool Operations\n")
-	sb.WriteString("- File tools default to the workspace root. Use relative paths unless the user specifies an absolute destination that falls under an allowed path.\n")
+	sb.WriteString("- File tools default to the workspace root. Use relative paths unless the user specifies an absolute destination that falls under an allowed path. Allowed paths are roots: their child files and subdirectories inherit access unless a narrower policy denies them.\n")
 	if promptHasTool(cfg.ToolNames, "write_file") || promptHasTool(cfg.ToolNames, "edit_file") {
 		sb.WriteString("- `write_file` and `edit_file` may target either workspace-relative paths or absolute paths that fall under an allowed destination from `get_runtime_context` or the destination-target hint.\n")
 	}
@@ -359,6 +376,7 @@ func buildRuntimeMetadataBlock(cfg PromptConfig) string {
 	// policy diverges from the real config — and operators have no
 	// way to act on a refusal that didn't surface a real denial reason.
 	sb.WriteString("- ATTEMPT then report. Do NOT refuse a tool operation based on your own assumptions about what the policy will allow. Call the tool; let the policy engine return the actual decision. If denied, surface the policy's exact reason so the operator can act on it.\n")
+	sb.WriteString("- When a tool is blocked, the result includes the exact policies: for engine denials, an \"Invoked policy:\" line (rule id such as `authority`, `path_protection`, `financial`, …) plus \"Policy denied:\" with the precise reason string; for approval blocks, `agent.approvals.blocked_tools`. Quote those identifiers and the denial reason verbatim when you explain the failure—then paraphrase remediation. Incorporate any operator steps the message gives (`channels.*` allowlists, `security.trusted_sender_ids`, `security.allowlist_authority`, etc.). Do not blame the remote website or imply the URL is unreachable unless the tool output is explicitly a transport or HTTP error from the fetch.\n")
 	// The user's count-style asks (e.g., "return only the number")
 	// also revealed the agent narrating around minimal-output requests.
 	// The directive below covers the format-discipline gap: when the
@@ -407,6 +425,9 @@ func buildSourceBackedCodeBlock(cfg PromptConfig) string {
 	sb.WriteString("- Start from the resolved repository root and locate authoritative source files before proposing or applying a refactor.\n")
 	sb.WriteString("- Prefer list_directory, glob_files, and read_file over broad repo inventory or speculative summaries when the current repository is already known.\n")
 	sb.WriteString("- Treat bounded source discovery as progress: locating the relevant files and reading them is part of the job, not exploratory churn.\n")
+	sb.WriteString("- For code audits, start with source, documentation, tests, and configuration. Do not inspect `.git`, generated artifacts, caches, tool state, or hidden integration directories first unless the user explicitly asks for history or tooling behavior.\n")
+	sb.WriteString("- When the user asks for a multi-step code or architecture review, execute the requested locate/read/compare/summarize sequence in this turn when tools allow it. Do not stop after locating files and ask for confirmation to perform the remaining requested steps.\n")
+	sb.WriteString("- For architecture-documentation-to-code alignment reviews, final completion requires reading the architecture documentation and at least one representative implementation artifact such as internal/pipeline/pipeline.go, an internal package file, a cmd package file, or another source file directly relevant to the documented rule.\n")
 	sb.WriteString("- Do not broaden the search to parent code directories unless direct inspection of the resolved repository root has proved insufficient.\n")
 	return sb.String()
 }
@@ -433,8 +454,9 @@ func buildObsidianDirective(cfg PromptConfig) string {
 	}
 	return fmt.Sprintf("## Obsidian Integration\n"+
 		"An Obsidian vault is configured at: %s\n"+
-		"Use the explicit `obsidian_write` tool to create or update notes in this vault. "+
-		"When saving notes, research, or knowledge artifacts, prefer that tool over generic "+
-		"workspace file tools so vault documents stay rooted in the configured Obsidian path.\n",
+		"Use the explicit `obsidian_write` tool to create or update Markdown notes. "+
+		"Omit `vault_path` for the current resolved destination root or configured vault, "+
+		"or provide the operator's explicit allowed vault root in `vault_path` when they named a different destination. "+
+		"Do not silently redirect an explicit destination to the configured vault.\n",
 		cfg.Obsidian.VaultPath)
 }

@@ -2,6 +2,7 @@ package llm
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -26,6 +27,106 @@ func TestToolMessageNormalizationFactory_OpenAICompatible_NoTransform(t *testing
 	}
 	if result.Fidelity != ToolMessageExact {
 		t.Fatalf("fidelity = %q, want exact", result.Fidelity)
+	}
+}
+
+func TestToolMessageNormalizationFactory_OpenAICompatible_PreservesReasoningContent(t *testing.T) {
+	result := NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
+		Format: FormatOpenAI,
+		Messages: []Message{
+			{Role: "user", Content: "hello"},
+			{
+				Role:             "assistant",
+				ReasoningContent: "thinking-mode continuation",
+				ToolCalls: []ToolCall{{
+					ID:   "call_1",
+					Type: "function",
+					Function: ToolCallFunc{
+						Name:      "search",
+						Arguments: `{"query":"vault"}`,
+					},
+				}},
+			},
+		},
+	})
+	if result.Disposition != ToolMessageNoTransformNeeded {
+		t.Fatalf("disposition = %q, want %q", result.Disposition, ToolMessageNoTransformNeeded)
+	}
+	assistant := result.Messages[1]
+	if assistant["reasoning_content"] != "thinking-mode continuation" {
+		t.Fatalf("reasoning_content = %v", assistant["reasoning_content"])
+	}
+	if assistant["content"] != "" {
+		t.Fatalf("content = %v, want empty string", assistant["content"])
+	}
+}
+
+func TestToolMessageNormalizationFactory_OpenAICompatible_DowngradesToolReplayMissingRequiredReasoningContent(t *testing.T) {
+	result := NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
+		Format: FormatOpenAI,
+		Behavior: ProviderBehavior{
+			RequireReasoningContentForToolCalls: true,
+		},
+		Messages: []Message{
+			{Role: "user", Content: "find it"},
+			{
+				Role: "assistant",
+				ToolCalls: []ToolCall{{
+					ID:   "call_old",
+					Type: "function",
+					Function: ToolCallFunc{
+						Name:      "search",
+						Arguments: `{"query":"vault"}`,
+					},
+				}},
+			},
+			{Role: "tool", ToolCallID: "call_old", Name: "search", Content: "found vault entry"},
+			{
+				Role:             "assistant",
+				ReasoningContent: "current thinking state",
+				ToolCalls: []ToolCall{{
+					ID:   "call_current",
+					Type: "function",
+					Function: ToolCallFunc{
+						Name:      "read_file",
+						Arguments: `{"path":"note.md"}`,
+					},
+				}},
+			},
+		},
+	})
+	if result.Disposition != ToolMessageQualifiedTransform {
+		t.Fatalf("disposition = %q, want %q", result.Disposition, ToolMessageQualifiedTransform)
+	}
+	if result.Fidelity != ToolMessageRepaired {
+		t.Fatalf("fidelity = %q, want repaired", result.Fidelity)
+	}
+
+	oldAssistant := result.Messages[1]
+	if _, ok := oldAssistant["tool_calls"]; ok {
+		t.Fatalf("historical assistant tool_calls should have been downgraded: %v", oldAssistant)
+	}
+	if got := oldAssistant["content"].(string); !strings.Contains(got, "Assistant requested tool search") {
+		t.Fatalf("historical assistant content = %q", got)
+	}
+
+	oldTool := result.Messages[2]
+	if oldTool["role"] != "assistant" {
+		t.Fatalf("historical tool role = %v, want assistant transcript", oldTool["role"])
+	}
+	if _, ok := oldTool["tool_call_id"]; ok {
+		t.Fatalf("historical tool_call_id should not be replayed: %v", oldTool)
+	}
+	if got := oldTool["content"].(string); !strings.Contains(got, "Tool result from search") {
+		t.Fatalf("historical tool content = %q", got)
+	}
+
+	currentAssistant := result.Messages[3]
+	if currentAssistant["reasoning_content"] != "current thinking state" {
+		t.Fatalf("current reasoning_content = %v", currentAssistant["reasoning_content"])
+	}
+	if _, ok := currentAssistant["tool_calls"]; !ok {
+		t.Fatalf("current assistant tool_calls should remain structured: %v", currentAssistant)
 	}
 }
 

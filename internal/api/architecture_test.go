@@ -171,9 +171,9 @@ func TestArchitecture_ConnectorFilesInvokeRunPipeline(t *testing.T) {
 		"routing_admin": {
 			filepath.Join("routes", "routing_admin.go"),
 			filepath.Join("routes", "routing_admin_exercise.go"),
-			filepath.Join("routes", "routing_admin_exercise_sender.go"),
 			filepath.Join("routes", "routing_admin_dataset.go"),
 			filepath.Join("routes", "routing_admin_scores.go"),
+			filepath.Join("..", "modelbench", "sender.go"),
 		},
 	}
 	for family, paths := range routeFamilies {
@@ -338,6 +338,131 @@ func TestArchitecture_PipelineHasNoAppStateReferences(t *testing.T) {
 			t.Errorf("%s mentions AppState — pipeline must not depend on API state", path)
 		}
 	}
+}
+
+// TestArchitecture_ApplicationAPIBoundaryInventoryStaysExplicit pins the
+// remaining intra-application API-loopback inventory. The audit document owns
+// the disposition for these paths; new consumers must update the audit or move
+// to a shared producer instead of silently treating /api/** as an app bus.
+func TestArchitecture_ApplicationAPIBoundaryInventoryStaysExplicit(t *testing.T) {
+	expected := map[string]bool{
+		"cmd/admin/logs.go":                  true,
+		"cmd/admin/metrics.go":               true,
+		"cmd/agent/agents.go":                true,
+		"cmd/agent/memory.go":                true,
+		"cmd/agent/sessions.go":              true,
+		"cmd/channels/channels.go":           true,
+		"cmd/channels/mcp_cmd.go":            true,
+		"cmd/client.go":                      true,
+		"cmd/models/circuit.go":              true,
+		"cmd/schedule/schedule.go":           true,
+		"cmd/skills/plugins.go":              true,
+		"cmd/skills/skills.go":               true,
+		"internal/api/dashboard_spa.html":    true,
+		"internal/api/ws_topics.go":          true,
+		"internal/tui/api_client.go":         true,
+		"internal/tui/app.go":                true,
+		"scripts/run-agent-behavior-soak.py": true,
+	}
+
+	actual := map[string]bool{}
+	scanRoots := []string{
+		repoRootPath("cmd"),
+		repoRootPath("internal", "tui"),
+		repoRootPath("scripts"),
+	}
+	for _, root := range scanRoots {
+		err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				name := d.Name()
+				if name == "routes" || name == "testdata" {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if strings.HasSuffix(path, "_test.go") {
+				return nil
+			}
+			ext := filepath.Ext(path)
+			if ext != ".go" && ext != ".py" && ext != ".html" {
+				return nil
+			}
+			src := readRepoFile(t, path)
+			if hasApplicationAPIBoundaryUse(path, src) {
+				rel, relErr := filepath.Rel(repoRootPath(), path)
+				if relErr != nil {
+					return relErr
+				}
+				actual[filepath.ToSlash(rel)] = true
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("walk %s: %v", root, err)
+		}
+	}
+	for _, path := range []string{
+		repoRootPath("internal", "api", "dashboard_spa.html"),
+		repoRootPath("internal", "api", "ws_topics.go"),
+	} {
+		src := readRepoFile(t, path)
+		if hasApplicationAPIBoundaryUse(path, src) {
+			rel, err := filepath.Rel(repoRootPath(), path)
+			if err != nil {
+				t.Fatalf("relative path for %s: %v", path, err)
+			}
+			actual[filepath.ToSlash(rel)] = true
+		}
+	}
+
+	for path := range actual {
+		if !expected[path] {
+			t.Errorf("%s uses the Roboticus API boundary but is not listed in docs/testing/application-api-boundary-audit.md", path)
+		}
+	}
+	for path := range expected {
+		if !actual[path] {
+			t.Errorf("%s is listed as an API-boundary consumer but no longer appears to use that boundary; update the audit and this test", path)
+		}
+	}
+
+	audit := readRepoFile(t, repoRootPath("docs", "testing", "application-api-boundary-audit.md"))
+	for _, phrase := range []string{
+		"TUI",
+		"Dashboard SPA",
+		"Webchannel topic bridge",
+		"Live behavior soak script",
+		"CLI live daemon controls",
+	} {
+		if !strings.Contains(audit, phrase) {
+			t.Errorf("application API-boundary audit is missing surface %q", phrase)
+		}
+	}
+}
+
+func hasApplicationAPIBoundaryUse(path, src string) bool {
+	if strings.HasSuffix(path, filepath.Join("internal", "api", "ws_topics.go")) {
+		return strings.Contains(src, "httptest.NewRequest") || strings.Contains(src, "httptest.NewRecorder")
+	}
+	if strings.Contains(src, "cmdutil.APIGet(") ||
+		strings.Contains(src, "cmdutil.APIPost(") ||
+		strings.Contains(src, "cmdutil.APIDelete(") ||
+		strings.Contains(src, "cmdutil.APIPostSlow(") ||
+		strings.Contains(src, "tuiAPIPost(") {
+		return true
+	}
+	for _, line := range strings.Split(src, "\n") {
+		if strings.Contains(line, `"/api/tags"`) || strings.Contains(line, `'/api/tags'`) {
+			continue
+		}
+		if strings.Contains(line, `"/api/`) || strings.Contains(line, `'/api/`) {
+			return true
+		}
+	}
+	return false
 }
 
 // TestArchitecture_MDDocumentsOffPipelineExemption keeps any intentional

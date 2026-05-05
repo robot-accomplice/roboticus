@@ -53,6 +53,35 @@ func TestCreateCronJob(t *testing.T) {
 	}
 }
 
+func TestCreateCronJobRejectsPushDeliveryWithoutRecipient(t *testing.T) {
+	store := testutil.TempStore(t)
+	handler := CreateCronJob(store)
+	body := `{"name":"new-job","schedule_kind":"cron","schedule_expr":"0 9 * * *","agent_id":"a1","payload_json":"{}","delivery_mode":"push","delivery_channel":"telegram"}`
+	req := httptest.NewRequest("POST", "/api/cron/jobs", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+}
+
+func TestUpdateCronJobRejectsPushDeliveryWithoutRecipient(t *testing.T) {
+	store := testutil.TempStore(t)
+	_, _ = store.ExecContext(bgCtx,
+		`INSERT INTO cron_jobs (id, name, enabled, schedule_kind, schedule_expr, agent_id, payload_json)
+		 VALUES ('cj1', 'test-job', 1, 'cron', '0 * * * *', 'agent1', '{}')`)
+
+	handler := UpdateCronJob(store)
+	req := httptest.NewRequest("PATCH", "/api/cron/jobs/cj1", strings.NewReader(`{"delivery_mode":"push","delivery_channel":"telegram"}`))
+	rec := httptest.NewRecorder()
+	chiRouter("PATCH", "/api/cron/jobs/{id}", handler).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+}
+
 func TestListCronRuns(t *testing.T) {
 	store := testutil.TempStore(t)
 	_, _ = store.ExecContext(bgCtx,

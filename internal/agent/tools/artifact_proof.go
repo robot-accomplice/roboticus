@@ -15,6 +15,7 @@ type ArtifactProof struct {
 	ProofType            string `json:"proof_type"`
 	ArtifactKind         string `json:"artifact_kind"`
 	Path                 string `json:"path"`
+	ResolvedPath         string `json:"resolved_path,omitempty"`
 	Bytes                int    `json:"bytes"`
 	ContentSHA256        string `json:"content_sha256"`
 	Append               bool   `json:"append"`
@@ -41,6 +42,11 @@ func NewArtifactProof(kind, path, content string, appendMode bool) ArtifactProof
 	proof.ContentPreview = content[:maxExactArtifactContentBytes]
 	proof.ContentTruncated = true
 	return proof
+}
+
+func (p ArtifactProof) WithResolvedPath(path string) ArtifactProof {
+	p.ResolvedPath = path
+	return p
 }
 
 func (p ArtifactProof) Metadata() json.RawMessage {

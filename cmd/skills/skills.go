@@ -3,14 +3,19 @@ package skills
 import (
 	"archive/tar"
 	"compress/gzip"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/db"
+	"roboticus/internal/skillstate"
 	"strings"
 
+	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
 )
 
@@ -23,11 +28,11 @@ var skillsListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List loaded skills",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIGet("/api/skills")
+		skills, err := readLocalSkills(commandContext(cmd))
 		if err != nil {
 			return err
 		}
-		cmdutil.PrintJSON(data)
+		cmdutil.PrintJSON(map[string]any{"skills": skills})
 		return nil
 	},
 }
@@ -49,11 +54,16 @@ var skillsCatalogCmd = &cobra.Command{
 	Use:   "catalog",
 	Short: "Browse skill catalog",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIGet("/api/skills/catalog")
+		skills, err := readLocalSkillCatalog(commandContext(cmd), "")
 		if err != nil {
 			return err
 		}
-		cmdutil.PrintJSON(data)
+		cmdutil.PrintJSON(map[string]any{
+			"skills":  skills,
+			"plugins": []any{},
+			"apps":    []any{},
+			"themes":  []any{},
+		})
 		return nil
 	},
 }
@@ -63,11 +73,14 @@ var skillsShowCmd = &cobra.Command{
 	Short: "Show details for a specific skill",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIGet("/api/skills/" + args[0])
+		skill, found, err := readLocalSkill(commandContext(cmd), args[0])
 		if err != nil {
 			return err
 		}
-		cmdutil.PrintJSON(data)
+		if !found {
+			return fmt.Errorf("skill %q not found", args[0])
+		}
+		cmdutil.PrintJSON(skill)
 		return nil
 	},
 }
@@ -76,16 +89,12 @@ var skillsCatalogListCmd = &cobra.Command{
 	Use:   "catalog-list",
 	Short: "List available skills in the catalog",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		path := "/api/skills/catalog"
 		query, _ := cmd.Flags().GetString("query")
-		if query != "" {
-			path += "?query=" + query
-		}
-		data, err := cmdutil.APIGet(path)
+		skills, err := readLocalSkillCatalog(commandContext(cmd), query)
 		if err != nil {
 			return err
 		}
-		cmdutil.PrintJSON(data)
+		cmdutil.PrintJSON(map[string]any{"skills": skills})
 		return nil
 	},
 }
@@ -244,22 +253,22 @@ var skillsExportCmd = &cobra.Command{
 		output, _ := cmd.Flags().GetString("output")
 
 		// Collect skill data.
-		var skills []any
+		var skills []skillstate.Skill
 		if len(args) == 0 {
-			data, err := cmdutil.APIGet("/api/skills")
+			data, err := readLocalSkills(commandContext(cmd))
 			if err != nil {
 				return err
 			}
-			if list, ok := data["skills"].([]any); ok {
-				skills = list
-			} else {
-				skills = []any{data}
-			}
+			skills = data
 		} else {
 			for _, id := range args {
-				data, err := cmdutil.APIGet("/api/skills/" + id)
+				data, found, err := readLocalSkill(commandContext(cmd), id)
 				if err != nil {
 					fmt.Fprintf(os.Stderr, "  warning: failed to export %q: %v\n", id, err)
+					continue
+				}
+				if !found {
+					fmt.Fprintf(os.Stderr, "  warning: failed to export %q: skill not found\n", id)
 					continue
 				}
 				skills = append(skills, data)
@@ -282,16 +291,15 @@ var skillsExportCmd = &cobra.Command{
 		defer func() { _ = tw.Close() }()
 
 		for i, skill := range skills {
-			sm, _ := skill.(map[string]any)
 			// Determine filename from skill data.
 			name := fmt.Sprintf("skill-%d.json", i)
-			if id, ok := sm["id"].(string); ok && id != "" {
-				name = id + ".json"
-			} else if sname, ok := sm["name"].(string); ok && sname != "" {
-				name = sname + ".json"
+			if skill.ID != "" {
+				name = skill.ID + ".json"
+			} else if skill.Name != "" {
+				name = skill.Name + ".json"
 			}
 
-			b, marshalErr := json.MarshalIndent(sm, "", "  ")
+			b, marshalErr := json.MarshalIndent(skill, "", "  ")
 			if marshalErr != nil {
 				fmt.Fprintf(os.Stderr, "  warning: failed to marshal skill %d: %v\n", i, marshalErr)
 				continue
@@ -313,6 +321,75 @@ var skillsExportCmd = &cobra.Command{
 		fmt.Printf("Exported %d skill(s) to %s\n", len(skills), output)
 		return nil
 	},
+}
+
+func readLocalSkills(ctx context.Context) ([]skillstate.Skill, error) {
+	store, closeStore, err := openSkillsStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	return skillstate.List(ctx, store)
+}
+
+func readLocalSkillCatalog(ctx context.Context, query string) ([]skillstate.Skill, error) {
+	store, closeStore, err := openSkillsStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	return skillstate.Catalog(ctx, store, query)
+}
+
+func readLocalSkill(ctx context.Context, idOrName string) (skillstate.Skill, bool, error) {
+	store, closeStore, err := openSkillsStore()
+	if err != nil {
+		return skillstate.Skill{}, false, err
+	}
+	defer closeStore()
+	return skillstate.Get(ctx, store, idOrName)
+}
+
+func openSkillsStore() (*db.Store, func(), error) {
+	cfg, err := cmdutil.LoadConfig()
+	if err != nil {
+		return nil, func() {}, err
+	}
+	dbPath := strings.TrimSpace(cfg.Database.Path)
+	if dbPath == "" {
+		return nil, func() {}, nil
+	}
+	if _, err := os.Stat(dbPath); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, func() {}, nil
+		}
+		return nil, func() {}, fmt.Errorf("read skills database: %w", err)
+	}
+	restoreLogLevel := suppressSkillsInfoLogs()
+	store, err := db.Open(dbPath)
+	restoreLogLevel()
+	if err != nil {
+		return nil, func() {}, fmt.Errorf("open skills database: %w", err)
+	}
+	return store, func() { _ = store.Close() }, nil
+}
+
+func suppressSkillsInfoLogs() func() {
+	previous := zerolog.GlobalLevel()
+	if previous <= zerolog.InfoLevel {
+		zerolog.SetGlobalLevel(zerolog.WarnLevel)
+		return func() { zerolog.SetGlobalLevel(previous) }
+	}
+	return func() {}
+}
+
+func commandContext(cmd *cobra.Command) context.Context {
+	if cmd != nil {
+		if ctx := cmd.Context(); ctx != nil {
+			return ctx
+		}
+	}
+	return context.Background()
 }
 
 func init() {

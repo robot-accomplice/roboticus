@@ -101,14 +101,30 @@ per_provider_timeout_seconds = 30
 
 ## `[providers.<name>]` — LLM Provider Configuration
 
-Each provider is configured as a named section. User-defined providers override bundled defaults.
+Provider metadata is intentionally configuration-owned. New providers that use
+an existing wire format should normally be added through `providers.toml` or
+the operator's local config, not through a binary update. Binary changes are
+reserved for new client protocols, authentication modes, streaming behavior,
+or provider-specific parsing semantics that cannot yet be expressed
+declaratively.
+
+`providers_file` points to the refreshable provider pack. It defaults to
+`~/.roboticus/providers.toml`. At runtime, precedence is:
+
+1. Provider entries in the operator's main `roboticus.toml`.
+2. Provider entries from `providers_file`.
+3. Embedded bundled provider defaults.
+
+Each provider is configured as a named section. Higher-precedence entries fill
+or override lower-precedence defaults.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `url` | string | — | Base URL for the provider API. |
 | `tier` | string | — | Provider tier: `"T1"` (local), `"T2"` (proxy), `"T3"` (cloud). |
 | `format` | string | `""` | Wire format: `"openai"`, `"anthropic"`, `"google"`, `"ollama"`. |
-| `api_key_env` | string | `""` | Environment variable containing the API key. |
+| `api_key_env` | string | `""` | Legacy bundled-provider metadata only; runtime authentication uses the keystore. |
+| `api_key_ref` | string | `""` | Keystore key reference. Provider keys managed through the workspace API use `<provider>_api_key`; legacy `provider_key:<name>` entries are still read for compatibility. |
 | `chat_path` | string | `""` | Override for the chat completions endpoint path. |
 | `embedding_path` | string | `""` | Endpoint path for embeddings. |
 | `embedding_model` | string | `""` | Model name for embeddings. |
@@ -142,7 +158,87 @@ url = "http://localhost:11434"
 tier = "T1"
 format = "openai"
 is_local = true
+
+[providers.deepseek]
+url = "https://api.deepseek.com"
+tier = "T3"
+format = "openai"
+chat_path = "/chat/completions"
+
+[providers.deepseek.behavior]
+require_reasoning_content_for_tool_calls = true
+
+[providers.venice]
+url = "https://api.venice.ai/api/v1"
+tier = "T3"
+format = "openai"
+chat_path = "/chat/completions"
+api_key_env = "VENICE_API_KEY"
+api_key_ref = "venice_api_key"
 ```
+
+DeepSeek is an OpenAI-compatible provider. Prefer provider-qualified model
+names in `[models]`:
+
+| Model | Status | Notes |
+|-------|--------|-------|
+| `deepseek/deepseek-v4-flash` | Current | Non-thinking compatibility target for deprecated `deepseek-chat`. |
+| `deepseek/deepseek-v4-pro` | Current | Higher-capability model; DeepSeek examples show it with thinking enabled. |
+| `deepseek/deepseek-chat` | Deprecated 2026-07-24 | Compatibility alias for `deepseek-v4-flash` non-thinking mode. |
+| `deepseek/deepseek-reasoner` | Deprecated 2026-07-24 | Compatibility alias for `deepseek-v4-flash` thinking mode. |
+
+Provider/model availability and deprecation status should be refreshed through
+the provider pack when possible. The main config should only pin a specific
+model when the operator intentionally chooses it for routing.
+
+Venice is also OpenAI-compatible. Its documented base URL is
+`https://api.venice.ai/api/v1`, so provider-qualified model names use the
+normal `venice/<model-id>` form. Venice's public documentation shows model
+examples such as `zai-org-glm-5.1`, `zai-org-glm-5`, and
+`venice-uncensored-1-2`, but model catalog drift should remain provider-pack
+or operator-config data rather than binary routing defaults. If the operator
+does not pin a Venice model, Roboticus should not invent one.
+
+Provider compatibility quirks are also provider metadata. If an ostensibly
+OpenAI-compatible provider consistently varies from the shared contract, such
+as returning text tool-call JSON that needs bounded truncation repair, that
+behavior should be documented in the provider profile and surfaced in RCA
+rather than silently embedded as a model-specific code path.
+
+Behavior-profile fields are provider wire-contract facts. For example,
+`require_reasoning_content_for_tool_calls = true` tells the OpenAI-compatible
+message normalizer that replayed assistant tool-call messages must include the
+provider reasoning side-channel. Exact messages keep the side-channel; older
+historical tool-call exchanges that lack it are downgraded into factual
+transcript text before dispatch so Roboticus does not send an invalid provider
+request.
+
+## Web Tools
+
+`web_search` is the default public-web discovery capability. It is read-only,
+uses the `[web_tools]` configuration seam, and should be the agent's first
+answer to ordinary "look this up" or "find public information" requests when no
+browser-specific interaction is required.
+
+```toml
+[web_tools]
+web_search_enabled = true
+web_search_url = "https://html.duckduckgo.com/html/"
+http_fetch_enabled = false
+ghola_enabled = false
+```
+
+Operators may point `web_search_url` at a SearXNG-compatible JSON endpoint or
+another configured search gateway. Raw URL fetching (`http_fetch`), ghola, and
+Playwright/browser MCP tools remain distinct capabilities with broader network
+or browser behavior. They must not be used as a substitute for the canonical
+search surface unless the task specifically requires page rendering, raw fetch
+evidence, or the operator names that tool.
+
+The setup wizard supports the bundled cloud provider set directly: OpenAI,
+Anthropic, Google, Moonshot, OpenRouter, and DeepSeek. Local-host onboarding is
+still intentionally simpler than the Rust wizard; richer SGLang/Apertus
+detection remains separate from adding a cloud provider profile.
 
 ---
 
@@ -213,12 +309,21 @@ relationship_budget = 10.0
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `workspace_only` | bool | `true` | Restrict file operations to the workspace directory. |
-| `deny_on_empty_allowlist` | bool | `true` | **Must be true.** Deny all paths when the allowlist is empty. Setting to `false` is a validation error. |
 | `allowed_paths` | string[] | `[]` | Additional paths allowed for file operations (beyond workspace). |
 | `protected_paths` | string[] | `[]` | Patterns that are always blocked in tool arguments. |
 | `interpreter_allow` | string[] | `[]` | Allowed script interpreters for the bash tool. |
 | `script_allowed_paths` | string[] | `[]` | Paths allowed for script execution. Must be absolute paths. Auto-merged into `allowed_paths`. |
+
+---
+
+## `[security.filesystem]` — Filesystem Security Settings
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `workspace_only` | bool | `true` | Restrict file operations to the workspace directory. |
+| `deny_on_empty_allowlist` | bool | `true` | When `true` (default), deny all paths when the allowlist is empty (fail-closed). When `false`, fail-open: an empty allowlist does not deny everything. This is valid but unsafe enough that dashboard/API saves require explicit confirmation. |
+| `tool_allowed_paths` | string[] | `[]` | Paths allowed for tool filesystem operations. |
+| `script_allowed_paths` | string[] | `[]` | Paths allowed for script execution under filesystem security. |
 
 ---
 
@@ -264,7 +369,7 @@ The configuration is validated on load. Validation errors prevent startup.
 9. Memory budgets must sum to 100.0 (± 0.01)
 10. `treasury.per_payment_cap` must be > 0
 11. `treasury.minimum_reserve` must be >= 0
-12. `security.deny_on_empty_allowlist` must be `true`
+12. If `security.filesystem.deny_on_empty_allowlist` is `false` (fail-open), validation still passes, a warning is logged, and dashboard/API saves require explicit unsafe-action confirmation
 13. All `security.script_allowed_paths` must be absolute paths
 14. `models.routing.mode` must be `"primary"` or `"metascore"`
 15. `models.routing.confidence_threshold` must be [0.0, 1.0]

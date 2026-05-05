@@ -2,25 +2,174 @@ package llm
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+
+	"roboticus/internal/core"
 )
 
 type recordingHTTP struct {
 	statusCode int
 	body       string
 	requests   []*http.Request
+	bodies     []string
 }
 
 func (m *recordingHTTP) Do(r *http.Request) (*http.Response, error) {
+	if r.Body != nil {
+		body, _ := io.ReadAll(r.Body)
+		m.bodies = append(m.bodies, string(body))
+		r.Body = io.NopCloser(strings.NewReader(string(body)))
+	}
 	m.requests = append(m.requests, r.Clone(r.Context()))
 	return &http.Response{
 		StatusCode: m.statusCode,
 		Body:       io.NopCloser(strings.NewReader(m.body)),
 		Header:     make(http.Header),
 	}, nil
+}
+
+type sequenceHTTP struct {
+	statusCodes []int
+	bodies      []string
+	requests    []*http.Request
+	requestBody []string
+}
+
+func (m *sequenceHTTP) Do(r *http.Request) (*http.Response, error) {
+	if r.Body != nil {
+		body, _ := io.ReadAll(r.Body)
+		m.requestBody = append(m.requestBody, string(body))
+		r.Body = io.NopCloser(strings.NewReader(string(body)))
+	}
+	m.requests = append(m.requests, r.Clone(r.Context()))
+	idx := len(m.requests) - 1
+	statusCode := http.StatusOK
+	if idx < len(m.statusCodes) {
+		statusCode = m.statusCodes[idx]
+	}
+	body := "{}"
+	if idx < len(m.bodies) {
+		body = m.bodies[idx]
+	}
+	return &http.Response{
+		StatusCode: statusCode,
+		Body:       io.NopCloser(strings.NewReader(body)),
+		Header:     make(http.Header),
+	}, nil
+}
+
+func TestService_Complete_LiveCreditTrippedBreakerReturnsCreditError(t *testing.T) {
+	client, _ := NewClientWithHTTP(&Provider{
+		Name: "moonshot", URL: "http://moonshot", Format: FormatOpenAI,
+	}, &recordingHTTP{statusCode: 200, body: `{}`})
+	svc, _ := NewService(ServiceConfig{Primary: "moonshot/kimi-k2.6"}, nil)
+	svc.providers["moonshot"] = client
+	svc.breakers.Get("moonshot").RecordCreditError()
+
+	_, err := svc.Complete(context.Background(), &Request{
+		Model:    "moonshot/kimi-k2-turbo-preview",
+		Messages: []Message{{Role: "user", Content: "test"}},
+	})
+	if !errors.Is(err, core.ErrCreditExhausted) {
+		t.Fatalf("Complete() err = %v, want ErrCreditExhausted", err)
+	}
+}
+
+func TestService_Complete_NoEscalateBypassesLiveBreakerState(t *testing.T) {
+	cases := []struct {
+		name      string
+		setup     func(*CircuitBreaker)
+		calls     int
+		wantState CircuitState
+	}{
+		{
+			name:      "force-open",
+			setup:     func(cb *CircuitBreaker) { cb.ForceOpen() },
+			calls:     1,
+			wantState: CircuitOpen,
+		},
+		{
+			name:      "credit-tripped",
+			setup:     func(cb *CircuitBreaker) { cb.RecordCreditError() },
+			calls:     1,
+			wantState: CircuitOpen,
+		},
+		{
+			name:      "capacity-throttled",
+			setup:     func(cb *CircuitBreaker) { cb.SetCapacityPressure(true) },
+			calls:     2,
+			wantState: CircuitHalfOpen,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			mock := &recordingHTTP{
+				statusCode: 200,
+				body:       `{"id":"ok","model":"phi4-reasoning:14b","choices":[{"message":{"content":"measured response"},"finish_reason":"stop"}],"usage":{}}`,
+			}
+			client, _ := NewClientWithHTTP(&Provider{
+				Name: "ollama", URL: "http://ollama", Format: FormatOpenAI,
+			}, mock)
+			svc, _ := NewService(ServiceConfig{Primary: "ollama/phi4-reasoning:14b"}, nil)
+			svc.providers["ollama"] = client
+			tc.setup(svc.breakers.Get("ollama"))
+
+			for i := 0; i < tc.calls; i++ {
+				resp, err := svc.Complete(context.Background(), &Request{
+					Model:      "ollama/phi4-reasoning:14b",
+					Messages:   []Message{{Role: "user", Content: "test " + string(rune('A'+i))}},
+					NoEscalate: true,
+				})
+				if err != nil {
+					t.Fatalf("Complete() err = %v, want direct measured provider call", err)
+				}
+				if resp.Content != "measured response" {
+					t.Fatalf("response = %q, want measured response", resp.Content)
+				}
+			}
+			if len(mock.requests) != tc.calls {
+				t.Fatalf("provider requests = %d, want %d", len(mock.requests), tc.calls)
+			}
+			if svc.breakers.Get("ollama").State() != tc.wantState {
+				t.Fatalf("no-escalate success mutated live breaker state")
+			}
+		})
+	}
+}
+
+func TestService_Complete_NoEscalateFailureDoesNotMutateLiveBreaker(t *testing.T) {
+	mock := &recordingHTTP{
+		statusCode: 500,
+		body:       `{"error":{"message":"runner failed"}}`,
+	}
+	client, _ := NewClientWithHTTP(&Provider{
+		Name: "ollama", URL: "http://ollama", Format: FormatOpenAI,
+	}, mock)
+	svc, _ := NewService(ServiceConfig{Primary: "ollama/phi4-reasoning:14b"}, nil)
+	svc.providers["ollama"] = client
+
+	_, err := svc.Complete(context.Background(), &Request{
+		Model:      "ollama/phi4-reasoning:14b",
+		Messages:   []Message{{Role: "user", Content: "test"}},
+		NoEscalate: true,
+	})
+	if err == nil {
+		t.Fatal("expected measured provider failure")
+	}
+	if len(mock.requests) != 1 {
+		t.Fatalf("provider requests = %d, want 1", len(mock.requests))
+	}
+	if svc.breakers.Get("ollama").State() != CircuitClosed {
+		t.Fatalf("no-escalate failure should not trip live breaker")
+	}
+	if !svc.breakers.Get("ollama").Allow() {
+		t.Fatalf("no-escalate failure should leave live breaker allowing ordinary traffic")
+	}
 }
 
 func TestService_Complete_WithMockProvider(t *testing.T) {
@@ -148,6 +297,144 @@ func TestService_Complete_NoEscalateSkipsFallbackChain(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("expected primary failure without fallback when NoEscalate is set")
+	}
+}
+
+func TestService_Complete_NoEscalateExplicitModelDoesNotFallback(t *testing.T) {
+	deepSeekHTTP := &recordingHTTP{
+		statusCode: 400,
+		body:       `{"error":{"message":"The reasoning_content in the thinking mode must be passed back to the API.","type":"invalid_request_error"}}`,
+	}
+	moonshotHTTP := &recordingHTTP{
+		statusCode: 200,
+		body:       `{"id":"ms","model":"kimi-k2.6","choices":[{"message":{"content":"fallback response"},"finish_reason":"stop"}],"usage":{}}`,
+	}
+
+	deepSeekClient, _ := NewClientWithHTTP(&Provider{
+		Name: "deepseek", URL: "http://deepseek", Format: FormatOpenAI,
+	}, deepSeekHTTP)
+	moonshotClient, _ := NewClientWithHTTP(&Provider{
+		Name: "moonshot", URL: "http://moonshot", Format: FormatOpenAI,
+	}, moonshotHTTP)
+
+	svc, _ := NewService(ServiceConfig{
+		Primary:   "moonshot/kimi-k2.6",
+		Fallbacks: []string{"moonshot/kimi-k2-turbo-preview"},
+	}, nil)
+	svc.providers["deepseek"] = deepSeekClient
+	svc.providers["moonshot"] = moonshotClient
+
+	_, err := svc.Complete(context.Background(), &Request{
+		Model:      "deepseek/deepseek-v4-flash",
+		Messages:   []Message{{Role: "user", Content: "test"}},
+		NoEscalate: true,
+	})
+	if err == nil {
+		t.Fatal("expected explicit measured model failure without fallback")
+	}
+	if strings.Contains(err.Error(), "all providers failed") {
+		t.Fatalf("direct measured failure should preserve provider error, got %v", err)
+	}
+	if !strings.Contains(err.Error(), "provider deepseek returned 400") {
+		t.Fatalf("direct measured failure = %v, want provider rejection detail", err)
+	}
+	if len(deepSeekHTTP.requests) != 1 {
+		t.Fatalf("deepseek requests = %d, want 1", len(deepSeekHTTP.requests))
+	}
+	if len(moonshotHTTP.requests) != 0 {
+		t.Fatalf("moonshot requests = %d, want 0 fallback requests", len(moonshotHTTP.requests))
+	}
+}
+
+func TestService_Complete_NoEscalateToolIncompatibleModelStripsToolsAndStillCallsTarget(t *testing.T) {
+	ollamaHTTP := &recordingHTTP{
+		statusCode: 200,
+		body:       `{"id":"ok","model":"phi4-reasoning:14b","choices":[{"message":{"content":"measured response"},"finish_reason":"stop"}],"usage":{}}`,
+	}
+	ollamaClient, _ := NewClientWithHTTP(&Provider{
+		Name: "ollama", URL: "http://ollama", Format: FormatOpenAI,
+	}, ollamaHTTP)
+	svc, _ := NewService(ServiceConfig{
+		Primary:       "ollama/phi4-reasoning:14b",
+		ToolBlocklist: []string{"phi4-reasoning"},
+	}, nil)
+	svc.providers["ollama"] = ollamaClient
+
+	resp, err := svc.Complete(context.Background(), &Request{
+		Model:      "ollama/phi4-reasoning:14b",
+		Messages:   []Message{{Role: "user", Content: "test"}},
+		Tools:      []ToolDef{{Type: "function", Function: ToolFuncDef{Name: "list_tools"}}},
+		NoEscalate: true,
+	})
+	if err != nil {
+		t.Fatalf("Complete() err = %v, want measured target call", err)
+	}
+	if resp.Content != "measured response" {
+		t.Fatalf("response = %q, want measured response", resp.Content)
+	}
+	if len(ollamaHTTP.requests) != 1 {
+		t.Fatalf("ollama requests = %d, want 1", len(ollamaHTTP.requests))
+	}
+	if len(ollamaHTTP.bodies) != 1 {
+		t.Fatalf("captured request bodies = %d, want 1", len(ollamaHTTP.bodies))
+	}
+	if strings.Contains(ollamaHTTP.bodies[0], `"tools"`) {
+		t.Fatalf("no-escalate tool-incompatible request still included tools: %s", ollamaHTTP.bodies[0])
+	}
+}
+
+func TestService_Complete_NoEscalateRetriesSameTargetWithoutToolsAfterProviderRejection(t *testing.T) {
+	ollamaHTTP := &sequenceHTTP{
+		statusCodes: []int{400, 200},
+		bodies: []string{
+			`{"error":{"message":"registry.ollama.ai/library/phi4-reasoning:14b does not support tools","type":"invalid_request_error"}}`,
+			`{"id":"ok","model":"phi4-reasoning:14b","choices":[{"message":{"content":"measured without tools"},"finish_reason":"stop"}],"usage":{}}`,
+		},
+	}
+	ollamaClient, _ := NewClientWithHTTP(&Provider{
+		Name: "ollama", URL: "http://ollama", Format: FormatOpenAI,
+	}, ollamaHTTP)
+	svc, _ := NewService(ServiceConfig{
+		Primary: "ollama/phi4-reasoning:14b",
+	}, nil)
+	svc.providers["ollama"] = ollamaClient
+
+	resp, err := svc.Complete(context.Background(), &Request{
+		Model:      "ollama/phi4-reasoning:14b",
+		Messages:   []Message{{Role: "user", Content: "test"}},
+		Tools:      []ToolDef{{Type: "function", Function: ToolFuncDef{Name: "list_tools"}}},
+		NoEscalate: true,
+	})
+	if err != nil {
+		t.Fatalf("Complete() err = %v, want same-target retry success", err)
+	}
+	if resp.Content != "measured without tools" {
+		t.Fatalf("response = %q, want same-target retry response", resp.Content)
+	}
+	if len(ollamaHTTP.requests) != 2 {
+		t.Fatalf("ollama requests = %d, want initial request plus same-target retry", len(ollamaHTTP.requests))
+	}
+	if len(ollamaHTTP.requestBody) != 2 {
+		t.Fatalf("captured request bodies = %d, want 2", len(ollamaHTTP.requestBody))
+	}
+	if !strings.Contains(ollamaHTTP.requestBody[0], `"tools"`) {
+		t.Fatalf("initial measured request did not include tools: %s", ollamaHTTP.requestBody[0])
+	}
+	if strings.Contains(ollamaHTTP.requestBody[1], `"tools"`) {
+		t.Fatalf("same-target retry still included tools: %s", ollamaHTTP.requestBody[1])
+	}
+}
+
+func TestModelSupportsTools_UsesConfiguredPolicyOnly(t *testing.T) {
+	model := "ollama/phi4-reasoning:14b"
+	if !modelSupportsTools(model, nil, nil) {
+		t.Fatalf("unknown model was treated as tool-incompatible without configured policy")
+	}
+	if modelSupportsTools(model, nil, []string{"phi4-reasoning"}) {
+		t.Fatalf("configured blocklist did not mark model as tool-incompatible")
+	}
+	if !modelSupportsTools(model, []string{"phi4-reasoning"}, []string{"phi4-reasoning"}) {
+		t.Fatalf("configured allowlist should override configured blocklist")
 	}
 }
 

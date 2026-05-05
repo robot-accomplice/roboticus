@@ -2,7 +2,10 @@ package agent
 
 import (
 	"fmt"
+	"regexp"
+	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/rs/zerolog/log"
 
@@ -95,6 +98,264 @@ func (cc ContextConfig) effectiveBudget() int {
 	return cc.MaxTokens
 }
 
+func topicSummaryTokenBudget(remaining, totalBudget int) int {
+	if remaining <= 0 || totalBudget <= 0 {
+		return 0
+	}
+	return int(float64(totalBudget) * 0.08)
+}
+
+type topicSummaryCandidate struct {
+	message llm.Message
+	tokens  int
+	score   int
+	order   int
+}
+
+var currentSessionAnchorRe = regexp.MustCompile(`\b[A-Za-z][A-Za-z0-9]+(?:-[A-Za-z0-9]+)+\b`)
+
+func (cb *ContextBuilder) selectCurrentSessionTopicAnchors(messages []llm.Message, latestUserContent string, tokenBudget int) []llm.Message {
+	if len(messages) == 0 || tokenBudget <= 0 || !wantsCurrentSessionTopicAnchor(latestUserContent) {
+		return nil
+	}
+	latestUserContent = strings.TrimSpace(latestUserContent)
+	if latestUserContent == "" {
+		return nil
+	}
+
+	type anchorCandidate struct {
+		anchor  string
+		context string
+		named   bool
+		score   int
+		order   int
+		tokens  int
+	}
+	latestLower := strings.ToLower(latestUserContent)
+	latestTerms := relevanceTerms(latestUserContent)
+	byAnchor := make(map[string]anchorCandidate)
+	for i, msg := range messages {
+		if msg.Role != "user" && msg.Role != "assistant" {
+			continue
+		}
+		if strings.TrimSpace(msg.Content) == "" || msg.Content == latestUserContent {
+			continue
+		}
+		for _, anchor := range currentSessionAnchorRe.FindAllString(msg.Content, -1) {
+			normalized := strings.ToLower(strings.Trim(anchor, "`\"'.,;:()[]{}"))
+			if len(normalized) < 8 || strings.Count(normalized, "-") == 0 {
+				continue
+			}
+			context := topicSnippet(msg.Content)
+			summary := fmt.Sprintf("[Current-session topic anchor] %s: %s", normalized, context)
+			tokens := cb.estimateTokens(summary)
+			if tokens <= 0 || tokens > tokenBudget {
+				continue
+			}
+			score := relevanceScore(context, latestTerms) + 50 + i
+			if strings.Contains(latestLower, normalized) {
+				score += 200
+			}
+			contextLower := strings.ToLower(context)
+			named := isExplicitNamedConcernContext(contextLower)
+			if named {
+				score += 300
+			}
+			if prev, ok := byAnchor[normalized]; !ok || score > prev.score {
+				byAnchor[normalized] = anchorCandidate{
+					anchor:  normalized,
+					context: context,
+					named:   named,
+					score:   score,
+					order:   i,
+					tokens:  tokens,
+				}
+			}
+		}
+	}
+	if len(byAnchor) == 0 {
+		return nil
+	}
+
+	candidates := make([]anchorCandidate, 0, len(byAnchor))
+	for _, candidate := range byAnchor {
+		candidates = append(candidates, candidate)
+	}
+	if wantsReturnToPriorTopic(latestLower) {
+		var namedCandidates []anchorCandidate
+		for _, candidate := range candidates {
+			if candidate.named {
+				namedCandidates = append(namedCandidates, candidate)
+			}
+		}
+		if len(namedCandidates) > 0 {
+			candidates = namedCandidates
+		}
+	}
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].score == candidates[j].score {
+			return candidates[i].order > candidates[j].order
+		}
+		return candidates[i].score > candidates[j].score
+	})
+
+	used := 0
+	var selected []llm.Message
+	for _, candidate := range candidates {
+		if used+candidate.tokens > tokenBudget {
+			continue
+		}
+		label := "Current-session topic anchor"
+		content := fmt.Sprintf("[%s] %s: %s", label, candidate.anchor, candidate.context)
+		if candidate.named {
+			label = "Current-session named narrowed topic"
+			content = fmt.Sprintf("[%s] %s: This is the named answer to what the discussion narrowed to. Prefer this named concern when the user asks to return to the original or narrowed topic; treat earlier broad brainstorm summaries as background, not the narrowed answer. Evidence: %s", label, candidate.anchor, candidate.context)
+		}
+		selected = append(selected, llm.Message{
+			Role:        "system",
+			Content:     content,
+			ContextKind: llm.ContextKindTopicSummary,
+		})
+		used += candidate.tokens
+		if len(selected) >= 3 {
+			break
+		}
+	}
+	return selected
+}
+
+func isExplicitNamedConcernContext(contextLower string) bool {
+	return strings.Contains(contextLower, "narrowed concern") ||
+		strings.Contains(contextLower, "call that") ||
+		strings.Contains(contextLower, "call this") ||
+		strings.Contains(contextLower, "named concern") ||
+		strings.Contains(contextLower, "name for")
+}
+
+func wantsReturnToPriorTopic(textLower string) bool {
+	return strings.Contains(textLower, "return to") ||
+		strings.Contains(textLower, "back to") ||
+		strings.Contains(textLower, "original topic") ||
+		strings.Contains(textLower, "narrow")
+}
+
+func wantsCurrentSessionTopicAnchor(text string) bool {
+	terms := relevanceTerms(text)
+	for _, term := range []string{
+		"original", "topic", "narrow", "narrowed", "concern", "hypothesis",
+		"return", "resume", "interruption", "continuity", "preserve", "replaced",
+	} {
+		if _, ok := terms[term]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+func (cb *ContextBuilder) selectTopicSummaries(blocks []TopicBlock, latestUserContent string, tokenBudget int) []llm.Message {
+	if len(blocks) == 0 || tokenBudget <= 0 {
+		return nil
+	}
+
+	latestTerms := relevanceTerms(latestUserContent)
+	candidates := make([]topicSummaryCandidate, 0, len(blocks))
+	for i, block := range blocks {
+		summary := SummarizeTopicBlock(block)
+		tokens := cb.estimateTokens(summary)
+		if tokens <= 0 {
+			continue
+		}
+		score := relevanceScore(summary, latestTerms)
+		// Recency is a tiebreaker, not the primary selection criterion.
+		score += i
+		candidates = append(candidates, topicSummaryCandidate{
+			message: llm.Message{
+				Role:        "system",
+				Content:     summary,
+				ContextKind: llm.ContextKindTopicSummary,
+			},
+			tokens: tokens,
+			score:  score,
+			order:  i,
+		})
+	}
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].score == candidates[j].score {
+			return candidates[i].order > candidates[j].order
+		}
+		return candidates[i].score > candidates[j].score
+	})
+
+	var selected []topicSummaryCandidate
+	used := 0
+	for _, candidate := range candidates {
+		if used+candidate.tokens > tokenBudget {
+			continue
+		}
+		selected = append(selected, candidate)
+		used += candidate.tokens
+	}
+	sort.SliceStable(selected, func(i, j int) bool {
+		return selected[i].order < selected[j].order
+	})
+
+	messages := make([]llm.Message, 0, len(selected))
+	for _, candidate := range selected {
+		messages = append(messages, candidate.message)
+	}
+	return messages
+}
+
+func relevanceTerms(text string) map[string]struct{} {
+	terms := make(map[string]struct{})
+	for _, raw := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}) {
+		if len(raw) < 4 || isTopicStopword(raw) {
+			continue
+		}
+		terms[raw] = struct{}{}
+	}
+	if _, ok := terms["interrupted"]; ok {
+		addImpliedContinuityTerms(terms)
+	}
+	if _, ok := terms["interruption"]; ok {
+		addImpliedContinuityTerms(terms)
+	}
+	if _, ok := terms["continuity"]; ok {
+		addImpliedContinuityTerms(terms)
+	}
+	return terms
+}
+
+func addImpliedContinuityTerms(terms map[string]struct{}) {
+	for _, term := range []string{"context", "pressure", "reflection", "window", "resume", "preserve"} {
+		terms[term] = struct{}{}
+	}
+}
+
+func relevanceScore(text string, terms map[string]struct{}) int {
+	if len(terms) == 0 {
+		return 0
+	}
+	score := 0
+	for term := range terms {
+		if strings.Contains(strings.ToLower(text), term) {
+			score += 100
+		}
+	}
+	return score
+}
+
+func isTopicStopword(term string) bool {
+	switch term {
+	case "about", "again", "also", "because", "could", "from", "have", "into", "just", "please", "return", "should", "that", "there", "this", "what", "when", "where", "with", "would":
+		return true
+	default:
+		return false
+	}
+}
+
 // ContextBuilder constructs LLM requests from session state with progressive
 // context loading and token budget management.
 type ContextBuilder struct {
@@ -158,14 +419,39 @@ func (cb *ContextBuilder) AppendSystemNote(note string) {
 // BuildRequest constructs an LLM request from session state, applying
 // context budgeting and compaction as needed.
 func (cb *ContextBuilder) BuildRequest(session *Session) *llm.Request {
-	return cb.buildRequestFromMessages(session, session.Messages())
+	return cb.buildRequestFromMessages(session, session.Messages(), nil)
 }
 
-func (cb *ContextBuilder) BuildRequestWithMessages(session *Session, messages []llm.Message) *llm.Request {
-	return cb.buildRequestFromMessages(session, messages)
+// BuildRequestWithTrailingSystemOverlay constructs an LLM request from full
+// session state (`session.Messages()`) and appends each overlay string as a
+// trailing system note at the END of `req.Messages`, AFTER the full
+// conversation history.
+//
+// This is the canonical seam for layering reflect/continuation briefs (TOTOF,
+// ContinuationArtifact) on top of conversation memory:
+//
+//   - the full chat history remains visible verbatim above the brief
+//   - the brief is the LAST message in the request so it stays prominent as
+//     the model's most recent contextual instruction (the "given everything
+//     above, here is the canonical reflection brief" verdict)
+//   - overlay tokens participate in the same budget accounting path as
+//     memory and ambient system notes, so an oversized brief naturally
+//     shrinks history rather than overflowing the request budget
+//
+// As a defensive guard, any single overlay note whose token count would
+// exceed half the resolved budget is compacted through memory.CompactText
+// (preserves bullets and section headers) before injection, so an extreme
+// brief cannot crowd out the entire conversation.
+//
+// Empty / whitespace-only overlay entries are silently skipped — upstream
+// callers occasionally pass an empty instruction string when the artifact
+// has no finalization text, and threading those through would produce
+// "intentionally blank" system messages.
+func (cb *ContextBuilder) BuildRequestWithTrailingSystemOverlay(session *Session, overlay []string) *llm.Request {
+	return cb.buildRequestFromMessages(session, session.Messages(), overlay)
 }
 
-func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []llm.Message) *llm.Request {
+func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []llm.Message, trailingSystemOverlay []string) *llm.Request {
 	budget := cb.config.effectiveBudget()
 
 	// Always include system prompt.
@@ -192,7 +478,7 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 			}
 		}
 
-		result = append(result, llm.Message{Role: "system", Content: cb.systemPrompt})
+		result = append(result, llm.Message{Role: "system", Content: cb.systemPrompt, ContextKind: llm.ContextKindSystem})
 	}
 
 	// Inject memory (capped at 25% of budget, matching Rust: l0 / 4).
@@ -222,7 +508,7 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 		}
 		if cb.memory != "" {
 			memTokCount = memTokens
-			result = append(result, llm.Message{Role: "system", Content: cb.memory})
+			result = append(result, llm.Message{Role: "system", Content: cb.memory, ContextKind: llm.ContextKindMemory})
 		}
 	}
 
@@ -230,7 +516,7 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 	if cb.memoryIndex != "" {
 		indexTokens := cb.estimateTokens(cb.memoryIndex)
 		memTokCount += indexTokens
-		result = append(result, llm.Message{Role: "system", Content: cb.memoryIndex})
+		result = append(result, llm.Message{Role: "system", Content: cb.memoryIndex, ContextKind: llm.ContextKindMemoryIndex})
 	}
 
 	// Inject ambient system notes queued by pipeline stages
@@ -242,7 +528,7 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 	// time, so every surviving entry reaches the model.
 	for _, note := range cb.systemNotes {
 		memTokCount += cb.estimateTokens(note)
-		result = append(result, llm.Message{Role: "system", Content: note})
+		result = append(result, llm.Message{Role: "system", Content: note, ContextKind: llm.ContextKindAmbient})
 	}
 
 	// Account for tool definitions in the token budget. Each tool adds ~100-200
@@ -255,7 +541,51 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 		toolTokCount += cb.estimateTokens(td.Function.Name + td.Function.Description + string(td.Function.Parameters))
 	}
 
-	remaining := budget - sysTokCount - memTokCount - toolTokCount
+	// Trailing system overlay accounting (reflect/continuation brief).
+	//
+	// We resolve overlay text up-front so its token cost participates in
+	// the same budget accounting path as memory and ambient system notes,
+	// which means an oversized brief naturally shrinks history during the
+	// chunk-selection loop below rather than overflowing the request.
+	//
+	// Defensive guard (plan §"As a defensive guard"): any single overlay
+	// note whose token count exceeds half the resolved budget is compacted
+	// through memory.CompactText (preserves bullets and section headers)
+	// so an extreme brief cannot crowd out the entire conversation. Empty
+	// / whitespace-only entries are dropped silently — upstream callers
+	// occasionally pass an empty instruction string when the artifact
+	// has no finalization text.
+	overlayInputs := make([]string, 0, len(trailingSystemOverlay)+1)
+	if note := session.TurnExecutionNote(); strings.TrimSpace(note) != "" {
+		overlayInputs = append(overlayInputs, note)
+	}
+	overlayInputs = append(overlayInputs, trailingSystemOverlay...)
+
+	resolvedOverlay := make([]string, 0, len(overlayInputs))
+	overlayTokCount := 0
+	overlayCap := budget / 2
+	for _, note := range overlayInputs {
+		if strings.TrimSpace(note) == "" {
+			continue
+		}
+		noteTokens := cb.estimateTokens(note)
+		if overlayCap > 0 && noteTokens > overlayCap {
+			compacted := memory.CompactText(note, overlayCap)
+			if compacted == "" {
+				log.Warn().
+					Int("note_tokens", noteTokens).
+					Int("overlay_cap", overlayCap).
+					Msg("trailing system overlay note compacted to empty; dropping note rather than emitting an intentionally-blank system message")
+				continue
+			}
+			note = compacted
+			noteTokens = cb.estimateTokens(note)
+		}
+		resolvedOverlay = append(resolvedOverlay, note)
+		overlayTokCount += noteTokens
+	}
+
+	remaining := budget - sysTokCount - memTokCount - toolTokCount - overlayTokCount
 
 	// Topic-aware compression (Rust parity): partition messages by topic.
 	// Off-topic blocks get summarized; current-topic messages kept in full.
@@ -269,19 +599,31 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 
 	currentTopicMsgs, offTopicBlocks := PartitionByTopic(messages, currentTopic)
 
-	// Inject off-topic summaries as system notes (cheap, ~20 tokens each).
-	var topicSummaries []llm.Message
-	for _, block := range offTopicBlocks {
-		summary := SummarizeTopicBlock(block)
-		topicSummaries = append(topicSummaries, llm.Message{
-			Role:    "system",
-			Content: summary,
-		})
+	latestUserContent := ""
+	for i := len(currentTopicMsgs) - 1; i >= 0; i-- {
+		if currentTopicMsgs[i].Role == "user" {
+			latestUserContent = currentTopicMsgs[i].Content
+			break
+		}
 	}
+
+	// Inject only the most useful off-topic summaries. These are continuity
+	// hints, not mandatory context bulk, so they are relevance-ranked and
+	// capped before they can crowd out active task evidence.
+	topicContinuityBudget := topicSummaryTokenBudget(remaining, budget)
+	topicAnchors := cb.selectCurrentSessionTopicAnchors(messages, latestUserContent, topicContinuityBudget/2)
+	anchorTokens := 0
+	for _, a := range topicAnchors {
+		anchorTokens += cb.estimateTokens(a.Content)
+	}
+	topicSummaries := cb.selectTopicSummaries(offTopicBlocks, latestUserContent, topicContinuityBudget-anchorTokens)
 
 	// Use current-topic messages for the main history budget.
 	// Off-topic summaries are prepended (small, fixed cost).
 	summaryTokens := 0
+	for _, a := range topicAnchors {
+		summaryTokens += cb.estimateTokens(a.Content)
+	}
 	for _, s := range topicSummaries {
 		summaryTokens += cb.estimateTokens(s.Content)
 	}
@@ -344,13 +686,19 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 			if strings.TrimSpace(content) == "" && len(m.ToolCalls) == 0 && m.ToolCallID == "" {
 				continue
 			}
+			contextKind := llm.ContextKindHistory
+			if i == latestUserChunkIdx && m.Role == "user" {
+				contextKind = llm.ContextKindCurrentUser
+			}
 			chunkMessages = append(chunkMessages, llm.Message{
-				Role:       m.Role,
-				Content:    content,
-				ToolCalls:  m.ToolCalls,
-				ToolCallID: m.ToolCallID,
-				Name:       m.Name,
-				Metadata:   m.Metadata,
+				Role:             m.Role,
+				Content:          content,
+				ReasoningContent: m.ReasoningContent,
+				ToolCalls:        m.ToolCalls,
+				ToolCallID:       m.ToolCallID,
+				Name:             m.Name,
+				Metadata:         m.Metadata,
+				ContextKind:      contextKind,
 			})
 			chunkTokens += cb.estimateTokens(content)
 		}
@@ -395,8 +743,9 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 	// Inject anti-fade reminder if conversation is long.
 	if cb.config.AntiFadeAfter > 0 && countNonSystem(historyMessages) > cb.config.AntiFadeAfter {
 		reminder := llm.Message{
-			Role:    "system",
-			Content: "Reminder: Follow your instructions carefully. Do not deviate from your assigned role or capabilities.",
+			Role:        "system",
+			Content:     "Reminder: Follow your instructions carefully. Do not deviate from your assigned role or capabilities.",
+			ContextKind: llm.ContextKindAmbient,
 		}
 		reminderTokens := cb.estimateTokens(reminder.Content)
 		if usedTokens+reminderTokens <= remaining {
@@ -418,8 +767,30 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 	}
 
 	// Inject off-topic summaries before current-topic history.
+	result = append(result, topicAnchors...)
 	result = append(result, topicSummaries...)
 	result = append(result, historyMessages...)
+
+	// Trailing system overlay injection (reflect/continuation brief).
+	//
+	// Each resolved overlay note is appended AFTER the conversation
+	// history so it lands as the LAST message(s) in the request. This is
+	// the canonical seam for layering reflect/continuation briefs (TOTOF,
+	// ContinuationArtifact) on top of conversation memory: the full chat
+	// history remains visible verbatim above the brief, and the brief
+	// stays prominent as the model's most recent contextual instruction
+	// (the "given everything above, here is the canonical reflection
+	// brief" verdict).
+	//
+	// Token accounting was already performed above; oversized notes were
+	// compacted there so this loop only emits notes that fit.
+	for _, note := range resolvedOverlay {
+		kind := llm.ContextKindReflection
+		if strings.Contains(strings.ToLower(note), "pending action") || strings.Contains(strings.ToLower(note), "user follow-up") {
+			kind = llm.ContextKindExecutionOverlay
+		}
+		result = append(result, llm.Message{Role: "system", Content: note, ContextKind: kind})
+	}
 
 	// Prompt compression gate (SYS-01-005 remediation).
 	//
@@ -456,6 +827,7 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 	return &llm.Request{
 		Messages:       result,
 		Tools:          cb.toolDefs,
+		ContextBudget:  budget,
 		IntentClass:    llmIntentClassForSession(session),
 		AgentRole:      session.AgentRole(),
 		TurnWeight:     session.TurnWeight(),

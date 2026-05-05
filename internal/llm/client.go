@@ -65,6 +65,9 @@ func NewClient(p *Provider) (*Client, error) {
 			if apiKey == "" {
 				apiKey = KeyResolver(p.Name + "_api_key")
 			}
+			if apiKey == "" {
+				apiKey = KeyResolver("provider_key:" + p.Name)
+			}
 		}
 		// Non-local providers without a key will fail at request time,
 		// not at construction — this allows the service to start even
@@ -98,6 +101,9 @@ func NewClientWithHTTP(p *Provider, httpClient core.HTTPDoer) (*Client, error) {
 	// Keys from keystore only — no env var lookup.
 	if KeyResolver != nil && !p.IsLocal {
 		apiKey = KeyResolver(p.Name + "_api_key")
+		if apiKey == "" {
+			apiKey = KeyResolver("provider_key:" + p.Name)
+		}
 	}
 	return &Client{
 		provider:       p,
@@ -145,7 +151,15 @@ func (c *Client) prepareRequest(req *Request, stream bool) (*preparedRequest, er
 	)
 	switch c.provider.Format {
 	case FormatOpenAIResponses:
-		body, err = c.marshalOpenAIResponses(req)
+		meta = NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
+			Format:   c.provider.Format,
+			Behavior: c.provider.Behavior,
+			Messages: req.Messages,
+		})
+		if meta.Disposition == ToolMessageTransformFailed || meta.Disposition == ToolMessageNoQualifiedTransformer {
+			return nil, core.NewError(core.ErrLLM, fmt.Sprintf("provider message normalization failed: %s", meta.Reason))
+		}
+		body, err = c.marshalOpenAIResponsesWithMessages(req, meta.Messages)
 	case FormatAnthropic:
 		body, err = c.marshalAnthropic(req)
 	case FormatGoogle:
@@ -153,6 +167,7 @@ func (c *Client) prepareRequest(req *Request, stream bool) (*preparedRequest, er
 	default:
 		meta = NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
 			Format:   c.provider.Format,
+			Behavior: c.provider.Behavior,
 			Messages: req.Messages,
 		})
 		if meta.Disposition == ToolMessageTransformFailed || meta.Disposition == ToolMessageNoQualifiedTransformer {

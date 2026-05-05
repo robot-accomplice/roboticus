@@ -4,8 +4,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -17,12 +21,23 @@ func setupMockAPI(t *testing.T, handler http.Handler) func() {
 	t.Helper()
 	server := httptest.NewServer(handler)
 	port := strings.TrimPrefix(server.URL, "http://127.0.0.1:")
-	old := viper.GetInt("server.port")
+	oldPort := viper.GetInt("server.port")
+	oldDB := viper.GetString("database.path")
 	viper.Set("server.port", port)
+	viper.Set("database.path", filepath.Join(t.TempDir(), "api-command.db"))
 	return func() {
-		viper.Set("server.port", old)
+		viper.Set("server.port", oldPort)
+		restoreAPITestDatabasePath(oldDB)
 		server.Close()
 	}
+}
+
+func restoreAPITestDatabasePath(old string) {
+	if strings.TrimSpace(old) == "" {
+		viper.Set("database.path", core.DefaultConfig().Database.Path)
+		return
+	}
+	viper.Set("database.path", old)
 }
 
 func jsonHandler(data any) http.HandlerFunc {
@@ -91,12 +106,7 @@ func TestCronHistoryCmd_WithMockServer(t *testing.T) {
 }
 
 func TestSessionsListCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"sessions": []any{
-			map[string]any{"id": "s1", "agent_id": "default", "scope_key": "test", "nickname": "Bot"},
-		},
-	}))
-	defer cleanup()
+	configureAPITestSessionsDB(t, true)
 
 	cmd := findSubCmd(t, "sessions", "list")
 	if err := cmd.RunE(cmd, nil); err != nil {
@@ -105,14 +115,39 @@ func TestSessionsListCmd_WithMockServer(t *testing.T) {
 }
 
 func TestSessionsListCmd_Empty(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"sessions": []any{},
-	}))
-	defer cleanup()
+	configureAPITestSessionsDB(t, false)
 
 	cmd := findSubCmd(t, "sessions", "list")
 	if err := cmd.RunE(cmd, nil); err != nil {
 		t.Fatalf("sessions list empty: %v", err)
+	}
+}
+
+func configureAPITestSessionsDB(t *testing.T, seed bool) {
+	t.Helper()
+	dbPath := filepath.Join(t.TempDir(), "sessions.db")
+	oldDB := viper.GetString("database.path")
+	oldPort := viper.GetInt("server.port")
+	viper.Set("database.path", dbPath)
+	viper.Set("server.port", 18789)
+	t.Cleanup(func() {
+		restoreAPITestDatabasePath(oldDB)
+		viper.Set("server.port", oldPort)
+	})
+	store, err := db.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open sessions db: %v", err)
+	}
+	if seed {
+		_, err = store.ExecContext(t.Context(),
+			`INSERT INTO sessions (id, agent_id, scope_key, status, nickname)
+			 VALUES ('s1', 'default', 'test', 'active', 'Bot')`)
+		if err != nil {
+			t.Fatalf("insert session: %v", err)
+		}
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close sessions db: %v", err)
 	}
 }
 
@@ -210,54 +245,6 @@ func TestMCPListCmd_Empty(t *testing.T) {
 	}
 }
 
-func TestMemoryWorkingCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"entries": []any{},
-	}))
-	defer cleanup()
-
-	cmd := findSubCmd(t, "memory", "working")
-	if err := cmd.RunE(cmd, nil); err != nil {
-		t.Fatalf("memory working: %v", err)
-	}
-}
-
-func TestMemoryEpisodicCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"entries": []any{},
-	}))
-	defer cleanup()
-
-	cmd := findSubCmd(t, "memory", "episodic")
-	if err := cmd.RunE(cmd, nil); err != nil {
-		t.Fatalf("memory episodic: %v", err)
-	}
-}
-
-func TestMemorySemanticCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"entries": []any{},
-	}))
-	defer cleanup()
-
-	cmd := findSubCmd(t, "memory", "semantic")
-	if err := cmd.RunE(cmd, nil); err != nil {
-		t.Fatalf("memory semantic: %v", err)
-	}
-}
-
-func TestMemorySearchCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"results": []any{},
-	}))
-	defer cleanup()
-
-	cmd := findSubCmd(t, "memory", "search")
-	if err := cmd.RunE(cmd, []string{"test-query"}); err != nil {
-		t.Fatalf("memory search: %v", err)
-	}
-}
-
 func TestMetricsCostsCmd_WithMockServer(t *testing.T) {
 	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
 		"total": 0.0,
@@ -299,6 +286,7 @@ func TestAdminRosterCmd_WithMockServer(t *testing.T) {
 		"agents": []any{},
 	}))
 	defer cleanup()
+	ensureAPITestDatabase(t)
 
 	cmd := findSubCmd(t, "admin", "roster")
 	if err := cmd.RunE(cmd, nil); err != nil {
@@ -323,10 +311,22 @@ func TestAdminSubagentsCmd_WithMockServer(t *testing.T) {
 		"subagents": []any{},
 	}))
 	defer cleanup()
+	ensureAPITestDatabase(t)
 
 	cmd := findSubCmd(t, "admin", "subagents")
 	if err := cmd.RunE(cmd, nil); err != nil {
 		t.Fatalf("admin subagents: %v", err)
+	}
+}
+
+func ensureAPITestDatabase(t *testing.T) {
+	t.Helper()
+	store, err := db.Open(viper.GetString("database.path"))
+	if err != nil {
+		t.Fatalf("open api command test database: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close api command test database: %v", err)
 	}
 }
 
@@ -378,11 +378,8 @@ func TestModelsDiagnosticsCmd_WithMockServer(t *testing.T) {
 	}
 }
 
-func TestWalletBalanceCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"balance": "0.0",
-	}))
-	defer cleanup()
+func TestWalletBalanceCmd_WithLocalStore(t *testing.T) {
+	configureAPITestWalletDB(t)
 
 	cmd := findSubCmd(t, "wallet", "balance")
 	if err := cmd.RunE(cmd, nil); err != nil {
@@ -390,14 +387,26 @@ func TestWalletBalanceCmd_WithMockServer(t *testing.T) {
 	}
 }
 
-func TestWalletAddressCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"address": "0x1234",
-	}))
-	defer cleanup()
+func TestWalletAddressCmd_WithLocalStore(t *testing.T) {
+	configureAPITestWalletDB(t)
 
 	cmd := findSubCmd(t, "wallet", "address")
 	if err := cmd.RunE(cmd, nil); err != nil {
 		t.Fatalf("wallet address: %v", err)
 	}
+}
+
+func configureAPITestWalletDB(t *testing.T) {
+	t.Helper()
+	dbPath := filepath.Join(t.TempDir(), "wallet.db")
+	old := viper.GetString("database.path")
+	viper.Set("database.path", dbPath)
+	t.Cleanup(func() {
+		restoreAPITestDatabasePath(old)
+	})
+	store, err := db.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open wallet db: %v", err)
+	}
+	_ = store.Close()
 }

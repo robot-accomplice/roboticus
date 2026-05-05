@@ -14,13 +14,19 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
+	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
 
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/internal/core"
+	"roboticus/internal/daemon"
 	"roboticus/internal/db"
+	"roboticus/internal/hostresources"
 	"roboticus/internal/llm"
+	"roboticus/internal/modelbench"
 	"roboticus/internal/modelstate"
 )
 
@@ -41,65 +47,139 @@ func currentGitRevision() string {
 	return strings.TrimSpace(string(out))
 }
 
-func startExerciseRun(models []string, iterations int, config map[string]any, intentClass string) (string, error) {
-	payload := map[string]any{
-		"initiator":          "cli",
-		"models":             models,
-		"iterations":         iterations,
-		"config_fingerprint": exerciseConfigFingerprint(config),
-		"git_revision":       currentGitRevision(),
+func startExerciseRun(ctx context.Context, store *db.Store, cfg core.Config, models []string, iterations int, config map[string]any, intentClass, promptFilter, warmupMode string) (string, error) {
+	if store == nil {
+		return "", fmt.Errorf("exercise store is required")
 	}
+	notes := ""
 	if strings.TrimSpace(intentClass) != "" {
-		payload["notes"] = "intent filter: " + intentClass
+		notes = "intent filter: " + intentClass
 	}
-	resp, err := cmdutil.APIPost("/api/models/exercise/runs", payload)
-	if err != nil {
+	if strings.TrimSpace(promptFilter) != "" {
+		notes = strings.TrimSpace(fmt.Sprintf("%s prompt filter: %s", notes, promptFilter))
+	}
+	if strings.TrimSpace(warmupMode) != "" && warmupMode != string(llm.ExerciseWarmupAuto) {
+		notes = strings.TrimSpace(fmt.Sprintf("%s warmup: %s", notes, warmupMode))
+	}
+	runID := db.NewID()
+	if err := db.InsertBaselineRun(ctx, store, db.BaselineRunRow{
+		RunID:             runID,
+		Initiator:         "cli",
+		Status:            "running",
+		ModelCount:        len(models),
+		Models:            models,
+		Iterations:        iterations,
+		ConfigFingerprint: exerciseConfigFingerprint(config),
+		GitRevision:       currentGitRevision(),
+		Notes:             notes,
+		StartResources:    snapshotPtr(hostresources.Sample(ctx)),
+		StartModelStates:  modelstate.SampleMany(ctx, &cfg, models),
+	}); err != nil {
 		return "", err
-	}
-	runID, _ := resp["run_id"].(string)
-	if runID == "" {
-		return "", fmt.Errorf("exercise run start did not return run_id")
 	}
 	return runID, nil
 }
 
-func appendExerciseRunResult(runID string, o llm.PromptOutcome) error {
+func appendExerciseRunResult(ctx context.Context, store *db.Store, runID string, o llm.PromptOutcome) error {
+	if store == nil {
+		return fmt.Errorf("exercise store is required")
+	}
 	errMsg := ""
 	if o.Err != nil {
 		errMsg = o.Err.Error()
 	}
-	var phaseTimings any
-	if o.PhaseTimings != nil {
-		phaseTimings = o.PhaseTimings
-	}
-	_, err := cmdutil.APIPost("/api/models/exercise/runs/"+runID+"/results", map[string]any{
-		"turn_id":           o.TurnID,
-		"model":             o.Model,
-		"intent_class":      o.Prompt.Intent.String(),
-		"complexity":        o.Prompt.Complexity.String(),
-		"prompt":            o.Prompt.Prompt,
-		"content":           o.Content,
-		"quality":           o.Quality,
-		"latency_ms":        o.LatencyMs,
-		"phase_timings":     phaseTimings,
-		"passed":            o.Passed,
-		"result_class":      string(o.OutcomeClass),
-		"error_msg":         errMsg,
-		"resource_start":    o.ResourceStart,
-		"resource_end":      o.ResourceEnd,
-		"model_state_start": o.ModelStateStart,
-		"model_state_end":   o.ModelStateEnd,
+	return db.InsertExerciseResult(ctx, store, db.ExerciseResultRow{
+		ID:              db.NewID(),
+		RunID:           runID,
+		TurnID:          o.TurnID,
+		Model:           o.Model,
+		IntentClass:     o.Prompt.Intent.String(),
+		Complexity:      o.Prompt.Complexity.String(),
+		Prompt:          o.Prompt.Prompt,
+		Content:         o.Content,
+		Quality:         o.Quality,
+		LatencyMs:       o.LatencyMs,
+		PhaseTimings:    modelbench.MarshalExercisePhaseTimings(o.PhaseTimings),
+		Passed:          o.Passed,
+		ResultClass:     string(o.OutcomeClass),
+		ErrorMsg:        errMsg,
+		ResourceStart:   o.ResourceStart,
+		ResourceEnd:     o.ResourceEnd,
+		ModelStateStart: o.ModelStateStart,
+		ModelStateEnd:   o.ModelStateEnd,
 	})
+}
+
+func completeExerciseRun(ctx context.Context, store *db.Store, cfg core.Config, runID, status, notes string, models []string) error {
+	if store == nil {
+		return fmt.Errorf("exercise store is required")
+	}
+	return db.CompleteBaselineRun(ctx, store, runID, status, notes, snapshotPtr(hostresources.Sample(ctx)), modelstate.SampleMany(ctx, &cfg, models))
+}
+
+func flushExerciseScorecard(ctx context.Context, store *db.Store) error {
+	if store == nil {
+		return fmt.Errorf("exercise store is required")
+	}
+	if _, err := store.ExecContext(ctx, `DELETE FROM exercise_results`); err != nil {
+		return err
+	}
+	_, err := store.ExecContext(ctx, `DELETE FROM baseline_runs`)
 	return err
 }
 
-func completeExerciseRun(runID, status, notes string, models []string) error {
-	_, err := cmdutil.APIPost("/api/models/exercise/runs/"+runID+"/complete", map[string]any{
-		"status": status,
-		"notes":  notes,
-		"models": models,
-	})
-	return err
+func resetExerciseScorecard(ctx context.Context, store *db.Store, model string) (int64, error) {
+	if store == nil {
+		return 0, fmt.Errorf("exercise store is required")
+	}
+	model = strings.TrimSpace(model)
+	if model == "" {
+		res, err := store.ExecContext(ctx, `DELETE FROM exercise_results`)
+		if err != nil {
+			return 0, err
+		}
+		cleared, _ := res.RowsAffected()
+		if _, err := store.ExecContext(ctx, `DELETE FROM baseline_runs`); err != nil {
+			return cleared, err
+		}
+		return cleared, nil
+	}
+	res, err := store.ExecContext(ctx, `DELETE FROM exercise_results WHERE model = ?`, model)
+	if err != nil {
+		return 0, err
+	}
+	cleared, _ := res.RowsAffected()
+	_, err = store.ExecContext(ctx, `
+DELETE FROM baseline_runs
+WHERE NOT EXISTS (
+	SELECT 1 FROM exercise_results e WHERE e.run_id = baseline_runs.run_id
+)`)
+	return cleared, err
+}
+
+func exerciseConfigMap(cfg core.Config) map[string]any {
+	var out map[string]any
+	b, err := json.Marshal(cfg)
+	if err != nil {
+		return map[string]any{}
+	}
+	if err := json.Unmarshal(b, &out); err != nil {
+		return map[string]any{}
+	}
+	return out
+}
+
+func snapshotPtr(s hostresources.Snapshot) *hostresources.Snapshot {
+	return &s
+}
+
+func suppressBenchmarkFrameworkLogs() func() {
+	previous := zerolog.GlobalLevel()
+	if previous != zerolog.Disabled {
+		zerolog.SetGlobalLevel(zerolog.Disabled)
+		return func() { zerolog.SetGlobalLevel(previous) }
+	}
+	return func() {}
 }
 
 var modelsCmd = &cobra.Command{
@@ -109,90 +189,21 @@ var modelsCmd = &cobra.Command{
 
 var modelsListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List configured models and routing strategy",
+	Short: "List model scorecards and routing strategy",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		config, configErr := cmdutil.APIGet("/api/config")
-		available, availErr := cmdutil.APIGet("/api/models/available")
+		restoreLogLevel := suppressBenchmarkFrameworkLogs()
+		defer restoreLogLevel()
 
-		// Configured models from config.
-		if configErr == nil {
-			fmt.Println("Configured:")
-
-			primary := ""
-			var fallbacks []string
-
-			if llm, ok := config["llm"].(map[string]any); ok {
-				if p, ok := llm["primary"].(string); ok {
-					primary = p
-				} else if p, ok := llm["model"].(string); ok {
-					primary = p
-				}
-				if fb, ok := llm["fallbacks"].([]any); ok {
-					for _, f := range fb {
-						if s, ok := f.(string); ok {
-							fallbacks = append(fallbacks, s)
-						}
-					}
-				}
-			}
-
-			if primary != "" {
-				fmt.Printf("  Primary: %s\n", primary)
-			}
-			if len(fallbacks) > 0 {
-				fmt.Printf("  Fallbacks: %s\n", strings.Join(fallbacks, ", "))
-			}
-			if primary == "" && len(fallbacks) == 0 {
-				fmt.Println("  (none)")
-			}
-
-			// Routing strategy.
-			fmt.Println()
-			routing := "default"
-			var traits []string
-			if llm, ok := config["llm"].(map[string]any); ok {
-				if r, ok := llm["routing_strategy"].(string); ok && r != "" {
-					routing = r
-				} else if r, ok := llm["strategy"].(string); ok && r != "" {
-					routing = r
-				}
-				if costAware, ok := llm["cost_aware"].(bool); ok && costAware {
-					traits = append(traits, "cost-aware")
-				}
-				if localFirst, ok := llm["local_first"].(bool); ok && localFirst {
-					traits = append(traits, "local-first")
-				}
-			}
-			if len(traits) > 0 {
-				fmt.Printf("Routing: %s (%s)\n", routing, strings.Join(traits, ", "))
-			} else {
-				fmt.Printf("Routing: %s\n", routing)
-			}
+		cfg, err := cmdutil.LoadConfig()
+		if err != nil {
+			return err
 		}
-
-		// Available models summary.
-		if availErr == nil {
-			modelCount := 0
-			providerCount := 0
-			if models, ok := available["models"].([]any); ok {
-				modelCount = len(models)
-				providers := map[string]bool{}
-				for _, m := range models {
-					mm, _ := m.(map[string]any)
-					if p, ok := mm["provider"].(string); ok {
-						providers[p] = true
-					}
-				}
-				providerCount = len(providers)
-			}
-			fmt.Println()
-			fmt.Printf("Available: %d models from %d providers\n", modelCount, providerCount)
+		rows, err := localModelComparisonRows(cmd.Context(), cfg)
+		if err != nil {
+			return err
 		}
-
-		if configErr != nil && availErr != nil {
-			return fmt.Errorf("could not reach API: %v", configErr)
-		}
-
+		rows = addConfiguredModelsToComparisonRows(rows, cfg)
+		renderModelsListReport(cfg, rows)
 		return nil
 	},
 }
@@ -201,13 +212,59 @@ var modelsDiagnosticsCmd = &cobra.Command{
 	Use:   "diagnostics",
 	Short: "Show model routing diagnostics",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIGet("/api/models/routing-diagnostics")
+		cfg, err := cmdutil.LoadConfig()
 		if err != nil {
 			return err
 		}
+		data := localRoutingDiagnostics(cmd.Context(), cfg)
 		cmdutil.PrintJSON(data)
 		return nil
 	},
+}
+
+func localRoutingDiagnostics(ctx context.Context, cfg core.Config) map[string]any {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	var store *db.Store
+	if strings.TrimSpace(cfg.Database.Path) != "" {
+		if opened, err := db.Open(cfg.Database.Path); err == nil {
+			store = opened
+			defer func() { _ = store.Close() }()
+		}
+	}
+	specs := make([]string, 0, 1+len(cfg.Models.Fallback))
+	if strings.TrimSpace(cfg.Models.Primary) != "" {
+		specs = append(specs, cfg.Models.Primary)
+	}
+	specs = append(specs, cfg.Models.Fallback...)
+	policies := llm.EffectiveModelPolicies(ctx, store, cfg.Models.Policy)
+	overrides := make(map[string]llm.RoleEligibility, len(cfg.Models.RoleEligibility))
+	for model, eligibility := range cfg.Models.RoleEligibility {
+		overrides[model] = llm.RoleEligibility{
+			Orchestrator: eligibility.Orchestrator,
+			Subagent:     eligibility.Subagent,
+			Reason:       eligibility.Reason,
+		}
+	}
+	persistedPolicies := []db.ModelPolicyRow{}
+	if store != nil {
+		persistedPolicies = db.ListModelPolicies(ctx, store)
+	}
+	return map[string]any{
+		"config": map[string]any{
+			"routing_mode":      cfg.Models.Routing.Mode,
+			"primary":           cfg.Models.Primary,
+			"fallbacks":         cfg.Models.Fallback,
+			"policy":            cfg.Models.Policy,
+			"persisted_policy":  persistedPolicies,
+			"cost_aware":        cfg.Models.Routing.CostAware,
+			"cost_weight":       cfg.Models.Routing.CostWeight,
+			"role_eligibility":  cfg.Models.RoleEligibility,
+			"effective_policy":  llm.EffectiveModelPolicy(specs, policies),
+			"effective_targets": llm.EffectiveRoleEligibility(specs, overrides),
+		},
+	}
 }
 
 var modelsScanCmd = &cobra.Command{
@@ -215,20 +272,20 @@ var modelsScanCmd = &cobra.Command{
 	Short: "Scan providers for available models",
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		// Try to get provider URLs from config for direct probing.
-		config, configErr := cmdutil.APIGet("/api/config")
+		cfg, err := cmdutil.LoadConfig()
+		if err != nil {
+			return err
+		}
 		directResults := map[string][]string{}
 
-		if configErr == nil {
-			providers := extractProviders(config)
-			for name, url := range providers {
-				if len(args) > 0 && !strings.EqualFold(name, args[0]) {
-					continue
-				}
-				models := probeProvider(name, url)
-				if len(models) > 0 {
-					directResults[name] = models
-				}
+		providers := providerURLsFromCore(cfg)
+		for name, url := range providers {
+			if len(args) > 0 && !strings.EqualFold(name, args[0]) {
+				continue
+			}
+			models := probeProvider(name, url)
+			if len(models) > 0 {
+				directResults[name] = models
 			}
 		}
 
@@ -254,13 +311,7 @@ var modelsScanCmd = &cobra.Command{
 			if strings.ToLower(input) == "y" || strings.ToLower(input) == "yes" {
 				// Set the first as primary, rest as fallbacks.
 				if len(allDiscovered) > 0 {
-					body := map[string]any{
-						"models": map[string]any{
-							"primary":   allDiscovered[0],
-							"fallbacks": allDiscovered[1:],
-						},
-					}
-					if _, err := cmdutil.APIPut("/api/config", body); err != nil {
+					if _, err := applyModelChainConfig(cmd.Context(), cfg, allDiscovered[0], allDiscovered[1:]); err != nil {
 						fmt.Printf("  Failed to update config: %v\n", err)
 					} else {
 						fmt.Printf("  Config updated: primary=%s, %d fallback(s)\n", allDiscovered[0], len(allDiscovered)-1)
@@ -289,84 +340,36 @@ var modelsScanCmd = &cobra.Command{
 			return nil
 		}
 
-		// Fall back to API-only scan.
-		path := "/api/models/available?validation_level=scan"
-		if len(args) > 0 {
-			path += "&provider=" + args[0]
-		}
-		data, err := cmdutil.APIGet(path)
-		if err != nil {
-			return err
-		}
-		models, ok := data["models"].([]any)
-		if !ok || len(models) == 0 {
-			fmt.Println("No models discovered.")
-			return nil
-		}
-
-		// Group by provider.
-		grouped := map[string][]string{}
-		for _, m := range models {
-			mm, _ := m.(map[string]any)
-			provider, _ := mm["provider"].(string)
-			id, _ := mm["id"].(string)
-			if provider == "" {
-				provider = "unknown"
-			}
-			grouped[provider] = append(grouped[provider], id)
-		}
-
-		fmt.Println("Discovered models:")
-		fmt.Println()
-		for provider, ids := range grouped {
-			fmt.Printf("  %s (%d models):\n", provider, len(ids))
-			for _, id := range ids {
-				fmt.Printf("    %s\n", id)
-			}
-		}
+		fmt.Println("No models discovered from locally configured providers.")
 		return nil
 	},
 }
 
-// extractProviders pulls provider name->URL mappings from the config response.
-func extractProviders(config map[string]any) map[string]string {
+func providerURLsFromCore(cfg core.Config) map[string]string {
 	result := map[string]string{}
-
-	// Try llm.providers array.
-	if llm, ok := config["llm"].(map[string]any); ok {
-		if providers, ok := llm["providers"].([]any); ok {
-			for _, p := range providers {
-				pm, _ := p.(map[string]any)
-				name, _ := pm["name"].(string)
-				url, _ := pm["url"].(string)
-				if url == "" {
-					url, _ = pm["base_url"].(string)
-				}
-				if name != "" && url != "" {
-					result[name] = strings.TrimRight(url, "/")
-				}
-			}
+	for name, provider := range cfg.Providers {
+		if strings.TrimSpace(provider.URL) == "" {
+			continue
 		}
+		result[name] = strings.TrimRight(provider.URL, "/")
 	}
-
-	// Try top-level providers map.
-	if providers, ok := config["providers"].(map[string]any); ok {
-		for name, v := range providers {
-			pm, _ := v.(map[string]any)
-			if pm == nil {
-				continue
-			}
-			url, _ := pm["url"].(string)
-			if url == "" {
-				url, _ = pm["base_url"].(string)
-			}
-			if url != "" {
-				result[name] = strings.TrimRight(url, "/")
-			}
-		}
-	}
-
 	return result
+}
+
+func applyModelChainConfig(ctx context.Context, cfg core.Config, primary string, fallbacks []string) (string, error) {
+	var store *db.Store
+	if strings.TrimSpace(cfg.Database.Path) != "" {
+		if opened, err := db.Open(cfg.Database.Path); err == nil {
+			store = opened
+			defer func() { _ = store.Close() }()
+		}
+	}
+	return core.ApplyConfigPatch(ctx, store, map[string]any{
+		"models": map[string]any{
+			"primary":   primary,
+			"fallbacks": fallbacks,
+		},
+	})
 }
 
 // probeProvider attempts to discover models by hitting the provider's model endpoint directly.
@@ -476,8 +479,13 @@ FLAGS:
                    confidence. Default: 1.
   --intent NAME    Exercise only one canonical intent slice from the
                    matrix (for example TOOL_USE or MEMORY_RECALL).
-  --new-only       Skip models that already have baseline data. Only
-                   applies when no model args are given.
+  --prompt ROW     Exercise one exact canonical prompt row, e.g. TOOL_USE:C2.
+  --warmup MODE    Warm-up policy: auto, skip, or force. Auto preserves
+                   current baseline behavior; skip is useful for focused
+                   scoring/classification diagnosis on local models.
+  --new-only       Resume missing benchmark rows only. Completed canonical
+                   rows are skipped; partially completed models continue.
+                   Only applies when no model args are given.
   --flush          Flush all existing quality observations before
                    exercising. Preserves the old ` + "`baseline`" + ` command's
                    re-baseline-from-scratch semantics.
@@ -497,6 +505,15 @@ scored latency averages. Cloud models skip warm-up.`,
 		newOnly, _ := cmd.Flags().GetBool("new-only")
 		flush, _ := cmd.Flags().GetBool("flush")
 		intentName, _ := cmd.Flags().GetString("intent")
+		promptFilter, _ := cmd.Flags().GetString("prompt")
+		warmupModeRaw, _ := cmd.Flags().GetString("warmup")
+		warmupMode := llm.ExerciseWarmupMode(strings.ToLower(strings.TrimSpace(warmupModeRaw)))
+		if warmupMode == "" {
+			warmupMode = llm.ExerciseWarmupAuto
+		}
+		if warmupMode != llm.ExerciseWarmupAuto && warmupMode != llm.ExerciseWarmupSkip && warmupMode != llm.ExerciseWarmupForce {
+			return fmt.Errorf("invalid warmup mode %q (want auto, skip, or force)", warmupModeRaw)
+		}
 		var intentFilter *llm.IntentClass
 		intentLabel := ""
 		if strings.TrimSpace(intentName) != "" {
@@ -507,19 +524,37 @@ scored latency averages. Cloud models skip warm-up.`,
 			intentFilter = &intent
 			intentLabel = intent.String()
 		}
-
-		config, err := cmdutil.APIGet("/api/config")
-		if err != nil {
-			return fmt.Errorf("cannot reach API: %w", err)
+		promptFilter = strings.ToUpper(strings.TrimSpace(promptFilter))
+		if promptFilter != "" {
+			rowIntent, _, err := llm.ParseExerciseRowSelector(promptFilter)
+			if err != nil {
+				return err
+			}
+			if intentFilter != nil && rowIntent != *intentFilter {
+				return fmt.Errorf("prompt row %s conflicts with intent filter %s", promptFilter, intentLabel)
+			}
 		}
-		exerciseCfg := decodeExerciseConfig(config)
 
-		// Resolve the model list: explicit args win; otherwise enumerate
-		// configured models.
-		models, err := resolveExerciseModelList(config, args, newOnly)
+		restoreLogLevel := suppressBenchmarkFrameworkLogs()
+		defer restoreLogLevel()
+
+		cfg, err := cmdutil.LoadConfig()
 		if err != nil {
 			return err
 		}
+		config := exerciseConfigMap(cfg)
+		exerciseCfg := &cfg
+		store, err := db.Open(cfg.Database.Path)
+		if err != nil {
+			return fmt.Errorf("open exercise store: %w", err)
+		}
+		defer func() { _ = store.Close() }()
+
+		plans, err := resolveExercisePlan(cmd.Context(), cfg, store, args, newOnly, intentFilter, promptFilter)
+		if err != nil {
+			return err
+		}
+		models := exercisePlanModels(plans)
 		if len(models) == 0 {
 			fmt.Println("  No models to exercise.")
 			return nil
@@ -527,28 +562,23 @@ scored latency averages. Cloud models skip warm-up.`,
 
 		// Pre-flight summary: how many calls, estimated duration,
 		// what we'll do (flush or not).
-		promptCount := len(llm.ExerciseMatrix)
-		if intentFilter != nil {
-			promptCount = 0
-			for _, prompt := range llm.ExerciseMatrix {
-				if prompt.Intent == *intentFilter {
-					promptCount++
-				}
-			}
-		}
-		totalPrompts := promptCount * iterations
+		totalPromptRows := exercisePlanPromptRows(plans)
+		totalScoredCalls := totalPromptRows * iterations
 		fmt.Printf("\n  Exercising %d model(s):\n", len(models))
-		for _, m := range models {
-			label := "local"
-			if !llm.ExerciseModelIsLocal(exerciseCfg, m) {
-				label = "cloud"
-			}
-			fmt.Printf("    %-40s  %s\n", m, label)
+		for _, plan := range plans {
+			fmt.Println(formatExerciseModelPlanLine(exerciseCfg, plan))
 		}
 		if intentFilter != nil {
 			fmt.Printf("  Intent filter: %s\n", intentLabel)
 		}
-		fmt.Printf("  %d prompts × %d iteration(s) = %d scored calls per model.\n", promptCount, iterations, totalPrompts)
+		if promptFilter != "" {
+			fmt.Printf("  Prompt filter: %s\n", promptFilter)
+		}
+		if warmupMode != llm.ExerciseWarmupAuto {
+			fmt.Printf("  Warm-up mode: %s\n", warmupMode)
+		}
+		fmt.Printf("  %d prompt row(s) × %d iteration(s) = %d scored call(s) total.\n", totalPromptRows, iterations, totalScoredCalls)
+		fmt.Printf("  %s\n", formatExerciseTimeoutScale())
 		if flush && len(args) == 0 {
 			fmt.Printf("  Quality scores will be FLUSHED before exercising (--flush).\n")
 		}
@@ -560,7 +590,7 @@ scored latency averages. Cloud models skip warm-up.`,
 		// Optional score flush before exercising (preserves the old
 		// `baseline` command's reset-first semantic).
 		if flush {
-			if _, err := cmdutil.APIPost("/api/models/reset", map[string]any{}); err != nil {
+			if err := flushExerciseScorecard(cmd.Context(), store); err != nil {
 				fmt.Printf("  ⚠ flush failed: %v (continuing anyway)\n", err)
 			} else {
 				fmt.Println("  All quality scores flushed.")
@@ -568,54 +598,66 @@ scored latency averages. Cloud models skip warm-up.`,
 		}
 
 		// Dispatch to the business-logic orchestrator.
-		runID, err := startExerciseRun(models, iterations, config, intentLabel)
+		runID, err := startExerciseRun(cmd.Context(), store, cfg, models, iterations, config, intentLabel, promptFilter, string(warmupMode))
 		if err != nil {
 			return fmt.Errorf("start exercise run: %w", err)
 		}
 		runStatus := "completed"
 		runNotes := ""
+		runtime, err := daemon.NewBenchmarkRuntime(cmd.Context(), &cfg, store)
+		if err != nil {
+			runStatus = "failed"
+			runNotes = err.Error()
+			return err
+		}
+		defer runtime.Close()
 		defer func() {
-			if err := completeExerciseRun(runID, runStatus, runNotes, models); err != nil {
+			if err := completeExerciseRun(context.Background(), store, cfg, runID, runStatus, runNotes, models); err != nil {
 				fmt.Fprintf(os.Stderr, "  warning: failed to finalize exercise run %s: %v\n", runID, err)
 			}
 		}()
 
 		var persistErr error
-		req := llm.ExerciseRequest{
-			Models:       models,
-			IntentFilter: intentFilter,
-			Iterations:   iterations,
-			SendPrompt:   cliPromptSender,
-			SendWarmup:   cliWarmupSender(config),
-			OnPrompt: func(o llm.PromptOutcome) {
-				renderPromptProgress(o)
-				if persistErr != nil {
-					return
-				}
-				if err := appendExerciseRunResult(runID, o); err != nil {
-					persistErr = err
-				}
-			},
-			Progress: os.Stdout,
-			SampleModelState: func(ctx context.Context, model string) *modelstate.Snapshot {
-				snapshot := modelstate.Sample(ctx, exerciseCfg, model)
-				if snapshot.Empty() {
-					return nil
-				}
-				return &snapshot
-			},
-			IsLocal:      func(m string) bool { return llm.ExerciseModelIsLocal(exerciseCfg, m) },
-			ModelTimeout: func(m string) time.Duration { return llm.ExerciseModelTimeout(exerciseCfg, m) },
-		}
-		report, err := llm.ExerciseModels(cmd.Context(), req)
-		if err != nil {
-			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				runStatus = "canceled"
-			} else {
-				runStatus = "failed"
+		report := llm.ExerciseReport{}
+		for _, plan := range plans {
+			req := llm.ExerciseRequest{
+				Models:        []string{plan.Model},
+				PromptFilters: plan.PromptFilters,
+				Iterations:    iterations,
+				SendPrompt:    modelbench.PipelinePromptSender(runtime.Pipeline, store, cfg.Agent.Name),
+				SendWarmup:    modelbench.PipelineWarmupSender(runtime.Pipeline, store, cfg.Agent.Name),
+				OnPrompt: func(o llm.PromptOutcome) {
+					renderPromptProgress(o)
+					if persistErr != nil {
+						return
+					}
+					if err := appendExerciseRunResult(cmd.Context(), store, runID, o); err != nil {
+						persistErr = err
+					}
+				},
+				Progress: os.Stdout,
+				SampleModelState: func(ctx context.Context, model string) *modelstate.Snapshot {
+					snapshot := modelstate.Sample(ctx, exerciseCfg, model)
+					if snapshot.Empty() {
+						return nil
+					}
+					return &snapshot
+				},
+				WarmupMode:   warmupMode,
+				IsLocal:      func(m string) bool { return llm.ExerciseModelIsLocal(exerciseCfg, m) },
+				ModelTimeout: func(m string) time.Duration { return llm.ExerciseModelTimeout(exerciseCfg, m) },
 			}
-			runNotes = err.Error()
-			return fmt.Errorf("exercise: %w", err)
+			partial, err := llm.ExerciseModels(cmd.Context(), req)
+			if err != nil {
+				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+					runStatus = "canceled"
+				} else {
+					runStatus = "failed"
+				}
+				runNotes = err.Error()
+				return fmt.Errorf("exercise: %w", err)
+			}
+			report.Models = append(report.Models, partial.Models...)
 		}
 		if persistErr != nil {
 			runStatus = "failed"
@@ -626,215 +668,184 @@ scored latency averages. Cloud models skip warm-up.`,
 		// Always render the cross-model comparison — a single model's
 		// 0.71 is uninterpretable without peer context. Exercised
 		// models get the ★ highlight.
-		renderExerciseReport(report, config, minQuality)
+		renderExerciseReport(report, db.ExerciseScorecard(cmd.Context(), store), minQuality)
 		return nil
 	},
 }
 
-// resolveExerciseModelList turns the CLI args + flags into the final
-// list of models to exercise. Rules:
+type exerciseModelPlan struct {
+	Model         string
+	PromptFilters []string
+}
+
+func formatExerciseModelPlanLine(cfg *core.Config, plan exerciseModelPlan) string {
+	label := "local"
+	if !llm.ExerciseModelIsLocal(cfg, plan.Model) {
+		label = "cloud"
+	}
+	return fmt.Sprintf("    %-40s  %s  (%d row(s), base timeout %s)", plan.Model, label, len(plan.PromptFilters), llm.ExerciseModelTimeout(cfg, plan.Model))
+}
+
+func formatExerciseTimeoutScale() string {
+	return "Timeout scale: C0/C1 = base, C2 = 1.5× base, C3 = 2× base, C4 = 2.5× base; cold warm-up = 2× base, warm-transition = base."
+}
+
+// resolveExerciseModelList is retained for tests and legacy call sites that
+// only need the model names. New benchmark execution should use
+// resolveExercisePlan so partial baselines can resume at row granularity.
+func resolveExerciseModelList(ctx context.Context, cfg core.Config, store *db.Store, args []string, newOnly bool) ([]string, error) {
+	plans, err := resolveExercisePlan(ctx, cfg, store, args, newOnly, nil, "")
+	if err != nil {
+		return nil, err
+	}
+	return exercisePlanModels(plans), nil
+}
+
+// resolveExercisePlan turns the CLI args + flags into the final resumable
+// model/prompt-row execution plan. Rules:
 //   - Explicit args → use those verbatim.
 //   - No args → enumerate every configured model (primary + fallbacks).
 //   - --new-only only applies when no args are given (explicit args
 //     are the operator's expressed intent; --new-only filtering
 //     against them would be surprising).
-func resolveExerciseModelList(config map[string]any, args []string, newOnly bool) ([]string, error) {
+func resolveExercisePlan(ctx context.Context, cfg core.Config, store *db.Store, args []string, newOnly bool, intentFilter *llm.IntentClass, promptFilter string) ([]exerciseModelPlan, error) {
+	selectors, err := selectedExercisePromptSelectors(intentFilter, promptFilter)
+	if err != nil {
+		return nil, err
+	}
 	if len(args) > 0 {
-		return args, nil
+		return exercisePlansForModels(args, selectors), nil
 	}
 
 	var configured []string
-	if models, ok := config["models"].(map[string]any); ok {
-		if p, ok := models["primary"].(string); ok && p != "" {
-			configured = append(configured, p)
-		}
-		if fbs, ok := models["fallbacks"].([]any); ok {
-			for _, fb := range fbs {
-				if s, ok := fb.(string); ok && s != "" {
-					configured = append(configured, s)
-				}
-			}
+	if strings.TrimSpace(cfg.Models.Primary) != "" {
+		configured = append(configured, cfg.Models.Primary)
+	}
+	for _, fallback := range cfg.Models.Fallback {
+		if strings.TrimSpace(fallback) != "" {
+			configured = append(configured, fallback)
 		}
 	}
 
 	if !newOnly {
-		return configured, nil
+		return exercisePlansForModels(configured, selectors), nil
 	}
 
-	// --new-only: filter out models that already have exercise data.
-	status, err := cmdutil.APIGet("/api/models/exercise/status")
-	if err != nil {
-		return configured, nil // fail open; we'd rather over-exercise than silently skip a model
-	}
-	existing, _ := status["models"].(map[string]any)
-	if len(existing) == 0 {
-		return configured, nil
-	}
-
-	filtered := configured[:0]
+	coverage := exercisePromptAttemptCoverageByModel(ctx, store)
+	plans := make([]exerciseModelPlan, 0, len(configured))
 	for _, m := range configured {
-		if hasExistingData(existing, m) {
-			fmt.Printf("  Skipping %s (already has baseline data)\n", m)
+		covered := coveredPromptSelectors(coverage, m)
+		missing := missingExerciseSelectors(selectors, covered)
+		switch {
+		case len(missing) == 0:
+			fmt.Printf("  Skipping %s (%d/%d prompt rows already attempted)\n", m, len(selectors), len(selectors))
 			continue
+		case len(missing) < len(selectors):
+			fmt.Printf("  Resuming %s (%d/%d prompt rows already attempted; %d remaining)\n", m, len(selectors)-len(missing), len(selectors), len(missing))
 		}
-		filtered = append(filtered, m)
+		plans = append(plans, exerciseModelPlan{Model: m, PromptFilters: missing})
 	}
-	return filtered, nil
+	return plans, nil
 }
 
-// hasExistingData checks whether a model name (full or bare) has
-// exercise data in the status map. The API may return names with or
-// without the provider prefix, so we check both forms.
-func hasExistingData(existing map[string]any, model string) bool {
-	if count, ok := existing[model]; ok && toFloat(count) > 0 {
-		return true
+func selectedExercisePromptSelectors(intentFilter *llm.IntentClass, promptFilter string) ([]string, error) {
+	if strings.TrimSpace(promptFilter) != "" {
+		intent, complexity, err := llm.ParseExerciseRowSelector(promptFilter)
+		if err != nil {
+			return nil, err
+		}
+		return []string{exercisePromptSelector(intent, complexity)}, nil
+	}
+	selectors := make([]string, 0, len(llm.ExerciseMatrix))
+	for _, prompt := range llm.ExerciseMatrix {
+		if intentFilter != nil && prompt.Intent != *intentFilter {
+			continue
+		}
+		selectors = append(selectors, exercisePromptSelector(prompt.Intent, prompt.Complexity))
+	}
+	return selectors, nil
+}
+
+func exercisePlansForModels(models []string, selectors []string) []exerciseModelPlan {
+	plans := make([]exerciseModelPlan, 0, len(models))
+	for _, model := range models {
+		plans = append(plans, exerciseModelPlan{
+			Model:         model,
+			PromptFilters: append([]string(nil), selectors...),
+		})
+	}
+	return plans
+}
+
+func exercisePlanModels(plans []exerciseModelPlan) []string {
+	models := make([]string, 0, len(plans))
+	for _, plan := range plans {
+		models = append(models, plan.Model)
+	}
+	return models
+}
+
+func exercisePlanPromptRows(plans []exerciseModelPlan) int {
+	total := 0
+	for _, plan := range plans {
+		total += len(plan.PromptFilters)
+	}
+	return total
+}
+
+func exercisePromptAttemptCoverageByModel(ctx context.Context, store *db.Store) map[string]map[string]bool {
+	canonicalRows := make(map[string]string, len(llm.ExerciseMatrix))
+	for _, prompt := range llm.ExerciseMatrix {
+		key := exercisePromptCoverageKey(prompt.Intent.String(), prompt.Complexity.String(), prompt.Prompt)
+		canonicalRows[key] = exercisePromptSelector(prompt.Intent, prompt.Complexity)
+	}
+	coverage := make(map[string]map[string]bool)
+	for _, row := range db.ExerciseAttemptedPromptRows(ctx, store) {
+		selector, ok := canonicalRows[exercisePromptCoverageKey(row.IntentClass, row.Complexity, row.Prompt)]
+		if !ok {
+			continue
+		}
+		if coverage[row.Model] == nil {
+			coverage[row.Model] = make(map[string]bool)
+		}
+		coverage[row.Model][selector] = true
+	}
+	return coverage
+}
+
+func exercisePromptCoverageKey(intentClass, complexity, prompt string) string {
+	return strings.ToUpper(strings.TrimSpace(intentClass)) + "\x00" +
+		strings.ToLower(strings.TrimSpace(complexity)) + "\x00" +
+		strings.TrimSpace(prompt)
+}
+
+func coveredPromptSelectors(coverage map[string]map[string]bool, model string) map[string]bool {
+	out := make(map[string]bool)
+	for selector := range coverage[model] {
+		out[selector] = true
 	}
 	bare := model
 	if idx := strings.Index(model, "/"); idx >= 0 {
 		bare = model[idx+1:]
 	}
-	if count, ok := existing[bare]; ok && toFloat(count) > 0 {
-		return true
+	for selector := range coverage[bare] {
+		out[selector] = true
 	}
-	return false
+	return out
 }
 
-// cliPromptSender is the CLI-side llm.ModelSender: dispatches one
-// scored prompt through the pipeline via /api/agent/message.
-func cliPromptSender(ctx context.Context, model, content string, timeout time.Duration) (llm.PromptDispatch, error) {
-	const clientTimeoutCushion = 15 * time.Second
-
-	turnID := db.NewID()
-	body := map[string]any{
-		"content":               content,
-		"turn_id":               turnID,
-		"no_cache":              true,
-		"no_escalate":           true,
-		"execution_timeout_ms":  llm.ExerciseTurnTimeout(timeout).Milliseconds(),
-		"model_call_timeout_ms": timeout.Milliseconds(),
+func missingExerciseSelectors(selectors []string, covered map[string]bool) []string {
+	missing := make([]string, 0, len(selectors))
+	for _, selector := range selectors {
+		if !covered[selector] {
+			missing = append(missing, selector)
+		}
 	}
-	if model != "" {
-		body["model"] = model
-	}
-	start := time.Now()
-	resp, err := cmdutil.APIPostSlow("/api/agent/message", body, llm.ExerciseTurnTimeout(timeout)+clientTimeoutCushion)
-	latencyMs := time.Since(start).Milliseconds()
-	if err != nil {
-		return llm.PromptDispatch{
-			LatencyMs:    latencyMs,
-			TurnID:       turnID,
-			PhaseTimings: fetchExercisePhaseTimings(turnID),
-		}, err
-	}
-	contentStr := fmt.Sprintf("%v", resp["content"])
-	if contentStr == "<nil>" {
-		contentStr = ""
-	}
-	dispatch := llm.PromptDispatch{
-		ResponseText: contentStr,
-		LatencyMs:    latencyMs,
-		TurnID:       turnID,
-	}
-	if turnID, _ := resp["turn_id"].(string); turnID != "" {
-		dispatch.TurnID = turnID
-		dispatch.PhaseTimings = fetchExercisePhaseTimings(turnID)
-	}
-	return dispatch, nil
+	return missing
 }
 
-// cliWarmupSender returns a WarmupSender bound to the current config
-// for timeout resolution. Captures `config` so the returned closure
-// doesn't need to refetch it per call.
-func cliWarmupSender(config map[string]any) llm.WarmupSender {
-	return func(ctx context.Context, model string, timeout time.Duration) llm.WarmupResult {
-		body := map[string]any{
-			"content":     llm.WarmupPrompt,
-			"model":       model,
-			"no_cache":    true,
-			"no_escalate": true,
-		}
-		start := time.Now()
-		_, err := cmdutil.APIPostSlow("/api/agent/message", body, timeout)
-		latencyMs := time.Since(start).Milliseconds()
-		res := llm.WarmupResult{LatencyMs: latencyMs}
-		if err != nil {
-			if latencyMs >= timeout.Milliseconds()-500 {
-				res.TimedOut = true
-			} else {
-				res.Err = err
-			}
-		}
-		return res
-	}
-}
-
-func fetchExercisePhaseTimings(turnID string) *llm.ExercisePhaseTimings {
-	if strings.TrimSpace(turnID) == "" {
-		return nil
-	}
-	for attempt := 0; attempt < 6; attempt++ {
-		diag, err := cmdutil.APIGet("/api/traces/" + turnID + "/diagnostics")
-		if err != nil {
-			if attempt < 5 {
-				time.Sleep(250 * time.Millisecond)
-				continue
-			}
-			return nil
-		}
-		summary, _ := diag["summary"].(map[string]any)
-		events, _ := diag["events"].([]any)
-		telemetry := &llm.ExercisePhaseTimings{
-			TotalMs:                int64(toFloat(summary["total_ms"])),
-			InferenceAttempts:      int(toFloat(summary["inference_attempts"])),
-			ToolCallCount:          int(toFloat(summary["tool_call_count"])),
-			GuardRetryCount:        int(toFloat(summary["guard_retry_count"])),
-			VerifierRetryCount:     int(toFloat(summary["verifier_retry_count"])),
-			ReplaySuppressionCount: int(toFloat(summary["replay_suppression_count"])),
-			StageMs:                make(map[string]int64),
-		}
-		for _, raw := range events {
-			event, ok := raw.(map[string]any)
-			if !ok {
-				continue
-			}
-			eventType, _ := event["event_type"].(string)
-			duration := int64(toFloat(event["duration_ms"]))
-			switch eventType {
-			case "model_attempt_finished":
-				telemetry.ModelInferenceMs += duration
-			case "tool_call_finished":
-				telemetry.ToolExecutionMs += duration
-			}
-		}
-		if flow, err := cmdutil.APIGet("/api/traces/" + turnID + "/flow"); err == nil {
-			if stages, ok := flow["stages"].([]any); ok {
-				for _, raw := range stages {
-					stage, ok := raw.(map[string]any)
-					if !ok {
-						continue
-					}
-					name, _ := stage["name"].(string)
-					if name == "" {
-						continue
-					}
-					telemetry.StageMs[strings.ToUpper(name)] = int64(toFloat(stage["duration_ms"]))
-				}
-			}
-		}
-		telemetry.FrameworkOverheadMs = telemetry.TotalMs - telemetry.ModelInferenceMs - telemetry.ToolExecutionMs
-		if telemetry.FrameworkOverheadMs < 0 {
-			telemetry.FrameworkOverheadMs = 0
-		}
-		if telemetry.TotalMs == 0 && telemetry.ModelInferenceMs == 0 && telemetry.ToolExecutionMs == 0 && len(telemetry.StageMs) == 0 {
-			if attempt < 5 {
-				time.Sleep(250 * time.Millisecond)
-				continue
-			}
-			return nil
-		}
-		return telemetry
-	}
-	return nil
+func exercisePromptSelector(intent llm.IntentClass, complexity llm.ComplexityLevel) string {
+	return fmt.Sprintf("%s:C%d", intent.String(), complexity)
 }
 
 // renderPromptPrefix is the OnBeforePromptFn callback. Prints the
@@ -853,26 +864,178 @@ func renderPromptProgress(o llm.PromptOutcome) {
 	latencyLabel := formatPromptLatency(o)
 	switch {
 	case o.Err != nil:
-		fmt.Printf("FAIL  %s  %v\n", formatOutcomeClass(o.OutcomeClass), o.Err)
+		fmt.Printf("%s  %s  %s\n", exerciseStatus("FAIL"), formatOutcomeClass(o.OutcomeClass), formatExerciseFailureDetail(o))
 	case !o.Passed && strings.TrimSpace(o.Content) == "":
-		fmt.Printf("FAIL  %s  %s%s\n", formatOutcomeClass(o.OutcomeClass), latencyLabel, formatModelStateSummary(o.ModelStateEnd))
+		fmt.Printf("%s  %s  %s%s\n", exerciseStatus("FAIL"), formatOutcomeClass(o.OutcomeClass), latencyLabel, formatModelStateSummary(o.ModelStateEnd))
 	case !o.Passed:
-		preview := strings.TrimSpace(o.Content)
-		if len(preview) > 50 {
-			preview = preview[:50] + "..."
-		}
-		fmt.Printf("FAIL  %s  %s: %s%s\n", formatOutcomeClass(o.OutcomeClass), latencyLabel, preview, formatModelStateSummary(o.ModelStateEnd))
+		preview := formatExercisePreview(o.Content, 50)
+		fmt.Printf("%s  %s  %s: %s%s\n", exerciseStatus("FAIL"), formatOutcomeClass(o.OutcomeClass), latencyLabel, preview, formatModelStateSummary(o.ModelStateEnd))
 	default:
-		preview := o.Content
-		if len(preview) > 50 {
-			preview = preview[:50] + "..."
-		}
+		preview := formatExercisePreview(o.Content, 50)
 		label := ""
 		if o.OutcomeClass == llm.ExerciseOutcomeSlowPass {
 			label = "  slow"
 		}
-		fmt.Printf("PASS%s  Q=%.2f  %s: %s\n", label, o.Quality, latencyLabel, preview)
+		fmt.Printf("%s%s  Q=%.2f  %s: %s\n", exerciseStatus("PASS"), label, o.Quality, latencyLabel, preview)
 	}
+}
+
+func exerciseStatus(status string) string {
+	switch status {
+	case "PASS":
+		return exerciseColor("\x1b[32m", "🟢 PASS")
+	case "FAIL":
+		return exerciseColor("\x1b[31m", "🔴 FAIL")
+	default:
+		return status
+	}
+}
+
+func exerciseColor(code, text string) string {
+	if !exerciseColorEnabled() || code == "" {
+		return text
+	}
+	return code + text + "\x1b[0m"
+}
+
+func exerciseColorEnabled() bool {
+	color := strings.ToLower(strings.TrimSpace(viper.GetString("color")))
+	if color == "never" {
+		return false
+	}
+	if color == "always" {
+		return true
+	}
+	info, err := os.Stdout.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}
+
+func formatExerciseFailureDetail(o llm.PromptOutcome) string {
+	switch o.OutcomeClass {
+	case llm.ExerciseOutcomeProviderTimeout:
+		if o.PromptTimeoutMs > 0 {
+			return "timeout after " + formatDurationMs(o.PromptTimeoutMs)
+		}
+		return "model call exceeded configured per-call timeout"
+	case llm.ExerciseOutcomeProviderUnreachable:
+		if summary := strings.TrimSpace(formatModelStateSummary(o.ModelStateEnd)); summary != "" {
+			return summary
+		}
+		return "provider reachability failed"
+	case llm.ExerciseOutcomeCreditExhausted:
+		if o.Err != nil {
+			return formatExercisePreview(o.Err.Error(), 160)
+		}
+		return "provider quota or credit exhausted"
+	case llm.ExerciseOutcomeProviderSelection:
+		if summary := strings.TrimSpace(formatModelStateSummary(o.ModelStateEnd)); summary != "" {
+			return "no eligible measured target before provider call" + summary
+		}
+		return "no eligible measured target before provider call; check model policy or provider configuration"
+	case llm.ExerciseOutcomeInvalidRequest,
+		llm.ExerciseOutcomeProviderServerError,
+		llm.ExerciseOutcomeModelUnavailable,
+		llm.ExerciseOutcomeRunnerFailure,
+		llm.ExerciseOutcomeTransportError:
+		if o.Err != nil {
+			return formatExercisePreview(compactBenchmarkError(o.Err.Error()), 260)
+		}
+	}
+	if o.Err != nil {
+		return formatExercisePreview(compactBenchmarkError(o.Err.Error()), 120)
+	}
+	return ""
+}
+
+func compactBenchmarkError(raw string) string {
+	msg := strings.TrimSpace(raw)
+	if msg == "" {
+		return ""
+	}
+	prefixes := []string{
+		"llm error: inference failed: ",
+		"llm error: thinking failed: ",
+		"llm error: reflection failed: ",
+		"llm error: all providers failed: ",
+		"llm error: ",
+	}
+	for {
+		changed := false
+		for _, prefix := range prefixes {
+			if strings.HasPrefix(msg, prefix) {
+				msg = strings.TrimSpace(strings.TrimPrefix(msg, prefix))
+				changed = true
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+	lower := strings.ToLower(msg)
+	if idx := strings.Index(lower, "provider "); idx >= 0 {
+		return strings.TrimSpace(msg[idx:])
+	}
+	return msg
+}
+
+func formatDurationMs(ms int64) string {
+	if ms <= 0 {
+		return "0s"
+	}
+	return (time.Duration(ms) * time.Millisecond).String()
+}
+
+func formatExercisePreview(content string, maxRunes int) string {
+	preview := strings.TrimSpace(stripANSIEscapeSequences(content))
+	if preview == "" {
+		return ""
+	}
+	var b strings.Builder
+	for _, r := range preview {
+		switch {
+		case r == '\n' || r == '\r' || r == '\t':
+			b.WriteByte(' ')
+		case r == '`':
+			b.WriteByte('\'')
+		case unicode.IsControl(r):
+			b.WriteByte(' ')
+		default:
+			b.WriteRune(r)
+		}
+	}
+	preview = strings.Join(strings.Fields(b.String()), " ")
+	if preview == "" || maxRunes <= 0 {
+		return preview
+	}
+	count := 0
+	for idx := range preview {
+		if count == maxRunes {
+			return strings.TrimSpace(preview[:idx]) + "..."
+		}
+		count++
+	}
+	return preview
+}
+
+func stripANSIEscapeSequences(content string) string {
+	var b strings.Builder
+	for i := 0; i < len(content); i++ {
+		if content[i] != 0x1b {
+			b.WriteByte(content[i])
+			continue
+		}
+		if i+1 < len(content) && content[i+1] == '[' {
+			i += 2
+			for i < len(content) {
+				c := content[i]
+				if c >= 0x40 && c <= 0x7e {
+					break
+				}
+				i++
+			}
+		}
+	}
+	return b.String()
 }
 
 func formatOutcomeClass(class llm.ExerciseOutcomeClass) string {
@@ -919,7 +1082,7 @@ func formatModelStateSummary(snapshot *modelstate.Snapshot) string {
 // Exercised models are marked with ★ in the comparison table so
 // operators can see their fresh-run results against the historical
 // baseline of other configured models.
-func renderExerciseReport(report llm.ExerciseReport, config map[string]any, minQuality float64) {
+func renderExerciseReport(report llm.ExerciseReport, scorecard []db.ExerciseScorecardEntry, minQuality float64) {
 	intents := canonicalExerciseIntents
 	freshModelLatency := make(map[string]int64, len(report.Models))
 
@@ -938,8 +1101,15 @@ func renderExerciseReport(report llm.ExerciseReport, config map[string]any, minQ
 
 		fmt.Printf("    Intent Quality:\n")
 		for _, intent := range intents {
-			q := r.IntentQuality[intent]
-			fmt.Printf("      %-16s %s %.2f\n", intent, qualityBar(q), q)
+			switch {
+			case r.IntentAttempts[intent] == 0:
+				fmt.Printf("      %-16s %-10s %s\n", intent, "—", "not exercised")
+			case r.IntentEfficacyCounts[intent] == 0:
+				fmt.Printf("      %-16s %-10s %s\n", intent, "—", "excluded from efficacy")
+			default:
+				q := r.IntentQuality[intent]
+				fmt.Printf("      %-16s %s %.2f\n", intent, qualityBar(q), q)
+			}
 		}
 		printLatencyScorecard(r.Latencies)
 		printPhaseLatencyScorecard(r.PhaseLatencies)
@@ -967,55 +1137,16 @@ func renderExerciseReport(report llm.ExerciseReport, config map[string]any, minQ
 	// Cross-model comparison — always rendered. Merge fresh results
 	// with historical scorecard so operators see the exercised models
 	// (★) in context of the full baselined landscape.
-	rows := buildComparisonRows(report, config)
+	rows := buildComparisonRows(report, scorecard)
 	if len(rows) > 0 {
-		fmt.Printf("\n  Model Comparison (ranked by quality; ★ = exercised this run):\n\n")
-		fmt.Printf("  %-5s  %-30s  %-15s  %-5s  %5s  %5s  %5s  %5s  %5s  %5s  %5s  %s\n",
-			"RANK", "MODEL", "QUALITY", "EVID", "EXEC", "DELEG", "INTRO", "CONV", "MEMRC", "TOOLS", "CODE", "MODEL AVG MS")
-		fmt.Println("  " + strings.Repeat("─", 125))
-		for i, row := range rows {
-			if row.Exercised && row.AvgLatencyMs == 0 {
-				if avg, ok := freshModelLatency[row.Model]; ok {
-					row.AvgLatencyMs = avg
+		for i := range rows {
+			if rows[i].Exercised && rows[i].FreshEfficacyEvidence && rows[i].AvgLatencyMs == 0 {
+				if avg, ok := freshModelLatency[rows[i].Model]; ok {
+					rows[i].AvgLatencyMs = avg
 				}
 			}
-			label := row.Model
-			prefix := "  "
-			if row.Exercised {
-				prefix = "★ "
-			}
-			if len(label) > 30 {
-				label = label[:27] + "..."
-			}
-			evidence := fmt.Sprintf("%d/%d", row.ObservedIntents, len(canonicalExerciseIntents))
-			fmt.Printf("%s#%-3d  %-30s  %s %3.0f%%  %-5s  %4.0f%%  %4.0f%%  %4.0f%%  %4.0f%%  %4.0f%%  %4.0f%%  %4.0f%%  %5dms\n",
-				prefix, i+1, label, qualityBar(row.AvgQuality), row.AvgQuality*100,
-				evidence,
-				row.Intent["EXECUTION"]*100, row.Intent["DELEGATION"]*100, row.Intent["INTROSPECTION"]*100,
-				row.Intent["CONVERSATION"]*100, row.Intent["MEMORY_RECALL"]*100, row.Intent["TOOL_USE"]*100,
-				row.Intent["CODING"]*100,
-				row.AvgLatencyMs)
 		}
-		fmt.Println()
-
-		// Best-per-intent across the full landscape. Helpful for
-		// operators deciding which model to route a specific intent
-		// class to.
-		fmt.Printf("  Best per intent class:\n")
-		for _, intent := range intents {
-			best := ""
-			bestQ := 0.0
-			for _, row := range rows {
-				if q, ok := row.Intent[intent]; ok && q > bestQ {
-					bestQ = q
-					best = row.Model
-				}
-			}
-			if best != "" {
-				fmt.Printf("    %-18s  %s (%.0f%%)\n", intent, best, bestQ*100)
-			}
-		}
-		fmt.Println()
+		printModelComparisonRows("Model Comparison (ranked by quality; ★ = exercised with efficacy evidence, ! = exercised but excluded from efficacy)", rows, true)
 	}
 
 	// Flag underperformers from THIS RUN (not historical) — the fresh
@@ -1040,17 +1171,177 @@ func renderExerciseReport(report llm.ExerciseReport, config map[string]any, minQ
 
 var canonicalExerciseIntents = []string{"EXECUTION", "DELEGATION", "INTROSPECTION", "CONVERSATION", "MEMORY_RECALL", "TOOL_USE", "CODING"}
 
+func renderModelsListReport(cfg core.Config, rows []comparisonRow) {
+	fmt.Println("Configured routing:")
+	if strings.TrimSpace(cfg.Models.Primary) != "" {
+		fmt.Printf("  Primary: %s\n", cfg.Models.Primary)
+	}
+	if len(cfg.Models.Fallback) > 0 {
+		fmt.Printf("  Fallbacks: %s\n", strings.Join(cfg.Models.Fallback, ", "))
+	}
+	if strings.TrimSpace(cfg.Models.Primary) == "" && len(cfg.Models.Fallback) == 0 {
+		fmt.Println("  (none)")
+	}
+	fmt.Printf("  Mode: %s\n", nonEmpty(cfg.Models.Routing.Mode, "default"))
+	fmt.Printf("  Accuracy floor: %.0f%%\n", cfg.Models.Routing.AccuracyFloor*100)
+	if cfg.Models.Routing.LatencyBudgetFraction > 0 {
+		fmt.Printf("  Latency budget: %.0f%% of per-call timeout\n", cfg.Models.Routing.LatencyBudgetFraction*100)
+	}
+
+	if len(rows) == 0 {
+		fmt.Println()
+		fmt.Println("No local model exercise scorecard data found.")
+		fmt.Println("Run `roboticus models exercise` to establish comparative model evidence.")
+		return
+	}
+	printModelComparisonRows("Model Comparison (ranked by quality; local scorecard)", rows, false)
+}
+
+func nonEmpty(value, fallback string) string {
+	if strings.TrimSpace(value) == "" {
+		return fallback
+	}
+	return value
+}
+
+func localModelComparisonRows(ctx context.Context, cfg core.Config) ([]comparisonRow, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if strings.TrimSpace(cfg.Database.Path) == "" {
+		return nil, nil
+	}
+	if _, err := os.Stat(cfg.Database.Path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("read model scorecard database: %w", err)
+	}
+	store, err := db.Open(cfg.Database.Path)
+	if err != nil {
+		return nil, fmt.Errorf("open model scorecard database: %w", err)
+	}
+	defer func() { _ = store.Close() }()
+	return buildComparisonRowsFromScorecard(llm.ExerciseReport{}, db.ExerciseScorecard(ctx, store)), nil
+}
+
+func addConfiguredModelsToComparisonRows(rows []comparisonRow, cfg core.Config) []comparisonRow {
+	byModel := make(map[string]int, len(rows))
+	for i, row := range rows {
+		byModel[comparisonModelKey(row.Model)] = i
+	}
+	add := func(model string) {
+		model = strings.TrimSpace(model)
+		if model == "" {
+			return
+		}
+		if _, ok := byModel[comparisonModelKey(model)]; ok {
+			return
+		}
+		rows = append(rows, comparisonRow{Model: model, Intent: map[string]float64{}})
+		byModel[comparisonModelKey(model)] = len(rows) - 1
+	}
+	add(cfg.Models.Primary)
+	for _, fallback := range cfg.Models.Fallback {
+		add(fallback)
+	}
+	sortComparisonRows(rows)
+	return rows
+}
+
+func comparisonModelKey(model string) string {
+	return strings.ToLower(strings.TrimSpace(model))
+}
+
+func printModelComparisonRows(title string, rows []comparisonRow, showExercised bool) {
+	if len(rows) == 0 {
+		return
+	}
+	fmt.Printf("\n  %s:\n\n", title)
+	fmt.Printf("  %-5s  %-30s  %-15s  %-5s  %5s  %5s  %5s  %5s  %5s  %5s  %5s  %s\n",
+		"RANK", "MODEL", "QUALITY", "EVID", "EXEC", "DELEG", "INTRO", "CONV", "MEMRC", "TOOLS", "CODE", "MODEL AVG MS")
+	fmt.Println("  " + strings.Repeat("─", 125))
+	for i, row := range rows {
+		label := row.Model
+		prefix := "  "
+		if showExercised && row.Exercised {
+			prefix = "! "
+			if row.FreshEfficacyEvidence {
+				prefix = "★ "
+			}
+		}
+		if len(label) > 30 {
+			label = label[:27] + "..."
+		}
+		evidence := fmt.Sprintf("%d/%d", row.ObservedIntents, len(canonicalExerciseIntents))
+		fmt.Printf("%s#%-3d  %-30s  %s %3.0f%%  %-5s  %4.0f%%  %4.0f%%  %4.0f%%  %4.0f%%  %4.0f%%  %4.0f%%  %4.0f%%  %5dms\n",
+			prefix, i+1, label, qualityBar(row.AvgQuality), row.AvgQuality*100,
+			evidence,
+			row.Intent["EXECUTION"]*100, row.Intent["DELEGATION"]*100, row.Intent["INTROSPECTION"]*100,
+			row.Intent["CONVERSATION"]*100, row.Intent["MEMORY_RECALL"]*100, row.Intent["TOOL_USE"]*100,
+			row.Intent["CODING"]*100,
+			row.AvgLatencyMs)
+	}
+	fmt.Println()
+
+	fmt.Printf("  Best per intent class:\n")
+	for _, intent := range canonicalExerciseIntents {
+		best := ""
+		bestQ := 0.0
+		for _, row := range rows {
+			if q, ok := row.Intent[intent]; ok && q > bestQ {
+				bestQ = q
+				best = row.Model
+			}
+		}
+		if best != "" {
+			fmt.Printf("    %-48s  %s (%.0f%%)\n", formatIntentClassLabel(intent), best, bestQ*100)
+		}
+	}
+	fmt.Println()
+}
+
+func formatIntentClassLabel(intent string) string {
+	desc := intentClassDescription(intent)
+	if desc == "" {
+		return intent
+	}
+	return fmt.Sprintf("%s (%s)", intent, desc)
+}
+
+func intentClassDescription(intent string) string {
+	switch strings.ToUpper(strings.TrimSpace(intent)) {
+	case "EXECUTION":
+		return "direct task completion"
+	case "DELEGATION":
+		return "orchestration and handoff"
+	case "INTROSPECTION":
+		return "self-assessment and limits"
+	case "CONVERSATION":
+		return "natural dialogue"
+	case "MEMORY_RECALL":
+		return "continuity and memory use"
+	case "TOOL_USE":
+		return "tool selection and results"
+	case "CODING":
+		return "code reasoning and artifacts"
+	default:
+		return ""
+	}
+}
+
 // comparisonRow is the merged view of one model in the comparison
 // table. Fresh data wins per exercised intent, not per whole model,
 // so partial reruns do not erase historical scores for untouched
 // intents.
 type comparisonRow struct {
-	Model           string
-	Exercised       bool // true if in the current ExerciseReport
-	AvgQuality      float64
-	Intent          map[string]float64
-	AvgLatencyMs    int64
-	ObservedIntents int
+	Model                 string
+	Exercised             bool // true if in the current ExerciseReport
+	FreshEfficacyEvidence bool // true when this run produced scored model-behavior evidence
+	AvgQuality            float64
+	Intent                map[string]float64
+	AvgLatencyMs          int64
+	ObservedIntents       int
 
 	intentCounts    map[string]int64
 	intentLatencyMs map[string]int64
@@ -1061,60 +1352,51 @@ type comparisonRow struct {
 // previously exercised model's scores with the exercised ones highlighted.
 // Falls open on scorecard fetch failure — we'd rather show the
 // fresh-only rows than no comparison at all.
-func buildComparisonRows(report llm.ExerciseReport, config map[string]any) []comparisonRow {
+func buildComparisonRows(report llm.ExerciseReport, entries []db.ExerciseScorecardEntry) []comparisonRow {
+	return buildComparisonRowsFromScorecard(report, entries)
+}
+
+func buildComparisonRowsFromScorecard(report llm.ExerciseReport, entries []db.ExerciseScorecardEntry) []comparisonRow {
 	byModel := make(map[string]comparisonRow)
 
-	// Start with historical scorecard data for all known models. The API returns
-	// per-intent "entries", so the CLI reconstructs per-model rows here.
-	if data, err := cmdutil.APIGet("/api/models/exercise/scorecard"); err == nil {
-		if entries, ok := data["entries"].([]any); ok {
-			type aggregate struct {
-				intents         map[string]float64
-				intentCounts    map[string]int64
-				intentLatencyMs map[string]int64
-			}
-			aggregates := make(map[string]*aggregate)
-			for _, raw := range entries {
-				entry, ok := raw.(map[string]any)
-				if !ok {
-					continue
-				}
-				model, _ := entry["model"].(string)
-				if model == "" {
-					continue
-				}
-				agg := aggregates[model]
-				if agg == nil {
-					agg = &aggregate{
-						intents:         make(map[string]float64),
-						intentCounts:    make(map[string]int64),
-						intentLatencyMs: make(map[string]int64),
-					}
-					aggregates[model] = agg
-				}
-				intentClass, _ := entry["intent_class"].(string)
-				avgQuality := toFloat(entry["avg_quality"])
-				count := toFloat(entry["count"])
-				if intentClass != "" {
-					agg.intents[intentClass] = avgQuality
-					if count <= 0 {
-						count = 1
-					}
-					agg.intentCounts[intentClass] = int64(count)
-					agg.intentLatencyMs[intentClass] = int64(toFloat(entry["avg_latency_ms"]))
-				}
-			}
-			for model, agg := range aggregates {
-				cr := comparisonRow{
-					Model:           model,
-					Intent:          agg.intents,
-					intentCounts:    agg.intentCounts,
-					intentLatencyMs: agg.intentLatencyMs,
-				}
-				recomputeComparisonAggregate(&cr)
-				byModel[model] = cr
-			}
+	type aggregate struct {
+		intents         map[string]float64
+		intentCounts    map[string]int64
+		intentLatencyMs map[string]int64
+	}
+	aggregates := make(map[string]*aggregate)
+	for _, entry := range entries {
+		model := strings.TrimSpace(entry.Model)
+		intentClass := strings.TrimSpace(entry.IntentClass)
+		if model == "" || intentClass == "" {
+			continue
 		}
+		agg := aggregates[model]
+		if agg == nil {
+			agg = &aggregate{
+				intents:         make(map[string]float64),
+				intentCounts:    make(map[string]int64),
+				intentLatencyMs: make(map[string]int64),
+			}
+			aggregates[model] = agg
+		}
+		count := int64(entry.Count)
+		if count <= 0 {
+			count = 1
+		}
+		agg.intents[intentClass] = entry.AvgQuality
+		agg.intentCounts[intentClass] = count
+		agg.intentLatencyMs[intentClass] = entry.AvgLatencyMs
+	}
+	for model, agg := range aggregates {
+		cr := comparisonRow{
+			Model:           model,
+			Intent:          agg.intents,
+			intentCounts:    agg.intentCounts,
+			intentLatencyMs: agg.intentLatencyMs,
+		}
+		recomputeComparisonAggregate(&cr)
+		byModel[model] = cr
 	}
 
 	// Overlay fresh exercise results per intent — fresh slices win only for the
@@ -1125,15 +1407,11 @@ func buildComparisonRows(report llm.ExerciseReport, config map[string]any) []com
 			cr.Model = r.Model
 		}
 		cr.Exercised = true
+		if len(r.IntentQuality) > 0 {
+			cr.FreshEfficacyEvidence = true
+		}
 		ensureComparisonMaps(&cr)
-		freshIntents := make(map[string]struct{}, len(r.IntentQuality)+len(r.Latencies))
 		for intent := range r.IntentQuality {
-			freshIntents[intent] = struct{}{}
-		}
-		for intent := range r.Latencies {
-			freshIntents[intent] = struct{}{}
-		}
-		for intent := range freshIntents {
 			latencies := r.Latencies[intent]
 			count := int64(len(latencies))
 			if count <= 0 {
@@ -1151,15 +1429,20 @@ func buildComparisonRows(report llm.ExerciseReport, config map[string]any) []com
 	for _, cr := range byModel {
 		rows = append(rows, cr)
 	}
-	// Sort by AvgQuality descending (simple selection sort for small N).
-	for i := 0; i < len(rows)-1; i++ {
-		for j := i + 1; j < len(rows); j++ {
-			if rows[j].AvgQuality > rows[i].AvgQuality {
-				rows[i], rows[j] = rows[j], rows[i]
-			}
-		}
-	}
+	sortComparisonRows(rows)
 	return rows
+}
+
+func sortComparisonRows(rows []comparisonRow) {
+	sort.SliceStable(rows, func(i, j int) bool {
+		if rows[i].AvgQuality != rows[j].AvgQuality {
+			return rows[i].AvgQuality > rows[j].AvgQuality
+		}
+		if rows[i].ObservedIntents != rows[j].ObservedIntents {
+			return rows[i].ObservedIntents > rows[j].ObservedIntents
+		}
+		return rows[i].Model < rows[j].Model
+	})
 }
 
 func ensureComparisonMaps(cr *comparisonRow) {
@@ -1186,17 +1469,16 @@ func recomputeComparisonAggregate(cr *comparisonRow) {
 			count = 1
 		}
 		observed++
-		qualitySum += quality * float64(count)
+		qualitySum += quality
 		latencySum += cr.intentLatencyMs[intent] * count
 		countSum += count
 	}
 	cr.ObservedIntents = observed
+	cr.AvgQuality = qualitySum / float64(len(canonicalExerciseIntents))
 	if countSum == 0 {
-		cr.AvgQuality = 0
 		cr.AvgLatencyMs = 0
 		return
 	}
-	cr.AvgQuality = qualitySum / float64(countSum)
 	cr.AvgLatencyMs = latencySum / countSum
 }
 
@@ -1237,12 +1519,12 @@ directly to your config, merge it with existing fallbacks, or copy a TOML snippe
 		fmt.Println()
 		fmt.Println("  Scanning for available models...")
 
-		config, err := cmdutil.APIGet("/api/config")
+		cfg, err := cmdutil.LoadConfig()
 		if err != nil {
-			return fmt.Errorf("cannot reach API: %w", err)
+			return err
 		}
 
-		providers := extractProviders(config)
+		providers := providerURLsFromCore(cfg)
 		if len(providers) == 0 {
 			fmt.Println("  No providers configured. Nothing to suggest.")
 			return nil
@@ -1263,13 +1545,9 @@ directly to your config, merge it with existing fallbacks, or copy a TOML snippe
 			models := probeProvider(provName, provURL)
 			isLocal := false
 			costRate := 0.0
-			if pc, ok := config["providers"].(map[string]any); ok {
-				if p, ok := pc[provName].(map[string]any); ok {
-					isLocal, _ = p["is_local"].(bool)
-					if c, ok := p["cost_per_output_token"].(float64); ok {
-						costRate = c
-					}
-				}
+			if provider, ok := cfg.Providers[provName]; ok {
+				isLocal = provider.IsLocal
+				costRate = provider.CostPerOutputToken
 			}
 			for _, m := range models {
 				fullName := provName + "/" + m
@@ -1423,13 +1701,7 @@ directly to your config, merge it with existing fallbacks, or copy a TOML snippe
 
 		switch choice {
 		case "a", "apply":
-			body := map[string]any{
-				"models": map[string]any{
-					"primary":   chainNames[0],
-					"fallbacks": chainNames[1:],
-				},
-			}
-			if _, err := cmdutil.APIPut("/api/config", body); err != nil {
+			if _, err := applyModelChainConfig(cmd.Context(), cfg, chainNames[0], chainNames[1:]); err != nil {
 				fmt.Printf("  Failed to update config: %v\n", err)
 			} else {
 				fmt.Printf("  Config updated: primary=%s, %d fallback(s)\n", chainNames[0], len(chainNames)-1)
@@ -1438,16 +1710,8 @@ directly to your config, merge it with existing fallbacks, or copy a TOML snippe
 
 		case "m", "merge":
 			// Fetch current config to preserve existing primary.
-			currentModels, _ := config["models"].(map[string]any)
-			currentPrimary, _ := currentModels["primary"].(string)
-			currentFallbacks := []string{}
-			if fb, ok := currentModels["fallbacks"].([]any); ok {
-				for _, f := range fb {
-					if s, ok := f.(string); ok {
-						currentFallbacks = append(currentFallbacks, s)
-					}
-				}
-			}
+			currentPrimary := cfg.Models.Primary
+			currentFallbacks := append([]string(nil), cfg.Models.Fallback...)
 			if currentPrimary == "" {
 				currentPrimary = chainNames[0]
 			}
@@ -1463,13 +1727,7 @@ directly to your config, merge it with existing fallbacks, or copy a TOML snippe
 					existing[name] = true
 				}
 			}
-			body := map[string]any{
-				"models": map[string]any{
-					"primary":   currentPrimary,
-					"fallbacks": merged,
-				},
-			}
-			if _, err := cmdutil.APIPut("/api/config", body); err != nil {
+			if _, err := applyModelChainConfig(cmd.Context(), cfg, currentPrimary, merged); err != nil {
 				fmt.Printf("  Failed to update config: %v\n", err)
 			} else {
 				fmt.Printf("  Config merged: primary=%s (kept), %d total fallback(s)\n", currentPrimary, len(merged))
@@ -1498,28 +1756,32 @@ directly to your config, merge it with existing fallbacks, or copy a TOML snippe
 
 var modelsResetCmd = &cobra.Command{
 	Use:   "reset [model]",
-	Short: "Reset quality scores for a model (or all models)",
+	Short: "Reset persisted exercise scorecard evidence for a model (or all models)",
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		body := map[string]any{}
-		if len(args) > 0 {
-			body["model"] = args[0]
-		}
-		data, err := cmdutil.APIPost("/api/models/reset", body)
+		cfg, err := cmdutil.LoadConfig()
 		if err != nil {
 			return err
 		}
-
-		if msg, ok := data["message"].(string); ok {
-			fmt.Println(msg)
-		} else {
-			cleared, _ := data["cleared"].(float64)
-			model := "(all)"
-			if m, ok := data["model"].(string); ok && m != "" {
-				model = m
-			}
-			fmt.Printf("Cleared %d quality observation(s) for %s\n", int(cleared), model)
+		store, err := db.Open(cfg.Database.Path)
+		if err != nil {
+			return err
 		}
+		defer func() { _ = store.Close() }()
+
+		model := ""
+		if len(args) > 0 {
+			model = strings.TrimSpace(args[0])
+		}
+		cleared, err := resetExerciseScorecard(cmd.Context(), store, model)
+		if err != nil {
+			return err
+		}
+		target := "all models"
+		if model != "" {
+			target = model
+		}
+		fmt.Printf("Cleared %d persisted exercise scorecard row(s) for %s.\n", cleared, target)
 		return nil
 	},
 }
@@ -1534,58 +1796,52 @@ blind reruns when raw prompt/response artifacts are already stored.
 Examples:
   roboticus models rescore --dry-run
   roboticus models rescore moonshot/kimi-k2.6
-  roboticus models rescore --run-id <run_id>`,
+ roboticus models rescore --run-id <run_id>`,
 	Args: cobra.ArbitraryArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		runID, _ := cmd.Flags().GetString("run-id")
-		dryRun, _ := cmd.Flags().GetBool("dry-run")
-
-		body := map[string]any{
-			"dry_run": dryRun,
-		}
-		if len(args) > 0 {
-			body["models"] = args
-		}
-		if strings.TrimSpace(runID) != "" {
-			body["run_id"] = strings.TrimSpace(runID)
-		}
-
-		data, err := cmdutil.APIPost("/api/models/exercise/rescore", body)
+		cfg, err := cmdutil.LoadConfig()
 		if err != nil {
 			return err
 		}
+		runID, _ := cmd.Flags().GetString("run-id")
+		dryRun, _ := cmd.Flags().GetBool("dry-run")
 
-		totalRows := int(toFloat(data["total_rows"]))
-		qualityChanged := int(toFloat(data["quality_changed"]))
-		passFlips := int(toFloat(data["pass_flips"]))
-		updated := int(toFloat(data["updated"]))
-		regime, _ := data["scoring_regime"].(string)
+		store, err := db.Open(cfg.Database.Path)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = store.Close() }()
+
+		result, err := modelbench.RescoreExerciseResults(cmd.Context(), store, modelbench.RescoreRequest{
+			Models: args,
+			RunID:  runID,
+			DryRun: dryRun,
+		})
+		if err != nil {
+			return fmt.Errorf("rescore exercise rows: %w", err)
+		}
+
+		regime := result.ScoringRegime
 		if regime == "" {
 			regime = "current"
 		}
 
-		fmt.Printf("Rescored %d persisted exercise row(s) under %s.\n", totalRows, regime)
+		fmt.Printf("Rescored %d persisted exercise row(s) under %s.\n", result.TotalRows, regime)
 		if dryRun {
-			fmt.Printf("Dry run only — %d quality change(s), %d pass flip(s), 0 rows updated.\n", qualityChanged, passFlips)
+			fmt.Printf("Dry run only — %d quality change(s), %d pass flip(s), 0 rows updated.\n", result.QualityChanged, result.PassFlips)
 		} else {
-			fmt.Printf("%d quality change(s), %d pass flip(s), %d row(s) updated.\n", qualityChanged, passFlips, updated)
+			fmt.Printf("%d quality change(s), %d pass flip(s), %d row(s) updated.\n", result.QualityChanged, result.PassFlips, result.Updated)
 		}
 
-		if preview, ok := data["preview_changes"].([]any); ok && len(preview) > 0 {
+		if len(result.PreviewChanges) > 0 {
 			fmt.Println()
 			fmt.Println("Sample changes:")
-			for _, raw := range preview {
-				entry, _ := raw.(map[string]any)
-				model, _ := entry["model"].(string)
-				prompt, _ := entry["prompt"].(string)
-				oldQuality := toFloat(entry["old_quality"])
-				newQuality := toFloat(entry["new_quality"])
-				oldPassed, _ := entry["old_passed"].(bool)
-				newPassed, _ := entry["new_passed"].(bool)
+			for _, entry := range result.PreviewChanges {
+				prompt := entry.Prompt
 				if len(prompt) > 72 {
 					prompt = prompt[:72] + "..."
 				}
-				fmt.Printf("  %-36s  %.2f -> %.2f  %v -> %v  %s\n", model, oldQuality, newQuality, oldPassed, newPassed, prompt)
+				fmt.Printf("  %-36s  %.2f -> %.2f  %v -> %v  %s\n", entry.Model, entry.OldQuality, entry.NewQuality, entry.OldPassed, entry.NewPassed, prompt)
 			}
 		}
 		return nil
@@ -1598,8 +1854,10 @@ func init() {
 	// for the merge rationale.
 	modelsExerciseCmd.Flags().IntP("iterations", "n", 1, "Number of iterations over the prompt matrix")
 	modelsExerciseCmd.Flags().String("intent", "", "Exercise only one canonical intent class from the matrix")
+	modelsExerciseCmd.Flags().String("prompt", "", "Exercise one exact canonical prompt row, e.g. TOOL_USE:C2")
+	modelsExerciseCmd.Flags().String("warmup", string(llm.ExerciseWarmupAuto), "Warm-up policy: auto, skip, or force")
 	modelsExerciseCmd.Flags().Float64("min-quality", 0, "Minimum quality threshold (0.0-1.0) — flag models below this for removal")
-	modelsExerciseCmd.Flags().Bool("new-only", false, "Only exercise models with no existing baseline data (ignored when explicit args are given)")
+	modelsExerciseCmd.Flags().Bool("new-only", false, "Only exercise missing canonical prompt rows (ignored when explicit args are given)")
 	modelsExerciseCmd.Flags().Bool("flush", false, "Flush ALL existing quality observations before exercising (preserves the old `baseline` command's reset-first semantics)")
 	modelsRescoreCmd.Flags().String("run-id", "", "Only rescore persisted exercise rows from one run")
 	modelsRescoreCmd.Flags().Bool("dry-run", false, "Preview rescoring changes without updating persisted rows")
@@ -1757,20 +2015,9 @@ func isCloudModel(config map[string]any, model string) bool {
 
 // Warm-up orchestration (runWarmupStage, runWarmupCall) moved to
 // internal/llm.RunWarmupStage + internal/llm.WarmupSender in the v1.0.6
-// consolidation. CLI calls cliWarmupSender (defined near
-// modelsExerciseCmd above) which delegates to the HTTP API.
-
-// toFloat extracts a float64 from an any value (JSON numbers decode as float64).
-func toFloat(v any) float64 {
-	switch n := v.(type) {
-	case float64:
-		return n
-	case int:
-		return float64(n)
-	default:
-		return 0
-	}
-}
+// consolidation. CLI exercise now builds a local benchmark runtime and uses
+// modelbench.PipelineWarmupSender directly; it must not loop through the HTTP
+// API because benchmarking is an in-process measurement surface.
 
 // qualityBar renders a visual quality bar: ████████░░ for 0.8.
 func qualityBar(q float64) string {

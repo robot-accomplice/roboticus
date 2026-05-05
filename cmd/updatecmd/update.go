@@ -680,10 +680,17 @@ func runUpdateAll(ctx context.Context, currentVersion string, yes, refreshConfig
 
 	configPath := cmdutil.EffectiveConfigPath()
 	registryURL := ResolveRegistryURL(configPath)
-	if _, repaired, err := reconcileUpdateState(configPath, currentVersion); err != nil {
-		return fmt.Errorf("failed to reconcile updater state: %w", err)
-	} else if repaired {
-		fmt.Println("Recovered updater state from existing local install.")
+	preflight, err := RunInstallCleanup(ctx, configPath, currentVersion)
+	if err != nil {
+		return fmt.Errorf("failed to run pre-upgrade cleanup: %w", err)
+	}
+	for _, action := range preflight.Actions {
+		switch action.Status {
+		case "repaired":
+			fmt.Printf("Repair: %s repaired (%s)\n", action.Name, action.Detail)
+		case "needs_manual_action":
+			fmt.Printf("Repair: %s needs manual action (%s)\n", action.Name, action.Detail)
+		}
 	}
 	binaryChanged := false
 	if !upToDate || normalizeVersion(currentVersion) == "dev" {
@@ -750,6 +757,15 @@ func runUpdateAll(ctx context.Context, currentVersion string, yes, refreshConfig
 	}
 	if err := updateMaintenance(configPath); err != nil {
 		return fmt.Errorf("post-update maintenance failed: %w", err)
+	}
+	if postflight, err := RunInstallCleanup(ctx, configPath, normalizeVersion(rel.TagName)); err != nil {
+		return fmt.Errorf("post-upgrade cleanup failed: %w", err)
+	} else {
+		for _, action := range postflight.Actions {
+			if action.Status == "needs_manual_action" {
+				fmt.Printf("Repair: %s needs manual action (%s)\n", action.Name, action.Detail)
+			}
+		}
 	}
 
 	if !binaryChanged && !providersChanged && !skillsChanged {
@@ -833,16 +849,13 @@ func runUpdateMaintenance(configPath string) error {
 		}
 	}
 
-	// Step 4: OAuth token refresh (for providers using OAuth PKCE).
-	refreshOAuthTokens()
-
-	// Step 5: Post-update health check.
-	if data, err := cmdutil.APIGet("/api/health"); err == nil {
-		if status, ok := data["status"].(string); ok && status == "ok" {
-			fmt.Println("Post-update health check: OK")
-		} else {
-			fmt.Fprintln(os.Stderr, "warning: post-update health check returned non-OK status")
-		}
+	// Step 4: Local config validation. Update maintenance must remain useful
+	// even when the daemon is stopped or broken, so this deliberately avoids
+	// daemon API health checks.
+	if _, err := core.LoadConfigFromFile(configPath); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: post-update config validation: %v\n", err)
+	} else {
+		fmt.Println("Post-update config validation: OK")
 	}
 
 	return nil
@@ -882,37 +895,6 @@ func migrateFirmwareRules(firmwarePath string) error {
 	}
 
 	return os.WriteFile(firmwarePath, out, 0o644)
-}
-
-// refreshOAuthTokens attempts to refresh OAuth tokens for providers that use them.
-// This runs during update maintenance to ensure tokens don't expire silently.
-func refreshOAuthTokens() {
-	data, err := cmdutil.APIGet("/api/config")
-	if err != nil {
-		return // Server not running — skip.
-	}
-	providers, _ := data["providers"].(map[string]any)
-	for name, v := range providers {
-		pm, _ := v.(map[string]any)
-		authMode, _ := pm["auth_mode"].(string)
-		if authMode != "oauth" {
-			continue
-		}
-		// Check if provider has a refresh token in keystore.
-		ksData, err := cmdutil.APIGet("/api/keystore/status")
-		if err != nil {
-			continue
-		}
-		keys, _ := ksData["keys"].(map[string]any)
-		refreshKey := name + "_refresh_token"
-		if _, hasRefresh := keys[refreshKey]; !hasRefresh {
-			continue
-		}
-		fmt.Printf("Refreshing OAuth token for %s...\n", name)
-		// The actual refresh would need the token URL and client ID.
-		// For now, log the intent — full implementation requires provider config.
-		fmt.Printf("  (Token refresh for %s would require provider-specific config)\n", name)
-	}
 }
 
 func applyRemovedLegacyConfigMigration(configPath string) error {
@@ -977,7 +959,7 @@ func checkForUpdate(ctx context.Context, currentVersion string) (LatestRelease, 
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return LatestRelease{}, false, fmt.Errorf("update check returned %s", resp.Status)
+		return LatestRelease{}, false, fmt.Errorf("release lookup failed at %s: %s", updateCheckURL, resp.Status)
 	}
 
 	var rel LatestRelease
@@ -1013,7 +995,7 @@ func findAssetURL(rel LatestRelease, name string) (string, error) {
 			return a.BrowserDownloadURL, nil
 		}
 	}
-	return "", fmt.Errorf("release %s has no asset named %q", rel.TagName, name)
+	return "", fmt.Errorf("release %s missing required asset %q", rel.TagName, name)
 }
 
 // downloadFile fetches a URL into a temp file and returns its path.

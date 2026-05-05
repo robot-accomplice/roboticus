@@ -43,6 +43,26 @@ func TestWriteError_ServerError(t *testing.T) {
 	}
 }
 
+func TestWriteError_ServiceUnavailableIsActionable(t *testing.T) {
+	rec := httptest.NewRecorder()
+	writeError(rec, http.StatusServiceUnavailable, "provider ollama circuit breaker open")
+
+	body := jsonBody(t, rec)
+	if body["detail"] != "provider ollama circuit breaker open" {
+		t.Errorf("503 error should preserve operational detail, got %v", body["detail"])
+	}
+}
+
+func TestWriteError_BadGatewayProviderContractIsActionable(t *testing.T) {
+	rec := httptest.NewRecorder()
+	writeError(rec, http.StatusBadGateway, `provider deepseek returned 400: {"error":{"type":"invalid_request_error","message":"bad wire shape"}}`)
+
+	body := jsonBody(t, rec)
+	if body["detail"] != "provider request rejected as invalid_request; see logs for provider response" {
+		t.Errorf("502 error should preserve sanitized provider-contract detail, got %v", body["detail"])
+	}
+}
+
 func TestWriteJSON(t *testing.T) {
 	rec := httptest.NewRecorder()
 	writeJSON(rec, http.StatusOK, map[string]string{"hello": "world"})
@@ -79,7 +99,7 @@ func TestGetCapabilities(t *testing.T) {
 	}
 }
 
-func TestReloadSkills(t *testing.T) {
+func TestReloadSkillsInvokesRuntimeReload(t *testing.T) {
 	called := false
 	handler := ReloadSkills(func() error {
 		called = true
@@ -175,13 +195,21 @@ func TestSetProviderKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := SetProviderKey(ks)
+	r := chi.NewRouter()
+	r.Put("/api/providers/{provider}/key", SetProviderKey(ks))
 	req := httptest.NewRequest("PUT", "/api/providers/openai/key", strings.NewReader(`{"key":"sk-test"}`))
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
+	r.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Errorf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	got, err := ks.Get("openai_api_key")
+	if err != nil {
+		t.Fatalf("expected conventional provider key to be stored: %v", err)
+	}
+	if got != "sk-test" {
+		t.Fatalf("stored key = %q, want sk-test", got)
 	}
 }
 
@@ -204,6 +232,35 @@ func TestUpdateConfig(t *testing.T) {
 	body := jsonBody(t, rec)
 	if body["status"] != "patched" {
 		t.Errorf("status = %v, want patched", body["status"])
+	}
+}
+
+func TestUpdateConfig_FailOpenRequiresConfirmation(t *testing.T) {
+	store := testutil.TempStore(t)
+	tmpDir := t.TempDir()
+	t.Setenv("HOME", tmpDir)
+
+	cfg := core.DefaultConfig()
+	handler := UpdateConfig(&cfg, store)
+	body := `{"security":{"filesystem":{"deny_on_empty_allowlist":false}}}`
+	req := httptest.NewRequest("PUT", "/api/config", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409, body = %s", rec.Code, rec.Body.String())
+	}
+	resp := jsonBody(t, rec)
+	if resp["confirmation_required"] != true {
+		t.Fatalf("confirmation_required = %v, want true", resp["confirmation_required"])
+	}
+
+	req = httptest.NewRequest("PUT", "/api/config", strings.NewReader(body))
+	req.Header.Set("X-Roboticus-Confirm-Unsafe", "true")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("confirmed status = %d, want 200, body = %s", rec.Code, rec.Body.String())
 	}
 }
 

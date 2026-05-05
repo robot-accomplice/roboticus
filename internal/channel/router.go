@@ -170,10 +170,14 @@ func (r *Router) SendTo(ctx context.Context, platform string, msg OutboundMessag
 // SendReply is a convenience wrapper for replying to a platform.
 func (r *Router) SendReply(ctx context.Context, platform, recipientID, content string) error {
 	formatted := FormatFor(platform).Format(content)
+	metadata := map[string]any{
+		"raw_content": content,
+	}
 	return r.SendTo(ctx, platform, OutboundMessage{
 		Content:     formatted,
 		RecipientID: recipientID,
 		Platform:    platform,
+		Metadata:    metadata,
 	})
 }
 

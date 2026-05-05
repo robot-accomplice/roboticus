@@ -38,12 +38,28 @@ import (
 type ExerciseOutcomeClass string
 
 const (
-	ExerciseOutcomeCleanPass          ExerciseOutcomeClass = "clean_pass"
-	ExerciseOutcomeSlowPass           ExerciseOutcomeClass = "slow_pass"
-	ExerciseOutcomeProviderTimeout    ExerciseOutcomeClass = "provider_timeout"
-	ExerciseOutcomeTransportError     ExerciseOutcomeClass = "transport_error"
-	ExerciseOutcomeEmptyResponse      ExerciseOutcomeClass = "empty_response"
-	ExerciseOutcomeQualityGateFailure ExerciseOutcomeClass = "quality_gate_failure"
+	ExerciseOutcomeCleanPass           ExerciseOutcomeClass = "clean_pass"
+	ExerciseOutcomeSlowPass            ExerciseOutcomeClass = "slow_pass"
+	ExerciseOutcomeProviderTimeout     ExerciseOutcomeClass = "provider_timeout"
+	ExerciseOutcomeProviderUnreachable ExerciseOutcomeClass = "provider_unreachable"
+	ExerciseOutcomeModelUnavailable    ExerciseOutcomeClass = "model_unavailable"
+	ExerciseOutcomeInvalidRequest      ExerciseOutcomeClass = "invalid_request"
+	ExerciseOutcomeCreditExhausted     ExerciseOutcomeClass = "provider_credit_exhausted"
+	ExerciseOutcomeProviderServerError ExerciseOutcomeClass = "provider_server_error"
+	ExerciseOutcomeProviderSelection   ExerciseOutcomeClass = "provider_selection_failure"
+	ExerciseOutcomeRunnerFailure       ExerciseOutcomeClass = "runner_failure"
+	ExerciseOutcomeTransportError      ExerciseOutcomeClass = "transport_error"
+	ExerciseOutcomeValidityAmbiguous   ExerciseOutcomeClass = "validity_ambiguous"
+	ExerciseOutcomeEmptyResponse       ExerciseOutcomeClass = "empty_response"
+	ExerciseOutcomeQualityGateFailure  ExerciseOutcomeClass = "quality_gate_failure"
+)
+
+type ExerciseWarmupMode string
+
+const (
+	ExerciseWarmupAuto  ExerciseWarmupMode = "auto"
+	ExerciseWarmupSkip  ExerciseWarmupMode = "skip"
+	ExerciseWarmupForce ExerciseWarmupMode = "force"
 )
 
 // ModelSender is the pluggable transport for dispatching a single
@@ -97,10 +113,11 @@ type PromptOutcome struct {
 	// model-attributable portion used by benchmark scorecards.
 	LatencyMs       int64
 	ModelLatencyMs  int64
+	PromptTimeoutMs int64
 	TurnID          string
 	Content         string  // response text (empty on err)
-	Quality         float64 // 0 when Passed=false
-	Passed          bool    // true iff response non-empty AND no error
+	Quality         float64 // measured quality for evaluable rows
+	Passed          bool    // true iff response is evaluable and meets the pass-quality floor
 	OutcomeClass    ExerciseOutcomeClass
 	Err             error // transport error, nil on success
 	PhaseTimings    *ExercisePhaseTimings
@@ -131,6 +148,15 @@ type ExerciseRequest struct {
 	// not drift into ad hoc prompt subsets.
 	IntentFilter *IntentClass
 
+	// PromptFilter optionally narrows the canonical ExerciseMatrix to one exact
+	// row in the form INTENT:Cn, for RCA-grade scope diagnosis.
+	PromptFilter string
+
+	// PromptFilters optionally narrows the canonical ExerciseMatrix to multiple
+	// exact INTENT:Cn rows. This is used for resumable baselines where completed
+	// rows should be skipped without skipping the whole model.
+	PromptFilters []string
+
 	// Iterations is the number of passes each model makes through
 	// ExerciseMatrix. Values < 1 are coerced to 1.
 	Iterations int
@@ -156,6 +182,11 @@ type ExerciseRequest struct {
 	// Nil is treated as io.Discard. Independent from OnPrompt
 	// because warm-up is a pre-scoring phase, not a scored prompt.
 	Progress io.Writer
+
+	// WarmupMode controls whether local warm-up is applied. Empty means auto:
+	// local models warm, cloud models skip. Skip bypasses warm-up even for
+	// local models; force warms every model.
+	WarmupMode ExerciseWarmupMode
 
 	// SampleModelState captures provider/model runtime state for the exact model
 	// under test. It is optional but strongly recommended for benchmarks so
@@ -190,9 +221,11 @@ type ModelExerciseResult struct {
 
 	// Per-intent breakdown. IntentQuality values are already-averaged
 	// over the model's iterations × matrix-entries-for-that-intent.
-	IntentQuality  map[string]float64
-	Latencies      map[string][]int64 // intent → model-attributable observations, in ms
-	PhaseLatencies map[string][]int64 // phase key → every observation, in ms
+	IntentQuality        map[string]float64
+	IntentAttempts       map[string]int
+	IntentEfficacyCounts map[string]int
+	Latencies            map[string][]int64 // intent → model-attributable observations, in ms
+	PhaseLatencies       map[string][]int64 // phase key → every observation, in ms
 }
 
 // ExerciseReport is the final aggregated outcome of an ExerciseModels
@@ -233,6 +266,12 @@ func ExerciseModels(ctx context.Context, req ExerciseRequest) (ExerciseReport, e
 	if req.IntentFilter != nil && !IsValidIntentClass(*req.IntentFilter) {
 		return ExerciseReport{}, fmt.Errorf("ExerciseModels: invalid IntentFilter %d", *req.IntentFilter)
 	}
+	if req.WarmupMode == "" {
+		req.WarmupMode = ExerciseWarmupAuto
+	}
+	if req.WarmupMode != ExerciseWarmupAuto && req.WarmupMode != ExerciseWarmupSkip && req.WarmupMode != ExerciseWarmupForce {
+		return ExerciseReport{}, fmt.Errorf("ExerciseModels: invalid WarmupMode %q", req.WarmupMode)
+	}
 	if req.Iterations < 1 {
 		req.Iterations = 1
 	}
@@ -247,8 +286,21 @@ func ExerciseModels(ctx context.Context, req ExerciseRequest) (ExerciseReport, e
 	if req.IntentFilter != nil {
 		prompts = filterExerciseMatrix(*req.IntentFilter)
 	}
+	if strings.TrimSpace(req.PromptFilter) != "" {
+		filtered, err := filterExerciseMatrixRow(prompts, req.PromptFilter)
+		if err != nil {
+			return ExerciseReport{}, err
+		}
+		prompts = filtered
+	} else if len(req.PromptFilters) > 0 {
+		filtered, err := filterExerciseMatrixRows(prompts, req.PromptFilters)
+		if err != nil {
+			return ExerciseReport{}, err
+		}
+		prompts = filtered
+	}
 	if len(prompts) == 0 {
-		return ExerciseReport{}, errors.New("ExerciseModels: no prompts matched the requested intent filter")
+		return ExerciseReport{}, errors.New("ExerciseModels: no prompts matched the requested filter")
 	}
 
 	report := ExerciseReport{}
@@ -258,25 +310,38 @@ func ExerciseModels(ctx context.Context, req ExerciseRequest) (ExerciseReport, e
 			return report, err
 		}
 
+		_, _ = fmt.Fprintf(req.Progress, "\n  ▶ Exercising %s\n\n", model)
+
 		modelTimeout := req.ModelTimeout(model)
 		mr := ModelExerciseResult{
-			Model:          model,
-			IntentQuality:  make(map[string]float64),
-			Latencies:      make(map[string][]int64),
-			PhaseLatencies: make(map[string][]int64),
+			Model:                model,
+			IntentQuality:        make(map[string]float64),
+			IntentAttempts:       make(map[string]int),
+			IntentEfficacyCounts: make(map[string]int),
+			Latencies:            make(map[string][]int64),
+			PhaseLatencies:       make(map[string][]int64),
 		}
 
 		// Warm-up BEFORE the scored matrix. Fires once per model;
 		// all iterations share the warmed model. See warmup_stage.go
 		// for the per-phase rationale.
-		mr.Warmup = RunWarmupStage(ctx, req.Progress, model, req.IsLocal(model), modelTimeout, req.SendWarmup)
-
+		warmLocal := req.IsLocal(model)
+		if req.WarmupMode == ExerciseWarmupSkip {
+			mr.Warmup = WarmupStageResult{Skipped: true}
+			_, _ = fmt.Fprintln(req.Progress, "    Warm-up: skipped (--warmup skip)")
+			_, _ = fmt.Fprintln(req.Progress)
+		} else {
+			if req.WarmupMode == ExerciseWarmupForce {
+				warmLocal = true
+			}
+			mr.Warmup = RunWarmupStage(ctx, req.Progress, model, warmLocal, modelTimeout, req.SendWarmup)
+		}
 		totalPrompts := len(prompts) * req.Iterations
 
 		// Aggregation accumulators. Quality averages must use the same
-		// denominator semantics as persisted scorecards: every scored row counts,
-		// and failed rows contribute zero quality instead of disappearing from the
-		// average.
+		// denominator semantics as persisted scorecards: every evaluable scored
+		// row counts. Quality-gate failures retain their measured quality instead
+		// of disappearing from the average or collapsing to zero.
 		intentSums := make(map[string]float64)
 		intentCounts := make(map[string]int)
 		var qualitySum float64
@@ -337,11 +402,7 @@ func ExerciseModels(ctx context.Context, req ExerciseRequest) (ExerciseReport, e
 				modelLatencyMs := modelAttributableLatencyMs(dispatch)
 
 				intent := ep.Intent.String()
-				mr.Latencies[intent] = append(mr.Latencies[intent], modelLatencyMs)
-				qualityCount++
-				intentCounts[intent]++
-				appendPhaseLatencies(mr.PhaseLatencies, dispatch.PhaseTimings)
-
+				mr.IntentAttempts[intent]++
 				outcome := PromptOutcome{
 					PromptIndex:     promptNum,
 					TotalPrompts:    totalPrompts,
@@ -351,6 +412,7 @@ func ExerciseModels(ctx context.Context, req ExerciseRequest) (ExerciseReport, e
 					TotalIterations: req.Iterations,
 					LatencyMs:       dispatch.LatencyMs,
 					ModelLatencyMs:  modelLatencyMs,
+					PromptTimeoutMs: promptTimeout.Milliseconds(),
 					TurnID:          dispatch.TurnID,
 					PhaseTimings:    dispatch.PhaseTimings,
 					ResourceStart:   &resourceStart,
@@ -363,7 +425,7 @@ func ExerciseModels(ctx context.Context, req ExerciseRequest) (ExerciseReport, e
 				case err != nil:
 					mr.Fail++
 					outcome.Err = err
-					outcome.OutcomeClass = classifyExerciseFailure(err)
+					outcome.OutcomeClass = classifyExerciseFailure(err, dispatch.LatencyMs, promptTimeout, outcome.ModelStateStart, outcome.ModelStateEnd)
 				case dispatch.ResponseText == "":
 					mr.Fail++
 					outcome.OutcomeClass = ExerciseOutcomeEmptyResponse
@@ -371,14 +433,27 @@ func ExerciseModels(ctx context.Context, req ExerciseRequest) (ExerciseReport, e
 					// caller can differentiate via outcome.Err==nil
 					// && !outcome.Passed.
 				default:
-					mr.Pass++
 					quality := ScoreExerciseResponse(ep, dispatch.ResponseText)
-					qualitySum += quality
-					intentSums[intent] += quality
 					outcome.Content = dispatch.ResponseText
 					outcome.Quality = quality
-					outcome.Passed = true
-					outcome.OutcomeClass = classifyExercisePass(modelLatencyMs, promptTimeout)
+					outcome.Passed = quality >= DefaultExercisePassQualityFloor
+					if outcome.Passed {
+						mr.Pass++
+						outcome.OutcomeClass = classifyExercisePass(modelLatencyMs, promptTimeout)
+					} else {
+						mr.Fail++
+						outcome.OutcomeClass = ExerciseOutcomeQualityGateFailure
+					}
+				}
+
+				if exerciseOutcomeCountsAsEfficacyEvidence(outcome.OutcomeClass) {
+					mr.Latencies[intent] = append(mr.Latencies[intent], modelLatencyMs)
+					appendPhaseLatencies(mr.PhaseLatencies, dispatch.PhaseTimings)
+					qualityCount++
+					intentCounts[intent]++
+					mr.IntentEfficacyCounts[intent]++
+					qualitySum += outcome.Quality
+					intentSums[intent] += outcome.Quality
 				}
 
 				if req.OnPrompt != nil {
@@ -419,7 +494,7 @@ func classifyExercisePass(modelLatencyMs int64, promptTimeout time.Duration) Exe
 	return ExerciseOutcomeCleanPass
 }
 
-func classifyExerciseFailure(err error) ExerciseOutcomeClass {
+func classifyExerciseFailure(err error, latencyMs int64, promptTimeout time.Duration, startState, endState *modelstate.Snapshot) ExerciseOutcomeClass {
 	if err == nil {
 		return ExerciseOutcomeQualityGateFailure
 	}
@@ -427,13 +502,143 @@ func classifyExerciseFailure(err error) ExerciseOutcomeClass {
 		return ExerciseOutcomeProviderTimeout
 	}
 	msg := strings.ToLower(err.Error())
+	if errors.Is(err, core.ErrCreditExhausted) ||
+		strings.Contains(msg, "credit exhausted") ||
+		strings.Contains(msg, "credits exhausted") ||
+		strings.Contains(msg, "insufficient balance") ||
+		strings.Contains(msg, "insufficient_quota") ||
+		strings.Contains(msg, "exceeded_current_quota") ||
+		strings.Contains(msg, "exceeded quota") ||
+		strings.Contains(msg, "current quota") ||
+		strings.Contains(msg, "no tokens left") ||
+		strings.Contains(msg, "account_suspended") {
+		return ExerciseOutcomeCreditExhausted
+	}
 	if strings.Contains(msg, "timeout") ||
 		strings.Contains(msg, "deadline exceeded") ||
 		strings.Contains(msg, "client.timeout") ||
 		strings.Contains(msg, "awaiting headers") {
 		return ExerciseOutcomeProviderTimeout
 	}
+	if promptTimeout > 0 && latencyMs > 0 && latencyMs >= promptTimeout.Milliseconds()-500 {
+		return ExerciseOutcomeProviderTimeout
+	}
+	if strings.Contains(msg, "no providers available") ||
+		strings.Contains(msg, "no provider available") ||
+		strings.Contains(msg, "no eligible provider") ||
+		strings.Contains(msg, "no eligible model") ||
+		strings.Contains(msg, "circuit breaker open") {
+		return ExerciseOutcomeProviderSelection
+	}
+	if ProviderContractErrorSignature(msg) {
+		return ExerciseOutcomeInvalidRequest
+	}
+	if providerUnreachable(startState) || providerUnreachable(endState) ||
+		strings.Contains(msg, "connection refused") ||
+		strings.Contains(msg, "network is unreachable") ||
+		strings.Contains(msg, "no such host") {
+		return ExerciseOutcomeProviderUnreachable
+	}
+	if modelUnavailable(startState) || modelUnavailable(endState) {
+		return ExerciseOutcomeModelUnavailable
+	}
+	if runnerFailure(startState) || runnerFailure(endState) ||
+		strings.Contains(msg, "runner") ||
+		strings.Contains(msg, "process exited") ||
+		strings.Contains(msg, "signal: killed") ||
+		strings.Contains(msg, "out of memory") ||
+		strings.Contains(msg, "oom") ||
+		strings.Contains(msg, "panic") {
+		return ExerciseOutcomeRunnerFailure
+	}
+	if strings.Contains(msg, "500") ||
+		strings.Contains(msg, "502") ||
+		strings.Contains(msg, "503") ||
+		strings.Contains(msg, "504") ||
+		strings.Contains(msg, "internal error") ||
+		strings.Contains(msg, "server error") {
+		return ExerciseOutcomeProviderServerError
+	}
 	return ExerciseOutcomeTransportError
+}
+
+// ProviderContractErrorSignature reports provider-boundary request-shape
+// failures. These are Roboticus/provider-profile contract defects, not
+// availability or model-quality evidence.
+func ProviderContractErrorSignature(errorText string) bool {
+	msg := strings.ToLower(strings.TrimSpace(errorText))
+	if msg == "" {
+		return false
+	}
+	if strings.Contains(msg, "400") ||
+		strings.Contains(msg, "422") ||
+		strings.Contains(msg, "bad request") ||
+		strings.Contains(msg, "invalid request") ||
+		strings.Contains(msg, "invalid_request") ||
+		strings.Contains(msg, "invalid_function_parameters") ||
+		strings.Contains(msg, "invalid function parameters") ||
+		strings.Contains(msg, "invalid template") ||
+		strings.Contains(msg, "template:") ||
+		strings.Contains(msg, "invalid schema") ||
+		strings.Contains(msg, "schema must have type") ||
+		strings.Contains(msg, "tool schema") ||
+		strings.Contains(msg, "function.parameters") ||
+		strings.Contains(msg, "tools[") ||
+		strings.Contains(msg, "reasoning_content") ||
+		strings.Contains(msg, "thinking mode must be passed back") ||
+		strings.Contains(msg, "context length") ||
+		strings.Contains(msg, "context window") ||
+		strings.Contains(msg, "too many tokens") ||
+		strings.Contains(msg, "maximum context") {
+		return true
+	}
+	return strings.Contains(msg, "oneof") ||
+		strings.Contains(msg, "anyof") ||
+		strings.Contains(msg, "allof")
+}
+
+func exerciseOutcomeCountsAsEfficacyEvidence(class ExerciseOutcomeClass) bool {
+	switch class {
+	case ExerciseOutcomeTransportError,
+		ExerciseOutcomeProviderTimeout,
+		ExerciseOutcomeProviderUnreachable,
+		ExerciseOutcomeModelUnavailable,
+		ExerciseOutcomeInvalidRequest,
+		ExerciseOutcomeCreditExhausted,
+		ExerciseOutcomeProviderServerError,
+		ExerciseOutcomeProviderSelection,
+		ExerciseOutcomeRunnerFailure,
+		ExerciseOutcomeValidityAmbiguous:
+		return false
+	default:
+		return true
+	}
+}
+
+func providerUnreachable(snapshot *modelstate.Snapshot) bool {
+	if snapshot == nil || snapshot.Empty() {
+		return false
+	}
+	return strings.EqualFold(snapshot.StateClass, "provider_unreachable")
+}
+
+func modelUnavailable(snapshot *modelstate.Snapshot) bool {
+	if snapshot == nil || snapshot.Empty() {
+		return false
+	}
+	if snapshot.ProviderReachable && !snapshot.ModelAvailable {
+		return true
+	}
+	return strings.EqualFold(snapshot.StateClass, "model_missing") ||
+		strings.EqualFold(snapshot.StateClass, "model_unavailable")
+}
+
+func runnerFailure(snapshot *modelstate.Snapshot) bool {
+	if snapshot == nil || snapshot.Empty() {
+		return false
+	}
+	return strings.EqualFold(snapshot.StateClass, "runner_failure") ||
+		strings.EqualFold(snapshot.StateClass, "runner_failed")
 }
 
 func filterExerciseMatrix(intent IntentClass) []ExercisePrompt {
@@ -444,6 +649,44 @@ func filterExerciseMatrix(intent IntentClass) []ExercisePrompt {
 		}
 	}
 	return filtered
+}
+
+func filterExerciseMatrixRow(prompts []ExercisePrompt, selector string) ([]ExercisePrompt, error) {
+	intent, complexity, err := ParseExerciseRowSelector(selector)
+	if err != nil {
+		return nil, err
+	}
+	for _, prompt := range prompts {
+		if prompt.Intent == intent && prompt.Complexity == complexity {
+			return []ExercisePrompt{prompt}, nil
+		}
+	}
+	return nil, fmt.Errorf("ExerciseModels: no prompt matched row selector %s", strings.ToUpper(strings.TrimSpace(selector)))
+}
+
+func filterExerciseMatrixRows(prompts []ExercisePrompt, selectors []string) ([]ExercisePrompt, error) {
+	wanted := make(map[string]struct{}, len(selectors))
+	for _, selector := range selectors {
+		intent, complexity, err := ParseExerciseRowSelector(selector)
+		if err != nil {
+			return nil, err
+		}
+		wanted[exerciseRowSelector(intent, complexity)] = struct{}{}
+	}
+	filtered := make([]ExercisePrompt, 0, len(wanted))
+	for _, prompt := range prompts {
+		if _, ok := wanted[exerciseRowSelector(prompt.Intent, prompt.Complexity)]; ok {
+			filtered = append(filtered, prompt)
+		}
+	}
+	if len(filtered) == 0 {
+		return nil, fmt.Errorf("ExerciseModels: no prompts matched row selectors %s", strings.Join(selectors, ", "))
+	}
+	return filtered, nil
+}
+
+func exerciseRowSelector(intent IntentClass, complexity ComplexityLevel) string {
+	return fmt.Sprintf("%s:C%d", intent.String(), complexity)
 }
 
 func appendPhaseLatencies(target map[string][]int64, timings *ExercisePhaseTimings) {

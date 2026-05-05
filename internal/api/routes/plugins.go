@@ -1,7 +1,6 @@
 package routes
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -10,22 +9,8 @@ import (
 
 	"roboticus/internal/llm"
 	"roboticus/internal/plugin"
+	"roboticus/internal/pluginstate"
 )
-
-type pluginToolSyncer interface {
-	SyncPluginTools(*plugin.Registry) int
-	EmbedDescriptors(context.Context, *llm.EmbeddingClient) error
-}
-
-func syncPluginToolSurface(ctx context.Context, tools pluginToolSyncer, reg *plugin.Registry, ec *llm.EmbeddingClient) {
-	if tools == nil {
-		return
-	}
-	tools.SyncPluginTools(reg)
-	if ec != nil {
-		_ = tools.EmbedDescriptors(ctx, ec)
-	}
-}
 
 // ListPlugins returns all registered plugins.
 func ListPlugins(reg *plugin.Registry) http.HandlerFunc {
@@ -50,35 +35,33 @@ func ListPluginTools(reg *plugin.Registry) http.HandlerFunc {
 }
 
 // EnablePlugin enables a plugin by name.
-func EnablePlugin(reg *plugin.Registry, tools pluginToolSyncer, ec *llm.EmbeddingClient) http.HandlerFunc {
+func EnablePlugin(reg *plugin.Registry, tools pluginstate.ToolSurfaceSyncer, ec *llm.EmbeddingClient) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if reg == nil {
 			writeError(w, http.StatusServiceUnavailable, "plugin registry not configured")
 			return
 		}
 		name := chi.URLParam(r, "name")
-		if err := reg.Enable(name); err != nil {
+		if err := pluginstate.EnablePlugin(r.Context(), reg, tools, ec, name); err != nil {
 			writeError(w, http.StatusNotFound, err.Error())
 			return
 		}
-		syncPluginToolSurface(r.Context(), tools, reg, ec)
 		writeJSON(w, http.StatusOK, map[string]string{"status": "enabled"})
 	}
 }
 
 // DisablePlugin disables a plugin by name.
-func DisablePlugin(reg *plugin.Registry, tools pluginToolSyncer, ec *llm.EmbeddingClient) http.HandlerFunc {
+func DisablePlugin(reg *plugin.Registry, tools pluginstate.ToolSurfaceSyncer, ec *llm.EmbeddingClient) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if reg == nil {
 			writeError(w, http.StatusServiceUnavailable, "plugin registry not configured")
 			return
 		}
 		name := chi.URLParam(r, "name")
-		if err := reg.Disable(name); err != nil {
+		if err := pluginstate.DisablePlugin(r.Context(), reg, tools, ec, name); err != nil {
 			writeError(w, http.StatusNotFound, err.Error())
 			return
 		}
-		syncPluginToolSurface(r.Context(), tools, reg, ec)
 		writeJSON(w, http.StatusOK, map[string]string{"status": "disabled"})
 	}
 }

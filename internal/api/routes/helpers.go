@@ -50,9 +50,6 @@ func derefInt64(p *int64) int64 {
 	return *p
 }
 
-// Base chain ID for wallet operations.
-const baseChainID = 8453
-
 // processStartTime records when the process started, used for uptime reporting.
 var processStartTime = time.Now()
 

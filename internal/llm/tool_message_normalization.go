@@ -24,6 +24,7 @@ const (
 
 type ProviderMessageNormalizationInput struct {
 	Format   APIFormat
+	Behavior ProviderBehavior
 	Messages []Message
 }
 
@@ -105,10 +106,19 @@ func (openAICompatibleMessageNormalizer) Qualifies(input ProviderMessageNormaliz
 
 func (openAICompatibleMessageNormalizer) Normalize(input ProviderMessageNormalizationInput) ([]map[string]any, ToolMessageNormalizationFidelity, error) {
 	msgs := make([]map[string]any, 0, len(input.Messages))
+	fidelity := ToolMessageExact
+	downgradedToolCalls := make(map[string]string)
 	for _, m := range input.Messages {
 		msg := map[string]any{"role": m.Role}
 
 		if m.ToolCallID != "" {
+			if toolName, downgraded := downgradedToolCalls[m.ToolCallID]; downgraded {
+				msg["role"] = "assistant"
+				msg["content"] = historicalToolResultTranscript(toolName, m)
+				msgs = append(msgs, msg)
+				fidelity = ToolMessageRepaired
+				continue
+			}
 			msg["tool_call_id"] = m.ToolCallID
 			msg["content"] = m.Content
 			if m.Name != "" {
@@ -119,7 +129,22 @@ func (openAICompatibleMessageNormalizer) Normalize(input ProviderMessageNormaliz
 		}
 
 		if m.Role == "assistant" && len(m.ToolCalls) > 0 {
+			if input.Behavior.RequireReasoningContentForToolCalls && m.ReasoningContent == "" {
+				for _, tc := range m.ToolCalls {
+					if tc.ID == "" {
+						continue
+					}
+					downgradedToolCalls[tc.ID] = tc.Function.Name
+				}
+				msg["content"] = historicalToolCallTranscript(m)
+				msgs = append(msgs, msg)
+				fidelity = ToolMessageRepaired
+				continue
+			}
 			msg["content"] = m.Content
+			if m.ReasoningContent != "" {
+				msg["reasoning_content"] = m.ReasoningContent
+			}
 			msg["tool_calls"] = openAICompatibleToolCalls(m.ToolCalls)
 			msgs = append(msgs, msg)
 			continue
@@ -136,7 +161,46 @@ func (openAICompatibleMessageNormalizer) Normalize(input ProviderMessageNormaliz
 		}
 		msgs = append(msgs, msg)
 	}
-	return msgs, ToolMessageExact, nil
+	return msgs, fidelity, nil
+}
+
+func historicalToolCallTranscript(m Message) string {
+	parts := make([]string, 0, len(m.ToolCalls)+1)
+	if strings.TrimSpace(m.Content) != "" {
+		parts = append(parts, "Assistant content: "+compactProviderReplayText(m.Content))
+	}
+	for _, tc := range m.ToolCalls {
+		name := strings.TrimSpace(tc.Function.Name)
+		if name == "" {
+			name = "unknown_tool"
+		}
+		args := compactProviderReplayText(tc.Function.Arguments)
+		if args == "" {
+			args = "{}"
+		}
+		parts = append(parts, "Assistant requested tool "+name+" with arguments "+args+".")
+	}
+	return strings.Join(parts, "\n")
+}
+
+func historicalToolResultTranscript(toolName string, m Message) string {
+	name := strings.TrimSpace(toolName)
+	if name == "" {
+		name = strings.TrimSpace(m.Name)
+	}
+	if name == "" {
+		name = "unknown_tool"
+	}
+	return "Tool result from " + name + ": " + compactProviderReplayText(m.Content)
+}
+
+func compactProviderReplayText(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	const maxProviderReplayText = 800
+	if len(s) <= maxProviderReplayText {
+		return s
+	}
+	return s[:maxProviderReplayText-3] + "..."
 }
 
 type ollamaMessageNormalizer struct{}

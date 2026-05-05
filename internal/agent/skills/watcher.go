@@ -2,10 +2,6 @@ package skills
 
 import (
 	"context"
-	"crypto/sha256"
-	"fmt"
-	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
@@ -92,28 +88,16 @@ func (sw *Watcher) reload() {
 	}
 }
 
-// hasChanges checks if any skill files have been added, removed, or modified.
+// hasChanges checks if any loadable skill files have been added, removed, or
+// modified. It intentionally compares the loader-visible inventory, not every
+// Markdown/TOML/YAML file in the tree, because normal project workspaces contain
+// many non-skill docs that must not cause permanent hot-reload churn.
 func (sw *Watcher) hasChanges() bool {
 	sw.mu.RLock()
 	oldHashes := sw.hashes
 	sw.mu.RUnlock()
 
-	currentHashes := make(map[string]string)
-	_ = filepath.WalkDir(sw.dir, func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return nil
-		}
-		ext := filepath.Ext(path)
-		if ext != ".md" && ext != ".toml" && ext != ".yaml" && ext != ".yml" {
-			return nil
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return nil
-		}
-		currentHashes[path] = fmt.Sprintf("%x", sha256.Sum256(data))
-		return nil
-	})
+	currentHashes := sw.currentSkillHashes()
 
 	// Check for additions or modifications.
 	if len(currentHashes) != len(oldHashes) {
@@ -131,4 +115,18 @@ func (sw *Watcher) hasChanges() bool {
 		}
 	}
 	return false
+}
+
+func (sw *Watcher) currentSkillHashes() map[string]string {
+	out := make(map[string]string)
+	if sw == nil || sw.loader == nil {
+		return out
+	}
+	for _, skill := range sw.loader.LoadFromDir(sw.dir) {
+		if skill == nil || skill.SourcePath == "" {
+			continue
+		}
+		out[skill.SourcePath] = skill.Hash
+	}
+	return out
 }

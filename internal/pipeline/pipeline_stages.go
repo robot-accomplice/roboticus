@@ -3,8 +3,11 @@ package pipeline
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"math"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -36,22 +39,9 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 	dr := concreteDiagnosticsRecorderFromContext(ctx)
 	policy := turnEnvelopePolicyFromContext(ctx)
 
-	// Compact context window before inference to stay within token budget.
-	if msgs := session.Messages(); len(msgs) > 0 {
-		budget := defaultTokenBudget
-		if policy.ContextBudget > 0 {
-			budget = policy.ContextBudget
-		}
-		compacted := CompactContext(msgs, budget)
-		if len(compacted) < len(msgs) {
-			session.SetMessages(compacted)
-			log.Trace().
-				Int("before", len(msgs)).
-				Int("after", len(compacted)).
-				Str("turn_weight", string(policy.Weight)).
-				Msg("context compacted before inference")
-		}
-	}
+	// Request assembly owns compaction. The pipeline records pressure here, but
+	// must not rewrite session history before the agent context builder can use
+	// topic tags and current-session evidence for relevance-ranked selection.
 	if dr != nil {
 		msgCount := len(session.Messages())
 		toolCount := len(session.SelectedToolDefs())
@@ -84,6 +74,7 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 		p.storeTurnDiagnostics(ctx, dr)
 		ctx = llm.WithInferenceObserver(ctx, dr)
 	}
+	annotateSelectedToolSurfaceForRCA(tr, session)
 
 	// Thread model override into context for the LLM service to read.
 	if cfg.ModelOverride != "" {
@@ -98,6 +89,7 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 
 	finalGuardResult := ApplyResult{}
 	guardRetried := false
+	guardExhaustedBlocked := false
 	activeGuards := p.guardsForPreset(cfg.GuardSet)
 	if cfg.NoEscalate {
 		activeGuards = nil
@@ -109,12 +101,24 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 	{
 		guardStart := time.Now()
 		liveRetryPolicy := DefaultRetryPolicy()
-		liveRetryPolicy.MaxRetries = 1
+		liveRetryPolicy.MaxRetries = 2
 		liveRetryPolicy.ErrorOnExhaust = false
 		guardRun, guardErr := retryWithGuardsDetailed(ctx, p.executor, session, activeGuards, liveRetryPolicy, func() *GuardContext {
 			return p.buildGuardContext(session)
 		}, decideGuardRetryAfterProgress)
 		if guardErr != nil {
+			if dr != nil && len(guardRun.FinalGuardResult.ContractEvents) > 0 {
+				dr.RecordEvent("guard_contract_evaluated", guardContractEventStatus(guardRun.FinalGuardResult.ContractEvents),
+					"guard contract violation blocked the response",
+					"The response violated a hard guard contract and was blocked without substituting canned prose.",
+					map[string]any{
+						"violations":      guardRun.FinalGuardResult.Violations,
+						"block_reason":    guardRun.FinalGuardResult.BlockReason,
+						"contract_events": guardContractEventDetails(guardRun.FinalGuardResult.ContractEvents, "blocked"),
+					},
+				)
+				p.storeTurnDiagnostics(ctx, dr)
+			}
 			return nil, core.WrapError(core.ErrLLM, "inference failed", guardErr)
 		}
 		guardResult := guardRun.InitialGuardResult
@@ -122,14 +126,112 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 		result = guardRun.Content
 		turns = guardRun.Turns
 		guardRetried = guardRun.GuardRetried
+		if projected, ok := projectCountOnlyResultFromToolEvidence(result, p.buildGuardContext(session)); ok {
+			result = projected
+			guardRun.Content = projected
+			if activeGuards != nil {
+				finalGuardResult = activeGuards.ApplyFullWithContext(result, p.buildGuardContext(session))
+				guardRun.FinalGuardResult = finalGuardResult
+			}
+			if dr != nil {
+				dr.RecordEvent("response_projected_from_tool_evidence", "ok",
+					"strict output contract satisfied from tool evidence",
+					"The model returned a non-conforming count answer after current-turn inspection. The runtime emitted the bare aggregate from typed tool evidence instead of leaking raw tool output.",
+					map[string]any{"content": result},
+				)
+				p.storeTurnDiagnostics(ctx, dr)
+			}
+		}
+		if projected, ok := projectReplyOnlyLiteralResult(result, p.buildGuardContext(session)); ok {
+			result = projected
+			guardRun.Content = projected
+			if activeGuards != nil {
+				finalGuardResult = activeGuards.ApplyFullWithContext(result, p.buildGuardContext(session))
+				guardRun.FinalGuardResult = finalGuardResult
+			}
+			if dr != nil {
+				dr.RecordEvent("response_projected_from_contract", "ok",
+					"reply-only literal contract satisfied deterministically",
+					"The model returned an empty or over-shaped answer for a reply-only literal contract. The runtime emitted the requested literal.",
+					map[string]any{"content": result},
+				)
+				p.storeTurnDiagnostics(ctx, dr)
+			}
+		}
+		if projected, ok := projectInspectionListingResultFromToolEvidence(result, p.buildGuardContext(session)); ok {
+			result = projected
+			guardRun.Content = projected
+			if activeGuards != nil {
+				finalGuardResult = activeGuards.ApplyFullWithContext(result, p.buildGuardContext(session))
+				guardRun.FinalGuardResult = finalGuardResult
+			}
+			if dr != nil {
+				dr.RecordEvent("response_projected_from_tool_evidence", "ok",
+					"inspection listing satisfied from tool evidence",
+					"The model omitted concrete observed entries after current-turn inspection. The runtime emitted representative entries from typed tool evidence instead of preserving meta-prose.",
+					map[string]any{"content": result},
+				)
+				p.storeTurnDiagnostics(ctx, dr)
+			}
+		}
+		if guardRetried && finalGuardResult.RetryRequested && guardExhaustionMustFailClosed(finalGuardResult.Violations) {
+			guardCtx := p.buildGuardContext(session)
+			if recovered, ok := recoveredOutcomeForGuardExhaustion(finalGuardResult, guardCtx); ok {
+				result = recovered
+				guardRun.Content = recovered
+				if dr != nil {
+					dr.RecordEvent("guard_exhaustion_recovered_outcome", "ok",
+						"inspection/reporting answer recovered after bounded guard retries",
+						"The model exhausted retries on the final reporting shape, but the runtime already had concrete inspection evidence and emitted a grounded recovery answer instead of surfacing an internal error.",
+						map[string]any{
+							"violations":       finalGuardResult.Violations,
+							"retry_reason":     finalGuardResult.RetryReason,
+							"inspection_roots": guardCtx.InspectionRoots,
+						},
+					)
+					p.storeTurnDiagnostics(ctx, dr)
+				}
+			} else if blocked, ok := blockedOutcomeForGuardExhaustion(finalGuardResult, guardCtx); ok {
+				result = blocked
+				guardRun.Content = blocked
+				guardExhaustedBlocked = true
+				if dr != nil {
+					dr.RecordEvent("guard_exhaustion_blocked_outcome", "error",
+						"artifact write blocked after bounded guard retries",
+						"The model repeatedly claimed artifact-writing success without typed artifact-write proof, so the pipeline returned a grounded blocked-action response instead of a false completion claim.",
+						map[string]any{
+							"violations":           finalGuardResult.Violations,
+							"retry_reason":         finalGuardResult.RetryReason,
+							"selected_write_tools": selectedArtifactWriteTools(guardCtx),
+						},
+					)
+					p.storeTurnDiagnostics(ctx, dr)
+				}
+			} else {
+				return nil, core.WrapError(core.ErrLLM, "inference failed",
+					fmt.Errorf("%w: after bounded retries, last reason: %s", core.ErrGuardExhausted, finalGuardResult.RetryReason))
+			}
+		}
 		if dr != nil && guardRetried {
 			dr.IncrementSummaryCounter("guard_retry_count", 1)
 			dr.RecordEvent("guard_retry_scheduled", "error",
 				"guard chain requested a retry",
 				"The first answer violated a guard, so the system tried again.",
 				map[string]any{
-					"violations":   guardRun.InitialGuardResult.Violations,
-					"retry_reason": guardRun.InitialGuardResult.RetryReason,
+					"violations":      guardRun.InitialGuardResult.Violations,
+					"retry_reason":    guardRun.InitialGuardResult.RetryReason,
+					"contract_events": guardContractEventDetails(guardRun.InitialGuardResult.ContractEvents, "scheduled"),
+				},
+			)
+			p.storeTurnDiagnostics(ctx, dr)
+		}
+		if dr != nil && !guardRetried && len(guardRun.InitialGuardResult.ContractEvents) > 0 {
+			dr.RecordEvent("guard_contract_evaluated", guardContractEventStatus(guardRun.InitialGuardResult.ContractEvents),
+				"guard contract violation recorded without retry",
+				"The response violated a guard contract; the finding was recorded as structured RCA evidence without scheduling a retry.",
+				map[string]any{
+					"violations":      guardRun.InitialGuardResult.Violations,
+					"contract_events": guardContractEventDetails(guardRun.InitialGuardResult.ContractEvents, "recorded"),
 				},
 			)
 			p.storeTurnDiagnostics(ctx, dr)
@@ -145,6 +247,7 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 					"suppression_reason": guardRun.RetrySuppressReason,
 					"successful_tools":   progress.SuccessfulToolResults,
 					"artifact_writes":    progress.SuccessfulArtifactWrites,
+					"contract_events":    guardContractEventDetails(guardRun.InitialGuardResult.ContractEvents, "suppressed"),
 				},
 			)
 			p.storeTurnDiagnostics(ctx, dr)
@@ -187,17 +290,37 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 			AnnotateGuardTrace(tr, guardResults, chainType, guardDur)
 		}
 	}
+	annotateSelectedToolSurfaceForRCA(tr, session)
 
 	// Lightweight verifier pass: if the answer ignores clear evidence gaps,
 	// contradictions, or multi-part coverage, request one revision before we
 	// persist the assistant message.
 	verifyCtx, verifyResult, verifySummary := p.verifyAssistantResult(session, result, tr)
 	verifyRetryDisposition := decideVerifierRetryAfterProgress(verifyResult, verifyCtx, executionProgressFromGuardContext(p.buildGuardContext(session)))
+	if !verifyResult.Passed && guardExhaustedBlocked {
+		verifyRetryDisposition = RetryDisposition{
+			Allow:  false,
+			Reason: "turn already reached a truthful artifact-proof blocker after bounded guard retries",
+		}
+	}
 	if !verifyResult.Passed && session.LastAssistantPhase() == "reflect" {
 		verifyRetryDisposition = RetryDisposition{
 			Allow:  false,
 			Reason: "turn already completed reflective finalization after successful execution; generic verifier retry would violate the R-TEOR-R boundary",
 		}
+	}
+	if !verifyResult.Passed && !verifyRetryDisposition.Allow && dr != nil {
+		dr.RecordEvent("verifier_contract_evaluated", "warning",
+			"verifier contract finding recorded without retry",
+			"The answer had verifier concerns, but the retry policy preserved the best available task-specific response and recorded the finding as RCA evidence.",
+			map[string]any{
+				"issues":             verifyResult.RetryMessage(),
+				"issue_codes":        verifySummary.IssueCodes,
+				"suppression_reason": verifyRetryDisposition.Reason,
+				"contract_events":    verifierContractEventDetails(verifyResult, verifyRetryDisposition),
+			},
+		)
+		p.storeTurnDiagnostics(ctx, dr)
 	}
 	if !verifyResult.Passed && verifyRetryDisposition.Allow {
 		retryPlan := buildVerifierRetryPlan(verifyResult, verifyCtx, session.SelectedToolDefs())
@@ -218,6 +341,7 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 					"proof_gap_claims":  verifySummary.ProofGapCount,
 					"reconciled_claims": verifySummary.ReconciledCount,
 					"correction_plan":   formatVerifierRetryCorrectionSummary(retryPlan),
+					"contract_events":   verifierContractEventDetails(verifyResult, verifyRetryDisposition),
 				},
 			)
 			p.storeTurnDiagnostics(ctx, dr)
@@ -351,8 +475,10 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 	}
 
 	// Build inference params for trace persistence (Rust parity).
+	actualModel := modelIdentityFromInferenceTrace(tr, cfg.ModelOverride)
 	params := &InferenceParams{
 		ModelRequested: cfg.ModelOverride,
+		ModelActual:    actualModel,
 		ReactTurns:     turns,
 	}
 	params.GuardRetried = guardRetried
@@ -376,9 +502,48 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 		MessageID:       msgID,
 		TurnID:          turnID,
 		Content:         result,
+		Model:           actualModel,
 		ReactTurns:      turns,
 		inferenceParams: params,
 	}, nil
+}
+
+func modelIdentityFromInferenceTrace(tr *TraceRecorder, fallback string) string {
+	for _, key := range []string{
+		TraceNSInference + ".routing.winner",
+		TraceNSInference + ".model",
+	} {
+		if v := traceStringMetadata(tr, key); v != "" {
+			return v
+		}
+	}
+	return strings.TrimSpace(fallback)
+}
+
+func traceStringMetadata(tr *TraceRecorder, key string) string {
+	if tr == nil {
+		return ""
+	}
+	v, _ := tr.MetadataValue(key).(string)
+	return strings.TrimSpace(v)
+}
+
+func annotateSelectedToolSurfaceForRCA(tr *TraceRecorder, session *Session) {
+	if tr == nil || session == nil {
+		return
+	}
+	selected := session.SelectedToolDefs()
+	names := make([]string, 0, len(selected))
+	for _, def := range selected {
+		name := strings.TrimSpace(def.Function.Name)
+		if name != "" {
+			names = append(names, name)
+		}
+	}
+	tr.Annotate(TraceNSInference+".routing.request_tool_count", len(selected))
+	tr.Annotate(TraceNSInference+".routing.selected_tool_count", len(selected))
+	tr.Annotate(TraceNSInference+".routing.selected_tools", names)
+	tr.Annotate(TraceNSInference+".routing.tool_count_source", "session.selected_tool_defs")
 }
 
 func concreteDiagnosticsRecorderFromContext(ctx context.Context) *TurnDiagnosticsRecorder {
@@ -593,6 +758,18 @@ func (p *Pipeline) FinalizeStream(ctx context.Context, outcome *Outcome, assembl
 		})
 	}
 
+	p.annotateModelShiftNotice(ctx, outcome, session.ID, turnID)
+	if outcome.ModelShiftFrom != "" {
+		p.dashNotify("model_shift", map[string]any{
+			"session_id": session.ID,
+			"turn_id":    turnID,
+			"from":       outcome.ModelShiftFrom,
+			"to":         outcome.ModelShiftTo,
+			"degraded":   outcome.ModelShiftDegraded,
+			"warning":    outcome.ModelShiftWarning,
+		})
+	}
+
 	log.Debug().Str("session", session.ID).Int("content_len", len(assembledContent)).Msg("stream post-turn finalized")
 }
 
@@ -652,8 +829,8 @@ func (p *Pipeline) BuildAndPrepareInference(ctx context.Context, cfg Config, ses
 }
 
 // PrepareForInference performs post-retrieval preparation before inference:
-// injects retrieval context as system notes, persists a context snapshot,
-// and optionally compresses the prompt to fit the context budget.
+// injects retrieval context as system notes and leaves final prompt compaction
+// to request assembly.
 // Matches Rust's prepare_for_inference().
 func (p *Pipeline) PrepareForInference(ctx context.Context, session *Session, memoryBlock string, budgetTier int, policy TurnEnvelopePolicy) {
 	if session != nil && policy.Weight == TurnWeightLight && session.TaskIntent() == "conversational" {
@@ -677,29 +854,7 @@ func (p *Pipeline) PrepareForInference(ctx context.Context, session *Session, me
 		}
 	}
 
-	// 2. Context compaction: trim to fit budget tier.
-	if msgs := session.Messages(); len(msgs) > 0 {
-		// Resolve budget from config tier — no more hardcoded values.
-		budget := policy.ContextBudget
-		if budget <= 0 {
-			budget = defaultTokenBudget
-			cfg := Config{BudgetTier: budgetTier}
-			if resolved := cfg.ResolveBudget(); resolved > 0 {
-				budget = resolved
-			}
-		}
-		compacted := CompactContext(msgs, budget)
-		if len(compacted) < len(msgs) {
-			session.SetMessages(compacted)
-			log.Trace().
-				Int("before", len(msgs)).
-				Int("after", len(compacted)).
-				Int("budget_tier", budgetTier).
-				Msg("pre-inference context compacted")
-		}
-	}
-
-	// 3. Context snapshot for checkpoint persistence (handled by post-turn).
+	// 2. Context snapshot for checkpoint persistence (handled by post-turn).
 	// The snapshot is persisted asynchronously in PostTurnIngest → maybeCheckpoint.
 }
 
@@ -800,7 +955,15 @@ func (p *Pipeline) loadSession(ctx context.Context, input Input) (*Session, erro
 	}
 
 	rows, err := p.store.QueryContext(ctx,
-		`SELECT role, content FROM session_messages WHERE session_id = ? ORDER BY created_at ASC LIMIT 50`,
+		`SELECT role, content, COALESCE(topic_tag, '')
+		   FROM (
+		     SELECT rowid, role, content, created_at, topic_tag
+		       FROM session_messages
+		      WHERE session_id = ?
+		      ORDER BY datetime(created_at) DESC, rowid DESC
+		      LIMIT 50
+		   )
+		  ORDER BY datetime(created_at) ASC, rowid ASC`,
 		input.SessionID,
 	)
 	if err != nil {
@@ -810,20 +973,98 @@ func (p *Pipeline) loadSession(ctx context.Context, input Input) (*Session, erro
 	defer func() { _ = rows.Close() }()
 
 	for rows.Next() {
-		var role, content string
-		if err := rows.Scan(&role, &content); err != nil {
+		var role, content, topicTag string
+		if err := rows.Scan(&role, &content, &topicTag); err != nil {
 			continue
 		}
 		switch role {
 		case "user":
-			sess.AddUserMessage(content)
+			sess.AddUserMessageWithTopic(content, topicTag)
 		case "assistant":
-			sess.AddAssistantMessage(content, nil)
+			sess.AddAssistantMessageWithTopic(content, nil, topicTag)
 		case "system":
 			sess.AddSystemMessage(content)
 		}
 	}
+	p.restoreRecentInspectionRoot(ctx, sess)
 	return sess, nil
+}
+
+func (p *Pipeline) restoreRecentInspectionRoot(ctx context.Context, sess *Session) {
+	if p == nil || p.store == nil || sess == nil || strings.TrimSpace(sess.ID) == "" {
+		return
+	}
+	rows, err := p.store.QueryContext(ctx,
+		`SELECT tc.tool_name, tc.input
+		   FROM tool_calls tc
+		   JOIN turns t ON t.id = tc.turn_id
+		  WHERE t.session_id = ?
+		    AND tc.status = 'success'
+		    AND tc.tool_name IN ('glob_files', 'list_directory', 'search_files', 'read_file', 'inventory_projects')
+		  ORDER BY datetime(tc.created_at) DESC, tc.rowid DESC
+		  LIMIT 20`,
+		sess.ID,
+	)
+	if err != nil {
+		return
+	}
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		var toolName, rawInput string
+		if err := rows.Scan(&toolName, &rawInput); err != nil {
+			continue
+		}
+		root := inspectionRootFromToolInput(toolName, rawInput, sess.AllowedPaths)
+		if root == "" {
+			continue
+		}
+		sess.SetInspectionTargetRoots([]string{root})
+		sess.SetInspectionTargetSummary(fmt.Sprintf("This turn continues the prior filesystem inspection root: %s. Inspect this target directly with list_directory, glob_files, or read_file before answering. Do not claim inability unless a tool call against this target fails.", root))
+		return
+	}
+}
+
+func inspectionRootFromToolInput(toolName, rawInput string, allowedPaths []string) string {
+	if strings.TrimSpace(rawInput) == "" {
+		return ""
+	}
+	var fields map[string]any
+	if err := json.Unmarshal([]byte(rawInput), &fields); err != nil {
+		return ""
+	}
+	for _, key := range []string{"path", "root", "directory", "dir"} {
+		value, ok := fields[key].(string)
+		if !ok {
+			continue
+		}
+		root := cleanDurableInspectionRoot(toolName, value, allowedPaths)
+		if root != "" {
+			return root
+		}
+	}
+	return ""
+}
+
+func cleanDurableInspectionRoot(toolName, value string, allowedPaths []string) string {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" || trimmed == "." || !filepath.IsAbs(trimmed) {
+		return ""
+	}
+	cleaned := filepath.Clean(trimmed)
+	if toolName == "read_file" {
+		cleaned = filepath.Dir(cleaned)
+	}
+	for _, allowed := range allowedPaths {
+		allowed = filepath.Clean(strings.TrimSpace(allowed))
+		if allowed == "" {
+			continue
+		}
+		if cleaned == allowed || strings.HasPrefix(cleaned, allowed+string(filepath.Separator)) {
+			return cleaned
+		}
+	}
+	return ""
 }
 
 func (p *Pipeline) loadSessionByID(ctx context.Context, sessionID string, input Input) (*Session, error) {
@@ -858,6 +1099,7 @@ func (p *Pipeline) createSessionWithID(ctx context.Context, input Input, id, sco
 
 func (p *Pipeline) applyRuntimeSessionContext(sess *Session, input Input) {
 	sess.Channel = input.Platform
+	sess.ReplyRecipient = input.ChatID
 	sess.Workspace = p.workspace
 	sess.AllowedPaths = append([]string(nil), p.allowedPaths...)
 }
@@ -947,4 +1189,21 @@ func synthesizePipelineResultFromToolObservations(session *Session) string {
 		sb.WriteString(result)
 	}
 	return sb.String()
+}
+
+func projectCountOnlyResultFromToolEvidence(content string, ctx *GuardContext) (string, bool) {
+	if ctx == nil || !countOnlyContractRe.MatchString(ctx.UserPrompt) || isFutureScopedOutputContract(ctx.UserPrompt) {
+		return content, false
+	}
+	if bareDigitsRe.MatchString(strings.TrimSpace(content)) {
+		return content, false
+	}
+	for i := len(ctx.ToolResults) - 1; i >= 0; i-- {
+		tr := ctx.ToolResults[i]
+		if toolResultSignalsFailure(tr) || tr.Inspection == nil {
+			continue
+		}
+		return strconv.Itoa(tr.Inspection.Count), true
+	}
+	return content, false
 }

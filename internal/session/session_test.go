@@ -77,6 +77,34 @@ func TestPendingToolCalls_ReturnsDefensiveCopy(t *testing.T) {
 	}
 }
 
+func TestAddAssistantMessageWithReasoning_PreservesProviderSideChannel(t *testing.T) {
+	s := New("sess-reasoning", "agent-1", "Duncan")
+	toolCalls := []llm.ToolCall{{
+		ID:   "call_1",
+		Type: "function",
+		Function: llm.ToolCallFunc{
+			Name:      "search",
+			Arguments: `{"query":"metacritic"}`,
+		},
+	}}
+
+	s.AddAssistantMessageWithReasoning("", "reasoning needed for provider continuation", toolCalls, "think")
+
+	msgs := s.Messages()
+	if len(msgs) != 1 {
+		t.Fatalf("messages = %d, want 1", len(msgs))
+	}
+	if msgs[0].ReasoningContent != "reasoning needed for provider continuation" {
+		t.Fatalf("reasoning content = %q", msgs[0].ReasoningContent)
+	}
+	if msgs[0].Content != "" {
+		t.Fatalf("content = %q, want empty", msgs[0].Content)
+	}
+	if len(msgs[0].ToolCalls) != 1 {
+		t.Fatalf("tool calls = %d, want 1", len(msgs[0].ToolCalls))
+	}
+}
+
 func TestAddToolResultWithMetadata_PreservesTypedToolMetadata(t *testing.T) {
 	s := New("sess-3", "agent-1", "Duncan")
 	meta := json.RawMessage(`{"proof_type":"artifact_write","artifact_kind":"workspace_file","path":"tmp/out.txt"}`)
@@ -103,6 +131,81 @@ func TestAddAssistantMessageWithPhase_TracksLatestAssistantProvenance(t *testing
 	s.AddAssistantMessageWithPhase("refined answer", nil, "reflect")
 	if got := s.LastAssistantPhase(); got != "reflect" {
 		t.Fatalf("LastAssistantPhase after reflect = %q, want reflect", got)
+	}
+}
+
+func TestPendingActionArtifact_DerivedFromAssistantProceedPrompt(t *testing.T) {
+	s := New("sess-pending", "agent-1", "Duncan")
+	s.AddAssistantMessage("I need to proceed by examining the retrieved HTML content and extracting the relevant game scores. Please confirm if you would like me to proceed with this method.", nil)
+
+	artifact := s.PendingActionArtifact()
+	if artifact == nil {
+		t.Fatal("expected pending action artifact")
+	}
+	rendered := artifact.Render()
+	for _, want := range []string{
+		"PENDING ACTION",
+		"PROPOSED ACTION",
+		"retrieved HTML content",
+		"CONFIRMATION PROMPT",
+		"Please confirm",
+	} {
+		if !strings.Contains(rendered, want) {
+			t.Fatalf("pending action artifact missing %q: %q", want, rendered)
+		}
+	}
+}
+
+func TestPendingActionArtifact_DerivedFromStructuredNextStepsWithoutConfirmationCue(t *testing.T) {
+	s := New("sess-structured-pending", "agent-1", "Duncan")
+	s.AddAssistantMessage(`The project contains architecture documents in docs/ and the repository root.
+
+Next Steps:
+1. Review ARCHITECTURE.md and architecture_rules.md.
+2. Compare those rules against cmd/, internal/, and docs/.
+3. Summarize architecture/documentation alignment.`, nil)
+
+	artifact := s.PendingActionArtifact()
+	if artifact == nil {
+		t.Fatal("expected pending action artifact from structured next steps")
+	}
+	if artifact.Evidence != "structured_next_steps" {
+		t.Fatalf("Evidence = %q, want structured_next_steps", artifact.Evidence)
+	}
+	for _, want := range []string{
+		"Review ARCHITECTURE.md",
+		"Compare those rules",
+		"Summarize architecture",
+	} {
+		if !strings.Contains(artifact.ProposedAction, want) {
+			t.Fatalf("ProposedAction missing %q: %q", want, artifact.ProposedAction)
+		}
+	}
+}
+
+func TestPendingActionArtifact_NotCreatedForOrdinarySuggestion(t *testing.T) {
+	s := New("sess-no-pending", "agent-1", "Duncan")
+	s.AddAssistantMessage("You could inspect the HTML next if useful.", nil)
+
+	if artifact := s.PendingActionArtifact(); artifact != nil {
+		t.Fatalf("ordinary suggestion should not create pending action: %#v", artifact)
+	}
+}
+
+func TestSession_RequiredActionEvidenceDefensiveCopy(t *testing.T) {
+	s := New("sess-required-evidence", "agent-1", "Duncan")
+	source := []string{"artifact_write", "artifact_write", " "}
+	s.SetRequiredActionEvidence(source)
+	source[0] = "mutated"
+
+	got := s.RequiredActionEvidence()
+	if len(got) != 1 || got[0] != "artifact_write" {
+		t.Fatalf("required evidence = %#v, want artifact_write", got)
+	}
+	got[0] = "mutated"
+	again := s.RequiredActionEvidence()
+	if len(again) != 1 || again[0] != "artifact_write" {
+		t.Fatalf("required evidence was not defensively copied: %#v", again)
 	}
 }
 

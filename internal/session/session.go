@@ -5,6 +5,7 @@ package session
 
 import (
 	"encoding/json"
+	"strings"
 
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
@@ -12,24 +13,27 @@ import (
 
 // Session holds the state of an ongoing conversation.
 type Session struct {
-	ID            string
-	AgentID       string
-	AgentName     string
-	Authority     core.AuthorityLevel
-	SecurityClaim *core.SecurityClaim // Full claim for audit — set by pipeline stage 8.
-	Workspace     string
-	AllowedPaths  []string
-	Channel       string
-	ScopeKey      string // "platform:chatid" — used for cross-channel consent
+	ID             string
+	AgentID        string
+	AgentName      string
+	Authority      core.AuthorityLevel
+	SecurityClaim  *core.SecurityClaim // Full claim for audit — set by pipeline stage 8.
+	Workspace      string
+	AllowedPaths   []string
+	Channel        string
+	ReplyRecipient string
+	ScopeKey       string // "platform:chatid" — used for cross-channel consent
 
 	messages          []llm.Message
 	pendingCalls      []llm.ToolCall
 	memoryContext     string // Pre-retrieved memory block for cognitive scaffold (ARCHITECTURE.md §4).
 	memoryIndex       string // Pre-built memory index block for recall/search tool guidance.
+	turnExecutionNote string // Transient current-turn scaffold; not persisted or mined as transcript.
 	taskIntent        string
 	taskComplexity    string
 	taskPlannedAction string
 	taskSubgoals      []string
+	requiredEvidence  []string
 
 	// Perception artifact (Milestone 2): unified decision record produced
 	// after task synthesis. Later stages read these fields instead of
@@ -44,7 +48,9 @@ type Session struct {
 	turnPolicyReason  string
 	sourceArtifacts   []string
 	inspectionTarget  string
+	inspectionRoots   []string
 	destinationTarget string
+	destinationRoot   string
 
 	// v1.0.6 typed evidence artifact (see verification_evidence.go).
 	// Populated by the pipeline after retrieval; consumed by the
@@ -72,6 +78,7 @@ type Session struct {
 	selectedToolDefs   []llm.ToolDef
 	lastAssistantPhase string
 	continuation       *ContinuationArtifact
+	pendingAction      *PendingActionArtifact
 
 	// v1.0.6 hippocampus table summary for the current turn.
 	// Populated by the pipeline's hippocampus stage (see
@@ -121,6 +128,19 @@ func (s *Session) ConsumeContinuationArtifact() *ContinuationArtifact {
 	return artifact
 }
 
+// PendingActionArtifact returns typed assistant-proposed continuation state
+// for short operator confirmations such as "please do" or "continue".
+func (s *Session) PendingActionArtifact() *PendingActionArtifact {
+	if s.pendingAction != nil {
+		artifact := *s.pendingAction
+		return &artifact
+	}
+	if artifact := DetectPendingActionArtifact(s.LastAssistantContent()); artifact != nil {
+		return artifact
+	}
+	return nil
+}
+
 // SetMessages replaces the full message history.
 // The caller owns the replacement slice and should treat it as immutable after
 // handing it to the session.
@@ -130,7 +150,12 @@ func (s *Session) SetMessages(messages []llm.Message) {
 
 // AddUserMessage appends a user message.
 func (s *Session) AddUserMessage(content string) {
-	s.messages = append(s.messages, llm.Message{Role: "user", Content: content})
+	s.AddUserMessageWithTopic(content, "")
+}
+
+// AddUserMessageWithTopic appends a user message with its persisted topic tag.
+func (s *Session) AddUserMessageWithTopic(content, topicTag string) {
+	s.messages = append(s.messages, llm.Message{Role: "user", Content: content, TopicTag: topicTag})
 }
 
 // AddSystemMessage appends a system message.
@@ -161,6 +186,17 @@ func (s *Session) SetMemoryIndex(block string) { s.memoryIndex = block }
 // MemoryIndex returns the pre-built memory index block, if any.
 func (s *Session) MemoryIndex() string { return s.memoryIndex }
 
+// SetTurnExecutionNote stores execution-only current-turn context. This is
+// for framework-derived scaffolding such as short-followup expansion: it may
+// reach the model as a system note, but it must not become durable transcript
+// text, UI chat history, or memory-mining input.
+func (s *Session) SetTurnExecutionNote(note string) {
+	s.turnExecutionNote = note
+}
+
+// TurnExecutionNote returns execution-only current-turn context, if present.
+func (s *Session) TurnExecutionNote() string { return s.turnExecutionNote }
+
 // SetTaskVerificationHints stores pipeline-computed task state so later stages
 // can verify responses against structured intent/subgoals instead of re-deriving
 // everything from raw prompt text.
@@ -182,6 +218,31 @@ func (s *Session) TaskPlannedAction() string { return s.taskPlannedAction }
 
 // TaskSubgoals returns verifier-oriented subgoals computed by the pipeline.
 func (s *Session) TaskSubgoals() []string { return append([]string(nil), s.taskSubgoals...) }
+
+// SetRequiredActionEvidence stores pipeline-owned proof obligations for the
+// current turn. Values are semantic operation class names such as
+// "artifact_write"; downstream loops must not finalize claimed completion
+// until matching proof exists or a concrete blocker is observed.
+func (s *Session) SetRequiredActionEvidence(evidence []string) {
+	seen := make(map[string]struct{}, len(evidence))
+	s.requiredEvidence = s.requiredEvidence[:0]
+	for _, item := range evidence {
+		trimmed := strings.TrimSpace(item)
+		if trimmed == "" {
+			continue
+		}
+		if _, ok := seen[trimmed]; ok {
+			continue
+		}
+		seen[trimmed] = struct{}{}
+		s.requiredEvidence = append(s.requiredEvidence, trimmed)
+	}
+}
+
+// RequiredActionEvidence returns the current turn's proof obligations.
+func (s *Session) RequiredActionEvidence() []string {
+	return append([]string(nil), s.requiredEvidence...)
+}
 
 // SetPerception stores the pipeline-computed perception artifact so later
 // stages can consume risk, source-of-truth, required tiers, and freshness
@@ -252,6 +313,18 @@ func (s *Session) SetInspectionTargetSummary(summary string) { s.inspectionTarge
 // the current turn, if any.
 func (s *Session) InspectionTargetSummary() string { return s.inspectionTarget }
 
+// SetInspectionTargetRoots records resolved filesystem roots for the current
+// inspection turn. These are execution anchors, not transcript content.
+func (s *Session) SetInspectionTargetRoots(paths []string) {
+	s.inspectionRoots = append([]string(nil), paths...)
+}
+
+// InspectionTargetRoots returns resolved filesystem roots for the current
+// inspection turn. Callers must treat the result as immutable.
+func (s *Session) InspectionTargetRoots() []string {
+	return append([]string(nil), s.inspectionRoots...)
+}
+
 // SetDestinationTargetSummary records the authoritative destination hint for
 // the current turn's filesystem authoring, if any.
 func (s *Session) SetDestinationTargetSummary(summary string) { s.destinationTarget = summary }
@@ -259,6 +332,15 @@ func (s *Session) SetDestinationTargetSummary(summary string) { s.destinationTar
 // DestinationTargetSummary returns the authoritative destination hint for the
 // current turn's filesystem authoring, if any.
 func (s *Session) DestinationTargetSummary() string { return s.destinationTarget }
+
+// SetDestinationTargetRoot records the resolved writable root for the current
+// turn's filesystem authoring, if any. This is execution state, not transcript
+// prose.
+func (s *Session) SetDestinationTargetRoot(root string) { s.destinationRoot = root }
+
+// DestinationTargetRoot returns the resolved writable root for the current
+// turn's filesystem authoring, if any.
+func (s *Session) DestinationTargetRoot() string { return s.destinationRoot }
 
 // SetSelectedToolDefs records the tool set the pipeline selected for this
 // turn (after query-time semantic ranking + token-budget enforcement).
@@ -288,16 +370,34 @@ func (s *Session) AddAssistantMessage(content string, toolCalls []llm.ToolCall) 
 	s.AddAssistantMessageWithPhase(content, toolCalls, "")
 }
 
+// AddAssistantMessageWithReasoning appends an assistant message with
+// provider-facing reasoning side-channel state. The reasoning content is used
+// only for providers that require same-turn thinking-mode tool-call continuity;
+// it is not user-facing answer prose.
+func (s *Session) AddAssistantMessageWithReasoning(content, reasoningContent string, toolCalls []llm.ToolCall, phase string) {
+	s.addAssistantMessage(content, reasoningContent, toolCalls, phase, "")
+}
+
+// AddAssistantMessageWithTopic appends an assistant message with a persisted topic tag.
+func (s *Session) AddAssistantMessageWithTopic(content string, toolCalls []llm.ToolCall, topicTag string) {
+	s.addAssistantMessage(content, "", toolCalls, "", topicTag)
+}
+
 // AddAssistantMessageWithPhase appends an assistant message and records which
 // execution phase produced it when the caller knows that provenance.
 func (s *Session) AddAssistantMessageWithPhase(content string, toolCalls []llm.ToolCall, phase string) {
+	s.addAssistantMessage(content, "", toolCalls, phase, "")
+}
+
+func (s *Session) addAssistantMessage(content, reasoningContent string, toolCalls []llm.ToolCall, phase, topicTag string) {
 	historyToolCalls := append([]llm.ToolCall(nil), toolCalls...)
 	pendingToolCalls := append([]llm.ToolCall(nil), toolCalls...)
 	s.messages = append(s.messages, llm.Message{
-		Role: "assistant", Content: content, ToolCalls: historyToolCalls,
+		Role: "assistant", Content: content, ReasoningContent: reasoningContent, ToolCalls: historyToolCalls, TopicTag: topicTag,
 	})
 	s.pendingCalls = pendingToolCalls
 	s.lastAssistantPhase = phase
+	s.pendingAction = DetectPendingActionArtifact(content)
 }
 
 // AddToolResult appends a tool result message.

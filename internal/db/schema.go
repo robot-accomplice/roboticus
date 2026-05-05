@@ -17,6 +17,7 @@ package db
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/rs/zerolog/log"
 
@@ -954,6 +955,10 @@ type optionalNullableColumn struct {
 // ensureOptionalColumns checks for columns that may be missing from older installs
 // and adds them if needed. Uses PRAGMA table_info to detect column existence.
 func (s *Store) ensureOptionalColumns() error {
+	if err := s.ensureExerciseResultsTable(); err != nil {
+		return err
+	}
+
 	// Columns with NOT NULL DEFAULT constraints.
 	columns := []optionalColumn{
 		{Table: "episodic_memory", Column: "memory_state", ColType: "TEXT", Default: "'active'"},
@@ -966,6 +971,8 @@ func (s *Store) ensureOptionalColumns() error {
 		{Table: "cron_jobs", Column: "retry_count", ColType: "INTEGER", Default: "0"},
 		{Table: "cron_jobs", Column: "max_retries", ColType: "INTEGER", Default: "3"},
 		{Table: "cron_jobs", Column: "retry_delay_ms", ColType: "INTEGER", Default: "60000"},
+		{Table: "task_events", Column: "payload_json", ColType: "TEXT", Default: "'{}'"},
+		{Table: "turn_diagnostics", Column: "replay_suppression_count", ColType: "INTEGER", Default: "0"},
 		// treasury_state was introduced before the current full shape was stabilized.
 		// Older installs can carry a partial table forward while schema_version still
 		// reports current enough to skip the original CREATE TABLE migration.
@@ -1021,6 +1028,7 @@ func (s *Store) ensureOptionalColumns() error {
 		{Table: "exercise_results", Column: "model_state_start_json", ColType: "TEXT"},
 		{Table: "exercise_results", Column: "model_state_end_json", ColType: "TEXT"},
 		{Table: "turn_diagnostics", Column: "resource_snapshot_json", ColType: "TEXT"},
+		{Table: "cron_jobs", Column: "delivery_recipient", ColType: "TEXT"},
 	}
 
 	for _, col := range nullableColumns {
@@ -1039,6 +1047,90 @@ func (s *Store) ensureOptionalColumns() error {
 		log.Info().Str("table", col.Table).Str("column", col.Column).Msg("added optional column")
 	}
 
+	if err := s.ensureTaskEventsEventTypeConstraintRemoved(); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (s *Store) ensureExerciseResultsTable() error {
+	_, err := s.db.Exec(`
+CREATE TABLE IF NOT EXISTS exercise_results (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    model TEXT NOT NULL,
+    intent_class TEXT NOT NULL,
+    complexity TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    content TEXT,
+    quality REAL NOT NULL DEFAULT 0.0,
+    latency_ms INTEGER NOT NULL DEFAULT 0,
+    passed INTEGER NOT NULL DEFAULT 0,
+    error_msg TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_exercise_results_model ON exercise_results(model);
+CREATE INDEX IF NOT EXISTS idx_exercise_results_run ON exercise_results(run_id);
+`)
+	if err != nil {
+		return core.WrapError(core.ErrDatabase, "failed to ensure exercise_results table", err)
+	}
+	return nil
+}
+
+func (s *Store) ensureTaskEventsEventTypeConstraintRemoved() error {
+	var ddl string
+	err := s.db.QueryRow(`SELECT COALESCE(sql, '') FROM sqlite_master WHERE type = 'table' AND name = 'task_events'`).Scan(&ddl)
+	if err != nil {
+		return err
+	}
+	normalized := strings.ToLower(ddl)
+	if !strings.Contains(normalized, "event_type") || !strings.Contains(normalized, " in ") {
+		return nil
+	}
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	stmts := []string{
+		`ALTER TABLE task_events RENAME TO task_events_legacy_repair`,
+		`DROP INDEX IF EXISTS idx_task_events_task_id`,
+		`DROP INDEX IF EXISTS idx_task_events_parent`,
+		`DROP INDEX IF EXISTS idx_task_events_assigned_to`,
+		`DROP INDEX IF EXISTS idx_task_events_created`,
+		`DROP INDEX IF EXISTS idx_task_events_type`,
+		`CREATE TABLE task_events (
+			id TEXT PRIMARY KEY,
+			task_id TEXT NOT NULL,
+			parent_task_id TEXT,
+			assigned_to TEXT,
+			event_type TEXT NOT NULL,
+			payload_json TEXT NOT NULL DEFAULT '{}',
+			created_at TEXT NOT NULL DEFAULT (datetime('now'))
+		)`,
+		`INSERT INTO task_events (id, task_id, parent_task_id, assigned_to, event_type, payload_json, created_at)
+		 SELECT id, task_id, parent_task_id, assigned_to, event_type, COALESCE(payload_json, '{}'), created_at
+		   FROM task_events_legacy_repair`,
+		`DROP TABLE task_events_legacy_repair`,
+		`CREATE INDEX IF NOT EXISTS idx_task_events_task_id ON task_events(task_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_task_events_parent ON task_events(parent_task_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_task_events_assigned_to ON task_events(assigned_to)`,
+		`CREATE INDEX IF NOT EXISTS idx_task_events_created ON task_events(created_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_task_events_type ON task_events(event_type)`,
+	}
+	for _, stmt := range stmts {
+		if _, err := tx.Exec(stmt); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	log.Info().Str("table", "task_events").Msg("removed legacy event_type constraint")
 	return nil
 }
 

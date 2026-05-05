@@ -71,6 +71,11 @@ type RoleEligibility struct {
 	Reason       string `json:"reason,omitempty"`
 }
 
+type providerModel struct {
+	provider string
+	model    string
+}
+
 // NewService creates the LLM orchestrator.
 func NewService(cfg ServiceConfig, store *db.Store) (*Service, error) {
 	clients := make(map[string]*Client)
@@ -324,10 +329,6 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 	// a slash are handled gracefully: if the name matches a known provider,
 	// it's used as the provider with the current model; otherwise it's
 	// treated as a bare model name and tried on all registered providers.
-	type providerModel struct {
-		provider string
-		model    string
-	}
 	var chain []providerModel
 	var primaryModel string
 
@@ -350,8 +351,10 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 		} else {
 			// No configured primary — last-resort fanout across providers.
 			primaryModel = req.Model
-			for name := range s.providers {
-				chain = append(chain, providerModel{name, primaryModel})
+			if !req.NoEscalate {
+				for name := range s.providers {
+					chain = append(chain, providerModel{name, primaryModel})
+				}
 			}
 		}
 	}
@@ -386,6 +389,16 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 			}
 		}
 	}
+	chain = s.filterInteractiveFallbackChain(req, chain)
+
+	// NoEscalate is used by benchmarks and other direct-measurement paths.
+	// It must never fan out across providers or silently test fallback behavior.
+	if req.NoEscalate {
+		if len(chain) == 0 {
+			return nil, core.NewError(core.ErrLLM, fmt.Sprintf("no provider route available for explicit model %q", req.Model))
+		}
+		chain = chain[:1]
+	}
 
 	// If chain is still empty, try all providers with the original model name.
 	if len(chain) == 0 {
@@ -416,40 +429,60 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 		}
 
 		cb := s.breakers.Get(pm.provider)
-		if !cb.Allow() {
+		trackBreaker := !req.NoEscalate
+		if trackBreaker && !cb.Allow() {
+			if cb.IsCreditTripped() {
+				lastErr = core.NewError(core.ErrCreditExhausted, fmt.Sprintf("provider %s circuit breaker open due to credit exhaustion", pm.provider))
+			} else if cb.IsForcedOpen() {
+				lastErr = core.NewError(core.ErrLLM, fmt.Sprintf("provider %s circuit breaker force-opened", pm.provider))
+			} else {
+				lastErr = core.NewError(core.ErrLLM, fmt.Sprintf("provider %s circuit breaker open", pm.provider))
+			}
 			log.Warn().Str("provider", pm.provider).Msg("circuit breaker open, trying next")
-			continue
-		}
-
-		// Skip models known to not support tools when tools are present.
-		// Avoids wasting fallback slots and latency on guaranteed 400s.
-		if len(req.Tools) > 0 && !modelSupportsTools(pm.model, s.toolAllowlist, s.toolBlocklist) {
-			log.Trace().Str("model", pm.model).Str("provider", pm.provider).Msg("skipping model: does not support tools")
 			continue
 		}
 
 		// Set the model for this provider.
 		inferReq := *req
 		inferReq.Model = pm.model
+		// Live routing may skip tool-incompatible models and try another
+		// candidate. Direct measurement may not: strip the structured tool
+		// envelope and still call the requested model so benchmark rows measure
+		// the target instead of reporting a pre-call eligibility failure.
+		if len(inferReq.Tools) > 0 && !modelSupportsTools(pm.model, s.toolAllowlist, s.toolBlocklist) {
+			if req.NoEscalate {
+				log.Trace().Str("model", pm.model).Str("provider", pm.provider).Int("tools", len(inferReq.Tools)).Msg("stripping tools for no-escalate tool-incompatible model")
+				inferReq.Tools = nil
+			} else {
+				log.Trace().Str("model", pm.model).Str("provider", pm.provider).Msg("skipping model: does not support tools")
+				continue
+			}
+		}
 		if inferReq.ModelCallTimeout <= 0 {
 			inferReq.ModelCallTimeout = core.ModelCallTimeoutFromCtx(ctx)
 		}
 		prepared, err := client.prepareRequest(&inferReq, false)
 		if err != nil {
 			lastErr = err
-			log.Warn().Err(err).Str("provider", pm.provider).Str("model", pm.model).Msg("provider request preparation failed, trying next")
+			if req.NoEscalate {
+				log.Warn().Err(err).Str("provider", pm.provider).Str("model", pm.model).Msg("measured provider request preparation failed")
+			} else {
+				log.Warn().Err(err).Str("provider", pm.provider).Str("model", pm.model).Msg("provider request preparation failed, trying next")
+			}
 			if obs := inferenceObserverFromContext(ctx); obs != nil {
 				reasonCode, pressure := classifyInferenceError(err)
-				obs.RecordEvent("fallback_triggered", "error",
-					"fallback triggered before provider call",
-					"The system could not safely serialize the provider request, so it switched to another model.",
-					map[string]any{
-						"provider":    pm.provider,
-						"model":       pm.model,
-						"reason_code": reasonCode,
-					},
-				)
-				obs.IncrementSummaryCounter("fallback_count", 1)
+				if !req.NoEscalate {
+					obs.RecordEvent("fallback_triggered", "error",
+						"fallback triggered before provider call",
+						"The system could not safely serialize the provider request, so it switched to another model.",
+						map[string]any{
+							"provider":    pm.provider,
+							"model":       pm.model,
+							"reason_code": reasonCode,
+						},
+					)
+					obs.IncrementSummaryCounter("fallback_count", 1)
+				}
 				obs.SetSummaryField("resource_pressure", pressure)
 			}
 			continue
@@ -495,6 +528,19 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 
 		start := time.Now()
 		resp, rawResponse, err := client.completePrepared(ctx, prepared, inferReq.ModelCallTimeout)
+		if err != nil && req.NoEscalate && len(inferReq.Tools) > 0 && requestRejectedUnsupportedTools(err, rawResponse) {
+			log.Info().Str("provider", pm.provider).Str("model", pm.model).Int("tools", len(inferReq.Tools)).Msg("provider rejected structured tools during direct measurement; retrying same target without tools")
+			retryReq := inferReq
+			retryReq.Tools = nil
+			retryPrepared, prepErr := client.prepareRequest(&retryReq, false)
+			if prepErr != nil {
+				err = prepErr
+				rawResponse = nil
+			} else {
+				resp, rawResponse, err = client.completePrepared(ctx, retryPrepared, retryReq.ModelCallTimeout)
+				inferReq = retryReq
+			}
+		}
 		latencyMs := time.Since(start).Milliseconds()
 		if err != nil {
 			attemptEndResources := hostresources.Sample(ctx)
@@ -503,17 +549,23 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 			// the account genuinely can't pay.
 			// Auth errors (401) use normal failure recording — API keys can
 			// be added or rotated, so these should auto-recover via cooldown.
-			if errors.Is(err, core.ErrCreditExhausted) {
-				cb.RecordCreditError()
-				log.Error().Str("provider", pm.provider).Msg("provider credit exhausted — circuit breaker tripped permanently")
-			} else if errors.Is(err, core.ErrUnauthorized) {
-				cb.RecordFailure()
-				log.Warn().Str("provider", pm.provider).Msg("provider unauthorized — breaker recording failure (will auto-recover after cooldown)")
-			} else {
-				cb.RecordFailure()
+			if trackBreaker {
+				if errors.Is(err, core.ErrCreditExhausted) {
+					cb.RecordCreditError()
+					log.Error().Str("provider", pm.provider).Msg("provider credit exhausted — circuit breaker tripped permanently")
+				} else if errors.Is(err, core.ErrUnauthorized) {
+					cb.RecordFailure()
+					log.Warn().Str("provider", pm.provider).Msg("provider unauthorized — breaker recording failure (will auto-recover after cooldown)")
+				} else {
+					cb.RecordFailure()
+				}
 			}
 			lastErr = err
-			log.Warn().Err(err).Str("provider", pm.provider).Str("model", pm.model).Msg("provider failed, trying next")
+			if req.NoEscalate {
+				log.Warn().Err(err).Str("provider", pm.provider).Str("model", pm.model).Msg("measured provider failed")
+			} else {
+				log.Warn().Err(err).Str("provider", pm.provider).Str("model", pm.model).Msg("provider failed, trying next")
+			}
 			if obs != nil {
 				reasonCode, pressure := classifyInferenceError(err)
 				responseJSON, responseTruncated := traceEnvelopeValue(rawResponse)
@@ -528,30 +580,39 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 					details["provider_response_json"] = responseJSON
 					details["provider_response_truncated"] = responseTruncated
 				}
+				eventDescription := "One model attempt failed, so the system will try another option."
+				if req.NoEscalate {
+					eventDescription = "The directly measured model failed; fallback is disabled for this request."
+				} else {
+					obs.IncrementSummaryCounter("fallback_count", 1)
+				}
 				obs.RecordTimedEvent("model_attempt_finished", "error",
 					"inference attempt failed",
-					"One model attempt failed, so the system will try another option.",
+					eventDescription,
 					start, parentEventID, details,
 				)
-				obs.IncrementSummaryCounter("fallback_count", 1)
 				obs.SetSummaryField("resource_pressure", pressure)
 				obs.SetSummaryField("resource_snapshot", attemptEndResources)
 				obs.SetSummaryField("primary_diagnosis", inferPrimaryDiagnosis(reasonCode))
 				obs.SetSummaryField("diagnosis_confidence", 0.72)
-				obs.RecordEvent("fallback_triggered", "error",
-					"fallback triggered after provider/model failure",
-					"The system switched to another model because the previous one failed.",
-					map[string]any{
-						"provider":    pm.provider,
-						"model":       pm.model,
-						"reason_code": reasonCode,
-					},
-				)
+				if !req.NoEscalate {
+					obs.RecordEvent("fallback_triggered", "error",
+						"fallback triggered after provider/model failure",
+						"The system switched to another model because the previous one failed.",
+						map[string]any{
+							"provider":    pm.provider,
+							"model":       pm.model,
+							"reason_code": reasonCode,
+						},
+					)
+				}
 			}
 			continue
 		}
 
-		cb.RecordSuccess()
+		if trackBreaker {
+			cb.RecordSuccess()
+		}
 
 		// Tag response with provider metadata so the pipeline can make
 		// routing decisions (confidence evaluation, escalation) at its layer.
@@ -624,10 +685,83 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 	}
 
 	if lastErr != nil {
+		if req != nil && req.NoEscalate {
+			log.Error().Err(lastErr).Msg("measured LLM provider failed")
+			return nil, lastErr
+		}
 		log.Error().Err(lastErr).Msg("all LLM providers failed")
 		return nil, core.WrapError(core.ErrLLM, "all providers failed", lastErr)
 	}
 	return nil, core.NewError(core.ErrLLM, "no providers available")
+}
+
+func (s *Service) filterInteractiveFallbackChain(req *Request, chain []providerModel) []providerModel {
+	if s == nil || s.router == nil || len(chain) <= 1 || req == nil || req.NoEscalate {
+		return chain
+	}
+	if normalizeAgentRole(req.AgentRole) != "orchestrator" {
+		return chain
+	}
+	switch requestTurnWeightOrStandard(req) {
+	case "light", "standard":
+	default:
+		return chain
+	}
+
+	targets := s.router.Targets()
+	assessments := assessTargetsForRequest(targets, req, s.toolAllowlist, s.toolBlocklist)
+	requestEligibility := make(map[string]bool, len(assessments)*3)
+	for _, assessment := range assessments {
+		keys := []string{
+			assessment.Target.Provider + "/" + assessment.Target.Model,
+			ModelSpecForTarget(assessment.Target),
+			assessment.Target.Model,
+			assessment.Model,
+		}
+		for _, key := range keys {
+			if key = canonicalModelKey(key); key != "" {
+				requestEligibility[key] = assessment.RequestEligible
+			}
+		}
+	}
+
+	allLatencyNonviable := true
+	for _, pm := range chain {
+		if !providerModelHasReasonCode(pm, targets, "latency_nonviable") {
+			allLatencyNonviable = false
+			break
+		}
+	}
+	if allLatencyNonviable {
+		return chain
+	}
+
+	filtered := make([]providerModel, 0, len(chain))
+	for i, pm := range chain {
+		if i > 0 {
+			key := canonicalModelKey(pm.provider + "/" + pm.model)
+			if eligible, ok := requestEligibility[key]; ok && !eligible {
+				continue
+			}
+			if providerModelHasReasonCode(pm, targets, "latency_nonviable") {
+				continue
+			}
+		}
+		filtered = append(filtered, pm)
+	}
+	if len(filtered) == 0 {
+		return chain
+	}
+	return filtered
+}
+
+func providerModelHasReasonCode(pm providerModel, targets []RouteTarget, code string) bool {
+	for _, target := range targets {
+		if target.Provider == pm.provider && target.Model == pm.model {
+			return modelHasReasonCode(ModelProfile{ReasonCodes: target.ReasonCodes}, code)
+		}
+	}
+	return false
 }
 
 // Stream sends a streaming request through the pipeline. Returns chunk and
@@ -670,25 +804,21 @@ func (s *Service) Stream(ctx context.Context, req *Request) (<-chan StreamChunk,
 
 	// Build provider/model chain using the same logic as completeWithFallback.
 	// Streaming uses the same cascade but without confidence escalation (Rust parity).
-	type streamPM struct {
-		provider string
-		model    string
-	}
-	var streamChain []streamPM
+	var streamChain []providerModel
 	var streamPrimaryModel string
 
 	sProv, sModel := splitModelSpec(req.Model)
 	if sModel != "" {
 		streamPrimaryModel = sModel
-		streamChain = append(streamChain, streamPM{sProv, sModel})
+		streamChain = append(streamChain, providerModel{sProv, sModel})
 	} else {
 		if _, ok := s.providers[sProv]; ok {
 			streamPrimaryModel = sProv
-			streamChain = append(streamChain, streamPM{sProv, sProv})
+			streamChain = append(streamChain, providerModel{sProv, sProv})
 		} else {
 			streamPrimaryModel = req.Model
 			for name := range s.providers {
-				streamChain = append(streamChain, streamPM{name, streamPrimaryModel})
+				streamChain = append(streamChain, providerModel{name, streamPrimaryModel})
 			}
 		}
 	}
@@ -709,12 +839,13 @@ func (s *Service) Stream(ctx context.Context, req *Request) (<-chan StreamChunk,
 			}
 		}
 		if !dup {
-			streamChain = append(streamChain, streamPM{fbProv, fbModel})
+			streamChain = append(streamChain, providerModel{fbProv, fbModel})
 		}
 	}
+	streamChain = s.filterInteractiveFallbackChain(req, streamChain)
 	if len(streamChain) == 0 {
 		for name := range s.providers {
-			streamChain = append(streamChain, streamPM{name, req.Model})
+			streamChain = append(streamChain, providerModel{name, req.Model})
 		}
 	}
 
@@ -787,6 +918,7 @@ func (s *Service) SeedStartup(ctx context.Context, store *db.Store) {
 	}
 	if s.latency != nil {
 		s.latency.SeedFromHistory(ctx, store)
+		s.latency.SeedFromExerciseResults(ctx, store)
 	}
 
 	// Log cold-start models that may need baselining.
@@ -1178,10 +1310,13 @@ func tierForParameterCount(size int) ModelTier {
 
 // ProviderStatus reports the health of each configured provider.
 type ProviderStatus struct {
-	Name    string       `json:"name"`
-	State   CircuitState `json:"state"`
-	Format  APIFormat    `json:"format"`
-	IsLocal bool         `json:"is_local"`
+	Name        string       `json:"name"`
+	State       CircuitState `json:"state"`
+	Format      APIFormat    `json:"format"`
+	IsLocal     bool         `json:"is_local"`
+	HealthState string       `json:"health_state"`
+	Evidence    string       `json:"evidence"`
+	Reason      string       `json:"reason,omitempty"`
 }
 
 // ResetBreaker resets the circuit breaker for a named provider.
@@ -1238,36 +1373,48 @@ func (s *Service) CapacityTracker() *CapacityTracker {
 	return nil
 }
 
-// modelSupportsTools returns false for models known to reject tool-use requests.
-// Checks config overrides first (allowlist > blocklist > hardcoded fallback).
+// modelSupportsTools uses configured/provider metadata only.
+// Unknown models default to tool-capable so routing truth is driven by
+// configuration and measured behavior, not hidden binary model-name opinions.
 func modelSupportsTools(model string, allowlist, blocklist []string) bool {
 	lower := strings.ToLower(model)
 
-	// Config allowlist takes precedence — force tool support.
+	// Config allowlist takes precedence over blocklist.
 	for _, a := range allowlist {
 		if strings.Contains(lower, strings.ToLower(a)) {
 			return true
 		}
 	}
 
-	// Config blocklist — deny tool support.
 	for _, b := range blocklist {
 		if strings.Contains(lower, strings.ToLower(b)) {
 			return false
 		}
 	}
 
-	// Hardcoded fallback for models known to not support tools.
-	noToolModels := []string{
-		"phi4-reasoning", "gemma3:", "gemma2:", "llama-guard",
-		"nomic-embed", "mxbai-embed", "all-minilm",
-	}
-	for _, prefix := range noToolModels {
-		if strings.Contains(lower, prefix) {
-			return false
-		}
-	}
 	return true
+}
+
+func requestRejectedUnsupportedTools(err error, rawResponse []byte) bool {
+	msg := strings.ToLower(strings.TrimSpace(errStringWithRaw(err, rawResponse)))
+	if msg == "" {
+		return false
+	}
+	return strings.Contains(msg, "support tools") ||
+		strings.Contains(msg, "tools are not supported") ||
+		strings.Contains(msg, "does not support tools") ||
+		strings.Contains(msg, "tool use is not supported")
+}
+
+func errStringWithRaw(err error, rawResponse []byte) string {
+	var parts []string
+	if err != nil {
+		parts = append(parts, err.Error())
+	}
+	if len(rawResponse) > 0 {
+		parts = append(parts, string(rawResponse))
+	}
+	return strings.Join(parts, " ")
 }
 
 // Status returns the health of all providers (for /api/health).
@@ -1277,12 +1424,27 @@ func (s *Service) Status() []ProviderStatus {
 
 	for name, client := range s.providers {
 		cb := s.breakers.Get(name)
+		healthState, reason := providerHealthFromCircuit(cb.State())
 		statuses = append(statuses, ProviderStatus{
-			Name:    name,
-			State:   cb.State(),
-			Format:  client.provider.Format,
-			IsLocal: client.provider.IsLocal,
+			Name:        name,
+			State:       cb.State(),
+			Format:      client.provider.Format,
+			IsLocal:     client.provider.IsLocal,
+			HealthState: healthState,
+			Evidence:    "circuit_breaker_only",
+			Reason:      reason,
 		})
 	}
 	return statuses
+}
+
+func providerHealthFromCircuit(state CircuitState) (string, string) {
+	switch state {
+	case CircuitOpen:
+		return "unavailable", "circuit breaker is open"
+	case CircuitHalfOpen:
+		return "degraded", "circuit breaker is half-open"
+	default:
+		return "unknown", "no live provider reachability probe attached to this status"
+	}
 }

@@ -32,6 +32,140 @@ func TestMarshalOpenAI(t *testing.T) {
 	}
 }
 
+func TestMarshalOpenAI_NormalizesTopLevelToolSchemaComposition(t *testing.T) {
+	c := &Client{provider: &Provider{Format: FormatOpenAI}}
+	req := &Request{
+		Model:    "gpt-4",
+		Messages: []Message{{Role: "user", Content: "schedule this"}},
+		Tools: []ToolDef{{
+			Type: "function",
+			Function: ToolFuncDef{
+				Name:        "cron",
+				Description: "Manage scheduled cron jobs",
+				Parameters: json.RawMessage(`{
+					"type": "object",
+					"properties": {
+						"action": {"type": "string", "enum": ["create", "list", "delete"]},
+						"task": {"type": "string"}
+					},
+					"required": ["action"],
+					"allOf": [{"if": {"properties": {"action": {"const": "create"}}}, "then": {"required": ["task"]}}],
+					"anyOf": [],
+					"oneOf": [],
+					"not": {},
+					"enum": []
+				}`),
+			},
+		}},
+	}
+
+	data, err := c.marshalRequest(req)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	params := openAIToolParametersFromPayload(t, data)
+
+	for _, keyword := range []string{"allOf", "anyOf", "oneOf", "not", "enum"} {
+		if _, ok := params[keyword]; ok {
+			t.Fatalf("top-level %s should be removed from OpenAI-compatible tool schema: %#v", keyword, params)
+		}
+	}
+	if params["type"] != "object" {
+		t.Fatalf("type = %v, want object", params["type"])
+	}
+	action := params["properties"].(map[string]any)["action"].(map[string]any)
+	if _, ok := action["enum"]; !ok {
+		t.Fatalf("property-level enum should be preserved: %#v", action)
+	}
+}
+
+func TestPrepareRequest_NormalizesOpenAICompatibleToolSchemasBeforeDispatch(t *testing.T) {
+	c := &Client{provider: &Provider{Format: FormatOpenAI}}
+	req := &Request{
+		Model:    "gpt-4o-mini",
+		Messages: []Message{{Role: "user", Content: "schedule this"}},
+		Tools: []ToolDef{{
+			Type: "function",
+			Function: ToolFuncDef{
+				Name:        "cron",
+				Description: "Manage scheduled cron jobs",
+				Parameters: json.RawMessage(`{
+					"type": "object",
+					"properties": {
+						"action": {"type": "string", "enum": ["create", "list", "delete"]}
+					},
+					"required": ["action"],
+					"oneOf": [],
+					"anyOf": [],
+					"allOf": [],
+					"enum": [],
+					"not": {}
+				}`),
+			},
+		}},
+	}
+
+	prepared, err := c.prepareRequest(req, false)
+	if err != nil {
+		t.Fatalf("prepareRequest: %v", err)
+	}
+	params := openAIToolParametersFromPayload(t, prepared.body)
+	for _, keyword := range []string{"allOf", "anyOf", "oneOf", "not", "enum"} {
+		if _, ok := params[keyword]; ok {
+			t.Fatalf("top-level %s should be removed before provider dispatch: %#v", keyword, params)
+		}
+	}
+	action := params["properties"].(map[string]any)["action"].(map[string]any)
+	if _, ok := action["enum"]; !ok {
+		t.Fatalf("property-level enum should survive dispatch normalization: %#v", action)
+	}
+}
+
+func TestMarshalOpenAIResponses_NormalizesTopLevelToolSchemaComposition(t *testing.T) {
+	c := &Client{provider: &Provider{Format: FormatOpenAIResponses}}
+	req := &Request{
+		Model:    "gpt-4.1",
+		Messages: []Message{{Role: "user", Content: "schedule this"}},
+		Tools: []ToolDef{{
+			Type: "function",
+			Function: ToolFuncDef{
+				Name:        "cron",
+				Description: "Manage scheduled cron jobs",
+				Parameters:  json.RawMessage(`{"type":"object","properties":{"action":{"type":"string","enum":["create","list"]}},"required":["action"],"allOf":[]}`),
+			},
+		}},
+	}
+
+	data, err := c.marshalRequest(req)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	params := openAIToolParametersFromPayload(t, data)
+	if _, ok := params["allOf"]; ok {
+		t.Fatalf("top-level allOf should be removed from OpenAI Responses tool schema: %#v", params)
+	}
+	if params["type"] != "object" {
+		t.Fatalf("type = %v, want object", params["type"])
+	}
+}
+
+func openAIToolParametersFromPayload(t *testing.T, data []byte) map[string]any {
+	t.Helper()
+
+	var raw map[string]any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatalf("unmarshal payload: %v", err)
+	}
+	tools, ok := raw["tools"].([]any)
+	if !ok || len(tools) == 0 {
+		t.Fatalf("tools missing from payload: %#v", raw)
+	}
+	firstTool := tools[0].(map[string]any)
+	fn := firstTool["function"].(map[string]any)
+	params := fn["parameters"].(map[string]any)
+	return params
+}
+
 func TestMarshalAnthropic(t *testing.T) {
 	c := &Client{provider: &Provider{Format: FormatAnthropic}}
 	req := &Request{
@@ -275,6 +409,38 @@ func TestUnmarshalOpenAIResponse(t *testing.T) {
 	}
 }
 
+func TestUnmarshalOpenAIResponse_PreservesReasoningContent(t *testing.T) {
+	c := &Client{provider: &Provider{Format: FormatOpenAI}}
+	body := `{
+		"id": "chatcmpl-123",
+		"model": "deepseek-v4-pro",
+		"choices": [{
+			"message": {
+				"role": "assistant",
+				"content": "",
+				"reasoning_content": "I need a tool result.",
+				"tool_calls": [{
+					"id": "call_1",
+					"type": "function",
+					"function": {"name": "search", "arguments": "{\"query\":\"x\"}"}
+				}]
+			},
+			"finish_reason": "tool_calls"
+		}],
+		"usage": {"prompt_tokens": 10, "completion_tokens": 5}
+	}`
+	resp, err := c.unmarshalResponse(io.NopCloser(strings.NewReader(body)))
+	if err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if resp.ReasoningContent != "I need a tool result." {
+		t.Fatalf("reasoning content = %q", resp.ReasoningContent)
+	}
+	if len(resp.ToolCalls) != 1 {
+		t.Fatalf("tool calls = %d, want 1", len(resp.ToolCalls))
+	}
+}
+
 func TestUnmarshalAnthropicResponse(t *testing.T) {
 	c := &Client{provider: &Provider{Format: FormatAnthropic}}
 	body := `{
@@ -422,6 +588,151 @@ func TestMarshalOpenAI_AssistantToolCallsContentPresent(t *testing.T) {
 	toolMsg := msgs[2].(map[string]any)
 	if toolMsg["tool_call_id"] != "call_123" {
 		t.Errorf("tool_call_id = %v, want call_123", toolMsg["tool_call_id"])
+	}
+}
+
+func TestMarshalOpenAI_AssistantToolCallsPreservesReasoningContent(t *testing.T) {
+	c := &Client{provider: &Provider{Format: FormatOpenAI}}
+	req := &Request{
+		Model: "deepseek-v4-pro",
+		Messages: []Message{
+			{Role: "user", Content: "look this up"},
+			{
+				Role:             "assistant",
+				Content:          "",
+				ReasoningContent: "I need the tool result before finalizing.",
+				ToolCalls: []ToolCall{{
+					ID: "call_1", Type: "function",
+					Function: ToolCallFunc{Name: "search", Arguments: `{"query":"metacritic"}`},
+				}},
+			},
+			{Role: "tool", ToolCallID: "call_1", Name: "search", Content: "result"},
+		},
+	}
+
+	data, err := c.marshalRequest(req)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	msgs := raw["messages"].([]any)
+	assistantMsg := msgs[1].(map[string]any)
+	if assistantMsg["reasoning_content"] != "I need the tool result before finalizing." {
+		t.Fatalf("reasoning_content = %v", assistantMsg["reasoning_content"])
+	}
+	if assistantMsg["content"] != "" {
+		t.Fatalf("assistant content = %v, want empty string", assistantMsg["content"])
+	}
+}
+
+func TestMarshalOpenAI_ProviderProfileDowngradesHistoricalToolReplayMissingReasoningContent(t *testing.T) {
+	c := &Client{provider: &Provider{
+		Format: FormatOpenAI,
+		Behavior: ProviderBehavior{
+			RequireReasoningContentForToolCalls: true,
+		},
+	}}
+	req := &Request{
+		Model: "deepseek-v4-flash",
+		Messages: []Message{
+			{Role: "user", Content: "look this up"},
+			{
+				Role: "assistant",
+				ToolCalls: []ToolCall{{
+					ID: "call_old", Type: "function",
+					Function: ToolCallFunc{Name: "search", Arguments: `{"query":"metacritic"}`},
+				}},
+			},
+			{Role: "tool", ToolCallID: "call_old", Name: "search", Content: "result"},
+			{
+				Role:             "assistant",
+				ReasoningContent: "I need the current tool result.",
+				ToolCalls: []ToolCall{{
+					ID: "call_current", Type: "function",
+					Function: ToolCallFunc{Name: "read_file", Arguments: `{"path":"note.md"}`},
+				}},
+			},
+		},
+	}
+
+	data, err := c.marshalRequest(req)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	msgs := raw["messages"].([]any)
+	oldAssistant := msgs[1].(map[string]any)
+	if _, hasToolCalls := oldAssistant["tool_calls"]; hasToolCalls {
+		t.Fatalf("historical assistant should not replay structured tool_calls: %v", oldAssistant)
+	}
+	oldTool := msgs[2].(map[string]any)
+	if oldTool["role"] == "tool" {
+		t.Fatalf("historical tool message should be downgraded: %v", oldTool)
+	}
+	currentAssistant := msgs[3].(map[string]any)
+	if currentAssistant["reasoning_content"] != "I need the current tool result." {
+		t.Fatalf("current reasoning_content = %v", currentAssistant["reasoning_content"])
+	}
+	if _, hasToolCalls := currentAssistant["tool_calls"]; !hasToolCalls {
+		t.Fatalf("current assistant should keep structured tool_calls: %v", currentAssistant)
+	}
+}
+
+func TestPrepareRequest_ProviderProfileDowngradesMissingReasoningContentBeforeDispatch(t *testing.T) {
+	c := &Client{provider: &Provider{
+		Format: FormatOpenAI,
+		Behavior: ProviderBehavior{
+			RequireReasoningContentForToolCalls: true,
+		},
+	}}
+	req := &Request{
+		Model: "deepseek-v4-flash",
+		Messages: []Message{
+			{Role: "user", Content: "look this up"},
+			{
+				Role: "assistant",
+				ToolCalls: []ToolCall{{
+					ID: "call_missing_reasoning", Type: "function",
+					Function: ToolCallFunc{Name: "search", Arguments: `{"query":"metacritic"}`},
+				}},
+			},
+			{Role: "tool", ToolCallID: "call_missing_reasoning", Name: "search", Content: "result"},
+		},
+	}
+
+	prepared, err := c.prepareRequest(req, false)
+	if err != nil {
+		t.Fatalf("prepareRequest: %v", err)
+	}
+	if prepared.messageNormalization.Fidelity != ToolMessageRepaired {
+		t.Fatalf("normalization fidelity = %q, want repaired", prepared.messageNormalization.Fidelity)
+	}
+
+	var raw map[string]any
+	if err := json.Unmarshal(prepared.body, &raw); err != nil {
+		t.Fatalf("unmarshal payload: %v", err)
+	}
+	msgs := raw["messages"].([]any)
+	if len(msgs) != 3 {
+		t.Fatalf("message count = %d, want 3", len(msgs))
+	}
+	for _, item := range msgs {
+		msg := item.(map[string]any)
+		if msg["role"] == "tool" {
+			t.Fatalf("missing-reasoning tool result should be downgraded before dispatch: %v", msg)
+		}
+		if _, hasToolCalls := msg["tool_calls"]; hasToolCalls {
+			t.Fatalf("missing-reasoning assistant tool_calls should be downgraded before dispatch: %v", msg)
+		}
+		if _, hasReasoning := msg["reasoning_content"]; hasReasoning {
+			t.Fatalf("downgraded transcript should not synthesize reasoning_content: %v", msg)
+		}
 	}
 }
 

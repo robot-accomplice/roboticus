@@ -26,6 +26,13 @@ type Provider struct {
 	TPMLimit         uint64            `json:"tpm_limit,omitempty"`
 	RPMLimit         uint64            `json:"rpm_limit,omitempty"`
 	TimeoutSecs      int               `json:"timeout_seconds,omitempty"`
+	Behavior         ProviderBehavior  `json:"behavior,omitempty"`
+}
+
+// ProviderBehavior describes provider-specific deviations from a shared wire
+// format. These are provider-profile facts, not live routing fitness signals.
+type ProviderBehavior struct {
+	RequireReasoningContentForToolCalls bool `json:"require_reasoning_content_for_tool_calls,omitempty"`
 }
 
 // APIFormat identifies which wire format a provider speaks.
@@ -41,14 +48,16 @@ const (
 
 // Message is a single chat message in the conversation.
 type Message struct {
-	Role         string          `json:"role"`
-	Content      string          `json:"content,omitempty"`
-	ContentParts []ContentPart   `json:"content_parts,omitempty"` // multimodal; takes precedence over Content
-	ToolCalls    []ToolCall      `json:"tool_calls,omitempty"`
-	ToolCallID   string          `json:"tool_call_id,omitempty"`
-	Name         string          `json:"name,omitempty"`
-	Metadata     json.RawMessage `json:"metadata,omitempty"`
-	TopicTag     string          `json:"-"` // Set by pipeline; not sent to provider.
+	Role             string          `json:"role"`
+	Content          string          `json:"content,omitempty"`
+	ContentParts     []ContentPart   `json:"content_parts,omitempty"` // multimodal; takes precedence over Content
+	ReasoningContent string          `json:"reasoning_content,omitempty"`
+	ToolCalls        []ToolCall      `json:"tool_calls,omitempty"`
+	ToolCallID       string          `json:"tool_call_id,omitempty"`
+	Name             string          `json:"name,omitempty"`
+	Metadata         json.RawMessage `json:"metadata,omitempty"`
+	TopicTag         string          `json:"-"` // Set by pipeline; not sent to provider.
+	ContextKind      string          `json:"-"` // Request-footprint category; not sent to provider.
 }
 
 // ToolCall represents a tool invocation requested by the model.
@@ -162,16 +171,20 @@ type Request struct {
 	// for each Complete call, including post-tool and reflection calls, and is
 	// distinct from whole-turn or CLI wait budgets. Not sent to the provider.
 	ModelCallTimeout time.Duration `json:"-"`
+	// ContextBudget is the active turn-envelope budget used to assemble this
+	// request. It is internal RCA/dashboard evidence and is not sent to providers.
+	ContextBudget int `json:"-"`
 }
 
 // Response is a provider-agnostic inference response.
 type Response struct {
-	ID           string     `json:"id"`
-	Model        string     `json:"model"`
-	Content      string     `json:"content"`
-	ToolCalls    []ToolCall `json:"tool_calls,omitempty"`
-	FinishReason string     `json:"finish_reason"`
-	Usage        Usage      `json:"usage"`
+	ID               string     `json:"id"`
+	Model            string     `json:"model"`
+	Content          string     `json:"content"`
+	ReasoningContent string     `json:"reasoning_content,omitempty"`
+	ToolCalls        []ToolCall `json:"tool_calls,omitempty"`
+	FinishReason     string     `json:"finish_reason"`
+	Usage            Usage      `json:"usage"`
 	// Metadata set by the service — not from the provider wire format.
 	Provider  string `json:"-"` // provider name that produced this response
 	IsLocal   bool   `json:"-"` // whether the provider is local

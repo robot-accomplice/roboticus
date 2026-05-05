@@ -10,14 +10,14 @@ import (
 	"roboticus/testutil"
 )
 
-func TestPrepareForInference_CompactsSessionMessagesInPlace(t *testing.T) {
+func TestPrepareForInference_DoesNotPrecompactSessionMessages(t *testing.T) {
 	pipe := New(PipelineDeps{})
 	sess := session.New("s-prepare", "agent-1", "TestBot")
 
 	sess.AddSystemMessage("System prompt")
 	for i := 0; i < 20; i++ {
-		sess.AddUserMessage(strings.Repeat("user message ", 80))
-		sess.AddAssistantMessage(strings.Repeat("assistant reply ", 80), nil)
+		sess.AddUserMessageWithTopic(strings.Repeat("user message ", 80), "topic-a")
+		sess.AddAssistantMessageWithTopic(strings.Repeat("assistant reply ", 80), nil, "topic-a")
 	}
 
 	before := len(sess.Messages())
@@ -28,14 +28,11 @@ func TestPrepareForInference_CompactsSessionMessagesInPlace(t *testing.T) {
 	pipe.PrepareForInference(t.Context(), sess, "", 0, TurnEnvelopePolicy{})
 
 	after := len(sess.Messages())
-	if after >= before {
-		t.Fatalf("expected compacted session history, before=%d after=%d", before, after)
+	if after != before {
+		t.Fatalf("prepare inference must not precompact session history, before=%d after=%d", before, after)
 	}
-	if after >= 10 {
-		t.Fatalf("expected compaction to materially reduce history, before=%d after=%d", before, after)
-	}
-	if got := sess.Messages()[0].Role; got != "system" {
-		t.Fatalf("first compacted message role=%q, want system", got)
+	if got := sess.Messages()[1].TopicTag; got != "topic-a" {
+		t.Fatalf("topic tag was not preserved before request assembly: %q", got)
 	}
 }
 
@@ -49,7 +46,7 @@ func (e *captureSessionSizeExecutor) RunLoop(_ context.Context, sess *session.Se
 	return "ok", 1, nil
 }
 
-func TestRunStandardInference_CompactsSessionMessagesInPlace(t *testing.T) {
+func TestPipeline_DoesNotPrecompactSessionBeforeExecutor(t *testing.T) {
 	store := testutil.TempStore(t)
 	bgw := core.NewBackgroundWorker(1)
 	exec := &captureSessionSizeExecutor{}
@@ -61,8 +58,8 @@ func TestRunStandardInference_CompactsSessionMessagesInPlace(t *testing.T) {
 	sess := session.New("s-run", "agent-1", "TestBot")
 	sess.AddSystemMessage("System prompt")
 	for i := 0; i < 20; i++ {
-		sess.AddUserMessage(strings.Repeat("user message ", 80))
-		sess.AddAssistantMessage(strings.Repeat("assistant reply ", 80), nil)
+		sess.AddUserMessageWithTopic(strings.Repeat("user message ", 80), "topic-a")
+		sess.AddAssistantMessageWithTopic(strings.Repeat("assistant reply ", 80), nil, "topic-a")
 	}
 	if _, err := store.ExecContext(context.Background(),
 		`INSERT INTO sessions (id, agent_id, scope_key) VALUES (?, ?, ?)`,
@@ -87,17 +84,14 @@ func TestRunStandardInference_CompactsSessionMessagesInPlace(t *testing.T) {
 	}
 
 	after := len(sess.Messages())
-	if after >= before {
-		t.Fatalf("expected compacted session history, before=%d after=%d", before, after)
-	}
-	if exec.seenMessages >= before {
-		t.Fatalf("executor saw uncompacted history: before=%d executor=%d", before, exec.seenMessages)
+	if exec.seenMessages != before {
+		t.Fatalf("executor should see unmodified session history before request assembly, before=%d executor=%d", before, exec.seenMessages)
 	}
 	if after != exec.seenMessages+1 {
 		t.Fatalf("expected assistant append after executor, executor=%d after=%d", exec.seenMessages, after)
 	}
-	if got := sess.Messages()[0].Role; got != "system" {
-		t.Fatalf("first compacted message role=%q, want system", got)
+	if got := sess.Messages()[1].TopicTag; got != "topic-a" {
+		t.Fatalf("topic tag was not preserved before executor: %q", got)
 	}
 }
 

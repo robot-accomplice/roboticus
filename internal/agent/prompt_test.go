@@ -18,6 +18,21 @@ func TestBuildSystemPrompt_ContainsAgentName(t *testing.T) {
 	}
 }
 
+func TestBuildSystemPrompt_FirmwareAlwaysPresentAndFirst(t *testing.T) {
+	cfg := PromptConfig{AgentName: "Roboticus"}
+	prompt := BuildSystemPrompt(cfg)
+
+	if !strings.HasPrefix(prompt, "## Immutable User-Agent Contract\n") {
+		t.Fatalf("system prompt should start with FIRMWARE contract, got prefix %q", prompt[:min(len(prompt), 80)])
+	}
+	if !strings.Contains(prompt, "MUST: Preserve user trust") {
+		t.Fatal("system prompt should include default FIRMWARE contract when custom firmware is absent")
+	}
+	if strings.Index(prompt, "## Immutable User-Agent Contract") > strings.Index(prompt, "You are Roboticus") {
+		t.Fatal("FIRMWARE contract should precede agent header")
+	}
+}
+
 func TestBuildSystemPrompt_ContainsVersion(t *testing.T) {
 	cfg := PromptConfig{AgentName: "Bot", Version: "1.0.0"}
 	prompt := BuildSystemPrompt(cfg)
@@ -32,6 +47,38 @@ func TestBuildSystemPrompt_ContainsFirmware(t *testing.T) {
 	if !strings.Contains(prompt, "Custom firmware text") {
 		t.Error("should contain firmware")
 	}
+}
+
+func TestBuildSystemPrompt_FirmwarePrecedesAgentHeaderAndIdentity(t *testing.T) {
+	cfg := PromptConfig{
+		AgentName:   "Bot",
+		Firmware:    "The agent MUST preserve user trust.",
+		Personality: "Friendly and helpful.",
+	}
+	prompt := BuildSystemPrompt(cfg)
+
+	firmwareIdx := strings.Index(prompt, "## Immutable User-Agent Contract")
+	headerIdx := strings.Index(prompt, "You are Bot, an autonomous AI agent.")
+	identityIdx := strings.Index(prompt, "## Identity")
+	if firmwareIdx < 0 {
+		t.Fatal("system prompt missing immutable user-agent contract section")
+	}
+	if headerIdx < 0 {
+		t.Fatal("system prompt missing agent header")
+	}
+	if identityIdx < 0 {
+		t.Fatal("system prompt missing identity section")
+	}
+	if firmwareIdx >= headerIdx || headerIdx >= identityIdx {
+		t.Fatalf("system prompt order = firmware:%d header:%d identity:%d, want firmware before header before identity", firmwareIdx, headerIdx, identityIdx)
+	}
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
 }
 
 func TestBuildSystemPrompt_ContainsPersonality(t *testing.T) {
@@ -71,6 +118,19 @@ func TestBuildSystemPrompt_SubagentOmitsPersonalityOperatorAndDirectives(t *test
 	}
 	if !strings.Contains(prompt, "Separate completed work, evidence, and remaining gaps or uncertainty") {
 		t.Fatal("subagent prompt should require explicit evidence and gap reporting")
+	}
+	if strings.Contains(prompt, "ROVER means Retrieve") {
+		t.Fatal("subagent prompt should omit orchestrator framework vocabulary unless explicitly required")
+	}
+}
+
+func TestBuildSystemPrompt_FrameworkVocabulary(t *testing.T) {
+	prompt := BuildSystemPrompt(PromptConfig{AgentName: "Bot"})
+	if !strings.Contains(prompt, "ROVER means Retrieve, Orient, Validate, Execute, Reflect") {
+		t.Fatal("prompt should include compact ROVER vocabulary")
+	}
+	if !strings.Contains(prompt, "evaluable quality is at least 0.50") {
+		t.Fatal("prompt should include benchmark pass-floor vocabulary")
 	}
 }
 
@@ -132,21 +192,30 @@ func TestBuildSystemPrompt_OperationalIntrospectionBlock(t *testing.T) {
 	if !strings.Contains(prompt, "Introspection") {
 		t.Error("should contain introspection block")
 	}
+	if !strings.Contains(prompt, "For code audits, inspect source/docs/tests/config before `.git`") {
+		t.Error("compact introspection should prioritize implementation evidence for code audits")
+	}
 
-	// L2+ uses full introspection with tool listing.
+	// L2+ uses full introspection with a compact tool-surface hint.
 	cfg.BudgetTier = 2
 	prompt = BuildSystemPrompt(cfg)
 	if !strings.Contains(prompt, "Operational Introspection") {
 		t.Error("L2 should contain full operational introspection block")
 	}
-	if !strings.Contains(prompt, "3 tools") {
-		t.Error("L2 should list tool count")
+	if !strings.Contains(prompt, "3 selected tool(s) as structured definitions") {
+		t.Error("L2 should expose selected tool count without a verbose roster")
+	}
+	if strings.Contains(prompt, "search, read_file, shell") {
+		t.Error("L2 should not list selected tool names as prompt roster text")
 	}
 	if !strings.Contains(prompt, "use that first") {
 		t.Error("L2 should treat injected current-turn evidence as the first memory authority")
 	}
 	if !strings.Contains(prompt, "effective path constraints") {
 		t.Error("introspection should reference effective path constraints instead of vague policy")
+	}
+	if !strings.Contains(prompt, "For code audits, inspect source, documentation, tests, and configuration before version-control metadata") {
+		t.Fatal("full introspection should prioritize implementation evidence for code audits")
 	}
 	if strings.Contains(prompt, "ALWAYS call `recall_memory` to search — even if injected memories are present") {
 		t.Error("L2 should not instruct unconditional memory re-search when injected evidence exists")
@@ -246,8 +315,17 @@ func TestBuildSystemPrompt_FocusedSourceCodeContract(t *testing.T) {
 	if !strings.Contains(prompt, "Prefer list_directory, glob_files, and read_file") {
 		t.Fatal("prompt should steer source-backed code turns toward authoritative source reads")
 	}
+	if !strings.Contains(prompt, "Do not stop after locating files") {
+		t.Fatal("prompt should forbid partial locate-only completion on multi-step code reviews")
+	}
+	if !strings.Contains(prompt, "at least one representative implementation artifact") {
+		t.Fatal("prompt should require code-side evidence for architecture alignment reviews")
+	}
 	if !strings.Contains(prompt, "Do not broaden the search to parent code directories") {
 		t.Fatal("prompt should discourage broad parent-directory inventory")
+	}
+	if !strings.Contains(prompt, "Do not inspect `.git`, generated artifacts, caches, tool state, or hidden integration directories first") {
+		t.Fatal("prompt should prevent code audits from starting with repository/tooling state")
 	}
 }
 
@@ -282,6 +360,30 @@ func TestBuildSystemPrompt_BashGuidanceUsesEffectivePathConstraints(t *testing.T
 	}
 }
 
+func TestBuildSystemPrompt_ToolBlockUsesCompactCapabilityHint(t *testing.T) {
+	cfg := PromptConfig{
+		AgentName: "Bot",
+		ToolNames: []string{"echo", "web_search"},
+		ToolDescs: [][2]string{
+			{"echo", "Echo a string back"},
+			{"web_search", "Search the web"},
+		},
+	}
+	prompt := BuildSystemPrompt(cfg)
+	if !strings.Contains(prompt, "This request includes 2 selected runtime tool(s)") {
+		t.Fatal("tool block should include compact selected-tool count")
+	}
+	if !strings.Contains(prompt, "Tool names and schemas are attached to this request as structured tool definitions") {
+		t.Fatal("tool block should point to structured tool definitions")
+	}
+	if strings.Contains(prompt, "### Available Tools") {
+		t.Fatal("tool block should not render verbose available-tools roster")
+	}
+	if strings.Contains(prompt, "Echo a string back") || strings.Contains(prompt, "Search the web") {
+		t.Fatal("tool block should not restate selected tool descriptions")
+	}
+}
+
 func TestBuildSystemPrompt_ObsidianDirective_Enabled(t *testing.T) {
 	cfg := PromptConfig{
 		AgentName: "Bot",
@@ -299,6 +401,9 @@ func TestBuildSystemPrompt_ObsidianDirective_Enabled(t *testing.T) {
 	}
 	if !strings.Contains(prompt, "obsidian_write") {
 		t.Error("should mention the explicit obsidian_write tool")
+	}
+	if !strings.Contains(prompt, "vault_path") {
+		t.Error("should explain explicit vault_path handling")
 	}
 }
 

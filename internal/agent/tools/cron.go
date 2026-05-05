@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"unicode"
 
 	"roboticus/internal/db"
 )
@@ -12,20 +13,32 @@ import (
 // CronTool lets the agent manage scheduled cron jobs.
 type CronTool struct{}
 
-func (t *CronTool) Name() string        { return "cron" }
-func (t *CronTool) Description() string { return "Manage scheduled cron jobs (create, list, delete)." }
-func (t *CronTool) Risk() RiskLevel     { return RiskCaution }
+func (t *CronTool) Name() string { return "cron" }
+func (t *CronTool) Description() string {
+	return "Manage scheduled cron jobs (create, list, delete). Create requires a cron schedule and the task/payload to run; ask for missing create inputs before calling."
+}
+func (t *CronTool) Risk() RiskLevel { return RiskCaution }
 func (t *CronTool) ParameterSchema() json.RawMessage {
 	return json.RawMessage(`{
 		"type": "object",
 		"properties": {
 			"action":   {"type": "string", "enum": ["create", "list", "delete"], "description": "Action to perform"},
-			"name":     {"type": "string", "description": "Job name (for create)"},
-			"schedule": {"type": "string", "description": "Cron expression (for create)"},
-			"task":     {"type": "string", "description": "Task description / payload (for create)"},
+			"name":     {"type": "string", "description": "Job name (for create; derived from task if omitted)"},
+			"schedule": {"type": "string", "description": "Required for create. Cron expression for when the task should run."},
+			"task":     {"type": "string", "description": "Required for create. Concrete task description / payload the cron job should run."},
 			"id":       {"type": "string", "description": "Job ID or name (for delete)"}
 		},
-		"required": ["action"]
+		"required": ["action"],
+		"allOf": [
+			{
+				"if": {"properties": {"action": {"const": "create"}}},
+				"then": {"required": ["schedule", "task"]}
+			},
+			{
+				"if": {"properties": {"action": {"const": "delete"}}},
+				"then": {"required": ["id"]}
+			}
+		]
 	}`)
 }
 
@@ -101,13 +114,15 @@ func (t *CronTool) list(ctx context.Context, tctx *Context) (*Result, error) {
 }
 
 func (t *CronTool) create(ctx context.Context, name, schedule, task string, tctx *Context) (*Result, error) {
-	if strings.TrimSpace(name) == "" {
-		return nil, fmt.Errorf("name is required for create")
+	name = strings.TrimSpace(name)
+	task = strings.TrimSpace(task)
+	if name == "" {
+		name = deriveCronJobName(task)
 	}
 	if strings.TrimSpace(schedule) == "" {
 		return nil, fmt.Errorf("schedule is required for create")
 	}
-	if strings.TrimSpace(task) == "" {
+	if task == "" {
 		return nil, fmt.Errorf("task is required for create")
 	}
 
@@ -120,20 +135,53 @@ func (t *CronTool) create(ctx context.Context, name, schedule, task string, tctx
 	// Default delivery to the current session's channel so cron output reaches the user.
 	deliveryMode := "none"
 	deliveryChannel := ""
-	if tctx.Channel != "" {
+	deliveryRecipient := ""
+	if tctx.Channel != "" && strings.TrimSpace(tctx.RecipientID) != "" {
 		deliveryMode = "push"
 		deliveryChannel = tctx.Channel
+		deliveryRecipient = strings.TrimSpace(tctx.RecipientID)
 	}
 
 	_, err = tctx.Store.ExecContext(ctx,
-		`INSERT INTO cron_jobs (id, name, schedule_kind, schedule_expr, agent_id, payload_json, delivery_mode, delivery_channel)
-		 VALUES (?, ?, 'cron', ?, ?, ?, ?, ?)`,
-		id, name, schedule, tctx.AgentID, string(payload), deliveryMode, deliveryChannel)
+		`INSERT INTO cron_jobs (id, name, schedule_kind, schedule_expr, agent_id, payload_json, delivery_mode, delivery_channel, delivery_recipient)
+		 VALUES (?, ?, 'cron', ?, ?, ?, ?, ?, ?)`,
+		id, name, schedule, tctx.AgentID, string(payload), deliveryMode, deliveryChannel, deliveryRecipient)
 	if err != nil {
 		return nil, fmt.Errorf("insert cron_job: %w", err)
 	}
 
-	return &Result{Output: fmt.Sprintf("Created cron job %q (id=%s, schedule=%s, delivery=%s/%s)", name, id, schedule, deliveryMode, deliveryChannel)}, nil
+	return &Result{Output: fmt.Sprintf("Created cron job %q (id=%s, schedule=%s, delivery=%s/%s, recipient=%s)", name, id, schedule, deliveryMode, deliveryChannel, deliveryRecipient)}, nil
+}
+
+func deriveCronJobName(task string) string {
+	words := strings.Fields(task)
+	if len(words) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, 4)
+	for _, word := range words {
+		word = strings.Map(func(r rune) rune {
+			switch {
+			case unicode.IsLetter(r), unicode.IsDigit(r):
+				return unicode.ToLower(r)
+			case r == '-' || r == '_':
+				return r
+			default:
+				return -1
+			}
+		}, word)
+		if word == "" {
+			continue
+		}
+		parts = append(parts, word)
+		if len(parts) == 4 {
+			break
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return strings.Join(parts, "-")
 }
 
 func (t *CronTool) delete(ctx context.Context, idOrName string, tctx *Context) (*Result, error) {

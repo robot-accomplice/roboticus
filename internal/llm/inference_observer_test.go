@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -14,6 +15,59 @@ type recordingObserver struct {
 	summary  map[string]any
 	counters map[string]int
 	events   []observerEvent
+}
+
+func TestClassifyInferenceError_ActionableProviderBoundaryReasons(t *testing.T) {
+	cases := []struct {
+		name      string
+		err       error
+		wantCode  string
+		wantCause string
+	}{
+		{
+			name:      "deepseek reasoning replay is request contract",
+			err:       errors.New(`provider deepseek returned 400: {"error":{"message":"The reasoning_content in the thinking mode must be passed back to the API.","type":"invalid_request_error"}}`),
+			wantCode:  "invalid_request",
+			wantCause: "provider_contract_rejected",
+		},
+		{
+			name:      "openrouter function schema rejection is request contract",
+			err:       errors.New(`provider openrouter returned 400: {"error":{"message":"Provider returned error","metadata":{"raw":"{\"error\":{\"message\":\"Invalid schema for function 'cron': schema must have type 'object' and not have 'oneOf'/'anyOf'/'allOf'/'enum'/'not' at the top level.\",\"type\":\"invalid_request_error\",\"param\":\"tools[5].function.parameters\",\"code\":\"invalid_function_parameters\"}}"}}}`),
+			wantCode:  "invalid_request",
+			wantCause: "provider_contract_rejected",
+		},
+		{
+			name:      "no providers available is selection",
+			err:       errors.New("llm error: all providers failed: llm error: no providers available"),
+			wantCode:  "provider_selection_failure",
+			wantCause: "provider_selection_blocked",
+		},
+		{
+			name:      "quota body is credit exhausted",
+			err:       errors.New(`provider moonshot returned 500: {"error":{"message":"no tokens left"}}`),
+			wantCode:  "provider_credit_exhausted",
+			wantCause: "provider_credit_exhausted",
+		},
+		{
+			name:      "opaque internal error is server error",
+			err:       errors.New("provider ollama returned 500: internal error"),
+			wantCode:  "provider_server_error",
+			wantCause: "provider_boundary_error",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gotCode, _ := classifyInferenceError(tc.err)
+			if gotCode != tc.wantCode {
+				t.Fatalf("classifyInferenceError() code = %q, want %q", gotCode, tc.wantCode)
+			}
+			gotCause := inferPrimaryDiagnosis(gotCode)
+			if gotCause != tc.wantCause {
+				t.Fatalf("inferPrimaryDiagnosis() = %q, want %q", gotCause, tc.wantCause)
+			}
+		})
+	}
 }
 
 type observerEvent struct {

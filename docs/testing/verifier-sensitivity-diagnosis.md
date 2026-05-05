@@ -138,7 +138,7 @@ wide policy surface.
 ### 2. Memory-gap detection is too coarse
 
 `detectGaps()` in
-[`internal/agent/memory/context_assembly.go`](/Users/jmachen/code/roboticus/internal/agent/memory/context_assembly.go)
+[`internal/agent/memory/context_assembly.go`](../../internal/agent/memory/context_assembly.go)
 marks a gap when memory tiers such as episodic, semantic, procedural, or
 relationship have no hits.
 

@@ -52,19 +52,6 @@ func liveRoutingAllowedForState(state string) bool {
 	}
 }
 
-func benchmarkAllowedForState(state string) bool {
-	switch normalizeModelState(state) {
-	case ModelStateDisabled:
-		return false
-	default:
-		return true
-	}
-}
-
-func BenchmarkAllowedForState(state string) bool {
-	return benchmarkAllowedForState(state)
-}
-
 func lookupModelPolicy(policies map[string]ModelPolicy, model string) (ModelPolicy, bool) {
 	if len(policies) == 0 {
 		return ModelPolicy{}, false
@@ -131,7 +118,7 @@ func EffectiveModelPolicy(specs []string, policies map[string]ModelPolicy) []Mod
 			Model:             model,
 			State:             normalizeModelState(policy.State),
 			LiveRoutable:      liveRoutingAllowedForState(policy.State),
-			BenchmarkEligible: benchmarkAllowedForState(policy.State),
+			BenchmarkEligible: true,
 			PrimaryReasonCode: policy.PrimaryReasonCode,
 			ReasonCodes:       append([]string(nil), policy.ReasonCodes...),
 			HumanReason:       policy.HumanReason,

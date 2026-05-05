@@ -128,6 +128,16 @@ func PresetAPI() Config {
 	}
 }
 
+// PresetBenchmark returns the in-process benchmark preset. It intentionally
+// mirrors the standard API pipeline behavior, but carries a distinct connector
+// label so exercise/warm-up traces are not misclassified as external API
+// traffic.
+func PresetBenchmark() Config {
+	cfg := PresetAPI()
+	cfg.ChannelLabel = "benchmark"
+	return cfg
+}
+
 // PresetStreaming returns the SSE streaming preset (reduced guards, no nickname).
 //
 // Stage rationale for non-default values:

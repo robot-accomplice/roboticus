@@ -34,11 +34,17 @@ func looksLikeFocusedInspectionTurn(content string) bool {
 	if lower == "" {
 		return false
 	}
+	if isContextSettingOnlyTurn(lower) {
+		return false
+	}
+	if isPriorEvidenceSynthesisTurn(lower) {
+		return false
+	}
 	explicitInspectionPath := len(extractInspectionPathCandidates(content)) > 0
 
 	inspectionVerbs := []string{
 		"count", "list", "find", "scan", "inspect", "look in", "look at", "show", "show me",
-		"summary", "summarize",
+		"summary", "summarize", "identify",
 	}
 	inspectionQuestions := []string{
 		"what are the",
@@ -49,7 +55,8 @@ func looksLikeFocusedInspectionTurn(content string) bool {
 	}
 	inspectionTargets := []string{
 		"file", "files", "directory", "directories", "folder", "folders",
-		"workspace", "vault", "note", "notes", "contents", "content",
+		"workspace", "vault", "note", "notes", "doc", "docs", "document", "documents",
+		"tree", "contents", "content",
 		"path", "paths", "inside", "project", "projects", "repo", "repos", "repository", "repositories",
 	}
 	pathMarkers := []string{"/users/", "/tmp/", "/var/", "/opt/", "/srv/", "~/", "home folder", "home directory", "my home"}
@@ -65,6 +72,21 @@ func looksLikeFocusedInspectionTurn(content string) bool {
 	}
 
 	return containsAnyMarker(lower, inspectionVerbs) || containsAnyMarker(lower, inspectionQuestions)
+}
+
+func isPriorEvidenceSynthesisTurn(lower string) bool {
+	return containsAnyMarker(lower, []string{"return to the original topic", "original topic"}) &&
+		containsAnyMarker(lower, []string{"tool-backed facts", "observed docs facts", "previous facts"}) &&
+		containsAnyMarker(lower, []string{"affect the recommendation", "recommendation", "synthesize", "use those"})
+}
+
+func referencesPriorInspectionRoot(content string) bool {
+	lower := strings.ToLower(strings.TrimSpace(content))
+	if lower == "" {
+		return false
+	}
+	return containsAnyMarker(lower, []string{"same", "still", "that", "current", "prior", "previous"}) &&
+		containsAnyMarker(lower, []string{"tree", "folder", "directory", "path", "docs", "project", "repo", "repository"})
 }
 
 func ResolveInspectionTarget(content, workspace string, allowedPaths []string) InspectionTargetResolution {
@@ -160,7 +182,38 @@ func resolveAliasedInspectionPaths(content, workspace string, allowedPaths []str
 		}
 	}
 
+	commonHomeAliases := map[string][]string{
+		"Downloads": []string{"downloads", "download folder", "downloads folder"},
+		"Desktop":   []string{"desktop", "desktop folder"},
+		"Documents": []string{"documents", "documents folder"},
+	}
+	for dir, markers := range commonHomeAliases {
+		if !containsAnyMarker(lower, markers) {
+			continue
+		}
+		if path := resolveHomeChildAlias(dir, workspace, allowedPaths); path != "" {
+			resolved = append(resolved, path)
+		}
+	}
+
 	return resolved
+}
+
+func resolveHomeChildAlias(dir, workspace string, allowedPaths []string) string {
+	home := currentUserHomeDir()
+	if home == "" {
+		return ""
+	}
+	candidate := filepath.Join(home, dir)
+	if path, ok := qualifyInspectionPath(candidate, workspace, allowedPaths); ok {
+		return path
+	}
+	for _, allowed := range allowedPaths {
+		if strings.EqualFold(filepath.Base(allowed), dir) {
+			return filepath.Clean(allowed)
+		}
+	}
+	return ""
 }
 
 var absolutePathCandidateRE = regexp.MustCompile(`/[^\n\r\t,;]+`)
@@ -174,9 +227,7 @@ func extractInspectionPathCandidates(content string) []string {
 	}
 	out := make([]string, 0, len(matches)+len(tildeMatches))
 	for _, match := range matches {
-		candidate := strings.TrimSpace(match)
-		candidate = strings.Trim(candidate, "\"'`()[]{}<>")
-		candidate = strings.TrimRight(candidate, ".!?")
+		candidate := cleanInspectionPathCandidate(match)
 		if strings.Contains(candidate, "/Desktop ") && !strings.Contains(candidate, "/Desktop/") {
 			candidate = strings.Replace(candidate, "/Desktop ", "/Desktop/", 1)
 		}
@@ -188,14 +239,35 @@ func extractInspectionPathCandidates(content string) []string {
 		if len(match) < 2 {
 			continue
 		}
-		candidate := strings.TrimSpace(match[1])
-		candidate = strings.Trim(candidate, "\"'`()[]{}<>")
-		candidate = strings.TrimRight(candidate, ".!?")
+		candidate := cleanInspectionPathCandidate(match[1])
 		if candidate != "" {
 			out = append(out, candidate)
 		}
 	}
 	return out
+}
+
+func cleanInspectionPathCandidate(candidate string) string {
+	candidate = strings.TrimSpace(candidate)
+	candidate = strings.Trim(candidate, "\"'`()[]{}<>")
+	candidate = strings.TrimRight(candidate, ".!?")
+	lower := strings.ToLower(candidate)
+	cutAt := -1
+	for _, marker := range []string{
+		" and ", " then ", " when ", " where ", " which ", " that ",
+		" so ", " but ", " before ", " after ", " report ", " return ",
+		" reply ", " provide ", ". report ", ". return ", ". reply ", ". provide ",
+	} {
+		if idx := strings.Index(lower, marker); idx >= 0 {
+			if cutAt < 0 || idx < cutAt {
+				cutAt = idx
+			}
+		}
+	}
+	if cutAt >= 0 {
+		candidate = strings.TrimSpace(candidate[:cutAt])
+	}
+	return strings.TrimRight(candidate, ".!?")
 }
 
 func qualifyInspectionPath(candidate, workspace string, allowedPaths []string) (string, bool) {
@@ -279,7 +351,17 @@ func ResolveFilesystemDestination(content, workspace string, allowedPaths []stri
 		if root == "." || root == "" {
 			root = filepath.Join(workspace, "Vault")
 		}
-		if path, ok := qualifyInspectionPath(root, workspace, allowedPaths); ok {
+		if path, ok := qualifyDestinationPath(root, workspace, allowedPaths, configuredVault); ok {
+			return FilesystemDestinationResolution{
+				ResolvedRoot:       path,
+				UseConfiguredVault: samePath(path, configuredVault),
+				PromptSummary:      buildDestinationSummary(path, samePath(path, configuredVault)),
+			}
+		}
+	}
+
+	for _, candidate := range extractInspectionPathCandidates(content) {
+		if path, ok := qualifyDestinationPath(candidate, workspace, allowedPaths, configuredVault); ok {
 			return FilesystemDestinationResolution{
 				ResolvedRoot:       path,
 				UseConfiguredVault: samePath(path, configuredVault),
@@ -307,17 +389,25 @@ func ResolveFilesystemDestination(content, workspace string, allowedPaths []stri
 		}
 	}
 
-	for _, candidate := range extractInspectionPathCandidates(content) {
-		if path, ok := qualifyInspectionPath(candidate, workspace, allowedPaths); ok {
+	if strings.Contains(lower, "vault") && strings.TrimSpace(configuredVault) != "" {
+		root := filepath.Clean(configuredVault)
+		if path, ok := qualifyDestinationPath(root, workspace, allowedPaths, configuredVault); ok {
 			return FilesystemDestinationResolution{
 				ResolvedRoot:       path,
-				UseConfiguredVault: samePath(path, configuredVault),
-				PromptSummary:      buildDestinationSummary(path, samePath(path, configuredVault)),
+				UseConfiguredVault: true,
+				PromptSummary:      buildDestinationSummary(path, true),
 			}
 		}
 	}
 
 	return FilesystemDestinationResolution{}
+}
+
+func qualifyDestinationPath(candidate, workspace string, allowedPaths []string, configuredVault string) (string, bool) {
+	if strings.TrimSpace(configuredVault) != "" && samePath(candidate, configuredVault) {
+		return filepath.Clean(configuredVault), true
+	}
+	return qualifyInspectionPath(candidate, workspace, allowedPaths)
 }
 
 func looksLikeFilesystemAuthoringTurn(lower string) bool {
@@ -394,7 +484,7 @@ func buildDestinationSummary(root string, configuredVault bool) string {
 	if configuredVault {
 		return fmt.Sprintf("This turn requests authoring into the configured Obsidian vault at %s. Use obsidian_write for vault-relative notes, or write_file with an absolute path under this root when the operator requests a specific absolute destination.", root)
 	}
-	return fmt.Sprintf("This turn requests authoring into the allowlisted destination root %s. This path is writable. Because it is not the configured default Obsidian vault, use write_file or edit_file with an absolute path under this root. If the operator asked for a new document without naming a file, choose a concise descriptive markdown filename under this root instead of claiming incapacity.", root)
+	return fmt.Sprintf("This turn requests authoring into the allowlisted destination root %s. This path is writable. If writing a Markdown note with obsidian_write, pass this root as vault_path; otherwise use write_file or edit_file with an absolute path under this root. If the operator asked for a new document without naming a file, choose a concise descriptive markdown filename under this root instead of claiming incapacity.", root)
 }
 
 func samePath(a, b string) bool {

@@ -92,20 +92,33 @@ func TestFilterProfilesForCapabilityEvidence_ToolBearingPrefersObservedToolUse(t
 		{Model: "unexercised", CapabilityEvidence: "unexercised"},
 	}
 	req := &Request{Tools: []ToolDef{{Function: ToolFuncDef{Name: "list_tools"}}}}
-	got := filterProfilesForCapabilityEvidence(profiles, req)
+	got := filterProfilesForCapabilityEvidence(profiles, req, 5)
 	if len(got) != 1 || got[0].Model != "observed" {
 		t.Fatalf("filtered profiles = %#v, want only observed candidate", got)
 	}
 }
 
-func TestFilterProfilesForCapabilityEvidence_NoObservedToolUseKeepsCandidates(t *testing.T) {
+func TestFilterProfilesForCapabilityEvidence_PrefersSufficientIntentEvidence(t *testing.T) {
+	profiles := []ModelProfile{
+		{Model: "thin-intent", CapabilityEvidence: "observed_for_intent", IntentObservationCount: 2},
+		{Model: "sufficient-intent", CapabilityEvidence: "observed_for_intent", IntentObservationCount: 5},
+		{Model: "unexercised", CapabilityEvidence: "unexercised"},
+	}
+	req := &Request{Tools: []ToolDef{{Function: ToolFuncDef{Name: "list_tools"}}}}
+	got := filterProfilesForCapabilityEvidence(profiles, req, 5)
+	if len(got) != 1 || got[0].Model != "sufficient-intent" {
+		t.Fatalf("filtered profiles = %#v, want sufficient intent candidate only", got)
+	}
+}
+
+func TestFilterProfilesForCapabilityEvidence_NoObservedIntentUseKeepsGenericEvidence(t *testing.T) {
 	profiles := []ModelProfile{
 		{Model: "under-evidenced", CapabilityEvidence: "unproven_for_intent"},
 		{Model: "unexercised", CapabilityEvidence: "unexercised"},
 	}
 	req := &Request{Tools: []ToolDef{{Function: ToolFuncDef{Name: "list_tools"}}}}
-	got := filterProfilesForCapabilityEvidence(profiles, req)
-	if len(got) != len(profiles) {
-		t.Fatalf("len(filtered) = %d, want %d", len(got), len(profiles))
+	got := filterProfilesForCapabilityEvidence(profiles, req, 5)
+	if len(got) != 1 || got[0].Model != "under-evidenced" {
+		t.Fatalf("filtered profiles = %#v, want generic exercised candidate only", got)
 	}
 }

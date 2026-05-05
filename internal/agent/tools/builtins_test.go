@@ -3,9 +3,11 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -172,6 +174,107 @@ func TestListDirectoryTool_Execute_EmitsInspectionProof(t *testing.T) {
 	}
 }
 
+func TestInspectionReadTools_AnchorRelativePathsToActiveRoot(t *testing.T) {
+	workspace := t.TempDir()
+	project := t.TempDir()
+	if err := os.Mkdir(filepath.Join(project, "docs"), 0o755); err != nil {
+		t.Fatalf("seed docs dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(project, "ARCHITECTURE.md"), []byte("architecture"), 0o644); err != nil {
+		t.Fatalf("seed architecture doc: %v", err)
+	}
+
+	tctx := &Context{
+		Workspace:    workspace,
+		PathAnchor:   project,
+		AllowedPaths: []string{project},
+	}
+	if _, err := (&ListDirectoryTool{}).Execute(context.Background(), `{"path":"docs"}`, tctx); err != nil {
+		t.Fatalf("list_directory should resolve relative path under inspection root: %v", err)
+	}
+	partiallyQualifiedDocs := filepath.Join(filepath.Base(filepath.Dir(project)), filepath.Base(project), "docs")
+	if _, err := (&ListDirectoryTool{}).Execute(context.Background(), `{"path":`+strconv.Quote(partiallyQualifiedDocs)+`}`, tctx); err != nil {
+		t.Fatalf("list_directory should normalize duplicated inspection-root suffix %q: %v", partiallyQualifiedDocs, err)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		t.Fatalf("UserHomeDir() failed: %v", err)
+	}
+	homeProject := filepath.Join(home, "code", "roboticus-test-anchor")
+	tctx.PathAnchor = homeProject
+	tctx.AllowedPaths = []string{filepath.Join(home, "code")}
+	resolved, err := tctx.ResolveReadPath("~/code/roboticus-test-anchor/docs")
+	if err != nil {
+		t.Fatalf("ResolveReadPath should normalize tilde shorthand under active inspection root: %v", err)
+	}
+	if resolved != filepath.Join(homeProject, "docs") {
+		t.Fatalf("resolved tilde shorthand = %q, want %q", resolved, filepath.Join(homeProject, "docs"))
+	}
+	tctx.PathAnchor = project
+	tctx.AllowedPaths = []string{project}
+	read, err := (&ReadFileTool{}).Execute(context.Background(), `{"path":"ARCHITECTURE.md"}`, tctx)
+	if err != nil {
+		t.Fatalf("read_file should resolve relative file under inspection root: %v", err)
+	}
+	if !strings.Contains(read.Output, "architecture") {
+		t.Fatalf("read output = %q", read.Output)
+	}
+}
+
+func TestFilesystemPathAliases_NormalizeAllowedTildeBeforePolicy(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		t.Fatalf("UserHomeDir() failed: %v", err)
+	}
+	root, err := os.MkdirTemp(home, ".roboticus-tilde-alias-*")
+	if err != nil {
+		t.Fatalf("create home temp dir: %v", err)
+	}
+	defer func() { _ = os.RemoveAll(root) }()
+
+	tctx := &Context{
+		Workspace:    t.TempDir(),
+		AllowedPaths: []string{root},
+	}
+	tildePath := "~/" + filepath.Base(root) + "/ARCHITECTURE.md"
+	normalized, ok := tctx.NormalizeAllowedFilesystemPathAliases("read_file", `{"path":`+strconv.Quote(tildePath)+`}`)
+	if !ok {
+		t.Fatal("expected allowed tilde path to normalize")
+	}
+	if strings.Contains(normalized, "~") {
+		t.Fatalf("normalized args still contain tilde: %q", normalized)
+	}
+	if !strings.Contains(normalized, filepath.Join(root, "ARCHITECTURE.md")) {
+		t.Fatalf("normalized args = %q, want absolute allowed path under %q", normalized, root)
+	}
+
+	resolved, err := tctx.ResolveReadPath(tildePath)
+	if err != nil {
+		t.Fatalf("ResolveReadPath should accept allowed tilde alias without PathAnchor: %v", err)
+	}
+	if resolved != filepath.Join(root, "ARCHITECTURE.md") {
+		t.Fatalf("resolved = %q, want %q", resolved, filepath.Join(root, "ARCHITECTURE.md"))
+	}
+}
+
+func TestFilesystemPathAliases_LeaveUnallowedTildeDenied(t *testing.T) {
+	tctx := &Context{
+		Workspace:    t.TempDir(),
+		AllowedPaths: []string{t.TempDir()},
+	}
+	args := `{"path":"~/not-under-allowed-root/ARCHITECTURE.md"}`
+	normalized, ok := tctx.NormalizeAllowedFilesystemPathAliases("read_file", args)
+	if ok {
+		t.Fatalf("unexpected normalization for unallowed tilde path: %q", normalized)
+	}
+	if normalized != args {
+		t.Fatalf("args changed for unallowed path: %q", normalized)
+	}
+	if _, err := tctx.ResolveReadPath("~/not-under-allowed-root/ARCHITECTURE.md"); err == nil {
+		t.Fatal("unallowed tilde path should still be rejected")
+	}
+}
+
 func TestGlobFilesTool_Execute_EmitsInspectionProof(t *testing.T) {
 	ws := t.TempDir()
 	if err := os.WriteFile(filepath.Join(ws, "alpha.md"), []byte("A"), 0o644); err != nil {
@@ -225,6 +328,17 @@ func TestWriteFileTool_Execute(t *testing.T) {
 	}
 	if proof.Path != "out.txt" || proof.ArtifactKind != "workspace_file" {
 		t.Fatalf("proof = %+v", proof)
+	}
+	wantResolved, err := filepath.EvalSymlinks(filepath.Join(ws, "out.txt"))
+	if err != nil {
+		t.Fatalf("eval written path: %v", err)
+	}
+	gotResolved, err := filepath.EvalSymlinks(proof.ResolvedPath)
+	if err != nil {
+		t.Fatalf("eval proof path: %v", err)
+	}
+	if gotResolved != wantResolved {
+		t.Fatalf("resolved path = %q, want %q", gotResolved, wantResolved)
 	}
 	if !proof.ExactContentIncluded || proof.Content != "data" {
 		t.Fatalf("proof exact content = %+v", proof)
@@ -310,8 +424,125 @@ func TestObsidianWriteTool_Execute(t *testing.T) {
 	if proof.Path != "Projects/Daily Note.md" || proof.ArtifactKind != "obsidian_note" {
 		t.Fatalf("proof = %+v", proof)
 	}
+	wantResolved, err := filepath.EvalSymlinks(filepath.Join(vault, "Projects", "Daily Note.md"))
+	if err != nil {
+		t.Fatalf("eval written note path: %v", err)
+	}
+	gotResolved, err := filepath.EvalSymlinks(proof.ResolvedPath)
+	if err != nil {
+		t.Fatalf("eval proof path: %v", err)
+	}
+	if gotResolved != wantResolved {
+		t.Fatalf("resolved path = %q, want %q", gotResolved, wantResolved)
+	}
 	if !proof.ExactContentIncluded || proof.Content != "# Notes" {
 		t.Fatalf("proof exact content = %+v", proof)
+	}
+}
+
+func TestObsidianWriteTool_ExecuteExplicitAllowedVaultPath(t *testing.T) {
+	configuredVault := t.TempDir()
+	explicitVault := t.TempDir()
+	tool := &ObsidianWriteTool{VaultPath: configuredVault}
+	tctx := &Context{
+		Workspace:    t.TempDir(),
+		AllowedPaths: []string{explicitVault},
+	}
+
+	result, err := tool.Execute(context.Background(), fmt.Sprintf(`{"vault_path":%q,"path":"People/Jonathan Machen","content":"# Public Dossier"}`, explicitVault), tctx)
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(configuredVault, "People", "Jonathan Machen.md")); !os.IsNotExist(err) {
+		t.Fatalf("configured vault should not receive explicit destination write, stat err=%v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(explicitVault, "People", "Jonathan Machen.md"))
+	if err != nil {
+		t.Fatalf("read explicit vault note: %v", err)
+	}
+	if string(data) != "# Public Dossier" {
+		t.Fatalf("written note = %q, want explicit content", string(data))
+	}
+	proof, ok := ParseArtifactProof(result.Metadata)
+	if !ok {
+		t.Fatal("expected artifact proof metadata")
+	}
+	wantResolved, err := filepath.EvalSymlinks(filepath.Join(explicitVault, "People", "Jonathan Machen.md"))
+	if err != nil {
+		t.Fatalf("eval explicit path: %v", err)
+	}
+	gotResolved, err := filepath.EvalSymlinks(proof.ResolvedPath)
+	if err != nil {
+		t.Fatalf("eval proof path: %v", err)
+	}
+	if gotResolved != wantResolved {
+		t.Fatalf("resolved path = %q, want %q", gotResolved, wantResolved)
+	}
+}
+
+func TestObsidianWriteTool_ExecuteExplicitAllowedVaultPathWithoutConfiguredDefault(t *testing.T) {
+	explicitVault := t.TempDir()
+	tool := &ObsidianWriteTool{}
+	tctx := &Context{
+		Workspace:    t.TempDir(),
+		AllowedPaths: []string{explicitVault},
+	}
+
+	_, err := tool.Execute(context.Background(), fmt.Sprintf(`{"vault_path":%q,"path":"Research/Public Footprint","content":"# Public Footprint"}`, explicitVault), tctx)
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(explicitVault, "Research", "Public Footprint.md"))
+	if err != nil {
+		t.Fatalf("read explicit vault note: %v", err)
+	}
+	if string(data) != "# Public Footprint" {
+		t.Fatalf("written note = %q, want explicit content", string(data))
+	}
+}
+
+func TestObsidianWriteTool_UsesResolvedDestinationRootBeforeConfiguredVault(t *testing.T) {
+	configuredVault := t.TempDir()
+	destinationVault := t.TempDir()
+	tool := &ObsidianWriteTool{VaultPath: configuredVault}
+	tctx := &Context{
+		Workspace:       t.TempDir(),
+		DestinationRoot: destinationVault,
+		AllowedPaths:    []string{destinationVault},
+	}
+
+	_, err := tool.Execute(context.Background(), `{"path":"Jonathan Machen - Public Footprint","content":"# Public Footprint"}`, tctx)
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(configuredVault, "Jonathan Machen - Public Footprint.md")); !os.IsNotExist(err) {
+		t.Fatalf("configured vault should not receive active destination write, stat err=%v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(destinationVault, "Jonathan Machen - Public Footprint.md"))
+	if err != nil {
+		t.Fatalf("read destination note: %v", err)
+	}
+	if string(data) != "# Public Footprint" {
+		t.Fatalf("written note = %q, want destination content", string(data))
+	}
+}
+
+func TestObsidianWriteTool_RejectsExplicitUnallowedVaultPath(t *testing.T) {
+	tool := &ObsidianWriteTool{VaultPath: t.TempDir()}
+	tctx := &Context{
+		Workspace:    t.TempDir(),
+		AllowedPaths: []string{t.TempDir()},
+	}
+	unallowed := filepath.Join(t.TempDir(), "Vault")
+
+	_, err := tool.Execute(context.Background(), fmt.Sprintf(`{"vault_path":%q,"path":"Note","content":"# Notes"}`, unallowed), tctx)
+	if err == nil {
+		t.Fatal("expected explicit unallowed vault_path to fail")
+	}
+	if !strings.Contains(err.Error(), "vault_path must be an explicit allowed absolute path") {
+		t.Fatalf("error = %v", err)
 	}
 }
 
@@ -351,6 +582,19 @@ func TestEditFileTool_Execute(t *testing.T) {
 	data, _ := os.ReadFile(filepath.Join(ws, "code.go"))
 	if string(data) != "func new() {}" {
 		t.Errorf("edited = %q", string(data))
+	}
+	proof, ok := ParseArtifactProof(result.Metadata)
+	if !ok {
+		t.Fatal("expected artifact proof metadata")
+	}
+	if proof.Path != "code.go" || proof.ArtifactKind != "workspace_file" {
+		t.Fatalf("proof = %+v", proof)
+	}
+	if !proof.ExactContentIncluded || proof.Content != "func new() {}" {
+		t.Fatalf("proof exact content = %+v", proof)
+	}
+	if !strings.Contains(result.Output, `"proof_type":"artifact_write"`) {
+		t.Fatalf("result output should carry structured proof, got %q", result.Output)
 	}
 }
 
@@ -437,6 +681,9 @@ func TestRuntimeContextTool(t *testing.T) {
 	}
 	if !strings.Contains(result.Output, "absolute paths must fall under an allowed path") {
 		t.Fatalf("runtime context should expose absolute-path constraint, got %q", result.Output)
+	}
+	if !strings.Contains(result.Output, "allowed paths are roots") {
+		t.Fatalf("runtime context should expose inherited allowed-root semantics, got %q", result.Output)
 	}
 	if !strings.Contains(result.Output, "requirements.txt") {
 		t.Fatalf("runtime context should expose protected read-only inputs, got %q", result.Output)
