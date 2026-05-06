@@ -276,8 +276,15 @@ func TestSearchFilesTool_LimitClamped(t *testing.T) {
 		t.Fatalf("execute: %v", err)
 	}
 	lines := strings.Split(strings.TrimSpace(result.Output), "\n")
-	if len(lines) > 2 {
-		t.Errorf("expected at most 2 results, got %d", len(lines))
+	resultLines := 0
+	for _, line := range lines {
+		if strings.HasPrefix(line, "matched ") {
+			continue
+		}
+		resultLines++
+	}
+	if resultLines > 2 {
+		t.Errorf("expected at most 2 results, got %d", resultLines)
 	}
 }
 
@@ -316,8 +323,15 @@ func TestGlobFilesTool_LimitClamped(t *testing.T) {
 		t.Fatalf("execute: %v", err)
 	}
 	lines := strings.Split(strings.TrimSpace(result.Output), "\n")
-	if len(lines) > 2 {
-		t.Errorf("expected at most 2 results, got %d", len(lines))
+	resultLines := 0
+	for _, line := range lines {
+		if strings.HasPrefix(line, "matched ") {
+			continue
+		}
+		resultLines++
+	}
+	if resultLines > 2 {
+		t.Errorf("expected at most 2 results, got %d", resultLines)
 	}
 }
 

@@ -32,6 +32,7 @@ Central index for this repository’s docs. **Normative** items define what you 
 | [docs/migration-release-policy.md](migration-release-policy.md) | Migration / release policy |
 | [docs/operations/LESSONS_LEARNED.md](operations/LESSONS_LEARNED.md) | Operational lessons |
 | [docs/operations/HEALTH_CHECK_README.md](operations/HEALTH_CHECK_README.md) | Health check behavior |
+| [docs/operations/database-integrity-maintenance.md](operations/database-integrity-maintenance.md) | Database integrity, verified backups, and corruption recovery contract |
 
 `CHANGELOG.md` (repo root) and [docs/releases/](releases/) track shipped versions; release notes per version live under `docs/releases/`.
 

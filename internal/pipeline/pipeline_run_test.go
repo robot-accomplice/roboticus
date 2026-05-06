@@ -1140,11 +1140,21 @@ func TestPipeline_Run_ArtifactGuardExhaustionReturnsBlockedOutcome(t *testing.T)
 	content := strings.ToLower(outcome.Content)
 	for _, want := range []string{
 		"could not complete",
-		"typed artifact-write proof",
 		"no file or note has been verified as written",
+		"retry",
+		"only report success after the write is verified",
 	} {
 		if !strings.Contains(content, want) {
 			t.Fatalf("outcome content = %q, want substring %q", outcome.Content, want)
+		}
+	}
+	for _, forbidden := range []string{
+		"typed artifact-write proof",
+		"selected write surface",
+		"last guard reason",
+	} {
+		if strings.Contains(content, forbidden) {
+			t.Fatalf("outcome leaked framework mechanics %q: %q", forbidden, outcome.Content)
 		}
 	}
 	if strings.Contains(content, "successfully created") {

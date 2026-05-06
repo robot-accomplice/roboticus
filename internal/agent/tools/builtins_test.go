@@ -305,6 +305,32 @@ func TestGlobFilesTool_Execute_EmitsInspectionProof(t *testing.T) {
 	}
 }
 
+func TestGlobFilesTool_Execute_TruncatedOutputPreservesTotalProofCount(t *testing.T) {
+	ws := t.TempDir()
+	for _, name := range []string{"alpha.md", "beta.md", "gamma.md"} {
+		if err := os.WriteFile(filepath.Join(ws, name), []byte("A"), 0o644); err != nil {
+			t.Fatalf("seed %s: %v", name, err)
+		}
+	}
+
+	tool := &GlobFilesTool{}
+	tctx := &Context{Workspace: ws}
+	result, err := tool.Execute(context.Background(), `{"path":".","pattern":"*.md","limit":2}`, tctx)
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	proof, ok := ParseInspectionProof(result.Metadata)
+	if !ok {
+		t.Fatal("expected inspection proof metadata")
+	}
+	if proof.Count != 3 {
+		t.Fatalf("proof count = %d, want total matches 3", proof.Count)
+	}
+	if !strings.Contains(result.Output, "matched 3 files; showing first 2 due to limit") {
+		t.Fatalf("output should report bounded display with total matches, got %q", result.Output)
+	}
+}
+
 func TestWriteFileTool_Execute(t *testing.T) {
 	ws := t.TempDir()
 	tool := &WriteFileTool{}
@@ -345,6 +371,42 @@ func TestWriteFileTool_Execute(t *testing.T) {
 	}
 	if !strings.Contains(result.Output, `"proof_type":"artifact_write"`) {
 		t.Fatalf("result output should carry structured proof, got %q", result.Output)
+	}
+}
+
+func TestWriteFileTool_AcceptsFilePathAlias(t *testing.T) {
+	ws := t.TempDir()
+	tool := &WriteFileTool{}
+	tctx := &Context{Workspace: ws}
+
+	result, err := tool.Execute(context.Background(), `{"file_path": "alias/out.md", "content": "# Alias"}`, tctx)
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if result == nil {
+		t.Fatal("result should not be nil")
+	}
+	data, err := os.ReadFile(filepath.Join(ws, "alias", "out.md"))
+	if err != nil {
+		t.Fatalf("read written alias path: %v", err)
+	}
+	if string(data) != "# Alias" {
+		t.Fatalf("written = %q", string(data))
+	}
+	proof, ok := ParseArtifactProof(result.Metadata)
+	if !ok {
+		t.Fatal("expected artifact proof metadata")
+	}
+	if proof.Path != "alias/out.md" {
+		t.Fatalf("proof path = %q, want alias/out.md", proof.Path)
+	}
+}
+
+func TestWriteFileTool_RejectsMissingPath(t *testing.T) {
+	tool := &WriteFileTool{}
+	_, err := tool.Execute(context.Background(), `{"content":"data"}`, &Context{Workspace: t.TempDir()})
+	if err == nil || !strings.Contains(err.Error(), "path is required") {
+		t.Fatalf("error = %v, want path is required", err)
 	}
 }
 
@@ -595,6 +657,22 @@ func TestEditFileTool_Execute(t *testing.T) {
 	}
 	if !strings.Contains(result.Output, `"proof_type":"artifact_write"`) {
 		t.Fatalf("result output should carry structured proof, got %q", result.Output)
+	}
+}
+
+func TestEditFileTool_RejectsMissingPathBeforeFilesystemRead(t *testing.T) {
+	tool := &EditFileTool{}
+	_, err := tool.Execute(context.Background(), `{"old_text":"a","new_text":"b"}`, &Context{Workspace: t.TempDir()})
+	if err == nil || !strings.Contains(err.Error(), "path is required") {
+		t.Fatalf("error = %v, want path is required", err)
+	}
+}
+
+func TestEditFileTool_RejectsMissingOldTextBeforeFilesystemRead(t *testing.T) {
+	tool := &EditFileTool{}
+	_, err := tool.Execute(context.Background(), `{"file_path":"out.md","new_text":"# new"}`, &Context{Workspace: t.TempDir()})
+	if err == nil || !strings.Contains(err.Error(), "old_text is required") {
+		t.Fatalf("error = %v, want old_text is required", err)
 	}
 }
 

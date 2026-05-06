@@ -87,3 +87,37 @@ func TestBehaviorSoakScript_PinsABCEvidenceCapture(t *testing.T) {
 		}
 	}
 }
+
+func TestBehaviorSoakScript_PinsLatencyAndModelRouteScorecard(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	path := filepath.Join(testDir, "run-agent-behavior-soak.py")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	text := string(data)
+
+	required := []string{
+		`"aggregate_latency_ms"`,
+		`"model_latency_ms"`,
+		`"framework_latency_ms"`,
+		`"resource_contention"`,
+		`"context_footprint_categories"`,
+		`"top_context_footprint_categories"`,
+		`"final_model"`,
+		`"final_provider"`,
+		`provider_model_label(row.get("final_provider"), row.get("final_model"))`,
+		`"top_models"`,
+		`"top_model_attempts"`,
+		`"top_failed_model_attempts"`,
+		`"model_attempt_error_count"`,
+	}
+	for _, marker := range required {
+		if !strings.Contains(text, marker) {
+			t.Fatalf("behavior soak script missing latency/model route marker %q", marker)
+		}
+	}
+}

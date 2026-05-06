@@ -162,6 +162,12 @@ older architecture docs had left too generic:
   artifact-write proof at the requested/resolved destination root. A successful
   write elsewhere is still a tool event, but it is not proof that the requested
   vault or folder was updated.
+- **Database survivability is maintenance-owned.** The daemon maintenance
+  heartbeat and storage layer must own periodic database integrity probes,
+  SQLite-native verified snapshots, WAL-safe backup semantics, derived-index
+  repair, and backup retention. Release scripts and soak runners may require a
+  healthy source database, but they must not be the only components that discover
+  corruption.
 - **Benchmark route sub-surfaces stay bounded.** Exercise execution,
   historical rescore, scorecard reads, and RCA/classification views are distinct
   connector surfaces even when they share persistence helpers. Rescore logic is

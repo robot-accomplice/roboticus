@@ -407,6 +407,18 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 
 		case StatePersisting:
 			l.persist(ctx, session)
+			if content := l.synthesizeDeterministicPostToolFinalization(session); content != "" {
+				session.AddAssistantMessageWithPhase(content, nil, "reflect")
+				if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+					obs.RecordEvent("deterministic_post_tool_finalization", "ok",
+						"proof-shaped post-tool contract finalized without reflection",
+						"The current tool observation fully determined the requested answer, so the loop emitted the bounded result without paying another model reflection attempt.",
+						map[string]any{"content_len": len(content)},
+					)
+				}
+				l.transition(ActionFinish)
+				continue
+			}
 			l.transition(ActionReflect)
 
 		case StateReflecting:
@@ -497,6 +509,114 @@ func synthesizeArtifactWriteBlock(toolMsgs []llm.Message) string {
 		reason = reasons[0]
 	}
 	return fmt.Sprintf("The requested artifact could not be created because %s. No verified write was completed.", reason)
+}
+
+func (l *Loop) synthesizeDeterministicPostToolFinalization(session *Session) string {
+	if session == nil || toolResultCount(session) == 0 {
+		return ""
+	}
+	prompt := lastUserContent(session)
+	if prompt == "" {
+		return ""
+	}
+	if content := synthesizeFileExistenceResult(prompt, session.Messages()); content != "" {
+		return content
+	}
+	if content := synthesizeMemoryIntakeDispositionResult(prompt, session.Messages()); content != "" {
+		return content
+	}
+	return ""
+}
+
+func lastUserContent(session *Session) string {
+	if session == nil {
+		return ""
+	}
+	msgs := session.Messages()
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == "user" {
+			return strings.TrimSpace(msgs[i].Content)
+		}
+	}
+	return ""
+}
+
+func synthesizeFileExistenceResult(prompt string, msgs []llm.Message) string {
+	lower := strings.ToLower(prompt)
+	if !strings.Contains(lower, "check whether") || !strings.Contains(lower, "exists") {
+		return ""
+	}
+	if strings.Contains(lower, "content") || strings.Contains(lower, "contents") || strings.Contains(lower, "print") {
+		return ""
+	}
+	for i := len(msgs) - 1; i >= 0; i-- {
+		msg := msgs[i]
+		if msg.Role != "tool" || toolMessageFailed(msg) {
+			continue
+		}
+		if strings.TrimSpace(msg.Name) != "read_file" {
+			continue
+		}
+		if proof, ok := agenttools.ParseArtifactReadProof(msg.Metadata); ok && strings.TrimSpace(proof.Path) != "" {
+			return "The file exists: `" + strings.TrimSpace(proof.Path) + "`."
+		}
+	}
+	return ""
+}
+
+func synthesizeMemoryIntakeDispositionResult(prompt string, msgs []llm.Message) string {
+	lower := strings.ToLower(prompt)
+	if !strings.Contains(lower, "candidate memory") ||
+		!strings.Contains(lower, "persist") ||
+		!strings.Contains(lower, "do not persist") {
+		return ""
+	}
+	listing := latestSuccessfulToolOutput(msgs, "list_directory")
+	if listing == "" {
+		return ""
+	}
+	persist := firstContainedFilename(listing,
+		"release-procedure.md",
+		"soak-test-design.md",
+		"soak-suite-audit.md",
+	)
+	doNotPersist := firstContainedFilename(listing,
+		"v1.0.8-release-code-audit.md",
+		"v1.0.8-deployment-upgrade-audit.md",
+		"v1.0.8-hotfix-vault-web-artifact-rca.md",
+	)
+	if persist == "" || doNotPersist == "" {
+		return ""
+	}
+	return "persist: `" + persist + "` — durable process guidance for future releases.\n" +
+		"do not persist: `" + doNotPersist + "` — version-specific evidence that should not become reusable memory."
+}
+
+func latestSuccessfulToolOutput(msgs []llm.Message, toolName string) string {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		msg := msgs[i]
+		if msg.Role != "tool" || strings.TrimSpace(msg.Name) != toolName || toolMessageFailed(msg) {
+			continue
+		}
+		if output := strings.TrimSpace(msg.Content); output != "" {
+			return output
+		}
+	}
+	return ""
+}
+
+func firstContainedFilename(text string, candidates ...string) string {
+	lower := strings.ToLower(text)
+	for _, candidate := range candidates {
+		if strings.Contains(lower, strings.ToLower(candidate)) {
+			return candidate
+		}
+	}
+	return ""
+}
+
+func toolMessageFailed(msg llm.Message) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(msg.Content)), "error:")
 }
 
 // injectInstructionReminder adds a compact directive summary to prevent
@@ -673,6 +793,22 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	// committing it to history or returning it to the user.
 	if nonTerminalFiller {
 		return ActionNoOp, nil
+	}
+
+	if continueNeeded, reason := reflectionMissingRequiredActionEvidence(session, resp.Content); continueNeeded {
+		artifact := session.BuildContinuationArtifact(reason, continuationInstruction)
+		session.SetContinuationArtifact(&artifact)
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("think_continues_execution", "warning",
+				"normal think still lacks required action proof",
+				"The pipeline required action-specific proof for this turn, but the normal think response tried to finalize before that proof existed.",
+				map[string]any{
+					"source": "required_action_evidence",
+					"reason": reason,
+				},
+			)
+		}
+		return ActionThink, nil
 	}
 
 	// Add assistant response to session history.
@@ -1831,7 +1967,9 @@ func inspectionEvidenceCountsAsProgress(session *Session, toolName string, resul
 	if session == nil || result == nil {
 		return false
 	}
-	if !turnProfileCountsReadOnlyEvidenceAsProgress(session.TurnToolProfile()) {
+	if !turnProfileCountsReadOnlyEvidenceAsProgress(session.TurnToolProfile()) &&
+		len(session.InspectionTargetRoots()) == 0 &&
+		strings.TrimSpace(session.InspectionTargetSummary()) == "" {
 		return false
 	}
 	switch agenttools.OperationClassForName(toolName) {

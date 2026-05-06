@@ -371,6 +371,33 @@ func TestTaskDeferralGuard_ResolvedFolderScanRequiresInspectionEvidence(t *testi
 	}
 }
 
+func TestTaskDeferralGuard_FileExistenceCheckAllowsReadEvidence(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{
+		UserPrompt:        "Check whether /Users/jmachen/code/roboticus/docs/testing/soak-suite-audit.md exists. Do the check now and report the observed result or a concrete blocker.",
+		SelectedToolNames: []string{"read_file"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "read_file", Output: "# Soak Suite Audit"},
+		},
+	}
+	result := g.CheckWithContext("The file exists: `/Users/jmachen/code/roboticus/docs/testing/soak-suite-audit.md`.", ctx)
+	if !result.Passed {
+		t.Fatalf("file-existence read evidence should satisfy task deferral guard, got reason %q", result.Reason)
+	}
+}
+
+func TestTaskDeferralGuard_FileExistenceCheckIsNotDeferralWhenToolContextIsUnavailable(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{
+		UserPrompt:        "Check whether /Users/jmachen/code/roboticus/docs/testing/soak-suite-audit.md exists. Do the check now and report the observed result or a concrete blocker.",
+		SelectedToolNames: []string{"read_file"},
+	}
+	result := g.CheckWithContext("The file exists: `/Users/jmachen/code/roboticus/docs/testing/soak-suite-audit.md`.", ctx)
+	if !result.Passed {
+		t.Fatalf("file-existence result is not a deferral even when proof is evaluated elsewhere, got reason %q", result.Reason)
+	}
+}
+
 func TestTaskDeferralGuard_DownloadsFolderAliasRequiresInspectionEvidence(t *testing.T) {
 	g := &TaskDeferralGuard{}
 	ctx := &GuardContext{
@@ -583,5 +610,14 @@ func TestDeclaredActionGuard_NoAction(t *testing.T) {
 	result := g.CheckWithContext("It's sunny and 72 degrees.", ctx)
 	if !result.Passed {
 		t.Error("non-action prompt should pass")
+	}
+}
+
+func TestDeclaredActionGuard_DoesNotTreatOperationalBlockerAsRoleplayAction(t *testing.T) {
+	g := &DeclaredActionGuard{}
+	ctx := &GuardContext{UserPrompt: "Check whether /tmp/file.md exists and report the observed result or a concrete blocker."}
+	result := g.CheckWithContext("The file exists: `/tmp/file.md`.", ctx)
+	if !result.Passed {
+		t.Fatalf("operational blocker wording should not trigger roleplay declared-action guard: %#v", result)
 	}
 }

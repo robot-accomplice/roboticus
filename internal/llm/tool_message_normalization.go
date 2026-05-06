@@ -108,7 +108,8 @@ func (openAICompatibleMessageNormalizer) Normalize(input ProviderMessageNormaliz
 	msgs := make([]map[string]any, 0, len(input.Messages))
 	fidelity := ToolMessageExact
 	downgradedToolCalls := make(map[string]string)
-	for _, m := range input.Messages {
+	structuredToolCalls := make(map[string]struct{})
+	for i, m := range input.Messages {
 		msg := map[string]any{"role": m.Role}
 
 		if m.ToolCallID != "" {
@@ -119,6 +120,14 @@ func (openAICompatibleMessageNormalizer) Normalize(input ProviderMessageNormaliz
 				fidelity = ToolMessageRepaired
 				continue
 			}
+			if _, structured := structuredToolCalls[m.ToolCallID]; !structured {
+				msg["role"] = "assistant"
+				msg["content"] = historicalToolResultTranscript(m.Name, m)
+				msgs = append(msgs, msg)
+				fidelity = ToolMessageRepaired
+				continue
+			}
+			delete(structuredToolCalls, m.ToolCallID)
 			msg["tool_call_id"] = m.ToolCallID
 			msg["content"] = m.Content
 			if m.Name != "" {
@@ -129,7 +138,8 @@ func (openAICompatibleMessageNormalizer) Normalize(input ProviderMessageNormaliz
 		}
 
 		if m.Role == "assistant" && len(m.ToolCalls) > 0 {
-			if input.Behavior.RequireReasoningContentForToolCalls && m.ReasoningContent == "" {
+			if input.Behavior.RequireReasoningContentForToolCalls && m.ReasoningContent == "" ||
+				!assistantToolCallsImmediatelyPaired(input.Messages, i, m.ToolCalls) {
 				for _, tc := range m.ToolCalls {
 					if tc.ID == "" {
 						continue
@@ -146,6 +156,11 @@ func (openAICompatibleMessageNormalizer) Normalize(input ProviderMessageNormaliz
 				msg["reasoning_content"] = m.ReasoningContent
 			}
 			msg["tool_calls"] = openAICompatibleToolCalls(m.ToolCalls)
+			for _, tc := range m.ToolCalls {
+				if tc.ID != "" {
+					structuredToolCalls[tc.ID] = struct{}{}
+				}
+			}
 			msgs = append(msgs, msg)
 			continue
 		}
@@ -162,6 +177,37 @@ func (openAICompatibleMessageNormalizer) Normalize(input ProviderMessageNormaliz
 		msgs = append(msgs, msg)
 	}
 	return msgs, fidelity, nil
+}
+
+func assistantToolCallsImmediatelyPaired(messages []Message, assistantIdx int, toolCalls []ToolCall) bool {
+	if len(toolCalls) == 0 {
+		return true
+	}
+	required := make(map[string]struct{}, len(toolCalls))
+	for _, tc := range toolCalls {
+		if strings.TrimSpace(tc.ID) == "" {
+			return false
+		}
+		required[tc.ID] = struct{}{}
+	}
+	if len(required) != len(toolCalls) {
+		return false
+	}
+	for offset := 1; offset <= len(toolCalls); offset++ {
+		idx := assistantIdx + offset
+		if idx >= len(messages) {
+			return false
+		}
+		next := messages[idx]
+		if next.Role != "tool" || strings.TrimSpace(next.ToolCallID) == "" {
+			return false
+		}
+		if _, ok := required[next.ToolCallID]; !ok {
+			return false
+		}
+		delete(required, next.ToolCallID)
+	}
+	return len(required) == 0
 }
 
 func historicalToolCallTranscript(m Message) string {
@@ -214,10 +260,27 @@ func (ollamaMessageNormalizer) Qualifies(input ProviderMessageNormalizationInput
 func (ollamaMessageNormalizer) Normalize(input ProviderMessageNormalizationInput) ([]map[string]any, ToolMessageNormalizationFidelity, error) {
 	msgs := make([]map[string]any, 0, len(input.Messages))
 	fidelity := ToolMessageExact
-	for _, m := range input.Messages {
+	downgradedToolCalls := make(map[string]string)
+	structuredToolCalls := make(map[string]struct{})
+	for i, m := range input.Messages {
 		msg := map[string]any{"role": m.Role}
 
 		if m.ToolCallID != "" {
+			if toolName, downgraded := downgradedToolCalls[m.ToolCallID]; downgraded {
+				msg["role"] = "assistant"
+				msg["content"] = historicalToolResultTranscript(toolName, m)
+				msgs = append(msgs, msg)
+				fidelity = ToolMessageRepaired
+				continue
+			}
+			if _, structured := structuredToolCalls[m.ToolCallID]; !structured {
+				msg["role"] = "assistant"
+				msg["content"] = historicalToolResultTranscript(m.Name, m)
+				msgs = append(msgs, msg)
+				fidelity = ToolMessageRepaired
+				continue
+			}
+			delete(structuredToolCalls, m.ToolCallID)
 			toolName := strings.TrimSpace(m.Name)
 			if toolName == "" {
 				return nil, ToolMessageRepaired, fmt.Errorf("ollama tool result message missing tool name for tool_call_id %q", m.ToolCallID)
@@ -231,6 +294,18 @@ func (ollamaMessageNormalizer) Normalize(input ProviderMessageNormalizationInput
 		}
 
 		if m.Role == "assistant" && len(m.ToolCalls) > 0 {
+			if !assistantToolCallsImmediatelyPaired(input.Messages, i, m.ToolCalls) {
+				for _, tc := range m.ToolCalls {
+					if tc.ID == "" {
+						continue
+					}
+					downgradedToolCalls[tc.ID] = tc.Function.Name
+				}
+				msg["content"] = historicalToolCallTranscript(m)
+				msgs = append(msgs, msg)
+				fidelity = ToolMessageRepaired
+				continue
+			}
 			msg["content"] = m.Content
 			toolCalls, transformed, err := ollamaToolCalls(m.ToolCalls)
 			if err != nil {
@@ -240,6 +315,11 @@ func (ollamaMessageNormalizer) Normalize(input ProviderMessageNormalizationInput
 				fidelity = ToolMessageRepaired
 			}
 			msg["tool_calls"] = toolCalls
+			for _, tc := range m.ToolCalls {
+				if tc.ID != "" {
+					structuredToolCalls[tc.ID] = struct{}{}
+				}
+			}
 			msgs = append(msgs, msg)
 			continue
 		}

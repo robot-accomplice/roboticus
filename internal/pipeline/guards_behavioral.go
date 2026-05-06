@@ -247,7 +247,11 @@ func (g *TaskDeferralGuard) CheckWithContext(content string, ctx *GuardContext) 
 	if ctx == nil {
 		return GuardResult{Passed: true}
 	}
-	if requiresActionSpecificEvidence(ctx) && guardContextHasActionSurface(ctx) && !hasRequestedActionEvidence(ctx) && !hasConcreteActionBlock(ctx, content) {
+	if requiresActionSpecificEvidence(ctx) &&
+		guardContextHasActionSurface(ctx) &&
+		!hasRequestedActionEvidence(ctx) &&
+		!reportsFileExistenceCheckResult(ctx, content) &&
+		!hasConcreteActionBlock(ctx, content) {
 		return GuardResult{
 			Passed: false,
 			Retry:  true,
@@ -607,6 +611,33 @@ func hasRequestedActionEvidence(ctx *GuardContext) bool {
 	return false
 }
 
+func reportsFileExistenceCheckResult(ctx *GuardContext, content string) bool {
+	if ctx == nil {
+		return false
+	}
+	promptLower := strings.ToLower(ctx.UserPrompt)
+	if !strings.Contains(promptLower, "check whether") || !strings.Contains(promptLower, "exists") {
+		return false
+	}
+	contentLower := strings.ToLower(content)
+	if !strings.Contains(contentLower, "exists") {
+		return false
+	}
+	for _, path := range extractInspectionPathCandidates(ctx.UserPrompt) {
+		trimmed := strings.TrimSpace(path)
+		if trimmed != "" && strings.Contains(content, trimmed) {
+			return true
+		}
+	}
+	for _, token := range strings.Fields(ctx.UserPrompt) {
+		candidate := strings.Trim(token, "`'\".,;:()[]{}")
+		if strings.Contains(candidate, "/") && strings.Contains(content, candidate) {
+			return true
+		}
+	}
+	return false
+}
+
 func schedulingPromptAsksForObservedDetails(ctx *GuardContext) bool {
 	if ctx == nil || requestedActionClass(ctx) != agenttools.OperationScheduling {
 		return false
@@ -889,6 +920,9 @@ func (g *DeclaredActionGuard) CheckWithContext(content string, ctx *GuardContext
 		return GuardResult{Passed: true}
 	}
 	userLower := strings.ToLower(ctx.UserPrompt)
+	if !looksLikeRoleplayDeclaredActionContext(userLower) {
+		return GuardResult{Passed: true}
+	}
 	var declaredVerb string
 	for _, v := range actionVerbs {
 		if strings.Contains(userLower, v) {
@@ -918,6 +952,17 @@ func (g *DeclaredActionGuard) CheckWithContext(content string, ctx *GuardContext
 		Passed: false, Retry: true,
 		Reason: "declared action '" + declaredVerb + "' was not resolved in response",
 	}
+}
+
+func looksLikeRoleplayDeclaredActionContext(userLower string) bool {
+	if containsAnyMarker(userLower, []string{
+		"goblin", "orc", "dragon", "sword", "spell", "dungeon", "d20",
+		"roll", "initiative", "armor class", "hit points", "hp", "npc",
+	}) {
+		return true
+	}
+	return containsAnyMarker(userLower, []string{"i attack", "i cast", "i dodge", "i parry", "i shoot"}) &&
+		!containsAnyMarker(userLower, []string{"blocker", "blocked", "policy", "filesystem", "file", "path", "tool"})
 }
 
 // --- PerspectiveGuard (Wave 8, #78) ---
@@ -1025,6 +1070,13 @@ func (g *InternalProtocolGuard) Check(content string) GuardResult {
 			Reason: "internal continuation scaffold leaked into assistant output",
 		}
 	}
+	if containsRawXMLOutsideCodeBlock(content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "raw XML/HTML-like markup leaked outside a fenced code block",
+		}
+	}
 	modified := content
 	for _, marker := range internalProtocolMarkers {
 		if strings.Contains(modified, marker) {
@@ -1069,6 +1121,37 @@ func (g *InternalProtocolGuard) Check(content string) GuardResult {
 	}
 	return GuardResult{Passed: true}
 }
+
+var xmlLikeTagPattern = regexp.MustCompile(`(?i)</?[a-z][a-z0-9:_-]*(?:\s+[^<>\n]*)?/?>`)
+
+func containsRawXMLOutsideCodeBlock(content string) bool {
+	return xmlLikeTagPattern.MatchString(stripFencedCodeBlocks(content))
+}
+
+func stripFencedCodeBlocks(content string) string {
+	lines := strings.Split(content, "\n")
+	var kept []string
+	inFence := false
+	fenceMarker := ""
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if !inFence {
+			if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+				inFence = true
+				fenceMarker = trimmed[:3]
+				continue
+			}
+			kept = append(kept, line)
+			continue
+		}
+		if strings.HasPrefix(trimmed, fenceMarker) {
+			inFence = false
+			fenceMarker = ""
+		}
+	}
+	return strings.Join(kept, "\n")
+}
+
 func (g *InternalProtocolGuard) CheckWithContext(content string, ctx *GuardContext) GuardResult {
 	if responseLooksLikeHallucinatedInjectionAlert(content, ctx) {
 		return GuardResult{

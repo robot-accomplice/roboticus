@@ -62,7 +62,7 @@ jobs:
     name: Test (${{ matrix.os }})
     needs: [lint]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -81,10 +81,12 @@ jobs:
         # -timeout bumped from 300s -> 20m in v1.0.6: race detector adds
         # 2-10x overhead per package, and the test surface grew (agentic
         # retrieval, memory consolidation, executive state, knowledge graph).
-        # Locally ~275s without race; under -race on CI the old 300s cap
-        # was exceeded by internal/db alone. 20m gives headroom to surface
-        # real test failures instead of spurious timeouts.
-        run: go test -race -coverprofile=coverage.out -covermode=atomic -timeout 20m ./...
+        # v1.0.8 separates the heavier Linux race+atomic-coverage surface from
+        # race-only: route/API packages create many full temp SQLite stores, and
+        # atomic coverage adds enough overhead to exceed 20m without indicating
+        # a deadlock. Keep this budget high enough to surface real assertions,
+        # while macOS race-only remains at 20m.
+        run: go test -race -coverprofile=coverage.out -covermode=atomic -timeout 30m ./...
 
       - name: Run unit tests with race detector
         if: matrix.os == 'macos-latest'

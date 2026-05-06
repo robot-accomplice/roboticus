@@ -47,6 +47,7 @@ func TestToolMessageNormalizationFactory_OpenAICompatible_PreservesReasoningCont
 					},
 				}},
 			},
+			{Role: "tool", ToolCallID: "call_1", Name: "search", Content: "ok"},
 		},
 	})
 	if result.Disposition != ToolMessageNoTransformNeeded {
@@ -58,6 +59,110 @@ func TestToolMessageNormalizationFactory_OpenAICompatible_PreservesReasoningCont
 	}
 	if assistant["content"] != "" {
 		t.Fatalf("content = %v, want empty string", assistant["content"])
+	}
+}
+
+func TestToolMessageNormalizationFactory_OpenAICompatible_DowngradesUnpairedAssistantToolCalls(t *testing.T) {
+	result := NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
+		Format: FormatOpenAI,
+		Messages: []Message{
+			{Role: "user", Content: "find it"},
+			{
+				Role:             "assistant",
+				ReasoningContent: "current thinking state",
+				ToolCalls: []ToolCall{{
+					ID:   "call_unpaired",
+					Type: "function",
+					Function: ToolCallFunc{
+						Name:      "search",
+						Arguments: `{"query":"vault"}`,
+					},
+				}},
+			},
+			{Role: "assistant", Content: "fallback answer"},
+		},
+	})
+	if result.Disposition != ToolMessageQualifiedTransform {
+		t.Fatalf("disposition = %q, want %q", result.Disposition, ToolMessageQualifiedTransform)
+	}
+	if result.Fidelity != ToolMessageRepaired {
+		t.Fatalf("fidelity = %q, want repaired", result.Fidelity)
+	}
+	assistant := result.Messages[1]
+	if _, ok := assistant["tool_calls"]; ok {
+		t.Fatalf("unpaired assistant tool_calls should be downgraded: %v", assistant)
+	}
+	if _, ok := assistant["reasoning_content"]; ok {
+		t.Fatalf("downgraded assistant should not keep provider reasoning protocol fields: %v", assistant)
+	}
+	if got := assistant["content"].(string); !strings.Contains(got, "Assistant requested tool search") {
+		t.Fatalf("downgraded assistant content = %q", got)
+	}
+}
+
+func TestToolMessageNormalizationFactory_OpenAICompatible_DowngradesPartialToolCallPair(t *testing.T) {
+	result := NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
+		Format: FormatOpenAI,
+		Messages: []Message{
+			{Role: "user", Content: "find it"},
+			{
+				Role: "assistant",
+				ToolCalls: []ToolCall{
+					{
+						ID:       "call_a",
+						Type:     "function",
+						Function: ToolCallFunc{Name: "list_directory", Arguments: `{"path":"."}`},
+					},
+					{
+						ID:       "call_b",
+						Type:     "function",
+						Function: ToolCallFunc{Name: "read_file", Arguments: `{"path":"note.md"}`},
+					},
+				},
+			},
+			{Role: "tool", ToolCallID: "call_a", Name: "list_directory", Content: "note.md"},
+			{Role: "assistant", Content: "continuing after partial evidence"},
+		},
+	})
+	if result.Disposition != ToolMessageQualifiedTransform {
+		t.Fatalf("disposition = %q, want %q", result.Disposition, ToolMessageQualifiedTransform)
+	}
+	assistant := result.Messages[1]
+	if _, ok := assistant["tool_calls"]; ok {
+		t.Fatalf("partial assistant tool_calls should be downgraded: %v", assistant)
+	}
+	tool := result.Messages[2]
+	if tool["role"] != "assistant" {
+		t.Fatalf("partial tool result role = %v, want assistant transcript", tool["role"])
+	}
+	if _, ok := tool["tool_call_id"]; ok {
+		t.Fatalf("partial tool_call_id should not be replayed: %v", tool)
+	}
+	if got := tool["content"].(string); !strings.Contains(got, "Tool result from list_directory") {
+		t.Fatalf("partial tool result content = %q", got)
+	}
+}
+
+func TestToolMessageNormalizationFactory_OpenAICompatible_DowngradesOrphanToolResult(t *testing.T) {
+	result := NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
+		Format: FormatOpenAI,
+		Messages: []Message{
+			{Role: "user", Content: "find it"},
+			{Role: "tool", ToolCallID: "call_orphan", Name: "search", Content: "orphan result"},
+		},
+	})
+	if result.Disposition != ToolMessageQualifiedTransform {
+		t.Fatalf("disposition = %q, want %q", result.Disposition, ToolMessageQualifiedTransform)
+	}
+	tool := result.Messages[1]
+	if tool["role"] != "assistant" {
+		t.Fatalf("orphan tool result role = %v, want assistant transcript", tool["role"])
+	}
+	if _, ok := tool["tool_call_id"]; ok {
+		t.Fatalf("orphan tool_call_id should not be replayed: %v", tool)
+	}
+	if got := tool["content"].(string); !strings.Contains(got, "Tool result from search") {
+		t.Fatalf("orphan tool result content = %q", got)
 	}
 }
 
@@ -122,11 +227,14 @@ func TestToolMessageNormalizationFactory_OpenAICompatible_DowngradesToolReplayMi
 	}
 
 	currentAssistant := result.Messages[3]
-	if currentAssistant["reasoning_content"] != "current thinking state" {
-		t.Fatalf("current reasoning_content = %v", currentAssistant["reasoning_content"])
+	if _, ok := currentAssistant["tool_calls"]; ok {
+		t.Fatalf("unpaired current assistant tool_calls should be downgraded: %v", currentAssistant)
 	}
-	if _, ok := currentAssistant["tool_calls"]; !ok {
-		t.Fatalf("current assistant tool_calls should remain structured: %v", currentAssistant)
+	if _, ok := currentAssistant["reasoning_content"]; ok {
+		t.Fatalf("downgraded current assistant should not keep reasoning_content: %v", currentAssistant)
+	}
+	if got := currentAssistant["content"].(string); !strings.Contains(got, "Assistant requested tool read_file") {
+		t.Fatalf("current assistant content = %q", got)
 	}
 }
 
@@ -189,16 +297,69 @@ func TestToolMessageNormalizationFactory_Ollama_RewritesToolMessages(t *testing.
 	}
 }
 
+func TestToolMessageNormalizationFactory_Ollama_DowngradesUnpairedAssistantToolCalls(t *testing.T) {
+	result := NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
+		Format: FormatOllama,
+		Messages: []Message{
+			{Role: "user", Content: "find it"},
+			{Role: "assistant", ToolCalls: []ToolCall{{
+				ID:   "call_unpaired",
+				Type: "function",
+				Function: ToolCallFunc{
+					Name:      "search",
+					Arguments: `{"query":"vault"}`,
+				},
+			}}},
+			{Role: "assistant", Content: "fallback answer"},
+		},
+	})
+	if result.Disposition != ToolMessageQualifiedTransform {
+		t.Fatalf("disposition = %q, want %q", result.Disposition, ToolMessageQualifiedTransform)
+	}
+	assistant := result.Messages[1]
+	if _, ok := assistant["tool_calls"]; ok {
+		t.Fatalf("unpaired ollama assistant tool_calls should be downgraded: %v", assistant)
+	}
+	if got := assistant["content"].(string); !strings.Contains(got, "Assistant requested tool search") {
+		t.Fatalf("downgraded assistant content = %q", got)
+	}
+}
+
+func TestToolMessageNormalizationFactory_Ollama_DowngradesOrphanToolResult(t *testing.T) {
+	result := NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
+		Format: FormatOllama,
+		Messages: []Message{
+			{Role: "user", Content: "find it"},
+			{Role: "tool", ToolCallID: "call_orphan", Name: "search", Content: "orphan result"},
+		},
+	})
+	if result.Disposition != ToolMessageQualifiedTransform {
+		t.Fatalf("disposition = %q, want %q", result.Disposition, ToolMessageQualifiedTransform)
+	}
+	tool := result.Messages[1]
+	if tool["role"] != "assistant" {
+		t.Fatalf("orphan ollama tool result role = %v, want assistant transcript", tool["role"])
+	}
+	if _, ok := tool["tool_name"]; ok {
+		t.Fatalf("orphan ollama tool_name should not be replayed: %v", tool)
+	}
+	if got := tool["content"].(string); !strings.Contains(got, "Tool result from search") {
+		t.Fatalf("orphan tool result content = %q", got)
+	}
+}
+
 func TestToolMessageNormalizationFactory_Ollama_InvalidArgumentsFail(t *testing.T) {
 	result := NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
 		Format: FormatOllama,
 		Messages: []Message{
 			{Role: "assistant", ToolCalls: []ToolCall{{
+				ID: "call_invalid",
 				Function: ToolCallFunc{
 					Name:      "obsidian_write",
 					Arguments: `{"path":"note.md"`,
 				},
 			}}},
+			{Role: "tool", ToolCallID: "call_invalid", Name: "obsidian_write", Content: "not reached"},
 		},
 	})
 	if result.Disposition != ToolMessageTransformFailed {

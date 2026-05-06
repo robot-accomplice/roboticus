@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	agenttools "roboticus/internal/agent/tools"
@@ -317,6 +318,14 @@ func VerifyResponse(content string, ctx VerificationContext) VerificationResult 
 		}
 	}
 
+	if paths := artifactTopicDriftPaths(ctx); len(paths) > 0 {
+		result.Passed = false
+		result.Issues = append(result.Issues, VerificationIssue{
+			Code:   "artifact_topic_drift",
+			Detail: "written artifact topic appears unrelated to the active requested objective: " + strings.Join(paths, ", "),
+		})
+	}
+
 	if artifactClaims.HasUnsupported() {
 		result.Passed = false
 		result.Issues = append(result.Issues, VerificationIssue{
@@ -479,7 +488,7 @@ func verificationAllowsArtifactBackedCompletion(ctx VerificationContext) bool {
 
 func verificationIsArtifactAuthoringPrompt(prompt string) bool {
 	lower := strings.ToLower(prompt)
-	if !containsAny(lower, "write", "create", "save", "generate", "draft") {
+	if !containsAny(lower, "write", "create", "save", "generate", "draft", "capture", "capturing") {
 		return false
 	}
 	return containsAny(lower,
@@ -1041,6 +1050,101 @@ func artifactContentHasPlaceholderScaffolding(content string) bool {
 	)
 }
 
+func artifactTopicDriftPaths(ctx VerificationContext) []string {
+	if len(ctx.ArtifactProofs) == 0 || len(ctx.ExpectedArtifacts) > 0 {
+		return nil
+	}
+	if !verificationIsArtifactAuthoringPrompt(ctx.UserPrompt) {
+		return nil
+	}
+	promptTokens := artifactTopicTokens(ctx.UserPrompt)
+	if len(promptTokens) < 2 {
+		return nil
+	}
+	var drifted []string
+	for _, proof := range ctx.ArtifactProofs {
+		evidence := artifactProofTopicEvidence(proof)
+		proofTokens := artifactTopicTokens(evidence)
+		if len(proofTokens) < 2 || topicTokenOverlap(promptTokens, proofTokens) > 0 {
+			continue
+		}
+		path := strings.TrimSpace(proof.ResolvedPath)
+		if path == "" {
+			path = strings.TrimSpace(proof.Path)
+		}
+		if path == "" {
+			path = "(unknown artifact)"
+		}
+		drifted = append(drifted, path)
+	}
+	return drifted
+}
+
+func artifactProofTopicEvidence(proof agenttools.ArtifactProof) string {
+	var parts []string
+	parts = append(parts, proof.Path, proof.ResolvedPath, filepath.Base(proof.Path), filepath.Base(proof.ResolvedPath))
+	content := strings.TrimSpace(proof.Content)
+	if content == "" {
+		content = strings.TrimSpace(proof.ContentPreview)
+	}
+	if content != "" {
+		parts = append(parts, firstArtifactTopicLines(content, 4))
+	}
+	return strings.Join(parts, " ")
+}
+
+func firstArtifactTopicLines(content string, maxLines int) string {
+	var lines []string
+	for _, line := range strings.Split(content, "\n") {
+		trimmed := strings.TrimSpace(strings.TrimPrefix(line, "#"))
+		if trimmed == "" {
+			continue
+		}
+		lines = append(lines, trimmed)
+		if len(lines) >= maxLines {
+			break
+		}
+	}
+	return strings.Join(lines, " ")
+}
+
+func artifactTopicTokens(s string) map[string]struct{} {
+	tokens := map[string]struct{}{}
+	for _, token := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < '0' || r > '9')
+	}) {
+		token = strings.TrimSpace(token)
+		if len(token) < 4 || artifactTopicStopword(token) {
+			continue
+		}
+		tokens[token] = struct{}{}
+	}
+	return tokens
+}
+
+func artifactTopicStopword(token string) bool {
+	switch token {
+	case "about", "above", "action", "again", "assistant", "based", "capture", "capturing",
+		"content", "create", "created", "directory", "document", "draft", "everything",
+		"explicit", "file", "folder", "from", "markdown", "note", "output", "path",
+		"please", "report", "retry", "same", "said", "save", "saved", "that", "this",
+		"using", "vault", "with", "write", "written", "your":
+		return true
+	default:
+		return false
+	}
+}
+
+func topicTokenOverlap(a, b map[string]struct{}) int {
+	var count int
+	for token := range a {
+		if _, ok := b[token]; ok {
+			count++
+		}
+	}
+	return count
+}
+
 func (vr VerificationResult) RetryMessage() string {
 	if vr.Passed || len(vr.Issues) == 0 {
 		return ""
@@ -1070,6 +1174,10 @@ func (vr VerificationResult) RetryMessage() string {
 	if vr.HasIssue("artifact_placeholder_content") {
 		return "Your previous response failed verification: " + strings.Join(parts, "; ") +
 			". Continue the research or clearly report the blocking evidence; do not finalize a public-information artifact that still contains placeholders."
+	}
+	if vr.HasIssue("artifact_topic_drift") {
+		return "Your previous response failed verification: " + strings.Join(parts, "; ") +
+			". Revise by preserving the active user objective and using artifact-write proof for an artifact whose title and content match that objective. Do not substitute a stale or unrelated topic."
 	}
 	return "Your previous response failed verification: " + strings.Join(parts, "; ") +
 		". Revise the answer so it matches the available evidence, covers each requested part, and acknowledges uncertainty where needed."

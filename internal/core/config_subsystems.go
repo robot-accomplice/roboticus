@@ -204,8 +204,12 @@ type DiscoveryConfig struct {
 
 // BackupsConfig holds backup settings.
 type BackupsConfig struct {
-	Enabled       bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	RetentionDays int  `json:"retention_days" toml:"retention_days" mapstructure:"retention_days"`
+	Enabled                         bool   `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	RetentionDays                   int    `json:"retention_days" toml:"retention_days" mapstructure:"retention_days"`
+	MaxCount                        int    `json:"max_count" toml:"max_count" mapstructure:"max_count"`
+	Directory                       string `json:"directory" toml:"directory" mapstructure:"directory"`
+	DatabaseSnapshotIntervalMinutes int    `json:"database_snapshot_interval_minutes" toml:"database_snapshot_interval_minutes" mapstructure:"database_snapshot_interval_minutes"`
+	IntegrityCheckIntervalMinutes   int    `json:"integrity_check_interval_minutes" toml:"integrity_check_interval_minutes" mapstructure:"integrity_check_interval_minutes"`
 }
 
 // ContextBudgetConfig holds per-layer context budget settings.

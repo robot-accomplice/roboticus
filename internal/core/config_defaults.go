@@ -245,8 +245,11 @@ func DefaultConfig() Config {
 			Enabled: false,
 		},
 		Backups: BackupsConfig{
-			Enabled:       false,
-			RetentionDays: 30,
+			Enabled:                         true,
+			RetentionDays:                   30,
+			MaxCount:                        24,
+			DatabaseSnapshotIntervalMinutes: 360,
+			IntegrityCheckIntervalMinutes:   60,
 		},
 		Heartbeat: HeartbeatConfig{
 			IntervalSeconds:            60,

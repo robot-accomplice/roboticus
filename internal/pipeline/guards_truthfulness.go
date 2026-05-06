@@ -460,7 +460,7 @@ func selectedToolNameIsBrowserLike(name string) bool {
 }
 
 func persistentArtifactProofRequired(prompt string) bool {
-	return len(ParseExpectedArtifactSpecs(prompt)) > 0 || looksLikeBoundedAuthoringTask(strings.ToLower(prompt))
+	return looksLikeArtifactWriteTurn(prompt)
 }
 
 func responseClaimsPersistentArtifactMutation(content string) bool {
@@ -609,7 +609,12 @@ func normalizeInspectionEntry(line string) string {
 	entry = strings.TrimPrefix(entry, "- ")
 	entry = strings.TrimPrefix(entry, "* ")
 	entry = strings.Trim(entry, "`'\" ")
+	entry = stripInspectionEntryAdornment(entry)
 	if entry == "" || strings.HasPrefix(entry, "{") || strings.HasPrefix(entry, "[") {
+		return ""
+	}
+	lower := strings.ToLower(entry)
+	if strings.HasPrefix(lower, "matched ") && strings.Contains(lower, " showing first ") {
 		return ""
 	}
 	entry = strings.TrimRight(entry, "/")
@@ -618,6 +623,12 @@ func normalizeInspectionEntry(line string) string {
 		return ""
 	}
 	return base
+}
+
+var inspectionEntryAdornmentRE = regexp.MustCompile(`\s+\((?:\d+(?:\.\d+)?\s*)?(?:bytes?|kb|mb|gb|items?|entries?)\)\s*$`)
+
+func stripInspectionEntryAdornment(entry string) string {
+	return strings.TrimSpace(inspectionEntryAdornmentRE.ReplaceAllString(entry, ""))
 }
 
 func contentMentionsObservedInspectionEntry(content string, entries []string) bool {

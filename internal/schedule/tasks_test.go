@@ -34,6 +34,31 @@ func (s *stubDB) QueryRowContext(_ context.Context, _ string, _ ...any) *sql.Row
 
 type stubResult int64
 
+type stubMaintenanceDB struct {
+	healthy       bool
+	quickCheck    []string
+	checkErr      error
+	backupPath    string
+	backupErr     error
+	checkCount    int
+	backupCount   int
+	lastBackupDir string
+}
+
+func (s *stubMaintenanceDB) CheckDatabaseIntegrity(_ context.Context) (bool, []string, error) {
+	s.checkCount++
+	if s.quickCheck == nil {
+		s.quickCheck = []string{"ok"}
+	}
+	return s.healthy, s.quickCheck, s.checkErr
+}
+
+func (s *stubMaintenanceDB) CreateVerifiedDatabaseBackup(_ context.Context, dir string, _ int, _ int, _ string) (string, error) {
+	s.backupCount++
+	s.lastBackupDir = dir
+	return s.backupPath, s.backupErr
+}
+
 func (r stubResult) LastInsertId() (int64, error) { return int64(r), nil }
 func (r stubResult) RowsAffected() (int64, error) { return int64(r), nil }
 
@@ -117,6 +142,56 @@ func TestMaintenanceLoopTask_Run_ExecutesCleanupQueries(t *testing.T) {
 		t.Fatalf("second query should clear expired leases, got %q", store.queries[1])
 	}
 	if result.Message != "evicted=1 leases_cleared=1" {
+		t.Fatalf("message = %q", result.Message)
+	}
+}
+
+func TestMaintenanceLoopTask_Run_DatabaseIntegrityAndBackup(t *testing.T) {
+	store := &stubDB{}
+	maintenance := &stubMaintenanceDB{healthy: true, backupPath: "/tmp/state.db.backup.db"}
+	task := &MaintenanceLoopTask{
+		Store:             store,
+		Database:          maintenance,
+		BackupsEnabled:    true,
+		BackupDir:         "/tmp/db-backups",
+		BackupRetention:   30,
+		BackupMaxCount:    2,
+		BackupInterval:    time.Hour,
+		IntegrityInterval: time.Hour,
+	}
+
+	result := task.Run(context.Background(), &TickContext{})
+	if !result.Success {
+		t.Fatalf("task should succeed: %+v", result)
+	}
+	if maintenance.checkCount != 1 {
+		t.Fatalf("check count = %d, want 1", maintenance.checkCount)
+	}
+	if maintenance.backupCount != 1 {
+		t.Fatalf("backup count = %d, want 1", maintenance.backupCount)
+	}
+	if maintenance.lastBackupDir != "/tmp/db-backups" {
+		t.Fatalf("backup dir = %q", maintenance.lastBackupDir)
+	}
+	if !strings.Contains(result.Message, "integrity=ok") || !strings.Contains(result.Message, "backup=/tmp/state.db.backup.db") {
+		t.Fatalf("message missing database maintenance evidence: %q", result.Message)
+	}
+}
+
+func TestMaintenanceLoopTask_Run_FailsOnUnhealthyDatabase(t *testing.T) {
+	store := &stubDB{}
+	maintenance := &stubMaintenanceDB{healthy: false, quickCheck: []string{"bad page"}}
+	task := &MaintenanceLoopTask{
+		Store:             store,
+		Database:          maintenance,
+		IntegrityInterval: time.Hour,
+	}
+
+	result := task.Run(context.Background(), &TickContext{})
+	if result.Success {
+		t.Fatalf("task should fail on unhealthy database: %+v", result)
+	}
+	if !strings.Contains(result.Message, "database quick_check failed") {
 		t.Fatalf("message = %q", result.Message)
 	}
 }

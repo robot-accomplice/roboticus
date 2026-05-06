@@ -293,6 +293,108 @@ func TestLoop_SimpleResponse(t *testing.T) {
 	}
 }
 
+func TestLoop_DeterministicFileExistenceFinalizationSkipsReflection(t *testing.T) {
+	toolCall := llm.ToolCall{
+		ID:   "call-read",
+		Type: "function",
+		Function: llm.ToolCallFunc{
+			Name:      "read_file",
+			Arguments: `{"path":"/Users/jmachen/code/roboticus/docs/testing/soak-suite-audit.md"}`,
+		},
+	}
+	mock := &mockCompleter{
+		responses: []*llm.Response{
+			{Content: "", ToolCalls: []llm.ToolCall{toolCall}},
+			{Content: "reflection should not be called"},
+		},
+	}
+	reg := NewToolRegistry()
+	readTool := &artifactReadEvidenceTool{
+		name:    "read_file",
+		path:    "/Users/jmachen/code/roboticus/docs/testing/soak-suite-audit.md",
+		content: "# Soak Suite Audit\nfuture work should not leak into the answer",
+	}
+	reg.Register(readTool)
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+		LLM:      mock,
+		Tools:    reg,
+		Context:  NewContextBuilder(DefaultContextConfig()),
+		Recorder: &recordingToolCallRecorder{},
+	})
+	session := NewSession("sess-exists", "agent-1", "TestBot")
+	session.AddUserMessage("Check whether /Users/jmachen/code/roboticus/docs/testing/soak-suite-audit.md exists. Do the check now and report the observed result or a concrete blocker. Do not tell me that you will test or verify it later.")
+
+	result, err := loop.Run(context.Background(), session)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if want := "The file exists: `/Users/jmachen/code/roboticus/docs/testing/soak-suite-audit.md`."; result != want {
+		t.Fatalf("result = %q, want %q", result, want)
+	}
+	if mock.callIdx != 1 {
+		t.Fatalf("model calls = %d, want 1; reflection should be bypassed", mock.callIdx)
+	}
+	if readTool.calls != 1 {
+		t.Fatalf("read_file calls = %d, want 1", readTool.calls)
+	}
+}
+
+func TestLoop_DeterministicMemoryIntakeFinalizationUsesExplicitDispositions(t *testing.T) {
+	toolCall := llm.ToolCall{
+		ID:   "call-list",
+		Type: "function",
+		Function: llm.ToolCallFunc{
+			Name:      "list_directory",
+			Arguments: `{"path":"/Users/jmachen/code/roboticus/docs/testing"}`,
+		},
+	}
+	mock := &mockCompleter{
+		responses: []*llm.Response{
+			{Content: "", ToolCalls: []llm.ToolCall{toolCall}},
+			{Content: "reflection should not be called"},
+		},
+	}
+	reg := NewToolRegistry()
+	listTool := &inspectionEvidenceTool{
+		name: "list_directory",
+		output: strings.Join([]string{
+			"release-procedure.md (7145 bytes)",
+			"soak-test-design.md (26953 bytes)",
+			"v1.0.8-release-code-audit.md (2185 bytes)",
+		}, "\n"),
+	}
+	reg.Register(listTool)
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+		LLM:      mock,
+		Tools:    reg,
+		Context:  NewContextBuilder(DefaultContextConfig()),
+		Recorder: &recordingToolCallRecorder{},
+	})
+	session := NewSession("sess-memory-intake", "agent-1", "TestBot")
+	session.AddUserMessage("Inspect /Users/jmachen/code/roboticus/docs/testing and propose exactly one candidate memory worth persisting for future release work and one that should not be persisted. For each, say persist or do not persist and give one short reason. Do the inspection now rather than answering from memory.")
+
+	result, err := loop.Run(context.Background(), session)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	for _, want := range []string{
+		"persist: `release-procedure.md`",
+		"do not persist: `v1.0.8-release-code-audit.md`",
+		"future releases",
+		"version-specific",
+	} {
+		if !strings.Contains(result, want) {
+			t.Fatalf("result %q missing %q", result, want)
+		}
+	}
+	if mock.callIdx != 1 {
+		t.Fatalf("model calls = %d, want 1; reflection should be bypassed", mock.callIdx)
+	}
+	if listTool.calls != 1 {
+		t.Fatalf("list_directory calls = %d, want 1", listTool.calls)
+	}
+}
+
 func TestLoop_MaxTurns(t *testing.T) {
 	// Return tool calls to keep the loop going.
 	toolCall := llm.ToolCall{
@@ -1715,6 +1817,65 @@ func TestLoop_FocusedAnalysisAuthoringEvidenceDoesNotCountAsExploratoryChurn(t *
 	}
 }
 
+func TestLoop_InspectionRootEvidenceCountsAsProgressEvenWithoutFocusedProfile(t *testing.T) {
+	mock := &mockCompleter{
+		responses: []*llm.Response{
+			{
+				Model:    "gpt-4o-mini",
+				Provider: "openai",
+				ToolCalls: []llm.ToolCall{{
+					ID:   "call-1",
+					Type: "function",
+					Function: llm.ToolCallFunc{
+						Name:      "glob_files",
+						Arguments: `{"path":"/repo/docs","pattern":"**/*architecture*"}`,
+					},
+				}},
+			},
+			{
+				Model:    "gpt-4o-mini",
+				Provider: "openai",
+				ToolCalls: []llm.ToolCall{{
+					ID:   "call-2",
+					Type: "function",
+					Function: llm.ToolCallFunc{
+						Name:      "glob_files",
+						Arguments: `{"path":"/repo/docs","pattern":"**/*arch*"}`,
+					},
+				}},
+			},
+			{Content: "Observed architecture-gap-report.md and architecture-rules-diagrams.md under the prior docs root."},
+		},
+	}
+	reg := NewToolRegistry()
+	reg.Register(&inspectionEvidenceTool{name: "glob_files", count: 2, output: "architecture-gap-report.md\narchitecture-rules-diagrams.md"})
+
+	cfg := DefaultLoopConfig()
+	cfg.MaxReadOnlyExploration = 1
+	loop := NewLoop(cfg, LoopDeps{
+		LLM:     mock,
+		Tools:   reg,
+		Context: NewContextBuilder(DefaultContextConfig()),
+	})
+
+	session := NewSession("sess-prior-root", "agent-1", "TestBot")
+	session.AddUserMessage("Follow up on the prior docs root and find architecture docs.")
+	session.SetTaskVerificationHints("task", "simple", "execute_directly", nil)
+	session.SetInspectionTargetRoots([]string{"/repo/docs"})
+	session.SetInspectionTargetSummary("This turn continues the prior filesystem inspection root: /repo/docs.")
+
+	result, err := loop.Run(context.Background(), session)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(result, "architecture-gap-report.md") {
+		t.Fatalf("result = %q, want synthesized inspection evidence", result)
+	}
+	if got := loop.DoneReason(); got != "" {
+		t.Fatalf("done reason = %q, want empty", got)
+	}
+}
+
 func TestLoop_FocusedInspectionLargeArtifactReadsDoNotCountAsExploratoryChurn(t *testing.T) {
 	longDoc := strings.Repeat("architecture evidence\n", 180)
 	mock := &mockCompleter{
@@ -2369,6 +2530,41 @@ func TestLoop_ReflectMissingArtifactWriteProofContinuesInsteadOfFinalizing(t *te
 	}
 	if got := session.LastAssistantContent(); strings.Contains(got, "successfully created") {
 		t.Fatalf("reflection false success was persisted despite missing proof: %q", got)
+	}
+}
+
+func TestLoop_ThinkMissingArtifactWriteProofContinuesInsteadOfFinalizing(t *testing.T) {
+	contextBuilder := NewContextBuilder(DefaultContextConfig())
+	mock := &requestCapturingCompleter{
+		responses: []*llm.Response{{
+			Content: "I drafted the Acme interview prep note and saved it in your vault.",
+		}},
+	}
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+		LLM:     mock,
+		Context: contextBuilder,
+	})
+
+	session := NewSession("sess-think-missing-artifact-proof", "agent-1", "TestBot")
+	session.AddUserMessage("Create a Acme interview prep note in my Obsidian vault.")
+	session.SetRequiredActionEvidence([]string{string(agenttools.OperationArtifactWrite)})
+
+	action, err := loop.think(context.Background(), session)
+	if err != nil {
+		t.Fatalf("think: %v", err)
+	}
+	if action != ActionThink {
+		t.Fatalf("action = %v, want ActionThink continuation", action)
+	}
+	artifact := session.ContinuationArtifact()
+	if artifact == nil {
+		t.Fatal("expected continuation artifact for missing artifact-write proof")
+	}
+	if !strings.Contains(artifact.RemainingWork, "artifact-write proof") {
+		t.Fatalf("remaining work = %q, want artifact-write proof issue", artifact.RemainingWork)
+	}
+	if got := session.LastAssistantContent(); strings.Contains(got, "saved it") {
+		t.Fatalf("think false write success was persisted despite missing proof: %q", got)
 	}
 }
 

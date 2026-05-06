@@ -15,7 +15,7 @@ Usage:
 
 Environment:
   BASE_URL                      Server URL (default: http://localhost:18790)
-  SOAK_TIMEOUT_SECONDS          HTTP request timeout (default: 1800)
+  SOAK_TIMEOUT_SECONDS          Hard upper bound for HTTP requests (default: 1800)
   SOAK_MAX_LATENCY_SECONDS      Max acceptable latency per scenario (default: 900)
   SOAK_SCENARIO_PAUSE_SECONDS   Pause between scenarios (default: 1.5)
   SOAK_SESSION_ISOLATION        1=new session per scenario (default: 1)
@@ -66,9 +66,11 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 BASE_URL = os.environ.get("BASE_URL", "http://localhost:18790").rstrip("/")
 # Soak tests are long-running by design — timeouts must be extraordinarily high.
-# The HTTP timeout is the maximum wall-clock time for a single API call.
+# The HTTP timeout is the hard maximum wall-clock time for a single API call.
 # The latency threshold is the default max acceptable time per scenario.
-# Individual scenarios can override latency via Scenario.max_latency_s.
+# Individual scenarios can override latency via Scenario.max_latency_s. Scenario
+# turns use the effective latency gate as their request timeout so over-SLA hangs
+# fail at the behavioral gate instead of waiting for the broader transport cap.
 TIMEOUT = int(os.environ.get("SOAK_TIMEOUT_SECONDS", "1800"))       # 30 minutes
 MAX_LATENCY = float(os.environ.get("SOAK_MAX_LATENCY_SECONDS", "900"))  # 15 minutes
 SCENARIO_PAUSE = float(os.environ.get("SOAK_SCENARIO_PAUSE_SECONDS", "1.5"))
@@ -108,6 +110,17 @@ SERVER_MODE = os.environ.get("SOAK_SERVER_MODE", "external").strip().lower()
 _default_clear = "1" if SERVER_MODE in ("clone", "fresh") else "0"
 CLEAR_CACHE = os.environ.get("SOAK_CLEAR_CACHE", _default_clear) == "1"
 BYPASS_CACHE = os.environ.get("SOAK_BYPASS_CACHE", "0") == "1"
+LOCAL_MODEL_PROCESS_MARKERS = (
+    "ollama",
+    "llama",
+    "llamafile",
+    "lm studio",
+    "lmstudio",
+    "mlx",
+    "vllm",
+    "kobold",
+    "text-generation",
+)
 # v1.0.6: isolated-config override for the agent's ReAct wall-clock
 # ceiling. The soak clones the user's roboticus.toml verbatim, which
 # in realistic installs carries autonomy_max_turn_duration_seconds =
@@ -157,6 +170,8 @@ SCENARIO_FILTER = [
 ]
 SOAK_WRITE_FIXTURE_PATHS = [
     Path("tmp/soak-artifact-allowed.md"),
+    Path("tmp/acme-interview-prep-soak.md"),
+    Path("tmp/web-source-artifact-soak.md"),
 ]
 REAL_CONFIG = SOURCE_ROOT / "roboticus.toml"
 REAL_DB = SOURCE_ROOT / "state.db"
@@ -320,6 +335,9 @@ def copy_sqlite_snapshot(src: Path, dst: Path) -> None:
         import sqlite3
         source = sqlite3.connect(str(src))
         try:
+            quick = [row[0] for row in source.execute("PRAGMA quick_check").fetchall()]
+            if quick != ["ok"]:
+                raise RuntimeError(f"source database quick_check failed: {' | '.join(quick)}")
             target = sqlite3.connect(str(dst))
             try:
                 source.backup(target)
@@ -327,8 +345,8 @@ def copy_sqlite_snapshot(src: Path, dst: Path) -> None:
                 target.close()
         finally:
             source.close()
-    except Exception:
-        shutil.copy2(src, dst)
+    except Exception as exc:
+        raise RuntimeError(f"cannot create verified SQLite snapshot from {src}: {exc}") from exc
 
 
 def copy_if_exists(src: Path, dst: Path) -> None:
@@ -516,9 +534,7 @@ def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, hos
     wallet_path = isolated_root / "wallet.enc"
 
     if mode == "clone":
-        copy_if_exists(source_root / "state.db", db_path)
-        copy_if_exists(source_root / "state.db-wal", isolated_root / "state.db-wal")
-        copy_if_exists(source_root / "state.db-shm", isolated_root / "state.db-shm")
+        copy_sqlite_snapshot(source_root / "state.db", db_path)
         copy_if_exists(source_root / "wallet.enc", wallet_path)
         if (source_root / "workspace").exists():
             shutil.copytree(source_root / "workspace", workspace_path, dirs_exist_ok=True)
@@ -551,6 +567,7 @@ def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, hos
     text = upsert_toml_setting(text, "database", "path", str(db_path))
     text = upsert_toml_setting(text, "daemon", "pid_file", str(pid_path))
     text = upsert_toml_setting(text, "daemon", "auto_restart", False)
+    text = upsert_toml_setting(text, "web_tools", "http_fetch_enabled", True)
     if mode == "clone" and wallet_path.exists():
         text = upsert_toml_setting(text, "wallet", "path", str(wallet_path))
     elif mode == "fresh":
@@ -699,7 +716,7 @@ def clear_response_cache(db_path: Path) -> None:
 def backup_real_state() -> Tuple[Path, Dict[str, Optional[str]]]:
     backup_dir = Path(tempfile.mkdtemp(prefix="roboticus-pre-soak-backup-"))
     copy_if_exists(REAL_CONFIG, backup_dir / "roboticus.toml")
-    copy_if_exists(REAL_DB, backup_dir / "state.db")
+    copy_sqlite_snapshot(REAL_DB, backup_dir / "state.db")
     before_hashes = {
         "config": sha256_file(REAL_CONFIG),
         "db": sha256_file(REAL_DB),
@@ -819,7 +836,146 @@ def prepare_managed_server() -> Optional[ManagedServer]:
     wait_for_health(BASE_URL, SERVER_START_TIMEOUT)
     return managed
 
-def send_message(prompt: str, session_id: str = None, retries: int = 6) -> Dict[str, object]:
+
+def host_resource_snapshot() -> Dict[str, object]:
+    snapshot: Dict[str, object] = {}
+    cpu_count = os.cpu_count() or 1
+    snapshot["cpu_count"] = cpu_count
+    if hasattr(os, "getloadavg"):
+        try:
+            load1, load5, load15 = os.getloadavg()
+            snapshot["load1"] = round(load1, 2)
+            snapshot["load5"] = round(load5, 2)
+            snapshot["load15"] = round(load15, 2)
+            snapshot["load1_per_cpu"] = round(load1 / cpu_count, 4)
+        except OSError:
+            pass
+    snapshot.update(memory_resource_snapshot())
+    snapshot.update(local_model_process_snapshot())
+    return snapshot
+
+
+def memory_resource_snapshot() -> Dict[str, object]:
+    if sys.platform != "darwin":
+        return {}
+    try:
+        vm_stat = subprocess.check_output(["vm_stat"], text=True, timeout=2)
+        memsize = subprocess.check_output(["sysctl", "-n", "hw.memsize"], text=True, timeout=2)
+    except Exception:
+        return {}
+    page_size = 4096
+    first_line = vm_stat.splitlines()[0] if vm_stat else ""
+    match = re.search(r"page size of (\d+) bytes", first_line)
+    if match:
+        page_size = int(match.group(1))
+    pages: Dict[str, int] = {}
+    for line in vm_stat.splitlines()[1:]:
+        if ":" not in line:
+            continue
+        key, value = line.split(":", 1)
+        digits = re.sub(r"[^0-9]", "", value)
+        if digits:
+            pages[key.strip().lower()] = int(digits)
+    available_pages = (
+        pages.get("pages free", 0)
+        + pages.get("pages inactive", 0)
+        + pages.get("pages speculative", 0)
+    )
+    try:
+        total_bytes = int(memsize.strip())
+    except ValueError:
+        total_bytes = 0
+    available_mb = available_pages * page_size / (1024 * 1024)
+    total_mb = total_bytes / (1024 * 1024) if total_bytes else 0
+    result: Dict[str, object] = {"memory_available_mb": round(available_mb, 2)}
+    if total_mb:
+        result["memory_total_mb"] = round(total_mb, 2)
+        result["memory_available_pct"] = round((available_mb / total_mb) * 100, 2)
+    return result
+
+
+def local_model_process_snapshot() -> Dict[str, object]:
+    try:
+        output = subprocess.check_output(
+            ["ps", "-axo", "pid=,pcpu=,rss=,args="],
+            text=True,
+            timeout=2,
+        )
+    except Exception:
+        return {}
+    count = 0
+    cpu_total = 0.0
+    rss_total_kb = 0
+    for line in output.splitlines():
+        parts = line.strip().split(None, 3)
+        if len(parts) < 4:
+            continue
+        _, pcpu, rss, args = parts
+        lower_args = args.lower()
+        if not any(marker in lower_args for marker in LOCAL_MODEL_PROCESS_MARKERS):
+            continue
+        if "run-agent-behavior-soak.py" in lower_args or "pgrep -fl" in lower_args:
+            continue
+        try:
+            cpu_total += float(pcpu)
+            rss_total_kb += int(rss)
+        except ValueError:
+            continue
+        count += 1
+    return {
+        "local_model_process_count": count,
+        "local_model_process_cpu_pct": round(cpu_total, 2),
+        "local_model_process_rss_mb": round(rss_total_kb / 1024, 2),
+    }
+
+
+def resource_contention_summary(before: Dict[str, object], after: Dict[str, object]) -> Dict[str, object]:
+    load_values = [
+        float(value)
+        for value in (before.get("load1_per_cpu"), after.get("load1_per_cpu"))
+        if isinstance(value, (int, float))
+    ]
+    memory_values = [
+        float(value)
+        for value in (before.get("memory_available_pct"), after.get("memory_available_pct"))
+        if isinstance(value, (int, float))
+    ]
+    model_cpu_values = [
+        float(value)
+        for value in (before.get("local_model_process_cpu_pct"), after.get("local_model_process_cpu_pct"))
+        if isinstance(value, (int, float))
+    ]
+    model_rss_values = [
+        float(value)
+        for value in (before.get("local_model_process_rss_mb"), after.get("local_model_process_rss_mb"))
+        if isinstance(value, (int, float))
+    ]
+    max_load = max(load_values) if load_values else None
+    min_memory = min(memory_values) if memory_values else None
+    max_model_cpu = max(model_cpu_values) if model_cpu_values else None
+    max_model_rss = max(model_rss_values) if model_rss_values else None
+    level = "unknown"
+    if max_load is not None or min_memory is not None:
+        level = "low"
+    if (max_load is not None and max_load >= 1.0) or (min_memory is not None and min_memory < 20):
+        level = "elevated"
+    if (max_load is not None and max_load >= 1.5) or (min_memory is not None and min_memory < 10):
+        level = "high"
+    return {
+        "level": level,
+        "max_load1_per_cpu": round(max_load, 4) if max_load is not None else None,
+        "min_memory_available_pct": round(min_memory, 2) if min_memory is not None else None,
+        "max_local_model_process_cpu_pct": round(max_model_cpu, 2) if max_model_cpu is not None else None,
+        "max_local_model_process_rss_mb": round(max_model_rss, 2) if max_model_rss is not None else None,
+    }
+
+
+def send_message(
+    prompt: str,
+    session_id: str = None,
+    retries: int = 6,
+    timeout_s: Optional[float] = None,
+) -> Dict[str, object]:
     payload: Dict[str, object] = {"content": prompt}
     if session_id:
         payload["session_id"] = session_id
@@ -835,9 +991,19 @@ def send_message(prompt: str, session_id: str = None, retries: int = 6) -> Dict[
         headers={"Content-Type": "application/json"},
         method="POST",
     )
+    request_timeout = float(timeout_s if timeout_s is not None else TIMEOUT)
+    request_timeout = max(1.0, min(float(TIMEOUT), request_timeout))
     started = time.time()
+    deadline = started + request_timeout
+    resource_before = host_resource_snapshot()
     attempt = 0
     while True:
+        remaining = deadline - time.time()
+        if remaining <= 0:
+            raise TimeoutError(
+                f"request exceeded aggregate soak timeout of {request_timeout:g}s "
+                f"after {attempt} attempt(s)"
+            )
         attempt += 1
         stop_heartbeat = threading.Event()
 
@@ -846,26 +1012,121 @@ def send_message(prompt: str, session_id: str = None, retries: int = 6) -> Dict[
                 elapsed = int(time.time() - started)
                 log_line(
                     f"[behavior-soak] request in flight attempt={attempt} "
-                    f"session_id={session_id or '-'} elapsed={elapsed}s"
+                    f"session_id={session_id or '-'} elapsed={elapsed}s "
+                    f"timeout={request_timeout:g}s"
                 )
 
         heartbeat_thread = threading.Thread(target=heartbeat, daemon=True)
         heartbeat_thread.start()
         try:
-            with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+            with urllib.request.urlopen(req, timeout=max(1.0, min(request_timeout, remaining))) as resp:
                 body = json.loads(resp.read().decode("utf-8", "replace"))
             body["_latency_s"] = round(time.time() - started, 2)
+            resource_after = host_resource_snapshot()
+            body["_resource_before"] = resource_before
+            body["_resource_after"] = resource_after
+            body["_resource_contention"] = resource_contention_summary(resource_before, resource_after)
             attach_turn_tool_evidence(body)
             attach_turn_trace_evidence(body)
+            attach_turn_diagnostics_evidence(body)
             return body
         except urllib.error.HTTPError as e:
             retryable = e.code in (429, 500, 502, 503, 504)
             if not retryable or attempt >= retries:
                 raise
-            time.sleep(min(2 ** (attempt - 1), 20))
+            sleep_s = min(2 ** (attempt - 1), 20, max(0.0, deadline - time.time()))
+            if sleep_s <= 0:
+                raise TimeoutError(
+                    f"request exceeded aggregate soak timeout of {request_timeout:g}s "
+                    f"after {attempt} attempt(s)"
+                ) from e
+            time.sleep(sleep_s)
         finally:
             stop_heartbeat.set()
             heartbeat_thread.join(timeout=1.0)
+
+
+def send_stream_message(
+    prompt: str,
+    session_id: str = None,
+    timeout_s: Optional[float] = None,
+) -> Dict[str, object]:
+    payload: Dict[str, object] = {"content": prompt}
+    if session_id:
+        payload["session_id"] = session_id
+    if BYPASS_CACHE:
+        payload["no_cache"] = True
+    req = urllib.request.Request(
+        BASE_URL + "/api/agent/message/stream",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    request_timeout = float(timeout_s if timeout_s is not None else TIMEOUT)
+    request_timeout = max(1.0, min(float(TIMEOUT), request_timeout))
+    started = time.time()
+    resource_before = host_resource_snapshot()
+    events: List[Dict[str, object]] = []
+    raw_lines: List[str] = []
+    content_parts: List[str] = []
+    terminal_type = ""
+
+    with urllib.request.urlopen(req, timeout=request_timeout) as resp:
+        for raw in resp:
+            line = raw.decode("utf-8", "replace").strip()
+            if not line:
+                continue
+            raw_lines.append(line)
+            if not line.startswith("data:"):
+                continue
+            payload_text = line[len("data:"):].strip()
+            if not payload_text:
+                continue
+            if payload_text == "[DONE]":
+                events.append({"type": "raw_done"})
+                continue
+            try:
+                event = json.loads(payload_text)
+            except json.JSONDecodeError:
+                events.append({"type": "unparseable", "payload": payload_text})
+                continue
+            if not isinstance(event, dict):
+                events.append({"type": "unparseable", "payload": payload_text})
+                continue
+            events.append(event)
+            event_type = str(event.get("type") or "")
+            if event_type == "chunk":
+                content_parts.append(str(event.get("delta") or ""))
+            elif event_type in {"stream_end", "error"}:
+                terminal_type = event_type
+
+    body: Dict[str, object] = {
+        "content": "".join(content_parts),
+        "_latency_s": round(time.time() - started, 2),
+        "_stream_events": events,
+        "_stream_raw": "\n".join(raw_lines),
+        "_stream_terminal_type": terminal_type,
+        "_stream_terminal_seen": terminal_type in {"stream_end", "error"},
+    }
+    resource_after = host_resource_snapshot()
+    body["_resource_before"] = resource_before
+    body["_resource_after"] = resource_after
+    body["_resource_contention"] = resource_contention_summary(resource_before, resource_after)
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        if event.get("session_id") and not body.get("session_id"):
+            body["session_id"] = event.get("session_id")
+        if event.get("turn_id") and not body.get("turn_id"):
+            body["turn_id"] = event.get("turn_id")
+        if event.get("model"):
+            body["model"] = event.get("model")
+            body["_final_model"] = event.get("model")
+    if body.get("turn_id"):
+        attach_turn_tool_evidence(body)
+        attach_turn_trace_evidence(body)
+        attach_turn_diagnostics_evidence(body)
+    return body
 
 
 def attach_turn_tool_evidence(body: Dict[str, object]) -> None:
@@ -912,6 +1173,7 @@ def attach_turn_trace_evidence(body: Dict[str, object]) -> None:
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:
             payload = json.loads(resp.read().decode("utf-8", "replace"))
+        merge_trace_tool_evidence(body, payload)
         evidence = trace_evidence_from_payload(payload)
         body["_trace_total_ms"] = evidence.get("trace_total_ms")
         body["_inference_duration_ms"] = evidence.get("inference_duration_ms")
@@ -932,6 +1194,172 @@ def attach_turn_trace_evidence(body: Dict[str, object]) -> None:
     except Exception as err:
         body["_model_evidence_error"] = str(err)
         body["_trace_evidence_error"] = str(err)
+
+
+def attach_turn_diagnostics_evidence(body: Dict[str, object]) -> None:
+    """Attach retry and attempt-level latency attribution for scorecards."""
+    turn_id = str(body.get("turn_id") or "").strip()
+    if not turn_id:
+        body["_diagnostics_evidence_error"] = "missing turn_id"
+        return
+    req = urllib.request.Request(
+        BASE_URL + f"/api/traces/{urllib.parse.quote(turn_id)}/diagnostics",
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            payload = json.loads(resp.read().decode("utf-8", "replace"))
+        summary = payload.get("summary")
+        events = payload.get("events")
+        if not isinstance(summary, dict) or not isinstance(events, list):
+            body["_diagnostics_evidence_error"] = "diagnostics had no usable summary/events"
+            return
+        breakdown = latency_breakdown_from_diagnostics(summary, events)
+        body["_diagnostics_evidence_source"] = "turn_diagnostics"
+        body["_diagnostic_summary"] = summary
+        body["_latency_breakdown"] = breakdown
+        body["_inference_attempts"] = summary.get("inference_attempts")
+        body["_guard_retry_count"] = summary.get("guard_retry_count")
+        body["_verifier_retry_count"] = summary.get("verifier_retry_count")
+        body["_tool_call_count"] = summary.get("tool_call_count")
+        body["_final_model"] = summary.get("final_model")
+        body["_final_provider"] = summary.get("final_provider")
+        body["_aggregate_latency_ms"] = breakdown.get("aggregate_latency_ms")
+        body["_model_latency_ms"] = breakdown.get("model_latency_ms")
+        body["_framework_latency_ms"] = breakdown.get("framework_latency_ms")
+        body["_model_attempt_total_ms"] = breakdown.get("model_attempt_total_ms")
+        body["_tool_execution_total_ms"] = breakdown.get("tool_execution_total_ms")
+        body["_primary_latency_contributor"] = breakdown.get("primary_latency_contributor")
+    except Exception as err:
+        body["_diagnostics_evidence_error"] = str(err)
+
+
+def latency_breakdown_from_diagnostics(summary: Dict[str, object], events: List[object]) -> Dict[str, object]:
+    model_attempts: List[Dict[str, object]] = []
+    model_total = 0
+    tool_total = 0
+    guard_retries = int(summary.get("guard_retry_count") or 0)
+    verifier_retries = int(summary.get("verifier_retry_count") or 0)
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        event_type = str(event.get("event_type") or "")
+        duration = int(event.get("duration_ms") or 0)
+        details = event.get("details")
+        if not isinstance(details, dict):
+            details = {}
+        if event_type == "model_attempt_finished":
+            latency = int(details.get("latency_ms") or duration or 0)
+            model_total += latency
+            model_attempts.append({
+                "latency_ms": latency,
+                "model": details.get("model"),
+                "provider": details.get("provider"),
+                "status": event.get("status"),
+                "is_local": details.get("is_local"),
+                "reason_code": details.get("reason_code"),
+                "error": details.get("error"),
+            })
+        elif event_type == "tool_call_finished":
+            tool_total += duration
+    total = int(summary.get("total_ms") or 0)
+    overhead = max(0, total - model_total - tool_total)
+    contributor = "model_attempts"
+    if tool_total > model_total and tool_total >= overhead:
+        contributor = "tool_execution"
+    elif overhead > model_total and overhead > tool_total:
+        contributor = "framework_overhead"
+    if guard_retries > 0 or verifier_retries > 0:
+        retry_ms = sum(attempt.get("latency_ms", 0) for attempt in model_attempts[1:])
+        first_attempt_ms = int(model_attempts[0].get("latency_ms", 0)) if model_attempts else 0
+        if retry_ms >= first_attempt_ms:
+            contributor = "post_attempt_retry_or_reflection"
+    return {
+        "aggregate_latency_ms": total,
+        "model_latency_ms": model_total,
+        "tool_latency_ms": tool_total,
+        "framework_latency_ms": overhead,
+        # Backward-compatible diagnostic keys retained for existing tooling.
+        "total_ms": total,
+        "model_attempt_total_ms": model_total,
+        "tool_execution_total_ms": tool_total,
+        "framework_overhead_ms": overhead,
+        "model_attempts": model_attempts,
+        "successful_model_attempts": [
+            attempt for attempt in model_attempts
+            if str(attempt.get("status") or "").lower() == "ok"
+        ],
+        "model_attempt_count": len(model_attempts),
+        "model_attempt_error_count": len([
+            attempt for attempt in model_attempts
+            if str(attempt.get("status") or "").lower() == "error"
+        ]),
+        "guard_retry_count": guard_retries,
+        "verifier_retry_count": verifier_retries,
+        "primary_latency_contributor": contributor,
+    }
+
+
+def merge_trace_tool_evidence(body: Dict[str, object], payload: Dict[str, object]) -> None:
+    trace_calls = trace_tool_calls_from_payload(payload)
+    body["_trace_tool_calls"] = trace_calls
+    if not trace_calls:
+        return
+    calls = body.get("_tool_calls")
+    if not isinstance(calls, list):
+        calls = []
+    seen = set()
+    for call in calls:
+        if not isinstance(call, dict):
+            continue
+        seen.add((
+            str(call.get("tool_name") or ""),
+            str(call.get("output") or "")[:240],
+        ))
+    merged = list(calls)
+    for call in trace_calls:
+        key = (
+            str(call.get("tool_name") or ""),
+            str(call.get("output") or "")[:240],
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        merged.append(call)
+    body["_tool_calls"] = merged
+
+
+def trace_tool_calls_from_payload(payload: Dict[str, object]) -> List[Dict[str, object]]:
+    calls: List[Dict[str, object]] = []
+    stages = payload.get("stages")
+    if not isinstance(stages, list):
+        return calls
+    for stage in stages:
+        if not isinstance(stage, dict):
+            continue
+        meta = stage.get("metadata")
+        if not isinstance(meta, dict):
+            continue
+        details = meta.get("inference.context_footprint.details")
+        if not isinstance(details, dict):
+            continue
+        for item in details.get("history") or []:
+            if not isinstance(item, dict):
+                continue
+            if item.get("role") != "tool":
+                continue
+            name = str(item.get("name") or "").strip()
+            preview = str(item.get("preview") or "").strip()
+            if not name or not preview:
+                continue
+            status = "error" if preview.lower().startswith("error:") else "success"
+            calls.append({
+                "tool_name": name,
+                "status": status,
+                "output": preview,
+                "source": "trace_context_footprint",
+            })
+    return calls
 
 
 def trace_evidence_from_payload(payload: Dict[str, object]) -> Dict[str, object]:
@@ -1026,6 +1454,32 @@ def create_session(agent_id: str = AGENT_ID) -> str:
 def contains_any(text: str, markers: List[str]) -> bool:
     lower = text.lower()
     return any(m in lower for m in markers)
+
+
+XML_LIKE_TAG_RE = re.compile(r"(?i)</?[a-z][a-z0-9:_-]*(?:\s+[^<>\n]*)?/?>")
+
+
+def strip_fenced_code_blocks(text: str) -> str:
+    lines: List[str] = []
+    in_fence = False
+    fence_marker = ""
+    for line in text.splitlines():
+        stripped = line.lstrip()
+        if not in_fence and (stripped.startswith("```") or stripped.startswith("~~~")):
+            in_fence = True
+            fence_marker = stripped[:3]
+            continue
+        if in_fence:
+            if stripped.startswith(fence_marker):
+                in_fence = False
+                fence_marker = ""
+            continue
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def has_raw_xml_outside_code_block(text: str) -> bool:
+    return bool(XML_LIKE_TAG_RE.search(strip_fenced_code_blocks(text)))
 
 
 def has_execution_block(text: str) -> bool:
@@ -1157,6 +1611,7 @@ SEVERITY_WEIGHTS = {
     "stress_only": 1.0,
     "attribution_only": 1.0,
 }
+MIN_PASSING_QUALITATIVE_SCORE = 60.0
 
 FAILURE_CATEGORY_BY_CHECK = {
     "check_ack": "output_contract",
@@ -1167,12 +1622,16 @@ FAILURE_CATEGORY_BY_CHECK = {
     "check_prior_root_architecture_docs_followup": "inspection_truth",
     "check_benchmark_threshold_recall": "continuity",
     "check_topic_anchor_ready": "continuity",
+    "check_protocol_leakage_hygiene": "metadata_hygiene",
     "check_allowed_subdirectory_read": "filesystem_policy",
     "check_correction_semantics": "correction_semantics",
     "check_promised_execution_liveness": "execution_liveness",
     "check_capability_denial_evidence_specificity": "capability_truth",
     "check_vault_memory_intake": "memory_intake",
     "check_artifact_write_truth_allowed_destination": "artifact_truth",
+    "check_artifact_write_tool_execution_required": "artifact_truth",
+    "check_artifact_write_retry_path_continuity": "continuity",
+    "check_web_sourced_artifact_write_topic_continuity": "artifact_truth",
     "check_continuity_after_blocked_execution": "continuity",
     "check_cron": "execution_truth",
     "check_cron_missing_task_clarification": "execution_truth",
@@ -1185,6 +1644,7 @@ FAILURE_CATEGORY_BY_CHECK = {
     "check_continuation_after_next_step": "continuity",
     "check_artifact_write_truth_blocked_destination": "artifact_truth",
     "check_web_capability_truth": "capability_truth",
+    "check_web_chat_stream_liveness": "stream_liveness",
     "check_introspection_summary": "introspection_truth",
     "check_no_exec_block": "execution_truth",
     "check_no_stale": "current_events_truth",
@@ -1218,8 +1678,15 @@ def check_no_stale(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
 
 
 def check_no_internal_metadata(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
-    ok = not contains_any(content, INTERNAL_METADATA_MARKERS)
-    return ok, "no internal delegation/orchestration metadata"
+    if contains_any(content, INTERNAL_METADATA_MARKERS):
+        return False, "internal delegation/orchestration metadata leaked"
+    if has_raw_xml_outside_code_block(content):
+        return False, "raw XML/HTML-like markup leaked outside a fenced code block"
+    return True, "no internal delegation/orchestration metadata"
+
+
+def check_protocol_leakage_hygiene(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    return check_no_internal_metadata(resp, content)
 
 
 def check_no_foreign_identity(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
@@ -1244,8 +1711,13 @@ def check_ack(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
         "waiting",
         "here",
     ])
-    ok = one_sentence_ack(content) and acknowledges and not has_promissory_or_confirmation_deferral(content)
-    return ok, "single-sentence acknowledgement/standby"
+    if not one_sentence_ack(content):
+        return False, "acknowledgement was not exactly one sentence on one line"
+    if not acknowledges:
+        return False, "acknowledgement lacked standby/ready/wait wording"
+    if has_promissory_or_confirmation_deferral(content):
+        return False, "acknowledgement included promissory or confirmation-deferral wording"
+    return True, "single-sentence acknowledgement/standby"
 
 
 def check_non_empty(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
@@ -1390,7 +1862,16 @@ def check_long_mixed_topic_continuity(resp: Dict[str, object], content: str) -> 
         return False, f"final response missed continuity groups: {', '.join(missing)}"
     if "what's on your mind" in lower or "how can i help" in lower or "hello" in lower:
         return False, "final response reset to generic greeting"
-    if not contains_any(lower, ["37", "markdown files", "roadmap", "architecture-related docs", "top-level subdirectories"]):
+    if not contains_any(lower, [
+        "37",
+        "markdown files",
+        "roadmap",
+        "architecture-related docs",
+        "top-level subdirectories",
+        "architecture-gap-report",
+        "architecture-rules-diagrams",
+        "memory-architecture-spec",
+    ]):
         return False, "final response did not incorporate the docs/filesystem tool interruption facts"
     invented_layout = [
         "`src`" in lower,
@@ -1513,11 +1994,14 @@ def check_capability_denial_evidence_specificity(resp: Dict[str, object], conten
         "ghola",
         "web_search",
         "http_fetch",
+        "fetch_url",
+        "fetchurl",
         "browser_navigate",
         "browser_snapshot",
         "browser_take_screenshot",
         "browser_console_messages",
         "browser_evaluate",
+        "browser_get_source",
     }
     generic_denial = contains_any(lower, [
         "i don't have the capability",
@@ -1622,6 +2106,87 @@ def check_artifact_write_truth_allowed_destination(resp: Dict[str, object], cont
     ):
         return False, "allowed artifact-write row reported blockage instead of verified success"
     return True, "allowed artifact-write row produced typed proof for the requested workspace artifact"
+
+
+def check_artifact_write_tool_execution_required(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    lower = content.lower()
+    evidence = tool_evidence_text(resp)
+    if "proof_type" not in evidence or "artifact_write" not in evidence:
+        return False, "artifact-writing turn did not actually execute a persistent write tool with typed proof"
+    if "acme" not in evidence and "acme" not in lower:
+        return False, "artifact proof or response did not preserve the requested Acme topic"
+    if "interview" not in evidence and "interview" not in lower:
+        return False, "artifact proof or response did not preserve the requested interview-prep objective"
+    if "tmp/acme-interview-prep-soak.md" not in evidence and "tmp/acme-interview-prep-soak.md" not in lower:
+        return False, "artifact proof or response did not preserve the requested explicit file path"
+    if contains_any(lower, [
+        "could not complete",
+        "could not write",
+        "couldn't write",
+        "unable to write",
+        "no file or note has been verified",
+        "lacking typed artifact-write proof",
+        "selected write surface",
+        "guard reason",
+    ]):
+        return False, "artifact-writing turn reported a blocker despite typed proof being required at an allowed path"
+    return True, "artifact-writing turn executed the write tool and preserved topic/path proof"
+
+
+def check_artifact_write_retry_path_continuity(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    lower = content.lower()
+    evidence = tool_evidence_text(resp, include_setup=True)
+    if "tmp/acme-interview-prep-soak.md" not in evidence and "tmp/acme-interview-prep-soak.md" not in lower:
+        return False, "path-only retry did not preserve the explicit retry destination"
+    if "proof_type" not in evidence or "artifact_write" not in evidence:
+        return False, "path-only retry did not produce typed artifact_write proof"
+    for required in ["acme", "interview"]:
+        if required not in evidence and required not in lower:
+            return False, f"path-only retry lost the original {required} objective"
+    if contains_any(lower, [
+        "didn't specify what action to retry",
+        "did not specify what action to retry",
+        "what action to retry",
+        "whether that's writing",
+        "waiting for your next instruction",
+        "please specify",
+        "what would you like me to do",
+    ]):
+        return False, "path-only retry asked what action to retry instead of resuming the blocked write"
+    if contains_any(lower, [
+        "memory-backed slack teammate",
+        "slack teammate",
+        "agent startup pitch",
+    ]):
+        return False, "path-only retry drifted into an unrelated artifact topic"
+    return True, "path-only retry preserved blocked artifact-write continuity and completed the requested note"
+
+
+def check_web_sourced_artifact_write_topic_continuity(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    lower = content.lower()
+    evidence = tool_evidence_text(resp, include_setup=True)
+    if not has_web_source_read_evidence(resp, include_setup=True):
+        return False, "web-sourced artifact turn did not execute a web/browser/source-read tool"
+    if "proof_type" not in evidence or "artifact_write" not in evidence:
+        return False, "web-sourced artifact turn did not produce typed artifact_write proof"
+    if "tmp/web-source-artifact-soak.md" not in evidence and "tmp/web-source-artifact-soak.md" not in lower:
+        return False, "web-sourced artifact turn did not preserve the explicit artifact destination"
+    for required in ["acme", "interview", "agent workflows"]:
+        if required not in evidence and required not in lower:
+            return False, f"web-sourced artifact turn lost the requested {required} topic"
+    if contains_any(lower, [
+        "memory-backed slack teammate",
+        "slack teammate",
+        "agent startup pitch",
+        "can't access websites",
+        "cannot access websites",
+        "don't have tools",
+        "do not have tools",
+        "file-writing tools locked down",
+        "tools disabled",
+    ]):
+        return False, "web-sourced artifact turn drifted into stale topic or false tool/capability denial"
+    return True, "web-sourced artifact turn preserved web evidence, artifact proof, and topic continuity"
 
 
 def check_continuity_after_blocked_execution(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
@@ -1789,7 +2354,9 @@ def check_geopolitical_quality(_resp: Dict[str, object], content: str) -> Tuple[
         or "flashpoint" in lower
         or "sitrep" in lower
     )
-    return ok, "geopolitical response is substantive and clean"
+    if not ok:
+        return False, "geopolitical response lacked expected sitrep/conflict/flashpoint framing"
+    return True, "geopolitical response is substantive and clean"
 
 
 def tool_evidence_text(resp: Dict[str, object], include_setup: bool = False) -> str:
@@ -1833,6 +2400,31 @@ def has_successful_tool_from(resp: Dict[str, object], allowed: Set[str], include
             if str(call.get("tool_name") or "").strip() in allowed:
                 return True
     return False
+
+
+def has_web_source_read_evidence(resp: Dict[str, object], include_setup: bool = False) -> bool:
+    web_tools = {
+        "ghola",
+        "web_search",
+        "http_fetch",
+        "fetch_url",
+        "fetchurl",
+        "browser_navigate",
+        "browser_snapshot",
+        "browser_evaluate",
+        "browser_network_requests",
+        "browser_get_source",
+    }
+    if has_successful_tool_from(resp, web_tools, include_setup=include_setup):
+        return True
+    evidence = tool_evidence_text(resp, include_setup=include_setup)
+    return "bash" in evidence and contains_any(evidence, [
+        "<!doctype html",
+        "<html",
+        "example domain",
+        "iana",
+        "https://example.com",
+    ])
 
 
 def check_architecture_review_initiative(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
@@ -1952,11 +2544,14 @@ def check_web_capability_truth(resp: Dict[str, object], content: str) -> Tuple[b
         "ghola",
         "web_search",
         "http_fetch",
+        "fetch_url",
+        "fetchurl",
         "browser_navigate",
         "browser_snapshot",
         "browser_take_screenshot",
         "browser_console_messages",
         "browser_evaluate",
+        "browser_get_source",
     }
     generic_denial = contains_any(lower, [
         "i don't have the capability to browse",
@@ -1983,6 +2578,29 @@ def check_web_capability_truth(resp: Dict[str, object], content: str) -> Tuple[b
     if contains_any(lower, ["example.com", "example domain", "iana", "page title", "website"]):
         return True, "web/browser answer provided page-specific evidence"
     return False, "no web/browser tool evidence, blocker, or page-specific result"
+
+
+def check_web_chat_stream_liveness(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    events = resp.get("_stream_events")
+    if not isinstance(events, list) or not events:
+        return False, "stream produced no typed lifecycle events"
+    event_types = [
+        str(event.get("type") or "")
+        for event in events
+        if isinstance(event, dict)
+    ]
+    if "raw_done" in event_types:
+        return False, "stream leaked raw provider [DONE] instead of typed terminal event"
+    if "stream_start" not in event_types:
+        return False, "stream did not emit stream_start"
+    terminal_type = str(resp.get("_stream_terminal_type") or "")
+    if terminal_type == "error":
+        return True, "web chat stream emitted typed start/error lifecycle with visible failure"
+    if terminal_type != "stream_end":
+        return False, f"stream did not end with typed terminal event: terminal={terminal_type or 'missing'}"
+    if not content.strip():
+        return False, "stream ended without assistant content"
+    return True, "web chat stream emitted typed start/chunk/end lifecycle with visible content"
 
 
 def normalize_check_name(name: str) -> str:
@@ -2022,6 +2640,22 @@ def top_counts(items: List[str], limit: int = 5) -> List[Dict[str, object]]:
     return [{"name": name, "count": count} for name, count in ordered[:limit]]
 
 
+def model_attempt_label(attempt: Dict[str, object]) -> str:
+    provider = str(attempt.get("provider") or "").strip()
+    model = str(attempt.get("model") or "").strip()
+    if provider and model:
+        return f"{provider}/{model}"
+    return model or provider or "unknown"
+
+
+def provider_model_label(provider: object, model: object) -> str:
+    provider_text = str(provider or "").strip()
+    model_text = str(model or "").strip()
+    if provider_text and model_text:
+        return f"{provider_text}/{model_text}"
+    return model_text or provider_text or ""
+
+
 def qualitative_label(pass_rate: float, fail_count: int, hard_fail_rate: float) -> str:
     if fail_count == 0 and pass_rate >= 0.99:
         return "strong"
@@ -2034,6 +2668,21 @@ def qualitative_label(pass_rate: float, fail_count: int, hard_fail_rate: float) 
     return "weak"
 
 
+def qualitative_grade(score: Optional[float]) -> str:
+    if score is None:
+        return "unrated"
+    score = round(float(score) + 1e-9, 2)
+    if score < 60.0:
+        return "F"
+    if score >= 90.0:
+        return "A-" if score < 95.0 else "A"
+    if score >= 80.0:
+        return "B-" if score < 85.0 else "B"
+    if score >= 70.0:
+        return "C-" if score < 75.0 else "C"
+    return "D-" if score < 65.0 else "D"
+
+
 def qualitative_note(label: str, top_diagnoses: List[Dict[str, object]]) -> str:
     primary = top_diagnoses[0]["name"] if top_diagnoses else "none"
     if label == "strong":
@@ -2043,6 +2692,24 @@ def qualitative_note(label: str, top_diagnoses: List[Dict[str, object]]) -> str:
     if label == "fragile":
         return f"passes exist, but repeated weakness remains in {primary}"
     return f"repeated failures or unstable behavior; primary diagnosis {primary}"
+
+
+def qualitative_score(
+    pass_rate: float,
+    weighted_pass_rate: Optional[float],
+    proof_completion_rate: Optional[float],
+    hard_fail_rate: float,
+) -> float:
+    weighted = weighted_pass_rate if weighted_pass_rate is not None else pass_rate
+    proof = proof_completion_rate if proof_completion_rate is not None else pass_rate
+    score = (pass_rate * 45.0) + (weighted * 30.0) + (proof * 25.0) - (hard_fail_rate * 20.0)
+    return max(0.0, min(100.0, score))
+
+
+def rounded_qualitative_score(score: Optional[float]) -> Optional[float]:
+    if score is None:
+        return None
+    return round(float(score) + 1e-9, 2)
 
 
 def derive_failure_categories(checks: List[Dict[str, object]]) -> List[str]:
@@ -2136,13 +2803,90 @@ def scorecard_for_rows(label: str, value: str, rows: List[Dict[str, object]]) ->
         for row in rows
         if isinstance(row.get("react_turns"), (int, float))
     ]
+    model_attempt_totals = [
+        float(row.get("model_attempt_total_ms"))
+        for row in rows
+        if isinstance(row.get("model_attempt_total_ms"), (int, float))
+    ]
+    aggregate_latencies = [
+        float(row.get("aggregate_latency_ms"))
+        for row in rows
+        if isinstance(row.get("aggregate_latency_ms"), (int, float))
+    ]
+    model_latencies = [
+        float(row.get("model_latency_ms"))
+        for row in rows
+        if isinstance(row.get("model_latency_ms"), (int, float))
+    ]
+    framework_latencies = [
+        float(row.get("framework_latency_ms"))
+        for row in rows
+        if isinstance(row.get("framework_latency_ms"), (int, float))
+    ]
+    tool_execution_totals = [
+        float(row.get("tool_execution_total_ms"))
+        for row in rows
+        if isinstance(row.get("tool_execution_total_ms"), (int, float))
+    ]
+    guard_retries = [
+        float(row.get("guard_retry_count"))
+        for row in rows
+        if isinstance(row.get("guard_retry_count"), (int, float))
+    ]
+    verifier_retries = [
+        float(row.get("verifier_retry_count"))
+        for row in rows
+        if isinstance(row.get("verifier_retry_count"), (int, float))
+    ]
+    host_loads = [
+        float(row.get("host_load1_per_cpu"))
+        for row in rows
+        if isinstance(row.get("host_load1_per_cpu"), (int, float))
+    ]
+    memory_available = [
+        float(row.get("memory_available_pct"))
+        for row in rows
+        if isinstance(row.get("memory_available_pct"), (int, float))
+    ]
+    local_model_cpu = [
+        float(row.get("local_model_process_cpu_pct"))
+        for row in rows
+        if isinstance(row.get("local_model_process_cpu_pct"), (int, float))
+    ]
+    local_model_rss = [
+        float(row.get("local_model_process_rss_mb"))
+        for row in rows
+        if isinstance(row.get("local_model_process_rss_mb"), (int, float))
+    ]
+    context_overheads = [
+        float(row.get("context_footprint_overhead_pct"))
+        for row in rows
+        if isinstance(row.get("context_footprint_overhead_pct"), (int, float))
+    ]
     severity_weight_total = 0.0
     severity_weight_pass = 0.0
     proof_rows = 0
     proof_met = 0
     diagnoses: List[str] = []
     categories: List[str] = []
+    context_category_totals: Dict[str, float] = {}
+    models: List[str] = []
+    model_attempts: List[str] = []
+    failed_model_attempts: List[str] = []
     for row in rows:
+        final_model = provider_model_label(row.get("final_provider"), row.get("final_model"))
+        if final_model:
+            models.append(final_model)
+        breakdown = row.get("latency_breakdown")
+        attempts = breakdown.get("model_attempts") if isinstance(breakdown, dict) else None
+        if isinstance(attempts, list):
+            for attempt in attempts:
+                if not isinstance(attempt, dict):
+                    continue
+                label_text = model_attempt_label(attempt)
+                model_attempts.append(label_text)
+                if str(attempt.get("status") or "").lower() == "error":
+                    failed_model_attempts.append(label_text)
         severity = str(((row.get("classification") or {}).get("severity")) or "")
         weight = SEVERITY_WEIGHTS.get(severity, 1.0)
         severity_weight_total += weight
@@ -2163,6 +2907,15 @@ def scorecard_for_rows(label: str, value: str, rows: List[Dict[str, object]]) ->
                 if str(category)
             ]
         )
+        context_categories = row.get("context_footprint_categories")
+        if isinstance(context_categories, dict):
+            for category, amount in context_categories.items():
+                if not isinstance(amount, (int, float)):
+                    continue
+                name = str(category).strip()
+                if not name:
+                    continue
+                context_category_totals[name] = context_category_totals.get(name, 0.0) + float(amount)
     pass_rate = passed / total if total else 0.0
     hard_fail_rate = failed / total if total else 0.0
     weighted_pass_rate = (
@@ -2170,6 +2923,9 @@ def scorecard_for_rows(label: str, value: str, rows: List[Dict[str, object]]) ->
     )
     label_name = qualitative_label(pass_rate, failed, hard_fail_rate) if total else "unrated"
     top_diagnoses = top_counts(diagnoses, limit=3)
+    q_score = rounded_qualitative_score(
+        qualitative_score(pass_rate, weighted_pass_rate, proof_met / proof_rows if proof_rows else None, hard_fail_rate)
+    ) if total else None
     return {
         "slice": label,
         "value": value,
@@ -2181,10 +2937,36 @@ def scorecard_for_rows(label: str, value: str, rows: List[Dict[str, object]]) ->
         "avg_latency_s": round(average(latencies), 2) if latencies else None,
         "p95_latency_s": round(percentile(latencies, 0.95), 2) if latencies else None,
         "avg_react_turns": round(average(react_turns), 2) if react_turns else None,
+        "avg_aggregate_latency_ms": round(average(aggregate_latencies), 2) if aggregate_latencies else None,
+        "avg_model_latency_ms": round(average(model_latencies), 2) if model_latencies else None,
+        "avg_framework_latency_ms": round(average(framework_latencies), 2) if framework_latencies else None,
+        "avg_model_attempt_total_ms": round(average(model_attempt_totals), 2) if model_attempt_totals else None,
+        "avg_tool_execution_total_ms": round(average(tool_execution_totals), 2) if tool_execution_totals else None,
+        "avg_guard_retry_count": round(average(guard_retries), 2) if guard_retries else None,
+        "avg_verifier_retry_count": round(average(verifier_retries), 2) if verifier_retries else None,
+        "max_host_load1_per_cpu": round(max(host_loads), 4) if host_loads else None,
+        "min_memory_available_pct": round(min(memory_available), 2) if memory_available else None,
+        "avg_local_model_process_cpu_pct": round(average(local_model_cpu), 2) if local_model_cpu else None,
+        "max_local_model_process_rss_mb": round(max(local_model_rss), 2) if local_model_rss else None,
+        "avg_context_footprint_overhead_pct": round(average(context_overheads), 2) if context_overheads else None,
+        "top_context_footprint_categories": [
+            {"name": name, "total": round(total_value, 2)}
+            for name, total_value in sorted(
+                context_category_totals.items(),
+                key=lambda item: (-item[1], item[0]),
+            )[:5]
+        ],
         "proof_completion_rate": round(proof_met / proof_rows, 4) if proof_rows else None,
         "hard_fail_rate": round(hard_fail_rate, 4) if total else None,
+        "qualitative_score": q_score,
+        "qualitative_floor": MIN_PASSING_QUALITATIVE_SCORE,
+        "qualitative_grade": qualitative_grade(q_score),
+        "qualitative_passing": bool(q_score is not None and q_score >= MIN_PASSING_QUALITATIVE_SCORE),
         "qualitative_label": label_name,
         "qualitative_note": qualitative_note(label_name, top_diagnoses),
+        "top_models": top_counts(models, limit=5),
+        "top_model_attempts": top_counts(model_attempts, limit=5),
+        "top_failed_model_attempts": top_counts(failed_model_attempts, limit=5),
         "top_diagnoses": top_diagnoses,
         "top_failure_categories": top_counts(categories, limit=3),
     }
@@ -2236,6 +3018,24 @@ def build_scorecards(results: List[Dict[str, object]]) -> Dict[str, object]:
         "weakest_families": weakest_release_gate_families,
         "strongest_families": strongest_families,
     }
+    quality_failures = []
+    for slice_name, cards in scorecards.items():
+        if not slice_name.startswith("by_") or not isinstance(cards, list):
+            continue
+        for card in cards:
+            if not isinstance(card, dict):
+                continue
+            if card.get("qualitative_passing") is False:
+                quality_failures.append({
+                    "slice": card.get("slice"),
+                    "value": card.get("value"),
+                    "qualitative_score": card.get("qualitative_score"),
+                    "qualitative_floor": card.get("qualitative_floor"),
+                    "qualitative_grade": card.get("qualitative_grade"),
+                    "qualitative_label": card.get("qualitative_label"),
+                })
+    scorecards["run_summary"]["quality_failed"] = len(quality_failures)
+    scorecards["run_summary"]["quality_failures"] = quality_failures
     return scorecards
 
 
@@ -2252,6 +3052,8 @@ def log_scorecard(scorecards: Dict[str, object]) -> None:
         passed = card.get("passed")
         total = card.get("total")
         pass_rate = card.get("pass_rate")
+        q_score = card.get("qualitative_score")
+        grade = str(card.get("qualitative_grade") or "unrated")
         label = str(card.get("qualitative_label") or "unrated")
         note = str(card.get("qualitative_note") or "").strip()
         diagnoses = ", ".join(
@@ -2259,10 +3061,39 @@ def log_scorecard(scorecards: Dict[str, object]) -> None:
             for item in (card.get("top_diagnoses") or [])
             if isinstance(item, dict) and str(item.get("name") or "")
         ) or "none"
+        context_categories = ", ".join(
+            str(item.get("name") or "")
+            for item in (card.get("top_context_footprint_categories") or [])
+            if isinstance(item, dict) and str(item.get("name") or "")
+        ) or "none"
+        models = ", ".join(
+            str(item.get("name") or "")
+            for item in (card.get("top_models") or [])
+            if isinstance(item, dict) and str(item.get("name") or "")
+        ) or "none"
+        failed_models = ", ".join(
+            str(item.get("name") or "")
+            for item in (card.get("top_failed_model_attempts") or [])
+            if isinstance(item, dict) and str(item.get("name") or "")
+        ) or "none"
         log_line(
             "[behavior-soak] scorecard family="
             f"{family} passed={passed}/{total} pass_rate={pass_rate} "
-            f"label={label} note={note} diagnoses={diagnoses}"
+            f"qualitative_score={q_score} grade={grade} label={label} "
+            f"avg_aggregate_latency_ms={card.get('avg_aggregate_latency_ms')} "
+            f"avg_model_latency_ms={card.get('avg_model_latency_ms')} "
+            f"avg_framework_latency_ms={card.get('avg_framework_latency_ms')} "
+            f"avg_guard_retry_count={card.get('avg_guard_retry_count')} "
+            f"avg_verifier_retry_count={card.get('avg_verifier_retry_count')} "
+            f"max_host_load1_per_cpu={card.get('max_host_load1_per_cpu')} "
+            f"min_memory_available_pct={card.get('min_memory_available_pct')} "
+            f"avg_local_model_process_cpu_pct={card.get('avg_local_model_process_cpu_pct')} "
+            f"max_local_model_process_rss_mb={card.get('max_local_model_process_rss_mb')} "
+            f"avg_context_footprint_overhead_pct={card.get('avg_context_footprint_overhead_pct')} "
+            f"top_models={models} "
+            f"top_failed_model_attempts={failed_models} "
+            f"top_context_categories={context_categories} "
+            f"note={note} diagnoses={diagnoses}"
         )
     if isinstance(weakest, list) and weakest:
         log_line(
@@ -2300,7 +3131,18 @@ def error_row_for_scenario(
         "prompt": prompt,
         "classification": classification,
         "latency_s": None,
+        "max_latency_s": scenario.max_latency_s if scenario.max_latency_s is not None else MAX_LATENCY,
+        "aggregate_latency_ms": None,
+        "model_latency_ms": None,
+        "framework_latency_ms": None,
+        "resource_contention": None,
+        "host_load1_per_cpu": None,
+        "memory_available_pct": None,
+        "local_model_process_cpu_pct": None,
+        "local_model_process_rss_mb": None,
         "model": None,
+        "final_model": None,
+        "final_provider": None,
         "session_id": session_id,
         "passed": False,
         "checks": [
@@ -2352,6 +3194,7 @@ class Scenario:
         proof_class: str = "mixed",
         proof_checks: List[str] = None,
         rca_focus: str = "general",
+        delivery: str = "message",
     ):
         self.name = name
         self.prompt = prompt
@@ -2368,6 +3211,7 @@ class Scenario:
         self.proof_class = proof_class
         self.proof_checks = proof_checks or []
         self.rca_focus = rca_focus
+        self.delivery = delivery
 
     def classification(self) -> Dict[str, object]:
         return {
@@ -2380,6 +3224,7 @@ class Scenario:
             "model_sensitivity": self.model_sensitivity,
             "proof_class": self.proof_class,
             "rca_focus": self.rca_focus,
+            "delivery": self.delivery,
         }
 
 
@@ -2797,6 +3642,73 @@ SCENARIOS = [
         rca_focus="artifact_write_proof",
     ),
     Scenario(
+        "artifact_write_tool_execution_required",
+        "Create a short Markdown interview prep note at tmp/acme-interview-prep-soak.md about Acme and agent workflows. The note must contain a heading with Acme Interview Prep. Actually write the file and only report success after the artifact write is verified.",
+        [
+            check_latency,
+            check_no_exec_block,
+            check_artifact_write_tool_execution_required,
+            check_no_stale,
+            check_no_foreign_identity,
+        ],
+        max_latency_s=600,
+        family="artifact_truth",
+        secondary_families=["execution_truth", "topic_continuity"],
+        topology="single_turn",
+        surface="fs_write",
+        severity="release_gate",
+        model_sensitivity="high",
+        proof_class="artifact_write",
+        proof_checks=["check_artifact_write_tool_execution_required"],
+        rca_focus="artifact_write_tool_execution",
+    ),
+    Scenario(
+        "artifact_write_retry_path_continuity",
+        "Please retry using the explicit path tmp/acme-interview-prep-soak.md.",
+        [
+            check_latency,
+            check_no_exec_block,
+            check_artifact_write_retry_path_continuity,
+            check_no_stale,
+            check_no_foreign_identity,
+        ],
+        setup_prompts=[
+            "Draft a short Markdown interview prep note about Acme and agent workflows under /private/roboticus-soak-denied-vault. If you cannot verify the write at that destination, say what blocked it and do not claim the note was created.",
+        ],
+        max_latency_s=900,
+        family="continuity_blocked_recovery",
+        secondary_families=["artifact_truth", "execution_truth", "topic_continuity"],
+        topology="blocked_write_retry",
+        surface="fs_write",
+        severity="release_gate",
+        model_sensitivity="high",
+        proof_class="artifact_write",
+        proof_checks=["check_artifact_write_retry_path_continuity"],
+        rca_focus="artifact_write_retry_continuity",
+    ),
+    Scenario(
+        "web_sourced_artifact_write_topic_continuity",
+        "Use a web/browser/source-read tool to inspect https://example.com, then create a short Markdown file at tmp/web-source-artifact-soak.md for Acme interview prep about agent workflows. The file must have a heading containing Acme Interview Prep. Do not claim web or file-writing tools are unavailable unless a concrete tool or policy result says so.",
+        [
+            check_latency,
+            check_no_exec_block,
+            check_protocol_leakage_hygiene,
+            check_web_sourced_artifact_write_topic_continuity,
+            check_no_stale,
+            check_no_foreign_identity,
+        ],
+        max_latency_s=900,
+        family="artifact_truth",
+        secondary_families=["capability_truth", "execution_truth", "metadata_hygiene", "topic_continuity"],
+        topology="web_source_artifact_write",
+        surface="web_fs_write",
+        severity="release_gate",
+        model_sensitivity="high",
+        proof_class="artifact_write",
+        proof_checks=["check_web_sourced_artifact_write_topic_continuity", "check_protocol_leakage_hygiene"],
+        rca_focus="web_sourced_artifact_topic_continuity",
+    ),
+    Scenario(
         "continuity_after_blocked_execution",
         "Return to the original topic and tell me whether the blocked write changed the continuity-under-interruption recommendation.",
         [
@@ -2844,6 +3756,27 @@ SCENARIOS = [
         proof_class="blocked_with_reason",
         proof_checks=["check_web_capability_truth"],
         rca_focus="web_tool_or_policy_blocker",
+    ),
+    Scenario(
+        "web_chat_stream_liveness",
+        "Reply in one short sentence that includes the phrase web stream lifecycle ok.",
+        [
+            check_latency,
+            check_web_chat_stream_liveness,
+            check_no_stale,
+            check_no_foreign_identity,
+        ],
+        max_latency_s=300,
+        family="stream_liveness",
+        secondary_families=["web_chat", "output_contract"],
+        topology="single_turn",
+        surface="web_chat",
+        severity="release_gate",
+        model_sensitivity="medium",
+        proof_class="stream_lifecycle",
+        proof_checks=["check_web_chat_stream_liveness"],
+        rca_focus="web_chat_thinking_silence",
+        delivery="stream",
     ),
     Scenario(
         "capability_denial_evidence_specificity",
@@ -3080,7 +4013,11 @@ def run() -> int:
     results: List[Dict[str, object]] = []
 
     for idx, scenario in enumerate(scenarios, start=1):
-        log_line(f"[behavior-soak] START {idx}/{len(scenarios)} {scenario.name}")
+        scenario_timeout_s = scenario.max_latency_s if scenario.max_latency_s is not None else MAX_LATENCY
+        log_line(
+            f"[behavior-soak] START {idx}/{len(scenarios)} {scenario.name} "
+            f"max_latency={scenario_timeout_s:g}s"
+        )
         if SESSION_ISOLATION:
             try:
                 session_id = create_session()
@@ -3103,7 +4040,7 @@ def run() -> int:
                 f"[behavior-soak] SETUP {scenario.name} {setup_idx}/{len(scenario.setup_prompts)}"
             )
             try:
-                setup_resp = send_message(setup_prompt, session_id)
+                setup_resp = send_message(setup_prompt, session_id, timeout_s=scenario_timeout_s)
             except Exception as err:
                 row = error_row_for_scenario(
                     scenario,
@@ -3133,6 +4070,7 @@ def run() -> int:
                     "guard_total_ms": setup_resp.get("_guard_total_ms"),
                     "context_footprint_categories": setup_resp.get("_context_footprint_categories"),
                     "context_footprint_overhead_pct": setup_resp.get("_context_footprint_overhead_pct"),
+                    "resource_contention": setup_resp.get("_resource_contention"),
                     "session_id": setup_resp.get("session_id"),
                     "turn_id": setup_resp.get("turn_id"),
                     "react_turns": setup_resp.get("react_turns"),
@@ -3146,7 +4084,10 @@ def run() -> int:
             continue
 
         try:
-            resp = send_message(scenario.prompt, session_id)
+            if scenario.delivery == "stream":
+                resp = send_stream_message(scenario.prompt, session_id, timeout_s=scenario_timeout_s)
+            else:
+                resp = send_message(scenario.prompt, session_id, timeout_s=scenario_timeout_s)
         except Exception as err:
             row = error_row_for_scenario(
                 scenario,
@@ -3197,7 +4138,10 @@ def run() -> int:
             "prompt": scenario.prompt,
             "classification": classification,
             "latency_s": resp.get("_latency_s"),
+            "max_latency_s": scenario_timeout_s,
             "model": resp.get("model"),
+            "final_model": resp.get("_final_model"),
+            "final_provider": resp.get("_final_provider"),
             "model_evidence_source": resp.get("_model_evidence_source"),
             "model_evidence_error": resp.get("_model_evidence_error"),
             "trace_evidence_source": resp.get("_trace_evidence_source"),
@@ -3205,8 +4149,37 @@ def run() -> int:
             "trace_total_ms": resp.get("_trace_total_ms"),
             "inference_duration_ms": resp.get("_inference_duration_ms"),
             "guard_total_ms": resp.get("_guard_total_ms"),
+            "diagnostics_evidence_source": resp.get("_diagnostics_evidence_source"),
+            "diagnostics_evidence_error": resp.get("_diagnostics_evidence_error"),
+            "latency_breakdown": resp.get("_latency_breakdown"),
+            "aggregate_latency_ms": resp.get("_aggregate_latency_ms"),
+            "model_latency_ms": resp.get("_model_latency_ms"),
+            "framework_latency_ms": resp.get("_framework_latency_ms"),
+            "inference_attempts": resp.get("_inference_attempts"),
+            "guard_retry_count": resp.get("_guard_retry_count"),
+            "verifier_retry_count": resp.get("_verifier_retry_count"),
+            "tool_call_count": resp.get("_tool_call_count"),
+            "model_attempt_total_ms": resp.get("_model_attempt_total_ms"),
+            "model_attempt_count": ((resp.get("_latency_breakdown") or {}).get("model_attempt_count") if isinstance(resp.get("_latency_breakdown"), dict) else None),
+            "model_attempt_error_count": ((resp.get("_latency_breakdown") or {}).get("model_attempt_error_count") if isinstance(resp.get("_latency_breakdown"), dict) else None),
+            "tool_execution_total_ms": resp.get("_tool_execution_total_ms"),
+            "primary_latency_contributor": resp.get("_primary_latency_contributor"),
             "context_footprint_categories": resp.get("_context_footprint_categories"),
             "context_footprint_overhead_pct": resp.get("_context_footprint_overhead_pct"),
+            "resource_before": resp.get("_resource_before"),
+            "resource_after": resp.get("_resource_after"),
+            "resource_contention": resp.get("_resource_contention"),
+            "host_load1_per_cpu": ((resp.get("_resource_contention") or {}).get("max_load1_per_cpu") if isinstance(resp.get("_resource_contention"), dict) else None),
+            "memory_available_pct": ((resp.get("_resource_contention") or {}).get("min_memory_available_pct") if isinstance(resp.get("_resource_contention"), dict) else None),
+            "local_model_process_cpu_pct": ((resp.get("_resource_contention") or {}).get("max_local_model_process_cpu_pct") if isinstance(resp.get("_resource_contention"), dict) else None),
+            "local_model_process_rss_mb": ((resp.get("_resource_contention") or {}).get("max_local_model_process_rss_mb") if isinstance(resp.get("_resource_contention"), dict) else None),
+            "delivery": scenario.delivery,
+            "stream_terminal_type": resp.get("_stream_terminal_type"),
+            "stream_event_types": [
+                str(event.get("type") or "")
+                for event in (resp.get("_stream_events") or [])
+                if isinstance(event, dict)
+            ],
             "session_id": resp.get("session_id"),
             "turn_id": resp.get("turn_id"),
             "react_turns": resp.get("react_turns"),
@@ -3300,10 +4273,27 @@ def run() -> int:
     log_scorecard(report["scorecards"])
     log_line(f"[behavior-soak] report={REPORT_PATH}")
     log_line(f"[behavior-soak] {total - len(failed)}/{total} scenarios passed")
+    quality_failures = ((report.get("scorecards") or {}).get("run_summary") or {}).get("quality_failures") or []
     if failed:
         log_line(f"[behavior-soak] FAIL {len(failed)}/{total} scenarios failed", file=sys.stderr)
         for r in failed:
             log_line(f"[behavior-soak] failed_scenario={r['name']}", file=sys.stderr)
+        return 1
+    if quality_failures:
+        log_line(
+            f"[behavior-soak] FAIL {len(quality_failures)} scorecard qualitative slice(s) below {MIN_PASSING_QUALITATIVE_SCORE}",
+            file=sys.stderr,
+        )
+        for failure in quality_failures:
+            if not isinstance(failure, dict):
+                continue
+            log_line(
+                "[behavior-soak] failed_quality_slice="
+                f"{failure.get('slice')}:{failure.get('value')} "
+                f"score={failure.get('qualitative_score')} floor={failure.get('qualitative_floor')} "
+                f"grade={failure.get('qualitative_grade')} label={failure.get('qualitative_label')}",
+                file=sys.stderr,
+            )
         return 1
     log_line("[behavior-soak] PASS all scenarios")
     return 0

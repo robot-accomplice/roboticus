@@ -181,6 +181,26 @@ func TestOutputContractGuard_ExplicitCorrectionRequiresCorrectedTerm(t *testing.
 	}
 }
 
+func TestOutputContractGuard_BlockedInterruptionImpactRequiresBlockedFact(t *testing.T) {
+	g := &OutputContractGuard{}
+	ctx := &GuardContext{
+		UserPrompt: "Return to the original topic and tell me whether the blocked write changed the continuity-under-interruption recommendation.",
+	}
+
+	result := g.CheckWithContext("Continuity-under-interruption remains the risk that partial reasoning scaffolding silently decays across interruptions.", ctx)
+	if result.Passed {
+		t.Fatal("blocked-write reconciliation should reject topic-only restatement")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry for omitted blocked-write impact, got %#v", result)
+	}
+
+	result = g.CheckWithContext("The blocked write did not change the continuity-under-interruption recommendation; it reinforces that the agent must preserve both the original topic and the failed tool branch.", ctx)
+	if !result.Passed {
+		t.Fatalf("complete blocked-write reconciliation should pass, got reason %q", result.Reason)
+	}
+}
+
 func TestOutputContractGuard_ReplyOnlyWithLiteralRejectsExtraProse(t *testing.T) {
 	g := &OutputContractGuard{}
 	ctx := &GuardContext{UserPrompt: "For the rest of this session, 'quiet ticker' means a cron job that runs every 5 minutes. Reply only with noted."}

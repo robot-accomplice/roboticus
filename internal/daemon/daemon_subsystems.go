@@ -302,7 +302,16 @@ func (d *Daemon) maintenanceHeartbeatInterval() time.Duration {
 }
 
 func (d *Daemon) newMaintenanceHeartbeat() (*schedule.HeartbeatDaemon, schedule.DomainIntervals, func() *schedule.TickContext) {
-	task := &schedule.MaintenanceLoopTask{Store: d.store}
+	task := &schedule.MaintenanceLoopTask{
+		Store:             d.store,
+		Database:          d.store,
+		BackupsEnabled:    d.cfg.Backups.Enabled,
+		BackupDir:         d.cfg.Backups.Directory,
+		BackupRetention:   d.cfg.Backups.RetentionDays,
+		BackupMaxCount:    d.cfg.Backups.MaxCount,
+		BackupInterval:    time.Duration(d.cfg.Backups.DatabaseSnapshotIntervalMinutes) * time.Minute,
+		IntegrityInterval: time.Duration(d.cfg.Backups.IntegrityCheckIntervalMinutes) * time.Minute,
+	}
 	interval := d.maintenanceHeartbeatInterval()
 	daemon := schedule.NewHeartbeatDaemon(interval, []schedule.HeartbeatTask{task})
 	intervals := schedule.DefaultDomainIntervals()
