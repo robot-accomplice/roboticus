@@ -4,9 +4,9 @@ Versioned and topic plans for Roboticus. Status is editorial; update when a plan
 
 | Document | Status | Notes |
 |----------|--------|--------|
-| [v1.0.9-browser-backend-carbonyl.md](v1.0.9-browser-backend-carbonyl.md) | Active / next | Browser backend selection + Carbonyl evaluation track |
-| [v1.0.9-benchmark-output-coherence.md](v1.0.9-benchmark-output-coherence.md) | Active / next | Benchmark output readability, grade normalization, and response wrapping |
-| [v1.0.9-mechanic-memory-lifecycle-repair.md](v1.0.9-mechanic-memory-lifecycle-repair.md) | Active / next | Memory lifecycle repair track |
+| [v1.0.10-browser-backend-carbonyl.md](v1.0.10-browser-backend-carbonyl.md) | Active / next | Browser backend selection + Carbonyl evaluation track |
+| [v1.0.10-benchmark-output-coherence.md](v1.0.10-benchmark-output-coherence.md) | Active / next | Benchmark output readability, grade normalization, and response wrapping |
+| [v1.0.10-mechanic-memory-lifecycle-repair.md](v1.0.10-mechanic-memory-lifecycle-repair.md) | Active / next | Memory lifecycle repair track |
 | [v1.0.8-vault-capability-liveness-intake.md](v1.0.8-vault-capability-liveness-intake.md) | Active | v1.0.8 intake |
 | [v1.0.8-rlm-application-extraction.md](v1.0.8-rlm-application-extraction.md) | Active | RLM-related extraction |
 | [v1.0.8-observability-control-plane-coherence.md](v1.0.8-observability-control-plane-coherence.md) | Active | Observability / control plane |

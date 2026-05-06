@@ -4,6 +4,18 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.9] - 2026-05-06
+
+### Fixed
+
+- Published the post-`v1.0.8` behavioral hotfix as `v1.0.9` so installer and
+  upgrade flows can resolve a newer binary artifact instead of remaining on the
+  original `v1.0.8` tag.
+- Hardened the release workflow's changelog validation so release versions are
+  matched literally rather than interpreted as regular expressions.
+- Preserved the final expanded behavior-soak gate evidence for the hotfix:
+  `33/33` scenarios passed with all qualitative scorecard families graded `A`.
+
 ## [1.0.8] - 2026-05-04
 
 ### Changed

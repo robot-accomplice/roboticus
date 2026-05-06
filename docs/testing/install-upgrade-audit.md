@@ -77,9 +77,9 @@ Required cleanup scope:
   instead of performing another mutation
 
 `mechanic --repair` is the operator-facing recovery command for this class of
-install drift. v1.0.9 should extend mechanic with ranked diagnoses, repair
+install drift. v1.0.10 should extend mechanic with ranked diagnoses, repair
 recommendations, and reversible memory lifecycle repair as captured in
-[`v1.0.9-mechanic-memory-lifecycle-repair.md`](../plans/v1.0.9-mechanic-memory-lifecycle-repair.md),
+[`v1.0.10-mechanic-memory-lifecycle-repair.md`](../plans/v1.0.10-mechanic-memory-lifecycle-repair.md),
 but v1.0.8 must keep the repair actions deterministic and bounded.
 
 ## Local Remediation Performed
