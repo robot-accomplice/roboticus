@@ -29,6 +29,7 @@ Central index for this repository’s docs. **Normative** items define what you 
 |----------|--------|
 | [docs/testing/release-procedure.md](testing/release-procedure.md) | **Executable release runbook** — canonical order |
 | [docs/release-ceremony.md](release-ceremony.md) | Objectives, control-plane narrative, “why” behind the procedure |
+| [docs/releases/versioning-policy.md](releases/versioning-policy.md) | **Normative SemVer policy** for feature, patch, and hotfix release numbering |
 | [docs/migration-release-policy.md](migration-release-policy.md) | Migration / release policy |
 | [docs/operations/LESSONS_LEARNED.md](operations/LESSONS_LEARNED.md) | Operational lessons |
 | [docs/operations/HEALTH_CHECK_README.md](operations/HEALTH_CHECK_README.md) | Health check behavior |

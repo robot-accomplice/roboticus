@@ -13,6 +13,9 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   original `v1.0.8` tag.
 - Hardened the release workflow's changelog validation so release versions are
   matched literally rather than interpreted as regular expressions.
+- Added a normative SemVer policy and moved the planned feature slate formerly
+  parked after `v1.0.9` to `v1.1.0`; patch numbers remain reserved for
+  hotfix-class releases.
 - Preserved the final expanded behavior-soak gate evidence for the hotfix:
   `33/33` scenarios passed with all qualitative scorecard families graded `A`.
 
