@@ -45,6 +45,10 @@ exact gate class that failed or is about to be exercised:
   test/lint checks before pushing
 - if a release workflow/tag gate failed, rerun the exact local validation that
   corresponds to that gate before pushing the fix
+- if the failed gate is CI-only because hosted instrumentation is materially
+  heavier than local execution (for example Linux `-race` plus atomic coverage),
+  rerun the narrowest affected package with the same instrumentation and record
+  why the CI budget changed
 
 Minimum hygiene before pushing a release fix:
 
