@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -21,6 +22,11 @@ import (
 type DB interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+type DBMaintenance interface {
+	CheckDatabaseIntegrity(ctx context.Context) (healthy bool, quickCheck []string, err error)
+	CreateVerifiedDatabaseBackup(ctx context.Context, dir string, retentionDays int, maxCount int, reason string) (path string, err error)
 }
 
 // ---------------------------------------------------------------------------
@@ -152,7 +158,16 @@ func (t *MemoryLoopTask) Run(ctx context.Context, _ *TickContext) TaskResult {
 // ---------------------------------------------------------------------------
 
 type MaintenanceLoopTask struct {
-	Store DB
+	Store             DB
+	Database          DBMaintenance
+	BackupsEnabled    bool
+	BackupDir         string
+	BackupRetention   int
+	BackupMaxCount    int
+	BackupInterval    time.Duration
+	IntegrityInterval time.Duration
+	lastBackup        time.Time
+	lastIntegrity     time.Time
 }
 
 func (t *MaintenanceLoopTask) Kind() HeartbeatTaskKind { return TaskCacheEvict }
@@ -185,10 +200,50 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 		Int64("leases_cleared", leases).
 		Msg("maintenance loop: cleanup")
 
+	var integrityMsg string
+	if t.Database != nil && t.shouldRunIntegrity() {
+		t.lastIntegrity = time.Now()
+		healthy, quickCheck, err := t.Database.CheckDatabaseIntegrity(ctx)
+		switch {
+		case err != nil:
+			return TaskResult{Success: false, Message: fmt.Sprintf("database integrity check failed: %v", err)}
+		case !healthy:
+			return TaskResult{Success: false, Message: fmt.Sprintf("database quick_check failed: %s", strings.Join(quickCheck, " | "))}
+		default:
+			integrityMsg = " integrity=ok"
+		}
+	}
+
+	var backupMsg string
+	if t.Database != nil && t.BackupsEnabled && t.shouldRunBackup() {
+		t.lastBackup = time.Now()
+		path, err := t.Database.CreateVerifiedDatabaseBackup(ctx, t.BackupDir, t.BackupRetention, t.BackupMaxCount, "maintenance")
+		if err != nil {
+			return TaskResult{Success: false, Message: fmt.Sprintf("database backup failed: %v", err)}
+		}
+		if strings.TrimSpace(path) != "" {
+			backupMsg = " backup=" + path
+		}
+	}
+
 	return TaskResult{
 		Success: true,
-		Message: fmt.Sprintf("evicted=%d leases_cleared=%d", evicted, leases),
+		Message: fmt.Sprintf("evicted=%d leases_cleared=%d%s%s", evicted, leases, integrityMsg, backupMsg),
 	}
+}
+
+func (t *MaintenanceLoopTask) shouldRunIntegrity() bool {
+	if t.IntegrityInterval <= 0 {
+		return false
+	}
+	return t.lastIntegrity.IsZero() || time.Since(t.lastIntegrity) >= t.IntegrityInterval
+}
+
+func (t *MaintenanceLoopTask) shouldRunBackup() bool {
+	if t.BackupInterval <= 0 {
+		return false
+	}
+	return t.lastBackup.IsZero() || time.Since(t.lastBackup) >= t.BackupInterval
 }
 
 // ---------------------------------------------------------------------------

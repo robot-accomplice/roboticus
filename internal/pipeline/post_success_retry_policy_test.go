@@ -42,6 +42,26 @@ func TestDecideGuardRetryAfterProgress_AllowsExecutionCriticalGuard(t *testing.T
 	}
 }
 
+func TestDecideGuardRetryAfterProgress_AllowsInternalProtocolGuard(t *testing.T) {
+	ctx := &GuardContext{
+		ToolResults: []ToolResultEntry{{ToolName: "write_file", Output: "wrote 32 bytes"}},
+	}
+	result := ApplyResult{
+		Content:        "Done at `<workspace>/tmp/out.md`.",
+		RetryRequested: true,
+		RetryReason:    "raw XML/HTML-like markup leaked outside a fenced code block",
+		Violations:     []string{"internal_protocol"},
+	}
+
+	disposition := decideGuardRetryAfterProgress(result, ctx)
+	if !disposition.Allow {
+		t.Fatal("Allow = false, want true for internal protocol hygiene")
+	}
+	if !guardExhaustionMustFailClosed(result.Violations) {
+		t.Fatal("internal_protocol exhaustion must fail closed")
+	}
+}
+
 func TestRecoveredOutcomeForGuardExhaustion_ProjectsInspectionListing(t *testing.T) {
 	ctx := &GuardContext{
 		UserPrompt:      "Now inspect the explicit child path /Users/jmachen/code/roboticus/docs/testing under that same docs tree and report two filenames you actually observed there.",
@@ -76,7 +96,7 @@ func TestProjectInspectionListingResultFromToolEvidence_ProjectsOmittedEntries(t
 		UserPrompt:      "Now inspect the explicit child path /Users/jmachen/code/roboticus/docs/testing under that same docs tree and report two filenames you actually observed there.",
 		InspectionRoots: []string{"/Users/jmachen/code/roboticus/docs/testing"},
 		ToolResults: []ToolResultEntry{
-			{ToolName: "list_directory", Output: "abc-contract-soak.md\nsoak-test-design.md\nrelease-procedure.md"},
+			{ToolName: "list_directory", Output: "abc-contract-soak.md (7079 bytes)\nsoak-test-design.md (29709 bytes)\nrelease-procedure.md (7145 bytes)"},
 		},
 	}
 
@@ -163,6 +183,28 @@ func TestGuardExhaustionIsArtifactProofGap_AllowsDestinationScopedArtifactIntent
 
 	if !guardExhaustionIsArtifactProofGap(result, ctx) {
 		t.Fatal("guardExhaustionIsArtifactProofGap = false, want true for destination-scoped artifact turn")
+	}
+	blocked, ok := blockedOutcomeForGuardExhaustion(result, ctx)
+	if !ok {
+		t.Fatal("expected blocked artifact-write outcome")
+	}
+	for _, want := range []string{
+		"could not complete the requested artifact write",
+		"Requested destination: /tmp/roboticus-soak",
+		"only report success after the write is verified",
+	} {
+		if !strings.Contains(blocked, want) {
+			t.Fatalf("blocked outcome missing %q: %q", want, blocked)
+		}
+	}
+	for _, forbidden := range []string{
+		"typed artifact-write proof",
+		"Selected write surface",
+		"Last guard reason",
+	} {
+		if strings.Contains(blocked, forbidden) {
+			t.Fatalf("blocked outcome leaked %q: %q", forbidden, blocked)
+		}
 	}
 }
 

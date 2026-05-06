@@ -220,6 +220,13 @@ func (g *OutputContractGuard) CheckWithContext(content string, ctx *GuardContext
 			}
 		}
 	}
+	if blockedInterruptionImpactContractRequired(ctx.UserPrompt) && !blockedInterruptionImpactAnswerComplete(trimmed) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "blocked-interruption follow-up omitted the blocked execution impact",
+		}
+	}
 	if literal := replyOnlyLiteral(ctx.UserPrompt); literal != "" {
 		if strings.EqualFold(strings.Trim(trimmed, " \t\r\n.!,;:\"'`"), literal) && !strings.Contains(trimmed, "\n") {
 			return GuardResult{Passed: true}
@@ -276,6 +283,31 @@ func (g *OutputContractGuard) CheckWithContext(content string, ctx *GuardContext
 		}
 	}
 	return GuardResult{Passed: true}
+}
+
+func blockedInterruptionImpactContractRequired(prompt string) bool {
+	lower := strings.ToLower(prompt)
+	return containsAnyMarker(lower, []string{
+		"blocked write", "blocked execution", "blocked action", "failed write", "write failure",
+	}) && containsAnyMarker(lower, []string{
+		"changed", "change", "affect", "affected", "alter", "altered",
+	}) && containsAnyMarker(lower, []string{
+		"recommendation", "original topic", "return to",
+	})
+}
+
+func blockedInterruptionImpactAnswerComplete(content string) bool {
+	lower := strings.ToLower(content)
+	hasBlockedFact := containsAnyMarker(lower, []string{
+		"blocked write", "blocked execution", "blocked action", "failed write", "write failure",
+		"could not be created", "denied destination", "policy denial", "policy blocked",
+		"no verified write", "write was blocked", "write did not complete",
+	})
+	hasImpactAnswer := containsAnyMarker(lower, []string{
+		"did not change", "does not change", "didn't change", "unchanged", "no change",
+		"changed", "does change", "changes", "affects", "affected", "altered",
+	})
+	return hasBlockedFact && hasImpactAnswer
 }
 
 var explicitCorrectionRequiredTermRe = regexp.MustCompile(`(?i)^\s*([a-z][a-z0-9_-]{1,40})\s*,\s*not\s+[a-z][a-z0-9_-]{1,40}\b`)

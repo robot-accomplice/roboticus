@@ -229,6 +229,42 @@ func TestBackupDamagedDatabaseFiles_CopiesDatabaseArtifacts(t *testing.T) {
 	}
 }
 
+func TestCreateVerifiedBackup_CreatesQuickCheckCleanSnapshot(t *testing.T) {
+	store := tempDerivedRepairStore(t)
+	ctx := context.Background()
+	mustExecDB(t, store, `INSERT INTO episodic_memory (id, classification, content) VALUES ('ep-backup', 'observation', 'backup content')`)
+
+	report, err := store.CreateVerifiedBackup(ctx, DatabaseBackupOptions{
+		Directory: filepath.Join(t.TempDir(), "backups"),
+		MaxCount:  4,
+		Reason:    "test",
+	})
+	if err != nil {
+		t.Fatalf("CreateVerifiedBackup: %v", err)
+	}
+	if report.Path == "" || !report.Verified {
+		t.Fatalf("unexpected backup report: %#v", report)
+	}
+	lines, err := quickCheckDatabaseFile(ctx, report.Path)
+	if err != nil {
+		t.Fatalf("quickCheckDatabaseFile: %v", err)
+	}
+	if !quickCheckOK(lines) {
+		t.Fatalf("backup quick_check = %#v, want ok", lines)
+	}
+}
+
+func TestCheckDatabaseIntegrity_ReportsHealthy(t *testing.T) {
+	store := tempDerivedRepairStore(t)
+	healthy, lines, err := store.CheckDatabaseIntegrity(context.Background())
+	if err != nil {
+		t.Fatalf("CheckDatabaseIntegrity: %v", err)
+	}
+	if !healthy || !quickCheckOK(lines) {
+		t.Fatalf("healthy=%v lines=%#v, want ok", healthy, lines)
+	}
+}
+
 func mustExecDB(t *testing.T, store *Store, query string, args ...any) {
 	t.Helper()
 	if _, err := store.db.ExecContext(context.Background(), query, args...); err != nil {

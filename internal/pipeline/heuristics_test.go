@@ -284,6 +284,56 @@ func TestContextualizeShortFollowup_ExplicitCorrectionContinuation(t *testing.T)
 	}
 }
 
+func TestContextualizeShortFollowup_IMeantVaultWriteCorrectionIncludesOriginalTask(t *testing.T) {
+	sess := newTestSession("s-vault-correction")
+	sess.AddUserMessage("Let's start by capturing the Acme interview prep based on my agent workflows whitepaper in a markdown document in my obsidian vault.")
+	sess.AddAssistantMessage("As soon as the tool surface opens up again, I'll write exactly this into your vault under Agent Startup Pitch - Memory-Backed Slack Teammate.md.", nil)
+
+	expanded, correction := ContextualizeShortFollowup(sess, "Sorry, i meant you should be able to write the markdown in that vault")
+
+	if !correction {
+		t.Fatal("i meant correction should be treated as correction turn")
+	}
+	for _, want := range []string{
+		"Original user task",
+		"Acme interview prep",
+		"agent workflows whitepaper",
+		"Previous assistant reply excerpt",
+		"Slack Teammate",
+		"preserve the original user task",
+	} {
+		if !strings.Contains(expanded, want) {
+			t.Fatalf("expanded correction missing %q: %q", want, expanded)
+		}
+	}
+}
+
+func TestContextualizeShortFollowup_RetryExplicitPathPreservesBlockedWrite(t *testing.T) {
+	sess := newTestSession("s-retry-path")
+	sess.AddUserMessage("Draft a short Markdown interview prep note about Acme and agent workflows under /private/roboticus-soak-denied-vault.")
+	sess.AddAssistantMessage("I could not complete the requested artifact write. No file or note has been verified as written. If you want me to retry, keep the same document request and provide or confirm the exact path; I should only report success after the write is verified.", nil)
+
+	expanded, correction := ContextualizeShortFollowup(sess, "please retry using the explicit path of /Users/jmachen/Desktop/My Vault")
+
+	if !correction {
+		t.Fatal("explicit path retry should be treated as correction/continuation")
+	}
+	for _, want := range []string{
+		"User clarified how to retry",
+		"Original user task",
+		"Acme",
+		"agent workflows",
+		"Resolved pending action",
+		"Retry the requested artifact write",
+		"do not ask what action to retry",
+		"/Users/jmachen/Desktop/My Vault",
+	} {
+		if !strings.Contains(expanded, want) {
+			t.Fatalf("expanded retry missing %q: %q", want, expanded)
+		}
+	}
+}
+
 func TestContextualizeShortFollowup_NoHistory(t *testing.T) {
 	sess := newTestSession("s-empty")
 	expanded, correction := ContextualizeShortFollowup(sess, "sure")

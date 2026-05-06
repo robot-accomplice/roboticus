@@ -3,15 +3,10 @@ package routes
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
-	"strings"
 	"time"
 
-	"github.com/rs/zerolog/log"
-
 	"roboticus/internal/core"
-	"roboticus/internal/llm"
 	"roboticus/internal/pipeline"
 )
 
@@ -112,117 +107,5 @@ func AgentMessage(p pipeline.Runner, agentName string, bus ...EventPublisher) ht
 			AssistantMessageID: outcome.MessageID,
 		}
 		writeJSON(w, http.StatusOK, resp)
-	}
-}
-
-// AgentMessageStream handles SSE streaming inference requests.
-// The pipeline prepares full context (session history, memory, tools, system prompt)
-// via StreamPreparer, returned in outcome.StreamRequest. This handler only does
-// SSE plumbing — it never builds its own LLM request.
-func AgentMessageStream(p pipeline.Runner, llmSvc *llm.Service, agentName string, finalizer ...pipeline.StreamFinalizer) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var req agentMessageRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON body")
-			return
-		}
-		if req.Content == "" {
-			writeError(w, http.StatusBadRequest, "content is required")
-			return
-		}
-		if req.AgentID == "" {
-			req.AgentID = "default"
-		}
-
-		input := pipeline.Input{
-			Content:    req.Content,
-			SessionID:  req.SessionID,
-			TurnID:     req.TurnID,
-			AgentID:    req.AgentID,
-			AgentName:  agentName,
-			Platform:   "api",
-			NoCache:    req.NoCache,
-			NoEscalate: req.NoEscalate,
-		}
-
-		// Run pipeline: validates input, resolves session, runs injection defense,
-		// stores user message, and prepares the full streaming LLM request with
-		// session context, memory retrieval, tools, and system prompt.
-		outcome, err := pipeline.RunPipeline(r.Context(), p, pipeline.PresetStreaming(), input)
-		if err != nil {
-			writeError(w, core.HTTPStatusForError(err), err.Error())
-			return
-		}
-
-		if !outcome.Stream {
-			// Non-stream result (e.g., cache hit, shortcut, skill match).
-			writeJSON(w, http.StatusOK, outcome)
-			return
-		}
-
-		// Use the pipeline-prepared request. This includes full session history,
-		// system prompt, memory context, and tool definitions — identical context
-		// to what standard (non-streaming) inference would use.
-		streamReq := outcome.StreamRequest
-		if streamReq == nil {
-			// Fallback: if StreamPreparer was not wired, build a minimal request.
-			// This is a degraded path — log it so operators notice.
-			log.Warn().Msg("SSE streaming without StreamPreparer — context will be incomplete")
-			streamReq = &llm.Request{
-				Messages: []llm.Message{{Role: "user", Content: req.Content}},
-			}
-		}
-		streamReq.Stream = true
-
-		// Set up SSE headers.
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.Header().Set("Cache-Control", "no-cache")
-		w.Header().Set("Connection", "keep-alive")
-
-		flusher, ok := w.(http.Flusher)
-		if !ok {
-			writeError(w, http.StatusInternalServerError, "streaming not supported")
-			return
-		}
-
-		// Stream from LLM using the pipeline-prepared request.
-		chunks, errs := llmSvc.Stream(r.Context(), streamReq)
-		outcome.Model = streamReq.Model
-
-		var fullContent strings.Builder
-		for chunk := range chunks {
-			fullContent.WriteString(chunk.Delta)
-			data, _ := json.Marshal(map[string]string{"delta": chunk.Delta})
-			if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil {
-				log.Trace().Err(err).Msg("stream: SSE chunk write failed")
-				return
-			}
-			flusher.Flush()
-		}
-
-		// Check for stream errors.
-		select {
-		case streamErr := <-errs:
-			if streamErr != nil {
-				data, _ := json.Marshal(map[string]string{"error": streamErr.Error()})
-				if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil {
-					log.Trace().Err(err).Msg("stream: SSE error write failed")
-				}
-				flusher.Flush()
-			}
-		default:
-		}
-
-		if _, err := fmt.Fprintf(w, "data: [DONE]\n\n"); err != nil {
-			log.Trace().Err(err).Msg("stream: SSE done write failed")
-		}
-		flusher.Flush()
-
-		// Post-stream finalization: run the same post-turn work that standard
-		// inference does (Rule 7.2). Without this call, streaming turns would
-		// silently lose memory ingest, embeddings, and observer dispatch.
-		if len(finalizer) > 0 && finalizer[0] != nil {
-			finalizer[0].FinalizeStream(r.Context(), outcome, fullContent.String())
-		}
 	}
 }

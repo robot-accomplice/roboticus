@@ -44,7 +44,7 @@ func looksLikeFocusedInspectionTurn(content string) bool {
 
 	inspectionVerbs := []string{
 		"count", "list", "find", "scan", "inspect", "look in", "look at", "show", "show me",
-		"summary", "summarize", "identify",
+		"summary", "summarize", "identify", "check", "verify",
 	}
 	inspectionQuestions := []string{
 		"what are the",
@@ -416,6 +416,7 @@ func looksLikeFilesystemAuthoringTurn(lower string) bool {
 	}
 	actionMarkers := []string{
 		"write", "create", "generate", "save", "draft",
+		"capture", "capturing",
 	}
 	targetMarkers := []string{
 		"document", "report", "note", "file", "markdown",

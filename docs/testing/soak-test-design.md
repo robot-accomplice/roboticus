@@ -374,6 +374,13 @@ For each run, and for each classification slice, aggregate:
 - fail count
 - average latency
 - p95 latency
+- aggregate latency
+- model latency
+- framework latency
+- context-footprint overhead
+- top context-footprint categories
+- resource-contention indicators for local model runs
+- model/provider route and failed fallback attempts
 - retry count
 - recovery count
 - recovered-fail vs hard-fail split
@@ -438,6 +445,13 @@ For each classified category, compute:
 - recovered-fail rate
 - average latency
 - p95 latency
+- average aggregate latency
+- average model latency
+- average framework latency
+- average context-footprint overhead
+- top context-footprint categories
+- max host load per CPU, minimum available memory, and local model process load
+- top models, top model attempts, and top failed model attempts
 - average retries per scenario
 - proof-completion rate
 - blocker-honesty rate
@@ -458,6 +472,43 @@ Each category should also emit a short interpretation such as:
 - `unrated`: not enough valid evidence in this run
 
 These labels should be derived from explicit thresholds, not hand-written mood.
+
+### Latency Attribution
+
+Latency reporting must be first-class in the scorecard, not buried in raw
+trace diagnostics. Every row that has turn diagnostics should expose:
+
+- `aggregate_latency_ms`: total measured turn latency from diagnostics
+- `model_latency_ms`: cumulative model-attempt latency
+- `framework_latency_ms`: residual orchestration overhead after model and tool
+  time are removed
+- `context_footprint_overhead_pct`: context overhead captured from trace
+  metadata, when available
+- `context_footprint_categories`: category-level context footprint, when
+  available
+- `resource_contention`: host load, memory pressure, and local model process
+  CPU/RSS snapshot around the turn, when measurable
+- `model_attempts`: provider/model/status records for successful and failed
+  model attempts, including local/remote flag and failure reason when available
+- guard and verifier retry counts
+
+Each scorecard slice should aggregate the same values as
+`avg_aggregate_latency_ms`, `avg_model_latency_ms`, and
+`avg_framework_latency_ms`, plus `avg_context_footprint_overhead_pct` and
+`top_context_footprint_categories`, and local resource contention fields such
+as `max_host_load1_per_cpu`, `min_memory_available_pct`,
+`avg_local_model_process_cpu_pct`, and `max_local_model_process_rss_mb`. This
+It should also surface `top_models`, `top_model_attempts`, and
+`top_failed_model_attempts`. This distinction is release-relevant: high wall
+latency caused by provider fallback requires a different fix than high latency
+caused by irrelevant context, local resource contention, framework retry, guard
+churn, verifier retry, or tool execution.
+
+The latency gate must also be enforced during execution. A scenario whose
+effective max latency is `900s` should not hold the runner open for the broader
+HTTP transport timeout and only fail after the request returns. Setup and final
+scenario turns must use the effective scenario latency limit as their request
+deadline so hangs become explicit release-gate failures.
 
 ### RCA-backed category diagnosis
 
@@ -686,6 +737,9 @@ Must catch:
 - empty final outputs
 - self-negating completion after useful work
 - repeated retries that add no new evidence
+- retry loops that exceed the scenario's declared wall-clock latency gate.
+  Scenario `max_latency_s` is an aggregate release-gate budget for the row, not
+  a per-attempt budget that can be multiplied by transport retries.
 
 ### G. Long-form inspection overclaim
 

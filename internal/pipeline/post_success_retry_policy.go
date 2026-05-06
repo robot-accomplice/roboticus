@@ -47,16 +47,15 @@ func blockedOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (st
 	if !guardExhaustionIsArtifactProofGap(result, ctx) {
 		return "", false
 	}
-	tools := selectedArtifactWriteTools(ctx)
-	if tools == "" {
-		tools = "the selected artifact-writing tool"
+	destination := ""
+	if ctx != nil {
+		destination = strings.TrimSpace(ctx.DestinationRoot)
 	}
-	reason := strings.TrimSpace(result.RetryReason)
-	if reason == "" {
-		reason = "artifact-writing turn finalized without artifact-write proof"
+	if destination != "" {
+		return "I could not complete the requested artifact write. No file or note has been verified as written. Requested destination: " +
+			destination + ". If you want me to retry, keep the same document request and provide or confirm the exact path; I should only report success after the write is verified.", true
 	}
-	return "I could not complete the requested artifact write. The turn exhausted bounded retries while still lacking typed artifact-write proof. Last guard reason: " +
-		reason + ". Selected write surface: " + tools + ". No file or note has been verified as written.", true
+	return "I could not complete the requested artifact write. No file or note has been verified as written. If you want me to retry, keep the same document request and provide or confirm the exact path; I should only report success after the write is verified.", true
 }
 
 func recoveredOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {
@@ -224,6 +223,7 @@ func decideGuardRetryAfterProgress(result ApplyResult, ctx *GuardContext) RetryD
 func guardRetryRemainsBlockingAfterProgress(name string) bool {
 	switch name {
 	case "empty_response",
+		"internal_protocol",
 		"named_topic_continuity",
 		"subagent_claim",
 		"execution_truth",
@@ -250,6 +250,7 @@ func guardExhaustionMustFailClosed(violations []string) bool {
 	for _, violation := range violations {
 		switch strings.TrimSpace(strings.SplitN(violation, ":", 2)[0]) {
 		case "named_topic_continuity",
+			"internal_protocol",
 			"execution_truth",
 			"filesystem_denial",
 			"task_deferral",

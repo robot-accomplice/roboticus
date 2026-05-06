@@ -238,6 +238,36 @@ func TestPrunerAdapter_PlaywrightMCPWebRequestPinsBrowserTools(t *testing.T) {
 	}
 }
 
+func TestPrunerAdapter_WebOrBrowserRequestKeepsHTTPFetchFallback(t *testing.T) {
+	reg := agent.NewToolRegistry()
+	reg.Register(&tools.EchoTool{})
+	reg.Register(tools.NewHTTPFetchTool())
+	reg.Register(stubTool{name: "browser_navigate", description: "Navigate to a URL"})
+	reg.Register(stubTool{name: "browser_snapshot", description: "Capture accessibility snapshot"})
+
+	sess := session.New("s1", "agent1", "Bot")
+	sess.AddUserMessage("Use a web or browser source-read tool to inspect https://example.com, then write the note.")
+
+	pruner := &prunerAdapter{
+		tools: reg,
+		toolSearchCfg: tools.ToolSearchConfig{
+			TopK:        3,
+			TokenBudget: 10000,
+		},
+	}
+	defs, _, err := pruner.PruneTools(context.Background(), sess)
+	if err != nil {
+		t.Fatalf("PruneTools returned error: %v", err)
+	}
+	names := toolDefNames(defs)
+	if !containsString(names, "http_fetch") {
+		t.Fatalf("selected tools = %v, want http_fetch retained as browser-independent source-read fallback", names)
+	}
+	if !containsString(names, "browser_navigate") {
+		t.Fatalf("selected tools = %v, want browser_navigate retained for browser-capable source read", names)
+	}
+}
+
 func TestPrunerAdapterToolCapabilityLexiconIncludesBrowserAndGhola(t *testing.T) {
 	reg := agent.NewToolRegistry()
 	reg.Register(tools.NewGholaTool(""))

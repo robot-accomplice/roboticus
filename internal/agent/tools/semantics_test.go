@@ -61,9 +61,12 @@ func TestOperationClassForName_v108CoverageGaps(t *testing.T) {
 		{"compose-skill", OperationCapabilityInventory},
 		{"web_search", OperationWebRead},
 		{"http_fetch", OperationWebRead},
+		{"fetch_url", OperationWebRead},
+		{"fetchurl", OperationWebRead},
 		{"ghola", OperationWebRead},
 		{"browser_navigate", OperationWebRead},
 		{"browser_snapshot", OperationWebRead},
+		{"browser_get_source", OperationWebRead},
 		{"browser_click", OperationExecution},
 	}
 	for _, c := range cases {
@@ -78,7 +81,7 @@ func TestOperationClassForName_v108CoverageGaps(t *testing.T) {
 // OperationWebRead classes so retrieval and exploration plans can
 // safely include them without being downgraded by the loop.
 func TestReadOnlyExploration_IncludesDataAndWebReads(t *testing.T) {
-	for _, name := range []string{"query_table", "web_search", "http_fetch", "ghola", "browser_navigate", "browser_snapshot"} {
+	for _, name := range []string{"query_table", "web_search", "http_fetch", "fetch_url", "fetchurl", "ghola", "browser_navigate", "browser_snapshot", "browser_get_source"} {
 		if !IsReadOnlyExploration(name) {
 			t.Errorf("IsReadOnlyExploration(%q) = false, want true", name)
 		}
