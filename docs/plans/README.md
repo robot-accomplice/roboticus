@@ -2,11 +2,16 @@
 
 Versioned and topic plans for Roboticus. Status is editorial; update when a plan is superseded or shipped.
 
+This index is the active release-slate authority. Older reference roadmaps may
+contain historical target versions; those targets are not binding unless the
+work is listed here as active for the release.
+
 | Document | Status | Notes |
 |----------|--------|--------|
-| [v1.0.9-browser-backend-carbonyl.md](v1.0.9-browser-backend-carbonyl.md) | Active / next | Browser backend selection + Carbonyl evaluation track |
-| [v1.0.9-benchmark-output-coherence.md](v1.0.9-benchmark-output-coherence.md) | Active / next | Benchmark output readability, grade normalization, and response wrapping |
-| [v1.0.9-mechanic-memory-lifecycle-repair.md](v1.0.9-mechanic-memory-lifecycle-repair.md) | Active / next | Memory lifecycle repair track |
+| [v1.1.0-browser-backend-carbonyl.md](v1.1.0-browser-backend-carbonyl.md) | Active / next | Browser backend selection + Carbonyl evaluation track |
+| [v1.1.0-benchmark-output-coherence.md](v1.1.0-benchmark-output-coherence.md) | Active / next | Benchmark output readability, grade normalization, and response wrapping |
+| [v1.1.0-mechanic-memory-lifecycle-repair.md](v1.1.0-mechanic-memory-lifecycle-repair.md) | Active / next | Memory lifecycle repair track |
+| [v1.1.0-release-promotion-ci.md](v1.1.0-release-promotion-ci.md) | Active / next | Release-promotion CI deduplication without weakening gates |
 | [v1.0.8-vault-capability-liveness-intake.md](v1.0.8-vault-capability-liveness-intake.md) | Active | v1.0.8 intake |
 | [v1.0.8-rlm-application-extraction.md](v1.0.8-rlm-application-extraction.md) | Active | RLM-related extraction |
 | [v1.0.8-observability-control-plane-coherence.md](v1.0.8-observability-control-plane-coherence.md) | Active | Observability / control plane |

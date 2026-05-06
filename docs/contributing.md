@@ -114,6 +114,10 @@ Complete **all** of these before the release PR merges:
 
 Skipping any item is a release defect.
 
+Version selection must follow the normative SemVer policy in
+[docs/releases/versioning-policy.md](releases/versioning-policy.md): planned
+feature slates use `MINOR`, and hotfixes use `PATCH`.
+
 ## Release ceremony
 
 - **Executable runbook (order of steps):** [testing/release-procedure.md](testing/release-procedure.md)

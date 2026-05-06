@@ -10,7 +10,8 @@ compression, the [Agentic RAG Survey](https://arxiv.org/abs/2501.09136), and
 > semantic collapse — the geometric degradation of retrieval precision as
 > corpus size grows beyond ~10K entries in high-dimensional embedding space.
 >
-> **Status**: Draft — awaiting review
+> **Status**: Draft / reference — target versions are historical until the work
+> is re-triaged into [the active plans index](README.md).
 > **Date**: 2026-04-14
 > **Thesis**: Defense-in-depth across 5 phases grouped into 3 chunky
 > releases. Each release is a complete, measurable improvement — no partial
