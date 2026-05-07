@@ -185,18 +185,30 @@ func suppressBenchmarkFrameworkLogs() func() {
 
 func confirmBenchmarkQuiescedEnvironment(cmd *cobra.Command, assumeQuiesced bool) error {
 	out := cmd.OutOrStdout()
-	fmt.Fprintln(out)
-	fmt.Fprintln(out, "  Resource contention warning")
-	fmt.Fprintln(out, "  Recommended before starting: quiesce other Roboticus agents/daemons, local model servers or model-heavy jobs, browser automation, indexing, builds, and other CPU/GPU/disk-heavy applications.")
-	fmt.Fprintln(out, "  Benchmark quality, latency, model-route attribution, and host-resource telemetry are only meaningful when resource contention is controlled.")
+	if _, err := fmt.Fprintln(out); err != nil {
+		return fmt.Errorf("write benchmark quiescence warning: %w", err)
+	}
+	if _, err := fmt.Fprintln(out, "  Resource contention warning"); err != nil {
+		return fmt.Errorf("write benchmark quiescence warning: %w", err)
+	}
+	if _, err := fmt.Fprintln(out, "  Recommended before starting: quiesce other Roboticus agents/daemons, local model servers or model-heavy jobs, browser automation, indexing, builds, and other CPU/GPU/disk-heavy applications."); err != nil {
+		return fmt.Errorf("write benchmark quiescence warning: %w", err)
+	}
+	if _, err := fmt.Fprintln(out, "  Benchmark quality, latency, model-route attribution, and host-resource telemetry are only meaningful when resource contention is controlled."); err != nil {
+		return fmt.Errorf("write benchmark quiescence warning: %w", err)
+	}
 	if assumeQuiesced || truthyEnv("ROBOTICUS_ASSUME_QUIESCED") {
-		fmt.Fprintln(out, "  ROBOTICUS_ASSUME_QUIESCED/--assume-quiesced set; continuing without interactive confirmation.")
+		if _, err := fmt.Fprintln(out, "  ROBOTICUS_ASSUME_QUIESCED/--assume-quiesced set; continuing without interactive confirmation."); err != nil {
+			return fmt.Errorf("write benchmark quiescence warning: %w", err)
+		}
 		return nil
 	}
 	if !stdinIsTerminal() {
 		return fmt.Errorf("interactive confirmation required before benchmarking; re-run from a terminal and answer yes, or pass --assume-quiesced / set ROBOTICUS_ASSUME_QUIESCED=1 only after intentionally quiescing the host")
 	}
-	fmt.Fprint(out, "  Proceed with host quiesced? [y/N] ")
+	if _, err := fmt.Fprint(out, "  Proceed with host quiesced? [y/N] "); err != nil {
+		return fmt.Errorf("write benchmark quiescence prompt: %w", err)
+	}
 	reader := bufio.NewReader(cmd.InOrStdin())
 	answer, err := reader.ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
