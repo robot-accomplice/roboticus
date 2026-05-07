@@ -731,9 +731,9 @@ func (p *Pipeline) prepareStreamInference(ctx context.Context, cfg Config, sessi
 // the assembled full content. Without this call, streaming turns will
 // not have memory ingestion, embeddings, observer dispatch, assistant
 // message storage, or nickname refinement.
-func (p *Pipeline) FinalizeStream(ctx context.Context, outcome *Outcome, assembledContent string) {
+func (p *Pipeline) FinalizeStream(ctx context.Context, outcome *Outcome, assembledContent string) error {
 	if outcome == nil || outcome.streamSession == nil {
-		return
+		return nil
 	}
 	session := outcome.streamSession
 	cfg := outcome.streamConfig
@@ -742,6 +742,11 @@ func (p *Pipeline) FinalizeStream(ctx context.Context, outcome *Outcome, assembl
 		cfg = &defaultCfg
 	}
 	turnID := outcome.TurnID
+	assembledContent = strings.TrimSpace(assembledContent)
+	if assembledContent == "" {
+		log.Warn().Str("session", session.ID).Str("turn_id", turnID).Msg("stream finalization rejected empty assistant content")
+		return core.NewError(core.ErrGuardExhausted, "stream finalization rejected empty assistant content")
+	}
 
 	// Store assistant response with topic tag.
 	assistantMsgID := db.NewID()
@@ -753,6 +758,7 @@ func (p *Pipeline) FinalizeStream(ctx context.Context, outcome *Outcome, assembl
 	)
 	if storeErr != nil {
 		log.Error().Err(storeErr).Str("session", session.ID).Msg("failed to store streaming assistant message")
+		return core.WrapError(core.ErrDatabase, "failed to store streaming assistant message", storeErr)
 	}
 
 	// Post-turn ingest (background, tracked by worker pool).
@@ -787,6 +793,7 @@ func (p *Pipeline) FinalizeStream(ctx context.Context, outcome *Outcome, assembl
 	}
 
 	log.Debug().Str("session", session.ID).Int("content_len", len(assembledContent)).Msg("stream post-turn finalized")
+	return nil
 }
 
 // ── Inference Preparation (Rust parity) ───────────────────────────────────

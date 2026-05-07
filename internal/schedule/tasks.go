@@ -29,6 +29,8 @@ type DBMaintenance interface {
 	CreateVerifiedDatabaseBackup(ctx context.Context, dir string, retentionDays int, maxCount int, reason string) (path string, err error)
 }
 
+type DerivedRepairFunc func(ctx context.Context, repair bool) (status string, detail string, err error)
+
 // ---------------------------------------------------------------------------
 // TreasuryLoopTask — reads wallet balance from DB cache, logs state.
 // Matches Rust's treasury loop: reads wallet balance, persists state.
@@ -166,6 +168,7 @@ type MaintenanceLoopTask struct {
 	BackupMaxCount    int
 	BackupInterval    time.Duration
 	IntegrityInterval time.Duration
+	RepairDerived     DerivedRepairFunc
 	lastBackup        time.Time
 	lastIntegrity     time.Time
 }
@@ -208,6 +211,17 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 		case err != nil:
 			return TaskResult{Success: false, Message: fmt.Sprintf("database integrity check failed: %v", err)}
 		case !healthy:
+			if t.RepairDerived != nil {
+				status, detail, repairErr := t.RepairDerived(ctx, true)
+				if repairErr != nil {
+					return TaskResult{Success: false, Message: fmt.Sprintf("database quick_check failed: %s; derived repair failed: %v", strings.Join(quickCheck, " | "), repairErr)}
+				}
+				if status == "repaired" {
+					integrityMsg = " integrity=repaired detail=" + detail
+					break
+				}
+				return TaskResult{Success: false, Message: fmt.Sprintf("database quick_check failed: %s; derived repair status=%s detail=%s", strings.Join(quickCheck, " | "), status, detail)}
+			}
 			return TaskResult{Success: false, Message: fmt.Sprintf("database quick_check failed: %s", strings.Join(quickCheck, " | "))}
 		default:
 			integrityMsg = " integrity=ok"

@@ -82,6 +82,9 @@ This file follows the same C4 conventions used elsewhere in the repo:
   integrity probes, verified SQLite-native backups, WAL-safe snapshotting,
   derived-structure repair, and retention pruning belong to the storage layer
   and daemon maintenance heartbeat, not to connector paths or release scripts.
+  A failed maintenance quick-check that maps to known rebuildable structures
+  must call the same DB-owned repair seam before surfacing as a failed
+  heartbeat task.
 - development and release behavior soaks must not run against the operator's
   local installation database. Managed soak modes use disposable isolated
   `state.db` files and may inherit config/provider sidecars from a separate
@@ -89,12 +92,24 @@ This file follows the same C4 conventions used elsewhere in the repo:
   clear cache, seed fixtures, or otherwise mutate `~/.roboticus/state.db`.
   External soak mode is an explicit disposable-server override, not the default
   path for release evidence.
+- tests and development diagnostics must not mutate local service-manager
+  artifacts either. `~/Library/LaunchAgents/roboticus.plist`, systemd user
+  units, Windows services, pid files, and operator launch logs are production
+  control-plane state for the local install. Tests may render service
+  definitions into temp paths, but they must not install Go test binaries,
+  nonexistent configs, or any test fixture into the real user service manager.
 - local desktop daemon installation must preserve database ownership. On macOS,
   the default service install is a per-user LaunchAgent under
   `~/Library/LaunchAgents` and starts in `gui/$UID`, because the configured
   database, backups, wallet, keystore, logs, and workspace normally live under
   the operator's home directory. A root LaunchDaemon is a system-deployment
   opt-in, not the default local install path.
+- daemon lifecycle startup and shutdown must be synchronized as one ownership
+  path. `Start` owns the daemon cancellation context and registers the top-level
+  run goroutine before returning; `Stop` must not begin `WaitGroup.Wait` until
+  asynchronous subsystem registration has completed. Start/stop tests should
+  keep using the race detector because this boundary protects operator-visible
+  service liveness on macOS, Linux, and Windows.
 - unified pipeline-path enforcement follows the whole connector surface for a
   route family, not one legacy filename after a bounded split
 - benchmark route sub-surfaces such as exercise execution, historical rescore,

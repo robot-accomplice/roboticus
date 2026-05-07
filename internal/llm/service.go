@@ -909,6 +909,13 @@ func awaitFirstStreamResult(ctx context.Context, chunks <-chan StreamChunk, errs
 		select {
 		case chunk, ok := <-chunks:
 			if !ok {
+				select {
+				case err, ok := <-errs:
+					if ok && err != nil {
+						return StreamChunk{}, err, false
+					}
+				default:
+				}
 				return StreamChunk{}, nil, false
 			}
 			return chunk, nil, true

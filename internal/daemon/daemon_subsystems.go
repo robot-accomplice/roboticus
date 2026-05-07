@@ -21,10 +21,9 @@ import (
 	"roboticus/internal/schedule"
 )
 
-// run starts all subsystems. Called from Start() in a goroutine.
-func (d *Daemon) run() {
-	ctx, cancel := context.WithCancel(context.Background())
-	d.cancel = cancel
+// run starts all subsystems. Called from Start() in a goroutine after the
+// daemon lifecycle context has been created.
+func (d *Daemon) run(ctx context.Context) {
 	if d.skillInv != nil {
 		d.skillInv.StartWatchers(ctx, &d.wg)
 	}
@@ -311,6 +310,10 @@ func (d *Daemon) newMaintenanceHeartbeat() (*schedule.HeartbeatDaemon, schedule.
 		BackupMaxCount:    d.cfg.Backups.MaxCount,
 		BackupInterval:    time.Duration(d.cfg.Backups.DatabaseSnapshotIntervalMinutes) * time.Minute,
 		IntegrityInterval: time.Duration(d.cfg.Backups.IntegrityCheckIntervalMinutes) * time.Minute,
+		RepairDerived: func(ctx context.Context, repair bool) (string, string, error) {
+			report, err := d.store.RepairDerivedStructures(ctx, repair)
+			return report.Status, report.Detail, err
+		},
 	}
 	interval := d.maintenanceHeartbeatInterval()
 	daemon := schedule.NewHeartbeatDaemon(interval, []schedule.HeartbeatTask{task})

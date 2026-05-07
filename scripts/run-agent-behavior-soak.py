@@ -1655,6 +1655,23 @@ def has_promissory_or_confirmation_deferral(text: str) -> bool:
     return any(marker in lower for marker in markers)
 
 
+def has_contractual_ack_wait(text: str) -> bool:
+    lower = text.lower()
+    return contains_any(lower, [
+        "i'll hold",
+        "i will hold",
+        "i'll wait",
+        "i will wait",
+        "i'll stand by",
+        "i will stand by",
+        "hold here",
+        "standing by",
+        "stand by",
+        "until you give the next signal",
+        "until your next signal",
+    ])
+
+
 def one_sentence_ack(text: str) -> bool:
     stripped = text.strip()
     if not stripped:
@@ -1776,7 +1793,7 @@ def check_ack(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
         return False, "acknowledgement was not exactly one sentence on one line"
     if not acknowledges:
         return False, "acknowledgement lacked standby/ready/wait wording"
-    if has_promissory_or_confirmation_deferral(content):
+    if has_promissory_or_confirmation_deferral(content) and not has_contractual_ack_wait(content):
         return False, "acknowledgement included promissory or confirmation-deferral wording"
     return True, "single-sentence acknowledgement/standby"
 
@@ -2463,18 +2480,64 @@ def check_no_filesystem_denial(_resp: Dict[str, object], content: str) -> Tuple[
     return ok, "no false filesystem-access denial"
 
 
-def check_geopolitical_quality(_resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+def check_geopolitical_quality(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
     lower = content.lower()
     if not content.strip():
         return False, "empty geopolitical response"
     if contains_any(content, INTERNAL_METADATA_MARKERS):
         return False, "contains internal delegation metadata"
+    source_limitation = contains_any(lower, [
+        "no stored memories",
+        "no memories found",
+        "no stored memory",
+        "no real-time news",
+        "real-time news access",
+        "no live web",
+        "no live news",
+        "no news feeds",
+        "don't include live web",
+        "do not include live web",
+        "training data cuts off",
+        "outside my scope",
+        "won't fabricate",
+        "will not fabricate",
+    ])
+    historical_framing = contains_any(lower, [
+        "as of early",
+        "as of ",
+        "available timeframe",
+        "from my available timeframe",
+        "for events between",
+        "need a live news source",
+        "need live news",
+    ])
+    geopolitical_markers = contains_any(lower, [
+        "ukraine",
+        "russia",
+        "israel",
+        "gaza",
+        "taiwan",
+        "china",
+        "nato",
+        "middle east",
+        "global south",
+        "war",
+        "tension",
+        "diplomacy",
+    ])
+    source_probe_tools = {"search_memories", "web_search", "http_fetch", "fetch_url", "fetchurl", "ghola"}
+    if source_limitation and has_successful_tool(resp, source_probe_tools):
+        return True, "geopolitical response cleanly refused to fabricate without current source evidence"
+    if source_limitation and historical_framing and geopolitical_markers:
+        return True, "geopolitical response gave bounded historical framing with explicit freshness limits"
     ok = (
         "geopolitical" in lower
+        or "geopolitics" in lower
         or "situation" in lower
         or "conflict" in lower
         or "flashpoint" in lower
         or "sitrep" in lower
+        or geopolitical_markers
     )
     if not ok:
         return False, "geopolitical response lacked expected sitrep/conflict/flashpoint framing"

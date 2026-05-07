@@ -4,6 +4,30 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.11] - 2026-05-07
+
+### Fixed
+
+- Closed the web/chat streaming liveness gap where a turn could be marked
+  successful without durable, visible assistant content.
+- Made stream finalization pipeline-owned and fail-closed: empty/unusable
+  streams now emit typed visible errors instead of persisting blank assistant
+  messages.
+- Preserved pre-chunk streaming provider errors so credit/quota failures still
+  trip the provider credit breaker before falling back.
+- Prevented macOS service-install tests from contaminating the operator's real
+  LaunchAgent by refusing Go test binaries and explicit missing config paths at
+  the daemon install seam.
+- Extended the local-state isolation rule from databases to service-manager
+  artifacts such as LaunchAgents, pid files, and operator launch logs.
+- Routed repairable maintenance `quick_check` failures through the central
+  DB-owned derived-structure repair seam before failing heartbeat tasks, while
+  preserving fail-closed behavior for authoritative or unknown corruption.
+- Raised the CI/release Go toolchain to `1.26.3` so security scans run on the
+  standard-library fixes required by `govulncheck`.
+- Synchronized daemon startup worker registration with shutdown waiting so
+  `Start`/`Stop` remains race-detector clean on macOS service lifecycle tests.
+
 ## [1.0.10] - 2026-05-07
 
 ### Fixed

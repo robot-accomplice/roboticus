@@ -196,6 +196,56 @@ func TestMaintenanceLoopTask_Run_FailsOnUnhealthyDatabase(t *testing.T) {
 	}
 }
 
+func TestMaintenanceLoopTask_Run_RepairsDerivedDatabaseDamage(t *testing.T) {
+	store := &stubDB{}
+	maintenance := &stubMaintenanceDB{healthy: false, quickCheck: []string{`fts5: corruption found reading blob 1924145348609 from table "memory_fts"`}}
+	repairCalled := false
+	task := &MaintenanceLoopTask{
+		Store:             store,
+		Database:          maintenance,
+		IntegrityInterval: time.Hour,
+		RepairDerived: func(ctx context.Context, repair bool) (string, string, error) {
+			repairCalled = true
+			if !repair {
+				t.Fatal("maintenance heartbeat must request repair, not only assessment")
+			}
+			return "repaired", "rebuilt repairable derived structures: memory_fts_data", nil
+		},
+	}
+
+	result := task.Run(context.Background(), &TickContext{})
+	if !repairCalled {
+		t.Fatal("derived repair callback was not called")
+	}
+	if !result.Success {
+		t.Fatalf("repairable derived damage should be repaired without failing heartbeat: %+v", result)
+	}
+	if !strings.Contains(result.Message, "integrity=repaired") {
+		t.Fatalf("message missing repair evidence: %q", result.Message)
+	}
+}
+
+func TestMaintenanceLoopTask_Run_FailsWhenDerivedRepairNeedsManualAction(t *testing.T) {
+	store := &stubDB{}
+	maintenance := &stubMaintenanceDB{healthy: false, quickCheck: []string{"database disk image is malformed"}}
+	task := &MaintenanceLoopTask{
+		Store:             store,
+		Database:          maintenance,
+		IntegrityInterval: time.Hour,
+		RepairDerived: func(ctx context.Context, repair bool) (string, string, error) {
+			return "needs_manual_action", "quick_check failure involves authoritative or unknown structures: turns", nil
+		},
+	}
+
+	result := task.Run(context.Background(), &TickContext{})
+	if result.Success {
+		t.Fatalf("manual-action corruption must fail heartbeat: %+v", result)
+	}
+	if !strings.Contains(result.Message, "derived repair status=needs_manual_action") {
+		t.Fatalf("message missing repair status: %q", result.Message)
+	}
+}
+
 func TestTreasuryLoopTask_Run_PersistsTreasuryState(t *testing.T) {
 	store := testutil.TempStore(t)
 

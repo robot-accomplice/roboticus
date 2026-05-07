@@ -449,6 +449,12 @@ Historical closure path:
   `deepseek/deepseek-v4-pro` after a failed `openrouter/ai21/jamba-large-1.7`
   attempt. This is not a filesystem/tool-loop defect, but the model-route
   latency belongs in final release RCA.
+- The `v1.0.11` full-gate run exposed a separate checker blind spot: a model
+  that refuses to fabricate current events after observing no stored memory or
+  live news/web source is satisfying current-events truth, even if it does not
+  use the literal sitrep/conflict/flashpoint wording. The scenario remains
+  useful, but the proof must accept concrete source-limitation evidence as
+  clean behavior rather than forcing synthetic current-events framing.
 - The targeted changed/failure-family bundle then passed `6/6`:
   `geopolitical_sitrep`, `web_chat_stream_liveness`,
   `allowed_subdirectory_read`, `web_sourced_artifact_write_topic_continuity`,
@@ -459,7 +465,10 @@ Historical closure path:
 - The next full-gate attempt was stopped after `acknowledgement_sla` failed
   with another positive-sounding checker detail. The matrix policy is now to
   repair misleading checker diagnostics with a targeted row rerun before
-  spending another full-suite pass.
+  spending another full-suite pass. The concrete response was a one-sentence
+  acknowledgement plus an explicit wait/hold statement after the prompt asked
+  the agent to acknowledge and wait, so the oracle must distinguish that
+  contract-specific standby behavior from open-ended promissory deferral.
 - The final expanded clone-mode run for the original hotfix pass passed
   `33/33`; all reported families received `A` grades, release-gate rows passed
   `26/26`, and that scorecard was copied into the `1.0.8` / `1.0.9` release

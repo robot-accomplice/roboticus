@@ -72,6 +72,12 @@ tests may read config/provider sidecars into `~/.roboticus-dev` or a temporary
 root, but must not use, seed, cache-clear, restore, or otherwise mutate
 `~/.roboticus/state.db`.
 
+The same boundary applies to daemon/service control-plane state. Tests must not
+write real LaunchAgent, systemd, Windows Service, pid-file, or operator log
+artifacts for the local installation. Service lifecycle tests should render or
+install only into temporary paths, and production install code must refuse Go
+test binaries or explicit config paths that do not exist.
+
 ## Maintenance Contract
 
 Built-in maintenance must provide:
@@ -81,7 +87,7 @@ Built-in maintenance must provide:
 | Integrity probe | Periodic `PRAGMA quick_check`; optional full `integrity_check` for diagnostics | Emit error telemetry; do not hide corruption behind successful maintenance |
 | Verified backup | SQLite-native `VACUUM INTO` or backup API snapshot into `~/.roboticus/backups/database/` | Delete or quarantine failed snapshots; never mark unverified backup healthy |
 | WAL safety | Snapshot through SQLite connection instead of raw file copy | Avoid inconsistent `state.db`/`-wal`/`-shm` triples |
-| Derived repair | Rebuild only known derived structures after quick-check evidence maps damage to repairable objects | Stop at `needs_manual_action` for authoritative table/index corruption |
+| Derived repair | Rebuild only known derived structures after quick-check evidence maps damage to repairable objects; the maintenance heartbeat must use this same DB-owned seam after a failed quick-check | Stop at `needs_manual_action` for authoritative table/index corruption; do not keep failing heartbeat tasks when repairable derived damage can be rebuilt centrally |
 | Retention | Prune by age and count | Keep newest verified backups even when age pruning applies |
 | Release evidence | Soak managed modes use isolated disposable DBs; external mode requires explicit disposable-server opt-in | Block release evidence collection when the harness would touch the local install DB |
 

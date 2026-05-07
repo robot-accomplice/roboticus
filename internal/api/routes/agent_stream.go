@@ -94,6 +94,18 @@ func AgentMessageStream(p pipeline.Runner, llmSvc *llm.Service, agentName string
 		default:
 		}
 
+		if len(finalizer) > 0 && finalizer[0] != nil {
+			if err := finalizer[0].FinalizeStream(r.Context(), outcome, fullContent.String()); err != nil {
+				_ = writeSSEPayload(w, flusher, map[string]any{
+					"type":       "error",
+					"session_id": outcome.SessionID,
+					"turn_id":    outcome.TurnID,
+					"error":      err.Error(),
+				})
+				return
+			}
+		}
+
 		if err := writeSSEPayload(w, flusher, map[string]any{
 			"type":       "stream_end",
 			"session_id": outcome.SessionID,
@@ -103,10 +115,6 @@ func AgentMessageStream(p pipeline.Runner, llmSvc *llm.Service, agentName string
 			"tokens_out": outcome.TokensOut,
 		}); err != nil {
 			log.Trace().Err(err).Msg("stream: SSE done write failed")
-		}
-
-		if len(finalizer) > 0 && finalizer[0] != nil {
-			finalizer[0].FinalizeStream(r.Context(), outcome, fullContent.String())
 		}
 	}
 }

@@ -9643,6 +9643,23 @@
         var streamModel = '';
         var accumulated = '';
         var streamIntercepted = false;
+        function ensureAssistantStreamBubble() {
+          var tb2 = document.getElementById('thinking-bubble');
+          if (tb2) tb2.remove();
+          if (!thread || asstBubble) return;
+          asstBubble = document.createElement('div');
+          asstBubble.className = 'message assistant';
+          var assistantLabel = sessionAssistantLabel(App._activeSession, 'assistant');
+          var roleHtml = '<div class="message-role">' + esc(assistantLabel);
+          if (streamModel) roleHtml += ' <span class="badge muted" style="font-size:0.5625rem;margin-right:0.375rem">' + esc(streamModel) + '</span>';
+          roleHtml += ' <span class="badge" style="font-size:0.5rem;background:var(--accent);color:#fff">streaming</span>';
+          roleHtml += '</div>';
+          contentEl = document.createElement('div');
+          contentEl.className = 'streaming-content';
+          setHtml(asstBubble, roleHtml);
+          asstBubble.appendChild(contentEl);
+          thread.appendChild(asstBubble);
+        }
         try {
           var resp = await fetch('/api/agent/message/stream', {
             method: 'POST',
@@ -9677,22 +9694,7 @@
                 };
                 if (isContextExplorerActive()) navigateContextExplorer();
                 streamModel = d.model || '';
-                var tb2 = document.getElementById('thinking-bubble');
-                if (tb2) tb2.remove();
-                if (thread) {
-                  asstBubble = document.createElement('div');
-                  asstBubble.className = 'message assistant';
-                  var assistantLabel = sessionAssistantLabel(App._activeSession, 'assistant');
-                  var roleHtml = '<div class="message-role">' + esc(assistantLabel);
-                  if (streamModel) roleHtml += ' <span class="badge muted" style="font-size:0.5625rem;margin-right:0.375rem">' + esc(streamModel) + '</span>';
-                  roleHtml += ' <span class="badge" style="font-size:0.5rem;background:var(--accent);color:#fff">streaming</span>';
-                  roleHtml += '</div>';
-                  contentEl = document.createElement('div');
-                  contentEl.className = 'streaming-content';
-                  setHtml(asstBubble, roleHtml);
-                  asstBubble.appendChild(contentEl);
-                  thread.appendChild(asstBubble);
-                }
+                ensureAssistantStreamBubble();
               } else if (d.type === 'chunk' && d.delta) {
                 accumulated += d.delta;
                 if (contentEl) { setHtml(contentEl, renderSafeMarkdown(accumulated)); thread.scrollTop = thread.scrollHeight; }
@@ -9711,7 +9713,11 @@
                   if (endModel) finalMeta += '<span class="badge muted" style="font-size:0.5625rem;margin-right:0.375rem">' + esc(endModel) + '</span>';
                   if (d.tokens_in || d.tokens_out) finalMeta += '<span class="badge muted" style="font-size:0.5rem;margin-right:0.375rem">' + (d.tokens_in||0) + '/' + (d.tokens_out||0) + ' tokens</span>';
                   var assistantLabelFinal = sessionAssistantLabel(App._activeSession, 'assistant');
-                  setHtml(asstBubble, '<div class="message-role">' + esc(assistantLabelFinal) + (finalMeta ? ' ' + finalMeta : '') + '</div><div>' + renderSafeMarkdown(accumulated) + '</div>');
+                  if (accumulated.trim()) {
+                    setHtml(asstBubble, '<div class="message-role">' + esc(assistantLabelFinal) + (finalMeta ? ' ' + finalMeta : '') + '</div><div>' + renderSafeMarkdown(accumulated) + '</div>');
+                  } else if (contentEl) {
+                    setHtml(contentEl, '<em style="color:var(--error)">The stream ended without assistant content. Check turn diagnostics for the provider/finalization failure.</em>');
+                  }
                 }
               } else if (d.type === 'stream_retry') {
                 // Buffer-phase guard caught a problem before streaming started
@@ -9731,6 +9737,7 @@
                 if (contentEl) setHtml(contentEl, '<em style="color:var(--error)">Response blocked by safety filter.</em>');
               } else if (d.type === 'error') {
                 streamIntercepted = true;
+                ensureAssistantStreamBubble();
                 if (contentEl) setHtml(contentEl, '<em style="color:var(--error)">' + esc(d.error || 'Provider error') + '</em>');
                 toast(d.error || 'Stream error');
               }
@@ -9738,6 +9745,8 @@
           }
         } catch(err) {
           var errMsg2 = err.message || 'Agent failed to respond';
+          ensureAssistantStreamBubble();
+          if (contentEl) setHtml(contentEl, '<em style="color:var(--error)">' + esc(errMsg2) + '</em>');
           toast(errMsg2);
         }
         unlockChat();

@@ -1,6 +1,8 @@
 package daemon
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -182,5 +184,35 @@ func TestServiceInstallConfig_RelativeIsEmbeddedVerbatim(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("ServiceInstallConfig should pass configPath verbatim so the install layer's absolutize step is the single authority; Arguments=%v", svc.Arguments)
+	}
+}
+
+func TestInstallRejectsMissingExplicitConfigPath(t *testing.T) {
+	cfg := core.DefaultConfig()
+	missing := filepath.Join(t.TempDir(), "missing", "roboticus.toml")
+
+	err := Install(&cfg, missing)
+	if err == nil {
+		t.Fatal("expected missing explicit config path to be rejected before service install")
+	}
+	if !strings.Contains(err.Error(), "service install config path does not exist") {
+		t.Fatalf("missing config error = %v", err)
+	}
+}
+
+func TestInstallRejectsGoTestBinary(t *testing.T) {
+	cfg := core.DefaultConfig()
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "roboticus.toml")
+	if err := os.WriteFile(configPath, []byte("[server]\nport = 18789\n"), 0o644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	err := Install(&cfg, configPath)
+	if err == nil {
+		t.Fatal("expected Go test executable to be rejected before service install")
+	}
+	if !strings.Contains(err.Error(), "refusing to install Go test binary") {
+		t.Fatalf("test binary error = %v", err)
 	}
 }

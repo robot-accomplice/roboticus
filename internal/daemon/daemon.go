@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -53,6 +54,7 @@ type Daemon struct {
 	errBusCancel context.CancelFunc
 	cancel       context.CancelFunc
 	wg           sync.WaitGroup
+	lifecycleMu  sync.Mutex
 
 	// pidFilePath is the resolved location for the v1.0.6 PID file.
 	// Set in New() from cfg.Daemon.PIDFile (or the default path
@@ -883,8 +885,17 @@ func (d *Daemon) Start(s service.Service) error {
 		log.Info().Str("path", d.pidFilePath).Int("pid", os.Getpid()).Msg("pid file written")
 	}
 
+	ctx, cancel := context.WithCancel(context.Background())
+	d.cancel = cancel
+
 	log.Info().Str("agent", d.cfg.Agent.Name).Str("platform", service.Platform()).Int("port", d.cfg.Server.Port).Msg("roboticus starting")
-	go d.run()
+	d.lifecycleMu.Lock()
+	d.wg.Add(1)
+	go func() {
+		defer d.wg.Done()
+		defer d.lifecycleMu.Unlock()
+		d.run(ctx)
+	}()
 	return nil
 }
 
@@ -903,6 +914,11 @@ func (d *Daemon) Stop(s service.Service) error {
 	if d.cancel != nil {
 		d.cancel()
 	}
+
+	// Startup registers subsystem goroutines asynchronously. Wait until that
+	// registration path completes before waiting on the worker group; sync.WaitGroup
+	// requires Add calls to finish before Wait begins.
+	d.waitForStartupRegistration()
 
 	// Wait for goroutines with timeout.
 	done := make(chan struct{})
@@ -943,6 +959,11 @@ func (d *Daemon) Stop(s service.Service) error {
 		}
 	}
 	return nil
+}
+
+func (d *Daemon) waitForStartupRegistration() {
+	d.lifecycleMu.Lock()
+	defer d.lifecycleMu.Unlock()
 }
 
 // RunInteractive runs the daemon in the foreground (not as a service).
@@ -1015,6 +1036,9 @@ func NewServiceOnly(_ *core.Config) (service.Service, *service.Config, error) {
 // cmdutil.EffectiveConfigPath(). Passing an empty string is accepted (no
 // --config arg embedded) but not recommended.
 func Install(cfg *core.Config, configPath string) error {
+	if err := validateServiceInstallInputs(configPath); err != nil {
+		return err
+	}
 	installCfg := ServiceInstallConfig(cfg, configPath)
 	if runtime.GOOS == "darwin" {
 		plistPath, err := macOSUserLaunchAgentPath(installCfg.Name)
@@ -1028,6 +1052,27 @@ func Install(cfg *core.Config, configPath string) error {
 		return fmt.Errorf("service create: %w", err)
 	}
 	return svc.Install()
+}
+
+func validateServiceInstallInputs(configPath string) error {
+	configPath = strings.TrimSpace(configPath)
+	if configPath != "" {
+		if _, err := os.Stat(configPath); err != nil {
+			if os.IsNotExist(err) {
+				return fmt.Errorf("service install config path does not exist: %s", configPath)
+			}
+			return fmt.Errorf("service install config path is not readable: %s: %w", configPath, err)
+		}
+	}
+	if exe, err := os.Executable(); err == nil && isGoTestExecutable(exe) {
+		return fmt.Errorf("refusing to install Go test binary as roboticus service: %s", exe)
+	}
+	return nil
+}
+
+func isGoTestExecutable(path string) bool {
+	base := filepath.Base(path)
+	return strings.HasSuffix(base, ".test")
 }
 
 // Uninstall removes roboticus from the OS service manager.
