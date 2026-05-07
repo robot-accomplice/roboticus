@@ -293,6 +293,20 @@ func (g *TaskDeferralGuard) CheckWithContext(content string, ctx *GuardContext) 
 			Reason: "generic tool-use turn appended an open-ended follow-up after successful tool execution",
 		}
 	}
+	if responseIsPureTaskDeferral(content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "turn finalized by narrating a future action instead of answering or executing",
+		}
+	}
+	if schedulerInventoryResponseIntroducesUnsupportedIdentifiers(ctx, content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "scheduler inventory follow-up introduced identifiers not present in observed prior inventory",
+		}
+	}
 	if len(ctx.ToolResults) == 0 {
 		return GuardResult{Passed: true}
 	}
@@ -342,6 +356,74 @@ func (g *TaskDeferralGuard) CheckWithContext(content string, ctx *GuardContext) 
 		}
 	}
 	return GuardResult{Passed: true}
+}
+
+func responseIsPureTaskDeferral(content string) bool {
+	lower := strings.ToLower(strings.TrimSpace(content))
+	if lower == "" {
+		return false
+	}
+	deferralStarts := []string{
+		"i'll investigate", "i will investigate", "let me investigate",
+		"i'll examine", "i will examine", "let me examine",
+		"i'll check", "i will check", "let me check",
+		"i'll inspect", "i will inspect", "let me inspect",
+		"i'll pull", "i will pull", "let me pull",
+		"i need to check", "i need to inspect", "i need to examine",
+	}
+	matched := false
+	for _, prefix := range deferralStarts {
+		if strings.HasPrefix(lower, prefix) {
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		return false
+	}
+	return !containsAnyMarker(lower, []string{
+		"found ", "observed ", "result:", "results:", "because ", "therefore ",
+		"these are ", "the evidence ",
+	})
+}
+
+var inlineCodeIdentifierRe = regexp.MustCompile("`([^`]{2,120})`")
+
+func schedulerInventoryResponseIntroducesUnsupportedIdentifiers(ctx *GuardContext, content string) bool {
+	if ctx == nil || strings.TrimSpace(content) == "" {
+		return false
+	}
+	prior := strings.Join(ctx.PriorAssistantMessages, "\n")
+	if !containsAnyMarker(strings.ToLower(prior), []string{"cron job", "cron jobs", "schedule"}) {
+		return false
+	}
+	allowed := map[string]struct{}{}
+	for _, match := range inlineCodeIdentifierRe.FindAllStringSubmatch(prior, -1) {
+		if len(match) > 1 {
+			allowed[strings.TrimSpace(match[1])] = struct{}{}
+		}
+	}
+	if len(allowed) < 3 {
+		return false
+	}
+	for _, match := range inlineCodeIdentifierRe.FindAllStringSubmatch(content, -1) {
+		if len(match) < 2 {
+			continue
+		}
+		identifier := strings.TrimSpace(match[1])
+		if _, ok := allowed[identifier]; !ok && looksLikeCronInventoryIdentifier(identifier) {
+			return true
+		}
+	}
+	return false
+}
+
+func looksLikeCronInventoryIdentifier(identifier string) bool {
+	lower := strings.ToLower(identifier)
+	if strings.Contains(lower, "*") {
+		return false
+	}
+	return containsAnyMarker(lower, []string{"-", "_", ".sh", ".py", "check", "monitor", "cleanup", "backup", "health", "cron", "security", "briefing", "daily"})
 }
 
 func requiresActionSpecificEvidence(ctx *GuardContext) bool {
@@ -1047,6 +1129,8 @@ var toolProtocolMarkers = []string{
 	"<invoke name=",
 	"</invoke>",
 	"<parameter name=",
+	"<｜｜DSML｜｜",
+	"</｜｜DSML｜｜",
 }
 
 // internalProtocolMarkers is the combined set of all three Rust detection categories.

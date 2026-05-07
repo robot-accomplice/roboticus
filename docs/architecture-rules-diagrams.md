@@ -82,6 +82,19 @@ This file follows the same C4 conventions used elsewhere in the repo:
   integrity probes, verified SQLite-native backups, WAL-safe snapshotting,
   derived-structure repair, and retention pruning belong to the storage layer
   and daemon maintenance heartbeat, not to connector paths or release scripts.
+- development and release behavior soaks must not run against the operator's
+  local installation database. Managed soak modes use disposable isolated
+  `state.db` files and may inherit config/provider sidecars from a separate
+  dev root such as `~/.roboticus-dev`, but they must never snapshot, restore,
+  clear cache, seed fixtures, or otherwise mutate `~/.roboticus/state.db`.
+  External soak mode is an explicit disposable-server override, not the default
+  path for release evidence.
+- local desktop daemon installation must preserve database ownership. On macOS,
+  the default service install is a per-user LaunchAgent under
+  `~/Library/LaunchAgents` and starts in `gui/$UID`, because the configured
+  database, backups, wallet, keystore, logs, and workspace normally live under
+  the operator's home directory. A root LaunchDaemon is a system-deployment
+  opt-in, not the default local install path.
 - unified pipeline-path enforcement follows the whole connector surface for a
   route family, not one legacy filename after a bounded split
 - benchmark route sub-surfaces such as exercise execution, historical rescore,
@@ -95,6 +108,13 @@ This file follows the same C4 conventions used elsewhere in the repo:
 - benchmark validity also requires provider/model runtime-state snapshots on
   the same benchmark seams, so empty or failed exercise rows can be attributed
   to capability weakness vs missing/unloaded/unreachable model state
+- behavioral soaks and model benchmarks must start with an operator-visible
+  resource-contention recommendation and a proceed/abort confirmation. Release
+  automation may use an explicit "assume quiesced" override, but the default
+  human path must ask the operator to quiesce other agents, local model
+  servers/jobs, browser automation, indexing, builds, and other CPU/GPU/disk
+  pressure before collecting latency, route-attribution, or behavioral
+  evidence.
 - benchmark scoring truth starts from the prompt contract, not generic
   verbosity or marker density; concise direct answers are not allowed to score
   poorly just because they omit irrelevant execution/delegation language
@@ -217,6 +237,16 @@ This file follows the same C4 conventions used elsewhere in the repo:
   recovering jobs remains a live scheduler-control operation until a secure
   daemon-control seam can replace API loopback without losing scheduler
   reload, lease, retry, or run-history semantics.
+- Scheduler inventory truth is pipeline-owned. Cron tools and scheduler
+  producers expose persisted job/run state and task payload evidence; they do
+  not decide conversational follow-up semantics such as "are these redundant?"
+  or "do they do different things?". When a read-side scheduler turn or
+  follow-up has observed scheduler evidence but the model emits a deferral,
+  false tool-denial, or non-answer, the unified pipeline may deterministically
+  project a bounded answer from that evidence. This is the same central
+  evidence-projection pattern used for count-only and inspection-listing
+  contracts, and it must not be reimplemented in HTTP, CLI, dashboard, cron
+  worker, or connector surfaces.
 - CLI session inspection commands distinguish persisted conversation
   projections from live session control. `sessions list`, `sessions show`, and
   `sessions export` read local session/message state through a shared producer.
@@ -1038,11 +1068,20 @@ This file follows the same C4 conventions used elsewhere in the repo:
   status surfaces must converge on the Rust-compatible `<provider>_api_key`
   keystore name while preserving compatibility with older Go
   `provider_key:<name>` entries so existing credentials are not orphaned.
+  Legacy environment-style aliases such as `VENICE_API_KEY` are accepted only
+  at the same central credential-identity seam and normalized before storage or
+  lookup; CLI, dashboard, daemon, and provider dispatch code must not each
+  invent their own alias rules.
 - local keystore CLI commands are local secret-store operations, not daemon
   RPCs. `roboticus keystore set/remove/import/list/status` must be able to
   operate against the encrypted keystore while the daemon is stopped; the HTTP
   provider-key routes are the dashboard/remote-management seam, not the only
   write path for local operator credentials.
+- streaming and non-streaming provider routing must share the same failure
+  semantics for pre-content errors. A provider auth/credit/contract failure
+  before any streamed chunk is emitted is a model-attempt failure, not assistant
+  content, and must either advance through the same eligible fallback chain or
+  surface as a typed error without claiming a normal assistant response.
 - trace listings must preserve operator-usable turn identity: full turn ids
   remain directly copyable from the observability table, and truncation is
   allowed only as a presentation choice layered on top of the authoritative id

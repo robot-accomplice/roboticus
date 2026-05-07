@@ -98,6 +98,28 @@ func TestKeystoreSetCmd_WritesLocalKeystoreWithoutDaemon(t *testing.T) {
 	}
 }
 
+func TestKeystoreSetCmd_NormalizesEnvironmentStyleProviderAlias(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("ROBOTICUS_MASTER_KEY", "test-pass")
+
+	if err := keystoreSetCmd.RunE(keystoreSetCmd, []string{"VENICE_API_KEY", "sk-venice"}); err != nil {
+		t.Fatalf("keystore set: %v", err)
+	}
+
+	path := filepath.Join(home, ".roboticus", "keystore.enc")
+	ks, err := core.OpenKeystore(core.KeystoreConfig{Path: path, Passphrase: "test-pass"})
+	if err != nil {
+		t.Fatalf("open keystore: %v", err)
+	}
+	if got := ks.GetOrEmpty("venice_api_key"); got != "sk-venice" {
+		t.Fatalf("venice_api_key = %q, want sk-venice", got)
+	}
+	if localKeystoreHasProviderKey(ks, "VENICE_API_KEY") != true {
+		t.Fatal("env-style alias should resolve through canonical provider key")
+	}
+}
+
 func TestKeystoreRemoveCmd_RemovesConventionalAndLegacyProviderKeys(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

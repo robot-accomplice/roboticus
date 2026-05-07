@@ -14,6 +14,22 @@ import (
 	"runtime"
 )
 
-func runLaunchctl(args ...string) error {
+var runLaunchctl = func(args ...string) error {
 	return errors.New("launchctl is not available on " + runtime.GOOS)
+}
+
+func macOSUserLaunchAgentPath(serviceName string) (string, error) {
+	return "", errors.New("macOS LaunchAgent path is not available on " + runtime.GOOS)
+}
+
+func installMacOSUserLaunchAgent(_ *serviceConfigSnapshot, _ string) error {
+	return errors.New("macOS LaunchAgent install is not available on " + runtime.GOOS)
+}
+
+func uninstallMacOSUserLaunchAgent(_ string) error {
+	return errors.New("macOS LaunchAgent uninstall is not available on " + runtime.GOOS)
+}
+
+func startMacOSUserLaunchAgent(_ string) error {
+	return errors.New("macOS LaunchAgent start is not available on " + runtime.GOOS)
 }

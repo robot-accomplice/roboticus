@@ -2,7 +2,6 @@ package db
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -16,6 +15,7 @@ import (
 )
 
 var quickCheckTreePattern = regexp.MustCompile(`Tree (\d+) page`)
+var quickCheckIndexPattern = regexp.MustCompile(`(?:wrong # of entries in index|missing from index) ([^\s]+)`)
 
 var repairableDerivedObjects = map[string]struct{}{
 	"pipeline_traces":                           {},
@@ -29,6 +29,11 @@ var repairableDerivedObjects = map[string]struct{}{
 	"memory_fts_docsize":                        {},
 	"memory_fts_content":                        {},
 	"memory_fts_config":                         {},
+	"idx_semantic_canonical":                    {},
+	"idx_semantic_superseded_by":                {},
+	"idx_semantic_state_effective":              {},
+	"sqlite_autoindex_semantic_memory_1":        {},
+	"sqlite_autoindex_semantic_memory_2":        {},
 }
 
 type derivedRepairAssessment struct {
@@ -156,6 +161,13 @@ func (s *Store) assessQuickCheckReport(lines []string, rootpages map[int]string)
 				}
 			}
 		}
+		indexMatches := quickCheckIndexPattern.FindAllStringSubmatch(line, -1)
+		for _, match := range indexMatches {
+			if len(match) < 2 {
+				continue
+			}
+			objects[strings.TrimSpace(match[1])] = struct{}{}
+		}
 	}
 
 	if len(objects) == 0 {
@@ -175,7 +187,15 @@ func (s *Store) assessQuickCheckReport(lines []string, rootpages map[int]string)
 }
 
 func (s *Store) quickCheckLines(ctx context.Context) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `PRAGMA quick_check`)
+	lines, err := s.integrityPragmaLines(ctx, `PRAGMA quick_check`)
+	if err == nil || len(lines) > 0 {
+		return lines, err
+	}
+	return s.integrityPragmaLines(ctx, `PRAGMA integrity_check`)
+}
+
+func (s *Store) integrityPragmaLines(ctx context.Context, pragma string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, pragma)
 	if err != nil {
 		return nil, err
 	}
@@ -184,15 +204,21 @@ func (s *Store) quickCheckLines(ctx context.Context) ([]string, error) {
 	for rows.Next() {
 		var line string
 		if err := rows.Scan(&line); err != nil {
+			if len(lines) > 0 {
+				return lines, nil
+			}
 			return nil, err
 		}
 		lines = append(lines, line)
 	}
 	if err := rows.Err(); err != nil {
+		if len(lines) > 0 {
+			return lines, nil
+		}
 		return nil, err
 	}
 	if len(lines) == 0 {
-		return nil, errors.New("quick_check returned no rows")
+		return nil, fmt.Errorf("%s returned no rows", pragma)
 	}
 	return lines, nil
 }
@@ -278,6 +304,9 @@ func (s *Store) rebuildDerivedStructures(ctx context.Context) error {
 		return err
 	}
 	if err := s.rebuildMemoryFTS(ctx); err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, `REINDEX semantic_memory`); err != nil {
 		return err
 	}
 	lines, err := s.quickCheckLines(ctx)

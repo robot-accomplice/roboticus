@@ -172,6 +172,9 @@ func isUnderspecifiedCronCreate(content string) bool {
 	if lower == "" {
 		return false
 	}
+	if isSchedulerInventoryRequest(lower) {
+		return false
+	}
 	if !shortcutContainsAny(lower, []string{"cron", "scheduled job", "schedule a job", "schedule an job", "scheduler"}) {
 		return false
 	}
@@ -188,6 +191,17 @@ func isUnderspecifiedCronCreate(content string) bool {
 		" task ", " payload ", " command ", " script ",
 	}
 	return !shortcutContainsAny(" "+lower+" ", taskMarkers)
+}
+
+func isSchedulerInventoryRequest(lower string) bool {
+	if !shortcutContainsAny(lower, []string{"cron", "cron job", "cronjob", "scheduled job", "scheduler"}) {
+		return false
+	}
+	return shortcutContainsAny(" "+lower+" ", []string{
+		" inventory ", " list ", " existing ", " current ", " scheduled for today ",
+		" scheduled today ", " were scheduled ", " are scheduled ", " show ",
+		" inspect ", " investigate ", " audit ",
+	})
 }
 
 func shortcutContainsAny(text string, needles []string) bool {

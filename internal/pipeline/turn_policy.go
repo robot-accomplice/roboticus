@@ -110,9 +110,7 @@ func DeriveTurnEnvelopePolicy(content string, synthesis TaskSynthesis, sessionTu
 			ToolProfile:         ToolProfileFocusedSourceCode,
 			Reason:              "source-backed code surgery should stay on a repo-grounded focused execution envelope",
 		}
-	case synthesis.Intent == "task" &&
-		synthesis.PlannedAction == "execute_directly" &&
-		requiresScheduling:
+	case synthesis.PlannedAction == "execute_directly" && requiresScheduling:
 		return TurnEnvelopePolicy{
 			Weight:                 TurnWeightStandard,
 			ContextBudget:          2048,
@@ -722,8 +720,11 @@ func looksLikeSchedulingTask(lower string) bool {
 	if isContextSettingOnlyTurn(lower) {
 		return false
 	}
+	if isSchedulerInventoryRequest(lower) {
+		return true
+	}
 	directMarkers := []string{
-		"schedule ", "scheduled", "reminder",
+		"schedule ", "reminder",
 		"quiet ticker", "ticker", "runs every",
 	}
 	if containsAnyMarker(lower, directMarkers) {

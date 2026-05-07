@@ -59,7 +59,9 @@ Required cleanup scope:
 
 - reconcile missing, legacy-named, or incomplete updater state from local
   install artifacts
-- report and remove stale Windows updater sidecars when safe to delete
+- report and remove stale Windows updater sidecars when safe to delete; when
+  removal is blocked, output must include the affected paths and a concrete
+  cleanup command or prerequisite such as stopping the daemon first
 - preserve customized provider and skill packs unless explicit refresh was
   requested
 - repair known observability schema drift without requiring a database wipe,
@@ -144,6 +146,7 @@ Before calling install/upgrade healthy, verify:
 7. release publication validates GitHub release assets and registry manifest coherence independently
 8. release-shaped binaries report the expected non-`dev` version from both `roboticus version` and startup surfaces
 9. stale Windows `.old*` sidecars are removed or reported as manual action
+   with affected paths and concrete remediation
 10. `mechanic --repair` and `upgrade all` agree on updater-state reconciliation
 11. known observability schema drift is repaired in place rather than producing persistent 500s
 12. recovered `turn_diagnostics` tables are upgraded in place with

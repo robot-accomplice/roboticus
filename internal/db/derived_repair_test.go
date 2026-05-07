@@ -39,6 +39,37 @@ func TestAssessDerivedCorruption_RepairableDerivedOnly(t *testing.T) {
 	}
 }
 
+func TestAssessDerivedCorruption_RepairableSemanticIndexes(t *testing.T) {
+	store := tempDerivedRepairStore(t)
+
+	assessment, err := store.assessQuickCheckReport([]string{
+		"*** in database main ***",
+		"Tree 240 page 8752: btreeInitPage() returns error code 11",
+		"wrong # of entries in index idx_semantic_canonical",
+		"wrong # of entries in index idx_semantic_superseded_by",
+		"row 2579 missing from index sqlite_autoindex_semantic_memory_1",
+	}, map[int]string{
+		240: "memory_fts_data",
+	})
+	if err != nil {
+		t.Fatalf("assessQuickCheckReport: %v", err)
+	}
+	if !assessment.Repairable {
+		t.Fatalf("expected repairable semantic-index assessment, got %#v", assessment)
+	}
+	got := strings.Join(assessment.Objects, ",")
+	for _, want := range []string{
+		"memory_fts_data",
+		"idx_semantic_canonical",
+		"idx_semantic_superseded_by",
+		"sqlite_autoindex_semantic_memory_1",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("assessment objects %q missing %q", got, want)
+		}
+	}
+}
+
 func TestAssessDerivedCorruption_NonRepairableUnknownTree(t *testing.T) {
 	store := tempDerivedRepairStore(t)
 

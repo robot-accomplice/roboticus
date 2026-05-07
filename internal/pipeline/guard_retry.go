@@ -253,9 +253,28 @@ func retryInstructionForGuardResult(violations []string, reason string, guardCtx
 			if taskDeferralNeedsArtifactWriteRetry(reason, guardCtx) {
 				return artifactWriteRetryInstruction(guardCtx)
 			}
+			if instruction := schedulerInventoryRetryInstruction(reason, guardCtx); instruction != "" {
+				return instruction
+			}
 		}
 	}
 	return retryInstructionForViolations(violations)
+}
+
+func schedulerInventoryRetryInstruction(reason string, guardCtx *GuardContext) string {
+	if guardCtx == nil || strings.TrimSpace(reason) == "" {
+		return ""
+	}
+	lowerReason := strings.ToLower(reason)
+	if !strings.Contains(lowerReason, "future action") &&
+		!strings.Contains(lowerReason, "scheduler inventory") {
+		return ""
+	}
+	prior := strings.ToLower(strings.Join(guardCtx.PriorAssistantMessages, "\n"))
+	if !containsAnyMarker(prior, []string{"cron job", "cron jobs", "schedule"}) {
+		return ""
+	}
+	return "Answer from the observed cron inventory already present in this conversation. Compare the job names, schedules, and task payloads that were already listed. Do not say you will investigate later, do not invent new cron jobs or script paths, and do not ask for confirmation unless a concrete required field is missing."
 }
 
 func namedTopicContinuityRetryInstruction(guardCtx *GuardContext) string {

@@ -8,6 +8,7 @@ work is listed here as active for the release.
 
 | Document | Status | Notes |
 |----------|--------|--------|
+| [v1.1.0-channel-agnostic-voice-io.md](v1.1.0-channel-agnostic-voice-io.md) | Active / next | Audible user-agent conversation via central STT/TTS services and channel audio transport |
 | [v1.1.0-browser-backend-carbonyl.md](v1.1.0-browser-backend-carbonyl.md) | Active / next | Browser backend selection + Carbonyl evaluation track |
 | [v1.1.0-benchmark-output-coherence.md](v1.1.0-benchmark-output-coherence.md) | Active / next | Benchmark output readability, grade normalization, and response wrapping |
 | [v1.1.0-mechanic-memory-lifecycle-repair.md](v1.1.0-mechanic-memory-lifecycle-repair.md) | Active / next | Memory lifecycle repair track |

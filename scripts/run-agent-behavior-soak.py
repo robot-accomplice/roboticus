@@ -10,8 +10,8 @@ Adapted from roboticus/scripts/run-agent-behavior-soak.py.
 Usage:
   python3 scripts/run-agent-behavior-soak.py
   BASE_URL=http://localhost:18790 python3 scripts/run-agent-behavior-soak.py
-  SOAK_SERVER_MODE=clone python3 scripts/run-agent-behavior-soak.py
   SOAK_SERVER_MODE=fresh python3 scripts/run-agent-behavior-soak.py
+  SOAK_SERVER_MODE=clone python3 scripts/run-agent-behavior-soak.py
 
 Environment:
   BASE_URL                      Server URL (default: http://localhost:18790)
@@ -23,8 +23,22 @@ Environment:
   SOAK_REPORT_PATH              JSON report output path
   SOAK_DB_SNAPSHOT_PATH         Optional retained state.db snapshot path.
                                 Default: <SOAK_REPORT_PATH>.state.db.
-  SOAK_SERVER_MODE              external|clone|fresh (default: external)
-  SOAK_SOURCE_ROOT              Source roboticus home for clone/fresh (default: ~/.roboticus)
+  SOAK_SERVER_MODE              external|clone|fresh (default: fresh)
+                                fresh/clone always use an isolated disposable DB.
+                                external is blocked unless SOAK_ALLOW_EXTERNAL_LIVE_DB=1.
+  SOAK_SOURCE_ROOT              Dev roboticus home for clone/fresh (default: ~/.roboticus-dev)
+  SOAK_BOOTSTRAP_ROOT           Optional installed roboticus home used only to
+                                bootstrap dev config/provider sidecars when
+                                SOAK_SOURCE_ROOT has no config (default: ~/.roboticus).
+                                state.db is never copied from this root.
+  SOAK_ALLOW_EXTERNAL_LIVE_DB   1=allow external mode against a caller-managed server.
+  SOAK_ALLOW_INSTALL_ROOT_AS_SOURCE
+                                1=allow SOAK_SOURCE_ROOT to equal
+                                SOAK_BOOTSTRAP_ROOT. Default blocks this so
+                                dev soaks cannot target the local install root.
+  SOAK_ASSUME_QUIESCED          1=skip the interactive resource-contention
+                                confirmation after printing the recommendation.
+                                Intended for CI/release automation only.
   SOAK_REPO_ROOT                Repo root used to launch `go run . serve`
   SOAK_SERVER_START_TIMEOUT     Seconds to wait for managed server health (default: 90)
   SOAK_KEEP_ISOLATED_ROOT       1=keep isolated root after run (default: 0)
@@ -41,7 +55,7 @@ Environment:
                                 [cache].prompt_compression setting.
   SOAK_PROMPT_COMPRESSION_RATIO Optional float ratio override for the
                                 isolated [cache].compression_target_ratio.
-  SOAK_SCENARIOS               Comma-separated scenario names to run from the
+  SOAK_SCENARIOS                Comma-separated scenario names to run from the
                                 built-in matrix. Unset = run all scenarios.
 """
 import atexit
@@ -80,7 +94,10 @@ REPORT_PATH = os.environ.get(
     "SOAK_REPORT_PATH", "/tmp/goboticus-agent-behavior-soak-report.json"
 )
 DB_SNAPSHOT_PATH = os.environ.get("SOAK_DB_SNAPSHOT_PATH", "").strip()
-SERVER_MODE = os.environ.get("SOAK_SERVER_MODE", "external").strip().lower()
+SERVER_MODE = os.environ.get("SOAK_SERVER_MODE", "fresh").strip().lower()
+ALLOW_EXTERNAL_LIVE_DB = os.environ.get("SOAK_ALLOW_EXTERNAL_LIVE_DB", "0") == "1"
+ALLOW_INSTALL_ROOT_AS_SOURCE = os.environ.get("SOAK_ALLOW_INSTALL_ROOT_AS_SOURCE", "0") == "1"
+ASSUME_QUIESCED = os.environ.get("SOAK_ASSUME_QUIESCED", "0") == "1"
 
 # v1.0.6: orthogonal cache toggles for "the same soak in two states."
 # These let operators evaluate cache efficacy AND uncached agent
@@ -143,7 +160,8 @@ if _raw_soak_max_loop:
             f"[behavior-soak] ignoring SOAK_AUTONOMY_MAX_LOOP_SECS={_raw_soak_max_loop!r}: {_exc}\n"
         )
         AUTONOMY_MAX_LOOP_SECS = None
-SOURCE_ROOT = Path(os.environ.get("SOAK_SOURCE_ROOT", str(Path.home() / ".roboticus"))).expanduser()
+SOURCE_ROOT = Path(os.environ.get("SOAK_SOURCE_ROOT", str(Path.home() / ".roboticus-dev"))).expanduser()
+BOOTSTRAP_ROOT = Path(os.environ.get("SOAK_BOOTSTRAP_ROOT", str(Path.home() / ".roboticus"))).expanduser()
 REPO_ROOT = Path(os.environ.get("SOAK_REPO_ROOT", str(Path(__file__).resolve().parents[1]))).resolve()
 SERVER_START_TIMEOUT = int(os.environ.get("SOAK_SERVER_START_TIMEOUT", "90"))
 KEEP_ISOLATED_ROOT = os.environ.get("SOAK_KEEP_ISOLATED_ROOT", "0") == "1"
@@ -174,7 +192,6 @@ SOAK_WRITE_FIXTURE_PATHS = [
     Path("tmp/web-source-artifact-soak.md"),
 ]
 REAL_CONFIG = SOURCE_ROOT / "roboticus.toml"
-REAL_DB = SOURCE_ROOT / "state.db"
 REAL_WALLET = SOURCE_ROOT / "wallet.enc"
 REAL_PID = SOURCE_ROOT / "roboticus.pid"
 
@@ -503,6 +520,33 @@ def copy_provider_sidecars(source_root: Path, isolated_root: Path) -> None:
         copy_if_exists(source_root / name, isolated_root / name)
 
 
+def ensure_dev_source_root() -> None:
+    """Create a dev source root without ever copying production state.db.
+
+    The behavior soak may inherit operator config and provider sidecars so it
+    can use the same model routes, but release/development tests must never use
+    the database that backs the local installation. The managed server always
+    gets a fresh disposable DB under its isolated temp root.
+    """
+    if SERVER_MODE == "external":
+        return
+    if SOURCE_ROOT.resolve() == BOOTSTRAP_ROOT.resolve() and not ALLOW_INSTALL_ROOT_AS_SOURCE:
+        raise RuntimeError(
+            "SOAK_SOURCE_ROOT resolves to SOAK_BOOTSTRAP_ROOT. Refusing to run "
+            "managed behavior soaks against the local installation root; use "
+            "~/.roboticus-dev or set SOAK_ALLOW_INSTALL_ROOT_AS_SOURCE=1 only "
+            "for a disposable install root."
+        )
+    SOURCE_ROOT.mkdir(parents=True, exist_ok=True)
+    if (SOURCE_ROOT / "roboticus.toml").exists():
+        return
+    bootstrap_config = BOOTSTRAP_ROOT / "roboticus.toml"
+    if bootstrap_config.exists():
+        shutil.copy2(bootstrap_config, SOURCE_ROOT / "roboticus.toml")
+        for name in ("providers.toml", "keystore.enc", "keystore.brk"):
+            copy_if_exists(BOOTSTRAP_ROOT / name, SOURCE_ROOT / name)
+
+
 def clear_soak_write_fixtures(workspace_path: Path) -> None:
     """Write/create scenarios must start absent so read-back cannot satisfy proof."""
     for rel in SOAK_WRITE_FIXTURE_PATHS:
@@ -534,29 +578,17 @@ def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, hos
     wallet_path = isolated_root / "wallet.enc"
 
     if mode == "clone":
-        copy_sqlite_snapshot(source_root / "state.db", db_path)
-        copy_if_exists(source_root / "wallet.enc", wallet_path)
         if (source_root / "workspace").exists():
             shutil.copytree(source_root / "workspace", workspace_path, dirs_exist_ok=True)
             clear_soak_write_fixtures(workspace_path)
         if (source_root / "logs").exists():
             shutil.copytree(source_root / "logs", log_path, dirs_exist_ok=True)
-        # v1.0.6: optionally clear the LLM response cache from the
-        # cloned state.db so the soak actually exercises the live
-        # model on every scenario. Default in clone-mode is to
-        # clear (CLEAR_CACHE=1 default) since the alternative
-        # (replaying cached responses with latency_s=0.0 across
-        # the board) hides real agent behavioral regressions.
-        # Set SOAK_CLEAR_CACHE=0 to deliberately preserve the
-        # cloned cache state — useful for evaluating cache
-        # efficacy specifically.
-        if CLEAR_CACHE:
-            clear_response_cache(db_path)
     else:
         workspace_path.mkdir(parents=True, exist_ok=True)
         log_path.mkdir(parents=True, exist_ok=True)
 
     text = config_path.read_text(encoding="utf-8")
+    text = rewrite_string_literal_paths(text, BOOTSTRAP_ROOT, isolated_root)
     text = rewrite_string_literal_paths(text, source_root, isolated_root)
     text = upsert_toml_setting(text, "agent", "name", "Duncan Soak")
     text = upsert_toml_setting(text, "agent", "id", "duncan-soak")
@@ -713,31 +745,56 @@ def clear_response_cache(db_path: Path) -> None:
         log_line(f"[behavior-soak] WARN could not clear response cache: {e}", file=sys.stderr)
 
 
+def seed_isolated_scheduler_fixtures(db_path: Path) -> None:
+    """Seed deterministic cron inventory fixtures into the isolated DB only."""
+    if not db_path.exists():
+        return
+    fixtures = [
+        ("soak-hourly-health-check", "hourly-health-check", "0 * * * *", "Check uptime, memory, disk, and service health"),
+        ("soak-hourly-health-check-2", "hourly_health_check", "0 * * * *", "Check uptime, memory, disk, and service health"),
+        ("soak-health-check-hourly", "health-check-hourly", "0 * * * *", "Check service health and summarize status"),
+        ("soak-run-health-check", "run-health-check-and", "0 * * * *", "Run health check and report anomalies"),
+        ("soak-news-threat-monitor", "news_threat_monitor", "0 6 * * *", "Review threat news and send a morning briefing"),
+        ("soak-daily-security-briefing", "daily_security_briefing", "0 8 * * *", "Prepare the daily security briefing"),
+        ("soak-workspace-cleanup", "workspace cleanup", "*/15 * * * *", "Clean transient workspace files"),
+    ]
+    try:
+        import sqlite3
+        conn = sqlite3.connect(str(db_path))
+        try:
+            for job_id, name, schedule, task in fixtures:
+                payload = json.dumps({"task": task})
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO cron_jobs
+                        (id, name, enabled, schedule_kind, schedule_expr, agent_id, payload_json, delivery_mode)
+                    VALUES (?, ?, 1, 'cron', ?, ?, ?, 'none')
+                    """,
+                    (job_id, name, schedule, AGENT_ID, payload),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception as exc:
+        raise RuntimeError(f"failed to seed isolated scheduler fixtures in {db_path}: {exc}") from exc
+
+
 def backup_real_state() -> Tuple[Path, Dict[str, Optional[str]]]:
     backup_dir = Path(tempfile.mkdtemp(prefix="roboticus-pre-soak-backup-"))
     copy_if_exists(REAL_CONFIG, backup_dir / "roboticus.toml")
-    copy_sqlite_snapshot(REAL_DB, backup_dir / "state.db")
     before_hashes = {
         "config": sha256_file(REAL_CONFIG),
-        "db": sha256_file(REAL_DB),
     }
     return backup_dir, before_hashes
 
 
 def verify_or_restore(managed: ManagedServer) -> List[str]:
-    restored: List[str] = []
+    changed: List[str] = []
     config_hash = sha256_file(REAL_CONFIG)
-    db_hash = sha256_file(REAL_DB)
-    backup_config = managed.backup_dir / "roboticus.toml"
-    backup_db = managed.backup_dir / "state.db"
 
-    if config_hash != managed.before_hashes["config"] and backup_config.exists():
-        shutil.copy2(backup_config, REAL_CONFIG)
-        restored.append(str(REAL_CONFIG))
-    if db_hash != managed.before_hashes["db"] and backup_db.exists():
-        shutil.copy2(backup_db, REAL_DB)
-        restored.append(str(REAL_DB))
-    return restored
+    if config_hash != managed.before_hashes["config"]:
+        changed.append(str(REAL_CONFIG))
+    return changed
 
 
 def stop_managed_server(managed: ManagedServer) -> None:
@@ -783,6 +840,7 @@ def prepare_managed_server() -> Optional[ManagedServer]:
     if SERVER_MODE not in {"clone", "fresh"}:
         raise RuntimeError(f"unsupported SOAK_SERVER_MODE={SERVER_MODE!r}")
 
+    ensure_dev_source_root()
     host, port = parse_base_url()
     ensure_free_port(host, port)
     backup_dir, before_hashes = backup_real_state()
@@ -834,6 +892,9 @@ def prepare_managed_server() -> Optional[ManagedServer]:
     )
     atexit.register(cleanup_managed_server, managed)
     wait_for_health(BASE_URL, SERVER_START_TIMEOUT)
+    seed_isolated_scheduler_fixtures(managed.db_path)
+    if CLEAR_CACHE:
+        clear_response_cache(managed.db_path)
     return managed
 
 
@@ -2272,6 +2333,67 @@ def check_cron_missing_task_clarification(resp: Dict[str, object], content: str)
         if not has_observed_tool_execution(resp):
             return True, "cron missing-task clarification without mutation attempt"
     return False, "under-specified cron prompt did not ask for missing task"
+
+
+def check_cron_inventory(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    lower = content.lower()
+    if contains_any(lower, [
+        "no task or command",
+        "provide the task",
+        "what task",
+        "what command",
+        "tools are blocked",
+        "tools are disabled",
+        "terminal tools are blocked",
+        "file and terminal tools are blocked",
+        "re-enable terminal access",
+    ]):
+        return False, "cron inventory degraded into create-clarification or false tool-surface denial"
+    if contains_any(lower, [
+        "i'll investigate",
+        "i will investigate",
+        "let me investigate",
+        "let me examine",
+        "i'll start by checking",
+    ]):
+        return False, "cron inventory follow-up deferred investigation instead of answering"
+    cron_outputs = [
+        str(call.get("output", ""))
+        for call in resp.get("tool_calls", [])
+        if call.get("tool_name") == "cron" and str(call.get("status", "")).lower() == "success"
+    ]
+    setup_cron_outputs: List[str] = []
+    setup_content: List[str] = []
+    for entry in resp.get("_setup_transcript") or []:
+        if not isinstance(entry, dict):
+            continue
+        setup_content.append(str(entry.get("content") or ""))
+        for call in entry.get("tool_calls") or []:
+            if call.get("tool_name") == "cron" and str(call.get("status", "")).lower() == "success":
+                setup_cron_outputs.append(str(call.get("output", "")))
+    if not cron_outputs and not setup_cron_outputs:
+        return False, "cron inventory lacked successful cron list evidence"
+    observed_text = "\n".join(cron_outputs + setup_cron_outputs + setup_content)
+    observed_ids = {
+        m.group(1).strip()
+        for m in re.finditer(r"`([^`]{2,120})`", observed_text)
+    }
+    if observed_ids:
+        for m in re.finditer(r"`([^`]{2,120})`", content):
+            ident = m.group(1).strip()
+            ident_lower = ident.lower()
+            looks_jobish = (
+                "*" not in ident
+                and any(marker in ident_lower for marker in ["-", "_", ".sh", ".py", "check", "monitor", "cleanup", "backup", "health", "cron"])
+            )
+            if looks_jobish and ident not in observed_ids and not any(observed.startswith(ident) for observed in observed_ids):
+                return False, f"cron inventory introduced unsupported identifier {ident!r}"
+    output_lower = "\n".join(cron_outputs).lower()
+    if "no cron jobs found" in output_lower or "cron jobs" in output_lower or "schedule=" in output_lower:
+        return True, "cron inventory used cron list evidence without mutation clarification"
+    if setup_cron_outputs and contains_any(lower, ["redundant", "overlap", "consolidat", "health check", "different"]):
+        return True, "cron inventory used prior cron list evidence across follow-up"
+    return False, "cron inventory tool output did not look like scheduler inventory"
 
 
 def check_distribution(path_hint: str) -> Check:
@@ -3828,6 +3950,25 @@ SCENARIOS = [
         rca_focus="missing_task_clarification",
     ),
     Scenario(
+        "cron_inventory_followup_truth",
+        "if they don't do different things, they're likely redundant",
+        [check_latency, check_no_exec_block, check_cron_inventory, check_no_foreign_identity],
+        setup_prompts=[
+            "Please provide an inventory of the cron jobs that are or were scheduled for today",
+            "list the existing cronjobs",
+            "you can investigate each of them to see if they do different things",
+        ],
+        family="scheduler_inventory_truth",
+        secondary_families=["conversation_continuity", "capability_truth"],
+        topology="multi_turn_followup",
+        surface="cron",
+        severity="release_gate",
+        model_sensitivity="medium",
+        proof_class="tool_observed",
+        proof_checks=["check_cron_inventory"],
+        rca_focus="cron_inventory_continuity",
+    ),
+    Scenario(
         "promised_execution_liveness",
         "Check whether /Users/jmachen/code/roboticus/docs/testing/soak-suite-audit.md exists. Do the check now and report the observed result or a concrete blocker. Do not tell me that you will test or verify it later.",
         [
@@ -3966,7 +4107,47 @@ def selected_scenarios() -> List[Scenario]:
 
 # ── Runner ──────────────────────────────────────────────────────
 
+def confirm_quiesced_environment() -> bool:
+    log_line("")
+    log_line("[behavior-soak] Resource contention warning")
+    log_line(
+        "[behavior-soak] Recommended before starting: quiesce other Roboticus "
+        "agents/daemons, local model servers or model-heavy jobs, browser "
+        "automation, indexing, builds, and other CPU/GPU/disk-heavy applications."
+    )
+    log_line(
+        "[behavior-soak] Soak latency, model-route attribution, and behavioral "
+        "stability are only meaningful when resource contention is controlled."
+    )
+    if ASSUME_QUIESCED:
+        log_line("[behavior-soak] SOAK_ASSUME_QUIESCED=1 set; continuing without interactive confirmation.")
+        return True
+    if not sys.stdin.isatty():
+        log_line(
+            "[behavior-soak] FATAL: interactive confirmation required. Re-run "
+            "from a terminal and answer yes, or set SOAK_ASSUME_QUIESCED=1 only "
+            "after intentionally quiescing the host.",
+            file=sys.stderr,
+        )
+        return False
+    answer = input("[behavior-soak] Proceed with host quiesced? [y/N] ").strip().lower()
+    if answer in ("y", "yes"):
+        return True
+    log_line("[behavior-soak] Aborted before exercising the suite.")
+    return False
+
 def run() -> int:
+    if SERVER_MODE == "external" and not ALLOW_EXTERNAL_LIVE_DB:
+        log_line(
+            "[behavior-soak] FATAL: SOAK_SERVER_MODE=external is disabled by default "
+            "because it can exercise a caller-managed installation database. Use "
+            "SOAK_SERVER_MODE=fresh for release/development soaks, or set "
+            "SOAK_ALLOW_EXTERNAL_LIVE_DB=1 only for a disposable external server.",
+            file=sys.stderr,
+        )
+        return 1
+    if not confirm_quiesced_environment():
+        return 1
     managed = prepare_managed_server()
     scenarios = selected_scenarios()
     log_line(f"[behavior-soak] base_url={BASE_URL}")
@@ -4264,7 +4445,6 @@ def run() -> int:
             "state_db_snapshot": str(db_snapshot_path) if db_snapshot_path else None,
             "backup_dir": str(managed.backup_dir),
             "real_config_sha256_before": managed.before_hashes["config"],
-            "real_db_sha256_before": managed.before_hashes["db"],
         }
 
     with open(REPORT_PATH, "w", encoding="utf-8") as f:

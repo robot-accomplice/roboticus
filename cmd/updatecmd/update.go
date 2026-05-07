@@ -690,6 +690,9 @@ func runUpdateAll(ctx context.Context, currentVersion string, yes, refreshConfig
 			fmt.Printf("Repair: %s repaired (%s)\n", action.Name, action.Detail)
 		case "needs_manual_action":
 			fmt.Printf("Repair: %s needs manual action (%s)\n", action.Name, action.Detail)
+			if strings.TrimSpace(action.SuggestedCommand) != "" {
+				fmt.Printf("Repair command: %s\n", action.SuggestedCommand)
+			}
 		}
 	}
 	binaryChanged := false
@@ -764,6 +767,9 @@ func runUpdateAll(ctx context.Context, currentVersion string, yes, refreshConfig
 		for _, action := range postflight.Actions {
 			if action.Status == "needs_manual_action" {
 				fmt.Printf("Repair: %s needs manual action (%s)\n", action.Name, action.Detail)
+				if strings.TrimSpace(action.SuggestedCommand) != "" {
+					fmt.Printf("Repair command: %s\n", action.SuggestedCommand)
+				}
 			}
 		}
 	}

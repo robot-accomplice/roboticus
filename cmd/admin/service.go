@@ -12,18 +12,18 @@ import (
 
 var serviceCmd = &cobra.Command{
 	Use:   "service",
-	Short: "Manage the roboticus system service",
+	Short: "Manage the roboticus service",
 	Long: `Install, uninstall, start, stop, restart, or check status of the
-roboticus system service.
+roboticus service.
 
   Linux:   integrates with systemd (creates roboticus.service)
-  macOS:   integrates with launchd (creates com.roboticus.agent.plist)
+  macOS:   integrates with launchd as a per-user LaunchAgent by default
   Windows: integrates with Service Control Manager`,
 }
 
 var serviceInstallCmd = &cobra.Command{
 	Use:   "install",
-	Short: "Register roboticus as a system service",
+	Short: "Register roboticus as a user service",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cfg, err := cmdutil.LoadConfig()
 		if err != nil {
@@ -48,7 +48,7 @@ var serviceInstallCmd = &cobra.Command{
 
 var serviceUninstallCmd = &cobra.Command{
 	Use:   "uninstall",
-	Short: "Remove roboticus from the system service manager",
+	Short: "Remove roboticus from the service manager",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cfg, err := cmdutil.LoadConfig()
 		if err != nil {

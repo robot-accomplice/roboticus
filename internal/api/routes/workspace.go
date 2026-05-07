@@ -123,13 +123,22 @@ func SetProviderKey(ks *core.Keystore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		provider := chi.URLParam(r, "provider")
 		var req struct {
-			Key string `json:"key"`
+			Key    string `json:"key"`
+			APIKey string `json:"api_key"`
+			ApiKey string `json:"apiKey"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON")
 			return
 		}
-		if req.Key == "" {
+		key := strings.TrimSpace(req.Key)
+		if key == "" {
+			key = strings.TrimSpace(req.APIKey)
+		}
+		if key == "" {
+			key = strings.TrimSpace(req.ApiKey)
+		}
+		if key == "" {
 			writeError(w, http.StatusBadRequest, "key is required")
 			return
 		}
@@ -137,7 +146,8 @@ func SetProviderKey(ks *core.Keystore) http.HandlerFunc {
 			writeError(w, http.StatusServiceUnavailable, "keystore not initialized")
 			return
 		}
-		if err := ks.Set(provider+"_api_key", req.Key); err != nil {
+		secretName := core.CanonicalProviderKeystoreName(provider)
+		if err := ks.Set(secretName, key); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
@@ -145,7 +155,7 @@ func SetProviderKey(ks *core.Keystore) http.HandlerFunc {
 			writeError(w, http.StatusInternalServerError, "failed to persist keystore: "+err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]string{"status": "saved", "provider": provider})
+		writeJSON(w, http.StatusOK, map[string]string{"status": "saved", "provider": provider, "key_ref": secretName})
 	}
 }
 
@@ -157,9 +167,13 @@ func DeleteProviderKey(ks *core.Keystore) http.HandlerFunc {
 			writeError(w, http.StatusServiceUnavailable, "keystore not initialized")
 			return
 		}
-		conventionalErr := ks.Delete(provider + "_api_key")
-		legacyErr := ks.Delete("provider_key:" + provider)
-		if conventionalErr != nil && legacyErr != nil {
+		removed := false
+		for _, name := range core.ProviderKeystoreNames(provider) {
+			if err := ks.Delete(name); err == nil {
+				removed = true
+			}
+		}
+		if !removed {
 			writeError(w, http.StatusNotFound, "provider key not found")
 			return
 		}

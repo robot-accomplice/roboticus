@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -1424,16 +1425,27 @@ func TestStreamAdapter_PrepareStream(t *testing.T) {
 // Uninstall / Control exercise
 // ---------------------------------------------------------------------------
 
-func TestUninstall_InvalidDB(t *testing.T) {
+func TestUninstall_DoesNotOpenDB(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS LaunchAgent uninstall path only")
+	}
+	t.Setenv("HOME", t.TempDir())
+	origRunLaunchctl := runLaunchctl
+	runLaunchctl = func(args ...string) error { return nil }
+	t.Cleanup(func() { runLaunchctl = origRunLaunchctl })
+
 	cfg := core.DefaultConfig()
 	cfg.Database.Path = "/nonexistent/deep/path/db.sqlite"
 	err := Uninstall(&cfg)
-	if err == nil {
-		t.Error("should fail with invalid DB")
+	if err != nil {
+		t.Fatalf("uninstall must not open or validate the agent DB: %v", err)
 	}
 }
 
 func TestControl_InvalidDB(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Setenv("HOME", t.TempDir())
+	}
 	cfg := core.DefaultConfig()
 	cfg.Database.Path = "/nonexistent/deep/path/db.sqlite"
 	err := Control(&cfg, "start")

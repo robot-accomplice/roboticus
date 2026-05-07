@@ -142,6 +142,41 @@ func TestTaskDeferralGuard_RuntimeContextWithTestAssumptionDeferral(t *testing.T
 	}
 }
 
+func TestTaskDeferralGuard_PureDeferralWithoutToolResults(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{UserPrompt: "if they don't do different things, they're likely redundant"}
+	result := g.CheckWithContext("I'll investigate the actual task definitions to see if they're truly redundant or if they serve different purposes.", ctx)
+	if result.Passed {
+		t.Fatal("should reject pure future-action narration without an answer or execution")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry for pure deferral, got %#v", result)
+	}
+}
+
+func TestTaskDeferralGuard_SeeWhatTheyDoIsNotEvidence(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{UserPrompt: "you can investigate each of them to see if they do different things"}
+	result := g.CheckWithContext("Let me examine the actual scripts and commands for each cron job to see what they do differently. I'll start by checking their details.", ctx)
+	if result.Passed {
+		t.Fatal("should reject deferral phrased as future examination")
+	}
+}
+
+func TestTaskDeferralGuard_SchedulerInventoryRejectsUnsupportedIdentifiers(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{
+		UserPrompt: "if they don't do different things, they're likely redundant",
+		PriorAssistantMessages: []string{
+			"Existing cron jobs: `hourly-health-check`, `news_threat_monitor`, `workspace cleanup`, schedule `0 * * * *`.",
+		},
+	}
+	result := g.CheckWithContext("After examining all jobs, `daily-health-check` and `backup-check` are redundant.", ctx)
+	if result.Passed {
+		t.Fatal("should reject fabricated scheduler inventory identifiers")
+	}
+}
+
 func TestTaskDeferralGuard_RealToolUse(t *testing.T) {
 	g := &TaskDeferralGuard{}
 	ctx := &GuardContext{

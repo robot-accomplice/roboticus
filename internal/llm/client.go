@@ -58,15 +58,10 @@ func NewClient(p *Provider) (*Client, error) {
 		// 1. Explicit api_key_ref (keystore reference or "keystore:name")
 		// 2. Conventional keystore name: {provider}_api_key
 		if KeyResolver != nil {
-			if p.APIKeyRef != "" {
-				ref := strings.TrimPrefix(p.APIKeyRef, "keystore:")
-				apiKey = KeyResolver(ref)
-			}
-			if apiKey == "" {
-				apiKey = KeyResolver(p.Name + "_api_key")
-			}
-			if apiKey == "" {
-				apiKey = KeyResolver("provider_key:" + p.Name)
+			for _, ref := range core.ProviderKeyLookupNames(p.Name, p.APIKeyRef) {
+				if apiKey = KeyResolver(ref); apiKey != "" {
+					break
+				}
 			}
 		}
 		// Non-local providers without a key will fail at request time,
@@ -100,9 +95,10 @@ func NewClientWithHTTP(p *Provider, httpClient core.HTTPDoer) (*Client, error) {
 	var apiKey string
 	// Keys from keystore only — no env var lookup.
 	if KeyResolver != nil && !p.IsLocal {
-		apiKey = KeyResolver(p.Name + "_api_key")
-		if apiKey == "" {
-			apiKey = KeyResolver("provider_key:" + p.Name)
+		for _, ref := range core.ProviderKeyLookupNames(p.Name, p.APIKeyRef) {
+			if apiKey = KeyResolver(ref); apiKey != "" {
+				break
+			}
 		}
 	}
 	return &Client{

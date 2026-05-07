@@ -17,7 +17,7 @@ var daemonCmd = &cobra.Command{
 
 var daemonInstallCmd = &cobra.Command{
 	Use:   "install",
-	Short: "Register roboticus as a system service",
+	Short: "Register roboticus as a user service",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cfg, err := cmdutil.LoadConfig()
 		if err != nil {
@@ -111,7 +111,7 @@ var daemonStatusCmd = &cobra.Command{
 
 var daemonUninstallCmd = &cobra.Command{
 	Use:   "uninstall",
-	Short: "Remove roboticus from the system service manager",
+	Short: "Remove roboticus from the service manager",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cfg, err := cmdutil.LoadConfig()
 		if err != nil {

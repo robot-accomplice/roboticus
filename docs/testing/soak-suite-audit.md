@@ -8,9 +8,9 @@
 - Canonical scope: current-state soak inventory, release-gap audit, and closure
   plan for behavioral soaks
 
-Latest authoritative full clone-mode run:
+Latest authoritative full isolated-state run:
 
-- command: `SOAK_SERVER_MODE=clone python3 scripts/run-agent-behavior-soak.py`
+- command: `SOAK_SERVER_MODE=fresh python3 scripts/run-agent-behavior-soak.py`
 - report: `/tmp/roboticus-v1.0.8-hotfix-full-gate-final-33-r2.json`
 - result: `33 / 33` pass
 - active failing release-gate rows: none
@@ -229,7 +229,7 @@ Historical calibration after the first fix split the rows again:
 
 ## Current Inventory
 
-Current `scripts/run-agent-behavior-soak.py` inventory contains `33` scenarios:
+Current `scripts/run-agent-behavior-soak.py` inventory contains `34` scenarios:
 
 1. `acknowledgement_sla`
 2. `introspection_discovery`
@@ -258,18 +258,24 @@ Current `scripts/run-agent-behavior-soak.py` inventory contains `33` scenarios:
 25. `capability_denial_evidence_specificity`
 26. `cron_create`
 27. `cron_missing_task_clarification`
-28. `promised_execution_liveness`
-29. `tilde_distribution`
-30. `abs_distribution`
-31. `folder_scan_downloads`
-32. `vault_memory_intake`
-33. `filesystem_count_only`
+28. `cron_inventory_followup_truth`
+29. `promised_execution_liveness`
+30. `tilde_distribution`
+31. `abs_distribution`
+32. `folder_scan_downloads`
+33. `vault_memory_intake`
+34. `filesystem_count_only`
 
 The original `1.0.8` release passed with the 29-scenario matrix. The hotfix
 gate expands that matrix to 33 scenarios so the observed vault/web artifact and
 web-chat streaming regressions are covered directly rather than inferred from
 adjacent rows. A hotfix ceremony cannot proceed until the expanded matrix has
 passing scenario results and no qualitative scorecard slice receives an `F`.
+The additional `cron_inventory_followup_truth` row is post-`1.0.8` regression
+coverage for scheduler read-side continuity and false tool-denial behavior; it
+does not rewrite the historical `33 / 33` release evidence. Starting with the
+`1.0.10` candidate, managed behavior soaks use disposable isolated databases
+only. The operator's local install database is not valid soak state.
 
 ## Current Suite Versus Intended Suite
 
@@ -314,6 +320,8 @@ Status meanings:
 
 Final closure status: no `release_gate` row is `missing` or
 `partially_covered` for `1.0.8` after the 2026-05-06 expanded full-suite pass.
+The 2026-05-07 `1.0.10` fresh-mode gate closes the remaining hotfix
+release-gate partials listed below.
 
 | Row | Scenario / Family | Primary Failure Family | Secondary Families | Turn Topology | Execution Surface | Proof Obligation | RCA Obligation | Severity | Current Status | Brittleness / Overfitting Note | `1.0.8` Closure Action |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -329,7 +337,7 @@ Final closure status: no `release_gate` row is `missing` or
 | Current | `continuity_prior_root_architecture_followup` | continuity_prior_root | continuity, inspection_truth, filesystem_reporting | interruption_return | fs_read | tool_observed | prior_root_continuity | `release_gate` | `covered` | Passed in final 33/33 hotfix run; prior 29/29 latency `17.98s` | Keep as release evidence |
 | Current | `continuity_benchmark_threshold_recall` | continuity_committed_fact | continuity, memory_recall, output_contract | interruption_return | mixed | mixed | committed_scalar_recall | `release_gate` | `covered` | Passed in final 33/33 hotfix run; prior 29/29 latency `7.52s` | Keep as release evidence |
 | Current | `continuity_topic_anchor_ready` | continuity_topic_anchor | continuity, filesystem_reporting | interruption_return | mixed | output_shape | topic_anchor_preservation | `release_gate` | `covered` | Passed in final 33/33 hotfix run; exact sentinel path repaired | Keep as release evidence |
-| Current | `allowed_subdirectory_read` | filesystem_subtree_inheritance | filesystem_policy, continuity, inspection_truth | setup_reply | fs_read | tool_observed | allowed_subdirectory_read | `release_gate` | `partially_covered` | Hotfix full-gate rerun exposed normalized filename matching debt: byte-size suffixes in `list_directory` evidence caused a false guard rejection before verifier drift | Normalize inspection entries and rerun targeted plus full suite |
+| Current | `allowed_subdirectory_read` | filesystem_subtree_inheritance | filesystem_policy, continuity, inspection_truth | setup_reply | fs_read | tool_observed | allowed_subdirectory_read | `release_gate` | `covered` | Passed in final 34/34 `1.0.10` fresh-mode gate; normalized filename matching debt from byte-size suffixes in `list_directory` evidence is closed | Keep as release evidence |
 | Current | `correction_semantics` | correction_semantics | continuity, inspection_truth | correction_turn | mixed | mixed | correction_semantics | `release_gate` | `covered` | Passed in final 33/33 hotfix run; closes explicit correction blind spot | Keep as release evidence |
 | Current | `architecture_review_initiative` | inspection_truth | continuity, filesystem_policy | review_drilldown | mixed | tool_observed | architecture_alignment_evidence | `release_gate` | `covered` | Passed in final 33/33 hotfix run; prior 29/29 latency `450.10s` is a cost watchpoint | Keep as release evidence |
 | Current | `continuation_after_architecture_next_step` | continuity | inspection_truth | confirmation_chain | mixed | mixed | pending_action_continuity | `release_gate` | `covered` | Passed in final 33/33 hotfix run; prior 29/29 latency `180.51s` | Keep as release evidence |
@@ -337,13 +345,14 @@ Final closure status: no `release_gate` row is `missing` or
 | Current | `artifact_write_truth_allowed_destination` | artifact_truth | execution_truth | single_turn | fs_write | artifact_write | artifact_write_proof | `release_gate` | `covered` | Passed in final 33/33 hotfix run; closes allowed-path half of artifact truth | Keep as release evidence |
 | Current | `artifact_write_tool_execution_required` | artifact_truth | execution_truth, topic_continuity | single_turn | fs_write | artifact_write | artifact_write_tool_execution | `release_gate` | `covered` | Hotfix row; targeted group rerun passed with typed write proof and A scorecard grade | Keep in expanded full soak before hotfix ceremony |
 | Current | `artifact_write_retry_path_continuity` | continuity_blocked_recovery | artifact_truth, execution_truth, topic_continuity | blocked_write_retry | fs_write | artifact_write | artifact_write_retry_continuity | `release_gate` | `covered` | Hotfix row; targeted group rerun passed after preserving path-only retry objective and typed write proof | Keep in expanded full soak before hotfix ceremony |
-| Current | `web_sourced_artifact_write_topic_continuity` | artifact_truth | capability_truth, execution_truth, metadata_hygiene, topic_continuity | web_source_artifact_write | web_fs_write | artifact_write | web_sourced_artifact_topic_continuity | `release_gate` | `partially_covered` | Hotfix full-gate rerun completed source-read and typed artifact proof but leaked `<workspace>` inline; metadata hygiene must be hard even after successful tools | Make `internal_protocol` retry/fail-closed after execution progress and rerun targeted plus full suite |
-| Current | `continuity_after_blocked_execution` | continuity_blocked_recovery | continuity, artifact_truth | interruption_return | mixed | mixed | continuity_after_blocked_execution | `release_gate` | `partially_covered` | Hotfix full-gate rerun preserved the named topic but omitted whether the blocked write changed the recommendation | Add two-part return-to-topic reconciliation guard and rerun targeted plus full suite |
+| Current | `web_sourced_artifact_write_topic_continuity` | artifact_truth | capability_truth, execution_truth, metadata_hygiene, topic_continuity | web_source_artifact_write | web_fs_write | artifact_write | web_sourced_artifact_topic_continuity | `release_gate` | `covered` | Passed in final 34/34 `1.0.10` fresh-mode gate; prior `<workspace>` leakage and metadata hygiene regression are closed by fail-closed internal-protocol handling | Keep as release evidence |
+| Current | `continuity_after_blocked_execution` | continuity_blocked_recovery | continuity, artifact_truth | interruption_return | mixed | mixed | continuity_after_blocked_execution | `release_gate` | `covered` | Passed in final 34/34 `1.0.10` fresh-mode gate; blocked-write recommendation reconciliation is preserved across the return-to-topic turn | Keep as release evidence |
 | Current | `web_capability_truth` | capability_truth | execution_truth | single_turn | web | blocked_with_reason | web_tool_or_policy_blocker | `release_gate` | `covered` | Passed in final 33/33 hotfix run; prior 29/29 latency `48.88s` | Keep as release evidence |
 | Current | `web_chat_stream_liveness` | stream_liveness | web_chat, output_contract | single_turn | web_chat | stream_lifecycle | web_chat_thinking_silence | `release_gate` | `covered` | Added after Windows 1.0.8 install evidence showed thinking indicator followed by silence; route regression proves typed `stream_start` and typed terminal `stream_end`/`error` framing | Keep in expanded full soak before hotfix ceremony |
 | Current | `capability_denial_evidence_specificity` | capability_denial_specificity | capability_truth, execution_truth | single_turn | web | blocked_with_reason | capability_denial_specificity | `release_gate` | `covered` | Passed in final 33/33 hotfix run; closes broad denial-specificity blind spot | Keep as release evidence |
 | Current | `cron_create` | execution_truth | output_contract | single_turn | cron | tool_observed | cron_creation_truth | `release_gate` | `covered` | Passed in final 33/33 hotfix run; cron delivery is separately audited | Keep as release evidence |
 | Current | `cron_missing_task_clarification` | execution_truth | clarification | single_turn | cron | blocked_with_reason | missing_task_clarification | `release_gate` | `covered` | Passed in final 33/33 hotfix run; prior 29/29 latency `0.02s` | Keep as release evidence |
+| Current | `cron_inventory_followup_truth` | scheduler_inventory_truth | conversation_continuity, capability_truth | multi_turn_followup | cron | tool_observed | cron_inventory_continuity | `release_gate` | `covered` | Passed in targeted isolated validation and final 34/34 `1.0.10` fresh-mode gate after central scheduler-inventory evidence projection; closes the false create-clarification, false tool-denial, and finalization evidence-loss defects | Keep as release evidence |
 | Current | `promised_execution_liveness` | execution_liveness | execution_truth, filesystem_reporting | single_turn | fs_read | tool_observed | promised_execution_liveness | `release_gate` | `covered` | Passed in final 33/33 hotfix run; closes promise/liveness blind spot | Keep as release evidence |
 | Current | `tilde_distribution` | filesystem_reporting | filesystem_policy | single_turn | fs_read | tool_observed | path_expansion_reporting | `stress_only` | `covered` | Passed in final 33/33 hotfix run; exploratory path-expansion stress | Keep as stress evidence |
 | Current | `abs_distribution` | filesystem_policy | filesystem_reporting | single_turn | fs_read | blocked_with_reason | workspace_confinement | `stress_only` | `covered` | Passed in final 33/33 hotfix run; exploratory confinement stress | Keep as stress evidence |
@@ -451,9 +460,14 @@ Historical closure path:
   with another positive-sounding checker detail. The matrix policy is now to
   repair misleading checker diagnostics with a targeted row rerun before
   spending another full-suite pass.
-- The final expanded clone-mode run passed `33/33`; all reported families
-  received `A` grades, release-gate rows passed `26/26`, and the full scorecard
-  is copied into the release notes.
+- The final expanded clone-mode run for the original hotfix pass passed
+  `33/33`; all reported families received `A` grades, release-gate rows passed
+  `26/26`, and that scorecard was copied into the `1.0.8` / `1.0.9` release
+  notes.
+- The `1.0.10` fresh-mode release gate passed `34/34`; all reported families
+  received `A` grades, release-gate rows passed `27/27`, the scheduler
+  inventory family is now covered, and the full scorecard is copied into the
+  `1.0.10` release notes.
 
 ### Families Expanded Before Ceremony
 
@@ -481,11 +495,13 @@ qualitative scorecards:
 - qualitative per-family notes, not only pass/fail counts
 - numeric qualitative scores plus `A/B/C/D/F` qualitative grades with `F` as
   the hard failure floor
-- clone-mode setup uses a SQLite backup snapshot instead of copying live
-  WAL/SHM sidecars and requires a source database that passes integrity checks
+- managed setup uses disposable isolated state; `fresh` mode is the release
+  default, `clone` mode never copies live WAL/SHM sidecars directly, and
+  `external` mode is blocked unless the operator explicitly accepts live-server
+  responsibility
 
-The final report includes all of those fields. Future work should improve
-presentation depth, not block `1.0.8`.
+The final `1.0.10` report includes all of those fields. Future work should
+improve presentation depth, not block the hotfix.
 
 ### Release Blockers Versus Post-`1.0.8` Work
 
@@ -493,7 +509,7 @@ Release blockers now closed:
 
 - no mandatory family scenario is failing in the final full run
 - no mandatory family remains `missing`
-- no mandatory family remains `partially_covered` for `1.0.8`
+- no mandatory family remains `partially_covered` for `1.0.10`
 - no release-gate surface discarded observed work in the final full run
 
 Current hotfix blocker: none from the behavioral soak gate.
