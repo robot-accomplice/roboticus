@@ -59,6 +59,14 @@ Minimum hygiene before pushing a release fix:
 
 If those are not done, do not push.
 
+Release workflow gates must not be materially stricter or shorter-budgeted than
+the corresponding CI gates for the same code surface unless the release
+procedure explicitly documents why. In particular, the release `go test -race
+./...` gate must use a timeout budget at least as large as the Linux CI
+race+coverage gate, because route/API packages create many full temporary
+SQLite stores and can exceed the macOS race-only budget under hosted Linux race
+instrumentation without indicating a behavioral failure.
+
 ## Required Order
 
 Always use this order:
