@@ -190,23 +190,11 @@ var keystoreImportCmd = &cobra.Command{
 }
 
 func providerKeystoreName(key string) string {
-	key = strings.TrimSpace(key)
-	if key == "" {
-		return key
-	}
-	if strings.HasSuffix(key, "_api_key") || strings.HasPrefix(key, "provider_key:") {
-		return key
-	}
-	return key + "_api_key"
+	return core.CanonicalProviderKeystoreName(key)
 }
 
 func providerKeystoreNames(key string) []string {
-	name := providerKeystoreName(key)
-	names := []string{name}
-	if !strings.HasPrefix(key, "provider_key:") && !strings.HasSuffix(key, "_api_key") {
-		names = append(names, "provider_key:"+strings.TrimSpace(key))
-	}
-	return names
+	return core.ProviderKeystoreNames(key)
 }
 
 func localKeystoreHasProviderKey(ks *core.Keystore, key string) bool {

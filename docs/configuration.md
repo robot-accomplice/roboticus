@@ -118,13 +118,19 @@ declaratively.
 Each provider is configured as a named section. Higher-precedence entries fill
 or override lower-precedence defaults.
 
+Provider secrets are user-scoped, not installation-scoped. Installing the
+binary with `sudo` does not mean the daemon or CLI should be run as root; the
+process that runs Roboticus reads that user's `~/.roboticus/keystore.enc`.
+If the daemon is started as a different OS user than the CLI, those processes
+will read different keystores and provider keys will appear missing.
+
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `url` | string | — | Base URL for the provider API. |
 | `tier` | string | — | Provider tier: `"T1"` (local), `"T2"` (proxy), `"T3"` (cloud). |
 | `format` | string | `""` | Wire format: `"openai"`, `"anthropic"`, `"google"`, `"ollama"`. |
 | `api_key_env` | string | `""` | Legacy bundled-provider metadata only; runtime authentication uses the keystore. |
-| `api_key_ref` | string | `""` | Keystore key reference. Provider keys managed through the workspace API use `<provider>_api_key`; legacy `provider_key:<name>` entries are still read for compatibility. |
+| `api_key_ref` | string | `""` | Keystore key reference. Provider keys managed through the workspace API use `<provider>_api_key`; legacy `provider_key:<name>` entries are still read for compatibility. Operator-facing aliases such as `VENICE_API_KEY` normalize to the canonical `venice_api_key` entry before lookup or storage. |
 | `chat_path` | string | `""` | Override for the chat completions endpoint path. |
 | `embedding_path` | string | `""` | Endpoint path for embeddings. |
 | `embedding_model` | string | `""` | Model name for embeddings. |

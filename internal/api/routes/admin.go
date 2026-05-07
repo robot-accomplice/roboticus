@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -265,15 +266,14 @@ func resolveKeyStatus(providerName string, isLocal bool, apiKeyEnv string, ks *c
 		return "not_required", "local"
 	}
 
-	// Check keystore by conventional name: {provider}_api_key.
 	if ks != nil && ks.IsUnlocked() {
-		conventional := providerName + "_api_key"
-		if val := ks.GetOrEmpty(conventional); val != "" {
-			return "configured", "keystore"
-		}
-		legacy := "provider_key:" + providerName
-		if val := ks.GetOrEmpty(legacy); val != "" {
-			return "configured", "keystore_legacy"
+		for _, name := range core.ProviderKeystoreNames(providerName) {
+			if val := ks.GetOrEmpty(name); val != "" {
+				if strings.HasPrefix(name, "provider_key:") {
+					return "configured", "keystore_legacy"
+				}
+				return "configured", "keystore"
+			}
 		}
 	}
 

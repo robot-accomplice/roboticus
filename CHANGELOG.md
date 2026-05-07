@@ -4,6 +4,25 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.10] - 2026-05-07
+
+### Fixed
+
+- Moved macOS local daemon install/start onto the user LaunchAgent path
+  (`~/Library/LaunchAgents`, `gui/$UID`) instead of defaulting local desktop
+  installs through root LaunchDaemons.
+- Isolated behavior soaks from the operator's live `~/.roboticus/state.db` by
+  default and removed report assumptions tied to live DB snapshotting.
+- Added mandatory resource-contention warnings and proceed confirmations to
+  behavior soaks and model benchmarks, with explicit CI/release overrides.
+- Centralized scheduler inventory follow-up projection so observed cron
+  evidence is not lost at finalization or misread as a cron-creation request.
+- Made stale sidecar repair output actionable by naming blocked paths and
+  printing concrete cleanup commands.
+- Hardened provider-key alias normalization, OpenAI-compatible tool-call
+  history repair, final-model route attribution, and repairable semantic-memory
+  derived-index handling.
+
 ## [1.0.9] - 2026-05-06
 
 ### Fixed

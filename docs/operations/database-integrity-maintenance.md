@@ -13,12 +13,14 @@ table. A SQLite `.recover` pass preserved all cron jobs and session messages,
 lost five unreadable `episodic_memory` rows, and still required rebuilding the
 derived `memory_fts` index before `PRAGMA quick_check` returned `ok`.
 
-This creates two release-critical facts:
+This creates three release-critical facts:
 
 - database state can directly affect agent recall, cron pickup, continuity, and
   behavioral soak evidence
 - clone-mode release soaks are not trustworthy unless the source database is
   healthy before the clone is taken
+- development/release tests must not exercise the same `state.db` that backs
+  the operator's normal local Roboticus installation
 
 ## Current Failure Mode
 
@@ -34,11 +36,11 @@ That seam is useful but insufficient:
 
 The likely contributing pattern is not one single root cause yet. The strongest
 evidence so far is a combination of high-frequency background memory curation,
-WAL-mode sidecars, long-running daemon writes, and external clone/copy
-operations that historically copied database files directly. Direct copying of
-`state.db` without using SQLite backup semantics can produce inconsistent
-snapshots; it can also hide live corruption until a later reader exercises the
-affected page or derived index.
+WAL-mode sidecars, long-running daemon writes, and development/release harness
+operations that historically treated the local install database as test state.
+Direct copying of `state.db` without using SQLite backup semantics can produce
+inconsistent snapshots; restoring a snapshot over a live WAL database can
+corrupt the operator's installation outright.
 
 ## Architectural Decision
 
@@ -64,6 +66,12 @@ The daemon maintenance heartbeat owns:
 Release and soak tooling may require a healthy source database, but must not be
 the only place that discovers corruption.
 
+Development and release behavior soaks must use isolated disposable state.
+`~/.roboticus` is production/local-install state even on a developer machine;
+tests may read config/provider sidecars into `~/.roboticus-dev` or a temporary
+root, but must not use, seed, cache-clear, restore, or otherwise mutate
+`~/.roboticus/state.db`.
+
 ## Maintenance Contract
 
 Built-in maintenance must provide:
@@ -75,7 +83,7 @@ Built-in maintenance must provide:
 | WAL safety | Snapshot through SQLite connection instead of raw file copy | Avoid inconsistent `state.db`/`-wal`/`-shm` triples |
 | Derived repair | Rebuild only known derived structures after quick-check evidence maps damage to repairable objects | Stop at `needs_manual_action` for authoritative table/index corruption |
 | Retention | Prune by age and count | Keep newest verified backups even when age pruning applies |
-| Release evidence | Soak clone source must pass quick-check before clone | Block release evidence collection on unhealthy source DB |
+| Release evidence | Soak managed modes use isolated disposable DBs; external mode requires explicit disposable-server opt-in | Block release evidence collection when the harness would touch the local install DB |
 
 ## RCA Path
 
@@ -99,10 +107,12 @@ clone live state.
 
 Before release evidence is accepted:
 
-- live `state.db` must pass `quick_check`
-- a verified database snapshot must exist after the repaired database is
-  installed
-- clone-mode behavior soaks must refuse to clone an unhealthy source database
+- live `state.db` must pass `quick_check` for operator health, but release
+  behavior soaks must not run against it
+- a verified database snapshot must exist after any repaired operator database
+  is installed
+- managed behavior soaks must use isolated disposable state and must refuse to
+  restore or mutate the local install database
 - maintenance must include periodic integrity checks and verified backups
 - the release notes must mention the final successful soak scorecard and the
   database integrity state used for that run

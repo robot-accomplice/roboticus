@@ -227,6 +227,18 @@ func TestDeriveTurnEnvelopePolicy_SchedulingTurnUsesFocusedSchedulingEnvelope(t 
 	}
 }
 
+func TestDeriveTurnEnvelopePolicy_CronInventoryUsesFocusedSchedulingWithoutCreateClarification(t *testing.T) {
+	prompt := "Please provide an inventory of the cron jobs that are or were scheduled for today"
+	synthesis := SynthesizeTaskState(prompt, 2, nil)
+	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 2)
+	if policy.ToolProfile != ToolProfileFocusedScheduling {
+		t.Fatalf("tool profile = %q, want %q", policy.ToolProfile, ToolProfileFocusedScheduling)
+	}
+	if isUnderspecifiedCronCreate(prompt) {
+		t.Fatal("cron inventory must not be treated as under-specified cron creation")
+	}
+}
+
 func TestDeriveTurnEnvelopePolicy_SchedulingAliasFollowupStaysFocusedSchedulingEnvelope(t *testing.T) {
 	prompt := "Create the quiet ticker now and tell me exactly what was scheduled."
 	synthesis := SynthesizeTaskState(prompt, 5, nil)

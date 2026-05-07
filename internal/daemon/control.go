@@ -120,6 +120,10 @@ func controlStart(cfg *core.Config) error {
 		}
 	}
 
+	if runtime.GOOS == "darwin" {
+		return startMacOSUserLaunchAgent(ServiceConfig().Name)
+	}
+
 	svc, _, err := NewServiceOnly(cfg)
 	if err != nil {
 		return err
@@ -129,7 +133,6 @@ func controlStart(cfg *core.Config) error {
 		log.Info().Msg("roboticus already running (per service manager); start is a no-op")
 		return nil
 	}
-
 	return service.Control(svc, "start")
 }
 
@@ -210,7 +213,11 @@ func stopByPID(pid int, pidPath string) error {
 // not running" — both are operator-facing successes (the daemon
 // is, in fact, not running).
 func stopViaServiceManager(cfg *core.Config) error {
-	svc, svcCfg, err := NewServiceOnly(cfg)
+	if runtime.GOOS == "darwin" {
+		return stopViaLaunchctlBootout(ServiceConfig().Name)
+	}
+
+	svc, _, err := NewServiceOnly(cfg)
 	if err != nil {
 		return err
 	}
@@ -225,9 +232,6 @@ func stopViaServiceManager(cfg *core.Config) error {
 		return nil
 	}
 
-	if runtime.GOOS == "darwin" {
-		return stopViaLaunchctlBootout(svcCfg.Name)
-	}
 	return service.Control(svc, "stop")
 }
 
@@ -237,17 +241,15 @@ func stopViaServiceManager(cfg *core.Config) error {
 // of the cryptic "Input/output error" `unload` returns when the
 // service is in a stale state.
 //
-// Domain selection: we try `system/<name>` first (matches kardianos's
-// default install path: /Library/LaunchDaemons), then fall back to
-// `gui/<uid>/<name>` for user-installed services
-// (~/Library/LaunchAgents). Either succeeding constitutes a clean
-// stop; both failing with "not loaded"-style errors is also a
-// success (the service genuinely isn't running).
+// Domain selection: local user LaunchAgents are the default on macOS, so we
+// try `gui/<uid>/<name>` before the legacy/root `system/<name>` domain. Either
+// succeeding constitutes a clean stop; both failing with "not loaded"-style
+// errors is also a success (the service genuinely isn't running).
 func stopViaLaunchctlBootout(serviceName string) error {
 	uid := os.Geteuid()
-	domains := []string{
-		"system/" + serviceName,
-		fmt.Sprintf("gui/%d/%s", uid, serviceName),
+	domains := []string{fmt.Sprintf("gui/%d/%s", uid, serviceName)}
+	if uid == 0 {
+		domains = append(domains, "system/"+serviceName)
 	}
 
 	var lastErr error

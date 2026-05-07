@@ -300,6 +300,24 @@ func TestGuardRetryDetailed_ArtifactWriteDeferralUsesEvidenceSpecificInstruction
 	}
 }
 
+func TestSchedulerInventoryRetryInstructionUsesPriorEvidence(t *testing.T) {
+	ctx := &GuardContext{
+		PriorAssistantMessages: []string{
+			"Here are the cron jobs: `hourly-health-check`, `workspace cleanup`; schedule `0 * * * *`.",
+		},
+	}
+	got := schedulerInventoryRetryInstruction("turn finalized by narrating a future action instead of answering or executing", ctx)
+	for _, want := range []string{
+		"observed cron inventory",
+		"job names, schedules, and task payloads",
+		"do not invent new cron jobs",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("instruction = %q, want substring %q", got, want)
+		}
+	}
+}
+
 type artifactWritingRetryExecutor struct {
 	calls int
 }

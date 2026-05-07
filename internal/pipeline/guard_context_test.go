@@ -145,6 +145,19 @@ func TestInternalProtocolGuardRejectsRawToolCallsBlock(t *testing.T) {
 	}
 }
 
+func TestInternalProtocolGuardRejectsRawDSMLToolCallsBlock(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	result := g.Check(`<｜｜DSML｜｜tool_calls>
+<｜｜DSML｜｜invoke name="get_runtime_context"/>
+</｜｜DSML｜｜tool_calls>`)
+	if result.Passed {
+		t.Fatal("raw DSML tool_calls should not be user-facing output")
+	}
+	if !result.Retry {
+		t.Fatal("raw DSML tool_calls leak should request retry")
+	}
+}
+
 func TestInternalProtocolGuardRejectsAnyRawXMLOutsideCodeBlock(t *testing.T) {
 	g := &InternalProtocolGuard{}
 	result := g.Check("Here is the result: <note status=\"draft\">ready</note>")

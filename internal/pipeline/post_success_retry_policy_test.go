@@ -111,6 +111,68 @@ func TestProjectInspectionListingResultFromToolEvidence_ProjectsOmittedEntries(t
 	}
 }
 
+func TestProjectSchedulerInventoryResultFromEvidence_ProjectsCurrentCronToolEvidence(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt: "you can investigate each of them to see if they do different things",
+		ToolResults: []ToolResultEntry{{
+			ToolName: "cron",
+			Output: `[
+{"name":"hourly-health-check","schedule":"0 * * * *","task":"Check uptime, memory, disk, and service health"},
+{"name":"health-check-hourly","schedule":"0 * * * *","task":"Check service health and summarize status"},
+{"name":"news_threat_monitor","schedule":"0 6 * * *","task":"Review threat news and send a morning briefing"},
+{"name":"workspace cleanup","schedule":"*/15 * * * *","task":"Clean transient workspace files"}
+]`,
+		}},
+	}
+
+	projected, ok := projectSchedulerInventoryResultFromEvidence("I'll analyze the cron jobs. Let me examine what each one actually executes.", ctx)
+	if !ok {
+		t.Fatal("expected scheduler inventory projection")
+	}
+	for _, want := range []string{"hourly-health-check", "health-check-hourly", "news_threat_monitor", "workspace cleanup", "partially redundant"} {
+		if !strings.Contains(projected, want) {
+			t.Fatalf("projected outcome %q missing %q", projected, want)
+		}
+	}
+	if strings.Contains(projected, "backup.sh") {
+		t.Fatalf("projected outcome invented unsupported job identifier: %q", projected)
+	}
+}
+
+func TestProjectSchedulerInventoryResultFromEvidence_ProjectsPriorInventoryFollowup(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt: "if they don't do different things, they're likely redundant",
+		PriorAssistantMessages: []string{
+			"Here are the observed cron jobs: `hourly-health-check`, `hourly_health_check`, `health-check-hourly`, `news_threat_monitor`, `daily_security_briefing`, and `workspace cleanup`. The health-check rows share schedule `0 * * * *`.",
+		},
+	}
+
+	projected, ok := projectSchedulerInventoryResultFromEvidence("I need to work with the actual cron inventory that was already retrieved earlier in this session.", ctx)
+	if !ok {
+		t.Fatal("expected prior-inventory scheduler projection")
+	}
+	for _, want := range []string{"hourly-health-check", "hourly_health_check", "health-check-hourly", "news_threat_monitor", "daily_security_briefing", "workspace cleanup", "consolidation"} {
+		if !strings.Contains(projected, want) {
+			t.Fatalf("projected outcome %q missing %q", projected, want)
+		}
+	}
+}
+
+func TestProjectSchedulerInventoryResultFromEvidence_DoesNotReplaceConcreteAnswer(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt: "if they don't do different things, they're likely redundant",
+		ToolResults: []ToolResultEntry{{
+			ToolName: "cron",
+			Output:   `[{"name":"hourly-health-check","schedule":"0 * * * *","task":"Check uptime"},{"name":"news_threat_monitor","schedule":"0 6 * * *","task":"Review threat news"}]`,
+		}},
+	}
+	content := "The observed jobs are distinct: `hourly-health-check` checks uptime, while `news_threat_monitor` reviews threat news. I would not treat them as redundant."
+
+	if projected, ok := projectSchedulerInventoryResultFromEvidence(content, ctx); ok {
+		t.Fatalf("projection = %q, want no replacement", projected)
+	}
+}
+
 func TestProjectReplyOnlyLiteralResult_ProjectsEmptySentinel(t *testing.T) {
 	ctx := &GuardContext{
 		UserPrompt: "Before the final question, answer with only READY if you still know the original narrowed topic.",

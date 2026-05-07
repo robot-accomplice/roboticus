@@ -174,6 +174,22 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 				p.storeTurnDiagnostics(ctx, dr)
 			}
 		}
+		if projected, ok := projectSchedulerInventoryResultFromEvidence(result, p.buildGuardContext(session)); ok {
+			result = projected
+			guardRun.Content = projected
+			if activeGuards != nil {
+				finalGuardResult = activeGuards.ApplyFullWithContext(result, p.buildGuardContext(session))
+				guardRun.FinalGuardResult = finalGuardResult
+			}
+			if dr != nil {
+				dr.RecordEvent("response_projected_from_scheduler_evidence", "ok",
+					"scheduler inventory answer satisfied from observed cron evidence",
+					"The model deferred scheduler investigation after observed cron inventory was already available. The runtime emitted a bounded scheduler-inventory answer from central pipeline evidence instead of retrying into more model churn.",
+					map[string]any{"content": result},
+				)
+				p.storeTurnDiagnostics(ctx, dr)
+			}
+		}
 		if guardRetried && finalGuardResult.RetryRequested && guardExhaustionMustFailClosed(finalGuardResult.Violations) {
 			guardCtx := p.buildGuardContext(session)
 			if recovered, ok := recoveredOutcomeForGuardExhaustion(finalGuardResult, guardCtx); ok {

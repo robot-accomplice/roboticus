@@ -1116,6 +1116,9 @@ func TestCronTool_CreateAndList(t *testing.T) {
 	if !strings.Contains(result.Output, "daily-check") {
 		t.Errorf("list should contain job name, got: %q", result.Output)
 	}
+	if !strings.Contains(result.Output, "run health check") {
+		t.Errorf("list should contain job task payload, got: %q", result.Output)
+	}
 }
 
 func TestCronTool_CreatePersistsDeliveryRecipientFromReplyTarget(t *testing.T) {

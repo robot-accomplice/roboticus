@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -73,6 +74,27 @@ func ServiceConfig() *service.Config {
 		Name:        "roboticus",
 		DisplayName: "Roboticus Agent Runtime",
 		Description: "Autonomous AI agent runtime with multi-channel support.",
+	}
+}
+
+type serviceConfigSnapshot struct {
+	Name      string
+	Arguments []string
+	EnvVars   map[string]string
+}
+
+func snapshotServiceConfig(cfg *service.Config) *serviceConfigSnapshot {
+	if cfg == nil {
+		return nil
+	}
+	env := map[string]string{}
+	for key, value := range cfg.EnvVars {
+		env[key] = value
+	}
+	return &serviceConfigSnapshot{
+		Name:      cfg.Name,
+		Arguments: append([]string(nil), cfg.Arguments...),
+		EnvVars:   env,
 	}
 }
 
@@ -994,6 +1016,13 @@ func NewServiceOnly(_ *core.Config) (service.Service, *service.Config, error) {
 // --config arg embedded) but not recommended.
 func Install(cfg *core.Config, configPath string) error {
 	installCfg := ServiceInstallConfig(cfg, configPath)
+	if runtime.GOOS == "darwin" {
+		plistPath, err := macOSUserLaunchAgentPath(installCfg.Name)
+		if err != nil {
+			return err
+		}
+		return installMacOSUserLaunchAgent(snapshotServiceConfig(installCfg), plistPath)
+	}
 	svc, err := service.New(controlStub{}, installCfg)
 	if err != nil {
 		return fmt.Errorf("service create: %w", err)
@@ -1003,6 +1032,9 @@ func Install(cfg *core.Config, configPath string) error {
 
 // Uninstall removes roboticus from the OS service manager.
 func Uninstall(cfg *core.Config) error {
+	if runtime.GOOS == "darwin" {
+		return uninstallMacOSUserLaunchAgent(ServiceConfig().Name)
+	}
 	svc, _, err := NewServiceOnly(cfg)
 	if err != nil {
 		return err

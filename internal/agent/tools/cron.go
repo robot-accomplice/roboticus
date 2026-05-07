@@ -15,7 +15,7 @@ type CronTool struct{}
 
 func (t *CronTool) Name() string { return "cron" }
 func (t *CronTool) Description() string {
-	return "Manage scheduled cron jobs (create, list, delete). Create requires a cron schedule and the task/payload to run; ask for missing create inputs before calling."
+	return "Manage scheduled cron jobs (create, list, delete). List returns schedule and task payload evidence for inventory, redundancy, and delivery checks. Create requires a cron schedule and the task/payload to run; ask for missing create inputs before calling."
 }
 func (t *CronTool) Risk() RiskLevel { return RiskCaution }
 func (t *CronTool) ParameterSchema() json.RawMessage {
@@ -71,7 +71,7 @@ func (t *CronTool) Execute(ctx context.Context, params string, tctx *Context) (*
 
 func (t *CronTool) list(ctx context.Context, tctx *Context) (*Result, error) {
 	rows, err := tctx.Store.QueryContext(ctx,
-		`SELECT id, name, schedule_expr, enabled FROM cron_jobs ORDER BY id DESC LIMIT 20`)
+		`SELECT id, name, schedule_expr, enabled, COALESCE(payload_json, '') FROM cron_jobs ORDER BY id DESC LIMIT 20`)
 	if err != nil {
 		return nil, fmt.Errorf("query cron_jobs: %w", err)
 	}
@@ -82,6 +82,8 @@ func (t *CronTool) list(ctx context.Context, tctx *Context) (*Result, error) {
 		Name     string `json:"name"`
 		Schedule string `json:"schedule"`
 		Enabled  bool   `json:"enabled"`
+		Task     string `json:"task,omitempty"`
+		Payload  string `json:"payload,omitempty"`
 	}
 
 	var jobs []job
@@ -89,13 +91,21 @@ func (t *CronTool) list(ctx context.Context, tctx *Context) (*Result, error) {
 		var j job
 		var schedExpr *string
 		var enabled int
-		if err := rows.Scan(&j.ID, &j.Name, &schedExpr, &enabled); err != nil {
+		var payload string
+		if err := rows.Scan(&j.ID, &j.Name, &schedExpr, &enabled, &payload); err != nil {
 			return nil, fmt.Errorf("scan cron_jobs row: %w", err)
 		}
 		if schedExpr != nil {
 			j.Schedule = *schedExpr
 		}
 		j.Enabled = enabled != 0
+		j.Payload = strings.TrimSpace(payload)
+		if j.Payload != "" {
+			var decoded map[string]string
+			if err := json.Unmarshal([]byte(j.Payload), &decoded); err == nil {
+				j.Task = strings.TrimSpace(decoded["task"])
+			}
+		}
 		jobs = append(jobs, j)
 	}
 	if err := rows.Err(); err != nil {

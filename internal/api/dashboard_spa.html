@@ -10982,7 +10982,7 @@
         if (!val) { toast('Paste an API key first'); return; }
         keyBtn.disabled = true; keyBtn.textContent = 'Saving\u2026';
         api('/api/providers/' + encodeURIComponent(provName) + '/key', {
-          method: 'PUT', body: JSON.stringify({ api_key: val })
+          method: 'PUT', body: JSON.stringify({ key: val })
         }).then(function() {
           toast('Key saved for ' + provName);
           App._settingsCache = null; App.navigate('settings');

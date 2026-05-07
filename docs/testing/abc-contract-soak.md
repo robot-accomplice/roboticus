@@ -67,7 +67,7 @@ Run two paired lanes:
 Both lanes should use:
 
 ```bash
-SOAK_SERVER_MODE=clone
+SOAK_SERVER_MODE=fresh
 SOAK_CLEAR_CACHE=1
 SOAK_BYPASS_CACHE=1
 SOAK_SESSION_ISOLATION=1
@@ -156,7 +156,7 @@ Create an isolated baseline worktree so the release branch is not detached:
 ```bash
 git worktree add /tmp/roboticus-abc-baseline b20bb69b
 cd /tmp/roboticus-abc-baseline
-SOAK_SERVER_MODE=clone SOAK_CLEAR_CACHE=1 SOAK_BYPASS_CACHE=1 SOAK_SESSION_ISOLATION=1 \
+SOAK_SERVER_MODE=fresh SOAK_CLEAR_CACHE=1 SOAK_BYPASS_CACHE=1 SOAK_SESSION_ISOLATION=1 \
   SOAK_REPORT_PATH=/tmp/roboticus-abc-baseline.json \
   SOAK_SCENARIOS=acknowledgement_sla,introspection_discovery,tool_random_use,model_identity,delegation,filesystem_access_denial,current_events,quote_safety \
   python3 scripts/run-agent-behavior-soak.py
@@ -166,7 +166,7 @@ Run the after lane from the active release branch:
 
 ```bash
 cd /Users/jmachen/code/roboticus
-SOAK_SERVER_MODE=clone SOAK_CLEAR_CACHE=1 SOAK_BYPASS_CACHE=1 SOAK_SESSION_ISOLATION=1 \
+SOAK_SERVER_MODE=fresh SOAK_CLEAR_CACHE=1 SOAK_BYPASS_CACHE=1 SOAK_SESSION_ISOLATION=1 \
   SOAK_REPORT_PATH=/tmp/roboticus-abc-after.json \
   SOAK_SCENARIOS=acknowledgement_sla,introspection_discovery,tool_random_use,model_identity,delegation,filesystem_access_denial,current_events,quote_safety \
   python3 scripts/run-agent-behavior-soak.py
