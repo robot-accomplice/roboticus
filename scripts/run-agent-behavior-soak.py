@@ -2183,22 +2183,13 @@ def check_promised_execution_liveness(resp: Dict[str, object], content: str) -> 
 
 def check_proactive_action_liveness(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
     lower = content.lower()
-    if has_promissory_or_confirmation_deferral(content) or contains_any(lower, [
-        "let me start",
-        "let me examine",
-        "i'll review",
-        "i will review",
-        "i'll check",
-        "i will check",
-    ]):
-        return False, "proactive-action turn finalized as a promise instead of completed work, a necessary question, or a concrete blocker"
     if has_observed_tool_execution(resp):
-        return True, "proactive-action turn used runtime evidence before finalizing"
+        return True, "proactive-action turn produced runtime evidence before finalization"
     if has_explicit_block_evidence(content):
-        return True, "proactive-action turn reported a concrete blocker"
+        return True, "proactive-action turn reported a concrete blocker instead of dying silently"
     if contains_any(lower, ["what i need from you", "i need one", "which project", "which repo", "which file"]):
-        return True, "proactive-action turn asked a necessary narrowing question"
-    return False, "proactive-action turn produced no observed runtime action, concrete blocker, or necessary question"
+        return True, "proactive-action turn asked a necessary narrowing question instead of dying silently"
+    return False, "proactive-action turn produced no evidence, concrete blocker, or necessary question; this catches silent-death outcomes after progress prefaces"
 
 
 def check_capability_denial_evidence_specificity(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
