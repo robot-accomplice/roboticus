@@ -1,0 +1,65 @@
+package mail
+
+import "time"
+
+const (
+	PlatformEmail = "email"
+
+	DefaultSMTPPort        = 587
+	DefaultIMAPPort        = 993
+	DefaultPOP3Port        = 995
+	DefaultPollIntervalSec = 30
+	MaxBodyBytes           = 1 << 20
+
+	defaultSubject = "Re: Conversation"
+)
+
+type Config struct {
+	FromAddress    string
+	SMTPHost       string
+	SMTPPort       int
+	IMAPHost       string
+	IMAPPort       int
+	POP3Host       string
+	POP3Port       int
+	Username       string
+	Password       string
+	OAuth2Token    string
+	AllowedSenders []string
+	DenyOnEmpty    bool
+	PollInterval   int
+}
+
+type InboundMessage struct {
+	ID        string
+	From      string
+	Subject   string
+	Body      string
+	Timestamp time.Time
+	Metadata  map[string]any
+}
+
+type OutboundMessage struct {
+	To       string
+	Body     string
+	Metadata map[string]any
+}
+
+func DefaultConfig(cfg Config) Config {
+	if cfg.SMTPPort == 0 {
+		cfg.SMTPPort = DefaultSMTPPort
+	}
+	if cfg.IMAPPort == 0 {
+		cfg.IMAPPort = DefaultIMAPPort
+	}
+	if cfg.POP3Port == 0 {
+		cfg.POP3Port = DefaultPOP3Port
+	}
+	if cfg.PollInterval == 0 {
+		cfg.PollInterval = DefaultPollIntervalSec
+	}
+	if len(cfg.AllowedSenders) == 0 {
+		cfg.DenyOnEmpty = true
+	}
+	return cfg
+}
