@@ -129,7 +129,7 @@ func (openAICompatibleMessageNormalizer) Normalize(input ProviderMessageNormaliz
 			}
 			delete(structuredToolCalls, m.ToolCallID)
 			msg["tool_call_id"] = m.ToolCallID
-			msg["content"] = m.Content
+			msg["content"] = openAICompatibleMessageContent(m)
 			if m.Name != "" {
 				msg["name"] = m.Name
 			}
@@ -165,8 +165,8 @@ func (openAICompatibleMessageNormalizer) Normalize(input ProviderMessageNormaliz
 			continue
 		}
 
-		if m.Content != "" {
-			msg["content"] = m.Content
+		if m.Content != "" || len(m.ContentParts) > 0 {
+			msg["content"] = openAICompatibleMessageContent(m)
 		}
 		if len(m.ToolCalls) > 0 {
 			msg["tool_calls"] = openAICompatibleToolCalls(m.ToolCalls)
@@ -249,6 +249,53 @@ func compactProviderReplayText(s string) string {
 	return s[:maxProviderReplayText-3] + "..."
 }
 
+func openAICompatibleMessageContent(m Message) any {
+	if len(m.ContentParts) == 0 {
+		return m.Content
+	}
+	parts := make([]map[string]any, 0, len(m.ContentParts))
+	for _, part := range m.ContentParts {
+		switch part.Type {
+		case ContentPartText:
+			if strings.TrimSpace(part.Text) != "" {
+				parts = append(parts, map[string]any{"type": "text", "text": part.Text})
+			}
+		case ContentPartImageURL:
+			image := map[string]any{"url": part.URL}
+			if part.Detail != "" {
+				image["detail"] = part.Detail
+			}
+			parts = append(parts, map[string]any{"type": "image_url", "image_url": image})
+		case ContentPartImageBase64:
+			image := map[string]any{"url": "data:" + part.MediaType + ";base64," + part.Data}
+			if part.Detail != "" {
+				image["detail"] = part.Detail
+			}
+			parts = append(parts, map[string]any{"type": "image_url", "image_url": image})
+		default:
+			projection := contentPartProjectionLine(part)
+			if strings.TrimSpace(projection) != "" {
+				parts = append(parts, map[string]any{"type": "text", "text": projection})
+			}
+		}
+	}
+	if len(parts) == 0 {
+		return m.Content
+	}
+	return parts
+}
+
+func textOnlyMessageContent(m Message) string {
+	if len(m.ContentParts) == 0 {
+		return m.Content
+	}
+	projection := ContentPartsTextProjection(m.ContentParts)
+	if strings.TrimSpace(projection) == "" {
+		return m.Content
+	}
+	return projection
+}
+
 type ollamaMessageNormalizer struct{}
 
 func (ollamaMessageNormalizer) Name() string { return "ollama_tool_messages" }
@@ -287,7 +334,7 @@ func (ollamaMessageNormalizer) Normalize(input ProviderMessageNormalizationInput
 			}
 			msg["role"] = "tool"
 			msg["tool_name"] = toolName
-			msg["content"] = m.Content
+			msg["content"] = textOnlyMessageContent(m)
 			msgs = append(msgs, msg)
 			fidelity = ToolMessageRepaired
 			continue
@@ -324,8 +371,8 @@ func (ollamaMessageNormalizer) Normalize(input ProviderMessageNormalizationInput
 			continue
 		}
 
-		if m.Content != "" {
-			msg["content"] = m.Content
+		if m.Content != "" || len(m.ContentParts) > 0 {
+			msg["content"] = textOnlyMessageContent(m)
 		}
 		if len(m.ToolCalls) > 0 {
 			toolCalls, transformed, err := ollamaToolCalls(m.ToolCalls)

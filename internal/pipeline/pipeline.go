@@ -57,6 +57,7 @@ type Outcome struct {
 // Input is the raw request to the pipeline.
 type Input struct {
 	Content       string
+	ContentParts  []llm.ContentPart
 	SessionID     string // empty for auto-resolution
 	TurnID        string // optional caller-supplied correlation identity
 	AgentID       string

@@ -42,6 +42,18 @@ func (p *Pipeline) stageValidation(_ context.Context, pc *pipelineContext) error
 		pc.cfg.ModelOverride = p.findLocalModel()
 	}
 
+	if len(pc.input.ContentParts) > 0 {
+		if err := llm.ValidateContentParts(pc.input.ContentParts); err != nil {
+			pc.tr.EndSpan("error")
+			return core.WrapError(core.ErrConfig, "invalid multimodal content parts", err)
+		}
+		projection := llm.ContentPartsTextProjection(pc.input.ContentParts)
+		if strings.TrimSpace(pc.input.Content) == "" {
+			pc.input.Content = projection
+		} else if strings.TrimSpace(projection) != "" && !strings.Contains(projection, pc.input.Content) {
+			pc.input.Content = pc.input.Content + "\n" + projection
+		}
+	}
 	if pc.input.Content == "" {
 		pc.tr.EndSpan("error")
 		return core.NewError(core.ErrConfig, "empty message content")
@@ -51,6 +63,10 @@ func (p *Pipeline) stageValidation(_ context.Context, pc *pipelineContext) error
 		return core.NewError(core.ErrConfig, fmt.Sprintf("message exceeds %d bytes", core.MaxUserMessageBytes))
 	}
 	pc.tr.Annotate("content_len", len(pc.input.Content))
+	if len(pc.input.ContentParts) > 0 {
+		pc.tr.Annotate("content_part_count", len(pc.input.ContentParts))
+		pc.tr.Annotate("multimodal", llm.IsMultimodal(pc.input.ContentParts))
+	}
 	pc.tr.Annotate("channel", pc.cfg.ChannelLabel)
 	pc.tr.Annotate("agent_id", pc.input.AgentID)
 	if pc.isBotCommand {
@@ -187,16 +203,21 @@ func (p *Pipeline) stageMessageStorage(ctx context.Context, pc *pipelineContext)
 		storedContent = pc.content
 	}
 	topicTag := p.deriveTopicTag(pc.session, storedContent)
-	_, err := p.store.ExecContext(ctx,
-		`INSERT INTO session_messages (id, session_id, role, content, topic_tag)
-		 VALUES (?, ?, 'user', ?, ?)`,
-		pc.msgID, pc.session.ID, storedContent, topicTag,
+	contentPartsJSON, err := llm.MarshalContentPartsJSON(pc.input.ContentParts)
+	if err != nil {
+		pc.tr.EndSpan("error")
+		return core.WrapError(core.ErrConfig, "invalid multimodal content parts", err)
+	}
+	_, err = p.store.ExecContext(ctx,
+		`INSERT INTO session_messages (id, session_id, role, content, content_parts_json, topic_tag)
+		 VALUES (?, ?, 'user', ?, ?, ?)`,
+		pc.msgID, pc.session.ID, storedContent, contentPartsJSON, topicTag,
 	)
 	if err != nil {
 		pc.tr.EndSpan("error")
 		return core.WrapError(core.ErrDatabase, "failed to store user message", err)
 	}
-	pc.session.AddUserMessageWithTopic(storedContent, topicTag)
+	pc.session.AddUserMessageWithParts(storedContent, pc.input.ContentParts, topicTag)
 	pc.tr.Annotate("msg_id", pc.msgID)
 	pc.tr.Annotate("topic_tag", topicTag)
 	pc.tr.Annotate("turn_count", pc.session.TurnCount())

@@ -23,7 +23,7 @@ func AgentMessage(p pipeline.Runner, agentName string, bus ...EventPublisher) ht
 			writeError(w, http.StatusBadRequest, "invalid JSON body")
 			return
 		}
-		if req.Content == "" {
+		if req.Content == "" && len(req.ContentParts) == 0 {
 			writeError(w, http.StatusBadRequest, "content is required")
 			return
 		}
@@ -38,6 +38,7 @@ func AgentMessage(p pipeline.Runner, agentName string, bus ...EventPublisher) ht
 
 		input := pipeline.Input{
 			Content:       req.Content,
+			ContentParts:  req.ContentParts,
 			SessionID:     req.SessionID,
 			TurnID:        req.TurnID,
 			AgentID:       req.AgentID,

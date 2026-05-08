@@ -53,7 +53,7 @@ func (c *Client) marshalAnthropic(req *Request) ([]byte, error) {
 			system = m.Content
 			continue
 		}
-		messages = append(messages, map[string]any{"role": m.Role, "content": m.Content})
+		messages = append(messages, map[string]any{"role": m.Role, "content": textOnlyMessageContent(m)})
 	}
 
 	payload := map[string]any{
@@ -96,7 +96,7 @@ func (c *Client) marshalGoogle(req *Request) ([]byte, error) {
 		}
 		contents = append(contents, map[string]any{
 			"role":  role,
-			"parts": []map[string]any{{"text": m.Content}},
+			"parts": []map[string]any{{"text": textOnlyMessageContent(m)}},
 		})
 	}
 	payload := map[string]any{"contents": contents}
@@ -382,7 +382,7 @@ func (c *Client) marshalOpenAIResponsesWithMessages(req *Request, msgs []map[str
 	for _, m := range msgs {
 		item := map[string]any{
 			"role":    m["role"],
-			"content": m["content"],
+			"content": openAIResponsesContent(m["content"]),
 		}
 		input = append(input, item)
 	}
@@ -409,6 +409,31 @@ func (c *Client) marshalOpenAIResponsesWithMessages(req *Request, msgs []map[str
 		payload["stream"] = true
 	}
 	return json.Marshal(payload)
+}
+
+func openAIResponsesContent(content any) any {
+	parts, ok := content.([]map[string]any)
+	if !ok {
+		return content
+	}
+	out := make([]map[string]any, 0, len(parts))
+	for _, part := range parts {
+		switch part["type"] {
+		case "text":
+			out = append(out, map[string]any{"type": "input_text", "text": part["text"]})
+		case "image_url":
+			if image, ok := part["image_url"].(map[string]any); ok {
+				item := map[string]any{"type": "input_image", "image_url": image["url"]}
+				if detail, ok := image["detail"].(string); ok && detail != "" {
+					item["detail"] = detail
+				}
+				out = append(out, item)
+			}
+		default:
+			out = append(out, part)
+		}
+	}
+	return out
 }
 
 // unmarshalOpenAIResponsesResponse parses an OpenAI Responses API response.
