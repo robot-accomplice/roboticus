@@ -101,7 +101,7 @@ func AgentMessageStream(p pipeline.Runner, llmSvc *llm.Service, agentName string
 					"type":       "error",
 					"session_id": outcome.SessionID,
 					"turn_id":    outcome.TurnID,
-					"error":      err.Error(),
+					"error":      pipeline.UserVisibleFailureMessage(err),
 				})
 				return
 			}

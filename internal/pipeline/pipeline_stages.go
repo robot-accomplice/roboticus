@@ -744,8 +744,33 @@ func (p *Pipeline) FinalizeStream(ctx context.Context, outcome *Outcome, assembl
 	turnID := outcome.TurnID
 	assembledContent = strings.TrimSpace(assembledContent)
 	if assembledContent == "" {
+		err := core.NewError(core.ErrGuardExhausted, "stream finalization rejected empty assistant content")
 		log.Warn().Str("session", session.ID).Str("turn_id", turnID).Msg("stream finalization rejected empty assistant content")
-		return core.NewError(core.ErrGuardExhausted, "stream finalization rejected empty assistant content")
+		if dr := outcome.streamDiagnostics; dr != nil {
+			dr.SetSummaryField("session_id", session.ID)
+			dr.SetSummaryField("turn_id", turnID)
+			dr.SetSummaryField("channel", cfg.ChannelLabel)
+			dr.SetSummaryField("status", "degraded")
+			dr.SetSummaryField("primary_diagnosis", "empty_stream_finalization")
+			dr.SetSummaryField("diagnosis_confidence", 0.95)
+			dr.SetSummaryField("user_narrative", "The model stream ended without a usable answer, so the turn stopped before producing verified content.")
+			dr.SetSummaryField("operator_narrative", "Streaming finalization rejected empty assistant content after the model stream closed.")
+			dr.RecordEvent("turn_failed", "error",
+				"stream finalization rejected empty assistant content",
+				"The model stream ended without a usable answer.",
+				map[string]any{
+					"failure_class": "empty_stream_finalization",
+				},
+			)
+			preSummary := dr.SummarySnapshot()
+			for _, rec := range TerminalFailureRecommendations(err, preSummary) {
+				dr.AddRecommendation(rec)
+			}
+			summary, events := dr.Finish("degraded")
+			p.storeTurnDiagnostics(ctx, dr)
+			return NewTerminalFailure(err, summary, events)
+		}
+		return err
 	}
 
 	// Store assistant response with topic tag.
@@ -781,6 +806,16 @@ func (p *Pipeline) FinalizeStream(ctx context.Context, outcome *Outcome, assembl
 	}
 
 	p.annotateModelShiftNotice(ctx, outcome, session.ID, turnID)
+	if dr := outcome.streamDiagnostics; dr != nil {
+		dr.RecordEvent("response_finalized", "ok",
+			"streaming final response selected for the turn",
+			"The system finalized a streamed answer for this turn.",
+			map[string]any{
+				"content_len": len(assembledContent),
+			},
+		)
+		p.storeTurnDiagnostics(ctx, dr)
+	}
 	if outcome.ModelShiftFrom != "" {
 		p.dashNotify("model_shift", map[string]any{
 			"session_id": session.ID,
