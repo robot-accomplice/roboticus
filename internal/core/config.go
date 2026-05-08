@@ -29,6 +29,7 @@ type Config struct {
 	Approvals     ApprovalsConfig     `json:"approvals" toml:"approvals" mapstructure:"approvals"`
 	Abuse         AbuseConfig         `json:"abuse" toml:"abuse" mapstructure:"abuse"`
 	RateLimit     RateLimitConfig     `json:"rate_limit" toml:"rate_limit" mapstructure:"rate_limit"`
+	Agency        AgencyConfig        `json:"agency" toml:"agency" mapstructure:"agency"`
 	MCP           MCPConfig           `json:"mcp" toml:"mcp" mapstructure:"mcp"`
 	Matrix        MatrixChannelConfig `json:"matrix" toml:"matrix" mapstructure:"matrix"`
 	Sandbox       SandboxCfg          `json:"sandbox" toml:"sandbox" mapstructure:"sandbox"`

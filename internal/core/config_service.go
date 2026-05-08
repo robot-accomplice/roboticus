@@ -117,7 +117,7 @@ func ApplyConfigSection(ctx context.Context, store DBExecer, section string, val
 
 func isMutableConfigSection(section string) bool {
 	switch section {
-	case "agent", "server", "models", "memory", "cache", "skills", "channels", "wallet":
+	case "agent", "agency", "server", "models", "memory", "cache", "skills", "channels", "wallet":
 		return true
 	default:
 		return false

@@ -48,6 +48,23 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("%w: agent.autonomy_max_turn_duration_seconds must be > 0", ErrConfig)
 	}
 
+	// Agency/autonomy controls.
+	if !validAgencyLevel(c.Agency.AgencyLevel) {
+		return fmt.Errorf("%w: agency.agency_level must be one of disabled, conservative, balanced, proactive, aggressive, got %q", ErrConfig, c.Agency.AgencyLevel)
+	}
+	if !validAutonomyLevel(c.Agency.AutonomyLevel) {
+		return fmt.Errorf("%w: agency.autonomy_level must be one of always_ask, ask_for_writes, ask_for_sensitive_actions, ask_only_on_policy_escalation, never_ask_not_recommended, got %q", ErrConfig, c.Agency.AutonomyLevel)
+	}
+	if c.Agency.CadenceMinutes < 1 {
+		return fmt.Errorf("%w: agency.cadence_minutes must be > 0", ErrConfig)
+	}
+	if c.Agency.MaxConcurrentTasks < 1 || c.Agency.MaxConcurrentTasks > 16 {
+		return fmt.Errorf("%w: agency.max_concurrent_tasks must be 1-16, got %d", ErrConfig, c.Agency.MaxConcurrentTasks)
+	}
+	if !validAgencyNotificationPolicy(c.Agency.NotificationPolicy) {
+		return fmt.Errorf("%w: agency.notification_policy must be one of summary_only, every_action, silent_audit, got %q", ErrConfig, c.Agency.NotificationPolicy)
+	}
+
 	// Session scope mode.
 	switch c.Session.ScopeMode {
 	case "agent", "peer", "group":

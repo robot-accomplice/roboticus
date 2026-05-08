@@ -105,6 +105,68 @@ func TestConfig_Validate_DenyOnEmptyAllowlistFalseAllowed(t *testing.T) {
 	}
 }
 
+func TestConfig_Validate_AgencyAutonomyControls(t *testing.T) {
+	cfg := DefaultConfig()
+	if cfg.Agency.Enabled {
+		t.Fatal("agency should default disabled until the operator opts in")
+	}
+	if cfg.Agency.AgencyLevel != AgencyLevelDisabled {
+		t.Fatalf("agency_level = %q, want %q", cfg.Agency.AgencyLevel, AgencyLevelDisabled)
+	}
+	if cfg.Agency.AutonomyLevel != AutonomyLevelAlwaysAsk {
+		t.Fatalf("autonomy_level = %q, want %q", cfg.Agency.AutonomyLevel, AutonomyLevelAlwaysAsk)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("default agency config should validate: %v", err)
+	}
+
+	tests := []struct {
+		name        string
+		mutate      func(*Config)
+		errContains string
+	}{
+		{
+			"invalid agency level",
+			func(c *Config) { c.Agency.AgencyLevel = "reckless" },
+			"agency.agency_level",
+		},
+		{
+			"invalid autonomy level",
+			func(c *Config) { c.Agency.AutonomyLevel = "do_anything" },
+			"agency.autonomy_level",
+		},
+		{
+			"zero cadence",
+			func(c *Config) { c.Agency.CadenceMinutes = 0 },
+			"agency.cadence_minutes",
+		},
+		{
+			"too many concurrent tasks",
+			func(c *Config) { c.Agency.MaxConcurrentTasks = 17 },
+			"agency.max_concurrent_tasks",
+		},
+		{
+			"invalid notification policy",
+			func(c *Config) { c.Agency.NotificationPolicy = "spam" },
+			"agency.notification_policy",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := DefaultConfig()
+			tt.mutate(&cfg)
+			err := cfg.Validate()
+			if err == nil {
+				t.Fatal("expected validation error")
+			}
+			if !strings.Contains(err.Error(), tt.errContains) {
+				t.Fatalf("expected error containing %q, got %v", tt.errContains, err)
+			}
+		})
+	}
+}
+
 func TestConfig_DefaultValues_NewFields(t *testing.T) {
 	cfg := DefaultConfig()
 
