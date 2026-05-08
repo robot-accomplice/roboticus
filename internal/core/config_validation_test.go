@@ -213,11 +213,17 @@ func TestConfig_DefaultValues_NewFields(t *testing.T) {
 	if cfg.Multimodal.MaxAudioSizeBytes != 25<<20 {
 		t.Errorf("expected MaxAudioSizeBytes=25MiB, got %d", cfg.Multimodal.MaxAudioSizeBytes)
 	}
-	if cfg.Voice.STTBackend != "openai" {
+	if cfg.Voice.STTBackend != DefaultVoiceSTTBackend {
 		t.Errorf("expected Voice.STTBackend=openai, got %q", cfg.Voice.STTBackend)
 	}
-	if cfg.Voice.SampleRate != 16000 {
+	if cfg.Voice.SampleRate != DefaultVoiceSampleRate {
 		t.Errorf("expected Voice.SampleRate=16000, got %d", cfg.Voice.SampleRate)
+	}
+	if cfg.Camera.RequireConsent != DefaultCameraRequireConsent {
+		t.Errorf("expected Camera.RequireConsent=true")
+	}
+	if cfg.Camera.DefaultRetention != DefaultCameraRetention {
+		t.Errorf("expected Camera.DefaultRetention=ephemeral, got %q", cfg.Camera.DefaultRetention)
 	}
 
 	// Heartbeat per-domain intervals

@@ -7972,6 +7972,11 @@
             'tts_voice': 'Voice preset for TTS output.',
             'whisper_path': 'Optional path to whisper.cpp executable. If empty, Roboticus discovers whisper-cli or whisper on PATH.',
             'whisper_model_path': 'Path to the local whisper.cpp model file used for local transcription.',
+            'default_provider': 'Runtime provider used for camera capture when the request does not name one.',
+            'default_device_id': 'Preferred camera device identifier. Empty lets the provider choose its default device.',
+            'require_consent': 'Require explicit user consent before camera capture. This should remain enabled except for deliberately configured policies.',
+            'max_capture_bytes': 'Maximum raw camera frame size accepted by the runtime camera service.',
+            'default_retention': 'Default retention decision for camera frames, normally ephemeral.',
             // --- Matrix ---
             'homeserver_url': 'Matrix homeserver URL (e.g. https://matrix.org).',
             'access_token_env': 'Env var holding the Matrix access token.',

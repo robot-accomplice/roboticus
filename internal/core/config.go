@@ -56,6 +56,7 @@ type Config struct {
 	Learning                 LearningConfig       `json:"learning" toml:"learning" mapstructure:"learning"`
 	Multimodal               MultimodalConfig     `json:"multimodal" toml:"multimodal" mapstructure:"multimodal"`
 	Voice                    VoiceRuntimeConfig   `json:"voice" toml:"voice" mapstructure:"voice"`
+	Camera                   CameraConfig         `json:"camera" toml:"camera" mapstructure:"camera"`
 	Knowledge                KnowledgeConfig      `json:"knowledge" toml:"knowledge" mapstructure:"knowledge"`
 	Workspace                WorkspaceCfg         `json:"workspace" toml:"workspace" mapstructure:"workspace"`
 	Devices                  DeviceConfig         `json:"devices" toml:"devices" mapstructure:"devices"`
@@ -465,6 +466,7 @@ type VoiceRuntimeConfig struct {
 	STTModel         string  `json:"stt_model,omitempty" toml:"stt_model" mapstructure:"stt_model"`
 	TTSModel         string  `json:"tts_model,omitempty" toml:"tts_model" mapstructure:"tts_model"`
 	TTSVoice         string  `json:"tts_voice,omitempty" toml:"tts_voice" mapstructure:"tts_voice"`
+	APIBaseURL       string  `json:"api_base_url,omitempty" toml:"api_base_url" mapstructure:"api_base_url"`
 	WhisperPath      string  `json:"whisper_path,omitempty" toml:"whisper_path" mapstructure:"whisper_path"`
 	WhisperModelPath string  `json:"whisper_model_path,omitempty" toml:"whisper_model_path" mapstructure:"whisper_model_path"`
 	SampleRate       int     `json:"sample_rate,omitempty" toml:"sample_rate" mapstructure:"sample_rate"`
