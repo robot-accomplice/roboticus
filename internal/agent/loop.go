@@ -867,6 +867,7 @@ func (l *Loop) reflect(ctx context.Context, session *Session) (Action, error) {
 	log.Debug().
 		Int("turn", turn).
 		Str("session", session.ID).
+		Str("llm", req.Model).
 		Int("messages", len(req.Messages)).
 		Int("totof_observations", len(totof.AuthoritativeObservedResult)).
 		Int("totof_open_issues", len(totof.OpenIssues)).
@@ -884,9 +885,12 @@ func (l *Loop) reflect(ctx context.Context, session *Session) (Action, error) {
 	if len(respSnippet) > 200 {
 		respSnippet = respSnippet[:200] + "…"
 	}
+	route := routeForInferenceOutcome(req.Model, resp.Provider, resp.Model)
 	log.Info().
 		Int("turn", turn).
 		Str("session", session.ID).
+		Str("llm", route).
+		Str("provider", resp.Provider).
 		Int("tool_calls", len(resp.ToolCalls)).
 		Int("content_len", len(resp.Content)).
 		Str("finish_reason", resp.FinishReason).

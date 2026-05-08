@@ -500,7 +500,7 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (*Outcome, 
 	p.stagePostInference(ctx, pc, outcome)
 	p.annotateModelShiftNotice(ctx, outcome, pc.session.ID, pc.turnID)
 
-	log.Info().Str("session", pc.session.ID).Str("model", outcome.Model).Int("tokens_out", outcome.TokensOut).Int64("duration_ms", time.Since(pc.start).Milliseconds()).Msg("pipeline completed")
+	log.Info().Str("session", pc.session.ID).Str("llm", outcome.Model).Str("model", outcome.Model).Int("tokens_out", outcome.TokensOut).Int64("duration_ms", time.Since(pc.start).Milliseconds()).Msg("pipeline completed")
 	if outcome.ModelShiftFrom != "" {
 		p.dashNotify("model_shift", map[string]any{
 			"session_id": pc.session.ID,

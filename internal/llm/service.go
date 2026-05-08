@@ -870,13 +870,13 @@ func (s *Service) Stream(ctx context.Context, req *Request) (<-chan StreamChunk,
 		if preChunkErr != nil {
 			lastErr = preChunkErr
 			recordProviderAttemptFailure(cb, preChunkErr)
-			log.Warn().Err(preChunkErr).Str("provider", pm.provider).Str("model", pm.model).Msg("stream provider failed before content, trying next")
+			log.Warn().Err(preChunkErr).Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("stream provider failed before content, trying next")
 			continue
 		}
 		if !ok {
 			lastErr = core.NewError(core.ErrLLM, fmt.Sprintf("provider %s stream closed without content", pm.provider))
 			recordProviderAttemptFailure(cb, lastErr)
-			log.Warn().Err(lastErr).Str("provider", pm.provider).Str("model", pm.model).Msg("stream provider closed before content, trying next")
+			log.Warn().Err(lastErr).Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("stream provider closed before content, trying next")
 			continue
 		}
 

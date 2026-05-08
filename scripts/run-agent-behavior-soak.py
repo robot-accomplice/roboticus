@@ -244,7 +244,7 @@ LOG_MONITOR_PATTERNS = [
     LogMonitorPattern(
         "stale_retry_attempt",
         "release_gate",
-        re.compile(r"(?i)a retry model attempt is still running after an earlier response"),
+        re.compile(r"(?i)(a retry model attempt is still running after an earlier response|waiting on the current retry model attempt|phase=retry_attempt_wait|\"phase\":\"retry_attempt_wait\")"),
     ),
     LogMonitorPattern(
         "empty_finalization",
@@ -930,7 +930,7 @@ def scan_soak_log(log_path: Optional[Path]) -> Dict[str, object]:
                             "message": text[:1000],
                         }
                     )
-            if not matched and re.search(r"\b(WRN|ERR|FTL)\b", text):
+            if not matched and re.search(r'(?i)(\b(WRN|ERR|FTL)\b|"level"\s*:\s*"(warn|error|fatal)")', text):
                 generic_warn_error += 1
 
     total_findings = sum(counts_by_category.values())

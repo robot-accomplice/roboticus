@@ -83,6 +83,26 @@ func TestLoop_ReflectionRequestLogIsDebugOnly(t *testing.T) {
 	}
 }
 
+func TestLoop_ReflectionLogsCarryStableLLMField(t *testing.T) {
+	src, err := os.ReadFile("loop.go")
+	if err != nil {
+		t.Fatalf("read loop.go: %v", err)
+	}
+	text := string(src)
+	for _, marker := range []string{
+		"Msg(\"agent loop: sending reflection request\")",
+		"Msg(\"agent loop: reflection response received\")",
+		"Str(\"llm\", req.Model)",
+		"route := routeForInferenceOutcome(req.Model, resp.Provider, resp.Model)",
+		"Str(\"llm\", route)",
+		"Str(\"provider\", resp.Provider)",
+	} {
+		if !strings.Contains(text, marker) {
+			t.Fatalf("reflection log contract missing marker %q", marker)
+		}
+	}
+}
+
 type observerEvent struct {
 	eventType string
 	status    string
