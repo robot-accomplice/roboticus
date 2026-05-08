@@ -34,6 +34,7 @@ type AppState struct {
 	Keystore        *core.Keystore
 	EventBus        *EventBus
 	Approvals       routes.ApprovalService
+	Agency          routes.AgencyEvaluator
 	Tools           *tools.Registry
 	MCP             *mcp.ConnectionManager
 	MCPGateway      *mcp.Gateway // serves the agent's tools to external MCP clients
@@ -224,6 +225,7 @@ func NewServer(ctx context.Context, cfg ServerConfig, state *AppState) *http.Ser
 
 		// Agency.
 		r.Get("/api/agency/state", routes.GetAgencyState(state.Store, state.Config))
+		r.Post("/api/agency/evaluate", routes.PostAgencyEvaluate(state.Agency))
 
 		// Skills.
 		r.Get("/api/skills", routes.ListSkills(state.Store))

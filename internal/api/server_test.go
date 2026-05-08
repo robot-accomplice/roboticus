@@ -529,6 +529,39 @@ func TestNewServer_WorkspaceTaskEndpoints(t *testing.T) {
 	}
 }
 
+func TestNewServer_AgencyEndpoints(t *testing.T) {
+	store := testutil.TempStore(t)
+	state := minimalAppState(t, store)
+	cfg := DefaultServerConfig()
+	cfg.APIKey = "key"
+
+	srv := NewServer(context.Background(), cfg, state)
+	ts := httptest.NewServer(srv.Handler)
+	defer ts.Close()
+
+	tests := []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/api/agency/state"},
+		{http.MethodPost, "/api/agency/evaluate"},
+	}
+
+	for _, tc := range tests {
+		req, _ := http.NewRequest(tc.method, ts.URL+tc.path, nil)
+		req.Header.Set("x-api-key", "key")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Errorf("%s %s: %v", tc.method, tc.path, err)
+			continue
+		}
+		func() { _ = resp.Body.Close() }()
+		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed {
+			t.Errorf("%s %s: route not found (status %d)", tc.method, tc.path, resp.StatusCode)
+		}
+	}
+}
+
 func TestNewServer_MemoryEndpoints(t *testing.T) {
 	store := testutil.TempStore(t)
 	state := minimalAppState(t, store)

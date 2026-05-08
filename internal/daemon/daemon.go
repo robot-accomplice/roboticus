@@ -808,6 +808,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 		agency.NewSchedulerProvider(store),
 		agency.NewTaskProvider(store),
 	)
+	appState.Agency = agencySvc
 
 	bootStep(11, steps, "Hippocampus, approvals, events ready")
 	log.Info().Msg("[startup 11/12] hippocampus, approvals, events ready")
