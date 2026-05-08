@@ -16,15 +16,16 @@ import (
 // ShortcutContext carries pipeline state that shortcuts need for decisions.
 // Matches Rust's ShortcutContext with all fields for context-aware dispatch.
 type ShortcutContext struct {
-	CorrectionTurn         bool   // True if sarcasm/contradiction was detected
-	DelegationProvenance   bool   // True if this turn was delegated from another agent
-	HasConversationContext bool   // True if session has prior turns (turn > 0)
-	AgentName              string // Agent identity for identity shortcuts
-	CapabilitySummary      string // runtime-owned capability snapshot for introspection shortcuts
-	SessionTurnCount       int    // Number of turns in the session
-	PreviousAssistantText  string // Last assistant response for context
-	ChannelLabel           string // Channel this turn arrived on
-	PreparedModel          string // Model selected for inference
+	CorrectionTurn          bool   // True if sarcasm/contradiction was detected
+	DelegationProvenance    bool   // True if this turn was delegated from another agent
+	HasConversationContext  bool   // True if session has prior turns (turn > 0)
+	AgentName               string // Agent identity for identity shortcuts
+	CapabilitySummary       string // runtime-owned capability snapshot for introspection shortcuts
+	ConfiguredAccessSummary string // runtime-owned configured-access snapshot for integration access questions
+	SessionTurnCount        int    // Number of turns in the session
+	PreviousAssistantText   string // Last assistant response for context
+	ChannelLabel            string // Channel this turn arrived on
+	PreparedModel           string // Model selected for inference
 }
 
 // ShortcutResult holds a matched shortcut response with metadata.
@@ -142,12 +143,33 @@ func (i *IntrospectionShortcut) Respond(_ string, ctx *ShortcutContext) string {
 	return ctx.CapabilitySummary
 }
 
+// ── ConfiguredAccessShortcut ─────────────────────────────────────────────
+// Answers integration access questions from runtime-owned access facts instead
+// of letting the model infer access from skills, memory, or generic tool names.
+
+type ConfiguredAccessShortcut struct{}
+
+func (c *ConfiguredAccessShortcut) TryMatch(content string, ctx *ShortcutContext) *ShortcutMatch {
+	if ctx == nil || strings.TrimSpace(ctx.ConfiguredAccessSummary) == "" {
+		return nil
+	}
+	if !IsConfiguredAccessQuery(content) {
+		return nil
+	}
+	return &ShortcutMatch{Confidence: 0.99, Handler: "configured_access"}
+}
+
+func (c *ConfiguredAccessShortcut) Respond(_ string, ctx *ShortcutContext) string {
+	return ctx.ConfiguredAccessSummary
+}
+
 // ── DefaultShortcutHandlers ───────────────────────────────────────────────
 
 // DefaultShortcutHandlers returns the standard set of shortcut handlers.
 func DefaultShortcutHandlers() []ShortcutHandler {
 	return []ShortcutHandler{
 		&CronMutationContractShortcut{},
+		&ConfiguredAccessShortcut{},
 		&IntrospectionShortcut{},
 	}
 }

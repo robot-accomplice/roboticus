@@ -726,6 +726,10 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 			tools:      tools,
 			promptBase: basePromptCfg,
 			skillNames: skillInv.Names,
+			access:     pipeline.ConfiguredAccessFromConfig(cfg),
+		},
+		Access: &capabilitySummaryAdapter{
+			access: pipeline.ConfiguredAccessFromConfig(cfg),
 		},
 		BGWorker:      bgWorker,
 		Embeddings:    embedClient,

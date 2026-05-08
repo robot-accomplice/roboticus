@@ -1093,6 +1093,34 @@ func TestBuildAgentContext_NonIntrospectionQueryDoesNotInjectCapabilitySnapshot(
 	}
 }
 
+func TestCapabilitySummaryAdapter_ConfiguredAccessUsesRuntimeSnapshot(t *testing.T) {
+	cfg := core.DefaultConfig()
+	cfg.Channels.Email = &core.EmailConfig{
+		Enabled:  true,
+		IMAPHost: "127.0.0.1",
+		IMAPPort: 1143,
+		SMTPHost: "127.0.0.1",
+		SMTPPort: 1025,
+		Username: "jon@example.com",
+	}
+	adapter := &capabilitySummaryAdapter{
+		access: pipeline.ConfiguredAccessFromConfig(&cfg),
+	}
+
+	summary := adapter.SummarizeConfiguredAccess(context.Background(), session.New("s1", "a1", "Duncan"), "What access do you currently have to my calendar and email?")
+	for _, want := range []string{
+		"calendar: configured=false",
+		"email: configured=true, enabled=true",
+		"read=configured_auth_unverified",
+		"write=configured_auth_unverified",
+		"local mail endpoint detected",
+	} {
+		if !strings.Contains(summary, want) {
+			t.Fatalf("configured-access summary missing %q:\n%s", want, summary)
+		}
+	}
+}
+
 func TestBuildAgentContext_ToolCapabilityQueryGetsCapabilitySnapshot(t *testing.T) {
 	sess := session.New("s1", "a1", "TestBot")
 	sess.AddUserMessage("tell me about the tools you can use, pick one at random, and use it")

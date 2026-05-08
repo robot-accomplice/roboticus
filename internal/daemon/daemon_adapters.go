@@ -133,6 +133,7 @@ type capabilitySummaryAdapter struct {
 	tools      *agent.ToolRegistry
 	promptBase agent.PromptConfig
 	skillNames func() []string
+	access     pipeline.ConfiguredAccessSnapshot
 }
 
 func (a *capabilitySummaryAdapter) Summarize(ctx context.Context, sess *session.Session, query string) string {
@@ -151,6 +152,13 @@ func (a *capabilitySummaryAdapter) Summarize(ctx context.Context, sess *session.
 		cfg.Skills = a.skillNames()
 	}
 	return buildCapabilitySummary(ctx, a.store, cfg, nil, query)
+}
+
+func (a *capabilitySummaryAdapter) SummarizeConfiguredAccess(_ context.Context, _ *session.Session, query string) string {
+	if a == nil {
+		return ""
+	}
+	return a.access.SummaryFor(query)
 }
 
 // PruneTools extracts the latest user message as the ranking query and

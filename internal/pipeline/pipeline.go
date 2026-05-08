@@ -88,6 +88,12 @@ type CapabilitySummarizer interface {
 	Summarize(ctx context.Context, session *Session, query string) string
 }
 
+// ConfiguredAccessSummarizer provides runtime-owned integration access truth
+// for personal-data surfaces such as calendar and email.
+type ConfiguredAccessSummarizer interface {
+	SummarizeConfiguredAccess(ctx context.Context, session *Session, query string) string
+}
+
 // StreamFinalizer runs post-turn work after streaming completes.
 // Connectors MUST call this after assembling the full streamed content,
 // or streaming turns will silently lose memory ingestion, embedding
@@ -127,6 +133,7 @@ type Pipeline struct {
 	errBus           *core.ErrorBus
 	dashboard        DashboardNotifier
 	capabilities     CapabilitySummarizer
+	configuredAccess ConfiguredAccessSummarizer
 	workspace        string   // agent workspace root — propagated to sessions for tool sandbox
 	currentRoot      string   // current repository / process working directory for source-backed code turns
 	allowedPaths     []string // extra paths outside workspace that tools may access
@@ -153,6 +160,7 @@ type PipelineDeps struct {
 	ErrBus       *core.ErrorBus
 	Dashboard    DashboardNotifier
 	Capabilities CapabilitySummarizer
+	Access       ConfiguredAccessSummarizer
 
 	// Sandbox: workspace root and extra allowed paths propagated to every session.
 	Workspace     string
@@ -217,6 +225,7 @@ func New(deps PipelineDeps) *Pipeline {
 		errBus:           deps.ErrBus,
 		dashboard:        deps.Dashboard,
 		capabilities:     deps.Capabilities,
+		configuredAccess: deps.Access,
 		botCmds:          NewBotCommandHandler(deps.LLM, deps.Store),
 		workspace:        deps.Workspace,
 		currentRoot:      currentRoot,
