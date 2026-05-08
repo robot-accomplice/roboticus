@@ -52,6 +52,10 @@ type Outcome struct {
 
 	// streamConfig holds the pipeline config for post-stream finalization.
 	streamConfig *Config `json:"-"`
+
+	// streamDiagnostics carries the same turn diagnostics recorder used by the
+	// pre-stream pipeline path so post-stream finalization cannot fork RCA truth.
+	streamDiagnostics *TurnDiagnosticsRecorder `json:"-"`
 }
 
 // Input is the raw request to the pipeline.

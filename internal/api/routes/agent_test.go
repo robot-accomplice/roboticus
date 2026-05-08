@@ -426,11 +426,19 @@ func TestAgentMessageStream_EmitsTypedErrorWhenFinalizationRejectsEmptyContent(t
 	for _, needle := range []string{
 		`"type":"stream_start"`,
 		`"type":"error"`,
-		`stream finalization rejected empty assistant content`,
+		`Error: answer could not be verified safely. Nothing further was completed.`,
 		`"turn_id":"t-stream-empty"`,
 	} {
 		if !strings.Contains(stream, needle) {
 			t.Fatalf("stream missing %s in:\n%s", needle, stream)
+		}
+	}
+	for _, leaked := range []string{
+		"guard retries exhausted",
+		"stream finalization rejected empty assistant content",
+	} {
+		if strings.Contains(stream, leaked) {
+			t.Fatalf("stream leaked raw framework detail %q in:\n%s", leaked, stream)
 		}
 	}
 	if strings.Contains(stream, `"type":"stream_end"`) {

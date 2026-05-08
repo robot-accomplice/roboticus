@@ -1063,6 +1063,9 @@ func (p *Pipeline) stageInference(ctx context.Context, pc *pipelineContext) (*Ou
 	if outcome != nil && outcome.TurnID == "" {
 		outcome.TurnID = pc.turnID
 	}
+	if outcome != nil && outcome.Stream {
+		outcome.streamDiagnostics = pc.dr
+	}
 	pc.tr.EndSpan("ok")
 	return outcome, nil
 }

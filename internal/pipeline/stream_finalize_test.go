@@ -127,12 +127,13 @@ func TestFinalizeStream_RejectsEmptyAssistantContent(t *testing.T) {
 	sess := NewSession("empty-stream-sess", "agent-1", "TestBot")
 	sess.AddUserMessage("hello")
 	outcome := &Outcome{
-		SessionID:     sess.ID,
-		MessageID:     "msg-1",
-		Stream:        true,
-		TurnID:        "turn-stream-empty",
-		streamSession: sess,
-		streamConfig:  cfgPtr(PresetStreaming()),
+		SessionID:         sess.ID,
+		MessageID:         "msg-1",
+		Stream:            true,
+		TurnID:            "turn-stream-empty",
+		streamSession:     sess,
+		streamConfig:      cfgPtr(PresetStreaming()),
+		streamDiagnostics: NewTurnDiagnosticsRecorder(sess.ID, "turn-stream-empty", "streaming"),
 	}
 
 	if err := pipe.FinalizeStream(ctx, outcome, "   \n\t"); err == nil {
@@ -148,6 +149,31 @@ func TestFinalizeStream_RejectsEmptyAssistantContent(t *testing.T) {
 	}
 	if assistantRows != 0 {
 		t.Fatalf("assistant rows = %d, want 0", assistantRows)
+	}
+
+	var status, diagnosis string
+	if err := store.QueryRowContext(ctx,
+		`SELECT status, primary_diagnosis FROM turn_diagnostics WHERE turn_id = ?`,
+		outcome.TurnID,
+	).Scan(&status, &diagnosis); err != nil {
+		t.Fatalf("query turn diagnostics: %v", err)
+	}
+	if status != "degraded" {
+		t.Fatalf("diagnostics status = %q, want degraded", status)
+	}
+	if diagnosis != "empty_stream_finalization" {
+		t.Fatalf("primary diagnosis = %q, want empty_stream_finalization", diagnosis)
+	}
+
+	var failedEvents int
+	if err := store.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM turn_diagnostic_events WHERE turn_id = ? AND event_type = 'turn_failed' AND status = 'error'`,
+		outcome.TurnID,
+	).Scan(&failedEvents); err != nil {
+		t.Fatalf("query turn failed events: %v", err)
+	}
+	if failedEvents != 1 {
+		t.Fatalf("turn_failed events = %d, want 1", failedEvents)
 	}
 }
 
