@@ -155,7 +155,19 @@ func (s *Session) AddUserMessage(content string) {
 
 // AddUserMessageWithTopic appends a user message with its persisted topic tag.
 func (s *Session) AddUserMessageWithTopic(content, topicTag string) {
-	s.messages = append(s.messages, llm.Message{Role: "user", Content: content, TopicTag: topicTag})
+	s.AddUserMessageWithParts(content, nil, topicTag)
+}
+
+// AddUserMessageWithParts appends a user message with canonical multimodal
+// parts. The text projection stays in Content for compatibility; ContentParts
+// preserve the typed media contract for provider dispatch and future memory
+// intake.
+func (s *Session) AddUserMessageWithParts(content string, parts []llm.ContentPart, topicTag string) {
+	msg := llm.Message{Role: "user", Content: content, TopicTag: topicTag}
+	if len(parts) > 0 {
+		msg.ContentParts = append([]llm.ContentPart(nil), parts...)
+	}
+	s.messages = append(s.messages, msg)
 }
 
 // AddSystemMessage appends a system message.

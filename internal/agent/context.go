@@ -693,6 +693,7 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 			chunkMessages = append(chunkMessages, llm.Message{
 				Role:             m.Role,
 				Content:          content,
+				ContentParts:     m.ContentParts,
 				ReasoningContent: m.ReasoningContent,
 				ToolCalls:        m.ToolCalls,
 				ToolCallID:       m.ToolCallID,

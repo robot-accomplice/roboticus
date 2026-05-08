@@ -46,3 +46,65 @@ func TestIsMultimodal(t *testing.T) {
 		t.Error("nil should not be multimodal")
 	}
 }
+
+func TestValidateContentParts_RequiresTypedMediaEvidence(t *testing.T) {
+	err := ValidateContentParts([]ContentPart{{Type: ContentPartCameraFrame, Consent: ConsentGranted, Retention: RetentionEphemeral}})
+	if err == nil {
+		t.Fatal("expected camera frame without reference to fail validation")
+	}
+
+	parts := []ContentPart{{
+		Type:       ContentPartCameraFrame,
+		Name:       "front-camera-frame",
+		MediaType:  "image/jpeg",
+		StorageRef: "media://capture/frame-1",
+		Source:     "camera",
+		Provenance: "agent_captured",
+		Consent:    ConsentGranted,
+		Retention:  RetentionEphemeral,
+	}}
+	if err := ValidateContentParts(parts); err != nil {
+		t.Fatalf("ValidateContentParts: %v", err)
+	}
+}
+
+func TestContentPartsJSONRoundTripPreservesCanonicalMetadata(t *testing.T) {
+	parts := []ContentPart{
+		TextPart("review this"),
+		{
+			Type:       ContentPartFileRef,
+			Name:       "brief.pdf",
+			MediaType:  "application/pdf",
+			StorageRef: "media://upload/brief",
+			Source:     "upload",
+			Provenance: "user_supplied",
+			Consent:    ConsentGranted,
+			Retention:  RetentionPersisted,
+		},
+	}
+	raw, err := MarshalContentPartsJSON(parts)
+	if err != nil {
+		t.Fatalf("MarshalContentPartsJSON: %v", err)
+	}
+	got, err := UnmarshalContentPartsJSON(raw)
+	if err != nil {
+		t.Fatalf("UnmarshalContentPartsJSON: %v", err)
+	}
+	if len(got) != len(parts) {
+		t.Fatalf("parts = %d, want %d", len(got), len(parts))
+	}
+	if got[1].StorageRef != "media://upload/brief" || got[1].Retention != RetentionPersisted {
+		t.Fatalf("metadata not preserved: %#v", got[1])
+	}
+}
+
+func TestContentPartsTextProjectionDoesNotClaimInterpretation(t *testing.T) {
+	got := ContentPartsTextProjection([]ContentPart{
+		TextPart("see attached"),
+		{Type: ContentPartImageURL, URL: "https://example.com/a.png"},
+	})
+	want := "see attached\n[image url: https://example.com/a.png]"
+	if got != want {
+		t.Fatalf("projection = %q, want %q", got, want)
+	}
+}

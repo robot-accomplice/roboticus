@@ -32,6 +32,49 @@ func TestMarshalOpenAI(t *testing.T) {
 	}
 }
 
+func TestMarshalOpenAI_PreservesCanonicalMultimodalParts(t *testing.T) {
+	c := &Client{provider: &Provider{Format: FormatOpenAI}}
+	req := &Request{
+		Model: "gpt-4o",
+		Messages: []Message{{
+			Role:    "user",
+			Content: "review this image",
+			ContentParts: []ContentPart{
+				TextPart("review this image"),
+				ImageURLPart("https://example.com/image.png"),
+			},
+		}},
+	}
+	data, err := c.marshalRequest(req)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var raw struct {
+		Messages []struct {
+			Content []struct {
+				Type     string `json:"type"`
+				Text     string `json:"text,omitempty"`
+				ImageURL *struct {
+					URL    string `json:"url"`
+					Detail string `json:"detail"`
+				} `json:"image_url,omitempty"`
+			} `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(raw.Messages) != 1 || len(raw.Messages[0].Content) != 2 {
+		t.Fatalf("content parts not preserved: %#v", raw.Messages)
+	}
+	if raw.Messages[0].Content[0].Type != "text" || raw.Messages[0].Content[0].Text != "review this image" {
+		t.Fatalf("text part mismatch: %#v", raw.Messages[0].Content[0])
+	}
+	if raw.Messages[0].Content[1].ImageURL == nil || raw.Messages[0].Content[1].ImageURL.URL != "https://example.com/image.png" {
+		t.Fatalf("image part mismatch: %#v", raw.Messages[0].Content[1])
+	}
+}
+
 func TestMarshalOpenAI_NormalizesTopLevelToolSchemaComposition(t *testing.T) {
 	c := &Client{provider: &Provider{Format: FormatOpenAI}}
 	req := &Request{

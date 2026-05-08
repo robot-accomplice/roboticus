@@ -22,7 +22,7 @@ func AgentMessageStream(p pipeline.Runner, llmSvc *llm.Service, agentName string
 			writeError(w, http.StatusBadRequest, "invalid JSON body")
 			return
 		}
-		if req.Content == "" {
+		if req.Content == "" && len(req.ContentParts) == 0 {
 			writeError(w, http.StatusBadRequest, "content is required")
 			return
 		}
@@ -31,14 +31,15 @@ func AgentMessageStream(p pipeline.Runner, llmSvc *llm.Service, agentName string
 		}
 
 		input := pipeline.Input{
-			Content:    req.Content,
-			SessionID:  req.SessionID,
-			TurnID:     req.TurnID,
-			AgentID:    req.AgentID,
-			AgentName:  agentName,
-			Platform:   "api",
-			NoCache:    req.NoCache,
-			NoEscalate: req.NoEscalate,
+			Content:      req.Content,
+			ContentParts: req.ContentParts,
+			SessionID:    req.SessionID,
+			TurnID:       req.TurnID,
+			AgentID:      req.AgentID,
+			AgentName:    agentName,
+			Platform:     "api",
+			NoCache:      req.NoCache,
+			NoEscalate:   req.NoEscalate,
 		}
 
 		outcome, err := pipeline.RunPipeline(r.Context(), p, pipeline.PresetStreaming(), input)
@@ -54,7 +55,7 @@ func AgentMessageStream(p pipeline.Runner, llmSvc *llm.Service, agentName string
 		streamReq := outcome.StreamRequest
 		if streamReq == nil {
 			log.Warn().Msg("SSE streaming without StreamPreparer — context will be incomplete")
-			streamReq = &llm.Request{Messages: []llm.Message{{Role: "user", Content: req.Content}}}
+			streamReq = &llm.Request{Messages: []llm.Message{{Role: "user", Content: req.Content, ContentParts: req.ContentParts}}}
 		}
 		streamReq.Stream = true
 

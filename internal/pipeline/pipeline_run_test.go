@@ -68,6 +68,19 @@ func (e *inspectionRootCaptureExecutor) RunLoop(_ context.Context, session *Sess
 	return "captured inspection root", 1, nil
 }
 
+type contentPartsCaptureExecutor struct {
+	parts []llm.ContentPart
+}
+
+func (e *contentPartsCaptureExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
+	messages := session.Messages()
+	if len(messages) > 0 {
+		e.parts = append([]llm.ContentPart(nil), messages[len(messages)-1].ContentParts...)
+	}
+	session.AddAssistantMessage("captured multimodal parts", nil)
+	return "captured multimodal parts", 1, nil
+}
+
 type destinationRootCaptureExecutor struct {
 	rootsByCall []string
 }
@@ -426,6 +439,70 @@ func TestPipeline_Run_UsesCallerSuppliedTurnID(t *testing.T) {
 	var stored string
 	if err := store.QueryRowContext(context.Background(), `SELECT id FROM turns WHERE id = ?`, turnID).Scan(&stored); err != nil {
 		t.Fatalf("query caller-supplied turn: %v", err)
+	}
+}
+
+func TestPipeline_Run_PersistsAndRestoresCanonicalContentParts(t *testing.T) {
+	store := testutil.TempStore(t)
+	exec := &contentPartsCaptureExecutor{}
+	pipe := New(PipelineDeps{
+		Store:    store,
+		Executor: exec,
+		Guards:   DefaultGuardChain(),
+	})
+
+	parts := []llm.ContentPart{
+		llm.TextPart("review this"),
+		{
+			Type:       llm.ContentPartImageURL,
+			URL:        "https://example.com/diagram.png",
+			Detail:     "auto",
+			Source:     "api",
+			Provenance: "user_supplied",
+			Consent:    llm.ConsentGranted,
+			Retention:  llm.RetentionEphemeral,
+		},
+	}
+	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
+		ContentParts: parts,
+		AgentID:      "test-agent",
+		Platform:     "api",
+	})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if len(exec.parts) != 2 {
+		t.Fatalf("executor saw %d parts, want 2", len(exec.parts))
+	}
+
+	var storedContent, storedParts string
+	if err := store.QueryRowContext(context.Background(),
+		`SELECT content, COALESCE(content_parts_json, '') FROM session_messages WHERE session_id = ? AND role = 'user'`,
+		outcome.SessionID,
+	).Scan(&storedContent, &storedParts); err != nil {
+		t.Fatalf("query stored message: %v", err)
+	}
+	if !strings.Contains(storedContent, "[image url: https://example.com/diagram.png]") {
+		t.Fatalf("stored content projection = %q", storedContent)
+	}
+	if storedParts == "" {
+		t.Fatal("content_parts_json was not persisted")
+	}
+
+	restored, err := pipe.loadSession(context.Background(), Input{
+		SessionID: outcome.SessionID,
+		AgentID:   "test-agent",
+		AgentName: "Test",
+	})
+	if err != nil {
+		t.Fatalf("loadSession: %v", err)
+	}
+	msgs := restored.Messages()
+	if len(msgs) == 0 || len(msgs[0].ContentParts) != 2 {
+		t.Fatalf("restored messages missing content parts: %#v", msgs)
+	}
+	if msgs[0].ContentParts[1].URL != "https://example.com/diagram.png" {
+		t.Fatalf("restored image URL = %q", msgs[0].ContentParts[1].URL)
 	}
 }
 

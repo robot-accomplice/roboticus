@@ -978,9 +978,9 @@ func (p *Pipeline) loadSession(ctx context.Context, input Input) (*Session, erro
 	}
 
 	rows, err := p.store.QueryContext(ctx,
-		`SELECT role, content, COALESCE(topic_tag, '')
+		`SELECT role, content, COALESCE(content_parts_json, ''), COALESCE(topic_tag, '')
 		   FROM (
-		     SELECT rowid, role, content, created_at, topic_tag
+		     SELECT rowid, role, content, content_parts_json, created_at, topic_tag
 		       FROM session_messages
 		      WHERE session_id = ?
 		      ORDER BY datetime(created_at) DESC, rowid DESC
@@ -996,13 +996,17 @@ func (p *Pipeline) loadSession(ctx context.Context, input Input) (*Session, erro
 	defer func() { _ = rows.Close() }()
 
 	for rows.Next() {
-		var role, content, topicTag string
-		if err := rows.Scan(&role, &content, &topicTag); err != nil {
+		var role, content, contentPartsJSON, topicTag string
+		if err := rows.Scan(&role, &content, &contentPartsJSON, &topicTag); err != nil {
 			continue
 		}
 		switch role {
 		case "user":
-			sess.AddUserMessageWithTopic(content, topicTag)
+			parts, err := llm.UnmarshalContentPartsJSON(contentPartsJSON)
+			if err != nil {
+				log.Warn().Err(err).Str("session_id", input.SessionID).Msg("failed to restore multimodal content parts; using text projection")
+			}
+			sess.AddUserMessageWithParts(content, parts, topicTag)
 		case "assistant":
 			sess.AddAssistantMessageWithTopic(content, nil, topicTag)
 		case "system":

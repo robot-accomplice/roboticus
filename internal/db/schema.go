@@ -1022,6 +1022,7 @@ func (s *Store) ensureOptionalColumns() error {
 	// Nullable columns (no NOT NULL constraint).
 	nullableColumns := []optionalNullableColumn{
 		{Table: "session_messages", Column: "topic_tag", ColType: "TEXT"},
+		{Table: "session_messages", Column: "content_parts_json", ColType: "TEXT"},
 		{Table: "episodic_memory", Column: "owner_id", ColType: "TEXT"},
 		{Table: "episodic_memory", Column: "content_json", ColType: "TEXT"},
 		{Table: "skills", Column: "last_used_at", ColType: "TEXT"},
