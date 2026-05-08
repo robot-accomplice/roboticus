@@ -1,0 +1,89 @@
+package agencyexec
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"roboticus/internal/agency"
+	"roboticus/internal/pipeline"
+)
+
+type fakePipelineRunner struct {
+	cfg   pipeline.Config
+	input pipeline.Input
+}
+
+func (r *fakePipelineRunner) Run(ctx context.Context, cfg pipeline.Config, input pipeline.Input) (*pipeline.Outcome, error) {
+	r.cfg = cfg
+	r.input = input
+	return &pipeline.Outcome{Content: "done"}, nil
+}
+
+func TestPipelineExecutor_UsesCanonicalAgencyPipelinePreset(t *testing.T) {
+	runner := &fakePipelineRunner{}
+	executor := PipelineExecutor{
+		Runner:    runner,
+		AgentID:   "agent-1",
+		AgentName: "Duncan",
+	}
+
+	outcome, err := executor.Execute(context.Background(), agency.CandidateAction{
+		ID:           "candidate-1",
+		Summary:      "Inspect missed scheduler jobs",
+		Scope:        "scheduler",
+		ActionClass:  "diagnose",
+		EvidenceRefs: []string{"cron_run:missed"},
+	}, agency.Decision{
+		CandidateID:  "candidate-1",
+		Disposition:  agency.DispositionExecuteAllowed,
+		Reason:       "read-only action is allowed",
+		EvidenceRefs: []string{"cron_run:missed"},
+	})
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if outcome.Content != "done" {
+		t.Fatalf("outcome = %#v", outcome)
+	}
+	if runner.cfg.ChannelLabel != "agency" {
+		t.Fatalf("channel label = %q, want agency", runner.cfg.ChannelLabel)
+	}
+	if runner.cfg.AuthorityMode != pipeline.AuthoritySelfGen {
+		t.Fatalf("authority mode = %v, want AuthoritySelfGen", runner.cfg.AuthorityMode)
+	}
+	if runner.cfg.SessionResolution != pipeline.SessionDedicated {
+		t.Fatalf("session resolution = %v, want SessionDedicated", runner.cfg.SessionResolution)
+	}
+	if runner.input.Platform != "agency" || runner.input.SenderID != "agency" || runner.input.ChatID != "agency" {
+		t.Fatalf("agency execution input identity not isolated: %#v", runner.input)
+	}
+	if !runner.input.NoCache {
+		t.Fatal("agency execution should bypass semantic cache")
+	}
+	for _, want := range []string{
+		"Autonomous agency action approved by runtime policy.",
+		"Candidate: Inspect missed scheduler jobs",
+		"Evidence refs:",
+		"cron_run:missed",
+	} {
+		if !strings.Contains(runner.input.Content, want) {
+			t.Fatalf("agency execution prompt missing %q: %q", want, runner.input.Content)
+		}
+	}
+}
+
+func TestPipelineExecutor_RejectsNonExecutableDisposition(t *testing.T) {
+	runner := &fakePipelineRunner{}
+	_, err := (PipelineExecutor{Runner: runner}).Execute(context.Background(), agency.CandidateAction{
+		Summary:     "Send a status email",
+		Scope:       "tasks",
+		ActionClass: "send",
+	}, agency.Decision{Disposition: agency.DispositionRequiresConfirmation})
+	if err == nil {
+		t.Fatal("expected non-executable disposition to fail")
+	}
+	if runner.input.Content != "" {
+		t.Fatalf("pipeline was invoked for non-executable disposition: %#v", runner.input)
+	}
+}

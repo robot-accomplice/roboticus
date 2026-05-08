@@ -203,6 +203,10 @@ func NewBenchmarkRuntime(ctx context.Context, cfg *core.Config, store *db.Store)
 			tools:      tools,
 			promptBase: basePromptCfg,
 			skillNames: skillInv.Names,
+			access:     pipeline.ConfiguredAccessFromConfig(cfg),
+		},
+		Access: &capabilitySummaryAdapter{
+			access: pipeline.ConfiguredAccessFromConfig(cfg),
 		},
 		BGWorker:      bgWorker,
 		Embeddings:    embedClient,

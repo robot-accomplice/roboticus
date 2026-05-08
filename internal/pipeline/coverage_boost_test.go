@@ -520,6 +520,14 @@ func (s stubCapabilitySummarizer) Summarize(_ context.Context, _ *Session, _ str
 	return s.summary
 }
 
+type stubConfiguredAccessSummarizer struct {
+	summary string
+}
+
+func (s stubConfiguredAccessSummarizer) SummarizeConfiguredAccess(_ context.Context, _ *Session, _ string) string {
+	return s.summary
+}
+
 func TestTryShortcut_Introspection(t *testing.T) {
 	pipe := &Pipeline{capabilities: stubCapabilitySummarizer{summary: "Enabled subagents: researcher\nLive tool surface: introspection, get_subagent_status"}}
 	sess := NewSession("s1", "a1", "Bot")
@@ -529,6 +537,22 @@ func TestTryShortcut_Introspection(t *testing.T) {
 		t.Fatal("introspection shortcut should match")
 	}
 	if !strings.Contains(result.Content, "Enabled subagents: researcher") {
+		t.Fatalf("unexpected shortcut content: %q", result.Content)
+	}
+}
+
+func TestTryShortcut_ConfiguredAccess(t *testing.T) {
+	pipe := &Pipeline{
+		capabilities:     stubCapabilitySummarizer{summary: "generic capability summary"},
+		configuredAccess: stubConfiguredAccessSummarizer{summary: "Configured access snapshot\n- email: configured=false"},
+	}
+	sess := NewSession("s1", "a1", "Bot")
+
+	result := pipe.tryShortcut(context.Background(), sess, "What access do you currently have to my calendar and email?", false, "test")
+	if result == nil {
+		t.Fatal("configured-access shortcut should match")
+	}
+	if !strings.Contains(result.Content, "email: configured=false") {
 		t.Fatalf("unexpected shortcut content: %q", result.Content)
 	}
 }

@@ -88,6 +88,12 @@ type CapabilitySummarizer interface {
 	Summarize(ctx context.Context, session *Session, query string) string
 }
 
+// ConfiguredAccessSummarizer provides runtime-owned integration access truth
+// for personal-data surfaces such as calendar and email.
+type ConfiguredAccessSummarizer interface {
+	SummarizeConfiguredAccess(ctx context.Context, session *Session, query string) string
+}
+
 // StreamFinalizer runs post-turn work after streaming completes.
 // Connectors MUST call this after assembling the full streamed content,
 // or streaming turns will silently lose memory ingestion, embedding
@@ -127,6 +133,7 @@ type Pipeline struct {
 	errBus           *core.ErrorBus
 	dashboard        DashboardNotifier
 	capabilities     CapabilitySummarizer
+	configuredAccess ConfiguredAccessSummarizer
 	workspace        string   // agent workspace root — propagated to sessions for tool sandbox
 	currentRoot      string   // current repository / process working directory for source-backed code turns
 	allowedPaths     []string // extra paths outside workspace that tools may access
@@ -153,6 +160,7 @@ type PipelineDeps struct {
 	ErrBus       *core.ErrorBus
 	Dashboard    DashboardNotifier
 	Capabilities CapabilitySummarizer
+	Access       ConfiguredAccessSummarizer
 
 	// Sandbox: workspace root and extra allowed paths propagated to every session.
 	Workspace     string
@@ -217,6 +225,7 @@ func New(deps PipelineDeps) *Pipeline {
 		errBus:           deps.ErrBus,
 		dashboard:        deps.Dashboard,
 		capabilities:     deps.Capabilities,
+		configuredAccess: deps.Access,
 		botCmds:          NewBotCommandHandler(deps.LLM, deps.Store),
 		workspace:        deps.Workspace,
 		currentRoot:      currentRoot,
@@ -329,10 +338,19 @@ func (p *Pipeline) runStageWatchdog(ctx context.Context, tr *TraceRecorder, dr *
 				if dr != nil {
 					live = dr.LivenessSnapshot(cs.Name, cs.Duration)
 				}
+				provider, _ := live.Details["provider"].(string)
+				model, _ := live.Details["model"].(string)
+				llmRoute := model
+				if provider != "" && model != "" {
+					llmRoute = provider + "/" + model
+				}
 				log.Warn().
 					Str("stage", cs.Name).
 					Str("scope", live.Scope).
 					Str("phase", live.Phase).
+					Str("llm", llmRoute).
+					Str("provider", provider).
+					Str("model", model).
 					Dur("running_for", cs.Duration).
 					Msg(live.Message)
 				if dr != nil {
@@ -482,7 +500,7 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (*Outcome, 
 	p.stagePostInference(ctx, pc, outcome)
 	p.annotateModelShiftNotice(ctx, outcome, pc.session.ID, pc.turnID)
 
-	log.Info().Str("session", pc.session.ID).Str("model", outcome.Model).Int("tokens_out", outcome.TokensOut).Int64("duration_ms", time.Since(pc.start).Milliseconds()).Msg("pipeline completed")
+	log.Info().Str("session", pc.session.ID).Str("llm", outcome.Model).Str("model", outcome.Model).Int("tokens_out", outcome.TokensOut).Int64("duration_ms", time.Since(pc.start).Milliseconds()).Msg("pipeline completed")
 	if outcome.ModelShiftFrom != "" {
 		p.dashNotify("model_shift", map[string]any{
 			"session_id": pc.session.ID,

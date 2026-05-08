@@ -7947,9 +7947,11 @@
             'daemon_url': 'URL of the Signal REST API daemon.',
             'imap_host': 'IMAP server hostname for incoming email.',
             'imap_port': 'IMAP server port (993 for TLS, 143 for STARTTLS).',
+            'pop3_host': 'POP3 server hostname for incoming email.',
+            'pop3_port': 'POP3 server port (995 for TLS, 110 for STARTTLS/plain depending on provider).',
             'smtp_host': 'SMTP server hostname for outgoing email.',
             'smtp_port': 'SMTP server port (587 for STARTTLS, 465 for TLS).',
-            'username': 'Email account username for IMAP/SMTP authentication.',
+            'username': 'Email account username for IMAP/POP3/SMTP authentication.',
             'password_env': 'Env var holding the email account password.',
             'from_address': 'From address for outbound email messages.',
             'allowed_senders': 'Email addresses permitted to send messages to the bot.',
@@ -10947,7 +10949,7 @@
       if (!channelName) return;
       var draft = App._getSettingsDraft();
       if (!draft.channels) draft.channels = {};
-      var defaults = { telegram: { enabled: true, token_env: 'TELEGRAM_BOT_TOKEN' }, discord: { enabled: true, token_env: 'DISCORD_BOT_TOKEN' }, whatsapp: { enabled: true, token_env: 'WHATSAPP_TOKEN' }, signal: { enabled: true, phone_number: '', daemon_url: 'http://localhost:8080' }, email: { enabled: true, imap_host: '', smtp_host: '' } };
+      var defaults = { telegram: { enabled: true, token_env: 'TELEGRAM_BOT_TOKEN' }, discord: { enabled: true, token_env: 'DISCORD_BOT_TOKEN' }, whatsapp: { enabled: true, token_env: 'WHATSAPP_TOKEN' }, signal: { enabled: true, phone_number: '', daemon_url: 'http://localhost:8080' }, email: { enabled: true, imap_host: '', pop3_host: '', smtp_host: '' } };
       draft.channels[channelName] = defaults[channelName] || { enabled: true };
       App._settingsDirty = true; App._settingsRawText = null;
       App.navigate('settings');

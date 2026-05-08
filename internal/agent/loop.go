@@ -695,6 +695,7 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	log.Info().
 		Int("turn", turn).
 		Str("session", session.ID).
+		Str("llm", req.Model).
 		Int("tools_in_request", len(req.Tools)).
 		Int("messages", len(req.Messages)).
 		Str("model", req.Model).
@@ -715,9 +716,12 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	if len(respSnippet) > 200 {
 		respSnippet = respSnippet[:200] + "…"
 	}
+	route := routeForInferenceOutcome(req.Model, resp.Provider, resp.Model)
 	log.Info().
 		Int("turn", turn).
 		Str("session", session.ID).
+		Str("llm", route).
+		Str("provider", resp.Provider).
 		Int("tool_calls", len(resp.ToolCalls)).
 		Int("content_len", len(resp.Content)).
 		Str("finish_reason", resp.FinishReason).
@@ -728,7 +732,6 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	placeholderOnly := isPlaceholderAssistantContent(resp.Content)
 	promissoryOnly := isPromissoryAssistantContent(resp.Content)
 	nonTerminalFiller := placeholderOnly || (promissoryOnly && isDirectExecutionTurn(session))
-	route := routeForInferenceOutcome(req.Model, resp.Provider, resp.Model)
 	toolResultsSeen := toolResultCount(session)
 	if l.detectSameRouteNoProgress(route, resp, nonTerminalFiller, toolResultsSeen) {
 		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
@@ -864,6 +867,7 @@ func (l *Loop) reflect(ctx context.Context, session *Session) (Action, error) {
 	log.Debug().
 		Int("turn", turn).
 		Str("session", session.ID).
+		Str("llm", req.Model).
 		Int("messages", len(req.Messages)).
 		Int("totof_observations", len(totof.AuthoritativeObservedResult)).
 		Int("totof_open_issues", len(totof.OpenIssues)).
@@ -881,9 +885,12 @@ func (l *Loop) reflect(ctx context.Context, session *Session) (Action, error) {
 	if len(respSnippet) > 200 {
 		respSnippet = respSnippet[:200] + "…"
 	}
+	route := routeForInferenceOutcome(req.Model, resp.Provider, resp.Model)
 	log.Info().
 		Int("turn", turn).
 		Str("session", session.ID).
+		Str("llm", route).
+		Str("provider", resp.Provider).
 		Int("tool_calls", len(resp.ToolCalls)).
 		Int("content_len", len(resp.Content)).
 		Str("finish_reason", resp.FinishReason).

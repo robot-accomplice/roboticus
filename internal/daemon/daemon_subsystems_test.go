@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"roboticus/internal/agency"
 	"roboticus/internal/channel"
 	"roboticus/internal/core"
 	"roboticus/internal/schedule"
@@ -67,6 +68,35 @@ func TestNewConsolidationHeartbeat_ConfiguresMemoryTaskAndIntervals(t *testing.T
 	}
 	if tctx.Timestamp.IsZero() {
 		t.Fatal("tick context timestamp should be set")
+	}
+}
+
+func TestAgencyEvaluationEnabled_RequiresConfigAndService(t *testing.T) {
+	cfg := core.DefaultConfig()
+	cfg.Agency.Enabled = true
+
+	if (&Daemon{cfg: &cfg}).agencyEvaluationEnabled() {
+		t.Fatal("agency evaluation should require constructed agency service")
+	}
+	if !(&Daemon{cfg: &cfg, agencySvc: agency.NewService(cfg.Agency, nil)}).agencyEvaluationEnabled() {
+		t.Fatal("agency evaluation should be enabled when config and service are present")
+	}
+	cfg.Agency.Enabled = false
+	if (&Daemon{cfg: &cfg, agencySvc: agency.NewService(cfg.Agency, nil)}).agencyEvaluationEnabled() {
+		t.Fatal("disabled agency config should not start evaluation")
+	}
+}
+
+func TestAgencyCadenceInterval_UsesConfiguredMinutes(t *testing.T) {
+	cfg := core.DefaultConfig()
+	cfg.Agency.CadenceMinutes = 15
+	if got := (&Daemon{cfg: &cfg}).agencyCadenceInterval(); got != 15*time.Minute {
+		t.Fatalf("interval = %v, want 15m", got)
+	}
+
+	cfg.Agency.CadenceMinutes = 0
+	if got := (&Daemon{cfg: &cfg}).agencyCadenceInterval(); got != time.Hour {
+		t.Fatalf("fallback interval = %v, want 1h", got)
 	}
 }
 

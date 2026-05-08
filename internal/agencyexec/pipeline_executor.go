@@ -1,0 +1,64 @@
+package agencyexec
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"roboticus/internal/agency"
+	"roboticus/internal/pipeline"
+)
+
+// PipelineExecutor is the canonical execution adapter for approved autonomous
+// work. It turns a policy-approved candidate into an ordinary pipeline turn
+// instead of letting scheduler, dashboard, or connector code execute business
+// logic directly.
+type PipelineExecutor struct {
+	Runner    pipeline.Runner
+	AgentID   string
+	AgentName string
+}
+
+func (e PipelineExecutor) Execute(ctx context.Context, candidate agency.CandidateAction, decision agency.Decision) (*pipeline.Outcome, error) {
+	if e.Runner == nil {
+		return nil, errors.New("agency pipeline executor requires a runner")
+	}
+	if decision.Disposition != agency.DispositionExecuteAllowed {
+		return nil, fmt.Errorf("agency candidate disposition %q is not executable", decision.Disposition)
+	}
+	content := agencyPipelinePrompt(candidate, decision)
+	cfg := pipeline.PresetCron()
+	cfg.ChannelLabel = "agency"
+	return pipeline.RunPipeline(ctx, e.Runner, cfg, pipeline.Input{
+		Content:   content,
+		AgentID:   e.AgentID,
+		AgentName: e.AgentName,
+		Platform:  "agency",
+		SenderID:  "agency",
+		ChatID:    "agency",
+		NoCache:   true,
+	})
+}
+
+func agencyPipelinePrompt(candidate agency.CandidateAction, decision agency.Decision) string {
+	var b strings.Builder
+	b.WriteString("Autonomous agency action approved by runtime policy.\n")
+	b.WriteString("Execute only the bounded task below through the normal pipeline, tool, guard, verifier, telemetry, and finalization paths.\n")
+	b.WriteString("If execution is blocked, report the concrete blocker instead of inventing completion.\n\n")
+	fmt.Fprintf(&b, "Candidate: %s\n", strings.TrimSpace(candidate.Summary))
+	fmt.Fprintf(&b, "Scope: %s\n", strings.TrimSpace(candidate.Scope))
+	fmt.Fprintf(&b, "Action class: %s\n", strings.TrimSpace(candidate.ActionClass))
+	fmt.Fprintf(&b, "Policy disposition: %s\n", decision.Disposition)
+	fmt.Fprintf(&b, "Policy reason: %s\n", strings.TrimSpace(decision.Reason))
+	if len(candidate.EvidenceRefs) > 0 {
+		b.WriteString("Evidence refs:\n")
+		for _, ref := range candidate.EvidenceRefs {
+			ref = strings.TrimSpace(ref)
+			if ref != "" {
+				fmt.Fprintf(&b, "- %s\n", ref)
+			}
+		}
+	}
+	return b.String()
+}

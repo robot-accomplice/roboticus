@@ -98,6 +98,29 @@ func TestIntrospectionShortcut_DoesNotMatchWithoutSummary(t *testing.T) {
 	}
 }
 
+func TestConfiguredAccessShortcut_MatchesWhenAccessSummaryPresent(t *testing.T) {
+	handler := &ConfiguredAccessShortcut{}
+	ctx := &ShortcutContext{ConfiguredAccessSummary: "configured access snapshot"}
+
+	for _, input := range []string{
+		"what access do you currently have to my calendar and email?",
+		"can you read my email?",
+		"are IMAP and SMTP connected?",
+	} {
+		m := handler.TryMatch(input, ctx)
+		if m == nil {
+			t.Errorf("expected configured-access match for %q", input)
+		}
+	}
+}
+
+func TestConfiguredAccessShortcut_DoesNotMatchWithoutSummary(t *testing.T) {
+	handler := &ConfiguredAccessShortcut{}
+	if m := handler.TryMatch("what access do you currently have to my calendar and email?", &ShortcutContext{}); m != nil {
+		t.Fatal("should not match without runtime-owned configured-access summary")
+	}
+}
+
 func TestCronMutationContractShortcut_MatchesMissingTask(t *testing.T) {
 	handler := &CronMutationContractShortcut{}
 	match := handler.TryMatch("schedule a cron job that runs every 5 minutes and tell me exactly what was scheduled", &ShortcutContext{})
@@ -158,6 +181,24 @@ func TestDispatchShortcut_IntrospectionWinsForCapabilityQueries(t *testing.T) {
 	}
 	if result.Content != "Enabled subagents: researcher" {
 		t.Fatalf("unexpected introspection response: %q", result.Content)
+	}
+}
+
+func TestDispatchShortcut_ConfiguredAccessWinsForCalendarEmailAccess(t *testing.T) {
+	handlers := DefaultShortcutHandlers()
+	result := DispatchShortcut(handlers, "what access do you currently have to my calendar and email?", &ShortcutContext{
+		AgentName:               "Bot",
+		CapabilitySummary:       "generic capability summary",
+		ConfiguredAccessSummary: "configured access summary",
+	})
+	if result == nil {
+		t.Fatal("expected a match")
+	}
+	if result.Handler != "configured_access" {
+		t.Fatalf("expected configured_access handler, got %s", result.Handler)
+	}
+	if result.Content != "configured access summary" {
+		t.Fatalf("unexpected configured-access response: %q", result.Content)
 	}
 }
 

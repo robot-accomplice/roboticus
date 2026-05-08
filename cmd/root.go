@@ -135,6 +135,7 @@ func configureRootCommandGroups() {
 		"models":     cliGroupIntelligence,
 		"circuit":    cliGroupIntelligence,
 		"agents":     cliGroupIntelligence,
+		"agency":     cliGroupIntelligence,
 		"sessions":   cliGroupIntelligence,
 		"memory":     cliGroupIntelligence,
 		"skills":     cliGroupIntelligence,

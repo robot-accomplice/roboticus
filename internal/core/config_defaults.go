@@ -147,6 +147,16 @@ func DefaultConfig() Config {
 		Approvals: ApprovalsConfig{
 			TimeoutSeconds: 300,
 		},
+		Agency: AgencyConfig{
+			Enabled:              false,
+			AgencyLevel:          AgencyLevelDisabled,
+			AutonomyLevel:        AutonomyLevelAlwaysAsk,
+			CadenceMinutes:       360,
+			MaxConcurrentTasks:   1,
+			AllowedScopes:        []string{"scheduler", "tasks", "memory"},
+			AllowedActionClasses: []string{"observe", "summarize", "diagnose"},
+			NotificationPolicy:   AgencyNotificationSummaryOnly,
+		},
 		CircuitBreaker: CircuitBreakerConfig{
 			Threshold:          3,
 			WindowSeconds:      60,

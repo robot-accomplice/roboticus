@@ -1030,9 +1030,14 @@ func (p *Pipeline) stageInference(ctx context.Context, pc *pipelineContext) (*Ou
 			"The system could not complete this turn cleanly.",
 			map[string]any{"error": err.Error()},
 		)
+		preSummary := pc.dr.SummarySnapshot()
+		for _, rec := range TerminalFailureRecommendations(err, preSummary) {
+			pc.dr.AddRecommendation(rec)
+		}
+		summary, events := pc.dr.Finish("degraded")
 		p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
 		p.storeTurnDiagnostics(ctx, pc.dr)
-		return nil, err
+		return nil, NewTerminalFailure(err, summary, events)
 	}
 	if outcome != nil && outcome.TurnID == "" {
 		outcome.TurnID = pc.turnID

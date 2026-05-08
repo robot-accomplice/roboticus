@@ -37,7 +37,7 @@ func TestGetConfigSchema(t *testing.T) {
 	for _, f := range result.Fields {
 		sections[f.Section] = true
 	}
-	expectedSections := []string{"agent", "server", "models", "memory", "cache", "security", "wallet", "session"}
+	expectedSections := []string{"agent", "agency", "server", "models", "memory", "cache", "security", "wallet", "session"}
 	for _, s := range expectedSections {
 		if !sections[s] {
 			t.Errorf("expected section %q in schema fields", s)
@@ -78,6 +78,26 @@ func TestGetConfigSchema(t *testing.T) {
 	}
 	if len(logLevel.Enum) == 0 {
 		t.Error("expected agent.log_level to have enum values")
+	}
+
+	var autonomyLevel *SchemaField
+	for i, f := range result.Fields {
+		if f.Name == "agency.autonomy_level" {
+			autonomyLevel = &result.Fields[i]
+			break
+		}
+	}
+	if autonomyLevel == nil {
+		t.Fatal("expected agency.autonomy_level field in schema")
+	}
+	if autonomyLevel.Default != core.AutonomyLevelAlwaysAsk {
+		t.Errorf("agency.autonomy_level default = %v, want %q", autonomyLevel.Default, core.AutonomyLevelAlwaysAsk)
+	}
+	if len(autonomyLevel.Enum) == 0 {
+		t.Fatal("expected agency.autonomy_level to expose enum values")
+	}
+	if autonomyLevel.Description == "" {
+		t.Fatal("expected agency.autonomy_level to have a description")
 	}
 
 	// Verify immutable fields.

@@ -552,19 +552,19 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 			if trackBreaker {
 				if errors.Is(err, core.ErrCreditExhausted) {
 					cb.RecordCreditError()
-					log.Error().Str("provider", pm.provider).Msg("provider credit exhausted — circuit breaker tripped permanently")
+					log.Error().Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("provider credit exhausted — circuit breaker tripped permanently")
 				} else if errors.Is(err, core.ErrUnauthorized) {
 					cb.RecordFailure()
-					log.Warn().Str("provider", pm.provider).Msg("provider unauthorized — breaker recording failure (will auto-recover after cooldown)")
+					log.Warn().Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("provider unauthorized — breaker recording failure (will auto-recover after cooldown)")
 				} else {
 					cb.RecordFailure()
 				}
 			}
 			lastErr = err
 			if req.NoEscalate {
-				log.Warn().Err(err).Str("provider", pm.provider).Str("model", pm.model).Msg("measured provider failed")
+				log.Warn().Err(err).Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("measured provider failed")
 			} else {
-				log.Warn().Err(err).Str("provider", pm.provider).Str("model", pm.model).Msg("provider failed, trying next")
+				log.Warn().Err(err).Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("provider failed, trying next")
 			}
 			if obs != nil {
 				reasonCode, pressure := classifyInferenceError(err)
@@ -870,13 +870,13 @@ func (s *Service) Stream(ctx context.Context, req *Request) (<-chan StreamChunk,
 		if preChunkErr != nil {
 			lastErr = preChunkErr
 			recordProviderAttemptFailure(cb, preChunkErr)
-			log.Warn().Err(preChunkErr).Str("provider", pm.provider).Str("model", pm.model).Msg("stream provider failed before content, trying next")
+			log.Warn().Err(preChunkErr).Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("stream provider failed before content, trying next")
 			continue
 		}
 		if !ok {
 			lastErr = core.NewError(core.ErrLLM, fmt.Sprintf("provider %s stream closed without content", pm.provider))
 			recordProviderAttemptFailure(cb, lastErr)
-			log.Warn().Err(lastErr).Str("provider", pm.provider).Str("model", pm.model).Msg("stream provider closed before content, trying next")
+			log.Warn().Err(lastErr).Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("stream provider closed before content, trying next")
 			continue
 		}
 

@@ -59,6 +59,10 @@ func UpdateConfig(cfg *core.Config, store *db.Store) http.HandlerFunc {
 			ConfirmUnsafe: unsafeConfigConfirmed(r),
 		})
 		if err != nil {
+			if authorityErr, ok := core.IsAuthorityConfigChangeError(err); ok {
+				writeJSON(w, http.StatusForbidden, authorityConfigRejectedPayload(authorityErr.Warnings))
+				return
+			}
 			if unsafeErr, ok := core.IsUnsafeConfigChangeError(err); ok {
 				writeJSON(w, http.StatusConflict, unsafeConfigConfirmationPayload(unsafeErr.Warnings))
 				return
@@ -96,6 +100,15 @@ func unsafeConfigConfirmationPayload(warnings []string) map[string]any {
 		"confirmation_required": true,
 		"warnings":              warnings,
 		"detail":                "Unsafe configuration change requires explicit confirmation",
+	}
+}
+
+func authorityConfigRejectedPayload(warnings []string) map[string]any {
+	return map[string]any{
+		"status":   "authority_change_rejected",
+		"rejected": true,
+		"warnings": warnings,
+		"detail":   "Authority-bearing agency/autonomy configuration cannot be changed through this API surface",
 	}
 }
 

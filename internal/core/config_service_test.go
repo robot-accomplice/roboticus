@@ -74,6 +74,49 @@ func TestApplyConfigPatch_LegacyFailOpenPathRequiresConfirmationAndMapsToFilesys
 	}
 }
 
+func TestApplyConfigPatch_AgencyAuthorityMutationRequiresAuthoritySurface(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	writeDefaultConfigForServiceTest(t)
+
+	patch := map[string]any{
+		"agency": map[string]any{
+			"enabled":                true,
+			"agency_level":           AgencyLevelAggressive,
+			"autonomy_level":         AutonomyLevelNeverAsk,
+			"cadence_minutes":        5,
+			"max_concurrent_tasks":   4,
+			"allowed_scopes":         []string{"scheduler", "tasks", "memory", "email"},
+			"allowed_action_classes": []string{"observe", "summarize", "diagnose", "queue_scheduler_job"},
+			"notification_policy":    AgencyNotificationSilentAudit,
+		},
+	}
+
+	_, err := ApplyConfigPatchWithOptions(context.Background(), nil, patch, ConfigPatchOptions{ConfirmUnsafe: true})
+	var authorityErr *AuthorityConfigChangeError
+	if !errors.As(err, &authorityErr) {
+		t.Fatalf("err = %v, want AuthorityConfigChangeError", err)
+	}
+	if len(authorityErr.Warnings) < 3 {
+		t.Fatalf("warnings = %#v, want multiple authority warnings", authorityErr.Warnings)
+	}
+
+	path, err := ApplyConfigPatchWithOptions(context.Background(), nil, patch, ConfigPatchOptions{
+		ConfirmUnsafe:          true,
+		AllowAuthorityMutation: true,
+	})
+	if err != nil {
+		t.Fatalf("confirmed authority patch: %v", err)
+	}
+	loaded, err := LoadConfigFromFile(path)
+	if err != nil {
+		t.Fatalf("load confirmed config: %v", err)
+	}
+	if !loaded.Agency.Enabled || loaded.Agency.AutonomyLevel != AutonomyLevelNeverAsk {
+		t.Fatalf("authority patch not applied: %#v", loaded.Agency)
+	}
+}
+
 func TestApplyConfigSectionRejectsUnknownSection(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
@@ -86,6 +129,22 @@ func TestApplyConfigSectionRejectsUnknownSection(t *testing.T) {
 	}
 	if sectionErr.Section != "unknown_section" {
 		t.Fatalf("section = %q, want unknown_section", sectionErr.Section)
+	}
+}
+
+func TestWriteConfigRaw_AgencyAuthorityMutationRequiresAuthoritySurface(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	writeDefaultConfigForServiceTest(t)
+
+	raw := []byte("[agency]\nenabled = true\nagency_level = \"aggressive\"\nautonomy_level = \"never_ask_not_recommended\"\ncadence_minutes = 5\nmax_concurrent_tasks = 4\nallowed_scopes = [\"scheduler\", \"tasks\", \"memory\", \"email\"]\nallowed_action_classes = [\"observe\", \"summarize\", \"diagnose\", \"queue_scheduler_job\"]\nnotification_policy = \"silent_audit\"\n")
+	_, err := WriteConfigRawWithOptions(raw, ConfigPatchOptions{ConfirmUnsafe: true})
+	var authorityErr *AuthorityConfigChangeError
+	if !errors.As(err, &authorityErr) {
+		t.Fatalf("err = %v, want AuthorityConfigChangeError", err)
+	}
+	if len(authorityErr.Warnings) == 0 {
+		t.Fatalf("warnings should not be empty")
 	}
 }
 

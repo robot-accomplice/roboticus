@@ -604,6 +604,9 @@ func TestTurnDiagnosticsRecorder_LivenessSnapshotDistinguishesRetryChurn(t *test
 	if retry.Phase != "retry_attempt_wait" {
 		t.Fatalf("retry phase = %q, want retry_attempt_wait", retry.Phase)
 	}
+	if retry.Message != "waiting on the current retry model attempt after an earlier model attempt completed" {
+		t.Fatalf("retry message = %q", retry.Message)
+	}
 	if retry.Details["retry_kind"] != "verifier" {
 		t.Fatalf("retry_kind = %v, want verifier", retry.Details["retry_kind"])
 	}

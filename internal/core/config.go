@@ -29,6 +29,7 @@ type Config struct {
 	Approvals     ApprovalsConfig     `json:"approvals" toml:"approvals" mapstructure:"approvals"`
 	Abuse         AbuseConfig         `json:"abuse" toml:"abuse" mapstructure:"abuse"`
 	RateLimit     RateLimitConfig     `json:"rate_limit" toml:"rate_limit" mapstructure:"rate_limit"`
+	Agency        AgencyConfig        `json:"agency" toml:"agency" mapstructure:"agency"`
 	MCP           MCPConfig           `json:"mcp" toml:"mcp" mapstructure:"mcp"`
 	Matrix        MatrixChannelConfig `json:"matrix" toml:"matrix" mapstructure:"matrix"`
 	Sandbox       SandboxCfg          `json:"sandbox" toml:"sandbox" mapstructure:"sandbox"`
@@ -434,11 +435,13 @@ type SignalConfig struct {
 	AllowedNumbers []string `json:"allowed_numbers,omitempty" toml:"allowed_numbers" mapstructure:"allowed_numbers"`
 }
 
-// EmailConfig holds email (IMAP/SMTP) adapter settings.
+// EmailConfig holds email (IMAP/POP3/SMTP) adapter settings.
 type EmailConfig struct {
 	Enabled  bool   `json:"enabled" toml:"enabled" mapstructure:"enabled"`
 	IMAPHost string `json:"imap_host" toml:"imap_host" mapstructure:"imap_host"`
 	IMAPPort int    `json:"imap_port" toml:"imap_port" mapstructure:"imap_port"`
+	POP3Host string `json:"pop3_host,omitempty" toml:"pop3_host" mapstructure:"pop3_host"`
+	POP3Port int    `json:"pop3_port,omitempty" toml:"pop3_port" mapstructure:"pop3_port"`
 	SMTPHost string `json:"smtp_host" toml:"smtp_host" mapstructure:"smtp_host"`
 	SMTPPort int    `json:"smtp_port" toml:"smtp_port" mapstructure:"smtp_port"`
 	Username string `json:"username" toml:"username" mapstructure:"username"`

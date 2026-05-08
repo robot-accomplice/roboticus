@@ -237,6 +237,15 @@ func (r *TurnDiagnosticsRecorder) AddRecommendation(rec TurnRecommendation) {
 	r.dirty = true
 }
 
+func (r *TurnDiagnosticsRecorder) SummarySnapshot() TurnDiagnosticSummary {
+	if r == nil {
+		return TurnDiagnosticSummary{}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.summary
+}
+
 func (r *TurnDiagnosticsRecorder) Finish(finalStatus string) (TurnDiagnosticSummary, []TurnDiagnosticEvent) {
 	if r == nil {
 		return TurnDiagnosticSummary{}, nil
@@ -324,7 +333,7 @@ func (r *TurnDiagnosticsRecorder) LivenessSnapshot(stage string, runningFor time
 			snap.Message = "waiting on the first model attempt to return"
 		} else {
 			snap.Phase = "retry_attempt_wait"
-			snap.Message = "a retry model attempt is still running after an earlier response"
+			snap.Message = "waiting on the current retry model attempt after an earlier model attempt completed"
 			if r.lastRetryKind != "" {
 				snap.Details["retry_kind"] = r.lastRetryKind
 			}

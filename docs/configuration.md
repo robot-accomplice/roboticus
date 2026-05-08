@@ -20,15 +20,55 @@ If no file is found, sensible defaults are used.
 | `name` | string | `"roboticus"` | Agent display name. Used in prompts and responses. |
 | `id` | string | `""` | Unique agent identifier. Auto-generated if empty. |
 | `workspace` | string | `~/.roboticus/workspace` | Root directory for agent file operations. All tool paths are sandboxed to this directory. |
-| `autonomy_max_react_turns` | int | `25` | Maximum ReAct loop iterations before forcing a response. Prevents runaway tool loops. |
-| `autonomy_max_turn_duration_seconds` | int | `120` | Maximum wall-clock time for a single turn. |
+| `autonomy_max_react_turns` | int | `10` | Maximum ReAct loop iterations before forcing a response. Prevents runaway tool loops. |
+| `autonomy_max_turn_duration_seconds` | int | `90` | Maximum wall-clock time for a single turn. |
 
 ```toml
 [agent]
 name = "roboticus"
 workspace = "~/.roboticus/workspace"
-autonomy_max_react_turns = 25
+autonomy_max_react_turns = 10
 ```
+
+---
+
+## `[agency]` — Agency And Autonomy Controls
+
+Agency controls how proactively the runtime searches for useful work. Autonomy
+controls how much confirmation the runtime requires before executing approved
+work. The scheduler, dashboard, and channels may trigger or display these
+settings, but agency business logic is owned by the runtime service and must
+execute through the canonical pipeline.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `enabled` | bool | `false` | Enables runtime-owned proactive work discovery. |
+| `agency_level` | string | `"disabled"` | Proactivity level: `disabled`, `conservative`, `balanced`, `proactive`, or `aggressive`. |
+| `autonomy_level` | string | `"always_ask"` | Confirmation level: `always_ask`, `ask_for_writes`, `ask_for_sensitive_actions`, `ask_only_on_policy_escalation`, or `never_ask_not_recommended`. |
+| `cadence_minutes` | int | `360` | Minutes between scheduled agency evaluations. |
+| `max_concurrent_tasks` | int | `1` | Maximum concurrent autonomous tasks. Must be 1-16. |
+| `allowed_scopes` | string[] | `["scheduler", "tasks", "memory"]` | Runtime state scopes the agency service may inspect. |
+| `allowed_action_classes` | string[] | `["observe", "summarize", "diagnose"]` | Action classes the agency policy may consider. |
+| `quiet_hours_start` | string | `""` | Optional local quiet-hours start time in `HH:MM`. |
+| `quiet_hours_end` | string | `""` | Optional local quiet-hours end time in `HH:MM`. |
+| `notification_policy` | string | `"summary_only"` | Reporting policy: `summary_only`, `every_action`, or `silent_audit`. |
+
+```toml
+[agency]
+enabled = false
+agency_level = "disabled"
+autonomy_level = "always_ask"
+cadence_minutes = 360
+max_concurrent_tasks = 1
+allowed_scopes = ["scheduler", "tasks", "memory"]
+allowed_action_classes = ["observe", "summarize", "diagnose"]
+notification_policy = "summary_only"
+```
+
+`never_ask_not_recommended` is an explicit footgun mode. Roboticus should warn
+and require explicit confirmation before applying dangerous or not-recommended
+settings, but a confirmed operator choice is still allowed where hard safety
+policy does not block the action class.
 
 ---
 
