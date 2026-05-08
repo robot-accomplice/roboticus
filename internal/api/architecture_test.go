@@ -308,6 +308,38 @@ func TestArchitecture_ChannelVoiceIsTransportOnly(t *testing.T) {
 	}
 }
 
+// TestArchitecture_BrowserRoutesUseRuntimeFacade keeps backend selection inside
+// internal/browser. Routes can expose management controls, but they must not
+// bind to the concrete native-CDP Browser implementation.
+func TestArchitecture_BrowserRoutesUseRuntimeFacade(t *testing.T) {
+	path := filepath.Join("routes", "browser.go")
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, path, nil, parser.AllErrors)
+	if err != nil {
+		t.Fatalf("parse %s: %v", path, err)
+	}
+	for _, decl := range f.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Type.Params == nil {
+			continue
+		}
+		for _, param := range fn.Type.Params.List {
+			star, ok := param.Type.(*ast.StarExpr)
+			if !ok {
+				continue
+			}
+			sel, ok := star.X.(*ast.SelectorExpr)
+			if !ok {
+				continue
+			}
+			ident, ok := sel.X.(*ast.Ident)
+			if ok && ident.Name == "browser" && sel.Sel.Name == "Browser" {
+				t.Errorf("%s: func %s accepts *browser.Browser — use browser.Runtime facade instead", path, fn.Name.Name)
+			}
+		}
+	}
+}
+
 // TestArchitecture_PipelineDoesNotDependOnAPI preserves the dependency DAG:
 // API may depend on pipeline, but pipeline must never depend on API.
 func TestArchitecture_PipelineDoesNotDependOnAPI(t *testing.T) {
