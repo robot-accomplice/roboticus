@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"testing"
+	"time"
 )
 
 func TestCheckForUpdate_NonOKStatus(t *testing.T) {
@@ -190,6 +191,105 @@ func TestDownloadFile_ConnectionRefused(t *testing.T) {
 	_, err := downloadFile(context.Background(), "http://127.0.0.1:1/binary")
 	if err == nil {
 		t.Fatal("expected connection error")
+	}
+}
+
+func TestDownloadFile_RetriesTransientHTTPFailure(t *testing.T) {
+	attempts := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		if attempts == 1 {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer server.Close()
+
+	origClient := UpdateHTTPClient
+	origDelays := updateDownloadRetryDelays
+	origWarning := updateDownloadRetryWarning
+	UpdateHTTPClient = server.Client()
+	updateDownloadRetryDelays = []time.Duration{0}
+	updateDownloadRetryWarning = func(string, ...any) {}
+	defer func() {
+		UpdateHTTPClient = origClient
+		updateDownloadRetryDelays = origDelays
+		updateDownloadRetryWarning = origWarning
+	}()
+
+	path, err := downloadFile(context.Background(), server.URL+"/asset")
+	if err != nil {
+		t.Fatalf("downloadFile: %v", err)
+	}
+	defer func() { _ = os.Remove(path) }()
+	if attempts != 2 {
+		t.Fatalf("attempts = %d, want 2", attempts)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read downloaded file: %v", err)
+	}
+	if string(data) != "ok" {
+		t.Fatalf("downloaded data = %q, want ok", data)
+	}
+}
+
+func TestDownloadReleaseAsset_FallsBackToAPIURLAfterTransientBrowserFailure(t *testing.T) {
+	var browserAttempts int
+	var apiAttempts int
+	var apiAcceptHeader string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/browser":
+			browserAttempts++
+			w.WriteHeader(http.StatusBadGateway)
+		case "/api":
+			apiAttempts++
+			apiAcceptHeader = r.Header.Get("Accept")
+			_, _ = w.Write([]byte("checksum-data"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	origClient := UpdateHTTPClient
+	origDelays := updateDownloadRetryDelays
+	origWarning := updateDownloadRetryWarning
+	UpdateHTTPClient = server.Client()
+	updateDownloadRetryDelays = nil
+	updateDownloadRetryWarning = func(string, ...any) {}
+	defer func() {
+		UpdateHTTPClient = origClient
+		updateDownloadRetryDelays = origDelays
+		updateDownloadRetryWarning = origWarning
+	}()
+
+	path, err := downloadReleaseAsset(context.Background(), ReleaseAsset{
+		Name:               "SHA256SUMS.txt",
+		BrowserDownloadURL: server.URL + "/browser",
+		APIURL:             server.URL + "/api",
+	})
+	if err != nil {
+		t.Fatalf("downloadReleaseAsset: %v", err)
+	}
+	defer func() { _ = os.Remove(path) }()
+	if browserAttempts != 1 {
+		t.Fatalf("browserAttempts = %d, want 1", browserAttempts)
+	}
+	if apiAttempts != 1 {
+		t.Fatalf("apiAttempts = %d, want 1", apiAttempts)
+	}
+	if apiAcceptHeader != "application/octet-stream" {
+		t.Fatalf("Accept header = %q, want application/octet-stream", apiAcceptHeader)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read downloaded file: %v", err)
+	}
+	if string(data) != "checksum-data" {
+		t.Fatalf("downloaded data = %q, want checksum-data", data)
 	}
 }
 

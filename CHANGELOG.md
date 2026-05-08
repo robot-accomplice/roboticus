@@ -4,6 +4,20 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.12] - 2026-05-08
+
+### Fixed
+
+- Hardened `roboticus upgrade all` against transient GitHub release-asset CDN
+  failures by retrying temporary HTTP failures and falling back from
+  `browser_download_url` to the GitHub release asset API URL with
+  `Accept: application/octet-stream`.
+- Added retry/backoff to the public Linux/macOS and Windows bootstrap
+  installers so fresh installs do not fail on a single transient
+  `SHA256SUMS.txt` or binary download error.
+- Added install/update regression coverage for transient asset recovery across
+  `upgrade all`, `install.sh`, and `install.ps1`.
+
 ## [1.0.11] - 2026-05-07
 
 ### Fixed

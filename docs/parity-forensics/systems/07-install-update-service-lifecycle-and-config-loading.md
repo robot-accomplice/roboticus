@@ -26,6 +26,7 @@ In scope:
 - updater binary replacement behavior
 - maintenance migrations during update
 - installer / updater source-of-truth consistency
+- release asset transport fallback and transient download recovery
 
 Out of scope:
 
@@ -42,6 +43,8 @@ preserving the operator contract from the pre-Go baseline:
 - upgrades should not silently lose config/workspace intent
 - platform-specific update flows should be safe
 - maintenance migrations should hit the intended workspace/config artifacts
+- release downloads should not depend on a single GitHub delivery URL when the
+  release object exposes an authoritative asset API fallback
 
 Additional Rust anchors should be added as the full cutover comparison proceeds.
 
