@@ -77,23 +77,33 @@ func PresentUserVisibleFailure(input FailurePresentationInput) string {
 	}
 	lower := strings.ToLower(err.Error())
 	switch {
+	case isNoModelConfiguredFailure(lower):
+		return "Error: no usable model is configured. Open the Roboticus Settings page, or run `roboticus config set models.primary <provider/model>`."
 	case errors.Is(err, core.ErrGuardExhausted):
-		return "I hit a runtime guard while trying to complete that turn, so I stopped before sending an unverified answer. Nothing further was completed. The failure has been logged for diagnosis."
+		return "Error: answer could not be verified safely. Nothing further was completed."
 	case errors.Is(err, core.ErrCreditExhausted):
-		return "I could not complete that turn because the selected provider reported exhausted credits. Nothing further was completed."
+		return "Error: selected model provider is out of credits. Nothing further was completed."
 	case errors.Is(err, core.ErrRateLimited):
-		return "I could not complete that turn because the selected provider or runtime rate-limited the request. Nothing further was completed."
+		return "Error: selected model provider is temporarily limiting requests. Nothing further was completed."
 	case errors.Is(err, core.ErrUnauthorized):
-		return "I could not complete that turn because the selected provider or integration rejected authentication. Nothing further was completed."
+		return "Error: selected provider or integration rejected access. Nothing further was completed."
 	case strings.Contains(lower, "assistant message with") && strings.Contains(lower, "tool_calls"):
-		return "I hit an internal tool-call transcript error while trying to complete that turn. I stopped before sending an unverified answer, and the failure has been logged for diagnosis."
+		return "Error: internal tool handoff failed. Nothing further was completed."
 	case strings.Contains(lower, "empty response"):
-		return "I could not complete that turn because the model returned an empty response after retries. Nothing further was completed, and the failure has been logged for diagnosis."
+		return "Error: model returned no answer. Nothing further was completed."
 	case errors.Is(err, core.ErrLLM):
-		return "I could not complete that turn because inference failed before a verified response was produced. Nothing further was completed, and the failure has been logged for diagnosis."
+		return "Error: model failed before producing a verified answer. Nothing further was completed."
 	default:
-		return "I could not complete that turn before the runtime stopped it. Nothing further was completed, and the failure has been logged for diagnosis."
+		return "Error: turn could not be completed. Nothing further was completed."
 	}
+}
+
+func isNoModelConfiguredFailure(lower string) bool {
+	return strings.Contains(lower, "no providers available") ||
+		strings.Contains(lower, "no provider route available") ||
+		strings.Contains(lower, "zero models configured") ||
+		strings.Contains(lower, "no models configured") ||
+		strings.Contains(lower, "models.primary must be non-empty")
 }
 
 func sanitizedFailureNarrative(summary *TurnDiagnosticSummary) string {
