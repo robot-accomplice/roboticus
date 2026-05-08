@@ -60,7 +60,7 @@ func TestTablesExist(t *testing.T) {
 		"plugins", "embeddings", "sub_agents", "skills",
 		"abuse_events", "learned_skills", "hygiene_log",
 		"turn_diagnostics", "turn_diagnostic_events", "baseline_runs", "model_policies",
-		"agency_decisions",
+		"agency_decisions", "mechanic_quarantine",
 	}
 
 	for _, table := range expectedTables {

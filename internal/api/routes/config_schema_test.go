@@ -37,7 +37,7 @@ func TestGetConfigSchema(t *testing.T) {
 	for _, f := range result.Fields {
 		sections[f.Section] = true
 	}
-	expectedSections := []string{"agent", "agency", "server", "models", "memory", "cache", "security", "wallet", "session"}
+	expectedSections := []string{"agent", "agency", "server", "models", "mechanic", "memory", "cache", "security", "wallet", "session"}
 	for _, s := range expectedSections {
 		if !sections[s] {
 			t.Errorf("expected section %q in schema fields", s)
@@ -98,6 +98,22 @@ func TestGetConfigSchema(t *testing.T) {
 	}
 	if autonomyLevel.Description == "" {
 		t.Fatal("expected agency.autonomy_level to have a description")
+	}
+	var mechanicRetention *SchemaField
+	for i, f := range result.Fields {
+		if f.Name == "mechanic.quarantine_retention_days" {
+			mechanicRetention = &result.Fields[i]
+			break
+		}
+	}
+	if mechanicRetention == nil {
+		t.Fatal("expected mechanic.quarantine_retention_days field in schema")
+	}
+	if mechanicRetention.Default != float64(core.DefaultMechanicQuarantineRetentionDays) {
+		t.Errorf("mechanic.quarantine_retention_days default = %v, want %d", mechanicRetention.Default, core.DefaultMechanicQuarantineRetentionDays)
+	}
+	if mechanicRetention.Description == "" {
+		t.Fatal("expected mechanic.quarantine_retention_days to have a description")
 	}
 
 	// Verify immutable fields.

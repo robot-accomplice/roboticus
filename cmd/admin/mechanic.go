@@ -23,6 +23,12 @@ import (
 
 var MemoryTypes = []string{"sessions", "turns", "episodic_memory", "semantic_memory"}
 
+const (
+	falseCapabilityDenialReason    = "false capability denial"
+	falseCapabilityDenialDiagnosis = "capability_denial"
+	falseCapabilityStateReason     = "false capability denial; non-reinforcing"
+)
+
 type mechanicRepairAction struct {
 	Name             string `json:"name"`
 	Status           string `json:"status"`
@@ -187,24 +193,25 @@ var mechanicCmd = &cobra.Command{
 				}
 			}
 
-			staled, deletedFacts, denialErr := repairFalseCapabilityDenialMemories(ctx, store)
+			staled, quarantined, deletedFacts, denialErr := repairFalseCapabilityDenialMemoriesWithRetention(ctx, store, cfg.Mechanic.QuarantineRetentionDays)
 			if denialErr != nil {
 				report["false_capability_denial_memories"] = map[string]any{"status": "failed", "detail": denialErr.Error()}
 				if !jsonOut {
 					printMechanicAction(mechanicRepairAction{Name: "false_capability_denial_memories", Status: "failed", Detail: denialErr.Error()})
 				}
-			} else if staled > 0 || deletedFacts > 0 {
+			} else if staled > 0 || quarantined > 0 || deletedFacts > 0 {
 				report["false_capability_denial_memories"] = map[string]any{
 					"status":           "repaired",
 					"staled_rows":      staled,
+					"quarantined_rows": quarantined,
 					"deleted_facts":    deletedFacts,
 					"repair_rationale": "false capability-denial memories are non-reinforcing audit artifacts",
 				}
 				if !jsonOut {
-					printMechanicAction(mechanicRepairAction{Name: "false_capability_denial_memories", Status: "repaired", Detail: fmt.Sprintf("staled %d memory row(s); deleted %d fact row(s)", staled, deletedFacts)})
+					printMechanicAction(mechanicRepairAction{Name: "false_capability_denial_memories", Status: "repaired", Detail: fmt.Sprintf("quarantined %d row(s); staled %d memory row(s); deleted %d fact row(s)", quarantined, staled, deletedFacts)})
 				}
 			} else {
-				report["false_capability_denial_memories"] = map[string]any{"status": "healthy", "staled_rows": 0, "deleted_facts": 0}
+				report["false_capability_denial_memories"] = map[string]any{"status": "healthy", "staled_rows": 0, "quarantined_rows": 0, "deleted_facts": 0}
 				if !jsonOut {
 					printMechanicAction(mechanicRepairAction{Name: "false_capability_denial_memories", Status: "healthy", Detail: "no active false capability-denial rows found"})
 				}
@@ -680,37 +687,74 @@ func repairOrphanReactTraces(ctx context.Context, store *db.Store) (int64, error
 }
 
 func repairFalseCapabilityDenialMemories(ctx context.Context, store *db.Store) (staledRows int64, deletedFacts int64, err error) {
+	staledRows, _, deletedFacts, err = repairFalseCapabilityDenialMemoriesWithRetention(ctx, store, core.DefaultMechanicQuarantineRetentionDays)
+	return staledRows, deletedFacts, err
+}
+
+func repairFalseCapabilityDenialMemoriesWithRetention(ctx context.Context, store *db.Store, retentionDays int) (staledRows int64, quarantinedRows int64, deletedFacts int64, err error) {
 	pattern := `%capability%`
 	toolPattern := `%tool%`
 	browsePattern := `%browse%`
 	playwrightPattern := `%playwright%`
 
-	staleStatements := []string{
-		`UPDATE episodic_memory
-		    SET memory_state = 'stale',
-		        state_reason = 'false capability denial; non-reinforcing'
+	episodicIDs, err := collectFalseCapabilityDenialIDs(ctx, store,
+		`SELECT id FROM episodic_memory
 		  WHERE memory_state = 'active'
 		    AND (lower(content) LIKE ? OR lower(content) LIKE ? OR lower(content) LIKE ? OR lower(content) LIKE ?)
 		    AND (lower(content) LIKE '%don''t have%' OR lower(content) LIKE '%do not have%' OR lower(content) LIKE '%cannot%' OR lower(content) LIKE '%can''t%' OR lower(content) LIKE '%not available%')`,
-		`UPDATE semantic_memory
-		    SET memory_state = 'stale',
-		        state_reason = 'false capability denial; non-reinforcing'
+		pattern, toolPattern, browsePattern, playwrightPattern)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	semanticIDs, err := collectFalseCapabilityDenialIDs(ctx, store,
+		`SELECT id FROM semantic_memory
 		  WHERE memory_state = 'active'
 		    AND (lower(value) LIKE ? OR lower(key) LIKE ? OR lower(value) LIKE ? OR lower(value) LIKE ? OR lower(value) LIKE ?)
 		    AND (lower(value) LIKE '%don''t have%' OR lower(value) LIKE '%do not have%' OR lower(value) LIKE '%cannot%' OR lower(value) LIKE '%can''t%' OR lower(value) LIKE '%not available%')`,
+		pattern, pattern, toolPattern, browsePattern, playwrightPattern)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	factIDs, err := collectFalseCapabilityDenialIDs(ctx, store,
+		`SELECT id FROM knowledge_facts
+		  WHERE (lower(subject) LIKE ? OR lower(object) LIKE ?)
+		    AND (lower(object) LIKE ? OR lower(object) LIKE ? OR lower(object) LIKE ?)
+		    AND (lower(subject) LIKE '%don''t have%' OR lower(subject) LIKE '%do not have%' OR lower(subject) LIKE '%cannot%' OR lower(subject) LIKE '%can''t%' OR lower(subject) LIKE '%not available%')`,
+		pattern, pattern, toolPattern, browsePattern, playwrightPattern)
+	if err != nil {
+		return 0, 0, 0, err
 	}
 
-	res, err := store.ExecContext(ctx, staleStatements[0], pattern, toolPattern, browsePattern, playwrightPattern)
+	quarantinedRows, err = quarantineFalseCapabilityRows(ctx, store, retentionDays, episodicIDs, semanticIDs, factIDs)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
+	}
+
+	res, err := store.ExecContext(ctx,
+		`UPDATE episodic_memory
+		    SET memory_state = 'stale',
+		        state_reason = ?
+		  WHERE memory_state = 'active'
+		    AND (lower(content) LIKE ? OR lower(content) LIKE ? OR lower(content) LIKE ? OR lower(content) LIKE ?)
+		    AND (lower(content) LIKE '%don''t have%' OR lower(content) LIKE '%do not have%' OR lower(content) LIKE '%cannot%' OR lower(content) LIKE '%can''t%' OR lower(content) LIKE '%not available%')`,
+		falseCapabilityStateReason, pattern, toolPattern, browsePattern, playwrightPattern)
+	if err != nil {
+		return 0, quarantinedRows, 0, err
 	}
 	if n, countErr := res.RowsAffected(); countErr == nil {
 		staledRows += n
 	}
 
-	res, err = store.ExecContext(ctx, staleStatements[1], pattern, pattern, toolPattern, browsePattern, playwrightPattern)
+	res, err = store.ExecContext(ctx,
+		`UPDATE semantic_memory
+		    SET memory_state = 'stale',
+		        state_reason = ?
+		  WHERE memory_state = 'active'
+		    AND (lower(value) LIKE ? OR lower(key) LIKE ? OR lower(value) LIKE ? OR lower(value) LIKE ? OR lower(value) LIKE ?)
+		    AND (lower(value) LIKE '%don''t have%' OR lower(value) LIKE '%do not have%' OR lower(value) LIKE '%cannot%' OR lower(value) LIKE '%can''t%' OR lower(value) LIKE '%not available%')`,
+		falseCapabilityStateReason, pattern, pattern, toolPattern, browsePattern, playwrightPattern)
 	if err != nil {
-		return staledRows, 0, err
+		return staledRows, quarantinedRows, 0, err
 	}
 	if n, countErr := res.RowsAffected(); countErr == nil {
 		staledRows += n
@@ -723,12 +767,54 @@ func repairFalseCapabilityDenialMemories(ctx context.Context, store *db.Store) (
 		    AND (lower(subject) LIKE '%don''t have%' OR lower(subject) LIKE '%do not have%' OR lower(subject) LIKE '%cannot%' OR lower(subject) LIKE '%can''t%' OR lower(subject) LIKE '%not available%')`,
 		pattern, pattern, toolPattern, browsePattern, playwrightPattern)
 	if err != nil {
-		return staledRows, 0, err
+		return staledRows, quarantinedRows, 0, err
 	}
 	if n, countErr := res.RowsAffected(); countErr == nil {
 		deletedFacts = n
 	}
-	return staledRows, deletedFacts, nil
+	return staledRows, quarantinedRows, deletedFacts, nil
+}
+
+func collectFalseCapabilityDenialIDs(ctx context.Context, store *db.Store, query string, args ...any) ([]string, error) {
+	rows, err := store.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+func quarantineFalseCapabilityRows(ctx context.Context, store *db.Store, retentionDays int, episodicIDs, semanticIDs, factIDs []string) (int64, error) {
+	total := int64(0)
+	for _, spec := range []struct {
+		table string
+		ids   []string
+	}{
+		{table: "episodic_memory", ids: episodicIDs},
+		{table: "semantic_memory", ids: semanticIDs},
+		{table: "knowledge_facts", ids: factIDs},
+	} {
+		records, err := store.QuarantineRows(ctx, db.MechanicQuarantineOptions{
+			SourceTable:   spec.table,
+			SourceIDs:     spec.ids,
+			Reason:        falseCapabilityDenialReason,
+			Diagnosis:     falseCapabilityDenialDiagnosis,
+			RetentionDays: retentionDays,
+		})
+		if err != nil {
+			return total, err
+		}
+		total += int64(len(records))
+	}
+	return total, nil
 }
 
 func repairInactiveMemoryDerivedRows(ctx context.Context, store *db.Store) (indexRows int64, ftsRows int64, err error) {

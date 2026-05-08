@@ -150,6 +150,11 @@ func TestConfig_Validate_AgencyAutonomyControls(t *testing.T) {
 			func(c *Config) { c.Agency.NotificationPolicy = "spam" },
 			"agency.notification_policy",
 		},
+		{
+			"zero mechanic quarantine retention",
+			func(c *Config) { c.Mechanic.QuarantineRetentionDays = 0 },
+			"mechanic.quarantine_retention_days",
+		},
 	}
 
 	for _, tt := range tests {

@@ -2,6 +2,8 @@ package core
 
 import "path/filepath"
 
+const DefaultMechanicQuarantineRetentionDays = 30
+
 // DefaultConfig returns a Config with sensible defaults.
 func DefaultConfig() Config {
 	home := homeDir()
@@ -279,6 +281,9 @@ func DefaultConfig() Config {
 			MaxCount:                        24,
 			DatabaseSnapshotIntervalMinutes: 360,
 			IntegrityCheckIntervalMinutes:   60,
+		},
+		Mechanic: MechanicConfig{
+			QuarantineRetentionDays: DefaultMechanicQuarantineRetentionDays,
 		},
 		Heartbeat: HeartbeatConfig{
 			IntervalSeconds:            60,
