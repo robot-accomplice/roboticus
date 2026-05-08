@@ -66,3 +66,36 @@ func TestClientComplete_UsesRequestModelCallTimeoutPerCall(t *testing.T) {
 		t.Fatalf("requests = %d, want 1", doer.requests)
 	}
 }
+
+func TestClientStream_UsesRequestModelCallTimeoutPerCall(t *testing.T) {
+	doer := &deadlineCaptureDoer{
+		t:   t,
+		min: 230 * time.Second,
+		max: 240 * time.Second,
+	}
+	client, err := NewClientWithHTTP(&Provider{
+		Name:        "moonshot",
+		URL:         "https://api.moonshot.ai/v1",
+		Format:      FormatOpenAI,
+		TimeoutSecs: 120,
+	}, doer)
+	if err != nil {
+		t.Fatalf("NewClientWithHTTP: %v", err)
+	}
+
+	chunks, errs := client.Stream(context.Background(), &Request{
+		Model:            "kimi-k2.6",
+		Messages:         []Message{{Role: "user", Content: "hello"}},
+		ModelCallTimeout: 240 * time.Second,
+	})
+	for range chunks {
+	}
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("Stream error: %v", err)
+		}
+	}
+	if doer.requests != 1 {
+		t.Fatalf("requests = %d, want 1", doer.requests)
+	}
+}

@@ -92,7 +92,7 @@ func TestLoop_ReflectionLogsCarryStableLLMField(t *testing.T) {
 	for _, marker := range []string{
 		"Msg(\"agent loop: sending reflection request\")",
 		"Msg(\"agent loop: reflection response received\")",
-		"Str(\"llm\", req.Model)",
+		"Str(\"llm\", routeForInferenceOutcome(req.Model, \"\", \"\"))",
 		"route := routeForInferenceOutcome(req.Model, resp.Provider, resp.Model)",
 		"Str(\"llm\", route)",
 		"Str(\"provider\", resp.Provider)",

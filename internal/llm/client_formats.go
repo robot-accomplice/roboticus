@@ -46,14 +46,24 @@ func (c *Client) marshalOpenAICompatibleWithMessages(req *Request, msgs []map[st
 }
 
 func (c *Client) marshalAnthropic(req *Request) ([]byte, error) {
+	meta := c.normalizeProviderMessages(req)
+	if meta.Disposition == ToolMessageTransformFailed || meta.Disposition == ToolMessageNoQualifiedTransformer {
+		return nil, core.NewError(core.ErrLLM, fmt.Sprintf("provider message normalization failed: %s", meta.Reason))
+	}
+	return c.marshalAnthropicWithMessages(req, meta.Messages)
+}
+
+func (c *Client) marshalAnthropicWithMessages(req *Request, msgs []map[string]any) ([]byte, error) {
 	var system string
 	var messages []map[string]any
-	for _, m := range req.Messages {
-		if m.Role == "system" {
-			system = m.Content
+	for _, m := range msgs {
+		role, _ := m["role"].(string)
+		content, _ := m["content"].(string)
+		if role == "system" {
+			system = content
 			continue
 		}
-		messages = append(messages, map[string]any{"role": m.Role, "content": textOnlyMessageContent(m)})
+		messages = append(messages, map[string]any{"role": role, "content": content})
 	}
 
 	payload := map[string]any{
@@ -82,21 +92,22 @@ func (c *Client) marshalAnthropic(req *Request) ([]byte, error) {
 	return json.Marshal(payload)
 }
 
-func (c *Client) marshalGoogle(req *Request) ([]byte, error) {
+func (c *Client) marshalGoogleWithMessages(req *Request, msgs []map[string]any) ([]byte, error) {
 	var systemParts []string
 	var contents []map[string]any
-	for _, m := range req.Messages {
-		if m.Role == "system" {
-			systemParts = append(systemParts, m.Content)
+	for _, m := range msgs {
+		role, _ := m["role"].(string)
+		content, _ := m["content"].(string)
+		if role == "system" {
+			systemParts = append(systemParts, content)
 			continue
 		}
-		role := m.Role
 		if role == "assistant" {
 			role = "model"
 		}
 		contents = append(contents, map[string]any{
 			"role":  role,
-			"parts": []map[string]any{{"text": textOnlyMessageContent(m)}},
+			"parts": []map[string]any{{"text": content}},
 		})
 	}
 	payload := map[string]any{"contents": contents}

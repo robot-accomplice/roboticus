@@ -349,6 +349,9 @@ func (p *Pipeline) runStageWatchdog(ctx context.Context, tr *TraceRecorder, dr *
 				if provider != "" && model != "" {
 					llmRoute = provider + "/" + model
 				}
+				if llmRoute == "" {
+					llmRoute = "unknown"
+				}
 				log.Warn().
 					Str("stage", cs.Name).
 					Str("scope", live.Scope).

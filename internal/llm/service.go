@@ -864,6 +864,9 @@ func (s *Service) Stream(ctx context.Context, req *Request) (<-chan StreamChunk,
 		// Set the correct model for this provider.
 		streamReq := *req
 		streamReq.Model = pm.model
+		if streamReq.ModelCallTimeout <= 0 {
+			streamReq.ModelCallTimeout = core.ModelCallTimeoutFromCtx(ctx)
+		}
 		chunks, errs := client.Stream(ctx, &streamReq)
 
 		firstChunk, preChunkErr, ok := awaitFirstStreamResult(ctx, chunks, errs)
