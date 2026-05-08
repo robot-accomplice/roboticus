@@ -15,6 +15,7 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 
+	"roboticus/internal/agency"
 	"roboticus/internal/agent"
 	"roboticus/internal/agent/memory"
 	"roboticus/internal/agent/policy"
@@ -49,6 +50,7 @@ type Daemon struct {
 	embedClient *llm.EmbeddingClient
 	memMgr      *memory.Manager
 	skillInv    *skillInventory
+	agencySvc   *agency.Service
 
 	startupStart time.Time
 	errBusCancel context.CancelFunc
@@ -800,6 +802,12 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 			return err
 		},
 	}
+	agencySvc := agency.NewService(
+		cfg.Agency,
+		db.NewAgencyRepository(store),
+		agency.NewSchedulerProvider(store),
+		agency.NewTaskProvider(store),
+	)
 
 	bootStep(11, steps, "Hippocampus, approvals, events ready")
 	log.Info().Msg("[startup 11/12] hippocampus, approvals, events ready")
@@ -840,6 +848,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 		embedClient:  embedClient,
 		memMgr:       memMgr,
 		skillInv:     skillInv,
+		agencySvc:    agencySvc,
 		startupStart: startupStart,
 		errBusCancel: errBusCancel,
 		pidFilePath:  PIDFilePath(cfg),

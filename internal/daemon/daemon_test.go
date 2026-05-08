@@ -46,6 +46,9 @@ func TestNew_ValidConfig(t *testing.T) {
 	if d == nil {
 		t.Fatal("daemon should not be nil")
 	}
+	if d.agencySvc == nil {
+		t.Fatal("daemon should construct runtime-owned agency service")
+	}
 
 	// Test Stop without Start.
 	err = d.Stop(nil)
