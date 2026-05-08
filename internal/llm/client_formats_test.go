@@ -380,6 +380,42 @@ func TestMarshalGoogle_FunctionDeclarations(t *testing.T) {
 	}
 }
 
+func TestPrepareRequest_TextOnlyProviderFormatsDowngradeMalformedToolHistory(t *testing.T) {
+	formats := []APIFormat{FormatAnthropic, FormatGoogle}
+	for _, format := range formats {
+		t.Run(string(format), func(t *testing.T) {
+			c := &Client{provider: &Provider{Format: format}}
+			data, err := c.marshalRequest(&Request{
+				Model: "test-model",
+				Messages: []Message{
+					{Role: "user", Content: "continue"},
+					{Role: "assistant", ToolCalls: []ToolCall{{
+						ID:       "glob_files:2",
+						Type:     "function",
+						Function: ToolCallFunc{Name: "glob_files", Arguments: `{"pattern":"**/*.md"}`},
+					}}},
+					{Role: "tool", ToolCallID: "glob_files:6", Name: "glob_files", Content: "orphaned late result"},
+				},
+			})
+			if err != nil {
+				t.Fatalf("marshalRequest: %v", err)
+			}
+			body := string(data)
+			for _, forbidden := range []string{"tool_call_id", "tool_calls", `"role":"tool"`, "glob_files:2", "glob_files:6"} {
+				if strings.Contains(body, forbidden) {
+					t.Fatalf("provider payload leaked %q for %s: %s", forbidden, format, body)
+				}
+			}
+			if !strings.Contains(body, "Assistant requested tool glob_files") {
+				t.Fatalf("provider payload missing transcript repair for %s: %s", format, body)
+			}
+			if !strings.Contains(body, "Tool result from glob_files") {
+				t.Fatalf("provider payload missing orphaned tool transcript for %s: %s", format, body)
+			}
+		})
+	}
+}
+
 func TestUnmarshalGoogleResponse_ModelField(t *testing.T) {
 	c := &Client{provider: &Provider{Format: FormatGoogle}}
 	body := `{

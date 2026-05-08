@@ -22,3 +22,22 @@ func TestPipelineCompletionLogCarriesStableLLMField(t *testing.T) {
 		}
 	}
 }
+
+func TestPipelineLivenessLogCarriesNonEmptyStableLLMField(t *testing.T) {
+	src, err := os.ReadFile("pipeline.go")
+	if err != nil {
+		t.Fatalf("read pipeline.go: %v", err)
+	}
+	text := string(src)
+	for _, marker := range []string{
+		`llmRoute := model`,
+		`llmRoute = provider + "/" + model`,
+		`llmRoute = "unknown"`,
+		`Str("llm", llmRoute)`,
+		`Msg(live.Message)`,
+	} {
+		if !strings.Contains(text, marker) {
+			t.Fatalf("pipeline liveness log missing marker %q", marker)
+		}
+	}
+}

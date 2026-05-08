@@ -695,7 +695,7 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	log.Info().
 		Int("turn", turn).
 		Str("session", session.ID).
-		Str("llm", req.Model).
+		Str("llm", routeForInferenceOutcome(req.Model, "", "")).
 		Int("tools_in_request", len(req.Tools)).
 		Int("messages", len(req.Messages)).
 		Str("model", req.Model).
@@ -867,7 +867,7 @@ func (l *Loop) reflect(ctx context.Context, session *Session) (Action, error) {
 	log.Debug().
 		Int("turn", turn).
 		Str("session", session.ID).
-		Str("llm", req.Model).
+		Str("llm", routeForInferenceOutcome(req.Model, "", "")).
 		Int("messages", len(req.Messages)).
 		Int("totof_observations", len(totof.AuthoritativeObservedResult)).
 		Int("totof_open_issues", len(totof.OpenIssues)).

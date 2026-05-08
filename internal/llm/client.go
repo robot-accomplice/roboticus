@@ -143,38 +143,33 @@ func (c *Client) prepareRequest(req *Request, stream bool) (*preparedRequest, er
 	var (
 		body []byte
 		err  error
-		meta ProviderMessageNormalizationResult
 	)
+	meta := c.normalizeProviderMessages(req)
+	if meta.Disposition == ToolMessageTransformFailed || meta.Disposition == ToolMessageNoQualifiedTransformer {
+		return nil, core.NewError(core.ErrLLM, fmt.Sprintf("provider message normalization failed: %s", meta.Reason))
+	}
 	switch c.provider.Format {
 	case FormatOpenAIResponses:
-		meta = NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
-			Format:   c.provider.Format,
-			Behavior: c.provider.Behavior,
-			Messages: req.Messages,
-		})
-		if meta.Disposition == ToolMessageTransformFailed || meta.Disposition == ToolMessageNoQualifiedTransformer {
-			return nil, core.NewError(core.ErrLLM, fmt.Sprintf("provider message normalization failed: %s", meta.Reason))
-		}
 		body, err = c.marshalOpenAIResponsesWithMessages(req, meta.Messages)
 	case FormatAnthropic:
-		body, err = c.marshalAnthropic(req)
+		body, err = c.marshalAnthropicWithMessages(req, meta.Messages)
 	case FormatGoogle:
-		body, err = c.marshalGoogle(req)
+		body, err = c.marshalGoogleWithMessages(req, meta.Messages)
 	default:
-		meta = NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
-			Format:   c.provider.Format,
-			Behavior: c.provider.Behavior,
-			Messages: req.Messages,
-		})
-		if meta.Disposition == ToolMessageTransformFailed || meta.Disposition == ToolMessageNoQualifiedTransformer {
-			return nil, core.NewError(core.ErrLLM, fmt.Sprintf("provider message normalization failed: %s", meta.Reason))
-		}
 		body, err = c.marshalOpenAICompatibleWithMessages(req, meta.Messages)
 	}
 	if err != nil {
 		return nil, err
 	}
 	return &preparedRequest{body: body, messageNormalization: meta}, nil
+}
+
+func (c *Client) normalizeProviderMessages(req *Request) ProviderMessageNormalizationResult {
+	return NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
+		Format:   c.provider.Format,
+		Behavior: c.provider.Behavior,
+		Messages: req.Messages,
+	})
 }
 
 func (c *Client) completePrepared(ctx context.Context, prepared *preparedRequest, timeout time.Duration) (*Response, []byte, error) {
@@ -261,6 +256,17 @@ func (c *Client) Stream(ctx context.Context, req *Request) (<-chan StreamChunk, 
 		defer close(chunks)
 		defer close(errs)
 
+		timeout := req.ModelCallTimeout
+		if timeout <= 0 {
+			timeout = c.defaultTimeout
+		}
+		callCtx := ctx
+		if timeout > 0 {
+			var cancel context.CancelFunc
+			callCtx, cancel = context.WithTimeout(ctx, timeout)
+			defer cancel()
+		}
+
 		prepared, err := c.prepareRequest(req, true)
 		if err != nil {
 			errs <- err
@@ -268,7 +274,7 @@ func (c *Client) Stream(ctx context.Context, req *Request) (<-chan StreamChunk, 
 		}
 
 		url := c.chatURL()
-		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(prepared.body))
+		httpReq, err := http.NewRequestWithContext(callCtx, http.MethodPost, url, bytes.NewReader(prepared.body))
 		if err != nil {
 			errs <- core.WrapError(core.ErrNetwork, "failed to create request", err)
 			return
@@ -289,7 +295,7 @@ func (c *Client) Stream(ctx context.Context, req *Request) (<-chan StreamChunk, 
 				return
 			}
 
-			retryReq, retryErr := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(prepared.body))
+			retryReq, retryErr := http.NewRequestWithContext(callCtx, http.MethodPost, url, bytes.NewReader(prepared.body))
 			if retryErr != nil {
 				errs <- core.WrapError(core.ErrNetwork, "failed to create payment retry request", retryErr)
 				return
@@ -310,7 +316,7 @@ func (c *Client) Stream(ctx context.Context, req *Request) (<-chan StreamChunk, 
 			return
 		}
 
-		c.readSSE(ctx, resp.Body, chunks, errs)
+		c.readSSE(callCtx, resp.Body, chunks, errs)
 	}()
 
 	return chunks, errs

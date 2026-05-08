@@ -51,6 +51,7 @@ func NewToolMessageNormalizationFactory() *ToolMessageNormalizationFactory {
 		normalizers: []ProviderMessageNormalizer{
 			ollamaMessageNormalizer{},
 			openAICompatibleMessageNormalizer{},
+			textTranscriptMessageNormalizer{},
 		},
 	}
 }
@@ -136,6 +137,13 @@ func (openAICompatibleMessageNormalizer) Normalize(input ProviderMessageNormaliz
 			msgs = append(msgs, msg)
 			continue
 		}
+		if m.Role == "tool" {
+			msg["role"] = "assistant"
+			msg["content"] = historicalToolResultTranscript(m.Name, m)
+			msgs = append(msgs, msg)
+			fidelity = ToolMessageRepaired
+			continue
+		}
 
 		if m.Role == "assistant" && len(m.ToolCalls) > 0 {
 			if input.Behavior.RequireReasoningContentForToolCalls && m.ReasoningContent == "" ||
@@ -169,7 +177,11 @@ func (openAICompatibleMessageNormalizer) Normalize(input ProviderMessageNormaliz
 			msg["content"] = openAICompatibleMessageContent(m)
 		}
 		if len(m.ToolCalls) > 0 {
-			msg["tool_calls"] = openAICompatibleToolCalls(m.ToolCalls)
+			msg["role"] = "assistant"
+			msg["content"] = historicalToolCallTranscript(m)
+			fidelity = ToolMessageRepaired
+			msgs = append(msgs, msg)
+			continue
 		}
 		if m.Name != "" {
 			msg["name"] = m.Name
@@ -296,6 +308,68 @@ func textOnlyMessageContent(m Message) string {
 	return projection
 }
 
+type textTranscriptMessageNormalizer struct{}
+
+func (textTranscriptMessageNormalizer) Name() string { return "text_transcript_messages" }
+
+func (textTranscriptMessageNormalizer) Qualifies(input ProviderMessageNormalizationInput) bool {
+	switch input.Format {
+	case FormatAnthropic, FormatGoogle:
+		return true
+	default:
+		return false
+	}
+}
+
+func (textTranscriptMessageNormalizer) Normalize(input ProviderMessageNormalizationInput) ([]map[string]any, ToolMessageNormalizationFidelity, error) {
+	msgs := make([]map[string]any, 0, len(input.Messages))
+	fidelity := ToolMessageExact
+	downgradedToolCalls := make(map[string]string)
+	for _, m := range input.Messages {
+		msg := map[string]any{"role": m.Role}
+
+		if m.ToolCallID != "" {
+			if toolName, downgraded := downgradedToolCalls[m.ToolCallID]; downgraded {
+				msg["content"] = historicalToolResultTranscript(toolName, m)
+			} else {
+				msg["content"] = historicalToolResultTranscript(m.Name, m)
+			}
+			msg["role"] = "assistant"
+			msgs = append(msgs, msg)
+			fidelity = ToolMessageRepaired
+			continue
+		}
+		if m.Role == "tool" {
+			msg["role"] = "assistant"
+			msg["content"] = historicalToolResultTranscript(m.Name, m)
+			msgs = append(msgs, msg)
+			fidelity = ToolMessageRepaired
+			continue
+		}
+
+		if m.Role == "assistant" && len(m.ToolCalls) > 0 {
+			for _, tc := range m.ToolCalls {
+				if tc.ID != "" {
+					downgradedToolCalls[tc.ID] = tc.Function.Name
+				}
+			}
+			msg["content"] = historicalToolCallTranscript(m)
+			msgs = append(msgs, msg)
+			fidelity = ToolMessageRepaired
+			continue
+		}
+
+		if m.Content != "" || len(m.ContentParts) > 0 {
+			msg["content"] = textOnlyMessageContent(m)
+		}
+		if m.Name != "" {
+			msg["name"] = m.Name
+		}
+		msgs = append(msgs, msg)
+	}
+	return msgs, fidelity, nil
+}
+
 type ollamaMessageNormalizer struct{}
 
 func (ollamaMessageNormalizer) Name() string { return "ollama_tool_messages" }
@@ -339,6 +413,13 @@ func (ollamaMessageNormalizer) Normalize(input ProviderMessageNormalizationInput
 			fidelity = ToolMessageRepaired
 			continue
 		}
+		if m.Role == "tool" {
+			msg["role"] = "assistant"
+			msg["content"] = historicalToolResultTranscript(m.Name, m)
+			msgs = append(msgs, msg)
+			fidelity = ToolMessageRepaired
+			continue
+		}
 
 		if m.Role == "assistant" && len(m.ToolCalls) > 0 {
 			if !assistantToolCallsImmediatelyPaired(input.Messages, i, m.ToolCalls) {
@@ -375,14 +456,11 @@ func (ollamaMessageNormalizer) Normalize(input ProviderMessageNormalizationInput
 			msg["content"] = textOnlyMessageContent(m)
 		}
 		if len(m.ToolCalls) > 0 {
-			toolCalls, transformed, err := ollamaToolCalls(m.ToolCalls)
-			if err != nil {
-				return nil, ToolMessageRepaired, err
-			}
-			if transformed {
-				fidelity = ToolMessageRepaired
-			}
-			msg["tool_calls"] = toolCalls
+			msg["role"] = "assistant"
+			msg["content"] = historicalToolCallTranscript(m)
+			fidelity = ToolMessageRepaired
+			msgs = append(msgs, msg)
+			continue
 		}
 		if m.Name != "" {
 			msg["name"] = m.Name

@@ -19,6 +19,7 @@ func TestBehaviorSoakLogMonitor_ClassifiesReleaseGateFindings(t *testing.T) {
 	logPath := filepath.Join(tmp, "daemon.log")
 	if err := os.WriteFile(logPath, []byte(strings.Join([]string{
 		`{"level":"warn","message":"database quick_check failed: fts5: corruption found reading blob 1924145348609 from table \"memory_fts\""}`,
+		`{"level":"warn","message":"assistant message with 'tool_calls' must be followed by tool messages responding to each 'tool_call_id'"}`,
 		`2026-05-08T11:55:48+02:00 WRN provider failed, trying next llm=moonshot/kimi-k2.6 provider=moonshot model=kimi-k2.6`,
 		`{"level":"warn","phase":"retry_attempt_wait","message":"waiting on the current retry model attempt after an earlier model attempt completed"}`,
 		`{"level":"warn","message":"ordinary warning without a release-gate signature"}`,
@@ -48,8 +49,8 @@ print(json.dumps(mod.scan_soak_log(log_path), sort_keys=True))
 	if got["available"] != true {
 		t.Fatalf("available = %v", got["available"])
 	}
-	if int(got["release_gate_findings"].(float64)) != 2 {
-		t.Fatalf("release_gate_findings = %v, want 2\n%s", got["release_gate_findings"], out)
+	if int(got["release_gate_findings"].(float64)) != 3 {
+		t.Fatalf("release_gate_findings = %v, want 3\n%s", got["release_gate_findings"], out)
 	}
 	if int(got["attribution_only_findings"].(float64)) != 1 {
 		t.Fatalf("attribution_only_findings = %v, want 1\n%s", got["attribution_only_findings"], out)
@@ -58,7 +59,7 @@ print(json.dumps(mod.scan_soak_log(log_path), sort_keys=True))
 		t.Fatalf("generic_warn_error_lines = %v, want 1\n%s", got["generic_warn_error_lines"], out)
 	}
 	counts := got["counts_by_category"].(map[string]any)
-	for _, category := range []string{"database_corruption", "stale_retry_attempt", "provider_fallback"} {
+	for _, category := range []string{"database_corruption", "malformed_tool_call_history", "stale_retry_attempt", "provider_fallback"} {
 		if _, ok := counts[category]; !ok {
 			t.Fatalf("missing category %q in counts: %#v", category, counts)
 		}
