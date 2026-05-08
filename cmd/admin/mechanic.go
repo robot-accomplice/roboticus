@@ -11,6 +11,7 @@ import (
 	"roboticus/cmd/updatecmd"
 	"runtime"
 	"strings"
+	"time"
 
 	toml "github.com/pelletier/go-toml/v2"
 	"github.com/rs/zerolog"
@@ -27,6 +28,8 @@ const (
 	falseCapabilityDenialReason    = "false capability denial"
 	falseCapabilityDenialDiagnosis = "capability_denial"
 	falseCapabilityStateReason     = "false capability denial; non-reinforcing"
+
+	mechanicQuarantineRetentionAction = "mechanic_quarantine_retention"
 )
 
 type mechanicRepairAction struct {
@@ -241,6 +244,32 @@ var mechanicCmd = &cobra.Command{
 				}
 				if !jsonOut {
 					printMechanicAction(mechanicRepairAction{Name: "derived_memory_hygiene", Status: "healthy", Detail: "no stale derived memory rows found"})
+				}
+			}
+
+			purgedQuarantineRows, quarantinePurgeErr := repairMechanicQuarantineRetention(ctx, store, time.Now().UTC())
+			if quarantinePurgeErr != nil {
+				report[mechanicQuarantineRetentionAction] = map[string]any{"status": "failed", "detail": quarantinePurgeErr.Error()}
+				if !jsonOut {
+					printMechanicAction(mechanicRepairAction{Name: mechanicQuarantineRetentionAction, Status: "failed", Detail: quarantinePurgeErr.Error()})
+				}
+			} else if purgedQuarantineRows > 0 {
+				report[mechanicQuarantineRetentionAction] = map[string]any{
+					"status":         "repaired",
+					"purged_rows":    purgedQuarantineRows,
+					"retention_days": cfg.Mechanic.QuarantineRetentionDays,
+				}
+				if !jsonOut {
+					printMechanicAction(mechanicRepairAction{Name: mechanicQuarantineRetentionAction, Status: "repaired", Detail: fmt.Sprintf("purged %d expired quarantine row(s)", purgedQuarantineRows)})
+				}
+			} else {
+				report[mechanicQuarantineRetentionAction] = map[string]any{
+					"status":         "healthy",
+					"purged_rows":    int64(0),
+					"retention_days": cfg.Mechanic.QuarantineRetentionDays,
+				}
+				if !jsonOut {
+					printMechanicAction(mechanicRepairAction{Name: mechanicQuarantineRetentionAction, Status: "healthy", Detail: "no expired quarantine rows found"})
 				}
 			}
 
@@ -868,4 +897,8 @@ func repairInactiveMemoryDerivedRows(ctx context.Context, store *db.Store) (inde
 		ftsRows = n
 	}
 	return indexRows, ftsRows, nil
+}
+
+func repairMechanicQuarantineRetention(ctx context.Context, store *db.Store, now time.Time) (int64, error) {
+	return store.PurgeExpiredMechanicQuarantine(ctx, now)
 }
