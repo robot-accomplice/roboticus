@@ -13,7 +13,12 @@ const (
 	DefaultCameraProvider       = "runtime"
 	DefaultCameraRequireConsent = true
 	DefaultCameraMaxBytes       = 10 << 20
-	DefaultCameraRetention      = "ephemeral"
+	DefaultCameraRetention      = CameraRetentionEphemeral
+
+	CameraRetentionUnknown   = "unknown"
+	CameraRetentionEphemeral = "ephemeral"
+	CameraRetentionPersisted = "persisted"
+	CameraRetentionRedacted  = "redacted"
 
 	DefaultBrowserBackend = "native_cdp"
 )
