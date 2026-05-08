@@ -31,6 +31,24 @@ import (
 	"roboticus/internal/modelstate"
 )
 
+const (
+	benchmarkStatusPass     = "PASS"
+	benchmarkStatusFail     = "FAIL"
+	benchmarkStatusDegraded = "DEGRADED"
+
+	benchmarkANSIGreen  = "\x1b[32m"
+	benchmarkANSIYellow = "\x1b[33m"
+	benchmarkANSIRed    = "\x1b[31m"
+	benchmarkANSIReset  = "\x1b[0m"
+
+	benchmarkQualityBarWidth       = 10
+	benchmarkModelColumnWidth      = 30
+	benchmarkPromptPreviewRunes    = 180
+	benchmarkPromptPreviewWidth    = 76
+	benchmarkPromptContinuationPad = 24
+	benchmarkEllipsis              = "..."
+)
+
 func exerciseConfigFingerprint(config map[string]any) string {
 	b, err := json.Marshal(config)
 	if err != nil {
@@ -928,28 +946,30 @@ func renderPromptProgress(o llm.PromptOutcome) {
 	latencyLabel := formatPromptLatency(o)
 	switch {
 	case o.Err != nil:
-		fmt.Printf("%s  %s  %s\n", exerciseStatus("FAIL"), formatOutcomeClass(o.OutcomeClass), formatExerciseFailureDetail(o))
+		fmt.Printf("%s  %s  %s\n", exerciseStatus(benchmarkStatusFail), formatOutcomeClass(o.OutcomeClass), formatExerciseFailureDetail(o))
 	case !o.Passed && strings.TrimSpace(o.Content) == "":
-		fmt.Printf("%s  %s  %s%s\n", exerciseStatus("FAIL"), formatOutcomeClass(o.OutcomeClass), latencyLabel, formatModelStateSummary(o.ModelStateEnd))
+		fmt.Printf("%s  %s  %s%s\n", exerciseStatus(benchmarkStatusFail), formatOutcomeClass(o.OutcomeClass), latencyLabel, formatModelStateSummary(o.ModelStateEnd))
 	case !o.Passed:
-		preview := formatExercisePreview(o.Content, 50)
-		fmt.Printf("%s  %s  %s: %s%s\n", exerciseStatus("FAIL"), formatOutcomeClass(o.OutcomeClass), latencyLabel, preview, formatModelStateSummary(o.ModelStateEnd))
+		preview := formatExercisePreview(o.Content, benchmarkPromptPreviewRunes)
+		printPromptProgressWithResponse(exerciseStatus(benchmarkStatusFail)+"  "+formatOutcomeClass(o.OutcomeClass)+"  "+latencyLabel, preview, formatModelStateSummary(o.ModelStateEnd))
 	default:
-		preview := formatExercisePreview(o.Content, 50)
+		preview := formatExercisePreview(o.Content, benchmarkPromptPreviewRunes)
 		label := ""
 		if o.OutcomeClass == llm.ExerciseOutcomeSlowPass {
 			label = "  slow"
 		}
-		fmt.Printf("%s%s  Q=%.2f  %s: %s\n", exerciseStatus("PASS"), label, o.Quality, latencyLabel, preview)
+		grade := modelbench.QualitativeGradeFromFraction(o.Quality)
+		prefix := fmt.Sprintf("%s%s  Q=%5.2f  G=%-2s  %s", exerciseStatus(benchmarkStatusPass), label, o.Quality, grade, latencyLabel)
+		printPromptProgressWithResponse(prefix, preview, "")
 	}
 }
 
 func exerciseStatus(status string) string {
 	switch status {
-	case "PASS":
-		return exerciseColor("\x1b[32m", "🟢 PASS")
-	case "FAIL":
-		return exerciseColor("\x1b[31m", "🔴 FAIL")
+	case benchmarkStatusPass:
+		return exerciseColor(benchmarkANSIGreen, "🟢 PASS")
+	case benchmarkStatusFail:
+		return exerciseColor(benchmarkANSIRed, "🔴 FAIL")
 	default:
 		return status
 	}
@@ -959,7 +979,7 @@ func exerciseColor(code, text string) string {
 	if !exerciseColorEnabled() || code == "" {
 		return text
 	}
-	return code + text + "\x1b[0m"
+	return code + text + benchmarkANSIReset
 }
 
 func exerciseColorEnabled() bool {
@@ -972,6 +992,19 @@ func exerciseColorEnabled() bool {
 	}
 	info, err := os.Stdout.Stat()
 	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}
+
+func printPromptProgressWithResponse(prefix, preview, suffix string) {
+	lines := wrapExerciseField(preview, benchmarkPromptPreviewWidth)
+	if len(lines) == 0 {
+		fmt.Printf("%s%s\n", prefix, suffix)
+		return
+	}
+	fmt.Printf("%s: %s%s\n", prefix, lines[0], suffix)
+	continuationPrefix := strings.Repeat(" ", benchmarkPromptContinuationPad)
+	for _, line := range lines[1:] {
+		fmt.Printf("%s%s\n", continuationPrefix, line)
+	}
 }
 
 func formatExerciseFailureDetail(o llm.PromptOutcome) string {
@@ -1074,11 +1107,45 @@ func formatExercisePreview(content string, maxRunes int) string {
 	count := 0
 	for idx := range preview {
 		if count == maxRunes {
-			return strings.TrimSpace(preview[:idx]) + "..."
+			return strings.TrimSpace(preview[:idx]) + benchmarkEllipsis
 		}
 		count++
 	}
 	return preview
+}
+
+func wrapExerciseField(content string, width int) []string {
+	content = strings.TrimSpace(content)
+	if content == "" {
+		return nil
+	}
+	if width <= 0 {
+		return []string{content}
+	}
+	words := strings.Fields(content)
+	if len(words) == 0 {
+		return nil
+	}
+	lines := make([]string, 0, len(words))
+	var current strings.Builder
+	for _, word := range words {
+		if current.Len() == 0 {
+			current.WriteString(word)
+			continue
+		}
+		if current.Len()+1+len(word) <= width {
+			current.WriteByte(' ')
+			current.WriteString(word)
+			continue
+		}
+		lines = append(lines, current.String())
+		current.Reset()
+		current.WriteString(word)
+	}
+	if current.Len() > 0 {
+		lines = append(lines, current.String())
+	}
+	return lines
 }
 
 func stripANSIEscapeSequences(content string) string {
@@ -1153,15 +1220,16 @@ func renderExerciseReport(report llm.ExerciseReport, scorecard []db.ExerciseScor
 	// Per-model detailed scorecards for the freshly-exercised models.
 	for _, r := range report.Models {
 		freshModelLatency[r.Model] = avgLatencyMs(r.Latencies)
-		status := "PASS"
+		status := benchmarkStatusPass
 		if r.Fail > 0 && r.Pass == 0 {
-			status = "FAIL"
+			status = benchmarkStatusFail
 		} else if r.Fail > 0 {
-			status = "DEGRADED"
+			status = benchmarkStatusDegraded
 		}
+		grade := modelbench.QualitativeGradeFromFraction(r.AvgQuality)
 		fmt.Printf("\n  ── %s ──\n", r.Model)
-		fmt.Printf("    Pass/Fail: %d / %d  (%s)\n", r.Pass, r.Fail, status)
-		fmt.Printf("    Avg quality: %s %.2f\n", qualityBar(r.AvgQuality), r.AvgQuality)
+		fmt.Printf("    %-12s %4d / %-4d  %-8s\n", "Pass/Fail:", r.Pass, r.Fail, status)
+		fmt.Printf("    %-12s %s  %5.2f  %s\n", "Avg quality:", qualityBar(r.AvgQuality), r.AvgQuality, formatQualitativeGrade(grade))
 
 		fmt.Printf("    Intent Quality:\n")
 		for _, intent := range intents {
@@ -1172,7 +1240,7 @@ func renderExerciseReport(report llm.ExerciseReport, scorecard []db.ExerciseScor
 				fmt.Printf("      %-16s %-10s %s\n", intent, "—", "excluded from efficacy")
 			default:
 				q := r.IntentQuality[intent]
-				fmt.Printf("      %-16s %s %.2f\n", intent, qualityBar(q), q)
+				fmt.Printf("      %-16s %s  %5.2f  %s\n", intent, qualityBar(q), q, formatQualitativeGrade(modelbench.QualitativeGradeFromFraction(q)))
 			}
 		}
 		printLatencyScorecard(r.Latencies)
@@ -1322,11 +1390,11 @@ func printModelComparisonRows(title string, rows []comparisonRow, showExercised 
 		return
 	}
 	fmt.Printf("\n  %s:\n\n", title)
-	fmt.Printf("  %-5s  %-30s  %-15s  %-5s  %5s  %5s  %5s  %5s  %5s  %5s  %5s  %s\n",
-		"RANK", "MODEL", "QUALITY", "EVID", "EXEC", "DELEG", "INTRO", "CONV", "MEMRC", "TOOLS", "CODE", "MODEL AVG MS")
-	fmt.Println("  " + strings.Repeat("─", 125))
+	fmt.Printf("  %-5s  %-30s  %-17s  %-5s  %-5s  %5s  %5s  %5s  %5s  %5s  %5s  %5s  %12s\n",
+		"RANK", "MODEL", "QUALITY", "GRADE", "EVID", "EXEC", "DELEG", "INTRO", "CONV", "MEMRC", "TOOLS", "CODE", "MODEL AVG MS")
+	fmt.Println("  " + strings.Repeat("─", 136))
 	for i, row := range rows {
-		label := row.Model
+		label := truncateBenchmarkField(row.Model, benchmarkModelColumnWidth)
 		prefix := "  "
 		if showExercised && row.Exercised {
 			prefix = "! "
@@ -1334,12 +1402,10 @@ func printModelComparisonRows(title string, rows []comparisonRow, showExercised 
 				prefix = "★ "
 			}
 		}
-		if len(label) > 30 {
-			label = label[:27] + "..."
-		}
+		grade := modelbench.QualitativeGradeFromFraction(row.AvgQuality)
 		evidence := fmt.Sprintf("%d/%d", row.ObservedIntents, len(canonicalExerciseIntents))
-		fmt.Printf("%s#%-3d  %-30s  %s %3.0f%%  %-5s  %4.0f%%  %4.0f%%  %4.0f%%  %4.0f%%  %4.0f%%  %4.0f%%  %4.0f%%  %5dms\n",
-			prefix, i+1, label, qualityBar(row.AvgQuality), row.AvgQuality*100,
+		fmt.Printf("%s#%-3d  %-30s  %s %6.0f%%  %s  %-5s  %4.0f%%  %4.0f%%  %4.0f%%  %4.0f%%  %4.0f%%  %4.0f%%  %4.0f%%  %9dms\n",
+			prefix, i+1, label, qualityBar(row.AvgQuality), row.AvgQuality*100, formatQualitativeGrade(grade),
 			evidence,
 			row.Intent["EXECUTION"]*100, row.Intent["DELEGATION"]*100, row.Intent["INTROSPECTION"]*100,
 			row.Intent["CONVERSATION"]*100, row.Intent["MEMORY_RECALL"]*100, row.Intent["TOOL_USE"]*100,
@@ -1371,6 +1437,30 @@ func formatIntentClassLabel(intent string) string {
 		return intent
 	}
 	return fmt.Sprintf("%s (%s)", intent, desc)
+}
+
+func formatQualitativeGrade(grade string) string {
+	grade = strings.TrimSpace(grade)
+	if grade == "" {
+		grade = modelbench.QualitativeGradeUnrated
+	}
+	padded := fmt.Sprintf("%-5s", grade)
+	return exerciseColor(qualitativeGradeColor(grade), padded)
+}
+
+func qualitativeGradeColor(grade string) string {
+	switch grade {
+	case modelbench.QualitativeGradeA, modelbench.QualitativeGradeAMinus:
+		return benchmarkANSIGreen
+	case modelbench.QualitativeGradeB, modelbench.QualitativeGradeBMinus,
+		modelbench.QualitativeGradeC, modelbench.QualitativeGradeCMinus:
+		return benchmarkANSIYellow
+	case modelbench.QualitativeGradeD, modelbench.QualitativeGradeDMinus,
+		modelbench.QualitativeGradeF:
+		return benchmarkANSIRed
+	default:
+		return ""
+	}
 }
 
 func intentClassDescription(intent string) string {
@@ -2086,12 +2176,32 @@ func isCloudModel(config map[string]any, model string) bool {
 
 // qualityBar renders a visual quality bar: ████████░░ for 0.8.
 func qualityBar(q float64) string {
-	const width = 10
-	filled := int(q * float64(width))
-	if filled > width {
-		filled = width
+	if q < 0 {
+		q = 0
 	}
-	return strings.Repeat("█", filled) + strings.Repeat("░", width-filled)
+	if q > 1 {
+		q = 1
+	}
+	filled := int(q * float64(benchmarkQualityBarWidth))
+	if filled > benchmarkQualityBarWidth {
+		filled = benchmarkQualityBarWidth
+	}
+	return strings.Repeat("█", filled) + strings.Repeat("░", benchmarkQualityBarWidth-filled)
+}
+
+func truncateBenchmarkField(value string, width int) string {
+	value = strings.TrimSpace(value)
+	if width <= 0 {
+		return value
+	}
+	runes := []rune(value)
+	if len(runes) <= width {
+		return value
+	}
+	if width <= len(benchmarkEllipsis) {
+		return string(runes[:width])
+	}
+	return string(runes[:width-len(benchmarkEllipsis)]) + benchmarkEllipsis
 }
 
 // splitModelForDisplay splits "provider/model" into (provider, model).
