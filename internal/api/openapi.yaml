@@ -21,6 +21,34 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
+  schemas:
+    ContentPart:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [text, image_url, image_base64, file_ref, audio_ref, camera_frame]
+        id: { type: string }
+        name: { type: string }
+        media_type: { type: string }
+        size_bytes: { type: integer, format: int64 }
+        source: { type: string }
+        provenance: { type: string }
+        storage_ref: { type: string }
+        consent:
+          type: string
+          enum: [unknown, granted, denied]
+        retention:
+          type: string
+          enum: [unknown, ephemeral, persisted, redacted]
+        redacted: { type: boolean }
+        text: { type: string }
+        url: { type: string }
+        detail: { type: string }
+        data:
+          type: string
+          description: Base64-encoded inline payload where supported.
 
 paths:
   /api/health:
@@ -47,9 +75,13 @@ paths:
           application/json:
             schema:
               type: object
-              required: [content]
               properties:
                 content: { type: string }
+                content_parts:
+                  type: array
+                  description: Canonical multimodal content parts. Either content or content_parts is required.
+                  items:
+                    $ref: "#/components/schemas/ContentPart"
                 session_id: { type: string }
                 agent_id: { type: string }
       responses:
@@ -59,6 +91,20 @@ paths:
   /api/agent/message/stream:
     post:
       summary: Send a message (SSE streaming)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content: { type: string }
+                content_parts:
+                  type: array
+                  description: Canonical multimodal content parts. Either content or content_parts is required.
+                  items:
+                    $ref: "#/components/schemas/ContentPart"
+                session_id: { type: string }
+                agent_id: { type: string }
       responses:
         "200":
           description: SSE event stream

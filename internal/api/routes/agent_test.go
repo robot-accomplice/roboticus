@@ -183,6 +183,90 @@ func TestAgentMessage_PreservesNoEscalate(t *testing.T) {
 	}
 }
 
+func TestAgentMessage_ForwardsCanonicalContentParts(t *testing.T) {
+	runner := &captureRunner{}
+	handler := AgentMessage(runner, "Duncan")
+
+	parts := []llm.ContentPart{
+		llm.TextPart("review this"),
+		{
+			Type:       llm.ContentPartImageURL,
+			URL:        "https://example.com/diagram.png",
+			Source:     llm.SourceUpload,
+			Provenance: llm.ProvenanceUserSupplied,
+			Consent:    llm.ConsentGranted,
+			Retention:  llm.RetentionEphemeral,
+		},
+	}
+	body, err := json.Marshal(map[string]any{"content_parts": parts, "channel": "web"})
+	if err != nil {
+		t.Fatalf("marshal body: %v", err)
+	}
+
+	req := httptest.NewRequest("POST", "/api/agent/message", bytes.NewReader(body))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	if runner.input.Content != "" {
+		t.Fatalf("route must not invent content before pipeline projection, got %q", runner.input.Content)
+	}
+	if runner.input.Platform != "web" {
+		t.Fatalf("platform = %q, want web", runner.input.Platform)
+	}
+	if len(runner.input.ContentParts) != len(parts) {
+		t.Fatalf("content parts = %d, want %d", len(runner.input.ContentParts), len(parts))
+	}
+	if runner.input.ContentParts[1].URL != parts[1].URL || runner.input.ContentParts[1].Retention != llm.RetentionEphemeral {
+		t.Fatalf("content parts not forwarded canonically: %#v", runner.input.ContentParts[1])
+	}
+}
+
+func TestAgentMessageStream_ForwardsCanonicalContentParts(t *testing.T) {
+	runner := &captureRunner{}
+	svc, err := llm.NewService(llm.ServiceConfig{}, nil)
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+	handler := AgentMessageStream(runner, svc, "Duncan")
+
+	parts := []llm.ContentPart{
+		llm.TextPart("listen to this"),
+		{
+			Type:       llm.ContentPartAudioRef,
+			StorageRef: "media://voice/turn-1",
+			MediaType:  llm.MediaTypeAudioWAV,
+			Source:     llm.SourceVoice,
+			Provenance: llm.ProvenanceUserSupplied,
+			Consent:    llm.ConsentGranted,
+			Retention:  llm.RetentionEphemeral,
+		},
+	}
+	body, err := json.Marshal(map[string]any{"content_parts": parts})
+	if err != nil {
+		t.Fatalf("marshal body: %v", err)
+	}
+
+	req := httptest.NewRequest("POST", "/api/agent/message/stream", bytes.NewReader(body))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	if runner.input.Content != "" {
+		t.Fatalf("stream route must not invent content before pipeline projection, got %q", runner.input.Content)
+	}
+	if len(runner.input.ContentParts) != len(parts) {
+		t.Fatalf("stream content parts = %d, want %d", len(runner.input.ContentParts), len(parts))
+	}
+	if runner.input.ContentParts[1].StorageRef != parts[1].StorageRef {
+		t.Fatalf("stream content part not forwarded canonically: %#v", runner.input.ContentParts[1])
+	}
+}
+
 func TestAgentMessage_Returns404ForMissingSession(t *testing.T) {
 	handler := AgentMessage(&errorRunner{err: core.NewError(core.ErrNotFound, "session not found")}, "Duncan")
 

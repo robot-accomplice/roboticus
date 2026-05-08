@@ -284,6 +284,30 @@ func TestArchitecture_ChannelsDontImportPipeline(t *testing.T) {
 	}
 }
 
+// TestArchitecture_ChannelVoiceIsTransportOnly prevents the legacy voice
+// channel compatibility wrapper from executing STT/TTS business logic. Audio
+// adapters may carry bytes and capability metadata; runtime voice execution is
+// owned by internal/voice and the canonical pipeline path.
+func TestArchitecture_ChannelVoiceIsTransportOnly(t *testing.T) {
+	path := filepath.Join("..", "channel", "voice.go")
+	src := readRepoFile(t, path)
+	forbidden := map[string]string{
+		"voice.NewService(":       "channel voice code must not construct the runtime voice service",
+		".Transcribe(ctx,":        "channel voice code must not invoke STT execution",
+		".Synthesize(ctx,":        "channel voice code must not invoke TTS execution",
+		"*voice.Service":          "channel voice code must not retain the runtime voice service",
+		"voice.Config{":           "channel voice code must not translate policy config into runtime voice execution config",
+		"voice.BackendWhisper":    "channel voice code must not choose STT backend policy",
+		"voice.BackendOpenAI":     "channel voice code must not choose cloud voice backend policy",
+		"voice.BackendWhisperCPP": "channel voice code must not choose local voice backend policy",
+	}
+	for needle, reason := range forbidden {
+		if strings.Contains(src, needle) {
+			t.Errorf("%s contains %q — %s", path, needle, reason)
+		}
+	}
+}
+
 // TestArchitecture_PipelineDoesNotDependOnAPI preserves the dependency DAG:
 // API may depend on pipeline, but pipeline must never depend on API.
 func TestArchitecture_PipelineDoesNotDependOnAPI(t *testing.T) {
