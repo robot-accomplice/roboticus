@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -49,6 +50,53 @@ func TestUserVisibleFailureMessage_ToolCallHistoryIsPlainAndSanitized(t *testing
 	} {
 		if strings.Contains(msg, leaked) {
 			t.Fatalf("message leaked raw provider detail %q: %q", leaked, msg)
+		}
+	}
+}
+
+func TestPresentUserVisibleFailure_UsesSafeDiagnosticNarrative(t *testing.T) {
+	err := NewTerminalFailure(
+		core.WrapError(core.ErrLLM, "inference failed", core.NewError(core.ErrRateLimited, "provider retry window")),
+		TurnDiagnosticSummary{
+			Status:        "degraded",
+			UserNarrative: "The model route timed out while trying to complete the request, so the turn stopped before producing a verified answer.",
+		},
+		[]TurnDiagnosticEvent{{
+			Type:        "turn_failed",
+			Status:      "error",
+			UserSummary: "The system could not complete this turn cleanly.",
+		}},
+	)
+
+	msg := UserVisibleFailureMessage(err)
+	if !strings.Contains(msg, "model route timed out") {
+		t.Fatalf("message = %q, want diagnostic narrative", msg)
+	}
+	if !strings.Contains(msg, "Nothing further was completed.") {
+		t.Fatalf("message = %q, want explicit completion boundary", msg)
+	}
+	if !errors.Is(err, core.ErrLLM) || !errors.Is(err, core.ErrRateLimited) {
+		t.Fatalf("terminal failure did not preserve wrapped error categories: %v", err)
+	}
+}
+
+func TestPresentUserVisibleFailure_RejectsUnsafeDiagnosticNarrative(t *testing.T) {
+	err := NewTerminalFailure(
+		core.WrapError(core.ErrLLM, "inference failed", core.NewError(core.ErrRateLimited, "provider retry window")),
+		TurnDiagnosticSummary{
+			Status:        "degraded",
+			UserNarrative: `provider moonshot returned {"error":{"message":"tool_call_id glob_files:2 missing"}}`,
+		},
+		nil,
+	)
+
+	msg := UserVisibleFailureMessage(err)
+	if !strings.Contains(msg, "rate-limited") {
+		t.Fatalf("message = %q, want fallback classification", msg)
+	}
+	for _, leaked := range []string{"moonshot", "tool_call_id", "glob_files:2"} {
+		if strings.Contains(msg, leaked) {
+			t.Fatalf("message leaked unsafe diagnostic narrative %q: %q", leaked, msg)
 		}
 	}
 }
