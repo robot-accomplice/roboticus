@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 
@@ -73,29 +74,81 @@ func PresentUserVisibleFailure(input FailurePresentationInput) string {
 		}
 	}
 	if narrative := sanitizedFailureNarrative(input.Summary); narrative != "" {
-		return narrative
+		return appendFailureRecommendation(narrative, input.Summary)
 	}
 	lower := strings.ToLower(err.Error())
+	message := ""
 	switch {
 	case isNoModelConfiguredFailure(lower):
-		return "Error: no usable model is configured. Open the Roboticus Settings page, or run `roboticus config set models.primary <provider/model>`."
+		message = "Error: no usable model is configured. Open the Roboticus Settings page, or run `roboticus config set models.primary <provider/model>`."
 	case errors.Is(err, core.ErrGuardExhausted):
-		return "Error: answer could not be verified safely. Nothing further was completed."
+		message = "Error: answer could not be verified safely. Nothing further was completed."
 	case errors.Is(err, core.ErrCreditExhausted):
-		return "Error: selected model provider is out of credits. Nothing further was completed."
+		message = "Error: selected model provider is out of credits. Nothing further was completed."
 	case errors.Is(err, core.ErrRateLimited):
-		return "Error: selected model provider is temporarily limiting requests. Nothing further was completed."
+		message = "Error: selected model provider is temporarily limiting requests. Nothing further was completed."
 	case errors.Is(err, core.ErrUnauthorized):
-		return "Error: selected provider or integration rejected access. Nothing further was completed."
+		message = "Error: selected provider or integration rejected access. Nothing further was completed."
 	case strings.Contains(lower, "assistant message with") && strings.Contains(lower, "tool_calls"):
-		return "Error: internal tool handoff failed. Nothing further was completed."
+		message = "Error: internal tool handoff failed. Nothing further was completed."
 	case strings.Contains(lower, "empty response"):
-		return "Error: model returned no answer. Nothing further was completed."
+		message = "Error: model returned no answer. Nothing further was completed."
 	case errors.Is(err, core.ErrLLM):
-		return "Error: model failed before producing a verified answer. Nothing further was completed."
+		message = "Error: model failed before producing a verified answer. Nothing further was completed."
 	default:
-		return "Error: turn could not be completed. Nothing further was completed."
+		message = "Error: turn could not be completed. Nothing further was completed."
 	}
+	return appendFailureRecommendation(message, input.Summary)
+}
+
+func appendFailureRecommendation(message string, summary *TurnDiagnosticSummary) string {
+	rec := sanitizedFailureRecommendation(summary)
+	if rec == "" {
+		return message
+	}
+	return strings.TrimSpace(message) + " Suggested next step: " + rec
+}
+
+func sanitizedFailureRecommendation(summary *TurnDiagnosticSummary) string {
+	if summary == nil || strings.TrimSpace(summary.RecommendationsJSON) == "" {
+		return ""
+	}
+	var recs []TurnRecommendation
+	if err := json.Unmarshal([]byte(summary.RecommendationsJSON), &recs); err != nil {
+		return ""
+	}
+	for _, rec := range recs {
+		text := strings.TrimSpace(rec.UserExplanation)
+		if text == "" {
+			text = strings.TrimSpace(rec.OperatorExplanation)
+		}
+		if sanitizedRecommendationText(text) != "" {
+			return sanitizedRecommendationText(text)
+		}
+	}
+	return ""
+}
+
+func sanitizedRecommendationText(text string) string {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return ""
+	}
+	lower := strings.ToLower(text)
+	for _, rawMarker := range []string{
+		"{\"error\"",
+		"tool_call_id",
+		"tool_call_ids",
+		"glob_files:",
+		"guard retries exhausted",
+		"provider returned",
+		"stack trace",
+	} {
+		if strings.Contains(lower, rawMarker) {
+			return ""
+		}
+	}
+	return text
 }
 
 func isNoModelConfiguredFailure(lower string) bool {
