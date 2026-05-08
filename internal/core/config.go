@@ -55,6 +55,7 @@ type Config struct {
 	Digest                   DigestConfig         `json:"digest" toml:"digest" mapstructure:"digest"`
 	Learning                 LearningConfig       `json:"learning" toml:"learning" mapstructure:"learning"`
 	Multimodal               MultimodalConfig     `json:"multimodal" toml:"multimodal" mapstructure:"multimodal"`
+	Voice                    VoiceRuntimeConfig   `json:"voice" toml:"voice" mapstructure:"voice"`
 	Knowledge                KnowledgeConfig      `json:"knowledge" toml:"knowledge" mapstructure:"knowledge"`
 	Workspace                WorkspaceCfg         `json:"workspace" toml:"workspace" mapstructure:"workspace"`
 	Devices                  DeviceConfig         `json:"devices" toml:"devices" mapstructure:"devices"`
@@ -454,12 +455,33 @@ type EmailConfig struct {
 	IMAPIdleEnabled  bool     `json:"imap_idle_enabled" toml:"imap_idle_enabled" mapstructure:"imap_idle_enabled"`
 }
 
-// VoiceConfig holds voice channel adapter settings.
+// VoiceRuntimeConfig holds centralized speech I/O runtime settings.
+// Channels may provide transport audio, but STT/TTS backend selection and
+// policy belong to the runtime voice service.
+type VoiceRuntimeConfig struct {
+	Enabled          bool    `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	STTBackend       string  `json:"stt_backend,omitempty" toml:"stt_backend" mapstructure:"stt_backend"`
+	TTSBackend       string  `json:"tts_backend,omitempty" toml:"tts_backend" mapstructure:"tts_backend"`
+	STTModel         string  `json:"stt_model,omitempty" toml:"stt_model" mapstructure:"stt_model"`
+	TTSModel         string  `json:"tts_model,omitempty" toml:"tts_model" mapstructure:"tts_model"`
+	TTSVoice         string  `json:"tts_voice,omitempty" toml:"tts_voice" mapstructure:"tts_voice"`
+	WhisperPath      string  `json:"whisper_path,omitempty" toml:"whisper_path" mapstructure:"whisper_path"`
+	WhisperModelPath string  `json:"whisper_model_path,omitempty" toml:"whisper_model_path" mapstructure:"whisper_model_path"`
+	SampleRate       int     `json:"sample_rate,omitempty" toml:"sample_rate" mapstructure:"sample_rate"`
+	MinConfidence    float64 `json:"min_confidence,omitempty" toml:"min_confidence" mapstructure:"min_confidence"`
+}
+
+// VoiceConfig holds legacy voice channel adapter settings.
+// New speech policy should be configured through the top-level voice section.
 type VoiceConfig struct {
-	Enabled  bool   `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	STTModel string `json:"stt_model,omitempty" toml:"stt_model" mapstructure:"stt_model"`
-	TTSModel string `json:"tts_model,omitempty" toml:"tts_model" mapstructure:"tts_model"`
-	TTSVoice string `json:"tts_voice,omitempty" toml:"tts_voice" mapstructure:"tts_voice"`
+	Enabled          bool   `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	STTBackend       string `json:"stt_backend,omitempty" toml:"stt_backend" mapstructure:"stt_backend"`
+	TTSBackend       string `json:"tts_backend,omitempty" toml:"tts_backend" mapstructure:"tts_backend"`
+	STTModel         string `json:"stt_model,omitempty" toml:"stt_model" mapstructure:"stt_model"`
+	TTSModel         string `json:"tts_model,omitempty" toml:"tts_model" mapstructure:"tts_model"`
+	TTSVoice         string `json:"tts_voice,omitempty" toml:"tts_voice" mapstructure:"tts_voice"`
+	WhisperPath      string `json:"whisper_path,omitempty" toml:"whisper_path" mapstructure:"whisper_path"`
+	WhisperModelPath string `json:"whisper_model_path,omitempty" toml:"whisper_model_path" mapstructure:"whisper_model_path"`
 }
 
 // SecurityConfig holds filesystem and sandbox settings.

@@ -7965,9 +7965,13 @@
             'oauth2_token_env': 'Env var for OAuth2 token (Gmail, Outlook).',
             'use_oauth2': 'Use OAuth2 instead of password authentication.',
             'imap_idle_enabled': 'Use IMAP IDLE for real-time push notifications.',
+            'stt_backend': 'Speech-to-text backend. Use whisper.cpp for local-first transcription, or openai for cloud transcription.',
+            'tts_backend': 'Text-to-speech backend. Output speech is rendered only after the canonical assistant response exists.',
             'stt_model': 'Speech-to-text model for voice input transcription.',
             'tts_model': 'Text-to-speech model for voice output synthesis.',
             'tts_voice': 'Voice preset for TTS output.',
+            'whisper_path': 'Optional path to whisper.cpp executable. If empty, Roboticus discovers whisper-cli or whisper on PATH.',
+            'whisper_model_path': 'Path to the local whisper.cpp model file used for local transcription.',
             // --- Matrix ---
             'homeserver_url': 'Matrix homeserver URL (e.g. https://matrix.org).',
             'access_token_env': 'Env var holding the Matrix access token.',

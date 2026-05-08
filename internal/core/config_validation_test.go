@@ -213,6 +213,12 @@ func TestConfig_DefaultValues_NewFields(t *testing.T) {
 	if cfg.Multimodal.MaxAudioSizeBytes != 25<<20 {
 		t.Errorf("expected MaxAudioSizeBytes=25MiB, got %d", cfg.Multimodal.MaxAudioSizeBytes)
 	}
+	if cfg.Voice.STTBackend != "openai" {
+		t.Errorf("expected Voice.STTBackend=openai, got %q", cfg.Voice.STTBackend)
+	}
+	if cfg.Voice.SampleRate != 16000 {
+		t.Errorf("expected Voice.SampleRate=16000, got %d", cfg.Voice.SampleRate)
+	}
 
 	// Heartbeat per-domain intervals
 	if cfg.Heartbeat.TreasuryIntervalSeconds != 300 {

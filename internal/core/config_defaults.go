@@ -239,6 +239,16 @@ func DefaultConfig() Config {
 			MaxVideoSizeBytes:    50 << 20, // 50 MiB
 			MaxDocumentSizeBytes: 50 << 20, // 50 MiB
 		},
+		Voice: VoiceRuntimeConfig{
+			Enabled:       false,
+			STTBackend:    "openai",
+			TTSBackend:    "openai",
+			STTModel:      "whisper-large-v3",
+			TTSModel:      "tts-1",
+			TTSVoice:      "alloy",
+			SampleRate:    16000,
+			MinConfidence: 0.0,
+		},
 		Knowledge: KnowledgeConfig{
 			Enabled: false,
 		},
