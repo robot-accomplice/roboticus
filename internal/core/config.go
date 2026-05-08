@@ -443,11 +443,15 @@ type EmailConfig struct {
 	Enabled  bool   `json:"enabled" toml:"enabled" mapstructure:"enabled"`
 	IMAPHost string `json:"imap_host" toml:"imap_host" mapstructure:"imap_host"`
 	IMAPPort int    `json:"imap_port" toml:"imap_port" mapstructure:"imap_port"`
-	POP3Host string `json:"pop3_host,omitempty" toml:"pop3_host" mapstructure:"pop3_host"`
-	POP3Port int    `json:"pop3_port,omitempty" toml:"pop3_port" mapstructure:"pop3_port"`
-	SMTPHost string `json:"smtp_host" toml:"smtp_host" mapstructure:"smtp_host"`
-	SMTPPort int    `json:"smtp_port" toml:"smtp_port" mapstructure:"smtp_port"`
-	Username string `json:"username" toml:"username" mapstructure:"username"`
+	// Security modes: auto, tls, plain. Auto uses implicit TLS for conventional
+	// remote ports and plain sockets for local bridge-style endpoints.
+	IMAPSecurity string `json:"imap_security,omitempty" toml:"imap_security" mapstructure:"imap_security"`
+	POP3Host     string `json:"pop3_host,omitempty" toml:"pop3_host" mapstructure:"pop3_host"`
+	POP3Port     int    `json:"pop3_port,omitempty" toml:"pop3_port" mapstructure:"pop3_port"`
+	POP3Security string `json:"pop3_security,omitempty" toml:"pop3_security" mapstructure:"pop3_security"`
+	SMTPHost     string `json:"smtp_host" toml:"smtp_host" mapstructure:"smtp_host"`
+	SMTPPort     int    `json:"smtp_port" toml:"smtp_port" mapstructure:"smtp_port"`
+	Username     string `json:"username" toml:"username" mapstructure:"username"`
 	// PasswordEnv removed — passwords come from keystore.
 	FromAddress      string   `json:"from_address" toml:"from_address" mapstructure:"from_address"`
 	AllowedSenders   []string `json:"allowed_senders,omitempty" toml:"allowed_senders" mapstructure:"allowed_senders"`

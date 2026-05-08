@@ -231,6 +231,55 @@ func TestConfig_Validate_CameraPolicy(t *testing.T) {
 	}
 }
 
+func TestConfig_Validate_MailSecurityPolicy(t *testing.T) {
+	tests := []struct {
+		name        string
+		email       *EmailConfig
+		errContains string
+	}{
+		{
+			name:        "unset is valid",
+			email:       &EmailConfig{Enabled: true},
+			errContains: "",
+		},
+		{
+			name:        "plain bridge endpoints are valid",
+			email:       &EmailConfig{Enabled: true, IMAPSecurity: MailSecurityPlain, POP3Security: MailSecurityPlain},
+			errContains: "",
+		},
+		{
+			name:        "invalid imap security",
+			email:       &EmailConfig{Enabled: true, IMAPSecurity: "starttls"},
+			errContains: "channels.email.imap_security",
+		},
+		{
+			name:        "invalid pop3 security",
+			email:       &EmailConfig{Enabled: true, POP3Security: "maybe"},
+			errContains: "channels.email.pop3_security",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := DefaultConfig()
+			cfg.Channels.Email = tt.email
+			err := cfg.Validate()
+			if tt.errContains == "" {
+				if err != nil {
+					t.Fatalf("expected valid config, got %v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("expected validation error")
+			}
+			if !strings.Contains(err.Error(), tt.errContains) {
+				t.Fatalf("expected error containing %q, got %v", tt.errContains, err)
+			}
+		})
+	}
+}
+
 func TestConfig_DefaultValues_NewFields(t *testing.T) {
 	cfg := DefaultConfig()
 

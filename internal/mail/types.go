@@ -12,6 +12,10 @@ const (
 	MaxBodyBytes           = 1 << 20
 
 	defaultSubject = "Re: Conversation"
+
+	SecurityAuto  = "auto"
+	SecurityTLS   = "tls"
+	SecurityPlain = "plain"
 )
 
 type Config struct {
@@ -20,8 +24,10 @@ type Config struct {
 	SMTPPort       int
 	IMAPHost       string
 	IMAPPort       int
+	IMAPSecurity   string
 	POP3Host       string
 	POP3Port       int
+	POP3Security   string
 	Username       string
 	Password       string
 	OAuth2Token    string
@@ -54,6 +60,12 @@ func DefaultConfig(cfg Config) Config {
 	}
 	if cfg.POP3Port == 0 {
 		cfg.POP3Port = DefaultPOP3Port
+	}
+	if cfg.IMAPSecurity == "" {
+		cfg.IMAPSecurity = SecurityAuto
+	}
+	if cfg.POP3Security == "" {
+		cfg.POP3Security = SecurityAuto
 	}
 	if cfg.PollInterval == 0 {
 		cfg.PollInterval = DefaultPollIntervalSec

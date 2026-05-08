@@ -21,6 +21,10 @@ const (
 	CameraRetentionRedacted  = "redacted"
 
 	DefaultBrowserBackend = "native_cdp"
+
+	MailSecurityAuto  = "auto"
+	MailSecurityTLS   = "tls"
+	MailSecurityPlain = "plain"
 )
 
 // MultimodalConfig holds multimodal input settings.

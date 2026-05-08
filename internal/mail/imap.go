@@ -3,7 +3,6 @@ package mail
 import (
 	"bufio"
 	"context"
-	"crypto/tls"
 	"fmt"
 	"strings"
 	"time"
@@ -12,8 +11,7 @@ import (
 )
 
 func (s *Service) pollIMAP(context.Context) error {
-	addr := fmt.Sprintf("%s:%d", s.cfg.IMAPHost, s.cfg.IMAPPort)
-	conn, err := imapDial(addr)
+	conn, err := imapDial(s.cfg.IMAPHost, s.cfg.IMAPPort, s.cfg.IMAPSecurity)
 	if err != nil {
 		return fmt.Errorf("imap connect: %w", err)
 	}
@@ -75,17 +73,17 @@ type imapConn struct {
 	tag int
 }
 
-func imapDial(addr string) (*imapConn, error) {
-	tlsConn, err := tls.Dial("tcp", addr, &tls.Config{})
+func imapDial(host string, port int, security string) (*imapConn, error) {
+	conn, err := dialMailTransport(host, port, security)
 	if err != nil {
 		return nil, err
 	}
-	scanner := bufio.NewScanner(tlsConn)
-	writer := bufio.NewWriter(tlsConn)
+	scanner := bufio.NewScanner(conn)
+	writer := bufio.NewWriter(conn)
 	if scanner.Scan() {
 		log.Trace().Str("greeting", scanner.Text()).Msg("imap")
 	}
-	return &imapConn{conn: tlsConn, scanner: scanner, writer: writer}, nil
+	return &imapConn{conn: conn, scanner: scanner, writer: writer}, nil
 }
 
 func (c *imapConn) Close() error {

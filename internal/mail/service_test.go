@@ -17,8 +17,39 @@ func TestDefaultConfig_FillsProtocolDefaults(t *testing.T) {
 	if cfg.POP3Port != DefaultPOP3Port {
 		t.Fatalf("POP3Port = %d, want %d", cfg.POP3Port, DefaultPOP3Port)
 	}
+	if cfg.IMAPSecurity != SecurityAuto || cfg.POP3Security != SecurityAuto {
+		t.Fatalf("security defaults = %q/%q, want auto/auto", cfg.IMAPSecurity, cfg.POP3Security)
+	}
 	if !cfg.DenyOnEmpty {
 		t.Fatalf("DenyOnEmpty should default true without allowed senders")
+	}
+}
+
+func TestImplicitTLSPolicySupportsLocalBridgePorts(t *testing.T) {
+	tests := []struct {
+		name     string
+		host     string
+		port     int
+		security string
+		wantTLS  bool
+	}{
+		{name: "remote imap default uses implicit tls", host: "imap.example.com", port: DefaultIMAPPort, wantTLS: true},
+		{name: "local bridge imap port uses plain socket in auto mode", host: "127.0.0.1", port: 1143, wantTLS: false},
+		{name: "localhost pop3 bridge port uses plain socket in auto mode", host: "localhost", port: 1110, wantTLS: false},
+		{name: "explicit tls overrides local endpoint", host: "127.0.0.1", port: 1143, security: SecurityTLS, wantTLS: true},
+		{name: "explicit plain overrides remote default port", host: "imap.example.com", port: DefaultIMAPPort, security: SecurityPlain, wantTLS: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := implicitTLSEnabledForEndpoint(tt.host, tt.port, tt.security)
+			if err != nil {
+				t.Fatalf("implicitTLSEnabledForEndpoint: %v", err)
+			}
+			if got != tt.wantTLS {
+				t.Fatalf("tls = %v, want %v", got, tt.wantTLS)
+			}
+		})
 	}
 }
 
