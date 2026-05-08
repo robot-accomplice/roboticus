@@ -14,6 +14,8 @@ const (
 	DefaultCameraRequireConsent = true
 	DefaultCameraMaxBytes       = 10 << 20
 	DefaultCameraRetention      = "ephemeral"
+
+	DefaultBrowserBackend = "native_cdp"
 )
 
 // MultimodalConfig holds multimodal input settings.
@@ -128,6 +130,9 @@ type BrowserConfig struct {
 	TimeoutSeconds int    `json:"timeout_seconds" toml:"timeout_seconds" mapstructure:"timeout_seconds"`
 	ProfileDir     string `json:"profile_dir,omitempty" toml:"profile_dir" mapstructure:"profile_dir"`
 	ExecutablePath string `json:"executable_path,omitempty" toml:"executable_path" mapstructure:"executable_path"`
+	Backend        string `json:"backend" toml:"backend" mapstructure:"backend"`
+	CarbonylPath   string `json:"carbonyl_path,omitempty" toml:"carbonyl_path" mapstructure:"carbonyl_path"`
+	CarbonylArgs   string `json:"carbonyl_args,omitempty" toml:"carbonyl_args" mapstructure:"carbonyl_args"`
 	Headless       bool   `json:"headless" toml:"headless" mapstructure:"headless"`
 }
 

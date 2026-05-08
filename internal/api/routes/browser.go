@@ -8,13 +8,10 @@ import (
 	"roboticus/internal/browser"
 )
 
-// BrowserStatus returns the browser's running state and CDP port.
+// BrowserStatus returns backend-aware browser runtime status.
 func BrowserStatus(b *browser.Browser) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"running":  b.IsRunning(),
-			"cdp_port": b.CDPPort(),
-		})
+		writeJSON(w, http.StatusOK, b.Status())
 	}
 }
 

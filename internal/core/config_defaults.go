@@ -195,6 +195,7 @@ func DefaultConfig() Config {
 		Browser: BrowserConfig{
 			CDPPort:        9222,
 			TimeoutSeconds: 30,
+			Backend:        DefaultBrowserBackend,
 			Headless:       true,
 		},
 		WebTools: WebToolsConfig{

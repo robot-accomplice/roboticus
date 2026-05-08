@@ -58,6 +58,38 @@ func TestBrowserConfig_Defaults(t *testing.T) {
 	}
 }
 
+func TestNewBrowser_NormalizesBackendSelection(t *testing.T) {
+	b := NewBrowser(BrowserConfig{})
+	if b.BackendName() != BackendNativeCDP {
+		t.Fatalf("backend = %q, want %q", b.BackendName(), BackendNativeCDP)
+	}
+
+	b = NewBrowser(BrowserConfig{Backend: BackendCarbonyl})
+	status := b.Status()
+	if status.Backend != BackendCarbonyl {
+		t.Fatalf("status backend = %q, want %q", status.Backend, BackendCarbonyl)
+	}
+	if status.Available {
+		t.Fatalf("carbonyl should not be reported available before adapter verification")
+	}
+}
+
+func TestBrowser_CarbonylSelectionFailsVisiblyWithoutNativeFallback(t *testing.T) {
+	b := NewBrowser(BrowserConfig{Backend: BackendCarbonyl})
+	err := b.Start()
+	if err == nil {
+		t.Fatal("expected carbonyl start to fail until adapter is verified")
+	}
+
+	result := b.Execute(context.Background(), &BrowserAction{Kind: ActionReadPage})
+	if result.Success || result.Error == "" {
+		t.Fatalf("result = %#v, want visible backend failure", result)
+	}
+	if b.Status().LastFailure == "" {
+		t.Fatalf("status should retain last backend failure")
+	}
+}
+
 func TestActionKind_Values(t *testing.T) {
 	kinds := []ActionKind{ActionNavigate, ActionClick, ActionType, ActionScreenshot, ActionEvaluate}
 	seen := make(map[ActionKind]bool)
