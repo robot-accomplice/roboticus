@@ -40,6 +40,7 @@ package daemon
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -51,6 +52,15 @@ import (
 
 	"roboticus/internal/core"
 )
+
+func stubLaunchctlNotLoaded(t *testing.T) {
+	t.Helper()
+	origRunLaunchctl := runLaunchctl
+	runLaunchctl = func(args ...string) error {
+		return fmt.Errorf("launchctl %v: Could not find specified service", args)
+	}
+	t.Cleanup(func() { runLaunchctl = origRunLaunchctl })
+}
 
 // TestPIDFile_RoundTripWithRestrictivePerms locks in the foundational
 // PID file contract: WritePIDFile creates the file with mode 0o600,
@@ -172,6 +182,8 @@ func TestPIDFile_OverwritesStalePID(t *testing.T) {
 // roboticus service is presumably not installed in the test
 // environment (or is in a stopped state).
 func TestControlStop_IdempotentWhenNotRunning(t *testing.T) {
+	stubLaunchctlNotLoaded(t)
+
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
 
@@ -193,6 +205,7 @@ func TestControlStop_RemovesStalePIDFileAndReturnsNil(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("PID-based liveness checks are Unix-only")
 	}
+	stubLaunchctlNotLoaded(t)
 
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)

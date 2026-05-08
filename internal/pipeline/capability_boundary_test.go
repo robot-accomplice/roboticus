@@ -131,7 +131,7 @@ func TestBoundary_DepsFieldsAreInterfacesOrNarrowTypes(t *testing.T) {
 		ft := field.Type
 
 		// Dereference pointer.
-		if ft.Kind() == reflect.Ptr {
+		if ft.Kind() == reflect.Pointer {
 			ft = ft.Elem()
 		}
 

@@ -104,6 +104,33 @@ func TestParseToolCallsFromText_DSMLInvoke(t *testing.T) {
 	}
 }
 
+func TestParseToolCallsFromText_DSMLSelfClosingInvoke(t *testing.T) {
+	content := `<｜｜DSML｜｜tool_calls>
+<｜｜DSML｜｜invoke name="get_runtime_context"/>
+</｜｜DSML｜｜tool_calls>`
+
+	calls := ParseToolCallsFromText(content)
+	if len(calls) != 1 {
+		t.Fatalf("got %d calls, want 1", len(calls))
+	}
+	if calls[0].Function.Name != "get_runtime_context" {
+		t.Fatalf("name = %q, want get_runtime_context", calls[0].Function.Name)
+	}
+	if calls[0].Function.Arguments != "{}" {
+		t.Fatalf("arguments = %q, want empty JSON object", calls[0].Function.Arguments)
+	}
+}
+
+func TestStripToolCallsFromText_RemovesDSMLToolCallsWithAttributes(t *testing.T) {
+	content := `<｜｜DSML｜｜tool_calls name="get_runtime_context">
+</｜｜DSML｜｜tool_calls>`
+
+	stripped := StripToolCallsFromText(content)
+	if stripped != "" {
+		t.Fatalf("stripped content = %q, want empty string", stripped)
+	}
+}
+
 func TestStripToolCallsFromText_RemovesEmbeddedJSON(t *testing.T) {
 	content := `I'll count the files.
 {"tool_call": {"name": "bash", "params": {"command": "find . -type f | wc -l"}}}

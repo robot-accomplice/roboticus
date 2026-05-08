@@ -228,7 +228,7 @@ func walkStruct(defaultVal, currentVal reflect.Value, prefix, section string) []
 
 		fieldType := field.Type
 		// Dereference pointers.
-		if fieldType.Kind() == reflect.Ptr {
+		if fieldType.Kind() == reflect.Pointer {
 			// For pointer fields, unwrap if non-nil, otherwise use zero value.
 			if !defField.IsNil() {
 				defField = defField.Elem()
@@ -331,7 +331,7 @@ func valueToInterface(v reflect.Value) any {
 		return nil
 	}
 	switch v.Kind() {
-	case reflect.Ptr:
+	case reflect.Pointer:
 		if v.IsNil() {
 			return nil
 		}

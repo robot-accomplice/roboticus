@@ -78,6 +78,38 @@ This file follows the same C4 conventions used elsewhere in the repo:
   workspace projection, feedback mutation, and theme catalog/lifecycle now run
   through one shared state/service path so HTTP routes, dashboard projections,
   CLI surfaces, and future channels cannot silently diverge.
+- database survivability is a daemon/storage maintenance concern. Periodic
+  integrity probes, verified SQLite-native backups, WAL-safe snapshotting,
+  derived-structure repair, and retention pruning belong to the storage layer
+  and daemon maintenance heartbeat, not to connector paths or release scripts.
+  A failed maintenance quick-check that maps to known rebuildable structures
+  must call the same DB-owned repair seam before surfacing as a failed
+  heartbeat task.
+- development and release behavior soaks must not run against the operator's
+  local installation database. Managed soak modes use disposable isolated
+  `state.db` files and may inherit config/provider sidecars from a separate
+  dev root such as `~/.roboticus-dev`, but they must never snapshot, restore,
+  clear cache, seed fixtures, or otherwise mutate `~/.roboticus/state.db`.
+  External soak mode is an explicit disposable-server override, not the default
+  path for release evidence.
+- tests and development diagnostics must not mutate local service-manager
+  artifacts either. `~/Library/LaunchAgents/roboticus.plist`, systemd user
+  units, Windows services, pid files, and operator launch logs are production
+  control-plane state for the local install. Tests may render service
+  definitions into temp paths, but they must not install Go test binaries,
+  nonexistent configs, or any test fixture into the real user service manager.
+- local desktop daemon installation must preserve database ownership. On macOS,
+  the default service install is a per-user LaunchAgent under
+  `~/Library/LaunchAgents` and starts in `gui/$UID`, because the configured
+  database, backups, wallet, keystore, logs, and workspace normally live under
+  the operator's home directory. A root LaunchDaemon is a system-deployment
+  opt-in, not the default local install path.
+- daemon lifecycle startup and shutdown must be synchronized as one ownership
+  path. `Start` owns the daemon cancellation context and registers the top-level
+  run goroutine before returning; `Stop` must not begin `WaitGroup.Wait` until
+  asynchronous subsystem registration has completed. Start/stop tests should
+  keep using the race detector because this boundary protects operator-visible
+  service liveness on macOS, Linux, and Windows.
 - unified pipeline-path enforcement follows the whole connector surface for a
   route family, not one legacy filename after a bounded split
 - benchmark route sub-surfaces such as exercise execution, historical rescore,
@@ -91,6 +123,13 @@ This file follows the same C4 conventions used elsewhere in the repo:
 - benchmark validity also requires provider/model runtime-state snapshots on
   the same benchmark seams, so empty or failed exercise rows can be attributed
   to capability weakness vs missing/unloaded/unreachable model state
+- behavioral soaks and model benchmarks must start with an operator-visible
+  resource-contention recommendation and a proceed/abort confirmation. Release
+  automation may use an explicit "assume quiesced" override, but the default
+  human path must ask the operator to quiesce other agents, local model
+  servers/jobs, browser automation, indexing, builds, and other CPU/GPU/disk
+  pressure before collecting latency, route-attribution, or behavioral
+  evidence.
 - benchmark scoring truth starts from the prompt contract, not generic
   verbosity or marker density; concise direct answers are not allowed to score
   poorly just because they omit irrelevant execution/delegation language
@@ -149,6 +188,11 @@ This file follows the same C4 conventions used elsewhere in the repo:
 - user-defined current-session topic anchors are working-memory evidence. A
   return-to-topic turn after tool interruptions must be able to recover the
   narrowed concern without exact magic phrases or whole-transcript injection.
+- return-to-topic reconciliation must preserve the intervening branch when the
+  operator asks whether it changed the recommendation. It is not enough to
+  restate the original topic anchor; the answer must explicitly account for the
+  blocked/failed/successful interruption fact and state whether that fact
+  changed the recommendation.
 - explicitly named narrowed concerns outrank incidental hyphenated labels from
   interrupted tool work or side topics. The request builder should label those
   anchors as named concerns so the model can distinguish the user's active
@@ -208,6 +252,16 @@ This file follows the same C4 conventions used elsewhere in the repo:
   recovering jobs remains a live scheduler-control operation until a secure
   daemon-control seam can replace API loopback without losing scheduler
   reload, lease, retry, or run-history semantics.
+- Scheduler inventory truth is pipeline-owned. Cron tools and scheduler
+  producers expose persisted job/run state and task payload evidence; they do
+  not decide conversational follow-up semantics such as "are these redundant?"
+  or "do they do different things?". When a read-side scheduler turn or
+  follow-up has observed scheduler evidence but the model emits a deferral,
+  false tool-denial, or non-answer, the unified pipeline may deterministically
+  project a bounded answer from that evidence. This is the same central
+  evidence-projection pattern used for count-only and inspection-listing
+  contracts, and it must not be reimplemented in HTTP, CLI, dashboard, cron
+  worker, or connector surfaces.
 - CLI session inspection commands distinguish persisted conversation
   projections from live session control. `sessions list`, `sessions show`, and
   `sessions export` read local session/message state through a shared producer.
@@ -302,6 +356,11 @@ This file follows the same C4 conventions used elsewhere in the repo:
   fallback prose; exhausted guards return structured failure evidence, retry
   through scoped corrective guidance, or preserve authoritative observed
   evidence
+- hard metadata/protocol hygiene is execution-critical even after successful
+  tools. Substantive execution progress may suppress retries for narrative
+  polish, but it must never suppress guards that prevent raw XML/HTML-like
+  markup, tool-call scaffolding, trust-boundary markers, continuation
+  scaffolds, or other internal protocol text from reaching user-facing output.
 - artifact-authoring truth is destination-specific. If the operator names or
   the pipeline resolves a writable destination root such as an Obsidian vault,
   a final claim that a document/note/file was created must be backed by typed
@@ -337,6 +396,26 @@ This file follows the same C4 conventions used elsewhere in the repo:
   explanatory prose violate the requested shape. This is evidence projection,
   not canned prose: the value must come from current-turn tool metadata or
   enumerable observed output.
+- inspection-listing projections must normalize tool-output adornments before
+  matching or emitting evidence. Size suffixes, bullet prefixes, quoting, and
+  path decorations are not part of the observed filename. The guard must accept
+  a final answer that names `foo.md` when the tool emitted `foo.md (123 bytes)`,
+  and deterministic projection should emit the normalized filename rather than
+  the transport decoration.
+- aggregate inspection proof counts must represent the full observed match set,
+  not the bounded display slice. Tools may cap user/model-facing output for
+  safety and context control, but their typed inspection metadata must preserve
+  the exact total when the tool has already enumerated it. Count-only projection
+  consumes that typed total so the model is not forced into manual per-folder
+  decomposition.
+- proof-shaped post-tool contracts may also bypass reflective model
+  finalization when the requested answer is fully determined by current-turn
+  tool evidence. File-existence checks and tightly bounded memory-disposition
+  rows are examples: the runtime may emit the observed existence result or
+  explicit `persist` / `do not persist` dispositions directly from successful
+  tool observations. This is a latency and reliability control, not a semantic
+  shortcut; open-ended analysis, artifact authoring, and ambiguous planning
+  must still use normal reflection.
 - action-bearing requests require capability-matched evidence. Generic ReAct
   activity, runtime-context lookup, memory recall, and skill inventory calls do
   not prove that filesystem, cron, browser, skill, or other requested actions
@@ -515,6 +594,11 @@ This file follows the same C4 conventions used elsewhere in the repo:
   for purely narrative-quality defects; post-success retries must be reserved
   for execution-critical failures that make the claimed work untrustworthy or
   materially incomplete
+- protocol hygiene violations are not narrative-quality defects. If the final
+  answer leaks raw XML/HTML-like markup or internal tool/protocol scaffolding,
+  the response is not safe to deliver as-is even when all requested tools
+  succeeded; the guard must retry, recover to evidence-backed content, or fail
+  closed.
 - once a side-effecting tool call has succeeded, the loop is not allowed to
   execute the same call again in the same turn unless that tool explicitly
   declares replay safety; replay protection must come from the central tool
@@ -999,11 +1083,20 @@ This file follows the same C4 conventions used elsewhere in the repo:
   status surfaces must converge on the Rust-compatible `<provider>_api_key`
   keystore name while preserving compatibility with older Go
   `provider_key:<name>` entries so existing credentials are not orphaned.
+  Legacy environment-style aliases such as `VENICE_API_KEY` are accepted only
+  at the same central credential-identity seam and normalized before storage or
+  lookup; CLI, dashboard, daemon, and provider dispatch code must not each
+  invent their own alias rules.
 - local keystore CLI commands are local secret-store operations, not daemon
   RPCs. `roboticus keystore set/remove/import/list/status` must be able to
   operate against the encrypted keystore while the daemon is stopped; the HTTP
   provider-key routes are the dashboard/remote-management seam, not the only
   write path for local operator credentials.
+- streaming and non-streaming provider routing must share the same failure
+  semantics for pre-content errors. A provider auth/credit/contract failure
+  before any streamed chunk is emitted is a model-attempt failure, not assistant
+  content, and must either advance through the same eligible fallback chain or
+  surface as a typed error without claiming a normal assistant response.
 - trace listings must preserve operator-usable turn identity: full turn ids
   remain directly copyable from the observability table, and truncation is
   allowed only as a presentation choice layered on top of the authoritative id
@@ -1384,6 +1477,10 @@ a return to the original topic that must correctly apply the narrowed context
 and the intervening tool-backed facts.
 The soak must verify state-based continuation resolution, not only a fixed list
 of accepted follow-up phrases.
+When the return prompt asks whether a blocked execution changed the prior
+recommendation, the output contract is two-part: preserve the topic anchor and
+preserve the blocked-execution fact. A response that only restates the original
+recommendation is incomplete even if the recommendation itself is unchanged.
 
 Inspection truth guards must match the requested inspection shape. Listing
 requests must surface concrete observed entries so meta-claims cannot pass as
@@ -1391,6 +1488,13 @@ execution. Count or aggregate requests must surface the numeric aggregate and
 method/evidence instead; requiring arbitrary listed entries for a count-only or
 count-and-method task is overconstraint and can turn a correct answer into a
 false failure.
+Inspection evidence comparison uses normalized entry names, not raw tool-output
+lines. A line such as `soak-test-design.md (29709 bytes)` proves the observed
+entry `soak-test-design.md`; rejecting that final answer because it omitted the
+size suffix is a guard false positive.
+Recursive glob tools may bound displayed matches, but the proof count is the
+total match count. A count-only filesystem prompt must not require the model to
+infer totals from a truncated listing or recursively shard the directory tree.
 
 ## 6.6 Supplementary Rule View — Tool Execution Admission Ownership
 
@@ -1650,6 +1754,12 @@ Forbidden architectural moves:
 - weakening TOTOF's `Render()` text or removing the
   `synthesizeFromToolResults` empty-response fallback in pursuit of
   simpler control flow; the lens stays sharp, the loop stays self-correcting
+- forcing every successful tool observation through another model reflection
+  call when the user requested a proof-shaped answer already determined by the
+  tool result. Reflection remains the default, but deterministic exits are the
+  correct seam for narrow existence, count, and explicit disposition contracts
+  because they avoid second-attempt latency and prevent reflection from
+  over-finalizing authoritative evidence into raw dumps or format drift.
 
 Capability-discovery corollary:
 
@@ -1657,6 +1767,35 @@ Capability-discovery corollary:
   roster, runtime context) must remain available under embedding failure and
   focused tool-pruning conditions; otherwise the agent can falsely conclude it
   lacks skills or tools that the runtime actually registered
+
+## 6.9 Supplementary Rule View — Provider Transcript Validity
+
+The provider boundary owns chat-transcript validity for every model attempt,
+including fallback attempts after a provider failure. No provider request may
+carry live structured tool-call protocol unless the assistant tool-call message
+and its complete matching tool results survive as one adjacent protocol span.
+Historical, partial, compacted, unpaired, or orphaned tool-call spans are
+evidence for the model, not live protocol obligations, and must be downgraded to
+plain assistant transcript before provider-specific serialization.
+
+This rule is runtime-level because fallback routing reuses the same assembled
+conversation across providers. If one provider rejects a malformed transcript,
+the next provider must receive a repaired transcript rather than inheriting the
+same poisoned request shape. Repairing this inside connectors, scenarios, or
+individual tools would split behavior by execution surface and violate the
+single-path execution contract.
+
+Forbidden architectural moves:
+
+- sending assistant `tool_calls` without the complete adjacent tool-result
+  messages required by the runtime's provider-neutral validity contract
+- preserving a surviving tool result as role `tool` after its matching
+  assistant tool call has been downgraded to transcript text
+- letting fallback or retry attempts reuse a malformed provider transcript
+  because the first rejected attempt already "proved" the route failed
+- repairing malformed tool-call history in connectors, soak scenarios, or
+  individual tool implementations instead of the centralized LLM request
+  normalization boundary
 
 ## 7. Supplementary Rule View — Delegation And Orchestration Ownership
 
@@ -1777,7 +1916,7 @@ flowchart LR
 
     subgraph Streaming["Streaming Delivery"]
         t1["Parse"]
-        t2["Chunk Format"]
+        t2["Typed Lifecycle Events\nstream_start / chunk / stream_end / error"]
     end
 
     shared["Shared Pre-Inference Pipeline Path"]
@@ -1785,6 +1924,30 @@ flowchart LR
     s1 --> shared --> s2
     t1 --> shared --> t2
 ```
+
+Streaming delivery has an additional liveness contract: the client must receive
+a typed lifecycle event before model deltas can be rendered, and every terminal
+path must deliver either `stream_end` or `error`. A stream that emits raw,
+untyped provider deltas may be technically active while still being invisible to
+the web chat, which is equivalent to no user response. The route owns this
+protocol framing; dashboard code should not infer lifecycle state from provider
+wire fragments.
+
+This contract is platform invariant. Windows browser sessions, local installs,
+and packaged release builds must not leave the user with only a thinking
+indicator: long-turn forecasting may explain delay, but the indicator must
+remain tied to a live request and every completion path must produce a visible
+assistant response or visible error.
+
+Forbidden architectural moves:
+
+- emitting raw `{delta: ...}` SSE payloads to a client that renders only typed
+  stream lifecycle events
+- ending a stream with only `[DONE]` when the UI contract expects `stream_end`
+- letting an error close the stream without a typed `error` payload that clears
+  the thinking state and gives the operator a visible failure
+- treating WebSocket lifecycle notifications as a substitute for the direct SSE
+  response stream consumed by web chat
 
 ## 9. Supplementary Rule View — Host Resource Snapshot Ownership
 

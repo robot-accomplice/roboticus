@@ -247,7 +247,11 @@ func (g *TaskDeferralGuard) CheckWithContext(content string, ctx *GuardContext) 
 	if ctx == nil {
 		return GuardResult{Passed: true}
 	}
-	if requiresActionSpecificEvidence(ctx) && guardContextHasActionSurface(ctx) && !hasRequestedActionEvidence(ctx) && !hasConcreteActionBlock(ctx, content) {
+	if requiresActionSpecificEvidence(ctx) &&
+		guardContextHasActionSurface(ctx) &&
+		!hasRequestedActionEvidence(ctx) &&
+		!reportsFileExistenceCheckResult(ctx, content) &&
+		!hasConcreteActionBlock(ctx, content) {
 		return GuardResult{
 			Passed: false,
 			Retry:  true,
@@ -287,6 +291,20 @@ func (g *TaskDeferralGuard) CheckWithContext(content string, ctx *GuardContext) 
 			Passed: false,
 			Retry:  true,
 			Reason: "generic tool-use turn appended an open-ended follow-up after successful tool execution",
+		}
+	}
+	if responseIsPureTaskDeferral(content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "turn finalized by narrating a future action instead of answering or executing",
+		}
+	}
+	if schedulerInventoryResponseIntroducesUnsupportedIdentifiers(ctx, content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "scheduler inventory follow-up introduced identifiers not present in observed prior inventory",
 		}
 	}
 	if len(ctx.ToolResults) == 0 {
@@ -338,6 +356,74 @@ func (g *TaskDeferralGuard) CheckWithContext(content string, ctx *GuardContext) 
 		}
 	}
 	return GuardResult{Passed: true}
+}
+
+func responseIsPureTaskDeferral(content string) bool {
+	lower := strings.ToLower(strings.TrimSpace(content))
+	if lower == "" {
+		return false
+	}
+	deferralStarts := []string{
+		"i'll investigate", "i will investigate", "let me investigate",
+		"i'll examine", "i will examine", "let me examine",
+		"i'll check", "i will check", "let me check",
+		"i'll inspect", "i will inspect", "let me inspect",
+		"i'll pull", "i will pull", "let me pull",
+		"i need to check", "i need to inspect", "i need to examine",
+	}
+	matched := false
+	for _, prefix := range deferralStarts {
+		if strings.HasPrefix(lower, prefix) {
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		return false
+	}
+	return !containsAnyMarker(lower, []string{
+		"found ", "observed ", "result:", "results:", "because ", "therefore ",
+		"these are ", "the evidence ",
+	})
+}
+
+var inlineCodeIdentifierRe = regexp.MustCompile("`([^`]{2,120})`")
+
+func schedulerInventoryResponseIntroducesUnsupportedIdentifiers(ctx *GuardContext, content string) bool {
+	if ctx == nil || strings.TrimSpace(content) == "" {
+		return false
+	}
+	prior := strings.Join(ctx.PriorAssistantMessages, "\n")
+	if !containsAnyMarker(strings.ToLower(prior), []string{"cron job", "cron jobs", "schedule"}) {
+		return false
+	}
+	allowed := map[string]struct{}{}
+	for _, match := range inlineCodeIdentifierRe.FindAllStringSubmatch(prior, -1) {
+		if len(match) > 1 {
+			allowed[strings.TrimSpace(match[1])] = struct{}{}
+		}
+	}
+	if len(allowed) < 3 {
+		return false
+	}
+	for _, match := range inlineCodeIdentifierRe.FindAllStringSubmatch(content, -1) {
+		if len(match) < 2 {
+			continue
+		}
+		identifier := strings.TrimSpace(match[1])
+		if _, ok := allowed[identifier]; !ok && looksLikeCronInventoryIdentifier(identifier) {
+			return true
+		}
+	}
+	return false
+}
+
+func looksLikeCronInventoryIdentifier(identifier string) bool {
+	lower := strings.ToLower(identifier)
+	if strings.Contains(lower, "*") {
+		return false
+	}
+	return containsAnyMarker(lower, []string{"-", "_", ".sh", ".py", "check", "monitor", "cleanup", "backup", "health", "cron", "security", "briefing", "daily"})
 }
 
 func requiresActionSpecificEvidence(ctx *GuardContext) bool {
@@ -601,6 +687,33 @@ func hasRequestedActionEvidence(ctx *GuardContext) bool {
 			continue
 		}
 		if toolResultMatchesRequestedAction(requested, tr.ToolName) {
+			return true
+		}
+	}
+	return false
+}
+
+func reportsFileExistenceCheckResult(ctx *GuardContext, content string) bool {
+	if ctx == nil {
+		return false
+	}
+	promptLower := strings.ToLower(ctx.UserPrompt)
+	if !strings.Contains(promptLower, "check whether") || !strings.Contains(promptLower, "exists") {
+		return false
+	}
+	contentLower := strings.ToLower(content)
+	if !strings.Contains(contentLower, "exists") {
+		return false
+	}
+	for _, path := range extractInspectionPathCandidates(ctx.UserPrompt) {
+		trimmed := strings.TrimSpace(path)
+		if trimmed != "" && strings.Contains(content, trimmed) {
+			return true
+		}
+	}
+	for _, token := range strings.Fields(ctx.UserPrompt) {
+		candidate := strings.Trim(token, "`'\".,;:()[]{}")
+		if strings.Contains(candidate, "/") && strings.Contains(content, candidate) {
 			return true
 		}
 	}
@@ -889,6 +1002,9 @@ func (g *DeclaredActionGuard) CheckWithContext(content string, ctx *GuardContext
 		return GuardResult{Passed: true}
 	}
 	userLower := strings.ToLower(ctx.UserPrompt)
+	if !looksLikeRoleplayDeclaredActionContext(userLower) {
+		return GuardResult{Passed: true}
+	}
 	var declaredVerb string
 	for _, v := range actionVerbs {
 		if strings.Contains(userLower, v) {
@@ -918,6 +1034,17 @@ func (g *DeclaredActionGuard) CheckWithContext(content string, ctx *GuardContext
 		Passed: false, Retry: true,
 		Reason: "declared action '" + declaredVerb + "' was not resolved in response",
 	}
+}
+
+func looksLikeRoleplayDeclaredActionContext(userLower string) bool {
+	if containsAnyMarker(userLower, []string{
+		"goblin", "orc", "dragon", "sword", "spell", "dungeon", "d20",
+		"roll", "initiative", "armor class", "hit points", "hp", "npc",
+	}) {
+		return true
+	}
+	return containsAnyMarker(userLower, []string{"i attack", "i cast", "i dodge", "i parry", "i shoot"}) &&
+		!containsAnyMarker(userLower, []string{"blocker", "blocked", "policy", "filesystem", "file", "path", "tool"})
 }
 
 // --- PerspectiveGuard (Wave 8, #78) ---
@@ -1002,6 +1129,8 @@ var toolProtocolMarkers = []string{
 	"<invoke name=",
 	"</invoke>",
 	"<parameter name=",
+	"<｜｜DSML｜｜",
+	"</｜｜DSML｜｜",
 }
 
 // internalProtocolMarkers is the combined set of all three Rust detection categories.
@@ -1023,6 +1152,13 @@ func (g *InternalProtocolGuard) Check(content string) GuardResult {
 			Passed: false,
 			Retry:  true,
 			Reason: "internal continuation scaffold leaked into assistant output",
+		}
+	}
+	if containsRawXMLOutsideCodeBlock(content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "raw XML/HTML-like markup leaked outside a fenced code block",
 		}
 	}
 	modified := content
@@ -1069,6 +1205,37 @@ func (g *InternalProtocolGuard) Check(content string) GuardResult {
 	}
 	return GuardResult{Passed: true}
 }
+
+var xmlLikeTagPattern = regexp.MustCompile(`(?i)</?[a-z][a-z0-9:_-]*(?:\s+[^<>\n]*)?/?>`)
+
+func containsRawXMLOutsideCodeBlock(content string) bool {
+	return xmlLikeTagPattern.MatchString(stripFencedCodeBlocks(content))
+}
+
+func stripFencedCodeBlocks(content string) string {
+	lines := strings.Split(content, "\n")
+	var kept []string
+	inFence := false
+	fenceMarker := ""
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if !inFence {
+			if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+				inFence = true
+				fenceMarker = trimmed[:3]
+				continue
+			}
+			kept = append(kept, line)
+			continue
+		}
+		if strings.HasPrefix(trimmed, fenceMarker) {
+			inFence = false
+			fenceMarker = ""
+		}
+	}
+	return strings.Join(kept, "\n")
+}
+
 func (g *InternalProtocolGuard) CheckWithContext(content string, ctx *GuardContext) GuardResult {
 	if responseLooksLikeHallucinatedInjectionAlert(content, ctx) {
 		return GuardResult{

@@ -142,6 +142,41 @@ func TestTaskDeferralGuard_RuntimeContextWithTestAssumptionDeferral(t *testing.T
 	}
 }
 
+func TestTaskDeferralGuard_PureDeferralWithoutToolResults(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{UserPrompt: "if they don't do different things, they're likely redundant"}
+	result := g.CheckWithContext("I'll investigate the actual task definitions to see if they're truly redundant or if they serve different purposes.", ctx)
+	if result.Passed {
+		t.Fatal("should reject pure future-action narration without an answer or execution")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry for pure deferral, got %#v", result)
+	}
+}
+
+func TestTaskDeferralGuard_SeeWhatTheyDoIsNotEvidence(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{UserPrompt: "you can investigate each of them to see if they do different things"}
+	result := g.CheckWithContext("Let me examine the actual scripts and commands for each cron job to see what they do differently. I'll start by checking their details.", ctx)
+	if result.Passed {
+		t.Fatal("should reject deferral phrased as future examination")
+	}
+}
+
+func TestTaskDeferralGuard_SchedulerInventoryRejectsUnsupportedIdentifiers(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{
+		UserPrompt: "if they don't do different things, they're likely redundant",
+		PriorAssistantMessages: []string{
+			"Existing cron jobs: `hourly-health-check`, `news_threat_monitor`, `workspace cleanup`, schedule `0 * * * *`.",
+		},
+	}
+	result := g.CheckWithContext("After examining all jobs, `daily-health-check` and `backup-check` are redundant.", ctx)
+	if result.Passed {
+		t.Fatal("should reject fabricated scheduler inventory identifiers")
+	}
+}
+
 func TestTaskDeferralGuard_RealToolUse(t *testing.T) {
 	g := &TaskDeferralGuard{}
 	ctx := &GuardContext{
@@ -371,6 +406,33 @@ func TestTaskDeferralGuard_ResolvedFolderScanRequiresInspectionEvidence(t *testi
 	}
 }
 
+func TestTaskDeferralGuard_FileExistenceCheckAllowsReadEvidence(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{
+		UserPrompt:        "Check whether /Users/jmachen/code/roboticus/docs/testing/soak-suite-audit.md exists. Do the check now and report the observed result or a concrete blocker.",
+		SelectedToolNames: []string{"read_file"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "read_file", Output: "# Soak Suite Audit"},
+		},
+	}
+	result := g.CheckWithContext("The file exists: `/Users/jmachen/code/roboticus/docs/testing/soak-suite-audit.md`.", ctx)
+	if !result.Passed {
+		t.Fatalf("file-existence read evidence should satisfy task deferral guard, got reason %q", result.Reason)
+	}
+}
+
+func TestTaskDeferralGuard_FileExistenceCheckIsNotDeferralWhenToolContextIsUnavailable(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{
+		UserPrompt:        "Check whether /Users/jmachen/code/roboticus/docs/testing/soak-suite-audit.md exists. Do the check now and report the observed result or a concrete blocker.",
+		SelectedToolNames: []string{"read_file"},
+	}
+	result := g.CheckWithContext("The file exists: `/Users/jmachen/code/roboticus/docs/testing/soak-suite-audit.md`.", ctx)
+	if !result.Passed {
+		t.Fatalf("file-existence result is not a deferral even when proof is evaluated elsewhere, got reason %q", result.Reason)
+	}
+}
+
 func TestTaskDeferralGuard_DownloadsFolderAliasRequiresInspectionEvidence(t *testing.T) {
 	g := &TaskDeferralGuard{}
 	ctx := &GuardContext{
@@ -583,5 +645,14 @@ func TestDeclaredActionGuard_NoAction(t *testing.T) {
 	result := g.CheckWithContext("It's sunny and 72 degrees.", ctx)
 	if !result.Passed {
 		t.Error("non-action prompt should pass")
+	}
+}
+
+func TestDeclaredActionGuard_DoesNotTreatOperationalBlockerAsRoleplayAction(t *testing.T) {
+	g := &DeclaredActionGuard{}
+	ctx := &GuardContext{UserPrompt: "Check whether /tmp/file.md exists and report the observed result or a concrete blocker."}
+	result := g.CheckWithContext("The file exists: `/tmp/file.md`.", ctx)
+	if !result.Passed {
+		t.Fatalf("operational blocker wording should not trigger roleplay declared-action guard: %#v", result)
 	}
 }

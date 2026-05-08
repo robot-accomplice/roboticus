@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -235,6 +236,36 @@ func TestPrunerAdapter_PlaywrightMCPWebRequestPinsBrowserTools(t *testing.T) {
 	}
 	if containsString(names, "ghola") {
 		t.Fatalf("selected tools = %v, want Playwright-specific request to prefer browser tools over ghola", names)
+	}
+}
+
+func TestPrunerAdapter_WebOrBrowserRequestKeepsHTTPFetchFallback(t *testing.T) {
+	reg := agent.NewToolRegistry()
+	reg.Register(&tools.EchoTool{})
+	reg.Register(tools.NewHTTPFetchTool())
+	reg.Register(stubTool{name: "browser_navigate", description: "Navigate to a URL"})
+	reg.Register(stubTool{name: "browser_snapshot", description: "Capture accessibility snapshot"})
+
+	sess := session.New("s1", "agent1", "Bot")
+	sess.AddUserMessage("Use a web or browser source-read tool to inspect https://example.com, then write the note.")
+
+	pruner := &prunerAdapter{
+		tools: reg,
+		toolSearchCfg: tools.ToolSearchConfig{
+			TopK:        3,
+			TokenBudget: 10000,
+		},
+	}
+	defs, _, err := pruner.PruneTools(context.Background(), sess)
+	if err != nil {
+		t.Fatalf("PruneTools returned error: %v", err)
+	}
+	names := toolDefNames(defs)
+	if !containsString(names, "http_fetch") {
+		t.Fatalf("selected tools = %v, want http_fetch retained as browser-independent source-read fallback", names)
+	}
+	if !containsString(names, "browser_navigate") {
+		t.Fatalf("selected tools = %v, want browser_navigate retained for browser-capable source read", names)
 	}
 }
 
@@ -1394,16 +1425,27 @@ func TestStreamAdapter_PrepareStream(t *testing.T) {
 // Uninstall / Control exercise
 // ---------------------------------------------------------------------------
 
-func TestUninstall_InvalidDB(t *testing.T) {
+func TestUninstall_DoesNotOpenDB(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS LaunchAgent uninstall path only")
+	}
+	t.Setenv("HOME", t.TempDir())
+	origRunLaunchctl := runLaunchctl
+	runLaunchctl = func(args ...string) error { return nil }
+	t.Cleanup(func() { runLaunchctl = origRunLaunchctl })
+
 	cfg := core.DefaultConfig()
 	cfg.Database.Path = "/nonexistent/deep/path/db.sqlite"
 	err := Uninstall(&cfg)
-	if err == nil {
-		t.Error("should fail with invalid DB")
+	if err != nil {
+		t.Fatalf("uninstall must not open or validate the agent DB: %v", err)
 	}
 }
 
 func TestControl_InvalidDB(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Setenv("HOME", t.TempDir())
+	}
 	cfg := core.DefaultConfig()
 	cfg.Database.Path = "/nonexistent/deep/path/db.sqlite"
 	err := Control(&cfg, "start")

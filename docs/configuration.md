@@ -56,7 +56,7 @@ cron_max_concurrency = 4
 |-------|------|---------|-------------|
 | `path` | string | `~/.roboticus/roboticus.db` | Path to SQLite database file. Created automatically if it doesn't exist. |
 
-The database uses WAL journal mode with foreign keys enabled and a 5-second busy timeout. Maximum 4 open connections.
+The database uses WAL journal mode with foreign keys enabled and a 5-second busy timeout. Maximum 4 open connections. The daemon maintenance heartbeat owns periodic database integrity checks and verified SQLite-native backups when `[backups].enabled` is true.
 
 ---
 
@@ -118,13 +118,19 @@ declaratively.
 Each provider is configured as a named section. Higher-precedence entries fill
 or override lower-precedence defaults.
 
+Provider secrets are user-scoped, not installation-scoped. Installing the
+binary with `sudo` does not mean the daemon or CLI should be run as root; the
+process that runs Roboticus reads that user's `~/.roboticus/keystore.enc`.
+If the daemon is started as a different OS user than the CLI, those processes
+will read different keystores and provider keys will appear missing.
+
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `url` | string | — | Base URL for the provider API. |
 | `tier` | string | — | Provider tier: `"T1"` (local), `"T2"` (proxy), `"T3"` (cloud). |
 | `format` | string | `""` | Wire format: `"openai"`, `"anthropic"`, `"google"`, `"ollama"`. |
 | `api_key_env` | string | `""` | Legacy bundled-provider metadata only; runtime authentication uses the keystore. |
-| `api_key_ref` | string | `""` | Keystore key reference. Provider keys managed through the workspace API use `<provider>_api_key`; legacy `provider_key:<name>` entries are still read for compatibility. |
+| `api_key_ref` | string | `""` | Keystore key reference. Provider keys managed through the workspace API use `<provider>_api_key`; legacy `provider_key:<name>` entries are still read for compatibility. Operator-facing aliases such as `VENICE_API_KEY` normalize to the canonical `venice_api_key` entry before lookup or storage. |
 | `chat_path` | string | `""` | Override for the chat completions endpoint path. |
 | `embedding_path` | string | `""` | Endpoint path for embeddings. |
 | `embedding_model` | string | `""` | Model name for embeddings. |
@@ -351,6 +357,32 @@ The wallet requires a passphrase set via `ROBOTICUS_WALLET_PASSPHRASE` environme
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `dir` | string | `~/.roboticus/plugins` | Plugin discovery directory. |
+
+---
+
+## `[backups]` — Database Integrity And Backups
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `enabled` | bool | `true` | Enable daemon-maintenance database integrity checks and verified snapshots. |
+| `retention_days` | int | `30` | Remove verified database snapshots older than this many days. |
+| `max_count` | int | `24` | Keep at most this many verified database snapshots. |
+| `directory` | string | `""` | Optional backup directory. Empty uses `<database-dir>/backups/database`. |
+| `database_snapshot_interval_minutes` | int | `360` | Minimum interval between verified SQLite-native database snapshots. |
+| `integrity_check_interval_minutes` | int | `60` | Minimum interval between `PRAGMA quick_check` probes. |
+
+Database snapshots are created through SQLite snapshot semantics, verified with
+`PRAGMA quick_check`, and pruned only after verification succeeds. Raw
+`state.db`/`state.db-wal` file copying is not a valid live backup mechanism.
+
+```toml
+[backups]
+enabled = true
+retention_days = 30
+max_count = 24
+database_snapshot_interval_minutes = 360
+integrity_check_interval_minutes = 60
+```
 
 ---
 

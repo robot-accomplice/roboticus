@@ -1,6 +1,7 @@
 package models
 
 import (
+	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -180,6 +181,61 @@ func suppressBenchmarkFrameworkLogs() func() {
 		return func() { zerolog.SetGlobalLevel(previous) }
 	}
 	return func() {}
+}
+
+func confirmBenchmarkQuiescedEnvironment(cmd *cobra.Command, assumeQuiesced bool) error {
+	out := cmd.OutOrStdout()
+	if _, err := fmt.Fprintln(out); err != nil {
+		return fmt.Errorf("write benchmark quiescence warning: %w", err)
+	}
+	if _, err := fmt.Fprintln(out, "  Resource contention warning"); err != nil {
+		return fmt.Errorf("write benchmark quiescence warning: %w", err)
+	}
+	if _, err := fmt.Fprintln(out, "  Recommended before starting: quiesce other Roboticus agents/daemons, local model servers or model-heavy jobs, browser automation, indexing, builds, and other CPU/GPU/disk-heavy applications."); err != nil {
+		return fmt.Errorf("write benchmark quiescence warning: %w", err)
+	}
+	if _, err := fmt.Fprintln(out, "  Benchmark quality, latency, model-route attribution, and host-resource telemetry are only meaningful when resource contention is controlled."); err != nil {
+		return fmt.Errorf("write benchmark quiescence warning: %w", err)
+	}
+	if assumeQuiesced || truthyEnv("ROBOTICUS_ASSUME_QUIESCED") {
+		if _, err := fmt.Fprintln(out, "  ROBOTICUS_ASSUME_QUIESCED/--assume-quiesced set; continuing without interactive confirmation."); err != nil {
+			return fmt.Errorf("write benchmark quiescence warning: %w", err)
+		}
+		return nil
+	}
+	if !stdinIsTerminal() {
+		return fmt.Errorf("interactive confirmation required before benchmarking; re-run from a terminal and answer yes, or pass --assume-quiesced / set ROBOTICUS_ASSUME_QUIESCED=1 only after intentionally quiescing the host")
+	}
+	if _, err := fmt.Fprint(out, "  Proceed with host quiesced? [y/N] "); err != nil {
+		return fmt.Errorf("write benchmark quiescence prompt: %w", err)
+	}
+	reader := bufio.NewReader(cmd.InOrStdin())
+	answer, err := reader.ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return fmt.Errorf("read benchmark confirmation: %w", err)
+	}
+	answer = strings.ToLower(strings.TrimSpace(answer))
+	if answer == "y" || answer == "yes" {
+		return nil
+	}
+	return fmt.Errorf("benchmark aborted before exercising models")
+}
+
+func truthyEnv(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(name))) {
+	case "1", "true", "yes", "y":
+		return true
+	default:
+		return false
+	}
+}
+
+func stdinIsTerminal() bool {
+	info, err := os.Stdin.Stat()
+	if err != nil {
+		return false
+	}
+	return info.Mode()&os.ModeCharDevice != 0
 }
 
 var modelsCmd = &cobra.Command{
@@ -483,6 +539,10 @@ FLAGS:
   --warmup MODE    Warm-up policy: auto, skip, or force. Auto preserves
                    current baseline behavior; skip is useful for focused
                    scoring/classification diagnosis on local models.
+  --assume-quiesced
+                   Skip the interactive resource-contention confirmation
+                   after printing the host-quiescence recommendation. Use
+                   only after intentionally quiescing agents/local models.
   --new-only       Resume missing benchmark rows only. Completed canonical
                    rows are skipped; partially completed models continue.
                    Only applies when no model args are given.
@@ -533,6 +593,10 @@ scored latency averages. Cloud models skip warm-up.`,
 			if intentFilter != nil && rowIntent != *intentFilter {
 				return fmt.Errorf("prompt row %s conflicts with intent filter %s", promptFilter, intentLabel)
 			}
+		}
+		assumeQuiesced, _ := cmd.Flags().GetBool("assume-quiesced")
+		if err := confirmBenchmarkQuiescedEnvironment(cmd, assumeQuiesced); err != nil {
+			return err
 		}
 
 		restoreLogLevel := suppressBenchmarkFrameworkLogs()
@@ -1856,6 +1920,7 @@ func init() {
 	modelsExerciseCmd.Flags().String("intent", "", "Exercise only one canonical intent class from the matrix")
 	modelsExerciseCmd.Flags().String("prompt", "", "Exercise one exact canonical prompt row, e.g. TOOL_USE:C2")
 	modelsExerciseCmd.Flags().String("warmup", string(llm.ExerciseWarmupAuto), "Warm-up policy: auto, skip, or force")
+	modelsExerciseCmd.Flags().Bool("assume-quiesced", false, "Skip resource-contention confirmation after intentionally quiescing the host")
 	modelsExerciseCmd.Flags().Float64("min-quality", 0, "Minimum quality threshold (0.0-1.0) — flag models below this for removal")
 	modelsExerciseCmd.Flags().Bool("new-only", false, "Only exercise missing canonical prompt rows (ignored when explicit args are given)")
 	modelsExerciseCmd.Flags().Bool("flush", false, "Flush ALL existing quality observations before exercising (preserves the old `baseline` command's reset-first semantics)")

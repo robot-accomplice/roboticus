@@ -4,6 +4,78 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.12] - 2026-05-08
+
+### Fixed
+
+- Hardened `roboticus upgrade all` against transient GitHub release-asset CDN
+  failures by retrying temporary HTTP failures and falling back from
+  `browser_download_url` to the GitHub release asset API URL with
+  `Accept: application/octet-stream`.
+- Added retry/backoff to the public Linux/macOS and Windows bootstrap
+  installers so fresh installs do not fail on a single transient
+  `SHA256SUMS.txt` or binary download error.
+- Added install/update regression coverage for transient asset recovery across
+  `upgrade all`, `install.sh`, and `install.ps1`.
+
+## [1.0.11] - 2026-05-07
+
+### Fixed
+
+- Closed the web/chat streaming liveness gap where a turn could be marked
+  successful without durable, visible assistant content.
+- Made stream finalization pipeline-owned and fail-closed: empty/unusable
+  streams now emit typed visible errors instead of persisting blank assistant
+  messages.
+- Preserved pre-chunk streaming provider errors so credit/quota failures still
+  trip the provider credit breaker before falling back.
+- Prevented macOS service-install tests from contaminating the operator's real
+  LaunchAgent by refusing Go test binaries and explicit missing config paths at
+  the daemon install seam.
+- Extended the local-state isolation rule from databases to service-manager
+  artifacts such as LaunchAgents, pid files, and operator launch logs.
+- Routed repairable maintenance `quick_check` failures through the central
+  DB-owned derived-structure repair seam before failing heartbeat tasks, while
+  preserving fail-closed behavior for authoritative or unknown corruption.
+- Raised the CI/release Go toolchain to `1.26.3` so security scans run on the
+  standard-library fixes required by `govulncheck`.
+- Synchronized daemon startup worker registration with shutdown waiting so
+  `Start`/`Stop` remains race-detector clean on macOS service lifecycle tests.
+
+## [1.0.10] - 2026-05-07
+
+### Fixed
+
+- Moved macOS local daemon install/start onto the user LaunchAgent path
+  (`~/Library/LaunchAgents`, `gui/$UID`) instead of defaulting local desktop
+  installs through root LaunchDaemons.
+- Isolated behavior soaks from the operator's live `~/.roboticus/state.db` by
+  default and removed report assumptions tied to live DB snapshotting.
+- Added mandatory resource-contention warnings and proceed confirmations to
+  behavior soaks and model benchmarks, with explicit CI/release overrides.
+- Centralized scheduler inventory follow-up projection so observed cron
+  evidence is not lost at finalization or misread as a cron-creation request.
+- Made stale sidecar repair output actionable by naming blocked paths and
+  printing concrete cleanup commands.
+- Hardened provider-key alias normalization, OpenAI-compatible tool-call
+  history repair, final-model route attribution, and repairable semantic-memory
+  derived-index handling.
+
+## [1.0.9] - 2026-05-06
+
+### Fixed
+
+- Published the post-`v1.0.8` behavioral hotfix as `v1.0.9` so installer and
+  upgrade flows can resolve a newer binary artifact instead of remaining on the
+  original `v1.0.8` tag.
+- Hardened the release workflow's changelog validation so release versions are
+  matched literally rather than interpreted as regular expressions.
+- Added a normative SemVer policy and moved the planned feature slate formerly
+  parked after `v1.0.9` to `v1.1.0`; patch numbers remain reserved for
+  hotfix-class releases.
+- Preserved the final expanded behavior-soak gate evidence for the hotfix:
+  `33/33` scenarios passed with all qualitative scorecard families graded `A`.
+
 ## [1.0.8] - 2026-05-04
 
 ### Changed

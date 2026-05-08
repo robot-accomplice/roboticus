@@ -179,15 +179,21 @@ func TestMandate_NoDuplicatedBusinessLogicInRoutes(t *testing.T) {
 // TestMandate_StreamingCallsFinalizeStream (Rule 7.2)
 // Verifies the streaming handler calls FinalizeStream after the SSE loop.
 func TestMandate_StreamingCallsFinalizeStream(t *testing.T) {
-	src := readRouteFile("agent.go")
-	if src == "" {
-		t.Skip("agent.go not found")
+	entries, err := os.ReadDir(routesDir())
+	if err != nil {
+		t.Fatalf("read routes dir: %v", err)
 	}
 
-	// The streaming handler must contain FinalizeStream call.
-	if !strings.Contains(src, "FinalizeStream") {
-		t.Error("routes/agent.go streaming handler does not call FinalizeStream — Rule 7.2 violation")
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") || strings.HasSuffix(e.Name(), "_test.go") {
+			continue
+		}
+		src := readRouteFile(e.Name())
+		if strings.Contains(src, "func AgentMessageStream") && strings.Contains(src, "FinalizeStream") {
+			return
+		}
 	}
+	t.Error("routes streaming handler does not call FinalizeStream — Rule 7.2 violation")
 }
 
 // TestMandate_StreamingAndStandardRemainPreInferenceEquivalent (Rule 7.2)

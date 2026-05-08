@@ -849,6 +849,7 @@ func (s *Service) Stream(ctx context.Context, req *Request) (<-chan StreamChunk,
 		}
 	}
 
+	var lastErr error
 	for _, pm := range streamChain {
 		client, ok := s.providers[pm.provider]
 		if !ok {
@@ -865,10 +866,33 @@ func (s *Service) Stream(ctx context.Context, req *Request) (<-chan StreamChunk,
 		streamReq.Model = pm.model
 		chunks, errs := client.Stream(ctx, &streamReq)
 
+		firstChunk, preChunkErr, ok := awaitFirstStreamResult(ctx, chunks, errs)
+		if preChunkErr != nil {
+			lastErr = preChunkErr
+			recordProviderAttemptFailure(cb, preChunkErr)
+			log.Warn().Err(preChunkErr).Str("provider", pm.provider).Str("model", pm.model).Msg("stream provider failed before content, trying next")
+			continue
+		}
+		if !ok {
+			lastErr = core.NewError(core.ErrLLM, fmt.Sprintf("provider %s stream closed without content", pm.provider))
+			recordProviderAttemptFailure(cb, lastErr)
+			log.Warn().Err(lastErr).Str("provider", pm.provider).Str("model", pm.model).Msg("stream provider closed before content, trying next")
+			continue
+		}
+
 		// Wrap to track circuit breaker state and cache the full response.
-		outChunks, outErrs := s.wrapStreamBreaker(ctx, chunks, errs, cb, pm.provider)
+		outChunks, outErrs := s.wrapStreamBreaker(ctx, prependStreamChunk(ctx, firstChunk, chunks), errs, cb, pm.provider)
 		outChunks = s.wrapStreamCache(ctx, outChunks, req)
 		return outChunks, outErrs
+	}
+
+	if lastErr != nil {
+		chunks := make(chan StreamChunk)
+		errs := make(chan error, 1)
+		close(chunks)
+		errs <- lastErr
+		close(errs)
+		return chunks, errs
 	}
 
 	// No providers available.
@@ -878,6 +902,76 @@ func (s *Service) Stream(ctx context.Context, req *Request) (<-chan StreamChunk,
 	errs <- core.NewError(core.ErrLLM, "no providers available for streaming")
 	close(errs)
 	return chunks, errs
+}
+
+func awaitFirstStreamResult(ctx context.Context, chunks <-chan StreamChunk, errs <-chan error) (StreamChunk, error, bool) {
+	for {
+		select {
+		case chunk, ok := <-chunks:
+			if !ok {
+				select {
+				case err, ok := <-errs:
+					if ok && err != nil {
+						return StreamChunk{}, err, false
+					}
+				default:
+				}
+				return StreamChunk{}, nil, false
+			}
+			return chunk, nil, true
+		case err, ok := <-errs:
+			if ok && err != nil {
+				return StreamChunk{}, err, false
+			}
+			if !ok {
+				errs = nil
+			}
+		case <-ctx.Done():
+			return StreamChunk{}, ctx.Err(), false
+		}
+		if errs == nil {
+			select {
+			case chunk, ok := <-chunks:
+				if !ok {
+					return StreamChunk{}, nil, false
+				}
+				return chunk, nil, true
+			case <-ctx.Done():
+				return StreamChunk{}, ctx.Err(), false
+			}
+		}
+	}
+}
+
+func prependStreamChunk(ctx context.Context, first StreamChunk, rest <-chan StreamChunk) <-chan StreamChunk {
+	out := make(chan StreamChunk, 32)
+	go func() {
+		defer close(out)
+		select {
+		case out <- first:
+		case <-ctx.Done():
+			return
+		}
+		for chunk := range core.OrDone(ctx.Done(), rest) {
+			select {
+			case out <- chunk:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return out
+}
+
+func recordProviderAttemptFailure(cb *CircuitBreaker, err error) {
+	if cb == nil || err == nil {
+		return
+	}
+	if errors.Is(err, core.ErrCreditExhausted) {
+		cb.RecordCreditError()
+		return
+	}
+	cb.RecordFailure()
 }
 
 // IntentQuality returns the intent-class quality tracker for external access.

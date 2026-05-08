@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -97,6 +98,12 @@ func (c *captureRunner) Run(ctx context.Context, _ pipeline.Config, input pipeli
 		MessageID: "m1",
 		Content:   "ok",
 	}, nil
+}
+
+type erringStreamFinalizer struct{}
+
+func (e erringStreamFinalizer) FinalizeStream(_ context.Context, _ *pipeline.Outcome, _ string) error {
+	return core.NewError(core.ErrGuardExhausted, "stream finalization rejected empty assistant content")
 }
 
 func TestAgentMessageIncludesModelShiftNotice(t *testing.T) {
@@ -252,5 +259,181 @@ func TestAgentMessage_AttachesPerModelCallTimeout(t *testing.T) {
 	}
 	if _, ok := runner.ctx.Deadline(); ok {
 		t.Fatal("model call timeout must not create a whole-turn deadline by itself")
+	}
+}
+
+func TestAgentMessageStream_EmitsTypedLifecycleEvents(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"},\"finish_reason\":null}]}\n\n"))
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\" world\"},\"finish_reason\":\"stop\"}]}\n\n"))
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer upstream.Close()
+
+	svc, err := llm.NewService(llm.ServiceConfig{
+		Primary: "stream-provider/gpt-stream",
+		Providers: []llm.Provider{{
+			Name:   "stream-provider",
+			URL:    upstream.URL,
+			Format: llm.FormatOpenAI,
+		}},
+	}, nil)
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+
+	runner := &captureRunner{outcome: &pipeline.Outcome{
+		SessionID: "s-stream",
+		TurnID:    "t-stream",
+		Stream:    true,
+		StreamRequest: &llm.Request{
+			Model:    "stream-provider/gpt-stream",
+			Messages: []llm.Message{{Role: "user", Content: "hello"}},
+		},
+	}}
+	handler := AgentMessageStream(runner, svc, "Duncan")
+
+	body, err := json.Marshal(map[string]any{"content": "hello", "session_id": "s-stream"})
+	if err != nil {
+		t.Fatalf("marshal body: %v", err)
+	}
+	req := httptest.NewRequest("POST", "/api/agent/message/stream", bytes.NewReader(body))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	stream := rec.Body.String()
+	for _, needle := range []string{
+		`"type":"stream_start"`,
+		`"type":"chunk"`,
+		`"delta":"Hello"`,
+		`"delta":" world"`,
+		`"type":"stream_end"`,
+		`"turn_id":"t-stream"`,
+	} {
+		if !strings.Contains(stream, needle) {
+			t.Fatalf("stream missing %s in:\n%s", needle, stream)
+		}
+	}
+	if strings.Contains(stream, `data: [DONE]`) {
+		t.Fatalf("web chat stream should use typed stream_end instead of raw [DONE]:\n%s", stream)
+	}
+}
+
+func TestAgentMessageStream_EmitsTypedErrorOnProviderFailure(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":{"message":"provider unavailable"}}`))
+	}))
+	defer upstream.Close()
+
+	svc, err := llm.NewService(llm.ServiceConfig{
+		Primary: "stream-provider/gpt-stream",
+		Providers: []llm.Provider{{
+			Name:   "stream-provider",
+			URL:    upstream.URL,
+			Format: llm.FormatOpenAI,
+		}},
+	}, nil)
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+
+	runner := &captureRunner{outcome: &pipeline.Outcome{
+		SessionID: "s-stream",
+		TurnID:    "t-stream",
+		Stream:    true,
+		StreamRequest: &llm.Request{
+			Model:    "stream-provider/gpt-stream",
+			Messages: []llm.Message{{Role: "user", Content: "hello"}},
+		},
+	}}
+	handler := AgentMessageStream(runner, svc, "Duncan")
+
+	body, err := json.Marshal(map[string]any{"content": "hello", "session_id": "s-stream"})
+	if err != nil {
+		t.Fatalf("marshal body: %v", err)
+	}
+	req := httptest.NewRequest("POST", "/api/agent/message/stream", bytes.NewReader(body))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	stream := rec.Body.String()
+	for _, needle := range []string{
+		`"type":"stream_start"`,
+		`"type":"error"`,
+		`provider unavailable`,
+	} {
+		if !strings.Contains(stream, needle) {
+			t.Fatalf("stream missing %s in:\n%s", needle, stream)
+		}
+	}
+	if strings.Contains(stream, `"type":"stream_end"`) {
+		t.Fatalf("failed provider stream must not claim normal stream_end:\n%s", stream)
+	}
+}
+
+func TestAgentMessageStream_EmitsTypedErrorWhenFinalizationRejectsEmptyContent(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"   \"},\"finish_reason\":\"stop\"}]}\n\n"))
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer upstream.Close()
+
+	svc, err := llm.NewService(llm.ServiceConfig{
+		Primary: "stream-provider/gpt-stream",
+		Providers: []llm.Provider{{
+			Name:   "stream-provider",
+			URL:    upstream.URL,
+			Format: llm.FormatOpenAI,
+		}},
+	}, nil)
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+
+	runner := &captureRunner{outcome: &pipeline.Outcome{
+		SessionID: "s-stream",
+		TurnID:    "t-stream-empty",
+		Stream:    true,
+		StreamRequest: &llm.Request{
+			Model:    "stream-provider/gpt-stream",
+			Messages: []llm.Message{{Role: "user", Content: "hello"}},
+		},
+	}}
+	handler := AgentMessageStream(runner, svc, "Duncan", erringStreamFinalizer{})
+
+	body, err := json.Marshal(map[string]any{"content": "hello", "session_id": "s-stream"})
+	if err != nil {
+		t.Fatalf("marshal body: %v", err)
+	}
+	req := httptest.NewRequest("POST", "/api/agent/message/stream", bytes.NewReader(body))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	stream := rec.Body.String()
+	for _, needle := range []string{
+		`"type":"stream_start"`,
+		`"type":"error"`,
+		`stream finalization rejected empty assistant content`,
+		`"turn_id":"t-stream-empty"`,
+	} {
+		if !strings.Contains(stream, needle) {
+			t.Fatalf("stream missing %s in:\n%s", needle, stream)
+		}
+	}
+	if strings.Contains(stream, `"type":"stream_end"`) {
+		t.Fatalf("empty stream must not claim normal stream_end:\n%s", stream)
 	}
 }

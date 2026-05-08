@@ -676,11 +676,14 @@ func TestMarshalOpenAI_ProviderProfileDowngradesHistoricalToolReplayMissingReaso
 		t.Fatalf("historical tool message should be downgraded: %v", oldTool)
 	}
 	currentAssistant := msgs[3].(map[string]any)
-	if currentAssistant["reasoning_content"] != "I need the current tool result." {
-		t.Fatalf("current reasoning_content = %v", currentAssistant["reasoning_content"])
+	if _, hasReasoning := currentAssistant["reasoning_content"]; hasReasoning {
+		t.Fatalf("unpaired current assistant should not keep reasoning_content: %v", currentAssistant)
 	}
-	if _, hasToolCalls := currentAssistant["tool_calls"]; !hasToolCalls {
-		t.Fatalf("current assistant should keep structured tool_calls: %v", currentAssistant)
+	if _, hasToolCalls := currentAssistant["tool_calls"]; hasToolCalls {
+		t.Fatalf("unpaired current assistant should not keep structured tool_calls: %v", currentAssistant)
+	}
+	if got := currentAssistant["content"].(string); !strings.Contains(got, "Assistant requested tool read_file") {
+		t.Fatalf("current assistant content = %q", got)
 	}
 }
 
@@ -736,7 +739,7 @@ func TestPrepareRequest_ProviderProfileDowngradesMissingReasoningContentBeforeDi
 	}
 }
 
-func TestMarshalOpenAI_ToolResultContentPresent(t *testing.T) {
+func TestMarshalOpenAI_OrphanToolResultDowngradedBeforeDispatch(t *testing.T) {
 	c := &Client{provider: &Provider{Format: FormatOpenAI}}
 	req := &Request{
 		Model: "gpt-4",
@@ -754,16 +757,16 @@ func TestMarshalOpenAI_ToolResultContentPresent(t *testing.T) {
 	msgs := raw["messages"].([]any)
 	toolMsg := msgs[0].(map[string]any)
 
-	if toolMsg["role"] != "tool" {
+	if toolMsg["role"] != "assistant" {
 		t.Errorf("role = %v", toolMsg["role"])
 	}
-	if toolMsg["tool_call_id"] != "call_abc" {
+	if _, hasToolCallID := toolMsg["tool_call_id"]; hasToolCallID {
 		t.Errorf("tool_call_id = %v", toolMsg["tool_call_id"])
 	}
-	if toolMsg["content"] != "result data" {
+	if got := toolMsg["content"].(string); !strings.Contains(got, "Tool result from recall_memory: result data") {
 		t.Errorf("content = %v", toolMsg["content"])
 	}
-	if toolMsg["name"] != "recall_memory" {
+	if _, hasName := toolMsg["name"]; hasName {
 		t.Errorf("name = %v", toolMsg["name"])
 	}
 }

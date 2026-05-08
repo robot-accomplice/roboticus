@@ -58,6 +58,9 @@ func (p PendingActionArtifact) Render() string {
 }
 
 func extractPendingActionCandidate(s string) (string, string) {
+	if action := extractBlockedArtifactWriteAction(s); action != "" {
+		return action, "blocked_artifact_write"
+	}
 	if action := extractStructuredNextSteps(s); action != "" {
 		return action, "structured_next_steps"
 	}
@@ -67,6 +70,19 @@ func extractPendingActionCandidate(s string) (string, string) {
 		}
 	}
 	return "", ""
+}
+
+func extractBlockedArtifactWriteAction(s string) string {
+	compact := compactWhitespace(s)
+	lower := strings.ToLower(compact)
+	if !strings.Contains(lower, "could not complete the requested artifact write") &&
+		!strings.Contains(lower, "no file or note has been verified as written") {
+		return ""
+	}
+	if !strings.Contains(lower, "retry") && !strings.Contains(lower, "exact path") {
+		return ""
+	}
+	return "Retry the requested artifact write using the same document objective and the operator-provided destination/path. Do not ask what action to retry; write the artifact or report the concrete tool, policy, sandbox, provider, or filesystem blocker."
 }
 
 func extractStructuredNextSteps(s string) string {

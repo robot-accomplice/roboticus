@@ -365,19 +365,18 @@ type validationRule struct {
 func (r *validationRule) Name() string  { return "validation" }
 func (r *validationRule) Priority() int { return 6 }
 
+var dangerousShellChainPattern = regexp.MustCompile(`(?i);\s*(?:[\w./-]*/)?(?:rm|curl|wget)(?:\s|$)`)
+
 // looksMalicious detects shell injection and path traversal patterns.
 // Rust parity: policy.rs ValidationRule::looks_malicious() — specific compound
 // checks, NOT blanket pattern matching. Allows legitimate pipe/redirect/chain usage.
 func looksMalicious(s string) bool {
 	// Shell injection: $ combined with ( or ` or ${ (command substitution).
-	if strings.Contains(s, "$") &&
-		(strings.Contains(s, "(") || strings.Contains(s, "`") || strings.Contains(s, "${")) {
+	if strings.Contains(s, "$(") || strings.Contains(s, "${") || strings.Contains(s, "$`") {
 		return true
 	}
 	// Semicolon chaining only when combined with dangerous commands.
-	lower := strings.ToLower(s)
-	if strings.Contains(s, "; ") &&
-		(strings.Contains(lower, "rm ") || strings.Contains(lower, "curl ") || strings.Contains(lower, "wget ")) {
+	if dangerousShellChainPattern.MatchString(s) {
 		return true
 	}
 	// Path traversal: ".." combined with directory separators.

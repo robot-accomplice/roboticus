@@ -121,6 +121,20 @@ func TestCronMutationContractShortcut_AllowsSpecifiedTask(t *testing.T) {
 	}
 }
 
+func TestCronMutationContractShortcut_DoesNotTreatCronInventoryAsCreate(t *testing.T) {
+	handler := &CronMutationContractShortcut{}
+	prompts := []string{
+		"Please provide an inventory of the cron jobs that are or were scheduled for today",
+		"list the existing cronjobs",
+		"you can investigate each of them to see if they do different things",
+	}
+	for _, prompt := range prompts {
+		if match := handler.TryMatch(prompt, &ShortcutContext{}); match != nil {
+			t.Fatalf("cron inventory prompt should not short-circuit as missing create task: %q -> %+v", prompt, match)
+		}
+	}
+}
+
 func TestDispatchShortcut_PicksHighestConfidence(t *testing.T) {
 	handlers := DefaultShortcutHandlers()
 

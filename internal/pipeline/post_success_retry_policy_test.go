@@ -42,6 +42,26 @@ func TestDecideGuardRetryAfterProgress_AllowsExecutionCriticalGuard(t *testing.T
 	}
 }
 
+func TestDecideGuardRetryAfterProgress_AllowsInternalProtocolGuard(t *testing.T) {
+	ctx := &GuardContext{
+		ToolResults: []ToolResultEntry{{ToolName: "write_file", Output: "wrote 32 bytes"}},
+	}
+	result := ApplyResult{
+		Content:        "Done at `<workspace>/tmp/out.md`.",
+		RetryRequested: true,
+		RetryReason:    "raw XML/HTML-like markup leaked outside a fenced code block",
+		Violations:     []string{"internal_protocol"},
+	}
+
+	disposition := decideGuardRetryAfterProgress(result, ctx)
+	if !disposition.Allow {
+		t.Fatal("Allow = false, want true for internal protocol hygiene")
+	}
+	if !guardExhaustionMustFailClosed(result.Violations) {
+		t.Fatal("internal_protocol exhaustion must fail closed")
+	}
+}
+
 func TestRecoveredOutcomeForGuardExhaustion_ProjectsInspectionListing(t *testing.T) {
 	ctx := &GuardContext{
 		UserPrompt:      "Now inspect the explicit child path /Users/jmachen/code/roboticus/docs/testing under that same docs tree and report two filenames you actually observed there.",
@@ -76,7 +96,7 @@ func TestProjectInspectionListingResultFromToolEvidence_ProjectsOmittedEntries(t
 		UserPrompt:      "Now inspect the explicit child path /Users/jmachen/code/roboticus/docs/testing under that same docs tree and report two filenames you actually observed there.",
 		InspectionRoots: []string{"/Users/jmachen/code/roboticus/docs/testing"},
 		ToolResults: []ToolResultEntry{
-			{ToolName: "list_directory", Output: "abc-contract-soak.md\nsoak-test-design.md\nrelease-procedure.md"},
+			{ToolName: "list_directory", Output: "abc-contract-soak.md (7079 bytes)\nsoak-test-design.md (29709 bytes)\nrelease-procedure.md (7145 bytes)"},
 		},
 	}
 
@@ -88,6 +108,68 @@ func TestProjectInspectionListingResultFromToolEvidence_ProjectsOmittedEntries(t
 		if !strings.Contains(projected, want) {
 			t.Fatalf("projected outcome %q missing %q", projected, want)
 		}
+	}
+}
+
+func TestProjectSchedulerInventoryResultFromEvidence_ProjectsCurrentCronToolEvidence(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt: "you can investigate each of them to see if they do different things",
+		ToolResults: []ToolResultEntry{{
+			ToolName: "cron",
+			Output: `[
+{"name":"hourly-health-check","schedule":"0 * * * *","task":"Check uptime, memory, disk, and service health"},
+{"name":"health-check-hourly","schedule":"0 * * * *","task":"Check service health and summarize status"},
+{"name":"news_threat_monitor","schedule":"0 6 * * *","task":"Review threat news and send a morning briefing"},
+{"name":"workspace cleanup","schedule":"*/15 * * * *","task":"Clean transient workspace files"}
+]`,
+		}},
+	}
+
+	projected, ok := projectSchedulerInventoryResultFromEvidence("I'll analyze the cron jobs. Let me examine what each one actually executes.", ctx)
+	if !ok {
+		t.Fatal("expected scheduler inventory projection")
+	}
+	for _, want := range []string{"hourly-health-check", "health-check-hourly", "news_threat_monitor", "workspace cleanup", "partially redundant"} {
+		if !strings.Contains(projected, want) {
+			t.Fatalf("projected outcome %q missing %q", projected, want)
+		}
+	}
+	if strings.Contains(projected, "backup.sh") {
+		t.Fatalf("projected outcome invented unsupported job identifier: %q", projected)
+	}
+}
+
+func TestProjectSchedulerInventoryResultFromEvidence_ProjectsPriorInventoryFollowup(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt: "if they don't do different things, they're likely redundant",
+		PriorAssistantMessages: []string{
+			"Here are the observed cron jobs: `hourly-health-check`, `hourly_health_check`, `health-check-hourly`, `news_threat_monitor`, `daily_security_briefing`, and `workspace cleanup`. The health-check rows share schedule `0 * * * *`.",
+		},
+	}
+
+	projected, ok := projectSchedulerInventoryResultFromEvidence("I need to work with the actual cron inventory that was already retrieved earlier in this session.", ctx)
+	if !ok {
+		t.Fatal("expected prior-inventory scheduler projection")
+	}
+	for _, want := range []string{"hourly-health-check", "hourly_health_check", "health-check-hourly", "news_threat_monitor", "daily_security_briefing", "workspace cleanup", "consolidation"} {
+		if !strings.Contains(projected, want) {
+			t.Fatalf("projected outcome %q missing %q", projected, want)
+		}
+	}
+}
+
+func TestProjectSchedulerInventoryResultFromEvidence_DoesNotReplaceConcreteAnswer(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt: "if they don't do different things, they're likely redundant",
+		ToolResults: []ToolResultEntry{{
+			ToolName: "cron",
+			Output:   `[{"name":"hourly-health-check","schedule":"0 * * * *","task":"Check uptime"},{"name":"news_threat_monitor","schedule":"0 6 * * *","task":"Review threat news"}]`,
+		}},
+	}
+	content := "The observed jobs are distinct: `hourly-health-check` checks uptime, while `news_threat_monitor` reviews threat news. I would not treat them as redundant."
+
+	if projected, ok := projectSchedulerInventoryResultFromEvidence(content, ctx); ok {
+		t.Fatalf("projection = %q, want no replacement", projected)
 	}
 }
 
@@ -163,6 +245,28 @@ func TestGuardExhaustionIsArtifactProofGap_AllowsDestinationScopedArtifactIntent
 
 	if !guardExhaustionIsArtifactProofGap(result, ctx) {
 		t.Fatal("guardExhaustionIsArtifactProofGap = false, want true for destination-scoped artifact turn")
+	}
+	blocked, ok := blockedOutcomeForGuardExhaustion(result, ctx)
+	if !ok {
+		t.Fatal("expected blocked artifact-write outcome")
+	}
+	for _, want := range []string{
+		"could not complete the requested artifact write",
+		"Requested destination: /tmp/roboticus-soak",
+		"only report success after the write is verified",
+	} {
+		if !strings.Contains(blocked, want) {
+			t.Fatalf("blocked outcome missing %q: %q", want, blocked)
+		}
+	}
+	for _, forbidden := range []string{
+		"typed artifact-write proof",
+		"Selected write surface",
+		"Last guard reason",
+	} {
+		if strings.Contains(blocked, forbidden) {
+			t.Fatalf("blocked outcome leaked %q: %q", forbidden, blocked)
+		}
 	}
 }
 

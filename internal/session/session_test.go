@@ -156,6 +156,27 @@ func TestPendingActionArtifact_DerivedFromAssistantProceedPrompt(t *testing.T) {
 	}
 }
 
+func TestPendingActionArtifact_DerivedFromBlockedArtifactWrite(t *testing.T) {
+	s := New("sess-blocked-write", "agent-1", "Duncan")
+	s.AddAssistantMessage("I could not complete the requested artifact write. No file or note has been verified as written. Requested destination: /Users/jmachen/Desktop/My Vault. If you want me to retry, keep the same document request and provide or confirm the exact path; I should only report success after the write is verified.", nil)
+
+	artifact := s.PendingActionArtifact()
+	if artifact == nil {
+		t.Fatal("expected blocked artifact write to become pending action state")
+	}
+	rendered := artifact.Render()
+	for _, want := range []string{
+		"PENDING ACTION",
+		"Retry the requested artifact write",
+		"operator-provided destination/path",
+		"blocked_artifact_write",
+	} {
+		if !strings.Contains(rendered, want) {
+			t.Fatalf("blocked write pending action missing %q: %q", want, rendered)
+		}
+	}
+}
+
 func TestPendingActionArtifact_DerivedFromStructuredNextStepsWithoutConfirmationCue(t *testing.T) {
 	s := New("sess-structured-pending", "agent-1", "Duncan")
 	s.AddAssistantMessage(`The project contains architecture documents in docs/ and the repository root.

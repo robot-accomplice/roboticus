@@ -38,7 +38,9 @@ func TestFinalizeStream_StoresAssistantMessage(t *testing.T) {
 	}
 
 	// Finalize with assembled content.
-	pipe.FinalizeStream(ctx, outcome, "streamed response content")
+	if err := pipe.FinalizeStream(ctx, outcome, "streamed response content"); err != nil {
+		t.Fatalf("FinalizeStream: %v", err)
+	}
 
 	// Verify assistant message stored.
 	var content, topicTag string
@@ -84,7 +86,9 @@ func TestFinalizeStream_InvokesIngestor(t *testing.T) {
 		streamConfig:  &cfg,
 	}
 
-	pipe.FinalizeStream(context.Background(), outcome, "hello")
+	if err := pipe.FinalizeStream(context.Background(), outcome, "hello"); err != nil {
+		t.Fatalf("FinalizeStream: %v", err)
+	}
 
 	// Wait for background ingest to complete before asserting.
 	bgw.Drain(5 * time.Second)
@@ -100,8 +104,51 @@ func TestFinalizeStream_NilOutcomeIsNoOp(t *testing.T) {
 	pipe := New(PipelineDeps{Store: store, BGWorker: testutil.BGWorker(t, 2)})
 
 	// Should not panic.
-	pipe.FinalizeStream(context.Background(), nil, "content")
-	pipe.FinalizeStream(context.Background(), &Outcome{}, "content")
+	if err := pipe.FinalizeStream(context.Background(), nil, "content"); err != nil {
+		t.Fatalf("nil outcome should be no-op: %v", err)
+	}
+	if err := pipe.FinalizeStream(context.Background(), &Outcome{}, "content"); err != nil {
+		t.Fatalf("empty outcome should be no-op: %v", err)
+	}
+}
+
+func TestFinalizeStream_RejectsEmptyAssistantContent(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+
+	pipe := New(PipelineDeps{
+		Store:    store,
+		Executor: &stubExecutor{response: "stream test"},
+		BGWorker: testutil.BGWorker(t, 4),
+	})
+
+	_, _ = store.ExecContext(ctx,
+		`INSERT INTO sessions (id, agent_id, scope_key) VALUES ('empty-stream-sess', 'agent-1', 'test:stream')`)
+	sess := NewSession("empty-stream-sess", "agent-1", "TestBot")
+	sess.AddUserMessage("hello")
+	outcome := &Outcome{
+		SessionID:     sess.ID,
+		MessageID:     "msg-1",
+		Stream:        true,
+		TurnID:        "turn-stream-empty",
+		streamSession: sess,
+		streamConfig:  cfgPtr(PresetStreaming()),
+	}
+
+	if err := pipe.FinalizeStream(ctx, outcome, "   \n\t"); err == nil {
+		t.Fatal("expected empty stream finalization to fail")
+	}
+
+	var assistantRows int
+	if err := store.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM session_messages WHERE session_id = ? AND role = 'assistant'`,
+		sess.ID,
+	).Scan(&assistantRows); err != nil {
+		t.Fatalf("query assistant rows: %v", err)
+	}
+	if assistantRows != 0 {
+		t.Fatalf("assistant rows = %d, want 0", assistantRows)
+	}
 }
 
 // TestFinalizeStream_MatchesStandardPostTurn verifies both paths produce
@@ -143,7 +190,9 @@ func TestFinalizeStream_MatchesStandardPostTurn(t *testing.T) {
 		streamSession: sess,
 		streamConfig:  cfgPtr(PresetStreaming()),
 	}
-	pipe.FinalizeStream(ctx, streamOutcome, "parity content")
+	if err := pipe.FinalizeStream(ctx, streamOutcome, "parity content"); err != nil {
+		t.Fatalf("FinalizeStream: %v", err)
+	}
 
 	// Count streaming artifacts.
 	var streamMsgCount int

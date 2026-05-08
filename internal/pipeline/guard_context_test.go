@@ -130,6 +130,53 @@ func TestInternalProtocolGuardRejectsRawToolInvocation(t *testing.T) {
 	}
 }
 
+func TestInternalProtocolGuardRejectsRawToolCallsBlock(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	result := g.Check(`<tool_calls>
+<toolcall name="fetchurl">
+<url>https://roboticus.ai</url>
+</tool_call>
+</tool_calls>`)
+	if result.Passed {
+		t.Fatal("raw tool_calls XML should not be user-facing output")
+	}
+	if !result.Retry {
+		t.Fatal("raw tool_calls leak should request retry")
+	}
+}
+
+func TestInternalProtocolGuardRejectsRawDSMLToolCallsBlock(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	result := g.Check(`<｜｜DSML｜｜tool_calls>
+<｜｜DSML｜｜invoke name="get_runtime_context"/>
+</｜｜DSML｜｜tool_calls>`)
+	if result.Passed {
+		t.Fatal("raw DSML tool_calls should not be user-facing output")
+	}
+	if !result.Retry {
+		t.Fatal("raw DSML tool_calls leak should request retry")
+	}
+}
+
+func TestInternalProtocolGuardRejectsAnyRawXMLOutsideCodeBlock(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	result := g.Check("Here is the result: <note status=\"draft\">ready</note>")
+	if result.Passed {
+		t.Fatal("raw XML outside fenced code block should not be user-facing output")
+	}
+	if !result.Retry {
+		t.Fatal("raw XML leak should request retry")
+	}
+}
+
+func TestInternalProtocolGuardAllowsXMLInsideFencedCodeBlock(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	result := g.Check("Example:\n```xml\n<note status=\"draft\">ready</note>\n```")
+	if !result.Passed {
+		t.Fatalf("XML inside fenced code block should pass, got reason: %s", result.Reason)
+	}
+}
+
 func TestInternalProtocolGuardRejectsHallucinatedInjectionAlert(t *testing.T) {
 	g := &InternalProtocolGuard{}
 	ctx := &GuardContext{

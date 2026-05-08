@@ -146,6 +146,42 @@ func TestInstallRepoRefsAreCanonical(t *testing.T) {
 	}
 }
 
+func TestInstallSurfacesRetryTransientDownloads(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+
+	checks := map[string][]string{
+		"install.sh": {
+			"max_attempts=4",
+			"Download failed for $url; retrying",
+		},
+		"install.ps1": {
+			"function Invoke-RoboticusDownload",
+			"Download failed for $Uri; retrying",
+		},
+		"../cmd/updatecmd/update.go": {
+			"updateDownloadRetryDelays",
+			"downloadReleaseAsset",
+			"application/octet-stream",
+		},
+	}
+
+	for rel, needles := range checks {
+		data, err := os.ReadFile(filepath.Join(testDir, rel))
+		if err != nil {
+			t.Fatalf("read %s: %v", rel, err)
+		}
+		text := string(data)
+		for _, needle := range needles {
+			if !strings.Contains(text, needle) {
+				t.Fatalf("%s missing transient download recovery marker %q", rel, needle)
+			}
+		}
+	}
+}
+
 // looksLikeOrgSlug returns true if s looks like <org>/<repo> pair with
 // a single slash. A path like "roboticus/internal/foo" (which the regex
 // might match at the head) is multi-slash and should be skipped.

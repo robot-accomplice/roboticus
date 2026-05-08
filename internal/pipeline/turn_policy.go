@@ -52,6 +52,7 @@ func DeriveTurnEnvelopePolicy(content string, synthesis TaskSynthesis, sessionTu
 	requiresInspection := looksLikeFocusedInspectionTurn(content)
 	requiresAnalysisAuthoring := looksLikeInspectionBackedArtifactAuthoring(content)
 	requiresWebRead := looksLikePublicWebReadTurn(content)
+	requiresWebSourceAuthoring := requiresArtifactWrite && requiresWebRead
 	requiresToolDemonstration := looksLikeToolDemonstrationTurn(lower)
 
 	switch {
@@ -64,6 +65,18 @@ func DeriveTurnEnvelopePolicy(content string, synthesis TaskSynthesis, sessionTu
 			MaxTools:               0,
 			AllowRetryExpansion:    true,
 			Reason:                 "context-setting alias definition should not expose mutating action tools",
+		}
+	case requiresWebSourceAuthoring:
+		return TurnEnvelopePolicy{
+			Weight:                 TurnWeightStandard,
+			ContextBudget:          2048,
+			AllowRetrieval:         synthesis.RetrievalNeeded,
+			MaxTools:               8,
+			AllowRetryExpansion:    true,
+			RequireArtifactWrite:   true,
+			AllowAuthorityMutation: allowAuthorityMutation,
+			ToolProfile:            ToolProfileFocusedAnalysisAuthoring,
+			Reason:                 "web-sourced artifact authoring should retain both source-read and artifact-write tools",
 		}
 	case requiresWebRead:
 		return TurnEnvelopePolicy{
@@ -97,9 +110,7 @@ func DeriveTurnEnvelopePolicy(content string, synthesis TaskSynthesis, sessionTu
 			ToolProfile:         ToolProfileFocusedSourceCode,
 			Reason:              "source-backed code surgery should stay on a repo-grounded focused execution envelope",
 		}
-	case synthesis.Intent == "task" &&
-		synthesis.PlannedAction == "execute_directly" &&
-		requiresScheduling:
+	case synthesis.PlannedAction == "execute_directly" && requiresScheduling:
 		return TurnEnvelopePolicy{
 			Weight:                 TurnWeightStandard,
 			ContextBudget:          2048,
@@ -377,6 +388,11 @@ func filterToolDefsForPolicy(defs []llm.ToolDef, policy TurnEnvelopePolicy, pinS
 			removed++
 			continue
 		}
+		if policy.RequireArtifactWrite && policy.ToolProfile == ToolProfileFocusedAnalysisAuthoring &&
+			agenttools.OperationClassForName(name) == agenttools.OperationExecution {
+			removed++
+			continue
+		}
 		if policy.ToolProfile != ToolProfileDefault &&
 			!policy.AllowRetrieval &&
 			agenttools.OperationClassForName(name) == agenttools.OperationMemoryRead {
@@ -438,14 +454,27 @@ func toolPriorityForPolicy(name string, policy TurnEnvelopePolicy) int {
 		case "list_directory":
 			return 1
 		case "bash":
-			return 2
+			if !policy.RequireArtifactWrite {
+				return 2
+			}
 		case "search_files", "glob_files":
-			return 3
+			if !policy.RequireArtifactWrite {
+				return 3
+			}
+			return 2
 		}
 		switch agenttools.OperationClassForName(name) {
-		case agenttools.OperationArtifactRead:
-			return 4
+		case agenttools.OperationWebRead:
+			return 3
 		case agenttools.OperationArtifactWrite:
+			if !policy.RequireArtifactWrite {
+				return 5
+			}
+			return 4
+		case agenttools.OperationArtifactRead:
+			if !policy.RequireArtifactWrite {
+				return 4
+			}
 			return 5
 		case agenttools.OperationRuntimeContextRead:
 			return 6
@@ -691,8 +720,11 @@ func looksLikeSchedulingTask(lower string) bool {
 	if isContextSettingOnlyTurn(lower) {
 		return false
 	}
+	if isSchedulerInventoryRequest(lower) {
+		return true
+	}
 	directMarkers := []string{
-		"schedule ", "scheduled", "reminder",
+		"schedule ", "reminder",
 		"quiet ticker", "ticker", "runs every",
 	}
 	if containsAnyMarker(lower, directMarkers) {

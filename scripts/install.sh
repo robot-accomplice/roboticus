@@ -160,11 +160,38 @@ HTTP_STATUS=$wget_status"
 download() {
     url="$1"
     dest="$2"
+    attempts=0
+    max_attempts=4
+    delay=2
+
     if command -v curl >/dev/null 2>&1; then
-        curl -fsSL -o "$dest" "$url"
+        while [ "$attempts" -lt "$max_attempts" ]; do
+            attempts=$((attempts + 1))
+            if curl -fsSL -o "$dest" "$url"; then
+                return 0
+            fi
+            if [ "$attempts" -lt "$max_attempts" ]; then
+                echo "Download failed for $url; retrying in ${delay}s..." >&2
+                sleep "$delay"
+                delay=$((delay * 2))
+            fi
+        done
     elif command -v wget >/dev/null 2>&1; then
-        wget -qO "$dest" "$url"
+        while [ "$attempts" -lt "$max_attempts" ]; do
+            attempts=$((attempts + 1))
+            if wget -qO "$dest" "$url"; then
+                return 0
+            fi
+            if [ "$attempts" -lt "$max_attempts" ]; then
+                echo "Download failed for $url; retrying in ${delay}s..." >&2
+                sleep "$delay"
+                delay=$((delay * 2))
+            fi
+        done
     fi
+
+    echo "ERROR: failed to download $url after ${max_attempts} attempts" >&2
+    return 1
 }
 
 # Verify SHA256 checksum.

@@ -108,12 +108,23 @@ func (t *WriteFileTool) ParameterSchema() json.RawMessage {
 }
 func (t *WriteFileTool) Execute(_ context.Context, params string, tctx *Context) (*Result, error) {
 	var args struct {
-		Path    string `json:"path"`
-		Content string `json:"content"`
-		Append  bool   `json:"append"`
+		Path       string `json:"path"`
+		FilePath   string `json:"file_path"`
+		File       string `json:"file"`
+		TargetPath string `json:"target_path"`
+		Content    string `json:"content"`
+		Text       string `json:"text"`
+		Markdown   string `json:"markdown"`
+		NewText    string `json:"new_text"`
+		Append     bool   `json:"append"`
 	}
 	if err := json.Unmarshal([]byte(params), &args); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
+	}
+	args.Path = firstNonEmpty(args.Path, args.FilePath, args.File, args.TargetPath)
+	args.Content = firstNonEmpty(args.Content, args.Text, args.Markdown, args.NewText)
+	if strings.TrimSpace(args.Path) == "" {
+		return nil, fmt.Errorf("path is required")
 	}
 	if err := rejectProtectedSourceArtifactWrite(args.Path, tctx); err != nil {
 		return nil, err
@@ -280,12 +291,22 @@ func (t *EditFileTool) ParameterSchema() json.RawMessage {
 func (t *EditFileTool) Execute(_ context.Context, params string, tctx *Context) (*Result, error) {
 	var args struct {
 		Path       string `json:"path"`
+		FilePath   string `json:"file_path"`
+		File       string `json:"file"`
+		TargetPath string `json:"target_path"`
 		OldText    string `json:"old_text"`
 		NewText    string `json:"new_text"`
 		ReplaceAll bool   `json:"replace_all"`
 	}
 	if err := json.Unmarshal([]byte(params), &args); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
+	}
+	args.Path = firstNonEmpty(args.Path, args.FilePath, args.File, args.TargetPath)
+	if strings.TrimSpace(args.Path) == "" {
+		return nil, fmt.Errorf("path is required")
+	}
+	if args.OldText == "" {
+		return nil, fmt.Errorf("old_text is required for edit_file; use write_file to create or overwrite an artifact")
 	}
 	if err := rejectProtectedSourceArtifactWrite(args.Path, tctx); err != nil {
 		return nil, err
@@ -515,8 +536,11 @@ func (t *GlobFilesTool) Execute(_ context.Context, params string, tctx *Context)
 		return nil, fmt.Errorf("invalid glob pattern: %w", err)
 	}
 
+	totalMatches := len(matches)
+	truncated := false
 	if len(matches) > args.Limit {
 		matches = matches[:args.Limit]
+		truncated = true
 	}
 
 	// Convert to relative paths.
@@ -533,8 +557,12 @@ func (t *GlobFilesTool) Execute(_ context.Context, params string, tctx *Context)
 		proof := NewInspectionProof("file_glob", t.Name(), args.Path, 0).WithPattern(args.Pattern)
 		return &Result{Output: "no files matched", Metadata: proof.Metadata()}, nil
 	}
-	proof := NewInspectionProof("file_glob", t.Name(), args.Path, len(results)).WithPattern(args.Pattern)
-	return &Result{Output: strings.Join(results, "\n"), Metadata: proof.Metadata()}, nil
+	proof := NewInspectionProof("file_glob", t.Name(), args.Path, totalMatches).WithPattern(args.Pattern)
+	output := strings.Join(results, "\n")
+	if truncated {
+		output = fmt.Sprintf("matched %d files; showing first %d due to limit\n%s", totalMatches, len(results), output)
+	}
+	return &Result{Output: output, Metadata: proof.Metadata()}, nil
 }
 
 func globFilesWithPattern(fs FileSystem, root, pattern string) ([]string, error) {

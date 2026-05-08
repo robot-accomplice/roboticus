@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -70,6 +71,37 @@ func TestCleanupStaleSidecars_RemovesOldFiles(t *testing.T) {
 	}
 }
 
+func TestCleanupStaleSidecars_ManualActionNamesBlockedPathsAndCommand(t *testing.T) {
+	dir := t.TempDir()
+	execPath := filepath.Join(dir, "roboticus.exe")
+	if err := os.WriteFile(execPath, []byte("current"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	blocked := execPath + ".old"
+	if err := os.Mkdir(blocked, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	var summary RepairSummary
+	cleanupStaleSidecars(execPath, &summary)
+	action := findRepairAction(summary, "stale_sidecars")
+	if action == nil {
+		t.Fatalf("expected stale_sidecars action, got %#v", summary.Actions)
+	}
+	if action.Status != "needs_manual_action" {
+		t.Fatalf("status = %q, want needs_manual_action", action.Status)
+	}
+	if !strings.Contains(action.Detail, blocked) {
+		t.Fatalf("detail %q missing blocked path %q", action.Detail, blocked)
+	}
+	if !strings.Contains(action.SuggestedCommand, blocked) {
+		t.Fatalf("suggested command %q missing blocked path %q", action.SuggestedCommand, blocked)
+	}
+	if !strings.Contains(strings.ToLower(action.SuggestedCommand), "stop roboticus") {
+		t.Fatalf("suggested command %q missing stop prerequisite", action.SuggestedCommand)
+	}
+}
+
 func hasRepairAction(summary RepairSummary, name, status string) bool {
 	for _, action := range summary.Actions {
 		if action.Name == name && action.Status == status {
@@ -77,4 +109,13 @@ func hasRepairAction(summary RepairSummary, name, status string) bool {
 		}
 	}
 	return false
+}
+
+func findRepairAction(summary RepairSummary, name string) *RepairAction {
+	for i := range summary.Actions {
+		if summary.Actions[i].Name == name {
+			return &summary.Actions[i]
+		}
+	}
+	return nil
 }

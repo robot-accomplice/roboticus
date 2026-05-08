@@ -87,6 +87,38 @@ func TestDeriveTurnEnvelopePolicy_SimpleDirectTaskUsesFocusedEnvelope(t *testing
 	}
 }
 
+func TestDeriveTurnEnvelopePolicy_CaptureMarkdownInVaultRequiresArtifactWrite(t *testing.T) {
+	prompt := "Let's start by capturing everything you've just said in a markdown document in my obsidian vault."
+	synthesis := SynthesizeTaskState(prompt, 1, nil)
+	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
+
+	if synthesis.Intent != "task" {
+		t.Fatalf("intent = %q, want task", synthesis.Intent)
+	}
+	if !policy.RequireArtifactWrite {
+		t.Fatal("capture-to-vault prompt should require artifact-writing proof")
+	}
+	if policy.ToolProfile != ToolProfileFocusedAuthoring {
+		t.Fatalf("tool profile = %q, want %q", policy.ToolProfile, ToolProfileFocusedAuthoring)
+	}
+}
+
+func TestDeriveTurnEnvelopePolicy_WebSourcedVaultAuthoringKeepsWriteObligation(t *testing.T) {
+	prompt := "Capture the Acme interview prep in a markdown document in my Obsidian vault using the whitepaper at https://roboticus.ai."
+	synthesis := SynthesizeTaskState(prompt, 1, nil)
+	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
+
+	if !policy.RequireArtifactWrite {
+		t.Fatal("web-sourced vault authoring should still require artifact-writing proof")
+	}
+	if policy.ToolProfile != ToolProfileFocusedAnalysisAuthoring {
+		t.Fatalf("tool profile = %q, want %q", policy.ToolProfile, ToolProfileFocusedAnalysisAuthoring)
+	}
+	if policy.MaxTools != 8 {
+		t.Fatalf("max tools = %d, want 8", policy.MaxTools)
+	}
+}
+
 func TestDeriveTurnEnvelopePolicy_GenericToolDemonstrationUsesFocusedEnvelope(t *testing.T) {
 	prompt := "Tell me about the tools you can use, pick one at random, and use it."
 	synthesis := SynthesizeTaskState(prompt, 1, nil)
@@ -192,6 +224,18 @@ func TestDeriveTurnEnvelopePolicy_SchedulingTurnUsesFocusedSchedulingEnvelope(t 
 	}
 	if policy.AllowRetrieval {
 		t.Fatal("focused scheduling turns should not enable retrieval by default")
+	}
+}
+
+func TestDeriveTurnEnvelopePolicy_CronInventoryUsesFocusedSchedulingWithoutCreateClarification(t *testing.T) {
+	prompt := "Please provide an inventory of the cron jobs that are or were scheduled for today"
+	synthesis := SynthesizeTaskState(prompt, 2, nil)
+	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 2)
+	if policy.ToolProfile != ToolProfileFocusedScheduling {
+		t.Fatalf("tool profile = %q, want %q", policy.ToolProfile, ToolProfileFocusedScheduling)
+	}
+	if isUnderspecifiedCronCreate(prompt) {
+		t.Fatal("cron inventory must not be treated as under-specified cron creation")
 	}
 }
 
@@ -1078,6 +1122,55 @@ func TestTurnEnvelopePolicy_ApplyToolPolicyFocusedAuthoringKeepsArtifactReadForS
 	}
 	if stats.CandidatesPruned != 1 {
 		t.Fatalf("candidates pruned = %d, want 1", stats.CandidatesPruned)
+	}
+}
+
+func TestTurnEnvelopePolicy_ApplyToolPolicyWebSourcedAuthoringKeepsWebAndWriteTools(t *testing.T) {
+	sess := session.New("sess-web-authoring", "agent-1", "Test")
+	pruner := &countingPolicyPruner{}
+	prunerResult := []llm.ToolDef{
+		{Type: "function", Function: llm.ToolFuncDef{Name: "http_fetch"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "fetch_url"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "web_search"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "bash"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "obsidian_write"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "write_file"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "get_runtime_context"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "recall_memory"}},
+	}
+	pruner.fn = func(_ context.Context, _ *session.Session) ([]llm.ToolDef, agenttools.ToolSearchStats, error) {
+		return prunerResult, agenttools.ToolSearchStats{
+			CandidatesSelected: len(prunerResult),
+			EmbeddingStatus:    "ok",
+		}, nil
+	}
+
+	stats, err := (TurnEnvelopePolicy{
+		Weight:                 TurnWeightStandard,
+		MaxTools:               8,
+		AllowRetrieval:         false,
+		RequireArtifactWrite:   true,
+		AllowAuthorityMutation: false,
+		ToolProfile:            ToolProfileFocusedAnalysisAuthoring,
+	}).applyToolPolicy(context.Background(), sess, pruner)
+	if err != nil {
+		t.Fatalf("applyToolPolicy: %v", err)
+	}
+
+	got := toolDefNamesForPolicy(sess.SelectedToolDefs())
+	for _, want := range []string{"http_fetch", "fetch_url", "web_search", "obsidian_write", "write_file", "get_runtime_context"} {
+		if !containsString(got, want) {
+			t.Fatalf("selected tools = %v, want %q retained", got, want)
+		}
+	}
+	if containsString(got, "bash") {
+		t.Fatalf("artifact-required web-sourced authoring must not admit untyped shell write workarounds, got %v", got)
+	}
+	if containsString(got, "recall_memory") {
+		t.Fatalf("retrieval-disabled web-sourced authoring should prune memory reads, got %v", got)
+	}
+	if stats.CandidatesPruned != 2 {
+		t.Fatalf("candidates pruned = %d, want 2", stats.CandidatesPruned)
 	}
 }
 

@@ -880,6 +880,44 @@ func TestVerifyResponse_RejectsPlaceholderPublicDossierArtifact(t *testing.T) {
 	}
 }
 
+func TestVerifyResponse_RejectsArtifactTopicDrift(t *testing.T) {
+	proof := agenttools.NewArtifactProof(
+		"obsidian_note",
+		"Ideas/Memory-Backed Slack Teammate.md",
+		"# Memory-Backed Slack Teammate\n\nA startup pitch about a Slack teammate.",
+		false,
+	).WithResolvedPath("/Users/jmachen/Desktop/My Vault/Ideas/Memory-Backed Slack Teammate.md")
+	ctx := VerificationContext{
+		UserPrompt:     "Capture the Acme interview prep based on my agent workflows whitepaper in a markdown document in my Obsidian vault.",
+		ToolResults:    []ToolResultEntry{{ToolName: "obsidian_write", Output: proof.Output(), ArtifactProof: &proof}},
+		ArtifactProofs: []agenttools.ArtifactProof{proof},
+	}
+
+	result := VerifyResponse("Wrote Ideas/Memory-Backed Slack Teammate.md.", ctx)
+	if !result.HasIssue("artifact_topic_drift") {
+		t.Fatalf("issues = %+v, want artifact_topic_drift", result.Issues)
+	}
+}
+
+func TestVerifyResponse_AllowsArtifactTopicMatch(t *testing.T) {
+	proof := agenttools.NewArtifactProof(
+		"obsidian_note",
+		"Ideas/Acme Interview Prep - Agent Workflows.md",
+		"# Acme Interview Prep\n\nAgent workflows talking points.",
+		false,
+	).WithResolvedPath("/Users/jmachen/Desktop/My Vault/Ideas/Acme Interview Prep - Agent Workflows.md")
+	ctx := VerificationContext{
+		UserPrompt:     "Capture the Acme interview prep based on my agent workflows whitepaper in a markdown document in my Obsidian vault.",
+		ToolResults:    []ToolResultEntry{{ToolName: "obsidian_write", Output: proof.Output(), ArtifactProof: &proof}},
+		ArtifactProofs: []agenttools.ArtifactProof{proof},
+	}
+
+	result := VerifyResponse("Wrote Ideas/Acme Interview Prep - Agent Workflows.md.", ctx)
+	if result.HasIssue("artifact_topic_drift") {
+		t.Fatalf("unexpected topic drift issue: %+v", result.Issues)
+	}
+}
+
 func TestVerifyResponse_MixedOutputTurnStillRequiresChatCoverage(t *testing.T) {
 	ctx := VerificationContext{
 		UserPrompt:    "Generate a report on all development projects in my code directory, write it to my desktop vault, and also summarize the top three most recently updated projects here in chat.",

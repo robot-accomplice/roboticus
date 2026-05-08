@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -25,12 +26,16 @@ import (
 )
 
 var (
-	updateCheckURL    = "https://api.github.com/repos/robot-accomplice/roboticus/releases/latest"
-	UpdateHTTPClient  = &http.Client{Timeout: 30 * time.Second}
-	updateReleasesURL = "https://github.com/robot-accomplice/roboticus/releases"
-	UpdateRegistryURL = "https://roboticus.ai/registry/manifest.json"
-	updateBinaryFunc  = performUpdate
-	updateMaintenance = runUpdateMaintenance
+	updateCheckURL             = "https://api.github.com/repos/robot-accomplice/roboticus/releases/latest"
+	UpdateHTTPClient           = &http.Client{Timeout: 30 * time.Second}
+	updateReleasesURL          = "https://github.com/robot-accomplice/roboticus/releases"
+	UpdateRegistryURL          = "https://roboticus.ai/registry/manifest.json"
+	updateBinaryFunc           = performUpdate
+	updateMaintenance          = runUpdateMaintenance
+	updateDownloadRetryDelays  = []time.Duration{1 * time.Second, 3 * time.Second}
+	updateDownloadRetryWarning = func(format string, args ...any) {
+		fmt.Printf(format, args...)
+	}
 )
 
 type LatestRelease struct {
@@ -43,6 +48,7 @@ type LatestRelease struct {
 
 type ReleaseAsset struct {
 	Name               string `json:"name"`
+	APIURL             string `json:"url"`
 	BrowserDownloadURL string `json:"browser_download_url"`
 	Size               int64  `json:"size"`
 }
@@ -690,6 +696,9 @@ func runUpdateAll(ctx context.Context, currentVersion string, yes, refreshConfig
 			fmt.Printf("Repair: %s repaired (%s)\n", action.Name, action.Detail)
 		case "needs_manual_action":
 			fmt.Printf("Repair: %s needs manual action (%s)\n", action.Name, action.Detail)
+			if strings.TrimSpace(action.SuggestedCommand) != "" {
+				fmt.Printf("Repair command: %s\n", action.SuggestedCommand)
+			}
 		}
 	}
 	binaryChanged := false
@@ -764,6 +773,9 @@ func runUpdateAll(ctx context.Context, currentVersion string, yes, refreshConfig
 		for _, action := range postflight.Actions {
 			if action.Status == "needs_manual_action" {
 				fmt.Printf("Repair: %s needs manual action (%s)\n", action.Name, action.Detail)
+				if strings.TrimSpace(action.SuggestedCommand) != "" {
+					fmt.Printf("Repair command: %s\n", action.SuggestedCommand)
+				}
 			}
 		}
 	}
@@ -990,19 +1002,123 @@ func binaryName() string {
 
 // findAssetURL locates the download URL for a named asset in a release.
 func findAssetURL(rel LatestRelease, name string) (string, error) {
+	asset, err := findAsset(rel, name)
+	if err != nil {
+		return "", err
+	}
+	return asset.BrowserDownloadURL, nil
+}
+
+func findAsset(rel LatestRelease, name string) (ReleaseAsset, error) {
 	for _, a := range rel.Assets {
 		if a.Name == name {
-			return a.BrowserDownloadURL, nil
+			return a, nil
 		}
 	}
-	return "", fmt.Errorf("release %s missing required asset %q", rel.TagName, name)
+	return ReleaseAsset{}, fmt.Errorf("release %s missing required asset %q", rel.TagName, name)
+}
+
+type downloadSource struct {
+	URL     string
+	Header  http.Header
+	Display string
 }
 
 // downloadFile fetches a URL into a temp file and returns its path.
 func downloadFile(ctx context.Context, url string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	return downloadFromSources(ctx, []downloadSource{{URL: url, Display: url}})
+}
+
+func downloadReleaseAsset(ctx context.Context, asset ReleaseAsset) (string, error) {
+	sources := []downloadSource{{URL: asset.BrowserDownloadURL, Display: asset.BrowserDownloadURL}}
+	if asset.APIURL != "" {
+		header := make(http.Header)
+		header.Set("Accept", "application/octet-stream")
+		sources = append(sources, downloadSource{
+			URL:     asset.APIURL,
+			Header:  header,
+			Display: asset.APIURL,
+		})
+	}
+	return downloadFromSources(ctx, sources)
+}
+
+func downloadFromSources(ctx context.Context, sources []downloadSource) (string, error) {
+	var errs []string
+	for i, source := range sources {
+		path, err := downloadWithRetry(ctx, source)
+		if err == nil {
+			return path, nil
+		}
+		errs = append(errs, err.Error())
+		if i < len(sources)-1 {
+			updateDownloadRetryWarning("Primary release asset download failed; trying fallback source...\n")
+		}
+	}
+	return "", errors.New(strings.Join(errs, "; "))
+}
+
+func downloadWithRetry(ctx context.Context, source downloadSource) (string, error) {
+	var lastErr error
+	for attempt := 0; attempt <= len(updateDownloadRetryDelays); attempt++ {
+		path, err := downloadOnce(ctx, source)
+		if err == nil {
+			return path, nil
+		}
+		lastErr = err
+		if !isTransientDownloadError(err) || attempt >= len(updateDownloadRetryDelays) {
+			break
+		}
+		delay := updateDownloadRetryDelays[attempt]
+		updateDownloadRetryWarning(
+			"Transient download failure from %s: %v; retrying in %s...\n",
+			source.Display,
+			err,
+			delay,
+		)
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return "", ctx.Err()
+		case <-timer.C:
+		}
+	}
+	return "", lastErr
+}
+
+type downloadHTTPError struct {
+	URL        string
+	StatusCode int
+	Status     string
+}
+
+func (e downloadHTTPError) Error() string {
+	return fmt.Sprintf("download %s returned %s", e.URL, e.Status)
+}
+
+func isTransientDownloadError(err error) bool {
+	var httpErr downloadHTTPError
+	if !errors.As(err, &httpErr) {
+		return false
+	}
+	switch httpErr.StatusCode {
+	case http.StatusTooManyRequests, http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	default:
+		return false
+	}
+}
+
+func downloadOnce(ctx context.Context, source downloadSource) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, source.URL, nil)
 	if err != nil {
 		return "", err
+	}
+	for key, values := range source.Header {
+		for _, value := range values {
+			req.Header.Add(key, value)
+		}
 	}
 	resp, err := UpdateHTTPClient.Do(req)
 	if err != nil {
@@ -1010,7 +1126,7 @@ func downloadFile(ctx context.Context, url string) (string, error) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("download %s returned %s", url, resp.Status)
+		return "", downloadHTTPError{URL: source.Display, StatusCode: resp.StatusCode, Status: resp.Status}
 	}
 
 	tmp, err := os.CreateTemp("", "roboticus-update-*")
@@ -1078,13 +1194,13 @@ func performUpdate(ctx context.Context, rel LatestRelease, skipConfirm bool) err
 	name := binaryName()
 
 	// Locate binary asset.
-	binaryURL, err := findAssetURL(rel, name)
+	binaryAsset, err := findAsset(rel, name)
 	if err != nil {
 		return err
 	}
 
 	// Locate checksum asset.
-	checksumURL, err := findAssetURL(rel, "SHA256SUMS.txt")
+	checksumAsset, err := findAsset(rel, "SHA256SUMS.txt")
 	if err != nil {
 		return fmt.Errorf("release %s missing SHA256SUMS.txt: %w", rel.TagName, err)
 	}
@@ -1100,7 +1216,7 @@ func performUpdate(ctx context.Context, rel LatestRelease, skipConfirm bool) err
 
 	// Download checksum file.
 	fmt.Printf("Downloading checksums...\n")
-	checksumPath, err := downloadFile(ctx, checksumURL)
+	checksumPath, err := downloadReleaseAsset(ctx, checksumAsset)
 	if err != nil {
 		return fmt.Errorf("failed to download checksums: %w", err)
 	}
@@ -1117,7 +1233,7 @@ func performUpdate(ctx context.Context, rel LatestRelease, skipConfirm bool) err
 
 	// Download binary.
 	fmt.Printf("Downloading %s...\n", name)
-	binaryPath, err := downloadFile(ctx, binaryURL)
+	binaryPath, err := downloadReleaseAsset(ctx, binaryAsset)
 	if err != nil {
 		return fmt.Errorf("failed to download binary: %w", err)
 	}

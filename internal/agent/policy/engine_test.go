@@ -129,6 +129,32 @@ func TestPolicy_BlocksShellInjection(t *testing.T) {
 	}
 }
 
+func TestPolicy_AllowsBenignArtifactMarkdownWithSemicolonAndLongTerm(t *testing.T) {
+	pe := NewEngine(DefaultConfig())
+	req := &ToolCallRequest{
+		ToolName:  "write_file",
+		Arguments: `{"path":"acme-interview-prep-soak.md","content":"- Consensus: pBFT within each shard; PoW only for sybil resistance.\n- Can low fee revenue hurt long-term security?\n- ZIL price approx 0.01 USD (check live)."}`,
+		Authority: core.AuthorityCreator,
+	}
+	result := pe.Evaluate(req)
+	if result.Denied() {
+		t.Fatalf("benign markdown should be allowed, denied by %s: %s", result.Rule, result.Reason)
+	}
+}
+
+func TestPolicy_BlocksSemicolonDangerousCommandAtCommandBoundary(t *testing.T) {
+	pe := NewEngine(DefaultConfig())
+	req := &ToolCallRequest{
+		ToolName:  "bash",
+		Arguments: `{"command":"echo ok; rm -rf /tmp/example"}`,
+		Authority: core.AuthorityCreator,
+	}
+	result := pe.Evaluate(req)
+	if !result.Denied() || result.Rule != "validation" {
+		t.Fatalf("dangerous chained command should be denied by validation, got %+v", result)
+	}
+}
+
 func TestPolicy_BlocksLargeFinancialTransfer(t *testing.T) {
 	pe := NewEngine(DefaultConfig())
 	req := &ToolCallRequest{

@@ -61,6 +61,29 @@ function Test-Checksum {
     }
 }
 
+function Invoke-RoboticusDownload {
+    param(
+        [string]$Uri,
+        [string]$OutFile
+    )
+
+    $delay = 2
+    for ($attempt = 1; $attempt -le 4; $attempt++) {
+        try {
+            Invoke-WebRequest -Uri $Uri -OutFile $OutFile -UseBasicParsing
+            return
+        }
+        catch {
+            if ($attempt -ge 4) {
+                throw
+            }
+            Write-Warning "Download failed for $Uri; retrying in ${delay}s..."
+            Start-Sleep -Seconds $delay
+            $delay *= 2
+        }
+    }
+}
+
 function Add-ToPath {
     param([string]$Dir)
 
@@ -137,12 +160,12 @@ try {
     # Download binary.
     Write-Host "Downloading $Artifact..."
     $binaryPath = Join-Path $TempDir $Artifact
-    Invoke-WebRequest -Uri "$BaseUrl/$Artifact" -OutFile $binaryPath -UseBasicParsing
+    Invoke-RoboticusDownload -Uri "$BaseUrl/$Artifact" -OutFile $binaryPath
 
     # Download checksums.
     Write-Host "Downloading SHA256SUMS.txt..."
     $checksumPath = Join-Path $TempDir "SHA256SUMS.txt"
-    Invoke-WebRequest -Uri "$BaseUrl/SHA256SUMS.txt" -OutFile $checksumPath -UseBasicParsing
+    Invoke-RoboticusDownload -Uri "$BaseUrl/SHA256SUMS.txt" -OutFile $checksumPath
 
     # Verify checksum.
     $expectedHash = Get-ExpectedChecksum -ChecksumFile $checksumPath -ArtifactName $Artifact

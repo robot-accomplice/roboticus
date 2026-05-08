@@ -343,6 +343,24 @@ func TestExecutionTruthGuard_RejectsArtifactClaimWithoutArtifactWriteEvidence(t 
 	}
 }
 
+func TestExecutionTruthGuard_RejectsCaptureVaultClaimWithoutArtifactWriteEvidence(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt: "Let's start by capturing everything you've just said in a markdown document in my obsidian vault.",
+		Intents:    []string{"task"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "http_fetch", Output: "<html>agent workflows whitepaper</html>"},
+		},
+	}
+	result := g.CheckWithContext("Done. Wrote it to `Ideas/Memory-Backed Slack Teammate.md` in your vault.", ctx)
+	if result.Passed {
+		t.Fatal("expected capture-to-vault claim without artifact-writing evidence to be rejected")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry for false capture-to-vault write claim, got %#v", result)
+	}
+}
+
 func TestExecutionTruthGuard_AllowsArtifactClaimWithArtifactWriteEvidence(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	proof := agenttools.NewArtifactProof("obsidian_note", "codex-live-test.md", "# Codex Live Test.", false)
@@ -478,6 +496,21 @@ func TestExecutionTruthGuard_RejectsFilenameRequestWithoutObservedFilename(t *te
 	}
 	if !result.Retry {
 		t.Fatalf("expected retry for omitted observed filenames, got %#v", result)
+	}
+}
+
+func TestExecutionTruthGuard_AllowsFilenameRequestWithSizeAdornedEvidence(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt: "Now inspect the explicit child path /Users/jmachen/code/roboticus/docs/testing and report two filenames you actually observed there.",
+		Intents:    []string{"task"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "list_directory", Output: "abc-contract-soak.md (7079 bytes)\nsoak-test-design.md (29709 bytes)"},
+		},
+	}
+	result := g.CheckWithContext("I observed `abc-contract-soak.md` and `soak-test-design.md` in `/Users/jmachen/code/roboticus/docs/testing`.", ctx)
+	if !result.Passed {
+		t.Fatalf("expected normalized filename evidence to pass, got reason: %s", result.Reason)
 	}
 }
 

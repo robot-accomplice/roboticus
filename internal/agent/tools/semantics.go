@@ -81,10 +81,10 @@ func OperationClassForName(name string) OperationClass {
 		return OperationDataRead
 	case "create_table", "insert_row", "alter_table", "drop_table":
 		return OperationDataWrite
-	case "web_search", "http_fetch", "ghola",
+	case "web_search", "http_fetch", "fetch_url", "fetchurl", "ghola",
 		"browser_navigate", "browser_snapshot", "browser_take_screenshot",
 		"browser_wait_for", "browser_tabs", "browser_console_messages",
-		"browser_network_requests":
+		"browser_network_requests", "browser_get_source":
 		return OperationWebRead
 	case "browser_click", "browser_type", "browser_fill_form", "browser_press_key",
 		"browser_select_option", "browser_hover", "browser_evaluate",

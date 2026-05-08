@@ -66,7 +66,23 @@ func isShortExplicitCorrectionFollowup(content string) bool {
 		return false
 	}
 	return strings.Contains(lower, ", not ") ||
-		strings.Contains(lower, " not ") && strings.ContainsAny(lower, ".,;:")
+		strings.Contains(lower, " not ") && strings.ContainsAny(lower, ".,;:") ||
+		strings.Contains(lower, "i meant") ||
+		strings.Contains(lower, "i mean")
+}
+
+func isShortRetryClarificationFollowup(content string) bool {
+	lower := strings.TrimSpace(strings.ToLower(content))
+	if lower == "" || len(lower) > 180 {
+		return false
+	}
+	if !strings.Contains(lower, "retry") && !strings.Contains(lower, "try again") {
+		return false
+	}
+	return containsAny(lower,
+		"explicit path", "using the path", "with the path", "at /", "/users/",
+		"vault", "directory", "folder",
+	)
 }
 
 func hasExecutionVerb(lower string) bool {
@@ -200,6 +216,7 @@ func ContextualizeShortFollowup(session *Session, content string) (string, bool)
 	isReferentialExecution := isShortReferentialExecutionFollowup(content)
 	isStructuralActionReference := isShortStructuralActionReference(content)
 	isExplicitCorrection := isShortExplicitCorrectionFollowup(content)
+	isRetryClarification := isShortRetryClarificationFollowup(content)
 
 	// Find last assistant message.
 	msgs := session.Messages()
@@ -220,17 +237,18 @@ func ContextualizeShortFollowup(session *Session, content string) (string, bool)
 	isStateContinuation := !isSarcasm &&
 		!isContradiction &&
 		!isExplicitCorrection &&
+		!isRetryClarification &&
 		!isFollowup &&
 		!isReferentialExecution &&
 		!isStructuralActionReference &&
 		hasPendingActionState &&
 		isShortStateContinuation(content)
 
-	if !isSarcasm && !isContradiction && !isExplicitCorrection && !isFollowup && !isReferentialExecution && !isStructuralActionReference && !isStateContinuation {
+	if !isSarcasm && !isContradiction && !isExplicitCorrection && !isRetryClarification && !isFollowup && !isReferentialExecution && !isStructuralActionReference && !isStateContinuation {
 		return content, false
 	}
 
-	correction := isSarcasm || isContradiction || isExplicitCorrection
+	correction := isSarcasm || isContradiction || isExplicitCorrection || isRetryClarification
 
 	if isSarcasm {
 		excerpt := truncateChars(previousAssistant, 240)
@@ -254,12 +272,31 @@ func ContextualizeShortFollowup(session *Session, content string) (string, bool)
 
 	if isExplicitCorrection {
 		excerpt := truncateChars(previousAssistant, 300)
+		originalTask := lastUserBeforeLastAssistant(session.Messages())
 		return fmt.Sprintf(
 			"User issued a short correction to your immediately previous interpretation or wording. "+
 				"Apply the correction and continue the same task instead of restarting or broadening the scope. "+
-				"Treat the corrected wording as authoritative, keep any explicit output contract from the user follow-up, and answer the corrected task directly.\n"+
+				"Treat the corrected wording as authoritative, preserve the original user task as the active objective, keep any explicit output contract from the user follow-up, and answer the corrected task directly.\n"+
+				"Original user task:\n\"%s\"\n\n"+
 				"Previous assistant reply excerpt:\n\"%s\"\n\nUser correction/follow-up:\n%s",
-			excerpt, content,
+			originalTask, excerpt, content,
+		), correction
+	}
+
+	if isRetryClarification {
+		excerpt := truncateChars(previousAssistant, 360)
+		originalTask := lastUserBeforeLastAssistant(session.Messages())
+		pendingInstruction := ""
+		if pending != nil {
+			pendingInstruction = "\n\nResolved pending action:\n" + pending.Render()
+		}
+		return fmt.Sprintf(
+			"User clarified how to retry the immediately previous failed action. "+
+				"Resolve the retry against the original user task and the failed assistant attempt; do not ask what action to retry, restart the conversation, or substitute a new topic. "+
+				"Use the user's new path/location constraint as authoritative.\n"+
+				"Original user task:\n\"%s\"\n\n"+
+				"Previous assistant reply excerpt:\n\"%s\"%s\n\nUser retry clarification:\n%s",
+			originalTask, excerpt, pendingInstruction, content,
 		), correction
 	}
 

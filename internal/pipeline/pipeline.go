@@ -93,7 +93,7 @@ type CapabilitySummarizer interface {
 // or streaming turns will silently lose memory ingestion, embedding
 // generation, observer dispatch, and assistant message storage.
 type StreamFinalizer interface {
-	FinalizeStream(ctx context.Context, outcome *Outcome, assembledContent string)
+	FinalizeStream(ctx context.Context, outcome *Outcome, assembledContent string) error
 }
 
 // Ensure *Pipeline satisfies Runner at compile time.

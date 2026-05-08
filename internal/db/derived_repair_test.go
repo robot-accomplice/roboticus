@@ -39,6 +39,37 @@ func TestAssessDerivedCorruption_RepairableDerivedOnly(t *testing.T) {
 	}
 }
 
+func TestAssessDerivedCorruption_RepairableSemanticIndexes(t *testing.T) {
+	store := tempDerivedRepairStore(t)
+
+	assessment, err := store.assessQuickCheckReport([]string{
+		"*** in database main ***",
+		"Tree 240 page 8752: btreeInitPage() returns error code 11",
+		"wrong # of entries in index idx_semantic_canonical",
+		"wrong # of entries in index idx_semantic_superseded_by",
+		"row 2579 missing from index sqlite_autoindex_semantic_memory_1",
+	}, map[int]string{
+		240: "memory_fts_data",
+	})
+	if err != nil {
+		t.Fatalf("assessQuickCheckReport: %v", err)
+	}
+	if !assessment.Repairable {
+		t.Fatalf("expected repairable semantic-index assessment, got %#v", assessment)
+	}
+	got := strings.Join(assessment.Objects, ",")
+	for _, want := range []string{
+		"memory_fts_data",
+		"idx_semantic_canonical",
+		"idx_semantic_superseded_by",
+		"sqlite_autoindex_semantic_memory_1",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("assessment objects %q missing %q", got, want)
+		}
+	}
+}
+
 func TestAssessDerivedCorruption_NonRepairableUnknownTree(t *testing.T) {
 	store := tempDerivedRepairStore(t)
 
@@ -226,6 +257,42 @@ func TestBackupDamagedDatabaseFiles_CopiesDatabaseArtifacts(t *testing.T) {
 	}
 	if len(matches) == 0 {
 		t.Fatal("expected backup copy of damaged db")
+	}
+}
+
+func TestCreateVerifiedBackup_CreatesQuickCheckCleanSnapshot(t *testing.T) {
+	store := tempDerivedRepairStore(t)
+	ctx := context.Background()
+	mustExecDB(t, store, `INSERT INTO episodic_memory (id, classification, content) VALUES ('ep-backup', 'observation', 'backup content')`)
+
+	report, err := store.CreateVerifiedBackup(ctx, DatabaseBackupOptions{
+		Directory: filepath.Join(t.TempDir(), "backups"),
+		MaxCount:  4,
+		Reason:    "test",
+	})
+	if err != nil {
+		t.Fatalf("CreateVerifiedBackup: %v", err)
+	}
+	if report.Path == "" || !report.Verified {
+		t.Fatalf("unexpected backup report: %#v", report)
+	}
+	lines, err := quickCheckDatabaseFile(ctx, report.Path)
+	if err != nil {
+		t.Fatalf("quickCheckDatabaseFile: %v", err)
+	}
+	if !quickCheckOK(lines) {
+		t.Fatalf("backup quick_check = %#v, want ok", lines)
+	}
+}
+
+func TestCheckDatabaseIntegrity_ReportsHealthy(t *testing.T) {
+	store := tempDerivedRepairStore(t)
+	healthy, lines, err := store.CheckDatabaseIntegrity(context.Background())
+	if err != nil {
+		t.Fatalf("CheckDatabaseIntegrity: %v", err)
+	}
+	if !healthy || !quickCheckOK(lines) {
+		t.Fatalf("healthy=%v lines=%#v, want ok", healthy, lines)
 	}
 }
 

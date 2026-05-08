@@ -331,6 +331,7 @@ func classifyIntent(content string) string {
 		"create", "build", "make", "set up", "configure", "install", "deploy",
 		"update", "delete", "remove", "send", "schedule", "count", "list",
 		"find", "scan", "look in", "look at", "check", "inspect", "verify", "audit",
+		"capture", "capturing",
 	}
 	for _, m := range taskMarkers {
 		if containsIntentMarker(lower, m) {
@@ -477,6 +478,7 @@ func classifyComplexity(content string, sessionTurns int) string {
 func looksLikeBoundedAuthoringTask(lower string) bool {
 	actionMarkers := []string{
 		"create", "write", "draft", "make", "add", "update", "edit",
+		"capture", "capturing",
 	}
 	artifactMarkers := []string{
 		"note", "document", "doc", "markdown", ".md", "file", "vault", "obsidian",

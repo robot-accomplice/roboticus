@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
+	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 )
 
@@ -515,6 +516,47 @@ func TestModelsExerciseSuppressesLogsBeforeConfigLoad(t *testing.T) {
 	}
 	if suppressIdx > loadIdx {
 		t.Fatalf("benchmark log suppression starts after config load: suppress=%d load=%d", suppressIdx, loadIdx)
+	}
+}
+
+func TestModelsExerciseRequiresQuiescencePromptBeforeConfigLoad(t *testing.T) {
+	source, err := os.ReadFile("models.go")
+	if err != nil {
+		t.Fatalf("read models.go: %v", err)
+	}
+	src := string(source)
+	cmdIdx := strings.Index(src, "var modelsExerciseCmd = &cobra.Command")
+	if cmdIdx < 0 {
+		t.Fatal("models.go missing modelsExerciseCmd")
+	}
+	cmdSource := src[cmdIdx:]
+	quiesceIdx := strings.Index(cmdSource, "confirmBenchmarkQuiescedEnvironment")
+	loadIdx := strings.Index(cmdSource, "cfg, err := cmdutil.LoadConfig()")
+	if quiesceIdx < 0 {
+		t.Fatal("models exercise missing resource-contention confirmation")
+	}
+	if loadIdx < 0 {
+		t.Fatal("models exercise missing config load")
+	}
+	if quiesceIdx > loadIdx {
+		t.Fatalf("resource-contention confirmation starts after config load: confirm=%d load=%d", quiesceIdx, loadIdx)
+	}
+}
+
+func TestConfirmBenchmarkQuiescedEnvironment_AssumeQuiesced(t *testing.T) {
+	var out bytes.Buffer
+	cmd := &cobra.Command{}
+	cmd.SetOut(&out)
+
+	if err := confirmBenchmarkQuiescedEnvironment(cmd, true); err != nil {
+		t.Fatalf("confirmBenchmarkQuiescedEnvironment: %v", err)
+	}
+	got := out.String()
+	if !strings.Contains(got, "Resource contention warning") {
+		t.Fatalf("missing contention warning: %q", got)
+	}
+	if !strings.Contains(got, "continuing without interactive confirmation") {
+		t.Fatalf("missing assume-quiesced continuation: %q", got)
 	}
 }
 

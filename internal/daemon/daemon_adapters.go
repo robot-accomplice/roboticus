@@ -272,7 +272,6 @@ func requestedWebReadRegisteredTools(query string, registered []string) []string
 		return nil
 	}
 	preferBrowser := containsNormalizedPhrase(normalizedQuery, "playwright") ||
-		containsNormalizedPhrase(normalizedQuery, "browser") ||
 		containsNormalizedPhrase(normalizedQuery, "mcp")
 	out := make([]string, 0, len(registered))
 	for _, name := range registered {
