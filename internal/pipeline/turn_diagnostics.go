@@ -237,6 +237,15 @@ func (r *TurnDiagnosticsRecorder) AddRecommendation(rec TurnRecommendation) {
 	r.dirty = true
 }
 
+func (r *TurnDiagnosticsRecorder) SummarySnapshot() TurnDiagnosticSummary {
+	if r == nil {
+		return TurnDiagnosticSummary{}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.summary
+}
+
 func (r *TurnDiagnosticsRecorder) Finish(finalStatus string) (TurnDiagnosticSummary, []TurnDiagnosticEvent) {
 	if r == nil {
 		return TurnDiagnosticSummary{}, nil
