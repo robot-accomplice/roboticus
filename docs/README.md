@@ -35,6 +35,7 @@ Central index for this repository’s docs. **Normative** items define what you 
 | [docs/operations/HEALTH_CHECK_README.md](operations/HEALTH_CHECK_README.md) | Health check behavior |
 | [docs/operations/database-integrity-maintenance.md](operations/database-integrity-maintenance.md) | Database integrity, verified backups, and corruption recovery contract |
 | [docs/operations/mail-integration.md](operations/mail-integration.md) | IMAP, POP3, SMTP, and Proton Bridge-as-local-endpoint setup guidance |
+| [docs/operations/v1.1.0-documentation-cleanup-inventory.md](operations/v1.1.0-documentation-cleanup-inventory.md) | `v1.1.0` documentation lifecycle cleanup inventory and disposition rules |
 
 `CHANGELOG.md` (repo root) and [docs/releases/](releases/) track shipped versions; release notes per version live under `docs/releases/`.
 
