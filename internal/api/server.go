@@ -464,6 +464,8 @@ func NewServer(ctx context.Context, cfg ServerConfig, state *AppState) *http.Ser
 			Bus:       state.EventBus,
 			APIKey:    cfg.APIKey,
 			Tickets:   wsTickets,
+			Store:     state.Store,
+			Config:    state.Config,
 			Snapshots: BuildTopicSnapshots(state),
 		}))
 		r.Post("/api/ws-ticket", routes.IssueWSTicket(wsTickets))

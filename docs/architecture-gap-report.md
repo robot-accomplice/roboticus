@@ -157,6 +157,12 @@ older architecture docs had left too generic:
   and theme catalog/lifecycle/asset ownership in `internal/themestate`.
   Static route fitness tests now block the historical debt patterns from being
   reintroduced in non-test route files.
+- **Agency/autonomy UI mutation is authority-control, not generic settings.**
+  The dashboard may render finite agency/autonomy controls, but writable
+  changes travel as websocket/control-channel commands and delegate to the
+  central config/policy service with explicit authority confirmation. Ordinary
+  `/api/config`, `/api/config/raw`, dashboard-only state, or agency-specific
+  REST endpoints are not allowed to raise authority.
 - **Artifact-write truth is destination-scoped.** Operator-facing claims that a
   note, document, report, or file was written must be supported by typed
   artifact-write proof at the requested/resolved destination root. A successful

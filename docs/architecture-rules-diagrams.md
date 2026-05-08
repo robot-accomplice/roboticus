@@ -1608,6 +1608,10 @@ path, and webchannels must not reimplement API route logic.
   notification visibility must require explicit operator confirmation and audit
   through a central config/policy seam. Ordinary API config-save routes and
   dashboard-only state are not allowed to silently mutate this authority surface.
+  Dashboard writes use an explicit websocket/control-channel command that
+  delegates to the same central config/policy service; the webchannel decodes
+  the control envelope but does not own agency policy, ranking, confirmation
+  semantics, or execution behavior.
 
 Memory-index rows are derived recall handles, not independent truth. Index
 queries must verify source memory state before injecting entries into the model

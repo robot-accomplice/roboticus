@@ -1,14 +1,20 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/coder/websocket"
 	"github.com/rs/zerolog/log"
+
+	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 // EventBus is a publish/subscribe hub for real-time events over WebSocket.
@@ -65,6 +71,8 @@ type WSHandlerDeps struct {
 	Bus       *EventBus
 	APIKey    string
 	Tickets   *TicketStore
+	Store     *db.Store
+	Config    *core.Config
 	Snapshots map[string]TopicSnapshotFunc // topic → snapshot generator
 }
 
@@ -193,6 +201,11 @@ func HandleWebSocket(deps WSHandlerDeps) http.HandlerFunc {
 					})
 					_ = writeJSON(ack)
 
+				case MsgControl:
+					reply := handleWebSocketControl(ctx, deps, cm.Data)
+					payload, _ := json.Marshal(reply)
+					_ = writeJSON(payload)
+
 				default:
 					// Unknown message type — ack and ignore.
 					ack, _ := json.Marshal(map[string]string{"type": "ack"})
@@ -281,6 +294,85 @@ func shouldDeliverEvent(event string, topics *TopicRegistry) bool {
 	}
 
 	return false
+}
+
+const (
+	controlAgencyConfigPatch = "agency.config.patch"
+	authorityConfirmation    = "CONFIRM AGENCY AUTHORITY CHANGE"
+)
+
+func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.RawMessage) ServerMessage {
+	var cmd ControlCommand
+	if err := json.Unmarshal(data, &cmd); err != nil {
+		return controlError("control.error", "invalid_request", "invalid control payload", nil)
+	}
+	switch strings.TrimSpace(cmd.Command) {
+	case controlAgencyConfigPatch:
+		return handleAgencyConfigControl(ctx, deps, cmd)
+	default:
+		return controlError("control.error", "unknown_command", "unknown control command", nil)
+	}
+}
+
+func handleAgencyConfigControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	if len(cmd.Patch) == 0 {
+		return controlError("agency.config.error", "empty_patch", "agency control patch is empty", nil)
+	}
+	if _, ok := cmd.Patch["agency"]; !ok {
+		return controlError("agency.config.error", "invalid_patch", "agency control patch must contain the agency section", nil)
+	}
+	confirmed := cmd.ConfirmAuthority && strings.TrimSpace(cmd.ConfirmationText) == authorityConfirmation
+	var store core.DBExecer
+	if deps.Store != nil {
+		store = deps.Store
+	}
+	path, err := core.ApplyConfigPatchWithOptions(ctx, store, cmd.Patch, core.ConfigPatchOptions{
+		ConfirmUnsafe:          cmd.ConfirmUnsafe,
+		AllowAuthorityMutation: confirmed,
+	})
+	if err != nil {
+		if authorityErr, ok := core.IsAuthorityConfigChangeError(err); ok {
+			return controlError("agency.config.confirmation_required", "authority_confirmation_required", "authority-bearing agency/autonomy change requires explicit confirmation", authorityErr.Warnings)
+		}
+		if unsafeErr, ok := core.IsUnsafeConfigChangeError(err); ok {
+			return controlError("agency.config.confirmation_required", "unsafe_confirmation_required", "unsafe configuration change requires explicit confirmation", unsafeErr.Warnings)
+		}
+		var validationErr *core.ConfigValidationError
+		if errors.As(err, &validationErr) {
+			return controlError("agency.config.error", "validation_failed", validationErr.Error(), nil)
+		}
+		return controlError("agency.config.error", "apply_failed", err.Error(), nil)
+	}
+	if deps.Config != nil {
+		if loaded, loadErr := core.LoadConfigFromFile(path); loadErr == nil {
+			*deps.Config = loaded
+		}
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicConfig)
+	}
+	return ServerMessage{
+		Type: "agency.config.updated",
+		Data: map[string]any{
+			"status":           "patched",
+			"path":             path,
+			"restart_required": true,
+		},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func controlError(messageType, code, detail string, warnings []string) ServerMessage {
+	return ServerMessage{
+		Type: messageType,
+		Data: map[string]any{
+			"status":   "error",
+			"code":     code,
+			"detail":   detail,
+			"warnings": warnings,
+		},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
 }
 
 // PublishEvent is a convenience to publish a typed event.

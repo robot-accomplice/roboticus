@@ -93,6 +93,50 @@ func TestDashboard_FailOpenSecurityUsesCanonicalFilesystemPath(t *testing.T) {
 	}
 }
 
+func TestDashboard_AgencyAuthorityPanelContract(t *testing.T) {
+	data, err := os.ReadFile("dashboard_spa.html")
+	if err != nil {
+		t.Skipf("dashboard_spa.html not found: %v", err)
+	}
+	content := string(data)
+
+	required := []string{
+		`data-settings-mode="agency"`,
+		`_renderAgencyAuthorityPanel`,
+		`data-agency-authority-panel="1"`,
+		`type="range" min="0" max="`,
+		`data-agency-slider="`,
+		`renderDiscreteSlider('Agency Slider', 'agency_level'`,
+		`renderDiscreteSlider('Autonomy Slider', 'autonomy_level'`,
+		`data-agency-toggle="enabled"`,
+		`agency.config.patch`,
+		`CONFIRM AGENCY AUTHORITY CHANGE`,
+		`agency: true`,
+		`authority-bearing runtime controls`,
+		`runtime websocket/control channel`,
+		`explicit operator confirmation and audit evidence`,
+		`No agency-specific REST endpoint is used here`,
+		`disabled`,
+		`conservative`,
+		`balanced`,
+		`proactive`,
+		`aggressive`,
+		`always_ask`,
+		`ask_for_writes`,
+		`ask_for_sensitive_actions`,
+		`ask_only_on_policy_escalation`,
+		`never_ask_not_recommended`,
+	}
+	for _, needle := range required {
+		if !strings.Contains(content, needle) {
+			t.Errorf("dashboard_spa.html missing agency authority contract string %q", needle)
+		}
+	}
+	if strings.Contains(content, `api('/api/agency`) || strings.Contains(content, `api("/api/agency`) {
+		t.Fatal("dashboard must not use agency-specific REST endpoints for authority-bearing controls")
+	}
+}
+
 func TestDashboard_ObservabilityNarrativeContract(t *testing.T) {
 	data, err := os.ReadFile("dashboard_spa.html")
 	if err != nil {
