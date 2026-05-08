@@ -53,8 +53,34 @@ env:
   IS_PRERELEASE: ${{ contains(github.event_name == 'workflow_dispatch' && inputs.tag_name || github.ref_name, '-rc') }}
 
 jobs:
+  release_preflight:
+    name: Release Preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate site dispatch token
+        env:
+          SITE_DISPATCH_PAT: ${{ secrets.SITE_DISPATCH_PAT }}
+        run: |
+          set -euo pipefail
+
+          if [ "${IS_PRERELEASE}" = "true" ]; then
+            echo "Prerelease tag ${TAG_NAME}; site sync dispatch is intentionally skipped."
+            exit 0
+          fi
+
+          if [ -z "${SITE_DISPATCH_PAT:-}" ]; then
+            echo "::error title=Missing SITE_DISPATCH_PAT::Non-prerelease releases require SITE_DISPATCH_PAT in robot-accomplice/roboticus before artifacts are built or published. Create a PAT with access to robot-accomplice/roboticus-site and store it as this repository secret." >&2
+            exit 1
+          fi
+
+          GH_TOKEN="${SITE_DISPATCH_PAT}" gh api \
+            repos/robot-accomplice/roboticus-site \
+            --jq '.full_name' | grep -Fx 'robot-accomplice/roboticus-site'
+
   test:
     name: Pre-release Tests
+    needs: [release_preflight]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

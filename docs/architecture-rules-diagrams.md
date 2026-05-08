@@ -59,9 +59,10 @@ This file follows the same C4 conventions used elsewhere in the repo:
   context for tag identity, prerelease state, dispatch payload semantics, or
   success/failure reporting
 - release-critical cross-repository site sync uses the shared
-  `SITE_DISPATCH_PAT` secret contract; optional release notifications must
-  skip cleanly when SMTP or Discord secrets are absent and must not turn a
-  complete artifact publication into a false release failure
+  `SITE_DISPATCH_PAT` secret contract and must be preflighted before
+  non-prerelease artifacts are built or published. Optional release
+  notifications must skip cleanly when SMTP or Discord secrets are absent and
+  must not turn a complete artifact publication into a false release failure
 - CI/release security-tool installation must be pinned and replayable; active
   workflows are not allowed to float `@latest` for critical scanners whose
   behavior can silently change between releases
