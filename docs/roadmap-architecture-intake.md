@@ -154,11 +154,15 @@ Architecture implication:
   - text-to-speech
   - multimodal message parts
   - media storage/reference handling
+  - permissioned camera capture
+  - multimodal model capability routing
 
 Must preserve:
 - feature parity across channels where claimed
 - multimodal content remains part of the shared message model
 - observability includes provider, latency, cost, and fallback
+- camera access remains opt-in, auditable, and mediated by runtime-owned
+  capture services rather than connector logic
 
 ### 7. TUI Parity Contract
 
@@ -275,6 +279,7 @@ These architectural rules should guide work starting now:
    - external browser backend support
    - typed external CLI skills
    - multimodal/speech provider routing
+   - permissioned camera capture
    - modular operator UX
 7. Treat capability denials and path refusals as RCA-visible decisions, not
    conversational impressions.
