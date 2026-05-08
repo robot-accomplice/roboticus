@@ -3,7 +3,6 @@ package mail
 import (
 	"bufio"
 	"context"
-	"crypto/tls"
 	"fmt"
 	"strconv"
 	"strings"
@@ -13,8 +12,7 @@ import (
 )
 
 func (s *Service) pollPOP3(context.Context) error {
-	addr := fmt.Sprintf("%s:%d", s.cfg.POP3Host, s.cfg.POP3Port)
-	conn, err := pop3Dial(addr)
+	conn, err := pop3Dial(s.cfg.POP3Host, s.cfg.POP3Port, s.cfg.POP3Security)
 	if err != nil {
 		return fmt.Errorf("pop3 connect: %w", err)
 	}
@@ -70,18 +68,18 @@ type pop3Conn struct {
 	writer  *bufio.Writer
 }
 
-func pop3Dial(addr string) (*pop3Conn, error) {
-	tlsConn, err := tls.Dial("tcp", addr, &tls.Config{})
+func pop3Dial(host string, port int, security string) (*pop3Conn, error) {
+	conn, err := dialMailTransport(host, port, security)
 	if err != nil {
 		return nil, err
 	}
-	c := &pop3Conn{conn: tlsConn, scanner: bufio.NewScanner(tlsConn), writer: bufio.NewWriter(tlsConn)}
+	c := &pop3Conn{conn: conn, scanner: bufio.NewScanner(conn), writer: bufio.NewWriter(conn)}
 	if !c.scanner.Scan() {
-		_ = tlsConn.Close()
+		_ = conn.Close()
 		return nil, fmt.Errorf("pop3: missing greeting")
 	}
 	if !strings.HasPrefix(c.scanner.Text(), "+OK") {
-		_ = tlsConn.Close()
+		_ = conn.Close()
 		return nil, fmt.Errorf("pop3: %s", c.scanner.Text())
 	}
 	return c, nil

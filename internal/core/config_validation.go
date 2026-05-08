@@ -87,6 +87,14 @@ func (c *Config) Validate() error {
 	if c.Mechanic.QuarantineRetentionDays < 1 {
 		return fmt.Errorf("%w: mechanic.quarantine_retention_days must be > 0", ErrConfig)
 	}
+	if c.Channels.Email != nil {
+		if !validMailSecurity(c.Channels.Email.IMAPSecurity) {
+			return fmt.Errorf("%w: channels.email.imap_security must be one of auto, tls, plain, got %q", ErrConfig, c.Channels.Email.IMAPSecurity)
+		}
+		if !validMailSecurity(c.Channels.Email.POP3Security) {
+			return fmt.Errorf("%w: channels.email.pop3_security must be one of auto, tls, plain, got %q", ErrConfig, c.Channels.Email.POP3Security)
+		}
+	}
 
 	// Session scope mode.
 	switch c.Session.ScopeMode {
@@ -226,6 +234,15 @@ func WarnEmptyFilesystemAllowlistFailureOpen(c *Config) {
 func validCameraRetention(value string) bool {
 	switch strings.TrimSpace(value) {
 	case CameraRetentionUnknown, CameraRetentionEphemeral, CameraRetentionPersisted, CameraRetentionRedacted:
+		return true
+	default:
+		return false
+	}
+}
+
+func validMailSecurity(value string) bool {
+	switch strings.TrimSpace(value) {
+	case "", MailSecurityAuto, MailSecurityTLS, MailSecurityPlain:
 		return true
 	default:
 		return false

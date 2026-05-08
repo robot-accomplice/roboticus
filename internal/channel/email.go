@@ -12,8 +12,10 @@ type EmailConfig struct {
 	SMTPPort       int      `mapstructure:"smtp_port"`
 	IMAPHost       string   `mapstructure:"imap_host"`
 	IMAPPort       int      `mapstructure:"imap_port"`
+	IMAPSecurity   string   `mapstructure:"imap_security"`
 	POP3Host       string   `mapstructure:"pop3_host"`
 	POP3Port       int      `mapstructure:"pop3_port"`
+	POP3Security   string   `mapstructure:"pop3_security"`
 	Username       string   `mapstructure:"username"`
 	Password       string   `mapstructure:"password"`
 	OAuth2Token    string   `mapstructure:"oauth2_token"`
@@ -27,6 +29,7 @@ const (
 	DefaultIMAPPort        = mail.DefaultIMAPPort
 	DefaultPOP3Port        = mail.DefaultPOP3Port
 	DefaultPollIntervalSec = mail.DefaultPollIntervalSec
+	DefaultMailSecurity    = mail.SecurityAuto
 	MaxEmailBodyBytes      = mail.MaxBodyBytes
 )
 
@@ -41,6 +44,8 @@ func NewEmailAdapter(cfg EmailConfig) *EmailAdapter {
 	cfg.SMTPPort = effective.SMTPPort
 	cfg.IMAPPort = effective.IMAPPort
 	cfg.POP3Port = effective.POP3Port
+	cfg.IMAPSecurity = effective.IMAPSecurity
+	cfg.POP3Security = effective.POP3Security
 	cfg.PollInterval = effective.PollInterval
 	cfg.DenyOnEmpty = effective.DenyOnEmpty
 	return &EmailAdapter{cfg: cfg, service: service}
@@ -114,8 +119,10 @@ func mailConfig(cfg EmailConfig) mail.Config {
 		SMTPPort:       cfg.SMTPPort,
 		IMAPHost:       cfg.IMAPHost,
 		IMAPPort:       cfg.IMAPPort,
+		IMAPSecurity:   cfg.IMAPSecurity,
 		POP3Host:       cfg.POP3Host,
 		POP3Port:       cfg.POP3Port,
+		POP3Security:   cfg.POP3Security,
 		Username:       cfg.Username,
 		Password:       cfg.Password,
 		OAuth2Token:    cfg.OAuth2Token,
