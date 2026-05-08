@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 
@@ -64,5 +65,35 @@ func TestSendPipelineFailureReply_EmitsTerminalMessage(t *testing.T) {
 		if strings.Contains(raw, leaked) {
 			t.Fatalf("raw_content leaked raw failure detail %q: %q", leaked, raw)
 		}
+	}
+}
+
+func TestHandleInbound_TerminalFailurePathStopsTypingBeforeReply(t *testing.T) {
+	source, err := os.ReadFile("daemon_handlers.go")
+	if err != nil {
+		t.Fatalf("read daemon_handlers.go: %v", err)
+	}
+	text := string(source)
+
+	runIdx := strings.Index(text, "result, err := pipeline.RunPipeline")
+	closeIdx := strings.Index(text, "close(typingDone)")
+	errIdx := strings.Index(text, "if err != nil {")
+	replyIdx := strings.Index(text, "d.sendPipelineFailureReply(ctx, msg, err)")
+	presenterIdx := strings.Index(text, "pipeline.UserVisibleFailureMessage(err)")
+
+	for name, idx := range map[string]int{
+		"pipeline.RunPipeline":           runIdx,
+		"close(typingDone)":              closeIdx,
+		"if err != nil":                  errIdx,
+		"sendPipelineFailureReply":       replyIdx,
+		"UserVisibleFailureMessage(err)": presenterIdx,
+	} {
+		if idx < 0 {
+			t.Fatalf("%s not found in daemon handler source", name)
+		}
+	}
+	if !(runIdx < closeIdx && closeIdx < errIdx && errIdx < replyIdx) {
+		t.Fatalf("terminal failure path order = run:%d close:%d err:%d reply:%d, want run -> close typing -> error branch -> reply",
+			runIdx, closeIdx, errIdx, replyIdx)
 	}
 }
