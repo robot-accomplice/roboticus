@@ -36,6 +36,7 @@ Central index for this repository’s docs. **Normative** items define what you 
 | [docs/operations/database-integrity-maintenance.md](operations/database-integrity-maintenance.md) | Database integrity, verified backups, and corruption recovery contract |
 | [docs/operations/mail-integration.md](operations/mail-integration.md) | IMAP, POP3, SMTP, and Proton Bridge-as-local-endpoint setup guidance |
 | [docs/operations/v1.1.0-documentation-cleanup-inventory.md](operations/v1.1.0-documentation-cleanup-inventory.md) | `v1.1.0` documentation lifecycle cleanup inventory and disposition rules |
+| [docs/operations/v1.1.0-wiki-refresh-inventory.md](operations/v1.1.0-wiki-refresh-inventory.md) | `v1.1.0` wiki refresh ownership map and sync checklist |
 
 `CHANGELOG.md` (repo root) and [docs/releases/](releases/) track shipped versions; release notes per version live under `docs/releases/`.
 
@@ -65,6 +66,12 @@ Central index for this repository’s docs. **Normative** items define what you 
 |----------|--------|
 | [docs/plans/README.md](plans/README.md) | Plan inventory with status |
 | [docs/plans/](plans/) | Versioned and topic plans |
+
+## Wiki drafts
+
+| Location | Notes |
+|----------|--------|
+| [docs/wiki/README.md](wiki/README.md) | Source-controlled user-facing wiki drafts derived from repository docs |
 
 ## Historical and migration audit (not day-to-day onboarding)
 
