@@ -11,6 +11,21 @@ import (
 	"time"
 )
 
+const (
+	openAITranscriptionPath = "/audio/transcriptions"
+	openAISpeechPath        = "/audio/speech"
+	openAIFileField         = "file"
+	openAIModelField        = "model"
+	openAIResponseFormat    = "response_format"
+	openAIVerboseJSON       = "verbose_json"
+	openAIVoiceField        = "voice"
+	openAIInputField        = "input"
+	headerAuthorization     = "Authorization"
+	headerBearerPrefix      = "Bearer "
+	headerContentType       = "Content-Type"
+	contentTypeJSON         = "application/json"
+)
+
 type OpenAIAdapter struct {
 	cfg    Config
 	client *http.Client
@@ -35,24 +50,24 @@ func (a *OpenAIAdapter) Transcribe(ctx context.Context, req TranscriptionRequest
 	if filename == "" {
 		filename = "audio." + string(req.Format)
 	}
-	part, err := writer.CreateFormFile("file", filename)
+	part, err := writer.CreateFormFile(openAIFileField, filename)
 	if err != nil {
 		return nil, classify(FailureBackendFailed, fmt.Errorf("voice transcribe form: %w", err))
 	}
 	if _, err := part.Write(req.Audio); err != nil {
 		return nil, classify(FailureInvalidAudio, err)
 	}
-	_ = writer.WriteField("model", a.cfg.STTModel)
-	_ = writer.WriteField("response_format", "verbose_json")
+	_ = writer.WriteField(openAIModelField, a.cfg.STTModel)
+	_ = writer.WriteField(openAIResponseFormat, openAIVerboseJSON)
 	_ = writer.Close()
 
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, a.cfg.APIBaseURL+"/audio/transcriptions", &body)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, a.cfg.APIBaseURL+openAITranscriptionPath, &body)
 	if err != nil {
 		return nil, classify(FailureBackendFailed, err)
 	}
-	httpReq.Header.Set("Content-Type", writer.FormDataContentType())
+	httpReq.Header.Set(headerContentType, writer.FormDataContentType())
 	if a.cfg.APIKey != "" {
-		httpReq.Header.Set("Authorization", "Bearer "+a.cfg.APIKey)
+		httpReq.Header.Set(headerAuthorization, headerBearerPrefix+a.cfg.APIKey)
 	}
 
 	resp, err := a.client.Do(httpReq)
@@ -94,19 +109,19 @@ func (a *OpenAIAdapter) Synthesize(ctx context.Context, req SynthesisRequest) (*
 		voiceName = a.cfg.TTSVoice
 	}
 	payload := map[string]string{
-		"model": a.cfg.TTSModel,
-		"voice": voiceName,
-		"input": req.Text,
+		openAIModelField: a.cfg.TTSModel,
+		openAIVoiceField: voiceName,
+		openAIInputField: req.Text,
 	}
 	body, _ := json.Marshal(payload)
 
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, a.cfg.APIBaseURL+"/audio/speech", bytes.NewReader(body))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, a.cfg.APIBaseURL+openAISpeechPath, bytes.NewReader(body))
 	if err != nil {
 		return nil, classify(FailureBackendFailed, err)
 	}
-	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set(headerContentType, contentTypeJSON)
 	if a.cfg.APIKey != "" {
-		httpReq.Header.Set("Authorization", "Bearer "+a.cfg.APIKey)
+		httpReq.Header.Set(headerAuthorization, headerBearerPrefix+a.cfg.APIKey)
 	}
 
 	resp, err := a.client.Do(httpReq)

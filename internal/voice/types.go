@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"roboticus/internal/core"
 	"roboticus/internal/llm"
 )
 
@@ -22,6 +23,7 @@ const (
 const (
 	BackendOpenAI     = "openai"
 	BackendWhisperCPP = "whisper.cpp"
+	BackendAliasCloud = "cloud"
 
 	FailureDisabled      = "disabled"
 	FailureUnsupported   = "unsupported"
@@ -29,6 +31,21 @@ const (
 	FailureInvalidAudio  = "invalid_audio"
 	FailureLowConfidence = "low_confidence"
 	FailureBackendFailed = "backend_failed"
+
+	DefaultSTTModel       = core.DefaultVoiceSTTModel
+	DefaultTTSModel       = core.DefaultVoiceTTSModel
+	DefaultTTSVoice       = core.DefaultVoiceTTSVoice
+	DefaultAPIBaseURL     = core.DefaultVoiceAPIBaseURL
+	DefaultVoiceInputName = "voice-input"
+	DefaultSampleRate     = core.DefaultVoiceSampleRate
+	DefaultSourceChannel  = llm.SourceVoice
+	AudioMediaTypePrefix  = "audio/"
+	CurrentTurnStorageRef = llm.EphemeralVoiceStoragePrefix + "current-turn"
+
+	BackendAliasWhisperCPPBare = "whispercpp"
+	BackendAliasWhisperCPPDash = "whisper-cpp"
+	BackendAliasLocal          = "local"
+	BackendAliasLocalWhisper   = "local_whisper"
 )
 
 type Config struct {
@@ -123,9 +140,9 @@ type Synthesizer interface {
 
 func NormalizeBackend(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "", "openai", "cloud":
+	case "", BackendOpenAI, BackendAliasCloud:
 		return BackendOpenAI
-	case "whispercpp", "whisper-cpp", "whisper.cpp", "local", "local_whisper":
+	case BackendAliasWhisperCPPBare, BackendAliasWhisperCPPDash, BackendWhisperCPP, BackendAliasLocal, BackendAliasLocalWhisper:
 		return BackendWhisperCPP
 	default:
 		return strings.ToLower(strings.TrimSpace(raw))
@@ -136,19 +153,19 @@ func DefaultConfig(cfg Config) Config {
 	cfg.STTBackend = NormalizeBackend(cfg.STTBackend)
 	cfg.TTSBackend = NormalizeBackend(cfg.TTSBackend)
 	if cfg.STTModel == "" {
-		cfg.STTModel = "whisper-large-v3"
+		cfg.STTModel = DefaultSTTModel
 	}
 	if cfg.TTSModel == "" {
-		cfg.TTSModel = "tts-1"
+		cfg.TTSModel = DefaultTTSModel
 	}
 	if cfg.TTSVoice == "" {
-		cfg.TTSVoice = "alloy"
+		cfg.TTSVoice = DefaultTTSVoice
 	}
 	if cfg.SampleRate == 0 {
-		cfg.SampleRate = 16000
+		cfg.SampleRate = DefaultSampleRate
 	}
 	if cfg.APIBaseURL == "" {
-		cfg.APIBaseURL = "https://api.openai.com/v1"
+		cfg.APIBaseURL = DefaultAPIBaseURL
 	}
 	return cfg
 }
@@ -156,16 +173,16 @@ func DefaultConfig(cfg Config) Config {
 func AudioContentPart(req TranscriptionRequest, result *TranscriptionResult) llm.ContentPart {
 	name := req.Filename
 	if name == "" {
-		name = "voice-input." + string(req.Format)
+		name = DefaultVoiceInputName + "." + string(req.Format)
 	}
 	return llm.ContentPart{
 		Type:       llm.ContentPartAudioRef,
 		Name:       name,
-		MediaType:  firstNonEmpty(req.ContentType, "audio/"+string(req.Format)),
+		MediaType:  firstNonEmpty(req.ContentType, AudioMediaTypePrefix+string(req.Format)),
 		SizeBytes:  int64(len(req.Audio)),
-		Source:     firstNonEmpty(req.SourceChannel, "voice"),
-		Provenance: "user_supplied",
-		StorageRef: firstNonEmpty(req.StorageRef, "ephemeral://voice/current-turn"),
+		Source:     firstNonEmpty(req.SourceChannel, DefaultSourceChannel),
+		Provenance: llm.ProvenanceUserSupplied,
+		StorageRef: firstNonEmpty(req.StorageRef, CurrentTurnStorageRef),
 		Consent:    llm.ConsentGranted,
 		Retention:  llm.RetentionEphemeral,
 		Text:       transcriptSummary(result),

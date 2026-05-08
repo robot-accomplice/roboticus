@@ -3,8 +3,11 @@ package channel
 import (
 	"context"
 
+	"roboticus/internal/llm"
 	"roboticus/internal/voice"
 )
+
+const voicePlatformName = llm.SourceVoice
 
 type AudioFormat = voice.AudioFormat
 
@@ -45,7 +48,7 @@ func NewVoiceAdapter(cfg VoiceConfig) *VoiceAdapter {
 	return &VoiceAdapter{cfg: cfg, service: service, initErr: err}
 }
 
-func (v *VoiceAdapter) PlatformName() string { return "voice" }
+func (v *VoiceAdapter) PlatformName() string { return voicePlatformName }
 
 func (v *VoiceAdapter) Transcribe(ctx context.Context, audio []byte, format AudioFormat) (*TranscriptionResult, error) {
 	if v.initErr != nil {
@@ -54,8 +57,8 @@ func (v *VoiceAdapter) Transcribe(ctx context.Context, audio []byte, format Audi
 	return v.service.Transcribe(ctx, voice.TranscriptionRequest{
 		Audio:         audio,
 		Format:        format,
-		SourceChannel: "voice",
-		ContentType:   "audio/" + string(format),
+		SourceChannel: voicePlatformName,
+		ContentType:   voice.AudioMediaTypePrefix + string(format),
 	})
 }
 
@@ -66,7 +69,7 @@ func (v *VoiceAdapter) Synthesize(ctx context.Context, text string) ([]byte, err
 	result, err := v.service.Synthesize(ctx, voice.SynthesisRequest{
 		Text:          text,
 		Format:        AudioMP3,
-		SourceChannel: "voice",
+		SourceChannel: voicePlatformName,
 	})
 	if err != nil {
 		return nil, err
@@ -83,19 +86,19 @@ func (v *VoiceAdapter) Stats() (transcriptions, syntheses int64) {
 
 func defaultVoiceConfig(cfg VoiceConfig) VoiceConfig {
 	if cfg.STTModel == "" {
-		cfg.STTModel = "whisper-large-v3"
+		cfg.STTModel = voice.DefaultSTTModel
 	}
 	if cfg.TTSModel == "" {
-		cfg.TTSModel = "tts-1"
+		cfg.TTSModel = voice.DefaultTTSModel
 	}
 	if cfg.TTSVoice == "" {
-		cfg.TTSVoice = "alloy"
+		cfg.TTSVoice = voice.DefaultTTSVoice
 	}
 	if cfg.SampleRate == 0 {
-		cfg.SampleRate = 16000
+		cfg.SampleRate = voice.DefaultSampleRate
 	}
 	if cfg.APIBaseURL == "" {
-		cfg.APIBaseURL = "https://api.openai.com/v1"
+		cfg.APIBaseURL = voice.DefaultAPIBaseURL
 	}
 	return cfg
 }

@@ -22,6 +22,24 @@ const (
 	RetentionEphemeral = "ephemeral"
 	RetentionPersisted = "persisted"
 	RetentionRedacted  = "redacted"
+
+	SourceVoice     = "voice"
+	SourceCamera    = "camera"
+	SourceWeb       = "web"
+	SourceUpload    = "upload"
+	SourceClipboard = "clipboard"
+	SourceChannel   = "channel"
+	SourceFile      = "filesystem"
+
+	ProvenanceUserSupplied  = "user_supplied"
+	ProvenanceAgentCaptured = "agent_captured"
+	ProvenanceToolResult    = "tool_result"
+
+	MediaTypeImageJPEG = "image/jpeg"
+	MediaTypeAudioWAV  = "audio/wav"
+
+	EphemeralVoiceStoragePrefix  = "ephemeral://voice/"
+	EphemeralCameraStoragePrefix = "ephemeral://camera/"
 )
 
 // ContentPart represents one canonical element of a multimodal message.

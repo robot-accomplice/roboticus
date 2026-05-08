@@ -1,5 +1,21 @@
 package core
 
+const (
+	DefaultVoiceSTTBackend    = "openai"
+	DefaultVoiceTTSBackend    = "openai"
+	DefaultVoiceSTTModel      = "whisper-large-v3"
+	DefaultVoiceTTSModel      = "tts-1"
+	DefaultVoiceTTSVoice      = "alloy"
+	DefaultVoiceAPIBaseURL    = "https://api.openai.com/v1"
+	DefaultVoiceSampleRate    = 16000
+	DefaultVoiceMinConfidence = 0.0
+
+	DefaultCameraProvider       = "runtime"
+	DefaultCameraRequireConsent = true
+	DefaultCameraMaxBytes       = 10 << 20
+	DefaultCameraRetention      = "ephemeral"
+)
+
 // MultimodalConfig holds multimodal input settings.
 type MultimodalConfig struct {
 	VisionEnabled        bool   `json:"vision_enabled" toml:"vision_enabled" mapstructure:"vision_enabled"`
@@ -12,6 +28,18 @@ type MultimodalConfig struct {
 	TranscriptionModel   string `json:"transcription_model" toml:"transcription_model" mapstructure:"transcription_model"`
 	AutoTranscribeAudio  bool   `json:"auto_transcribe_audio" toml:"auto_transcribe_audio" mapstructure:"auto_transcribe_audio"`
 	AutoDescribeImages   bool   `json:"auto_describe_images" toml:"auto_describe_images" mapstructure:"auto_describe_images"`
+}
+
+// CameraConfig holds permissioned runtime camera capture settings.
+// Capture providers plug into the runtime camera service; connectors and
+// dashboards only transport consented frames or requests.
+type CameraConfig struct {
+	Enabled          bool   `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	DefaultProvider  string `json:"default_provider" toml:"default_provider" mapstructure:"default_provider"`
+	DefaultDeviceID  string `json:"default_device_id,omitempty" toml:"default_device_id" mapstructure:"default_device_id"`
+	RequireConsent   bool   `json:"require_consent" toml:"require_consent" mapstructure:"require_consent"`
+	MaxCaptureBytes  int64  `json:"max_capture_bytes" toml:"max_capture_bytes" mapstructure:"max_capture_bytes"`
+	DefaultRetention string `json:"default_retention" toml:"default_retention" mapstructure:"default_retention"`
 }
 
 // SkillsConfig holds skill discovery and sandbox settings.
