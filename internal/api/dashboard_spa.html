@@ -6790,6 +6790,8 @@
     _settingsRawText: null,
     _settingsDirty: false,
     _settingsAdvancedExpanded: false,
+    _agencyDraft: null,
+    _agencyDirty: false,
     _getSettingsDraft: function() {
       if (!this._settingsDraft && _cachedConfig) this._settingsDraft = JSON.parse(JSON.stringify(_cachedConfig));
       return this._settingsDraft || {};
@@ -7591,7 +7593,7 @@
         var draft = self._getSettingsDraft();
         var dirty = self._settingsDirty;
         var dirtyDot = dirty ? '<span class="settings-dirty-dot" title="Unsaved changes"></span>' : '';
-        var tabs = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem;flex-wrap:wrap;gap:0.5rem"><div class="tabs" style="margin-bottom:0"><button class="' + (mode === 'form' ? 'active' : '') + '" data-settings-mode="form">Form</button><button class="' + (mode === 'models' ? 'active' : '') + '" data-settings-mode="models">Model Order</button><button class="' + (mode === 'access' ? 'active' : '') + '" data-settings-mode="access">Access Control</button></div><div style="display:flex;background:var(--surface-2);border:1px solid var(--border-ghost);border-radius:9999px;padding:2px;gap:0"><button data-settings-mode="' + (mode === 'raw' ? 'form' : 'raw') + '" style="padding:0.375rem 1rem;border-radius:9999px;border:none;font-family:var(--font-headline);font-size:0.625rem;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;cursor:pointer;transition:all 0.2s;' + (mode !== 'raw' ? 'background:var(--accent);color:#000;' : 'background:transparent;color:var(--outline);') + '">Form</button><button data-settings-mode="raw" style="padding:0.375rem 1rem;border-radius:9999px;border:none;font-family:var(--font-headline);font-size:0.625rem;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;cursor:pointer;transition:all 0.2s;' + (mode === 'raw' ? 'background:var(--accent);color:#000;' : 'background:transparent;color:var(--outline);') + '">TOML</button></div></div>';
+        var tabs = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem;flex-wrap:wrap;gap:0.5rem"><div class="tabs" style="margin-bottom:0"><button class="' + (mode === 'form' ? 'active' : '') + '" data-settings-mode="form">Form</button><button class="' + (mode === 'models' ? 'active' : '') + '" data-settings-mode="models">Model Order</button><button class="' + (mode === 'access' ? 'active' : '') + '" data-settings-mode="access">Access Control</button><button class="' + (mode === 'agency' ? 'active' : '') + '" data-settings-mode="agency">Agency</button></div><div style="display:flex;background:var(--surface-2);border:1px solid var(--border-ghost);border-radius:9999px;padding:2px;gap:0"><button data-settings-mode="' + (mode === 'raw' ? 'form' : 'raw') + '" style="padding:0.375rem 1rem;border-radius:9999px;border:none;font-family:var(--font-headline);font-size:0.625rem;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;cursor:pointer;transition:all 0.2s;' + (mode !== 'raw' ? 'background:var(--accent);color:#000;' : 'background:transparent;color:var(--outline);') + '">Form</button><button data-settings-mode="raw" style="padding:0.375rem 1rem;border-radius:9999px;border:none;font-family:var(--font-headline);font-size:0.625rem;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;cursor:pointer;transition:all 0.2s;' + (mode === 'raw' ? 'background:var(--accent);color:#000;' : 'background:transparent;color:var(--outline);') + '">TOML</button></div></div>';
         var actions = '<div class="settings-actions" style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap"><button class="btn" id="settings-save" ' + (dirty ? '' : 'disabled style="opacity:0.4;pointer-events:none"') + '>Save</button><button class="btn secondary" id="settings-apply" ' + (dirty ? '' : 'disabled style="opacity:0.4;pointer-events:none"') + '>Apply</button><button class="btn secondary" id="settings-cancel" ' + (dirty ? '' : 'disabled style="opacity:0.4;pointer-events:none"') + '>Cancel</button>' + dirtyDot + '<div id="settings-status" style="display:none;flex:1;min-width:200px"></div></div>';
 
         if (mode === 'raw') {
@@ -7778,6 +7780,10 @@
             + '<strong>Final authority</strong> = min(best grant, strictest ceiling)'
             + '</div></div>';
           return tabs + '<div class="settings-form">' + accHtml + '</div>' + actions;
+        }
+
+        if (mode === 'agency') {
+          return tabs + self._renderAgencyAuthorityPanel(draft.agency || {});
         }
 
         // Build CONFIG_SCHEMA from the struct-driven /api/config/schema endpoint.
@@ -8146,7 +8152,7 @@
         // Visible: agent, models, providers, memory, skills, plugins, channels, matrix,
         //          mcp, server, session, wallet, treasury, security, cache, context_budget, themes, update
         var hiddenSections = {
-          abuse: true, a2a: true, approvals: true, backups: true, browser: true,
+          abuse: true, a2a: true, agency: true, approvals: true, backups: true, browser: true,
           circuit_breaker: true, classifier: true, context: true, cors: true,
           daemon: true, devices: true, digest: true, disabled_bundled_providers: true,
           discovery: true, dkim: true, heartbeat: true, knowledge: true,
@@ -8842,6 +8848,92 @@
         html += '</div>' + actions;
         return html;
       });
+    },
+    _renderAgencyAuthorityPanel: function(agency) {
+      agency = agency || {};
+      var agencyStops = [
+        ['disabled', 'Disabled', 'No agent-initiated work discovery.'],
+        ['conservative', 'Conservative', 'Inspect explicit follow-ups and scheduled checks only.'],
+        ['balanced', 'Balanced', 'Inspect follow-ups, active tasks, recent sessions, and obvious workspace signals.'],
+        ['proactive', 'Proactive', 'Also look for stale work, failed jobs, blocked threads, and maintenance opportunities.'],
+        ['aggressive', 'Aggressive', 'Broad discovery within configured scopes, policy, quiet hours, and resource limits.']
+      ];
+      var autonomyStops = [
+        ['always_ask', 'Always ask', 'Propose every action and wait for confirmation.'],
+        ['ask_for_writes', 'Ask for writes', 'Run read-only diagnostics and summaries; ask before creating, editing, deleting, sending, installing, spending, or publishing.'],
+        ['ask_for_sensitive_actions', 'Ask for sensitive actions', 'Run reversible low-risk work; ask before destructive, external, credential, financial, privacy-sensitive, or broad-impact actions.'],
+        ['ask_only_on_policy_escalation', 'Ask only on policy escalation', 'Run approved non-destructive work; ask when risk, scope, or action-class policy requires confirmation.'],
+        ['never_ask_not_recommended', 'Never ask (not recommended)', 'Run approved work without confirmation wherever policy allows; hard safety blocks still apply.']
+      ];
+      function stopIndex(stops, value) {
+        for (var i = 0; i < stops.length; i++) {
+          if (stops[i][0] === value) return i;
+        }
+        return 0;
+      }
+      if (!this._agencyDraft) this._agencyDraft = JSON.parse(JSON.stringify(agency));
+      agency = this._agencyDraft;
+      function renderDiscreteSlider(title, field, value, stops, help) {
+        var selected = stopIndex(stops, value);
+        var markers = stops.map(function(stop, idx) {
+          var active = idx === selected;
+          return '<div class="agency-stop' + (active ? ' active' : '') + '" style="flex:1;min-width:7rem;text-align:center">'
+            + '<div style="height:0.55rem;width:0.55rem;border-radius:9999px;margin:0 auto 0.35rem;background:' + (active ? 'var(--accent)' : 'var(--border)') + ';box-shadow:' + (active ? '0 0 0 4px rgba(193,128,255,0.14)' : 'none') + '"></div>'
+            + '<div style="font-family:var(--font-headline);font-size:0.58rem;letter-spacing:0.12em;text-transform:uppercase;color:' + (active ? 'var(--accent)' : 'var(--muted)') + '">' + esc(stop[1]) + '</div>'
+            + '<div style="font-size:0.67rem;color:var(--muted);line-height:1.35;margin-top:0.25rem">' + esc(stop[2]) + '</div>'
+            + '</div>';
+        }).join('');
+        return '<div class="settings-section agency-control-panel" data-agency-authority-panel="1">'
+          + '<div class="settings-section-title">' + esc(title) + '</div>'
+          + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.85rem">' + esc(help) + '</div>'
+          + '<input class="agency-discrete-slider" data-agency-slider="' + esc(field) + '" data-agency-values="' + esc(stops.map(function(stop) { return stop[0]; }).join('|')) + '" type="range" min="0" max="' + (stops.length - 1) + '" step="1" value="' + selected + '" aria-label="' + esc(title) + ' level">'
+          + '<div style="display:flex;gap:0.75rem;align-items:flex-start;justify-content:space-between;margin-top:0.75rem">' + markers + '</div>'
+          + '</div>';
+      }
+      function listValue(values) {
+        if (!values || !values.length) return '<span style="color:var(--muted)">none configured</span>';
+        return values.map(function(v) { return '<span class="badge muted" style="font-size:0.62rem;margin:0 0.25rem 0.25rem 0">' + esc(v) + '</span>'; }).join('');
+      }
+      var enabled = !!agency.enabled;
+      var agencyLevel = agency.agency_level || 'disabled';
+      var autonomyLevel = agency.autonomy_level || 'always_ask';
+      var statusBadge = enabled
+        ? '<span class="badge success" style="font-size:0.62rem">enabled</span>'
+        : '<span class="badge muted" style="font-size:0.62rem">disabled</span>';
+      var saveDisabled = this._agencyDirty ? '' : ' disabled style="opacity:0.4;pointer-events:none"';
+      var html = '<div class="settings-form agency-authority-readonly">'
+        + '<div class="settings-section" style="border-color:rgba(245,158,11,0.35);background:rgba(245,158,11,0.08)">'
+        + '<div class="settings-section-title">Agency Authority</div>'
+        + '<div style="font-size:0.78rem;line-height:1.55;color:var(--text);margin-bottom:0.65rem">'
+        + 'Agency and autonomy are authority-bearing runtime controls. This panel renders finite persisted controls and intentionally does not save through ordinary config routes.'
+        + '</div>'
+        + '<div style="font-size:0.72rem;line-height:1.5;color:var(--muted)">Writable dashboard controls use the runtime websocket/control channel with explicit operator confirmation and audit evidence.</div>'
+        + '</div>'
+        + '<div class="settings-section">'
+        + '<div class="settings-section-title">Current Policy Summary</div>'
+        + '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:0.75rem">'
+        + '<div><div class="settings-label">Runtime agency</div><div class="settings-toggle-wrap"><label class="toggle"><input type="checkbox" data-agency-toggle="enabled"' + (enabled ? ' checked' : '') + '><span class="toggle-track"></span></label><span class="settings-toggle-label">' + (enabled ? 'On' : 'Off') + '</span> ' + statusBadge + '</div></div>'
+        + '<div><div class="settings-label">Cadence</div><div style="font-family:var(--font-mono);font-size:0.8rem">' + esc(String(agency.cadence_minutes || 0)) + ' minutes</div></div>'
+        + '<div><div class="settings-label">Max concurrent autonomous tasks</div><div style="font-family:var(--font-mono);font-size:0.8rem">' + esc(String(agency.max_concurrent_tasks || 0)) + '</div></div>'
+        + '<div><div class="settings-label">Notification policy</div><div style="font-family:var(--font-mono);font-size:0.8rem">' + esc(agency.notification_policy || 'summary_only') + '</div></div>'
+        + '<div><div class="settings-label">Quiet hours</div><div style="font-family:var(--font-mono);font-size:0.8rem">' + esc((agency.quiet_hours_start || 'unset') + ' - ' + (agency.quiet_hours_end || 'unset')) + '</div></div>'
+        + '</div>'
+        + '<div style="margin-top:0.85rem"><div class="settings-label">Allowed scopes</div>' + listValue(agency.allowed_scopes || []) + '</div>'
+        + '<div style="margin-top:0.65rem"><div class="settings-label">Allowed action classes</div>' + listValue(agency.allowed_action_classes || []) + '</div>'
+        + '</div>'
+        + renderDiscreteSlider('Agency Slider', 'agency_level', agencyLevel, agencyStops, 'Agency controls how proactively the runtime searches for useful work.')
+        + renderDiscreteSlider('Autonomy Slider', 'autonomy_level', autonomyLevel, autonomyStops, 'Autonomy controls when the runtime must ask before executing approved work.')
+        + '<div class="settings-section" style="border-color:rgba(59,130,246,0.35);background:rgba(59,130,246,0.08)">'
+        + '<div class="settings-section-title">Mutation Path</div>'
+        + '<div style="font-size:0.74rem;line-height:1.55;color:var(--muted)">No agency-specific REST endpoint is used here. Raising agency or autonomy through generic settings is blocked by the central config service. This tab applies changes only as a confirmed websocket/control-channel command.</div>'
+        + '<div style="margin-top:0.85rem;display:grid;gap:0.55rem">'
+        + '<label style="display:flex;align-items:center;gap:0.5rem;font-size:0.74rem;color:var(--text)"><input type="checkbox" id="agency-confirm-authority"> I understand this changes what the runtime may do proactively or without asking.</label>'
+        + '<input class="settings-input" id="agency-confirm-text" type="text" placeholder="Type CONFIRM AGENCY AUTHORITY CHANGE to apply authority changes" style="max-width:30rem">'
+        + '<div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap"><button class="btn" id="agency-control-save"' + saveDisabled + '>Apply Agency Controls</button><button class="btn secondary" id="agency-control-cancel"' + saveDisabled + '>Cancel</button><div id="agency-control-status" style="font-size:0.74rem;color:var(--muted)"></div></div>'
+        + '</div>'
+        + '</div>'
+        + '</div>';
+      return html;
     },
     _setNestedValue: function(obj, path, value) { var parts = path.split('.'); var cur = obj; for (var i = 0; i < parts.length - 1; i++) { if (!cur[parts[i]]) cur[parts[i]] = {}; cur = cur[parts[i]]; } cur[parts[parts.length - 1]] = value; },
     _getNestedValue: function(obj, path) { var parts = path.split('.'); var cur = obj; for (var i = 0; i < parts.length; i++) { if (cur == null) return undefined; cur = cur[parts[i]]; } return cur; },
@@ -10856,6 +10948,57 @@
       App.navigate('settings');
       return;
     }
+    var agencySlider = e.target.closest('[data-agency-slider]');
+    if (agencySlider) {
+      var agencyField = agencySlider.getAttribute('data-agency-slider');
+      var agencyValues = String(agencySlider.getAttribute('data-agency-values') || '').split('|');
+      var agencyIdx = Number(agencySlider.value || 0);
+      if (!App._agencyDraft) App._agencyDraft = JSON.parse(JSON.stringify((_cachedConfig && _cachedConfig.agency) || {}));
+      if (agencyValues[agencyIdx]) {
+        App._agencyDraft[agencyField] = agencyValues[agencyIdx];
+        App._agencyDirty = true;
+        App.navigate('settings');
+      }
+      return;
+    }
+    var agencyToggle = e.target.closest('[data-agency-toggle]');
+    if (agencyToggle) {
+      var agencyToggleField = agencyToggle.getAttribute('data-agency-toggle');
+      if (!App._agencyDraft) App._agencyDraft = JSON.parse(JSON.stringify((_cachedConfig && _cachedConfig.agency) || {}));
+      App._agencyDraft[agencyToggleField] = !!agencyToggle.checked;
+      App._agencyDirty = true;
+      App.navigate('settings');
+      return;
+    }
+    if (e.target.closest('#agency-control-save')) {
+      if (!App._agencyDraft) return;
+      var confirmBox = document.getElementById('agency-confirm-authority');
+      var confirmText = document.getElementById('agency-confirm-text');
+      var statusAgency = document.getElementById('agency-control-status');
+      if (statusAgency) statusAgency.textContent = 'Sending authority-control request...';
+      var sentAgencyControl = App._wsSend({
+        type: 'control',
+        data: {
+          command: 'agency.config.patch',
+          patch: { agency: App._agencyDraft },
+          confirm_authority: !!(confirmBox && confirmBox.checked),
+          confirm_unsafe: true,
+          confirmation_text: confirmText ? confirmText.value : ''
+        }
+      });
+      if (!sentAgencyControl) {
+        if (statusAgency) statusAgency.textContent = 'WebSocket control channel is not connected.';
+        toast('WebSocket control channel is not connected.');
+      }
+      return;
+    }
+    if (e.target.closest('#agency-control-cancel')) {
+      App._agencyDraft = null;
+      App._agencyDirty = false;
+      toast('Agency control changes discarded');
+      App.navigate('settings');
+      return;
+    }
     if (e.target.closest('#settings-save') || e.target.closest('#settings-apply')) {
       var isApply = !!e.target.closest('#settings-apply');
       if (App._settingsMode === 'raw') {
@@ -12519,7 +12662,9 @@
   App._wsSend = function(msg) {
     if (App.ws && App.ws.readyState === WebSocket.OPEN) {
       App.ws.send(JSON.stringify(msg));
+      return true;
     }
+    return false;
   };
   App._wsSubscribe = function(topics) {
     App._wsSend({ type: 'subscribe', topics: topics });
@@ -12571,6 +12716,24 @@
     },
     'sessions.changed': function() {
       if (App.page === 'sessions') App._wsSubscribe(['sessions']);
+    },
+    'agency.config.updated': function(data) {
+      App._agencyDraft = null;
+      App._agencyDirty = false;
+      toast('Agency controls updated');
+      if (App.page === 'settings') App.navigate('settings');
+    },
+    'agency.config.confirmation_required': function(data) {
+      var warnings = data && data.warnings && data.warnings.length ? data.warnings.join(' ') : 'Explicit authority confirmation is required.';
+      var statusAgency = document.getElementById('agency-control-status');
+      if (statusAgency) statusAgency.textContent = warnings;
+      toast(warnings);
+    },
+    'agency.config.error': function(data) {
+      var detail = data && data.detail ? data.detail : 'Agency control update failed.';
+      var statusAgency = document.getElementById('agency-control-status');
+      if (statusAgency) statusAgency.textContent = detail;
+      toast(detail);
     }
   };
   // Stats snapshot applicator (used by WS push).

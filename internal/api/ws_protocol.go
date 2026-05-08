@@ -9,6 +9,7 @@ import (
 const (
 	MsgSubscribe   = "subscribe"
 	MsgUnsubscribe = "unsubscribe"
+	MsgControl     = "control"
 )
 
 // WebSocket topic names — correspond to dashboard data domains.
@@ -49,6 +50,17 @@ type ServerMessage struct {
 	Type      string `json:"type"`
 	Data      any    `json:"data,omitempty"`
 	Timestamp string `json:"timestamp,omitempty"`
+}
+
+// ControlCommand is the client payload for explicit runtime control actions.
+// Control actions are not ordinary API mutations; handlers must delegate to
+// the appropriate connector-agnostic service before acknowledging success.
+type ControlCommand struct {
+	Command          string         `json:"command"`
+	Patch            map[string]any `json:"patch,omitempty"`
+	ConfirmAuthority bool           `json:"confirm_authority,omitempty"`
+	ConfirmUnsafe    bool           `json:"confirm_unsafe,omitempty"`
+	ConfirmationText string         `json:"confirmation_text,omitempty"`
 }
 
 // TopicRegistry tracks per-connection topic subscriptions.
