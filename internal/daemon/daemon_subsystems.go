@@ -60,6 +60,7 @@ func (d *Daemon) run(ctx context.Context) {
 	// ── Startup Phase: Sub-agent registry (Rust parity) ──────────────────
 	// Load enabled sub-agents from DB and register them.
 	d.loadSubAgents(ctx)
+	d.startAgencyEvaluationLoop(ctx)
 
 	// API server.
 	srvCfg := api.DefaultServerConfig()
@@ -481,6 +482,58 @@ func (d *Daemon) runEmailPoller(ctx context.Context) {
 			})
 		}
 	}
+}
+
+func (d *Daemon) startAgencyEvaluationLoop(ctx context.Context) {
+	if !d.agencyEvaluationEnabled() {
+		return
+	}
+	interval := d.agencyCadenceInterval()
+	d.wg.Add(1)
+	go func() {
+		defer d.wg.Done()
+		d.runAgencyEvaluation(ctx)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				d.runAgencyEvaluation(ctx)
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+}
+
+func (d *Daemon) agencyEvaluationEnabled() bool {
+	return d != nil && d.cfg != nil && d.cfg.Agency.Enabled && d.agencySvc != nil
+}
+
+func (d *Daemon) agencyCadenceInterval() time.Duration {
+	if d == nil || d.cfg == nil || d.cfg.Agency.CadenceMinutes <= 0 {
+		return time.Hour
+	}
+	return time.Duration(d.cfg.Agency.CadenceMinutes) * time.Minute
+}
+
+func (d *Daemon) runAgencyEvaluation(ctx context.Context) {
+	results, err := d.agencySvc.Evaluate(ctx)
+	if err != nil {
+		log.Warn().Err(err).Msg("agency evaluation failed")
+		return
+	}
+	counts := map[string]int{}
+	for _, result := range results {
+		counts[result.Decision.Disposition]++
+	}
+	log.Info().
+		Int("candidates", len(results)).
+		Int("execute_allowed", counts["execute_allowed"]).
+		Int("requires_confirmation", counts["requires_confirmation"]).
+		Int("propose_only", counts["propose_only"]).
+		Int("blocked", counts["blocked"]).
+		Msg("agency evaluation completed")
 }
 
 // runChannelListener polls all registered adapters and dispatches to the pipeline.
