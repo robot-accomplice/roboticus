@@ -172,6 +172,65 @@ func TestConfig_Validate_AgencyAutonomyControls(t *testing.T) {
 	}
 }
 
+func TestConfig_Validate_CameraPolicy(t *testing.T) {
+	tests := []struct {
+		name        string
+		mutate      func(*Config)
+		errContains string
+	}{
+		{
+			name:        "valid default",
+			mutate:      func(*Config) {},
+			errContains: "",
+		},
+		{
+			name:        "zero max capture",
+			mutate:      func(c *Config) { c.Camera.MaxCaptureBytes = 0 },
+			errContains: "camera.max_capture_bytes",
+		},
+		{
+			name:        "negative max capture",
+			mutate:      func(c *Config) { c.Camera.MaxCaptureBytes = -1 },
+			errContains: "camera.max_capture_bytes",
+		},
+		{
+			name:        "invalid retention",
+			mutate:      func(c *Config) { c.Camera.DefaultRetention = "forever" },
+			errContains: "camera.default_retention",
+		},
+		{
+			name:        "valid redacted retention",
+			mutate:      func(c *Config) { c.Camera.DefaultRetention = CameraRetentionRedacted },
+			errContains: "",
+		},
+		{
+			name:        "negative image size",
+			mutate:      func(c *Config) { c.Multimodal.MaxImageSizeBytes = -1 },
+			errContains: "multimodal.max_image_size_bytes",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := DefaultConfig()
+			tt.mutate(&cfg)
+			err := cfg.Validate()
+			if tt.errContains == "" {
+				if err != nil {
+					t.Fatalf("expected valid config, got %v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("expected validation error")
+			}
+			if !strings.Contains(err.Error(), tt.errContains) {
+				t.Fatalf("expected error containing %q, got %v", tt.errContains, err)
+			}
+		})
+	}
+}
+
 func TestConfig_DefaultValues_NewFields(t *testing.T) {
 	cfg := DefaultConfig()
 

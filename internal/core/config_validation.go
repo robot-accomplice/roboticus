@@ -48,6 +48,26 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("%w: agent.autonomy_max_turn_duration_seconds must be > 0", ErrConfig)
 	}
 
+	// Multimodal/camera constraints.
+	if c.Multimodal.MaxImageSizeBytes < 0 {
+		return fmt.Errorf("%w: multimodal.max_image_size_bytes must be >= 0, got %d", ErrConfig, c.Multimodal.MaxImageSizeBytes)
+	}
+	if c.Multimodal.MaxAudioSizeBytes < 0 {
+		return fmt.Errorf("%w: multimodal.max_audio_size_bytes must be >= 0, got %d", ErrConfig, c.Multimodal.MaxAudioSizeBytes)
+	}
+	if c.Multimodal.MaxVideoSizeBytes < 0 {
+		return fmt.Errorf("%w: multimodal.max_video_size_bytes must be >= 0, got %d", ErrConfig, c.Multimodal.MaxVideoSizeBytes)
+	}
+	if c.Multimodal.MaxDocumentSizeBytes < 0 {
+		return fmt.Errorf("%w: multimodal.max_document_size_bytes must be >= 0, got %d", ErrConfig, c.Multimodal.MaxDocumentSizeBytes)
+	}
+	if c.Camera.MaxCaptureBytes <= 0 {
+		return fmt.Errorf("%w: camera.max_capture_bytes must be > 0, got %d", ErrConfig, c.Camera.MaxCaptureBytes)
+	}
+	if !validCameraRetention(c.Camera.DefaultRetention) {
+		return fmt.Errorf("%w: camera.default_retention must be one of unknown, ephemeral, persisted, redacted, got %q", ErrConfig, c.Camera.DefaultRetention)
+	}
+
 	// Agency/autonomy controls.
 	if !validAgencyLevel(c.Agency.AgencyLevel) {
 		return fmt.Errorf("%w: agency.agency_level must be one of disabled, conservative, balanced, proactive, aggressive, got %q", ErrConfig, c.Agency.AgencyLevel)
@@ -201,6 +221,15 @@ func WarnEmptyFilesystemAllowlistFailureOpen(c *Config) {
 		return
 	}
 	log.Warn().Msg("security.filesystem.deny_on_empty_allowlist=false: empty tool allowlist will not deny all paths (fail-open); confirm security.filesystem settings are intentional")
+}
+
+func validCameraRetention(value string) bool {
+	switch strings.TrimSpace(value) {
+	case CameraRetentionUnknown, CameraRetentionEphemeral, CameraRetentionPersisted, CameraRetentionRedacted:
+		return true
+	default:
+		return false
+	}
 }
 
 // NormalizePaths expands ~ in all path-valued fields.
