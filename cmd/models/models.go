@@ -46,6 +46,8 @@ const (
 	benchmarkPromptPreviewRunes    = 180
 	benchmarkPromptPreviewWidth    = 76
 	benchmarkPromptContinuationPad = 24
+	benchmarkProgressStatusWidth   = 7
+	benchmarkProgressOutcomeWidth  = 27
 	benchmarkEllipsis              = "..."
 )
 
@@ -946,33 +948,69 @@ func renderPromptProgress(o llm.PromptOutcome) {
 	latencyLabel := formatPromptLatency(o)
 	switch {
 	case o.Err != nil:
-		fmt.Printf("%s  %s  %s\n", exerciseStatus(benchmarkStatusFail), formatOutcomeClass(o.OutcomeClass), formatExerciseFailureDetail(o))
+		printPromptProgressWithResponse(
+			formatPromptProgressPrefix(benchmarkStatusFail, formatOutcomeClass(o.OutcomeClass), nil, latencyLabel),
+			formatExerciseFailureDetail(o),
+			"",
+		)
 	case !o.Passed && strings.TrimSpace(o.Content) == "":
-		fmt.Printf("%s  %s  %s%s\n", exerciseStatus(benchmarkStatusFail), formatOutcomeClass(o.OutcomeClass), latencyLabel, formatModelStateSummary(o.ModelStateEnd))
+		printPromptProgressWithResponse(
+			formatPromptProgressPrefix(benchmarkStatusFail, formatOutcomeClass(o.OutcomeClass), nil, latencyLabel),
+			"",
+			formatModelStateSummary(o.ModelStateEnd),
+		)
 	case !o.Passed:
 		preview := formatExercisePreview(o.Content, benchmarkPromptPreviewRunes)
-		printPromptProgressWithResponse(exerciseStatus(benchmarkStatusFail)+"  "+formatOutcomeClass(o.OutcomeClass)+"  "+latencyLabel, preview, formatModelStateSummary(o.ModelStateEnd))
+		printPromptProgressWithResponse(
+			formatPromptProgressPrefix(benchmarkStatusFail, formatOutcomeClass(o.OutcomeClass), &o.Quality, latencyLabel),
+			preview,
+			formatModelStateSummary(o.ModelStateEnd),
+		)
 	default:
 		preview := formatExercisePreview(o.Content, benchmarkPromptPreviewRunes)
-		label := ""
+		outcome := formatOutcomeClass(o.OutcomeClass)
 		if o.OutcomeClass == llm.ExerciseOutcomeSlowPass {
-			label = "  slow"
+			outcome = "slow pass"
 		}
-		grade := modelbench.QualitativeGradeFromFraction(o.Quality)
-		prefix := fmt.Sprintf("%s%s  Q=%5.2f  G=%-2s  %s", exerciseStatus(benchmarkStatusPass), label, o.Quality, grade, latencyLabel)
-		printPromptProgressWithResponse(prefix, preview, "")
+		printPromptProgressWithResponse(
+			formatPromptProgressPrefix(benchmarkStatusPass, outcome, &o.Quality, latencyLabel),
+			preview,
+			"",
+		)
 	}
 }
 
 func exerciseStatus(status string) string {
 	switch status {
 	case benchmarkStatusPass:
-		return exerciseColor(benchmarkANSIGreen, "🟢 PASS")
+		return exerciseColor(benchmarkANSIGreen, fmt.Sprintf("%-*s", benchmarkProgressStatusWidth, benchmarkStatusPass))
 	case benchmarkStatusFail:
-		return exerciseColor(benchmarkANSIRed, "🔴 FAIL")
+		return exerciseColor(benchmarkANSIRed, fmt.Sprintf("%-*s", benchmarkProgressStatusWidth, benchmarkStatusFail))
 	default:
-		return status
+		return fmt.Sprintf("%-*s", benchmarkProgressStatusWidth, status)
 	}
+}
+
+func formatPromptProgressPrefix(status, outcome string, quality *float64, latencyLabel string) string {
+	outcome = truncateBenchmarkField(formatOutcomeClass(llm.ExerciseOutcomeClass(outcome)), benchmarkProgressOutcomeWidth)
+	if strings.TrimSpace(outcome) == "" {
+		outcome = "unknown"
+	}
+	qualityLabel := "Q=   --"
+	gradeLabel := fmt.Sprintf("%-5s", "--")
+	if quality != nil {
+		qualityLabel = fmt.Sprintf("Q=%5.2f", *quality)
+		gradeLabel = formatQualitativeGrade(modelbench.QualitativeGradeFromFraction(*quality))
+	}
+	return fmt.Sprintf(
+		"%s  %-*s  %s  G=%s  %s",
+		exerciseStatus(status),
+		benchmarkProgressOutcomeWidth,
+		outcome,
+		qualityLabel,
+		gradeLabel,
+		latencyLabel,
+	)
 }
 
 func exerciseColor(code, text string) string {
