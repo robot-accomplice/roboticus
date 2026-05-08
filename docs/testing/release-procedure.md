@@ -67,6 +67,12 @@ race+coverage gate, because route/API packages create many full temporary
 SQLite stores and can exceed the macOS race-only budget under hosted Linux race
 instrumentation without indicating a behavioral failure.
 
+The release workflow may reuse full CI evidence only when the resolved release
+tag commit has a successful `CI` workflow run for that exact commit SHA. This is
+not a branch-level or tag-name assumption. If exact-SHA proof is missing,
+ambiguous, or unavailable, release preflight must run the full vet, race, smoke,
+and architecture checks locally in the release workflow.
+
 ## Required Order
 
 Always use this order:

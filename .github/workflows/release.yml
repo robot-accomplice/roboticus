@@ -45,6 +45,7 @@ concurrency:
 
 permissions:
   contents: write
+  actions: read
 
 env:
   GO_VERSION_FILE: go.mod
@@ -79,7 +80,7 @@ jobs:
             --jq '.full_name' | grep -Fx 'robot-accomplice/roboticus-site'
 
   test:
-    name: Pre-release Tests
+    name: Pre-release Validation
     needs: [release_preflight]
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -88,6 +89,39 @@ jobs:
         uses: actions/checkout@v5
         with:
           ref: ${{ env.CHECKOUT_REF }}
+
+      - name: Check reusable CI evidence for exact release SHA
+        id: ci_reuse
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          RESOLVED_SHA="$(git rev-list -n 1 "${TAG_NAME}")"
+          echo "resolved_sha=${RESOLVED_SHA}" >> "$GITHUB_OUTPUT"
+          echo "Resolved release SHA: ${RESOLVED_SHA}"
+
+          CI_URL=""
+          if CI_OUTPUT="$(gh run list \
+            --workflow ci.yml \
+            --commit "${RESOLVED_SHA}" \
+            --json conclusion,status,headSha,url \
+            --jq ".[] | select(.headSha == \"${RESOLVED_SHA}\" and .status == \"completed\" and .conclusion == \"success\") | .url" \
+            2>/tmp/ci-reuse.err)"; then
+            CI_URL="$(printf '%s\n' "${CI_OUTPUT}" | head -n 1)"
+          else
+            echo "CI evidence lookup unavailable; release workflow will run full pre-release tests."
+            cat /tmp/ci-reuse.err || true
+          fi
+
+          if [ -n "${CI_URL}" ]; then
+            echo "reuse_ci=true" >> "$GITHUB_OUTPUT"
+            echo "ci_url=${CI_URL}" >> "$GITHUB_OUTPUT"
+            echo "Reusing successful CI evidence for ${RESOLVED_SHA}: ${CI_URL}"
+          else
+            echo "reuse_ci=false" >> "$GITHUB_OUTPUT"
+            echo "No successful CI evidence found for ${RESOLVED_SHA}; release workflow will run full pre-release tests."
+          fi
 
       - name: Validate release notes and changelog
         run: |
@@ -106,24 +140,35 @@ jobs:
           }
 
       - name: Set up Go
+        if: steps.ci_reuse.outputs.reuse_ci != 'true'
         uses: actions/setup-go@v6
         with:
           go-version-file: ${{ env.GO_VERSION_FILE }}
 
       - name: Run go vet
+        if: steps.ci_reuse.outputs.reuse_ci != 'true'
         run: go vet ./...
 
       - name: Run tests with race detector
+        if: steps.ci_reuse.outputs.reuse_ci != 'true'
         # Keep release race-test budget aligned with the Linux CI race+coverage
         # gate. Hosted Linux route/API tests create many full SQLite stores and
         # can exceed the macOS race-only budget without indicating a deadlock.
         run: go test -race -timeout 30m ./...
 
       - name: Run smoke test
+        if: steps.ci_reuse.outputs.reuse_ci != 'true'
         run: go test -v -run TestLiveSmokeTest -timeout 120s .
 
       - name: Run architecture tests
+        if: steps.ci_reuse.outputs.reuse_ci != 'true'
         run: go test -v -run TestArchitecture ./internal/api/
+
+      - name: Report reused CI evidence
+        if: steps.ci_reuse.outputs.reuse_ci == 'true'
+        run: |
+          echo "Release preflight reused successful CI evidence for ${{ steps.ci_reuse.outputs.resolved_sha }}"
+          echo "${{ steps.ci_reuse.outputs.ci_url }}"
 
   build:
     name: Build (${{ matrix.goos }}/${{ matrix.goarch }})

@@ -443,6 +443,7 @@ Blocking commands for feature-complete releases:
 | R-REL-13 | Active CI/release workflows do not depend on floating security tool versions or third-party repository-dispatch/release actions for critical control flow; pinned CLI tooling and first-party `gh` commands remain replayable under both CI and release reruns | workflow validation plus green CI/release rerun on the hardened path | L4 |
 | R-REL-14 | The release workflow self-evaluates the live published release object and emits a success/failure report instead of treating upstream green jobs as sufficient proof | successful release rerun plus workflow summary / notification evidence | L4 |
 | R-REL-15 | Non-prerelease release workflows preflight the `SITE_DISPATCH_PAT` cross-repo token before tests, builds, checksums, asset publication, or site sync can run, preventing missing site-dispatch credentials from producing a partially published release | `.github/workflows/release.yml` preflight job plus release workflow review | L4 |
+| R-REL-16 | Release workflow duplicate-test reuse is exact-SHA only: vet, race, smoke, and architecture checks may be skipped only when the resolved release tag SHA has completed successful `CI` evidence for that same SHA; release notes/changelog validation always runs, and unavailable evidence falls back to full validation instead of blocking early | `scripts/release_workflow_contract_test.go::TestReleaseWorkflowReusesOnlyExactSuccessfulCIEvidence` plus release workflow review | L4 |
 
 ### R-AGENT: Agentic Retrieval Architecture (v1.0.5)
 

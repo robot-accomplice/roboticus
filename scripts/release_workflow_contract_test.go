@@ -43,3 +43,49 @@ func TestReleaseWorkflowPreflightsSiteDispatchSecret(t *testing.T) {
 		t.Fatalf("release preflight must appear before publish job")
 	}
 }
+
+func TestReleaseWorkflowReusesOnlyExactSuccessfulCIEvidence(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	workflowPath := filepath.Join(testDir, "..", ".github", "workflows", "release.yml")
+	raw, err := os.ReadFile(workflowPath)
+	if err != nil {
+		t.Fatalf("read release workflow: %v", err)
+	}
+	workflow := string(raw)
+
+	required := []string{
+		"actions: read",
+		"name: Check reusable CI evidence for exact release SHA",
+		"id: ci_reuse",
+		`RESOLVED_SHA="$(git rev-list -n 1 "${TAG_NAME}")"`,
+		"--workflow ci.yml",
+		`--commit "${RESOLVED_SHA}"`,
+		".headSha == \\\"${RESOLVED_SHA}\\\"",
+		`CI evidence lookup unavailable; release workflow will run full pre-release tests.`,
+		"reuse_ci=true",
+		"steps.ci_reuse.outputs.reuse_ci != 'true'",
+		"name: Report reused CI evidence",
+	}
+	for _, marker := range required {
+		if !strings.Contains(workflow, marker) {
+			t.Fatalf("release workflow missing exact-SHA CI reuse marker %q", marker)
+		}
+	}
+
+	notesIndex := strings.Index(workflow, "name: Validate release notes and changelog")
+	goSetupIndex := strings.Index(workflow, "name: Set up Go")
+	if notesIndex < 0 || goSetupIndex < 0 {
+		t.Fatalf("release workflow missing release notes validation or Go setup")
+	}
+	if notesIndex > goSetupIndex {
+		t.Fatalf("release notes/changelog validation must run before optional duplicate test gates")
+	}
+
+	notesBlock := workflow[notesIndex:goSetupIndex]
+	if strings.Contains(notesBlock, "steps.ci_reuse.outputs.reuse_ci") {
+		t.Fatalf("release notes/changelog validation must not be skipped by reusable CI evidence")
+	}
+}
