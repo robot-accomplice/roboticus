@@ -9,14 +9,14 @@ import (
 )
 
 // BrowserStatus returns backend-aware browser runtime status.
-func BrowserStatus(b *browser.Browser) http.HandlerFunc {
+func BrowserStatus(b browser.Runtime) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, b.Status())
 	}
 }
 
 // BrowserStart launches the browser process.
-func BrowserStart(b *browser.Browser) http.HandlerFunc {
+func BrowserStart(b browser.Runtime) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if err := b.Start(); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
@@ -27,7 +27,7 @@ func BrowserStart(b *browser.Browser) http.HandlerFunc {
 }
 
 // BrowserStop terminates the browser process.
-func BrowserStop(b *browser.Browser) http.HandlerFunc {
+func BrowserStop(b browser.Runtime) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if err := b.Stop(); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
@@ -46,8 +46,8 @@ type browserActionRequest struct {
 	Script   string             `json:"script,omitempty"`
 }
 
-// BrowserAction executes a browser action via CDP.
-func BrowserAction(b *browser.Browser) http.HandlerFunc {
+// BrowserAction executes a browser action through the selected runtime backend.
+func BrowserAction(b browser.Runtime) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req browserActionRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
