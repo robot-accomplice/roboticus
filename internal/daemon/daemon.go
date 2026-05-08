@@ -587,6 +587,25 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 		}
 		whatsAppWebhook = channel.NewWhatsAppAdapter(waCfg)
 	}
+	if cfg.Channels.Email != nil && cfg.Channels.Email.Enabled {
+		emailCfg := channel.EmailConfig{
+			FromAddress:    cfg.Channels.Email.FromAddress,
+			SMTPHost:       cfg.Channels.Email.SMTPHost,
+			SMTPPort:       cfg.Channels.Email.SMTPPort,
+			IMAPHost:       cfg.Channels.Email.IMAPHost,
+			IMAPPort:       cfg.Channels.Email.IMAPPort,
+			POP3Host:       cfg.Channels.Email.POP3Host,
+			POP3Port:       cfg.Channels.Email.POP3Port,
+			Username:       cfg.Channels.Email.Username,
+			Password:       resolveChannelToken("", "email_password", ks),
+			OAuth2Token:    resolveChannelToken(cfg.Channels.Email.OAuth2TokenEnv, "email_oauth2_token", ks),
+			AllowedSenders: cfg.Channels.Email.AllowedSenders,
+			DenyOnEmpty:    cfg.Security.Filesystem.DenyOnEmptyAllowlist,
+			PollInterval:   cfg.Channels.Email.PollIntervalSecs,
+		}
+		router.Register(channel.NewEmailAdapter(emailCfg))
+		log.Info().Msg("email adapter registered")
+	}
 
 	// Build channel list for display (Rust parity: serve.rs channels vec).
 	activeChannels := []string{"web"}
@@ -604,6 +623,9 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	}
 	if cfg.Matrix.Enabled {
 		activeChannels = append(activeChannels, "matrix")
+	}
+	if cfg.Channels.Email != nil && cfg.Channels.Email.Enabled {
+		activeChannels = append(activeChannels, "email")
 	}
 	if cfg.A2A.Enabled {
 		activeChannels = append(activeChannels, "a2a")

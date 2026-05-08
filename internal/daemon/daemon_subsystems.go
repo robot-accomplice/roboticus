@@ -451,7 +451,8 @@ func (d *Daemon) runSignalPoller(ctx context.Context) {
 	}
 }
 
-// runEmailPoller polls the Email adapter for inbound messages via IMAP in a loop.
+// runEmailPoller drains the email adapter buffer while the runtime-owned mail
+// service performs IMAP/POP3 polling behind the adapter compatibility seam.
 func (d *Daemon) runEmailPoller(ctx context.Context) {
 	log.Info().Msg("email poller started")
 	ticker := time.NewTicker(30 * time.Second)
@@ -461,6 +462,13 @@ func (d *Daemon) runEmailPoller(ctx context.Context) {
 	if emailAdapter == nil {
 		log.Warn().Msg("email adapter not registered, poller exiting")
 		return
+	}
+	if poller, ok := emailAdapter.(interface{ StartMailPoller(context.Context) error }); ok {
+		d.bgWorker.Submit("email:mail-poller", func(bgCtx context.Context) {
+			if err := poller.StartMailPoller(bgCtx); err != nil && bgCtx.Err() == nil {
+				log.Warn().Err(err).Msg("mail poller exited")
+			}
+		})
 	}
 
 	for {
