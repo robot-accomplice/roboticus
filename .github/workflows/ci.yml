@@ -23,6 +23,8 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
 
 env:
   GO_VERSION_FILE: go.mod
@@ -30,11 +32,82 @@ env:
 
 jobs:
   # --------------------------------------------------------------------------
+  # Promotion Control
+  # For develop -> main release-promotion PRs, verify the exact promoted SHA
+  # already passed the full develop push CI gate instead of rerunning the same
+  # expensive matrix for the same code hash.
+  # --------------------------------------------------------------------------
+  promotion-control:
+    name: Promotion Control
+    if: github.event_name == 'pull_request' && github.base_ref == 'main' && github.head_ref == 'develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Verify exact develop CI evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROMOTION_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+
+          echo "Promotion PR head SHA: ${PROMOTION_HEAD_SHA}"
+          RUN_ID="$(gh run list \
+            --workflow ci.yml \
+            --branch develop \
+            --commit "${PROMOTION_HEAD_SHA}" \
+            --event push \
+            --json databaseId,conclusion,headSha,status,url \
+            --jq ".[] | select(.headSha == \"${PROMOTION_HEAD_SHA}\" and .status == \"completed\" and .conclusion == \"success\") | .databaseId" \
+            | head -n 1)"
+
+          if [ -z "${RUN_ID}" ]; then
+            echo "::error title=Missing develop CI evidence::No completed successful develop push CI run exists for ${PROMOTION_HEAD_SHA}." >&2
+            exit 1
+          fi
+
+          echo "Reusing develop push CI run ${RUN_ID} for ${PROMOTION_HEAD_SHA}."
+          required_jobs=(
+            "Lint"
+            "Test (ubuntu-latest)"
+            "Test (macos-latest)"
+            "Integration (Smoke)"
+            "Fuzz"
+            "Soak/Fuzz"
+            "Architecture"
+            "Build"
+            "Security (govulncheck)"
+          )
+
+          for job in "${required_jobs[@]}"; do
+            matched="$(gh run view "${RUN_ID}" \
+              --json jobs \
+              --jq ".jobs[] | select(.name == \"${job}\" and .conclusion == \"success\") | .name" \
+              | head -n 1)"
+            if [ "${matched}" != "${job}" ]; then
+              echo "::error title=Missing required CI job::Required job '${job}' was not successful in develop push CI run ${RUN_ID}." >&2
+              exit 1
+            fi
+          done
+
+      - name: Validate promotion control files
+        run: |
+          set -euo pipefail
+
+          test -f CHANGELOG.md
+          test -f .github/workflows/release.yml
+          grep -Fq "SITE_DISPATCH_PAT" .github/workflows/release.yml
+          grep -Fq "SHA256SUMS.txt" .github/workflows/release.yml
+
+  # --------------------------------------------------------------------------
   # Stage 1: Lint
   # Runs go vet and golangci-lint. All subsequent jobs depend on this.
   # --------------------------------------------------------------------------
   lint:
     name: Lint
+    if: github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -60,6 +133,7 @@ jobs:
   # --------------------------------------------------------------------------
   test:
     name: Test (${{ matrix.os }})
+    if: github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop'
     needs: [lint]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -106,6 +180,7 @@ jobs:
   # --------------------------------------------------------------------------
   test-integration:
     name: Integration (Smoke)
+    if: github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop'
     needs: [lint]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -127,6 +202,7 @@ jobs:
   # --------------------------------------------------------------------------
   fuzz:
     name: Fuzz
+    if: github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop'
     needs: [lint]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -169,6 +245,7 @@ jobs:
   # --------------------------------------------------------------------------
   soak-fuzz:
     name: Soak/Fuzz
+    if: github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop'
     needs: [lint]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -193,6 +270,7 @@ jobs:
   # --------------------------------------------------------------------------
   architecture:
     name: Architecture
+    if: github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop'
     needs: [lint]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -215,6 +293,7 @@ jobs:
   # --------------------------------------------------------------------------
   build:
     name: Build
+    if: github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop'
     needs: [test, test-integration, fuzz, soak-fuzz, architecture]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -254,6 +333,7 @@ jobs:
   # --------------------------------------------------------------------------
   security:
     name: Security (govulncheck)
+    if: github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop'
     needs: [lint]
     runs-on: ubuntu-latest
     timeout-minutes: 10
