@@ -92,7 +92,7 @@ func TestHandleInbound_TerminalFailurePathStopsTypingBeforeReply(t *testing.T) {
 			t.Fatalf("%s not found in daemon handler source", name)
 		}
 	}
-	if !(runIdx < closeIdx && closeIdx < errIdx && errIdx < replyIdx) {
+	if runIdx >= closeIdx || closeIdx >= errIdx || errIdx >= replyIdx {
 		t.Fatalf("terminal failure path order = run:%d close:%d err:%d reply:%d, want run -> close typing -> error branch -> reply",
 			runIdx, closeIdx, errIdx, replyIdx)
 	}
