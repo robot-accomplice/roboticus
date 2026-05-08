@@ -510,6 +510,7 @@ func TestNewServer_WorkspaceTaskEndpoints(t *testing.T) {
 	defer ts.Close()
 
 	endpoints := []string{
+		"/api/agency/state",
 		"/api/workspace/tasks",
 		"/api/admin/task-events",
 	}

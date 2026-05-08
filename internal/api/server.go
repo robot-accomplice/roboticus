@@ -222,6 +222,9 @@ func NewServer(ctx context.Context, cfg ServerConfig, state *AppState) *http.Ser
 		r.Delete("/api/cron/jobs/{id}", routes.DeleteCronJob(state.Store))
 		r.Post("/api/cron/jobs/{id}/run", routes.RunCronJobNow(state.Pipeline, state.Store, agentName))
 
+		// Agency.
+		r.Get("/api/agency/state", routes.GetAgencyState(state.Store, state.Config))
+
 		// Skills.
 		r.Get("/api/skills", routes.ListSkills(state.Store))
 		r.Post("/api/skills/reload", routes.ReloadSkills(func() error {
