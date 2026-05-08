@@ -2,6 +2,7 @@ package channel
 
 import (
 	"context"
+	"errors"
 
 	"roboticus/internal/llm"
 	"roboticus/internal/voice"
@@ -36,52 +37,31 @@ type VoiceConfig struct {
 
 type TranscriptionResult = voice.TranscriptionResult
 
+var ErrVoiceAdapterTransportOnly = errors.New("voice channel adapter is transport-only; use the runtime voice service")
+
 type VoiceAdapter struct {
-	cfg     VoiceConfig
-	service *voice.Service
-	initErr error
+	cfg VoiceConfig
 }
 
 func NewVoiceAdapter(cfg VoiceConfig) *VoiceAdapter {
 	cfg = defaultVoiceConfig(cfg)
-	service, err := voice.NewService(channelVoiceConfig(cfg))
-	return &VoiceAdapter{cfg: cfg, service: service, initErr: err}
+	return &VoiceAdapter{cfg: cfg}
 }
 
 func (v *VoiceAdapter) PlatformName() string { return voicePlatformName }
 
 func (v *VoiceAdapter) Transcribe(ctx context.Context, audio []byte, format AudioFormat) (*TranscriptionResult, error) {
-	if v.initErr != nil {
-		return nil, v.initErr
-	}
-	return v.service.Transcribe(ctx, voice.TranscriptionRequest{
-		Audio:         audio,
-		Format:        format,
-		SourceChannel: voicePlatformName,
-		ContentType:   voice.AudioMediaTypePrefix + string(format),
-	})
+	_, _, _ = ctx, audio, format
+	return nil, ErrVoiceAdapterTransportOnly
 }
 
 func (v *VoiceAdapter) Synthesize(ctx context.Context, text string) ([]byte, error) {
-	if v.initErr != nil {
-		return nil, v.initErr
-	}
-	result, err := v.service.Synthesize(ctx, voice.SynthesisRequest{
-		Text:          text,
-		Format:        AudioMP3,
-		SourceChannel: voicePlatformName,
-	})
-	if err != nil {
-		return nil, err
-	}
-	return result.Audio, nil
+	_, _ = ctx, text
+	return nil, ErrVoiceAdapterTransportOnly
 }
 
 func (v *VoiceAdapter) Stats() (transcriptions, syntheses int64) {
-	if v.service == nil {
-		return 0, 0
-	}
-	return v.service.Stats()
+	return 0, 0
 }
 
 func defaultVoiceConfig(cfg VoiceConfig) VoiceConfig {
@@ -101,25 +81,4 @@ func defaultVoiceConfig(cfg VoiceConfig) VoiceConfig {
 		cfg.APIBaseURL = voice.DefaultAPIBaseURL
 	}
 	return cfg
-}
-
-func channelVoiceConfig(cfg VoiceConfig) voice.Config {
-	sttBackend := voice.BackendOpenAI
-	if cfg.LocalSTT {
-		sttBackend = voice.BackendWhisperCPP
-	}
-	ttsBackend := voice.BackendOpenAI
-	return voice.Config{
-		Enabled:          true,
-		STTBackend:       sttBackend,
-		TTSBackend:       ttsBackend,
-		STTModel:         cfg.STTModel,
-		TTSModel:         cfg.TTSModel,
-		TTSVoice:         cfg.TTSVoice,
-		WhisperPath:      cfg.WhisperPath,
-		WhisperModelPath: cfg.WhisperModelPath,
-		SampleRate:       cfg.SampleRate,
-		APIKey:           cfg.APIKey,
-		APIBaseURL:       cfg.APIBaseURL,
-	}
 }
