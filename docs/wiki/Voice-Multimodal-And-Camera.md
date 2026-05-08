@@ -1,0 +1,61 @@
+# Voice, Multimodal, And Camera
+
+Roboticus `v1.1.0` tracks voice, multimodal input, and optional camera use as
+shared runtime capabilities. These features are not meant to be one-off web UI
+shortcuts.
+
+## Voice
+
+Voice input means audio is transcribed into the normal conversation path.
+Voice output means the finalized assistant response can be synthesized as
+audio after the normal response exists.
+
+The first local speech-to-text candidate is `whisper.cpp`, behind a pluggable
+runtime interface. It is not the only possible STT backend.
+
+Channels only transport audio and declare what they support. They do not choose
+speech policy, transcription semantics, memory handling, or model routing.
+
+## Multimodal Input
+
+Multimodal input means messages can include typed parts such as:
+
+- text
+- images
+- files
+- audio references
+- camera frames
+
+Those parts carry metadata such as MIME type, provenance, storage reference,
+consent state, retention decision, and redaction state. This prevents rich
+media from being silently flattened into ambiguous text.
+
+## Camera
+
+Camera access is sensitive. Roboticus should never silently enable it.
+
+The agent may request camera use, but capture requires explicit consent or a
+previously configured policy grant. Captured frames go through the same
+canonical multimodal message path as other media.
+
+Camera diagnostics should show:
+
+- whether camera use was enabled
+- whether consent was granted or denied
+- which provider was used
+- what retention decision was applied
+- whether model routing could handle the media
+- why a capture or interpretation failed
+
+## Expected Failures
+
+Roboticus should fail visibly when:
+
+- a channel does not support audio or media transport
+- `whisper.cpp` or another STT backend is unavailable
+- the camera is disabled, denied, or unavailable
+- a media file exceeds configured size or duration limits
+- only text-only models are available for a multimodal turn
+
+A visible typed failure is acceptable. Silent turns or invented observations are
+not acceptable.
