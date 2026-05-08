@@ -1169,13 +1169,72 @@ func TestCronTool_ParameterSchemaRequiresCreatePayload(t *testing.T) {
 	for _, want := range []string{
 		`"const": "create"`,
 		`"required": ["schedule", "task"]`,
+		`"const": "run"`,
 		`"const": "delete"`,
 		`"required": ["id"]`,
+		"History returns recent run evidence",
+		"immediate scheduler pickup",
 		"ask for missing create inputs before calling",
 	} {
 		if !strings.Contains(schema+"\n"+tool.Description(), want) {
 			t.Fatalf("cron schema/description missing %q:\n%s\n%s", want, schema, tool.Description())
 		}
+	}
+}
+
+func TestCronTool_HistoryReturnsRunEvidence(t *testing.T) {
+	store := testutil.TempStore(t)
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO cron_jobs (id, name, enabled, schedule_kind, schedule_expr, agent_id, payload_json)
+		 VALUES ('cron-history-1', 'morning-brief', 1, 'cron', '0 8 * * *', 'agent1', '{}')`); err != nil {
+		t.Fatalf("insert cron job: %v", err)
+	}
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO cron_runs (id, job_id, status, duration_ms, error_msg, timestamp)
+		 VALUES ('run-history-1', 'cron-history-1', 'success', 42, '', '2026-05-08T06:00:00Z')`); err != nil {
+		t.Fatalf("insert cron run: %v", err)
+	}
+
+	tool := &CronTool{}
+	result, err := tool.Execute(context.Background(), `{"action":"history","limit":5}`, &Context{Store: store})
+	if err != nil {
+		t.Fatalf("history: %v", err)
+	}
+	for _, want := range []string{"run-history-1", "cron-history-1", "success"} {
+		if !strings.Contains(result.Output, want) {
+			t.Fatalf("history output missing %q: %s", want, result.Output)
+		}
+	}
+}
+
+func TestCronTool_RunQueuesImmediateSchedulerPickup(t *testing.T) {
+	store := testutil.TempStore(t)
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO cron_jobs (id, name, enabled, schedule_kind, schedule_expr, agent_id, payload_json, next_run_at, retry_count)
+		 VALUES ('cron-run-1', 'missed-brief', 1, 'cron', '0 8 * * *', 'agent1', '{}', '2099-01-01T00:00:00Z', 2)`); err != nil {
+		t.Fatalf("insert cron job: %v", err)
+	}
+
+	tool := &CronTool{}
+	result, err := tool.Execute(context.Background(), `{"action":"run","id":"missed-brief"}`, &Context{Store: store})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if !strings.Contains(result.Output, "immediate scheduler pickup") {
+		t.Fatalf("run output should be explicit queue evidence, got: %s", result.Output)
+	}
+
+	var nextRun string
+	var retryCount int
+	if err := store.QueryRowContext(context.Background(),
+		`SELECT next_run_at, retry_count FROM cron_jobs WHERE id = 'cron-run-1'`).Scan(&nextRun, &retryCount); err != nil {
+		t.Fatalf("select cron job: %v", err)
+	}
+	if retryCount != 0 {
+		t.Fatalf("retry_count = %d, want 0", retryCount)
+	}
+	if nextRun == "" || strings.HasPrefix(nextRun, "2099-") {
+		t.Fatalf("next_run_at = %q, want immediate timestamp", nextRun)
 	}
 }
 

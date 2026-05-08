@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode"
 
+	"roboticus/internal/cronstate"
 	"roboticus/internal/db"
 )
 
@@ -15,18 +16,19 @@ type CronTool struct{}
 
 func (t *CronTool) Name() string { return "cron" }
 func (t *CronTool) Description() string {
-	return "Manage scheduled cron jobs (create, list, delete). List returns schedule and task payload evidence for inventory, redundancy, and delivery checks. Create requires a cron schedule and the task/payload to run; ask for missing create inputs before calling."
+	return "Manage scheduled cron jobs (create, list, history, run, delete). List returns schedule and task payload evidence. History returns recent run evidence. Run queues an enabled job for immediate scheduler pickup; verify completion with history. Create requires a cron schedule and task/payload; ask for missing create inputs before calling."
 }
 func (t *CronTool) Risk() RiskLevel { return RiskCaution }
 func (t *CronTool) ParameterSchema() json.RawMessage {
 	return json.RawMessage(`{
 		"type": "object",
 		"properties": {
-			"action":   {"type": "string", "enum": ["create", "list", "delete"], "description": "Action to perform"},
+			"action":   {"type": "string", "enum": ["create", "list", "history", "run", "delete"], "description": "Action to perform"},
 			"name":     {"type": "string", "description": "Job name (for create; derived from task if omitted)"},
 			"schedule": {"type": "string", "description": "Required for create. Cron expression for when the task should run."},
 			"task":     {"type": "string", "description": "Required for create. Concrete task description / payload the cron job should run."},
-			"id":       {"type": "string", "description": "Job ID or name (for delete)"}
+			"id":       {"type": "string", "description": "Job ID or name (for run/delete)"},
+			"limit":    {"type": "integer", "description": "Maximum rows for history; defaults to 20."}
 		},
 		"required": ["action"],
 		"allOf": [
@@ -36,6 +38,10 @@ func (t *CronTool) ParameterSchema() json.RawMessage {
 			},
 			{
 				"if": {"properties": {"action": {"const": "delete"}}},
+				"then": {"required": ["id"]}
+			},
+			{
+				"if": {"properties": {"action": {"const": "run"}}},
 				"then": {"required": ["id"]}
 			}
 		]
@@ -49,6 +55,7 @@ func (t *CronTool) Execute(ctx context.Context, params string, tctx *Context) (*
 		Schedule string `json:"schedule"`
 		Task     string `json:"task"`
 		ID       string `json:"id"`
+		Limit    int    `json:"limit"`
 	}
 	if err := json.Unmarshal([]byte(params), &args); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
@@ -60,12 +67,16 @@ func (t *CronTool) Execute(ctx context.Context, params string, tctx *Context) (*
 	switch args.Action {
 	case "list":
 		return t.list(ctx, tctx)
+	case "history":
+		return t.history(ctx, args.Limit, tctx)
+	case "run":
+		return t.run(ctx, args.ID, tctx)
 	case "create":
 		return t.create(ctx, args.Name, args.Schedule, args.Task, tctx)
 	case "delete":
 		return t.delete(ctx, args.ID, tctx)
 	default:
-		return nil, fmt.Errorf("unknown action %q; use create, list, or delete", args.Action)
+		return nil, fmt.Errorf("unknown action %q; use create, list, history, run, or delete", args.Action)
 	}
 }
 
@@ -121,6 +132,33 @@ func (t *CronTool) list(ctx context.Context, tctx *Context) (*Result, error) {
 		return nil, fmt.Errorf("marshal jobs: %w", err)
 	}
 	return &Result{Output: string(data)}, nil
+}
+
+func (t *CronTool) history(ctx context.Context, limit int, tctx *Context) (*Result, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+	data, err := cronstate.ReadRuns(ctx, tctx.Store, limit)
+	if err != nil {
+		return nil, fmt.Errorf("query cron run history: %w", err)
+	}
+	encoded, err := json.Marshal(data)
+	if err != nil {
+		return nil, fmt.Errorf("marshal cron run history: %w", err)
+	}
+	return &Result{Output: string(encoded)}, nil
+}
+
+func (t *CronTool) run(ctx context.Context, idOrName string, tctx *Context) (*Result, error) {
+	data, err := cronstate.QueueJobNow(ctx, tctx.Store, idOrName)
+	if err != nil {
+		return nil, fmt.Errorf("queue cron job for immediate run: %w", err)
+	}
+	encoded, err := json.Marshal(data)
+	if err != nil {
+		return nil, fmt.Errorf("marshal cron run queue result: %w", err)
+	}
+	return &Result{Output: string(encoded)}, nil
 }
 
 func (t *CronTool) create(ctx context.Context, name, schedule, task string, tctx *Context) (*Result, error) {

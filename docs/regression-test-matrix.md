@@ -287,6 +287,7 @@ Blocking commands for feature-complete releases:
 | R-SCHED-13 | Maintenance cleanup uses the same cache expiry contract as live cache lookup/write paths by deleting `response_cache` rows on `expires_at` instead of a second age-based rule | scheduler tests | L1/L2 |
 | R-SCHED-14 | Daemon maintenance owns database survivability: periodic quick-check probes and verified SQLite-native backups run from the maintenance heartbeat, repairable derived quick-check failures invoke the central DB repair seam before failing the heartbeat, authoritative corruption still fails closed, and backups are retained only after verification | `internal/db/derived_repair_test.go`, `internal/schedule/tasks_test.go`, daemon wiring tests | L1/L2 |
 | R-SCHED-15 | Behavior-soak clone snapshots refuse unhealthy source databases and use SQLite backup semantics instead of raw live `state.db` file copies | `scripts/run-agent-behavior-soak.py` py-compile + release soak preflight evidence | L4 |
+| R-SCHED-16 | Agent-facing scheduler tools expose run-history evidence and immediate scheduler pickup so missed-job catch-up requests do not devolve into cron hacks, fictional tool limits, or user-side shell instructions | `internal/agent/tools/tools_comprehensive_test.go::TestCronTool_HistoryReturnsRunEvidence`, `internal/agent/tools/tools_comprehensive_test.go::TestCronTool_RunQueuesImmediateSchedulerPickup`, `internal/schedule/scheduler_test.go::TestIsDue_HonorsExplicitNextRunAt` | L1/L4 |
 
 ### R-WAL: Wallet, Treasury, Payments
 

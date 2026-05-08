@@ -52,6 +52,20 @@ func TestEvaluateCron_DoubleFirPrevention(t *testing.T) {
 	}
 }
 
+func TestIsDue_HonorsExplicitNextRunAt(t *testing.T) {
+	s := NewDurableScheduler()
+	now := time.Date(2026, 3, 20, 14, 30, 0, 0, time.UTC)
+	past := now.Add(-time.Second)
+	future := now.Add(time.Minute)
+
+	if !s.IsDue(&CronJob{Kind: ScheduleCron, Expression: "0 0 * * *", NextRunAt: &past}, now) {
+		t.Fatal("past next_run_at should make cron job due even outside its ordinary cron slot")
+	}
+	if s.IsDue(&CronJob{Kind: ScheduleCron, Expression: "* * * * *", NextRunAt: &future}, now) {
+		t.Fatal("future next_run_at should defer cron job even if its ordinary cron slot matches")
+	}
+}
+
 func TestEvaluateInterval(t *testing.T) {
 	s := NewDurableScheduler()
 	now := time.Now()
