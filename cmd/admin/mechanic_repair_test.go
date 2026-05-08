@@ -7,8 +7,10 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	"roboticus/internal/core"
+	"roboticus/internal/db"
 	"roboticus/testutil"
 )
 
@@ -329,5 +331,45 @@ func TestRepairInactiveMemoryDerivedRows(t *testing.T) {
 	}
 	if indexRows != 0 || ftsRows != 0 {
 		t.Fatalf("second repair = (%d, %d), want idempotent zeroes", indexRows, ftsRows)
+	}
+}
+
+func TestRepairMechanicQuarantineRetentionPurgesExpiredRows(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO knowledge_facts (id, subject, relation, object, confidence)
+		 VALUES ('fact-expired', 'old', 'uses', 'browser tool', 0.75)`); err != nil {
+		t.Fatalf("insert knowledge fact: %v", err)
+	}
+	records, err := store.QuarantineRows(ctx, db.MechanicQuarantineOptions{
+		SourceTable:   "knowledge_facts",
+		SourceIDs:     []string{"fact-expired"},
+		Reason:        "old quarantine row",
+		Diagnosis:     "retention_test",
+		RetentionDays: 1,
+	})
+	if err != nil {
+		t.Fatalf("QuarantineRows: %v", err)
+	}
+	if len(records) != 1 {
+		t.Fatalf("records = %d, want 1", len(records))
+	}
+
+	purged, err := repairMechanicQuarantineRetention(ctx, store, time.Now().AddDate(0, 0, 2))
+	if err != nil {
+		t.Fatalf("repairMechanicQuarantineRetention: %v", err)
+	}
+	if purged != 1 {
+		t.Fatalf("purged = %d, want 1", purged)
+	}
+
+	purged, err = repairMechanicQuarantineRetention(ctx, store, time.Now().AddDate(0, 0, 2))
+	if err != nil {
+		t.Fatalf("second repairMechanicQuarantineRetention: %v", err)
+	}
+	if purged != 0 {
+		t.Fatalf("second purged = %d, want idempotent zero", purged)
 	}
 }
