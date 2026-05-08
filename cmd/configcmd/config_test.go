@@ -82,6 +82,38 @@ func TestConfigSetUnsetWritesEffectiveConfigPath(t *testing.T) {
 	}
 }
 
+func TestConfigSet_AgencyAuthorityMutationRequiresConfirmation(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "roboticus.toml")
+	if err := os.WriteFile(configPath, []byte("[agency]\nenabled = false\nagency_level = \"disabled\"\nautonomy_level = \"always_ask\"\ncadence_minutes = 240\nmax_concurrent_tasks = 1\nnotification_policy = \"every_action\"\n"), 0o600); err != nil {
+		t.Fatalf("write config fixture: %v", err)
+	}
+
+	oldConfig := viper.GetString("config")
+	viper.Set("config", configPath)
+	defer viper.Set("config", oldConfig)
+	if err := configSetCmd.Flags().Set("confirm-authority", "false"); err != nil {
+		t.Fatalf("reset confirm-authority: %v", err)
+	}
+
+	if err := configSetCmd.RunE(configSetCmd, []string{"agency.agency_level", "aggressive"}); err == nil {
+		t.Fatal("config set agency.agency_level without authority confirmation succeeded")
+	}
+
+	if err := configSetCmd.Flags().Set("confirm-authority", "true"); err != nil {
+		t.Fatalf("set confirm-authority: %v", err)
+	}
+	defer func() {
+		_ = configSetCmd.Flags().Set("confirm-authority", "false")
+	}()
+	if err := configSetCmd.RunE(configSetCmd, []string{"agency.agency_level", "aggressive"}); err != nil {
+		t.Fatalf("config set with confirm-authority: %v", err)
+	}
+	tree := readConfigFixture(t, configPath)
+	if got, ok := navigatePath(tree, "agency.agency_level"); !ok || got != "aggressive" {
+		t.Fatalf("agency.agency_level after set = %v, %v; want aggressive, true", got, ok)
+	}
+}
+
 func readConfigFixture(t *testing.T, path string) map[string]any {
 	t.Helper()
 	raw, err := os.ReadFile(path)

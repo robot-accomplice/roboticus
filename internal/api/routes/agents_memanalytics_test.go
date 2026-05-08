@@ -489,6 +489,29 @@ func TestUpdateConfigRaw_FailOpenRequiresConfirmation(t *testing.T) {
 	}
 }
 
+func TestUpdateConfigRaw_AgencyAuthorityMutationRejected(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+
+	newContent := "[agency]\nenabled = true\nagency_level = \"aggressive\"\nautonomy_level = \"never_ask_not_recommended\"\n"
+	handler := UpdateConfigRaw()
+	req := httptest.NewRequest("PUT", "/api/config/raw", strings.NewReader(newContent))
+	req.Header.Set("X-Roboticus-Confirm-Unsafe", "true")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403, body = %s", rec.Code, rec.Body.String())
+	}
+	body := jsonBody(t, rec)
+	if body["status"] != "authority_change_rejected" {
+		t.Fatalf("status body = %v, want authority_change_rejected", body["status"])
+	}
+	if body["rejected"] != true {
+		t.Fatalf("rejected = %v, want true", body["rejected"])
+	}
+}
+
 func TestUpdateConfigRaw_EmptyBody(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)

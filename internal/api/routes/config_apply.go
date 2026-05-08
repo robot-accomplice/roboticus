@@ -45,6 +45,10 @@ func ConfigApply(cfg *core.Config, store *db.Store) http.HandlerFunc {
 			ConfirmUnsafe: unsafeConfigConfirmed(r),
 		})
 		if err != nil {
+			if authorityErr, ok := core.IsAuthorityConfigChangeError(err); ok {
+				writeJSON(w, http.StatusForbidden, authorityConfigRejectedPayload(authorityErr.Warnings))
+				return
+			}
 			if unsafeErr, ok := core.IsUnsafeConfigChangeError(err); ok {
 				writeJSON(w, http.StatusConflict, unsafeConfigConfirmationPayload(unsafeErr.Warnings))
 				return

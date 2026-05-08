@@ -34,7 +34,6 @@ type AppState struct {
 	Keystore        *core.Keystore
 	EventBus        *EventBus
 	Approvals       routes.ApprovalService
-	Agency          routes.AgencyEvaluator
 	Tools           *tools.Registry
 	MCP             *mcp.ConnectionManager
 	MCPGateway      *mcp.Gateway // serves the agent's tools to external MCP clients
@@ -222,10 +221,6 @@ func NewServer(ctx context.Context, cfg ServerConfig, state *AppState) *http.Ser
 		r.Put("/api/cron/jobs/{id}", routes.UpdateCronJob(state.Store))
 		r.Delete("/api/cron/jobs/{id}", routes.DeleteCronJob(state.Store))
 		r.Post("/api/cron/jobs/{id}/run", routes.RunCronJobNow(state.Pipeline, state.Store, agentName))
-
-		// Agency.
-		r.Get("/api/agency/state", routes.GetAgencyState(state.Store, state.Config))
-		r.Post("/api/agency/evaluate", routes.PostAgencyEvaluate(state.Agency))
 
 		// Skills.
 		r.Get("/api/skills", routes.ListSkills(state.Store))

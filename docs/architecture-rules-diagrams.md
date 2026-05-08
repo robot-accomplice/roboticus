@@ -1602,6 +1602,12 @@ with the threat model and removal path. Webchannels are dashboard-private state
 and event delivery lanes. When both surfaces need the same truth, they share a
 producer. The dashboard must not use direct API polling as its normal control
 path, and webchannels must not reimplement API route logic.
+- agency/autonomy settings are authority-bearing configuration, not ordinary
+  preferences. Raising agency or autonomy, enabling agency, expanding scopes or
+  action classes, increasing concurrency, shortening cadence, or reducing
+  notification visibility must require explicit operator confirmation and audit
+  through a central config/policy seam. Ordinary API config-save routes and
+  dashboard-only state are not allowed to silently mutate this authority surface.
 
 Memory-index rows are derived recall handles, not independent truth. Index
 queries must verify source memory state before injecting entries into the model

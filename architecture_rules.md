@@ -244,6 +244,16 @@ MUST consume the same shared producer/composition seam. A webchannel MUST NOT
 reimplement business logic, and an API route MUST NOT become the dashboard's
 implicit state bus.
 
+Agency/autonomy settings are authority-bearing configuration. Implementations
+MUST NOT allow ordinary API config-save routes, dashboard-only state, connector
+helpers, or scheduler shortcuts to silently increase agency, increase autonomy,
+enable agency, expand agency scopes/action classes, increase autonomous
+concurrency, shorten agency cadence, or reduce operator notification visibility.
+Authority-bearing mutations MUST pass through a connector-agnostic config/policy
+service with explicit operator confirmation and audit evidence. Externally
+addressable API routes MAY expose read/debug projections, but they MUST NOT be
+the normal mutation surface for authority-bearing configuration.
+
 #### Rationale
 
 Feature parity is an architectural property, not just a release goal. When one

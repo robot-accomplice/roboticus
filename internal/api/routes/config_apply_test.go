@@ -59,6 +59,29 @@ func TestConfigApply_UnknownSection(t *testing.T) {
 	}
 }
 
+func TestConfigApply_AgencyAuthorityMutationRejected(t *testing.T) {
+	cfg := core.DefaultConfig()
+	store := testutil.TempStore(t)
+	handler := ConfigApply(&cfg, store)
+
+	body := strings.NewReader(`{"section":"agency","values":{"enabled":true,"agency_level":"aggressive","autonomy_level":"never_ask_not_recommended"}}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/config/apply", body)
+	req.Header.Set("X-Roboticus-Confirm-Unsafe", "true")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403; body = %s", rec.Code, rec.Body.String())
+	}
+	resp := jsonBody(t, rec)
+	if resp["status"] != "authority_change_rejected" {
+		t.Fatalf("status body = %v, want authority_change_rejected", resp["status"])
+	}
+	if resp["rejected"] != true {
+		t.Fatalf("rejected = %v, want true", resp["rejected"])
+	}
+}
+
 func TestConfigApply_EmptySection(t *testing.T) {
 	cfg := core.DefaultConfig()
 	store := testutil.TempStore(t)

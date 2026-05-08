@@ -77,6 +77,22 @@ API route-specific payloads. If the dashboard and an API route expose the same
 domain truth, both must call the same producer/composition seam; neither surface
 owns separate business logic.
 
+### Authority-bearing configuration
+
+Agency and autonomy settings are **authority-bearing configuration**, not
+ordinary preferences. Raising agency, raising autonomy, enabling autonomous
+evaluation, expanding allowed scopes/action classes, increasing concurrent
+autonomous work, shortening cadence, or reducing notification visibility can
+materially change what the runtime is allowed to do without further prompting.
+
+Externally addressable API routes MUST NOT be the normal mutation path for
+authority-bearing configuration. Local CLI commands and dashboard
+websocket/control-channel flows may request such changes only through the
+central config/policy service, with explicit operator confirmation, audit
+evidence, and operator-visible explanation. A generic config save endpoint,
+route-specific helper, dashboard-only state mutation, or connector-local
+shortcut MUST NOT silently raise agency or autonomy.
+
 ### How to verify compliance
 
 Ask: "If I deleted this connector and wrote a new one for a hypothetical
