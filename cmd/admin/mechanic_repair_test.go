@@ -226,6 +226,13 @@ func TestRepairFalseCapabilityDenialMemories(t *testing.T) {
 	if deletedFacts != 1 {
 		t.Fatalf("deletedFacts = %d, want 1", deletedFacts)
 	}
+	quarantine, err := store.ListMechanicQuarantine(ctx)
+	if err != nil {
+		t.Fatalf("ListMechanicQuarantine: %v", err)
+	}
+	if len(quarantine) != 3 {
+		t.Fatalf("quarantine records = %d, want 3", len(quarantine))
+	}
 
 	var state string
 	if err := store.QueryRowContext(ctx, `SELECT memory_state FROM episodic_memory WHERE id = 'ep-good'`).Scan(&state); err != nil {

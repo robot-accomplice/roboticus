@@ -63,6 +63,7 @@ type Config struct {
 	Discovery                DiscoveryConfig      `json:"discovery" toml:"discovery" mapstructure:"discovery"`
 	Obsidian                 ObsidianConfig       `json:"obsidian" toml:"obsidian" mapstructure:"obsidian"`
 	Backups                  BackupsConfig        `json:"backups" toml:"backups" mapstructure:"backups"`
+	Mechanic                 MechanicConfig       `json:"mechanic" toml:"mechanic" mapstructure:"mechanic"`
 	ContextBudget            ContextBudgetConfig  `json:"context_budget" toml:"context_budget" mapstructure:"context_budget"`
 	ToolSearch               ToolSearchConfig     `json:"tool_search" toml:"tool_search" mapstructure:"tool_search"`
 	WebTools                 WebToolsConfig       `json:"web_tools" toml:"web_tools" mapstructure:"web_tools"`

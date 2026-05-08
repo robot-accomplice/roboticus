@@ -162,6 +162,7 @@ var fieldDescriptions = map[string]string{
 	"models.primary":                              "Primary LLM model (e.g. openai/gpt-4o).",
 	"models.policy":                               "Per-model lifecycle policy map controlling whether each model is enabled, niche-only, disabled, or benchmark-only, together with operator-visible reasons and evidence.",
 	"models.role_eligibility":                     "Per-model role eligibility map controlling whether each model may be used by the orchestrator, subagents, or both.",
+	"mechanic.quarantine_retention_days":          "Days to retain mechanic-quarantined rows before permanent purge eligibility.",
 	"models.stream_by_default":                    "Stream LLM responses by default.",
 	"models.routing.mode":                         "Routing strategy: primary, fallback, auto, metascore, etc.",
 	"models.routing.confidence_threshold":         "Minimum confidence to accept a model's response.",

@@ -64,6 +64,9 @@ func (c *Config) Validate() error {
 	if !validAgencyNotificationPolicy(c.Agency.NotificationPolicy) {
 		return fmt.Errorf("%w: agency.notification_policy must be one of summary_only, every_action, silent_audit, got %q", ErrConfig, c.Agency.NotificationPolicy)
 	}
+	if c.Mechanic.QuarantineRetentionDays < 1 {
+		return fmt.Errorf("%w: mechanic.quarantine_retention_days must be > 0", ErrConfig)
+	}
 
 	// Session scope mode.
 	switch c.Session.ScopeMode {

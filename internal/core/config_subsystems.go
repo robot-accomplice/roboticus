@@ -245,6 +245,11 @@ type BackupsConfig struct {
 	IntegrityCheckIntervalMinutes   int    `json:"integrity_check_interval_minutes" toml:"integrity_check_interval_minutes" mapstructure:"integrity_check_interval_minutes"`
 }
 
+// MechanicConfig holds local repair and quarantine settings.
+type MechanicConfig struct {
+	QuarantineRetentionDays int `json:"quarantine_retention_days" toml:"quarantine_retention_days" mapstructure:"quarantine_retention_days"`
+}
+
 // ContextBudgetConfig holds per-layer context budget settings.
 type ContextBudgetConfig struct {
 	L0                int     `json:"l0" toml:"l0" mapstructure:"l0"`

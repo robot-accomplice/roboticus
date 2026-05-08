@@ -426,6 +426,28 @@ integrity_check_interval_minutes = 60
 
 ---
 
+## `[mechanic]` — Repair And Quarantine
+
+Mechanic repair is the operator-facing recovery surface for local install,
+database-derived, and memory-lifecycle drift. It may disable or remove rows from
+runtime influence only through auditable repair primitives.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `quarantine_retention_days` | int | `30` | Days to retain mechanic-quarantined rows before they are eligible for permanent purge. |
+
+Rows copied to mechanic quarantine are still removed from active runtime query
+surfaces separately. Quarantine preserves the original row payload for review,
+restore attempts, diffing, and lifecycle forensics; it is not a runtime memory
+state by itself.
+
+```toml
+[mechanic]
+quarantine_retention_days = 30
+```
+
+---
+
 ## Validation Rules
 
 The configuration is validated on load. Validation errors prevent startup.
