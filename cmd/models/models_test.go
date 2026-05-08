@@ -87,10 +87,38 @@ func TestModelsListCmd_RendersLocalScorecardWithoutAPI(t *testing.T) {
 		"Model Comparison",
 		"openrouter/openai/gpt-4o-mini",
 		"EVID",
+		"GRADE",
 		"MODEL AVG MS",
 		"1/7",
 		"12%",
+		"F",
 	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("output missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestWrapExerciseField(t *testing.T) {
+	lines := wrapExerciseField("alpha beta gamma delta", 12)
+	want := []string{"alpha beta", "gamma delta"}
+	if fmt.Sprint(lines) != fmt.Sprint(want) {
+		t.Fatalf("wrapped lines = %#v, want %#v", lines, want)
+	}
+}
+
+func TestPrintModelComparisonRowsRendersQualitativeGrades(t *testing.T) {
+	rows := []comparisonRow{{
+		Model:           "openrouter/openai/gpt-4o-mini",
+		AvgQuality:      0.84,
+		Intent:          map[string]float64{"TOOL_USE": 0.84},
+		ObservedIntents: 1,
+		AvgLatencyMs:    1200,
+	}}
+	out := captureStdout(t, func() {
+		printModelComparisonRows("Model Comparison", rows, false)
+	})
+	for _, want := range []string{"GRADE", "B-", "1/7", "1200ms"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("output missing %q:\n%s", want, out)
 		}
