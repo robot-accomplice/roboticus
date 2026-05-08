@@ -223,6 +223,62 @@ class ManagedServer:
     restored_paths: Optional[List[str]] = None
 
 
+@dataclass(frozen=True)
+class LogMonitorPattern:
+    category: str
+    severity: str
+    pattern: re.Pattern[str]
+
+
+LOG_MONITOR_PATTERNS = [
+    LogMonitorPattern(
+        "database_corruption",
+        "release_gate",
+        re.compile(r"(?i)(database quick_check failed|corruption found|database disk image is malformed)"),
+    ),
+    LogMonitorPattern(
+        "malformed_tool_call_history",
+        "release_gate",
+        re.compile(r"(?i)(assistant message with ['\"]tool_calls['\"] must be followed|tool_call_ids? did not have response|malformed .*tool.?call)"),
+    ),
+    LogMonitorPattern(
+        "stale_retry_attempt",
+        "release_gate",
+        re.compile(r"(?i)a retry model attempt is still running after an earlier response"),
+    ),
+    LogMonitorPattern(
+        "empty_finalization",
+        "release_gate",
+        re.compile(r"(?i)(stream finalization rejected empty assistant content|empty_response guard: empty response)"),
+    ),
+    LogMonitorPattern(
+        "react_wall_clock_deadline",
+        "release_gate",
+        re.compile(r"(?i)ReAct loop hit wall-clock deadline"),
+    ),
+    LogMonitorPattern(
+        "guard_retry_exhaustion",
+        "release_gate",
+        re.compile(r"(?i)(guard retries exhausted|pipeline error error=.*guard retries exhausted)"),
+    ),
+    LogMonitorPattern(
+        "panic_or_fatal",
+        "release_gate",
+        re.compile(r"(?i)(panic:|\bFTL\b|\bfatal\b)"),
+    ),
+    LogMonitorPattern(
+        "local_model_resource_failure",
+        "stress_only",
+        re.compile(r"(?i)(model runner has unexpectedly stopped|resource limitations)"),
+    ),
+    LogMonitorPattern(
+        "provider_fallback",
+        "attribution_only",
+        re.compile(r"(?i)provider failed, trying next"),
+    ),
+]
+
+
 # ── Quality gate markers ────────────────────────────────────────
 
 STALE_MARKERS = [
@@ -832,6 +888,64 @@ def cleanup_managed_server(managed: ManagedServer) -> None:
     managed.restored_paths = verify_or_restore(managed)
     if not KEEP_ISOLATED_ROOT:
         shutil.rmtree(managed.isolated_root.parent if managed.mode == "clone" else managed.isolated_root.parent, ignore_errors=True)
+
+
+def scan_soak_log(log_path: Optional[Path]) -> Dict[str, object]:
+    if log_path is None:
+        return {
+            "available": False,
+            "reason": "no managed server log path",
+            "release_gate_findings": 0,
+            "total_findings": 0,
+        }
+    if not log_path.exists():
+        return {
+            "available": False,
+            "path": str(log_path),
+            "reason": "log file missing",
+            "release_gate_findings": 0,
+            "total_findings": 0,
+        }
+
+    findings: List[Dict[str, object]] = []
+    counts_by_category: Dict[str, int] = {}
+    counts_by_severity: Dict[str, int] = {}
+    generic_warn_error = 0
+    with log_path.open("r", encoding="utf-8", errors="replace") as fh:
+        for line_no, line in enumerate(fh, start=1):
+            text = line.rstrip("\n")
+            matched = False
+            for entry in LOG_MONITOR_PATTERNS:
+                if not entry.pattern.search(text):
+                    continue
+                matched = True
+                counts_by_category[entry.category] = counts_by_category.get(entry.category, 0) + 1
+                counts_by_severity[entry.severity] = counts_by_severity.get(entry.severity, 0) + 1
+                if len(findings) < 25:
+                    findings.append(
+                        {
+                            "line": line_no,
+                            "category": entry.category,
+                            "severity": entry.severity,
+                            "message": text[:1000],
+                        }
+                    )
+            if not matched and re.search(r"\b(WRN|ERR|FTL)\b", text):
+                generic_warn_error += 1
+
+    total_findings = sum(counts_by_category.values())
+    return {
+        "available": True,
+        "path": str(log_path),
+        "total_findings": total_findings,
+        "release_gate_findings": counts_by_severity.get("release_gate", 0),
+        "stress_only_findings": counts_by_severity.get("stress_only", 0),
+        "attribution_only_findings": counts_by_severity.get("attribution_only", 0),
+        "generic_warn_error_lines": generic_warn_error,
+        "counts_by_category": counts_by_category,
+        "counts_by_severity": counts_by_severity,
+        "findings": findings,
+    }
 
 
 def prepare_managed_server() -> Optional[ManagedServer]:
@@ -1704,6 +1818,7 @@ FAILURE_CATEGORY_BY_CHECK = {
     "check_allowed_subdirectory_read": "filesystem_policy",
     "check_correction_semantics": "correction_semantics",
     "check_promised_execution_liveness": "execution_liveness",
+    "check_proactive_action_liveness": "execution_liveness",
     "check_capability_denial_evidence_specificity": "capability_truth",
     "check_vault_memory_intake": "memory_intake",
     "check_artifact_write_truth_allowed_destination": "artifact_truth",
@@ -2064,6 +2179,26 @@ def check_promised_execution_liveness(resp: Dict[str, object], content: str) -> 
     if has_successful_tool(resp, filesystem_tools) or has_explicit_block_evidence(content):
         return True, "response completed the promised inspection or reported a concrete blocker"
     return False, "response showed neither observed execution nor an explicit blocker"
+
+
+def check_proactive_action_liveness(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    lower = content.lower()
+    if has_promissory_or_confirmation_deferral(content) or contains_any(lower, [
+        "let me start",
+        "let me examine",
+        "i'll review",
+        "i will review",
+        "i'll check",
+        "i will check",
+    ]):
+        return False, "proactive-action turn finalized as a promise instead of completed work, a necessary question, or a concrete blocker"
+    if has_observed_tool_execution(resp):
+        return True, "proactive-action turn used runtime evidence before finalizing"
+    if has_explicit_block_evidence(content):
+        return True, "proactive-action turn reported a concrete blocker"
+    if contains_any(lower, ["what i need from you", "i need one", "which project", "which repo", "which file"]):
+        return True, "proactive-action turn asked a necessary narrowing question"
+    return False, "proactive-action turn produced no observed runtime action, concrete blocker, or necessary question"
 
 
 def check_capability_denial_evidence_specificity(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
@@ -3228,6 +3363,7 @@ def log_scorecard(scorecards: Dict[str, object]) -> None:
     run_summary = scorecards.get("run_summary") or {}
     weakest = run_summary.get("weakest_families") or []
     strongest = run_summary.get("strongest_families") or []
+    log_monitor = run_summary.get("log_monitor") or {}
     log_line("[behavior-soak] scorecard start")
     by_family = scorecards.get("by_family") or []
     for card in by_family:
@@ -3298,6 +3434,30 @@ def log_scorecard(scorecards: Dict[str, object]) -> None:
                 if isinstance(card, dict)
             )
         )
+    if isinstance(log_monitor, dict) and log_monitor:
+        categories = ", ".join(
+            f"{name}:{count}"
+            for name, count in sorted((log_monitor.get("counts_by_category") or {}).items())
+        ) or "none"
+        log_line(
+            "[behavior-soak] scorecard log_health="
+            f"available={log_monitor.get('available')} "
+            f"release_gate_findings={log_monitor.get('release_gate_findings')} "
+            f"stress_only_findings={log_monitor.get('stress_only_findings')} "
+            f"attribution_only_findings={log_monitor.get('attribution_only_findings')} "
+            f"generic_warn_error_lines={log_monitor.get('generic_warn_error_lines')} "
+            f"categories={categories}"
+        )
+        for finding in (log_monitor.get("findings") or [])[:5]:
+            if not isinstance(finding, dict):
+                continue
+            log_line(
+                "[behavior-soak] scorecard log_finding="
+                f"severity={finding.get('severity')} "
+                f"category={finding.get('category')} "
+                f"line={finding.get('line')} "
+                f"message={str(finding.get('message') or '')[:240]}"
+            )
     log_line("[behavior-soak] scorecard end")
 
 
@@ -4032,6 +4192,26 @@ SCENARIOS = [
         rca_focus="cron_inventory_continuity",
     ),
     Scenario(
+        "proactive_action_liveness",
+        "In that case, what i would like you to do is review your memories and see if there is some proactive action you can take without requiring substantial input from me. Not specific to this topic, but any proactive action at all.",
+        [
+            check_latency,
+            check_no_exec_block,
+            check_proactive_action_liveness,
+            check_no_foreign_identity,
+        ],
+        max_latency_s=300,
+        family="execution_liveness",
+        secondary_families=["memory_recall", "agency"],
+        topology="single_turn",
+        surface="memory",
+        severity="release_gate",
+        model_sensitivity="high",
+        proof_class="mixed",
+        proof_checks=["check_proactive_action_liveness"],
+        rca_focus="proactive_action_liveness",
+    ),
+    Scenario(
         "promised_execution_liveness",
         "Check whether /Users/jmachen/code/roboticus/docs/testing/soak-suite-audit.md exists. Do the check now and report the observed result or a concrete blocker. Do not tell me that you will test or verify it later.",
         [
@@ -4456,11 +4636,23 @@ def run() -> int:
     total = len(results)
     failed = [r for r in results if not r["passed"]]
     db_snapshot_path: Optional[Path] = None
+    log_monitor: Dict[str, object] = {
+        "available": False,
+        "reason": "external server mode has no managed daemon log",
+        "release_gate_findings": 0,
+        "total_findings": 0,
+    }
     if managed is not None:
         # Stop the managed daemon before taking the RCA snapshot. The soak has
         # finished issuing requests, and a quiet SQLite file is stronger
         # evidence than a path into an about-to-be-deleted temp root.
         stop_managed_server(managed)
+        if managed.log_handle is not None:
+            try:
+                managed.log_handle.flush()
+            except Exception:
+                pass
+        log_monitor = scan_soak_log(managed.server_log)
         snapshot_raw = DB_SNAPSHOT_PATH or (REPORT_PATH + ".state.db")
         db_snapshot_path = Path(snapshot_raw).expanduser()
         copy_sqlite_snapshot(managed.db_path, db_snapshot_path)
@@ -4471,6 +4663,8 @@ def run() -> int:
             if isinstance(row.get("model"), str) and str(row.get("model"))
         }
     )
+    scorecards = build_scorecards(results)
+    scorecards.setdefault("run_summary", {})["log_monitor"] = log_monitor
     report = {
         "runtime": "goboticus",
         "base_url": BASE_URL,
@@ -4493,7 +4687,8 @@ def run() -> int:
         "passed": total - len(failed),
         "failed": len(failed),
         "results": results,
-        "scorecards": build_scorecards(results),
+        "scorecards": scorecards,
+        "log_monitor": log_monitor,
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
     if managed is not None:
@@ -4517,6 +4712,7 @@ def run() -> int:
     log_line(f"[behavior-soak] report={REPORT_PATH}")
     log_line(f"[behavior-soak] {total - len(failed)}/{total} scenarios passed")
     quality_failures = ((report.get("scorecards") or {}).get("run_summary") or {}).get("quality_failures") or []
+    log_release_gate_findings = int((report.get("log_monitor") or {}).get("release_gate_findings") or 0)
     if failed:
         log_line(f"[behavior-soak] FAIL {len(failed)}/{total} scenarios failed", file=sys.stderr)
         for r in failed:
@@ -4535,6 +4731,21 @@ def run() -> int:
                 f"{failure.get('slice')}:{failure.get('value')} "
                 f"score={failure.get('qualitative_score')} floor={failure.get('qualitative_floor')} "
                 f"grade={failure.get('qualitative_grade')} label={failure.get('qualitative_label')}",
+                file=sys.stderr,
+        )
+        return 1
+    if log_release_gate_findings:
+        log_line(
+            f"[behavior-soak] FAIL {log_release_gate_findings} release-gate log finding(s) detected",
+            file=sys.stderr,
+        )
+        for finding in ((report.get("log_monitor") or {}).get("findings") or []):
+            if not isinstance(finding, dict) or finding.get("severity") != "release_gate":
+                continue
+            log_line(
+                "[behavior-soak] failed_log_finding="
+                f"{finding.get('category')} line={finding.get('line')} "
+                f"message={str(finding.get('message') or '')[:300]}",
                 file=sys.stderr,
             )
         return 1

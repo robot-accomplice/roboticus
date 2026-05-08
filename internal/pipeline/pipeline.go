@@ -329,10 +329,19 @@ func (p *Pipeline) runStageWatchdog(ctx context.Context, tr *TraceRecorder, dr *
 				if dr != nil {
 					live = dr.LivenessSnapshot(cs.Name, cs.Duration)
 				}
+				provider, _ := live.Details["provider"].(string)
+				model, _ := live.Details["model"].(string)
+				llmRoute := model
+				if provider != "" && model != "" {
+					llmRoute = provider + "/" + model
+				}
 				log.Warn().
 					Str("stage", cs.Name).
 					Str("scope", live.Scope).
 					Str("phase", live.Phase).
+					Str("llm", llmRoute).
+					Str("provider", provider).
+					Str("model", model).
 					Dur("running_for", cs.Duration).
 					Msg(live.Message)
 				if dr != nil {
