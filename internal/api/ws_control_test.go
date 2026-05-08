@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"roboticus/internal/core"
+	"roboticus/testutil"
 )
 
 func TestWebSocketControl_AgencyConfigPatchRequiresAuthorityConfirmation(t *testing.T) {
@@ -79,6 +80,52 @@ func TestWebSocketControl_AgencyConfigPatchUsesCentralConfigService(t *testing.T
 	}
 	if loaded.Agency.AutonomyLevel != core.AutonomyLevelAskForWrites {
 		t.Fatalf("autonomy level = %q, want %q", loaded.Agency.AutonomyLevel, core.AutonomyLevelAskForWrites)
+	}
+}
+
+func TestWebSocketControl_AgencyConfigPatchPersistsAuthorityAudit(t *testing.T) {
+	writeDefaultConfigForWSControlTest(t)
+	cfg := core.DefaultConfig()
+	store := testutil.TempStore(t)
+	payload, err := json.Marshal(ControlCommand{
+		Command: controlAgencyConfigPatch,
+		Patch: map[string]any{
+			"agency": map[string]any{
+				"enabled":        true,
+				"agency_level":   core.AgencyLevelBalanced,
+				"autonomy_level": core.AutonomyLevelAskForWrites,
+			},
+		},
+		ConfirmAuthority: true,
+		ConfirmationText: authorityConfirmation,
+		ConfirmUnsafe:    true,
+	})
+	if err != nil {
+		t.Fatalf("marshal control command: %v", err)
+	}
+
+	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{Config: &cfg, Store: store}, payload)
+	if msg.Type != "agency.config.updated" {
+		t.Fatalf("message type = %q, data = %#v", msg.Type, msg.Data)
+	}
+
+	var raw string
+	if err := store.QueryRowContext(context.Background(), `SELECT value FROM identity WHERE key = 'config_patch:latest'`).Scan(&raw); err != nil {
+		t.Fatalf("query config audit: %v", err)
+	}
+	var audit map[string]any
+	if err := json.Unmarshal([]byte(raw), &audit); err != nil {
+		t.Fatalf("unmarshal audit: %v", err)
+	}
+	if audit["authority_mutation_allowed"] != true {
+		t.Fatalf("authority audit = %#v, want authority_mutation_allowed=true", audit)
+	}
+	patch, ok := audit["patch"].(map[string]any)
+	if !ok {
+		t.Fatalf("audit patch = %T %#v", audit["patch"], audit["patch"])
+	}
+	if _, ok := patch["agency"]; !ok {
+		t.Fatalf("audit patch missing agency section: %#v", audit)
 	}
 }
 

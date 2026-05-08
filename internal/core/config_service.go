@@ -219,7 +219,11 @@ func ApplyConfigPatchWithOptions(ctx context.Context, store DBExecer, patch map[
 
 	// Persist patch to identity table for audit trail.
 	if store != nil {
-		auditJSON, _ := json.Marshal(patch)
+		auditJSON, _ := json.Marshal(map[string]any{
+			"patch":                      patch,
+			"authority_mutation_allowed": opts.AllowAuthorityMutation,
+			"unsafe_confirmed":           opts.ConfirmUnsafe,
+		})
 		if _, err := store.ExecContext(ctx,
 			`INSERT INTO identity (key, value) VALUES ('config_patch:latest', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
 			string(auditJSON)); err != nil {
