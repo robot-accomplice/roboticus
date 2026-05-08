@@ -81,11 +81,26 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 	close(typingDone) // Stop typing indicator loop (orDone).
 	if err != nil {
 		log.Error().Err(err).Str("platform", msg.Platform).Msg("pipeline error")
+		d.sendPipelineFailureReply(ctx, msg, err)
 		return
 	}
 
 	if result.Content != "" {
 		_ = d.router.SendReply(ctx, msg.Platform, msg.ChatID, result.Content)
+	}
+}
+
+func (d *Daemon) sendPipelineFailureReply(ctx context.Context, msg channel.InboundMessage, err error) {
+	content := pipeline.UserVisibleFailureMessage(err)
+	if content == "" || d.router == nil {
+		return
+	}
+	if sendErr := d.router.SendReply(ctx, msg.Platform, msg.ChatID, content); sendErr != nil {
+		log.Error().
+			Err(sendErr).
+			Str("platform", msg.Platform).
+			Str("chat", msg.ChatID).
+			Msg("failed to send terminal pipeline failure reply")
 	}
 }
 
