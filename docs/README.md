@@ -49,6 +49,7 @@ Central index for this repository’s docs. **Normative** items define what you 
 | Cron/artifact audit | [docs/testing/v1.0.8-cron-delivery-artifact-truth-audit.md](testing/v1.0.8-cron-delivery-artifact-truth-audit.md) |
 | Connector business-logic audit | [docs/testing/v1.0.8-connector-business-logic-audit.md](testing/v1.0.8-connector-business-logic-audit.md) |
 | Release code audit | [docs/testing/v1.0.8-release-code-audit.md](testing/v1.0.8-release-code-audit.md) |
+| v1.1.0 architecture rules audit | [docs/testing/v1.1.0-architecture-rules-audit.md](testing/v1.1.0-architecture-rules-audit.md) |
 | Deployment / upgrade audit | [docs/testing/v1.0.8-deployment-upgrade-audit.md](testing/v1.0.8-deployment-upgrade-audit.md) |
 | Procedures / checklists | [docs/testing/](testing/) |
 
