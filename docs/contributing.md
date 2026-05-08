@@ -130,4 +130,4 @@ Before starting, read the release procedure. Do not improvise the sequence. In p
 - Tag creation happens only after merge to `main`
 - Release monitoring includes artifacts, site sync, fingerprinting, and install verification
 
-Late-cycle fixes: rerun the exact failing local gate plus formatting/lint and affected package tests before pushing. If the fix changes the release path after a branch advanced, resume from the correct earlier gate. Release publication must use one explicit tag authority; CI/release workflows must not rely on `@latest` for security tooling; the workflow should self-evaluate the published release object.
+Late-cycle fixes: rerun the exact failing local gate plus formatting/lint and affected package tests before pushing. If the fix changes the release path after a branch advanced, resume from the correct earlier gate. Release publication must use one explicit tag authority; CI/release workflows must not rely on `@latest` for security tooling; the workflow should self-evaluate the published release object. Keep the local `golangci-lint` release-gate version and the pinned CI action version synchronized.

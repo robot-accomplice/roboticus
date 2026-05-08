@@ -45,6 +45,32 @@ func TestCIWorkflowPromotionControlIsExactShapeAndExactSHA(t *testing.T) {
 	}
 }
 
+func TestCIWorkflowPinsReleaseGateGolangCILintVersion(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	workflowPath := filepath.Join(testDir, "..", ".github", "workflows", "ci.yml")
+	raw, err := os.ReadFile(workflowPath)
+	if err != nil {
+		t.Fatalf("read CI workflow: %v", err)
+	}
+	workflow := string(raw)
+
+	required := []string{
+		"uses: golangci/golangci-lint-action@v9",
+		"version: v2.12.2",
+	}
+	for _, marker := range required {
+		if !strings.Contains(workflow, marker) {
+			t.Fatalf("CI workflow missing golangci-lint marker %q", marker)
+		}
+	}
+	if strings.Contains(workflow, "version: v2.11.4") {
+		t.Fatal("CI workflow still pins stale golangci-lint v2.11.4")
+	}
+}
+
 func TestCIWorkflowFullJobsSkipOnlyDevelopToMainPromotionPR(t *testing.T) {
 	testDir, err := os.Getwd()
 	if err != nil {
