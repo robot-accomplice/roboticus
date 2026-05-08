@@ -8,6 +8,7 @@ work is listed here as active for the release.
 
 | Document | Status | Notes |
 |----------|--------|--------|
+| [v1.1.0-implementation-program.md](v1.1.0-implementation-program.md) | Active / next | Program branch, workstream order, bug intake, cleanup policy, and release-gate expectations |
 | [v1.1.0-channel-agnostic-voice-io.md](v1.1.0-channel-agnostic-voice-io.md) | Active / next | Audible user-agent conversation via central STT/TTS services and channel audio transport |
 | [v1.1.0-multimodal-camera-support.md](v1.1.0-multimodal-camera-support.md) | Active / next | Canonical multimodal message parts, media routing, and optional permissioned camera input |
 | [v1.1.0-agent-agency-autonomy.md](v1.1.0-agent-agency-autonomy.md) | Active / next | Governed agent initiative, autonomous candidate selection, policy-gated execution, and agency audit trail |
