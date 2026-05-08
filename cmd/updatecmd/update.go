@@ -690,17 +690,8 @@ func runUpdateAll(ctx context.Context, currentVersion string, yes, refreshConfig
 	if err != nil {
 		return fmt.Errorf("failed to run pre-upgrade cleanup: %w", err)
 	}
-	for _, action := range preflight.Actions {
-		switch action.Status {
-		case "repaired":
-			fmt.Printf("Repair: %s repaired (%s)\n", action.Name, action.Detail)
-		case "needs_manual_action":
-			fmt.Printf("Repair: %s needs manual action (%s)\n", action.Name, action.Detail)
-			if strings.TrimSpace(action.SuggestedCommand) != "" {
-				fmt.Printf("Repair command: %s\n", action.SuggestedCommand)
-			}
-		}
-	}
+	printedRepairs := map[string]struct{}{}
+	printRepairActions(os.Stdout, preflight.Actions, printedRepairs, true)
 	binaryChanged := false
 	if !upToDate || normalizeVersion(currentVersion) == "dev" {
 		if err := updateBinaryFunc(ctx, rel, yes); err != nil {
@@ -770,20 +761,53 @@ func runUpdateAll(ctx context.Context, currentVersion string, yes, refreshConfig
 	if postflight, err := RunInstallCleanup(ctx, configPath, normalizeVersion(rel.TagName)); err != nil {
 		return fmt.Errorf("post-upgrade cleanup failed: %w", err)
 	} else {
-		for _, action := range postflight.Actions {
-			if action.Status == "needs_manual_action" {
-				fmt.Printf("Repair: %s needs manual action (%s)\n", action.Name, action.Detail)
-				if strings.TrimSpace(action.SuggestedCommand) != "" {
-					fmt.Printf("Repair command: %s\n", action.SuggestedCommand)
-				}
-			}
-		}
+		printRepairActions(os.Stdout, postflight.Actions, printedRepairs, false)
 	}
 
 	if !binaryChanged && !providersChanged && !skillsChanged {
 		fmt.Println("Already up to date.")
 	}
 	return nil
+}
+
+func printRepairActions(w io.Writer, actions []RepairAction, printed map[string]struct{}, includeRepaired bool) {
+	if printed == nil {
+		printed = map[string]struct{}{}
+	}
+	for _, action := range actions {
+		if action.Status == "repaired" && !includeRepaired {
+			continue
+		}
+		if action.Status != "repaired" && action.Status != "needs_manual_action" {
+			continue
+		}
+		key := repairActionPrintKey(action)
+		if _, ok := printed[key]; ok {
+			continue
+		}
+		printed[key] = struct{}{}
+		switch action.Status {
+		case "repaired":
+			_, _ = fmt.Fprintf(w, "Repair: %s repaired (%s)\n", action.Name, action.Detail)
+		case "needs_manual_action":
+			_, _ = fmt.Fprintf(w, "Repair: %s needs manual action (%s)\n", action.Name, action.Detail)
+			if strings.TrimSpace(action.SuggestedCommand) != "" {
+				_, _ = fmt.Fprintf(w, "Repair command: %s\n", action.SuggestedCommand)
+			}
+		}
+	}
+}
+
+func repairActionPrintKey(action RepairAction) string {
+	if action.Name == "stale_sidecars" && action.Status == "needs_manual_action" {
+		return action.Name + "|" + action.Status
+	}
+	return strings.Join([]string{
+		action.Name,
+		action.Status,
+		strings.TrimSpace(action.Detail),
+		strings.TrimSpace(action.SuggestedCommand),
+	}, "|")
 }
 
 // collectFirmwarePaths returns all candidate locations where FIRMWARE.toml
