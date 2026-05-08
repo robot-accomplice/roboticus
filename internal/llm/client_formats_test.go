@@ -739,6 +739,58 @@ func TestPrepareRequest_ProviderProfileDowngradesMissingReasoningContentBeforeDi
 	}
 }
 
+func TestPrepareRequest_OpenAICompatibleDowngradesExactGlobFilesOrphanSpanBeforeDispatch(t *testing.T) {
+	c := &Client{provider: &Provider{Format: FormatOpenAI}}
+	req := &Request{
+		Model: "kimi-k2.6",
+		Messages: []Message{
+			{Role: "user", Content: "review your memories and take a proactive action"},
+			{
+				Role: "assistant",
+				ToolCalls: []ToolCall{
+					{ID: "glob_files:2", Type: "function", Function: ToolCallFunc{Name: "glob_files", Arguments: `{"pattern":"Vault/**/*.md"}`}},
+					{ID: "glob_files:3", Type: "function", Function: ToolCallFunc{Name: "glob_files", Arguments: `{"pattern":"Projects/**/*.md"}`}},
+					{ID: "glob_files:4", Type: "function", Function: ToolCallFunc{Name: "glob_files", Arguments: `{"pattern":"Research/**/*.md"}`}},
+					{ID: "glob_files:5", Type: "function", Function: ToolCallFunc{Name: "glob_files", Arguments: `{"pattern":"Reports/**/*.md"}`}},
+					{ID: "glob_files:6", Type: "function", Function: ToolCallFunc{Name: "glob_files", Arguments: `{"pattern":"Content/**/*.md"}`}},
+				},
+			},
+			{Role: "assistant", Content: "I have filenames but not contents."},
+		},
+	}
+
+	prepared, err := c.prepareRequest(req, false)
+	if err != nil {
+		t.Fatalf("prepareRequest: %v", err)
+	}
+	if prepared.messageNormalization.Fidelity != ToolMessageRepaired {
+		t.Fatalf("normalization fidelity = %q, want repaired", prepared.messageNormalization.Fidelity)
+	}
+
+	var raw map[string]any
+	if err := json.Unmarshal(prepared.body, &raw); err != nil {
+		t.Fatalf("unmarshal payload: %v", err)
+	}
+	body := string(prepared.body)
+	if strings.Contains(body, `"tool_calls"`) {
+		t.Fatalf("orphaned glob_files tool_calls reached provider payload: %s", body)
+	}
+	if strings.Contains(body, `"tool_call_id"`) {
+		t.Fatalf("orphaned glob_files tool_call_id reached provider payload: %s", body)
+	}
+	msgs := raw["messages"].([]any)
+	orphanSpan := msgs[1].(map[string]any)
+	if orphanSpan["role"] != "assistant" {
+		t.Fatalf("orphan span role = %v, want assistant transcript", orphanSpan["role"])
+	}
+	if got := orphanSpan["content"].(string); !strings.Contains(got, "Assistant requested tool glob_files") {
+		t.Fatalf("orphan span content = %q", got)
+	}
+	if got := strings.Count(orphanSpan["content"].(string), "Assistant requested tool glob_files"); got != 5 {
+		t.Fatalf("downgraded transcript tool request count = %d, want 5: %q", got, orphanSpan["content"])
+	}
+}
+
 func TestMarshalOpenAI_OrphanToolResultDowngradedBeforeDispatch(t *testing.T) {
 	c := &Client{provider: &Provider{Format: FormatOpenAI}}
 	req := &Request{
