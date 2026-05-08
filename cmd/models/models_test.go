@@ -107,6 +107,58 @@ func TestWrapExerciseField(t *testing.T) {
 	}
 }
 
+func TestFormatPromptProgressPrefixAlignsScoreFields(t *testing.T) {
+	oldColor := viper.GetString("color")
+	viper.Set("color", "never")
+	t.Cleanup(func() { viper.Set("color", oldColor) })
+
+	quality := 0.84
+	pass := formatPromptProgressPrefix(benchmarkStatusPass, "clean pass", &quality, "1.2s model")
+	fail := formatPromptProgressPrefix(benchmarkStatusFail, "provider timeout", nil, "30.0s model")
+
+	for _, want := range []string{"PASS", "clean pass", "Q= 0.84", "G=B-", "1.2s model"} {
+		if !strings.Contains(pass, want) {
+			t.Fatalf("pass prefix missing %q: %q", want, pass)
+		}
+	}
+	for _, want := range []string{"FAIL", "provider timeout", "Q=   --", "G=--", "30.0s model"} {
+		if !strings.Contains(fail, want) {
+			t.Fatalf("fail prefix missing %q: %q", want, fail)
+		}
+	}
+	if strings.Index(pass, "Q=") != strings.Index(fail, "Q=") {
+		t.Fatalf("quality columns not aligned:\n%q\n%q", pass, fail)
+	}
+	if strings.Index(pass, "G=") != strings.Index(fail, "G=") {
+		t.Fatalf("grade columns not aligned:\n%q\n%q", pass, fail)
+	}
+}
+
+func TestRenderPromptProgressWrapsFailureDetails(t *testing.T) {
+	oldColor := viper.GetString("color")
+	viper.Set("color", "never")
+	t.Cleanup(func() { viper.Set("color", oldColor) })
+
+	out := captureStdout(t, func() {
+		renderPromptProgress(llm.PromptOutcome{
+			OutcomeClass: llm.ExerciseOutcomeInvalidRequest,
+			LatencyMs:    1200,
+			Err: errors.New(`llm error: all providers failed: provider test returned 400: ` +
+				strings.Repeat("invalid request detail ", 12)),
+		})
+	})
+
+	if !strings.Contains(out, "FAIL") || !strings.Contains(out, "invalid request detail") {
+		t.Fatalf("failure detail was not rendered:\n%s", out)
+	}
+	if !strings.Contains(out, "\n"+strings.Repeat(" ", benchmarkPromptContinuationPad)) {
+		t.Fatalf("failure detail was not field-wrapped under the owning row:\n%s", out)
+	}
+	if strings.Contains(out, "all providers failed") {
+		t.Fatalf("failure detail leaked wrapper chain:\n%s", out)
+	}
+}
+
 func TestPrintModelComparisonRowsRendersQualitativeGrades(t *testing.T) {
 	rows := []comparisonRow{{
 		Model:           "openrouter/openai/gpt-4o-mini",
