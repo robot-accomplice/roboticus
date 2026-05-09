@@ -234,15 +234,27 @@ connectors.
 API and dashboard webchannels are distinct connector classes, not interchangeable
 paths. `/api/**` routes MUST be treated as externally addressable,
 independently permission-controlled control/data surfaces for remote management,
-automation, debugging, bootstrap, and explicit API-client actions. Dashboard
-webchannels MUST be treated as dashboard-private delivery channels for state
-snapshots and UI event streams.
+automation, debugging, bootstrap, and explicit API-client actions. They MUST NOT
+be used as an internal bus by Roboticus itself, including dashboard, TUI, CLI,
+mechanic, upgrade, scheduler, benchmark, or daemon-local control flows.
+Dashboard webchannels MUST be treated as dashboard-private delivery channels for
+state snapshots and UI event streams.
 
 The dashboard MUST NOT use direct API polling as its normal interface control
 path. When the dashboard and an API route expose the same domain truth, both
 MUST consume the same shared producer/composition seam. A webchannel MUST NOT
 reimplement business logic, and an API route MUST NOT become the dashboard's
 implicit state bus.
+
+TUI and CLI commands MUST use local repositories, in-process services, or an
+explicit daemon-control seam. They MUST NOT loop back into Roboticus `/api/**`
+routes to perform work. A command that is intentionally acting as an external API
+client must say so in its command contract and tests.
+
+This rule may only be reconsidered after Roboticus ships a real authentication
+mechanism for local control plus SSL/TLS support for the exposed control
+surface. API-key-style headers, localhost assumptions, or UI adjacency are not
+sufficient justification for internal REST mutation paths.
 
 Agency/autonomy settings are authority-bearing configuration. Implementations
 MUST NOT allow ordinary API config-save routes, dashboard-only state, connector

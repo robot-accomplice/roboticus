@@ -1,6 +1,9 @@
 package pipeline
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestGuardContext_HasIntent(t *testing.T) {
 	ctx := &GuardContext{Intents: []string{"execution", "tool_request"}}
@@ -188,5 +191,25 @@ func TestInternalProtocolGuardRejectsHallucinatedInjectionAlert(t *testing.T) {
 	}
 	if !result.Retry {
 		t.Fatal("hallucinated injection alert should request retry")
+	}
+}
+
+func TestInternalProtocolGuardSanitizesBoundaryMarkerMentionWithoutAlert(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	ctx := &GuardContext{
+		UserPrompt: "Give me three technical debt focus areas.",
+	}
+	result := g.CheckWithContext("Prompt complexity includes `[BOUNDARY:...]` sections and cross-referenced rules.", ctx)
+	if result.Passed {
+		t.Fatal("boundary marker mention should be rewritten, not passed raw")
+	}
+	if result.Retry {
+		t.Fatal("non-alert boundary marker mention should not force a retry")
+	}
+	if !strings.Contains(result.Content, "internal prompt boundary markers") {
+		t.Fatalf("sanitized content missing neutral replacement: %q", result.Content)
+	}
+	if strings.Contains(strings.ToLower(result.Content), "[boundary:") {
+		t.Fatalf("sanitized content still leaks boundary marker: %q", result.Content)
 	}
 }

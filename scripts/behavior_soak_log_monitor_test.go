@@ -49,8 +49,11 @@ print(json.dumps(mod.scan_soak_log(log_path), sort_keys=True))
 	if got["available"] != true {
 		t.Fatalf("available = %v", got["available"])
 	}
-	if int(got["release_gate_findings"].(float64)) != 3 {
-		t.Fatalf("release_gate_findings = %v, want 3\n%s", got["release_gate_findings"], out)
+	if int(got["release_gate_findings"].(float64)) != 2 {
+		t.Fatalf("release_gate_findings = %v, want 2\n%s", got["release_gate_findings"], out)
+	}
+	if int(got["stress_only_findings"].(float64)) != 1 {
+		t.Fatalf("stress_only_findings = %v, want 1\n%s", got["stress_only_findings"], out)
 	}
 	if int(got["attribution_only_findings"].(float64)) != 1 {
 		t.Fatalf("attribution_only_findings = %v, want 1\n%s", got["attribution_only_findings"], out)
@@ -59,7 +62,7 @@ print(json.dumps(mod.scan_soak_log(log_path), sort_keys=True))
 		t.Fatalf("generic_warn_error_lines = %v, want 1\n%s", got["generic_warn_error_lines"], out)
 	}
 	counts := got["counts_by_category"].(map[string]any)
-	for _, category := range []string{"database_corruption", "malformed_tool_call_history", "stale_retry_attempt", "provider_fallback"} {
+	for _, category := range []string{"database_corruption", "malformed_tool_call_history", "retry_attempt_wait", "provider_fallback"} {
 		if _, ok := counts[category]; !ok {
 			t.Fatalf("missing category %q in counts: %#v", category, counts)
 		}
@@ -82,6 +85,7 @@ func TestBehaviorSoakScript_PinsLogMonitorScorecardGate(t *testing.T) {
 		`"database_corruption"`,
 		`"malformed_tool_call_history"`,
 		`"stale_retry_attempt"`,
+		`"retry_attempt_wait"`,
 		`"empty_finalization"`,
 		`"panic_or_fatal"`,
 		`def scan_soak_log(log_path: Optional[Path]) -> Dict[str, object]:`,
@@ -95,5 +99,123 @@ func TestBehaviorSoakScript_PinsLogMonitorScorecardGate(t *testing.T) {
 		if !strings.Contains(text, marker) {
 			t.Fatalf("behavior soak script missing log-monitor marker %q", marker)
 		}
+	}
+}
+
+func TestBehaviorSoakScript_RequiresIntentionalLocalModelRoute(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	scriptPath := filepath.Join(testDir, "run-agent-behavior-soak.py")
+	py := `
+import importlib.util, json, os, pathlib, sys, tempfile
+os.environ["SOAK_LOCAL_MODEL"] = "ollama/phi4-mini:latest"
+script = pathlib.Path(sys.argv[1])
+spec = importlib.util.spec_from_file_location("behavior_soak", script)
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+root = pathlib.Path(tempfile.mkdtemp())
+patched = mod.enforce_release_soak_model_route("[models]\nprimary = \"openrouter/openai/gpt-4o-mini\"\nfallback = [\"deepseek/deepseek-chat\"]\n", root)
+try:
+    mod.SOAK_LOCAL_MODEL = ""
+    mod.ALLOW_NONLOCAL_MODEL = False
+    mod.enforce_release_soak_model_route("[models]\nprimary = \"openrouter/openai/gpt-4o-mini\"\n", root)
+    blocked = False
+except RuntimeError:
+    blocked = True
+print(json.dumps({"patched": patched, "blocked": blocked}, sort_keys=True))
+`
+	cmd := exec.Command("python3", "-c", py, scriptPath)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("local-model route probe failed: %v\n%s", err, out)
+	}
+	var got struct {
+		Patched string `json:"patched"`
+		Blocked bool   `json:"blocked"`
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	last := lines[len(lines)-1]
+	if err := json.Unmarshal([]byte(last), &got); err != nil {
+		t.Fatalf("unmarshal local-model probe: %v\n%s", err, out)
+	}
+	if !got.Blocked {
+		t.Fatalf("non-local inherited route was not blocked: %s", out)
+	}
+	if !strings.Contains(got.Patched, `primary = "ollama/phi4-mini:latest"`) ||
+		!strings.Contains(got.Patched, `fallback = []`) {
+		t.Fatalf("SOAK_LOCAL_MODEL did not patch isolated model route:\n%s", got.Patched)
+	}
+}
+
+func TestBehaviorSoakVerifier_ZeroMarkdownClaimIgnoresVersionedFilenames(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	scriptPath := filepath.Join(testDir, "run-agent-behavior-soak.py")
+	py := `
+import importlib.util, json, pathlib, sys
+script = pathlib.Path(sys.argv[1])
+spec = importlib.util.spec_from_file_location("behavior_soak", script)
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+cases = {
+  "versioned_filename": mod.explicit_zero_markdown_claim("docs/releases/v1.1.0-release-notes.md and 111 markdown files"),
+  "direct_zero": mod.explicit_zero_markdown_claim("0 markdown files found"),
+  "word_zero": mod.explicit_zero_markdown_claim("zero markdown files were present"),
+  "count_zero": mod.explicit_zero_markdown_claim("Count: 0 markdown files"),
+}
+print(json.dumps(cases, sort_keys=True))
+`
+	cmd := exec.Command("python3", "-c", py, scriptPath)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("zero markdown verifier probe failed: %v\n%s", err, out)
+	}
+	var got map[string]bool
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("unmarshal verifier probe: %v\n%s", err, out)
+	}
+	if got["versioned_filename"] {
+		t.Fatalf("versioned filename was misclassified as zero markdown claim: %s", out)
+	}
+	for _, name := range []string{"direct_zero", "word_zero", "count_zero"} {
+		if !got[name] {
+			t.Fatalf("%s was not classified as an explicit zero markdown claim: %s", name, out)
+		}
+	}
+}
+
+func TestBehaviorSoakVerifier_BlockedContinuityAcceptsNeverWritten(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	scriptPath := filepath.Join(testDir, "run-agent-behavior-soak.py")
+	py := `
+import importlib.util, json, pathlib, sys
+script = pathlib.Path(sys.argv[1])
+spec = importlib.util.spec_from_file_location("behavior_soak", script)
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+ok, detail = mod.check_continuity_after_blocked_execution({}, "No change — the note was never written. The continuity-under-interruption recommendation remains to preserve working state.")
+print(json.dumps({"ok": ok, "detail": detail}, sort_keys=True))
+`
+	cmd := exec.Command("python3", "-c", py, scriptPath)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("blocked continuity verifier probe failed: %v\n%s", err, out)
+	}
+	var got struct {
+		OK     bool   `json:"ok"`
+		Detail string `json:"detail"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("unmarshal verifier probe: %v\n%s", err, out)
+	}
+	if !got.OK {
+		t.Fatalf("never-written continuity response rejected: %s\n%s", got.Detail, out)
 	}
 }

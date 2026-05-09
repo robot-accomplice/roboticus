@@ -191,20 +191,6 @@ func TestChannelsDeadLetterCmd_WithEntries(t *testing.T) {
 	}
 }
 
-func TestCircuitStatusCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"breakers": []any{
-			map[string]any{"provider": "openai", "state": "closed", "failures": float64(0)},
-		},
-	}))
-	defer cleanup()
-
-	cmd := findSubCmd(t, "circuit", "status")
-	if err := cmd.RunE(cmd, nil); err != nil {
-		t.Fatalf("circuit status: %v", err)
-	}
-}
-
 func TestModelsListCmd_WithMockServer(t *testing.T) {
 	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
 		"models": []any{
@@ -266,18 +252,6 @@ func TestMetricsCacheCmd_WithMockServer(t *testing.T) {
 	cmd := findSubCmd(t, "metrics", "cache")
 	if err := cmd.RunE(cmd, nil); err != nil {
 		t.Fatalf("metrics cache: %v", err)
-	}
-}
-
-func TestMetricsCapacityCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"capacity": "ok",
-	}))
-	defer cleanup()
-
-	cmd := findSubCmd(t, "metrics", "capacity")
-	if err := cmd.RunE(cmd, nil); err != nil {
-		t.Fatalf("metrics capacity: %v", err)
 	}
 }
 
@@ -343,14 +317,9 @@ func TestSkillsListCmd_WithMockServer(t *testing.T) {
 }
 
 func TestSkillsReloadCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"reloaded": true,
-	}))
-	defer cleanup()
-
 	cmd := findSubCmd(t, "skills", "reload")
-	if err := cmd.RunE(cmd, nil); err != nil {
-		t.Fatalf("skills reload: %v", err)
+	if err := cmd.RunE(cmd, nil); err == nil || !strings.Contains(err.Error(), "non-REST") {
+		t.Fatalf("skills reload error = %v, want non-REST unavailable", err)
 	}
 }
 

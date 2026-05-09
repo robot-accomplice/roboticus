@@ -220,7 +220,10 @@ func (g *ExecutionTruthGuard) CheckWithContext(content string, ctx *GuardContext
 				Reason: "claimed persistent artifact creation without artifact-writing tool evidence",
 			}
 		}
-		if responseClaimsPersistentArtifactMutation(content) && strings.TrimSpace(ctx.DestinationRoot) != "" && !hasSuccessfulArtifactWriteEvidenceUnderRoot(ctx.ToolResults, ctx.DestinationRoot) {
+		if responseClaimsPersistentArtifactMutation(content) &&
+			strings.TrimSpace(ctx.DestinationRoot) != "" &&
+			!hasSuccessfulArtifactWriteEvidenceUnderRoot(ctx.ToolResults, ctx.DestinationRoot) &&
+			!hasSuccessfulArtifactWriteEvidenceForExpectedPath(ctx.ToolResults, ctx.UserPrompt) {
 			return GuardResult{
 				Passed: false,
 				Retry:  true,
@@ -547,6 +550,43 @@ func hasSuccessfulArtifactWriteEvidenceUnderRoot(results []ToolResultEntry, root
 		}
 		if pathWithin(filepath.Clean(resolved), filepath.Clean(root)) {
 			return true
+		}
+	}
+	return false
+}
+
+func hasSuccessfulArtifactWriteEvidenceForExpectedPath(results []ToolResultEntry, prompt string) bool {
+	expected := ParseExpectedArtifactSpecs(prompt)
+	expectedPaths := make([]string, 0, len(expected))
+	for _, spec := range expected {
+		expectedPaths = append(expectedPaths, spec.Path)
+	}
+	if len(expectedPaths) == 0 {
+		for _, match := range artifactPathMentionRE.FindAllStringSubmatch(prompt, -1) {
+			if len(match) > 1 {
+				expectedPaths = append(expectedPaths, match[1])
+			}
+		}
+	}
+	if len(expectedPaths) == 0 {
+		return false
+	}
+	for _, tr := range results {
+		if !agenttools.WritesPersistentArtifact(tr.ToolName) || toolResultSignalsFailure(tr) || tr.ArtifactProof == nil {
+			continue
+		}
+		proofPath := filepath.Clean(strings.TrimSpace(tr.ArtifactProof.Path))
+		if proofPath == "." || proofPath == "" {
+			continue
+		}
+		for _, expectedPath := range expectedPaths {
+			specPath := filepath.Clean(strings.TrimSpace(expectedPath))
+			if specPath == "." || specPath == "" {
+				continue
+			}
+			if strings.EqualFold(proofPath, specPath) {
+				return true
+			}
 		}
 	}
 	return false

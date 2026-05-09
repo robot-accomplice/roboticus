@@ -143,6 +143,36 @@ func TestToolMessageNormalizationFactory_OpenAICompatible_DowngradesPartialToolC
 	}
 }
 
+func TestToolMessageNormalizationFactory_OpenAICompatible_DowngradesStructuredHistoryWhenToolsDisabled(t *testing.T) {
+	result := NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
+		Format:                       FormatOpenAI,
+		DisableStructuredToolHistory: true,
+		Messages: []Message{
+			{Role: "user", Content: "review the repo"},
+			{Role: "assistant", ToolCalls: []ToolCall{{
+				ID:       "call_1",
+				Type:     "function",
+				Function: ToolCallFunc{Name: "list_directory", Arguments: `{"path":"."}`},
+			}}},
+			{Role: "tool", ToolCallID: "call_1", Name: "list_directory", Content: "ARCHITECTURE.md"},
+		},
+	})
+	if result.Disposition != ToolMessageQualifiedTransform {
+		t.Fatalf("disposition = %q, want %q", result.Disposition, ToolMessageQualifiedTransform)
+	}
+	for i, msg := range result.Messages {
+		if _, ok := msg["tool_calls"]; ok {
+			t.Fatalf("message[%d] leaked tool_calls: %v", i, msg)
+		}
+		if _, ok := msg["tool_call_id"]; ok {
+			t.Fatalf("message[%d] leaked tool_call_id: %v", i, msg)
+		}
+		if msg["role"] == "tool" {
+			t.Fatalf("message[%d] leaked role=tool: %v", i, msg)
+		}
+	}
+}
+
 func TestToolMessageNormalizationFactory_OpenAICompatible_DowngradesOrphanToolResult(t *testing.T) {
 	result := NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
 		Format: FormatOpenAI,

@@ -59,6 +59,31 @@ func TestRunWithSpinner_EmptyPrefixIsFine(t *testing.T) {
 	}
 }
 
+func TestFormatSpinnerFrameUsesBrightCyanByDefault(t *testing.T) {
+	t.Setenv("NO_COLOR", "")
+	t.Setenv(spinnerColorEnv, "")
+	got := formatSpinnerFrame('⠋')
+	if !strings.Contains(got, ResolveTheme(ColorAlways, ThemeCyberpunk).Info()) || !strings.Contains(got, "⠋") || !strings.Contains(got, ResolveTheme(ColorAlways, ThemeCyberpunk).HardReset()) {
+		t.Fatalf("colored spinner frame = %q, want bright cyan wrapped frame", got)
+	}
+}
+
+func TestFormatSpinnerFrameRespectsNoColor(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	t.Setenv(spinnerColorEnv, "")
+	if got := formatSpinnerFrame('⠋'); got != "⠋" {
+		t.Fatalf("NO_COLOR spinner frame = %q, want uncolored frame", got)
+	}
+}
+
+func TestFormatSpinnerFrameRespectsSpinnerColorDisable(t *testing.T) {
+	t.Setenv("NO_COLOR", "")
+	t.Setenv(spinnerColorEnv, "never")
+	if got := formatSpinnerFrame('|'); got != "|" {
+		t.Fatalf("disabled spinner frame = %q, want uncolored frame", got)
+	}
+}
+
 // TestSpinStopIsIdempotent confirms the returned stop function can
 // be called multiple times safely. Callers using `defer stop()`
 // plus an explicit `stop()` won't panic or deadlock.

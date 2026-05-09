@@ -131,16 +131,7 @@ var cronRunCmd = &cobra.Command{
 	Short: "Trigger a cron job immediately (accepts UUID or job name)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		id, err := resolveJobID(commandContext(cmd), args[0])
-		if err != nil {
-			return err
-		}
-		data, err := cmdutil.APIPost("/api/cron/jobs/"+id+"/run", nil)
-		if err != nil {
-			return err
-		}
-		cmdutil.PrintJSON(data)
-		return nil
+		return cmdutil.NonRESTControlUnavailable("cron run")
 	},
 }
 
@@ -161,25 +152,7 @@ var cronRecoverCmd = &cobra.Command{
 	Use:   "recover",
 	Short: "Recover paused or failed cron jobs",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIGet("/api/cron/jobs")
-		if err != nil {
-			return err
-		}
-		jobs, _ := data["jobs"].([]any)
-		recovered := 0
-		for _, j := range jobs {
-			jm, _ := j.(map[string]any)
-			enabled, _ := jm["enabled"].(bool)
-			id, _ := jm["id"].(string)
-			if !enabled && id != "" {
-				_, err := cmdutil.APIPost("/api/cron/jobs/"+id+"/run", nil)
-				if err == nil {
-					recovered++
-				}
-			}
-		}
-		fmt.Printf("Recovered %d paused/failed job(s)\n", recovered)
-		return nil
+		return cmdutil.NonRESTControlUnavailable("cron recover")
 	},
 }
 

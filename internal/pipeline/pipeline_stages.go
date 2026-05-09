@@ -1266,10 +1266,36 @@ func projectCountOnlyResultFromToolEvidence(content string, ctx *GuardContext) (
 	}
 	for i := len(ctx.ToolResults) - 1; i >= 0; i-- {
 		tr := ctx.ToolResults[i]
+		if toolResultSignalsFailure(tr) {
+			continue
+		}
+		if numeric, ok := exactNumericToolOutput(tr.Output); ok {
+			return numeric, true
+		}
+	}
+	for i := len(ctx.ToolResults) - 1; i >= 0; i-- {
+		tr := ctx.ToolResults[i]
 		if toolResultSignalsFailure(tr) || tr.Inspection == nil {
 			continue
 		}
 		return strconv.Itoa(tr.Inspection.Count), true
 	}
 	return content, false
+}
+
+func exactNumericToolOutput(output string) (string, bool) {
+	fields := strings.Fields(strings.TrimSpace(output))
+	if len(fields) == 0 {
+		return "", false
+	}
+	first := fields[0]
+	if !bareDigitsRe.MatchString(first) {
+		return "", false
+	}
+	for _, field := range fields[1:] {
+		if field != first || !bareDigitsRe.MatchString(field) {
+			return "", false
+		}
+	}
+	return first, true
 }

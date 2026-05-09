@@ -1,10 +1,7 @@
 package tui
 
 import (
-	"encoding/json"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -714,98 +711,15 @@ func TestModel_Init(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// tuiAPIPost — integration via httptest
+// createSession command
 // ---------------------------------------------------------------------------
 
-func TestTuiAPIPost_Success(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			t.Errorf("method = %s, want POST", r.Method)
-		}
-		if ct := r.Header.Get("Content-Type"); ct != "application/json" {
-			t.Errorf("content-type = %q", ct)
-		}
-		var body map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Fatalf("decode request body: %v", err)
-		}
-		if body["key"] != "value" {
-			t.Errorf("request body key = %v", body["key"])
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"id": "sess-123"})
-	}))
-	defer srv.Close()
-
-	data, err := tuiAPIPost(srv.URL, map[string]any{"key": "value"})
-	if err != nil {
-		t.Fatalf("tuiAPIPost: %v", err)
-	}
-	if data["id"] != "sess-123" {
-		t.Errorf("response id = %v", data["id"])
-	}
-}
-
-func TestTuiAPIPost_ConnectionError(t *testing.T) {
-	_, err := tuiAPIPost("http://127.0.0.1:1", map[string]any{})
-	if err == nil {
-		t.Fatal("expected connection error")
-	}
-	if !strings.Contains(err.Error(), "connection failed") {
-		t.Errorf("error = %v, want 'connection failed'", err)
-	}
-}
-
-func TestTuiAPIPost_InvalidJSON(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("not json"))
-	}))
-	defer srv.Close()
-
-	_, err := tuiAPIPost(srv.URL, map[string]any{})
-	if err == nil {
-		t.Fatal("expected JSON decode error")
-	}
-	if !strings.Contains(err.Error(), "invalid JSON") {
-		t.Errorf("error = %v, want 'invalid JSON'", err)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// createSession command — integration
-// ---------------------------------------------------------------------------
-
-func TestCreateSession_Success(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"id": "session-abcdef12"})
-	}))
-	defer srv.Close()
-
-	m := NewModel(srv.URL, "")
-	cmd := m.createSession()
-	msg := cmd()
-	if created, ok := msg.(sessionCreatedMsg); ok {
-		if created.sessionID != "session-abcdef12" {
-			t.Errorf("sessionID = %q", created.sessionID)
-		}
-	} else {
-		t.Errorf("expected sessionCreatedMsg, got %T", msg)
-	}
-}
-
-func TestCreateSession_NoID(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok"})
-	}))
-	defer srv.Close()
-
-	m := NewModel(srv.URL, "")
+func TestCreateSession_NonRESTSeamUnavailable(t *testing.T) {
+	m := NewModel("", "")
 	cmd := m.createSession()
 	msg := cmd()
 	if errMsg, ok := msg.(errorMsg); ok {
-		if !strings.Contains(errMsg.err.Error(), "no session id") {
+		if !strings.Contains(errMsg.err.Error(), "non-REST") {
 			t.Errorf("error = %v", errMsg.err)
 		}
 	} else {
@@ -813,71 +727,20 @@ func TestCreateSession_NoID(t *testing.T) {
 	}
 }
 
-func TestCreateSession_ConnectionFailure(t *testing.T) {
-	m := NewModel("http://127.0.0.1:1", "")
-	cmd := m.createSession()
-	msg := cmd()
-	if _, ok := msg.(errorMsg); !ok {
-		t.Errorf("expected errorMsg, got %T", msg)
-	}
-}
-
 // ---------------------------------------------------------------------------
-// sendMessage command — integration
+// sendMessage command
 // ---------------------------------------------------------------------------
 
-func TestSendMessage_Success(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		if body["content"] != "hello bot" {
-			t.Errorf("content = %v", body["content"])
-		}
-		if body["session_id"] != "sess-1" {
-			t.Errorf("session_id = %v", body["session_id"])
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"content": "Hello! How can I help?"})
-	}))
-	defer srv.Close()
-
-	m := NewModel(srv.URL, "")
+func TestSendMessage_NonRESTSeamUnavailable(t *testing.T) {
+	m := NewModel("", "")
 	m.sessionID = "sess-1"
 	cmd := m.sendMessage("hello bot")
 	msg := cmd()
-	if reply, ok := msg.(agentReplyMsg); ok {
-		if reply.content != "Hello! How can I help?" {
-			t.Errorf("content = %q", reply.content)
+	if errMsg, ok := msg.(errorMsg); ok {
+		if !strings.Contains(errMsg.err.Error(), "non-REST") {
+			t.Errorf("error = %v", errMsg.err)
 		}
 	} else {
-		t.Errorf("expected agentReplyMsg, got %T", msg)
-	}
-}
-
-func TestSendMessage_EmptyResponse(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"content": ""})
-	}))
-	defer srv.Close()
-
-	m := NewModel(srv.URL, "")
-	cmd := m.sendMessage("test")
-	msg := cmd()
-	if reply, ok := msg.(agentReplyMsg); ok {
-		if reply.content != "(empty response)" {
-			t.Errorf("content = %q, want %q", reply.content, "(empty response)")
-		}
-	} else {
-		t.Errorf("expected agentReplyMsg, got %T", msg)
-	}
-}
-
-func TestSendMessage_ConnectionFailure(t *testing.T) {
-	m := NewModel("http://127.0.0.1:1", "")
-	cmd := m.sendMessage("test")
-	msg := cmd()
-	if _, ok := msg.(errorMsg); !ok {
 		t.Errorf("expected errorMsg, got %T", msg)
 	}
 }

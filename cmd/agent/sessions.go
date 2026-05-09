@@ -143,12 +143,7 @@ var sessionsBackfillNicknamesCmd = &cobra.Command{
 	Use:   "backfill-nicknames",
 	Short: "Generate nicknames for sessions that lack them",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIPost("/api/sessions/backfill-nicknames", nil)
-		if err != nil {
-			return err
-		}
-		cmdutil.PrintJSON(data)
-		return nil
+		return cmdutil.NonRESTControlUnavailable("session nickname backfill")
 	},
 }
 

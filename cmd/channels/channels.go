@@ -40,13 +40,7 @@ var channelsTestCmd = &cobra.Command{
 	Short: "Send a test message through a channel adapter",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIPost("/api/channels/"+args[0]+"/test", nil)
-		if err != nil {
-			return err
-		}
-		fmt.Printf("Test message sent through %q channel.\n", args[0])
-		cmdutil.PrintJSON(data)
-		return nil
+		return cmdutil.NonRESTControlUnavailable("channel test")
 	},
 }
 
@@ -75,13 +69,7 @@ var channelsReplayCmd = &cobra.Command{
 	Short: "Replay a dead-letter queue entry",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIPost("/api/channels/dead-letter/"+args[0]+"/replay", nil)
-		if err != nil {
-			return err
-		}
-		fmt.Printf("Replayed dead-letter entry %s\n", args[0])
-		cmdutil.PrintJSON(data)
-		return nil
+		return cmdutil.NonRESTControlUnavailable("dead-letter replay")
 	},
 }
 

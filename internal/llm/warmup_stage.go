@@ -17,6 +17,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"roboticus/internal/core"
@@ -48,14 +49,17 @@ type WarmupStageResult struct {
 	// ColdStartTimedOut).
 	ColdStartMs       int64
 	ColdStartTimedOut bool
+	ColdStartErr      string
 
 	// WarmTransitionMs is the wall-clock latency of the second
 	// warm-up call. Expected to land close to steady-state once
 	// warm-up #1 completes. If it doesn't, WarmTransitionOK is
 	// false — the warm-up didn't take and scored data should be
 	// treated with skepticism.
-	WarmTransitionMs int64
-	WarmTransitionOK bool
+	WarmTransitionMs       int64
+	WarmTransitionTimedOut bool
+	WarmTransitionOK       bool
+	WarmTransitionErr      string
 }
 
 // warmTransitionOKCeilingMs is the heuristic upper bound for a
@@ -119,9 +123,10 @@ func RunWarmupStage(
 	out.ColdStartTimedOut = coldRes.TimedOut
 	switch {
 	case coldRes.TimedOut:
-		_, _ = fmt.Fprintf(progress, "TIMEOUT  (cold-start exceeded %s — recorded as lower bound)\n", coldTimeout)
+		_, _ = fmt.Fprintf(progress, "%s  (cold-start exceeded %s; recorded as lower bound)\n", warmupErrorLabel("TIMEOUT"), coldTimeout)
 	case coldRes.Err != nil:
-		_, _ = fmt.Fprintf(progress, "ERROR  %v\n", coldRes.Err)
+		out.ColdStartErr = CompactProviderError(coldRes.Err.Error())
+		_, _ = fmt.Fprintf(progress, "%s  %s\n", warmupErrorLabel("ERROR"), out.ColdStartErr)
 	default:
 		_, _ = fmt.Fprintf(progress, "%.1fs\n", float64(coldRes.LatencyMs)/1000.0)
 	}
@@ -135,12 +140,14 @@ func RunWarmupStage(
 			warmRes = send(ctx, model, modelTimeout)
 		})
 	out.WarmTransitionMs = warmRes.LatencyMs
+	out.WarmTransitionTimedOut = warmRes.TimedOut
 	out.WarmTransitionOK = !warmRes.TimedOut && warmRes.Err == nil && warmRes.LatencyMs < warmTransitionOKCeilingMs
 	switch {
 	case warmRes.TimedOut:
-		_, _ = fmt.Fprintf(progress, "TIMEOUT  (warm-up didn't take — scored prompts may be unreliable)\n")
+		_, _ = fmt.Fprintf(progress, "%s  (warm-up did not take; scored prompts may be unreliable)\n", warmupErrorLabel("TIMEOUT"))
 	case warmRes.Err != nil:
-		_, _ = fmt.Fprintf(progress, "ERROR  %v\n", warmRes.Err)
+		out.WarmTransitionErr = CompactProviderError(warmRes.Err.Error())
+		_, _ = fmt.Fprintf(progress, "%s  %s\n", warmupErrorLabel("ERROR"), out.WarmTransitionErr)
 	default:
 		marker := "OK"
 		if !out.WarmTransitionOK {
@@ -150,4 +157,17 @@ func RunWarmupStage(
 	}
 	_, _ = fmt.Fprintln(progress)
 	return out
+}
+
+func warmupErrorLabel(label string) string {
+	return core.DetectTheme().CLIError(label)
+}
+
+func (r WarmupStageResult) FailedBothCalls() bool {
+	if r.Skipped {
+		return false
+	}
+	coldFailed := r.ColdStartTimedOut || strings.TrimSpace(r.ColdStartErr) != ""
+	warmFailed := r.WarmTransitionTimedOut || strings.TrimSpace(r.WarmTransitionErr) != ""
+	return coldFailed && warmFailed
 }

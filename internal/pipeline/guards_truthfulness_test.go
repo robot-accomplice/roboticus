@@ -448,6 +448,24 @@ func TestExecutionTruthGuard_AllowsArtifactClaimWrittenUnderRequestedDestination
 	}
 }
 
+func TestExecutionTruthGuard_AllowsArtifactClaimMatchingExplicitRelativeRetryPath(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	proof := agenttools.NewArtifactProof("workspace_file", "tmp/acme-interview-prep-soak.md", "# Acme Interview Prep", false).
+		WithResolvedPath("/tmp/roboticus-workspace/tmp/acme-interview-prep-soak.md")
+	ctx := &GuardContext{
+		UserPrompt:      "Please retry using the explicit path tmp/acme-interview-prep-soak.md.",
+		DestinationRoot: "/users/jmachen/code",
+		Intents:         []string{"task"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "write_file", Output: proof.Output(), Metadata: proof.Metadata(), ArtifactProof: &proof},
+		},
+	}
+	result := g.CheckWithContext("The file was written successfully at `tmp/acme-interview-prep-soak.md`.", ctx)
+	if !result.Passed {
+		t.Fatalf("explicit relative artifact proof should satisfy retry path despite stale root, got reason: %s", result.Reason)
+	}
+}
+
 func TestExecutionTruthGuard_RejectsInspectionListingMetaAnswerWithoutObservedEntries(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{

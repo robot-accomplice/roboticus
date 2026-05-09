@@ -50,12 +50,7 @@ var metricsCapacityCmd = &cobra.Command{
 	Use:   "capacity",
 	Short: "Show system capacity and rate limits",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIGet("/api/stats/capacity")
-		if err != nil {
-			return err
-		}
-		cmdutil.PrintJSON(data)
-		return nil
+		return cmdutil.NonRESTControlUnavailable("metrics capacity")
 	},
 }
 

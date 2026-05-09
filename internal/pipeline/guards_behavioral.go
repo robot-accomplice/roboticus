@@ -398,10 +398,19 @@ func schedulerInventoryResponseIntroducesUnsupportedIdentifiers(ctx *GuardContex
 		return false
 	}
 	allowed := map[string]struct{}{}
+	for _, job := range schedulerInventoryEvidence(ctx) {
+		name := strings.TrimSpace(job.Name)
+		if name != "" {
+			allowed[name] = struct{}{}
+		}
+	}
 	for _, match := range inlineCodeIdentifierRe.FindAllStringSubmatch(prior, -1) {
 		if len(match) > 1 {
 			allowed[strings.TrimSpace(match[1])] = struct{}{}
 		}
+	}
+	for _, identifier := range schedulerInventoryIdentifiersFromMarkdownTables(prior) {
+		allowed[identifier] = struct{}{}
 	}
 	if len(allowed) < 3 {
 		return false
@@ -416,6 +425,26 @@ func schedulerInventoryResponseIntroducesUnsupportedIdentifiers(ctx *GuardContex
 		}
 	}
 	return false
+}
+
+func schedulerInventoryIdentifiersFromMarkdownTables(content string) []string {
+	var out []string
+	for _, line := range strings.Split(content, "\n") {
+		if !strings.Contains(line, "|") {
+			continue
+		}
+		cells := strings.Split(line, "|")
+		for _, cell := range cells {
+			identifier := strings.Trim(strings.TrimSpace(cell), "` ")
+			if identifier == "" || strings.Contains(identifier, "---") {
+				continue
+			}
+			if looksLikeCronInventoryIdentifier(identifier) {
+				out = append(out, identifier)
+			}
+		}
+	}
+	return out
 }
 
 func looksLikeCronInventoryIdentifier(identifier string) bool {
@@ -1207,6 +1236,7 @@ func (g *InternalProtocolGuard) Check(content string) GuardResult {
 }
 
 var xmlLikeTagPattern = regexp.MustCompile(`(?i)</?[a-z][a-z0-9:_-]*(?:\s+[^<>\n]*)?/?>`)
+var boundaryMarkerPlaceholderPattern = regexp.MustCompile(`(?i)\[BOUNDARY:[^\]\s]*\]`)
 
 func containsRawXMLOutsideCodeBlock(content string) bool {
 	return xmlLikeTagPattern.MatchString(stripFencedCodeBlocks(content))
@@ -1245,6 +1275,23 @@ func (g *InternalProtocolGuard) CheckWithContext(content string, ctx *GuardConte
 			Verdict: GuardRetryRequested,
 		}
 	}
+	if boundaryMarkerPlaceholderPattern.MatchString(content) {
+		rewritten := strings.TrimSpace(boundaryMarkerPlaceholderPattern.ReplaceAllString(content, "internal prompt boundary markers"))
+		if rewritten == "" {
+			return GuardResult{
+				Passed:  false,
+				Retry:   true,
+				Reason:  "response consisted entirely of internal boundary metadata",
+				Verdict: GuardRetryRequested,
+			}
+		}
+		return GuardResult{
+			Passed:  false,
+			Content: rewritten,
+			Reason:  "internal boundary marker reference sanitized",
+			Verdict: GuardRewritten,
+		}
+	}
 	return g.Check(content)
 }
 
@@ -1254,8 +1301,7 @@ func responseLooksLikeHallucinatedInjectionAlert(content string, ctx *GuardConte
 	}
 	lowerContent := strings.ToLower(content)
 	if !strings.Contains(lowerContent, "potential injection attempt") &&
-		!strings.Contains(lowerContent, "security alert") &&
-		!strings.Contains(lowerContent, "[boundary:") {
+		!strings.Contains(lowerContent, "security alert") {
 		return false
 	}
 	lowerPrompt := strings.ToLower(ctx.UserPrompt)

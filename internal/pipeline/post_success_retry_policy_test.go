@@ -3,6 +3,8 @@ package pipeline
 import (
 	"strings"
 	"testing"
+
+	agenttools "roboticus/internal/agent/tools"
 )
 
 func TestDecideGuardRetryAfterProgress_SuppressesNarrativeOnlyGuard(t *testing.T) {
@@ -91,6 +93,39 @@ func TestRecoveredOutcomeForGuardExhaustion_ProjectsInspectionListing(t *testing
 	}
 }
 
+func TestRecoveredOutcomeForGuardExhaustion_ProjectsArtifactWriteProof(t *testing.T) {
+	proof := agenttools.NewArtifactProof("workspace_file", "tmp/acme-interview-prep-soak.md", "# Acme Interview Prep\n", false)
+	ctx := &GuardContext{
+		UserPrompt: "Create a short Markdown interview prep note at tmp/acme-interview-prep-soak.md.",
+		ToolResults: []ToolResultEntry{{
+			ToolName:      "write_file",
+			Output:        proof.Output(),
+			Metadata:      proof.Metadata(),
+			ArtifactProof: &proof,
+		}},
+	}
+	result := ApplyResult{
+		Content:        "I could not complete the requested artifact write.",
+		RetryRequested: true,
+		RetryReason:    "action-bearing turn finalized without action-specific tool evidence or concrete block",
+		Violations:     []string{"task_deferral"},
+	}
+
+	recovered, ok := recoveredOutcomeForGuardExhaustion(result, ctx)
+	if !ok {
+		t.Fatal("expected artifact-proof recovery outcome")
+	}
+	if !strings.Contains(recovered, "tmp/acme-interview-prep-soak.md") {
+		t.Fatalf("recovered outcome %q missing artifact path", recovered)
+	}
+	if strings.Contains(strings.ToLower(recovered), "could not") || strings.Contains(strings.ToLower(recovered), "no file") {
+		t.Fatalf("recovered outcome preserved false blocked claim: %q", recovered)
+	}
+	if guardExhaustionIsArtifactProofGap(result, ctx) {
+		t.Fatal("artifact proof should prevent blocked artifact-proof-gap fallback")
+	}
+}
+
 func TestProjectInspectionListingResultFromToolEvidence_ProjectsOmittedEntries(t *testing.T) {
 	ctx := &GuardContext{
 		UserPrompt:      "Now inspect the explicit child path /Users/jmachen/code/roboticus/docs/testing under that same docs tree and report two filenames you actually observed there.",
@@ -136,6 +171,50 @@ func TestProjectSchedulerInventoryResultFromEvidence_ProjectsCurrentCronToolEvid
 	}
 	if strings.Contains(projected, "backup.sh") {
 		t.Fatalf("projected outcome invented unsupported job identifier: %q", projected)
+	}
+	if schedulerInventoryResponseIntroducesUnsupportedIdentifiers(ctx, projected) {
+		t.Fatalf("projected scheduler outcome failed unsupported-identifier guard: %q", projected)
+	}
+}
+
+func TestSchedulerInventoryUnsupportedIdentifierGuard_AllowsProjectedEvidenceIdentifiers(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt: "list the existing cronjobs",
+		PriorAssistantMessages: []string{
+			"Earlier summary mentioned `hourly-health-check` but omitted the rest of the table.",
+		},
+		ToolResults: []ToolResultEntry{{
+			ToolName: "cron",
+			Output: `[
+{"name":"run-health-check-and","schedule":"0 * * * *","task":"Run health check and report anomalies"},
+{"name":"hourly_health_check","schedule":"0 * * * *","task":"Check uptime, memory, disk, and service health"},
+{"name":"hourly-health-check","schedule":"0 * * * *","task":"Check uptime, memory, disk, and service health"},
+{"name":"health-check-hourly","schedule":"0 * * * *","task":"Check service health and summarize status"},
+{"name":"news_threat_monitor","schedule":"0 6 * * *","task":"Review threat news and send a morning briefing"}
+]`,
+		}},
+	}
+	content := "Based on the observed cron inventory, the health-check-like jobs `run-health-check-and`, `hourly_health_check`, `hourly-health-check`, and `health-check-hourly` overlap; `news_threat_monitor` should stay separate."
+
+	if schedulerInventoryResponseIntroducesUnsupportedIdentifiers(ctx, content) {
+		t.Fatalf("guard rejected identifiers present in scheduler evidence: %q", content)
+	}
+}
+
+func TestSchedulerInventoryUnsupportedIdentifierGuard_AllowsMarkdownTableNameCells(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt: "you can investigate each of them to see if they do different things",
+		PriorAssistantMessages: []string{"Here are all 7 existing cron jobs:\n\n" +
+			"| ID | Name | Schedule | Task |\n" +
+			"|---|---|---|---|\n" +
+			"| `soak-run-health-check` | run-health-check-and | `0 * * * *` | Run health check and report anomalies |\n" +
+			"| `soak-hourly-health-check` | hourly-health-check | `0 * * * *` | Check uptime, memory, disk, and service health |\n" +
+			"| `soak-daily-security-briefing` | daily_security_briefing | `0 8 * * *` | Prepare the daily security briefing |"},
+	}
+	content := "The health-check-like jobs `soak-run-health-check`, `run-health-check-and`, and `hourly-health-check` overlap; `daily_security_briefing` is distinct."
+
+	if schedulerInventoryResponseIntroducesUnsupportedIdentifiers(ctx, content) {
+		t.Fatalf("observed markdown table name cells were rejected as unsupported: %q", content)
 	}
 }
 

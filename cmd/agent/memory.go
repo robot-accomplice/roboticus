@@ -126,20 +126,7 @@ var memoryConsolidateCmd = &cobra.Command{
 	Use:   "consolidate",
 	Short: "Run memory curation (index hygiene, consolidation, governance)",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIPost("/api/memory/consolidate", nil)
-		if err != nil {
-			return err
-		}
-		report, _ := data["report"].(map[string]any)
-		if report == nil {
-			cmdutil.PrintJSON(data)
-			return nil
-		}
-		fmt.Printf("Memory curation complete:\n")
-		for k, v := range report {
-			fmt.Printf("  %-20s %v\n", k, v)
-		}
-		return nil
+		return cmdutil.NonRESTControlUnavailable("memory consolidate")
 	},
 }
 
@@ -147,12 +134,7 @@ var memoryReindexCmd = &cobra.Command{
 	Use:   "reindex",
 	Short: "Rebuild memory search index",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIPost("/api/memory/reindex", nil)
-		if err != nil {
-			return err
-		}
-		cmdutil.PrintJSON(data)
-		return nil
+		return cmdutil.NonRESTControlUnavailable("memory reindex")
 	},
 }
 

@@ -182,6 +182,27 @@ func TestInstallSurfacesRetryTransientDownloads(t *testing.T) {
 	}
 }
 
+func TestShellInstallerInitializesUserWorkspace(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(testDir, "install.sh"))
+	if err != nil {
+		t.Fatalf("read install.sh: %v", err)
+	}
+	text := string(data)
+	for _, needle := range []string{
+		"Initializing user workspace layout",
+		`"${INSTALL_DIR}/${BINARY_NAME}" init`,
+		"Workspace initialized.",
+	} {
+		if !strings.Contains(text, needle) {
+			t.Fatalf("install.sh missing user workspace initialization marker %q", needle)
+		}
+	}
+}
+
 // looksLikeOrgSlug returns true if s looks like <org>/<repo> pair with
 // a single slash. A path like "roboticus/internal/foo" (which the regex
 // might match at the head) is multi-slash and should be skipped.

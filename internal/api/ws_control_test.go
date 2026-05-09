@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"roboticus/internal/core"
+	"roboticus/internal/plugin"
 	"roboticus/testutil"
 )
 
@@ -126,6 +127,69 @@ func TestWebSocketControl_AgencyConfigPatchPersistsAuthorityAudit(t *testing.T) 
 	}
 	if _, ok := patch["agency"]; !ok {
 		t.Fatalf("audit patch missing agency section: %#v", audit)
+	}
+}
+
+func TestWebSocketControl_RosterModelPatchUsesCentralService(t *testing.T) {
+	writeDefaultConfigForWSControlTest(t)
+	cfg := core.DefaultConfig()
+	cfg.Agent.Name = "Duncan"
+	cfg.Models.Primary = "openrouter/old"
+	store := testutil.TempStore(t)
+	payload, err := json.Marshal(ControlCommand{
+		Command: controlRosterModelPatch,
+		Patch: map[string]any{
+			"agent":     "duncan",
+			"model":     "deepseek/deepseek-chat",
+			"fallbacks": []any{"ollama/qwen3:8b"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal control command: %v", err)
+	}
+
+	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{Config: &cfg, Store: store}, payload)
+	if msg.Type != "roster.model.updated" {
+		t.Fatalf("message type = %q, data = %#v", msg.Type, msg.Data)
+	}
+	if cfg.Models.Primary != "deepseek/deepseek-chat" {
+		t.Fatalf("primary model = %q", cfg.Models.Primary)
+	}
+	if len(cfg.Models.Fallback) != 1 || cfg.Models.Fallback[0] != "ollama/qwen3:8b" {
+		t.Fatalf("fallbacks = %#v", cfg.Models.Fallback)
+	}
+}
+
+func TestWebSocketControl_PluginCatalogInstallUsesCentralService(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	cfg := core.DefaultConfig()
+	cfg.Plugins.Dir = filepath.Join(tmp, "plugins")
+	sourceDir := filepath.Join(tmp, "source-plugin")
+	if err := os.MkdirAll(sourceDir, 0o755); err != nil {
+		t.Fatalf("mkdir source plugin: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(sourceDir, "manifest.toml"), []byte("name = \"web-research\"\nversion = \"1.0.0\"\n"), 0o644); err != nil {
+		t.Fatalf("write manifest: %v", err)
+	}
+	reg := plugin.NewRegistry(nil, nil, plugin.PermissionPolicy{})
+	payload, err := json.Marshal(ControlCommand{
+		Command: controlPluginInstall,
+		Patch: map[string]any{
+			"name":        "web-research",
+			"source_path": sourceDir,
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal control command: %v", err)
+	}
+
+	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{Config: &cfg, Plugins: reg}, payload)
+	if msg.Type != "plugin.install.updated" {
+		t.Fatalf("message type = %q, data = %#v", msg.Type, msg.Data)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.Plugins.Dir, "web-research", "manifest.toml")); err != nil {
+		t.Fatalf("installed manifest missing: %v", err)
 	}
 }
 

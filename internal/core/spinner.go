@@ -29,6 +29,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"sync"
 	"time"
 )
@@ -36,7 +37,10 @@ import (
 // spinnerTickInterval is how often a spinner frame redraws. 120ms is
 // a sweet spot: fast enough to look active, slow enough to avoid
 // flicker and excessive terminal write volume.
-const spinnerTickInterval = 120 * time.Millisecond
+const (
+	spinnerTickInterval = 120 * time.Millisecond
+	spinnerColorEnv     = "ROBOTICUS_SPINNER_COLOR"
+)
 
 // SpinStop is returned by SpinWhileBlocking. Calling it stops the
 // animation, erases the current spinner character, and blocks until
@@ -86,7 +90,7 @@ func SpinWhileBlocking(w io.Writer) SpinStop {
 	// visible cursor-beside-spinner flicker between the two writes.
 	mu.Lock()
 	_, _ = fmt.Fprint(w, "\x1b[?25l")
-	_, _ = fmt.Fprintf(w, "%c", frames[0])
+	_, _ = fmt.Fprint(w, formatSpinnerFrame(frames[0]))
 	mu.Unlock()
 
 	go func() {
@@ -119,7 +123,7 @@ func SpinWhileBlocking(w io.Writer) SpinStop {
 				return
 			case <-ticker.C:
 				mu.Lock()
-				_, _ = fmt.Fprintf(w, "\b%c", frames[i%len(frames)])
+				_, _ = fmt.Fprintf(w, "\b%s", formatSpinnerFrame(frames[i%len(frames)]))
 				mu.Unlock()
 				i++
 			}
@@ -131,6 +135,29 @@ func SpinWhileBlocking(w io.Writer) SpinStop {
 			close(stopCh)
 			<-done
 		})
+	}
+}
+
+func formatSpinnerFrame(frame rune) string {
+	return spinnerCLITheme().CLIAccent(string(frame))
+}
+
+func spinnerCLITheme() *Theme {
+	if spinnerColorDisabled() {
+		return PlainTheme()
+	}
+	return ResolveTheme(ColorAlways, ThemeCyberpunk)
+}
+
+func spinnerColorDisabled() bool {
+	if os.Getenv("NO_COLOR") != "" {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(spinnerColorEnv))) {
+	case "0", "false", "never", "off", "none", "no":
+		return true
+	default:
+		return false
 	}
 }
 

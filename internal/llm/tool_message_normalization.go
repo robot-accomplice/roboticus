@@ -23,9 +23,10 @@ const (
 )
 
 type ProviderMessageNormalizationInput struct {
-	Format   APIFormat
-	Behavior ProviderBehavior
-	Messages []Message
+	Format                       APIFormat
+	Behavior                     ProviderBehavior
+	Messages                     []Message
+	DisableStructuredToolHistory bool
 }
 
 type ProviderMessageNormalizationResult struct {
@@ -146,7 +147,8 @@ func (openAICompatibleMessageNormalizer) Normalize(input ProviderMessageNormaliz
 		}
 
 		if m.Role == "assistant" && len(m.ToolCalls) > 0 {
-			if input.Behavior.RequireReasoningContentForToolCalls && m.ReasoningContent == "" ||
+			if input.DisableStructuredToolHistory ||
+				input.Behavior.RequireReasoningContentForToolCalls && m.ReasoningContent == "" ||
 				!assistantToolCallsImmediatelyPaired(input.Messages, i, m.ToolCalls) {
 				for _, tc := range m.ToolCalls {
 					if tc.ID == "" {
@@ -422,7 +424,7 @@ func (ollamaMessageNormalizer) Normalize(input ProviderMessageNormalizationInput
 		}
 
 		if m.Role == "assistant" && len(m.ToolCalls) > 0 {
-			if !assistantToolCallsImmediatelyPaired(input.Messages, i, m.ToolCalls) {
+			if input.DisableStructuredToolHistory || !assistantToolCallsImmediatelyPaired(input.Messages, i, m.ToolCalls) {
 				for _, tc := range m.ToolCalls {
 					if tc.ID == "" {
 						continue

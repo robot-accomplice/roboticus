@@ -13,8 +13,14 @@ import (
 	"github.com/coder/websocket"
 	"github.com/rs/zerolog/log"
 
+	"roboticus/internal/agent/tools"
+	"roboticus/internal/agentstate"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/plugin"
+	"roboticus/internal/pluginstate"
 )
 
 // EventBus is a publish/subscribe hub for real-time events over WebSocket.
@@ -68,12 +74,17 @@ type TopicSnapshotFunc func() any
 
 // WSHandlerDeps bundles dependencies for the WebSocket handler.
 type WSHandlerDeps struct {
-	Bus       *EventBus
-	APIKey    string
-	Tickets   *TicketStore
-	Store     *db.Store
-	Config    *core.Config
-	Snapshots map[string]TopicSnapshotFunc // topic → snapshot generator
+	Bus        *EventBus
+	APIKey     string
+	Tickets    *TicketStore
+	Store      *db.Store
+	Config     *core.Config
+	Pipeline   pipeline.Runner
+	AgentName  string
+	Plugins    *plugin.Registry
+	Tools      *tools.Registry
+	Embeddings *llm.EmbeddingClient
+	Snapshots  map[string]TopicSnapshotFunc // topic → snapshot generator
 }
 
 // HandleWebSocket upgrades an HTTP connection to a WebSocket and streams events.
@@ -298,6 +309,9 @@ func shouldDeliverEvent(event string, topics *TopicRegistry) bool {
 
 const (
 	controlAgencyConfigPatch = "agency.config.patch"
+	controlRosterModelPatch  = "roster.model.patch"
+	controlPluginInstall     = "plugin.catalog.install"
+	controlAgentMessageSend  = "agent.message.send"
 	authorityConfirmation    = "CONFIRM AGENCY AUTHORITY CHANGE"
 )
 
@@ -309,8 +323,120 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 	switch strings.TrimSpace(cmd.Command) {
 	case controlAgencyConfigPatch:
 		return handleAgencyConfigControl(ctx, deps, cmd)
+	case controlRosterModelPatch:
+		return handleRosterModelControl(ctx, deps, cmd)
+	case controlPluginInstall:
+		return handlePluginInstallControl(ctx, deps, cmd)
+	case controlAgentMessageSend:
+		return handleAgentMessageControl(ctx, deps, cmd)
 	default:
 		return controlError("control.error", "unknown_command", "unknown control command", nil)
+	}
+}
+
+func handleAgentMessageControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	if deps.Pipeline == nil {
+		return controlError("agent.message.error", "pipeline_unavailable", "agent message pipeline is unavailable", nil)
+	}
+	content, _ := cmd.Patch["content"].(string)
+	sessionID, _ := cmd.Patch["session_id"].(string)
+	agentID, _ := cmd.Patch["agent_id"].(string)
+	requestID, _ := cmd.Patch["request_id"].(string)
+	if strings.TrimSpace(content) == "" {
+		return controlError("agent.message.error", "empty_content", "message content is required", nil)
+	}
+	if strings.TrimSpace(agentID) == "" {
+		agentID = "default"
+	}
+	agentName := strings.TrimSpace(deps.AgentName)
+	if agentName == "" {
+		agentName = "Roboticus"
+	}
+	outcome, err := pipeline.RunPipeline(ctx, deps.Pipeline, pipeline.PresetAPI(), pipeline.Input{
+		Content:   content,
+		SessionID: sessionID,
+		AgentID:   agentID,
+		AgentName: agentName,
+		Platform:  "websocket",
+	})
+	if err != nil {
+		return controlError("agent.message.error", "pipeline_failed", err.Error(), nil)
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicSessions)
+	}
+	return ServerMessage{
+		Type: "agent.message.response",
+		Data: map[string]any{
+			"request_id":  requestID,
+			"session_id":  outcome.SessionID,
+			"message_id":  outcome.MessageID,
+			"turn_id":     outcome.TurnID,
+			"content":     outcome.Content,
+			"model":       outcome.Model,
+			"tokens_in":   outcome.TokensIn,
+			"tokens_out":  outcome.TokensOut,
+			"react_turns": outcome.ReactTurns,
+		},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handleRosterModelControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	agent, _ := cmd.Patch["agent"].(string)
+	model, _ := cmd.Patch["model"].(string)
+	fallbacks := stringSliceFromAny(cmd.Patch["fallbacks"])
+	result, err := agentstate.PatchRosterModel(ctx, deps.Store, deps.Config, agentstate.ModelPatchRequest{
+		Agent:     agent,
+		Model:     model,
+		Fallbacks: fallbacks,
+	})
+	if err != nil {
+		return controlError("roster.model.error", "apply_failed", err.Error(), nil)
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicRoster)
+		deps.Bus.NotifyTopicChanged(TopicConfig)
+	}
+	return ServerMessage{
+		Type:      "roster.model.updated",
+		Data:      result,
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handlePluginInstallControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	name, _ := cmd.Patch["name"].(string)
+	sourcePath, _ := cmd.Patch["source_path"].(string)
+	sourceURL, _ := cmd.Patch["source_url"].(string)
+	sourceSubdir, _ := cmd.Patch["source_subdir"].(string)
+	content, _ := cmd.Patch["content"].(string)
+	var (
+		result pluginstate.InstallResult
+		err    error
+	)
+	if strings.TrimSpace(sourcePath) != "" || strings.TrimSpace(sourceURL) != "" || strings.TrimSpace(content) != "" {
+		result, err = pluginstate.InstallPlugin(ctx, deps.Config, deps.Plugins, deps.Tools, deps.Embeddings, pluginstate.InstallRequest{
+			Name:         name,
+			Content:      content,
+			SourcePath:   sourcePath,
+			SourceURL:    sourceURL,
+			SourceSubdir: sourceSubdir,
+		})
+	} else {
+		result, err = pluginstate.InstallCatalogPlugin(ctx, deps.Config, deps.Plugins, deps.Tools, deps.Embeddings, name)
+	}
+	if err != nil {
+		return controlError("plugin.install.error", "install_failed", err.Error(), nil)
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicPlugins)
+		deps.Bus.NotifyTopicChanged(TopicSkills)
+	}
+	return ServerMessage{
+		Type:      "plugin.install.updated",
+		Data:      result,
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
 
@@ -372,6 +498,23 @@ func controlError(messageType, code, detail string, warnings []string) ServerMes
 			"warnings": warnings,
 		},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func stringSliceFromAny(value any) []string {
+	switch typed := value.(type) {
+	case []string:
+		return typed
+	case []any:
+		out := make([]string, 0, len(typed))
+		for _, item := range typed {
+			if s, ok := item.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	default:
+		return nil
 	}
 }
 

@@ -137,6 +137,62 @@ func TestDashboard_AgencyAuthorityPanelContract(t *testing.T) {
 	}
 }
 
+func TestDashboard_InternalMutationsUseWebSocketControlNotREST(t *testing.T) {
+	data, err := os.ReadFile("dashboard_spa.html")
+	if err != nil {
+		t.Skipf("dashboard_spa.html not found: %v", err)
+	}
+	content := string(data)
+
+	forbidden := []string{
+		"/api/roster/' + encodeURIComponent(agentKey) + '/model",
+		"/api/plugins/catalog/install",
+		"/api/skills/catalog/install",
+		"/api/skills/catalog/activate",
+	}
+	for _, needle := range forbidden {
+		if strings.Contains(content, needle) {
+			t.Fatalf("dashboard internal mutation must not call REST path containing %q", needle)
+		}
+	}
+	required := []string{
+		"roster.model.patch",
+		"plugin.catalog.install",
+		"roster.model.updated",
+		"plugin.install.updated",
+	}
+	for _, needle := range required {
+		if !strings.Contains(content, needle) {
+			t.Fatalf("dashboard missing websocket/control contract string %q", needle)
+		}
+	}
+}
+
+func TestDashboard_InternalAPILoopbackIsRuntimeBlocked(t *testing.T) {
+	data, err := os.ReadFile("dashboard_spa.html")
+	if err != nil {
+		t.Skipf("dashboard_spa.html not found: %v", err)
+	}
+	content := string(data)
+
+	required := []string{
+		"INTERNAL_API_BLOCKED_MESSAGE",
+		"window.fetch = function(input, init)",
+		"isRoboticusInternalAPIURL(input)",
+		"return Promise.reject(new Error(INTERNAL_API_BLOCKED_MESSAGE))",
+		"App._connectWs = function()",
+		"var wsUrl = proto + '//' + window.location.host + '/ws'",
+	}
+	for _, needle := range required {
+		if !strings.Contains(content, needle) {
+			t.Fatalf("dashboard internal API boundary missing runtime blocker %q", needle)
+		}
+	}
+	if strings.Contains(content, "/api/ws-ticket") {
+		t.Fatal("dashboard websocket connection must not depend on /api/ws-ticket")
+	}
+}
+
 func TestDashboard_ObservabilityNarrativeContract(t *testing.T) {
 	data, err := os.ReadFile("dashboard_spa.html")
 	if err != nil {

@@ -241,6 +241,10 @@ func TestMarshalOllama_UsesOllamaToolMessageContract(t *testing.T) {
 	temp := 0.7
 	req := &Request{
 		Model: "llama3",
+		Tools: []ToolDef{{
+			Type:     "function",
+			Function: ToolFuncDef{Name: "search", Parameters: json.RawMessage(`{"type":"object"}`)},
+		}},
 		Messages: []Message{
 			{Role: "user", Content: "hello"},
 			{Role: "assistant", ToolCalls: []ToolCall{{
@@ -624,6 +628,10 @@ func TestMarshalOpenAI_AssistantToolCallsContentPresent(t *testing.T) {
 	c := &Client{provider: &Provider{Format: FormatOpenAI}}
 	req := &Request{
 		Model: "gpt-4",
+		Tools: []ToolDef{{
+			Type:     "function",
+			Function: ToolFuncDef{Name: "search_memories", Parameters: json.RawMessage(`{"type":"object"}`)},
+		}},
 		Messages: []Message{
 			{Role: "user", Content: "search for example"},
 			{Role: "assistant", Content: "", ToolCalls: []ToolCall{
@@ -674,6 +682,10 @@ func TestMarshalOpenAI_AssistantToolCallsPreservesReasoningContent(t *testing.T)
 	c := &Client{provider: &Provider{Format: FormatOpenAI}}
 	req := &Request{
 		Model: "deepseek-v4-pro",
+		Tools: []ToolDef{{
+			Type:     "function",
+			Function: ToolFuncDef{Name: "search", Parameters: json.RawMessage(`{"type":"object"}`)},
+		}},
 		Messages: []Message{
 			{Role: "user", Content: "look this up"},
 			{
@@ -704,6 +716,52 @@ func TestMarshalOpenAI_AssistantToolCallsPreservesReasoningContent(t *testing.T)
 	}
 	if assistantMsg["content"] != "" {
 		t.Fatalf("assistant content = %v, want empty string", assistantMsg["content"])
+	}
+}
+
+func TestPrepareRequest_OpenAICompatibleDowngradesStructuredToolHistoryWhenNoToolsSelected(t *testing.T) {
+	c := &Client{provider: &Provider{Format: FormatOpenAI}}
+	req := &Request{
+		Model: "deepseek-v4-flash",
+		Messages: []Message{
+			{Role: "user", Content: "review the repository"},
+			{
+				Role:    "assistant",
+				Content: "",
+				ToolCalls: []ToolCall{{
+					ID: "call_1", Type: "function",
+					Function: ToolCallFunc{Name: "list_directory", Arguments: `{"path":"."}`},
+				}},
+			},
+			{Role: "tool", ToolCallID: "call_1", Name: "list_directory", Content: "ARCHITECTURE.md"},
+			{Role: "system", Content: "Your previous response was rejected by the empty_response guard: empty response. Please revise."},
+		},
+	}
+
+	prepared, err := c.prepareRequest(req, false)
+	if err != nil {
+		t.Fatalf("prepareRequest: %v", err)
+	}
+	if prepared.messageNormalization.Fidelity != ToolMessageRepaired {
+		t.Fatalf("normalization fidelity = %q, want repaired", prepared.messageNormalization.Fidelity)
+	}
+	body := string(prepared.body)
+	if strings.Contains(body, `"tool_calls"`) {
+		t.Fatalf("tool_calls reached no-tool provider payload: %s", body)
+	}
+	if strings.Contains(body, `"tool_call_id"`) {
+		t.Fatalf("tool_call_id reached no-tool provider payload: %s", body)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(prepared.body, &raw); err != nil {
+		t.Fatalf("unmarshal payload: %v", err)
+	}
+	msgs := raw["messages"].([]any)
+	if msgs[1].(map[string]any)["role"] != "assistant" {
+		t.Fatalf("tool-call span should be assistant transcript: %v", msgs[1])
+	}
+	if msgs[2].(map[string]any)["role"] != "assistant" {
+		t.Fatalf("tool result should be assistant transcript: %v", msgs[2])
 	}
 }
 

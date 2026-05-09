@@ -45,6 +45,9 @@ const (
 	ColorNever
 )
 
+// CLISectionPrefix is the shared section marker for human-facing CLI output.
+const CLISectionPrefix = "▌ "
+
 // Theme holds the resolved terminal style configuration.
 type Theme struct {
 	enabled  bool
@@ -277,6 +280,98 @@ func (t *Theme) Info() string {
 		return ""
 	}
 	return "\x1b[96m"
+}
+
+// Colorize wraps text in code and a hard reset when colors are enabled.
+func (t *Theme) Colorize(code, text string) string {
+	if !t.enabled || code == "" || text == "" {
+		return text
+	}
+	return code + text + t.HardReset()
+}
+
+// CLIAccent applies the shared CLI accent color for section identity and
+// operator focus. It should not be used as the only carrier of meaning.
+func (t *Theme) CLIAccent(text string) string {
+	return t.Colorize(t.Info(), text)
+}
+
+// CLIMuted applies the shared CLI muted style for labels, separators, and
+// secondary metadata.
+func (t *Theme) CLIMuted(text string) string {
+	return t.Colorize(t.Dim(), text)
+}
+
+// CLISectionTitle renders a shared human-facing CLI section heading. Commands
+// may still apply their own indentation, but the marker and accent treatment
+// stay centralized so CLI output has one visual grammar.
+func (t *Theme) CLISectionTitle(title string) string {
+	return t.CLIAccent(CLISectionPrefix + strings.TrimSpace(title))
+}
+
+// CLIFieldLabel renders a padded field label for key/value blocks.
+func (t *Theme) CLIFieldLabel(label string, width int) string {
+	if width <= 0 {
+		return t.CLIMuted(label)
+	}
+	return t.CLIMuted(fmt.Sprintf("%-*s", width, label))
+}
+
+// CLIRule renders a muted horizontal rule for compact CLI tables.
+func (t *Theme) CLIRule(width int) string {
+	if width <= 0 {
+		return ""
+	}
+	return t.CLIMuted(strings.Repeat("─", width))
+}
+
+// CLISuccess applies the shared CLI success color.
+func (t *Theme) CLISuccess(text string) string {
+	return t.Colorize(t.Success(), text)
+}
+
+// CLIError applies the shared CLI error color.
+func (t *Theme) CLIError(text string) string {
+	return t.Colorize(t.Error(), text)
+}
+
+// CLIWarn applies the shared CLI warning color.
+func (t *Theme) CLIWarn(text string) string {
+	return t.Colorize(t.Warn(), text)
+}
+
+// CLIGradeColor returns the red-to-green qualitative grade gradient.
+func (t *Theme) CLIGradeColor(grade string) string {
+	if !t.enabled {
+		return ""
+	}
+	switch strings.ToUpper(strings.TrimSpace(grade)) {
+	case "A":
+		return "\x1b[38;5;46m"
+	case "A-":
+		return "\x1b[38;5;40m"
+	case "B":
+		return "\x1b[38;5;154m"
+	case "B-":
+		return "\x1b[38;5;112m"
+	case "C":
+		return "\x1b[38;5;226m"
+	case "C-":
+		return "\x1b[38;5;220m"
+	case "D":
+		return "\x1b[38;5;208m"
+	case "D-":
+		return "\x1b[38;5;202m"
+	case "F":
+		return "\x1b[38;5;196m"
+	default:
+		return ""
+	}
+}
+
+// CLIGrade applies the shared qualitative grade gradient.
+func (t *Theme) CLIGrade(grade string) string {
+	return t.Colorize(t.CLIGradeColor(grade), grade)
 }
 
 // ---------------------------------------------------------------------------

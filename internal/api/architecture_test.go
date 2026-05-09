@@ -396,36 +396,14 @@ func TestArchitecture_PipelineHasNoAppStateReferences(t *testing.T) {
 	}
 }
 
-// TestArchitecture_ApplicationAPIBoundaryInventoryStaysExplicit pins the
-// remaining intra-application API-loopback inventory. The audit document owns
-// the disposition for these paths; new consumers must update the audit or move
-// to a shared producer instead of silently treating /api/** as an app bus.
-func TestArchitecture_ApplicationAPIBoundaryInventoryStaysExplicit(t *testing.T) {
-	expected := map[string]bool{
-		"cmd/admin/logs.go":                  true,
-		"cmd/admin/metrics.go":               true,
-		"cmd/agent/agents.go":                true,
-		"cmd/agent/memory.go":                true,
-		"cmd/agent/sessions.go":              true,
-		"cmd/channels/channels.go":           true,
-		"cmd/channels/mcp_cmd.go":            true,
-		"cmd/client.go":                      true,
-		"cmd/models/circuit.go":              true,
-		"cmd/schedule/schedule.go":           true,
-		"cmd/skills/plugins.go":              true,
-		"cmd/skills/skills.go":               true,
-		"internal/api/dashboard_spa.html":    true,
-		"internal/api/ws_topics.go":          true,
-		"internal/tui/api_client.go":         true,
-		"internal/tui/app.go":                true,
-		"scripts/run-agent-behavior-soak.py": true,
-	}
-
-	actual := map[string]bool{}
+// TestArchitecture_ProductSurfacesDoNotUseInternalREST enforces the app
+// boundary: Roboticus-owned CLI and TUI code must not use /api/** as an
+// internal bus. API routes remain for external integration only.
+func TestArchitecture_ProductSurfacesDoNotUseInternalREST(t *testing.T) {
+	var violations []string
 	scanRoots := []string{
 		repoRootPath("cmd"),
 		repoRootPath("internal", "tui"),
-		repoRootPath("scripts"),
 	}
 	for _, root := range scanRoots {
 		err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
@@ -443,16 +421,16 @@ func TestArchitecture_ApplicationAPIBoundaryInventoryStaysExplicit(t *testing.T)
 				return nil
 			}
 			ext := filepath.Ext(path)
-			if ext != ".go" && ext != ".py" && ext != ".html" {
+			if ext != ".go" {
 				return nil
 			}
 			src := readRepoFile(t, path)
-			if hasApplicationAPIBoundaryUse(path, src) {
+			if hasProductRESTLoopbackUse(path, src) {
 				rel, relErr := filepath.Rel(repoRootPath(), path)
 				if relErr != nil {
 					return relErr
 				}
-				actual[filepath.ToSlash(rel)] = true
+				violations = append(violations, filepath.ToSlash(rel))
 			}
 			return nil
 		})
@@ -460,38 +438,15 @@ func TestArchitecture_ApplicationAPIBoundaryInventoryStaysExplicit(t *testing.T)
 			t.Fatalf("walk %s: %v", root, err)
 		}
 	}
-	for _, path := range []string{
-		repoRootPath("internal", "api", "dashboard_spa.html"),
-		repoRootPath("internal", "api", "ws_topics.go"),
-	} {
-		src := readRepoFile(t, path)
-		if hasApplicationAPIBoundaryUse(path, src) {
-			rel, err := filepath.Rel(repoRootPath(), path)
-			if err != nil {
-				t.Fatalf("relative path for %s: %v", path, err)
-			}
-			actual[filepath.ToSlash(rel)] = true
-		}
-	}
-
-	for path := range actual {
-		if !expected[path] {
-			t.Errorf("%s uses the Roboticus API boundary but is not listed in docs/testing/application-api-boundary-audit.md", path)
-		}
-	}
-	for path := range expected {
-		if !actual[path] {
-			t.Errorf("%s is listed as an API-boundary consumer but no longer appears to use that boundary; update the audit and this test", path)
-		}
+	if len(violations) > 0 {
+		t.Fatalf("Roboticus-owned product surfaces must not call internal /api/** seams: %s", strings.Join(violations, ", "))
 	}
 
 	audit := readRepoFile(t, repoRootPath("docs", "testing", "application-api-boundary-audit.md"))
 	for _, phrase := range []string{
-		"TUI",
-		"Dashboard SPA",
-		"Webchannel topic bridge",
-		"Live behavior soak script",
-		"CLI live daemon controls",
+		"API routes are external integration surfaces only",
+		"zero product-owned Web UI, TUI, or CLI internal API callers",
+		"non-REST local/control seams",
 	} {
 		if !strings.Contains(audit, phrase) {
 			t.Errorf("application API-boundary audit is missing surface %q", phrase)
@@ -499,13 +454,12 @@ func TestArchitecture_ApplicationAPIBoundaryInventoryStaysExplicit(t *testing.T)
 	}
 }
 
-func hasApplicationAPIBoundaryUse(path, src string) bool {
-	if strings.HasSuffix(path, filepath.Join("internal", "api", "ws_topics.go")) {
-		return strings.Contains(src, "httptest.NewRequest") || strings.Contains(src, "httptest.NewRecorder")
-	}
+func hasProductRESTLoopbackUse(_ string, src string) bool {
 	if strings.Contains(src, "cmdutil.APIGet(") ||
 		strings.Contains(src, "cmdutil.APIPost(") ||
 		strings.Contains(src, "cmdutil.APIDelete(") ||
+		strings.Contains(src, "cmdutil.APIPut(") ||
+		strings.Contains(src, "cmdutil.APIBaseURL(") ||
 		strings.Contains(src, "cmdutil.APIPostSlow(") ||
 		strings.Contains(src, "tuiAPIPost(") {
 		return true

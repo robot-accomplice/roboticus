@@ -1,33 +1,21 @@
 package channels
 
 import (
-	"encoding/json"
 	"net/http"
 	"path/filepath"
 	"roboticus/cmd/internal/testhelp"
 	"roboticus/internal/channelstate"
 	"roboticus/internal/db"
+	"strings"
 	"testing"
 
 	"github.com/spf13/viper"
 )
 
-func TestChannelsTestCmd_WithMockServer(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			t.Errorf("expected POST, got %s", r.Method)
-		}
-		if r.URL.Path != "/api/channels/slack/test" {
-			t.Errorf("unexpected path: %s", r.URL.Path)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"sent": true})
-	}))
-	defer cleanup()
-
+func TestChannelsTestCmd_NonRESTControlUnavailable(t *testing.T) {
 	err := channelsTestCmd.RunE(channelsTestCmd, []string{"slack"})
-	if err != nil {
-		t.Fatalf("channels test: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "non-REST") {
+		t.Fatalf("channels test error = %v, want non-REST unavailable", err)
 	}
 }
 
@@ -99,19 +87,6 @@ func hasChannelStatus(channels []channelstate.Channel, name string, status strin
 		}
 	}
 	return false
-}
-
-func TestChannelsTestCmd_ServerError(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusBadGateway)
-		_ = json.NewEncoder(w).Encode(map[string]any{"error": "channel unavailable"})
-	}))
-	defer cleanup()
-
-	err := channelsTestCmd.RunE(channelsTestCmd, []string{"discord"})
-	if err == nil {
-		t.Fatal("expected error for 502 response")
-	}
 }
 
 func configureChannelsTestDB(t *testing.T, seed func(*testing.T, *db.Store)) {

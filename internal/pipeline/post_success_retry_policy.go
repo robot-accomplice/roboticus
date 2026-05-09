@@ -60,6 +60,9 @@ func blockedOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (st
 }
 
 func recoveredOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {
+	if recovered, ok := artifactWriteOutcomeForGuardExhaustion(result, ctx); ok {
+		return recovered, true
+	}
 	if recovered, ok := inspectionListingOutcomeForGuardExhaustion(result, ctx); ok {
 		return recovered, true
 	}
@@ -67,6 +70,43 @@ func recoveredOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (
 		return recovered, true
 	}
 	return "", false
+}
+
+func artifactWriteOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {
+	if !result.RetryRequested || ctx == nil {
+		return "", false
+	}
+	if !artifactProofGapRetryReason(result.RetryReason) {
+		return "", false
+	}
+	proof := latestSuccessfulArtifactWriteProof(ctx.ToolResults)
+	if proof == nil {
+		return "", false
+	}
+	path := strings.TrimSpace(proof.Path)
+	if path == "" {
+		path = strings.TrimSpace(proof.ResolvedPath)
+	}
+	if path == "" {
+		return "Artifact write completed and was verified by typed write proof.", true
+	}
+	return "Wrote and verified `" + path + "`.", true
+}
+
+func latestSuccessfulArtifactWriteProof(results []ToolResultEntry) *agenttools.ArtifactProof {
+	for i := len(results) - 1; i >= 0; i-- {
+		tr := results[i]
+		if !agenttools.WritesPersistentArtifact(tr.ToolName) || toolResultSignalsFailure(tr) {
+			continue
+		}
+		if tr.ArtifactProof != nil {
+			return tr.ArtifactProof
+		}
+		if proof, ok := agenttools.ParseArtifactProof(tr.Metadata); ok {
+			return proof
+		}
+	}
+	return nil
 }
 
 func projectReplyOnlyLiteralResult(content string, ctx *GuardContext) (string, bool) {
@@ -432,6 +472,9 @@ func firstMarkdownEvidenceName(ctx *GuardContext) string {
 
 func guardExhaustionIsArtifactProofGap(result ApplyResult, ctx *GuardContext) bool {
 	if !result.RetryRequested || ctx == nil {
+		return false
+	}
+	if latestSuccessfulArtifactWriteProof(ctx.ToolResults) != nil {
 		return false
 	}
 	if !artifactProofGapRetryReason(result.RetryReason) {

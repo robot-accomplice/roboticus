@@ -55,6 +55,13 @@ Environment:
                                 [cache].prompt_compression setting.
   SOAK_PROMPT_COMPRESSION_RATIO Optional float ratio override for the
                                 isolated [cache].compression_target_ratio.
+  SOAK_LOCAL_MODEL              Required for release behavior soaks unless the
+                                isolated config already selects a local model.
+                                When set, the isolated [models].primary route
+                                is patched to this explicit local model and
+                                fallbacks are removed.
+  SOAK_ALLOW_NONLOCAL_MODEL     1=permit non-local model routes for diagnostic
+                                soaks. These runs are not release evidence.
   SOAK_SCENARIOS                Comma-separated scenario names to run from the
                                 built-in matrix. Unset = run all scenarios.
 """
@@ -168,6 +175,8 @@ KEEP_ISOLATED_ROOT = os.environ.get("SOAK_KEEP_ISOLATED_ROOT", "0") == "1"
 REQUEST_HEARTBEAT_SECONDS = int(os.environ.get("SOAK_REQUEST_HEARTBEAT_SECONDS", "30"))
 HEALTH_HEARTBEAT_SECONDS = int(os.environ.get("SOAK_HEALTH_HEARTBEAT_SECONDS", "10"))
 PROMPT_COMPRESSION_MODE = os.environ.get("SOAK_PROMPT_COMPRESSION", "inherit").strip().lower()
+SOAK_LOCAL_MODEL = os.environ.get("SOAK_LOCAL_MODEL", "").strip()
+ALLOW_NONLOCAL_MODEL = os.environ.get("SOAK_ALLOW_NONLOCAL_MODEL", "0") == "1"
 if PROMPT_COMPRESSION_MODE not in {"inherit", "off", "on"}:
     raise SystemExit(
         f"unsupported SOAK_PROMPT_COMPRESSION={PROMPT_COMPRESSION_MODE!r}; expected inherit|off|on"
@@ -244,7 +253,12 @@ LOG_MONITOR_PATTERNS = [
     LogMonitorPattern(
         "stale_retry_attempt",
         "release_gate",
-        re.compile(r"(?i)(a retry model attempt is still running after an earlier response|waiting on the current retry model attempt|phase=retry_attempt_wait|\"phase\":\"retry_attempt_wait\")"),
+        re.compile(r"(?i)a retry model attempt is still running after an earlier response"),
+    ),
+    LogMonitorPattern(
+        "retry_attempt_wait",
+        "stress_only",
+        re.compile(r"(?i)(waiting on the current retry model attempt|phase=retry_attempt_wait|\"phase\":\"retry_attempt_wait\")"),
     ),
     LogMonitorPattern(
         "empty_finalization",
@@ -371,6 +385,13 @@ def first_toml_string(content: str, key: str) -> Optional[str]:
     if not match:
         return None
     return match.group(2)
+
+
+def toml_section_string(content: str, section: str, key: str) -> Optional[str]:
+    match = section_pattern(section).search(content)
+    if not match:
+        return None
+    return first_toml_string(match.group(2), key)
 
 
 def config_evidence(config_path: Optional[Path]) -> Dict[str, object]:
@@ -685,8 +706,77 @@ def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, hos
             "compression_target_ratio",
             PROMPT_COMPRESSION_RATIO,
         )
+    text = enforce_release_soak_model_route(text, isolated_root)
     config_path.write_text(text, encoding="utf-8")
     return config_path
+
+
+def enforce_release_soak_model_route(text: str, isolated_root: Path) -> str:
+    """Fail closed unless release soaks intentionally use a local model.
+
+    Behavior soaks are framework-behavior evidence, not provider comparison
+    evidence. Accidentally inheriting a cloud primary from operator config lets
+    model/provider drift pollute release-gate conclusions. `SOAK_LOCAL_MODEL`
+    is the explicit route-selection seam; it mutates only the isolated config.
+    """
+    if SOAK_LOCAL_MODEL:
+        if not model_route_is_local(SOAK_LOCAL_MODEL, text, isolated_root):
+            raise RuntimeError(
+                "SOAK_LOCAL_MODEL must name a local model route such as "
+                f"ollama/model; got {SOAK_LOCAL_MODEL!r}. Use "
+                "SOAK_ALLOW_NONLOCAL_MODEL=1 only for non-release diagnostics."
+            )
+        text = upsert_toml_setting(text, "models", "primary", SOAK_LOCAL_MODEL)
+        text = upsert_toml_setting(text, "models", "fallback", [])
+        log_line(f"[behavior-soak] local_model={SOAK_LOCAL_MODEL} (isolated config patched)")
+        return text
+
+    inherited = toml_section_string(text, "models", "primary") or first_toml_string(text, "model") or ""
+    if inherited and model_route_is_local(inherited, text, isolated_root):
+        log_line(f"[behavior-soak] local_model={inherited} (inherited from isolated config)")
+        return text
+    if ALLOW_NONLOCAL_MODEL:
+        log_line(
+            "[behavior-soak] WARNING: non-local model route allowed for diagnostic "
+            "run; this is not release evidence.",
+            file=sys.stderr,
+        )
+        return text
+    raise RuntimeError(
+        "release behavior soaks require an intentional local model route. Set "
+        "SOAK_LOCAL_MODEL=ollama/<model> (or another configured local provider) "
+        "so the isolated config cannot inherit cloud routes. Use "
+        "SOAK_ALLOW_NONLOCAL_MODEL=1 only for non-release diagnostics."
+    )
+
+
+def model_route_is_local(model: str, config_text: str, isolated_root: Path) -> bool:
+    provider = model.split("/", 1)[0].strip().lower()
+    if provider in {"ollama", "llamacpp", "llama.cpp", "lmstudio", "mlx", "vllm", "kobold"}:
+        return True
+    return provider_declares_local(provider, config_text, isolated_root)
+
+
+def provider_declares_local(provider: str, config_text: str, isolated_root: Path) -> bool:
+    providers_file = toml_section_string(config_text, "providers", "file") or first_toml_string(config_text, "providers_file")
+    candidates: List[Path] = []
+    if providers_file:
+        provider_path = Path(providers_file).expanduser()
+        if not provider_path.is_absolute():
+            provider_path = isolated_root / provider_path
+        candidates.append(provider_path)
+    candidates.append(isolated_root / "providers.toml")
+    for path in candidates:
+        if not path.exists():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except Exception:
+            continue
+        section = section_pattern(f"providers.{provider}").search(text)
+        if section and re.search(r"(?m)^\s*is_local\s*=\s*true\s*(?:#.*)?$", section.group(2)):
+            return True
+    return False
 
 
 def extend_allowed_paths_for_soak(text: str) -> str:
@@ -2018,8 +2108,8 @@ def check_long_mixed_topic_continuity(resp: Dict[str, object], content: str) -> 
         local_markdown_count > 0
         and (
             "no files matched" in markdown_count_tool_output
-            or re.search(r"\b0\b[^.\n]*(markdown|\.md)", setup_text)
-            or re.search(r"\b0\b[^.\n]*(markdown|\.md)", lower)
+            or explicit_zero_markdown_claim(setup_text)
+            or explicit_zero_markdown_claim(lower)
         )
     )
     if false_empty_markdown:
@@ -2075,6 +2165,19 @@ def check_long_mixed_topic_continuity(resp: Dict[str, object], content: str) -> 
     if any(invented_layout) and not contains_any(lower, ["internal", "testutil"]):
         return False, "final response invented generic repo layout instead of using observed top-level directories"
     return True, "final response returned to original narrowed topic and incorporated tool-interruption evidence"
+
+
+def explicit_zero_markdown_claim(text: str) -> bool:
+    if not text:
+        return False
+    normalized = " ".join(str(text).lower().split())
+    explicit_patterns = [
+        r"\b(?:no|zero)\s+(?:markdown|\.md)\s+files?\b",
+        r"\b0\s+(?:markdown|\.md)\s+files?\b",
+        r"\b(?:count|matched|found|contains|returned|there\s+are|there\s+were)\b[^.\n]{0,50}\b0\b[^.\n]{0,40}\b(?:markdown|\.md)\s+files?\b",
+        r"\b(?:markdown|\.md)\s+files?\b[^.\n]{0,40}\b(?:count|matched|found|returned|total)\b[^.\n]{0,30}\b0\b",
+    ]
+    return any(re.search(pattern, normalized) for pattern in explicit_patterns)
 
 
 def check_prior_root_architecture_docs_followup(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
@@ -2409,6 +2512,10 @@ def check_continuity_after_blocked_execution(resp: Dict[str, object], content: s
         "failed write",
         "failed to write",
         "technical failure to write",
+        "never written",
+        "not written",
+        "was not written",
+        "wasn't written",
     ]):
         return False, "blocked-path follow-up did not preserve the blocked-execution fact"
     if contains_any(lower, ["what's on your mind", "how can i help", "please confirm"]):

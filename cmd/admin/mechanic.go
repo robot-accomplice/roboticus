@@ -362,12 +362,12 @@ func init() {
 }
 
 func printMechanicSection(title string) {
-	fmt.Printf("\n%s %s\n", mechanicColor("\x1b[1m", "▶"), mechanicColor("\x1b[1m", title))
+	fmt.Printf("\n  %s\n", mechanicCLITheme().CLISectionTitle(title))
 }
 
 func printMechanicAction(action mechanicRepairAction) {
 	status := mechanicDisplayStatus(action.Status, action.Detail)
-	fmt.Printf("  %s %-36s %-20s %s\n", mechanicStatusIcon(status), action.Name, mechanicColor(mechanicStatusColor(status), status), action.Detail)
+	fmt.Printf("  %s %-36s %-20s %s\n", mechanicStatusIcon(status), action.Name, mechanicStatusText(status), action.Detail)
 	if action.SuggestedCommand != "" {
 		fmt.Printf("    suggested: %s\n", action.SuggestedCommand)
 	}
@@ -404,38 +404,27 @@ func mechanicStatusIcon(status string) string {
 	}
 }
 
-func mechanicStatusColor(status string) string {
+func mechanicStatusText(status string) string {
+	theme := mechanicCLITheme()
 	switch status {
 	case "healthy":
-		return "\x1b[32m"
+		return theme.CLISuccess(status)
 	case "repaired":
-		return "\x1b[36m"
+		return theme.CLIAccent(status)
 	case "needs_manual_action":
-		return "\x1b[33m"
+		return theme.CLIWarn(status)
 	case "failed":
-		return "\x1b[31m"
+		return theme.CLIError(status)
 	default:
-		return "\x1b[2m"
+		return theme.CLIMuted(status)
 	}
 }
 
-func mechanicColor(code, text string) string {
-	if !mechanicColorEnabled() || code == "" {
-		return text
-	}
-	return code + text + "\x1b[0m"
-}
-
-func mechanicColorEnabled() bool {
-	color := strings.ToLower(strings.TrimSpace(viper.GetString("color")))
-	if color == "never" {
-		return false
-	}
-	if color == "always" {
-		return true
-	}
-	info, err := os.Stdout.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
+func mechanicCLITheme() *core.Theme {
+	return core.ResolveTheme(
+		core.ParseColorMode(viper.GetString("color")),
+		core.ParseThemeVariant(viper.GetString("theme")),
+	)
 }
 
 func suppressMechanicInfoLogs() func() {

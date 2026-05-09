@@ -263,6 +263,7 @@ func GetSkillsCatalog(store *db.Store, reg *plugin.Registry, cfg *core.Config) h
 						"name": fp.Name, "version": fp.Version, "description": fp.Description,
 						"author": fp.Author, "tier": fp.Tier, "permissions": fp.Permissions,
 						"risk_level": fp.RiskLevel, "installed": false, "source": "catalog",
+						"source_url": fp.SourceURL, "source_subdir": fp.SourceSubdir,
 					})
 				}
 			}
@@ -478,13 +479,15 @@ func fetchRemotePluginCatalog(catalogURL string, installedNames map[string]bool,
 	}
 
 	var catalog []struct {
-		Name        string   `json:"name"`
-		Version     string   `json:"version"`
-		Description string   `json:"description"`
-		Author      string   `json:"author"`
-		Tier        string   `json:"tier"` // official, community
-		Permissions []string `json:"permissions"`
-		RiskLevel   string   `json:"risk_level"`
+		Name         string   `json:"name"`
+		Version      string   `json:"version"`
+		Description  string   `json:"description"`
+		Author       string   `json:"author"`
+		Tier         string   `json:"tier"` // official, community
+		Permissions  []string `json:"permissions"`
+		RiskLevel    string   `json:"risk_level"`
+		SourceURL    string   `json:"source_url"`
+		SourceSubdir string   `json:"source_subdir"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&catalog); err != nil {
 		log.Debug().Err(err).Msg("plugin catalog JSON decode failed")
@@ -494,15 +497,17 @@ func fetchRemotePluginCatalog(catalogURL string, installedNames map[string]bool,
 	for _, entry := range catalog {
 		isInstalled := installedNames[strings.ToLower(entry.Name)]
 		*plugins = append(*plugins, map[string]any{
-			"name":        entry.Name,
-			"version":     entry.Version,
-			"description": entry.Description,
-			"author":      entry.Author,
-			"tier":        entry.Tier,
-			"permissions": entry.Permissions,
-			"risk_level":  entry.RiskLevel,
-			"installed":   isInstalled,
-			"source":      "catalog",
+			"name":          entry.Name,
+			"version":       entry.Version,
+			"description":   entry.Description,
+			"author":        entry.Author,
+			"tier":          entry.Tier,
+			"permissions":   entry.Permissions,
+			"risk_level":    entry.RiskLevel,
+			"installed":     isInstalled,
+			"source":        "catalog",
+			"source_url":    entry.SourceURL,
+			"source_subdir": entry.SourceSubdir,
 		})
 	}
 }
@@ -519,18 +524,20 @@ func allLocal(plugins []map[string]any) bool {
 
 // fallbackPluginCatalog is used when the remote catalog URL is unreachable.
 type catalogPlugin struct {
-	Name        string
-	Version     string
-	Description string
-	Author      string
-	Tier        string
-	Permissions []string
-	RiskLevel   string
+	Name         string
+	Version      string
+	Description  string
+	Author       string
+	Tier         string
+	Permissions  []string
+	RiskLevel    string
+	SourceURL    string
+	SourceSubdir string
 }
 
 var fallbackPluginCatalog = []catalogPlugin{
-	{Name: "codex-cli", Version: "1.0.0", Description: "Claude Code / Codex CLI integration for autonomous coding tasks", Author: "Robot Accomplice AG", Tier: "official", Permissions: []string{"exec", "filesystem", "network"}, RiskLevel: "caution"},
-	{Name: "web-research", Version: "1.0.0", Description: "Structured web search and page content extraction for research tasks", Author: "Robot Accomplice AG", Tier: "official", Permissions: []string{"network"}, RiskLevel: "safe"},
+	{Name: "codex-cli", Version: "1.0.0", Description: "Claude Code / Codex CLI integration for autonomous coding tasks", Author: "Robot Accomplice AG", Tier: "official", Permissions: []string{"exec", "filesystem", "network"}, RiskLevel: "caution", SourceURL: "https://github.com/robot-accomplice/roboticus-plugins/archive/refs/heads/main.zip", SourceSubdir: "roboticus-plugins-main/plugins/codex-cli"},
+	{Name: "web-research", Version: "1.0.0", Description: "Structured web search and page content extraction for research tasks", Author: "Robot Accomplice AG", Tier: "official", Permissions: []string{"network"}, RiskLevel: "safe", SourceURL: "https://github.com/robot-accomplice/roboticus-plugins/archive/refs/heads/main.zip", SourceSubdir: "roboticus-plugins-main/plugins/web-research"},
 }
 
 type catalogApp struct {

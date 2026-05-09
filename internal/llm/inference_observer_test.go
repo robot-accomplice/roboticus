@@ -219,6 +219,10 @@ func TestServiceComplete_ObserverCapturesProviderEnvelopesAndNormalization(t *te
 	obs := newRecordingObserver()
 	ctx := WithInferenceObserver(context.Background(), obs)
 	_, err := svc.Complete(ctx, &Request{
+		Tools: []ToolDef{{
+			Type:     "function",
+			Function: ToolFuncDef{Name: "obsidian_write", Parameters: json.RawMessage(`{"type":"object"}`)},
+		}},
 		Messages: []Message{
 			{Role: "user", Content: "write the note"},
 			{Role: "assistant", ToolCalls: []ToolCall{{

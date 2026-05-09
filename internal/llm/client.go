@@ -166,9 +166,10 @@ func (c *Client) prepareRequest(req *Request, stream bool) (*preparedRequest, er
 
 func (c *Client) normalizeProviderMessages(req *Request) ProviderMessageNormalizationResult {
 	return NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
-		Format:   c.provider.Format,
-		Behavior: c.provider.Behavior,
-		Messages: req.Messages,
+		Format:                       c.provider.Format,
+		Behavior:                     c.provider.Behavior,
+		Messages:                     req.Messages,
+		DisableStructuredToolHistory: len(req.Tools) == 0,
 	})
 }
 

@@ -1,11 +1,11 @@
 package schedule
 
 import (
-	"encoding/json"
 	"net/http"
 	"path/filepath"
 	"roboticus/cmd/internal/testhelp"
 	"roboticus/internal/db"
+	"strings"
 	"testing"
 
 	"github.com/spf13/viper"
@@ -39,22 +39,10 @@ func TestCronCRUDCmds_DoNotUseCronAPILoopback(t *testing.T) {
 	}
 }
 
-func TestCronRunCmd_WithMockServer(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			t.Errorf("expected POST, got %s", r.Method)
-		}
-		if r.URL.Path != "/api/cron/jobs/cron-42/run" {
-			t.Errorf("unexpected path: %s", r.URL.Path)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"status": "triggered"})
-	}))
-	defer cleanup()
-
+func TestCronRunCmd_NonRESTControlUnavailable(t *testing.T) {
 	err := cronRunCmd.RunE(cronRunCmd, []string{"cron-42"})
-	if err != nil {
-		t.Fatalf("cron run: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "non-REST") {
+		t.Fatalf("cron run error = %v, want non-REST unavailable", err)
 	}
 }
 

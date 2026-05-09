@@ -49,13 +49,7 @@ var agentsStartCmd = &cobra.Command{
 	Short: "Start an agent",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIPost("/api/agents/"+args[0]+"/start", nil)
-		if err != nil {
-			return err
-		}
-		fmt.Printf("Agent %s started.\n", args[0])
-		cmdutil.PrintJSON(data)
-		return nil
+		return cmdutil.NonRESTControlUnavailable("agent start")
 	},
 }
 
@@ -64,13 +58,7 @@ var agentsStopCmd = &cobra.Command{
 	Short: "Stop an agent",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIPost("/api/agents/"+args[0]+"/stop", nil)
-		if err != nil {
-			return err
-		}
-		fmt.Printf("Agent %s stopped.\n", args[0])
-		cmdutil.PrintJSON(data)
-		return nil
+		return cmdutil.NonRESTControlUnavailable("agent stop")
 	},
 }
 

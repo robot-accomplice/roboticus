@@ -277,6 +277,17 @@ func (e *countOnlyRawListingExecutor) RunLoop(_ context.Context, session *Sessio
 	return raw, 1, nil
 }
 
+type countOnlyExactToolResultExecutor struct{}
+
+func (e *countOnlyExactToolResultExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
+	bounded := agenttools.NewInspectionProof("file_glob", "glob_files", ".", 50).WithPattern("**/*.md")
+	session.AddToolResultWithMetadata("call-1", "glob_files", "matched at least 50 files; showing first 50 due to limit", bounded.Metadata(), false)
+	session.AddToolResult("call-2", "run_command", "97\n97", false)
+	content := "At least 50."
+	session.AddAssistantMessage(content, nil)
+	return content, 1, nil
+}
+
 // stubRetriever is a minimal MemoryRetriever for pipeline tests.
 type stubRetriever struct {
 	result string
@@ -1010,6 +1021,33 @@ func TestPipeline_Run_CountOnlyOutputProjectsInspectionCount(t *testing.T) {
 	}
 	if stored != "3" {
 		t.Fatalf("stored assistant message = %q, want projected count", stored)
+	}
+}
+
+func TestPipeline_Run_CountOnlyProjectionPrefersExactNumericToolEvidence(t *testing.T) {
+	store := testutil.TempStore(t)
+	pipe := New(PipelineDeps{
+		Store:    store,
+		Executor: &countOnlyExactToolResultExecutor{},
+		Guards:   DefaultGuardChain(),
+	})
+
+	cfg := PresetAPI()
+	cfg.DecompositionGate = false
+	cfg.DelegatedExecution = false
+	cfg.PostTurnIngest = false
+	cfg.NicknameRefinement = false
+	cfg.TaskOperatingState = "test"
+
+	outcome, err := pipe.Run(context.Background(), cfg, Input{
+		Content: "Count markdown files recursively in the workspace and return only the number.",
+		AgentID: "test-agent",
+	})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if outcome.Content != "97" {
+		t.Fatalf("outcome content = %q, want exact numeric tool result", outcome.Content)
 	}
 }
 

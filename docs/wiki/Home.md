@@ -38,6 +38,7 @@ cleanup.
 ## More Pages
 
 - [Agency And Autonomy](Agency-And-Autonomy.md)
+- [Basic Setup](Basic-Setup.md)
 - [Mail And Proton Bridge](Mail-And-Proton-Bridge.md)
 - [Voice, Multimodal, And Camera](Voice-Multimodal-And-Camera.md)
 - [Release And Maintenance](Release-And-Maintenance.md)

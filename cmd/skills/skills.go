@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/skillstate"
 	"strings"
@@ -41,12 +42,7 @@ var skillsReloadCmd = &cobra.Command{
 	Use:   "reload",
 	Short: "Reload skills from disk",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIPost("/api/skills/reload", nil)
-		if err != nil {
-			return err
-		}
-		cmdutil.PrintJSON(data)
-		return nil
+		return cmdutil.NonRESTControlUnavailable("skills reload")
 	},
 }
 
@@ -104,14 +100,7 @@ var skillsCatalogInstallCmd = &cobra.Command{
 	Short: "Install skills from the catalog",
 	Args:  cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIPost("/api/skills/catalog/install", map[string]any{
-			"names": args,
-		})
-		if err != nil {
-			return err
-		}
-		cmdutil.PrintJSON(data)
-		return nil
+		return cmdutil.NonRESTControlUnavailable("skills catalog install")
 	},
 }
 
@@ -120,14 +109,7 @@ var skillsCatalogActivateCmd = &cobra.Command{
 	Short: "Activate installed catalog skills",
 	Args:  cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIPost("/api/skills/catalog/activate", map[string]any{
-			"names": args,
-		})
-		if err != nil {
-			return err
-		}
-		cmdutil.PrintJSON(data)
-		return nil
+		return cmdutil.NonRESTControlUnavailable("skills catalog activate")
 	},
 }
 
@@ -228,13 +210,27 @@ var skillsImportCmd = &cobra.Command{
 		}
 
 		imported := 0
+		store, closeStore, err := openSkillsStore()
+		if err != nil {
+			return err
+		}
+		defer closeStore()
+		if store == nil {
+			return fmt.Errorf("skills database is not configured")
+		}
+		cfg, err := cmdutil.LoadConfig()
+		if err != nil {
+			return err
+		}
+		skillsDir := strings.TrimSpace(cfg.Skills.Directory)
+		if skillsDir == "" {
+			skillsDir = filepath.Join(core.ConfigDir(), "skills")
+		}
+		installer := db.NewInstaller(store, skillsDir)
 		for _, sf := range files {
-			_, postErr := cmdutil.APIPost("/api/skills", map[string]any{
-				"content":  string(sf.content),
-				"filename": sf.name,
-			})
-			if postErr != nil {
-				fmt.Fprintf(os.Stderr, "  failed to import %q: %v\n", sf.name, postErr)
+			name := strings.TrimSuffix(sf.name, filepath.Ext(sf.name))
+			if _, installErr := installer.Install(commandContext(cmd), name, string(sf.content)); installErr != nil {
+				fmt.Fprintf(os.Stderr, "  failed to import %q: %v\n", sf.name, installErr)
 				continue
 			}
 			fmt.Printf("  imported %q\n", sf.name)

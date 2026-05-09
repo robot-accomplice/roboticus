@@ -310,6 +310,14 @@ main() {
     echo ""
     echo "roboticus installed to ${INSTALL_DIR}/${BINARY_NAME}"
     "${INSTALL_DIR}/${BINARY_NAME}" version
+
+    echo ""
+    echo "Initializing user workspace layout..."
+    if "${INSTALL_DIR}/${BINARY_NAME}" init; then
+        echo "Workspace initialized."
+    else
+        echo "WARNING: workspace initialization failed. Run 'roboticus init' manually before starting the daemon." >&2
+    fi
 }
 
 main

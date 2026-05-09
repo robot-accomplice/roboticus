@@ -305,32 +305,12 @@ type errorMsg struct{ err error }
 
 func (m Model) createSession() tea.Cmd {
 	return func() tea.Msg {
-		data, err := tuiAPIPost(m.baseURL+"/api/sessions", map[string]any{"agent_id": "default"})
-		if err != nil {
-			return errorMsg{err}
-		}
-		id, _ := data["id"].(string)
-		if id == "" {
-			return errorMsg{fmt.Errorf("no session id returned")}
-		}
-		return sessionCreatedMsg{id}
+		return errorMsg{fmt.Errorf("TUI is unavailable until a non-REST session/control seam is implemented")}
 	}
 }
 
 func (m Model) sendMessage(content string) tea.Cmd {
 	return func() tea.Msg {
-		data, err := tuiAPIPost(m.baseURL+"/api/agent/message", map[string]any{
-			"content":    content,
-			"session_id": m.sessionID,
-			"agent_id":   "default",
-		})
-		if err != nil {
-			return errorMsg{err}
-		}
-		reply, _ := data["content"].(string)
-		if reply == "" {
-			reply = "(empty response)"
-		}
-		return agentReplyMsg{reply}
+		return errorMsg{fmt.Errorf("TUI message sending is unavailable until a non-REST pipeline seam is implemented")}
 	}
 }

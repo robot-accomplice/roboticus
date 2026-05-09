@@ -21,6 +21,24 @@ type fakeSender struct {
 	model     string   // captured: should stay consistent per call
 }
 
+func TestFormatExerciseProgressPrefixAlignsSelectors(t *testing.T) {
+	execution := formatExerciseProgressPrefix(1, 35, ExercisePrompt{Intent: IntentExecution, Complexity: ComplexityTrivial})
+	memory := formatExerciseProgressPrefix(5, 35, ExercisePrompt{Intent: IntentMemoryRecall, Complexity: ComplexityTrivial})
+
+	if strings.Contains(execution, "...") || strings.Contains(memory, "...") {
+		t.Fatalf("prefix should not render a floating ellipsis column:\n%q\n%q", execution, memory)
+	}
+	if strings.Index(execution, "EXECUTION:C0") != strings.Index(memory, "MEMORY_RECALL:C0") {
+		t.Fatalf("prompt selectors are not column-aligned:\n%q\n%q", execution, memory)
+	}
+
+	early := formatExerciseProgressPrefix(1, 135, ExercisePrompt{Intent: IntentExecution, Complexity: ComplexityTrivial})
+	late := formatExerciseProgressPrefix(135, 135, ExercisePrompt{Intent: IntentExecution, Complexity: ComplexityTrivial})
+	if strings.Index(early, "EXECUTION:C0") != strings.Index(late, "EXECUTION:C0") {
+		t.Fatalf("wide prompt counters are not column-aligned:\n%q\n%q", early, late)
+	}
+}
+
 func (f *fakeSender) promptSender(ctx context.Context, model, content string, timeout time.Duration) (PromptDispatch, error) {
 	f.prompts = append(f.prompts, content)
 	f.model = model
@@ -213,6 +231,131 @@ func TestExerciseModels_WarmupSkipBypassesLocalWarmup(t *testing.T) {
 	}
 	if !report.Models[0].Warmup.Skipped {
 		t.Fatalf("warmup should be marked skipped")
+	}
+}
+
+func TestExerciseModels_SkipsModelAfterFailedLocalWarmup(t *testing.T) {
+	var progress bytes.Buffer
+	promptCalls := 0
+	report, err := ExerciseModels(context.Background(), ExerciseRequest{
+		Models: []string{"ollama/broken"},
+		SendPrompt: func(context.Context, string, string, time.Duration) (PromptDispatch, error) {
+			promptCalls++
+			return PromptDispatch{ResponseText: "ok", LatencyMs: 1}, nil
+		},
+		SendWarmup: func(context.Context, string, time.Duration) WarmupResult {
+			return WarmupResult{LatencyMs: 1, Err: errString(`provider ollama returned 500: {"error":{"message":"model runner has unexpectedly stopped","type":"api_error"}}`)}
+		},
+		IsLocal:      func(string) bool { return true },
+		ModelTimeout: func(string) time.Duration { return time.Second },
+		Progress:     &progress,
+	})
+	if err != nil {
+		t.Fatalf("ExerciseModels: %v", err)
+	}
+	if promptCalls != 0 {
+		t.Fatalf("prompt calls = %d, want 0 after failed local warmup", promptCalls)
+	}
+	if len(report.Models) != 1 || !report.Models[0].Skipped || report.Models[0].SkipReason != "model unreachable" {
+		t.Fatalf("model was not marked unreachable/skipped: %#v", report.Models)
+	}
+	if !strings.Contains(progress.String(), "model unreachable") {
+		t.Fatalf("progress did not explain unreachable model:\n%s", progress.String())
+	}
+	if strings.Contains(progress.String(), `{"error"`) {
+		t.Fatalf("warmup output leaked raw provider JSON:\n%s", progress.String())
+	}
+}
+
+func TestExerciseModels_SkipsRemainingRowsAfterConsecutiveUnreachableFailures(t *testing.T) {
+	original := ExerciseMatrix
+	ExerciseMatrix = []ExercisePrompt{
+		{Prompt: "one", Intent: IntentExecution, Complexity: ComplexityTrivial},
+		{Prompt: "two", Intent: IntentExecution, Complexity: ComplexityTrivial},
+		{Prompt: "three", Intent: IntentExecution, Complexity: ComplexityTrivial},
+	}
+	defer func() { ExerciseMatrix = original }()
+
+	var progress bytes.Buffer
+	promptCalls := 0
+	report, err := ExerciseModels(context.Background(), ExerciseRequest{
+		Models:     []string{"ollama/broken"},
+		Iterations: 1,
+		SendPrompt: func(context.Context, string, string, time.Duration) (PromptDispatch, error) {
+			promptCalls++
+			return PromptDispatch{LatencyMs: 10}, errString("connection refused")
+		},
+		SendWarmup:   func(context.Context, string, time.Duration) WarmupResult { return WarmupResult{LatencyMs: 1} },
+		WarmupMode:   ExerciseWarmupSkip,
+		IsLocal:      func(string) bool { return true },
+		ModelTimeout: func(string) time.Duration { return time.Second },
+		Progress:     &progress,
+	})
+	if err != nil {
+		t.Fatalf("ExerciseModels: %v", err)
+	}
+	if promptCalls != 2 {
+		t.Fatalf("prompt calls = %d, want two consecutive unreachable failures only", promptCalls)
+	}
+	got := report.Models[0]
+	if !got.Skipped || got.SkipReason != "model unreachable" {
+		t.Fatalf("model skip = %v reason %q, want model unreachable", got.Skipped, got.SkipReason)
+	}
+	if got.Fail != 2 {
+		t.Fatalf("fail count = %d, want 2 recorded failures before skip", got.Fail)
+	}
+}
+
+func TestExerciseModels_SharedLocalProviderUnreachableStateSkipsLaterCalls(t *testing.T) {
+	var progress bytes.Buffer
+	unreachableLocalProviders := make(map[string]struct{})
+	promptCalls := 0
+	warmupCalls := 0
+	base := ExerciseRequest{
+		SendPrompt: func(context.Context, string, string, time.Duration) (PromptDispatch, error) {
+			promptCalls++
+			return PromptDispatch{ResponseText: "ok", LatencyMs: 1}, nil
+		},
+		SendWarmup: func(context.Context, string, time.Duration) WarmupResult {
+			warmupCalls++
+			return WarmupResult{LatencyMs: 1, Err: errString("connection refused")}
+		},
+		IsLocal:                   func(string) bool { return true },
+		ModelTimeout:              func(string) time.Duration { return time.Second },
+		Progress:                  &progress,
+		UnreachableLocalProviders: unreachableLocalProviders,
+	}
+
+	first := base
+	first.Models = []string{"ollama/broken-a"}
+	firstReport, err := ExerciseModels(context.Background(), first)
+	if err != nil {
+		t.Fatalf("first ExerciseModels: %v", err)
+	}
+	if len(firstReport.Models) != 1 || !firstReport.Models[0].Skipped {
+		t.Fatalf("first report did not mark model skipped: %#v", firstReport.Models)
+	}
+	if warmupCalls != 2 {
+		t.Fatalf("warmup calls after first model = %d, want 2", warmupCalls)
+	}
+
+	second := base
+	second.Models = []string{"ollama/broken-b"}
+	secondReport, err := ExerciseModels(context.Background(), second)
+	if err != nil {
+		t.Fatalf("second ExerciseModels: %v", err)
+	}
+	if promptCalls != 0 {
+		t.Fatalf("prompt calls = %d, want 0 when provider was already blocked", promptCalls)
+	}
+	if warmupCalls != 2 {
+		t.Fatalf("warmup calls after second model = %d, want still 2", warmupCalls)
+	}
+	if len(secondReport.Models) != 1 || !secondReport.Models[0].Skipped || secondReport.Models[0].SkipReason != "model unreachable" {
+		t.Fatalf("second report did not skip later provider model: %#v", secondReport.Models)
+	}
+	if !strings.Contains(progress.String(), "already reported model unreachable") {
+		t.Fatalf("progress did not explain provider-level skip:\n%s", progress.String())
 	}
 }
 

@@ -3189,6 +3189,28 @@
   var AUTH_CHECKED = false;
   var AUTH_REQUIRED = false;
   var API_KEY = null;
+  var INTERNAL_API_BLOCKED_MESSAGE = 'Roboticus dashboard API loopback is disabled. Use websocket topic/control seams instead.';
+  var nativeFetch = window.fetch ? window.fetch.bind(window) : null;
+
+  function isRoboticusInternalAPIURL(input) {
+    var raw = (typeof input === 'string') ? input : (input && input.url) || '';
+    if (!raw) return false;
+    try {
+      var u = new URL(raw, window.location.href);
+      return u.origin === window.location.origin && u.pathname.indexOf('/api/') === 0;
+    } catch (_) {
+      return raw.indexOf('/api/') === 0 || raw.indexOf(BASE + '/api/') === 0;
+    }
+  }
+
+  if (nativeFetch) {
+    window.fetch = function(input, init) {
+      if (isRoboticusInternalAPIURL(input)) {
+        return Promise.reject(new Error(INTERNAL_API_BLOCKED_MESSAGE));
+      }
+      return nativeFetch(input, init);
+    };
+  }
 
   function authHeaders(extra) {
     var h = extra || { 'Accept': 'application/json' };
@@ -3197,26 +3219,16 @@
   }
 
   function ensureAuth() {
-    if (AUTH_CHECKED) return Promise.resolve();
-    return fetch(BASE + '/api/health', { headers: { 'Accept': 'application/json' } })
-      .then(function() {
-        AUTH_CHECKED = true;
-        AUTH_REQUIRED = false;
-        return fetch(BASE + '/api/config', { headers: { 'Accept': 'application/json' } });
-      })
-      .then(function(r) {
-        if (r.status === 401) {
-          AUTH_REQUIRED = true;
-          API_KEY = prompt('Enter API key:');
-          if (API_KEY === '' || API_KEY === null) API_KEY = null;
-        }
-        AUTH_CHECKED = true;
-      })
-      .catch(function() { AUTH_CHECKED = true; });
+    AUTH_CHECKED = true;
+    AUTH_REQUIRED = false;
+    return Promise.resolve();
   }
 
   function api(path, opts) {
     opts = opts || {};
+    if (String(path || '').indexOf('/api/') === 0) {
+      return Promise.reject(new Error(INTERNAL_API_BLOCKED_MESSAGE));
+    }
     var url = BASE + path;
     var defaultHeaders = { 'Accept': 'application/json' };
     if (opts.body) defaultHeaders['Content-Type'] = 'application/json';
@@ -10206,27 +10218,21 @@
             var payload;
             if (isCmd) {
               if (!orchestratorOrderState.length) { toast('Add at least one model in order list'); return; }
-              payload = { model: orchestratorOrderState[0], fallbacks: orchestratorOrderState.slice(1) };
+              payload = { agent: agentKey, model: orchestratorOrderState[0], fallbacks: orchestratorOrderState.slice(1) };
             } else {
               var newModel = (custom && custom.value.trim()) || (sel && sel.value) || '';
               if (!newModel) { toast('Select or enter a model'); return; }
-              payload = { model: newModel };
+              payload = { agent: agentKey, model: newModel };
             }
-            api('/api/roster/' + encodeURIComponent(agentKey) + '/model', {
-              method: 'PUT',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(payload)
-            }).then(function(resp) {
-              if (isCmd && Array.isArray(resp.model_order)) {
-                toast('Model order updated (' + resp.model_order.length + ' total)');
-              } else {
-                toast('Model changed: ' + (resp.old_model || '?') + ' \u2192 ' + resp.new_model);
+            App._activeRosterModal = modal;
+            var sentRosterControl = App._wsSend({
+              type: 'control',
+              data: {
+                command: 'roster.model.patch',
+                patch: payload
               }
-              modal.style.display = 'none';
-              App.navigate('agents');
-            }).catch(function(err) {
-              toast(err.message || 'Failed to change model');
             });
+            if (!sentRosterControl) toast('WebSocket control channel is not connected.');
           }
         };
         modal.ondragstart = function(ev) {
@@ -10312,16 +10318,7 @@
         return;
       }
       if (catalogActivateBtn) {
-        var selectedForActivate = selectedRows.map(function(row) { return row.name; });
-        api('/api/skills/catalog/activate', {
-          method: 'POST',
-          body: { skills: selectedForActivate }
-        }).then(function() {
-          toast('Activated selected catalog skills');
-          App.refreshSkills();
-        }).catch(function(err) {
-          toast(err.message || 'Catalog activation failed');
-        });
+        toast('Skill activation is moving to the WebSocket control channel; use the CLI until this dashboard control is migrated.');
         return;
       }
       var activateOnInstall = !!catalogInstallActivateBtn;
@@ -10330,30 +10327,29 @@
         toast('All selected catalog skills are already installed');
         return;
       }
-      var payload = { skills: selectedForInstall, activate: activateOnInstall };
-      api('/api/skills/catalog/install', { method: 'POST', body: payload })
-        .then(function(resp) {
-          var installed = (resp && resp.installed) ? resp.installed.length : selectedForInstall.length;
-          toast('Installed ' + installed + ' skill(s)' + (activateOnInstall ? ' and reloaded' : ''));
-          if (!activateOnInstall) {
-            return api('/api/skills/reload', { method: 'POST' }).then(function() {
-              toast('Skills reloaded');
-            });
-          }
-        })
-        .then(function() {
-          App.refreshSkills();
-        })
-        .catch(function(err) {
-          toast(err.message || 'Catalog install failed');
-        });
+      toast('Skill catalog install is not exposed through dashboard REST. Use plugin install for web-research or the CLI for skill files.');
       return;
     }
     var pluginInstallBtn = e.target.closest('[data-plugin-install]');
     if (pluginInstallBtn) {
       var pluginName = pluginInstallBtn.getAttribute('data-plugin-install');
       if (!pluginName) { toast('Missing plugin name'); return; }
-      toast(pluginName + ' plugin coming in v1.0.4 — implementation in progress');
+      pluginInstallBtn.disabled = true;
+      pluginInstallBtn.textContent = 'Installing...';
+      App._pendingPluginInstallButton = pluginInstallBtn;
+      var sentPluginControl = App._wsSend({
+        type: 'control',
+        data: {
+          command: 'plugin.catalog.install',
+          patch: { name: pluginName }
+        }
+      });
+      if (!sentPluginControl) {
+        pluginInstallBtn.disabled = false;
+        pluginInstallBtn.textContent = 'Install';
+        App._pendingPluginInstallButton = null;
+        toast('WebSocket control channel is not connected.');
+      }
       return;
     }
     // Theme install button.
@@ -12743,6 +12739,36 @@
       var statusAgency = document.getElementById('agency-control-status');
       if (statusAgency) statusAgency.textContent = detail;
       toast(detail);
+    },
+    'roster.model.updated': function(data) {
+      if (data && Array.isArray(data.model_order)) {
+        toast('Model order updated (' + data.model_order.length + ' total)');
+      } else {
+        toast('Model changed: ' + ((data && data.old_model) || '?') + ' \u2192 ' + ((data && data.new_model) || '?'));
+      }
+      if (App._activeRosterModal) App._activeRosterModal.style.display = 'none';
+      App._activeRosterModal = null;
+      App.navigate('agents');
+    },
+    'roster.model.error': function(data) {
+      toast((data && data.detail) || 'Failed to change model');
+    },
+    'plugin.install.updated': function(data) {
+      toast('Installed plugin: ' + ((data && data.name) || 'plugin'));
+      if (App._pendingPluginInstallButton) {
+        App._pendingPluginInstallButton.disabled = false;
+        App._pendingPluginInstallButton.textContent = 'Installed';
+      }
+      App._pendingPluginInstallButton = null;
+      App.refreshSkills();
+    },
+    'plugin.install.error': function(data) {
+      if (App._pendingPluginInstallButton) {
+        App._pendingPluginInstallButton.disabled = false;
+        App._pendingPluginInstallButton.textContent = 'Install';
+      }
+      App._pendingPluginInstallButton = null;
+      toast((data && data.detail) || 'Plugin install failed');
     }
   };
   // Stats snapshot applicator (used by WS push).
@@ -12817,29 +12843,8 @@
       if (App.ws && (App.ws.readyState === WebSocket.CONNECTING || App.ws.readyState === WebSocket.OPEN)) return;
       var proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       var wsUrl = proto + '//' + window.location.host + '/ws';
-      if (!API_KEY) {
-        // No auth configured — connect directly
-        App.ws = new WebSocket(wsUrl);
-        App._bindWsEvents(App.ws);
-        return;
-      }
-      // Fetch a short-lived ticket, then connect with it
-      fetch(BASE + '/api/ws-ticket', {
-        method: 'POST',
-        headers: authHeaders({ 'Accept': 'application/json' })
-      }).then(function(r) {
-        if (!r.ok) throw new Error('ticket fetch failed: ' + r.status);
-        return r.json();
-      }).then(function(data) {
-        App.ws = new WebSocket(wsUrl + '?ticket=' + encodeURIComponent(data.ticket));
-        App._bindWsEvents(App.ws);
-      }).catch(function() {
-        var d = document.getElementById('ws-dot'); if (d) d.classList.add('off');
-        var l = document.getElementById('ws-label'); if (l) l.textContent = 'Reconnecting...';
-        clearTimeout(App._wsReconnectTimer);
-        App._wsReconnectTimer = setTimeout(function() { App._connectWs(); }, App._wsReconnectDelay);
-        App._wsReconnectDelay = Math.min(App._wsReconnectDelay * 2, 30000);
-      });
+      App.ws = new WebSocket(wsUrl);
+      App._bindWsEvents(App.ws);
     } catch (err) { var d = document.getElementById('ws-dot'); if (d) d.classList.add('off'); var l = document.getElementById('ws-label'); if (l) l.textContent = 'No WebSocket'; }
   };
   App._connectWs();
