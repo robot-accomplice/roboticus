@@ -116,7 +116,7 @@ spec = importlib.util.spec_from_file_location("behavior_soak", script)
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 root = pathlib.Path(tempfile.mkdtemp())
-patched = mod.enforce_release_soak_model_route("[models]\nprimary = \"openrouter/openai/gpt-4o-mini\"\nfallback = [\"deepseek/deepseek-chat\"]\n", root)
+patched = mod.enforce_release_soak_model_route("[models]\nprimary = \"openrouter/openai/gpt-4o-mini\"\nfallbacks = [\"deepseek/deepseek-chat\"]\n\n[models.routing]\nmode = \"auto\"\nmax_fallback_attempts = 6\n", root)
 try:
     mod.SOAK_LOCAL_MODEL = ""
     mod.ALLOW_NONLOCAL_MODEL = False
@@ -124,7 +124,8 @@ try:
     blocked = False
 except RuntimeError:
     blocked = True
-print(json.dumps({"patched": patched, "blocked": blocked}, sort_keys=True))
+row = mod.route_isolation_failure_row(["deepseek/deepseek-v4-pro", "ollama/phi4-mini:latest"])
+print(json.dumps({"patched": patched, "blocked": blocked, "row": row}, sort_keys=True))
 `
 	cmd := exec.Command("python3", "-c", py, scriptPath)
 	out, err := cmd.CombinedOutput()
@@ -134,6 +135,16 @@ print(json.dumps({"patched": patched, "blocked": blocked}, sort_keys=True))
 	var got struct {
 		Patched string `json:"patched"`
 		Blocked bool   `json:"blocked"`
+		Row     struct {
+			Passed         bool `json:"passed"`
+			Classification struct {
+				Severity string `json:"severity"`
+				Family   string `json:"family"`
+			} `json:"classification"`
+			Telemetry struct {
+				FailureCategories []string `json:"failure_categories"`
+			} `json:"telemetry"`
+		} `json:"row"`
 	}
 	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
 	last := lines[len(lines)-1]
@@ -144,8 +155,16 @@ print(json.dumps({"patched": patched, "blocked": blocked}, sort_keys=True))
 		t.Fatalf("non-local inherited route was not blocked: %s", out)
 	}
 	if !strings.Contains(got.Patched, `primary = "ollama/phi4-mini:latest"`) ||
-		!strings.Contains(got.Patched, `fallback = []`) {
+		!strings.Contains(got.Patched, `fallbacks = []`) ||
+		!strings.Contains(got.Patched, `mode = "primary"`) ||
+		!strings.Contains(got.Patched, `max_fallback_attempts = 1`) {
 		t.Fatalf("SOAK_LOCAL_MODEL did not patch isolated model route:\n%s", got.Patched)
+	}
+	if got.Row.Passed || got.Row.Classification.Severity != "release_gate" || got.Row.Classification.Family != "route_isolation" {
+		t.Fatalf("route isolation failure row is not release-gate shaped: %#v", got.Row)
+	}
+	if len(got.Row.Telemetry.FailureCategories) != 1 || got.Row.Telemetry.FailureCategories[0] != "model_route_isolation" {
+		t.Fatalf("route isolation row categories = %#v", got.Row.Telemetry.FailureCategories)
 	}
 }
 

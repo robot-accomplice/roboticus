@@ -402,6 +402,9 @@ def config_evidence(config_path: Optional[Path]) -> Dict[str, object]:
         "providers_file": None,
         "providers_file_sha256": None,
         "model": None,
+        "models_primary": None,
+        "models_fallbacks": [],
+        "models_routing_mode": None,
     }
     if config_path is None or not config_path.exists():
         return evidence
@@ -413,6 +416,9 @@ def config_evidence(config_path: Optional[Path]) -> Dict[str, object]:
     model = first_toml_string(text, "model")
     evidence["providers_file"] = providers_file
     evidence["model"] = model
+    evidence["models_primary"] = toml_section_string(text, "models", "primary")
+    evidence["models_fallbacks"] = extract_toml_array(text, "models", "fallbacks")
+    evidence["models_routing_mode"] = toml_section_string(text, "models.routing", "mode")
     if providers_file:
         provider_path = Path(providers_file).expanduser()
         if not provider_path.is_absolute():
@@ -727,7 +733,9 @@ def enforce_release_soak_model_route(text: str, isolated_root: Path) -> str:
                 "SOAK_ALLOW_NONLOCAL_MODEL=1 only for non-release diagnostics."
             )
         text = upsert_toml_setting(text, "models", "primary", SOAK_LOCAL_MODEL)
-        text = upsert_toml_setting(text, "models", "fallback", [])
+        text = upsert_toml_setting(text, "models", "fallbacks", [])
+        text = upsert_toml_setting(text, "models.routing", "mode", "primary")
+        text = upsert_toml_setting(text, "models.routing", "max_fallback_attempts", 1)
         log_line(f"[behavior-soak] local_model={SOAK_LOCAL_MODEL} (isolated config patched)")
         return text
 
@@ -3156,6 +3164,59 @@ def derive_primary_diagnosis(checks: List[Dict[str, object]]) -> str:
     return "pass"
 
 
+def route_isolation_failure_row(observed_models: List[str]) -> Dict[str, object]:
+    expected = SOAK_LOCAL_MODEL
+    unexpected = [m for m in observed_models if m and m != expected]
+    detail = (
+        "pinned local behavior soak observed non-pinned model route(s): "
+        + ", ".join(unexpected)
+    )
+    return {
+        "name": "soak_model_route_isolation",
+        "prompt": "internal soak route-isolation audit",
+        "classification": {
+            "scenario_id": "soak_model_route_isolation",
+            "family": "route_isolation",
+            "secondary_families": ["telemetry_integrity", "model_attribution"],
+            "topology": "run_level",
+            "surface": "soak_harness",
+            "severity": "release_gate",
+            "model_sensitivity": "high",
+            "proof_class": "route_attribution",
+            "rca_focus": "model_route_isolation",
+            "delivery": "internal",
+        },
+        "latency_s": None,
+        "max_latency_s": None,
+        "model": expected,
+        "final_model": expected,
+        "final_provider": expected.split("/", 1)[0] if "/" in expected else "",
+        "delivery": "internal",
+        "session_id": None,
+        "turn_id": None,
+        "react_turns": None,
+        "tool_calls": [],
+        "setup_transcript": [],
+        "passed": False,
+        "checks": [
+            {
+                "ok": False,
+                "detail": detail,
+                "check": "check_soak_model_route_isolation",
+            }
+        ],
+        "telemetry": {
+            "primary_diagnosis": detail,
+            "failure_categories": ["model_route_isolation"],
+            "proof_status": "failed",
+            "setup_turns": 0,
+            "tool_calls": {},
+        },
+        "content_preview": detail,
+        "content": detail,
+    }
+
+
 def classify_proof_result(
     proof_class: str,
     proof_checks: List[str],
@@ -4761,6 +4822,24 @@ def run() -> int:
             if isinstance(row.get("model"), str) and str(row.get("model"))
         }
     )
+    if SOAK_LOCAL_MODEL:
+        unexpected_models = [m for m in models_seen if m != SOAK_LOCAL_MODEL]
+        if unexpected_models:
+            results.append(route_isolation_failure_row(models_seen))
+            log_line(
+                "[behavior-soak] FAIL soak_model_route_isolation "
+                f"expected={SOAK_LOCAL_MODEL} observed={','.join(models_seen)}",
+                file=sys.stderr,
+            )
+            models_seen = sorted(
+                {
+                    str(row.get("model"))
+                    for row in results
+                    if isinstance(row.get("model"), str) and str(row.get("model"))
+                }
+            )
+            total = len(results)
+            failed = [r for r in results if not r["passed"]]
     scorecards = build_scorecards(results)
     scorecards.setdefault("run_summary", {})["log_monitor"] = log_monitor
     report = {
