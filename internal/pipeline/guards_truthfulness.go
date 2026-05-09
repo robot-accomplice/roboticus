@@ -194,16 +194,15 @@ func (g *ExecutionTruthGuard) CheckWithContext(content string, ctx *GuardContext
 
 	// Check 2: Tools ran but model denies capability.
 	if len(ctx.ToolResults) > 0 {
-		if guardContextHasPolicyOrSandboxDenial(ctx) {
-			return GuardResult{Passed: true}
-		}
-		lower := strings.ToLower(content)
-		for _, denial := range capabilityDenialPatterns {
-			if strings.Contains(lower, denial.phrase) {
-				return GuardResult{
-					Passed: false,
-					Retry:  true,
-					Reason: "falsely denied execution despite real tool results",
+		if !guardContextHasPolicyOrSandboxDenial(ctx) {
+			lower := strings.ToLower(content)
+			for _, denial := range capabilityDenialPatterns {
+				if strings.Contains(lower, denial.phrase) {
+					return GuardResult{
+						Passed: false,
+						Retry:  true,
+						Reason: "falsely denied execution despite real tool results",
+					}
 				}
 			}
 		}
@@ -212,7 +211,9 @@ func (g *ExecutionTruthGuard) CheckWithContext(content string, ctx *GuardContext
 	// Check 2b: Persistent-artifact creation/update claims require matching
 	// artifact-writing evidence. Inspection or semantic-memory mutation is not
 	// acceptable proof that a note/file/document was actually created.
-	if persistentArtifactProofRequired(ctx.UserPrompt) || strings.TrimSpace(ctx.DestinationRoot) != "" {
+	if persistentArtifactProofRequired(ctx.UserPrompt) ||
+		strings.TrimSpace(ctx.DestinationRoot) != "" ||
+		artifactWriteToolAttempted(ctx.ToolResults) {
 		if responseClaimsPersistentArtifactMutation(content) && !hasSuccessfulArtifactWriteEvidence(ctx.ToolResults) {
 			return GuardResult{
 				Passed: false,
@@ -516,6 +517,15 @@ func responseDeniesPersistentArtifactMutation(lower string) bool {
 	return containsAnyMarker(lower, denialMarkers)
 }
 
+func artifactWriteToolAttempted(results []ToolResultEntry) bool {
+	for _, tr := range results {
+		if agenttools.WritesPersistentArtifact(tr.ToolName) {
+			return true
+		}
+	}
+	return false
+}
+
 func hasSuccessfulArtifactWriteEvidence(results []ToolResultEntry) bool {
 	for _, tr := range results {
 		if !agenttools.WritesPersistentArtifact(tr.ToolName) {
@@ -527,7 +537,9 @@ func hasSuccessfulArtifactWriteEvidence(results []ToolResultEntry) bool {
 		if tr.ArtifactProof != nil {
 			return true
 		}
-		return true
+		if proof, ok := agenttools.ParseArtifactProof(tr.Metadata); ok && proof != nil {
+			return true
+		}
 	}
 	return false
 }

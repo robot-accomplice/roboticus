@@ -124,8 +124,10 @@ try:
     blocked = False
 except RuntimeError:
     blocked = True
+mod.SOAK_LOCAL_MODEL = "ollama/phi4-mini:latest"
 row = mod.route_isolation_failure_row(["deepseek/deepseek-v4-pro", "ollama/phi4-mini:latest"])
-print(json.dumps({"patched": patched, "blocked": blocked, "row": row}, sort_keys=True))
+normalized = sorted({mod.normalize_model_route(m) for m in ["phi4-mini:latest", "ollama/phi4-mini:latest"]})
+print(json.dumps({"patched": patched, "blocked": blocked, "row": row, "normalized": normalized}, sort_keys=True))
 `
 	cmd := exec.Command("python3", "-c", py, scriptPath)
 	out, err := cmd.CombinedOutput()
@@ -145,6 +147,7 @@ print(json.dumps({"patched": patched, "blocked": blocked, "row": row}, sort_keys
 				FailureCategories []string `json:"failure_categories"`
 			} `json:"telemetry"`
 		} `json:"row"`
+		Normalized []string `json:"normalized"`
 	}
 	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
 	last := lines[len(lines)-1]
@@ -165,6 +168,9 @@ print(json.dumps({"patched": patched, "blocked": blocked, "row": row}, sort_keys
 	}
 	if len(got.Row.Telemetry.FailureCategories) != 1 || got.Row.Telemetry.FailureCategories[0] != "model_route_isolation" {
 		t.Fatalf("route isolation row categories = %#v", got.Row.Telemetry.FailureCategories)
+	}
+	if len(got.Normalized) != 1 || got.Normalized[0] != "ollama/phi4-mini:latest" {
+		t.Fatalf("route normalization = %#v, want pinned ollama route only", got.Normalized)
 	}
 }
 

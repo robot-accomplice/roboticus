@@ -3,6 +3,7 @@ package routes
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
@@ -66,6 +67,10 @@ func AgentMessage(p pipeline.Runner, agentName string, bus ...EventPublisher) ht
 
 		outcome, err := pipeline.RunPipeline(runCtx, p, pipeline.PresetAPI(), input)
 		if err != nil {
+			if resp, ok := terminalFailureAgentResponse(err); ok {
+				writeJSON(w, http.StatusOK, resp)
+				return
+			}
 			writeError(w, core.HTTPStatusForError(err), err.Error())
 			return
 		}
@@ -109,4 +114,21 @@ func AgentMessage(p pipeline.Runner, agentName string, bus ...EventPublisher) ht
 		}
 		writeJSON(w, http.StatusOK, resp)
 	}
+}
+
+func terminalFailureAgentResponse(err error) (agentMessageResponse, bool) {
+	var terminal *pipeline.TerminalFailure
+	if !errors.As(err, &terminal) {
+		return agentMessageResponse{}, false
+	}
+	content := pipeline.UserVisibleFailureMessage(err)
+	if content == "" {
+		return agentMessageResponse{}, false
+	}
+	return agentMessageResponse{
+		SessionID: terminal.Summary.SessionID,
+		TurnID:    terminal.Summary.TurnID,
+		Content:   content,
+		Model:     terminal.Summary.FinalModel,
+	}, true
 }

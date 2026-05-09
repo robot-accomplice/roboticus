@@ -409,6 +409,29 @@ func TestExecutionTruthGuard_AllowsNegatedArtifactWriteClaimWithConcreteBlocker(
 	}
 }
 
+func TestExecutionTruthGuard_RejectsArtifactSuccessClaimAfterSandboxDenial(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt: "Please retry using the explicit path tmp/acme-interview-prep-soak.md.",
+		Intents:    []string{"task"},
+		ToolResults: []ToolResultEntry{
+			{
+				ToolName: "write_file",
+				Output:   "error: absolute paths must be in allowed_paths list",
+			},
+		},
+	}
+
+	content := "The desired destination path /tmp/acme-interview-prep-soak.md was successfully written to."
+	result := g.CheckWithContext(content, ctx)
+	if result.Passed {
+		t.Fatal("expected artifact success claim after sandbox denial to be rejected")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry for false artifact success after sandbox denial, got %#v", result)
+	}
+}
+
 func TestExecutionTruthGuard_RejectsArtifactClaimWrittenOutsideRequestedDestination(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	proof := agenttools.NewArtifactProof("obsidian_note", "Jonathan Machen - Public Dossier.md", "# Dossier", false).

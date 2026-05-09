@@ -287,6 +287,47 @@ func TestAgentMessage_Returns404ForMissingSession(t *testing.T) {
 	}
 }
 
+func TestAgentMessage_TerminalPipelineFailureReturnsSanitizedResponse(t *testing.T) {
+	termErr := pipeline.NewTerminalFailure(
+		core.NewError(core.ErrGuardExhausted, "after bounded retries, last reason: raw internal guard detail"),
+		pipeline.TurnDiagnosticSummary{
+			SessionID:  "s-terminal",
+			TurnID:     "t-terminal",
+			FinalModel: "ollama/phi4-mini:latest",
+		},
+		nil,
+	)
+	handler := AgentMessage(&errorRunner{err: termErr}, "Duncan")
+
+	body, err := json.Marshal(map[string]any{"content": "test"})
+	if err != nil {
+		t.Fatalf("marshal body: %v", err)
+	}
+
+	req := httptest.NewRequest("POST", "/api/agent/message", bytes.NewReader(body))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var resp agentMessageResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if resp.SessionID != "s-terminal" || resp.TurnID != "t-terminal" {
+		t.Fatalf("terminal ids = %q/%q", resp.SessionID, resp.TurnID)
+	}
+	if !strings.HasPrefix(resp.Content, "Error:") {
+		t.Fatalf("content = %q, want framework-originated error", resp.Content)
+	}
+	for _, leaked := range []string{"guard retries exhausted", "bounded retries", "raw internal guard detail"} {
+		if strings.Contains(resp.Content, leaked) {
+			t.Fatalf("content leaked %q: %q", leaked, resp.Content)
+		}
+	}
+}
+
 func TestAgentMessage_UsesDetachedExecutionTimeoutBudget(t *testing.T) {
 	runner := &captureRunner{}
 	handler := AgentMessage(runner, "Duncan")

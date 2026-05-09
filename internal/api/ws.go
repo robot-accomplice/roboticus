@@ -360,7 +360,7 @@ func handleAgentMessageControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 		Platform:  "websocket",
 	})
 	if err != nil {
-		return controlError("agent.message.error", "pipeline_failed", err.Error(), nil)
+		return controlError("agent.message.error", "pipeline_failed", pipeline.UserVisibleFailureMessage(err), nil)
 	}
 	if deps.Bus != nil {
 		deps.Bus.NotifyTopicChanged(TopicSessions)

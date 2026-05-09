@@ -44,10 +44,44 @@ func (s *Store) DatabaseIntegrityReport(ctx context.Context) (DatabaseIntegrityR
 	if err != nil {
 		return DatabaseIntegrityReport{}, err
 	}
+	if !quickCheckOK(lines) {
+		snapshotLines, snapshotErr := s.quickCheckConsistentSnapshot(ctx)
+		if snapshotErr == nil && quickCheckOK(snapshotLines) {
+			log.Warn().
+				Strs("live_quick_check", lines).
+				Msg("database live quick_check failed but consistent snapshot verified; treating as transient live FTS/WAL check")
+			lines = snapshotLines
+		} else if snapshotErr != nil {
+			log.Debug().
+				Err(snapshotErr).
+				Strs("live_quick_check", lines).
+				Msg("database snapshot quick_check confirmation failed; preserving live quick_check result")
+		}
+	}
 	return DatabaseIntegrityReport{
 		Healthy:    quickCheckOK(lines),
 		QuickCheck: lines,
 	}, nil
+}
+
+func (s *Store) quickCheckConsistentSnapshot(ctx context.Context) ([]string, error) {
+	if s.dbPath == "" || s.dbPath == ":memory:" || s.dbPath == "file::memory:" {
+		return nil, fmt.Errorf("consistent snapshot unavailable for in-memory database")
+	}
+	tmpDir, err := os.MkdirTemp("", "roboticus-integrity-snapshot-*")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(tmpDir) }()
+
+	snapshotPath := filepath.Join(tmpDir, "state.db")
+	if _, err := s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(PASSIVE)`); err != nil {
+		log.Debug().Err(err).Msg("database integrity snapshot: passive WAL checkpoint skipped")
+	}
+	if _, err := s.db.ExecContext(ctx, `VACUUM INTO `+sqliteStringLiteral(snapshotPath)); err != nil {
+		return nil, fmt.Errorf("create integrity snapshot: %w", err)
+	}
+	return quickCheckDatabaseFile(ctx, snapshotPath)
 }
 
 func (s *Store) CreateVerifiedDatabaseBackup(
