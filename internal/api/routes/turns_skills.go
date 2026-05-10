@@ -10,6 +10,7 @@ import (
 
 	"roboticus/internal/db"
 	"roboticus/internal/sessionstate"
+	"roboticus/internal/skillstate"
 )
 
 // --- Turns ---
@@ -110,30 +111,10 @@ func PostTurnFeedback(store *db.Store) http.HandlerFunc {
 // ListSkills returns loaded skills from the database.
 func ListSkills(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		rows, err := db.NewRouteQueries(store).ListSkillsFull(r.Context())
+		skills, err := skillstate.ListStrict(r.Context(), store)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to query skills")
 			return
-		}
-		defer func() { _ = rows.Close() }()
-
-		skills := make([]map[string]any, 0)
-		for rows.Next() {
-			var id, name, kind, riskLevel, createdAt, version string
-			var description *string
-			var enabled bool
-			if err := rows.Scan(&id, &name, &kind, &description, &enabled, &version, &riskLevel, &createdAt); err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to read skill row")
-				return
-			}
-			s := map[string]any{
-				"id": id, "name": name, "kind": kind, "enabled": enabled,
-				"version": version, "risk_level": riskLevel, "created_at": createdAt,
-			}
-			if description != nil {
-				s["description"] = *description
-			}
-			skills = append(skills, s)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"skills": skills})
 	}

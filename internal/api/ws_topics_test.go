@@ -5,8 +5,35 @@ import (
 	"testing"
 
 	"roboticus/internal/core"
+	"roboticus/internal/skillstate"
 	"roboticus/testutil"
 )
+
+func TestBuildTopicSnapshots_SkillsUsesSharedProducer(t *testing.T) {
+	store := testutil.TempStore(t)
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO skills (id, name, kind, source_path, content_hash, enabled, version, risk_level)
+		 VALUES ('sk1', 'web-research', 'structured', '/tmp/web-research.md', 'abc', 1, '1.0.0', 'Safe')`); err != nil {
+		t.Fatalf("seed skill: %v", err)
+	}
+
+	snapshots := BuildTopicSnapshots(&AppState{Store: store})
+	snapshot, ok := snapshots[TopicSkills]
+	if !ok {
+		t.Fatal("skills topic snapshot missing")
+	}
+	payload, ok := snapshot().(map[string]any)
+	if !ok {
+		t.Fatalf("skills snapshot type = %T", snapshot())
+	}
+	skills, ok := payload["skills"].([]skillstate.Skill)
+	if !ok {
+		t.Fatalf("skills type = %T", payload["skills"])
+	}
+	if len(skills) != 1 || skills[0].Name != "web-research" {
+		t.Fatalf("skills = %#v, want web-research", skills)
+	}
+}
 
 func TestBuildTopicSnapshots_WorkspaceUsesSharedRosterProducer(t *testing.T) {
 	store := testutil.TempStore(t)

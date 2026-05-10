@@ -23,12 +23,20 @@ type Skill struct {
 }
 
 func List(ctx context.Context, store *db.Store) ([]Skill, error) {
+	return list(ctx, store, true)
+}
+
+func ListStrict(ctx context.Context, store *db.Store) ([]Skill, error) {
+	return list(ctx, store, false)
+}
+
+func list(ctx context.Context, store *db.Store, tolerateMissingSchema bool) ([]Skill, error) {
 	if store == nil {
 		return nil, nil
 	}
 	rows, err := db.NewRouteQueries(store).ListSkillsFull(ctx)
 	if err != nil {
-		if isMissingSchemaError(err) {
+		if tolerateMissingSchema && isMissingSchemaError(err) {
 			return nil, nil
 		}
 		return nil, err
