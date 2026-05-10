@@ -237,6 +237,26 @@ func isSchedulerInventoryRequest(lower string) bool {
 	})
 }
 
+func isSchedulerInventoryContinuationRequest(lower string, sess *Session) bool {
+	if sess == nil {
+		return false
+	}
+	if !shortcutContainsAny(" "+lower+" ", []string{
+		" redundant", " redundancy", " different things", " different thing",
+		" likely redundant", " overlap", " duplicate",
+	}) {
+		return false
+	}
+	for i := len(sess.Messages()) - 1; i >= 0; i-- {
+		msg := sess.Messages()[i]
+		text := strings.ToLower(msg.Content)
+		if isSchedulerInventoryRequest(text) || strings.Contains(text, "cron jobs:") || strings.Contains(text, "cron job") {
+			return true
+		}
+	}
+	return false
+}
+
 func shortcutContainsAny(text string, needles []string) bool {
 	for _, needle := range needles {
 		if strings.Contains(text, needle) {

@@ -768,7 +768,8 @@ func (p *Pipeline) stageShortcut(ctx context.Context, pc *pipelineContext) (*Out
 
 func (p *Pipeline) stageSchedulerDirectMutation(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
 	pc.tr.BeginSpan("scheduler_direct_mutation")
-	if isSchedulerInventoryRequest(strings.ToLower(strings.Join(strings.Fields(pc.content), " "))) {
+	lowerContent := strings.ToLower(strings.Join(strings.Fields(pc.content), " "))
+	if isSchedulerInventoryRequest(lowerContent) || isSchedulerInventoryContinuationRequest(lowerContent, pc.session) {
 		return p.runDirectSchedulerInventory(ctx, pc)
 	}
 	intent, ok := parseDirectCronCreateIntent(pc.content)

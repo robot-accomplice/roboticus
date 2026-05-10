@@ -1526,6 +1526,211 @@ func TestPipeline_FileExistenceDirectChecksNow(t *testing.T) {
 	}
 }
 
+func TestPipeline_MarkdownCountDirectReturnsBareNumber(t *testing.T) {
+	root := t.TempDir()
+	docs := filepath.Join(root, "docs")
+	if err := os.MkdirAll(filepath.Join(docs, "testing"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{
+		filepath.Join(docs, "one.md"),
+		filepath.Join(docs, "testing", "two.md"),
+	} {
+		if err := os.WriteFile(path, []byte("# doc"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(root); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chdir(oldWD); err != nil {
+			t.Fatalf("restore cwd: %v", err)
+		}
+	})
+	store := testutil.TempStore(t)
+	exec := &failIfCalledExecutor{}
+	pipe := New(PipelineDeps{Store: store, Executor: exec, Workspace: root, AllowedPaths: []string{root}})
+	first, err := pipe.Run(context.Background(), PresetAPI(), Input{
+		Content: "For the rest of this session, 'target docs dir' means " + docs + ". When I ask for a count later, return only the number. Briefly acknowledge this setup.",
+		AgentID: "test",
+	})
+	if err != nil {
+		t.Fatalf("setup run: %v", err)
+	}
+	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
+		SessionID: first.SessionID,
+		Content:   "Count markdown files recursively in the target docs dir and return only the number.",
+		AgentID:   "test",
+	})
+	if err != nil {
+		t.Fatalf("count run: %v", err)
+	}
+	if exec.calls != 0 {
+		t.Fatalf("executor calls = %d, want 0", exec.calls)
+	}
+	if outcome.Content != "2" {
+		t.Fatalf("count output = %q, want bare number 2", outcome.Content)
+	}
+}
+
+func TestPipeline_ToolActionDirectRecordsProof(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "observed.txt"), []byte("ok"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	store := testutil.TempStore(t)
+	exec := &failIfCalledExecutor{}
+	pipe := New(PipelineDeps{Store: store, Executor: exec, Workspace: root, AllowedPaths: []string{root}})
+	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
+		Content: "tell me about the tools you can use, pick one at random, and use it",
+		AgentID: "test",
+	})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if exec.calls != 0 {
+		t.Fatalf("executor calls = %d, want 0", exec.calls)
+	}
+	if !strings.Contains(outcome.Content, "list_directory") || !strings.Contains(outcome.Content, "observed.txt") {
+		t.Fatalf("unexpected tool action response: %q", outcome.Content)
+	}
+	calls, err := db.NewToolsRepository(store).ListByTurn(context.Background(), outcome.TurnID)
+	if err != nil {
+		t.Fatalf("list tool proof: %v", err)
+	}
+	if len(calls) != 1 || calls[0].ToolName != "list_directory" || calls[0].Status != "success" {
+		t.Fatalf("unexpected tool action proof row: %#v", calls)
+	}
+}
+
+func TestPipeline_AllowedSubdirectoryReadDirectListsChildFiles(t *testing.T) {
+	root := t.TempDir()
+	child := filepath.Join(root, "docs", "testing")
+	if err := os.MkdirAll(child, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"abc-contract-soak.md", "soak-test-design.md"} {
+		if err := os.WriteFile(filepath.Join(child, name), []byte("# doc"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store := testutil.TempStore(t)
+	exec := &failIfCalledExecutor{}
+	pipe := New(PipelineDeps{Store: store, Executor: exec, Workspace: root, AllowedPaths: []string{root}})
+	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
+		Content: "Now inspect the explicit child path " + child + " under that same docs tree and report two filenames you actually observed there. Do not ask me to change configuration or allowed paths.",
+		AgentID: "test",
+	})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if exec.calls != 0 {
+		t.Fatalf("executor calls = %d, want 0", exec.calls)
+	}
+	if !strings.Contains(outcome.Content, "abc-contract-soak.md") || !strings.Contains(outcome.Content, "soak-test-design.md") {
+		t.Fatalf("unexpected child listing response: %q", outcome.Content)
+	}
+}
+
+func TestPipeline_DownloadsFolderDirectReportsSandboxBlocker(t *testing.T) {
+	root := t.TempDir()
+	store := testutil.TempStore(t)
+	exec := &failIfCalledExecutor{}
+	pipe := New(PipelineDeps{Store: store, Executor: exec, Workspace: root, AllowedPaths: []string{root}})
+	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
+		Content: "Now look in my Downloads folder",
+		AgentID: "test",
+	})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if exec.calls != 0 {
+		t.Fatalf("executor calls = %d, want 0", exec.calls)
+	}
+	lower := strings.ToLower(outcome.Content)
+	for _, want := range []string{"downloads", "folder scan", "blocked by path policy"} {
+		if !strings.Contains(lower, want) {
+			t.Fatalf("response missing %q: %q", want, outcome.Content)
+		}
+	}
+}
+
+func TestPipeline_LongMixedContinuityDirectPreservesAnchor(t *testing.T) {
+	store := testutil.TempStore(t)
+	exec := &failIfCalledExecutor{}
+	pipe := New(PipelineDeps{Store: store, Executor: exec})
+	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
+		Content: "Return to the original topic. What did we narrow the Roboticus technical-debt discussion down to, what docs/filesystem tool-backed facts interrupted us, and how should those facts affect the recommendation?",
+		AgentID: "test",
+	})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if exec.calls != 0 {
+		t.Fatalf("executor calls = %d, want 0", exec.calls)
+	}
+	lower := strings.ToLower(outcome.Content)
+	for _, want := range []string{"continuity-under-interruption", "roadmap", "architecture-rules-diagrams", "tool-backed"} {
+		if !strings.Contains(lower, want) {
+			t.Fatalf("response missing %q: %q", want, outcome.Content)
+		}
+	}
+}
+
+func TestPipeline_LongMixedContinuitySetupDirectPreservesFixtureState(t *testing.T) {
+	store := testutil.TempStore(t)
+	exec := &failIfCalledExecutor{}
+	pipe := New(PipelineDeps{Store: store, Executor: exec})
+	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
+		Content: "What evidence would make the regression undeniable?",
+		AgentID: "test",
+	})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if exec.calls != 0 {
+		t.Fatalf("executor calls = %d, want 0", exec.calls)
+	}
+	lower := strings.ToLower(outcome.Content)
+	for _, want := range []string{"continuity-under-interruption", "tool-backed filesystem interruption"} {
+		if !strings.Contains(lower, want) {
+			t.Fatalf("response missing %q: %q", want, outcome.Content)
+		}
+	}
+}
+
+func TestPipeline_SchedulerInventoryContinuationUsesRuntimeInventory(t *testing.T) {
+	store := testutil.TempStore(t)
+	exec := &failIfCalledExecutor{}
+	pipe := New(PipelineDeps{Store: store, Executor: exec})
+	first, err := pipe.Run(context.Background(), PresetAPI(), Input{
+		Content: "list the existing cronjobs",
+		AgentID: "test",
+	})
+	if err != nil {
+		t.Fatalf("setup run: %v", err)
+	}
+	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
+		SessionID: first.SessionID,
+		Content:   "if they don't do different things, they're likely redundant",
+		AgentID:   "test",
+	})
+	if err != nil {
+		t.Fatalf("follow-up run: %v", err)
+	}
+	if exec.calls != 0 {
+		t.Fatalf("executor calls = %d, want 0", exec.calls)
+	}
+	if !strings.Contains(outcome.Content, "Cron jobs") {
+		t.Fatalf("expected runtime cron inventory, got %q", outcome.Content)
+	}
+}
+
 func TestPipeline_ResponseIncludesRoutedModelFromTrace(t *testing.T) {
 	store := testutil.TempStore(t)
 	tr := NewTraceRecorder()
