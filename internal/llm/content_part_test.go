@@ -108,3 +108,12 @@ func TestContentPartsTextProjectionDoesNotClaimInterpretation(t *testing.T) {
 		t.Fatalf("projection = %q, want %q", got, want)
 	}
 }
+
+func TestContentPartsTextProjectionUsesAudioTranscriptWhenPresent(t *testing.T) {
+	got := ContentPartsTextProjection([]ContentPart{
+		{Type: ContentPartAudioRef, Name: "spoken.wav", StorageRef: "media://voice/1", Text: "Audio transcript: hello"},
+	})
+	if got != "Audio transcript: hello" {
+		t.Fatalf("projection = %q", got)
+	}
+}

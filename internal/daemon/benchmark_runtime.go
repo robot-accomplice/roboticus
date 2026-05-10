@@ -19,10 +19,14 @@ import (
 	"roboticus/internal/pipeline"
 )
 
-// BenchmarkRuntime is the local, non-HTTP runtime used by CLI model exercise
-// commands. It deliberately builds only the subsystems required to execute the
-// pipeline for benchmark turns; it must not start the daemon web server or
-// touch channel adapters.
+// LocalPipelineRuntime is the local, non-HTTP runtime used by CLI commands that
+// need the canonical pipeline without starting the daemon web server or touching
+// channel adapters.
+type LocalPipelineRuntime = BenchmarkRuntime
+
+// BenchmarkRuntime is retained for model exercise compatibility. It is a local,
+// non-HTTP runtime that deliberately builds only the subsystems required to
+// execute the pipeline for CLI-owned turns.
 type BenchmarkRuntime struct {
 	Pipeline pipeline.Runner
 	Store    *db.Store
@@ -30,6 +34,10 @@ type BenchmarkRuntime struct {
 	bgWorker *core.BackgroundWorker
 	errBus   *core.ErrorBus
 	cancel   context.CancelFunc
+}
+
+func NewLocalPipelineRuntime(ctx context.Context, cfg *core.Config, store *db.Store) (*LocalPipelineRuntime, error) {
+	return NewBenchmarkRuntime(ctx, cfg, store)
 }
 
 func NewBenchmarkRuntime(ctx context.Context, cfg *core.Config, store *db.Store) (*BenchmarkRuntime, error) {

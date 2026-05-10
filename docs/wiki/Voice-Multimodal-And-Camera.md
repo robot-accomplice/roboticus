@@ -45,11 +45,22 @@ roboticus voice synthesize "Roboticus voice proof" \
   --backend macos_say \
   --out /tmp/roboticus-voice-proof.aiff \
   --play
+
+roboticus voice converse ./spoken-prompt.wav \
+  --enable-for-drill \
+  --stt-backend whisper.cpp \
+  --tts-backend macos_say \
+  --whisper-bin /opt/homebrew/bin/whisper-cli \
+  --whisper-model /path/to/ggml-model.bin \
+  --model ollama/phi4-mini:latest \
+  --out /tmp/roboticus-agent-response.aiff \
+  --play
 ```
 
 These commands prove STT and TTS foundations. They do not by themselves prove
-end-to-end audible conversation; that requires a spoken user turn, a normal
-agent pipeline response, and audible synthesized output from that response.
+end-to-end audible conversation. `voice converse` is the manual bridge for that
+claim because it requires a spoken user turn, a normal agent pipeline response,
+and audible synthesized output from that response.
 
 ## Multimodal Input
 

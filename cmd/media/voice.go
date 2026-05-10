@@ -13,6 +13,10 @@ import (
 
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/internal/core"
+	"roboticus/internal/daemon"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline"
 	"roboticus/internal/voice"
 )
 
@@ -150,6 +154,141 @@ var voiceSynthesizeCmd = &cobra.Command{
 	},
 }
 
+var voiceConverseCmd = &cobra.Command{
+	Use:   "converse <audio-file>",
+	Short: "Transcribe audio, run the normal pipeline, and synthesize the response",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		cfg, err := cmdutil.LoadConfig()
+		if err != nil {
+			return err
+		}
+		vcfg := voiceConfigFromCore(cfg)
+		enableForDrill, _ := cmd.Flags().GetBool("enable-for-drill")
+		if enableForDrill {
+			vcfg.Enabled = true
+		}
+		vcfg.STTBackend, _ = cmd.Flags().GetString("stt-backend")
+		vcfg.TTSBackend, _ = cmd.Flags().GetString("tts-backend")
+		if cmd.Flags().Changed("whisper-bin") {
+			vcfg.WhisperPath, _ = cmd.Flags().GetString("whisper-bin")
+		}
+		if cmd.Flags().Changed("whisper-model") {
+			vcfg.WhisperModelPath, _ = cmd.Flags().GetString("whisper-model")
+		}
+		if cmd.Flags().Changed("voice") {
+			vcfg.TTSVoice, _ = cmd.Flags().GetString("voice")
+		}
+		outputPath, _ := cmd.Flags().GetString("out")
+		play, _ := cmd.Flags().GetBool("play")
+		modelOverride, _ := cmd.Flags().GetString("model")
+		audioPath := args[0]
+		audio, err := os.ReadFile(audioPath)
+		if err != nil {
+			return fmt.Errorf("read audio file: %w", err)
+		}
+		svc, err := voice.NewService(vcfg)
+		if err != nil {
+			return err
+		}
+		ctx, cancel := context.WithTimeout(cmd.Context(), 10*defaultVoiceProofTimeout)
+		defer cancel()
+		transcript, err := svc.Transcribe(ctx, voice.TranscriptionRequest{
+			Audio:         audio,
+			Format:        audioFormatFromPath(audioPath),
+			SourceChannel: voice.DefaultSourceChannel,
+			Filename:      filepath.Base(audioPath),
+		})
+		if err != nil {
+			return err
+		}
+		if cfg.Database.Path != ":memory:" {
+			if err := cmdutil.EnsureParentDir(cfg.Database.Path); err != nil {
+				return fmt.Errorf("prepare runtime database path: %w", err)
+			}
+		}
+		store, err := db.Open(cfg.Database.Path)
+		if err != nil {
+			return fmt.Errorf("open runtime database: %w", err)
+		}
+		defer func() { _ = store.Close() }()
+		runtime, err := daemon.NewLocalPipelineRuntime(ctx, &cfg, store)
+		if err != nil {
+			return err
+		}
+		defer runtime.Close()
+		agentName := cfg.Agent.Name
+		if strings.TrimSpace(agentName) == "" {
+			agentName = "Roboticus"
+		}
+		audioPart := voice.AudioContentPart(voice.TranscriptionRequest{
+			Audio:         audio,
+			Format:        audioFormatFromPath(audioPath),
+			SourceChannel: voice.DefaultSourceChannel,
+			Filename:      filepath.Base(audioPath),
+		}, transcript)
+		outcome, err := pipeline.RunPipeline(ctx, runtime.Pipeline, pipeline.PresetCLI(), pipeline.Input{
+			Content:       transcript.Text,
+			ContentParts:  []llm.ContentPart{audioPart},
+			AgentName:     agentName,
+			Platform:      "voice",
+			SenderID:      "local-cli",
+			ChatID:        "local-cli",
+			ModelOverride: modelOverride,
+			NoCache:       true,
+		})
+		if err != nil {
+			return err
+		}
+		speech, err := svc.Synthesize(ctx, voice.SynthesisRequest{
+			Text:          outcome.Content,
+			Format:        voice.AudioAIFF,
+			Voice:         vcfg.TTSVoice,
+			SourceChannel: voice.DefaultSourceChannel,
+		})
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(outputPath, speech.Audio, 0o600); err != nil {
+			return fmt.Errorf("write synthesized response audio: %w", err)
+		}
+		if play {
+			if err := exec.CommandContext(ctx, afplayBinary, outputPath).Run(); err != nil {
+				return fmt.Errorf("play synthesized response audio: %w", err)
+			}
+		}
+		cmdutil.OutputResult(struct {
+			Transcript        string `json:"transcript"`
+			Response          string `json:"response"`
+			Model             string `json:"model,omitempty"`
+			TranscribeBackend string `json:"transcribe_backend"`
+			SynthesizeBackend string `json:"synthesize_backend"`
+			TranscribeLatency string `json:"transcribe_latency"`
+			SynthesizeLatency string `json:"synthesize_latency"`
+			AudioPath         string `json:"audio_path"`
+			AudioBytes        int    `json:"audio_bytes"`
+		}{
+			Transcript:        transcript.Text,
+			Response:          outcome.Content,
+			Model:             outcome.Model,
+			TranscribeBackend: transcript.Backend,
+			SynthesizeBackend: speech.Backend,
+			TranscribeLatency: transcript.Latency.Round(time.Millisecond).String(),
+			SynthesizeLatency: speech.Latency.Round(time.Millisecond).String(),
+			AudioPath:         outputPath,
+			AudioBytes:        len(speech.Audio),
+		}, func(any) {
+			fmt.Printf("Transcript  %s\n", transcript.Text)
+			fmt.Printf("Response    %s\n", outcome.Content)
+			fmt.Printf("Model       %s\n", outcome.Model)
+			fmt.Printf("STT         %s (%s)\n", transcript.Backend, transcript.Latency.Round(time.Millisecond))
+			fmt.Printf("TTS         %s (%s)\n", speech.Backend, speech.Latency.Round(time.Millisecond))
+			fmt.Printf("Audio       %s (%d bytes)\n", outputPath, len(speech.Audio))
+		})
+		return nil
+	},
+}
+
 func init() {
 	voiceTranscribeCmd.Flags().Bool("enable-for-drill", false, "temporarily enable voice for this manual proof command")
 	voiceTranscribeCmd.Flags().String("backend", voice.BackendWhisperCPP, "STT backend")
@@ -162,7 +301,17 @@ func init() {
 	voiceSynthesizeCmd.Flags().String("out", defaultVoiceOutputFile, "audio output path")
 	voiceSynthesizeCmd.Flags().Bool("play", false, "play synthesized audio locally after writing it")
 
-	voiceCmd.AddCommand(voiceTranscribeCmd, voiceSynthesizeCmd)
+	voiceConverseCmd.Flags().Bool("enable-for-drill", false, "temporarily enable voice for this manual proof command")
+	voiceConverseCmd.Flags().String("stt-backend", voice.BackendWhisperCPP, "STT backend")
+	voiceConverseCmd.Flags().String("tts-backend", voice.BackendMacOSSay, "TTS backend")
+	voiceConverseCmd.Flags().String("whisper-bin", "", "whisper.cpp executable path")
+	voiceConverseCmd.Flags().String("whisper-model", "", "whisper.cpp model path")
+	voiceConverseCmd.Flags().String("voice", "", "TTS voice")
+	voiceConverseCmd.Flags().String("out", defaultVoiceOutputFile, "audio output path")
+	voiceConverseCmd.Flags().Bool("play", false, "play synthesized response audio locally after writing it")
+	voiceConverseCmd.Flags().String("model", "", "model override for the agent response")
+
+	voiceCmd.AddCommand(voiceTranscribeCmd, voiceSynthesizeCmd, voiceConverseCmd)
 }
 
 func voiceConfigFromCore(cfg core.Config) voice.Config {

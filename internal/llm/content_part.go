@@ -177,6 +177,9 @@ func contentPartProjectionLine(part ContentPart) string {
 	case ContentPartFileRef:
 		return "[file: " + firstNonEmpty(part.Name, part.StorageRef, part.URL, "file reference") + "]"
 	case ContentPartAudioRef:
+		if strings.TrimSpace(part.Text) != "" {
+			return part.Text
+		}
 		return "[audio: " + firstNonEmpty(part.Name, part.StorageRef, part.URL, "audio reference") + "]"
 	case ContentPartCameraFrame:
 		return "[camera frame: " + firstNonEmpty(part.Name, part.StorageRef, part.URL, "captured frame") + "]"

@@ -138,6 +138,14 @@ func PresetBenchmark() Config {
 	return cfg
 }
 
+// PresetCLI returns the in-process CLI/manual-operation preset. It mirrors the
+// standard pipeline path without implying an HTTP API loopback.
+func PresetCLI() Config {
+	cfg := PresetAPI()
+	cfg.ChannelLabel = "cli"
+	return cfg
+}
+
 // PresetStreaming returns the SSE streaming preset (reduced guards, no nickname).
 //
 // Stage rationale for non-default values:
