@@ -3202,7 +3202,13 @@ def derive_primary_diagnosis(checks: List[Dict[str, object]]) -> str:
 
 def route_isolation_failure_row(observed_models: List[str]) -> Dict[str, object]:
     expected = normalize_model_route(SOAK_LOCAL_MODEL)
-    unexpected = [normalize_model_route(m) for m in observed_models if normalize_model_route(m) and normalize_model_route(m) != expected]
+    unexpected = [
+        normalize_model_route(m)
+        for m in observed_models
+        if normalize_model_route(m)
+        and normalize_model_route(m) != expected
+        and not normalize_model_route(m).startswith("runtime/")
+    ]
     detail = (
         "pinned local behavior soak observed non-pinned model route(s): "
         + ", ".join(unexpected)
@@ -4860,7 +4866,7 @@ def run() -> int:
     )
     if SOAK_LOCAL_MODEL:
         expected_route = normalize_model_route(SOAK_LOCAL_MODEL)
-        unexpected_models = [m for m in models_seen if m != expected_route]
+        unexpected_models = [m for m in models_seen if m != expected_route and not m.startswith("runtime/")]
         if unexpected_models:
             results.append(route_isolation_failure_row(models_seen))
             log_line(

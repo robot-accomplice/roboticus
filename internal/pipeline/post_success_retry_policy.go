@@ -63,10 +63,23 @@ func recoveredOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (
 	if recovered, ok := artifactWriteOutcomeForGuardExhaustion(result, ctx); ok {
 		return recovered, true
 	}
+	if recovered, ok := schedulerCreateOutcomeForGuardExhaustion(result, ctx); ok {
+		return recovered, true
+	}
 	if recovered, ok := inspectionListingOutcomeForGuardExhaustion(result, ctx); ok {
 		return recovered, true
 	}
 	if recovered, ok := oneSentenceCorrectionOutcomeForGuardExhaustion(result, ctx); ok {
+		return recovered, true
+	}
+	return "", false
+}
+
+func recoveredOutcomeForTerminalInferenceError(ctx *GuardContext) (string, bool) {
+	if ctx == nil {
+		return "", false
+	}
+	if recovered, ok := schedulerCreateOutcomeFromEvidence(ctx); ok {
 		return recovered, true
 	}
 	return "", false
@@ -107,6 +120,57 @@ func latestSuccessfulArtifactWriteProof(results []ToolResultEntry) *agenttools.A
 		}
 	}
 	return nil
+}
+
+func schedulerCreateOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {
+	if !result.RetryRequested || ctx == nil {
+		return "", false
+	}
+	return schedulerCreateOutcomeFromEvidence(ctx)
+}
+
+func schedulerCreateOutcomeFromEvidence(ctx *GuardContext) (string, bool) {
+	evidence, ok := latestSuccessfulCronCreateEvidence(ctx.ToolResults)
+	if !ok {
+		return "", false
+	}
+	return fmt.Sprintf("Created cron job `%s` with schedule `%s` and task `%s`.", evidence.Name, evidence.Schedule, evidence.Task), true
+}
+
+type cronCreateEvidence struct {
+	Name     string
+	Schedule string
+	Task     string
+}
+
+func latestSuccessfulCronCreateEvidence(results []ToolResultEntry) (cronCreateEvidence, bool) {
+	for i := len(results) - 1; i >= 0; i-- {
+		tr := results[i]
+		if !strings.EqualFold(strings.TrimSpace(tr.ToolName), "cron") || toolResultSignalsFailure(tr) {
+			continue
+		}
+		evidence, ok := parseCronCreateEvidence(tr.Output)
+		if ok {
+			return evidence, true
+		}
+	}
+	return cronCreateEvidence{}, false
+}
+
+func parseCronCreateEvidence(output string) (cronCreateEvidence, bool) {
+	matches := cronCreateEvidenceRe.FindStringSubmatch(output)
+	if len(matches) != 4 {
+		return cronCreateEvidence{}, false
+	}
+	evidence := cronCreateEvidence{
+		Name:     strings.TrimSpace(matches[1]),
+		Schedule: strings.TrimSpace(matches[2]),
+		Task:     strings.TrimSpace(matches[3]),
+	}
+	if evidence.Name == "" || evidence.Schedule == "" || evidence.Task == "" {
+		return cronCreateEvidence{}, false
+	}
+	return evidence, true
 }
 
 func projectReplyOnlyLiteralResult(content string, ctx *GuardContext) (string, bool) {
@@ -438,6 +502,7 @@ func formatInspectionListingOutcome(entries []string, ctx *GuardContext) string 
 }
 
 var markdownFilenameMentionRE = regexp.MustCompile(`[\w.-]+\.md`)
+var cronCreateEvidenceRe = regexp.MustCompile(`(?i)created cron job\s+"([^"]+)"\s+\(id=[^,]+,\s*schedule=([^,]+),\s*task="([^"]+)"`)
 
 func oneSentenceCorrectionOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {
 	if !result.RetryRequested || ctx == nil {

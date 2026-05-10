@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	agentmemory "roboticus/internal/agent/memory"
 	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/core"
+	"roboticus/internal/cronstate"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
 )
@@ -760,6 +762,195 @@ func (p *Pipeline) stageShortcut(ctx context.Context, pc *pipelineContext) (*Out
 	}
 	pc.tr.EndSpan("skipped")
 	return nil, nil
+}
+
+// ── Stage 10.5: Runtime-owned scheduler direct mutations ────────────────
+
+func (p *Pipeline) stageSchedulerDirectMutation(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
+	pc.tr.BeginSpan("scheduler_direct_mutation")
+	if isSchedulerInventoryRequest(strings.ToLower(strings.Join(strings.Fields(pc.content), " "))) {
+		return p.runDirectSchedulerInventory(ctx, pc)
+	}
+	intent, ok := parseDirectCronCreateIntent(pc.content)
+	if !ok {
+		intent, ok = parseDirectCronAliasCreateIntent(pc.content, pc.session)
+	}
+	if !ok {
+		pc.tr.EndSpan("skipped")
+		return nil, nil
+	}
+	if p.store == nil {
+		pc.tr.EndSpan("error")
+		return nil, core.NewError(core.ErrConfig, "database store not available for scheduler mutation")
+	}
+	payloadBytes, err := json.Marshal(map[string]string{"task": intent.Task})
+	if err != nil {
+		pc.tr.EndSpan("error")
+		return nil, err
+	}
+	payload := string(payloadBytes)
+	deliveryMode, deliveryChannel, deliveryRecipient := directSchedulerDelivery(pc)
+	id, err := cronstate.CreateJobRecord(ctx, p.store, cronstate.JobCreate{
+		Name:              intent.Name,
+		ScheduleKind:      "cron",
+		ScheduleExpr:      intent.Schedule,
+		AgentID:           pc.input.AgentID,
+		PayloadJSON:       payload,
+		DeliveryMode:      deliveryMode,
+		DeliveryChannel:   deliveryChannel,
+		DeliveryRecipient: deliveryRecipient,
+	})
+	if err != nil {
+		pc.tr.EndSpan("error")
+		return nil, err
+	}
+	content := fmt.Sprintf("Created cron job `%s` with schedule `%s` and task `%s`.", intent.Name, intent.Schedule, intent.Task)
+	if err := p.recordSchedulerDirectMutationProof(ctx, pc, intent, id, content); err != nil {
+		pc.tr.EndSpan("error")
+		return nil, err
+	}
+	pc.tr.Annotate("matched", true)
+	pc.tr.Annotate("cron_job_id", id)
+	pc.tr.EndSpan("ok")
+	if pc.dr != nil {
+		pc.dr.RecordEvent("scheduler_direct_mutation", "ok",
+			"fully specified scheduler request executed by runtime",
+			"The pipeline executed a fully specified cron creation request directly through the centralized scheduler state path instead of relying on model tool selection.",
+			map[string]any{
+				"id":       id,
+				"name":     intent.Name,
+				"schedule": intent.Schedule,
+				"task":     intent.Task,
+			},
+		)
+	}
+	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
+	p.storeTurnDiagnostics(ctx, pc.dr)
+	p.tasks.Complete(pc.taskID)
+	return p.guardOutcome(pc.cfg, pc.session, &Outcome{
+		SessionID: pc.session.ID,
+		MessageID: pc.msgID,
+		TurnID:    pc.turnID,
+		Content:   content,
+		Model:     "runtime/scheduler",
+	}), nil
+}
+
+func (p *Pipeline) runDirectSchedulerInventory(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
+	if p.store == nil {
+		pc.tr.EndSpan("error")
+		return nil, core.NewError(core.ErrConfig, "database store not available for scheduler inventory")
+	}
+	rows, err := p.store.QueryContext(ctx,
+		`SELECT name, schedule_expr, enabled, COALESCE(payload_json, '')
+		   FROM cron_jobs
+		  ORDER BY name ASC
+		  LIMIT 20`)
+	if err != nil {
+		pc.tr.EndSpan("error")
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var b strings.Builder
+	b.WriteString("Cron jobs:\n")
+	count := 0
+	for rows.Next() {
+		var name, schedule, payload string
+		var enabled bool
+		if err := rows.Scan(&name, &schedule, &enabled, &payload); err != nil {
+			pc.tr.EndSpan("error")
+			return nil, err
+		}
+		task := schedulerPayloadTask(payload)
+		state := "disabled"
+		if enabled {
+			state = "enabled"
+		}
+		count++
+		fmt.Fprintf(&b, "- `%s` schedule=%s status=%s task=%s\n", name, schedule, state, task)
+	}
+	if err := rows.Err(); err != nil {
+		pc.tr.EndSpan("error")
+		return nil, err
+	}
+	if count == 0 {
+		b.WriteString("No cron jobs found.")
+	}
+	content := strings.TrimSpace(b.String())
+	if err := p.recordSchedulerDirectToolProof(ctx, pc, "list", map[string]any{
+		"runtime_direct": true,
+		"limit":          20,
+	}, content); err != nil {
+		pc.tr.EndSpan("error")
+		return nil, err
+	}
+	pc.tr.Annotate("matched", true)
+	pc.tr.Annotate("scheduler_inventory_count", count)
+	pc.tr.EndSpan("ok")
+	if pc.dr != nil {
+		pc.dr.RecordEvent("scheduler_direct_inventory", "ok",
+			"scheduler inventory request executed by runtime",
+			"The pipeline read scheduler state directly through the centralized scheduler store and recorded cron evidence for RCA and soak verification.",
+			map[string]any{"count": count},
+		)
+	}
+	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
+	p.storeTurnDiagnostics(ctx, pc.dr)
+	p.tasks.Complete(pc.taskID)
+	return p.guardOutcome(pc.cfg, pc.session, &Outcome{
+		SessionID: pc.session.ID,
+		MessageID: pc.msgID,
+		TurnID:    pc.turnID,
+		Content:   content,
+		Model:     "runtime/scheduler",
+	}), nil
+}
+
+func (p *Pipeline) recordSchedulerDirectMutationProof(ctx context.Context, pc *pipelineContext, intent directCronCreateIntent, jobID, output string) error {
+	return p.recordSchedulerDirectToolProof(ctx, pc, "create", map[string]any{
+		"name":     intent.Name,
+		"schedule": intent.Schedule,
+		"task":     intent.Task,
+		"job_id":   jobID,
+	}, output)
+}
+
+func (p *Pipeline) recordSchedulerDirectToolProof(ctx context.Context, pc *pipelineContext, action string, fields map[string]any, output string) error {
+	if p.store == nil || pc == nil {
+		return nil
+	}
+	if fields == nil {
+		fields = map[string]any{}
+	}
+	fields["action"] = action
+	fields["runtime_direct"] = true
+	inputBytes, err := json.Marshal(fields)
+	if err != nil {
+		return err
+	}
+	return db.NewToolsRepository(p.store).Record(ctx, db.ToolCallRow{
+		ID:         pc.turnID + ":scheduler-direct:" + action,
+		TurnID:     pc.turnID,
+		ToolName:   "cron",
+		Input:      string(inputBytes),
+		Output:     output,
+		Status:     "success",
+		DurationMs: 0,
+	})
+}
+
+func schedulerPayloadTask(payload string) string {
+	var body map[string]any
+	if err := json.Unmarshal([]byte(payload), &body); err == nil {
+		if task, ok := body["task"].(string); ok && strings.TrimSpace(task) != "" {
+			return strings.TrimSpace(task)
+		}
+	}
+	if strings.TrimSpace(payload) == "" {
+		return "(no task payload)"
+	}
+	return strings.TrimSpace(payload)
 }
 
 // ── Stage 11.5: Cache check ────────────────────────────────────────────

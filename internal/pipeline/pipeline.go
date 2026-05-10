@@ -480,6 +480,9 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (*Outcome, 
 	if out, err := p.stageSkillFirst(ctx, pc); out != nil || err != nil {
 		return out, err
 	}
+	if out, err := p.stageSchedulerDirectMutation(ctx, pc); out != nil || err != nil {
+		return out, err
+	}
 	if out, err := p.stageShortcut(ctx, pc); out != nil || err != nil {
 		return out, err
 	}

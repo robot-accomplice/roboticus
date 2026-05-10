@@ -1107,6 +1107,9 @@ func TestCronTool_CreateAndList(t *testing.T) {
 	if !strings.Contains(result.Output, "daily-check") {
 		t.Errorf("output = %q", result.Output)
 	}
+	if !strings.Contains(result.Output, `task="run health check"`) {
+		t.Errorf("create output should contain task proof, got: %q", result.Output)
+	}
 
 	// List
 	result, err = tool.Execute(context.Background(), `{"action":"list"}`, tctx)
@@ -1163,6 +1166,35 @@ func TestCronTool_CreateDerivesNameFromTask(t *testing.T) {
 	}
 }
 
+func TestCronTool_CreateNormalizesMisplacedMinuteCadence(t *testing.T) {
+	store := testutil.TempStore(t)
+	tool := &CronTool{}
+	tctx := &Context{Store: store, AgentID: "agent1"}
+
+	for _, schedule := range []string{"* * * * */5", "* * */5 * *"} {
+		result, err := tool.Execute(context.Background(),
+			fmt.Sprintf(`{"action":"create","name":"quiet ticker","schedule":%q,"task":"record tick"}`, schedule), tctx)
+		if err != nil {
+			t.Fatalf("create with misplaced cadence %q: %v", schedule, err)
+		}
+		if !strings.Contains(result.Output, "schedule=*/5 * * * *") {
+			t.Fatalf("expected canonical every-five-minutes schedule for %q, got: %s", schedule, result.Output)
+		}
+	}
+}
+
+func TestCronTool_CreateRejectsInvalidSchedule(t *testing.T) {
+	store := testutil.TempStore(t)
+	tool := &CronTool{}
+	tctx := &Context{Store: store, AgentID: "agent1"}
+
+	_, err := tool.Execute(context.Background(),
+		`{"action":"create","name":"daily-check","schedule":"not a cron","task":"run health check"}`, tctx)
+	if err == nil || !strings.Contains(err.Error(), "invalid cron expression") {
+		t.Fatalf("expected invalid cron expression error, got: %v", err)
+	}
+}
+
 func TestCronTool_ParameterSchemaRequiresCreatePayload(t *testing.T) {
 	tool := &CronTool{}
 	schema := string(tool.ParameterSchema())
@@ -1179,6 +1211,20 @@ func TestCronTool_ParameterSchemaRequiresCreatePayload(t *testing.T) {
 		if !strings.Contains(schema+"\n"+tool.Description(), want) {
 			t.Fatalf("cron schema/description missing %q:\n%s\n%s", want, schema, tool.Description())
 		}
+	}
+}
+
+func TestCronTool_AcceptsSubcommandAlias(t *testing.T) {
+	store := testutil.TempStore(t)
+	tool := &CronTool{}
+	tctx := &Context{Store: store, AgentID: "agent1"}
+
+	result, err := tool.Execute(context.Background(), `{"subcommand":"list"}`, tctx)
+	if err != nil {
+		t.Fatalf("list with subcommand alias: %v", err)
+	}
+	if result.Output != "No cron jobs found." {
+		t.Fatalf("output = %q", result.Output)
 	}
 }
 

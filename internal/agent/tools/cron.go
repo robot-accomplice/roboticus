@@ -9,6 +9,23 @@ import (
 
 	"roboticus/internal/cronstate"
 	"roboticus/internal/db"
+	scheduler "roboticus/internal/schedule"
+)
+
+const (
+	cronActionCreate    = "create"
+	cronActionDelete    = "delete"
+	cronActionHistory   = "history"
+	cronActionList      = "list"
+	cronActionRun       = "run"
+	cronFieldCount      = 5
+	cronMinuteField     = 0
+	cronHourField       = 1
+	cronDayOfMonthField = 2
+	cronMonthField      = 3
+	cronDayOfWeekField  = 4
+	cronWildcardField   = "*"
+	cronStepPrefix      = "*/"
 )
 
 // CronTool lets the agent manage scheduled cron jobs.
@@ -50,12 +67,13 @@ func (t *CronTool) ParameterSchema() json.RawMessage {
 
 func (t *CronTool) Execute(ctx context.Context, params string, tctx *Context) (*Result, error) {
 	var args struct {
-		Action   string `json:"action"`
-		Name     string `json:"name"`
-		Schedule string `json:"schedule"`
-		Task     string `json:"task"`
-		ID       string `json:"id"`
-		Limit    int    `json:"limit"`
+		Action     string `json:"action"`
+		Subcommand string `json:"subcommand"`
+		Name       string `json:"name"`
+		Schedule   string `json:"schedule"`
+		Task       string `json:"task"`
+		ID         string `json:"id"`
+		Limit      int    `json:"limit"`
 	}
 	if err := json.Unmarshal([]byte(params), &args); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
@@ -64,20 +82,29 @@ func (t *CronTool) Execute(ctx context.Context, params string, tctx *Context) (*
 		return nil, fmt.Errorf("database store not available")
 	}
 
-	switch args.Action {
-	case "list":
+	action := normalizeCronAction(args.Action, args.Subcommand)
+	switch action {
+	case cronActionList:
 		return t.list(ctx, tctx)
-	case "history":
+	case cronActionHistory:
 		return t.history(ctx, args.Limit, tctx)
-	case "run":
+	case cronActionRun:
 		return t.run(ctx, args.ID, tctx)
-	case "create":
+	case cronActionCreate:
 		return t.create(ctx, args.Name, args.Schedule, args.Task, tctx)
-	case "delete":
+	case cronActionDelete:
 		return t.delete(ctx, args.ID, tctx)
 	default:
-		return nil, fmt.Errorf("unknown action %q; use create, list, history, run, or delete", args.Action)
+		return nil, fmt.Errorf("unknown action %q; use create, list, history, run, or delete", action)
 	}
+}
+
+func normalizeCronAction(action, subcommand string) string {
+	action = strings.ToLower(strings.TrimSpace(action))
+	if action != "" {
+		return action
+	}
+	return strings.ToLower(strings.TrimSpace(subcommand))
 }
 
 func (t *CronTool) list(ctx context.Context, tctx *Context) (*Result, error) {
@@ -164,11 +191,12 @@ func (t *CronTool) run(ctx context.Context, idOrName string, tctx *Context) (*Re
 func (t *CronTool) create(ctx context.Context, name, schedule, task string, tctx *Context) (*Result, error) {
 	name = strings.TrimSpace(name)
 	task = strings.TrimSpace(task)
+	schedule, err := validateCronToolSchedule(schedule)
+	if err != nil {
+		return nil, err
+	}
 	if name == "" {
 		name = deriveCronJobName(task)
-	}
-	if strings.TrimSpace(schedule) == "" {
-		return nil, fmt.Errorf("schedule is required for create")
 	}
 	if task == "" {
 		return nil, fmt.Errorf("task is required for create")
@@ -198,7 +226,49 @@ func (t *CronTool) create(ctx context.Context, name, schedule, task string, tctx
 		return nil, fmt.Errorf("insert cron_job: %w", err)
 	}
 
-	return &Result{Output: fmt.Sprintf("Created cron job %q (id=%s, schedule=%s, delivery=%s/%s, recipient=%s)", name, id, schedule, deliveryMode, deliveryChannel, deliveryRecipient)}, nil
+	return &Result{Output: fmt.Sprintf("Created cron job %q (id=%s, schedule=%s, task=%q, delivery=%s/%s, recipient=%s)", name, id, schedule, task, deliveryMode, deliveryChannel, deliveryRecipient)}, nil
+}
+
+func validateCronToolSchedule(schedule string) (string, error) {
+	schedule = strings.TrimSpace(schedule)
+	if schedule == "" {
+		return "", fmt.Errorf("schedule is required for create")
+	}
+	if !scheduler.IsValidCronExpression(schedule) {
+		return "", fmt.Errorf("invalid cron expression %q; use a standard five-field cron expression such as */5 * * * * for every five minutes", schedule)
+	}
+	fields := strings.Fields(schedule)
+	if len(fields) != cronFieldCount {
+		return schedule, nil
+	}
+	if normalized, ok := normalizeMisplacedMinuteCadence(fields); ok {
+		return normalized, nil
+	}
+	return schedule, nil
+}
+
+func normalizeMisplacedMinuteCadence(fields []string) (string, bool) {
+	if len(fields) != cronFieldCount {
+		return "", false
+	}
+	if fields[cronMinuteField] != cronWildcardField {
+		return "", false
+	}
+	step := ""
+	for idx := cronHourField; idx <= cronDayOfWeekField; idx++ {
+		field := fields[idx]
+		if field == cronWildcardField {
+			continue
+		}
+		if !strings.HasPrefix(field, cronStepPrefix) || step != "" {
+			return "", false
+		}
+		step = field
+	}
+	if step == "" {
+		return "", false
+	}
+	return strings.Join([]string{step, cronWildcardField, cronWildcardField, cronWildcardField, cronWildcardField}, " "), true
 }
 
 func deriveCronJobName(task string) string {

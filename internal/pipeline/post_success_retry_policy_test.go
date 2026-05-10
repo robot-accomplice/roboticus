@@ -126,6 +126,54 @@ func TestRecoveredOutcomeForGuardExhaustion_ProjectsArtifactWriteProof(t *testin
 	}
 }
 
+func TestRecoveredOutcomeForGuardExhaustion_ProjectsCronCreateProof(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt: "schedule a cron job named quiet ticker every 5 minutes with the plain task payload record tick and tell me exactly what was scheduled",
+		ToolResults: []ToolResultEntry{{
+			ToolName: "cron",
+			Output:   `Created cron job "Quiet Ticker Job" (id=job-1, schedule=*/5 * * * *, task="record tick", delivery=none/, recipient=)`,
+		}},
+	}
+	result := ApplyResult{
+		Content:        "Error: answer could not be verified safely. Nothing further was completed.",
+		RetryRequested: true,
+		RetryReason:    "claimed execution without evidence",
+		Violations:     []string{"execution_truth"},
+	}
+
+	recovered, ok := recoveredOutcomeForGuardExhaustion(result, ctx)
+	if !ok {
+		t.Fatal("expected cron create recovery outcome")
+	}
+	for _, want := range []string{"Quiet Ticker Job", "*/5 * * * *", "record tick"} {
+		if !strings.Contains(recovered, want) {
+			t.Fatalf("recovered outcome %q missing %q", recovered, want)
+		}
+	}
+	if strings.Contains(strings.ToLower(recovered), "could not") {
+		t.Fatalf("recovered outcome preserved false failure claim: %q", recovered)
+	}
+}
+
+func TestRecoveredOutcomeForTerminalInferenceError_ProjectsCronCreateProof(t *testing.T) {
+	ctx := &GuardContext{
+		ToolResults: []ToolResultEntry{{
+			ToolName: "cron",
+			Output:   `Created cron job "record-tick" (id=job-1, schedule=*/5 * * * *, task="record tick", delivery=none/, recipient=)`,
+		}},
+	}
+
+	recovered, ok := recoveredOutcomeForTerminalInferenceError(ctx)
+	if !ok {
+		t.Fatal("expected terminal inference recovery from cron create evidence")
+	}
+	for _, want := range []string{"record-tick", "*/5 * * * *", "record tick"} {
+		if !strings.Contains(recovered, want) {
+			t.Fatalf("recovered outcome %q missing %q", recovered, want)
+		}
+	}
+}
+
 func TestProjectInspectionListingResultFromToolEvidence_ProjectsOmittedEntries(t *testing.T) {
 	ctx := &GuardContext{
 		UserPrompt:      "Now inspect the explicit child path /Users/jmachen/code/roboticus/docs/testing under that same docs tree and report two filenames you actually observed there.",

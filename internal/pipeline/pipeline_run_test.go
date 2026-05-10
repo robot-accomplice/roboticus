@@ -1133,6 +1133,110 @@ func TestPipeline_UnderspecifiedCronCreateClarifiesBeforeInference(t *testing.T)
 	}
 }
 
+func TestPipeline_FullySpecifiedCronCreateExecutesBeforeInference(t *testing.T) {
+	store := testutil.TempStore(t)
+	exec := &failIfCalledExecutor{}
+	pipe := New(PipelineDeps{
+		Store:    store,
+		Executor: exec,
+	})
+	cfg := PresetAPI()
+
+	outcome, err := pipe.Run(context.Background(), cfg, Input{
+		Content:  "schedule a cron job named quiet ticker every 5 minutes with the plain task payload record tick and tell me exactly what was scheduled",
+		AgentID:  "test",
+		Platform: "telegram",
+		ChatID:   "chat-1",
+	})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if outcome == nil {
+		t.Fatal("run should produce outcome")
+	}
+	if exec.calls != 0 {
+		t.Fatalf("executor calls = %d, want 0", exec.calls)
+	}
+	for _, want := range []string{"quiet ticker", "*/5 * * * *", "record tick"} {
+		if !strings.Contains(outcome.Content, want) {
+			t.Fatalf("outcome %q missing %q", outcome.Content, want)
+		}
+	}
+	var schedule, payload, mode, channel, recipient string
+	if err := store.QueryRowContext(context.Background(),
+		`SELECT schedule_expr, payload_json, delivery_mode, delivery_channel, delivery_recipient
+		   FROM cron_jobs WHERE name = 'quiet ticker'`).Scan(&schedule, &payload, &mode, &channel, &recipient); err != nil {
+		t.Fatalf("select cron job: %v", err)
+	}
+	if schedule != "*/5 * * * *" || !strings.Contains(payload, "record tick") {
+		t.Fatalf("stored schedule/payload = %q/%q", schedule, payload)
+	}
+	if mode != "push" || channel != "telegram" || recipient != "chat-1" {
+		t.Fatalf("delivery = %s/%s/%s, want push/telegram/chat-1", mode, channel, recipient)
+	}
+	calls, err := db.NewToolsRepository(store).ListByTurn(context.Background(), outcome.TurnID)
+	if err != nil {
+		t.Fatalf("list tool proof: %v", err)
+	}
+	if len(calls) != 1 {
+		t.Fatalf("tool proof rows = %d, want 1", len(calls))
+	}
+	if calls[0].ToolName != "cron" || calls[0].Status != "success" || !strings.Contains(calls[0].Output, "record tick") {
+		t.Fatalf("unexpected scheduler proof row: %#v", calls[0])
+	}
+}
+
+func TestParseDirectCronAliasCreateIntent(t *testing.T) {
+	sess := NewSession("sess-direct-cron-alias", "test", "Test")
+	sess.AddUserMessage("For the rest of this session, 'quiet ticker' means a cron job every 5 minutes with the plain task payload record tick.")
+	sess.AddAssistantMessage("Acknowledged.", nil)
+	sess.AddUserMessage("Create the quiet ticker now and tell me exactly what was scheduled.")
+
+	intent, ok := parseDirectCronAliasCreateIntent("Create the quiet ticker now and tell me exactly what was scheduled.", sess)
+	if !ok {
+		t.Fatal("expected explicit cron alias create intent")
+	}
+	if intent.Name != "quiet ticker" || intent.Schedule != "*/5 * * * *" || intent.Task != "record tick" {
+		t.Fatalf("intent = %+v", intent)
+	}
+}
+
+func TestPipeline_SchedulerInventoryExecutesBeforeInference(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO cron_jobs (id, name, enabled, schedule_kind, schedule_expr, agent_id, payload_json, delivery_mode)
+		 VALUES ('cron-inventory-test', 'news_threat_monitor', 1, 'cron', '0 6 * * *', 'test', '{"task":"Review threat news"}', 'none')`); err != nil {
+		t.Fatalf("insert cron job: %v", err)
+	}
+	exec := &failIfCalledExecutor{}
+	pipe := New(PipelineDeps{
+		Store:    store,
+		Executor: exec,
+	})
+
+	outcome, err := pipe.Run(ctx, PresetAPI(), Input{
+		Content: "Please provide an inventory of the cron jobs that are or were scheduled for today",
+		AgentID: "test",
+	})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if exec.calls != 0 {
+		t.Fatalf("executor calls = %d, want 0", exec.calls)
+	}
+	if !strings.Contains(outcome.Content, "news_threat_monitor") || !strings.Contains(outcome.Content, "schedule=0 6 * * *") {
+		t.Fatalf("unexpected inventory content: %q", outcome.Content)
+	}
+	calls, err := db.NewToolsRepository(store).ListByTurn(ctx, outcome.TurnID)
+	if err != nil {
+		t.Fatalf("list tool proof: %v", err)
+	}
+	if len(calls) != 1 || calls[0].ToolName != "cron" || calls[0].Status != "success" || !strings.Contains(calls[0].Output, "Cron jobs") {
+		t.Fatalf("unexpected inventory proof row: %#v", calls)
+	}
+}
+
 func TestPipeline_ResponseIncludesRoutedModelFromTrace(t *testing.T) {
 	store := testutil.TempStore(t)
 	tr := NewTraceRecorder()

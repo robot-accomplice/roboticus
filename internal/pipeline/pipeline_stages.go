@@ -107,25 +107,44 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 			return p.buildGuardContext(session)
 		}, decideGuardRetryAfterProgress)
 		if guardErr != nil {
-			if dr != nil && len(guardRun.FinalGuardResult.ContractEvents) > 0 {
-				dr.RecordEvent("guard_contract_evaluated", guardContractEventStatus(guardRun.FinalGuardResult.ContractEvents),
-					"guard contract violation blocked the response",
-					"The response violated a hard guard contract and was blocked without substituting canned prose.",
-					map[string]any{
-						"violations":      guardRun.FinalGuardResult.Violations,
-						"block_reason":    guardRun.FinalGuardResult.BlockReason,
-						"contract_events": guardContractEventDetails(guardRun.FinalGuardResult.ContractEvents, "blocked"),
-					},
-				)
-				p.storeTurnDiagnostics(ctx, dr)
+			if recovered, ok := recoveredOutcomeForTerminalInferenceError(p.buildGuardContext(session)); ok {
+				result = recovered
+				guardRun.Content = recovered
+				turns = guardRun.Turns
+				guardRetried = guardRun.GuardRetried
+				finalGuardResult = ApplyResult{Content: recovered}
+				if dr != nil {
+					dr.RecordEvent("terminal_inference_error_recovered_outcome", "ok",
+						"terminal model failure recovered from observed tool evidence",
+						"The model failed after a successful tool-backed mutation. The pipeline emitted the observed mutation evidence instead of replacing completed work with generic failure prose.",
+						map[string]any{
+							"reason": guardErr.Error(),
+						},
+					)
+					p.storeTurnDiagnostics(ctx, dr)
+				}
+			} else {
+				if dr != nil && len(guardRun.FinalGuardResult.ContractEvents) > 0 {
+					dr.RecordEvent("guard_contract_evaluated", guardContractEventStatus(guardRun.FinalGuardResult.ContractEvents),
+						"guard contract violation blocked the response",
+						"The response violated a hard guard contract and was blocked without substituting canned prose.",
+						map[string]any{
+							"violations":      guardRun.FinalGuardResult.Violations,
+							"block_reason":    guardRun.FinalGuardResult.BlockReason,
+							"contract_events": guardContractEventDetails(guardRun.FinalGuardResult.ContractEvents, "blocked"),
+						},
+					)
+					p.storeTurnDiagnostics(ctx, dr)
+				}
+				return nil, core.WrapError(core.ErrLLM, "inference failed", guardErr)
 			}
-			return nil, core.WrapError(core.ErrLLM, "inference failed", guardErr)
+		} else {
+			finalGuardResult = guardRun.FinalGuardResult
+			result = guardRun.Content
+			turns = guardRun.Turns
+			guardRetried = guardRun.GuardRetried
 		}
 		guardResult := guardRun.InitialGuardResult
-		finalGuardResult = guardRun.FinalGuardResult
-		result = guardRun.Content
-		turns = guardRun.Turns
-		guardRetried = guardRun.GuardRetried
 		if projected, ok := projectCountOnlyResultFromToolEvidence(result, p.buildGuardContext(session)); ok {
 			result = projected
 			guardRun.Content = projected
