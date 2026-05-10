@@ -12,6 +12,7 @@ import (
 	"roboticus/internal/pluginstate"
 	"roboticus/internal/skillstate"
 	"roboticus/internal/themestate"
+	"roboticus/internal/walletstate"
 )
 
 // BuildTopicSnapshots creates snapshot functions for each dashboard topic.
@@ -24,7 +25,6 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 		TopicAgentStatus: routes.AgentStatus(state.LLM, state.Config),
 		TopicModels:      routes.GetAvailableModels(state.LLM),
 		TopicConfig:      routes.GetCapabilities(),
-		TopicWallet:      routes.GetWalletBalance(state.Store),
 		TopicRoster:      routes.GetRoster(state.Store, state.Config),
 		TopicSubagents:   routes.ListSubagents(state.Store),
 		TopicBreakers:    routes.GetBreakers(state.LLM),
@@ -108,6 +108,22 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 			"dead_letters": deadLetters.Entries,
 			"count":        deadLetters.Count,
 		}
+	}
+
+	snapshots[TopicWallet] = func() any {
+		balance, balanceErr := walletstate.ReadBalance(context.Background(), state.Store)
+		address, addressErr := walletstate.ReadAddress(context.Background(), state.Store)
+		payload := map[string]any{
+			"balance": balance,
+			"address": address,
+		}
+		if balanceErr != nil {
+			payload["balance_error"] = balanceErr.Error()
+		}
+		if addressErr != nil {
+			payload["address_error"] = addressErr.Error()
+		}
+		return payload
 	}
 
 	// Composite stats snapshot.

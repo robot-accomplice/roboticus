@@ -74,6 +74,27 @@ func TestBuildTopicSnapshots_PluginsUsesSharedProducer(t *testing.T) {
 	}
 }
 
+func TestBuildTopicSnapshots_WalletUsesSharedProducer(t *testing.T) {
+	store := testutil.TempStore(t)
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO identity (key, value) VALUES ('wallet_address', '0xabc')`); err != nil {
+		t.Fatalf("seed wallet address: %v", err)
+	}
+
+	snapshots := BuildTopicSnapshots(&AppState{Store: store})
+	snapshot, ok := snapshots[TopicWallet]
+	if !ok {
+		t.Fatal("wallet topic snapshot missing")
+	}
+	payload, ok := snapshot().(map[string]any)
+	if !ok {
+		t.Fatalf("wallet snapshot type = %T", snapshot())
+	}
+	if payload["balance"] == nil || payload["address"] == nil {
+		t.Fatalf("wallet payload missing balance/address: %#v", payload)
+	}
+}
+
 func TestBuildTopicSnapshots_WorkspaceUsesSharedRosterProducer(t *testing.T) {
 	store := testutil.TempStore(t)
 	if _, err := store.ExecContext(context.Background(),

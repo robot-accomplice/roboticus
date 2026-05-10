@@ -3560,6 +3560,7 @@
     _skillsSnapshot: null,
     _pluginsSnapshot: null,
     _channelsSnapshot: null,
+    _walletSnapshot: null,
     _memorySessionId: '',
     _routingProfileDraft: null,
     _routingProfileDefaults: null,
@@ -3847,6 +3848,7 @@
       if (!this._cronSnapshot) this._wsSubscribe(['cron']);
       if (!this._skillsSnapshot) this._wsSubscribe(['skills']);
       if (!this._channelsSnapshot) this._wsSubscribe(['channels']);
+      if (!this._walletSnapshot) this._wsSubscribe(['wallet']);
       return Promise.all([
         fetchWithFallback('/api/agent/status', {}, 'agent status'),
         fetchWithFallback('/api/health', {}, 'health'),
@@ -3855,7 +3857,7 @@
         Promise.resolve({ ok: true, data: this._cronSnapshot || { jobs: [] } }),
         fetchWithFallback('/api/stats/cache', { hit_rate: 0 }, 'cache stats'),
         fetchWithFallback('/api/stats/timeseries?hours=24', { series: {}, labels: [] }, 'timeseries'),
-        fetchWithFallback('/api/wallet/balance', {}, 'wallet'),
+        Promise.resolve({ ok: true, data: (this._walletSnapshot && this._walletSnapshot.balance) || {} }),
         fetchWithFallback('/api/breaker/status', {}, 'breaker'),
         fetchWithFallback('/api/workspace/state', { agents: [] }, 'workspace'),
         fetchWithFallback('/api/stats/costs', { costs: [] }, 'cost stats'),
@@ -6712,9 +6714,10 @@
     },
     renderWallet: function() {
       var self = this;
+      if (!self._walletSnapshot) self._wsSubscribe(['wallet']);
       return Promise.all([
-        api('/api/wallet/balance').catch(function() { return { balance: '0', currency: 'ETH', tokens: [], network: 'Unknown' }; }),
-        api('/api/wallet/address').catch(function() { return { address: '', chain_id: 1, network: 'Unknown' }; }),
+        Promise.resolve((self._walletSnapshot && self._walletSnapshot.balance) || { balance: '0', currency: 'ETH', tokens: [], network: 'Unknown' }),
+        Promise.resolve((self._walletSnapshot && self._walletSnapshot.address) || { address: '', chain_id: 1, network: 'Unknown' }),
         api('/api/stats/transactions?hours=168').catch(function() { return { transactions: [] }; }),
         api('/api/services/swaps?limit=10').catch(function() { return { swap_tasks: [] }; }),
         api('/api/services/tax-payouts?limit=10').catch(function() { return { tax_tasks: [] }; })
@@ -12692,6 +12695,10 @@
       App._channelsSnapshot = data || { channels: [], dead_letters: [] };
       if (App.page === 'integrations') App.navigate('integrations');
     },
+    'wallet.snapshot': function(data) {
+      App._walletSnapshot = data || { balance: {}, address: {} };
+      if (App.page === 'wallet') App.navigate('wallet');
+    },
     'stats.snapshot': function(data) {
       if (App.page === 'overview') App._applyStatsSnapshot(data);
     },
@@ -12732,6 +12739,10 @@
     'channels.changed': function() {
       App._channelsSnapshot = null;
       if (App.page === 'integrations' || App.page === 'overview') App._wsSubscribe(['channels']);
+    },
+    'wallet.changed': function() {
+      App._walletSnapshot = null;
+      if (App.page === 'wallet' || App.page === 'overview') App._wsSubscribe(['wallet']);
     },
     'agency.config.updated': function(data) {
       App._agencyDraft = null;
