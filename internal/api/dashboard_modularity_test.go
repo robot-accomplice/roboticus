@@ -149,6 +149,8 @@ func TestDashboard_InternalMutationsUseWebSocketControlNotREST(t *testing.T) {
 		"/api/plugins/catalog/install",
 		"/api/skills/catalog/install",
 		"/api/skills/catalog/activate",
+		"/api/cron/jobs/' + encodeURIComponent",
+		"/api/cron/jobs',",
 	}
 	for _, needle := range forbidden {
 		if strings.Contains(content, needle) {
@@ -158,6 +160,10 @@ func TestDashboard_InternalMutationsUseWebSocketControlNotREST(t *testing.T) {
 	required := []string{
 		"roster.model.patch",
 		"plugin.catalog.install",
+		"cron.create",
+		"cron.update",
+		"cron.delete",
+		"cron.run",
 		"roster.model.updated",
 		"plugin.install.updated",
 	}

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 
 	"roboticus/internal/api/routes"
+	"roboticus/internal/cronstate"
 	"roboticus/internal/themestate"
 )
 
@@ -21,7 +22,6 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 		TopicModels:      routes.GetAvailableModels(state.LLM),
 		TopicConfig:      routes.GetCapabilities(),
 		TopicSkills:      routes.ListSkills(state.Store),
-		TopicCron:        routes.ListCronJobs(state.Store),
 		TopicPlugins:     routes.ListPlugins(state.Plugins),
 		TopicChannels:    routes.GetChannelsStatus(state.Config, state.Keystore),
 		TopicWallet:      routes.GetWalletBalance(state.Store),
@@ -65,6 +65,21 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 			return map[string]any{"error": err.Error(), "sessions": []any{}}
 		}
 		return payload
+	}
+
+	snapshots[TopicCron] = func() any {
+		jobs, err := cronstate.ReadJobs(context.Background(), state.Store)
+		if err != nil {
+			jobs = map[string]any{"error": err.Error(), "jobs": []any{}}
+		}
+		runs, err := cronstate.ReadRuns(context.Background(), state.Store, 5000)
+		if err != nil {
+			runs = map[string]any{"error": err.Error(), "runs": []any{}}
+		}
+		return map[string]any{
+			"jobs": jobs["jobs"],
+			"runs": runs["runs"],
+		}
 	}
 
 	// Composite stats snapshot.

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"roboticus/internal/core"
+	"roboticus/internal/cronstate"
 	"roboticus/internal/pipeline"
 	"roboticus/internal/plugin"
 	"roboticus/testutil"
@@ -246,6 +247,113 @@ func TestWebSocketControl_SessionLifecycleUsesSharedProducers(t *testing.T) {
 	archiveMsg := handleWebSocketControl(context.Background(), WSHandlerDeps{Store: store}, archivePayload)
 	if archiveMsg.Type != "sessions.archive.response" {
 		t.Fatalf("archive type = %q data=%#v", archiveMsg.Type, archiveMsg.Data)
+	}
+}
+
+func TestWebSocketControl_CronLifecycleUsesSharedProducers(t *testing.T) {
+	store := testutil.TempStore(t)
+	createPayload, err := json.Marshal(ControlCommand{
+		Command: controlCronCreate,
+		Patch: map[string]any{
+			"request_id":    "r-cron-create",
+			"name":          "daily-brief",
+			"schedule_kind": "cron",
+			"schedule_expr": "0 8 * * *",
+			"agent_id":      "duncan",
+			"payload_json":  `{"action":"agent_task","task":"brief me"}`,
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal cron create: %v", err)
+	}
+	createMsg := handleWebSocketControl(context.Background(), WSHandlerDeps{Store: store}, createPayload)
+	if createMsg.Type != "cron.create.response" {
+		t.Fatalf("create type = %q data=%#v", createMsg.Type, createMsg.Data)
+	}
+	cronID, _ := createMsg.Data.(map[string]any)["id"].(string)
+	if cronID == "" {
+		t.Fatalf("create data missing id: %#v", createMsg.Data)
+	}
+
+	updatePayload, err := json.Marshal(ControlCommand{
+		Command: controlCronUpdate,
+		Patch: map[string]any{
+			"request_id":    "r-cron-update",
+			"id":            cronID,
+			"name":          "daily-security-briefing",
+			"schedule_kind": "cron",
+			"schedule_expr": "0 9 * * *",
+			"payload_json":  `{"action":"agent_task","task":"security brief"}`,
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal cron update: %v", err)
+	}
+	updateMsg := handleWebSocketControl(context.Background(), WSHandlerDeps{Store: store}, updatePayload)
+	if updateMsg.Type != "cron.update.response" {
+		t.Fatalf("update type = %q data=%#v", updateMsg.Type, updateMsg.Data)
+	}
+
+	payload, err := cronstate.ReadJobs(context.Background(), store)
+	if err != nil {
+		t.Fatalf("read cron jobs: %v", err)
+	}
+	jobs := payload["jobs"].([]any)
+	if len(jobs) != 1 || jobs[0].(map[string]any)["name"] != "daily-security-briefing" {
+		t.Fatalf("cron jobs = %#v", jobs)
+	}
+
+	deletePayload, err := json.Marshal(ControlCommand{
+		Command: controlCronDelete,
+		Patch:   map[string]any{"request_id": "r-cron-delete", "id": cronID},
+	})
+	if err != nil {
+		t.Fatalf("marshal cron delete: %v", err)
+	}
+	deleteMsg := handleWebSocketControl(context.Background(), WSHandlerDeps{Store: store}, deletePayload)
+	if deleteMsg.Type != "cron.delete.response" {
+		t.Fatalf("delete type = %q data=%#v", deleteMsg.Type, deleteMsg.Data)
+	}
+}
+
+func TestWebSocketControl_CronRunUsesWorkerLifecycle(t *testing.T) {
+	store := testutil.TempStore(t)
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO cron_jobs (id, name, enabled, schedule_kind, schedule_expr, agent_id, payload_json)
+		 VALUES ('cron-run', 'run me', 1, 'cron', '0 * * * *', 'agent1', '{"task":"run"}')`); err != nil {
+		t.Fatalf("insert cron job: %v", err)
+	}
+	runner := &recordingRunner{outcome: &pipeline.Outcome{
+		SessionID: "s-cron",
+		MessageID: "m-cron",
+		TurnID:    "t-cron",
+		Content:   "ran",
+		Model:     "test/model",
+	}}
+	runPayload, err := json.Marshal(ControlCommand{
+		Command: controlCronRun,
+		Patch:   map[string]any{"request_id": "r-cron-run", "id": "cron-run"},
+	})
+	if err != nil {
+		t.Fatalf("marshal cron run: %v", err)
+	}
+	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{Store: store, Pipeline: runner, AgentName: "Duncan"}, runPayload)
+	if msg.Type != "cron.run.response" {
+		t.Fatalf("run type = %q data=%#v", msg.Type, msg.Data)
+	}
+	if runner.cfg.ChannelLabel != "cron" {
+		t.Fatalf("channel label = %q, want cron", runner.cfg.ChannelLabel)
+	}
+	data := msg.Data.(map[string]any)
+	if data["request_id"] != "r-cron-run" || data["output_text"] != "ran" {
+		t.Fatalf("run data = %#v", data)
+	}
+	var runCount int
+	if err := store.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM cron_runs WHERE job_id = 'cron-run'`).Scan(&runCount); err != nil {
+		t.Fatalf("query cron runs: %v", err)
+	}
+	if runCount != 1 {
+		t.Fatalf("cron run count = %d, want 1", runCount)
 	}
 }
 

@@ -24,33 +24,8 @@ func RunCronJobNow(p pipeline.Runner, store *db.Store, agentName ...string) http
 		if len(agentName) > 0 && agentName[0] != "" {
 			cronAgentName = agentName[0]
 		}
-
-		errBus := core.NewErrorBus(r.Context(), 1)
-		defer errBus.Drain(100 * time.Millisecond)
-
-		var outcome *pipeline.Outcome
-		worker := schedule.NewCronWorker(store, "manual-route", 0,
-			schedule.CronExecutorFunc(func(ctx context.Context, job *schedule.CronJob) error {
-				input := pipeline.Input{
-					Content:   job.PayloadJSON,
-					AgentID:   job.AgentID,
-					AgentName: cronAgentName,
-					Platform:  "cron",
-				}
-				if input.AgentID == "" {
-					input.AgentID = "default"
-				}
-				if input.Content == "" {
-					input.Content = "Execute scheduled job: " + job.Name
-				}
-				var err error
-				outcome, err = pipeline.RunPipeline(ctx, p, pipeline.PresetCron(), input)
-				return err
-			}),
-			errBus,
-		)
-
-		if err := worker.RunJobNow(r.Context(), id); err != nil {
+		outcome, err := ExecuteCronJobNow(r.Context(), p, store, id, cronAgentName, "manual-route")
+		if err != nil {
 			var leaseErr *schedule.LeaseError
 			switch {
 			case errors.Is(err, sql.ErrNoRows):
@@ -68,4 +43,55 @@ func RunCronJobNow(p pipeline.Runner, store *db.Store, agentName ...string) http
 		}
 		writeJSON(w, http.StatusOK, outcome)
 	}
+}
+
+// ExecuteCronJobNow runs a single cron job through the same lease/history
+// lifecycle used by the durable worker. Dashboard websocket controls and public
+// REST routes call this shared command seam instead of duplicating run logic.
+func ExecuteCronJobNow(
+	ctx context.Context,
+	runner pipeline.Runner,
+	store *db.Store,
+	id string,
+	agentName string,
+	instanceID string,
+) (*pipeline.Outcome, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if agentName == "" {
+		agentName = "Roboticus"
+	}
+	if instanceID == "" {
+		instanceID = "manual-route"
+	}
+	errBus := core.NewErrorBus(ctx, 1)
+	defer errBus.Drain(100 * time.Millisecond)
+
+	var outcome *pipeline.Outcome
+	worker := schedule.NewCronWorker(store, instanceID, 0,
+		schedule.CronExecutorFunc(func(ctx context.Context, job *schedule.CronJob) error {
+			input := pipeline.Input{
+				Content:   job.PayloadJSON,
+				AgentID:   job.AgentID,
+				AgentName: agentName,
+				Platform:  "cron",
+			}
+			if input.AgentID == "" {
+				input.AgentID = "default"
+			}
+			if input.Content == "" {
+				input.Content = "Execute scheduled job: " + job.Name
+			}
+			var err error
+			outcome, err = pipeline.RunPipeline(ctx, runner, pipeline.PresetCron(), input)
+			return err
+		}),
+		errBus,
+	)
+
+	if err := worker.RunJobNow(ctx, id); err != nil {
+		return nil, err
+	}
+	return outcome, nil
 }

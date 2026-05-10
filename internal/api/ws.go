@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,11 +18,13 @@ import (
 	"roboticus/internal/agentstate"
 	"roboticus/internal/api/routes"
 	"roboticus/internal/core"
+	"roboticus/internal/cronstate"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
 	"roboticus/internal/pipeline"
 	"roboticus/internal/plugin"
 	"roboticus/internal/pluginstate"
+	"roboticus/internal/schedule"
 )
 
 // EventBus is a publish/subscribe hub for real-time events over WebSocket.
@@ -317,6 +320,10 @@ const (
 	controlSessionsDetail    = "sessions.detail"
 	controlSessionsArchive   = "sessions.archive"
 	controlSessionsDelete    = "sessions.delete"
+	controlCronCreate        = "cron.create"
+	controlCronUpdate        = "cron.update"
+	controlCronDelete        = "cron.delete"
+	controlCronRun           = "cron.run"
 	authorityConfirmation    = "CONFIRM AGENCY AUTHORITY CHANGE"
 )
 
@@ -340,11 +347,153 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleSessionsArchiveControl(ctx, deps, cmd)
 	case controlSessionsDelete:
 		return handleSessionsDeleteControl(ctx, deps, cmd)
+	case controlCronCreate:
+		return handleCronCreateControl(ctx, deps, cmd)
+	case controlCronUpdate:
+		return handleCronUpdateControl(ctx, deps, cmd)
+	case controlCronDelete:
+		return handleCronDeleteControl(ctx, deps, cmd)
+	case controlCronRun:
+		return handleCronRunControl(ctx, deps, cmd)
 	case controlAgentMessageSend:
 		return handleAgentMessageControl(ctx, deps, cmd)
 	default:
 		return controlError("control.error", "unknown_command", "unknown control command", nil)
 	}
+}
+
+func handleCronCreateControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	input := cronstate.JobCreate{
+		Name:              stringFromPatch(cmd.Patch, "name"),
+		Description:       stringFromPatch(cmd.Patch, "description"),
+		ScheduleKind:      stringFromPatch(cmd.Patch, "schedule_kind"),
+		ScheduleExpr:      stringFromPatch(cmd.Patch, "schedule_expr"),
+		AgentID:           stringFromPatch(cmd.Patch, "agent_id"),
+		PayloadJSON:       stringFromPatch(cmd.Patch, "payload_json"),
+		DeliveryMode:      stringFromPatch(cmd.Patch, "delivery_mode"),
+		DeliveryChannel:   stringFromPatch(cmd.Patch, "delivery_channel"),
+		DeliveryRecipient: stringFromPatch(cmd.Patch, "delivery_recipient"),
+	}
+	if value, ok := int64FromPatch(cmd.Patch, "schedule_every_ms"); ok {
+		input.ScheduleEveryMs = &value
+	}
+	id, err := cronstate.CreateJobRecord(ctx, deps.Store, input)
+	if err != nil {
+		return cronControlError("cron.create.error", err, requestID)
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicCron)
+	}
+	return ServerMessage{
+		Type:      "cron.create.response",
+		Data:      map[string]any{"request_id": requestID, "id": id, "job_id": id},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handleCronUpdateControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	id := stringFromPatch(cmd.Patch, "id")
+	input := cronstate.JobUpdate{
+		Name:              optionalStringFromPatch(cmd.Patch, "name"),
+		Description:       optionalStringFromPatch(cmd.Patch, "description"),
+		ScheduleKind:      optionalStringFromPatch(cmd.Patch, "schedule_kind"),
+		ScheduleExpr:      optionalStringFromPatch(cmd.Patch, "schedule_expr"),
+		Enabled:           optionalBoolFromPatch(cmd.Patch, "enabled"),
+		PayloadJSON:       optionalStringFromPatch(cmd.Patch, "payload_json"),
+		DeliveryMode:      optionalStringFromPatch(cmd.Patch, "delivery_mode"),
+		DeliveryChannel:   optionalStringFromPatch(cmd.Patch, "delivery_channel"),
+		DeliveryRecipient: optionalStringFromPatch(cmd.Patch, "delivery_recipient"),
+	}
+	if err := cronstate.UpdateJobRecord(ctx, deps.Store, id, input); err != nil {
+		if errors.Is(err, cronstate.ErrNoChanges) {
+			return ServerMessage{
+				Type:      "cron.update.response",
+				Data:      map[string]any{"request_id": requestID, "status": "no changes"},
+				Timestamp: time.Now().UTC().Format(time.RFC3339),
+			}
+		}
+		return cronControlError("cron.update.error", err, requestID)
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicCron)
+	}
+	return ServerMessage{
+		Type:      "cron.update.response",
+		Data:      map[string]any{"request_id": requestID, "status": "updated"},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handleCronDeleteControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	id := stringFromPatch(cmd.Patch, "id")
+	if err := cronstate.DeleteJob(ctx, deps.Store, id); err != nil {
+		return cronControlError("cron.delete.error", err, requestID)
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicCron)
+	}
+	return ServerMessage{
+		Type:      "cron.delete.response",
+		Data:      map[string]any{"request_id": requestID, "status": "deleted"},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handleCronRunControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	id := stringFromPatch(cmd.Patch, "id")
+	agentName := strings.TrimSpace(deps.AgentName)
+	if agentName == "" {
+		agentName = "Roboticus"
+	}
+	outcome, err := routes.ExecuteCronJobNow(ctx, deps.Pipeline, deps.Store, id, agentName, "dashboard-control")
+	if err != nil {
+		return cronControlError("cron.run.error", err, requestID)
+	}
+	if outcome == nil {
+		return controlErrorWithRequest("cron.run.error", "run_failed", "cron job produced no outcome", nil, requestID)
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicCron)
+	}
+	return ServerMessage{
+		Type:      "cron.run.response",
+		Data:      cronRunResponseData(requestID, outcome),
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func cronRunResponseData(requestID string, outcome *pipeline.Outcome) map[string]any {
+	return map[string]any{
+		"request_id":  requestID,
+		"status":      "success",
+		"session_id":  outcome.SessionID,
+		"message_id":  outcome.MessageID,
+		"turn_id":     outcome.TurnID,
+		"output_text": outcome.Content,
+		"model":       outcome.Model,
+		"tokens_in":   outcome.TokensIn,
+		"tokens_out":  outcome.TokensOut,
+	}
+}
+
+func cronControlError(messageType string, err error, requestID string) ServerMessage {
+	code := "failed"
+	switch {
+	case errors.Is(err, sql.ErrNoRows), errors.Is(err, cronstate.ErrNotFound):
+		code = "not_found"
+	case errors.Is(err, cronstate.ErrInvalidJob), errors.Is(err, cronstate.ErrInvalidDeliveryTarget):
+		code = "invalid_request"
+	default:
+		var leaseErr *schedule.LeaseError
+		if errors.As(err, &leaseErr) {
+			code = "lease_conflict"
+		}
+	}
+	return controlErrorWithRequest(messageType, code, err.Error(), nil, requestID)
 }
 
 func handleAgentMessageControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
@@ -616,6 +765,50 @@ func stringSliceFromAny(value any) []string {
 		return out
 	default:
 		return nil
+	}
+}
+
+func stringFromPatch(patch map[string]any, key string) string {
+	value, _ := patch[key].(string)
+	return value
+}
+
+func optionalStringFromPatch(patch map[string]any, key string) *string {
+	value, ok := patch[key]
+	if !ok || value == nil {
+		return nil
+	}
+	if str, ok := value.(string); ok {
+		return &str
+	}
+	return nil
+}
+
+func optionalBoolFromPatch(patch map[string]any, key string) *bool {
+	value, ok := patch[key]
+	if !ok || value == nil {
+		return nil
+	}
+	if b, ok := value.(bool); ok {
+		return &b
+	}
+	return nil
+}
+
+func int64FromPatch(patch map[string]any, key string) (int64, bool) {
+	value, ok := patch[key]
+	if !ok || value == nil {
+		return 0, false
+	}
+	switch typed := value.(type) {
+	case int64:
+		return typed, true
+	case int:
+		return int64(typed), true
+	case float64:
+		return int64(typed), true
+	default:
+		return 0, false
 	}
 }
 

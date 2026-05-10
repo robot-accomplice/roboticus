@@ -3798,12 +3798,13 @@
     },
 
     renderOverview: function() {
+      if (!this._cronSnapshot) this._wsSubscribe(['cron']);
       return Promise.all([
         fetchWithFallback('/api/agent/status', {}, 'agent status'),
         fetchWithFallback('/api/health', {}, 'health'),
         fetchWithFallback('/api/sessions', { sessions: [] }, 'sessions'),
         fetchWithFallback('/api/skills', { skills: [] }, 'skills'),
-        fetchWithFallback('/api/cron/jobs', { jobs: [] }, 'cron jobs'),
+        Promise.resolve({ ok: true, data: this._cronSnapshot || { jobs: [] } }),
         fetchWithFallback('/api/stats/cache', { hit_rate: 0 }, 'cache stats'),
         fetchWithFallback('/api/stats/timeseries?hours=24', { series: {}, labels: [] }, 'timeseries'),
         fetchWithFallback('/api/wallet/balance', {}, 'wallet'),
@@ -5031,14 +5032,10 @@
     renderScheduler: function() {
       var self = this;
       var year = self._calYear, month = self._calMonth;
-      var monthStart = year + '-' + String(month + 1).padStart(2, '0') + '-01 00:00:00';
-      var monthEnd = year + '-' + String(month + 1).padStart(2, '0') + '-' + String(new Date(year, month + 1, 0).getDate()).padStart(2, '0') + ' 23:59:59';
-      return Promise.all([
-        api('/api/cron/jobs'),
-        api('/api/cron/runs?from=' + encodeURIComponent(monthStart) + '&to=' + encodeURIComponent(monthEnd) + '&limit=5000').catch(function() { return { runs: [] }; })
-      ]).then(function(arr) {
-        var jobs = (arr[0] && arr[0].jobs) || [];
-        var runs = (arr[1] && arr[1].runs) || [];
+      if (!self._cronSnapshot) self._wsSubscribe(['cron']);
+      return Promise.resolve(self._cronSnapshot || { jobs: [], runs: [] }).then(function(data) {
+        var jobs = (data && data.jobs) || [];
+        var runs = (data && data.runs) || [];
         jobs.forEach(function(j) { j.color = self._colorForJob(j.id || j.name || 'job'); });
         _cachedCronJobs = jobs;
         var now = new Date();
@@ -11156,7 +11153,7 @@
     if (runBtn) {
       var runIdx = Number(runBtn.getAttribute('data-cal-run')); var rj = _cachedCronJobs[runIdx];
       if (rj && rj.id) {
-        api('/api/cron/jobs/' + encodeURIComponent(rj.id) + '/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+        App._wsControlRequest('cron.run', { id: rj.id }, 120000)
           .then(function(resp) {
             var msg = (resp.status === 'success' ? 'Ran ' : 'Run failed: ') + rj.name + (resp.error ? ' — ' + resp.error : '');
             if (resp.output_text) msg += ' — ' + String(resp.output_text).replace(/\s+/g, ' ').trim().slice(0, 160);
@@ -11171,7 +11168,7 @@
       var idx = Number(delBtn.getAttribute('data-cal-delete')); var j = _cachedCronJobs[idx];
       if (j) {
         if (!confirm('Delete scheduled job "' + j.name + '" and its run history?')) return;
-        api('/api/cron/jobs/' + encodeURIComponent(j.id), { method: 'DELETE' }).then(function() { toast('Deleted "' + j.name + '"'); App.navigate('scheduler'); }).catch(function(err) { toast(err.message || 'Delete failed'); App.navigate('scheduler'); });
+        App._wsControlRequest('cron.delete', { id: j.id }).then(function() { toast('Deleted "' + j.name + '"'); App.navigate('scheduler'); }).catch(function(err) { toast(err.message || 'Delete failed'); App.navigate('scheduler'); });
       }
       return;
     }
@@ -11186,12 +11183,13 @@
       var payloadObj = intent ? { action: 'agent_task', task: intent } : { action: 'log', message: ('scheduled job: ' + name) };
       var jobData = { name: name, description: intent || null, schedule_kind: cron.kind, schedule_expr: cron.expr, payload_json: JSON.stringify(payloadObj), agent_id: App._activeAgentId || 'roboticus' };
       if (App._calModalMode === 'add') {
-        api('/api/cron/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(jobData) }).then(function() { toast('Added "' + name + '"'); App._calModalMode = null; App._calEditJob = null; App.navigate('scheduler'); }).catch(function(err) { toast(err.message || 'Add failed'); });
+        App._wsControlRequest('cron.create', jobData).then(function() { toast('Added "' + name + '"'); App._calModalMode = null; App._calEditJob = null; App.navigate('scheduler'); }).catch(function(err) { toast(err.message || 'Add failed'); });
       } else {
         var editIdx = App._calEditJob && App._calEditJob._idx;
         var editJob = editIdx != null ? _cachedCronJobs[editIdx] : null;
         if (editJob && editJob.id) {
-          api('/api/cron/jobs/' + encodeURIComponent(editJob.id), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(jobData) }).then(function() { toast('Updated "' + name + '"'); App._calModalMode = null; App._calEditJob = null; App.navigate('scheduler'); }).catch(function(err) { toast(err.message || 'Update failed'); });
+          jobData.id = editJob.id;
+          App._wsControlRequest('cron.update', jobData).then(function() { toast('Updated "' + name + '"'); App._calModalMode = null; App._calEditJob = null; App.navigate('scheduler'); }).catch(function(err) { toast(err.message || 'Update failed'); });
         } else { toast('Cannot update: job ID missing'); }
       }
       return;
@@ -12661,6 +12659,10 @@
       App._sessionsSnapshot = data || { sessions: [] };
       if (App.page === 'sessions') App.navigate('sessions');
     },
+    'cron.snapshot': function(data) {
+      App._cronSnapshot = data || { jobs: [], runs: [] };
+      if (App.page === 'scheduler') App.navigate('scheduler');
+    },
     'stats.snapshot': function(data) {
       if (App.page === 'overview') App._applyStatsSnapshot(data);
     },
@@ -12677,6 +12679,10 @@
     'sessions.changed': function() {
       App._sessionsSnapshot = null;
       if (App.page === 'sessions') App._wsSubscribe(['sessions']);
+    },
+    'cron.changed': function() {
+      App._cronSnapshot = null;
+      if (App.page === 'scheduler') App._wsSubscribe(['cron']);
     },
     'agency.config.updated': function(data) {
       App._agencyDraft = null;

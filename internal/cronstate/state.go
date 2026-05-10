@@ -57,6 +57,14 @@ type JobUpdate struct {
 }
 
 func ReadJobs(ctx context.Context, store *db.Store) (map[string]any, error) {
+	return readJobs(ctx, store, true)
+}
+
+func ReadJobsStrict(ctx context.Context, store *db.Store) (map[string]any, error) {
+	return readJobs(ctx, store, false)
+}
+
+func readJobs(ctx context.Context, store *db.Store, tolerateMissingSchema bool) (map[string]any, error) {
 	if store == nil {
 		return map[string]any{"jobs": []any{}}, nil
 	}
@@ -65,7 +73,7 @@ func ReadJobs(ctx context.Context, store *db.Store) (map[string]any, error) {
 	}
 	rows, err := db.NewRouteQueries(store).ListCronJobs(ctx)
 	if err != nil {
-		if isMissingSchemaError(err) {
+		if tolerateMissingSchema && isMissingSchemaError(err) {
 			return map[string]any{"jobs": []any{}}, nil
 		}
 		return nil, err
@@ -91,6 +99,7 @@ func ReadJobs(ctx context.Context, store *db.Store) (map[string]any, error) {
 			"schedule_kind":      scheduleKind,
 			"agent_id":           agentID,
 			"payload":            payloadJSON,
+			"payload_json":       payloadJSON,
 			"delivery_mode":      deliveryMode,
 			"delivery_channel":   deliveryChannel,
 			"delivery_recipient": deliveryRecipient,
@@ -122,6 +131,14 @@ func ReadJobs(ctx context.Context, store *db.Store) (map[string]any, error) {
 }
 
 func ReadRuns(ctx context.Context, store *db.Store, limit int) (map[string]any, error) {
+	return readRuns(ctx, store, limit, true)
+}
+
+func ReadRunsStrict(ctx context.Context, store *db.Store, limit int) (map[string]any, error) {
+	return readRuns(ctx, store, limit, false)
+}
+
+func readRuns(ctx context.Context, store *db.Store, limit int, tolerateMissingSchema bool) (map[string]any, error) {
 	if store == nil {
 		return map[string]any{"runs": []any{}}, nil
 	}
@@ -133,7 +150,7 @@ func ReadRuns(ctx context.Context, store *db.Store, limit int) (map[string]any, 
 	}
 	rows, err := db.NewRouteQueries(store).ListCronRuns(ctx, limit)
 	if err != nil {
-		if isMissingSchemaError(err) {
+		if tolerateMissingSchema && isMissingSchemaError(err) {
 			return map[string]any{"runs": []any{}}, nil
 		}
 		return nil, err
