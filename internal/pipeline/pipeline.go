@@ -495,6 +495,9 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (*Outcome, 
 	if out, err := p.stageArtifactBlockedDestinationDirect(ctx, pc); out != nil || err != nil {
 		return out, err
 	}
+	if out, err := p.stageArtifactWriteDirect(ctx, pc); out != nil || err != nil {
+		return out, err
+	}
 	if out, err := p.stageFileExistenceDirect(ctx, pc); out != nil || err != nil {
 		return out, err
 	}

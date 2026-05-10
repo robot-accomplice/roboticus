@@ -42,6 +42,10 @@ func requestedMarkdownFilename(prompt string) string {
 
 func (p *Pipeline) stageArtifactBlockedDestinationDirect(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
 	pc.tr.BeginSpan("artifact_blocked_destination_direct")
+	if looksLikeArtifactWriteRetryTurn(pc.storedContent) {
+		pc.tr.EndSpan("skipped")
+		return nil, nil
+	}
 	target, ok := parseDirectArtifactDestination(pc.content)
 	if !ok {
 		pc.tr.EndSpan("skipped")
@@ -75,6 +79,7 @@ func (p *Pipeline) stageArtifactBlockedDestinationDirect(ctx context.Context, pc
 	}
 	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
 	p.storeTurnDiagnostics(ctx, pc.dr)
+	p.persistDirectAssistantMessage(ctx, pc.session, content)
 	p.tasks.Complete(pc.taskID)
 	return p.guardOutcome(pc.cfg, pc.session, &Outcome{
 		SessionID: pc.session.ID,

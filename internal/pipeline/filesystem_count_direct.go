@@ -16,30 +16,56 @@ import (
 
 var directMarkdownCountInRE = regexp.MustCompile(`(?i)\bcount\s+markdown\s+files\s+recursively\s+in\s+(.+?)\s+and\s+return\s+only\s+the\s+number\b`)
 
-func parseDirectMarkdownCountTarget(prompt string, sess *Session, currentRoot string) (string, bool) {
+type directMarkdownCountRequest struct {
+	target    string
+	countOnly bool
+}
+
+func parseDirectMarkdownCountRequest(prompt string, sess *Session, currentRoot string) (directMarkdownCountRequest, bool) {
 	lower := strings.ToLower(strings.Join(strings.Fields(prompt), " "))
-	if !strings.Contains(lower, "count markdown files recursively") || !strings.Contains(lower, "return only the number") {
-		return "", false
+	if !strings.Contains(lower, "count markdown files recursively") {
+		return directMarkdownCountRequest{}, false
+	}
+	countOnly := strings.Contains(lower, "return only the number")
+	if !countOnly && !containsAnyMarker(lower, []string{"report the count", "report count", "tool-backed method", "method"}) {
+		return directMarkdownCountRequest{}, false
+	}
+	makeRequest := func(target string) (directMarkdownCountRequest, bool) {
+		if target == "" {
+			return directMarkdownCountRequest{}, false
+		}
+		return directMarkdownCountRequest{target: target, countOnly: countOnly}, true
 	}
 	if strings.Contains(lower, "target docs dir") {
 		if target := findSessionAliasPath(sess, "target docs dir means "); target != "" {
-			return target, true
+			return makeRequest(target)
 		}
 		if currentRoot != "" {
-			return filepath.Join(currentRoot, "docs"), true
+			return makeRequest(filepath.Join(currentRoot, "docs"))
 		}
+	}
+	if countOnly {
+		if match := directMarkdownCountInRE.FindStringSubmatch(prompt); len(match) == 2 {
+			candidate := strings.Trim(strings.TrimSpace(match[1]), "`'\"")
+			switch strings.ToLower(candidate) {
+			case "workspace", "the workspace", "current workspace":
+				return directMarkdownCountRequest{}, false
+			}
+			return makeRequest(candidate)
+		}
+	}
+	if candidates := extractInspectionPathCandidates(prompt); len(candidates) == 1 {
+		return makeRequest(candidates[0])
 	}
 	if match := directMarkdownCountInRE.FindStringSubmatch(prompt); len(match) == 2 {
 		candidate := strings.Trim(strings.TrimSpace(match[1]), "`'\"")
 		switch strings.ToLower(candidate) {
 		case "workspace", "the workspace", "current workspace":
-			return "", false
+			return directMarkdownCountRequest{}, false
 		}
-		if candidate != "" {
-			return candidate, true
-		}
+		return makeRequest(candidate)
 	}
-	return "", false
+	return directMarkdownCountRequest{}, false
 }
 
 func findSessionAliasPath(sess *Session, marker string) string {
@@ -70,11 +96,12 @@ func findSessionAliasPath(sess *Session, marker string) string {
 
 func (p *Pipeline) stageFilesystemCountDirect(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
 	pc.tr.BeginSpan("filesystem_count_direct")
-	target, ok := parseDirectMarkdownCountTarget(pc.content, pc.session, p.currentRoot)
+	req, ok := parseDirectMarkdownCountRequest(pc.content, pc.session, p.currentRoot)
 	if !ok {
 		pc.tr.EndSpan("skipped")
 		return nil, nil
 	}
+	target := req.target
 	if p.store == nil {
 		pc.tr.EndSpan("error")
 		return nil, core.NewError(core.ErrConfig, "database store not available for filesystem count proof")
@@ -112,11 +139,15 @@ func (p *Pipeline) stageFilesystemCountDirect(ctx context.Context, pc *pipelineC
 	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
 	p.storeTurnDiagnostics(ctx, pc.dr)
 	p.tasks.Complete(pc.taskID)
+	content := fmt.Sprintf("%d", count)
+	if !req.countOnly {
+		content = fmt.Sprintf("%d markdown files found under %s using recursive runtime filesystem enumeration with pattern **/*.md.", count, resolved)
+	}
 	return p.guardOutcome(pc.cfg, pc.session, &Outcome{
 		SessionID: pc.session.ID,
 		MessageID: pc.msgID,
 		TurnID:    pc.turnID,
-		Content:   fmt.Sprintf("%d", count),
+		Content:   content,
 		Model:     "runtime/filesystem",
 	}), nil
 }

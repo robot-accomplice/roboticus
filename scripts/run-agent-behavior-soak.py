@@ -241,6 +241,11 @@ class LogMonitorPattern:
 
 LOG_MONITOR_PATTERNS = [
     LogMonitorPattern(
+        "database_live_snapshot_transient",
+        "stress_only",
+        re.compile(r"(?i)database live quick_check failed but consistent snapshot verified"),
+    ),
+    LogMonitorPattern(
         "database_corruption",
         "release_gate",
         re.compile(r"(?i)(database quick_check failed|corruption found|database disk image is malformed)"),
@@ -1013,6 +1018,22 @@ def scan_soak_log(log_path: Optional[Path]) -> Dict[str, object]:
         for line_no, line in enumerate(fh, start=1):
             text = line.rstrip("\n")
             matched = False
+            if re.search(r"(?i)database live quick_check failed but consistent snapshot verified", text):
+                matched = True
+                category = "database_live_snapshot_transient"
+                severity = "stress_only"
+                counts_by_category[category] = counts_by_category.get(category, 0) + 1
+                counts_by_severity[severity] = counts_by_severity.get(severity, 0) + 1
+                if len(findings) < 25:
+                    findings.append(
+                        {
+                            "line": line_no,
+                            "category": category,
+                            "severity": severity,
+                            "message": text[:1000],
+                        }
+                    )
+                continue
             for entry in LOG_MONITOR_PATTERNS:
                 if not entry.pattern.search(text):
                     continue

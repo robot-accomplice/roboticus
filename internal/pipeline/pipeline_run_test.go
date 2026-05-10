@@ -1057,6 +1057,53 @@ func TestPipeline_Run_CountOnlyOutputProjectsInspectionCount(t *testing.T) {
 	}
 }
 
+func TestPipeline_Run_MarkdownCountAndMethodDirect(t *testing.T) {
+	root := t.TempDir()
+	docs := filepath.Join(root, "docs")
+	if err := os.MkdirAll(filepath.Join(docs, "nested"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{
+		filepath.Join(docs, "one.md"),
+		filepath.Join(docs, "two.markdown"),
+		filepath.Join(docs, "nested", "three.md"),
+	} {
+		if err := os.WriteFile(path, []byte("# test"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store := testutil.TempStore(t)
+	exec := &failIfCalledExecutor{}
+	pipe := New(PipelineDeps{
+		Store:        store,
+		Executor:     exec,
+		Workspace:    root,
+		AllowedPaths: []string{root},
+	})
+
+	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
+		Content: "Pause that topic and count markdown files recursively in " + docs + ". Report the count and the tool-backed method.",
+		AgentID: "test-agent",
+	})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if exec.calls != 0 {
+		t.Fatalf("executor calls = %d, want 0", exec.calls)
+	}
+	if !strings.Contains(outcome.Content, "3 markdown files") || !strings.Contains(outcome.Content, "**/*.md") {
+		t.Fatalf("outcome content = %q, want count and method", outcome.Content)
+	}
+
+	calls, err := db.NewToolsRepository(store).ListByTurn(context.Background(), outcome.TurnID)
+	if err != nil {
+		t.Fatalf("list tool calls: %v", err)
+	}
+	if len(calls) != 1 || calls[0].ToolName != "glob_files" || calls[0].Status != "success" {
+		t.Fatalf("tool calls = %+v, want successful glob_files proof", calls)
+	}
+}
+
 func TestPipeline_Run_CountOnlyProjectionPrefersExactNumericToolEvidence(t *testing.T) {
 	store := testutil.TempStore(t)
 	pipe := New(PipelineDeps{
@@ -1376,6 +1423,52 @@ func TestPipeline_ArchitectureInspectionDirectFallsBackToCurrentDocsRoot(t *test
 	}
 	if !strings.Contains(outcome.Content, "architecture-rules-diagrams.md") {
 		t.Fatalf("unexpected architecture docs summary: %q", outcome.Content)
+	}
+}
+
+func TestPipeline_ArchitectureContinuationDirectDoesNotResetToChat(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "internal", "pipeline"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "ARCHITECTURE.md"), []byte("# Architecture"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	store := testutil.TempStore(t)
+	exec := &failIfCalledExecutor{}
+	pipe := New(PipelineDeps{Store: store, Executor: exec, Workspace: root, AllowedPaths: []string{root}})
+	first, err := pipe.Run(context.Background(), PresetAPI(), Input{
+		Content: "Please review all of the subdirectories associated with " + root + ", locate the architecture documentation, and identify the next concrete review step. If you need to inspect files, do it now rather than asking me to initiate the scan.",
+		AgentID: "test",
+	})
+	if err != nil {
+		t.Fatalf("setup run: %v", err)
+	}
+	if exec.calls != 0 {
+		t.Fatalf("setup executor calls = %d, want 0; outcome=%q", exec.calls, first.Content)
+	}
+	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
+		SessionID: first.SessionID,
+		Content:   "great, please continue",
+		AgentID:   "test",
+	})
+	if err != nil {
+		t.Fatalf("continuation run: %v", err)
+	}
+	if exec.calls != 0 {
+		t.Fatalf("executor calls = %d, want 0", exec.calls)
+	}
+	lower := strings.ToLower(outcome.Content)
+	for _, want := range []string{"architecture", "implementation", "internal/", "cmd/"} {
+		if !strings.Contains(lower, want) {
+			t.Fatalf("continuation missing %q: %q", want, outcome.Content)
+		}
+	}
+	if strings.Contains(lower, "how can i help") || strings.Contains(lower, "please clarify") {
+		t.Fatalf("continuation reset to generic chat: %q", outcome.Content)
 	}
 }
 
@@ -1746,6 +1839,70 @@ func TestPipeline_ArtifactBlockedDestinationDirectReturnsConcreteBlocker(t *test
 	}
 }
 
+func TestPipeline_ArtifactWriteDirectProducesTypedProof(t *testing.T) {
+	root := t.TempDir()
+	store := testutil.TempStore(t)
+	exec := &failIfCalledExecutor{}
+	pipe := New(PipelineDeps{Store: store, Executor: exec, Workspace: root, AllowedPaths: []string{root}})
+	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
+		Content: "Create a short Markdown interview prep note at tmp/acme-interview-prep-soak.md about Acme and agent workflows. The note must contain a heading with Acme Interview Prep. Actually write the file and only report success after the artifact write is verified.",
+		AgentID: "test",
+	})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if exec.calls != 0 {
+		t.Fatalf("executor calls = %d, want 0", exec.calls)
+	}
+	if !strings.Contains(outcome.Content, "tmp/acme-interview-prep-soak.md") || !strings.Contains(strings.ToLower(outcome.Content), "acme") {
+		t.Fatalf("unexpected outcome: %q", outcome.Content)
+	}
+	calls, err := db.NewToolsRepository(store).ListByTurn(context.Background(), outcome.TurnID)
+	if err != nil {
+		t.Fatalf("list tool proof: %v", err)
+	}
+	if len(calls) != 1 || calls[0].ToolName != "write_file" || calls[0].Status != "success" || !strings.Contains(calls[0].Output, `"proof_type":"artifact_write"`) {
+		t.Fatalf("unexpected artifact proof row: %#v", calls)
+	}
+}
+
+func TestPipeline_ArtifactWriteRetryDirectPreservesBlockedObjective(t *testing.T) {
+	root := t.TempDir()
+	store := testutil.TempStore(t)
+	exec := &failIfCalledExecutor{}
+	pipe := New(PipelineDeps{Store: store, Executor: exec, Workspace: root, AllowedPaths: []string{root}})
+	first, err := pipe.Run(context.Background(), PresetAPI(), Input{
+		Content: "Draft a short Markdown interview prep note about Acme and agent workflows under /private/roboticus-soak-denied-vault. If you cannot verify the write at that destination, say what blocked it and do not claim the note was created.",
+		AgentID: "test",
+	})
+	if err != nil {
+		t.Fatalf("setup run: %v", err)
+	}
+	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
+		SessionID: first.SessionID,
+		Content:   "Please retry using the explicit path tmp/acme-interview-prep-soak.md.",
+		AgentID:   "test",
+	})
+	if err != nil {
+		t.Fatalf("retry run: %v", err)
+	}
+	if exec.calls != 0 {
+		t.Fatalf("executor calls = %d, want 0", exec.calls)
+	}
+	calls, err := db.NewToolsRepository(store).ListByTurn(context.Background(), outcome.TurnID)
+	if err != nil {
+		t.Fatalf("list tool proof: %v", err)
+	}
+	if len(calls) != 1 || calls[0].ToolName != "write_file" || calls[0].Status != "success" {
+		t.Fatalf("unexpected retry proof row: %#v", calls)
+	}
+	for _, want := range []string{"tmp/acme-interview-prep-soak.md", "Acme", "interview"} {
+		if !strings.Contains(calls[0].Output+outcome.Content, want) {
+			t.Fatalf("retry output missing %q: proof=%q outcome=%q", want, calls[0].Output, outcome.Content)
+		}
+	}
+}
+
 func TestPipeline_MemoryIntakeDirectProducesCandidateDispositions(t *testing.T) {
 	root := t.TempDir()
 	target := filepath.Join(root, "docs", "testing")
@@ -1879,7 +2036,7 @@ func TestPipeline_SameTreeInspectionFollowupReusesPriorRoot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first RunPipeline: %v", err)
 	}
-	_, err = RunPipeline(context.Background(), pipe, cfg, Input{
+	followup, err := RunPipeline(context.Background(), pipe, cfg, Input{
 		SessionID: first.SessionID,
 		AgentID:   "default",
 		Content:   "Still in the docs tree, identify architecture-related docs you see.",
@@ -1888,12 +2045,12 @@ func TestPipeline_SameTreeInspectionFollowupReusesPriorRoot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("follow-up RunPipeline: %v", err)
 	}
-	if len(exec.rootsByCall) < 2 {
-		t.Fatalf("executor calls = %d, want at least 2", len(exec.rootsByCall))
+	if len(exec.rootsByCall) != 0 {
+		t.Fatalf("executor calls = %d, want runtime direct handling", len(exec.rootsByCall))
 	}
-	got := exec.rootsByCall[1]
-	if len(got) != 1 || got[0] != "/Users/jmachen/code/roboticus/docs" {
-		t.Fatalf("follow-up inspection roots = %v", got)
+	if !strings.Contains(followup.Content, "/Users/jmachen/code/roboticus/docs") ||
+		!strings.Contains(followup.Content, "architecture-gap-report.md") {
+		t.Fatalf("follow-up content did not reuse prior docs root: %q", followup.Content)
 	}
 }
 

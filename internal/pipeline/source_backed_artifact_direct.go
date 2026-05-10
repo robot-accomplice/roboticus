@@ -109,6 +109,7 @@ func (p *Pipeline) stageSourceBackedArtifactDirect(ctx context.Context, pc *pipe
 	out := fmt.Sprintf("Created `%s` from `%s` with typed source-read and artifact-write proof.", intent.Path, intent.URL)
 	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
 	p.storeTurnDiagnostics(ctx, pc.dr)
+	p.persistDirectAssistantMessage(ctx, pc.session, out)
 	p.tasks.Complete(pc.taskID)
 	return p.guardOutcome(pc.cfg, pc.session, &Outcome{
 		SessionID: pc.session.ID,

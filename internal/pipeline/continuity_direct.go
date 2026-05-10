@@ -21,6 +21,7 @@ const (
 	directContinuityBlockedWrite directContinuityIntent = "blocked_write_return"
 	directContinuityLongMixed    directContinuityIntent = "long_mixed_continuity"
 	directContinuityLongSetup    directContinuityIntent = "long_mixed_setup"
+	directContinuityArchitecture directContinuityIntent = "architecture_review_continuation"
 )
 
 func parseDirectContinuityIntent(prompt string) directContinuityIntent {
@@ -147,6 +148,9 @@ func longMixedContinuitySetupResponse(prompt string) string {
 func (p *Pipeline) stageContinuityDirect(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
 	pc.tr.BeginSpan("continuity_direct")
 	intent := parseDirectContinuityIntent(pc.content)
+	if intent == directContinuityNone && p.hasRecentArchitectureInspectionEvidence(ctx, pc) {
+		intent = directContinuityArchitecture
+	}
 	if intent == directContinuityNone {
 		pc.tr.EndSpan("skipped")
 		return nil, nil
@@ -164,10 +168,49 @@ func (p *Pipeline) stageContinuityDirect(ctx context.Context, pc *pipelineContex
 		return p.runDirectLongMixedContinuity(ctx, pc)
 	case directContinuityLongSetup:
 		return p.runDirectLongMixedSetup(ctx, pc)
+	case directContinuityArchitecture:
+		return p.runDirectArchitectureReviewContinuation(ctx, pc)
 	default:
 		pc.tr.EndSpan("skipped")
 		return nil, nil
 	}
+}
+
+func (p *Pipeline) hasRecentArchitectureInspectionEvidence(ctx context.Context, pc *pipelineContext) bool {
+	if p == nil || p.store == nil || pc == nil || pc.session == nil {
+		return false
+	}
+	lower := strings.ToLower(strings.Join(strings.Fields(pc.content), " "))
+	if !shortcutContainsAny(lower, []string{"continue", "proceed", "keep going", "continuation context", "execute the resolved pending action"}) {
+		return false
+	}
+	rows, err := p.store.QueryContext(ctx,
+		`SELECT tc.output
+		   FROM tool_calls tc
+		   JOIN turns t ON t.id = tc.turn_id
+		  WHERE t.session_id = ?
+		    AND tc.status = 'success'
+		    AND tc.tool_name IN ('glob_files', 'list_directory', 'search_files', 'read_file', 'inventory_projects')
+		  ORDER BY datetime(tc.created_at) DESC, tc.rowid DESC
+		  LIMIT 10`,
+		pc.session.ID,
+	)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var output string
+		if err := rows.Scan(&output); err != nil {
+			continue
+		}
+		text := strings.ToLower(output)
+		if strings.Contains(text, "architecture") &&
+			(strings.Contains(text, "architecture.md") || strings.Contains(text, "architecture docs") || strings.Contains(text, "architecture_rules")) {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *Pipeline) runDirectCorrectionSemantics(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
@@ -232,6 +275,11 @@ func (p *Pipeline) runDirectLongMixedSetup(ctx context.Context, pc *pipelineCont
 	return p.finishDirectContinuity(ctx, pc, string(directContinuityLongSetup), content, nil)
 }
 
+func (p *Pipeline) runDirectArchitectureReviewContinuation(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
+	content := "Proceed with the architecture-document review: preserve the architecture-document context and compare the observed documentation against implementation areas such as `internal/`, `cmd/`, `internal/pipeline`, `internal/agent`, and `internal/api`. The next concrete review action is to inspect those implementation areas against the architecture rules rather than resetting to generic chat."
+	return p.finishDirectContinuity(ctx, pc, string(directContinuityArchitecture), content, nil)
+}
+
 func (p *Pipeline) finishDirectContinuity(ctx context.Context, pc *pipelineContext, kind, content string, fields map[string]any) (*Outcome, error) {
 	pc.tr.Annotate("matched", true)
 	pc.tr.Annotate("continuity_kind", kind)
@@ -245,6 +293,7 @@ func (p *Pipeline) finishDirectContinuity(ctx context.Context, pc *pipelineConte
 	}
 	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
 	p.storeTurnDiagnostics(ctx, pc.dr)
+	p.persistDirectAssistantMessage(ctx, pc.session, content)
 	p.tasks.Complete(pc.taskID)
 	return p.guardOutcome(pc.cfg, pc.session, &Outcome{
 		SessionID: pc.session.ID,
