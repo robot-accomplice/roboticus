@@ -60,6 +60,36 @@ func TestVerifyResponse_FailsWhenContradictionsIgnored(t *testing.T) {
 	}
 }
 
+func TestVerifyResponse_AllowsNarrowSessionRecallWithIrrelevantContradictions(t *testing.T) {
+	ctx := VerificationContext{
+		UserPrompt:           "What release-drill codename did I ask you to remember?",
+		HasEvidence:          true,
+		HasCanonicalEvidence: true,
+		HasContradictions:    true,
+		EvidenceItems: []string{
+			"session history: Remember this release-drill fact: the codename is blue heron.",
+			"semantic memory: a prior unrelated deployment note mentioned red falcon.",
+		},
+		Contradictions: []session.ContradictionEvidence{
+			{
+				Kind:           "value_conflict",
+				Topic:          "deployment status",
+				Summary:        "deployment status evidence disagrees",
+				SharedKeywords: []string{"deployment", "status"},
+				EvidenceItems: []string{
+					"Deployment status was green.",
+					"Deployment status was blocked.",
+				},
+			},
+		},
+	}
+
+	result := VerifyResponse(`The release-drill codename you asked me to remember is "Blue Heron".`, ctx)
+	if !result.Passed {
+		t.Fatalf("expected irrelevant contradictions to stay neutral for directly supported session recall, got %+v", result.Issues)
+	}
+}
+
 func TestVerifyResponse_FailsWhenMultipartPromptUndercovered(t *testing.T) {
 	ctx := VerificationContext{
 		UserPrompt: "Explain the root cause and propose a remediation plan",

@@ -234,6 +234,7 @@ func verificationSubgoals(prompt string) []string {
 func VerifyResponse(content string, ctx VerificationContext) VerificationResult {
 	result := VerificationResult{Passed: true}
 	lowerContent := strings.ToLower(content)
+	claims := ExtractClaims(content)
 	artifactProofPrimary := contradictionChecksSuppressedByArtifactProof(ctx, content)
 	artifactClaims := CompareArtifactClaims(content, ctx.ExpectedArtifacts, ctx.SourceArtifacts, ctx.ArtifactProofs, ctx.InspectionProofs, ctx.UserPrompt)
 	allowsArtifactBackedCompletion := verificationAllowsArtifactBackedCompletion(ctx)
@@ -260,7 +261,7 @@ func VerifyResponse(content string, ctx VerificationContext) VerificationResult 
 		}
 	}
 
-	if ctx.HasContradictions && !artifactProofPrimary && !containsAny(lowerContent,
+	if verificationRequiresContradictionAcknowledgement(ctx, claims) && !artifactProofPrimary && !containsAny(lowerContent,
 		"conflict", "contradict", "inconsistent", "unclear", "mixed evidence", "however",
 		"sources disagree", "depending on", "disagree", "differs", "differ ",
 	) {
@@ -408,12 +409,32 @@ func VerifyResponse(content string, ctx VerificationContext) VerificationResult 
 	// Claim-level verification: parse the response into individual claims with
 	// certainty metadata and check each absolute claim for evidence support,
 	// contradiction reconciliation, and canonical anchoring on high-risk queries.
-	claims := ExtractClaims(content)
 	upgradeClaimCertaintyWithClassifier(claims, ctx.CertaintyClassifier)
 	verifyClaimLevel(content, ctx, claims, &result)
 	verifyExecutiveState(lowerContent, ctx, &result)
 
 	return result
+}
+
+func verificationRequiresContradictionAcknowledgement(ctx VerificationContext, claims []VerifiedClaim) bool {
+	if !ctx.HasContradictions {
+		return false
+	}
+	if len(ctx.Contradictions) == 0 {
+		// Legacy callers can only provide a coarse contradiction flag, so keep
+		// the old conservative behavior when there is no structured evidence
+		// available to prove relevance.
+		return true
+	}
+	if len(claims) == 0 {
+		return true
+	}
+	for _, claim := range claims {
+		if len(claimContradictions(claim, ctx.Contradictions)) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func verificationRequiresGapAwareUncertainty(ctx VerificationContext) bool {
