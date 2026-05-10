@@ -1866,6 +1866,38 @@ func TestPipeline_ArtifactWriteDirectProducesTypedProof(t *testing.T) {
 	}
 }
 
+func TestPipeline_ArtifactWriteDirectPreservesAbsoluteDestinationAndExactContent(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(root, "manual-release-artifact.md")
+	store := testutil.TempStore(t)
+	exec := &failIfCalledExecutor{}
+	pipe := New(PipelineDeps{Store: store, Executor: exec, Workspace: root, AllowedPaths: []string{root}})
+	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
+		Content: "Create a markdown file at " + target + " containing exactly the line: manual release artifact proof",
+		AgentID: "test",
+	})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if exec.calls != 0 {
+		t.Fatalf("executor calls = %d, want 0", exec.calls)
+	}
+	if !strings.Contains(outcome.Content, target) {
+		t.Fatalf("outcome did not preserve absolute target: %q", outcome.Content)
+	}
+	data, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatalf("read target: %v", err)
+	}
+	if string(data) != "manual release artifact proof" {
+		t.Fatalf("artifact content = %q", string(data))
+	}
+	nested := filepath.Join(root, strings.TrimPrefix(target, string(filepath.Separator)))
+	if _, err := os.Stat(nested); !os.IsNotExist(err) {
+		t.Fatalf("unexpected nested relative artifact at %s", nested)
+	}
+}
+
 func TestPipeline_ArtifactWriteRetryDirectPreservesBlockedObjective(t *testing.T) {
 	root := t.TempDir()
 	store := testutil.TempStore(t)

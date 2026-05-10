@@ -67,16 +67,18 @@ type artifactTargetMatch struct {
 	End   int
 }
 
-var artifactTargetPattern = regexp.MustCompile(`(?i)\b(?:[a-z0-9_][a-z0-9_.-]*/)*[a-z0-9_][a-z0-9_.-]*\.(?:md|markdown|txt|json|yaml|yml|toml)\b`)
+const artifactPathPatternSource = `(?:/[^\s<>"')\]]*/)?(?:[a-z0-9_][a-z0-9_.-]*/)*[a-z0-9_][a-z0-9_.-]*\.(?:md|markdown|txt|json|yaml|yml|toml)`
+
+var artifactTargetPattern = regexp.MustCompile(`(?i)` + artifactPathPatternSource + `\b`)
 var artifactContainerDirPattern = regexp.MustCompile(`(?i)\b(?:in|under|within)\s+((?:[a-z0-9_][a-z0-9_.-]*/)+)`)
-var sourceArtifactRefPattern = regexp.MustCompile(`(?i)\b(?:read|inspect|open|parse|use|using|from)\s+((?:[a-z0-9_][a-z0-9_.-]*/)*[a-z0-9_][a-z0-9_.-]*\.(?:md|markdown|txt|json|yaml|yml|toml))\b`)
+var sourceArtifactRefPattern = regexp.MustCompile(`(?i)\b(?:read|inspect|open|parse|use|using|from)\s+(` + artifactPathPatternSource + `)\b`)
 var sourceURLPattern = regexp.MustCompile(`https?://[^\s<>"')\]]+`)
 var artifactAboutPhrasePattern = regexp.MustCompile(`(?i)\babout\s+([a-z0-9][a-z0-9 _-]{2,80}?)(?:[.;,]|$|\s+the\s+file\b|\s+do\s+not\b)`)
 var artifactHeadingContainingPattern = regexp.MustCompile(`(?i)\bheading\s+containing\s+([a-z0-9][a-z0-9 _-]{2,80}?)(?:[.;,]|$|\s+do\s+not\b)`)
 
-const artifactContentDirectivePattern = `(?:with\s+content|(?:should\s+)?contain(?:ing)?\s+exactly)`
+const artifactContentDirectivePattern = `(?:with\s+content|(?:should\s+)?contain(?:ing)?\s+exactly(?:\s+the\s+line)?)`
 
-var inlineExactArtifactPattern = regexp.MustCompile(`(?is)(?:\bfile\s+\d+\s*:\s*)?\b((?:[a-z0-9_][a-z0-9_.-]*/)*[a-z0-9_][a-z0-9_.-]*\.(?:md|markdown|txt|json|yaml|yml|toml))\b(?:\s+(?:in|under|within|at)\s+([^\n\r\t:]{1,180}?))?\s+(?:that\s+)?` + artifactContentDirectivePattern + `\s*:?\s*`)
+var inlineExactArtifactPattern = regexp.MustCompile(`(?is)(?:\bfile\s+\d+\s*:\s*)?(` + artifactPathPatternSource + `)\b(?:\s+(?:in|under|within|at)\s+([^\n\r\t:]{1,180}?))?\s+(?:that\s+)?` + artifactContentDirectivePattern + `\s*:?\s*`)
 var ordinalExactContentPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?is)\b(?:the\s+)?first\b.{0,120}?\b` + artifactContentDirectivePattern + `\s*:?\s*`),
 	regexp.MustCompile(`(?is)\b(?:the\s+)?second\b.{0,120}?\b` + artifactContentDirectivePattern + `\s*:?\s*`),

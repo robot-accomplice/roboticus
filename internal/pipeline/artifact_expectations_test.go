@@ -211,6 +211,30 @@ func TestExpectedArtifactPaths_IncludesBareOperatorDestination(t *testing.T) {
 	}
 }
 
+func TestExpectedArtifactPaths_PreservesAbsoluteOperatorDestination(t *testing.T) {
+	prompt := "Create a markdown file at /tmp/roboticus-manual/workspace/manual-release-artifact.md containing exactly the line: manual release artifact proof"
+
+	paths := ExpectedArtifactPaths(prompt)
+	if len(paths) != 1 || paths[0] != "/tmp/roboticus-manual/workspace/manual-release-artifact.md" {
+		t.Fatalf("expected artifact paths = %#v, want absolute destination", paths)
+	}
+}
+
+func TestParseArtifactPromptContract_ExtractsAbsoluteExactLine(t *testing.T) {
+	prompt := "Create a markdown file at /tmp/roboticus-manual/workspace/manual-release-artifact.md containing exactly the line: manual release artifact proof"
+
+	specs := ParseExpectedArtifactSpecs(prompt)
+	if len(specs) != 1 {
+		t.Fatalf("specs = %#v, want one", specs)
+	}
+	if specs[0].Path != "/tmp/roboticus-manual/workspace/manual-release-artifact.md" {
+		t.Fatalf("path = %q", specs[0].Path)
+	}
+	if specs[0].ExactContent != "manual release artifact proof" {
+		t.Fatalf("exact content = %q", specs[0].ExactContent)
+	}
+}
+
 func TestExpectedArtifactContentPhrases_ExtractsTopicAndHeadingAnchors(t *testing.T) {
 	prompt := "Use a web/browser/source-read tool to inspect https://example.com, then create a short Markdown file at tmp/web-source-artifact-soak.md for Acme interview prep about agent workflows. The file must have a heading containing Acme Interview Prep. Do not claim web or file-writing tools are unavailable."
 

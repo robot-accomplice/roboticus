@@ -11,9 +11,10 @@ import (
 )
 
 type directArtifactWriteIntent struct {
-	Path    string
-	Topic   string
-	Heading string
+	Path         string
+	Topic        string
+	Heading      string
+	ExactContent string
 }
 
 func parseDirectArtifactWriteIntent(prompt string, sess *Session) (directArtifactWriteIntent, bool) {
@@ -21,7 +22,11 @@ func parseDirectArtifactWriteIntent(prompt string, sess *Session) (directArtifac
 	if len(ExpectedSourceURLs(prompt)) > 0 {
 		return directArtifactWriteIntent{}, false
 	}
-	paths := ExpectedArtifactPaths(prompt)
+	specs := ParseExpectedArtifactSpecs(prompt)
+	paths := expectedArtifactSpecPaths(specs)
+	if len(paths) == 0 {
+		paths = ExpectedArtifactPaths(prompt)
+	}
 	if len(paths) != 1 {
 		return directArtifactWriteIntent{}, false
 	}
@@ -41,10 +46,39 @@ func parseDirectArtifactWriteIntent(prompt string, sess *Session) (directArtifac
 		heading = "Acme Interview Prep"
 	}
 	return directArtifactWriteIntent{
-		Path:    paths[0],
-		Topic:   topic,
-		Heading: heading,
+		Path:         paths[0],
+		Topic:        topic,
+		Heading:      heading,
+		ExactContent: expectedArtifactExactContentForPath(specs, paths[0]),
 	}, true
+}
+
+func expectedArtifactSpecPaths(specs []ExpectedArtifactSpec) []string {
+	seen := map[string]struct{}{}
+	var paths []string
+	for _, spec := range specs {
+		path := strings.TrimSpace(spec.Path)
+		if path == "" {
+			continue
+		}
+		key := strings.ToLower(path)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		paths = append(paths, path)
+	}
+	return paths
+}
+
+func expectedArtifactExactContentForPath(specs []ExpectedArtifactSpec, path string) string {
+	key := strings.ToLower(strings.TrimSpace(path))
+	for _, spec := range specs {
+		if strings.ToLower(strings.TrimSpace(spec.Path)) == key {
+			return spec.ExactContent
+		}
+	}
+	return ""
 }
 
 func directArtifactHistoryText(sess *Session) string {
@@ -131,6 +165,9 @@ func (p *Pipeline) stageArtifactWriteDirect(ctx context.Context, pc *pipelineCon
 }
 
 func buildDirectArtifactMarkdown(intent directArtifactWriteIntent) string {
+	if intent.ExactContent != "" {
+		return intent.ExactContent
+	}
 	return strings.TrimSpace(fmt.Sprintf(`# %s
 
 ## Objective
