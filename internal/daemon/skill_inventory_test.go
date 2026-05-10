@@ -78,6 +78,32 @@ func TestSkillInventoryReloadHonorsDisabledDBRows(t *testing.T) {
 	}
 }
 
+func TestSkillInventoryReloadCreatesMissingSkillDirectory(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	store := testutil.TempStore(t)
+	cfg := core.DefaultConfig()
+	cfg.Agent.Workspace = filepath.Join(tmp, ".roboticus", "workspace")
+	cfg.Skills.Directory = ""
+
+	expected := filepath.Join(core.ConfigDir(), "skills")
+	if _, err := os.Stat(expected); !os.IsNotExist(err) {
+		t.Fatalf("expected skills dir to start missing, stat err=%v", err)
+	}
+
+	inventory := newSkillInventory(&cfg, store, skills.NewLoader(), skills.NewMatcher(nil))
+	if _, err := inventory.Reload(context.Background()); err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	info, err := os.Stat(expected)
+	if err != nil {
+		t.Fatalf("skills dir was not created: %v", err)
+	}
+	if !info.IsDir() {
+		t.Fatalf("skills path is not a directory: %s", expected)
+	}
+}
+
 func writeSkillFile(t *testing.T, path, name, keyword string) {
 	t.Helper()
 	body := "---\nname: " + name + "\ntriggers:\n  keywords: [\"" + keyword + "\"]\n---\nSkill body."

@@ -160,6 +160,7 @@ func TestDashboard_InternalMutationsUseWebSocketControlNotREST(t *testing.T) {
 	required := []string{
 		"roster.model.patch",
 		"plugin.catalog.install",
+		"_wsControlRequest('plugin.catalog.install'",
 		"cron.create",
 		"cron.update",
 		"cron.delete",

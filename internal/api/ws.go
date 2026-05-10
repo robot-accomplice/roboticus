@@ -648,6 +648,7 @@ func handleRosterModelControl(ctx context.Context, deps WSHandlerDeps, cmd Contr
 }
 
 func handlePluginInstallControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
 	name, _ := cmd.Patch["name"].(string)
 	sourcePath, _ := cmd.Patch["source_path"].(string)
 	sourceURL, _ := cmd.Patch["source_url"].(string)
@@ -669,15 +670,21 @@ func handlePluginInstallControl(ctx context.Context, deps WSHandlerDeps, cmd Con
 		result, err = pluginstate.InstallCatalogPlugin(ctx, deps.Config, deps.Plugins, deps.Tools, deps.Embeddings, name)
 	}
 	if err != nil {
-		return controlError("plugin.install.error", "install_failed", err.Error(), nil)
+		return controlErrorWithRequest("plugin.install.error", "install_failed", err.Error(), nil, requestID)
 	}
 	if deps.Bus != nil {
 		deps.Bus.NotifyTopicChanged(TopicPlugins)
 		deps.Bus.NotifyTopicChanged(TopicSkills)
 	}
+	data := map[string]any{
+		"request_id": requestID,
+		"status":     result.Status,
+		"name":       result.Name,
+		"path":       result.Path,
+	}
 	return ServerMessage{
 		Type:      "plugin.install.updated",
-		Data:      result,
+		Data:      data,
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }

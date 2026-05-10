@@ -10263,19 +10263,17 @@
       pluginInstallBtn.disabled = true;
       pluginInstallBtn.textContent = 'Installing...';
       App._pendingPluginInstallButton = pluginInstallBtn;
-      var sentPluginControl = App._wsSend({
-        type: 'control',
-        data: {
-          command: 'plugin.catalog.install',
-          patch: { name: pluginName }
-        }
-      });
-      if (!sentPluginControl) {
+      App._wsControlRequest('plugin.catalog.install', { name: pluginName }, 120000).then(function() {
+        pluginInstallBtn.disabled = false;
+        pluginInstallBtn.textContent = 'Installed';
+        App._pendingPluginInstallButton = null;
+        App.refreshSkills();
+      }).catch(function(err) {
         pluginInstallBtn.disabled = false;
         pluginInstallBtn.textContent = 'Install';
         App._pendingPluginInstallButton = null;
-        toast('WebSocket control channel is not connected.');
-      }
+        toast(err.message || 'Plugin install failed');
+      });
       return;
     }
     // Theme install button.

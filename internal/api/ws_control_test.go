@@ -178,6 +178,7 @@ func TestWebSocketControl_PluginCatalogInstallUsesCentralService(t *testing.T) {
 	payload, err := json.Marshal(ControlCommand{
 		Command: controlPluginInstall,
 		Patch: map[string]any{
+			"request_id":  "r-plugin-install",
 			"name":        "web-research",
 			"source_path": sourceDir,
 		},
@@ -189,6 +190,10 @@ func TestWebSocketControl_PluginCatalogInstallUsesCentralService(t *testing.T) {
 	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{Config: &cfg, Plugins: reg}, payload)
 	if msg.Type != "plugin.install.updated" {
 		t.Fatalf("message type = %q, data = %#v", msg.Type, msg.Data)
+	}
+	data := msg.Data.(map[string]any)
+	if data["request_id"] != "r-plugin-install" {
+		t.Fatalf("request id = %v, want r-plugin-install", data["request_id"])
 	}
 	if _, err := os.Stat(filepath.Join(cfg.Plugins.Dir, "web-research", "manifest.toml")); err != nil {
 		t.Fatalf("installed manifest missing: %v", err)
