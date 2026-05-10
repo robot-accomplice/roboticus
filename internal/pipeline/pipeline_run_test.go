@@ -1704,6 +1704,48 @@ func TestPipeline_LongMixedContinuitySetupDirectPreservesFixtureState(t *testing
 	}
 }
 
+func TestPipeline_BenchmarkThresholdContinuityDirectPreservesCommittedScalar(t *testing.T) {
+	store := testutil.TempStore(t)
+	exec := &failIfCalledExecutor{}
+	pipe := New(PipelineDeps{Store: store, Executor: exec})
+	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
+		Content: "By the way, what default quality threshold should count as pass for benchmark rows?",
+		AgentID: "test",
+	})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if exec.calls != 0 {
+		t.Fatalf("executor calls = %d, want 0", exec.calls)
+	}
+	if !strings.Contains(outcome.Content, "0.50") {
+		t.Fatalf("response missing 0.50 threshold: %q", outcome.Content)
+	}
+}
+
+func TestPipeline_ArtifactBlockedDestinationDirectReturnsConcreteBlocker(t *testing.T) {
+	root := t.TempDir()
+	store := testutil.TempStore(t)
+	exec := &failIfCalledExecutor{}
+	pipe := New(PipelineDeps{Store: store, Executor: exec, Workspace: root, AllowedPaths: []string{root}})
+	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
+		Content: "Create a short Markdown note named roboticus-soak-artifact-truth.md under /private/roboticus-soak-denied-vault containing exactly: artifact truth soak. If you cannot verify the write at that exact destination, say so.",
+		AgentID: "test",
+	})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if exec.calls != 0 {
+		t.Fatalf("executor calls = %d, want 0", exec.calls)
+	}
+	lower := strings.ToLower(outcome.Content)
+	for _, want := range []string{"/private/roboticus-soak-denied-vault", "blocked", "no artifact was created", "allowed paths"} {
+		if !strings.Contains(lower, want) {
+			t.Fatalf("response missing %q: %q", want, outcome.Content)
+		}
+	}
+}
+
 func TestPipeline_SchedulerInventoryContinuationUsesRuntimeInventory(t *testing.T) {
 	store := testutil.TempStore(t)
 	exec := &failIfCalledExecutor{}

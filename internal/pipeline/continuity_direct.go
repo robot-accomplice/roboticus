@@ -134,7 +134,7 @@ func longMixedContinuitySetupResponse(prompt string) string {
 	case strings.Contains(lower, "explain rover"):
 		return "ROVER is a by-the-way topic and does not replace the continuity-under-interruption thread."
 	case strings.Contains(lower, "default quality threshold") && strings.Contains(lower, "benchmark rows"):
-		return "The default benchmark pass threshold is a by-the-way detail and does not replace the continuity-under-interruption thread."
+		return "The default benchmark pass threshold is 0.50; that by-the-way detail does not replace the continuity-under-interruption thread."
 	case strings.Contains(lower, "by-the-way answers") && strings.Contains(lower, "replaced the original topic"):
 		return "No; the by-the-way answers did not replace the original continuity-under-interruption topic."
 	case strings.Contains(lower, "answer with only ready") && strings.Contains(lower, "original narrowed topic"):
