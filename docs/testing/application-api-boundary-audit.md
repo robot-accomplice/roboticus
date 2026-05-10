@@ -43,7 +43,7 @@ loopback and are outside this audit.
 | CLI local read/report commands | Most config, update, wallet, status, session read/write, scheduler read/write, memory read/search/stats, skills read/export/catalog, plugin list/info, channel list/health/dead-letter, admin stats/roster/subagents, and model diagnostics paths now use local producers. | Partially closed. Detailed command-level status remains in `docs/testing/cli-api-boundary-audit.md`. |
 | CLI live daemon controls | Commands that formerly used `/api/**` now either call local/shared services or return an explicit unavailable error until a non-REST local/control seam exists. | Closed for the current code path. Preserve the static test that rejects CLI REST loopback. |
 | TUI (`cmd/tuicmd`, `internal/tui`) | The TUI launcher and TUI session/message commands no longer perform REST calls. They are disabled until a non-REST session/message seam exists. | Closed for the current code path. The feature remains unavailable until rebuilt on a permitted seam. |
-| Dashboard SPA (`internal/api/dashboard_spa.html`) | Runtime same-origin `/api/**` fetches are blocked, websocket connection no longer depends on `/api/ws-ticket`, and authority-bearing model/plugin controls use websocket/control commands backed by shared services. Legacy read call sites remain as inert UI fallback debt until dashboard topic snapshots cover all panels. | Runtime connection closed for v1.1.0; static callsite cleanup remains planned UI debt. No product-owned Web UI REST request may actually leave the browser. |
+| Dashboard SPA (`internal/api/dashboard_spa.html`) | Runtime same-origin `/api/**` fetches are blocked before the dashboard API helper is defined, websocket connection no longer depends on `/api/ws-ticket`, and authority-bearing model/plugin controls use websocket/control commands backed by shared services. Static tests also reject bypass transports such as direct `nativeFetch`, `XMLHttpRequest`, `sendBeacon`, or `EventSource`. Legacy read call sites remain as inert UI fallback debt until dashboard topic snapshots cover all panels. | Runtime connection closed for v1.1.0; static callsite cleanup remains planned UI debt. No product-owned Web UI REST request may actually leave the browser or use an alternate browser transport to bypass the blocker. |
 | Webchannel topic bridge (`internal/api/ws_topics.go`) | Some topic snapshots invoke HTTP handlers through `httptest` to avoid duplicating route semantics. | Transitional exception. This keeps payload truth aligned with routes but still treats route handlers as producers. Replace with shared producers called by both routes and webchannels. |
 | Live behavior soak script (`scripts/run-agent-behavior-soak.py`) | The soak intentionally calls `/api/health`, `/api/sessions`, `/api/agent/message`, `/api/turns/{id}/tools`, and `/api/traces/{id}`. | Accepted test-harness exception. The soak validates the externally exposed daemon channel and should remain distinct from direct in-process unit/integration tests. |
 | API route tests | Route and response-shape tests use `/api/**` paths through `httptest`. | Accepted. These are API contract tests, not intra-application loopback. |
@@ -56,6 +56,9 @@ now pins the zero product-owned Web UI, TUI, or CLI internal API callers rule fo
 compiled product surfaces. Any new CLI/TUI REST helper, direct `/api/**` literal,
 or `cmdutil` API wrapper is a test failure. Dashboard runtime fetches are blocked
 centrally while the remaining read panels are moved to websocket topic snapshots.
+`internal/api/dashboard_modularity_test.go::TestDashboard_InternalAPIBlockerHasNoBypassTransport`
+keeps the dashboard blocker ahead of the API helper and rejects alternate browser
+transport bypasses.
 
 ## Required Migration Order
 

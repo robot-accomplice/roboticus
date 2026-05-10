@@ -193,6 +193,38 @@ func TestDashboard_InternalAPILoopbackIsRuntimeBlocked(t *testing.T) {
 	}
 }
 
+func TestDashboard_InternalAPIBlockerHasNoBypassTransport(t *testing.T) {
+	data, err := os.ReadFile("dashboard_spa.html")
+	if err != nil {
+		t.Skipf("dashboard_spa.html not found: %v", err)
+	}
+	content := string(data)
+
+	blockerIdx := strings.Index(content, "window.fetch = function(input, init)")
+	apiHelperIdx := strings.Index(content, "function api(path, opts)")
+	if blockerIdx < 0 || apiHelperIdx < 0 {
+		t.Fatal("dashboard must install the internal API fetch blocker before defining API helpers")
+	}
+	if blockerIdx > apiHelperIdx {
+		t.Fatal("dashboard internal API fetch blocker must be installed before API helpers can be used")
+	}
+
+	if count := strings.Count(content, "nativeFetch("); count != 1 {
+		t.Fatalf("dashboard must not bypass the internal API blocker via nativeFetch; found %d nativeFetch calls", count)
+	}
+	forbiddenBypassTransports := []string{
+		"XMLHttpRequest",
+		"navigator.sendBeacon",
+		"new EventSource",
+		"EventSource(",
+	}
+	for _, needle := range forbiddenBypassTransports {
+		if strings.Contains(content, needle) {
+			t.Fatalf("dashboard must not bypass the internal API blocker via %q", needle)
+		}
+	}
+}
+
 func TestDashboard_ObservabilityNarrativeContract(t *testing.T) {
 	data, err := os.ReadFile("dashboard_spa.html")
 	if err != nil {
