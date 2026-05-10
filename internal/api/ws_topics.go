@@ -8,6 +8,7 @@ import (
 
 	"roboticus/internal/api/routes"
 	"roboticus/internal/cronstate"
+	"roboticus/internal/pluginstate"
 	"roboticus/internal/skillstate"
 	"roboticus/internal/themestate"
 )
@@ -22,7 +23,6 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 		TopicAgentStatus: routes.AgentStatus(state.LLM, state.Config),
 		TopicModels:      routes.GetAvailableModels(state.LLM),
 		TopicConfig:      routes.GetCapabilities(),
-		TopicPlugins:     routes.ListPlugins(state.Plugins),
 		TopicChannels:    routes.GetChannelsStatus(state.Config, state.Keystore),
 		TopicWallet:      routes.GetWalletBalance(state.Store),
 		TopicRoster:      routes.GetRoster(state.Store, state.Config),
@@ -88,6 +88,10 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 			return map[string]any{"error": err.Error(), "skills": []any{}}
 		}
 		return map[string]any{"skills": skills}
+	}
+
+	snapshots[TopicPlugins] = func() any {
+		return map[string]any{"plugins": pluginstate.ListRegistry(state.Plugins)}
 	}
 
 	// Composite stats snapshot.

@@ -2,12 +2,27 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"roboticus/internal/core"
+	"roboticus/internal/plugin"
 	"roboticus/internal/skillstate"
 	"roboticus/testutil"
 )
+
+type topicStubPlugin struct{}
+
+func (topicStubPlugin) Name() string    { return "web-research" }
+func (topicStubPlugin) Version() string { return "1.0.0" }
+func (topicStubPlugin) Tools() []plugin.ToolDef {
+	return []plugin.ToolDef{{Name: "search_web", Description: "Search the web"}}
+}
+func (topicStubPlugin) Init() error { return nil }
+func (topicStubPlugin) ExecuteTool(context.Context, string, json.RawMessage) (*plugin.ToolResult, error) {
+	return &plugin.ToolResult{Success: true}, nil
+}
+func (topicStubPlugin) Shutdown() error { return nil }
 
 func TestBuildTopicSnapshots_SkillsUsesSharedProducer(t *testing.T) {
 	store := testutil.TempStore(t)
@@ -32,6 +47,30 @@ func TestBuildTopicSnapshots_SkillsUsesSharedProducer(t *testing.T) {
 	}
 	if len(skills) != 1 || skills[0].Name != "web-research" {
 		t.Fatalf("skills = %#v, want web-research", skills)
+	}
+}
+
+func TestBuildTopicSnapshots_PluginsUsesSharedProducer(t *testing.T) {
+	reg := plugin.NewRegistry(nil, nil, plugin.PermissionPolicy{})
+	if err := reg.Register(topicStubPlugin{}); err != nil {
+		t.Fatalf("register plugin: %v", err)
+	}
+
+	snapshots := BuildTopicSnapshots(&AppState{Plugins: reg})
+	snapshot, ok := snapshots[TopicPlugins]
+	if !ok {
+		t.Fatal("plugins topic snapshot missing")
+	}
+	payload, ok := snapshot().(map[string]any)
+	if !ok {
+		t.Fatalf("plugins snapshot type = %T", snapshot())
+	}
+	plugins, ok := payload["plugins"].([]plugin.PluginInfo)
+	if !ok {
+		t.Fatalf("plugins type = %T", payload["plugins"])
+	}
+	if len(plugins) != 1 || plugins[0].Name != "web-research" {
+		t.Fatalf("plugins = %#v, want web-research", plugins)
 	}
 }
 

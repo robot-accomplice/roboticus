@@ -450,3 +450,14 @@ func ListInstalled(cfg *core.Config) (map[string]any, error) {
 		"source":   cfg.Plugins.Dir,
 	}, nil
 }
+
+func ListRegistry(reg *plugin.Registry) []plugin.PluginInfo {
+	if reg == nil {
+		return []plugin.PluginInfo{}
+	}
+	plugins := reg.List()
+	if plugins == nil {
+		return []plugin.PluginInfo{}
+	}
+	return plugins
+}

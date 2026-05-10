@@ -163,12 +163,17 @@ func TestDashboard_InternalMutationsUseWebSocketControlNotREST(t *testing.T) {
 	if strings.Contains(content, "fetchWithFallback('/api/skills'") {
 		t.Fatal("dashboard skills reads must use skills.snapshot instead of /api/skills polling")
 	}
+	if strings.Contains(content, "api('/api/plugins'") {
+		t.Fatal("dashboard plugin reads must use plugins.snapshot instead of /api/plugins polling")
+	}
 	required := []string{
 		"roster.model.patch",
 		"plugin.catalog.install",
 		"_wsControlRequest('plugin.catalog.install'",
 		"'skills.snapshot'",
 		"_skillsSnapshot",
+		"'plugins.snapshot'",
+		"_pluginsSnapshot",
 		"cron.create",
 		"cron.update",
 		"cron.delete",

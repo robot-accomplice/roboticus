@@ -3558,6 +3558,7 @@
     _memoryTab: 'episodic',
     _skillsTab: 'installed',
     _skillsSnapshot: null,
+    _pluginsSnapshot: null,
     _memorySessionId: '',
     _routingProfileDraft: null,
     _routingProfileDefaults: null,
@@ -4333,10 +4334,11 @@
         var installedSkills = (self._skillsSnapshot && self._skillsSnapshot.skills) || [];
         return Promise.resolve(renderInstalledSkillsPanel(tabs, installedSkills));
       }
+      if (!self._pluginsSnapshot) self._wsSubscribe(['plugins']);
       return Promise.all([
         Promise.resolve({ skills: (self._skillsSnapshot && self._skillsSnapshot.skills) || [] }),
         fetchWithFallback('/api/skills/catalog', { items: [] }, 'skills-catalog'),
-        api('/api/plugins').catch(function() { return { plugins: [] }; })
+        Promise.resolve((self._pluginsSnapshot || { plugins: [] }))
       ]).then(function(results) {
         var data = results[0] || {};
         var catalogData = (results[1] && results[1].data) ? results[1].data : { items: [] };
@@ -12675,6 +12677,10 @@
       if (App.page === 'skills' && App._skillsTab === 'installed') App.navigate('skills');
       if (App.page === 'agents') App.navigate('agents');
     },
+    'plugins.snapshot': function(data) {
+      App._pluginsSnapshot = data || { plugins: [] };
+      if (App.page === 'skills' && App._skillsTab === 'catalog') App.navigate('skills');
+    },
     'stats.snapshot': function(data) {
       if (App.page === 'overview') App._applyStatsSnapshot(data);
     },
@@ -12699,6 +12705,10 @@
     'skills.changed': function() {
       App._skillsSnapshot = null;
       if (App.page === 'skills' || App.page === 'agents' || App.page === 'overview') App._wsSubscribe(['skills']);
+    },
+    'plugins.changed': function() {
+      App._pluginsSnapshot = null;
+      if (App.page === 'skills') App._wsSubscribe(['plugins']);
     },
     'agency.config.updated': function(data) {
       App._agencyDraft = null;
