@@ -34,6 +34,12 @@ func TestService_CaptureRequiresEnabledProviderAndConsent(t *testing.T) {
 	if !errors.As(err, &cErr) || cErr.Class != FailureConsentDenied {
 		t.Fatalf("missing consent error = %#v, want %s", err, FailureConsentDenied)
 	}
+
+	svc = NewService(Config{Enabled: true, RequireConsent: true}, nil)
+	_, err = svc.Capture(context.Background(), CaptureRequest{Consent: llm.ConsentDenied})
+	if !errors.As(err, &cErr) || cErr.Class != FailureConsentDenied {
+		t.Fatalf("denied consent error = %#v, want %s before provider resolution", err, FailureConsentDenied)
+	}
 }
 
 func TestService_CaptureProducesCanonicalCameraFramePart(t *testing.T) {

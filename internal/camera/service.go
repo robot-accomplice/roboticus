@@ -35,17 +35,17 @@ func (s *Service) Capture(ctx context.Context, req CaptureRequest) (*CaptureResu
 	}
 
 	providerName := strings.ToLower(strings.TrimSpace(firstNonEmpty(req.Provider, s.cfg.DefaultProvider)))
-	provider := s.providers[providerName]
-	if provider == nil {
-		return nil, classify(FailureUnavailable, fmt.Errorf("camera provider %q is unavailable", providerName))
-	}
-
 	consent := normalizeConsent(req.Consent)
 	if consent == llm.ConsentDenied {
 		return nil, classify(FailureConsentDenied, fmt.Errorf("camera capture was denied"))
 	}
 	if s.cfg.RequireConsent && consent != llm.ConsentGranted {
 		return nil, classify(FailureConsentDenied, fmt.Errorf("camera capture requires explicit consent"))
+	}
+
+	provider := s.providers[providerName]
+	if provider == nil {
+		return nil, classify(FailureUnavailable, fmt.Errorf("camera provider %q is unavailable", providerName))
 	}
 
 	retention := normalizeRetention(req.Retention, s.cfg.DefaultRetention)

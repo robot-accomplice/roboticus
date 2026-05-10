@@ -30,6 +30,27 @@ go test ./internal/voice -run TestWhisperCPPSmoke_Env -count=1
 Use a real Whisper model for this smoke. Tiny test fixtures bundled by package
 managers can prove executable availability but may not prove transcription.
 
+The local CLI proof surface exercises the same runtime voice service without
+using Roboticus' HTTP API or a channel connector:
+
+```bash
+roboticus voice transcribe ./sample.wav \
+  --enable-for-drill \
+  --backend whisper.cpp \
+  --whisper-bin /opt/homebrew/bin/whisper-cli \
+  --whisper-model /path/to/ggml-model.bin
+
+roboticus voice synthesize "Roboticus voice proof" \
+  --enable-for-drill \
+  --backend macos_say \
+  --out /tmp/roboticus-voice-proof.aiff \
+  --play
+```
+
+These commands prove STT and TTS foundations. They do not by themselves prove
+end-to-end audible conversation; that requires a spoken user turn, a normal
+agent pipeline response, and audible synthesized output from that response.
+
 ## Multimodal Input
 
 Multimodal input means messages can include typed parts such as:
@@ -60,6 +81,23 @@ Camera diagnostics should show:
 - what retention decision was applied
 - whether model routing could handle the media
 - why a capture or interpretation failed
+
+The local CLI proof surface exercises the runtime camera service and a concrete
+provider without moving camera policy into the CLI:
+
+```bash
+roboticus camera capture \
+  --enable-for-drill \
+  --consent \
+  --provider ffmpeg_avfoundation \
+  --device 0:none \
+  --out /tmp/roboticus-camera-proof.jpg
+```
+
+This proves permissioned frame capture through `internal/camera`. It does not
+by itself prove vision; vision is only working when the captured frame is routed
+through the canonical multimodal path to a vision-capable model and grounded in
+the agent's response or action.
 
 ## Expected Failures
 

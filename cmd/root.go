@@ -17,6 +17,7 @@ import (
 	"roboticus/cmd/channels"
 	"roboticus/cmd/configcmd"
 	"roboticus/cmd/internal/cmdutil"
+	"roboticus/cmd/media"
 	"roboticus/cmd/models"
 	"roboticus/cmd/schedule"
 	"roboticus/cmd/servecmd"
@@ -90,6 +91,7 @@ func registerSubpackageCommands() {
 	rootCmd.AddCommand(models.Commands()...)
 	rootCmd.AddCommand(channels.Commands()...)
 	rootCmd.AddCommand(configcmd.Commands()...)
+	rootCmd.AddCommand(media.Commands()...)
 	rootCmd.AddCommand(schedule.Commands()...)
 	rootCmd.AddCommand(wallet.Commands()...)
 	rootCmd.AddCommand(admin.Commands()...)
@@ -145,6 +147,8 @@ func configureRootCommandGroups() {
 		"schedule":   cliGroupAutomation,
 		"cron":       cliGroupAutomation,
 		"channels":   cliGroupAutomation,
+		"voice":      cliGroupAutomation,
+		"camera":     cliGroupAutomation,
 		"admin":      cliGroupAdmin,
 		"metrics":    cliGroupAdmin,
 		"update":     cliGroupAdmin,

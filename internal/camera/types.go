@@ -12,6 +12,7 @@ import (
 
 const (
 	DefaultProvider     = core.DefaultCameraProvider
+	ProviderFFmpegAVF   = "ffmpeg_avfoundation"
 	DefaultFrameName    = "camera-frame"
 	DefaultFrameMime    = llm.MediaTypeImageJPEG
 	FrameDimensionFmt   = "%dx%d"

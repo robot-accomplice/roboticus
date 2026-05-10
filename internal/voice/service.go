@@ -35,6 +35,12 @@ func NewService(cfg Config) (*Service, error) {
 	switch cfg.TTSBackend {
 	case BackendOpenAI:
 		svc.synthesizer = NewOpenAIAdapter(cfg)
+	case BackendMacOSSay:
+		synthesizer, err := NewMacOSSaySynthesizer(MacOSSayConfig{})
+		if err != nil {
+			return nil, err
+		}
+		svc.synthesizer = synthesizer
 	case BackendWhisperCPP:
 		// whisper.cpp is STT-only.
 		svc.synthesizer = unavailableSynthesizer{backend: cfg.TTSBackend}

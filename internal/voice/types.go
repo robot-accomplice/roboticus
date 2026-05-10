@@ -18,11 +18,13 @@ const (
 	AudioMP3  AudioFormat = "mp3"
 	AudioOgg  AudioFormat = "ogg"
 	AudioPCM  AudioFormat = "pcm"
+	AudioAIFF AudioFormat = "aiff"
 )
 
 const (
 	BackendOpenAI     = "openai"
 	BackendWhisperCPP = "whisper.cpp"
+	BackendMacOSSay   = "macos_say"
 	BackendAliasCloud = "cloud"
 
 	FailureDisabled      = "disabled"
@@ -46,6 +48,8 @@ const (
 	BackendAliasWhisperCPPDash = "whisper-cpp"
 	BackendAliasLocal          = "local"
 	BackendAliasLocalWhisper   = "local_whisper"
+	BackendAliasDarwinSay      = "darwin_say"
+	BackendAliasSay            = "say"
 )
 
 type Config struct {
@@ -144,6 +148,8 @@ func NormalizeBackend(raw string) string {
 		return BackendOpenAI
 	case BackendAliasWhisperCPPBare, BackendAliasWhisperCPPDash, BackendWhisperCPP, BackendAliasLocal, BackendAliasLocalWhisper:
 		return BackendWhisperCPP
+	case BackendMacOSSay, BackendAliasDarwinSay, BackendAliasSay:
+		return BackendMacOSSay
 	default:
 		return strings.ToLower(strings.TrimSpace(raw))
 	}
