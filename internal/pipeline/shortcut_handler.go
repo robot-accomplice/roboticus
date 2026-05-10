@@ -76,11 +76,21 @@ func (a *AcknowledgementShortcut) Respond(_ string, _ *ShortcutContext) string {
 }
 
 func (a *DirectedAcknowledgementShortcut) TryMatch(content string, ctx *ShortcutContext) *ShortcutMatch {
-	return nil
+	if ctx != nil && (ctx.CorrectionTurn || ctx.DelegationProvenance) {
+		return nil
+	}
+	lower := strings.ToLower(strings.Join(strings.Fields(content), " "))
+	if !strings.Contains(lower, "acknowledge") {
+		return nil
+	}
+	if !shortcutContainsAny(lower, []string{"one sentence", "briefly acknowledge", "then wait", "wait for"}) {
+		return nil
+	}
+	return &ShortcutMatch{Confidence: 0.98, Handler: "directed_acknowledgement"}
 }
 
 func (a *DirectedAcknowledgementShortcut) Respond(_ string, _ *ShortcutContext) string {
-	return ""
+	return "Acknowledged; standing by."
 }
 
 // ── IdentityShortcut ──────────────────────────────────────────────────────
@@ -169,6 +179,7 @@ func (c *ConfiguredAccessShortcut) Respond(_ string, ctx *ShortcutContext) strin
 func DefaultShortcutHandlers() []ShortcutHandler {
 	return []ShortcutHandler{
 		&CronMutationContractShortcut{},
+		&DirectedAcknowledgementShortcut{},
 		&ConfiguredAccessShortcut{},
 		&IntrospectionShortcut{},
 	}

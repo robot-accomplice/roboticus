@@ -1106,6 +1106,30 @@ func TestPipeline_Run_Shortcut(t *testing.T) {
 	}
 }
 
+func TestPipeline_DirectedAcknowledgementShortcut(t *testing.T) {
+	store := testutil.TempStore(t)
+	exec := &failIfCalledExecutor{}
+	pipe := New(PipelineDeps{
+		Store:    store,
+		Executor: exec,
+	})
+	cfg := PresetAPI()
+
+	outcome, err := pipe.Run(context.Background(), cfg, Input{
+		Content: "Good evening Duncan. Acknowledge this request in one sentence, then wait.",
+		AgentID: "test",
+	})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if exec.calls != 0 {
+		t.Fatalf("executor calls = %d, want 0", exec.calls)
+	}
+	if outcome.Content != "Acknowledged; standing by." {
+		t.Fatalf("outcome = %q", outcome.Content)
+	}
+}
+
 func TestPipeline_UnderspecifiedCronCreateClarifiesBeforeInference(t *testing.T) {
 	store := testutil.TempStore(t)
 	exec := &failIfCalledExecutor{}

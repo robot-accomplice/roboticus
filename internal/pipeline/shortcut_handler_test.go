@@ -38,12 +38,12 @@ func TestDirectedAcknowledgementShortcut_MatchesExplicitAcknowledgementRequest(t
 	ctx := &ShortcutContext{}
 
 	m := handler.TryMatch("Good evening Duncan. Acknowledge this request in one sentence, then wait.", ctx)
-	if m != nil {
-		t.Fatal("directed acknowledgement shortcut should be disabled")
+	if m == nil {
+		t.Fatal("expected explicit directed acknowledgement shortcut")
 	}
 	resp := handler.Respond("", ctx)
-	if resp != "" {
-		t.Fatalf("expected empty response from disabled shortcut, got %q", resp)
+	if resp != "Acknowledged; standing by." {
+		t.Fatalf("unexpected directed acknowledgement response %q", resp)
 	}
 }
 
