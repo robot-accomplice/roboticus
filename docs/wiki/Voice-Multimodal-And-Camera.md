@@ -16,6 +16,20 @@ runtime interface. It is not the only possible STT backend.
 Channels only transport audio and declare what they support. They do not choose
 speech policy, transcription semantics, memory handling, or model routing.
 
+Local `whisper.cpp` verification should exercise the Roboticus voice service,
+not only the external executable. The opt-in smoke test is:
+
+```bash
+ROBOTICUS_WHISPERCPP_SMOKE=1 \
+ROBOTICUS_WHISPERCPP_BIN=/path/to/whisper-cli \
+ROBOTICUS_WHISPERCPP_MODEL=/path/to/ggml-model.bin \
+ROBOTICUS_WHISPERCPP_AUDIO=/path/to/fixture.wav \
+go test ./internal/voice -run TestWhisperCPPSmoke_Env -count=1
+```
+
+Use a real Whisper model for this smoke. Tiny test fixtures bundled by package
+managers can prove executable availability but may not prove transcription.
+
 ## Multimodal Input
 
 Multimodal input means messages can include typed parts such as:
