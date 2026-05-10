@@ -944,9 +944,7 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg)
 
 	loopCfg := agent.DefaultLoopConfig()
-	if a.maxTurnDuration > 0 {
-		loopCfg.MaxLoopDuration = a.maxTurnDuration
-	}
+	loopCfg.MaxLoopDuration = effectiveLoopDuration(a.maxTurnDuration, sess, loopCfg.MaxLoopDuration)
 	loop := agent.NewLoop(loopCfg, agent.LoopDeps{
 		LLM:       a.llmSvc,
 		Tools:     a.tools,
@@ -961,6 +959,39 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 
 	content, err := loop.Run(ctx, sess)
 	return content, loop.TurnCount(), err
+}
+
+func effectiveLoopDuration(configured time.Duration, sess *session.Session, fallback time.Duration) time.Duration {
+	duration := configured
+	if duration <= 0 {
+		duration = fallback
+	}
+	if duration <= 0 {
+		duration = 300 * time.Second
+	}
+	minimum := minimumLoopDurationForTurn(sess)
+	if minimum > duration {
+		return minimum
+	}
+	return duration
+}
+
+func minimumLoopDurationForTurn(sess *session.Session) time.Duration {
+	if sess == nil {
+		return 0
+	}
+	switch sess.TurnWeight() {
+	case string(pipeline.TurnWeightHeavy):
+		return 300 * time.Second
+	}
+	switch sess.TurnToolProfile() {
+	case string(pipeline.ToolProfileFocusedAuthoring),
+		string(pipeline.ToolProfileFocusedAnalysisAuthoring),
+		string(pipeline.ToolProfileFocusedSourceCode):
+		return 300 * time.Second
+	default:
+		return 0
+	}
 }
 
 type toolCallRecorderAdapter struct {

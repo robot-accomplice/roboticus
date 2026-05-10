@@ -186,6 +186,9 @@ func hasProceduralLearningCue(lower string) bool {
 }
 
 func taskNeedsPriorContext(lower string) bool {
+	if looksLikeMemoryBackedActionTask(lower) {
+		return true
+	}
 	contextMarkers := []string{
 		"previous", "earlier", "existing", "current", "continue", "follow up", "follow-up",
 		"we discussed", "as before", "same as", "based on", "from the session", "in the session",
@@ -198,6 +201,12 @@ func taskNeedsPriorContext(lower string) bool {
 		}
 	}
 	return false
+}
+
+func looksLikeMemoryBackedActionTask(lower string) bool {
+	return containsAnyMarker(lower, []string{"review your memories", "review my memories", "check your memories", "search your memories"}) ||
+		(containsAnyMarker(lower, []string{"memory", "memories"}) &&
+			containsAnyMarker(lower, []string{"proactive action", "proactive", "without requiring substantial input", "without asking"}))
 }
 
 func taskNeedsEvidence(lower string) bool {
@@ -298,11 +307,19 @@ func classifyIntent(content string) string {
 		return "task"
 	}
 
+	if looksLikeArtifactWriteRetryTurn(content) {
+		return "task"
+	}
+
 	if looksLikeFocusedInspectionTurn(content) {
 		return "task"
 	}
 
 	if looksLikeInspectionBackedArtifactAuthoring(content) {
+		return "task"
+	}
+
+	if looksLikeMemoryBackedActionTask(lower) {
 		return "task"
 	}
 
@@ -430,6 +447,9 @@ func classifyComplexity(content string, sessionTurns int) string {
 		if len(expectedArtifacts) > 1 {
 			return "moderate"
 		}
+		return "simple"
+	}
+	if looksLikeArtifactWriteRetryTurn(content) {
 		return "simple"
 	}
 	artifactCount := boundedAuthoringArtifactCount(lower)

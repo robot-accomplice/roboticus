@@ -271,6 +271,13 @@ func retryInstructionForGuardResult(violations []string, reason string, guardCtx
 			if instruction := schedulerInventoryRetryInstruction(reason, guardCtx); instruction != "" {
 				return instruction
 			}
+		case "execution_truth":
+			if executionTruthNeedsArtifactWriteRetry(reason, guardCtx) {
+				return artifactWriteRetryInstruction(guardCtx)
+			}
+			if executionTruthNeedsMemoryBackedActionRetry(reason, guardCtx) {
+				return "This is a memory-backed proactive-action turn. Use the selected memory tools or injected memory evidence before finalizing. If no relevant memory exists or access is blocked, report that concrete result. Do not substitute generic autonomy disclaimers for observed memory evidence."
+			}
 		}
 	}
 	return retryInstructionForViolations(violations)
@@ -321,13 +328,85 @@ func taskDeferralNeedsArtifactWriteRetry(reason string, guardCtx *GuardContext) 
 	return persistentArtifactProofRequired(guardCtx.UserPrompt) || strings.TrimSpace(guardCtx.DestinationRoot) != ""
 }
 
+func executionTruthNeedsArtifactWriteRetry(reason string, guardCtx *GuardContext) bool {
+	if guardCtx == nil {
+		return false
+	}
+	switch strings.TrimSpace(reason) {
+	case "claimed persistent artifact creation without artifact-writing tool evidence",
+		"claimed persistent artifact creation outside the requested destination root",
+		"artifact-write proof omitted required content anchor",
+		"web-sourced artifact turn finalized without successful source-read evidence",
+		"artifact-writing turn finalized without artifact-write attempt or concrete blocker":
+		return true
+	default:
+		return false
+	}
+}
+
+func executionTruthNeedsMemoryBackedActionRetry(reason string, guardCtx *GuardContext) bool {
+	return guardCtx != nil &&
+		strings.TrimSpace(reason) == "memory-backed proactive action finalized without memory evidence, concrete blocker, or necessary question"
+}
+
 func artifactWriteRetryInstruction(guardCtx *GuardContext) string {
 	tools := selectedArtifactWriteTools(guardCtx)
 	if tools == "" {
 		tools = "the selected artifact-writing tool"
 	}
+	expectedPaths := expectedArtifactPathsForRetry(guardCtx)
+	pathInstruction := ""
+	if len(expectedPaths) > 0 {
+		pathInstruction = " Use the exact operator-specified destination path " + strings.Join(expectedPaths, " or ") + "; do not add, remove, absolutize, or rewrite path segments."
+	}
+	contentPhrases := ExpectedArtifactContentPhrases(guardCtx.UserPrompt)
+	contentInstruction := ""
+	if len(contentPhrases) > 0 {
+		contentInstruction = " Preserve the exact required content phrase(s): " + strings.Join(contentPhrases, "; ") + "."
+	}
+	sourceInstruction := artifactSourceReadRetryInstruction(guardCtx)
 	return "This is an artifact-writing turn. Continue by calling " + tools +
-		" and finalize only from the resulting artifact-write proof. If the write cannot be performed, report the exact missing tool, policy, sandbox, provider, or filesystem result that blocked it. Do not claim the artifact exists without artifact-write evidence."
+		" and finalize only from the resulting artifact-write proof. If the write cannot be performed, report the exact missing tool, policy, sandbox, provider, or filesystem result that blocked it. Do not claim the artifact exists without artifact-write evidence." +
+		sourceInstruction +
+		pathInstruction +
+		contentInstruction
+}
+
+func artifactSourceReadRetryInstruction(guardCtx *GuardContext) string {
+	if guardCtx == nil || !webSourcedArtifactEvidenceRequired(guardCtx) {
+		return ""
+	}
+	sourceTools := selectedSourceReadTools(guardCtx)
+	if sourceTools == "" {
+		sourceTools = "the selected source-read tool"
+	}
+	urls := ExpectedSourceURLs(guardCtx.UserPrompt)
+	urlInstruction := ""
+	if len(urls) > 0 {
+		urlInstruction = " with the exact URL " + strings.Join(urls, " or ")
+	}
+	return " Before writing, call " + sourceTools + urlInstruction + " and use only successful source-read output as source evidence."
+}
+
+func selectedSourceReadTools(guardCtx *GuardContext) string {
+	if guardCtx == nil {
+		return ""
+	}
+	names := make([]string, 0, len(guardCtx.SelectedToolNames))
+	seen := map[string]bool{}
+	for _, name := range guardCtx.SelectedToolNames {
+		trimmed := strings.TrimSpace(name)
+		if trimmed == "" || agenttools.OperationClassForName(trimmed) != agenttools.OperationWebRead {
+			continue
+		}
+		key := strings.ToLower(trimmed)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		names = append(names, trimmed)
+	}
+	return strings.Join(names, " or ")
 }
 
 func selectedArtifactWriteTools(guardCtx *GuardContext) string {
@@ -349,6 +428,42 @@ func selectedArtifactWriteTools(guardCtx *GuardContext) string {
 		names = append(names, trimmed)
 	}
 	return strings.Join(names, " or ")
+}
+
+func expectedArtifactPathsForRetry(guardCtx *GuardContext) []string {
+	if guardCtx == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	var paths []string
+	for _, spec := range ParseExpectedArtifactSpecs(guardCtx.UserPrompt) {
+		path := strings.TrimSpace(spec.Path)
+		if path == "" {
+			continue
+		}
+		key := strings.ToLower(path)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		paths = append(paths, path)
+	}
+	for _, match := range artifactPathMentionRE.FindAllStringSubmatch(guardCtx.UserPrompt, -1) {
+		if len(match) < 2 {
+			continue
+		}
+		path := strings.TrimSpace(match[1])
+		if path == "" {
+			continue
+		}
+		key := strings.ToLower(path)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		paths = append(paths, path)
+	}
+	return paths
 }
 
 func applyGuardChainWithOptionalContext(guards *GuardChain, content string, guardCtx *GuardContext) ApplyResult {

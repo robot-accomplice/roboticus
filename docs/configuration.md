@@ -21,7 +21,7 @@ If no file is found, sensible defaults are used.
 | `id` | string | `""` | Unique agent identifier. Auto-generated if empty. |
 | `workspace` | string | `~/.roboticus/workspace` | Root directory for agent file operations. All tool paths are sandboxed to this directory. |
 | `autonomy_max_react_turns` | int | `10` | Maximum ReAct loop iterations before forcing a response. Prevents runaway tool loops. |
-| `autonomy_max_turn_duration_seconds` | int | `90` | Maximum wall-clock time for a single turn. |
+| `autonomy_max_turn_duration_seconds` | int | `90` | Base wall-clock time for a single turn. Focused authoring, focused analysis-authoring, source-code, and heavy turns are raised to a 300-second runtime floor when this value is lower, so local multi-step source-read/write work is not cut off mid-turn. |
 
 ```toml
 [agent]

@@ -119,6 +119,25 @@ func TestDeriveTurnEnvelopePolicy_WebSourcedVaultAuthoringKeepsWriteObligation(t
 	}
 }
 
+func TestDeriveTurnEnvelopePolicy_PathOnlyArtifactRetryKeepsWriteObligation(t *testing.T) {
+	prompt := "Please retry using the explicit path tmp/acme-interview-prep-soak.md."
+	synthesis := SynthesizeTaskState(prompt, 2, nil)
+	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 2)
+
+	if synthesis.Intent != "task" {
+		t.Fatalf("intent = %q, want task", synthesis.Intent)
+	}
+	if synthesis.PlannedAction != "execute_directly" {
+		t.Fatalf("planned action = %q, want execute_directly", synthesis.PlannedAction)
+	}
+	if !policy.RequireArtifactWrite {
+		t.Fatal("path-only artifact retry should require artifact-writing proof")
+	}
+	if policy.ToolProfile != ToolProfileFocusedAuthoring {
+		t.Fatalf("tool profile = %q, want %q", policy.ToolProfile, ToolProfileFocusedAuthoring)
+	}
+}
+
 func TestDeriveTurnEnvelopePolicy_GenericToolDemonstrationUsesFocusedEnvelope(t *testing.T) {
 	prompt := "Tell me about the tools you can use, pick one at random, and use it."
 	synthesis := SynthesizeTaskState(prompt, 1, nil)

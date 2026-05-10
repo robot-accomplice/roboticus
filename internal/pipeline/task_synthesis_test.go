@@ -178,6 +178,17 @@ func TestSynthesizeTaskState_OperationalCheckPromptIsTaskNotConversation(t *test
 	}
 }
 
+func TestSynthesizeTaskState_MemoryBackedProactiveActionUsesRetrieval(t *testing.T) {
+	prompt := "Review your memories and see if there is some proactive action you can take without requiring substantial input from me."
+	result := SynthesizeTaskState(prompt, 1, nil)
+	if result.Intent != "task" {
+		t.Fatalf("intent = %q, want task", result.Intent)
+	}
+	if !result.RetrievalNeeded {
+		t.Fatalf("RetrievalNeeded = false, want true; reason=%q", result.RetrievalReason)
+	}
+}
+
 func TestSynthesizeTaskState_InspectionQuestionUsesFocusedTaskPath(t *testing.T) {
 	result := SynthesizeTaskState("What's in your vault right now?", 1, nil)
 	if result.Intent != "task" {

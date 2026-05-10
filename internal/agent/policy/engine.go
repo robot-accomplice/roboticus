@@ -262,22 +262,24 @@ var protectedPatterns = []string{
 var tildePathPattern = regexp.MustCompile(`(^|[^A-Za-z0-9_])~(?:/|$)`)
 
 func (r *pathProtectionRule) Evaluate(req *ToolCallRequest, _ *tools.Registry) DecisionResult {
-	lower := strings.ToLower(req.Arguments)
-	for _, pattern := range protectedPatterns {
-		if strings.Contains(lower, pattern) {
-			return Deny("path_protection",
-				fmt.Sprintf("arguments reference protected path pattern %q", pattern))
+	candidates := pathProtectionCandidates(req)
+	for _, candidate := range candidates {
+		lower := strings.ToLower(candidate)
+		for _, pattern := range protectedPatterns {
+			if strings.Contains(lower, pattern) {
+				return Deny("path_protection",
+					fmt.Sprintf("arguments reference protected path pattern %q", pattern))
+			}
 		}
-	}
 
-	// Check for path traversal.
-	if strings.Contains(req.Arguments, "..") {
-		return Deny("path_protection", "path traversal detected")
+		if looksPathTraversalValue(candidate) {
+			return Deny("path_protection", "path traversal detected")
+		}
 	}
 
 	// Workspace-only enforcement: deny absolute paths not in allowed list and not under /tmp.
 	if r.workspaceOnly {
-		if tildePathPattern.MatchString(req.Arguments) {
+		if pathProtectionCandidatesContainTilde(candidates) {
 			return Deny("path_protection", "home-directory shortcuts (~) are not allowed in workspace_only mode")
 		}
 
@@ -318,6 +320,64 @@ func (r *pathProtectionRule) Evaluate(req *ToolCallRequest, _ *tools.Registry) D
 	}
 
 	return Allow()
+}
+
+var pathProtectionArgumentKeys = []string{"path", "root", "file", "filepath", "filename", "directory", "dir"}
+
+func pathProtectionCandidates(req *ToolCallRequest) []string {
+	if req == nil {
+		return nil
+	}
+	var args map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(req.Arguments), &args); err != nil {
+		return []string{req.Arguments}
+	}
+	candidates := make([]string, 0, len(pathProtectionArgumentKeys)+1)
+	for _, key := range pathProtectionArgumentKeys {
+		raw, ok := args[key]
+		if !ok {
+			continue
+		}
+		var value string
+		if err := json.Unmarshal(raw, &value); err == nil && strings.TrimSpace(value) != "" {
+			candidates = append(candidates, value)
+		}
+	}
+	if pathProtectionToolUsesCommandPayload(req.ToolName) {
+		if raw, ok := args["command"]; ok {
+			var command string
+			if err := json.Unmarshal(raw, &command); err == nil && strings.TrimSpace(command) != "" {
+				candidates = append(candidates, command)
+			}
+		}
+	}
+	return candidates
+}
+
+func pathProtectionToolUsesCommandPayload(toolName string) bool {
+	switch strings.TrimSpace(strings.ToLower(toolName)) {
+	case "bash", "shell", "exec", "run_command":
+		return true
+	default:
+		return false
+	}
+}
+
+func pathProtectionCandidatesContainTilde(candidates []string) bool {
+	for _, candidate := range candidates {
+		if tildePathPattern.MatchString(candidate) {
+			return true
+		}
+	}
+	return false
+}
+
+func looksPathTraversalValue(value string) bool {
+	cleaned := strings.ReplaceAll(value, "\\", "/")
+	if cleaned == ".." || strings.HasPrefix(cleaned, "../") || strings.Contains(cleaned, "/../") || strings.HasSuffix(cleaned, "/..") {
+		return true
+	}
+	return false
 }
 
 // --- Rule: Rate Limiting ---
@@ -379,8 +439,7 @@ func looksMalicious(s string) bool {
 	if dangerousShellChainPattern.MatchString(s) {
 		return true
 	}
-	// Path traversal: ".." combined with directory separators.
-	if strings.Contains(s, "..") && (strings.Contains(s, "/") || strings.Contains(s, "\\")) {
+	if looksPathTraversalValue(s) {
 		return true
 	}
 	return false
@@ -394,12 +453,41 @@ func (r *validationRule) Evaluate(req *ToolCallRequest, _ *tools.Registry) Decis
 	}
 
 	// Rust parity: extract string values and check each for malicious patterns.
-	if looksMalicious(req.Arguments) {
-		return Deny("validation",
-			"arguments contain potentially malicious pattern (shell injection or path traversal)")
+	for _, value := range validationStringValues(req.Arguments) {
+		if looksMalicious(value) {
+			return Deny("validation",
+				"arguments contain potentially malicious pattern (shell injection or path traversal)")
+		}
 	}
 
 	return Allow()
+}
+
+func validationStringValues(args string) []string {
+	var decoded any
+	if err := json.Unmarshal([]byte(args), &decoded); err != nil {
+		return []string{args}
+	}
+	var values []string
+	collectValidationStringValues(decoded, &values)
+	return values
+}
+
+func collectValidationStringValues(value any, values *[]string) {
+	switch v := value.(type) {
+	case string:
+		if strings.TrimSpace(v) != "" {
+			*values = append(*values, v)
+		}
+	case []any:
+		for _, item := range v {
+			collectValidationStringValues(item, values)
+		}
+	case map[string]any:
+		for _, item := range v {
+			collectValidationStringValues(item, values)
+		}
+	}
 }
 
 // --- priorityOverrideRule wraps a Rule with an explicit priority ---

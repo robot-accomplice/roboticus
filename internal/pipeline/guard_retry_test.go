@@ -72,6 +72,86 @@ func TestGuardRetry_PassFirstTime(t *testing.T) {
 	}
 }
 
+func TestRetryInstruction_ExecutionTruthArtifactFailurePreservesExpectedPath(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt:        "Please retry using the explicit path tmp/acme-interview-prep-soak.md.",
+		SelectedToolNames: []string{"write_file", "get_runtime_context"},
+	}
+	instruction := retryInstructionForGuardResult(
+		[]string{"execution_truth"},
+		"claimed persistent artifact creation without artifact-writing tool evidence",
+		ctx,
+	)
+	for _, want := range []string{
+		"artifact-writing turn",
+		"write_file",
+		"tmp/acme-interview-prep-soak.md",
+		"do not add, remove, absolutize, or rewrite path segments",
+	} {
+		if !strings.Contains(instruction, want) {
+			t.Fatalf("retry instruction missing %q:\n%s", want, instruction)
+		}
+	}
+}
+
+func TestRetryInstruction_ExecutionTruthArtifactContentAnchor(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt:        "Create a Markdown file at tmp/web-source-artifact-soak.md for Acme interview prep about agent workflows. The file must have a heading containing Acme Interview Prep.",
+		SelectedToolNames: []string{"write_file", "http_fetch"},
+	}
+	instruction := retryInstructionForGuardResult(
+		[]string{"execution_truth"},
+		"artifact-write proof omitted required content anchor",
+		ctx,
+	)
+	for _, want := range []string{
+		"artifact-writing turn",
+		"write_file",
+		"tmp/web-source-artifact-soak.md",
+		"agent workflows",
+		"Acme Interview Prep",
+	} {
+		if !strings.Contains(instruction, want) {
+			t.Fatalf("retry instruction missing %q:\n%s", want, instruction)
+		}
+	}
+}
+
+func TestRetryInstruction_ExecutionTruthWebSourcedArtifactSourceRead(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt:        "Use a web/browser/source-read tool to inspect https://example.com, then create a short Markdown file at tmp/web-source-artifact-soak.md for Acme interview prep about agent workflows.",
+		SelectedToolNames: []string{"write_file", "http_fetch"},
+	}
+	instruction := retryInstructionForGuardResult(
+		[]string{"execution_truth"},
+		"web-sourced artifact turn finalized without successful source-read evidence",
+		ctx,
+	)
+	for _, want := range []string{
+		"Before writing",
+		"http_fetch",
+		"https://example.com",
+		"successful source-read output",
+	} {
+		if !strings.Contains(instruction, want) {
+			t.Fatalf("retry instruction missing %q:\n%s", want, instruction)
+		}
+	}
+}
+
+func TestRetryInstruction_ExecutionTruthMemoryBackedAction(t *testing.T) {
+	instruction := retryInstructionForGuardResult(
+		[]string{"execution_truth"},
+		"memory-backed proactive action finalized without memory evidence, concrete blocker, or necessary question",
+		&GuardContext{},
+	)
+	for _, want := range []string{"memory-backed proactive-action", "selected memory tools", "observed memory evidence"} {
+		if !strings.Contains(instruction, want) {
+			t.Fatalf("retry instruction missing %q:\n%s", want, instruction)
+		}
+	}
+}
+
 func TestGuardRetry_FailThenPass(t *testing.T) {
 	executor := &countingExecutor{results: []string{"", "good on retry"}}
 	chain := NewGuardChain(&retryOnEmptyGuard{})

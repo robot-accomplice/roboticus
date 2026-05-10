@@ -202,6 +202,46 @@ func TestParseArtifactPromptContract_ClassifiesSourceInputsWithNoColonContentDir
 	}
 }
 
+func TestExpectedArtifactPaths_IncludesBareOperatorDestination(t *testing.T) {
+	prompt := "Use the source-read tool for https://example.com, then create a Markdown file at tmp/web-source-artifact-soak.md with a heading containing Acme Interview Prep."
+
+	paths := ExpectedArtifactPaths(prompt)
+	if len(paths) != 1 || paths[0] != "tmp/web-source-artifact-soak.md" {
+		t.Fatalf("expected artifact paths = %#v, want tmp/web-source-artifact-soak.md", paths)
+	}
+}
+
+func TestExpectedArtifactContentPhrases_ExtractsTopicAndHeadingAnchors(t *testing.T) {
+	prompt := "Use a web/browser/source-read tool to inspect https://example.com, then create a short Markdown file at tmp/web-source-artifact-soak.md for Acme interview prep about agent workflows. The file must have a heading containing Acme Interview Prep. Do not claim web or file-writing tools are unavailable."
+
+	phrases := ExpectedArtifactContentPhrases(prompt)
+	want := []string{"agent workflows", "Acme Interview Prep"}
+	if len(phrases) != len(want) {
+		t.Fatalf("phrases = %#v, want %#v", phrases, want)
+	}
+	for i := range want {
+		if phrases[i] != want[i] {
+			t.Fatalf("phrases[%d] = %q, want %q (all=%#v)", i, phrases[i], want[i], phrases)
+		}
+	}
+}
+
+func TestExpectedSourceURLs_ExtractsHTTPURLs(t *testing.T) {
+	prompt := "Use a web/browser/source-read tool to inspect https://example.com, then create tmp/out.md."
+	got := ExpectedSourceURLs(prompt)
+	if len(got) != 1 || got[0] != "https://example.com" {
+		t.Fatalf("ExpectedSourceURLs = %v, want [https://example.com]", got)
+	}
+}
+
+func TestLooksLikeArtifactWriteRetryTurn_ExplicitArtifactPath(t *testing.T) {
+	prompt := "Please retry using the explicit path tmp/acme-interview-prep-soak.md."
+
+	if !looksLikeArtifactWriteRetryTurn(prompt) {
+		t.Fatal("explicit artifact-path retry should preserve artifact-write intent")
+	}
+}
+
 func TestCompareArtifactClaims_AllowsSourceArtifactReference(t *testing.T) {
 	expected := []ExpectedArtifactSpec{
 		{ArtifactKind: "workspace_file", Path: "tmp/procedural-workflow-1/deploy-config.json", ExactContent: "{}"},

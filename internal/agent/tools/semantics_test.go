@@ -88,6 +88,57 @@ func TestReadOnlyExploration_IncludesDataAndWebReads(t *testing.T) {
 	}
 }
 
+func TestCanonicalToolNameForSelectedSurface_WebFetchAliasRequiresSelectedCanonicalTool(t *testing.T) {
+	got, changed := CanonicalToolNameForSelectedSurface("web_fetch", []string{"write_file", "http_fetch"})
+	if !changed {
+		t.Fatal("expected web_fetch alias to resolve")
+	}
+	if got != "http_fetch" {
+		t.Fatalf("canonical tool = %q, want http_fetch", got)
+	}
+
+	got, changed = CanonicalToolNameForSelectedSurface("web_fetch", []string{"write_file"})
+	if changed {
+		t.Fatalf("unexpected alias resolution to %q without selected canonical tool", got)
+	}
+	if got != "web_fetch" {
+		t.Fatalf("tool = %q, want original alias", got)
+	}
+}
+
+func TestCanonicalToolNameForSelectedSurface_ArtifactWriteAliasRequiresSelectedWriteTool(t *testing.T) {
+	got, changed := CanonicalToolNameForSelectedSurface("artifact_write", []string{"read_file", "write_file"})
+	if !changed {
+		t.Fatal("expected artifact_write alias to resolve")
+	}
+	if got != "write_file" {
+		t.Fatalf("canonical tool = %q, want write_file", got)
+	}
+
+	got, changed = CanonicalToolNameForSelectedSurface("artifact_write", []string{"read_file"})
+	if changed {
+		t.Fatalf("unexpected alias resolution to %q without selected artifact write tool", got)
+	}
+	if got != "artifact_write" {
+		t.Fatalf("tool = %q, want original alias", got)
+	}
+}
+
+func TestCanonicalSourceReadToolForExpectedURL_PrefersFetchOverSearch(t *testing.T) {
+	got, changed := CanonicalSourceReadToolForExpectedURL("web_search", []string{"web_search", "http_fetch"}, []string{"https://example.com"})
+	if !changed {
+		t.Fatal("expected direct URL source-read to prefer fetch")
+	}
+	if got != "http_fetch" {
+		t.Fatalf("canonical tool = %q, want http_fetch", got)
+	}
+
+	got, changed = CanonicalSourceReadToolForExpectedURL("web_search", []string{"web_search"}, []string{"https://example.com"})
+	if changed {
+		t.Fatalf("unexpected canonicalization to %q without selected fetch tool", got)
+	}
+}
+
 func TestMakesExecutionProgress_IncludesDataWrite(t *testing.T) {
 	if !MakesExecutionProgress("insert_row") {
 		t.Fatal("insert_row should make execution progress")

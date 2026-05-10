@@ -239,6 +239,139 @@ func TestExecutionTruthGuard_AllowsAmbiguousInspectionClarificationWithoutToolEv
 	}
 }
 
+func TestExecutionTruthGuard_RejectsMemoryBackedProactiveNarrativeWithoutEvidence(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt:        "Review your memories and see if there is some proactive action you can take without requiring substantial input from me.",
+		Intents:           []string{"task"},
+		SelectedToolNames: []string{"search_memories", "recall_memory"},
+	}
+	result := g.CheckWithContext("I can monitor system health and review logs proactively if you give me a direction.", ctx)
+	if result.Passed {
+		t.Fatal("expected memory-backed proactive narrative without evidence to be rejected")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry for missing memory-backed action evidence, got %#v", result)
+	}
+}
+
+func TestExecutionTruthGuard_AllowsMemoryBackedProactiveToolEvidence(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt: "Review your memories and see if there is some proactive action you can take without requiring substantial input from me.",
+		Intents:    []string{"task"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "search_memories", Output: `{"results":[]}`},
+		},
+	}
+	result := g.CheckWithContext("I searched memory and found no relevant stored memories to ground a safe proactive action.", ctx)
+	if !result.Passed {
+		t.Fatalf("expected memory evidence/blocker to pass, got reason: %s", result.Reason)
+	}
+}
+
+func TestExecutionTruthGuard_RejectsArtifactMissingRequiredContentPhrase(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	proof := agenttools.NewArtifactProof("workspace_file", "tmp/web-source-artifact-soak.md", "> Acme Interview Prep\n- Economic Agent Model Theory", false)
+	ctx := &GuardContext{
+		UserPrompt: "Create a Markdown file at tmp/web-source-artifact-soak.md for Acme interview prep about agent workflows. The file must have a heading containing Acme Interview Prep.",
+		Intents:    []string{"task"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "http_fetch", Output: "HTTP 200 OK"},
+			{ToolName: "write_file", Output: proof.Output(), ArtifactProof: &proof},
+		},
+	}
+
+	result := g.CheckWithContext("The file was created at tmp/web-source-artifact-soak.md.", ctx)
+	if result.Passed {
+		t.Fatal("expected missing artifact content phrase to be rejected")
+	}
+	if !result.Retry || result.Reason != "artifact-write proof omitted required content anchor" {
+		t.Fatalf("unexpected result: %#v", result)
+	}
+}
+
+func TestExecutionTruthGuard_RejectsArtifactTurnWithoutWriteAttemptOrBlocker(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt:        "Create a Markdown file at tmp/web-source-artifact-soak.md for Acme interview prep about agent workflows.",
+		Intents:           []string{"task"},
+		SelectedToolNames: []string{"http_fetch", "write_file"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "http_fetch", Output: "HTTP 200 OK"},
+		},
+	}
+
+	result := g.CheckWithContext("I could not complete the requested artifact write. No file has been verified as written.", ctx)
+	if result.Passed {
+		t.Fatal("expected artifact turn without write attempt or blocker to be rejected")
+	}
+	if !result.Retry || result.Reason != "artifact-writing turn finalized without artifact-write attempt or concrete blocker" {
+		t.Fatalf("unexpected result: %#v", result)
+	}
+}
+
+func TestExecutionTruthGuard_RetriesMalformedArtifactWriteArguments(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt:        "Create a Markdown file at tmp/web-source-artifact-soak.md for Acme interview prep about agent workflows.",
+		Intents:           []string{"task"},
+		SelectedToolNames: []string{"http_fetch", "write_file"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "http_fetch", Output: "HTTP 200 OK"},
+			{ToolName: "write_file", Output: "Error: error: path is required"},
+		},
+	}
+
+	result := g.CheckWithContext("I cannot directly manipulate files, but here is the Markdown content.", ctx)
+	if result.Passed {
+		t.Fatal("expected malformed artifact write arguments to remain retryable")
+	}
+	if !result.Retry || result.Reason != "artifact-writing turn finalized without artifact-write attempt or concrete blocker" {
+		t.Fatalf("unexpected result: %#v", result)
+	}
+}
+
+func TestExecutionTruthGuard_RejectsWebSourcedArtifactWithoutSuccessfulSourceRead(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	proof := agenttools.NewArtifactProof("workspace_file", "tmp/web-source-artifact-soak.md", "# Acme Interview Prep\n\nAgent workflows notes.", false)
+	ctx := &GuardContext{
+		UserPrompt:        "Use a web/browser/source-read tool to inspect https://example.com, then create a short Markdown file at tmp/web-source-artifact-soak.md for Acme interview prep about agent workflows.",
+		Intents:           []string{"task"},
+		SelectedToolNames: []string{"http_fetch", "write_file"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "http_fetch", Output: "Error: error: url is required"},
+			{ToolName: "write_file", Output: proof.Output(), ArtifactProof: &proof},
+		},
+	}
+
+	result := g.CheckWithContext("The file was created at tmp/web-source-artifact-soak.md.", ctx)
+	if result.Passed {
+		t.Fatal("expected missing successful source-read evidence to be rejected")
+	}
+	if !result.Retry || result.Reason != "web-sourced artifact turn finalized without successful source-read evidence" {
+		t.Fatalf("unexpected result: %#v", result)
+	}
+}
+
+func TestExecutionTruthGuard_AllowsArtifactWithRequiredContentPhrases(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	proof := agenttools.NewArtifactProof("workspace_file", "tmp/web-source-artifact-soak.md", "# Acme Interview Prep\n\nAgent workflows notes.", false)
+	ctx := &GuardContext{
+		UserPrompt: "Create a Markdown file at tmp/web-source-artifact-soak.md for Acme interview prep about agent workflows. The file must have a heading containing Acme Interview Prep.",
+		Intents:    []string{"task"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "http_fetch", Output: "HTTP 200 OK"},
+			{ToolName: "write_file", Output: proof.Output(), ArtifactProof: &proof},
+		},
+	}
+
+	result := g.CheckWithContext("The file was created at tmp/web-source-artifact-soak.md.", ctx)
+	if !result.Passed {
+		t.Fatalf("expected artifact content anchors to pass, got reason: %s", result.Reason)
+	}
+}
+
 func TestExecutionTruthGuard_AllowsRealPolicyDenial(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{

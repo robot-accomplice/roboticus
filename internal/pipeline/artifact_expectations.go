@@ -70,6 +70,9 @@ type artifactTargetMatch struct {
 var artifactTargetPattern = regexp.MustCompile(`(?i)\b(?:[a-z0-9_][a-z0-9_.-]*/)*[a-z0-9_][a-z0-9_.-]*\.(?:md|markdown|txt|json|yaml|yml|toml)\b`)
 var artifactContainerDirPattern = regexp.MustCompile(`(?i)\b(?:in|under|within)\s+((?:[a-z0-9_][a-z0-9_.-]*/)+)`)
 var sourceArtifactRefPattern = regexp.MustCompile(`(?i)\b(?:read|inspect|open|parse|use|using|from)\s+((?:[a-z0-9_][a-z0-9_.-]*/)*[a-z0-9_][a-z0-9_.-]*\.(?:md|markdown|txt|json|yaml|yml|toml))\b`)
+var sourceURLPattern = regexp.MustCompile(`https?://[^\s<>"')\]]+`)
+var artifactAboutPhrasePattern = regexp.MustCompile(`(?i)\babout\s+([a-z0-9][a-z0-9 _-]{2,80}?)(?:[.;,]|$|\s+the\s+file\b|\s+do\s+not\b)`)
+var artifactHeadingContainingPattern = regexp.MustCompile(`(?i)\bheading\s+containing\s+([a-z0-9][a-z0-9 _-]{2,80}?)(?:[.;,]|$|\s+do\s+not\b)`)
 
 const artifactContentDirectivePattern = `(?:with\s+content|(?:should\s+)?contain(?:ing)?\s+exactly)`
 
@@ -85,6 +88,106 @@ var intraArtifactConnectorPattern = regexp.MustCompile(`(?is)\s+(?:and|then)\s+(
 
 func ParseExpectedArtifactSpecs(prompt string) []ExpectedArtifactSpec {
 	return ParseArtifactPromptContract(prompt).ExpectedOutputs
+}
+
+func ExpectedArtifactPaths(prompt string) []string {
+	seen := map[string]struct{}{}
+	var paths []string
+	for _, spec := range ParseExpectedArtifactSpecs(prompt) {
+		path := strings.TrimSpace(spec.Path)
+		if path == "" {
+			continue
+		}
+		key := strings.ToLower(path)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		paths = append(paths, path)
+	}
+	for _, target := range orderedArtifactTargets(prompt) {
+		path := strings.TrimSpace(target.Path)
+		if path == "" {
+			continue
+		}
+		key := strings.ToLower(path)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		paths = append(paths, path)
+	}
+	return paths
+}
+
+func ExpectedArtifactContentPhrases(prompt string) []string {
+	seen := map[string]struct{}{}
+	var phrases []string
+	for _, re := range []*regexp.Regexp{artifactAboutPhrasePattern, artifactHeadingContainingPattern} {
+		for _, match := range re.FindAllStringSubmatch(prompt, -1) {
+			if len(match) < 2 {
+				continue
+			}
+			phrase := normalizeExpectedArtifactPhrase(match[1])
+			if phrase == "" {
+				continue
+			}
+			key := strings.ToLower(phrase)
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			seen[key] = struct{}{}
+			phrases = append(phrases, phrase)
+		}
+	}
+	return phrases
+}
+
+func ExpectedSourceURLs(prompt string) []string {
+	seen := map[string]struct{}{}
+	var urls []string
+	for _, match := range sourceURLPattern.FindAllString(prompt, -1) {
+		url := strings.TrimRight(strings.TrimSpace(match), ".,;:")
+		if url == "" {
+			continue
+		}
+		key := strings.ToLower(url)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		urls = append(urls, url)
+	}
+	return urls
+}
+
+func looksLikeArtifactWriteRetryTurn(content string) bool {
+	lower := strings.ToLower(strings.TrimSpace(content))
+	if lower == "" {
+		return false
+	}
+	if !containsAnyMarker(lower, []string{"retry", "try again"}) {
+		return false
+	}
+	if len(ExpectedArtifactPaths(content)) > 0 &&
+		containsAnyMarker(lower, []string{"explicit path", "destination", "artifact", "write", "document", "note", "markdown", "file"}) {
+		return true
+	}
+	return containsAnyMarker(lower, []string{
+		"requested artifact write",
+		"same document objective",
+		"operator-provided destination/path",
+	})
+}
+
+func normalizeExpectedArtifactPhrase(phrase string) string {
+	phrase = strings.TrimSpace(phrase)
+	phrase = strings.Trim(phrase, "`'\" \t\r\n")
+	phrase = strings.Join(strings.Fields(phrase), " ")
+	if len(phrase) < 3 {
+		return ""
+	}
+	return phrase
 }
 
 func ParseArtifactPromptContract(prompt string) ArtifactPromptContract {

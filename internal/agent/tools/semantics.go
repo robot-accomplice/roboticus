@@ -95,6 +95,53 @@ func OperationClassForName(name string) OperationClass {
 	}
 }
 
+// CanonicalToolNameForSelectedSurface rewrites common model-facing tool aliases
+// to the canonical tool that was actually selected for the current turn. The
+// resolver does not broaden authority: an alias is accepted only when one of
+// its canonical targets is already present on the selected surface.
+func CanonicalToolNameForSelectedSurface(requested string, selected []string) (string, bool) {
+	trimmed := strings.TrimSpace(requested)
+	if trimmed == "" {
+		return requested, false
+	}
+	for _, name := range selected {
+		if strings.EqualFold(strings.TrimSpace(name), trimmed) {
+			return trimmed, false
+		}
+	}
+	for _, candidate := range toolNameAliases[strings.ToLower(trimmed)] {
+		for _, selectedName := range selected {
+			if strings.EqualFold(strings.TrimSpace(selectedName), candidate) {
+				return strings.TrimSpace(selectedName), true
+			}
+		}
+	}
+	return trimmed, false
+}
+
+// CanonicalSourceReadToolForExpectedURL chooses the direct URL-fetching tool
+// when a model asks a search tool to satisfy an operator-specified source URL.
+// This prevents search-provider configuration from substituting for source
+// inspection when a canonical fetch tool was already selected.
+func CanonicalSourceReadToolForExpectedURL(requested string, selected []string, sourceURLs []string) (string, bool) {
+	if len(sourceURLs) != 1 || !strings.EqualFold(strings.TrimSpace(requested), "web_search") {
+		return strings.TrimSpace(requested), false
+	}
+	for _, candidate := range []string{"http_fetch", "fetch_url", "fetchurl", "ghola"} {
+		for _, selectedName := range selected {
+			if strings.EqualFold(strings.TrimSpace(selectedName), candidate) {
+				return strings.TrimSpace(selectedName), true
+			}
+		}
+	}
+	return strings.TrimSpace(requested), false
+}
+
+var toolNameAliases = map[string][]string{
+	"artifact_write": {"write_file", "obsidian_write", "edit_file"},
+	"web_fetch":      {"http_fetch", "fetch_url", "fetchurl"},
+}
+
 // ReplayClassForName returns whether a tool can be safely replayed inside the
 // same turn after a prior success. This keeps replay protection centralized in
 // the same semantics map that already owns tool-shaping policy.

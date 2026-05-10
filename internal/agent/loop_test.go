@@ -160,6 +160,22 @@ func (t *testTool) Execute(_ context.Context, _ string, _ *agenttools.Context) (
 	return &agenttools.Result{Output: "hello", Source: "builtin"}, nil
 }
 
+type namedTestTool struct {
+	name  string
+	calls int
+}
+
+func (t *namedTestTool) Name() string               { return t.name }
+func (t *namedTestTool) Description() string        { return t.name + " test tool" }
+func (t *namedTestTool) Risk() agenttools.RiskLevel { return agenttools.RiskCaution }
+func (t *namedTestTool) ParameterSchema() json.RawMessage {
+	return json.RawMessage(`{"type":"object","properties":{"url":{"type":"string"}}}`)
+}
+func (t *namedTestTool) Execute(_ context.Context, _ string, _ *agenttools.Context) (*agenttools.Result, error) {
+	t.calls++
+	return &agenttools.Result{Output: "HTTP 200 OK", Source: "builtin"}, nil
+}
+
 type replayProtectedTestTool struct {
 	calls int
 }
@@ -512,6 +528,119 @@ func TestLoop_DetectsRepeatedToolCalls(t *testing.T) {
 	reason := loop.DoneReason()
 	if reason != "loop detected: repeated tool calls" {
 		t.Errorf("expected loop detection, got reason: %q", reason)
+	}
+}
+
+func TestLoop_ReturnsCompletedStateBeforeDeadlineCheck(t *testing.T) {
+	cfg := LoopConfig{MaxLoopDuration: time.Nanosecond}
+	loop := NewLoop(cfg, LoopDeps{})
+	loop.state = StateDone
+
+	session := NewSession("sess-complete-before-deadline", "agent-1", "TestBot")
+	session.AddAssistantMessage("completed response", nil)
+	time.Sleep(time.Millisecond)
+
+	content, err := loop.Run(context.Background(), session)
+	if err != nil {
+		t.Fatalf("Run returned error: %v", err)
+	}
+	if content != "completed response" {
+		t.Fatalf("content = %q, want completed response", content)
+	}
+	if got := loop.DoneReason(); got != "" {
+		t.Fatalf("completed state should not be overwritten by deadline reason, got %q", got)
+	}
+}
+
+func TestShouldBlockRedundantSourceReadForArtifactWrite(t *testing.T) {
+	sess := NewSession("sess-source-phase", "agent-1", "TestBot")
+	sess.SetExpectedSourceURLs([]string{"https://example.com"})
+	sess.SetExpectedArtifactPaths([]string{"tmp/web-source-artifact-soak.md"})
+	sess.SetSelectedToolDefs([]llm.ToolDef{
+		{Type: "function", Function: llm.ToolFuncDef{Name: "http_fetch"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "write_file"}},
+	})
+	sess.AddToolResult("source-1", "http_fetch", "HTTP 200 OK\n<html>Example Domain</html>", false)
+
+	if !shouldBlockRedundantSourceReadForArtifactWrite(sess, "http_fetch") {
+		t.Fatal("expected duplicate source-read to be blocked after source evidence before artifact write")
+	}
+	if got := selectedArtifactWriteToolNamesForTurnSurface(sess); got != "write_file" {
+		t.Fatalf("selected artifact write tools = %q, want write_file", got)
+	}
+}
+
+func TestShouldBlockArtifactWriteBeforeSourceRead(t *testing.T) {
+	sess := NewSession("sess-source-before-write", "agent-1", "TestBot")
+	sess.SetExpectedSourceURLs([]string{"https://example.com"})
+	sess.SetExpectedArtifactPaths([]string{"tmp/web-source-artifact-soak.md"})
+	sess.SetSelectedToolDefs([]llm.ToolDef{
+		{Type: "function", Function: llm.ToolFuncDef{Name: "http_fetch"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "write_file"}},
+	})
+
+	if !shouldBlockArtifactWriteBeforeSourceRead(sess, "write_file") {
+		t.Fatal("expected artifact write to be blocked until source-read proof exists")
+	}
+	if got := selectedWebReadToolNamesForTurnSurface(sess); got != "http_fetch" {
+		t.Fatalf("selected web-read tools = %q, want http_fetch", got)
+	}
+}
+
+func TestShouldBlockRedundantSourceReadForArtifactWrite_AllowsAfterWriteProof(t *testing.T) {
+	sess := NewSession("sess-source-phase-done", "agent-1", "TestBot")
+	sess.SetExpectedSourceURLs([]string{"https://example.com"})
+	sess.SetExpectedArtifactPaths([]string{"tmp/web-source-artifact-soak.md"})
+	sess.AddToolResult("source-1", "http_fetch", "HTTP 200 OK\n<html>Example Domain</html>", false)
+	sess.AddToolResult("write-1", "write_file", `{"proof_type":"artifact_write","path":"tmp/web-source-artifact-soak.md"}`, false)
+
+	if shouldBlockRedundantSourceReadForArtifactWrite(sess, "http_fetch") {
+		t.Fatal("duplicate source-read should not be blocked after artifact-write proof exists")
+	}
+}
+
+func TestConstrainRequestToolsForArtifactWritePhase(t *testing.T) {
+	sess := NewSession("sess-source-phase-tools", "agent-1", "TestBot")
+	sess.SetExpectedSourceURLs([]string{"https://example.com"})
+	sess.SetExpectedArtifactPaths([]string{"tmp/web-source-artifact-soak.md"})
+	sess.SetRequiredActionEvidence([]string{string(agenttools.OperationArtifactWrite)})
+	sess.AddToolResult("source-1", "http_fetch", "HTTP 200 OK\n<html>Example Domain</html>", false)
+	req := &llm.Request{Tools: []llm.ToolDef{
+		{Type: "function", Function: llm.ToolFuncDef{Name: "http_fetch"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "search_files"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "write_file"}},
+	}}
+
+	instruction, constrained := constrainRequestToolsForArtifactWritePhase(sess, req)
+	if !constrained {
+		t.Fatal("expected artifact-write phase to narrow request tools")
+	}
+	if !strings.Contains(instruction, "Source-read evidence has already been collected") {
+		t.Fatalf("instruction = %q, want source-read phase message", instruction)
+	}
+	if len(req.Tools) != 1 || req.Tools[0].Function.Name != "write_file" {
+		t.Fatalf("tools = %#v, want only write_file", req.Tools)
+	}
+}
+
+func TestConstrainRequestToolsForDirectArtifactWriteTurn(t *testing.T) {
+	sess := NewSession("sess-direct-artifact-tools", "agent-1", "TestBot")
+	sess.SetExpectedArtifactPaths([]string{"tmp/acme-interview-prep-soak.md"})
+	sess.SetRequiredActionEvidence([]string{string(agenttools.OperationArtifactWrite)})
+	req := &llm.Request{Tools: []llm.ToolDef{
+		{Type: "function", Function: llm.ToolFuncDef{Name: "search_files"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "write_file"}},
+	}}
+
+	instruction, constrained := constrainRequestToolsForArtifactWritePhase(sess, req)
+	if !constrained {
+		t.Fatal("expected direct artifact write turn to narrow request tools")
+	}
+	if !strings.Contains(instruction, "known destination path") {
+		t.Fatalf("instruction = %q, want known destination path message", instruction)
+	}
+	if len(req.Tools) != 1 || req.Tools[0].Function.Name != "write_file" {
+		t.Fatalf("tools = %#v, want only write_file", req.Tools)
 	}
 }
 
@@ -1281,6 +1410,82 @@ func TestLoop_RejectsToolCallOutsideSelectedToolSurface(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("expected tool_call_blocked event")
+	}
+}
+
+func TestLoop_NormalizesSelectedToolAliasBeforeSurfaceCheck(t *testing.T) {
+	mock := &mockCompleter{
+		responses: []*llm.Response{
+			{
+				Model:    "kimi-k2-turbo-preview",
+				Provider: "moonshot",
+				ToolCalls: []llm.ToolCall{{
+					ID:   "call-web",
+					Type: "function",
+					Function: llm.ToolCallFunc{
+						Name:      "web_fetch",
+						Arguments: `{"url":"https://example.com"}`,
+					},
+				}},
+			},
+			{Model: "kimi-k2-turbo-preview", Provider: "moonshot", Content: "Fetched."},
+		},
+	}
+	reg := NewToolRegistry()
+	fetch := &namedTestTool{name: "http_fetch"}
+	reg.Register(fetch)
+	recorder := &recordingToolCallRecorder{}
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+		LLM:      mock,
+		Tools:    reg,
+		Recorder: recorder,
+		Context:  NewContextBuilder(DefaultContextConfig()),
+	})
+
+	session := NewSession("sess-web-alias", "agent-1", "TestBot")
+	session.SetSelectedToolDefs([]llm.ToolDef{
+		{Type: "function", Function: llm.ToolFuncDef{Name: "http_fetch"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "write_file"}},
+	})
+	session.AddUserMessage("fetch the source and write an artifact")
+	obs := &recordingObserver{}
+	ctx := llm.WithInferenceObserver(core.WithTurnID(context.Background(), "turn-web-alias"), obs)
+
+	result, err := loop.Run(ctx, session)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result != "Fetched." {
+		t.Fatalf("result = %q, want Fetched.", result)
+	}
+	if fetch.calls != 1 {
+		t.Fatalf("http_fetch calls = %d, want 1", fetch.calls)
+	}
+	if len(recorder.records) == 0 {
+		t.Fatal("expected recorded tool execution")
+	}
+	if got := recorder.records[0].ToolName; got != "http_fetch" {
+		t.Fatalf("recorded tool = %q, want http_fetch", got)
+	}
+	for _, rec := range recorder.records {
+		if rec.Status == "out_of_surface" {
+			t.Fatalf("alias should not be rejected out of surface: %+v", rec)
+		}
+	}
+	found := false
+	for _, ev := range obs.events {
+		if ev.eventType == "tool_call_name_alias_normalized" {
+			found = true
+			if got := ev.details["requested"]; got != "web_fetch" {
+				t.Fatalf("requested = %v, want web_fetch", got)
+			}
+			if got := ev.details["canonical"]; got != "http_fetch" {
+				t.Fatalf("canonical = %v, want http_fetch", got)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("expected tool_call_name_alias_normalized event")
 	}
 }
 

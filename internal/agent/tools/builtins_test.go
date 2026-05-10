@@ -275,6 +275,50 @@ func TestFilesystemPathAliases_LeaveUnallowedTildeDenied(t *testing.T) {
 	}
 }
 
+func TestFilesystemPathAliases_NormalizeExpectedArtifactLeadingSlash(t *testing.T) {
+	ws := t.TempDir()
+	tctx := &Context{
+		Workspace:             ws,
+		ExpectedArtifactPaths: []string{"tmp/web-source-artifact-soak.md"},
+	}
+
+	normalized, ok := tctx.NormalizeAllowedFilesystemPathAliases("write_file", `{"path":"/tmp/web-source-artifact-soak.md","content":"# Acme Interview Prep"}`)
+	if !ok {
+		t.Fatal("expected leading-slash artifact path to normalize")
+	}
+	if !strings.Contains(normalized, `"path":"tmp/web-source-artifact-soak.md"`) {
+		t.Fatalf("normalized args = %q, want workspace-relative expected path", normalized)
+	}
+	resolved, err := tctx.ResolveReadPath("tmp/web-source-artifact-soak.md")
+	if err != nil {
+		t.Fatalf("normalized expected artifact should resolve under workspace: %v", err)
+	}
+	want := filepath.Join(ws, "tmp", "web-source-artifact-soak.md")
+	if resolved != want {
+		t.Fatalf("resolved = %q, want %q", resolved, want)
+	}
+}
+
+func TestFilesystemPathAliases_DoNotNormalizeUnexpectedAbsoluteArtifactPath(t *testing.T) {
+	tctx := &Context{
+		Workspace:             t.TempDir(),
+		ExpectedArtifactPaths: []string{"tmp/web-source-artifact-soak.md"},
+	}
+
+	for _, args := range []string{
+		`{"path":"/tmp/unexpected.md","content":"x"}`,
+		`{"path":"/etc/passwd","content":"x"}`,
+	} {
+		normalized, ok := tctx.NormalizeAllowedFilesystemPathAliases("write_file", args)
+		if ok {
+			t.Fatalf("unexpected normalization for %s -> %s", args, normalized)
+		}
+		if normalized != args {
+			t.Fatalf("args changed for unapproved absolute path: %q", normalized)
+		}
+	}
+}
+
 func TestGlobFilesTool_Execute_EmitsInspectionProof(t *testing.T) {
 	ws := t.TempDir()
 	if err := os.WriteFile(filepath.Join(ws, "alpha.md"), []byte("A"), 0o644); err != nil {
@@ -371,6 +415,98 @@ func TestWriteFileTool_Execute(t *testing.T) {
 	}
 	if !strings.Contains(result.Output, `"proof_type":"artifact_write"`) {
 		t.Fatalf("result output should carry structured proof, got %q", result.Output)
+	}
+}
+
+func TestSourceReadArguments_NormalizeMissingURLFromExpectedSource(t *testing.T) {
+	tctx := &Context{ExpectedSourceURLs: []string{"https://example.com"}}
+
+	normalized, ok := tctx.NormalizeSourceReadArguments("http_fetch", `{}`)
+	if !ok {
+		t.Fatal("expected http_fetch args to be normalized")
+	}
+	if normalized != `{"url":"https://example.com"}` {
+		t.Fatalf("normalized = %q", normalized)
+	}
+}
+
+func TestSourceReadArguments_NormalizeMissingWebSearchQueryFromExpectedSource(t *testing.T) {
+	tctx := &Context{ExpectedSourceURLs: []string{"https://example.com"}}
+
+	normalized, ok := tctx.NormalizeSourceReadArguments("web_search", `{}`)
+	if !ok {
+		t.Fatal("expected web_search args to be normalized")
+	}
+	if normalized != `{"query":"https://example.com"}` {
+		t.Fatalf("normalized = %q", normalized)
+	}
+}
+
+func TestSourceReadArguments_DoesNotOverrideExistingTarget(t *testing.T) {
+	tctx := &Context{ExpectedSourceURLs: []string{"https://example.com"}}
+
+	normalized, ok := tctx.NormalizeSourceReadArguments("http_fetch", `{"url":"https://roboticus.ai"}`)
+	if ok {
+		t.Fatalf("unexpected normalization: %q", normalized)
+	}
+}
+
+func TestArtifactWriteArguments_NormalizeSingleKeyPathMap(t *testing.T) {
+	tctx := &Context{ExpectedArtifactPaths: []string{"tmp/acme-interview-prep-soak.md"}}
+
+	normalized, ok := tctx.NormalizeArtifactWriteArguments("write_file", `{"/tmp/zzillia-interview-prep-soak.md":"# Acme"}`)
+	if !ok {
+		t.Fatal("expected malformed artifact write args to be normalized")
+	}
+	if normalized != `{"content":"# Acme","path":"tmp/acme-interview-prep-soak.md"}` {
+		t.Fatalf("normalized = %q", normalized)
+	}
+}
+
+func TestArtifactWriteArguments_NormalizeNestedContentArray(t *testing.T) {
+	tctx := &Context{}
+
+	normalized, ok := tctx.NormalizeArtifactWriteArguments("write_file", `{"path":"tmp/web-source-artifact-soak.md","content":[["# Acme Interview Prep\n"],["Agent workflows notes"]]}`)
+	if !ok {
+		t.Fatal("expected nested content array to normalize")
+	}
+	var got map[string]string
+	if err := json.Unmarshal([]byte(normalized), &got); err != nil {
+		t.Fatalf("unmarshal normalized args: %v", err)
+	}
+	if got["path"] != "tmp/web-source-artifact-soak.md" {
+		t.Fatalf("path = %q, want tmp/web-source-artifact-soak.md", got["path"])
+	}
+	if got["content"] != "# Acme Interview Prep\n\nAgent workflows notes" {
+		t.Fatalf("content = %q", got["content"])
+	}
+}
+
+func TestArtifactWriteArguments_FillsMissingExpectedPath(t *testing.T) {
+	tctx := &Context{ExpectedArtifactPaths: []string{"tmp/web-source-artifact-soak.md"}}
+
+	normalized, ok := tctx.NormalizeArtifactWriteArguments("write_file", `{"content":"# Acme Interview Prep\n\nAgent workflows notes."}`)
+	if !ok {
+		t.Fatal("expected missing artifact path to normalize from turn expectation")
+	}
+	var got map[string]string
+	if err := json.Unmarshal([]byte(normalized), &got); err != nil {
+		t.Fatalf("unmarshal normalized args: %v", err)
+	}
+	if got["path"] != "tmp/web-source-artifact-soak.md" {
+		t.Fatalf("path = %q, want tmp/web-source-artifact-soak.md", got["path"])
+	}
+	if got["content"] != "# Acme Interview Prep\n\nAgent workflows notes." {
+		t.Fatalf("content = %q", got["content"])
+	}
+}
+
+func TestArtifactWriteArguments_DoesNotNormalizeNonArtifactTool(t *testing.T) {
+	tctx := &Context{ExpectedArtifactPaths: []string{"tmp/acme-interview-prep-soak.md"}}
+
+	normalized, ok := tctx.NormalizeArtifactWriteArguments("http_fetch", `{"/tmp/out.md":"# Note"}`)
+	if ok {
+		t.Fatalf("unexpected normalization: %q", normalized)
 	}
 }
 

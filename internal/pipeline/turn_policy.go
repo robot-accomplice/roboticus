@@ -46,7 +46,10 @@ type TurnEnvelopePolicy struct {
 func DeriveTurnEnvelopePolicy(content string, synthesis TaskSynthesis, sessionTurns int) TurnEnvelopePolicy {
 	words := len(strings.Fields(strings.TrimSpace(content)))
 	lower := strings.ToLower(content)
-	requiresArtifactWrite := len(ParseExpectedArtifactSpecs(content)) > 0 || looksLikeBoundedAuthoringTask(lower) || looksLikeFilesystemAuthoringTurn(lower)
+	requiresArtifactWrite := len(ParseExpectedArtifactSpecs(content)) > 0 ||
+		looksLikeArtifactWriteRetryTurn(content) ||
+		looksLikeBoundedAuthoringTask(lower) ||
+		looksLikeFilesystemAuthoringTurn(lower)
 	allowAuthorityMutation := requiresExplicitAuthorityMutation(content)
 	requiresScheduling := looksLikeSchedulingTask(lower)
 	requiresInspection := looksLikeFocusedInspectionTurn(content)

@@ -38,19 +38,21 @@ type Session struct {
 	// Perception artifact (Milestone 2): unified decision record produced
 	// after task synthesis. Later stages read these fields instead of
 	// re-classifying intent / risk / source-of-truth independently.
-	taskRisk          string
-	taskSourceOfTruth string
-	taskRequiredTiers []string
-	taskFreshness     bool
-	agentRole         string
-	turnWeight        string
-	turnToolProfile   string
-	turnPolicyReason  string
-	sourceArtifacts   []string
-	inspectionTarget  string
-	inspectionRoots   []string
-	destinationTarget string
-	destinationRoot   string
+	taskRisk           string
+	taskSourceOfTruth  string
+	taskRequiredTiers  []string
+	taskFreshness      bool
+	agentRole          string
+	turnWeight         string
+	turnToolProfile    string
+	turnPolicyReason   string
+	sourceArtifacts    []string
+	expectedArtifacts  []string
+	expectedSourceURLs []string
+	inspectionTarget   string
+	inspectionRoots    []string
+	destinationTarget  string
+	destinationRoot    string
 
 	// v1.0.6 typed evidence artifact (see verification_evidence.go).
 	// Populated by the pipeline after retrieval; consumed by the
@@ -315,6 +317,58 @@ func (s *Session) SetSourceArtifacts(paths []string) {
 // SourceArtifacts returns the prompt-declared source artifacts for the current
 // turn. Callers must treat the result as immutable.
 func (s *Session) SourceArtifacts() []string { return append([]string(nil), s.sourceArtifacts...) }
+
+// SetExpectedArtifactPaths records current-turn operator-specified artifact
+// destinations. Tool-call normalization consumes this as a narrow repair
+// boundary for model-added leading slashes; it does not grant new path
+// authority.
+func (s *Session) SetExpectedArtifactPaths(paths []string) {
+	seen := make(map[string]struct{}, len(paths))
+	s.expectedArtifacts = s.expectedArtifacts[:0]
+	for _, path := range paths {
+		trimmed := strings.TrimSpace(path)
+		if trimmed == "" {
+			continue
+		}
+		key := strings.ToLower(trimmed)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		s.expectedArtifacts = append(s.expectedArtifacts, trimmed)
+	}
+}
+
+// ExpectedArtifactPaths returns current-turn operator-specified artifact
+// destinations.
+func (s *Session) ExpectedArtifactPaths() []string {
+	return append([]string(nil), s.expectedArtifacts...)
+}
+
+// SetExpectedSourceURLs records operator-specified source URLs for the current
+// turn. These are used only to ground source-read tool arguments; they do not
+// grant network authority outside the selected tool surface.
+func (s *Session) SetExpectedSourceURLs(urls []string) {
+	seen := make(map[string]struct{}, len(urls))
+	s.expectedSourceURLs = s.expectedSourceURLs[:0]
+	for _, url := range urls {
+		trimmed := strings.TrimSpace(url)
+		if trimmed == "" {
+			continue
+		}
+		key := strings.ToLower(trimmed)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		s.expectedSourceURLs = append(s.expectedSourceURLs, trimmed)
+	}
+}
+
+// ExpectedSourceURLs returns a defensive copy of current-turn source URLs.
+func (s *Session) ExpectedSourceURLs() []string {
+	return append([]string(nil), s.expectedSourceURLs...)
+}
 
 // SetInspectionTargetSummary records the authoritative inspection-target hint
 // for the current turn. Empty string means no focused inspection target could

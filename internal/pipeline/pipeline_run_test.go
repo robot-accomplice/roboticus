@@ -365,6 +365,37 @@ func TestStageToolExecutionNote_FocusedToolDemonstration(t *testing.T) {
 	}
 }
 
+func TestStageToolExecutionNote_ArtifactWriteIncludesConcreteProofObligations(t *testing.T) {
+	pipe := New(PipelineDeps{})
+	sess := NewSession("sess-artifact-note", "agent-1", "Test")
+	pc := &pipelineContext{
+		session: sess,
+		content: "Use a web/browser/source-read tool to inspect https://example.com, then create a short Markdown file at tmp/web-source-artifact-soak.md for Acme interview prep about agent workflows. The file must have a heading containing Acme Interview Prep.",
+		tr:      NewTraceRecorder(),
+		policy: TurnEnvelopePolicy{
+			RequireArtifactWrite: true,
+			ToolProfile:          ToolProfileFocusedAnalysisAuthoring,
+		},
+	}
+
+	pipe.stageToolExecutionNote(pc)
+
+	note := sess.TurnExecutionNote()
+	for _, want := range []string{
+		"artifact-write proof",
+		"typed artifact_write proof",
+		"https://example.com",
+		"failed source-read attempts are not source evidence",
+		"tmp/web-source-artifact-soak.md",
+		"agent workflows",
+		"Acme Interview Prep",
+	} {
+		if !strings.Contains(note, want) {
+			t.Fatalf("turn execution note missing %q: %q", want, note)
+		}
+	}
+}
+
 func TestPipeline_Run_SimpleMessage(t *testing.T) {
 	store := testutil.TempStore(t)
 

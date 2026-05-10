@@ -214,6 +214,22 @@ func (g *ExecutionTruthGuard) CheckWithContext(content string, ctx *GuardContext
 	if persistentArtifactProofRequired(ctx.UserPrompt) ||
 		strings.TrimSpace(ctx.DestinationRoot) != "" ||
 		artifactWriteToolAttempted(ctx.ToolResults) {
+		if artifactWriteEvidenceOrBlockerRequired(ctx) &&
+			!hasSuccessfulArtifactWriteEvidence(ctx.ToolResults) &&
+			!artifactWriteToolObservedConcreteBlocker(ctx.ToolResults) {
+			return GuardResult{
+				Passed: false,
+				Retry:  true,
+				Reason: "artifact-writing turn finalized without artifact-write attempt or concrete blocker",
+			}
+		}
+		if webSourcedArtifactEvidenceRequired(ctx) && !hasSuccessfulWebSourceReadEvidence(ctx.ToolResults) {
+			return GuardResult{
+				Passed: false,
+				Retry:  true,
+				Reason: "web-sourced artifact turn finalized without successful source-read evidence",
+			}
+		}
 		if responseClaimsPersistentArtifactMutation(content) && !hasSuccessfulArtifactWriteEvidence(ctx.ToolResults) {
 			return GuardResult{
 				Passed: false,
@@ -231,6 +247,13 @@ func (g *ExecutionTruthGuard) CheckWithContext(content string, ctx *GuardContext
 				Reason: "claimed persistent artifact creation outside the requested destination root",
 			}
 		}
+		if missing := missingArtifactWriteContentPhrases(ctx.ToolResults, ctx.UserPrompt); len(missing) > 0 {
+			return GuardResult{
+				Passed: false,
+				Retry:  true,
+				Reason: "artifact-write proof omitted required content anchor",
+			}
+		}
 	}
 
 	// Check 2c: Inspection-backed listing/reporting turns must surface concrete
@@ -242,6 +265,14 @@ func (g *ExecutionTruthGuard) CheckWithContext(content string, ctx *GuardContext
 				Retry:  true,
 				Reason: "omitted concrete inspection results from final answer",
 			}
+		}
+	}
+
+	if memoryBackedActionEvidenceRequired(ctx.UserPrompt) && !memoryBackedActionHasEvidenceOrBlocker(ctx, content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "memory-backed proactive action finalized without memory evidence, concrete blocker, or necessary question",
 		}
 	}
 
@@ -526,6 +557,34 @@ func artifactWriteToolAttempted(results []ToolResultEntry) bool {
 	return false
 }
 
+func memoryBackedActionEvidenceRequired(prompt string) bool {
+	return looksLikeMemoryBackedActionTask(strings.ToLower(prompt))
+}
+
+func memoryBackedActionHasEvidenceOrBlocker(ctx *GuardContext, content string) bool {
+	lower := strings.ToLower(content)
+	if containsAnyMarker(lower, []string{
+		"which project", "which repo", "which file", "what should i focus",
+		"need one", "need a target", "need a scope",
+	}) {
+		return true
+	}
+	if containsAnyMarker(lower, []string{
+		"no memories", "no stored memories", "no relevant memories",
+		"memory search returned", "search_memories returned", "recall_memory returned",
+		"policy denied", "permission denied", "access denied", "tool failed", "tool error",
+	}) {
+		return true
+	}
+	for _, tr := range ctx.ToolResults {
+		name := strings.TrimSpace(strings.ToLower(tr.ToolName))
+		if name == "search_memories" || name == "recall_memory" {
+			return true
+		}
+	}
+	return false
+}
+
 func hasSuccessfulArtifactWriteEvidence(results []ToolResultEntry) bool {
 	for _, tr := range results {
 		if !agenttools.WritesPersistentArtifact(tr.ToolName) {
@@ -602,6 +661,105 @@ func hasSuccessfulArtifactWriteEvidenceForExpectedPath(results []ToolResultEntry
 		}
 	}
 	return false
+}
+
+func artifactWriteEvidenceOrBlockerRequired(ctx *GuardContext) bool {
+	if ctx == nil {
+		return false
+	}
+	if !persistentArtifactProofRequired(ctx.UserPrompt) && strings.TrimSpace(ctx.DestinationRoot) == "" {
+		return false
+	}
+	for _, name := range ctx.SelectedToolNames {
+		if agenttools.WritesPersistentArtifact(name) {
+			return true
+		}
+	}
+	return artifactWriteToolAttempted(ctx.ToolResults)
+}
+
+func artifactWriteToolObservedConcreteBlocker(results []ToolResultEntry) bool {
+	for _, tr := range results {
+		if !agenttools.WritesPersistentArtifact(tr.ToolName) {
+			continue
+		}
+		if artifactWriteFailureIsRetryableModelArgument(tr.Output) {
+			continue
+		}
+		if toolResultSignalsFailure(tr) || toolResultSignalsPolicyOrSandboxDenial(tr) {
+			return true
+		}
+	}
+	return false
+}
+
+func artifactWriteFailureIsRetryableModelArgument(output string) bool {
+	lower := strings.ToLower(strings.TrimSpace(output))
+	return strings.Contains(lower, "path is required") ||
+		strings.Contains(lower, "content is required") ||
+		strings.Contains(lower, "invalid params")
+}
+
+func webSourcedArtifactEvidenceRequired(ctx *GuardContext) bool {
+	if ctx == nil || !looksLikeArtifactWriteTurn(ctx.UserPrompt) {
+		return false
+	}
+	lower := strings.ToLower(ctx.UserPrompt)
+	if len(ExpectedSourceURLs(ctx.UserPrompt)) > 0 &&
+		containsAnyMarker(lower, []string{"web", "browser", "source-read", "source read", "inspect", "fetch", "http"}) {
+		return true
+	}
+	return containsAnyMarker(lower, []string{
+		"web/browser/source-read",
+		"source-read tool",
+		"browser/source-read",
+	})
+}
+
+func hasSuccessfulWebSourceReadEvidence(results []ToolResultEntry) bool {
+	for _, tr := range results {
+		if agenttools.OperationClassForName(tr.ToolName) != agenttools.OperationWebRead {
+			continue
+		}
+		if toolResultSignalsFailure(tr) {
+			continue
+		}
+		if strings.TrimSpace(tr.Output) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func missingArtifactWriteContentPhrases(results []ToolResultEntry, prompt string) []string {
+	phrases := ExpectedArtifactContentPhrases(prompt)
+	if len(phrases) == 0 {
+		return nil
+	}
+	var writtenContent []string
+	for _, tr := range results {
+		if !agenttools.WritesPersistentArtifact(tr.ToolName) || toolResultSignalsFailure(tr) || tr.ArtifactProof == nil {
+			continue
+		}
+		content := strings.TrimSpace(tr.ArtifactProof.Content)
+		if content == "" {
+			content = strings.TrimSpace(tr.ArtifactProof.ContentPreview)
+		}
+		if content != "" {
+			writtenContent = append(writtenContent, content)
+		}
+	}
+	if len(writtenContent) == 0 {
+		return nil
+	}
+	joined := strings.ToLower(strings.Join(writtenContent, "\n"))
+	var missing []string
+	for _, phrase := range phrases {
+		if !strings.Contains(joined, strings.ToLower(phrase)) {
+			missing = append(missing, phrase)
+		}
+	}
+	return missing
 }
 
 func inspectionListingCoverageRequired(prompt string) bool {

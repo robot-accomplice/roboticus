@@ -608,6 +608,7 @@ func looksLikeArtifactWriteTurn(content string) bool {
 		return false
 	}
 	return len(ParseExpectedArtifactSpecs(content)) > 0 ||
+		looksLikeArtifactWriteRetryTurn(content) ||
 		looksLikeBoundedAuthoringTask(lower) ||
 		looksLikeFilesystemAuthoringTurn(lower)
 }

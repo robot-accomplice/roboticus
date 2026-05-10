@@ -331,6 +331,8 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 			pc.session.SetRequiredActionEvidence(nil)
 		}
 		pc.session.SetSourceArtifacts(artifactContract.SourceInputs)
+		pc.session.SetExpectedArtifactPaths(ExpectedArtifactPaths(pc.content))
+		pc.session.SetExpectedSourceURLs(ExpectedSourceURLs(pc.content))
 		inspectionSummary := inspectionTarget.PromptSummary
 		if strings.TrimSpace(inspectionSummary) == "" {
 			inspectionSummary = sourceCodeTarget.PromptSummary
@@ -884,16 +886,80 @@ func (p *Pipeline) stageToolExecutionNote(pc *pipelineContext) {
 	if pc == nil || pc.session == nil {
 		return
 	}
-	if pc.policy.ToolProfile != ToolProfileFocusedToolDemonstration {
+	notes := make([]string, 0, 2)
+	if pc.policy.RequireArtifactWrite {
+		notes = append(notes, artifactWriteExecutionNote(pc.content, pc.session))
+	}
+	if pc.policy.ToolProfile == ToolProfileFocusedToolDemonstration {
+		notes = append(notes, "This is a focused tool-demonstration turn: choose one selected non-inventory tool, execute it if possible, then report the tool name and observed result. Do not add generic follow-up offers unless a required input is missing.")
+	}
+	if len(notes) == 0 {
 		return
 	}
 	note := strings.TrimSpace(pc.session.TurnExecutionNote())
-	actionNote := "This is a focused tool-demonstration turn: choose one selected non-inventory tool, execute it if possible, then report the tool name and observed result. Do not add generic follow-up offers unless a required input is missing."
+	actionNote := strings.Join(notes, "\n")
 	if note != "" {
-		pc.session.SetTurnExecutionNote(note + "\n" + actionNote)
-		return
+		actionNote = note + "\n" + actionNote
 	}
 	pc.session.SetTurnExecutionNote(actionNote)
+}
+
+func artifactWriteExecutionNote(prompt string, session *Session) string {
+	paths := ExpectedArtifactPaths(prompt)
+	phrases := ExpectedArtifactContentPhrases(prompt)
+	urls := ExpectedSourceURLs(prompt)
+	writeTools := selectedToolsByOperation(session, agenttools.OperationArtifactWrite)
+	sourceTools := selectedToolsByOperation(session, agenttools.OperationWebRead)
+	var sb strings.Builder
+	sb.WriteString("This turn requires artifact-write proof: call the selected artifact-writing tool and finalize only from its typed artifact_write proof. If the write cannot be performed, report the concrete tool, policy, sandbox, provider, or filesystem blocker.")
+	if len(writeTools) > 0 {
+		sb.WriteString(" Artifact-writing tool(s): ")
+		sb.WriteString(strings.Join(writeTools, " or "))
+		sb.WriteString(".")
+	}
+	if len(urls) > 0 {
+		sb.WriteString(" This is a source-read then artifact-write sequence: first call the selected source-read tool")
+		if len(sourceTools) > 0 {
+			sb.WriteString(" (")
+			sb.WriteString(strings.Join(sourceTools, " or "))
+			sb.WriteString(")")
+		}
+		sb.WriteString(" with URL(s): ")
+		sb.WriteString(strings.Join(urls, " or "))
+		sb.WriteString("; after a successful source-read, the next action must be the artifact-writing tool, not another source read and not final prose; failed source-read attempts are not source evidence.")
+	}
+	if len(paths) > 0 {
+		sb.WriteString(" Required destination path(s): ")
+		sb.WriteString(strings.Join(paths, " or "))
+		sb.WriteString(".")
+	}
+	if len(phrases) > 0 {
+		sb.WriteString(" Required content phrase(s): ")
+		sb.WriteString(strings.Join(phrases, "; "))
+		sb.WriteString(".")
+	}
+	return sb.String()
+}
+
+func selectedToolsByOperation(session *Session, class agenttools.OperationClass) []string {
+	if session == nil {
+		return nil
+	}
+	seen := map[string]struct{}{}
+	var names []string
+	for _, def := range session.SelectedToolDefs() {
+		name := strings.TrimSpace(def.Function.Name)
+		if name == "" || agenttools.OperationClassForName(name) != class {
+			continue
+		}
+		key := strings.ToLower(name)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		names = append(names, name)
+	}
+	return names
 }
 
 // ── Stage 11.65: Hippocampus summary ───────────────────────────────────

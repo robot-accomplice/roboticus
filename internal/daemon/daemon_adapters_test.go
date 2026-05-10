@@ -962,6 +962,48 @@ func TestBuildAgentContext_PropagatesTurnWeight(t *testing.T) {
 	}
 }
 
+func TestEffectiveLoopDuration_RaisesAnalysisAuthoringFloor(t *testing.T) {
+	sess := session.New("s1", "a1", "TestBot")
+	sess.SetTurnEnvelopePolicy(
+		string(pipeline.TurnWeightStandard),
+		string(pipeline.ToolProfileFocusedAnalysisAuthoring),
+		"web-sourced artifact authoring should retain both source-read and artifact-write tools",
+	)
+
+	got := effectiveLoopDuration(90*time.Second, sess, 300*time.Second)
+	if got != 300*time.Second {
+		t.Fatalf("effective loop duration = %s, want 300s", got)
+	}
+}
+
+func TestEffectiveLoopDuration_RaisesFocusedAuthoringFloor(t *testing.T) {
+	sess := session.New("s1", "a1", "TestBot")
+	sess.SetTurnEnvelopePolicy(
+		string(pipeline.TurnWeightStandard),
+		string(pipeline.ToolProfileFocusedAuthoring),
+		"artifact authoring should retain write-proof tools",
+	)
+
+	got := effectiveLoopDuration(90*time.Second, sess, 300*time.Second)
+	if got != 300*time.Second {
+		t.Fatalf("effective loop duration = %s, want 300s", got)
+	}
+}
+
+func TestEffectiveLoopDuration_PreservesHigherConfiguredBudget(t *testing.T) {
+	sess := session.New("s1", "a1", "TestBot")
+	sess.SetTurnEnvelopePolicy(
+		string(pipeline.TurnWeightStandard),
+		string(pipeline.ToolProfileFocusedAnalysisAuthoring),
+		"web-sourced artifact authoring should retain both source-read and artifact-write tools",
+	)
+
+	got := effectiveLoopDuration(10*time.Minute, sess, 300*time.Second)
+	if got != 10*time.Minute {
+		t.Fatalf("effective loop duration = %s, want 10m", got)
+	}
+}
+
 func TestBuildAgentContext_ReusesSelectedToolSurfaceAcrossLoopTurns(t *testing.T) {
 	sess := session.New("s1", "a1", "TestBot")
 	sess.AddUserMessage("use a tool if needed")
