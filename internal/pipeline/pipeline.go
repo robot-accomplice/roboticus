@@ -501,6 +501,9 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (*Outcome, 
 	if out, err := p.stageFilesystemListingDirect(ctx, pc); out != nil || err != nil {
 		return out, err
 	}
+	if out, err := p.stageMemoryIntakeDirect(ctx, pc); out != nil || err != nil {
+		return out, err
+	}
 	if out, err := p.stageFilesystemDistributionDirect(ctx, pc); out != nil || err != nil {
 		return out, err
 	}

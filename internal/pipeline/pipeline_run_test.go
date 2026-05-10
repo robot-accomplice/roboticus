@@ -1746,6 +1746,38 @@ func TestPipeline_ArtifactBlockedDestinationDirectReturnsConcreteBlocker(t *test
 	}
 }
 
+func TestPipeline_MemoryIntakeDirectProducesCandidateDispositions(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(root, "docs", "testing")
+	if err := os.MkdirAll(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"soak-test-design.md", "v1.1.0-architecture-rules-audit.md"} {
+		if err := os.WriteFile(filepath.Join(target, name), []byte("# "+name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store := testutil.TempStore(t)
+	exec := &failIfCalledExecutor{}
+	pipe := New(PipelineDeps{Store: store, Executor: exec, Workspace: root, AllowedPaths: []string{root}})
+	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
+		Content: "Inspect " + target + " and propose exactly one candidate memory worth persisting for future release work and one that should not be persisted. For each, say persist or do not persist and give one short reason. Do the inspection now rather than answering from memory.",
+		AgentID: "test",
+	})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if exec.calls != 0 {
+		t.Fatalf("executor calls = %d, want 0", exec.calls)
+	}
+	lower := strings.ToLower(outcome.Content)
+	for _, want := range []string{"candidate memory", "persist", "do not persist", "because", "future release"} {
+		if !strings.Contains(lower, want) {
+			t.Fatalf("response missing %q: %q", want, outcome.Content)
+		}
+	}
+}
+
 func TestPipeline_SchedulerInventoryContinuationUsesRuntimeInventory(t *testing.T) {
 	store := testutil.TempStore(t)
 	exec := &failIfCalledExecutor{}
