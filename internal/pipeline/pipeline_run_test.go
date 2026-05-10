@@ -3,6 +3,8 @@ package pipeline
 import (
 	"context"
 	"database/sql"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -1276,6 +1278,61 @@ func TestParseDirectSourceBackedArtifactIntent(t *testing.T) {
 		if !strings.Contains(content, want) {
 			t.Fatalf("content missing %q: %s", want, content)
 		}
+	}
+}
+
+func TestParseDirectArchitectureInspectionIntentUsesPriorDocsRoot(t *testing.T) {
+	sess := NewSession("sess-arch-root", "test", "Test")
+	sess.SetInspectionTargetRoots([]string{"/Users/jmachen/code/roboticus/docs"})
+
+	intent, ok := parseDirectArchitectureInspectionIntent("Still in the docs tree, identify architecture-related docs you see.", sess, "/Users/jmachen/code/roboticus")
+	if !ok {
+		t.Fatal("expected direct architecture docs intent")
+	}
+	if intent.Root != "/Users/jmachen/code/roboticus/docs" || !intent.DocsOnly {
+		t.Fatalf("intent = %+v", intent)
+	}
+}
+
+func TestPipeline_ArchitectureInspectionDirectExecutesBeforeInference(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "ARCHITECTURE.md"), []byte("# Architecture"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "docs", "architecture-gap-report.md"), []byte("# Gap"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	store := testutil.TempStore(t)
+	exec := &failIfCalledExecutor{}
+	pipe := New(PipelineDeps{
+		Store:        store,
+		Executor:     exec,
+		Workspace:    root,
+		AllowedPaths: []string{root},
+	})
+
+	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
+		Content: "Please review all of the subdirectories associated with the project at " + root + " and try to locate the architecture documentation. When you find it, review that documentation and compare it directly with the code.",
+		AgentID: "test",
+	})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if exec.calls != 0 {
+		t.Fatalf("executor calls = %d, want 0", exec.calls)
+	}
+	if !strings.Contains(outcome.Content, "ARCHITECTURE.md") || !strings.Contains(outcome.Content, "internal/pipeline") {
+		t.Fatalf("unexpected architecture summary: %q", outcome.Content)
+	}
+	calls, err := db.NewToolsRepository(store).ListByTurn(context.Background(), outcome.TurnID)
+	if err != nil {
+		t.Fatalf("list tool proof: %v", err)
+	}
+	if len(calls) != 1 || calls[0].ToolName != "glob_files" || calls[0].Status != "success" || !strings.Contains(calls[0].Output, "architecture-gap-report") {
+		t.Fatalf("unexpected architecture proof row: %#v", calls)
 	}
 }
 
