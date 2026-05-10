@@ -1,7 +1,6 @@
 package routes
 
 import (
-	"database/sql"
 	"encoding/json"
 	"net/http"
 
@@ -15,67 +14,14 @@ import (
 // ListSessions returns all sessions, optionally filtered to only those with flight records.
 func ListSessions(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		rq := db.NewRouteQueries(store)
-		var rows *sql.Rows
-		var err error
-		if r.URL.Query().Get("has_flight_records") == "true" {
-			rows, err = rq.ListSessionsWithFlightRecords(r.Context(), 100)
-		} else {
-			rows, err = rq.ListSessions(r.Context(), 100)
-		}
+		payload, err := BuildSessionsPayload(r.Context(), store, SessionListOptions{
+			HasFlightRecords: r.URL.Query().Get("has_flight_records") == "true",
+		})
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		defer func() { _ = rows.Close() }()
-
-		var sessions []map[string]any
-		for rows.Next() {
-			var id, agentID, scopeKey, status, createdAt, updatedAt string
-			var nickname *string
-			var turnCount, messageCount, traceCount, snapshotCount, totalTokens int64
-			var totalCost float64
-			var lastActivityAt string
-			if err := rows.Scan(
-				&id,
-				&agentID,
-				&scopeKey,
-				&status,
-				&nickname,
-				&createdAt,
-				&updatedAt,
-				&turnCount,
-				&messageCount,
-				&traceCount,
-				&snapshotCount,
-				&totalTokens,
-				&totalCost,
-				&lastActivityAt,
-			); err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to read session row")
-				return
-			}
-			s := map[string]any{
-				"id":               id,
-				"agent_id":         agentID,
-				"scope":            scopeKey,
-				"status":           status,
-				"created_at":       createdAt,
-				"updated_at":       updatedAt,
-				"turn_count":       turnCount,
-				"message_count":    messageCount,
-				"trace_count":      traceCount,
-				"snapshot_count":   snapshotCount,
-				"total_tokens":     totalTokens,
-				"total_cost":       totalCost,
-				"last_activity_at": lastActivityAt,
-			}
-			if nickname != nil {
-				s["nickname"] = *nickname
-			}
-			sessions = append(sessions, s)
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"sessions": sessions})
+		writeJSON(w, http.StatusOK, payload)
 	}
 }
 
@@ -99,19 +45,12 @@ func CreateSession(store *db.Store) http.HandlerFunc {
 			req.Scope = "api"
 		}
 
-		id := db.NewID()
-		scopeKey := req.Scope + ":" + id
-		repo := db.NewSessionRepository(store)
-		if err := repo.CreateSession(r.Context(), id, req.AgentID, scopeKey); err != nil {
+		session, err := CreateSessionRecord(r.Context(), store, req.AgentID, req.Scope)
+		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-
-		writeJSON(w, http.StatusCreated, map[string]string{
-			"id":       id,
-			"agent_id": req.AgentID,
-			"scope":    req.Scope,
-		})
+		writeJSON(w, http.StatusCreated, session)
 	}
 }
 
@@ -119,27 +58,12 @@ func CreateSession(store *db.Store) http.HandlerFunc {
 func GetSession(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
-		row := db.NewRouteQueries(store).GetSession(r.Context(), id)
-
-		var agentID, scopeKey, status, createdAt, updatedAt string
-		var nickname *string
-		if err := row.Scan(&id, &agentID, &scopeKey, &status, &nickname, &createdAt, &updatedAt); err != nil {
+		detail, err := BuildSessionDetailPayload(r.Context(), store, id)
+		if err != nil {
 			writeError(w, http.StatusNotFound, "session not found")
 			return
 		}
-
-		s := map[string]any{
-			"id":         id,
-			"agent_id":   agentID,
-			"scope":      scopeKey,
-			"status":     status,
-			"created_at": createdAt,
-			"updated_at": updatedAt,
-		}
-		if nickname != nil {
-			s["nickname"] = *nickname
-		}
-		writeJSON(w, http.StatusOK, s)
+		writeJSON(w, http.StatusOK, detail["session"])
 	}
 }
 
@@ -147,28 +71,12 @@ func GetSession(store *db.Store) http.HandlerFunc {
 func ListMessages(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		sessionID := chi.URLParam(r, "id")
-		rows, err := db.NewRouteQueries(store).SessionMessages(r.Context(), sessionID, 200)
+		detail, err := BuildSessionDetailPayload(r.Context(), store, sessionID)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		defer func() { _ = rows.Close() }()
-
-		var messages []map[string]string
-		for rows.Next() {
-			var id, role, content, createdAt string
-			if err := rows.Scan(&id, &role, &content, &createdAt); err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to read session message row")
-				return
-			}
-			messages = append(messages, map[string]string{
-				"id":         id,
-				"role":       role,
-				"content":    content,
-				"created_at": createdAt,
-			})
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"messages": messages})
+		writeJSON(w, http.StatusOK, map[string]any{"messages": detail["messages"]})
 	}
 }
 
@@ -217,12 +125,12 @@ func PostMessage(p pipeline.Runner, agentName ...string) http.HandlerFunc {
 func ArchiveSession(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
-		repo := db.NewSessionRepository(store)
-		if err := repo.ArchiveSession(r.Context(), id); err != nil {
+		result, err := ArchiveSessionRecord(r.Context(), store, id)
+		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]string{"status": "archived", "id": id})
+		writeJSON(w, http.StatusOK, result)
 	}
 }
 

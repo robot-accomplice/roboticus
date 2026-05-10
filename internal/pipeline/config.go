@@ -146,6 +146,15 @@ func PresetCLI() Config {
 	return cfg
 }
 
+// PresetDashboard returns the first-party Web UI preset. It uses the same
+// canonical pipeline as other interactive entry points without labeling the
+// turn as an external HTTP API invocation.
+func PresetDashboard() Config {
+	cfg := PresetAPI()
+	cfg.ChannelLabel = "dashboard"
+	return cfg
+}
+
 // PresetStreaming returns the SSE streaming preset (reduced guards, no nickname).
 //
 // Stage rationale for non-default values:

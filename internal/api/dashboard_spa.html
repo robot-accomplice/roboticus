@@ -3524,17 +3524,16 @@
     _modelGraphFocusEdge: null,
     _effTab: 'performance',
     ws: null,
+    _agentStatus: null,
+    _sessionsSnapshot: null,
     _resolveActiveAgentId: function() {
       var self = this;
       if (self._activeAgentId) return Promise.resolve(self._activeAgentId);
-      return api('/api/agent/status')
-        .then(function(s) {
-          if (s && s.name) setAgentDisplayName(s.name);
-          var aid = (s && s.agent_id) ? String(s.agent_id) : 'default';
-          self._activeAgentId = aid;
-          return aid;
-        })
-        .catch(function() { return 'default'; });
+      var s = self._agentStatus || {};
+      if (s && s.name) setAgentDisplayName(s.name);
+      var aid = (s && s.agent_id) ? String(s.agent_id) : 'default';
+      self._activeAgentId = aid;
+      return Promise.resolve(aid);
     },
     setPage: function(p) {
       this.page = p;
@@ -3980,6 +3979,7 @@
     _sessionMessages: [],
     renderSessions: function() {
       var self = this;
+      if (!self._sessionsSnapshot) self._wsSubscribe(['sessions']);
       var sessionsTab = self._sessionsTab || 'list';
       var sessionTabs = '<div class="tabs" style="margin-bottom:1rem">'
         + '<button class="' + (sessionsTab === 'list' ? 'active' : '') + '" data-sessions-tab="list">List</button>'
@@ -3988,12 +3988,9 @@
       if (sessionsTab === 'context' && !self._activeSession) {
         return self.renderContext().then(function(body) { return sessionTabs + body; });
       }
-      return Promise.all([
-        api('/api/sessions'),
-        api('/api/agent/status').catch(function() { return {}; })
-      ]).then(function(results) {
-        var data = results[0] || {};
-        var agentStatus = results[1] || {};
+      return Promise.resolve().then(function() {
+        var data = self._sessionsSnapshot || { sessions: [] };
+        var agentStatus = self._agentStatus || {};
         if (agentStatus.name) setAgentDisplayName(agentStatus.name);
         var rootAgentId = (agentStatus.agent_id || agentStatus.id || '').toLowerCase();
         var sessions = data.sessions || [];
@@ -4003,16 +4000,14 @@
         }
 
         if (self._activeSession) {
-          return Promise.all([
-            api('/api/sessions/' + encodeURIComponent(self._activeSession.id) + '/messages').catch(function() { return { messages: [] }; }),
-            api('/api/sessions/' + encodeURIComponent(self._activeSession.id) + '/turns').catch(function() { return { turns: [] }; }),
-            api('/api/sessions/' + encodeURIComponent(self._activeSession.id) + '/feedback').catch(function() { return { feedback: [] }; })
-          ]).then(function(results) {
-            var r = results[0], turnsData = results[1], fbData = results[2];
-            self._sessionMessages = r.messages || [];
-            var turns = turnsData.turns || [];
+          return self._wsControlRequest('sessions.detail', { session_id: self._activeSession.id }).catch(function(err) {
+            toast(err.message || 'Failed to load session detail', 'error');
+            return { messages: [], turns: [], feedback: [] };
+          }).then(function(detail) {
+            self._sessionMessages = detail.messages || [];
+            var turns = detail.turns || [];
             var feedbackByTurn = {};
-            (fbData.feedback || []).forEach(function(fb) { feedbackByTurn[fb.turn_id] = fb; });
+            (detail.feedback || []).forEach(function(fb) { feedbackByTurn[fb.turn_id] = fb; });
             var asstCount = 0;
             var msgs = self._sessionMessages.map(function(m, idx) {
               var side = m.role === 'user' ? 'user' : 'assistant';
@@ -9455,34 +9450,30 @@
   // Load installed themes only — the dropdown shows what you can use,
   // not the full catalog. Catalog browsing/installation is on the
   // Skills & Plugins page.
-  function loadExternalThemes() {
-    fetch('/api/themes/catalog').then(function(r) { return r.json(); }).then(function(data) {
-      var themes = data.themes || data || [];
-      themes.forEach(function(t) {
-        // Always update manifest data (textures may change after install).
-        if (t.source === 'builtin' || t.installed) {
-          loadedThemes[t.id] = t; // update manifest even if already registered
-          if (!themeNames[t.id]) {
-            registerThemeManifest(t, { injectCss: true });
-          } else {
-            // Re-inject CSS in case variables changed.
-            injectExternalThemeCSS(t);
-          }
+  function applyThemeCatalog(data) {
+    var themes = (data && data.themes) || data || [];
+    themes.forEach(function(t) {
+      // Always update manifest data (textures may change after install).
+      if (t.source === 'builtin' || t.installed) {
+        loadedThemes[t.id] = t; // update manifest even if already registered
+        if (!themeNames[t.id]) {
+          registerThemeManifest(t, { injectCss: true });
+        } else {
+          // Re-inject CSS in case variables changed.
+          injectExternalThemeCSS(t);
         }
-      });
-      // Re-apply active theme so updated textures take effect immediately.
-      var saved = localStorage.getItem('roboticus-theme');
-      if (saved && loadedThemes[saved]) applyTheme(saved);
-    }).catch(function(e) {
-      console.warn('Failed to load themes:', e);
+      }
     });
+    // Re-apply active theme so updated textures take effect immediately.
+    var saved = localStorage.getItem('roboticus-theme');
+    if (saved && loadedThemes[saved]) applyTheme(saved);
   }
 
   var savedTheme = localStorage.getItem('roboticus-theme');
   if (savedTheme && themeNames[savedTheme]) applyTheme(savedTheme);
 
-  // Load external themes on page load
-  loadExternalThemes();
+  // External themes are loaded via the WebSocket themes topic; the dashboard
+  // does not call same-origin REST for first-party theme state.
 
   var themeToggle = document.getElementById('theme-toggle');
   var themeDropdown = document.getElementById('theme-dropdown');
@@ -9691,35 +9682,38 @@
     if (e.target.closest('.session-delete-btn')) {
       var delId = e.target.closest('.session-delete-btn').getAttribute('data-delete-session');
       if (delId && confirm('Delete session ' + delId.substring(0, 8) + '…?')) {
-        api('/api/sessions/' + encodeURIComponent(delId), { method: 'DELETE' }).then(function() { toast('Session deleted'); App.navigate('sessions'); }).catch(function(err) { toast(err.message || 'Failed'); });
+        App._wsControlRequest('sessions.delete', { session_id: delId }).then(function() {
+          toast('Session deleted');
+          if (App._activeSession && App._activeSession.id === delId) App._activeSession = null;
+          App._wsSubscribe(['sessions']);
+          App.navigate('sessions');
+        }).catch(function(err) { toast(err.message || 'Failed', 'error'); });
       }
       return;
     }
     if (e.target.closest('.session-archive-btn')) {
       var archiveId = e.target.closest('.session-archive-btn').getAttribute('data-archive-session');
       if (archiveId && confirm('Archive session ' + archiveId.substring(0, 8) + '…?')) {
-        api('/api/sessions/' + encodeURIComponent(archiveId) + '/archive', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ reason: 'Archived from sessions dashboard' })
-        }).then(function() {
+        App._wsControlRequest('sessions.archive', { session_id: archiveId }).then(function() {
           toast('Session archived');
+          App._wsSubscribe(['sessions']);
           App.navigate('sessions');
-        }).catch(function(err) { toast(err.message || 'Failed'); });
+        }).catch(function(err) { toast(err.message || 'Failed', 'error'); });
       }
       return;
     }
     if (e.target.closest('#btn-new-session')) {
       App._resolveActiveAgentId().then(function(agentId) {
-        return api('/api/sessions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent_id: agentId }) }).then(function(r) {
+        return App._wsControlRequest('sessions.create', { agent_id: agentId, scope: 'dashboard' }).then(function(r) {
           var sid = r.session_id || r.id;
           App._activeSession = { id: sid, agent_id: agentId, agent_name: AGENT_DISPLAY_NAME || null };
           dismissHint('sessions-helper');
           try { window.localStorage.setItem('ic_sessions_helper_dismissed', '1'); } catch (_) {}
           toast('Session created');
+          App._wsSubscribe(['sessions']);
           App.navigate('sessions');
         });
-      }).catch(function(err) { toast(err.message || 'Failed'); });
+      }).catch(function(err) { toast(err.message || 'Failed', 'error'); });
       return;
     }
     if (e.target.closest('#btn-send-msg')) {
@@ -9752,12 +9746,11 @@
         if (input) { input.disabled = false; input.focus(); }
         if (sendBtn) { sendBtn.disabled = false; sendBtn.textContent = 'Send'; }
       }
-      (async function streamMessage() {
+      (async function sendDashboardMessage() {
         var asstBubble = null;
         var contentEl = null;
         var streamModel = '';
         var accumulated = '';
-        var streamIntercepted = false;
         function ensureAssistantStreamBubble() {
           var tb2 = document.getElementById('thinking-bubble');
           if (tb2) tb2.remove();
@@ -9776,88 +9769,24 @@
           thread.appendChild(asstBubble);
         }
         try {
-          var resp = await fetch('/api/agent/message/stream', {
-            method: 'POST',
-            headers: authHeaders({ 'Content-Type': 'application/json' }),
-            body: JSON.stringify({ content: msg, session_id: App._activeSession.id })
-          });
-          if (!resp.ok) {
-            var errBody = await resp.text();
-            try { var p = JSON.parse(errBody); throw new Error(p.error || errBody); } catch(ex) { if (ex.message) throw ex; throw new Error(errBody); }
+          if (sendBtn) sendBtn.textContent = 'Thinking\u2026';
+          ensureAssistantStreamBubble();
+          var response = await App._wsControlRequest('agent.message.send', {
+            content: msg,
+            session_id: App._activeSession.id,
+            agent_id: App._activeSession.agent_id || 'default'
+          }, 180000);
+          if (response.session_id) App._activeSession.id = response.session_id;
+          streamModel = response.model || '';
+          accumulated = response.content || '';
+          var finalMeta = '';
+          if (streamModel) finalMeta += '<span class="badge muted" style="font-size:0.5625rem;margin-right:0.375rem">' + esc(streamModel) + '</span>';
+          if (response.tokens_in || response.tokens_out) finalMeta += '<span class="badge muted" style="font-size:0.5rem;margin-right:0.375rem">' + (response.tokens_in||0) + '/' + (response.tokens_out||0) + ' tokens</span>';
+          var assistantLabelFinal = sessionAssistantLabel(App._activeSession, 'assistant');
+          if (asstBubble) {
+            setHtml(asstBubble, '<div class="message-role">' + esc(assistantLabelFinal) + (finalMeta ? ' ' + finalMeta : '') + '</div><div>' + renderSafeMarkdown(accumulated) + '</div>');
           }
-          var reader = resp.body.getReader();
-          var decoder = new TextDecoder();
-          var sseBuffer = '';
-          while (true) {
-            var result = await reader.read();
-            if (result.done) break;
-            sseBuffer += decoder.decode(result.value, { stream: true });
-            var lines = sseBuffer.split('\n');
-            sseBuffer = lines.pop() || '';
-            for (var li = 0; li < lines.length; li++) {
-              var line = lines[li].trim();
-              if (!line.startsWith('data:')) continue;
-              var payload = line.substring(5).trim();
-              if (!payload || payload === '[DONE]') continue;
-              try { var d = JSON.parse(payload); } catch(ex) { continue; }
-              if (d.type === 'stream_start') {
-                if (d.session_id) App._activeSession.id = d.session_id;
-                App._liveStreamTurn = {
-                  turn_id: d.turn_id || '',
-                  session_id: d.session_id || App._activeSession.id || '',
-                  model: d.model || ''
-                };
-                if (isContextExplorerActive()) navigateContextExplorer();
-                streamModel = d.model || '';
-                ensureAssistantStreamBubble();
-              } else if (d.type === 'chunk' && d.delta) {
-                accumulated += d.delta;
-                if (contentEl) { setHtml(contentEl, renderSafeMarkdown(accumulated)); thread.scrollTop = thread.scrollHeight; }
-                if (sendBtn) sendBtn.textContent = 'Streaming\u2026';
-              } else if (d.type === 'stream_end') {
-                if (!d.turn_id || (App._liveStreamTurn && App._liveStreamTurn.turn_id === d.turn_id)) {
-                  App._liveStreamTurn = null;
-                  if (isContextExplorerActive()) navigateContextExplorer();
-                }
-                // If stream was intercepted (retry/blocked), preserve the notice
-                // instead of re-rendering empty accumulated content
-                var wasIntercepted = d.aborted || d.reason === 'aborted' || d.reason === 'content_blocked' || streamIntercepted;
-                if (asstBubble && !wasIntercepted) {
-                  var endModel = d.model || streamModel;
-                  var finalMeta = '';
-                  if (endModel) finalMeta += '<span class="badge muted" style="font-size:0.5625rem;margin-right:0.375rem">' + esc(endModel) + '</span>';
-                  if (d.tokens_in || d.tokens_out) finalMeta += '<span class="badge muted" style="font-size:0.5rem;margin-right:0.375rem">' + (d.tokens_in||0) + '/' + (d.tokens_out||0) + ' tokens</span>';
-                  var assistantLabelFinal = sessionAssistantLabel(App._activeSession, 'assistant');
-                  if (accumulated.trim()) {
-                    setHtml(asstBubble, '<div class="message-role">' + esc(assistantLabelFinal) + (finalMeta ? ' ' + finalMeta : '') + '</div><div>' + renderSafeMarkdown(accumulated) + '</div>');
-                  } else if (contentEl) {
-                    setHtml(contentEl, '<em style="color:var(--error)">The stream ended without assistant content. Check turn diagnostics for the provider/finalization failure.</em>');
-                  }
-                }
-              } else if (d.type === 'stream_retry') {
-                // Buffer-phase guard caught a problem before streaming started
-                accumulated = '';
-                streamIntercepted = true;
-                if (contentEl) setHtml(contentEl, '<em style="color:var(--warning)">Response intercepted — retrying\u2026</em>');
-                if (sendBtn) sendBtn.textContent = 'Retrying\u2026';
-              } else if (d.type === 'stream_replace') {
-                // Post-stream guard caught a late leak — replace streamed content
-                accumulated = d.replacement || '';
-                streamIntercepted = false; // replacement is the final content
-                if (contentEl) setHtml(contentEl, renderSafeMarkdown(accumulated));
-              } else if (d.type === 'stream_blocked') {
-                // Content blocked by safety filter
-                accumulated = '';
-                streamIntercepted = true;
-                if (contentEl) setHtml(contentEl, '<em style="color:var(--error)">Response blocked by safety filter.</em>');
-              } else if (d.type === 'error') {
-                streamIntercepted = true;
-                ensureAssistantStreamBubble();
-                if (contentEl) setHtml(contentEl, '<em style="color:var(--error)">' + esc(d.error || 'Provider error') + '</em>');
-                toast(d.error || 'Stream error');
-              }
-            }
-          }
+          App._wsSubscribe(['sessions']);
         } catch(err) {
           var errMsg2 = err.message || 'Agent failed to respond';
           ensureAssistantStreamBubble();
@@ -12662,6 +12591,8 @@
   // S-HIGH-2: Uses short-lived tickets instead of persistent API key in URL.
   App._wsReconnectDelay = 1000;
   App._wsReconnectTimer = null;
+  App._wsRequestSeq = 0;
+  App._wsPendingRequests = {};
   // ── WebSocket topic subscription helpers ─────────────────────────────
   App._wsSubscribedTopics = [];
   App._wsSend = function(msg) {
@@ -12676,6 +12607,24 @@
   };
   App._wsUnsubscribe = function(topics) {
     App._wsSend({ type: 'unsubscribe', topics: topics });
+  };
+  App._wsControlRequest = function(command, patch, timeoutMs) {
+    var requestId = 'dash-' + Date.now() + '-' + (++App._wsRequestSeq);
+    var payload = patch || {};
+    payload.request_id = requestId;
+    return new Promise(function(resolve, reject) {
+      var timer = setTimeout(function() {
+        delete App._wsPendingRequests[requestId];
+        reject(new Error('WebSocket control request timed out'));
+      }, timeoutMs || 30000);
+      App._wsPendingRequests[requestId] = { resolve: resolve, reject: reject, timer: timer };
+      var sent = App._wsSend({ type: 'control', data: { command: command, patch: payload } });
+      if (!sent) {
+        clearTimeout(timer);
+        delete App._wsPendingRequests[requestId];
+        reject(new Error('WebSocket control channel is not connected.'));
+      }
+    });
   };
   // Subscribe to page-specific topics on navigation, unsubscribe from old ones.
   App._wsSetPageTopics = function(topics) {
@@ -12698,12 +12647,18 @@
       }
     },
     'agent.status.snapshot': function(data) {
+      App._agentStatus = data || {};
+      App._activeAgentId = App._agentStatus.agent_id || App._activeAgentId || '';
       applySidebarIdentity(data, {});
     },
     'models.snapshot': function(data) {
       if (data && data.models) App._cachedModels = data.models;
     },
+    'themes.snapshot': function(data) {
+      applyThemeCatalog(data || {});
+    },
     'sessions.snapshot': function(data) {
+      App._sessionsSnapshot = data || { sessions: [] };
       if (App.page === 'sessions') App.navigate('sessions');
     },
     'stats.snapshot': function(data) {
@@ -12720,6 +12675,7 @@
       App._wsSubscribe(['models']);
     },
     'sessions.changed': function() {
+      App._sessionsSnapshot = null;
       if (App.page === 'sessions') App._wsSubscribe(['sessions']);
     },
     'agency.config.updated': function(data) {
@@ -12784,7 +12740,7 @@
       var d = document.getElementById('ws-dot'); if (d) d.classList.remove('off');
       var l = document.getElementById('ws-label'); if (l) l.textContent = 'Connected';
       // Subscribe to always-on topics via WebSocket (replaces HTTP polling).
-      App._wsSubscribe(['agent.status', 'workspace', 'models']);
+      App._wsSubscribe(['agent.status', 'workspace', 'models', 'themes']);
     };
     ws.onclose = function() {
       var d = document.getElementById('ws-dot'); if (d) d.classList.add('off');
@@ -12799,6 +12755,17 @@
     ws.onmessage = function(ev) {
       try {
         var event = JSON.parse(ev.data);
+        var rid = event && event.data && event.data.request_id;
+        if (rid && App._wsPendingRequests && App._wsPendingRequests[rid]) {
+          var pending = App._wsPendingRequests[rid];
+          clearTimeout(pending.timer);
+          delete App._wsPendingRequests[rid];
+          if (event.type && event.type.indexOf('.error') !== -1) {
+            pending.reject(new Error((event.data && event.data.detail) || 'WebSocket control request failed'));
+          } else {
+            pending.resolve(event.data || {});
+          }
+        }
         // Route topic snapshots and change notifications to handlers.
         if (event && event.type && App._wsTopicHandlers[event.type]) {
           App._wsTopicHandlers[event.type](event.data);

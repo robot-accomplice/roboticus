@@ -22,28 +22,12 @@ import (
 func ListSessionTurns(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		sessionID := chi.URLParam(r, "id")
-		rows, err := db.NewRouteQueries(store).SessionTurnsWithMessages(r.Context(), sessionID)
+		detail, err := BuildSessionDetailPayload(r.Context(), store, sessionID)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to query session turns")
 			return
 		}
-		defer func() { _ = rows.Close() }()
-
-		turns := make([]map[string]any, 0)
-		for rows.Next() {
-			var id, role, content, createdAt, model string
-			var cost float64
-			var tokensIn, tokensOut int64
-			if err := rows.Scan(&id, &role, &content, &createdAt, &model, &cost, &tokensIn, &tokensOut); err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to read session turn row")
-				return
-			}
-			turns = append(turns, map[string]any{
-				"id": id, "role": role, "content": content, "created_at": createdAt,
-				"model": model, "cost": cost, "tokens_in": tokensIn, "tokens_out": tokensOut,
-			})
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"turns": turns})
+		writeJSON(w, http.StatusOK, map[string]any{"turns": detail["turns"]})
 	}
 }
 
@@ -51,32 +35,12 @@ func ListSessionTurns(store *db.Store) http.HandlerFunc {
 func GetSessionFeedback(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		sessionID := chi.URLParam(r, "id")
-		rows, err := db.NewRouteQueries(store).SessionFeedback(r.Context(), sessionID)
+		detail, err := BuildSessionDetailPayload(r.Context(), store, sessionID)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to query session feedback")
 			return
 		}
-		defer func() { _ = rows.Close() }()
-
-		feedback := make([]map[string]any, 0)
-		for rows.Next() {
-			var id, turnID, source, createdAt string
-			var grade int
-			var comment *string
-			if err := rows.Scan(&id, &turnID, &grade, &source, &comment, &createdAt); err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to read session feedback row")
-				return
-			}
-			f := map[string]any{
-				"id": id, "turn_id": turnID, "grade": grade,
-				"source": source, "created_at": createdAt,
-			}
-			if comment != nil {
-				f["comment"] = *comment
-			}
-			feedback = append(feedback, f)
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"feedback": feedback})
+		writeJSON(w, http.StatusOK, map[string]any{"feedback": detail["feedback"]})
 	}
 }
 
@@ -135,12 +99,15 @@ func GetSessionInsights(store *db.Store) http.HandlerFunc {
 func DeleteSession(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		sessionID := chi.URLParam(r, "id")
-		repo := db.NewSessionRepository(store)
-		if err := repo.DeleteSession(r.Context(), sessionID); err != nil {
+		if sessionID == "" {
+			sessionID = strings.TrimPrefix(filepath.Base(r.URL.Path), "/")
+		}
+		result, err := DeleteSessionRecord(r.Context(), store, sessionID)
+		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+		writeJSON(w, http.StatusOK, result)
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 
 	"roboticus/internal/agent/tools"
 	"roboticus/internal/agentstate"
+	"roboticus/internal/api/routes"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
@@ -312,6 +313,10 @@ const (
 	controlRosterModelPatch  = "roster.model.patch"
 	controlPluginInstall     = "plugin.catalog.install"
 	controlAgentMessageSend  = "agent.message.send"
+	controlSessionsCreate    = "sessions.create"
+	controlSessionsDetail    = "sessions.detail"
+	controlSessionsArchive   = "sessions.archive"
+	controlSessionsDelete    = "sessions.delete"
 	authorityConfirmation    = "CONFIRM AGENCY AUTHORITY CHANGE"
 )
 
@@ -327,6 +332,14 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleRosterModelControl(ctx, deps, cmd)
 	case controlPluginInstall:
 		return handlePluginInstallControl(ctx, deps, cmd)
+	case controlSessionsCreate:
+		return handleSessionsCreateControl(ctx, deps, cmd)
+	case controlSessionsDetail:
+		return handleSessionsDetailControl(ctx, deps, cmd)
+	case controlSessionsArchive:
+		return handleSessionsArchiveControl(ctx, deps, cmd)
+	case controlSessionsDelete:
+		return handleSessionsDeleteControl(ctx, deps, cmd)
 	case controlAgentMessageSend:
 		return handleAgentMessageControl(ctx, deps, cmd)
 	default:
@@ -336,14 +349,15 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 
 func handleAgentMessageControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
 	if deps.Pipeline == nil {
-		return controlError("agent.message.error", "pipeline_unavailable", "agent message pipeline is unavailable", nil)
+		requestID, _ := cmd.Patch["request_id"].(string)
+		return controlErrorWithRequest("agent.message.error", "pipeline_unavailable", "agent message pipeline is unavailable", nil, requestID)
 	}
 	content, _ := cmd.Patch["content"].(string)
 	sessionID, _ := cmd.Patch["session_id"].(string)
 	agentID, _ := cmd.Patch["agent_id"].(string)
 	requestID, _ := cmd.Patch["request_id"].(string)
 	if strings.TrimSpace(content) == "" {
-		return controlError("agent.message.error", "empty_content", "message content is required", nil)
+		return controlErrorWithRequest("agent.message.error", "empty_content", "message content is required", nil, requestID)
 	}
 	if strings.TrimSpace(agentID) == "" {
 		agentID = "default"
@@ -352,7 +366,7 @@ func handleAgentMessageControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 	if agentName == "" {
 		agentName = "Roboticus"
 	}
-	outcome, err := pipeline.RunPipeline(ctx, deps.Pipeline, pipeline.PresetAPI(), pipeline.Input{
+	outcome, err := pipeline.RunPipeline(ctx, deps.Pipeline, pipeline.PresetDashboard(), pipeline.Input{
 		Content:   content,
 		SessionID: sessionID,
 		AgentID:   agentID,
@@ -360,7 +374,7 @@ func handleAgentMessageControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 		Platform:  "websocket",
 	})
 	if err != nil {
-		return controlError("agent.message.error", "pipeline_failed", pipeline.UserVisibleFailureMessage(err), nil)
+		return controlErrorWithRequest("agent.message.error", "pipeline_failed", pipeline.UserVisibleFailureMessage(err), nil, requestID)
 	}
 	if deps.Bus != nil {
 		deps.Bus.NotifyTopicChanged(TopicSessions)
@@ -378,6 +392,85 @@ func handleAgentMessageControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 			"tokens_out":  outcome.TokensOut,
 			"react_turns": outcome.ReactTurns,
 		},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handleSessionsCreateControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	agentID, _ := cmd.Patch["agent_id"].(string)
+	scope, _ := cmd.Patch["scope"].(string)
+	requestID, _ := cmd.Patch["request_id"].(string)
+	session, err := routes.CreateSessionRecord(ctx, deps.Store, agentID, scope)
+	if err != nil {
+		return controlErrorWithRequest("sessions.create.error", "create_failed", err.Error(), nil, requestID)
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicSessions)
+	}
+	data := map[string]any{"request_id": requestID}
+	for k, v := range session {
+		data[k] = v
+	}
+	return ServerMessage{
+		Type:      "sessions.create.response",
+		Data:      data,
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handleSessionsDetailControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	sessionID, _ := cmd.Patch["session_id"].(string)
+	requestID, _ := cmd.Patch["request_id"].(string)
+	detail, err := routes.BuildSessionDetailPayload(ctx, deps.Store, sessionID)
+	if err != nil {
+		return controlErrorWithRequest("sessions.detail.error", "detail_failed", err.Error(), nil, requestID)
+	}
+	detail["request_id"] = requestID
+	return ServerMessage{
+		Type:      "sessions.detail.response",
+		Data:      detail,
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handleSessionsArchiveControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	sessionID, _ := cmd.Patch["session_id"].(string)
+	requestID, _ := cmd.Patch["request_id"].(string)
+	result, err := routes.ArchiveSessionRecord(ctx, deps.Store, sessionID)
+	if err != nil {
+		return controlErrorWithRequest("sessions.archive.error", "archive_failed", err.Error(), nil, requestID)
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicSessions)
+	}
+	data := map[string]any{"request_id": requestID}
+	for k, v := range result {
+		data[k] = v
+	}
+	return ServerMessage{
+		Type:      "sessions.archive.response",
+		Data:      data,
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handleSessionsDeleteControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	sessionID, _ := cmd.Patch["session_id"].(string)
+	requestID, _ := cmd.Patch["request_id"].(string)
+	result, err := routes.DeleteSessionRecord(ctx, deps.Store, sessionID)
+	if err != nil {
+		return controlErrorWithRequest("sessions.delete.error", "delete_failed", err.Error(), nil, requestID)
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicSessions)
+	}
+	data := map[string]any{"request_id": requestID}
+	for k, v := range result {
+		data[k] = v
+	}
+	return ServerMessage{
+		Type:      "sessions.delete.response",
+		Data:      data,
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
@@ -489,14 +582,22 @@ func handleAgencyConfigControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 }
 
 func controlError(messageType, code, detail string, warnings []string) ServerMessage {
+	return controlErrorWithRequest(messageType, code, detail, warnings, "")
+}
+
+func controlErrorWithRequest(messageType, code, detail string, warnings []string, requestID string) ServerMessage {
+	data := map[string]any{
+		"status":   "error",
+		"code":     code,
+		"detail":   detail,
+		"warnings": warnings,
+	}
+	if strings.TrimSpace(requestID) != "" {
+		data["request_id"] = requestID
+	}
 	return ServerMessage{
-		Type: messageType,
-		Data: map[string]any{
-			"status":   "error",
-			"code":     code,
-			"detail":   detail,
-			"warnings": warnings,
-		},
+		Type:      messageType,
+		Data:      data,
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }

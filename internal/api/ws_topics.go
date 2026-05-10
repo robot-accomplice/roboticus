@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 
 	"roboticus/internal/api/routes"
+	"roboticus/internal/themestate"
 )
 
 // BuildTopicSnapshots creates snapshot functions for each dashboard topic.
@@ -18,7 +19,6 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 	handlers := map[string]http.HandlerFunc{
 		TopicAgentStatus: routes.AgentStatus(state.LLM, state.Config),
 		TopicModels:      routes.GetAvailableModels(state.LLM),
-		TopicSessions:    routes.ListSessions(state.Store),
 		TopicConfig:      routes.GetCapabilities(),
 		TopicSkills:      routes.ListSkills(state.Store),
 		TopicCron:        routes.ListCronJobs(state.Store),
@@ -59,6 +59,14 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 		return payload
 	}
 
+	snapshots[TopicSessions] = func() any {
+		payload, err := routes.BuildSessionsPayload(context.Background(), state.Store, routes.SessionListOptions{})
+		if err != nil {
+			return map[string]any{"error": err.Error(), "sessions": []any{}}
+		}
+		return payload
+	}
+
 	// Composite stats snapshot.
 	snapshots[TopicStats] = func() any {
 		costs := invokeHandler(costHandler)
@@ -79,6 +87,10 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 		return map[string]any{
 			"breakers": invokeHandler(routes.GetBreakers(state.LLM)),
 		}
+	}
+
+	snapshots[TopicThemes] = func() any {
+		return map[string]any{"themes": themestate.Catalog(context.Background(), state.Store)}
 	}
 
 	return snapshots

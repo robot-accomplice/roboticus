@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"roboticus/internal/core"
+	"roboticus/internal/pipeline"
 	"roboticus/internal/plugin"
 	"roboticus/testutil"
 )
@@ -191,6 +192,105 @@ func TestWebSocketControl_PluginCatalogInstallUsesCentralService(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(cfg.Plugins.Dir, "web-research", "manifest.toml")); err != nil {
 		t.Fatalf("installed manifest missing: %v", err)
 	}
+}
+
+func TestWebSocketControl_SessionLifecycleUsesSharedProducers(t *testing.T) {
+	store := testutil.TempStore(t)
+	createPayload, err := json.Marshal(ControlCommand{
+		Command: controlSessionsCreate,
+		Patch: map[string]any{
+			"request_id": "r-create",
+			"agent_id":   "duncan",
+			"scope":      "dashboard",
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal create: %v", err)
+	}
+	createMsg := handleWebSocketControl(context.Background(), WSHandlerDeps{Store: store}, createPayload)
+	if createMsg.Type != "sessions.create.response" {
+		t.Fatalf("create type = %q data=%#v", createMsg.Type, createMsg.Data)
+	}
+	createData := createMsg.Data.(map[string]any)
+	sessionID, _ := createData["session_id"].(string)
+	if sessionID == "" || createData["request_id"] != "r-create" {
+		t.Fatalf("create data = %#v", createData)
+	}
+
+	detailPayload, err := json.Marshal(ControlCommand{
+		Command: controlSessionsDetail,
+		Patch: map[string]any{
+			"request_id": "r-detail",
+			"session_id": sessionID,
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal detail: %v", err)
+	}
+	detailMsg := handleWebSocketControl(context.Background(), WSHandlerDeps{Store: store}, detailPayload)
+	if detailMsg.Type != "sessions.detail.response" {
+		t.Fatalf("detail type = %q data=%#v", detailMsg.Type, detailMsg.Data)
+	}
+	detailData := detailMsg.Data.(map[string]any)
+	if detailData["request_id"] != "r-detail" || detailData["session"] == nil {
+		t.Fatalf("detail data = %#v", detailData)
+	}
+
+	archivePayload, err := json.Marshal(ControlCommand{
+		Command: controlSessionsArchive,
+		Patch:   map[string]any{"session_id": sessionID},
+	})
+	if err != nil {
+		t.Fatalf("marshal archive: %v", err)
+	}
+	archiveMsg := handleWebSocketControl(context.Background(), WSHandlerDeps{Store: store}, archivePayload)
+	if archiveMsg.Type != "sessions.archive.response" {
+		t.Fatalf("archive type = %q data=%#v", archiveMsg.Type, archiveMsg.Data)
+	}
+}
+
+func TestWebSocketControl_AgentMessageUsesDashboardPreset(t *testing.T) {
+	runner := &recordingRunner{outcome: &pipeline.Outcome{
+		SessionID: "s1",
+		MessageID: "m1",
+		Content:   "hello",
+		Model:     "test/model",
+	}}
+	payload, err := json.Marshal(ControlCommand{
+		Command: controlAgentMessageSend,
+		Patch: map[string]any{
+			"request_id": "r-send",
+			"content":    "hello",
+			"session_id": "s1",
+			"agent_id":   "duncan",
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal send: %v", err)
+	}
+	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{Pipeline: runner, AgentName: "Duncan"}, payload)
+	if msg.Type != "agent.message.response" {
+		t.Fatalf("message type = %q data=%#v", msg.Type, msg.Data)
+	}
+	if runner.cfg.ChannelLabel != "dashboard" {
+		t.Fatalf("channel label = %q, want dashboard", runner.cfg.ChannelLabel)
+	}
+	data := msg.Data.(map[string]any)
+	if data["request_id"] != "r-send" {
+		t.Fatalf("response data = %#v", data)
+	}
+}
+
+type recordingRunner struct {
+	cfg     pipeline.Config
+	input   pipeline.Input
+	outcome *pipeline.Outcome
+}
+
+func (r *recordingRunner) Run(_ context.Context, cfg pipeline.Config, input pipeline.Input) (*pipeline.Outcome, error) {
+	r.cfg = cfg
+	r.input = input
+	return r.outcome, nil
 }
 
 func writeDefaultConfigForWSControlTest(t *testing.T) {
