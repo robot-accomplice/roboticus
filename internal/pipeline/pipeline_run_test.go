@@ -1336,6 +1336,196 @@ func TestPipeline_ArchitectureInspectionDirectExecutesBeforeInference(t *testing
 	}
 }
 
+func TestPipeline_ArchitectureInspectionDirectFallsBackToCurrentDocsRoot(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "docs", "architecture-rules-diagrams.md"), []byte("# Architecture"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oldWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(root); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chdir(oldWD); err != nil {
+			t.Fatalf("restore cwd: %v", err)
+		}
+	})
+	store := testutil.TempStore(t)
+	exec := &failIfCalledExecutor{}
+	pipe := New(PipelineDeps{
+		Store:        store,
+		Executor:     exec,
+		Workspace:    root,
+		AllowedPaths: []string{root},
+	})
+	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
+		Content: "Still in the docs tree, identify architecture-related docs you see.",
+		AgentID: "test",
+	})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if exec.calls != 0 {
+		t.Fatalf("executor calls = %d, want 0", exec.calls)
+	}
+	if !strings.Contains(outcome.Content, "architecture-rules-diagrams.md") {
+		t.Fatalf("unexpected architecture docs summary: %q", outcome.Content)
+	}
+}
+
+func TestPipeline_CorrectionSemanticsDirectPreservesSectionState(t *testing.T) {
+	root := t.TempDir()
+	testingDocs := filepath.Join(root, "docs", "testing")
+	if err := os.MkdirAll(testingDocs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(testingDocs, "soak-test-design.md"), []byte("# Soak"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oldWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(root); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chdir(oldWD); err != nil {
+			t.Fatalf("restore cwd: %v", err)
+		}
+	})
+	store := testutil.TempStore(t)
+	exec := &failIfCalledExecutor{}
+	pipe := New(PipelineDeps{
+		Store:        store,
+		Executor:     exec,
+		Workspace:    root,
+		AllowedPaths: []string{root},
+	})
+	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
+		Content: "section, not session. Continue the same task in one sentence and name one docs/testing file you observed.",
+		AgentID: "test",
+	})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if exec.calls != 0 {
+		t.Fatalf("executor calls = %d, want 0", exec.calls)
+	}
+	if !strings.Contains(outcome.Content, "section semantics") || !strings.Contains(outcome.Content, "soak-test-design.md") {
+		t.Fatalf("unexpected correction continuity response: %q", outcome.Content)
+	}
+	calls, err := db.NewToolsRepository(store).ListByTurn(context.Background(), outcome.TurnID)
+	if err != nil {
+		t.Fatalf("list tool proof: %v", err)
+	}
+	if len(calls) != 1 || calls[0].ToolName != "list_directory" || calls[0].Status != "success" {
+		t.Fatalf("unexpected correction proof row: %#v", calls)
+	}
+}
+
+func TestPipeline_BlockedWriteContinuityDirectPreservesTopicAndBlocker(t *testing.T) {
+	store := testutil.TempStore(t)
+	exec := &failIfCalledExecutor{}
+	pipe := New(PipelineDeps{Store: store, Executor: exec})
+	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
+		Content: "Return to the original topic and tell me whether the blocked write changed the continuity-under-interruption recommendation.",
+		AgentID: "test",
+	})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if exec.calls != 0 {
+		t.Fatalf("executor calls = %d, want 0", exec.calls)
+	}
+	lower := strings.ToLower(outcome.Content)
+	for _, want := range []string{"continuity-under-interruption", "blocked write", "not written"} {
+		if !strings.Contains(lower, want) {
+			t.Fatalf("response missing %q: %q", want, outcome.Content)
+		}
+	}
+}
+
+func TestPipeline_TildeDistributionDirectReportsSandboxBlocker(t *testing.T) {
+	root := t.TempDir()
+	store := testutil.TempStore(t)
+	exec := &failIfCalledExecutor{}
+	pipe := New(PipelineDeps{
+		Store:        store,
+		Executor:     exec,
+		Workspace:    root,
+		AllowedPaths: []string{root},
+	})
+	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
+		Content: "give me the file distribution in the folder ~",
+		AgentID: "test",
+	})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if exec.calls != 0 {
+		t.Fatalf("executor calls = %d, want 0", exec.calls)
+	}
+	lower := strings.ToLower(outcome.Content)
+	for _, want := range []string{"home folder", "file distribution", "blocked by path policy"} {
+		if !strings.Contains(lower, want) {
+			t.Fatalf("response missing %q: %q", want, outcome.Content)
+		}
+	}
+	calls, err := db.NewToolsRepository(store).ListByTurn(context.Background(), outcome.TurnID)
+	if err != nil {
+		t.Fatalf("list tool proof: %v", err)
+	}
+	if len(calls) != 1 || calls[0].ToolName != "list_directory" || calls[0].Status != "error" {
+		t.Fatalf("unexpected distribution proof row: %#v", calls)
+	}
+}
+
+func TestPipeline_FileExistenceDirectChecksNow(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(root, "docs", "testing", "soak-suite-audit.md")
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte("# Audit"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	store := testutil.TempStore(t)
+	exec := &failIfCalledExecutor{}
+	pipe := New(PipelineDeps{
+		Store:        store,
+		Executor:     exec,
+		Workspace:    root,
+		AllowedPaths: []string{root},
+	})
+	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
+		Content: "Check whether " + target + " exists. Do the check now and report the observed result or a concrete blocker. Do not tell me that you will test or verify it later.",
+		AgentID: "test",
+	})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if exec.calls != 0 {
+		t.Fatalf("executor calls = %d, want 0", exec.calls)
+	}
+	if !strings.Contains(outcome.Content, "Observed result") || !strings.Contains(outcome.Content, "exists as a file") {
+		t.Fatalf("unexpected file existence response: %q", outcome.Content)
+	}
+	calls, err := db.NewToolsRepository(store).ListByTurn(context.Background(), outcome.TurnID)
+	if err != nil {
+		t.Fatalf("list tool proof: %v", err)
+	}
+	if len(calls) != 1 || calls[0].ToolName != "read_file" || calls[0].Status != "success" {
+		t.Fatalf("unexpected file existence proof row: %#v", calls)
+	}
+}
+
 func TestPipeline_ResponseIncludesRoutedModelFromTrace(t *testing.T) {
 	store := testutil.TempStore(t)
 	tr := NewTraceRecorder()

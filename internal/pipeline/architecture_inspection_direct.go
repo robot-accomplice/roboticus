@@ -38,6 +38,12 @@ func parseDirectArchitectureInspectionIntent(prompt string, sess *Session, curre
 			}
 		}
 	}
+	if root == "" && docsOnly && currentRoot != "" {
+		candidate := filepath.Join(currentRoot, "docs")
+		if info, err := os.Stat(candidate); err == nil && info.IsDir() {
+			root = candidate
+		}
+	}
 	if root == "" {
 		return directArchitectureInspectionIntent{}, false
 	}

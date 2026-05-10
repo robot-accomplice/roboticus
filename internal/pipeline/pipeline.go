@@ -483,6 +483,15 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (*Outcome, 
 	if out, err := p.stageSchedulerDirectMutation(ctx, pc); out != nil || err != nil {
 		return out, err
 	}
+	if out, err := p.stageContinuityDirect(ctx, pc); out != nil || err != nil {
+		return out, err
+	}
+	if out, err := p.stageFileExistenceDirect(ctx, pc); out != nil || err != nil {
+		return out, err
+	}
+	if out, err := p.stageFilesystemDistributionDirect(ctx, pc); out != nil || err != nil {
+		return out, err
+	}
 	if out, err := p.stageArchitectureInspectionDirect(ctx, pc); out != nil || err != nil {
 		return out, err
 	}
