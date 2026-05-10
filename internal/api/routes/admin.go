@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"roboticus/internal/agentstate"
+	"roboticus/internal/channelstate"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
@@ -46,46 +47,7 @@ func GetAvailableModels(llmSvc *llm.Service) http.HandlerFunc {
 // Rust dashboard's expected shape: [{name, connected, last_error, ...}].
 func GetChannelsStatus(cfg *core.Config, ks *core.Keystore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		hasKey := func(_, keystoreName string) bool {
-			// Keys come from keystore only — no env var lookup.
-			if ks != nil && ks.IsUnlocked() && ks.GetOrEmpty(keystoreName) != "" {
-				return true
-			}
-			return false
-		}
-
-		type channelStatus struct {
-			Name      string `json:"name"`
-			Connected bool   `json:"connected"`
-			LastError string `json:"last_error,omitempty"`
-		}
-
-		var channels []channelStatus
-
-		// Check channel status via per-channel config + keystore.
-		if cfg.Channels.Telegram != nil && cfg.Channels.Telegram.Enabled {
-			channels = append(channels, channelStatus{Name: "telegram", Connected: hasKey("", "telegram_bot_token")})
-		}
-		if cfg.Channels.WhatsApp != nil && cfg.Channels.WhatsApp.Enabled {
-			channels = append(channels, channelStatus{Name: "whatsapp", Connected: hasKey("", "whatsapp_api_token")})
-		}
-		if cfg.Channels.Discord != nil && cfg.Channels.Discord.Enabled {
-			channels = append(channels, channelStatus{Name: "discord", Connected: hasKey("", "discord_bot_token")})
-		}
-		if cfg.Channels.Signal != nil && cfg.Channels.Signal.Enabled {
-			channels = append(channels, channelStatus{Name: "signal", Connected: true})
-		}
-		if cfg.Channels.Email != nil && cfg.Channels.Email.Enabled {
-			channels = append(channels, channelStatus{Name: "email", Connected: true})
-		}
-		if cfg.Matrix.Enabled {
-			channels = append(channels, channelStatus{Name: "matrix", Connected: true})
-		}
-
-		if channels == nil {
-			channels = []channelStatus{}
-		}
-		writeJSON(w, http.StatusOK, channels)
+		writeJSON(w, http.StatusOK, channelstate.Channels(cfg, ks))
 	}
 }
 

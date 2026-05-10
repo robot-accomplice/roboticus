@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 
 	"roboticus/internal/api/routes"
+	"roboticus/internal/channelstate"
 	"roboticus/internal/cronstate"
 	"roboticus/internal/pluginstate"
 	"roboticus/internal/skillstate"
@@ -23,7 +24,6 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 		TopicAgentStatus: routes.AgentStatus(state.LLM, state.Config),
 		TopicModels:      routes.GetAvailableModels(state.LLM),
 		TopicConfig:      routes.GetCapabilities(),
-		TopicChannels:    routes.GetChannelsStatus(state.Config, state.Keystore),
 		TopicWallet:      routes.GetWalletBalance(state.Store),
 		TopicRoster:      routes.GetRoster(state.Store, state.Config),
 		TopicSubagents:   routes.ListSubagents(state.Store),
@@ -92,6 +92,22 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 
 	snapshots[TopicPlugins] = func() any {
 		return map[string]any{"plugins": pluginstate.ListRegistry(state.Plugins)}
+	}
+
+	snapshots[TopicChannels] = func() any {
+		deadLetters, err := channelstate.ReadDeadLetters(context.Background(), state.Store, 50)
+		if err != nil {
+			return map[string]any{
+				"channels":     channelstate.Channels(state.Config, state.Keystore),
+				"dead_letters": []any{},
+				"error":        err.Error(),
+			}
+		}
+		return map[string]any{
+			"channels":     channelstate.Channels(state.Config, state.Keystore),
+			"dead_letters": deadLetters.Entries,
+			"count":        deadLetters.Count,
+		}
 	}
 
 	// Composite stats snapshot.

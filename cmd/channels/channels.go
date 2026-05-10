@@ -219,7 +219,7 @@ func readLocalChannels() ([]channelstate.Channel, error) {
 	if err != nil {
 		return nil, err
 	}
-	return channelstate.Channels(&cfg), nil
+	return channelstate.Channels(&cfg, nil), nil
 }
 
 func readLocalDeadLetters(ctx context.Context, limit int) (channelstate.DeadLetterSummary, error) {

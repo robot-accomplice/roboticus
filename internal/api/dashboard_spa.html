@@ -3559,6 +3559,7 @@
     _skillsTab: 'installed',
     _skillsSnapshot: null,
     _pluginsSnapshot: null,
+    _channelsSnapshot: null,
     _memorySessionId: '',
     _routingProfileDraft: null,
     _routingProfileDefaults: null,
@@ -3845,6 +3846,7 @@
     renderOverview: function() {
       if (!this._cronSnapshot) this._wsSubscribe(['cron']);
       if (!this._skillsSnapshot) this._wsSubscribe(['skills']);
+      if (!this._channelsSnapshot) this._wsSubscribe(['channels']);
       return Promise.all([
         fetchWithFallback('/api/agent/status', {}, 'agent status'),
         fetchWithFallback('/api/health', {}, 'health'),
@@ -3857,7 +3859,7 @@
         fetchWithFallback('/api/breaker/status', {}, 'breaker'),
         fetchWithFallback('/api/workspace/state', { agents: [] }, 'workspace'),
         fetchWithFallback('/api/stats/costs', { costs: [] }, 'cost stats'),
-        fetchWithFallback('/api/channels/status', [], 'channel status'),
+        Promise.resolve({ ok: true, data: (this._channelsSnapshot && this._channelsSnapshot.channels) || [] }),
         fetchWithFallback('/api/stats/throttle', {}, 'throttle stats')
       ]).then(function(arr) {
         sparklineId = 0; stackedId = 0;
@@ -5174,8 +5176,9 @@
     },
 
     renderIntegrations: function() {
-      return fetchWithFallback('/api/channels/status', [], 'integrations').then(function(res) {
-        var channels = res.data || [];
+      if (!this._channelsSnapshot) this._wsSubscribe(['channels']);
+      return Promise.resolve(this._channelsSnapshot || { channels: [], dead_letters: [] }).then(function(res) {
+        var channels = res.channels || [];
         if (!channels.length) return '<h3>Integrations</h3><div class="card"><p style="color:var(--muted)">No channel integrations configured.</p></div>';
         var html = '<h3>Integrations</h3><p style="color:var(--muted);font-size:0.875rem;margin-bottom:1rem">Channel adapters, health status, and message statistics.</p>';
         html += '<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:1rem">';
@@ -5199,8 +5202,8 @@
         html += '</div>';
 
         // Dead letter queue section.
-        return fetchWithFallback('/api/channels/dead-letter', { dead_letters: [] }, 'dead letters').then(function(dlRes) {
-          var dls = (dlRes.data || {}).dead_letters || [];
+        return Promise.resolve().then(function() {
+          var dls = res.dead_letters || [];
           if (dls.length) {
             html += '<h4 style="margin-top:2rem">Dead Letter Queue (' + dls.length + ')</h4>';
             html += '<table class="data-table"><thead><tr><th>Channel</th><th>Recipient</th><th>Error</th><th>Created</th><th></th></tr></thead><tbody>';
@@ -12685,6 +12688,10 @@
       App._pluginsSnapshot = data || { plugins: [] };
       if (App.page === 'skills' && App._skillsTab === 'catalog') App.navigate('skills');
     },
+    'channels.snapshot': function(data) {
+      App._channelsSnapshot = data || { channels: [], dead_letters: [] };
+      if (App.page === 'integrations') App.navigate('integrations');
+    },
     'stats.snapshot': function(data) {
       if (App.page === 'overview') App._applyStatsSnapshot(data);
     },
@@ -12721,6 +12728,10 @@
     'plugins.changed': function() {
       App._pluginsSnapshot = null;
       if (App.page === 'skills') App._wsSubscribe(['plugins']);
+    },
+    'channels.changed': function() {
+      App._channelsSnapshot = null;
+      if (App.page === 'integrations' || App.page === 'overview') App._wsSubscribe(['channels']);
     },
     'agency.config.updated': function(data) {
       App._agencyDraft = null;
