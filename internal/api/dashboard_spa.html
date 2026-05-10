@@ -3849,17 +3849,18 @@
       if (!this._skillsSnapshot) this._wsSubscribe(['skills']);
       if (!this._channelsSnapshot) this._wsSubscribe(['channels']);
       if (!this._walletSnapshot) this._wsSubscribe(['wallet']);
+      if (!this._sessionsSnapshot) this._wsSubscribe(['sessions']);
       return Promise.all([
-        fetchWithFallback('/api/agent/status', {}, 'agent status'),
+        Promise.resolve({ ok: true, data: this._agentStatus || {} }),
         fetchWithFallback('/api/health', {}, 'health'),
-        fetchWithFallback('/api/sessions', { sessions: [] }, 'sessions'),
+        Promise.resolve({ ok: true, data: this._sessionsSnapshot || { sessions: [] } }),
         Promise.resolve({ ok: true, data: this._skillsSnapshot || { skills: [] } }),
         Promise.resolve({ ok: true, data: this._cronSnapshot || { jobs: [] } }),
         fetchWithFallback('/api/stats/cache', { hit_rate: 0 }, 'cache stats'),
         fetchWithFallback('/api/stats/timeseries?hours=24', { series: {}, labels: [] }, 'timeseries'),
         Promise.resolve({ ok: true, data: (this._walletSnapshot && this._walletSnapshot.balance) || {} }),
         fetchWithFallback('/api/breaker/status', {}, 'breaker'),
-        fetchWithFallback('/api/workspace/state', { agents: [] }, 'workspace'),
+        Promise.resolve({ ok: true, data: _cachedWorkspace || { agents: [] } }),
         fetchWithFallback('/api/stats/costs', { costs: [] }, 'cost stats'),
         Promise.resolve({ ok: true, data: (this._channelsSnapshot && this._channelsSnapshot.channels) || [] }),
         fetchWithFallback('/api/stats/throttle', {}, 'throttle stats')
@@ -12714,7 +12715,7 @@
     },
     'sessions.changed': function() {
       App._sessionsSnapshot = null;
-      if (App.page === 'sessions') App._wsSubscribe(['sessions']);
+      if (App.page === 'sessions' || App.page === 'overview') App._wsSubscribe(['sessions']);
     },
     'cron.changed': function() {
       App._cronSnapshot = null;

@@ -178,6 +178,11 @@ func TestDashboard_InternalMutationsUseWebSocketControlNotREST(t *testing.T) {
 		strings.Contains(content, "api('/api/wallet/address'") {
 		t.Fatal("dashboard wallet reads must use wallet.snapshot instead of /api/wallet polling")
 	}
+	if strings.Contains(content, "fetchWithFallback('/api/agent/status'") ||
+		strings.Contains(content, "fetchWithFallback('/api/sessions'") ||
+		strings.Contains(content, "fetchWithFallback('/api/workspace/state'") {
+		t.Fatal("dashboard overview must use existing websocket snapshots for agent status, sessions, and workspace")
+	}
 	required := []string{
 		"roster.model.patch",
 		"plugin.catalog.install",
