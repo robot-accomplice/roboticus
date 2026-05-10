@@ -1237,6 +1237,24 @@ func TestPipeline_SchedulerInventoryExecutesBeforeInference(t *testing.T) {
 	}
 }
 
+func TestParseDirectSourceBackedArtifactIntent(t *testing.T) {
+	prompt := "Use a web/browser/source-read tool to inspect https://example.com, then create a short Markdown file at tmp/web-source-artifact-soak.md for Acme interview prep about agent workflows. The file must have a heading containing Acme Interview Prep."
+
+	intent, ok := parseDirectSourceBackedArtifactIntent(prompt)
+	if !ok {
+		t.Fatal("expected direct source-backed artifact intent")
+	}
+	if intent.URL != "https://example.com" || intent.Path != "tmp/web-source-artifact-soak.md" {
+		t.Fatalf("intent = %+v", intent)
+	}
+	content := buildSourceBackedMarkdown(prompt, intent, "HTTP 200 OK\n\n<html><title>Example Domain</title><h1>Example Domain</h1><p>Example text</p></html>")
+	for _, want := range []string{"# Acme Interview Prep", "https://example.com", "Agent Workflows", "Example Domain"} {
+		if !strings.Contains(content, want) {
+			t.Fatalf("content missing %q: %s", want, content)
+		}
+	}
+}
+
 func TestPipeline_ResponseIncludesRoutedModelFromTrace(t *testing.T) {
 	store := testutil.TempStore(t)
 	tr := NewTraceRecorder()
