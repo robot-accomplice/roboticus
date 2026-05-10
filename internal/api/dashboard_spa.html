@@ -3509,11 +3509,55 @@
   var _catalogThemeVars = [];
   var _catalogThemeData = []; // parallel array: full theme objects (textures, fonts)
 
+  function renderInstalledSkillsPanel(tabs, skills) {
+    skills = Array.isArray(skills) ? skills : [];
+    if (skills.length === 0) {
+      return tabs + '<div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap"><button class="btn" id="btn-reload-skills">' + uiBtnLabel('refresh', 'Reload skills') + '</button><button class="btn secondary" id="btn-create-skill">' + uiBtnLabel('add', 'Create Skill') + '</button><span style="font-size:0.8125rem;color:var(--muted)">0 / 0 enabled</span></div><div class="card" style="margin-top:1rem;color:var(--muted)">No skills registered. Add skills on disk and click Reload skills.</div>';
+    }
+    var enabledCount = skills.filter(function(s) { return s.enabled; }).length;
+    var sortedSkills = skills.slice().sort(function(a, b) {
+      var aBuiltIn = !!a.built_in || String(a.kind || '').toLowerCase() === 'builtin';
+      var bBuiltIn = !!b.built_in || String(b.kind || '').toLowerCase() === 'builtin';
+      if (aBuiltIn !== bBuiltIn) return aBuiltIn ? 1 : -1;
+      return String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' });
+    });
+    var cards = sortedSkills.map(function(s) {
+      var kindColor = s.kind === 'tool' ? 'var(--accent)' : s.kind === 'cognitive' ? 'var(--success)' : s.kind === 'multimodal' ? 'var(--warning)' : 'var(--muted)';
+      var actions = '';
+      var builtIn = !!s.built_in || String(s.kind || '').toLowerCase() === 'builtin';
+      var kindLabel = builtIn ? 'builtin' : (s.kind || '');
+      var toggleClass = 'toggle';
+      if (s.id && !builtIn) {
+        actions = '<div class="skill-actions">'
+          + '<button class="btn secondary" data-skill-edit-open="' + esc(s.id || '') + '" data-skill-name="' + esc(s.name || '') + '" style="font-size:0.75rem;padding:0.25rem 0.6rem">' + uiBtnLabel('edit', 'Edit') + '</button>'
+          + '<button class="btn secondary" data-skill-delete="' + esc(s.id || '') + '" data-skill-name="' + esc(s.name || '') + '" style="border-color:var(--error);color:var(--error);font-size:0.75rem;padding:0.25rem 0.6rem">' + uiBtnLabel('trash', 'Delete') + '</button>'
+          + '</div>';
+      }
+      var usageCount = s.usage_count != null ? s.usage_count : 0;
+      var lastUsedLabel = formatTimestampLabel(s.last_used_at);
+      var toggleHtml = builtIn
+        ? '<span class="badge" style="background:var(--success);color:#fff;font-size:0.7rem;padding:0.15rem 0.5rem;border-radius:0.25rem">ALWAYS ON</span>'
+        : '<label class="' + toggleClass + '"><input type="checkbox" data-skill-toggle="' + esc(s.id || '') + '" data-skill-name="' + esc(s.name || '') + '"' + (s.enabled ? ' checked' : '') + '><span class="toggle-track"></span></label>';
+      return '<div class="card skill-card" data-skill-open="' + esc(s.id || '') + '" data-skill-name="' + esc(s.name || '') + '">'
+        + '<div class="skill-header"><div class="skill-info"><div class="card-title" style="color:' + kindColor + '">' + esc(kindLabel) + '</div><div class="card-value">' + esc(s.name || '') + '</div></div>' + toggleHtml + '</div>'
+        + '<div class="skill-description-wrap"><div class="skill-description">' + esc(s.description || '') + '</div></div>'
+        + '<div class="skill-footer">'
+        + '<div class="skill-meta">'
+        + '<div class="skill-meta-card"><div class="skill-meta-label">Usage</div><div class="skill-meta-value">' + esc(String(usageCount)) + '</div></div>'
+        + '<div class="skill-meta-card"><div class="skill-meta-label">Last Used</div><div class="skill-meta-value subtle">' + esc(lastUsedLabel) + '</div></div>'
+        + '</div>'
+        + actions
+        + '</div></div>';
+    }).join('');
+    return tabs + '<div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap"><button class="btn" id="btn-reload-skills">' + uiBtnLabel('refresh', 'Reload skills') + '</button><button class="btn secondary" id="btn-create-skill">' + uiBtnLabel('add', 'Create Skill') + '</button><span style="font-size:0.8125rem;color:var(--muted)">' + enabledCount + ' / ' + skills.length + ' enabled</span></div><div class="skills-grid" style="margin-top:1rem">' + cards + '</div>';
+  }
+
   var App = {
     page: 'overview',
     _activeAgentId: null,
     _memoryTab: 'episodic',
     _skillsTab: 'installed',
+    _skillsSnapshot: null,
     _memorySessionId: '',
     _routingProfileDraft: null,
     _routingProfileDefaults: null,
@@ -3799,11 +3843,12 @@
 
     renderOverview: function() {
       if (!this._cronSnapshot) this._wsSubscribe(['cron']);
+      if (!this._skillsSnapshot) this._wsSubscribe(['skills']);
       return Promise.all([
         fetchWithFallback('/api/agent/status', {}, 'agent status'),
         fetchWithFallback('/api/health', {}, 'health'),
         fetchWithFallback('/api/sessions', { sessions: [] }, 'sessions'),
-        fetchWithFallback('/api/skills', { skills: [] }, 'skills'),
+        Promise.resolve({ ok: true, data: this._skillsSnapshot || { skills: [] } }),
         Promise.resolve({ ok: true, data: this._cronSnapshot || { jobs: [] } }),
         fetchWithFallback('/api/stats/cache', { hit_rate: 0 }, 'cache stats'),
         fetchWithFallback('/api/stats/timeseries?hours=24', { series: {}, labels: [] }, 'timeseries'),
@@ -4283,8 +4328,13 @@
         + '<button class="' + (tab === 'installed' ? 'active' : '') + '" data-skills-tab="installed">Installed</button>'
         + '<button class="' + (tab === 'catalog' ? 'active' : '') + '" data-skills-tab="catalog">Catalog</button>'
         + '</div>';
+      if (!self._skillsSnapshot) self._wsSubscribe(['skills']);
+      if (tab === 'installed') {
+        var installedSkills = (self._skillsSnapshot && self._skillsSnapshot.skills) || [];
+        return Promise.resolve(renderInstalledSkillsPanel(tabs, installedSkills));
+      }
       return Promise.all([
-        api('/api/skills'),
+        Promise.resolve({ skills: (self._skillsSnapshot && self._skillsSnapshot.skills) || [] }),
         fetchWithFallback('/api/skills/catalog', { items: [] }, 'skills-catalog'),
         api('/api/plugins').catch(function() { return { plugins: [] }; })
       ]).then(function(results) {
@@ -4603,49 +4653,7 @@
           return tabs + catalogHtml + pluginsHtml + appsHtml + themesHtml;
         }
 
-        if (skills.length === 0) {
-          return tabs + '<div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap"><button class="btn" id="btn-reload-skills">' + uiBtnLabel('refresh', 'Reload skills') + '</button><button class="btn secondary" id="btn-create-skill">' + uiBtnLabel('add', 'Create Skill') + '</button><span style="font-size:0.8125rem;color:var(--muted)">0 / 0 enabled</span></div><div class="card" style="margin-top:1rem;color:var(--muted)">No skills registered. Add skills on disk and click Reload skills.</div>';
-        }
-        var enabledCount = skills.filter(function(s) { return s.enabled; }).length;
-        var sortedSkills = skills.slice().sort(function(a, b) {
-          var aBuiltIn = !!a.built_in || String(a.kind || '').toLowerCase() === 'builtin';
-          var bBuiltIn = !!b.built_in || String(b.kind || '').toLowerCase() === 'builtin';
-          if (aBuiltIn !== bBuiltIn) return aBuiltIn ? 1 : -1;
-          return String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' });
-        });
-        var cards = sortedSkills.map(function(s) {
-          var kindColor = s.kind === 'tool' ? 'var(--accent)' : s.kind === 'cognitive' ? 'var(--success)' : s.kind === 'multimodal' ? 'var(--warning)' : 'var(--muted)';
-          var actions = '';
-          var builtIn = !!s.built_in || String(s.kind || '').toLowerCase() === 'builtin';
-          var kindLabel = builtIn ? 'builtin' : (s.kind || '');
-          var builtInBadge = '';
-          var builtInNameTag = '';
-          var toggleDisabled = '';
-          var toggleTitle = '';
-          var toggleClass = 'toggle';
-          if (s.id && !builtIn) {
-            actions = '<div class="skill-actions">'
-              + '<button class="btn secondary" data-skill-edit-open="' + esc(s.id || '') + '" data-skill-name="' + esc(s.name || '') + '" style="font-size:0.75rem;padding:0.25rem 0.6rem">' + uiBtnLabel('edit', 'Edit') + '</button>'
-              + '<button class="btn secondary" data-skill-delete="' + esc(s.id || '') + '" data-skill-name="' + esc(s.name || '') + '" style="border-color:var(--error);color:var(--error);font-size:0.75rem;padding:0.25rem 0.6rem">' + uiBtnLabel('trash', 'Delete') + '</button>'
-              + '</div>';
-          }
-          var usageCount = s.usage_count != null ? s.usage_count : 0;
-          var lastUsedLabel = formatTimestampLabel(s.last_used_at);
-          var toggleHtml = builtIn
-            ? '<span class="badge" style="background:var(--success);color:#fff;font-size:0.7rem;padding:0.15rem 0.5rem;border-radius:0.25rem">ALWAYS ON</span>'
-            : '<label class="' + toggleClass + '"><input type="checkbox" data-skill-toggle="' + esc(s.id || '') + '" data-skill-name="' + esc(s.name || '') + '"' + (s.enabled ? ' checked' : '') + toggleDisabled + toggleTitle + '><span class="toggle-track"></span></label>';
-          return '<div class="card skill-card" data-skill-open="' + esc(s.id || '') + '" data-skill-name="' + esc(s.name || '') + '">'
-            + '<div class="skill-header"><div class="skill-info"><div class="card-title" style="color:' + kindColor + '">' + esc(kindLabel) + '</div><div class="card-value">' + esc(s.name || '') + '</div></div>' + toggleHtml + '</div>'
-            + '<div class="skill-description-wrap"><div class="skill-description">' + esc(s.description || '') + '</div></div>'
-            + '<div class="skill-footer">'
-            + '<div class="skill-meta">'
-            + '<div class="skill-meta-card"><div class="skill-meta-label">Usage</div><div class="skill-meta-value">' + esc(String(usageCount)) + '</div></div>'
-            + '<div class="skill-meta-card"><div class="skill-meta-label">Last Used</div><div class="skill-meta-value subtle">' + esc(lastUsedLabel) + '</div></div>'
-            + '</div>'
-            + actions
-            + '</div></div>';
-        }).join('');
-        return tabs + '<div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap"><button class="btn" id="btn-reload-skills">' + uiBtnLabel('refresh', 'Reload skills') + '</button><button class="btn secondary" id="btn-create-skill">' + uiBtnLabel('add', 'Create Skill') + '</button><span style="font-size:0.8125rem;color:var(--muted)">' + enabledCount + ' / ' + skills.length + ' enabled</span></div><div class="skills-grid" style="margin-top:1rem">' + cards + '</div>';
+        return renderInstalledSkillsPanel(tabs, skills);
       });
     },
 
@@ -7090,10 +7098,11 @@
     _rosterCache: null,
     _renderListTab: function() {
       var self = this;
+      if (!self._skillsSnapshot) self._wsSubscribe(['skills']);
       return Promise.all([
         api('/api/subagents'),
         self._loadAvailableModels({ nonBlocking: true, skipFetch: true }),
-        fetchWithFallback('/api/skills', { skills: [] }, 'skills')
+        Promise.resolve({ ok: true, data: self._skillsSnapshot || { skills: [] } })
       ]).then(function(arr) {
         var data = arr[0] || {};
         var discoveredModels = arr[1] || [];
@@ -9801,7 +9810,7 @@
         api('/api/roster'),
         App._loadAvailableModels({ nonBlocking: true, skipFetch: true }),
         api('/api/config').catch(function() { return { models: {} }; }),
-        fetchWithFallback('/api/skills', { skills: [] }, 'skills')
+        Promise.resolve({ ok: true, data: App._skillsSnapshot || { skills: [] } })
       ]).then(function(arr) {
         var data = arr[0] || { roster: [] };
         var availableModels = arr[1] || [];
@@ -12661,6 +12670,11 @@
       App._cronSnapshot = data || { jobs: [], runs: [] };
       if (App.page === 'scheduler') App.navigate('scheduler');
     },
+    'skills.snapshot': function(data) {
+      App._skillsSnapshot = data || { skills: [] };
+      if (App.page === 'skills' && App._skillsTab === 'installed') App.navigate('skills');
+      if (App.page === 'agents') App.navigate('agents');
+    },
     'stats.snapshot': function(data) {
       if (App.page === 'overview') App._applyStatsSnapshot(data);
     },
@@ -12681,6 +12695,10 @@
     'cron.changed': function() {
       App._cronSnapshot = null;
       if (App.page === 'scheduler') App._wsSubscribe(['cron']);
+    },
+    'skills.changed': function() {
+      App._skillsSnapshot = null;
+      if (App.page === 'skills' || App.page === 'agents' || App.page === 'overview') App._wsSubscribe(['skills']);
     },
     'agency.config.updated': function(data) {
       App._agencyDraft = null;

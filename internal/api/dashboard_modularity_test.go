@@ -157,10 +157,18 @@ func TestDashboard_InternalMutationsUseWebSocketControlNotREST(t *testing.T) {
 			t.Fatalf("dashboard internal mutation must not call REST path containing %q", needle)
 		}
 	}
+	if strings.Contains(content, "api('/api/skills'),") {
+		t.Fatal("installed skills dashboard panel must use skills.snapshot instead of /api/skills")
+	}
+	if strings.Contains(content, "fetchWithFallback('/api/skills'") {
+		t.Fatal("dashboard skills reads must use skills.snapshot instead of /api/skills polling")
+	}
 	required := []string{
 		"roster.model.patch",
 		"plugin.catalog.install",
 		"_wsControlRequest('plugin.catalog.install'",
+		"'skills.snapshot'",
+		"_skillsSnapshot",
 		"cron.create",
 		"cron.update",
 		"cron.delete",
