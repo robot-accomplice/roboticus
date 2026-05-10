@@ -78,17 +78,18 @@ type TopicSnapshotFunc func() any
 
 // WSHandlerDeps bundles dependencies for the WebSocket handler.
 type WSHandlerDeps struct {
-	Bus        *EventBus
-	APIKey     string
-	Tickets    *TicketStore
-	Store      *db.Store
-	Config     *core.Config
-	Pipeline   pipeline.Runner
-	AgentName  string
-	Plugins    *plugin.Registry
-	Tools      *tools.Registry
-	Embeddings *llm.EmbeddingClient
-	Snapshots  map[string]TopicSnapshotFunc // topic → snapshot generator
+	Bus          *EventBus
+	APIKey       string
+	Tickets      *TicketStore
+	Store        *db.Store
+	Config       *core.Config
+	Pipeline     pipeline.Runner
+	AgentName    string
+	Plugins      *plugin.Registry
+	Tools        *tools.Registry
+	Embeddings   *llm.EmbeddingClient
+	ReloadSkills func(context.Context) error
+	Snapshots    map[string]TopicSnapshotFunc // topic → snapshot generator
 }
 
 // HandleWebSocket upgrades an HTTP connection to a WebSocket and streams events.
@@ -315,6 +316,7 @@ const (
 	controlAgencyConfigPatch = "agency.config.patch"
 	controlRosterModelPatch  = "roster.model.patch"
 	controlPluginInstall     = "plugin.catalog.install"
+	controlSkillsReload      = "skills.reload"
 	controlAgentMessageSend  = "agent.message.send"
 	controlSessionsCreate    = "sessions.create"
 	controlSessionsDetail    = "sessions.detail"
@@ -339,6 +341,8 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleRosterModelControl(ctx, deps, cmd)
 	case controlPluginInstall:
 		return handlePluginInstallControl(ctx, deps, cmd)
+	case controlSkillsReload:
+		return handleSkillsReloadControl(ctx, deps, cmd)
 	case controlSessionsCreate:
 		return handleSessionsCreateControl(ctx, deps, cmd)
 	case controlSessionsDetail:
@@ -359,6 +363,24 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleAgentMessageControl(ctx, deps, cmd)
 	default:
 		return controlError("control.error", "unknown_command", "unknown control command", nil)
+	}
+}
+
+func handleSkillsReloadControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	if deps.ReloadSkills == nil {
+		return controlErrorWithRequest("skills.reload.error", "reload_unavailable", "skills reload is unavailable", nil, requestID)
+	}
+	if err := deps.ReloadSkills(ctx); err != nil {
+		return controlErrorWithRequest("skills.reload.error", "reload_failed", err.Error(), nil, requestID)
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicSkills)
+	}
+	return ServerMessage{
+		Type:      "skills.reload.response",
+		Data:      map[string]any{"request_id": requestID, "status": "reloaded"},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
 

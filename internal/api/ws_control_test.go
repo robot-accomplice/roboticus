@@ -200,6 +200,34 @@ func TestWebSocketControl_PluginCatalogInstallUsesCentralService(t *testing.T) {
 	}
 }
 
+func TestWebSocketControl_SkillsReloadUsesRuntimeCallback(t *testing.T) {
+	called := false
+	payload, err := json.Marshal(ControlCommand{
+		Command: controlSkillsReload,
+		Patch:   map[string]any{"request_id": "r-skills-reload"},
+	})
+	if err != nil {
+		t.Fatalf("marshal control command: %v", err)
+	}
+
+	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{
+		ReloadSkills: func(context.Context) error {
+			called = true
+			return nil
+		},
+	}, payload)
+	if msg.Type != "skills.reload.response" {
+		t.Fatalf("message type = %q, data = %#v", msg.Type, msg.Data)
+	}
+	if !called {
+		t.Fatal("reload callback was not called")
+	}
+	data := msg.Data.(map[string]any)
+	if data["request_id"] != "r-skills-reload" {
+		t.Fatalf("request id = %v, want r-skills-reload", data["request_id"])
+	}
+}
+
 func TestWebSocketControl_SessionLifecycleUsesSharedProducers(t *testing.T) {
 	store := testutil.TempStore(t)
 	createPayload, err := json.Marshal(ControlCommand{

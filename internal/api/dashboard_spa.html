@@ -10215,7 +10215,11 @@
       return;
     }
     if (e.target.closest('#btn-reload-skills')) {
-      api('/api/skills/reload', { method: 'POST' }).then(function() { toast('Skills reloaded'); App.refreshSkills(); }).catch(function(err) { toast(err.message || 'Failed'); });
+      App._wsControlRequest('skills.reload', {}, 120000).then(function() {
+        App.refreshSkills();
+      }).catch(function(err) {
+        toast(err.message || 'Failed');
+      });
       return;
     }
     if (e.target.closest('#btn-create-skill')) {
@@ -12705,6 +12709,14 @@
     'skills.changed': function() {
       App._skillsSnapshot = null;
       if (App.page === 'skills' || App.page === 'agents' || App.page === 'overview') App._wsSubscribe(['skills']);
+    },
+    'skills.reload.response': function() {
+      toast('Skills reloaded');
+      App._skillsSnapshot = null;
+      App._wsSubscribe(['skills']);
+    },
+    'skills.reload.error': function(data) {
+      toast((data && data.detail) || 'Skills reload failed');
     },
     'plugins.changed': function() {
       App._pluginsSnapshot = null;
