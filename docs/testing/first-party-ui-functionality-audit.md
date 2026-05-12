@@ -111,6 +111,10 @@ Current isolated Web UI evidence:
   must not mark a topic active before the websocket is open, or reconnect will
   skip the required snapshot subscription and leave the page in a permanent
   loading state.
+- Topic-backed page loading states are not allowed to be silent indefinite
+  placeholders. If a required snapshot is missing, the page must identify the
+  websocket topic it is waiting for, show whether the websocket is connected,
+  and expose a retry control that re-subscribes through the websocket seam.
 - Pipeline trace detail renders from the `traces.snapshot` producer. The Web UI
   must not call disabled REST fallback helpers for trace waterfall/detail data
   and then display "No stages recorded" when stages already exist in the

@@ -3542,6 +3542,18 @@
     return normalized;
   }
 
+  function renderTopicLoadingCard(topic, label) {
+    var connected = !!(App && App.ws && App.ws.readyState === WebSocket.OPEN);
+    var stateText = connected ? 'connected' : 'not connected';
+    var stateColor = connected ? 'var(--success)' : 'var(--error)';
+    return '<div class="card" style="color:var(--muted)">'
+      + '<div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap">'
+      + '<div><div style="color:var(--text);font-weight:700;margin-bottom:0.35rem">Loading ' + esc(label || topic) + '</div>'
+      + '<div>Waiting for websocket topic <code>' + esc(topic) + '</code>. Websocket is <span style="color:' + stateColor + '">' + esc(stateText) + '</span>.</div></div>'
+      + '<button class="btn secondary" data-ws-retry-topic="' + esc(topic) + '">' + uiBtnLabel('refresh', 'Retry') + '</button>'
+      + '</div></div>';
+  }
+
   function renderInstalledSkillsPanel(tabs, skills) {
     skills = Array.isArray(skills) ? skills : [];
     if (skills.length === 0) {
@@ -4212,7 +4224,7 @@
         + '<button class="' + (tab === 'search' ? 'active' : '') + '" data-tab="search">Search</button>'
         + '</div>';
       if (!this._memorySnapshot) {
-        return Promise.resolve(tabButtons + '<div class="card" style="color:var(--muted)">Loading memory data from the websocket memory topic...</div>');
+        return Promise.resolve(tabButtons + renderTopicLoadingCard('memory', 'memory data'));
       }
       var snapshot = this._memorySnapshot || {};
       var analyticsPromise = Promise.resolve(snapshot.analytics || null);
@@ -7129,7 +7141,7 @@
     _renderRosterTab: function() {
       if (!this._rosterSnapshot) this._wsSubscribe(['roster']);
       if (!this._rosterSnapshot) {
-        return Promise.resolve('<div class="card" style="color:var(--muted)">Loading roster from the websocket roster topic...</div>');
+        return Promise.resolve(renderTopicLoadingCard('roster', 'agent roster'));
       }
       return Promise.resolve(this._rosterSnapshot || { roster: [] }).then(function(data) {
         var roster = data.roster || [];
@@ -7217,7 +7229,7 @@
       if (!self._skillsSnapshot) self._wsSubscribe(['skills']);
       if (!self._subagentsSnapshot) self._wsSubscribe(['subagents']);
       if (!self._subagentsSnapshot) {
-        return Promise.resolve('<div class="card" style="color:var(--muted)">Loading subagents from the websocket subagents topic...</div>');
+        return Promise.resolve(renderTopicLoadingCard('subagents', 'subagents'));
       }
       return Promise.all([
         Promise.resolve(self._subagentsSnapshot || { agents: [] }),
@@ -7728,7 +7740,7 @@
       var mode = self._settingsMode;
       if (!self._configSnapshot) {
         self._wsSubscribe(['config']);
-        return Promise.resolve('<div class="card" style="color:var(--muted)">Loading runtime settings from the websocket config seam...</div>');
+        return Promise.resolve(renderTopicLoadingCard('config', 'runtime settings'));
       }
       return Promise.resolve(self._configSnapshot).then(function(snapshot) {
         var schemaData = snapshot.schema || {};
@@ -9803,6 +9815,18 @@
       window.localStorage.setItem('ic_dash_onboarding_dismissed', '1');
       var onboarding = document.getElementById('ov-onboarding');
       if (onboarding) onboarding.style.display = 'none';
+      return;
+    }
+    var retryTopicBtn = e.target.closest('[data-ws-retry-topic]');
+    if (retryTopicBtn) {
+      var retryTopic = retryTopicBtn.getAttribute('data-ws-retry-topic');
+      if (App.ws && App.ws.readyState === WebSocket.OPEN) {
+        App._wsSetPageTopics(App._wsTopicsForPage(App.page || pageFromHash()), true);
+        if (retryTopic) App._wsSubscribe([retryTopic]);
+      } else {
+        App._connectWs();
+      }
+      toast('Retrying websocket topic: ' + retryTopic);
       return;
     }
     var dismissHintBtn = e.target.closest('[data-dismiss-hint]');
