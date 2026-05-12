@@ -337,6 +337,22 @@ func TestDashboard_InternalMutationsUseWebSocketControlNotREST(t *testing.T) {
 	if !strings.Contains(content, "'dead_letter.replay'") {
 		t.Fatal("dashboard missing dead-letter replay websocket control")
 	}
+	for _, needle := range []string{
+		"firstPartyControlUnavailable('MCP server test')",
+		"firstPartyControlUnavailable('MCP tool refresh')",
+	} {
+		if strings.Contains(content, needle) {
+			t.Fatalf("dashboard MCP control retained unavailable placeholder %q", needle)
+		}
+	}
+	for _, needle := range []string{
+		"'mcp.server.test'",
+		"'mcp.tools.refresh'",
+	} {
+		if !strings.Contains(content, needle) {
+			t.Fatalf("dashboard missing MCP websocket control %q", needle)
+		}
+	}
 	if strings.Contains(content, "fetchWithFallback('/api/wallet/balance'") ||
 		strings.Contains(content, "api('/api/wallet/balance'") ||
 		strings.Contains(content, "api('/api/wallet/address'") {

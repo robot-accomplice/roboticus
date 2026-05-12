@@ -1,9 +1,23 @@
 package mcpstate
 
 import (
+	"context"
+	"errors"
+	"fmt"
+
 	"roboticus/internal/core"
 	"roboticus/internal/mcp"
 )
+
+var (
+	ErrMCPUnavailable = errors.New("mcp runtime unavailable")
+	ErrServerNotFound = errors.New("mcp server not found")
+	ErrNotConnected   = errors.New("mcp server not connected")
+)
+
+type ToolSurface interface {
+	SyncMCPToolSurface(context.Context, *mcp.ConnectionManager)
+}
 
 // ReadServers returns configured MCP servers enriched with live connection
 // state. It is shared by REST and websocket surfaces.
@@ -62,6 +76,56 @@ func ReadRuntime(cfg *core.Config, mgr *mcp.ConnectionManager) map[string]any {
 	}
 }
 
+func TestServer(ctx context.Context, cfg *core.Config, name string) (map[string]any, error) {
+	server, ok := findServerConfig(cfg, name)
+	if !ok {
+		return nil, ErrServerNotFound
+	}
+	status, err := testServer(ctx, server)
+	if err != nil {
+		return map[string]any{
+			"ok":        false,
+			"name":      server.Name,
+			"transport": server.Transport,
+			"error":     err.Error(),
+		}, nil
+	}
+	return map[string]any{
+		"ok":             true,
+		"name":           server.Name,
+		"transport":      server.Transport,
+		"tool_count":     status.ToolCount,
+		"server_name":    status.ServerName,
+		"server_version": status.ServerVersion,
+	}, nil
+}
+
+func RefreshTools(ctx context.Context, mgr *mcp.ConnectionManager, surface ToolSurface, name string) (map[string]any, error) {
+	if mgr == nil {
+		return nil, ErrMCPUnavailable
+	}
+	if _, ok := mgr.Connection(name); !ok {
+		return nil, fmt.Errorf("%w: %s", ErrNotConnected, name)
+	}
+	tools, err := mgr.RefreshTools(ctx, name)
+	if err != nil {
+		return nil, fmt.Errorf("tool discovery failed: %w", err)
+	}
+	syncToolSurface(ctx, surface, mgr)
+	toolRows := make([]map[string]any, 0, len(tools))
+	for _, t := range tools {
+		toolRows = append(toolRows, map[string]any{
+			"name":        t.Name,
+			"description": t.Description,
+		})
+	}
+	return map[string]any{
+		"name":       name,
+		"tools":      toolRows,
+		"tool_count": len(toolRows),
+	}, nil
+}
+
 func statusMap(mgr *mcp.ConnectionManager) map[string]mcp.ServerStatus {
 	if mgr == nil {
 		return map[string]mcp.ServerStatus{}
@@ -72,4 +136,59 @@ func statusMap(mgr *mcp.ConnectionManager) map[string]mcp.ServerStatus {
 		out[status.Name] = status
 	}
 	return out
+}
+
+func findServerConfig(cfg *core.Config, name string) (mcp.McpServerConfig, bool) {
+	if cfg == nil {
+		return mcp.McpServerConfig{}, false
+	}
+	for _, server := range cfg.MCP.Servers {
+		if server.Name == name {
+			return mcp.ConfigFromCoreEntry(server), true
+		}
+	}
+	return mcp.McpServerConfig{}, false
+}
+
+func testServer(ctx context.Context, cfg mcp.McpServerConfig) (mcp.ServerStatus, error) {
+	switch cfg.Transport {
+	case "stdio":
+		conn, err := mcp.ConnectStdio(ctx, cfg.Name, cfg.Command, cfg.Args, cfg.Env)
+		if err != nil {
+			return mcp.ServerStatus{}, err
+		}
+		defer func() { _ = conn.Close() }()
+		return mcp.ServerStatus{
+			Name:          cfg.Name,
+			Connected:     true,
+			ToolCount:     len(conn.Tools),
+			ServerName:    conn.ServerName,
+			ServerVersion: conn.ServerVersion,
+		}, nil
+	case "sse":
+		if cfg.URL == "" {
+			return mcp.ServerStatus{}, fmt.Errorf("mcp: SSE transport requires a URL")
+		}
+		conn, err := mcp.ConnectSSEWithConfig(ctx, cfg)
+		if err != nil {
+			return mcp.ServerStatus{}, err
+		}
+		defer func() { _ = conn.Close() }()
+		return mcp.ServerStatus{
+			Name:          cfg.Name,
+			Connected:     true,
+			ToolCount:     len(conn.Tools),
+			ServerName:    conn.ServerName,
+			ServerVersion: conn.ServerVersion,
+		}, nil
+	default:
+		return mcp.ServerStatus{}, fmt.Errorf("mcp: unsupported transport %q", cfg.Transport)
+	}
+}
+
+func syncToolSurface(ctx context.Context, surface ToolSurface, mgr *mcp.ConnectionManager) {
+	if surface == nil || mgr == nil {
+		return
+	}
+	surface.SyncMCPToolSurface(ctx, mgr)
 }

@@ -489,6 +489,58 @@ func TestWebSocketControl_DeadLetterReplayUsesCentralService(t *testing.T) {
 	}
 }
 
+func TestWebSocketControl_MCPControlsUseCentralServices(t *testing.T) {
+	cfg := core.DefaultConfig()
+	cfg.MCP.Servers = []core.MCPServerEntry{{
+		Name:      "bad-server",
+		Transport: "unsupported",
+		Enabled:   true,
+	}}
+	testPayload, err := json.Marshal(ControlCommand{
+		Command: controlMCPServerTest,
+		Patch: map[string]any{
+			"request_id": "r-mcp-test",
+			"name":       "bad-server",
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal mcp test: %v", err)
+	}
+	testMsg := handleWebSocketControl(context.Background(), WSHandlerDeps{Config: &cfg}, testPayload)
+	if testMsg.Type != "mcp.server.test.response" {
+		t.Fatalf("test message type = %q data=%#v", testMsg.Type, testMsg.Data)
+	}
+	testData, ok := testMsg.Data.(map[string]any)
+	if !ok {
+		t.Fatalf("test data type = %T", testMsg.Data)
+	}
+	if testData["ok"] != false {
+		t.Fatalf("mcp test ok = %v, want false", testData["ok"])
+	}
+
+	refreshPayload, err := json.Marshal(ControlCommand{
+		Command: controlMCPToolsRefresh,
+		Patch: map[string]any{
+			"request_id": "r-mcp-refresh",
+			"name":       "bad-server",
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal mcp refresh: %v", err)
+	}
+	refreshMsg := handleWebSocketControl(context.Background(), WSHandlerDeps{}, refreshPayload)
+	if refreshMsg.Type != "mcp.tools.refresh.error" {
+		t.Fatalf("refresh message type = %q data=%#v", refreshMsg.Type, refreshMsg.Data)
+	}
+	refreshData, ok := refreshMsg.Data.(map[string]any)
+	if !ok {
+		t.Fatalf("refresh data type = %T", refreshMsg.Data)
+	}
+	if refreshData["code"] != "unavailable" {
+		t.Fatalf("refresh error code = %v, want unavailable", refreshData["code"])
+	}
+}
+
 func TestWebSocketControl_SubagentLifecycleUsesCentralService(t *testing.T) {
 	store := testutil.TempStore(t)
 	createPayload, err := json.Marshal(ControlCommand{

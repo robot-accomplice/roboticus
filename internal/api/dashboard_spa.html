@@ -6711,14 +6711,28 @@
     _mcpTestServer: function(name) {
       var btn = document.querySelector('[data-mcp-test="' + name + '"]');
       if (btn) { btn.disabled = true; btn.textContent = 'Testing...'; }
-      firstPartyControlUnavailable('MCP server test').finally(function() {
+      App._wsControlRequest('mcp.server.test', { name: name }, 30000).then(function(resp) {
+        if (resp && resp.ok === false) {
+          toast('MCP test failed: ' + (resp.error || 'not reachable'));
+          return;
+        }
+        toast('MCP server reachable' + (resp && resp.tool_count != null ? ' (' + resp.tool_count + ' tools)' : ''));
+      }).catch(function(err) {
+        toast(err.message || 'MCP server test failed');
+      }).finally(function() {
         if (btn) { btn.disabled = false; btn.textContent = 'Test'; }
       });
     },
     _mcpRefreshTools: function(name) {
       var btn = document.querySelector('[data-mcp-refresh="' + name + '"]');
       if (btn) { btn.disabled = true; btn.textContent = 'Refreshing...'; }
-      firstPartyControlUnavailable('MCP tool refresh').finally(function() {
+      App._wsControlRequest('mcp.tools.refresh', { name: name }, 30000).then(function(resp) {
+        toast('MCP tools refreshed' + (resp && resp.tool_count != null ? ': ' + resp.tool_count : ''));
+        App._mcpSnapshot = null;
+        App._wsSubscribe(['mcp']);
+      }).catch(function(err) {
+        toast(err.message || 'MCP tool refresh failed');
+      }).finally(function() {
         if (btn) { btn.disabled = false; btn.textContent = 'Refresh Tools'; }
       });
     },

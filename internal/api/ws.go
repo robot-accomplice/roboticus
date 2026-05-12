@@ -22,6 +22,8 @@ import (
 	"roboticus/internal/cronstate"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
+	"roboticus/internal/mcp"
+	"roboticus/internal/mcpstate"
 	"roboticus/internal/pipeline"
 	"roboticus/internal/plugin"
 	"roboticus/internal/pluginstate"
@@ -93,6 +95,8 @@ type WSHandlerDeps struct {
 	Plugins      *plugin.Registry
 	Tools        *tools.Registry
 	Embeddings   *llm.EmbeddingClient
+	MCP          *mcp.ConnectionManager
+	MCPSurface   mcpstate.ToolSurface
 	ReloadSkills func(context.Context) error
 	Snapshots    map[string]TopicSnapshotFunc // topic → snapshot generator
 }
@@ -326,6 +330,8 @@ const (
 	controlProviderKeyDelete = "provider.key.delete"
 	controlChannelTest       = "channel.test"
 	controlDeadLetterReplay  = "dead_letter.replay"
+	controlMCPServerTest     = "mcp.server.test"
+	controlMCPToolsRefresh   = "mcp.tools.refresh"
 	controlBreakerReset      = "routing.breaker.reset"
 	controlRosterModelPatch  = "roster.model.patch"
 	controlPluginInstall     = "plugin.catalog.install"
@@ -373,6 +379,10 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleChannelTestControl(deps, cmd)
 	case controlDeadLetterReplay:
 		return handleDeadLetterReplayControl(ctx, deps, cmd)
+	case controlMCPServerTest:
+		return handleMCPServerTestControl(ctx, deps, cmd)
+	case controlMCPToolsRefresh:
+		return handleMCPToolsRefreshControl(ctx, deps, cmd)
 	case controlBreakerReset:
 		return handleBreakerResetControl(deps, cmd)
 	case controlRosterModelPatch:
@@ -462,6 +472,44 @@ func handleDeadLetterReplayControl(ctx context.Context, deps WSHandlerDeps, cmd 
 	}
 	return ServerMessage{
 		Type:      "dead_letter.replay.response",
+		Data:      controlResponseData(requestID, result),
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handleMCPServerTestControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	result, err := mcpstate.TestServer(ctx, deps.Config, stringFromPatch(cmd.Patch, "name"))
+	if errors.Is(err, mcpstate.ErrServerNotFound) {
+		return controlErrorWithRequest("mcp.server.test.error", "not_found", "MCP server not found", nil, requestID)
+	}
+	if err != nil {
+		return controlErrorWithRequest("mcp.server.test.error", "test_failed", err.Error(), nil, requestID)
+	}
+	return ServerMessage{
+		Type:      "mcp.server.test.response",
+		Data:      controlResponseData(requestID, result),
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handleMCPToolsRefreshControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	result, err := mcpstate.RefreshTools(ctx, deps.MCP, deps.MCPSurface, stringFromPatch(cmd.Patch, "name"))
+	if errors.Is(err, mcpstate.ErrMCPUnavailable) {
+		return controlErrorWithRequest("mcp.tools.refresh.error", "unavailable", "MCP runtime unavailable", nil, requestID)
+	}
+	if errors.Is(err, mcpstate.ErrNotConnected) {
+		return controlErrorWithRequest("mcp.tools.refresh.error", "not_connected", err.Error(), nil, requestID)
+	}
+	if err != nil {
+		return controlErrorWithRequest("mcp.tools.refresh.error", "refresh_failed", err.Error(), nil, requestID)
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicMCP)
+	}
+	return ServerMessage{
+		Type:      "mcp.tools.refresh.response",
 		Data:      controlResponseData(requestID, result),
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}

@@ -473,6 +473,8 @@ func NewServer(ctx context.Context, cfg ServerConfig, state *AppState) *http.Ser
 			Plugins:      state.Plugins,
 			Tools:        state.Tools,
 			Embeddings:   state.Embeddings,
+			MCP:          state.MCP,
+			MCPSurface:   mcpToolSurface,
 			ReloadSkills: state.ReloadSkills,
 			Snapshots:    BuildTopicSnapshots(state),
 		}))
