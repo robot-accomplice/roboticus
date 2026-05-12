@@ -3,6 +3,8 @@ package channels
 import (
 	"fmt"
 	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
+	"roboticus/internal/mcp"
 
 	"github.com/spf13/cobra"
 )
@@ -34,19 +36,28 @@ var mcpListCmd = &cobra.Command{
 
 var mcpConnectCmd = &cobra.Command{
 	Use:   "connect [name]",
-	Short: "Connect to an MCP server by name (runtime-only, does not persist across restarts)",
+	Short: "Run a local diagnostic connection to an MCP server by name",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return cmdutil.NonRESTControlUnavailable("MCP connect")
+		return connectLocalMCP(cmd, args[0])
 	},
 }
 
 var mcpDisconnectCmd = &cobra.Command{
 	Use:   "disconnect [name]",
-	Short: "Disconnect from an MCP server (runtime-only, does not persist across restarts)",
+	Short: "Report local MCP disconnect semantics",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return cmdutil.NonRESTControlUnavailable("MCP disconnect")
+		if _, err := findMCPServer(args[0]); err != nil {
+			return err
+		}
+		cmdutil.PrintJSON(map[string]any{
+			"server":   args[0],
+			"status":   "no_persistent_cli_connection",
+			"evidence": "mcp_cli_local_process",
+			"note":     "CLI MCP connections are diagnostic and close when the command exits; daemon MCP lifecycle requires a future non-REST control seam.",
+		})
+		return nil
 	},
 }
 
@@ -75,9 +86,7 @@ var mcpTestCmd = &cobra.Command{
 	Short: "Test connectivity to an MCP server",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		name := args[0]
-		fmt.Printf("Testing MCP server %q...\n", name)
-		return cmdutil.NonRESTControlUnavailable("MCP test")
+		return connectLocalMCP(cmd, args[0])
 	},
 }
 
@@ -86,12 +95,53 @@ var mcpValidateSSECmd = &cobra.Command{
 	Short: "Run the named-target SSE validation harness for a configured MCP server",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		name := args[0]
-		fmt.Printf("Validating SSE MCP server %q...\n", name)
-		return cmdutil.NonRESTControlUnavailable("MCP SSE validation")
+		server, err := findMCPServer(args[0])
+		if err != nil {
+			return err
+		}
+		evidence := mcp.ValidateSSETarget(cmd.Context(), mcp.ConfigFromCoreEntry(server))
+		cmdutil.PrintJSON(evidence)
+		if evidence.FatalError != "" {
+			return fmt.Errorf("%s", evidence.FatalError)
+		}
+		return nil
 	},
 }
 
 func init() {
 	mcpCmd.AddCommand(mcpListCmd, mcpConnectCmd, mcpDisconnectCmd, mcpShowCmd, mcpTestCmd, mcpValidateSSECmd)
+}
+
+func connectLocalMCP(cmd *cobra.Command, name string) error {
+	server, err := findMCPServer(name)
+	if err != nil {
+		return err
+	}
+	manager := mcp.NewConnectionManager()
+	if err := manager.Connect(cmd.Context(), mcp.ConfigFromCoreEntry(server)); err != nil {
+		return err
+	}
+	defer manager.CloseAll()
+	statuses := manager.Statuses()
+	cmdutil.PrintJSON(map[string]any{
+		"server":   name,
+		"status":   "connected",
+		"evidence": "mcp_cli_local_diagnostic",
+		"details":  statuses,
+		"note":     "Connection is local to this CLI process and closes when the command exits.",
+	})
+	return nil
+}
+
+func findMCPServer(name string) (core.MCPServerEntry, error) {
+	cfg, err := cmdutil.LoadConfig()
+	if err != nil {
+		return core.MCPServerEntry{}, err
+	}
+	for _, server := range cfg.MCP.Servers {
+		if server.Name == name {
+			return server, nil
+		}
+	}
+	return core.MCPServerEntry{}, fmt.Errorf("MCP server %q not found", name)
 }

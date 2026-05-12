@@ -130,6 +130,9 @@ Static evidence:
   `plugins.deny`, which is consumed by the shared plugin registry constructor.
   It must not call `/api/plugins/**` and must not pretend a separate running
   daemon's in-memory registry has hot-reloaded.
+- `roboticus mcp connect/test/validate-sse` run local MCP diagnostic
+  connections through `internal/mcp`. They must not call `/api/**` and must not
+  claim to mutate a separate running daemon's connection manager.
 - `roboticus agents start/stop` map to sub-agent enable/disable through the
   shared agent repository, matching the existing central semantics rather than
   inventing process lifecycle behavior.
