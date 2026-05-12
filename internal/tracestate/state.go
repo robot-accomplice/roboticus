@@ -111,6 +111,75 @@ func ListObservabilityTraces(ctx context.Context, store *db.Store, limit int, of
 	}, nil
 }
 
+func ListDelegationOutcomes(ctx context.Context, store *db.Store, limit int) (map[string]any, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := db.NewRouteQueries(store).ListDelegationOutcomesDetailed(ctx, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	outcomes := make([]map[string]any, 0)
+	for rows.Next() {
+		var id, turnID, sessionID, taskDesc, pattern, assignedAgentsJSON, createdAt string
+		var subtaskCount, durationMs int64
+		var success int
+		var qualityScore *float64
+		if err := rows.Scan(&id, &turnID, &sessionID, &taskDesc, &subtaskCount,
+			&pattern, &assignedAgentsJSON, &durationMs, &success, &qualityScore, &createdAt); err != nil {
+			return nil, err
+		}
+		outcome := map[string]any{
+			"id":                   id,
+			"turn_id":              turnID,
+			"session_id":           sessionID,
+			"task_description":     taskDesc,
+			"subtask_count":        subtaskCount,
+			"pattern":              pattern,
+			"assigned_agents_json": assignedAgentsJSON,
+			"duration_ms":          durationMs,
+			"retry_count":          0,
+			"success":              success == 1,
+			"created_at":           createdAt,
+		}
+		if qualityScore != nil {
+			outcome["quality_score"] = *qualityScore
+		}
+		outcomes = append(outcomes, outcome)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return map[string]any{"outcomes": outcomes}, nil
+}
+
+func DelegationStats(ctx context.Context, store *db.Store) (map[string]any, error) {
+	rq := db.NewRouteQueries(store)
+	total, successful, avgDuration, err := rq.DelegationTotals(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	avgQuality, err := rq.DelegationAvgQuality(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	successRate := 0.0
+	if total > 0 {
+		successRate = float64(successful) / float64(total)
+	}
+	return map[string]any{
+		"total_delegations": total,
+		"successful":        successful,
+		"success_rate":      successRate,
+		"avg_duration_ms":   avgDuration,
+		"avg_quality":       avgQuality,
+	}, nil
+}
+
 func SearchTraces(ctx context.Context, store *db.Store, filter SearchFilter) (map[string]any, error) {
 	limit := filter.Limit
 	if limit <= 0 {

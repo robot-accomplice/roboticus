@@ -244,12 +244,20 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 		if rawErr != nil {
 			raw = map[string]any{"error": rawErr.Error(), "traces": []any{}}
 		}
+		delegationOutcomes, delegationOutcomesErr := tracestate.ListDelegationOutcomes(context.Background(), state.Store, 50)
+		if delegationOutcomesErr != nil {
+			delegationOutcomes = map[string]any{"error": delegationOutcomesErr.Error(), "outcomes": []any{}}
+		}
+		delegationStats, delegationStatsErr := tracestate.DelegationStats(context.Background(), state.Store)
+		if delegationStatsErr != nil {
+			delegationStats = map[string]any{"error": delegationStatsErr.Error()}
+		}
 		payload := map[string]any{
 			"raw":           raw,
 			"observability": observability,
 			"delegation": map[string]any{
-				"outcomes": invokeHandler(routes.DelegationOutcomes(state.Store)),
-				"stats":    invokeHandler(routes.DelegationStats(state.Store)),
+				"outcomes": delegationOutcomes,
+				"stats":    delegationStats,
 			},
 		}
 		if traces, ok := observability["traces"]; ok {

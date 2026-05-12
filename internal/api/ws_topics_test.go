@@ -267,6 +267,19 @@ func TestBuildTopicSnapshots_TracesUsesSharedProducer(t *testing.T) {
 		 VALUES ('pt1', 'turn1', 'sess1', 'web', 25, '[{"name":"inference"}]')`); err != nil {
 		t.Fatalf("seed trace: %v", err)
 	}
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO sessions (id, agent_id, scope_key) VALUES ('sess1', 'a1', 'test')`); err != nil {
+		t.Fatalf("seed session: %v", err)
+	}
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO turns (id, session_id) VALUES ('turn1', 'sess1')`); err != nil {
+		t.Fatalf("seed turn: %v", err)
+	}
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO delegation_outcomes (id, turn_id, session_id, task_description, subtask_count, pattern, assigned_agents_json, duration_ms, success, quality_score, created_at)
+		 VALUES ('do1', 'turn1', 'sess1', 'summarize', 1, 'direct', '["agent-a"]', 50, 1, 0.8, datetime('now'))`); err != nil {
+		t.Fatalf("seed delegation outcome: %v", err)
+	}
 
 	snapshots := BuildTopicSnapshots(&AppState{Store: store})
 	snapshot, ok := snapshots[TopicTraces]
@@ -288,6 +301,21 @@ func TestBuildTopicSnapshots_TracesUsesSharedProducer(t *testing.T) {
 	if len(traces) != 1 || traces[0]["turn_id"] != "turn1" {
 		t.Fatalf("observability traces = %#v, want turn1 row", traces)
 	}
+	delegation, ok := payload["delegation"].(map[string]any)
+	if !ok {
+		t.Fatalf("delegation type = %T", payload["delegation"])
+	}
+	outcomes, ok := delegation["outcomes"].(map[string]any)
+	if !ok {
+		t.Fatalf("delegation outcomes type = %T", delegation["outcomes"])
+	}
+	rows, ok := outcomes["outcomes"].([]map[string]any)
+	if !ok {
+		t.Fatalf("delegation outcome rows type = %T", outcomes["outcomes"])
+	}
+	if len(rows) != 1 || rows[0]["turn_id"] != "turn1" {
+		t.Fatalf("delegation outcomes = %#v, want turn1 row", rows)
+	}
 }
 
 func TestBuildTopicSnapshots_TracesDoesNotReplayTraceListHandlers(t *testing.T) {
@@ -299,6 +327,8 @@ func TestBuildTopicSnapshots_TracesDoesNotReplayTraceListHandlers(t *testing.T) 
 	for _, forbidden := range []string{
 		"invokeHandler(routes.ListObservabilityTraces",
 		"invokeHandler(routes.ListTraces",
+		"invokeHandler(routes.DelegationOutcomes",
+		"invokeHandler(routes.DelegationStats",
 	} {
 		if strings.Contains(source, forbidden) {
 			t.Fatalf("traces topic retained handler replay %q", forbidden)

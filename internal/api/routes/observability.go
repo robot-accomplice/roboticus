@@ -63,69 +63,23 @@ func TraceWaterfall(store *db.Store) http.HandlerFunc {
 func DelegationOutcomes(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		limit := parseIntParam(r, "limit", 50)
-		rows, err := db.NewRouteQueries(store).ListDelegationOutcomesDetailed(r.Context(), limit)
+		payload, err := tracestate.ListDelegationOutcomes(r.Context(), store, limit)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to query delegation outcomes")
 			return
 		}
-		defer func() { _ = rows.Close() }()
-
-		outcomes := make([]map[string]any, 0)
-		for rows.Next() {
-			var id, turnID, sessionID, taskDesc, pattern, assignedAgentsJSON, createdAt string
-			var subtaskCount, durationMs int64
-			var success int
-			var qualityScore *float64
-			if err := rows.Scan(&id, &turnID, &sessionID, &taskDesc, &subtaskCount,
-				&pattern, &assignedAgentsJSON, &durationMs, &success, &qualityScore, &createdAt); err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to read delegation outcome row")
-				return
-			}
-			o := map[string]any{
-				"id": id, "turn_id": turnID, "session_id": sessionID,
-				"task_description": taskDesc, "subtask_count": subtaskCount,
-				"pattern": pattern, "assigned_agents_json": assignedAgentsJSON,
-				"duration_ms": durationMs, "retry_count": 0,
-				"success": success == 1, "created_at": createdAt,
-			}
-			if qualityScore != nil {
-				o["quality_score"] = *qualityScore
-			}
-			outcomes = append(outcomes, o)
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"outcomes": outcomes})
+		writeJSON(w, http.StatusOK, payload)
 	}
 }
 
 // DelegationStats returns aggregate delegation statistics.
 func DelegationStats(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		ctx := r.Context()
-		rq := db.NewRouteQueries(store)
-
-		total, successful, avgDuration, err := rq.DelegationTotals(ctx)
+		payload, err := tracestate.DelegationStats(r.Context(), store)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-
-		avgQuality, err := rq.DelegationAvgQuality(ctx)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-
-		var successRate float64
-		if total > 0 {
-			successRate = float64(successful) / float64(total)
-		}
-
-		writeJSON(w, http.StatusOK, map[string]any{
-			"total_delegations": total,
-			"successful":        successful,
-			"success_rate":      successRate,
-			"avg_duration_ms":   avgDuration,
-			"avg_quality":       avgQuality,
-		})
+		writeJSON(w, http.StatusOK, payload)
 	}
 }
