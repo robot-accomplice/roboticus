@@ -19,6 +19,13 @@ depended on REST API calls. It is intentionally stricter than a migration plan:
 every migrated family needs a regression check, and every remaining REST
 callsite is release debt until moved or explicitly removed.
 
+This ledger is not the complete first-party UI release gate. The broader Web
+UI, CLI, and TUI functionality gate lives in
+[first-party-ui-functionality-audit.md](first-party-ui-functionality-audit.md).
+That audit owns visible surface functionality, production-state isolation, and
+the disposition of CLI/TUI seams. This document owns the dashboard transport
+boundary ledger.
+
 ## Validated Migrated Surfaces
 
 | Surface family | Former API dependency | Required validation |
@@ -34,6 +41,8 @@ callsite is release debt until moved or explicitly removed.
 | Model roster control | `/api/roster/{agent}/model` | `TestDashboard_InternalMutationsUseWebSocketControlNotREST` rejects the old mutation path and requires `roster.model.patch`. |
 | Plugin install control | `/api/plugins/catalog/install` | `TestDashboard_InternalMutationsUseWebSocketControlNotREST` rejects install REST mutation and requires `plugin.catalog.install`. |
 | Skills reload/control | `/api/skills/reload`, `/api/skills/catalog/install`, `/api/skills/catalog/activate` | `TestDashboard_InternalMutationsUseWebSocketControlNotREST` rejects the old mutation paths and requires `skills.reload`. |
+| Memory panels | `/api/stats/memory-analytics`, `/api/memory/working`, `/api/memory/semantic`, `/api/memory/episodic`, `/api/memory/search` | `TestDashboard_InternalMutationsUseWebSocketControlNotREST` rejects memory REST reads/search and requires `memory.snapshot`. |
+| Agent roster reads | `/api/roster`, `/api/subagents` | `TestDashboard_InternalMutationsUseWebSocketControlNotREST` rejects roster/subagent REST reads and requires `roster.snapshot` and `subagents.snapshot`. |
 
 ## Remaining Dashboard REST Debt
 
@@ -46,13 +55,12 @@ producers.
 
 | Surface family | Current API dependency | Required closure |
 | --- | --- | --- |
-| Memory panels | `/api/stats/memory-analytics`, `/api/memory/working`, `/api/memory/semantic`, `/api/memory/episodic`, `/api/memory/search` | Add memory snapshot/search producers and publish memory changed/search-result events where memory mutates. |
 | Skills detail/editor | `/api/skills/catalog`, `/api/skills/{id}`, `/api/skills/{id}/toggle` | Move catalog/detail/editor/delete/toggle to skill producers and WebSocket controls; emit skill changed events after mutation. |
 | Prompt performance | `/api/stats/costs`, `/api/stats/transactions`, `/api/stats/capacity`, `/api/models/selections` | Add prompt-performance snapshot producer and push model/cost/selection events after inference or routing updates. |
 | Metrics/observability | `/api/sessions`, `/api/observability/*`, `/api/traces/*`, `/api/models/*`, `/api/routing/breakers`, `/api/recommendations*` | Add observability/routing/recommendation producers; use trace/model/recommendation events for live updates and snapshots for detail hydration. |
 | MCP management | `/api/mcp/servers`, `/api/mcp/servers/{name}/test`, `/api/runtime/mcp/clients/{name}/discover` | Add MCP snapshot and WebSocket controls for test/discover; emit MCP server changed events. |
 | Wallet services | `/api/stats/transactions`, `/api/services/swaps`, `/api/services/tax-payouts` | Extend wallet/services snapshots and emit transaction/service lifecycle events. |
-| Agents/subagents | `/api/roster`, `/api/subagents*`, `/api/config` | Move roster/subagent reads and mutations to shared producers and WebSocket controls; emit roster/subagent changed events. |
+| Agents/subagents controls | `/api/subagents*`, `/api/config` | Move subagent mutations and config-backed modal data to shared producers and WebSocket controls; emit roster/subagent changed events. |
 | Settings/config/keystore/provider keys | `/api/config*`, `/api/keystore/*`, `/api/providers/*/key` | Move settings reads to config snapshots and all authority-bearing writes to confirmed WebSocket controls; emit config/security changed events after confirmed mutation. |
 | Channel test | `/api/channels/{name}/test` | Move to a channel WebSocket control backed by shared channel services; emit channel test/result events. |
 | Theme catalog install/uninstall | `/api/themes/catalog/install`, `/api/themes/catalog/uninstall` | Move to theme WebSocket controls backed by `themestate`; emit theme catalog changed events. |

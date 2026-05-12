@@ -75,6 +75,59 @@ func TestDashboard_PageCount(t *testing.T) {
 	}
 }
 
+func TestFirstPartyUIFunctionalityAuditCoversDashboardPages(t *testing.T) {
+	data, err := os.ReadFile("dashboard_spa.html")
+	if err != nil {
+		t.Skipf("dashboard_spa.html not found: %v", err)
+	}
+	content := string(data)
+	pagesStart := strings.Index(content, "var pages = [")
+	if pagesStart < 0 {
+		t.Fatal("pages array not found in dashboard_spa.html")
+	}
+	pagesEnd := strings.Index(content[pagesStart:], "]")
+	if pagesEnd < 0 {
+		t.Fatal("pages array not closed")
+	}
+	pages := extractQuotedStrings(content[pagesStart : pagesStart+pagesEnd+1])
+
+	auditRaw, err := os.ReadFile("../../docs/testing/first-party-ui-functionality-audit.md")
+	if err != nil {
+		t.Fatalf("read first-party UI functionality audit: %v", err)
+	}
+	audit := string(auditRaw)
+	for _, required := range []string{
+		"Production state is out of scope",
+		"isolated profile",
+		"isolated config path",
+		"isolated database",
+		"Web UI",
+		"CLI",
+		"TUI",
+		"`v1.1.0` Release Gate",
+	} {
+		if !strings.Contains(audit, required) {
+			t.Fatalf("first-party UI functionality audit missing required gate text %q", required)
+		}
+	}
+	for _, page := range pages {
+		label := map[string]string{
+			"efficiency":      "Prompt performance",
+			"recommendations": "Recommendations",
+			"metrics":         "Observability",
+		}[page]
+		if label == "" {
+			label = page
+			if len(label) > 0 {
+				label = strings.ToUpper(label[:1]) + label[1:]
+			}
+		}
+		if !strings.Contains(audit, "| Web UI | "+label) {
+			t.Fatalf("first-party UI functionality audit does not account for dashboard page %q", page)
+		}
+	}
+}
+
 func TestDashboard_FailOpenSecurityUsesCanonicalFilesystemPath(t *testing.T) {
 	data, err := os.ReadFile("dashboard_spa.html")
 	if err != nil {
@@ -191,10 +244,29 @@ func TestDashboard_InternalMutationsUseWebSocketControlNotREST(t *testing.T) {
 		strings.Contains(content, "fetchWithFallback('/api/stats/throttle'") {
 		t.Fatal("dashboard overview must use stats.snapshot instead of /api/stats polling")
 	}
+	for _, forbidden := range []string{
+		"api('/api/stats/memory-analytics'",
+		"api('/api/memory/working'",
+		"api('/api/memory/semantic",
+		"api('/api/memory/episodic'",
+		"api('/api/memory/search",
+		"api('/api/roster'",
+		"api('/api/subagents')",
+	} {
+		if strings.Contains(content, forbidden) {
+			t.Fatalf("dashboard internal read must not call REST path containing %q", forbidden)
+		}
+	}
 	required := []string{
 		"roster.model.patch",
 		"plugin.catalog.install",
 		"_wsControlRequest('plugin.catalog.install'",
+		"'memory.snapshot'",
+		"_memorySnapshot",
+		"'roster.snapshot'",
+		"_rosterSnapshot",
+		"'subagents.snapshot'",
+		"_subagentsSnapshot",
 		"'skills.snapshot'",
 		"_skillsSnapshot",
 		"skills.reload",
@@ -249,12 +321,6 @@ func TestDashboard_RemainingInternalAPICallsAreExplicitlyValidated(t *testing.T)
 		"u.pathname.indexOf('/api/') === 0",
 		"raw.indexOf('/api/') === 0 || raw.indexOf(BASE + '/api/') === 0",
 		"String(path || '').indexOf('/api/') === 0",
-		"api('/api/stats/memory-analytics'",
-		"api('/api/memory/working'",
-		"api('/api/memory/semantic/categories'",
-		"'/api/memory/semantic/' + encodeURIComponent(cat)",
-		"'/api/memory/semantic?limit=100'",
-		"api('/api/memory/episodic'",
 		"fetchWithFallback('/api/skills/catalog'",
 		"api('/api/skills/' + encodeURIComponent(skillId))",
 		"api('/api/skills/' + encodeURIComponent(skillEditId)",
@@ -288,8 +354,6 @@ func TestDashboard_RemainingInternalAPICallsAreExplicitlyValidated(t *testing.T)
 		"api('/api/services/swaps?limit=10'",
 		"api('/api/services/tax-payouts?limit=10'",
 		"var modelsPath = '/api/models/available?validation_level=' + encodeURIComponent(validationLevel)",
-		"api('/api/roster'",
-		"api('/api/subagents')",
 		"api('/api/subagents/' + encodeURIComponent(editingName)",
 		"api('/api/subagents',",
 		"api('/api/subagents/' + encodeURIComponent(n) + '/toggle'",
@@ -315,7 +379,6 @@ func TestDashboard_RemainingInternalAPICallsAreExplicitlyValidated(t *testing.T)
 		"api('/api/themes/catalog/uninstall'",
 		"api('/api/skills/' + encodeURIComponent(skillIdToggle) + '/toggle'",
 		"var basePath = taskKind === 'tax' ? '/api/services/tax-payouts/' : '/api/services/swaps/'",
-		"api('/api/memory/search?q='",
 		"api('/api/observability/traces/' + encodeURIComponent(tId) + '/waterfall'",
 		"api('/api/traces/' + encodeURIComponent(tId) + '/diagnostics'",
 		"api('/api/traces/' + encodeURIComponent(flowTurn) + '/flow'",

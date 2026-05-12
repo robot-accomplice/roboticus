@@ -99,6 +99,29 @@ func ReadSemantic(ctx context.Context, store *db.Store, category string, limit i
 	return map[string]any{"entries": nonNil(entries)}, nil
 }
 
+// Categories returns semantic memory category counts from the configured store projection.
+func Categories(ctx context.Context, store *db.Store) (map[string]any, error) {
+	rows, err := db.NewRouteQueries(store).SemanticCategories(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("query semantic memory categories: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var categories []map[string]any
+	for rows.Next() {
+		var category string
+		var count int64
+		if err := rows.Scan(&category, &count); err != nil {
+			return nil, fmt.Errorf("read semantic category row: %w", err)
+		}
+		categories = append(categories, map[string]any{"category": category, "count": count})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate semantic categories: %w", err)
+	}
+	return map[string]any{"categories": nonNil(categories)}, nil
+}
+
 // Search returns LIKE-backed memory search rows across persisted memory tiers.
 func Search(ctx context.Context, store *db.Store, query string, limit int) (map[string]any, error) {
 	query = strings.TrimSpace(query)

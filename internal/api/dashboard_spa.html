@@ -3557,6 +3557,9 @@
     _pluginsSnapshot: null,
     _channelsSnapshot: null,
     _walletSnapshot: null,
+    _memorySnapshot: null,
+    _rosterSnapshot: null,
+    _subagentsSnapshot: null,
     _memorySessionId: '',
     _routingProfileDraft: null,
     _routingProfileDefaults: null,
@@ -4160,33 +4163,48 @@
     _memoryFilter: '',
     _memoryPage: 0,
     renderMemory: function() {
+      if (!this._memorySnapshot) this._wsSubscribe(['memory']);
       var tab = this._memoryTab;
       var sessionId = this._memorySessionId || '';
       var cat = this._memoryCategory || '';
-      var analyticsPromise = api('/api/stats/memory-analytics').catch(function() { return null; });
+      var tabButtons = '<div class="tabs">'
+        + '<button class="' + (tab === 'working' ? 'active' : '') + '" data-tab="working">Working</button>'
+        + '<button class="' + (tab === 'episodic' ? 'active' : '') + '" data-tab="episodic">Episodic</button>'
+        + '<button class="' + (tab === 'semantic' ? 'active' : '') + '" data-tab="semantic">Semantic</button>'
+        + '<button class="' + (tab === 'search' ? 'active' : '') + '" data-tab="search">Search</button>'
+        + '</div>';
+      if (!this._memorySnapshot) {
+        return Promise.resolve(tabButtons + '<div class="card" style="color:var(--muted)">Loading memory data from the websocket memory topic...</div>');
+      }
+      var snapshot = this._memorySnapshot || {};
+      var analyticsPromise = Promise.resolve(snapshot.analytics || null);
       var promises;
       if (tab === 'search') {
         promises = Promise.resolve({ entries: [], _mode: 'search' });
       } else if (tab === 'working') {
-        promises = api('/api/memory/working' + (sessionId ? '/' + encodeURIComponent(sessionId) : ''))
-          .catch(function() { return { entries: [] }; })
-          .then(function(d) { d._mode = 'working'; return d; });
-      } else if (tab === 'semantic') {
-        var catPromise = api('/api/memory/semantic/categories').catch(function() { return { categories: [] }; });
-        var entriesUrl = cat ? '/api/memory/semantic/' + encodeURIComponent(cat) : '/api/memory/semantic?limit=100';
-        var dataPromise = api(entriesUrl).catch(function() { return { entries: [] }; });
-        promises = Promise.all([catPromise, dataPromise]).then(function(r) {
-          return { categories: r[0].categories || [], entries: r[1].entries || [], _mode: 'semantic' };
+        var workingEntries = ((snapshot.working || {}).entries || []).filter(function(e) {
+          return !sessionId || String(e.session_id || '') === String(sessionId);
         });
+        promises = Promise.resolve({ entries: workingEntries, _mode: 'working' });
+      } else if (tab === 'semantic') {
+        var semanticEntries = ((snapshot.semantic || {}).entries || []).filter(function(e) {
+          return !cat || String(e.category || '') === String(cat);
+        });
+        promises = Promise.resolve({ categories: snapshot.categories || [], entries: semanticEntries, _mode: 'semantic' });
       } else {
-        promises = api('/api/memory/episodic').catch(function() { return { entries: [] }; })
-          .then(function(d) { d._mode = 'episodic'; return d; });
+        promises = Promise.resolve({ entries: ((snapshot.episodic || {}).entries || []), _mode: 'episodic' });
       }
       var self = this;
       return Promise.all([promises, analyticsPromise]).then(function(pair) {
         var data = pair[0];
         var analytics = pair[1] || {};
         var allEntries = data.entries || data.results || [];
+        if (tab === 'search') {
+          allEntries = []
+            .concat(((snapshot.working || {}).entries || []).map(function(e) { e.tier = e.tier || 'working'; return e; }))
+            .concat(((snapshot.episodic || {}).entries || []).map(function(e) { e.tier = e.tier || 'episodic'; return e; }))
+            .concat(((snapshot.semantic || {}).entries || []).map(function(e) { e.tier = e.tier || 'semantic'; return e; }));
+        }
         var mode = data._mode || tab;
         var MEM_PAGE_SIZE = 25;
         var filterQ = (self._memoryFilter || '').toLowerCase();
@@ -4198,12 +4216,8 @@
         function memFilterBar() { return '<div style="margin-bottom:0.75rem"><input type="text" id="mem-filter-input" placeholder="Filter entries\u2026" value="' + esc(self._memoryFilter || '') + '" style="padding:0.4rem 0.75rem;background:var(--surface);border:1px solid var(--border);border-radius:4px;color:var(--text);width:100%;max-width:300px;font-family:var(--font);font-size:0.8125rem"></div>'; }
         function memPager() { if (memTotalPages <= 1) return ''; return '<div style="display:flex;gap:0.5rem;align-items:center;margin-top:0.75rem;justify-content:center"><button class="btn secondary" id="mem-prev" style="font-size:0.75rem;padding:0.2rem 0.6rem"' + (memPage === 0 ? ' disabled' : '') + '>\u2190 Prev</button><span style="font-size:0.75rem;color:var(--muted)">Page ' + (memPage + 1) + ' of ' + memTotalPages + ' (' + entries.length + ' entries)</span><button class="btn secondary" id="mem-next" style="font-size:0.75rem;padding:0.2rem 0.6rem"' + (memPage >= memTotalPages - 1 ? ' disabled' : '') + '>Next \u2192</button></div>'; }
 
-        var tabButtons = '<div class="tabs">'
-          + '<button class="' + (tab === 'working' ? 'active' : '') + '" data-tab="working">Working</button>'
-          + '<button class="' + (tab === 'episodic' ? 'active' : '') + '" data-tab="episodic">Episodic</button>'
-          + '<button class="' + (tab === 'semantic' ? 'active' : '') + '" data-tab="semantic">Semantic</button>'
-          + '<button class="' + (tab === 'search' ? 'active' : '') + '" data-tab="search">Search</button>'
-          + '</div>';
+        var snapshotErrors = ['analytics_error', 'working_error', 'episodic_error', 'semantic_error', 'categories_error'].filter(function(k) { return snapshot[k]; });
+        var snapshotErrorHtml = snapshotErrors.length ? '<div class="card" style="margin-bottom:0.75rem;color:var(--error)">Memory data is degraded: ' + esc(snapshotErrors.map(function(k) { return snapshot[k]; }).join(' | ')) + '</div>' : '';
 
         // ── Retrieval Health strip ────────────────────────────────────────────
         var healthStripHtml = '';
@@ -4318,7 +4332,7 @@
           var ts = e.created_at ? e.created_at.substring(0, 16).replace('T', ' ') : (e.updated_at ? e.updated_at.substring(0, 16).replace('T', ' ') : '');
           return '<div class="card" style="margin-bottom:0.5rem"><div>' + formatMemContent(content) + '</div><div style="margin-top:6px"><span class="badge muted">' + esc(type) + '</span> <span class="badge">imp: ' + esc(String(imp)) + '</span>' + (ts ? ' <span style="font-size:0.7rem;color:var(--muted)">' + esc(ts) + '</span>' : '') + '</div></div>';
         }).join('') || '<p style="color:var(--muted)">No entries found for this memory view yet.</p>';
-        return healthStripHtml + tabButtons + memFilterBar() + '<div id="memory-list">' + list + '</div>' + memPager();
+        return snapshotErrorHtml + healthStripHtml + tabButtons + memFilterBar() + '<div id="memory-list">' + list + '</div>' + memPager();
       });
     },
 
@@ -7022,7 +7036,11 @@
       });
     },
     _renderRosterTab: function() {
-      return api('/api/roster').then(function(data) {
+      if (!this._rosterSnapshot) this._wsSubscribe(['roster']);
+      if (!this._rosterSnapshot) {
+        return Promise.resolve('<div class="card" style="color:var(--muted)">Loading roster from the websocket roster topic...</div>');
+      }
+      return Promise.resolve(this._rosterSnapshot || { roster: [] }).then(function(data) {
         var roster = data.roster || [];
         if (roster.length === 0) return '<p style="color:var(--muted)">No taskable agents found.</p>';
 
@@ -7106,8 +7124,12 @@
     _renderListTab: function() {
       var self = this;
       if (!self._skillsSnapshot) self._wsSubscribe(['skills']);
+      if (!self._subagentsSnapshot) self._wsSubscribe(['subagents']);
+      if (!self._subagentsSnapshot) {
+        return Promise.resolve('<div class="card" style="color:var(--muted)">Loading subagents from the websocket subagents topic...</div>');
+      }
       return Promise.all([
-        api('/api/subagents'),
+        Promise.resolve(self._subagentsSnapshot || { agents: [] }),
         self._loadAvailableModels({ nonBlocking: true, skipFetch: true }),
         Promise.resolve({ ok: true, data: self._skillsSnapshot || { skills: [] } })
       ]).then(function(arr) {
@@ -9814,9 +9836,9 @@
     if (rosterCard) {
       var agentId = rosterCard.getAttribute('data-roster-id');
       Promise.all([
-        api('/api/roster'),
+        Promise.resolve(App._rosterSnapshot || { roster: [] }),
         App._loadAvailableModels({ nonBlocking: true, skipFetch: true }),
-        api('/api/config').catch(function() { return { models: {} }; }),
+        Promise.resolve(_cachedConfig || { models: {} }),
         Promise.resolve({ ok: true, data: App._skillsSnapshot || { skills: [] } })
       ]).then(function(arr) {
         var data = arr[0] || { roster: [] };
@@ -10443,11 +10465,17 @@
     if (e.target.closest('#memory-search-btn')) {
       var q = document.getElementById('memory-search-q'); var query = (q && q.value) || '';
       if (!query.trim()) { toast('Enter a search query'); return; }
-      api('/api/memory/search?q=' + encodeURIComponent(query)).then(function(r) {
-        var res = document.getElementById('memory-search-results'); if (!res) return;
-        var results = r.results || [];
-        setHtml(res, results.map(function(e) { return '<div class="card" style="margin-bottom:0.5rem"><div class="card-mono">' + esc(e.content || JSON.stringify(e)) + '</div><span class="badge muted">' + esc(e.type || '') + '</span></div>'; }).join('') || '<p style="color:var(--muted)">No results</p>');
-      }).catch(function(err) { var res = document.getElementById('memory-search-results'); if (res) setHtml(res, '<p style="color:var(--error)">' + esc(err.message || 'Search failed') + '</p>'); });
+      var mem = App._memorySnapshot || {};
+      var needle = query.trim().toLowerCase();
+      var results = []
+        .concat(((mem.working || {}).entries || []).map(function(e) { e.tier = e.tier || 'working'; return e; }))
+        .concat(((mem.episodic || {}).entries || []).map(function(e) { e.tier = e.tier || 'episodic'; return e; }))
+        .concat(((mem.semantic || {}).entries || []).map(function(e) { e.tier = e.tier || 'semantic'; return e; }))
+        .filter(function(e) {
+          return String(e.content || e.value || e.key || '').toLowerCase().indexOf(needle) >= 0;
+        }).slice(0, 20);
+      var res = document.getElementById('memory-search-results'); if (!res) return;
+      setHtml(res, results.map(function(e) { return '<div class="card" style="margin-bottom:0.5rem"><div class="card-mono">' + esc(e.content || e.value || JSON.stringify(e)) + '</div><span class="badge muted">' + esc(e.tier || e.type || '') + '</span></div>'; }).join('') || '<p style="color:var(--muted)">No results</p>');
       return;
     }
     var tabBtn = e.target.closest('.tabs button[data-tab]');
@@ -12698,6 +12726,18 @@
       App._walletSnapshot = data || { balance: {}, address: {} };
       if (App.page === 'wallet') App.navigate('wallet');
     },
+    'memory.snapshot': function(data) {
+      App._memorySnapshot = data || { analytics: {}, working: { entries: [] }, episodic: { entries: [] }, semantic: { entries: [] }, categories: [] };
+      if (App.page === 'memory') App.navigate('memory');
+    },
+    'roster.snapshot': function(data) {
+      App._rosterSnapshot = data || { roster: [] };
+      if (App.page === 'agents' && (App._agentsTab || 'roster') === 'roster') App.navigate('agents');
+    },
+    'subagents.snapshot': function(data) {
+      App._subagentsSnapshot = data || { agents: [] };
+      if (App.page === 'agents' && App._agentsTab === 'list') App.navigate('agents');
+    },
     'stats.snapshot': function(data) {
       App._applyStatsSnapshot(data);
     },
@@ -12745,6 +12785,10 @@
     'wallet.changed': function() {
       App._walletSnapshot = null;
       if (App.page === 'wallet' || App.page === 'overview') App._wsSubscribe(['wallet']);
+    },
+    'memory.changed': function() {
+      App._memorySnapshot = null;
+      if (App.page === 'memory') App._wsSubscribe(['memory']);
     },
     'agency.config.updated': function(data) {
       App._agencyDraft = null;

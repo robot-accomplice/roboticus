@@ -10,6 +10,7 @@ import (
 	"roboticus/internal/breakerstate"
 	"roboticus/internal/channelstate"
 	"roboticus/internal/cronstate"
+	"roboticus/internal/memorystate"
 	"roboticus/internal/pluginstate"
 	"roboticus/internal/skillstate"
 	"roboticus/internal/statsstate"
@@ -85,6 +86,42 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 			return map[string]any{"error": err.Error(), "skills": []any{}}
 		}
 		return map[string]any{"skills": skills}
+	}
+
+	snapshots[TopicMemory] = func() any {
+		ctx := context.Background()
+		payload := map[string]any{}
+		analytics, err := memorystate.Analytics(ctx, state.Store, 24)
+		if err != nil {
+			payload["analytics_error"] = err.Error()
+			analytics = map[string]any{}
+		}
+		working, err := memorystate.ReadWorking(ctx, state.Store, "", 100)
+		if err != nil {
+			payload["working_error"] = err.Error()
+			working = map[string]any{"entries": []any{}}
+		}
+		episodic, err := memorystate.ReadEpisodic(ctx, state.Store, 100)
+		if err != nil {
+			payload["episodic_error"] = err.Error()
+			episodic = map[string]any{"entries": []any{}}
+		}
+		semantic, err := memorystate.ReadSemantic(ctx, state.Store, "", 200)
+		if err != nil {
+			payload["semantic_error"] = err.Error()
+			semantic = map[string]any{"entries": []any{}}
+		}
+		categories, err := memorystate.Categories(ctx, state.Store)
+		if err != nil {
+			payload["categories_error"] = err.Error()
+			categories = map[string]any{"categories": []any{}}
+		}
+		payload["analytics"] = analytics
+		payload["working"] = working
+		payload["episodic"] = episodic
+		payload["semantic"] = semantic
+		payload["categories"] = categories["categories"]
+		return payload
 	}
 
 	snapshots[TopicPlugins] = func() any {
