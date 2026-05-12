@@ -49,7 +49,7 @@ var agentsStartCmd = &cobra.Command{
 	Short: "Start an agent",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return cmdutil.NonRESTControlUnavailable("agent start")
+		return setLocalAgentEnabled(commandContext(cmd), args[0], true)
 	},
 }
 
@@ -58,7 +58,7 @@ var agentsStopCmd = &cobra.Command{
 	Short: "Stop an agent",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return cmdutil.NonRESTControlUnavailable("agent stop")
+		return setLocalAgentEnabled(commandContext(cmd), args[0], false)
 	},
 }
 
@@ -77,6 +77,15 @@ func readLocalAgentRegistry(ctx context.Context) (map[string]any, error) {
 		return nil, err
 	}
 	return map[string]any{"agents": agents}, nil
+}
+
+func setLocalAgentEnabled(ctx context.Context, idOrName string, enabled bool) error {
+	store, _, closeStore, err := openAgentStore()
+	if err != nil {
+		return err
+	}
+	defer closeStore()
+	return db.NewAgentsRepository(store).SetEnabledByNameOrID(ctx, idOrName, enabled)
 }
 
 func openAgentStore() (*db.Store, *core.Config, func(), error) {
