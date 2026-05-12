@@ -50,6 +50,23 @@ func TestBuildTopicSnapshots_SkillsUsesSharedProducer(t *testing.T) {
 	if len(skills) != 1 || skills[0].Name != "web-research" {
 		t.Fatalf("skills = %#v, want web-research", skills)
 	}
+	catalog, ok := payload["catalog"].(map[string]any)
+	if !ok {
+		t.Fatalf("catalog type = %T", payload["catalog"])
+	}
+	if catalog["skills"] == nil || catalog["plugins"] == nil || catalog["apps"] == nil || catalog["themes"] == nil {
+		t.Fatalf("catalog missing expected sections: %#v", catalog)
+	}
+}
+
+func TestBuildTopicSnapshots_SkillsDoesNotReplayCatalogHandler(t *testing.T) {
+	raw, err := os.ReadFile("ws_topics.go")
+	if err != nil {
+		t.Fatalf("read ws_topics.go: %v", err)
+	}
+	if strings.Contains(string(raw), "invokeHandler(routes.GetSkillsCatalog") {
+		t.Fatal("skills topic retained catalog handler replay")
+	}
 }
 
 func TestBuildTopicSnapshots_PluginsUsesSharedProducer(t *testing.T) {

@@ -8,6 +8,7 @@ import (
 
 	"roboticus/internal/api/routes"
 	"roboticus/internal/breakerstate"
+	"roboticus/internal/catalogstate"
 	"roboticus/internal/channelstate"
 	"roboticus/internal/configstate"
 	"roboticus/internal/core"
@@ -89,7 +90,7 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 		}
 		return map[string]any{
 			"skills":  skills,
-			"catalog": invokeHandler(routes.GetSkillsCatalog(state.Store, state.Plugins, state.Config)),
+			"catalog": catalogstate.ReadSkillsCatalog(context.Background(), state.Store, state.Plugins, state.Config),
 		}
 	}
 
