@@ -233,18 +233,18 @@ func GetSkill(store *db.Store) http.HandlerFunc {
 		skillID := chi.URLParam(r, "id")
 		row := db.NewRouteQueries(store).GetSkillByID(r.Context(), skillID)
 
-		var id, name, kind, riskLevel, createdAt, version string
+		var id, name, kind, riskLevel, createdAt, version, sourcePath string
 		var description, lastUsed sql.NullString
 		var usageCount int64
 		var enabled bool
-		if err := row.Scan(&id, &name, &kind, &description, &enabled, &version, &riskLevel, &createdAt, &usageCount, &lastUsed); err != nil {
+		if err := row.Scan(&id, &name, &kind, &description, &enabled, &version, &riskLevel, &createdAt, &usageCount, &lastUsed, &sourcePath); err != nil {
 			writeError(w, http.StatusNotFound, "skill not found")
 			return
 		}
 		s := map[string]any{
 			"id": id, "name": name, "kind": kind, "enabled": enabled,
 			"version": version, "risk_level": riskLevel, "created_at": createdAt,
-			"usage_count": usageCount,
+			"usage_count": usageCount, "source_path": sourcePath,
 		}
 		if description.Valid {
 			s["description"] = description.String

@@ -460,6 +460,76 @@ func TestWebSocketControl_SkillMutationsUseCentralService(t *testing.T) {
 	}
 }
 
+func TestWebSocketControl_SkillSourceControlsUseConfinedSkillState(t *testing.T) {
+	tmp := t.TempDir()
+	cfg := core.DefaultConfig()
+	cfg.Skills.Directory = filepath.Join(tmp, "skills")
+	if err := os.MkdirAll(cfg.Skills.Directory, 0o755); err != nil {
+		t.Fatalf("mkdir skills dir: %v", err)
+	}
+	sourcePath := filepath.Join(cfg.Skills.Directory, "web-research.md")
+	initial := "---\nname: web-research\n---\n\nUse web search.\n"
+	if err := os.WriteFile(sourcePath, []byte(initial), 0o600); err != nil {
+		t.Fatalf("write skill source: %v", err)
+	}
+	store := testutil.TempStore(t)
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO skills (id, name, kind, description, source_path, content_hash, enabled, version, risk_level)
+		 VALUES ('skill-source-1', 'web-research', 'instruction', 'old', ?, 'oldhash', 1, '1.0.0', 'Caution')`, sourcePath); err != nil {
+		t.Fatalf("seed skill: %v", err)
+	}
+
+	readPayload, err := json.Marshal(ControlCommand{
+		Command: controlSkillSourceRead,
+		Patch: map[string]any{
+			"request_id": "r-skill-source-read",
+			"id":         "skill-source-1",
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal source read: %v", err)
+	}
+	readMsg := handleWebSocketControl(context.Background(), WSHandlerDeps{Config: &cfg, Store: store}, readPayload)
+	if readMsg.Type != "skill.source.read.response" {
+		t.Fatalf("read type = %q data=%#v", readMsg.Type, readMsg.Data)
+	}
+	readData := readMsg.Data.(map[string]any)
+	if readData["content"] != initial {
+		t.Fatalf("read content = %#v", readData["content"])
+	}
+
+	updated := "---\nname: web-research\n---\n\nUse web search carefully.\n"
+	updatePayload, err := json.Marshal(ControlCommand{
+		Command: controlSkillSourceUpdate,
+		Patch: map[string]any{
+			"request_id": "r-skill-source-update",
+			"id":         "skill-source-1",
+			"content":    updated,
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal source update: %v", err)
+	}
+	updateMsg := handleWebSocketControl(context.Background(), WSHandlerDeps{Config: &cfg, Store: store}, updatePayload)
+	if updateMsg.Type != "skill.source.update.response" {
+		t.Fatalf("update type = %q data=%#v", updateMsg.Type, updateMsg.Data)
+	}
+	data, err := os.ReadFile(sourcePath)
+	if err != nil {
+		t.Fatalf("read updated source: %v", err)
+	}
+	if string(data) != updated {
+		t.Fatalf("updated source = %q", string(data))
+	}
+	var hash string
+	if err := store.QueryRowContext(context.Background(), `SELECT content_hash FROM skills WHERE id = 'skill-source-1'`).Scan(&hash); err != nil {
+		t.Fatalf("query content hash: %v", err)
+	}
+	if hash == "" || hash == "oldhash" {
+		t.Fatalf("content hash was not refreshed: %q", hash)
+	}
+}
+
 func TestWebSocketControl_DeadLetterReplayUsesCentralService(t *testing.T) {
 	store := testutil.TempStore(t)
 	if _, err := store.ExecContext(context.Background(), `INSERT INTO delivery_queue (id, channel, recipient_id, content, status, attempts, max_attempts, last_error) VALUES ('dl-web-1', 'telegram', 'chat-1', 'msg', 'dead_letter', 3, 3, 'boom')`); err != nil {

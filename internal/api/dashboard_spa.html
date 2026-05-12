@@ -4741,7 +4741,15 @@
       var skill = ((self._skillsSnapshot && self._skillsSnapshot.skills) || []).find(function(entry) {
         return String(entry.id || entry.name || '') === String(skillId) || String(entry.name || '') === String(skillName || '');
       }) || { id: skillId, name: skillName };
-      Promise.resolve(skill).then(function(skill) {
+      var detailPromise = Promise.resolve(skill);
+      if (skill.id && skill.source_path && !skill.source_content) {
+        detailPromise = self._wsControlRequest('skill.source.read', { id: skill.id }, 30000).then(function(result) {
+          skill.source_content = result.content || '';
+          skill.source_path = result.source_path || skill.source_path;
+          return skill;
+        });
+      }
+      detailPromise.then(function(skill) {
         var modal = document.createElement('div');
         modal.id = 'skill-detail-modal';
         modal.style.position = 'fixed';
@@ -4820,7 +4828,17 @@
           var saveBtn = ev.target.closest('[data-skill-edit-save]');
           if (saveBtn) {
             saveBtn.disabled = true;
-            firstPartyControlUnavailable('Skill source edit').finally(function() { saveBtn.disabled = false; });
+            var sourceBody = (document.getElementById('skill-detail-editor') || {}).value || '';
+            self._wsControlRequest('skill.source.update', { id: skill.id || saveBtn.getAttribute('data-skill-edit-save') || '', content: sourceBody }, 120000).then(function(result) {
+              skill.source_content = result.content || sourceBody;
+              toast('Updated skill source "' + (skill.name || skillName || skill.id || '') + '"');
+              self._closeSkillDetailModal();
+              self.refreshSkills();
+            }).catch(function(err) {
+              toast(err.message || 'Skill source update failed');
+            }).finally(function() {
+              saveBtn.disabled = false;
+            });
             return;
           }
           if (ev.target === modal || ev.target.closest('[data-skill-detail-close]')) {
@@ -4890,11 +4908,19 @@
         if (saveBtn) {
           var mode = saveBtn.getAttribute('data-skill-editor-mode') || 'create';
           saveBtn.disabled = true;
+          var body = (textarea && textarea.value) || '';
           if (mode !== 'create') {
-            firstPartyControlUnavailable('Skill source edit').finally(function() { saveBtn.disabled = false; });
+            self._wsControlRequest('skill.source.update', { id: skillId || '', content: body }, 120000).then(function() {
+              toast('Updated skill source');
+              self._closeSkillEditorModal();
+              self.refreshSkills();
+            }).catch(function(err) {
+              toast(err.message || 'Skill source update failed');
+            }).finally(function() {
+              saveBtn.disabled = false;
+            });
             return;
           }
-          var body = (textarea && textarea.value) || '';
           var nameMatch = body.match(/(?:^|\n)\s*name\s*:\s*['"]?([^'"\n#]+)['"]?/);
           var skillName = nameMatch && nameMatch[1] ? nameMatch[1].trim() : '';
           if (!skillName) {
@@ -10330,8 +10356,9 @@
     var skillEditOpen = e.target.closest('[data-skill-edit-open]');
     if (skillEditOpen) {
       var skillEditOpenId = skillEditOpen.getAttribute('data-skill-edit-open') || '';
+      var skillEditOpenName = skillEditOpen.getAttribute('data-skill-name') || '';
       if (!skillEditOpenId) { toast('Missing skill id'); return; }
-      firstPartyControlUnavailable('Skill source edit');
+      App._openSkillDetailModal(skillEditOpenId, skillEditOpenName);
       return;
     }
     if (e.target.closest('#btn-catalog-refresh')) {

@@ -190,12 +190,12 @@ func skillCounts(ctx context.Context, rq *db.RouteQueries) (enabled int, total i
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var id, name, kind, riskLevel, createdAt, version string
+		var id, name, kind, riskLevel, createdAt, version, sourcePath string
 		var description *string
 		var usageCount int64
 		var lastUsed sql.NullString
 		var isEnabled bool
-		if err := rows.Scan(&id, &name, &kind, &description, &isEnabled, &version, &riskLevel, &createdAt, &usageCount, &lastUsed); err != nil {
+		if err := rows.Scan(&id, &name, &kind, &description, &isEnabled, &version, &riskLevel, &createdAt, &usageCount, &lastUsed, &sourcePath); err != nil {
 			return 0, 0, err
 		}
 		total++

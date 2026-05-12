@@ -286,6 +286,7 @@ func TestDashboard_InternalMutationsUseWebSocketControlNotREST(t *testing.T) {
 		"firstPartyControlUnavailable('Skill creation'",
 		"firstPartyControlUnavailable('Skill deletion'",
 		"firstPartyControlUnavailable('Skill toggle'",
+		"firstPartyControlUnavailable('Skill source edit'",
 		"Skill activation is moving to the WebSocket control channel",
 		"Skill catalog install is not exposed",
 	}
@@ -297,6 +298,8 @@ func TestDashboard_InternalMutationsUseWebSocketControlNotREST(t *testing.T) {
 	for _, needle := range []string{
 		"'skill.catalog.install'",
 		"'skill.catalog.activate'",
+		"'skill.source.read'",
+		"'skill.source.update'",
 		"'skill.toggle'",
 		"'skill.delete'",
 	} {

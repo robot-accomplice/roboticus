@@ -344,6 +344,8 @@ const (
 	controlSkillInstall      = "skill.catalog.install"
 	controlSkillActivate     = "skill.catalog.activate"
 	controlSkillUpdate       = "skill.update"
+	controlSkillSourceRead   = "skill.source.read"
+	controlSkillSourceUpdate = "skill.source.update"
 	controlSkillToggle       = "skill.toggle"
 	controlSkillDelete       = "skill.delete"
 	controlThemeInstall      = "theme.catalog.install"
@@ -408,6 +410,10 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleSkillActivateControl(ctx, deps, cmd)
 	case controlSkillUpdate:
 		return handleSkillUpdateControl(ctx, deps, cmd)
+	case controlSkillSourceRead:
+		return handleSkillSourceReadControl(ctx, deps, cmd)
+	case controlSkillSourceUpdate:
+		return handleSkillSourceUpdateControl(ctx, deps, cmd)
 	case controlSkillToggle:
 		return handleSkillToggleControl(ctx, deps, cmd)
 	case controlSkillDelete:
@@ -605,6 +611,36 @@ func handleSkillUpdateControl(ctx context.Context, deps WSHandlerDeps, cmd Contr
 	}
 }
 
+func handleSkillSourceReadControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	result, err := skillstate.ReadSource(ctx, deps.Store, deps.Config, stringFromPatch(cmd.Patch, "id"))
+	if err != nil {
+		return skillMutationError("skill.source.read.error", err, requestID)
+	}
+	return ServerMessage{
+		Type:      "skill.source.read.response",
+		Data:      skillResponseData(requestID, result),
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handleSkillSourceUpdateControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	result, err := skillstate.UpdateSource(ctx, deps.Store, deps.Config, skillstate.SourceUpdateRequest{
+		ID:      stringFromPatch(cmd.Patch, "id"),
+		Content: stringFromPatch(cmd.Patch, "content"),
+	})
+	if err != nil {
+		return skillMutationError("skill.source.update.error", err, requestID)
+	}
+	notifySkillsChanged(deps)
+	return ServerMessage{
+		Type:      "skill.source.update.response",
+		Data:      skillResponseData(requestID, result),
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
 func handleSkillToggleControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
 	requestID, _ := cmd.Patch["request_id"].(string)
 	result, err := skillstate.Toggle(ctx, deps.Store, stringFromPatch(cmd.Patch, "id"))
@@ -688,7 +724,7 @@ func notifySkillsChanged(deps WSHandlerDeps) {
 
 func skillMutationError(messageType string, err error, requestID string) ServerMessage {
 	code := "mutation_failed"
-	if errors.Is(err, db.ErrNoRowsAffected) {
+	if errors.Is(err, db.ErrNoRowsAffected) || errors.Is(err, sql.ErrNoRows) {
 		code = "not_found"
 	}
 	return controlErrorWithRequest(messageType, code, err.Error(), nil, requestID)

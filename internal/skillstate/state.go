@@ -2,9 +2,12 @@ package skillstate
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +15,12 @@ import (
 	agentskills "roboticus/internal/agent/skills"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
+)
+
+const (
+	skillSourceExtMarkdown = ".md"
+	skillSourceExtYAML     = ".yaml"
+	skillSourceExtYML      = ".yml"
 )
 
 type Skill struct {
@@ -27,6 +36,7 @@ type Skill struct {
 	LastUsedAt  string `json:"last_used_at,omitempty"`
 	Installed   bool   `json:"installed,omitempty"`
 	Source      string `json:"source,omitempty"`
+	SourcePath  string `json:"source_path,omitempty"`
 }
 
 type ReloadResult struct {
@@ -44,6 +54,19 @@ type InstallResult struct {
 	Status string `json:"status"`
 	Name   string `json:"name"`
 	Path   string `json:"path"`
+}
+
+type SourceResult struct {
+	Status     string `json:"status"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	SourcePath string `json:"source_path"`
+	Content    string `json:"content"`
+}
+
+type SourceUpdateRequest struct {
+	ID      string `json:"id"`
+	Content string `json:"content"`
 }
 
 type UpdateRequest struct {
@@ -222,6 +245,56 @@ func Update(ctx context.Context, store *db.Store, id string, req UpdateRequest) 
 	return MutationResult{Status: "updated", ID: id}, nil
 }
 
+func ReadSource(ctx context.Context, store *db.Store, cfg *core.Config, id string) (SourceResult, error) {
+	row, err := skillRowByID(ctx, store, id)
+	if err != nil {
+		return SourceResult{}, err
+	}
+	path, err := confinedSkillSourcePath(cfg, row.SourcePath)
+	if err != nil {
+		return SourceResult{}, err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return SourceResult{}, err
+	}
+	return SourceResult{
+		Status:     "loaded",
+		ID:         row.ID,
+		Name:       row.Name,
+		SourcePath: path,
+		Content:    string(data),
+	}, nil
+}
+
+func UpdateSource(ctx context.Context, store *db.Store, cfg *core.Config, req SourceUpdateRequest) (SourceResult, error) {
+	if strings.TrimSpace(req.Content) == "" {
+		return SourceResult{}, errors.New("skill source content is required")
+	}
+	row, err := skillRowByID(ctx, store, req.ID)
+	if err != nil {
+		return SourceResult{}, err
+	}
+	path, err := confinedSkillSourcePath(cfg, row.SourcePath)
+	if err != nil {
+		return SourceResult{}, err
+	}
+	if err := os.WriteFile(path, []byte(req.Content), 0o600); err != nil {
+		return SourceResult{}, err
+	}
+	sum := sha256.Sum256([]byte(req.Content))
+	if err := db.NewSkillsRepository(store).UpdateContentHashByID(ctx, row.ID, hex.EncodeToString(sum[:])); err != nil {
+		return SourceResult{}, err
+	}
+	return SourceResult{
+		Status:     "updated",
+		ID:         row.ID,
+		Name:       row.Name,
+		SourcePath: path,
+		Content:    req.Content,
+	}, nil
+}
+
 func Delete(ctx context.Context, store *db.Store, id string) (MutationResult, error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
@@ -268,6 +341,7 @@ func getByID(ctx context.Context, store *db.Store, id string) (Skill, error) {
 		&skill.CreatedAt,
 		&skill.UsageCount,
 		&lastUsed,
+		&skill.SourcePath,
 	); err != nil {
 		return Skill{}, err
 	}
@@ -278,6 +352,64 @@ func getByID(ctx context.Context, store *db.Store, id string) (Skill, error) {
 		skill.LastUsedAt = lastUsed.String
 	}
 	return skill, nil
+}
+
+func skillRowByID(ctx context.Context, store *db.Store, id string) (db.SkillRow, error) {
+	id = strings.TrimSpace(id)
+	if store == nil {
+		return db.SkillRow{}, errors.New("skills database is not configured")
+	}
+	if id == "" {
+		return db.SkillRow{}, errors.New("skill id is required")
+	}
+	rows, err := db.NewSkillsRepository(store).List(ctx, "")
+	if err != nil {
+		return db.SkillRow{}, err
+	}
+	for _, row := range rows {
+		if row.ID == id || row.Name == id {
+			return row, nil
+		}
+	}
+	return db.SkillRow{}, sql.ErrNoRows
+}
+
+func confinedSkillSourcePath(cfg *core.Config, sourcePath string) (string, error) {
+	sourcePath = strings.TrimSpace(sourcePath)
+	if sourcePath == "" {
+		return "", errors.New("skill source path is not recorded")
+	}
+	if ext := strings.ToLower(filepath.Ext(sourcePath)); ext != skillSourceExtMarkdown && ext != skillSourceExtYAML && ext != skillSourceExtYML {
+		return "", fmt.Errorf("unsupported skill source extension: %s", ext)
+	}
+	cleanSource, err := filepath.Abs(filepath.Clean(sourcePath))
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Lstat(cleanSource)
+	if err != nil {
+		return "", err
+	}
+	if info.IsDir() {
+		return "", errors.New("skill source path is a directory")
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return "", errors.New("skill source path must not be a symlink")
+	}
+	for _, root := range skillDirs(cfg) {
+		cleanRoot, err := filepath.Abs(filepath.Clean(root))
+		if err != nil {
+			continue
+		}
+		rel, err := filepath.Rel(cleanRoot, cleanSource)
+		if err != nil {
+			continue
+		}
+		if rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)) {
+			return cleanSource, nil
+		}
+	}
+	return "", errors.New("skill source path is outside the configured skills directory")
 }
 
 func skillDirs(cfg *core.Config) []string {
@@ -356,6 +488,7 @@ func scanSkill(rows *sql.Rows) (Skill, error) {
 		&skill.CreatedAt,
 		&skill.UsageCount,
 		&lastUsed,
+		&skill.SourcePath,
 	); err != nil {
 		return Skill{}, err
 	}

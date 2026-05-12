@@ -233,6 +233,20 @@ func (r *SkillsRepository) UpdateField(ctx context.Context, id, field, value str
 	return err
 }
 
+// UpdateContentHashByID records the current file content hash for a skill.
+func (r *SkillsRepository) UpdateContentHashByID(ctx context.Context, id, hash string) error {
+	res, err := r.q.ExecContext(ctx,
+		`UPDATE skills SET content_hash = ?, last_loaded_at = datetime('now') WHERE id = ?`, hash, id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNoRowsAffected
+	}
+	return nil
+}
+
 func stringOr(value, fallback string) string {
 	if value == "" {
 		return fallback
