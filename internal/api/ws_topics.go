@@ -216,6 +216,10 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 		if efficiencyErr != nil {
 			efficiency = map[string]any{"error": efficiencyErr.Error(), "cache_hit_rate": 0.0}
 		}
+		modelSelections, modelSelectionsErr := statsstate.ReadModelSelections(context.Background(), state.Store, 50)
+		if modelSelectionsErr != nil {
+			modelSelections = map[string]any{"error": modelSelectionsErr.Error(), "events": []any{}}
+		}
 		return map[string]any{
 			"costs":              costs,
 			"cache":              cache,
@@ -224,7 +228,7 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 			"transactions":       transactions,
 			"capacity":           statsstate.ReadCapacity(state.LLM),
 			"efficiency":         efficiency,
-			"model_selections":   invokeHandler(routes.GetModelSelections(state.Store)),
+			"model_selections":   modelSelections,
 			"exercise_runs":      invokeHandler(routes.ListExerciseRuns(state.Store)),
 			"exercise_scorecard": invokeHandler(routes.GetExerciseScorecard(state.Store)),
 		}

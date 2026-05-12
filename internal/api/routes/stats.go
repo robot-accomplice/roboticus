@@ -1,7 +1,6 @@
 package routes
 
 import (
-	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
@@ -75,37 +74,12 @@ func GetEfficiency(store *db.Store) http.HandlerFunc {
 func GetModelSelections(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		limit := parseIntParam(r, "limit", 50)
-		rows, err := db.NewRouteQueries(store).ListModelSelectionEvents(r.Context(), limit)
+		payload, err := statsstate.ReadModelSelections(r.Context(), store, limit)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to query model selections")
 			return
 		}
-		defer func() { _ = rows.Close() }()
-
-		events := make([]map[string]any, 0)
-		for rows.Next() {
-			var id, turnID, sessionID, model, strategy, createdAt string
-			var complexity, candidatesJSON *string
-			if err := rows.Scan(&id, &turnID, &sessionID, &model, &strategy, &complexity, &candidatesJSON, &createdAt); err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to read model selection row")
-				return
-			}
-			e := map[string]any{
-				"id": id, "turn_id": turnID, "session_id": sessionID,
-				"selected_model": model, "strategy": strategy, "created_at": createdAt,
-			}
-			if complexity != nil {
-				e["complexity"] = *complexity
-			}
-			if candidatesJSON != nil {
-				var candidates any
-				if json.Unmarshal([]byte(*candidatesJSON), &candidates) == nil {
-					e["candidates"] = candidates
-				}
-			}
-			events = append(events, e)
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"events": events})
+		writeJSON(w, http.StatusOK, payload)
 	}
 }
 

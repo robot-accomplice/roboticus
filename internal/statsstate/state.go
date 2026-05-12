@@ -2,6 +2,7 @@ package statsstate
 
 import (
 	"context"
+	"encoding/json"
 	"strconv"
 	"strings"
 
@@ -265,6 +266,57 @@ func ReadTransactions(ctx context.Context, store *db.Store, limit int) (map[stri
 		return nil, err
 	}
 	return map[string]any{"transactions": txns}, nil
+}
+
+func ReadModelSelections(ctx context.Context, store *db.Store, limit int) (map[string]any, error) {
+	if store == nil {
+		return map[string]any{"events": []map[string]any{}}, nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := db.NewRouteQueries(store).ListModelSelectionEvents(ctx, limit)
+	if err != nil {
+		if isMissingTableError(err) {
+			return map[string]any{"events": []map[string]any{}}, nil
+		}
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	events := make([]map[string]any, 0)
+	for rows.Next() {
+		var id, turnID, sessionID, model, strategy, createdAt string
+		var complexity, candidatesJSON *string
+		if err := rows.Scan(&id, &turnID, &sessionID, &model, &strategy, &complexity, &candidatesJSON, &createdAt); err != nil {
+			return nil, err
+		}
+		event := map[string]any{
+			"id":             id,
+			"turn_id":        turnID,
+			"session_id":     sessionID,
+			"selected_model": model,
+			"strategy":       strategy,
+			"created_at":     createdAt,
+		}
+		if complexity != nil {
+			event["complexity"] = *complexity
+		}
+		if candidatesJSON != nil {
+			var candidates any
+			if json.Unmarshal([]byte(*candidatesJSON), &candidates) == nil {
+				event["candidates"] = candidates
+			}
+		}
+		events = append(events, event)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return map[string]any{"events": events}, nil
 }
 
 func emptyTimeseries() map[string]any {

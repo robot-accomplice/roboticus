@@ -129,6 +129,11 @@ func TestBuildTopicSnapshots_StatsUsesSharedProducer(t *testing.T) {
 		 VALUES ('a1', 'user1', 'api', 'web', 'rate_burst', 'low', 'allow', 0.15, datetime('now'))`); err != nil {
 		t.Fatalf("seed abuse event: %v", err)
 	}
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO model_selection_events (id, turn_id, session_id, agent_id, channel, selected_model, strategy, primary_model, user_excerpt, candidates_json, created_at)
+		 VALUES ('ms1', 't1', 's1', 'a1', 'api', 'deepseek-v4', 'heuristic', 'deepseek-v4', 'hello', '[]', datetime('now'))`); err != nil {
+		t.Fatalf("seed model selection: %v", err)
+	}
 
 	snapshots := BuildTopicSnapshots(&AppState{Store: store})
 	snapshot, ok := snapshots[TopicStats]
@@ -188,6 +193,17 @@ func TestBuildTopicSnapshots_StatsUsesSharedProducer(t *testing.T) {
 	if _, ok := capacity["providers"]; !ok {
 		t.Fatalf("capacity payload missing providers: %#v", capacity)
 	}
+	modelSelections, ok := payload["model_selections"].(map[string]any)
+	if !ok {
+		t.Fatalf("model_selections type = %T", payload["model_selections"])
+	}
+	events, ok := modelSelections["events"].([]map[string]any)
+	if !ok {
+		t.Fatalf("model selections events type = %T", modelSelections["events"])
+	}
+	if len(events) != 1 || events[0]["selected_model"] != "deepseek-v4" {
+		t.Fatalf("model selections events = %#v, want deepseek-v4 row", events)
+	}
 }
 
 func TestBuildTopicSnapshots_StatsDoesNotReplayDBBackedStatsHandlers(t *testing.T) {
@@ -200,6 +216,7 @@ func TestBuildTopicSnapshots_StatsDoesNotReplayDBBackedStatsHandlers(t *testing.
 		"invokeHandler(routes.GetTransactions",
 		"invokeHandler(routes.GetEfficiency",
 		"invokeHandler(routes.GetCapacity",
+		"invokeHandler(routes.GetModelSelections",
 	} {
 		if strings.Contains(source, forbidden) {
 			t.Fatalf("stats topic retained handler replay %q", forbidden)
