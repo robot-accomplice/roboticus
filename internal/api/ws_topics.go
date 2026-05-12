@@ -222,7 +222,7 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 			"timeseries":         timeseries,
 			"throttle":           throttle,
 			"transactions":       transactions,
-			"capacity":           invokeHandler(routes.GetCapacity(state.LLM)),
+			"capacity":           statsstate.ReadCapacity(state.LLM),
 			"efficiency":         efficiency,
 			"model_selections":   invokeHandler(routes.GetModelSelections(state.Store)),
 			"exercise_runs":      invokeHandler(routes.ListExerciseRuns(state.Store)),

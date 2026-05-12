@@ -181,6 +181,13 @@ func TestBuildTopicSnapshots_StatsUsesSharedProducer(t *testing.T) {
 	if _, ok := efficiency["cache_hit_rate"]; !ok {
 		t.Fatalf("efficiency payload missing cache_hit_rate: %#v", efficiency)
 	}
+	capacity, ok := payload["capacity"].(map[string]any)
+	if !ok {
+		t.Fatalf("capacity type = %T", payload["capacity"])
+	}
+	if _, ok := capacity["providers"]; !ok {
+		t.Fatalf("capacity payload missing providers: %#v", capacity)
+	}
 }
 
 func TestBuildTopicSnapshots_StatsDoesNotReplayDBBackedStatsHandlers(t *testing.T) {
@@ -192,6 +199,7 @@ func TestBuildTopicSnapshots_StatsDoesNotReplayDBBackedStatsHandlers(t *testing.
 	for _, forbidden := range []string{
 		"invokeHandler(routes.GetTransactions",
 		"invokeHandler(routes.GetEfficiency",
+		"invokeHandler(routes.GetCapacity",
 	} {
 		if strings.Contains(source, forbidden) {
 			t.Fatalf("stats topic retained handler replay %q", forbidden)

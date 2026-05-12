@@ -55,42 +55,7 @@ func GetTransactions(store *db.Store) http.HandlerFunc {
 // derived from the circuit breaker state for each provider.
 func GetCapacity(llmSvc *llm.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		providers := make(map[string]any)
-		if llmSvc != nil {
-			for _, p := range llmSvc.Status() {
-				// Map circuit breaker state to dashboard-expected capacity fields.
-				sustainedHot := p.State == llm.CircuitOpen
-				nearCapacity := p.State == llm.CircuitHalfOpen
-				headroom := 1.0
-				if sustainedHot {
-					headroom = 0.0
-				} else if nearCapacity {
-					headroom = 0.25
-				}
-
-				var stateLabel string
-				switch p.State {
-				case llm.CircuitOpen:
-					stateLabel = "open"
-				case llm.CircuitHalfOpen:
-					stateLabel = "half-open"
-				default:
-					stateLabel = "closed"
-				}
-
-				providers[p.Name] = map[string]any{
-					"state":         stateLabel,
-					"health_state":  p.HealthState,
-					"reason":        p.Reason,
-					"format":        p.Format,
-					"is_local":      p.IsLocal,
-					"sustained_hot": sustainedHot,
-					"near_capacity": nearCapacity,
-					"headroom":      headroom,
-				}
-			}
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"providers": providers})
+		writeJSON(w, http.StatusOK, statsstate.ReadCapacity(llmSvc))
 	}
 }
 
