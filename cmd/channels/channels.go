@@ -8,6 +8,7 @@ import (
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/internal/channelstate"
 	"roboticus/internal/db"
+	"roboticus/internal/workspacestate"
 	"strings"
 
 	"github.com/rs/zerolog"
@@ -37,10 +38,15 @@ var channelsListCmd = &cobra.Command{
 
 var channelsTestCmd = &cobra.Command{
 	Use:   "test [platform]",
-	Short: "Send a test message through a channel adapter",
+	Short: "Check whether a channel adapter is configured and enabled",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return cmdutil.NonRESTControlUnavailable("channel test")
+		result, err := testLocalChannel(args[0])
+		if err != nil {
+			return err
+		}
+		cmdutil.PrintJSON(result)
+		return nil
 	},
 }
 
@@ -69,7 +75,12 @@ var channelsReplayCmd = &cobra.Command{
 	Short: "Replay a dead-letter queue entry",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return cmdutil.NonRESTControlUnavailable("dead-letter replay")
+		result, err := replayLocalDeadLetter(commandContext(cmd), args[0])
+		if err != nil {
+			return err
+		}
+		cmdutil.PrintJSON(result)
+		return nil
 	},
 }
 
@@ -222,6 +233,14 @@ func readLocalChannels() ([]channelstate.Channel, error) {
 	return channelstate.Channels(&cfg, nil), nil
 }
 
+func testLocalChannel(platform string) (workspacestate.ChannelProbe, error) {
+	cfg, err := cmdutil.LoadConfig()
+	if err != nil {
+		return workspacestate.ChannelProbe{}, err
+	}
+	return workspacestate.TestChannel(&cfg, platform)
+}
+
 func readLocalDeadLetters(ctx context.Context, limit int) (channelstate.DeadLetterSummary, error) {
 	store, closeStore, err := openChannelsStore()
 	if err != nil {
@@ -229,6 +248,15 @@ func readLocalDeadLetters(ctx context.Context, limit int) (channelstate.DeadLett
 	}
 	defer closeStore()
 	return channelstate.ReadDeadLetters(ctx, store, limit)
+}
+
+func replayLocalDeadLetter(ctx context.Context, id string) (map[string]any, error) {
+	store, closeStore, err := openChannelsStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	return channelstate.ReplayDeadLetter(ctx, store, id)
 }
 
 func openChannelsStore() (*db.Store, func(), error) {

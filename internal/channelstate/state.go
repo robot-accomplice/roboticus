@@ -3,6 +3,7 @@ package channelstate
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -149,6 +150,31 @@ func ReadDeadLetters(ctx context.Context, store *db.Store, limit int) (DeadLette
 	summary.Count = count
 	summary.OldestCreatedAt = oldest
 	return summary, nil
+}
+
+func ReplayDeadLetter(ctx context.Context, store *db.Store, id string) (map[string]any, error) {
+	if store == nil {
+		return nil, errors.New("channels database unavailable")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil, errors.New("dead-letter id is required")
+	}
+	replayed, err := db.NewDeliveryRepository(store).ReplayDeadLetter(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if replayed == 0 {
+		return nil, sql.ErrNoRows
+	}
+	return map[string]any{
+		"id":     id,
+		"status": "replayed",
+		"note":   "dead-letter entry reset to pending; delivery worker will retry it through the registered channel adapter",
+	}, nil
 }
 
 func isMissingSchemaError(err error) bool {

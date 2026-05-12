@@ -1,7 +1,9 @@
 package routes
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -347,17 +349,16 @@ func MemoryHealth(store *db.Store) http.HandlerFunc {
 func ReplayDeadLetter(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
-		repo := db.NewDeliveryRepository(store)
-		n, err := repo.ReplayDeadLetter(r.Context(), id)
+		result, err := channelstate.ReplayDeadLetter(r.Context(), store, id)
 		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				writeError(w, http.StatusNotFound, "dead letter entry not found or already replayed")
+				return
+			}
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		if n == 0 {
-			writeError(w, http.StatusNotFound, "dead letter entry not found or already replayed")
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]string{"status": "replayed", "id": id})
+		writeJSON(w, http.StatusOK, result)
 	}
 }
 

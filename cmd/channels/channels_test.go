@@ -6,18 +6,10 @@ import (
 	"roboticus/cmd/internal/testhelp"
 	"roboticus/internal/channelstate"
 	"roboticus/internal/db"
-	"strings"
 	"testing"
 
 	"github.com/spf13/viper"
 )
-
-func TestChannelsTestCmd_NonRESTControlUnavailable(t *testing.T) {
-	err := channelsTestCmd.RunE(channelsTestCmd, []string{"slack"})
-	if err == nil || !strings.Contains(err.Error(), "non-REST") {
-		t.Fatalf("channels test error = %v, want non-REST unavailable", err)
-	}
-}
 
 func TestChannelsReadCmds_DoNotUseChannelsAPILoopback(t *testing.T) {
 	configureChannelsTestDB(t, seedChannelsRows)
@@ -35,7 +27,9 @@ func TestChannelsReadCmds_DoNotUseChannelsAPILoopback(t *testing.T) {
 	}{
 		{name: "list", run: func() error { return channelsListCmd.RunE(channelsListCmd, nil) }},
 		{name: "health", run: func() error { return channelsHealthCmd.RunE(channelsHealthCmd, nil) }},
+		{name: "test", run: func() error { return channelsTestCmd.RunE(channelsTestCmd, []string{"telegram"}) }},
 		{name: "dead-letter", run: func() error { return channelsDeadLetterCmd.RunE(channelsDeadLetterCmd, nil) }},
+		{name: "replay", run: func() error { return channelsReplayCmd.RunE(channelsReplayCmd, []string{"dlq-1"}) }},
 	}
 	for _, tt := range readCmds {
 		t.Run(tt.name, func(t *testing.T) {
@@ -46,6 +40,18 @@ func TestChannelsReadCmds_DoNotUseChannelsAPILoopback(t *testing.T) {
 	}
 	if apiCalls != 0 {
 		t.Fatalf("channels read commands made %d API call(s), want 0", apiCalls)
+	}
+}
+
+func TestChannelsTestCmd_LocalProbe(t *testing.T) {
+	configureChannelsTestDB(t, nil)
+
+	result, err := testLocalChannel("telegram")
+	if err != nil {
+		t.Fatalf("test local channel: %v", err)
+	}
+	if result.Platform != "telegram" || !result.Configured || !result.Enabled {
+		t.Fatalf("unexpected channel probe: %#v", result)
 	}
 }
 
@@ -68,6 +74,26 @@ func TestChannelsReadCmds_LocalState(t *testing.T) {
 	}
 	if deadLetters.Entries[0].Channel != "telegram" || deadLetters.Entries[0].Error != "boom" {
 		t.Fatalf("unexpected dead letter: %#v", deadLetters.Entries[0])
+	}
+}
+
+func TestChannelsReplayCmd_LocalState(t *testing.T) {
+	configureChannelsTestDB(t, seedChannelsRows)
+
+	result, err := replayLocalDeadLetter(t.Context(), "dlq-1")
+	if err != nil {
+		t.Fatalf("replay dead letter: %v", err)
+	}
+	if result["status"] != "replayed" || result["id"] != "dlq-1" {
+		t.Fatalf("unexpected replay result: %#v", result)
+	}
+
+	deadLetters, err := readLocalDeadLetters(t.Context(), 50)
+	if err != nil {
+		t.Fatalf("read dead letters: %v", err)
+	}
+	if deadLetters.Count != 0 || len(deadLetters.Entries) != 0 {
+		t.Fatalf("dead letters after replay = count %d entries %#v, want 0", deadLetters.Count, deadLetters.Entries)
 	}
 }
 
