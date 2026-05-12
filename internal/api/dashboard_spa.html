@@ -10484,7 +10484,20 @@
     }
     var deadLetterReplayBtn = e.target.closest('[data-dead-letter-replay]');
     if (deadLetterReplayBtn) {
-      firstPartyControlUnavailable('Dead-letter replay');
+      var deadLetterId = deadLetterReplayBtn.getAttribute('data-dead-letter-replay');
+      if (!deadLetterId) { toast('Missing dead-letter id'); return; }
+      deadLetterReplayBtn.disabled = true;
+      deadLetterReplayBtn.textContent = 'Replaying...';
+      App._wsControlRequest('dead_letter.replay', { id: deadLetterId }, 30000).then(function() {
+        toast('Dead-letter entry queued for retry');
+        App._channelsSnapshot = null;
+        App._wsSubscribe(['channels']);
+      }).catch(function(err) {
+        toast(err.message || 'Dead-letter replay failed');
+      }).finally(function() {
+        deadLetterReplayBtn.disabled = false;
+        deadLetterReplayBtn.textContent = 'Replay';
+      });
       return;
     }
     if (e.target.closest('#memory-search-btn')) {

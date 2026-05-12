@@ -460,6 +460,35 @@ func TestWebSocketControl_SkillMutationsUseCentralService(t *testing.T) {
 	}
 }
 
+func TestWebSocketControl_DeadLetterReplayUsesCentralService(t *testing.T) {
+	store := testutil.TempStore(t)
+	if _, err := store.ExecContext(context.Background(), `INSERT INTO delivery_queue (id, channel, recipient_id, content, status, attempts, max_attempts, last_error) VALUES ('dl-web-1', 'telegram', 'chat-1', 'msg', 'dead_letter', 3, 3, 'boom')`); err != nil {
+		t.Fatalf("seed dead letter: %v", err)
+	}
+	payload, err := json.Marshal(ControlCommand{
+		Command: controlDeadLetterReplay,
+		Patch: map[string]any{
+			"request_id": "r-dead-letter",
+			"id":         "dl-web-1",
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal replay: %v", err)
+	}
+	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{Store: store}, payload)
+	if msg.Type != "dead_letter.replay.response" {
+		t.Fatalf("message type = %q data=%#v", msg.Type, msg.Data)
+	}
+	var status string
+	var lastError *string
+	if err := store.QueryRowContext(context.Background(), `SELECT status, last_error FROM delivery_queue WHERE id = 'dl-web-1'`).Scan(&status, &lastError); err != nil {
+		t.Fatalf("query replayed dead letter: %v", err)
+	}
+	if status != "pending" || lastError != nil {
+		t.Fatalf("dead-letter row = status:%q last_error:%v", status, lastError)
+	}
+}
+
 func TestWebSocketControl_SubagentLifecycleUsesCentralService(t *testing.T) {
 	store := testutil.TempStore(t)
 	createPayload, err := json.Marshal(ControlCommand{

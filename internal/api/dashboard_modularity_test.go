@@ -331,6 +331,12 @@ func TestDashboard_InternalMutationsUseWebSocketControlNotREST(t *testing.T) {
 		strings.Contains(content, "fetchWithFallback('/api/channels/dead-letter'") {
 		t.Fatal("dashboard channel reads must use channels.snapshot instead of /api/channels polling")
 	}
+	if strings.Contains(content, "firstPartyControlUnavailable('Dead-letter replay')") {
+		t.Fatal("dashboard dead-letter replay must use websocket control, not unavailable placeholder")
+	}
+	if !strings.Contains(content, "'dead_letter.replay'") {
+		t.Fatal("dashboard missing dead-letter replay websocket control")
+	}
 	if strings.Contains(content, "fetchWithFallback('/api/wallet/balance'") ||
 		strings.Contains(content, "api('/api/wallet/balance'") ||
 		strings.Contains(content, "api('/api/wallet/address'") {

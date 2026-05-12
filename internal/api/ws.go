@@ -17,6 +17,7 @@ import (
 	"roboticus/internal/agent/tools"
 	"roboticus/internal/agentstate"
 	"roboticus/internal/api/routes"
+	"roboticus/internal/channelstate"
 	"roboticus/internal/core"
 	"roboticus/internal/cronstate"
 	"roboticus/internal/db"
@@ -324,6 +325,7 @@ const (
 	controlProviderKeySet    = "provider.key.set"
 	controlProviderKeyDelete = "provider.key.delete"
 	controlChannelTest       = "channel.test"
+	controlDeadLetterReplay  = "dead_letter.replay"
 	controlBreakerReset      = "routing.breaker.reset"
 	controlRosterModelPatch  = "roster.model.patch"
 	controlPluginInstall     = "plugin.catalog.install"
@@ -369,6 +371,8 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleProviderKeyDeleteControl(deps, cmd)
 	case controlChannelTest:
 		return handleChannelTestControl(deps, cmd)
+	case controlDeadLetterReplay:
+		return handleDeadLetterReplayControl(ctx, deps, cmd)
 	case controlBreakerReset:
 		return handleBreakerResetControl(deps, cmd)
 	case controlRosterModelPatch:
@@ -440,6 +444,25 @@ func handleChannelTestControl(deps WSHandlerDeps, cmd ControlCommand) ServerMess
 			"configured": result.Configured,
 			"enabled":    result.Enabled,
 		},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handleDeadLetterReplayControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	result, err := channelstate.ReplayDeadLetter(ctx, deps.Store, stringFromPatch(cmd.Patch, "id"))
+	if errors.Is(err, sql.ErrNoRows) {
+		return controlErrorWithRequest("dead_letter.replay.error", "not_found", "dead-letter entry not found", nil, requestID)
+	}
+	if err != nil {
+		return controlErrorWithRequest("dead_letter.replay.error", "replay_failed", err.Error(), nil, requestID)
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicChannels)
+	}
+	return ServerMessage{
+		Type:      "dead_letter.replay.response",
+		Data:      controlResponseData(requestID, result),
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
