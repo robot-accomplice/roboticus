@@ -17,6 +17,7 @@ import (
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
+	"roboticus/internal/providerstate"
 )
 
 // --- Models ---
@@ -39,8 +40,7 @@ func RunRoutingEval(llmSvc *llm.Service) http.HandlerFunc {
 // GetAvailableModels returns configured LLM providers.
 func GetAvailableModels(llmSvc *llm.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		providers := llmSvc.Status()
-		writeJSON(w, http.StatusOK, map[string]any{"models": providers})
+		writeJSON(w, http.StatusOK, providerstate.ReadAvailableModels(llmSvc))
 	}
 }
 
@@ -352,31 +352,12 @@ func ReplayDeadLetter(store *db.Store) http.HandlerFunc {
 // ListSubagents returns registered subagents.
 func ListSubagents(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		rq := db.NewRouteQueries(store)
-		skillRows, err := rq.ListSkillNamesAndKinds(r.Context())
+		payload, err := agentstate.ReadSubagents(r.Context(), store)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to query subagent skills")
+			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		defer func() { _ = skillRows.Close() }()
-
-		allSkillNames := make([]string, 0)
-		for skillRows.Next() {
-			var name, kind string
-			var enabled bool
-			if err := skillRows.Scan(&name, &kind, &enabled); err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to read subagent skill row")
-				return
-			}
-			allSkillNames = append(allSkillNames, name)
-		}
-
-		agents, _, _, _, rosterErr := agentstate.BuildSubagentRosterCards(r.Context(), rq, allSkillNames, "orchestrator")
-		if rosterErr != nil {
-			writeError(w, http.StatusInternalServerError, "failed to query subagent roster")
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"agents": agents})
+		writeJSON(w, http.StatusOK, payload)
 	}
 }
 

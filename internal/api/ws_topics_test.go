@@ -69,6 +69,94 @@ func TestBuildTopicSnapshots_SkillsDoesNotReplayCatalogHandler(t *testing.T) {
 	}
 }
 
+func TestBuildTopicSnapshots_DoesNotReplayHTTPHandlers(t *testing.T) {
+	raw, err := os.ReadFile("ws_topics.go")
+	if err != nil {
+		t.Fatalf("read ws_topics.go: %v", err)
+	}
+	source := string(raw)
+	for _, forbidden := range []string{
+		"invokeHandler",
+		"httptest",
+		"map[string]http.HandlerFunc",
+		"routes.AgentStatus(",
+		"routes.GetAvailableModels(",
+		"routes.GetRoster(",
+		"routes.ListSubagents(",
+		"routes.ListApprovals(",
+		"routes.ListMCPServers(",
+	} {
+		if strings.Contains(source, forbidden) {
+			t.Fatalf("topic snapshot retained HTTP handler replay marker %q", forbidden)
+		}
+	}
+}
+
+func TestBuildTopicSnapshots_CoreOperatorTopicsUseSharedProducers(t *testing.T) {
+	store := testutil.TempStore(t)
+	cfg := core.DefaultConfig()
+	cfg.Agent.ID = "duncan"
+	cfg.Agent.Name = "Duncan"
+	cfg.Models.Primary = "deepseek/deepseek-v4-flash"
+	cfg.MCP.Servers = []core.MCPServerEntry{{
+		Name:      "local-tools",
+		Transport: "stdio",
+		Command:   "roboticus-tools",
+		Enabled:   true,
+	}}
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO sub_agents (id, name, display_name, model, role, description, enabled, created_at)
+		 VALUES ('sa1', 'researcher', 'Researcher', 'gpt-4', 'specialist', 'does research', 1, datetime('now'))`); err != nil {
+		t.Fatalf("seed subagent: %v", err)
+	}
+
+	snapshots := BuildTopicSnapshots(&AppState{Store: store, Config: &cfg})
+	for _, topic := range []string{
+		TopicAgentStatus,
+		TopicModels,
+		TopicRoster,
+		TopicSubagents,
+		TopicApprovals,
+		TopicMCP,
+	} {
+		if snapshots[topic] == nil {
+			t.Fatalf("topic %q snapshot missing", topic)
+		}
+	}
+	status, ok := snapshots[TopicAgentStatus]().(map[string]any)
+	if !ok || status["agent_name"] != "Duncan" {
+		t.Fatalf("agent status = %#v, want Duncan", status)
+	}
+	models, ok := snapshots[TopicModels]().(map[string]any)
+	if !ok || models["models"] == nil {
+		t.Fatalf("models = %#v, want models key", models)
+	}
+	roster, ok := snapshots[TopicRoster]().(map[string]any)
+	if !ok || roster["count"] != 2 {
+		t.Fatalf("roster = %#v, want orchestrator + subagent", roster)
+	}
+	subagents, ok := snapshots[TopicSubagents]().(map[string]any)
+	if !ok {
+		t.Fatalf("subagents type = %T", snapshots[TopicSubagents]())
+	}
+	agents, ok := subagents["agents"].([]map[string]any)
+	if !ok || len(agents) != 1 || agents[0]["name"] != "researcher" {
+		t.Fatalf("subagents = %#v, want researcher row", subagents)
+	}
+	approvals, ok := snapshots[TopicApprovals]().(map[string]any)
+	if !ok || approvals["approvals"] == nil {
+		t.Fatalf("approvals = %#v, want approvals key", approvals)
+	}
+	mcp, ok := snapshots[TopicMCP]().(map[string]any)
+	if !ok {
+		t.Fatalf("mcp type = %T", snapshots[TopicMCP]())
+	}
+	servers, ok := mcp["servers"].([]map[string]any)
+	if !ok || len(servers) != 1 || servers[0]["name"] != "local-tools" {
+		t.Fatalf("mcp servers = %#v, want local-tools", mcp)
+	}
+}
+
 func TestBuildTopicSnapshots_PluginsUsesSharedProducer(t *testing.T) {
 	reg := plugin.NewRegistry(nil, nil, plugin.PermissionPolicy{})
 	if err := reg.Register(topicStubPlugin{}); err != nil {

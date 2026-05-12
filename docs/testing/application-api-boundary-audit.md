@@ -44,7 +44,7 @@ loopback and are outside this audit.
 | CLI live daemon controls | Commands that formerly used `/api/**` now either call local/shared services or return an explicit unavailable error until a non-REST local/control seam exists. | Closed for the current code path. Preserve the static test that rejects CLI REST loopback. |
 | TUI (`cmd/tuicmd`, `internal/tui`) | The TUI launcher and TUI session/message commands no longer perform REST calls. They are disabled until a non-REST session/message seam exists. | Closed for the current code path. The feature remains unavailable until rebuilt on a permitted seam. |
 | Dashboard SPA (`internal/api/dashboard_spa.html`) | Runtime same-origin `/api/**` fetches are blocked before the dashboard API helper is defined, websocket connection no longer depends on `/api/ws-ticket`, and authority-bearing model/plugin controls use websocket/control commands backed by shared services. Overview core, skills, plugins, channels, wallet, breakers, and overview stats reads now consume websocket snapshots. Static tests also reject bypass transports such as direct `nativeFetch`, `XMLHttpRequest`, `sendBeacon`, or `EventSource`. Legacy read call sites remain and must be removed panel-by-panel as topic snapshots and websocket controls cover each surface. Scheduler migration is tracked in `docs/plans/v1.1.0-dashboard-scheduler-websocket.md`; skills/plugins control cleanup is tracked in `docs/plans/v1.1.0-dashboard-skills-websocket.md`. | Open release debt. The blocker prevents execution, but retained product-owned Web UI REST callsites are not an acceptable final architecture. |
-| Webchannel topic bridge (`internal/api/ws_topics.go`) | Workspace, scheduler, themes, skills, skills catalog, plugins, channels, config capabilities/schema/keystore status, wallet, wallet service tasks, breakers, routing breaker status, routing diagnostics, benchmark exercise summaries, overview stats, stats transactions, stats efficiency, provider capacity, model-selection, recommendation, observability trace-page, and delegation snapshots use shared producers. Some remaining topic snapshots still invoke HTTP handlers through `httptest` to avoid duplicating route semantics. | Transitional exception. This keeps payload truth aligned with routes but still treats route handlers as producers where shared producers do not yet exist. Replace remaining handler replay with shared producers called by both routes and webchannels. |
+| Webchannel topic bridge (`internal/api/ws_topics.go`) | Workspace, scheduler, themes, skills, skills catalog, plugins, channels, config capabilities/schema/keystore status, wallet, wallet service tasks, breakers, routing breaker status, routing diagnostics, benchmark exercise summaries, overview stats, stats transactions, stats efficiency, provider capacity, model-selection, recommendation, observability trace-page, delegation, agent status, available models, roster, subagents, approvals, and MCP server snapshots use shared producers. | Closed for handler replay. `ws_topics.go` must not import `httptest`, build HTTP handler maps, or invoke route handlers as state producers. |
 | Live behavior soak script (`scripts/run-agent-behavior-soak.py`) | The soak intentionally calls `/api/health`, `/api/sessions`, `/api/agent/message`, `/api/turns/{id}/tools`, and `/api/traces/{id}`. | Accepted test-harness exception. The soak validates the externally exposed daemon channel and should remain distinct from direct in-process unit/integration tests. |
 | API route tests | Route and response-shape tests use `/api/**` paths through `httptest`. | Accepted. These are API contract tests, not intra-application loopback. |
 | Documentation examples/specs | Docs list public route contracts such as memory, trace, config, and observability endpoints. | Accepted. Documentation is describing the external API surface. |
@@ -77,13 +77,9 @@ unclassified dashboard `/api/**` callsite.
 3. Extract dashboard read producers before changing UI transport. The producer
    seam must be shared by API routes and webchannels so the dashboard does not
    fork semantics.
-4. Replace `ws_topics.go` handler replay with shared producers after those
-   producers exist. Stats transactions, efficiency, provider capacity,
-   model selections, recommendations, observability trace pages, delegation
-   summaries, config capability/schema/keystore status, skills catalog,
-   routing breaker status, routing diagnostics, benchmark exercise summaries,
-   and wallet service task snapshots have moved first because shared state
-   packages now own those projections.
+4. Keep `ws_topics.go` on shared producers only. HTTP handler replay is now a
+   release-blocking regression because topic snapshots have producers for the
+   current dashboard state families.
 5. Move TUI message/session flows onto the same internal channel/pipeline seam
    used by dashboard-private traffic.
 
@@ -98,7 +94,8 @@ The broader application boundary remains open until:
 1. Dashboard read paths use dashboard-private webchannels backed by shared
    producers instead of public API polling.
 2. TUI message/session flows are rebuilt on an internal channel/pipeline seam.
-3. `ws_topics.go` no longer uses HTTP handlers as producers.
+3. `ws_topics.go` no longer uses HTTP handlers as producers and remains pinned
+   by a static regression test.
 4. CLI live-control commands disabled in this pass are rebuilt on non-REST local/control seams.
 5. Dashboard static callsite cleanup removes the inert legacy `/api/**` reads after websocket
    snapshots cover their panels.

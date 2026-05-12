@@ -2,49 +2,57 @@ package api
 
 import (
 	"context"
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 
+	"roboticus/internal/agentstate"
 	"roboticus/internal/api/routes"
+	"roboticus/internal/approvalstate"
 	"roboticus/internal/breakerstate"
 	"roboticus/internal/catalogstate"
 	"roboticus/internal/channelstate"
 	"roboticus/internal/configstate"
 	"roboticus/internal/core"
 	"roboticus/internal/cronstate"
+	"roboticus/internal/mcpstate"
 	"roboticus/internal/memorystate"
 	"roboticus/internal/pluginstate"
+	"roboticus/internal/providerstate"
 	"roboticus/internal/routingstate"
 	"roboticus/internal/skillstate"
 	"roboticus/internal/statsstate"
+	"roboticus/internal/statusstate"
 	"roboticus/internal/themestate"
 	"roboticus/internal/tracestate"
 	"roboticus/internal/walletstate"
 )
 
 // BuildTopicSnapshots creates snapshot functions for each dashboard topic.
-// Interface-driving topics should call shared producers directly. Legacy
-// management/debug topics may still project existing HTTP handlers until they
-// are moved behind producers.
+// Topic snapshots must call shared producers directly. HTTP route handlers are
+// external integration surfaces, not internal state producers.
 func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
-	// Map topic names to their corresponding HTTP handler factories.
-	handlers := map[string]http.HandlerFunc{
-		TopicAgentStatus: routes.AgentStatus(state.LLM, state.Config),
-		TopicModels:      routes.GetAvailableModels(state.LLM),
-		TopicRoster:      routes.GetRoster(state.Store, state.Config),
-		TopicSubagents:   routes.ListSubagents(state.Store),
-		TopicApprovals:   routes.ListApprovals(state.Approvals),
+	snapshots := make(map[string]TopicSnapshotFunc, 32)
+
+	snapshots[TopicAgentStatus] = func() any {
+		return statusstate.ReadAgentStatus(state.LLM, state.Config, routes.ProcessStartTime())
 	}
 
-	snapshots := make(map[string]TopicSnapshotFunc, len(handlers)+5)
+	snapshots[TopicModels] = func() any {
+		return providerstate.ReadAvailableModels(state.LLM)
+	}
 
-	// Simple 1:1 topic → handler mappings.
-	for topic, handler := range handlers {
-		h := handler // capture for closure
-		snapshots[topic] = func() any {
-			return invokeHandler(h)
+	snapshots[TopicRoster] = func() any {
+		return agentstate.ReadRoster(context.Background(), state.Store, state.Config)
+	}
+
+	snapshots[TopicSubagents] = func() any {
+		payload, err := agentstate.ReadSubagents(context.Background(), state.Store)
+		if err != nil {
+			return map[string]any{"error": err.Error(), "agents": []any{}}
 		}
+		return payload
+	}
+
+	snapshots[TopicApprovals] = func() any {
+		return approvalstate.ReadApprovals(state.Approvals, "")
 	}
 
 	snapshots[TopicWorkspace] = func() any {
@@ -280,12 +288,8 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 		return payload
 	}
 
-	// MCP snapshot — may not have a connection manager.
-	if state.MCP != nil {
-		mcpHandler := routes.ListMCPServers(state.Config, state.MCP)
-		snapshots[TopicMCP] = func() any {
-			return invokeHandler(mcpHandler)
-		}
+	snapshots[TopicMCP] = func() any {
+		return mcpstate.ReadServers(state.Config, state.MCP)
 	}
 
 	// Routing composite.
@@ -309,22 +313,4 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 	}
 
 	return snapshots
-}
-
-// invokeHandler calls an HTTP handler via httptest and returns the parsed JSON response.
-// This ensures snapshot data is identical to what the HTTP endpoint returns.
-func invokeHandler(h http.HandlerFunc) any {
-	w := httptest.NewRecorder()
-	r := httptest.NewRequest("GET", "/", nil)
-	h.ServeHTTP(w, r)
-
-	if w.Code != http.StatusOK {
-		return map[string]any{"error": w.Body.String()}
-	}
-
-	var result any
-	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
-		return map[string]any{"error": "failed to parse response"}
-	}
-	return result
 }

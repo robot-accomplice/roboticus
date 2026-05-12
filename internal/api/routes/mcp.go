@@ -10,6 +10,7 @@ import (
 
 	"roboticus/internal/core"
 	"roboticus/internal/mcp"
+	"roboticus/internal/mcpstate"
 )
 
 type MCPToolSurface interface {
@@ -129,55 +130,14 @@ func DisconnectMCPClient(mgr *mcp.ConnectionManager, surface MCPToolSurface) htt
 // GetMCPRuntime summarizes configured and active MCP runtime state.
 func GetMCPRuntime(cfg *core.Config, mgr *mcp.ConnectionManager) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		statuses := mcpStatusMap(mgr)
-		configured := 0
-		enabled := 0
-		for _, server := range cfg.MCP.Servers {
-			configured++
-			if server.Enabled {
-				enabled++
-			}
-		}
-		connected := 0
-		for _, status := range statuses {
-			if status.Connected {
-				connected++
-			}
-		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"configured_servers": configured,
-			"enabled_servers":    enabled,
-			"connected_servers":  connected,
-			"clients":            statuses,
-		})
+		writeJSON(w, http.StatusOK, mcpstate.ReadRuntime(cfg, mgr))
 	}
 }
 
 // ListMCPServers returns configured MCP servers enriched with live connection state.
 func ListMCPServers(cfg *core.Config, mgr *mcp.ConnectionManager) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		statuses := mcpStatusMap(mgr)
-		servers := make([]map[string]any, 0, len(cfg.MCP.Servers))
-		for _, server := range cfg.MCP.Servers {
-			entry := map[string]any{
-				"name":       server.Name,
-				"transport":  server.Transport,
-				"command":    server.Command,
-				"args":       server.Args,
-				"url":        server.URL,
-				"enabled":    server.Enabled,
-				"connected":  false,
-				"tool_count": 0,
-			}
-			if status, ok := statuses[server.Name]; ok {
-				entry["connected"] = status.Connected
-				entry["tool_count"] = status.ToolCount
-				entry["server_name"] = status.ServerName
-				entry["server_version"] = status.ServerVersion
-			}
-			servers = append(servers, entry)
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"servers": servers})
+		writeJSON(w, http.StatusOK, mcpstate.ReadServers(cfg, mgr))
 	}
 }
 

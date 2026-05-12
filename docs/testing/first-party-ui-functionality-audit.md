@@ -135,6 +135,11 @@ Static evidence:
   `plugins.deny`, which is consumed by the shared plugin registry constructor.
   It must not call `/api/plugins/**` and must not pretend a separate running
   daemon's in-memory registry has hot-reloaded.
+- Webchannel topic snapshots for agent status, model inventory, roster,
+  subagents, approvals, and MCP server lists are owned by shared state
+  producers that are also used by REST routes. The websocket bridge must not
+  call REST route handlers through `httptest` or treat HTTP handlers as the
+  state owner.
 - `roboticus mcp connect/test/validate-sse` run local MCP diagnostic
   connections through `internal/mcp`. They must not call `/api/**` and must not
   claim to mutate a separate running daemon's connection manager.
@@ -162,7 +167,7 @@ Static evidence:
 | Web UI | Skills installed | Installed list renders from snapshot with `usage_count` and `last_used_at` metadata from the skills table. | covered | Skill snapshot producer with usage fields | Keep skill usage fields backed by DB state; add browser drill with seeded usage before ceremony. |
 | Web UI | Skills catalog/plugins catalog | Catalog tab renders fallback plugin/app catalog via shared `catalogstate` snapshot; no-source plugin entries are shown as unavailable instead of installable. | partially_covered | Registry/catalog snapshot producer and install controls | Distinguish remote fetch failures from legitimate empty registry-skill lists; keep plugin install on websocket control. |
 | Web UI | Skill editor/toggle/delete | Visible controls are explicitly disabled instead of using REST. | partially_covered | Skill WebSocket controls backed by shared skill services | Add edit/create/delete/toggle controls and changed events before claiming those actions. |
-| Web UI | Agents/roster/subagents | Roster/list render from snapshots; subagent mutations are explicitly disabled. | partially_covered | Roster/subagent snapshots and controls | Add subagent lifecycle controls and complete modal data snapshots before claiming mutation support. |
+| Web UI | Agents/roster/subagents | Roster/list render from shared `agentstate` snapshots; subagent mutations are explicitly disabled. | partially_covered | Roster/subagent snapshots and controls | Add subagent lifecycle controls and complete modal data snapshots before claiming mutation support. |
 | Web UI | Scheduler | Calendar and job views render from cron snapshot; CRUD/run controls use websocket controls where implemented. | partially_covered | Cron snapshots/events and controls | Add browser CRUD/run drill against isolated state. |
 | Web UI | Integrations | Channel status and dead-letter reads render from snapshot; channel test uses `channel.test` WebSocket control; dead-letter replay remains disabled. | partially_covered | Channel/dead-letter snapshots and controls | Add dead-letter replay control and result event before claiming that action. |
 | Web UI | Observability/metrics/traces | All tabs render from stats/sessions/traces/routing snapshots; pipeline trace detail must render from snapshot stages, not blocked REST fallback; trace-page and delegation rows are pinned to shared `tracestate` producers. | partially_covered | Observability, trace, model, breaker, delegation snapshots/events | Add richer diagnostics producers, but keep waterfall/detail backed by `traces.snapshot`; validate meaningful session labels. |
@@ -170,7 +175,7 @@ Static evidence:
 | Web UI | Recommendations | Reads from recommendation snapshot; generate action is explicitly disabled. | partially_covered | Recommendation snapshot and generate control | Add generate control/status event before claiming interactive generation. |
 | Web UI | Wallet/services | Wallet/service panels render from wallet/services/stats snapshots; wallet service task rows are pinned to shared `walletstate` producers; service task mutations are disabled. | partially_covered | Wallet/service snapshots and controls | Add service task controls before claiming mutation support. |
 | Web UI | Settings/config/keystore/provider keys | Settings render from normalized config snapshot; capabilities, schema, and keystore status are pinned to shared `configstate` producers; config patch/raw, provider key set/delete, breaker reset, and agency/autonomy controls use confirmed websocket controls. | partially_covered | Config/security snapshots and confirmed controls | Add browser write drills against isolated config before release ceremony. |
-| Web UI | MCP management | MCP list renders from snapshot; test/discover controls are explicitly disabled. | partially_covered | MCP snapshot and controls | Add MCP test/discover controls before claiming those actions. |
+| Web UI | MCP management | MCP list renders from shared `mcpstate` snapshot; test/discover controls are explicitly disabled. | partially_covered | MCP snapshot and controls | Add MCP test/discover controls before claiming those actions. |
 | Web UI | Themes | Theme selection renders; catalog install/uninstall are explicitly disabled. | partially_covered | Theme snapshots and controls | Add theme controls and catalog-changed events before claiming install/uninstall. |
 | Web UI | Context/turn tools/tips | Session detail uses websocket control; context/tips/model-selection detail fallbacks are explicit. | partially_covered | Session/turn/context snapshots and controls | Add topic/detail producers for per-turn context and tool evidence. |
 | Web UI | Workspace | Overview workspace/status surfaces render without REST fallback. | covered | Workspace snapshots/events | Add seeded-state visual drill for canvas-specific behavior if claimed. |
@@ -209,20 +214,22 @@ Validation must cover both transport correctness and visible functionality.
 
 1. Keep the line-by-line dashboard scanner in the release gate so blocked
    internal transports cannot reappear or masquerade as successful empty UI.
-2. Replace Web UI snapshot-only transitional surfaces with domain events where
+2. Keep websocket topic snapshots on shared producers only; handler replay is
+   forbidden for new and existing dashboard topics.
+3. Replace Web UI snapshot-only transitional surfaces with domain events where
    data changes frequently: prompt performance, recommendations, observability,
    skills usage, and wallet/service tasks.
-3. Implement remaining Web UI controls behind websocket control commands:
+4. Implement remaining Web UI controls behind websocket control commands:
    skill mutations, subagent mutations, channel tests, theme installs,
    recommendation generation, MCP test/discover, service tasks, and
    feedback/analyze actions.
-4. Re-scan CLI command families for any new disabled or fake-local live-daemon
+5. Re-scan CLI command families for any new disabled or fake-local live-daemon
    controls before release. Fake local daemon-live state remains forbidden.
-5. Gather isolated manual evidence for the TUI session/message direct local
+6. Gather isolated manual evidence for the TUI session/message direct local
    lifecycle and terminal-failure rendering.
-6. Rewrite stale CLI mock-API tests so they verify direct local seams instead
+7. Rewrite stale CLI mock-API tests so they verify direct local seams instead
    of preserving old mental models.
-7. Run a full first-party surface audit: static scanners, focused unit tests,
+8. Run a full first-party surface audit: static scanners, focused unit tests,
    isolated browser pass, and manual CLI/TUI checks.
 
 ## `v1.1.0` Release Gate

@@ -4,11 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"strings"
+	"time"
 
 	"roboticus/internal/core"
 	"roboticus/internal/cronstate"
 	"roboticus/internal/db"
+	"roboticus/internal/llm"
 	"roboticus/internal/statsstate"
+	buildversion "roboticus/internal/version"
 	"roboticus/internal/walletstate"
 )
 
@@ -99,6 +102,45 @@ func BuildSnapshot(ctx context.Context, store *db.Store, cfg *core.Config) (Snap
 		snap.WalletToken = balance.Currency
 	}
 	return snap, nil
+}
+
+// ReadAgentStatus returns the operator-facing daemon status projection shared
+// by REST and websocket surfaces.
+func ReadAgentStatus(llmSvc *llm.Service, cfg *core.Config, startedAt time.Time) map[string]any {
+	providers := []llm.ProviderStatus{}
+	if llmSvc != nil {
+		providers = llmSvc.Status()
+	}
+	name := ""
+	id := ""
+	primary := "auto"
+	if cfg != nil {
+		name = cfg.Agent.Name
+		id = cfg.Agent.ID
+		if cfg.Models.Primary != "" {
+			primary = cfg.Models.Primary
+		}
+	}
+	uptime := time.Since(startedAt)
+	if startedAt.IsZero() {
+		uptime = 0
+	}
+	return map[string]any{
+		"state":                  "running",
+		"name":                   name,
+		"agent_name":             name,
+		"agent_id":               id,
+		"status":                 "ok",
+		"uptime":                 uptime.String(),
+		"uptime_seconds":         uptime.Seconds(),
+		"version":                buildversion.Version,
+		"primary_model":          primary,
+		"active_model":           primary,
+		"primary_provider_state": "closed",
+		"cache_entries":          0,
+		"cache_hit_rate_pct":     0.0,
+		"providers":              providers,
+	}
 }
 
 func providerStatuses(cfg *core.Config) []ProviderStatus {
