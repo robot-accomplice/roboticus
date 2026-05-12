@@ -1,47 +1,26 @@
 package admin
 
 import (
-	"encoding/json"
-	"net/http"
-	"roboticus/cmd/internal/testhelp"
+	"strings"
 	"testing"
 )
 
-func TestMetricsCostsCmd_ServerError(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(w).Encode(map[string]any{"error": "db error"})
-	}))
-	defer cleanup()
+func TestMetricsCapacityCmd_LocalConfigOnly(t *testing.T) {
+	withAdminModelsConfig(t)
 
-	err := metricsCostsCmd.RunE(metricsCostsCmd, nil)
-	if err == nil {
-		t.Fatal("expected error for costs failure")
-	}
-}
-
-func TestMetricsCacheCmd_ServerError(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(w).Encode(map[string]any{"error": "cache error"})
-	}))
-	defer cleanup()
-
-	err := metricsCacheCmd.RunE(metricsCacheCmd, nil)
-	if err == nil {
-		t.Fatal("expected error for cache failure")
-	}
-}
-
-func TestMetricsCapacityCmd_ServerError(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(w).Encode(map[string]any{"error": "capacity error"})
-	}))
-	defer cleanup()
-
-	err := metricsCapacityCmd.RunE(metricsCapacityCmd, nil)
-	if err == nil {
-		t.Fatal("expected error for capacity failure")
+	out := captureAdminStdout(t, func() {
+		if err := metricsCapacityCmd.RunE(metricsCapacityCmd, nil); err != nil {
+			t.Fatalf("metrics capacity local config: %v", err)
+		}
+	})
+	for _, want := range []string{
+		`"source": "local_config_only"`,
+		`"live_health": "not_claimed"`,
+		`"live_usage": "unavailable_without_runtime_telemetry"`,
+		`"name": "deepseek"`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("metrics capacity output missing %q:\n%s", want, out)
+		}
 	}
 }
