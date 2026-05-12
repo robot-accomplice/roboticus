@@ -319,6 +319,31 @@ func ReadModelSelections(ctx context.Context, store *db.Store, limit int) (map[s
 	return map[string]any{"events": events}, nil
 }
 
+func ReadExerciseRuns(ctx context.Context, store *db.Store, limit int) map[string]any {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if limit <= 0 {
+		limit = 20
+	}
+	return map[string]any{
+		"runs": db.ListBaselineRuns(ctx, store, limit),
+	}
+}
+
+func ReadExerciseScorecard(ctx context.Context, store *db.Store) map[string]any {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	entries := db.ExerciseScorecard(ctx, store)
+	if entries == nil {
+		entries = []db.ExerciseScorecardEntry{}
+	}
+	return map[string]any{
+		"entries": entries,
+	}
+}
+
 func ReadRecommendations(ctx context.Context, store *db.Store, period string) (map[string]any, error) {
 	if store == nil {
 		return emptyRecommendations(period), nil

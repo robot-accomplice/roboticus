@@ -240,8 +240,8 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 			"capacity":           statsstate.ReadCapacity(state.LLM),
 			"efficiency":         efficiency,
 			"model_selections":   modelSelections,
-			"exercise_runs":      invokeHandler(routes.ListExerciseRuns(state.Store)),
-			"exercise_scorecard": invokeHandler(routes.GetExerciseScorecard(state.Store)),
+			"exercise_runs":      statsstate.ReadExerciseRuns(context.Background(), state.Store, 20),
+			"exercise_scorecard": statsstate.ReadExerciseScorecard(context.Background(), state.Store),
 		}
 	}
 

@@ -247,6 +247,20 @@ func TestBuildTopicSnapshots_StatsUsesSharedProducer(t *testing.T) {
 	if len(events) != 1 || events[0]["selected_model"] != "deepseek-v4" {
 		t.Fatalf("model selections events = %#v, want deepseek-v4 row", events)
 	}
+	exerciseRuns, ok := payload["exercise_runs"].(map[string]any)
+	if !ok {
+		t.Fatalf("exercise_runs type = %T", payload["exercise_runs"])
+	}
+	if _, ok := exerciseRuns["runs"]; !ok {
+		t.Fatalf("exercise_runs payload missing runs: %#v", exerciseRuns)
+	}
+	exerciseScorecard, ok := payload["exercise_scorecard"].(map[string]any)
+	if !ok {
+		t.Fatalf("exercise_scorecard type = %T", payload["exercise_scorecard"])
+	}
+	if _, ok := exerciseScorecard["entries"]; !ok {
+		t.Fatalf("exercise_scorecard payload missing entries: %#v", exerciseScorecard)
+	}
 }
 
 func TestBuildTopicSnapshots_StatsDoesNotReplayDBBackedStatsHandlers(t *testing.T) {
@@ -260,6 +274,8 @@ func TestBuildTopicSnapshots_StatsDoesNotReplayDBBackedStatsHandlers(t *testing.
 		"invokeHandler(routes.GetEfficiency",
 		"invokeHandler(routes.GetCapacity",
 		"invokeHandler(routes.GetModelSelections",
+		"invokeHandler(routes.ListExerciseRuns",
+		"invokeHandler(routes.GetExerciseScorecard",
 	} {
 		if strings.Contains(source, forbidden) {
 			t.Fatalf("stats topic retained handler replay %q", forbidden)
