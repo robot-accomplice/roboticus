@@ -24,3 +24,14 @@ func ReadStatus(llmSvc *llm.Service) map[string]any {
 		"note":     note,
 	}
 }
+
+func ReadRoutingBreakers(llmSvc *llm.Service) map[string]any {
+	if llmSvc == nil {
+		return map[string]any{"breakers": map[string]any{}}
+	}
+	breakers := llmSvc.Breakers()
+	if breakers == nil {
+		return map[string]any{"breakers": map[string]any{}}
+	}
+	return map[string]any{"breakers": breakers.Status()}
+}

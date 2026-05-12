@@ -112,6 +112,16 @@ func TestBuildTopicSnapshots_BreakersUsesSharedProducer(t *testing.T) {
 	}
 }
 
+func TestBuildTopicSnapshots_RoutingBreakersDoesNotReplayHandler(t *testing.T) {
+	raw, err := os.ReadFile("ws_topics.go")
+	if err != nil {
+		t.Fatalf("read ws_topics.go: %v", err)
+	}
+	if strings.Contains(string(raw), "invokeHandler(routes.GetBreakers") {
+		t.Fatal("routing breakers topic retained handler replay")
+	}
+}
+
 func TestBuildTopicSnapshots_StatsUsesSharedProducer(t *testing.T) {
 	store := testutil.TempStore(t)
 	if _, err := store.ExecContext(context.Background(),

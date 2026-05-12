@@ -280,7 +280,7 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 	// Routing composite.
 	snapshots[TopicRouting] = func() any {
 		return map[string]any{
-			"breakers":    invokeHandler(routes.GetBreakers(state.LLM)),
+			"breakers":    breakerstate.ReadRoutingBreakers(state.LLM),
 			"diagnostics": invokeHandler(routes.GetRoutingDiagnostics(state.Store, state.Config, state.LLM)),
 		}
 	}
