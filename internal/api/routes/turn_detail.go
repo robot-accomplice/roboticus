@@ -5,14 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/go-chi/chi/v5"
 
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
-	"roboticus/internal/pipeline"
 	"roboticus/internal/sessionstate"
+	"roboticus/internal/turnstate"
 )
 
 // GetTurnContext returns context window analysis for a turn from context_snapshots.
@@ -240,110 +239,15 @@ func GetTurnModelSelection(store *db.Store) http.HandlerFunc {
 func AnalyzeTurn(store *db.Store, llmSvc *llm.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		turnID := chi.URLParam(r, "id")
-		ctx := r.Context()
-
-		// Gather turn data.
-		rq := db.NewRouteQueries(store)
-		row := rq.GetTurnForAnalysis(ctx, turnID)
-		var model string
-		var tokIn, tokOut int64
-		var cost float64
-		if err := row.Scan(&model, &tokIn, &tokOut, &cost); err != nil {
+		result, err := turnstate.Analyze(r.Context(), store, llmSvc, turnID)
+		if errors.Is(err, turnstate.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "turn not found")
 			return
 		}
-		// Cached flag is optional (column may not exist in older schemas).
-		var cached int
-		_ = rq.TurnCachedFlag(ctx, turnID).Scan(&cached)
-
-		// Count tool calls and failures.
-		var toolCount, toolFails int64
-		_ = rq.ToolCallCountsForTurn(ctx, turnID).Scan(&toolCount, &toolFails)
-
-		// Load context snapshot if available.
-		var tokenBudget, sysTok, memTok, histTok, histDepth int64
-		var complexLevel string
-		_ = rq.GetContextSnapshotForAnalysis(ctx, turnID).
-			Scan(&tokenBudget, &sysTok, &memTok, &histTok, &histDepth, &complexLevel)
-
-		// Build TurnData and run analyzer.
-		td := &pipeline.TurnData{
-			TurnID:             turnID,
-			TokenBudget:        tokenBudget,
-			SystemPromptTokens: sysTok,
-			MemoryTokens:       memTok,
-			HistoryTokens:      histTok,
-			HistoryDepth:       histDepth,
-			ComplexityLevel:    complexLevel,
-			Model:              model,
-			Cost:               cost,
-			TokensIn:           tokIn,
-			TokensOut:          tokOut,
-			ToolCallCount:      toolCount,
-			ToolFailureCount:   toolFails,
-			Cached:             cached == 1,
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to analyze turn")
+			return
 		}
-
-		analyzer := pipeline.NewContextAnalyzer()
-		tips := analyzer.AnalyzeTurn(td)
-
-		// Build LLM analysis prompt from heuristic tips.
-		var analysisText string
-		var analysisModel string
-		var analysisTokIn, analysisTokOut int64
-		var analysisCost float64
-
-		prompt := pipeline.BuildTurnAnalysisPrompt(td, tips)
-		if llmSvc != nil {
-			resp, err := llmSvc.Complete(ctx, &llm.Request{
-				Messages:  []llm.Message{{Role: "user", Content: prompt}},
-				MaxTokens: 1200,
-			})
-			if err == nil {
-				analysisText = resp.Content
-				analysisModel = resp.Model
-				analysisTokIn = int64(resp.Usage.InputTokens)
-				analysisTokOut = int64(resp.Usage.OutputTokens)
-				_ = analysisCost // cost tracked by LLM service internally
-			} else {
-				analysisText = pipeline.BuildHeuristicSummary(tips)
-			}
-		} else {
-			analysisText = pipeline.BuildHeuristicSummary(tips)
-		}
-
-		recommendations := turnRecommendationsFromTips(tips)
-		writeJSON(w, http.StatusOK, map[string]any{
-			"turn_id":         turnID,
-			"status":          "complete",
-			"heuristic_tips":  tips,
-			"analysis":        analysisText,
-			"summary":         analysisText,
-			"recommendations": recommendations,
-			"analysis_model":  analysisModel,
-			"tokens_in":       analysisTokIn,
-			"tokens_out":      analysisTokOut,
-			"cost":            analysisCost,
-		})
+		writeJSON(w, http.StatusOK, result)
 	}
-}
-
-func turnRecommendationsFromTips(tips []pipeline.Tip) []map[string]any {
-	recommendations := make([]map[string]any, 0, len(tips))
-	for _, tip := range tips {
-		action := strings.TrimSpace(tip.Suggestion)
-		if action == "" {
-			action = strings.TrimSpace(tip.Message)
-		}
-		if action == "" {
-			continue
-		}
-		recommendations = append(recommendations, map[string]any{
-			"rule_name": tip.RuleName,
-			"severity":  tip.Severity,
-			"message":   tip.Message,
-			"action":    action,
-		})
-	}
-	return recommendations
 }

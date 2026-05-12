@@ -11325,7 +11325,15 @@
         var g = parseInt(s.getAttribute('data-grade'));
         if (g <= grade) { s.classList.add('filled'); } else { s.classList.remove('filled'); }
       });
-      firstPartyControlUnavailable('Turn feedback');
+      App._wsControlRequest('turn.feedback', {
+        turn_id: turnId,
+        session_id: App._activeSession && App._activeSession.id ? App._activeSession.id : '',
+        grade: grade
+      }, 15000).then(function() {
+        toast('Turn feedback saved');
+      }).catch(function(err) {
+        toast((err && err.message) || 'Feedback failed');
+      });
       return;
     }
     // Grade comment toggle
@@ -11361,7 +11369,17 @@
       var gradeRow = commentSave.parentElement.previousElementSibling;
       var filledStars = gradeRow ? gradeRow.querySelectorAll('.star.filled').length : 0;
       var grade = filledStars > 0 ? filledStars : 3;
-      firstPartyControlUnavailable('Turn feedback comment');
+      App._wsControlRequest('turn.feedback', {
+        turn_id: turnId,
+        session_id: App._activeSession && App._activeSession.id ? App._activeSession.id : '',
+        grade: grade,
+        comment: comment
+      }, 15000).then(function() {
+        toast('Turn feedback saved');
+        if (commentSave.parentElement) commentSave.parentElement.remove();
+      }).catch(function(err) {
+        toast((err && err.message) || 'Feedback failed');
+      });
       return;
     }
     // Context Explorer: session selection
@@ -11497,7 +11515,29 @@
     if (analyzeBtn) {
       var turnId = analyzeBtn.getAttribute('data-analyze-turn');
       analyzeBtn.disabled = true; analyzeBtn.textContent = 'Analyzing\u2026';
-      firstPartyControlUnavailable('Turn analysis').catch(function(err) {
+      App._wsControlRequest('turn.analyze', { turn_id: turnId }, 60000).then(function(result) {
+        var shell = analyzeBtn.closest('.ctx-turn-detail') || analyzeBtn.parentElement;
+        if (!shell) return;
+        var existing = shell.querySelector('.ctx-analysis-result');
+        if (existing) existing.remove();
+        var resultEl = document.createElement('div');
+        resultEl.className = 'ctx-section ctx-analysis-result';
+        var summary = result.summary || result.analysis || 'No analysis summary returned.';
+        var recs = Array.isArray(result.recommendations) ? result.recommendations : [];
+        var html = '<h4 style="margin:0 0 0.5rem;font-size:0.75rem;color:var(--accent)">TURN ANALYSIS</h4>'
+          + '<div class="md-content">' + renderSafeMarkdown(summary) + '</div>';
+        if (recs.length > 0) {
+          html += '<h4 style="margin:0.75rem 0 0.35rem;font-size:0.75rem;color:var(--muted)">RECOMMENDATIONS</h4><ul class="rca-recommendations">';
+          recs.forEach(function(rec) {
+            html += '<li><strong>' + esc(rec.severity || 'info') + '</strong>: ' + esc(rec.action || rec.message || '') + '</li>';
+          });
+          html += '</ul>';
+        }
+        setHtml(resultEl, html);
+        analyzeBtn.insertAdjacentElement('afterend', resultEl);
+        analyzeBtn.textContent = 'Analyze with AI';
+        analyzeBtn.disabled = false;
+      }).catch(function(err) {
         analyzeBtn.textContent = 'Analyze with AI'; analyzeBtn.disabled = false;
         toast(err.message || 'Analysis failed');
       });

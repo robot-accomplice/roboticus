@@ -28,8 +28,10 @@ import (
 	"roboticus/internal/plugin"
 	"roboticus/internal/pluginstate"
 	"roboticus/internal/schedule"
+	"roboticus/internal/sessionstate"
 	"roboticus/internal/skillstate"
 	"roboticus/internal/themestate"
+	"roboticus/internal/turnstate"
 	"roboticus/internal/workspacestate"
 )
 
@@ -353,6 +355,8 @@ const (
 	controlSessionsDetail    = "sessions.detail"
 	controlSessionsArchive   = "sessions.archive"
 	controlSessionsDelete    = "sessions.delete"
+	controlTurnFeedback      = "turn.feedback"
+	controlTurnAnalyze       = "turn.analyze"
 	controlCronCreate        = "cron.create"
 	controlCronUpdate        = "cron.update"
 	controlCronDelete        = "cron.delete"
@@ -424,6 +428,10 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleSessionsArchiveControl(ctx, deps, cmd)
 	case controlSessionsDelete:
 		return handleSessionsDeleteControl(ctx, deps, cmd)
+	case controlTurnFeedback:
+		return handleTurnFeedbackControl(ctx, deps, cmd)
+	case controlTurnAnalyze:
+		return handleTurnAnalyzeControl(ctx, deps, cmd)
 	case controlCronCreate:
 		return handleCronCreateControl(ctx, deps, cmd)
 	case controlCronUpdate:
@@ -1039,6 +1047,71 @@ func handleSessionsDeleteControl(ctx context.Context, deps WSHandlerDeps, cmd Co
 	}
 }
 
+func handleTurnFeedbackControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	turnID := stringFromPatch(cmd.Patch, "turn_id")
+	sessionID := stringFromPatch(cmd.Patch, "session_id")
+	comment := stringFromPatch(cmd.Patch, "comment")
+	grade, ok := intFromPatch(cmd.Patch, "grade")
+	if !ok {
+		return controlErrorWithRequest("turn.feedback.error", "invalid_request", "grade is required", nil, requestID)
+	}
+	input := sessionstate.TurnFeedbackInput{
+		TurnID:    turnID,
+		SessionID: sessionID,
+		Grade:     grade,
+		Comment:   comment,
+	}
+	var data map[string]any
+	if update, _ := cmd.Patch["update"].(bool); update {
+		if err := sessionstate.UpdateTurnFeedback(ctx, deps.Store, input); err != nil {
+			return turnFeedbackError(err, requestID)
+		}
+		data = map[string]any{"request_id": requestID, "status": "updated", "turn_id": turnID}
+	} else {
+		result, err := sessionstate.CreateTurnFeedback(ctx, deps.Store, input)
+		if err != nil {
+			return turnFeedbackError(err, requestID)
+		}
+		data = map[string]any{"request_id": requestID, "status": "created", "id": result.ID, "turn_id": turnID}
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicSessions)
+	}
+	return ServerMessage{
+		Type:      "turn.feedback.response",
+		Data:      data,
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handleTurnAnalyzeControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	turnID := stringFromPatch(cmd.Patch, "turn_id")
+	result, err := turnstate.Analyze(ctx, deps.Store, deps.LLM, turnID)
+	if errors.Is(err, turnstate.ErrNotFound) {
+		return controlErrorWithRequest("turn.analyze.error", "not_found", "turn not found", nil, requestID)
+	}
+	if err != nil {
+		return controlErrorWithRequest("turn.analyze.error", "analyze_failed", err.Error(), nil, requestID)
+	}
+	return ServerMessage{
+		Type:      "turn.analyze.response",
+		Data:      controlResponseData(requestID, result),
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func turnFeedbackError(err error, requestID string) ServerMessage {
+	code := "feedback_failed"
+	if errors.Is(err, sessionstate.ErrInvalidFeedback) {
+		code = "invalid_feedback"
+	} else if errors.Is(err, sessionstate.ErrNotFound) {
+		code = "not_found"
+	}
+	return controlErrorWithRequest("turn.feedback.error", code, err.Error(), nil, requestID)
+}
+
 func handleRosterModelControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
 	agent, _ := cmd.Patch["agent"].(string)
 	model, _ := cmd.Patch["model"].(string)
@@ -1363,6 +1436,20 @@ func stringSliceFromAny(value any) []string {
 func stringFromPatch(patch map[string]any, key string) string {
 	value, _ := patch[key].(string)
 	return value
+}
+
+func intFromPatch(patch map[string]any, key string) (int, bool) {
+	switch value := patch[key].(type) {
+	case int:
+		return value, true
+	case float64:
+		return int(value), true
+	case json.Number:
+		n, err := value.Int64()
+		return int(n), err == nil
+	default:
+		return 0, false
+	}
 }
 
 func optionalStringFromPatch(patch map[string]any, key string) *string {

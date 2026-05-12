@@ -868,6 +868,69 @@ func TestWebSocketControl_AgentMessageUsesDashboardPreset(t *testing.T) {
 	}
 }
 
+func TestWebSocketControl_TurnFeedbackUsesSessionState(t *testing.T) {
+	store := testutil.TempStore(t)
+	if _, err := store.ExecContext(context.Background(), `INSERT INTO sessions (id, agent_id, scope_key) VALUES ('s1', 'a1', 'test')`); err != nil {
+		t.Fatalf("insert session: %v", err)
+	}
+	if _, err := store.ExecContext(context.Background(), `INSERT INTO turns (id, session_id) VALUES ('t1', 's1')`); err != nil {
+		t.Fatalf("insert turn: %v", err)
+	}
+	payload, err := json.Marshal(ControlCommand{
+		Command: controlTurnFeedback,
+		Patch: map[string]any{
+			"request_id": "r-feedback",
+			"turn_id":    "t1",
+			"session_id": "s1",
+			"grade":      4,
+			"comment":    "useful",
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal feedback: %v", err)
+	}
+	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{Store: store}, payload)
+	if msg.Type != "turn.feedback.response" {
+		t.Fatalf("feedback type = %q data=%#v", msg.Type, msg.Data)
+	}
+	var count int
+	if err := store.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM turn_feedback WHERE turn_id = 't1' AND grade = 4 AND comment = 'useful'`).Scan(&count); err != nil {
+		t.Fatalf("query feedback: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("feedback count = %d, want 1", count)
+	}
+}
+
+func TestWebSocketControl_TurnAnalyzeUsesTurnState(t *testing.T) {
+	store := testutil.TempStore(t)
+	if _, err := store.ExecContext(context.Background(), `INSERT INTO sessions (id, agent_id, scope_key) VALUES ('s1', 'a1', 'test')`); err != nil {
+		t.Fatalf("insert session: %v", err)
+	}
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO turns (id, session_id, model, tokens_in, tokens_out, cost) VALUES ('t1', 's1', 'test/model', 100, 50, 0.01)`); err != nil {
+		t.Fatalf("insert turn: %v", err)
+	}
+	payload, err := json.Marshal(ControlCommand{
+		Command: controlTurnAnalyze,
+		Patch:   map[string]any{"request_id": "r-analyze", "turn_id": "t1"},
+	})
+	if err != nil {
+		t.Fatalf("marshal analyze: %v", err)
+	}
+	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{Store: store}, payload)
+	if msg.Type != "turn.analyze.response" {
+		t.Fatalf("analyze type = %q data=%#v", msg.Type, msg.Data)
+	}
+	data := msg.Data.(map[string]any)
+	if data["request_id"] != "r-analyze" {
+		t.Fatalf("analyze data = %#v", data)
+	}
+	if data["turn_id"] != "t1" {
+		t.Fatalf("turn id = %#v, want t1", data["turn_id"])
+	}
+}
+
 type recordingRunner struct {
 	cfg     pipeline.Config
 	input   pipeline.Input

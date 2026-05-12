@@ -822,7 +822,7 @@ func TestDashboard_TurnAnalyzeUsesContextTurnIDContract(t *testing.T) {
 
 	required := []string{
 		`data-analyze-turn="' + esc(self._ctxActiveTurn.id) + '"`,
-		`firstPartyControlUnavailable('Turn analysis')`,
+		`App._wsControlRequest('turn.analyze'`,
 		`toast(err.message || 'Analysis failed')`,
 	}
 	for _, needle := range required {
@@ -842,7 +842,7 @@ func TestDashboard_TurnAnalyzeDoesNotUseRESTUntilWebSocketControlExists(t *testi
 	required := []string{
 		`var analyzeBtn = e.target.closest('[data-analyze-turn]');`,
 		`analyzeBtn.disabled = true; analyzeBtn.textContent = 'Analyzing\u2026';`,
-		`firstPartyControlUnavailable('Turn analysis')`,
+		`App._wsControlRequest('turn.analyze'`,
 		`analyzeBtn.textContent = 'Analyze with AI'; analyzeBtn.disabled = false;`,
 	}
 	for _, needle := range required {
@@ -852,6 +852,26 @@ func TestDashboard_TurnAnalyzeDoesNotUseRESTUntilWebSocketControlExists(t *testi
 	}
 	if strings.Contains(content, `/api/turns/`) || strings.Contains(content, `'/analyze'`) {
 		t.Fatal("dashboard turn analysis must not call first-party REST")
+	}
+}
+
+func TestDashboard_TurnFeedbackUsesWebSocketControl(t *testing.T) {
+	data, err := os.ReadFile("dashboard_spa.html")
+	if err != nil {
+		t.Skipf("dashboard_spa.html not found: %v", err)
+	}
+	content := string(data)
+
+	for _, blocked := range []string{
+		`firstPartyControlUnavailable('Turn feedback')`,
+		`firstPartyControlUnavailable('Turn feedback comment')`,
+	} {
+		if strings.Contains(content, blocked) {
+			t.Fatalf("dashboard retained blocked turn feedback placeholder %q", blocked)
+		}
+	}
+	if count := strings.Count(content, `App._wsControlRequest('turn.feedback'`); count < 2 {
+		t.Fatalf("dashboard turn feedback websocket control count = %d, want at least 2", count)
 	}
 }
 
