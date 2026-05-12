@@ -37,11 +37,11 @@ func TestRootCmd_HasExpectedSubcommands(t *testing.T) {
 	}
 
 	expected := []string{
-		"serve", "check", "config", "init", "setup",
+		"serve", "config", "init", "setup",
 		"sessions", "memory", "models", "cron", "channels",
 		"admin", "auth", "circuit", "mcp",
 		"logs", "metrics", "keystore", "security", "mechanic",
-		"defrag", "migrate", "reset", "update", "upgrade",
+		"migrate", "reset", "update", "upgrade",
 		"version", "profile", "plugins", "skills",
 		"wallet", "web", "tui", "completion", "ingest",
 		"service",

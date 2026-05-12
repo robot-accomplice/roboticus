@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -714,16 +715,20 @@ func TestModel_Init(t *testing.T) {
 // createSession command
 // ---------------------------------------------------------------------------
 
-func TestCreateSession_NonRESTSeamUnavailable(t *testing.T) {
-	m := NewModel("", "")
+func TestCreateSession_UsesLocalRunner(t *testing.T) {
+	runner := &fakeTUIRunner{sessionID: "session-123456"}
+	m := NewModelWithRunner("", "", runner)
 	cmd := m.createSession()
 	msg := cmd()
-	if errMsg, ok := msg.(errorMsg); ok {
-		if !strings.Contains(errMsg.err.Error(), "non-REST") {
-			t.Errorf("error = %v", errMsg.err)
-		}
-	} else {
-		t.Errorf("expected errorMsg, got %T", msg)
+	created, ok := msg.(sessionCreatedMsg)
+	if !ok {
+		t.Fatalf("expected sessionCreatedMsg, got %T", msg)
+	}
+	if created.sessionID != "session-123456" {
+		t.Fatalf("sessionID = %q", created.sessionID)
+	}
+	if runner.createCalls != 1 {
+		t.Fatalf("createCalls = %d", runner.createCalls)
 	}
 }
 
@@ -731,18 +736,65 @@ func TestCreateSession_NonRESTSeamUnavailable(t *testing.T) {
 // sendMessage command
 // ---------------------------------------------------------------------------
 
-func TestSendMessage_NonRESTSeamUnavailable(t *testing.T) {
-	m := NewModel("", "")
+func TestSendMessage_UsesLocalRunner(t *testing.T) {
+	runner := &fakeTUIRunner{reply: "hello from local pipeline"}
+	m := NewModelWithRunner("", "", runner)
 	m.sessionID = "sess-1"
 	cmd := m.sendMessage("hello bot")
 	msg := cmd()
-	if errMsg, ok := msg.(errorMsg); ok {
-		if !strings.Contains(errMsg.err.Error(), "non-REST") {
-			t.Errorf("error = %v", errMsg.err)
-		}
-	} else {
-		t.Errorf("expected errorMsg, got %T", msg)
+	reply, ok := msg.(agentReplyMsg)
+	if !ok {
+		t.Fatalf("expected agentReplyMsg, got %T", msg)
 	}
+	if reply.content != "hello from local pipeline" {
+		t.Fatalf("content = %q", reply.content)
+	}
+	if runner.lastSessionID != "sess-1" || runner.lastContent != "hello bot" {
+		t.Fatalf("runner call = session %q content %q", runner.lastSessionID, runner.lastContent)
+	}
+}
+
+func TestSendMessage_LocalRunnerFailureRendersError(t *testing.T) {
+	runner := &fakeTUIRunner{err: fmt.Errorf("model route unavailable")}
+	m := NewModelWithRunner("", "", runner)
+	m.sessionID = "sess-1"
+	msg := m.sendMessage("hello bot")()
+	got, ok := msg.(errorMsg)
+	if !ok {
+		t.Fatalf("expected errorMsg, got %T", msg)
+	}
+	if !strings.Contains(got.err.Error(), "model route unavailable") {
+		t.Fatalf("err = %v", got.err)
+	}
+}
+
+type fakeTUIRunner struct {
+	sessionID     string
+	reply         string
+	err           error
+	createCalls   int
+	lastSessionID string
+	lastContent   string
+}
+
+func (f *fakeTUIRunner) CreateSession(context.Context) (string, error) {
+	f.createCalls++
+	if f.err != nil {
+		return "", f.err
+	}
+	if strings.TrimSpace(f.sessionID) == "" {
+		return "session-1", nil
+	}
+	return f.sessionID, nil
+}
+
+func (f *fakeTUIRunner) SendMessage(_ context.Context, sessionID, content string) (string, error) {
+	f.lastSessionID = sessionID
+	f.lastContent = content
+	if f.err != nil {
+		return "", f.err
+	}
+	return f.reply, nil
 }
 
 // asModel extracts the Model from a tea.Model, handling both value and pointer receivers.

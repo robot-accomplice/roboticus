@@ -92,5 +92,3 @@ func runCheck() error {
 	fmt.Println("\nAll checks passed.")
 	return nil
 }
-
-var checkCmd = newCheckCmd(true)

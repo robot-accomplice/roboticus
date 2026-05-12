@@ -60,7 +60,7 @@ func TestFirstPartyUIFunctionalityAuditCoversCLIAndTUI(t *testing.T) {
 		"isolated config path",
 		"isolated database",
 		"CLI commands do not use Roboticus HTTP API loopback",
-		"TUI either works through an approved TUI transport",
+		"TUI works through an approved direct local application/pipeline seam",
 	} {
 		if !strings.Contains(audit, required) {
 			t.Fatalf("first-party UI functionality audit missing CLI/TUI release-gate text %q", required)

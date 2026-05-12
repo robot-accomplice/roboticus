@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -25,7 +26,7 @@ type ChatMessage struct {
 	Timestamp time.Time
 }
 
-// ConnectionStatus tracks the WebSocket connection state.
+// ConnectionStatus tracks local runtime readiness for the TUI.
 type ConnectionStatus int
 
 const (
@@ -55,15 +56,29 @@ type Model struct {
 	// Config.
 	baseURL string
 	apiKey  string
+	runner  Runner
+}
+
+// Runner is the local application seam used by the TUI. The implementation is
+// supplied by cmd/tuicmd so the TUI package does not own runtime construction.
+type Runner interface {
+	CreateSession(context.Context) (string, error)
+	SendMessage(context.Context, string, string) (string, error)
 }
 
 // NewModel creates a new TUI model.
 func NewModel(baseURL, apiKey string) Model {
+	return NewModelWithRunner(baseURL, apiKey, nil)
+}
+
+// NewModelWithRunner creates a TUI model with an injected local runner.
+func NewModelWithRunner(baseURL, apiKey string, runner Runner) Model {
 	return Model{
 		focused: PanelInput,
 		status:  StatusConnecting,
 		baseURL: baseURL,
 		apiKey:  apiKey,
+		runner:  runner,
 	}
 }
 
@@ -89,7 +104,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case sessionCreatedMsg:
 		m.sessionID = msg.sessionID
 		m.status = StatusConnected
-		m.addLog("Session created: " + msg.sessionID[:8])
+		m.addLog("Session created: " + shortID(msg.sessionID))
 		return m, nil
 
 	case agentReplyMsg:
@@ -104,6 +119,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case errorMsg:
 		m.addLog("ERROR: " + msg.err.Error())
+		if msg.disconnected {
+			m.status = StatusDisconnected
+		}
 		m.streaming = false
 		return m, nil
 	}
@@ -299,18 +317,52 @@ func visibleMessages(height int) int {
 
 type sessionCreatedMsg struct{ sessionID string }
 type agentReplyMsg struct{ content string }
-type errorMsg struct{ err error }
+type errorMsg struct {
+	err          error
+	disconnected bool
+}
 
 // --- Commands ---
 
 func (m Model) createSession() tea.Cmd {
 	return func() tea.Msg {
-		return errorMsg{fmt.Errorf("TUI is unavailable until a non-REST session/control seam is implemented")}
+		if m.runner == nil {
+			return errorMsg{err: fmt.Errorf("TUI local runtime is not configured"), disconnected: true}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		sessionID, err := m.runner.CreateSession(ctx)
+		if err != nil {
+			return errorMsg{err: err, disconnected: true}
+		}
+		if strings.TrimSpace(sessionID) == "" {
+			return errorMsg{err: fmt.Errorf("TUI local runtime did not return a session id"), disconnected: true}
+		}
+		return sessionCreatedMsg{sessionID: sessionID}
 	}
 }
 
 func (m Model) sendMessage(content string) tea.Cmd {
 	return func() tea.Msg {
-		return errorMsg{fmt.Errorf("TUI message sending is unavailable until a non-REST pipeline seam is implemented")}
+		if m.runner == nil {
+			return errorMsg{err: fmt.Errorf("TUI local runtime is not configured"), disconnected: true}
+		}
+		if strings.TrimSpace(m.sessionID) == "" {
+			return errorMsg{err: fmt.Errorf("session is not ready yet")}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		reply, err := m.runner.SendMessage(ctx, m.sessionID, content)
+		if err != nil {
+			return errorMsg{err: err}
+		}
+		return agentReplyMsg{content: reply}
 	}
+}
+
+func shortID(id string) string {
+	if len(id) <= 8 {
+		return id
+	}
+	return id[:8]
 }

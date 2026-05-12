@@ -63,14 +63,14 @@ func TestCLI_TopLevelCommands(t *testing.T) {
 	cmds := commandMap(rootCmd)
 
 	expected := []string{
-		"serve", "init", "setup", "check", "version",
+		"serve", "init", "setup", "version",
 		"update", "status", "mechanic", "logs", "circuit",
 		"sessions", "memory", "skills", "mcp", "schedule",
 		"metrics", "wallet", "auth", "config", "models",
 		"plugins", "agents", "agency", "channels", "security", "keystore",
 		"migrate", "daemon", "web", "reset", "uninstall",
 		"completion", "cron", "profile", "tui", "ingest",
-		"defrag", "admin", "upgrade",
+		"admin", "upgrade",
 	}
 
 	for _, name := range expected {
@@ -141,8 +141,6 @@ func TestCLI_CommandGroups(t *testing.T) {
 		"channels":   cliGroupAutomation,
 		"cron":       cliGroupAutomation,
 		"admin":      cliGroupAdmin,
-		"check":      cliGroupRuntime,
-		"defrag":     cliGroupRuntime,
 		"metrics":    cliGroupRuntime,
 		"migrate":    cliGroupRuntime,
 		"reset":      cliGroupRuntime,

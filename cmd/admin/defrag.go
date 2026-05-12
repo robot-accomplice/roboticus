@@ -44,7 +44,6 @@ func newDefragCmd(hidden bool) *cobra.Command {
 	return cmd
 }
 
-var defragCmd = newDefragCmd(true)
 
 func runDefragDB() error {
 	cfg, err := cmdutil.LoadConfig()
