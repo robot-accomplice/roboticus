@@ -3,9 +3,14 @@ package skillstate
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 
+	agentskills "roboticus/internal/agent/skills"
+	"roboticus/internal/core"
 	"roboticus/internal/db"
 )
 
@@ -22,6 +27,12 @@ type Skill struct {
 	LastUsedAt  string `json:"last_used_at,omitempty"`
 	Installed   bool   `json:"installed,omitempty"`
 	Source      string `json:"source,omitempty"`
+}
+
+type ReloadResult struct {
+	Loaded []string `json:"loaded"`
+	Count  int      `json:"count"`
+	Note   string   `json:"note"`
 }
 
 func List(ctx context.Context, store *db.Store) ([]Skill, error) {
@@ -96,6 +107,46 @@ func Get(ctx context.Context, store *db.Store, idOrName string) (Skill, bool, er
 	return Skill{}, false, nil
 }
 
+func ReconcileFromDisk(ctx context.Context, store *db.Store, cfg *core.Config) (ReloadResult, error) {
+	if store == nil {
+		return ReloadResult{}, errors.New("skills database is not configured")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	loader := agentskills.NewLoader()
+	loaded := make([]*agentskills.Skill, 0)
+	for _, dir := range skillDirs(cfg) {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return ReloadResult{}, err
+		}
+		loaded = append(loaded, loader.LoadFromDir(dir)...)
+	}
+
+	repo := db.NewSkillsRepository(store)
+	names := make([]string, 0, len(loaded))
+	seen := map[string]struct{}{}
+	for _, skill := range loaded {
+		if skill == nil || strings.TrimSpace(skill.Name()) == "" {
+			continue
+		}
+		key := strings.ToLower(strings.TrimSpace(skill.Name()))
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		if err := repo.UpsertDiscovered(ctx, discoveredSkillRow(skill)); err != nil {
+			return ReloadResult{}, err
+		}
+		names = append(names, skill.Name())
+	}
+	return ReloadResult{
+		Loaded: names,
+		Count:  len(names),
+		Note:   "skill files reconciled into the local registry; restart or use the daemon reload control for an already-running daemon to refresh in-memory matcher state",
+	}, nil
+}
+
 func getByID(ctx context.Context, store *db.Store, id string) (Skill, error) {
 	row := db.NewRouteQueries(store).GetSkillByID(ctx, id)
 	var skill Skill
@@ -122,6 +173,67 @@ func getByID(ctx context.Context, store *db.Store, id string) (Skill, error) {
 		skill.LastUsedAt = lastUsed.String
 	}
 	return skill, nil
+}
+
+func skillDirs(cfg *core.Config) []string {
+	seen := map[string]struct{}{}
+	var dirs []string
+	add := func(path string) {
+		path = strings.TrimSpace(path)
+		if path == "" {
+			return
+		}
+		clean := filepath.Clean(path)
+		if _, ok := seen[clean]; ok {
+			return
+		}
+		seen[clean] = struct{}{}
+		dirs = append(dirs, clean)
+	}
+	if cfg != nil {
+		configured := strings.TrimSpace(cfg.Skills.Directory)
+		add(configured)
+		if configured == "" || sameCleanPath(configured, cfg.Agent.Workspace) {
+			add(filepath.Join(core.ConfigDir(), "skills"))
+		}
+	}
+	if len(dirs) == 0 {
+		add(filepath.Join(core.ConfigDir(), "skills"))
+	}
+	return dirs
+}
+
+func sameCleanPath(a, b string) bool {
+	a = strings.TrimSpace(a)
+	b = strings.TrimSpace(b)
+	return a != "" && b != "" && filepath.Clean(a) == filepath.Clean(b)
+}
+
+func discoveredSkillRow(skill *agentskills.Skill) db.DiscoveredSkillRow {
+	kind := "instruction"
+	if skill.Type == agentskills.Structured {
+		kind = "structured"
+	}
+	triggersJSON, _ := json.Marshal(skill.Manifest.Triggers.Keywords)
+	toolNames := make([]string, 0, len(skill.Manifest.ToolChain))
+	for _, step := range skill.Manifest.ToolChain {
+		if name := strings.TrimSpace(step.ToolName); name != "" {
+			toolNames = append(toolNames, name)
+		}
+	}
+	toolChainJSON, _ := json.Marshal(toolNames)
+	return db.DiscoveredSkillRow{
+		Name:           skill.Name(),
+		Kind:           kind,
+		Description:    skill.Manifest.Description,
+		SourcePath:     skill.SourcePath,
+		ContentHash:    skill.Hash,
+		TriggersJSON:   string(triggersJSON),
+		ToolChainJSON:  string(toolChainJSON),
+		Version:        skill.Manifest.Version,
+		Author:         skill.Manifest.Author,
+		RegistrySource: "local",
+	}
 }
 
 func scanSkill(rows *sql.Rows) (Skill, error) {

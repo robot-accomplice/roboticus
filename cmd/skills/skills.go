@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"roboticus/cmd/internal/cmdutil"
+	"roboticus/cmd/updatecmd"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/skillstate"
@@ -42,7 +44,12 @@ var skillsReloadCmd = &cobra.Command{
 	Use:   "reload",
 	Short: "Reload skills from disk",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return cmdutil.NonRESTControlUnavailable("skills reload")
+		data, err := reloadLocalSkills(commandContext(cmd))
+		if err != nil {
+			return err
+		}
+		cmdutil.PrintJSON(data)
+		return nil
 	},
 }
 
@@ -100,7 +107,12 @@ var skillsCatalogInstallCmd = &cobra.Command{
 	Short: "Install skills from the catalog",
 	Args:  cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return cmdutil.NonRESTControlUnavailable("skills catalog install")
+		data, err := installLocalCatalogSkills(commandContext(cmd), args)
+		if err != nil {
+			return err
+		}
+		cmdutil.PrintJSON(data)
+		return nil
 	},
 }
 
@@ -351,6 +363,74 @@ func readLocalSkill(ctx context.Context, idOrName string) (skillstate.Skill, boo
 	return skillstate.Get(ctx, store, idOrName)
 }
 
+func reloadLocalSkills(ctx context.Context) (skillstate.ReloadResult, error) {
+	store, closeStore, err := openSkillsStore()
+	if err != nil {
+		return skillstate.ReloadResult{}, err
+	}
+	defer closeStore()
+	if store == nil {
+		return skillstate.ReloadResult{}, fmt.Errorf("skills database is not configured")
+	}
+	cfg, err := cmdutil.LoadConfig()
+	if err != nil {
+		return skillstate.ReloadResult{}, err
+	}
+	return skillstate.ReconcileFromDisk(ctx, store, &cfg)
+}
+
+func installLocalCatalogSkills(ctx context.Context, names []string) (map[string]any, error) {
+	store, closeStore, err := openSkillsStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	if store == nil {
+		return nil, fmt.Errorf("skills database is not configured")
+	}
+	cfg, err := cmdutil.LoadConfig()
+	if err != nil {
+		return nil, err
+	}
+	skillsDir := strings.TrimSpace(cfg.Skills.Directory)
+	if skillsDir == "" {
+		skillsDir = filepath.Join(core.ConfigDir(), "skills")
+	}
+	manifest, err := updatecmd.FetchRegistryManifest(ctx, updatecmd.ResolveRegistryURL(cmdutil.EffectiveConfigPath()))
+	if err != nil {
+		return nil, err
+	}
+	installer := db.NewInstaller(store, skillsDir)
+	installed := make([]map[string]string, 0, len(names))
+	for _, requested := range names {
+		fileName, expectedHash, ok := resolveSkillCatalogFile(manifest.Packs.Skills.Files, requested)
+		if !ok {
+			return nil, fmt.Errorf("catalog skill %q not found", requested)
+		}
+		if !safeCatalogSkillPath(fileName) {
+			return nil, fmt.Errorf("unsafe catalog skill path %q", fileName)
+		}
+		content, err := fetchCatalogSkill(ctx, updatecmd.ResolveRegistryURL(cmdutil.EffectiveConfigPath()), manifest.Packs.Skills.Path, fileName)
+		if err != nil {
+			return nil, err
+		}
+		hash := updatecmd.BytesSHA256([]byte(content))
+		if expectedHash != "" && !strings.EqualFold(hash, expectedHash) {
+			return nil, fmt.Errorf("skill %s checksum mismatch: expected=%s received=%s", fileName, expectedHash, hash)
+		}
+		name := strings.TrimSuffix(filepath.Base(fileName), filepath.Ext(fileName))
+		path, err := installer.Install(ctx, name, content)
+		if err != nil {
+			return nil, fmt.Errorf("install catalog skill %q: %w", requested, err)
+		}
+		installed = append(installed, map[string]string{"name": name, "file": fileName, "path": path})
+	}
+	return map[string]any{
+		"source":    "registry_skill_pack",
+		"installed": installed,
+	}, nil
+}
+
 func activateLocalCatalogSkills(ctx context.Context, names []string) (map[string]any, error) {
 	store, closeStore, err := openSkillsStore()
 	if err != nil {
@@ -376,6 +456,61 @@ func activateLocalCatalogSkills(ctx context.Context, names []string) (map[string
 		"source":    "local_skill_registry",
 		"activated": activated,
 	}, nil
+}
+
+func resolveSkillCatalogFile(files map[string]string, requested string) (string, string, bool) {
+	requested = strings.TrimSpace(requested)
+	if requested == "" {
+		return "", "", false
+	}
+	candidates := []string{requested}
+	if filepath.Ext(requested) == "" {
+		for _, ext := range []string{".md", ".toml", ".yaml", ".yml"} {
+			candidates = append(candidates, requested+ext)
+		}
+	}
+	for _, candidate := range candidates {
+		if hash, ok := files[candidate]; ok {
+			return candidate, hash, true
+		}
+	}
+	for file, hash := range files {
+		base := strings.TrimSuffix(filepath.Base(file), filepath.Ext(file))
+		if strings.EqualFold(base, requested) || strings.EqualFold(file, requested) {
+			return file, hash, true
+		}
+	}
+	return "", "", false
+}
+
+func safeCatalogSkillPath(name string) bool {
+	name = strings.TrimSpace(name)
+	return name != "" && !filepath.IsAbs(name) && !strings.HasPrefix(filepath.Clean(name), "..")
+}
+
+func fetchCatalogSkill(ctx context.Context, registryURL, packPath, fileName string) (string, error) {
+	baseURL := registryURL
+	if idx := strings.LastIndex(registryURL, "/"); idx >= 0 {
+		baseURL = registryURL[:idx]
+	}
+	url := baseURL + "/" + strings.TrimPrefix(packPath, "/") + fileName
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return "", err
+	}
+	resp, err := updatecmd.UpdateHTTPClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("catalog skill download returned %s", resp.Status)
+	}
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", err
+	}
+	return string(raw), nil
 }
 
 func openSkillsStore() (*db.Store, func(), error) {

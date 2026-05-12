@@ -317,9 +317,26 @@ func TestSkillsListCmd_WithMockServer(t *testing.T) {
 }
 
 func TestSkillsReloadCmd_WithMockServer(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "skills-reload.db")
+	oldDB := viper.GetString("database.path")
+	oldSkillsDir := viper.GetString("skills.directory")
+	viper.Set("database.path", dbPath)
+	viper.Set("skills.directory", filepath.Join(t.TempDir(), "skills"))
+	t.Cleanup(func() {
+		restoreAPITestDatabasePath(oldDB)
+		viper.Set("skills.directory", oldSkillsDir)
+	})
+	store, err := db.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open skills reload db: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close skills reload db: %v", err)
+	}
+
 	cmd := findSubCmd(t, "skills", "reload")
-	if err := cmd.RunE(cmd, nil); err == nil || !strings.Contains(err.Error(), "non-REST") {
-		t.Fatalf("skills reload error = %v, want non-REST unavailable", err)
+	if err := cmd.RunE(cmd, nil); err != nil {
+		t.Fatalf("skills reload: %v", err)
 	}
 }
 
