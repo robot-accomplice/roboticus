@@ -15,29 +15,36 @@ import (
 	"roboticus/internal/db"
 )
 
-var defragCmd = &cobra.Command{
-	Use:   "defrag",
-	Short: "Database optimization or code quality scanning",
-	Long: `Defrag operates in two modes:
+func newDefragCmd(hidden bool) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:    "defrag",
+		Short:  "Database optimization or code quality scanning",
+		Hidden: hidden,
+		Long: `Defrag operates in two modes:
 
   --mode=db   (default) Database maintenance: integrity check, FTS rebuild,
               stale data pruning, VACUUM.
 
   --mode=code Code quality scanner: scans source files for legacy naming
               patterns, deprecated function usage, and TODO/FIXME counts.`,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		mode, _ := cmd.Flags().GetString("mode")
+		RunE: func(cmd *cobra.Command, args []string) error {
+			mode, _ := cmd.Flags().GetString("mode")
 
-		switch mode {
-		case "db", "":
-			return runDefragDB()
-		case "code":
-			return runDefragCode()
-		default:
-			return fmt.Errorf("unknown mode %q (expected 'db' or 'code')", mode)
-		}
-	},
+			switch mode {
+			case "db", "":
+				return runDefragDB()
+			case "code":
+				return runDefragCode()
+			default:
+				return fmt.Errorf("unknown mode %q (expected 'db' or 'code')", mode)
+			}
+		},
+	}
+	cmd.Flags().String("mode", "db", "Operation mode: 'db' (database maintenance) or 'code' (quality scan)")
+	return cmd
 }
+
+var defragCmd = newDefragCmd(true)
 
 func runDefragDB() error {
 	cfg, err := cmdutil.LoadConfig()
@@ -240,8 +247,4 @@ func runDefragCode() error {
 	}
 
 	return nil
-}
-
-func init() {
-	defragCmd.Flags().String("mode", "db", "Operation mode: 'db' (database maintenance) or 'code' (quality scan)")
 }

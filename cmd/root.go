@@ -105,10 +105,10 @@ func configureRootCommandGroups() {
 	if !rootCommandGroupsAdded {
 		rootCmd.AddGroup(
 			&cobra.Group{ID: cliGroupRuntime, Title: "Runtime & Operations"},
-			&cobra.Group{ID: cliGroupConfig, Title: "Configuration & Security"},
-			&cobra.Group{ID: cliGroupIntelligence, Title: "Models, Agents & Memory"},
+			&cobra.Group{ID: cliGroupConfig, Title: "Configuration, Identity & Security"},
+			&cobra.Group{ID: cliGroupIntelligence, Title: "Agent Intelligence & Resources"},
 			&cobra.Group{ID: cliGroupAutomation, Title: "Automation & Channels"},
-			&cobra.Group{ID: cliGroupAdmin, Title: "Administration & Maintenance"},
+			&cobra.Group{ID: cliGroupAdmin, Title: "Administration"},
 			&cobra.Group{ID: cliGroupHelp, Title: "Help"},
 		)
 		rootCmd.SetHelpCommandGroupID(cliGroupHelp)
@@ -150,14 +150,14 @@ func configureRootCommandGroups() {
 		"voice":      cliGroupAutomation,
 		"camera":     cliGroupAutomation,
 		"admin":      cliGroupAdmin,
-		"metrics":    cliGroupAdmin,
-		"update":     cliGroupAdmin,
-		"upgrade":    cliGroupAdmin,
-		"version":    cliGroupAdmin,
-		"migrate":    cliGroupAdmin,
-		"defrag":     cliGroupAdmin,
-		"reset":      cliGroupAdmin,
-		"uninstall":  cliGroupAdmin,
+		"metrics":    cliGroupRuntime,
+		"update":     cliGroupRuntime,
+		"upgrade":    cliGroupRuntime,
+		"version":    cliGroupRuntime,
+		"migrate":    cliGroupRuntime,
+		"defrag":     cliGroupRuntime,
+		"reset":      cliGroupRuntime,
+		"uninstall":  cliGroupRuntime,
 		"completion": cliGroupHelp,
 	}
 	for _, command := range rootCmd.Commands() {

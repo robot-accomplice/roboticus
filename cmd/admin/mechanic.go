@@ -359,6 +359,7 @@ var mechanicCmd = &cobra.Command{
 
 func init() {
 	mechanicCmd.Flags().Bool("repair", false, "run VACUUM and integrity check")
+	mechanicCmd.AddCommand(newCheckCmd(false), newDefragCmd(false))
 }
 
 func printMechanicSection(title string) {

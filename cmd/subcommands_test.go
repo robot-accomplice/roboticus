@@ -421,6 +421,13 @@ func TestMechanicCmd_Flags(t *testing.T) {
 	if f.DefValue != "false" {
 		t.Errorf("expected default repair 'false', got %q", f.DefValue)
 	}
+
+	subcommands := commandMap(cmd)
+	for _, name := range []string{"check", "defrag"} {
+		if _, ok := subcommands[name]; !ok {
+			t.Errorf("mechanic command missing subcommand %q", name)
+		}
+	}
 }
 
 func TestIngestCmd_Flags(t *testing.T) {

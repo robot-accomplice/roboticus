@@ -204,6 +204,34 @@ If the theme conflicts with clarity, clarity wins.
   action may need to evolve independently, give it its own verb instead of
   hiding it inside a broader command.
 
+## Root Command Taxonomy
+
+Root help groups are part of the interface contract. A group name must describe
+why the commands belong together, not where the implementation happens to live.
+
+- `Runtime & Operations`: starting, stopping, inspecting, repairing, updating,
+  migrating, resetting, or removing the installed runtime and its operational
+  state. This group owns service lifecycle, logs, health/status, metrics,
+  version/update/upgrade, migration/reset/uninstall, and mechanic maintenance.
+- `Configuration, Identity & Security`: local operator configuration,
+  credentials, access boundaries, workspace initialization, profiles, provider
+  auth, wallet configuration, and security audit surfaces.
+- `Agent Intelligence & Resources`: intelligence resources and cognition
+  surfaces: model catalogs/routes, agent roster and agency controls, sessions,
+  memory, skills, plugins, MCP servers, ingestion, and provider circuit state.
+- `Automation & Channels`: scheduled/proactive work and communications or media
+  channels, including cron/schedule, channel adapters, voice, and camera.
+- `Administration`: administrative roster/account/authority operations that are
+  not ordinary runtime maintenance. Do not use this group as a catch-all for
+  upgrades, database repair, data migration, or operational inspection.
+- `Help`: completion and help-only support commands.
+
+Mechanic is the canonical home for runtime diagnostics and repair actions.
+`roboticus mechanic check` and `roboticus mechanic defrag` are the preferred
+paths for health validation and database/code maintenance. Top-level `check`
+and `defrag` may remain as compatibility aliases, but root help must not imply
+that they are a separate administrative domain.
+
 ## Defaults And Discovery
 
 - Defaults should make the common safe path short.
