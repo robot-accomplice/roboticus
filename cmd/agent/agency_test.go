@@ -44,6 +44,9 @@ func TestAgencyStatusCmd_LocalSnapshot(t *testing.T) {
 	if snapshot.AgencyLevel != core.AgencyLevelBalanced {
 		t.Fatalf("agency level = %q", snapshot.AgencyLevel)
 	}
+	if snapshot.CloudTokenDailyLimit != 1000 {
+		t.Fatalf("cloud token daily limit = %d", snapshot.CloudTokenDailyLimit)
+	}
 	if snapshot.DispositionCounts[agencycore.DispositionExecuteAllowed] != 1 {
 		t.Fatalf("execute_allowed count = %d", snapshot.DispositionCounts[agencycore.DispositionExecuteAllowed])
 	}
@@ -89,14 +92,15 @@ func configureAgencyTestDB(t *testing.T, seed func(*testing.T, *db.Store)) {
 	viper.Set("database.path", dbPath)
 	viper.Set("server.port", 18789)
 	viper.Set("agency", map[string]any{
-		"enabled":                true,
-		"agency_level":           core.AgencyLevelBalanced,
-		"autonomy_level":         core.AutonomyLevelAskForWrites,
-		"cadence_minutes":        60,
-		"max_concurrent_tasks":   1,
-		"allowed_scopes":         []string{"scheduler", "tasks", "memory"},
-		"allowed_action_classes": []string{"observe", "summarize", "diagnose"},
-		"notification_policy":    core.AgencyNotificationSummaryOnly,
+		"enabled":                 true,
+		"agency_level":            core.AgencyLevelBalanced,
+		"autonomy_level":          core.AutonomyLevelAskForWrites,
+		"cadence_minutes":         60,
+		"max_concurrent_tasks":    1,
+		"cloud_token_daily_limit": 1000,
+		"allowed_scopes":          []string{"scheduler", "tasks", "memory"},
+		"allowed_action_classes":  []string{"observe", "summarize", "diagnose"},
+		"notification_policy":     core.AgencyNotificationSummaryOnly,
 	})
 
 	t.Cleanup(func() {

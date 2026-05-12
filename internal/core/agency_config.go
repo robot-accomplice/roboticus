@@ -27,6 +27,7 @@ type AgencyConfig struct {
 	AutonomyLevel        string   `json:"autonomy_level" toml:"autonomy_level" mapstructure:"autonomy_level"`
 	CadenceMinutes       int      `json:"cadence_minutes" toml:"cadence_minutes" mapstructure:"cadence_minutes"`
 	MaxConcurrentTasks   int      `json:"max_concurrent_tasks" toml:"max_concurrent_tasks" mapstructure:"max_concurrent_tasks"`
+	CloudTokenDailyLimit int      `json:"cloud_token_daily_limit" toml:"cloud_token_daily_limit" mapstructure:"cloud_token_daily_limit"`
 	AllowedScopes        []string `json:"allowed_scopes" toml:"allowed_scopes" mapstructure:"allowed_scopes"`
 	AllowedActionClasses []string `json:"allowed_action_classes" toml:"allowed_action_classes" mapstructure:"allowed_action_classes"`
 	QuietHoursStart      string   `json:"quiet_hours_start" toml:"quiet_hours_start" mapstructure:"quiet_hours_start"`

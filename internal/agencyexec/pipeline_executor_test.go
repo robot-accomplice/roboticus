@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"roboticus/internal/agency"
+	"roboticus/internal/core"
 	"roboticus/internal/pipeline"
 )
 
@@ -85,5 +86,33 @@ func TestPipelineExecutor_RejectsNonExecutableDisposition(t *testing.T) {
 	}
 	if runner.input.Content != "" {
 		t.Fatalf("pipeline was invoked for non-executable disposition: %#v", runner.input)
+	}
+}
+
+func TestPipelineExecutor_BlocksCloudRouteWhenAgencyCloudBudgetIsZero(t *testing.T) {
+	runner := &fakePipelineRunner{}
+	executor := PipelineExecutor{
+		Runner:          runner,
+		AgencyConfig:    core.AgencyConfig{CloudTokenDailyLimit: 0},
+		CloudModelRoute: true,
+	}
+
+	_, err := executor.Execute(context.Background(), agency.CandidateAction{
+		ID:           "candidate-1",
+		Summary:      "Summarize stale tasks",
+		Scope:        "tasks",
+		ActionClass:  "summarize",
+		EvidenceRefs: []string{"task:stale"},
+	}, agency.Decision{
+		CandidateID:  "candidate-1",
+		Disposition:  agency.DispositionExecuteAllowed,
+		Reason:       "read-only action is allowed",
+		EvidenceRefs: []string{"task:stale"},
+	})
+	if err == nil || !strings.Contains(err.Error(), "cloud token budget is zero") {
+		t.Fatalf("err = %v, want cloud budget blocker", err)
+	}
+	if runner.input.Content != "" {
+		t.Fatalf("pipeline was invoked despite zero cloud budget: %#v", runner.input)
 	}
 }

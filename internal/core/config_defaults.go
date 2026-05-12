@@ -155,6 +155,7 @@ func DefaultConfig() Config {
 			AutonomyLevel:        AutonomyLevelAlwaysAsk,
 			CadenceMinutes:       360,
 			MaxConcurrentTasks:   1,
+			CloudTokenDailyLimit: 0,
 			AllowedScopes:        []string{"scheduler", "tasks", "memory"},
 			AllowedActionClasses: []string{"observe", "summarize", "diagnose"},
 			NotificationPolicy:   AgencyNotificationSummaryOnly,

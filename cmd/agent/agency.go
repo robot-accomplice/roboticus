@@ -112,6 +112,7 @@ func printAgencySnapshot(snapshot agencystate.Snapshot) {
 	fmt.Printf("Autonomy level: %s\n", snapshot.AutonomyLevel)
 	fmt.Printf("Cadence: %d minutes\n", snapshot.CadenceMinutes)
 	fmt.Printf("Max concurrent tasks: %d\n", snapshot.MaxConcurrentTasks)
+	fmt.Printf("Cloud token daily limit: %d\n", snapshot.CloudTokenDailyLimit)
 	fmt.Printf("Notification policy: %s\n", snapshot.NotificationPolicy)
 	if len(snapshot.AllowedScopes) > 0 {
 		fmt.Printf("Allowed scopes: %s\n", strings.Join(snapshot.AllowedScopes, ", "))

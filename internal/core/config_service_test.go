@@ -81,14 +81,15 @@ func TestApplyConfigPatch_AgencyAuthorityMutationRequiresAuthoritySurface(t *tes
 
 	patch := map[string]any{
 		"agency": map[string]any{
-			"enabled":                true,
-			"agency_level":           AgencyLevelAggressive,
-			"autonomy_level":         AutonomyLevelNeverAsk,
-			"cadence_minutes":        5,
-			"max_concurrent_tasks":   4,
-			"allowed_scopes":         []string{"scheduler", "tasks", "memory", "email"},
-			"allowed_action_classes": []string{"observe", "summarize", "diagnose", "queue_scheduler_job"},
-			"notification_policy":    AgencyNotificationSilentAudit,
+			"enabled":                 true,
+			"agency_level":            AgencyLevelAggressive,
+			"autonomy_level":          AutonomyLevelNeverAsk,
+			"cadence_minutes":         5,
+			"max_concurrent_tasks":    4,
+			"cloud_token_daily_limit": 10000,
+			"allowed_scopes":          []string{"scheduler", "tasks", "memory", "email"},
+			"allowed_action_classes":  []string{"observe", "summarize", "diagnose", "queue_scheduler_job"},
+			"notification_policy":     AgencyNotificationSilentAudit,
 		},
 	}
 
@@ -114,6 +115,30 @@ func TestApplyConfigPatch_AgencyAuthorityMutationRequiresAuthoritySurface(t *tes
 	}
 	if !loaded.Agency.Enabled || loaded.Agency.AutonomyLevel != AutonomyLevelNeverAsk {
 		t.Fatalf("authority patch not applied: %#v", loaded.Agency)
+	}
+	if loaded.Agency.CloudTokenDailyLimit != 10000 {
+		t.Fatalf("cloud token daily limit = %d, want 10000", loaded.Agency.CloudTokenDailyLimit)
+	}
+}
+
+func TestApplyConfigPatch_AgencyCloudTokenBudgetIncreaseRequiresAuthoritySurface(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	writeDefaultConfigForServiceTest(t)
+
+	patch := map[string]any{
+		"agency": map[string]any{
+			"cloud_token_daily_limit": 1,
+		},
+	}
+
+	_, err := ApplyConfigPatchWithOptions(context.Background(), nil, patch, ConfigPatchOptions{ConfirmUnsafe: true})
+	var authorityErr *AuthorityConfigChangeError
+	if !errors.As(err, &authorityErr) {
+		t.Fatalf("err = %v, want AuthorityConfigChangeError", err)
+	}
+	if len(authorityErr.Warnings) != 1 || !strings.Contains(authorityErr.Warnings[0], "cloud_token_daily_limit") {
+		t.Fatalf("warnings = %#v, want cloud token budget warning", authorityErr.Warnings)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"roboticus/internal/agency"
+	"roboticus/internal/core"
 	"roboticus/internal/pipeline"
 )
 
@@ -15,9 +16,11 @@ import (
 // instead of letting scheduler, dashboard, or connector code execute business
 // logic directly.
 type PipelineExecutor struct {
-	Runner    pipeline.Runner
-	AgentID   string
-	AgentName string
+	Runner          pipeline.Runner
+	AgentID         string
+	AgentName       string
+	AgencyConfig    core.AgencyConfig
+	CloudModelRoute bool
 }
 
 func (e PipelineExecutor) Execute(ctx context.Context, candidate agency.CandidateAction, decision agency.Decision) (*pipeline.Outcome, error) {
@@ -26,6 +29,9 @@ func (e PipelineExecutor) Execute(ctx context.Context, candidate agency.Candidat
 	}
 	if decision.Disposition != agency.DispositionExecuteAllowed {
 		return nil, fmt.Errorf("agency candidate disposition %q is not executable", decision.Disposition)
+	}
+	if e.CloudModelRoute && e.AgencyConfig.CloudTokenDailyLimit <= 0 {
+		return nil, errors.New("agency cloud token budget is zero; cloud-model autonomous execution is blocked")
 	}
 	content := agencyPipelinePrompt(candidate, decision)
 	cfg := pipeline.PresetCron()

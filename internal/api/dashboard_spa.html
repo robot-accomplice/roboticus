@@ -9081,6 +9081,7 @@
         + '<div><div class="settings-label">Runtime agency</div><div class="settings-toggle-wrap"><label class="toggle"><input type="checkbox" data-agency-toggle="enabled"' + (enabled ? ' checked' : '') + '><span class="toggle-track"></span></label><span class="settings-toggle-label">' + (enabled ? 'On' : 'Off') + '</span> ' + statusBadge + '</div></div>'
         + '<div><div class="settings-label">Cadence</div><div style="font-family:var(--font-mono);font-size:0.8rem">' + esc(String(agency.cadence_minutes || 0)) + ' minutes</div></div>'
         + '<div><div class="settings-label">Max concurrent autonomous tasks</div><div style="font-family:var(--font-mono);font-size:0.8rem">' + esc(String(agency.max_concurrent_tasks || 0)) + '</div></div>'
+        + '<div><div class="settings-label">Cloud token daily limit</div><div style="font-family:var(--font-mono);font-size:0.8rem">' + esc(String(agency.cloud_token_daily_limit || 0)) + ' tokens</div></div>'
         + '<div><div class="settings-label">Notification policy</div><div style="font-family:var(--font-mono);font-size:0.8rem">' + esc(agency.notification_policy || 'summary_only') + '</div></div>'
         + '<div><div class="settings-label">Quiet hours</div><div style="font-family:var(--font-mono);font-size:0.8rem">' + esc((agency.quiet_hours_start || 'unset') + ' - ' + (agency.quiet_hours_end || 'unset')) + '</div></div>'
         + '</div>'
@@ -9089,6 +9090,12 @@
         + '</div>'
         + renderDiscreteSlider('Agency Slider', 'agency_level', agencyLevel, agencyStops, 'Agency controls how proactively the runtime searches for useful work.')
         + renderDiscreteSlider('Autonomy Slider', 'autonomy_level', autonomyLevel, autonomyStops, 'Autonomy controls when the runtime must ask before executing approved work.')
+        + '<div class="settings-section agency-control-panel" data-agency-authority-panel="1">'
+        + '<div class="settings-section-title">Cloud Token Budget</div>'
+        + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.85rem">Caps unattended cloud-model tokens for agency-initiated work. 0 blocks agency-initiated cloud inference.</div>'
+        + '<label class="settings-label" for="agency-cloud-token-daily-limit">Daily token limit</label>'
+        + '<input class="settings-input" id="agency-cloud-token-daily-limit" data-agency-number="cloud_token_daily_limit" type="number" min="0" step="1" value="' + esc(String(agency.cloud_token_daily_limit || 0)) + '" style="max-width:14rem">'
+        + '</div>'
         + '<div class="settings-section" style="border-color:rgba(59,130,246,0.35);background:rgba(59,130,246,0.08)">'
         + '<div class="settings-section-title">Mutation Path</div>'
         + '<div style="font-size:0.74rem;line-height:1.55;color:var(--muted)">No agency-specific REST endpoint is used here. Raising agency or autonomy through generic settings is blocked by the central config service. This tab applies changes only as a confirmed websocket/control-channel command.</div>'
@@ -11694,6 +11701,17 @@
       App._agencyDirty = true;
       App.navigate('settings');
     }
+  });
+  if (content) content.addEventListener('input', function(e) {
+    var agencyNumber = e.target.closest('[data-agency-number]');
+    if (!agencyNumber) return;
+    var agencyField = agencyNumber.getAttribute('data-agency-number');
+    if (!agencyField) return;
+    var numericValue = parseInt(agencyNumber.value, 10);
+    if (isNaN(numericValue) || numericValue < 0) numericValue = 0;
+    if (!App._agencyDraft) App._agencyDraft = deepClone((_cachedConfig && _cachedConfig.agency) || {});
+    App._agencyDraft[agencyField] = numericValue;
+    App._agencyDirty = true;
   });
   if (content) content.addEventListener('input', function(e) {
     if (!e.target || e.target.id !== 'catalog-filter-input') return;

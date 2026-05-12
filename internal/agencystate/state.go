@@ -15,6 +15,7 @@ type Snapshot struct {
 	AutonomyLevel        string           `json:"autonomy_level"`
 	CadenceMinutes       int              `json:"cadence_minutes"`
 	MaxConcurrentTasks   int              `json:"max_concurrent_tasks"`
+	CloudTokenDailyLimit int              `json:"cloud_token_daily_limit"`
 	AllowedScopes        []string         `json:"allowed_scopes"`
 	AllowedActionClasses []string         `json:"allowed_action_classes"`
 	NotificationPolicy   string           `json:"notification_policy"`
@@ -48,6 +49,7 @@ func BuildSnapshot(ctx context.Context, store *db.Store, cfg *core.Config) (Snap
 		snap.AutonomyLevel = cfg.Agency.AutonomyLevel
 		snap.CadenceMinutes = cfg.Agency.CadenceMinutes
 		snap.MaxConcurrentTasks = cfg.Agency.MaxConcurrentTasks
+		snap.CloudTokenDailyLimit = cfg.Agency.CloudTokenDailyLimit
 		snap.AllowedScopes = append([]string(nil), cfg.Agency.AllowedScopes...)
 		snap.AllowedActionClasses = append([]string(nil), cfg.Agency.AllowedActionClasses...)
 		snap.NotificationPolicy = cfg.Agency.NotificationPolicy

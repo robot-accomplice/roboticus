@@ -81,6 +81,9 @@ func (c *Config) Validate() error {
 	if c.Agency.MaxConcurrentTasks < 1 || c.Agency.MaxConcurrentTasks > 16 {
 		return fmt.Errorf("%w: agency.max_concurrent_tasks must be 1-16, got %d", ErrConfig, c.Agency.MaxConcurrentTasks)
 	}
+	if c.Agency.CloudTokenDailyLimit < 0 {
+		return fmt.Errorf("%w: agency.cloud_token_daily_limit must be >= 0, got %d", ErrConfig, c.Agency.CloudTokenDailyLimit)
+	}
 	if !validAgencyNotificationPolicy(c.Agency.NotificationPolicy) {
 		return fmt.Errorf("%w: agency.notification_policy must be one of summary_only, every_action, silent_audit, got %q", ErrConfig, c.Agency.NotificationPolicy)
 	}

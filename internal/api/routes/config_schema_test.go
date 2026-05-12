@@ -99,6 +99,22 @@ func TestGetConfigSchema(t *testing.T) {
 	if autonomyLevel.Description == "" {
 		t.Fatal("expected agency.autonomy_level to have a description")
 	}
+	var cloudTokenLimit *SchemaField
+	for i, f := range result.Fields {
+		if f.Name == "agency.cloud_token_daily_limit" {
+			cloudTokenLimit = &result.Fields[i]
+			break
+		}
+	}
+	if cloudTokenLimit == nil {
+		t.Fatal("expected agency.cloud_token_daily_limit field in schema")
+	}
+	if cloudTokenLimit.Default != float64(0) {
+		t.Errorf("agency.cloud_token_daily_limit default = %v, want 0", cloudTokenLimit.Default)
+	}
+	if cloudTokenLimit.Description == "" {
+		t.Fatal("expected agency.cloud_token_daily_limit to have a description")
+	}
 	var mechanicRetention *SchemaField
 	for i, f := range result.Fields {
 		if f.Name == "mechanic.quarantine_retention_days" {
