@@ -1,6 +1,7 @@
 package pluginstate
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -40,6 +41,16 @@ func TestListInstalledEvidence(t *testing.T) {
 	}
 	if data["source"] != cfg.Plugins.Dir {
 		t.Fatalf("source = %v, want %s", data["source"], cfg.Plugins.Dir)
+	}
+}
+
+func TestResolveCatalogEntryRejectsMetadataOnlyFallbacks(t *testing.T) {
+	cfg := core.DefaultConfig()
+	cfg.Plugins.CatalogURL = ""
+
+	_, err := ResolveCatalogEntry(t.Context(), &cfg, "codex-cli")
+	if !errors.Is(err, ErrInvalidInstallRequest) {
+		t.Fatalf("ResolveCatalogEntry error = %v, want ErrInvalidInstallRequest", err)
 	}
 }
 

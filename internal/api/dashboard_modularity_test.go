@@ -407,6 +407,8 @@ func TestDashboard_InternalMutationsUseWebSocketControlNotREST(t *testing.T) {
 		"roster.model.patch",
 		"plugin.catalog.install",
 		"_wsControlRequest('plugin.catalog.install'",
+		"install unavailable",
+		"does not publish a source URL",
 		"'memory.snapshot'",
 		"_memorySnapshot",
 		"'roster.snapshot'",
@@ -744,6 +746,29 @@ func TestDashboard_SessionsOwnContextTab(t *testing.T) {
 	}
 	if strings.Contains(content, `href="#context" data-page="context"`) {
 		t.Fatal("Context must not be exposed as a top-level dashboard navigation item")
+	}
+}
+
+func TestDashboard_SessionTerminalFailuresRenderAsFinalFrameworkErrors(t *testing.T) {
+	data, err := os.ReadFile("dashboard_spa.html")
+	if err != nil {
+		t.Skipf("dashboard_spa.html not found: %v", err)
+	}
+	content := string(data)
+
+	required := []string{
+		`data-session-empty-prompt="1"`,
+		`thread.querySelector('[data-session-empty-prompt="1"]')`,
+		`framework error`,
+		`if (asstBubble) setHtml(asstBubble, errorHtml);`,
+	}
+	for _, needle := range required {
+		if !strings.Contains(content, needle) {
+			t.Errorf("dashboard_spa.html missing terminal-failure rendering contract string %q", needle)
+		}
+	}
+	if strings.Contains(content, `if (contentEl) setHtml(contentEl, '<em style="color:var(--error)">' + esc(errMsg2) + '</em>');`) {
+		t.Fatal("terminal websocket-control failures must not leave assistant bubble in streaming state")
 	}
 }
 

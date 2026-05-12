@@ -4137,7 +4137,7 @@
                 timeHtml = '<div class="msg-time" title="' + esc(d.toISOString()) + '" style="font-size:0.625rem;color:var(--muted);text-align:right;margin-top:0.25rem">' + relative + '</div>';
               }
               return '<div class="message ' + side + '" id="msg-' + idx + '"><div class="message-role">' + esc(roleLabel) + expandBtn + '</div><div>' + renderSafeMarkdown(m.content || '') + '</div>' + gradeHtml + timeHtml + '<div class="ctx-detail" id="ctx-detail-' + idx + '" style="display:none"></div></div>';
-            }).join('') || '<p style="color:var(--muted);padding:1rem">Send a message to begin the conversation.</p>';
+            }).join('') || '<p data-session-empty-prompt="1" style="color:var(--muted);padding:1rem">Send a message to begin the conversation.</p>';
             var chatLabel = self._activeSession.nickname || truncate(self._activeSession.id, 16);
             var sessionAgentId = (self._activeSession.agent_id || '').toLowerCase();
             // A session belongs to the orchestrator when agent IDs match exactly,
@@ -4522,7 +4522,7 @@
                 ? '<span class="badge success" style="font-size:0.7rem;padding:0.25rem 0.5rem">\u2714 Installed</span>'
                 : installable
                   ? '<button class="btn secondary" data-plugin-install="' + esc(name) + '" style="font-size:0.75rem;padding:0.3rem 0.6rem;white-space:nowrap">' + uiBtnLabel('download', 'Install') + '</button>'
-                  : '<span class="badge muted" title="This catalog entry has no install source yet." style="font-size:0.7rem;padding:0.25rem 0.5rem">source unavailable</span>')
+                  : '<span class="badge muted" title="Install unavailable: the plugin catalog entry does not publish a source URL yet." style="font-size:0.7rem;padding:0.25rem 0.5rem">install unavailable</span>')
               + '</div>';
           }).join('');
           pluginsHtml = ''
@@ -9863,6 +9863,8 @@
       if (sendBtn) { sendBtn.disabled = true; sendBtn.textContent = 'Thinking\u2026'; }
       var thread = document.querySelector('.message-thread');
       if (thread) {
+        var emptyPrompt = thread.querySelector('[data-session-empty-prompt="1"]');
+        if (emptyPrompt) emptyPrompt.remove();
         var userBubble = document.createElement('div');
         userBubble.className = 'message user';
         setHtml(userBubble, '<div class="message-role">user</div><div>' + renderSafeMarkdown(msg) + '</div>');
@@ -9925,7 +9927,9 @@
         } catch(err) {
           var errMsg2 = err.message || 'Agent failed to respond';
           ensureAssistantStreamBubble();
-          if (contentEl) setHtml(contentEl, '<em style="color:var(--error)">' + esc(errMsg2) + '</em>');
+          var errorHtml = '<div class="message-role">roboticus <span class="badge error" style="font-size:0.5rem">framework error</span></div>'
+            + '<div><em style="color:var(--error)">' + esc(errMsg2) + '</em></div>';
+          if (asstBubble) setHtml(asstBubble, errorHtml);
           toast(errMsg2);
         }
         unlockChat();

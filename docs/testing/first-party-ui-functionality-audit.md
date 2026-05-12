@@ -87,6 +87,22 @@ Current isolated Web UI evidence:
   None rendered the API-loopback blocker.
 - Browser pass also covered Skills Catalog, Agents List, all Observability
   tabs, and Settings Model Order / Access Control / Agency / TOML.
+- The May 12 isolated browser re-pass covered the same top-level pages plus
+  Settings Model Order / Access Control / Agency / TOML, Agents Roster / List /
+  Workspace, Observability Model Selection Log / Request Log / Pipeline Traces /
+  Flight Recorder / Delegation Outcomes, and Memory Working / Episodic /
+  Semantic / Search. No page rendered the API-loopback blocker, and the browser
+  console reported no warnings or errors during the pass.
+- The hosted plugin catalog currently publishes official plugin metadata
+  without install sources. The dashboard must show those entries as install
+  unavailable, and `pluginstate` must reject metadata-only installation instead
+  of guessing a repository/subdirectory and producing a broken install attempt.
+- Browser session lifecycle drill created an isolated session and sent a message
+  through `agent.message.send`. The control seam returned a framework terminal
+  failure because the isolated config had no usable model, which is expected for
+  that fixture. The UI now renders that as a final `FRAMEWORK ERROR`, not as an
+  assistant message that still claims `STREAMING`, and the empty-thread prompt
+  disappears once a user message exists.
 - Page-topic subscriptions are idempotent. Snapshot handlers may re-render the
   current page, but they must not resubscribe to identical topics and trigger a
   snapshot/render loop that detaches visible controls under the user's cursor.
@@ -162,10 +178,10 @@ Static evidence:
 | Surface | Area | Current state | Severity | Required seam | Closure action |
 | --- | --- | --- | --- | --- | --- |
 | Web UI | Overview | Renders from topic snapshots/events in isolated browser pass. | covered | WebSocket snapshots/events and controls | Keep static no-loopback test and browser smoke. |
-| Web UI | Sessions | List/context views render from snapshots and `sessions.detail`; feedback controls use WebSocket controls backed by `sessionstate`; turn analysis is owned by shared `turnstate` and exposed through both REST and WebSocket adapters. | partially_covered | Session/turn snapshots plus feedback/analyze controls | Add browser drill proving feedback persistence and analysis rendering before claiming full session readiness. |
+| Web UI | Sessions | List/context views render from snapshots and `sessions.detail`; message send uses `agent.message.send`; feedback controls use WebSocket controls backed by `sessionstate`; turn analysis is owned by shared `turnstate` and exposed through both REST and WebSocket adapters. | partially_covered | Session/turn snapshots plus message/feedback/analyze controls | Browser drill must prove message lifecycle, terminal-failure rendering, feedback persistence, and analysis rendering before claiming full session readiness. |
 | Web UI | Memory | Renders from `memory.snapshot`; empty state is now snapshot-driven rather than blocked REST fallout. | partially_covered | Memory analytics/list/search snapshot producers | Add producer-error rendering and validate search against seeded isolated memory. |
 | Web UI | Skills installed | Installed list renders from snapshot with `usage_count` and `last_used_at` metadata from the skills table. | covered | Skill snapshot producer with usage fields | Keep skill usage fields backed by DB state; add browser drill with seeded usage before ceremony. |
-| Web UI | Skills catalog/plugins catalog | Catalog tab renders fallback plugin/app catalog via shared `catalogstate` snapshot; no-source plugin entries are shown as unavailable instead of installable. | partially_covered | Registry/catalog snapshot producer and install controls | Distinguish remote fetch failures from legitimate empty registry-skill lists; keep plugin install on websocket control. |
+| Web UI | Skills catalog/plugins catalog | Catalog tab renders fallback plugin/app catalog via shared `catalogstate` snapshot; no-source plugin entries are shown as install unavailable instead of installable. Plugin installation refuses metadata-only catalog rows and requires an explicit source URL/path/content through shared `pluginstate`. | partially_covered | Registry/catalog snapshot producer and install controls | Distinguish remote fetch failures from legitimate empty registry-skill lists; keep plugin install on websocket control; hosted plugin catalog must publish source URLs before official plugin install can pass. |
 | Web UI | Skill create/update/toggle/delete/catalog activation | Visible controls must execute through websocket controls backed by the shared skill service. REST route handlers and websocket controls must call the same `skillstate` use cases; neither may own skill mutation logic. | partially_covered | Skill WebSocket controls backed by shared skill services | Add create/update/delete/toggle/catalog activation controls and changed events before claiming those actions. |
 | Web UI | Skill source editing | File-backed raw source editing is owned by a confined `skillstate` file service. The dashboard may read or update only the source path recorded for an installed skill, and only when that path resolves under the configured skills directory. | partially_covered | Skill-source websocket controls backed by shared skill-file service | Add browser drill proving read/update against an isolated skill file before claiming full source-edit readiness. |
 | Web UI | Agents/roster/subagents | Roster/list render from shared `agentstate` snapshots. Subagent mutations must execute through websocket controls backed by shared `agentstate` use cases; REST routes may expose the same use cases for external clients but must not own lifecycle logic. | partially_covered | Roster/subagent snapshots and controls | Add subagent lifecycle controls and complete modal data snapshots before claiming mutation support. |

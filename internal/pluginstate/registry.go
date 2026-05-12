@@ -140,9 +140,9 @@ func InstallCatalogPlugin(ctx context.Context, cfg *core.Config, reg *plugin.Reg
 	})
 }
 
-// ResolveCatalogEntry returns an installable catalog entry. The built-in
-// official fallback keeps currently published catalogs installable while the
-// hosted registry is upgraded to include source_url/source_subdir fields.
+// ResolveCatalogEntry returns an installable catalog entry. It deliberately
+// refuses metadata-only rows: plugin installation requires an explicit source
+// instead of guessing a repository layout from the plugin name.
 func ResolveCatalogEntry(ctx context.Context, cfg *core.Config, name string) (CatalogEntry, error) {
 	target := strings.ToLower(strings.TrimSpace(name))
 	if target == "" {
@@ -153,21 +153,7 @@ func ResolveCatalogEntry(ctx context.Context, cfg *core.Config, name string) (Ca
 			return entry, nil
 		}
 	}
-	for _, entry := range officialCatalogFallbacks {
-		if strings.ToLower(entry.Name) == target && strings.TrimSpace(entry.SourceURL) != "" {
-			return entry, nil
-		}
-	}
 	return CatalogEntry{}, fmt.Errorf("%w: catalog entry %q has no install source", ErrInvalidInstallRequest, name)
-}
-
-var officialCatalogFallbacks = []CatalogEntry{
-	{
-		Name: "web-research",
-	},
-	{
-		Name: "codex-cli",
-	},
 }
 
 func fetchCatalogEntries(ctx context.Context, cfg *core.Config) []CatalogEntry {
