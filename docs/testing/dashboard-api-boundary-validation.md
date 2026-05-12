@@ -14,6 +14,12 @@ views. A snapshot-only migration is acceptable as an intermediate step away from
 REST polling, but release-ready dynamic surfaces should publish domain events and
 use snapshots only to recover state.
 
+Page-topic subscriptions must be idempotent. A page render may subscribe to its
+required snapshot topics, and a snapshot handler may re-render the current page,
+but re-rendering the same page must not unsubscribe/resubscribe identical topics
+and request another initial snapshot. That loop detaches controls, makes clicks
+appear dead, and hides the real websocket state from the user.
+
 This document is the validation ledger for dashboard surfaces that previously
 depended on REST API calls. It is intentionally stricter than a migration plan:
 every migrated family needs a regression check, and every remaining REST

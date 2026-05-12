@@ -12516,6 +12516,11 @@
   };
   // Subscribe to page-specific topics on navigation, unsubscribe from old ones.
   App._wsSetPageTopics = function(topics) {
+    topics = Array.isArray(topics) ? topics.slice() : [];
+    var current = App._wsSubscribedTopics || [];
+    if (current.length === topics.length && current.every(function(topic, idx) { return topic === topics[idx]; })) {
+      return;
+    }
     if (App._wsSubscribedTopics.length > 0) {
       App._wsUnsubscribe(App._wsSubscribedTopics);
     }

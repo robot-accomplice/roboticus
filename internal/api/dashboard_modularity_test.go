@@ -204,6 +204,7 @@ func TestDashboard_PageNavigationSubscribesToTopicSnapshots(t *testing.T) {
 		"_wsTopicsForPage",
 		"this._wsSetPageTopics(this._wsTopicsForPage(page))",
 		"App._wsSetPageTopics(App._wsTopicsForPage(App.page || pageFromHash()))",
+		"current.length === topics.length && current.every",
 		"if (!App._settingsDirty) {\n        App._settingsDraft = null",
 		"if (!App._agencyDirty) {\n        App._agencyDraft = null",
 		"settings: ['config']",

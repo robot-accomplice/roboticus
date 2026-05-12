@@ -80,6 +80,9 @@ Current isolated Web UI evidence:
   None rendered the API-loopback blocker.
 - Browser pass also covered Skills Catalog, Agents List, all Observability
   tabs, and Settings Model Order / Access Control / Agency / TOML.
+- Page-topic subscriptions are idempotent. Snapshot handlers may re-render the
+  current page, but they must not resubscribe to identical topics and trigger a
+  snapshot/render loop that detaches visible controls under the user's cursor.
 
 Static evidence:
 
