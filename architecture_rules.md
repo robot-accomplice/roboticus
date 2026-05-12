@@ -139,6 +139,18 @@ connector-agnostic pipeline/application/service seam until proven otherwise.
 Moving helper functions into the connector package is not sufficient if the
 route still executes business sequencing through those helpers.
 
+Local first-party surfaces are not connectors merely because they are user
+interfaces. The CLI and TUI run in the local Roboticus process and SHOULD use
+shared application services, local repositories, and `pipeline.RunPipeline()`
+directly. They MUST NOT call Roboticus `/api/**` as a loopback transport for
+normal product behavior, and they MUST NOT be forced through browser-only
+websocket/webchannel seams when a direct local service seam exists.
+
+The browser dashboard is a different class of first-party surface because it
+cannot import Go internals. It MUST use dashboard websocket/webchannel topics
+and confirmed control commands for internal UI behavior, backed by the same
+shared producers and services used by API routes or local surfaces.
+
 #### Rationale
 
 Goboticus uses a factory-oriented architecture. The unified pipeline is the

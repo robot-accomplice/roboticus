@@ -163,6 +163,13 @@ older architecture docs had left too generic:
   central config/policy service with explicit authority confirmation. Ordinary
   `/api/config`, `/api/config/raw`, dashboard-only state, or agency-specific
   REST endpoints are not allowed to raise authority.
+- **Local first-party process surfaces use direct local seams.** CLI, TUI,
+  mechanic, benchmark, upgrade, and similar local process surfaces must not call
+  Roboticus `/api/**` as an internal loopback transport or route through
+  browser-only websocket/webchannel seams. They call shared application
+  services, local repositories, or `pipeline.RunPipeline()` directly. The
+  browser dashboard remains websocket/webchannel-backed because it cannot import
+  local Go internals.
 - **Artifact-write truth is destination-scoped.** Operator-facing claims that a
   note, document, report, or file was written must be supported by typed
   artifact-write proof at the requested/resolved destination root. A successful

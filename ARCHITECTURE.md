@@ -77,6 +77,23 @@ API route-specific payloads. If the dashboard and an API route expose the same
 domain truth, both must call the same producer/composition seam; neither surface
 owns separate business logic.
 
+### Local first-party surfaces
+
+The CLI and TUI are local first-party process surfaces. They are allowed, and
+expected, to call shared application services, local repositories, and the
+unified pipeline directly. They MUST NOT route normal product behavior through
+Roboticus `/api/**` loopback calls or through browser-only webchannel seams.
+
+This is not an exemption from the connector-factory rule. It is the shortest
+approved path to the same factory. Local surfaces still must not duplicate
+business logic, fork session/message semantics, select models outside the
+pipeline, or implement connector-specific behavior that should be inherited by
+all entry points.
+
+Browser dashboard code is different: it cannot import local Go internals, so it
+uses dashboard websocket/webchannel topics and confirmed control commands backed
+by the same shared services. External clients use `/api/**`.
+
 ### Authority-bearing configuration
 
 Agency and autonomy settings are **authority-bearing configuration**, not

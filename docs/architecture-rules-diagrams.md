@@ -1305,7 +1305,7 @@ C4Component
         Component(ws, "WebSocket Transport", "Go", "Ticket auth, topic subscription, EventBus broadcast. No business logic.")
         Component(channels, "Channel Adapters", "Go", "Translate Telegram, Discord, Signal, WhatsApp, Email, Voice, A2A to pipeline input. Own canonical transport normalization for those protocols.")
         Component(cron, "Cron Connectors", "Go", "Translate scheduled execution into pipeline input. Manual 'run now' must reuse the durable worker lifecycle, not bypass it.")
-        Component(cli, "CLI / Admin Adapters", "Go", "Call API or runtime surfaces without owning shared business rules")
+        Component(cli, "CLI / TUI / Admin Adapters", "Go", "Call local application services or the pipeline directly without owning shared business rules")
     }
 
     Container_Ext(pipeline, "Unified Pipeline Factory", "Go", "Single behavioral authority")
@@ -1315,7 +1315,7 @@ C4Component
     Rel(ws, pipeline, "Subscribes to EventBus", "topic push")
     Rel(channels, pipeline, "Calls", "RunPipeline")
     Rel(cron, pipeline, "Calls", "RunPipeline")
-    Rel(cli, pipeline, "Calls shared behavior through canonical surfaces", "Go / HTTP")
+    Rel(cli, pipeline, "Calls shared behavior through canonical local surfaces", "Go")
 ```
 
 ## 4. C4 Level 3: Component Diagram — Unified Pipeline Factory
@@ -1593,15 +1593,16 @@ attempt to access the web target, not a generic self-inventory answer.
 Dashboard webchannels are not public API aliases. `/api/**` denotes an
 externally addressable API/control/data surface with its own permission model
 and must be treated as an insecure integration surface unless the caller has
-been explicitly authenticated and authorized for that route. Local application
-surfaces such as the dashboard, TUI, mechanic, benchmarking, upgrade, and normal
-CLI commands must call in-process producers/services rather than loop back
-through `/api/**`. API loopback is allowed only when there is no secure
-in-process alternative, and that exception must be documented at the callsite
-with the threat model and removal path. Webchannels are dashboard-private state
-and event delivery lanes. When both surfaces need the same truth, they share a
-producer. The dashboard must not use direct API polling as its normal control
-path, and webchannels must not reimplement API route logic.
+been explicitly authenticated and authorized for that route. Local process
+surfaces such as TUI, mechanic, benchmarking, upgrade, and normal CLI commands
+must call in-process producers/services rather than loop back through
+`/api/**` or browser-only webchannel seams. API loopback is allowed only when
+there is no secure in-process alternative, and that exception must be
+documented at the callsite with the threat model and removal path. Webchannels
+are dashboard-private state and event delivery lanes. When both surfaces need
+the same truth, they share a producer. The browser dashboard must not use
+direct API polling as its normal control path, and webchannels must not
+reimplement API route logic.
 - agency/autonomy settings are authority-bearing configuration, not ordinary
   preferences. Raising agency or autonomy, enabling agency, expanding scopes or
   action classes, increasing concurrency, shortening cadence, or reducing
