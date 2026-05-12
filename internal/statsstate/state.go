@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+	"time"
 
 	"roboticus/internal/db"
 )
@@ -403,6 +404,52 @@ func ReadRecommendations(ctx context.Context, store *db.Store, period string) (m
 			"cache_hit_rate": cacheRate,
 		},
 	}, nil
+}
+
+func GenerateRecommendationAnalysis(ctx context.Context, store *db.Store, period string) (map[string]any, error) {
+	payload, err := ReadRecommendations(ctx, store, period)
+	if err != nil {
+		return nil, err
+	}
+	recs := recommendationsAsAny(payload["recommendations"])
+	payload["analysis_generated_at"] = time.Now().UTC().Format(time.RFC3339)
+	payload["message"] = "Deep analysis generated from current prompt-performance metrics."
+	payload["actions"] = recommendationActions(recs)
+	payload["summary"] = map[string]any{
+		"recommendation_count": len(recs),
+		"period":               period,
+	}
+	return payload, nil
+}
+
+func recommendationsAsAny(value any) []any {
+	switch typed := value.(type) {
+	case []any:
+		return typed
+	case []map[string]any:
+		out := make([]any, 0, len(typed))
+		for _, item := range typed {
+			out = append(out, item)
+		}
+		return out
+	default:
+		return nil
+	}
+}
+
+func recommendationActions(recs []any) []string {
+	actions := make([]string, 0, len(recs))
+	for _, item := range recs {
+		rec, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		action, _ := rec["action"].(string)
+		if strings.TrimSpace(action) != "" {
+			actions = append(actions, action)
+		}
+	}
+	return actions
 }
 
 func emptyTimeseries() map[string]any {

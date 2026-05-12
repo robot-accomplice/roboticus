@@ -6191,9 +6191,35 @@
           if (deepBtn) {
             deepBtn.addEventListener('click', function() {
               deepBtn.disabled = true;
-              firstPartyControlUnavailable('Deep recommendations analysis').catch(function() {
+              deepBtn.textContent = 'Generating\u2026';
+              App._wsControlRequest('recommendations.generate', { period: period }, 60000).then(function(result) {
+                var target = document.getElementById('deep-analysis-result');
+                if (!target) return;
+                var actions = Array.isArray(result.actions) ? result.actions : [];
+                var summary = result.summary || {};
+                var html = '<div class="card" style="border-left:3px solid var(--accent)">'
+                  + '<div style="display:flex;justify-content:space-between;gap:1rem;align-items:flex-start;margin-bottom:0.5rem">'
+                  + '<div><div style="font-weight:700;color:var(--accent);margin-bottom:0.25rem">Deep Analysis</div>'
+                  + '<div style="font-size:0.8125rem;color:var(--muted)">' + esc(result.message || 'Analysis generated from current prompt-performance metrics.') + '</div></div>'
+                  + '<span class="badge muted" style="font-size:0.65rem">' + esc(result.analysis_generated_at || '') + '</span>'
+                  + '</div>'
+                  + '<div style="font-size:0.8125rem;margin-bottom:0.5rem">Recommendations analyzed: <strong>' + esc(String(summary.recommendation_count || result.count || 0)) + '</strong></div>';
+                if (actions.length > 0) {
+                  html += '<ul class="rca-recommendations">';
+                  actions.forEach(function(action) { html += '<li>' + esc(action) + '</li>'; });
+                  html += '</ul>';
+                } else {
+                  html += '<div style="font-size:0.8125rem;color:var(--muted)">No concrete actions were generated.</div>';
+                }
+                html += '</div>';
+                setHtml(target, html);
+                target.style.display = 'block';
                 deepBtn.disabled = false;
                 deepBtn.textContent = 'Generate Deep Analysis';
+              }).catch(function(err) {
+                deepBtn.disabled = false;
+                deepBtn.textContent = 'Generate Deep Analysis';
+                toast((err && err.message) || 'Deep analysis failed');
               });
             });
           }

@@ -931,6 +931,31 @@ func TestWebSocketControl_TurnAnalyzeUsesTurnState(t *testing.T) {
 	}
 }
 
+func TestWebSocketControl_RecommendationsGenerateUsesStatsState(t *testing.T) {
+	store := testutil.TempStore(t)
+	payload, err := json.Marshal(ControlCommand{
+		Command: controlRecommendations,
+		Patch:   map[string]any{"request_id": "r-rec", "period": "7d"},
+	})
+	if err != nil {
+		t.Fatalf("marshal recommendations: %v", err)
+	}
+	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{Store: store}, payload)
+	if msg.Type != "recommendations.generate.response" {
+		t.Fatalf("recommendations type = %q data=%#v", msg.Type, msg.Data)
+	}
+	data := msg.Data.(map[string]any)
+	if data["request_id"] != "r-rec" {
+		t.Fatalf("recommendations data = %#v", data)
+	}
+	if data["analysis_generated_at"] == "" || data["message"] == "" {
+		t.Fatalf("recommendations generation missing visible analysis data: %#v", data)
+	}
+	if _, ok := data["actions"].([]any); !ok {
+		t.Fatalf("actions = %#v, want array", data["actions"])
+	}
+}
+
 type recordingRunner struct {
 	cfg     pipeline.Config
 	input   pipeline.Input

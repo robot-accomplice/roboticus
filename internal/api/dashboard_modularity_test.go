@@ -875,6 +875,27 @@ func TestDashboard_TurnFeedbackUsesWebSocketControl(t *testing.T) {
 	}
 }
 
+func TestDashboard_DeepRecommendationsUsesWebSocketControl(t *testing.T) {
+	data, err := os.ReadFile("dashboard_spa.html")
+	if err != nil {
+		t.Skipf("dashboard_spa.html not found: %v", err)
+	}
+	content := string(data)
+
+	if strings.Contains(content, `firstPartyControlUnavailable('Deep recommendations analysis')`) {
+		t.Fatal("dashboard retained blocked deep recommendations placeholder")
+	}
+	for _, needle := range []string{
+		`id="btn-deep-analysis"`,
+		`App._wsControlRequest('recommendations.generate'`,
+		`id="deep-analysis-result"`,
+	} {
+		if !strings.Contains(content, needle) {
+			t.Fatalf("dashboard missing deep recommendations websocket contract %q", needle)
+		}
+	}
+}
+
 func TestDashboard_ModelSelectionForensicsSkipsBlankCandidateRows(t *testing.T) {
 	data, err := os.ReadFile("dashboard_spa.html")
 	if err != nil {

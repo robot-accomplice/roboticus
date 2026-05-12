@@ -30,6 +30,7 @@ import (
 	"roboticus/internal/schedule"
 	"roboticus/internal/sessionstate"
 	"roboticus/internal/skillstate"
+	"roboticus/internal/statsstate"
 	"roboticus/internal/themestate"
 	"roboticus/internal/turnstate"
 	"roboticus/internal/workspacestate"
@@ -357,6 +358,7 @@ const (
 	controlSessionsDelete    = "sessions.delete"
 	controlTurnFeedback      = "turn.feedback"
 	controlTurnAnalyze       = "turn.analyze"
+	controlRecommendations   = "recommendations.generate"
 	controlCronCreate        = "cron.create"
 	controlCronUpdate        = "cron.update"
 	controlCronDelete        = "cron.delete"
@@ -432,6 +434,8 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleTurnFeedbackControl(ctx, deps, cmd)
 	case controlTurnAnalyze:
 		return handleTurnAnalyzeControl(ctx, deps, cmd)
+	case controlRecommendations:
+		return handleRecommendationsGenerateControl(ctx, deps, cmd)
 	case controlCronCreate:
 		return handleCronCreateControl(ctx, deps, cmd)
 	case controlCronUpdate:
@@ -1110,6 +1114,20 @@ func turnFeedbackError(err error, requestID string) ServerMessage {
 		code = "not_found"
 	}
 	return controlErrorWithRequest("turn.feedback.error", code, err.Error(), nil, requestID)
+}
+
+func handleRecommendationsGenerateControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	period := stringFromPatch(cmd.Patch, "period")
+	result, err := statsstate.GenerateRecommendationAnalysis(ctx, deps.Store, period)
+	if err != nil {
+		return controlErrorWithRequest("recommendations.generate.error", "generate_failed", err.Error(), nil, requestID)
+	}
+	return ServerMessage{
+		Type:      "recommendations.generate.response",
+		Data:      controlResponseData(requestID, result),
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
 }
 
 func handleRosterModelControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
