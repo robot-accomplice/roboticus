@@ -46,6 +46,37 @@ func TestFirstPartyCLIAndTUIDoNotUseRoboticusAPILoopback(t *testing.T) {
 	}
 }
 
+func TestTUIUsesDirectLocalSeamNotBrowserTransport(t *testing.T) {
+	roots := []string{"cmd/tuicmd", "internal/tui"}
+	for _, root := range roots {
+		err := filepath.WalkDir("../"+root, func(path string, entry os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() {
+				return nil
+			}
+			if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return nil
+			}
+			raw, readErr := os.ReadFile(path)
+			if readErr != nil {
+				return readErr
+			}
+			content := string(raw)
+			for _, banned := range []string{"github.com/coder/websocket", "websocket.Dial", `"/ws"`, `"ws://`, `"wss://`} {
+				if strings.Contains(content, banned) {
+					t.Fatalf("TUI production code retained browser/websocket transport marker %q in %s", banned, path)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("scan %s: %v", root, err)
+		}
+	}
+}
+
 func TestFirstPartyUIFunctionalityAuditCoversCLIAndTUI(t *testing.T) {
 	raw, err := os.ReadFile("../docs/testing/first-party-ui-functionality-audit.md")
 	if err != nil {
@@ -59,6 +90,7 @@ func TestFirstPartyUIFunctionalityAuditCoversCLIAndTUI(t *testing.T) {
 		"isolated profile",
 		"isolated config path",
 		"isolated database",
+		"TUI production code must not contain Roboticus `/api/**` loopback markers",
 		"CLI commands do not use Roboticus HTTP API loopback",
 		"TUI works through an approved direct local application/pipeline seam",
 	} {

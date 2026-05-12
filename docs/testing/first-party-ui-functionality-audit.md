@@ -13,10 +13,10 @@ The answer is currently mixed. The Web UI no longer has dashboard-internal
 same-origin `/api/**` product callsites after the line-by-line dashboard pass,
 and isolated browser validation confirms the primary pages render without the
 API-loopback blocker. Several visible controls are intentionally disabled until
-their websocket control seams exist. The TUI is intentionally disabled rather
-than using REST, which is architecturally safer but is now a strict release
-blocker: `v1.1.0` requires a working direct-local TUI lifecycle.
-The CLI has direct local readers for the release-critical paths, while several
+their websocket control seams exist. The TUI now uses a direct local
+application/pipeline seam instead of REST or browser websocket transport, but
+it still requires isolated manual lifecycle evidence before release. The CLI
+has direct local readers for the release-critical paths, while several
 live-daemon action commands remain explicitly unavailable through
 `NonRESTControlUnavailable`.
 
@@ -102,8 +102,10 @@ Static evidence:
 - `internal/api/dashboard_spa.html` no longer contains first-party product
   `/api/**` read or mutation callsites. The remaining `/api/**` strings are
   only the runtime blocker checks.
-- `internal/tui/app.go` and `cmd/tuicmd/tui.go` intentionally return
-  non-REST seam unavailable errors.
+- `internal/tui/app.go` depends on an injected local runner, and
+  `cmd/tuicmd/tui.go` constructs the in-process runtime/session/pipeline seam.
+  TUI production code must not contain Roboticus `/api/**` loopback markers,
+  API helper calls, or browser websocket client transport.
 - CLI command packages include many local direct readers, but some action
   commands intentionally return `NonRESTControlUnavailable` until replacement
   control seams exist.
@@ -139,9 +141,9 @@ Static evidence:
 | CLI | Models benchmark/exercise | Direct provider/model path, not Roboticus API loopback. | covered | Direct services/providers | Continue benchmark formatting/telemetry work separately; no internal REST issue found. |
 | CLI | Wallet | Tests guard against wallet API loopback; verify production commands use direct wallet services. | partially_covered | Direct wallet service | Complete source audit and add no-loopback test if missing. |
 | CLI | Legacy mock API tests | Some tests still create mock HTTP servers for commands that should no longer use API loopback. | attribution_only | Test fixtures must reflect direct local seams | Rewrite or reclassify these tests so they do not provide false confidence. |
-| TUI | Launch command | Disabled immediately through `NonRESTControlUnavailable`. | release_gate | Direct local application/pipeline seam | Implement a real TUI local runtime before release. |
-| TUI | Chat/session lifecycle | `internal/tui/app.go` create/send paths are stubs. | release_gate | Direct local session creation, message send, streaming/error events | Replace stubs with local service calls before release. |
-| TUI | Error/terminal failure visibility | Current disabled path is explicit; future live path must not die silently. | release_gate | Framework terminal-failure events rendered in TUI | Ensure failed turns produce visible framework or agent-authored failure messages. |
+| TUI | Launch command | Builds an in-process local runtime and creates an isolated session through the shared store. | partially_covered | Direct local application/pipeline seam | Run isolated manual lifecycle proof before release. |
+| TUI | Chat/session lifecycle | `internal/tui/app.go` delegates session creation and message send to an injected local runner; `cmd/tuicmd` routes messages through the shared pipeline. | partially_covered | Direct local session creation, message send, thinking/final/error rendering | Add isolated manual evidence and focused failure rendering proof. |
+| TUI | Error/terminal failure visibility | Pipeline user-visible failure messages are surfaced as TUI content instead of silent death. | partially_covered | Framework terminal-failure events rendered in TUI | Verify terminal failure rendering against an isolated failing model route. |
 
 ## Required Validation
 
@@ -156,8 +158,9 @@ Validation must cover both transport correctness and visible functionality.
 - Every visible Web UI nav item must have an audit row and a functional status.
 - Every CLI command family must be classified as direct local, approved
   daemon/control seam, external API client, or intentionally unavailable.
-- The TUI must pass session/message lifecycle tests through its approved direct
-  local application/pipeline seam.
+- The TUI must pass session/message lifecycle checks through its approved
+  direct local application/pipeline seam and static scans must reject both REST
+  loopback and browser websocket transport in TUI production code.
 - Browser/manual validation must exercise every visible Web UI nav item and
   representative controls using only isolated state. Operator approval is not a
   substitute for isolation when production is running.
@@ -176,7 +179,8 @@ Validation must cover both transport correctness and visible functionality.
 4. Replace or explicitly keep-disabled CLI commands that currently return
    `NonRESTControlUnavailable`; disabled visible commands are release blockers
    unless deliberately deferred and removed from release claims.
-5. Implement the TUI session/message direct local lifecycle.
+5. Gather isolated manual evidence for the TUI session/message direct local
+   lifecycle and terminal-failure rendering.
 6. Rewrite stale CLI mock-API tests so they verify direct local seams instead
    of preserving old mental models.
 7. Run a full first-party surface audit: static scanners, focused unit tests,
