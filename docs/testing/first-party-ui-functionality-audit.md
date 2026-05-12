@@ -123,6 +123,10 @@ Static evidence:
   backfill path without running dedupe, pruning, or promotion phases.
 - `roboticus skills catalog-activate` enables already-installed catalog skills
   through the shared skills repository and does not use internal HTTP loopback.
+- `roboticus skills plugins enable/disable` mutates durable plugin policy in
+  `plugins.deny`, which is consumed by the shared plugin registry constructor.
+  It must not call `/api/plugins/**` and must not pretend a separate running
+  daemon's in-memory registry has hot-reloaded.
 - `roboticus agents start/stop` map to sub-agent enable/disable through the
   shared agent repository, matching the existing central semantics rather than
   inventing process lifecycle behavior.

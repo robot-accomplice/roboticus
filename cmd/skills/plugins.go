@@ -233,7 +233,14 @@ var pluginsEnableCmd = &cobra.Command{
 	Short: "Enable a plugin",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return cmdutil.NonRESTControlUnavailable("plugin enable")
+		result, err := pluginstate.SetPluginEnabled(cmdutil.EffectiveConfigPath(), true, args[0])
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Plugin %q enabled in local plugin policy.\n", args[0])
+		fmt.Println("Restart or reload the running daemon for active tool-surface changes.")
+		cmdutil.PrintJSON(result)
+		return nil
 	},
 }
 
@@ -242,7 +249,14 @@ var pluginsDisableCmd = &cobra.Command{
 	Short: "Disable a plugin",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return cmdutil.NonRESTControlUnavailable("plugin disable")
+		result, err := pluginstate.SetPluginEnabled(cmdutil.EffectiveConfigPath(), false, args[0])
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Plugin %q disabled in local plugin policy.\n", args[0])
+		fmt.Println("Restart or reload the running daemon for active tool-surface changes.")
+		cmdutil.PrintJSON(result)
+		return nil
 	},
 }
 

@@ -2,6 +2,7 @@ package skills
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,12 +11,15 @@ import (
 
 	"roboticus/cmd/internal/testhelp"
 	"roboticus/cmd/updatecmd"
+	"roboticus/internal/core"
+	"roboticus/internal/plugin"
+	"roboticus/internal/pluginstate"
 
 	"github.com/spf13/viper"
 )
 
-func TestPluginsReadCmds_DoNotUsePluginsAPILoopback(t *testing.T) {
-	configurePluginsTestDir(t, seedPluginManifest(t, "calculator"))
+func TestPluginsCmds_DoNotUsePluginsAPILoopback(t *testing.T) {
+	configurePluginsTestConfig(t, seedPluginManifest(t, "calculator"))
 
 	apiCalls := 0
 	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -25,14 +29,16 @@ func TestPluginsReadCmds_DoNotUsePluginsAPILoopback(t *testing.T) {
 	}))
 	defer cleanup()
 
-	readCmds := []struct {
+	cmds := []struct {
 		name string
 		run  func() error
 	}{
 		{name: "list", run: func() error { return pluginsListCmd.RunE(pluginsListCmd, nil) }},
 		{name: "info", run: func() error { return pluginsInfoCmd.RunE(pluginsInfoCmd, []string{"calculator"}) }},
+		{name: "disable", run: func() error { return pluginsDisableCmd.RunE(pluginsDisableCmd, []string{"calculator"}) }},
+		{name: "enable", run: func() error { return pluginsEnableCmd.RunE(pluginsEnableCmd, []string{"calculator"}) }},
 	}
-	for _, tt := range readCmds {
+	for _, tt := range cmds {
 		t.Run(tt.name, func(t *testing.T) {
 			if err := tt.run(); err != nil {
 				t.Fatalf("%s: %v", tt.name, err)
@@ -42,6 +48,20 @@ func TestPluginsReadCmds_DoNotUsePluginsAPILoopback(t *testing.T) {
 	if apiCalls != 0 {
 		t.Fatalf("plugin read commands made %d API call(s), want 0", apiCalls)
 	}
+}
+
+func TestPluginsEnableDisable_MutatesLocalPolicy(t *testing.T) {
+	configPath := configurePluginsTestConfig(t, seedPluginManifest(t, "calculator"))
+
+	if err := pluginsDisableCmd.RunE(pluginsDisableCmd, []string{"calculator"}); err != nil {
+		t.Fatalf("plugins disable: %v", err)
+	}
+	assertPluginStatusFromConfig(t, configPath, "calculator", plugin.StatusDisabled)
+
+	if err := pluginsEnableCmd.RunE(pluginsEnableCmd, []string{"calculator"}); err != nil {
+		t.Fatalf("plugins enable: %v", err)
+	}
+	assertPluginStatusFromConfig(t, configPath, "calculator", plugin.StatusActive)
 }
 
 func TestPluginsReadCmds_LocalRegistry(t *testing.T) {
@@ -145,6 +165,52 @@ func configurePluginsTestDir(t *testing.T, dir string) {
 		viper.Set("plugins.dir", oldDir)
 		viper.Set("server.port", oldPort)
 	})
+}
+
+func configurePluginsTestConfig(t *testing.T, dir string) string {
+	t.Helper()
+	configPath := filepath.Join(t.TempDir(), "roboticus.toml")
+	content := fmt.Sprintf("[plugins]\ndir = %q\n", dir)
+	if err := os.WriteFile(configPath, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oldConfig := viper.GetString("config")
+	oldDir := viper.GetString("plugins.dir")
+	oldPort := viper.GetInt("server.port")
+	viper.Set("config", configPath)
+	viper.Set("plugins.dir", dir)
+	viper.Set("server.port", 18789)
+	t.Cleanup(func() {
+		viper.Set("config", oldConfig)
+		viper.Set("plugins.dir", oldDir)
+		viper.Set("server.port", oldPort)
+	})
+	return configPath
+}
+
+func assertPluginStatusFromConfig(t *testing.T, configPath, name string, status plugin.PluginStatus) {
+	t.Helper()
+	cfg, err := core.LoadConfigFromFile(configPath)
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	data, err := pluginstate.ListInstalled(&cfg)
+	if err != nil {
+		t.Fatalf("list installed: %v", err)
+	}
+	plugins, ok := data["plugins"].([]plugin.PluginInfo)
+	if !ok {
+		t.Fatalf("plugins payload has unexpected type %T", data["plugins"])
+	}
+	for _, item := range plugins {
+		if item.Name == name {
+			if item.Status != status {
+				t.Fatalf("plugin status = %s, want %s", item.Status, status)
+			}
+			return
+		}
+	}
+	t.Fatalf("plugin %q not found in %#v", name, plugins)
 }
 
 func seedPluginManifest(t *testing.T, name string) string {

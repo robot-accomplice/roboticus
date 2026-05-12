@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -440,11 +441,55 @@ func ListInstalled(cfg *core.Config) (map[string]any, error) {
 	if plugins == nil {
 		plugins = []plugin.PluginInfo{}
 	}
+	plugins = appendDeniedPluginManifests(cfg, plugins)
 	return map[string]any{
 		"plugins":  plugins,
 		"evidence": "local_plugin_registry",
 		"source":   cfg.Plugins.Dir,
 	}, nil
+}
+
+type PolicyMutationResult struct {
+	Status string `json:"status"`
+	Name   string `json:"name"`
+	Path   string `json:"path"`
+}
+
+// SetPluginEnabled mutates durable plugin policy consumed by BuildRegistry.
+// It intentionally does not toggle a caller-local plugin.Registry, because a
+// CLI process-local registry is not the running daemon's tool surface.
+func SetPluginEnabled(configPath string, enabled bool, name string) (PolicyMutationResult, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return PolicyMutationResult{}, fmt.Errorf("%w: name is required", ErrInvalidInstallRequest)
+	}
+	cfg, err := core.LoadConfigFromFile(configPath)
+	if err != nil {
+		return PolicyMutationResult{}, err
+	}
+	pluginDir := filepath.Join(resolvePluginDir(&cfg), name)
+	if _, err := plugin.LoadManifestDir(pluginDir); err != nil {
+		return PolicyMutationResult{}, err
+	}
+	cfg.Plugins.Deny = mutateNameList(cfg.Plugins.Deny, name, !enabled)
+	if enabled && len(cfg.Plugins.Allow) > 0 {
+		cfg.Plugins.Allow = mutateNameList(cfg.Plugins.Allow, name, true)
+	}
+	data, err := core.MarshalTOML(&cfg)
+	if err != nil {
+		return PolicyMutationResult{}, err
+	}
+	if err := os.MkdirAll(filepath.Dir(configPath), 0o755); err != nil {
+		return PolicyMutationResult{}, err
+	}
+	if err := os.WriteFile(configPath, data, 0o644); err != nil {
+		return PolicyMutationResult{}, err
+	}
+	status := "disabled"
+	if enabled {
+		status = "enabled"
+	}
+	return PolicyMutationResult{Status: status, Name: name, Path: pluginDir}, nil
 }
 
 func ListRegistry(reg *plugin.Registry) []plugin.PluginInfo {
@@ -456,4 +501,63 @@ func ListRegistry(reg *plugin.Registry) []plugin.PluginInfo {
 		return []plugin.PluginInfo{}
 	}
 	return plugins
+}
+
+func appendDeniedPluginManifests(cfg *core.Config, plugins []plugin.PluginInfo) []plugin.PluginInfo {
+	if cfg == nil || len(cfg.Plugins.Deny) == 0 {
+		return plugins
+	}
+	byName := make(map[string]bool, len(plugins))
+	for _, p := range plugins {
+		byName[p.Name] = true
+	}
+	for _, name := range cfg.Plugins.Deny {
+		name = strings.TrimSpace(name)
+		if name == "" || byName[name] {
+			continue
+		}
+		manifest, err := plugin.LoadManifestDir(filepath.Join(resolvePluginDir(cfg), name))
+		if err != nil {
+			continue
+		}
+		info := plugin.PluginInfo{
+			Name:    manifest.Name,
+			Version: manifest.Version,
+			Status:  plugin.StatusDisabled,
+		}
+		for _, tool := range manifest.Tools {
+			info.Tools = append(info.Tools, tool.Name)
+		}
+		plugins = append(plugins, info)
+		byName[manifest.Name] = true
+	}
+	sort.SliceStable(plugins, func(i, j int) bool {
+		return plugins[i].Name < plugins[j].Name
+	})
+	return plugins
+}
+
+func resolvePluginDir(cfg *core.Config) string {
+	if cfg == nil || strings.TrimSpace(cfg.Plugins.Dir) == "" {
+		return filepath.Join(core.ConfigDir(), "plugins")
+	}
+	return cfg.Plugins.Dir
+}
+
+func mutateNameList(values []string, name string, present bool) []string {
+	seen := make(map[string]bool, len(values)+1)
+	out := make([]string, 0, len(values)+1)
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" || seen[value] || value == name {
+			continue
+		}
+		seen[value] = true
+		out = append(out, value)
+	}
+	if present && !seen[name] {
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
 }
