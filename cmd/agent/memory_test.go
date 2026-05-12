@@ -35,8 +35,14 @@ func TestMemoryReadCmds_DoNotUseMemoryAPILoopback(t *testing.T) {
 	if err := memoryStatsCmd.RunE(memoryStatsCmd, nil); err != nil {
 		t.Fatalf("memory stats: %v", err)
 	}
+	if err := memoryConsolidateCmd.RunE(memoryConsolidateCmd, nil); err != nil {
+		t.Fatalf("memory consolidate: %v", err)
+	}
+	if err := memoryReindexCmd.RunE(memoryReindexCmd, nil); err != nil {
+		t.Fatalf("memory reindex: %v", err)
+	}
 	if apiCalls != 0 {
-		t.Fatalf("memory read commands made %d API call(s), want 0", apiCalls)
+		t.Fatalf("memory commands made %d API call(s), want 0", apiCalls)
 	}
 }
 
@@ -92,6 +98,40 @@ func TestMemoryStatsCmd_LocalStore(t *testing.T) {
 	}
 }
 
+func TestMemoryReindexCmd_LocalStore(t *testing.T) {
+	configureMemoryTestDB(t, seedReindexableMemoryRows)
+	data, err := runLocalMemoryReindex(t.Context())
+	if err != nil {
+		t.Fatalf("run local memory reindex: %v", err)
+	}
+	if data["source"] != "local_memory_reindex" {
+		t.Fatalf("unexpected reindex source: %#v", data)
+	}
+	if data["skipped_reason"] != "" {
+		t.Fatalf("reindex skipped unexpectedly: %#v", data)
+	}
+	if int64Value(data["cleared"]) != 1 {
+		t.Fatalf("reindex cleared = %#v, want 1", data["cleared"])
+	}
+	if int64Value(data["indexed"]) < 2 {
+		t.Fatalf("reindex indexed = %#v, want at least 2", data["indexed"])
+	}
+}
+
+func TestMemoryConsolidateCmd_LocalStore(t *testing.T) {
+	configureMemoryTestDB(t, seedReindexableMemoryRows)
+	data, err := runLocalMemoryConsolidation(t.Context())
+	if err != nil {
+		t.Fatalf("run local memory consolidation: %v", err)
+	}
+	if data["source"] != "local_memory_curation" {
+		t.Fatalf("unexpected consolidation source: %#v", data)
+	}
+	if int64Value(data["indexed"]) < 2 {
+		t.Fatalf("consolidation indexed = %#v, want at least 2", data["indexed"])
+	}
+}
+
 func configureMemoryTestDB(t *testing.T, seed func(*testing.T, *db.Store)) {
 	t.Helper()
 	dbPath := filepath.Join(t.TempDir(), "memory.db")
@@ -142,6 +182,21 @@ func seedMemoryRows(t *testing.T, store *db.Store) {
 	for _, stmt := range statements {
 		if _, err := store.ExecContext(t.Context(), stmt); err != nil {
 			t.Fatalf("seed memory statement failed: %v\n%s", err, stmt)
+		}
+	}
+}
+
+func seedReindexableMemoryRows(t *testing.T, store *db.Store) {
+	t.Helper()
+	seedMemoryRows(t, store)
+	statements := []string{
+		`UPDATE sessions SET status = 'archived', updated_at = datetime('now', '-10 seconds') WHERE id = 's1'`,
+		`INSERT INTO memory_index (id, source_table, source_id, summary, confidence)
+		 VALUES ('stale-index', 'semantic_memory', 'missing', 'stale', 0.1)`,
+	}
+	for _, stmt := range statements {
+		if _, err := store.ExecContext(t.Context(), stmt); err != nil {
+			t.Fatalf("seed reindexable memory statement failed: %v\n%s", err, stmt)
 		}
 	}
 }

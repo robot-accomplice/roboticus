@@ -127,6 +127,13 @@ type ConsolidationReport struct {
 	EmbeddingsBackfill int
 }
 
+// ReindexReport records a focused memory_index rebuild.
+type ReindexReport struct {
+	Cleared       int64
+	Indexed       int
+	SkippedReason string
+}
+
 // LLMDistiller distills multiple episodic entries into a single semantic fact.
 // This interface enables LLM-assisted episodic-to-semantic promotion during
 // quiescent memory curation.
@@ -220,6 +227,30 @@ func (p *ConsolidationPipeline) Run(ctx context.Context, store *db.Store) Consol
 		Msg("memory curation: complete")
 
 	return report
+}
+
+// ReindexMemorySearchIndex rebuilds memory_index without running the full
+// curation lifecycle. It is the central seam for CLI/mechanic repair callers
+// that need search-index hygiene without deduplication, pruning, or promotion.
+func ReindexMemorySearchIndex(ctx context.Context, store *db.Store) (ReindexReport, error) {
+	var report ReindexReport
+	if store == nil {
+		report.SkippedReason = "store_unavailable"
+		return report, nil
+	}
+	if !isQuiescent(ctx, store) {
+		report.SkippedReason = "sessions_recently_active"
+		return report, nil
+	}
+	res, err := store.ExecContext(ctx, `DELETE FROM memory_index`)
+	if err != nil {
+		return report, err
+	}
+	if cleared, err := res.RowsAffected(); err == nil {
+		report.Cleared = cleared
+	}
+	report.Indexed = NewConsolidationPipeline().phaseIndexBackfill(ctx, store)
+	return report, nil
 }
 
 // isQuiescent returns true if no sessions have been active in the last 5 seconds.

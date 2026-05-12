@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"roboticus/cmd/internal/cmdutil"
+	memorycore "roboticus/internal/agent/memory"
 	"roboticus/internal/db"
 	"roboticus/internal/memorystate"
 	"strings"
@@ -126,7 +127,12 @@ var memoryConsolidateCmd = &cobra.Command{
 	Use:   "consolidate",
 	Short: "Run memory curation (index hygiene, consolidation, governance)",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return cmdutil.NonRESTControlUnavailable("memory consolidate")
+		data, err := runLocalMemoryConsolidation(commandContext(cmd))
+		if err != nil {
+			return err
+		}
+		cmdutil.PrintJSON(data)
+		return nil
 	},
 }
 
@@ -134,7 +140,12 @@ var memoryReindexCmd = &cobra.Command{
 	Use:   "reindex",
 	Short: "Rebuild memory search index",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return cmdutil.NonRESTControlUnavailable("memory reindex")
+		data, err := runLocalMemoryReindex(commandContext(cmd))
+		if err != nil {
+			return err
+		}
+		cmdutil.PrintJSON(data)
+		return nil
 	},
 }
 
@@ -189,6 +200,50 @@ func readLocalMemoryStats(ctx context.Context, hours int) (map[string]any, error
 	}
 	defer closeStore()
 	return memorystate.Analytics(ctx, store, hours)
+}
+
+func runLocalMemoryConsolidation(ctx context.Context) (map[string]any, error) {
+	store, closeStore, err := openMemoryStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	pipe := memorycore.NewConsolidationPipeline()
+	pipe.MinInterval = 0
+	report := pipe.Run(ctx, store)
+	return map[string]any{
+		"source":              "local_memory_curation",
+		"indexed":             report.Indexed,
+		"embeddings_backfill": report.EmbeddingsBackfill,
+		"deduped":             report.Deduped,
+		"promoted":            report.Promoted,
+		"distilled":           report.Distilled,
+		"superseded":          report.Superseded,
+		"confidence_decayed":  report.ConfidenceDecayed,
+		"importance_decayed":  report.ImportanceDecayed,
+		"pruned":              report.Pruned,
+		"orphaned":            report.Orphaned,
+		"tier_synced":         report.TierSynced,
+		"skills_conf_synced":  report.SkillsConfSynced,
+	}, nil
+}
+
+func runLocalMemoryReindex(ctx context.Context) (map[string]any, error) {
+	store, closeStore, err := openMemoryStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	report, err := memorycore.ReindexMemorySearchIndex(ctx, store)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"source":         "local_memory_reindex",
+		"cleared":        report.Cleared,
+		"indexed":        report.Indexed,
+		"skipped_reason": report.SkippedReason,
+	}, nil
 }
 
 func openMemoryStore() (*db.Store, func(), error) {
