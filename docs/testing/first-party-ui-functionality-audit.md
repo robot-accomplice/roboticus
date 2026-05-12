@@ -103,6 +103,12 @@ Current isolated Web UI evidence:
   that fixture. The UI now renders that as a final `FRAMEWORK ERROR`, not as an
   assistant message that still claims `STREAMING`, and the empty-thread prompt
   disappears once a user message exists.
+- After the recoverable topic-loading change, isolated browser validation on
+  `localhost:18889` confirmed `#settings` direct load and hard refresh both
+  render the real Settings UI instead of remaining on the websocket loading
+  panel. Memory, Agents, and Settings all rendered expected content with no
+  API-loopback blocker, no normal-path retry placeholder, and no browser
+  warning/error logs.
 - Page-topic subscriptions are idempotent. Snapshot handlers may re-render the
   current page, but they must not resubscribe to identical topics and trigger a
   snapshot/render loop that detaches visible controls under the user's cursor.
