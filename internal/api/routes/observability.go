@@ -34,9 +34,13 @@ func ListObservabilityTraces(store *db.Store) http.HandlerFunc {
 			if json.Unmarshal([]byte(stagesJSON), &stages) != nil {
 				stages = []any{}
 			}
+			stageCount := 0
+			if parsedStages, ok := stages.([]any); ok {
+				stageCount = len(parsedStages)
+			}
 			traces = append(traces, map[string]any{
 				"id": id, "turn_id": turnID, "session_id": sessionID,
-				"channel": channel, "total_ms": totalMs, "stages": stages, "created_at": createdAt,
+				"channel": channel, "total_ms": totalMs, "stages": stages, "stage_count": stageCount, "created_at": createdAt,
 				"has_diagnostics": hasDiagnostics != 0,
 			})
 		}

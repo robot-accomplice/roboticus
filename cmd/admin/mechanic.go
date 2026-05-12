@@ -40,9 +40,8 @@ type mechanicRepairAction struct {
 }
 
 var mechanicCmd = &cobra.Command{
-	Use:     "mechanic",
-	Aliases: []string{"doctor"},
-	Short:   "Agent install diagnostics and repair",
+	Use:   "mechanic",
+	Short: "Agent install diagnostics and repair",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		repair, _ := cmd.Flags().GetBool("repair")
 

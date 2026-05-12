@@ -3417,6 +3417,39 @@
     if (Number.isNaN(parsed.getTime())) return String(value);
     return parsed.toLocaleString();
   }
+  function sessionTraceLabel(session) {
+    var s = session || {};
+    var sid = s.id || s.session_id || '';
+    var latest = s.last_activity_at || s.updated_at || s.created_at || '';
+    var when = latest ? formatTimestampLabel(latest) : '';
+    var subject = s.nickname || s.topic || s.title || s.agent_id || s.channel || '';
+    if (!subject) subject = sid ? 'Session ' + truncate(sid, 8) : 'Session';
+    var counts = [];
+    if (s.turn_count) counts.push(s.turn_count + ' turns');
+    if (s.message_count) counts.push(s.message_count + ' msgs');
+    if (s.trace_count) counts.push(s.trace_count + ' traces');
+    return [when, subject, counts.join(' / ')].filter(Boolean).join(' · ');
+  }
+  function traceStageList(trace) {
+    var t = trace || {};
+    var stages = t.waterfall || t.nodes || t.stages || [];
+    return Array.isArray(stages) ? stages : [];
+  }
+  function traceStageCount(trace) {
+    if (trace && trace.stage_count != null) return trace.stage_count;
+    return traceStageList(trace).length;
+  }
+  function traceSnapshotByTurn(turnId) {
+    var traces = ((App._tracesSnapshot || {}).traces || []);
+    for (var i = 0; i < traces.length; i++) {
+      if ((traces[i] && traces[i].turn_id) === turnId) return traces[i];
+    }
+    var rawTraces = (((App._tracesSnapshot || {}).raw || {}).traces || []);
+    for (var j = 0; j < rawTraces.length; j++) {
+      if ((rawTraces[j] && rawTraces[j].turn_id) === turnId) return rawTraces[j];
+    }
+    return null;
+  }
   function seriesLast(s) { return s[s.length - 1]; }
   function seriesPrev(s) { return s[s.length - 2] || s[0]; }
   function seriesAvg(s) { return s.reduce(function(a, b) { return a + b; }, 0) / s.length; }
@@ -5354,7 +5387,7 @@
         var sessions = data.sessions || [];
         var sessionOpts = sessions.map(function(s) {
           var sid = s.id || s.session_id || '';
-          var label = s.nickname || s.channel || truncate(sid, 12);
+          var label = sessionTraceLabel(s);
           return '<option value="' + esc(sid) + '"' + (selectedSession === sid ? ' selected' : '') + '>' + esc(label) + '</option>';
         }).join('');
         var sessionSelector = '<div style="margin-bottom:1rem;display:flex;align-items:center;gap:0.75rem">'
@@ -5375,7 +5408,7 @@
               + '<td class="card-mono" title="' + esc(t.turn_id || '') + '"><span>' + esc(truncate(t.turn_id || '', 12)) + '</span>' + copyIdBtn(t.turn_id || '', 'Copy turn ID') + '</td>'
               + '<td>' + esc(t.channel || '') + '</td>'
               + '<td>' + (t.total_ms || 0) + 'ms</td>'
-              + '<td>' + (t.stage_count || 0) + '</td>'
+              + '<td>' + traceStageCount(t) + '</td>'
               + '<td>' + esc(t.created_at || '') + '</td>'
               + '</tr>'
               + '<tr class="traces-waterfall-row" id="wf-' + esc(t.turn_id || '') + '" data-has-diagnostics="' + hasDiagnostics + '" style="display:none"><td colspan="5" style="padding:0.5rem 1rem 0.75rem;background:var(--surface-alt,var(--surface))"><div class="wf-content" style="color:var(--muted);font-size:0.8125rem">Loading\u2026</div></td></tr>';
@@ -5400,7 +5433,7 @@
         var sessions = (sessData.sessions || []).filter(function(s) { return traceSessions[s.id || s.session_id || '']; });
         var sessionOpts = sessions.map(function(s) {
           var sid = s.id || s.session_id || '';
-          var label = s.nickname || s.channel || truncate(sid, 12);
+          var label = sessionTraceLabel(s);
           return '<option value="' + esc(sid) + '"' + (selectedSession === sid ? ' selected' : '') + '>' + esc(label) + '</option>';
         }).join('');
         var selectorRow = '<div style="margin-bottom:0.75rem;display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap">'
@@ -5417,7 +5450,7 @@
           var traces = (td.traces || []).filter(function(t) { return t.session_id === selectedSession; }).slice(0, 100);
           var turnOpts = traces.map(function(t) {
             var tid = t.turn_id || '';
-            var label = truncate(tid, 16) + (t.channel ? ' (' + t.channel + ')' : '') + (t.total_ms ? ' ' + t.total_ms + 'ms' : '');
+            var label = [formatTimestampLabel(t.created_at), t.channel || '', (t.total_ms ? t.total_ms + 'ms' : ''), traceStageCount(t) + ' stages'].filter(Boolean).join(' · ');
             return '<option value="' + esc(tid) + '"' + (turnId === tid ? ' selected' : '') + '>' + esc(label) + '</option>';
           }).join('');
           var turnRow = '<div style="margin-bottom:1rem;display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap">'
@@ -10401,7 +10434,6 @@
       var tId = traceRow.getAttribute('data-turn-id');
       var wfRow = document.getElementById('wf-' + tId);
       if (!wfRow) return;
-      var hasDiagnostics = wfRow.getAttribute('data-has-diagnostics') === '1';
       var isOpen = wfRow.style.display !== 'none';
       if (isOpen) { wfRow.style.display = 'none'; return; }
       document.querySelectorAll('.traces-waterfall-row').forEach(function(row) {
@@ -10410,13 +10442,11 @@
       wfRow.style.display = '';
       var wfContent = wfRow.querySelector('.wf-content');
       if (wfContent && wfContent.getAttribute('data-loaded')) return;
-      Promise.all([
-        firstPartyReadFallback('Trace waterfall detail', { stages: [] }),
-        hasDiagnostics ? firstPartyReadFallback('Trace diagnostics detail', null) : Promise.resolve(null)
-      ]).then(function(results) {
-        var wd = results[0] || { stages: [] };
-        var diag = results[1];
-        var nodes = wd.waterfall || wd.stages || [];
+      Promise.resolve().then(function() {
+        var trace = traceSnapshotByTurn(tId) || {};
+        var wd = trace;
+        var diag = trace.diagnostics || trace.turn_diagnostics || null;
+        var nodes = traceStageList(wd);
         if (!nodes.length) { if (wfContent) setHtml(wfContent, '<span style="color:var(--muted)">No stages recorded.</span>'); return; }
 
         var shell = document.createElement('div');
@@ -10491,18 +10521,12 @@
     var flowBtn = e.target.closest('[data-flow-turn]');
     if (flowBtn) {
       var flowTurn = flowBtn.getAttribute('data-flow-turn');
-      var flowHasDiagnostics = flowBtn.getAttribute('data-flow-has-diagnostics') === '1';
       var flowEl = document.getElementById('flow-' + flowTurn);
       if (flowEl && flowEl.style.display !== 'none') { flowEl.style.display = 'none'; return; }
-      Promise.all([
-        firstPartyReadFallback('Trace flow detail', { nodes: [], stages: [] }),
-        flowHasDiagnostics
-          ? firstPartyReadFallback('Trace diagnostics detail', null)
-          : Promise.resolve(null)
-      ]).then(function(results) {
-        var fd = results[0];
-        var diag = results[1];
-        var nodes = fd.nodes || fd.stages || [];
+      Promise.resolve().then(function() {
+        var fd = traceSnapshotByTurn(flowTurn) || {};
+        var diag = fd.diagnostics || fd.turn_diagnostics || null;
+        var nodes = traceStageList(fd);
         if (!nodes.length) { toast('No flow data'); return; }
         var frag = document.createElement('div');
         frag.id = 'flow-' + flowTurn;
@@ -12487,10 +12511,10 @@
     return false;
   };
   App._wsSubscribe = function(topics) {
-    App._wsSend({ type: 'subscribe', topics: topics });
+    return App._wsSend({ type: 'subscribe', topics: topics });
   };
   App._wsUnsubscribe = function(topics) {
-    App._wsSend({ type: 'unsubscribe', topics: topics });
+    return App._wsSend({ type: 'unsubscribe', topics: topics });
   };
   App._wsControlRequest = function(command, patch, timeoutMs, controlOptions) {
     var requestId = 'dash-' + Date.now() + '-' + (++App._wsRequestSeq);
@@ -12514,20 +12538,27 @@
       }
     });
   };
+  App._wsDesiredTopics = [];
   // Subscribe to page-specific topics on navigation, unsubscribe from old ones.
-  App._wsSetPageTopics = function(topics) {
+  App._wsSetPageTopics = function(topics, force) {
     topics = Array.isArray(topics) ? topics.slice() : [];
+    App._wsDesiredTopics = topics.slice();
+    if (!App.ws || App.ws.readyState !== WebSocket.OPEN) {
+      return;
+    }
     var current = App._wsSubscribedTopics || [];
-    if (current.length === topics.length && current.every(function(topic, idx) { return topic === topics[idx]; })) {
+    if (!force && current.length === topics.length && current.every(function(topic, idx) { return topic === topics[idx]; })) {
       return;
     }
     if (App._wsSubscribedTopics.length > 0) {
       App._wsUnsubscribe(App._wsSubscribedTopics);
     }
-    App._wsSubscribedTopics = topics;
     if (topics.length > 0) {
-      App._wsSubscribe(topics);
+      if (!App._wsSubscribe(topics)) {
+        return;
+      }
     }
+    App._wsSubscribedTopics = topics;
   };
   App._wsTopicsForPage = function(page) {
     var topicMap = {
@@ -12758,11 +12789,13 @@
       var l = document.getElementById('ws-label'); if (l) l.textContent = 'Connected';
       // Subscribe to always-on topics via WebSocket (replaces HTTP polling).
       App._wsSubscribe(['agent.status', 'workspace', 'models', 'themes']);
-      if (App._wsTopicsForPage) App._wsSetPageTopics(App._wsTopicsForPage(App.page || pageFromHash()));
+      App._wsSubscribedTopics = [];
+      if (App._wsTopicsForPage) App._wsSetPageTopics(App._wsDesiredTopics && App._wsDesiredTopics.length ? App._wsDesiredTopics : App._wsTopicsForPage(App.page || pageFromHash()), true);
     };
     ws.onclose = function() {
       var d = document.getElementById('ws-dot'); if (d) d.classList.add('off');
       var l = document.getElementById('ws-label'); if (l) l.textContent = 'Reconnecting...';
+      App._wsSubscribedTopics = [];
       clearTimeout(App._wsReconnectTimer);
       App._wsReconnectTimer = setTimeout(function() { App._connectWs(); }, App._wsReconnectDelay);
       App._wsReconnectDelay = Math.min(App._wsReconnectDelay * 2, 30000);

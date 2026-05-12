@@ -88,7 +88,7 @@ func TestCLI_Aliases(t *testing.T) {
 	}{
 		{"serve", []string{"start", "run"}},
 		{"setup", []string{"onboard"}},
-		{"mechanic", []string{"doctor"}},
+		{"mechanic", nil},
 	}
 
 	cmds := commandMap(rootCmd)

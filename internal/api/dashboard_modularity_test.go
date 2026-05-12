@@ -203,8 +203,10 @@ func TestDashboard_PageNavigationSubscribesToTopicSnapshots(t *testing.T) {
 	required := []string{
 		"_wsTopicsForPage",
 		"this._wsSetPageTopics(this._wsTopicsForPage(page))",
-		"App._wsSetPageTopics(App._wsTopicsForPage(App.page || pageFromHash()))",
-		"current.length === topics.length && current.every",
+		"App._wsSetPageTopics(App._wsDesiredTopics && App._wsDesiredTopics.length ? App._wsDesiredTopics : App._wsTopicsForPage(App.page || pageFromHash()), true)",
+		"App._wsDesiredTopics = topics.slice();",
+		"if (!App.ws || App.ws.readyState !== WebSocket.OPEN)",
+		"if (!force && current.length === topics.length && current.every",
 		"if (!App._settingsDirty) {\n        App._settingsDraft = null",
 		"if (!App._agencyDirty) {\n        App._agencyDraft = null",
 		"settings: ['config']",
@@ -215,6 +217,38 @@ func TestDashboard_PageNavigationSubscribesToTopicSnapshots(t *testing.T) {
 	for _, needle := range required {
 		if !strings.Contains(content, needle) {
 			t.Fatalf("dashboard missing page topic subscription contract %q", needle)
+		}
+	}
+}
+
+func TestDashboard_TraceDetailUsesSnapshotData(t *testing.T) {
+	data, err := os.ReadFile("dashboard_spa.html")
+	if err != nil {
+		t.Skipf("dashboard_spa.html not found: %v", err)
+	}
+	content := string(data)
+
+	required := []string{
+		"function sessionTraceLabel(session)",
+		"function traceSnapshotByTurn(turnId)",
+		"var trace = traceSnapshotByTurn(tId) || {};",
+		"var fd = traceSnapshotByTurn(flowTurn) || {};",
+		"var label = sessionTraceLabel(s);",
+	}
+	for _, needle := range required {
+		if !strings.Contains(content, needle) {
+			t.Fatalf("dashboard missing snapshot-backed trace contract %q", needle)
+		}
+	}
+	forbidden := []string{
+		"firstPartyReadFallback('Trace waterfall detail'",
+		"firstPartyReadFallback('Trace flow detail'",
+		"firstPartyReadFallback('Trace diagnostics detail'",
+		"var label = s.nickname || s.channel || truncate(sid, 12);",
+	}
+	for _, needle := range forbidden {
+		if strings.Contains(content, needle) {
+			t.Fatalf("dashboard retained blocked trace/session fallback %q", needle)
 		}
 	}
 }

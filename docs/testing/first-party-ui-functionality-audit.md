@@ -83,6 +83,18 @@ Current isolated Web UI evidence:
 - Page-topic subscriptions are idempotent. Snapshot handlers may re-render the
   current page, but they must not resubscribe to identical topics and trigger a
   snapshot/render loop that detaches visible controls under the user's cursor.
+- Page-topic subscriptions distinguish desired topics from active websocket
+  subscriptions. A hard refresh on `#settings` or any other topic-backed page
+  must not mark a topic active before the websocket is open, or reconnect will
+  skip the required snapshot subscription and leave the page in a permanent
+  loading state.
+- Pipeline trace detail renders from the `traces.snapshot` producer. The Web UI
+  must not call disabled REST fallback helpers for trace waterfall/detail data
+  and then display "No stages recorded" when stages already exist in the
+  snapshot.
+- Pipeline trace session selectors use human-meaningful labels derived from
+  timestamp, nickname/topic/agent/channel, and activity counts. Truncated
+  session IDs are acceptable only as a last-resort fallback.
 
 Static evidence:
 
@@ -111,7 +123,7 @@ Static evidence:
 | Web UI | Agents/roster/subagents | Roster/list render from snapshots; subagent mutations are explicitly disabled. | partially_covered | Roster/subagent snapshots and controls | Add subagent lifecycle controls and complete modal data snapshots before claiming mutation support. |
 | Web UI | Scheduler | Calendar and job views render from cron snapshot; CRUD/run controls use websocket controls where implemented. | partially_covered | Cron snapshots/events and controls | Add browser CRUD/run drill against isolated state. |
 | Web UI | Integrations | Channel status and dead-letter reads render from snapshot; channel test uses `channel.test` WebSocket control; dead-letter replay remains disabled. | partially_covered | Channel/dead-letter snapshots and controls | Add dead-letter replay control and result event before claiming that action. |
-| Web UI | Observability/metrics/traces | All tabs render from stats/sessions/traces/routing snapshots in isolated browser pass. | partially_covered | Observability, trace, model, breaker, delegation snapshots/events | Add trace detail/waterfall/diagnostics controls or explicit detail producers. |
+| Web UI | Observability/metrics/traces | All tabs render from stats/sessions/traces/routing snapshots; pipeline trace detail must render from snapshot stages, not blocked REST fallback. | partially_covered | Observability, trace, model, breaker, delegation snapshots/events | Add richer diagnostics producers, but keep waterfall/detail backed by `traces.snapshot`; validate meaningful session labels. |
 | Web UI | Prompt performance | Renders from `stats.snapshot` and `routing.snapshot`; recommendation generation remains disabled where no seam exists. | partially_covered | Prompt-performance/model-selection snapshot producers | Add granular live events after inference/exercise updates. |
 | Web UI | Recommendations | Reads from recommendation snapshot; generate action is explicitly disabled. | partially_covered | Recommendation snapshot and generate control | Add generate control/status event before claiming interactive generation. |
 | Web UI | Wallet/services | Wallet/service panels render from wallet/services/stats snapshots; service task mutations are disabled. | partially_covered | Wallet/service snapshots and controls | Add service task controls before claiming mutation support. |

@@ -20,6 +20,11 @@ but re-rendering the same page must not unsubscribe/resubscribe identical topics
 and request another initial snapshot. That loop detaches controls, makes clicks
 appear dead, and hides the real websocket state from the user.
 
+Idempotence must not mean "assume subscribed before the socket is open." The
+dashboard tracks desired page topics separately from active websocket
+subscriptions. Hard refresh and reconnect paths must force a real subscribe for
+the current desired topics after the websocket opens.
+
 This document is the validation ledger for dashboard surfaces that previously
 depended on REST API calls. It is intentionally stricter than a migration plan:
 every migrated family needs a regression check, and every remaining REST
@@ -69,7 +74,7 @@ or control gaps, not as allowed REST debt.
 | --- | --- | --- |
 | Skills detail/editor | Installed and catalog views hydrate from `skills.snapshot`; edit/delete/toggle are explicitly disabled. | Add skill edit/delete/toggle WebSocket controls backed by shared skill services; emit skill changed events after mutation. |
 | Prompt performance | Reads `stats.snapshot` fields for cost, capacity, selections, exercise runs, and exercise scorecards. | Add more granular prompt-performance events after inference/routing updates so the page is not snapshot-only. |
-| Metrics/observability | Session and trace tables hydrate from `sessions.snapshot` and `traces.snapshot`; waterfall/diagnostic detail is explicitly disabled where no producer exists. | Add trace detail, waterfall, diagnostics, and turn-analysis topic/control seams backed by shared observability producers. |
+| Metrics/observability | Session and trace tables hydrate from `sessions.snapshot` and `traces.snapshot`; trace waterfall/detail renders from parsed stages in `traces.snapshot`; selectors use timestamp/topic labels instead of primary ID fragments. | Add richer diagnostics and turn-analysis producers where needed; do not reintroduce REST fallback for trace detail. |
 | MCP management | MCP server list hydrates from `mcp.snapshot`; test/discover controls are explicitly disabled. | Add MCP test/discover WebSocket controls backed by runtime MCP services; emit MCP server changed events. |
 | Wallet services | Wallet/service panels hydrate from `wallet.snapshot`, `services.snapshot`, and `stats.snapshot`; revenue task mutations are explicitly disabled. | Add service task WebSocket controls backed by shared wallet/service producers; emit transaction/service lifecycle events. |
 | Agents/subagents controls | Roster/subagent reads hydrate from snapshots; subagent create/update/toggle/delete are explicitly disabled. | Add subagent lifecycle WebSocket controls backed by agent-state services; emit roster/subagent changed events. |
