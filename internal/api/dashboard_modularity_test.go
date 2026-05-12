@@ -179,9 +179,17 @@ func TestDashboard_InternalMutationsUseWebSocketControlNotREST(t *testing.T) {
 		t.Fatal("dashboard wallet reads must use wallet.snapshot instead of /api/wallet polling")
 	}
 	if strings.Contains(content, "fetchWithFallback('/api/agent/status'") ||
+		strings.Contains(content, "fetchWithFallback('/api/health'") ||
 		strings.Contains(content, "fetchWithFallback('/api/sessions'") ||
-		strings.Contains(content, "fetchWithFallback('/api/workspace/state'") {
-		t.Fatal("dashboard overview must use existing websocket snapshots for agent status, sessions, and workspace")
+		strings.Contains(content, "fetchWithFallback('/api/workspace/state'") ||
+		strings.Contains(content, "fetchWithFallback('/api/breaker/status'") {
+		t.Fatal("dashboard overview must use existing websocket snapshots for agent status, health, sessions, workspace, and breakers")
+	}
+	if strings.Contains(content, "fetchWithFallback('/api/stats/cache'") ||
+		strings.Contains(content, "fetchWithFallback('/api/stats/costs'") ||
+		strings.Contains(content, "fetchWithFallback('/api/stats/timeseries'") ||
+		strings.Contains(content, "fetchWithFallback('/api/stats/throttle'") {
+		t.Fatal("dashboard overview must use stats.snapshot instead of /api/stats polling")
 	}
 	required := []string{
 		"roster.model.patch",
@@ -196,6 +204,10 @@ func TestDashboard_InternalMutationsUseWebSocketControlNotREST(t *testing.T) {
 		"_channelsSnapshot",
 		"'wallet.snapshot'",
 		"_walletSnapshot",
+		"'stats.snapshot'",
+		"_wsStatsCache",
+		"'breakers.snapshot'",
+		"_breakersSnapshot",
 		"cron.create",
 		"cron.update",
 		"cron.delete",
@@ -592,7 +604,7 @@ func TestDashboard_RuntimeVersionVisibleInHeaderAndFooter(t *testing.T) {
 		`<div class="sidebar-footer">v<span id="version">&mdash;</span></div>`,
 		`<span>v<span id="runtime-version">&mdash;</span></span>`,
 		`var runtimeVersion = document.getElementById('runtime-version');`,
-		`if (runtimeVersion) runtimeVersion.textContent = healthData.version || 'unknown';`,
+		`if (runtimeVersion) runtimeVersion.textContent = healthData.version || agent.version || 'unknown';`,
 	}
 	for _, needle := range required {
 		if !strings.Contains(content, needle) {

@@ -7,10 +7,12 @@ import (
 	"net/http/httptest"
 
 	"roboticus/internal/api/routes"
+	"roboticus/internal/breakerstate"
 	"roboticus/internal/channelstate"
 	"roboticus/internal/cronstate"
 	"roboticus/internal/pluginstate"
 	"roboticus/internal/skillstate"
+	"roboticus/internal/statsstate"
 	"roboticus/internal/themestate"
 	"roboticus/internal/walletstate"
 )
@@ -27,14 +29,9 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 		TopicConfig:      routes.GetCapabilities(),
 		TopicRoster:      routes.GetRoster(state.Store, state.Config),
 		TopicSubagents:   routes.ListSubagents(state.Store),
-		TopicBreakers:    routes.GetBreakers(state.LLM),
 		TopicApprovals:   routes.ListApprovals(state.Approvals),
 		TopicTraces:      routes.ListTraces(state.Store),
 	}
-
-	// Stats uses a composite of multiple endpoints.
-	costHandler := routes.GetCosts(state.Store)
-	cacheHandler := routes.GetCacheStats(state.Store)
 
 	snapshots := make(map[string]TopicSnapshotFunc, len(handlers)+5)
 
@@ -126,11 +123,29 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 		return payload
 	}
 
+	snapshots[TopicBreakers] = func() any {
+		return breakerstate.ReadStatus(state.LLM)
+	}
+
 	// Composite stats snapshot.
 	snapshots[TopicStats] = func() any {
-		costs := invokeHandler(costHandler)
-		cache := invokeHandler(cacheHandler)
-		return map[string]any{"costs": costs, "cache": cache}
+		costs, costErr := statsstate.ReadCosts(context.Background(), state.Store, 500)
+		if costErr != nil {
+			costs = map[string]any{"error": costErr.Error(), "costs": []any{}}
+		}
+		cache, cacheErr := statsstate.ReadCacheStats(context.Background(), state.Store)
+		if cacheErr != nil {
+			cache = map[string]any{"error": cacheErr.Error(), "cached_entries": int64(0), "hit_rate": 0.0}
+		}
+		timeseries, timeseriesErr := statsstate.ReadTimeseries(context.Background(), state.Store, 7)
+		if timeseriesErr != nil {
+			timeseries = map[string]any{"error": timeseriesErr.Error(), "labels": []any{}, "series": map[string]any{}}
+		}
+		throttle, throttleErr := statsstate.ReadThrottleStats(context.Background(), state.Store, 24)
+		if throttleErr != nil {
+			throttle = map[string]any{"error": throttleErr.Error(), "period_hours": 24, "total_events": int64(0)}
+		}
+		return map[string]any{"costs": costs, "cache": cache, "timeseries": timeseries, "throttle": throttle}
 	}
 
 	// MCP snapshot — may not have a connection manager.

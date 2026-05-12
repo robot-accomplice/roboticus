@@ -970,12 +970,6 @@ func TestSanitizeHTML(t *testing.T) {
 	}
 }
 
-func TestIntToNegStr(t *testing.T) {
-	if got := intToNegStr(24); got != "-24" {
-		t.Errorf("intToNegStr(24) = %q, want -24", got)
-	}
-}
-
 // =============================================================================
 // InstallPlugin route
 // =============================================================================

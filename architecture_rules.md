@@ -261,6 +261,10 @@ MUST NOT allow ordinary API config-save routes, dashboard-only state, connector
 helpers, or scheduler shortcuts to silently increase agency, increase autonomy,
 enable agency, expand agency scopes/action classes, increase autonomous
 concurrency, shorten agency cadence, or reduce operator notification visibility.
+Cloud token and spend budgets for agency/autonomy are part of the same
+authority-bearing envelope: increasing or disabling those budgets expands the
+agent's unattended external-model execution capacity and MUST require the same
+central policy confirmation and audit path.
 Authority-bearing mutations MUST pass through a connector-agnostic config/policy
 service with explicit operator confirmation and audit evidence. Externally
 addressable API routes MAY expose read/debug projections, but they MUST NOT be

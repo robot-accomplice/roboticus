@@ -2,9 +2,11 @@ package routes
 
 import (
 	"net/http"
+	"time"
 
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
+	buildversion "roboticus/internal/version"
 )
 
 // AgentStatus returns agent diagnostics matching the Rust response shape.
@@ -20,6 +22,10 @@ func AgentStatus(llmSvc *llm.Service, cfg *core.Config) http.HandlerFunc {
 			"name":                   cfg.Agent.Name,
 			"agent_name":             cfg.Agent.Name,
 			"agent_id":               cfg.Agent.ID,
+			"status":                 "ok",
+			"uptime":                 time.Since(processStartTime).String(),
+			"uptime_seconds":         time.Since(processStartTime).Seconds(),
+			"version":                buildversion.Version,
 			"primary_model":          primary,
 			"active_model":           primary,
 			"primary_provider_state": "closed",

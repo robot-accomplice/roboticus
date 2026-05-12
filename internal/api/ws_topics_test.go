@@ -95,6 +95,78 @@ func TestBuildTopicSnapshots_WalletUsesSharedProducer(t *testing.T) {
 	}
 }
 
+func TestBuildTopicSnapshots_BreakersUsesSharedProducer(t *testing.T) {
+	snapshots := BuildTopicSnapshots(&AppState{})
+	snapshot, ok := snapshots[TopicBreakers]
+	if !ok {
+		t.Fatal("breakers topic snapshot missing")
+	}
+	payload, ok := snapshot().(map[string]any)
+	if !ok {
+		t.Fatalf("breakers snapshot type = %T", snapshot())
+	}
+	if payload["note"] != "closed" {
+		t.Fatalf("breaker note = %v, want closed", payload["note"])
+	}
+}
+
+func TestBuildTopicSnapshots_StatsUsesSharedProducer(t *testing.T) {
+	store := testutil.TempStore(t)
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO inference_costs (id, model, provider, tokens_in, tokens_out, cost, cached)
+		 VALUES ('c1', 'deepseek-v4', 'deepseek', 100, 50, 0.01, 1)`); err != nil {
+		t.Fatalf("seed cost: %v", err)
+	}
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO semantic_cache (id, prompt_hash, response, model)
+		 VALUES ('sc1', 'h1', 'resp', 'deepseek-v4')`); err != nil {
+		t.Fatalf("seed cache: %v", err)
+	}
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO abuse_events (id, actor_id, origin, channel, signal_type, severity, action_taken, score, created_at)
+		 VALUES ('a1', 'user1', 'api', 'web', 'rate_burst', 'low', 'allow', 0.15, datetime('now'))`); err != nil {
+		t.Fatalf("seed abuse event: %v", err)
+	}
+
+	snapshots := BuildTopicSnapshots(&AppState{Store: store})
+	snapshot, ok := snapshots[TopicStats]
+	if !ok {
+		t.Fatal("stats topic snapshot missing")
+	}
+	payload, ok := snapshot().(map[string]any)
+	if !ok {
+		t.Fatalf("stats snapshot type = %T", snapshot())
+	}
+	costs, ok := payload["costs"].(map[string]any)
+	if !ok {
+		t.Fatalf("costs type = %T", payload["costs"])
+	}
+	cache, ok := payload["cache"].(map[string]any)
+	if !ok {
+		t.Fatalf("cache type = %T", payload["cache"])
+	}
+	timeseries, ok := payload["timeseries"].(map[string]any)
+	if !ok {
+		t.Fatalf("timeseries type = %T", payload["timeseries"])
+	}
+	throttle, ok := payload["throttle"].(map[string]any)
+	if !ok {
+		t.Fatalf("throttle type = %T", payload["throttle"])
+	}
+	if len(costs["costs"].([]map[string]any)) != 1 {
+		t.Fatalf("cost rows = %#v, want one row", costs["costs"])
+	}
+	if cache["cached_entries"] != int64(1) {
+		t.Fatalf("cached_entries = %v, want 1", cache["cached_entries"])
+	}
+	if len(timeseries["labels"].([]any)) == 0 {
+		t.Fatalf("timeseries labels = %#v, want at least one bucket", timeseries["labels"])
+	}
+	if throttle["total_events"] != int64(1) {
+		t.Fatalf("total_events = %v, want 1", throttle["total_events"])
+	}
+}
+
 func TestBuildTopicSnapshots_WorkspaceUsesSharedRosterProducer(t *testing.T) {
 	store := testutil.TempStore(t)
 	if _, err := store.ExecContext(context.Background(),

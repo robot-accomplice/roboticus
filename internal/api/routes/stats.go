@@ -279,45 +279,12 @@ func GetRecommendations(store *db.Store) http.HandlerFunc {
 func GetTimeseries(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		days := parseIntParam(r, "days", 7)
-		rows, err := db.NewRouteQueries(store).CostTimeseries(r.Context(), days)
+		payload, err := statsstate.ReadTimeseries(r.Context(), store, days)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to query timeseries")
 			return
 		}
-		defer func() { _ = rows.Close() }()
-
-		var buckets, requests, costs, tokens []any
-		for rows.Next() {
-			var bucket string
-			var reqCount, tokCount int64
-			var cost float64
-			if err := rows.Scan(&bucket, &reqCount, &cost, &tokCount); err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to read timeseries row")
-				return
-			}
-			buckets = append(buckets, bucket)
-			requests = append(requests, reqCount)
-			costs = append(costs, cost)
-			tokens = append(tokens, tokCount)
-		}
-		// Build empty placeholder arrays of the same length for fields we don't track yet.
-		n := len(buckets)
-		empty := make([]any, n)
-		for i := range empty {
-			empty[i] = 0
-		}
-
-		writeJSON(w, http.StatusOK, map[string]any{
-			"labels": buckets,
-			"series": map[string]any{
-				"cost_per_hour":     costs,
-				"tokens_per_hour":   tokens,
-				"requests_per_hour": requests,
-				"latency_p50_ms":    empty,
-				"sessions_per_hour": empty,
-				"cron_success_rate": empty,
-			},
-		})
+		writeJSON(w, http.StatusOK, payload)
 	}
 }
 

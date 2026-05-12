@@ -77,6 +77,151 @@ func ReadCacheStats(ctx context.Context, store *db.Store) (map[string]any, error
 	return map[string]any{"cached_entries": count, "hit_rate": hitRate}, nil
 }
 
+func ReadTimeseries(ctx context.Context, store *db.Store, days int) (map[string]any, error) {
+	if store == nil {
+		return emptyTimeseries(), nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if days <= 0 {
+		days = 7
+	}
+	rows, err := db.NewRouteQueries(store).CostTimeseries(ctx, days)
+	if err != nil {
+		if isMissingTableError(err) {
+			return emptyTimeseries(), nil
+		}
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var buckets, requests, costs, tokens []any
+	for rows.Next() {
+		var bucket string
+		var reqCount, tokCount int64
+		var cost float64
+		if err := rows.Scan(&bucket, &reqCount, &cost, &tokCount); err != nil {
+			return nil, err
+		}
+		buckets = append(buckets, bucket)
+		requests = append(requests, reqCount)
+		costs = append(costs, cost)
+		tokens = append(tokens, tokCount)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	empty := make([]any, len(buckets))
+	for i := range empty {
+		empty[i] = 0
+	}
+	return map[string]any{
+		"labels": buckets,
+		"series": map[string]any{
+			"cost_per_hour":     costs,
+			"tokens_per_hour":   tokens,
+			"requests_per_hour": requests,
+			"latency_p50_ms":    empty,
+			"sessions_per_hour": empty,
+			"cron_success_rate": empty,
+		},
+	}, nil
+}
+
+func ReadThrottleStats(ctx context.Context, store *db.Store, hours int) (map[string]any, error) {
+	if store == nil {
+		return emptyThrottle(hours), nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if hours <= 0 {
+		hours = 24
+	}
+	offset := strconv.Itoa(-hours)
+	rq := db.NewRouteQueries(store)
+
+	totalEvents, err := rq.AbuseSummary(ctx, offset)
+	if err != nil {
+		if isMissingTableError(err) {
+			return emptyThrottle(hours), nil
+		}
+		return nil, err
+	}
+
+	typeRows, err := rq.AbuseByType(ctx, offset)
+	if err != nil {
+		if isMissingTableError(err) {
+			return emptyThrottle(hours), nil
+		}
+		return nil, err
+	}
+	defer func() { _ = typeRows.Close() }()
+	byType := make([]map[string]any, 0)
+	for typeRows.Next() {
+		var sigType string
+		var cnt int64
+		var avgScore float64
+		if err := typeRows.Scan(&sigType, &cnt, &avgScore); err != nil {
+			return nil, err
+		}
+		byType = append(byType, map[string]any{
+			"signal_type": sigType,
+			"count":       cnt,
+			"avg_score":   avgScore,
+		})
+	}
+	if err := typeRows.Err(); err != nil {
+		return nil, err
+	}
+
+	actorRows, err := rq.AbuseByActor(ctx, offset)
+	if err != nil {
+		if isMissingTableError(err) {
+			return emptyThrottle(hours), nil
+		}
+		return nil, err
+	}
+	defer func() { _ = actorRows.Close() }()
+	topActors := make([]map[string]any, 0)
+	for actorRows.Next() {
+		var actorID, action string
+		var cnt int64
+		var totalScore float64
+		if err := actorRows.Scan(&actorID, &cnt, &totalScore, &action); err != nil {
+			return nil, err
+		}
+		topActors = append(topActors, map[string]any{
+			"actor_id":    actorID,
+			"event_count": cnt,
+			"total_score": totalScore,
+			"last_action": action,
+		})
+	}
+	if err := actorRows.Err(); err != nil {
+		return nil, err
+	}
+
+	slowdownCount, quarantineCount, err := rq.RateLimitCurrent(ctx)
+	if err != nil {
+		if isMissingTableError(err) {
+			return emptyThrottle(hours), nil
+		}
+		return nil, err
+	}
+
+	return map[string]any{
+		"period_hours":       hours,
+		"total_events":       totalEvents,
+		"by_signal_type":     byType,
+		"top_actors":         topActors,
+		"active_slowdowns":   slowdownCount,
+		"active_quarantines": quarantineCount,
+	}, nil
+}
+
 func ReadTransactions(ctx context.Context, store *db.Store, limit int) (map[string]any, error) {
 	if store == nil {
 		return map[string]any{"transactions": []map[string]any{}}, nil
@@ -120,6 +265,34 @@ func ReadTransactions(ctx context.Context, store *db.Store, limit int) (map[stri
 		return nil, err
 	}
 	return map[string]any{"transactions": txns}, nil
+}
+
+func emptyTimeseries() map[string]any {
+	return map[string]any{
+		"labels": []any{},
+		"series": map[string]any{
+			"cost_per_hour":     []any{},
+			"tokens_per_hour":   []any{},
+			"requests_per_hour": []any{},
+			"latency_p50_ms":    []any{},
+			"sessions_per_hour": []any{},
+			"cron_success_rate": []any{},
+		},
+	}
+}
+
+func emptyThrottle(hours int) map[string]any {
+	if hours <= 0 {
+		hours = 24
+	}
+	return map[string]any{
+		"period_hours":       hours,
+		"total_events":       int64(0),
+		"by_signal_type":     []map[string]any{},
+		"top_actors":         []map[string]any{},
+		"active_slowdowns":   int64(0),
+		"active_quarantines": int64(0),
+	}
 }
 
 func ReadEfficiency(ctx context.Context, store *db.Store, period string) (map[string]any, error) {

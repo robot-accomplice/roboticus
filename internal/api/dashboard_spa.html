@@ -3289,18 +3289,14 @@
     var stateEl = document.getElementById('agent-state');
     if (stateEl) stateEl.textContent = state || 'unknown';
     var ve = document.getElementById('version');
-    if (ve) ve.textContent = healthData.version || 'unknown';
+    if (ve) ve.textContent = healthData.version || agent.version || 'unknown';
     var runtimeVersion = document.getElementById('runtime-version');
-    if (runtimeVersion) runtimeVersion.textContent = healthData.version || 'unknown';
+    if (runtimeVersion) runtimeVersion.textContent = healthData.version || agent.version || 'unknown';
   }
 
   function refreshSidebarIdentity() {
-    return Promise.all([
-      api('/api/agent/status').catch(function() { return {}; }),
-      api('/api/health').catch(function() { return {}; })
-    ]).then(function(arr) {
-      applySidebarIdentity(arr[0], arr[1]);
-    }).catch(function() {});
+    App._wsSubscribe(['agent.status']);
+    applySidebarIdentity(App._agentStatus || {}, {});
   }
 
   function repeatedSeries(count, value) {
@@ -3850,20 +3846,22 @@
       if (!this._channelsSnapshot) this._wsSubscribe(['channels']);
       if (!this._walletSnapshot) this._wsSubscribe(['wallet']);
       if (!this._sessionsSnapshot) this._wsSubscribe(['sessions']);
+      if (!this._wsStatsCache) this._wsSubscribe(['stats']);
+      if (!this._breakersSnapshot) this._wsSubscribe(['breakers']);
       return Promise.all([
         Promise.resolve({ ok: true, data: this._agentStatus || {} }),
-        fetchWithFallback('/api/health', {}, 'health'),
+        Promise.resolve({ ok: true, data: this._agentStatus || { status: 'unknown' } }),
         Promise.resolve({ ok: true, data: this._sessionsSnapshot || { sessions: [] } }),
         Promise.resolve({ ok: true, data: this._skillsSnapshot || { skills: [] } }),
         Promise.resolve({ ok: true, data: this._cronSnapshot || { jobs: [] } }),
-        fetchWithFallback('/api/stats/cache', { hit_rate: 0 }, 'cache stats'),
-        fetchWithFallback('/api/stats/timeseries?hours=24', { series: {}, labels: [] }, 'timeseries'),
+        Promise.resolve({ ok: true, data: (this._wsStatsCache && this._wsStatsCache.cache) || { hit_rate: 0 } }),
+        Promise.resolve({ ok: true, data: (this._wsStatsCache && this._wsStatsCache.timeseries) || { series: {}, labels: [] } }),
         Promise.resolve({ ok: true, data: (this._walletSnapshot && this._walletSnapshot.balance) || {} }),
-        fetchWithFallback('/api/breaker/status', {}, 'breaker'),
+        Promise.resolve({ ok: true, data: this._breakersSnapshot || { note: 'closed', breakers: [] } }),
         Promise.resolve({ ok: true, data: _cachedWorkspace || { agents: [] } }),
-        fetchWithFallback('/api/stats/costs', { costs: [] }, 'cost stats'),
+        Promise.resolve({ ok: true, data: (this._wsStatsCache && this._wsStatsCache.costs) || { costs: [] } }),
         Promise.resolve({ ok: true, data: (this._channelsSnapshot && this._channelsSnapshot.channels) || [] }),
-        fetchWithFallback('/api/stats/throttle', {}, 'throttle stats')
+        Promise.resolve({ ok: true, data: (this._wsStatsCache && this._wsStatsCache.throttle) || {} })
       ]).then(function(arr) {
         sparklineId = 0; stackedId = 0;
         var failures = arr.filter(function(r) { return !r.ok; });
@@ -12701,7 +12699,10 @@
       if (App.page === 'wallet') App.navigate('wallet');
     },
     'stats.snapshot': function(data) {
-      if (App.page === 'overview') App._applyStatsSnapshot(data);
+      App._applyStatsSnapshot(data);
+    },
+    'breakers.snapshot': function(data) {
+      App._breakersSnapshot = data || { note: 'closed', breakers: [] };
     },
     'workspace.changed': function() {
       // Server notified workspace data changed — snapshot will follow or re-subscribe

@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"roboticus/internal/agentstate"
+	"roboticus/internal/breakerstate"
 	"roboticus/internal/channelstate"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
@@ -261,24 +262,7 @@ func GetCapabilities() http.HandlerFunc {
 // BreakerStatus returns circuit breaker status for all providers with a summary note.
 func BreakerStatus(llmSvc *llm.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		providers := llmSvc.Status()
-
-		// Derive summary note: "open" if any open, "half-open" if any half-open, else "closed".
-		note := "closed"
-		for _, p := range providers {
-			if p.State == llm.CircuitOpen {
-				note = "open"
-				break
-			}
-			if p.State == llm.CircuitHalfOpen {
-				note = "half-open"
-			}
-		}
-
-		writeJSON(w, http.StatusOK, map[string]any{
-			"breakers": providers,
-			"note":     note,
-		})
+		writeJSON(w, http.StatusOK, breakerstate.ReadStatus(llmSvc))
 	}
 }
 
