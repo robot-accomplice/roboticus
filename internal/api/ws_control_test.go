@@ -541,6 +541,52 @@ func TestWebSocketControl_MCPControlsUseCentralServices(t *testing.T) {
 	}
 }
 
+func TestWebSocketControl_ThemeCatalogControlsUseCentralService(t *testing.T) {
+	store := testutil.TempStore(t)
+	installPayload, err := json.Marshal(ControlCommand{
+		Command: controlThemeInstall,
+		Patch: map[string]any{
+			"request_id": "r-theme-install",
+			"id":         "dracula",
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal theme install: %v", err)
+	}
+	installMsg := handleWebSocketControl(context.Background(), WSHandlerDeps{Store: store}, installPayload)
+	if installMsg.Type != "theme.install.response" {
+		t.Fatalf("install message type = %q data=%#v", installMsg.Type, installMsg.Data)
+	}
+	var installedCount int
+	if err := store.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM installed_themes WHERE id = 'dracula'`).Scan(&installedCount); err != nil {
+		t.Fatalf("query installed theme: %v", err)
+	}
+	if installedCount != 1 {
+		t.Fatalf("installed theme count = %d, want 1", installedCount)
+	}
+
+	uninstallPayload, err := json.Marshal(ControlCommand{
+		Command: controlThemeUninstall,
+		Patch: map[string]any{
+			"request_id": "r-theme-uninstall",
+			"id":         "dracula",
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal theme uninstall: %v", err)
+	}
+	uninstallMsg := handleWebSocketControl(context.Background(), WSHandlerDeps{Store: store}, uninstallPayload)
+	if uninstallMsg.Type != "theme.uninstall.response" {
+		t.Fatalf("uninstall message type = %q data=%#v", uninstallMsg.Type, uninstallMsg.Data)
+	}
+	if err := store.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM installed_themes WHERE id = 'dracula'`).Scan(&installedCount); err != nil {
+		t.Fatalf("query uninstalled theme: %v", err)
+	}
+	if installedCount != 0 {
+		t.Fatalf("installed theme count after uninstall = %d, want 0", installedCount)
+	}
+}
+
 func TestWebSocketControl_SubagentLifecycleUsesCentralService(t *testing.T) {
 	store := testutil.TempStore(t)
 	createPayload, err := json.Marshal(ControlCommand{

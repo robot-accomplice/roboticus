@@ -10392,7 +10392,13 @@
       if (!themeId) { toast('Missing theme ID'); return; }
       themeInstallBtn.disabled = true;
       themeInstallBtn.textContent = 'Installing…';
-      firstPartyControlUnavailable('Theme install').finally(function() {
+      App._wsControlRequest('theme.catalog.install', { id: themeId }, 120000).then(function() {
+        toast('Installed theme "' + themeId + '"');
+        App.refreshSkills();
+        App._wsSubscribe(['themes']);
+      }).catch(function(err) {
+        toast(err.message || 'Theme install failed');
+      }).finally(function() {
         themeInstallBtn.disabled = false;
         themeInstallBtn.textContent = 'Install';
       });
@@ -10405,7 +10411,13 @@
       if (!uninstallId) { toast('Missing theme ID'); return; }
       themeUninstallBtn.disabled = true;
       themeUninstallBtn.textContent = 'Removing…';
-      firstPartyControlUnavailable('Theme uninstall').finally(function() {
+      App._wsControlRequest('theme.catalog.uninstall', { id: uninstallId }, 30000).then(function() {
+        toast('Uninstalled theme "' + uninstallId + '"');
+        App.refreshSkills();
+        App._wsSubscribe(['themes']);
+      }).catch(function(err) {
+        toast(err.message || 'Theme uninstall failed');
+      }).finally(function() {
         themeUninstallBtn.disabled = false;
         themeUninstallBtn.textContent = 'Uninstall';
       });

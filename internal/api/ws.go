@@ -29,6 +29,7 @@ import (
 	"roboticus/internal/pluginstate"
 	"roboticus/internal/schedule"
 	"roboticus/internal/skillstate"
+	"roboticus/internal/themestate"
 	"roboticus/internal/workspacestate"
 )
 
@@ -341,6 +342,8 @@ const (
 	controlSkillUpdate       = "skill.update"
 	controlSkillToggle       = "skill.toggle"
 	controlSkillDelete       = "skill.delete"
+	controlThemeInstall      = "theme.catalog.install"
+	controlThemeUninstall    = "theme.catalog.uninstall"
 	controlSubagentCreate    = "subagent.create"
 	controlSubagentUpdate    = "subagent.update"
 	controlSubagentToggle    = "subagent.toggle"
@@ -401,6 +404,10 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleSkillToggleControl(ctx, deps, cmd)
 	case controlSkillDelete:
 		return handleSkillDeleteControl(ctx, deps, cmd)
+	case controlThemeInstall:
+		return handleThemeInstallControl(ctx, deps, cmd)
+	case controlThemeUninstall:
+		return handleThemeUninstallControl(ctx, deps, cmd)
 	case controlSubagentCreate:
 		return handleSubagentCreateControl(ctx, deps, cmd)
 	case controlSubagentUpdate:
@@ -608,6 +615,53 @@ func handleSkillDeleteControl(ctx context.Context, deps WSHandlerDeps, cmd Contr
 		Data:      skillResponseData(requestID, result),
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
+}
+
+func handleThemeInstallControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	theme, err := themestate.InstallCatalogTheme(ctx, deps.Store, stringFromPatch(cmd.Patch, "id"))
+	if err != nil {
+		return themeMutationError("theme.install.error", err, requestID)
+	}
+	notifyThemeCatalogChanged(deps)
+	return ServerMessage{
+		Type:      "theme.install.response",
+		Data:      controlResponseData(requestID, theme),
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handleThemeUninstallControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	err := themestate.UninstallCatalogTheme(ctx, deps.Store, stringFromPatch(cmd.Patch, "id"))
+	if err != nil {
+		return themeMutationError("theme.uninstall.error", err, requestID)
+	}
+	notifyThemeCatalogChanged(deps)
+	return ServerMessage{
+		Type:      "theme.uninstall.response",
+		Data:      map[string]any{"request_id": requestID, "status": "uninstalled"},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func notifyThemeCatalogChanged(deps WSHandlerDeps) {
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicSkills)
+		deps.Bus.NotifyTopicChanged(TopicThemes)
+	}
+}
+
+func themeMutationError(messageType string, err error, requestID string) ServerMessage {
+	code := "mutation_failed"
+	if errors.Is(err, themestate.ErrInvalidThemeRequest) {
+		code = "invalid_request"
+	} else if errors.Is(err, themestate.ErrThemeNotFound) {
+		code = "not_found"
+	} else if errors.Is(err, themestate.ErrBuiltinTheme) {
+		code = "builtin_theme"
+	}
+	return controlErrorWithRequest(messageType, code, err.Error(), nil, requestID)
 }
 
 func notifySkillsChanged(deps WSHandlerDeps) {

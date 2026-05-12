@@ -353,6 +353,22 @@ func TestDashboard_InternalMutationsUseWebSocketControlNotREST(t *testing.T) {
 			t.Fatalf("dashboard missing MCP websocket control %q", needle)
 		}
 	}
+	for _, needle := range []string{
+		"firstPartyControlUnavailable('Theme install')",
+		"firstPartyControlUnavailable('Theme uninstall')",
+	} {
+		if strings.Contains(content, needle) {
+			t.Fatalf("dashboard theme control retained unavailable placeholder %q", needle)
+		}
+	}
+	for _, needle := range []string{
+		"'theme.catalog.install'",
+		"'theme.catalog.uninstall'",
+	} {
+		if !strings.Contains(content, needle) {
+			t.Fatalf("dashboard missing theme websocket control %q", needle)
+		}
+	}
 	if strings.Contains(content, "fetchWithFallback('/api/wallet/balance'") ||
 		strings.Contains(content, "api('/api/wallet/balance'") ||
 		strings.Contains(content, "api('/api/wallet/address'") {
