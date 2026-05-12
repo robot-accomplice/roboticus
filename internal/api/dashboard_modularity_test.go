@@ -222,6 +222,131 @@ func TestDashboard_InternalMutationsUseWebSocketControlNotREST(t *testing.T) {
 	}
 }
 
+func TestDashboard_RemainingInternalAPICallsAreExplicitlyValidated(t *testing.T) {
+	data, err := os.ReadFile("dashboard_spa.html")
+	if err != nil {
+		t.Skipf("dashboard_spa.html not found: %v", err)
+	}
+	content := string(data)
+
+	validationDoc, err := os.ReadFile("../../docs/testing/dashboard-api-boundary-validation.md")
+	if err != nil {
+		t.Fatalf("read dashboard API boundary validation doc: %v", err)
+	}
+	doc := string(validationDoc)
+	for _, required := range []string{
+		"Validated Migrated Surfaces",
+		"Remaining Dashboard REST Debt",
+		"Event-driven updates are preferred wherever possible",
+		"TestDashboard_RemainingInternalAPICallsAreExplicitlyValidated",
+	} {
+		if !strings.Contains(doc, required) {
+			t.Fatalf("dashboard API boundary validation doc missing %q", required)
+		}
+	}
+
+	allowed := []string{
+		"u.pathname.indexOf('/api/') === 0",
+		"raw.indexOf('/api/') === 0 || raw.indexOf(BASE + '/api/') === 0",
+		"String(path || '').indexOf('/api/') === 0",
+		"api('/api/stats/memory-analytics'",
+		"api('/api/memory/working'",
+		"api('/api/memory/semantic/categories'",
+		"'/api/memory/semantic/' + encodeURIComponent(cat)",
+		"'/api/memory/semantic?limit=100'",
+		"api('/api/memory/episodic'",
+		"fetchWithFallback('/api/skills/catalog'",
+		"api('/api/skills/' + encodeURIComponent(skillId))",
+		"api('/api/skills/' + encodeURIComponent(skillEditId)",
+		"mode === 'create' ? '/api/skills' : '/api/skills/' + encodeURIComponent(editId)",
+		"api('/api/skills/' + encodeURIComponent(skillId), { method: 'DELETE' })",
+		"api(\\'/api/channels/' + esc(ch.name) + '/test\\'",
+		"api(\\'/api/channels/dead-letter/' + esc(dl.id) + '/replay\\'",
+		"api('/api/stats/costs')",
+		"api('/api/stats/transactions?hours=24')",
+		"api('/api/stats/capacity'",
+		"api('/api/models/selections?limit=50'",
+		"api('/api/sessions?limit=50'",
+		"api('/api/sessions?limit=50&has_flight_records=true'",
+		"api('/api/observability/traces?session_id='",
+		"api('/api/traces/' + encodeURIComponent(turnId) + '/react'",
+		"api('/api/observability/delegation/outcomes?limit=20'",
+		"api('/api/observability/delegation/stats?hours=24'",
+		"api('/api/stats/efficiency?period='",
+		"api('/api/models/selections?limit=80'",
+		"api('/api/models/routing-diagnostics'",
+		"api('/api/config'",
+		"api('/api/models/exercise/scorecard'",
+		"api('/api/models/exercise/runs?limit=8'",
+		"api('/api/routing/breakers'",
+		"api('/api/recommendations?period='",
+		"api('/api/recommendations/generate?period='",
+		"api('/api/mcp/servers'",
+		"api('/api/mcp/servers/' + encodeURIComponent(name) + '/test'",
+		"api('/api/runtime/mcp/clients/' + encodeURIComponent(name) + '/discover'",
+		"api('/api/stats/transactions?hours=168'",
+		"api('/api/services/swaps?limit=10'",
+		"api('/api/services/tax-payouts?limit=10'",
+		"var modelsPath = '/api/models/available?validation_level=' + encodeURIComponent(validationLevel)",
+		"api('/api/roster'",
+		"api('/api/subagents')",
+		"api('/api/subagents/' + encodeURIComponent(editingName)",
+		"api('/api/subagents',",
+		"api('/api/subagents/' + encodeURIComponent(n) + '/toggle'",
+		"api('/api/subagents/' + encodeURIComponent(n),",
+		"api('/api/sessions')",
+		"api('/api/turns/' + encodeURIComponent(self._ctxActiveTurn.id))",
+		"api('/api/turns/' + encodeURIComponent(self._ctxActiveTurn.id) + '/context'",
+		"api('/api/turns/' + encodeURIComponent(self._ctxActiveTurn.id) + '/tools'",
+		"api('/api/turns/' + encodeURIComponent(self._ctxActiveTurn.id) + '/tips'",
+		"api('/api/turns/' + encodeURIComponent(self._ctxActiveTurn.id) + '/model-selection'",
+		"api('/api/sessions/' + encodeURIComponent(self._ctxSession.id) + '/turns'",
+		"api('/api/sessions/' + encodeURIComponent(self._ctxSession.id) + '/insights'",
+		"api('/api/sessions/' + encodeURIComponent(self._ctxSession.id) + '/feedback'",
+		"api('/api/config/capabilities'",
+		"api('/api/config/raw'",
+		"api('/api/keystore/status'",
+		"api('/api/config/schema'",
+		"api('/api/routing/breakers/reset'",
+		"api('/api/routing/breakers/' + encodeURIComponent(provider) + '/reset'",
+		"api('/api/channels/' + encodeURIComponent(channelName) + '/test'",
+		"api('/api/skills/' + encodeURIComponent(skillEditOpenId)",
+		"api('/api/themes/catalog/install'",
+		"api('/api/themes/catalog/uninstall'",
+		"api('/api/skills/' + encodeURIComponent(skillIdToggle) + '/toggle'",
+		"var basePath = taskKind === 'tax' ? '/api/services/tax-payouts/' : '/api/services/swaps/'",
+		"api('/api/memory/search?q='",
+		"api('/api/observability/traces/' + encodeURIComponent(tId) + '/waterfall'",
+		"api('/api/traces/' + encodeURIComponent(tId) + '/diagnostics'",
+		"api('/api/traces/' + encodeURIComponent(flowTurn) + '/flow'",
+		"api('/api/traces/' + encodeURIComponent(flowTurn) + '/diagnostics'",
+		"api('/api/keystore/unlock'",
+		"api('/api/providers/' + encodeURIComponent(provName) + '/key'",
+		"api('/api/turns/' + encodeURIComponent(turnId) + '/feedback'",
+		"api('/api/sessions/' + encodeURIComponent(sessionId) + '/turns'",
+		"api('/api/turns/' + encodeURIComponent(turn.id) + '/context'",
+		"api('/api/turns/' + encodeURIComponent(turn.id) + '/tips'",
+		"api('/api/turns/' + encodeURIComponent(turnId) + '/analyze'",
+	}
+
+	for lineNo, line := range strings.Split(content, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "//") || !strings.Contains(line, "/api/") {
+			continue
+		}
+		matched := false
+		for _, needle := range allowed {
+			if strings.Contains(line, needle) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			t.Fatalf("unclassified dashboard internal API call at line %d: %s", lineNo+1, trimmed)
+		}
+	}
+}
+
 func TestDashboard_InternalAPILoopbackIsRuntimeBlocked(t *testing.T) {
 	data, err := os.ReadFile("dashboard_spa.html")
 	if err != nil {

@@ -59,6 +59,11 @@ centrally while the remaining read panels are moved to websocket topic snapshots
 `internal/api/dashboard_modularity_test.go::TestDashboard_InternalAPIBlockerHasNoBypassTransport`
 keeps the dashboard blocker ahead of the API helper and rejects alternate browser
 transport bypasses.
+`docs/testing/dashboard-api-boundary-validation.md` is the dashboard-specific
+validation ledger. It records every migrated surface family, the event-first
+update preference, and the remaining explicitly validated REST debt, and
+`TestDashboard_RemainingInternalAPICallsAreExplicitlyValidated` fails any new
+unclassified dashboard `/api/**` callsite.
 
 ## Required Migration Order
 

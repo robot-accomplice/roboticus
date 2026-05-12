@@ -245,6 +245,12 @@ path. When the dashboard and an API route expose the same domain truth, both
 MUST consume the same shared producer/composition seam. A webchannel MUST NOT
 reimplement business logic, and an API route MUST NOT become the dashboard's
 implicit state bus.
+Initial topic snapshots are acceptable for page load, reconnect, or explicit
+resynchronization. After initial hydration, UI updates SHOULD be event-driven
+wherever a domain event exists or can be emitted without inventing polling. A
+snapshot-only dashboard surface is transitional unless the data is effectively
+static, manually refreshed, or too expensive/noisy to maintain as a live event
+stream.
 
 TUI and CLI commands MUST use local repositories, in-process services, or an
 explicit daemon-control seam. They MUST NOT loop back into Roboticus `/api/**`
