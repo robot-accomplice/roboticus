@@ -54,6 +54,63 @@ func ListTraces(ctx context.Context, store *db.Store, limit int) (map[string]any
 	}, nil
 }
 
+func ListObservabilityTraces(ctx context.Context, store *db.Store, limit int, offset int) (map[string]any, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	rows, err := db.NewRouteQueries(store).ListObservabilityTracesPage(ctx, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	traces := make([]map[string]any, 0)
+	for rows.Next() {
+		var id, turnID, sessionID, channel, stagesJSON, createdAt string
+		var totalMs int64
+		var hasDiagnostics int
+		if err := rows.Scan(&id, &turnID, &sessionID, &channel, &totalMs, &stagesJSON, &createdAt, &hasDiagnostics); err != nil {
+			return nil, err
+		}
+		stages := parseJSONOr(stagesJSON, []any{})
+		stageCount := 0
+		if parsedStages, ok := stages.([]any); ok {
+			stageCount = len(parsedStages)
+		}
+		traces = append(traces, map[string]any{
+			"id":              id,
+			"turn_id":         turnID,
+			"session_id":      sessionID,
+			"channel":         channel,
+			"total_ms":        totalMs,
+			"stages":          stages,
+			"stage_count":     stageCount,
+			"created_at":      createdAt,
+			"has_diagnostics": hasDiagnostics != 0,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	total, err := db.NewRouteQueries(store).CountPipelineTraces(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"route_family": "observability_traces",
+		"artifact":     "trace_observability_page",
+		"fidelity":     "observability_page",
+		"traces":       traces,
+		"total":        total,
+		"limit":        limit,
+		"offset":       offset,
+	}, nil
+}
+
 func SearchTraces(ctx context.Context, store *db.Store, filter SearchFilter) (map[string]any, error) {
 	limit := filter.Limit
 	if limit <= 0 {

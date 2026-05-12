@@ -260,6 +260,52 @@ func TestBuildTopicSnapshots_RecommendationsDoesNotReplayHandler(t *testing.T) {
 	}
 }
 
+func TestBuildTopicSnapshots_TracesUsesSharedProducer(t *testing.T) {
+	store := testutil.TempStore(t)
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO pipeline_traces (id, turn_id, session_id, channel, total_ms, stages_json)
+		 VALUES ('pt1', 'turn1', 'sess1', 'web', 25, '[{"name":"inference"}]')`); err != nil {
+		t.Fatalf("seed trace: %v", err)
+	}
+
+	snapshots := BuildTopicSnapshots(&AppState{Store: store})
+	snapshot, ok := snapshots[TopicTraces]
+	if !ok {
+		t.Fatal("traces topic snapshot missing")
+	}
+	payload, ok := snapshot().(map[string]any)
+	if !ok {
+		t.Fatalf("traces snapshot type = %T", snapshot())
+	}
+	observability, ok := payload["observability"].(map[string]any)
+	if !ok {
+		t.Fatalf("observability type = %T", payload["observability"])
+	}
+	traces, ok := observability["traces"].([]map[string]any)
+	if !ok {
+		t.Fatalf("observability traces type = %T", observability["traces"])
+	}
+	if len(traces) != 1 || traces[0]["turn_id"] != "turn1" {
+		t.Fatalf("observability traces = %#v, want turn1 row", traces)
+	}
+}
+
+func TestBuildTopicSnapshots_TracesDoesNotReplayTraceListHandlers(t *testing.T) {
+	raw, err := os.ReadFile("ws_topics.go")
+	if err != nil {
+		t.Fatalf("read ws_topics.go: %v", err)
+	}
+	source := string(raw)
+	for _, forbidden := range []string{
+		"invokeHandler(routes.ListObservabilityTraces",
+		"invokeHandler(routes.ListTraces",
+	} {
+		if strings.Contains(source, forbidden) {
+			t.Fatalf("traces topic retained handler replay %q", forbidden)
+		}
+	}
+}
+
 func TestBuildTopicSnapshots_WorkspaceUsesSharedRosterProducer(t *testing.T) {
 	store := testutil.TempStore(t)
 	if _, err := store.ExecContext(context.Background(),

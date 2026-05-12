@@ -7,6 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"roboticus/internal/db"
+	"roboticus/internal/tracestate"
 )
 
 // ListObservabilityTraces returns pipeline traces with pagination.
@@ -14,52 +15,12 @@ func ListObservabilityTraces(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		limit := parseIntParam(r, "limit", 50)
 		offset := parseIntParam(r, "offset", 0)
-		rows, err := db.NewRouteQueries(store).ListObservabilityTracesPage(r.Context(), limit, offset)
+		payload, err := tracestate.ListObservabilityTraces(r.Context(), store, limit, offset)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to query observability traces")
 			return
 		}
-		defer func() { _ = rows.Close() }()
-
-		traces := make([]map[string]any, 0)
-		for rows.Next() {
-			var id, turnID, sessionID, channel, stagesJSON, createdAt string
-			var totalMs int64
-			var hasDiagnostics int
-			if err := rows.Scan(&id, &turnID, &sessionID, &channel, &totalMs, &stagesJSON, &createdAt, &hasDiagnostics); err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to read observability trace row")
-				return
-			}
-			var stages any
-			if json.Unmarshal([]byte(stagesJSON), &stages) != nil {
-				stages = []any{}
-			}
-			stageCount := 0
-			if parsedStages, ok := stages.([]any); ok {
-				stageCount = len(parsedStages)
-			}
-			traces = append(traces, map[string]any{
-				"id": id, "turn_id": turnID, "session_id": sessionID,
-				"channel": channel, "total_ms": totalMs, "stages": stages, "stage_count": stageCount, "created_at": createdAt,
-				"has_diagnostics": hasDiagnostics != 0,
-			})
-		}
-
-		total, err := db.NewRouteQueries(store).CountPipelineTraces(r.Context())
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-
-		writeJSON(w, http.StatusOK, map[string]any{
-			"route_family": "observability_traces",
-			"artifact":     "trace_observability_page",
-			"fidelity":     "observability_page",
-			"traces":       traces,
-			"total":        total,
-			"limit":        limit,
-			"offset":       offset,
-		})
+		writeJSON(w, http.StatusOK, payload)
 	}
 }
 

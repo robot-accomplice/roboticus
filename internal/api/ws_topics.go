@@ -16,6 +16,7 @@ import (
 	"roboticus/internal/skillstate"
 	"roboticus/internal/statsstate"
 	"roboticus/internal/themestate"
+	"roboticus/internal/tracestate"
 	"roboticus/internal/walletstate"
 )
 
@@ -235,8 +236,14 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 	}
 
 	snapshots[TopicTraces] = func() any {
-		observability := invokeHandler(routes.ListObservabilityTraces(state.Store))
-		raw := invokeHandler(routes.ListTraces(state.Store))
+		observability, observabilityErr := tracestate.ListObservabilityTraces(context.Background(), state.Store, 50, 0)
+		if observabilityErr != nil {
+			observability = map[string]any{"error": observabilityErr.Error(), "traces": []any{}}
+		}
+		raw, rawErr := tracestate.ListTraces(context.Background(), state.Store, 50)
+		if rawErr != nil {
+			raw = map[string]any{"error": rawErr.Error(), "traces": []any{}}
+		}
 		payload := map[string]any{
 			"raw":           raw,
 			"observability": observability,
@@ -245,15 +252,11 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 				"stats":    invokeHandler(routes.DelegationStats(state.Store)),
 			},
 		}
-		if typed, ok := observability.(map[string]any); ok {
-			if traces, ok := typed["traces"]; ok {
-				payload["traces"] = traces
-			}
+		if traces, ok := observability["traces"]; ok {
+			payload["traces"] = traces
 		}
 		if payload["traces"] == nil {
-			if typed, ok := raw.(map[string]any); ok {
-				payload["traces"] = typed["traces"]
-			}
+			payload["traces"] = raw["traces"]
 		}
 		return payload
 	}
