@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"strings"
 	"testing"
 
 	"roboticus/internal/core"
@@ -164,6 +166,36 @@ func TestBuildTopicSnapshots_StatsUsesSharedProducer(t *testing.T) {
 	}
 	if throttle["total_events"] != int64(1) {
 		t.Fatalf("total_events = %v, want 1", throttle["total_events"])
+	}
+	transactions, ok := payload["transactions"].(map[string]any)
+	if !ok {
+		t.Fatalf("transactions type = %T", payload["transactions"])
+	}
+	if _, ok := transactions["transactions"]; !ok {
+		t.Fatalf("transactions payload missing rows: %#v", transactions)
+	}
+	efficiency, ok := payload["efficiency"].(map[string]any)
+	if !ok {
+		t.Fatalf("efficiency type = %T", payload["efficiency"])
+	}
+	if _, ok := efficiency["cache_hit_rate"]; !ok {
+		t.Fatalf("efficiency payload missing cache_hit_rate: %#v", efficiency)
+	}
+}
+
+func TestBuildTopicSnapshots_StatsDoesNotReplayDBBackedStatsHandlers(t *testing.T) {
+	raw, err := os.ReadFile("ws_topics.go")
+	if err != nil {
+		t.Fatalf("read ws_topics.go: %v", err)
+	}
+	source := string(raw)
+	for _, forbidden := range []string{
+		"invokeHandler(routes.GetTransactions",
+		"invokeHandler(routes.GetEfficiency",
+	} {
+		if strings.Contains(source, forbidden) {
+			t.Fatalf("stats topic retained handler replay %q", forbidden)
+		}
 	}
 }
 

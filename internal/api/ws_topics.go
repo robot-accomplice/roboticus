@@ -208,14 +208,22 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 		if throttleErr != nil {
 			throttle = map[string]any{"error": throttleErr.Error(), "period_hours": 24, "total_events": int64(0)}
 		}
+		transactions, transactionsErr := statsstate.ReadTransactions(context.Background(), state.Store, 50)
+		if transactionsErr != nil {
+			transactions = map[string]any{"error": transactionsErr.Error(), "transactions": []any{}}
+		}
+		efficiency, efficiencyErr := statsstate.ReadEfficiency(context.Background(), state.Store, "")
+		if efficiencyErr != nil {
+			efficiency = map[string]any{"error": efficiencyErr.Error(), "cache_hit_rate": 0.0}
+		}
 		return map[string]any{
 			"costs":              costs,
 			"cache":              cache,
 			"timeseries":         timeseries,
 			"throttle":           throttle,
-			"transactions":       invokeHandler(routes.GetTransactions(state.Store)),
+			"transactions":       transactions,
 			"capacity":           invokeHandler(routes.GetCapacity(state.LLM)),
-			"efficiency":         invokeHandler(routes.GetEfficiency(state.Store)),
+			"efficiency":         efficiency,
 			"model_selections":   invokeHandler(routes.GetModelSelections(state.Store)),
 			"exercise_runs":      invokeHandler(routes.ListExerciseRuns(state.Store)),
 			"exercise_scorecard": invokeHandler(routes.GetExerciseScorecard(state.Store)),
