@@ -333,6 +333,10 @@ const (
 	controlSkillUpdate       = "skill.update"
 	controlSkillToggle       = "skill.toggle"
 	controlSkillDelete       = "skill.delete"
+	controlSubagentCreate    = "subagent.create"
+	controlSubagentUpdate    = "subagent.update"
+	controlSubagentToggle    = "subagent.toggle"
+	controlSubagentDelete    = "subagent.delete"
 	controlAgentMessageSend  = "agent.message.send"
 	controlSessionsCreate    = "sessions.create"
 	controlSessionsDetail    = "sessions.detail"
@@ -383,6 +387,14 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleSkillToggleControl(ctx, deps, cmd)
 	case controlSkillDelete:
 		return handleSkillDeleteControl(ctx, deps, cmd)
+	case controlSubagentCreate:
+		return handleSubagentCreateControl(ctx, deps, cmd)
+	case controlSubagentUpdate:
+		return handleSubagentUpdateControl(ctx, deps, cmd)
+	case controlSubagentToggle:
+		return handleSubagentToggleControl(ctx, deps, cmd)
+	case controlSubagentDelete:
+		return handleSubagentDeleteControl(ctx, deps, cmd)
 	case controlSessionsCreate:
 		return handleSessionsCreateControl(ctx, deps, cmd)
 	case controlSessionsDetail:
@@ -542,6 +554,98 @@ func skillMutationError(messageType string, err error, requestID string) ServerM
 }
 
 func skillResponseData(requestID string, result any) map[string]any {
+	data := map[string]any{"request_id": requestID}
+	raw, _ := json.Marshal(result)
+	_ = json.Unmarshal(raw, &data)
+	return data
+}
+
+func handleSubagentCreateControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	result, err := agentstate.CreateSubagent(ctx, deps.Store, subagentRequestFromPatch(cmd.Patch))
+	if err != nil {
+		return subagentMutationError("subagent.create.error", err, requestID)
+	}
+	notifyAgentsChanged(deps)
+	return ServerMessage{
+		Type:      "subagent.create.response",
+		Data:      controlResponseData(requestID, result),
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handleSubagentUpdateControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	name := stringFromPatch(cmd.Patch, "name")
+	result, err := agentstate.UpdateSubagent(ctx, deps.Store, name, subagentRequestFromPatch(cmd.Patch))
+	if err != nil {
+		return subagentMutationError("subagent.update.error", err, requestID)
+	}
+	notifyAgentsChanged(deps)
+	return ServerMessage{
+		Type:      "subagent.update.response",
+		Data:      controlResponseData(requestID, result),
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handleSubagentToggleControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	result, err := agentstate.ToggleSubagent(ctx, deps.Store, stringFromPatch(cmd.Patch, "name"))
+	if err != nil {
+		return subagentMutationError("subagent.toggle.error", err, requestID)
+	}
+	notifyAgentsChanged(deps)
+	return ServerMessage{
+		Type:      "subagent.toggle.response",
+		Data:      controlResponseData(requestID, result),
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handleSubagentDeleteControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	result, err := agentstate.DeleteSubagent(ctx, deps.Store, stringFromPatch(cmd.Patch, "name"))
+	if err != nil {
+		return subagentMutationError("subagent.delete.error", err, requestID)
+	}
+	notifyAgentsChanged(deps)
+	return ServerMessage{
+		Type:      "subagent.delete.response",
+		Data:      controlResponseData(requestID, result),
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func subagentRequestFromPatch(patch map[string]any) agentstate.SubagentMutationRequest {
+	return agentstate.SubagentMutationRequest{
+		Name:           stringFromPatch(patch, "name"),
+		DisplayName:    stringFromPatch(patch, "display_name"),
+		Model:          stringFromPatch(patch, "model"),
+		Role:           stringFromPatch(patch, "role"),
+		Description:    stringFromPatch(patch, "description"),
+		FixedSkills:    stringSliceFromAny(patch["fixed_skills"]),
+		FallbackModels: stringSliceFromAny(patch["fallback_models"]),
+		Enabled:        optionalBoolFromPatch(patch, "enabled"),
+	}
+}
+
+func notifyAgentsChanged(deps WSHandlerDeps) {
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicRoster)
+		deps.Bus.NotifyTopicChanged(TopicSubagents)
+	}
+}
+
+func subagentMutationError(messageType string, err error, requestID string) ServerMessage {
+	code := "mutation_failed"
+	if errors.Is(err, db.ErrNoRowsAffected) {
+		code = "not_found"
+	}
+	return controlErrorWithRequest(messageType, code, err.Error(), nil, requestID)
+}
+
+func controlResponseData(requestID string, result any) map[string]any {
 	data := map[string]any{"request_id": requestID}
 	raw, _ := json.Marshal(result)
 	_ = json.Unmarshal(raw, &data)

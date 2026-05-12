@@ -460,6 +460,93 @@ func TestWebSocketControl_SkillMutationsUseCentralService(t *testing.T) {
 	}
 }
 
+func TestWebSocketControl_SubagentLifecycleUsesCentralService(t *testing.T) {
+	store := testutil.TempStore(t)
+	createPayload, err := json.Marshal(ControlCommand{
+		Command: controlSubagentCreate,
+		Patch: map[string]any{
+			"request_id":      "r-subagent-create",
+			"name":            "researcher",
+			"display_name":    "Researcher",
+			"model":           "deepseek/deepseek-chat",
+			"role":            "subagent",
+			"fixed_skills":    []any{"web-research"},
+			"fallback_models": []any{"ollama/qwen3:8b"},
+			"description":     "Finds source material.",
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal create: %v", err)
+	}
+	createMsg := handleWebSocketControl(context.Background(), WSHandlerDeps{Store: store}, createPayload)
+	if createMsg.Type != "subagent.create.response" {
+		t.Fatalf("create type = %q data=%#v", createMsg.Type, createMsg.Data)
+	}
+
+	updatePayload, err := json.Marshal(ControlCommand{
+		Command: controlSubagentUpdate,
+		Patch: map[string]any{
+			"request_id":  "r-subagent-update",
+			"name":        "researcher",
+			"model":       "moonshot/kimi-k2",
+			"description": "Updated source researcher.",
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal update: %v", err)
+	}
+	updateMsg := handleWebSocketControl(context.Background(), WSHandlerDeps{Store: store}, updatePayload)
+	if updateMsg.Type != "subagent.update.response" {
+		t.Fatalf("update type = %q data=%#v", updateMsg.Type, updateMsg.Data)
+	}
+
+	togglePayload, err := json.Marshal(ControlCommand{
+		Command: controlSubagentToggle,
+		Patch: map[string]any{
+			"request_id": "r-subagent-toggle",
+			"name":       "researcher",
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal toggle: %v", err)
+	}
+	toggleMsg := handleWebSocketControl(context.Background(), WSHandlerDeps{Store: store}, togglePayload)
+	if toggleMsg.Type != "subagent.toggle.response" {
+		t.Fatalf("toggle type = %q data=%#v", toggleMsg.Type, toggleMsg.Data)
+	}
+
+	var model, description string
+	var enabled int
+	if err := store.QueryRowContext(context.Background(), `SELECT model, description, enabled FROM sub_agents WHERE name = 'researcher'`).Scan(&model, &description, &enabled); err != nil {
+		t.Fatalf("query subagent: %v", err)
+	}
+	if model != "moonshot/kimi-k2" || description != "Updated source researcher." || enabled != 0 {
+		t.Fatalf("subagent row = model:%q description:%q enabled:%d", model, description, enabled)
+	}
+
+	deletePayload, err := json.Marshal(ControlCommand{
+		Command: controlSubagentDelete,
+		Patch: map[string]any{
+			"request_id": "r-subagent-delete",
+			"name":       "researcher",
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal delete: %v", err)
+	}
+	deleteMsg := handleWebSocketControl(context.Background(), WSHandlerDeps{Store: store}, deletePayload)
+	if deleteMsg.Type != "subagent.delete.response" {
+		t.Fatalf("delete type = %q data=%#v", deleteMsg.Type, deleteMsg.Data)
+	}
+	var count int
+	if err := store.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM sub_agents WHERE name = 'researcher'`).Scan(&count); err != nil {
+		t.Fatalf("count subagent: %v", err)
+	}
+	if count != 0 {
+		t.Fatalf("subagent row still exists, count=%d", count)
+	}
+}
+
 func TestWebSocketControl_SessionLifecycleUsesSharedProducers(t *testing.T) {
 	store := testutil.TempStore(t)
 	createPayload, err := json.Marshal(ControlCommand{

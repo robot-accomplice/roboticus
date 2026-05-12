@@ -304,6 +304,26 @@ func TestDashboard_InternalMutationsUseWebSocketControlNotREST(t *testing.T) {
 			t.Fatalf("dashboard missing skill websocket control %q", needle)
 		}
 	}
+	forbiddenSubagentControls := []string{
+		"firstPartyControlUnavailable(editingName ? 'Sub-agent update' : 'Sub-agent creation')",
+		"firstPartyControlUnavailable('Sub-agent toggle')",
+		"firstPartyControlUnavailable('Sub-agent deletion')",
+	}
+	for _, needle := range forbiddenSubagentControls {
+		if strings.Contains(content, needle) {
+			t.Fatalf("dashboard subagent control retained unavailable placeholder %q", needle)
+		}
+	}
+	for _, needle := range []string{
+		"'subagent.create'",
+		"'subagent.update'",
+		"'subagent.toggle'",
+		"'subagent.delete'",
+	} {
+		if !strings.Contains(content, needle) {
+			t.Fatalf("dashboard missing subagent websocket control %q", needle)
+		}
+	}
 	if strings.Contains(content, "api('/api/plugins'") {
 		t.Fatal("dashboard plugin reads must use plugins.snapshot instead of /api/plugins polling")
 	}

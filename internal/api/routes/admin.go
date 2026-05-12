@@ -364,31 +364,17 @@ func ListSubagents(store *db.Store) http.HandlerFunc {
 // CreateSubagent registers a new subagent.
 func CreateSubagent(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			Name         string   `json:"name"`
-			Model        string   `json:"model"`
-			Capabilities []string `json:"capabilities"`
-		}
+		var req agentstate.SubagentMutationRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON body")
 			return
 		}
-		skillsJSON, _ := json.Marshal(req.Capabilities)
-		var fixedSkills []string
-		_ = json.Unmarshal(skillsJSON, &fixedSkills)
-		repo := db.NewSubagentCompositionRepository(store)
-		_, _, err := repo.Upsert(r.Context(), db.SubagentSpec{
-			Name:        req.Name,
-			Model:       req.Model,
-			Role:        "subagent",
-			FixedSkills: fixedSkills,
-			Enabled:     true,
-		})
+		result, err := agentstate.CreateSubagent(r.Context(), store, req)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusCreated, map[string]string{"name": req.Name})
+		writeJSON(w, http.StatusCreated, result)
 	}
 }
 

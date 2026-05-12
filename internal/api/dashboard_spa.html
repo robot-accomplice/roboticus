@@ -7363,14 +7363,43 @@
             var fallbacks = fallbackVals.split(',').map(function(s) { return s.trim(); }).filter(Boolean);
             var descVal = (document.getElementById('sa-m-desc') || {}).value || '';
             if (!nameVal && !editingName) { toast('Name is required'); return; }
-
-            firstPartyControlUnavailable(editingName ? 'Sub-agent update' : 'Sub-agent creation');
+            saveBtn.disabled = true;
+            var command = editingName ? 'subagent.update' : 'subagent.create';
+            App._wsControlRequest(command, {
+              name: editingName || nameVal,
+              display_name: displayVal,
+              model: modelVal,
+              role: roleVal,
+              fixed_skills: skills,
+              fallback_models: fallbacks,
+              description: descVal
+            }, 30000).then(function() {
+              toast((editingName ? 'Updated ' : 'Created ') + '"' + (editingName || nameVal) + '"');
+              closeModal();
+              App._subagentsSnapshot = null;
+              App._rosterSnapshot = null;
+              App._wsSubscribe(['subagents', 'roster']);
+            }).catch(function(err) {
+              toast(err.message || (editingName ? 'Sub-agent update failed' : 'Sub-agent creation failed'));
+            }).finally(function() {
+              saveBtn.disabled = false;
+            });
           };
 
           document.querySelectorAll('.sa-toggle').forEach(function(btn) {
             btn.onclick = function() {
               var n = this.getAttribute('data-name');
-              firstPartyControlUnavailable('Sub-agent toggle');
+              this.disabled = true;
+              App._wsControlRequest('subagent.toggle', { name: n }, 30000).then(function() {
+                toast('Toggled "' + n + '"');
+                App._subagentsSnapshot = null;
+                App._rosterSnapshot = null;
+                App._wsSubscribe(['subagents', 'roster']);
+              }).catch(function(err) {
+                toast(err.message || 'Sub-agent toggle failed');
+              }).finally(function() {
+                btn.disabled = false;
+              });
             };
           });
 
@@ -7410,7 +7439,17 @@
             btn.onclick = function() {
               var n = this.getAttribute('data-name');
               if (!confirm('Delete sub-agent "' + n + '"? This cannot be undone.')) return;
-              firstPartyControlUnavailable('Sub-agent deletion');
+              this.disabled = true;
+              App._wsControlRequest('subagent.delete', { name: n }, 30000).then(function() {
+                toast('Deleted "' + n + '"');
+                App._subagentsSnapshot = null;
+                App._rosterSnapshot = null;
+                App._wsSubscribe(['subagents', 'roster']);
+              }).catch(function(err) {
+                toast(err.message || 'Sub-agent deletion failed');
+              }).finally(function() {
+                btn.disabled = false;
+              });
             };
           });
           if (self._pendingSubagentEdit) {

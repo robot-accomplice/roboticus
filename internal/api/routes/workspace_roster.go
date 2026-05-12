@@ -49,35 +49,21 @@ func UpdateRosterModel(store *db.Store) http.HandlerFunc {
 func UpdateSubagent(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := chi.URLParam(r, "name")
-		var req struct {
-			Model       string `json:"model"`
-			Description string `json:"description"`
-		}
+		var req agentstate.SubagentMutationRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON")
 			return
 		}
-		repo := db.NewSubagentCompositionRepository(store)
-		existing, err := repo.GetByName(r.Context(), name)
+		result, err := agentstate.UpdateSubagent(r.Context(), store, name, req)
+		if errors.Is(err, db.ErrNoRowsAffected) {
+			writeError(w, http.StatusNotFound, "subagent not found")
+			return
+		}
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		if existing == nil {
-			writeError(w, http.StatusNotFound, "subagent not found")
-			return
-		}
-		if req.Model != "" {
-			existing.Model = req.Model
-		}
-		if req.Description != "" {
-			existing.Description = req.Description
-		}
-		if _, _, err := repo.Upsert(r.Context(), *existing); err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]string{"status": "updated"})
+		writeJSON(w, http.StatusOK, result)
 	}
 }
 
@@ -85,16 +71,16 @@ func UpdateSubagent(store *db.Store) http.HandlerFunc {
 func ToggleSubagent(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := chi.URLParam(r, "name")
-		repo := db.NewAgentsRepository(store)
-		if err := repo.ToggleEnabled(r.Context(), name); err != nil {
-			if errors.Is(err, db.ErrNoRowsAffected) {
-				writeError(w, http.StatusNotFound, "subagent not found")
-			} else {
-				writeError(w, http.StatusInternalServerError, err.Error())
-			}
+		result, err := agentstate.ToggleSubagent(r.Context(), store, name)
+		if errors.Is(err, db.ErrNoRowsAffected) {
+			writeError(w, http.StatusNotFound, "subagent not found")
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]string{"status": "toggled"})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, result)
 	}
 }
 
@@ -102,16 +88,15 @@ func ToggleSubagent(store *db.Store) http.HandlerFunc {
 func DeleteSubagent(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := chi.URLParam(r, "name")
-		repo := db.NewAgentsRepository(store)
-		affected, err := repo.DeleteByName(r.Context(), name)
+		result, err := agentstate.DeleteSubagent(r.Context(), store, name)
+		if errors.Is(err, db.ErrNoRowsAffected) {
+			writeError(w, http.StatusNotFound, "subagent not found")
+			return
+		}
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		if affected == 0 {
-			writeError(w, http.StatusNotFound, "subagent not found")
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+		writeJSON(w, http.StatusOK, result)
 	}
 }
