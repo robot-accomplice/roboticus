@@ -153,7 +153,7 @@ func ResolveCatalogEntry(ctx context.Context, cfg *core.Config, name string) (Ca
 		}
 	}
 	for _, entry := range officialCatalogFallbacks {
-		if strings.ToLower(entry.Name) == target {
+		if strings.ToLower(entry.Name) == target && strings.TrimSpace(entry.SourceURL) != "" {
 			return entry, nil
 		}
 	}
@@ -162,14 +162,10 @@ func ResolveCatalogEntry(ctx context.Context, cfg *core.Config, name string) (Ca
 
 var officialCatalogFallbacks = []CatalogEntry{
 	{
-		Name:         "web-research",
-		SourceURL:    "https://github.com/robot-accomplice/roboticus-plugins/archive/refs/heads/main.zip",
-		SourceSubdir: "roboticus-plugins-main/plugins/web-research",
+		Name: "web-research",
 	},
 	{
-		Name:         "codex-cli",
-		SourceURL:    "https://github.com/robot-accomplice/roboticus-plugins/archive/refs/heads/main.zip",
-		SourceSubdir: "roboticus-plugins-main/plugins/codex-cli",
+		Name: "codex-cli",
 	},
 }
 

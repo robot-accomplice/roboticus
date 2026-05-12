@@ -398,7 +398,7 @@ func coerceArrayFields(m map[string]any) {
 		"security": {"allowed_paths", "protected_paths", "extra_protected_paths",
 			"interpreter_allow", "script_allowed_paths", "trusted_sender_ids"},
 		"skills": {"allowed_interpreters"},
-		"models": {"fallback"},
+		"models": {"fallback", "fallbacks"},
 	}
 	for section, fields := range arrayFields {
 		sub, ok := m[section].(map[string]any)

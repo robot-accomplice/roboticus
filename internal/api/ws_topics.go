@@ -9,6 +9,7 @@ import (
 	"roboticus/internal/api/routes"
 	"roboticus/internal/breakerstate"
 	"roboticus/internal/channelstate"
+	"roboticus/internal/core"
 	"roboticus/internal/cronstate"
 	"roboticus/internal/memorystate"
 	"roboticus/internal/pluginstate"
@@ -27,11 +28,9 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 	handlers := map[string]http.HandlerFunc{
 		TopicAgentStatus: routes.AgentStatus(state.LLM, state.Config),
 		TopicModels:      routes.GetAvailableModels(state.LLM),
-		TopicConfig:      routes.GetCapabilities(),
 		TopicRoster:      routes.GetRoster(state.Store, state.Config),
 		TopicSubagents:   routes.ListSubagents(state.Store),
 		TopicApprovals:   routes.ListApprovals(state.Approvals),
-		TopicTraces:      routes.ListTraces(state.Store),
 	}
 
 	snapshots := make(map[string]TopicSnapshotFunc, len(handlers)+5)
@@ -85,7 +84,10 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 		if err != nil {
 			return map[string]any{"error": err.Error(), "skills": []any{}}
 		}
-		return map[string]any{"skills": skills}
+		return map[string]any{
+			"skills":  skills,
+			"catalog": invokeHandler(routes.GetSkillsCatalog(state.Store, state.Plugins, state.Config)),
+		}
 	}
 
 	snapshots[TopicMemory] = func() any {
@@ -128,6 +130,23 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 		return map[string]any{"plugins": pluginstate.ListRegistry(state.Plugins)}
 	}
 
+	snapshots[TopicConfig] = func() any {
+		payload := map[string]any{
+			"config":       state.Config,
+			"capabilities": invokeHandler(routes.GetCapabilities()),
+			"schema":       invokeHandler(routes.GetConfigSchema(state.Config)),
+			"keystore":     invokeHandler(routes.KeystoreStatus(state.Keystore)),
+		}
+		raw, err := core.ReadConfigRaw()
+		if err != nil {
+			payload["raw_error"] = err.Error()
+			payload["raw"] = ""
+		} else {
+			payload["raw"] = string(raw)
+		}
+		return payload
+	}
+
 	snapshots[TopicChannels] = func() any {
 		deadLetters, err := channelstate.ReadDeadLetters(context.Background(), state.Store, 50)
 		if err != nil {
@@ -160,6 +179,13 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 		return payload
 	}
 
+	snapshots[TopicServices] = func() any {
+		return map[string]any{
+			"swaps":       invokeHandler(routes.GetSwaps(state.Store)),
+			"tax_payouts": invokeHandler(routes.GetTaxPayouts(state.Store)),
+		}
+	}
+
 	snapshots[TopicBreakers] = func() any {
 		return breakerstate.ReadStatus(state.LLM)
 	}
@@ -182,7 +208,42 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 		if throttleErr != nil {
 			throttle = map[string]any{"error": throttleErr.Error(), "period_hours": 24, "total_events": int64(0)}
 		}
-		return map[string]any{"costs": costs, "cache": cache, "timeseries": timeseries, "throttle": throttle}
+		return map[string]any{
+			"costs":              costs,
+			"cache":              cache,
+			"timeseries":         timeseries,
+			"throttle":           throttle,
+			"transactions":       invokeHandler(routes.GetTransactions(state.Store)),
+			"capacity":           invokeHandler(routes.GetCapacity(state.LLM)),
+			"efficiency":         invokeHandler(routes.GetEfficiency(state.Store)),
+			"model_selections":   invokeHandler(routes.GetModelSelections(state.Store)),
+			"exercise_runs":      invokeHandler(routes.ListExerciseRuns(state.Store)),
+			"exercise_scorecard": invokeHandler(routes.GetExerciseScorecard(state.Store)),
+		}
+	}
+
+	snapshots[TopicTraces] = func() any {
+		observability := invokeHandler(routes.ListObservabilityTraces(state.Store))
+		raw := invokeHandler(routes.ListTraces(state.Store))
+		payload := map[string]any{
+			"raw":           raw,
+			"observability": observability,
+			"delegation": map[string]any{
+				"outcomes": invokeHandler(routes.DelegationOutcomes(state.Store)),
+				"stats":    invokeHandler(routes.DelegationStats(state.Store)),
+			},
+		}
+		if typed, ok := observability.(map[string]any); ok {
+			if traces, ok := typed["traces"]; ok {
+				payload["traces"] = traces
+			}
+		}
+		if payload["traces"] == nil {
+			if typed, ok := raw.(map[string]any); ok {
+				payload["traces"] = typed["traces"]
+			}
+		}
+		return payload
 	}
 
 	// MCP snapshot — may not have a connection manager.
@@ -196,12 +257,17 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 	// Routing composite.
 	snapshots[TopicRouting] = func() any {
 		return map[string]any{
-			"breakers": invokeHandler(routes.GetBreakers(state.LLM)),
+			"breakers":    invokeHandler(routes.GetBreakers(state.LLM)),
+			"diagnostics": invokeHandler(routes.GetRoutingDiagnostics(state.Store, state.Config, state.LLM)),
 		}
 	}
 
 	snapshots[TopicThemes] = func() any {
 		return map[string]any{"themes": themestate.Catalog(context.Background(), state.Store)}
+	}
+
+	snapshots[TopicRecommendations] = func() any {
+		return invokeHandler(routes.GetRecommendations(state.Store))
 	}
 
 	return snapshots

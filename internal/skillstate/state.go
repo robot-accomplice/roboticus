@@ -18,6 +18,8 @@ type Skill struct {
 	Version     string `json:"version"`
 	RiskLevel   string `json:"risk_level"`
 	CreatedAt   string `json:"created_at"`
+	UsageCount  int64  `json:"usage_count"`
+	LastUsedAt  string `json:"last_used_at,omitempty"`
 	Installed   bool   `json:"installed,omitempty"`
 	Source      string `json:"source,omitempty"`
 }
@@ -98,6 +100,7 @@ func getByID(ctx context.Context, store *db.Store, id string) (Skill, error) {
 	row := db.NewRouteQueries(store).GetSkillByID(ctx, id)
 	var skill Skill
 	var description sql.NullString
+	var lastUsed sql.NullString
 	if err := row.Scan(
 		&skill.ID,
 		&skill.Name,
@@ -107,11 +110,16 @@ func getByID(ctx context.Context, store *db.Store, id string) (Skill, error) {
 		&skill.Version,
 		&skill.RiskLevel,
 		&skill.CreatedAt,
+		&skill.UsageCount,
+		&lastUsed,
 	); err != nil {
 		return Skill{}, err
 	}
 	if description.Valid {
 		skill.Description = description.String
+	}
+	if lastUsed.Valid {
+		skill.LastUsedAt = lastUsed.String
 	}
 	return skill, nil
 }
@@ -119,6 +127,7 @@ func getByID(ctx context.Context, store *db.Store, id string) (Skill, error) {
 func scanSkill(rows *sql.Rows) (Skill, error) {
 	var skill Skill
 	var description sql.NullString
+	var lastUsed sql.NullString
 	if err := rows.Scan(
 		&skill.ID,
 		&skill.Name,
@@ -128,11 +137,16 @@ func scanSkill(rows *sql.Rows) (Skill, error) {
 		&skill.Version,
 		&skill.RiskLevel,
 		&skill.CreatedAt,
+		&skill.UsageCount,
+		&lastUsed,
 	); err != nil {
 		return Skill{}, err
 	}
 	if description.Valid {
 		skill.Description = description.String
+	}
+	if lastUsed.Valid {
+		skill.LastUsedAt = lastUsed.String
 	}
 	return skill, nil
 }

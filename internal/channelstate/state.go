@@ -3,6 +3,7 @@ package channelstate
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"strings"
 
 	"roboticus/internal/core"
@@ -10,11 +11,15 @@ import (
 )
 
 type Channel struct {
-	Name      string `json:"name"`
-	Platform  string `json:"platform"`
-	Status    string `json:"status"`
-	Connected bool   `json:"connected"`
-	LastError string `json:"last_error,omitempty"`
+	Name       string `json:"name"`
+	Platform   string `json:"platform"`
+	Status     string `json:"status"`
+	Connected  bool   `json:"connected"`
+	Enabled    bool   `json:"enabled"`
+	Configured bool   `json:"configured"`
+	TokenRef   string `json:"token_ref,omitempty"`
+	LastError  string `json:"last_error,omitempty"`
+	Detail     string `json:"detail,omitempty"`
 }
 
 type DeadLetter struct {
@@ -42,29 +47,47 @@ func Channels(cfg *core.Config, ks *core.Keystore) []Channel {
 	}
 	var channels []Channel
 	hasKey := func(keystoreName string) bool {
-		return ks != nil && ks.IsUnlocked() && ks.GetOrEmpty(keystoreName) != ""
+		return strings.TrimSpace(keystoreName) != "" && ks != nil && ks.IsUnlocked() && ks.GetOrEmpty(keystoreName) != ""
 	}
-	add := func(name string, configured bool, enabled bool, connected bool) {
+	add := func(name string, configured bool, enabled bool, tokenRef string, tokenRequired bool, connected bool) {
 		if !configured {
 			return
 		}
-		status := "configured_disabled"
-		if enabled {
-			status = "configured_enabled_live_unknown"
+		status := "disabled"
+		detail := "Configured but disabled."
+		if enabled && tokenRequired && strings.TrimSpace(tokenRef) == "" {
+			status = "missing_token_ref"
+			detail = "Enabled, but no token_ref is configured."
+		} else if enabled && tokenRequired && !connected {
+			status = "missing_secret"
+			detail = fmt.Sprintf("Enabled, but secret %q is not available from the unlocked keystore.", tokenRef)
+		} else if enabled {
+			status = "configured"
+			detail = "Configured and enabled. Live delivery is verified by channel activity, not this static health row."
 		}
 		channels = append(channels, Channel{
-			Name:      name,
-			Platform:  name,
-			Status:    status,
-			Connected: enabled && connected,
+			Name:       name,
+			Platform:   name,
+			Status:     status,
+			Connected:  enabled && connected,
+			Enabled:    enabled,
+			Configured: configured,
+			TokenRef:   tokenRef,
+			Detail:     detail,
 		})
 	}
-	add("telegram", cfg.Channels.Telegram != nil, cfg.Channels.Telegram != nil && cfg.Channels.Telegram.Enabled, hasKey("telegram_bot_token"))
-	add("whatsapp", cfg.Channels.WhatsApp != nil, cfg.Channels.WhatsApp != nil && cfg.Channels.WhatsApp.Enabled, hasKey("whatsapp_api_token"))
-	add("discord", cfg.Channels.Discord != nil, cfg.Channels.Discord != nil && cfg.Channels.Discord.Enabled, hasKey("discord_bot_token"))
-	add("signal", cfg.Channels.Signal != nil, cfg.Channels.Signal != nil && cfg.Channels.Signal.Enabled, true)
-	add("email", cfg.Channels.Email != nil, cfg.Channels.Email != nil && cfg.Channels.Email.Enabled, true)
-	add("matrix", cfg.Matrix.Enabled, cfg.Matrix.Enabled, true)
+	if cfg.Channels.Telegram != nil {
+		add("telegram", true, cfg.Channels.Telegram.Enabled, cfg.Channels.Telegram.TokenRef, true, hasKey(cfg.Channels.Telegram.TokenRef))
+	}
+	if cfg.Channels.WhatsApp != nil {
+		add("whatsapp", true, cfg.Channels.WhatsApp.Enabled, cfg.Channels.WhatsApp.TokenRef, true, hasKey(cfg.Channels.WhatsApp.TokenRef))
+	}
+	if cfg.Channels.Discord != nil {
+		add("discord", true, cfg.Channels.Discord.Enabled, cfg.Channels.Discord.TokenRef, true, hasKey(cfg.Channels.Discord.TokenRef))
+	}
+	add("signal", cfg.Channels.Signal != nil, cfg.Channels.Signal != nil && cfg.Channels.Signal.Enabled, "", false, true)
+	add("email", cfg.Channels.Email != nil, cfg.Channels.Email != nil && cfg.Channels.Email.Enabled, "", false, true)
+	add("matrix", cfg.Matrix.Enabled, cfg.Matrix.Enabled, "", false, true)
 	return channels
 }
 

@@ -80,6 +80,8 @@ func GetCapacity(llmSvc *llm.Service) http.HandlerFunc {
 
 				providers[p.Name] = map[string]any{
 					"state":         stateLabel,
+					"health_state":  p.HealthState,
+					"reason":        p.Reason,
 					"format":        p.Format,
 					"is_local":      p.IsLocal,
 					"sustained_hot": sustainedHot,

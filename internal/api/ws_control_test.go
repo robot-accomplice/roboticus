@@ -132,6 +132,116 @@ func TestWebSocketControl_AgencyConfigPatchPersistsAuthorityAudit(t *testing.T) 
 	}
 }
 
+func TestWebSocketControl_ConfigPatchRejectsAuthorityMutation(t *testing.T) {
+	writeDefaultConfigForWSControlTest(t)
+	cfg := core.DefaultConfig()
+	payload, err := json.Marshal(ControlCommand{
+		Command: controlConfigPatch,
+		Patch: map[string]any{
+			"request_id": "r-config-authority",
+			"agency": map[string]any{
+				"enabled":        true,
+				"agency_level":   core.AgencyLevelAggressive,
+				"autonomy_level": core.AutonomyLevelNeverAsk,
+			},
+		},
+		ConfirmUnsafe: true,
+	})
+	if err != nil {
+		t.Fatalf("marshal control command: %v", err)
+	}
+
+	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{Config: &cfg}, payload)
+	if msg.Type != "config.patch.error" {
+		t.Fatalf("message type = %q, data = %#v", msg.Type, msg.Data)
+	}
+	data := msg.Data.(map[string]any)
+	if data["request_id"] != "r-config-authority" || data["code"] != "authority_surface_required" {
+		t.Fatalf("data = %#v, want request id and authority_surface_required", data)
+	}
+	if cfg.Agency.Enabled {
+		t.Fatal("authority-bearing agency config mutated through generic config control")
+	}
+}
+
+func TestWebSocketControl_ConfigPatchUsesCentralConfigService(t *testing.T) {
+	writeDefaultConfigForWSControlTest(t)
+	cfg := core.DefaultConfig()
+	payload, err := json.Marshal(ControlCommand{
+		Command: controlConfigPatch,
+		Patch: map[string]any{
+			"request_id": "r-config-patch",
+			"models": map[string]any{
+				"primary": "deepseek/deepseek-chat",
+			},
+		},
+		ConfirmUnsafe: true,
+	})
+	if err != nil {
+		t.Fatalf("marshal control command: %v", err)
+	}
+
+	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{Config: &cfg}, payload)
+	if msg.Type != "config.patch.updated" {
+		t.Fatalf("message type = %q, data = %#v", msg.Type, msg.Data)
+	}
+	if cfg.Models.Primary != "deepseek/deepseek-chat" {
+		t.Fatalf("primary model = %q", cfg.Models.Primary)
+	}
+	data := msg.Data.(map[string]any)
+	if data["request_id"] != "r-config-patch" {
+		t.Fatalf("data = %#v, want request id", data)
+	}
+}
+
+func TestWebSocketControl_ProviderKeySetDeleteUsesKeystore(t *testing.T) {
+	tmp := t.TempDir()
+	ks, err := core.OpenKeystore(core.KeystoreConfig{
+		Path:       filepath.Join(tmp, "keystore.enc"),
+		Passphrase: "test-passphrase",
+	})
+	if err != nil {
+		t.Fatalf("open keystore: %v", err)
+	}
+	setPayload, err := json.Marshal(ControlCommand{
+		Command: controlProviderKeySet,
+		Patch: map[string]any{
+			"request_id": "r-provider-set",
+			"provider":   "Venice",
+			"key":        "secret-value",
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal provider set: %v", err)
+	}
+
+	setMsg := handleWebSocketControl(context.Background(), WSHandlerDeps{Keystore: ks}, setPayload)
+	if setMsg.Type != "provider.key.updated" {
+		t.Fatalf("set type = %q, data = %#v", setMsg.Type, setMsg.Data)
+	}
+	if got, err := ks.Get("venice_api_key"); err != nil || got != "secret-value" {
+		t.Fatalf("stored provider key = %q err=%v", got, err)
+	}
+
+	deletePayload, err := json.Marshal(ControlCommand{
+		Command: controlProviderKeyDelete,
+		Patch: map[string]any{
+			"request_id": "r-provider-delete",
+			"provider":   "venice",
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal provider delete: %v", err)
+	}
+	deleteMsg := handleWebSocketControl(context.Background(), WSHandlerDeps{Keystore: ks}, deletePayload)
+	if deleteMsg.Type != "provider.key.updated" {
+		t.Fatalf("delete type = %q, data = %#v", deleteMsg.Type, deleteMsg.Data)
+	}
+	if _, err := ks.Get("venice_api_key"); err == nil {
+		t.Fatal("provider key still exists after delete")
+	}
+}
+
 func TestWebSocketControl_RosterModelPatchUsesCentralService(t *testing.T) {
 	writeDefaultConfigForWSControlTest(t)
 	cfg := core.DefaultConfig()

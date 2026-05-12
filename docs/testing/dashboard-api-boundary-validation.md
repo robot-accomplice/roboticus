@@ -31,7 +31,7 @@ boundary ledger.
 | Surface family | Former API dependency | Required validation |
 | --- | --- | --- |
 | WebSocket bootstrap | `/api/ws-ticket` | `TestDashboard_InternalAPILoopbackIsRuntimeBlocked` rejects ticket-based WebSocket bootstrap. |
-| Runtime fetch guard | any same-origin `/api/**` fetch from dashboard code | `TestDashboard_InternalAPIBlockerHasNoBypassTransport` proves the blocker is installed before API helpers and rejects bypass transports. |
+| Runtime fetch guard | any same-origin `/api/**` fetch from dashboard code | `TestDashboard_InternalAPIBlockerHasNoBypassTransport` proves the blocker is installed, internal API helpers do not exist, and bypass transports are rejected. |
 | Overview agent/status/health | `/api/agent/status`, `/api/health` | `TestDashboard_InternalMutationsUseWebSocketControlNotREST` rejects overview polling and requires `agent.status` snapshot/event use. |
 | Overview sessions/workspace | `/api/sessions`, `/api/workspace/state` | `TestDashboard_InternalMutationsUseWebSocketControlNotREST` rejects overview polling and requires snapshot/event-backed data. |
 | Overview skills/plugins/channels/wallet | `/api/skills`, `/api/plugins`, `/api/channels/status`, `/api/wallet/balance`, `/api/wallet/address` | `TestDashboard_InternalMutationsUseWebSocketControlNotREST` rejects the old polling surfaces and requires the corresponding snapshot caches. |
@@ -55,20 +55,47 @@ producers.
 
 | Surface family | Current API dependency | Required closure |
 | --- | --- | --- |
-| Skills detail/editor | `/api/skills/catalog`, `/api/skills/{id}`, `/api/skills/{id}/toggle` | Move catalog/detail/editor/delete/toggle to skill producers and WebSocket controls; emit skill changed events after mutation. |
-| Prompt performance | `/api/stats/costs`, `/api/stats/transactions`, `/api/stats/capacity`, `/api/models/selections` | Add prompt-performance snapshot producer and push model/cost/selection events after inference or routing updates. |
-| Metrics/observability | `/api/sessions`, `/api/observability/*`, `/api/traces/*`, `/api/models/*`, `/api/routing/breakers`, `/api/recommendations*` | Add observability/routing/recommendation producers; use trace/model/recommendation events for live updates and snapshots for detail hydration. |
-| MCP management | `/api/mcp/servers`, `/api/mcp/servers/{name}/test`, `/api/runtime/mcp/clients/{name}/discover` | Add MCP snapshot and WebSocket controls for test/discover; emit MCP server changed events. |
-| Wallet services | `/api/stats/transactions`, `/api/services/swaps`, `/api/services/tax-payouts` | Extend wallet/services snapshots and emit transaction/service lifecycle events. |
-| Agents/subagents controls | `/api/subagents*`, `/api/config` | Move subagent mutations and config-backed modal data to shared producers and WebSocket controls; emit roster/subagent changed events. |
-| Settings/config/keystore/provider keys | `/api/config*`, `/api/keystore/*`, `/api/providers/*/key` | Move settings reads to config snapshots and all authority-bearing writes to confirmed WebSocket controls; emit config/security changed events after confirmed mutation. |
-| Channel test | `/api/channels/{name}/test` | Move to a channel WebSocket control backed by shared channel services; emit channel test/result events. |
-| Theme catalog install/uninstall | `/api/themes/catalog/install`, `/api/themes/catalog/uninstall` | Move to theme WebSocket controls backed by `themestate`; emit theme catalog changed events. |
-| Turn feedback/context actions | `/api/turns/*`, `/api/sessions/*` | Add session/turn snapshots and feedback/analyze controls; emit turn/session changed events after writes or new analysis. |
+As of the line-by-line dashboard pass, no dashboard product path may retain a
+same-origin `/api/**` dependency. Remaining work is tracked as WebSocket topic
+or control gaps, not as allowed REST debt.
+
+| Surface family | Current dashboard state | Required closure |
+| --- | --- | --- |
+| Skills detail/editor | Installed and catalog views hydrate from `skills.snapshot`; edit/delete/toggle are explicitly disabled. | Add skill edit/delete/toggle WebSocket controls backed by shared skill services; emit skill changed events after mutation. |
+| Prompt performance | Reads `stats.snapshot` fields for cost, capacity, selections, exercise runs, and exercise scorecards. | Add more granular prompt-performance events after inference/routing updates so the page is not snapshot-only. |
+| Metrics/observability | Session and trace tables hydrate from `sessions.snapshot` and `traces.snapshot`; waterfall/diagnostic detail is explicitly disabled where no producer exists. | Add trace detail, waterfall, diagnostics, and turn-analysis topic/control seams backed by shared observability producers. |
+| MCP management | MCP server list hydrates from `mcp.snapshot`; test/discover controls are explicitly disabled. | Add MCP test/discover WebSocket controls backed by runtime MCP services; emit MCP server changed events. |
+| Wallet services | Wallet/service panels hydrate from `wallet.snapshot`, `services.snapshot`, and `stats.snapshot`; revenue task mutations are explicitly disabled. | Add service task WebSocket controls backed by shared wallet/service producers; emit transaction/service lifecycle events. |
+| Agents/subagents controls | Roster/subagent reads hydrate from snapshots; subagent create/update/toggle/delete are explicitly disabled. | Add subagent lifecycle WebSocket controls backed by agent-state services; emit roster/subagent changed events. |
+| Settings/config/keystore/provider keys | Settings hydrate from normalized `config.snapshot`; config patch/raw update, provider key set/delete, breaker reset, and agency/autonomy controls use confirmed WebSocket controls. | Keep authority-bearing agency/autonomy changes isolated to the agency control seam; add any missing settings controls only through websocket control commands. |
+| Channel test/dead-letter replay | Channel/dead-letter reads hydrate from `channels.snapshot`; channel tests use `channel.test` WebSocket control backed by shared channel services; dead-letter replay remains disabled. | Add dead-letter replay WebSocket control backed by shared channel services; emit result events. |
+| Theme catalog install/uninstall | Theme catalog install/uninstall are explicitly disabled. | Add theme WebSocket controls backed by `themestate`; emit theme catalog changed events. |
+| Turn feedback/context actions | Session detail uses `sessions.detail`; context detail fallbacks are explicit; feedback/analyze controls are disabled where no seam exists. | Add feedback/analyze controls and turn-context detail producers; emit turn/session changed events after writes or analysis. |
 
 ## Release Gate
 
-Before `v1.1.0` release readiness, the remaining REST debt table must be empty
-or each retained item must be reclassified as an external-client-only API path
-that the dashboard no longer calls. The scanner test should remain after cleanup
-with an empty allowlist so any new dashboard REST dependency fails immediately.
+Before `v1.1.0` release readiness, same-origin REST debt must remain at zero.
+`TestDashboard_RemainingInternalAPICallsAreExplicitlyValidated` must fail on
+any dashboard product line that calls `/api/**`, `api(`, `XMLHttpRequest`,
+`EventSource`, or `sendBeacon`. The only classified network lines are the
+runtime fetch blocker, the single external MCP registry catalog fetch, and the
+websocket connection.
+
+## Line-By-Line Review Protocol
+
+Dashboard migration work is not complete until `internal/api/dashboard_spa.html`
+has been reviewed by static inventory, not by visible panels alone.
+
+For every occurrence of `/api`, `api(`, `fetch(`, `XMLHttpRequest`,
+`EventSource`, `sendBeacon`, or `WebSocket`, classify the line as one of:
+
+- Runtime blocker or transport bootstrap guard.
+- External registry/network call that is not a Roboticus same-origin API.
+- WebSocket connection/control/topic usage.
+- Defect requiring migration or explicit disabling.
+
+Any same-origin Roboticus API call from dashboard product code is a defect.
+Read defects must move to topic snapshots or shared producers. Mutation defects
+must move to WebSocket controls backed by connector-agnostic services, or the
+visible control must be disabled with explicit user-facing language until that
+control seam exists.

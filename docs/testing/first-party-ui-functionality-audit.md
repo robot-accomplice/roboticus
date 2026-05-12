@@ -9,12 +9,15 @@ which is a transport-boundary ledger, by asking the stricter product question:
 does every visible first-party surface actually work without violating the
 architecture rules?
 
-The answer is currently no. The Web UI still has broad nonfunctional areas
-because many pages depend on dashboard-internal `/api/**` calls that are now
-blocked. The TUI is intentionally disabled rather than using REST, which is
-architecturally safer but still not release-complete. The CLI has several
-direct local readers already, but disabled action commands and stale mock-API
-tests need closure.
+The answer is currently mixed. The Web UI no longer has dashboard-internal
+same-origin `/api/**` product callsites after the line-by-line dashboard pass,
+and isolated browser validation confirms the primary pages render without the
+API-loopback blocker. Several visible controls are intentionally disabled until
+their websocket control seams exist. The TUI is intentionally disabled rather
+than using REST, which is architecturally safer but still not release-complete.
+The CLI has direct local readers for the release-critical paths, while several
+live-daemon action commands remain explicitly unavailable through
+`NonRESTControlUnavailable`.
 
 Production state is out of scope for this audit and for all automated
 validation. Development, test, soak, browser, CLI, and TUI checks MUST use an
@@ -50,51 +53,70 @@ transport by rendering an empty successful state.
 
 ## Evidence From Current Audit
 
-Observed user-facing failures:
+Observed user-facing failures that triggered this audit:
 
-- Settings, Agents, and Observability render the dashboard API-loopback blocker
-  instead of functioning UI.
-- Memory renders an empty state while its blocked REST reads are swallowed as
+- Settings, Agents, and Observability rendered the dashboard API-loopback
+  blocker instead of functioning UI.
+- Memory rendered an empty state while blocked REST reads were swallowed as
   empty results.
-- Skills installed view renders but usage data is not meaningful.
-- Skills catalog refresh reports success while the catalog remains empty.
-- Catalog, agents, observability, settings, and multiple control paths are
+- Skills installed view rendered usage fields without meaningful telemetry.
+- Skills catalog refresh reported success while the catalog appeared empty.
+- Catalog, agents, observability, settings, and multiple control paths were
   visibly nonfunctional.
+
+Current isolated Web UI evidence:
+
+- Static line-by-line scan of `internal/api/dashboard_spa.html` finds only the
+  runtime fetch blocker, its single native fetch continuation, and `/ws`.
+- `go test ./cmd ./internal/api ./internal/memorystate -count=1` passes.
+- `go test ./cmd ./internal/tui -count=1` passes.
+- Dashboard script syntax check passes by extracting the embedded script and
+  compiling it with `new Function`.
+- Isolated browser pass used `HOME=/tmp/roboticus-ui-audit.*`,
+  `ROBOTICUS_PROFILE=ui-audit`, and `localhost:18889`; it did not touch
+  `~/.roboticus` or the production daemon.
+- Browser pass covered Overview, Sessions, Memory, Skills, Agents, Scheduler,
+  Integrations, Observability, Prompt Performance, Wallet, and Settings.
+  None rendered the API-loopback blocker.
+- Browser pass also covered Skills Catalog, Agents List, all Observability
+  tabs, and Settings Model Order / Access Control / Agency / TOML.
 
 Static evidence:
 
-- `internal/api/dashboard_spa.html` still contains many dashboard-internal
-  `/api/**` read and mutation callsites.
+- `internal/api/dashboard_spa.html` no longer contains first-party product
+  `/api/**` read or mutation callsites. The remaining `/api/**` strings are
+  only the runtime blocker checks.
 - `internal/tui/app.go` and `cmd/tuicmd/tui.go` intentionally return
   non-REST seam unavailable errors.
 - CLI command packages include many local direct readers, but some action
   commands intentionally return `NonRESTControlUnavailable` until replacement
   control seams exist.
-- Several CLI tests still use mock HTTP API servers as old scaffolding, even
-  when the production command path has moved to local state readers.
+- Several CLI tests still use mock HTTP API servers as old scaffolding, but
+  static executable-path tests prevent first-party CLI/TUI production code from
+  retaining Roboticus `/api/**` loopback markers.
 
 ## Gap Matrix
 
 | Surface | Area | Current state | Severity | Required seam | Closure action |
 | --- | --- | --- | --- | --- | --- |
-| Web UI | Overview | Mostly migrated to topic snapshots/events, but must be revalidated as part of full-surface pass. | release_gate | WebSocket snapshots/events and controls | Browser/static pass must prove no hidden `/api/**` use and all visible controls work. |
-| Web UI | Sessions | Partially migrated; turn detail/context actions still include REST debt. | release_gate | Session/turn snapshots plus feedback/analyze controls | Replace remaining turn/session REST reads and mutations; add visible error state for unavailable detail data. |
-| Web UI | Memory | REST reads/search have been moved to `memory.snapshot`; remaining validation must prove data errors are visible and search semantics are sufficient. | release_gate | Memory analytics/list/search snapshot producers; search control or local snapshot search | Browser-validate memory tabs/search against isolated state and add error-state rendering for snapshot producer failures. |
-| Web UI | Skills installed | Installed list renders from snapshot, but usage/last-used data is not useful. | release_gate | Skill snapshot producer with usage fields | Wire real usage metadata or remove misleading usage fields until backed by telemetry. |
-| Web UI | Skills catalog/plugins catalog | Catalog refresh can report success while catalog remains empty. | release_gate | Registry/catalog snapshot producer and install controls | Replace catalog REST calls; define empty catalog vs fetch failure distinctly. |
-| Web UI | Skill editor/toggle/delete | Uses REST mutation paths. | release_gate | Skill WebSocket controls backed by shared skill services | Replace edit/create/delete/toggle with controls and changed events. |
-| Web UI | Agents/roster/subagents | Roster/list reads have been moved to snapshots; subagent mutations and some modal data remain REST/control debt. | release_gate | Roster/subagent snapshots and controls | Replace start/stop/create/toggle/delete with controls and complete modal data snapshots. |
-| Web UI | Scheduler | Mostly migrated to cron controls; run/recover/history behavior must be retested. | release_gate | Cron snapshots/events and controls | Verify create/delete/history/run/recover via websocket controls or explicit disabled state. |
-| Web UI | Integrations | Channel status partial; channel test/dead-letter replay use REST inline handlers. | release_gate | Channel/dead-letter snapshots and controls | Replace inline REST controls; emit test/replay result events. |
-| Web UI | Observability/metrics/traces | Visible blocker; broad REST read debt. | release_gate | Observability, trace, model, breaker, delegation snapshots/events | Add producers for list/detail views; remove REST detail hydration; keep trace detail event-backed or snapshot-backed. |
-| Web UI | Prompt performance | REST-backed stats/model-selection/exercise views. | release_gate | Prompt-performance/model-selection snapshot producers | Add producer and live update events after inference/exercise updates. |
-| Web UI | Recommendations | REST read/generate paths. | release_gate | Recommendation snapshot and generate control | Replace generate action with control and status event. |
-| Web UI | Wallet/services | Wallet base data partially snapshot-backed; service task views use REST. | release_gate | Wallet/service snapshots and controls | Extend wallet snapshot or add service topic; remove REST task controls. |
-| Web UI | Settings/config/keystore/provider keys | Visible blocker; authority-bearing REST paths. | release_gate | Config/security snapshots and confirmed controls | Add snapshots for config/schema/status; move writes/unlock/provider key actions to confirmed controls with audit. |
-| Web UI | MCP management | REST-backed list/test/discover paths. | release_gate | MCP snapshot and controls | Replace test/discover with controls and event results. |
-| Web UI | Themes | Catalog install/uninstall use REST. | release_gate | Theme snapshots and controls | Replace install/uninstall with theme controls and catalog-changed events. |
-| Web UI | Context/turn tools/tips | REST detail reads and feedback/analyze controls. | release_gate | Session/turn/context snapshots and controls | Add topic/detail producer or shared turn projection seam. |
-| Web UI | Workspace | Mostly migrated to websocket snapshot; canvas/status controls need full browser validation. | release_gate | Workspace snapshots/events | Verify canvas, sleeping/idle states, and navigation without REST fallback. |
+| Web UI | Overview | Renders from topic snapshots/events in isolated browser pass. | covered | WebSocket snapshots/events and controls | Keep static no-loopback test and browser smoke. |
+| Web UI | Sessions | List/context views render from snapshots and `sessions.detail`; feedback/analyze controls remain disabled where no seam exists. | partially_covered | Session/turn snapshots plus feedback/analyze controls | Add feedback/analyze controls and turn-context producers before claiming those controls. |
+| Web UI | Memory | Renders from `memory.snapshot`; empty state is now snapshot-driven rather than blocked REST fallout. | partially_covered | Memory analytics/list/search snapshot producers | Add producer-error rendering and validate search against seeded isolated memory. |
+| Web UI | Skills installed | Installed list renders from snapshot with `usage_count` and `last_used_at` metadata from the skills table. | covered | Skill snapshot producer with usage fields | Keep skill usage fields backed by DB state; add browser drill with seeded usage before ceremony. |
+| Web UI | Skills catalog/plugins catalog | Catalog tab renders fallback plugin/app catalog via snapshot; no-source plugin entries are shown as unavailable instead of installable. | partially_covered | Registry/catalog snapshot producer and install controls | Distinguish remote fetch failures from legitimate empty registry-skill lists; keep plugin install on websocket control. |
+| Web UI | Skill editor/toggle/delete | Visible controls are explicitly disabled instead of using REST. | partially_covered | Skill WebSocket controls backed by shared skill services | Add edit/create/delete/toggle controls and changed events before claiming those actions. |
+| Web UI | Agents/roster/subagents | Roster/list render from snapshots; subagent mutations are explicitly disabled. | partially_covered | Roster/subagent snapshots and controls | Add subagent lifecycle controls and complete modal data snapshots before claiming mutation support. |
+| Web UI | Scheduler | Calendar and job views render from cron snapshot; CRUD/run controls use websocket controls where implemented. | partially_covered | Cron snapshots/events and controls | Add browser CRUD/run drill against isolated state. |
+| Web UI | Integrations | Channel status and dead-letter reads render from snapshot; channel test uses `channel.test` WebSocket control; dead-letter replay remains disabled. | partially_covered | Channel/dead-letter snapshots and controls | Add dead-letter replay control and result event before claiming that action. |
+| Web UI | Observability/metrics/traces | All tabs render from stats/sessions/traces/routing snapshots in isolated browser pass. | partially_covered | Observability, trace, model, breaker, delegation snapshots/events | Add trace detail/waterfall/diagnostics controls or explicit detail producers. |
+| Web UI | Prompt performance | Renders from `stats.snapshot` and `routing.snapshot`; recommendation generation remains disabled where no seam exists. | partially_covered | Prompt-performance/model-selection snapshot producers | Add granular live events after inference/exercise updates. |
+| Web UI | Recommendations | Reads from recommendation snapshot; generate action is explicitly disabled. | partially_covered | Recommendation snapshot and generate control | Add generate control/status event before claiming interactive generation. |
+| Web UI | Wallet/services | Wallet/service panels render from wallet/services/stats snapshots; service task mutations are disabled. | partially_covered | Wallet/service snapshots and controls | Add service task controls before claiming mutation support. |
+| Web UI | Settings/config/keystore/provider keys | Settings render from normalized config snapshot; config patch/raw, provider key set/delete, breaker reset, and agency/autonomy controls use confirmed websocket controls. | partially_covered | Config/security snapshots and confirmed controls | Add browser write drills against isolated config before release ceremony. |
+| Web UI | MCP management | MCP list renders from snapshot; test/discover controls are explicitly disabled. | partially_covered | MCP snapshot and controls | Add MCP test/discover controls before claiming those actions. |
+| Web UI | Themes | Theme selection renders; catalog install/uninstall are explicitly disabled. | partially_covered | Theme snapshots and controls | Add theme controls and catalog-changed events before claiming install/uninstall. |
+| Web UI | Context/turn tools/tips | Session detail uses websocket control; context/tips/model-selection detail fallbacks are explicit. | partially_covered | Session/turn/context snapshots and controls | Add topic/detail producers for per-turn context and tool evidence. |
+| Web UI | Workspace | Overview workspace/status surfaces render without REST fallback. | covered | Workspace snapshots/events | Add seeded-state visual drill for canvas-specific behavior if claimed. |
 | CLI | Config/auth/keystore | Mostly local direct file/keystore operations with authority confirmation tests. | covered | Direct local services | Keep tests proving no config/provider-key API loopback. |
 | CLI | Sessions/memory/metrics/admin inventory | Mostly local direct readers. | partially_covered | Direct state producers/services | Retain local reader tests; remove stale mock-API framing that implies API loopback is acceptable. |
 | CLI | Cron run/recover, memory consolidate/reindex, channel test/replay | Intentionally disabled with `NonRESTControlUnavailable`. | release_gate | Direct local application service or explicit daemon-control seam | Implement local/control seams or keep commands visibly unavailable and document as release-blocking if exposed. |
@@ -111,8 +133,8 @@ Validation must cover both transport correctness and visible functionality.
 
 - Static scanners must fail new first-party `/api/**` dependencies in Web UI,
   CLI, and TUI code.
-- Existing allowed Web UI debt must shrink toward zero and remain explicitly
-  listed until removed.
+- Web UI same-origin REST debt must remain at zero; remaining gaps must be
+  classified as websocket/topic/control gaps or explicitly disabled controls.
 - Tests must reject UI code that catches blocked internal API errors and renders
   successful empty data.
 - Every visible Web UI nav item must have an audit row and a functional status.
@@ -126,13 +148,15 @@ Validation must cover both transport correctness and visible functionality.
 
 ## Closure Queue
 
-1. Add audit/test coverage so blocked internal transports cannot appear as
-   successful empty UI.
-2. Migrate Web UI read surfaces by family to shared producers and WebSocket
-   snapshots/events: memory, agents, observability, settings, skills/catalog.
-3. Migrate Web UI authority-bearing controls to confirmed WebSocket controls:
-   config/key changes, skill mutations, subagent mutations, channel tests,
-   theme installs, recommendation generation, feedback/analyze actions.
+1. Keep the line-by-line dashboard scanner in the release gate so blocked
+   internal transports cannot reappear or masquerade as successful empty UI.
+2. Replace Web UI snapshot-only transitional surfaces with domain events where
+   data changes frequently: prompt performance, recommendations, observability,
+   skills usage, and wallet/service tasks.
+3. Implement remaining Web UI controls behind websocket control commands:
+   skill mutations, subagent mutations, channel tests, theme installs,
+   recommendation generation, MCP test/discover, service tasks, and
+   feedback/analyze actions.
 4. Replace or explicitly keep-disabled CLI commands that currently return
    `NonRESTControlUnavailable`; disabled visible commands are release blockers
    unless deliberately deferred and removed from release claims.
@@ -152,6 +176,9 @@ Validation must cover both transport correctness and visible functionality.
   empty success state.
 - All Web UI product callsites are websocket/topic/control backed or explicitly
   removed from the visible product surface.
+- Any visible Web UI control without an implemented websocket control seam is
+  explicitly disabled with user-facing language and excluded from release
+  capability claims.
 - CLI commands do not use Roboticus HTTP API loopback for internal behavior.
 - CLI commands that remain unavailable are documented, tested, and excluded
   from release claims or implemented before release.

@@ -3186,9 +3186,6 @@
     setTimeout(function() { el.remove(); }, duration);
   }
 
-  var AUTH_CHECKED = false;
-  var AUTH_REQUIRED = false;
-  var API_KEY = null;
   var INTERNAL_API_BLOCKED_MESSAGE = 'Roboticus dashboard API loopback is disabled. Use websocket topic/control seams instead.';
   var nativeFetch = window.fetch ? window.fetch.bind(window) : null;
 
@@ -3212,45 +3209,12 @@
     };
   }
 
-  function authHeaders(extra) {
-    var h = extra || { 'Accept': 'application/json' };
-    if (API_KEY) h['Authorization'] = 'Bearer ' + API_KEY;
-    return h;
-  }
-
   function ensureAuth() {
-    AUTH_CHECKED = true;
-    AUTH_REQUIRED = false;
     return Promise.resolve();
   }
 
-  function api(path, opts) {
-    opts = opts || {};
-    if (String(path || '').indexOf('/api/') === 0) {
-      return Promise.reject(new Error(INTERNAL_API_BLOCKED_MESSAGE));
-    }
-    var url = BASE + path;
-    var defaultHeaders = { 'Accept': 'application/json' };
-    if (opts.body) defaultHeaders['Content-Type'] = 'application/json';
-    var headers = opts.headers ? authHeaders(opts.headers) : authHeaders(defaultHeaders);
-    return fetch(url, { headers: headers, method: opts.method || 'GET', body: opts.body }).then(function(r) {
-      if (!r.ok) return r.text().then(function(t) {
-        // RFC 9457: parse problem+json detail field; fall back to raw text
-        var msg = r.statusText; var pd = null;
-        try { pd = JSON.parse(t); msg = pd.detail || pd.title || pd.error || t; } catch(_) { msg = t || msg; }
-        var err = new Error(msg);
-        err.status = r.status;
-        err.problem = pd;
-        throw err;
-      });
-      var ct = r.headers.get('content-type');
-      if (ct && ct.indexOf('application/json') !== -1) return r.json();
-      return r.text();
-    });
-  }
-
   function isUnsafeConfigConfirmationError(err) {
-    return !!(err && err.status === 409 && err.problem && err.problem.confirmation_required);
+    return !!(err && err.data && err.data.code === 'unsafe_confirmation_required');
   }
 
   function unsafeConfigWarningText(problem) {
@@ -3260,20 +3224,20 @@
   }
 
   function requestUnsafeConfigConfirmation(err) {
-    return isUnsafeConfigConfirmationError(err) && confirm(unsafeConfigWarningText(err.problem));
+    return isUnsafeConfigConfirmationError(err) && confirm(unsafeConfigWarningText(err.data));
   }
 
-  function fetchWithFallback(url, fallback, label) {
-    return api(url)
-      .then(function(data) { return { ok: true, data: data, label: label }; })
-      .catch(function(err) {
-        return {
-          ok: false,
-          data: fallback,
-          label: label,
-          error: (err && err.message) ? err.message : String(err || 'unknown error')
-        };
-      });
+  function firstPartyControlUnavailable(surface) {
+    var msg = surface + ' is not exposed through same-origin REST. Use the CLI until the websocket control seam is implemented.';
+    toast(msg, 'warning');
+    return Promise.reject(new Error(msg));
+  }
+
+  function firstPartyReadFallback(surface, fallback) {
+    if (fallback === null) return Promise.resolve(null);
+    var payload = fallback || {};
+    payload.surface_warning = surface + ' is waiting on a websocket topic producer.';
+    return Promise.resolve(payload);
   }
 
   function applySidebarIdentity(agentStatus, health) {
@@ -3504,6 +3468,46 @@
   var _cachedWorkspace = null;
   var _catalogThemeVars = [];
   var _catalogThemeData = []; // parallel array: full theme objects (textures, fonts)
+
+  function deepClone(value) {
+    return JSON.parse(JSON.stringify(value || {}));
+  }
+
+  function deepMergeConfig(base, override) {
+    var out = Array.isArray(base) ? base.slice() : deepClone(base);
+    Object.keys(override || {}).forEach(function(key) {
+      var val = override[key];
+      if (val && typeof val === 'object' && !Array.isArray(val) && out[key] && typeof out[key] === 'object' && !Array.isArray(out[key])) {
+        out[key] = deepMergeConfig(out[key], val);
+      } else {
+        out[key] = val;
+      }
+    });
+    return out;
+  }
+
+  function schemaDefaults(fields) {
+    var root = {};
+    (fields || []).forEach(function(f) {
+      if (!f || f['default'] === undefined || !f.name) return;
+      var parts = String(f.name).split('.');
+      var cur = root;
+      for (var i = 0; i < parts.length - 1; i++) {
+        if (!cur[parts[i]] || typeof cur[parts[i]] !== 'object' || Array.isArray(cur[parts[i]])) cur[parts[i]] = {};
+        cur = cur[parts[i]];
+      }
+      cur[parts[parts.length - 1]] = f['default'];
+    });
+    return root;
+  }
+
+  function normalizeDashboardConfig(config, schema) {
+    var normalized = deepMergeConfig(schemaDefaults((schema || {}).fields || []), config || {});
+    if (normalized.models && !Array.isArray(normalized.models.fallbacks) && Array.isArray(normalized.models.fallback)) {
+      normalized.models.fallbacks = normalized.models.fallback.slice();
+    }
+    return normalized;
+  }
 
   function renderInstalledSkillsPanel(tabs, skills) {
     skills = Array.isArray(skills) ? skills : [];
@@ -3774,6 +3778,7 @@
         page = 'efficiency';
       }
       this.setPage(page);
+      if (this._wsTopicsForPage) this._wsSetPageTopics(this._wsTopicsForPage(page));
       if (page !== 'overview') {
         if (overviewRefreshTimer) clearInterval(overviewRefreshTimer);
       }
@@ -4354,7 +4359,11 @@
       if (!self._pluginsSnapshot) self._wsSubscribe(['plugins']);
       return Promise.all([
         Promise.resolve({ skills: (self._skillsSnapshot && self._skillsSnapshot.skills) || [] }),
-        fetchWithFallback('/api/skills/catalog', { items: [] }, 'skills-catalog'),
+        Promise.resolve({
+          ok: true,
+          data: (self._skillsSnapshot && self._skillsSnapshot.catalog) || { items: [], skills: [], plugins: [], themes: [], apps: [] },
+          label: 'skills-catalog'
+        }),
         Promise.resolve((self._pluginsSnapshot || { plugins: [] }))
       ]).then(function(results) {
         var data = results[0] || {};
@@ -4460,6 +4469,7 @@
             var version = p.version || '';
             var tier = p.tier || '';
             var author = p.author || '';
+            var installable = !!(p.source_url || p.source_path || p.content);
             var tierBadge = tier === 'official'
               ? '<span class="badge success" style="font-size:0.62rem;padding:0.08rem 0.35rem">official</span>'
               : tier === 'community'
@@ -4477,7 +4487,9 @@
               + '</div>'
               + (tier === 'installed'
                 ? '<span class="badge success" style="font-size:0.7rem;padding:0.25rem 0.5rem">\u2714 Installed</span>'
-                : '<button class="btn secondary" data-plugin-install="' + esc(name) + '" style="font-size:0.75rem;padding:0.3rem 0.6rem;white-space:nowrap">' + uiBtnLabel('download', 'Install') + '</button>')
+                : installable
+                  ? '<button class="btn secondary" data-plugin-install="' + esc(name) + '" style="font-size:0.75rem;padding:0.3rem 0.6rem;white-space:nowrap">' + uiBtnLabel('download', 'Install') + '</button>'
+                  : '<span class="badge muted" title="This catalog entry has no install source yet." style="font-size:0.7rem;padding:0.25rem 0.5rem">source unavailable</span>')
               + '</div>';
           }).join('');
           pluginsHtml = ''
@@ -4693,7 +4705,10 @@
         return;
       }
       self._closeSkillDetailModal();
-      api('/api/skills/' + encodeURIComponent(skillId)).then(function(skill) {
+      var skill = ((self._skillsSnapshot && self._skillsSnapshot.skills) || []).find(function(entry) {
+        return String(entry.id || entry.name || '') === String(skillId) || String(entry.name || '') === String(skillName || '');
+      }) || { id: skillId, name: skillName };
+      Promise.resolve(skill).then(function(skill) {
         var modal = document.createElement('div');
         modal.id = 'skill-detail-modal';
         modal.style.position = 'fixed';
@@ -4771,24 +4786,8 @@
           }
           var saveBtn = ev.target.closest('[data-skill-edit-save]');
           if (saveBtn) {
-            var skillEditId = saveBtn.getAttribute('data-skill-edit-save') || '';
-            var textareaSave = document.getElementById('skill-detail-editor');
-            var nextSource = textareaSave ? textareaSave.value : '';
             saveBtn.disabled = true;
-            api('/api/skills/' + encodeURIComponent(skillEditId), {
-              method: 'PUT',
-              headers: authHeaders({ 'Content-Type': 'application/json', 'Accept': 'application/json' }),
-              body: JSON.stringify({ source_content: nextSource })
-            }).then(function() {
-              toast('Skill updated');
-              self._closeSkillDetailModal();
-              App.navigate('skills');
-              self._openSkillDetailModal(skillEditId, skill.name || skillName);
-            }).catch(function(err) {
-              toast(err.message || 'Failed to update skill');
-            }).finally(function() {
-              saveBtn.disabled = false;
-            });
+            firstPartyControlUnavailable('Skill update').finally(function() { saveBtn.disabled = false; });
             return;
           }
           if (ev.target === modal || ev.target.closest('[data-skill-detail-close]')) {
@@ -4856,31 +4855,9 @@
         }
         var saveBtn = ev.target.closest('[data-skill-editor-save]');
         if (saveBtn) {
-          var editId = saveBtn.getAttribute('data-skill-editor-save') || '';
           var mode = saveBtn.getAttribute('data-skill-editor-mode') || 'create';
-          var ta = document.getElementById('skill-editor-textarea');
-          var content = ta ? ta.value : '';
           saveBtn.disabled = true;
-          var url = mode === 'create' ? '/api/skills' : '/api/skills/' + encodeURIComponent(editId);
-          var method = mode === 'create' ? 'POST' : 'PUT';
-          fetch(url, {
-            method: method,
-            headers: authHeaders({ 'Content-Type': 'application/json', 'Accept': 'application/json' }),
-            body: JSON.stringify({ source_content: content })
-          }).then(function(resp) {
-            if (!resp.ok) {
-              return resp.text().then(function(t) { throw new Error(t || resp.statusText); });
-            }
-            return resp.json();
-          }).then(function() {
-            toast(mode === 'create' ? 'Skill created' : 'Skill updated');
-            self._closeSkillEditorModal();
-            App.refreshSkills();
-          }).catch(function(err) {
-            toast(err.message || 'Failed to save skill');
-          }).finally(function() {
-            saveBtn.disabled = false;
-          });
+          firstPartyControlUnavailable(mode === 'create' ? 'Skill creation' : 'Skill update').finally(function() { saveBtn.disabled = false; });
           return;
         }
       });
@@ -4954,15 +4931,7 @@
           return;
         }
         if (ev.target.closest('#skill-delete-confirm-btn')) {
-          api('/api/skills/' + encodeURIComponent(skillId), { method: 'DELETE' })
-            .then(function(resp) {
-              self._closeSkillDeleteModal();
-              toast('Deleted skill: ' + (resp.name || skillName));
-              App.navigate('skills');
-            })
-            .catch(function(err) {
-              toast(err.message || 'Failed to delete skill');
-            });
+          firstPartyControlUnavailable('Skill deletion');
         }
       });
     },
@@ -5211,7 +5180,7 @@
           if (ch.error_count) html += '<span>Errors: ' + ch.error_count + '</span>';
           if (ch.last_error) html += '<span style="color:var(--error);grid-column:1/-1;font-size:0.8rem;word-break:break-all">' + esc(ch.last_error) + '</span>';
           html += '</div>';
-          html += '<div style="margin-top:0.75rem"><button class="btn secondary" style="font-size:0.75rem" onclick="api(\'/api/channels/' + esc(ch.name) + '/test\',{method:\'POST\'}).then(function(){toast(\'Test sent to ' + esc(ch.name) + '\')}).catch(function(e){toast(e.message||\'Test failed\')})">Test</button></div>';
+          html += '<div style="margin-top:0.75rem"><button class="btn secondary" style="font-size:0.75rem" data-channel-test-inline="' + esc(ch.name) + '">Test</button></div>';
           html += '</div>';
         });
         html += '</div>';
@@ -5228,7 +5197,7 @@
               html += '<td>' + esc(dl.recipient || '') + '</td>';
               html += '<td style="font-size:0.8rem;color:var(--error);max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(dl.error || '') + '</td>';
               html += '<td style="font-size:0.8rem">' + esc((dl.created_at || '').slice(0, 19)) + '</td>';
-              html += '<td><button class="btn secondary" style="font-size:0.7rem" onclick="api(\'/api/channels/dead-letter/' + esc(dl.id) + '/replay\',{method:\'POST\'}).then(function(){toast(\'Replayed\');App.navigate(\'integrations\')}).catch(function(e){toast(e.message||\'Replay failed\')})">Replay</button></td>';
+              html += '<td><button class="btn secondary" style="font-size:0.7rem" data-dead-letter-replay="' + esc(dl.id) + '">Replay</button></td>';
               html += '</tr>';
             });
             html += '</tbody></table>';
@@ -5252,11 +5221,12 @@
       if (metricsTab === 'traces') { return App.renderMetricsTraces(tabBar); }
       if (metricsTab === 'flight') { return App.renderMetricsFlight(tabBar); }
       if (metricsTab === 'delegation') { return App.renderMetricsDelegation(tabBar); }
+      if (!App._wsStatsCache) App._wsSubscribe(['stats']);
       return Promise.all([
-        api('/api/stats/costs'),
-        api('/api/stats/transactions?hours=24'),
-        api('/api/stats/capacity').catch(function() { return { providers: {} }; }),
-        api('/api/models/selections?limit=50').catch(function() { return { events: [] }; })
+        Promise.resolve((App._wsStatsCache && App._wsStatsCache.costs) || { costs: [] }),
+        Promise.resolve((App._wsStatsCache && App._wsStatsCache.transactions) || { transactions: [] }),
+        Promise.resolve((App._wsStatsCache && App._wsStatsCache.capacity) || { providers: {} }),
+        Promise.resolve((App._wsStatsCache && App._wsStatsCache.model_selections) || { events: [] })
       ]).then(function(arr) {
         stackedId = 0;
         var costs = arr[0].costs || []; var txs = arr[1].transactions || []; var capacity = arr[2].providers || {};
@@ -5318,7 +5288,24 @@
         var capRows = capNames.map(function(name) {
           var p = capacity[name] || {};
           var headroom = Number(p.headroom || 0);
-          var pressure = p.sustained_hot ? '<span class="badge error">hot</span>' : (p.near_capacity ? '<span class="badge warning">near cap</span>' : '<span class="badge success">healthy</span>');
+          var hasLimits = !!(p.tpm_limit || p.rpm_limit);
+          var state = String(p.state || '').toLowerCase();
+          var healthState = String(p.health_state || '').toLowerCase();
+          var pressureLabel = 'unknown';
+          var pressureClass = 'muted';
+          var pressureTitle = p.reason || 'No configured capacity or availability signal is available for this provider.';
+          if (p.credit_tripped) {
+            pressureLabel = 'credit exhausted'; pressureClass = 'error'; pressureTitle = 'The provider reported credit exhaustion.';
+          } else if (p.configured === false) {
+            pressureLabel = 'not configured'; pressureClass = 'muted'; pressureTitle = 'The provider is known but not configured for this runtime.';
+          } else if (p.sustained_hot || state === 'open' || healthState === 'unavailable') {
+            pressureLabel = 'unavailable'; pressureClass = 'error'; pressureTitle = 'The provider circuit is open or sustained capacity pressure is active.';
+          } else if (p.near_capacity || state === 'half-open' || state === 'half_open' || healthState === 'degraded') {
+            pressureLabel = 'near limit'; pressureClass = 'warning'; pressureTitle = 'The provider is partially available and should be treated as constrained.';
+          } else if (hasLimits) {
+            pressureLabel = 'available'; pressureClass = 'success'; pressureTitle = 'The provider has configured limits and no current capacity pressure.';
+          }
+          var pressure = '<span class="badge ' + pressureClass + '" title="' + esc(pressureTitle) + '">' + esc(pressureLabel) + '</span>';
           var tpm = p.tpm_limit ? (Math.round((p.token_utilization || 0) * 100) + '% (' + (p.tokens_used || 0).toLocaleString() + '/' + (p.tpm_limit || 0).toLocaleString() + ')') : 'n/a';
           var rpm = p.rpm_limit ? (Math.round((p.request_utilization || 0) * 100) + '% (' + (p.requests_used || 0).toLocaleString() + '/' + (p.rpm_limit || 0).toLocaleString() + ')') : 'n/a';
           return '<tr><td class="card-mono">' + esc(name) + '</td><td>' + Math.round(headroom * 100) + '%</td><td>' + pressure + '</td><td>' + esc(tpm) + '</td><td>' + esc(rpm) + '</td></tr>';
@@ -5361,7 +5348,9 @@
     renderMetricsTraces: function(tabBar) {
       var self = this;
       var selectedSession = App._tracesSessionId || '';
-      return api('/api/sessions?limit=50').catch(function() { return { sessions: [] }; }).then(function(data) {
+      if (!App._sessionsSnapshot) App._wsSubscribe(['sessions']);
+      if (!App._tracesSnapshot) App._wsSubscribe(['traces']);
+      return Promise.resolve(App._sessionsSnapshot || { sessions: [] }).then(function(data) {
         var sessions = data.sessions || [];
         var sessionOpts = sessions.map(function(s) {
           var sid = s.id || s.session_id || '';
@@ -5378,8 +5367,8 @@
         if (!selectedSession) {
           return tabBar + sessionSelector + '<p style="color:var(--muted);font-size:0.875rem">Select a session to view pipeline traces.</p>';
         }
-        return api('/api/observability/traces?session_id=' + encodeURIComponent(selectedSession) + '&limit=20').catch(function() { return { traces: [] }; }).then(function(td) {
-          var traces = td.traces || [];
+        return Promise.resolve(App._tracesSnapshot || { traces: [] }).then(function(td) {
+          var traces = (td.traces || []).filter(function(t) { return !selectedSession || t.session_id === selectedSession; }).slice(0, 20);
           var rows = traces.map(function(t) {
             var hasDiagnostics = t.has_diagnostics ? '1' : '0';
             return '<tr class="traces-turn-row" data-turn-id="' + esc(t.turn_id || '') + '" data-has-diagnostics="' + hasDiagnostics + '" style="cursor:pointer">'
@@ -5403,8 +5392,12 @@
       var self = this;
       var turnId = App._flightTurnId || '';
       var selectedSession = App._flightSessionId || '';
-      return api('/api/sessions?limit=50&has_flight_records=true').catch(function() { return { sessions: [] }; }).then(function(sessData) {
-        var sessions = sessData.sessions || [];
+      if (!App._sessionsSnapshot) App._wsSubscribe(['sessions']);
+      if (!App._tracesSnapshot) App._wsSubscribe(['traces']);
+      return Promise.resolve(App._sessionsSnapshot || { sessions: [] }).then(function(sessData) {
+        var traceSessions = {};
+        ((App._tracesSnapshot || {}).traces || []).forEach(function(t) { if (t.session_id) traceSessions[t.session_id] = true; });
+        var sessions = (sessData.sessions || []).filter(function(s) { return traceSessions[s.id || s.session_id || '']; });
         var sessionOpts = sessions.map(function(s) {
           var sid = s.id || s.session_id || '';
           var label = s.nickname || s.channel || truncate(sid, 12);
@@ -5420,8 +5413,8 @@
         if (!selectedSession) {
           return tabBar + selectorRow + '<p style="color:var(--muted);font-size:0.875rem">Select a session to browse its turns in the flight recorder.</p>';
         }
-        return api('/api/observability/traces?session_id=' + encodeURIComponent(selectedSession) + '&limit=100').catch(function() { return { traces: [] }; }).then(function(td) {
-          var traces = td.traces || [];
+        return Promise.resolve(App._tracesSnapshot || { traces: [] }).then(function(td) {
+          var traces = (td.traces || []).filter(function(t) { return t.session_id === selectedSession; }).slice(0, 100);
           var turnOpts = traces.map(function(t) {
             var tid = t.turn_id || '';
             var label = truncate(tid, 16) + (t.channel ? ' (' + t.channel + ')' : '') + (t.total_ms ? ' ' + t.total_ms + 'ms' : '');
@@ -5441,7 +5434,7 @@
               : '<p style="color:var(--muted);font-size:0.875rem">No traces found for this session.</p>';
             return tabBar + selectorRow + turnRow + hint;
           }
-          return api('/api/traces/' + encodeURIComponent(turnId) + '/react').catch(function() { return { steps: [] }; }).then(function(data) {
+          return firstPartyReadFallback('Flight recorder detail', { steps: [] }).then(function(data) {
         var steps = data.steps || [];
         function stepColor(type) {
           if (type === 'ToolCall') return '#3b82f6';
@@ -5509,9 +5502,11 @@
     },
 
     renderMetricsDelegation: function(tabBar) {
+      if (!App._tracesSnapshot) App._wsSubscribe(['traces']);
+      var delegation = (App._tracesSnapshot && App._tracesSnapshot.delegation) || {};
       return Promise.all([
-        api('/api/observability/delegation/outcomes?limit=20').catch(function() { return { outcomes: [] }; }),
-        api('/api/observability/delegation/stats?hours=24').catch(function() { return {}; })
+        Promise.resolve(delegation.outcomes || { outcomes: [] }),
+        Promise.resolve(delegation.stats || {})
       ]).then(function(arr) {
         var outcomes = arr[0].outcomes || [];
         var stats = arr[1] || {};
@@ -5563,13 +5558,16 @@
           return tabBar + recommendationsHtml;
         });
       }
+      if (!App._wsStatsCache) App._wsSubscribe(['stats']);
+      if (!App._routingSnapshot) App._wsSubscribe(['routing']);
+      if (!App._configSnapshot) App._wsSubscribe(['config']);
       return Promise.all([
-        api('/api/stats/efficiency?period=' + encodeURIComponent(period)),
-        api('/api/models/selections?limit=80').catch(function() { return { events: [] }; }),
-        api('/api/models/routing-diagnostics').catch(function() { return { config: {} }; }),
-        api('/api/config').catch(function() { return {}; }),
-        api('/api/models/exercise/scorecard').catch(function() { return { entries: [] }; }),
-        api('/api/models/exercise/runs?limit=8').catch(function() { return { runs: [] }; })
+        Promise.resolve((App._wsStatsCache && App._wsStatsCache.efficiency) || { models: {}, time_series: [], totals: {} }),
+        Promise.resolve((App._wsStatsCache && App._wsStatsCache.model_selections) || { events: [] }),
+        Promise.resolve((App._routingSnapshot && App._routingSnapshot.diagnostics) || { config: {} }),
+        Promise.resolve((App._configSnapshot && App._configSnapshot.config) || {}),
+        Promise.resolve((App._wsStatsCache && App._wsStatsCache.exercise_scorecard) || { entries: [] }),
+        Promise.resolve((App._wsStatsCache && App._wsStatsCache.exercise_runs) || { runs: [] })
       ]).then(function(arr) {
         var report = arr[0] || {};
         var modelSelections = (arr[1] && arr[1].events) ? arr[1].events : [];
@@ -5661,7 +5659,7 @@
           + '<button class="btn secondary" id="btn-reset-all-breakers" style="font-size:0.6875rem;padding:0.25rem 0.75rem">Reset All</button></div>'
           + '<div id="breaker-status-body" style="font-size:0.8125rem;color:var(--muted)">Loading...</div>'
           + '</div>';
-        api('/api/routing/breakers').catch(function() { return { breakers: {} }; }).then(function(data) {
+        Promise.resolve((App._routingSnapshot && App._routingSnapshot.breakers) || { breakers: {} }).then(function(data) {
           var body = document.getElementById('breaker-status-body');
           if (!body) return;
           var breakers = data.breakers || {};
@@ -6017,7 +6015,8 @@
     renderRecommendations: function() {
       var self = this;
       var period = this._recPeriod || '30d';
-      return api('/api/recommendations?period=' + encodeURIComponent(period)).then(function(data) {
+      if (!App._recommendationsSnapshot) App._wsSubscribe(['recommendations']);
+      return Promise.resolve(App._recommendationsSnapshot || { recommendations: [], profile: {}, count: 0 }).then(function(data) {
         var recs = data.recommendations || [];
         var profile = data.profile || {};
         var count = data.count || 0;
@@ -6129,23 +6128,7 @@
           if (deepBtn) {
             deepBtn.addEventListener('click', function() {
               deepBtn.disabled = true;
-              deepBtn.textContent = 'Generating...';
-              api('/api/recommendations/generate?period=' + encodeURIComponent(self._recPeriod || '30d'), { method: 'POST' }).then(function(res) {
-                var container = document.getElementById('deep-analysis-result');
-                if (container) {
-                  container.style.display = 'block';
-                  var actions = (res.actions || []).map(function(a) { return '<li style="margin:0.25rem 0">' + esc(a) + '</li>'; }).join('');
-                  var savings = (res.summary && res.summary.estimated_monthly_savings != null) ? '$' + Number(res.summary.estimated_monthly_savings).toFixed(4) : '—';
-                  var html = '<div class="card"><div style="font-weight:600;margin-bottom:0.75rem">Deep Analysis</div>'
-                    + '<div style="font-size:0.8125rem;color:var(--muted);margin-bottom:0.5rem">' + esc(res.message || 'Analysis complete') + '</div>'
-                    + '<div style="font-size:0.75rem;color:var(--text);margin-bottom:0.75rem"><strong>Estimated monthly savings:</strong> ' + esc(savings) + '</div>'
-                    + (actions ? '<div style="font-size:0.75rem;margin-bottom:0.375rem;color:var(--muted)">Prioritized actions</div><ol style="margin:0;padding-left:1rem;font-size:0.75rem">' + actions + '</ol>' : '<div style="font-size:0.75rem;color:var(--muted)">No prioritized actions returned.</div>')
-                    + '</div>';
-                  setHtml(container, html);
-                }
-                deepBtn.disabled = false;
-                deepBtn.textContent = 'Generate Deep Analysis';
-              }).catch(function() {
+              firstPartyControlUnavailable('Deep recommendations analysis').catch(function() {
                 deepBtn.disabled = false;
                 deepBtn.textContent = 'Generate Deep Analysis';
               });
@@ -6347,7 +6330,7 @@
     },
     // --- MCP Server Management ---
     _mcpEnrichStatuses: function() {
-      api('/api/mcp/servers').then(function(data) {
+      Promise.resolve(App._mcpSnapshot || { servers: [] }).then(function(data) {
         var servers = (data && data.servers) || [];
         servers.forEach(function(srv) {
           var statusEl = document.getElementById('mcp-status-' + srv.name);
@@ -6436,7 +6419,6 @@
         });
         return { servers: allServers };
       })
-        .then(function(r) { return r.json(); })
         .then(function(data) {
           var servers = data.servers || [];
           self._mcpCatalogData = servers;
@@ -6666,41 +6648,14 @@
     _mcpTestServer: function(name) {
       var btn = document.querySelector('[data-mcp-test="' + name + '"]');
       if (btn) { btn.disabled = true; btn.textContent = 'Testing...'; }
-      api('/api/mcp/servers/' + encodeURIComponent(name) + '/test', { method: 'POST' }).then(function(res) {
-        if (res.ok) {
-          toast('Server "' + name + '" connected OK (' + (res.tool_count || 0) + ' tools)');
-          var statusEl = document.getElementById('mcp-status-' + name);
-          if (statusEl) { statusEl.className = 'badge success'; statusEl.textContent = 'connected'; }
-          var toolsEl = document.getElementById('mcp-tools-' + name);
-          if (toolsEl && res.tool_count > 0) {
-            toolsEl.className = 'badge';
-            toolsEl.style.cssText = 'background:rgba(139,92,246,0.15);color:#a78bfa';
-            toolsEl.textContent = res.tool_count + ' tool' + (res.tool_count === 1 ? '' : 's');
-          }
-        } else {
-          toast('Test failed: ' + (res.error || 'unknown error'));
-        }
-      }).catch(function(err) {
-        toast('Test failed: ' + (err.message || 'unknown error'));
-      }).finally(function() {
+      firstPartyControlUnavailable('MCP server test').finally(function() {
         if (btn) { btn.disabled = false; btn.textContent = 'Test'; }
       });
     },
     _mcpRefreshTools: function(name) {
       var btn = document.querySelector('[data-mcp-refresh="' + name + '"]');
       if (btn) { btn.disabled = true; btn.textContent = 'Refreshing...'; }
-      api('/api/runtime/mcp/clients/' + encodeURIComponent(name) + '/discover', { method: 'POST' }).then(function(res) {
-        var count = res.tool_count || (res.tools && res.tools.length) || 0;
-        toast('Discovered ' + count + ' tool' + (count === 1 ? '' : 's') + ' on "' + name + '"');
-        var toolsEl = document.getElementById('mcp-tools-' + name);
-        if (toolsEl && count > 0) {
-          toolsEl.className = 'badge';
-          toolsEl.style.cssText = 'background:rgba(139,92,246,0.15);color:#a78bfa';
-          toolsEl.textContent = count + ' tool' + (count === 1 ? '' : 's');
-        }
-      }).catch(function(err) {
-        toast('Refresh failed: ' + (err.message || 'Server may not be connected'));
-      }).finally(function() {
+      firstPartyControlUnavailable('MCP tool refresh').finally(function() {
         if (btn) { btn.disabled = false; btn.textContent = 'Refresh Tools'; }
       });
     },
@@ -6731,9 +6686,9 @@
       return Promise.all([
         Promise.resolve((self._walletSnapshot && self._walletSnapshot.balance) || { balance: '0', currency: 'ETH', tokens: [], network: 'Unknown' }),
         Promise.resolve((self._walletSnapshot && self._walletSnapshot.address) || { address: '', chain_id: 1, network: 'Unknown' }),
-        api('/api/stats/transactions?hours=168').catch(function() { return { transactions: [] }; }),
-        api('/api/services/swaps?limit=10').catch(function() { return { swap_tasks: [] }; }),
-        api('/api/services/tax-payouts?limit=10').catch(function() { return { tax_tasks: [] }; })
+        Promise.resolve((App._wsStatsCache && App._wsStatsCache.transactions) || { transactions: [] }),
+        Promise.resolve((self._servicesSnapshot && self._servicesSnapshot.swaps) || { swap_tasks: [] }),
+        Promise.resolve((self._servicesSnapshot && self._servicesSnapshot.tax_payouts) || { tax_tasks: [] })
       ]).then(function(arr) {
         var bal = arr[0], addr = arr[1], txs = (arr[2].transactions || []), swaps = (arr[3].swap_tasks || []), taxTasks = (arr[4].tax_tasks || []);
         var addrStr = (addr.address != null && addr.address !== '') ? addr.address : (addr.note || '\u2014');
@@ -6826,7 +6781,7 @@
     _agencyDraft: null,
     _agencyDirty: false,
     _getSettingsDraft: function() {
-      if (!this._settingsDraft && _cachedConfig) this._settingsDraft = JSON.parse(JSON.stringify(_cachedConfig));
+      if (!this._settingsDraft && _cachedConfig) this._settingsDraft = deepClone(_cachedConfig);
       return this._settingsDraft || {};
     },
     _buildMutableConfigPatch: function(draft) {
@@ -6849,7 +6804,7 @@
         if (order.indexOf(s) === -1) order.push(s);
       }
       pushUnique(draft.models.primary);
-      var fb = Array.isArray(draft.models.fallbacks) ? draft.models.fallbacks : [];
+      var fb = Array.isArray(draft.models.fallbacks) ? draft.models.fallbacks : (Array.isArray(draft.models.fallback) ? draft.models.fallback : []);
       fb.forEach(pushUnique);
       this._settingsModelOrder = order;
     },
@@ -6859,6 +6814,7 @@
       var order = (this._settingsModelOrder || []).map(function(v) { return String(v || '').trim(); }).filter(Boolean);
       draft.models.primary = order[0] || '';
       draft.models.fallbacks = order.slice(1);
+      draft.models.fallback = order.slice(1);
       this._settingsDirty = JSON.stringify(draft) !== JSON.stringify(_cachedConfig);
       this._settingsRawText = null;
     },
@@ -6904,7 +6860,7 @@
       var cfg = opts.config || _cachedConfig || {};
       if (cfg.models) {
         add(cfg.models.primary); mark(configuredSet, cfg.models.primary);
-        (cfg.models.fallbacks || []).forEach(function(m) { add(m); mark(configuredSet, m); });
+        (Array.isArray(cfg.models.fallbacks) ? cfg.models.fallbacks : (cfg.models.fallback || [])).forEach(function(m) { add(m); mark(configuredSet, m); });
       }
       var roster = opts.roster || [];
       roster.forEach(function(a) {
@@ -6995,8 +6951,12 @@
       if (skipFetch) return Promise.resolve(cached);
 
       if (!self._availableModelsInFlight) {
-        var modelsPath = '/api/models/available?validation_level=' + encodeURIComponent(validationLevel);
-        self._availableModelsInFlight = api(modelsPath)
+        self._wsSubscribe(['models']);
+        self._availableModelsInFlight = Promise.resolve({
+            models: self._cachedModels || [],
+            providers: {},
+            proxy: {}
+          })
           .then(function(payload) {
             var models = (payload && payload.models) || [];
             self._availableModelsCache = Array.isArray(models) ? models : [];
@@ -7203,7 +7163,7 @@
           c += '<div style="display:flex;align-items:center;gap:0.5rem">' + statusBadge + roleBadge + '</div>';
           c += '</div>';
 
-          c += '<div style="display:flex;gap:1rem;margin-top:0.75rem;font-size:0.75rem;color:var(--muted)">';
+          c += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));gap:0.5rem 1rem;margin-top:0.75rem;font-size:0.75rem;color:var(--muted);align-items:start">';
           if (a.model) c += '<div><span style="color:var(--text-dim)">Model:</span> ' + esc(a.model) + '</div>';
           if (a.fallback_models && a.fallback_models.length) c += '<div><span style="color:var(--text-dim)">Fallbacks:</span> ' + esc(a.fallback_models.join(', ')) + '</div>';
           if (a.model_mode && a.model_mode !== 'fixed') c += '<div><span style="color:var(--text-dim)">Mode:</span> ' + esc(a.model_mode) + '</div>';
@@ -7221,7 +7181,7 @@
             + fixedSkillCount
             + '</button></div>';
           if (skills.length > 0) {
-            c += '<div style="display:flex;flex-wrap:wrap;gap:3px;margin-top:4px">';
+            c += '<div style="display:flex;flex-wrap:wrap;gap:3px">';
             skills.forEach(function(s) {
               var name = typeof s === 'string' ? s : (s.name || String(s));
               c += '<span class="badge muted" style="font-size:0.6rem">' + esc(name) + '</span>';
@@ -7231,8 +7191,8 @@
           c += '<div><span style="color:var(--text-dim)">Shared skills:</span> ' + enabledSkillCount + '</div>';
           c += '<div><span style="color:var(--text-dim)">Sessions:</span> ' + (a.session_count != null ? a.session_count : '\u2014') + '</div>';
           c += '<div><span style="color:var(--text-dim)">Last used:</span> ' + esc(lastUsedLabel) + '</div>';
-          if (a.description) c += '<div style="flex:1">' + esc(a.description) + '</div>';
           c += '</div>';
+          if (a.description) c += '<div style="margin-top:0.75rem;font-size:0.78rem;line-height:1.45;color:var(--muted);max-width:72ch;white-space:normal;overflow-wrap:anywhere">' + esc(a.description) + '</div>';
 
           c += '<div style="display:flex;gap:0.5rem;margin-top:0.75rem;border-top:1px solid var(--border);padding-top:0.6rem">';
           c += '<button class="btn secondary sa-toggle" data-name="' + esc(a.name) + '" style="font-size:0.6875rem;padding:0.25rem 0.6rem">' + (a.enabled ? 'Disable' : 'Enable') + '</button>';
@@ -7341,25 +7301,13 @@
             var descVal = (document.getElementById('sa-m-desc') || {}).value || '';
             if (!nameVal && !editingName) { toast('Name is required'); return; }
 
-            if (editingName) {
-              api('/api/subagents/' + encodeURIComponent(editingName), {
-                method: 'PUT', headers: authHeaders({ 'Content-Type': 'application/json', 'Accept': 'application/json' }),
-                body: JSON.stringify({ display_name: displayVal || null, model: modelVal || null, fallback_models: fallbacks, role: roleVal, skills: skills, description: descVal || null })
-              }).then(function() { toast('Agent updated'); closeModal(); self.navigate('agents'); });
-            } else {
-              api('/api/subagents', {
-                method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json', 'Accept': 'application/json' }),
-                body: JSON.stringify({ name: nameVal, display_name: displayVal || null, model: modelVal, fallback_models: fallbacks, role: roleVal, skills: skills, description: descVal || null })
-              }).then(function() { toast('Agent created'); closeModal(); self.navigate('agents'); });
-            }
+            firstPartyControlUnavailable(editingName ? 'Sub-agent update' : 'Sub-agent creation');
           };
 
           document.querySelectorAll('.sa-toggle').forEach(function(btn) {
             btn.onclick = function() {
               var n = this.getAttribute('data-name');
-              api('/api/subagents/' + encodeURIComponent(n) + '/toggle', {
-                method: 'PUT', headers: authHeaders({ 'Accept': 'application/json' })
-              }).then(function() { toast('Agent toggled'); self.navigate('agents'); });
+              firstPartyControlUnavailable('Sub-agent toggle');
             };
           });
 
@@ -7399,9 +7347,7 @@
             btn.onclick = function() {
               var n = this.getAttribute('data-name');
               if (!confirm('Delete sub-agent "' + n + '"? This cannot be undone.')) return;
-              api('/api/subagents/' + encodeURIComponent(n), {
-                method: 'DELETE', headers: authHeaders({ 'Accept': 'application/json' })
-              }).then(function() { toast('Agent deleted'); self.navigate('agents'); });
+              firstPartyControlUnavailable('Sub-agent deletion');
             };
           });
           if (self._pendingSubagentEdit) {
@@ -7421,7 +7367,8 @@
     _liveStreamTurn: null,
     renderContext: function() {
       var self = this;
-      return api('/api/sessions').then(function(data) {
+      if (!self._sessionsSnapshot) self._wsSubscribe(['sessions']);
+      return Promise.resolve(self._sessionsSnapshot || { sessions: [] }).then(function(data) {
         var sessions = data.sessions || [];
         var liveBanner = '';
         if (self._liveStreamTurn && self._liveStreamTurn.turn_id) {
@@ -7441,11 +7388,11 @@
 
         if (self._ctxSession && self._ctxActiveTurn) {
           return Promise.all([
-            api('/api/turns/' + encodeURIComponent(self._ctxActiveTurn.id)).catch(function() { return null; }),
-            api('/api/turns/' + encodeURIComponent(self._ctxActiveTurn.id) + '/context').catch(function() { return null; }),
-            api('/api/turns/' + encodeURIComponent(self._ctxActiveTurn.id) + '/tools').catch(function() { return { tool_calls: [] }; }),
-            api('/api/turns/' + encodeURIComponent(self._ctxActiveTurn.id) + '/tips').catch(function() { return { tips: [] }; }),
-            api('/api/turns/' + encodeURIComponent(self._ctxActiveTurn.id) + '/model-selection').catch(function() { return null; })
+            Promise.resolve(self._ctxActiveTurn),
+            firstPartyReadFallback('Turn context detail', null),
+            firstPartyReadFallback('Turn tool detail', { tool_calls: [] }),
+            firstPartyReadFallback('Turn tips detail', { tips: [] }),
+            firstPartyReadFallback('Turn model-selection detail', null)
           ]).then(function(results) {
             var turn = results[0], ctx = results[1], tools = results[2], tipsData = results[3], modelSel = results[4];
             var detailHtml = '';
@@ -7538,12 +7485,12 @@
         }
 
         if (self._ctxSession) {
-          return Promise.all([
-            api('/api/sessions/' + encodeURIComponent(self._ctxSession.id) + '/turns').catch(function() { return { turns: [] }; }),
-            api('/api/sessions/' + encodeURIComponent(self._ctxSession.id) + '/insights').catch(function() { return { insights: [] }; }),
-            api('/api/sessions/' + encodeURIComponent(self._ctxSession.id) + '/feedback').catch(function() { return { feedback: [] }; })
-          ]).then(function(results) {
-            var r = results[0], insightsData = results[1], fbData = results[2];
+          return self._wsControlRequest('sessions.detail', { session_id: self._ctxSession.id }, 30000).catch(function() {
+            return { turns: [], feedback: [], insights: [] };
+          }).then(function(detail) {
+            var r = { turns: detail.turns || [] };
+            var insightsData = { insights: detail.insights || [] };
+            var fbData = { feedback: detail.feedback || [] };
             self._ctxTurns = r.turns || [];
             var ctxFbMap = {};
             (fbData.feedback || []).forEach(function(fb) { ctxFbMap[fb.turn_id] = fb; });
@@ -7609,18 +7556,16 @@
     renderSettings: function() {
       var self = this;
       var mode = self._settingsMode;
-      return Promise.all([
-        api('/api/config'),
-        api('/api/config/capabilities').catch(function() { return { immutable_sections: ['server', 'a2a', 'wallet'] }; }),
-        mode === 'raw' ? api('/api/config/raw').catch(function() { return ''; }) : Promise.resolve(null),
-        api('/api/keystore/status').catch(function() { return { unlocked: true }; }),
-        api('/api/config/schema').catch(function() { return { fields: [] }; })
-      ]).then(function(arr) {
-        var cfg = arr[0] || {};
-        var caps = arr[1] || {};
-        var rawToml = arr[2];
-        var keystoreStatus = arr[3] || {};
-        var schemaData = arr[4] || {};
+      if (!self._configSnapshot) {
+        self._wsSubscribe(['config']);
+        return Promise.resolve('<div class="card" style="color:var(--muted)">Loading runtime settings from the websocket config seam...</div>');
+      }
+      return Promise.resolve(self._configSnapshot).then(function(snapshot) {
+        var schemaData = snapshot.schema || {};
+        var cfg = normalizeDashboardConfig(snapshot.config || {}, schemaData);
+        var caps = snapshot.capabilities || { immutable_sections: ['server', 'a2a', 'wallet'] };
+        var rawToml = mode === 'raw' ? (snapshot.raw || '') : null;
+        var keystoreStatus = snapshot.keystore || {};
         // Build a lookup index: dotted path -> schema field info.
         var _schemaIndex = {};
         (schemaData.fields || []).forEach(function(f) { _schemaIndex[f.name] = f; });
@@ -7631,7 +7576,7 @@
         var immutableSet = {};
         (caps.immutable_sections || []).forEach(function(s) { immutableSet[s] = true; });
         _cachedConfig = cfg;
-        if (!self._settingsDraft) self._settingsDraft = JSON.parse(JSON.stringify(cfg));
+        if (!self._settingsDraft) self._settingsDraft = deepClone(cfg);
         var draft = self._getSettingsDraft();
         var dirty = self._settingsDirty;
         var dirtyDot = dirty ? '<span class="settings-dirty-dot" title="Unsaved changes"></span>' : '';
@@ -7828,7 +7773,7 @@
           return tabs + self._renderAgencyAuthorityPanel(draft.agency || {});
         }
 
-        // Build CONFIG_SCHEMA from the struct-driven /api/config/schema endpoint.
+        // Build CONFIG_SCHEMA from the struct-driven config snapshot schema.
         // This ensures every field from the Go Config struct appears in the form,
         // even if the live config has no value for it yet.
         var CONFIG_SCHEMA = {};
@@ -8937,7 +8882,7 @@
         return '<div class="settings-section agency-control-panel" data-agency-authority-panel="1">'
           + '<div class="settings-section-title">' + esc(title) + '</div>'
           + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.85rem">' + esc(help) + '</div>'
-          + '<input class="agency-discrete-slider" data-agency-slider="' + esc(field) + '" data-agency-values="' + esc(stops.map(function(stop) { return stop[0]; }).join('|')) + '" type="range" min="0" max="' + (stops.length - 1) + '" step="1" value="' + selected + '" aria-label="' + esc(title) + ' level">'
+          + '<input class="agency-discrete-slider" data-agency-slider="' + esc(field) + '" data-agency-values="' + esc(stops.map(function(stop) { return stop[0]; }).join('|')) + '" type="range" min="0" max="' + (stops.length - 1) + '" step="1" value="' + selected + '" aria-label="' + esc(title) + ' level" style="width:100%;max-width:none">'
           + '<div style="display:flex;gap:0.75rem;align-items:flex-start;justify-content:space-between;margin-top:0.75rem">' + markers + '</div>'
           + '</div>';
       }
@@ -9555,11 +9500,7 @@
       var oldText = enableCacheBtn.textContent;
       enableCacheBtn.disabled = true;
       enableCacheBtn.textContent = 'Applying...';
-      api('/api/config', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cache: { enabled: true } })
-      }).then(function() {
+      App._wsControlRequest('config.patch', { cache: { enabled: true } }, 30000).then(function() {
         if (!_cachedConfig) _cachedConfig = {};
         if (!_cachedConfig.cache) _cachedConfig.cache = {};
         _cachedConfig.cache.enabled = true;
@@ -9615,11 +9556,7 @@
       // Also persist the raw 6-axis profile so reload is lossless.
       configPatch.models.routing.profile = {};
       ROUTING_KEYS.forEach(function(k) { configPatch.models.routing.profile[k] = round2(draft[k] || 0); });
-      api('/api/config', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(configPatch)
-      }).then(function(resp) {
+      App._wsControlRequest('config.patch', configPatch, 30000).then(function(resp) {
         App._routingProfileDefaults = normalizeRoutingProfile(App._routingProfileDraft || App._routingProfileDefaults || { correctness: 0, cost: 0, speed: 0 });
         App._routingProfileDraft = normalizeRoutingProfile(App._routingProfileDefaults);
         App._routingProfilePersistedAt = new Date().toISOString();
@@ -9633,7 +9570,7 @@
       return;
     }
     if (e.target.closest('#btn-reset-all-breakers')) {
-      api('/api/routing/breakers/reset', { method: 'POST' }).then(function(resp) {
+      App._wsControlRequest('routing.breaker.reset', {}, 30000).then(function(resp) {
         toast('All circuit breakers reset (' + (resp.count || 0) + ' providers)');
         App.navigate('efficiency');
       }).catch(function(err) { toast(err.message || 'Failed to reset breakers'); });
@@ -9641,7 +9578,7 @@
     }
     if (e.target.closest('.breaker-reset-btn')) {
       var provider = e.target.closest('.breaker-reset-btn').getAttribute('data-breaker-provider');
-      api('/api/routing/breakers/' + encodeURIComponent(provider) + '/reset', { method: 'POST' }).then(function() {
+      App._wsControlRequest('routing.breaker.reset', { provider: provider }, 30000).then(function() {
         toast('Breaker reset for ' + provider);
         App.navigate('efficiency');
       }).catch(function(err) { toast(err.message || 'Failed to reset breaker'); });
@@ -9657,11 +9594,7 @@
       if (bApplyBtn) { bApplyBtn.disabled = true; bApplyBtn.textContent = 'Applying...'; }
       var budgetDraft = normalizeContextBudget(App._contextBudgetDraft || App._contextBudgetDefaults || {});
       var bPatch = { context_budget: budgetDraft };
-      api('/api/config', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(bPatch)
-      }).then(function(resp) {
+      App._wsControlRequest('config.patch', bPatch, 30000).then(function(resp) {
         App._contextBudgetDefaults = normalizeContextBudget(budgetDraft);
         App._contextBudgetDraft = normalizeContextBudget(budgetDraft);
         App._contextBudgetPersistedAt = new Date().toISOString();
@@ -9679,17 +9612,14 @@
       var channelName = testBtn.getAttribute('data-test-channel');
       if (!channelName) return;
       testBtn.disabled = true; testBtn.textContent = 'Testing...';
-      api('/api/channels/' + encodeURIComponent(channelName) + '/test', { method: 'POST' })
-        .then(function(resp) {
-          var ok = resp && resp.ok;
-          var details = resp && resp.diagnostics && resp.diagnostics.details;
-          toast(ok ? (channelName + ': ' + (details || 'OK')) : (channelName + ': ' + (details || 'Failed')));
-          testBtn.disabled = false; testBtn.textContent = 'Test';
-        })
-        .catch(function(err) {
-          toast(channelName + ' test failed: ' + (err.message || 'unknown error'));
-          testBtn.disabled = false; testBtn.textContent = 'Test';
-        });
+      App._wsControlRequest('channel.test', { platform: channelName }, 30000).then(function(resp) {
+        var label = channelName + ': ' + ((resp && resp.configured) ? 'configured' : 'not configured') + ', ' + ((resp && resp.enabled) ? 'enabled' : 'disabled');
+        toast(label);
+      }).catch(function(err) {
+        toast(err.message || 'Channel test failed');
+      }).finally(function() {
+        testBtn.disabled = false; testBtn.textContent = 'Test';
+      });
       return;
     }
     if (e.target.closest('#dismiss-onboarding')) {
@@ -9869,7 +9799,7 @@
         }
         if (isCmd) {
           pushOrchestratorModel(cfgModels.primary || agent.model);
-          (cfgModels.fallbacks || []).forEach(pushOrchestratorModel);
+          (Array.isArray(cfgModels.fallbacks) ? cfgModels.fallbacks : (cfgModels.fallback || [])).forEach(pushOrchestratorModel);
           if (!orchestratorOrder.length) pushOrchestratorModel(agent.model);
           orchestratorOrderState = orchestratorOrder.slice();
         }
@@ -10257,11 +10187,7 @@
     if (skillEditOpen) {
       var skillEditOpenId = skillEditOpen.getAttribute('data-skill-edit-open') || '';
       if (!skillEditOpenId) { toast('Missing skill id'); return; }
-      api('/api/skills/' + encodeURIComponent(skillEditOpenId)).then(function(skill) {
-        App._openSkillEditorModal(skillEditOpenId, skill.source_content || '');
-      }).catch(function(err) {
-        toast(err.message || 'Failed to load skill');
-      });
+      firstPartyControlUnavailable('Skill source edit');
       return;
     }
     if (e.target.closest('#btn-catalog-refresh')) {
@@ -10325,19 +10251,10 @@
       if (!themeId) { toast('Missing theme ID'); return; }
       themeInstallBtn.disabled = true;
       themeInstallBtn.textContent = 'Installing…';
-      api('/api/themes/catalog/install', { method: 'POST', body: JSON.stringify({ id: themeId }) })
-        .then(function(resp) {
-          toast('Installed theme: ' + (resp.theme && resp.theme.name || themeId), 'success');
-          loadExternalThemes(); // refresh the theme dropdown so newly installed theme appears
-          App.refreshSkills(); // re-render the catalog page
-        })
-        .catch(function(err) {
-          toast(err.message || 'Theme install failed', 'error');
-        })
-        .finally(function() {
-          themeInstallBtn.disabled = false;
-          themeInstallBtn.textContent = 'Install';
-        });
+      firstPartyControlUnavailable('Theme install').finally(function() {
+        themeInstallBtn.disabled = false;
+        themeInstallBtn.textContent = 'Install';
+      });
       return;
     }
     // Theme uninstall button.
@@ -10347,25 +10264,10 @@
       if (!uninstallId) { toast('Missing theme ID'); return; }
       themeUninstallBtn.disabled = true;
       themeUninstallBtn.textContent = 'Removing…';
-      api('/api/themes/catalog/uninstall', { method: 'POST', body: JSON.stringify({ id: uninstallId }) })
-        .then(function() {
-          toast('Uninstalled theme: ' + uninstallId);
-          // If we just uninstalled the active theme, reset to default.
-          var activeTheme = localStorage.getItem('roboticus-theme');
-          if (activeTheme === uninstallId) {
-            applyTheme('ai-purple');
-            localStorage.setItem('roboticus-theme', 'ai-purple');
-          }
-          loadExternalThemes(); // refresh dropdown to remove uninstalled theme
-          App.refreshSkills();
-        })
-        .catch(function(err) {
-          toast(err.message || 'Theme uninstall failed');
-        })
-        .finally(function() {
-          themeUninstallBtn.disabled = false;
-          themeUninstallBtn.textContent = 'Uninstall';
-        });
+      firstPartyControlUnavailable('Theme uninstall').finally(function() {
+        themeUninstallBtn.disabled = false;
+        themeUninstallBtn.textContent = 'Uninstall';
+      });
       return;
     }
     var skillDelete = e.target.closest('[data-skill-delete]');
@@ -10399,20 +10301,11 @@
       if (skillToggle.getAttribute('data-skill-pending') === '1') return;
       skillToggle.setAttribute('data-skill-pending', '1');
       skillToggle.disabled = true;
-      api('/api/skills/' + encodeURIComponent(skillIdToggle) + '/toggle', { method: 'PUT' })
-        .then(function(resp) {
-          skillToggle.checked = !!resp.enabled;
-          toast((resp.enabled ? 'Skill enabled: ' : 'Skill disabled: ') + skillNameToggle);
-          App.navigate('skills');
-        })
-        .catch(function(err) {
-          skillToggle.checked = prevChecked;
-          toast(err.message || 'Failed to toggle skill');
-        })
-        .finally(function() {
-          skillToggle.removeAttribute('data-skill-pending');
-          skillToggle.disabled = false;
-        });
+      firstPartyControlUnavailable('Skill toggle').finally(function() {
+        skillToggle.checked = prevChecked;
+        skillToggle.removeAttribute('data-skill-pending');
+        skillToggle.disabled = false;
+      });
       return;
     }
     if (e.target.closest('#copy-address')) {
@@ -10426,40 +10319,40 @@
       var taskAction = revenueTaskBtn.getAttribute('data-revenue-task-action');
       var opportunityId = revenueTaskBtn.getAttribute('data-opportunity-id');
       if (!taskKind || !taskAction || !opportunityId) { toast('Missing revenue task metadata'); return; }
-      var basePath = taskKind === 'tax' ? '/api/services/tax-payouts/' : '/api/services/swaps/';
-      var request = { method: 'POST' };
       if (taskAction === 'confirm') {
         var txHash = window.prompt('Enter the transaction hash to confirm:', '');
         if (!txHash || !txHash.trim()) return;
-        request.headers = { 'Content-Type': 'application/json' };
-        request.body = JSON.stringify({ tx_hash: txHash.trim() });
       } else if (taskAction === 'fail') {
         var reason = window.prompt('Enter the failure reason:', '');
         if (!reason || !reason.trim()) return;
-        request.headers = { 'Content-Type': 'application/json' };
-        request.body = JSON.stringify({ reason: reason.trim() });
       } else if (taskAction === 'submit') {
         var calldata = window.prompt('Enter calldata (0x...) for submission:', '');
         if (!calldata || !calldata.trim()) return;
         var contractAddress = window.prompt('Optional contract address override (leave blank to use configured task source):', '') || '';
-        request.headers = { 'Content-Type': 'application/json' };
-        request.body = JSON.stringify({
-          calldata: calldata.trim(),
-          contract_address: contractAddress.trim() || null
-        });
       }
-      api(basePath + encodeURIComponent(opportunityId) + '/' + taskAction, request)
-        .then(function(resp) {
-          var msg = taskKind === 'tax' ? 'Tax payout ' : 'Swap ';
-          msg += taskAction + ' completed';
-          if (resp && resp.receipt_status) msg += ' — receipt ' + resp.receipt_status;
-          if (resp && resp.tx_hash) msg += ' — ' + String(resp.tx_hash).slice(0, 18) + '…';
-          toast(msg);
-          App.navigate('wallet');
-        })
-        .catch(function(err) {
-          toast(err.message || ('Revenue task ' + taskAction + ' failed'));
-        });
+      firstPartyControlUnavailable('Revenue service task');
+      return;
+    }
+    var channelInlineBtn = e.target.closest('[data-channel-test-inline]');
+    if (channelInlineBtn) {
+      var inlineChannel = channelInlineBtn.getAttribute('data-channel-test-inline');
+      if (!inlineChannel) return;
+      channelInlineBtn.disabled = true;
+      channelInlineBtn.textContent = 'Testing...';
+      App._wsControlRequest('channel.test', { platform: inlineChannel }, 30000).then(function(resp) {
+        var label = inlineChannel + ': ' + ((resp && resp.configured) ? 'configured' : 'not configured') + ', ' + ((resp && resp.enabled) ? 'enabled' : 'disabled');
+        toast(label);
+      }).catch(function(err) {
+        toast(err.message || 'Channel test failed');
+      }).finally(function() {
+        channelInlineBtn.disabled = false;
+        channelInlineBtn.textContent = 'Test';
+      });
+      return;
+    }
+    var deadLetterReplayBtn = e.target.closest('[data-dead-letter-replay]');
+    if (deadLetterReplayBtn) {
+      firstPartyControlUnavailable('Dead-letter replay');
       return;
     }
     if (e.target.closest('#memory-search-btn')) {
@@ -10518,8 +10411,8 @@
       var wfContent = wfRow.querySelector('.wf-content');
       if (wfContent && wfContent.getAttribute('data-loaded')) return;
       Promise.all([
-        api('/api/observability/traces/' + encodeURIComponent(tId) + '/waterfall').catch(function() { return { stages: [] }; }),
-        hasDiagnostics ? api('/api/traces/' + encodeURIComponent(tId) + '/diagnostics').catch(function() { return null; }) : Promise.resolve(null)
+        firstPartyReadFallback('Trace waterfall detail', { stages: [] }),
+        hasDiagnostics ? firstPartyReadFallback('Trace diagnostics detail', null) : Promise.resolve(null)
       ]).then(function(results) {
         var wd = results[0] || { stages: [] };
         var diag = results[1];
@@ -10602,9 +10495,9 @@
       var flowEl = document.getElementById('flow-' + flowTurn);
       if (flowEl && flowEl.style.display !== 'none') { flowEl.style.display = 'none'; return; }
       Promise.all([
-        api('/api/traces/' + encodeURIComponent(flowTurn) + '/flow'),
+        firstPartyReadFallback('Trace flow detail', { nodes: [], stages: [] }),
         flowHasDiagnostics
-          ? api('/api/traces/' + encodeURIComponent(flowTurn) + '/diagnostics').catch(function() { return null; })
+          ? firstPartyReadFallback('Trace diagnostics detail', null)
           : Promise.resolve(null)
       ]).then(function(results) {
         var fd = results[0];
@@ -10925,19 +10818,6 @@
       App.navigate('settings');
       return;
     }
-    var agencySlider = e.target.closest('[data-agency-slider]');
-    if (agencySlider) {
-      var agencyField = agencySlider.getAttribute('data-agency-slider');
-      var agencyValues = String(agencySlider.getAttribute('data-agency-values') || '').split('|');
-      var agencyIdx = Number(agencySlider.value || 0);
-      if (!App._agencyDraft) App._agencyDraft = JSON.parse(JSON.stringify((_cachedConfig && _cachedConfig.agency) || {}));
-      if (agencyValues[agencyIdx]) {
-        App._agencyDraft[agencyField] = agencyValues[agencyIdx];
-        App._agencyDirty = true;
-        App.navigate('settings');
-      }
-      return;
-    }
     var agencyToggle = e.target.closest('[data-agency-toggle]');
     if (agencyToggle) {
       var agencyToggleField = agencyToggle.getAttribute('data-agency-toggle');
@@ -10981,9 +10861,7 @@
       if (App._settingsMode === 'raw') {
         var rawBody = App._settingsRawText || '';
         var saveRaw = function(confirmUnsafe) {
-          var headers = { 'Content-Type': 'text/plain' };
-          if (confirmUnsafe) headers['X-Roboticus-Confirm-Unsafe'] = 'true';
-          return api('/api/config/raw', { method: 'PUT', headers: headers, body: rawBody });
+          return App._wsControlRequest('config.raw.update', { raw: rawBody }, 30000, { confirm_unsafe: !!confirmUnsafe });
         };
         saveRaw(false).catch(function(err) {
           if (requestUnsafeConfigConfirmation(err)) return saveRaw(true);
@@ -11001,9 +10879,7 @@
       var patch = App._buildMutableConfigPatch(draft);
       var statusEl = document.getElementById('settings-status');
       var savePatch = function(confirmUnsafe) {
-        var headers = { 'Content-Type': 'application/json' };
-        if (confirmUnsafe) headers['X-Roboticus-Confirm-Unsafe'] = 'true';
-        return api('/api/config', { method: 'PUT', headers: headers, body: JSON.stringify(patch) });
+        return App._wsControlRequest('config.patch', patch, 30000, { confirm_unsafe: !!confirmUnsafe });
       };
       savePatch(false).catch(function(err) {
         if (requestUnsafeConfigConfirmation(err)) return savePatch(true);
@@ -11091,7 +10967,7 @@
     }
     if (e.target.id === 'keystore-unlock-btn') {
       e.target.disabled = true; e.target.textContent = 'Unlocking\u2026';
-      api('/api/keystore/unlock', { method: 'POST' }).then(function(res) {
+      App._wsControlRequest('keystore.unlock', {}, 30000).then(function(res) {
         toast(res.action === 'already_unlocked' ? 'Keystore already unlocked' : 'Keystore unlocked');
         App._settingsCache = null; App.navigate('settings');
       }).catch(function(err) {
@@ -11112,9 +10988,7 @@
         var val = inp && inp.value.trim();
         if (!val) { toast('Paste an API key first'); return; }
         keyBtn.disabled = true; keyBtn.textContent = 'Saving\u2026';
-        api('/api/providers/' + encodeURIComponent(provName) + '/key', {
-          method: 'PUT', body: JSON.stringify({ key: val })
-        }).then(function() {
+        App._wsControlRequest('provider.key.set', { provider: provName, key: val }, 30000).then(function() {
           toast('Key saved for ' + provName);
           App._settingsCache = null; App.navigate('settings');
         }).catch(function(err) {
@@ -11126,9 +11000,7 @@
       } else if (action === 'remove-key') {
         if (!confirm('Remove ' + provName + ' API key from keystore?')) return;
         keyBtn.disabled = true; keyBtn.textContent = 'Removing\u2026';
-        api('/api/providers/' + encodeURIComponent(provName) + '/key', {
-          method: 'DELETE'
-        }).then(function() {
+        App._wsControlRequest('provider.key.delete', { provider: provName }, 30000).then(function() {
           toast('Key removed for ' + provName);
           App._settingsCache = null; App.navigate('settings');
         }).catch(function(err) {
@@ -11164,12 +11036,7 @@
       if (App._settingsDraft && App._settingsDraft.providers) {
         delete App._settingsDraft.providers[provName];
         App._settingsDirty = true;
-        // Save the updated config via API.
-        api('/api/config', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(App._settingsDraft)
-        }).then(function() {
+        App._wsControlRequest('config.patch', App._buildMutableConfigPatch(App._settingsDraft), 30000).then(function() {
           toast('Removed provider "' + provName + '"');
           App.navigate('settings');
         }).catch(function(err) {
@@ -11296,17 +11163,7 @@
         var g = parseInt(s.getAttribute('data-grade'));
         if (g <= grade) { s.classList.add('filled'); } else { s.classList.remove('filled'); }
       });
-      api('/api/turns/' + encodeURIComponent(turnId) + '/feedback', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ grade: grade })
-      }).catch(function() {
-        api('/api/turns/' + encodeURIComponent(turnId) + '/feedback', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ grade: grade })
-        }).catch(function() {});
-      });
+      firstPartyControlUnavailable('Turn feedback');
       return;
     }
     // Grade comment toggle
@@ -11342,14 +11199,7 @@
       var gradeRow = commentSave.parentElement.previousElementSibling;
       var filledStars = gradeRow ? gradeRow.querySelectorAll('.star.filled').length : 0;
       var grade = filledStars > 0 ? filledStars : 3;
-      api('/api/turns/' + encodeURIComponent(turnId) + '/feedback', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ grade: grade, comment: comment || null })
-      }).then(function() {
-        commentSave.parentElement.remove();
-        toast('Comment saved');
-      }).catch(function() { toast('Failed to save comment'); });
+      firstPartyControlUnavailable('Turn feedback comment');
       return;
     }
     // Context Explorer: session selection
@@ -11443,7 +11293,7 @@
       var sessionId = ctxBtn.getAttribute('data-session-id');
       setHtml(detailEl, '<span style="color:var(--muted);font-size:0.75rem">Loading context\u2026</span>');
       detailEl.style.display = 'block';
-      api('/api/sessions/' + encodeURIComponent(sessionId) + '/turns').then(function(r) {
+      App._wsControlRequest('sessions.detail', { session_id: sessionId }, 30000).then(function(r) {
         var turns = r.turns || [];
         var asstIdx = 0;
         var allMsgs = App._sessionMessages || [];
@@ -11453,8 +11303,8 @@
         var turn = turns[asstIdx - 1];
         if (!turn) { setHtml(detailEl, '<span style="color:var(--muted);font-size:0.75rem">No turn data found.</span>'); return; }
         return Promise.all([
-          api('/api/turns/' + encodeURIComponent(turn.id) + '/context').catch(function() { return null; }),
-          api('/api/turns/' + encodeURIComponent(turn.id) + '/tips').catch(function() { return { tips: [] }; })
+          firstPartyReadFallback('Turn context detail', null),
+          firstPartyReadFallback('Turn tips detail', { tips: [] })
         ]).then(function(results) {
           var ctx = results[0], tipsData = results[1];
           var html = '';
@@ -11485,30 +11335,7 @@
     if (analyzeBtn) {
       var turnId = analyzeBtn.getAttribute('data-analyze-turn');
       analyzeBtn.disabled = true; analyzeBtn.textContent = 'Analyzing\u2026';
-      api('/api/turns/' + encodeURIComponent(turnId) + '/analyze', { method: 'POST' }).then(function(r) {
-        analyzeBtn.textContent = 'Analyze with AI'; analyzeBtn.disabled = false;
-        var parent = analyzeBtn.parentElement;
-        var existing = parent.querySelector('.ctx-analyze-result');
-        if (existing) existing.remove();
-        var div = document.createElement('div');
-        div.className = 'ctx-analyze-result';
-        div.style.cssText = 'margin-top:0.375rem;padding:0.5rem;background:rgba(0,0,0,0.15);border-radius:3px;font-size:0.6875rem;border:1px solid var(--border)';
-        var inner = '<div style="color:var(--muted);margin-bottom:0.25rem">Turn analysis</div>';
-        var analysisText = r.analysis || r.summary || '';
-        inner += '<div style="margin-bottom:0.35rem;color:var(--text);white-space:pre-wrap">' + esc(analysisText || 'No analysis returned.') + '</div>';
-        var tips = r.heuristic_tips || r.tips || [];
-        if (tips.length > 0) {
-          inner += '<ul style="margin:0;padding-left:1rem">';
-          tips.forEach(function(t) {
-            inner += '<li style="margin:0.18rem 0"><strong>' + esc(t.rule_name || 'tip') + ':</strong> ' + esc(t.suggestion || t.message || '') + '</li>';
-          });
-          inner += '</ul>';
-        } else {
-          inner += '<div style="color:var(--muted)">No separate heuristic tips.</div>';
-        }
-        setHtml(div, inner);
-        parent.insertBefore(div, analyzeBtn.nextSibling);
-      }).catch(function(err) {
+      firstPartyControlUnavailable('Turn analysis').catch(function(err) {
         analyzeBtn.textContent = 'Analyze with AI'; analyzeBtn.disabled = false;
         toast(err.message || 'Analysis failed');
       });
@@ -11571,6 +11398,19 @@
     App._contextBudgetDraft = normalizeContextBudget(draft);
     var valEl = document.getElementById('budget-' + bKey + '-val');
     if (valEl) valEl.textContent = App._contextBudgetDraft[bKey];
+  });
+  if (content) content.addEventListener('input', function(e) {
+    var agencySlider = e.target.closest('[data-agency-slider]');
+    if (!agencySlider) return;
+    var agencyField = agencySlider.getAttribute('data-agency-slider');
+    var agencyValues = String(agencySlider.getAttribute('data-agency-values') || '').split('|');
+    var agencyIdx = Number(agencySlider.value || 0);
+    if (!App._agencyDraft) App._agencyDraft = deepClone((_cachedConfig && _cachedConfig.agency) || {});
+    if (agencyValues[agencyIdx]) {
+      App._agencyDraft[agencyField] = agencyValues[agencyIdx];
+      App._agencyDirty = true;
+      App.navigate('settings');
+    }
   });
   if (content) content.addEventListener('input', function(e) {
     if (!e.target || e.target.id !== 'catalog-filter-input') return;
@@ -12652,7 +12492,7 @@
   App._wsUnsubscribe = function(topics) {
     App._wsSend({ type: 'unsubscribe', topics: topics });
   };
-  App._wsControlRequest = function(command, patch, timeoutMs) {
+  App._wsControlRequest = function(command, patch, timeoutMs, controlOptions) {
     var requestId = 'dash-' + Date.now() + '-' + (++App._wsRequestSeq);
     var payload = patch || {};
     payload.request_id = requestId;
@@ -12662,7 +12502,11 @@
         reject(new Error('WebSocket control request timed out'));
       }, timeoutMs || 30000);
       App._wsPendingRequests[requestId] = { resolve: resolve, reject: reject, timer: timer };
-      var sent = App._wsSend({ type: 'control', data: { command: command, patch: payload } });
+      var controlData = { command: command, patch: payload };
+      if (controlOptions) {
+        Object.keys(controlOptions).forEach(function(k) { controlData[k] = controlOptions[k]; });
+      }
+      var sent = App._wsSend({ type: 'control', data: controlData });
       if (!sent) {
         clearTimeout(timer);
         delete App._wsPendingRequests[requestId];
@@ -12679,6 +12523,25 @@
     if (topics.length > 0) {
       App._wsSubscribe(topics);
     }
+  };
+  App._wsTopicsForPage = function(page) {
+    var topicMap = {
+      overview: ['stats', 'sessions', 'wallet', 'channels', 'breakers'],
+      sessions: ['sessions', 'traces'],
+      context: ['sessions', 'traces'],
+      memory: ['memory'],
+      skills: ['skills', 'plugins'],
+      agents: ['roster', 'subagents', 'workspace'],
+      scheduler: ['cron'],
+      integrations: ['channels'],
+      metrics: ['stats', 'sessions', 'traces', 'routing', 'breakers'],
+      efficiency: ['stats', 'routing', 'recommendations', 'models', 'config'],
+      recommendations: ['recommendations'],
+      wallet: ['wallet', 'services', 'stats'],
+      settings: ['config'],
+      workspace: ['workspace']
+    };
+    return topicMap[page] || [];
   };
 
   // Topic snapshot handlers — apply pushed data to the dashboard.
@@ -12697,6 +12560,20 @@
     },
     'models.snapshot': function(data) {
       if (data && data.models) App._cachedModels = data.models;
+    },
+    'config.snapshot': function(data) {
+      App._configSnapshot = data || { config: {}, capabilities: {}, schema: { fields: [] }, keystore: {} };
+      var normalized = normalizeDashboardConfig(App._configSnapshot.config || {}, App._configSnapshot.schema || {});
+      App._configSnapshot.config = normalized;
+      _cachedConfig = normalized;
+      if (!App._settingsDirty) {
+        App._settingsDraft = null;
+        App._settingsModelOrder = null;
+      }
+      if (!App._agencyDirty) {
+        App._agencyDraft = null;
+      }
+      if (App.page === 'settings') App.navigate('settings');
     },
     'themes.snapshot': function(data) {
       applyThemeCatalog(data || {});
@@ -12741,6 +12618,25 @@
     'stats.snapshot': function(data) {
       App._applyStatsSnapshot(data);
     },
+    'traces.snapshot': function(data) {
+      App._tracesSnapshot = data || { traces: [] };
+      if (App.page === 'metrics' && (App._metricsTab === 'traces' || App._metricsTab === 'flight')) App.navigate('metrics');
+    },
+    'routing.snapshot': function(data) {
+      App._routingSnapshot = data || { breakers: {}, diagnostics: {} };
+      if (App.page === 'efficiency') App.navigate('efficiency');
+    },
+    'recommendations.snapshot': function(data) {
+      App._recommendationsSnapshot = data || { recommendations: [] };
+      if (App.page === 'efficiency' && App._effTab === 'recommendations') App.navigate('efficiency');
+    },
+    'mcp.snapshot': function(data) {
+      App._mcpSnapshot = data || { servers: [] };
+    },
+    'services.snapshot': function(data) {
+      App._servicesSnapshot = data || { swaps: { swap_tasks: [] }, tax_payouts: { tax_tasks: [] } };
+      if (App.page === 'wallet') App.navigate('wallet');
+    },
     'breakers.snapshot': function(data) {
       App._breakersSnapshot = data || { note: 'closed', breakers: [] };
     },
@@ -12753,6 +12649,10 @@
     },
     'models.changed': function() {
       App._wsSubscribe(['models']);
+    },
+    'config.changed': function() {
+      App._configSnapshot = null;
+      if (App.page === 'settings' || App.page === 'efficiency') App._wsSubscribe(['config']);
     },
     'sessions.changed': function() {
       App._sessionsSnapshot = null;
@@ -12853,6 +12753,7 @@
       var l = document.getElementById('ws-label'); if (l) l.textContent = 'Connected';
       // Subscribe to always-on topics via WebSocket (replaces HTTP polling).
       App._wsSubscribe(['agent.status', 'workspace', 'models', 'themes']);
+      if (App._wsTopicsForPage) App._wsSetPageTopics(App._wsTopicsForPage(App.page || pageFromHash()));
     };
     ws.onclose = function() {
       var d = document.getElementById('ws-dot'); if (d) d.classList.add('off');
@@ -12872,8 +12773,10 @@
           var pending = App._wsPendingRequests[rid];
           clearTimeout(pending.timer);
           delete App._wsPendingRequests[rid];
-          if (event.type && event.type.indexOf('.error') !== -1) {
-            pending.reject(new Error((event.data && event.data.detail) || 'WebSocket control request failed'));
+          if (event.type && (event.type.indexOf('.error') !== -1 || event.type.indexOf('.confirmation_required') !== -1)) {
+            var controlErr = new Error((event.data && event.data.detail) || 'WebSocket control request failed');
+            controlErr.data = event.data || {};
+            pending.reject(controlErr);
           } else {
             pending.resolve(event.data || {});
           }

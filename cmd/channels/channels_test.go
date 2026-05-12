@@ -56,7 +56,7 @@ func TestChannelsReadCmds_LocalState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read local channels: %v", err)
 	}
-	if !hasChannelStatus(channels, "telegram", "configured_enabled_live_unknown") {
+	if !hasChannelStatus(channels, "telegram", "missing_secret") {
 		t.Fatalf("unexpected local channels: %#v", channels)
 	}
 	deadLetters, err := readLocalDeadLetters(t.Context(), 50)

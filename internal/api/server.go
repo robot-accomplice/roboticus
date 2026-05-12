@@ -466,6 +466,8 @@ func NewServer(ctx context.Context, cfg ServerConfig, state *AppState) *http.Ser
 			Tickets:      wsTickets,
 			Store:        state.Store,
 			Config:       state.Config,
+			Keystore:     state.Keystore,
+			LLM:          state.LLM,
 			Pipeline:     state.Pipeline,
 			AgentName:    state.Config.Agent.Name,
 			Plugins:      state.Plugins,

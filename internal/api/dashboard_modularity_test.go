@@ -141,8 +141,11 @@ func TestDashboard_FailOpenSecurityUsesCanonicalFilesystemPath(t *testing.T) {
 	if strings.Contains(content, `data-settings-path="security.deny_on_empty_allowlist"`) {
 		t.Fatal("dashboard still renders removed top-level security.deny_on_empty_allowlist path")
 	}
-	if !strings.Contains(content, "X-Roboticus-Confirm-Unsafe") {
-		t.Fatal("dashboard save path does not retry unsafe saves with explicit confirmation header")
+	if !strings.Contains(content, "config.raw.update") ||
+		!strings.Contains(content, "config.patch") ||
+		!strings.Contains(content, "confirm_unsafe") ||
+		!strings.Contains(content, "requestUnsafeConfigConfirmation") {
+		t.Fatal("dashboard save path does not retry unsafe saves through confirmed websocket config controls")
 	}
 }
 
@@ -187,6 +190,31 @@ func TestDashboard_AgencyAuthorityPanelContract(t *testing.T) {
 	}
 	if strings.Contains(content, `api('/api/agency`) || strings.Contains(content, `api("/api/agency`) {
 		t.Fatal("dashboard must not use agency-specific REST endpoints for authority-bearing controls")
+	}
+}
+
+func TestDashboard_PageNavigationSubscribesToTopicSnapshots(t *testing.T) {
+	data, err := os.ReadFile("dashboard_spa.html")
+	if err != nil {
+		t.Skipf("dashboard_spa.html not found: %v", err)
+	}
+	content := string(data)
+
+	required := []string{
+		"_wsTopicsForPage",
+		"this._wsSetPageTopics(this._wsTopicsForPage(page))",
+		"App._wsSetPageTopics(App._wsTopicsForPage(App.page || pageFromHash()))",
+		"if (!App._settingsDirty) {\n        App._settingsDraft = null",
+		"if (!App._agencyDirty) {\n        App._agencyDraft = null",
+		"settings: ['config']",
+		"skills: ['skills', 'plugins']",
+		"agents: ['roster', 'subagents', 'workspace']",
+		"metrics: ['stats', 'sessions', 'traces', 'routing', 'breakers']",
+	}
+	for _, needle := range required {
+		if !strings.Contains(content, needle) {
+			t.Fatalf("dashboard missing page topic subscription contract %q", needle)
+		}
 	}
 }
 
@@ -308,7 +336,7 @@ func TestDashboard_RemainingInternalAPICallsAreExplicitlyValidated(t *testing.T)
 	doc := string(validationDoc)
 	for _, required := range []string{
 		"Validated Migrated Surfaces",
-		"Remaining Dashboard REST Debt",
+		"Line-By-Line Review Protocol",
 		"Event-driven updates are preferred wherever possible",
 		"TestDashboard_RemainingInternalAPICallsAreExplicitlyValidated",
 	} {
@@ -317,95 +345,52 @@ func TestDashboard_RemainingInternalAPICallsAreExplicitlyValidated(t *testing.T)
 		}
 	}
 
-	allowed := []string{
+	allowedInternalGuards := []string{
 		"u.pathname.indexOf('/api/') === 0",
 		"raw.indexOf('/api/') === 0 || raw.indexOf(BASE + '/api/') === 0",
-		"String(path || '').indexOf('/api/') === 0",
-		"fetchWithFallback('/api/skills/catalog'",
-		"api('/api/skills/' + encodeURIComponent(skillId))",
-		"api('/api/skills/' + encodeURIComponent(skillEditId)",
-		"mode === 'create' ? '/api/skills' : '/api/skills/' + encodeURIComponent(editId)",
-		"api('/api/skills/' + encodeURIComponent(skillId), { method: 'DELETE' })",
-		"api(\\'/api/channels/' + esc(ch.name) + '/test\\'",
-		"api(\\'/api/channels/dead-letter/' + esc(dl.id) + '/replay\\'",
-		"api('/api/stats/costs')",
-		"api('/api/stats/transactions?hours=24')",
-		"api('/api/stats/capacity'",
-		"api('/api/models/selections?limit=50'",
-		"api('/api/sessions?limit=50'",
-		"api('/api/sessions?limit=50&has_flight_records=true'",
-		"api('/api/observability/traces?session_id='",
-		"api('/api/traces/' + encodeURIComponent(turnId) + '/react'",
-		"api('/api/observability/delegation/outcomes?limit=20'",
-		"api('/api/observability/delegation/stats?hours=24'",
-		"api('/api/stats/efficiency?period='",
-		"api('/api/models/selections?limit=80'",
-		"api('/api/models/routing-diagnostics'",
-		"api('/api/config'",
-		"api('/api/models/exercise/scorecard'",
-		"api('/api/models/exercise/runs?limit=8'",
-		"api('/api/routing/breakers'",
-		"api('/api/recommendations?period='",
-		"api('/api/recommendations/generate?period='",
-		"api('/api/mcp/servers'",
-		"api('/api/mcp/servers/' + encodeURIComponent(name) + '/test'",
-		"api('/api/runtime/mcp/clients/' + encodeURIComponent(name) + '/discover'",
-		"api('/api/stats/transactions?hours=168'",
-		"api('/api/services/swaps?limit=10'",
-		"api('/api/services/tax-payouts?limit=10'",
-		"var modelsPath = '/api/models/available?validation_level=' + encodeURIComponent(validationLevel)",
-		"api('/api/subagents/' + encodeURIComponent(editingName)",
-		"api('/api/subagents',",
-		"api('/api/subagents/' + encodeURIComponent(n) + '/toggle'",
-		"api('/api/subagents/' + encodeURIComponent(n),",
-		"api('/api/sessions')",
-		"api('/api/turns/' + encodeURIComponent(self._ctxActiveTurn.id))",
-		"api('/api/turns/' + encodeURIComponent(self._ctxActiveTurn.id) + '/context'",
-		"api('/api/turns/' + encodeURIComponent(self._ctxActiveTurn.id) + '/tools'",
-		"api('/api/turns/' + encodeURIComponent(self._ctxActiveTurn.id) + '/tips'",
-		"api('/api/turns/' + encodeURIComponent(self._ctxActiveTurn.id) + '/model-selection'",
-		"api('/api/sessions/' + encodeURIComponent(self._ctxSession.id) + '/turns'",
-		"api('/api/sessions/' + encodeURIComponent(self._ctxSession.id) + '/insights'",
-		"api('/api/sessions/' + encodeURIComponent(self._ctxSession.id) + '/feedback'",
-		"api('/api/config/capabilities'",
-		"api('/api/config/raw'",
-		"api('/api/keystore/status'",
-		"api('/api/config/schema'",
-		"api('/api/routing/breakers/reset'",
-		"api('/api/routing/breakers/' + encodeURIComponent(provider) + '/reset'",
-		"api('/api/channels/' + encodeURIComponent(channelName) + '/test'",
-		"api('/api/skills/' + encodeURIComponent(skillEditOpenId)",
-		"api('/api/themes/catalog/install'",
-		"api('/api/themes/catalog/uninstall'",
-		"api('/api/skills/' + encodeURIComponent(skillIdToggle) + '/toggle'",
-		"var basePath = taskKind === 'tax' ? '/api/services/tax-payouts/' : '/api/services/swaps/'",
-		"api('/api/observability/traces/' + encodeURIComponent(tId) + '/waterfall'",
-		"api('/api/traces/' + encodeURIComponent(tId) + '/diagnostics'",
-		"api('/api/traces/' + encodeURIComponent(flowTurn) + '/flow'",
-		"api('/api/traces/' + encodeURIComponent(flowTurn) + '/diagnostics'",
-		"api('/api/keystore/unlock'",
-		"api('/api/providers/' + encodeURIComponent(provName) + '/key'",
-		"api('/api/turns/' + encodeURIComponent(turnId) + '/feedback'",
-		"api('/api/sessions/' + encodeURIComponent(sessionId) + '/turns'",
-		"api('/api/turns/' + encodeURIComponent(turn.id) + '/context'",
-		"api('/api/turns/' + encodeURIComponent(turn.id) + '/tips'",
-		"api('/api/turns/' + encodeURIComponent(turnId) + '/analyze'",
 	}
+	allowedNetworkLines := []string{
+		"var nativeFetch = window.fetch ? window.fetch.bind(window) : null;",
+		"if (nativeFetch) {",
+		"return nativeFetch(input, init);",
+		"return fetch(regUrl + '/mcp-servers.json')",
+		"App.ws = new WebSocket(wsUrl);",
+	}
+	forbidden := []string{"api(", "XMLHttpRequest", "EventSource", "sendBeacon"}
 
 	for lineNo, line := range strings.Split(content, "\n") {
 		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "//") || !strings.Contains(line, "/api/") {
+		if strings.HasPrefix(trimmed, "//") {
 			continue
 		}
-		matched := false
-		for _, needle := range allowed {
-			if strings.Contains(line, needle) {
-				matched = true
-				break
+		if strings.Contains(line, "/api/") {
+			matched := false
+			for _, needle := range allowedInternalGuards {
+				if strings.Contains(line, needle) {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				t.Fatalf("dashboard has first-party internal API dependency at line %d: %s", lineNo+1, trimmed)
 			}
 		}
-		if !matched {
-			t.Fatalf("unclassified dashboard internal API call at line %d: %s", lineNo+1, trimmed)
+		for _, needle := range forbidden {
+			if strings.Contains(line, needle) {
+				t.Fatalf("dashboard has forbidden transport/helper %q at line %d: %s", needle, lineNo+1, trimmed)
+			}
+		}
+		if strings.Contains(line, "fetch(") || strings.Contains(line, "nativeFetch") || strings.Contains(line, "WebSocket(") {
+			matched := false
+			for _, needle := range allowedNetworkLines {
+				if strings.Contains(line, needle) {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				t.Fatalf("dashboard has unclassified network/websocket line at line %d: %s", lineNo+1, trimmed)
+			}
 		}
 	}
 }
@@ -442,13 +427,11 @@ func TestDashboard_InternalAPIBlockerHasNoBypassTransport(t *testing.T) {
 	}
 	content := string(data)
 
-	blockerIdx := strings.Index(content, "window.fetch = function(input, init)")
-	apiHelperIdx := strings.Index(content, "function api(path, opts)")
-	if blockerIdx < 0 || apiHelperIdx < 0 {
-		t.Fatal("dashboard must install the internal API fetch blocker before defining API helpers")
+	if !strings.Contains(content, "window.fetch = function(input, init)") {
+		t.Fatal("dashboard must install the internal API fetch blocker")
 	}
-	if blockerIdx > apiHelperIdx {
-		t.Fatal("dashboard internal API fetch blocker must be installed before API helpers can be used")
+	if strings.Contains(content, "function api(path, opts)") || strings.Contains(content, "fetchWithFallback(") {
+		t.Fatal("dashboard must not define internal API helper functions")
 	}
 
 	if count := strings.Count(content, "nativeFetch("); count != 1 {
@@ -565,7 +548,8 @@ func TestDashboard_PromptPerformanceResourceEvidenceContract(t *testing.T) {
 	content := string(data)
 
 	required := []string{
-		`/api/models/exercise/runs?limit=8`,
+		`App._wsStatsCache && App._wsStatsCache.exercise_runs`,
+		`App._wsStatsCache && App._wsStatsCache.exercise_scorecard`,
 		`Baseline Resource Evidence`,
 		`renderBaselineResourceEvidence`,
 		`Start host resources`,
@@ -723,8 +707,8 @@ func TestDashboard_TurnAnalyzeUsesContextTurnIDContract(t *testing.T) {
 
 	required := []string{
 		`data-analyze-turn="' + esc(self._ctxActiveTurn.id) + '"`,
-		`api('/api/turns/' + encodeURIComponent(turnId) + '/analyze', { method: 'POST' })`,
-		`var found = App._ctxTurns.find(function(t) { return t.id === turnId; });`,
+		`firstPartyControlUnavailable('Turn analysis')`,
+		`toast(err.message || 'Analysis failed')`,
 	}
 	for _, needle := range required {
 		if !strings.Contains(content, needle) {
@@ -733,7 +717,7 @@ func TestDashboard_TurnAnalyzeUsesContextTurnIDContract(t *testing.T) {
 	}
 }
 
-func TestDashboard_TurnAnalyzeRendersCanonicalAnalysisPayload(t *testing.T) {
+func TestDashboard_TurnAnalyzeDoesNotUseRESTUntilWebSocketControlExists(t *testing.T) {
 	data, err := os.ReadFile("dashboard_spa.html")
 	if err != nil {
 		t.Skipf("dashboard_spa.html not found: %v", err)
@@ -741,21 +725,18 @@ func TestDashboard_TurnAnalyzeRendersCanonicalAnalysisPayload(t *testing.T) {
 	content := string(data)
 
 	required := []string{
-		`var analysisText = r.analysis || r.summary || '';`,
-		`esc(analysisText || 'No analysis returned.')`,
-		`var tips = r.heuristic_tips || r.tips || [];`,
-		`No separate heuristic tips.`,
+		`var analyzeBtn = e.target.closest('[data-analyze-turn]');`,
+		`analyzeBtn.disabled = true; analyzeBtn.textContent = 'Analyzing\u2026';`,
+		`firstPartyControlUnavailable('Turn analysis')`,
+		`analyzeBtn.textContent = 'Analyze with AI'; analyzeBtn.disabled = false;`,
 	}
 	for _, needle := range required {
 		if !strings.Contains(content, needle) {
-			t.Errorf("dashboard_spa.html missing canonical turn analysis renderer string %q", needle)
+			t.Errorf("dashboard_spa.html missing turn analysis disabled-control contract string %q", needle)
 		}
 	}
-	if strings.Contains(content, `r.summary || 'No summary'`) {
-		t.Fatal("turn analysis renderer must not prefer obsolete summary field")
-	}
-	if strings.Contains(content, `var tips = r.tips || []`) {
-		t.Fatal("turn analysis renderer must prefer heuristic_tips from the canonical route contract")
+	if strings.Contains(content, `/api/turns/`) || strings.Contains(content, `'/analyze'`) {
+		t.Fatal("dashboard turn analysis must not call first-party REST")
 	}
 }
 

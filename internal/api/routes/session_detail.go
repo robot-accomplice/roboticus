@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -182,11 +183,13 @@ func GetSkillsCatalog(store *db.Store, reg *plugin.Registry, cfg *core.Config) h
 			defer func() { _ = rows.Close() }()
 			for rows.Next() {
 				var id, name, kind, description, version, riskLevel, createdAt string
+				var lastUsed sql.NullString
+				var usageCount int64
 				var enabled bool
-				if err := rows.Scan(&id, &name, &kind, &description, &version, &riskLevel, &enabled, &createdAt); err != nil {
+				if err := rows.Scan(&id, &name, &kind, &description, &version, &riskLevel, &enabled, &createdAt, &usageCount, &lastUsed); err != nil {
 					continue
 				}
-				skills = append(skills, map[string]any{
+				row := map[string]any{
 					"id":          id,
 					"name":        name,
 					"kind":        kind,
@@ -197,7 +200,12 @@ func GetSkillsCatalog(store *db.Store, reg *plugin.Registry, cfg *core.Config) h
 					"installed":   true,
 					"source":      "registry",
 					"created_at":  createdAt,
-				})
+					"usage_count": usageCount,
+				}
+				if lastUsed.Valid {
+					row["last_used_at"] = lastUsed.String
+				}
+				skills = append(skills, row)
 			}
 		}
 
@@ -332,18 +340,23 @@ func GetSkill(store *db.Store) http.HandlerFunc {
 		row := db.NewRouteQueries(store).GetSkillByID(r.Context(), skillID)
 
 		var id, name, kind, riskLevel, createdAt, version string
-		var description *string
+		var description, lastUsed sql.NullString
+		var usageCount int64
 		var enabled bool
-		if err := row.Scan(&id, &name, &kind, &description, &enabled, &version, &riskLevel, &createdAt); err != nil {
+		if err := row.Scan(&id, &name, &kind, &description, &enabled, &version, &riskLevel, &createdAt, &usageCount, &lastUsed); err != nil {
 			writeError(w, http.StatusNotFound, "skill not found")
 			return
 		}
 		s := map[string]any{
 			"id": id, "name": name, "kind": kind, "enabled": enabled,
 			"version": version, "risk_level": riskLevel, "created_at": createdAt,
+			"usage_count": usageCount,
 		}
-		if description != nil {
-			s["description"] = *description
+		if description.Valid {
+			s["description"] = description.String
+		}
+		if lastUsed.Valid {
+			s["last_used_at"] = lastUsed.String
 		}
 		writeJSON(w, http.StatusOK, s)
 	}
@@ -503,8 +516,8 @@ type catalogPlugin struct {
 }
 
 var fallbackPluginCatalog = []catalogPlugin{
-	{Name: "codex-cli", Version: "1.0.0", Description: "Claude Code / Codex CLI integration for autonomous coding tasks", Author: "Robot Accomplice AG", Tier: "official", Permissions: []string{"exec", "filesystem", "network"}, RiskLevel: "caution", SourceURL: "https://github.com/robot-accomplice/roboticus-plugins/archive/refs/heads/main.zip", SourceSubdir: "roboticus-plugins-main/plugins/codex-cli"},
-	{Name: "web-research", Version: "1.0.0", Description: "Structured web search and page content extraction for research tasks", Author: "Robot Accomplice AG", Tier: "official", Permissions: []string{"network"}, RiskLevel: "safe", SourceURL: "https://github.com/robot-accomplice/roboticus-plugins/archive/refs/heads/main.zip", SourceSubdir: "roboticus-plugins-main/plugins/web-research"},
+	{Name: "codex-cli", Version: "1.0.0", Description: "Claude Code / Codex CLI integration for autonomous coding tasks", Author: "Robot Accomplice AG", Tier: "official", Permissions: []string{"exec", "filesystem", "network"}, RiskLevel: "caution"},
+	{Name: "web-research", Version: "1.0.0", Description: "Structured web search and page content extraction for research tasks", Author: "Robot Accomplice AG", Tier: "official", Permissions: []string{"network"}, RiskLevel: "safe"},
 }
 
 type catalogApp struct {

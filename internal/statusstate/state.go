@@ -2,6 +2,7 @@ package statusstate
 
 import (
 	"context"
+	"database/sql"
 	"strings"
 
 	"roboticus/internal/core"
@@ -149,8 +150,10 @@ func skillCounts(ctx context.Context, rq *db.RouteQueries) (enabled int, total i
 	for rows.Next() {
 		var id, name, kind, riskLevel, createdAt, version string
 		var description *string
+		var usageCount int64
+		var lastUsed sql.NullString
 		var isEnabled bool
-		if err := rows.Scan(&id, &name, &kind, &description, &isEnabled, &version, &riskLevel, &createdAt); err != nil {
+		if err := rows.Scan(&id, &name, &kind, &description, &isEnabled, &version, &riskLevel, &createdAt, &usageCount, &lastUsed); err != nil {
 			return 0, 0, err
 		}
 		total++
