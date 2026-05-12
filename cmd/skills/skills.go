@@ -109,7 +109,12 @@ var skillsCatalogActivateCmd = &cobra.Command{
 	Short: "Activate installed catalog skills",
 	Args:  cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return cmdutil.NonRESTControlUnavailable("skills catalog activate")
+		data, err := activateLocalCatalogSkills(commandContext(cmd), args)
+		if err != nil {
+			return err
+		}
+		cmdutil.PrintJSON(data)
+		return nil
 	},
 }
 
@@ -344,6 +349,33 @@ func readLocalSkill(ctx context.Context, idOrName string) (skillstate.Skill, boo
 	}
 	defer closeStore()
 	return skillstate.Get(ctx, store, idOrName)
+}
+
+func activateLocalCatalogSkills(ctx context.Context, names []string) (map[string]any, error) {
+	store, closeStore, err := openSkillsStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	if store == nil {
+		return nil, fmt.Errorf("skills database is not configured")
+	}
+	repo := db.NewSkillsRepository(store)
+	activated := make([]string, 0, len(names))
+	for _, name := range names {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		if err := repo.SetEnabled(ctx, name, true); err != nil {
+			return nil, fmt.Errorf("activate skill %q: %w", name, err)
+		}
+		activated = append(activated, name)
+	}
+	return map[string]any{
+		"source":    "local_skill_registry",
+		"activated": activated,
+	}, nil
 }
 
 func openSkillsStore() (*db.Store, func(), error) {

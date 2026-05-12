@@ -37,6 +37,9 @@ func TestSkillsReadCmds_DoNotUseSkillsAPILoopback(t *testing.T) {
 		{name: "show", run: func() error { return skillsShowCmd.RunE(skillsShowCmd, []string{"skill-1"}) }},
 		{name: "catalog", run: func() error { return skillsCatalogCmd.RunE(skillsCatalogCmd, nil) }},
 		{name: "catalog-list", run: func() error { return skillsCatalogListCmd.RunE(skillsCatalogListCmd, nil) }},
+		{name: "catalog-activate", run: func() error {
+			return skillsCatalogActivateCmd.RunE(skillsCatalogActivateCmd, []string{"disabled-skill"})
+		}},
 		{name: "export", run: func() error { return skillsExportCmd.RunE(skillsExportCmd, []string{"skill-1"}) }},
 	}
 	for _, tt := range readCmds {
@@ -96,6 +99,24 @@ func TestSkillsExportCmd_LocalStore(t *testing.T) {
 	}
 	if exported["name"] != "audit-service" {
 		t.Fatalf("exported skill name = %v, want audit-service", exported["name"])
+	}
+}
+
+func TestSkillsCatalogActivateCmd_LocalStore(t *testing.T) {
+	configureSkillsTestDB(t, seedSkillsRows)
+	data, err := activateLocalCatalogSkills(t.Context(), []string{"disabled-skill"})
+	if err != nil {
+		t.Fatalf("activate local catalog skill: %v", err)
+	}
+	if data["source"] != "local_skill_registry" {
+		t.Fatalf("unexpected source: %#v", data)
+	}
+	skill, found, err := readLocalSkill(t.Context(), "disabled-skill")
+	if err != nil {
+		t.Fatalf("read activated skill: %v", err)
+	}
+	if !found || !skill.Enabled {
+		t.Fatalf("skill not activated: found=%v %#v", found, skill)
 	}
 }
 
