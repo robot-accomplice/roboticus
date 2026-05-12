@@ -227,6 +227,39 @@ func QueueJobNow(ctx context.Context, store *db.Store, idOrName string) (map[str
 	}, nil
 }
 
+func RecoverJobs(ctx context.Context, store *db.Store) (map[string]any, error) {
+	if store == nil {
+		return nil, errors.New("cron database unavailable")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	res, err := store.ExecContext(ctx,
+		`UPDATE cron_jobs
+		    SET enabled = 1,
+		        consecutive_errors = 0,
+		        last_error = NULL,
+		        lease_holder = NULL,
+		        lease_expires_at = NULL,
+		        next_run_at = ?
+		  WHERE enabled = 0
+		     OR consecutive_errors > 0
+		     OR last_status = 'error'
+		     OR last_error IS NOT NULL
+		     OR lease_holder IS NOT NULL`,
+		now)
+	if err != nil {
+		return nil, err
+	}
+	affected, _ := res.RowsAffected()
+	return map[string]any{
+		"recovered":   affected,
+		"next_run_at": now,
+		"note":        "matching paused or failed jobs were reset for scheduler pickup; verify completion with cron history",
+	}, nil
+}
+
 func CreateJob(ctx context.Context, store *db.Store, name, expr string) (map[string]any, error) {
 	if store == nil {
 		return nil, errors.New("cron database unavailable")

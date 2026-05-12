@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"roboticus/cmd/internal/testhelp"
 	"roboticus/internal/db"
-	"strings"
 	"testing"
 
 	"github.com/spf13/viper"
@@ -31,18 +30,17 @@ func TestCronCRUDCmds_DoNotUseCronAPILoopback(t *testing.T) {
 	if err := cronCreateCmd.RunE(cronCreateCmd, []string{"weekly-review", "0 9 * * 1"}); err != nil {
 		t.Fatalf("cron create: %v", err)
 	}
+	if err := cronRunCmd.RunE(cronRunCmd, []string{"daily-backup"}); err != nil {
+		t.Fatalf("cron run: %v", err)
+	}
+	if err := cronRecoverCmd.RunE(cronRecoverCmd, nil); err != nil {
+		t.Fatalf("cron recover: %v", err)
+	}
 	if err := cronDeleteCmd.RunE(cronDeleteCmd, []string{"cron-42"}); err != nil {
 		t.Fatalf("cron delete: %v", err)
 	}
 	if apiCalls != 0 {
 		t.Fatalf("cron CRUD commands made %d API call(s), want 0", apiCalls)
-	}
-}
-
-func TestCronRunCmd_NonRESTControlUnavailable(t *testing.T) {
-	err := cronRunCmd.RunE(cronRunCmd, []string{"cron-42"})
-	if err == nil || !strings.Contains(err.Error(), "non-REST") {
-		t.Fatalf("cron run error = %v, want non-REST unavailable", err)
 	}
 }
 
@@ -113,6 +111,47 @@ func TestCronHistoryCmd_LocalStore(t *testing.T) {
 	err := cronHistoryCmd.RunE(cronHistoryCmd, nil)
 	if err != nil {
 		t.Fatalf("cron history local store: %v", err)
+	}
+}
+
+func TestCronRunAndRecoverCmds_LocalStore(t *testing.T) {
+	configureCronTestDB(t, func(store *db.Store) {
+		_, err := store.ExecContext(t.Context(),
+			`INSERT INTO cron_jobs (id, name, enabled, schedule_kind, schedule_expr, agent_id, payload_json, last_status, consecutive_errors, last_error, lease_holder)
+			 VALUES
+			 ('job-run', 'run-job', 1, 'cron', '*/5 * * * *', 'default', '{}', NULL, 0, NULL, NULL),
+			 ('job-failed', 'failed-job', 0, 'cron', '0 * * * *', 'default', '{}', 'error', 3, 'boom', 'stale-worker')`)
+		if err != nil {
+			t.Fatalf("insert cron jobs: %v", err)
+		}
+	})
+
+	queued, err := queueLocalCronJobNow(t.Context(), "run-job")
+	if err != nil {
+		t.Fatalf("queue cron job: %v", err)
+	}
+	if queued["queued"] != true || queued["name"] != "run-job" {
+		t.Fatalf("unexpected queued result: %#v", queued)
+	}
+
+	recovered, err := recoverLocalCronJobs(t.Context())
+	if err != nil {
+		t.Fatalf("recover cron jobs: %v", err)
+	}
+	if recovered["recovered"] != int64(1) {
+		t.Fatalf("recovered = %#v, want 1", recovered)
+	}
+
+	jobs, err := readLocalCronJobs(t.Context())
+	if err != nil {
+		t.Fatalf("read cron jobs: %v", err)
+	}
+	rows, _ := jobs["jobs"].([]any)
+	for _, row := range rows {
+		job, _ := row.(map[string]any)
+		if job["id"] == "job-failed" && job["enabled"] != true {
+			t.Fatalf("failed job not re-enabled: %#v", job)
+		}
 	}
 }
 

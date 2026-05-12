@@ -131,7 +131,12 @@ var cronRunCmd = &cobra.Command{
 	Short: "Trigger a cron job immediately (accepts UUID or job name)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return cmdutil.NonRESTControlUnavailable("cron run")
+		data, err := queueLocalCronJobNow(commandContext(cmd), args[0])
+		if err != nil {
+			return err
+		}
+		cmdutil.PrintJSON(data)
+		return nil
 	},
 }
 
@@ -152,7 +157,12 @@ var cronRecoverCmd = &cobra.Command{
 	Use:   "recover",
 	Short: "Recover paused or failed cron jobs",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return cmdutil.NonRESTControlUnavailable("cron recover")
+		data, err := recoverLocalCronJobs(commandContext(cmd))
+		if err != nil {
+			return err
+		}
+		cmdutil.PrintJSON(data)
+		return nil
 	},
 }
 
@@ -303,6 +313,24 @@ func deleteLocalCronJob(ctx context.Context, id string) error {
 	}
 	defer closeStore()
 	return cronstate.DeleteJob(ctx, store, id)
+}
+
+func queueLocalCronJobNow(ctx context.Context, idOrName string) (map[string]any, error) {
+	store, closeStore, err := openCronStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	return cronstate.QueueJobNow(ctx, store, idOrName)
+}
+
+func recoverLocalCronJobs(ctx context.Context) (map[string]any, error) {
+	store, closeStore, err := openCronStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	return cronstate.RecoverJobs(ctx, store)
 }
 
 func auditLocalCronDelivery(ctx context.Context) (map[string]any, error) {

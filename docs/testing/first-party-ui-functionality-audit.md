@@ -126,6 +126,10 @@ Static evidence:
 - `roboticus agents start/stop` map to sub-agent enable/disable through the
   shared agent repository, matching the existing central semantics rather than
   inventing process lifecycle behavior.
+- `roboticus cron run` queues an enabled job through
+  `cronstate.QueueJobNow` for scheduler pickup; `roboticus cron recover`
+  clears paused, failed, or stale leased scheduler state through
+  `cronstate.RecoverJobs`.
 - Several CLI tests still use mock HTTP API servers as old scaffolding, but
   static executable-path tests prevent first-party CLI/TUI production code from
   retaining Roboticus `/api/**` loopback markers.
@@ -153,8 +157,8 @@ Static evidence:
 | Web UI | Context/turn tools/tips | Session detail uses websocket control; context/tips/model-selection detail fallbacks are explicit. | partially_covered | Session/turn/context snapshots and controls | Add topic/detail producers for per-turn context and tool evidence. |
 | Web UI | Workspace | Overview workspace/status surfaces render without REST fallback. | covered | Workspace snapshots/events | Add seeded-state visual drill for canvas-specific behavior if claimed. |
 | CLI | Config/auth/keystore | Mostly local direct file/keystore operations with authority confirmation tests. | covered | Direct local services | Keep tests proving no config/provider-key API loopback. |
-| CLI | Sessions/memory/metrics/admin inventory/logs/skills/agents | Mostly local direct readers; logs tail configured local log files directly, capacity reports configured limits without live-health overclaim, memory consolidate/reindex use central memory services, catalog skill activation uses the shared skills repository, and agent start/stop uses shared sub-agent enablement semantics. | partially_covered | Direct state producers/services | Retain local reader tests; remove stale mock-API framing that implies API loopback is acceptable. |
-| CLI | Cron run/recover, channel test/replay | Intentionally disabled with `NonRESTControlUnavailable`. | release_gate | Direct local application service or explicit daemon-control seam | Implement local/control seams or keep commands visibly unavailable and document as release-blocking if exposed. |
+| CLI | Sessions/memory/metrics/admin inventory/logs/skills/agents/cron | Mostly local direct readers; logs tail configured local log files directly, capacity reports configured limits without live-health overclaim, memory consolidate/reindex use central memory services, catalog skill activation uses the shared skills repository, agent start/stop uses shared sub-agent enablement semantics, and cron run/recover mutate central scheduler state for pickup. | partially_covered | Direct state producers/services | Retain local reader/service tests; remove stale mock-API framing that implies API loopback is acceptable. |
+| CLI | Channel test/replay | Intentionally disabled with `NonRESTControlUnavailable`. | release_gate | Direct local application service or explicit daemon-control seam | Implement local/control seams or keep commands visibly unavailable and document as release-blocking if exposed. |
 | CLI | Models benchmark/exercise | Direct provider/model path, not Roboticus API loopback. | covered | Direct services/providers | Continue benchmark formatting/telemetry work separately; no internal REST issue found. |
 | CLI | Wallet | Tests guard against wallet API loopback; verify production commands use direct wallet services. | partially_covered | Direct wallet service | Complete source audit and add no-loopback test if missing. |
 | CLI | Legacy mock API tests | Some tests still create mock HTTP servers for commands that should no longer use API loopback. | attribution_only | Test fixtures must reflect direct local seams | Rewrite or reclassify these tests so they do not provide false confidence. |
