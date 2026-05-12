@@ -9,6 +9,7 @@ import (
 	"roboticus/internal/api/routes"
 	"roboticus/internal/breakerstate"
 	"roboticus/internal/channelstate"
+	"roboticus/internal/configstate"
 	"roboticus/internal/core"
 	"roboticus/internal/cronstate"
 	"roboticus/internal/memorystate"
@@ -135,9 +136,9 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 	snapshots[TopicConfig] = func() any {
 		payload := map[string]any{
 			"config":       state.Config,
-			"capabilities": invokeHandler(routes.GetCapabilities()),
+			"capabilities": configstate.ReadCapabilities(),
 			"schema":       invokeHandler(routes.GetConfigSchema(state.Config)),
-			"keystore":     invokeHandler(routes.KeystoreStatus(state.Keystore)),
+			"keystore":     configstate.ReadKeystoreStatus(state.Keystore),
 		}
 		raw, err := core.ReadConfigRaw()
 		if err != nil {

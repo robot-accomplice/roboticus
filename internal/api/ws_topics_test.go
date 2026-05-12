@@ -98,7 +98,8 @@ func TestBuildTopicSnapshots_WalletUsesSharedProducer(t *testing.T) {
 }
 
 func TestBuildTopicSnapshots_BreakersUsesSharedProducer(t *testing.T) {
-	snapshots := BuildTopicSnapshots(&AppState{})
+	cfg := core.DefaultConfig()
+	snapshots := BuildTopicSnapshots(&AppState{Config: &cfg})
 	snapshot, ok := snapshots[TopicBreakers]
 	if !ok {
 		t.Fatal("breakers topic snapshot missing")
@@ -421,6 +422,36 @@ func TestBuildTopicSnapshots_ServicesDoesNotReplayWalletHandlers(t *testing.T) {
 		if strings.Contains(source, forbidden) {
 			t.Fatalf("services topic retained handler replay %q", forbidden)
 		}
+	}
+}
+
+func TestBuildTopicSnapshots_ConfigUsesSharedProducersWhereAvailable(t *testing.T) {
+	raw, err := os.ReadFile("ws_topics.go")
+	if err != nil {
+		t.Fatalf("read ws_topics.go: %v", err)
+	}
+	source := string(raw)
+	for _, forbidden := range []string{
+		"invokeHandler(routes.GetCapabilities",
+		"invokeHandler(routes.KeystoreStatus",
+	} {
+		if strings.Contains(source, forbidden) {
+			t.Fatalf("config topic retained handler replay %q", forbidden)
+		}
+	}
+
+	cfg := core.DefaultConfig()
+	snapshots := BuildTopicSnapshots(&AppState{Config: &cfg})
+	snapshot, ok := snapshots[TopicConfig]
+	if !ok {
+		t.Fatal("config topic snapshot missing")
+	}
+	payload, ok := snapshot().(map[string]any)
+	if !ok {
+		t.Fatalf("config snapshot type = %T", snapshot())
+	}
+	if payload["capabilities"] == nil || payload["keystore"] == nil {
+		t.Fatalf("config snapshot missing capabilities/keystore: %#v", payload)
 	}
 }
 

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -14,6 +13,7 @@ import (
 	"roboticus/internal/agentstate"
 	"roboticus/internal/breakerstate"
 	"roboticus/internal/channelstate"
+	"roboticus/internal/configstate"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
@@ -119,16 +119,7 @@ func GetConfigStatus() http.HandlerFunc {
 // KeystoreStatus returns whether any provider keys are stored in the encrypted keystore.
 func KeystoreStatus(ks *core.Keystore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		unlocked := ks != nil && ks.IsUnlocked()
-		resp := map[string]any{
-			"unlocked": unlocked,
-			"path":     filepath.Join(core.ConfigDir(), "keystore.enc"),
-		}
-		if unlocked {
-			resp["stored_keys"] = ks.Count()
-			resp["keys"] = ks.List()
-		}
-		writeJSON(w, http.StatusOK, resp)
+		writeJSON(w, http.StatusOK, configstate.ReadKeystoreStatus(ks))
 	}
 }
 
@@ -249,13 +240,7 @@ func resolveKeyStatus(providerName string, isLocal bool, apiKeyEnv string, ks *c
 // GetCapabilities returns agent capabilities.
 func GetCapabilities() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"capabilities": []string{
-				"chat", "tool-use", "multi-model", "memory",
-				"multi-channel", "scheduling", "multi-agent",
-			},
-			"immutable_sections": []string{"server", "a2a", "wallet"},
-		})
+		writeJSON(w, http.StatusOK, configstate.ReadCapabilities())
 	}
 }
 
