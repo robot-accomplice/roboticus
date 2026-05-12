@@ -117,8 +117,40 @@ func TestBuildTopicSnapshots_RoutingBreakersDoesNotReplayHandler(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read ws_topics.go: %v", err)
 	}
-	if strings.Contains(string(raw), "invokeHandler(routes.GetBreakers") {
-		t.Fatal("routing breakers topic retained handler replay")
+	source := string(raw)
+	for _, forbidden := range []string{
+		"invokeHandler(routes.GetBreakers",
+		"invokeHandler(routes.GetRoutingDiagnostics",
+	} {
+		if strings.Contains(source, forbidden) {
+			t.Fatalf("routing topic retained handler replay %q", forbidden)
+		}
+	}
+}
+
+func TestBuildTopicSnapshots_RoutingDiagnosticsUsesSharedProducer(t *testing.T) {
+	cfg := core.DefaultConfig()
+	cfg.Models.Primary = "deepseek/deepseek-v4-flash"
+
+	snapshots := BuildTopicSnapshots(&AppState{Config: &cfg})
+	snapshot, ok := snapshots[TopicRouting]
+	if !ok {
+		t.Fatal("routing topic snapshot missing")
+	}
+	payload, ok := snapshot().(map[string]any)
+	if !ok {
+		t.Fatalf("routing snapshot type = %T", snapshot())
+	}
+	diagnostics, ok := payload["diagnostics"].(map[string]any)
+	if !ok {
+		t.Fatalf("diagnostics type = %T", payload["diagnostics"])
+	}
+	config, ok := diagnostics["config"].(map[string]any)
+	if !ok {
+		t.Fatalf("routing diagnostics config type = %T", diagnostics["config"])
+	}
+	if config["primary"] != "deepseek/deepseek-v4-flash" {
+		t.Fatalf("routing diagnostics primary = %v", config["primary"])
 	}
 }
 

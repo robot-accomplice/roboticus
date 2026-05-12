@@ -13,6 +13,7 @@ import (
 	"roboticus/internal/cronstate"
 	"roboticus/internal/memorystate"
 	"roboticus/internal/pluginstate"
+	"roboticus/internal/routingstate"
 	"roboticus/internal/skillstate"
 	"roboticus/internal/statsstate"
 	"roboticus/internal/themestate"
@@ -289,7 +290,7 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 	snapshots[TopicRouting] = func() any {
 		return map[string]any{
 			"breakers":    breakerstate.ReadRoutingBreakers(state.LLM),
-			"diagnostics": invokeHandler(routes.GetRoutingDiagnostics(state.Store, state.Config, state.LLM)),
+			"diagnostics": routingstate.ReadDiagnostics(context.Background(), state.Store, state.Config, state.LLM),
 		}
 	}
 
