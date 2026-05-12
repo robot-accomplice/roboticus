@@ -466,6 +466,7 @@ func TestBuildTopicSnapshots_ConfigUsesSharedProducersWhereAvailable(t *testing.
 	source := string(raw)
 	for _, forbidden := range []string{
 		"invokeHandler(routes.GetCapabilities",
+		"invokeHandler(routes.GetConfigSchema",
 		"invokeHandler(routes.KeystoreStatus",
 	} {
 		if strings.Contains(source, forbidden) {
@@ -483,8 +484,8 @@ func TestBuildTopicSnapshots_ConfigUsesSharedProducersWhereAvailable(t *testing.
 	if !ok {
 		t.Fatalf("config snapshot type = %T", snapshot())
 	}
-	if payload["capabilities"] == nil || payload["keystore"] == nil {
-		t.Fatalf("config snapshot missing capabilities/keystore: %#v", payload)
+	if payload["capabilities"] == nil || payload["schema"] == nil || payload["keystore"] == nil {
+		t.Fatalf("config snapshot missing capabilities/schema/keystore: %#v", payload)
 	}
 }
 

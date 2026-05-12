@@ -138,7 +138,7 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 		payload := map[string]any{
 			"config":       state.Config,
 			"capabilities": configstate.ReadCapabilities(),
-			"schema":       invokeHandler(routes.GetConfigSchema(state.Config)),
+			"schema":       configstate.BuildSchema(state.Config),
 			"keystore":     configstate.ReadKeystoreStatus(state.Keystore),
 		}
 		raw, err := core.ReadConfigRaw()
