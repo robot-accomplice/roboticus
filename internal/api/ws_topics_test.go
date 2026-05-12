@@ -224,6 +224,42 @@ func TestBuildTopicSnapshots_StatsDoesNotReplayDBBackedStatsHandlers(t *testing.
 	}
 }
 
+func TestBuildTopicSnapshots_RecommendationsUsesSharedProducer(t *testing.T) {
+	store := testutil.TempStore(t)
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO inference_costs (id, model, provider, tokens_in, tokens_out, cost, cached, latency_ms)
+		 VALUES ('c1', 'deepseek-v4', 'deepseek', 3000, 2500, 0.10, 0, 2000)`); err != nil {
+		t.Fatalf("seed cost: %v", err)
+	}
+
+	snapshots := BuildTopicSnapshots(&AppState{Store: store})
+	snapshot, ok := snapshots[TopicRecommendations]
+	if !ok {
+		t.Fatal("recommendations topic snapshot missing")
+	}
+	payload, ok := snapshot().(map[string]any)
+	if !ok {
+		t.Fatalf("recommendations snapshot type = %T", snapshot())
+	}
+	recommendations, ok := payload["recommendations"].([]map[string]any)
+	if !ok {
+		t.Fatalf("recommendations type = %T", payload["recommendations"])
+	}
+	if len(recommendations) == 0 {
+		t.Fatalf("recommendations = %#v, want at least one recommendation", recommendations)
+	}
+}
+
+func TestBuildTopicSnapshots_RecommendationsDoesNotReplayHandler(t *testing.T) {
+	raw, err := os.ReadFile("ws_topics.go")
+	if err != nil {
+		t.Fatalf("read ws_topics.go: %v", err)
+	}
+	if strings.Contains(string(raw), "invokeHandler(routes.GetRecommendations") {
+		t.Fatal("recommendations topic retained handler replay")
+	}
+}
+
 func TestBuildTopicSnapshots_WorkspaceUsesSharedRosterProducer(t *testing.T) {
 	store := testutil.TempStore(t)
 	if _, err := store.ExecContext(context.Background(),

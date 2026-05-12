@@ -279,7 +279,11 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 	}
 
 	snapshots[TopicRecommendations] = func() any {
-		return invokeHandler(routes.GetRecommendations(state.Store))
+		payload, err := statsstate.ReadRecommendations(context.Background(), state.Store, "")
+		if err != nil {
+			return map[string]any{"error": err.Error(), "recommendations": []any{}, "count": 0}
+		}
+		return payload
 	}
 
 	return snapshots

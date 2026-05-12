@@ -2,7 +2,6 @@ package routes
 
 import (
 	"net/http"
-	"strconv"
 	"strings"
 
 	"roboticus/internal/core"
@@ -120,99 +119,12 @@ func GetRoutingDiagnostics(store *db.Store, cfg *core.Config, llmSvc *llm.Servic
 // GetRecommendations returns optimization recommendations.
 func GetRecommendations(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		hours := parsePeriodHours(r.URL.Query().Get("period"), 24)
-		ctx := r.Context()
-
-		requests, cachedCount, totalTokens, totalCost, avgLatency, err := db.NewRouteQueries(store).RecommendationMetrics(ctx, strconv.Itoa(-hours))
+		payload, err := statsstate.ReadRecommendations(r.Context(), store, r.URL.Query().Get("period"))
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to analyze recommendations")
 			return
 		}
-
-		recommendations := make([]map[string]any, 0)
-		cacheRate := 0.0
-		if requests > 0 {
-			cacheRate = float64(cachedCount) / float64(requests) * 100.0
-		}
-		if requests == 0 {
-			recommendations = append(recommendations, map[string]any{
-				"type":     "observability",
-				"priority": "low",
-				"message":  "No inference traffic recorded in the selected period; gather more traffic before tuning routing or cache settings.",
-				"action":   "Run representative inference traffic or a targeted model exercise before changing tuning controls.",
-			})
-		} else {
-			if cacheRate < 20 {
-				recommendations = append(recommendations, map[string]any{
-					"type":     "cache",
-					"priority": "medium",
-					"message":  "Cache hit rate is low; review prompt normalization and cache TTLs to improve reuse.",
-					"action":   "Enable semantic caching only if responses are safe to reuse, then re-check cache hit rate after new traffic.",
-					"value":    cacheRate,
-				})
-			}
-			if avgLatency > 1500 {
-				recommendations = append(recommendations, map[string]any{
-					"type":     "latency",
-					"priority": "high",
-					"message":  "Average latency is elevated; investigate provider health, fallback churn, and routing thresholds.",
-					"action":   "Inspect provider health and routing diagnostics before lowering model quality or tightening timeouts.",
-					"value":    avgLatency,
-				})
-			}
-			if requests > 0 && totalCost/float64(requests) > 0.02 {
-				recommendations = append(recommendations, map[string]any{
-					"type":     "cost",
-					"priority": "medium",
-					"message":  "Average cost per request is high; audit routed model choices and fallback usage.",
-					"action":   "Compare recent routed models against task complexity and move cheap models earlier only where quality remains acceptable.",
-					"value":    totalCost / float64(requests),
-				})
-			}
-			if requests > 0 && float64(totalTokens)/float64(requests) > 4000 {
-				recommendations = append(recommendations, map[string]any{
-					"type":     "context",
-					"priority": "medium",
-					"message":  "Average token volume is high; trim context windows or increase pruning for long-running sessions.",
-					"action":   "Review context-budget settings and memory retrieval volume for high-token turns before reducing model capability.",
-					"value":    float64(totalTokens) / float64(requests),
-				})
-			}
-		}
-
-		// Transform recommendations to match JS expected shape.
-		transformed := make([]map[string]any, 0, len(recommendations))
-		for _, rec := range recommendations {
-			priority := rec["priority"].(string)
-			// Capitalize priority: "high" -> "High", "medium" -> "Medium", "low" -> "Low"
-			if len(priority) > 0 {
-				priority = strings.ToUpper(priority[:1]) + priority[1:]
-			}
-			title := rec["message"].(string)
-			t := map[string]any{
-				"title":            title,
-				"category":         rec["type"],
-				"priority":         priority,
-				"explanation":      title,
-				"action":           rec["action"],
-				"estimated_impact": map[string]any{},
-			}
-			if v, ok := rec["value"]; ok {
-				t["value"] = v
-			}
-			transformed = append(transformed, t)
-		}
-
-		writeJSON(w, http.StatusOK, map[string]any{
-			"recommendations": transformed,
-			"count":           len(transformed),
-			"period":          r.URL.Query().Get("period"),
-			"profile": map[string]any{
-				"total_turns":    requests,
-				"total_cost":     totalCost,
-				"cache_hit_rate": cacheRate,
-			},
-		})
+		writeJSON(w, http.StatusOK, payload)
 	}
 }
 
