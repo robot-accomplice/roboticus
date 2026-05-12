@@ -896,6 +896,27 @@ func TestDashboard_DeepRecommendationsUsesWebSocketControl(t *testing.T) {
 	}
 }
 
+func TestDashboard_RevenueServiceTasksUseWebSocketControl(t *testing.T) {
+	data, err := os.ReadFile("dashboard_spa.html")
+	if err != nil {
+		t.Skipf("dashboard_spa.html not found: %v", err)
+	}
+	content := string(data)
+
+	if strings.Contains(content, `firstPartyControlUnavailable('Revenue service task')`) {
+		t.Fatal("dashboard retained blocked revenue service task placeholder")
+	}
+	for _, needle := range []string{
+		`data-service-request-id`,
+		`App._wsControlRequest('service_task.transition'`,
+		`statusByAction`,
+	} {
+		if !strings.Contains(content, needle) {
+			t.Fatalf("dashboard missing revenue service task websocket contract %q", needle)
+		}
+	}
+}
+
 func TestDashboard_ModelSelectionForensicsSkipsBlankCandidateRows(t *testing.T) {
 	data, err := os.ReadFile("dashboard_spa.html")
 	if err != nil {

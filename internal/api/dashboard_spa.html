@@ -6363,13 +6363,14 @@
                 : '<span style="color:var(--muted)">\u2014</span>';
               var updated = row.updated_at ? String(row.updated_at).replace('T', ' ').slice(0, 19) : '\u2014';
               var actions = [];
+              var taskID = row.id || row.opportunity_id || '';
               if (row.status === 'pending') {
-                actions.push('<button class="btn secondary" style="font-size:0.625rem;padding:0.18rem 0.45rem" data-revenue-task-kind="swap" data-revenue-task-action="start" data-opportunity-id="' + esc(row.opportunity_id || '') + '">Start</button>');
-                actions.push('<button class="btn secondary" style="font-size:0.625rem;padding:0.18rem 0.45rem" data-revenue-task-kind="swap" data-revenue-task-action="submit" data-opportunity-id="' + esc(row.opportunity_id || '') + '">Submit</button>');
+                actions.push('<button class="btn secondary" style="font-size:0.625rem;padding:0.18rem 0.45rem" data-revenue-task-kind="swap" data-revenue-task-action="start" data-service-request-id="' + esc(taskID) + '">Start</button>');
+                actions.push('<button class="btn secondary" style="font-size:0.625rem;padding:0.18rem 0.45rem" data-revenue-task-kind="swap" data-revenue-task-action="submit" data-service-request-id="' + esc(taskID) + '">Submit</button>');
               } else if (row.status === 'in_progress') {
-                actions.push('<button class="btn secondary" style="font-size:0.625rem;padding:0.18rem 0.45rem" data-revenue-task-kind="swap" data-revenue-task-action="reconcile" data-opportunity-id="' + esc(row.opportunity_id || '') + '">Reconcile</button>');
-                actions.push('<button class="btn secondary" style="font-size:0.625rem;padding:0.18rem 0.45rem" data-revenue-task-kind="swap" data-revenue-task-action="confirm" data-opportunity-id="' + esc(row.opportunity_id || '') + '">Confirm</button>');
-                actions.push('<button class="btn secondary" style="font-size:0.625rem;padding:0.18rem 0.45rem" data-revenue-task-kind="swap" data-revenue-task-action="fail" data-opportunity-id="' + esc(row.opportunity_id || '') + '">Fail</button>');
+                actions.push('<button class="btn secondary" style="font-size:0.625rem;padding:0.18rem 0.45rem" data-revenue-task-kind="swap" data-revenue-task-action="reconcile" data-service-request-id="' + esc(taskID) + '">Reconcile</button>');
+                actions.push('<button class="btn secondary" style="font-size:0.625rem;padding:0.18rem 0.45rem" data-revenue-task-kind="swap" data-revenue-task-action="confirm" data-service-request-id="' + esc(taskID) + '">Confirm</button>');
+                actions.push('<button class="btn secondary" style="font-size:0.625rem;padding:0.18rem 0.45rem" data-revenue-task-kind="swap" data-revenue-task-action="fail" data-service-request-id="' + esc(taskID) + '">Fail</button>');
               }
               return '<tr>'
                 + '<td><div style="font-weight:600">' + esc(row.opportunity_id || row.id || 'unknown') + '</div><div style="font-size:0.625rem;color:var(--muted)">' + esc(row.title || '') + '</div></td>'
@@ -6396,13 +6397,14 @@
                 : '<span style="color:var(--muted)">—</span>';
               var updated = row.updated_at ? String(row.updated_at).replace('T', ' ').slice(0, 19) : '—';
               var actions = [];
+              var taskID = row.id || row.opportunity_id || '';
               if (row.status === 'pending') {
-                actions.push('<button class="btn secondary" style="font-size:0.625rem;padding:0.18rem 0.45rem" data-revenue-task-kind="tax" data-revenue-task-action="start" data-opportunity-id="' + esc(row.opportunity_id || '') + '">Start</button>');
-                actions.push('<button class="btn secondary" style="font-size:0.625rem;padding:0.18rem 0.45rem" data-revenue-task-kind="tax" data-revenue-task-action="submit" data-opportunity-id="' + esc(row.opportunity_id || '') + '">Submit</button>');
+                actions.push('<button class="btn secondary" style="font-size:0.625rem;padding:0.18rem 0.45rem" data-revenue-task-kind="tax" data-revenue-task-action="start" data-service-request-id="' + esc(taskID) + '">Start</button>');
+                actions.push('<button class="btn secondary" style="font-size:0.625rem;padding:0.18rem 0.45rem" data-revenue-task-kind="tax" data-revenue-task-action="submit" data-service-request-id="' + esc(taskID) + '">Submit</button>');
               } else if (row.status === 'in_progress') {
-                actions.push('<button class="btn secondary" style="font-size:0.625rem;padding:0.18rem 0.45rem" data-revenue-task-kind="tax" data-revenue-task-action="reconcile" data-opportunity-id="' + esc(row.opportunity_id || '') + '">Reconcile</button>');
-                actions.push('<button class="btn secondary" style="font-size:0.625rem;padding:0.18rem 0.45rem" data-revenue-task-kind="tax" data-revenue-task-action="confirm" data-opportunity-id="' + esc(row.opportunity_id || '') + '">Confirm</button>');
-                actions.push('<button class="btn secondary" style="font-size:0.625rem;padding:0.18rem 0.45rem" data-revenue-task-kind="tax" data-revenue-task-action="fail" data-opportunity-id="' + esc(row.opportunity_id || '') + '">Fail</button>');
+                actions.push('<button class="btn secondary" style="font-size:0.625rem;padding:0.18rem 0.45rem" data-revenue-task-kind="tax" data-revenue-task-action="reconcile" data-service-request-id="' + esc(taskID) + '">Reconcile</button>');
+                actions.push('<button class="btn secondary" style="font-size:0.625rem;padding:0.18rem 0.45rem" data-revenue-task-kind="tax" data-revenue-task-action="confirm" data-service-request-id="' + esc(taskID) + '">Confirm</button>');
+                actions.push('<button class="btn secondary" style="font-size:0.625rem;padding:0.18rem 0.45rem" data-revenue-task-kind="tax" data-revenue-task-action="fail" data-service-request-id="' + esc(taskID) + '">Fail</button>');
               }
               return '<tr>'
                 + '<td><div style="font-weight:600">' + esc(row.opportunity_id || row.id || 'unknown') + '</div><div style="font-size:0.625rem;color:var(--muted)">' + esc(row.title || '') + '</div></td>'
@@ -10497,12 +10499,21 @@
       if (pre && pre.textContent) navigator.clipboard.writeText(pre.textContent).then(function() { toast('Address copied'); });
       return;
     }
-    var revenueTaskBtn = e.target.closest('[data-revenue-task-action][data-opportunity-id][data-revenue-task-kind]');
+    var revenueTaskBtn = e.target.closest('[data-revenue-task-action][data-service-request-id][data-revenue-task-kind]');
     if (revenueTaskBtn) {
       var taskKind = revenueTaskBtn.getAttribute('data-revenue-task-kind');
       var taskAction = revenueTaskBtn.getAttribute('data-revenue-task-action');
-      var opportunityId = revenueTaskBtn.getAttribute('data-opportunity-id');
-      if (!taskKind || !taskAction || !opportunityId) { toast('Missing revenue task metadata'); return; }
+      var requestId = revenueTaskBtn.getAttribute('data-service-request-id');
+      if (!taskKind || !taskAction || !requestId) { toast('Missing revenue task metadata'); return; }
+      var statusByAction = {
+        start: 'in_progress',
+        submit: 'submitted',
+        reconcile: 'in_progress',
+        confirm: 'payment_verified',
+        fail: 'failed'
+      };
+      var nextStatus = statusByAction[taskAction];
+      if (!nextStatus) { toast('Unknown revenue task action'); return; }
       if (taskAction === 'confirm') {
         var txHash = window.prompt('Enter the transaction hash to confirm:', '');
         if (!txHash || !txHash.trim()) return;
@@ -10514,7 +10525,20 @@
         if (!calldata || !calldata.trim()) return;
         var contractAddress = window.prompt('Optional contract address override (leave blank to use configured task source):', '') || '';
       }
-      firstPartyControlUnavailable('Revenue service task');
+      revenueTaskBtn.disabled = true;
+      App._wsControlRequest('service_task.transition', {
+        id: requestId,
+        kind: taskKind,
+        action: taskAction,
+        status: nextStatus
+      }, 30000).then(function() {
+        toast('Revenue task updated');
+        App._wsSubscribe(['services']);
+      }).catch(function(err) {
+        toast((err && err.message) || 'Revenue task update failed');
+      }).finally(function() {
+        revenueTaskBtn.disabled = false;
+      });
       return;
     }
     var channelInlineBtn = e.target.closest('[data-channel-test-inline]');

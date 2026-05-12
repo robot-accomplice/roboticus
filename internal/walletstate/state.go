@@ -3,6 +3,8 @@ package walletstate
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"fmt"
 	"strings"
 
 	"roboticus/internal/db"
@@ -129,6 +131,27 @@ func ReadTaxPayouts(ctx context.Context, store *db.Store) (map[string]any, error
 		return nil, err
 	}
 	return map[string]any{"tax_tasks": tasks}, nil
+}
+
+func TransitionServiceTask(ctx context.Context, store *db.Store, id, status string) (map[string]string, error) {
+	if store == nil {
+		return nil, errors.New("service task database unavailable")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	id = strings.TrimSpace(id)
+	status = strings.TrimSpace(status)
+	if id == "" {
+		return nil, fmt.Errorf("%w: id is required", db.ErrNoRowsAffected)
+	}
+	if status == "" {
+		return nil, errors.New("service task status is required")
+	}
+	if err := db.NewServiceRequestsRepository(store).UpdateStatus(ctx, id, status); err != nil {
+		return nil, err
+	}
+	return map[string]string{"id": id, "status": status}, nil
 }
 
 func readServiceTasks(ctx context.Context, store *db.Store, pattern string) ([]map[string]any, error) {

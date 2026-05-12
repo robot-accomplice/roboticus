@@ -33,6 +33,7 @@ import (
 	"roboticus/internal/statsstate"
 	"roboticus/internal/themestate"
 	"roboticus/internal/turnstate"
+	"roboticus/internal/walletstate"
 	"roboticus/internal/workspacestate"
 )
 
@@ -359,6 +360,7 @@ const (
 	controlTurnFeedback      = "turn.feedback"
 	controlTurnAnalyze       = "turn.analyze"
 	controlRecommendations   = "recommendations.generate"
+	controlServiceTask       = "service_task.transition"
 	controlCronCreate        = "cron.create"
 	controlCronUpdate        = "cron.update"
 	controlCronDelete        = "cron.delete"
@@ -436,6 +438,8 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleTurnAnalyzeControl(ctx, deps, cmd)
 	case controlRecommendations:
 		return handleRecommendationsGenerateControl(ctx, deps, cmd)
+	case controlServiceTask:
+		return handleServiceTaskTransitionControl(ctx, deps, cmd)
 	case controlCronCreate:
 		return handleCronCreateControl(ctx, deps, cmd)
 	case controlCronUpdate:
@@ -1125,6 +1129,27 @@ func handleRecommendationsGenerateControl(ctx context.Context, deps WSHandlerDep
 	}
 	return ServerMessage{
 		Type:      "recommendations.generate.response",
+		Data:      controlResponseData(requestID, result),
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handleServiceTaskTransitionControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	id := stringFromPatch(cmd.Patch, "id")
+	status := stringFromPatch(cmd.Patch, "status")
+	result, err := walletstate.TransitionServiceTask(ctx, deps.Store, id, status)
+	if errors.Is(err, db.ErrNoRowsAffected) {
+		return controlErrorWithRequest("service_task.transition.error", "not_found", "service task not found", nil, requestID)
+	}
+	if err != nil {
+		return controlErrorWithRequest("service_task.transition.error", "transition_failed", err.Error(), nil, requestID)
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicServices)
+	}
+	return ServerMessage{
+		Type:      "service_task.transition.response",
 		Data:      controlResponseData(requestID, result),
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}

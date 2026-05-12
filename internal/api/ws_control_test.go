@@ -956,6 +956,33 @@ func TestWebSocketControl_RecommendationsGenerateUsesStatsState(t *testing.T) {
 	}
 }
 
+func TestWebSocketControl_ServiceTaskTransitionUsesWalletState(t *testing.T) {
+	store := testutil.TempStore(t)
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO service_requests (id, service_id, requester, parameters_json, status, quoted_amount, currency, recipient, quote_expires_at)
+		 VALUES ('svc1', 'token-swap', 'user', '{}', 'pending', 1.25, 'USDC', '0xabc', datetime('now', '+1 hour'))`); err != nil {
+		t.Fatalf("seed service request: %v", err)
+	}
+	payload, err := json.Marshal(ControlCommand{
+		Command: controlServiceTask,
+		Patch:   map[string]any{"request_id": "r-service", "id": "svc1", "status": "in_progress"},
+	})
+	if err != nil {
+		t.Fatalf("marshal service transition: %v", err)
+	}
+	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{Store: store}, payload)
+	if msg.Type != "service_task.transition.response" {
+		t.Fatalf("service transition type = %q data=%#v", msg.Type, msg.Data)
+	}
+	var status string
+	if err := store.QueryRowContext(context.Background(), `SELECT status FROM service_requests WHERE id = 'svc1'`).Scan(&status); err != nil {
+		t.Fatalf("query service status: %v", err)
+	}
+	if status != "in_progress" {
+		t.Fatalf("service status = %q, want in_progress", status)
+	}
+}
+
 type recordingRunner struct {
 	cfg     pipeline.Config
 	input   pipeline.Input
