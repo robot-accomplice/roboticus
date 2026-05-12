@@ -269,6 +269,15 @@ explicit daemon-control seam. They MUST NOT loop back into Roboticus `/api/**`
 routes to perform work. A command that is intentionally acting as an external API
 client must say so in its command contract and tests.
 
+The local/direct rule is scoped to state that actually lives in the current
+process or in a durable store the current process opens. CLI/TUI code MUST NOT
+construct a fresh local runtime to inspect or mutate state that only exists
+inside an already-running daemon, because that creates a parallel truth source.
+Cross-process daemon-live state, such as in-memory provider circuit breakers,
+requires an explicit non-REST daemon-control seam that delegates to the same
+runtime service instance the daemon uses. Until that seam exists, the command
+must fail loudly rather than report fake local success.
+
 This rule may only be reconsidered after Roboticus ships a real authentication
 mechanism for local control plus SSL/TLS support for the exposed control
 surface. API-key-style headers, localhost assumptions, or UI adjacency are not

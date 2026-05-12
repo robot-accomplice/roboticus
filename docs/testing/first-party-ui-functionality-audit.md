@@ -16,9 +16,8 @@ API-loopback blocker. Several visible controls are intentionally disabled until
 their websocket control seams exist. The TUI now uses a direct local
 application/pipeline seam instead of REST or browser websocket transport, but
 it still requires isolated manual lifecycle evidence before release. The CLI
-has direct local readers for the release-critical paths, while several
-live-daemon action commands remain explicitly unavailable through
-`NonRESTControlUnavailable`.
+has direct local readers for durable state and an explicit non-REST
+daemon-control seam for the currently inventoried daemon-live command family.
 
 Production state is out of scope for this audit and for all automated
 validation. Development, test, soak, browser, CLI, and TUI checks MUST use an
@@ -38,11 +37,18 @@ Allowed first-party seams:
 
 - Direct CLI/application service calls for local command execution.
 - Shared state producers for read-only projections.
+- Explicit non-REST daemon-control seams for state that lives only inside a
+  running daemon process.
 - WebSocket domain events and topic snapshots for Web UI hydration,
   reconnect/resync, and live updates.
 - WebSocket control commands for Web UI authority-bearing actions.
 - TUI direct local application/pipeline seams; websocket/webchannel transport is
   reserved for browser dashboard internals, not local TUI behavior.
+
+Direct local execution is not a license to construct fake state. If a command
+needs the running daemon's in-memory service state, the release path is a
+daemon-control seam that reaches that daemon instance, not a new local runtime
+that reports unrelated defaults.
 
 All validation and manual test instructions MUST name the isolated state they
 use. A test that defaults to production state is invalid release evidence.
@@ -106,9 +112,8 @@ Static evidence:
   `cmd/tuicmd/tui.go` constructs the in-process runtime/session/pipeline seam.
   TUI production code must not contain Roboticus `/api/**` loopback markers,
   API helper calls, or browser websocket client transport.
-- CLI command packages include many local direct readers, but some action
-  commands intentionally return `NonRESTControlUnavailable` until replacement
-  control seams exist.
+- CLI command packages include local direct readers for durable state and an
+  explicit daemon-control client for live provider breaker state.
 - `roboticus logs` reads the configured local `server.log_dir` directly and
   supports tailing, level filtering, and follow mode without daemon API
   loopback. It remains scoped to local log files; it does not claim access to
@@ -133,6 +138,9 @@ Static evidence:
 - `roboticus mcp connect/test/validate-sse` run local MCP diagnostic
   connections through `internal/mcp`. They must not call `/api/**` and must not
   claim to mutate a separate running daemon's connection manager.
+- `roboticus circuit status/reset` uses the explicit non-REST daemon-control
+  seam for provider breaker state. A same-process CLI implementation still may
+  not construct a new `llm.Service` to report status or reset breakers.
 - `roboticus agents start/stop` map to sub-agent enable/disable through the
   shared agent repository, matching the existing central semantics rather than
   inventing process lifecycle behavior.
@@ -170,6 +178,7 @@ Static evidence:
 | CLI | Sessions/memory/metrics/admin inventory/logs/skills/agents/cron | Mostly local direct readers; logs tail configured local log files directly, capacity reports configured limits without live-health overclaim, memory consolidate/reindex use central memory services, skill reload/install/activation use shared skill state or installer paths, agent start/stop uses shared sub-agent enablement semantics, and cron run/recover mutate central scheduler state for pickup. | partially_covered | Direct state producers/services | Retain local reader/service tests; remove stale mock-API framing that implies API loopback is acceptable. |
 | CLI | Channel test/replay | Channel test performs the shared configuration probe locally; dead-letter replay resets persisted dead-letter rows for delivery-worker retry. | partially_covered | Direct local application service/state | Rename or clarify channel-test copy because it is a configuration probe, not proof of outbound delivery. MCP lifecycle remains the live-control channel gap. |
 | CLI | Models benchmark/exercise | Direct provider/model path, not Roboticus API loopback. | covered | Direct services/providers | Continue benchmark formatting/telemetry work separately; no internal REST issue found. |
+| CLI | Model circuit status/reset | Uses non-REST daemon-control websocket topic/control semantics to inspect and mutate the running daemon's breaker registry. | covered | Non-REST daemon-control seam backed by daemon `llm.Service.Breakers()` | Keep tests proving no `/api/**` loopback and no temporary unavailable guard. Do not fake status/reset with a fresh local service. |
 | CLI | Wallet | Tests guard against wallet API loopback; verify production commands use direct wallet services. | partially_covered | Direct wallet service | Complete source audit and add no-loopback test if missing. |
 | CLI | Legacy mock API tests | Some tests still create mock HTTP servers for commands that should no longer use API loopback. | attribution_only | Test fixtures must reflect direct local seams | Rewrite or reclassify these tests so they do not provide false confidence. |
 | TUI | Launch command | Builds an in-process local runtime and creates an isolated session through the shared store. | partially_covered | Direct local application/pipeline seam | Run isolated manual lifecycle proof before release. |
@@ -207,9 +216,8 @@ Validation must cover both transport correctness and visible functionality.
    skill mutations, subagent mutations, channel tests, theme installs,
    recommendation generation, MCP test/discover, service tasks, and
    feedback/analyze actions.
-4. Replace or explicitly keep-disabled CLI commands that currently return
-   `NonRESTControlUnavailable`; disabled visible commands are release blockers
-   unless deliberately deferred and removed from release claims.
+4. Re-scan CLI command families for any new disabled or fake-local live-daemon
+   controls before release. Fake local daemon-live state remains forbidden.
 5. Gather isolated manual evidence for the TUI session/message direct local
    lifecycle and terminal-failure rendering.
 6. Rewrite stale CLI mock-API tests so they verify direct local seams instead

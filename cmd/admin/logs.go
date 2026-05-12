@@ -46,7 +46,9 @@ func runLogs(ctx context.Context, lines int, level string, follow bool, out io.W
 		return err
 	}
 	if len(files) == 0 {
-		fmt.Fprintf(out, "No log files found in %s\n", logDir)
+		if _, err := fmt.Fprintf(out, "No log files found in %s\n", logDir); err != nil {
+			return err
+		}
 		return nil
 	}
 	if lines <= 0 {
@@ -118,7 +120,9 @@ func printLogTail(path string, lines int, level string, out io.Writer) error {
 		return fmt.Errorf("read log file: %w", err)
 	}
 	for _, line := range tail {
-		fmt.Fprintln(out, line)
+		if _, err := fmt.Fprintln(out, line); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -146,7 +150,9 @@ func followLog(ctx context.Context, path string, level string, out io.Writer) er
 		if readErr == nil {
 			line = strings.TrimRight(line, "\r\n")
 			if matchesLogLevel(line, level) {
-				fmt.Fprintln(out, line)
+				if _, err := fmt.Fprintln(out, line); err != nil {
+					return err
+				}
 			}
 			continue
 		}

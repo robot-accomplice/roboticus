@@ -16,8 +16,10 @@ in `docs/testing/application-api-boundary-audit.md`.
 - Release-critical measurement paths must not use API loopback.
 - Operator-facing read/report commands should prefer direct store/service
   access when the daemon is not required for live state.
-- Commands that intentionally control a live daemon may retain API calls only
-  as a documented temporary exception with a removal path.
+- Commands that intentionally control live daemon-only state must use a
+  non-REST daemon-control seam. A fresh in-process CLI runtime is not a valid
+  substitute for daemon-live state because it would inspect or mutate the wrong
+  service instance.
 - New CLI features must not add `cmdutil.API*` calls without an architecture
   note and regression coverage.
 
@@ -35,7 +37,7 @@ in `docs/testing/application-api-boundary-audit.md`.
 | `cmd/skills` and `cmd/skills plugins` | Skill read-side, disk reload, registry skill install, local catalog activation, plugin inventory, plugin install, and plugin policy enable/disable loopback removed. | Partially closed. `skills list`, `skills show`, `skills catalog`, `skills catalog-list`, `skills export`, `skills reload`, `skills catalog-install`, and `skills catalog-activate` read or mutate the configured local store through shared skill state/repository paths. `skills reload` reconciles disk files into DB state; it does not claim to refresh a separate running daemon's in-memory matcher. `skills plugins list/info` builds the same configured manifest registry used by the daemon through `internal/pluginstate`, so installed plugin inspection does not depend on `/api/plugins`. `skills plugins enable/disable` mutate the durable `plugins.deny` config policy consumed by the same registry constructor instead of toggling a CLI-local in-memory registry. Hot activation of a running daemon's plugin registry remains a future non-API daemon-control seam. |
 | `cmd/channels` and `cmd/channels mcp` | Channel status/health, channel config probes, dead-letter reads, dead-letter replay, and MCP local diagnostics use local config/DB/runtime state. | Partially closed. `channels list`, `channels health`, `channels test`, `channels dead-letter`, and `channels replay` use `internal/channelstate`, `internal/workspacestate`, or delivery repository state instead of `/api/channels/**`. `mcp connect/test/validate-sse` run explicit local diagnostic connections through `internal/mcp`; they do not claim to mutate a separate daemon's live connection manager. `mcp disconnect` is an honest local no-op until a persistent non-API daemon-control seam exists. |
 | `cmd/schedule` | Cron list/history/create/delete/run/recover use local scheduler state/repositories. | Closed for current command semantics. Persisted scheduler read/write operations are DB-backed and must not use `/api/cron/jobs*`. `run now` queues an enabled job for scheduler pickup by updating `next_run_at`; it does not execute job business logic in the CLI. Recovery clears failed/stale scheduler state for pickup. |
-| `cmd/models circuit` | Breaker status/reset uses API. | Open. Breaker state is live daemon state today; needs a daemon-control producer or explicit live-only command semantics. |
+| `cmd/models circuit` | Breaker status/reset uses a non-REST daemon-control client over the websocket control/topic seam. | Closed for current command semantics. Provider circuit breakers are daemon-live in-memory routing health, so `status` reads the running daemon's actual breaker snapshot and `reset` invokes the daemon's central breaker reset control. Tests prove the command does not use Roboticus `/api/**` loopback and does not retain the temporary unavailable guard. |
 
 ## Release Gate
 
@@ -45,11 +47,13 @@ For v1.0.8, the release blocker is closed only when:
    Direct benchmark requests must also bypass live routing circuit-breaker
    state and must not mutate those breakers while measuring a named
    provider/model.
-2. Remaining loopback users are captured in this audit with a disposition.
-3. Any loopback retained for v1.0.8 is either live-daemon control by nature or
-   has a documented removal path.
+2. Remaining live-daemon controls are captured in this audit with a disposition
+   and use no Roboticus `/api/**` loopback.
+3. Any command that cannot truthfully operate without daemon-live state either
+   has a non-REST daemon-control seam or fails loudly with an explicit blocker.
 4. New regressions prevent reintroducing loopback into benchmark, config,
    update, wallet, and model scorecard paths.
 
-Full elimination across all CLI families is larger than one release blocker
-and should proceed by extracting shared producers one area at a time.
+Full elimination across all currently known CLI families is closed for the
+inventoried surfaces. Future daemon-live commands must use the same explicit
+non-REST daemon-control pattern instead of inventing local fake state.

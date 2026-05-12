@@ -86,7 +86,6 @@ func TestFirstPartyUIFunctionalityAuditCoversCLIAndTUI(t *testing.T) {
 	for _, required := range []string{
 		"| CLI |",
 		"| TUI |",
-		"NonRESTControlUnavailable",
 		"isolated profile",
 		"isolated config path",
 		"isolated database",
