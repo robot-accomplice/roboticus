@@ -166,7 +166,8 @@ Static evidence:
 | Web UI | Memory | Renders from `memory.snapshot`; empty state is now snapshot-driven rather than blocked REST fallout. | partially_covered | Memory analytics/list/search snapshot producers | Add producer-error rendering and validate search against seeded isolated memory. |
 | Web UI | Skills installed | Installed list renders from snapshot with `usage_count` and `last_used_at` metadata from the skills table. | covered | Skill snapshot producer with usage fields | Keep skill usage fields backed by DB state; add browser drill with seeded usage before ceremony. |
 | Web UI | Skills catalog/plugins catalog | Catalog tab renders fallback plugin/app catalog via shared `catalogstate` snapshot; no-source plugin entries are shown as unavailable instead of installable. | partially_covered | Registry/catalog snapshot producer and install controls | Distinguish remote fetch failures from legitimate empty registry-skill lists; keep plugin install on websocket control. |
-| Web UI | Skill editor/toggle/delete | Visible controls are explicitly disabled instead of using REST. | partially_covered | Skill WebSocket controls backed by shared skill services | Add edit/create/delete/toggle controls and changed events before claiming those actions. |
+| Web UI | Skill create/update/toggle/delete/catalog activation | Visible controls must execute through websocket controls backed by the shared skill service. REST route handlers and websocket controls must call the same `skillstate` use cases; neither may own skill mutation logic. | partially_covered | Skill WebSocket controls backed by shared skill services | Add create/update/delete/toggle/catalog activation controls and changed events before claiming those actions. |
+| Web UI | Skill source editing | File-backed raw source editing remains separate from metadata/registry mutation. It is not covered by the skill mutation controls until a file-write authority path exists. | partially_covered | Confirmed file-write websocket control backed by shared skill-file service | Keep source-edit controls explicitly disabled or hidden until the file-write authority seam exists. |
 | Web UI | Agents/roster/subagents | Roster/list render from shared `agentstate` snapshots; subagent mutations are explicitly disabled. | partially_covered | Roster/subagent snapshots and controls | Add subagent lifecycle controls and complete modal data snapshots before claiming mutation support. |
 | Web UI | Scheduler | Calendar and job views render from cron snapshot; CRUD/run controls use websocket controls where implemented. | partially_covered | Cron snapshots/events and controls | Add browser CRUD/run drill against isolated state. |
 | Web UI | Integrations | Channel status and dead-letter reads render from snapshot; channel test uses `channel.test` WebSocket control; dead-letter replay remains disabled. | partially_covered | Channel/dead-letter snapshots and controls | Add dead-letter replay control and result event before claiming that action. |
@@ -220,9 +221,11 @@ Validation must cover both transport correctness and visible functionality.
    data changes frequently: prompt performance, recommendations, observability,
    skills usage, and wallet/service tasks.
 4. Implement remaining Web UI controls behind websocket control commands:
-   skill mutations, subagent mutations, channel tests, theme installs,
-   recommendation generation, MCP test/discover, service tasks, and
-   feedback/analyze actions.
+   skill mutations, subagent mutations, theme installs, recommendation
+   generation, MCP test/discover, service tasks, and feedback/analyze actions.
+   Websocket controls and REST routes must share domain use cases; moving a
+   button from REST to websocket is not sufficient if it duplicates route-owned
+   business logic.
 5. Re-scan CLI command families for any new disabled or fake-local live-daemon
    controls before release. Fake local daemon-live state remains forbidden.
 6. Gather isolated manual evidence for the TUI session/message direct local

@@ -15,6 +15,7 @@ import (
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/plugin"
+	"roboticus/internal/skillstate"
 )
 
 // ListSessionTurns returns turns for a session.
@@ -138,17 +139,16 @@ func GetSemanticCategories(store *db.Store) http.HandlerFunc {
 func DeleteSkill(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		skillID := chi.URLParam(r, "id")
-		repo := db.NewSkillsRepository(store)
-		affected, err := repo.DeleteByID(r.Context(), skillID)
+		result, err := skillstate.Delete(r.Context(), store, skillID)
+		if errors.Is(err, db.ErrNoRowsAffected) {
+			writeError(w, http.StatusNotFound, "skill not found")
+			return
+		}
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		if affected == 0 {
-			writeError(w, http.StatusNotFound, "skill not found")
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+		writeJSON(w, http.StatusOK, result)
 	}
 }
 
@@ -156,17 +156,16 @@ func DeleteSkill(store *db.Store) http.HandlerFunc {
 func ToggleSkill(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		skillID := chi.URLParam(r, "id")
-		repo := db.NewSkillsRepository(store)
-		affected, err := repo.ToggleByID(r.Context(), skillID)
+		result, err := skillstate.Toggle(r.Context(), store, skillID)
+		if errors.Is(err, db.ErrNoRowsAffected) {
+			writeError(w, http.StatusNotFound, "skill not found")
+			return
+		}
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		if affected == 0 {
-			writeError(w, http.StatusNotFound, "skill not found")
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]string{"status": "toggled"})
+		writeJSON(w, http.StatusOK, result)
 	}
 }
 
@@ -182,35 +181,21 @@ func GetSkillsCatalog(store *db.Store, reg *plugin.Registry, cfg *core.Config) h
 // Accepts {"name": "skill_name", "content": "skill body markdown"}.
 func InstallSkillFromCatalog(cfg *core.Config, store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			Name    string `json:"name"`
-			Content string `json:"content"`
-		}
+		var req skillstate.InstallRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON body")
 			return
 		}
-		if req.Name == "" || req.Content == "" {
+		result, err := skillstate.InstallFromCatalog(r.Context(), store, cfg, req)
+		if err != nil && strings.Contains(err.Error(), "required") {
 			writeError(w, http.StatusBadRequest, "name and content are required")
 			return
 		}
-
-		skillsDir := cfg.Skills.Directory
-		if skillsDir == "" {
-			skillsDir = filepath.Join(core.ConfigDir(), "skills")
-		}
-		installer := db.NewInstaller(store, skillsDir)
-		path, err := installer.Install(r.Context(), req.Name, req.Content)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-
-		writeJSON(w, http.StatusCreated, map[string]string{
-			"status": "installed",
-			"name":   req.Name,
-			"path":   path,
-		})
+		writeJSON(w, http.StatusCreated, result)
 	}
 }
 
@@ -229,17 +214,16 @@ func ActivateSkillFromCatalog(store *db.Store) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "name is required")
 			return
 		}
-
-		repo := db.NewSkillsRepository(store)
-		if err := repo.SetEnabled(r.Context(), req.Name, true); err != nil {
-			if errors.Is(err, db.ErrNoRowsAffected) {
-				writeError(w, http.StatusNotFound, "skill not found: "+req.Name)
-			} else {
-				writeError(w, http.StatusInternalServerError, err.Error())
-			}
+		result, err := skillstate.ActivateCatalogSkill(r.Context(), store, req.Name)
+		if errors.Is(err, db.ErrNoRowsAffected) {
+			writeError(w, http.StatusNotFound, "skill not found: "+req.Name)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]string{"status": "activated", "name": req.Name})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, result)
 	}
 }
 
@@ -276,37 +260,17 @@ func GetSkill(store *db.Store) http.HandlerFunc {
 func UpdateSkill(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		skillID := chi.URLParam(r, "id")
-		var req struct {
-			Description *string `json:"description"`
-			RiskLevel   *string `json:"risk_level"`
-			Version     *string `json:"version"`
-		}
+		var req skillstate.UpdateRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON body")
 			return
 		}
-
-		// Build dynamic update via repo.
-		repo := db.NewSkillsRepository(store)
-		if req.Description != nil {
-			if err := repo.UpdateField(r.Context(), skillID, "description", *req.Description); err != nil {
-				writeError(w, http.StatusInternalServerError, err.Error())
-				return
-			}
+		result, err := skillstate.Update(r.Context(), store, skillID, req)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
 		}
-		if req.RiskLevel != nil {
-			if err := repo.UpdateField(r.Context(), skillID, "risk_level", *req.RiskLevel); err != nil {
-				writeError(w, http.StatusInternalServerError, err.Error())
-				return
-			}
-		}
-		if req.Version != nil {
-			if err := repo.UpdateField(r.Context(), skillID, "version", *req.Version); err != nil {
-				writeError(w, http.StatusInternalServerError, err.Error())
-				return
-			}
-		}
-		writeJSON(w, http.StatusOK, map[string]string{"status": "updated", "id": skillID})
+		writeJSON(w, http.StatusOK, result)
 	}
 }
 

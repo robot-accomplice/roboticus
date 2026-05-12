@@ -3228,7 +3228,7 @@
   }
 
   function firstPartyControlUnavailable(surface) {
-    var msg = surface + ' is not exposed through same-origin REST. Use the CLI until the websocket control seam is implemented.';
+    var msg = (surface || 'This control') + ' is not available in this dashboard build yet. Use the CLI or wait for the dedicated websocket control seam.';
     toast(msg, 'warning');
     return Promise.reject(new Error(msg));
   }
@@ -4433,7 +4433,7 @@
               ? '<span class="badge success" style="font-size:0.62rem;padding:0.08rem 0.35rem">installed</span>'
               : '';
             return '<label data-catalog-row="1" data-catalog-search="' + esc(searchText) + '" style="display:flex;align-items:flex-start;gap:0.6rem;padding:0.6rem 0.65rem;border:1px solid var(--border-soft);border-radius:6px;background:rgba(255,255,255,0.01)">'
-              + '<input type="checkbox" class="cat-skill-check" value="' + esc(name) + '"' + (isInstalled ? ' checked' : '') + ' data-installed="' + (isInstalled ? '1' : '0') + '">'
+              + '<input type="checkbox" class="cat-skill-check" value="' + esc(name) + '"' + (isInstalled ? ' checked' : '') + ' data-installed="' + (isInstalled ? '1' : '0') + ' data-content="' + esc(item.content || item.source_content || '') + '">'
               + '<div style="min-width:0;flex:1">'
               + '<div style="display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap">'
               + '<span style="font-family:var(--font-mono);font-size:0.82rem;color:var(--text)">' + esc(name) + '</span>'
@@ -4820,7 +4820,7 @@
           var saveBtn = ev.target.closest('[data-skill-edit-save]');
           if (saveBtn) {
             saveBtn.disabled = true;
-            firstPartyControlUnavailable('Skill update').finally(function() { saveBtn.disabled = false; });
+            firstPartyControlUnavailable('Skill source edit').finally(function() { saveBtn.disabled = false; });
             return;
           }
           if (ev.target === modal || ev.target.closest('[data-skill-detail-close]')) {
@@ -4890,7 +4890,27 @@
         if (saveBtn) {
           var mode = saveBtn.getAttribute('data-skill-editor-mode') || 'create';
           saveBtn.disabled = true;
-          firstPartyControlUnavailable(mode === 'create' ? 'Skill creation' : 'Skill update').finally(function() { saveBtn.disabled = false; });
+          if (mode !== 'create') {
+            firstPartyControlUnavailable('Skill source edit').finally(function() { saveBtn.disabled = false; });
+            return;
+          }
+          var body = (textarea && textarea.value) || '';
+          var nameMatch = body.match(/(?:^|\n)\s*name\s*:\s*['"]?([^'"\n#]+)['"]?/);
+          var skillName = nameMatch && nameMatch[1] ? nameMatch[1].trim() : '';
+          if (!skillName) {
+            saveBtn.disabled = false;
+            toast('Skill YAML must include a name field');
+            return;
+          }
+          self._wsControlRequest('skill.catalog.install', { name: skillName, content: body }, 120000).then(function() {
+            toast('Created skill "' + skillName + '"');
+            self._closeSkillEditorModal();
+            self.refreshSkills();
+          }).catch(function(err) {
+            toast(err.message || 'Skill creation failed');
+          }).finally(function() {
+            saveBtn.disabled = false;
+          });
           return;
         }
       });
@@ -4964,7 +4984,17 @@
           return;
         }
         if (ev.target.closest('#skill-delete-confirm-btn')) {
-          firstPartyControlUnavailable('Skill deletion');
+          var deleteBtn = ev.target.closest('#skill-delete-confirm-btn');
+          deleteBtn.disabled = true;
+          self._wsControlRequest('skill.delete', { id: skillId }, 30000).then(function() {
+            toast('Deleted skill "' + skillName + '"');
+            self._closeSkillDeleteModal();
+            self.refreshSkills();
+          }).catch(function(err) {
+            toast(err.message || 'Skill deletion failed');
+          }).finally(function() {
+            deleteBtn.disabled = false;
+          });
         }
       });
     },
@@ -10236,7 +10266,8 @@
         .map(function(el) {
           return {
             name: (el.value || '').trim(),
-            installed: el.getAttribute('data-installed') === '1'
+            installed: el.getAttribute('data-installed') === '1',
+            content: el.getAttribute('data-content') || ''
           };
         })
         .filter(function(v) { return !!v.name; });
@@ -10245,16 +10276,40 @@
         return;
       }
       if (catalogActivateBtn) {
-        toast('Skill activation is moving to the WebSocket control channel; use the CLI until this dashboard control is migrated.');
+        Promise.all(selectedRows.map(function(row) {
+          return App._wsControlRequest('skill.catalog.activate', { name: row.name }, 30000);
+        })).then(function() {
+          toast('Activated ' + selectedRows.length + ' skill(s)');
+          App.refreshSkills();
+        }).catch(function(err) {
+          toast(err.message || 'Skill activation failed');
+        });
         return;
       }
       var activateOnInstall = !!catalogInstallActivateBtn;
-      var selectedForInstall = selectedRows.filter(function(row) { return !row.installed; }).map(function(row) { return row.name; });
+      var selectedForInstall = selectedRows.filter(function(row) { return !row.installed; });
       if (selectedForInstall.length === 0) {
         toast('All selected catalog skills are already installed');
         return;
       }
-      toast('Skill catalog install is not exposed through dashboard REST. Use plugin install for web-research or the CLI for skill files.');
+      var missingContent = selectedForInstall.filter(function(row) { return !row.content; });
+      if (missingContent.length) {
+        toast('Selected catalog skill has no installable content in the current catalog snapshot');
+        return;
+      }
+      Promise.all(selectedForInstall.map(function(row) {
+        return App._wsControlRequest('skill.catalog.install', { name: row.name, content: row.content }, 120000).then(function() {
+          if (activateOnInstall) {
+            return App._wsControlRequest('skill.catalog.activate', { name: row.name }, 30000);
+          }
+          return null;
+        });
+      })).then(function() {
+        toast((activateOnInstall ? 'Installed and activated ' : 'Installed ') + selectedForInstall.length + ' skill(s)');
+        App.refreshSkills();
+      }).catch(function(err) {
+        toast(err.message || 'Skill catalog install failed');
+      });
       return;
     }
     var pluginInstallBtn = e.target.closest('[data-plugin-install]');
@@ -10334,8 +10389,13 @@
       if (skillToggle.getAttribute('data-skill-pending') === '1') return;
       skillToggle.setAttribute('data-skill-pending', '1');
       skillToggle.disabled = true;
-      firstPartyControlUnavailable('Skill toggle').finally(function() {
+      App._wsControlRequest('skill.toggle', { id: skillIdToggle }, 30000).then(function() {
+        toast((nextChecked ? 'Enabled ' : 'Disabled ') + '"' + skillNameToggle + '"');
+        App.refreshSkills();
+      }).catch(function(err) {
         skillToggle.checked = prevChecked;
+        toast(err.message || 'Skill toggle failed');
+      }).finally(function() {
         skillToggle.removeAttribute('data-skill-pending');
         skillToggle.disabled = false;
       });

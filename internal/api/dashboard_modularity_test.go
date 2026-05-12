@@ -282,6 +282,28 @@ func TestDashboard_InternalMutationsUseWebSocketControlNotREST(t *testing.T) {
 	if strings.Contains(content, "api('/api/skills/reload'") {
 		t.Fatal("dashboard skills reload must use skills.reload websocket control")
 	}
+	forbiddenSkillControls := []string{
+		"firstPartyControlUnavailable('Skill creation'",
+		"firstPartyControlUnavailable('Skill deletion'",
+		"firstPartyControlUnavailable('Skill toggle'",
+		"Skill activation is moving to the WebSocket control channel",
+		"Skill catalog install is not exposed",
+	}
+	for _, needle := range forbiddenSkillControls {
+		if strings.Contains(content, needle) {
+			t.Fatalf("dashboard skill control retained unavailable placeholder %q", needle)
+		}
+	}
+	for _, needle := range []string{
+		"'skill.catalog.install'",
+		"'skill.catalog.activate'",
+		"'skill.toggle'",
+		"'skill.delete'",
+	} {
+		if !strings.Contains(content, needle) {
+			t.Fatalf("dashboard missing skill websocket control %q", needle)
+		}
+	}
 	if strings.Contains(content, "api('/api/plugins'") {
 		t.Fatal("dashboard plugin reads must use plugins.snapshot instead of /api/plugins polling")
 	}

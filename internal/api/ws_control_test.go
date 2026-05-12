@@ -338,6 +338,128 @@ func TestWebSocketControl_SkillsReloadUsesRuntimeCallback(t *testing.T) {
 	}
 }
 
+func TestWebSocketControl_SkillInstallUsesCentralService(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	cfg := core.DefaultConfig()
+	cfg.Skills.Directory = filepath.Join(tmp, "skills")
+	store := testutil.TempStore(t)
+	payload, err := json.Marshal(ControlCommand{
+		Command: controlSkillInstall,
+		Patch: map[string]any{
+			"request_id": "r-skill-install",
+			"name":       "web-research",
+			"content":    "---\nname: web-research\ndescription: Web research\n---\n\nUse web search carefully.\n",
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal skill install: %v", err)
+	}
+
+	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{Config: &cfg, Store: store}, payload)
+	if msg.Type != "skill.install.response" {
+		t.Fatalf("message type = %q, data = %#v", msg.Type, msg.Data)
+	}
+	data := msg.Data.(map[string]any)
+	if data["request_id"] != "r-skill-install" || data["status"] != "installed" || data["name"] != "web-research" {
+		t.Fatalf("data = %#v", data)
+	}
+	path, _ := data["path"].(string)
+	if path == "" {
+		t.Fatalf("data missing path: %#v", data)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("installed skill file missing: %v", err)
+	}
+}
+
+func TestWebSocketControl_SkillMutationsUseCentralService(t *testing.T) {
+	store := testutil.TempStore(t)
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO skills (id, name, kind, description, source_path, content_hash, enabled, version, risk_level)
+		 VALUES ('skill-1', 'web-research', 'instruction', 'old', '/tmp/web-research.md', 'hash', 0, '1.0.0', 'Caution')`); err != nil {
+		t.Fatalf("seed skill: %v", err)
+	}
+
+	updatePayload, err := json.Marshal(ControlCommand{
+		Command: controlSkillUpdate,
+		Patch: map[string]any{
+			"request_id":  "r-skill-update",
+			"id":          "skill-1",
+			"description": "new description",
+			"risk_level":  "Safe",
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal skill update: %v", err)
+	}
+	updateMsg := handleWebSocketControl(context.Background(), WSHandlerDeps{Store: store}, updatePayload)
+	if updateMsg.Type != "skill.update.response" {
+		t.Fatalf("update type = %q data=%#v", updateMsg.Type, updateMsg.Data)
+	}
+
+	activatePayload, err := json.Marshal(ControlCommand{
+		Command: controlSkillActivate,
+		Patch: map[string]any{
+			"request_id": "r-skill-activate",
+			"name":       "web-research",
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal skill activate: %v", err)
+	}
+	activateMsg := handleWebSocketControl(context.Background(), WSHandlerDeps{Store: store}, activatePayload)
+	if activateMsg.Type != "skill.activate.response" {
+		t.Fatalf("activate type = %q data=%#v", activateMsg.Type, activateMsg.Data)
+	}
+
+	togglePayload, err := json.Marshal(ControlCommand{
+		Command: controlSkillToggle,
+		Patch: map[string]any{
+			"request_id": "r-skill-toggle",
+			"id":         "skill-1",
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal skill toggle: %v", err)
+	}
+	toggleMsg := handleWebSocketControl(context.Background(), WSHandlerDeps{Store: store}, togglePayload)
+	if toggleMsg.Type != "skill.toggle.response" {
+		t.Fatalf("toggle type = %q data=%#v", toggleMsg.Type, toggleMsg.Data)
+	}
+
+	var description, riskLevel string
+	var enabled int
+	if err := store.QueryRowContext(context.Background(), `SELECT description, risk_level, enabled FROM skills WHERE id = 'skill-1'`).Scan(&description, &riskLevel, &enabled); err != nil {
+		t.Fatalf("query skill: %v", err)
+	}
+	if description != "new description" || riskLevel != "Safe" || enabled != 0 {
+		t.Fatalf("skill row = description:%q risk:%q enabled:%d", description, riskLevel, enabled)
+	}
+
+	deletePayload, err := json.Marshal(ControlCommand{
+		Command: controlSkillDelete,
+		Patch: map[string]any{
+			"request_id": "r-skill-delete",
+			"id":         "skill-1",
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal skill delete: %v", err)
+	}
+	deleteMsg := handleWebSocketControl(context.Background(), WSHandlerDeps{Store: store}, deletePayload)
+	if deleteMsg.Type != "skill.delete.response" {
+		t.Fatalf("delete type = %q data=%#v", deleteMsg.Type, deleteMsg.Data)
+	}
+	var count int
+	if err := store.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM skills WHERE id = 'skill-1'`).Scan(&count); err != nil {
+		t.Fatalf("count deleted skill: %v", err)
+	}
+	if count != 0 {
+		t.Fatalf("skill row still exists, count=%d", count)
+	}
+}
+
 func TestWebSocketControl_SessionLifecycleUsesSharedProducers(t *testing.T) {
 	store := testutil.TempStore(t)
 	createPayload, err := json.Marshal(ControlCommand{

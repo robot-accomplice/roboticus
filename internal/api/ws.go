@@ -25,6 +25,7 @@ import (
 	"roboticus/internal/plugin"
 	"roboticus/internal/pluginstate"
 	"roboticus/internal/schedule"
+	"roboticus/internal/skillstate"
 	"roboticus/internal/workspacestate"
 )
 
@@ -327,6 +328,11 @@ const (
 	controlRosterModelPatch  = "roster.model.patch"
 	controlPluginInstall     = "plugin.catalog.install"
 	controlSkillsReload      = "skills.reload"
+	controlSkillInstall      = "skill.catalog.install"
+	controlSkillActivate     = "skill.catalog.activate"
+	controlSkillUpdate       = "skill.update"
+	controlSkillToggle       = "skill.toggle"
+	controlSkillDelete       = "skill.delete"
 	controlAgentMessageSend  = "agent.message.send"
 	controlSessionsCreate    = "sessions.create"
 	controlSessionsDetail    = "sessions.detail"
@@ -367,6 +373,16 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handlePluginInstallControl(ctx, deps, cmd)
 	case controlSkillsReload:
 		return handleSkillsReloadControl(ctx, deps, cmd)
+	case controlSkillInstall:
+		return handleSkillInstallControl(ctx, deps, cmd)
+	case controlSkillActivate:
+		return handleSkillActivateControl(ctx, deps, cmd)
+	case controlSkillUpdate:
+		return handleSkillUpdateControl(ctx, deps, cmd)
+	case controlSkillToggle:
+		return handleSkillToggleControl(ctx, deps, cmd)
+	case controlSkillDelete:
+		return handleSkillDeleteControl(ctx, deps, cmd)
 	case controlSessionsCreate:
 		return handleSessionsCreateControl(ctx, deps, cmd)
 	case controlSessionsDetail:
@@ -432,6 +448,104 @@ func handleSkillsReloadControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 		Data:      map[string]any{"request_id": requestID, "status": "reloaded"},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
+}
+
+func handleSkillInstallControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	result, err := skillstate.InstallFromCatalog(ctx, deps.Store, deps.Config, skillstate.InstallRequest{
+		Name:    stringFromPatch(cmd.Patch, "name"),
+		Content: stringFromPatch(cmd.Patch, "content"),
+	})
+	if err != nil {
+		return skillMutationError("skill.install.error", err, requestID)
+	}
+	notifySkillsChanged(deps)
+	return ServerMessage{
+		Type:      "skill.install.response",
+		Data:      skillResponseData(requestID, result),
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handleSkillActivateControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	result, err := skillstate.ActivateCatalogSkill(ctx, deps.Store, stringFromPatch(cmd.Patch, "name"))
+	if err != nil {
+		return skillMutationError("skill.activate.error", err, requestID)
+	}
+	notifySkillsChanged(deps)
+	return ServerMessage{
+		Type:      "skill.activate.response",
+		Data:      skillResponseData(requestID, result),
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handleSkillUpdateControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	result, err := skillstate.Update(ctx, deps.Store, stringFromPatch(cmd.Patch, "id"), skillstate.UpdateRequest{
+		Description: optionalStringFromPatch(cmd.Patch, "description"),
+		RiskLevel:   optionalStringFromPatch(cmd.Patch, "risk_level"),
+		Version:     optionalStringFromPatch(cmd.Patch, "version"),
+	})
+	if err != nil {
+		return skillMutationError("skill.update.error", err, requestID)
+	}
+	notifySkillsChanged(deps)
+	return ServerMessage{
+		Type:      "skill.update.response",
+		Data:      skillResponseData(requestID, result),
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handleSkillToggleControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	result, err := skillstate.Toggle(ctx, deps.Store, stringFromPatch(cmd.Patch, "id"))
+	if err != nil {
+		return skillMutationError("skill.toggle.error", err, requestID)
+	}
+	notifySkillsChanged(deps)
+	return ServerMessage{
+		Type:      "skill.toggle.response",
+		Data:      skillResponseData(requestID, result),
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handleSkillDeleteControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	result, err := skillstate.Delete(ctx, deps.Store, stringFromPatch(cmd.Patch, "id"))
+	if err != nil {
+		return skillMutationError("skill.delete.error", err, requestID)
+	}
+	notifySkillsChanged(deps)
+	return ServerMessage{
+		Type:      "skill.delete.response",
+		Data:      skillResponseData(requestID, result),
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func notifySkillsChanged(deps WSHandlerDeps) {
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicSkills)
+	}
+}
+
+func skillMutationError(messageType string, err error, requestID string) ServerMessage {
+	code := "mutation_failed"
+	if errors.Is(err, db.ErrNoRowsAffected) {
+		code = "not_found"
+	}
+	return controlErrorWithRequest(messageType, code, err.Error(), nil, requestID)
+}
+
+func skillResponseData(requestID string, result any) map[string]any {
+	data := map[string]any{"request_id": requestID}
+	raw, _ := json.Marshal(result)
+	_ = json.Unmarshal(raw, &data)
+	return data
 }
 
 func handleCronCreateControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {

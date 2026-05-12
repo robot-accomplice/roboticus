@@ -35,6 +35,29 @@ type ReloadResult struct {
 	Note   string   `json:"note"`
 }
 
+type InstallRequest struct {
+	Name    string `json:"name"`
+	Content string `json:"content"`
+}
+
+type InstallResult struct {
+	Status string `json:"status"`
+	Name   string `json:"name"`
+	Path   string `json:"path"`
+}
+
+type UpdateRequest struct {
+	Description *string `json:"description,omitempty"`
+	RiskLevel   *string `json:"risk_level,omitempty"`
+	Version     *string `json:"version,omitempty"`
+}
+
+type MutationResult struct {
+	Status string `json:"status"`
+	ID     string `json:"id,omitempty"`
+	Name   string `json:"name,omitempty"`
+}
+
 func List(ctx context.Context, store *db.Store) ([]Skill, error) {
 	return list(ctx, store, true)
 }
@@ -145,6 +168,88 @@ func ReconcileFromDisk(ctx context.Context, store *db.Store, cfg *core.Config) (
 		Count:  len(names),
 		Note:   "skill files reconciled into the local registry; restart or use the daemon reload control for an already-running daemon to refresh in-memory matcher state",
 	}, nil
+}
+
+func InstallFromCatalog(ctx context.Context, store *db.Store, cfg *core.Config, req InstallRequest) (InstallResult, error) {
+	name := strings.TrimSpace(req.Name)
+	content := strings.TrimSpace(req.Content)
+	if name == "" || content == "" {
+		return InstallResult{}, errors.New("name and content are required")
+	}
+	skillsDir := filepath.Join(core.ConfigDir(), "skills")
+	if cfg != nil && strings.TrimSpace(cfg.Skills.Directory) != "" {
+		skillsDir = cfg.Skills.Directory
+	}
+	path, err := db.NewInstaller(store, skillsDir).Install(ctx, name, req.Content)
+	if err != nil {
+		return InstallResult{}, err
+	}
+	return InstallResult{Status: "installed", Name: name, Path: path}, nil
+}
+
+func ActivateCatalogSkill(ctx context.Context, store *db.Store, name string) (MutationResult, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return MutationResult{}, errors.New("name is required")
+	}
+	if err := db.NewSkillsRepository(store).SetEnabled(ctx, name, true); err != nil {
+		return MutationResult{}, err
+	}
+	return MutationResult{Status: "activated", Name: name}, nil
+}
+
+func Update(ctx context.Context, store *db.Store, id string, req UpdateRequest) (MutationResult, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return MutationResult{}, errors.New("skill id is required")
+	}
+	repo := db.NewSkillsRepository(store)
+	if req.Description != nil {
+		if err := repo.UpdateField(ctx, id, "description", *req.Description); err != nil {
+			return MutationResult{}, err
+		}
+	}
+	if req.RiskLevel != nil {
+		if err := repo.UpdateField(ctx, id, "risk_level", *req.RiskLevel); err != nil {
+			return MutationResult{}, err
+		}
+	}
+	if req.Version != nil {
+		if err := repo.UpdateField(ctx, id, "version", *req.Version); err != nil {
+			return MutationResult{}, err
+		}
+	}
+	return MutationResult{Status: "updated", ID: id}, nil
+}
+
+func Delete(ctx context.Context, store *db.Store, id string) (MutationResult, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return MutationResult{}, errors.New("skill id is required")
+	}
+	affected, err := db.NewSkillsRepository(store).DeleteByID(ctx, id)
+	if err != nil {
+		return MutationResult{}, err
+	}
+	if affected == 0 {
+		return MutationResult{}, db.ErrNoRowsAffected
+	}
+	return MutationResult{Status: "deleted", ID: id}, nil
+}
+
+func Toggle(ctx context.Context, store *db.Store, id string) (MutationResult, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return MutationResult{}, errors.New("skill id is required")
+	}
+	affected, err := db.NewSkillsRepository(store).ToggleByID(ctx, id)
+	if err != nil {
+		return MutationResult{}, err
+	}
+	if affected == 0 {
+		return MutationResult{}, db.ErrNoRowsAffected
+	}
+	return MutationResult{Status: "toggled", ID: id}, nil
 }
 
 func getByID(ctx context.Context, store *db.Store, id string) (Skill, error) {

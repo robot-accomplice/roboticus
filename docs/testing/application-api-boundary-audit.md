@@ -73,7 +73,10 @@ unclassified dashboard `/api/**` callsite.
    controls. Model routing, plugin/skill installation, agency/autonomy,
    credential, filesystem, spending, publishing, scheduler, and destructive
    controls must use websocket/control commands or another dashboard-private
-   daemon-control seam backed by shared services.
+   daemon-control seam backed by shared services. The websocket command is only
+   a transport seam; business logic must live in shared domain services that can
+   also serve REST routes and CLI/TUI commands where those external/local
+   surfaces are valid.
 3. Extract dashboard read producers before changing UI transport. The producer
    seam must be shared by API routes and webchannels so the dashboard does not
    fork semantics.
