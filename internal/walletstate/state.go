@@ -115,6 +115,39 @@ func ReadAddress(ctx context.Context, store *db.Store) (Address, error) {
 	return address, nil
 }
 
+func ReadSwaps(ctx context.Context, store *db.Store) (map[string]any, error) {
+	tasks, err := readServiceTasks(ctx, store, "%swap%")
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"swap_tasks": tasks}, nil
+}
+
+func ReadTaxPayouts(ctx context.Context, store *db.Store) (map[string]any, error) {
+	tasks, err := readServiceTasks(ctx, store, "%tax%")
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"tax_tasks": tasks}, nil
+}
+
+func readServiceTasks(ctx context.Context, store *db.Store, pattern string) ([]map[string]any, error) {
+	if store == nil {
+		return []map[string]any{}, nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	tasks, err := db.NewServiceRequestsRepository(store).ListByServicePattern(ctx, pattern, 20)
+	if err != nil {
+		return nil, err
+	}
+	if tasks == nil {
+		return []map[string]any{}, nil
+	}
+	return tasks, nil
+}
+
 func isMissingTableError(err error) bool {
 	if err == nil {
 		return false

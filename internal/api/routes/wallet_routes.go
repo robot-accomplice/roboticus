@@ -35,31 +35,23 @@ func GetWalletAddress(store *db.Store) http.HandlerFunc {
 // GetSwaps returns swap service tasks via repository.
 func GetSwaps(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		svcRepo := db.NewServiceRequestsRepository(store)
-		tasks, err := svcRepo.ListByServicePattern(r.Context(), "%swap%", 20)
+		payload, err := walletstate.ReadSwaps(r.Context(), store)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to query swap tasks")
 			return
 		}
-		if tasks == nil {
-			tasks = []map[string]any{}
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"swap_tasks": tasks})
+		writeJSON(w, http.StatusOK, payload)
 	}
 }
 
 // GetTaxPayouts returns tax payout tasks via repository.
 func GetTaxPayouts(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		svcRepo := db.NewServiceRequestsRepository(store)
-		tasks, err := svcRepo.ListByServicePattern(r.Context(), "%tax%", 20)
+		payload, err := walletstate.ReadTaxPayouts(r.Context(), store)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to query tax tasks")
 			return
 		}
-		if tasks == nil {
-			tasks = []map[string]any{}
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"tax_tasks": tasks})
+		writeJSON(w, http.StatusOK, payload)
 	}
 }

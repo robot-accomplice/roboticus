@@ -346,6 +346,52 @@ func TestBuildTopicSnapshots_TracesDoesNotReplayTraceListHandlers(t *testing.T) 
 	}
 }
 
+func TestBuildTopicSnapshots_ServicesUsesSharedProducer(t *testing.T) {
+	store := testutil.TempStore(t)
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO service_requests (id, service_id, requester, parameters_json, status, quoted_amount, currency, recipient, quote_expires_at)
+		 VALUES ('svc1', 'token-swap', 'user', '{}', 'pending', 1.25, 'USDC', '0xabc', datetime('now', '+1 hour'))`); err != nil {
+		t.Fatalf("seed service request: %v", err)
+	}
+
+	snapshots := BuildTopicSnapshots(&AppState{Store: store})
+	snapshot, ok := snapshots[TopicServices]
+	if !ok {
+		t.Fatal("services topic snapshot missing")
+	}
+	payload, ok := snapshot().(map[string]any)
+	if !ok {
+		t.Fatalf("services snapshot type = %T", snapshot())
+	}
+	swaps, ok := payload["swaps"].(map[string]any)
+	if !ok {
+		t.Fatalf("swaps type = %T", payload["swaps"])
+	}
+	tasks, ok := swaps["swap_tasks"].([]map[string]any)
+	if !ok {
+		t.Fatalf("swap_tasks type = %T", swaps["swap_tasks"])
+	}
+	if len(tasks) != 1 || tasks[0]["service_id"] != "token-swap" {
+		t.Fatalf("swap tasks = %#v, want token-swap row", tasks)
+	}
+}
+
+func TestBuildTopicSnapshots_ServicesDoesNotReplayWalletHandlers(t *testing.T) {
+	raw, err := os.ReadFile("ws_topics.go")
+	if err != nil {
+		t.Fatalf("read ws_topics.go: %v", err)
+	}
+	source := string(raw)
+	for _, forbidden := range []string{
+		"invokeHandler(routes.GetSwaps",
+		"invokeHandler(routes.GetTaxPayouts",
+	} {
+		if strings.Contains(source, forbidden) {
+			t.Fatalf("services topic retained handler replay %q", forbidden)
+		}
+	}
+}
+
 func TestBuildTopicSnapshots_WorkspaceUsesSharedRosterProducer(t *testing.T) {
 	store := testutil.TempStore(t)
 	if _, err := store.ExecContext(context.Background(),

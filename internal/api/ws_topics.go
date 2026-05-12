@@ -181,9 +181,17 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 	}
 
 	snapshots[TopicServices] = func() any {
+		swaps, swapsErr := walletstate.ReadSwaps(context.Background(), state.Store)
+		if swapsErr != nil {
+			swaps = map[string]any{"error": swapsErr.Error(), "swap_tasks": []any{}}
+		}
+		taxPayouts, taxPayoutsErr := walletstate.ReadTaxPayouts(context.Background(), state.Store)
+		if taxPayoutsErr != nil {
+			taxPayouts = map[string]any{"error": taxPayoutsErr.Error(), "tax_tasks": []any{}}
+		}
 		return map[string]any{
-			"swaps":       invokeHandler(routes.GetSwaps(state.Store)),
-			"tax_payouts": invokeHandler(routes.GetTaxPayouts(state.Store)),
+			"swaps":       swaps,
+			"tax_payouts": taxPayouts,
 		}
 	}
 
