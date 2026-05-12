@@ -25,6 +25,42 @@ type TurnFeedbackResult struct {
 	ID string
 }
 
+type NicknameBackfillResult struct {
+	Updated int `json:"updated"`
+}
+
+func BackfillNicknames(ctx context.Context, store *db.Store) (NicknameBackfillResult, error) {
+	if store == nil {
+		return NicknameBackfillResult{}, errors.New("session database unavailable")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	rows, err := db.NewRouteQueries(store).SessionsWithoutNicknames(ctx)
+	if err != nil {
+		return NicknameBackfillResult{}, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	repo := db.NewSessionRepository(store)
+	var updated int
+	for rows.Next() {
+		var id string
+		var firstMsg *string
+		if err := rows.Scan(&id, &firstMsg); err != nil {
+			return NicknameBackfillResult{}, fmt.Errorf("read nickname backfill row: %w", err)
+		}
+		if err := repo.SetNickname(ctx, id, backfillNicknameFromFirstMessage(firstMsg)); err != nil {
+			return NicknameBackfillResult{}, err
+		}
+		updated++
+	}
+	if err := rows.Err(); err != nil {
+		return NicknameBackfillResult{}, err
+	}
+	return NicknameBackfillResult{Updated: updated}, nil
+}
+
 func CreateTurnFeedback(ctx context.Context, store *db.Store, input TurnFeedbackInput) (TurnFeedbackResult, error) {
 	if store == nil {
 		return TurnFeedbackResult{}, errors.New("session database unavailable")
@@ -259,4 +295,15 @@ func isMissingSchemaError(err error) bool {
 	}
 	msg := strings.ToLower(err.Error())
 	return strings.Contains(msg, "no such table") || strings.Contains(msg, "no such column")
+}
+
+func backfillNicknameFromFirstMessage(firstMsg *string) string {
+	if firstMsg == nil || *firstMsg == "" {
+		return "Untitled"
+	}
+	nick := *firstMsg
+	if len(nick) > 50 {
+		nick = nick[:50]
+	}
+	return nick
 }

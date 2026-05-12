@@ -9,6 +9,7 @@ import (
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
 	"roboticus/internal/pipeline"
+	"roboticus/internal/sessionstate"
 )
 
 // ListSessions returns all sessions, optionally filtered to only those with flight records.
@@ -138,35 +139,12 @@ func ArchiveSession(store *db.Store) http.HandlerFunc {
 // It uses the first user message (truncated to 50 chars) as the nickname.
 func BackfillNicknames(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		ctx := r.Context()
-		rows, err := db.NewRouteQueries(store).SessionsWithoutNicknames(ctx)
+		result, err := sessionstate.BackfillNicknames(r.Context(), store)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		defer func() { _ = rows.Close() }()
-
-		var updated int
-		for rows.Next() {
-			var id string
-			var firstMsg *string
-			if err := rows.Scan(&id, &firstMsg); err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to read nickname backfill row")
-				return
-			}
-			nick := "Untitled"
-			if firstMsg != nil && *firstMsg != "" {
-				nick = *firstMsg
-				if len(nick) > 50 {
-					nick = nick[:50]
-				}
-			}
-			repo := db.NewSessionRepository(store)
-			if err := repo.SetNickname(ctx, id, nick); err == nil {
-				updated++
-			}
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"updated": updated})
+		writeJSON(w, http.StatusOK, result)
 	}
 }
 

@@ -143,7 +143,12 @@ var sessionsBackfillNicknamesCmd = &cobra.Command{
 	Use:   "backfill-nicknames",
 	Short: "Generate nicknames for sessions that lack them",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return cmdutil.NonRESTControlUnavailable("session nickname backfill")
+		result, err := backfillLocalSessionNicknames(commandContext(cmd))
+		if err != nil {
+			return err
+		}
+		cmdutil.PrintJSON(result)
+		return nil
 	},
 }
 
@@ -196,6 +201,15 @@ func deleteLocalSession(ctx context.Context, id string) error {
 	}
 	defer closeStore()
 	return sessionstate.DeleteSession(ctx, store, id)
+}
+
+func backfillLocalSessionNicknames(ctx context.Context) (sessionstate.NicknameBackfillResult, error) {
+	store, closeStore, err := openSessionStore()
+	if err != nil {
+		return sessionstate.NicknameBackfillResult{}, err
+	}
+	defer closeStore()
+	return sessionstate.BackfillNicknames(ctx, store)
 }
 
 func openSessionStore() (*db.Store, func(), error) {

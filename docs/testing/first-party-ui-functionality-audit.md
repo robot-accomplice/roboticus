@@ -121,6 +121,9 @@ Static evidence:
   invocation.
 - `roboticus memory reindex` rebuilds `memory_index` through the central memory
   backfill path without running dedupe, pruning, or promotion phases.
+- `roboticus sessions backfill-nicknames` uses the shared session-state
+  nickname backfill producer. It must not call `/api/sessions/**`, and it must
+  not claim to perform live LLM nickname refinement.
 - `roboticus skills catalog-activate` enables already-installed catalog skills
   through the shared skills repository and does not use internal HTTP loopback.
 - `roboticus skills plugins enable/disable` mutates durable plugin policy in
