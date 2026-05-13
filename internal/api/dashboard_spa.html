@@ -3293,6 +3293,65 @@
     });
   }
 
+  function requestDashboardInput(message, options) {
+    options = options || {};
+    return new Promise(function(resolve) {
+      var existing = document.getElementById('dashboard-input-overlay');
+      if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+      var overlay = document.createElement('div');
+      overlay.id = 'dashboard-input-overlay';
+      overlay.setAttribute('role', 'dialog');
+      overlay.setAttribute('aria-modal', 'true');
+      overlay.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,0.62);display:flex;align-items:center;justify-content:center;padding:1rem';
+      var panel = document.createElement('div');
+      panel.style.cssText = 'max-width:34rem;width:min(34rem,100%);background:var(--surface);border:1px solid var(--border);box-shadow:0 20px 70px rgba(0,0,0,0.45);border-radius:var(--radius);padding:1rem;color:var(--text)';
+      var title = document.createElement('div');
+      title.style.cssText = 'font-family:var(--font-headline);font-size:0.75rem;letter-spacing:0.16em;text-transform:uppercase;color:var(--accent);margin-bottom:0.75rem';
+      title.textContent = options.title || 'Input Required';
+      var body = document.createElement('div');
+      body.style.cssText = 'white-space:pre-wrap;line-height:1.45;color:var(--text);font-size:0.9rem;margin-bottom:0.75rem';
+      body.textContent = message || 'Enter a value.';
+      var input = document.createElement(options.multiline ? 'textarea' : 'input');
+      input.className = 'input';
+      input.style.cssText = 'width:100%;margin-bottom:1rem;font-family:var(--font-mono)';
+      if (!options.multiline) input.type = 'text';
+      if (options.placeholder) input.placeholder = options.placeholder;
+      if (options.value) input.value = options.value;
+      var actions = document.createElement('div');
+      actions.style.cssText = 'display:flex;gap:0.5rem;justify-content:flex-end';
+      var cancel = document.createElement('button');
+      cancel.className = 'btn secondary';
+      cancel.type = 'button';
+      cancel.textContent = options.cancelLabel || 'Cancel';
+      var submit = document.createElement('button');
+      submit.className = 'btn';
+      submit.type = 'button';
+      submit.textContent = options.submitLabel || 'Submit';
+      actions.appendChild(cancel);
+      actions.appendChild(submit);
+      panel.appendChild(title);
+      panel.appendChild(body);
+      panel.appendChild(input);
+      panel.appendChild(actions);
+      overlay.appendChild(panel);
+      var done = function(value) {
+        document.removeEventListener('keydown', onKey);
+        if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+        resolve(value);
+      };
+      var onKey = function(e) {
+        if (e.key === 'Escape') done(null);
+        if (e.key === 'Enter' && !options.multiline) done(input.value);
+      };
+      cancel.addEventListener('click', function() { done(null); });
+      submit.addEventListener('click', function() { done(input.value); });
+      overlay.addEventListener('click', function(e) { if (e.target === overlay) done(null); });
+      document.addEventListener('keydown', onKey);
+      document.body.appendChild(overlay);
+      input.focus();
+    });
+  }
+
   function firstPartyControlUnavailable(surface) {
     var msg = (surface || 'This control') + ' is not available in this dashboard build yet. Use the CLI or wait for the dedicated websocket control seam.';
     toast(msg, 'warning');
@@ -10720,24 +10779,31 @@
       };
       var nextStatus = statusByAction[taskAction];
       if (!nextStatus) { toast('Unknown revenue task action'); return; }
-      if (taskAction === 'confirm') {
-        var txHash = window.prompt('Enter the transaction hash to confirm:', '');
-        if (!txHash || !txHash.trim()) return;
-      } else if (taskAction === 'fail') {
-        var reason = window.prompt('Enter the failure reason:', '');
-        if (!reason || !reason.trim()) return;
-      } else if (taskAction === 'submit') {
-        var calldata = window.prompt('Enter calldata (0x...) for submission:', '');
-        if (!calldata || !calldata.trim()) return;
-        var contractAddress = window.prompt('Optional contract address override (leave blank to use configured task source):', '') || '';
-      }
-      revenueTaskBtn.disabled = true;
-      App._wsControlRequest('service_task.transition', {
+      var taskPatch = {
         id: requestId,
         kind: taskKind,
         action: taskAction,
         status: nextStatus
-      }, 30000).then(function() {
+      };
+      if (taskAction === 'confirm') {
+        var txHash = await requestDashboardInput('Enter the transaction hash to confirm this service payment.', {
+          title: 'Confirm Payment',
+          submitLabel: 'Confirm',
+          placeholder: '0x...'
+        });
+        if (!txHash || !txHash.trim()) return;
+        taskPatch.payment_tx_hash = txHash.trim();
+      } else if (taskAction === 'fail') {
+        var reason = await requestDashboardInput('Enter the failure reason for this service task.', {
+          title: 'Fail Service Task',
+          submitLabel: 'Mark Failed',
+          multiline: true
+        });
+        if (!reason || !reason.trim()) return;
+        taskPatch.failure_reason = reason.trim();
+      }
+      revenueTaskBtn.disabled = true;
+      App._wsControlRequest('service_task.transition', taskPatch, 30000).then(function() {
         toast('Revenue task updated');
         App._wsSubscribe(['services']);
       }).catch(function(err) {

@@ -581,11 +581,14 @@ func TestDashboard_InternalMutationsUseWebSocketControlNotREST(t *testing.T) {
 			t.Fatalf("dashboard internal mutation must not call REST path containing %q", needle)
 		}
 	}
-	if strings.Contains(content, "confirm(") {
-		t.Fatal("dashboard first-party confirmations must use requestDashboardConfirmation, not native window.confirm")
+	for _, forbiddenDialog := range []string{"confirm(", "prompt(", "window.confirm", "window.prompt"} {
+		if strings.Contains(content, forbiddenDialog) {
+			t.Fatalf("dashboard first-party dialogs must not use native browser dialog %q", forbiddenDialog)
+		}
 	}
 	for _, needle := range []string{
 		"function requestDashboardConfirmation(message, options)",
+		"function requestDashboardInput(message, options)",
 		"requestDashboardConfirmation('Remove ' + provName + ' API key from keystore?'",
 		"requestUnsafeConfigConfirmation(err).then(function(confirmed)",
 	} {

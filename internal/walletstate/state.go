@@ -40,6 +40,11 @@ type Address struct {
 	Network string `json:"network"`
 }
 
+type ServiceTaskTransition struct {
+	PaymentTxHash string
+	FailureReason string
+}
+
 func EmptyBalance() Balance {
 	return Balance{
 		Currency: DefaultCurrency,
@@ -133,7 +138,7 @@ func ReadTaxPayouts(ctx context.Context, store *db.Store) (map[string]any, error
 	return map[string]any{"tax_tasks": tasks}, nil
 }
 
-func TransitionServiceTask(ctx context.Context, store *db.Store, id, status string) (map[string]string, error) {
+func TransitionServiceTask(ctx context.Context, store *db.Store, id, status string, transitions ...ServiceTaskTransition) (map[string]string, error) {
 	if store == nil {
 		return nil, errors.New("service task database unavailable")
 	}
@@ -148,10 +153,23 @@ func TransitionServiceTask(ctx context.Context, store *db.Store, id, status stri
 	if status == "" {
 		return nil, errors.New("service task status is required")
 	}
-	if err := db.NewServiceRequestsRepository(store).UpdateStatus(ctx, id, status); err != nil {
+	var transition ServiceTaskTransition
+	if len(transitions) > 0 {
+		transition = transitions[0]
+	}
+	transition.PaymentTxHash = strings.TrimSpace(transition.PaymentTxHash)
+	transition.FailureReason = strings.TrimSpace(transition.FailureReason)
+	if err := db.NewServiceRequestsRepository(store).UpdateStatusDetails(ctx, id, status, transition.PaymentTxHash, transition.FailureReason); err != nil {
 		return nil, err
 	}
-	return map[string]string{"id": id, "status": status}, nil
+	result := map[string]string{"id": id, "status": status}
+	if transition.PaymentTxHash != "" {
+		result["payment_tx_hash"] = transition.PaymentTxHash
+	}
+	if transition.FailureReason != "" {
+		result["failure_reason"] = transition.FailureReason
+	}
+	return result, nil
 }
 
 func readServiceTasks(ctx context.Context, store *db.Store, pattern string) ([]map[string]any, error) {

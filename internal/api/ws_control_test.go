@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"roboticus/internal/core"
 	"roboticus/internal/cronstate"
@@ -1134,9 +1135,25 @@ func TestWebSocketControl_ServiceTaskTransitionUsesWalletState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal service transition: %v", err)
 	}
-	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{Store: store}, payload)
+	bus := NewEventBus(1)
+	events := bus.Subscribe()
+	defer bus.Unsubscribe(events)
+
+	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{Store: store, Bus: bus}, payload)
 	if msg.Type != "service_task.transition.response" {
 		t.Fatalf("service transition type = %q data=%#v", msg.Type, msg.Data)
+	}
+	select {
+	case raw := <-events:
+		var event map[string]any
+		if err := json.Unmarshal([]byte(raw), &event); err != nil {
+			t.Fatalf("unmarshal services event: %v", err)
+		}
+		if event["type"] != TopicServices+".changed" {
+			t.Fatalf("event type = %v, want %s.changed", event["type"], TopicServices)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("service transition did not notify services topic")
 	}
 	var status string
 	if err := store.QueryRowContext(context.Background(), `SELECT status FROM service_requests WHERE id = 'svc1'`).Scan(&status); err != nil {
@@ -1144,6 +1161,44 @@ func TestWebSocketControl_ServiceTaskTransitionUsesWalletState(t *testing.T) {
 	}
 	if status != "in_progress" {
 		t.Fatalf("service status = %q, want in_progress", status)
+	}
+	snapshots := BuildTopicSnapshots(&AppState{Store: store})
+	services := snapshots[TopicServices]().(map[string]any)
+	swaps := services["swaps"].(map[string]any)
+	tasks := swaps["swap_tasks"].([]map[string]any)
+	if len(tasks) != 1 || tasks[0]["status"] != "in_progress" {
+		t.Fatalf("refreshed service snapshot tasks = %#v, want in_progress", tasks)
+	}
+}
+
+func TestWebSocketControl_ServiceTaskTransitionPersistsEvidence(t *testing.T) {
+	store := testutil.TempStore(t)
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO service_requests (id, service_id, requester, parameters_json, status, quoted_amount, currency, recipient, quote_expires_at)
+		 VALUES ('svc-evidence', 'token-swap', 'user', '{}', 'pending', 1.25, 'USDC', '0xabc', datetime('now', '+1 hour'))`); err != nil {
+		t.Fatalf("seed service request: %v", err)
+	}
+	payload, err := json.Marshal(ControlCommand{
+		Command: controlServiceTask,
+		Patch: map[string]any{
+			"id":              "svc-evidence",
+			"status":          "payment_verified",
+			"payment_tx_hash": "0xabc123",
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal service transition: %v", err)
+	}
+	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{Store: store}, payload)
+	if msg.Type != "service_task.transition.response" {
+		t.Fatalf("service transition type = %q data=%#v", msg.Type, msg.Data)
+	}
+	var status, txHash, verifiedAt string
+	if err := store.QueryRowContext(context.Background(), `SELECT status, COALESCE(payment_tx_hash, ''), COALESCE(payment_verified_at, '') FROM service_requests WHERE id = 'svc-evidence'`).Scan(&status, &txHash, &verifiedAt); err != nil {
+		t.Fatalf("query service evidence: %v", err)
+	}
+	if status != "payment_verified" || txHash != "0xabc123" || verifiedAt == "" {
+		t.Fatalf("service evidence = status:%q tx:%q verified:%q", status, txHash, verifiedAt)
 	}
 }
 

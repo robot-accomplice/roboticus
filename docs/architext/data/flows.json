@@ -116,8 +116,8 @@
           "from": "web-dashboard",
           "to": "websocket-control-plane",
           "action": "send confirmed control command",
-          "summary": "Controls such as skills, plugins, roster, cron, sessions, MCP catalog/test/refresh, channels, and agency use typed websocket commands.",
-          "data": ["operator-input", "runtime-config", "secrets"]
+          "summary": "Controls such as skills, plugins, roster, cron, sessions, MCP catalog/test/refresh, channels, wallet service tasks, and agency use typed websocket commands.",
+          "data": ["operator-input", "runtime-config", "secrets", "wallet-data"]
         },
         {
           "id": "delegate-control",

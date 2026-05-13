@@ -1207,7 +1207,10 @@ func handleServiceTaskTransitionControl(ctx context.Context, deps WSHandlerDeps,
 	requestID, _ := cmd.Patch["request_id"].(string)
 	id := stringFromPatch(cmd.Patch, "id")
 	status := stringFromPatch(cmd.Patch, "status")
-	result, err := walletstate.TransitionServiceTask(ctx, deps.Store, id, status)
+	result, err := walletstate.TransitionServiceTask(ctx, deps.Store, id, status, walletstate.ServiceTaskTransition{
+		PaymentTxHash: stringFromPatch(cmd.Patch, "payment_tx_hash"),
+		FailureReason: stringFromPatch(cmd.Patch, "failure_reason"),
+	})
 	if errors.Is(err, db.ErrNoRowsAffected) {
 		return controlErrorWithRequest("service_task.transition.error", "not_found", "service task not found", nil, requestID)
 	}

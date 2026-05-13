@@ -43,7 +43,7 @@ loopback and are outside this audit.
 | CLI local read/report commands | Most config, update, wallet, status, session read/write, scheduler read/write, memory read/search/stats, skills read/export/catalog, plugin list/info, channel list/health/dead-letter, admin stats/roster/subagents, and model diagnostics paths now use local producers. | Partially closed. Detailed command-level status remains in `docs/testing/cli-api-boundary-audit.md`. |
 | CLI live daemon controls | Commands that formerly used `/api/**` now either call local/shared services or return an explicit unavailable error until a non-REST local/control seam exists. | Closed for the current code path. Preserve the static test that rejects CLI REST loopback. |
 | TUI (`cmd/tuicmd`, `internal/tui`) | The TUI launcher and TUI session/message commands no longer perform REST calls. They are disabled until a non-REST session/message seam exists. | Closed for the current code path. The feature remains unavailable until rebuilt on a permitted seam. |
-| Dashboard SPA (`internal/api/dashboard_spa.html`) | Runtime same-origin `/api/**` fetches are blocked before the dashboard API helper is defined, websocket connection no longer depends on `/api/ws-ticket`, and authority-bearing model/plugin controls use websocket/control commands backed by shared services. Overview core, skills, plugins, channels, wallet, breakers, and overview stats reads now consume websocket snapshots. Static tests also reject bypass transports such as direct `nativeFetch`, `XMLHttpRequest`, `sendBeacon`, or `EventSource`. Legacy read call sites remain and must be removed panel-by-panel as topic snapshots and websocket controls cover each surface. Scheduler migration is tracked in `docs/plans/v1.1.0-dashboard-scheduler-websocket.md`; skills/plugins control cleanup is tracked in `docs/plans/v1.1.0-dashboard-skills-websocket.md`. | Open release debt. The blocker prevents execution, but retained product-owned Web UI REST callsites are not an acceptable final architecture. |
+| Dashboard SPA (`internal/api/dashboard_spa.html`) | Runtime same-origin `/api/**` fetches are blocked before the dashboard API helper is defined, websocket connection no longer depends on `/api/ws-ticket`, and product controls use websocket/control commands backed by shared services. Dashboard reads consume websocket snapshots/events for the validated first-party surfaces, and static tests reject same-origin `/api/**`, alternate browser transports, and native browser dialogs for product controls. Remaining dashboard work is tracked as topic/control coverage and browser evidence, not as tolerated REST debt. | Closed for internal REST loopback. Keep the first-party functionality audit open for visible-surface completion and browser drills. |
 | Webchannel topic bridge (`internal/api/ws_topics.go`) | Workspace, scheduler, themes, skills, skills catalog, plugins, channels, config capabilities/schema/keystore status, wallet, wallet service tasks, breakers, routing breaker status, routing diagnostics, benchmark exercise summaries, overview stats, stats transactions, stats efficiency, provider capacity, model-selection, recommendation, observability trace-page, delegation, agent status, available models, roster, subagents, approvals, and MCP server snapshots use shared producers. | Closed for handler replay. `ws_topics.go` must not import `httptest`, build HTTP handler maps, or invoke route handlers as state producers. |
 | Live behavior soak script (`scripts/run-agent-behavior-soak.py`) | The soak intentionally calls `/api/health`, `/api/sessions`, `/api/agent/message`, `/api/turns/{id}/tools`, and `/api/traces/{id}`. | Accepted test-harness exception. The soak validates the externally exposed daemon channel and should remain distinct from direct in-process unit/integration tests. |
 | API route tests | Route and response-shape tests use `/api/**` paths through `httptest`. | Accepted. These are API contract tests, not intra-application loopback. |
@@ -55,13 +55,14 @@ loopback and are outside this audit.
 now pins the zero product-owned Web UI, TUI, or CLI internal API callers rule for
 compiled product surfaces. Any new CLI/TUI REST helper, direct `/api/**` literal,
 or `cmdutil` API wrapper is a test failure. Dashboard runtime fetches are blocked
-centrally while the remaining read panels are moved to websocket topic snapshots.
+centrally, and validated first-party dashboard state is supplied by websocket
+topics/control commands backed by shared producers/services.
 `internal/api/dashboard_modularity_test.go::TestDashboard_InternalAPIBlockerHasNoBypassTransport`
 keeps the dashboard blocker ahead of the API helper and rejects alternate browser
 transport bypasses.
 `docs/testing/dashboard-api-boundary-validation.md` is the dashboard-specific
 validation ledger. It records every migrated surface family, the event-first
-update preference, and the remaining explicitly validated REST debt, and
+update preference, and the remaining topic/control validation gaps, and
 `TestDashboard_RemainingInternalAPICallsAreExplicitlyValidated` fails any new
 unclassified dashboard `/api/**` callsite.
 
@@ -94,11 +95,8 @@ and API contract tests only.
 
 The broader application boundary remains open until:
 
-1. Dashboard read paths use dashboard-private webchannels backed by shared
-   producers instead of public API polling.
-2. TUI message/session flows are rebuilt on an internal channel/pipeline seam.
-3. `ws_topics.go` no longer uses HTTP handlers as producers and remains pinned
-   by a static regression test.
-4. CLI live-control commands disabled in this pass are rebuilt on non-REST local/control seams.
-5. Dashboard static callsite cleanup removes the inert legacy `/api/**` reads after websocket
-   snapshots cover their panels.
+1. TUI message/session flows are rebuilt on an internal channel/pipeline seam.
+2. CLI live-control commands disabled in earlier passes are rebuilt on
+   non-REST local/control seams where the product claims live control.
+3. First-party UI/browser evidence proves every visible dashboard control that
+   remains in the release surface.
