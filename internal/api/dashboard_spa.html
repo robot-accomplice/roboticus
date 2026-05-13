@@ -7809,6 +7809,7 @@
           if (!modelRows) modelRows = '<div class="card" style="padding:0.75rem;color:var(--muted)">No models configured. Add one below to set a primary model.</div>';
           var modelOptionEntries = self._buildModelOptionEntries({
             config: draft,
+            discoveredModels: self._cachedModels || [],
             includeControlModes: false
           });
           var knownModelOptions = modelOptionEntries.map(function(entry) {
@@ -12904,7 +12905,7 @@
       efficiency: ['stats', 'routing', 'recommendations', 'models', 'config'],
       recommendations: ['recommendations'],
       wallet: ['wallet', 'services', 'stats'],
-      settings: ['config'],
+      settings: ['config', 'models'],
       workspace: ['workspace']
     };
     return topicMap[page] || [];
@@ -12926,6 +12927,7 @@
     },
     'models.snapshot': function(data) {
       if (data && data.models) App._cachedModels = data.models;
+      if (App.page === 'settings' && App._settingsMode === 'models') App.navigate('settings');
     },
     'config.snapshot': function(data) {
       App._configSnapshot = data || { config: {}, capabilities: {}, schema: { fields: [] }, keystore: {} };

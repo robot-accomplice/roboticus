@@ -217,7 +217,7 @@ func TestDashboard_PageNavigationSubscribesToTopicSnapshots(t *testing.T) {
 		"_renderModelDiscoverySummary",
 		"Available model sources",
 		"Detected and catalog models remain available through the Add model field.",
-		"settings: ['config']",
+		"settings: ['config', 'models']",
 		"skills: ['skills', 'plugins']",
 		"agents: ['roster', 'subagents', 'workspace']",
 		"metrics: ['stats', 'sessions', 'traces', 'routing', 'breakers']",
@@ -225,6 +225,26 @@ func TestDashboard_PageNavigationSubscribesToTopicSnapshots(t *testing.T) {
 	for _, needle := range required {
 		if !strings.Contains(content, needle) {
 			t.Fatalf("dashboard missing page topic subscription contract %q", needle)
+		}
+	}
+}
+
+func TestDashboard_SettingsModelOrderUsesModelSnapshot(t *testing.T) {
+	data, err := os.ReadFile("dashboard_spa.html")
+	if err != nil {
+		t.Skipf("dashboard_spa.html not found: %v", err)
+	}
+	content := string(data)
+
+	for _, needle := range []string{
+		"settings: ['config', 'models']",
+		"discoveredModels: self._cachedModels || []",
+		"if (App.page === 'settings' && App._settingsMode === 'models') App.navigate('settings');",
+		"Configured order is the active preference list.",
+		"Detected and catalog models remain available through the Add model field.",
+	} {
+		if !strings.Contains(content, needle) {
+			t.Fatalf("settings model-order page does not use model snapshot evidence %q", needle)
 		}
 	}
 }

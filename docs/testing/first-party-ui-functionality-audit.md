@@ -117,6 +117,11 @@ Current isolated Web UI evidence:
   model discovery. Showing only the configured primary/fallback rows without a
   visible available-model summary overclaims that the model catalog has
   disappeared when it is merely available through the add-model selector.
+- Settings Model Order depends on both `config.snapshot` and `models.snapshot`.
+  The configured preference list comes from config; detected/available models
+  come from the shared model inventory producer. The dashboard must not render
+  the model-order page from config alone and imply that unconfigured-but-known
+  models have been deleted.
 - The May 13 isolated browser re-pass used
   `HOME=/tmp/roboticus-ui-audit-home.TjchH0`,
   `ROBOTICUS_PROFILE=ui-audit`, and `localhost:18889` after the
