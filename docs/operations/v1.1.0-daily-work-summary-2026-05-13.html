@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Roboticus v1.1.0 Daily Work Summary - 2026-05-13</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #090712;
+      --panel: #171026;
+      --panel-2: #211337;
+      --text: #f0e9ff;
+      --muted: #a996bd;
+      --cyan: #00e5ff;
+      --pink: #ff2f7d;
+      --green: #46e88a;
+      --amber: #ffd166;
+      --red: #ff5c7a;
+      --line: #392350;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 32px;
+      background: radial-gradient(circle at top left, #22123f 0, var(--bg) 42%);
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.5;
+    }
+
+    main {
+      max-width: 1180px;
+      margin: 0 auto;
+    }
+
+    h1, h2, h3 {
+      margin: 0;
+      letter-spacing: 0.02em;
+    }
+
+    h1 {
+      color: var(--cyan);
+      font-size: 2rem;
+      margin-bottom: 8px;
+    }
+
+    h2 {
+      color: var(--pink);
+      font-size: 1.2rem;
+      margin: 28px 0 12px;
+      text-transform: uppercase;
+    }
+
+    h3 {
+      color: var(--amber);
+      font-size: 1rem;
+      margin: 20px 0 8px;
+    }
+
+    p {
+      margin: 0 0 12px;
+    }
+
+    code {
+      color: var(--cyan);
+      background: #10091c;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      padding: 1px 5px;
+    }
+
+    .meta, .card {
+      background: linear-gradient(180deg, var(--panel), var(--panel-2));
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 18px;
+      margin: 14px 0;
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.28);
+    }
+
+    .meta {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+    }
+
+    .label {
+      color: var(--muted);
+      display: block;
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+    }
+
+    .value {
+      color: var(--text);
+      font-weight: 650;
+    }
+
+    .decision {
+      border-left: 4px solid var(--amber);
+    }
+
+    .agent-decision {
+      border-left-color: var(--cyan);
+    }
+
+    .user-decision {
+      border-left-color: var(--pink);
+    }
+
+    .status-pass {
+      color: var(--green);
+      font-weight: 700;
+    }
+
+    .status-blocked {
+      color: var(--amber);
+      font-weight: 700;
+    }
+
+    .status-risk {
+      color: var(--red);
+      font-weight: 700;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 8px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+    }
+
+    th, td {
+      border-bottom: 1px solid var(--line);
+      padding: 10px 12px;
+      vertical-align: top;
+      text-align: left;
+    }
+
+    th {
+      color: var(--muted);
+      font-size: 0.78rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      background: #120b20;
+    }
+
+    tr:last-child td {
+      border-bottom: 0;
+    }
+
+    ul {
+      margin: 8px 0 0 20px;
+      padding: 0;
+    }
+
+    li {
+      margin: 5px 0;
+    }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Roboticus v1.1.0 Daily Work Summary</h1>
+  <div class="meta">
+    <div>
+      <span class="label">Date</span>
+      <span class="value">2026-05-13</span>
+    </div>
+    <div>
+      <span class="label">Branch</span>
+      <span class="value"><code>c/v1.1.0-program</code></span>
+    </div>
+    <div>
+      <span class="label">Release posture</span>
+      <span class="value">Not released; stop before ceremony</span>
+    </div>
+    <div>
+      <span class="label">State boundary</span>
+      <span class="value">Isolated development/test state only</span>
+    </div>
+  </div>
+
+  <section class="card">
+    <h2>Executive Summary</h2>
+    <p>
+      Today's work focused on closing first-party surface gaps for <code>v1.1.0</code>,
+      especially the Web UI, CLI, and TUI seams that had drifted into incomplete,
+      REST-dependent, or misleading states. The practical outcome is that the dashboard
+      now relies more consistently on websocket snapshot/control seams, the CLI taxonomy
+      is more coherent, the TUI local lifecycle proof is closed, and the core automated
+      gates currently pass on the program branch.
+    </p>
+    <p>
+      The release is still not ready for ceremony. Remaining blockers are live/manual
+      evidence items: audible voice conversation, real camera/vision grounding, live mail
+      smoke, Windows stale-sidecar verification, and final release-candidate reruns of
+      the strict gates after the remaining work is complete.
+    </p>
+  </section>
+
+  <section class="card decision user-decision">
+    <h2>User Architectural Decisions</h2>
+    <ul>
+      <li><strong>Production isolation is mandatory.</strong> Development, tests, soaks, and audits must not inspect or mutate the operator's production <code>~/.roboticus</code> state.</li>
+      <li><strong>REST APIs are external integration surfaces only.</strong> First-party Web UI behavior must use websocket topics/control rather than same-origin Roboticus REST loopback.</li>
+      <li><strong>CLI and TUI should use local internals when same-process.</strong> They should not route through external integration seams when direct access to shared runtime services is available.</li>
+      <li><strong>Strict <code>v1.1.0</code> scope includes TUI, Web UI, CLI, voice, camera/vision, mail, Windows repair, local soaks, and DeepSeek compatibility evidence.</strong> These are release gates, not optional polish.</li>
+      <li><strong>Agency/autonomy requires cloud-token budget control.</strong> Unattended proactive work needs an explicit operator-controlled cloud budget.</li>
+      <li><strong>Mechanic owns diagnostics and repair.</strong> <code>check</code> and <code>defrag</code> belong under <code>mechanic</code>, and <code>doctor</code> should be removed as an alias/analogy.</li>
+      <li><strong>Voice is not complete until bidirectional audible use works.</strong> A user must speak to the agent and hear the response.</li>
+      <li><strong>Camera/vision is not complete until real capture grounds behavior.</strong> The agent must use the webcam to view and meaningfully describe or act on the observed environment.</li>
+      <li><strong>Provider health labels must be evidence-backed.</strong> Vague states such as <code>hot</code> are not user-meaningful, and <code>healthy</code> must not be shown for unconfigured, inaccessible, or token-exhausted providers.</li>
+      <li><strong>Settings must render the full possible surface.</strong> The UI should show all possible settings and populate configured/default values rather than hiding fields when sections are absent.</li>
+    </ul>
+  </section>
+
+  <section class="card decision agent-decision">
+    <h2>Agent Implementation Decisions</h2>
+    <ul>
+      <li><strong>Settings channel defaults were treated as a release-gate Web UI defect.</strong> I fixed the renderer centrally with default section seeding and channel-default merging rather than adding ad hoc per-control fallbacks.</li>
+      <li><strong>Browser validation used isolated state.</strong> I ran the dashboard checks against a temporary home/profile and avoided production state.</li>
+      <li><strong>The session new-button issue was not patched from a false signal.</strong> A Node wrapper click appeared to no-op, but Playwright MCP confirmed the real product click path worked, so I did not add speculative code.</li>
+      <li><strong>The unused duplicate route helper was removed as a lint-gate fix.</strong> The active equivalent remains in <code>internal/turnstate/state.go</code>.</li>
+      <li><strong>The daily summary is recorded as a source-controlled HTML operations artifact.</strong> This preserves the architectural decision trail outside chat history.</li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2>Implemented Work</h2>
+    <h3>Web UI</h3>
+    <ul>
+      <li>Migrated skill source editing, plugin catalog installation, model-order controls, trace/detail panels, flight recorder detail, and other dashboard surfaces toward websocket snapshot/control seams.</li>
+      <li>Made dashboard topic loading recoverable instead of leaving pages stuck on loading panels.</li>
+      <li>Clarified plugin catalog availability and metadata-only catalog states.</li>
+      <li>Resolved plugin archive subdirectory handling for catalog installs.</li>
+      <li>Preserved trace detail and flight recorder data from dashboard snapshots.</li>
+      <li>Improved agents list layout so descriptions remain in normal flow rather than drifting into narrow side columns.</li>
+      <li>Rendered full channel settings defaults, then seeded missing settings sections so Telegram and other channel fields appear with useful default values.</li>
+      <li>Added snapshot degradation visibility for memory tabs and evidence-backed provider capacity labels.</li>
+    </ul>
+
+    <h3>Agency And Autonomy</h3>
+    <ul>
+      <li>Added agency cloud-token budget control and mapped it into release evidence.</li>
+      <li>Kept agency/autonomy authority changes on confirmed websocket/control or CLI authority paths instead of generic REST config saves.</li>
+    </ul>
+
+    <h3>CLI And TUI</h3>
+    <ul>
+      <li>Closed TUI local lifecycle proof through local runtime services rather than REST loopback.</li>
+      <li>Rendered TUI terminal failures as framework-originated messages.</li>
+      <li>Recorded CLI/TUI release-gate evidence and loopback-trap evidence.</li>
+      <li>Verified CLI taxonomy: <code>mechanic</code> owns <code>check</code> and <code>defrag</code>; <code>doctor</code>, root <code>check</code>, and root <code>defrag</code> are absent from help.</li>
+    </ul>
+
+    <h3>Release Evidence</h3>
+    <ul>
+      <li>Recorded Web UI liveness proof for current-code dashboard chat.</li>
+      <li>Recorded dashboard websocket validation evidence.</li>
+      <li>Updated architecture audit and release notes with current unit, lint, and race validation evidence.</li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2>Commit Timeline</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Commit</th>
+          <th>Time</th>
+          <th>Summary</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td><code>22801ac3</code></td><td>00:17</td><td>Move skill source editing to websocket seam</td></tr>
+        <tr><td><code>4067c745</code></td><td>01:11</td><td>Clarify plugin catalog availability in dashboard</td></tr>
+        <tr><td><code>b07271aa</code></td><td>01:32</td><td>Add agency cloud token budget control</td></tr>
+        <tr><td><code>fc611e67</code></td><td>01:37</td><td>Map agency cloud budget release evidence</td></tr>
+        <tr><td><code>e2393e7d</code></td><td>01:47</td><td>Make dashboard topic loading recoverable</td></tr>
+        <tr><td><code>f5d66939</code></td><td>01:53</td><td>Record dashboard topic loading validation</td></tr>
+        <tr><td><code>c0dbd013</code></td><td>02:05</td><td>Clarify dashboard model availability state</td></tr>
+        <tr><td><code>7ad8a4ef</code></td><td>02:19</td><td>Preserve trace detail in dashboard snapshots</td></tr>
+        <tr><td><code>e6672cab</code></td><td>02:23</td><td>Render flight recorder from trace snapshots</td></tr>
+        <tr><td><code>8f08a12b</code></td><td>02:40</td><td>Move turn detail panels to websocket seam</td></tr>
+        <tr><td><code>e96a8a14</code></td><td>02:44</td><td>Remove dashboard read fallback placeholder</td></tr>
+        <tr><td><code>c1454b2f</code></td><td>02:56</td><td>Record dashboard websocket validation evidence</td></tr>
+        <tr><td><code>081c1acd</code></td><td>03:03</td><td>Record current web UI liveness proof</td></tr>
+        <tr><td><code>a3a982c3</code></td><td>03:38</td><td>Close TUI local lifecycle proof</td></tr>
+        <tr><td><code>72f81f05</code></td><td>03:46</td><td>Render TUI terminal failures as framework messages</td></tr>
+        <tr><td><code>3e3bbeaa</code></td><td>03:50</td><td>Record CLI and TUI release-gate evidence</td></tr>
+        <tr><td><code>a802ed7f</code></td><td>04:01</td><td>Close CLI loopback trap evidence</td></tr>
+        <tr><td><code>3f994613</code></td><td>04:08</td><td>Use model snapshots in settings model order</td></tr>
+        <tr><td><code>964dc76e</code></td><td>04:12</td><td>Surface memory snapshot degradation across tabs</td></tr>
+        <tr><td><code>14a4dc7c</code></td><td>04:15</td><td>Pin evidence-backed capacity labels</td></tr>
+        <tr><td><code>0e0f29ba</code></td><td>04:21</td><td>Pin agents list layout readability</td></tr>
+        <tr><td><code>a2914a6a</code></td><td>04:28</td><td>Align settings refresh topic recovery</td></tr>
+        <tr><td><code>4e564050</code></td><td>04:34</td><td>Resolve catalog plugin archive subdirs</td></tr>
+        <tr><td><code>eff0080d</code></td><td>04:38</td><td>Prefer trace snapshots with stage detail</td></tr>
+        <tr><td><code>c14fdc2a</code></td><td>04:50</td><td>Report catalog status in dashboard snapshots</td></tr>
+        <tr><td><code>48af32b7</code></td><td>04:58</td><td>Record help modal audit evidence</td></tr>
+        <tr><td><code>d4c396a2</code></td><td>05:03</td><td>Report metadata-only plugin catalogs</td></tr>
+        <tr><td><code>ec80c049</code></td><td>05:11</td><td>Render full channel settings defaults</td></tr>
+        <tr><td><code>6d9dc4ff</code></td><td>05:39</td><td>Seed channel setting defaults in form view</td></tr>
+        <tr><td><code>26b6c2a6</code></td><td>05:55</td><td>Remove unused route helper</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Validation Completed Today</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Gate</th>
+          <th>Status</th>
+          <th>Evidence</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Dashboard isolated browser route audit</td>
+          <td class="status-pass">Pass</td>
+          <td>All primary nav routes checked on isolated state with no loopback blocker and no stuck websocket-loading panel.</td>
+        </tr>
+        <tr>
+          <td>Settings hard refresh</td>
+          <td class="status-pass">Pass</td>
+          <td>Settings tabs rendered after refresh; channel defaults populated; no stale loading panel.</td>
+        </tr>
+        <tr>
+          <td>Focused Web UI boundary tests</td>
+          <td class="status-pass">Pass</td>
+          <td><code>go test ./internal/api -run ... -count=1</code></td>
+        </tr>
+        <tr>
+          <td>Focused CLI/TUI boundary tests</td>
+          <td class="status-pass">Pass</td>
+          <td><code>go test ./internal/tui ./cmd/tuicmd ./cmd -run ... -count=1</code></td>
+        </tr>
+        <tr>
+          <td>Unit tests</td>
+          <td class="status-pass">Pass</td>
+          <td><code>go test ./...</code></td>
+        </tr>
+        <tr>
+          <td>Lint</td>
+          <td class="status-pass">Pass</td>
+          <td><code>golangci-lint run ./...</code></td>
+        </tr>
+        <tr>
+          <td>Race tests</td>
+          <td class="status-pass">Pass</td>
+          <td><code>go test -race -timeout 20m ./...</code></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Remaining Release Blockers</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Blocker</th>
+          <th>Status</th>
+          <th>Why It Still Matters</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Audible voice conversation</td>
+          <td class="status-blocked">Blocked</td>
+          <td>Foundation tests exist, but release requires user-confirmed STT to pipeline to TTS playback.</td>
+        </tr>
+        <tr>
+          <td>Real camera/vision grounding</td>
+          <td class="status-blocked">Blocked</td>
+          <td>Capture foundation exists, but release requires a real frame routed through canonical multimodal content and used by the agent to ground a response/action.</td>
+        </tr>
+        <tr>
+          <td>Live mail smoke</td>
+          <td class="status-blocked">Blocked</td>
+          <td>IMAP/POP3/SMTP services need live isolated credentials or Proton Bridge endpoints for release evidence.</td>
+        </tr>
+        <tr>
+          <td>Windows stale-sidecar verification</td>
+          <td class="status-blocked">Blocked</td>
+          <td>The shared repair path is tested, but the locked Windows executable scenario needs live Windows confirmation.</td>
+        </tr>
+        <tr>
+          <td>Final release-candidate gates</td>
+          <td class="status-blocked">Pending</td>
+          <td>After remaining fixes, rerun full unit/lint/race, live smoke, soak/fuzz, local behavior soak, and DeepSeek diagnostic behavior soak from the final candidate commit.</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+</body>
+</html>
