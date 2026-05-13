@@ -758,6 +758,38 @@ func TestDashboard_PromptPerformanceTuningContract(t *testing.T) {
 	}
 }
 
+func TestDashboard_AgentsListLayoutKeepsDescriptionsReadable(t *testing.T) {
+	data, err := os.ReadFile("dashboard_spa.html")
+	if err != nil {
+		t.Skipf("dashboard_spa.html not found: %v", err)
+	}
+	content := string(data)
+
+	required := []string{
+		"grid-template-columns:repeat(auto-fit,minmax(11rem,1fr))",
+		"max-width:72ch;white-space:normal;overflow-wrap:anywhere",
+		"Roster/list render from shared `agentstate` snapshots",
+		"long descriptions remain readable",
+	}
+	for _, needle := range required {
+		source := content
+		if strings.Contains(needle, "`agentstate`") || strings.Contains(needle, "long descriptions remain readable") {
+			doc, err := os.ReadFile("../../docs/testing/first-party-ui-functionality-audit.md")
+			if err != nil {
+				t.Fatalf("read first-party UI audit: %v", err)
+			}
+			source = string(doc)
+		}
+		if !strings.Contains(source, needle) {
+			t.Fatalf("dashboard agents list layout contract missing %q", needle)
+		}
+	}
+
+	if strings.Contains(content, "Ability to manage risk in trading by implementing strategies to protect investments.</div>") {
+		t.Fatal("dashboard must not pin subagent descriptions to screenshot-specific literal content")
+	}
+}
+
 func TestDashboard_PromptPerformanceResourceEvidenceContract(t *testing.T) {
 	data, err := os.ReadFile("dashboard_spa.html")
 	if err != nil {
