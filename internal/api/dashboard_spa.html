@@ -559,6 +559,14 @@
       justify-content: center;
       padding: 1rem;
     }
+    .hint-pref-toast {
+      position: fixed;
+      right: 1rem;
+      bottom: 1rem;
+      z-index: 1200;
+      width: min(430px, calc(100vw - 2rem));
+      pointer-events: none;
+    }
     .hint-pref-modal {
       width: min(430px, 92vw);
       background: var(--surface-3);
@@ -567,6 +575,11 @@
       box-shadow: var(--shadow);
       backdrop-filter: blur(20px);
       padding: 1.25rem;
+    }
+    .hint-pref-toast .hint-pref-modal {
+      width: 100%;
+      max-width: none;
+      pointer-events: auto;
     }
     .hint-pref-title { font-family: var(--font-headline); font-size: 1.125rem; font-weight: 700; margin-bottom: 0.45rem; letter-spacing: 0.05em; }
     .hint-pref-copy { font-size: 0.8125rem; color: var(--muted); margin-bottom: 0.85rem; }
@@ -2956,7 +2969,7 @@
     if (document.getElementById('hint-pref-overlay')) return;
     var overlay = document.createElement('div');
     overlay.id = 'hint-pref-overlay';
-    overlay.className = 'hint-pref-overlay';
+    overlay.className = 'hint-pref-toast';
     overlay.innerHTML = '<div class="hint-pref-modal">'
       + '<div class="hint-pref-title">Show hints?</div>'
       + '<div class="hint-pref-copy">Hints call out useful next steps. You can change this anytime with the <strong>Help</strong> item in the sidebar (or header on small screens).</div>'

@@ -467,6 +467,47 @@ func TestDashboard_HelpIsModalNotRoutedPage(t *testing.T) {
 	}
 }
 
+func TestDashboard_HintPreferencePromptDoesNotBlockPageControls(t *testing.T) {
+	data, err := os.ReadFile("dashboard_spa.html")
+	if err != nil {
+		t.Skipf("dashboard_spa.html not found: %v", err)
+	}
+	content := string(data)
+
+	for _, needle := range []string{
+		".hint-pref-toast",
+		".hint-pref-toast .hint-pref-modal",
+		"overlay.className = 'hint-pref-toast';",
+		`id="sidebar-help-overlay" class="hint-pref-overlay"`,
+		`role="dialog" aria-modal="true"`,
+	} {
+		if !strings.Contains(content, needle) {
+			t.Fatalf("dashboard hint/modal contract missing %q", needle)
+		}
+	}
+
+	start := strings.Index(content, "function maybePromptHintPreference()")
+	if start < 0 {
+		t.Fatal("maybePromptHintPreference not found")
+	}
+	end := strings.Index(content[start:], "try {")
+	if end < 0 {
+		t.Fatal("maybePromptHintPreference block end not found")
+	}
+	block := content[start : start+end]
+	if strings.Contains(block, "overlay.className = 'hint-pref-overlay';") {
+		t.Fatal("startup hint preference prompt must be non-modal so it cannot block page controls")
+	}
+
+	doc, err := os.ReadFile("../../docs/testing/first-party-ui-functionality-audit.md")
+	if err != nil {
+		t.Fatalf("read first-party UI audit: %v", err)
+	}
+	if !strings.Contains(string(doc), "startup hint preference prompt is non-modal") {
+		t.Fatal("first-party UI audit must record the non-blocking startup hint prompt rule")
+	}
+}
+
 func TestDashboard_TraceDetailUsesSnapshotData(t *testing.T) {
 	data, err := os.ReadFile("dashboard_spa.html")
 	if err != nil {

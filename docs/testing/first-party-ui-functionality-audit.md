@@ -188,6 +188,13 @@ Current isolated Web UI evidence:
   proof showed the page remained on `#sessions`, the user message rendered, the
   framework error rendered, and both survived a hard refresh. Evidence:
   `/tmp/roboticus-v1.1-web-ui-session-send-persistence-20260513.json`.
+- A full isolated page/tab audit then exposed a release defect: the startup
+  hint preference prompt reused the Help modal overlay and intercepted unrelated
+  page controls. The startup hint preference prompt is non-modal; Help remains
+  a modal dialog. This preserves the preference prompt without blocking Agents,
+  Memory, Settings, Observability, and other tab/control clicks during the
+  first browser session. Evidence:
+  `/tmp/roboticus-v1.1-web-ui-hint-toast-20260513.json`.
 - The embedded dashboard shell is runtime UI, not an immutable static asset.
   It must be served with no-store cache headers so local restarts, upgrades,
   and source builds cannot leave the operator interacting with stale HTML.
@@ -304,7 +311,7 @@ Static evidence:
 | Web UI | Themes | Theme selection renders; catalog install/uninstall use WebSocket controls backed by shared `themestate` services and refresh both theme and catalog snapshots. REST routes may expose the same services for external clients but must not own theme mutation logic. | partially_covered | Theme snapshots and controls | Add browser drill against isolated state before claiming install/uninstall readiness. |
 | Web UI | Context/turn tools/tips | Session detail uses websocket control; turn context/tools/tips/model-selection detail and turn analysis use the shared `turnstate` service through WebSocket controls. REST handlers are external adapters over the same producer, not dashboard dependencies. | partially_covered | Session/turn/context snapshots and controls | Browser drill must prove context/tip/tool/model-selection rendering against seeded isolated trace and turn evidence before claiming full readiness. |
 | Web UI | Workspace | Overview workspace/status surfaces render without REST fallback. | covered | Workspace snapshots/events | Add seeded-state visual drill for canvas-specific behavior if claimed. |
-| Web UI | Help modal | Help is a modal trigger, not a routed page. It opens without REST, exposes contextual hint preferences, and links to the project wiki. | covered | Local dashboard modal state | May 13 isolated browser audit opened the modal and verified the wiki link; keep modal static contract tests. |
+| Web UI | Help modal | Help is a modal trigger, not a routed page. It opens without REST, exposes contextual hint preferences, and links to the project wiki. The startup hint preference prompt is non-modal and must not intercept unrelated page controls. | covered | Local dashboard modal state | May 13 isolated browser audit opened the modal and verified the wiki link; keep modal static contract tests and non-blocking startup prompt tests. |
 | CLI | Root taxonomy | Command groups are coherent product domains: runtime/operations, configuration/identity/security, agent intelligence/resources, automation/channels, administration, and help. `mechanic` owns `check` and `defrag`; `doctor` is not present. | covered | Cobra command grouping and contract tests | May 13 focused CLI validation: `go run . --help`, `go test ./cmd -run 'TestCLI_CommandGroups|TestCLI_SubcommandSets|TestMechanicCmd_Flags|TestUpdateCmd_SubcommandRegistration|TestFirstParty|Test.*Loopback|Test.*API' -count=1`. |
 | CLI | Config/auth/keystore | Mostly local direct file/keystore operations with authority confirmation tests. | covered | Direct local services | Keep tests proving no config/provider-key API loopback. |
 | CLI | Sessions/memory/metrics/admin inventory/logs/skills/agents/cron | Mostly local direct readers; logs tail configured local log files directly, capacity reports configured limits without live-health overclaim, memory consolidate/reindex use central memory services, skill reload/install/activation use shared skill state or installer paths, agent start/stop uses shared sub-agent enablement semantics, and cron run/recover mutate central scheduler state for pickup. Legacy mock-API tests are now forbidden loopback traps. | covered | Direct state producers/services | Keep local reader/service tests and first-party loopback traps in the release gate. |
