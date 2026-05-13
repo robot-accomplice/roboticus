@@ -581,6 +581,18 @@ func TestDashboard_InternalMutationsUseWebSocketControlNotREST(t *testing.T) {
 			t.Fatalf("dashboard internal mutation must not call REST path containing %q", needle)
 		}
 	}
+	if strings.Contains(content, "confirm(") {
+		t.Fatal("dashboard first-party confirmations must use requestDashboardConfirmation, not native window.confirm")
+	}
+	for _, needle := range []string{
+		"function requestDashboardConfirmation(message, options)",
+		"requestDashboardConfirmation('Remove ' + provName + ' API key from keystore?'",
+		"requestUnsafeConfigConfirmation(err).then(function(confirmed)",
+	} {
+		if !strings.Contains(content, needle) {
+			t.Fatalf("dashboard confirmation contract missing %q", needle)
+		}
+	}
 	if strings.Contains(content, "api('/api/skills'),") {
 		t.Fatal("installed skills dashboard panel must use skills.snapshot instead of /api/skills")
 	}

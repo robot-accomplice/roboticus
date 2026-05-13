@@ -3237,7 +3237,60 @@
   }
 
   function requestUnsafeConfigConfirmation(err) {
-    return isUnsafeConfigConfirmationError(err) && confirm(unsafeConfigWarningText(err.data));
+    if (!isUnsafeConfigConfirmationError(err)) return Promise.resolve(false);
+    return requestDashboardConfirmation(unsafeConfigWarningText(err.data), { confirmLabel: 'Save Anyway' });
+  }
+
+  function requestDashboardConfirmation(message, options) {
+    options = options || {};
+    return new Promise(function(resolve) {
+      var existing = document.getElementById('dashboard-confirm-overlay');
+      if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+      var overlay = document.createElement('div');
+      overlay.id = 'dashboard-confirm-overlay';
+      overlay.setAttribute('role', 'dialog');
+      overlay.setAttribute('aria-modal', 'true');
+      overlay.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,0.62);display:flex;align-items:center;justify-content:center;padding:1rem';
+      var panel = document.createElement('div');
+      panel.style.cssText = 'max-width:34rem;width:min(34rem,100%);background:var(--surface);border:1px solid var(--border);box-shadow:0 20px 70px rgba(0,0,0,0.45);border-radius:var(--radius);padding:1rem;color:var(--text)';
+      var title = document.createElement('div');
+      title.style.cssText = 'font-family:var(--font-headline);font-size:0.75rem;letter-spacing:0.16em;text-transform:uppercase;color:var(--accent);margin-bottom:0.75rem';
+      title.textContent = options.title || 'Confirm Action';
+      var body = document.createElement('div');
+      body.style.cssText = 'white-space:pre-wrap;line-height:1.45;color:var(--text);font-size:0.9rem;margin-bottom:1rem';
+      body.textContent = message || 'Continue?';
+      var actions = document.createElement('div');
+      actions.style.cssText = 'display:flex;gap:0.5rem;justify-content:flex-end';
+      var cancel = document.createElement('button');
+      cancel.className = 'btn secondary';
+      cancel.type = 'button';
+      cancel.textContent = options.cancelLabel || 'Cancel';
+      var confirmBtn = document.createElement('button');
+      confirmBtn.className = 'btn';
+      confirmBtn.type = 'button';
+      confirmBtn.textContent = options.confirmLabel || 'Confirm';
+      actions.appendChild(cancel);
+      actions.appendChild(confirmBtn);
+      panel.appendChild(title);
+      panel.appendChild(body);
+      panel.appendChild(actions);
+      overlay.appendChild(panel);
+      var done = function(value) {
+        document.removeEventListener('keydown', onKey);
+        if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+        resolve(value);
+      };
+      var onKey = function(e) {
+        if (e.key === 'Escape') done(false);
+        if (e.key === 'Enter') done(true);
+      };
+      cancel.addEventListener('click', function() { done(false); });
+      confirmBtn.addEventListener('click', function() { done(true); });
+      overlay.addEventListener('click', function(e) { if (e.target === overlay) done(false); });
+      document.addEventListener('keydown', onKey);
+      document.body.appendChild(overlay);
+      confirmBtn.focus();
+    });
   }
 
   function firstPartyControlUnavailable(surface) {
@@ -6771,14 +6824,16 @@
     },
     _mcpDeleteServer: function(idx, name) {
       var self = this;
-      if (!confirm('Delete MCP server "' + name + '"? Save settings to apply.')) return;
-      var draft = self._getSettingsDraft();
-      if (!draft.mcp || !Array.isArray(draft.mcp.servers)) return;
-      draft.mcp.servers.splice(idx, 1);
-      self._settingsDirty = JSON.stringify(draft) !== JSON.stringify(_cachedConfig);
-      self._settingsRawText = null;
-      toast('Server removed (save to apply)');
-      App.navigate('settings');
+      requestDashboardConfirmation('Delete MCP server "' + name + '"? Save settings to apply.', { confirmLabel: 'Delete' }).then(function(confirmed) {
+        if (!confirmed) return;
+        var draft = self._getSettingsDraft();
+        if (!draft.mcp || !Array.isArray(draft.mcp.servers)) return;
+        draft.mcp.servers.splice(idx, 1);
+        self._settingsDirty = JSON.stringify(draft) !== JSON.stringify(_cachedConfig);
+        self._settingsRawText = null;
+        toast('Server removed (save to apply)');
+        App.navigate('settings');
+      });
     },
     _mcpToggleServer: function(idx) {
       var self = this;
@@ -7557,17 +7612,19 @@
           document.querySelectorAll('.sa-delete').forEach(function(btn) {
             btn.onclick = function() {
               var n = this.getAttribute('data-name');
-              if (!confirm('Delete sub-agent "' + n + '"? This cannot be undone.')) return;
-              this.disabled = true;
-              App._wsControlRequest('subagent.delete', { name: n }, 30000).then(function() {
-                toast('Deleted "' + n + '"');
-                App._subagentsSnapshot = null;
-                App._rosterSnapshot = null;
-                App._wsSubscribe(['subagents', 'roster']);
-              }).catch(function(err) {
-                toast(err.message || 'Sub-agent deletion failed');
-              }).finally(function() {
-                btn.disabled = false;
+              requestDashboardConfirmation('Delete sub-agent "' + n + '"? This cannot be undone.', { confirmLabel: 'Delete' }).then(function(confirmed) {
+                if (!confirmed) return;
+                btn.disabled = true;
+                App._wsControlRequest('subagent.delete', { name: n }, 30000).then(function() {
+                  toast('Deleted "' + n + '"');
+                  App._subagentsSnapshot = null;
+                  App._rosterSnapshot = null;
+                  App._wsSubscribe(['subagents', 'roster']);
+                }).catch(function(err) {
+                  toast(err.message || 'Sub-agent deletion failed');
+                }).finally(function() {
+                  btn.disabled = false;
+                });
               });
             };
           });
@@ -9754,7 +9811,7 @@
   window.addEventListener('hashchange', onHash);
 
   var content = document.getElementById('content');
-  if (content) content.addEventListener('click', function(e) {
+  if (content) content.addEventListener('click', async function(e) {
     var evidenceToggleBtn = e.target.closest('[data-rec-evidence-toggle]');
     if (evidenceToggleBtn) {
       var evidenceId = evidenceToggleBtn.getAttribute('data-rec-evidence-toggle');
@@ -9931,7 +9988,7 @@
     if (e.target.closest('#mem-next')) { App._memoryPage = (App._memoryPage || 0) + 1; App.navigate('memory'); return; }
     if (e.target.closest('.session-delete-btn')) {
       var delId = e.target.closest('.session-delete-btn').getAttribute('data-delete-session');
-      if (delId && confirm('Delete session ' + delId.substring(0, 8) + '…?')) {
+      if (delId && await requestDashboardConfirmation('Delete session ' + delId.substring(0, 8) + '…?', { confirmLabel: 'Delete' })) {
         App._wsControlRequest('sessions.delete', { session_id: delId }).then(function() {
           toast('Session deleted');
           if (App._activeSession && App._activeSession.id === delId) App._activeSession = null;
@@ -9943,7 +10000,7 @@
     }
     if (e.target.closest('.session-archive-btn')) {
       var archiveId = e.target.closest('.session-archive-btn').getAttribute('data-archive-session');
-      if (archiveId && confirm('Archive session ' + archiveId.substring(0, 8) + '…?')) {
+      if (archiveId && await requestDashboardConfirmation('Archive session ' + archiveId.substring(0, 8) + '…?', { confirmLabel: 'Archive' })) {
         App._wsControlRequest('sessions.archive', { session_id: archiveId }).then(function() {
           toast('Session archived');
           App._wsSubscribe(['sessions']);
@@ -11234,8 +11291,10 @@
           return App._wsControlRequest('config.raw.update', { raw: rawBody }, 30000, { confirm_unsafe: !!confirmUnsafe });
         };
         saveRaw(false).catch(function(err) {
-          if (requestUnsafeConfigConfirmation(err)) return saveRaw(true);
-          throw err;
+          return requestUnsafeConfigConfirmation(err).then(function(confirmed) {
+            if (confirmed) return saveRaw(true);
+            throw err;
+          });
         }).then(function() {
           App._settingsDraft = null;
           App._settingsDirty = false;
@@ -11252,8 +11311,10 @@
         return App._wsControlRequest('config.patch', patch, 30000, { confirm_unsafe: !!confirmUnsafe });
       };
       savePatch(false).catch(function(err) {
-        if (requestUnsafeConfigConfirmation(err)) return savePatch(true);
-        throw err;
+        return requestUnsafeConfigConfirmation(err).then(function(confirmed) {
+          if (confirmed) return savePatch(true);
+          throw err;
+        });
       }).then(function() {
         var merged = JSON.parse(JSON.stringify(_cachedConfig || {}));
         Object.keys(patch || {}).forEach(function(k) { merged[k] = patch[k]; });
@@ -11357,14 +11418,16 @@
           keyBtn.disabled = false; keyBtn.textContent = 'Save to keystore';
         });
       } else if (action === 'remove-key') {
-        if (!confirm('Remove ' + provName + ' API key from keystore?')) return;
-        keyBtn.disabled = true; keyBtn.textContent = 'Removing\u2026';
-        App._wsControlRequest('provider.key.delete', { provider: provName }, 30000).then(function() {
-          toast('Key removed for ' + provName);
-          App._settingsCache = null; App.navigate('settings');
-        }).catch(function(err) {
-          if (msgEl) { msgEl.textContent = err.message || 'Remove failed'; msgEl.style.color = 'var(--error)'; }
-          keyBtn.disabled = false; keyBtn.textContent = 'Remove';
+        requestDashboardConfirmation('Remove ' + provName + ' API key from keystore?', { confirmLabel: 'Remove' }).then(function(confirmed) {
+          if (!confirmed) return;
+          keyBtn.disabled = true; keyBtn.textContent = 'Removing\u2026';
+          App._wsControlRequest('provider.key.delete', { provider: provName }, 30000).then(function() {
+            toast('Key removed for ' + provName);
+            App._settingsCache = null; App.navigate('settings');
+          }).catch(function(err) {
+            if (msgEl) { msgEl.textContent = err.message || 'Remove failed'; msgEl.style.color = 'var(--error)'; }
+            keyBtn.disabled = false; keyBtn.textContent = 'Remove';
+          });
         });
       }
       return;
@@ -11390,12 +11453,12 @@
     if (removeProviderBtn) {
       var provName = removeProviderBtn.getAttribute('data-provider');
       if (!provName) return;
-      if (!confirm('Remove provider "' + provName + '" from configuration?')) return;
-      // Remove from the draft config and save
-      if (App._settingsDraft && App._settingsDraft.providers) {
-        delete App._settingsDraft.providers[provName];
+      if (!(await requestDashboardConfirmation('Remove provider "' + provName + '" from configuration?', { confirmLabel: 'Remove' }))) return;
+      var providerDraft = App._getSettingsDraft();
+      if (providerDraft && providerDraft.providers) {
+        delete providerDraft.providers[provName];
         App._settingsDirty = true;
-        App._wsControlRequest('config.patch', App._buildMutableConfigPatch(App._settingsDraft), 30000).then(function() {
+        App._wsControlRequest('config.patch', App._buildMutableConfigPatch(providerDraft), 30000).then(function() {
           toast('Removed provider "' + provName + '"');
           App.navigate('settings');
         }).catch(function(err) {
@@ -11444,7 +11507,7 @@
     if (delBtn) {
       var idx = Number(delBtn.getAttribute('data-cal-delete')); var j = _cachedCronJobs[idx];
       if (j) {
-        if (!confirm('Delete scheduled job "' + j.name + '" and its run history?')) return;
+        if (!(await requestDashboardConfirmation('Delete scheduled job "' + j.name + '" and its run history?', { confirmLabel: 'Delete' }))) return;
         App._wsControlRequest('cron.delete', { id: j.id }).then(function() { toast('Deleted "' + j.name + '"'); App.navigate('scheduler'); }).catch(function(err) { toast(err.message || 'Delete failed'); App.navigate('scheduler'); });
       }
       return;

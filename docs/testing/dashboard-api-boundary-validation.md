@@ -82,6 +82,7 @@ or control gaps, not as allowed REST debt.
 | Channel test/dead-letter replay | Channel/dead-letter reads hydrate from `channels.snapshot`; channel tests use `channel.test` WebSocket control backed by shared channel services; dead-letter replay remains disabled. | Add dead-letter replay WebSocket control backed by shared channel services; emit result events. |
 | Theme catalog install/uninstall | Theme catalog install/uninstall use WebSocket controls backed by `themestate`, and catalog rendering waits for the required `skills.snapshot` before showing theme catalog state. | Keep theme install/uninstall browser drill and shared-service control tests in release evidence. |
 | Turn feedback/context actions | Session detail uses `sessions.detail`; context detail fallbacks are explicit; feedback/analyze controls are disabled where no seam exists. | Add feedback/analyze controls and turn-context detail producers; emit turn/session changed events after writes or analysis. |
+| First-party confirmation UX | Destructive or unsafe dashboard actions use the dashboard confirmation helper, not native `window.confirm`, so operator confirmation stays visible, non-blocking, and testable through the same first-party UI surface. | Keep static no-native-confirm guard and browser drills for representative destructive controls. |
 
 ## Release Gate
 

@@ -267,6 +267,12 @@ Current isolated Web UI evidence:
   `theme.catalog.*` websocket controls while the catalog remained populated and
   no API-loopback blocker or websocket disconnect state appeared. Evidence:
   `/tmp/roboticus-v1.1-web-ui-theme-catalog-20260513.json`.
+- Provider-key settings drills exposed two follow-up defects: websocket
+  `config.snapshot` returned raw config while REST `GetConfig` enriched provider
+  key status, and native `window.confirm` dialogs blocked repeatable dashboard
+  browser drills. The release fix centralizes provider-key status in
+  `configstate` for all adapters and requires dashboard-owned confirmation UI
+  for destructive/unsafe first-party actions.
 - The embedded dashboard shell is runtime UI, not an immutable static asset.
   It must be served with no-store cache headers so local restarts, upgrades,
   and source builds cannot leave the operator interacting with stale HTML.
