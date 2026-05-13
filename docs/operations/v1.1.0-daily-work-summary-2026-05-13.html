@@ -245,6 +245,7 @@
       <li>Improved agents list layout so descriptions remain in normal flow rather than drifting into narrow side columns.</li>
       <li>Rendered full channel settings defaults, then seeded missing settings sections so Telegram and other channel fields appear with useful default values.</li>
       <li>Added snapshot degradation visibility for memory tabs and evidence-backed provider capacity labels.</li>
+      <li>Reconciled implemented WebSocket control seams for skills, subagents, cron, dead-letter replay, MCP, themes, sessions, turn analysis/feedback/detail, recommendations, and service tasks.</li>
     </ul>
 
     <h3>Agency And Autonomy</h3>
@@ -375,6 +376,16 @@
           <td>Soak/fuzz battery</td>
           <td class="status-pass">Pass</td>
           <td><code>bash scripts/run-soak-fuzz.sh</code></td>
+        </tr>
+        <tr>
+          <td>WebSocket control-seam reconciliation</td>
+          <td class="status-pass">Pass</td>
+          <td>Focused <code>internal/api</code> tests passed for skill, subagent, cron, channel, MCP, theme, session, turn, recommendation, and service-task controls.</td>
+        </tr>
+        <tr>
+          <td>First-party API-boundary contracts</td>
+          <td class="status-pass">Pass</td>
+          <td>Focused <code>internal/api</code> and <code>cmd</code> tests passed for Web UI, CLI, and TUI no-loopback contracts.</td>
         </tr>
       </tbody>
     </table>

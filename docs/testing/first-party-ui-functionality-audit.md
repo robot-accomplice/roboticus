@@ -275,6 +275,51 @@ Static evidence:
 | TUI | Chat/session lifecycle | `internal/tui/app.go` delegates session creation and message send to an injected local runner; `cmd/tuicmd` routes messages through the shared pipeline with `tui` telemetry labeling. | covered | Direct local session creation, message send, thinking/final/error rendering | May 13 isolated lifecycle proof sent `Hello from isolated TUI.`, rendered thinking, logged `channel=tui`, and rendered final assistant response `Hey there! How can I assist you today?`; evidence: `/tmp/roboticus-v1.1-tui-current-code-lifecycle.txt`. |
 | TUI | Error/terminal failure visibility | Pipeline user-visible failure messages are surfaced as TUI content from the `framework` role instead of silent death or assistant prose. | covered | Framework terminal-failure events rendered in TUI | May 13 isolated failure proof used missing local model `ollama/roboticus-missing-tui-smoke:latest` and rendered `framework: Error: model failed before producing a verified answer. Nothing further was completed.` Evidence: `/tmp/roboticus-v1.1-tui-terminal-failure.txt`. |
 
+## May 13 WebSocket Control-Seam Reconciliation
+
+The earlier UI screenshots exposed a real release risk: visible Web UI controls
+were present while some pages still depended on blocked same-origin REST
+fallbacks or had no implemented control seam. The current code now has focused
+unit evidence for the backend control seams below. These tests prove the
+dashboard controls delegate to shared domain services through websocket control
+commands; they do not replace browser visual drills for layout, disabled-copy,
+or click wiring.
+
+Command:
+
+```sh
+go test ./internal/api ./cmd -run 'TestArchitecture_FirstPartySurfacesDoNotUseRoboticusAPILoopback|TestDashboard_InternalAPILoopbackIsRuntimeBlocked|TestFirstPartyCLIAndTUIDoNotUseRoboticusAPILoopback|TestFirstPartyUIFunctionalityAuditCoversCLIAndTUI|TestFirstPartyUIFunctionalityAuditCoversDashboardPages' -count=1
+go test ./internal/api -run 'TestWebSocketControl_(SkillMutationsUseCentralService|SkillSourceControlsUseConfinedSkillState|SubagentLifecycleUsesCentralService|CronLifecycleUsesSharedProducers|CronRunUsesWorkerLifecycle|DeadLetterReplayUsesCentralService|MCPControlsUseCentralServices|ThemeCatalogControlsUseCentralService|SessionLifecycleUsesSharedProducers|AgentMessageUsesDashboardPreset)' -count=1
+go test ./internal/api -run 'TestWebSocketControl_(TurnFeedbackUsesSessionState|TurnAnalyzeUsesTurnState|TurnDetailUsesTurnState|RecommendationsGenerateUsesStatsState|ServiceTaskTransitionUsesWalletState)' -count=1
+```
+
+Result: all focused command sets passed on commit `08b32470`.
+
+Covered control seams:
+
+- Skill install, update, activate, toggle, delete, source read, and source
+  update use shared skill state/services.
+- Subagent create, update, toggle, and delete use shared agent state.
+- Cron create, update, delete, and run use shared scheduler state and pipeline
+  worker lifecycle.
+- Dead-letter replay uses central channel delivery state.
+- MCP server test and tool-refresh controls use shared MCP services.
+- Theme install/uninstall controls use shared theme state.
+- Session create/detail/archive and dashboard message send use shared
+  session/pipeline producers.
+- Turn feedback, turn analysis, and turn detail use shared session/turn state.
+- Recommendation generation uses shared stats state.
+- Wallet/service task transitions use shared wallet/service state.
+
+Remaining browser-level evidence:
+
+- Prove visible click wiring for representative controls in each page category
+  against isolated state.
+- Prove disabled controls use plain operator-facing language and cannot imply a
+  successful mutation.
+- Prove page refresh/reconnect preserves the correct topic subscriptions after
+  each representative mutation.
+
 ## Required Validation
 
 Validation must cover both transport correctness and visible functionality.
