@@ -246,6 +246,7 @@
       <li>Rendered full channel settings defaults, then seeded missing settings sections so Telegram and other channel fields appear with useful default values.</li>
       <li>Added snapshot degradation visibility for memory tabs and evidence-backed provider capacity labels.</li>
       <li>Reconciled implemented WebSocket control seams for skills, subagents, cron, dead-letter replay, MCP, themes, sessions, turn analysis/feedback/detail, recommendations, and service tasks.</li>
+      <li>Ran a representative isolated browser control drill for session creation, Settings hard refresh, Agency authority controls, Skills Catalog refresh/source-missing copy, and Pipeline Traces session labels.</li>
     </ul>
 
     <h3>Agency And Autonomy</h3>
@@ -312,6 +313,8 @@
         <tr><td><code>6d9dc4ff</code></td><td>05:39</td><td>Seed channel setting defaults in form view</td></tr>
         <tr><td><code>26b6c2a6</code></td><td>05:55</td><td>Remove unused route helper</td></tr>
         <tr><td><code>79b2deb</code></td><td>06:09</td><td>Record daily release closure evidence</td></tr>
+        <tr><td><code>08b32470</code></td><td>06:17</td><td>Record additional release gate passes</td></tr>
+        <tr><td><code>7a551330</code></td><td>06:28</td><td>Reconcile release closure evidence</td></tr>
       </tbody>
     </table>
   </section>
@@ -331,6 +334,11 @@
           <td>Dashboard isolated browser route audit</td>
           <td class="status-pass">Pass</td>
           <td>All primary nav routes checked on isolated state with no loopback blocker and no stuck websocket-loading panel.</td>
+        </tr>
+        <tr>
+          <td>Dashboard representative control drill</td>
+          <td class="status-pass">Pass</td>
+          <td>Isolated drill on <code>/tmp/roboticus-ui-drill.MC3nd9</code> covered session creation, Settings hard refresh, Agency authority copy, Skills Catalog refresh/source-missing copy, and Pipeline Traces timestamp/agent session labels.</td>
         </tr>
         <tr>
           <td>Settings hard refresh</td>
