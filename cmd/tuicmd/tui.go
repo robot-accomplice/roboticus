@@ -85,7 +85,7 @@ func (r *localRunner) CreateSession(ctx context.Context) (string, error) {
 	return sess.ID, nil
 }
 
-func (r *localRunner) SendMessage(ctx context.Context, sessionID, content string) (string, error) {
+func (r *localRunner) SendMessage(ctx context.Context, sessionID, content string) (tui.RunnerResponse, error) {
 	outcome, err := pipeline.RunPipeline(ctx, r.runtime.Pipeline, pipeline.PresetTUI(), pipeline.Input{
 		Content:   content,
 		SessionID: sessionID,
@@ -97,9 +97,9 @@ func (r *localRunner) SendMessage(ctx context.Context, sessionID, content string
 	})
 	if err != nil {
 		if visible := pipeline.UserVisibleFailureMessage(err); strings.TrimSpace(visible) != "" {
-			return visible, nil
+			return tui.RunnerResponse{Role: "framework", Content: visible}, nil
 		}
-		return "", err
+		return tui.RunnerResponse{}, err
 	}
-	return outcome.Content, nil
+	return tui.RunnerResponse{Role: "assistant", Content: outcome.Content}, nil
 }

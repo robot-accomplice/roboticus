@@ -61,7 +61,13 @@ type Model struct {
 // supplied by cmd/tuicmd so the TUI package does not own runtime construction.
 type Runner interface {
 	CreateSession(context.Context) (string, error)
-	SendMessage(context.Context, string, string) (string, error)
+	SendMessage(context.Context, string, string) (RunnerResponse, error)
+}
+
+// RunnerResponse is the terminal-visible result of a local pipeline turn.
+type RunnerResponse struct {
+	Role    string
+	Content string
 }
 
 // NewModel creates a new TUI model.
@@ -105,7 +111,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case agentReplyMsg:
 		m.messages = append(m.messages, ChatMessage{
-			Role:      "assistant",
+			Role:      msg.role,
 			Content:   msg.content,
 			Timestamp: time.Now(),
 		})
@@ -320,7 +326,10 @@ func visibleMessages(height int) int {
 // --- Tea messages ---
 
 type sessionCreatedMsg struct{ sessionID string }
-type agentReplyMsg struct{ content string }
+type agentReplyMsg struct {
+	role    string
+	content string
+}
 type errorMsg struct {
 	err          error
 	disconnected bool
@@ -360,7 +369,11 @@ func (m Model) sendMessage(content string) tea.Cmd {
 		if err != nil {
 			return errorMsg{err: err}
 		}
-		return agentReplyMsg{content: reply}
+		role := strings.TrimSpace(reply.Role)
+		if role == "" {
+			role = "assistant"
+		}
+		return agentReplyMsg{role: role, content: reply.Content}
 	}
 }
 

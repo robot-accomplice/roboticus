@@ -297,7 +297,7 @@ func TestUpdate_AgentReplyMsg(t *testing.T) {
 	m := NewModel()
 	m.streaming = true
 	m.height = 30
-	updated, _ := m.Update(agentReplyMsg{content: "I can help with that"})
+	updated, _ := m.Update(agentReplyMsg{role: "assistant", content: "I can help with that"})
 	model := asModel(t, updated)
 	if len(model.messages) != 1 {
 		t.Fatalf("messages count = %d, want 1", len(model.messages))
@@ -310,6 +310,23 @@ func TestUpdate_AgentReplyMsg(t *testing.T) {
 	}
 	if model.streaming {
 		t.Error("streaming should be false after reply")
+	}
+}
+
+func TestUpdate_FrameworkReplyMsg(t *testing.T) {
+	m := NewModel()
+	m.streaming = true
+	m.height = 30
+	updated, _ := m.Update(agentReplyMsg{role: "framework", content: "Error: model route unavailable"})
+	model := asModel(t, updated)
+	if len(model.messages) != 1 {
+		t.Fatalf("messages count = %d, want 1", len(model.messages))
+	}
+	if model.messages[0].Role != "framework" {
+		t.Errorf("role = %q, want framework", model.messages[0].Role)
+	}
+	if model.streaming {
+		t.Error("streaming should be false after framework reply")
 	}
 }
 
@@ -749,7 +766,7 @@ func TestCreateSession_UsesLocalRunner(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestSendMessage_UsesLocalRunner(t *testing.T) {
-	runner := &fakeTUIRunner{reply: "hello from local pipeline"}
+	runner := &fakeTUIRunner{reply: RunnerResponse{Role: "assistant", Content: "hello from local pipeline"}}
 	m := NewModelWithRunner(runner)
 	m.sessionID = "sess-1"
 	cmd := m.sendMessage("hello bot")
@@ -758,8 +775,8 @@ func TestSendMessage_UsesLocalRunner(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected agentReplyMsg, got %T", msg)
 	}
-	if reply.content != "hello from local pipeline" {
-		t.Fatalf("content = %q", reply.content)
+	if reply.role != "assistant" || reply.content != "hello from local pipeline" {
+		t.Fatalf("reply = %+v", reply)
 	}
 	if runner.lastSessionID != "sess-1" || runner.lastContent != "hello bot" {
 		t.Fatalf("runner call = session %q content %q", runner.lastSessionID, runner.lastContent)
@@ -782,7 +799,7 @@ func TestSendMessage_LocalRunnerFailureRendersError(t *testing.T) {
 
 type fakeTUIRunner struct {
 	sessionID     string
-	reply         string
+	reply         RunnerResponse
 	err           error
 	createCalls   int
 	lastSessionID string
@@ -800,11 +817,11 @@ func (f *fakeTUIRunner) CreateSession(context.Context) (string, error) {
 	return f.sessionID, nil
 }
 
-func (f *fakeTUIRunner) SendMessage(_ context.Context, sessionID, content string) (string, error) {
+func (f *fakeTUIRunner) SendMessage(_ context.Context, sessionID, content string) (RunnerResponse, error) {
 	f.lastSessionID = sessionID
 	f.lastContent = content
 	if f.err != nil {
-		return "", f.err
+		return RunnerResponse{}, f.err
 	}
 	return f.reply, nil
 }
@@ -879,7 +896,7 @@ func TestFullConversationFlow(t *testing.T) {
 	}
 
 	// 4. Receive reply.
-	updated, _ = m.Update(agentReplyMsg{content: "Hello!"})
+	updated, _ = m.Update(agentReplyMsg{role: "assistant", content: "Hello!"})
 	m = asModel(t, updated)
 	if m.streaming {
 		t.Error("streaming should be off after reply")
