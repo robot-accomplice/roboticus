@@ -22,7 +22,7 @@ func TestPluginsCmds_DoNotUsePluginsAPILoopback(t *testing.T) {
 	configurePluginsTestConfig(t, seedPluginManifest(t, "calculator"))
 
 	apiCalls := 0
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	cleanup := testhelp.SetupForbiddenLoopbackTrap(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		apiCalls++
 		w.WriteHeader(http.StatusInternalServerError)
 		_ = json.NewEncoder(w).Encode(map[string]any{"error": "server error"})

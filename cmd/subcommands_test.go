@@ -454,9 +454,8 @@ func TestIngestCmd_Flags(t *testing.T) {
 	}
 }
 
-// TestAdminStatsCmd_WithMockServer tests the admin stats command with a mock server.
-func TestAdminStatsCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{"data": "test"}))
+func TestAdminStatsCmd_RejectsAPILoopback(t *testing.T) {
+	cleanup := setupForbiddenLoopbackTrap(t)
 	defer cleanup()
 
 	cmd := lookupCmd(t, "admin", "stats")

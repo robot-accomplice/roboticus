@@ -38,13 +38,14 @@ var channelsListCmd = &cobra.Command{
 
 var channelsTestCmd = &cobra.Command{
 	Use:   "test [platform]",
-	Short: "Check whether a channel adapter is configured and enabled",
+	Short: "Probe local channel configuration, not outbound delivery",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		result, err := testLocalChannel(args[0])
 		if err != nil {
 			return err
 		}
+		result.Note = channelProbeNote
 		cmdutil.PrintJSON(result)
 		return nil
 	},
@@ -156,7 +157,7 @@ MatrixAccessTokenEnv = "MATRIX_ACCESS_TOKEN"
 // Rust parity: `integrations health`.
 var channelsHealthCmd = &cobra.Command{
 	Use:   "health [platform]",
-	Short: "Check health of channel adapters",
+	Short: "Show local channel configuration state",
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		channels, err := readLocalChannels()
@@ -176,6 +177,7 @@ var channelsHealthCmd = &cobra.Command{
 				}
 			}
 			fmt.Printf("%s: not configured\n", args[0])
+			fmt.Printf("  note: %s\n", channelProbeNote)
 			return nil
 		}
 
@@ -191,6 +193,8 @@ var channelsHealthCmd = &cobra.Command{
 		return nil
 	},
 }
+
+const channelProbeNote = "configuration probe only; outbound delivery requires a live channel send or dead-letter worker evidence"
 
 // channelsConnectCmd attempts to establish a channel connection.
 // Currently, channel adapters are started at boot — runtime connect/disconnect

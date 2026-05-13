@@ -15,7 +15,7 @@ func TestChannelsReadCmds_DoNotUseChannelsAPILoopback(t *testing.T) {
 	configureChannelsTestDB(t, seedChannelsRows)
 
 	apiCalls := 0
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	cleanup := testhelp.SetupForbiddenLoopbackTrap(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		apiCalls++
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
@@ -52,6 +52,13 @@ func TestChannelsTestCmd_LocalProbe(t *testing.T) {
 	}
 	if result.Platform != "telegram" || !result.Configured || !result.Enabled {
 		t.Fatalf("unexpected channel probe: %#v", result)
+	}
+	if result.Note != "" {
+		t.Fatalf("service probe should not inject CLI-only note: %#v", result)
+	}
+	result.Note = channelProbeNote
+	if result.Note == "" || result.Note == "healthy" {
+		t.Fatalf("channel probe note must clarify non-delivery semantics: %#v", result)
 	}
 }
 

@@ -22,7 +22,7 @@ func TestSkillsReadCmds_DoNotUseSkillsAPILoopback(t *testing.T) {
 	configureSkillsTestDB(t, seedSkillsRows)
 
 	apiCalls := 0
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	cleanup := testhelp.SetupForbiddenLoopbackTrap(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		apiCalls++
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
