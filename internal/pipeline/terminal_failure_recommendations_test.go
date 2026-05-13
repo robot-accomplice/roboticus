@@ -80,6 +80,9 @@ func TestTurnDiagnosticsRecorder_SummarySnapshotDoesNotMarkEventsFlushed(t *test
 
 func TestStageInference_AttachesTerminalFailureRecommendations(t *testing.T) {
 	store := testutil.TempStore(t)
+	if _, err := store.ExecContext(context.Background(), `INSERT INTO sessions (id, agent_id, scope_key) VALUES ('sess-terminal-rec', 'agent-1', 'test')`); err != nil {
+		t.Fatalf("insert session: %v", err)
+	}
 	pipe := New(PipelineDeps{
 		Store: store,
 		Executor: &countingExecutor{
@@ -120,5 +123,15 @@ func TestStageInference_AttachesTerminalFailureRecommendations(t *testing.T) {
 	}
 	if len(recs) != 1 || recs[0].Subject != "openrouter/openai/gpt-4o-mini" {
 		t.Fatalf("recommendations = %+v, want routed credit recommendation", recs)
+	}
+
+	var persisted string
+	if err := store.QueryRowContext(context.Background(),
+		`SELECT content FROM session_messages WHERE session_id = 'sess-terminal-rec' AND role = 'assistant' ORDER BY created_at DESC LIMIT 1`,
+	).Scan(&persisted); err != nil {
+		t.Fatalf("query persisted terminal failure: %v", err)
+	}
+	if !strings.Contains(persisted, "out of credits") || strings.Contains(persisted, "pipeline failed") {
+		t.Fatalf("persisted terminal failure = %q, want user-visible framework message", persisted)
 	}
 }

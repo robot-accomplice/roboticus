@@ -9964,6 +9964,8 @@
       return;
     }
     if (e.target.closest('#btn-send-msg')) {
+      e.preventDefault();
+      e.stopPropagation();
       if (App._sendingMessage) return;
       var input = document.getElementById('session-msg-input');
       var msg = input ? input.value.trim() : '';

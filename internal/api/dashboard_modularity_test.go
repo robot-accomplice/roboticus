@@ -93,6 +93,35 @@ func TestDashboard_SchedulerRunControlIsVisible(t *testing.T) {
 	}
 }
 
+func TestDashboard_SessionSendControlCannotNavigate(t *testing.T) {
+	data, err := os.ReadFile("dashboard_spa.html")
+	if err != nil {
+		t.Skipf("dashboard_spa.html not found: %v", err)
+	}
+	content := string(data)
+
+	block := extractDelimitedBlock(t, content, "if (e.target.closest('#btn-send-msg')) {")
+	for _, required := range []string{
+		"e.preventDefault();",
+		"e.stopPropagation();",
+		"_wsControlRequest('agent.message.send'",
+	} {
+		if !strings.Contains(block, required) {
+			t.Fatalf("session send control missing non-navigating websocket contract %q", required)
+		}
+	}
+	for _, forbidden := range []string{
+		"window.location.hash",
+		"App.navigate(",
+		"api(",
+		"fetch(",
+	} {
+		if strings.Contains(block, forbidden) {
+			t.Fatalf("session send control must not route or bypass websocket control; found %q", forbidden)
+		}
+	}
+}
+
 func TestFirstPartyUIFunctionalityAuditCoversDashboardPages(t *testing.T) {
 	data, err := os.ReadFile("dashboard_spa.html")
 	if err != nil {
@@ -1283,4 +1312,31 @@ func extractQuotedStrings(s string) []string {
 		s = s[start+1+end+1:]
 	}
 	return result
+}
+
+func extractDelimitedBlock(t *testing.T, content, marker string) string {
+	t.Helper()
+	start := strings.Index(content, marker)
+	if start < 0 {
+		t.Fatalf("marker %q not found", marker)
+	}
+	open := strings.Index(content[start:], "{")
+	if open < 0 {
+		t.Fatalf("marker %q has no opening brace", marker)
+	}
+	i := start + open
+	depth := 0
+	for ; i < len(content); i++ {
+		switch content[i] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return content[start : i+1]
+			}
+		}
+	}
+	t.Fatalf("marker %q block is not closed", marker)
+	return ""
 }

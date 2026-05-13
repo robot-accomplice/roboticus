@@ -1316,7 +1316,9 @@ func (p *Pipeline) stageInference(ctx context.Context, pc *pipelineContext) (*Ou
 		summary, events := pc.dr.Finish("degraded")
 		p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
 		p.storeTurnDiagnostics(ctx, pc.dr)
-		return nil, NewTerminalFailure(err, summary, events)
+		terminal := NewTerminalFailure(err, summary, events)
+		p.persistTerminalFailureMessage(ctx, pc, terminal)
+		return nil, terminal
 	}
 	if outcome != nil && outcome.TurnID == "" {
 		outcome.TurnID = pc.turnID
@@ -1326,6 +1328,27 @@ func (p *Pipeline) stageInference(ctx context.Context, pc *pipelineContext) (*Ou
 	}
 	pc.tr.EndSpan("ok")
 	return outcome, nil
+}
+
+func (p *Pipeline) persistTerminalFailureMessage(ctx context.Context, pc *pipelineContext, err error) {
+	if p == nil || p.store == nil || pc == nil || pc.session == nil || err == nil {
+		return
+	}
+	content := strings.TrimSpace(UserVisibleFailureMessage(err))
+	if content == "" {
+		return
+	}
+	topicTag := p.deriveTopicTag(pc.session, content)
+	_, storeErr := p.store.ExecContext(ctx,
+		`INSERT INTO session_messages (id, session_id, role, content, topic_tag)
+		 VALUES (?, ?, 'assistant', ?, ?)`,
+		db.NewID(), pc.session.ID, content, topicTag,
+	)
+	if storeErr != nil {
+		log.Error().Err(storeErr).Str("session", pc.session.ID).Msg("failed to store terminal failure message")
+		return
+	}
+	pc.session.AddAssistantMessageWithTopic(content, nil, topicTag)
 }
 
 // ── Stage 12.5: Post-inference ─────────────────────────────────────────
