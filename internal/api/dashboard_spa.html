@@ -10720,7 +10720,16 @@
         var wd = trace;
         var diag = trace.diagnostics || trace.turn_diagnostics || null;
         var nodes = traceStageList(wd);
-        if (!nodes.length) { if (wfContent) setHtml(wfContent, '<span style="color:var(--muted)">No stages recorded.</span>'); return; }
+        if (!nodes.length) {
+          if (wfContent) {
+            var expectedStages = traceStageCount(wd);
+            var msg = expectedStages > 0
+              ? 'Trace stage details are missing from this dashboard snapshot. Refresh traces to resubscribe to the trace topic.'
+              : 'The runtime persisted this trace with zero stages.';
+            setHtml(wfContent, '<span style="color:var(--muted)">' + esc(msg) + '</span>');
+          }
+          return;
+        }
 
         var shell = document.createElement('div');
         shell.style.cssText = 'padding:0.15rem 0 0.35rem;';

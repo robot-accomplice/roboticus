@@ -465,6 +465,29 @@ func TestBuildTopicSnapshots_TracesUsesSharedProducer(t *testing.T) {
 	if len(traces) != 1 || traces[0]["turn_id"] != "turn1" {
 		t.Fatalf("observability traces = %#v, want turn1 row", traces)
 	}
+	if traces[0]["stage_count"] != 1 {
+		t.Fatalf("observability stage_count = %v, want 1", traces[0]["stage_count"])
+	}
+	if stages, ok := traces[0]["stages"].([]any); !ok || len(stages) != 1 {
+		t.Fatalf("observability stages = %#v, want one parsed stage", traces[0]["stages"])
+	}
+	raw, ok := payload["raw"].(map[string]any)
+	if !ok {
+		t.Fatalf("raw type = %T", payload["raw"])
+	}
+	rawTraces, ok := raw["traces"].([]map[string]any)
+	if !ok {
+		t.Fatalf("raw traces type = %T", raw["traces"])
+	}
+	if len(rawTraces) != 1 || rawTraces[0]["session_id"] != "sess1" {
+		t.Fatalf("raw traces = %#v, want session-preserving row", rawTraces)
+	}
+	if rawTraces[0]["stage_count"] != 1 {
+		t.Fatalf("raw stage_count = %v, want 1", rawTraces[0]["stage_count"])
+	}
+	if stages, ok := rawTraces[0]["stages"].([]any); !ok || len(stages) != 1 {
+		t.Fatalf("raw stages = %#v, want one parsed stage", rawTraces[0]["stages"])
+	}
 	delegation, ok := payload["delegation"].(map[string]any)
 	if !ok {
 		t.Fatalf("delegation type = %T", payload["delegation"])

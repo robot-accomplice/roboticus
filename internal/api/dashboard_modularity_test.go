@@ -242,6 +242,8 @@ func TestDashboard_TraceDetailUsesSnapshotData(t *testing.T) {
 		"var trace = traceSnapshotByTurn(tId) || {};",
 		"var fd = traceSnapshotByTurn(flowTurn) || {};",
 		"var label = sessionTraceLabel(s);",
+		"Trace stage details are missing from this dashboard snapshot.",
+		"The runtime persisted this trace with zero stages.",
 	}
 	for _, needle := range required {
 		if !strings.Contains(content, needle) {

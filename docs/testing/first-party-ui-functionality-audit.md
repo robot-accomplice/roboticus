@@ -132,6 +132,10 @@ Current isolated Web UI evidence:
   must not call disabled REST fallback helpers for trace waterfall/detail data
   and then display "No stages recorded" when stages already exist in the
   snapshot.
+- Trace producers must preserve detail-shape parity across primary and fallback
+  paths. If the observability trace producer is unavailable, the raw trace
+  producer still has to carry `session_id`, parsed `stages`, and `stage_count`
+  so the dashboard cannot silently degrade into detail-less rows.
 - Pipeline trace session selectors use human-meaningful labels derived from
   timestamp, nickname/topic/agent/channel, and activity counts. Truncated
   session IDs are acceptable only as a last-resort fallback.

@@ -32,15 +32,26 @@ func ListTraces(ctx context.Context, store *db.Store, limit int) (map[string]any
 
 	traces := make([]map[string]any, 0)
 	for rows.Next() {
-		var id, turnID, channel, stagesJSON, createdAt string
+		var id, turnID, sessionID, channel, stagesJSON, createdAt string
 		var totalMs int64
-		if err := rows.Scan(&id, &turnID, &channel, &totalMs, &stagesJSON, &createdAt); err != nil {
+		if err := rows.Scan(&id, &turnID, &sessionID, &channel, &totalMs, &stagesJSON, &createdAt); err != nil {
 			return nil, err
 		}
+		stages := parseJSONOr(stagesJSON, []any{})
+		stageCount := 0
+		if parsedStages, ok := stages.([]any); ok {
+			stageCount = len(parsedStages)
+		}
 		traces = append(traces, map[string]any{
-			"id": id, "turn_id": turnID, "channel": channel,
-			"total_ms": totalMs, "created_at": createdAt,
-			"health": HealthFromStages(stagesJSON),
+			"id":          id,
+			"turn_id":     turnID,
+			"session_id":  sessionID,
+			"channel":     channel,
+			"total_ms":    totalMs,
+			"stages":      stages,
+			"stage_count": stageCount,
+			"created_at":  createdAt,
+			"health":      HealthFromStages(stagesJSON),
 		})
 	}
 	if err := rows.Err(); err != nil {

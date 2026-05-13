@@ -597,8 +597,8 @@ func TestListTraces(t *testing.T) {
 	_, _ = store.ExecContext(bgCtx, `INSERT INTO sessions (id, agent_id, scope_key) VALUES ('s1', 'agent1', 'test')`)
 	_, _ = store.ExecContext(bgCtx, `INSERT INTO turns (id, session_id) VALUES ('t1', 's1')`)
 	_, _ = store.ExecContext(bgCtx,
-		`INSERT INTO pipeline_traces (id, turn_id, channel, total_ms, stages_json, created_at)
-		 VALUES ('p1', 't1', 'api', 150, '[]', datetime('now'))`)
+		`INSERT INTO pipeline_traces (id, turn_id, session_id, channel, total_ms, stages_json, created_at)
+		 VALUES ('p1', 't1', 's1', 'api', 150, '[{"name":"validation"}]', datetime('now'))`)
 
 	handler := ListTraces(store)
 	req := httptest.NewRequest("GET", "/api/traces", nil)
@@ -618,6 +618,17 @@ func TestListTraces(t *testing.T) {
 	traces := body["traces"].([]any)
 	if len(traces) != 1 {
 		t.Errorf("got %d traces, want 1", len(traces))
+	}
+	trace := traces[0].(map[string]any)
+	if trace["session_id"] != "s1" {
+		t.Fatalf("session_id = %v, want s1", trace["session_id"])
+	}
+	if trace["stage_count"] != float64(1) {
+		t.Fatalf("stage_count = %v, want 1", trace["stage_count"])
+	}
+	stages := trace["stages"].([]any)
+	if len(stages) != 1 {
+		t.Fatalf("stages = %#v, want one parsed stage", stages)
 	}
 }
 
