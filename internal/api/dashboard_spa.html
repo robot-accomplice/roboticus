@@ -5535,8 +5535,14 @@
               : '<p style="color:var(--muted);font-size:0.875rem">No traces found for this session.</p>';
             return tabBar + selectorRow + turnRow + hint;
           }
-          return firstPartyReadFallback('Flight recorder detail', { steps: [] }).then(function(data) {
-        var steps = data.steps || [];
+          var trace = traceSnapshotByTurn(turnId) || {};
+          var steps = traceStageList(trace).map(function(stage) {
+            var s = Object.assign({}, stage || {});
+            s.step_type = s.step_type || s.type || 'PipelineStage';
+            s.duration_ms = s.duration_ms != null ? s.duration_ms : (s.durationMs != null ? s.durationMs : 0);
+            if (s.success == null && s.outcome) s.success = s.outcome === 'ok' || s.outcome === 'pass' || s.outcome === 'hit';
+            return s;
+          });
         function stepColor(type) {
           if (type === 'ToolCall') return '#3b82f6';
           if (type === 'Retrieval') return '#22c55e';
@@ -5595,9 +5601,8 @@
         }).join('');
         var content = steps.length
           ? '<div style="padding:0.25rem 0">' + timeline + '</div>'
-          : '<p style="color:var(--muted);font-size:0.875rem">No ReAct steps recorded for this turn.</p>';
+          : '<p style="color:var(--muted);font-size:0.875rem">No pipeline stages were persisted for this turn.</p>';
         return tabBar + selectorRow + turnRow + content;
-          });
         });
       });
     },

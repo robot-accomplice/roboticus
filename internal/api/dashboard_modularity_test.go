@@ -241,6 +241,7 @@ func TestDashboard_TraceDetailUsesSnapshotData(t *testing.T) {
 		"function traceSnapshotByTurn(turnId)",
 		"var trace = traceSnapshotByTurn(tId) || {};",
 		"var fd = traceSnapshotByTurn(flowTurn) || {};",
+		"var trace = traceSnapshotByTurn(turnId) || {};",
 		"var label = sessionTraceLabel(s);",
 		"Trace stage details are missing from this dashboard snapshot.",
 		"The runtime persisted this trace with zero stages.",
@@ -254,6 +255,7 @@ func TestDashboard_TraceDetailUsesSnapshotData(t *testing.T) {
 		"firstPartyReadFallback('Trace waterfall detail'",
 		"firstPartyReadFallback('Trace flow detail'",
 		"firstPartyReadFallback('Trace diagnostics detail'",
+		"firstPartyReadFallback('Flight recorder detail'",
 		"var label = s.nickname || s.channel || truncate(sid, 12);",
 	}
 	for _, needle := range forbidden {

@@ -132,6 +132,9 @@ Current isolated Web UI evidence:
   must not call disabled REST fallback helpers for trace waterfall/detail data
   and then display "No stages recorded" when stages already exist in the
   snapshot.
+- Flight Recorder is a trace-detail view, not a separate transport surface. It
+  must render from the same `traces.snapshot` stage data as Pipeline Traces
+  until a richer non-REST flight-recorder producer exists.
 - Trace producers must preserve detail-shape parity across primary and fallback
   paths. If the observability trace producer is unavailable, the raw trace
   producer still has to carry `session_id`, parsed `stages`, and `stage_count`
