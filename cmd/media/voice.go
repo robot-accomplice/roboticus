@@ -227,7 +227,7 @@ var voiceConverseCmd = &cobra.Command{
 			SourceChannel: voice.DefaultSourceChannel,
 			Filename:      filepath.Base(audioPath),
 		}, transcript)
-		outcome, err := pipeline.RunPipeline(ctx, runtime.Pipeline, pipeline.PresetCLI(), pipeline.Input{
+		outcome, err := pipeline.RunPipeline(ctx, runtime.Pipeline, pipeline.PresetVoice(), pipeline.Input{
 			Content:       transcript.Text,
 			ContentParts:  []llm.ContentPart{audioPart},
 			AgentName:     agentName,

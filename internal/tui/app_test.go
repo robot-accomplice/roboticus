@@ -15,10 +15,7 @@ import (
 // ---------------------------------------------------------------------------
 
 func TestNewModel(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
-	if m.baseURL != "http://localhost:8080" {
-		t.Errorf("baseURL = %q, want %q", m.baseURL, "http://localhost:8080")
-	}
+	m := NewModel()
 	if m.focused != PanelInput {
 		t.Errorf("focused = %d, want PanelInput (%d)", m.focused, PanelInput)
 	}
@@ -30,13 +27,6 @@ func TestNewModel(t *testing.T) {
 	}
 	if len(m.logs) != 0 {
 		t.Errorf("logs should be empty, got %d", len(m.logs))
-	}
-}
-
-func TestNewModel_WithAPIKey(t *testing.T) {
-	m := NewModel("http://localhost:8080", "secret123")
-	if m.apiKey != "secret123" {
-		t.Errorf("apiKey = %q, want %q", m.apiKey, "secret123")
 	}
 }
 
@@ -103,7 +93,7 @@ func TestVisibleMessages(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestModel_AddLog(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.addLog("test log message")
 	if len(m.logs) != 1 {
 		t.Fatalf("logs count = %d, want 1", len(m.logs))
@@ -118,7 +108,7 @@ func TestModel_AddLog(t *testing.T) {
 }
 
 func TestModel_AddLog_Multiple(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.addLog("first")
 	m.addLog("second")
 	m.addLog("third")
@@ -135,7 +125,7 @@ func TestModel_AddLog_Multiple(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestModel_View_ZeroDimensions(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	view := m.View()
 	if view != "Initializing..." {
 		t.Errorf("View with zero dims = %q, want %q", view, "Initializing...")
@@ -147,7 +137,7 @@ func TestModel_View_ZeroDimensions(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestModel_View_WithDimensions(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.width = 120
 	m.height = 40
 	view := m.View()
@@ -160,7 +150,7 @@ func TestModel_View_WithDimensions(t *testing.T) {
 }
 
 func TestModel_View_StatusBar_Connecting(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.width = 100
 	m.height = 30
 	view := m.View()
@@ -170,7 +160,7 @@ func TestModel_View_StatusBar_Connecting(t *testing.T) {
 }
 
 func TestModel_View_StatusBar_Connected(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.width = 100
 	m.height = 30
 	m.status = StatusConnected
@@ -185,7 +175,7 @@ func TestModel_View_StatusBar_Connected(t *testing.T) {
 }
 
 func TestModel_View_StatusBar_Disconnected(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.width = 100
 	m.height = 30
 	m.status = StatusDisconnected
@@ -196,7 +186,7 @@ func TestModel_View_StatusBar_Disconnected(t *testing.T) {
 }
 
 func TestModel_View_StreamingIndicator(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.width = 100
 	m.height = 30
 	m.streaming = true
@@ -207,7 +197,7 @@ func TestModel_View_StreamingIndicator(t *testing.T) {
 }
 
 func TestModel_View_ChatMessages(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.width = 100
 	m.height = 30
 	m.messages = []ChatMessage{
@@ -224,7 +214,7 @@ func TestModel_View_ChatMessages(t *testing.T) {
 }
 
 func TestModel_View_LogPanel(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.width = 200 // wide enough for the log panel to not truncate
 	m.height = 30
 	m.addLog("conn ok")
@@ -235,7 +225,7 @@ func TestModel_View_LogPanel(t *testing.T) {
 }
 
 func TestModel_View_InputCursor(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.width = 100
 	m.height = 30
 	m.focused = PanelInput
@@ -249,7 +239,7 @@ func TestModel_View_InputCursor(t *testing.T) {
 }
 
 func TestModel_View_SmallHeight(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.width = 80
 	m.height = 5 // very small -- chatHeight should clamp to 3
 	view := m.View()
@@ -263,7 +253,7 @@ func TestModel_View_SmallHeight(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestUpdate_WindowSizeMsg(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	updated, cmd := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	model := asModel(t, updated)
 	if model.width != 120 || model.height != 40 {
@@ -279,7 +269,7 @@ func TestUpdate_WindowSizeMsg(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestUpdate_SessionCreatedMsg(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	updated, cmd := m.Update(sessionCreatedMsg{sessionID: "abcdef1234567890"})
 	model := asModel(t, updated)
 	if model.sessionID != "abcdef1234567890" {
@@ -304,7 +294,7 @@ func TestUpdate_SessionCreatedMsg(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestUpdate_AgentReplyMsg(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.streaming = true
 	m.height = 30
 	updated, _ := m.Update(agentReplyMsg{content: "I can help with that"})
@@ -328,7 +318,7 @@ func TestUpdate_AgentReplyMsg(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestUpdate_ErrorMsg(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.streaming = true
 	updated, _ := m.Update(errorMsg{err: fmt.Errorf("network timeout")})
 	model := asModel(t, updated)
@@ -348,7 +338,7 @@ func TestUpdate_ErrorMsg(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestUpdate_UnknownMsg(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	type customMsg struct{}
 	updated, cmd := m.Update(customMsg{})
 	model := asModel(t, updated)
@@ -365,7 +355,7 @@ func TestUpdate_UnknownMsg(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestHandleKey_Tab(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	// Input -> Chat -> Logs -> Input
 	steps := []FocusedPanel{PanelChat, PanelLogs, PanelInput}
 	for i, expected := range steps {
@@ -378,7 +368,7 @@ func TestHandleKey_Tab(t *testing.T) {
 }
 
 func TestHandleKey_ShiftTab(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	// Input -> Logs -> Chat -> Input
 	steps := []FocusedPanel{PanelLogs, PanelChat, PanelInput}
 	for i, expected := range steps {
@@ -395,7 +385,7 @@ func TestHandleKey_ShiftTab(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestHandleKey_CtrlC(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
 	if cmd == nil {
 		t.Fatal("ctrl+c should produce a quit command")
@@ -412,7 +402,7 @@ func TestHandleKey_CtrlC(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestHandleKey_TypingCharacters(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelInput
 
 	for _, ch := range "hello" {
@@ -428,7 +418,7 @@ func TestHandleKey_TypingCharacters(t *testing.T) {
 }
 
 func TestHandleKey_TypingIgnoredInOtherPanels(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelChat
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'x'}})
 	model := asModel(t, updated)
@@ -437,12 +427,34 @@ func TestHandleKey_TypingIgnoredInOtherPanels(t *testing.T) {
 	}
 }
 
+func TestHandleKey_TypingPrintableRunes(t *testing.T) {
+	m := NewModel()
+	m.focused = PanelInput
+
+	for _, ch := range "Hello," {
+		updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{ch}})
+		m = asModel(t, updated)
+	}
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeySpace})
+	m = asModel(t, updated)
+	for _, ch := range "TUI!" {
+		updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{ch}})
+		m = asModel(t, updated)
+	}
+	if m.input != "Hello, TUI!" {
+		t.Errorf("input = %q, want %q", m.input, "Hello, TUI!")
+	}
+	if m.cursor != len("Hello, TUI!") {
+		t.Errorf("cursor = %d, want %d", m.cursor, len("Hello, TUI!"))
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Key handling — backspace
 // ---------------------------------------------------------------------------
 
 func TestHandleKey_Backspace(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelInput
 	m.input = "hello"
 	m.cursor = 5
@@ -458,7 +470,7 @@ func TestHandleKey_Backspace(t *testing.T) {
 }
 
 func TestHandleKey_Backspace_AtStart(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelInput
 	m.input = "hello"
 	m.cursor = 0
@@ -474,7 +486,7 @@ func TestHandleKey_Backspace_AtStart(t *testing.T) {
 }
 
 func TestHandleKey_Backspace_MidString(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelInput
 	m.input = "hello"
 	m.cursor = 3 // between 'l' and 'l'
@@ -494,7 +506,7 @@ func TestHandleKey_Backspace_MidString(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestHandleKey_LeftRight(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelInput
 	m.input = "abc"
 	m.cursor = 3
@@ -517,7 +529,7 @@ func TestHandleKey_LeftRight(t *testing.T) {
 }
 
 func TestHandleKey_Left_AtBoundary(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelInput
 	m.input = "a"
 	m.cursor = 0
@@ -530,7 +542,7 @@ func TestHandleKey_Left_AtBoundary(t *testing.T) {
 }
 
 func TestHandleKey_Right_AtBoundary(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelInput
 	m.input = "ab"
 	m.cursor = 2
@@ -547,7 +559,7 @@ func TestHandleKey_Right_AtBoundary(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestHandleKey_UpDown_ChatPanel(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelChat
 	m.chatScroll = 5
 
@@ -565,7 +577,7 @@ func TestHandleKey_UpDown_ChatPanel(t *testing.T) {
 }
 
 func TestHandleKey_Up_ChatAtZero(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelChat
 	m.chatScroll = 0
 
@@ -577,7 +589,7 @@ func TestHandleKey_Up_ChatAtZero(t *testing.T) {
 }
 
 func TestHandleKey_UpDown_LogPanel(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelLogs
 	m.logScroll = 3
 
@@ -595,7 +607,7 @@ func TestHandleKey_UpDown_LogPanel(t *testing.T) {
 }
 
 func TestHandleKey_Up_LogAtZero(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelLogs
 	m.logScroll = 0
 
@@ -607,7 +619,7 @@ func TestHandleKey_Up_LogAtZero(t *testing.T) {
 }
 
 func TestHandleKey_UpDown_InputPanel_NoOp(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelInput
 
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyUp})
@@ -623,7 +635,7 @@ func TestHandleKey_UpDown_InputPanel_NoOp(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestHandleKey_Enter_SendsMessage(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelInput
 	m.input = "test message"
 	m.cursor = 12
@@ -655,7 +667,7 @@ func TestHandleKey_Enter_SendsMessage(t *testing.T) {
 }
 
 func TestHandleKey_Enter_EmptyInput(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelInput
 	m.input = ""
 
@@ -670,7 +682,7 @@ func TestHandleKey_Enter_EmptyInput(t *testing.T) {
 }
 
 func TestHandleKey_Enter_WhitespaceOnly(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelInput
 	m.input = "   "
 
@@ -685,7 +697,7 @@ func TestHandleKey_Enter_WhitespaceOnly(t *testing.T) {
 }
 
 func TestHandleKey_Enter_NotInputPanel(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelChat
 	m.input = "some text"
 
@@ -704,7 +716,7 @@ func TestHandleKey_Enter_NotInputPanel(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestModel_Init(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	cmd := m.Init()
 	if cmd == nil {
 		t.Error("Init should return a command (batch of window title + session creation)")
@@ -717,7 +729,7 @@ func TestModel_Init(t *testing.T) {
 
 func TestCreateSession_UsesLocalRunner(t *testing.T) {
 	runner := &fakeTUIRunner{sessionID: "session-123456"}
-	m := NewModelWithRunner("", "", runner)
+	m := NewModelWithRunner(runner)
 	cmd := m.createSession()
 	msg := cmd()
 	created, ok := msg.(sessionCreatedMsg)
@@ -738,7 +750,7 @@ func TestCreateSession_UsesLocalRunner(t *testing.T) {
 
 func TestSendMessage_UsesLocalRunner(t *testing.T) {
 	runner := &fakeTUIRunner{reply: "hello from local pipeline"}
-	m := NewModelWithRunner("", "", runner)
+	m := NewModelWithRunner(runner)
 	m.sessionID = "sess-1"
 	cmd := m.sendMessage("hello bot")
 	msg := cmd()
@@ -756,7 +768,7 @@ func TestSendMessage_UsesLocalRunner(t *testing.T) {
 
 func TestSendMessage_LocalRunnerFailureRendersError(t *testing.T) {
 	runner := &fakeTUIRunner{err: fmt.Errorf("model route unavailable")}
-	m := NewModelWithRunner("", "", runner)
+	m := NewModelWithRunner(runner)
 	m.sessionID = "sess-1"
 	msg := m.sendMessage("hello bot")()
 	got, ok := msg.(errorMsg)
@@ -828,7 +840,7 @@ func TestChatMessage_Fields(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestFullConversationFlow(t *testing.T) {
-	m := NewModel("http://localhost:8080", "key")
+	m := NewModel()
 	m.width = 100
 	m.height = 30
 
@@ -899,7 +911,7 @@ func TestFullConversationFlow(t *testing.T) {
 
 func TestModel_View_SessionIDShort(t *testing.T) {
 	// sessionID shorter than 8 chars should not panic.
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.width = 100
 	m.height = 30
 	m.status = StatusConnected
@@ -912,7 +924,7 @@ func TestModel_View_SessionIDShort(t *testing.T) {
 }
 
 func TestModel_View_CursorMidInput(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.width = 100
 	m.height = 30
 	m.focused = PanelInput

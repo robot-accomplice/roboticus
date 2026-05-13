@@ -146,6 +146,22 @@ func PresetCLI() Config {
 	return cfg
 }
 
+// PresetTUI returns the in-process terminal UI preset. It intentionally mirrors
+// the CLI path but preserves the invoking surface in traces and logs.
+func PresetTUI() Config {
+	cfg := PresetCLI()
+	cfg.ChannelLabel = "tui"
+	return cfg
+}
+
+// PresetVoice returns the in-process voice command preset. STT/TTS policy lives
+// outside the pipeline, but the agent turn still needs voice-specific telemetry.
+func PresetVoice() Config {
+	cfg := PresetCLI()
+	cfg.ChannelLabel = "voice"
+	return cfg
+}
+
 // PresetDashboard returns the first-party Web UI preset. It uses the same
 // canonical pipeline as other interactive entry points without labeling the
 // turn as an external HTTP API invocation.

@@ -44,6 +44,9 @@ Allowed first-party seams:
 - WebSocket control commands for Web UI authority-bearing actions.
 - TUI direct local application/pipeline seams; websocket/webchannel transport is
   reserved for browser dashboard internals, not local TUI behavior.
+- Accurate first-party telemetry labels for local surfaces; sharing the same
+  in-process pipeline does not permit TUI or voice turns to be recorded as CLI
+  turns.
 
 Direct local execution is not a license to construct fake state. If a command
 needs the running daemon's in-memory service state, the release path is a
@@ -246,8 +249,8 @@ Static evidence:
 | CLI | Model circuit status/reset | Uses non-REST daemon-control websocket topic/control semantics to inspect and mutate the running daemon's breaker registry. | covered | Non-REST daemon-control seam backed by daemon `llm.Service.Breakers()` | Keep tests proving no `/api/**` loopback and no temporary unavailable guard. Do not fake status/reset with a fresh local service. |
 | CLI | Wallet | Tests guard against wallet API loopback; verify production commands use direct wallet services. | partially_covered | Direct wallet service | Complete source audit and add no-loopback test if missing. |
 | CLI | Legacy mock API tests | Some tests still create mock HTTP servers for commands that should no longer use API loopback. | attribution_only | Test fixtures must reflect direct local seams | Rewrite or reclassify these tests so they do not provide false confidence. |
-| TUI | Launch command | Builds an in-process local runtime and creates an isolated session through the shared store. | partially_covered | Direct local application/pipeline seam | Run isolated manual lifecycle proof before release. |
-| TUI | Chat/session lifecycle | `internal/tui/app.go` delegates session creation and message send to an injected local runner; `cmd/tuicmd` routes messages through the shared pipeline. | partially_covered | Direct local session creation, message send, thinking/final/error rendering | Add isolated manual evidence and focused failure rendering proof. |
+| TUI | Launch command | Builds an in-process local runtime and creates an isolated session through the shared store. | covered | Direct local application/pipeline seam | May 13 isolated lifecycle proof created session `e60c8d2a` under `/tmp/roboticus-ui-audit-home.TjchH0`; evidence: `/tmp/roboticus-v1.1-tui-current-code-lifecycle.txt`. |
+| TUI | Chat/session lifecycle | `internal/tui/app.go` delegates session creation and message send to an injected local runner; `cmd/tuicmd` routes messages through the shared pipeline with `tui` telemetry labeling. | covered | Direct local session creation, message send, thinking/final/error rendering | May 13 isolated lifecycle proof sent `Hello from isolated TUI.`, rendered thinking, logged `channel=tui`, and rendered final assistant response `Hey there! How can I assist you today?`; evidence: `/tmp/roboticus-v1.1-tui-current-code-lifecycle.txt`. |
 | TUI | Error/terminal failure visibility | Pipeline user-visible failure messages are surfaced as TUI content instead of silent death. | partially_covered | Framework terminal-failure events rendered in TUI | Verify terminal failure rendering against an isolated failing model route. |
 
 ## Required Validation

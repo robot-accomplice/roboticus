@@ -54,9 +54,7 @@ type Model struct {
 	logScroll  int
 
 	// Config.
-	baseURL string
-	apiKey  string
-	runner  Runner
+	runner Runner
 }
 
 // Runner is the local application seam used by the TUI. The implementation is
@@ -67,17 +65,15 @@ type Runner interface {
 }
 
 // NewModel creates a new TUI model.
-func NewModel(baseURL, apiKey string) Model {
-	return NewModelWithRunner(baseURL, apiKey, nil)
+func NewModel() Model {
+	return NewModelWithRunner(nil)
 }
 
 // NewModelWithRunner creates a TUI model with an injected local runner.
-func NewModelWithRunner(baseURL, apiKey string, runner Runner) Model {
+func NewModelWithRunner(runner Runner) Model {
 	return Model{
 		focused: PanelInput,
 		status:  StatusConnecting,
-		baseURL: baseURL,
-		apiKey:  apiKey,
 		runner:  runner,
 	}
 }
@@ -165,6 +161,13 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case " ", "space":
+		if m.focused == PanelInput {
+			m.input = m.input[:m.cursor] + " " + m.input[m.cursor:]
+			m.cursor++
+		}
+		return m, nil
+
 	case "left":
 		if m.focused == PanelInput && m.cursor > 0 {
 			m.cursor--
@@ -200,9 +203,10 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	default:
-		if m.focused == PanelInput && len(msg.String()) == 1 {
-			m.input = m.input[:m.cursor] + msg.String() + m.input[m.cursor:]
-			m.cursor++
+		if m.focused == PanelInput && msg.Type == tea.KeyRunes && len(msg.Runes) > 0 {
+			text := string(msg.Runes)
+			m.input = m.input[:m.cursor] + text + m.input[m.cursor:]
+			m.cursor += len(text)
 		}
 		return m, nil
 	}

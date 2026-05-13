@@ -24,7 +24,7 @@ var tuiCmd = &cobra.Command{
 			return err
 		}
 		defer closeRunner()
-		model := tui.NewModelWithRunner("", "", runner)
+		model := tui.NewModelWithRunner(runner)
 		_, err = tea.NewProgram(model).Run()
 		return err
 	},
@@ -86,7 +86,7 @@ func (r *localRunner) CreateSession(ctx context.Context) (string, error) {
 }
 
 func (r *localRunner) SendMessage(ctx context.Context, sessionID, content string) (string, error) {
-	outcome, err := pipeline.RunPipeline(ctx, r.runtime.Pipeline, pipeline.PresetCLI(), pipeline.Input{
+	outcome, err := pipeline.RunPipeline(ctx, r.runtime.Pipeline, pipeline.PresetTUI(), pipeline.Input{
 		Content:   content,
 		SessionID: sessionID,
 		AgentID:   r.agentID,
