@@ -208,8 +208,12 @@ func fetchRemotePluginCatalog(ctx context.Context, catalogURL string, installedN
 		status["error"] = err.Error()
 		return status
 	}
+	installableCount := 0
 	for _, entry := range catalog {
 		isInstalled := installedNames[strings.ToLower(entry.Name)]
+		if strings.TrimSpace(entry.SourceURL) != "" {
+			installableCount++
+		}
 		*plugins = append(*plugins, map[string]any{
 			"name":          entry.Name,
 			"version":       entry.Version,
@@ -231,8 +235,13 @@ func fetchRemotePluginCatalog(ctx context.Context, catalogURL string, installedN
 		return status
 	}
 	status["state"] = catalogStatusAvailable
-	status["message"] = "Remote plugin catalog loaded."
 	status["remote_count"] = len(catalog)
+	status["installable_count"] = installableCount
+	if installableCount == 0 {
+		status["message"] = "Remote plugin catalog loaded, but its entries do not publish install sources."
+	} else {
+		status["message"] = "Remote plugin catalog loaded."
+	}
 	return status
 }
 

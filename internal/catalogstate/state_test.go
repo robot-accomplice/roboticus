@@ -66,6 +66,29 @@ func TestReadSkillsCatalogReportsEmptyRegistrySkillsWithoutPluginFailure(t *test
 	}
 }
 
+func TestReadSkillsCatalogReportsRemotePluginRowsWithoutInstallSources(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[{"name":"codex-cli","version":"1.0.0","description":"metadata only"}]`))
+	}))
+	defer server.Close()
+
+	cfg := core.DefaultConfig()
+	cfg.Plugins.CatalogURL = server.URL
+
+	payload := ReadSkillsCatalog(context.Background(), nil, nil, &cfg)
+	status := catalogSection(t, payload, "plugins")
+	if status["state"] != catalogStatusAvailable {
+		t.Fatalf("plugin catalog state = %v, want %s", status["state"], catalogStatusAvailable)
+	}
+	if status["installable_count"] != 0 {
+		t.Fatalf("installable_count = %v, want 0", status["installable_count"])
+	}
+	if status["message"] != "Remote plugin catalog loaded, but its entries do not publish install sources." {
+		t.Fatalf("message = %v", status["message"])
+	}
+}
+
 func catalogSection(t *testing.T, payload map[string]any, name string) map[string]any {
 	t.Helper()
 	status, ok := payload["status"].(map[string]any)
