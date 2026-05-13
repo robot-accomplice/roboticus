@@ -238,12 +238,22 @@ func TestDashboard_SettingsModelOrderUsesModelSnapshot(t *testing.T) {
 
 	for _, needle := range []string{
 		"settings: ['config', 'models']",
+		"self._wsSubscribe(self._wsTopicsForPage ? self._wsTopicsForPage('settings') : ['config', 'models']);",
 		"discoveredModels: self._cachedModels || []",
 		"if (App.page === 'settings' && App._settingsMode === 'models') App.navigate('settings');",
+		"Settings hard-refresh path re-requests the same full topic set as page navigation",
 		"Configured order is the active preference list.",
 		"Detected and catalog models remain available through the Add model field.",
 	} {
-		if !strings.Contains(content, needle) {
+		source := content
+		if strings.Contains(needle, "hard-refresh") {
+			doc, err := os.ReadFile("../../docs/testing/first-party-ui-functionality-audit.md")
+			if err != nil {
+				t.Fatalf("read first-party UI audit: %v", err)
+			}
+			source = string(doc)
+		}
+		if !strings.Contains(source, needle) {
 			t.Fatalf("settings model-order page does not use model snapshot evidence %q", needle)
 		}
 	}

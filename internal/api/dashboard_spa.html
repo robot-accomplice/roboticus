@@ -7756,7 +7756,7 @@
       var self = this;
       var mode = self._settingsMode;
       if (!self._configSnapshot) {
-        self._wsSubscribe(['config']);
+        self._wsSubscribe(self._wsTopicsForPage ? self._wsTopicsForPage('settings') : ['config', 'models']);
         return Promise.resolve(renderTopicLoadingCard('config', 'runtime settings'));
       }
       return Promise.resolve(self._configSnapshot).then(function(snapshot) {
