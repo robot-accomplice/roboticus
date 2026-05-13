@@ -790,6 +790,12 @@ func extractTarGz(archivePath, destRoot string) error {
 		if err != nil {
 			return err
 		}
+		if filepath.Clean(header.Name) == "." {
+			if header.Typeflag == tar.TypeDir {
+				continue
+			}
+			return fmt.Errorf("unsafe product knowledge archive path %q", header.Name)
+		}
 		target, err := safeArchiveTarget(destRoot, header.Name)
 		if err != nil {
 			return err

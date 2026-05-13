@@ -196,6 +196,41 @@ func TestApplyProductKnowledgeUpdateInstallsSourceSnapshot(t *testing.T) {
 	}
 }
 
+func TestExtractTarGzAllowsRootDirectoryEntry(t *testing.T) {
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	if err := tw.WriteHeader(&tar.Header{Name: "./", Mode: 0o755, Typeflag: tar.TypeDir}); err != nil {
+		t.Fatalf("write root dir header: %v", err)
+	}
+	const name = "docs/product-knowledge/manifest.json"
+	const body = `{"schema_version":"1","release":"test","authority":"source_backed","sources":[],"required_categories":[]}`
+	if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(body))}); err != nil {
+		t.Fatalf("write file header: %v", err)
+	}
+	if _, err := tw.Write([]byte(body)); err != nil {
+		t.Fatalf("write file body: %v", err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatalf("close tar: %v", err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatalf("close gzip: %v", err)
+	}
+
+	archive := filepath.Join(t.TempDir(), "product-knowledge.tar.gz")
+	if err := os.WriteFile(archive, buf.Bytes(), 0o644); err != nil {
+		t.Fatalf("write archive: %v", err)
+	}
+	dest := t.TempDir()
+	if err := extractTarGz(archive, dest); err != nil {
+		t.Fatalf("extractTarGz: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dest, name)); err != nil {
+		t.Fatalf("extracted manifest missing: %v", err)
+	}
+}
+
 func makeProductKnowledgeBundle(t *testing.T, files map[string]string) []byte {
 	t.Helper()
 	var buf bytes.Buffer

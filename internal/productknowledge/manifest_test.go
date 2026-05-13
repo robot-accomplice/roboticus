@@ -116,6 +116,55 @@ func TestServiceFindsRootFromChildDirectory(t *testing.T) {
 	}
 }
 
+func TestServiceLoadsInstalledRootFromEnvironment(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "docs/product-knowledge/manifest.json", `{
+		"schema_version": "1",
+		"release": "test",
+		"authority": "source_backed",
+		"rules": ["do_not_store_derivable_content", "cli_inventory_derives_from_help"],
+		"sources": [{
+			"id": "agency",
+			"path": "docs/wiki/Agency-And-Autonomy.md",
+			"audience": "operator",
+			"surfaces": ["web_ui"],
+			"categories": ["agency", "autonomy"]
+		}],
+		"derivations": [{
+			"id": "cli-help",
+			"kind": "cli_help",
+			"command": ["roboticus", "--help"],
+			"categories": ["cli"]
+		}],
+		"required_categories": ["agency", "autonomy", "cli"]
+	}`)
+	writeFile(t, root, "docs/wiki/Agency-And-Autonomy.md", "# Agency and Autonomy\n\nRoboticus agency controls proactive work discovery. Autonomy controls confirmation behavior.\n")
+	t.Setenv("ROBOTICUS_PRODUCT_KNOWLEDGE_ROOT", root)
+
+	svc, err := productknowledge.NewServiceFromCandidates(productknowledge.CandidateRoots(filepath.Join(t.TempDir(), "product-knowledge")))
+	if err != nil {
+		t.Fatalf("NewServiceFromCandidates: %v", err)
+	}
+	if svc.Root() != root {
+		t.Fatalf("service root = %q, want env root %q", svc.Root(), root)
+	}
+	summary := svc.SummaryFor("How does Roboticus agency differ from autonomy?", 3)
+	if !strings.Contains(summary, "docs/wiki/Agency-And-Autonomy.md") {
+		t.Fatalf("summary did not use installed source root:\n%s", summary)
+	}
+}
+
+func writeFile(t *testing.T, root, rel, body string) {
+	t.Helper()
+	path := filepath.Join(root, rel)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", filepath.Dir(path), err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatalf("write %s: %v", path, err)
+	}
+}
+
 func repoRoot(t *testing.T) string {
 	t.Helper()
 	_, file, _, ok := runtime.Caller(0)

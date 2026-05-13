@@ -39,7 +39,43 @@ jq -r '
 done
 
 mkdir -p "$(dirname "$OUT")"
-tar -C "$TMP" -czf "$OUT" .
+(
+    cd "$TMP"
+    python3 - "$OUT" <<'PY'
+import gzip
+import io
+import os
+import sys
+import tarfile
+
+out = sys.argv[1]
+files = []
+for dirpath, _, filenames in os.walk("."):
+    for filename in filenames:
+        if filename == ".DS_Store" or filename.startswith("._"):
+            continue
+        path = os.path.join(dirpath, filename)
+        files.append(path[2:] if path.startswith("./") else path)
+
+files.sort()
+tar_buf = io.BytesIO()
+with tarfile.open(fileobj=tar_buf, mode="w", format=tarfile.USTAR_FORMAT) as archive:
+    for path in files:
+        info = archive.gettarinfo(path, arcname=path)
+        info.uid = 0
+        info.gid = 0
+        info.uname = ""
+        info.gname = ""
+        info.mtime = 0
+        info.mode = 0o644
+        with open(path, "rb") as fh:
+            archive.addfile(info, fh)
+
+with open(out, "wb") as raw:
+    with gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as gz:
+        gz.write(tar_buf.getvalue())
+PY
+)
 
 if command -v sha256sum >/dev/null 2>&1; then
     sha256sum "$OUT"
