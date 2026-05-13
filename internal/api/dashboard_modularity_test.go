@@ -269,6 +269,46 @@ func TestDashboard_MemoryProducerErrorsRenderAcrossTabs(t *testing.T) {
 	}
 }
 
+func TestDashboard_CapacityStateLabelsAreEvidenceBacked(t *testing.T) {
+	data, err := os.ReadFile("dashboard_spa.html")
+	if err != nil {
+		t.Skipf("dashboard_spa.html not found: %v", err)
+	}
+	content := string(data)
+
+	for _, needle := range []string{
+		"pressureLabel = 'credit exhausted'",
+		"pressureLabel = 'not configured'",
+		"pressureLabel = 'unavailable'",
+		"pressureLabel = 'near limit'",
+		"pressureLabel = 'available'",
+		"pressureLabel = 'unknown'",
+		"No configured capacity or availability signal is available for this provider.",
+		"The provider has configured limits and no current capacity pressure.",
+	} {
+		if !strings.Contains(content, needle) {
+			t.Fatalf("dashboard capacity table missing evidence-backed label contract %q", needle)
+		}
+	}
+
+	capacityStart := strings.Index(content, "var capRows = capNames.map")
+	capacityEnd := strings.Index(content, "var selectionRows = modelSelections.map")
+	if capacityStart < 0 || capacityEnd < capacityStart {
+		t.Fatal("capacity table rendering block not found")
+	}
+	capacityBlock := content[capacityStart:capacityEnd]
+	for _, forbidden := range []string{
+		"pressureLabel = 'hot'",
+		">hot<",
+		"pressureLabel = 'healthy'",
+		"esc('healthy')",
+	} {
+		if strings.Contains(capacityBlock, forbidden) {
+			t.Fatalf("dashboard capacity table must not render vague or overclaimed state %q", forbidden)
+		}
+	}
+}
+
 func TestDashboard_TraceDetailUsesSnapshotData(t *testing.T) {
 	data, err := os.ReadFile("dashboard_spa.html")
 	if err != nil {

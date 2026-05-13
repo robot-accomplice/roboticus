@@ -189,6 +189,11 @@ Static evidence:
 - `roboticus metrics capacity` reads configured provider limits from local
   config and labels live usage/headroom as unavailable without runtime
   telemetry. It must not report a provider as live-healthy from config alone.
+- Dashboard capacity/headroom state labels use evidence-backed user language:
+  `available`, `near limit`, `unavailable`, `credit exhausted`, `not configured`,
+  or `unknown`. The dashboard must not use vague labels such as `hot`, and it
+  must not show `healthy` for capacity rows where the only evidence is a closed
+  breaker or missing limits.
 - `roboticus memory consolidate` runs the central memory consolidation
   pipeline locally with the minimum interval disabled for explicit operator
   invocation.
