@@ -329,16 +329,27 @@ func TestDashboard_TraceDetailUsesSnapshotData(t *testing.T) {
 	required := []string{
 		"function sessionTraceLabel(session)",
 		"function traceSnapshotByTurn(turnId)",
+		"if (traceStageList(traces[i]).length > 0) return traces[i];",
+		"if (traceStageList(rawTraces[j]).length > 0) return rawTraces[j];",
 		"var trace = traceSnapshotByTurn(tId) || {};",
 		"var fd = traceSnapshotByTurn(flowTurn) || {};",
 		"var trace = traceSnapshotByTurn(turnId) || {};",
 		"var label = sessionTraceLabel(s);",
 		"_wsControlRequest('turn.detail'",
+		"prefers the snapshot projection with parsed stage detail",
 		"Trace stage details are missing from this dashboard snapshot.",
 		"The runtime persisted this trace with zero stages.",
 	}
 	for _, needle := range required {
-		if !strings.Contains(content, needle) {
+		source := content
+		if strings.Contains(needle, "snapshot projection") {
+			doc, err := os.ReadFile("../../docs/testing/first-party-ui-functionality-audit.md")
+			if err != nil {
+				t.Fatalf("read first-party UI audit: %v", err)
+			}
+			source = string(doc)
+		}
+		if !strings.Contains(source, needle) {
 			t.Fatalf("dashboard missing snapshot-backed trace contract %q", needle)
 		}
 	}

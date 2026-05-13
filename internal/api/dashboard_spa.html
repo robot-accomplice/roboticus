@@ -3434,14 +3434,21 @@
   }
   function traceSnapshotByTurn(turnId) {
     var traces = ((App._tracesSnapshot || {}).traces || []);
+    var fallback = null;
     for (var i = 0; i < traces.length; i++) {
-      if ((traces[i] && traces[i].turn_id) === turnId) return traces[i];
+      if ((traces[i] && traces[i].turn_id) === turnId) {
+        if (traceStageList(traces[i]).length > 0) return traces[i];
+        fallback = traces[i];
+      }
     }
     var rawTraces = (((App._tracesSnapshot || {}).raw || {}).traces || []);
     for (var j = 0; j < rawTraces.length; j++) {
-      if ((rawTraces[j] && rawTraces[j].turn_id) === turnId) return rawTraces[j];
+      if ((rawTraces[j] && rawTraces[j].turn_id) === turnId) {
+        if (traceStageList(rawTraces[j]).length > 0) return rawTraces[j];
+        if (!fallback) fallback = rawTraces[j];
+      }
     }
-    return null;
+    return fallback;
   }
   function seriesLast(s) { return s[s.length - 1]; }
   function seriesPrev(s) { return s[s.length - 2] || s[0]; }
