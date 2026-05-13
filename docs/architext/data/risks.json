@@ -181,9 +181,9 @@
       "title": "Skill/plugin catalog entries are incomplete or invalid",
       "category": "technical",
       "severity": "medium",
-      "status": "open",
-      "summary": "Catalog install can fail when source packages lack required manifests or metadata.",
-      "mitigations": ["Manifest validation.", "Concrete catalog errors.", "Catalog smoke tests.", "Do not report successful refresh when zero useful entries are available without explanation."],
+      "status": "mitigating",
+      "summary": "Catalog install can fail when source packages lack required manifests or metadata. Official hosted entries now publish explicit source metadata; live install smoke remains required after site deployment.",
+      "mitigations": ["Manifest validation.", "Concrete catalog errors.", "Catalog smoke tests.", "Do not report successful refresh when zero useful entries are available without explanation.", "Official catalog entries publish source_url and source_subdir."],
       "relatedNodes": ["skill-plugin-system", "web-dashboard"],
       "relatedFlows": ["skill-plugin-lifecycle"]
     },

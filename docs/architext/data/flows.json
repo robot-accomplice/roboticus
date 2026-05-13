@@ -501,7 +501,7 @@
       "failureBehavior": ["Missing plugin manifests or broken catalog entries return concrete installation errors."],
       "observability": ["skill usage", "catalog install errors", "dashboard topic snapshots"],
       "verification": ["Skill/plugin tests", "Manual skills UI audit"],
-      "knownGaps": ["Some plugin catalog entries require manifest verification before release."]
+      "knownGaps": ["Official hosted plugin entries now publish source metadata; public site deploy and live catalog install smoke remain release evidence."]
     },
     {
       "id": "tool-execution",
