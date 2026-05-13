@@ -267,13 +267,20 @@ func TestDashboard_SettingsChannelsRenderFullDefaultFieldShapes(t *testing.T) {
 	content := string(data)
 
 	for _, needle := range []string{
+		"var defaultEditableSections = {",
+		"channels: {}",
+		"draft[sectionName] = Object.assign({}, defaultEditableSections[sectionName]);",
 		"var CHANNEL_DEFAULTS = {",
 		"telegram: { enabled: false, token_ref: 'TELEGRAM_BOT_TOKEN', allowed_chat_ids: [], poll_timeout_seconds: 60",
 		"email: { enabled: false, imap_host: '', imap_port: 993",
 		"voice: { enabled: false, stt_backend: 'whisper.cpp', tts_backend: 'system'",
+		"var mergeChannelDefaults = function(channel, data) {",
+		"typeof fallback === 'string' && fallback !== '' && current === ''",
+		"typeof fallback === 'number' && fallback !== 0 && Number(current) === 0",
 		"Default fields shown. Saving creates this channel configuration.",
 		"<span class=\"badge muted\">not configured</span>",
 		"chData = Object.assign({}, CHANNEL_DEFAULTS[ch] || { enabled: false });",
+		"chData = mergeChannelDefaults(ch, chData);",
 	} {
 		if !strings.Contains(content, needle) {
 			t.Fatalf("settings channel default field-shape contract missing %q", needle)
@@ -295,6 +302,7 @@ func TestDashboard_SettingsChannelsRenderFullDefaultFieldShapes(t *testing.T) {
 	}
 	doc := string(docRaw)
 	for _, needle := range []string{
+		"The form renderer seeds absent editable channel sections before grouping",
 		"Channel settings render every known channel subsection with its full editable field shape",
 		"Telegram and similar integrations cannot collapse into a one-button placeholder",
 	} {

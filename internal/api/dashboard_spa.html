@@ -8368,6 +8368,14 @@
         }
         var html = tabs + '<div class="settings-form">';
         var specialSections = ['models', 'providers', 'wallet'];
+        var defaultEditableSections = {
+          channels: {}
+        };
+        Object.keys(defaultEditableSections).forEach(function(sectionName) {
+          if (!draft[sectionName] || typeof draft[sectionName] !== 'object' || Array.isArray(draft[sectionName])) {
+            draft[sectionName] = Object.assign({}, defaultEditableSections[sectionName]);
+          }
+        });
         // Internal/structural sections hidden from the settings UI.
         // Hide internal/structural sections. Only show sections an operator would edit.
         // Visible: agent, models, providers, memory, skills, plugins, channels, matrix,
@@ -8640,6 +8648,24 @@
               email: { enabled: false, imap_host: '', imap_port: 993, imap_security: 'auto', pop3_host: '', pop3_port: 995, pop3_security: 'auto', smtp_host: '', smtp_port: 587, username: '', from_address: '', allowed_senders: [], poll_interval_seconds: 300, oauth2_token_env: '', use_oauth2: false, imap_idle_enabled: false },
               voice: { enabled: false, stt_backend: 'whisper.cpp', tts_backend: 'system', stt_model: '', tts_model: '', tts_voice: '', whisper_path: '', whisper_model_path: '' }
             };
+            var mergeChannelDefaults = function(channel, data) {
+              var defaults = CHANNEL_DEFAULTS[channel] || {};
+              var merged = Object.assign({}, defaults, data || {});
+              Object.keys(defaults).forEach(function(key) {
+                var fallback = defaults[key];
+                var current = merged[key];
+                if (current == null) {
+                  merged[key] = fallback;
+                } else if (typeof fallback === 'string' && fallback !== '' && current === '') {
+                  merged[key] = fallback;
+                } else if (typeof fallback === 'number' && fallback !== 0 && Number(current) === 0) {
+                  merged[key] = fallback;
+                } else if (Array.isArray(fallback) && !Array.isArray(current)) {
+                  merged[key] = fallback.slice();
+                }
+              });
+              return merged;
+            };
 
             // ── Shared list-editor renderer (unchanged logic, channel-agnostic) ──
             var renderListEditor = function(channel, listField, values, suggestions, label, placeholder) {
@@ -8745,6 +8771,7 @@
                   configured = false;
                 }
               }
+              chData = mergeChannelDefaults(ch, chData);
 
               var chEnabled = chData.enabled !== false;
               var statusBadge = configured === 'legacy'
