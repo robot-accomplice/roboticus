@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -16,18 +17,29 @@ import (
 	"roboticus/internal/themestate"
 )
 
+const (
+	catalogStatusAvailable     = "available"
+	catalogStatusEmpty         = "empty"
+	catalogStatusUnavailable   = "unavailable"
+	catalogStatusNotConfigured = "not_configured"
+)
+
 func ReadSkillsCatalog(ctx context.Context, store *db.Store, reg *plugin.Registry, cfg *core.Config) map[string]any {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	skills := readSkills(ctx, store)
-	plugins := readPlugins(ctx, reg, cfg)
+	plugins, pluginStatus := readPlugins(ctx, reg, cfg)
 	apps := readApps()
 	return map[string]any{
 		"skills":  skills,
 		"plugins": plugins,
 		"apps":    apps,
 		"themes":  themestate.CatalogOnly(ctx, store),
+		"status": map[string]any{
+			"skills":  skillsCatalogStatus(skills),
+			"plugins": pluginStatus,
+		},
 	}
 }
 
@@ -70,7 +82,22 @@ func readSkills(ctx context.Context, store *db.Store) []map[string]any {
 	return skills
 }
 
-func readPlugins(ctx context.Context, reg *plugin.Registry, cfg *core.Config) []map[string]any {
+func skillsCatalogStatus(skills []map[string]any) map[string]any {
+	if len(skills) == 0 {
+		return map[string]any{
+			"state":   catalogStatusEmpty,
+			"message": "No registry skills are installed in the local skills catalog.",
+			"count":   0,
+		}
+	}
+	return map[string]any{
+		"state":   catalogStatusAvailable,
+		"message": "Registry skills are available from the local skills catalog.",
+		"count":   len(skills),
+	}
+}
+
+func readPlugins(ctx context.Context, reg *plugin.Registry, cfg *core.Config) ([]map[string]any, map[string]any) {
 	installedNames := make(map[string]bool)
 	plugins := make([]map[string]any, 0)
 	if reg != nil {
@@ -86,14 +113,21 @@ func readPlugins(ctx context.Context, reg *plugin.Registry, cfg *core.Config) []
 			})
 		}
 	}
+	status := map[string]any{
+		"state":   catalogStatusNotConfigured,
+		"message": "No remote plugin catalog is configured.",
+		"count":   0,
+	}
 	if cfg != nil && strings.TrimSpace(cfg.Plugins.CatalogURL) != "" {
-		fetchRemotePluginCatalog(ctx, cfg.Plugins.CatalogURL, installedNames, &plugins)
+		status = fetchRemotePluginCatalog(ctx, cfg.Plugins.CatalogURL, installedNames, &plugins)
 	}
 	if len(plugins) == 0 || allLocal(plugins) {
+		fallbackCount := 0
 		for _, fp := range fallbackPluginCatalog {
 			if installedNames[strings.ToLower(fp.Name)] {
 				continue
 			}
+			fallbackCount++
 			plugins = append(plugins, map[string]any{
 				"name":          fp.Name,
 				"version":       fp.Version,
@@ -108,8 +142,14 @@ func readPlugins(ctx context.Context, reg *plugin.Registry, cfg *core.Config) []
 				"source_subdir": fp.SourceSubdir,
 			})
 		}
+		status["fallback_used"] = fallbackCount > 0
+		status["fallback_count"] = fallbackCount
+		if status["state"] == catalogStatusAvailable && fallbackCount > 0 {
+			status["message"] = "Remote plugin catalog returned no installable entries; showing bundled fallback plugins."
+		}
 	}
-	return plugins
+	status["count"] = len(plugins)
+	return plugins, status
 }
 
 func readApps() []map[string]any {
@@ -132,28 +172,41 @@ func readApps() []map[string]any {
 	return apps
 }
 
-func fetchRemotePluginCatalog(ctx context.Context, catalogURL string, installedNames map[string]bool, plugins *[]map[string]any) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSpace(catalogURL), nil)
+func fetchRemotePluginCatalog(ctx context.Context, catalogURL string, installedNames map[string]bool, plugins *[]map[string]any) map[string]any {
+	url := strings.TrimSpace(catalogURL)
+	status := map[string]any{
+		"url":   url,
+		"state": catalogStatusUnavailable,
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		log.Debug().Err(err).Str("url", catalogURL).Msg("plugin catalog request creation failed")
-		return
+		status["message"] = "Plugin catalog URL is invalid."
+		status["error"] = err.Error()
+		return status
 	}
 	client := &http.Client{Timeout: 5 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
 		log.Debug().Err(err).Str("url", catalogURL).Msg("plugin catalog fetch failed (non-fatal)")
-		return
+		status["message"] = "Plugin catalog could not be reached; showing bundled fallback plugins."
+		status["error"] = err.Error()
+		return status
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		log.Debug().Int("status", resp.StatusCode).Str("url", catalogURL).Msg("plugin catalog returned non-200")
-		return
+		status["message"] = fmt.Sprintf("Plugin catalog returned HTTP %d; showing bundled fallback plugins.", resp.StatusCode)
+		status["error"] = http.StatusText(resp.StatusCode)
+		return status
 	}
 
 	var catalog []catalogPlugin
 	if err := json.NewDecoder(resp.Body).Decode(&catalog); err != nil {
 		log.Debug().Err(err).Msg("plugin catalog JSON decode failed")
-		return
+		status["message"] = "Plugin catalog response could not be parsed; showing bundled fallback plugins."
+		status["error"] = err.Error()
+		return status
 	}
 	for _, entry := range catalog {
 		isInstalled := installedNames[strings.ToLower(entry.Name)]
@@ -171,6 +224,16 @@ func fetchRemotePluginCatalog(ctx context.Context, catalogURL string, installedN
 			"source_subdir": entry.SourceSubdir,
 		})
 	}
+	if len(catalog) == 0 {
+		status["state"] = catalogStatusEmpty
+		status["message"] = "Remote plugin catalog is reachable but empty."
+		status["remote_count"] = 0
+		return status
+	}
+	status["state"] = catalogStatusAvailable
+	status["message"] = "Remote plugin catalog loaded."
+	status["remote_count"] = len(catalog)
+	return status
 }
 
 func allLocal(plugins []map[string]any) bool {

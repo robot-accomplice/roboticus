@@ -4413,6 +4413,9 @@
       ]).then(function(results) {
         var data = results[0] || {};
         var catalogData = (results[1] && results[1].data) ? results[1].data : { items: [] };
+        var catalogStatus = catalogData.status || {};
+        var skillCatalogStatus = catalogStatus.skills || {};
+        var pluginCatalogStatus = catalogStatus.plugins || {};
         var installedPlugins = (results[2] && results[2].plugins) || [];
         var skills = data.skills || [];
         var catalogItems = (catalogData.skills || catalogData.items || []).filter(function(i) { return (i.source || '') === 'registry'; });
@@ -4483,13 +4486,21 @@
             + '      <button class="btn secondary" id="btn-catalog-refresh">' + uiBtnLabel('refresh', 'Refresh Catalog') + '</button>'
             + '    </div>'
             + '  </div>'
-            + '  <div style="margin-top:0.75rem;font-size:0.8125rem;color:var(--muted)">No registry catalog skills available.</div>'
+            + '  <div style="margin-top:0.75rem;font-size:0.8125rem;color:var(--muted)">' + esc(skillCatalogStatus.message || 'No registry catalog skills available.') + '</div>'
             + '</div>';
         }
 
         // ── Plugins section ──
         // Merge catalog plugins with locally installed plugins
         var pluginItems = catalogData.plugins || [];
+        var pluginCatalogNotice = '';
+        if (pluginCatalogStatus && pluginCatalogStatus.message) {
+          var pluginNoticeColor = pluginCatalogStatus.state === 'unavailable' ? 'var(--warning)' : 'var(--muted)';
+          pluginCatalogNotice = '<div style="margin-top:0.55rem;font-size:0.75rem;color:' + pluginNoticeColor + ';line-height:1.35">'
+            + esc(pluginCatalogStatus.message)
+            + (pluginCatalogStatus.fallback_used ? ' Bundled fallback plugins are shown below.' : '')
+            + '</div>';
+        }
         var catalogPluginNames = {};
         pluginItems.forEach(function(p) { catalogPluginNames[(p.name || '').toLowerCase()] = true; });
         // Add installed plugins not already in catalog
@@ -4542,6 +4553,7 @@
             + '  <div style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap">'
             + '    <div><div class="card-title">plugins</div><div style="font-size:0.75rem;color:var(--muted)">available plugins (' + pluginItems.length + ')</div></div>'
             + '  </div>'
+            + pluginCatalogNotice
             + '  <div style="margin-top:0.75rem;display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:0.55rem">' + pluginRows + '</div>'
             + '</div>';
         }
@@ -4553,6 +4565,7 @@
             + '  <div style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap">'
             + '    <div><div class="card-title">plugins</div><div style="font-size:0.75rem;color:var(--muted)">0 plugins installed</div></div>'
             + '  </div>'
+            + pluginCatalogNotice
             + '  <div style="margin-top:0.75rem;font-size:0.8125rem;color:var(--muted)">No plugins installed. Install with <code style="background:var(--surface);padding:0.15rem 0.35rem;border-radius:3px;font-size:0.78rem">roboticus plugins install &lt;name&gt;</code></div>'
             + '</div>';
         }
@@ -10427,8 +10440,9 @@
       return;
     }
     if (e.target.closest('#btn-catalog-refresh')) {
+      App._wsSetPageTopics(['skills', 'plugins'], true);
       App.refreshSkills();
-      toast('Catalog refreshed');
+      toast('Catalog refresh requested');
       return;
     }
     var catalogInstallBtn = e.target.closest('#btn-catalog-install');

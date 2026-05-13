@@ -449,6 +449,17 @@ func TestDashboard_InternalMutationsUseWebSocketControlNotREST(t *testing.T) {
 	if strings.Contains(content, "api('/api/plugins'") {
 		t.Fatal("dashboard plugin reads must use plugins.snapshot instead of /api/plugins polling")
 	}
+	for _, needle := range []string{
+		"catalogData.status",
+		"pluginCatalogStatus.state === 'unavailable'",
+		"Bundled fallback plugins are shown below.",
+		"Catalog refresh requested",
+		"App._wsSetPageTopics(['skills', 'plugins'], true);",
+	} {
+		if !strings.Contains(content, needle) {
+			t.Fatalf("dashboard catalog rendering must use explicit catalog status %q", needle)
+		}
+	}
 	if strings.Contains(content, "fetchWithFallback('/api/channels/status'") ||
 		strings.Contains(content, "fetchWithFallback('/api/channels/dead-letter'") {
 		t.Fatal("dashboard channel reads must use channels.snapshot instead of /api/channels polling")
