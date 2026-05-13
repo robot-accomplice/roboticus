@@ -310,6 +310,7 @@
         <tr><td><code>ec80c049</code></td><td>05:11</td><td>Render full channel settings defaults</td></tr>
         <tr><td><code>6d9dc4ff</code></td><td>05:39</td><td>Seed channel setting defaults in form view</td></tr>
         <tr><td><code>26b6c2a6</code></td><td>05:55</td><td>Remove unused route helper</td></tr>
+        <tr><td><code>79b2deb</code></td><td>06:09</td><td>Record daily release closure evidence</td></tr>
       </tbody>
     </table>
   </section>
@@ -360,6 +361,21 @@
           <td class="status-pass">Pass</td>
           <td><code>go test -race -timeout 20m ./...</code></td>
         </tr>
+        <tr>
+          <td>Focused media/API package gate</td>
+          <td class="status-pass">Pass</td>
+          <td><code>go test ./internal/voice ./internal/channel ./internal/camera ./internal/core ./internal/llm ./internal/api -count=1</code></td>
+        </tr>
+        <tr>
+          <td>Live smoke</td>
+          <td class="status-pass">Pass</td>
+          <td><code>go test -v -run TestLiveSmokeTest -timeout 120s .</code>; external API parity evidence only, run against isolated temporary state.</td>
+        </tr>
+        <tr>
+          <td>Soak/fuzz battery</td>
+          <td class="status-pass">Pass</td>
+          <td><code>bash scripts/run-soak-fuzz.sh</code></td>
+        </tr>
       </tbody>
     </table>
   </section>
@@ -398,7 +414,7 @@
         <tr>
           <td>Final release-candidate gates</td>
           <td class="status-blocked">Pending</td>
-          <td>After remaining fixes, rerun full unit/lint/race, live smoke, soak/fuzz, local behavior soak, and DeepSeek diagnostic behavior soak from the final candidate commit.</td>
+          <td>After remaining fixes, rerun the full gate set from the final candidate commit, including local behavior soak and DeepSeek diagnostic behavior soak.</td>
         </tr>
       </tbody>
     </table>
