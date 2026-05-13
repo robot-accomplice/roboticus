@@ -31,6 +31,8 @@ var (
 	ErrPluginAlreadyExists   = errors.New("plugin already installed")
 )
 
+var pluginManifestFiles = []string{"manifest.toml", "manifest.yaml", "manifest.yml"}
+
 // ToolSurfaceSyncer is the narrow runtime seam needed after a hot plugin
 // install/control command changes the active plugin registry.
 type ToolSurfaceSyncer interface {
@@ -228,19 +230,66 @@ func fetchPluginSource(ctx context.Context, sourceURL, sourceSubdir string) (str
 		cleanup()
 		return "", func() {}, err
 	}
-	sourceDir := extractDir
-	if sourceSubdir != "" {
-		sourceDir = filepath.Join(extractDir, sourceSubdir)
-	}
-	if _, err := os.Stat(filepath.Join(sourceDir, "manifest.toml")); err != nil {
-		if _, yamlErr := os.Stat(filepath.Join(sourceDir, "manifest.yaml")); yamlErr != nil {
-			if _, ymlErr := os.Stat(filepath.Join(sourceDir, "manifest.yml")); ymlErr != nil {
-				cleanup()
-				return "", func() {}, fmt.Errorf("plugin source missing manifest.toml or manifest.yaml under %q", sourceSubdir)
-			}
-		}
+	sourceDir, err := resolvePluginSourceDir(extractDir, sourceSubdir)
+	if err != nil {
+		cleanup()
+		return "", func() {}, err
 	}
 	return sourceDir, cleanup, nil
+}
+
+func resolvePluginSourceDir(extractDir, sourceSubdir string) (string, error) {
+	subdir := strings.TrimSpace(sourceSubdir)
+	candidates := []string{extractDir}
+	if subdir != "" {
+		cleanSubdir, err := cleanArchiveSubdir(subdir)
+		if err != nil {
+			return "", err
+		}
+		candidates = []string{filepath.Join(extractDir, cleanSubdir)}
+	}
+	if singleRoot, ok := singleExtractedRoot(extractDir); ok {
+		if subdir == "" {
+			candidates = append(candidates, singleRoot)
+		} else {
+			cleanSubdir, err := cleanArchiveSubdir(subdir)
+			if err != nil {
+				return "", err
+			}
+			candidates = append(candidates, filepath.Join(singleRoot, cleanSubdir))
+		}
+	}
+	for _, candidate := range candidates {
+		if hasPluginManifest(candidate) {
+			return candidate, nil
+		}
+	}
+	return "", fmt.Errorf("plugin source missing manifest.toml or manifest.yaml under %q", sourceSubdir)
+}
+
+func cleanArchiveSubdir(subdir string) (string, error) {
+	clean := filepath.Clean(subdir)
+	if clean == "." || filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(os.PathSeparator)) {
+		return "", fmt.Errorf("invalid plugin source_subdir %q", subdir)
+	}
+	return clean, nil
+}
+
+func singleExtractedRoot(extractDir string) (string, bool) {
+	entries, err := os.ReadDir(extractDir)
+	if err != nil || len(entries) != 1 || !entries[0].IsDir() {
+		return "", false
+	}
+	return filepath.Join(extractDir, entries[0].Name()), true
+}
+
+func hasPluginManifest(dir string) bool {
+	for _, name := range pluginManifestFiles {
+		if info, err := os.Stat(filepath.Join(dir, name)); err == nil && !info.IsDir() {
+			return true
+		}
+	}
+	return false
 }
 
 func extractTarGz(archive, dest string) error {
