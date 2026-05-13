@@ -75,6 +75,24 @@ func TestDashboard_PageCount(t *testing.T) {
 	}
 }
 
+func TestDashboard_SchedulerRunControlIsVisible(t *testing.T) {
+	data, err := os.ReadFile("dashboard_spa.html")
+	if err != nil {
+		t.Skipf("dashboard_spa.html not found: %v", err)
+	}
+	content := string(data)
+
+	if !strings.Contains(content, `data-cal-run="`) {
+		t.Fatal("scheduler has a cron.run handler but does not render a visible run control")
+	}
+	if !strings.Contains(content, `Run failed: `) {
+		t.Fatal("scheduler run failures should be framed as scheduler failures in the UI")
+	}
+	if !strings.Contains(content, `no model provider is currently available`) {
+		t.Fatal("scheduler run no-provider failures should use operator-facing copy")
+	}
+}
+
 func TestFirstPartyUIFunctionalityAuditCoversDashboardPages(t *testing.T) {
 	data, err := os.ReadFile("dashboard_spa.html")
 	if err != nil {
