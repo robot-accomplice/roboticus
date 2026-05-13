@@ -42,14 +42,6 @@ func parsePeriodHours(period string, fallback int) int {
 	return fallback
 }
 
-// derefInt64 safely dereferences an *int64, returning 0 for nil.
-func derefInt64(p *int64) int64 {
-	if p == nil {
-		return 0
-	}
-	return *p
-}
-
 // processStartTime records when the process started, used for uptime reporting.
 var processStartTime = time.Now()
 
