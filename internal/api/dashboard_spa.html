@@ -4415,6 +4415,9 @@
         var installedSkills = (self._skillsSnapshot && self._skillsSnapshot.skills) || [];
         return Promise.resolve(renderInstalledSkillsPanel(tabs, installedSkills));
       }
+      if (!self._skillsSnapshot) {
+        return Promise.resolve(tabs + renderTopicLoadingCard('skills', 'skills catalog'));
+      }
       if (!self._pluginsSnapshot) self._wsSubscribe(['plugins']);
       return Promise.all([
         Promise.resolve({ skills: (self._skillsSnapshot && self._skillsSnapshot.skills) || [] }),
@@ -13011,7 +13014,7 @@
     },
     'skills.snapshot': function(data) {
       App._skillsSnapshot = data || { skills: [] };
-      if (App.page === 'skills' && App._skillsTab === 'installed') App.navigate('skills');
+      if (App.page === 'skills') App.navigate('skills');
       if (App.page === 'agents' && !App._subagentModalOpen) App.navigate('agents');
     },
     'plugins.snapshot': function(data) {

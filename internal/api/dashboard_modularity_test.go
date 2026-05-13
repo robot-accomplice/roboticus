@@ -644,6 +644,8 @@ func TestDashboard_InternalMutationsUseWebSocketControlNotREST(t *testing.T) {
 		"Bundled fallback plugins are shown below.",
 		"Catalog refresh requested",
 		"App._wsSetPageTopics(['skills', 'plugins'], true);",
+		"renderTopicLoadingCard('skills', 'skills catalog')",
+		"if (App.page === 'skills') App.navigate('skills');",
 	} {
 		if !strings.Contains(content, needle) {
 			t.Fatalf("dashboard catalog rendering must use explicit catalog status %q", needle)
