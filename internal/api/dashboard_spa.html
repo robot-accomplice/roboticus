@@ -13361,6 +13361,9 @@
           }
         }
         if (event && (event.type === 'model_selection' || event.type === 'model_shift')) {
+          App._wsStatsCache = null;
+          App._routingSnapshot = null;
+          App._wsSubscribe(['stats', 'routing']);
           if (event.type === 'model_shift') {
             var shift = event.data || {};
             var shiftMsg = shift.warning || (shift.from && shift.to ? ('Model switched from ' + shift.from + ' to ' + shift.to + '.') : '');

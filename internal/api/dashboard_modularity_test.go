@@ -1107,6 +1107,33 @@ func TestDashboard_PromptPerformanceResourceEvidenceContract(t *testing.T) {
 	}
 }
 
+func TestDashboard_PromptPerformanceRefreshesStatsOnModelEvents(t *testing.T) {
+	data, err := os.ReadFile("dashboard_spa.html")
+	if err != nil {
+		t.Skipf("dashboard_spa.html not found: %v", err)
+	}
+	content := string(data)
+
+	for _, needle := range []string{
+		"event.type === 'model_selection' || event.type === 'model_shift'",
+		"App._wsStatsCache = null;",
+		"App._routingSnapshot = null;",
+		"App._wsSubscribe(['stats', 'routing']);",
+	} {
+		if !strings.Contains(content, needle) {
+			t.Fatalf("dashboard prompt performance model-event refresh contract missing %q", needle)
+		}
+	}
+
+	doc, err := os.ReadFile("../../docs/testing/dashboard-api-boundary-validation.md")
+	if err != nil {
+		t.Fatalf("read dashboard API boundary validation doc: %v", err)
+	}
+	if !strings.Contains(string(doc), "Model-selection and model-shift events must invalidate cached stats/routing snapshots") {
+		t.Fatal("dashboard API boundary validation must document prompt-performance model-event refresh behavior")
+	}
+}
+
 func TestDashboard_WorkspaceOrchestratorShelterContract(t *testing.T) {
 	data, err := os.ReadFile("dashboard_spa.html")
 	if err != nil {
