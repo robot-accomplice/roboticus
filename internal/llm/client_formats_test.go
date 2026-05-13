@@ -75,6 +75,59 @@ func TestMarshalOpenAI_PreservesCanonicalMultimodalParts(t *testing.T) {
 	}
 }
 
+func TestMarshalOpenAI_ProjectsCameraFrameDataAsImage(t *testing.T) {
+	c := &Client{provider: &Provider{Format: FormatOpenAI}}
+	req := &Request{
+		Model: "gpt-4o",
+		Messages: []Message{{
+			Role:    "user",
+			Content: "describe this camera frame",
+			ContentParts: []ContentPart{
+				TextPart("describe this camera frame"),
+				{
+					Type:      ContentPartCameraFrame,
+					MediaType: MediaTypeImageJPEG,
+					Data:      "YWJj",
+					Consent:   ConsentGranted,
+					Retention: RetentionEphemeral,
+					Detail:    "320x240",
+				},
+			},
+		}},
+	}
+	data, err := c.marshalRequest(req)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var raw struct {
+		Messages []struct {
+			Content []struct {
+				Type     string `json:"type"`
+				ImageURL *struct {
+					URL    string `json:"url"`
+					Detail string `json:"detail"`
+				} `json:"image_url,omitempty"`
+			} `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(raw.Messages) != 1 || len(raw.Messages[0].Content) != 2 {
+		t.Fatalf("content parts not preserved: %#v", raw.Messages)
+	}
+	image := raw.Messages[0].Content[1].ImageURL
+	if image == nil {
+		t.Fatalf("camera frame was not projected as provider image content: %#v", raw.Messages[0].Content[1])
+	}
+	if image.URL != "data:image/jpeg;base64,YWJj" {
+		t.Fatalf("image URL = %q, want camera frame data URL", image.URL)
+	}
+	if image.Detail != "320x240" {
+		t.Fatalf("image detail = %q, want dimensions", image.Detail)
+	}
+}
+
 func TestMarshalOpenAI_NormalizesTopLevelToolSchemaComposition(t *testing.T) {
 	c := &Client{provider: &Provider{Format: FormatOpenAI}}
 	req := &Request{

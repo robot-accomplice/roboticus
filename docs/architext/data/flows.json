@@ -567,7 +567,7 @@
           "from": "media-services",
           "to": "llm-service",
           "action": "transcribe or route vision content",
-          "summary": "STT, TTS, and vision-capable model routing are service-owned, not connector-owned.",
+          "summary": "STT, TTS, and vision-capable model routing are service-owned, not connector-owned. Camera vision proof captures through internal/camera and then submits canonical camera_frame parts through the normal pipeline rather than using a direct LLM shortcut.",
           "data": ["media-capture", "operator-input", "telemetry"]
         },
         {

@@ -286,6 +286,19 @@ func openAICompatibleMessageContent(m Message) any {
 				image["detail"] = part.Detail
 			}
 			parts = append(parts, map[string]any{"type": "image_url", "image_url": image})
+		case ContentPartCameraFrame:
+			if strings.TrimSpace(part.Data) != "" && strings.TrimSpace(part.MediaType) != "" {
+				image := map[string]any{"url": "data:" + part.MediaType + ";base64," + part.Data}
+				if part.Detail != "" {
+					image["detail"] = part.Detail
+				}
+				parts = append(parts, map[string]any{"type": "image_url", "image_url": image})
+				continue
+			}
+			projection := contentPartProjectionLine(part)
+			if strings.TrimSpace(projection) != "" {
+				parts = append(parts, map[string]any{"type": "text", "text": projection})
+			}
 		default:
 			projection := contentPartProjectionLine(part)
 			if strings.TrimSpace(projection) != "" {
