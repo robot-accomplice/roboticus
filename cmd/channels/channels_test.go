@@ -7,6 +7,7 @@ import (
 	"roboticus/internal/channelstate"
 	"roboticus/internal/db"
 	"testing"
+	"time"
 
 	"github.com/spf13/viper"
 )
@@ -30,6 +31,17 @@ func TestChannelsReadCmds_DoNotUseChannelsAPILoopback(t *testing.T) {
 		{name: "test", run: func() error { return channelsTestCmd.RunE(channelsTestCmd, []string{"telegram"}) }},
 		{name: "dead-letter", run: func() error { return channelsDeadLetterCmd.RunE(channelsDeadLetterCmd, nil) }},
 		{name: "replay", run: func() error { return channelsReplayCmd.RunE(channelsReplayCmd, []string{"dlq-1"}) }},
+		{name: "mail-smoke", run: func() error {
+			_, err := runMailSmoke(t.Context(), struct {
+				protocol string
+				poll     bool
+				sendTo   string
+				subject  string
+				body     string
+				timeout  time.Duration
+			}{poll: true, timeout: time.Second})
+			return err
+		}},
 	}
 	for _, tt := range readCmds {
 		t.Run(tt.name, func(t *testing.T) {
@@ -40,6 +52,22 @@ func TestChannelsReadCmds_DoNotUseChannelsAPILoopback(t *testing.T) {
 	}
 	if apiCalls != 0 {
 		t.Fatalf("channels read commands made %d API call(s), want 0", apiCalls)
+	}
+}
+
+func TestMailSmoke_RequiresExplicitAction(t *testing.T) {
+	configureChannelsTestDB(t, nil)
+
+	_, err := runMailSmoke(t.Context(), struct {
+		protocol string
+		poll     bool
+		sendTo   string
+		subject  string
+		body     string
+		timeout  time.Duration
+	}{})
+	if err == nil {
+		t.Fatalf("mail smoke without --poll or --send-to should fail")
 	}
 }
 

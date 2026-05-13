@@ -51,6 +51,12 @@ func NewEmailAdapter(cfg EmailConfig) *EmailAdapter {
 	return &EmailAdapter{cfg: cfg, service: service}
 }
 
+func NewEmailAdapterFromMailConfig(cfg mail.Config) *EmailAdapter {
+	service := mail.NewService(cfg)
+	effective := service.Config()
+	return &EmailAdapter{cfg: emailConfig(effective), service: service}
+}
+
 func (e *EmailAdapter) PlatformName() string { return mail.PlatformEmail }
 
 func (e *EmailAdapter) PushMessage(msg InboundMessage) {
@@ -114,6 +120,26 @@ func BuildXOAuth2Token(username, accessToken string) string {
 
 func mailConfig(cfg EmailConfig) mail.Config {
 	return mail.Config{
+		FromAddress:    cfg.FromAddress,
+		SMTPHost:       cfg.SMTPHost,
+		SMTPPort:       cfg.SMTPPort,
+		IMAPHost:       cfg.IMAPHost,
+		IMAPPort:       cfg.IMAPPort,
+		IMAPSecurity:   cfg.IMAPSecurity,
+		POP3Host:       cfg.POP3Host,
+		POP3Port:       cfg.POP3Port,
+		POP3Security:   cfg.POP3Security,
+		Username:       cfg.Username,
+		Password:       cfg.Password,
+		OAuth2Token:    cfg.OAuth2Token,
+		AllowedSenders: cfg.AllowedSenders,
+		DenyOnEmpty:    cfg.DenyOnEmpty,
+		PollInterval:   cfg.PollInterval,
+	}
+}
+
+func emailConfig(cfg mail.Config) EmailConfig {
+	return EmailConfig{
 		FromAddress:    cfg.FromAddress,
 		SMTPHost:       cfg.SMTPHost,
 		SMTPPort:       cfg.SMTPPort,

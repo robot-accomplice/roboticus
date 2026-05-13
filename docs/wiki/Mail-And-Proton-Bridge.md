@@ -38,6 +38,23 @@ roboticus keystore set email_password
 Use the actual values shown by your Proton Bridge app. The ports above are
 examples, not universal defaults.
 
+## Live Smoke Test
+
+Use an isolated Roboticus home when validating mail during development or
+release drills. The smoke command uses the same runtime mail service as the
+daemon:
+
+```sh
+roboticus channels mail-smoke --poll --protocol imap
+roboticus channels mail-smoke --poll --protocol pop3
+roboticus channels mail-smoke --send-to test-recipient@example.com --subject "Roboticus mail smoke"
+```
+
+`--protocol imap` and `--protocol pop3` force the receive endpoint being tested.
+SMTP is exercised when `--send-to` is provided. The command prints structured
+evidence including endpoint, protocol, sent state, received count, and any typed
+failure.
+
 ## Access Claims
 
 Configured mail is not the same as authenticated mail.

@@ -27,6 +27,7 @@ import (
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
+	"roboticus/internal/mailruntime"
 	"roboticus/internal/mcp"
 	"roboticus/internal/pipeline"
 	"roboticus/internal/plugin"
@@ -589,25 +590,13 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 		whatsAppWebhook = channel.NewWhatsAppAdapter(waCfg)
 	}
 	if cfg.Channels.Email != nil && cfg.Channels.Email.Enabled {
-		emailCfg := channel.EmailConfig{
-			FromAddress:    cfg.Channels.Email.FromAddress,
-			SMTPHost:       cfg.Channels.Email.SMTPHost,
-			SMTPPort:       cfg.Channels.Email.SMTPPort,
-			IMAPHost:       cfg.Channels.Email.IMAPHost,
-			IMAPPort:       cfg.Channels.Email.IMAPPort,
-			IMAPSecurity:   cfg.Channels.Email.IMAPSecurity,
-			POP3Host:       cfg.Channels.Email.POP3Host,
-			POP3Port:       cfg.Channels.Email.POP3Port,
-			POP3Security:   cfg.Channels.Email.POP3Security,
-			Username:       cfg.Channels.Email.Username,
-			Password:       resolveChannelToken("", "email_password", ks),
-			OAuth2Token:    resolveChannelToken(cfg.Channels.Email.OAuth2TokenEnv, "email_oauth2_token", ks),
-			AllowedSenders: cfg.Channels.Email.AllowedSenders,
-			DenyOnEmpty:    cfg.Security.Filesystem.DenyOnEmptyAllowlist,
-			PollInterval:   cfg.Channels.Email.PollIntervalSecs,
+		emailCfg, err := mailruntime.ConfigFromCore(cfg.Channels.Email, cfg.Security.Filesystem.DenyOnEmptyAllowlist, ks)
+		if err != nil {
+			log.Warn().Err(err).Msg("email adapter skipped")
+		} else {
+			router.Register(channel.NewEmailAdapterFromMailConfig(emailCfg))
+			log.Info().Msg("email adapter registered")
 		}
-		router.Register(channel.NewEmailAdapter(emailCfg))
-		log.Info().Msg("email adapter registered")
 	}
 
 	// Build channel list for display (Rust parity: serve.rs channels vec).

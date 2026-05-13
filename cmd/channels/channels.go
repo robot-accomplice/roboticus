@@ -7,9 +7,13 @@ import (
 	"os"
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/internal/channelstate"
+	"roboticus/internal/core"
 	"roboticus/internal/db"
+	"roboticus/internal/mail"
+	"roboticus/internal/mailruntime"
 	"roboticus/internal/workspacestate"
 	"strings"
+	"time"
 
 	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
@@ -85,6 +89,31 @@ var channelsReplayCmd = &cobra.Command{
 	},
 }
 
+var mailSmokeOptions struct {
+	protocol string
+	poll     bool
+	sendTo   string
+	subject  string
+	body     string
+	timeout  time.Duration
+}
+
+const defaultMailSmokeSubject = "Roboticus mail smoke"
+const defaultMailSmokeBody = "Roboticus mail smoke test."
+
+var channelsMailSmokeCmd = &cobra.Command{
+	Use:   "mail-smoke",
+	Short: "Run live mail smoke through the shared mail service",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		result, err := runMailSmoke(commandContext(cmd), mailSmokeOptions)
+		if err != nil {
+			return err
+		}
+		cmdutil.PrintJSON(result)
+		return nil
+	},
+}
+
 var channelsGuideCmd = &cobra.Command{
 	Use:   "guide <platform>",
 	Short: "Show configuration guide for a channel adapter",
@@ -121,14 +150,26 @@ SignalPhoneNumber = "+1234567890"
 #   signal-cli -u +1234567890 register
 #   signal-cli -u +1234567890 verify CODE`,
 
-			"email": `[channels]
-EmailIMAPHost = "imap.example.com:993"
-EmailSMTPHost = "smtp.example.com:587"
-EmailAddress = "bot@example.com"
-EmailPasswordEnv = "EMAIL_BOT_PASSWORD"
+			"email": `[channels.email]
+enabled = true
+imap_host = "imap.example.com"
+imap_port = 993
+imap_security = "auto"
+pop3_host = ""
+pop3_port = 995
+pop3_security = "auto"
+smtp_host = "smtp.example.com"
+smtp_port = 587
+username = "bot@example.com"
+from_address = "bot@example.com"
+allowed_senders = ["operator@example.com"]
 
-# Set your email password:
-#   roboticus keystore set email_bot_password YOUR_PASSWORD`,
+# Store your email or Proton Bridge password in the local keystore:
+#   roboticus keystore set email_password
+#
+# Validate against a live mailbox:
+#   roboticus channels mail-smoke --poll --protocol imap
+#   roboticus channels mail-smoke --send-to operator@example.com`,
 
 			"matrix": `[channels]
 MatrixHomeserver = "https://matrix.example.com"
@@ -224,9 +265,190 @@ var channelsDisconnectCmd = &cobra.Command{
 }
 
 func init() {
-	channelsCmd.AddCommand(channelsListCmd, channelsTestCmd, channelsDeadLetterCmd, channelsReplayCmd, channelsGuideCmd)
+	channelsMailSmokeCmd.Flags().StringVar(&mailSmokeOptions.protocol, "protocol", mailruntime.ProtocolAuto, "receive protocol to smoke: auto, imap, or pop3")
+	channelsMailSmokeCmd.Flags().BoolVar(&mailSmokeOptions.poll, "poll", false, "poll the configured receive endpoint once")
+	channelsMailSmokeCmd.Flags().StringVar(&mailSmokeOptions.sendTo, "send-to", "", "send a smoke message to this recipient over SMTP")
+	channelsMailSmokeCmd.Flags().StringVar(&mailSmokeOptions.subject, "subject", defaultMailSmokeSubject, "subject for SMTP smoke message")
+	channelsMailSmokeCmd.Flags().StringVar(&mailSmokeOptions.body, "body", defaultMailSmokeBody, "body for SMTP smoke message")
+	channelsMailSmokeCmd.Flags().DurationVar(&mailSmokeOptions.timeout, "timeout", 30*time.Second, "mail smoke timeout")
+	channelsCmd.AddCommand(channelsListCmd, channelsTestCmd, channelsDeadLetterCmd, channelsReplayCmd, channelsGuideCmd, channelsMailSmokeCmd)
 	channelsCmd.AddCommand(channelsHealthCmd, channelsConnectCmd, channelsDisconnectCmd)
 	channelsCmd.Aliases = []string{"integrations"} // Rust parity: `integrations` is an alias for `channels`
+}
+
+type mailSmokeResult struct {
+	Configured bool              `json:"configured"`
+	Enabled    bool              `json:"enabled"`
+	Protocol   string            `json:"protocol"`
+	Endpoints  map[string]string `json:"endpoints"`
+	Credential string            `json:"credential"`
+	Send       *mailSendEvidence `json:"send,omitempty"`
+	Receive    *mailPollEvidence `json:"receive,omitempty"`
+	Error      string            `json:"error,omitempty"`
+	Note       string            `json:"note"`
+}
+
+type mailSendEvidence struct {
+	Attempted bool   `json:"attempted"`
+	Recipient string `json:"recipient"`
+	Sent      bool   `json:"sent"`
+	Error     string `json:"error,omitempty"`
+}
+
+type mailPollEvidence struct {
+	Attempted bool                  `json:"attempted"`
+	Received  int                   `json:"received"`
+	Messages  []mailMessageEvidence `json:"messages,omitempty"`
+	Error     string                `json:"error,omitempty"`
+}
+
+type mailMessageEvidence struct {
+	ID       string `json:"id"`
+	From     string `json:"from"`
+	Subject  string `json:"subject"`
+	Protocol string `json:"protocol,omitempty"`
+}
+
+func runMailSmoke(ctx context.Context, opts struct {
+	protocol string
+	poll     bool
+	sendTo   string
+	subject  string
+	body     string
+	timeout  time.Duration
+}) (mailSmokeResult, error) {
+	cfg, err := cmdutil.LoadConfig()
+	if err != nil {
+		return mailSmokeResult{}, err
+	}
+	if !opts.poll && strings.TrimSpace(opts.sendTo) == "" {
+		return mailSmokeResult{}, fmt.Errorf("mail smoke requires --poll, --send-to, or both")
+	}
+	if cfg.Channels.Email == nil {
+		return mailSmokeResult{Configured: false, Note: mailSmokeNote()}, nil
+	}
+	ks, err := core.OpenKeystoreMachine()
+	if err != nil {
+		return mailSmokeResult{}, fmt.Errorf("open keystore: %w", err)
+	}
+	mailCfg, err := mailruntime.ConfigFromCore(cfg.Channels.Email, cfg.Security.Filesystem.DenyOnEmptyAllowlist, ks)
+	if err != nil {
+		return mailSmokeResult{}, err
+	}
+	mailCfg, err = mailruntime.ForceReceiveProtocol(mailCfg, opts.protocol)
+	if err != nil {
+		return mailSmokeResult{}, err
+	}
+	protocol := effectiveMailProtocol(mailCfg)
+	result := mailSmokeResult{
+		Configured: true,
+		Enabled:    cfg.Channels.Email.Enabled,
+		Protocol:   protocol,
+		Endpoints:  mailEndpoints(mailCfg),
+		Credential: mailCredentialState(mailCfg),
+		Note:       mailSmokeNote(),
+	}
+	if !cfg.Channels.Email.Enabled {
+		result.Error = "channels.email is configured but disabled"
+		return result, nil
+	}
+
+	timeout := opts.timeout
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	svc := mail.NewService(mailCfg)
+	if strings.TrimSpace(opts.sendTo) != "" {
+		result.Send = &mailSendEvidence{Attempted: true, Recipient: opts.sendTo}
+		err := svc.Send(ctx, mail.OutboundMessage{
+			To:   strings.TrimSpace(opts.sendTo),
+			Body: opts.body,
+			Metadata: map[string]any{
+				"subject": opts.subject,
+			},
+		})
+		if err != nil {
+			result.Send.Error = err.Error()
+		} else {
+			result.Send.Sent = true
+		}
+	}
+	if opts.poll {
+		result.Receive = &mailPollEvidence{Attempted: true}
+		if err := svc.PollOnce(ctx); err != nil {
+			result.Receive.Error = err.Error()
+		} else {
+			for {
+				msg, err := svc.Recv(ctx)
+				if err != nil {
+					result.Receive.Error = err.Error()
+					break
+				}
+				if msg == nil {
+					break
+				}
+				result.Receive.Received++
+				result.Receive.Messages = append(result.Receive.Messages, mailMessageEvidence{
+					ID:       msg.ID,
+					From:     msg.From,
+					Subject:  msg.Subject,
+					Protocol: metadataString(msg.Metadata, "protocol"),
+				})
+			}
+		}
+	}
+	return result, nil
+}
+
+func mailSmokeNote() string {
+	return "live smoke only; use isolated config and test mailboxes, not production state"
+}
+
+func mailCredentialState(cfg mail.Config) string {
+	switch {
+	case cfg.OAuth2Token != "":
+		return "oauth2_token_present"
+	case cfg.Password != "":
+		return "password_present"
+	default:
+		return "missing"
+	}
+}
+
+func effectiveMailProtocol(cfg mail.Config) string {
+	switch {
+	case cfg.IMAPHost != "":
+		return mailruntime.ProtocolIMAP
+	case cfg.POP3Host != "":
+		return mailruntime.ProtocolPOP3
+	default:
+		return "none"
+	}
+}
+
+func mailEndpoints(cfg mail.Config) map[string]string {
+	endpoints := make(map[string]string)
+	if cfg.IMAPHost != "" {
+		endpoints[mailruntime.ProtocolIMAP] = fmt.Sprintf("%s:%d", cfg.IMAPHost, cfg.IMAPPort)
+	}
+	if cfg.POP3Host != "" {
+		endpoints[mailruntime.ProtocolPOP3] = fmt.Sprintf("%s:%d", cfg.POP3Host, cfg.POP3Port)
+	}
+	if cfg.SMTPHost != "" {
+		endpoints["smtp"] = fmt.Sprintf("%s:%d", cfg.SMTPHost, cfg.SMTPPort)
+	}
+	return endpoints
+}
+
+func metadataString(metadata map[string]any, key string) string {
+	if metadata == nil {
+		return ""
+	}
+	value, _ := metadata[key].(string)
+	return value
 }
 
 func readLocalChannels() ([]channelstate.Channel, error) {

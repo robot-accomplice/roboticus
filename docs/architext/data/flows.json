@@ -614,6 +614,14 @@
           "data": ["mail-content", "secrets", "runtime-config"]
         },
         {
+          "id": "build-mail-runtime-config",
+          "from": "config-keystore",
+          "to": "mail-service",
+          "action": "translate mail config",
+          "summary": "Daemon startup and first-party smoke commands use the same runtime-owned translation from channels.email config plus keystore credentials into mail service configuration.",
+          "data": ["runtime-config", "secrets", "telemetry"]
+        },
+        {
           "id": "receive-mail",
           "from": "mail-service",
           "to": "external-channel-adapters",
@@ -636,7 +644,7 @@
       ],
       "failureBehavior": ["Auth, connection, parse, and send failures are typed and surfaced."],
       "observability": ["mail smoke evidence", "typed mail failures"],
-      "verification": ["Mail tests", "Live IMAP/POP3/SMTP smoke"],
+      "verification": ["Mail tests", "roboticus channels mail-smoke", "Live IMAP/POP3/SMTP smoke"],
       "knownGaps": ["Live mail smoke remains a release gate."]
     },
     {

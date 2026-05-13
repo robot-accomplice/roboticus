@@ -341,13 +341,44 @@ relationship_budget = 10.0
 
 ## `[channels]` — Channel Adapter Configuration
 
+Channel adapters use per-channel subsections such as `[channels.telegram]`,
+`[channels.email]`, and `[channels.signal]`. Secrets are stored in the
+Roboticus keystore, not as plaintext TOML values.
+
+## `[channels.email]` — Mail Adapter Configuration
+
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `telegram_token_env` | string | `""` | Environment variable for Telegram Bot API token. |
-| `whatsapp_token_env` | string | `""` | Environment variable for WhatsApp Cloud API token. |
-| `discord_token_env` | string | `""` | Environment variable for Discord bot token. |
-| `signal_account` | string | `""` | Signal phone number (E.164 format). |
-| `signal_daemon_url` | string | `""` | URL of the signal-cli JSON-RPC daemon. |
+| `enabled` | bool | `false` | Enable the email adapter/service. |
+| `imap_host` | string | `""` | IMAP host for receiving mail. Proton Bridge usually exposes a local host. |
+| `imap_port` | int | `993` | IMAP port. |
+| `imap_security` | string | `"auto"` | `auto`, `tls`, or `plain`. `auto` uses plain sockets for local bridge ports and TLS for conventional remote IMAP. |
+| `pop3_host` | string | `""` | POP3 host for receiving mail when IMAP is not used. |
+| `pop3_port` | int | `995` | POP3 port. |
+| `pop3_security` | string | `"auto"` | `auto`, `tls`, or `plain`. |
+| `smtp_host` | string | `""` | SMTP host for sending mail. |
+| `smtp_port` | int | `587` | SMTP port. |
+| `username` | string | `""` | Mail account or bridge username. |
+| `from_address` | string | `""` | Sender address used for outbound SMTP. |
+| `allowed_senders` | string[] | `[]` | Inbound sender allowlist. Empty allowlist denies inbound mail when filesystem deny-on-empty policy is enabled. |
+| `poll_interval_seconds` | int | `30` | Mail poll interval for daemon receive loops. |
+| `oauth2_token_env` | string | `""` | Optional environment variable for an OAuth2 access token. Otherwise use `email_oauth2_token` in the keystore. |
+| `use_oauth2` | bool | `false` | Use OAuth2 token authentication where supported. |
+| `imap_idle_enabled` | bool | `false` | Reserved for future IMAP IDLE receive loops. |
+
+Store SMTP/IMAP/POP3 password-compatible credentials with:
+
+```sh
+roboticus keystore set email_password
+```
+
+Validate live mail access against an isolated config with:
+
+```sh
+roboticus channels mail-smoke --poll --protocol imap
+roboticus channels mail-smoke --poll --protocol pop3
+roboticus channels mail-smoke --send-to test-recipient@example.com
+```
 
 ---
 
