@@ -1,9 +1,16 @@
 package updatecmd
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -115,6 +122,105 @@ func TestCopyFile(t *testing.T) {
 	if string(got) != string(content) {
 		t.Fatalf("content mismatch: got %q", got)
 	}
+}
+
+func TestApplyProductKnowledgeUpdateInstallsSourceSnapshot(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	bundle := makeProductKnowledgeBundle(t, map[string]string{
+		"docs/product-knowledge/manifest.json": `{
+			"schema_version": "1",
+			"release": "test",
+			"authority": "source_backed",
+			"rules": ["do_not_store_derivable_content", "cli_inventory_derives_from_help"],
+			"sources": [{
+				"id": "setup",
+				"path": "docs/wiki/Test-Setup.md",
+				"audience": "operator",
+				"surfaces": ["cli"],
+				"categories": ["setup"]
+			}],
+			"derivations": [{
+				"id": "cli-help",
+				"kind": "cli_help",
+				"command": ["roboticus", "--help"],
+				"categories": ["cli"]
+			}],
+			"required_categories": ["setup", "cli"]
+		}`,
+		"docs/wiki/Test-Setup.md": "# Test Setup\n\nRoboticus test setup documentation.\n",
+	})
+	manifest := RegistryManifest{
+		Version: "v1.1.0",
+		Packs: RegistryPacks{
+			ProductKnowledge: &ProductKnowledgePack{
+				Path:   "packs/product-knowledge.tar.gz",
+				SHA256: BytesSHA256(bundle),
+			},
+		},
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/registry/manifest.json":
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(manifest)
+		case "/registry/packs/product-knowledge.tar.gz":
+			_, _ = w.Write(bundle)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	origClient := UpdateHTTPClient
+	UpdateHTTPClient = server.Client()
+	defer func() { UpdateHTTPClient = origClient }()
+
+	changed, err := applyProductKnowledgeUpdate(context.Background(), server.URL+"/registry/manifest.json", false)
+	if err != nil {
+		t.Fatalf("applyProductKnowledgeUpdate: %v", err)
+	}
+	if !changed {
+		t.Fatal("expected product knowledge update to report changes")
+	}
+
+	root := filepath.Join(home, ".roboticus", "product-knowledge")
+	if _, err := os.Stat(filepath.Join(root, "docs/product-knowledge/manifest.json")); err != nil {
+		t.Fatalf("installed manifest missing: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "docs/wiki/Test-Setup.md")); err != nil {
+		t.Fatalf("installed source doc missing: %v", err)
+	}
+}
+
+func makeProductKnowledgeBundle(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	for name, body := range files {
+		data := []byte(body)
+		if err := tw.WriteHeader(&tar.Header{
+			Name: name,
+			Mode: 0o644,
+			Size: int64(len(data)),
+		}); err != nil {
+			t.Fatalf("write tar header: %v", err)
+		}
+		if _, err := tw.Write(data); err != nil {
+			t.Fatalf("write tar body: %v", err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatalf("close tar: %v", err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatalf("close gzip: %v", err)
+	}
+	return buf.Bytes()
 }
 
 func TestPerformUpdate_ChecksumMismatch(t *testing.T) {

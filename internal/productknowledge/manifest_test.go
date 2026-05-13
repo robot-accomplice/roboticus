@@ -103,6 +103,19 @@ func TestIndexDoesNotHijackGenericQuestions(t *testing.T) {
 	}
 }
 
+func TestServiceFindsRootFromChildDirectory(t *testing.T) {
+	root := repoRoot(t)
+	child := filepath.Join(root, "docs", "testing")
+
+	svc, err := productknowledge.NewServiceFromCandidates([]string{child})
+	if err != nil {
+		t.Fatalf("NewServiceFromCandidates: %v", err)
+	}
+	if svc.Root() != root {
+		t.Fatalf("service root = %q, want %q", svc.Root(), root)
+	}
+}
+
 func repoRoot(t *testing.T) string {
 	t.Helper()
 	_, file, _, ok := runtime.Caller(0)

@@ -40,6 +40,7 @@ Central index for this repository’s docs. **Normative** items define what you 
 | [docs/operations/v1.1.0-wiki-refresh-inventory.md](operations/v1.1.0-wiki-refresh-inventory.md) | `v1.1.0` wiki refresh ownership map and sync checklist |
 | [docs/plans/v1.1.0-roboticus-expert-knowledge.md](plans/v1.1.0-roboticus-expert-knowledge.md) | Source-backed Roboticus product expertise and wiki completeness release gate |
 | [docs/product-knowledge/manifest.json](product-knowledge/manifest.json) | Source-backed product knowledge manifest; validated by `internal/productknowledge` |
+| [scripts/package-product-knowledge.sh](../scripts/package-product-knowledge.sh) | Builds the registry-published source snapshot for installed product knowledge |
 
 `CHANGELOG.md` (repo root) and [docs/releases/](releases/) track shipped versions; release notes per version live under `docs/releases/`.
 

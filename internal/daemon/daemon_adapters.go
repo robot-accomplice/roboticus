@@ -20,6 +20,7 @@ import (
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
 	"roboticus/internal/pipeline"
+	"roboticus/internal/productknowledge"
 	"roboticus/internal/session"
 )
 
@@ -73,6 +74,17 @@ type ingestorAdapter struct {
 
 func (a *ingestorAdapter) IngestTurn(ctx context.Context, session *session.Session) {
 	a.m.IngestTurn(ctx, session)
+}
+
+type productKnowledgeAdapter struct {
+	svc *productknowledge.Service
+}
+
+func (a *productKnowledgeAdapter) SummarizeProductKnowledge(_ context.Context, _ *pipeline.Session, query string) string {
+	if a == nil || a.svc == nil {
+		return ""
+	}
+	return a.svc.SummaryFor(query, 5)
 }
 
 // resolveToolSearchConfig translates the operator-facing core.ToolSearchConfig

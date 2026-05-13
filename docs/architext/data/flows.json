@@ -707,6 +707,14 @@
           "data": ["public-metadata", "telemetry"]
         },
         {
+          "id": "resolve-source-root",
+          "from": "product-knowledge-service",
+          "to": "config-keystore",
+          "action": "resolve installed source snapshot",
+          "summary": "Installed runtimes load the registry-managed product-knowledge source snapshot from the Roboticus home; development runtimes may fall back to the source checkout.",
+          "data": ["runtime-config", "public-metadata"]
+        },
+        {
           "id": "retrieve-authority",
           "from": "product-knowledge-service",
           "to": "unified-pipeline",

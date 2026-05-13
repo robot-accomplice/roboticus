@@ -15,7 +15,7 @@ import (
 // narrow. If someone adds a broad dependency, this test forces a conversation
 // about whether the dependency is justified by stage ownership (Rule 5.2).
 func TestBoundary_PipelineDepsFieldCount(t *testing.T) {
-	const maxFields = 22 // Currently 22 after adding narrow configured-access truth seam.
+	const maxFields = 23 // Includes the narrow configured-access and source-backed product-knowledge truth seams.
 
 	rt := reflect.TypeOf(PipelineDeps{})
 	if rt.NumField() > maxFields {

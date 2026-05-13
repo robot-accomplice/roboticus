@@ -31,6 +31,7 @@ import (
 	"roboticus/internal/pipeline"
 	"roboticus/internal/plugin"
 	"roboticus/internal/pluginstate"
+	"roboticus/internal/productknowledge"
 	"roboticus/internal/update"
 )
 
@@ -706,6 +707,15 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	})
 
 	eventBus := api.NewEventBus(256)
+	productKnowledgeSvc, productKnowledgeErr := productknowledge.NewServiceFromCandidates(
+		productknowledge.CandidateRoots(filepath.Join(core.ConfigDir(), "product-knowledge")),
+	)
+	if productKnowledgeErr != nil {
+		log.Warn().Err(productKnowledgeErr).Msg("product knowledge source unavailable")
+	} else {
+		log.Info().Str("root", productKnowledgeSvc.Root()).Msg("product knowledge source loaded")
+	}
+
 	pipe := pipeline.New(pipeline.PipelineDeps{
 		Store:     store,
 		LLM:       llmSvc,
@@ -757,6 +767,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 		Access: &capabilitySummaryAdapter{
 			access: pipeline.ConfiguredAccessFromConfig(cfg),
 		},
+		Product:       &productKnowledgeAdapter{svc: productKnowledgeSvc},
 		BGWorker:      bgWorker,
 		Embeddings:    embedClient,
 		ErrBus:        errBus,
