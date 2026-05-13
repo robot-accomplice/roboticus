@@ -8632,6 +8632,14 @@
               tui:       { listField: null },
               voice:     { listField: null }
             };
+            var CHANNEL_DEFAULTS = {
+              telegram: { enabled: false, token_ref: 'TELEGRAM_BOT_TOKEN', allowed_chat_ids: [], poll_timeout_seconds: 60, webhook_mode: false, webhook_path: '/webhooks/telegram', webhook_secret: '' },
+              whatsapp: { enabled: false, token_ref: 'WHATSAPP_TOKEN', phone_number_id: '', verify_token: '', allowed_numbers: [], app_secret: '' },
+              signal: { enabled: false, phone_number: '', daemon_url: 'http://localhost:8080', allowed_numbers: [] },
+              discord: { enabled: false, token_ref: 'DISCORD_BOT_TOKEN', application_id: '', allowed_guild_ids: [] },
+              email: { enabled: false, imap_host: '', imap_port: 993, imap_security: 'auto', pop3_host: '', pop3_port: 995, pop3_security: 'auto', smtp_host: '', smtp_port: 587, username: '', from_address: '', allowed_senders: [], poll_interval_seconds: 300, oauth2_token_env: '', use_oauth2: false, imap_idle_enabled: false },
+              voice: { enabled: false, stt_backend: 'whisper.cpp', tts_backend: 'system', stt_model: '', tts_model: '', tts_voice: '', whisper_path: '', whisper_model_path: '' }
+            };
 
             // ── Shared list-editor renderer (unchanged logic, channel-agnostic) ──
             var renderListEditor = function(channel, listField, values, suggestions, label, placeholder) {
@@ -8730,25 +8738,28 @@
                 var legacyTokenKey = ch + '_token_env';
                 var legacyToken = sectionData[legacyTokenKey];
                 if (legacyToken) {
-                  html += '<div class="channel-subsection">'
-                    + '<div class="channel-subsection-title">' + esc(ch) + ' <span class="badge success">active (legacy config)</span></div>'
-                    + '<div class="settings-row"><div class="settings-label">token_env</div><input class="settings-input" type="text" data-settings-path="channels.' + esc(legacyTokenKey) + '" value="' + esc(String(legacyToken)) + '"></div>'
-                    + '</div>';
-                  return;
+                  chData = Object.assign({}, CHANNEL_DEFAULTS[ch] || { enabled: true }, { enabled: true, token_ref: String(legacyToken) });
+                  configured = 'legacy';
+                } else {
+                  chData = Object.assign({}, CHANNEL_DEFAULTS[ch] || { enabled: false });
+                  configured = false;
                 }
-                html += '<div class="channel-subsection disabled">'
-                  + '<div class="channel-subsection-title">' + esc(ch) + ' <span class="badge muted">not configured</span></div>'
-                  + '<button class="btn secondary channel-enable-btn" data-enable-channel="' + esc(ch) + '" style="font-size:0.72rem">Enable ' + esc(ch.charAt(0).toUpperCase() + ch.slice(1)) + '</button>'
-                  + '</div>';
-                return;
               }
 
               var chEnabled = chData.enabled !== false;
+              var statusBadge = configured === 'legacy'
+                ? '<span class="badge success">legacy config</span>'
+                : configured
+                  ? '<span class="badge ' + (chEnabled ? 'success' : 'muted') + '">' + (chEnabled ? 'enabled' : 'disabled') + '</span>'
+                  : '<span class="badge muted">not configured</span>';
               html += '<div class="channel-subsection">'
                 + '<div class="channel-subsection-title" style="display:flex;align-items:center;gap:0.75rem;justify-content:space-between;flex-wrap:wrap">'
-                + '<span>' + esc(ch) + '</span>'
+                + '<span>' + esc(ch) + '</span>' + statusBadge
                 + '<div class="settings-toggle-wrap" style="margin-left:auto"><label class="toggle"><input type="checkbox" data-settings-path="channels.' + esc(ch) + '.enabled"' + (chEnabled ? ' checked' : '') + '><span class="toggle-track"></span></label><span class="settings-toggle-label">' + (chEnabled ? 'On' : 'Off') + '</span></div>'
                 + '</div>';
+              if (!configured) {
+                html += '<div style="font-size:0.7rem;color:var(--muted);margin:-0.25rem 0 0.65rem">Default fields shown. Saving creates this channel configuration.</div>';
+              }
 
               // Render the allow-list editor if this channel type has one
               if (meta.listField && chData) {
@@ -11265,17 +11276,6 @@
         App._settingsRawText = null;
         App.navigate('settings');
       }
-      return;
-    }
-    if (e.target.closest('.channel-enable-btn')) {
-      var channelName = e.target.closest('.channel-enable-btn').getAttribute('data-enable-channel');
-      if (!channelName) return;
-      var draft = App._getSettingsDraft();
-      if (!draft.channels) draft.channels = {};
-      var defaults = { telegram: { enabled: true, token_env: 'TELEGRAM_BOT_TOKEN' }, discord: { enabled: true, token_env: 'DISCORD_BOT_TOKEN' }, whatsapp: { enabled: true, token_env: 'WHATSAPP_TOKEN' }, signal: { enabled: true, phone_number: '', daemon_url: 'http://localhost:8080' }, email: { enabled: true, imap_host: '', pop3_host: '', smtp_host: '' } };
-      draft.channels[channelName] = defaults[channelName] || { enabled: true };
-      App._settingsDirty = true; App._settingsRawText = null;
-      App.navigate('settings');
       return;
     }
     if (e.target.closest('#add-provider')) {

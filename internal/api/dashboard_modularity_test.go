@@ -259,6 +259,51 @@ func TestDashboard_SettingsModelOrderUsesModelSnapshot(t *testing.T) {
 	}
 }
 
+func TestDashboard_SettingsChannelsRenderFullDefaultFieldShapes(t *testing.T) {
+	data, err := os.ReadFile("dashboard_spa.html")
+	if err != nil {
+		t.Skipf("dashboard_spa.html not found: %v", err)
+	}
+	content := string(data)
+
+	for _, needle := range []string{
+		"var CHANNEL_DEFAULTS = {",
+		"telegram: { enabled: false, token_ref: 'TELEGRAM_BOT_TOKEN', allowed_chat_ids: [], poll_timeout_seconds: 60",
+		"email: { enabled: false, imap_host: '', imap_port: 993",
+		"voice: { enabled: false, stt_backend: 'whisper.cpp', tts_backend: 'system'",
+		"Default fields shown. Saving creates this channel configuration.",
+		"<span class=\"badge muted\">not configured</span>",
+		"chData = Object.assign({}, CHANNEL_DEFAULTS[ch] || { enabled: false });",
+	} {
+		if !strings.Contains(content, needle) {
+			t.Fatalf("settings channel default field-shape contract missing %q", needle)
+		}
+	}
+	for _, forbidden := range []string{
+		"channel-enable-btn",
+		"data-enable-channel",
+		"token_env: 'TELEGRAM_BOT_TOKEN'",
+	} {
+		if strings.Contains(content, forbidden) {
+			t.Fatalf("settings channels must not regress to one-button legacy placeholder path containing %q", forbidden)
+		}
+	}
+
+	docRaw, err := os.ReadFile("../../docs/testing/first-party-ui-functionality-audit.md")
+	if err != nil {
+		t.Fatalf("read first-party UI audit: %v", err)
+	}
+	doc := string(docRaw)
+	for _, needle := range []string{
+		"Channel settings render every known channel subsection with its full editable field shape",
+		"Telegram and similar integrations cannot collapse into a one-button placeholder",
+	} {
+		if !strings.Contains(doc, needle) {
+			t.Fatalf("first-party UI audit missing channel settings release-gate contract %q", needle)
+		}
+	}
+}
+
 func TestDashboard_MemoryProducerErrorsRenderAcrossTabs(t *testing.T) {
 	data, err := os.ReadFile("dashboard_spa.html")
 	if err != nil {
