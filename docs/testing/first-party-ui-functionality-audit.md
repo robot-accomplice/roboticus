@@ -109,6 +109,13 @@ Current isolated Web UI evidence:
   panel. Memory, Agents, and Settings all rendered expected content with no
   API-loopback blocker, no normal-path retry placeholder, and no browser
   warning/error logs.
+- Settings Model Order must distinguish configured preference from available
+  model discovery. Showing only the configured primary/fallback rows without a
+  visible available-model summary overclaims that the model catalog has
+  disappeared when it is merely available through the add-model selector.
+- The embedded dashboard shell is runtime UI, not an immutable static asset.
+  It must be served with no-store cache headers so local restarts, upgrades,
+  and source builds cannot leave the operator interacting with stale HTML.
 - Page-topic subscriptions are idempotent. Snapshot handlers may re-render the
   current page, but they must not resubscribe to identical topics and trigger a
   snapshot/render loop that detaches visible controls under the user's cursor.

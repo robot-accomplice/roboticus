@@ -7040,6 +7040,24 @@
         return '<option value="' + esc(entry.value) + '">' + esc(entry.label) + '</option>';
       }).join('');
     },
+    _renderModelDiscoverySummary: function(entries) {
+      entries = Array.isArray(entries) ? entries : [];
+      var configured = entries.filter(function(e) { return e && e.configured; });
+      var detected = entries.filter(function(e) { return e && e.identified && !e.configured; });
+      var catalog = entries.filter(function(e) { return e && !e.identified && !e.configured; });
+      var visibleDetected = detected.slice(0, 6).map(function(e) { return '<span class="badge muted">' + esc(e.value) + '</span>'; }).join('');
+      var detectedText = visibleDetected || '<span style="color:var(--muted)">No live-detected models in the current snapshot.</span>';
+      return '<div class="card" style="margin-bottom:0.85rem">'
+        + '<div style="font-size:0.72rem;color:var(--accent);font-weight:700;letter-spacing:0.12em;text-transform:uppercase;margin-bottom:0.35rem">Available model sources</div>'
+        + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.5rem">Configured order is the active preference list. Detected and catalog models remain available through the Add model field.</div>'
+        + '<div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.5rem">'
+        + '<span class="badge success">' + configured.length + ' configured</span>'
+        + '<span class="badge">' + detected.length + ' detected</span>'
+        + '<span class="badge muted">' + catalog.length + ' catalog</span>'
+        + '</div>'
+        + '<div style="display:flex;gap:0.35rem;flex-wrap:wrap;font-size:0.7rem">' + detectedText + '</div>'
+        + '</div>';
+    },
     _renderProviderDiscoveryAlerts: function() {
       var reports = this._availableModelsProvidersReport || {};
       var proxy = this._availableModelsProxyRuntime || {};
@@ -7790,10 +7808,14 @@
               + '</div>';
           }).join('');
           if (!modelRows) modelRows = '<div class="card" style="padding:0.75rem;color:var(--muted)">No models configured. Add one below to set a primary model.</div>';
-          var knownModelOptions = self._renderModelOptionsHtml({
+          var modelOptionEntries = self._buildModelOptionEntries({
             config: draft,
             includeControlModes: false
           });
+          var knownModelOptions = modelOptionEntries.map(function(entry) {
+            return '<option value="' + esc(entry.value) + '">' + esc(entry.label) + '</option>';
+          }).join('');
+          var modelDiscoverySummary = self._renderModelDiscoverySummary(modelOptionEntries);
           var immutableNote = modelsImmutable
             ? '<div style="font-size:0.75rem;color:var(--muted);margin:0.35rem 0 0.85rem">Model order is immutable at runtime for this instance. Edit `roboticus.toml` and restart.</div>'
             : '<div style="font-size:0.75rem;color:var(--muted);margin:0.35rem 0 0.85rem">Drag rows to reorder preference. Top row is primary; all others are fallback order.</div>';
@@ -7809,6 +7831,7 @@
             + '<div class="settings-form"><div class="settings-section"><div class="settings-section-title">Model Order</div>'
             + providerAlerts
             + immutableNote
+            + modelDiscoverySummary
             + '<div class="model-order-list" id="model-order-list">' + modelRows + '</div>'
             + addRow
             + autoCheckbox
