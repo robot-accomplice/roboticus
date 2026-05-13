@@ -660,7 +660,7 @@
           "from": "daemon-runtime",
           "to": "websocket-control-plane",
           "action": "publish event",
-          "summary": "Runtime changes should emit events where practical instead of forcing polling. Model-selection and model-shift events cause the dashboard to invalidate cached stats/routing snapshots and request fresh topic state before re-rendering prompt-performance views.",
+          "summary": "Runtime changes should emit events where practical instead of forcing polling. Model-selection and model-shift events cause the dashboard to invalidate cached stats/routing snapshots and request fresh topic state before re-rendering prompt-performance views. Benchmark exercise writers publish stats.changed so exercise runs and scorecards refresh through the same stats topic path.",
           "data": ["telemetry", "runtime-config", "scheduler-state"]
         },
         {

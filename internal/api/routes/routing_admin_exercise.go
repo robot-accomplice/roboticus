@@ -57,8 +57,26 @@ type baselineRunCompleteRequest struct {
 	Models []string `json:"models,omitempty"`
 }
 
+type topicNotifier interface {
+	NotifyTopicChanged(topic string)
+}
+
+func notifyStatsChanged(notifier topicNotifier) {
+	if notifier != nil {
+		notifier.NotifyTopicChanged("stats")
+	}
+}
+
+func firstTopicNotifier(notifiers []topicNotifier) topicNotifier {
+	if len(notifiers) == 0 {
+		return nil
+	}
+	return notifiers[0]
+}
+
 // StartExerciseRun records metadata for a new baseline/exercise run.
-func StartExerciseRun(store *db.Store, cfg *core.Config) http.HandlerFunc {
+func StartExerciseRun(store *db.Store, cfg *core.Config, notifiers ...topicNotifier) http.HandlerFunc {
+	notifier := firstTopicNotifier(notifiers)
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req baselineRunStartRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -94,12 +112,14 @@ func StartExerciseRun(store *db.Store, cfg *core.Config) http.HandlerFunc {
 			writeError(w, http.StatusInternalServerError, "failed to start exercise run")
 			return
 		}
+		notifyStatsChanged(notifier)
 		writeJSON(w, http.StatusOK, map[string]any{"run_id": req.RunID})
 	}
 }
 
 // AppendExerciseRunResult persists one prompt-level outcome under a baseline run.
-func AppendExerciseRunResult(store *db.Store) http.HandlerFunc {
+func AppendExerciseRunResult(store *db.Store, notifiers ...topicNotifier) http.HandlerFunc {
+	notifier := firstTopicNotifier(notifiers)
 	return func(w http.ResponseWriter, r *http.Request) {
 		runID := chi.URLParam(r, "runID")
 		if runID == "" {
@@ -138,12 +158,14 @@ func AppendExerciseRunResult(store *db.Store) http.HandlerFunc {
 			writeError(w, http.StatusInternalServerError, "failed to persist exercise result")
 			return
 		}
+		notifyStatsChanged(notifier)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	}
 }
 
 // CompleteExerciseRun marks a baseline run completed, failed, or canceled.
-func CompleteExerciseRun(store *db.Store, cfg *core.Config) http.HandlerFunc {
+func CompleteExerciseRun(store *db.Store, cfg *core.Config, notifiers ...topicNotifier) http.HandlerFunc {
+	notifier := firstTopicNotifier(notifiers)
 	return func(w http.ResponseWriter, r *http.Request) {
 		runID := chi.URLParam(r, "runID")
 		if runID == "" {
@@ -168,6 +190,7 @@ func CompleteExerciseRun(store *db.Store, cfg *core.Config) http.HandlerFunc {
 			writeError(w, http.StatusInternalServerError, "failed to finalize exercise run")
 			return
 		}
+		notifyStatsChanged(notifier)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	}
 }
@@ -188,7 +211,8 @@ func ListExerciseRuns(store *db.Store) http.HandlerFunc {
 // ExerciseModel runs the exercise matrix against a specific model through the
 // same pipeline-owned request path the CLI uses. Baselines must reflect real
 // runtime behavior, not a stripped direct-LLM bypass.
-func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentName string) http.HandlerFunc {
+func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentName string, notifiers ...topicNotifier) http.HandlerFunc {
+	notifier := firstTopicNotifier(notifiers)
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Model       string `json:"model"`
@@ -267,6 +291,7 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 			writeError(w, http.StatusInternalServerError, "failed to start exercise run")
 			return
 		}
+		notifyStatsChanged(notifier)
 		runStatus := "completed"
 		runNotes := ""
 		defer func() {
@@ -278,6 +303,8 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 			}
 			if err := db.CompleteBaselineRun(context.Background(), store, runID, status, notes, snapshotPtr(hostresources.Sample(context.Background())), modelstate.SampleMany(context.Background(), cfg, []string{req.Model})); err != nil {
 				log.Warn().Err(err).Str("run_id", runID).Msg("exercise: failed to finalize API exercise run")
+			} else {
+				notifyStatsChanged(notifier)
 			}
 		}()
 
@@ -357,7 +384,9 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 				ModelStateEnd:   o.ModelStateEnd,
 			}); err != nil {
 				persistErr = err
+				return
 			}
+			notifyStatsChanged(notifier)
 		}
 
 		report, err := llm.ExerciseModels(r.Context(), llm.ExerciseRequest{

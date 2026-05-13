@@ -13205,6 +13205,10 @@
     'models.changed': function() {
       App._wsSubscribe(['models']);
     },
+    'stats.changed': function() {
+      App._wsStatsCache = null;
+      if (App.page === 'overview' || App.page === 'efficiency' || App.page === 'wallet') App._wsSubscribe(['stats']);
+    },
     'config.changed': function() {
       App._configSnapshot = null;
       if (App.page === 'settings' || App.page === 'efficiency') App._wsSubscribe(['config']);

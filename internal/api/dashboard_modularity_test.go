@@ -1116,9 +1116,11 @@ func TestDashboard_PromptPerformanceRefreshesStatsOnModelEvents(t *testing.T) {
 
 	for _, needle := range []string{
 		"event.type === 'model_selection' || event.type === 'model_shift'",
+		"'stats.changed': function()",
 		"App._wsStatsCache = null;",
 		"App._routingSnapshot = null;",
 		"App._wsSubscribe(['stats', 'routing']);",
+		"if (App.page === 'overview' || App.page === 'efficiency' || App.page === 'wallet') App._wsSubscribe(['stats']);",
 	} {
 		if !strings.Contains(content, needle) {
 			t.Fatalf("dashboard prompt performance model-event refresh contract missing %q", needle)
