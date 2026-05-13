@@ -659,6 +659,16 @@ func TestDashboard_InternalMutationsUseWebSocketControlNotREST(t *testing.T) {
 	if !strings.Contains(content, "'dead_letter.replay'") {
 		t.Fatal("dashboard missing dead-letter replay websocket control")
 	}
+	if strings.Contains(content, "if (!channels.length) return '<h3>Integrations</h3>") {
+		t.Fatal("dashboard integrations must render dead-letter management even when no channels are configured")
+	}
+	doc, err := os.ReadFile("../../docs/testing/first-party-ui-functionality-audit.md")
+	if err != nil {
+		t.Fatalf("read first-party UI audit: %v", err)
+	}
+	if !strings.Contains(string(doc), "dead-letter management must render even when no channel adapter is currently configured") {
+		t.Fatal("first-party UI audit must document dead-letter visibility without configured channels")
+	}
 	for _, needle := range []string{
 		"firstPartyControlUnavailable('MCP server test')",
 		"firstPartyControlUnavailable('MCP tool refresh')",
