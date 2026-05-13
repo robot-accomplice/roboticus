@@ -7594,12 +7594,13 @@
         if (self._ctxSession && self._ctxActiveTurn) {
           return Promise.all([
             Promise.resolve(self._ctxActiveTurn),
-            firstPartyReadFallback('Turn context detail', null),
-            firstPartyReadFallback('Turn tool detail', { tool_calls: [] }),
-            firstPartyReadFallback('Turn tips detail', { tips: [] }),
-            firstPartyReadFallback('Turn model-selection detail', null)
+            self._wsControlRequest('turn.detail', { turn_id: self._ctxActiveTurn.id }, 30000)
           ]).then(function(results) {
-            var turn = results[0], ctx = results[1], tools = results[2], tipsData = results[3], modelSel = results[4];
+            var turn = results[0], detail = results[1] || {};
+            var ctx = detail.context || null;
+            var tools = detail.tools || { tool_calls: [] };
+            var tipsData = detail.tips || { tips: [] };
+            var modelSel = detail.model_selection || null;
             var detailHtml = '';
             if (ctx && (ctx.snapshot !== false || ctx.footprint)) {
               detailHtml += '<div class="ctx-stats">';
@@ -11631,11 +11632,9 @@
         }
         var turn = turns[asstIdx - 1];
         if (!turn) { setHtml(detailEl, '<span style="color:var(--muted);font-size:0.75rem">No turn data found.</span>'); return; }
-        return Promise.all([
-          firstPartyReadFallback('Turn context detail', null),
-          firstPartyReadFallback('Turn tips detail', { tips: [] })
-        ]).then(function(results) {
-          var ctx = results[0], tipsData = results[1];
+        return App._wsControlRequest('turn.detail', { turn_id: turn.id }, 30000).then(function(detail) {
+          detail = detail || {};
+          var ctx = detail.context || null, tipsData = detail.tips || { tips: [] };
           var html = '';
           if (ctx) {
             html += '<div style="font-size:0.6875rem;color:var(--muted);margin-bottom:0.25rem">' + esc(ctx.complexity_level) + ' \u2022 budget: ' + (ctx.token_budget || 0).toLocaleString() + ' tokens \u2022 depth: ' + (ctx.history_depth || 0) + '</div>';

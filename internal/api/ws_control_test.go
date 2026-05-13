@@ -1001,6 +1001,50 @@ func TestWebSocketControl_TurnAnalyzeUsesTurnState(t *testing.T) {
 	}
 }
 
+func TestWebSocketControl_TurnDetailUsesTurnState(t *testing.T) {
+	store := testutil.TempStore(t)
+	if _, err := store.ExecContext(context.Background(), `INSERT INTO sessions (id, agent_id, scope_key) VALUES ('s1', 'a1', 'test')`); err != nil {
+		t.Fatalf("insert session: %v", err)
+	}
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO turns (id, session_id, model, tokens_in, tokens_out, cost) VALUES ('t1', 's1', 'test/model', 5001, 25, 0.01)`); err != nil {
+		t.Fatalf("insert turn: %v", err)
+	}
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO context_snapshots (turn_id, complexity_level, token_budget, system_prompt_tokens, memory_tokens, history_tokens, history_depth, model)
+		 VALUES ('t1', 'L1', 4096, 100, 200, 300, 4, 'test/model')`); err != nil {
+		t.Fatalf("insert context snapshot: %v", err)
+	}
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO tool_calls (id, turn_id, tool_name, input, output, status, duration_ms, created_at)
+		 VALUES ('tc1', 't1', 'read_file', '{}', 'ok', 'success', 7, datetime('now'))`); err != nil {
+		t.Fatalf("insert tool call: %v", err)
+	}
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO model_selection_events (id, turn_id, session_id, agent_id, channel, selected_model, strategy, primary_model, user_excerpt, candidates_json)
+		 VALUES ('ms1', 't1', 's1', 'a1', 'web', 'test/model', 'routed', 'test/model', 'hello', '["test/model"]')`); err != nil {
+		t.Fatalf("insert model selection: %v", err)
+	}
+	payload, err := json.Marshal(ControlCommand{
+		Command: controlTurnDetail,
+		Patch:   map[string]any{"request_id": "r-detail", "turn_id": "t1"},
+	})
+	if err != nil {
+		t.Fatalf("marshal detail: %v", err)
+	}
+	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{Store: store}, payload)
+	if msg.Type != "turn.detail.response" {
+		t.Fatalf("detail type = %q data=%#v", msg.Type, msg.Data)
+	}
+	data := msg.Data.(map[string]any)
+	if data["request_id"] != "r-detail" || data["turn_id"] != "t1" {
+		t.Fatalf("detail data = %#v", data)
+	}
+	if data["context"] == nil || data["tools"] == nil || data["tips"] == nil || data["model_selection"] == nil {
+		t.Fatalf("detail missing expected sections: %#v", data)
+	}
+}
+
 func TestWebSocketControl_RecommendationsGenerateUsesStatsState(t *testing.T) {
 	store := testutil.TempStore(t)
 	payload, err := json.Marshal(ControlCommand{

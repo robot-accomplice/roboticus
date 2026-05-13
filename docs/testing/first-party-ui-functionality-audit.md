@@ -135,6 +135,10 @@ Current isolated Web UI evidence:
 - Flight Recorder is a trace-detail view, not a separate transport surface. It
   must render from the same `traces.snapshot` stage data as Pipeline Traces
   until a richer non-REST flight-recorder producer exists.
+- Turn context/detail panels must use a shared `turnstate` producer exposed
+  through websocket control. The dashboard must not assemble turn context,
+  tool calls, tips, or model-selection detail through disabled REST fallback
+  calls.
 - Trace producers must preserve detail-shape parity across primary and fallback
   paths. If the observability trace producer is unavailable, the raw trace
   producer still has to carry `session_id`, parsed `stages`, and `stage_count`

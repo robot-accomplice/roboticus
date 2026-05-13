@@ -359,6 +359,7 @@ const (
 	controlSessionsDetail    = "sessions.detail"
 	controlSessionsArchive   = "sessions.archive"
 	controlSessionsDelete    = "sessions.delete"
+	controlTurnDetail        = "turn.detail"
 	controlTurnFeedback      = "turn.feedback"
 	controlTurnAnalyze       = "turn.analyze"
 	controlRecommendations   = "recommendations.generate"
@@ -438,6 +439,8 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleSessionsArchiveControl(ctx, deps, cmd)
 	case controlSessionsDelete:
 		return handleSessionsDeleteControl(ctx, deps, cmd)
+	case controlTurnDetail:
+		return handleTurnDetailControl(ctx, deps, cmd)
 	case controlTurnFeedback:
 		return handleTurnFeedbackControl(ctx, deps, cmd)
 	case controlTurnAnalyze:
@@ -1141,6 +1144,23 @@ func handleTurnAnalyzeControl(ctx context.Context, deps WSHandlerDeps, cmd Contr
 	}
 	return ServerMessage{
 		Type:      "turn.analyze.response",
+		Data:      controlResponseData(requestID, result),
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handleTurnDetailControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	turnID := stringFromPatch(cmd.Patch, "turn_id")
+	result, err := turnstate.Detail(ctx, deps.Store, turnID)
+	if errors.Is(err, turnstate.ErrNotFound) {
+		return controlErrorWithRequest("turn.detail.error", "not_found", "turn not found", nil, requestID)
+	}
+	if err != nil {
+		return controlErrorWithRequest("turn.detail.error", "detail_failed", err.Error(), nil, requestID)
+	}
+	return ServerMessage{
+		Type:      "turn.detail.response",
 		Data:      controlResponseData(requestID, result),
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
