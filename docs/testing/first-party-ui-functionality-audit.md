@@ -122,6 +122,12 @@ Current isolated Web UI evidence:
   stuck websocket-loading panel. A hard refresh on `#settings` rendered the
   real settings form, model-order, access-control, and agency controls instead
   of the historical loading-only state.
+- The same isolated current-code browser pass switched only the temp audit
+  config to `ollama/phi4-mini:latest`, created a new dashboard session, sent a
+  user message through the Sessions page, observed thinking/streaming state,
+  received a final assistant response, and confirmed the input returned to the
+  enabled state. Evidence:
+  `/tmp/roboticus-v1.1-web-ui-current-code-liveness.json`.
 - The embedded dashboard shell is runtime UI, not an immutable static asset.
   It must be served with no-store cache headers so local restarts, upgrades,
   and source builds cannot leave the operator interacting with stale HTML.
