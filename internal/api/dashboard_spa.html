@@ -3233,13 +3233,6 @@
     return Promise.reject(new Error(msg));
   }
 
-  function firstPartyReadFallback(surface, fallback) {
-    if (fallback === null) return Promise.resolve(null);
-    var payload = fallback || {};
-    payload.surface_warning = surface + ' is waiting on a websocket topic producer.';
-    return Promise.resolve(payload);
-  }
-
   function applySidebarIdentity(agentStatus, health) {
     var agent = agentStatus || {};
     var healthData = health || {};

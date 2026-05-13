@@ -261,6 +261,7 @@ func TestDashboard_TraceDetailUsesSnapshotData(t *testing.T) {
 		"firstPartyReadFallback('Turn tool detail'",
 		"firstPartyReadFallback('Turn tips detail'",
 		"firstPartyReadFallback('Turn model-selection detail'",
+		"function firstPartyReadFallback",
 		"var label = s.nickname || s.channel || truncate(sid, 12);",
 	}
 	for _, needle := range forbidden {
