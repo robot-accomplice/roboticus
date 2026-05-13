@@ -3622,6 +3622,7 @@
     _memorySnapshot: null,
     _rosterSnapshot: null,
     _subagentsSnapshot: null,
+    _subagentModalOpen: false,
     _memorySessionId: '',
     _routingProfileDraft: null,
     _routingProfileDefaults: null,
@@ -7454,6 +7455,7 @@
 
           function openModal(title, vals) {
             if (!modal) return;
+            App._subagentModalOpen = true;
             modal.style.display = 'flex';
             var t = document.getElementById('sa-modal-title'); if (t) t.textContent = title;
             var nameInp = document.getElementById('sa-m-name');
@@ -7468,7 +7470,11 @@
             syncRoleSkillsState();
           }
 
-          function closeModal() { if (modal) modal.style.display = 'none'; editingName = null; }
+          function closeModal() {
+            if (modal) modal.style.display = 'none';
+            editingName = null;
+            App._subagentModalOpen = false;
+          }
 
           var addBtn = document.getElementById('sa-add-btn');
           if (addBtn) addBtn.onclick = function() { openModal('Add Sub-Agent', {}); };
@@ -13025,7 +13031,7 @@
     'skills.snapshot': function(data) {
       App._skillsSnapshot = data || { skills: [] };
       if (App.page === 'skills' && App._skillsTab === 'installed') App.navigate('skills');
-      if (App.page === 'agents') App.navigate('agents');
+      if (App.page === 'agents' && !App._subagentModalOpen) App.navigate('agents');
     },
     'plugins.snapshot': function(data) {
       App._pluginsSnapshot = data || { plugins: [] };
@@ -13045,11 +13051,11 @@
     },
     'roster.snapshot': function(data) {
       App._rosterSnapshot = data || { roster: [] };
-      if (App.page === 'agents' && (App._agentsTab || 'roster') === 'roster') App.navigate('agents');
+      if (App.page === 'agents' && (App._agentsTab || 'roster') === 'roster' && !App._subagentModalOpen) App.navigate('agents');
     },
     'subagents.snapshot': function(data) {
       App._subagentsSnapshot = data || { agents: [] };
-      if (App.page === 'agents' && App._agentsTab === 'list') App.navigate('agents');
+      if (App.page === 'agents' && App._agentsTab === 'list' && !App._subagentModalOpen) App.navigate('agents');
     },
     'stats.snapshot': function(data) {
       App._applyStatsSnapshot(data);

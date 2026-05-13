@@ -1011,6 +1011,34 @@ func TestDashboard_AgentsListLayoutKeepsDescriptionsReadable(t *testing.T) {
 	}
 }
 
+func TestDashboard_SubagentModalSurvivesTopicRefresh(t *testing.T) {
+	data, err := os.ReadFile("dashboard_spa.html")
+	if err != nil {
+		t.Skipf("dashboard_spa.html not found: %v", err)
+	}
+	content := string(data)
+
+	for _, needle := range []string{
+		"_subagentModalOpen: false",
+		"App._subagentModalOpen = true",
+		"App._subagentModalOpen = false",
+		"App.page === 'agents' && !App._subagentModalOpen",
+		"App._agentsTab === 'list' && !App._subagentModalOpen",
+	} {
+		if !strings.Contains(content, needle) {
+			t.Fatalf("dashboard subagent modal refresh guard missing %q", needle)
+		}
+	}
+
+	doc, err := os.ReadFile("../../docs/testing/first-party-ui-functionality-audit.md")
+	if err != nil {
+		t.Fatalf("read first-party UI audit: %v", err)
+	}
+	if !strings.Contains(string(doc), "Subagent mutation modals must not be destroyed by topic refreshes") {
+		t.Fatal("first-party UI audit must document the subagent modal refresh contract")
+	}
+}
+
 func TestDashboard_PromptPerformanceResourceEvidenceContract(t *testing.T) {
 	data, err := os.ReadFile("dashboard_spa.html")
 	if err != nil {
