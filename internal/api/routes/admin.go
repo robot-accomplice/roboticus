@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -182,59 +181,8 @@ func RetireUnusedSubagents(store *db.Store) http.HandlerFunc {
 // GetConfig returns the current configuration, enriched with key status per provider.
 func GetConfig(cfg *core.Config, ks *core.Keystore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		// Marshal to map so we can inject _key_status/_key_source per provider.
-		data, err := json.Marshal(cfg)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to marshal config")
-			return
-		}
-		var out map[string]any
-		if err := json.Unmarshal(data, &out); err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to re-parse config")
-			return
-		}
-
-		// Enrich providers with key status using the in-memory config
-		// (JSON omitempty drops is_local=false, so we read from the struct).
-		if providers, ok := out["providers"].(map[string]any); ok {
-			for name, pRaw := range providers {
-				pMap, ok := pRaw.(map[string]any)
-				if !ok {
-					continue
-				}
-				// Look up is_local from the actual Config struct, not the JSON.
-				provCfg := cfg.Providers[name]
-				status, source := resolveKeyStatus(name, provCfg.IsLocal, "", ks)
-				pMap["_key_status"] = status
-				pMap["_key_source"] = source
-				pMap["is_local"] = provCfg.IsLocal
-			}
-		}
-
-		writeJSON(w, http.StatusOK, out)
+		writeJSON(w, http.StatusOK, configstate.ReadConfigView(cfg, ks))
 	}
-}
-
-// resolveKeyStatus determines the key status for a provider, matching the
-// Rust resolve_key_source cascade: local → keystore → env → missing.
-func resolveKeyStatus(providerName string, isLocal bool, apiKeyEnv string, ks *core.Keystore) (string, string) {
-	if isLocal {
-		return "not_required", "local"
-	}
-
-	if ks != nil && ks.IsUnlocked() {
-		for _, name := range core.ProviderKeystoreNames(providerName) {
-			if val := ks.GetOrEmpty(name); val != "" {
-				if strings.HasPrefix(name, "provider_key:") {
-					return "configured", "keystore_legacy"
-				}
-				return "configured", "keystore"
-			}
-		}
-	}
-
-	// No env var fallback — keys come from keystore only.
-	return "missing", "none"
 }
 
 // GetCapabilities returns agent capabilities.

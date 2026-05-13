@@ -144,7 +144,7 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 
 	snapshots[TopicConfig] = func() any {
 		payload := map[string]any{
-			"config":       state.Config,
+			"config":       configstate.ReadConfigView(state.Config, state.Keystore),
 			"capabilities": configstate.ReadCapabilities(),
 			"schema":       configstate.BuildSchema(state.Config),
 			"keystore":     configstate.ReadKeystoreStatus(state.Keystore),

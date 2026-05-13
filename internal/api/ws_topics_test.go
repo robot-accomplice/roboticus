@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -597,6 +598,50 @@ func TestBuildTopicSnapshots_ConfigUsesSharedProducersWhereAvailable(t *testing.
 	}
 	if payload["capabilities"] == nil || payload["schema"] == nil || payload["keystore"] == nil {
 		t.Fatalf("config snapshot missing capabilities/schema/keystore: %#v", payload)
+	}
+}
+
+func TestBuildTopicSnapshots_ConfigIncludesProviderKeyStatus(t *testing.T) {
+	tmp := t.TempDir()
+	ks, err := core.OpenKeystore(core.KeystoreConfig{
+		Path:       filepath.Join(tmp, "keystore.enc"),
+		Passphrase: "test-passphrase",
+	})
+	if err != nil {
+		t.Fatalf("open keystore: %v", err)
+	}
+	if err := ks.Set(core.CanonicalProviderKeystoreName("anthropic"), "secret"); err != nil {
+		t.Fatalf("set key: %v", err)
+	}
+	cfg := core.DefaultConfig()
+	cfg.Providers["anthropic"] = core.ProviderConfig{
+		URL:      "https://example.invalid",
+		Tier:     "T2",
+		Format:   "openai",
+		ChatPath: "/v1/chat/completions",
+	}
+	snapshots := BuildTopicSnapshots(&AppState{Config: &cfg, Keystore: ks})
+	payload, ok := snapshots[TopicConfig]().(map[string]any)
+	if !ok {
+		t.Fatalf("config snapshot type = %T", snapshots[TopicConfig]())
+	}
+	configView, ok := payload["config"].(map[string]any)
+	if !ok {
+		t.Fatalf("config view type = %T", payload["config"])
+	}
+	providers, ok := configView["providers"].(map[string]any)
+	if !ok {
+		t.Fatalf("providers view type = %T", configView["providers"])
+	}
+	anthropic, ok := providers["anthropic"].(map[string]any)
+	if !ok {
+		t.Fatalf("anthropic provider view type = %T", providers["anthropic"])
+	}
+	if got := anthropic["_key_status"]; got != "configured" {
+		t.Fatalf("anthropic key status = %v, want configured", got)
+	}
+	if got := anthropic["_key_source"]; got != "keystore" {
+		t.Fatalf("anthropic key source = %v, want keystore", got)
 	}
 }
 
