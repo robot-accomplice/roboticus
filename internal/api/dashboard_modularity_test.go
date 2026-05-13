@@ -319,6 +319,54 @@ func TestDashboard_CapacityStateLabelsAreEvidenceBacked(t *testing.T) {
 	}
 }
 
+func TestDashboard_HelpIsModalNotRoutedPage(t *testing.T) {
+	data, err := os.ReadFile("dashboard_spa.html")
+	if err != nil {
+		t.Skipf("dashboard_spa.html not found: %v", err)
+	}
+	content := string(data)
+
+	for _, needle := range []string{
+		`id="sidebar-help-open"`,
+		`id="sidebar-help-overlay"`,
+		`id="sidebar-help-dialog"`,
+		`id="sidebar-help-wiki-link"`,
+		`https://github.com/robot-accomplice/roboticus/wiki`,
+		`openHelpModal`,
+		`closeHelpModal`,
+	} {
+		if !strings.Contains(content, needle) {
+			t.Fatalf("dashboard help modal missing contract string %q", needle)
+		}
+	}
+	pagesStart := strings.Index(content, "var pages = [")
+	if pagesStart < 0 {
+		t.Fatal("pages array not found")
+	}
+	pagesEnd := strings.Index(content[pagesStart:], "]")
+	if pagesEnd < 0 {
+		t.Fatal("pages array not closed")
+	}
+	pages := content[pagesStart : pagesStart+pagesEnd+1]
+	if strings.Contains(pages, `"help"`) || strings.Contains(pages, `'help'`) {
+		t.Fatal("Help must remain a modal trigger, not a routed dashboard page")
+	}
+
+	doc, err := os.ReadFile("../../docs/testing/first-party-ui-functionality-audit.md")
+	if err != nil {
+		t.Fatalf("read first-party UI audit: %v", err)
+	}
+	for _, needle := range []string{
+		"| Web UI | Help modal |",
+		"Help is a modal trigger, not a routed page.",
+		"/tmp/roboticus-v1.1-web-ui-current-audit.json",
+	} {
+		if !strings.Contains(string(doc), needle) {
+			t.Fatalf("first-party UI audit missing help modal evidence %q", needle)
+		}
+	}
+}
+
 func TestDashboard_TraceDetailUsesSnapshotData(t *testing.T) {
 	data, err := os.ReadFile("dashboard_spa.html")
 	if err != nil {
