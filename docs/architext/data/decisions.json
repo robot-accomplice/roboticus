@@ -62,7 +62,7 @@
     },
     {
       "id": "agency-cloud-budget-control",
-      "status": "planned",
+      "status": "accepted",
       "title": "Agency/autonomy includes cloud token budget controls",
       "context": "Autonomous work can consume paid cloud model tokens without immediate operator attention.",
       "decision": "Cloud token and spend budgets are part of the authority-bearing agency/autonomy envelope and must be configured, confirmed, audited, and enforced centrally.",

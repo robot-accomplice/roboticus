@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"roboticus/internal/productknowledge"
@@ -58,6 +59,48 @@ func TestManifestDoesNotStoreDerivedDocumentationContent(t *testing.T) {
 		}
 	}
 	walk("$", raw)
+}
+
+func TestIndexReturnsSourceBackedRoboticusKnowledge(t *testing.T) {
+	root := repoRoot(t)
+	manifest, err := productknowledge.LoadManifest(filepath.Join(root, "docs/product-knowledge/manifest.json"))
+	if err != nil {
+		t.Fatalf("load manifest: %v", err)
+	}
+	index, err := productknowledge.BuildIndex(root, manifest)
+	if err != nil {
+		t.Fatalf("build index: %v", err)
+	}
+
+	summary := index.SummaryFor("How do I configure Roboticus mail with Proton Bridge?", 3)
+	if summary == "" {
+		t.Fatal("expected product knowledge summary")
+	}
+	for _, want := range []string{
+		"Source-backed Roboticus product knowledge",
+		"docs/wiki/Mail-And-Proton-Bridge.md",
+		"runtime evidence",
+	} {
+		if !strings.Contains(summary, want) {
+			t.Fatalf("summary missing %q:\n%s", want, summary)
+		}
+	}
+}
+
+func TestIndexDoesNotHijackGenericQuestions(t *testing.T) {
+	root := repoRoot(t)
+	manifest, err := productknowledge.LoadManifest(filepath.Join(root, "docs/product-knowledge/manifest.json"))
+	if err != nil {
+		t.Fatalf("load manifest: %v", err)
+	}
+	index, err := productknowledge.BuildIndex(root, manifest)
+	if err != nil {
+		t.Fatalf("build index: %v", err)
+	}
+
+	if got := index.SummaryFor("How do I configure mail with Proton Bridge?", 3); got != "" {
+		t.Fatalf("generic mail question should not be hijacked:\n%s", got)
+	}
 }
 
 func repoRoot(t *testing.T) string {

@@ -1232,6 +1232,9 @@ func (p *Pipeline) tryShortcut(ctx context.Context, session *Session, content st
 	if p.configuredAccess != nil {
 		sctx.ConfiguredAccessSummary = p.configuredAccess.SummarizeConfiguredAccess(ctx, session, content)
 	}
+	if p.productKnowledge != nil {
+		sctx.ProductKnowledgeSummary = p.productKnowledge.SummarizeProductKnowledge(ctx, session, content)
+	}
 
 	result := DispatchShortcut(DefaultShortcutHandlers(), content, sctx)
 	if result == nil {

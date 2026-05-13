@@ -685,7 +685,7 @@
     {
       "id": "product-knowledge-retrieval",
       "name": "Roboticus product knowledge retrieval",
-      "status": "planned",
+      "status": "partial",
       "summary": "Roboticus answers product setup, UI, CLI/TUI, integration, and troubleshooting questions from canonical source docs and source-derived inventories rather than copied semantic-memory facts.",
       "trigger": "A user asks how Roboticus works, how to configure a feature, where a UI control lives, why an operation failed, or what a release gate means.",
       "actors": ["operator"],
@@ -739,7 +739,7 @@
       "failureBehavior": ["Missing or stale sources produce explicit knowledge-gap responses and release-gate findings."],
       "observability": ["knowledge source coverage", "index freshness", "missing documentation diagnostics"],
       "verification": ["Product-knowledge manifest tests", "Wiki completeness audit", "Roboticus product Q&A drills"],
-      "knownGaps": ["Implementation is planned for v1.1.0 and is now release-gated."]
+      "knownGaps": ["Manifest validation, query-time source search, and pipeline summary seam exist; installed-runtime documentation distribution and daemon wiring remain open."]
     },
     {
       "id": "release-validation",

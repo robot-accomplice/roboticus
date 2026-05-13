@@ -22,6 +22,7 @@ type ShortcutContext struct {
 	AgentName               string // Agent identity for identity shortcuts
 	CapabilitySummary       string // runtime-owned capability snapshot for introspection shortcuts
 	ConfiguredAccessSummary string // runtime-owned configured-access snapshot for integration access questions
+	ProductKnowledgeSummary string // source-backed Roboticus product knowledge summary
 	SessionTurnCount        int    // Number of turns in the session
 	PreviousAssistantText   string // Last assistant response for context
 	ChannelLabel            string // Channel this turn arrived on
@@ -173,6 +174,24 @@ func (c *ConfiguredAccessShortcut) Respond(_ string, ctx *ShortcutContext) strin
 	return ctx.ConfiguredAccessSummary
 }
 
+// ── ProductKnowledgeShortcut ─────────────────────────────────────────────
+// Answers Roboticus product/setup questions from source-backed documentation
+// retrieval. The retrieval service decides whether the query is in scope; this
+// shortcut only consumes a non-empty summary.
+
+type ProductKnowledgeShortcut struct{}
+
+func (p *ProductKnowledgeShortcut) TryMatch(_ string, ctx *ShortcutContext) *ShortcutMatch {
+	if ctx == nil || strings.TrimSpace(ctx.ProductKnowledgeSummary) == "" {
+		return nil
+	}
+	return &ShortcutMatch{Confidence: 0.97, Handler: "product_knowledge"}
+}
+
+func (p *ProductKnowledgeShortcut) Respond(_ string, ctx *ShortcutContext) string {
+	return ctx.ProductKnowledgeSummary
+}
+
 // ── DefaultShortcutHandlers ───────────────────────────────────────────────
 
 // DefaultShortcutHandlers returns the standard set of shortcut handlers.
@@ -181,6 +200,7 @@ func DefaultShortcutHandlers() []ShortcutHandler {
 		&CronMutationContractShortcut{},
 		&DirectedAcknowledgementShortcut{},
 		&ConfiguredAccessShortcut{},
+		&ProductKnowledgeShortcut{},
 		&IntrospectionShortcut{},
 	}
 }

@@ -202,6 +202,30 @@ func TestDispatchShortcut_ConfiguredAccessWinsForCalendarEmailAccess(t *testing.
 	}
 }
 
+func TestDispatchShortcut_ProductKnowledgeUsesSourceBackedSummary(t *testing.T) {
+	handlers := DefaultShortcutHandlers()
+	result := DispatchShortcut(handlers, "How do I configure Roboticus mail?", &ShortcutContext{
+		ProductKnowledgeSummary: "Source-backed Roboticus product knowledge:\n- Mail and Proton Bridge (docs/wiki/Mail-And-Proton-Bridge.md)",
+	})
+	if result == nil {
+		t.Fatal("expected product knowledge shortcut")
+	}
+	if result.Handler != "product_knowledge" {
+		t.Fatalf("expected product_knowledge handler, got %s", result.Handler)
+	}
+	if !strings.Contains(result.Content, "docs/wiki/Mail-And-Proton-Bridge.md") {
+		t.Fatalf("expected cited source path, got %q", result.Content)
+	}
+}
+
+func TestDispatchShortcut_ProductKnowledgeDoesNotMatchWithoutSummary(t *testing.T) {
+	handlers := DefaultShortcutHandlers()
+	result := DispatchShortcut(handlers, "How do I configure Roboticus mail?", &ShortcutContext{})
+	if result != nil {
+		t.Fatalf("expected no product shortcut without source-backed summary, got %+v", result)
+	}
+}
+
 func TestDispatchShortcut_NoMatch(t *testing.T) {
 	handlers := DefaultShortcutHandlers()
 
