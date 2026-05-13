@@ -249,6 +249,26 @@ func TestDashboard_SettingsModelOrderUsesModelSnapshot(t *testing.T) {
 	}
 }
 
+func TestDashboard_MemoryProducerErrorsRenderAcrossTabs(t *testing.T) {
+	data, err := os.ReadFile("dashboard_spa.html")
+	if err != nil {
+		t.Skipf("dashboard_spa.html not found: %v", err)
+	}
+	content := string(data)
+
+	for _, needle := range []string{
+		"var snapshotErrors = ['analytics_error', 'working_error', 'episodic_error', 'semantic_error', 'categories_error']",
+		"Memory data is degraded:",
+		"return snapshotErrorHtml + healthStripHtml + tabButtons + '<div style=\"display:grid;grid-template-columns:minmax(240px,280px) minmax(0,1fr);gap:1rem;align-items:start\">' + semanticNavHtml + contentHtml + '</div>';",
+		"return snapshotErrorHtml + healthStripHtml + tabButtons + filterHtml + memFilterBar() + '<div id=\"memory-list\">' + list + '</div>' + memPager();",
+		"return snapshotErrorHtml + healthStripHtml + tabButtons + searchHtml + '<div id=\"memory-search-results\"><p style=\"color:var(--muted)\">Enter a query and click Search (example: <code>token budget</code>).</p></div>';",
+	} {
+		if !strings.Contains(content, needle) {
+			t.Fatalf("memory page does not consistently render producer degradation evidence %q", needle)
+		}
+	}
+}
+
 func TestDashboard_TraceDetailUsesSnapshotData(t *testing.T) {
 	data, err := os.ReadFile("dashboard_spa.html")
 	if err != nil {
