@@ -195,6 +195,12 @@ Current isolated Web UI evidence:
   Memory, Settings, Observability, and other tab/control clicks during the
   first browser session. Evidence:
   `/tmp/roboticus-v1.1-web-ui-hint-toast-20260513.json`.
+- The post-fix isolated browser audit on `localhost:18892` covered every
+  visible top-level page plus representative Memory, Skills, Agents,
+  Observability, and Settings tabs. It found no API-loopback blocker, no
+  websocket loading dead panel, no reconnect state, and no near-empty routed
+  page. Evidence:
+  `/tmp/roboticus-v1.1-web-ui-full-audit-post-hint-20260513.json`.
 - The embedded dashboard shell is runtime UI, not an immutable static asset.
   It must be served with no-store cache headers so local restarts, upgrades,
   and source builds cannot leave the operator interacting with stale HTML.
