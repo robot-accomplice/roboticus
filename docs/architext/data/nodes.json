@@ -366,7 +366,7 @@
       "type": "service",
       "name": "MCP system",
       "summary": "Model Context Protocol server configuration, client management, gateway, resources, tools, and diagnostics.",
-      "responsibilities": ["Manage MCP servers.", "Expose MCP tools/resources to the agent runtime.", "Refresh and test tool catalogs."],
+      "responsibilities": ["Manage MCP servers.", "Expose MCP tools/resources to the agent runtime.", "Fetch MCP catalog metadata through runtime-owned services.", "Refresh and test tool catalogs."],
       "owner": "internal/mcp and internal/mcpstate",
       "sourcePaths": ["internal/mcp/", "internal/mcpstate/"],
       "runtime": "Go service with subprocess/network integrations",

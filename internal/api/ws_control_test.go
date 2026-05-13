@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -608,6 +610,54 @@ func TestWebSocketControl_MCPControlsUseCentralServices(t *testing.T) {
 	}
 	if refreshData["code"] != "unavailable" {
 		t.Fatalf("refresh error code = %v, want unavailable", refreshData["code"])
+	}
+}
+
+func TestWebSocketControl_MCPCatalogListUsesCentralService(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/registry/mcp-servers.json" {
+			t.Fatalf("path = %q, want /registry/mcp-servers.json", r.URL.Path)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"servers": []map[string]any{{
+				"id":          "filesystem",
+				"name":        "Filesystem",
+				"description": "Local file server",
+				"transport":   "stdio",
+			}},
+		})
+	}))
+	defer server.Close()
+
+	cfg := core.DefaultConfig()
+	cfg.Update.Registries = []string{server.URL + "/registry"}
+	payload, err := json.Marshal(ControlCommand{
+		Command: controlMCPCatalogList,
+		Patch: map[string]any{
+			"request_id": "r-mcp-catalog",
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal mcp catalog: %v", err)
+	}
+	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{Config: &cfg}, payload)
+	if msg.Type != "mcp.catalog.list.response" {
+		t.Fatalf("message type = %q data=%#v", msg.Type, msg.Data)
+	}
+	data, ok := msg.Data.(map[string]any)
+	if !ok {
+		t.Fatalf("data type = %T", msg.Data)
+	}
+	servers, ok := data["servers"].([]any)
+	if !ok || len(servers) != 1 {
+		t.Fatalf("servers = %#v, want one row", data["servers"])
+	}
+	row, ok := servers[0].(map[string]any)
+	if !ok {
+		t.Fatalf("server row type = %T", servers[0])
+	}
+	if row["id"] != "filesystem" {
+		t.Fatalf("server id = %v, want filesystem", row["id"])
 	}
 }
 

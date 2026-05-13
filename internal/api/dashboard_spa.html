@@ -6560,29 +6560,7 @@
         }
       });
 
-      // Fetch catalog from all configured registries.
-      var registries = (_cachedConfig && _cachedConfig.update && _cachedConfig.update.registries && _cachedConfig.update.registries.length > 0)
-        ? _cachedConfig.update.registries
-        : ['https://roboticus.ai/registry'];
-
-      // Fetch from all registries in parallel, merge results.
-      Promise.all(registries.map(function(regUrl) {
-        return fetch(regUrl + '/mcp-servers.json')
-          .then(function(r) { return r.json(); })
-          .then(function(data) { return { registry: regUrl, servers: data.servers || [] }; })
-          .catch(function() { return { registry: regUrl, servers: [] }; });
-      })).then(function(results) {
-        // Flatten and tag each server with its source registry.
-        var allServers = [];
-        results.forEach(function(r) {
-          r.servers.forEach(function(s) {
-            s._registry = r.registry;
-            s._registryLabel = r.registry.replace(/https?:\/\//, '').replace(/\/registry$/, '');
-            allServers.push(s);
-          });
-        });
-        return { servers: allServers };
-      })
+      App._wsControlRequest('mcp.catalog.list', {}, 30000)
         .then(function(data) {
           var servers = data.servers || [];
           self._mcpCatalogData = servers;
@@ -6602,7 +6580,7 @@
           var byRegistry = {};
           servers.forEach(function(s, i) {
             s._idx = i;
-            var reg = s._registryLabel || 'local';
+            var reg = s.registry_label || s.registry || 'local';
             if (!byRegistry[reg]) byRegistry[reg] = {};
             var cat = s.category || 'other';
             if (!byRegistry[reg][cat]) byRegistry[reg][cat] = [];

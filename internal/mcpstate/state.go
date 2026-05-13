@@ -2,8 +2,12 @@ package mcpstate
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"strings"
+	"time"
 
 	"roboticus/internal/core"
 	"roboticus/internal/mcp"
@@ -76,6 +80,35 @@ func ReadRuntime(cfg *core.Config, mgr *mcp.ConnectionManager) map[string]any {
 	}
 }
 
+// ReadCatalog fetches configured MCP catalog sources for operator-triggered
+// browsing. It is shared by first-party websocket controls and external
+// adapters; dashboard code must not fetch catalog URLs directly.
+func ReadCatalog(ctx context.Context, cfg *core.Config) map[string]any {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	registries := []string{core.DefaultRegistryURL}
+	if cfg != nil {
+		registries = cfg.Update.EffectiveRegistries()
+	}
+	servers := make([]map[string]any, 0)
+	statuses := make([]map[string]any, 0, len(registries))
+	client := &http.Client{Timeout: 5 * time.Second}
+	for _, registry := range registries {
+		registry = strings.TrimRight(strings.TrimSpace(registry), "/")
+		if registry == "" {
+			continue
+		}
+		rows, status := fetchCatalogRegistry(ctx, client, registry)
+		statuses = append(statuses, status)
+		servers = append(servers, rows...)
+	}
+	return map[string]any{
+		"servers": servers,
+		"status":  statuses,
+	}
+}
+
 func TestServer(ctx context.Context, cfg *core.Config, name string) (map[string]any, error) {
 	server, ok := findServerConfig(cfg, name)
 	if !ok {
@@ -124,6 +157,91 @@ func RefreshTools(ctx context.Context, mgr *mcp.ConnectionManager, surface ToolS
 		"tools":      toolRows,
 		"tool_count": len(toolRows),
 	}, nil
+}
+
+type catalogPayload struct {
+	Servers []catalogServer `json:"servers"`
+}
+
+type catalogServer struct {
+	ID          string            `json:"id"`
+	Name        string            `json:"name"`
+	Description string            `json:"description"`
+	Category    string            `json:"category"`
+	Transport   string            `json:"transport"`
+	Command     string            `json:"command"`
+	Args        []string          `json:"args"`
+	URL         string            `json:"url"`
+	Env         map[string]string `json:"env"`
+	SetupNotes  string            `json:"setup_notes"`
+}
+
+func fetchCatalogRegistry(ctx context.Context, client *http.Client, registry string) ([]map[string]any, map[string]any) {
+	status := map[string]any{
+		"registry": registry,
+		"state":    "unavailable",
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, registry+"/mcp-servers.json", nil)
+	if err != nil {
+		status["message"] = "MCP catalog URL is invalid."
+		status["error"] = err.Error()
+		return nil, status
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		status["message"] = "MCP catalog could not be reached."
+		status["error"] = err.Error()
+		return nil, status
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		status["message"] = fmt.Sprintf("MCP catalog returned HTTP %d.", resp.StatusCode)
+		status["error"] = http.StatusText(resp.StatusCode)
+		return nil, status
+	}
+	var payload catalogPayload
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		status["message"] = "MCP catalog response could not be parsed."
+		status["error"] = err.Error()
+		return nil, status
+	}
+	rows := make([]map[string]any, 0, len(payload.Servers))
+	label := registryLabel(registry)
+	for _, server := range payload.Servers {
+		id := strings.TrimSpace(server.ID)
+		if id == "" {
+			id = strings.TrimSpace(server.Name)
+		}
+		rows = append(rows, map[string]any{
+			"id":              id,
+			"name":            server.Name,
+			"description":     server.Description,
+			"category":        server.Category,
+			"transport":       server.Transport,
+			"command":         server.Command,
+			"args":            server.Args,
+			"url":             server.URL,
+			"env":             server.Env,
+			"setup_notes":     server.SetupNotes,
+			"registry":        registry,
+			"registry_label":  label,
+			"configured_name": id,
+		})
+	}
+	status["state"] = "available"
+	status["count"] = len(rows)
+	if len(rows) == 0 {
+		status["state"] = "empty"
+		status["message"] = "MCP catalog is reachable but empty."
+	} else {
+		status["message"] = "MCP catalog loaded."
+	}
+	return rows, status
+}
+
+func registryLabel(registry string) string {
+	label := strings.TrimPrefix(strings.TrimPrefix(registry, "https://"), "http://")
+	return strings.TrimSuffix(label, "/registry")
 }
 
 func statusMap(mgr *mcp.ConnectionManager) map[string]mcp.ServerStatus {

@@ -335,6 +335,7 @@ const (
 	controlProviderKeyDelete = "provider.key.delete"
 	controlChannelTest       = "channel.test"
 	controlDeadLetterReplay  = "dead_letter.replay"
+	controlMCPCatalogList    = "mcp.catalog.list"
 	controlMCPServerTest     = "mcp.server.test"
 	controlMCPToolsRefresh   = "mcp.tools.refresh"
 	controlBreakerReset      = "routing.breaker.reset"
@@ -393,6 +394,8 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleChannelTestControl(deps, cmd)
 	case controlDeadLetterReplay:
 		return handleDeadLetterReplayControl(ctx, deps, cmd)
+	case controlMCPCatalogList:
+		return handleMCPCatalogListControl(ctx, deps, cmd)
 	case controlMCPServerTest:
 		return handleMCPServerTestControl(ctx, deps, cmd)
 	case controlMCPToolsRefresh:
@@ -504,6 +507,16 @@ func handleDeadLetterReplayControl(ctx context.Context, deps WSHandlerDeps, cmd 
 	}
 	return ServerMessage{
 		Type:      "dead_letter.replay.response",
+		Data:      controlResponseData(requestID, result),
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handleMCPCatalogListControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	result := mcpstate.ReadCatalog(ctx, deps.Config)
+	return ServerMessage{
+		Type:      "mcp.catalog.list.response",
 		Data:      controlResponseData(requestID, result),
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}

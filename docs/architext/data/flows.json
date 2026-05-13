@@ -116,7 +116,7 @@
           "from": "web-dashboard",
           "to": "websocket-control-plane",
           "action": "send confirmed control command",
-          "summary": "Controls such as skills, plugins, roster, cron, sessions, MCP, channels, and agency use typed websocket commands.",
+          "summary": "Controls such as skills, plugins, roster, cron, sessions, MCP catalog/test/refresh, channels, and agency use typed websocket commands.",
           "data": ["operator-input", "runtime-config", "secrets"]
         },
         {

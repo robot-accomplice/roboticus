@@ -75,7 +75,7 @@ or control gaps, not as allowed REST debt.
 | Skills detail/editor | Installed and catalog views hydrate from `skills.snapshot`; edit/delete/toggle are explicitly disabled. | Add skill edit/delete/toggle WebSocket controls backed by shared skill services; emit skill changed events after mutation. |
 | Prompt performance | Reads `stats.snapshot` fields for cost, capacity, selections, exercise runs, and exercise scorecards; model-selection and recommendation rows are pinned to shared `statsstate` producers. | Add more granular prompt-performance events after inference/routing updates so the page is not snapshot-only. |
 | Metrics/observability | Session and trace tables hydrate from `sessions.snapshot` and `traces.snapshot`; trace waterfall/detail renders from parsed stages in `traces.snapshot`; selectors use timestamp/topic labels instead of primary ID fragments. | Add richer diagnostics and turn-analysis producers where needed; do not reintroduce REST fallback for trace detail. |
-| MCP management | MCP server list hydrates from `mcp.snapshot`; test/discover controls are explicitly disabled. | Add MCP test/discover WebSocket controls backed by runtime MCP services; emit MCP server changed events. |
+| MCP management | MCP server list hydrates from `mcp.snapshot`; server test/tool-refresh controls use WebSocket controls backed by `mcpstate`; catalog browsing uses the operator-triggered `mcp.catalog.list` WebSocket control, not browser-side registry fetches. | Browser evidence now covers runtime-owned catalog browse and add-form hydration from an isolated registry fixture. Add a configured-server test/refresh drill before claiming full MCP management readiness. |
 | Wallet services | Wallet/service panels hydrate from `wallet.snapshot`, `services.snapshot`, and `stats.snapshot`; revenue task mutations are explicitly disabled. | Add service task WebSocket controls backed by shared wallet/service producers; emit transaction/service lifecycle events. |
 | Agents/subagents controls | Roster/subagent reads hydrate from snapshots; subagent create/update/toggle/delete are explicitly disabled. | Add subagent lifecycle WebSocket controls backed by agent-state services; emit roster/subagent changed events. |
 | Settings/config/keystore/provider keys | Settings hydrate from normalized `config.snapshot`; config patch/raw update, provider key set/delete, breaker reset, and agency/autonomy controls use confirmed WebSocket controls. | Keep authority-bearing agency/autonomy changes isolated to the agency control seam; add any missing settings controls only through websocket control commands. |
@@ -89,8 +89,9 @@ Before `v1.1.0` release readiness, same-origin REST debt must remain at zero.
 `TestDashboard_RemainingInternalAPICallsAreExplicitlyValidated` must fail on
 any dashboard product line that calls `/api/**`, `api(`, `XMLHttpRequest`,
 `EventSource`, or `sendBeacon`. The only classified network lines are the
-runtime fetch blocker, the single external MCP registry catalog fetch, and the
-websocket connection.
+runtime fetch blocker and the websocket connection. Registry/catalog reads must
+be owned by runtime services or explicit WebSocket controls, not browser-side
+product fetches.
 
 ## Line-By-Line Review Protocol
 

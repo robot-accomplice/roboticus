@@ -802,7 +802,6 @@ func TestDashboard_RemainingInternalAPICallsAreExplicitlyValidated(t *testing.T)
 		"var nativeFetch = window.fetch ? window.fetch.bind(window) : null;",
 		"if (nativeFetch) {",
 		"return nativeFetch(input, init);",
-		"return fetch(regUrl + '/mcp-servers.json')",
 		"App.ws = new WebSocket(wsUrl);",
 	}
 	forbidden := []string{"api(", "XMLHttpRequest", "EventSource", "sendBeacon"}
@@ -841,6 +840,20 @@ func TestDashboard_RemainingInternalAPICallsAreExplicitlyValidated(t *testing.T)
 				t.Fatalf("dashboard has unclassified network/websocket line at line %d: %s", lineNo+1, trimmed)
 			}
 		}
+	}
+}
+
+func TestDashboard_MCPCatalogUsesWebSocketControl(t *testing.T) {
+	data, err := os.ReadFile("dashboard_spa.html")
+	if err != nil {
+		t.Skipf("dashboard_spa.html not found: %v", err)
+	}
+	content := string(data)
+	if strings.Contains(content, "mcp-servers.json") {
+		t.Fatal("dashboard MCP catalog must not fetch registry JSON directly")
+	}
+	if !strings.Contains(content, "_wsControlRequest('mcp.catalog.list'") {
+		t.Fatal("dashboard MCP catalog must use the websocket control seam")
 	}
 }
 
