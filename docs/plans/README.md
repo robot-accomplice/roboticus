@@ -12,6 +12,7 @@ work is listed here as active for the release.
 | [v1.1.0-channel-agnostic-voice-io.md](v1.1.0-channel-agnostic-voice-io.md) | Active / next | Audible user-agent conversation via central STT/TTS services and channel audio transport |
 | [v1.1.0-multimodal-camera-support.md](v1.1.0-multimodal-camera-support.md) | Active / next | Canonical multimodal message parts, media routing, and optional permissioned camera input |
 | [v1.1.0-agent-agency-autonomy.md](v1.1.0-agent-agency-autonomy.md) | Active / next | Governed agent initiative, autonomous candidate selection, policy-gated execution, and agency audit trail |
+| [v1.1.0-roboticus-expert-knowledge.md](v1.1.0-roboticus-expert-knowledge.md) | Active / next | Source-backed Roboticus product expertise, wiki completeness, derived-index policy, and release-gate coverage |
 | [v1.1.0-web-chat-stream-liveness.md](v1.1.0-web-chat-stream-liveness.md) | Pulled forward / v1.0.11 hotfix | Web chat streaming must terminate in visible content or typed visible failure with pipeline-owned finalization |
 | [v1.1.0-browser-backend-carbonyl.md](v1.1.0-browser-backend-carbonyl.md) | Active / next | Browser backend selection + Carbonyl evaluation track |
 | [v1.1.0-benchmark-output-coherence.md](v1.1.0-benchmark-output-coherence.md) | Active / next | Benchmark output readability, grade normalization, and response wrapping |

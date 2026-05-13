@@ -1,0 +1,268 @@
+{
+  "risks": [
+    {
+      "id": "api-loopback-drift",
+      "title": "First-party surfaces regress to REST loopback",
+      "category": "technical",
+      "severity": "critical",
+      "status": "mitigating",
+      "summary": "Web UI, TUI, CLI, scheduler, or daemon-local flows could call /api/** internally and bypass the intended service/control seams.",
+      "mitigations": ["Dashboard no-REST static tests.", "CLI/TUI no-loopback tests.", "Architecture rules explicitly ban API-as-internal-bus behavior."],
+      "relatedNodes": ["web-dashboard", "api-server", "cli", "tui"],
+      "relatedFlows": ["dashboard-control", "first-party-local-control", "external-api-request"]
+    },
+    {
+      "id": "auth-and-tls-gap",
+      "title": "External API lacks mature auth/TLS basis for internal mutation trust",
+      "category": "security",
+      "severity": "high",
+      "status": "open",
+      "summary": "Localhost assumptions or API-key-like headers are not enough to make API mutation paths safe for internal first-party control.",
+      "mitigations": ["Keep /api/** external-only.", "Use websocket/control and local services for first-party flows.", "Reconsider only after real auth and SSL/TLS support."],
+      "relatedNodes": ["api-server", "external-api-client"],
+      "relatedFlows": ["external-api-request", "dashboard-control"]
+    },
+    {
+      "id": "connector-business-logic-drift",
+      "title": "Business logic leaks into connectors",
+      "category": "technical",
+      "severity": "critical",
+      "status": "mitigating",
+      "summary": "Connector-local policy, routing, guard, session, model, scheduler, or tool logic creates parity drift and duplicated execution paths.",
+      "mitigations": ["Connector-factory rule.", "Architecture tests/audits.", "Move shared behavior behind pipeline or connector-agnostic service seams."],
+      "relatedNodes": ["external-channel-adapters", "api-server", "unified-pipeline"],
+      "relatedFlows": ["interactive-turn", "scheduler-execution", "tool-execution"]
+    },
+    {
+      "id": "silent-turn-failure",
+      "title": "Turn fails after thinking with no user-visible explanation",
+      "category": "operational",
+      "severity": "critical",
+      "status": "mitigating",
+      "summary": "Provider failures, retries, guard exhaustion, or deadline failures can end a turn without a useful operator-facing message.",
+      "mitigations": ["Stage liveness telemetry.", "Terminal failure rendering.", "RCA synthesis from diagnostics.", "Behavioral soaks for execution liveness."],
+      "relatedNodes": ["unified-pipeline", "observability-system", "llm-service", "operator"],
+      "relatedFlows": ["interactive-turn", "model-inference", "release-validation"]
+    },
+    {
+      "id": "tool-call-history-poisoning",
+      "title": "Malformed historical tool-call spans poison fallback requests",
+      "category": "technical",
+      "severity": "high",
+      "status": "mitigating",
+      "summary": "Assistant messages with unpaired tool_calls can cause provider 400s and cascade across retries/fallbacks.",
+      "mitigations": ["Sanitize malformed tool-call history at LLM request boundary.", "Test all providers with malformed history cases.", "Keep final model route separate from failed attempts."],
+      "relatedNodes": ["llm-service", "unified-pipeline"],
+      "relatedFlows": ["model-inference", "interactive-turn"]
+    },
+    {
+      "id": "provider-credit-exhaustion",
+      "title": "Cloud provider funding or quota exhaustion",
+      "category": "operational",
+      "severity": "high",
+      "status": "open",
+      "summary": "Cloud model routes can fail due to exhausted credits, quota, auth, or provider outages.",
+      "mitigations": ["Provider-specific typed failure classification.", "Fallback routes.", "Agency cloud token budget controls.", "User-visible RCA and remediation suggestions."],
+      "relatedNodes": ["external-model-providers", "llm-service", "agency-service"],
+      "relatedFlows": ["model-inference", "agency-execution", "release-validation"]
+    },
+    {
+      "id": "local-model-contention",
+      "title": "Local model resource contention distorts quality and latency",
+      "category": "operational",
+      "severity": "medium",
+      "status": "mitigating",
+      "summary": "CPU/GPU/disk contention can increase timeouts and materially lower benchmark or soak quality for local models.",
+      "mitigations": ["Resource contention warning and prompt.", "Host resource telemetry.", "Separate model latency from framework latency.", "Skip same-provider models after local framework unreachable failures."],
+      "relatedNodes": ["local-model-provider", "llm-service", "test-release-harness", "media-services"],
+      "relatedFlows": ["model-inference", "media-turn", "release-validation"]
+    },
+    {
+      "id": "production-state-corruption",
+      "title": "Development tests corrupt production local state",
+      "category": "data",
+      "severity": "critical",
+      "status": "mitigating",
+      "summary": "Running tests, soaks, or manual drills against the same database as the production agent can corrupt or poison live user state.",
+      "mitigations": ["Use isolated test homes and testutil.TempStore.", "Never touch production ~/.roboticus during development validation.", "Add release-gate evidence of isolated config root."],
+      "relatedNodes": ["sqlite-store", "test-release-harness", "daemon-runtime", "operator"],
+      "relatedFlows": ["release-validation", "memory-lifecycle"]
+    },
+    {
+      "id": "database-corruption",
+      "title": "SQLite/FTS corruption blocks runtime subsystems",
+      "category": "data",
+      "severity": "high",
+      "status": "open",
+      "summary": "Memory FTS or other SQLite corruption can break heartbeat, curation, memory, or startup work.",
+      "mitigations": ["quick_check and repair paths.", "Backups as built-in maintenance.", "Do not share production DB with tests.", "Mechanic repair workflows."],
+      "relatedNodes": ["sqlite-store", "memory-system"],
+      "relatedFlows": ["memory-lifecycle", "release-validation"]
+    },
+    {
+      "id": "parallel-truth-source",
+      "title": "Local commands construct fake state instead of talking to the live daemon authority",
+      "category": "technical",
+      "severity": "high",
+      "status": "mitigating",
+      "summary": "CLI/TUI code could construct a separate runtime and report fake success for daemon-live state such as in-memory circuit breakers.",
+      "mitigations": ["Local/direct rule scoped to local durable state.", "Daemon-live-only state requires non-REST daemon-control seam.", "Commands fail loudly until the seam exists."],
+      "relatedNodes": ["cli", "tui", "daemon-runtime", "sqlite-store"],
+      "relatedFlows": ["first-party-local-control"]
+    },
+    {
+      "id": "authority-escalation",
+      "title": "Agency/autonomy settings increase unattended authority without confirmation",
+      "category": "security",
+      "severity": "critical",
+      "status": "mitigating",
+      "summary": "A UI, API, CLI, or rogue process could raise agency/autonomy, scopes, action classes, concurrency, cadence, notifications, or cloud budgets without clear operator consent.",
+      "mitigations": ["Central config/policy service.", "Explicit confirmation phrase.", "Audit records.", "No ordinary API mutation path for authority-bearing changes."],
+      "relatedNodes": ["agency-service", "config-keystore", "websocket-control-plane", "wallet-service"],
+      "relatedFlows": ["agency-execution", "dashboard-control", "first-party-local-control"]
+    },
+    {
+      "id": "stale-dashboard-state",
+      "title": "Dashboard renders stale, empty, or non-functional UI state",
+      "category": "technical",
+      "severity": "high",
+      "status": "mitigating",
+      "summary": "Topic refreshes, disconnected websocket state, missing snapshots, or partial controls can produce empty pages, broken clicks, or misleading fields.",
+      "mitigations": ["Line-by-line dashboard review.", "Topic snapshot tests.", "Manual full UI audit.", "Clear disconnected/disabled-control copy."],
+      "relatedNodes": ["web-dashboard", "websocket-control-plane", "skill-plugin-system"],
+      "relatedFlows": ["dashboard-control", "first-party-state-sync", "skill-plugin-lifecycle"]
+    },
+    {
+      "id": "misleading-health-state",
+      "title": "Observability labels report healthy state for unavailable providers",
+      "category": "operational",
+      "severity": "medium",
+      "status": "open",
+      "summary": "Provider status such as healthy/hot/headroom can be misleading when providers are unconfigured, inaccessible, or token exhausted.",
+      "mitigations": ["Provider state tooltips.", "Explicit unavailable/unconfigured/exhausted states.", "Source health labels from provider evidence, not absence of errors."],
+      "relatedNodes": ["observability-system", "api-server", "web-dashboard"],
+      "relatedFlows": ["first-party-state-sync", "model-inference"]
+    },
+    {
+      "id": "missed-scheduled-output",
+      "title": "Scheduled cron jobs execute late or fail to notify",
+      "category": "operational",
+      "severity": "high",
+      "status": "open",
+      "summary": "Cron jobs can be configured and enabled but fail to run, fail to record execution, or fail to notify the operator.",
+      "mitigations": ["Cron lifecycle audit.", "Execution history and manual run controls.", "Notification delivery evidence.", "Scheduler soaks."],
+      "relatedNodes": ["scheduler", "external-channel-adapters", "observability-system"],
+      "relatedFlows": ["scheduler-execution"]
+    },
+    {
+      "id": "hallucinated-memory-context",
+      "title": "Agent injects or drifts to unrelated topics from memory/context",
+      "category": "technical",
+      "severity": "high",
+      "status": "mitigating",
+      "summary": "Long turns or memory-heavy requests can drift into unrelated topics, fabricate capability constraints, or lose destination continuity.",
+      "mitigations": ["Continuity soaks.", "Destination persistence.", "Memory intake and topic guard tests.", "Qualitative score gates."],
+      "relatedNodes": ["memory-system", "agency-service", "unified-pipeline"],
+      "relatedFlows": ["interactive-turn", "memory-lifecycle", "agency-execution"]
+    },
+    {
+      "id": "secrets-exposure",
+      "title": "Secrets leak through UI, logs, telemetry, or integration errors",
+      "category": "security",
+      "severity": "critical",
+      "status": "open",
+      "summary": "Provider keys, mail credentials, channel tokens, and wallet-adjacent secrets may be exposed if snapshots or logs are not redacted.",
+      "mitigations": ["Keystore redaction.", "No secret echo in snapshots.", "Structured logging review.", "Manual settings/integrations audit."],
+      "relatedNodes": ["config-keystore", "mail-service", "wallet-service", "mcp-system"],
+      "relatedFlows": ["dashboard-control", "mail-operations", "first-party-local-control"]
+    },
+    {
+      "id": "catalog-integrity",
+      "title": "Skill/plugin catalog entries are incomplete or invalid",
+      "category": "technical",
+      "severity": "medium",
+      "status": "open",
+      "summary": "Catalog install can fail when source packages lack required manifests or metadata.",
+      "mitigations": ["Manifest validation.", "Concrete catalog errors.", "Catalog smoke tests.", "Do not report successful refresh when zero useful entries are available without explanation."],
+      "relatedNodes": ["skill-plugin-system", "web-dashboard"],
+      "relatedFlows": ["skill-plugin-lifecycle"]
+    },
+    {
+      "id": "tool-surface-drift",
+      "title": "Tool/MCP surfaces drift from pipeline availability and proof rules",
+      "category": "technical",
+      "severity": "medium",
+      "status": "open",
+      "summary": "Tools may appear available, unavailable, or executed differently depending on surface if not centralized.",
+      "mitigations": ["Central tool availability through pipeline/service seams.", "MCP refresh/test controls.", "Tool proof and guard tests."],
+      "relatedNodes": ["mcp-system", "unified-pipeline"],
+      "relatedFlows": ["tool-execution", "interactive-turn"]
+    },
+    {
+      "id": "media-privacy",
+      "title": "Voice or camera capture violates consent or retention expectations",
+      "category": "security",
+      "severity": "critical",
+      "status": "planned",
+      "summary": "Audio, transcripts, images, and camera frames are highly sensitive and can be captured, retained, or routed unexpectedly.",
+      "mitigations": ["Explicit permission state.", "Canonical media provenance and retention fields.", "Typed denied/unavailable paths.", "Manual consent drills."],
+      "relatedNodes": ["media-services", "unified-pipeline"],
+      "relatedFlows": ["media-turn"]
+    },
+    {
+      "id": "external-integration-drift",
+      "title": "External integration assumptions differ from real user setups",
+      "category": "operational",
+      "severity": "medium",
+      "status": "open",
+      "summary": "Mail, provider, channel, and local bridge configurations vary across users and operating systems.",
+      "mitigations": ["Protocol-level support first.", "User-friendly wiki setup guides.", "Live manual smoke against representative configurations."],
+      "relatedNodes": ["mail-service", "external-channel-adapters"],
+      "relatedFlows": ["mail-operations", "release-validation"]
+    },
+    {
+      "id": "model-difference-pollution",
+      "title": "Framework soaks are polluted by incidental model changes",
+      "category": "technical",
+      "severity": "high",
+      "status": "mitigating",
+      "summary": "Changing model routes during behavior soaks can make it unclear whether failures belong to the framework or the model.",
+      "mitigations": ["Run local framework soaks against intentional local routes.", "Repeat against DeepSeek for provider compatibility only after local success.", "Record model route in scorecards."],
+      "relatedNodes": ["test-release-harness", "llm-service", "local-model-provider", "external-model-providers"],
+      "relatedFlows": ["release-validation", "model-inference"]
+    },
+    {
+      "id": "windows-stale-sidecar",
+      "title": "Windows updater sidecar remains locked after upgrade",
+      "category": "operational",
+      "severity": "medium",
+      "status": "mitigating",
+      "summary": "Windows can block removal of old updater sidecars while the daemon or another process holds the executable.",
+      "mitigations": ["Shared update/mechanic repair path.", "Stop daemon and rerun upgrade as preferred next step.", "Elevated PowerShell fallback only when rerun cannot remove it."],
+      "relatedNodes": ["os-service-manager", "daemon-runtime"],
+      "relatedFlows": ["release-validation"]
+    },
+    {
+      "id": "stale-product-knowledge",
+      "title": "Agent product expertise is based on stale or incomplete docs",
+      "category": "operational",
+      "severity": "high",
+      "status": "planned",
+      "summary": "If source docs or wiki pages lag behind user-facing behavior, the agent can confidently explain obsolete setup paths, missing controls, or wrong troubleshooting steps.",
+      "mitigations": ["Wiki completeness release gate.", "Source manifest validation.", "Source-hash index freshness checks.", "Visible surface to documentation coverage checks.", "Answers cite sources and expose missing-doc gaps."],
+      "relatedNodes": ["product-knowledge-service", "unified-pipeline", "web-dashboard", "cli", "tui"],
+      "relatedFlows": ["product-knowledge-retrieval", "release-validation"]
+    },
+    {
+      "id": "stale-service-environment",
+      "title": "Installed daemon starts with wrong config, HOME, PATH, or service user",
+      "category": "operational",
+      "severity": "high",
+      "status": "mitigating",
+      "summary": "The service manager may start Roboticus with a different environment than the one the operator validated.",
+      "mitigations": ["ServiceInstallConfig captures config path, ROBOTICUS_* env, PATH, and HOME.", "Daemon install/start manual drills.", "Clear platform-specific errors."],
+      "relatedNodes": ["daemon-runtime", "os-service-manager", "config-keystore"],
+      "relatedFlows": ["release-validation"]
+    }
+  ]
+}

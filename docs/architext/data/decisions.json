@@ -1,0 +1,194 @@
+{
+  "decisions": [
+    {
+      "id": "centralized-pipeline",
+      "status": "accepted",
+      "title": "Agent-turn behavior belongs in the unified pipeline",
+      "context": "Roboticus has many entry points and historically suffered from channel-specific behavior drift.",
+      "decision": "All agent-turn business logic must be implemented in internal/pipeline and inherited by connectors through pipeline.RunPipeline.",
+      "consequences": ["New channels inherit behavior automatically.", "Pipeline changes require broad regression and soak coverage.", "Connector-local fixes are treated as suspect until proven transport-only."],
+      "relatedNodes": ["unified-pipeline", "external-channel-adapters", "daemon-runtime"],
+      "relatedFlows": ["interactive-turn", "scheduler-execution", "tool-execution"]
+    },
+    {
+      "id": "connector-factory-boundary",
+      "status": "accepted",
+      "title": "Connectors parse, call, and format only",
+      "context": "Business logic executed in connectors creates duplicated paths and inconsistent runtime behavior.",
+      "decision": "Connectors may parse transport input, call the pipeline or connector-agnostic service seam, and format output. Domain sequencing, routing, policy, model choice, tools, guards, and memory do not belong there.",
+      "consequences": ["Connector audits are release-relevant.", "Helper functions inside connector packages are not sufficient if they still execute domain sequencing.", "Tests should defend both behavior and ownership."],
+      "relatedNodes": ["external-channel-adapters", "api-server", "unified-pipeline"],
+      "relatedFlows": ["interactive-turn", "external-api-request", "tool-execution"]
+    },
+    {
+      "id": "dashboard-webchannels-not-rest",
+      "status": "accepted",
+      "title": "Browser dashboard uses websocket topics/control, not internal REST",
+      "context": "The browser cannot import Go internals, but using same-origin REST as an internal bus bypasses intended control and auth boundaries.",
+      "decision": "The dashboard hydrates and updates through websocket topics/events and mutates through confirmed websocket control commands backed by shared producers/services.",
+      "consequences": ["Dashboard controls must be validated for websocket behavior.", "Disconnected states must be clear to users.", "API routes remain external integration surfaces."],
+      "relatedNodes": ["web-dashboard", "websocket-control-plane", "api-server"],
+      "relatedFlows": ["dashboard-control", "first-party-state-sync"]
+    },
+    {
+      "id": "external-api-is-not-internal-bus",
+      "status": "accepted",
+      "title": "/api routes are for external integration only",
+      "context": "REST loopback from Roboticus first-party surfaces is unnecessary and unsafe without real auth/TLS.",
+      "decision": "Roboticus itself, including Web UI, TUI, CLI, scheduler, benchmark, daemon-local control, and mechanic flows, must not use /api/** as an internal bus.",
+      "consequences": ["API callsites from first-party surfaces are architectural defects.", "External API clients remain supported.", "This rule may only be reconsidered after real authentication and TLS support exist."],
+      "relatedNodes": ["api-server", "external-api-client", "web-dashboard", "cli", "tui"],
+      "relatedFlows": ["external-api-request", "dashboard-control", "first-party-local-control"]
+    },
+    {
+      "id": "local-surfaces-direct-services",
+      "status": "accepted",
+      "title": "CLI and TUI use local services directly",
+      "context": "Unlike the browser dashboard, local Go process surfaces can use shared application services and repositories directly.",
+      "decision": "CLI and TUI should call shared local services, repositories, or pipeline.RunPipeline directly, and must not be forced through REST or browser-only webchannel seams.",
+      "consequences": ["TUI implementation should be same-process where state is local.", "Daemon-live-only state needs a non-REST daemon-control seam.", "Local surfaces must still avoid duplicating business logic."],
+      "relatedNodes": ["cli", "tui", "unified-pipeline", "sqlite-store"],
+      "relatedFlows": ["first-party-local-control", "interactive-turn"]
+    },
+    {
+      "id": "authority-config-central-policy",
+      "status": "accepted",
+      "title": "Authority-bearing configuration requires central policy and confirmation",
+      "context": "Agency, autonomy, scope, action-class, cadence, concurrency, notification, and token budget settings can materially change unattended runtime behavior.",
+      "decision": "Authority-bearing changes must pass through a connector-agnostic config/policy service with explicit operator confirmation, audit evidence, and operator-visible explanation.",
+      "consequences": ["Generic config save paths must not silently raise authority.", "Dashboard sliders are stopped controls, not freeform ambiguity.", "Dangerous choices are allowed only after warning and confirmation."],
+      "relatedNodes": ["agency-service", "config-keystore", "websocket-control-plane", "cli"],
+      "relatedFlows": ["dashboard-control", "agency-execution", "first-party-local-control"]
+    },
+    {
+      "id": "agency-cloud-budget-control",
+      "status": "planned",
+      "title": "Agency/autonomy includes cloud token budget controls",
+      "context": "Autonomous work can consume paid cloud model tokens without immediate operator attention.",
+      "decision": "Cloud token and spend budgets are part of the authority-bearing agency/autonomy envelope and must be configured, confirmed, audited, and enforced centrally.",
+      "consequences": ["Raising or disabling budgets requires confirmation.", "Provider-credit failures can become self-healing suggestions.", "Budget telemetry must be visible in agency reporting."],
+      "relatedNodes": ["agency-service", "external-model-providers", "config-keystore"],
+      "relatedFlows": ["agency-execution", "model-inference"]
+    },
+    {
+      "id": "isolated-test-state",
+      "status": "accepted",
+      "title": "Tests must not touch production state",
+      "context": "Development/testing previously risked corrupting the production local installation database.",
+      "decision": "Tests, soaks, benchmarks, and manual drills must use isolated config roots/stores and must not inspect or mutate production ~/.roboticus.",
+      "consequences": ["Release gates require explicit isolated state.", "Production daemon state is out of bounds.", "TempStore and dedicated test homes are mandatory for DB-touching tests."],
+      "relatedNodes": ["sqlite-store", "test-release-harness", "operator"],
+      "relatedFlows": ["release-validation", "memory-lifecycle"]
+    },
+    {
+      "id": "sqlite-local-persistence",
+      "status": "accepted",
+      "title": "SQLite is the durable local state authority",
+      "context": "Roboticus is local-first and stores sessions, memory, traces, cron, skills, and domain state locally.",
+      "decision": "The local SQLite store remains the durable state authority, with maintenance, backups, migrations, and repair paths treated as release-critical operational concerns.",
+      "consequences": ["Database quick_check and repair output matter.", "FTS/vector corruption needs explicit remediation.", "Concurrent tests require isolated databases."],
+      "relatedNodes": ["sqlite-store", "memory-system", "scheduler", "daemon-runtime"],
+      "relatedFlows": ["memory-lifecycle", "scheduler-execution", "release-validation"]
+    },
+    {
+      "id": "scheduler-uses-pipeline",
+      "status": "accepted",
+      "title": "Scheduled work uses central runtime behavior",
+      "context": "Cron/heartbeat jobs can trigger agent work but must not become a second agent runtime.",
+      "decision": "Scheduler due-job execution must call pipeline/agency/service seams rather than owning business logic in scheduler code.",
+      "consequences": ["Cron lifecycle tests must cover creation, persistence, pickup, execution, and notification.", "Scheduler-triggered agency is allowed only through central policy.", "Missed scheduled output is release-relevant."],
+      "relatedNodes": ["scheduler", "unified-pipeline", "agency-service"],
+      "relatedFlows": ["scheduler-execution", "agency-execution"]
+    },
+    {
+      "id": "model-boundary-sanitizes-history",
+      "status": "accepted",
+      "title": "LLM request boundary sanitizes malformed tool-call history",
+      "context": "Malformed assistant.tool_calls history poisoned provider fallback requests and caused invalid request errors.",
+      "decision": "Historical, orphaned, partial, or unpaired tool-call spans are downgraded to plain transcript at the LLM request boundary for all providers.",
+      "consequences": ["Provider-specific fixes are insufficient.", "Final successful model route must be distinct from failed attempts.", "Tool-call history tests are architecture-relevant."],
+      "relatedNodes": ["llm-service", "unified-pipeline", "external-model-providers"],
+      "relatedFlows": ["model-inference", "interactive-turn"]
+    },
+    {
+      "id": "user-visible-failure-rca",
+      "status": "planned",
+      "title": "Terminal failures should become user-visible RCA",
+      "context": "Silent turn death is worse than failure; the operator needs to know whether the model, provider, permission, funding, or framework failed.",
+      "decision": "Roboticus should use telemetry and, when available, model-generated synthesis to explain terminal failures to the user. Canned framework fallback text must be brief, non-first-person, and only used when no dynamic path exists.",
+      "consequences": ["RCA telemetry serves both developers and users.", "Fallback text must not impersonate the agent.", "Self-healing recommendations can be derived from structured failure causes."],
+      "relatedNodes": ["observability-system", "unified-pipeline", "llm-service"],
+      "relatedFlows": ["interactive-turn", "model-inference", "release-validation"]
+    },
+    {
+      "id": "canonical-multimodal-parts",
+      "status": "accepted",
+      "title": "Multimodal inputs use canonical content parts",
+      "context": "Voice, camera, images, files, and text must travel through one consistent pipeline rather than per-channel interpretation.",
+      "decision": "Media and files are normalized into canonical multimodal message parts with metadata, provenance, consent, storage reference, and retention state before pipeline execution.",
+      "consequences": ["Connectors remain transport-only for media.", "Vision and voice can share persistence and telemetry semantics.", "Permission and retention state become testable."],
+      "relatedNodes": ["media-services", "unified-pipeline", "llm-service"],
+      "relatedFlows": ["media-turn", "interactive-turn"]
+    },
+    {
+      "id": "voice-camera-runtime-services",
+      "status": "accepted",
+      "title": "Voice and camera policy are runtime-owned services",
+      "context": "STT/TTS, camera consent, capture, and media routing are business/runtime policy, not connector behavior.",
+      "decision": "Voice and camera are implemented behind runtime services with pluggable backends such as whisper.cpp, macOS say, OpenAI, and platform camera capture.",
+      "consequences": ["Full voice requires audible bidirectional conversation.", "Full camera requires a real captured frame and grounded response/action.", "Connectors only transport media availability."],
+      "relatedNodes": ["media-services", "external-channel-adapters", "llm-service"],
+      "relatedFlows": ["media-turn", "release-validation"]
+    },
+    {
+      "id": "mail-standard-protocols",
+      "status": "accepted",
+      "title": "Mail integration uses standard protocols",
+      "context": "Proton Bridge exposes local IMAP/SMTP endpoints, so special Proton-specific support is unnecessary for core functionality.",
+      "decision": "Roboticus supports IMAP, POP3, and SMTP as the core mail integration surface; Proton Bridge setup belongs in user-facing docs/wiki.",
+      "consequences": ["Live mail gates can use local bridge endpoints.", "Docs need user-friendly setup guidance.", "Provider-specific mail code is avoided unless a protocol gap proves it necessary."],
+      "relatedNodes": ["mail-service", "config-keystore", "external-channel-adapters"],
+      "relatedFlows": ["mail-operations", "release-validation"]
+    },
+    {
+      "id": "benchmark-scorecards",
+      "status": "accepted",
+      "title": "Benchmarks and soaks produce readable scorecards",
+      "context": "Raw benchmark output was hard to read and qualitative scoring needed consistency with soaks.",
+      "decision": "Behavioral soaks and model benchmarks use quantitative scores plus A/B/C/D/F qualitative grades, aligned columns, wrapped responses, route/latency attribution, and final-model aggregation.",
+      "consequences": ["CLI theming should centralize output language and color gradients.", "Model/framework latency split is release-relevant.", "Benchmark generated-code validation is a planned improvement."],
+      "relatedNodes": ["test-release-harness", "llm-service", "observability-system", "cli"],
+      "relatedFlows": ["model-inference", "release-validation"]
+    },
+    {
+      "id": "source-backed-product-knowledge",
+      "status": "planned",
+      "title": "Roboticus expertise is source-backed, not memory-backed",
+      "context": "The agent must become an expert on Roboticus while preserving the rule that Roboticus does not store data that can be derived.",
+      "decision": "Canonical docs, user-facing wiki pages, and source-derived inventories remain the product knowledge authority. CLI command inventory is derived from roboticus --help and subcommand help; if help is insufficient, the CLI must be fixed. Generated indexes may be persisted only as rebuildable caches with source provenance; copied documentation chunks must not become authoritative semantic-memory facts.",
+      "consequences": ["Wiki freshness becomes a runtime-quality and release-gate concern.", "Visible UI/CLI/TUI surfaces require mapped explanatory docs or explicit release exclusions.", "The agent must cite source-backed product knowledge and admit stale or missing docs.", "Command-reference drift is prevented by deriving CLI knowledge from the executable help surface."],
+      "relatedNodes": ["product-knowledge-service", "unified-pipeline", "memory-system"],
+      "relatedFlows": ["product-knowledge-retrieval", "interactive-turn", "release-validation"]
+    },
+    {
+      "id": "cli-design-language",
+      "status": "planned",
+      "title": "CLI output needs a centralized design language",
+      "context": "Output readability and visual appeal vary across commands.",
+      "decision": "CLI formatting, color, tables, wrapping, warnings, progress indicators, and robot-themed affordances should be centralized instead of redefined per command.",
+      "consequences": ["Benchmarks are the pilot surface.", "Future CLI beautification should be systematic.", "Color is a design tool, not only pass/fail signal."],
+      "relatedNodes": ["cli", "test-release-harness"],
+      "relatedFlows": ["release-validation", "first-party-local-control"]
+    },
+    {
+      "id": "service-install-preserves-runtime-context",
+      "status": "accepted",
+      "title": "Daemon service install preserves operator runtime context",
+      "context": "Installed services previously risked starting with the wrong config, HOME, or PATH.",
+      "decision": "Service install embeds serve --config, ROBOTICUS_* environment, PATH, and HOME needed to reproduce the operator-validated runtime.",
+      "consequences": ["Daemon install behavior is release-gate material.", "Service manager errors need platform-specific repair language.", "Stale updater sidecars require shared update/mechanic repair handling."],
+      "relatedNodes": ["daemon-runtime", "os-service-manager", "config-keystore"],
+      "relatedFlows": ["release-validation"]
+    }
+  ]
+}

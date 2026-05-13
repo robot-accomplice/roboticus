@@ -1,0 +1,200 @@
+{
+  "views": [
+    {
+      "id": "system-map",
+      "name": "Roboticus System Map",
+      "type": "system-map",
+      "summary": "High-level map of operators, first-party surfaces, adapters, runtime services, persistence, external providers, and release validation.",
+      "lanes": [
+        {
+          "id": "people-and-clients",
+          "name": "People and Client Surfaces",
+          "nodeIds": ["operator", "cli", "tui", "web-dashboard", "external-api-client"]
+        },
+        {
+          "id": "transport-adapters",
+          "name": "Transport and Control Adapters",
+          "nodeIds": ["api-server", "websocket-control-plane", "external-channel-adapters"]
+        },
+        {
+          "id": "runtime-core",
+          "name": "Runtime Core",
+          "nodeIds": ["daemon-runtime", "unified-pipeline", "agency-service", "scheduler"]
+        },
+        {
+          "id": "capability-services",
+          "name": "Capability Services",
+          "nodeIds": ["llm-service", "memory-system", "product-knowledge-service", "skill-plugin-system", "mcp-system", "media-services", "mail-service", "wallet-service", "config-keystore", "observability-system"]
+        },
+        {
+          "id": "state-and-external",
+          "name": "State and External Dependencies",
+          "nodeIds": ["sqlite-store", "external-model-providers", "local-model-provider", "os-service-manager", "test-release-harness"]
+        }
+      ]
+    },
+    {
+      "id": "agent-turn-flow",
+      "name": "Agent Turn Flow",
+      "type": "flow-explorer",
+      "summary": "Shows how conversational input moves from surfaces/adapters into the unified pipeline, through memory/tools/models, and back to the user.",
+      "lanes": [
+        {
+          "id": "entry",
+          "name": "Entry",
+          "nodeIds": ["operator", "cli", "tui", "web-dashboard", "external-channel-adapters"]
+        },
+        {
+          "id": "factory",
+          "name": "Factory",
+          "nodeIds": ["unified-pipeline"]
+        },
+        {
+          "id": "context-and-tools",
+          "name": "Context and Tools",
+          "nodeIds": ["memory-system", "product-knowledge-service", "skill-plugin-system", "mcp-system", "sqlite-store"]
+        },
+        {
+          "id": "inference-and-output",
+          "name": "Inference and Output",
+          "nodeIds": ["llm-service", "external-model-providers", "local-model-provider", "observability-system"]
+        }
+      ]
+    },
+    {
+      "id": "first-party-surfaces",
+      "name": "First-Party Surface Boundaries",
+      "type": "c4-container",
+      "summary": "Contrasts browser dashboard webchannels with local CLI/TUI direct service access and external API clients.",
+      "lanes": [
+        {
+          "id": "local-process-surfaces",
+          "name": "Local Process Surfaces",
+          "nodeIds": ["cli", "tui", "unified-pipeline", "sqlite-store", "config-keystore"]
+        },
+        {
+          "id": "browser-surface",
+          "name": "Browser Surface",
+          "nodeIds": ["web-dashboard", "websocket-control-plane", "api-server"]
+        },
+        {
+          "id": "external-surface",
+          "name": "External Surface",
+          "nodeIds": ["external-api-client", "api-server"]
+        }
+      ]
+    },
+    {
+      "id": "dataflow-sensitive",
+      "name": "Sensitive Data Flow",
+      "type": "dataflow",
+      "summary": "Highlights where sensitive content, secrets, memory, media, mail, wallet data, and telemetry move through the runtime.",
+      "lanes": [
+        {
+          "id": "input-and-consent",
+          "name": "Input and Consent",
+          "nodeIds": ["operator", "web-dashboard", "cli", "tui", "external-channel-adapters"]
+        },
+        {
+          "id": "policy-and-runtime",
+          "name": "Policy and Runtime",
+          "nodeIds": ["config-keystore", "agency-service", "unified-pipeline", "daemon-runtime"]
+        },
+        {
+          "id": "sensitive-services",
+          "name": "Sensitive Services",
+          "nodeIds": ["memory-system", "media-services", "mail-service", "wallet-service", "mcp-system"]
+        },
+        {
+          "id": "persistence-and-egress",
+          "name": "Persistence and Egress",
+          "nodeIds": ["sqlite-store", "llm-service", "external-model-providers", "local-model-provider", "observability-system"]
+        }
+      ]
+    },
+    {
+      "id": "deployment-local",
+      "name": "Local Deployment Topology",
+      "type": "deployment",
+      "summary": "Shows local process/service deployment and external dependencies for a typical Roboticus install.",
+      "lanes": [
+        {
+          "id": "operator-host",
+          "name": "Operator Host",
+          "nodeIds": ["operator", "cli", "tui", "web-dashboard", "daemon-runtime", "sqlite-store"]
+        },
+        {
+          "id": "host-services",
+          "name": "Host Services",
+          "nodeIds": ["os-service-manager", "local-model-provider", "media-services"]
+        },
+        {
+          "id": "network-services",
+          "name": "Network Services",
+          "nodeIds": ["external-model-providers", "external-channel-adapters", "mail-service"]
+        },
+        {
+          "id": "validation",
+          "name": "Validation",
+          "nodeIds": ["test-release-harness", "observability-system"]
+        }
+      ]
+    },
+    {
+      "id": "risk-overlay",
+      "name": "Release Risk Overlay",
+      "type": "risk-overlay",
+      "summary": "Groups the main architectural risks that must stay visible during v1.1.0 release closure.",
+      "lanes": [
+        {
+          "id": "boundary-risks",
+          "name": "Boundary Risks",
+          "nodeIds": ["api-server", "websocket-control-plane", "external-channel-adapters", "cli", "tui"]
+        },
+        {
+          "id": "runtime-risks",
+          "name": "Runtime Risks",
+          "nodeIds": ["unified-pipeline", "llm-service", "scheduler", "agency-service", "observability-system"]
+        },
+        {
+          "id": "data-risks",
+          "name": "Data Risks",
+          "nodeIds": ["sqlite-store", "memory-system", "config-keystore", "mail-service", "media-services", "wallet-service"]
+        },
+        {
+          "id": "release-risks",
+          "name": "Release Risks",
+          "nodeIds": ["test-release-harness", "external-model-providers", "local-model-provider", "os-service-manager"]
+        }
+      ]
+    },
+    {
+      "id": "release-gate-flow",
+      "name": "Release Gate Flow",
+      "type": "sequence",
+      "summary": "Release readiness requires architecture/docs alignment, isolated automated gates, live manual drills, local and DeepSeek behavior soaks, and release collateral updates.",
+      "lanes": [
+        {
+          "id": "planning",
+          "name": "Planning and Architecture",
+          "nodeIds": ["operator", "test-release-harness", "product-knowledge-service"]
+        },
+        {
+          "id": "automated",
+          "name": "Automated Gates",
+          "nodeIds": ["sqlite-store", "unified-pipeline", "llm-service", "observability-system"]
+        },
+        {
+          "id": "manual",
+          "name": "Manual Gates",
+          "nodeIds": ["web-dashboard", "cli", "tui", "media-services", "mail-service", "os-service-manager"]
+        },
+        {
+          "id": "evidence",
+          "name": "Evidence and Collateral",
+          "nodeIds": ["test-release-harness", "observability-system"]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,796 @@
+{
+  "flows": [
+    {
+      "id": "interactive-turn",
+      "name": "Interactive agent turn",
+      "status": "implemented",
+      "summary": "A user message enters through a first-party or channel surface and is normalized into the unified pipeline for session, memory, tool, model, guard, persistence, and response handling.",
+      "trigger": "Operator sends a message through CLI/TUI/Web/channel or a connector receives a user message.",
+      "actors": ["operator", "cli", "tui", "web-dashboard", "external-channel-adapters"],
+      "steps": [
+        {
+          "id": "receive-message",
+          "from": "operator",
+          "to": "external-channel-adapters",
+          "action": "submit prompt",
+          "summary": "The operator submits conversational content through a configured surface or external channel.",
+          "data": ["operator-input"]
+        },
+        {
+          "id": "normalize-input",
+          "from": "external-channel-adapters",
+          "to": "unified-pipeline",
+          "action": "call pipeline",
+          "summary": "The connector parses transport data and delegates once to pipeline.RunPipeline with channel context.",
+          "data": ["operator-input", "telemetry"]
+        },
+        {
+          "id": "resolve-session",
+          "from": "unified-pipeline",
+          "to": "sqlite-store",
+          "action": "resolve session and persist user turn",
+          "summary": "The pipeline enforces session scope, cross-channel consent, topic continuity, and durable message/turn storage.",
+          "data": ["operator-input", "telemetry"]
+        },
+        {
+          "id": "retrieve-context",
+          "from": "unified-pipeline",
+          "to": "memory-system",
+          "action": "retrieve context",
+          "summary": "The pipeline requests memory context and retrieval artifacts through memory services.",
+          "data": ["memory-records", "telemetry"]
+        },
+        {
+          "id": "execute-tools",
+          "from": "unified-pipeline",
+          "to": "mcp-system",
+          "action": "execute eligible tools",
+          "summary": "Tool execution remains behind the pipeline so typed evidence and guard obligations are shared across entry points.",
+          "data": ["tool-artifacts", "telemetry"]
+        },
+        {
+          "id": "request-model",
+          "from": "unified-pipeline",
+          "to": "llm-service",
+          "action": "run inference",
+          "summary": "The pipeline delegates inference to the LLM service with sanitized message history, route policy, and trace context.",
+          "data": ["operator-input", "memory-records", "tool-artifacts", "telemetry"]
+        },
+        {
+          "id": "persist-response",
+          "from": "unified-pipeline",
+          "to": "sqlite-store",
+          "action": "persist assistant response and diagnostics",
+          "summary": "The response, guard results, post-turn ingest, trace, latency, and diagnostics are persisted.",
+          "data": ["operator-input", "memory-records", "telemetry"]
+        },
+        {
+          "id": "format-response",
+          "from": "unified-pipeline",
+          "to": "external-channel-adapters",
+          "action": "return pipeline outcome",
+          "summary": "The connector formats the PipelineOutcome for the original channel without changing agent behavior.",
+          "data": ["operator-input", "telemetry"]
+        }
+      ],
+      "guarantees": [
+        "Agent-turn business behavior is owned by internal/pipeline.",
+        "Connectors parse, call, and format only.",
+        "Session continuity and artifact proof obligations are enforced before finalization."
+      ],
+      "failureBehavior": [
+        "Pipeline errors should produce user-visible terminal failures instead of silent turn death.",
+        "Provider failures route through LLM fallback/circuit behavior where configured.",
+        "Typed proof mismatches trigger guard retries or explicit failure."
+      ],
+      "observability": ["pipeline traces", "turn diagnostics", "structured logs", "dashboard events"],
+      "verification": ["Pipeline unit tests", "Channel parity tests", "Behavioral soak suite"],
+      "knownGaps": ["Manual validation remains required for every first-party surface before v1.1.0 release."]
+    },
+    {
+      "id": "dashboard-control",
+      "name": "Dashboard websocket control",
+      "status": "partial",
+      "summary": "The browser dashboard hydrates state through websocket topics and mutates state through websocket control commands backed by shared services.",
+      "trigger": "Dashboard loads, navigates to a page, subscribes to topics, or operator activates a dashboard control.",
+      "actors": ["operator", "web-dashboard"],
+      "steps": [
+        {
+          "id": "subscribe-topics",
+          "from": "web-dashboard",
+          "to": "websocket-control-plane",
+          "action": "subscribe",
+          "summary": "The dashboard requests topic snapshots for the active page rather than polling REST endpoints.",
+          "data": ["telemetry", "runtime-config", "public-metadata"]
+        },
+        {
+          "id": "build-snapshot",
+          "from": "websocket-control-plane",
+          "to": "sqlite-store",
+          "action": "compose state",
+          "summary": "Topic snapshot producers read shared repositories/services instead of duplicating route logic.",
+          "data": ["runtime-config", "memory-records", "scheduler-state", "telemetry", "public-metadata"]
+        },
+        {
+          "id": "send-control",
+          "from": "web-dashboard",
+          "to": "websocket-control-plane",
+          "action": "send confirmed control command",
+          "summary": "Controls such as skills, plugins, roster, cron, sessions, MCP, channels, and agency use typed websocket commands.",
+          "data": ["operator-input", "runtime-config", "secrets"]
+        },
+        {
+          "id": "delegate-control",
+          "from": "websocket-control-plane",
+          "to": "config-keystore",
+          "action": "call shared service",
+          "summary": "The control plane delegates to central services for validation, persistence, and authority-bearing confirmation.",
+          "data": ["runtime-config", "secrets", "telemetry"]
+        },
+        {
+          "id": "publish-result",
+          "from": "websocket-control-plane",
+          "to": "web-dashboard",
+          "action": "return ack/error and refresh events",
+          "summary": "The dashboard renders typed acknowledgements, errors, and updated topic state.",
+          "data": ["telemetry", "runtime-config", "public-metadata"]
+        }
+      ],
+      "guarantees": [
+        "Dashboard normal product behavior does not use same-origin Roboticus REST.",
+        "Authority-bearing mutations require explicit confirmation.",
+        "Topic snapshots use shared producers."
+      ],
+      "failureBehavior": [
+        "Disconnected websocket state must disable or clearly explain unavailable controls.",
+        "Unknown controls return typed control errors.",
+        "Dead-letter and control failure state must remain visible."
+      ],
+      "observability": ["websocket control acks", "topic snapshot events", "dashboard toasts"],
+      "verification": ["Dashboard modularity tests", "Manual browser audit", "No /api loopback tests"],
+      "knownGaps": ["Some Web UI pages remain under active manual validation in the v1.1.0 closure plan."]
+    },
+    {
+      "id": "first-party-local-control",
+      "name": "Local CLI/TUI control",
+      "status": "partial",
+      "summary": "Local first-party process surfaces call application internals and shared services directly instead of using REST or browser-only websocket seams.",
+      "trigger": "Operator runs a CLI command or uses the local TUI.",
+      "actors": ["operator", "cli", "tui"],
+      "steps": [
+        {
+          "id": "invoke-local-surface",
+          "from": "operator",
+          "to": "cli",
+          "action": "invoke local command",
+          "summary": "The operator uses a local process surface that has direct access to Go application packages and local state.",
+          "data": ["operator-input", "runtime-config"]
+        },
+        {
+          "id": "call-local-service",
+          "from": "cli",
+          "to": "sqlite-store",
+          "action": "call shared service or repository",
+          "summary": "The command uses the same service/repository seam as the daemon instead of calling Roboticus /api routes.",
+          "data": ["runtime-config", "telemetry", "secrets"]
+        },
+        {
+          "id": "run-turn-if-needed",
+          "from": "tui",
+          "to": "unified-pipeline",
+          "action": "run pipeline",
+          "summary": "Interactive local chat uses pipeline.RunPipeline so behavior matches other agent-turn entry points.",
+          "data": ["operator-input", "telemetry"]
+        },
+        {
+          "id": "render-local-result",
+          "from": "cli",
+          "to": "operator",
+          "action": "render result",
+          "summary": "The local surface renders coherent CLI/TUI output, terminal failures, or explicit unsupported-daemon-live-state messages.",
+          "data": ["telemetry", "operator-input"]
+        }
+      ],
+      "guarantees": [
+        "Local surfaces do not loop back into /api/** for normal product behavior.",
+        "Local surfaces do not construct fake parallel state for daemon-live data.",
+        "Shared services remain the business-logic owner."
+      ],
+      "failureBehavior": [
+        "If required state only exists in a running daemon, local commands fail loudly until a non-REST daemon-control seam exists.",
+        "Authority-bearing changes require explicit confirmation."
+      ],
+      "observability": ["CLI output", "TUI state", "local logs", "command tests"],
+      "verification": ["CLI/TUI no-loopback tests", "Manual TUI chat drill", "CLI taxonomy tests"],
+      "knownGaps": ["TUI implementation is a strict v1.1.0 release gate."]
+    },
+    {
+      "id": "external-api-request",
+      "name": "External API request",
+      "status": "implemented",
+      "summary": "External integration clients may intentionally call /api routes, which must delegate to shared producers/services rather than become internal Roboticus buses.",
+      "trigger": "An external client sends an HTTP request to /api/**.",
+      "actors": ["external-api-client"],
+      "steps": [
+        {
+          "id": "send-api-request",
+          "from": "external-api-client",
+          "to": "api-server",
+          "action": "call API route",
+          "summary": "The external client intentionally uses an externally addressable route.",
+          "data": ["operator-input", "runtime-config", "telemetry"]
+        },
+        {
+          "id": "delegate-api-service",
+          "from": "api-server",
+          "to": "sqlite-store",
+          "action": "delegate to shared service or repository",
+          "summary": "The route performs transport parsing/formatting and calls the same domain owner as other surfaces.",
+          "data": ["runtime-config", "telemetry", "memory-records", "public-metadata"]
+        },
+        {
+          "id": "return-api-response",
+          "from": "api-server",
+          "to": "external-api-client",
+          "action": "format response",
+          "summary": "The route maps typed service results/errors into HTTP responses.",
+          "data": ["telemetry", "public-metadata"]
+        }
+      ],
+      "guarantees": [
+        "/api/** is for external integration only, not internal UI/TUI/CLI control.",
+        "API routes must not become agent-turn execution paths unless routed through the pipeline."
+      ],
+      "failureBehavior": ["Unauthorized or unsupported mutations should fail closed.", "Off-pipeline exemptions must remain documented."],
+      "observability": ["HTTP logs", "route tests"],
+      "verification": ["API route tests", "Architecture rules audit"],
+      "knownGaps": ["Roboticus still needs a real auth/TLS story before reconsidering internal REST mutation policy."]
+    },
+    {
+      "id": "model-inference",
+      "name": "Model inference and routing",
+      "status": "implemented",
+      "summary": "The pipeline asks the LLM service to route, sanitize, execute, observe, and fall back across configured cloud and local model providers.",
+      "trigger": "Pipeline reaches inference or benchmark exercise invokes a model.",
+      "actors": ["operator"],
+      "steps": [
+        {
+          "id": "prepare-request",
+          "from": "unified-pipeline",
+          "to": "llm-service",
+          "action": "prepare inference request",
+          "summary": "Messages, tool-call history, context, and model policy are normalized at the LLM boundary.",
+          "data": ["operator-input", "memory-records", "tool-artifacts", "telemetry"]
+        },
+        {
+          "id": "route-cloud",
+          "from": "llm-service",
+          "to": "external-model-providers",
+          "action": "call cloud provider",
+          "summary": "Cloud route uses configured keys, provider formats, fallback, and circuit state.",
+          "data": ["operator-input", "secrets", "telemetry"]
+        },
+        {
+          "id": "route-local",
+          "from": "llm-service",
+          "to": "local-model-provider",
+          "action": "call local provider",
+          "summary": "Local route uses operator-managed local inference servers and records host/resource-sensitive latency.",
+          "data": ["operator-input", "telemetry"]
+        },
+        {
+          "id": "record-route",
+          "from": "llm-service",
+          "to": "observability-system",
+          "action": "record model route and latency",
+          "summary": "Final provider/model, failed attempts, framework latency, model latency, retries, and fallback are observable.",
+          "data": ["telemetry"]
+        }
+      ],
+      "guarantees": [
+        "Malformed assistant.tool_calls history is sanitized at the model boundary.",
+        "Final model/provider attribution is distinct from failed attempts.",
+        "Soaks use intentional model routes so model differences do not pollute framework validation."
+      ],
+      "failureBehavior": [
+        "Provider credit exhaustion, auth failures, and local model unreachable states are classified and surfaced.",
+        "Repeated local-provider unreachable errors should skip same-provider models in benchmark exercise."
+      ],
+      "observability": ["model route", "provider/model fields", "model latency", "framework latency", "fallback logs"],
+      "verification": ["LLM unit tests", "Model benchmark exercise", "Local and DeepSeek behavior soaks"],
+      "knownGaps": ["Benchmark execution correctness for generated code is planned in the v1.1.0 roadmap."]
+    },
+    {
+      "id": "memory-lifecycle",
+      "name": "Memory retrieval, ingest, and maintenance",
+      "status": "implemented",
+      "summary": "The pipeline and background services retrieve, persist, curate, index, and repair memory records in the local SQLite store.",
+      "trigger": "Pipeline prepares context, completes a turn, or background memory curation runs.",
+      "actors": ["operator"],
+      "steps": [
+        {
+          "id": "request-memory",
+          "from": "unified-pipeline",
+          "to": "memory-system",
+          "action": "retrieve relevant memory",
+          "summary": "The pipeline requests scoped memory context and retrieval artifacts.",
+          "data": ["operator-input", "memory-records"]
+        },
+        {
+          "id": "query-store",
+          "from": "memory-system",
+          "to": "sqlite-store",
+          "action": "query memory repositories",
+          "summary": "Memory repositories search working, episodic, semantic, FTS/vector, and relationship records.",
+          "data": ["memory-records", "telemetry"]
+        },
+        {
+          "id": "ingest-turn",
+          "from": "unified-pipeline",
+          "to": "memory-system",
+          "action": "post-turn ingest",
+          "summary": "Post-turn processing stores durable memory as appropriate.",
+          "data": ["operator-input", "memory-records", "telemetry"]
+        },
+        {
+          "id": "curate-repair",
+          "from": "memory-system",
+          "to": "sqlite-store",
+          "action": "curate and repair memory",
+          "summary": "Background maintenance dedupes, indexes, prunes, and repairs memory state.",
+          "data": ["memory-records", "telemetry"]
+        }
+      ],
+      "guarantees": [
+        "Memory is scoped and does not override cross-channel consent.",
+        "Tests use isolated stores rather than production memory DBs."
+      ],
+      "failureBehavior": ["Database corruption or FTS errors must fail loud and point at repair/backup paths."],
+      "observability": ["memory curation logs", "retrieval artifacts", "memory dashboard topics"],
+      "verification": ["Memory tests", "FTS repair tests", "Memory recall soaks"],
+      "knownGaps": ["Production backup and repair automation remains an ongoing hardening area."]
+    },
+    {
+      "id": "scheduler-execution",
+      "name": "Scheduled task execution",
+      "status": "partial",
+      "summary": "Cron and heartbeat jobs are persisted, leased, executed, reported, and routed through central services rather than owning agent business logic.",
+      "trigger": "Scheduler detects due cron/heartbeat work.",
+      "actors": ["operator"],
+      "steps": [
+        {
+          "id": "load-due-jobs",
+          "from": "scheduler",
+          "to": "sqlite-store",
+          "action": "lease due jobs",
+          "summary": "Scheduler uses durable job state and leases to coordinate due work.",
+          "data": ["scheduler-state", "telemetry"]
+        },
+        {
+          "id": "execute-job",
+          "from": "scheduler",
+          "to": "unified-pipeline",
+          "action": "run scheduled agent work",
+          "summary": "Agent behavior still executes through the pipeline or agency executor, not scheduler-local business logic.",
+          "data": ["operator-input", "scheduler-state", "telemetry"]
+        },
+        {
+          "id": "notify-result",
+          "from": "scheduler",
+          "to": "external-channel-adapters",
+          "action": "emit notification",
+          "summary": "Scheduled outputs are delivered through configured channel adapters and recorded.",
+          "data": ["scheduler-state", "operator-input", "telemetry"]
+        },
+        {
+          "id": "record-execution",
+          "from": "scheduler",
+          "to": "sqlite-store",
+          "action": "persist execution state",
+          "summary": "Execution result, failure, retry, and next-run state are recorded durably.",
+          "data": ["scheduler-state", "telemetry"]
+        }
+      ],
+      "guarantees": [
+        "Scheduler does not own agent business logic.",
+        "Missed jobs and manual run behavior are observable.",
+        "Cron lifecycle has creation, persistence, pickup, execution, and notification coverage."
+      ],
+      "failureBehavior": ["Missed notifications, lease failures, and due-job execution errors must surface to logs/UI/scorecards."],
+      "observability": ["cron state topics", "scheduler logs", "dead-letter queue", "execution history"],
+      "verification": ["Scheduler tests", "Cron lifecycle manual audit", "Scheduled agency soaks"],
+      "knownGaps": ["Morning cron notification failures remain a historically observed failure family."]
+    },
+    {
+      "id": "agency-execution",
+      "name": "Agency and autonomy execution",
+      "status": "partial",
+      "summary": "The runtime discovers useful work, classifies policy, requests confirmation according to agency/autonomy levels, executes through canonical seams, and audits outcomes.",
+      "trigger": "Scheduler, operator, or agency cadence asks Roboticus to look for proactive work.",
+      "actors": ["operator"],
+      "steps": [
+        {
+          "id": "discover-candidates",
+          "from": "agency-service",
+          "to": "memory-system",
+          "action": "discover work candidates",
+          "summary": "Agency inspects permitted scopes for useful work without hallucinating unavailable context.",
+          "data": ["memory-records", "runtime-config", "telemetry"]
+        },
+        {
+          "id": "classify-policy",
+          "from": "agency-service",
+          "to": "config-keystore",
+          "action": "apply agency/autonomy policy",
+          "summary": "Policy disposition respects slider levels, action classes, scopes, budgets, quiet hours, and notification rules.",
+          "data": ["runtime-config", "telemetry"]
+        },
+        {
+          "id": "execute-agency-task",
+          "from": "agency-service",
+          "to": "unified-pipeline",
+          "action": "execute approved work",
+          "summary": "Approved work executes through the pipeline so behavior remains connector-agnostic.",
+          "data": ["operator-input", "telemetry"]
+        },
+        {
+          "id": "audit-agency-task",
+          "from": "agency-service",
+          "to": "sqlite-store",
+          "action": "persist audit record",
+          "summary": "Candidate, evidence, disposition, confirmation, outcome, and notification state are persisted.",
+          "data": ["runtime-config", "scheduler-state", "telemetry"]
+        }
+      ],
+      "guarantees": [
+        "Autonomy never silently bypasses central confirmation policy.",
+        "Cloud token budget controls are part of authority-bearing agency configuration.",
+        "Agency execution uses the same pipeline as other agent work."
+      ],
+      "failureBehavior": ["Unsafe or unconfirmed tasks are blocked; missing permissions produce operator-visible instructions rather than false capability denials."],
+      "observability": ["agency audit records", "policy disposition", "operator notifications"],
+      "verification": ["Agency policy tests", "Autonomy slider tests", "Agency behavior soaks"],
+      "knownGaps": ["Full useful-work discovery and autonomous execution evidence remains release-scope work."]
+    },
+    {
+      "id": "skill-plugin-lifecycle",
+      "name": "Skill and plugin lifecycle",
+      "status": "partial",
+      "summary": "Skills and plugins are loaded, cataloged, installed, activated, edited, deleted, and tracked through shared state rather than dashboard-only logic.",
+      "trigger": "Operator manages a skill/plugin from CLI, dashboard, or release setup.",
+      "actors": ["operator", "cli", "web-dashboard"],
+      "steps": [
+        {
+          "id": "load-catalog",
+          "from": "skill-plugin-system",
+          "to": "sqlite-store",
+          "action": "load installed and catalog state",
+          "summary": "Installed skill state, registry catalog, usage, and source metadata come from shared repositories/services.",
+          "data": ["public-metadata", "runtime-config", "telemetry"]
+        },
+        {
+          "id": "install-item",
+          "from": "websocket-control-plane",
+          "to": "skill-plugin-system",
+          "action": "install or update item",
+          "summary": "Dashboard controls delegate to shared skill/plugin services and validate manifest/source contracts.",
+          "data": ["public-metadata", "tool-artifacts", "telemetry"]
+        },
+        {
+          "id": "persist-skill-state",
+          "from": "skill-plugin-system",
+          "to": "sqlite-store",
+          "action": "persist state and usage",
+          "summary": "Activation, usage count, last-used, and composition metadata are stored durably.",
+          "data": ["public-metadata", "runtime-config", "telemetry"]
+        },
+        {
+          "id": "use-skill",
+          "from": "unified-pipeline",
+          "to": "skill-plugin-system",
+          "action": "resolve skill context",
+          "summary": "The pipeline consumes skill context as part of agent-turn behavior.",
+          "data": ["operator-input", "public-metadata", "telemetry"]
+        }
+      ],
+      "guarantees": [
+        "Skill/plugin management is shared across CLI and dashboard.",
+        "Catalog failures are user-visible and manifest-specific.",
+        "Usage and last-used data are not dashboard-only placeholders."
+      ],
+      "failureBehavior": ["Missing plugin manifests or broken catalog entries return concrete installation errors."],
+      "observability": ["skill usage", "catalog install errors", "dashboard topic snapshots"],
+      "verification": ["Skill/plugin tests", "Manual skills UI audit"],
+      "knownGaps": ["Some plugin catalog entries require manifest verification before release."]
+    },
+    {
+      "id": "tool-execution",
+      "name": "Tool and MCP execution",
+      "status": "implemented",
+      "summary": "Tool calls, MCP resources, and plugin-backed tools are resolved through shared tool surfaces and recorded as typed evidence.",
+      "trigger": "Pipeline inference selects or requires a tool call.",
+      "actors": ["operator"],
+      "steps": [
+        {
+          "id": "select-tool",
+          "from": "unified-pipeline",
+          "to": "mcp-system",
+          "action": "select available tool surface",
+          "summary": "The pipeline exposes and constrains tool availability instead of connectors deciding locally.",
+          "data": ["operator-input", "runtime-config", "public-metadata"]
+        },
+        {
+          "id": "run-tool",
+          "from": "mcp-system",
+          "to": "sqlite-store",
+          "action": "run tool and persist result",
+          "summary": "Tool results and typed proofs are captured for verifier and guard use.",
+          "data": ["tool-artifacts", "telemetry"]
+        },
+        {
+          "id": "verify-tool-claim",
+          "from": "unified-pipeline",
+          "to": "observability-system",
+          "action": "verify proof versus claim",
+          "summary": "Artifact and tool claims are checked against typed evidence before finalization.",
+          "data": ["tool-artifacts", "telemetry"]
+        }
+      ],
+      "guarantees": [
+        "No tool-call leakage as raw XML outside code blocks.",
+        "Artifact write/read claims require typed evidence.",
+        "Tool availability is inherited across connectors through the pipeline."
+      ],
+      "failureBehavior": ["Missing proof produces guard retry or typed terminal failure."],
+      "observability": ["tool evidence", "guard reasons", "trace artifacts"],
+      "verification": ["Tool-use tests", "Artifact truth soaks", "Guard tests"],
+      "knownGaps": ["Tool-call history poisoning remains a high-value regression family."]
+    },
+    {
+      "id": "media-turn",
+      "name": "Voice, camera, and multimodal turn",
+      "status": "partial",
+      "summary": "Audio, speech, camera frames, images, and files become canonical multimodal message parts before entering the same pipeline as text turns.",
+      "trigger": "Operator uses voice conversation, camera capture, or multimodal input.",
+      "actors": ["operator", "cli", "external-channel-adapters"],
+      "steps": [
+        {
+          "id": "capture-media",
+          "from": "operator",
+          "to": "media-services",
+          "action": "grant consent and capture media",
+          "summary": "The runtime captures audio or camera frames only with explicit permission and records provenance.",
+          "data": ["media-capture"]
+        },
+        {
+          "id": "process-media",
+          "from": "media-services",
+          "to": "llm-service",
+          "action": "transcribe or route vision content",
+          "summary": "STT, TTS, and vision-capable model routing are service-owned, not connector-owned.",
+          "data": ["media-capture", "operator-input", "telemetry"]
+        },
+        {
+          "id": "create-message-parts",
+          "from": "media-services",
+          "to": "unified-pipeline",
+          "action": "submit canonical content parts",
+          "summary": "Media becomes canonical message parts with metadata, permission, storage reference, and retention state.",
+          "data": ["media-capture", "operator-input"]
+        },
+        {
+          "id": "speak-response",
+          "from": "media-services",
+          "to": "operator",
+          "action": "synthesize and play response",
+          "summary": "For voice conversation, the response must be audibly delivered to count as working.",
+          "data": ["media-capture", "operator-input"]
+        }
+      ],
+      "guarantees": [
+        "Connectors remain transport-only for media.",
+        "Full voice is not complete until bidirectional audible conversation works.",
+        "Vision is not complete until a real captured frame grounds a response or action."
+      ],
+      "failureBehavior": ["Unavailable devices, denied permissions, and missing backends produce typed operator-visible failures."],
+      "observability": ["STT/TTS latency", "camera consent state", "media processing latency", "retention decisions"],
+      "verification": ["Voice/camera tests", "Manual audible voice drill", "Manual camera vision drill"],
+      "knownGaps": ["Live media UX is a strict v1.1.0 release gate."]
+    },
+    {
+      "id": "mail-operations",
+      "name": "Mail receive and send",
+      "status": "partial",
+      "summary": "IMAP, POP3, and SMTP operations use standard mail protocols, allowing Proton Bridge to work as local IMAP/SMTP without special provider logic.",
+      "trigger": "Operator configures or requests mail integration.",
+      "actors": ["operator"],
+      "steps": [
+        {
+          "id": "configure-mail",
+          "from": "operator",
+          "to": "config-keystore",
+          "action": "store mail settings and credentials",
+          "summary": "Mail credentials and endpoints are configured explicitly through local config/keystore paths.",
+          "data": ["mail-content", "secrets", "runtime-config"]
+        },
+        {
+          "id": "receive-mail",
+          "from": "mail-service",
+          "to": "external-channel-adapters",
+          "action": "receive messages",
+          "summary": "Mail content is fetched via IMAP or POP3 and normalized for channel/runtime processing.",
+          "data": ["mail-content", "secrets", "telemetry"]
+        },
+        {
+          "id": "send-mail",
+          "from": "mail-service",
+          "to": "operator",
+          "action": "send SMTP output",
+          "summary": "SMTP send operations use configured endpoints and record typed outcome/failure state.",
+          "data": ["mail-content", "secrets", "telemetry"]
+        }
+      ],
+      "guarantees": [
+        "Proton Bridge support is achieved through standard local IMAP/SMTP configuration.",
+        "Mail remains critical data with secret redaction and explicit setup."
+      ],
+      "failureBehavior": ["Auth, connection, parse, and send failures are typed and surfaced."],
+      "observability": ["mail smoke evidence", "typed mail failures"],
+      "verification": ["Mail tests", "Live IMAP/POP3/SMTP smoke"],
+      "knownGaps": ["Live mail smoke remains a release gate."]
+    },
+    {
+      "id": "first-party-state-sync",
+      "name": "First-party UI state synchronization",
+      "status": "partial",
+      "summary": "Dashboard pages hydrate and update from topic snapshots/events, while local CLI/TUI use local service seams for state that is available in process.",
+      "trigger": "UI page navigation, refresh, reconnect, or domain event.",
+      "actors": ["operator", "web-dashboard", "cli", "tui"],
+      "steps": [
+        {
+          "id": "hydrate-dashboard",
+          "from": "web-dashboard",
+          "to": "websocket-control-plane",
+          "action": "request topic state",
+          "summary": "Dashboard loads page-specific topic snapshots and renders loading, empty, and error states.",
+          "data": ["telemetry", "runtime-config", "public-metadata"]
+        },
+        {
+          "id": "emit-domain-event",
+          "from": "daemon-runtime",
+          "to": "websocket-control-plane",
+          "action": "publish event",
+          "summary": "Runtime changes should emit events where practical instead of forcing polling.",
+          "data": ["telemetry", "runtime-config", "scheduler-state"]
+        },
+        {
+          "id": "render-local-state",
+          "from": "cli",
+          "to": "operator",
+          "action": "render local state",
+          "summary": "Local surfaces render state from local services or fail loudly for daemon-live-only state.",
+          "data": ["telemetry", "runtime-config"]
+        }
+      ],
+      "guarantees": [
+        "Dashboard state does not depend on direct API polling.",
+        "Snapshot-only surfaces are transitional unless data is static or manually refreshed.",
+        "Meaningless truncated IDs should be replaced by user-meaningful labels where available."
+      ],
+      "failureBehavior": ["Disconnected websocket state disables controls with clear user-facing language."],
+      "observability": ["topic snapshots", "event stream", "reconnect state"],
+      "verification": ["Dashboard topic tests", "Manual full UI audit"],
+      "knownGaps": ["Some dashboard pages and labels remain under validation."]
+    },
+    {
+      "id": "product-knowledge-retrieval",
+      "name": "Roboticus product knowledge retrieval",
+      "status": "planned",
+      "summary": "Roboticus answers product setup, UI, CLI/TUI, integration, and troubleshooting questions from canonical source docs and source-derived inventories rather than copied semantic-memory facts.",
+      "trigger": "A user asks how Roboticus works, how to configure a feature, where a UI control lives, why an operation failed, or what a release gate means.",
+      "actors": ["operator"],
+      "steps": [
+        {
+          "id": "classify-product-question",
+          "from": "unified-pipeline",
+          "to": "product-knowledge-service",
+          "action": "request source-backed product context",
+          "summary": "The pipeline detects Roboticus product-help intent and requests source-backed context through a read-only service seam.",
+          "data": ["operator-input", "telemetry"]
+        },
+        {
+          "id": "read-source-index",
+          "from": "product-knowledge-service",
+          "to": "sqlite-store",
+          "action": "load rebuildable index metadata",
+          "summary": "The service uses a generated index/cache only when source hashes prove it is current; the index is disposable derived data.",
+          "data": ["public-metadata", "telemetry"]
+        },
+        {
+          "id": "retrieve-authority",
+          "from": "product-knowledge-service",
+          "to": "unified-pipeline",
+          "action": "return cited source facts",
+          "summary": "Retrieved context includes source path/title provenance and explicit gaps when docs are missing or stale.",
+          "data": ["public-metadata", "telemetry"]
+        },
+        {
+          "id": "derive-cli-inventory",
+          "from": "product-knowledge-service",
+          "to": "cli",
+          "action": "derive command inventory",
+          "summary": "CLI command knowledge is generated from roboticus --help and subcommand help; weak help output is fixed at the CLI source instead of copied into knowledge data.",
+          "data": ["public-metadata"]
+        },
+        {
+          "id": "answer-with-boundaries",
+          "from": "unified-pipeline",
+          "to": "operator",
+          "action": "explain documented behavior",
+          "summary": "The final answer distinguishes documented product behavior from live runtime configuration, access, and health state.",
+          "data": ["operator-input", "public-metadata"]
+        }
+      ],
+      "guarantees": [
+        "Canonical docs and source-derived inventories remain the authority.",
+        "Generated indexes are rebuildable caches, not durable facts.",
+        "Live access claims require runtime evidence, not documentation text."
+      ],
+      "failureBehavior": ["Missing or stale sources produce explicit knowledge-gap responses and release-gate findings."],
+      "observability": ["knowledge source coverage", "index freshness", "missing documentation diagnostics"],
+      "verification": ["Product-knowledge manifest tests", "Wiki completeness audit", "Roboticus product Q&A drills"],
+      "knownGaps": ["Implementation is planned for v1.1.0 and is now release-gated."]
+    },
+    {
+      "id": "release-validation",
+      "name": "Release validation",
+      "status": "partial",
+      "summary": "Release readiness is proven through docs, architecture audit, unit/lint/race tests, smoke, soaks, benchmarks, manual drills, and release notes/site collateral.",
+      "trigger": "Release branch approaches review or ceremony readiness.",
+      "actors": ["operator"],
+      "steps": [
+        {
+          "id": "run-static-gates",
+          "from": "test-release-harness",
+          "to": "sqlite-store",
+          "action": "run tests with isolated state",
+          "summary": "Unit, integration, race, lint, and architecture tests run without touching production state.",
+          "data": ["telemetry", "runtime-config"]
+        },
+        {
+          "id": "run-soaks",
+          "from": "test-release-harness",
+          "to": "unified-pipeline",
+          "action": "run behavioral soaks",
+          "summary": "Behavioral soaks generate quantitative and qualitative scorecards against intentional model routes.",
+          "data": ["operator-input", "telemetry", "memory-records", "tool-artifacts"]
+        },
+        {
+          "id": "run-manual-drills",
+          "from": "operator",
+          "to": "test-release-harness",
+          "action": "record manual evidence",
+          "summary": "Voice, camera, mail, Windows repair, Web UI, CLI, and TUI manual drills record commit, OS, route, config root, and evidence path.",
+          "data": ["telemetry", "media-capture", "mail-content"]
+        },
+        {
+          "id": "publish-evidence",
+          "from": "test-release-harness",
+          "to": "observability-system",
+          "action": "publish report cards",
+          "summary": "Final successful behavior-soak scorecards and release evidence are copied into release notes before ceremony.",
+          "data": ["telemetry", "public-metadata"]
+        }
+      ],
+      "guarantees": [
+        "Testing never mutates production ~/.roboticus.",
+        "Release ceremony cannot start until strict release gates are green.",
+        "Full local and DeepSeek behavior soaks are separate evidence."
+      ],
+      "failureBehavior": ["Any failed gate blocks release rather than being scoped down silently."],
+      "observability": ["release notes", "scorecards", "manual evidence files", "CI status"],
+      "verification": ["Release checklist", "Manual release drill", "Final architecture-rules audit"],
+      "knownGaps": ["v1.1.0 closure plan still has open manual and implementation gates."]
+    }
+  ]
+}
