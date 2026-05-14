@@ -139,6 +139,12 @@ The agent may request camera use, but capture requires explicit consent or a
 previously configured policy grant. Captured frames go through the same
 canonical multimodal message path as other media.
 
+On macOS, `ffmpeg_avfoundation` can enumerate cameras and capture screens, but
+some real-camera still captures hang in ffmpeg even when the camera is
+available. Roboticus therefore also supports `imagesnap` as a local still-camera
+provider. If `imagesnap` reports `Camera access not granted`, grant camera
+permission to the terminal/application running Roboticus and retry.
+
 Camera diagnostics should show:
 
 - whether camera use was enabled
@@ -157,6 +163,18 @@ roboticus camera capture \
   --consent \
   --provider ffmpeg_avfoundation \
   --device 0:none \
+  --out /tmp/roboticus-camera-proof.jpg
+```
+
+macOS still-camera proof:
+
+```bash
+roboticus camera capture \
+  --enable-for-drill \
+  --consent \
+  --provider imagesnap \
+  --device "MacBook Air Camera" \
+  --imagesnap-bin /opt/homebrew/bin/imagesnap \
   --out /tmp/roboticus-camera-proof.jpg
 ```
 

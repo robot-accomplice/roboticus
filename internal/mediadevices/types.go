@@ -9,6 +9,7 @@ const (
 	KindScreenInput = "screen_input"
 
 	ProviderFFmpegAVFoundation = "ffmpeg_avfoundation"
+	ProviderImageSnap          = "imagesnap"
 	ProviderMacOSSystemAudio   = "macos_system_audio"
 
 	StateAvailable   = "available"
@@ -28,6 +29,7 @@ type Device struct {
 type Options struct {
 	Provider             string
 	FFmpegPath           string
+	ImageSnapPath        string
 	PreferredAudioInput  string
 	PreferredAudioOutput string
 	PreferredCamera      string

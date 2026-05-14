@@ -48,16 +48,17 @@ var cameraCaptureCmd = &cobra.Command{
 		providerName, _ := cmd.Flags().GetString("provider")
 		deviceID, _ := cmd.Flags().GetString("device")
 		ffmpegPath, _ := cmd.Flags().GetString("ffmpeg-bin")
+		imageSnapPath, _ := cmd.Flags().GetString("imagesnap-bin")
 		outputPath, _ := cmd.Flags().GetString("out")
 		consent, _ := cmd.Flags().GetBool("consent")
 
 		providers := map[string]camera.Provider{}
 		if consent {
-			provider, err := camera.NewFFmpegAVFoundationProvider(camera.FFmpegAVFoundationConfig{ExecutablePath: ffmpegPath})
+			var err error
+			providers, err = cameraProvidersForCommand(providerName, ffmpegPath, imageSnapPath)
 			if err != nil {
 				return err
 			}
-			providers[camera.ProviderFFmpegAVF] = provider
 		}
 		svc := camera.NewService(ccfg, providers)
 		consentState := llm.ConsentDenied
@@ -243,9 +244,11 @@ var cameraDevicesCmd = &cobra.Command{
 		}
 		providerName, _ := cmd.Flags().GetString("provider")
 		ffmpegPath, _ := cmd.Flags().GetString("ffmpeg-bin")
+		imageSnapPath, _ := cmd.Flags().GetString("imagesnap-bin")
 		opts := mediadevices.Options{
 			Provider:        providerName,
 			FFmpegPath:      ffmpegPath,
+			ImageSnapPath:   imageSnapPath,
 			PreferredCamera: cfg.Camera.DefaultDeviceID,
 		}
 		ctx, cancel := context.WithTimeout(cmd.Context(), defaultCameraProofTimeout)
@@ -265,19 +268,22 @@ var cameraDevicesCmd = &cobra.Command{
 func init() {
 	cameraDevicesCmd.Flags().String("provider", camera.ProviderFFmpegAVF, "camera provider")
 	cameraDevicesCmd.Flags().String("ffmpeg-bin", "", "ffmpeg executable path")
+	cameraDevicesCmd.Flags().String("imagesnap-bin", "", "imagesnap executable path")
 
 	cameraCaptureCmd.Flags().Bool("enable-for-drill", false, "temporarily enable camera for this manual proof command")
 	cameraCaptureCmd.Flags().Bool("consent", false, "explicitly grant camera capture consent for this command")
 	cameraCaptureCmd.Flags().String("provider", camera.ProviderFFmpegAVF, "camera provider")
-	cameraCaptureCmd.Flags().String("device", "", "camera device identifier; for ffmpeg AVFoundation use values like 0:none")
+	cameraCaptureCmd.Flags().String("device", "", "camera device identifier; for ffmpeg AVFoundation use values like 0:none, for imagesnap use camera names")
 	cameraCaptureCmd.Flags().String("ffmpeg-bin", "", "ffmpeg executable path")
+	cameraCaptureCmd.Flags().String("imagesnap-bin", "", "imagesnap executable path")
 	cameraCaptureCmd.Flags().String("out", defaultCameraOutputFile, "captured frame output path")
 
 	cameraDescribeCmd.Flags().Bool("enable-for-drill", false, "temporarily enable camera for this manual proof command")
 	cameraDescribeCmd.Flags().Bool("consent", false, "explicitly grant camera capture consent for this command")
 	cameraDescribeCmd.Flags().String("provider", camera.ProviderFFmpegAVF, "camera provider")
-	cameraDescribeCmd.Flags().String("device", "", "camera device identifier; for ffmpeg AVFoundation use values like 0:none")
+	cameraDescribeCmd.Flags().String("device", "", "camera device identifier; for ffmpeg AVFoundation use values like 0:none, for imagesnap use camera names")
 	cameraDescribeCmd.Flags().String("ffmpeg-bin", "", "ffmpeg executable path")
+	cameraDescribeCmd.Flags().String("imagesnap-bin", "", "imagesnap executable path")
 	cameraDescribeCmd.Flags().String("out", defaultCameraOutputFile, "captured frame output path")
 	cameraDescribeCmd.Flags().String("model", "", "vision-capable model override")
 
@@ -304,16 +310,17 @@ func captureFrameForCommand(cmd *cobra.Command, cfg core.Config) (*camera.Captur
 	providerName, _ := cmd.Flags().GetString("provider")
 	deviceID, _ := cmd.Flags().GetString("device")
 	ffmpegPath, _ := cmd.Flags().GetString("ffmpeg-bin")
+	imageSnapPath, _ := cmd.Flags().GetString("imagesnap-bin")
 	outputPath, _ := cmd.Flags().GetString("out")
 	consent, _ := cmd.Flags().GetBool("consent")
 
 	providers := map[string]camera.Provider{}
 	if consent {
-		provider, err := camera.NewFFmpegAVFoundationProvider(camera.FFmpegAVFoundationConfig{ExecutablePath: ffmpegPath})
+		var err error
+		providers, err = cameraProvidersForCommand(providerName, ffmpegPath, imageSnapPath)
 		if err != nil {
 			return nil, "", err
 		}
-		providers[camera.ProviderFFmpegAVF] = provider
 	}
 	svc := camera.NewService(ccfg, providers)
 	consentState := llm.ConsentDenied
@@ -335,4 +342,29 @@ func captureFrameForCommand(cmd *cobra.Command, cfg core.Config) (*camera.Captur
 		return nil, "", err
 	}
 	return result, outputPath, nil
+}
+
+func cameraProvidersForCommand(providerName, ffmpegPath, imageSnapPath string) (map[string]camera.Provider, error) {
+	providerName = strings.ToLower(strings.TrimSpace(providerName))
+	if providerName == "" {
+		providerName = camera.ProviderFFmpegAVF
+	}
+	providers := map[string]camera.Provider{}
+	switch providerName {
+	case camera.ProviderFFmpegAVF:
+		provider, err := camera.NewFFmpegAVFoundationProvider(camera.FFmpegAVFoundationConfig{ExecutablePath: ffmpegPath})
+		if err != nil {
+			return nil, err
+		}
+		providers[camera.ProviderFFmpegAVF] = provider
+	case camera.ProviderImageSnap:
+		provider, err := camera.NewImageSnapProvider(camera.ImageSnapConfig{ExecutablePath: imageSnapPath})
+		if err != nil {
+			return nil, err
+		}
+		providers[camera.ProviderImageSnap] = provider
+	default:
+		return nil, fmt.Errorf("unsupported camera provider %q", providerName)
+	}
+	return providers, nil
 }

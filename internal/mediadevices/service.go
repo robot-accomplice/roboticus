@@ -19,6 +19,9 @@ func DefaultService(opts Options) *Service {
 	if strings.TrimSpace(opts.Provider) == "" || strings.EqualFold(opts.Provider, ProviderFFmpegAVFoundation) {
 		discoverers = append(discoverers, AVFoundationDiscoverer{ExecutablePath: opts.FFmpegPath})
 	}
+	if runtime.GOOS == "darwin" && (strings.TrimSpace(opts.Provider) == "" || strings.EqualFold(opts.Provider, ProviderImageSnap)) {
+		discoverers = append(discoverers, ImageSnapDiscoverer{ExecutablePath: opts.ImageSnapPath})
+	}
 	if runtime.GOOS == "darwin" {
 		discoverers = append(discoverers, MacOSAudioDiscoverer{})
 	}
