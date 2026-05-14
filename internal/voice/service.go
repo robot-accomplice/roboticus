@@ -35,6 +35,15 @@ func NewService(cfg Config) (*Service, error) {
 	switch cfg.TTSBackend {
 	case BackendOpenAI:
 		svc.synthesizer = NewOpenAIAdapter(cfg)
+	case BackendPiper:
+		synthesizer, err := NewPiperSynthesizer(PiperConfig{
+			ExecutablePath: cfg.TTSPath,
+			ModelPath:      cfg.TTSModel,
+		})
+		if err != nil {
+			return nil, err
+		}
+		svc.synthesizer = synthesizer
 	case BackendMacOSSay:
 		synthesizer, err := NewMacOSSaySynthesizer(MacOSSayConfig{})
 		if err != nil {

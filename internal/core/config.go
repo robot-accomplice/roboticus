@@ -471,6 +471,7 @@ type VoiceRuntimeConfig struct {
 	STTModel         string  `json:"stt_model,omitempty" toml:"stt_model" mapstructure:"stt_model"`
 	TTSModel         string  `json:"tts_model,omitempty" toml:"tts_model" mapstructure:"tts_model"`
 	TTSVoice         string  `json:"tts_voice,omitempty" toml:"tts_voice" mapstructure:"tts_voice"`
+	TTSPath          string  `json:"tts_path,omitempty" toml:"tts_path" mapstructure:"tts_path"`
 	APIBaseURL       string  `json:"api_base_url,omitempty" toml:"api_base_url" mapstructure:"api_base_url"`
 	WhisperPath      string  `json:"whisper_path,omitempty" toml:"whisper_path" mapstructure:"whisper_path"`
 	WhisperModelPath string  `json:"whisper_model_path,omitempty" toml:"whisper_model_path" mapstructure:"whisper_model_path"`
@@ -489,6 +490,7 @@ type VoiceConfig struct {
 	STTModel         string `json:"stt_model,omitempty" toml:"stt_model" mapstructure:"stt_model"`
 	TTSModel         string `json:"tts_model,omitempty" toml:"tts_model" mapstructure:"tts_model"`
 	TTSVoice         string `json:"tts_voice,omitempty" toml:"tts_voice" mapstructure:"tts_voice"`
+	TTSPath          string `json:"tts_path,omitempty" toml:"tts_path" mapstructure:"tts_path"`
 	WhisperPath      string `json:"whisper_path,omitempty" toml:"whisper_path" mapstructure:"whisper_path"`
 	WhisperModelPath string `json:"whisper_model_path,omitempty" toml:"whisper_model_path" mapstructure:"whisper_model_path"`
 }

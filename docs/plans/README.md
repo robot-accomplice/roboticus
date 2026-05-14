@@ -19,6 +19,7 @@ work is listed here as active for the release.
 | [v1.1.0-mechanic-memory-lifecycle-repair.md](v1.1.0-mechanic-memory-lifecycle-repair.md) | Active / next | Memory lifecycle repair track |
 | [v1.1.0-release-ci-efficiency.md](v1.1.0-release-ci-efficiency.md) | Active / next | Exact-SHA CI evidence reuse without weakening release-specific gates |
 | [v1.1.0-release-promotion-ci.md](v1.1.0-release-promotion-ci.md) | Active / next | Release-promotion CI deduplication without weakening gates |
+| [future-cloud-backup-local-self-destruct.md](future-cloud-backup-local-self-destruct.md) | Future intake | Encrypted cloud backup, verified restore, and local self-destruct architecture intake |
 | [v1.0.8-vault-capability-liveness-intake.md](v1.0.8-vault-capability-liveness-intake.md) | Historical / reference | v1.0.8 intake evidence |
 | [v1.0.8-rlm-application-extraction.md](v1.0.8-rlm-application-extraction.md) | Historical / reference | RLM-related extraction evidence |
 | [v1.0.8-observability-control-plane-coherence.md](v1.0.8-observability-control-plane-coherence.md) | Historical / reference | Observability / control-plane evidence |

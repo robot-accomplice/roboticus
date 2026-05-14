@@ -41,6 +41,7 @@ Central index for this repository’s docs. **Normative** items define what you 
 | [docs/plans/v1.1.0-roboticus-expert-knowledge.md](plans/v1.1.0-roboticus-expert-knowledge.md) | Source-backed Roboticus product expertise and wiki completeness release gate |
 | [docs/product-knowledge/manifest.json](product-knowledge/manifest.json) | Source-backed product knowledge manifest; validated by `internal/productknowledge` |
 | [scripts/package-product-knowledge.sh](../scripts/package-product-knowledge.sh) | Builds the registry-published source snapshot for installed product knowledge |
+| [docs/plans/future-cloud-backup-local-self-destruct.md](plans/future-cloud-backup-local-self-destruct.md) | Future roadmap intake for encrypted cloud backup, verified restore, and local self-destruct |
 
 `CHANGELOG.md` (repo root) and [docs/releases/](releases/) track shipped versions; release notes per version live under `docs/releases/`.
 

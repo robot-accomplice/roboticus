@@ -24,6 +24,7 @@ const (
 const (
 	BackendOpenAI     = "openai"
 	BackendWhisperCPP = "whisper.cpp"
+	BackendPiper      = "piper"
 	BackendMacOSSay   = "macos_say"
 	BackendAliasCloud = "cloud"
 
@@ -48,6 +49,7 @@ const (
 	BackendAliasWhisperCPPDash = "whisper-cpp"
 	BackendAliasLocal          = "local"
 	BackendAliasLocalWhisper   = "local_whisper"
+	BackendAliasPiperTTS       = "piper_tts"
 	BackendAliasDarwinSay      = "darwin_say"
 	BackendAliasSay            = "say"
 )
@@ -60,6 +62,7 @@ type Config struct {
 	STTModel   string
 	TTSModel   string
 	TTSVoice   string
+	TTSPath    string
 
 	WhisperPath      string
 	WhisperModelPath string
@@ -110,6 +113,21 @@ type SynthesisResult struct {
 	SourceChannel string        `json:"source_channel,omitempty"`
 }
 
+type RecordingRequest struct {
+	DeviceID string
+	Duration time.Duration
+	Format   AudioFormat
+	Filename string
+}
+
+type RecordingResult struct {
+	Audio    []byte        `json:"-"`
+	DeviceID string        `json:"device_id"`
+	Format   AudioFormat   `json:"format"`
+	Latency  time.Duration `json:"latency,omitempty"`
+	Filename string        `json:"filename,omitempty"`
+}
+
 type Error struct {
 	Class string
 	Err   error
@@ -150,6 +168,8 @@ func NormalizeBackend(raw string) string {
 		return BackendOpenAI
 	case BackendAliasWhisperCPPBare, BackendAliasWhisperCPPDash, BackendWhisperCPP, BackendAliasLocal, BackendAliasLocalWhisper:
 		return BackendWhisperCPP
+	case BackendPiper, BackendAliasPiperTTS:
+		return BackendPiper
 	case BackendMacOSSay, BackendAliasDarwinSay, BackendAliasSay:
 		return BackendMacOSSay
 	default:
@@ -163,10 +183,10 @@ func DefaultConfig(cfg Config) Config {
 	if cfg.STTModel == "" {
 		cfg.STTModel = DefaultSTTModel
 	}
-	if cfg.TTSModel == "" {
+	if cfg.TTSModel == "" && cfg.TTSBackend != BackendPiper {
 		cfg.TTSModel = DefaultTTSModel
 	}
-	if cfg.TTSVoice == "" {
+	if cfg.TTSVoice == "" && cfg.TTSBackend != BackendPiper {
 		cfg.TTSVoice = DefaultTTSVoice
 	}
 	if cfg.SampleRate == 0 {

@@ -45,6 +45,7 @@ var (
 	orchestrationRe    = regexp.MustCompile(`(?m)^---orchestration.*$`)
 	bracketCitationRe  = regexp.MustCompile(`\[\d+\]`)
 	multiBlankRe       = regexp.MustCompile(`\n{3,}`)
+	voiceRolePrefixRe  = regexp.MustCompile(`(?i)^\s*(assistant|agent|roboticus)\s*:\s*(.+)$`)
 )
 
 func preprocess(content string) string {
@@ -566,10 +567,12 @@ type VoiceFormatter struct{}
 func (f *VoiceFormatter) Platform() string { return "voice" }
 func (f *VoiceFormatter) Format(content string) string {
 	content = preprocess(content)
+	content = voicePreferredSpokenContent(content)
 
 	var b strings.Builder
 	inCode := false
 	for _, line := range strings.Split(content, "\n") {
+		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "```") {
 			inCode = !inCode
 			if !inCode {
@@ -581,6 +584,9 @@ func (f *VoiceFormatter) Format(content string) string {
 		}
 		if inCode {
 			continue // Skip code block contents for voice.
+		}
+		if voiceInternalNarrativeLine(line) {
+			continue
 		}
 
 		// Strip markdown.
@@ -604,6 +610,41 @@ func (f *VoiceFormatter) Format(content string) string {
 		}
 	}
 	return strings.TrimSpace(b.String())
+}
+
+func voicePreferredSpokenContent(content string) string {
+	lines := strings.Split(content, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		matches := voiceRolePrefixRe.FindStringSubmatch(lines[i])
+		if len(matches) == 3 {
+			lines[i] = matches[2]
+			return strings.Join(lines[i:], "\n")
+		}
+	}
+	return content
+}
+
+func voiceInternalNarrativeLine(line string) bool {
+	trimmed := strings.TrimSpace(line)
+	if trimmed == "" {
+		return false
+	}
+	lower := strings.ToLower(trimmed)
+	if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
+		return true
+	}
+	if strings.HasPrefix(trimmed, "###") {
+		return true
+	}
+	if strings.HasPrefix(trimmed, "•") {
+		return true
+	}
+	return strings.Contains(lower, "answer generating mode") ||
+		strings.Contains(lower, "directive status") ||
+		strings.Contains(lower, "response appropriateness") ||
+		strings.Contains(lower, "user intent identified") ||
+		strings.Contains(lower, "system detected") ||
+		strings.Contains(lower, "current local time")
 }
 
 // --- Matrix Formatter ---

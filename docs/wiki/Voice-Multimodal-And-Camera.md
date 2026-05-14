@@ -13,6 +13,26 @@ audio after the normal response exists.
 The first local speech-to-text candidate is `whisper.cpp`, behind a pluggable
 runtime interface. It is not the only possible STT backend.
 
+The first local cross-platform text-to-speech candidate is `piper`, behind the
+same runtime synthesis interface. `macos_say` is allowed as a Darwin-only
+convenience proof, but it is not sufficient evidence for platform-agnostic
+voice support.
+
+Voice selection must be user-facing, not just backend-facing. At minimum,
+Roboticus should let the operator choose a gender preference such as `neutral`,
+`female`, or `male`; `neutral` is the default. Raw backend speaker IDs are still useful for
+advanced users, but the normal path should map human preferences to installed
+voices or explain that no matching voice is installed.
+
+Audio playback is separate from synthesis. Roboticus should route local
+playback through a runtime-owned playback seam rather than embedding one
+platform player in CLI proof commands.
+
+Voice is a connector/output surface like web chat, Telegram, and the TUI. It
+must use centralized channel formatting and guard controls before synthesis.
+TTS backends should receive only user-facing spoken text, not raw model output,
+internal scaffolding, metadata sections, or role labels.
+
 Channels only transport audio and declare what they support. They do not choose
 speech policy, transcription semantics, memory handling, or model routing.
 
@@ -40,6 +60,7 @@ Expected CLI surfaces:
 
 ```bash
 roboticus voice devices
+roboticus voice record --input-device <device-id>
 roboticus camera devices
 ```
 
@@ -72,18 +93,22 @@ roboticus voice transcribe ./sample.wav \
 
 roboticus voice synthesize "Roboticus voice proof" \
   --enable-for-drill \
-  --backend macos_say \
-  --out /tmp/roboticus-voice-proof.aiff \
+  --backend piper \
+  --tts-bin /path/to/piper \
+  --tts-model /path/to/voice.onnx \
+  --out /tmp/roboticus-voice-proof.wav \
   --play
 
 roboticus voice converse ./spoken-prompt.wav \
   --enable-for-drill \
   --stt-backend whisper.cpp \
-  --tts-backend macos_say \
+  --tts-backend piper \
   --whisper-bin /opt/homebrew/bin/whisper-cli \
   --whisper-model /path/to/ggml-model.bin \
+  --tts-bin /path/to/piper \
+  --tts-model /path/to/voice.onnx \
   --model ollama/phi4-mini:latest \
-  --out /tmp/roboticus-agent-response.aiff \
+  --out /tmp/roboticus-agent-response.wav \
   --play
 ```
 
