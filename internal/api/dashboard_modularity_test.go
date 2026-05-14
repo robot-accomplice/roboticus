@@ -264,7 +264,7 @@ func TestDashboard_PageNavigationSubscribesToTopicSnapshots(t *testing.T) {
 		"_renderModelDiscoverySummary",
 		"Available model sources",
 		"Detected and catalog models remain available through the Add model field.",
-		"settings: ['config', 'models']",
+		"settings: ['config', 'models', 'media.devices']",
 		"skills: ['skills', 'plugins']",
 		"agents: ['roster', 'subagents', 'workspace']",
 		"metrics: ['stats', 'sessions', 'traces', 'routing', 'breakers']",
@@ -284,8 +284,8 @@ func TestDashboard_SettingsModelOrderUsesModelSnapshot(t *testing.T) {
 	content := string(data)
 
 	for _, needle := range []string{
-		"settings: ['config', 'models']",
-		"self._wsSubscribe(self._wsTopicsForPage ? self._wsTopicsForPage('settings') : ['config', 'models']);",
+		"settings: ['config', 'models', 'media.devices']",
+		"self._wsSubscribe(self._wsTopicsForPage ? self._wsTopicsForPage('settings') : ['config', 'models', 'media.devices']);",
 		"discoveredModels: self._cachedModels || []",
 		"if (App.page === 'settings' && App._settingsMode === 'models') App.navigate('settings');",
 		"Settings hard-refresh path re-requests the same full topic set as page navigation",
@@ -303,6 +303,30 @@ func TestDashboard_SettingsModelOrderUsesModelSnapshot(t *testing.T) {
 		if !strings.Contains(source, needle) {
 			t.Fatalf("settings model-order page does not use model snapshot evidence %q", needle)
 		}
+	}
+}
+
+func TestDashboard_SettingsRendersMediaDeviceInventoryFromWebsocketTopic(t *testing.T) {
+	data, err := os.ReadFile("dashboard_spa.html")
+	if err != nil {
+		t.Skipf("dashboard_spa.html not found: %v", err)
+	}
+	content := string(data)
+	for _, needle := range []string{
+		"'media.devices.snapshot'",
+		"App._mediaDevicesSnapshot",
+		"data-media-select-path",
+		"voice.input_device_id",
+		"voice.output_device_id",
+		"camera.default_device_id",
+		"Runtime Media Devices",
+	} {
+		if !strings.Contains(content, needle) {
+			t.Fatalf("settings media device inventory missing %q", needle)
+		}
+	}
+	if strings.Contains(content, "/api/media") || strings.Contains(content, "/api/devices") {
+		t.Fatal("dashboard media device inventory must not use same-origin REST")
 	}
 }
 

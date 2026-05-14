@@ -16,6 +16,36 @@ runtime interface. It is not the only possible STT backend.
 Channels only transport audio and declare what they support. They do not choose
 speech policy, transcription semantics, memory handling, or model routing.
 
+## Device Selection
+
+Hosts often expose multiple microphones, speakers, cameras, and capture
+sources. Roboticus must not make users guess opaque provider IDs.
+
+The runtime media service owns device discovery and selection. CLI and Web UI
+surfaces should show:
+
+- device kind: microphone, audio output, camera, screen/capture source
+- provider: for example `ffmpeg_avfoundation`, `macos_say`, or a future
+  cross-platform backend
+- stable provider ID where available
+- human-readable name
+- current selected default
+- unavailable or permission-denied state
+
+Voice and camera proof commands should record the selected device names and
+IDs. A command such as `--device 0:none` is acceptable as a low-level provider
+escape hatch, but it is not sufficient user experience by itself.
+
+Expected CLI surfaces:
+
+```bash
+roboticus voice devices
+roboticus camera devices
+```
+
+The Web UI should present the same inventory and selected defaults through
+runtime-owned controls, not by scraping provider output in the browser.
+
 Local `whisper.cpp` verification should exercise the Roboticus voice service,
 not only the external executable. The opt-in smoke test is:
 

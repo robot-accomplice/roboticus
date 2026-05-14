@@ -63,6 +63,8 @@ type Config struct {
 
 	WhisperPath      string
 	WhisperModelPath string
+	InputDeviceID    string
+	OutputDeviceID   string
 
 	SampleRate    int
 	MinConfidence float64

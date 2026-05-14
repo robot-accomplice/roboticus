@@ -474,6 +474,8 @@ type VoiceRuntimeConfig struct {
 	APIBaseURL       string  `json:"api_base_url,omitempty" toml:"api_base_url" mapstructure:"api_base_url"`
 	WhisperPath      string  `json:"whisper_path,omitempty" toml:"whisper_path" mapstructure:"whisper_path"`
 	WhisperModelPath string  `json:"whisper_model_path,omitempty" toml:"whisper_model_path" mapstructure:"whisper_model_path"`
+	InputDeviceID    string  `json:"input_device_id,omitempty" toml:"input_device_id" mapstructure:"input_device_id"`
+	OutputDeviceID   string  `json:"output_device_id,omitempty" toml:"output_device_id" mapstructure:"output_device_id"`
 	SampleRate       int     `json:"sample_rate,omitempty" toml:"sample_rate" mapstructure:"sample_rate"`
 	MinConfidence    float64 `json:"min_confidence,omitempty" toml:"min_confidence" mapstructure:"min_confidence"`
 }

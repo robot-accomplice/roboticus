@@ -205,7 +205,7 @@
       "severity": "critical",
       "status": "planned",
       "summary": "Audio, transcripts, images, and camera frames are highly sensitive and can be captured, retained, or routed unexpectedly.",
-      "mitigations": ["Explicit permission state.", "Canonical media provenance and retention fields.", "Typed denied/unavailable paths.", "Manual consent drills."],
+      "mitigations": ["Explicit permission state.", "Named media device inventory and selection.", "Canonical media provenance and retention fields.", "Typed denied/unavailable paths.", "Manual consent drills."],
       "relatedNodes": ["media-services", "unified-pipeline"],
       "relatedFlows": ["media-turn"]
     },

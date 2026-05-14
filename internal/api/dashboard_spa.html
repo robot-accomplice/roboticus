@@ -7895,7 +7895,7 @@
       var self = this;
       var mode = self._settingsMode;
       if (!self._configSnapshot) {
-        self._wsSubscribe(self._wsTopicsForPage ? self._wsTopicsForPage('settings') : ['config', 'models']);
+        self._wsSubscribe(self._wsTopicsForPage ? self._wsTopicsForPage('settings') : ['config', 'models', 'media.devices']);
         return Promise.resolve(renderTopicLoadingCard('config', 'runtime settings'));
       }
       return Promise.resolve(self._configSnapshot).then(function(snapshot) {
@@ -8303,6 +8303,8 @@
             'tts_voice': 'Voice preset for TTS output.',
             'whisper_path': 'Optional path to whisper.cpp executable. If empty, Roboticus discovers whisper-cli or whisper on PATH.',
             'whisper_model_path': 'Path to the local whisper.cpp model file used for local transcription.',
+            'input_device_id': 'Preferred microphone/input device ID. Use the media device inventory before setting this.',
+            'output_device_id': 'Preferred audio output route ID. Use the media device inventory before setting this.',
             'default_provider': 'Runtime provider used for camera capture when the request does not name one.',
             'default_device_id': 'Preferred camera device identifier. Empty lets the provider choose its default device.',
             'require_consent': 'Require explicit user consent before camera capture. This should remain enabled except for deliberately configured policies.',
@@ -8508,6 +8510,70 @@
           planner: true, rate_limit: true, revenue: true, sandbox: true,
           self_funding: true, tier_adapt: true, workspace: true, yield: true
         };
+        var renderMediaDeviceInventory = function() {
+          var snapshot = self._mediaDevicesSnapshot || {};
+          var devices = snapshot.devices || [];
+          var selected = snapshot.selected || {};
+          var groupedDevices = {
+            audio_input: [],
+            audio_output: [],
+            video_input: [],
+            screen_input: []
+          };
+          devices.forEach(function(device) {
+            if (!device || !groupedDevices[device.kind]) return;
+            groupedDevices[device.kind].push(device);
+          });
+          var pathForKind = function(kind) {
+            if (kind === 'audio_input') return 'voice.input_device_id';
+            if (kind === 'audio_output') return 'voice.output_device_id';
+            if (kind === 'video_input' || kind === 'screen_input') return 'camera.default_device_id';
+            return '';
+          };
+          var selectedForKind = function(kind) {
+            if (kind === 'screen_input') return selected.video_input || '';
+            return selected[kind] || '';
+          };
+          var labelForKind = function(kind) {
+            if (kind === 'audio_input') return 'Microphones';
+            if (kind === 'audio_output') return 'Audio Outputs';
+            if (kind === 'video_input') return 'Cameras';
+            if (kind === 'screen_input') return 'Screen Capture Sources';
+            return kind;
+          };
+          var htmlOut = '<div class="settings-section"><div class="settings-section-title">Runtime Media Devices</div>'
+            + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.75rem">Device discovery is runtime-owned. Selecting a device here writes the same config fields as the form below; saving still goes through the central settings path.</div>';
+          if (snapshot.error) {
+            htmlOut += '<div class="card" style="padding:0.7rem 0.85rem;margin-bottom:0.75rem;border-color:rgba(239,68,68,0.35);color:#fca5a5">Device inventory unavailable: ' + esc(snapshot.error) + '</div>';
+          }
+          Object.keys(groupedDevices).forEach(function(kind) {
+            var rows = groupedDevices[kind];
+            var targetPath = pathForKind(kind);
+            var activeID = selectedForKind(kind);
+            htmlOut += '<div class="settings-nested"><div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.5rem">'
+              + '<div style="font-size:0.625rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted)">' + esc(labelForKind(kind)) + '</div>'
+              + '<span class="badge muted" style="font-size:0.55rem">' + rows.length + ' found</span>'
+              + '</div>';
+            if (!rows.length) {
+              htmlOut += '<div style="font-size:0.72rem;color:var(--muted);margin-bottom:0.5rem">No ' + esc(labelForKind(kind).toLowerCase()) + ' discovered on this host.</div>';
+            }
+            rows.forEach(function(device) {
+              var isSelected = activeID && activeID === device.id;
+              var stateBadge = device.state === 'selected'
+                ? '<span class="badge success" style="font-size:0.55rem">system default</span>'
+                : '<span class="badge muted" style="font-size:0.55rem">' + esc(device.state || 'available') + '</span>';
+              htmlOut += '<div style="display:grid;grid-template-columns:minmax(10rem,1.2fr) minmax(8rem,0.8fr) minmax(7rem,0.7fr) auto;gap:0.6rem;align-items:center;border-top:1px solid var(--border);padding:0.45rem 0">'
+                + '<div><div style="color:var(--text);font-size:0.78rem">' + esc(device.name || device.id) + '</div><div class="card-mono" style="font-size:0.62rem;color:var(--muted)">' + esc(device.id || '') + '</div></div>'
+                + '<div style="font-size:0.68rem;color:var(--muted)">' + esc(device.provider || '') + '</div>'
+                + '<div>' + stateBadge + (isSelected ? ' <span class="badge success" style="font-size:0.55rem">selected</span>' : '') + '</div>'
+                + '<button class="btn secondary" data-media-select-path="' + esc(targetPath) + '" data-media-select-id="' + esc(device.id || '') + '" style="font-size:0.62rem;padding:0.22rem 0.55rem"' + (targetPath ? '' : ' disabled') + '>Use</button>'
+                + '</div>';
+            });
+            htmlOut += '</div>';
+          });
+          htmlOut += '</div>';
+          return htmlOut;
+        };
         // Section order per settings-page-overhaul-handoff.md — hand-crafted, not dynamic.
         var sectionGroups = [
           { label: 'Agent & Identity', sections: ['agent'] },
@@ -8518,6 +8584,7 @@
           { label: 'Session', sections: ['session'] },
           { label: 'Cache', sections: ['cache'] },
           { label: 'Channels', sections: ['channels', 'matrix'] },
+          { label: 'Media Devices', sections: ['voice', 'camera'] },
           { label: 'MCP Servers', sections: ['mcp'] },
           { label: 'Plugins', sections: ['plugins'] },
           { label: 'Skills', sections: ['skills'] },
@@ -8599,6 +8666,9 @@
         if (!groupSections.length) return;
         // Group label rendered only as a spacer between groups — the title lives inside the card.
         html += '<div style="margin-top:1.25rem"></div>';
+        if (group.label === 'Media Devices') {
+          html += renderMediaDeviceInventory();
+        }
         // Display-friendly labels for config sections whose JSON key is misleading.
         var sectionDisplayLabels = {
           skills: 'Script Runtime',
@@ -10027,6 +10097,24 @@
         App._connectWs();
       }
       toast('Retrying websocket topic: ' + retryTopic);
+      return;
+    }
+    var mediaSelectBtn = e.target.closest('[data-media-select-path]');
+    if (mediaSelectBtn) {
+      var mediaPath = mediaSelectBtn.getAttribute('data-media-select-path');
+      var mediaID = mediaSelectBtn.getAttribute('data-media-select-id');
+      if (!mediaPath || !mediaID) return;
+      var mediaDraft = App._getSettingsDraft();
+      App._setNestedValue(mediaDraft, mediaPath, mediaID);
+      App._settingsDirty = JSON.stringify(mediaDraft) !== JSON.stringify(_cachedConfig);
+      App._settingsRawText = null;
+      document.querySelectorAll('#settings-save,#settings-apply,#settings-cancel').forEach(function(b) {
+        b.disabled = false;
+        b.style.opacity = '';
+        b.style.pointerEvents = '';
+      });
+      toast('Selected ' + mediaID + ' for ' + mediaPath + '. Save or apply settings to persist it.');
+      App.navigate('settings');
       return;
     }
     var dismissHintBtn = e.target.closest('[data-dismiss-hint]');
@@ -13092,7 +13180,7 @@
       efficiency: ['stats', 'routing', 'recommendations', 'models', 'config'],
       recommendations: ['recommendations'],
       wallet: ['wallet', 'services', 'stats'],
-      settings: ['config', 'models'],
+      settings: ['config', 'models', 'media.devices'],
       workspace: ['workspace']
     };
     return topicMap[page] || [];
@@ -13128,6 +13216,10 @@
       if (!App._agencyDirty) {
         App._agencyDraft = null;
       }
+      if (App.page === 'settings') App.navigate('settings');
+    },
+    'media.devices.snapshot': function(data) {
+      App._mediaDevicesSnapshot = data || { devices: [], selected: {} };
       if (App.page === 'settings') App.navigate('settings');
     },
     'themes.snapshot': function(data) {

@@ -645,6 +645,26 @@ func TestBuildTopicSnapshots_ConfigIncludesProviderKeyStatus(t *testing.T) {
 	}
 }
 
+func TestBuildTopicSnapshots_MediaDevicesUsesRuntimeProducer(t *testing.T) {
+	raw, err := os.ReadFile("ws_topics.go")
+	if err != nil {
+		t.Fatalf("read ws_topics.go: %v", err)
+	}
+	source := string(raw)
+	if strings.Contains(source, "invokeHandler") && strings.Contains(source, "TopicMediaDevices") {
+		t.Fatal("media device topic must not replay HTTP handlers")
+	}
+	if !strings.Contains(source, "mediadevices.DefaultService") {
+		t.Fatal("media device topic must use the runtime media device producer")
+	}
+
+	cfg := core.DefaultConfig()
+	snapshots := BuildTopicSnapshots(&AppState{Config: &cfg})
+	if _, ok := snapshots[TopicMediaDevices]; !ok {
+		t.Fatal("media device topic snapshot missing")
+	}
+}
+
 func TestBuildTopicSnapshots_WorkspaceUsesSharedRosterProducer(t *testing.T) {
 	store := testutil.TempStore(t)
 	if _, err := store.ExecContext(context.Background(),

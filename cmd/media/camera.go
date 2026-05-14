@@ -16,6 +16,7 @@ import (
 	"roboticus/internal/daemon"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
+	"roboticus/internal/mediadevices"
 	"roboticus/internal/pipeline"
 )
 
@@ -232,7 +233,39 @@ var cameraDescribeCmd = &cobra.Command{
 	},
 }
 
+var cameraDevicesCmd = &cobra.Command{
+	Use:   "devices",
+	Short: "List cameras and capture sources",
+	RunE: func(cmd *cobra.Command, _ []string) error {
+		cfg, err := cmdutil.LoadConfig()
+		if err != nil {
+			return err
+		}
+		providerName, _ := cmd.Flags().GetString("provider")
+		ffmpegPath, _ := cmd.Flags().GetString("ffmpeg-bin")
+		opts := mediadevices.Options{
+			Provider:        providerName,
+			FFmpegPath:      ffmpegPath,
+			PreferredCamera: cfg.Camera.DefaultDeviceID,
+		}
+		ctx, cancel := context.WithTimeout(cmd.Context(), defaultCameraProofTimeout)
+		defer cancel()
+		inventory, err := mediadevices.DefaultService(opts).List(ctx, opts)
+		if err != nil {
+			return err
+		}
+		inventory.Devices = mediadevices.FilterByKind(inventory.Devices, mediadevices.KindVideoInput, mediadevices.KindScreenInput)
+		cmdutil.OutputResult(inventory, func(any) {
+			printMediaDevices(inventory.Devices)
+		})
+		return nil
+	},
+}
+
 func init() {
+	cameraDevicesCmd.Flags().String("provider", camera.ProviderFFmpegAVF, "camera provider")
+	cameraDevicesCmd.Flags().String("ffmpeg-bin", "", "ffmpeg executable path")
+
 	cameraCaptureCmd.Flags().Bool("enable-for-drill", false, "temporarily enable camera for this manual proof command")
 	cameraCaptureCmd.Flags().Bool("consent", false, "explicitly grant camera capture consent for this command")
 	cameraCaptureCmd.Flags().String("provider", camera.ProviderFFmpegAVF, "camera provider")
@@ -248,7 +281,7 @@ func init() {
 	cameraDescribeCmd.Flags().String("out", defaultCameraOutputFile, "captured frame output path")
 	cameraDescribeCmd.Flags().String("model", "", "vision-capable model override")
 
-	cameraCmd.AddCommand(cameraCaptureCmd, cameraDescribeCmd)
+	cameraCmd.AddCommand(cameraDevicesCmd, cameraCaptureCmd, cameraDescribeCmd)
 }
 
 func cameraConfigFromCore(cfg core.Config) camera.Config {

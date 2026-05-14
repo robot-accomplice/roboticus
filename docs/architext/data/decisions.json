@@ -134,9 +134,9 @@
       "id": "voice-camera-runtime-services",
       "status": "accepted",
       "title": "Voice and camera policy are runtime-owned services",
-      "context": "STT/TTS, camera consent, capture, and media routing are business/runtime policy, not connector behavior.",
-      "decision": "Voice and camera are implemented behind runtime services with pluggable backends such as whisper.cpp, macOS say, OpenAI, and platform camera capture.",
-      "consequences": ["Full voice requires audible bidirectional conversation.", "Full camera requires a real captured frame and grounded response/action.", "Connectors only transport media availability."],
+      "context": "STT/TTS, media device selection, camera consent, capture, and media routing are business/runtime policy, not connector behavior.",
+      "decision": "Voice and camera are implemented behind runtime services with pluggable backends such as whisper.cpp, macOS say, OpenAI, and platform camera capture. Device discovery and selection are part of the same runtime media service.",
+      "consequences": ["Full voice requires audible bidirectional conversation.", "Full camera requires a real captured frame and grounded response/action.", "Users can identify and select microphones, audio outputs, cameras, and capture sources before media operations.", "Connectors only transport media availability."],
       "relatedNodes": ["media-services", "external-channel-adapters", "llm-service"],
       "relatedFlows": ["media-turn", "release-validation"]
     },

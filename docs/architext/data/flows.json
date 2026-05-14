@@ -555,6 +555,14 @@
       "actors": ["operator", "cli", "external-channel-adapters"],
       "steps": [
         {
+          "id": "select-media-device",
+          "from": "operator",
+          "to": "media-services",
+          "action": "inspect and select media device",
+          "summary": "The runtime presents microphones, audio outputs, cameras, and capture sources by provider, ID, and name so the operator can choose the intended device before capture or playback.",
+          "data": ["runtime-config", "media-capture"]
+        },
+        {
           "id": "capture-media",
           "from": "operator",
           "to": "media-services",
@@ -589,12 +597,13 @@
       ],
       "guarantees": [
         "Connectors remain transport-only for media.",
+        "Users can identify and select the intended media devices before capture or playback.",
         "Full voice is not complete until bidirectional audible conversation works.",
         "Vision is not complete until a real captured frame grounds a response or action."
       ],
       "failureBehavior": ["Unavailable devices, denied permissions, and missing backends produce typed operator-visible failures."],
-      "observability": ["STT/TTS latency", "camera consent state", "media processing latency", "retention decisions"],
-      "verification": ["Voice/camera tests", "Manual audible voice drill", "Manual camera vision drill"],
+      "observability": ["Selected media devices", "STT/TTS latency", "camera consent state", "media processing latency", "retention decisions"],
+      "verification": ["Voice/camera tests", "Media device inventory drill", "Manual audible voice drill", "Manual camera vision drill"],
       "knownGaps": ["Live media UX is a strict v1.1.0 release gate."]
     },
     {

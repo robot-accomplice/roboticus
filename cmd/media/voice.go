@@ -16,6 +16,7 @@ import (
 	"roboticus/internal/daemon"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
+	"roboticus/internal/mediadevices"
 	"roboticus/internal/pipeline"
 	"roboticus/internal/voice"
 )
@@ -289,6 +290,34 @@ var voiceConverseCmd = &cobra.Command{
 	},
 }
 
+var voiceDevicesCmd = &cobra.Command{
+	Use:   "devices",
+	Short: "List microphones and audio output routes",
+	RunE: func(cmd *cobra.Command, _ []string) error {
+		cfg, err := cmdutil.LoadConfig()
+		if err != nil {
+			return err
+		}
+		ffmpegPath, _ := cmd.Flags().GetString("ffmpeg-bin")
+		opts := mediadevices.Options{
+			FFmpegPath:           ffmpegPath,
+			PreferredAudioInput:  cfg.Voice.InputDeviceID,
+			PreferredAudioOutput: cfg.Voice.OutputDeviceID,
+		}
+		ctx, cancel := context.WithTimeout(cmd.Context(), defaultVoiceProofTimeout)
+		defer cancel()
+		inventory, err := mediadevices.DefaultService(opts).List(ctx, opts)
+		if err != nil {
+			return err
+		}
+		inventory.Devices = mediadevices.FilterByKind(inventory.Devices, mediadevices.KindAudioInput, mediadevices.KindAudioOutput)
+		cmdutil.OutputResult(inventory, func(any) {
+			printMediaDevices(inventory.Devices)
+		})
+		return nil
+	},
+}
+
 func init() {
 	voiceTranscribeCmd.Flags().Bool("enable-for-drill", false, "temporarily enable voice for this manual proof command")
 	voiceTranscribeCmd.Flags().String("backend", voice.BackendWhisperCPP, "STT backend")
@@ -311,7 +340,9 @@ func init() {
 	voiceConverseCmd.Flags().Bool("play", false, "play synthesized response audio locally after writing it")
 	voiceConverseCmd.Flags().String("model", "", "model override for the agent response")
 
-	voiceCmd.AddCommand(voiceTranscribeCmd, voiceSynthesizeCmd, voiceConverseCmd)
+	voiceDevicesCmd.Flags().String("ffmpeg-bin", "", "ffmpeg executable path for AVFoundation audio input discovery")
+
+	voiceCmd.AddCommand(voiceDevicesCmd, voiceTranscribeCmd, voiceSynthesizeCmd, voiceConverseCmd)
 }
 
 func voiceConfigFromCore(cfg core.Config) voice.Config {
@@ -324,6 +355,8 @@ func voiceConfigFromCore(cfg core.Config) voice.Config {
 		TTSVoice:         cfg.Voice.TTSVoice,
 		WhisperPath:      cfg.Voice.WhisperPath,
 		WhisperModelPath: cfg.Voice.WhisperModelPath,
+		InputDeviceID:    cfg.Voice.InputDeviceID,
+		OutputDeviceID:   cfg.Voice.OutputDeviceID,
 		SampleRate:       cfg.Voice.SampleRate,
 		MinConfidence:    cfg.Voice.MinConfidence,
 		APIKey:           "",

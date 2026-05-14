@@ -13,6 +13,7 @@ import (
 	"roboticus/internal/core"
 	"roboticus/internal/cronstate"
 	"roboticus/internal/mcpstate"
+	"roboticus/internal/mediadevices"
 	"roboticus/internal/memorystate"
 	"roboticus/internal/pluginstate"
 	"roboticus/internal/providerstate"
@@ -302,6 +303,27 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 
 	snapshots[TopicThemes] = func() any {
 		return map[string]any{"themes": themestate.Catalog(context.Background(), state.Store)}
+	}
+
+	snapshots[TopicMediaDevices] = func() any {
+		opts := mediadevices.Options{}
+		inventory, err := mediadevices.DefaultService(opts).List(context.Background(), opts)
+		if err != nil {
+			return map[string]any{
+				"error":   err.Error(),
+				"devices": []any{},
+			}
+		}
+		selected := map[string]string{}
+		if state != nil && state.Config != nil {
+			selected["audio_input"] = state.Config.Voice.InputDeviceID
+			selected["audio_output"] = state.Config.Voice.OutputDeviceID
+			selected["video_input"] = state.Config.Camera.DefaultDeviceID
+		}
+		return map[string]any{
+			"devices":  inventory.Devices,
+			"selected": selected,
+		}
 	}
 
 	snapshots[TopicRecommendations] = func() any {
