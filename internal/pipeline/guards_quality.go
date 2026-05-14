@@ -200,7 +200,7 @@ type OutputContractGuard struct{}
 var bulletCountRe = regexp.MustCompile(`(?i)(?:give me|list|provide|write)\s+(\d+)\s+(?:bullet|point|item|step|thing|reason|example)`)
 var countOnlyContractRe = regexp.MustCompile(`(?i)\b(?:return|respond|reply|answer|give me)\s+(?:with\s+)?(?:only\s+|just\s+)?(?:the\s+)?(?:number|count|digits?)\b|\b(?:only|just)\s+(?:the\s+)?(?:number|count|digits?)\b`)
 var oneSentenceContractRe = regexp.MustCompile(`(?i)\b(?:one|single)\s+sentence\b|\bin\s+one\s+sentence\b`)
-var replyOnlyLiteralRe = regexp.MustCompile(`(?i)\b(?:reply|respond|answer)\s+(?:with\s+only|only\s+with|only)\s+(?:the\s+word\s+|word\s+)?([a-z0-9_-]+)\b`)
+var replyOnlyLiteralRe = regexp.MustCompile(`(?i)\b(?:reply|respond|answer)\s+(?:with\s+only|only\s+with)\s+(?:the\s+word\s+|word\s+)?([a-z0-9_-]+)\b`)
 var bareDigitsRe = regexp.MustCompile(`^\d+$`)
 
 func (g *OutputContractGuard) Name() string { return "output_contract" }

@@ -314,6 +314,17 @@ func TestProjectReplyOnlyLiteralResult_ProjectsEmptySentinel(t *testing.T) {
 	}
 }
 
+func TestProjectReplyOnlyLiteralResult_DoesNotProjectEvidenceScopedAnswer(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt: "Describe what is visible in this scene. Base the answer only on the captured image.",
+	}
+
+	projected, ok := projectReplyOnlyLiteralResult("The image shows a laptop on a desk.", ctx)
+	if ok {
+		t.Fatalf("projected = %q, want no reply-only literal projection", projected)
+	}
+}
+
 func TestRecoveredOutcomeForGuardExhaustion_ProjectsOneSentenceCorrection(t *testing.T) {
 	ctx := &GuardContext{
 		UserPrompt:        "section, not session. Continue the same task in one sentence and name one docs/testing file you observed.",

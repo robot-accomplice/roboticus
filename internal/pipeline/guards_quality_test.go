@@ -228,6 +228,18 @@ func TestOutputContractGuard_ReplyOnlyWithAllowsOnlyWithWordOrder(t *testing.T) 
 	}
 }
 
+func TestOutputContractGuard_DoesNotTreatAnswerOnlyOnAsLiteralContract(t *testing.T) {
+	g := &OutputContractGuard{}
+	ctx := &GuardContext{UserPrompt: "Describe what is visible in this scene. Base the answer only on the captured image."}
+	result := g.CheckWithContext("The image shows a laptop on a desk.", ctx)
+	if !result.Passed {
+		t.Fatalf("ordinary evidence-scoping phrase should pass, got reason %q", result.Reason)
+	}
+	if literal := replyOnlyLiteral(ctx.UserPrompt); literal != "" {
+		t.Fatalf("literal = %q, want no reply-only literal contract", literal)
+	}
+}
+
 func TestUserEchoGuard_LongEcho(t *testing.T) {
 	g := &UserEchoGuard{}
 	user := "I need help understanding how the kubernetes pod scheduling algorithm works in large clusters"
