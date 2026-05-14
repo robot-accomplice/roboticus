@@ -40,8 +40,8 @@ func TestConfigFromCore_UsesSharedKeystoreSecrets(t *testing.T) {
 	if cfg.Password != "bridge-password" || cfg.OAuth2Token != "oauth-token" {
 		t.Fatalf("secrets not resolved: password=%q oauth=%q", cfg.Password, cfg.OAuth2Token)
 	}
-	if !cfg.DenyOnEmpty {
-		t.Fatalf("deny-on-empty policy was not carried")
+	if cfg.DenyOnEmpty {
+		t.Fatalf("mail must not inherit filesystem deny-on-empty policy")
 	}
 	if cfg.IMAPSecurity != "auto" || cfg.POP3Security != "auto" {
 		t.Fatalf("security defaults = %q/%q, want auto/auto", cfg.IMAPSecurity, cfg.POP3Security)
@@ -112,5 +112,15 @@ func TestConfigFromCore_ResolvesKeystoreCLIAlias(t *testing.T) {
 	}
 	if cfg.Password != "bridge-password" {
 		t.Fatalf("password = %q, want alias value", cfg.Password)
+	}
+}
+
+func TestConfigFromCore_EmptyMailAllowlistDoesNotInheritFilesystemDeny(t *testing.T) {
+	cfg, err := ConfigFromCore(&core.EmailConfig{}, false, nil)
+	if err != nil {
+		t.Fatalf("config from core: %v", err)
+	}
+	if cfg.DenyOnEmpty {
+		t.Fatalf("mail should not fail closed merely because allowed_senders is empty")
 	}
 }

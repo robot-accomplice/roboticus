@@ -20,8 +20,8 @@ func TestDefaultConfig_FillsProtocolDefaults(t *testing.T) {
 	if cfg.IMAPSecurity != SecurityAuto || cfg.POP3Security != SecurityAuto {
 		t.Fatalf("security defaults = %q/%q, want auto/auto", cfg.IMAPSecurity, cfg.POP3Security)
 	}
-	if !cfg.DenyOnEmpty {
-		t.Fatalf("DenyOnEmpty should default true without allowed senders")
+	if cfg.DenyOnEmpty {
+		t.Fatalf("DenyOnEmpty should not be forced for an empty mail sender allowlist")
 	}
 }
 
@@ -84,7 +84,57 @@ func TestSenderAllowlist(t *testing.T) {
 	if !svc.isSenderAllowed("ALICE@example.com") {
 		t.Fatalf("expected case-insensitive sender allow")
 	}
+	if !svc.isSenderAllowed("Alice Example <alice@example.com>") {
+		t.Fatalf("expected display-name sender allow")
+	}
 	if svc.isSenderAllowed("bob@example.com") {
 		t.Fatalf("expected non-allowlisted sender deny")
+	}
+}
+
+func TestSenderAllowlist_EmptyAllowsMailboxMail(t *testing.T) {
+	svc := NewService(Config{})
+	if !svc.isSenderAllowed("anyone@example.com") {
+		t.Fatalf("empty mail sender allowlist should accept mailbox-delivered mail")
+	}
+}
+
+func TestIMAPSearchCriteria(t *testing.T) {
+	tests := []struct {
+		input string
+		want  string
+	}{
+		{"", "UNSEEN"},
+		{"unseen", "UNSEEN"},
+		{"all", "ALL"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.input, func(t *testing.T) {
+			got, err := imapSearchCriteria(tt.input)
+			if err != nil {
+				t.Fatalf("imapSearchCriteria: %v", err)
+			}
+			if got != tt.want {
+				t.Fatalf("criteria = %q, want %q", got, tt.want)
+			}
+		})
+	}
+	if _, err := imapSearchCriteria("recent"); err == nil {
+		t.Fatalf("unsupported criteria should fail")
+	}
+}
+
+func TestIMAPScannerSupportsLargeSearchResponses(t *testing.T) {
+	if MaxIMAPLineBytes < MaxBodyBytes {
+		t.Fatalf("IMAP scanner line budget must support large mailbox SEARCH responses")
+	}
+}
+
+func TestSubjectMatches(t *testing.T) {
+	if !subjectMatches("Roboticus Test", "roboticus") {
+		t.Fatalf("expected case-insensitive subject match")
+	}
+	if subjectMatches("Other", "roboticus") {
+		t.Fatalf("expected non-matching subject to be skipped")
 	}
 }

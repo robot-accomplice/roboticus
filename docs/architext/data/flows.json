@@ -626,7 +626,7 @@
           "from": "mail-service",
           "to": "external-channel-adapters",
           "action": "receive messages",
-          "summary": "Mail content is fetched via IMAP or POP3 and normalized for channel/runtime processing.",
+          "summary": "Mail content is fetched via IMAP or POP3 and normalized for channel/runtime processing. Daemon IMAP polling searches unread mail; release smoke can explicitly search all IMAP messages with a subject filter to prove existing test mail without depending on read state.",
           "data": ["mail-content", "secrets", "telemetry"]
         },
         {
@@ -640,6 +640,7 @@
       ],
       "guarantees": [
         "Proton Bridge support is achieved through standard local IMAP/SMTP configuration.",
+        "Mail sender allowlists are optional mailbox filters. Empty mail sender allowlists accept mailbox-delivered mail; populated allowlists compare normalized From email addresses instead of raw display headers.",
         "Mail remains critical data with secret redaction and explicit setup."
       ],
       "failureBehavior": ["Auth, connection, parse, and send failures are typed and surfaced."],

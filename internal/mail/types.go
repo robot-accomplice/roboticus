@@ -10,6 +10,7 @@ const (
 	DefaultPOP3Port        = 995
 	DefaultPollIntervalSec = 30
 	MaxBodyBytes           = 1 << 20
+	MaxIMAPLineBytes       = 1 << 20
 
 	defaultSubject = "Re: Conversation"
 
@@ -51,6 +52,19 @@ type OutboundMessage struct {
 	Metadata map[string]any
 }
 
+type PollOptions struct {
+	IMAPSearch      string
+	SubjectContains string
+	MarkSeen        bool
+}
+
+type PollReport struct {
+	Searched       int
+	SkippedSender  int
+	SkippedSubject int
+	SampleSubjects []string
+}
+
 func DefaultConfig(cfg Config) Config {
 	if cfg.SMTPPort == 0 {
 		cfg.SMTPPort = DefaultSMTPPort
@@ -69,9 +83,6 @@ func DefaultConfig(cfg Config) Config {
 	}
 	if cfg.PollInterval == 0 {
 		cfg.PollInterval = DefaultPollIntervalSec
-	}
-	if len(cfg.AllowedSenders) == 0 {
-		cfg.DenyOnEmpty = true
 	}
 	return cfg
 }

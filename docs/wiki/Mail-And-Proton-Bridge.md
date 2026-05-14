@@ -46,14 +46,25 @@ daemon:
 
 ```sh
 roboticus channels mail-smoke --poll --protocol imap
+roboticus channels mail-smoke --poll --protocol imap --imap-search all --subject-filter "Roboticus Test"
 roboticus channels mail-smoke --poll --protocol pop3
 roboticus channels mail-smoke --send-to test-recipient@example.com --subject "Roboticus mail smoke"
 ```
 
 `--protocol imap` and `--protocol pop3` force the receive endpoint being tested.
 SMTP is exercised when `--send-to` is provided. The command prints structured
-evidence including endpoint, protocol, sent state, received count, and any typed
-failure.
+evidence including endpoint, protocol, search mode, searched message count,
+subject-filter skip count, sent state, received count, and any typed failure.
+
+IMAP smoke defaults to `--imap-search unseen`, matching daemon polling behavior.
+For release drills or mailbox clients that may mark messages read, use
+`--imap-search all --subject-filter "<unique subject>"` so the proof command can
+find the specific test message without depending on unread state.
+
+`allowed_senders` is optional for mail. When it is empty, Roboticus accepts mail
+delivered to the configured mailbox. When populated, matching is performed
+against the normalized email address from the `From:` header, so
+`"Jon <jon@example.com>"` matches `jon@example.com`.
 
 ## Access Claims
 

@@ -114,6 +114,33 @@ func TestConfigSet_AgencyAuthorityMutationRequiresConfirmation(t *testing.T) {
 	}
 }
 
+func TestConfigSet_ParsesTOMLArrayLiteral(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "roboticus.toml")
+	if err := os.WriteFile(configPath, []byte("[channels.email]\nallowed_senders = [\"old@example.com\"]\n"), 0o600); err != nil {
+		t.Fatalf("write config fixture: %v", err)
+	}
+
+	oldConfig := viper.GetString("config")
+	viper.Set("config", configPath)
+	defer viper.Set("config", oldConfig)
+
+	if err := configSetCmd.RunE(configSetCmd, []string{"channels.email.allowed_senders", "[]"}); err != nil {
+		t.Fatalf("config set array: %v", err)
+	}
+	tree := readConfigFixture(t, configPath)
+	got, ok := navigatePath(tree, "channels.email.allowed_senders")
+	if !ok {
+		t.Fatalf("allowed_senders missing after set")
+	}
+	values, ok := got.([]any)
+	if !ok {
+		t.Fatalf("allowed_senders = %#v, want array", got)
+	}
+	if len(values) != 0 {
+		t.Fatalf("allowed_senders length = %d, want 0", len(values))
+	}
+}
+
 func readConfigFixture(t *testing.T, path string) map[string]any {
 	t.Helper()
 	raw, err := os.ReadFile(path)

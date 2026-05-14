@@ -32,14 +32,7 @@ func TestChannelsReadCmds_DoNotUseChannelsAPILoopback(t *testing.T) {
 		{name: "dead-letter", run: func() error { return channelsDeadLetterCmd.RunE(channelsDeadLetterCmd, nil) }},
 		{name: "replay", run: func() error { return channelsReplayCmd.RunE(channelsReplayCmd, []string{"dlq-1"}) }},
 		{name: "mail-smoke", run: func() error {
-			_, err := runMailSmoke(t.Context(), struct {
-				protocol string
-				poll     bool
-				sendTo   string
-				subject  string
-				body     string
-				timeout  time.Duration
-			}{poll: true, timeout: time.Second})
+			_, err := runMailSmoke(t.Context(), mailSmokeRunOptions{poll: true, timeout: time.Second})
 			return err
 		}},
 	}
@@ -58,14 +51,7 @@ func TestChannelsReadCmds_DoNotUseChannelsAPILoopback(t *testing.T) {
 func TestMailSmoke_RequiresExplicitAction(t *testing.T) {
 	configureChannelsTestDB(t, nil)
 
-	_, err := runMailSmoke(t.Context(), struct {
-		protocol string
-		poll     bool
-		sendTo   string
-		subject  string
-		body     string
-		timeout  time.Duration
-	}{})
+	_, err := runMailSmoke(t.Context(), mailSmokeRunOptions{})
 	if err == nil {
 		t.Fatalf("mail smoke without --poll or --send-to should fail")
 	}

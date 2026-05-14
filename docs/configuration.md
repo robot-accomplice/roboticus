@@ -360,7 +360,7 @@ Roboticus keystore, not as plaintext TOML values.
 | `smtp_port` | int | `587` | SMTP port. |
 | `username` | string | `""` | Mail account or bridge username. |
 | `from_address` | string | `""` | Sender address used for outbound SMTP. |
-| `allowed_senders` | string[] | `[]` | Inbound sender allowlist. Empty allowlist denies inbound mail when filesystem deny-on-empty policy is enabled. |
+| `allowed_senders` | string[] | `[]` | Optional inbound sender allowlist. Empty allows all senders delivered to the configured mailbox. |
 | `poll_interval_seconds` | int | `30` | Mail poll interval for daemon receive loops. |
 | `oauth2_token_env` | string | `""` | Optional environment variable for an OAuth2 access token. Otherwise use `email_oauth2_token` in the keystore. |
 | `use_oauth2` | bool | `false` | Use OAuth2 token authentication where supported. |
@@ -376,8 +376,17 @@ Validate live mail access against an isolated config with:
 
 ```sh
 roboticus channels mail-smoke --poll --protocol imap
+roboticus channels mail-smoke --poll --protocol imap --imap-search all --subject-filter "Roboticus Test"
 roboticus channels mail-smoke --poll --protocol pop3
 roboticus channels mail-smoke --send-to test-recipient@example.com
+```
+
+When using `roboticus config set`, array and table values may be supplied as
+TOML literals, for example:
+
+```sh
+roboticus config set channels.email.allowed_senders '[]'
+roboticus config set channels.email.allowed_senders '["jon@example.com"]'
 ```
 
 ---

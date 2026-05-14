@@ -3,6 +3,7 @@ package mail
 import (
 	"context"
 	"fmt"
+	netmail "net/mail"
 	"net/smtp"
 	"strings"
 	"sync"
@@ -116,13 +117,18 @@ func (s *Service) StartPoller(ctx context.Context) error {
 }
 
 func (s *Service) PollOnce(ctx context.Context) error {
+	_, err := s.PollOnceWithOptions(ctx, PollOptions{IMAPSearch: IMAPSearchUnseen, MarkSeen: true})
+	return err
+}
+
+func (s *Service) PollOnceWithOptions(ctx context.Context, opts PollOptions) (PollReport, error) {
 	if s.cfg.IMAPHost != "" {
-		return s.pollIMAP(ctx)
+		return s.pollIMAP(ctx, opts)
 	}
 	if s.cfg.POP3Host != "" {
-		return s.pollPOP3(ctx)
+		return PollReport{}, s.pollPOP3(ctx)
 	}
-	return nil
+	return PollReport{}, nil
 }
 
 func (s *Service) smtpDomain() string {
@@ -141,9 +147,9 @@ func (s *Service) isSenderAllowed(sender string) bool {
 	if len(s.cfg.AllowedSenders) == 0 {
 		return !s.cfg.DenyOnEmpty
 	}
-	lower := strings.ToLower(sender)
+	lower := normalizedEmailAddress(sender)
 	for _, allowed := range s.cfg.AllowedSenders {
-		if strings.ToLower(allowed) == lower {
+		if normalizedEmailAddress(allowed) == lower {
 			return true
 		}
 	}
@@ -159,4 +165,15 @@ func truncateBody(body string) string {
 		return body[:MaxBodyBytes]
 	}
 	return body
+}
+
+func normalizedEmailAddress(value string) string {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return ""
+	}
+	if addr, err := netmail.ParseAddress(trimmed); err == nil {
+		return strings.ToLower(strings.TrimSpace(addr.Address))
+	}
+	return strings.ToLower(trimmed)
 }

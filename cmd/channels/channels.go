@@ -90,12 +90,14 @@ var channelsReplayCmd = &cobra.Command{
 }
 
 var mailSmokeOptions struct {
-	protocol string
-	poll     bool
-	sendTo   string
-	subject  string
-	body     string
-	timeout  time.Duration
+	protocol      string
+	poll          bool
+	sendTo        string
+	subject       string
+	subjectFilter string
+	body          string
+	imapSearch    string
+	timeout       time.Duration
 }
 
 const defaultMailSmokeSubject = "Roboticus mail smoke"
@@ -269,6 +271,8 @@ func init() {
 	channelsMailSmokeCmd.Flags().BoolVar(&mailSmokeOptions.poll, "poll", false, "poll the configured receive endpoint once")
 	channelsMailSmokeCmd.Flags().StringVar(&mailSmokeOptions.sendTo, "send-to", "", "send a smoke message to this recipient over SMTP")
 	channelsMailSmokeCmd.Flags().StringVar(&mailSmokeOptions.subject, "subject", defaultMailSmokeSubject, "subject for SMTP smoke message")
+	channelsMailSmokeCmd.Flags().StringVar(&mailSmokeOptions.subjectFilter, "subject-filter", "", "only count received messages whose subject contains this value")
+	channelsMailSmokeCmd.Flags().StringVar(&mailSmokeOptions.imapSearch, "imap-search", mail.IMAPSearchUnseen, "IMAP search mode for polling: unseen or all")
 	channelsMailSmokeCmd.Flags().StringVar(&mailSmokeOptions.body, "body", defaultMailSmokeBody, "body for SMTP smoke message")
 	channelsMailSmokeCmd.Flags().DurationVar(&mailSmokeOptions.timeout, "timeout", 30*time.Second, "mail smoke timeout")
 	channelsCmd.AddCommand(channelsListCmd, channelsTestCmd, channelsDeadLetterCmd, channelsReplayCmd, channelsGuideCmd, channelsMailSmokeCmd)
@@ -296,10 +300,16 @@ type mailSendEvidence struct {
 }
 
 type mailPollEvidence struct {
-	Attempted bool                  `json:"attempted"`
-	Received  int                   `json:"received"`
-	Messages  []mailMessageEvidence `json:"messages,omitempty"`
-	Error     string                `json:"error,omitempty"`
+	Attempted      bool                  `json:"attempted"`
+	IMAPSearch     string                `json:"imap_search,omitempty"`
+	SubjectFilter  string                `json:"subject_filter,omitempty"`
+	Searched       int                   `json:"searched,omitempty"`
+	SkippedSender  int                   `json:"skipped_sender,omitempty"`
+	SkippedSubject int                   `json:"skipped_subject,omitempty"`
+	SampleSubjects []string              `json:"sample_subjects,omitempty"`
+	Received       int                   `json:"received"`
+	Messages       []mailMessageEvidence `json:"messages,omitempty"`
+	Error          string                `json:"error,omitempty"`
 }
 
 type mailMessageEvidence struct {
@@ -309,14 +319,18 @@ type mailMessageEvidence struct {
 	Protocol string `json:"protocol,omitempty"`
 }
 
-func runMailSmoke(ctx context.Context, opts struct {
-	protocol string
-	poll     bool
-	sendTo   string
-	subject  string
-	body     string
-	timeout  time.Duration
-}) (mailSmokeResult, error) {
+type mailSmokeRunOptions struct {
+	protocol      string
+	poll          bool
+	sendTo        string
+	subject       string
+	subjectFilter string
+	body          string
+	imapSearch    string
+	timeout       time.Duration
+}
+
+func runMailSmoke(ctx context.Context, opts mailSmokeRunOptions) (mailSmokeResult, error) {
 	cfg, err := cmdutil.LoadConfig()
 	if err != nil {
 		return mailSmokeResult{}, err
@@ -377,8 +391,21 @@ func runMailSmoke(ctx context.Context, opts struct {
 		}
 	}
 	if opts.poll {
-		result.Receive = &mailPollEvidence{Attempted: true}
-		if err := svc.PollOnce(ctx); err != nil {
+		result.Receive = &mailPollEvidence{
+			Attempted:     true,
+			IMAPSearch:    strings.TrimSpace(opts.imapSearch),
+			SubjectFilter: strings.TrimSpace(opts.subjectFilter),
+		}
+		report, err := svc.PollOnceWithOptions(ctx, mail.PollOptions{
+			IMAPSearch:      opts.imapSearch,
+			SubjectContains: opts.subjectFilter,
+			MarkSeen:        strings.TrimSpace(opts.subjectFilter) == "",
+		})
+		result.Receive.Searched = report.Searched
+		result.Receive.SkippedSender = report.SkippedSender
+		result.Receive.SkippedSubject = report.SkippedSubject
+		result.Receive.SampleSubjects = report.SampleSubjects
+		if err != nil {
 			result.Receive.Error = err.Error()
 		} else {
 			for {

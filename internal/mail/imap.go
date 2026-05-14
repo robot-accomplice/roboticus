@@ -10,30 +10,40 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-func (s *Service) pollIMAP(context.Context) error {
+const (
+	IMAPSearchUnseen = "unseen"
+	IMAPSearchAll    = "all"
+)
+
+func (s *Service) pollIMAP(_ context.Context, opts PollOptions) (PollReport, error) {
 	conn, err := imapDial(s.cfg.IMAPHost, s.cfg.IMAPPort, s.cfg.IMAPSecurity)
 	if err != nil {
-		return fmt.Errorf("imap connect: %w", err)
+		return PollReport{}, fmt.Errorf("imap connect: %w", err)
 	}
 	defer func() { _ = conn.Close() }()
 
 	if s.cfg.OAuth2Token != "" {
 		xoauth2 := BuildXOAuth2Token(s.cfg.Username, s.cfg.OAuth2Token)
 		if err := imapCommand(conn, fmt.Sprintf("AUTHENTICATE XOAUTH2 %s", xoauth2)); err != nil {
-			return fmt.Errorf("imap xoauth2 auth: %w", err)
+			return PollReport{}, fmt.Errorf("imap xoauth2 auth: %w", err)
 		}
 	} else if err := imapCommand(conn, fmt.Sprintf("LOGIN %q %q", s.cfg.Username, s.cfg.Password)); err != nil {
-		return fmt.Errorf("imap login: %w", err)
+		return PollReport{}, fmt.Errorf("imap login: %w", err)
 	}
 
 	if err := imapCommand(conn, "SELECT INBOX"); err != nil {
-		return fmt.Errorf("imap select: %w", err)
+		return PollReport{}, fmt.Errorf("imap select: %w", err)
 	}
 
-	uids, err := imapSearchUnseen(conn)
+	criteria, err := imapSearchCriteria(opts.IMAPSearch)
 	if err != nil {
-		return fmt.Errorf("imap search: %w", err)
+		return PollReport{}, err
 	}
+	uids, err := imapSearch(conn, criteria)
+	if err != nil {
+		return PollReport{}, fmt.Errorf("imap search: %w", err)
+	}
+	report := PollReport{Searched: len(uids)}
 
 	for _, uid := range uids {
 		from, subject, body, err := imapFetch(conn, uid)
@@ -41,8 +51,14 @@ func (s *Service) pollIMAP(context.Context) error {
 			log.Warn().Err(err).Int("uid", uid).Msg("mail: failed to fetch imap message")
 			continue
 		}
+		report.SampleSubjects = appendSampleSubject(report.SampleSubjects, subject)
 		if !s.isSenderAllowed(from) {
+			report.SkippedSender++
 			log.Debug().Str("from", from).Msg("mail: sender not in allowlist")
+			continue
+		}
+		if !subjectMatches(subject, opts.SubjectContains) {
+			report.SkippedSubject++
 			continue
 		}
 		s.PushMessage(InboundMessage{
@@ -53,11 +69,13 @@ func (s *Service) pollIMAP(context.Context) error {
 			Timestamp: time.Now(),
 			Metadata:  map[string]any{"subject": subject, "uid": uid, "protocol": "imap"},
 		})
-		_ = imapCommand(conn, fmt.Sprintf("STORE %d +FLAGS (\\Seen)", uid))
+		if opts.MarkSeen {
+			_ = imapCommand(conn, fmt.Sprintf("STORE %d +FLAGS (\\Seen)", uid))
+		}
 	}
 
 	_ = imapCommand(conn, "LOGOUT")
-	return nil
+	return report, nil
 }
 
 type imapConn struct {
@@ -79,6 +97,7 @@ func imapDial(host string, port int, security string) (*imapConn, error) {
 		return nil, err
 	}
 	scanner := bufio.NewScanner(conn)
+	scanner.Buffer(make([]byte, 4096), MaxIMAPLineBytes)
 	writer := bufio.NewWriter(conn)
 	if scanner.Scan() {
 		log.Trace().Str("greeting", scanner.Text()).Msg("imap")
@@ -112,10 +131,21 @@ func imapCommand(c *imapConn, cmd string) error {
 	return fmt.Errorf("imap: connection closed")
 }
 
-func imapSearchUnseen(c *imapConn) ([]int, error) {
+func imapSearchCriteria(search string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(search)) {
+	case "", IMAPSearchUnseen:
+		return "UNSEEN", nil
+	case IMAPSearchAll:
+		return "ALL", nil
+	default:
+		return "", fmt.Errorf("unsupported imap search %q (want unseen or all)", search)
+	}
+}
+
+func imapSearch(c *imapConn, criteria string) ([]int, error) {
 	c.tag++
 	tag := fmt.Sprintf("A%03d", c.tag)
-	if _, err := c.writer.WriteString(fmt.Sprintf("%s SEARCH UNSEEN\r\n", tag)); err != nil {
+	if _, err := c.writer.WriteString(fmt.Sprintf("%s SEARCH %s\r\n", tag, criteria)); err != nil {
 		return nil, fmt.Errorf("imap: write failed: %w", err)
 	}
 	if err := c.writer.Flush(); err != nil {
@@ -141,6 +171,30 @@ func imapSearchUnseen(c *imapConn) ([]int, error) {
 		}
 	}
 	return nil, fmt.Errorf("imap: connection closed during search")
+}
+
+func subjectMatches(subject string, contains string) bool {
+	needle := strings.TrimSpace(contains)
+	if needle == "" {
+		return true
+	}
+	return strings.Contains(strings.ToLower(subject), strings.ToLower(needle))
+}
+
+func appendSampleSubject(samples []string, subject string) []string {
+	if len(samples) >= 5 {
+		return samples
+	}
+	subject = strings.TrimSpace(subject)
+	if subject == "" {
+		subject = "(empty subject)"
+	}
+	for _, existing := range samples {
+		if existing == subject {
+			return samples
+		}
+	}
+	return append(samples, subject)
 }
 
 func imapFetch(c *imapConn, uid int) (from, subject, body string, err error) {

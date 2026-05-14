@@ -20,7 +20,7 @@ const (
 
 // ConfigFromCore is the single translation seam from operator config and
 // keystore-backed secrets into the runtime mail service configuration.
-func ConfigFromCore(emailCfg *core.EmailConfig, denyOnEmpty bool, ks *core.Keystore) (mail.Config, error) {
+func ConfigFromCore(emailCfg *core.EmailConfig, _ bool, ks *core.Keystore) (mail.Config, error) {
 	if emailCfg == nil {
 		return mail.Config{}, fmt.Errorf("channels.email is not configured")
 	}
@@ -37,7 +37,7 @@ func ConfigFromCore(emailCfg *core.EmailConfig, denyOnEmpty bool, ks *core.Keyst
 		Username:       emailCfg.Username,
 		Password:       secretFromKeystore(ks, SecretEmailPassword),
 		AllowedSenders: emailCfg.AllowedSenders,
-		DenyOnEmpty:    denyOnEmpty,
+		DenyOnEmpty:    false,
 		PollInterval:   emailCfg.PollIntervalSecs,
 	}
 	if emailCfg.UseOAuth2 {

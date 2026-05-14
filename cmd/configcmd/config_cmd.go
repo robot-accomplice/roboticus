@@ -320,6 +320,9 @@ func deleteNestedKey(m map[string]any, parts []string) {
 
 // autoType converts a string value to an appropriate Go type for TOML serialization.
 func autoType(s string) any {
+	if v, ok := parseTOMLLiteral(s); ok {
+		return v
+	}
 	if v, err := strconv.ParseInt(s, 10, 64); err == nil {
 		return v
 	}
@@ -330,6 +333,15 @@ func autoType(s string) any {
 		return v
 	}
 	return s
+}
+
+func parseTOMLLiteral(s string) (any, bool) {
+	var tree map[string]any
+	if err := toml.Unmarshal([]byte("value = "+s), &tree); err != nil {
+		return nil, false
+	}
+	value, ok := tree["value"]
+	return value, ok
 }
 
 func init() {
