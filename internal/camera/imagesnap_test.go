@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"roboticus/internal/llm"
@@ -61,8 +62,17 @@ func TestImageSnapProvider_PermissionDenied(t *testing.T) {
 	if err == nil {
 		t.Fatal("Capture error = nil, want permission failure")
 	}
-	if got := err.Error(); got != "imagesnap camera permission denied; grant camera access to the terminal or application running Roboticus" {
-		t.Fatalf("error = %q", got)
+	got := err.Error()
+	for _, want := range []string{
+		"imagesnap camera permission denied",
+		"macOS grants Camera permission to the launching application",
+		"terminal, IDE, or agent app that started Roboticus",
+		script,
+		"default",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("error %q missing %q", got, want)
+		}
 	}
 }
 

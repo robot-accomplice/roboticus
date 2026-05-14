@@ -143,7 +143,20 @@ On macOS, `ffmpeg_avfoundation` can enumerate cameras and capture screens, but
 some real-camera still captures hang in ffmpeg even when the camera is
 available. Roboticus therefore also supports `imagesnap` as a local still-camera
 provider. If `imagesnap` reports `Camera access not granted`, grant camera
-permission to the terminal/application running Roboticus and retry.
+permission to the launching application and retry.
+
+On macOS, Camera permission is not granted to a shell command in isolation. It
+is attributed to the application that launched the command. If Roboticus is run
+from Terminal, iTerm, VS Code, Codex, or another agent host, that parent
+application needs Camera permission in System Settings. Verify the permission
+with the same parent application before rerunning Roboticus:
+
+```bash
+/opt/homebrew/bin/imagesnap -d "MacBook Air Camera" /tmp/imagesnap-proof.jpg
+```
+
+If this direct command fails, Roboticus camera capture will fail from the same
+launcher as well.
 
 Camera diagnostics should show:
 
