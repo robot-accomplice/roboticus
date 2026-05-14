@@ -74,5 +74,13 @@ func secretFromKeystore(ks *core.Keystore, name string) string {
 	if ks == nil || !ks.IsUnlocked() {
 		return ""
 	}
-	return ks.GetOrEmpty(name)
+	if value := ks.GetOrEmpty(name); value != "" {
+		return value
+	}
+	for _, alias := range core.ProviderKeystoreNames(name) {
+		if value := ks.GetOrEmpty(alias); value != "" {
+			return value
+		}
+	}
+	return ""
 }

@@ -94,3 +94,23 @@ func TestConfigFromCore_DoesNotUseOAuth2TokenUnlessEnabled(t *testing.T) {
 		t.Fatalf("unexpected oauth token without use_oauth2: %q", cfg.OAuth2Token)
 	}
 }
+
+func TestConfigFromCore_ResolvesKeystoreCLIAlias(t *testing.T) {
+	ks, err := core.OpenKeystore(core.KeystoreConfig{
+		Path:       filepath.Join(t.TempDir(), "keystore.enc"),
+		Passphrase: "test-pass",
+	})
+	if err != nil {
+		t.Fatalf("open keystore: %v", err)
+	}
+	if err := ks.Set(core.CanonicalProviderKeystoreName(SecretEmailPassword), "bridge-password"); err != nil {
+		t.Fatalf("set password alias: %v", err)
+	}
+	cfg, err := ConfigFromCore(&core.EmailConfig{}, true, ks)
+	if err != nil {
+		t.Fatalf("config from core: %v", err)
+	}
+	if cfg.Password != "bridge-password" {
+		t.Fatalf("password = %q, want alias value", cfg.Password)
+	}
+}
