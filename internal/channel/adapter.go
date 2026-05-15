@@ -43,6 +43,8 @@ type MediaAttachment struct {
 	ContentType string    `json:"content_type"`
 	SizeBytes   int64     `json:"size_bytes,omitempty"`
 	Caption     string    `json:"caption,omitempty"`
+	Data        []byte    `json:"data,omitempty"`
+	TransportID string    `json:"transport_id,omitempty"`
 }
 
 // MediaType classifies attachment content.

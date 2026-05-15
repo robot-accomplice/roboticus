@@ -151,6 +151,15 @@ cannot import Go internals. It MUST use dashboard websocket/webchannel topics
 and confirmed control commands for internal UI behavior, backed by the same
 shared producers and services used by API routes or local surfaces.
 
+Media ingress follows the same connector boundary. A connector or first-party
+surface MAY identify transport-native media objects, capture local browser
+media with explicit consent, and attach bytes or transport references to the
+canonical message contract. It MUST NOT perform STT, TTS policy, camera/photo
+interpretation, model routing, media retention policy, or vision-specific
+prompting. Those behaviors MUST live behind shared runtime media services and
+the unified pipeline so Web, Telegram, CLI, TUI, and future channels execute
+the same code path.
+
 #### Rationale
 
 Goboticus uses a factory-oriented architecture. The unified pipeline is the

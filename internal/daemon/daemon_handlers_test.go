@@ -76,9 +76,18 @@ func TestHandleInbound_TerminalFailurePathStopsTypingBeforeReply(t *testing.T) {
 	text := string(source)
 
 	runIdx := strings.Index(text, "result, err := pipeline.RunPipeline")
-	closeIdx := strings.Index(text, "close(typingDone)")
-	errIdx := strings.Index(text, "if err != nil {")
-	replyIdx := strings.Index(text, "d.sendPipelineFailureReply(ctx, msg, err)")
+	closeIdx := strings.Index(text[runIdx:], "close(typingDone)")
+	if closeIdx >= 0 {
+		closeIdx += runIdx
+	}
+	errIdx := strings.Index(text[closeIdx:], "if err != nil {")
+	if errIdx >= 0 {
+		errIdx += closeIdx
+	}
+	replyIdx := strings.Index(text[errIdx:], "d.sendPipelineFailureReply(ctx, msg, err)")
+	if replyIdx >= 0 {
+		replyIdx += errIdx
+	}
 	presenterIdx := strings.Index(text, "pipeline.UserVisibleFailureMessage(err)")
 
 	for name, idx := range map[string]int{

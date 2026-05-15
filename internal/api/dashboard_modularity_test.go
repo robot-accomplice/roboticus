@@ -330,6 +330,30 @@ func TestDashboard_SettingsRendersMediaDeviceInventoryFromWebsocketTopic(t *test
 	}
 }
 
+func TestDashboard_SessionSendSupportsMediaOverWebsocketControl(t *testing.T) {
+	data, err := os.ReadFile("dashboard_spa.html")
+	if err != nil {
+		t.Skipf("dashboard_spa.html not found: %v", err)
+	}
+	content := string(data)
+	for _, needle := range []string{
+		"id=\"session-media-file\"",
+		"id=\"btn-session-camera\"",
+		"id=\"btn-session-mic\"",
+		"navigator.mediaDevices.getUserMedia",
+		"App._pendingSessionMedia",
+		"media: App._pendingSessionMedia",
+		"_wsControlRequest('agent.message.send'",
+	} {
+		if !strings.Contains(content, needle) {
+			t.Fatalf("dashboard session media websocket contract missing %q", needle)
+		}
+	}
+	if strings.Contains(content, "/api/media") || strings.Contains(content, "/api/voice") || strings.Contains(content, "/api/camera") {
+		t.Fatal("dashboard session media must not use same-origin REST")
+	}
+}
+
 func TestDashboard_SettingsChannelsRenderFullDefaultFieldShapes(t *testing.T) {
 	data, err := os.ReadFile("dashboard_spa.html")
 	if err != nil {

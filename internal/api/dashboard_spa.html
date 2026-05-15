@@ -1265,6 +1265,59 @@
     return '<button class="copy-id-btn" data-copy-id="' + esc(id) + '" title="' + esc(title || 'Copy ID') + '"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="5" y="5" width="8" height="8" rx="1" stroke="currentColor" stroke-width="1.3"/><path d="M3 11V3a1 1 0 011-1h8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></button>';
   }
   function truncate(s, n) { return (s && s.length > n) ? s.slice(0, n) + '\u2026' : (s || ''); }
+  function sessionMediaKind(file) {
+    var type = (file && file.type || '').toLowerCase();
+    if (type.indexOf('image/') === 0) return 'image';
+    if (type.indexOf('audio/') === 0) return 'audio';
+    if (type.indexOf('video/') === 0) return 'video';
+    return 'document';
+  }
+  function sessionMediaFromBlob(blob, filename) {
+    return new Promise(function(resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function() {
+        var raw = String(reader.result || '');
+        var comma = raw.indexOf(',');
+        resolve({
+          type: sessionMediaKind(blob),
+          filename: filename || blob.name || 'session-media',
+          content_type: blob.type || 'application/octet-stream',
+          size_bytes: blob.size || 0,
+          data: comma >= 0 ? raw.slice(comma + 1) : raw
+        });
+      };
+      reader.onerror = function() { reject(reader.error || new Error('media read failed')); };
+      reader.readAsDataURL(blob);
+    });
+  }
+  function refreshSessionMediaChips() {
+    var host = document.getElementById('session-media-chips');
+    if (!host || !window.App) return;
+    var media = App._pendingSessionMedia || [];
+    if (!media.length) { host.innerHTML = ''; return; }
+    host.innerHTML = media.map(function(item, idx) {
+      return '<span class="badge muted" style="font-size:0.625rem;margin-right:0.25rem">' + esc(item.type || 'media') + ': ' + esc(item.filename || 'attachment') + ' <button class="linklike" data-session-media-remove="' + idx + '" style="margin-left:0.25rem">x</button></span>';
+    }).join('');
+  }
+  async function captureSessionCameraFrame() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('camera capture is not available in this browser');
+    var stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+    try {
+      var video = document.createElement('video');
+      video.srcObject = stream;
+      await video.play();
+      await new Promise(function(resolve) { setTimeout(resolve, 250); });
+      var canvas = document.createElement('canvas');
+      canvas.width = video.videoWidth || 1280;
+      canvas.height = video.videoHeight || 720;
+      canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+      var blob = await new Promise(function(resolve) { canvas.toBlob(resolve, 'image/jpeg', 0.88); });
+      if (!blob) throw new Error('camera frame capture failed');
+      return sessionMediaFromBlob(blob, 'camera-frame.jpg');
+    } finally {
+      stream.getTracks().forEach(function(track) { track.stop(); });
+    }
+  }
   function ctxSegmentClass(key) { return 'ctx-k-' + String(key || 'unknown').replace(/[^a-zA-Z0-9_-]/g, '_'); }
   function ctxFootprintPercent(seg, budget) {
     var pct = Number(seg && seg.pct);
@@ -3747,6 +3800,9 @@
     ws: null,
     _agentStatus: null,
     _sessionsSnapshot: null,
+    _pendingSessionMedia: [],
+    _sessionRecorder: null,
+    _sessionRecordingChunks: [],
     _resolveActiveAgentId: function() {
       var self = this;
       if (self._activeAgentId) return Promise.resolve(self._activeAgentId);
@@ -4292,7 +4348,7 @@
               : (!isOrchestratorSession ? 'subagent session' : '');
             var inputArea = isReadOnly
               ? '<div style="padding:0.75rem 1rem;background:rgba(245,158,11,0.08);border-top:1px solid var(--border-ghost);font-size:0.8125rem;color:var(--muted);text-align:center">\ud83d\udd12 Read-only (' + readOnlyReason + ')</div>'
-              : '<div class="session-chat-input"><textarea id="session-msg-input" placeholder="Type a message\u2026" rows="1" autocomplete="off"></textarea><button class="btn" id="btn-send-msg">' + uiBtnLabel('send', 'Send') + '</button></div>';
+              : '<div class="session-media-chips" id="session-media-chips"></div><div class="session-chat-input"><input id="session-media-file" type="file" accept="image/*,audio/*,video/*,.pdf,.txt,.md" style="display:none" multiple><button class="btn secondary" id="btn-session-attach" title="Attach media or file">Attach</button><button class="btn secondary" id="btn-session-camera" title="Capture a consented camera frame">Camera</button><button class="btn secondary" id="btn-session-mic" title="Record a voice message">Mic</button><textarea id="session-msg-input" placeholder="Type a message\u2026" rows="1" autocomplete="off"></textarea><button class="btn" id="btn-send-msg">' + uiBtnLabel('send', 'Send') + '</button></div>';
             return '<div class="session-chat-wrap"><div class="session-chat-header"><button class="btn secondary" style="font-size:0.75rem;padding:0.3rem 0.75rem" id="btn-back-sessions">' + uiBtnLabel('back', 'Back') + '</button><span style="font-weight:600">' + esc(chatAgentLabel) + '</span><span class="session-nick" title="' + esc(self._activeSession.id) + '" style="color:var(--muted);font-size:0.75rem">' + esc(chatLabel) + '</span>' + copyIdBtn(self._activeSession.id) + (isReadOnly ? ' <span class="badge" style="font-size:0.5rem;padding:1px 5px;background:var(--warning);color:#000;vertical-align:middle">AUTO</span>' : '') + '</div><div class="message-thread">' + msgs + '</div>' + inputArea + '</div>';
           });
         }
@@ -10170,13 +10226,73 @@
       }).catch(function(err) { toast(err.message || 'Failed', 'error'); });
       return;
     }
+    var mediaRemove = e.target.closest('[data-session-media-remove]');
+    if (mediaRemove) {
+      var removeIdx = Number(mediaRemove.getAttribute('data-session-media-remove'));
+      if (!Number.isNaN(removeIdx)) App._pendingSessionMedia.splice(removeIdx, 1);
+      refreshSessionMediaChips();
+      return;
+    }
+    if (e.target.closest('#btn-session-attach')) {
+      var mediaFileInput = document.getElementById('session-media-file');
+      if (mediaFileInput) mediaFileInput.click();
+      return;
+    }
+    if (e.target.closest('#btn-session-camera')) {
+      var camBtn = document.getElementById('btn-session-camera');
+      if (camBtn) { camBtn.disabled = true; camBtn.textContent = 'Capturing...'; }
+      captureSessionCameraFrame().then(function(media) {
+        App._pendingSessionMedia.push(media);
+        refreshSessionMediaChips();
+        toast('Camera frame attached');
+      }).catch(function(err) {
+        toast((err && err.message) || 'Camera capture failed', 'error');
+      }).finally(function() {
+        if (camBtn) { camBtn.disabled = false; camBtn.textContent = 'Camera'; }
+      });
+      return;
+    }
+    if (e.target.closest('#btn-session-mic')) {
+      var micBtn = document.getElementById('btn-session-mic');
+      if (App._sessionRecorder && App._sessionRecorder.state === 'recording') {
+        App._sessionRecorder.stop();
+        if (micBtn) micBtn.textContent = 'Mic';
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+        toast('Microphone recording is not available in this browser', 'error');
+        return;
+      }
+      navigator.mediaDevices.getUserMedia({ audio: true, video: false }).then(function(stream) {
+        App._sessionRecordingChunks = [];
+        var recorder = new MediaRecorder(stream);
+        App._sessionRecorder = recorder;
+        recorder.ondataavailable = function(ev) { if (ev.data && ev.data.size) App._sessionRecordingChunks.push(ev.data); };
+        recorder.onstop = function() {
+          stream.getTracks().forEach(function(track) { track.stop(); });
+          var blob = new Blob(App._sessionRecordingChunks, { type: recorder.mimeType || 'audio/webm' });
+          sessionMediaFromBlob(blob, 'voice-message.webm').then(function(media) {
+            App._pendingSessionMedia.push(media);
+            refreshSessionMediaChips();
+            toast('Voice message attached');
+          }).catch(function(err) { toast((err && err.message) || 'Voice recording failed', 'error'); });
+          App._sessionRecorder = null;
+        };
+        recorder.start();
+        if (micBtn) micBtn.textContent = 'Stop';
+        toast('Recording microphone; click Stop when done');
+      }).catch(function(err) {
+        toast((err && err.message) || 'Microphone access failed', 'error');
+      });
+      return;
+    }
     if (e.target.closest('#btn-send-msg')) {
       e.preventDefault();
       e.stopPropagation();
       if (App._sendingMessage) return;
       var input = document.getElementById('session-msg-input');
       var msg = input ? input.value.trim() : '';
-      if (!msg || !App._activeSession) return;
+      if ((!msg && !(App._pendingSessionMedia || []).length) || !App._activeSession) return;
       App._sendingMessage = true;
       input.value = '';
       input.disabled = true;
@@ -10232,8 +10348,11 @@
           var response = await App._wsControlRequest('agent.message.send', {
             content: msg,
             session_id: App._activeSession.id,
-            agent_id: App._activeSession.agent_id || 'default'
+            agent_id: App._activeSession.agent_id || 'default',
+            media: App._pendingSessionMedia
           }, 180000);
+          App._pendingSessionMedia = [];
+          refreshSessionMediaChips();
           if (response.session_id) App._activeSession.id = response.session_id;
           streamModel = response.model || '';
           accumulated = response.content || '';
@@ -11962,6 +12081,17 @@
     }
   });
   if (content) content.addEventListener('change', function(e) {
+    if (e.target && e.target.id === 'session-media-file') {
+      var files = Array.prototype.slice.call(e.target.files || []);
+      Promise.all(files.map(function(file) { return sessionMediaFromBlob(file, file.name); })).then(function(media) {
+        App._pendingSessionMedia = App._pendingSessionMedia.concat(media);
+        refreshSessionMediaChips();
+        e.target.value = '';
+      }).catch(function(err) {
+        toast((err && err.message) || 'Media attachment failed', 'error');
+      });
+      return;
+    }
     if (e.target && e.target.id === 'mem-session-select') { App._memorySessionId = e.target.value; App._memoryPage = 0; App.navigate('memory'); return; }
     if (e.target && e.target.id === 'traces-session-select') { App._tracesSessionId = e.target.value; App.navigate('metrics'); return; }
     if (e.target && e.target.id === 'flight-session-select') { App._flightSessionId = e.target.value; App._flightTurnId = ''; App.navigate('metrics'); return; }

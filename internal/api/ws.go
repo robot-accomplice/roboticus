@@ -17,6 +17,7 @@ import (
 	"roboticus/internal/agent/tools"
 	"roboticus/internal/agentstate"
 	"roboticus/internal/api/routes"
+	"roboticus/internal/channel"
 	"roboticus/internal/channelstate"
 	"roboticus/internal/core"
 	"roboticus/internal/cronstate"
@@ -24,6 +25,7 @@ import (
 	"roboticus/internal/llm"
 	"roboticus/internal/mcp"
 	"roboticus/internal/mcpstate"
+	"roboticus/internal/mediaingress"
 	"roboticus/internal/pipeline"
 	"roboticus/internal/plugin"
 	"roboticus/internal/pluginstate"
@@ -988,7 +990,11 @@ func handleAgentMessageControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 	sessionID, _ := cmd.Patch["session_id"].(string)
 	agentID, _ := cmd.Patch["agent_id"].(string)
 	requestID, _ := cmd.Patch["request_id"].(string)
-	if strings.TrimSpace(content) == "" {
+	media, err := mediaAttachmentsFromPatch(cmd.Patch["media"])
+	if err != nil {
+		return controlErrorWithRequest("agent.message.error", "invalid_media", err.Error(), nil, requestID)
+	}
+	if strings.TrimSpace(content) == "" && len(media) == 0 {
 		return controlErrorWithRequest("agent.message.error", "empty_content", "message content is required", nil, requestID)
 	}
 	if strings.TrimSpace(agentID) == "" {
@@ -998,12 +1004,21 @@ func handleAgentMessageControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 	if agentName == "" {
 		agentName = "Roboticus"
 	}
+	cfg := core.DefaultConfig()
+	if deps.Config != nil {
+		cfg = *deps.Config
+	}
+	prepared, err := mediaingress.Prepare(ctx, cfg, content, media)
+	if err != nil {
+		return controlErrorWithRequest("agent.message.error", "media_ingress_failed", pipeline.UserVisibleFailureMessage(err), nil, requestID)
+	}
 	outcome, err := pipeline.RunPipeline(ctx, deps.Pipeline, pipeline.PresetDashboard(), pipeline.Input{
-		Content:   content,
-		SessionID: sessionID,
-		AgentID:   agentID,
-		AgentName: agentName,
-		Platform:  "websocket",
+		Content:      prepared.Content,
+		ContentParts: prepared.Parts,
+		SessionID:    sessionID,
+		AgentID:      agentID,
+		AgentName:    agentName,
+		Platform:     "websocket",
 	})
 	if err != nil {
 		return controlErrorWithRequest("agent.message.error", "pipeline_failed", pipeline.UserVisibleFailureMessage(err), nil, requestID)
@@ -1026,6 +1041,21 @@ func handleAgentMessageControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 		},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
+}
+
+func mediaAttachmentsFromPatch(raw any) ([]channel.MediaAttachment, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	body, err := json.Marshal(raw)
+	if err != nil {
+		return nil, err
+	}
+	var media []channel.MediaAttachment
+	if err := json.Unmarshal(body, &media); err != nil {
+		return nil, err
+	}
+	return media, nil
 }
 
 func handleSessionsCreateControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {

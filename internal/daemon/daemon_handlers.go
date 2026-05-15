@@ -16,6 +16,7 @@ import (
 
 	"roboticus/internal/channel"
 	"roboticus/internal/core"
+	"roboticus/internal/mediaingress"
 	"roboticus/internal/pipeline"
 )
 
@@ -69,14 +70,27 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 		TrustedSenderIDs:    trustedIDs,
 	}
 
+	mediaCfg := core.DefaultConfig()
+	if d.cfg != nil {
+		mediaCfg = *d.cfg
+	}
+	prepared, err := mediaingress.Prepare(ctx, mediaCfg, msg.Content, msg.Media)
+	if err != nil {
+		close(typingDone)
+		log.Error().Err(err).Str("platform", msg.Platform).Msg("media ingress error")
+		d.sendPipelineFailureReply(ctx, msg, err)
+		return
+	}
+
 	cfg := pipeline.PresetChannel(msg.Platform)
 	result, err := pipeline.RunPipeline(ctx, d.pipe, cfg, pipeline.Input{
-		Content:   msg.Content,
-		Platform:  msg.Platform,
-		SenderID:  msg.SenderID,
-		ChatID:    msg.ChatID,
-		AgentName: agentName,
-		Claim:     claim,
+		Content:      prepared.Content,
+		ContentParts: prepared.Parts,
+		Platform:     msg.Platform,
+		SenderID:     msg.SenderID,
+		ChatID:       msg.ChatID,
+		AgentName:    agentName,
+		Claim:        claim,
 	})
 	close(typingDone) // Stop typing indicator loop (orDone).
 	if err != nil {

@@ -19,6 +19,7 @@ const (
 	AudioOgg  AudioFormat = "ogg"
 	AudioPCM  AudioFormat = "pcm"
 	AudioAIFF AudioFormat = "aiff"
+	AudioWebM AudioFormat = "webm"
 )
 
 const (
@@ -73,6 +74,26 @@ type Config struct {
 	MinConfidence float64
 	APIKey        string
 	APIBaseURL    string
+}
+
+func ConfigFromCore(cfg core.Config) Config {
+	return Config{
+		Enabled:          cfg.Voice.Enabled,
+		STTBackend:       cfg.Voice.STTBackend,
+		TTSBackend:       cfg.Voice.TTSBackend,
+		STTModel:         cfg.Voice.STTModel,
+		TTSModel:         cfg.Voice.TTSModel,
+		TTSVoice:         cfg.Voice.TTSVoice,
+		TTSPath:          cfg.Voice.TTSPath,
+		WhisperPath:      cfg.Voice.WhisperPath,
+		WhisperModelPath: cfg.Voice.WhisperModelPath,
+		InputDeviceID:    cfg.Voice.InputDeviceID,
+		OutputDeviceID:   cfg.Voice.OutputDeviceID,
+		SampleRate:       cfg.Voice.SampleRate,
+		MinConfidence:    cfg.Voice.MinConfidence,
+		APIKey:           "",
+		APIBaseURL:       cfg.Voice.APIBaseURL,
+	}
 }
 
 type TranscriptionRequest struct {

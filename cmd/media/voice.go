@@ -490,23 +490,7 @@ func voiceAudioForConverse(cmd *cobra.Command, args []string, vcfg voice.Config)
 }
 
 func voiceConfigFromCore(cfg core.Config) voice.Config {
-	return voice.Config{
-		Enabled:          cfg.Voice.Enabled,
-		STTBackend:       cfg.Voice.STTBackend,
-		TTSBackend:       cfg.Voice.TTSBackend,
-		STTModel:         cfg.Voice.STTModel,
-		TTSModel:         cfg.Voice.TTSModel,
-		TTSVoice:         cfg.Voice.TTSVoice,
-		TTSPath:          cfg.Voice.TTSPath,
-		WhisperPath:      cfg.Voice.WhisperPath,
-		WhisperModelPath: cfg.Voice.WhisperModelPath,
-		InputDeviceID:    cfg.Voice.InputDeviceID,
-		OutputDeviceID:   cfg.Voice.OutputDeviceID,
-		SampleRate:       cfg.Voice.SampleRate,
-		MinConfidence:    cfg.Voice.MinConfidence,
-		APIKey:           "",
-		APIBaseURL:       cfg.Voice.APIBaseURL,
-	}
+	return voice.ConfigFromCore(cfg)
 }
 
 func audioFormatFromPath(path string) voice.AudioFormat {

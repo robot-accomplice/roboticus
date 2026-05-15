@@ -1,0 +1,178 @@
+package mediaingress
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/voice"
+)
+
+// Result is the canonical pipeline-facing representation of a surface message.
+type Result struct {
+	Content string
+	Parts   []llm.ContentPart
+}
+
+// Prepare converts transport-normalized media into canonical pipeline content
+// without letting connectors perform speech, vision, routing, or retention policy.
+func Prepare(ctx context.Context, cfg core.Config, content string, media []channel.MediaAttachment) (*Result, error) {
+	result := &Result{Content: strings.TrimSpace(content)}
+	for _, item := range media {
+		part, text, err := prepareOne(ctx, cfg, item)
+		if err != nil {
+			return nil, err
+		}
+		if part.Type != "" {
+			result.Parts = append(result.Parts, part)
+		}
+		if strings.TrimSpace(text) != "" && result.Content == "" {
+			result.Content = strings.TrimSpace(text)
+		}
+	}
+	if result.Content != "" && len(result.Parts) > 0 {
+		result.Parts = append([]llm.ContentPart{{Type: llm.ContentPartText, Text: result.Content}}, result.Parts...)
+	}
+	if result.Content == "" && len(result.Parts) > 0 {
+		result.Content = llm.ContentPartsTextProjection(result.Parts)
+	}
+	if len(result.Parts) > 0 {
+		if err := llm.ValidateContentParts(result.Parts); err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+func prepareOne(ctx context.Context, cfg core.Config, item channel.MediaAttachment) (llm.ContentPart, string, error) {
+	switch item.Type {
+	case channel.MediaAudio:
+		return prepareAudio(ctx, cfg, item)
+	case channel.MediaImage:
+		return prepareImage(item), "", nil
+	case channel.MediaVideo, channel.MediaDocument:
+		return prepareFileRef(item), "", nil
+	default:
+		return llm.ContentPart{}, "", fmt.Errorf("unsupported media attachment type %q", item.Type)
+	}
+}
+
+func prepareAudio(ctx context.Context, cfg core.Config, item channel.MediaAttachment) (llm.ContentPart, string, error) {
+	audio, err := attachmentBytes(item)
+	if err != nil {
+		return llm.ContentPart{}, "", err
+	}
+	svc, err := voice.NewService(voice.ConfigFromCore(cfg))
+	if err != nil {
+		return llm.ContentPart{}, "", err
+	}
+	req := voice.TranscriptionRequest{
+		Audio:         audio,
+		Format:        audioFormat(item),
+		SourceChannel: llm.SourceVoice,
+		StorageRef:    storageRef(item, "audio"),
+		Filename:      item.Filename,
+		ContentType:   item.ContentType,
+	}
+	transcript, err := svc.Transcribe(ctx, req)
+	if err != nil {
+		return llm.ContentPart{}, "", err
+	}
+	return voice.AudioContentPart(req, transcript), transcript.Text, nil
+}
+
+func prepareImage(item channel.MediaAttachment) llm.ContentPart {
+	if len(item.Data) == 0 && item.SourceURL == "" {
+		ref := prepareFileRef(item)
+		ref.MediaType = firstNonEmpty(ref.MediaType, "image/jpeg")
+		return ref
+	}
+	mediaType := firstNonEmpty(item.ContentType, "image/jpeg")
+	part := llm.ImageBase64Part(mediaType, base64.StdEncoding.EncodeToString(item.Data))
+	part.Name = item.Filename
+	part.SizeBytes = int64(len(item.Data))
+	if item.SizeBytes > 0 {
+		part.SizeBytes = item.SizeBytes
+	}
+	part.Source = "channel"
+	part.Provenance = llm.ProvenanceUserSupplied
+	part.StorageRef = storageRef(item, "image")
+	part.Consent = llm.ConsentGranted
+	part.Retention = llm.RetentionEphemeral
+	if len(item.Data) == 0 && item.SourceURL != "" {
+		part = llm.ImageURLPart(item.SourceURL)
+		part.Name = item.Filename
+		part.Source = "channel"
+		part.Provenance = llm.ProvenanceUserSupplied
+		part.Consent = llm.ConsentGranted
+		part.Retention = llm.RetentionEphemeral
+	}
+	return part
+}
+
+func prepareFileRef(item channel.MediaAttachment) llm.ContentPart {
+	return llm.ContentPart{
+		Type:       llm.ContentPartFileRef,
+		Name:       item.Filename,
+		MediaType:  item.ContentType,
+		SizeBytes:  item.SizeBytes,
+		Source:     "channel",
+		Provenance: llm.ProvenanceUserSupplied,
+		StorageRef: storageRef(item, string(item.Type)),
+		URL:        item.SourceURL,
+		Consent:    llm.ConsentGranted,
+		Retention:  llm.RetentionEphemeral,
+	}
+}
+
+func attachmentBytes(item channel.MediaAttachment) ([]byte, error) {
+	if len(item.Data) > 0 {
+		return item.Data, nil
+	}
+	if strings.TrimSpace(item.LocalPath) == "" {
+		return nil, fmt.Errorf("audio attachment has no bytes or local path")
+	}
+	return os.ReadFile(item.LocalPath)
+}
+
+func audioFormat(item channel.MediaAttachment) voice.AudioFormat {
+	media := strings.ToLower(item.ContentType)
+	name := strings.ToLower(item.Filename)
+	switch {
+	case strings.Contains(media, "ogg") || strings.HasSuffix(name, ".ogg"):
+		return voice.AudioOgg
+	case strings.Contains(media, "opus") || strings.HasSuffix(name, ".opus"):
+		return voice.AudioOpus
+	case strings.Contains(media, "mpeg") || strings.Contains(media, "mp3") || strings.HasSuffix(name, ".mp3"):
+		return voice.AudioMP3
+	case strings.Contains(media, "aiff") || strings.HasSuffix(name, ".aiff"):
+		return voice.AudioAIFF
+	case strings.Contains(media, "webm") || strings.HasSuffix(name, ".webm"):
+		return voice.AudioWebM
+	case strings.HasSuffix(name, ".wav"):
+		return voice.AudioWav
+	default:
+		return voice.AudioWav
+	}
+}
+
+func storageRef(item channel.MediaAttachment, kind string) string {
+	id := firstNonEmpty(item.TransportID, item.Filename, filepath.Base(item.LocalPath), kind)
+	id = strings.ReplaceAll(id, " ", "_")
+	return "ephemeral://channel/" + kind + "/" + id
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}

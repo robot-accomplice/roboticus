@@ -552,7 +552,7 @@
       "status": "partial",
       "summary": "Audio, speech, camera frames, images, and files become canonical multimodal message parts before entering the same pipeline as text turns.",
       "trigger": "Operator uses voice conversation, camera capture, or multimodal input.",
-      "actors": ["operator", "cli", "external-channel-adapters"],
+      "actors": ["operator", "cli", "web-dashboard", "external-channel-adapters"],
       "steps": [
         {
           "id": "select-media-device",
@@ -569,6 +569,14 @@
           "action": "grant consent and capture media",
           "summary": "The runtime captures audio or camera frames only with explicit permission and records provenance.",
           "data": ["media-capture"]
+        },
+        {
+          "id": "normalize-transport-media",
+          "from": "web-dashboard",
+          "to": "media-services",
+          "action": "prepare channel media",
+          "summary": "Web session controls and external channels attach transport-normalized media metadata or bytes; internal/mediaingress converts those attachments into canonical content parts and invokes runtime STT where needed.",
+          "data": ["media-capture", "operator-input", "telemetry"]
         },
         {
           "id": "process-media",
@@ -597,6 +605,7 @@
       ],
       "guarantees": [
         "Connectors remain transport-only for media.",
+        "Transport surfaces may attach media bytes or references but do not interpret the media.",
         "Users can identify and select the intended media devices before capture or playback.",
         "Full voice is not complete until bidirectional audible conversation works.",
         "Vision is not complete until a real captured frame grounds a response or action."

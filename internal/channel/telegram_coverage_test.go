@@ -103,6 +103,69 @@ func TestTelegramProcessWebhook(t *testing.T) {
 	}
 }
 
+func TestTelegramProcessWebhook_MediaMessageIsNotDropped(t *testing.T) {
+	a := NewTelegramAdapter(TelegramConfig{
+		Token:          "tok",
+		AllowedChatIDs: []int64{111},
+	})
+	msg, err := a.ProcessWebhook([]byte(`{
+		"update_id":5,
+		"message":{
+			"message_id":45,
+			"from":{"id":99,"username":"bob"},
+			"chat":{"id":111,"type":"private"},
+			"date":1700000000,
+			"caption":"What is this?",
+			"photo":[
+				{"file_id":"small","file_unique_id":"small-u","width":320,"height":180,"file_size":100},
+				{"file_id":"large","file_unique_id":"large-u","width":1920,"height":1080,"file_size":1000}
+			]
+		}
+	}`))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if msg == nil {
+		t.Fatal("expected media message, got nil")
+	}
+	if msg.Content != "What is this?" {
+		t.Fatalf("content = %q", msg.Content)
+	}
+	if len(msg.Media) != 1 {
+		t.Fatalf("media len = %d", len(msg.Media))
+	}
+	if msg.Media[0].Type != MediaImage || msg.Media[0].TransportID != "large" || msg.Media[0].SizeBytes != 1000 {
+		t.Fatalf("media = %#v", msg.Media[0])
+	}
+}
+
+func TestTelegramRecv_MediaMessageDownloadsFileBytes(t *testing.T) {
+	mock := &telegramMockHTTP{
+		responses: []mockResponse{
+			{200, `{"ok":true,"result":[{"update_id":5,"message":{"message_id":45,"from":{"id":99},"chat":{"id":111,"type":"private"},"date":1700000000,"caption":"What is this?","photo":[{"file_id":"large","file_unique_id":"large-u","width":1920,"height":1080,"file_size":1000}]}}]}`},
+			{200, `{"ok":true,"result":{"file_path":"photos/scene.jpg"}}`},
+			{200, `image-bytes`},
+		},
+	}
+	a := NewTelegramAdapterWithHTTP(TelegramConfig{
+		Token:          "tok",
+		AllowedChatIDs: []int64{111},
+	}, mock)
+	msg, err := a.Recv(context.Background())
+	if err != nil {
+		t.Fatalf("recv: %v", err)
+	}
+	if msg == nil || msg.Content != "What is this?" {
+		t.Fatalf("message = %#v", msg)
+	}
+	if len(msg.Media) != 1 {
+		t.Fatalf("media len = %d", len(msg.Media))
+	}
+	if got := string(msg.Media[0].Data); got != "image-bytes" {
+		t.Fatalf("downloaded data = %q", got)
+	}
+}
+
 func TestTelegramProcessWebhook_InvalidJSON(t *testing.T) {
 	a := NewTelegramAdapter(TelegramConfig{Token: "tok"})
 	_, err := a.ProcessWebhook([]byte(`{invalid`))

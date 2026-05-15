@@ -989,6 +989,47 @@ func TestWebSocketControl_AgentMessageUsesDashboardPreset(t *testing.T) {
 	}
 }
 
+func TestWebSocketControl_AgentMessageCarriesMediaThroughPipeline(t *testing.T) {
+	runner := &recordingRunner{outcome: &pipeline.Outcome{
+		SessionID: "s1",
+		MessageID: "m1",
+		Content:   "described",
+		Model:     "test/model",
+	}}
+	payload, err := json.Marshal(ControlCommand{
+		Command: controlAgentMessageSend,
+		Patch: map[string]any{
+			"request_id": "r-send",
+			"content":    "Describe this image.",
+			"session_id": "s1",
+			"agent_id":   "duncan",
+			"media": []map[string]any{{
+				"type":         "image",
+				"filename":     "scene.jpg",
+				"content_type": "image/jpeg",
+				"data":         "aW1hZ2UtYnl0ZXM=",
+			}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal send: %v", err)
+	}
+	cfg := core.DefaultConfig()
+	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{Config: &cfg, Pipeline: runner, AgentName: "Duncan"}, payload)
+	if msg.Type != "agent.message.response" {
+		t.Fatalf("message type = %q data=%#v", msg.Type, msg.Data)
+	}
+	if runner.input.Content != "Describe this image." {
+		t.Fatalf("content = %q", runner.input.Content)
+	}
+	if len(runner.input.ContentParts) != 2 {
+		t.Fatalf("content parts len = %d, want text + image", len(runner.input.ContentParts))
+	}
+	if runner.input.ContentParts[1].Type != "image_base64" || runner.input.ContentParts[1].Name != "scene.jpg" {
+		t.Fatalf("image part = %#v", runner.input.ContentParts[1])
+	}
+}
+
 func TestWebSocketControl_TurnFeedbackUsesSessionState(t *testing.T) {
 	store := testutil.TempStore(t)
 	if _, err := store.ExecContext(context.Background(), `INSERT INTO sessions (id, agent_id, scope_key) VALUES ('s1', 'a1', 'test')`); err != nil {
