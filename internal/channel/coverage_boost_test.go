@@ -203,8 +203,13 @@ func TestEmailIsSenderAllowed(t *testing.T) {
 	}
 
 	e2 := NewEmailAdapter(EmailConfig{})
-	if e2.isSenderAllowed("anyone@anywhere.com") {
-		t.Error("empty allowlist with DenyOnEmpty should reject")
+	if !e2.isSenderAllowed("anyone@anywhere.com") {
+		t.Error("empty email sender allowlist should accept mailbox mail by default")
+	}
+
+	e3 := NewEmailAdapter(EmailConfig{DenyOnEmpty: true})
+	if e3.isSenderAllowed("anyone@anywhere.com") {
+		t.Error("explicit DenyOnEmpty should reject empty sender allowlist")
 	}
 }
 
