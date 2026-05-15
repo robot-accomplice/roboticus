@@ -1030,6 +1030,19 @@ func TestWebSocketControl_AgentMessageCarriesMediaThroughPipeline(t *testing.T) 
 	}
 }
 
+func TestWebSocketReadLimitAllowsConfiguredMediaPayloads(t *testing.T) {
+	cfg := core.DefaultConfig()
+	got := websocketReadLimitBytes(&cfg)
+	mediaBytes := cfg.Multimodal.MaxImageSizeBytes +
+		cfg.Multimodal.MaxAudioSizeBytes +
+		cfg.Multimodal.MaxVideoSizeBytes +
+		cfg.Multimodal.MaxDocumentSizeBytes
+	wantMin := int64(float64(mediaBytes)*base64ExpansionRatio) + websocketReadLimitOverheadBytes
+	if got < wantMin {
+		t.Fatalf("read limit = %d, want at least configured media payload budget %d", got, wantMin)
+	}
+}
+
 func TestWebSocketControl_TurnFeedbackUsesSessionState(t *testing.T) {
 	store := testutil.TempStore(t)
 	if _, err := store.ExecContext(context.Background(), `INSERT INTO sessions (id, agent_id, scope_key) VALUES ('s1', 'a1', 'test')`); err != nil {

@@ -157,7 +157,7 @@
       "type": "service",
       "name": "Dashboard websocket topic/control plane",
       "summary": "Dashboard-private topic snapshot, event, and control command seam for browser UI state and mutations.",
-      "responsibilities": ["Deliver topic snapshots/events.", "Dispatch confirmed control commands.", "Return typed control errors.", "Avoid becoming a business-logic owner."],
+      "responsibilities": ["Deliver topic snapshots/events.", "Dispatch confirmed control commands.", "Accept configured-size media control payloads.", "Return typed control errors.", "Avoid becoming a business-logic owner."],
       "owner": "internal/api/ws.go and internal/api/ws_topics.go",
       "sourcePaths": ["internal/api/ws.go", "internal/api/ws_topics.go", "internal/api/ws_control_test.go"],
       "runtime": "Go WebSocket handler",

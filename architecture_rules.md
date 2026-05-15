@@ -150,6 +150,18 @@ The browser dashboard is a different class of first-party surface because it
 cannot import Go internals. It MUST use dashboard websocket/webchannel topics
 and confirmed control commands for internal UI behavior, backed by the same
 shared producers and services used by API routes or local surfaces.
+Dashboard websocket controls that carry media MUST size their transport limit
+from runtime multimodal media limits. The websocket seam is not allowed to
+silently preserve a framework default that makes configured media sizes
+impossible to submit.
+
+Verifier retries are correction turns, not fresh action-discovery turns. They
+MUST default to the existing evidence context with no structured tools. A
+verifier retry may expose a narrow tool surface only when the retry plan names
+a specific authoritative evidence-gathering obligation, such as reading a
+prompt-named source artifact. Generic verifier retries must not widen tools or
+send tool definitions to a model that was otherwise selected for a media,
+conversation, or no-tool response.
 
 Media ingress follows the same connector boundary. A connector or first-party
 surface MAY identify transport-native media objects, capture local browser

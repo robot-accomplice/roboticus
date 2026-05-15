@@ -26,7 +26,7 @@
       "title": "Browser dashboard uses websocket topics/control, not internal REST",
       "context": "The browser cannot import Go internals, but using same-origin REST as an internal bus bypasses intended control and auth boundaries.",
       "decision": "The dashboard hydrates and updates through websocket topics/events and mutates through confirmed websocket control commands backed by shared producers/services.",
-      "consequences": ["Dashboard controls must be validated for websocket behavior.", "Disconnected states must be clear to users.", "API routes remain external integration surfaces."],
+      "consequences": ["Dashboard controls must be validated for websocket behavior.", "Media-bearing websocket controls must size their read limits from runtime media limits instead of framework defaults.", "Disconnected states must be clear to users.", "API routes remain external integration surfaces."],
       "relatedNodes": ["web-dashboard", "websocket-control-plane", "api-server"],
       "relatedFlows": ["dashboard-control", "first-party-state-sync"]
     },
@@ -39,6 +39,16 @@
       "consequences": ["API callsites from first-party surfaces are architectural defects.", "External API clients remain supported.", "This rule may only be reconsidered after real authentication and TLS support exist."],
       "relatedNodes": ["api-server", "external-api-client", "web-dashboard", "cli", "tui"],
       "relatedFlows": ["external-api-request", "dashboard-control", "first-party-local-control"]
+    },
+    {
+      "id": "verifier-retries-no-tools-by-default",
+      "status": "accepted",
+      "title": "Verifier retries default to no structured tools",
+      "context": "Verifier retries are correction turns over already observed evidence. Reusing or widening the original tool surface can send structured tools to models selected for media or conversation routes that do not support tools.",
+      "decision": "Generic verifier retries clear structured tools. Only retry plans with a named authoritative evidence-gathering obligation may retain a narrow tool surface.",
+      "consequences": ["Media and conversation retries do not fail because the final model lacks tool support.", "Source-artifact corrections may still use a confined read-oriented tool surface.", "Verifier policy remains centralized in the pipeline retry planner."],
+      "relatedNodes": ["unified-pipeline", "llm-service", "skill-plugin-system"],
+      "relatedFlows": ["interactive-turn", "media-turn"]
     },
     {
       "id": "local-surfaces-direct-services",

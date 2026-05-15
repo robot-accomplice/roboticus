@@ -110,6 +110,26 @@ type WSHandlerDeps struct {
 	Snapshots    map[string]TopicSnapshotFunc // topic → snapshot generator
 }
 
+const (
+	base64ExpansionRatio                  = 4.0 / 3.0
+	websocketReadLimitOverheadBytes int64 = 256 << 10
+)
+
+func websocketReadLimitBytes(cfg *core.Config) int64 {
+	effective := core.DefaultConfig()
+	if cfg != nil {
+		effective = *cfg
+	}
+	mediaBytes := effective.Multimodal.MaxImageSizeBytes +
+		effective.Multimodal.MaxAudioSizeBytes +
+		effective.Multimodal.MaxVideoSizeBytes +
+		effective.Multimodal.MaxDocumentSizeBytes
+	if mediaBytes <= 0 {
+		return int64(core.MaxUserMessageBytes) + websocketReadLimitOverheadBytes
+	}
+	return int64(float64(mediaBytes)*base64ExpansionRatio) + websocketReadLimitOverheadBytes
+}
+
 // HandleWebSocket upgrades an HTTP connection to a WebSocket and streams events.
 // Supports topic-based subscriptions: clients send {"type":"subscribe","topics":["workspace","stats"]}
 // and only receive events matching their subscribed topics. Unfiltered events (like pipeline
@@ -132,6 +152,7 @@ func HandleWebSocket(deps WSHandlerDeps) http.HandlerFunc {
 			log.Warn().Err(err).Msg("websocket upgrade failed")
 			return
 		}
+		conn.SetReadLimit(websocketReadLimitBytes(deps.Config))
 		defer func() { _ = conn.CloseNow() }()
 
 		ctx := r.Context()

@@ -465,6 +465,29 @@ func TestBuildVerifierRetryPlan_SourceArtifactUnreadPrefersSourceReadTools(t *te
 	}
 }
 
+func TestBuildVerifierRetryPlan_GenericRetryClearsStructuredTools(t *testing.T) {
+	result := VerificationResult{
+		Passed: false,
+		Issues: []VerificationIssue{{
+			Code:   "multipart_undercovered",
+			Detail: "the response appears to cover 0/2 requested parts",
+		}},
+	}
+	selected := []llm.ToolDef{
+		{Type: "function", Function: llm.ToolFuncDef{Name: "search_memories"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "get_runtime_context"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "write_file"}},
+	}
+
+	plan := buildVerifierRetryPlan(result, VerificationContext{}, selected)
+	if len(plan.ToolDefs) != 0 {
+		t.Fatalf("generic verifier retry tool defs = %d, want 0", len(plan.ToolDefs))
+	}
+	if plan.CorrectionReason == "" {
+		t.Fatal("generic verifier retry should record why tools were cleared")
+	}
+}
+
 func TestVerifyResponse_AllowsDirectArtifactClaimWhenExactProofOverridesStaleGaps(t *testing.T) {
 	ctx := VerificationContext{
 		UserPrompt:        "Create tmp/out.txt containing exactly hello",

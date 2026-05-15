@@ -16,8 +16,9 @@ type verifierRetryPlan struct {
 
 func buildVerifierRetryPlan(result VerificationResult, ctx VerificationContext, selected []llm.ToolDef) verifierRetryPlan {
 	plan := verifierRetryPlan{
-		Message:  result.RetryMessage(),
-		ToolDefs: selected,
+		Message:          result.RetryMessage(),
+		ToolDefs:         []llm.ToolDef{},
+		CorrectionReason: "generic verifier retry revises against existing evidence without structured tools",
 	}
 
 	if !result.HasIssue("source_artifact_unread") || len(ctx.SourceArtifacts) == 0 {
@@ -25,6 +26,8 @@ func buildVerifierRetryPlan(result VerificationResult, ctx VerificationContext, 
 	}
 
 	plan.Message = buildSourceArtifactRetryMessage(result, ctx)
+	plan.ToolDefs = selected
+	plan.CorrectionReason = ""
 
 	filtered := prioritizeSourceReadRetryTools(selected)
 	if len(filtered) != len(selected) {
