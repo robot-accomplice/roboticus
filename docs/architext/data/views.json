@@ -62,25 +62,142 @@
       ]
     },
     {
-      "id": "first-party-surfaces",
-      "name": "First-Party Surface Boundaries",
-      "type": "c4-container",
-      "summary": "Contrasts browser dashboard webchannels with local CLI/TUI direct service access and external API clients.",
+      "id": "c4-context-roboticus",
+      "name": "Roboticus C4 Context",
+      "type": "c4-context",
+      "summary": "Shows Roboticus entry points, runtime boundary, external API clients, and configured model providers at system context level.",
       "lanes": [
         {
-          "id": "local-process-surfaces",
-          "name": "Local Process Surfaces",
-          "nodeIds": ["cli", "tui", "unified-pipeline", "sqlite-store", "config-keystore"]
+          "id": "people-and-external-clients",
+          "name": "People and External Clients",
+          "nodeIds": ["operator", "external-api-client"]
         },
         {
-          "id": "browser-surface",
-          "name": "Browser Surface",
-          "nodeIds": ["web-dashboard", "websocket-control-plane", "api-server"]
+          "id": "entry-points",
+          "name": "Roboticus Entry Points",
+          "nodeIds": ["cli", "web-dashboard", "external-channel-adapters"]
         },
         {
-          "id": "external-surface",
-          "name": "External Surface",
-          "nodeIds": ["external-api-client", "api-server"]
+          "id": "runtime-boundary",
+          "name": "Roboticus Runtime Boundary",
+          "nodeIds": ["daemon-runtime", "api-server"]
+        },
+        {
+          "id": "external-runtime-dependencies",
+          "name": "External Runtime Dependencies",
+          "nodeIds": ["external-model-providers", "local-model-provider"]
+        }
+      ]
+    },
+    {
+      "id": "c4-container-local-runtime",
+      "name": "Local Runtime Containers",
+      "type": "c4-container",
+      "summary": "Shows local CLI and TUI access to the daemon, pipeline, state store, and configuration boundary.",
+      "lanes": [
+        {
+          "id": "operator",
+          "name": "Operator",
+          "nodeIds": ["operator"]
+        },
+        {
+          "id": "local-surfaces",
+          "name": "Local Surfaces",
+          "nodeIds": ["cli", "tui"]
+        },
+        {
+          "id": "runtime-core",
+          "name": "Runtime Core",
+          "nodeIds": ["daemon-runtime", "unified-pipeline"]
+        },
+        {
+          "id": "local-state",
+          "name": "Local State",
+          "nodeIds": ["sqlite-store", "config-keystore"]
+        }
+      ]
+    },
+    {
+      "id": "c4-container-dashboard-control",
+      "name": "Dashboard Control Containers",
+      "type": "c4-container",
+      "summary": "Shows the dashboard websocket topic and control command seam used by the first-party browser UI.",
+      "lanes": [
+        {
+          "id": "browser-client",
+          "name": "Browser Client",
+          "nodeIds": ["web-dashboard"]
+        },
+        {
+          "id": "dashboard-control-plane",
+          "name": "Dashboard Control Plane",
+          "nodeIds": ["websocket-control-plane"]
+        },
+        {
+          "id": "runtime-collaborators",
+          "name": "Runtime Collaborators",
+          "nodeIds": ["unified-pipeline", "scheduler"]
+        },
+        {
+          "id": "state-and-config",
+          "name": "State and Config",
+          "nodeIds": ["sqlite-store", "config-keystore"]
+        }
+      ]
+    },
+    {
+      "id": "c4-container-public-api",
+      "name": "Public API Containers",
+      "type": "c4-container",
+      "summary": "Shows externally addressable API routes, dashboard API access, and API server runtime collaborators.",
+      "lanes": [
+        {
+          "id": "api-clients",
+          "name": "API Clients",
+          "nodeIds": ["web-dashboard", "external-api-client"]
+        },
+        {
+          "id": "api-boundary",
+          "name": "API Boundary",
+          "nodeIds": ["api-server"]
+        },
+        {
+          "id": "runtime-collaborators",
+          "name": "Runtime Collaborators",
+          "nodeIds": ["websocket-control-plane", "unified-pipeline", "llm-service", "observability-system"]
+        },
+        {
+          "id": "state",
+          "name": "State",
+          "nodeIds": ["sqlite-store"]
+        }
+      ]
+    },
+    {
+      "id": "c4-component-unified-pipeline",
+      "name": "Unified Pipeline Component Scope",
+      "type": "c4-component",
+      "summary": "Scopes the unified pipeline and its major runtime collaborators for request-to-response behavior.",
+      "lanes": [
+        {
+          "id": "component-scope",
+          "name": "Component Scope",
+          "nodeIds": ["unified-pipeline"]
+        },
+        {
+          "id": "context-and-tools",
+          "name": "Context and Tools",
+          "nodeIds": ["memory-system", "skill-plugin-system", "mcp-system"]
+        },
+        {
+          "id": "models-and-evidence",
+          "name": "Models and Evidence",
+          "nodeIds": ["llm-service", "observability-system"]
+        },
+        {
+          "id": "state",
+          "name": "State",
+          "nodeIds": ["sqlite-store"]
         }
       ]
     },

@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 2,
+  "installedAt": "2026-05-14T10:38:18.634Z",
+  "updatedAt": "2026-05-14T10:38:18.634Z",
+  "source": "architext-cli",
+  "cliVersion": "1.0.0",
+  "operation": "sync",
+  "dataPolicy": "preserved",
+  "copiedInstallMigrated": false,
+  "instructionFiles": {
+    "AGENTS.md": true,
+    "CLAUDE.md": true
+  },
+  "managedInstructions": [],
+  "gitignoreManaged": true,
+  "rootScriptsManaged": true,
+  "lastValidation": {
+    "ok": true,
+    "at": "2026-05-15T08:48:59.850Z"
+  }
+}
