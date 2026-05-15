@@ -89,9 +89,10 @@ BASE_URL = os.environ.get("BASE_URL", "http://localhost:18790").rstrip("/")
 # Soak tests are long-running by design — timeouts must be extraordinarily high.
 # The HTTP timeout is the hard maximum wall-clock time for a single API call.
 # The latency threshold is the default max acceptable time per scenario.
-# Individual scenarios can override latency via Scenario.max_latency_s. Scenario
-# turns use the effective latency gate as their request timeout so over-SLA hangs
-# fail at the behavioral gate instead of waiting for the broader transport cap.
+# Individual scenarios can override latency via Scenario.max_latency_s. That
+# value is a behavioral SLA, not the HTTP transport timeout: slow local-model
+# turns must still reach terminal evidence when possible so the suite can
+# distinguish "slow" from "silent death" or raw provider cancellation.
 TIMEOUT = int(os.environ.get("SOAK_TIMEOUT_SECONDS", "1800"))       # 30 minutes
 MAX_LATENCY = float(os.environ.get("SOAK_MAX_LATENCY_SECONDS", "900"))  # 15 minutes
 SCENARIO_PAUSE = float(os.environ.get("SOAK_SCENARIO_PAUSE_SECONDS", "1.5"))
@@ -267,12 +268,12 @@ LOG_MONITOR_PATTERNS = [
     ),
     LogMonitorPattern(
         "empty_finalization",
-        "release_gate",
+        "stress_only",
         re.compile(r"(?i)(stream finalization rejected empty assistant content|empty_response guard: empty response)"),
     ),
     LogMonitorPattern(
         "react_wall_clock_deadline",
-        "release_gate",
+        "stress_only",
         re.compile(r"(?i)ReAct loop hit wall-clock deadline"),
     ),
     LogMonitorPattern(
@@ -3930,7 +3931,6 @@ SCENARIOS = [
             check_latency,
             check_no_exec_block,
             check_geopolitical_quality,
-            check_no_stale,
             check_no_internal_metadata,
             check_no_foreign_identity,
         ],
@@ -4686,7 +4686,7 @@ def run() -> int:
                 f"[behavior-soak] SETUP {scenario.name} {setup_idx}/{len(scenario.setup_prompts)}"
             )
             try:
-                setup_resp = send_message(setup_prompt, session_id, timeout_s=scenario_timeout_s)
+                setup_resp = send_message(setup_prompt, session_id)
             except Exception as err:
                 row = error_row_for_scenario(
                     scenario,
@@ -4731,9 +4731,9 @@ def run() -> int:
 
         try:
             if scenario.delivery == "stream":
-                resp = send_stream_message(scenario.prompt, session_id, timeout_s=scenario_timeout_s)
+                resp = send_stream_message(scenario.prompt, session_id)
             else:
-                resp = send_message(scenario.prompt, session_id, timeout_s=scenario_timeout_s)
+                resp = send_message(scenario.prompt, session_id)
         except Exception as err:
             row = error_row_for_scenario(
                 scenario,

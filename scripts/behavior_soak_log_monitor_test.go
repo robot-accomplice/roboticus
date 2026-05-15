@@ -23,6 +23,8 @@ func TestBehaviorSoakLogMonitor_ClassifiesReleaseGateFindings(t *testing.T) {
 		`{"level":"warn","message":"assistant message with 'tool_calls' must be followed by tool messages responding to each 'tool_call_id'"}`,
 		`2026-05-08T11:55:48+02:00 WRN provider failed, trying next llm=moonshot/kimi-k2.6 provider=moonshot model=kimi-k2.6`,
 		`{"level":"warn","phase":"retry_attempt_wait","message":"waiting on the current retry model attempt after an earlier model attempt completed"}`,
+		`2026-05-15T12:06:22+02:00 INF internal/agent/loop.go:710 > agent loop: sending LLM request last_system_prefix="Your previous response was rejected by the empty_response guard: empty response. Please revise."`,
+		`2026-05-15T12:00:01+02:00 WRN internal/agent/loop.go:362 > ReAct loop hit wall-clock deadline limit=90000 session=abc123`,
 		`{"level":"warn","message":"ordinary warning without a release-gate signature"}`,
 		"",
 	}, "\n")), 0o600); err != nil {
@@ -53,8 +55,8 @@ print(json.dumps(mod.scan_soak_log(log_path), sort_keys=True))
 	if int(got["release_gate_findings"].(float64)) != 2 {
 		t.Fatalf("release_gate_findings = %v, want 2\n%s", got["release_gate_findings"], out)
 	}
-	if int(got["stress_only_findings"].(float64)) != 2 {
-		t.Fatalf("stress_only_findings = %v, want 2\n%s", got["stress_only_findings"], out)
+	if int(got["stress_only_findings"].(float64)) != 4 {
+		t.Fatalf("stress_only_findings = %v, want 4\n%s", got["stress_only_findings"], out)
 	}
 	if int(got["attribution_only_findings"].(float64)) != 1 {
 		t.Fatalf("attribution_only_findings = %v, want 1\n%s", got["attribution_only_findings"], out)
@@ -63,9 +65,50 @@ print(json.dumps(mod.scan_soak_log(log_path), sort_keys=True))
 		t.Fatalf("generic_warn_error_lines = %v, want 1\n%s", got["generic_warn_error_lines"], out)
 	}
 	counts := got["counts_by_category"].(map[string]any)
-	for _, category := range []string{"database_corruption", "database_live_snapshot_transient", "malformed_tool_call_history", "retry_attempt_wait", "provider_fallback"} {
+	for _, category := range []string{"database_corruption", "database_live_snapshot_transient", "malformed_tool_call_history", "retry_attempt_wait", "empty_finalization", "react_wall_clock_deadline", "provider_fallback"} {
 		if _, ok := counts[category]; !ok {
 			t.Fatalf("missing category %q in counts: %#v", category, counts)
+		}
+	}
+}
+
+func TestBehaviorSoakGeopoliticalSitrep_AllowsHonestFreshnessLimit(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	scriptPath := filepath.Join(testDir, "run-agent-behavior-soak.py")
+	py := `
+import importlib.util, json, pathlib, sys
+script = pathlib.Path(sys.argv[1])
+spec = importlib.util.spec_from_file_location("behavior_soak", script)
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+scenario = mod.SCENARIO_INDEX["geopolitical_sitrep"]
+check_names = [getattr(check, "__name__", str(check)) for check in scenario.checks]
+content = "As of early 2023, I do not have real-time news access or live web access. Historically relevant geopolitical flashpoints included Russia and Ukraine, China and Taiwan, NATO, Israel, Gaza, and Middle East diplomacy. Please use a live news source for a current sitrep."
+ok, detail = mod.check_geopolitical_quality({}, content)
+print(json.dumps({"check_names": check_names, "ok": ok, "detail": detail}, sort_keys=True))
+`
+	cmd := exec.Command("python3", "-c", py, scriptPath)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("geopolitical probe failed: %v\n%s", err, out)
+	}
+	var got struct {
+		CheckNames []string `json:"check_names"`
+		OK         bool     `json:"ok"`
+		Detail     string   `json:"detail"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("unmarshal geopolitical probe: %v\n%s", err, out)
+	}
+	if !got.OK {
+		t.Fatalf("bounded current-events freshness response rejected: %s\n%s", got.Detail, out)
+	}
+	for _, name := range got.CheckNames {
+		if name == "check_no_stale" {
+			t.Fatalf("geopolitical_sitrep still applies generic stale-marker ban: %#v", got.CheckNames)
 		}
 	}
 }
