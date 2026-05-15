@@ -16,6 +16,7 @@ import (
 
 	"roboticus/internal/channel"
 	"roboticus/internal/core"
+	"roboticus/internal/mediaegress"
 	"roboticus/internal/mediaingress"
 	"roboticus/internal/pipeline"
 )
@@ -100,8 +101,42 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 	}
 
 	if result.Content != "" {
-		_ = d.router.SendReply(ctx, msg.Platform, msg.ChatID, result.Content)
+		d.sendPipelineReply(ctx, msg, result.Content, mediaCfg)
 	}
+}
+
+func (d *Daemon) sendPipelineReply(ctx context.Context, msg channel.InboundMessage, content string, cfg core.Config) {
+	if d.router == nil {
+		return
+	}
+	if inboundHasAudio(msg.Media) {
+		if speech, err := mediaegress.PrepareSpeech(ctx, cfg, msg.Platform, content); err != nil {
+			log.Warn().Err(err).Str("platform", msg.Platform).Msg("response speech synthesis failed; falling back to text")
+		} else if speech != nil {
+			formatted := channel.FormatFor(msg.Platform).Format(content)
+			if err := d.router.SendTo(ctx, msg.Platform, channel.OutboundMessage{
+				Content:     formatted,
+				RecipientID: msg.ChatID,
+				Platform:    msg.Platform,
+				Media:       []channel.MediaAttachment{speech.Attachment},
+				Metadata: map[string]any{
+					"raw_content": content,
+				},
+			}); err == nil {
+				return
+			}
+		}
+	}
+	_ = d.router.SendReply(ctx, msg.Platform, msg.ChatID, content)
+}
+
+func inboundHasAudio(media []channel.MediaAttachment) bool {
+	for _, item := range media {
+		if item.Type == channel.MediaAudio {
+			return true
+		}
+	}
+	return false
 }
 
 func (d *Daemon) sendPipelineFailureReply(ctx context.Context, msg channel.InboundMessage, err error) {

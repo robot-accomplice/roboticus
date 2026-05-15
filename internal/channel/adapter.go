@@ -28,10 +28,11 @@ type InboundMessage struct {
 
 // OutboundMessage is a normalized message ready to send.
 type OutboundMessage struct {
-	Content     string         `json:"content"`
-	RecipientID string         `json:"recipient_id"`
-	Platform    string         `json:"platform"`
-	Metadata    map[string]any `json:"metadata,omitempty"`
+	Content     string            `json:"content"`
+	RecipientID string            `json:"recipient_id"`
+	Platform    string            `json:"platform"`
+	Media       []MediaAttachment `json:"media,omitempty"`
+	Metadata    map[string]any    `json:"metadata,omitempty"`
 }
 
 // MediaAttachment represents multimodal content.

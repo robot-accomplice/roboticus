@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +26,7 @@ import (
 	"roboticus/internal/llm"
 	"roboticus/internal/mcp"
 	"roboticus/internal/mcpstate"
+	"roboticus/internal/mediaegress"
 	"roboticus/internal/mediaingress"
 	"roboticus/internal/pipeline"
 	"roboticus/internal/plugin"
@@ -1026,6 +1028,22 @@ func handleAgentMessageControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 	if deps.Bus != nil {
 		deps.Bus.NotifyTopicChanged(TopicSessions)
 	}
+	var responseAudio map[string]any
+	if synthesizeResponse, _ := cmd.Patch["synthesize_response"].(bool); synthesizeResponse {
+		speech, speechErr := mediaegress.PrepareSpeech(ctx, cfg, "websocket", outcome.Content)
+		if speechErr != nil {
+			log.Warn().Err(speechErr).Str("session", outcome.SessionID).Msg("response speech synthesis failed")
+		} else if speech != nil {
+			responseAudio = map[string]any{
+				"filename":     speech.Attachment.Filename,
+				"content_type": speech.Attachment.ContentType,
+				"data":         base64.StdEncoding.EncodeToString(speech.Attachment.Data),
+				"size_bytes":   speech.Attachment.SizeBytes,
+				"backend":      speech.Backend,
+				"voice":        speech.Voice,
+			}
+		}
+	}
 	return ServerMessage{
 		Type: "agent.message.response",
 		Data: map[string]any{
@@ -1038,6 +1056,7 @@ func handleAgentMessageControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 			"tokens_in":   outcome.TokensIn,
 			"tokens_out":  outcome.TokensOut,
 			"react_turns": outcome.ReactTurns,
+			"audio":       responseAudio,
 		},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}

@@ -160,6 +160,12 @@ prompting. Those behaviors MUST live behind shared runtime media services and
 the unified pipeline so Web, Telegram, CLI, TUI, and future channels execute
 the same code path.
 
+Media egress follows the same rule in reverse. Surfaces MAY transport
+runtime-prepared audio bytes or references, but they MUST NOT decide whether to
+speak, select a TTS backend, clean/sanitize speech text, or synthesize speech.
+Those decisions and transformations belong to shared runtime media services
+after the canonical assistant response exists.
+
 #### Rationale
 
 Goboticus uses a factory-oriented architecture. The unified pipeline is the

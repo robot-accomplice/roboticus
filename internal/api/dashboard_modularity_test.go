@@ -343,6 +343,8 @@ func TestDashboard_SessionSendSupportsMediaOverWebsocketControl(t *testing.T) {
 		"navigator.mediaDevices.getUserMedia",
 		"App._pendingSessionMedia",
 		"media: App._pendingSessionMedia",
+		"synthesize_response: wantsAudio",
+		"playSessionResponseAudio(response.audio)",
 		"_wsControlRequest('agent.message.send'",
 	} {
 		if !strings.Contains(content, needle) {

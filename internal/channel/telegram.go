@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"strconv"
 	"strings"
@@ -276,11 +277,17 @@ func (t *TelegramAdapter) isChatAllowed(chatID int64) bool {
 // tries MarkdownV2 with fallback to plain text.
 func (t *TelegramAdapter) Send(ctx context.Context, msg OutboundMessage) error {
 	if strings.TrimSpace(msg.Content) == "" {
-		return nil // Telegram rejects empty messages (400 Bad Request)
+		if !t.sendFirstAudio(ctx, msg) {
+			return nil // Telegram rejects empty messages (400 Bad Request)
+		}
+		return nil
 	}
 
 	// Best-effort typing indicator.
 	t.sendChatAction(ctx, msg.RecipientID, "typing")
+	if t.sendFirstAudio(ctx, msg) {
+		return nil
+	}
 
 	if raw, ok := rawOutboundContent(msg); ok {
 		for _, rawChunk := range chunkText(raw, 4096) {
@@ -297,6 +304,71 @@ func (t *TelegramAdapter) Send(ctx context.Context, msg OutboundMessage) error {
 		if err := t.sendMessage(ctx, msg.RecipientID, chunk, telegramUnescapeMarkdownV2(chunk)); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func (t *TelegramAdapter) sendFirstAudio(ctx context.Context, msg OutboundMessage) bool {
+	for _, media := range msg.Media {
+		if media.Type != MediaAudio || len(media.Data) == 0 {
+			continue
+		}
+		t.sendChatAction(ctx, msg.RecipientID, "upload_voice")
+		if err := t.sendVoice(ctx, msg.RecipientID, msg.Content, media); err != nil {
+			log.Warn().Err(err).Str("channel", "telegram").Msg("telegram response audio send failed; falling back to text")
+			return false
+		}
+		return true
+	}
+	return false
+}
+
+func (t *TelegramAdapter) sendVoice(ctx context.Context, chatID, caption string, media MediaAttachment) error {
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	if err := writer.WriteField("chat_id", chatID); err != nil {
+		return err
+	}
+	if trimmed := strings.TrimSpace(caption); trimmed != "" {
+		if len(trimmed) > 1024 {
+			trimmed = trimmed[:1024]
+		}
+		if err := writer.WriteField("caption", trimmed); err != nil {
+			return err
+		}
+	}
+	filename := firstNonEmpty(media.Filename, "assistant-response.ogg")
+	part, err := writer.CreateFormFile("voice", filename)
+	if err != nil {
+		return err
+	}
+	if _, err := part.Write(media.Data); err != nil {
+		return err
+	}
+	if err := writer.Close(); err != nil {
+		return err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, "POST", t.apiURL("sendVoice"), &body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	resp, err := t.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	respBody, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("telegram sendVoice %d: %s", resp.StatusCode, string(respBody))
+	}
+	var result struct {
+		OK          bool   `json:"ok"`
+		Description string `json:"description"`
+	}
+	if err := json.Unmarshal(respBody, &result); err == nil && !result.OK {
+		return fmt.Errorf("telegram sendVoice failed: %s", result.Description)
 	}
 	return nil
 }

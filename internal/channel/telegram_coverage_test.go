@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -136,6 +137,42 @@ func TestTelegramProcessWebhook_MediaMessageIsNotDropped(t *testing.T) {
 	}
 	if msg.Media[0].Type != MediaImage || msg.Media[0].TransportID != "large" || msg.Media[0].SizeBytes != 1000 {
 		t.Fatalf("media = %#v", msg.Media[0])
+	}
+}
+
+func TestTelegramSend_WithResponseAudioUsesSendVoice(t *testing.T) {
+	mock := &telegramMockHTTP{
+		responses: []mockResponse{
+			{200, `{"ok":true}`},
+			{200, `{"ok":true,"result":{"message_id":1}}`},
+		},
+	}
+	a := NewTelegramAdapterWithHTTP(TelegramConfig{Token: "tok"}, mock)
+	err := a.Send(context.Background(), OutboundMessage{
+		Content:     "Spoken response",
+		RecipientID: "123",
+		Media: []MediaAttachment{{
+			Type:        MediaAudio,
+			Filename:    "assistant-response.wav",
+			ContentType: "audio/wav",
+			Data:        []byte("audio-bytes"),
+		}},
+	})
+	if err != nil {
+		t.Fatalf("send audio response: %v", err)
+	}
+	voiceBody := ""
+	for i, path := range mock.paths {
+		if strings.Contains(path, "sendVoice") && i < len(mock.bodies) {
+			voiceBody = mock.bodies[i]
+			break
+		}
+	}
+	if voiceBody == "" {
+		t.Fatalf("paths = %#v, want a sendVoice call", mock.paths)
+	}
+	if !strings.Contains(voiceBody, "audio-bytes") || !strings.Contains(voiceBody, "Spoken response") {
+		t.Fatalf("sendVoice multipart body = %q", voiceBody)
 	}
 }
 

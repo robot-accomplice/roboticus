@@ -599,13 +599,14 @@
           "from": "media-services",
           "to": "operator",
           "action": "synthesize and play response",
-          "summary": "For voice conversation, the response must be audibly delivered to count as working.",
+          "summary": "After the canonical assistant response exists, shared media egress prepares optional TTS audio for capable surfaces. Surfaces transport those bytes or render explicit fallback text; they do not choose TTS policy or synthesize locally.",
           "data": ["media-capture", "operator-input"]
         }
       ],
       "guarantees": [
         "Connectors remain transport-only for media.",
         "Transport surfaces may attach media bytes or references but do not interpret the media.",
+        "Transport surfaces may deliver runtime-prepared response audio but do not synthesize it.",
         "Users can identify and select the intended media devices before capture or playback.",
         "Full voice is not complete until bidirectional audible conversation works.",
         "Vision is not complete until a real captured frame grounds a response or action."

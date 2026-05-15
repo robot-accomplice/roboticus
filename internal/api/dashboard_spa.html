@@ -1290,6 +1290,23 @@
       reader.readAsDataURL(blob);
     });
   }
+  function sessionWantsResponseAudio() {
+    return (App._pendingSessionMedia || []).some(function(media) {
+      return media && media.type === 'audio';
+    });
+  }
+  function playSessionResponseAudio(audio) {
+    if (!audio || !audio.data || !audio.content_type) return;
+    try {
+      var player = new Audio('data:' + audio.content_type + ';base64,' + audio.data);
+      var pending = player.play();
+      if (pending && typeof pending.catch === 'function') {
+        pending.catch(function(err) { toast((err && err.message) || 'Response audio playback failed', 'error'); });
+      }
+    } catch (err) {
+      toast((err && err.message) || 'Response audio playback failed', 'error');
+    }
+  }
   function refreshSessionMediaChips() {
     var host = document.getElementById('session-media-chips');
     if (!host || !window.App) return;
@@ -10325,6 +10342,7 @@
         var contentEl = null;
         var streamModel = '';
         var accumulated = '';
+        var wantsAudio = sessionWantsResponseAudio();
         function ensureAssistantStreamBubble() {
           var tb2 = document.getElementById('thinking-bubble');
           if (tb2) tb2.remove();
@@ -10349,7 +10367,8 @@
             content: msg,
             session_id: App._activeSession.id,
             agent_id: App._activeSession.agent_id || 'default',
-            media: App._pendingSessionMedia
+            media: App._pendingSessionMedia,
+            synthesize_response: wantsAudio
           }, 180000);
           App._pendingSessionMedia = [];
           refreshSessionMediaChips();
@@ -10363,6 +10382,7 @@
           if (asstBubble) {
             setHtml(asstBubble, '<div class="message-role">' + esc(assistantLabelFinal) + (finalMeta ? ' ' + finalMeta : '') + '</div><div>' + renderSafeMarkdown(accumulated) + '</div>');
           }
+          playSessionResponseAudio(response.audio);
           App._wsSubscribe(['sessions']);
         } catch(err) {
           var errMsg2 = err.message || 'Agent failed to respond';
