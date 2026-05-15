@@ -55,6 +55,8 @@ Central index for this repository’s docs. **Normative** items define what you 
 | Connector business-logic audit | [docs/testing/v1.0.8-connector-business-logic-audit.md](testing/v1.0.8-connector-business-logic-audit.md) |
 | Release code audit | [docs/testing/v1.0.8-release-code-audit.md](testing/v1.0.8-release-code-audit.md) |
 | v1.1.0 architecture rules audit | [docs/testing/v1.1.0-architecture-rules-audit.md](testing/v1.1.0-architecture-rules-audit.md) |
+| v1.1.0 practical DeepSeek media drill | [docs/testing/v1.1.0-practical-deepseek-media-drill.md](testing/v1.1.0-practical-deepseek-media-drill.md) |
+| v1.1.0 Windows stale-sidecar drill | [docs/testing/v1.1.0-windows-stale-sidecar-drill.md](testing/v1.1.0-windows-stale-sidecar-drill.md) |
 | Deployment / upgrade audit | [docs/testing/v1.0.8-deployment-upgrade-audit.md](testing/v1.0.8-deployment-upgrade-audit.md) |
 | Procedures / checklists | [docs/testing/](testing/) |
 
