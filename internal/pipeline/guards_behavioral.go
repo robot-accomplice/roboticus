@@ -1191,6 +1191,13 @@ func (g *InternalProtocolGuard) Check(content string) GuardResult {
 			Reason: "raw XML/HTML-like markup leaked outside a fenced code block",
 		}
 	}
+	if containsRawToolInvocationJSONOutsideCodeBlock(content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "raw tool invocation JSON leaked outside a fenced code block",
+		}
+	}
 	modified := content
 	for _, marker := range internalProtocolMarkers {
 		if strings.Contains(modified, marker) {
@@ -1237,10 +1244,15 @@ func (g *InternalProtocolGuard) Check(content string) GuardResult {
 }
 
 var xmlLikeTagPattern = regexp.MustCompile(`(?i)</?[a-z][a-z0-9:_-]*(?:\s+[^<>\n]*)?/?>`)
+var toolInvocationJSONObjectPattern = regexp.MustCompile(`(?is)\{.{0,1000}(?:"name"\s*:\s*"[^"]+".{0,1000}"arguments"\s*:|"arguments"\s*:.{0,1000}"name"\s*:\s*"[^"]+").{0,1000}\}`)
 var boundaryMarkerPlaceholderPattern = regexp.MustCompile(`(?i)\[BOUNDARY:[^\]\s]*\]`)
 
 func containsRawXMLOutsideCodeBlock(content string) bool {
 	return xmlLikeTagPattern.MatchString(stripFencedCodeBlocks(content))
+}
+
+func containsRawToolInvocationJSONOutsideCodeBlock(content string) bool {
+	return toolInvocationJSONObjectPattern.MatchString(stripFencedCodeBlocks(content))
 }
 
 func stripFencedCodeBlocks(content string) string {

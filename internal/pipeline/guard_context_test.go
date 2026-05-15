@@ -180,6 +180,27 @@ func TestInternalProtocolGuardAllowsXMLInsideFencedCodeBlock(t *testing.T) {
 	}
 }
 
+func TestInternalProtocolGuardRejectsRawToolInvocationJSON(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	result := g.Check(`I need to search first.
+
+[{"name": "query_knowledge_graph", "arguments": {"operation": "path"}}]`)
+	if result.Passed {
+		t.Fatal("raw JSON tool invocation should not be user-facing output")
+	}
+	if !result.Retry {
+		t.Fatal("raw JSON tool invocation leak should request retry")
+	}
+}
+
+func TestInternalProtocolGuardAllowsToolInvocationJSONInsideFencedCodeBlock(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	result := g.Check("Example payload:\n```json\n[{\"name\":\"query_knowledge_graph\",\"arguments\":{\"operation\":\"path\"}}]\n```")
+	if !result.Passed {
+		t.Fatalf("JSON inside fenced code block should pass, got reason: %s", result.Reason)
+	}
+}
+
 func TestInternalProtocolGuardRejectsHallucinatedInjectionAlert(t *testing.T) {
 	g := &InternalProtocolGuard{}
 	ctx := &GuardContext{
