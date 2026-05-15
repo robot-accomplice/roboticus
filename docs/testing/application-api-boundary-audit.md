@@ -42,7 +42,7 @@ loopback and are outside this audit.
 | `cmd/models` benchmark and scorecard paths | Benchmark exercise/warmup/rescore/diagnostics/reset/list paths have been moved off Roboticus API loopback. Direct exercise uses a local benchmark runtime and `ChannelLabel=benchmark`; no `/api/agent/message` loopback remains in the measurement path. | Closed for v1.0.8 benchmark blocker. Keep static tests that ban reintroduction. |
 | CLI local read/report commands | Most config, update, wallet, status, session read/write, scheduler read/write, memory read/search/stats, skills read/export/catalog, plugin list/info, channel list/health/dead-letter, admin stats/roster/subagents, and model diagnostics paths now use local producers. | Partially closed. Detailed command-level status remains in `docs/testing/cli-api-boundary-audit.md`. |
 | CLI live daemon controls | Commands that formerly used `/api/**` now either call local/shared services or return an explicit unavailable error until a non-REST local/control seam exists. | Closed for the current code path. Preserve the static test that rejects CLI REST loopback. |
-| TUI (`cmd/tuicmd`, `internal/tui`) | The TUI launcher and TUI session/message commands no longer perform REST calls. They are disabled until a non-REST session/message seam exists. | Closed for the current code path. The feature remains unavailable until rebuilt on a permitted seam. |
+| TUI (`cmd/tuicmd`, `internal/tui`) | The TUI launcher and TUI session/message commands no longer perform REST calls. `cmd/tuicmd` constructs an in-process local runtime and sends messages through `pipeline.RunPipeline` with the `tui` preset; `internal/tui` depends on an injected `Runner` interface and owns terminal state only. | Closed for the current code path. Preserve the static tests that reject TUI REST loopback and the local-runner tests that prove the terminal UI does not own runtime behavior. |
 | Dashboard SPA (`internal/api/dashboard_spa.html`) | Runtime same-origin `/api/**` fetches are blocked before the dashboard API helper is defined, websocket connection no longer depends on `/api/ws-ticket`, and product controls use websocket/control commands backed by shared services. Dashboard reads consume websocket snapshots/events for the validated first-party surfaces, and static tests reject same-origin `/api/**`, alternate browser transports, and native browser dialogs for product controls. Remaining dashboard work is tracked as topic/control coverage and browser evidence, not as tolerated REST debt. | Closed for internal REST loopback. Keep the first-party functionality audit open for visible-surface completion and browser drills. |
 | Webchannel topic bridge (`internal/api/ws_topics.go`) | Workspace, scheduler, themes, skills, skills catalog, plugins, channels, config capabilities/schema/keystore status, wallet, wallet service tasks, breakers, routing breaker status, routing diagnostics, benchmark exercise summaries, overview stats, stats transactions, stats efficiency, provider capacity, model-selection, recommendation, observability trace-page, delegation, agent status, available models, roster, subagents, approvals, and MCP server snapshots use shared producers. | Closed for handler replay. `ws_topics.go` must not import `httptest`, build HTTP handler maps, or invoke route handlers as state producers. |
 | Live behavior soak script (`scripts/run-agent-behavior-soak.py`) | The soak intentionally calls `/api/health`, `/api/sessions`, `/api/agent/message`, `/api/turns/{id}/tools`, and `/api/traces/{id}`. | Accepted test-harness exception. The soak validates the externally exposed daemon channel and should remain distinct from direct in-process unit/integration tests. |
@@ -68,8 +68,10 @@ unclassified dashboard `/api/**` callsite.
 
 ## Required Migration Order
 
-1. Remove CLI/TUI REST clients or disable the affected commands until a
-   non-REST local/control seam exists.
+1. Keep CLI/TUI product commands on local/shared services or approved
+   same-process runtime seams. If a live-control command lacks an approved seam,
+   disable that command with a clear operator-visible message rather than
+   reintroducing `/api/**` loopback.
 2. Move dashboard mutations off REST before adding or expanding operator
    controls. Model routing, plugin/skill installation, agency/autonomy,
    credential, filesystem, spending, publishing, scheduler, and destructive
@@ -84,8 +86,9 @@ unclassified dashboard `/api/**` callsite.
 4. Keep `ws_topics.go` on shared producers only. HTTP handler replay is now a
    release-blocking regression because topic snapshots have producers for the
    current dashboard state families.
-5. Move TUI message/session flows onto the same internal channel/pipeline seam
-   used by dashboard-private traffic.
+5. Keep TUI message/session flows on the same-process local runtime/pipeline
+   seam. The TUI may construct local runtime dependencies in-process, but it
+   must not create a second business-logic path or use REST as an internal bus.
 
 ## Release Gate
 
@@ -93,10 +96,10 @@ For v1.1.0, the blocking requirement is no executable internal REST connection
 from Web UI, TUI, or CLI product code. APIs remain available for external clients
 and API contract tests only.
 
-The broader application boundary remains open until:
+The broader application boundary remains open only for release-surface evidence,
+not because internal REST loopback remains tolerated. Before release:
 
-1. TUI message/session flows are rebuilt on an internal channel/pipeline seam.
-2. CLI live-control commands disabled in earlier passes are rebuilt on
+1. CLI live-control commands disabled in earlier passes are rebuilt on
    non-REST local/control seams where the product claims live control.
-3. First-party UI/browser evidence proves every visible dashboard control that
+2. First-party UI/browser evidence proves every visible dashboard control that
    remains in the release surface.
