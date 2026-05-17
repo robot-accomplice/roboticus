@@ -99,12 +99,6 @@ type ConfiguredAccessSummarizer interface {
 	SummarizeConfiguredAccess(ctx context.Context, session *Session, query string) string
 }
 
-// ProductKnowledgeSummarizer provides source-backed Roboticus product
-// knowledge without relying on semantic memory as durable authority.
-type ProductKnowledgeSummarizer interface {
-	SummarizeProductKnowledge(ctx context.Context, session *Session, query string) string
-}
-
 // StreamFinalizer runs post-turn work after streaming completes.
 // Connectors MUST call this after assembling the full streamed content,
 // or streaming turns will silently lose memory ingestion, embedding
@@ -145,7 +139,6 @@ type Pipeline struct {
 	dashboard        DashboardNotifier
 	capabilities     CapabilitySummarizer
 	configuredAccess ConfiguredAccessSummarizer
-	productKnowledge ProductKnowledgeSummarizer
 	workspace        string   // agent workspace root — propagated to sessions for tool sandbox
 	currentRoot      string   // current repository / process working directory for source-backed code turns
 	allowedPaths     []string // extra paths outside workspace that tools may access
@@ -173,7 +166,6 @@ type PipelineDeps struct {
 	Dashboard    DashboardNotifier
 	Capabilities CapabilitySummarizer
 	Access       ConfiguredAccessSummarizer
-	Product      ProductKnowledgeSummarizer
 
 	// Sandbox: workspace root and extra allowed paths propagated to every session.
 	Workspace     string
@@ -239,7 +231,6 @@ func New(deps PipelineDeps) *Pipeline {
 		dashboard:        deps.Dashboard,
 		capabilities:     deps.Capabilities,
 		configuredAccess: deps.Access,
-		productKnowledge: deps.Product,
 		botCmds:          NewBotCommandHandler(deps.LLM, deps.Store),
 		workspace:        deps.Workspace,
 		currentRoot:      currentRoot,
@@ -354,6 +345,8 @@ func (p *Pipeline) runStageWatchdog(ctx context.Context, tr *TraceRecorder, dr *
 				}
 				provider, _ := live.Details["provider"].(string)
 				model, _ := live.Details["model"].(string)
+				modelCallPurpose, _ := live.Details["model_call_purpose"].(string)
+				retryKind, _ := live.Details["retry_kind"].(string)
 				llmRoute := model
 				if provider != "" && model != "" {
 					llmRoute = provider + "/" + model
@@ -368,6 +361,8 @@ func (p *Pipeline) runStageWatchdog(ctx context.Context, tr *TraceRecorder, dr *
 					Str("llm", llmRoute).
 					Str("provider", provider).
 					Str("model", model).
+					Str("model_call_purpose", modelCallPurpose).
+					Str("retry_kind", retryKind).
 					Dur("running_for", cs.Duration).
 					Msg(live.Message)
 				if dr != nil {

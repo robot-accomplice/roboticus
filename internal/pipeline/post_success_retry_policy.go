@@ -44,7 +44,27 @@ type RetryDisposition struct {
 	Reason string
 }
 
+func guardExhaustionBlockedDiagnostics(result ApplyResult, ctx *GuardContext) (string, string, map[string]any) {
+	details := map[string]any{
+		"violations":   result.Violations,
+		"retry_reason": result.RetryReason,
+	}
+	if guardExhaustionIsLiveWebEvidenceGap(result, ctx) {
+		details["selected_web_read_tools"] = selectedSourceReadTools(ctx)
+		return "live web evidence blocked after bounded guard retries",
+			"The model repeatedly finalized a live-web-evidence turn without a completed web-read tool call, so the pipeline returned a grounded blocked-action response instead of generic knowledge or a false capability denial.",
+			details
+	}
+	details["selected_write_tools"] = selectedArtifactWriteTools(ctx)
+	return "artifact write blocked after bounded guard retries",
+		"The model repeatedly claimed artifact-writing success without typed artifact-write proof, so the pipeline returned a grounded blocked-action response instead of a false completion claim.",
+		details
+}
+
 func blockedOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {
+	if blocked, ok := liveWebEvidenceBlockedOutcomeForGuardExhaustion(result, ctx); ok {
+		return blocked, true
+	}
 	if !guardExhaustionIsArtifactProofGap(result, ctx) {
 		return "", false
 	}
@@ -57,6 +77,37 @@ func blockedOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (st
 			destination + ". If you want me to retry, keep the same document request and provide or confirm the exact path; I should only report success after the write is verified.", true
 	}
 	return "I could not complete the requested artifact write. No file or note has been verified as written. If you want me to retry, keep the same document request and provide or confirm the exact path; I should only report success after the write is verified.", true
+}
+
+func liveWebEvidenceBlockedOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {
+	if !guardExhaustionIsLiveWebEvidenceGap(result, ctx) {
+		return "", false
+	}
+	tools := selectedSourceReadTools(ctx)
+	if tools != "" {
+		return "Error: Required live web evidence was not produced. Selected web-read tools were available (" +
+			tools + "), but no web-read tool call completed for this turn. Nothing further was completed.", true
+	}
+	return "Error: Required live web evidence was not produced. No web-read tool call completed for this turn. Nothing further was completed.", true
+}
+
+func guardExhaustionIsLiveWebEvidenceGap(result ApplyResult, ctx *GuardContext) bool {
+	if !result.RetryRequested || ctx == nil {
+		return false
+	}
+	if requestedActionClass(ctx) != agenttools.OperationWebRead {
+		return false
+	}
+	if len(ctx.ToolResults) > 0 {
+		return false
+	}
+	if selectedSourceReadTools(ctx) == "" {
+		return false
+	}
+	reason := strings.ToLower(strings.TrimSpace(result.RetryReason))
+	return strings.Contains(reason, "action-specific tool evidence") ||
+		strings.Contains(reason, "falsely denied capability") ||
+		strings.Contains(reason, "web")
 }
 
 func recoveredOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {

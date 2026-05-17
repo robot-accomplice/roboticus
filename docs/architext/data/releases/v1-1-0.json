@@ -1,0 +1,968 @@
+{
+  "id": "v1-1-0",
+  "version": "1.1.0",
+  "name": "Roboticus v1.1.0 Release Readiness",
+  "status": "blocked",
+  "posture": "blocked",
+  "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral.",
+  "targetWindow": "Release ceremony after final gates pass",
+  "lastUpdated": "2026-05-17T23:08:00.000+02:00",
+  "updateSource": ".codex/v1.1.0-release-status.html; docs/testing/v1.1.0-manual-release-drill.md; docs/releases/v1.1.0-release-notes.md; docs/plans/v1.1.0-benchmark-output-coherence.md",
+  "scope": {
+    "required": [
+      {
+        "id": "agency-live-proof",
+        "title": "Agency/autonomy live execution proof",
+        "kind": "test",
+        "status": "complete",
+        "summary": "Live hydrated daemon proof executed an agency-approved candidate through the canonical pipeline and surfaced a typed terminal outcome through the operator agency read model.",
+        "owner": "maintainer",
+        "priority": "critical",
+        "workstreamId": "agency-autonomy",
+        "dependsOn": [],
+        "rationale": "Manual drill M-AGENCY-EXEC-01 now passes: discovery, confirmation behavior, pipeline execution identity, runtime outcome publishing, and operator-visible typed failure evidence are recorded.",
+        "decisionSource": ".codex/v1.1.0-release-status.html; docs/testing/v1.1.0-manual-release-drill.md",
+        "evidence": [
+          "docs/testing/v1.1.0-manual-release-drill.md#M-AGENCY-EXEC-01",
+          "/tmp/roboticus-agency-live-proof-terminal-20260516-192141.log"
+        ]
+      },
+      {
+        "id": "practical-deepseek-media-gate",
+        "title": "Practical DeepSeek media gate",
+        "kind": "test",
+        "status": "blocked",
+        "summary": "Web audio/TTS passed on DeepSeek. Web image passes through normal WebSocket media ingress, runtime-owned vision preprocessing, and final DeepSeek response. Telegram voice-note proof reaches central media ingress and STT. Spoken weather and fresh external-info tests exposed central web-read evidence handling; route-contract tests and fail-closed live-web-evidence blockers are now in place, but normal Telegram rerun evidence is still required.",
+        "owner": "maintainer",
+        "priority": "critical",
+        "workstreamId": "media-proofs",
+        "dependsOn": [
+          "agency-live-proof"
+        ],
+        "rationale": "The latest DeepSeek Web audio/TTS rerun passed through the normal Web path. The image leg originally exposed DeepSeek rejecting image_url content, then verifier retry erasure and media-cache replay defects. Runtime-owned vision preprocessing, retry preservation, and media cache bypass now allow the normal Web surface to pass visual proof through final route deepseek/deepseek-v4-flash. The first Telegram voice-note proof reached central media ingress but failed before pipeline execution because channel-native Ogg/Opus audio was not normalized before whisper.cpp STT. The next Telegram proof transcribed the weather request correctly, then exposed central current-info classification and web-read tool-selection debt; focused route-contract tests now cover the central fix and the normal-surface rerun remains the release evidence.",
+        "decisionSource": "docs/testing/v1.1.0-manual-release-drill.md",
+        "evidence": [
+          "docs/testing/v1.1.0-manual-release-drill.md",
+          "docs/testing/v1.1.0-practical-deepseek-media-drill.md",
+          "/tmp/roboticus-v1.1-web-deepseek-vision-preprocess-drill.json",
+          "/tmp/roboticus-v1.1-telegram-media-proof.log"
+        ]
+      },
+      {
+        "id": "windows-stale-sidecar-proof",
+        "title": "Windows stale-sidecar proof",
+        "kind": "test",
+        "status": "blocked",
+        "summary": "Shared repair tests passed, but release requires live Windows locked-sidecar stop/rerun evidence.",
+        "owner": "maintainer",
+        "priority": "high",
+        "workstreamId": "platform-repair",
+        "dependsOn": [],
+        "rationale": "The manual release drill explicitly blocks release on M-REPAIR-01 until a Windows host captures the drill output.",
+        "decisionSource": "docs/testing/v1.1.0-manual-release-drill.md",
+        "evidence": [
+          "docs/testing/v1.1.0-manual-release-drill.md",
+          "docs/testing/v1.1.0-windows-stale-sidecar-drill.md"
+        ]
+      },
+      {
+        "id": "cli-design-language",
+        "title": "Centralized CLI design language",
+        "kind": "architecture",
+        "status": "complete",
+        "summary": "Central CLI formatting primitives now exist and have been applied across benchmark, media, scheduler, channel, MCP, status, agent, memory, agency, auth, keystore, wallet, skills, mechanic, security, ingest, config, and model-summary surfaces. Destructive prompt policy is documented, broad destructive commands now use the shared typed-confirmation helper, and clean visual audit evidence is captured.",
+        "owner": "maintainer",
+        "priority": "high",
+        "workstreamId": "developer-experience",
+        "dependsOn": [],
+        "rationale": "The release status page marks this as required and warns against a one-command polish pass. Shared primitives, broad representative migrations, centralized broad-destructive confirmation, and clean visual audit evidence now exist.",
+        "decisionSource": ".codex/v1.1.0-release-status.html; docs/plans/v1.1.0-benchmark-output-coherence.md",
+        "evidence": [
+          ".codex/v1.1.0-release-status.html",
+          "docs/plans/v1.1.0-benchmark-output-coherence.md",
+          "docs/design/cli-design-language.md",
+          "internal/core/style.go",
+          "cmd/internal/cmdutil/cmdutil.go",
+          "/tmp/roboticus-v1.1-cli-visual-audit-clean-20260517-155439.log"
+        ]
+      },
+      {
+        "id": "cross-platform-bundled-tts",
+        "title": "Cross-platform bundled TTS backend",
+        "kind": "feature",
+        "status": "in-progress",
+        "summary": "Packaged Piper discovery passed locally, installer/update/release workflow contracts cover bundled Piper assets, and user-selectable Piper voices now use exact installed voice IDs instead of gender labels. The operator-heard default candidate proof accepted en_US-lessac-low; the Duncan candidate proof selected en_US-norman-medium for better gravitas. Remaining evidence is the actual release workflow publication of those assets.",
+        "owner": "maintainer",
+        "priority": "high",
+        "workstreamId": "media-proofs",
+        "dependsOn": [],
+        "rationale": "Runtime discovery, installed voice-ID resolution, and packaging contracts are proven. Final publication evidence can only be captured during the release workflow.",
+        "decisionSource": ".codex/v1.1.0-release-status.html; docs/testing/v1.1.0-manual-release-drill.md",
+        "evidence": [
+          "docs/testing/v1.1.0-manual-release-drill.md",
+          "docs/testing/v1.1.0-video-speech-integration-evidence.md",
+          "/tmp/roboticus-ryan-voice-proof.wav",
+          "/tmp/roboticus-default-lessac-low-proof.wav",
+          "/tmp/roboticus-piper-packaged-low-proof.agM7WT/proof.wav",
+          "/tmp/roboticus-duncan-norman-voice-proof.wav"
+        ]
+      },
+      {
+        "id": "knowledge-wiki-completeness",
+        "title": "Project knowledge and wiki completeness",
+        "kind": "documentation",
+        "status": "complete",
+        "summary": "Expert knowledge gate, source-controlled wiki drafts, product manifest, and Architext data are aligned with release behavior. Live wiki/site sync remains ordered after final evidence gates.",
+        "owner": "maintainer",
+        "priority": "medium",
+        "workstreamId": "release-collateral",
+        "dependsOn": [
+          "cli-design-language"
+        ],
+        "rationale": "The release status page keeps expert knowledge and Architext data in the release scope so user-facing claims match implementation reality.",
+        "decisionSource": ".codex/v1.1.0-release-status.html; docs/releases/v1.1.0-release-notes.md",
+        "evidence": [
+          "docs/releases/v1.1.0-release-notes.md",
+          "docs/plans/v1.1.0-roboticus-expert-knowledge.md",
+          "docs/operations/v1.1.0-wiki-refresh-inventory.md",
+          "docs/product-knowledge/manifest.json",
+          "docs/wiki/README.md",
+          "/tmp/roboticus-product-knowledge-pack.37fedy/product-knowledge.tar.gz"
+        ]
+      },
+      {
+        "id": "final-release-gates",
+        "title": "Final release gates after latest changes",
+        "kind": "test",
+        "status": "in-progress",
+        "summary": "Full local behavior soak passed 36/36 after stream finalization, retry taxonomy, and live-web-evidence fail-closed fixes. The log monitor reported zero same-turn retry_model_call_wait findings; remaining model-call pressure is classified as stress-only multi_step_model_call_wait. DeepSeek diagnostic behavior soaks remain blocked because the selected DeepSeek routes, including a targeted deepseek/deepseek-chat model-call smoke, returned provider governor/auth failures instead of completing as compatibility evidence.",
+        "owner": "maintainer",
+        "priority": "critical",
+        "workstreamId": "release-gates",
+        "dependsOn": [
+          "agency-live-proof",
+          "practical-deepseek-media-gate",
+          "windows-stale-sidecar-proof",
+          "cli-design-language"
+        ],
+        "rationale": "Local framework behavior is currently green on the intentional local route. Release remains blocked by external/manual gates, valid DeepSeek diagnostic evidence without provider access failures, Windows sidecar proof, and final architecture audit after the complete diff.",
+        "decisionSource": ".codex/v1.1.0-release-status.html",
+        "evidence": [
+          ".codex/v1.1.0-release-status.html",
+          "docs/testing/v1.1.0-manual-release-drill.md",
+          "architext validate /Users/jmachen/code/roboticus",
+          "go test ./...",
+          "golangci-lint run ./...",
+          "go test -race -timeout 20m ./...",
+          "go test -v -run TestLiveSmokeTest -timeout 120s .",
+          "bash scripts/run-soak-fuzz.sh",
+          "go test ./internal/api ./cmd ./internal/tui -run 'TestArchitecture|ProductSurfaces|Dashboard|TUI|FirstParty|InternalAPI|REST|Loopback|NoRoboticusAPI' -count=1",
+          "go test ./internal/api ./internal/pipeline ./internal/channel ./internal/voice ./internal/mail ./internal/camera ./internal/browser ./internal/agency ./internal/agencyexec -count=1",
+          "/tmp/roboticus-v1.1.0-local-behavior-soak-20260516-170556.json",
+          "/tmp/roboticus-v1.1.0-correction-semantics-focused-20260516-174157.json",
+          "/tmp/roboticus-v1.1.0-geopolitical-focused-20260516-175207.json",
+          "/tmp/roboticus-v1.1.0-local-behavior-soak-20260516-180011.json",
+          "/tmp/roboticus-v1.1.0-deepseek-behavior-soak-20260516-181802.json",
+          "/tmp/roboticus-v1.1.0-local-behavior-soak-20260517-200003.json",
+          "/tmp/roboticus-v1.1.0-deepseek-behavior-soak-20260517-201334.json",
+          "/tmp/roboticus-v1.1.0-local-behavior-soak-20260517-220746.json",
+          "/tmp/roboticus-v1.1.0-web-stream-targeted-20260517-220556.json",
+          "go test ./internal/pipeline -run TestPipeline_WebEvidenceRequiredBlocksAfterRepeatedNoToolAnswer -count=1",
+          "/tmp/roboticus-v1.1.0-local-behavior-soak-20260517-225209.json",
+          "/tmp/roboticus-v1.1.0-capability-denial-targeted-20260517-225022.json",
+          "/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-20260517-230637.json",
+          "/tmp/roboticus-v1.1.0-deepseek-flash-behavior-soak-20260517-230933.json",
+          "/tmp/roboticus-v1.1.0-deepseek-chat-geopolitical-20260517-233226.json"
+        ]
+      },
+      {
+        "id": "release-collateral-refresh",
+        "title": "Release collateral current",
+        "kind": "documentation",
+        "status": "planned",
+        "summary": "Update release notes, site, wiki, and architecture data only after final gates pass.",
+        "owner": "maintainer",
+        "priority": "medium",
+        "workstreamId": "release-collateral",
+        "dependsOn": [
+          "final-release-gates"
+        ],
+        "rationale": "Collateral is intentionally ordered after evidence gates to avoid publishing claims before they are proven.",
+        "decisionSource": ".codex/v1.1.0-release-status.html",
+        "evidence": [
+          "docs/releases/v1.1.0-release-notes.md"
+        ]
+      },
+      {
+        "id": "isolated-test-instance",
+        "title": "Isolated test instance mechanic",
+        "kind": "test",
+        "status": "complete",
+        "summary": "Production state archive, hydrated isolated test home, config isolation proof, and restore-from-archive workflow are complete.",
+        "owner": "maintainer",
+        "priority": "high",
+        "workstreamId": "release-gates",
+        "dependsOn": [],
+        "rationale": "This unlocked practical release drills without contaminating production state. The hydrated test home was restored from the reusable archive again on 2026-05-16 and active quick-check passed.",
+        "decisionSource": "docs/testing/v1.1.0-manual-release-drill.md",
+        "evidence": [
+          "docs/testing/v1.1.0-manual-release-drill.md",
+          "docs/operations/isolated-test-instance.md",
+          "/tmp/roboticus-dev-refresh-20260516-144346.json"
+        ]
+      },
+      {
+        "id": "voice-foundation",
+        "title": "Voice foundation and audible proof",
+        "kind": "feature",
+        "status": "complete",
+        "summary": "Whisper.cpp STT, local TTS, audible operator-confirmed voice proof, and concrete Piper installed-voice selection passed. en_US-lessac-low is the current preferred default candidate; en_US-norman-medium is the current preferred Duncan candidate.",
+        "owner": "maintainer",
+        "priority": "medium",
+        "workstreamId": "media-proofs",
+        "dependsOn": [],
+        "rationale": "Manual release drill records STT, TTS, and voice conversation evidence as passed. Piper voice selection now uses installed model IDs so users can choose voices without semantic gender labels. The operator heard en_US-lessac-low and accepted it as a viable default Roboticus voice candidate. The operator heard en_US-ryan-medium and en_US-norman-medium and judged en_US-norman-medium a better fit for Duncan-style gravitas. Always-listening wake/address behavior is documented as future runtime-owned architecture, not current release proof.",
+        "decisionSource": "docs/testing/v1.1.0-manual-release-drill.md",
+        "evidence": [
+          "docs/testing/v1.1.0-manual-release-drill.md",
+          "docs/testing/v1.1.0-video-speech-integration-evidence.md",
+          "/tmp/roboticus-ryan-voice-proof.wav",
+          "/tmp/roboticus-default-lessac-low-proof.wav",
+          "/tmp/roboticus-duncan-ryan-voice-proof.wav",
+          "/tmp/roboticus-duncan-norman-voice-proof.wav"
+        ]
+      },
+      {
+        "id": "camera-video-foundation",
+        "title": "Camera and bounded video proof",
+        "kind": "feature",
+        "status": "complete",
+        "summary": "Real camera proof and bounded frame-based video understanding passed through canonical media services. The documented long-term direction is uninterrupted, consented visual monitoring and fluid interaction through runtime media/session services.",
+        "owner": "maintainer",
+        "priority": "medium",
+        "workstreamId": "media-proofs",
+        "dependsOn": [],
+        "rationale": "The manual drill and video evidence document prove bounded media behavior while explicitly avoiding broad temporal-video claims. Continuous video monitoring remains future work and must stay centralized with consent, attention, retention, and routing policy.",
+        "decisionSource": "docs/testing/v1.1.0-manual-release-drill.md; docs/testing/v1.1.0-video-speech-integration-evidence.md",
+        "evidence": [
+          "docs/testing/v1.1.0-manual-release-drill.md",
+          "docs/testing/v1.1.0-video-speech-integration-evidence.md"
+        ]
+      },
+      {
+        "id": "mail-proof",
+        "title": "Mail support proof",
+        "kind": "feature",
+        "status": "complete",
+        "summary": "IMAP, SMTP, and POP3 proof passed through shared mail services with isolated config and keystore state.",
+        "owner": "maintainer",
+        "priority": "medium",
+        "workstreamId": "runtime-surfaces",
+        "dependsOn": [],
+        "rationale": "Mail proof is complete and no longer a v1.1.0 blocker.",
+        "decisionSource": "docs/testing/v1.1.0-manual-release-drill.md",
+        "evidence": [
+          "docs/testing/v1.1.0-manual-release-drill.md"
+        ]
+      },
+      {
+        "id": "behavior-soaks",
+        "title": "Local and DeepSeek behavior soaks",
+        "kind": "test",
+        "status": "blocked",
+        "summary": "The latest full local behavior soak from the hydrated clone passed 36/36 scenario checks, including the new greeting-plus-current-weather route, with all scorecard families at A and zero release-gate log findings. Retry telemetry has been tightened so only explicit guard/verifier/provider-fallback/tool-repair paths count as retry model-call waits; ordinary same-turn follow-up model calls are tracked separately. The DeepSeek diagnostic behavior soaks on deepseek/deepseek-v4-pro and deepseek/deepseek-v4-flash both ended 34/36 because the selected DeepSeek route returned Authentication Fails (governor) during provider attempts. A targeted deepseek/deepseek-chat model-call smoke showed the same governor/auth failure.",
+        "owner": "maintainer",
+        "priority": "high",
+        "workstreamId": "release-gates",
+        "dependsOn": [],
+        "rationale": "Behavioral soaks are release gates. The local suite proves framework behavior under an intentional local route. True retry model-call waits are now explicit and gateable; multi-step same-turn model calls are separate telemetry and no longer overcalled as retries. Stale orphan retry attempts remain release-gate failures. The DeepSeek diagnostic cannot be accepted while selected provider attempts fail authorization/governor checks.",
+        "decisionSource": "docs/testing/v1.1.0-manual-release-drill.md",
+        "evidence": [
+          "docs/testing/v1.1.0-manual-release-drill.md",
+          "/tmp/roboticus-v1.1.0-local-behavior-soak-20260516-170556.json",
+          "/tmp/roboticus-v1.1.0-correction-semantics-focused-20260516-174157.json",
+          "/tmp/roboticus-v1.1.0-geopolitical-focused-20260516-175207.json",
+          "/tmp/roboticus-v1.1.0-local-behavior-soak-20260516-180011.json",
+          "/tmp/roboticus-v1.1.0-deepseek-behavior-soak-20260516-181802.json",
+          "/tmp/roboticus-v1.1.0-local-behavior-soak-20260517-200003.json",
+          "/tmp/roboticus-v1.1.0-deepseek-behavior-soak-20260517-201334.json",
+          "/tmp/roboticus-v1.1.0-local-behavior-soak-20260517-225209.json",
+          "/tmp/roboticus-v1.1.0-capability-denial-targeted-20260517-225022.json",
+          "/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-20260517-230637.json",
+          "/tmp/roboticus-v1.1.0-deepseek-flash-behavior-soak-20260517-230933.json",
+          "/tmp/roboticus-v1.1.0-deepseek-chat-geopolitical-20260517-233226.json"
+        ]
+      },
+      {
+        "owner": "maintainer",
+        "priority": "high",
+        "status": "complete",
+        "dependsOn": [],
+        "decisionSource": "docs/releases/v1.1.0-release-notes.md",
+        "evidence": [
+          "docs/releases/v1.1.0-release-notes.md",
+          "docs/testing/v1.1.0-manual-release-drill.md"
+        ],
+        "id": "agency-autonomy-policy-seams",
+        "title": "Agency/autonomy policy and execution seams",
+        "kind": "architecture",
+        "workstreamId": "agency-autonomy",
+        "summary": "Runtime-owned agency/autonomy policy, control levels, cloud-token budget controls, audit records, and daemon execution seams were added.",
+        "rationale": "This is core v1.1.0 product scope, not merely release-gate work."
+      },
+      {
+        "owner": "maintainer",
+        "priority": "medium",
+        "status": "complete",
+        "dependsOn": [],
+        "decisionSource": "docs/releases/v1.1.0-release-notes.md",
+        "evidence": [
+          "docs/releases/v1.1.0-release-notes.md",
+          "docs/testing/v1.1.0-manual-release-drill.md"
+        ],
+        "id": "configured-access-introspection",
+        "title": "Configured-access introspection",
+        "kind": "feature",
+        "workstreamId": "runtime-surfaces",
+        "summary": "Calendar, mail, and other configured-access states can be reported as configured, enabled, reachable, credential-proven, or unsupported.",
+        "rationale": "Release notes identify access truth as a shipped first-party behavior improvement."
+      },
+      {
+        "owner": "maintainer",
+        "priority": "medium",
+        "status": "complete",
+        "dependsOn": [],
+        "decisionSource": "docs/releases/v1.1.0-release-notes.md",
+        "evidence": [
+          "docs/releases/v1.1.0-release-notes.md",
+          "docs/testing/v1.1.0-manual-release-drill.md"
+        ],
+        "id": "terminal-failure-presentation",
+        "title": "Terminal failure presentation",
+        "kind": "feature",
+        "workstreamId": "runtime-surfaces",
+        "summary": "Channel turns now produce visible terminal failures instead of silently dying when the model or runtime fails before a verified answer.",
+        "rationale": "This changed user-visible failure behavior and belongs in the shipped release scope."
+      },
+      {
+        "owner": "maintainer",
+        "priority": "high",
+        "status": "complete",
+        "dependsOn": [],
+        "decisionSource": "docs/releases/v1.1.0-release-notes.md",
+        "evidence": [
+          "docs/releases/v1.1.0-release-notes.md",
+          "docs/testing/v1.1.0-manual-release-drill.md"
+        ],
+        "id": "multimodal-message-storage",
+        "title": "Canonical multimodal message storage",
+        "kind": "architecture",
+        "workstreamId": "media-proofs",
+        "summary": "Audio, speech, camera frames, images, files, and video-derived frames become canonical multimodal message parts before entering the normal pipeline.",
+        "rationale": "The release is substantially about media becoming central runtime data rather than channel-local special cases."
+      },
+      {
+        "owner": "maintainer",
+        "priority": "medium",
+        "status": "complete",
+        "dependsOn": [],
+        "decisionSource": "docs/releases/v1.1.0-release-notes.md",
+        "evidence": [
+          "docs/releases/v1.1.0-release-notes.md",
+          "docs/testing/v1.1.0-manual-release-drill.md"
+        ],
+        "id": "media-device-inventory-selection",
+        "title": "Media device inventory and selection",
+        "kind": "feature",
+        "workstreamId": "media-proofs",
+        "summary": "Runtime media devices are discoverable and selectable through CLI and dashboard settings paths.",
+        "rationale": "Device inventory and selection are explicit release-gate requirements in v1.1.0 notes and drill evidence."
+      },
+      {
+        "owner": "maintainer",
+        "priority": "high",
+        "status": "complete",
+        "dependsOn": [],
+        "decisionSource": "docs/releases/v1.1.0-release-notes.md",
+        "evidence": [
+          "docs/releases/v1.1.0-release-notes.md",
+          "docs/testing/v1.1.0-manual-release-drill.md"
+        ],
+        "id": "web-media-transport-hardening",
+        "title": "Web media transport hardening",
+        "kind": "bug-fix",
+        "workstreamId": "media-proofs",
+        "summary": "Browser-submitted base64 media payloads now respect runtime multimodal media limits instead of failing with websocket message-too-big errors.",
+        "rationale": "This fix was discovered during the practical media drill and is part of the release behavior."
+      },
+      {
+        "owner": "maintainer",
+        "priority": "medium",
+        "status": "complete",
+        "dependsOn": [],
+        "decisionSource": "docs/releases/v1.1.0-release-notes.md",
+        "evidence": [
+          "docs/releases/v1.1.0-release-notes.md",
+          "docs/testing/v1.1.0-manual-release-drill.md"
+        ],
+        "id": "carbonyl-browser-runtime",
+        "title": "Carbonyl browser runtime backend",
+        "kind": "feature",
+        "workstreamId": "runtime-surfaces",
+        "summary": "Carbonyl is available as an executable-backed browser runtime backend with rendered-page navigation/read proof.",
+        "rationale": "The release notes list Carbonyl as a core executable-backed browser runtime backend."
+      },
+      {
+        "owner": "maintainer",
+        "priority": "medium",
+        "status": "complete",
+        "dependsOn": [],
+        "decisionSource": "docs/releases/v1.1.0-release-notes.md",
+        "evidence": [
+          "docs/releases/v1.1.0-release-notes.md",
+          "docs/testing/v1.1.0-manual-release-drill.md"
+        ],
+        "id": "benchmark-cli-readability",
+        "title": "Benchmark and CLI readability improvements",
+        "kind": "feature",
+        "workstreamId": "developer-experience",
+        "summary": "Benchmark readability gained aligned columns, structured preflight/final summaries, and clearer audit output.",
+        "rationale": "These improvements are complete, while the broader CLI design-language work remains blocked."
+      },
+      {
+        "owner": "maintainer",
+        "priority": "medium",
+        "status": "complete",
+        "dependsOn": [],
+        "decisionSource": "docs/releases/v1.1.0-release-notes.md",
+        "evidence": [
+          "docs/releases/v1.1.0-release-notes.md",
+          "docs/testing/v1.1.0-manual-release-drill.md"
+        ],
+        "id": "mechanic-memory-quarantine-proof",
+        "title": "Mechanic memory-quarantine proof hardening",
+        "kind": "test",
+        "workstreamId": "platform-repair",
+        "summary": "Mechanic memory-quarantine proof and release promotion checks were hardened.",
+        "rationale": "This is completed release hardening scope distinct from the remaining Windows sidecar live proof."
+      },
+      {
+        "owner": "maintainer",
+        "priority": "medium",
+        "status": "complete",
+        "dependsOn": [],
+        "decisionSource": "docs/releases/v1.1.0-release-notes.md",
+        "evidence": [
+          "docs/releases/v1.1.0-release-notes.md",
+          "docs/testing/v1.1.0-manual-release-drill.md"
+        ],
+        "id": "windows-repair-messaging",
+        "title": "Windows stale-updater repair messaging",
+        "kind": "bug-fix",
+        "workstreamId": "platform-repair",
+        "summary": "Windows stale-updater-sidecar repair messaging and shared repair behavior were improved, pending live Windows proof.",
+        "rationale": "The implementation-side repair messaging shipped; the release blocker is evidence on a Windows host."
+      },
+      {
+        "owner": "maintainer",
+        "priority": "medium",
+        "status": "complete",
+        "dependsOn": [],
+        "decisionSource": "docs/releases/v1.1.0-release-notes.md",
+        "evidence": [
+          "docs/releases/v1.1.0-release-notes.md",
+          "docs/testing/v1.1.0-manual-release-drill.md"
+        ],
+        "id": "release-branch-cleanup",
+        "title": "Release branch cleanup reporting",
+        "kind": "chore",
+        "workstreamId": "release-collateral",
+        "summary": "Release branch cleanup reporting was added and the first branch-prune operation was performed.",
+        "rationale": "This is release-process scope already completed for v1.1.0."
+      },
+      {
+        "owner": "maintainer",
+        "priority": "medium",
+        "status": "complete",
+        "dependsOn": [],
+        "decisionSource": "docs/releases/v1.1.0-release-notes.md",
+        "evidence": [
+          "docs/releases/v1.1.0-release-notes.md",
+          "docs/testing/v1.1.0-manual-release-drill.md"
+        ],
+        "id": "source-controlled-wiki-drafts",
+        "title": "Source-controlled wiki refresh drafts",
+        "kind": "documentation",
+        "workstreamId": "release-collateral",
+        "summary": "Wiki refresh drafts for agency/autonomy, mail, media, and related release claims were added under source control.",
+        "rationale": "This is release collateral work already completed, while final publication remains gated."
+      },
+      {
+        "owner": "maintainer",
+        "priority": "medium",
+        "status": "complete",
+        "dependsOn": [],
+        "decisionSource": "docs/releases/v1.1.0-release-notes.md",
+        "evidence": [
+          "docs/releases/v1.1.0-release-notes.md",
+          "docs/testing/v1.1.0-manual-release-drill.md"
+        ],
+        "id": "installer-workspace-layout-init",
+        "title": "Installer workspace layout initialization",
+        "kind": "bug-fix",
+        "workstreamId": "developer-experience",
+        "summary": "The shell installer initializes the user workspace layout after install so first-run expectations match runtime behavior.",
+        "rationale": "Installer behavior is a release-facing usability fix included in the notes."
+      },
+      {
+        "owner": "maintainer",
+        "priority": "medium",
+        "status": "complete",
+        "dependsOn": [],
+        "decisionSource": "docs/releases/v1.1.0-release-notes.md",
+        "evidence": [
+          "docs/releases/v1.1.0-release-notes.md",
+          "docs/testing/v1.1.0-manual-release-drill.md"
+        ],
+        "id": "dashboard-rest-boundary-cleanup",
+        "title": "Dashboard REST boundary cleanup",
+        "kind": "architecture",
+        "workstreamId": "runtime-surfaces",
+        "summary": "Dashboard roster model changes and plugin catalog installs were moved toward first-party websocket controls and away from broad REST mutation paths.",
+        "rationale": "The release notes identify this as part of the internal/API boundary cleanup."
+      }
+    ],
+    "planned": [],
+    "stretch": [],
+    "deferred": [
+      {
+        "id": "cloud-backup-self-destruct",
+        "title": "Cloud backup and local self-destruct",
+        "kind": "feature",
+        "status": "deferred",
+        "summary": "Recorded as future roadmap intake, not v1.1.0 release scope.",
+        "owner": "maintainer",
+        "priority": "low",
+        "workstreamId": "future-scope",
+        "dependsOn": [],
+        "rationale": "The release status page explicitly reclassified this out of v1.1.0 to protect the release from scope creep.",
+        "decisionSource": ".codex/v1.1.0-release-status.html",
+        "evidence": [
+          ".codex/v1.1.0-release-status.html"
+        ]
+      }
+    ],
+    "outOfScope": []
+  },
+  "workstreams": [
+    {
+      "id": "agency-autonomy",
+      "name": "Agency and autonomy",
+      "owner": "maintainer",
+      "status": "complete",
+      "posture": "on-track",
+      "summary": "Behavior, policy seams, confirmation behavior, and live agency execution through the canonical pipeline are proven.",
+      "progress": 100,
+      "itemIds": [
+        "agency-live-proof",
+        "agency-autonomy-policy-seams"
+      ],
+      "evidence": [
+        "docs/testing/v1.1.0-manual-release-drill.md"
+      ]
+    },
+    {
+      "id": "media-proofs",
+      "name": "Media and model proofs",
+      "owner": "maintainer",
+      "status": "blocked",
+      "posture": "blocked",
+      "summary": "Voice, camera, local media, bounded video, concrete Piper voice-ID selection, and TTS packaging contracts passed; en_US-lessac-low is the current preferred default candidate and en_US-norman-medium is the current preferred Duncan candidate. Web DeepSeek proof passed; Telegram normal-surface proof now reaches STT and is blocked on current-info web-read routing/rerun evidence plus final Piper asset publication as release-ceremony evidence. The long-term video target matches voice: uninterrupted, consented monitoring and fluid interaction through central runtime media/session services.",
+      "progress": 76,
+      "itemIds": [
+        "practical-deepseek-media-gate",
+        "cross-platform-bundled-tts",
+        "voice-foundation",
+        "camera-video-foundation",
+        "multimodal-message-storage",
+        "media-device-inventory-selection",
+        "web-media-transport-hardening"
+      ],
+      "evidence": [
+        "docs/testing/v1.1.0-manual-release-drill.md",
+        "docs/testing/v1.1.0-practical-deepseek-media-drill.md",
+        "docs/testing/v1.1.0-video-speech-integration-evidence.md"
+      ]
+    },
+    {
+      "id": "platform-repair",
+      "name": "Platform repair evidence",
+      "owner": "maintainer",
+      "status": "blocked",
+      "posture": "blocked",
+      "summary": "Repair logic has tests, but Windows locked-sidecar live evidence is still required.",
+      "progress": 45,
+      "itemIds": [
+        "windows-stale-sidecar-proof",
+        "mechanic-memory-quarantine-proof",
+        "windows-repair-messaging"
+      ],
+      "evidence": [
+        "docs/testing/v1.1.0-manual-release-drill.md",
+        "docs/testing/v1.1.0-windows-stale-sidecar-drill.md"
+      ]
+    },
+    {
+      "id": "developer-experience",
+      "name": "Developer experience",
+      "owner": "maintainer",
+      "status": "complete",
+      "posture": "on-track",
+      "summary": "CLI design language has centralized primitives, broad command adoption, shared broad-destructive confirmation, and clean visual audit evidence.",
+      "progress": 100,
+      "itemIds": [
+        "cli-design-language",
+        "benchmark-cli-readability",
+        "installer-workspace-layout-init"
+      ],
+      "evidence": [
+        ".codex/v1.1.0-release-status.html"
+      ]
+    },
+    {
+      "id": "runtime-surfaces",
+      "name": "Runtime surfaces",
+      "owner": "maintainer",
+      "status": "blocked",
+      "posture": "on-track",
+      "summary": "Mail, Carbonyl, first-party surfaces, and media foundations have release evidence.",
+      "progress": 100,
+      "itemIds": [
+        "mail-proof",
+        "configured-access-introspection",
+        "terminal-failure-presentation",
+        "carbonyl-browser-runtime",
+        "dashboard-rest-boundary-cleanup"
+      ],
+      "evidence": [
+        "docs/testing/v1.1.0-manual-release-drill.md"
+      ]
+    },
+    {
+      "id": "release-gates",
+      "name": "Release gates",
+      "owner": "maintainer",
+      "status": "in-progress",
+      "posture": "at-risk",
+      "summary": "Unit, lint, race, Architext, live smoke, soak/fuzz, first-party API-boundary contracts, focused runtime package gates, and full local behavior soak gates passed. DeepSeek diagnostic behavior soaks are blocked by provider governor failures on all tested DeepSeek routes, including deepseek-chat. Remaining release gates are live/manual evidence blockers, a valid DeepSeek diagnostic rerun after provider access is corrected, plus the final architecture audit after the complete diff.",
+      "progress": 82,
+      "itemIds": [
+        "final-release-gates",
+        "isolated-test-instance",
+        "behavior-soaks"
+      ],
+      "evidence": [
+        ".codex/v1.1.0-release-status.html",
+        "docs/testing/v1.1.0-manual-release-drill.md",
+        "docs/operations/isolated-test-instance.md"
+      ]
+    },
+    {
+      "id": "release-collateral",
+      "name": "Release collateral",
+      "owner": "maintainer",
+      "status": "in-progress",
+      "posture": "on-track",
+      "summary": "Source-controlled wiki drafts and product-knowledge manifest are expanded; live site/wiki sync remains after final gates.",
+      "progress": 75,
+      "itemIds": [
+        "knowledge-wiki-completeness",
+        "release-collateral-refresh",
+        "release-branch-cleanup",
+        "source-controlled-wiki-drafts"
+      ],
+      "evidence": [
+        "docs/releases/v1.1.0-release-notes.md",
+        "docs/operations/v1.1.0-wiki-refresh-inventory.md",
+        "docs/product-knowledge/manifest.json",
+        "docs/wiki/README.md",
+        "/tmp/roboticus-product-knowledge-pack.37fedy/product-knowledge.tar.gz"
+      ]
+    },
+    {
+      "id": "future-scope",
+      "name": "Future scope",
+      "owner": "maintainer",
+      "status": "deferred",
+      "posture": "on-track",
+      "summary": "Out-of-release ideas are retained without blocking v1.1.0.",
+      "progress": 0,
+      "itemIds": [],
+      "evidence": [
+        ".codex/v1.1.0-release-status.html"
+      ]
+    }
+  ],
+  "blockers": [
+    {
+      "id": "local-behavior-soak-regression",
+      "title": "Latest local behavior soak regression",
+      "severity": "critical",
+      "status": "complete",
+      "owner": "maintainer",
+      "summary": "Closed pending rerun after telemetry wording fix: the latest hydrated-clone local behavior soak passed 36/36 with all scorecard families at A and zero release-gate log findings. Retry liveness taxonomy now requires an explicit retry cause and separates multi-step same-turn model calls.",
+      "dependency": "Closed by full local behavior soak rerun after targeted guard fixes",
+      "nextAction": "Rerun the full local behavior soak with the corrected retry model-call taxonomy. True retry waits remain release-gate fatal by default; multi-step same-turn model-call waits remain diagnostic telemetry.",
+      "itemIds": [
+        "behavior-soaks",
+        "final-release-gates"
+      ],
+      "evidenceNeeded": [
+        "Focused correction_semantics rerun",
+        "Focused geopolitical_sitrep rerun",
+        "Full local behavior soak 36/36 after fixes",
+        "Zero stale orphan retry release-gate log findings"
+      ]
+    },
+    {
+      "id": "practical-deepseek-media",
+      "title": "Practical DeepSeek media gate",
+      "severity": "critical",
+      "status": "blocked",
+      "owner": "maintainer",
+      "summary": "Web audio/TTS and Web image proof passed with DeepSeek through normal WebSocket media ingress and runtime-owned vision preprocessing. Telegram voice-note proof now reaches central STT and exposed current-info web-read routing debt for spoken weather requests; focused route-contract tests now cover the central pipeline/tool-selection fix and normal-surface rerun evidence remains required.",
+      "dependency": "Usable Telegram channel proof after central current-info classification selects web-read tools for live weather/current-state prompts or emits a truthful missing-web-tool blocker",
+      "nextAction": "Rerun the normal Telegram media drill with DeepSeek and verify the weather prompt reaches web_search or another selected web-read tool instead of tool-less XML pseudo-search.",
+      "itemIds": [
+        "practical-deepseek-media-gate"
+      ],
+      "evidenceNeeded": [
+        "DeepSeek Web image capability guard evidence",
+        "DeepSeek Web image proof on normal surface after vision preprocessing",
+        "DeepSeek Web audio/TTS proof evidence",
+        "Telegram media proof on normal surface"
+      ]
+    },
+    {
+      "id": "windows-sidecar-proof",
+      "title": "Windows stale-sidecar proof",
+      "severity": "high",
+      "status": "blocked",
+      "owner": "maintainer",
+      "summary": "Live Windows locked-sidecar stop/rerun evidence is required before release.",
+      "dependency": "Windows host with stale-sidecar condition or clone drill",
+      "nextAction": "Run exact Windows stale-sidecar drill and capture output for M-REPAIR-01.",
+      "itemIds": [
+        "windows-stale-sidecar-proof"
+      ],
+      "evidenceNeeded": [
+        "Windows command transcript",
+        "Repair output showing stop/rerun guidance"
+      ]
+    },
+    {
+      "id": "cross-platform-tts-publication",
+      "title": "Cross-platform bundled TTS publication proof",
+      "severity": "medium",
+      "status": "blocked",
+      "owner": "maintainer",
+      "summary": "Runtime discovery, installed voice-ID selection, and packaging contracts passed; actual release workflow publication remains required evidence for the bundled Piper claim.",
+      "dependency": "Release workflow publication",
+      "nextAction": "During release ceremony, verify Piper executable and model sidecars are published and installable on supported platforms.",
+      "itemIds": [
+        "cross-platform-bundled-tts"
+      ],
+      "evidenceNeeded": [
+        "Published Piper asset checksums",
+        "Installed packaged TTS smoke from released artifacts"
+      ]
+    }
+  ],
+  "milestones": [
+    {
+      "id": "core-workstreams-complete",
+      "label": "Core proof workstreams completed",
+      "status": "complete",
+      "targetWindow": "Before final gate week",
+      "order": 1,
+      "itemIds": [
+        "isolated-test-instance",
+        "voice-foundation",
+        "camera-video-foundation",
+        "mail-proof",
+        "behavior-soaks",
+        "agency-autonomy-policy-seams",
+        "configured-access-introspection",
+        "terminal-failure-presentation",
+        "multimodal-message-storage",
+        "media-device-inventory-selection",
+        "web-media-transport-hardening",
+        "carbonyl-browser-runtime",
+        "benchmark-cli-readability",
+        "mechanic-memory-quarantine-proof",
+        "windows-repair-messaging",
+        "release-branch-cleanup",
+        "source-controlled-wiki-drafts",
+        "installer-workspace-layout-init",
+        "dashboard-rest-boundary-cleanup"
+      ]
+    },
+    {
+      "id": "live-proof-blockers-cleared",
+      "label": "Live proof blockers cleared",
+      "status": "blocked",
+      "targetWindow": "Before release ceremony",
+      "order": 2,
+      "itemIds": [
+        "behavior-soaks",
+        "agency-live-proof",
+        "practical-deepseek-media-gate",
+        "windows-stale-sidecar-proof",
+        "cross-platform-bundled-tts"
+      ]
+    },
+    {
+      "id": "final-gates-green",
+      "label": "Final gates green",
+      "status": "blocked",
+      "targetWindow": "Release ceremony day",
+      "order": 3,
+      "itemIds": [
+        "final-release-gates"
+      ]
+    },
+    {
+      "id": "release-collateral-current",
+      "label": "Release collateral current",
+      "status": "planned",
+      "targetWindow": "After final gates",
+      "order": 4,
+      "itemIds": [
+        "knowledge-wiki-completeness",
+        "release-collateral-refresh"
+      ]
+    },
+    {
+      "id": "deferred-scope-recorded",
+      "label": "Deferred scope recorded",
+      "status": "deferred",
+      "targetWindow": "Before release notes freeze",
+      "order": 5,
+      "itemIds": [
+        "cloud-backup-self-destruct"
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "id": "practical-deepseek-media-gate-depends-on-agency-live-proof",
+      "from": "agency-live-proof",
+      "to": "practical-deepseek-media-gate",
+      "summary": "Practical DeepSeek media gate depends on agency-live-proof."
+    },
+    {
+      "id": "knowledge-wiki-completeness-depends-on-cli-design-language",
+      "from": "cli-design-language",
+      "to": "knowledge-wiki-completeness",
+      "summary": "Project knowledge and wiki completeness depends on cli-design-language."
+    },
+    {
+      "id": "final-release-gates-depends-on-agency-live-proof",
+      "from": "agency-live-proof",
+      "to": "final-release-gates",
+      "summary": "Final release gates after latest changes depends on agency-live-proof."
+    },
+    {
+      "id": "final-release-gates-depends-on-practical-deepseek-media-gate",
+      "from": "practical-deepseek-media-gate",
+      "to": "final-release-gates",
+      "summary": "Final release gates after latest changes depends on practical-deepseek-media-gate."
+    },
+    {
+      "id": "final-release-gates-depends-on-windows-stale-sidecar-proof",
+      "from": "windows-stale-sidecar-proof",
+      "to": "final-release-gates",
+      "summary": "Final release gates after latest changes depends on windows-stale-sidecar-proof."
+    },
+    {
+      "id": "final-release-gates-depends-on-cli-design-language",
+      "from": "cli-design-language",
+      "to": "final-release-gates",
+      "summary": "Final release gates after latest changes depends on cli-design-language."
+    },
+    {
+      "id": "release-collateral-refresh-depends-on-final-release-gates",
+      "from": "final-release-gates",
+      "to": "release-collateral-refresh",
+      "summary": "Release collateral current depends on final-release-gates."
+    }
+  ],
+  "evidence": [
+    {
+      "id": "status-page",
+      "label": "Ephemeral v1.1.0 release status page",
+      "kind": "document",
+      "status": "complete",
+      "href": ".codex/v1.1.0-release-status.html"
+    },
+    {
+      "id": "release-notes",
+      "label": "v1.1.0 release notes draft",
+      "kind": "release-note",
+      "status": "in-progress",
+      "href": "docs/releases/v1.1.0-release-notes.md"
+    },
+    {
+      "id": "manual-drill",
+      "label": "v1.1.0 manual release drill",
+      "kind": "manual-check",
+      "status": "in-progress",
+      "href": "docs/testing/v1.1.0-manual-release-drill.md"
+    },
+    {
+      "id": "deepseek-drill",
+      "label": "Practical DeepSeek media drill",
+      "kind": "manual-check",
+      "status": "blocked",
+      "href": "docs/testing/v1.1.0-practical-deepseek-media-drill.md"
+    },
+    {
+      "id": "windows-drill",
+      "label": "Windows stale-sidecar drill",
+      "kind": "manual-check",
+      "status": "blocked",
+      "href": "docs/testing/v1.1.0-windows-stale-sidecar-drill.md"
+    },
+    {
+      "id": "video-evidence",
+      "label": "Video/speech integration evidence",
+      "kind": "manual-check",
+      "status": "complete",
+      "href": "docs/testing/v1.1.0-video-speech-integration-evidence.md"
+    },
+    {
+      "id": "unit-test-gate",
+      "label": "go test ./...",
+      "kind": "test",
+      "status": "complete"
+    },
+    {
+      "id": "lint-gate",
+      "label": "golangci-lint run ./...",
+      "kind": "test",
+      "status": "complete"
+    },
+    {
+      "id": "race-test-gate",
+      "label": "go test -race -timeout 20m ./...",
+      "kind": "test",
+      "status": "complete"
+    },
+    {
+      "id": "architext-validation",
+      "label": "architext validate /Users/jmachen/code/roboticus",
+      "kind": "test",
+      "status": "complete"
+    }
+  ]
+}

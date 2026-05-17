@@ -231,14 +231,11 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 				guardRun.Content = blocked
 				guardExhaustedBlocked = true
 				if dr != nil {
+					blockedSummary, blockedNarrative, blockedDetails := guardExhaustionBlockedDiagnostics(finalGuardResult, guardCtx)
 					dr.RecordEvent("guard_exhaustion_blocked_outcome", "error",
-						"artifact write blocked after bounded guard retries",
-						"The model repeatedly claimed artifact-writing success without typed artifact-write proof, so the pipeline returned a grounded blocked-action response instead of a false completion claim.",
-						map[string]any{
-							"violations":           finalGuardResult.Violations,
-							"retry_reason":         finalGuardResult.RetryReason,
-							"selected_write_tools": selectedArtifactWriteTools(guardCtx),
-						},
+						blockedSummary,
+						blockedNarrative,
+						blockedDetails,
 					)
 					p.storeTurnDiagnostics(ctx, dr)
 				}
@@ -411,33 +408,47 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 				finalGuardResult = activeGuards.ApplyFullWithContext(retryContent, guardCtx)
 				retryContent = finalGuardResult.Content
 			}
-			_, retryVerifyResult, retryVerifySummary := p.verifyAssistantResult(session, retryContent, tr)
-			if !retryVerifyResult.Passed {
+			if strings.TrimSpace(retryContent) == "" && strings.TrimSpace(result) != "" {
 				if dr != nil {
-					dr.RecordEvent("verifier_retry_rechecked", "error",
-						"verifier retry still failed final verification",
-						"The revised answer was checked again before finalization and still did not satisfy verification requirements, so the revised task-specific answer was preserved and the remaining verification concerns stayed in diagnostics.",
+					dr.RecordEvent("verifier_retry_empty_preserved_original", "warning",
+						"empty verifier retry ignored",
+						"The verifier-requested retry produced no content. The pipeline preserved the prior non-empty task answer instead of finalizing an empty user-visible response.",
 						map[string]any{
-							"issues":      retryVerifyResult.RetryMessage(),
-							"issue_codes": retryVerifySummary.IssueCodes,
+							"initial_issues":      verifyResult.RetryMessage(),
+							"initial_issue_codes": verifySummary.IssueCodes,
 						},
 					)
 					p.storeTurnDiagnostics(ctx, dr)
 				}
-				result = retryContent
-				session.AddAssistantMessage(result, nil)
 			} else {
-				if dr != nil {
-					dr.RecordEvent("verifier_retry_rechecked", "ok",
-						"verifier retry passed final verification",
-						"The revised answer was re-verified before finalization and satisfied the verification requirements.",
-						map[string]any{
-							"issue_codes": retryVerifySummary.IssueCodes,
-						},
-					)
-					p.storeTurnDiagnostics(ctx, dr)
+				_, retryVerifyResult, retryVerifySummary := p.verifyAssistantResult(session, retryContent, tr)
+				if !retryVerifyResult.Passed {
+					if dr != nil {
+						dr.RecordEvent("verifier_retry_rechecked", "error",
+							"verifier retry still failed final verification",
+							"The revised answer was checked again before finalization and still did not satisfy verification requirements, so the revised task-specific answer was preserved and the remaining verification concerns stayed in diagnostics.",
+							map[string]any{
+								"issues":      retryVerifyResult.RetryMessage(),
+								"issue_codes": retryVerifySummary.IssueCodes,
+							},
+						)
+						p.storeTurnDiagnostics(ctx, dr)
+					}
+					result = retryContent
+					session.AddAssistantMessage(result, nil)
+				} else {
+					if dr != nil {
+						dr.RecordEvent("verifier_retry_rechecked", "ok",
+							"verifier retry passed final verification",
+							"The revised answer was re-verified before finalization and satisfied the verification requirements.",
+							map[string]any{
+								"issue_codes": retryVerifySummary.IssueCodes,
+							},
+						)
+						p.storeTurnDiagnostics(ctx, dr)
+					}
+					result = retryContent
 				}
-				result = retryContent
 			}
 		}
 	} else if !verifyResult.Passed && dr != nil {
@@ -1231,9 +1242,6 @@ func (p *Pipeline) tryShortcut(ctx context.Context, session *Session, content st
 	}
 	if p.configuredAccess != nil {
 		sctx.ConfiguredAccessSummary = p.configuredAccess.SummarizeConfiguredAccess(ctx, session, content)
-	}
-	if p.productKnowledge != nil {
-		sctx.ProductKnowledgeSummary = p.productKnowledge.SummarizeProductKnowledge(ctx, session, content)
 	}
 
 	result := DispatchShortcut(DefaultShortcutHandlers(), content, sctx)

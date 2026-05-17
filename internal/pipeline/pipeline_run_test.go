@@ -249,6 +249,20 @@ func (e *unexpectedArtifactWriteRetryExecutor) RunLoop(_ context.Context, sessio
 	}
 }
 
+type emptyVerifierRetryExecutor struct {
+	calls int
+}
+
+func (e *emptyVerifierRetryExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
+	e.calls++
+	var content string
+	if e.calls == 1 {
+		content = "The root cause was a stale cache entry in billing."
+	}
+	session.AddAssistantMessage(content, nil)
+	return content, 1, nil
+}
+
 type reflectFinalizationExecutor struct {
 	calls int
 }
@@ -364,6 +378,60 @@ func TestStageToolExecutionNote_FocusedToolDemonstration(t *testing.T) {
 	}
 	if !strings.Contains(note, "observed result") {
 		t.Fatalf("turn execution note should bind finalization to observed results, got %q", note)
+	}
+}
+
+func TestStageToolExecutionNote_FocusedWebReadRequiresLiveEvidenceOrBlocker(t *testing.T) {
+	pipe := New(PipelineDeps{})
+	sess := NewSession("sess-web-note", "agent-1", "Test")
+	pc := &pipelineContext{
+		session: sess,
+		content: "What is the weather in Mayran, Switzerland right now?",
+		tr:      NewTraceRecorder(),
+		policy: TurnEnvelopePolicy{
+			ToolProfile:    ToolProfileFocusedWebRead,
+			MaxTools:       6,
+			AllowRetrieval: false,
+		},
+	}
+
+	pipe.stageToolExecutionNote(pc)
+
+	note := sess.TurnExecutionNote()
+	for _, want := range []string{
+		"live public web evidence",
+		"no web-read tool is selected",
+		"cannot verify current external information",
+	} {
+		if !strings.Contains(note, want) {
+			t.Fatalf("turn execution note missing %q: %q", want, note)
+		}
+	}
+}
+
+func TestStageToolExecutionNote_FocusedWebReadDirectsSelectedWebToolUse(t *testing.T) {
+	pipe := New(PipelineDeps{})
+	sess := NewSession("sess-web-tool-note", "agent-1", "Test")
+	sess.SetSelectedToolDefs([]llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "web_search"}}})
+	pc := &pipelineContext{
+		session: sess,
+		content: "What is the weather in Mayran, Switzerland right now?",
+		tr:      NewTraceRecorder(),
+		policy: TurnEnvelopePolicy{
+			ToolProfile:    ToolProfileFocusedWebRead,
+			MaxTools:       6,
+			AllowRetrieval: false,
+		},
+	}
+
+	pipe.stageToolExecutionNote(pc)
+
+	note := sess.TurnExecutionNote()
+	if !strings.Contains(note, "Use the selected web-read tool before answering") {
+		t.Fatalf("turn execution note should require selected web tool use, got %q", note)
+	}
+	if strings.Contains(note, "no web-read tool is selected") {
+		t.Fatalf("turn execution note should not claim selected tool is missing: %q", note)
 	}
 }
 
@@ -713,6 +781,59 @@ func TestPipeline_Run_VerifierRequestsRevisionForMissingActionPlan(t *testing.T)
 	}
 	if !strings.Contains(strings.ToLower(outcome.Content), "recommended fix") {
 		t.Fatalf("expected revised content to include an action plan, got %q", outcome.Content)
+	}
+}
+
+func TestPipeline_Run_VerifierRetryDoesNotFinalizeEmptyOverUsefulAnswer(t *testing.T) {
+	store := testutil.TempStore(t)
+	exec := &emptyVerifierRetryExecutor{}
+
+	pipe := New(PipelineDeps{
+		Store:    store,
+		Executor: exec,
+		Guards:   DefaultGuardChain(),
+	})
+
+	cfg := PresetAPI()
+	cfg.GuardSet = GuardSetNone
+	cfg.DecompositionGate = false
+	cfg.DelegatedExecution = false
+	cfg.PostTurnIngest = false
+	cfg.NicknameRefinement = false
+	cfg.TaskOperatingState = "test"
+
+	outcome, err := pipe.Run(context.Background(), cfg, Input{
+		Content: "Explain the root cause and propose a remediation plan",
+		AgentID: "test-agent",
+	})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if exec.calls != 2 {
+		t.Fatalf("expected verifier to trigger exactly one retry, got %d calls", exec.calls)
+	}
+	if outcome.Content != "The root cause was a stale cache entry in billing." {
+		t.Fatalf("expected original useful answer to survive empty verifier retry, got %q", outcome.Content)
+	}
+
+	var stored string
+	if err := store.QueryRowContext(context.Background(),
+		`SELECT content FROM session_messages WHERE session_id = ? AND role = 'assistant' ORDER BY created_at DESC LIMIT 1`, outcome.SessionID,
+	).Scan(&stored); err != nil {
+		t.Fatalf("query stored assistant message: %v", err)
+	}
+	if strings.TrimSpace(stored) == "" {
+		t.Fatal("stored assistant message is blank after empty verifier retry")
+	}
+
+	var preserved int
+	if err := store.QueryRowContext(context.Background(),
+		`SELECT COUNT(*) FROM turn_diagnostic_events WHERE event_type = 'verifier_retry_empty_preserved_original'`,
+	).Scan(&preserved); err != nil {
+		t.Fatalf("query preserved-original event: %v", err)
+	}
+	if preserved != 1 {
+		t.Fatalf("verifier_retry_empty_preserved_original events = %d, want 1", preserved)
 	}
 }
 
@@ -2313,6 +2434,46 @@ func TestPipeline_FrameworkContinuationScaffoldCannotBecomeFinalOutput(t *testin
 		if strings.Contains(lower, marker) {
 			t.Fatalf("final output leaked framework scaffold marker %q: %q", marker, out.Content)
 		}
+	}
+}
+
+func TestPipeline_WebEvidenceRequiredBlocksAfterRepeatedNoToolAnswer(t *testing.T) {
+	store := testutil.TempStore(t)
+	exec := &sequencedExecutor{responses: []string{
+		"I can't browse web pages from here.",
+		"I still cannot access the public web in this environment.",
+		"Based on general information, example.com is a placeholder domain.",
+	}}
+	pipe := New(PipelineDeps{Store: store, Executor: exec})
+	pipe.pruner = &countingPolicyPruner{
+		fn: func(_ context.Context, _ *Session) ([]llm.ToolDef, agenttools.ToolSearchStats, error) {
+			return []llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "web_search"}}}, agenttools.ToolSearchStats{
+				CandidatesSelected: 1,
+				EmbeddingStatus:    "ok",
+			}, nil
+		},
+	}
+	cfg := PresetAPI()
+
+	out, err := pipe.Run(context.Background(), cfg, Input{
+		Content: "Use any available browser or web tools to open https://example.com and tell me whether this runtime can browse the page.",
+		AgentID: "duncan",
+	})
+	if err != nil {
+		t.Fatalf("pipeline run failed: %v", err)
+	}
+	lower := strings.ToLower(out.Content)
+	for _, want := range []string{
+		"required live web evidence was not produced",
+		"selected web-read tools were available",
+		"no web-read tool call completed",
+	} {
+		if !strings.Contains(lower, want) {
+			t.Fatalf("output missing %q: %q", want, out.Content)
+		}
+	}
+	if exec.calls != 3 {
+		t.Fatalf("executor calls = %d, want bounded guard attempts only", exec.calls)
 	}
 }
 

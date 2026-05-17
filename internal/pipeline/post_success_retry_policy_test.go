@@ -369,6 +369,35 @@ func TestGuardExhaustionIsArtifactProofGap_IgnoresSelectedWriteToolWithoutArtifa
 	}
 }
 
+func TestBlockedOutcomeForGuardExhaustion_LiveWebEvidenceGap(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt:        "Use any available browser or web tools to open https://example.com and tell me whether this runtime can browse the page.",
+		SelectedToolNames: []string{"web_search"},
+	}
+	result := ApplyResult{
+		RetryRequested: true,
+		RetryReason:    "action-bearing turn finalized without action-specific tool evidence or concrete block",
+		Violations:     []string{"task_deferral"},
+	}
+
+	blocked, ok := blockedOutcomeForGuardExhaustion(result, ctx)
+	if !ok {
+		t.Fatal("expected live-web-evidence blocker")
+	}
+	for _, want := range []string{
+		"Required live web evidence was not produced",
+		"Selected web-read tools were available (web_search)",
+		"no web-read tool call completed",
+	} {
+		if !strings.Contains(blocked, want) {
+			t.Fatalf("blocked outcome missing %q: %q", want, blocked)
+		}
+	}
+	if strings.Contains(strings.ToLower(blocked), "i could not") {
+		t.Fatalf("framework blocker should not use first person: %q", blocked)
+	}
+}
+
 func TestGuardExhaustionIsArtifactProofGap_AllowsDestinationScopedArtifactIntent(t *testing.T) {
 	ctx := &GuardContext{
 		UserPrompt:        "Write the requested note.",

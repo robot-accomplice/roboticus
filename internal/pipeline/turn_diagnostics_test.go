@@ -580,8 +580,8 @@ func TestTurnDiagnosticsRecorder_LivenessSnapshotDistinguishesRetryChurn(t *test
 		},
 	)
 	first := dr.LivenessSnapshot("inference", 40*time.Second)
-	if first.Phase != "initial_attempt_wait" {
-		t.Fatalf("first phase = %q, want initial_attempt_wait", first.Phase)
+	if first.Phase != "initial_model_call_wait" {
+		t.Fatalf("first phase = %q, want initial_model_call_wait", first.Phase)
 	}
 	if first.Scope != "model_attempt" {
 		t.Fatalf("first scope = %q, want model_attempt", first.Scope)
@@ -601,14 +601,17 @@ func TestTurnDiagnosticsRecorder_LivenessSnapshotDistinguishesRetryChurn(t *test
 		},
 	)
 	retry := dr.LivenessSnapshot("inference", 95*time.Second)
-	if retry.Phase != "retry_attempt_wait" {
-		t.Fatalf("retry phase = %q, want retry_attempt_wait", retry.Phase)
+	if retry.Phase != "retry_model_call_wait" {
+		t.Fatalf("retry phase = %q, want retry_model_call_wait", retry.Phase)
 	}
-	if retry.Message != "waiting on the current retry model attempt after an earlier model attempt completed" {
+	if retry.Message != "waiting on the current retry model call after an earlier model call completed" {
 		t.Fatalf("retry message = %q", retry.Message)
 	}
 	if retry.Details["retry_kind"] != "verifier" {
 		t.Fatalf("retry_kind = %v, want verifier", retry.Details["retry_kind"])
+	}
+	if retry.Details["model_call_purpose"] != "verifier_repair" {
+		t.Fatalf("model_call_purpose = %v, want verifier_repair", retry.Details["model_call_purpose"])
 	}
 
 	dr.RecordTimedEvent("model_attempt_finished", "ok",
@@ -623,6 +626,42 @@ func TestTurnDiagnosticsRecorder_LivenessSnapshotDistinguishesRetryChurn(t *test
 	}
 	if post.Scope != "post_attempt_recovery" {
 		t.Fatalf("post scope = %q, want post_attempt_recovery", post.Scope)
+	}
+}
+
+func TestTurnDiagnosticsRecorder_LivenessSnapshotDoesNotInferRetryFromMultipleAttempts(t *testing.T) {
+	dr := NewTurnDiagnosticsRecorder("sess-1", "turn-multistep", "web")
+	dr.RecordEvent("model_attempt_started", "running",
+		"starting inference attempt", "", map[string]any{
+			"provider": "ollama",
+			"model":    "phi4-mini:latest",
+		},
+	)
+	dr.RecordTimedEvent("model_attempt_finished", "ok",
+		"inference attempt succeeded", "", time.Now().Add(-2*time.Second), "", map[string]any{
+			"provider": "ollama",
+			"model":    "phi4-mini:latest",
+		},
+	)
+	dr.RecordEvent("model_attempt_started", "running",
+		"starting inference attempt", "", map[string]any{
+			"provider": "ollama",
+			"model":    "phi4-mini:latest",
+		},
+	)
+
+	snap := dr.LivenessSnapshot("inference", 45*time.Second)
+	if snap.Phase != "multi_step_model_call_wait" {
+		t.Fatalf("phase = %q, want multi_step_model_call_wait", snap.Phase)
+	}
+	if snap.Message != "waiting on a later model call in the same turn" {
+		t.Fatalf("message = %q", snap.Message)
+	}
+	if _, ok := snap.Details["retry_kind"]; ok {
+		t.Fatalf("retry_kind should be absent for non-retry multi-step attempts: %#v", snap.Details)
+	}
+	if snap.Details["model_call_purpose"] != "multi_step_followup" {
+		t.Fatalf("model_call_purpose = %v, want multi_step_followup", snap.Details["model_call_purpose"])
 	}
 }
 

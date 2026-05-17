@@ -78,6 +78,7 @@ type TurnDiagnosticsRecorder struct {
 type diagnosticAttemptState struct {
 	Provider string
 	Model    string
+	Purpose  string
 	Started  time.Time
 }
 
@@ -110,6 +111,7 @@ func (r *TurnDiagnosticsRecorder) RecordEvent(eventType, status, operatorSummary
 	defer r.mu.Unlock()
 	r.seq++
 	id := db.NewID()
+	details = r.annotateLifecycleDetails(eventType, details)
 	r.events = append(r.events, TurnDiagnosticEvent{
 		EventID:         id,
 		TurnID:          r.summary.TurnID,
@@ -134,6 +136,7 @@ func (r *TurnDiagnosticsRecorder) RecordTimedEvent(eventType, status, operatorSu
 	defer r.mu.Unlock()
 	r.seq++
 	id := db.NewID()
+	details = r.annotateLifecycleDetails(eventType, details)
 	r.events = append(r.events, TurnDiagnosticEvent{
 		EventID:         id,
 		TurnID:          r.summary.TurnID,
@@ -327,16 +330,18 @@ func (r *TurnDiagnosticsRecorder) LivenessSnapshot(stage string, runningFor time
 		snap.Scope = "model_attempt"
 		snap.Details["provider"] = r.activeAttempt.Provider
 		snap.Details["model"] = r.activeAttempt.Model
-		snap.Details["attempt_running_for_ms"] = time.Since(r.activeAttempt.Started).Milliseconds()
+		snap.Details["model_call_purpose"] = r.activeAttempt.Purpose
+		snap.Details["model_call_running_for_ms"] = time.Since(r.activeAttempt.Started).Milliseconds()
 		if r.completedAttempts == 0 {
-			snap.Phase = "initial_attempt_wait"
-			snap.Message = "waiting on the first model attempt to return"
+			snap.Phase = "initial_model_call_wait"
+			snap.Message = "waiting on the first model call to return"
+		} else if r.lastRetryKind != "" {
+			snap.Phase = "retry_model_call_wait"
+			snap.Message = "waiting on the current retry model call after an earlier model call completed"
+			snap.Details["retry_kind"] = r.lastRetryKind
 		} else {
-			snap.Phase = "retry_attempt_wait"
-			snap.Message = "waiting on the current retry model attempt after an earlier model attempt completed"
-			if r.lastRetryKind != "" {
-				snap.Details["retry_kind"] = r.lastRetryKind
-			}
+			snap.Phase = "multi_step_model_call_wait"
+			snap.Message = "waiting on a later model call in the same turn"
 		}
 		return snap
 	}
@@ -356,12 +361,46 @@ func (r *TurnDiagnosticsRecorder) LivenessSnapshot(stage string, runningFor time
 	return snap
 }
 
+func (r *TurnDiagnosticsRecorder) annotateLifecycleDetails(eventType string, details map[string]any) map[string]any {
+	if eventType != "model_attempt_started" {
+		return details
+	}
+	if _, ok := details["attempt_purpose"]; ok {
+		return details
+	}
+	if _, ok := details["model_call_purpose"]; ok {
+		return details
+	}
+	out := cloneDiagnosticMap(details)
+	if out == nil {
+		out = make(map[string]any)
+	}
+	out["model_call_purpose"] = r.nextModelCallPurpose()
+	return out
+}
+
+func (r *TurnDiagnosticsRecorder) nextModelCallPurpose() string {
+	switch r.lastRetryKind {
+	case "guard":
+		return "guard_repair"
+	case "verifier":
+		return "verifier_repair"
+	case "provider_fallback":
+		return "provider_fallback"
+	}
+	if r.completedAttempts == 0 {
+		return "initial_answer"
+	}
+	return "multi_step_followup"
+}
+
 func (r *TurnDiagnosticsRecorder) applyLifecycleEvent(eventType, status string, details map[string]any, started time.Time) {
 	switch eventType {
 	case "model_attempt_started":
 		r.activeAttempt = &diagnosticAttemptState{
 			Provider: diagnosticMapString(details, "provider"),
 			Model:    diagnosticMapString(details, "model"),
+			Purpose:  diagnosticMapString(details, "model_call_purpose"),
 			Started:  started,
 		}
 	case "model_attempt_finished":
@@ -376,6 +415,8 @@ func (r *TurnDiagnosticsRecorder) applyLifecycleEvent(eventType, status string, 
 		r.lastRetryKind = "guard"
 	case "verifier_retry_scheduled":
 		r.lastRetryKind = "verifier"
+	case "fallback_triggered":
+		r.lastRetryKind = "provider_fallback"
 	case "response_finalized":
 		r.lastRetryKind = ""
 	}

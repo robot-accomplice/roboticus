@@ -287,7 +287,8 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	}
 	agentSkills = append(agentSkills, RuntimeCapabilityLexiconFromPruner(p.pruner)...)
 	pc.synthesis = SynthesizeTaskState(pc.content, pc.session.TurnCount(), agentSkills)
-	pc.policy = DeriveTurnEnvelopePolicy(pc.content, pc.synthesis, pc.session.TurnCount())
+	perception := BuildPerception(pc.content, pc.synthesis)
+	pc.policy = DeriveTurnEnvelopePolicyWithPerception(pc.content, pc.synthesis, perception, pc.session.TurnCount())
 	pc.session.SetTurnEnvelopePolicy(string(pc.policy.Weight), string(pc.policy.ToolProfile), pc.policy.Reason)
 	AnnotateTaskStateTrace(pc.tr, pc.synthesis)
 	pc.tr.Annotate("turn_weight", string(pc.policy.Weight))
@@ -313,7 +314,6 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	if len(verificationSubgoalsHint) == 0 {
 		verificationSubgoalsHint = verificationSubgoals(pc.content)
 	}
-	perception := BuildPerception(pc.content, pc.synthesis)
 	if pc.session != nil {
 		artifactContract := ParseArtifactPromptContract(pc.content)
 		previousInspectionRoots := pc.session.InspectionTargetRoots()
@@ -957,7 +957,7 @@ func schedulerPayloadTask(payload string) string {
 // ── Stage 11.5: Cache check ────────────────────────────────────────────
 
 func (p *Pipeline) stageCacheCheck(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
-	if pc.cfg.CacheEnabled && !pc.input.NoCache && !pc.cfg.NoEscalate {
+	if pc.cfg.CacheEnabled && !pc.input.NoCache && !pc.cfg.NoEscalate && len(pc.input.ContentParts) == 0 {
 		if pc.cacheFingerprint == "" {
 			pc.cacheFingerprint = cacheFingerprint(pc.session, pc.cfg, pc.content)
 		}
@@ -1082,6 +1082,9 @@ func (p *Pipeline) stageToolExecutionNote(pc *pipelineContext) {
 	if pc.policy.RequireArtifactWrite {
 		notes = append(notes, artifactWriteExecutionNote(pc.content, pc.session))
 	}
+	if pc.policy.ToolProfile == ToolProfileFocusedWebRead {
+		notes = append(notes, focusedWebReadExecutionNote(pc.session))
+	}
 	if pc.policy.ToolProfile == ToolProfileFocusedToolDemonstration {
 		notes = append(notes, "This is a focused tool-demonstration turn: choose one selected non-inventory tool, execute it if possible, then report the tool name and observed result. Do not add generic follow-up offers unless a required input is missing.")
 	}
@@ -1094,6 +1097,13 @@ func (p *Pipeline) stageToolExecutionNote(pc *pipelineContext) {
 		actionNote = note + "\n" + actionNote
 	}
 	pc.session.SetTurnExecutionNote(actionNote)
+}
+
+func focusedWebReadExecutionNote(session *Session) string {
+	if len(selectedToolsByOperation(session, agenttools.OperationWebRead)) > 0 {
+		return "This turn requires live public web evidence. Use the selected web-read tool before answering. If the web-read tool fails, state the observed tool failure instead of answering from memory or generic knowledge."
+	}
+	return "This turn requires live public web evidence, but no web-read tool is selected. State that you cannot verify current external information from the available tool surface instead of answering from memory or generic knowledge."
 }
 
 func artifactWriteExecutionNote(prompt string, session *Session) string {
@@ -1355,7 +1365,7 @@ func (p *Pipeline) persistTerminalFailureMessage(ctx context.Context, pc *pipeli
 
 func (p *Pipeline) stagePostInference(ctx context.Context, pc *pipelineContext, outcome *Outcome) {
 	// Cache store (Rust: store_in_cache).
-	if pc.cfg.CacheEnabled && !pc.input.NoCache && !pc.cfg.NoEscalate && outcome != nil && !outcome.Stream && outcome.Content != "" {
+	if pc.cfg.CacheEnabled && !pc.input.NoCache && !pc.cfg.NoEscalate && len(pc.input.ContentParts) == 0 && outcome != nil && !outcome.Stream && outcome.Content != "" {
 		if pc.cacheFingerprint == "" {
 			pc.cacheFingerprint = cacheFingerprint(pc.session, pc.cfg, pc.content)
 		}

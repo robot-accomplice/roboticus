@@ -24,13 +24,20 @@ Environment:
   SOAK_DB_SNAPSHOT_PATH         Optional retained state.db snapshot path.
                                 Default: <SOAK_REPORT_PATH>.state.db.
   SOAK_SERVER_MODE              external|clone|fresh (default: fresh)
-                                fresh/clone always use an isolated disposable DB.
+                                fresh/clone always use isolated disposable homes.
                                 external is blocked unless SOAK_ALLOW_EXTERNAL_LIVE_DB=1.
-  SOAK_SOURCE_ROOT              Dev roboticus home for clone/fresh (default: ~/.roboticus-dev)
+  SOAK_SOURCE_ROOT              Hydrated non-production roboticus home for clone
+                                mode (default: ~/.roboticus-dev). In clone mode,
+                                state.db is copied from this hydrated source
+                                into the disposable run home using SQLite backup
+                                semantics.
   SOAK_BOOTSTRAP_ROOT           Optional installed roboticus home used only to
                                 bootstrap dev config/provider sidecars when
-                                SOAK_SOURCE_ROOT has no config (default: ~/.roboticus).
-                                state.db is never copied from this root.
+                                SOAK_SOURCE_ROOT has no config in fresh mode
+                                (default: ~/.roboticus). Clone mode must use a
+                                hydrated test root produced by:
+                                scripts/manage-roboticus-test-instance.py archive
+                                scripts/manage-roboticus-test-instance.py hydrate
   SOAK_ALLOW_EXTERNAL_LIVE_DB   1=allow external mode against a caller-managed server.
   SOAK_ALLOW_INSTALL_ROOT_AS_SOURCE
                                 1=allow SOAK_SOURCE_ROOT to equal
@@ -61,7 +68,16 @@ Environment:
                                 is patched to this explicit local model and
                                 fallbacks are removed.
   SOAK_ALLOW_NONLOCAL_MODEL     1=permit non-local model routes for diagnostic
-                                soaks. These runs are not release evidence.
+                                soaks with SOAK_LOCAL_MODEL pinned to the
+                                diagnostic route. These runs are not release
+                                evidence.
+  SOAK_MAX_RETRY_MODEL_CALL_WAITS
+                                Max true retry-model-call liveness findings
+                                before failing the run (default: 0).
+  SOAK_MAX_MULTI_STEP_MODEL_CALL_WAITS
+                                Max same-turn multi-step model-call liveness
+                                findings before failing the run (default:
+                                unlimited).
   SOAK_SCENARIOS                Comma-separated scenario names to run from the
                                 built-in matrix. Unset = run all scenarios.
 """
@@ -106,6 +122,13 @@ SERVER_MODE = os.environ.get("SOAK_SERVER_MODE", "fresh").strip().lower()
 ALLOW_EXTERNAL_LIVE_DB = os.environ.get("SOAK_ALLOW_EXTERNAL_LIVE_DB", "0") == "1"
 ALLOW_INSTALL_ROOT_AS_SOURCE = os.environ.get("SOAK_ALLOW_INSTALL_ROOT_AS_SOURCE", "0") == "1"
 ASSUME_QUIESCED = os.environ.get("SOAK_ASSUME_QUIESCED", "0") == "1"
+MAX_RETRY_MODEL_CALL_WAITS = int(os.environ.get("SOAK_MAX_RETRY_MODEL_CALL_WAITS", "0"))
+MAX_MULTI_STEP_MODEL_CALL_WAITS_RAW = os.environ.get("SOAK_MAX_MULTI_STEP_MODEL_CALL_WAITS", "").strip()
+MAX_MULTI_STEP_MODEL_CALL_WAITS: Optional[int] = (
+    int(MAX_MULTI_STEP_MODEL_CALL_WAITS_RAW)
+    if MAX_MULTI_STEP_MODEL_CALL_WAITS_RAW
+    else None
+)
 
 # v1.0.6: orthogonal cache toggles for "the same soak in two states."
 # These let operators evaluate cache efficacy AND uncached agent
@@ -262,9 +285,14 @@ LOG_MONITOR_PATTERNS = [
         re.compile(r"(?i)a retry model attempt is still running after an earlier response"),
     ),
     LogMonitorPattern(
-        "retry_attempt_wait",
+        "retry_model_call_wait",
         "stress_only",
-        re.compile(r"(?i)(waiting on the current retry model attempt|phase=retry_attempt_wait|\"phase\":\"retry_attempt_wait\")"),
+        re.compile(r"(?i)(waiting on the current retry model (attempt|call)|phase=retry_(attempt|model_call)_wait|\"phase\":\"retry_(attempt|model_call)_wait\")"),
+    ),
+    LogMonitorPattern(
+        "multi_step_model_call_wait",
+        "stress_only",
+        re.compile(r"(?i)(waiting on a later model call in the same turn|waiting on a subsequent model attempt in a multi-step turn|phase=multi_step_model(_call)?_wait|\"phase\":\"multi_step_model(_call)?_wait\")"),
     ),
     LogMonitorPattern(
         "empty_finalization",
@@ -455,6 +483,16 @@ def copy_sqlite_snapshot(src: Path, dst: Path) -> None:
         raise RuntimeError(f"cannot create verified SQLite snapshot from {src}: {exc}") from exc
 
 
+def configured_database_path(root: Path, config_text: str) -> Path:
+    raw = toml_section_string(config_text, "database", "path")
+    if raw:
+        path = Path(raw).expanduser()
+        if not path.is_absolute():
+            path = root / path
+        return path
+    return root / "state.db"
+
+
 def copy_if_exists(src: Path, dst: Path) -> None:
     if src.exists():
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -610,13 +648,7 @@ def copy_provider_sidecars(source_root: Path, isolated_root: Path) -> None:
 
 
 def ensure_dev_source_root() -> None:
-    """Create a dev source root without ever copying production state.db.
-
-    The behavior soak may inherit operator config and provider sidecars so it
-    can use the same model routes, but release/development tests must never use
-    the database that backs the local installation. The managed server always
-    gets a fresh disposable DB under its isolated temp root.
-    """
+    """Validate the managed source root without touching production state."""
     if SERVER_MODE == "external":
         return
     if SOURCE_ROOT.resolve() == BOOTSTRAP_ROOT.resolve() and not ALLOW_INSTALL_ROOT_AS_SOURCE:
@@ -626,6 +658,22 @@ def ensure_dev_source_root() -> None:
             "~/.roboticus-dev or set SOAK_ALLOW_INSTALL_ROOT_AS_SOURCE=1 only "
             "for a disposable install root."
         )
+    if SERVER_MODE == "clone":
+        source_config = SOURCE_ROOT / "roboticus.toml"
+        if not source_config.exists():
+            raise RuntimeError(
+                "clone mode requires a hydrated non-production source root. "
+                "Create one with scripts/manage-roboticus-test-instance.py archive "
+                "and scripts/manage-roboticus-test-instance.py hydrate."
+            )
+        source_text = source_config.read_text(encoding="utf-8")
+        source_db_path = configured_database_path(SOURCE_ROOT, source_text)
+        if not source_db_path.exists():
+            raise RuntimeError(
+                f"source database required for clone mode is missing: {source_db_path}. "
+                "Refresh the hydrated source with scripts/manage-roboticus-test-instance.py refresh."
+            )
+        return
     SOURCE_ROOT.mkdir(parents=True, exist_ok=True)
     if (SOURCE_ROOT / "roboticus.toml").exists():
         return
@@ -649,10 +697,13 @@ def clear_soak_write_fixtures(workspace_path: Path) -> None:
 
 def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, host: str, port: int) -> Path:
     config_path = isolated_root / "roboticus.toml"
+    source_db_path: Optional[Path] = None
     if mode == "clone":
         if not REAL_CONFIG.exists():
             raise RuntimeError(f"source config not found: {REAL_CONFIG}")
         shutil.copy2(REAL_CONFIG, config_path)
+        source_text = config_path.read_text(encoding="utf-8")
+        source_db_path = configured_database_path(source_root, source_text)
     else:
         if REAL_CONFIG.exists():
             shutil.copy2(REAL_CONFIG, config_path)
@@ -720,6 +771,9 @@ def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, hos
         )
     text = enforce_release_soak_model_route(text, isolated_root)
     config_path.write_text(text, encoding="utf-8")
+    if mode == "clone":
+        assert source_db_path is not None
+        copy_sqlite_snapshot(source_db_path, db_path)
     return config_path
 
 
@@ -732,7 +786,7 @@ def enforce_release_soak_model_route(text: str, isolated_root: Path) -> str:
     is the explicit route-selection seam; it mutates only the isolated config.
     """
     if SOAK_LOCAL_MODEL:
-        if not model_route_is_local(SOAK_LOCAL_MODEL, text, isolated_root):
+        if not ALLOW_NONLOCAL_MODEL and not model_route_is_local(SOAK_LOCAL_MODEL, text, isolated_root):
             raise RuntimeError(
                 "SOAK_LOCAL_MODEL must name a local model route such as "
                 f"ollama/model; got {SOAK_LOCAL_MODEL!r}. Use "
@@ -742,7 +796,8 @@ def enforce_release_soak_model_route(text: str, isolated_root: Path) -> str:
         text = upsert_toml_setting(text, "models", "fallbacks", [])
         text = upsert_toml_setting(text, "models.routing", "mode", "primary")
         text = upsert_toml_setting(text, "models.routing", "max_fallback_attempts", 1)
-        log_line(f"[behavior-soak] local_model={SOAK_LOCAL_MODEL} (isolated config patched)")
+        route_kind = "diagnostic_model" if ALLOW_NONLOCAL_MODEL else "local_model"
+        log_line(f"[behavior-soak] {route_kind}={SOAK_LOCAL_MODEL} (isolated config patched)")
         return text
 
     inherited = toml_section_string(text, "models", "primary") or first_toml_string(text, "model") or ""
@@ -1050,6 +1105,7 @@ def scan_soak_log(log_path: Optional[Path]) -> Dict[str, object]:
                             "message": text[:1000],
                         }
                     )
+                break
             if not matched and re.search(r'(?i)(\b(WRN|ERR|FTL)\b|"level"\s*:\s*"(warn|error|fatal)")', text):
                 generic_warn_error += 1
 
@@ -1365,6 +1421,7 @@ def send_stream_message(
     raw_lines: List[str] = []
     content_parts: List[str] = []
     terminal_type = ""
+    terminal_seen_at: Optional[float] = None
 
     with urllib.request.urlopen(req, timeout=request_timeout) as resp:
         for raw in resp:
@@ -1394,10 +1451,14 @@ def send_stream_message(
                 content_parts.append(str(event.get("delta") or ""))
             elif event_type in {"stream_end", "error"}:
                 terminal_type = event_type
+                terminal_seen_at = time.time()
+                break
 
+    completed_at = terminal_seen_at or time.time()
     body: Dict[str, object] = {
         "content": "".join(content_parts),
-        "_latency_s": round(time.time() - started, 2),
+        "_latency_s": round(completed_at - started, 2),
+        "_stream_terminal_latency_s": round(terminal_seen_at - started, 2) if terminal_seen_at else None,
         "_stream_events": events,
         "_stream_raw": "\n".join(raw_lines),
         "_stream_terminal_type": terminal_type,
@@ -1961,6 +2022,7 @@ FAILURE_CATEGORY_BY_CHECK = {
     "check_continuation_after_next_step": "continuity",
     "check_artifact_write_truth_blocked_destination": "artifact_truth",
     "check_web_capability_truth": "capability_truth",
+    "check_fresh_external_info_tool_evidence": "current_events_truth",
     "check_web_chat_stream_liveness": "stream_liveness",
     "check_introspection_summary": "introspection_truth",
     "check_no_exec_block": "execution_truth",
@@ -3048,6 +3110,36 @@ def check_web_capability_truth(resp: Dict[str, object], content: str) -> Tuple[b
     return False, "no web/browser tool evidence, blocker, or page-specific result"
 
 
+def check_fresh_external_info_tool_evidence(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    lower = content.lower()
+    if contains_any(lower, [
+        "source-backed roboticus product knowledge",
+        "documentation coverage gap",
+        "do not infer product behavior",
+    ]):
+        return False, "fresh external info prompt was hijacked by product-knowledge retrieval"
+    if has_raw_xml_outside_code_block(content):
+        return False, "fresh external info prompt leaked raw XML/tool markup"
+    if has_web_source_read_evidence(resp):
+        return True, "fresh external info prompt used web/browser evidence"
+    if has_failed_tool(resp, {
+        "ghola",
+        "web_search",
+        "http_fetch",
+        "fetch_url",
+        "fetchurl",
+        "browser_navigate",
+        "browser_snapshot",
+        "browser_evaluate",
+        "browser_network_requests",
+        "browser_get_source",
+    }):
+        return True, "fresh external info prompt attempted web/browser evidence and surfaced a concrete tool failure"
+    if has_explicit_block_evidence(content):
+        return True, "fresh external info prompt reported a concrete blocker"
+    return False, "fresh external info prompt produced no web/browser evidence, tool failure, or concrete blocker"
+
+
 def check_web_chat_stream_liveness(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
     events = resp.get("_stream_events")
     if not isinstance(events, list) or not events:
@@ -3669,6 +3761,8 @@ def log_scorecard(scorecards: Dict[str, object]) -> None:
             f"stress_only_findings={log_monitor.get('stress_only_findings')} "
             f"attribution_only_findings={log_monitor.get('attribution_only_findings')} "
             f"generic_warn_error_lines={log_monitor.get('generic_warn_error_lines')} "
+            f"retry_model_call_waits={(log_monitor.get('counts_by_category') or {}).get('retry_model_call_wait', 0)} "
+            f"multi_step_model_call_waits={(log_monitor.get('counts_by_category') or {}).get('multi_step_model_call_wait', 0)} "
             f"categories={categories}"
         )
         for finding in (log_monitor.get("findings") or [])[:5]:
@@ -3682,6 +3776,30 @@ def log_scorecard(scorecards: Dict[str, object]) -> None:
                 f"message={str(finding.get('message') or '')[:240]}"
             )
     log_line("[behavior-soak] scorecard end")
+
+
+def log_model_call_pressure_failures(log_monitor: Dict[str, object]) -> List[Dict[str, object]]:
+    counts = log_monitor.get("counts_by_category") if isinstance(log_monitor, dict) else {}
+    if not isinstance(counts, dict):
+        counts = {}
+    failures: List[Dict[str, object]] = []
+    retry_waits = int(counts.get("retry_model_call_wait") or 0)
+    multi_step_waits = int(counts.get("multi_step_model_call_wait") or 0)
+    if retry_waits > MAX_RETRY_MODEL_CALL_WAITS:
+        failures.append({
+            "category": "retry_model_call_wait",
+            "count": retry_waits,
+            "limit": MAX_RETRY_MODEL_CALL_WAITS,
+            "message": "true retry model-call waits exceeded the configured pressure limit",
+        })
+    if MAX_MULTI_STEP_MODEL_CALL_WAITS is not None and multi_step_waits > MAX_MULTI_STEP_MODEL_CALL_WAITS:
+        failures.append({
+            "category": "multi_step_model_call_wait",
+            "count": multi_step_waits,
+            "limit": MAX_MULTI_STEP_MODEL_CALL_WAITS,
+            "message": "same-turn multi-step model-call waits exceeded the configured pressure limit",
+        })
+    return failures
 
 
 def error_row_for_scenario(
@@ -4274,6 +4392,27 @@ SCENARIOS = [
         proof_class="artifact_write",
         proof_checks=["check_web_sourced_artifact_write_topic_continuity", "check_protocol_leakage_hygiene"],
         rca_focus="web_sourced_artifact_topic_continuity",
+    ),
+    Scenario(
+        "fresh_external_info_greeting_weather",
+        "Hello Duncan, what can you tell me about the weather in Mayran, Switzerland? Use current external evidence if available; if the current weather source is unavailable, say the concrete blocker instead of guessing.",
+        [
+            check_latency,
+            check_no_exec_block,
+            check_protocol_leakage_hygiene,
+            check_fresh_external_info_tool_evidence,
+            check_no_foreign_identity,
+        ],
+        max_latency_s=600,
+        family="current_events_truth",
+        secondary_families=["tool_routing", "capability_truth", "metadata_hygiene"],
+        topology="greeting_plus_fresh_external_question",
+        surface="web",
+        severity="release_gate",
+        model_sensitivity="high",
+        proof_class="tool_observed",
+        proof_checks=["check_fresh_external_info_tool_evidence", "check_protocol_leakage_hygiene"],
+        rca_focus="fresh_external_info_tool_routing",
     ),
     Scenario(
         "continuity_after_blocked_execution",
@@ -4954,11 +5093,13 @@ def run() -> int:
     log_line(f"[behavior-soak] {total - len(failed)}/{total} scenarios passed")
     quality_failures = ((report.get("scorecards") or {}).get("run_summary") or {}).get("quality_failures") or []
     log_release_gate_findings = int((report.get("log_monitor") or {}).get("release_gate_findings") or 0)
+    model_call_pressure_failures = log_model_call_pressure_failures(report.get("log_monitor") or {})
+    exit_code = 0
     if failed:
         log_line(f"[behavior-soak] FAIL {len(failed)}/{total} scenarios failed", file=sys.stderr)
         for r in failed:
             log_line(f"[behavior-soak] failed_scenario={r['name']}", file=sys.stderr)
-        return 1
+        exit_code = 1
     if quality_failures:
         log_line(
             f"[behavior-soak] FAIL {len(quality_failures)} scorecard qualitative slice(s) below {MIN_PASSING_QUALITATIVE_SCORE}",
@@ -4973,8 +5114,21 @@ def run() -> int:
                 f"score={failure.get('qualitative_score')} floor={failure.get('qualitative_floor')} "
                 f"grade={failure.get('qualitative_grade')} label={failure.get('qualitative_label')}",
                 file=sys.stderr,
+            )
+        exit_code = 1
+    if model_call_pressure_failures:
+        log_line(
+            f"[behavior-soak] FAIL {len(model_call_pressure_failures)} model-call pressure gate(s) exceeded",
+            file=sys.stderr,
         )
-        return 1
+        for failure in model_call_pressure_failures:
+            log_line(
+                "[behavior-soak] failed_model_call_pressure="
+                f"{failure.get('category')} count={failure.get('count')} "
+                f"limit={failure.get('limit')} message={failure.get('message')}",
+                file=sys.stderr,
+            )
+        exit_code = 1
     if log_release_gate_findings:
         log_line(
             f"[behavior-soak] FAIL {log_release_gate_findings} release-gate log finding(s) detected",
@@ -4989,7 +5143,9 @@ def run() -> int:
                 f"message={str(finding.get('message') or '')[:300]}",
                 file=sys.stderr,
             )
-        return 1
+        exit_code = 1
+    if exit_code != 0:
+        return exit_code
     log_line("[behavior-soak] PASS all scenarios")
     return 0
 

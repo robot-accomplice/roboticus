@@ -268,6 +268,9 @@ func retryInstructionForGuardResult(violations []string, reason string, guardCtx
 			if taskDeferralNeedsArtifactWriteRetry(reason, guardCtx) {
 				return artifactWriteRetryInstruction(guardCtx)
 			}
+			if instruction := liveWebEvidenceRetryInstruction(reason, guardCtx); instruction != "" {
+				return instruction
+			}
 			if instruction := schedulerInventoryRetryInstruction(reason, guardCtx); instruction != "" {
 				return instruction
 			}
@@ -347,6 +350,21 @@ func executionTruthNeedsArtifactWriteRetry(reason string, guardCtx *GuardContext
 func executionTruthNeedsMemoryBackedActionRetry(reason string, guardCtx *GuardContext) bool {
 	return guardCtx != nil &&
 		strings.TrimSpace(reason) == "memory-backed proactive action finalized without memory evidence, concrete blocker, or necessary question"
+}
+
+func liveWebEvidenceRetryInstruction(reason string, guardCtx *GuardContext) string {
+	if guardCtx == nil || requestedActionClass(guardCtx) != agenttools.OperationWebRead {
+		return ""
+	}
+	if !strings.Contains(strings.ToLower(reason), "action-specific tool evidence") {
+		return ""
+	}
+	sourceTools := selectedSourceReadTools(guardCtx)
+	if sourceTools == "" {
+		sourceTools = "the selected web-read tool"
+	}
+	return "This turn requires live web evidence. Call " + sourceTools +
+		" before finalizing. If live web access cannot be performed, report the exact missing tool, policy, sandbox, provider, or network result that blocked it. Do not answer from memory or generic knowledge."
 }
 
 func artifactWriteRetryInstruction(guardCtx *GuardContext) string {

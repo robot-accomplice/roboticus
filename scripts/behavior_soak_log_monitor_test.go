@@ -21,8 +21,10 @@ func TestBehaviorSoakLogMonitor_ClassifiesReleaseGateFindings(t *testing.T) {
 		`{"level":"warn","message":"database quick_check failed: fts5: corruption found reading blob 1924145348609 from table \"memory_fts\""}`,
 		`2026-05-10T11:09:12+02:00 WRN internal/db/maintenance.go:52 > database live quick_check failed but consistent snapshot verified; treating as transient live FTS/WAL check live_quick_check=["fts5: corruption found reading blob 1786706395137 from table \"memory_fts\""]`,
 		`{"level":"warn","message":"assistant message with 'tool_calls' must be followed by tool messages responding to each 'tool_call_id'"}`,
+		`2026-05-08T11:54:26+02:00 WRN internal/pipeline/pipeline.go:337 > a retry model attempt is still running after an earlier response phase=retry_attempt_wait running_for=29982.095792 scope=model_attempt stage=inference`,
 		`2026-05-08T11:55:48+02:00 WRN provider failed, trying next llm=moonshot/kimi-k2.6 provider=moonshot model=kimi-k2.6`,
-		`{"level":"warn","phase":"retry_attempt_wait","message":"waiting on the current retry model attempt after an earlier model attempt completed"}`,
+		`{"level":"warn","phase":"retry_model_call_wait","message":"waiting on the current retry model call after an earlier model call completed"}`,
+		`{"level":"warn","phase":"multi_step_model_call_wait","message":"waiting on a later model call in the same turn"}`,
 		`2026-05-15T12:06:22+02:00 INF internal/agent/loop.go:710 > agent loop: sending LLM request last_system_prefix="Your previous response was rejected by the empty_response guard: empty response. Please revise."`,
 		`2026-05-15T12:00:01+02:00 WRN internal/agent/loop.go:362 > ReAct loop hit wall-clock deadline limit=90000 session=abc123`,
 		`{"level":"warn","message":"ordinary warning without a release-gate signature"}`,
@@ -52,11 +54,11 @@ print(json.dumps(mod.scan_soak_log(log_path), sort_keys=True))
 	if got["available"] != true {
 		t.Fatalf("available = %v", got["available"])
 	}
-	if int(got["release_gate_findings"].(float64)) != 2 {
-		t.Fatalf("release_gate_findings = %v, want 2\n%s", got["release_gate_findings"], out)
+	if int(got["release_gate_findings"].(float64)) != 3 {
+		t.Fatalf("release_gate_findings = %v, want 3\n%s", got["release_gate_findings"], out)
 	}
-	if int(got["stress_only_findings"].(float64)) != 4 {
-		t.Fatalf("stress_only_findings = %v, want 4\n%s", got["stress_only_findings"], out)
+	if int(got["stress_only_findings"].(float64)) != 5 {
+		t.Fatalf("stress_only_findings = %v, want 5\n%s", got["stress_only_findings"], out)
 	}
 	if int(got["attribution_only_findings"].(float64)) != 1 {
 		t.Fatalf("attribution_only_findings = %v, want 1\n%s", got["attribution_only_findings"], out)
@@ -65,10 +67,13 @@ print(json.dumps(mod.scan_soak_log(log_path), sort_keys=True))
 		t.Fatalf("generic_warn_error_lines = %v, want 1\n%s", got["generic_warn_error_lines"], out)
 	}
 	counts := got["counts_by_category"].(map[string]any)
-	for _, category := range []string{"database_corruption", "database_live_snapshot_transient", "malformed_tool_call_history", "retry_attempt_wait", "empty_finalization", "react_wall_clock_deadline", "provider_fallback"} {
+	for _, category := range []string{"database_corruption", "database_live_snapshot_transient", "malformed_tool_call_history", "retry_model_call_wait", "multi_step_model_call_wait", "empty_finalization", "react_wall_clock_deadline", "provider_fallback"} {
 		if _, ok := counts[category]; !ok {
 			t.Fatalf("missing category %q in counts: %#v", category, counts)
 		}
+	}
+	if int(counts["stale_retry_attempt"].(float64)) != 1 {
+		t.Fatalf("stale_retry_attempt count = %v, want 1", counts["stale_retry_attempt"])
 	}
 }
 
@@ -130,7 +135,14 @@ func TestBehaviorSoakScript_PinsLogMonitorScorecardGate(t *testing.T) {
 		`"database_live_snapshot_transient"`,
 		`"malformed_tool_call_history"`,
 		`"stale_retry_attempt"`,
-		`"retry_attempt_wait"`,
+		`"retry_model_call_wait"`,
+		`"multi_step_model_call_wait"`,
+		`SOAK_MAX_RETRY_MODEL_CALL_WAITS`,
+		`SOAK_MAX_MULTI_STEP_MODEL_CALL_WAITS`,
+		`def log_model_call_pressure_failures(log_monitor: Dict[str, object]) -> List[Dict[str, object]]:`,
+		`failed_model_call_pressure=`,
+		`_stream_terminal_latency_s`,
+		`break`,
 		`"empty_finalization"`,
 		`"panic_or_fatal"`,
 		`def scan_soak_log(log_path: Optional[Path]) -> Dict[str, object]:`,
@@ -172,7 +184,10 @@ except RuntimeError:
 mod.SOAK_LOCAL_MODEL = "ollama/phi4-mini:latest"
 row = mod.route_isolation_failure_row(["deepseek/deepseek-v4-pro", "ollama/phi4-mini:latest"])
 normalized = sorted({mod.normalize_model_route(m) for m in ["phi4-mini:latest", "ollama/phi4-mini:latest"]})
-print(json.dumps({"patched": patched, "blocked": blocked, "row": row, "normalized": normalized}, sort_keys=True))
+mod.SOAK_LOCAL_MODEL = "deepseek/deepseek-v4-flash"
+mod.ALLOW_NONLOCAL_MODEL = True
+diagnostic = mod.enforce_release_soak_model_route("[models]\nprimary = \"ollama/phi4-mini:latest\"\nfallbacks = [\"openrouter/openai/gpt-4o-mini\"]\n\n[models.routing]\nmode = \"auto\"\nmax_fallback_attempts = 6\n", root)
+print(json.dumps({"patched": patched, "blocked": blocked, "row": row, "normalized": normalized, "diagnostic": diagnostic}, sort_keys=True))
 `
 	cmd := exec.Command("python3", "-c", py, scriptPath)
 	out, err := cmd.CombinedOutput()
@@ -193,6 +208,7 @@ print(json.dumps({"patched": patched, "blocked": blocked, "row": row, "normalize
 			} `json:"telemetry"`
 		} `json:"row"`
 		Normalized []string `json:"normalized"`
+		Diagnostic string   `json:"diagnostic"`
 	}
 	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
 	last := lines[len(lines)-1]
@@ -216,6 +232,11 @@ print(json.dumps({"patched": patched, "blocked": blocked, "row": row, "normalize
 	}
 	if len(got.Normalized) != 1 || got.Normalized[0] != "ollama/phi4-mini:latest" {
 		t.Fatalf("route normalization = %#v, want pinned ollama route only", got.Normalized)
+	}
+	if !strings.Contains(got.Diagnostic, `primary = "deepseek/deepseek-v4-flash"`) ||
+		!strings.Contains(got.Diagnostic, `fallbacks = []`) ||
+		!strings.Contains(got.Diagnostic, `mode = "primary"`) {
+		t.Fatalf("SOAK_ALLOW_NONLOCAL_MODEL did not permit pinned diagnostic route:\n%s", got.Diagnostic)
 	}
 }
 
