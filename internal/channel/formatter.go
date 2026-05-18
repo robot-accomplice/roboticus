@@ -568,6 +568,7 @@ func (f *VoiceFormatter) Platform() string { return "voice" }
 func (f *VoiceFormatter) Format(content string) string {
 	content = preprocess(content)
 	content = voicePreferredSpokenContent(content)
+	content = unescapeMarkdownV2Text(content)
 
 	var b strings.Builder
 	inCode := false
@@ -610,6 +611,33 @@ func (f *VoiceFormatter) Format(content string) string {
 		}
 	}
 	return strings.TrimSpace(b.String())
+}
+
+func unescapeMarkdownV2Text(text string) string {
+	var b strings.Builder
+	b.Grow(len(text))
+	escaped := false
+	for _, r := range text {
+		if escaped {
+			if strings.ContainsRune(telegramSpecialChars, r) {
+				b.WriteRune(r)
+			} else {
+				b.WriteRune('\\')
+				b.WriteRune(r)
+			}
+			escaped = false
+			continue
+		}
+		if r == '\\' {
+			escaped = true
+			continue
+		}
+		b.WriteRune(r)
+	}
+	if escaped {
+		b.WriteRune('\\')
+	}
+	return b.String()
 }
 
 func voicePreferredSpokenContent(content string) string {

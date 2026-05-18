@@ -243,6 +243,42 @@ that they are a separate administrative domain.
 - If a command needs configuration before it can work, the failure should name
   the missing configuration and the next command or UI path to fix it.
 
+## Destructive Operation Prompts
+
+Destructive prompts are safety controls, not decoration. They must be explicit,
+consistent, and reserved for operations where a mistaken confirmation has a
+large blast radius.
+
+Extra confirmation is required for:
+
+- deleting all runtime data or broad classes of persisted state
+- uninstalling the runtime or removing the instance directory
+- removing an installed plugin directory or other executable/runtime extension
+- authority-raising configuration changes, including agency/autonomy increases
+- expensive or externally visible actions when no safer dry-run path exists
+
+Extra confirmation is not automatically required for every narrow `delete`
+verb. For scoped resources such as one cron job or one session, the explicit
+`delete <id>` command is the operator intent unless the command deletes more
+than the named resource or has unusual side effects. If a narrow delete grows
+broader later, it must be reclassified.
+
+Prompt rules:
+
+- Use shared CLI theme primitives, not one-off `WARNING:` strings.
+- Name the action, target, impact, and bypass flag where one exists.
+- Use a typed phrase such as `YES` for broad destructive actions. Use `[y/N]`
+  only for lower-blast-radius service-manager actions.
+- `--yes` may skip the prompt only when the command help clearly says it skips
+  a dangerous confirmation and only when the operation was already explicitly
+  requested on the command line.
+- `--json` changes result rendering, not the safety requirement. A destructive
+  command must not become silently non-interactive just because structured
+  output was requested.
+- Canned failure text from the framework must not use first person. Human
+  prompts should use operator-facing language such as `Action`, `Target`,
+  `Impact`, and `Confirm`.
+
 ## Go Implementation Conventions
 
 - Keep Cobra command handlers thin. They parse flags, invoke shared services,
@@ -254,6 +290,19 @@ that they are a separate administrative domain.
   rules, qualitative grade colors, status colors, and spinner styling belong at
   the core theme seam; command packages may own domain-specific column widths
   and row content, but not the global visual language.
+- Current shared primitives live in `internal/core/style.go`: section lines,
+  aligned field lines, compact tables, visible-width calculation, ANSI
+  stripping, field wrapping, role labels, status colors, and qualitative grade
+  colors. New human-facing command output should use these primitives before
+  adding local formatting helpers.
+- Destructive prompts should use shared confirmation helpers in
+  `cmd/internal/cmdutil` so risk wording, typed confirmation, and abort behavior
+  do not fork by command package.
+- Command packages should resolve the current CLI theme through
+  `cmd/internal/cmdutil.CLITheme()` rather than constructing their own Viper
+  theme bridge. Shared table output should use `cmdutil.OutputTable()` or the
+  underlying `core.Theme.CLITable()` when a command needs explicit control over
+  column alignment.
 - Treat timeouts and cancellation as first-class user-facing states.
 - Build and test output on macOS, Linux, and Windows paths where layout or
   instructions differ.

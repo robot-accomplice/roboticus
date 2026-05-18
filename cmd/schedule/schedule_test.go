@@ -1,10 +1,14 @@
 package schedule
 
 import (
+	"bytes"
+	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"roboticus/cmd/internal/testhelp"
 	"roboticus/internal/db"
+	"strings"
 	"testing"
 
 	"github.com/spf13/viper"
@@ -89,6 +93,29 @@ func TestCronListCmd_LocalStore(t *testing.T) {
 	err := cronListCmd.RunE(cronListCmd, nil)
 	if err != nil {
 		t.Fatalf("cron list local store: %v", err)
+	}
+}
+
+func TestCronListCmd_UsesSharedTableGrammar(t *testing.T) {
+	configureCronTestDB(t, func(store *db.Store) {
+		_, err := store.ExecContext(t.Context(),
+			`INSERT INTO cron_jobs (id, name, enabled, schedule_kind, schedule_expr, agent_id, payload_json)
+			 VALUES ('job-active', 'active-job', 1, 'cron', '*/5 * * * *', 'default', '{}')`)
+		if err != nil {
+			t.Fatalf("insert cron job: %v", err)
+		}
+	})
+	restoreOutput := captureScheduleStdout(t)
+	configureScheduleHumanOutput(t)
+
+	if err := cronListCmd.RunE(cronListCmd, nil); err != nil {
+		t.Fatalf("cron list: %v", err)
+	}
+	out := restoreOutput()
+	for _, required := range []string{"Status", "Name", "Schedule", "Last Run", "Next Run", "─", "active-job"} {
+		if !strings.Contains(out, required) {
+			t.Fatalf("cron list output missing %q:\n%s", required, out)
+		}
 	}
 }
 
@@ -285,5 +312,39 @@ func configureCronTestDB(t *testing.T, seed func(*db.Store)) {
 	}
 	if err := store.Close(); err != nil {
 		t.Fatalf("close cron db: %v", err)
+	}
+}
+
+func configureScheduleHumanOutput(t *testing.T) {
+	t.Helper()
+	oldJSON := viper.GetBool("json")
+	oldQuiet := viper.GetBool("quiet")
+	oldColor := viper.GetString("color")
+	viper.Set("json", false)
+	viper.Set("quiet", false)
+	viper.Set("color", "never")
+	t.Cleanup(func() {
+		viper.Set("json", oldJSON)
+		viper.Set("quiet", oldQuiet)
+		viper.Set("color", oldColor)
+	})
+}
+
+func captureScheduleStdout(t *testing.T) func() string {
+	t.Helper()
+	original := os.Stdout
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("pipe stdout: %v", err)
+	}
+	os.Stdout = writer
+	return func() string {
+		t.Helper()
+		_ = writer.Close()
+		os.Stdout = original
+		var buf bytes.Buffer
+		_, _ = io.Copy(&buf, reader)
+		_ = reader.Close()
+		return buf.String()
 	}
 }

@@ -38,6 +38,7 @@ const (
 	TopicLogs            = "logs"
 	TopicThemes          = "themes"
 	TopicMediaDevices    = "media.devices"
+	TopicAgency          = "agency"
 )
 
 // ClientMessage is a typed envelope for client → server WebSocket messages.

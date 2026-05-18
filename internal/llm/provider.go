@@ -33,6 +33,7 @@ type Provider struct {
 // format. These are provider-profile facts, not live routing fitness signals.
 type ProviderBehavior struct {
 	RequireReasoningContentForToolCalls bool `json:"require_reasoning_content_for_tool_calls,omitempty"`
+	RejectImageContent                  bool `json:"reject_image_content,omitempty"`
 }
 
 // APIFormat identifies which wire format a provider speaks.

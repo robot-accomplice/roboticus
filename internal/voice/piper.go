@@ -6,57 +6,126 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
+
+	"roboticus/internal/core"
 )
 
 const (
-	piperBinary         = "piper"
-	piperOutputFilename = "speech.wav"
-	piperModelFlag      = "--model"
-	piperOutputFileFlag = "--output_file"
-	piperSpeakerFlag    = "--speaker"
-	TTSVoiceNeutral     = "neutral"
+	piperBinary               = "piper"
+	piperOutputFilename       = "speech.wav"
+	piperModelFlag            = "--model"
+	piperConfigFlag           = "--config"
+	piperOutputFileFlag       = "--output_file"
+	piperSpeakerFlag          = "--speaker"
+	PiperDefaultModelFilename = "en_US-lessac-low.onnx"
+	piperModelExt             = ".onnx"
+	piperVoicesDirName        = "piper"
 )
 
 type PiperConfig struct {
 	ExecutablePath string
 	ModelPath      string
+	RuntimeDir     string
 }
 
 type PiperSynthesizer struct {
-	executablePath string
-	modelPath      string
+	executablePath  string
+	modelPath       string
+	modelConfigPath string
+	voicesDir       string
 }
 
 func NewPiperSynthesizer(cfg PiperConfig) (*PiperSynthesizer, error) {
-	exe, err := resolvePiperExecutable(cfg.ExecutablePath)
+	runtimeDir := piperRuntimeDir(cfg.RuntimeDir)
+	exe, err := resolvePiperExecutable(cfg.ExecutablePath, runtimeDir)
 	if err != nil {
 		return nil, err
 	}
-	modelPath := strings.TrimSpace(cfg.ModelPath)
-	if modelPath == "" {
-		return nil, classify(FailureUnavailable, fmt.Errorf("piper model path is required"))
+	voicesDir := PiperVoicesDir(runtimeDir)
+	modelPath, modelConfigPath, err := resolvePiperModel(cfg.ModelPath, runtimeDir)
+	if err != nil {
+		return nil, err
 	}
-	if _, err := os.Stat(modelPath); err != nil {
-		return nil, classify(FailureUnavailable, fmt.Errorf("configured piper model %q unavailable: %w", modelPath, err))
-	}
-	return &PiperSynthesizer{executablePath: exe, modelPath: modelPath}, nil
+	return &PiperSynthesizer{
+		executablePath:  exe,
+		modelPath:       modelPath,
+		modelConfigPath: modelConfigPath,
+		voicesDir:       voicesDir,
+	}, nil
 }
 
-func resolvePiperExecutable(configured string) (string, error) {
+func resolvePiperExecutable(configured, runtimeDir string) (string, error) {
 	if strings.TrimSpace(configured) != "" {
 		if _, err := os.Stat(configured); err != nil {
 			return "", classify(FailureUnavailable, fmt.Errorf("configured piper executable %q unavailable: %w", configured, err))
 		}
 		return configured, nil
 	}
+	packaged := filepath.Join(piperRuntimeDir(runtimeDir), "bin", piperExecutableName())
+	if _, err := os.Stat(packaged); err == nil {
+		return packaged, nil
+	}
 	path, err := exec.LookPath(piperBinary)
 	if err != nil {
-		return "", classify(FailureUnavailable, fmt.Errorf("piper executable not found on PATH"))
+		return "", classify(FailureUnavailable, fmt.Errorf("piper executable not found in packaged runtime path %q or on PATH", packaged))
 	}
 	return path, nil
+}
+
+func resolvePiperModel(configured, runtimeDir string) (string, string, error) {
+	if strings.TrimSpace(configured) != "" {
+		if _, err := os.Stat(configured); err != nil {
+			return "", "", classify(FailureUnavailable, fmt.Errorf("configured piper model %q unavailable: %w", configured, err))
+		}
+		return configured, piperModelConfigPath(configured), nil
+	}
+	packaged := PiperModelPath(runtimeDir)
+	if _, err := os.Stat(packaged); err != nil {
+		return "", "", classify(FailureUnavailable, fmt.Errorf("piper model path is required; packaged model %q unavailable: %w", packaged, err))
+	}
+	configPath := piperModelConfigPath(packaged)
+	if _, err := os.Stat(configPath); err != nil {
+		return "", "", classify(FailureUnavailable, fmt.Errorf("piper model config %q unavailable: %w", configPath, err))
+	}
+	return packaged, configPath, nil
+}
+
+func DefaultPiperModelPath() string {
+	return PiperModelPath(core.ConfigDir())
+}
+
+func DefaultPiperVoicesDir() string {
+	return PiperVoicesDir(core.ConfigDir())
+}
+
+func PiperModelPath(runtimeDir string) string {
+	return filepath.Join(PiperVoicesDir(piperRuntimeDir(runtimeDir)), PiperDefaultModelFilename)
+}
+
+func PiperVoicesDir(runtimeDir string) string {
+	return filepath.Join(piperRuntimeDir(runtimeDir), "models", piperVoicesDirName)
+}
+
+func piperRuntimeDir(configured string) string {
+	if strings.TrimSpace(configured) != "" {
+		return configured
+	}
+	return core.ConfigDir()
+}
+
+func piperExecutableName() string {
+	if runtime.GOOS == "windows" {
+		return piperBinary + ".exe"
+	}
+	return piperBinary
+}
+
+func piperModelConfigPath(modelPath string) string {
+	return modelPath + ".json"
 }
 
 func (s *PiperSynthesizer) Synthesize(ctx context.Context, req SynthesisRequest) (*SynthesisResult, error) {
@@ -75,7 +144,11 @@ func (s *PiperSynthesizer) Synthesize(ctx context.Context, req SynthesisRequest)
 	defer func() { _ = os.RemoveAll(dir) }()
 
 	outputPath := filepath.Join(dir, piperOutputFilename)
-	args := buildPiperSynthesisArgs(s.modelPath, outputPath, req.Voice)
+	modelPath, modelConfigPath, err := s.resolveSynthesisModel(req.Voice)
+	if err != nil {
+		return nil, err
+	}
+	args := buildPiperSynthesisArgs(modelPath, modelConfigPath, outputPath, req.Voice)
 	cmd := exec.CommandContext(ctx, s.executablePath, args...)
 	cmd.Stdin = strings.NewReader(text + "\n")
 	output, err := cmd.CombinedOutput()
@@ -92,7 +165,7 @@ func (s *PiperSynthesizer) Synthesize(ctx context.Context, req SynthesisRequest)
 	return &SynthesisResult{
 		Audio:         audio,
 		Backend:       BackendPiper,
-		Model:         s.modelPath,
+		Model:         modelPath,
 		Voice:         req.Voice,
 		Latency:       time.Since(start),
 		Format:        AudioWav,
@@ -100,8 +173,39 @@ func (s *PiperSynthesizer) Synthesize(ctx context.Context, req SynthesisRequest)
 	}, nil
 }
 
-func buildPiperSynthesisArgs(modelPath, outputPath, speaker string) []string {
-	args := []string{piperModelFlag, modelPath, piperOutputFileFlag, outputPath}
+func (s *PiperSynthesizer) resolveSynthesisModel(voiceID string) (string, string, error) {
+	return resolvePiperSynthesisModel(s.modelPath, s.modelConfigPath, s.voicesDir, voiceID)
+}
+
+func resolvePiperSynthesisModel(defaultModelPath, defaultConfigPath, voicesDir, voiceID string) (string, string, error) {
+	voiceID = strings.TrimSpace(voiceID)
+	if voiceID == "" || piperSpeakerIDIsValid(voiceID) {
+		return defaultModelPath, defaultConfigPath, nil
+	}
+	if filepath.Base(voiceID) != voiceID {
+		return "", "", classify(FailureUnavailable, fmt.Errorf("piper voice %q is not an installed voice id; use --tts-model for explicit paths", voiceID))
+	}
+	modelName := voiceID
+	if !strings.HasSuffix(modelName, piperModelExt) {
+		modelName += piperModelExt
+	}
+	modelPath := filepath.Join(piperRuntimeDir(voicesDir), modelName)
+	if _, err := os.Stat(modelPath); err != nil {
+		return "", "", classify(FailureUnavailable, fmt.Errorf("piper voice %q is not installed. Install %s and %s under %s, or pass --tts-model with an explicit Piper model path", voiceID, modelName, modelName+".json", piperRuntimeDir(voicesDir)))
+	}
+	configPath := piperModelConfigPath(modelPath)
+	if _, err := os.Stat(configPath); err != nil {
+		return "", "", classify(FailureUnavailable, fmt.Errorf("piper voice %q is missing config %s. Install the matching .onnx.json file next to %s", voiceID, filepath.Base(configPath), modelName))
+	}
+	return modelPath, configPath, nil
+}
+
+func buildPiperSynthesisArgs(modelPath, modelConfigPath, outputPath, speaker string) []string {
+	args := []string{piperModelFlag, modelPath}
+	if strings.TrimSpace(modelConfigPath) != "" {
+		args = append(args, piperConfigFlag, modelConfigPath)
+	}
+	args = append(args, piperOutputFileFlag, outputPath)
 	if trimmed := strings.TrimSpace(speaker); piperSpeakerIDIsValid(trimmed) {
 		args = append(args, piperSpeakerFlag, trimmed)
 	}
@@ -110,9 +214,6 @@ func buildPiperSynthesisArgs(modelPath, outputPath, speaker string) []string {
 
 func piperSpeakerIDIsValid(speaker string) bool {
 	if speaker == "" {
-		return false
-	}
-	if strings.EqualFold(speaker, TTSVoiceNeutral) {
 		return false
 	}
 	_, err := strconv.Atoi(speaker)

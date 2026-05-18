@@ -70,7 +70,7 @@ func TestCLI_TopLevelCommands(t *testing.T) {
 		"plugins", "agents", "agency", "channels", "security", "keystore",
 		"migrate", "daemon", "web", "reset", "uninstall",
 		"completion", "cron", "profile", "tui", "ingest",
-		"admin", "upgrade",
+		"admin", "upgrade", "video",
 	}
 
 	for _, name := range expected {
@@ -139,6 +139,7 @@ func TestCLI_CommandGroups(t *testing.T) {
 		"memory":     cliGroupIntelligence,
 		"agency":     cliGroupIntelligence,
 		"channels":   cliGroupAutomation,
+		"video":      cliGroupAutomation,
 		"cron":       cliGroupAutomation,
 		"admin":      cliGroupAdmin,
 		"metrics":    cliGroupRuntime,

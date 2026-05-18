@@ -257,9 +257,10 @@ var setupPersonalityCmd = &cobra.Command{
 			return fmt.Errorf("failed to write FIRMWARE.toml: %w", err)
 		}
 
-		fmt.Printf("\n  Personality configured for %s\n", agentName)
-		fmt.Printf("  OS.toml:       %s\n", osPath)
-		fmt.Printf("  FIRMWARE.toml: %s\n", fwPath)
+		fmt.Println()
+		printConfigField("Personality", agentName)
+		printConfigField("OS.toml", osPath)
+		printConfigField("FIRMWARE.toml", fwPath)
 		fmt.Println("\n  Run 'roboticus serve' to start with this personality.")
 		return nil
 	},

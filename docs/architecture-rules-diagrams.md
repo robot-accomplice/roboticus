@@ -541,6 +541,10 @@ This file follows the same C4 conventions used elsewhere in the repo:
 - capability truth must converge before inference; DB skill inventory, runtime
   skill loading, tool registration, prompt guidance, and UI are not allowed to
   disagree about whether a capability is actually live
+- optional executable-backed tools must prove executable availability before
+  registration. A model-visible tool surface is a capability claim; the runtime
+  must not advertise a tool that will predictably fail because its configured
+  binary cannot be resolved in the daemon process environment
 - capability denials must be evidence-backed. The pipeline is not allowed to
   tell the operator a path, web/image surface, or filesystem action is
   unavailable unless that conclusion is derived from the active tool surface,

@@ -87,36 +87,33 @@ var memoryStatsCmd = &cobra.Command{
 			return err
 		}
 
-		fmt.Println("Memory Statistics:")
-		fmt.Println()
-
 		// Entry counts by tier.
 		if counts := memoryCountMap(data["entry_counts"]); counts != nil {
-			fmt.Println("  Tier           Entries")
-			fmt.Println("  ─────────────  ───────")
+			rows := make([][]string, 0, 5)
 			for _, tier := range []string{"working", "episodic", "semantic", "procedural", "relationship"} {
 				count := counts[tier]
-				fmt.Printf("  %-15s %d\n", tier, count)
+				rows = append(rows, []string{tier, fmt.Sprint(count)})
 			}
+			cmdutil.OutputTable([]string{"Tier", "Entries"}, rows)
 		}
 
 		fmt.Println()
 
 		// Retrieval stats.
 		if hits := int64Value(data["retrieval_hits"]); hits > 0 {
-			fmt.Printf("  Retrieval hits:     %d\n", hits)
+			printAgentField("Retrieval hits", fmt.Sprint(hits))
 		}
 		if rate, ok := float64Value(data["hit_rate"]); ok {
-			fmt.Printf("  Hit rate:           %.1f%%\n", rate*100)
+			printAgentField("Hit rate", fmt.Sprintf("%.1f%%", rate*100))
 		}
 		if roi, ok := float64Value(data["memory_roi"]); ok {
-			fmt.Printf("  Memory ROI:         %.2f\n", roi)
+			printAgentField("Memory ROI", fmt.Sprintf("%.2f", roi))
 		}
 		if util, ok := float64Value(data["avg_budget_utilization"]); ok {
-			fmt.Printf("  Budget utilization: %.1f%%\n", util*100)
+			printAgentField("Budget utilization", fmt.Sprintf("%.1f%%", util*100))
 		}
 		if turns := int64Value(data["total_turns"]); turns > 0 {
-			fmt.Printf("  Total turns:        %d\n", turns)
+			printAgentField("Total turns", fmt.Sprint(turns))
 		}
 
 		return nil

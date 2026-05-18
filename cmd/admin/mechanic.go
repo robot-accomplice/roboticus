@@ -151,12 +151,12 @@ var mechanicCmd = &cobra.Command{
 			if _, err := store.ExecContext(ctx, `VACUUM`); err != nil {
 				report["vacuum"] = map[string]string{"status": "failed", "detail": err.Error()}
 				if !jsonOut {
-					fmt.Printf("  %s VACUUM failed: %v\n", mechanicStatusIcon("failed"), err)
+					printMechanicAction(mechanicRepairAction{Name: "vacuum", Status: "failed", Detail: err.Error()})
 				}
 			} else {
 				report["vacuum"] = map[string]string{"status": "repaired", "detail": "VACUUM complete"}
 				if !jsonOut {
-					fmt.Printf("  %s VACUUM complete.\n", mechanicStatusIcon("repaired"))
+					printMechanicAction(mechanicRepairAction{Name: "vacuum", Status: "repaired", Detail: "VACUUM complete"})
 				}
 			}
 
@@ -367,9 +367,9 @@ func printMechanicSection(title string) {
 
 func printMechanicAction(action mechanicRepairAction) {
 	status := mechanicDisplayStatus(action.Status, action.Detail)
-	fmt.Printf("  %s %-36s %-20s %s\n", mechanicStatusIcon(status), action.Name, mechanicStatusText(status), action.Detail)
+	fmt.Println(mechanicCLITheme().CLIFieldLine("  ", mechanicStatusIcon(status)+" "+action.Name, mechanicStatusText(status)+" "+action.Detail, 40))
 	if action.SuggestedCommand != "" {
-		fmt.Printf("    suggested: %s\n", action.SuggestedCommand)
+		fmt.Println(mechanicCLITheme().CLIFieldLine("    ", "Suggested", action.SuggestedCommand, 12))
 	}
 }
 
@@ -451,10 +451,10 @@ func repairLocalInstallLayout(cfg core.Config, configPath string, repair bool) (
 	}{
 		{name: "config_dir", path: core.ConfigDir()},
 		{name: "workspace", path: cfg.Agent.Workspace},
-		{name: "skills_dir", path: filepath.Join(core.ConfigDir(), "skills")},
+		{name: "skills_dir", path: core.SkillsDir(&cfg)},
 		{name: "plugins", path: cfg.Plugins.Dir},
 		{name: "logs", path: cfg.Server.LogDir},
-		{name: "data_dir", path: filepath.Join(core.ConfigDir(), "data")},
+		{name: "data_dir", path: filepath.Join(core.InstanceDir(&cfg), "data")},
 	}
 	for _, required := range requiredDirs {
 		name := required.name

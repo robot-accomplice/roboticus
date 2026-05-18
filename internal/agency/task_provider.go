@@ -63,18 +63,26 @@ LIMIT 20`)
 			summary = fmt.Sprintf("Diagnose blocked task %q and identify what evidence or permission is missing.", title)
 		}
 		candidates = append(candidates, CandidateAction{
-			ID:           "task-" + actionClass + "-" + id,
-			Summary:      summary,
-			Scope:        "tasks",
-			ActionClass:  actionClass,
-			Risk:         risk,
-			EvidenceRefs: taskEvidenceRefs(id, status, priority, source, updatedAt, description),
+			ID:                 "task-" + actionClass + "-" + id,
+			Summary:            summary,
+			Scope:              "tasks",
+			ActionClass:        actionClass,
+			MinimumAgencyLevel: taskMinimumAgencyLevel(status),
+			Risk:               risk,
+			EvidenceRefs:       taskEvidenceRefs(id, status, priority, source, updatedAt, description),
 		})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	return candidates, nil
+}
+
+func taskMinimumAgencyLevel(status string) string {
+	if status == "blocked" {
+		return core.AgencyLevelConservative
+	}
+	return core.AgencyLevelBalanced
 }
 
 func taskEvidenceRefs(id, status string, priority int, source, updatedAt, description string) []string {

@@ -29,18 +29,18 @@ var keystoreStatusCmd = &cobra.Command{
 		}
 
 		// Check providers with keystore references.
-		hasKeys := false
+		rows := [][]string{}
 		for name, prov := range cfg.Providers {
 			if prov.APIKeyRef != "" {
-				hasKeys = true
-				fmt.Printf("  %-20s keystore ref: %s\n", name, prov.APIKeyRef)
+				rows = append(rows, []string{name, prov.APIKeyRef})
 			}
 		}
 
-		if hasKeys {
-			fmt.Println("\nKeystore status: accessible (provider keys configured)")
+		if len(rows) > 0 {
+			cmdutil.OutputTable([]string{"Provider", "Keystore Ref"}, rows)
+			printUpdateField("Keystore status", "accessible (provider keys configured)")
 		} else {
-			fmt.Println("\nKeystore status: no provider key refs configured — use `roboticus keystore set <provider>` to add API keys")
+			printUpdateField("Keystore status", "no provider key refs configured; use `roboticus keystore set <provider>` to add API keys")
 		}
 
 		return nil
@@ -51,19 +51,25 @@ var keystoreListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List stored key names (not values)",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		ks, err := core.OpenKeystoreMachine()
+		cfg, err := cmdutil.LoadConfig()
+		if err != nil {
+			return fmt.Errorf("failed to load config: %w", err)
+		}
+		ks, err := core.OpenKeystoreMachineForConfig(&cfg)
 		if err != nil {
 			return err
 		}
 
-		fmt.Println("Stored Key Names:")
 		names := ks.List()
+		rows := make([][]string, 0, len(names))
 		for _, name := range names {
-			fmt.Printf("  %s\n", name)
+			rows = append(rows, []string{name})
 		}
 
 		if len(names) == 0 {
-			fmt.Println("  (none)")
+			printUpdateField("Stored keys", "none")
+		} else {
+			cmdutil.OutputTable([]string{"Stored Key"}, rows)
 		}
 
 		return nil
@@ -90,7 +96,7 @@ var keystoreSetCmd = &cobra.Command{
 			}
 		}
 
-		ks, err := core.OpenKeystoreMachine()
+		ks, err := openConfiguredKeystore()
 		if err != nil {
 			return err
 		}
@@ -112,7 +118,7 @@ var keystoreGetCmd = &cobra.Command{
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		key := args[0]
-		ks, err := core.OpenKeystoreMachine()
+		ks, err := openConfiguredKeystore()
 		if err != nil {
 			return err
 		}
@@ -131,7 +137,7 @@ var keystoreRemoveCmd = &cobra.Command{
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		key := args[0]
-		ks, err := core.OpenKeystoreMachine()
+		ks, err := openConfiguredKeystore()
 		if err != nil {
 			return err
 		}
@@ -168,23 +174,27 @@ var keystoreImportCmd = &cobra.Command{
 			return fmt.Errorf("invalid JSON in %q: %w", path, err)
 		}
 
-		ks, err := core.OpenKeystoreMachine()
+		ks, err := openConfiguredKeystore()
 		if err != nil {
 			return err
 		}
+		rows := [][]string{}
 		for key, value := range entries {
 			secretName := providerKeystoreName(key)
 			if err := ks.Set(secretName, value); err != nil {
 				fmt.Fprintf(os.Stderr, "  failed to set %q: %v\n", key, err)
 				continue
 			}
-			fmt.Printf("  set %q as %q\n", key, secretName)
+			rows = append(rows, []string{key, secretName})
 		}
 		if err := ks.Save(); err != nil {
 			return err
 		}
 
-		fmt.Printf("Import complete (%d keys).\n", len(entries))
+		if len(rows) > 0 {
+			cmdutil.OutputTable([]string{"Key", "Secret Name"}, rows)
+		}
+		printUpdateField("Imported", fmt.Sprintf("%d keys", len(entries)))
 		return nil
 	},
 }
@@ -204,6 +214,14 @@ func localKeystoreHasProviderKey(ks *core.Keystore, key string) bool {
 		}
 	}
 	return false
+}
+
+func openConfiguredKeystore() (*core.Keystore, error) {
+	cfg, err := cmdutil.LoadConfig()
+	if err != nil {
+		return nil, fmt.Errorf("failed to load config: %w", err)
+	}
+	return core.OpenKeystoreMachineForConfig(&cfg)
 }
 
 var keystoreRekeyCmd = &cobra.Command{
@@ -256,8 +274,12 @@ var keystoreRekeyCmd = &cobra.Command{
 			return fmt.Errorf("new passphrases do not match")
 		}
 
+		cfg, err := cmdutil.LoadConfig()
+		if err != nil {
+			return fmt.Errorf("failed to load config: %w", err)
+		}
 		ks, err := core.OpenKeystore(core.KeystoreConfig{
-			Path:       filepath.Join(core.ConfigDir(), "keystore.enc"),
+			Path:       filepath.Join(core.InstanceDir(&cfg), "keystore.enc"),
 			Passphrase: currentPass,
 		})
 		if err != nil {

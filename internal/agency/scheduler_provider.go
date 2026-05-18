@@ -56,24 +56,26 @@ LIMIT 20`)
 		}
 		if consecutiveErrors > 0 || lastStatus == "failed" || lastStatus == "error" {
 			candidates = append(candidates, CandidateAction{
-				ID:           "scheduler-diagnose-" + id,
-				Summary:      fmt.Sprintf("Investigate scheduler job %q because it has failed or accumulated errors.", name),
-				Scope:        "scheduler",
-				ActionClass:  "diagnose",
-				Risk:         "low",
-				EvidenceRefs: schedulerEvidenceRefs(id, lastStatus, nextRunAt, consecutiveErrors, lastError),
+				ID:                 "scheduler-diagnose-" + id,
+				Summary:            fmt.Sprintf("Investigate scheduler job %q because it has failed or accumulated errors.", name),
+				Scope:              "scheduler",
+				ActionClass:        "diagnose",
+				MinimumAgencyLevel: core.AgencyLevelConservative,
+				Risk:               "low",
+				EvidenceRefs:       schedulerEvidenceRefs(id, lastStatus, nextRunAt, consecutiveErrors, lastError),
 			})
 			continue
 		}
 		candidates = append(candidates, CandidateAction{
-			ID:             "scheduler-catchup-" + id,
-			Summary:        fmt.Sprintf("Queue scheduler job %q for immediate pickup because it appears due or missed.", name),
-			Scope:          "scheduler",
-			ActionClass:    "queue_scheduler_job",
-			Risk:           "medium",
-			EvidenceRefs:   schedulerEvidenceRefs(id, lastStatus, nextRunAt, consecutiveErrors, lastError),
-			RequiresWrite:  true,
-			ExternalEffect: true,
+			ID:                 "scheduler-catchup-" + id,
+			Summary:            fmt.Sprintf("Queue scheduler job %q for immediate pickup because it appears due or missed.", name),
+			Scope:              "scheduler",
+			ActionClass:        "queue_scheduler_job",
+			MinimumAgencyLevel: core.AgencyLevelBalanced,
+			Risk:               "medium",
+			EvidenceRefs:       schedulerEvidenceRefs(id, lastStatus, nextRunAt, consecutiveErrors, lastError),
+			RequiresWrite:      true,
+			ExternalEffect:     true,
 		})
 	}
 	if err := rows.Err(); err != nil {

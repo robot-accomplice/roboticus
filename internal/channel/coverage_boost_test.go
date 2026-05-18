@@ -477,7 +477,7 @@ func TestVoiceAdapter_ConfigDefaults(t *testing.T) {
 	if v.cfg.TTSModel != "tts-1" {
 		t.Errorf("TTSModel = %q", v.cfg.TTSModel)
 	}
-	if v.cfg.TTSVoice != "neutral" {
+	if v.cfg.TTSVoice != "alloy" {
 		t.Errorf("TTSVoice = %q", v.cfg.TTSVoice)
 	}
 	if v.cfg.SampleRate != 16000 {

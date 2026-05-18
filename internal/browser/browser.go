@@ -111,6 +111,7 @@ type Browser struct {
 	cfg     BrowserConfig
 	mu      sync.Mutex
 	process *exec.Cmd
+	backend Backend
 	client  core.HTTPDoer
 	running bool
 	session *CdpSession
@@ -136,10 +137,24 @@ func NewBrowserWithHTTP(cfg BrowserConfig, httpClient core.HTTPDoer) *Browser {
 			Timeout: time.Duration(cfg.TimeoutSeconds) * time.Second,
 		}
 	}
-	return &Browser{
+	b := &Browser{
 		cfg:    cfg,
 		client: httpClient,
 	}
+	switch cfg.Backend {
+	case BackendCarbonyl:
+		b.backend = NewCarbonylBackend(CarbonylConfig{
+			BinaryPath:     cfg.CarbonylPath,
+			ExtraArgs:      strings.Fields(cfg.CarbonylArgs),
+			TimeoutSeconds: cfg.TimeoutSeconds,
+		})
+	case BackendAgentBrowser:
+		b.backend = NewAgentBrowserBackend(AgentBrowserConfig{
+			BinaryPath:     cfg.ExecutablePath,
+			TimeoutSeconds: cfg.TimeoutSeconds,
+		})
+	}
+	return b
 }
 
 func normalizeBackend(raw string) string {
@@ -173,9 +188,15 @@ func (b *Browser) Start() error {
 		return nil
 	}
 	if b.cfg.Backend != BackendNativeCDP {
-		err := b.unsupportedBackendError()
-		b.lastErr = err.Error()
-		return err
+		if b.backend == nil || !b.backend.IsAvailable() {
+			err := b.unsupportedBackendError()
+			b.lastErr = err.Error()
+			return err
+		}
+		b.running = true
+		b.lastErr = ""
+		log.Info().Str("backend", b.cfg.Backend).Msg("browser external backend ready")
+		return nil
 	}
 
 	execPath := b.cfg.ExecutablePath
@@ -243,6 +264,11 @@ func (b *Browser) Stop() error {
 	if !b.running {
 		return nil
 	}
+	if b.cfg.Backend != BackendNativeCDP {
+		b.running = false
+		log.Info().Str("backend", b.cfg.Backend).Msg("browser external backend stopped")
+		return nil
+	}
 
 	if b.session != nil {
 		b.session.Close()
@@ -276,7 +302,7 @@ func (b *Browser) BackendName() string {
 func (b *Browser) Status() BackendStatus {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	available := b.cfg.Backend == BackendNativeCDP
+	available := b.cfg.Backend == BackendNativeCDP || (b.backend != nil && b.backend.IsAvailable())
 	return BackendStatus{
 		Backend:     b.cfg.Backend,
 		Available:   available,
@@ -290,18 +316,27 @@ func (b *Browser) Status() BackendStatus {
 func (b *Browser) Execute(ctx context.Context, action *BrowserAction) ActionResult {
 	b.mu.Lock()
 	running := b.running
+	backend := b.backend
 	b.mu.Unlock()
 
 	if b.cfg.Backend != BackendNativeCDP {
-		err := b.unsupportedBackendError()
-		b.mu.Lock()
-		b.lastErr = err.Error()
-		b.mu.Unlock()
-		return ActionResult{
-			Action:  action.Kind,
-			Success: false,
-			Error:   err.Error(),
+		if backend == nil || !backend.IsAvailable() {
+			err := b.unsupportedBackendError()
+			b.mu.Lock()
+			b.lastErr = err.Error()
+			b.mu.Unlock()
+			return ActionResult{Action: action.Kind, Success: false, Error: err.Error()}
 		}
+		if !running {
+			return ActionResult{Action: action.Kind, Success: false, Error: "browser not running"}
+		}
+		result := backend.Execute(ctx, action)
+		if !result.Success && result.Error != "" {
+			b.mu.Lock()
+			b.lastErr = result.Error
+			b.mu.Unlock()
+		}
+		return result
 	}
 	if !running {
 		return ActionResult{
@@ -327,7 +362,7 @@ func (b *Browser) Execute(ctx context.Context, action *BrowserAction) ActionResu
 func (b *Browser) unsupportedBackendError() error {
 	switch b.cfg.Backend {
 	case BackendCarbonyl:
-		return fmt.Errorf("%s: Carbonyl adapter is not verified for the shared action contract", browserUnavailable)
+		return fmt.Errorf("%s: carbonyl executable not available", browserUnavailable)
 	case BackendAgentBrowser:
 		return fmt.Errorf("%s: agent-browser adapter is not configured", browserUnavailable)
 	default:

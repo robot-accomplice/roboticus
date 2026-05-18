@@ -641,6 +641,9 @@ func TestMergeBundledProviders(t *testing.T) {
 	if !deepseek.Behavior.RequiresReasoningContentForToolCalls() {
 		t.Error("deepseek should require reasoning_content for assistant tool-call replay")
 	}
+	if !deepseek.Behavior.RejectsImageContent() {
+		t.Error("deepseek should reject direct image content dispatch")
+	}
 
 	venice := cfg.Providers["venice"]
 	if venice.URL != "https://api.venice.ai/api/v1" {
@@ -690,6 +693,9 @@ func TestMergeBundledProviders_FillsMissingBehaviorButPreservesExplicitOverride(
 	if !cfg.Providers["deepseek"].Behavior.RequiresReasoningContentForToolCalls() {
 		t.Fatal("bundled behavior should fill missing operator provider behavior")
 	}
+	if !cfg.Providers["deepseek"].Behavior.RejectsImageContent() {
+		t.Fatal("bundled behavior should fill missing image-content capability behavior")
+	}
 
 	disabled := false
 	cfg = DefaultConfig()
@@ -698,6 +704,7 @@ func TestMergeBundledProviders_FillsMissingBehaviorButPreservesExplicitOverride(
 			URL: "https://operator.deepseek.test",
 			Behavior: ProviderBehavior{
 				RequireReasoningContentForToolCalls: &disabled,
+				RejectImageContent:                  &disabled,
 			},
 		},
 	}
@@ -706,6 +713,9 @@ func TestMergeBundledProviders_FillsMissingBehaviorButPreservesExplicitOverride(
 
 	if cfg.Providers["deepseek"].Behavior.RequiresReasoningContentForToolCalls() {
 		t.Fatal("explicit operator provider behavior override should be preserved")
+	}
+	if cfg.Providers["deepseek"].Behavior.RejectsImageContent() {
+		t.Fatal("explicit operator image-content behavior override should be preserved")
 	}
 }
 

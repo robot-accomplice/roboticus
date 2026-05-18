@@ -27,7 +27,6 @@ func TestPrepareSpeechWithService_CleansAssistantTextAndReturnsAudioAttachment(t
 	service := voice.NewServiceWithBackends(voice.Config{
 		Enabled:    true,
 		TTSBackend: "fake",
-		TTSVoice:   voice.TTSVoiceNeutral,
 	}, nil, synth)
 
 	result, err := PrepareSpeechWithService(context.Background(), service, "websocket", "**assistant:** Hello [docs](https://example.com).")
@@ -45,6 +44,22 @@ func TestPrepareSpeechWithService_CleansAssistantTextAndReturnsAudioAttachment(t
 	}
 	if result.Attachment.ContentType != "audio/wav" || result.Attachment.Filename != "assistant-response.wav" {
 		t.Fatalf("attachment metadata = %#v", result.Attachment)
+	}
+}
+
+func TestPrepareSpeechWithService_UnescapesTelegramMarkdownBeforeTTS(t *testing.T) {
+	synth := &fakeSynthesizer{}
+	service := voice.NewServiceWithBackends(voice.Config{
+		Enabled:    true,
+		TTSBackend: "fake",
+	}, nil, synth)
+
+	_, err := PrepareSpeechWithService(context.Background(), service, "telegram", `One\-stop \(reasonable alternatives\)\. Travel dates \(or a rough window\)\.`)
+	if err != nil {
+		t.Fatalf("prepare speech: %v", err)
+	}
+	if synth.gotText != "One-stop (reasonable alternatives). Travel dates (or a rough window)." {
+		t.Fatalf("synthesized text = %q", synth.gotText)
 	}
 }
 

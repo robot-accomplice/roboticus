@@ -36,10 +36,15 @@ var agentsListCmd = &cobra.Command{
 			fmt.Println("No agents.")
 			return nil
 		}
+		rows := make([][]string, 0, len(agents))
 		for _, a := range agents {
-			fmt.Printf("  %-20v status=%-10v model=%v\n",
-				a["id"], a["status"], a["model"])
+			rows = append(rows, []string{
+				fmt.Sprint(a["id"]),
+				fmt.Sprint(a["status"]),
+				fmt.Sprint(a["model"]),
+			})
 		}
+		cmdutil.OutputTable([]string{"Agent", "Status", "Model"}, rows)
 		return nil
 	},
 }

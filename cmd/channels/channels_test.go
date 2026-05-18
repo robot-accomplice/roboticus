@@ -1,11 +1,15 @@
 package channels
 
 import (
+	"bytes"
+	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"roboticus/cmd/internal/testhelp"
 	"roboticus/internal/channelstate"
 	"roboticus/internal/db"
+	"strings"
 	"testing"
 	"time"
 
@@ -98,6 +102,38 @@ func TestChannelsReadCmds_LocalState(t *testing.T) {
 	}
 }
 
+func TestChannelsListCmd_UsesSharedTableGrammar(t *testing.T) {
+	configureChannelsTestDB(t, seedChannelsRows)
+	restoreOutput := captureChannelsStdout(t)
+	configureChannelsHumanOutput(t)
+
+	if err := channelsListCmd.RunE(channelsListCmd, nil); err != nil {
+		t.Fatalf("channels list: %v", err)
+	}
+	out := restoreOutput()
+	for _, required := range []string{"Channel", "Status", "─", "telegram", "missing_secret"} {
+		if !strings.Contains(out, required) {
+			t.Fatalf("channels list output missing %q:\n%s", required, out)
+		}
+	}
+}
+
+func TestChannelsHealthSingle_UsesSharedFieldGrammar(t *testing.T) {
+	configureChannelsTestDB(t, seedChannelsRows)
+	restoreOutput := captureChannelsStdout(t)
+	configureChannelsHumanOutput(t)
+
+	if err := channelsHealthCmd.RunE(channelsHealthCmd, []string{"telegram"}); err != nil {
+		t.Fatalf("channels health: %v", err)
+	}
+	out := restoreOutput()
+	for _, required := range []string{"Channel", "telegram", "Status", "missing_secret"} {
+		if !strings.Contains(out, required) {
+			t.Fatalf("channels health output missing %q:\n%s", required, out)
+		}
+	}
+}
+
 func TestChannelsReplayCmd_LocalState(t *testing.T) {
 	configureChannelsTestDB(t, seedChannelsRows)
 
@@ -185,5 +221,39 @@ func seedChannelsRows(t *testing.T, store *db.Store) {
 		VALUES ('dlq-1', 'telegram', 'chat-1', 'hello', 'dead_letter', 5, 5, 'boom')`
 	if _, err := store.ExecContext(t.Context(), stmt); err != nil {
 		t.Fatalf("seed dead letter: %v", err)
+	}
+}
+
+func configureChannelsHumanOutput(t *testing.T) {
+	t.Helper()
+	oldJSON := viper.GetBool("json")
+	oldQuiet := viper.GetBool("quiet")
+	oldColor := viper.GetString("color")
+	viper.Set("json", false)
+	viper.Set("quiet", false)
+	viper.Set("color", "never")
+	t.Cleanup(func() {
+		viper.Set("json", oldJSON)
+		viper.Set("quiet", oldQuiet)
+		viper.Set("color", oldColor)
+	})
+}
+
+func captureChannelsStdout(t *testing.T) func() string {
+	t.Helper()
+	original := os.Stdout
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("pipe stdout: %v", err)
+	}
+	os.Stdout = writer
+	return func() string {
+		t.Helper()
+		_ = writer.Close()
+		os.Stdout = original
+		var buf bytes.Buffer
+		_, _ = io.Copy(&buf, reader)
+		_ = reader.Close()
+		return buf.String()
 	}
 }

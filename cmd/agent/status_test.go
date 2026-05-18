@@ -6,6 +6,7 @@ import (
 	"roboticus/cmd/internal/testhelp"
 	"roboticus/internal/db"
 	"roboticus/internal/statusstate"
+	"strings"
 	"testing"
 
 	"github.com/spf13/viper"
@@ -62,6 +63,22 @@ func TestStatusCmd_LocalSnapshot(t *testing.T) {
 	}
 	if err := statusCmd.RunE(statusCmd, nil); err != nil {
 		t.Fatalf("status command: %v", err)
+	}
+}
+
+func TestStatusCmd_UsesSharedOutputGrammar(t *testing.T) {
+	configureStatusTestDB(t, seedStatusRows)
+	configureAgentHumanOutput(t)
+
+	out := captureAgentStdout(t, func() {
+		if err := statusCmd.RunE(statusCmd, nil); err != nil {
+			t.Fatalf("status command: %v", err)
+		}
+	})
+	for _, required := range []string{"Agent", "Duncan", "Provider", "State", "Channel", "Status", "─"} {
+		if !strings.Contains(out, required) {
+			t.Fatalf("status output missing %q:\n%s", required, out)
+		}
 	}
 }
 
@@ -150,6 +167,21 @@ func configureStatusTestConfig(t *testing.T, dbPath string) {
 		} else {
 			viper.Set("channels.telegram", nil)
 		}
+	})
+}
+
+func configureAgentHumanOutput(t *testing.T) {
+	t.Helper()
+	oldJSON := viper.GetBool("json")
+	oldQuiet := viper.GetBool("quiet")
+	oldColor := viper.GetString("color")
+	viper.Set("json", false)
+	viper.Set("quiet", false)
+	viper.Set("color", "never")
+	t.Cleanup(func() {
+		viper.Set("json", oldJSON)
+		viper.Set("quiet", oldQuiet)
+		viper.Set("color", oldColor)
 	})
 }
 

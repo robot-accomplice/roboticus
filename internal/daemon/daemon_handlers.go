@@ -113,9 +113,8 @@ func (d *Daemon) sendPipelineReply(ctx context.Context, msg channel.InboundMessa
 		if speech, err := mediaegress.PrepareSpeech(ctx, cfg, msg.Platform, content); err != nil {
 			log.Warn().Err(err).Str("platform", msg.Platform).Msg("response speech synthesis failed; falling back to text")
 		} else if speech != nil {
-			formatted := channel.FormatFor(msg.Platform).Format(content)
 			if err := d.router.SendTo(ctx, msg.Platform, channel.OutboundMessage{
-				Content:     formatted,
+				Content:     channel.FormatFor("voice").Format(content),
 				RecipientID: msg.ChatID,
 				Platform:    msg.Platform,
 				Media:       []channel.MediaAttachment{speech.Attachment},

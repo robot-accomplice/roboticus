@@ -33,35 +33,36 @@ var securityShowCmd = &cobra.Command{
 			return fmt.Errorf("failed to load config: %w", err)
 		}
 
-		fmt.Println("Security Configuration:")
-		fmt.Printf("  Workspace Only:        %v\n", cfg.Security.IsWorkspaceConfined())
-		fmt.Printf("  Deny on Empty Allowlist: %v\n", cfg.Security.Filesystem.DenyOnEmptyAllowlist)
+		printSecurityField("Workspace only", fmt.Sprint(cfg.Security.IsWorkspaceConfined()))
+		printSecurityField("Deny empty allowlist", fmt.Sprint(cfg.Security.Filesystem.DenyOnEmptyAllowlist))
 
 		if len(cfg.Security.AllowedPaths) > 0 {
-			fmt.Printf("  Allowed Paths:         %d entries\n", len(cfg.Security.AllowedPaths))
+			printSecurityField("Allowed paths", fmt.Sprintf("%d entries", len(cfg.Security.AllowedPaths)))
+			rows := make([][]string, 0, len(cfg.Security.AllowedPaths))
 			for _, p := range cfg.Security.AllowedPaths {
-				fmt.Printf("    - %s\n", p)
+				rows = append(rows, []string{p})
 			}
+			cmdutil.OutputTable([]string{"Path"}, rows)
 		} else {
-			fmt.Println("  Allowed Paths:         (none)")
+			printSecurityField("Allowed paths", "none")
 		}
 
 		if len(cfg.Security.ProtectedPaths) > 0 {
-			fmt.Printf("  Protected Paths:       %d entries\n", len(cfg.Security.ProtectedPaths))
+			printSecurityField("Protected paths", fmt.Sprintf("%d entries", len(cfg.Security.ProtectedPaths)))
 		} else {
-			fmt.Println("  Protected Paths:       (none)")
+			printSecurityField("Protected paths", "none")
 		}
 
-		fmt.Printf("  Sandbox Enabled:       %v\n", cfg.Sandbox.Enabled)
-		fmt.Printf("  Classifier Enabled:    %v\n", cfg.Classifier.Enabled)
-		fmt.Printf("  Approvals Enabled:     %v\n", cfg.Approvals.Enabled)
+		printSecurityField("Sandbox enabled", fmt.Sprint(cfg.Sandbox.Enabled))
+		printSecurityField("Classifier enabled", fmt.Sprint(cfg.Classifier.Enabled))
+		printSecurityField("Approvals enabled", fmt.Sprint(cfg.Approvals.Enabled))
 
 		if cfg.Approvals.Enabled && len(cfg.Approvals.GatedTools) > 0 {
-			fmt.Printf("  Gated Tools:           %d\n", len(cfg.Approvals.GatedTools))
+			printSecurityField("Gated tools", fmt.Sprint(len(cfg.Approvals.GatedTools)))
 		}
 
 		if len(cfg.Approvals.BlockedTools) > 0 {
-			fmt.Printf("  Blocked Tools:         %d\n", len(cfg.Approvals.BlockedTools))
+			printSecurityField("Blocked tools", fmt.Sprint(len(cfg.Approvals.BlockedTools)))
 		}
 
 		return nil
@@ -79,8 +80,10 @@ var securityAuditCmd = &cobra.Command{
 
 		issues := 0
 
-		fmt.Println("Security Audit:")
-		fmt.Println("===============")
+		rows := [][]string{}
+		addAuditRow := func(level, check, detail string) {
+			rows = append(rows, []string{level, check, detail})
+		}
 
 		// Check: API keys configured (via keystore refs).
 		hasAPIKey := false
@@ -90,10 +93,10 @@ var securityAuditCmd = &cobra.Command{
 			}
 		}
 		if !hasAPIKey {
-			fmt.Println("  [WARN] No provider API keys found in environment")
+			addAuditRow("warn", "Provider API keys", "No provider API keys found in environment")
 			issues++
 		} else {
-			fmt.Println("  [OK]   Provider API keys present")
+			addAuditRow("ok", "Provider API keys", "present")
 		}
 
 		// Check: bind address.
@@ -103,12 +106,12 @@ var securityAuditCmd = &cobra.Command{
 		}
 		ip := net.ParseIP(bind)
 		if ip != nil && !ip.IsLoopback() && bind != "0.0.0.0" {
-			fmt.Printf("  [OK]   Bind address: %s\n", bind)
+			addAuditRow("ok", "Bind address", bind)
 		} else if bind == "0.0.0.0" || bind == "::" {
-			fmt.Printf("  [WARN] Bind address %s exposes service to all interfaces\n", bind)
+			addAuditRow("warn", "Bind address", fmt.Sprintf("%s exposes service to all interfaces", bind))
 			issues++
 		} else {
-			fmt.Printf("  [OK]   Bind address: %s (loopback)\n", bind)
+			addAuditRow("ok", "Bind address", fmt.Sprintf("%s (loopback)", bind))
 		}
 
 		// Check: config file permissions.
@@ -119,26 +122,26 @@ var securityAuditCmd = &cobra.Command{
 		if info, err := os.Stat(configPath); err == nil {
 			perm := info.Mode().Perm()
 			if perm&0o077 != 0 {
-				fmt.Printf("  [WARN] Config file %s has broad permissions: %o\n", configPath, perm)
+				addAuditRow("warn", "Config file permissions", fmt.Sprintf("%s has broad permissions: %o", configPath, perm))
 				issues++
 			} else {
-				fmt.Printf("  [OK]   Config file permissions: %o\n", perm)
+				addAuditRow("ok", "Config file permissions", fmt.Sprintf("%o", perm))
 			}
 		}
 
 		// Check: sandbox enabled.
 		if cfg.Sandbox.Enabled {
-			fmt.Println("  [OK]   Sandbox is enabled")
+			addAuditRow("ok", "Sandbox", "enabled")
 		} else {
-			fmt.Println("  [WARN] Sandbox is disabled")
+			addAuditRow("warn", "Sandbox", "disabled")
 			issues++
 		}
 
 		// Check: approvals.
 		if cfg.Approvals.Enabled {
-			fmt.Println("  [OK]   Approval workflow is enabled")
+			addAuditRow("ok", "Approval workflow", "enabled")
 		} else {
-			fmt.Println("  [INFO] Approval workflow is disabled")
+			addAuditRow("info", "Approval workflow", "disabled")
 		}
 
 		// Check: wallet file encryption.
@@ -150,27 +153,26 @@ var securityAuditCmd = &cobra.Command{
 			// If the file parses as plain JSON, it is not encrypted.
 			var parsed map[string]any
 			if json.Unmarshal(walletData, &parsed) == nil {
-				fmt.Printf("  [WARN] Wallet file %s appears to be plaintext JSON (not encrypted)\n", walletPath)
+				addAuditRow("warn", "Wallet file", fmt.Sprintf("%s appears to be plaintext JSON (not encrypted)", walletPath))
 				issues++
 			} else {
-				fmt.Printf("  [OK]   Wallet file %s appears encrypted\n", walletPath)
+				addAuditRow("ok", "Wallet file", fmt.Sprintf("%s appears encrypted", walletPath))
 			}
 		} else if !os.IsNotExist(readErr) {
-			fmt.Printf("  [INFO] Could not read wallet file %s: %v\n", walletPath, readErr)
+			addAuditRow("info", "Wallet file", fmt.Sprintf("could not read %s: %v", walletPath, readErr))
 		}
 
 		// Check: bind address + API key combination.
 		if (bind == "0.0.0.0" || bind == "::") && !hasAPIKey {
-			fmt.Println("  [WARN] Service exposed on all interfaces without API key authentication")
+			addAuditRow("warn", "Network exposure", "service exposed on all interfaces without API key authentication")
 			issues++
 		}
 
 		// Check: rate limiting.
 		if cfg.RateLimit.Enabled {
-			fmt.Printf("  [OK]   Rate limiting enabled (%d req / %d sec window)\n",
-				cfg.RateLimit.RequestsPerWindow, cfg.RateLimit.WindowSeconds)
+			addAuditRow("ok", "Rate limiting", fmt.Sprintf("enabled (%d req / %d sec window)", cfg.RateLimit.RequestsPerWindow, cfg.RateLimit.WindowSeconds))
 		} else {
-			fmt.Println("  [WARN] Rate limiting is disabled")
+			addAuditRow("warn", "Rate limiting", "disabled")
 			issues++
 		}
 
@@ -187,26 +189,32 @@ var securityAuditCmd = &cobra.Command{
 				detail += fmt.Sprintf("allowed_paths=%d", len(cfg.Sandbox.AllowedPaths))
 			}
 			if detail != "" {
-				fmt.Printf("  [OK]   Sandbox details: %s\n", detail)
+				addAuditRow("ok", "Sandbox details", detail)
 			}
 		}
 
 		// Check: DKIM configuration.
 		if cfg.DKIM.Enabled {
-			fmt.Println("  [OK]   DKIM verification is enabled")
+			addAuditRow("ok", "DKIM verification", "enabled")
 			if !cfg.DKIM.RequireValid {
-				fmt.Println("  [WARN] DKIM is enabled but does not require valid signatures")
+				addAuditRow("warn", "DKIM signatures", "DKIM is enabled but does not require valid signatures")
 				issues++
 			}
 		} else {
-			fmt.Println("  [INFO] DKIM verification is disabled")
+			addAuditRow("info", "DKIM verification", "disabled")
 		}
 
-		fmt.Printf("\n%d issue(s) found.\n", issues)
+		cmdutil.OutputTable([]string{"Level", "Check", "Detail"}, rows)
+		fmt.Println()
+		printSecurityField("Issues", fmt.Sprint(issues))
 		return nil
 	},
 }
 
 func init() {
 	securityCmd.AddCommand(securityShowCmd, securityAuditCmd)
+}
+
+func printSecurityField(label, value string) {
+	fmt.Println(cmdutil.CLITheme().CLIFieldLine("", label, value, 21))
 }

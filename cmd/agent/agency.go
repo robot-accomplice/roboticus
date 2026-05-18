@@ -107,55 +107,58 @@ func openAgencyStore(requireStore bool) (core.Config, *db.Store, func(), error) 
 }
 
 func printAgencySnapshot(snapshot agencystate.Snapshot) {
-	fmt.Printf("Agency: %t\n", snapshot.Enabled)
-	fmt.Printf("Agency level: %s\n", snapshot.AgencyLevel)
-	fmt.Printf("Autonomy level: %s\n", snapshot.AutonomyLevel)
-	fmt.Printf("Cadence: %d minutes\n", snapshot.CadenceMinutes)
-	fmt.Printf("Max concurrent tasks: %d\n", snapshot.MaxConcurrentTasks)
-	fmt.Printf("Cloud token daily limit: %d\n", snapshot.CloudTokenDailyLimit)
-	fmt.Printf("Notification policy: %s\n", snapshot.NotificationPolicy)
+	printAgentField("Agency", fmt.Sprint(snapshot.Enabled))
+	printAgentField("Agency level", snapshot.AgencyLevel)
+	printAgentField("Autonomy level", snapshot.AutonomyLevel)
+	printAgentField("Cadence", fmt.Sprintf("%d minutes", snapshot.CadenceMinutes))
+	printAgentField("Max concurrent tasks", fmt.Sprint(snapshot.MaxConcurrentTasks))
+	printAgentField("Cloud token daily limit", fmt.Sprint(snapshot.CloudTokenDailyLimit))
+	printAgentField("Notification policy", snapshot.NotificationPolicy)
 	if len(snapshot.AllowedScopes) > 0 {
-		fmt.Printf("Allowed scopes: %s\n", strings.Join(snapshot.AllowedScopes, ", "))
+		printAgentField("Allowed scopes", strings.Join(snapshot.AllowedScopes, ", "))
 	}
 	if len(snapshot.AllowedActionClasses) > 0 {
-		fmt.Printf("Allowed action classes: %s\n", strings.Join(snapshot.AllowedActionClasses, ", "))
+		printAgentField("Allowed action classes", strings.Join(snapshot.AllowedActionClasses, ", "))
 	}
 	printDispositionCounts(snapshot.DispositionCounts)
 	if len(snapshot.RecentDecisions) == 0 {
-		fmt.Println("Recent decisions: none")
+		printAgentField("Recent decisions", "none")
 		return
 	}
-	fmt.Println("Recent decisions:")
 	limit := len(snapshot.RecentDecisions)
 	if limit > 5 {
 		limit = 5
 	}
+	rows := make([][]string, 0, limit)
 	for _, decision := range snapshot.RecentDecisions[:limit] {
-		fmt.Printf("  %s [%s] %s -> %s\n", decision.CandidateID, decision.Scope, decision.Summary, decision.Disposition)
+		rows = append(rows, []string{decision.CandidateID, decision.Scope, decision.Summary, decision.Disposition, decision.Outcome})
 	}
+	cmdutil.OutputTable([]string{"Candidate", "Scope", "Summary", "Disposition", "Outcome"}, rows)
 }
 
 func printAgencyEvaluation(results []agencycore.EvaluationResult) {
-	fmt.Printf("Evaluated candidates: %d\n", len(results))
+	printAgentField("Evaluated candidates", fmt.Sprint(len(results)))
 	counts := map[string]int{}
 	for _, result := range results {
 		counts[result.Decision.Disposition]++
 	}
 	printDispositionCounts(counts)
+	rows := make([][]string, 0, len(results))
 	for _, result := range results {
-		fmt.Printf("  %s [%s] %s -> %s (%s)\n",
+		rows = append(rows, []string{
 			result.Decision.CandidateID,
 			result.Decision.Scope,
 			result.Decision.Summary,
 			result.Decision.Disposition,
 			result.Outcome,
-		)
+		})
 	}
+	cmdutil.OutputTable([]string{"Candidate", "Scope", "Summary", "Disposition", "Outcome"}, rows)
 }
 
 func printDispositionCounts(counts map[string]int) {
 	if len(counts) == 0 {
-		fmt.Println("Disposition counts: none")
+		printAgentField("Disposition counts", "none")
 		return
 	}
 	keys := make([]string, 0, len(counts))
@@ -163,8 +166,9 @@ func printDispositionCounts(counts map[string]int) {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
-	fmt.Println("Disposition counts:")
+	rows := make([][]string, 0, len(keys))
 	for _, key := range keys {
-		fmt.Printf("  %s: %d\n", key, counts[key])
+		rows = append(rows, []string{key, fmt.Sprint(counts[key])})
 	}
+	cmdutil.OutputTable([]string{"Disposition", "Count"}, rows)
 }

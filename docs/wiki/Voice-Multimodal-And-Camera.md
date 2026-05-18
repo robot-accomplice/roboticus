@@ -18,11 +18,34 @@ same runtime synthesis interface. `macos_say` is allowed as a Darwin-only
 convenience proof, but it is not sufficient evidence for platform-agnostic
 voice support.
 
-Voice selection must be user-facing, not just backend-facing. At minimum,
-Roboticus should let the operator choose a gender preference such as `neutral`,
-`female`, or `male`; `neutral` is the default. Raw backend speaker IDs are still useful for
-advanced users, but the normal path should map human preferences to installed
-voices or explain that no matching voice is installed.
+Voice selection must be user-facing, but it must still be truthful about the
+installed backend assets. For Piper, select voices by installed model ID, for
+example `en_US-lessac-low`, `en_US-lessac-medium`, or
+`en_US-norman-medium`. Each installed voice requires both files below:
+
+```text
+~/.roboticus/models/piper/<voice-id>.onnx
+~/.roboticus/models/piper/<voice-id>.onnx.json
+```
+
+Friendly descriptions such as "robotic", "warm", or "Duncan-like" are
+selection guidance, not runtime voice IDs. The UI, CLI, and docs should use
+installed voice names so the operator can choose the exact voice they prefer.
+If an operator requests an unknown voice ID, Roboticus should fail clearly and
+explain which files to install or how to pass an explicit `--tts-model`.
+
+Installable local candidates include `en_US-lessac-low`,
+`en_US-lessac-medium`, `en_US-ryan-medium`, and `en_US-norman-medium`. These
+are examples of concrete Piper model IDs, not personas or demographic labels.
+
+For the default Roboticus voice, use a concrete Piper voice that is acceptable
+as a robotic/thematic product default without pretending Piper voice IDs encode
+personas. `en_US-lessac-low` is the current preferred default candidate because
+the operator heard it and accepted it for that role. For the Duncan persona,
+use a distinct installed voice ID and evaluate it by ear for seriousness and
+gravitas. `en_US-ryan-medium` proved audible but too light for the target
+persona. `en_US-norman-medium` is the current preferred local Piper candidate
+because the operator heard it and judged it a better fit.
 
 Audio playback is separate from synthesis. Roboticus should route local
 playback through a runtime-owned playback seam rather than embedding one
@@ -35,6 +58,27 @@ internal scaffolding, metadata sections, or role labels.
 
 Channels only transport audio and declare what they support. They do not choose
 speech policy, transcription semantics, memory handling, or model routing.
+
+Longer term, voice is expected to move toward an always-listening, fluidly
+conversant experience: the user can address an agent by name, the runtime
+recognizes that the agent is being addressed, and the agent can engage without a
+manual push-to-record ceremony. That target must still remain runtime-owned.
+Wake-word/address detection, streaming capture, interruption handling,
+barge-in, consent, quiet hours, notification policy, retention, and transcript
+creation belong in central voice/session services, not in individual channel
+connectors. The `v1.1.0` release proof remains the narrower foundation:
+explicit consented capture, STT, canonical pipeline execution, TTS, and
+audible playback.
+
+Video has the same long-term direction. The eventual target is uninterrupted,
+consented visual monitoring and fluid interaction: an agent can observe a
+permitted camera or video source, use visual context when it matters, and
+respond naturally without every interaction requiring a manual screenshot-style
+capture. This does not weaken consent. Continuous monitoring needs explicit
+operator-visible controls for enablement, selected devices, recording state,
+attention policy, redaction, retention, quiet hours, and notification behavior.
+Those controls belong in central runtime media/session services, not in a
+camera provider or channel connector.
 
 ## Device Selection
 
@@ -195,6 +239,12 @@ This proves permissioned frame capture through `internal/camera`. It does not
 by itself prove vision; vision is only working when the captured frame is routed
 through the canonical multimodal path to a vision-capable model and grounded in
 the agent's response or action.
+
+The `v1.1.0` video claim is bounded: representative frames from a provided video
+or consented camera frame can be routed through the canonical multimodal
+pipeline and grounded in a response. It is the foundation for continuous video
+monitoring, not a claim that Roboticus already performs always-on visual
+awareness or arbitrary temporal video reasoning.
 
 ## Expected Failures
 

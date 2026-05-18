@@ -553,6 +553,30 @@ func TestDeriveTurnEnvelopePolicy_PublicWebReadUsesFocusedWebProfile(t *testing.
 	}
 }
 
+func TestDeriveTurnEnvelopePolicy_FreshExternalInfoUsesFocusedWebProfile(t *testing.T) {
+	tests := []string{
+		"Hello Duncan, what can you tell me about the weather in Mayran, Switzerland?",
+		"What is the latest news about Acme?",
+		"What's the current stock price for NVIDIA?",
+		"Find tonight's football score.",
+	}
+	for _, prompt := range tests {
+		t.Run(prompt, func(t *testing.T) {
+			synthesis := SynthesizeTaskState(prompt, 1, []string{"web search current weather forecast news price score"})
+			got := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
+			if got.ToolProfile != ToolProfileFocusedWebRead {
+				t.Fatalf("ToolProfile = %q, want %q", got.ToolProfile, ToolProfileFocusedWebRead)
+			}
+			if got.LightweightToolSurface {
+				t.Fatal("fresh external info request must not suppress the web-read tool surface")
+			}
+			if got.AllowRetrieval {
+				t.Fatal("fresh external info request should not retrieve stale memories before attempting web tools")
+			}
+		})
+	}
+}
+
 func TestApplyToolPolicy_FocusedWebReadExcludesRuntimeContext(t *testing.T) {
 	sess := session.New("sess-web-focused", "agent-1", "Test")
 	pruner := &countingPolicyPruner{

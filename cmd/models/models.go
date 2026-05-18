@@ -264,12 +264,12 @@ func printBenchmarkPreflight(out io.Writer) error {
 }
 
 func printBenchmarkSectionTitle(out io.Writer, title string) error {
-	_, err := fmt.Fprintf(out, "  %s\n", benchmarkCLITheme().CLISectionTitle(title))
+	_, err := fmt.Fprintln(out, benchmarkCLITheme().CLISectionLine("  ", title))
 	return err
 }
 
 func printBenchmarkField(out io.Writer, label, value string) error {
-	_, err := fmt.Fprintf(out, "%s%s %s\n", benchmarkFieldIndent, benchmarkCLITheme().CLIFieldLabel(label, benchmarkFieldLabelWidth), value)
+	_, err := fmt.Fprintln(out, benchmarkCLITheme().CLIFieldLine(benchmarkFieldIndent, label, value, benchmarkFieldLabelWidth))
 	return err
 }
 
@@ -398,16 +398,23 @@ var modelsScanCmd = &cobra.Command{
 		}
 
 		if len(directResults) > 0 {
-			fmt.Println("Discovered models:")
-			fmt.Println()
 			var allDiscovered []string
-			for provider, models := range directResults {
-				fmt.Printf("  %s (%d models):\n", provider, len(models))
+			var rows [][]string
+			providerNames := make([]string, 0, len(directResults))
+			for provider := range directResults {
+				providerNames = append(providerNames, provider)
+			}
+			sort.Strings(providerNames)
+			for _, provider := range providerNames {
+				models := directResults[provider]
+				sort.Strings(models)
 				for _, m := range models {
-					fmt.Printf("    %s\n", m)
 					allDiscovered = append(allDiscovered, provider+"/"+m)
+					rows = append(rows, []string{provider, m})
 				}
 			}
+			_ = printBenchmarkSectionTitle(os.Stdout, "Discovered models")
+			cmdutil.OutputTable([]string{"Provider", "Model"}, rows)
 			fmt.Println()
 
 			// Offer to add to config.
@@ -420,9 +427,9 @@ var modelsScanCmd = &cobra.Command{
 				// Set the first as primary, rest as fallbacks.
 				if len(allDiscovered) > 0 {
 					if _, err := applyModelChainConfig(cmd.Context(), cfg, allDiscovered[0], allDiscovered[1:]); err != nil {
-						fmt.Printf("  Failed to update config: %v\n", err)
+						_ = printBenchmarkField(os.Stdout, "Config", fmt.Sprintf("update failed: %v", err))
 					} else {
-						fmt.Printf("  Config updated: primary=%s, %d fallback(s)\n", allDiscovered[0], len(allDiscovered)-1)
+						_ = printBenchmarkField(os.Stdout, "Config", fmt.Sprintf("primary=%s, %d fallback(s)", allDiscovered[0], len(allDiscovered)-1))
 					}
 				}
 			} else {
@@ -697,9 +704,9 @@ scored latency averages. Cloud models skip warm-up.`,
 		// `baseline` command's reset-first semantic).
 		if flush {
 			if err := flushExerciseScorecard(cmd.Context(), store); err != nil {
-				fmt.Printf("  ⚠ flush failed: %v (continuing anyway)\n", err)
+				_ = printBenchmarkField(os.Stdout, "Flush", fmt.Sprintf("failed: %v (continuing anyway)", err))
 			} else {
-				fmt.Println("  All quality scores flushed.")
+				_ = printBenchmarkField(os.Stdout, "Flush", "all quality scores flushed")
 			}
 		}
 
@@ -927,10 +934,10 @@ func resolveExercisePlan(ctx context.Context, cfg core.Config, store *db.Store, 
 		missing := missingExerciseSelectors(selectors, covered)
 		switch {
 		case len(missing) == 0:
-			fmt.Printf("  Skipping %s (%d/%d prompt rows already attempted)\n", m, len(selectors), len(selectors))
+			_ = printBenchmarkField(os.Stdout, "Skipping", fmt.Sprintf("%s (%d/%d prompt rows already attempted)", m, len(selectors), len(selectors)))
 			continue
 		case len(missing) < len(selectors):
-			fmt.Printf("  Resuming %s (%d/%d prompt rows already attempted; %d remaining)\n", m, len(selectors)-len(missing), len(selectors), len(missing))
+			_ = printBenchmarkField(os.Stdout, "Resuming", fmt.Sprintf("%s (%d/%d prompt rows already attempted; %d remaining)", m, len(selectors)-len(missing), len(selectors), len(missing)))
 		}
 		plans = append(plans, exerciseModelPlan{Model: m, PromptFilters: missing})
 	}
@@ -1221,7 +1228,7 @@ func benchmarkTerminalColumns() int {
 }
 
 func visibleStringWidth(content string) int {
-	return len([]rune(stripANSIEscapeSequences(content)))
+	return core.CLIVisibleWidth(content)
 }
 
 func formatExerciseFailureDetail(o llm.PromptOutcome) string {
@@ -1326,87 +1333,15 @@ func formatBenchmarkPreviewRole(role string) string {
 	if role == "" {
 		return ""
 	}
-	theme := benchmarkCLITheme()
-	return theme.Colorize(theme.Bold()+theme.Info(), role+": ")
+	return benchmarkCLITheme().CLIRoleLabel(role)
 }
 
 func wrapExerciseField(content string, width int) []string {
-	content = strings.TrimSpace(content)
-	if content == "" {
-		return nil
-	}
-	if width <= 0 {
-		return []string{content}
-	}
-	words := strings.Fields(content)
-	if len(words) == 0 {
-		return nil
-	}
-	lines := make([]string, 0, len(words))
-	var current strings.Builder
-	for _, word := range words {
-		if !strings.Contains(word, "\x1b") && len([]rune(word)) > width {
-			if current.Len() > 0 {
-				lines = append(lines, current.String())
-				current.Reset()
-			}
-			lines = append(lines, wrapLongExerciseWord(word, width)...)
-			continue
-		}
-		if current.Len() == 0 {
-			current.WriteString(word)
-			continue
-		}
-		if current.Len()+1+len(word) <= width {
-			current.WriteByte(' ')
-			current.WriteString(word)
-			continue
-		}
-		lines = append(lines, current.String())
-		current.Reset()
-		current.WriteString(word)
-	}
-	if current.Len() > 0 {
-		lines = append(lines, current.String())
-	}
-	return lines
-}
-
-func wrapLongExerciseWord(word string, width int) []string {
-	if width <= 0 {
-		return []string{word}
-	}
-	runes := []rune(word)
-	lines := make([]string, 0, (len(runes)/width)+1)
-	for len(runes) > width {
-		lines = append(lines, string(runes[:width]))
-		runes = runes[width:]
-	}
-	if len(runes) > 0 {
-		lines = append(lines, string(runes))
-	}
-	return lines
+	return core.CLIWrapField(content, width)
 }
 
 func stripANSIEscapeSequences(content string) string {
-	var b strings.Builder
-	for i := 0; i < len(content); i++ {
-		if content[i] != 0x1b {
-			b.WriteByte(content[i])
-			continue
-		}
-		if i+1 < len(content) && content[i+1] == '[' {
-			i += 2
-			for i < len(content) {
-				c := content[i]
-				if c >= 0x40 && c <= 0x7e {
-					break
-				}
-				i++
-			}
-		}
-	}
-	return b.String()
+	return core.CLIStripANSI(content)
 }
 
 func formatOutcomeClass(class llm.ExerciseOutcomeClass) string {
@@ -1521,42 +1456,46 @@ func renderExerciseReport(report llm.ExerciseReport, scorecard []db.ExerciseScor
 			status = benchmarkStatusDegraded
 		}
 		grade := modelbench.QualitativeGradeFromFraction(r.AvgQuality)
-		fmt.Printf("\n  ── %s ──\n", r.Model)
-		fmt.Printf("    %-12s %4d / %-4d  %-8s\n", "Pass/Fail:", r.Pass, r.Fail, status)
-		fmt.Printf("    %-12s %s  %5.2f  %s\n", "Avg quality:", qualityBar(r.AvgQuality), r.AvgQuality, formatQualitativeGrade(grade))
+		fmt.Println()
+		_ = printBenchmarkSectionTitle(os.Stdout, r.Model)
+		cmdutil.OutputTable([]string{"Metric", "Value"}, [][]string{
+			{"Pass/Fail", fmt.Sprintf("%d / %d %s", r.Pass, r.Fail, status)},
+			{"Avg Quality", fmt.Sprintf("%s %.2f %s", qualityBar(r.AvgQuality), r.AvgQuality, formatQualitativeGrade(grade))},
+		})
 
-		fmt.Printf("    Intent Quality:\n")
+		var intentRows [][]string
 		for _, intent := range intents {
 			switch {
 			case r.IntentAttempts[intent] == 0:
-				fmt.Printf("      %-16s %-10s %s\n", intent, "—", "not exercised")
+				intentRows = append(intentRows, []string{intent, "—", "not exercised"})
 			case r.IntentEfficacyCounts[intent] == 0:
-				fmt.Printf("      %-16s %-10s %s\n", intent, "—", "excluded from efficacy")
+				intentRows = append(intentRows, []string{intent, "—", "excluded from efficacy"})
 			default:
 				q := r.IntentQuality[intent]
-				fmt.Printf("      %-16s %s  %5.2f  %s\n", intent, qualityBar(q), q, formatQualitativeGrade(modelbench.QualitativeGradeFromFraction(q)))
+				intentRows = append(intentRows, []string{intent, fmt.Sprintf("%.2f", q), formatQualitativeGrade(modelbench.QualitativeGradeFromFraction(q))})
 			}
 		}
+		cmdutil.OutputTable([]string{"Intent", "Quality", "Grade"}, intentRows)
 		printLatencyScorecard(r.Latencies)
 		printPhaseLatencyScorecard(r.PhaseLatencies)
 
 		if baseline, ok := llm.LookupBaseline(r.Model); ok {
-			fmt.Printf("    Baseline profile: Eff=%.2f Cost=%.2f Avail=%.2f Loc=%.1f Conf=%.1f Spd=%.2f\n",
+			_ = printBenchmarkField(os.Stdout, "Baseline", fmt.Sprintf("Eff=%.2f Cost=%.2f Avail=%.2f Loc=%.1f Conf=%.1f Spd=%.2f",
 				baseline.Efficacy, baseline.Cost, baseline.Availability,
-				baseline.Locality, baseline.Confidence, baseline.Speed)
+				baseline.Locality, baseline.Confidence, baseline.Speed))
 		}
 
 		if !r.Warmup.Skipped {
 			if r.Warmup.ColdStartTimedOut {
-				fmt.Printf("    Cold-start: >%.0fs (timed out — actual value exceeds timeout)\n", float64(r.Warmup.ColdStartMs)/1000.0)
+				_ = printBenchmarkField(os.Stdout, "Cold-start", fmt.Sprintf(">%.0fs (timed out; actual value exceeds timeout)", float64(r.Warmup.ColdStartMs)/1000.0))
 			} else {
-				fmt.Printf("    Cold-start: %.1fs\n", float64(r.Warmup.ColdStartMs)/1000.0)
+				_ = printBenchmarkField(os.Stdout, "Cold-start", fmt.Sprintf("%.1fs", float64(r.Warmup.ColdStartMs)/1000.0))
 			}
 			marker := ""
 			if !r.Warmup.WarmTransitionOK {
-				marker = "  ⚠ warm-up may not have taken — scored data may be unreliable"
+				marker = " (warm-up may not have taken; scored data may be unreliable)"
 			}
-			fmt.Printf("    Warm-transition: %.1fs%s\n", float64(r.Warmup.WarmTransitionMs)/1000.0, marker)
+			_ = printBenchmarkField(os.Stdout, "Warm-transition", fmt.Sprintf("%.1fs%s", float64(r.Warmup.WarmTransitionMs)/1000.0, marker))
 		}
 	}
 
@@ -1585,12 +1524,14 @@ func renderExerciseReport(report llm.ExerciseReport, scorecard []db.ExerciseScor
 			}
 		}
 		if len(flagged) > 0 {
-			fmt.Printf("  ⚠  Models below %.0f%% quality threshold:\n", minQuality*100)
-			for _, f := range flagged {
-				fmt.Printf("    - %s\n", f)
+			_ = printBenchmarkField(os.Stdout, "Quality Threshold", fmt.Sprintf("models below %.0f%%", minQuality*100))
+			rows := make([][]string, 0, len(flagged))
+			for _, model := range flagged {
+				rows = append(rows, []string{model})
 			}
-			fmt.Printf("\n  Consider removing these from the routing chain with:\n")
-			fmt.Printf("    roboticus models remove <model>\n\n")
+			cmdutil.OutputTable([]string{"Model"}, rows)
+			_ = printBenchmarkField(os.Stdout, "Suggested command", "roboticus models remove <model>")
+			fmt.Println()
 		}
 	}
 }
@@ -1598,20 +1539,20 @@ func renderExerciseReport(report llm.ExerciseReport, scorecard []db.ExerciseScor
 var canonicalExerciseIntents = []string{"EXECUTION", "DELEGATION", "INTROSPECTION", "CONVERSATION", "MEMORY_RECALL", "TOOL_USE", "CODING"}
 
 func renderModelsListReport(cfg core.Config, rows []comparisonRow) {
-	fmt.Println("Configured routing:")
+	_ = printBenchmarkSectionTitle(os.Stdout, "Configured routing")
 	if strings.TrimSpace(cfg.Models.Primary) != "" {
-		fmt.Printf("  Primary: %s\n", cfg.Models.Primary)
+		_ = printBenchmarkField(os.Stdout, "Primary", cfg.Models.Primary)
 	}
 	if len(cfg.Models.Fallback) > 0 {
-		fmt.Printf("  Fallbacks: %s\n", strings.Join(cfg.Models.Fallback, ", "))
+		_ = printBenchmarkField(os.Stdout, "Fallbacks", strings.Join(cfg.Models.Fallback, ", "))
 	}
 	if strings.TrimSpace(cfg.Models.Primary) == "" && len(cfg.Models.Fallback) == 0 {
-		fmt.Println("  (none)")
+		_ = printBenchmarkField(os.Stdout, "Models", "(none)")
 	}
-	fmt.Printf("  Mode: %s\n", nonEmpty(cfg.Models.Routing.Mode, "default"))
-	fmt.Printf("  Accuracy floor: %.0f%%\n", cfg.Models.Routing.AccuracyFloor*100)
+	_ = printBenchmarkField(os.Stdout, "Mode", nonEmpty(cfg.Models.Routing.Mode, "default"))
+	_ = printBenchmarkField(os.Stdout, "Accuracy floor", fmt.Sprintf("%.0f%%", cfg.Models.Routing.AccuracyFloor*100))
 	if cfg.Models.Routing.LatencyBudgetFraction > 0 {
-		fmt.Printf("  Latency budget: %.0f%% of per-call timeout\n", cfg.Models.Routing.LatencyBudgetFraction*100)
+		_ = printBenchmarkField(os.Stdout, "Latency budget", fmt.Sprintf("%.0f%% of per-call timeout", cfg.Models.Routing.LatencyBudgetFraction*100))
 	}
 
 	if len(rows) == 0 {
@@ -1757,7 +1698,7 @@ func printModelComparisonRows(title string, rows []comparisonRow, showExercised 
 	}
 	fmt.Println()
 
-	fmt.Printf("  Best per intent class:\n")
+	var bestRows [][]string
 	for _, intent := range canonicalExerciseIntents {
 		best := ""
 		bestQ := 0.0
@@ -1768,8 +1709,12 @@ func printModelComparisonRows(title string, rows []comparisonRow, showExercised 
 			}
 		}
 		if best != "" {
-			fmt.Printf("    %-48s  %s (%.0f%%)\n", formatIntentClassLabel(intent), best, bestQ*100)
+			bestRows = append(bestRows, []string{formatIntentClassLabel(intent), best, fmt.Sprintf("%.0f%%", bestQ*100)})
 		}
+	}
+	if len(bestRows) > 0 {
+		_ = printBenchmarkSectionTitle(os.Stdout, "Best per intent class")
+		cmdutil.OutputTable([]string{"Intent", "Model", "Quality"}, bestRows)
 	}
 	fmt.Println()
 }
@@ -2086,8 +2031,9 @@ directly to your config, merge it with existing fallbacks, or copy a TOML snippe
 			return nil
 		}
 
-		fmt.Printf("  Found %d models across %s\n\n",
-			len(available), strings.Join(providerNames, ", "))
+		_ = printBenchmarkSectionTitle(os.Stdout, "Recommendation scan")
+		_ = printBenchmarkField(os.Stdout, "Models", fmt.Sprintf("%d", len(available)))
+		_ = printBenchmarkField(os.Stdout, "Providers", strings.Join(providerNames, ", "))
 
 		// Compute composite score: quality baseline + locality bonus - cost penalty.
 		maxCost := 0.0
@@ -2146,13 +2092,12 @@ directly to your config, merge it with existing fallbacks, or copy a TOML snippe
 			}
 		}
 
-		// Display recommendations.
-		fmt.Println("  ━━━ Recommended Fallback Chain ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
-		fmt.Println()
+		_ = printBenchmarkSectionTitle(os.Stdout, "Recommended fallback chain")
+		var recommendationRows [][]string
 		for i, m := range chain {
-			role := "  FALLBACK"
+			role := "fallback"
 			if i == 0 {
-				role = "  PRIMARY "
+				role = "primary"
 			}
 			locality := "Cloud"
 			if m.local {
@@ -2164,40 +2109,32 @@ directly to your config, merge it with existing fallbacks, or copy a TOML snippe
 			}
 
 			qualityLabel := "No baseline"
-			bar := "░░░░░░░░░░"
 			if m.quality.Known {
-				bar = qualityBar(m.quality.AvgQuality)
 				qualityLabel = fmt.Sprintf("%.2f", m.quality.AvgQuality)
 			}
 
-			fmt.Printf("%s  %s\n", role, m.name)
-			fmt.Printf("            %s · %s · Quality: %s %s\n", locality, costLabel, bar, qualityLabel)
-
-			// Rationale.
+			rationale := fmt.Sprintf("%s; %s; quality %s", locality, costLabel, qualityLabel)
 			if m.quality.Known {
 				best := strings.ToLower(m.quality.BestIntent)
 				worst := strings.ToLower(m.quality.WorstIntent)
 				if best == worst {
-					fmt.Printf("            Even performance across intent classes.\n")
+					rationale += "; even performance across intent classes"
 				} else {
 					bestQ := m.quality.ByIntent[m.quality.BestIntent]
 					worstQ := m.quality.ByIntent[m.quality.WorstIntent]
-					fmt.Printf("            Strongest at %s (%.0f%%). Weakest at %s (%.0f%%).\n",
-						best, bestQ*100, worst, worstQ*100)
+					rationale += fmt.Sprintf("; strongest %s (%.0f%%), weakest %s (%.0f%%)", best, bestQ*100, worst, worstQ*100)
 				}
 			} else {
-				fmt.Printf("            No evaluation data. Run 'roboticus models exercise %s' to benchmark.\n", m.name)
+				rationale += fmt.Sprintf("; no evaluation data, run 'roboticus models exercise %s'", m.name)
 			}
-			fmt.Println()
+			recommendationRows = append(recommendationRows, []string{role, m.name, rationale})
 		}
+		cmdutil.OutputTable([]string{"Role", "Model", "Rationale"}, recommendationRows)
 
 		remaining := len(available) - len(chain)
 		if remaining > 0 {
-			fmt.Printf("  %d more model(s) available but not recommended\n", remaining)
-			fmt.Printf("  (lower quality baselines or no evaluation data)\n")
+			_ = printBenchmarkField(os.Stdout, "Not shown", fmt.Sprintf("%d lower-quality or unevaluated model(s)", remaining))
 		}
-		fmt.Println()
-		fmt.Println("  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
 		fmt.Println()
 
 		// Interactive menu.
@@ -2222,10 +2159,10 @@ directly to your config, merge it with existing fallbacks, or copy a TOML snippe
 		switch choice {
 		case "a", "apply":
 			if _, err := applyModelChainConfig(cmd.Context(), cfg, chainNames[0], chainNames[1:]); err != nil {
-				fmt.Printf("  Failed to update config: %v\n", err)
+				_ = printBenchmarkField(os.Stdout, "Config", fmt.Sprintf("update failed: %v", err))
 			} else {
-				fmt.Printf("  Config updated: primary=%s, %d fallback(s)\n", chainNames[0], len(chainNames)-1)
-				fmt.Println("  Restart roboticus to pick up the new model chain.")
+				_ = printBenchmarkField(os.Stdout, "Config", fmt.Sprintf("primary=%s, %d fallback(s)", chainNames[0], len(chainNames)-1))
+				_ = printBenchmarkField(os.Stdout, "Next step", "Restart roboticus to pick up the new model chain.")
 			}
 
 		case "m", "merge":
@@ -2248,10 +2185,10 @@ directly to your config, merge it with existing fallbacks, or copy a TOML snippe
 				}
 			}
 			if _, err := applyModelChainConfig(cmd.Context(), cfg, currentPrimary, merged); err != nil {
-				fmt.Printf("  Failed to update config: %v\n", err)
+				_ = printBenchmarkField(os.Stdout, "Config", fmt.Sprintf("update failed: %v", err))
 			} else {
-				fmt.Printf("  Config merged: primary=%s (kept), %d total fallback(s)\n", currentPrimary, len(merged))
-				fmt.Println("  Restart roboticus to pick up the new model chain.")
+				_ = printBenchmarkField(os.Stdout, "Config", fmt.Sprintf("primary=%s (kept), %d total fallback(s)", currentPrimary, len(merged)))
+				_ = printBenchmarkField(os.Stdout, "Next step", "Restart roboticus to pick up the new model chain.")
 			}
 
 		case "t", "toml":
@@ -2346,23 +2283,30 @@ Examples:
 			regime = "current"
 		}
 
-		fmt.Printf("Rescored %d persisted exercise row(s) under %s.\n", result.TotalRows, regime)
+		_ = printBenchmarkSectionTitle(os.Stdout, "Rescore summary")
+		_ = printBenchmarkField(os.Stdout, "Rows", fmt.Sprintf("%d persisted exercise row(s)", result.TotalRows))
+		_ = printBenchmarkField(os.Stdout, "Regime", regime)
 		if dryRun {
-			fmt.Printf("Dry run only — %d quality change(s), %d pass flip(s), 0 rows updated.\n", result.QualityChanged, result.PassFlips)
+			_ = printBenchmarkField(os.Stdout, "Dry run", fmt.Sprintf("%d quality change(s), %d pass flip(s), 0 rows updated", result.QualityChanged, result.PassFlips))
 		} else {
-			fmt.Printf("%d quality change(s), %d pass flip(s), %d row(s) updated.\n", result.QualityChanged, result.PassFlips, result.Updated)
+			_ = printBenchmarkField(os.Stdout, "Updated", fmt.Sprintf("%d quality change(s), %d pass flip(s), %d row(s) updated", result.QualityChanged, result.PassFlips, result.Updated))
 		}
 
 		if len(result.PreviewChanges) > 0 {
-			fmt.Println()
-			fmt.Println("Sample changes:")
+			var rows [][]string
 			for _, entry := range result.PreviewChanges {
 				prompt := entry.Prompt
 				if len(prompt) > 72 {
 					prompt = prompt[:72] + "..."
 				}
-				fmt.Printf("  %-36s  %.2f -> %.2f  %v -> %v  %s\n", entry.Model, entry.OldQuality, entry.NewQuality, entry.OldPassed, entry.NewPassed, prompt)
+				rows = append(rows, []string{
+					entry.Model,
+					fmt.Sprintf("%.2f -> %.2f", entry.OldQuality, entry.NewQuality),
+					fmt.Sprintf("%v -> %v", entry.OldPassed, entry.NewPassed),
+					prompt,
+				})
 			}
+			cmdutil.OutputTable([]string{"Model", "Quality", "Passed", "Prompt"}, rows)
 		}
 		return nil
 	},
@@ -2393,12 +2337,10 @@ func printLatencyScorecard(latencies map[string][]int64) {
 	}
 
 	fmt.Println()
-	fmt.Println("    Model Latency by Intent:")
-	fmt.Println("    ┌──────────────────┬────────┬────────┬────────┐")
-	fmt.Println("    │ Intent Class     │  Avg   │  P50   │  P95   │")
-	fmt.Println("    ├──────────────────┼────────┼────────┼────────┤")
+	fmt.Println(benchmarkCLITheme().CLISectionLine("    ", "Model latency by intent"))
 
 	var allLatencies []int64
+	rows := [][]string{}
 	// Render every intent class the matrix exercises, sourced from
 	// llm.AllIntentClasses so a future new class (CODING landed in
 	// v1.0.6; more may follow) automatically appears in the latency
@@ -2426,7 +2368,7 @@ func printLatencyScorecard(latencies map[string][]int64) {
 		}
 		p95 := float64(sorted[p95idx]) / 1000.0
 
-		fmt.Printf("    │ %-16s │ %5.1fs │ %5.1fs │ %5.1fs │\n", intent, avg, p50, p95)
+		rows = append(rows, []string{intent, formatSeconds(avg), formatSeconds(p50), formatSeconds(p95)})
 	}
 
 	// All-intents aggregate row.
@@ -2443,10 +2385,9 @@ func printLatencyScorecard(latencies map[string][]int64) {
 		}
 		p95 := float64(sorted[p95idx]) / 1000.0
 
-		fmt.Println("    ├──────────────────┼────────┼────────┼────────┤")
-		fmt.Printf("    │ ALL              │ %5.1fs │ %5.1fs │ %5.1fs │\n", avg, p50, p95)
+		rows = append(rows, []string{"ALL", formatSeconds(avg), formatSeconds(p50), formatSeconds(p95)})
 	}
-	fmt.Println("    └──────────────────┴────────┴────────┴────────┘")
+	printBenchmarkTimingTable(rows)
 }
 
 func printPhaseLatencyScorecard(latencies map[string][]int64) {
@@ -2473,10 +2414,8 @@ func printPhaseLatencyScorecard(latencies map[string][]int64) {
 	}
 
 	fmt.Println()
-	fmt.Println("    Phase Timing:")
-	fmt.Println("    ┌────────────────────┬────────┬────────┬────────┐")
-	fmt.Println("    │ Phase              │  Avg   │  P50   │  P95   │")
-	fmt.Println("    ├────────────────────┼────────┼────────┼────────┤")
+	fmt.Println(benchmarkCLITheme().CLISectionLine("    ", "Phase timing"))
+	rows := [][]string{}
 	for _, key := range order {
 		times := latencies[key]
 		if len(times) == 0 {
@@ -2493,9 +2432,25 @@ func printPhaseLatencyScorecard(latencies map[string][]int64) {
 			p95idx = len(sorted) - 1
 		}
 		p95 := float64(sorted[p95idx]) / 1000.0
-		fmt.Printf("    │ %-18s │ %5.1fs │ %5.1fs │ %5.1fs │\n", labels[key], avg, p50, p95)
+		rows = append(rows, []string{labels[key], formatSeconds(avg), formatSeconds(p50), formatSeconds(p95)})
 	}
-	fmt.Println("    └────────────────────┴────────┴────────┴────────┘")
+	printBenchmarkTimingTable(rows)
+}
+
+func printBenchmarkTimingTable(rows [][]string) {
+	if len(rows) == 0 {
+		return
+	}
+	fmt.Println(benchmarkCLITheme().CLITable("    ", []core.CLITableColumn{
+		{Header: "Metric"},
+		{Header: "Avg", Align: core.CLIAlignRight},
+		{Header: "P50", Align: core.CLIAlignRight},
+		{Header: "P95", Align: core.CLIAlignRight},
+	}, rows))
+}
+
+func formatSeconds(value float64) string {
+	return fmt.Sprintf("%.1fs", value)
 }
 
 func sortInt64s(s []int64) {

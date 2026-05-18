@@ -54,16 +54,17 @@ const DefaultPIDFileName = "roboticus.pid"
 
 // PIDFilePath resolves the configured (or default) PID file path. When
 // the configured path is relative or unset, it's resolved against the
-// roboticus home directory derived from $HOME, matching how the
-// database and wallet paths are derived.
+// runtime instance home implied by the loaded config. That keeps
+// explicit --config test instances from writing control-plane files into
+// the operator's production ~/.roboticus directory.
 func PIDFilePath(cfg *core.Config) string {
 	if cfg != nil && cfg.Daemon.PIDFile != "" {
 		if filepath.IsAbs(cfg.Daemon.PIDFile) {
 			return cfg.Daemon.PIDFile
 		}
-		return filepath.Join(roboticusHomeDir(), cfg.Daemon.PIDFile)
+		return filepath.Join(core.InstanceDir(cfg), cfg.Daemon.PIDFile)
 	}
-	return filepath.Join(roboticusHomeDir(), DefaultPIDFileName)
+	return filepath.Join(core.InstanceDir(cfg), DefaultPIDFileName)
 }
 
 // WritePIDFile records the current process's PID to the resolved PID
@@ -257,19 +258,4 @@ func processIsAlive(pid int) bool {
 		return true
 	}
 	return false
-}
-
-// roboticusHomeDir returns the canonical roboticus data directory,
-// defaulting to ~/.roboticus when $HOME is set. We deliberately do
-// NOT use core.ConfigDir() here to avoid a dependency cycle and to
-// keep this helper self-contained — the PID file path is the same
-// for every roboticus instance regardless of profile.
-func roboticusHomeDir() string {
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		return filepath.Join(home, ".roboticus")
-	}
-	// Fallback to the current directory if HOME isn't resolvable —
-	// extreme edge case (CI containers with no HOME), but better
-	// than panicking.
-	return ".roboticus"
 }

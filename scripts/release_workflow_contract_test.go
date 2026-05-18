@@ -89,3 +89,33 @@ func TestReleaseWorkflowReusesOnlyExactSuccessfulCIEvidence(t *testing.T) {
 		t.Fatalf("release notes/changelog validation must not be skipped by reusable CI evidence")
 	}
 }
+
+func TestReleaseWorkflowPublishesBundledPiperVoiceRuntime(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	workflowPath := filepath.Join(testDir, "..", ".github", "workflows", "release.yml")
+	raw, err := os.ReadFile(workflowPath)
+	if err != nil {
+		t.Fatalf("read release workflow: %v", err)
+	}
+	workflow := string(raw)
+
+	required := []string{
+		"Build bundled Piper voice runtime",
+		"PIPER_RELEASE_TAG=\"2023.11.14-2\"",
+		"piper_macos_aarch64.tar.gz",
+		"piper_windows_amd64.zip",
+		"en_US-lessac-low.onnx",
+		"roboticus-voice-piper-${BUILD_VERSION}-${OS_NAME}-${ARCH_NAME}",
+		"roboticus-voice-piper-${TAG_NAME#v}-linux-amd64.tar.gz",
+		"roboticus-voice-piper-${TAG_NAME#v}-darwin-arm64.tar.gz",
+		"roboticus-voice-piper-${TAG_NAME#v}-windows-amd64.zip",
+	}
+	for _, marker := range required {
+		if !strings.Contains(workflow, marker) {
+			t.Fatalf("release workflow missing bundled voice runtime marker %q", marker)
+		}
+	}
+}

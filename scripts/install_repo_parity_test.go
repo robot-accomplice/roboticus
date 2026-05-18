@@ -203,6 +203,39 @@ func TestShellInstallerInitializesUserWorkspace(t *testing.T) {
 	}
 }
 
+func TestInstallersInstallBundledVoiceRuntime(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	checks := map[string][]string{
+		"install.sh": {
+			"VOICE_RUNTIME_ARTIFACT",
+			"roboticus-voice-piper-${VERSION_NO_V}-${OS}-${ARCH}.tar.gz",
+			"Installing bundled Piper voice runtime",
+			"Voice runtime installed.",
+		},
+		"install.ps1": {
+			"$VoiceRuntimeArtifact",
+			"roboticus-voice-piper-$VersionNoV-windows-$Arch.zip",
+			"Installing bundled Piper voice runtime",
+			"Voice runtime installed.",
+		},
+	}
+	for rel, needles := range checks {
+		data, err := os.ReadFile(filepath.Join(testDir, rel))
+		if err != nil {
+			t.Fatalf("read %s: %v", rel, err)
+		}
+		text := string(data)
+		for _, needle := range needles {
+			if !strings.Contains(text, needle) {
+				t.Fatalf("%s missing bundled voice runtime marker %q", rel, needle)
+			}
+		}
+	}
+}
+
 // looksLikeOrgSlug returns true if s looks like <org>/<repo> pair with
 // a single slash. A path like "roboticus/internal/foo" (which the regex
 // might match at the head) is multi-slash and should be skipped.

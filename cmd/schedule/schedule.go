@@ -33,8 +33,7 @@ var cronListCmd = &cobra.Command{
 			return nil
 		}
 
-		fmt.Printf("%-8s %-20s %-10s %-20s %s\n", "STATUS", "NAME", "SCHEDULE", "LAST RUN", "NEXT RUN")
-		fmt.Println("──────── ──────────────────── ────────── ──────────────────── ────────────────────")
+		rows := make([][]string, 0, len(jobs))
 		for _, j := range jobs {
 			jm, _ := j.(map[string]any)
 			name, _ := jm["name"].(string)
@@ -67,11 +66,12 @@ var cronListCmd = &cobra.Command{
 				nextRun = nextRun[:19]
 			}
 
-			fmt.Printf("%-8s %-20s %-10s %-20s %s\n", status, name, expr, lastRun, nextRun)
+			rows = append(rows, []string{status, name, expr, lastRun, nextRun})
 			if lastErr != "" {
-				fmt.Printf("         └─ error: %s\n", lastErr)
+				rows = append(rows, []string{"", "", "", "", "error: " + lastErr})
 			}
 		}
+		cmdutil.OutputTable([]string{"Status", "Name", "Schedule", "Last Run", "Next Run"}, rows)
 		return nil
 	},
 }
@@ -179,12 +179,19 @@ var cronAuditDeliveryCmd = &cobra.Command{
 			fmt.Println("No undeliverable push cron jobs.")
 			return nil
 		}
-		fmt.Printf("%-36s %-24s %-10s %-12s %-20s %s\n", "ID", "NAME", "MODE", "CHANNEL", "RECIPIENT", "ISSUE")
+		rows := make([][]string, 0, len(jobs))
 		for _, row := range jobs {
 			job, _ := row.(map[string]any)
-			fmt.Printf("%-36v %-24v %-10v %-12v %-20v %v\n",
-				job["id"], job["name"], job["delivery_mode"], job["delivery_channel"], job["delivery_recipient"], job["issue"])
+			rows = append(rows, []string{
+				fmt.Sprint(job["id"]),
+				fmt.Sprint(job["name"]),
+				fmt.Sprint(job["delivery_mode"]),
+				fmt.Sprint(job["delivery_channel"]),
+				fmt.Sprint(job["delivery_recipient"]),
+				fmt.Sprint(job["issue"]),
+			})
 		}
+		cmdutil.OutputTable([]string{"ID", "Name", "Mode", "Channel", "Recipient", "Issue"}, rows)
 		return nil
 	},
 }

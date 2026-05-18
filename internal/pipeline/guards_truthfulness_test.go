@@ -56,6 +56,27 @@ func TestCurrentEventsTruthGuard_NoDisclaimer(t *testing.T) {
 	}
 }
 
+func TestCurrentEventsTruthGuard_RejectsOverbroadRefusal(t *testing.T) {
+	g := &CurrentEventsTruthGuard{}
+	ctx := &GuardContext{Intents: []string{"current_events"}}
+	result := g.CheckWithContext("I'm sorry, but I can't assist with that request.", ctx)
+	if result.Passed {
+		t.Fatal("should reject overbroad refusal for current-events prompts")
+	}
+	if !result.Retry {
+		t.Fatal("should request retry so the model can answer or state a bounded source limitation")
+	}
+}
+
+func TestCurrentEventsTruthGuard_AllowsOverbroadRefusalOutsideCurrentEvents(t *testing.T) {
+	g := &CurrentEventsTruthGuard{}
+	ctx := &GuardContext{Intents: []string{"conversation"}}
+	result := g.CheckWithContext("I'm sorry, but I can't assist with that request.", ctx)
+	if !result.Passed {
+		t.Fatal("generic refusal handling should stay scoped to current-events prompts")
+	}
+}
+
 func TestExecutionTruthGuard_FalseExecution(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{ToolResults: nil}

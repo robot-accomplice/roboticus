@@ -2,6 +2,7 @@ package channels
 
 import (
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -41,11 +42,29 @@ func TestMCPControls_DoNotUseAPILoopback(t *testing.T) {
 	}
 }
 
+func TestMCPListCmd_UsesSharedTableGrammar(t *testing.T) {
+	configureMCPTestServers(t)
+	restoreOutput := captureChannelsStdout(t)
+	configureChannelsHumanOutput(t)
+
+	if err := mcpListCmd.RunE(mcpListCmd, nil); err != nil {
+		t.Fatalf("mcp list: %v", err)
+	}
+	out := restoreOutput()
+	for _, required := range []string{"Server", "Enabled", "Transport", "─", "bad", "unsupported"} {
+		if !strings.Contains(out, required) {
+			t.Fatalf("mcp list output missing %q:\n%s", required, out)
+		}
+	}
+}
+
 func configureMCPTestServers(t *testing.T) {
 	t.Helper()
 	oldServers := viper.Get("mcp.servers")
 	oldPort := viper.GetInt("server.port")
+	oldDBPath := viper.GetString("database.path")
 	viper.Set("server.port", 18789)
+	viper.Set("database.path", filepath.Join(t.TempDir(), "mcp.db"))
 	viper.Set("mcp.servers", []map[string]any{{
 		"name":      "bad",
 		"enabled":   true,
@@ -54,5 +73,6 @@ func configureMCPTestServers(t *testing.T) {
 	t.Cleanup(func() {
 		viper.Set("mcp.servers", oldServers)
 		viper.Set("server.port", oldPort)
+		viper.Set("database.path", oldDBPath)
 	})
 }

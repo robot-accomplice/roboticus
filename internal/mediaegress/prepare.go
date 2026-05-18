@@ -39,7 +39,6 @@ func PrepareSpeechWithService(ctx context.Context, svc *voice.Service, sourceCha
 	result, err := svc.Synthesize(ctx, voice.SynthesisRequest{
 		Text:          spoken,
 		Format:        voice.AudioWav,
-		Voice:         voice.TTSVoiceNeutral,
 		SourceChannel: sourceChannel,
 	})
 	if err != nil {

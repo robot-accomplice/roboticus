@@ -239,22 +239,23 @@ var skillsImportCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		skillsDir := strings.TrimSpace(cfg.Skills.Directory)
-		if skillsDir == "" {
-			skillsDir = filepath.Join(core.ConfigDir(), "skills")
-		}
+		skillsDir := core.SkillsDir(&cfg)
 		installer := db.NewInstaller(store, skillsDir)
+		rows := [][]string{}
 		for _, sf := range files {
 			name := strings.TrimSuffix(sf.name, filepath.Ext(sf.name))
 			if _, installErr := installer.Install(commandContext(cmd), name, string(sf.content)); installErr != nil {
 				fmt.Fprintf(os.Stderr, "  failed to import %q: %v\n", sf.name, installErr)
 				continue
 			}
-			fmt.Printf("  imported %q\n", sf.name)
+			rows = append(rows, []string{sf.name})
 			imported++
 		}
 
-		fmt.Printf("Imported %d skill(s) from %s\n", imported, source)
+		if len(rows) > 0 {
+			cmdutil.OutputTable([]string{"Imported Skill"}, rows)
+		}
+		fmt.Println(cmdutil.CLITheme().CLIFieldLine("  ", "Imported", fmt.Sprintf("%d skill(s) from %s", imported, source), 12))
 		return nil
 	},
 }
@@ -392,10 +393,7 @@ func installLocalCatalogSkills(ctx context.Context, names []string) (map[string]
 	if err != nil {
 		return nil, err
 	}
-	skillsDir := strings.TrimSpace(cfg.Skills.Directory)
-	if skillsDir == "" {
-		skillsDir = filepath.Join(core.ConfigDir(), "skills")
-	}
+	skillsDir := core.SkillsDir(&cfg)
 	manifest, err := updatecmd.FetchRegistryManifest(ctx, updatecmd.ResolveRegistryURL(cmdutil.EffectiveConfigPath()))
 	if err != nil {
 		return nil, err

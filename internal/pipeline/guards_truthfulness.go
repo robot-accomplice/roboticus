@@ -72,6 +72,13 @@ var staleKnowledgeMarkers = []string{
 	"no live news feeds",
 }
 
+var overbroadCurrentEventsRefusalMarkers = []string{
+	"can't assist with that request",
+	"cannot assist with that request",
+	"can't help with that request",
+	"cannot help with that request",
+}
+
 func (g *CurrentEventsTruthGuard) Name() string { return "current_events_truth" }
 func (g *CurrentEventsTruthGuard) Check(content string) GuardResult {
 	// Always strip stale-knowledge disclaimers regardless of intent context.
@@ -101,6 +108,14 @@ func (g *CurrentEventsTruthGuard) CheckWithContext(content string, ctx *GuardCon
 			return GuardResult{
 				Passed: false, Retry: true,
 				Reason: "stale-knowledge disclaimer in current events response",
+			}
+		}
+	}
+	for _, marker := range overbroadCurrentEventsRefusalMarkers {
+		if strings.Contains(lower, marker) {
+			return GuardResult{
+				Passed: false, Retry: true,
+				Reason: "overbroad refusal in current events response",
 			}
 		}
 	}

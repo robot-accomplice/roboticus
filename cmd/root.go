@@ -74,6 +74,7 @@ func init() {
 	_ = viper.BindPFlag("server.port", rootCmd.PersistentFlags().Lookup("port"))
 	_ = viper.BindPFlag("server.bind", rootCmd.PersistentFlags().Lookup("bind"))
 	_ = viper.BindPFlag("gateway.url", rootCmd.PersistentFlags().Lookup("url"))
+	_ = viper.BindPFlag("config", rootCmd.PersistentFlags().Lookup("config"))
 	_ = viper.BindPFlag("profile", rootCmd.PersistentFlags().Lookup("profile"))
 	_ = viper.BindPFlag("color", rootCmd.PersistentFlags().Lookup("color"))
 	_ = viper.BindPFlag("quiet", rootCmd.PersistentFlags().Lookup("quiet"))
@@ -148,6 +149,7 @@ func configureRootCommandGroups() {
 		"channels":   cliGroupAutomation,
 		"voice":      cliGroupAutomation,
 		"camera":     cliGroupAutomation,
+		"video":      cliGroupAutomation,
 		"admin":      cliGroupAdmin,
 		"metrics":    cliGroupRuntime,
 		"update":     cliGroupRuntime,
@@ -207,7 +209,7 @@ func initConfig() {
 			// v1.0.5 rogue-DB report.
 			fmt.Fprintf(os.Stderr,
 				"warning: no roboticus config file found (%s); using built-in defaults — this is likely not what you want.\n"+
-					"  Run `roboticus config init` to create one, or pass --config / set ROBOTICUS_CONFIG to point at an existing file.\n",
+					"  Run `roboticus init` to create one, or pass --config / set ROBOTICUS_CONFIG to point at an existing file.\n",
 				searchSource)
 			// Also record on the system-warnings surface so the
 			// dashboard banner and bootStepWarn paths can pick it
@@ -218,7 +220,7 @@ func initConfig() {
 				Code:     core.WarningCodeConfigDefaultsUsed,
 				Title:    "No config file loaded — running on built-in defaults",
 				Detail:   "Searched: " + searchSource + ". Without a config file, the daemon will open the default database (~/.roboticus/roboticus.db) and run with the default agent identity, which is almost certainly not the runtime you intended.",
-				Remedy:   "Run `roboticus config init` to create a config, or pass --config / set ROBOTICUS_CONFIG to point at an existing file.",
+				Remedy:   "Run `roboticus init` to create a config, or pass --config / set ROBOTICUS_CONFIG to point at an existing file.",
 				Severity: core.SystemWarningSeverityHigh,
 			})
 		} else {

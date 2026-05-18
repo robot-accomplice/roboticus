@@ -25,6 +25,7 @@ const (
 
 	SourceVoice     = "voice"
 	SourceCamera    = "camera"
+	SourceVideo     = "video"
 	SourceWeb       = "web"
 	SourceUpload    = "upload"
 	SourceClipboard = "clipboard"
@@ -37,9 +38,11 @@ const (
 
 	MediaTypeImageJPEG = "image/jpeg"
 	MediaTypeAudioWAV  = "audio/wav"
+	MediaTypeVideoMP4  = "video/mp4"
 
 	EphemeralVoiceStoragePrefix  = "ephemeral://voice/"
 	EphemeralCameraStoragePrefix = "ephemeral://camera/"
+	EphemeralVideoStoragePrefix  = "ephemeral://video/"
 )
 
 // ContentPart represents one canonical element of a multimodal message.

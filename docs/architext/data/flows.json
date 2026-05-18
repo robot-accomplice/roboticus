@@ -575,7 +575,7 @@
           "from": "web-dashboard",
           "to": "media-services",
           "action": "prepare channel media",
-          "summary": "Web session controls and external channels attach transport-normalized media metadata or bytes; internal/mediaingress converts those attachments into canonical content parts and invokes runtime STT where needed.",
+          "summary": "Web session controls and external channels attach transport-normalized media metadata or bytes; internal/mediaingress converts those attachments into canonical content parts and invokes runtime STT where needed. Channel-native compressed audio such as Ogg/Opus is normalized in the runtime voice service before whisper.cpp or another STT backend receives it.",
           "data": ["media-capture", "operator-input", "telemetry"]
         },
         {
@@ -606,6 +606,7 @@
       "guarantees": [
         "Connectors remain transport-only for media.",
         "Transport surfaces may attach media bytes or references but do not interpret the media.",
+        "Transport surfaces do not normalize compressed audio for STT; that conversion is owned by the runtime voice service.",
         "Transport surfaces may deliver runtime-prepared response audio but do not synthesize it.",
         "Users can identify and select the intended media devices before capture or playback.",
         "Full voice is not complete until bidirectional audible conversation works.",
@@ -714,16 +715,16 @@
       "id": "product-knowledge-retrieval",
       "name": "Roboticus product knowledge retrieval",
       "status": "partial",
-      "summary": "Roboticus answers product setup, UI, CLI/TUI, integration, and troubleshooting questions from canonical source docs and source-derived inventories rather than copied semantic-memory facts.",
+      "summary": "Roboticus can answer product setup, UI, CLI/TUI, integration, and troubleshooting questions from canonical source docs and source-derived inventories rather than copied semantic-memory facts when the agent chooses the read-only product-knowledge tool.",
       "trigger": "A user asks how Roboticus works, how to configure a feature, where a UI control lives, why an operation failed, or what a release gate means.",
       "actors": ["operator"],
       "steps": [
         {
-          "id": "classify-product-question",
+          "id": "agent-selects-product-tool",
           "from": "unified-pipeline",
           "to": "product-knowledge-service",
-          "action": "request source-backed product context",
-          "summary": "The pipeline detects Roboticus product-help intent and requests source-backed context through a read-only service seam.",
+          "action": "invoke source-backed product tool",
+          "summary": "The pipeline exposes a read-only tool; the agent invokes it only when the whole request asks for Roboticus product facts. Greetings and ordinary conversation continue through normal inference.",
           "data": ["operator-input", "telemetry"]
         },
         {
@@ -770,12 +771,13 @@
       "guarantees": [
         "Canonical docs and source-derived inventories remain the authority.",
         "Generated indexes are rebuildable caches, not durable facts.",
-        "Live access claims require runtime evidence, not documentation text."
+        "Live access claims require runtime evidence, not documentation text.",
+        "Product knowledge is not a pre-LLM shortcut and must not hijack ordinary conversation."
       ],
       "failureBehavior": ["Missing or stale sources produce explicit knowledge-gap responses and release-gate findings."],
       "observability": ["knowledge source coverage", "index freshness", "missing documentation diagnostics"],
       "verification": ["Product-knowledge manifest tests", "Wiki completeness audit", "Roboticus product Q&A drills"],
-      "knownGaps": ["Manifest validation, query-time source search, and pipeline summary seam exist; installed-runtime documentation distribution and daemon wiring remain open."]
+      "knownGaps": ["Manifest validation, query-time source search, and tool wiring exist; installed-runtime documentation distribution remains under validation."]
     },
     {
       "id": "release-validation",

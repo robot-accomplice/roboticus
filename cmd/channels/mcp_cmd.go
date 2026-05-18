@@ -26,10 +26,11 @@ var mcpListCmd = &cobra.Command{
 			fmt.Println("No MCP servers configured.")
 			return nil
 		}
+		rows := make([][]string, 0, len(cfg.MCP.Servers))
 		for _, server := range cfg.MCP.Servers {
-			fmt.Printf("  %-20s  enabled=%-5t  transport=%s\n",
-				server.Name, server.Enabled, server.Transport)
+			rows = append(rows, []string{server.Name, fmt.Sprint(server.Enabled), server.Transport})
 		}
+		cmdutil.OutputTable([]string{"Server", "Enabled", "Transport"}, rows)
 		return nil
 	},
 }

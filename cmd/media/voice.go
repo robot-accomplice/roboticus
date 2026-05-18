@@ -74,11 +74,11 @@ var voiceTranscribeCmd = &cobra.Command{
 			return err
 		}
 		cmdutil.OutputResult(result, func(any) {
-			fmt.Printf("Transcript  %s\n", result.Text)
-			fmt.Printf("Backend     %s\n", result.Backend)
-			fmt.Printf("Model       %s\n", result.Model)
-			fmt.Printf("Latency     %s\n", result.Latency.Round(time.Millisecond))
-			fmt.Printf("Confidence  %.2f\n", result.Confidence)
+			printMediaField("Transcript", result.Text)
+			printMediaField("Backend", result.Backend)
+			printMediaField("Model", result.Model)
+			printMediaField("Latency", result.Latency.Round(time.Millisecond).String())
+			printMediaField("Confidence", fmt.Sprintf("%.2f", result.Confidence))
 		})
 		return nil
 	},
@@ -131,11 +131,11 @@ var voiceRecordCmd = &cobra.Command{
 			Path:    outputPath,
 			Bytes:   len(result.Audio),
 		}, func(any) {
-			fmt.Printf("Audio       %s\n", outputPath)
-			fmt.Printf("Device      %s\n", result.DeviceID)
-			fmt.Printf("Format      %s\n", result.Format)
-			fmt.Printf("Latency     %s\n", result.Latency.Round(time.Millisecond))
-			fmt.Printf("Bytes       %d\n", len(result.Audio))
+			printMediaField("Audio", outputPath)
+			printMediaField("Device", result.DeviceID)
+			printMediaField("Format", string(result.Format))
+			printMediaField("Latency", result.Latency.Round(time.Millisecond).String())
+			printMediaField("Bytes", fmt.Sprintf("%d", len(result.Audio)))
 		})
 		return nil
 	},
@@ -162,6 +162,7 @@ var voiceSynthesizeCmd = &cobra.Command{
 		if cmd.Flags().Changed("tts-model") {
 			vcfg.TTSModel, _ = cmd.Flags().GetString("tts-model")
 		}
+		clearInheritedPiperDefaultVoice(&vcfg, cmd.Flags().Changed("voice"))
 		if cmd.Flags().Changed("voice") {
 			vcfg.TTSVoice, _ = cmd.Flags().GetString("voice")
 		}
@@ -213,11 +214,11 @@ var voiceSynthesizeCmd = &cobra.Command{
 			Path:    outputPath,
 			Bytes:   len(result.Audio),
 		}, func(any) {
-			fmt.Printf("Audio       %s\n", outputPath)
-			fmt.Printf("Backend     %s\n", result.Backend)
-			fmt.Printf("Model       %s\n", result.Model)
-			fmt.Printf("Latency     %s\n", result.Latency.Round(time.Millisecond))
-			fmt.Printf("Bytes       %d\n", len(result.Audio))
+			printMediaField("Audio", outputPath)
+			printMediaField("Backend", result.Backend)
+			printMediaField("Model", result.Model)
+			printMediaField("Latency", result.Latency.Round(time.Millisecond).String())
+			printMediaField("Bytes", fmt.Sprintf("%d", len(result.Audio)))
 		})
 		return nil
 	},
@@ -254,6 +255,7 @@ var voiceConverseCmd = &cobra.Command{
 		if cmd.Flags().Changed("tts-model") {
 			vcfg.TTSModel, _ = cmd.Flags().GetString("tts-model")
 		}
+		clearInheritedPiperDefaultVoice(&vcfg, cmd.Flags().Changed("voice"))
 		if cmd.Flags().Changed("voice") {
 			vcfg.TTSVoice, _ = cmd.Flags().GetString("voice")
 		}
@@ -368,18 +370,18 @@ var voiceConverseCmd = &cobra.Command{
 			OutputDeviceID:    vcfg.OutputDeviceID,
 			AudioBytes:        len(speech.Audio),
 		}, func(any) {
-			fmt.Printf("Transcript  %s\n", transcript.Text)
-			fmt.Printf("Response    %s\n", spokenResponse)
-			fmt.Printf("Model       %s\n", outcome.Model)
-			fmt.Printf("STT         %s (%s)\n", transcript.Backend, transcript.Latency.Round(time.Millisecond))
-			fmt.Printf("TTS         %s (%s)\n", speech.Backend, speech.Latency.Round(time.Millisecond))
+			printMediaField("Transcript", transcript.Text)
+			printMediaField("Response", spokenResponse)
+			printMediaField("Model", outcome.Model)
+			printMediaField("STT", fmt.Sprintf("%s (%s)", transcript.Backend, transcript.Latency.Round(time.Millisecond)))
+			printMediaField("TTS", fmt.Sprintf("%s (%s)", speech.Backend, speech.Latency.Round(time.Millisecond)))
 			if vcfg.InputDeviceID != "" {
-				fmt.Printf("InputDevice %s\n", vcfg.InputDeviceID)
+				printMediaField("InputDevice", vcfg.InputDeviceID)
 			}
 			if vcfg.OutputDeviceID != "" {
-				fmt.Printf("OutputPref  %s\n", vcfg.OutputDeviceID)
+				printMediaField("OutputPref", vcfg.OutputDeviceID)
 			}
-			fmt.Printf("Audio       %s (%d bytes)\n", outputPath, len(speech.Audio))
+			printMediaField("Audio", fmt.Sprintf("%s (%d bytes)", outputPath, len(speech.Audio)))
 		})
 		return nil
 	},
@@ -423,7 +425,7 @@ func init() {
 	voiceSynthesizeCmd.Flags().String("backend", voice.BackendPiper, "TTS backend")
 	voiceSynthesizeCmd.Flags().String("tts-bin", "", "TTS executable path")
 	voiceSynthesizeCmd.Flags().String("tts-model", "", "TTS model path")
-	voiceSynthesizeCmd.Flags().String("voice", "", "TTS voice")
+	voiceSynthesizeCmd.Flags().String("voice", "", "TTS voice id; for Piper use an installed model id such as en_US-lessac-low")
 	voiceSynthesizeCmd.Flags().String("out", defaultVoiceOutputFile, "audio output path")
 	voiceSynthesizeCmd.Flags().Bool("play", false, "play synthesized audio locally after writing it")
 	voiceSynthesizeCmd.Flags().String("play-bin", "", "audio playback executable path")
@@ -441,7 +443,7 @@ func init() {
 	voiceConverseCmd.Flags().String("whisper-model", "", "whisper.cpp model path")
 	voiceConverseCmd.Flags().String("tts-bin", "", "TTS executable path")
 	voiceConverseCmd.Flags().String("tts-model", "", "TTS model path")
-	voiceConverseCmd.Flags().String("voice", "", "TTS voice")
+	voiceConverseCmd.Flags().String("voice", "", "TTS voice id; for Piper use an installed model id such as en_US-lessac-low")
 	voiceConverseCmd.Flags().String("out", defaultVoiceOutputFile, "audio output path")
 	voiceConverseCmd.Flags().Bool("play", false, "play synthesized response audio locally after writing it")
 	voiceConverseCmd.Flags().String("play-bin", "", "audio playback executable path")
@@ -491,6 +493,15 @@ func voiceAudioForConverse(cmd *cobra.Command, args []string, vcfg voice.Config)
 
 func voiceConfigFromCore(cfg core.Config) voice.Config {
 	return voice.ConfigFromCore(cfg)
+}
+
+func clearInheritedPiperDefaultVoice(cfg *voice.Config, voiceFlagChanged bool) {
+	if cfg == nil || voiceFlagChanged {
+		return
+	}
+	if voice.NormalizeBackend(cfg.TTSBackend) == voice.BackendPiper && cfg.TTSVoice == voice.DefaultTTSVoice {
+		cfg.TTSVoice = ""
+	}
 }
 
 func audioFormatFromPath(path string) voice.AudioFormat {

@@ -41,6 +41,10 @@ __pycache__/
 *.pyc
 *.pyo
 
+# Local Node/Architext tooling artifacts. The repository stores Architext data,
+# not vendored viewer/tool dependencies.
+node_modules/
+
 .serena/
 .cursor/
 .playwright-mcp/

@@ -51,6 +51,16 @@ func TestAgencyRepository_RecordAndListDecision(t *testing.T) {
 	if record.Outcome != "pending_confirmation" {
 		t.Fatalf("outcome = %q", record.Outcome)
 	}
+	if err := repo.UpdateDecisionOutcome(ctx, id, "executed"); err != nil {
+		t.Fatalf("UpdateDecisionOutcome: %v", err)
+	}
+	records, err = repo.ListRecentDecisions(ctx, 10)
+	if err != nil {
+		t.Fatalf("ListRecentDecisions after outcome update: %v", err)
+	}
+	if records[0].Outcome != "executed" {
+		t.Fatalf("updated outcome = %q, want executed", records[0].Outcome)
+	}
 
 	var evidence []string
 	if err := json.Unmarshal([]byte(record.EvidenceJSON), &evidence); err != nil {

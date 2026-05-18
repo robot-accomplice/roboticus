@@ -193,6 +193,30 @@ func TestInternalProtocolGuardRejectsRawToolInvocationJSON(t *testing.T) {
 	}
 }
 
+func TestInternalProtocolGuardRejectsRawToolCallSentinel(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	result := g.Check(`<|tool_call|>Retrieving a section from your directories as requested...`)
+	if result.Passed {
+		t.Fatal("raw local-model tool call sentinel should not be user-facing output")
+	}
+	if !result.Retry {
+		t.Fatal("raw local-model tool call sentinel leak should request retry")
+	}
+}
+
+func TestInternalProtocolGuardRejectsHallucinatedToolProofMarker(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	result := g.Check(`I found docs/testing files.
+
+[Artifact-write tool invoked to add proof.]`)
+	if result.Passed {
+		t.Fatal("hallucinated bracketed tool-proof marker should not be user-facing output")
+	}
+	if !result.Retry {
+		t.Fatal("hallucinated bracketed tool-proof marker should request retry")
+	}
+}
+
 func TestInternalProtocolGuardAllowsToolInvocationJSONInsideFencedCodeBlock(t *testing.T) {
 	g := &InternalProtocolGuard{}
 	result := g.Check("Example payload:\n```json\n[{\"name\":\"query_knowledge_graph\",\"arguments\":{\"operation\":\"path\"}}]\n```")

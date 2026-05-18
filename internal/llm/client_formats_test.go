@@ -128,6 +128,38 @@ func TestMarshalOpenAI_ProjectsCameraFrameDataAsImage(t *testing.T) {
 	}
 }
 
+func TestPrepareRequest_ProviderRejectsUnsupportedImageContentBeforeDispatch(t *testing.T) {
+	c := &Client{provider: &Provider{
+		Name:   "deepseek",
+		Format: FormatOpenAI,
+		Behavior: ProviderBehavior{
+			RejectImageContent: true,
+		},
+	}}
+	req := &Request{
+		Model: "deepseek-v4-flash",
+		Messages: []Message{{
+			Role: "user",
+			ContentParts: []ContentPart{
+				TextPart("describe this image"),
+				ImageBase64Part(MediaTypeImageJPEG, "YWJj"),
+			},
+		}},
+	}
+
+	_, err := c.prepareRequest(req, false)
+	if err == nil {
+		t.Fatal("expected unsupported image content to fail before provider dispatch")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "provider deepseek does not support image content") {
+		t.Fatalf("error = %q, want provider capability failure", msg)
+	}
+	if !strings.Contains(msg, "vision-capable route") {
+		t.Fatalf("error = %q, want actionable vision route guidance", msg)
+	}
+}
+
 func TestMarshalOpenAI_NormalizesTopLevelToolSchemaComposition(t *testing.T) {
 	c := &Client{provider: &Provider{Format: FormatOpenAI}}
 	req := &Request{

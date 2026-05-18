@@ -72,7 +72,7 @@ func runIngest(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
-	fmt.Printf("Found %d files to ingest\n", len(files))
+	printAgentField("Files", fmt.Sprintf("%d", len(files)))
 
 	// Open database for persistence (unless dry-run).
 	var store *db.Store
@@ -89,6 +89,7 @@ func runIngest(cmd *cobra.Command, args []string) error {
 	}
 
 	totalChunks := 0
+	var dryRunRows [][]string
 	for _, file := range files {
 		data, err := os.ReadFile(file)
 		if err != nil {
@@ -101,7 +102,7 @@ func runIngest(cmd *cobra.Command, args []string) error {
 		totalChunks += len(chunks)
 
 		if dryRun {
-			fmt.Printf("  %s: %d chunks (%d bytes)\n", file, len(chunks), len(data))
+			dryRunRows = append(dryRunRows, []string{file, fmt.Sprintf("%d", len(chunks)), fmt.Sprintf("%d", len(data))})
 			continue
 		}
 
@@ -125,13 +126,16 @@ func runIngest(cmd *cobra.Command, args []string) error {
 			}
 		}
 
-		fmt.Printf("  Ingested %s: %d chunks\n", file, len(chunks))
+		printAgentField("Ingested", fmt.Sprintf("%s (%d chunks)", file, len(chunks)))
 	}
 
 	if dryRun {
-		fmt.Printf("\nDry run: would ingest %d chunks from %d files\n", totalChunks, len(files))
+		if len(dryRunRows) > 0 {
+			cmdutil.OutputTable([]string{"File", "Chunks", "Bytes"}, dryRunRows)
+		}
+		printAgentField("Total Chunks", fmt.Sprintf("%d", totalChunks))
 	} else {
-		fmt.Printf("\nIngested %d chunks from %d files into semantic memory\n", totalChunks, len(files))
+		printAgentField("Semantic Memory", fmt.Sprintf("%d chunks from %d files", totalChunks, len(files)))
 	}
 
 	return nil

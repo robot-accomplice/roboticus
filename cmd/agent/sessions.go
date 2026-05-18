@@ -33,11 +33,17 @@ var sessionsListCmd = &cobra.Command{
 			return nil
 		}
 		cmdutil.OutputResult(data, func(d any) {
+			rows := make([][]string, 0, len(sessions))
 			for _, s := range sessions {
 				sm, _ := s.(map[string]any)
-				fmt.Printf("  %v  agent=%v  scope=%v  nickname=%v\n",
-					sm["id"], sm["agent_id"], sm["scope_key"], sm["nickname"])
+				rows = append(rows, []string{
+					fmt.Sprint(sm["id"]),
+					fmt.Sprint(sm["agent_id"]),
+					fmt.Sprint(sm["scope_key"]),
+					fmt.Sprint(sm["nickname"]),
+				})
 			}
+			cmdutil.OutputTable([]string{"Session", "Agent", "Scope", "Nickname"}, rows)
 		})
 		return nil
 	},

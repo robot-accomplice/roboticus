@@ -3,7 +3,10 @@ package cmd
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/spf13/viper"
 )
 
 func TestLoadConfig_Default(t *testing.T) {
@@ -54,6 +57,75 @@ func TestRootCmd_PersistentFlags(t *testing.T) {
 	f = rootCmd.PersistentFlags().Lookup("bind")
 	if f == nil {
 		t.Fatal("expected 'bind' persistent flag")
+	}
+}
+
+func TestRootCmd_ConfigFlagFeedsSharedConfigPath(t *testing.T) {
+	flag := rootCmd.PersistentFlags().Lookup("config")
+	if flag == nil {
+		t.Fatal("expected 'config' persistent flag")
+	}
+
+	oldFlagValue := flag.Value.String()
+	oldCfgFile := cfgFile
+	t.Cleanup(func() {
+		_ = flag.Value.Set(oldFlagValue)
+		cfgFile = oldCfgFile
+	})
+
+	explicitPath := filepath.Join(t.TempDir(), "isolated.toml")
+	if err := flag.Value.Set(explicitPath); err != nil {
+		t.Fatalf("set config flag: %v", err)
+	}
+
+	if got := viper.GetString("config"); got != explicitPath {
+		t.Fatalf("shared config path key = %q; want explicit --config path %q", got, explicitPath)
+	}
+}
+
+func TestConfigSetWithRootConfigFlagDoesNotWriteHomeDefault(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("ROBOTICUS_CONFIG", "")
+
+	homeConfig := filepath.Join(home, ".roboticus", "roboticus.toml")
+	if err := os.MkdirAll(filepath.Dir(homeConfig), 0o700); err != nil {
+		t.Fatalf("create home config dir: %v", err)
+	}
+	if err := os.WriteFile(homeConfig, []byte("[models]\nprimary = 'home'\n"), 0o600); err != nil {
+		t.Fatalf("write home config fixture: %v", err)
+	}
+
+	explicitConfig := filepath.Join(t.TempDir(), "roboticus.toml")
+	if err := os.WriteFile(explicitConfig, []byte("[models]\nprimary = 'explicit'\n"), 0o600); err != nil {
+		t.Fatalf("write explicit config fixture: %v", err)
+	}
+
+	oldCfgFile := cfgFile
+	t.Cleanup(func() {
+		cfgFile = oldCfgFile
+		rootCmd.SetArgs(nil)
+	})
+
+	rootCmd.SetArgs([]string{"--config", explicitConfig, "config", "set", "models.primary", "new"})
+	if err := rootCmd.Execute(); err != nil {
+		t.Fatalf("config set through root command: %v", err)
+	}
+
+	explicitRaw, err := os.ReadFile(explicitConfig)
+	if err != nil {
+		t.Fatalf("read explicit config: %v", err)
+	}
+	if !strings.Contains(string(explicitRaw), "primary = 'new'") {
+		t.Fatalf("explicit config was not updated:\n%s", explicitRaw)
+	}
+
+	homeRaw, err := os.ReadFile(homeConfig)
+	if err != nil {
+		t.Fatalf("read home config: %v", err)
+	}
+	if strings.Contains(string(homeRaw), "primary = 'new'") {
+		t.Fatalf("home default config was mutated despite explicit --config:\n%s", homeRaw)
 	}
 }
 

@@ -55,6 +55,9 @@ func (s *Service) Evaluate(ctx context.Context) ([]EvaluationResult, error) {
 			return results, err
 		}
 		for _, candidate := range candidates {
+			if !agencyLevelAllows(s.cfg.AgencyLevel, candidate.MinimumAgencyLevel) {
+				continue
+			}
 			decision := s.policy.Classify(candidate)
 			outcome := outcomeForDisposition(decision.Disposition)
 			auditID := ""

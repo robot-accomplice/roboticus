@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -40,19 +41,20 @@ import (
 // Implements kardianos/service.Interface for cross-platform service management
 // (systemd on Linux, launchd on macOS, SCM on Windows).
 type Daemon struct {
-	cfg         *core.Config
-	store       *db.Store
-	llm         *llm.Service
-	pipe        *pipeline.Pipeline
-	router      *channel.Router
-	appState    *api.AppState
-	eventBus    *api.EventBus
-	bgWorker    *core.BackgroundWorker
-	errBus      *core.ErrorBus
-	embedClient *llm.EmbeddingClient
-	memMgr      *memory.Manager
-	skillInv    *skillInventory
-	agencySvc   *agency.Service
+	cfg          *core.Config
+	store        *db.Store
+	llm          *llm.Service
+	pipe         *pipeline.Pipeline
+	router       *channel.Router
+	appState     *api.AppState
+	eventBus     *api.EventBus
+	bgWorker     *core.BackgroundWorker
+	errBus       *core.ErrorBus
+	embedClient  *llm.EmbeddingClient
+	memMgr       *memory.Manager
+	skillInv     *skillInventory
+	agencySvc    *agency.Service
+	agencyRunner pipeline.Runner
 
 	startupStart time.Time
 	errBusCancel context.CancelFunc
@@ -257,6 +259,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 			TimeoutSecs:      pc.TimeoutSecs,
 			Behavior: llm.ProviderBehavior{
 				RequireReasoningContentForToolCalls: pc.Behavior.RequiresReasoningContentForToolCalls(),
+				RejectImageContent:                  pc.Behavior.RejectsImageContent(),
 			},
 		})
 	}
@@ -280,7 +283,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	}()
 
 	// Open keystore early so LLM providers can resolve API keys from it.
-	ks, ksErr := core.OpenKeystoreMachine()
+	ks, ksErr := core.OpenKeystoreMachineForConfig(cfg)
 	if ksErr != nil {
 		log.Warn().Err(ksErr).Msg("keystore: failed to open, provider key management unavailable")
 	}
@@ -322,6 +325,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 		ErrBus:        errBus,
 		ToolBlocklist: cfg.Models.ToolBlocklist,
 		ToolAllowlist: cfg.Models.ToolAllowlist,
+		Multimodal:    cfg.Multimodal,
 	}, store)
 	if err != nil {
 		return nil, fmt.Errorf("daemon: init LLM: %w", err)
@@ -381,7 +385,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	tools.Register(&agenttools.SubagentStatusTool{})
 	tools.Register(&agenttools.SubagentRosterTool{})
 	tools.Register(&agenttools.AvailableSkillsTool{})
-	tools.Register(agenttools.NewComposeSkillTool(cfg.Skills.Directory))
+	tools.Register(agenttools.NewComposeSkillTool(core.SkillsDir(cfg)))
 	tools.Register(&agenttools.ComposeSubagentTool{})
 	tools.Register(&agenttools.OrchestrateSubagentsTool{})
 	tools.Register(&agenttools.TaskStatusTool{})
@@ -395,16 +399,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	tools.Register(&agenttools.AlterTableTool{})
 	tools.Register(&agenttools.DropTableTool{})
 
-	// Web tools (opt-in: external network reach).
-	if cfg.WebTools.WebSearchEnabled {
-		tools.Register(agenttools.NewWebSearchTool(cfg.WebTools.WebSearchURL, cfg.WebTools.WebSearchAPIKey))
-	}
-	if cfg.WebTools.HTTPFetchEnabled {
-		tools.Register(agenttools.NewHTTPFetchTool())
-	}
-	if cfg.WebTools.GholaEnabled {
-		tools.Register(agenttools.NewGholaTool(cfg.WebTools.GholaPath))
-	}
+	registerWebTools(tools, cfg.WebTools)
 
 	bootStep(5, steps, "Identity resolved")
 	bootDetail("name", cfg.Agent.Name)
@@ -703,6 +698,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 		log.Warn().Err(productKnowledgeErr).Msg("product knowledge source unavailable")
 	} else {
 		log.Info().Str("root", productKnowledgeSvc.Root()).Msg("product knowledge source loaded")
+		tools.Register(agenttools.NewProductKnowledgeTool(productKnowledgeSvc))
 	}
 
 	pipe := pipeline.New(pipeline.PipelineDeps{
@@ -756,7 +752,6 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 		Access: &capabilitySummaryAdapter{
 			access: pipeline.ConfiguredAccessFromConfig(cfg),
 		},
-		Product:       &productKnowledgeAdapter{svc: productKnowledgeSvc},
 		BGWorker:      bgWorker,
 		Embeddings:    embedClient,
 		ErrBus:        errBus,
@@ -873,10 +868,62 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 		memMgr:       memMgr,
 		skillInv:     skillInv,
 		agencySvc:    agencySvc,
+		agencyRunner: pipe,
 		startupStart: startupStart,
 		errBusCancel: errBusCancel,
 		pidFilePath:  PIDFilePath(cfg),
 	}, nil
+}
+
+func registerWebTools(tools *agent.ToolRegistry, cfg core.WebToolsConfig) {
+	if tools == nil {
+		return
+	}
+	if cfg.WebSearchEnabled {
+		searchURL := strings.TrimSpace(cfg.WebSearchURL)
+		if !validWebSearchURL(searchURL) {
+			log.Warn().
+				Str("configured_url", cfg.WebSearchURL).
+				Str("fallback_url", core.DefaultWebSearchURL).
+				Msg("web_search URL invalid; using default public search endpoint")
+			searchURL = core.DefaultWebSearchURL
+		}
+		registerAvailableTool(tools, agenttools.NewWebSearchTool(searchURL, cfg.WebSearchAPIKey))
+	}
+	if cfg.HTTPFetchEnabled {
+		registerAvailableTool(tools, agenttools.NewHTTPFetchTool())
+	}
+	if cfg.GholaEnabled {
+		registerAvailableTool(tools, agenttools.NewGholaTool(cfg.GholaPath))
+	}
+}
+
+func registerAvailableTool(registry *agent.ToolRegistry, tool agenttools.Tool) bool {
+	if registry == nil || tool == nil {
+		return false
+	}
+	if executableTool, ok := tool.(agenttools.ExecutableBackedTool); ok {
+		resolved, err := executableTool.ResolveExecutable()
+		if err != nil {
+			log.Warn().
+				Err(err).
+				Str("tool", tool.Name()).
+				Msg("executable-backed tool disabled because executable is unavailable")
+			return false
+		}
+		tool = executableTool.WithResolvedExecutable(resolved)
+	}
+	registry.Register(tool)
+	return true
+}
+
+func validWebSearchURL(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return true
+	}
+	parsed, err := url.Parse(trimmed)
+	return err == nil && parsed.Scheme != "" && parsed.Host != ""
 }
 
 func buildPluginRegistry(cfg *core.Config) (*plugin.Registry, error) {

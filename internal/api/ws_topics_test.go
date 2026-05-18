@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"roboticus/internal/agencystate"
 	"roboticus/internal/core"
 	"roboticus/internal/plugin"
 	"roboticus/internal/skillstate"
@@ -118,6 +119,7 @@ func TestBuildTopicSnapshots_CoreOperatorTopicsUseSharedProducers(t *testing.T) 
 		TopicRoster,
 		TopicSubagents,
 		TopicApprovals,
+		TopicAgency,
 		TopicMCP,
 	} {
 		if snapshots[topic] == nil {
@@ -147,6 +149,10 @@ func TestBuildTopicSnapshots_CoreOperatorTopicsUseSharedProducers(t *testing.T) 
 	approvals, ok := snapshots[TopicApprovals]().(map[string]any)
 	if !ok || approvals["approvals"] == nil {
 		t.Fatalf("approvals = %#v, want approvals key", approvals)
+	}
+	agencySnapshot, ok := snapshots[TopicAgency]().(agencystate.Snapshot)
+	if !ok || agencySnapshot.NotificationPolicy == "" {
+		t.Fatalf("agency = %#v, want agency snapshot", snapshots[TopicAgency]())
 	}
 	mcp, ok := snapshots[TopicMCP]().(map[string]any)
 	if !ok {

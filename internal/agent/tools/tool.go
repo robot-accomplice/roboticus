@@ -22,6 +22,15 @@ type Tool interface {
 	Execute(ctx context.Context, params string, tctx *Context) (*Result, error)
 }
 
+// ExecutableBackedTool marks an optional model-visible tool that depends on a
+// host executable. Registries use this contract to prove availability before
+// advertising the tool to the model.
+type ExecutableBackedTool interface {
+	Tool
+	ResolveExecutable() (string, error)
+	WithResolvedExecutable(path string) Tool
+}
+
 // RiskLevel classifies how dangerous a tool invocation is.
 type RiskLevel int
 

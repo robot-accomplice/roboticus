@@ -3,6 +3,8 @@ package voice
 import (
 	"context"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -35,6 +37,80 @@ func TestResolveWhisperCPPExecutable_RejectsMissingConfiguredPath(t *testing.T) 
 	if err == nil {
 		t.Fatal("expected missing configured path to fail")
 	}
+}
+
+func TestWhisperCPPTranscribe_NormalizesCompressedAudioBeforeSTT(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("test uses POSIX helper scripts")
+	}
+	dir := t.TempDir()
+	modelPath := filepath.Join(dir, "model.bin")
+	if err := os.WriteFile(modelPath, []byte("model"), 0o600); err != nil {
+		t.Fatalf("write model: %v", err)
+	}
+	ffmpegArgsPath := filepath.Join(dir, "ffmpeg.args")
+	whisperInputPath := filepath.Join(dir, "whisper.input")
+	ffmpegPath := writeExecutable(t, filepath.Join(dir, "ffmpeg"), `#!/bin/sh
+printf '%s\n' "$@" > "`+ffmpegArgsPath+`"
+for arg do out="$arg"; done
+printf 'wav' > "$out"
+`)
+	whisperPath := writeExecutable(t, filepath.Join(dir, "whisper-cli"), `#!/bin/sh
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -f) shift; printf '%s' "$1" > "`+whisperInputPath+`" ;;
+    -of) shift; out="$1" ;;
+  esac
+  shift
+done
+printf '{"text":"normalized telegram voice note","result":{"language":"en"}}' > "$out.json"
+`)
+	transcriber, err := NewWhisperCPPTranscriber(WhisperCPPConfig{
+		ExecutablePath: whisperPath,
+		ModelPath:      modelPath,
+		FFmpegPath:     ffmpegPath,
+	})
+	if err != nil {
+		t.Fatalf("NewWhisperCPPTranscriber: %v", err)
+	}
+	result, err := transcriber.Transcribe(context.Background(), TranscriptionRequest{
+		Audio:         []byte("ogg opus bytes"),
+		Format:        AudioOgg,
+		SourceChannel: "telegram",
+		Filename:      "voice.ogg",
+		ContentType:   "audio/ogg",
+	})
+	if err != nil {
+		t.Fatalf("Transcribe: %v", err)
+	}
+	if result.Text != "normalized telegram voice note" {
+		t.Fatalf("text = %q", result.Text)
+	}
+	whisperInput, err := os.ReadFile(whisperInputPath)
+	if err != nil {
+		t.Fatalf("read whisper input path: %v", err)
+	}
+	if !strings.HasSuffix(string(whisperInput), "input-normalized.wav") {
+		t.Fatalf("whisper input = %q, want normalized wav", string(whisperInput))
+	}
+	ffmpegArgs, err := os.ReadFile(ffmpegArgsPath)
+	if err != nil {
+		t.Fatalf("read ffmpeg args: %v", err)
+	}
+	args := string(ffmpegArgs)
+	for _, want := range []string{"-ar\n16000", "-ac\n1", "-c:a\npcm_s16le"} {
+		if !strings.Contains(args, want) {
+			t.Fatalf("ffmpeg args %q missing %q", args, want)
+		}
+	}
+}
+
+func writeExecutable(t *testing.T, path, body string) string {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(body), 0o700); err != nil {
+		t.Fatalf("write executable %s: %v", path, err)
+	}
+	return path
 }
 
 func TestWhisperCPPSmoke_Env(t *testing.T) {

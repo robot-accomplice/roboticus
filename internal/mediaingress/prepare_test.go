@@ -7,6 +7,7 @@ import (
 	"roboticus/internal/channel"
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
+	"roboticus/internal/voice"
 )
 
 func TestPrepare_ImageAttachmentCreatesCanonicalImagePart(t *testing.T) {
@@ -105,5 +106,29 @@ func TestPrepare_MetadataOnlyImageKeepsCanonicalReference(t *testing.T) {
 	}
 	if image.MediaType != "image/jpeg" || image.Retention != llm.RetentionEphemeral {
 		t.Fatalf("metadata image policy = media:%q retention:%q", image.MediaType, image.Retention)
+	}
+}
+
+func TestAudioFormatDetectsOggSignatureWhenTelegramMetadataIsGeneric(t *testing.T) {
+	item := channel.MediaAttachment{
+		Type:        channel.MediaAudio,
+		Filename:    "voice.ogg",
+		ContentType: "",
+		Data:        []byte("OggS\x00\x02telegram-opus-bytes"),
+	}
+	if got := audioFormat(item); got != voice.AudioOgg {
+		t.Fatalf("audioFormat = %q, want %q", got, voice.AudioOgg)
+	}
+}
+
+func TestAudioFormatDetectsWAVSignature(t *testing.T) {
+	item := channel.MediaAttachment{
+		Type:        channel.MediaAudio,
+		Filename:    "voice",
+		ContentType: "",
+		Data:        []byte("RIFFxxxxWAVEfmt "),
+	}
+	if got := audioFormat(item); got != voice.AudioWav {
+		t.Fatalf("audioFormat = %q, want %q", got, voice.AudioWav)
 	}
 }

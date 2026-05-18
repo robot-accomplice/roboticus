@@ -2,8 +2,10 @@
 package cmdutil
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +15,14 @@ import (
 	"roboticus/internal/core"
 	buildversion "roboticus/internal/version"
 )
+
+// CLITheme resolves the shared human-facing CLI theme from global flags/env.
+func CLITheme() *core.Theme {
+	return core.ResolveTheme(
+		core.ParseColorMode(viper.GetString("color")),
+		core.ParseThemeVariant(viper.GetString("theme")),
+	)
+}
 
 // PrintJSON pretty-prints data as JSON. Respects --quiet and --json flags.
 func PrintJSON(data any) {
@@ -69,32 +79,11 @@ func OutputTable(headers []string, rows [][]string) {
 		fmt.Println(string(b))
 		return
 	}
-
-	widths := make([]int, len(headers))
-	for i, h := range headers {
-		widths[i] = len(h)
+	columns := make([]core.CLITableColumn, 0, len(headers))
+	for _, header := range headers {
+		columns = append(columns, core.CLITableColumn{Header: header})
 	}
-	for _, row := range rows {
-		for i, cell := range row {
-			if i < len(widths) && len(cell) > widths[i] {
-				widths[i] = len(cell)
-			}
-		}
-	}
-
-	for i, h := range headers {
-		fmt.Printf("%-*s  ", widths[i], strings.ToUpper(h))
-	}
-	fmt.Println()
-
-	for _, row := range rows {
-		for i, cell := range row {
-			if i < len(widths) {
-				fmt.Printf("%-*s  ", widths[i], cell)
-			}
-		}
-		fmt.Println()
-	}
+	fmt.Println(CLITheme().CLITable("", columns, rows))
 }
 
 // OutputMessage prints a simple message, respecting --quiet.
@@ -103,6 +92,64 @@ func OutputMessage(format string, args ...any) {
 		return
 	}
 	fmt.Printf(format+"\n", args...)
+}
+
+// DangerousConfirmation describes a broad destructive or authority-raising CLI
+// confirmation. Narrow resource deletes can rely on explicit command grammar;
+// high-blast-radius operations should use this helper instead of local prompts.
+type DangerousConfirmation struct {
+	Action       string
+	Target       string
+	Impact       string
+	BypassFlag   string
+	ConfirmToken string
+}
+
+// ConfirmDangerousAction asks the operator to confirm a high-blast-radius
+// operation with a typed token. It returns false for an intentional abort.
+func ConfirmDangerousAction(in io.Reader, out io.Writer, theme *core.Theme, opts DangerousConfirmation) (bool, error) {
+	if in == nil {
+		in = os.Stdin
+	}
+	if out == nil {
+		out = os.Stdout
+	}
+	if theme == nil {
+		theme = PlainCLITheme()
+	}
+	token := strings.TrimSpace(opts.ConfirmToken)
+	if token == "" {
+		token = "YES"
+	}
+	labelWidth := 7
+	_, _ = fmt.Fprintln(out, theme.CLISectionLine("", "Dangerous operation"))
+	if opts.Action != "" {
+		_, _ = fmt.Fprintln(out, theme.CLIFieldLine("  ", "Action", opts.Action, labelWidth))
+	}
+	if opts.Target != "" {
+		_, _ = fmt.Fprintln(out, theme.CLIFieldLine("  ", "Target", opts.Target, labelWidth))
+	}
+	if opts.Impact != "" {
+		_, _ = fmt.Fprintln(out, theme.CLIFieldLine("  ", "Impact", theme.CLIWarn(opts.Impact), labelWidth))
+	}
+	if opts.BypassFlag != "" {
+		_, _ = fmt.Fprintln(out, theme.CLIFieldLine("  ", "Bypass", opts.BypassFlag, labelWidth))
+	}
+	_, _ = fmt.Fprintf(out, "  %s Type %s to continue: ", theme.CLIFieldLabel("Confirm", labelWidth), token)
+	scanner := bufio.NewScanner(in)
+	if !scanner.Scan() {
+		if err := scanner.Err(); err != nil {
+			return false, fmt.Errorf("read confirmation: %w", err)
+		}
+		return false, nil
+	}
+	return strings.TrimSpace(scanner.Text()) == token, nil
+}
+
+// PlainCLITheme returns an unstyled CLI theme for callers that need deterministic
+// formatting before global flags are available.
+func PlainCLITheme() *core.Theme {
+	return core.PlainTheme()
 }
 
 // LoadConfig unmarshals viper config into a core.Config struct.

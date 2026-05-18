@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 
+	"roboticus/internal/agencystate"
 	"roboticus/internal/agentstate"
 	"roboticus/internal/api/routes"
 	"roboticus/internal/approvalstate"
@@ -54,6 +55,14 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 
 	snapshots[TopicApprovals] = func() any {
 		return approvalstate.ReadApprovals(state.Approvals, "")
+	}
+
+	snapshots[TopicAgency] = func() any {
+		snapshot, err := agencystate.BuildSnapshot(context.Background(), state.Store, state.Config)
+		if err != nil {
+			return map[string]any{"error": err.Error(), "recent_decisions": []any{}}
+		}
+		return snapshot
 	}
 
 	snapshots[TopicWorkspace] = func() any {

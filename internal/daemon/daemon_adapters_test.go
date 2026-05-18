@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"runtime"
 	"strings"
 	"testing"
@@ -94,6 +95,110 @@ func TestAppendAlwaysInclude_DeduplicatesNames(t *testing.T) {
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("appendAlwaysInclude = %v, want %v", got, want)
 	}
+}
+
+func TestRegisterAvailableToolSkipsUnavailableExecutableBackedTool(t *testing.T) {
+	reg := agent.NewToolRegistry()
+	tool := &executableProbeTool{
+		name: "external_probe",
+		err:  fmt.Errorf("missing binary"),
+	}
+
+	if registerAvailableTool(reg, tool) {
+		t.Fatalf("registerAvailableTool returned true for unavailable executable-backed tool")
+	}
+	if got := reg.Get("external_probe"); got != nil {
+		t.Fatalf("registered unavailable executable-backed tool: %T", got)
+	}
+}
+
+func TestRegisterAvailableToolStoresResolvedExecutableBackedTool(t *testing.T) {
+	reg := agent.NewToolRegistry()
+	tool := &executableProbeTool{
+		name:     "external_probe",
+		resolved: "/usr/bin/probe",
+	}
+
+	if !registerAvailableTool(reg, tool) {
+		t.Fatalf("registerAvailableTool returned false for available executable-backed tool")
+	}
+	got, ok := reg.Get("external_probe").(*executableProbeTool)
+	if !ok {
+		t.Fatalf("registered tool = %T, want *executableProbeTool", reg.Get("external_probe"))
+	}
+	if got.resolved != "/usr/bin/probe" {
+		t.Fatalf("resolved executable = %q, want /usr/bin/probe", got.resolved)
+	}
+}
+
+func TestRegisterWebToolsSkipsUnavailableGhola(t *testing.T) {
+	reg := agent.NewToolRegistry()
+
+	registerWebTools(reg, core.WebToolsConfig{
+		WebSearchEnabled: true,
+		HTTPFetchEnabled: true,
+		GholaEnabled:     true,
+		GholaPath:        "/path/that/does/not/exist/ghola",
+	})
+
+	names := reg.Names()
+	if containsString(names, "ghola") {
+		t.Fatalf("registered tools = %v, want unavailable ghola omitted", names)
+	}
+	if !containsString(names, "web_search") || !containsString(names, "http_fetch") {
+		t.Fatalf("registered tools = %v, want alternate web-read tools retained", names)
+	}
+}
+
+func TestRegisterWebToolsStoresResolvedGholaPath(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable: %v", err)
+	}
+	reg := agent.NewToolRegistry()
+
+	registerWebTools(reg, core.WebToolsConfig{
+		GholaEnabled: true,
+		GholaPath:    exe,
+	})
+
+	tool, ok := reg.Get("ghola").(*tools.GholaTool)
+	if !ok {
+		t.Fatalf("registered ghola = %T, want *tools.GholaTool", reg.Get("ghola"))
+	}
+	if tool.Executable != exe {
+		t.Fatalf("ghola executable = %q, want resolved configured path %q", tool.Executable, exe)
+	}
+}
+
+type executableProbeTool struct {
+	name     string
+	resolved string
+	err      error
+}
+
+func (t *executableProbeTool) Name() string { return t.name }
+
+func (t *executableProbeTool) Description() string { return "test executable-backed tool" }
+
+func (t *executableProbeTool) Risk() tools.RiskLevel { return tools.RiskCaution }
+
+func (t *executableProbeTool) ParameterSchema() json.RawMessage {
+	return json.RawMessage(`{"type":"object"}`)
+}
+
+func (t *executableProbeTool) Execute(context.Context, string, *tools.Context) (*tools.Result, error) {
+	return &tools.Result{Output: "ok"}, nil
+}
+
+func (t *executableProbeTool) ResolveExecutable() (string, error) {
+	return t.resolved, t.err
+}
+
+func (t *executableProbeTool) WithResolvedExecutable(path string) tools.Tool {
+	clone := *t
+	clone.resolved = path
+	return &clone
 }
 
 func TestToolPruningQuery_FocusedInspectionPinsFilesystemAlwaysInclude(t *testing.T) {
@@ -206,6 +311,42 @@ func TestPrunerAdapter_PublicWebReadPinsRegisteredWebTool(t *testing.T) {
 	}
 	if got := defs[0].Function.Name; got != "ghola" {
 		t.Fatalf("selected tool = %q, want ghola", got)
+	}
+}
+
+func TestPrunerAdapter_FreshExternalInfoPinsRegisteredWebTool(t *testing.T) {
+	reg := agent.NewToolRegistry()
+	reg.Register(&tools.EchoTool{})
+	reg.Register(tools.NewWebSearchTool("", ""))
+
+	tests := []string{
+		"Hello Duncan, what can you tell me about the weather in Mayran, Switzerland?",
+		"What's the current stock price for NVIDIA?",
+		"Find the latest news about Acme.",
+	}
+	for _, prompt := range tests {
+		t.Run(prompt, func(t *testing.T) {
+			sess := session.New("s1", "agent1", "Bot")
+			sess.AddUserMessage(prompt)
+
+			pruner := &prunerAdapter{
+				tools: reg,
+				toolSearchCfg: tools.ToolSearchConfig{
+					TopK:        1,
+					TokenBudget: 10000,
+				},
+			}
+			defs, _, err := pruner.PruneTools(context.Background(), sess)
+			if err != nil {
+				t.Fatalf("PruneTools returned error: %v", err)
+			}
+			if len(defs) != 1 {
+				t.Fatalf("selected tools = %v, want exactly web_search", defs)
+			}
+			if got := defs[0].Function.Name; got != "web_search" {
+				t.Fatalf("selected tool = %q, want web_search", got)
+			}
+		})
 	}
 }
 

@@ -23,6 +23,7 @@ type CandidateAction struct {
 	Summary             string   `json:"summary"`
 	Scope               string   `json:"scope"`
 	ActionClass         string   `json:"action_class"`
+	MinimumAgencyLevel  string   `json:"minimum_agency_level,omitempty"`
 	Risk                string   `json:"risk"`
 	EvidenceRefs        []string `json:"evidence_refs"`
 	RequiresWrite       bool     `json:"requires_write"`
@@ -114,4 +115,30 @@ func contains(values []string, needle string) bool {
 		}
 	}
 	return false
+}
+
+func agencyLevelAllows(current, required string) bool {
+	currentRank, currentOK := agencyLevelRank(strings.TrimSpace(current))
+	requiredRank, requiredOK := agencyLevelRank(strings.TrimSpace(required))
+	if !requiredOK || required == "" {
+		requiredRank = 1
+	}
+	return currentOK && currentRank >= requiredRank
+}
+
+func agencyLevelRank(level string) (int, bool) {
+	switch level {
+	case core.AgencyLevelDisabled:
+		return 0, true
+	case core.AgencyLevelConservative:
+		return 1, true
+	case core.AgencyLevelBalanced:
+		return 2, true
+	case core.AgencyLevelProactive:
+		return 3, true
+	case core.AgencyLevelAggressive:
+		return 4, true
+	default:
+		return 0, false
+	}
 }

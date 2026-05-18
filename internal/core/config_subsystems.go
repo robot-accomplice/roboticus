@@ -5,7 +5,7 @@ const (
 	DefaultVoiceTTSBackend    = "openai"
 	DefaultVoiceSTTModel      = "whisper-large-v3"
 	DefaultVoiceTTSModel      = "tts-1"
-	DefaultVoiceTTSVoice      = "neutral"
+	DefaultVoiceTTSVoice      = "alloy"
 	DefaultVoiceAPIBaseURL    = "https://api.openai.com/v1"
 	DefaultVoiceSampleRate    = 16000
 	DefaultVoiceMinConfidence = 0.0

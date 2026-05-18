@@ -68,11 +68,12 @@ func NewBenchmarkRuntime(ctx context.Context, cfg *core.Config, store *db.Store)
 			TimeoutSecs:      pc.TimeoutSecs,
 			Behavior: llm.ProviderBehavior{
 				RequireReasoningContentForToolCalls: pc.Behavior.RequiresReasoningContentForToolCalls(),
+				RejectImageContent:                  pc.Behavior.RejectsImageContent(),
 			},
 		})
 	}
 
-	ks, ksErr := core.OpenKeystoreMachine()
+	ks, ksErr := core.OpenKeystoreMachineForConfig(cfg)
 	if ksErr != nil {
 		log.Warn().Err(ksErr).Msg("keystore: failed to open, benchmark provider key management unavailable")
 	}
@@ -114,6 +115,7 @@ func NewBenchmarkRuntime(ctx context.Context, cfg *core.Config, store *db.Store)
 		ErrBus:        errBus,
 		ToolBlocklist: cfg.Models.ToolBlocklist,
 		ToolAllowlist: cfg.Models.ToolAllowlist,
+		Multimodal:    cfg.Multimodal,
 	}, store)
 	if err != nil {
 		cancel()
@@ -282,7 +284,7 @@ func benchmarkToolRegistry(cfg *core.Config, store *db.Store) *agent.ToolRegistr
 	tools.Register(&agenttools.SubagentStatusTool{})
 	tools.Register(&agenttools.SubagentRosterTool{})
 	tools.Register(&agenttools.AvailableSkillsTool{})
-	tools.Register(agenttools.NewComposeSkillTool(cfg.Skills.Directory))
+	tools.Register(agenttools.NewComposeSkillTool(core.SkillsDir(cfg)))
 	tools.Register(&agenttools.ComposeSubagentTool{})
 	tools.Register(&agenttools.OrchestrateSubagentsTool{})
 	tools.Register(&agenttools.TaskStatusTool{})
@@ -293,15 +295,7 @@ func benchmarkToolRegistry(cfg *core.Config, store *db.Store) *agent.ToolRegistr
 	tools.Register(&agenttools.InsertRowTool{})
 	tools.Register(&agenttools.AlterTableTool{})
 	tools.Register(&agenttools.DropTableTool{})
-	if cfg.WebTools.WebSearchEnabled {
-		tools.Register(agenttools.NewWebSearchTool(cfg.WebTools.WebSearchURL, cfg.WebTools.WebSearchAPIKey))
-	}
-	if cfg.WebTools.HTTPFetchEnabled {
-		tools.Register(agenttools.NewHTTPFetchTool())
-	}
-	if cfg.WebTools.GholaEnabled {
-		tools.Register(agenttools.NewGholaTool(cfg.WebTools.GholaPath))
-	}
+	registerWebTools(tools, cfg.WebTools)
 	if pluginRegistry, err := buildPluginRegistry(cfg); err == nil && pluginRegistry != nil {
 		agenttools.RegisterPluginTools(tools, pluginRegistry)
 	} else if err != nil {

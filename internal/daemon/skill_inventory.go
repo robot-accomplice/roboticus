@@ -141,7 +141,7 @@ func (i *skillInventory) skillDirs() []string {
 	configured := strings.TrimSpace(i.cfg.Skills.Directory)
 	add(configured)
 	if configured == "" || sameCleanPath(configured, i.cfg.Agent.Workspace) {
-		add(filepath.Join(core.ConfigDir(), "skills"))
+		add(filepath.Join(core.InstanceDir(i.cfg), "skills"))
 	}
 	return dirs
 }

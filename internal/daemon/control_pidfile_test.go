@@ -94,6 +94,18 @@ func TestPIDFile_RoundTripWithRestrictivePerms(t *testing.T) {
 	}
 }
 
+func TestPIDFilePath_DefaultUsesConfiguredInstanceDir(t *testing.T) {
+	instanceDir := t.TempDir()
+	cfg := core.DefaultConfig()
+	cfg.Database.Path = filepath.Join(instanceDir, "state.db")
+
+	got := PIDFilePath(&cfg)
+	want := filepath.Join(instanceDir, DefaultPIDFileName)
+	if got != want {
+		t.Fatalf("PIDFilePath = %q, want %q", got, want)
+	}
+}
+
 // TestPIDFile_RefusesToClobberLivePID guards against two daemons
 // racing into the same PID file slot. WritePIDFile MUST refuse when
 // the existing file points at a live, non-self process.

@@ -35,6 +35,7 @@ Central index for this repository’s docs. **Normative** items define what you 
 | [docs/operations/LESSONS_LEARNED.md](operations/LESSONS_LEARNED.md) | Operational lessons |
 | [docs/operations/HEALTH_CHECK_README.md](operations/HEALTH_CHECK_README.md) | Health check behavior |
 | [docs/operations/database-integrity-maintenance.md](operations/database-integrity-maintenance.md) | Database integrity, verified backups, and corruption recovery contract |
+| [docs/operations/isolated-test-instance.md](operations/isolated-test-instance.md) | Read-only production health, reusable archives, hydrated test homes, and fresh test homes |
 | [docs/operations/mail-integration.md](operations/mail-integration.md) | IMAP, POP3, SMTP, and Proton Bridge-as-local-endpoint setup guidance |
 | [docs/operations/v1.1.0-documentation-cleanup-inventory.md](operations/v1.1.0-documentation-cleanup-inventory.md) | `v1.1.0` documentation lifecycle cleanup inventory and disposition rules |
 | [docs/operations/v1.1.0-wiki-refresh-inventory.md](operations/v1.1.0-wiki-refresh-inventory.md) | `v1.1.0` wiki refresh ownership map and sync checklist |

@@ -140,6 +140,9 @@ func defaultProviderTimeout(p *Provider) time.Duration {
 
 func (c *Client) prepareRequest(req *Request, stream bool) (*preparedRequest, error) {
 	req.Stream = stream
+	if err := c.validateContentCapabilities(req); err != nil {
+		return nil, err
+	}
 	var (
 		body []byte
 		err  error
@@ -162,6 +165,33 @@ func (c *Client) prepareRequest(req *Request, stream bool) (*preparedRequest, er
 		return nil, err
 	}
 	return &preparedRequest{body: body, messageNormalization: meta}, nil
+}
+
+func (c *Client) validateContentCapabilities(req *Request) error {
+	if c == nil || c.provider == nil || !c.provider.Behavior.RejectImageContent {
+		return nil
+	}
+	for _, msg := range req.Messages {
+		for _, part := range msg.ContentParts {
+			if isImageContentPart(part) {
+				return core.NewError(core.ErrLLM, fmt.Sprintf(
+					"provider %s does not support image content for model %s; select a vision-capable route or enable centralized vision preprocessing",
+					c.provider.Name,
+					firstNonEmpty(req.Model, "unknown"),
+				))
+			}
+		}
+	}
+	return nil
+}
+
+func isImageContentPart(part ContentPart) bool {
+	switch part.Type {
+	case ContentPartImageURL, ContentPartImageBase64, ContentPartCameraFrame:
+		return true
+	default:
+		return false
+	}
 }
 
 func (c *Client) normalizeProviderMessages(req *Request) ProviderMessageNormalizationResult {

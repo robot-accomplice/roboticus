@@ -189,6 +189,7 @@ var pluginsUninstallCmd = &cobra.Command{
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]
+		yes, _ := cmd.Flags().GetBool("yes")
 
 		// Remove the plugin directory. Runtime disable requires the future
 		// non-REST plugin-control seam; do not call the Roboticus API here.
@@ -200,6 +201,22 @@ var pluginsUninstallCmd = &cobra.Command{
 		if _, statErr := os.Stat(pluginDir); os.IsNotExist(statErr) {
 			fmt.Printf("Plugin directory %q does not exist; nothing to remove.\n", pluginDir)
 			return nil
+		}
+		if !yes {
+			confirmed, confirmErr := cmdutil.ConfirmDangerousAction(os.Stdin, cmd.OutOrStdout(), cmdutil.CLITheme(), cmdutil.DangerousConfirmation{
+				Action:       "Uninstall plugin",
+				Target:       pluginDir,
+				Impact:       "Permanently removes the installed plugin directory. Companion skills may remain and need review.",
+				BypassFlag:   "--yes",
+				ConfirmToken: "YES",
+			})
+			if confirmErr != nil {
+				return confirmErr
+			}
+			if !confirmed {
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Aborted.")
+				return nil
+			}
 		}
 		if err := os.RemoveAll(pluginDir); err != nil {
 			return fmt.Errorf("failed to remove plugin directory %q: %w", pluginDir, err)
@@ -512,6 +529,7 @@ func readLocalPlugins() ([]plugin.PluginInfo, error) {
 }
 
 func init() {
+	pluginsUninstallCmd.Flags().Bool("yes", false, "skip dangerous uninstall confirmation")
 	pluginsCmd.AddCommand(
 		pluginsListCmd,
 		pluginsInfoCmd,

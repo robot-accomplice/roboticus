@@ -1,11 +1,9 @@
 package admin
 
 import (
-	"bufio"
 	"fmt"
 	"os"
 	"roboticus/cmd/internal/cmdutil"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -22,16 +20,17 @@ var resetCmd = &cobra.Command{
 			return err
 		}
 
-		fmt.Println("WARNING: This will permanently delete ALL data from the database.")
-		fmt.Println("Schema and migrations will be preserved.")
-		fmt.Print("Type YES to confirm: ")
-
-		scanner := bufio.NewScanner(os.Stdin)
-		if !scanner.Scan() {
-			return fmt.Errorf("aborted")
+		confirmed, confirmErr := cmdutil.ConfirmDangerousAction(os.Stdin, cmd.OutOrStdout(), cmdutil.CLITheme(), cmdutil.DangerousConfirmation{
+			Action:       "Reset runtime data",
+			Target:       cfg.Database.Path,
+			Impact:       "Permanently deletes all database data while preserving schema and migrations.",
+			ConfirmToken: "YES",
+		})
+		if confirmErr != nil {
+			return confirmErr
 		}
-		if strings.TrimSpace(scanner.Text()) != "YES" {
-			fmt.Println("Aborted.")
+		if !confirmed {
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Aborted.")
 			return nil
 		}
 

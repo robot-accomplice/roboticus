@@ -151,22 +151,41 @@ func attachmentBytes(item channel.MediaAttachment) ([]byte, error) {
 func audioFormat(item channel.MediaAttachment) voice.AudioFormat {
 	media := strings.ToLower(item.ContentType)
 	name := strings.ToLower(item.Filename)
+	localPath := strings.ToLower(item.LocalPath)
 	switch {
+	case hasOggSignature(item.Data):
+		return voice.AudioOgg
+	case hasWAVSignature(item.Data):
+		return voice.AudioWav
+	case hasID3Signature(item.Data):
+		return voice.AudioMP3
 	case strings.Contains(media, "ogg") || strings.HasSuffix(name, ".ogg"):
 		return voice.AudioOgg
-	case strings.Contains(media, "opus") || strings.HasSuffix(name, ".opus"):
+	case strings.Contains(media, "opus") || strings.HasSuffix(name, ".opus") || strings.HasSuffix(localPath, ".opus"):
 		return voice.AudioOpus
-	case strings.Contains(media, "mpeg") || strings.Contains(media, "mp3") || strings.HasSuffix(name, ".mp3"):
+	case strings.Contains(media, "mpeg") || strings.Contains(media, "mp3") || strings.HasSuffix(name, ".mp3") || strings.HasSuffix(localPath, ".mp3"):
 		return voice.AudioMP3
-	case strings.Contains(media, "aiff") || strings.HasSuffix(name, ".aiff"):
+	case strings.Contains(media, "aiff") || strings.HasSuffix(name, ".aiff") || strings.HasSuffix(localPath, ".aiff"):
 		return voice.AudioAIFF
-	case strings.Contains(media, "webm") || strings.HasSuffix(name, ".webm"):
+	case strings.Contains(media, "webm") || strings.HasSuffix(name, ".webm") || strings.HasSuffix(localPath, ".webm"):
 		return voice.AudioWebM
-	case strings.HasSuffix(name, ".wav"):
+	case strings.HasSuffix(name, ".wav") || strings.HasSuffix(localPath, ".wav"):
 		return voice.AudioWav
 	default:
 		return voice.AudioWav
 	}
+}
+
+func hasOggSignature(data []byte) bool {
+	return len(data) >= 4 && string(data[:4]) == "OggS"
+}
+
+func hasWAVSignature(data []byte) bool {
+	return len(data) >= 12 && string(data[:4]) == "RIFF" && string(data[8:12]) == "WAVE"
+}
+
+func hasID3Signature(data []byte) bool {
+	return len(data) >= 3 && string(data[:3]) == "ID3"
 }
 
 func storageRef(item channel.MediaAttachment, kind string) string {

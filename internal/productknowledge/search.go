@@ -29,6 +29,8 @@ type indexedSource struct {
 	text   string
 }
 
+const minSourceMatchScore = 3
+
 func BuildIndex(repoRoot string, manifest Manifest) (*Index, error) {
 	if err := ValidateManifest(repoRoot, manifest); err != nil {
 		return nil, err
@@ -64,7 +66,7 @@ func (i *Index) Search(query string, limit int) []Result {
 	results := make([]Result, 0, len(i.sources))
 	for _, source := range i.sources {
 		score := scoreSource(source, terms)
-		if score <= 0 {
+		if score < minSourceMatchScore {
 			continue
 		}
 		results = append(results, Result{
@@ -91,6 +93,10 @@ func (i *Index) SummaryFor(query string, limit int) string {
 	if !IsRoboticusProductQuestion(query) {
 		return ""
 	}
+	return i.SourceSummaryFor(query, limit)
+}
+
+func (i *Index) SourceSummaryFor(query string, limit int) string {
 	results := i.Search(query, limit)
 	if len(results) == 0 {
 		return "Source-backed Roboticus product knowledge: no matching source was found. This is a documentation coverage gap; do not infer product behavior from memory or generic capability claims."
@@ -109,11 +115,11 @@ func IsRoboticusProductQuestion(query string) bool {
 	if lower == "" {
 		return false
 	}
-	if !strings.Contains(lower, "roboticus") && !strings.Contains(lower, "duncan") {
+	if !strings.Contains(lower, "roboticus") {
 		return false
 	}
 	return containsAnyTerm(lower, []string{
-		"how", "setup", "set up", "configure", "configuration", "install", "upgrade",
+		"setup", "set up", "configure", "configuration", "install", "upgrade",
 		"daemon", "service", "ui", "web ui", "tui", "cli", "settings", "agency",
 		"autonomy", "mail", "email", "imap", "pop3", "smtp", "proton", "voice",
 		"camera", "vision", "multimodal", "cron", "scheduler", "memory", "plugin",

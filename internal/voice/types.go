@@ -67,8 +67,10 @@ type Config struct {
 
 	WhisperPath      string
 	WhisperModelPath string
+	FFmpegPath       string
 	InputDeviceID    string
 	OutputDeviceID   string
+	RuntimeDir       string
 
 	SampleRate    int
 	MinConfidence float64
@@ -87,8 +89,10 @@ func ConfigFromCore(cfg core.Config) Config {
 		TTSPath:          cfg.Voice.TTSPath,
 		WhisperPath:      cfg.Voice.WhisperPath,
 		WhisperModelPath: cfg.Voice.WhisperModelPath,
+		FFmpegPath:       cfg.Voice.FFmpegPath,
 		InputDeviceID:    cfg.Voice.InputDeviceID,
 		OutputDeviceID:   cfg.Voice.OutputDeviceID,
+		RuntimeDir:       core.InstanceDir(&cfg),
 		SampleRate:       cfg.Voice.SampleRate,
 		MinConfidence:    cfg.Voice.MinConfidence,
 		APIKey:           "",
@@ -204,7 +208,14 @@ func DefaultConfig(cfg Config) Config {
 	if cfg.STTModel == "" {
 		cfg.STTModel = DefaultSTTModel
 	}
-	if cfg.TTSModel == "" && cfg.TTSBackend != BackendPiper {
+	if cfg.TTSBackend == BackendPiper {
+		if cfg.TTSModel == DefaultTTSModel {
+			cfg.TTSModel = ""
+		}
+		if cfg.TTSVoice == DefaultTTSVoice {
+			cfg.TTSVoice = ""
+		}
+	} else if cfg.TTSModel == "" {
 		cfg.TTSModel = DefaultTTSModel
 	}
 	if cfg.TTSVoice == "" && cfg.TTSBackend != BackendPiper {

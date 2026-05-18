@@ -119,6 +119,9 @@ func (c *Config) mergeProviderDefaults(defaults map[string]ProviderConfig) {
 			if existing.Behavior.RequireReasoningContentForToolCalls == nil {
 				existing.Behavior.RequireReasoningContentForToolCalls = bcfg.Behavior.RequireReasoningContentForToolCalls
 			}
+			if existing.Behavior.RejectImageContent == nil {
+				existing.Behavior.RejectImageContent = bcfg.Behavior.RejectImageContent
+			}
 			if !existing.IsLocal && bcfg.IsLocal {
 				existing.IsLocal = true
 			}

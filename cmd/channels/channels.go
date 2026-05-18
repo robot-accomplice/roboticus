@@ -32,10 +32,11 @@ var channelsListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		fmt.Println("Channels:")
+		rows := make([][]string, 0, len(channels))
 		for _, channel := range channels {
-			fmt.Printf("  %-15s %s\n", channel.Platform, channel.Status)
+			rows = append(rows, []string{channel.Platform, channel.Status})
 		}
+		cmdutil.OutputTable([]string{"Channel", "Status"}, rows)
 		return nil
 	},
 }
@@ -67,10 +68,11 @@ var channelsDeadLetterCmd = &cobra.Command{
 			fmt.Println("Dead-letter queue is empty.")
 			return nil
 		}
+		rows := make([][]string, 0, len(summary.Entries))
 		for _, entry := range summary.Entries {
-			fmt.Printf("  [%v] platform=%v  error=%v\n",
-				entry.CreatedAt, entry.Channel, entry.Error)
+			rows = append(rows, []string{entry.CreatedAt, entry.Channel, entry.Error})
 		}
+		cmdutil.OutputTable([]string{"Created", "Channel", "Error"}, rows)
 		return nil
 	},
 }
@@ -212,15 +214,17 @@ var channelsHealthCmd = &cobra.Command{
 			platform := strings.ToLower(args[0])
 			for _, channel := range channels {
 				if strings.ToLower(channel.Name) == platform || strings.ToLower(channel.Platform) == platform {
-					fmt.Printf("%s: %s\n", platform, channel.Status)
+					printChannelField("Channel", platform)
+					printChannelField("Status", channel.Status)
 					if channel.LastError != "" {
-						fmt.Printf("  last error: %s\n", channel.LastError)
+						printChannelField("Last error", channel.LastError)
 					}
 					return nil
 				}
 			}
-			fmt.Printf("%s: not configured\n", args[0])
-			fmt.Printf("  note: %s\n", channelProbeNote)
+			printChannelField("Channel", args[0])
+			printChannelField("Status", "not configured")
+			printChannelField("Note", channelProbeNote)
 			return nil
 		}
 
@@ -229,10 +233,11 @@ var channelsHealthCmd = &cobra.Command{
 			fmt.Println("No channel adapters configured.")
 			return nil
 		}
-		fmt.Println("Channel Health:")
+		rows := make([][]string, 0, len(channels))
 		for _, channel := range channels {
-			fmt.Printf("  %-12s %s\n", channel.Name, channel.Status)
+			rows = append(rows, []string{channel.Name, channel.Status})
 		}
+		cmdutil.OutputTable([]string{"Channel", "Status"}, rows)
 		return nil
 	},
 }
@@ -278,6 +283,10 @@ func init() {
 	channelsCmd.AddCommand(channelsListCmd, channelsTestCmd, channelsDeadLetterCmd, channelsReplayCmd, channelsGuideCmd, channelsMailSmokeCmd)
 	channelsCmd.AddCommand(channelsHealthCmd, channelsConnectCmd, channelsDisconnectCmd)
 	channelsCmd.Aliases = []string{"integrations"} // Rust parity: `integrations` is an alias for `channels`
+}
+
+func printChannelField(label, value string) {
+	fmt.Println(cmdutil.CLITheme().CLIFieldLine("", label, value, 10))
 }
 
 type mailSmokeResult struct {
@@ -341,7 +350,7 @@ func runMailSmoke(ctx context.Context, opts mailSmokeRunOptions) (mailSmokeResul
 	if cfg.Channels.Email == nil {
 		return mailSmokeResult{Configured: false, Note: mailSmokeNote()}, nil
 	}
-	ks, err := core.OpenKeystoreMachine()
+	ks, err := core.OpenKeystoreMachineForConfig(&cfg)
 	if err != nil {
 		return mailSmokeResult{}, fmt.Errorf("open keystore: %w", err)
 	}
@@ -483,7 +492,11 @@ func readLocalChannels() ([]channelstate.Channel, error) {
 	if err != nil {
 		return nil, err
 	}
-	return channelstate.Channels(&cfg, nil), nil
+	ks, err := core.OpenKeystoreMachineForConfig(&cfg)
+	if err != nil {
+		return nil, err
+	}
+	return channelstate.Channels(&cfg, ks), nil
 }
 
 func testLocalChannel(platform string) (workspacestate.ChannelProbe, error) {

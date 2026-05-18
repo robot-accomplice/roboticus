@@ -3,6 +3,7 @@ package agency
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"roboticus/internal/core"
@@ -91,4 +92,81 @@ func TestServiceEvaluate_ProviderErrorStopsEvaluation(t *testing.T) {
 	if len(results) != 0 {
 		t.Fatalf("results = %d, want 0", len(results))
 	}
+}
+
+func TestServiceEvaluate_AgencyLevelChangesCandidateDiscoveryBreadth(t *testing.T) {
+	base := core.DefaultConfig().Agency
+	base.Enabled = true
+	base.AutonomyLevel = core.AutonomyLevelAskForWrites
+	base.AllowedActionClasses = append(base.AllowedActionClasses, "queue_scheduler_job")
+	candidates := []CandidateAction{
+		{
+			ID:                 "blocked-task",
+			Summary:            "Diagnose blocked task",
+			Scope:              "tasks",
+			ActionClass:        "diagnose",
+			MinimumAgencyLevel: core.AgencyLevelConservative,
+			EvidenceRefs:       []string{"task:blocked"},
+		},
+		{
+			ID:                 "missed-job",
+			Summary:            "Queue missed scheduler job",
+			Scope:              "scheduler",
+			ActionClass:        "queue_scheduler_job",
+			MinimumAgencyLevel: core.AgencyLevelBalanced,
+			EvidenceRefs:       []string{"cron_job:missed"},
+			RequiresWrite:      true,
+			ExternalEffect:     true,
+		},
+		{
+			ID:                 "maintenance",
+			Summary:            "Inspect stale maintenance signal",
+			Scope:              "memory",
+			ActionClass:        "observe",
+			MinimumAgencyLevel: core.AgencyLevelProactive,
+			EvidenceRefs:       []string{"workspace:stale"},
+		},
+		{
+			ID:                 "broad-scan",
+			Summary:            "Scan broad allowed scopes",
+			Scope:              "memory",
+			ActionClass:        "observe",
+			MinimumAgencyLevel: core.AgencyLevelAggressive,
+			EvidenceRefs:       []string{"scope:allowed"},
+		},
+	}
+
+	tests := []struct {
+		level string
+		want  []string
+	}{
+		{core.AgencyLevelDisabled, nil},
+		{core.AgencyLevelConservative, []string{"blocked-task"}},
+		{core.AgencyLevelBalanced, []string{"blocked-task", "missed-job"}},
+		{core.AgencyLevelProactive, []string{"blocked-task", "missed-job", "maintenance"}},
+		{core.AgencyLevelAggressive, []string{"blocked-task", "missed-job", "maintenance", "broad-scan"}},
+	}
+	for _, tt := range tests {
+		cfg := base
+		cfg.AgencyLevel = tt.level
+		audit := &fakeAuditStore{}
+		results, err := NewService(cfg, audit, fakeCandidateProvider{candidates: candidates}).Evaluate(context.Background())
+		if err != nil {
+			t.Fatalf("%s Evaluate: %v", tt.level, err)
+		}
+		if got := candidateIDs(results); strings.Join(got, ",") != strings.Join(tt.want, ",") {
+			t.Fatalf("%s candidate ids = %v, want %v", tt.level, got, tt.want)
+		}
+		if len(audit.records) != len(tt.want) {
+			t.Fatalf("%s audit records = %d, want %d", tt.level, len(audit.records), len(tt.want))
+		}
+	}
+}
+
+func candidateIDs(results []EvaluationResult) []string {
+	ids := make([]string, 0, len(results))
+	for _, result := range results {
+		ids = append(ids, result.Decision.CandidateID)
+	}
+	return ids
 }

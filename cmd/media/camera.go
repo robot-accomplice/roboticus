@@ -103,16 +103,16 @@ var cameraCaptureCmd = &cobra.Command{
 			Path:      outputPath,
 			Storage:   result.ContentPart.StorageRef,
 		}, func(any) {
-			fmt.Printf("Frame       %s\n", outputPath)
-			fmt.Printf("Provider    %s\n", result.Frame.Provider)
-			fmt.Printf("Device      %s\n", result.Frame.DeviceID)
-			fmt.Printf("Media       %s\n", result.Frame.ContentType)
-			fmt.Printf("Size        %d bytes\n", len(result.Frame.Data))
+			printMediaField("Frame", outputPath)
+			printMediaField("Provider", result.Frame.Provider)
+			printMediaField("Device", result.Frame.DeviceID)
+			printMediaField("Media", result.Frame.ContentType)
+			printMediaField("Size", fmt.Sprintf("%d bytes", len(result.Frame.Data)))
 			if result.Frame.Width > 0 && result.Frame.Height > 0 {
-				fmt.Printf("Dimensions  %dx%d\n", result.Frame.Width, result.Frame.Height)
+				printMediaField("Dimensions", fmt.Sprintf("%dx%d", result.Frame.Width, result.Frame.Height))
 			}
-			fmt.Printf("Latency     %s\n", result.Latency.Round(time.Millisecond))
-			fmt.Printf("StorageRef  %s\n", result.ContentPart.StorageRef)
+			printMediaField("Latency", result.Latency.Round(time.Millisecond).String())
+			printMediaField("StorageRef", result.ContentPart.StorageRef)
 		})
 		return nil
 	},
@@ -216,19 +216,19 @@ var cameraDescribeCmd = &cobra.Command{
 			Path:      outputPath,
 			Storage:   result.ContentPart.StorageRef,
 		}, func(any) {
-			fmt.Printf("Frame       %s\n", outputPath)
-			fmt.Printf("Prompt      %s\n", prompt)
-			fmt.Printf("Response    %s\n", outcome.Content)
-			fmt.Printf("Model       %s\n", outcome.Model)
-			fmt.Printf("Provider    %s\n", result.Frame.Provider)
-			fmt.Printf("Device      %s\n", result.Frame.DeviceID)
-			fmt.Printf("Media       %s\n", result.Frame.ContentType)
-			fmt.Printf("Size        %d bytes\n", len(result.Frame.Data))
+			printMediaField("Frame", outputPath)
+			printMediaField("Prompt", prompt)
+			printMediaField("Response", outcome.Content)
+			printMediaField("Model", outcome.Model)
+			printMediaField("Provider", result.Frame.Provider)
+			printMediaField("Device", result.Frame.DeviceID)
+			printMediaField("Media", result.Frame.ContentType)
+			printMediaField("Size", fmt.Sprintf("%d bytes", len(result.Frame.Data)))
 			if result.Frame.Width > 0 && result.Frame.Height > 0 {
-				fmt.Printf("Dimensions  %dx%d\n", result.Frame.Width, result.Frame.Height)
+				printMediaField("Dimensions", fmt.Sprintf("%dx%d", result.Frame.Width, result.Frame.Height))
 			}
-			fmt.Printf("Capture     %s\n", result.Latency.Round(time.Millisecond))
-			fmt.Printf("StorageRef  %s\n", result.ContentPart.StorageRef)
+			printMediaField("Capture", result.Latency.Round(time.Millisecond).String())
+			printMediaField("StorageRef", result.ContentPart.StorageRef)
 		})
 		return nil
 	},

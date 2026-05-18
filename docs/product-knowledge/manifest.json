@@ -32,11 +32,46 @@
       "categories": ["agency_autonomy", "authority_policy"]
     },
     {
+      "id": "wiki-browser-carbonyl",
+      "path": "docs/wiki/Browser-And-Carbonyl.md",
+      "audience": "operator",
+      "surfaces": ["wiki", "cli", "browser"],
+      "categories": ["browser", "carbonyl", "troubleshooting"]
+    },
+    {
+      "id": "wiki-interfaces-observability",
+      "path": "docs/wiki/Interfaces-And-Observability.md",
+      "audience": "operator",
+      "surfaces": ["wiki", "web-ui", "cli", "tui"],
+      "categories": ["web-ui", "cli", "tui", "observability", "wallet", "integrations", "troubleshooting"]
+    },
+    {
       "id": "wiki-mail",
       "path": "docs/wiki/Mail-And-Proton-Bridge.md",
       "audience": "operator",
       "surfaces": ["wiki", "integrations"],
       "categories": ["mail", "integrations", "troubleshooting"]
+    },
+    {
+      "id": "wiki-memory-repair",
+      "path": "docs/wiki/Memory-Ingestion-And-Repair.md",
+      "audience": "operator",
+      "surfaces": ["wiki", "cli", "mechanic"],
+      "categories": ["memory", "database", "maintenance", "troubleshooting"]
+    },
+    {
+      "id": "wiki-scheduler-automation",
+      "path": "docs/wiki/Scheduler-And-Automation.md",
+      "audience": "operator",
+      "surfaces": ["wiki", "web-ui", "cli"],
+      "categories": ["scheduler", "channels", "troubleshooting"]
+    },
+    {
+      "id": "wiki-skills-plugins-mcp",
+      "path": "docs/wiki/Skills-Plugins-And-MCP.md",
+      "audience": "operator",
+      "surfaces": ["wiki", "web-ui", "cli"],
+      "categories": ["skills_plugins", "mcp", "integrations", "troubleshooting"]
     },
     {
       "id": "wiki-voice-camera",
@@ -139,7 +174,9 @@
     "agency_autonomy",
     "architecture",
     "benchmarks",
+    "browser",
     "camera",
+    "carbonyl",
     "channels",
     "cli",
     "configuration",
@@ -148,6 +185,8 @@
     "integrations",
     "mail",
     "maintenance",
+    "mcp",
+    "memory",
     "models",
     "multimodal",
     "observability",

@@ -22,6 +22,7 @@ func NewService(cfg Config) (*Service, error) {
 		transcriber, err := NewWhisperCPPTranscriber(WhisperCPPConfig{
 			ExecutablePath: cfg.WhisperPath,
 			ModelPath:      cfg.WhisperModelPath,
+			FFmpegPath:     cfg.FFmpegPath,
 		})
 		if err != nil {
 			return nil, err
@@ -39,6 +40,7 @@ func NewService(cfg Config) (*Service, error) {
 		synthesizer, err := NewPiperSynthesizer(PiperConfig{
 			ExecutablePath: cfg.TTSPath,
 			ModelPath:      cfg.TTSModel,
+			RuntimeDir:     cfg.RuntimeDir,
 		})
 		if err != nil {
 			return nil, err

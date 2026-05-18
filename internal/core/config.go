@@ -302,12 +302,19 @@ type ProviderConfig struct {
 // hardcoded model/provider conditionals.
 type ProviderBehavior struct {
 	RequireReasoningContentForToolCalls *bool `json:"require_reasoning_content_for_tool_calls,omitempty" toml:"require_reasoning_content_for_tool_calls" mapstructure:"require_reasoning_content_for_tool_calls"`
+	RejectImageContent                  *bool `json:"reject_image_content,omitempty" toml:"reject_image_content" mapstructure:"reject_image_content"`
 }
 
 // RequiresReasoningContentForToolCalls reports whether provider replay must
 // include the provider reasoning side-channel on assistant tool-call messages.
 func (b ProviderBehavior) RequiresReasoningContentForToolCalls() bool {
 	return b.RequireReasoningContentForToolCalls != nil && *b.RequireReasoningContentForToolCalls
+}
+
+// RejectsImageContent reports whether the provider rejects image content parts
+// even when it otherwise uses an OpenAI-compatible chat wire format.
+func (b ProviderBehavior) RejectsImageContent() bool {
+	return b.RejectImageContent != nil && *b.RejectImageContent
 }
 
 // SessionConfig holds session scoping and timeout settings.
@@ -475,6 +482,7 @@ type VoiceRuntimeConfig struct {
 	APIBaseURL       string  `json:"api_base_url,omitempty" toml:"api_base_url" mapstructure:"api_base_url"`
 	WhisperPath      string  `json:"whisper_path,omitempty" toml:"whisper_path" mapstructure:"whisper_path"`
 	WhisperModelPath string  `json:"whisper_model_path,omitempty" toml:"whisper_model_path" mapstructure:"whisper_model_path"`
+	FFmpegPath       string  `json:"ffmpeg_path,omitempty" toml:"ffmpeg_path" mapstructure:"ffmpeg_path"`
 	InputDeviceID    string  `json:"input_device_id,omitempty" toml:"input_device_id" mapstructure:"input_device_id"`
 	OutputDeviceID   string  `json:"output_device_id,omitempty" toml:"output_device_id" mapstructure:"output_device_id"`
 	SampleRate       int     `json:"sample_rate,omitempty" toml:"sample_rate" mapstructure:"sample_rate"`
@@ -591,6 +599,30 @@ func ConfigDir() string {
 // ConfigFilePath returns the default config file path.
 func ConfigFilePath() string {
 	return filepath.Join(ConfigDir(), "roboticus.toml")
+}
+
+// InstanceDir returns the runtime home implied by a loaded config. It is used
+// for derived artifacts that must follow an explicit --config test instance
+// instead of falling back to the operator's default ~/.roboticus directory.
+func InstanceDir(cfg *Config) string {
+	if cfg != nil {
+		dbPath := strings.TrimSpace(cfg.Database.Path)
+		if dbPath != "" && filepath.IsAbs(dbPath) {
+			return filepath.Dir(filepath.Clean(dbPath))
+		}
+	}
+	return ConfigDir()
+}
+
+// SkillsDir returns the configured skills directory or the instance-local
+// default. Prefer this over ConfigDir when a loaded config is available.
+func SkillsDir(cfg *Config) string {
+	if cfg != nil {
+		if configured := strings.TrimSpace(cfg.Skills.Directory); configured != "" {
+			return configured
+		}
+	}
+	return filepath.Join(InstanceDir(cfg), "skills")
 }
 
 // expandTilde replaces a leading ~ with the user's home directory.

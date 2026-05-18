@@ -44,6 +44,10 @@ type TurnEnvelopePolicy struct {
 }
 
 func DeriveTurnEnvelopePolicy(content string, synthesis TaskSynthesis, sessionTurns int) TurnEnvelopePolicy {
+	return DeriveTurnEnvelopePolicyWithPerception(content, synthesis, BuildPerception(content, synthesis), sessionTurns)
+}
+
+func DeriveTurnEnvelopePolicyWithPerception(content string, synthesis TaskSynthesis, perception PerceptionArtifact, sessionTurns int) TurnEnvelopePolicy {
 	words := len(strings.Fields(strings.TrimSpace(content)))
 	lower := strings.ToLower(content)
 	requiresArtifactWrite := len(ParseExpectedArtifactSpecs(content)) > 0 ||
@@ -54,7 +58,7 @@ func DeriveTurnEnvelopePolicy(content string, synthesis TaskSynthesis, sessionTu
 	requiresScheduling := looksLikeSchedulingTask(lower)
 	requiresInspection := looksLikeFocusedInspectionTurn(content)
 	requiresAnalysisAuthoring := looksLikeInspectionBackedArtifactAuthoring(content)
-	requiresWebRead := looksLikePublicWebReadTurn(content)
+	requiresWebRead := perception.SourceOfTruth == SourceExternal && IsFreshExternalInfoRequest(content)
 	requiresWebSourceAuthoring := requiresArtifactWrite && requiresWebRead
 	requiresToolDemonstration := looksLikeToolDemonstrationTurn(lower)
 
@@ -690,33 +694,7 @@ func looksLikeToolDemonstrationTurn(lower string) bool {
 }
 
 func looksLikePublicWebReadTurn(content string) bool {
-	normalized := strings.ToLower(content)
-	if strings.TrimSpace(normalized) == "" {
-		return false
-	}
-	if strings.Contains(normalized, "http://") ||
-		strings.Contains(normalized, "https://") ||
-		strings.Contains(normalized, "www.") {
-		return true
-	}
-	webSubjects := []string{"website", "web site", "webpage", "web page", "page", "site", "url", "metacritic", "browser", "playwright"}
-	webActions := []string{"fetch", "pull", "open", "browse", "surf", "navigate", "visit", "read", "search", "look up", "lookup", "find", "latest", "current", "use"}
-	hasSubject := false
-	for _, subject := range webSubjects {
-		if strings.Contains(normalized, subject) {
-			hasSubject = true
-			break
-		}
-	}
-	if !hasSubject {
-		return false
-	}
-	for _, action := range webActions {
-		if strings.Contains(normalized, action) {
-			return true
-		}
-	}
-	return false
+	return IsFreshExternalInfoRequest(content)
 }
 
 func looksLikeSchedulingTask(lower string) bool {

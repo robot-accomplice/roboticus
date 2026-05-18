@@ -93,6 +93,10 @@ func shouldRetrieveForTurn(intent, content string, sessionTurns int, capabilityF
 	lower := strings.ToLower(content)
 	proceduralUncertainty := appliedLearningHelpful(intent, content, lower, capabilityFit, missingSkills, plannedAction, complexity)
 
+	if looksLikePublicWebReadTurn(content) {
+		return false, "none", false
+	}
+
 	if looksLikeSourceBackedCodeTask(content) {
 		return false, "none", false
 	}
@@ -293,6 +297,10 @@ func looksLikeLanguageRuntimeFactQuestion(lower string) bool {
 func classifyIntent(content string) string {
 	lower := strings.ToLower(content)
 	artifactContract := ParseArtifactPromptContract(content)
+
+	if looksLikePublicWebReadTurn(content) {
+		return "question"
+	}
 
 	// Short phatic / social turns are not information-seeking even when they
 	// contain question words like "what's" or "how's".

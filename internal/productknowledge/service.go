@@ -52,6 +52,13 @@ func (s *Service) SummaryFor(query string, limit int) string {
 	return s.index.SummaryFor(query, limit)
 }
 
+func (s *Service) SourceSummaryFor(query string, limit int) string {
+	if s == nil || s.index == nil {
+		return ""
+	}
+	return s.index.SourceSummaryFor(query, limit)
+}
+
 func FindRoot(candidates []string) (string, error) {
 	seen := map[string]bool{}
 	for _, candidate := range candidates {

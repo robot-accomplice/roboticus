@@ -61,6 +61,15 @@ func (r *AgencyRepository) RecordDecision(ctx context.Context, decision agency.D
 	return id, nil
 }
 
+func (r *AgencyRepository) UpdateDecisionOutcome(ctx context.Context, id, outcome string) error {
+	_, err := r.q.ExecContext(ctx,
+		`UPDATE agency_decisions SET outcome = ? WHERE id = ?`,
+		outcome,
+		id,
+	)
+	return err
+}
+
 func (r *AgencyRepository) ListRecentDecisions(ctx context.Context, limit int) ([]AgencyDecisionRecord, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50

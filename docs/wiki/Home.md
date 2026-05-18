@@ -39,6 +39,11 @@ cleanup.
 
 - [Agency And Autonomy](Agency-And-Autonomy.md)
 - [Basic Setup](Basic-Setup.md)
+- [Browser And Carbonyl](Browser-And-Carbonyl.md)
+- [Interfaces And Observability](Interfaces-And-Observability.md)
 - [Mail And Proton Bridge](Mail-And-Proton-Bridge.md)
+- [Memory, Ingestion, And Repair](Memory-Ingestion-And-Repair.md)
+- [Scheduler And Automation](Scheduler-And-Automation.md)
+- [Skills, Plugins, And MCP](Skills-Plugins-And-MCP.md)
 - [Voice, Multimodal, And Camera](Voice-Multimodal-And-Camera.md)
 - [Release And Maintenance](Release-And-Maintenance.md)

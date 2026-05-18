@@ -1,7 +1,8 @@
 #!/usr/bin/env sh
 set -eu
 
-ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+SCRIPT_DIR="$(dirname "$0")"
+ROOT="$(CDPATH= cd -- "${SCRIPT_DIR}/.." && pwd)"
 MANIFEST="${ROOT}/docs/product-knowledge/manifest.json"
 OUT="${1:-${ROOT}/product-knowledge.tar.gz}"
 

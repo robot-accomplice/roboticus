@@ -11,14 +11,23 @@ import (
 	"time"
 )
 
+const (
+	whisperInputPrefix         = "input"
+	whisperNormalizedInputName = "input-normalized.wav"
+	whisperTranscriptPrefix    = "transcript"
+	ffmpegPCM16Codec           = "pcm_s16le"
+)
+
 type WhisperCPPConfig struct {
 	ExecutablePath string
 	ModelPath      string
+	FFmpegPath     string
 }
 
 type WhisperCPPTranscriber struct {
 	executablePath string
 	modelPath      string
+	ffmpegPath     string
 }
 
 func NewWhisperCPPTranscriber(cfg WhisperCPPConfig) (*WhisperCPPTranscriber, error) {
@@ -33,7 +42,8 @@ func NewWhisperCPPTranscriber(cfg WhisperCPPConfig) (*WhisperCPPTranscriber, err
 	if _, err := os.Stat(model); err != nil {
 		return nil, classify(FailureUnavailable, fmt.Errorf("whisper.cpp model path %q unavailable: %w", model, err))
 	}
-	return &WhisperCPPTranscriber{executablePath: exe, modelPath: model}, nil
+	ffmpegPath := strings.TrimSpace(cfg.FFmpegPath)
+	return &WhisperCPPTranscriber{executablePath: exe, modelPath: model, ffmpegPath: ffmpegPath}, nil
 }
 
 func ResolveWhisperCPPExecutable(configured string) (string, error) {
@@ -69,11 +79,15 @@ func (w *WhisperCPPTranscriber) Transcribe(ctx context.Context, req Transcriptio
 	if ext == "" {
 		ext = "wav"
 	}
-	audioPath := filepath.Join(dir, "input."+ext)
+	audioPath := filepath.Join(dir, whisperInputPrefix+"."+ext)
 	if err := os.WriteFile(audioPath, req.Audio, 0o600); err != nil {
 		return nil, classify(FailureInvalidAudio, fmt.Errorf("write whisper audio input: %w", err))
 	}
-	outPrefix := filepath.Join(dir, "transcript")
+	audioPath, err = w.normalizeInput(ctx, audioPath, req.Format, dir)
+	if err != nil {
+		return nil, err
+	}
+	outPrefix := filepath.Join(dir, whisperTranscriptPrefix)
 	cmd := exec.CommandContext(ctx, w.executablePath,
 		"-m", w.modelPath,
 		"-f", audioPath,
@@ -87,7 +101,7 @@ func (w *WhisperCPPTranscriber) Transcribe(ctx context.Context, req Transcriptio
 	}
 	raw, err := os.ReadFile(outPrefix + ".json")
 	if err != nil {
-		return nil, classify(FailureBackendFailed, fmt.Errorf("read whisper.cpp json output: %w", err))
+		return nil, classify(FailureBackendFailed, fmt.Errorf("read whisper.cpp json output %q: %w; command output: %s", outPrefix+".json", err, strings.TrimSpace(string(output))))
 	}
 	text, language, duration, confidence, err := parseWhisperCPPJSON(raw)
 	if err != nil {
@@ -104,6 +118,43 @@ func (w *WhisperCPPTranscriber) Transcribe(ctx context.Context, req Transcriptio
 		Format:        req.Format,
 		SourceChannel: req.SourceChannel,
 	}, nil
+}
+
+func (w *WhisperCPPTranscriber) normalizeInput(ctx context.Context, inputPath string, format AudioFormat, dir string) (string, error) {
+	switch format {
+	case "", AudioWav, AudioAIFF, AudioPCM:
+		return inputPath, nil
+	case AudioOgg, AudioOpus, AudioMP3, AudioWebM:
+		ffmpegPath, err := resolveFFmpegExecutable(w.ffmpegPath)
+		if err != nil {
+			return "", classify(FailureUnavailable, fmt.Errorf("ffmpeg is required to normalize %s audio before whisper.cpp transcription: %w", format, err))
+		}
+		outputPath := filepath.Join(dir, whisperNormalizedInputName)
+		output, err := exec.CommandContext(ctx, ffmpegPath, buildFFmpegNormalizeArgs(inputPath, outputPath)...).CombinedOutput()
+		if err != nil {
+			return "", classify(FailureBackendFailed, fmt.Errorf("ffmpeg audio normalization failed: %w: %s", err, strings.TrimSpace(string(output))))
+		}
+		if info, err := os.Stat(outputPath); err != nil {
+			return "", classify(FailureBackendFailed, fmt.Errorf("ffmpeg audio normalization did not produce %q: %w", outputPath, err))
+		} else if info.Size() == 0 {
+			return "", classify(FailureInvalidAudio, fmt.Errorf("ffmpeg audio normalization produced empty audio"))
+		}
+		return outputPath, nil
+	default:
+		return "", classify(FailureUnsupported, fmt.Errorf("unsupported audio format %q for whisper.cpp transcription", format))
+	}
+}
+
+func buildFFmpegNormalizeArgs(inputPath, outputPath string) []string {
+	return []string{
+		"-hide_banner",
+		"-loglevel", "error",
+		"-i", inputPath,
+		"-ar", ffmpegAudioSampleRate,
+		"-ac", ffmpegAudioChannels,
+		"-c:a", ffmpegPCM16Codec,
+		"-y", outputPath,
+	}
 }
 
 func parseWhisperCPPJSON(raw []byte) (text, language string, duration, confidence float64, err error) {

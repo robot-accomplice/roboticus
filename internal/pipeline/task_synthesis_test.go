@@ -113,6 +113,25 @@ func TestSynthesizeTaskState_TreatsWhatsNewAsConversational(t *testing.T) {
 	}
 }
 
+func TestSynthesizeTaskState_GreetingDoesNotMaskFreshExternalInfoRequest(t *testing.T) {
+	tests := []string{
+		"Hello Duncan, what can you tell me about the weather in Mayran, Switzerland?",
+		"Hey Duncan, what's the latest news about Acme?",
+		"Good morning Duncan, what is the current exchange rate for USD to CHF?",
+	}
+	for _, prompt := range tests {
+		t.Run(prompt, func(t *testing.T) {
+			result := SynthesizeTaskState(prompt, 1, nil)
+			if result.Intent != "question" {
+				t.Fatalf("intent = %q, want question", result.Intent)
+			}
+			if result.RetrievalNeeded {
+				t.Fatal("fresh external info request should use web evidence, not memory retrieval")
+			}
+		})
+	}
+}
+
 func TestSynthesizeTaskState_SimpleDirectTaskDoesNotRequireRetrieval(t *testing.T) {
 	result := SynthesizeTaskState("Create a new markdown document in the Obsidian vault for today's notes.", 2, nil)
 	if result.Intent != "task" {

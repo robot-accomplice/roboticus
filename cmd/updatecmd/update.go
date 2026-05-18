@@ -2,6 +2,7 @@ package updatecmd
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bufio"
 	"compress/gzip"
 	"context"
@@ -110,6 +111,7 @@ type installedContent struct {
 	Providers        *contentRecord `json:"providers,omitempty"`
 	Skills           *skillsRecord  `json:"skills,omitempty"`
 	ProductKnowledge *contentRecord `json:"product_knowledge,omitempty"`
+	VoiceRuntime     *contentRecord `json:"voice_runtime,omitempty"`
 }
 
 type contentRecord struct {
@@ -133,6 +135,12 @@ type rawUpdateConfig struct {
 		Directory string `toml:"directory"`
 	} `toml:"skills"`
 }
+
+const (
+	voiceRuntimePiperName       = "piper"
+	voiceRuntimePiperModelName  = "en_US-lessac-low.onnx"
+	voiceRuntimePiperConfigName = voiceRuntimePiperModelName + ".json"
+)
 
 func normalizeVersion(v string) string {
 	return strings.TrimPrefix(strings.TrimSpace(v), "v")
@@ -830,12 +838,12 @@ func extractTarGz(archivePath, destRoot string) error {
 func safeArchiveTarget(destRoot, name string) (string, error) {
 	cleanName := filepath.Clean(name)
 	if cleanName == "." || filepath.IsAbs(cleanName) || strings.HasPrefix(cleanName, ".."+string(os.PathSeparator)) || cleanName == ".." {
-		return "", fmt.Errorf("unsafe product knowledge archive path %q", name)
+		return "", fmt.Errorf("unsafe archive path %q", name)
 	}
 	root := filepath.Clean(destRoot)
 	target := filepath.Clean(filepath.Join(root, cleanName))
 	if target != root && !strings.HasPrefix(target, root+string(os.PathSeparator)) {
-		return "", fmt.Errorf("unsafe product knowledge archive path %q", name)
+		return "", fmt.Errorf("unsafe archive path %q", name)
 	}
 	return target, nil
 }
@@ -936,6 +944,12 @@ func runUpdateAll(ctx context.Context, currentVersion string, yes, refreshConfig
 		}
 	}
 
+	voiceRuntimeChanged, voiceRuntimeErr := applyVoiceRuntimeUpdate(ctx, rel)
+	if voiceRuntimeErr != nil {
+		fmt.Printf("Warning: voice runtime refresh skipped: %v\n", voiceRuntimeErr)
+		voiceRuntimeChanged = false
+	}
+
 	state, err := loadUpdateState()
 	if err != nil {
 		return err
@@ -957,10 +971,212 @@ func runUpdateAll(ctx context.Context, currentVersion string, yes, refreshConfig
 		printRepairActions(os.Stdout, postflight.Actions, printedRepairs, false)
 	}
 
-	if !binaryChanged && !providersChanged && !skillsChanged && !productKnowledgeChanged {
+	if !binaryChanged && !providersChanged && !skillsChanged && !productKnowledgeChanged && !voiceRuntimeChanged {
 		fmt.Println("Already up to date.")
 	}
 	return nil
+}
+
+func applyVoiceRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, error) {
+	assetName := voiceRuntimeAssetName(rel.TagName)
+	asset, err := findAsset(rel, assetName)
+	if err != nil {
+		return false, err
+	}
+	checksumAsset, err := findAsset(rel, "SHA256SUMS.txt")
+	if err != nil {
+		return false, fmt.Errorf("release %s missing SHA256SUMS.txt: %w", rel.TagName, err)
+	}
+	checksumPath, err := downloadReleaseAsset(ctx, checksumAsset)
+	if err != nil {
+		return false, fmt.Errorf("failed to download checksums: %w", err)
+	}
+	defer func() { _ = os.Remove(checksumPath) }()
+	checksums, err := parseChecksumFile(checksumPath)
+	if err != nil {
+		return false, fmt.Errorf("failed to parse checksums: %w", err)
+	}
+	expectedHash, ok := checksums[assetName]
+	if !ok {
+		return false, fmt.Errorf("SHA256SUMS.txt has no entry for %s", assetName)
+	}
+	state, err := loadUpdateState()
+	if err != nil {
+		return false, err
+	}
+	if state.InstalledContent.VoiceRuntime != nil &&
+		state.InstalledContent.VoiceRuntime.Version == normalizeVersion(rel.TagName) &&
+		state.InstalledContent.VoiceRuntime.SHA256 == expectedHash &&
+		voiceRuntimeInstalled(core.ConfigDir()) {
+		fmt.Println("Voice runtime already at version " + normalizeVersion(rel.TagName) + ", skipping.")
+		return false, nil
+	}
+	archivePath, err := downloadReleaseAsset(ctx, asset)
+	if err != nil {
+		return false, fmt.Errorf("failed to download %s: %w", assetName, err)
+	}
+	defer func() { _ = os.Remove(archivePath) }()
+	if err := verifyChecksum(archivePath, expectedHash); err != nil {
+		return false, fmt.Errorf("%s verification failed: %w", assetName, err)
+	}
+	if err := extractVoiceRuntimeArchive(archivePath, assetName, core.ConfigDir()); err != nil {
+		return false, fmt.Errorf("extract %s: %w", assetName, err)
+	}
+	state.InstalledContent.VoiceRuntime = &contentRecord{
+		Version:     normalizeVersion(rel.TagName),
+		SHA256:      expectedHash,
+		InstalledAt: nowRFC3339(),
+	}
+	if err := saveUpdateState(state); err != nil {
+		return false, err
+	}
+	fmt.Printf("Voice runtime updated: %s\n", assetName)
+	return true, nil
+}
+
+func voiceRuntimeInstalled(root string) bool {
+	piperName := voiceRuntimePiperName
+	if runtime.GOOS == "windows" {
+		piperName += ".exe"
+	}
+	required := []string{
+		filepath.Join(root, "bin", piperName),
+		filepath.Join(root, "models", "piper", voiceRuntimePiperModelName),
+		filepath.Join(root, "models", "piper", voiceRuntimePiperConfigName),
+	}
+	for _, path := range required {
+		if _, err := os.Stat(path); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+func voiceRuntimeAssetName(version string) string {
+	version = strings.TrimPrefix(normalizeVersion(version), "v")
+	ext := ".tar.gz"
+	if runtime.GOOS == "windows" {
+		ext = ".zip"
+	}
+	return fmt.Sprintf("roboticus-voice-piper-%s-%s-%s%s", version, runtime.GOOS, runtime.GOARCH, ext)
+}
+
+func extractVoiceRuntimeArchive(archivePath, assetName, destRoot string) error {
+	if strings.HasSuffix(assetName, ".zip") {
+		return extractVoiceRuntimeZip(archivePath, destRoot)
+	}
+	return extractVoiceRuntimeTarGz(archivePath, destRoot)
+}
+
+func extractVoiceRuntimeTarGz(archivePath, destRoot string) error {
+	f, err := os.Open(archivePath)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = gz.Close() }()
+	tr := tar.NewReader(gz)
+	for {
+		header, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		target, err := safeArchiveTarget(destRoot, header.Name)
+		if err != nil {
+			return err
+		}
+		switch header.Typeflag {
+		case tar.TypeDir:
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				return err
+			}
+		case tar.TypeReg:
+			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+				return err
+			}
+			mode := header.FileInfo().Mode()
+			if mode == 0 {
+				mode = voiceRuntimeFileMode(header.Name)
+			}
+			out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
+			if err != nil {
+				return err
+			}
+			_, copyErr := io.Copy(out, tr)
+			closeErr := out.Close()
+			if copyErr != nil {
+				return copyErr
+			}
+			if closeErr != nil {
+				return closeErr
+			}
+			if err := os.Chmod(target, voiceRuntimeFileMode(header.Name)); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("unsupported voice runtime archive entry %q", header.Name)
+		}
+	}
+}
+
+func extractVoiceRuntimeZip(archivePath, destRoot string) error {
+	reader, err := zip.OpenReader(archivePath)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = reader.Close() }()
+	for _, entry := range reader.File {
+		target, err := safeArchiveTarget(destRoot, entry.Name)
+		if err != nil {
+			return err
+		}
+		if entry.FileInfo().IsDir() {
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		in, err := entry.Open()
+		if err != nil {
+			return err
+		}
+		out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, voiceRuntimeFileMode(entry.Name))
+		if err != nil {
+			_ = in.Close()
+			return err
+		}
+		_, copyErr := io.Copy(out, in)
+		closeInErr := in.Close()
+		closeOutErr := out.Close()
+		if copyErr != nil {
+			return copyErr
+		}
+		if closeInErr != nil {
+			return closeInErr
+		}
+		if closeOutErr != nil {
+			return closeOutErr
+		}
+	}
+	return nil
+}
+
+func voiceRuntimeFileMode(name string) fs.FileMode {
+	clean := filepath.ToSlash(filepath.Clean(name))
+	if clean == "bin/"+voiceRuntimePiperName || clean == "bin/"+voiceRuntimePiperName+".exe" {
+		return 0o755
+	}
+	return 0o644
 }
 
 func printRepairActions(w io.Writer, actions []RepairAction, printed map[string]struct{}, includeRepaired bool) {

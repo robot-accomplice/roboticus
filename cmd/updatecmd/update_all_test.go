@@ -2,6 +2,7 @@ package updatecmd
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -13,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -231,6 +233,155 @@ func TestExtractTarGzAllowsRootDirectoryEntry(t *testing.T) {
 	}
 }
 
+func TestVoiceRuntimeAssetNameUsesCurrentPlatform(t *testing.T) {
+	name := voiceRuntimeAssetName("v1.1.0")
+	if !strings.HasPrefix(name, "roboticus-voice-piper-1.1.0-") {
+		t.Fatalf("voice runtime asset name = %q, want versioned voice runtime artifact", name)
+	}
+	if !strings.Contains(name, runtime.GOOS+"-"+runtime.GOARCH) {
+		t.Fatalf("voice runtime asset name = %q, missing current platform %s/%s", name, runtime.GOOS, runtime.GOARCH)
+	}
+	if runtime.GOOS == "windows" {
+		if !strings.HasSuffix(name, ".zip") {
+			t.Fatalf("windows voice runtime asset = %q, want .zip", name)
+		}
+		return
+	}
+	if !strings.HasSuffix(name, ".tar.gz") {
+		t.Fatalf("voice runtime asset = %q, want .tar.gz", name)
+	}
+}
+
+func TestExtractVoiceRuntimeTarGzInstallsExecutableAndModel(t *testing.T) {
+	archive := writeVoiceRuntimeTarGz(t, map[string]tarEntry{
+		"bin/piper": {
+			mode: 0o644,
+			body: "piper executable",
+		},
+		"models/piper/en_US-lessac-low.onnx": {
+			mode: 0o644,
+			body: "model",
+		},
+		"models/piper/en_US-lessac-low.onnx.json": {
+			mode: 0o644,
+			body: "{}",
+		},
+	})
+	dest := t.TempDir()
+
+	if err := extractVoiceRuntimeArchive(archive, "roboticus-voice-piper-1.1.0-darwin-arm64.tar.gz", dest); err != nil {
+		t.Fatalf("extractVoiceRuntimeArchive: %v", err)
+	}
+
+	piperPath := filepath.Join(dest, "bin", "piper")
+	info, err := os.Stat(piperPath)
+	if err != nil {
+		t.Fatalf("piper executable missing: %v", err)
+	}
+	if info.Mode().Perm() != 0o755 {
+		t.Fatalf("piper mode = %v, want executable 0755", info.Mode().Perm())
+	}
+	if _, err := os.Stat(filepath.Join(dest, "models", "piper", "en_US-lessac-low.onnx.json")); err != nil {
+		t.Fatalf("piper model config missing: %v", err)
+	}
+}
+
+func TestExtractVoiceRuntimeZipRejectsTraversal(t *testing.T) {
+	archive := filepath.Join(t.TempDir(), "voice.zip")
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	entry, err := zw.Create("../outside")
+	if err != nil {
+		t.Fatalf("create zip entry: %v", err)
+	}
+	if _, err := entry.Write([]byte("escape")); err != nil {
+		t.Fatalf("write zip entry: %v", err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatalf("close zip: %v", err)
+	}
+	if err := os.WriteFile(archive, buf.Bytes(), 0o644); err != nil {
+		t.Fatalf("write zip: %v", err)
+	}
+
+	err = extractVoiceRuntimeArchive(archive, "roboticus-voice-piper-1.1.0-windows-amd64.zip", t.TempDir())
+	if err == nil {
+		t.Fatal("expected traversal entry to be rejected")
+	}
+	if !strings.Contains(err.Error(), "unsafe archive path") {
+		t.Fatalf("unexpected traversal error: %v", err)
+	}
+}
+
+func TestApplyVoiceRuntimeUpdateSkipsInstalledMatchingRuntime(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	root := filepath.Join(home, ".roboticus")
+	piperName := voiceRuntimePiperName
+	if runtime.GOOS == "windows" {
+		piperName += ".exe"
+	}
+	for path, body := range map[string]string{
+		filepath.Join(root, "bin", piperName):                               "piper",
+		filepath.Join(root, "models", "piper", voiceRuntimePiperModelName):  "model",
+		filepath.Join(root, "models", "piper", voiceRuntimePiperConfigName): "{}",
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", path, err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatalf("write %s: %v", path, err)
+		}
+	}
+	assetName := voiceRuntimeAssetName("v1.1.0")
+	const expectedHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	if err := saveUpdateState(updateState{
+		InstalledContent: installedContent{
+			VoiceRuntime: &contentRecord{
+				Version: "1.1.0",
+				SHA256:  expectedHash,
+			},
+		},
+	}); err != nil {
+		t.Fatalf("save update state: %v", err)
+	}
+
+	assetRequested := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/SHA256SUMS.txt":
+			_, _ = fmt.Fprintf(w, "%s  %s\n", expectedHash, assetName)
+		case "/voice-runtime":
+			assetRequested = true
+			http.Error(w, "asset should not be downloaded", http.StatusTeapot)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	origClient := UpdateHTTPClient
+	UpdateHTTPClient = server.Client()
+	defer func() { UpdateHTTPClient = origClient }()
+
+	changed, err := applyVoiceRuntimeUpdate(context.Background(), LatestRelease{
+		TagName: "v1.1.0",
+		Assets: []ReleaseAsset{
+			{Name: "SHA256SUMS.txt", BrowserDownloadURL: server.URL + "/SHA256SUMS.txt"},
+			{Name: assetName, BrowserDownloadURL: server.URL + "/voice-runtime"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("applyVoiceRuntimeUpdate: %v", err)
+	}
+	if changed {
+		t.Fatal("expected matching installed voice runtime to be skipped")
+	}
+	if assetRequested {
+		t.Fatal("voice runtime asset was downloaded despite matching installed state")
+	}
+}
+
 func makeProductKnowledgeBundle(t *testing.T, files map[string]string) []byte {
 	t.Helper()
 	var buf bytes.Buffer
@@ -256,6 +407,42 @@ func makeProductKnowledgeBundle(t *testing.T, files map[string]string) []byte {
 		t.Fatalf("close gzip: %v", err)
 	}
 	return buf.Bytes()
+}
+
+type tarEntry struct {
+	mode int64
+	body string
+}
+
+func writeVoiceRuntimeTarGz(t *testing.T, files map[string]tarEntry) string {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	for name, entry := range files {
+		data := []byte(entry.body)
+		if err := tw.WriteHeader(&tar.Header{
+			Name: name,
+			Mode: entry.mode,
+			Size: int64(len(data)),
+		}); err != nil {
+			t.Fatalf("write tar header: %v", err)
+		}
+		if _, err := tw.Write(data); err != nil {
+			t.Fatalf("write tar body: %v", err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatalf("close tar: %v", err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatalf("close gzip: %v", err)
+	}
+	archive := filepath.Join(t.TempDir(), "voice.tar.gz")
+	if err := os.WriteFile(archive, buf.Bytes(), 0o644); err != nil {
+		t.Fatalf("write archive: %v", err)
+	}
+	return archive
 }
 
 func TestPerformUpdate_ChecksumMismatch(t *testing.T) {

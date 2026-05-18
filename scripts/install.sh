@@ -252,6 +252,34 @@ ERR
     fi
 }
 
+install_voice_runtime() {
+    version="$1"
+    OS="$2"
+    ARCH="$3"
+    base_url="$4"
+    checksum_file="$5"
+    temp_dir="$6"
+
+    VERSION_NO_V=${version#v}
+    VOICE_RUNTIME_ARTIFACT="roboticus-voice-piper-${VERSION_NO_V}-${OS}-${ARCH}.tar.gz"
+    VOICE_RUNTIME_ROOT="${HOME}/.roboticus"
+    VOICE_RUNTIME_ARCHIVE="${temp_dir}/${VOICE_RUNTIME_ARTIFACT}"
+
+    echo "Installing bundled Piper voice runtime..."
+    download "${base_url}/${VOICE_RUNTIME_ARTIFACT}" "${VOICE_RUNTIME_ARCHIVE}"
+
+    expected_hash=$(grep "${VOICE_RUNTIME_ARTIFACT}" "${checksum_file}" | awk '{print $1}')
+    if [ -z "$expected_hash" ]; then
+        echo "No checksum found for ${VOICE_RUNTIME_ARTIFACT} in SHA256SUMS.txt" >&2
+        exit 1
+    fi
+    verify_checksum "${VOICE_RUNTIME_ARCHIVE}" "$expected_hash"
+
+    mkdir -p "${VOICE_RUNTIME_ROOT}"
+    tar xzf "${VOICE_RUNTIME_ARCHIVE}" -C "${VOICE_RUNTIME_ROOT}"
+    echo "Voice runtime installed."
+}
+
 # Main install flow.
 main() {
     OS=$(detect_os)
@@ -310,6 +338,8 @@ main() {
     echo ""
     echo "roboticus installed to ${INSTALL_DIR}/${BINARY_NAME}"
     "${INSTALL_DIR}/${BINARY_NAME}" version
+
+    install_voice_runtime "$VERSION" "$OS" "$ARCH" "$BASE_URL" "${TMPDIR}/SHA256SUMS.txt" "$TMPDIR"
 
     echo ""
     echo "Initializing user workspace layout..."

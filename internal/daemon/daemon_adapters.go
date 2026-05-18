@@ -20,7 +20,6 @@ import (
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
 	"roboticus/internal/pipeline"
-	"roboticus/internal/productknowledge"
 	"roboticus/internal/session"
 )
 
@@ -74,17 +73,6 @@ type ingestorAdapter struct {
 
 func (a *ingestorAdapter) IngestTurn(ctx context.Context, session *session.Session) {
 	a.m.IngestTurn(ctx, session)
-}
-
-type productKnowledgeAdapter struct {
-	svc *productknowledge.Service
-}
-
-func (a *productKnowledgeAdapter) SummarizeProductKnowledge(_ context.Context, _ *pipeline.Session, query string) string {
-	if a == nil || a.svc == nil {
-		return ""
-	}
-	return a.svc.SummaryFor(query, 5)
 }
 
 // resolveToolSearchConfig translates the operator-facing core.ToolSearchConfig
@@ -288,7 +276,7 @@ func (a *prunerAdapter) resolvedSearchConfig(sess *session.Session) agenttools.T
 
 func requestedWebReadRegisteredTools(query string, registered []string) []string {
 	normalizedQuery := normalizeToolMentionText(query)
-	if normalizedQuery == "" || len(registered) == 0 || !isPublicWebReadRequest(normalizedQuery) {
+	if normalizedQuery == "" || len(registered) == 0 || !pipeline.IsFreshExternalInfoRequest(query) {
 		return nil
 	}
 	preferBrowser := containsNormalizedPhrase(normalizedQuery, "playwright") ||
@@ -303,32 +291,6 @@ func requestedWebReadRegisteredTools(query string, registered []string) []string
 		}
 	}
 	return out
-}
-
-func isPublicWebReadRequest(normalizedQuery string) bool {
-	if containsNormalizedPhrase(normalizedQuery, "http") ||
-		containsNormalizedPhrase(normalizedQuery, "https") ||
-		containsNormalizedPhrase(normalizedQuery, "www") {
-		return true
-	}
-	webSubjects := []string{"website", "web site", "webpage", "web page", "page", "site", "url", "metacritic"}
-	webActions := []string{"fetch", "pull", "open", "browse", "surf", "navigate", "visit", "read", "search", "look up", "lookup", "find", "latest", "current", "use"}
-	hasSubject := false
-	for _, subject := range webSubjects {
-		if containsNormalizedPhrase(normalizedQuery, subject) {
-			hasSubject = true
-			break
-		}
-	}
-	if !hasSubject {
-		return false
-	}
-	for _, action := range webActions {
-		if containsNormalizedPhrase(normalizedQuery, action) {
-			return true
-		}
-	}
-	return false
 }
 
 func explicitlyRequestedRegisteredTools(query string, registered []string) []string {

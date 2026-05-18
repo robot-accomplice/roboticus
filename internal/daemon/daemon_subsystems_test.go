@@ -1,14 +1,48 @@
 package daemon
 
 import (
+	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"roboticus/internal/agency"
+	"roboticus/internal/api"
 	"roboticus/internal/channel"
 	"roboticus/internal/core"
+	"roboticus/internal/pipeline"
 	"roboticus/internal/schedule"
 )
+
+type agencySubsystemFakeProvider struct {
+	candidates []agency.CandidateAction
+}
+
+func (p agencySubsystemFakeProvider) Candidates(ctx context.Context, cfg core.AgencyConfig) ([]agency.CandidateAction, error) {
+	return p.candidates, nil
+}
+
+type agencySubsystemFakeAudit struct{}
+
+func (agencySubsystemFakeAudit) RecordDecision(ctx context.Context, decision agency.Decision, cfg core.AgencyConfig, outcome string) (string, error) {
+	return "audit-" + decision.CandidateID, nil
+}
+
+type agencySubsystemFakeRunner struct {
+	calls  int
+	err    error
+	inputs []pipeline.Input
+}
+
+func (r *agencySubsystemFakeRunner) Run(ctx context.Context, cfg pipeline.Config, input pipeline.Input) (*pipeline.Outcome, error) {
+	r.calls++
+	r.inputs = append(r.inputs, input)
+	if r.err != nil {
+		return nil, r.err
+	}
+	return &pipeline.Outcome{Content: "executed"}, nil
+}
 
 func TestConsolidationHeartbeatInterval_PrefersMemoryInterval(t *testing.T) {
 	cfg := core.DefaultConfig()
@@ -97,6 +131,130 @@ func TestAgencyCadenceInterval_UsesConfiguredMinutes(t *testing.T) {
 	cfg.Agency.CadenceMinutes = 0
 	if got := (&Daemon{cfg: &cfg}).agencyCadenceInterval(); got != time.Hour {
 		t.Fatalf("fallback interval = %v, want 1h", got)
+	}
+}
+
+func TestRunAgencyEvaluation_ExecutesApprovedCandidatesThroughPipelineRunner(t *testing.T) {
+	cfg := core.DefaultConfig()
+	cfg.Agency.Enabled = true
+	cfg.Agency.AgencyLevel = core.AgencyLevelBalanced
+	cfg.Agency.AutonomyLevel = core.AutonomyLevelAskForWrites
+	cfg.Agency.AllowedScopes = []string{"tasks"}
+	cfg.Agency.AllowedActionClasses = []string{"diagnose", "queue_scheduler_job"}
+
+	runner := &agencySubsystemFakeRunner{}
+	svc := agency.NewService(
+		cfg.Agency,
+		agencySubsystemFakeAudit{},
+		agencySubsystemFakeProvider{candidates: []agency.CandidateAction{
+			{
+				ID:                 "read-only",
+				Summary:            "Inspect stale tasks",
+				Scope:              "tasks",
+				ActionClass:        "diagnose",
+				MinimumAgencyLevel: core.AgencyLevelConservative,
+				Risk:               "low",
+				EvidenceRefs:       []string{"task:stale"},
+			},
+			{
+				ID:                 "write-action",
+				Summary:            "Queue scheduler catch-up",
+				Scope:              "tasks",
+				ActionClass:        "queue_scheduler_job",
+				MinimumAgencyLevel: core.AgencyLevelConservative,
+				Risk:               "low",
+				EvidenceRefs:       []string{"cron:missed"},
+				RequiresWrite:      true,
+			},
+		}},
+	)
+
+	(&Daemon{cfg: &cfg, agencySvc: svc, agencyRunner: runner}).runAgencyEvaluation(context.Background())
+
+	if runner.calls != 1 {
+		t.Fatalf("pipeline executions = %d, want 1", runner.calls)
+	}
+	if got := runner.inputs[0].Platform; got != "agency" {
+		t.Fatalf("platform = %q, want agency", got)
+	}
+	if !strings.Contains(runner.inputs[0].Content, "Inspect stale tasks") {
+		t.Fatalf("execution prompt did not contain approved candidate: %q", runner.inputs[0].Content)
+	}
+	if strings.Contains(runner.inputs[0].Content, "Queue scheduler catch-up") {
+		t.Fatalf("execution prompt included confirmation-gated candidate: %q", runner.inputs[0].Content)
+	}
+}
+
+func TestExecuteAgencyDecision_PublishesRuntimeOutcomeEvent(t *testing.T) {
+	cfg := core.DefaultConfig()
+	cfg.Agency.NotificationPolicy = core.AgencyNotificationSummaryOnly
+	bus := api.NewEventBus(4)
+	events := bus.Subscribe()
+	defer bus.Unsubscribe(events)
+
+	runner := &agencySubsystemFakeRunner{err: errors.New("typed failure")}
+	result := agency.EvaluationResult{
+		AuditID: "audit-1",
+		Decision: agency.Decision{
+			CandidateID:  "candidate-1",
+			Summary:      "Inspect blocked task",
+			Scope:        "tasks",
+			ActionClass:  "diagnose",
+			Disposition:  agency.DispositionExecuteAllowed,
+			Reason:       "runtime policy allowed read-only diagnosis",
+			EvidenceRefs: []string{"task:blocked"},
+		},
+	}
+
+	(&Daemon{cfg: &cfg, agencyRunner: runner, eventBus: bus}).executeAgencyDecision(context.Background(), result)
+
+	deadline := time.After(time.Second)
+	for {
+		select {
+		case event := <-events:
+			if strings.Contains(event, `"type":"agency.outcome"`) {
+				if !strings.Contains(event, `"outcome":"execution_failed"`) {
+					t.Fatalf("agency outcome event missing failure outcome: %s", event)
+				}
+				if !strings.Contains(event, `"origin":"runtime"`) {
+					t.Fatalf("agency outcome event missing runtime origin: %s", event)
+				}
+				if !strings.Contains(event, "Agency action failed: Inspect blocked task") {
+					t.Fatalf("agency outcome event missing operator text: %s", event)
+				}
+				return
+			}
+		case <-deadline:
+			t.Fatal("timed out waiting for agency outcome event")
+		}
+	}
+}
+
+func TestExecuteAgencyDecision_SilentAuditDoesNotPublishOutcomeEvent(t *testing.T) {
+	cfg := core.DefaultConfig()
+	cfg.Agency.NotificationPolicy = core.AgencyNotificationSilentAudit
+	bus := api.NewEventBus(4)
+	events := bus.Subscribe()
+	defer bus.Unsubscribe(events)
+
+	result := agency.EvaluationResult{
+		AuditID: "audit-1",
+		Decision: agency.Decision{
+			CandidateID: "candidate-1",
+			Summary:     "Inspect blocked task",
+			Scope:       "tasks",
+			ActionClass: "diagnose",
+			Disposition: agency.DispositionExecuteAllowed,
+			Reason:      "runtime policy allowed read-only diagnosis",
+		},
+	}
+
+	(&Daemon{cfg: &cfg, agencyRunner: &agencySubsystemFakeRunner{}, eventBus: bus}).executeAgencyDecision(context.Background(), result)
+
+	select {
+	case event := <-events:
+		t.Fatalf("silent audit policy published unexpected event: %s", event)
+	case <-time.After(50 * time.Millisecond):
 	}
 }
 

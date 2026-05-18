@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"roboticus/internal/core"
+	"roboticus/internal/voice"
 )
 
 func TestUserVisibleFailureMessage_GuardExhaustedIsPlainAndSanitized(t *testing.T) {
@@ -52,6 +53,22 @@ func TestUserVisibleFailureMessage_ToolCallHistoryIsPlainAndSanitized(t *testing
 		if strings.Contains(msg, leaked) {
 			t.Fatalf("message leaked raw provider detail %q: %q", leaked, msg)
 		}
+	}
+}
+
+func TestUserVisibleFailureMessage_VoiceDisabledIsActionable(t *testing.T) {
+	msg := UserVisibleFailureMessage(&voice.Error{
+		Class: voice.FailureDisabled,
+		Err:   fmt.Errorf("voice input is disabled"),
+	})
+	if !strings.Contains(msg, "voice input is disabled") {
+		t.Fatalf("message = %q, want voice input disabled explanation", msg)
+	}
+	if !strings.Contains(msg, "Enable voice input") {
+		t.Fatalf("message = %q, want operator action", msg)
+	}
+	if strings.Contains(msg, "turn could not be completed") {
+		t.Fatalf("message = %q, should not use generic fallback", msg)
 	}
 }
 
@@ -208,6 +225,33 @@ func TestUserVisibleFailureMessage_ExternalDependencyCategories(t *testing.T) {
 				t.Fatalf("message = %q, want framework-originated fallback", msg)
 			}
 		})
+	}
+}
+
+func TestUserVisibleFailureMessage_UnsupportedImageRouteIsActionable(t *testing.T) {
+	err := core.WrapError(
+		core.ErrLLM,
+		"all providers failed",
+		core.NewError(core.ErrLLM, "provider deepseek does not support image content for model deepseek-v4-flash"),
+	)
+
+	msg := UserVisibleFailureMessage(err)
+	if !strings.HasPrefix(msg, "Error:") {
+		t.Fatalf("message = %q, want framework-originated fallback", msg)
+	}
+	for _, want := range []string{
+		"selected model route does not support image input",
+		"vision-capable model route",
+		"centralized vision preprocessing",
+	} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("message = %q, want %q", msg, want)
+		}
+	}
+	for _, leaked := range []string{"provider deepseek", "deepseek-v4-flash"} {
+		if strings.Contains(msg, leaked) {
+			t.Fatalf("message leaked route detail %q: %q", leaked, msg)
+		}
 	}
 }
 

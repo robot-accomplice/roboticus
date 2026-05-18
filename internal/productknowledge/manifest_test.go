@@ -103,6 +103,45 @@ func TestIndexDoesNotHijackGenericQuestions(t *testing.T) {
 	}
 }
 
+func TestIndexDoesNotTreatAgentGreetingAsProductQuestion(t *testing.T) {
+	root := repoRoot(t)
+	manifest, err := productknowledge.LoadManifest(filepath.Join(root, "docs/product-knowledge/manifest.json"))
+	if err != nil {
+		t.Fatalf("load manifest: %v", err)
+	}
+	index, err := productknowledge.BuildIndex(root, manifest)
+	if err != nil {
+		t.Fatalf("build index: %v", err)
+	}
+
+	for _, prompt := range []string{
+		"Hello Duncan, how are you?",
+		"Good morning Duncan, how's it going?",
+		"Duncan, are you there?",
+	} {
+		if got := index.SummaryFor(prompt, 3); got != "" {
+			t.Fatalf("agent greeting should not invoke product knowledge for %q:\n%s", prompt, got)
+		}
+	}
+}
+
+func TestSourceSummarySearchesWhenToolExplicitlyInvoked(t *testing.T) {
+	root := repoRoot(t)
+	manifest, err := productknowledge.LoadManifest(filepath.Join(root, "docs/product-knowledge/manifest.json"))
+	if err != nil {
+		t.Fatalf("load manifest: %v", err)
+	}
+	index, err := productknowledge.BuildIndex(root, manifest)
+	if err != nil {
+		t.Fatalf("build index: %v", err)
+	}
+
+	summary := index.SourceSummaryFor("configure mail with Proton Bridge", 3)
+	if !strings.Contains(summary, "docs/wiki/Mail-And-Proton-Bridge.md") {
+		t.Fatalf("tool-mediated source search should cite mail source:\n%s", summary)
+	}
+}
+
 func TestServiceFindsRootFromChildDirectory(t *testing.T) {
 	root := repoRoot(t)
 	child := filepath.Join(root, "docs", "testing")

@@ -1198,6 +1198,20 @@ func (g *InternalProtocolGuard) Check(content string) GuardResult {
 			Reason: "raw tool invocation JSON leaked outside a fenced code block",
 		}
 	}
+	if containsRawToolProtocolSentinelOutsideCodeBlock(content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "raw tool protocol sentinel leaked outside a fenced code block",
+		}
+	}
+	if containsHallucinatedToolProofMarkerOutsideCodeBlock(content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "hallucinated tool-proof marker leaked into assistant output",
+		}
+	}
 	modified := content
 	for _, marker := range internalProtocolMarkers {
 		if strings.Contains(modified, marker) {
@@ -1245,6 +1259,8 @@ func (g *InternalProtocolGuard) Check(content string) GuardResult {
 
 var xmlLikeTagPattern = regexp.MustCompile(`(?i)</?[a-z][a-z0-9:_-]*(?:\s+[^<>\n]*)?/?>`)
 var toolInvocationJSONObjectPattern = regexp.MustCompile(`(?is)\{.{0,1000}(?:"name"\s*:\s*"[^"]+".{0,1000}"arguments"\s*:|"arguments"\s*:.{0,1000}"name"\s*:\s*"[^"]+").{0,1000}\}`)
+var rawToolProtocolSentinelPattern = regexp.MustCompile(`(?i)<\|/?(?:tool_call|tool_calls|invoke)\|>`)
+var hallucinatedToolProofMarkerPattern = regexp.MustCompile(`(?i)\[(?:artifact-write|file-write|filesystem|tool)[^\]\n]{0,80}\b(?:tool\s+)?invoked[^\]\n]*\]`)
 var boundaryMarkerPlaceholderPattern = regexp.MustCompile(`(?i)\[BOUNDARY:[^\]\s]*\]`)
 
 func containsRawXMLOutsideCodeBlock(content string) bool {
@@ -1253,6 +1269,14 @@ func containsRawXMLOutsideCodeBlock(content string) bool {
 
 func containsRawToolInvocationJSONOutsideCodeBlock(content string) bool {
 	return toolInvocationJSONObjectPattern.MatchString(stripFencedCodeBlocks(content))
+}
+
+func containsRawToolProtocolSentinelOutsideCodeBlock(content string) bool {
+	return rawToolProtocolSentinelPattern.MatchString(stripFencedCodeBlocks(content))
+}
+
+func containsHallucinatedToolProofMarkerOutsideCodeBlock(content string) bool {
+	return hallucinatedToolProofMarkerPattern.MatchString(stripFencedCodeBlocks(content))
 }
 
 func stripFencedCodeBlocks(content string) string {

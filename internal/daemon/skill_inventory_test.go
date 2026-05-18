@@ -104,6 +104,35 @@ func TestSkillInventoryReloadCreatesMissingSkillDirectory(t *testing.T) {
 	}
 }
 
+func TestSkillInventoryWorkspaceFallbackUsesConfiguredInstanceDir(t *testing.T) {
+	tmp := t.TempDir()
+	productionHome := filepath.Join(tmp, "prod-home")
+	t.Setenv("HOME", productionHome)
+	store := testutil.TempStore(t)
+	instanceDir := filepath.Join(tmp, "instance")
+	cfg := core.DefaultConfig()
+	cfg.Database.Path = filepath.Join(instanceDir, "state.db")
+	cfg.Agent.Workspace = filepath.Join(instanceDir, "workspace")
+	cfg.Skills.Directory = cfg.Agent.Workspace
+
+	expected := filepath.Join(instanceDir, "skills")
+	productionSkills := filepath.Join(productionHome, ".roboticus", "skills")
+	if _, err := os.Stat(expected); !os.IsNotExist(err) {
+		t.Fatalf("expected instance skills dir to start missing, stat err=%v", err)
+	}
+
+	inventory := newSkillInventory(&cfg, store, skills.NewLoader(), skills.NewMatcher(nil))
+	if _, err := inventory.Reload(context.Background()); err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	if _, err := os.Stat(expected); err != nil {
+		t.Fatalf("instance skills dir was not created: %v", err)
+	}
+	if _, err := os.Stat(productionSkills); !os.IsNotExist(err) {
+		t.Fatalf("production skills dir should not be touched, stat err=%v", err)
+	}
+}
+
 func writeSkillFile(t *testing.T, path, name, keyword string) {
 	t.Helper()
 	body := "---\nname: " + name + "\ntriggers:\n  keywords: [\"" + keyword + "\"]\n---\nSkill body."

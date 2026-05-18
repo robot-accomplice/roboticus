@@ -11,6 +11,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"roboticus/internal/agency"
+	"roboticus/internal/agencyexec"
 	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/api"
 	"roboticus/internal/channel"
@@ -534,6 +536,9 @@ func (d *Daemon) runAgencyEvaluation(ctx context.Context) {
 	counts := map[string]int{}
 	for _, result := range results {
 		counts[result.Decision.Disposition]++
+		if result.Decision.Disposition == agency.DispositionExecuteAllowed {
+			d.executeAgencyDecision(ctx, result)
+		}
 	}
 	log.Info().
 		Int("candidates", len(results)).
@@ -542,6 +547,138 @@ func (d *Daemon) runAgencyEvaluation(ctx context.Context) {
 		Int("propose_only", counts["propose_only"]).
 		Int("blocked", counts["blocked"]).
 		Msg("agency evaluation completed")
+}
+
+func (d *Daemon) executeAgencyDecision(ctx context.Context, result agency.EvaluationResult) {
+	runner := d.agencyExecutionRunner()
+	if runner == nil {
+		log.Warn().
+			Str("candidate_id", result.Decision.CandidateID).
+			Msg("agency execution skipped: pipeline runner unavailable")
+		outcome := "execution_skipped_no_runner"
+		d.updateAgencyDecisionOutcome(ctx, result.AuditID, outcome)
+		d.publishAgencyOutcome(result, outcome, "pipeline runner unavailable")
+		return
+	}
+
+	executor := agencyexec.PipelineExecutor{
+		Runner:          runner,
+		AgentID:         "agency",
+		AgentName:       d.agencyAgentName(),
+		AgencyConfig:    d.cfg.Agency,
+		CloudModelRoute: d.agencyPrimaryRouteUsesCloud(),
+	}
+	_, err := executor.Execute(ctx, agencyCandidateFromDecision(result.Decision), result.Decision)
+	if err != nil {
+		log.Warn().
+			Err(err).
+			Str("candidate_id", result.Decision.CandidateID).
+			Str("scope", result.Decision.Scope).
+			Str("action_class", result.Decision.ActionClass).
+			Msg("agency execution failed")
+		outcome := "execution_failed"
+		d.updateAgencyDecisionOutcome(ctx, result.AuditID, outcome)
+		d.publishAgencyOutcome(result, outcome, err.Error())
+		return
+	}
+	outcome := "executed"
+	d.updateAgencyDecisionOutcome(ctx, result.AuditID, outcome)
+	d.publishAgencyOutcome(result, outcome, "")
+}
+
+func (d *Daemon) publishAgencyOutcome(result agency.EvaluationResult, outcome, detail string) {
+	if d == nil || d.cfg == nil || d.eventBus == nil || d.cfg.Agency.NotificationPolicy == core.AgencyNotificationSilentAudit {
+		return
+	}
+	payload := map[string]any{
+		"audit_id":      result.AuditID,
+		"candidate_id":  result.Decision.CandidateID,
+		"summary":       result.Decision.Summary,
+		"scope":         result.Decision.Scope,
+		"action_class":  result.Decision.ActionClass,
+		"disposition":   result.Decision.Disposition,
+		"outcome":       outcome,
+		"detail":        detail,
+		"policy":        d.cfg.Agency.NotificationPolicy,
+		"origin":        "runtime",
+		"operator_text": agencyOutcomeOperatorText(result.Decision, outcome, detail),
+	}
+	d.eventBus.PublishEvent("agency.outcome", payload)
+	d.eventBus.NotifyTopicChanged(api.TopicAgency)
+}
+
+func agencyOutcomeOperatorText(decision agency.Decision, outcome, detail string) string {
+	summary := strings.TrimSpace(decision.Summary)
+	if summary == "" {
+		summary = strings.TrimSpace(decision.CandidateID)
+	}
+	switch outcome {
+	case "executed":
+		return fmt.Sprintf("Agency action completed: %s", summary)
+	case "execution_failed":
+		if strings.TrimSpace(detail) == "" {
+			return fmt.Sprintf("Agency action failed: %s", summary)
+		}
+		return fmt.Sprintf("Agency action failed: %s (%s)", summary, strings.TrimSpace(detail))
+	case "execution_skipped_no_runner":
+		return fmt.Sprintf("Agency action was not executed because the runtime pipeline runner is unavailable: %s", summary)
+	default:
+		if strings.TrimSpace(detail) == "" {
+			return fmt.Sprintf("Agency action outcome %s: %s", outcome, summary)
+		}
+		return fmt.Sprintf("Agency action outcome %s: %s (%s)", outcome, summary, strings.TrimSpace(detail))
+	}
+}
+
+func (d *Daemon) agencyExecutionRunner() pipeline.Runner {
+	if d == nil {
+		return nil
+	}
+	if d.agencyRunner != nil {
+		return d.agencyRunner
+	}
+	if d.pipe != nil {
+		return d.pipe
+	}
+	return nil
+}
+
+func (d *Daemon) agencyAgentName() string {
+	if d == nil || d.cfg == nil || strings.TrimSpace(d.cfg.Agent.Name) == "" {
+		return "Roboticus"
+	}
+	return strings.TrimSpace(d.cfg.Agent.Name)
+}
+
+func (d *Daemon) agencyPrimaryRouteUsesCloud() bool {
+	if d == nil || d.cfg == nil {
+		return false
+	}
+	providerName, _, ok := strings.Cut(strings.TrimSpace(d.cfg.Models.Primary), "/")
+	if !ok {
+		return false
+	}
+	provider, ok := d.cfg.Providers[providerName]
+	return ok && !provider.IsLocal
+}
+
+func (d *Daemon) updateAgencyDecisionOutcome(ctx context.Context, auditID, outcome string) {
+	if d == nil || d.store == nil || strings.TrimSpace(auditID) == "" {
+		return
+	}
+	if err := db.NewAgencyRepository(d.store).UpdateDecisionOutcome(ctx, auditID, outcome); err != nil {
+		log.Warn().Err(err).Str("agency_audit_id", auditID).Str("outcome", outcome).Msg("agency decision outcome update failed")
+	}
+}
+
+func agencyCandidateFromDecision(decision agency.Decision) agency.CandidateAction {
+	return agency.CandidateAction{
+		ID:           decision.CandidateID,
+		Summary:      decision.Summary,
+		Scope:        decision.Scope,
+		ActionClass:  decision.ActionClass,
+		EvidenceRefs: append([]string(nil), decision.EvidenceRefs...),
+	}
 }
 
 // runChannelListener polls all registered adapters and dispatches to the pipeline.

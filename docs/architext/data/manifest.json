@@ -5,7 +5,7 @@
     "name": "Roboticus",
     "summary": "Local-first autonomous agent runtime with CLI, TUI, browser dashboard, daemon, scheduler, channel adapters, memory, tool execution, model routing, and a centralized agent pipeline."
   },
-  "generatedAt": "2026-05-13T00:00:00Z",
+  "generatedAt": "2026-05-16T12:38:30.002Z",
   "defaultViewId": "system-map",
   "files": {
     "nodes": "nodes.json",
@@ -14,7 +14,8 @@
     "dataClassification": "data-classification.json",
     "decisions": "decisions.json",
     "risks": "risks.json",
-    "glossary": "glossary.json"
+    "glossary": "glossary.json",
+    "releases": "releases/index.json"
   },
   "notes": [
     "This data replaces the Architext template project with Roboticus-specific architecture state.",

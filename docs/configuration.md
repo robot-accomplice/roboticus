@@ -213,6 +213,7 @@ chat_path = "/chat/completions"
 
 [providers.deepseek.behavior]
 require_reasoning_content_for_tool_calls = true
+reject_image_content = true
 
 [providers.venice]
 url = "https://api.venice.ai/api/v1"
@@ -280,6 +281,27 @@ Playwright/browser MCP tools remain distinct capabilities with broader network
 or browser behavior. They must not be used as a substitute for the canonical
 search surface unless the task specifically requires page rendering, raw fetch
 evidence, or the operator names that tool.
+
+Executable-backed tools are advertised only when the runtime can resolve the
+configured executable in the running process environment. This is a generic
+tool-surface rule, not a ghola-specific exception: a model-visible tool is a
+capability claim, so optional binary-backed tools must prove availability before
+registration.
+
+If `ghola_enabled = true`, set `ghola_path` to the absolute executable path
+when the daemon's service environment may not inherit the operator shell
+`PATH`:
+
+```toml
+[web_tools]
+ghola_enabled = true
+ghola_path = "/Users/example/go/bin/ghola"
+```
+
+If the path is missing or not executable, Roboticus omits the affected
+executable-backed tool from the agent's callable tool surface instead of
+letting the model select a tool that cannot run. Other configured tools, such
+as `web_search` or `http_fetch`, remain available.
 
 The setup wizard supports the bundled cloud provider set directly: OpenAI,
 Anthropic, Google, Moonshot, OpenRouter, and DeepSeek. Local-host onboarding is

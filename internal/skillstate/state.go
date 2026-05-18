@@ -199,10 +199,7 @@ func InstallFromCatalog(ctx context.Context, store *db.Store, cfg *core.Config, 
 	if name == "" || content == "" {
 		return InstallResult{}, errors.New("name and content are required")
 	}
-	skillsDir := filepath.Join(core.ConfigDir(), "skills")
-	if cfg != nil && strings.TrimSpace(cfg.Skills.Directory) != "" {
-		skillsDir = cfg.Skills.Directory
-	}
+	skillsDir := core.SkillsDir(cfg)
 	path, err := db.NewInstaller(store, skillsDir).Install(ctx, name, req.Content)
 	if err != nil {
 		return InstallResult{}, err
@@ -431,7 +428,7 @@ func skillDirs(cfg *core.Config) []string {
 		configured := strings.TrimSpace(cfg.Skills.Directory)
 		add(configured)
 		if configured == "" || sameCleanPath(configured, cfg.Agent.Workspace) {
-			add(filepath.Join(core.ConfigDir(), "skills"))
+			add(filepath.Join(core.InstanceDir(cfg), "skills"))
 		}
 	}
 	if len(dirs) == 0 {
