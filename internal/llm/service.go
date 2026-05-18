@@ -44,6 +44,8 @@ type Service struct {
 	errBus            *core.ErrorBus
 	toolBlocklist     []string // models that don't support tools (config override)
 	toolAllowlist     []string // force tool support (config override)
+	multimodal        core.MultimodalConfig
+	visionMemo        *visionEvidenceMemo
 }
 
 // ServiceConfig holds configuration for the LLM service.
@@ -61,6 +63,7 @@ type ServiceConfig struct {
 	ErrBus          *core.ErrorBus         // centralized error reporting
 	ToolBlocklist   []string               // models that don't support tools (config override)
 	ToolAllowlist   []string               // force tool support (config override)
+	Multimodal      core.MultimodalConfig  // runtime-owned media preprocessing settings
 }
 
 // RoleEligibility controls whether a model is eligible for orchestrator and/or
@@ -155,6 +158,8 @@ func NewService(cfg ServiceConfig, store *db.Store) (*Service, error) {
 		errBus:            cfg.ErrBus,
 		toolBlocklist:     cfg.ToolBlocklist,
 		toolAllowlist:     cfg.ToolAllowlist,
+		multimodal:        cfg.Multimodal,
+		visionMemo:        newVisionEvidenceMemo(),
 	}
 	svc.router.SetToolSupportPolicy(cfg.ToolAllowlist, cfg.ToolBlocklist)
 
@@ -460,6 +465,28 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 		}
 		if inferReq.ModelCallTimeout <= 0 {
 			inferReq.ModelCallTimeout = core.ModelCallTimeoutFromCtx(ctx)
+		}
+		if err := s.preprocessImagesForTextOnlyRoute(ctx, &inferReq, client, pm); err != nil {
+			lastErr = err
+			if req.NoEscalate {
+				log.Warn().Err(err).Str("provider", pm.provider).Str("model", pm.model).Msg("measured provider image preprocessing failed")
+			} else {
+				log.Warn().Err(err).Str("provider", pm.provider).Str("model", pm.model).Msg("provider image preprocessing failed, trying next")
+			}
+			if obs := inferenceObserverFromContext(ctx); obs != nil {
+				reasonCode, pressure := classifyInferenceError(err)
+				obs.RecordEvent("fallback_triggered", "error",
+					"fallback triggered during vision preprocessing",
+					"The system could not convert image evidence for a text-only model route.",
+					map[string]any{
+						"provider":    pm.provider,
+						"model":       pm.model,
+						"reason_code": reasonCode,
+					},
+				)
+				obs.SetSummaryField("resource_pressure", pressure)
+			}
+			continue
 		}
 		prepared, err := client.prepareRequest(&inferReq, false)
 		if err != nil {

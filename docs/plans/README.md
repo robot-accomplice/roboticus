@@ -16,6 +16,7 @@ work is listed here as active for the release.
 | [v1.1.0-web-chat-stream-liveness.md](v1.1.0-web-chat-stream-liveness.md) | Pulled forward / v1.0.11 hotfix | Web chat streaming must terminate in visible content or typed visible failure with pipeline-owned finalization |
 | [v1.1.0-browser-backend-carbonyl.md](v1.1.0-browser-backend-carbonyl.md) | Active / next | Browser backend selection + Carbonyl evaluation track |
 | [v1.1.0-benchmark-output-coherence.md](v1.1.0-benchmark-output-coherence.md) | Active / next | Benchmark output readability, grade normalization, and response wrapping |
+| [v1.1.0-media-benchmarking.md](v1.1.0-media-benchmarking.md) | Active / next | Media processing benchmarks for STT, TTS, vision preprocessing, camera, video, and end-to-end media turns |
 | [v1.1.0-mechanic-memory-lifecycle-repair.md](v1.1.0-mechanic-memory-lifecycle-repair.md) | Active / next | Memory lifecycle repair track |
 | [v1.1.0-release-ci-efficiency.md](v1.1.0-release-ci-efficiency.md) | Active / next | Exact-SHA CI evidence reuse without weakening release-specific gates |
 | [v1.1.0-release-promotion-ci.md](v1.1.0-release-promotion-ci.md) | Active / next | Release-promotion CI deduplication without weakening gates |

@@ -51,7 +51,7 @@ func Prepare(ctx context.Context, cfg core.Config, content string, media []chann
 }
 
 func prepareOne(ctx context.Context, cfg core.Config, item channel.MediaAttachment) (llm.ContentPart, string, error) {
-	switch item.Type {
+	switch effectiveMediaType(item) {
 	case channel.MediaAudio:
 		return prepareAudio(ctx, cfg, item)
 	case channel.MediaImage:
@@ -61,6 +61,13 @@ func prepareOne(ctx context.Context, cfg core.Config, item channel.MediaAttachme
 	default:
 		return llm.ContentPart{}, "", fmt.Errorf("unsupported media attachment type %q", item.Type)
 	}
+}
+
+func effectiveMediaType(item channel.MediaAttachment) channel.MediaType {
+	if item.Type != channel.MediaDocument {
+		return item.Type
+	}
+	return channel.DetectMediaType(item.ContentType)
 }
 
 func prepareAudio(ctx context.Context, cfg core.Config, item channel.MediaAttachment) (llm.ContentPart, string, error) {

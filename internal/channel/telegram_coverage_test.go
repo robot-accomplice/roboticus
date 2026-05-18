@@ -105,10 +105,16 @@ func TestTelegramProcessWebhook(t *testing.T) {
 }
 
 func TestTelegramProcessWebhook_MediaMessageIsNotDropped(t *testing.T) {
-	a := NewTelegramAdapter(TelegramConfig{
+	mock := &telegramMockHTTP{
+		responses: []mockResponse{
+			{200, `{"ok":true,"result":{"file_path":"photos/scene.jpg"}}`},
+			{200, `image-bytes`},
+		},
+	}
+	a := NewTelegramAdapterWithHTTP(TelegramConfig{
 		Token:          "tok",
 		AllowedChatIDs: []int64{111},
-	})
+	}, mock)
 	msg, err := a.ProcessWebhook([]byte(`{
 		"update_id":5,
 		"message":{
@@ -137,6 +143,9 @@ func TestTelegramProcessWebhook_MediaMessageIsNotDropped(t *testing.T) {
 	}
 	if msg.Media[0].Type != MediaImage || msg.Media[0].TransportID != "large" || msg.Media[0].SizeBytes != 1000 {
 		t.Fatalf("media = %#v", msg.Media[0])
+	}
+	if got := string(msg.Media[0].Data); got != "image-bytes" {
+		t.Fatalf("webhook media data = %q, want hydrated image bytes", got)
 	}
 }
 

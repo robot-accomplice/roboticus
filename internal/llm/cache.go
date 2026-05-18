@@ -370,6 +370,10 @@ func hashRequest(req *Request) string {
 	for _, m := range req.Messages {
 		h.Write([]byte(m.Role))
 		h.Write([]byte(m.Content))
+		if len(m.ContentParts) > 0 {
+			partBytes, _ := json.Marshal(m.ContentParts)
+			h.Write(partBytes)
+		}
 	}
 	// Include tool definitions in hash so different tool sets don't collide.
 	if len(req.Tools) > 0 {

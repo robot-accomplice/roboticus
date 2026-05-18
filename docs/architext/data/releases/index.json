@@ -294,7 +294,7 @@
       "status": "blocked",
       "posture": "blocked",
       "targetWindow": "Release ceremony after final gates pass",
-      "lastUpdated": "2026-05-17T23:08:00.000+02:00",
+      "lastUpdated": "2026-05-18T11:20:00.000+02:00",
       "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral.",
       "counts": {
         "features": 10,
@@ -303,7 +303,7 @@
         "blockers": 4,
         "complete": 21,
         "inProgress": 2,
-        "planned": 1,
+        "planned": 2,
         "stretch": 0
       },
       "file": "v1-1-0.json"

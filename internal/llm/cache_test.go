@@ -100,3 +100,17 @@ func TestHashRequest_Different(t *testing.T) {
 		t.Error("different requests should produce different hashes")
 	}
 }
+
+func TestHashRequest_DifferentContentParts(t *testing.T) {
+	req1 := &Request{Model: "gpt-4", Messages: []Message{{
+		Role:         "user",
+		ContentParts: []ContentPart{TextPart("Describe this."), ImageBase64Part(MediaTypeImageJPEG, "aW1hZ2UtMQ==")},
+	}}}
+	req2 := &Request{Model: "gpt-4", Messages: []Message{{
+		Role:         "user",
+		ContentParts: []ContentPart{TextPart("Describe this."), ImageBase64Part(MediaTypeImageJPEG, "aW1hZ2UtMg==")},
+	}}}
+	if hashRequest(req1) == hashRequest(req2) {
+		t.Error("requests with different canonical media evidence should produce different hashes")
+	}
+}

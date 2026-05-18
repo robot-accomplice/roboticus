@@ -495,6 +495,13 @@ func (t *TelegramAdapter) ProcessWebhookBatch(data []byte) ([]InboundMessage, er
 		return nil, nil
 	}
 	media := telegramMediaAttachments(msg)
+	if len(media) > 0 {
+		var err error
+		media, err = t.hydrateTelegramMedia(context.Background(), media)
+		if err != nil {
+			return nil, err
+		}
+	}
 	content := telegramMessageContent(msg)
 	if content == "" && len(media) == 0 {
 		return nil, nil

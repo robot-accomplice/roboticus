@@ -37,6 +37,34 @@ func TestPrepare_ImageAttachmentCreatesCanonicalImagePart(t *testing.T) {
 	}
 }
 
+func TestPrepare_DocumentAttachmentWithImageMIMECreatesCanonicalImagePart(t *testing.T) {
+	result, err := Prepare(context.Background(), core.DefaultConfig(), "Describe this image.", []channel.MediaAttachment{{
+		Type:        channel.MediaDocument,
+		Filename:    "scene.jpeg",
+		ContentType: "image/jpeg",
+		Data:        []byte("image-bytes"),
+	}})
+	if err != nil {
+		t.Fatalf("prepare document image: %v", err)
+	}
+	if result.Content != "Describe this image." {
+		t.Fatalf("content = %q", result.Content)
+	}
+	if len(result.Parts) != 2 {
+		t.Fatalf("parts len = %d, want text + image", len(result.Parts))
+	}
+	image := result.Parts[1]
+	if image.Type != llm.ContentPartImageBase64 {
+		t.Fatalf("document image type = %q, want %q; part = %#v", image.Type, llm.ContentPartImageBase64, image)
+	}
+	if image.Name != "scene.jpeg" || image.MediaType != "image/jpeg" {
+		t.Fatalf("document image metadata = %#v", image)
+	}
+	if image.Retention != llm.RetentionEphemeral || image.Consent != llm.ConsentGranted {
+		t.Fatalf("document image policy = consent:%q retention:%q", image.Consent, image.Retention)
+	}
+}
+
 func TestPrepare_ImageOnlyMessageUsesTextProjection(t *testing.T) {
 	result, err := Prepare(context.Background(), core.DefaultConfig(), "", []channel.MediaAttachment{{
 		Type:        channel.MediaImage,
