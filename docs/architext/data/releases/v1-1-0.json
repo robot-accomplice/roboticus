@@ -135,7 +135,7 @@
         "title": "Final release gates after latest changes",
         "kind": "test",
         "status": "in-progress",
-        "summary": "Full local behavior soak passed 36/36 after stream finalization, retry taxonomy, and live-web-evidence fail-closed fixes. The log monitor reported zero same-turn retry_model_call_wait findings; remaining model-call pressure is classified as stress-only multi_step_model_call_wait. DeepSeek diagnostic behavior soaks remain blocked because the selected DeepSeek routes, including a pinned deepseek/deepseek-chat full diagnostic, returned provider governor/auth failures instead of completing as compatibility evidence. Provider auth rejection and circuit-open state now have distinct telemetry classes so they are not misread as model quality or framework behavior.",
+        "summary": "Full local behavior soak passed 36/36 after stream finalization, retry taxonomy, and live-web-evidence fail-closed fixes. The log monitor reported zero same-turn retry_model_call_wait findings; remaining model-call pressure is classified as stress-only multi_step_model_call_wait. DeepSeek diagnostic behavior soaks remain blocked because the preferred funded route `deepseek/deepseek-v4-pro` returned provider governor/auth failures instead of completing as compatibility evidence. Provider auth rejection and circuit-open state now have distinct telemetry classes so they are not misread as model quality or framework behavior.",
         "owner": "maintainer",
         "priority": "critical",
         "workstreamId": "release-gates",
@@ -171,9 +171,7 @@
           "/tmp/roboticus-v1.1.0-local-behavior-soak-20260517-225209.json",
           "/tmp/roboticus-v1.1.0-capability-denial-targeted-20260517-225022.json",
           "/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-20260517-230637.json",
-          "/tmp/roboticus-v1.1.0-deepseek-flash-behavior-soak-20260517-230933.json",
-          "/tmp/roboticus-v1.1.0-deepseek-chat-geopolitical-20260517-233226.json",
-          "/tmp/roboticus-v1.1.0-deepseek-chat-full-diagnostic-20260518-074112.json"
+          "/tmp/roboticus-v1.1.0-deepseek-flash-behavior-soak-20260517-230933.json"
         ]
       },
       {
@@ -271,7 +269,7 @@
         "title": "Local and DeepSeek behavior soaks",
         "kind": "test",
         "status": "blocked",
-        "summary": "The latest full local behavior soak from the hydrated clone passed 36/36 scenario checks, including the new greeting-plus-current-weather route, with all scorecard families at A and zero release-gate log findings. Retry telemetry has been tightened so only explicit guard/verifier/provider-fallback/tool-repair paths count as retry model-call waits; ordinary same-turn follow-up model calls are tracked separately. The DeepSeek diagnostic behavior soaks on deepseek/deepseek-v4-pro and deepseek/deepseek-v4-flash both ended 34/36 because the selected DeepSeek route returned Authentication Fails (governor) during provider attempts. A pinned deepseek/deepseek-chat full diagnostic reproduced the governor/auth failure while preserving it as provider_authentication_failure telemetry with zero retry pressure findings.",
+        "summary": "The latest full local behavior soak from the hydrated clone passed 36/36 scenario checks, including the new greeting-plus-current-weather route, with all scorecard families at A and zero release-gate log findings. Retry telemetry has been tightened so only explicit guard/verifier/provider-fallback/tool-repair paths count as retry model-call waits; ordinary same-turn follow-up model calls are tracked separately. The DeepSeek diagnostic behavior soak on the preferred funded route deepseek/deepseek-v4-pro ended 34/36 because the selected DeepSeek route returned Authentication Fails (governor) during provider attempts.",
         "owner": "maintainer",
         "priority": "high",
         "workstreamId": "release-gates",
@@ -290,9 +288,7 @@
           "/tmp/roboticus-v1.1.0-local-behavior-soak-20260517-225209.json",
           "/tmp/roboticus-v1.1.0-capability-denial-targeted-20260517-225022.json",
           "/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-20260517-230637.json",
-          "/tmp/roboticus-v1.1.0-deepseek-flash-behavior-soak-20260517-230933.json",
-          "/tmp/roboticus-v1.1.0-deepseek-chat-geopolitical-20260517-233226.json",
-          "/tmp/roboticus-v1.1.0-deepseek-chat-full-diagnostic-20260518-074112.json"
+          "/tmp/roboticus-v1.1.0-deepseek-flash-behavior-soak-20260517-230933.json"
         ]
       },
       {
@@ -656,7 +652,7 @@
       "owner": "maintainer",
       "status": "in-progress",
       "posture": "at-risk",
-      "summary": "Unit, lint, race, Architext, live smoke, soak/fuzz, first-party API-boundary contracts, focused runtime package gates, and full local behavior soak gates passed. DeepSeek diagnostic behavior soaks are blocked by provider governor failures on all tested DeepSeek routes, including a pinned deepseek-chat full diagnostic. Provider auth rejection and circuit-open state now remain distinct in diagnostics. Remaining release gates are live/manual evidence blockers, a valid DeepSeek diagnostic rerun after provider access is corrected, plus the final architecture audit after the complete diff.",
+      "summary": "Unit, lint, race, Architext, live smoke, soak/fuzz, first-party API-boundary contracts, focused runtime package gates, and full local behavior soak gates passed. DeepSeek diagnostic behavior soaks are blocked by provider governor failures on the preferred funded deepseek-v4-pro route. Provider auth rejection and circuit-open state now remain distinct in diagnostics. Remaining release gates are live/manual evidence blockers, a valid DeepSeek diagnostic rerun after provider access is corrected, plus the final architecture audit after the complete diff.",
       "progress": 82,
       "itemIds": [
         "final-release-gates",
