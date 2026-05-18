@@ -1427,6 +1427,10 @@ func formatOutcomeClass(class llm.ExerciseOutcomeClass) string {
 		return "unreachable"
 	case llm.ExerciseOutcomeCreditExhausted:
 		return "no credits"
+	case llm.ExerciseOutcomeAuthenticationFailure:
+		return "auth fail"
+	case llm.ExerciseOutcomeCircuitOpen:
+		return "circuit open"
 	case llm.ExerciseOutcomeProviderSelection:
 		return "route fail"
 	case llm.ExerciseOutcomeModelUnavailable:

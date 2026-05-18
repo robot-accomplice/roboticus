@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"roboticus/internal/core"
 )
 
 type recordingObserver struct {
@@ -49,6 +51,18 @@ func TestClassifyInferenceError_ActionableProviderBoundaryReasons(t *testing.T) 
 			wantCause: "provider_credit_exhausted",
 		},
 		{
+			name:      "provider auth rejection is access failure",
+			err:       coreErrUnauthorized(`provider deepseek: Authentication Fails (governor)`),
+			wantCode:  "provider_authentication_failure",
+			wantCause: "provider_access_rejected",
+		},
+		{
+			name:      "provider circuit breaker open is breaker state",
+			err:       errors.New("llm error: all providers failed: llm error: provider deepseek circuit breaker open"),
+			wantCode:  "provider_circuit_open",
+			wantCause: "provider_circuit_breaker_open",
+		},
+		{
 			name:      "opaque internal error is server error",
 			err:       errors.New("provider ollama returned 500: internal error"),
 			wantCode:  "provider_server_error",
@@ -68,6 +82,10 @@ func TestClassifyInferenceError_ActionableProviderBoundaryReasons(t *testing.T) 
 			}
 		})
 	}
+}
+
+func coreErrUnauthorized(message string) error {
+	return core.NewError(core.ErrUnauthorized, message)
 }
 
 type observerEvent struct {

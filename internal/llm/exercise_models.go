@@ -38,20 +38,22 @@ import (
 type ExerciseOutcomeClass string
 
 const (
-	ExerciseOutcomeCleanPass           ExerciseOutcomeClass = "clean_pass"
-	ExerciseOutcomeSlowPass            ExerciseOutcomeClass = "slow_pass"
-	ExerciseOutcomeProviderTimeout     ExerciseOutcomeClass = "provider_timeout"
-	ExerciseOutcomeProviderUnreachable ExerciseOutcomeClass = "provider_unreachable"
-	ExerciseOutcomeModelUnavailable    ExerciseOutcomeClass = "model_unavailable"
-	ExerciseOutcomeInvalidRequest      ExerciseOutcomeClass = "invalid_request"
-	ExerciseOutcomeCreditExhausted     ExerciseOutcomeClass = "provider_credit_exhausted"
-	ExerciseOutcomeProviderServerError ExerciseOutcomeClass = "provider_server_error"
-	ExerciseOutcomeProviderSelection   ExerciseOutcomeClass = "provider_selection_failure"
-	ExerciseOutcomeRunnerFailure       ExerciseOutcomeClass = "runner_failure"
-	ExerciseOutcomeTransportError      ExerciseOutcomeClass = "transport_error"
-	ExerciseOutcomeValidityAmbiguous   ExerciseOutcomeClass = "validity_ambiguous"
-	ExerciseOutcomeEmptyResponse       ExerciseOutcomeClass = "empty_response"
-	ExerciseOutcomeQualityGateFailure  ExerciseOutcomeClass = "quality_gate_failure"
+	ExerciseOutcomeCleanPass             ExerciseOutcomeClass = "clean_pass"
+	ExerciseOutcomeSlowPass              ExerciseOutcomeClass = "slow_pass"
+	ExerciseOutcomeProviderTimeout       ExerciseOutcomeClass = "provider_timeout"
+	ExerciseOutcomeProviderUnreachable   ExerciseOutcomeClass = "provider_unreachable"
+	ExerciseOutcomeModelUnavailable      ExerciseOutcomeClass = "model_unavailable"
+	ExerciseOutcomeInvalidRequest        ExerciseOutcomeClass = "invalid_request"
+	ExerciseOutcomeAuthenticationFailure ExerciseOutcomeClass = "provider_authentication_failure"
+	ExerciseOutcomeCreditExhausted       ExerciseOutcomeClass = "provider_credit_exhausted"
+	ExerciseOutcomeCircuitOpen           ExerciseOutcomeClass = "provider_circuit_open"
+	ExerciseOutcomeProviderServerError   ExerciseOutcomeClass = "provider_server_error"
+	ExerciseOutcomeProviderSelection     ExerciseOutcomeClass = "provider_selection_failure"
+	ExerciseOutcomeRunnerFailure         ExerciseOutcomeClass = "runner_failure"
+	ExerciseOutcomeTransportError        ExerciseOutcomeClass = "transport_error"
+	ExerciseOutcomeValidityAmbiguous     ExerciseOutcomeClass = "validity_ambiguous"
+	ExerciseOutcomeEmptyResponse         ExerciseOutcomeClass = "empty_response"
+	ExerciseOutcomeQualityGateFailure    ExerciseOutcomeClass = "quality_gate_failure"
 )
 
 type ExerciseWarmupMode string
@@ -598,6 +600,15 @@ func classifyExerciseFailure(err error, latencyMs int64, promptTimeout time.Dura
 		return ExerciseOutcomeProviderTimeout
 	}
 	msg := strings.ToLower(err.Error())
+	if errors.Is(err, core.ErrUnauthorized) ||
+		strings.Contains(msg, "unauthorized") ||
+		strings.Contains(msg, "authentication fails") ||
+		strings.Contains(msg, "authentication failed") ||
+		strings.Contains(msg, "invalid api key") ||
+		strings.Contains(msg, "invalid_api_key") ||
+		strings.Contains(msg, "permission denied") {
+		return ExerciseOutcomeAuthenticationFailure
+	}
 	if errors.Is(err, core.ErrCreditExhausted) ||
 		strings.Contains(msg, "credit exhausted") ||
 		strings.Contains(msg, "credits exhausted") ||
@@ -609,6 +620,10 @@ func classifyExerciseFailure(err error, latencyMs int64, promptTimeout time.Dura
 		strings.Contains(msg, "no tokens left") ||
 		strings.Contains(msg, "account_suspended") {
 		return ExerciseOutcomeCreditExhausted
+	}
+	if strings.Contains(msg, "circuit breaker open") ||
+		strings.Contains(msg, "circuit breaker force-opened") {
+		return ExerciseOutcomeCircuitOpen
 	}
 	if strings.Contains(msg, "timeout") ||
 		strings.Contains(msg, "deadline exceeded") ||
@@ -622,8 +637,7 @@ func classifyExerciseFailure(err error, latencyMs int64, promptTimeout time.Dura
 	if strings.Contains(msg, "no providers available") ||
 		strings.Contains(msg, "no provider available") ||
 		strings.Contains(msg, "no eligible provider") ||
-		strings.Contains(msg, "no eligible model") ||
-		strings.Contains(msg, "circuit breaker open") {
+		strings.Contains(msg, "no eligible model") {
 		return ExerciseOutcomeProviderSelection
 	}
 	if ProviderContractErrorSignature(msg) {
@@ -700,7 +714,9 @@ func exerciseOutcomeCountsAsEfficacyEvidence(class ExerciseOutcomeClass) bool {
 		ExerciseOutcomeProviderUnreachable,
 		ExerciseOutcomeModelUnavailable,
 		ExerciseOutcomeInvalidRequest,
+		ExerciseOutcomeAuthenticationFailure,
 		ExerciseOutcomeCreditExhausted,
+		ExerciseOutcomeCircuitOpen,
 		ExerciseOutcomeProviderServerError,
 		ExerciseOutcomeProviderSelection,
 		ExerciseOutcomeRunnerFailure,

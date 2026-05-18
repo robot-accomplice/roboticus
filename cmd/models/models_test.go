@@ -811,9 +811,11 @@ func TestFormatExerciseTimeoutScaleExplainsWarmupAndComplexity(t *testing.T) {
 
 func TestFormatOutcomeClassUsesConciseOperatorLabels(t *testing.T) {
 	cases := map[llm.ExerciseOutcomeClass]string{
-		llm.ExerciseOutcomeProviderTimeout:    "llm timeout",
-		llm.ExerciseOutcomeQualityGateFailure: "quality fail",
-		llm.ExerciseOutcomeInvalidRequest:     "bad request",
+		llm.ExerciseOutcomeProviderTimeout:       "llm timeout",
+		llm.ExerciseOutcomeQualityGateFailure:    "quality fail",
+		llm.ExerciseOutcomeInvalidRequest:        "bad request",
+		llm.ExerciseOutcomeAuthenticationFailure: "auth fail",
+		llm.ExerciseOutcomeCircuitOpen:           "circuit open",
 	}
 	for class, want := range cases {
 		if got := formatOutcomeClass(class); got != want {

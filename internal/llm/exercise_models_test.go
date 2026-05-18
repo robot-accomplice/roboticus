@@ -847,7 +847,16 @@ func TestExerciseModels_ProviderBoundaryFailuresUseActionableOutcomeClasses(t *t
 			promptTimeout: 5 * time.Minute,
 			start:         ready,
 			end:           ready,
-			want:          ExerciseOutcomeProviderSelection,
+			want:          ExerciseOutcomeCircuitOpen,
+		},
+		{
+			name:          "provider auth rejection is access failure",
+			err:           core.NewError(core.ErrUnauthorized, "provider deepseek: Authentication Fails (governor)"),
+			latencyMs:     120,
+			promptTimeout: 5 * time.Minute,
+			start:         ready,
+			end:           ready,
+			want:          ExerciseOutcomeAuthenticationFailure,
 		},
 		{
 			name:          "runner failure",
