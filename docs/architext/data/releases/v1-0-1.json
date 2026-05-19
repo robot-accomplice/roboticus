@@ -2,7 +2,7 @@
   "id": "v1-0-1",
   "version": "1.0.1",
   "name": "Roboticus 1.0.1",
-  "status": "released",
+  "status": "completed",
   "posture": "shipped",
   "summary": "Memory recall was fundamentally broken — asking Duncan about past topics produced confabulated responses instead of actual stored memories. Root cause was a chain of 5 compounding issues spanning the retrieval pipeline, prompt injection, memory indexing, tool surface, and LLM serialization.",
   "targetDate": "2026-04-12",

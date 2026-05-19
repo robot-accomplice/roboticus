@@ -2,7 +2,7 @@
   "id": "v1-0-9",
   "version": "1.0.9",
   "name": "Roboticus 1.0.9",
-  "status": "released",
+  "status": "completed",
   "posture": "shipped",
   "summary": "`v1.0.9` is the public binary hotfix for the post-`v1.0.8` vault/web/artifact behavior fixes.",
   "targetDate": "2026-05-06",

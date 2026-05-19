@@ -2,7 +2,7 @@
   "id": "v1-0-3",
   "version": "1.0.3",
   "name": "Roboticus 1.0.3",
-  "status": "released",
+  "status": "completed",
   "posture": "shipped",
   "summary": "WebSocket-first dashboard architecture replacing all HTTP polling, struct-driven settings schema derived from the Config struct, plugin/app catalog with registry fallback, and a sweep of workspace/theme/layout bug fixes. Zero `setInterval` calls survive in the dashboard.",
   "targetDate": "2026-04-12",

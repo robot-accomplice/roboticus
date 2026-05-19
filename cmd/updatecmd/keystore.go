@@ -78,7 +78,7 @@ var keystoreListCmd = &cobra.Command{
 
 var keystoreSetCmd = &cobra.Command{
 	Use:   "set <KEY> [VALUE]",
-	Short: "Set or update a provider API key",
+	Short: "Set or update a provider key or named secret",
 	Args:  cobra.RangeArgs(1, 2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		key := args[0]
@@ -100,7 +100,7 @@ var keystoreSetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		secretName := providerKeystoreName(key)
+		secretName := keystoreSetName(key)
 		if err := ks.Set(secretName, value); err != nil {
 			return err
 		}
@@ -122,7 +122,7 @@ var keystoreGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		if localKeystoreHasProviderKey(ks, key) {
+		if localKeystoreHasKey(ks, key) {
 			fmt.Printf("%s: configured\n", key)
 			return nil
 		}
@@ -133,7 +133,7 @@ var keystoreGetCmd = &cobra.Command{
 
 var keystoreRemoveCmd = &cobra.Command{
 	Use:   "remove <KEY>",
-	Short: "Remove a provider API key",
+	Short: "Remove a provider key or named secret",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		key := args[0]
@@ -142,7 +142,7 @@ var keystoreRemoveCmd = &cobra.Command{
 			return err
 		}
 		removed := false
-		for _, name := range providerKeystoreNames(key) {
+		for _, name := range keystoreLookupNames(key) {
 			if err := ks.Delete(name); err == nil {
 				removed = true
 			}
@@ -180,7 +180,7 @@ var keystoreImportCmd = &cobra.Command{
 		}
 		rows := [][]string{}
 		for key, value := range entries {
-			secretName := providerKeystoreName(key)
+			secretName := keystoreSetName(key)
 			if err := ks.Set(secretName, value); err != nil {
 				fmt.Fprintf(os.Stderr, "  failed to set %q: %v\n", key, err)
 				continue
@@ -205,6 +205,61 @@ func providerKeystoreName(key string) string {
 
 func providerKeystoreNames(key string) []string {
 	return core.ProviderKeystoreNames(key)
+}
+
+func keystoreSetName(key string) string {
+	key = strings.TrimSpace(strings.TrimPrefix(key, "keystore:"))
+	if isExactSecretName(key) {
+		return strings.ToLower(key)
+	}
+	return providerKeystoreName(key)
+}
+
+func keystoreLookupNames(key string) []string {
+	key = strings.TrimSpace(strings.TrimPrefix(key, "keystore:"))
+	seen := map[string]bool{}
+	var names []string
+	add := func(name string) {
+		name = strings.TrimSpace(name)
+		if name == "" || seen[name] {
+			return
+		}
+		seen[name] = true
+		names = append(names, name)
+	}
+	if key != "" {
+		add(key)
+		add(strings.ToLower(key))
+	}
+	for _, name := range providerKeystoreNames(key) {
+		add(name)
+	}
+	return names
+}
+
+func isExactSecretName(key string) bool {
+	lower := strings.ToLower(strings.TrimSpace(key))
+	if lower == "" {
+		return false
+	}
+	if strings.HasPrefix(lower, "provider_key:") || strings.HasSuffix(lower, "_api_key") {
+		return false
+	}
+	for _, suffix := range []string{"_token", "_password", "_secret", "_path"} {
+		if strings.HasSuffix(lower, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+func localKeystoreHasKey(ks *core.Keystore, key string) bool {
+	for _, name := range keystoreLookupNames(key) {
+		if ks.GetOrEmpty(name) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func localKeystoreHasProviderKey(ks *core.Keystore, key string) bool {

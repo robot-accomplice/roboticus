@@ -2,11 +2,11 @@
   "id": "v1-1-0",
   "version": "1.1.0",
   "name": "Roboticus v1.1.0 Release Readiness",
-  "status": "blocked",
+  "status": "implementing",
   "posture": "blocked",
   "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral.",
   "targetWindow": "Release ceremony after final gates pass",
-  "lastUpdated": "2026-05-18T11:20:00.000+02:00",
+  "lastUpdated": "2026-05-19T09:50:00.000+02:00",
   "updateSource": ".codex/v1.1.0-release-status.html; docs/testing/v1.1.0-manual-release-drill.md; docs/releases/v1.1.0-release-notes.md; docs/plans/v1.1.0-benchmark-output-coherence.md; docs/plans/v1.1.0-media-benchmarking.md",
   "scope": {
     "required": [
@@ -32,21 +32,22 @@
         "title": "Practical DeepSeek media gate",
         "kind": "test",
         "status": "blocked",
-        "summary": "Web audio/TTS passed on DeepSeek. Web image passes through normal WebSocket media ingress, runtime-owned vision preprocessing, and final DeepSeek response. Telegram voice-note proof reaches central media ingress and STT. Spoken weather and fresh external-info tests exposed central web-read evidence handling, then practical flight lookup exposed optional executable-backed web-tool availability drift; route-contract tests, fail-closed live-web-evidence blockers, and executable availability prevention are now in place. Telegram photo now reaches central image evidence, vision preprocessing, and final DeepSeek response.",
+        "summary": "Web audio/TTS passed on DeepSeek. Web image passes through normal WebSocket media ingress, runtime-owned vision preprocessing, and final DeepSeek response. Telegram voice-note proof reaches central media ingress and STT. Spoken weather and fresh external-info tests exposed central web-read evidence handling, then practical flight lookup exposed optional executable-backed web-tool availability drift; route-contract tests, fail-closed live-web-evidence blockers, and executable availability prevention are now in place. Telegram photo now reaches central image evidence, vision preprocessing, and final DeepSeek response. A practical Telegram current-info correction drill on DeepSeek v4 pro completed without silent death and exposed exact-secret keystore CLI truth debt.",
         "owner": "maintainer",
         "priority": "critical",
         "workstreamId": "media-proofs",
         "dependsOn": [
           "agency-live-proof"
         ],
-        "rationale": "The latest DeepSeek Web audio/TTS rerun passed through the normal Web path. The image leg originally exposed DeepSeek rejecting image_url content, then verifier retry erasure and media-cache replay defects. Runtime-owned vision preprocessing, retry preservation, and media cache bypass now allow the normal Web surface to pass visual proof through final route deepseek/deepseek-v4-flash. The first Telegram voice-note proof reached central media ingress but failed before pipeline execution because channel-native Ogg/Opus audio was not normalized before whisper.cpp STT. The next Telegram proof transcribed the weather request correctly, then exposed central current-info classification and web-read tool-selection debt; focused route-contract tests now cover the central fix. A later practical flight lookup exposed a related prevention gap: executable-backed web tools could be advertised when enabled even if the daemon environment could not resolve their executable, despite durable path settings such as `web_tools.ghola_path`. Runtime model-visible tool registration now validates executable-backed tools before advertising them and falls back to the default public search endpoint when `web_search_url` is malformed. The `2026-05-18` Telegram photo proof then exposed webhook/polling media parity debt and generic-document image downgrade. Both were fixed centrally: webhook media is hydrated before pipeline ingress, and media ingress classifies `image/*` documents as canonical image evidence. The rerun used central vision preprocessing through ollama/gemma3:4b-it-qat and final answer route deepseek/deepseek-v4-pro. User-facing Telegram delivery was confirmed. The same run exposed verifier/recovery duplicate vision preprocessing; turn-scoped memoization is required so the same media evidence is not reinterpreted repeatedly inside one turn. The remaining voice/current-info rerun evidence is still required.",
+        "rationale": "The latest DeepSeek Web audio/TTS rerun passed through the normal Web path. The image leg originally exposed DeepSeek rejecting image_url content, then verifier retry erasure and media-cache replay defects. Runtime-owned vision preprocessing, retry preservation, and media cache bypass now allow the normal Web surface to pass visual proof through final route deepseek/deepseek-v4-flash. The first Telegram voice-note proof reached central media ingress but failed before pipeline execution because channel-native Ogg/Opus audio was not normalized before whisper.cpp STT. The next Telegram proof transcribed the weather request correctly, then exposed central current-info classification and web-read tool-selection debt; focused route-contract tests now cover the central fix. A later practical flight lookup exposed a related prevention gap: executable-backed web tools could be advertised when enabled even if the daemon environment could not resolve their executable, despite durable path settings such as `web_tools.ghola_path`. Runtime model-visible tool registration now validates executable-backed tools before advertising them and falls back to the default public search endpoint when `web_search_url` is malformed. The `2026-05-18` Telegram photo proof then exposed webhook/polling media parity debt and generic-document image downgrade. Both were fixed centrally: webhook media is hydrated before pipeline ingress, and media ingress classifies `image/*` documents as canonical image evidence. The rerun used central vision preprocessing through ollama/gemma3:4b-it-qat and final answer route deepseek/deepseek-v4-pro. User-facing Telegram delivery was confirmed. The same run exposed verifier/recovery duplicate vision preprocessing; turn-scoped memoization is required so the same media evidence is not reinterpreted repeatedly inside one turn. A `2026-05-19` Telegram current-info correction drill completed on deepseek/deepseek-v4-pro with a long-running typing indicator and a bounded MeteoSwiss answer after operator correction from phonetic misrecognition to Meyrin. That drill exposed a separate CLI truth defect: exact non-provider secrets such as `telegram_bot_token` can be listed and used by the daemon while `keystore get` falsely reports `not found` because the command only checks provider aliases. The remaining voice/current-info rerun and exact-secret keystore regression evidence are still required.",
         "decisionSource": "docs/testing/v1.1.0-manual-release-drill.md",
         "evidence": [
           "docs/testing/v1.1.0-manual-release-drill.md",
           "docs/testing/v1.1.0-practical-deepseek-media-drill.md",
           "/tmp/roboticus-v1.1-web-deepseek-vision-preprocess-drill.json",
           "/tmp/roboticus-v1.1-telegram-media-proof.log",
-          "/tmp/roboticus-v1.1-telegram-deepseek-media-rerun3.log"
+          "/tmp/roboticus-v1.1-telegram-deepseek-media-rerun3.log",
+          "/tmp/roboticus-v1.1-telegram-deepseek-current-info-proof.log"
         ]
       },
       {

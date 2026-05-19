@@ -2,7 +2,7 @@
   "id": "v1-0-4",
   "version": "1.0.4",
   "name": "Roboticus 1.0.4",
-  "status": "released",
+  "status": "completed",
   "posture": "shipped",
   "summary": "Comprehensive hardening release: security-first fixes (Store.DB() removed, wallet passphrase keystore-only, delivery queue recovery), pipeline refactored from 874-line monolith to 16 named stage methods, two new apps (Eastern/Western Philosophy), two new plugins (Codex CLI, Web Research), dashboard settings overhaul (16 hand-crafted sections, struct-driven s",
   "targetDate": "2026-04-14",

@@ -120,6 +120,46 @@ func TestKeystoreSetCmd_NormalizesEnvironmentStyleProviderAlias(t *testing.T) {
 	}
 }
 
+func TestKeystoreSetGetRemoveCmd_SupportsExactNamedSecrets(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("ROBOTICUS_MASTER_KEY", "test-pass")
+
+	if err := keystoreSetCmd.RunE(keystoreSetCmd, []string{"telegram_bot_token", "123:token"}); err != nil {
+		t.Fatalf("keystore set exact secret: %v", err)
+	}
+
+	path := filepath.Join(home, ".roboticus", "keystore.enc")
+	ks, err := core.OpenKeystore(core.KeystoreConfig{Path: path, Passphrase: "test-pass"})
+	if err != nil {
+		t.Fatalf("open keystore: %v", err)
+	}
+	if got := ks.GetOrEmpty("telegram_bot_token"); got != "123:token" {
+		t.Fatalf("telegram_bot_token = %q, want exact stored secret", got)
+	}
+	if got := ks.GetOrEmpty("telegram_bot_token_api_key"); got != "" {
+		t.Fatalf("telegram_bot_token_api_key = %q, want no provider-style alias", got)
+	}
+	if !localKeystoreHasKey(ks, "telegram_bot_token") {
+		t.Fatal("exact named secret should be visible to keystore status lookup")
+	}
+
+	if err := keystoreGetCmd.RunE(keystoreGetCmd, []string{"telegram_bot_token"}); err != nil {
+		t.Fatalf("keystore get exact secret: %v", err)
+	}
+	if err := keystoreRemoveCmd.RunE(keystoreRemoveCmd, []string{"telegram_bot_token"}); err != nil {
+		t.Fatalf("keystore remove exact secret: %v", err)
+	}
+
+	ks2, err := core.OpenKeystore(core.KeystoreConfig{Path: path, Passphrase: "test-pass"})
+	if err != nil {
+		t.Fatalf("reopen keystore: %v", err)
+	}
+	if got := ks2.GetOrEmpty("telegram_bot_token"); got != "" {
+		t.Fatalf("telegram_bot_token should be removed, got %q", got)
+	}
+}
+
 func TestKeystoreRemoveCmd_RemovesConventionalAndLegacyProviderKeys(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

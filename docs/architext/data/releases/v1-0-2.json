@@ -2,7 +2,7 @@
   "id": "v1-0-2",
   "version": "1.0.2",
   "name": "Roboticus 1.0.2",
-  "status": "released",
+  "status": "completed",
   "posture": "shipped",
   "summary": "Comprehensive parity sweep: bot command parity with Rust, FTS coverage for all memory tiers, auto-indexing at ingestion, security claim wiring, CLI command parity, model baselining for memory recall, and banner version fix.",
   "targetDate": "2026-04-12",

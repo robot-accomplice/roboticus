@@ -2,7 +2,7 @@
   "id": "v1-0-5",
   "version": "1.0.5",
   "name": "Roboticus 1.0.5",
-  "status": "released",
+  "status": "completed",
   "posture": "shipped",
   "summary": "Agentic retrieval architecture: systemic redesign of the memory retrieval pipeline around a 13-layer reference architecture for agentic AI systems. Replaces the previous \"embed query → search vector DB\" approach with intent-driven routing, evidence filtering, query decomposition, structured context assembly, and post-turn reflection. Working memory now persi",
   "targetDate": "2026-04-14",

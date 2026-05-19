@@ -2,7 +2,7 @@
   "id": "v1-0-11",
   "version": "1.0.11",
   "name": "Roboticus 1.0.11",
-  "status": "released",
+  "status": "completed",
   "posture": "shipped",
   "summary": "`v1.0.11` is a patch hotfix for two production-impacting defects found after `v1.0.10`:",
   "targetDate": "2026-05-07",

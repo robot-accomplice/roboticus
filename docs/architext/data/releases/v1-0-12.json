@@ -2,7 +2,7 @@
   "id": "v1-0-12",
   "version": "1.0.12",
   "name": "Roboticus 1.0.12",
-  "status": "released",
+  "status": "completed",
   "posture": "shipped",
   "summary": "`v1.0.12` is a patch release for release-asset download resilience.",
   "targetDate": "2026-05-08",
