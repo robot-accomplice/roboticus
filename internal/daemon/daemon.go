@@ -260,6 +260,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 			Behavior: llm.ProviderBehavior{
 				RequireReasoningContentForToolCalls: pc.Behavior.RequiresReasoningContentForToolCalls(),
 				RejectImageContent:                  pc.Behavior.RejectsImageContent(),
+				RejectRequiredToolChoice:            pc.Behavior.RejectsRequiredToolChoice(),
 			},
 		})
 	}
@@ -884,11 +885,14 @@ func registerWebTools(tools *agent.ToolRegistry, cfg core.WebToolsConfig) {
 		if !validWebSearchURL(searchURL) {
 			log.Warn().
 				Str("configured_url", cfg.WebSearchURL).
-				Str("fallback_url", core.DefaultWebSearchURL).
-				Msg("web_search URL invalid; using default public search endpoint")
-			searchURL = core.DefaultWebSearchURL
+				Msg("web_search disabled because no valid search API/gateway is configured")
+		} else if consumerSearchPageURL(searchURL) {
+			log.Warn().
+				Str("configured_url", cfg.WebSearchURL).
+				Msg("web_search disabled because consumer search pages are not supported search APIs")
+		} else {
+			registerAvailableTool(tools, agenttools.NewWebSearchTool(searchURL, cfg.WebSearchAPIKey))
 		}
-		registerAvailableTool(tools, agenttools.NewWebSearchTool(searchURL, cfg.WebSearchAPIKey))
 	}
 	if cfg.HTTPFetchEnabled {
 		registerAvailableTool(tools, agenttools.NewHTTPFetchTool())
@@ -920,10 +924,26 @@ func registerAvailableTool(registry *agent.ToolRegistry, tool agenttools.Tool) b
 func validWebSearchURL(raw string) bool {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return true
+		return false
 	}
 	parsed, err := url.Parse(trimmed)
 	return err == nil && parsed.Scheme != "" && parsed.Host != ""
+}
+
+func consumerSearchPageURL(raw string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(parsed.Hostname())
+	path := strings.ToLower(parsed.EscapedPath())
+	if strings.Contains(host, "duckduckgo.com") && host != "api.duckduckgo.com" {
+		return true
+	}
+	if (host == "google.com" || strings.HasSuffix(host, ".google.com")) && host != "www.googleapis.com" {
+		return true
+	}
+	return strings.Contains(path, "/html")
 }
 
 func buildPluginRegistry(cfg *core.Config) (*plugin.Registry, error) {

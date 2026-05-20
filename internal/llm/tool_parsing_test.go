@@ -72,6 +72,41 @@ func TestParseToolCallsFromText_FlexibleFieldNames(t *testing.T) {
 	}
 }
 
+func TestParseToolCallsFromText_FunctionCallMarker(t *testing.T) {
+	content := `Let me fetch that.
+{"functionCall":{"name":"web_search","parameters":{"query":"weather in Meyrin Switzerland"}}}`
+
+	calls := ParseToolCallsFromText(content)
+	if len(calls) != 1 {
+		t.Fatalf("got %d calls, want 1", len(calls))
+	}
+	if calls[0].Function.Name != "web_search" {
+		t.Fatalf("name = %q, want web_search", calls[0].Function.Name)
+	}
+	if !strings.Contains(calls[0].Function.Arguments, "Meyrin Switzerland") {
+		t.Fatalf("arguments = %q, want query payload", calls[0].Function.Arguments)
+	}
+	stripped := StripToolCallsFromText(content)
+	if strings.Contains(stripped, "functionCall") || strings.Contains(stripped, "web_search") {
+		t.Fatalf("stripped content leaked functionCall payload: %q", stripped)
+	}
+	if stripped != "Let me fetch that." {
+		t.Fatalf("stripped content = %q, want lead-in text", stripped)
+	}
+}
+
+func TestParseToolCallsFromText_TruncatedFunctionCallMarker(t *testing.T) {
+	content := `{"functionCall":{"name":"http_fetch","parameters":{"url":"https://example.com/weather"`
+
+	calls := ParseToolCallsFromText(content)
+	if len(calls) != 1 {
+		t.Fatalf("got %d calls, want 1", len(calls))
+	}
+	if calls[0].Function.Name != "http_fetch" {
+		t.Fatalf("name = %q, want http_fetch", calls[0].Function.Name)
+	}
+}
+
 func TestParseToolCallsFromText_ShorthandName(t *testing.T) {
 	// Shorthand: {"tool_call": "bash", "params": {"command": "ls"}}
 	content := `{"tool_call": "bash", "params": {"command": "ls"}}`

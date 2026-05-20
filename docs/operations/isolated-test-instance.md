@@ -45,6 +45,7 @@ state:
 | `hydrate` | Expand an archive into a non-production test home. |
 | `refresh` | Wipe a non-production test home and rehydrate it from the archive. |
 | `fresh` | Create a clean non-production home for fresh-install tests. |
+| `verify-provider` | Verify provider access from a non-production home through Roboticus runtime key resolution. |
 
 Behavior soaks, manual drills, and first-party UI validation must consume a home
 created by `hydrate`, `refresh`, or `fresh`. Ad hoc config-only copies are not
@@ -73,6 +74,26 @@ machine identity at `<instance>/machine-id` when an explicit non-production
 config selects that instance. A test run that points `--config` at
 `~/.roboticus-dev/roboticus.toml` but reads `~/.roboticus/keystore.enc` or
 `~/.roboticus-dev/.roboticus/keystore.enc` is invalid release evidence.
+
+Provider access must be proven through the same runtime path that inference
+uses. Do not use shell scripts that scrape `roboticus keystore get`, because
+that command is intentionally status-only and never returns a secret. The
+repeatable provider proof is:
+
+```sh
+scripts/manage-roboticus-test-instance.py verify-provider \
+  --target ~/.roboticus-dev \
+  --repo-root /path/to/roboticus \
+  --provider deepseek \
+  --model deepseek/deepseek-v4-pro \
+  --json
+```
+
+This delegates to `roboticus keystore verify-provider`, which opens the
+selected instance config, resolves keys through the runtime provider lookup
+cascade, sends a minimal provider request through the LLM client, and reports
+only provider/model/status evidence. A provider diagnostic that bypasses this
+path is attribution evidence at most, not release-gate proof.
 
 ## Archive Semantics
 
@@ -120,6 +141,7 @@ Every release-gate run that uses local state must record:
 - mode: `hydrate`, `refresh`, or `fresh`
 - archive path and archive hash when hydrated
 - hydrated test home path
+- provider verification result for any cloud provider used by diagnostic soaks
 - source health summary
 - database quick-check result
 - confirmation that production paths were not used as runtime paths

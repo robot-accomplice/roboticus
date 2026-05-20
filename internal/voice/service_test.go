@@ -3,6 +3,8 @@ package voice
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -59,5 +61,44 @@ func TestNewService_WhisperCPPRequiresModelPath(t *testing.T) {
 	var vErr *Error
 	if !errors.As(err, &vErr) || vErr.Class != FailureUnavailable {
 		t.Fatalf("error = %#v, want unavailable", err)
+	}
+}
+
+func TestNewTranscriptionService_DoesNotRequireTTSModel(t *testing.T) {
+	model := filepath.Join(t.TempDir(), "ggml-test.bin")
+	if err := os.WriteFile(model, []byte("fake model"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := NewTranscriptionService(Config{
+		Enabled:          true,
+		STTBackend:       BackendWhisperCPP,
+		WhisperPath:      "/bin/echo",
+		WhisperModelPath: model,
+		TTSBackend:       BackendPiper,
+	})
+	if err != nil {
+		t.Fatalf("NewTranscriptionService should not require TTS model: %v", err)
+	}
+}
+
+func TestNewSynthesisService_DoesNotRequireSTTModel(t *testing.T) {
+	model := filepath.Join(t.TempDir(), "voice.onnx")
+	if err := os.WriteFile(model, []byte("fake model"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(model+".json", []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := NewSynthesisService(Config{
+		Enabled:    true,
+		STTBackend: BackendWhisperCPP,
+		TTSBackend: BackendPiper,
+		TTSPath:    "/bin/echo",
+		TTSModel:   model,
+	})
+	if err != nil {
+		t.Fatalf("NewSynthesisService should not require STT model: %v", err)
 	}
 }

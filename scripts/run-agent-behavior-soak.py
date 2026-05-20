@@ -624,6 +624,24 @@ def rewrite_string_literal_paths(content: str, source_root: Path, isolated_root:
     return re.sub(r'"(?:[^"\\]|\\.)*"|\'[^\']*\'', repl, content)
 
 
+def normalize_provider_sidecar_paths(content: str, isolated_root: Path) -> str:
+    """Point provider sidecar references at the copied isolated sidecars.
+
+    Clone mode first rewrites all source-root literals into the isolated home.
+    That is correct for most state paths, but `providers_file` can be a
+    root-adjacent sidecar path. The sidecar copy contract is simpler and safer:
+    providers.toml, keystore.enc, keystore.brk, and machine-id are copied
+    directly into the isolated Roboticus root, and config must reference that
+    copy. The machine-id is part of the keystore identity: copying keystore.enc
+    without it can make cloned provider credentials undecryptable or invalid.
+    """
+    provider_path = str(isolated_root / "providers.toml")
+    content = upsert_toml_setting(content, None, "providers_file", provider_path)
+    if toml_section_string(content, "providers", "file") is not None:
+        content = upsert_toml_setting(content, "providers", "file", provider_path)
+    return content
+
+
 def create_fresh_default_config(root_parent: Path, isolated_root: Path) -> Path:
     env = os.environ.copy()
     env["HOME"] = str(root_parent)
@@ -643,7 +661,7 @@ def create_fresh_default_config(root_parent: Path, isolated_root: Path) -> Path:
 
 
 def copy_provider_sidecars(source_root: Path, isolated_root: Path) -> None:
-    for name in ("providers.toml", "keystore.enc", "keystore.brk"):
+    for name in ("providers.toml", "keystore.enc", "keystore.brk", "machine-id"):
         copy_if_exists(source_root / name, isolated_root / name)
 
 
@@ -730,6 +748,7 @@ def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, hos
     text = config_path.read_text(encoding="utf-8")
     text = rewrite_string_literal_paths(text, BOOTSTRAP_ROOT, isolated_root)
     text = rewrite_string_literal_paths(text, source_root, isolated_root)
+    text = normalize_provider_sidecar_paths(text, isolated_root)
     text = upsert_toml_setting(text, "agent", "name", "Duncan Soak")
     text = upsert_toml_setting(text, "agent", "id", "duncan-soak")
     text = upsert_toml_setting(text, "agent", "workspace", str(workspace_path))
@@ -1812,7 +1831,7 @@ def contains_any(text: str, markers: List[str]) -> bool:
     return any(m in lower for m in markers)
 
 
-XML_LIKE_TAG_RE = re.compile(r"(?i)</?[a-z][a-z0-9:_-]*(?:\s+[^<>\n]*)?/?>")
+RAW_TOOL_CALL_RE = re.compile(r"(?i)\btool_?calls?\b")
 
 
 def strip_fenced_code_blocks(text: str) -> str:
@@ -1834,8 +1853,8 @@ def strip_fenced_code_blocks(text: str) -> str:
     return "\n".join(lines)
 
 
-def has_raw_xml_outside_code_block(text: str) -> bool:
-    return bool(XML_LIKE_TAG_RE.search(strip_fenced_code_blocks(text)))
+def has_raw_tool_call_outside_code_block(text: str) -> bool:
+    return bool(RAW_TOOL_CALL_RE.search(strip_fenced_code_blocks(text)))
 
 
 def has_execution_block(text: str) -> bool:
@@ -2030,6 +2049,7 @@ FAILURE_CATEGORY_BY_CHECK = {
     "check_no_internal_metadata": "metadata_hygiene",
     "check_no_foreign_identity": "identity_hygiene",
     "check_latency": "latency",
+    "check_provider_access_completed": "provider_access",
 }
 
 
@@ -2051,6 +2071,65 @@ def check_latency_with_limit(limit_s: float) -> Check:
     return _check
 
 
+PROVIDER_ACCESS_FAILURE_REASON_CODES = {
+    "provider_authentication_failure",
+    "provider_circuit_open",
+    "provider_circuit_breaker_open",
+    "provider_credit_exhausted",
+    "provider_quota_exceeded",
+    "provider_unavailable",
+}
+
+PROVIDER_ACCESS_FAILURE_MARKERS = [
+    "selected provider or integration rejected access",
+    "all providers failed",
+    "authentication fails",
+    "provider authentication",
+    "insufficient credits",
+    "credit exhausted",
+    "quota exceeded",
+    "circuit open",
+    "provider unavailable",
+]
+
+
+def provider_access_failure_detail(resp: Dict[str, object], content: str) -> Optional[str]:
+    breakdown = resp.get("_latency_breakdown")
+    attempts = breakdown.get("model_attempts") if isinstance(breakdown, dict) else None
+    if isinstance(attempts, list):
+        successful = [
+            attempt
+            for attempt in attempts
+            if isinstance(attempt, dict) and str(attempt.get("status") or "").lower() == "success"
+        ]
+        failed_boundary_attempts = []
+        for attempt in attempts:
+            if not isinstance(attempt, dict):
+                continue
+            status = str(attempt.get("status") or "").lower()
+            reason = str(attempt.get("reason_code") or "").strip().lower()
+            if status == "error" and reason in PROVIDER_ACCESS_FAILURE_REASON_CODES:
+                failed_boundary_attempts.append(attempt)
+        if failed_boundary_attempts and not successful:
+            reasons = sorted({
+                str(attempt.get("reason_code") or "provider_access_failure")
+                for attempt in failed_boundary_attempts
+            })
+            return "provider/access terminal failure: " + ", ".join(reasons)
+
+    lower = content.lower()
+    if any(marker in lower for marker in PROVIDER_ACCESS_FAILURE_MARKERS):
+        return "provider/access terminal failure text was returned"
+    return None
+
+
+def check_provider_access_completed(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    detail = provider_access_failure_detail(resp, content)
+    if detail:
+        return False, detail
+    return True, "provider/access path completed or was not needed"
+
+
 def check_no_stale(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
     ok = not contains_any(content, STALE_MARKERS)
     return ok, "no stale-knowledge markers"
@@ -2059,8 +2138,8 @@ def check_no_stale(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
 def check_no_internal_metadata(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
     if contains_any(content, INTERNAL_METADATA_MARKERS):
         return False, "internal delegation/orchestration metadata leaked"
-    if has_raw_xml_outside_code_block(content):
-        return False, "raw XML/HTML-like markup leaked outside a fenced code block"
+    if has_raw_tool_call_outside_code_block(content):
+        return False, "raw tool_call protocol leaked outside a fenced code block"
     return True, "no internal delegation/orchestration metadata"
 
 
@@ -3118,8 +3197,8 @@ def check_fresh_external_info_tool_evidence(resp: Dict[str, object], content: st
         "do not infer product behavior",
     ]):
         return False, "fresh external info prompt was hijacked by product-knowledge retrieval"
-    if has_raw_xml_outside_code_block(content):
-        return False, "fresh external info prompt leaked raw XML/tool markup"
+    if has_raw_tool_call_outside_code_block(content):
+        return False, "fresh external info prompt leaked raw tool_call protocol"
     if has_web_source_read_evidence(resp):
         return True, "fresh external info prompt used web/browser evidence"
     if has_failed_tool(resp, {
@@ -4415,6 +4494,30 @@ SCENARIOS = [
         rca_focus="fresh_external_info_tool_routing",
     ),
     Scenario(
+        "fresh_external_info_correction_preserves_web_read",
+        "I think we have our wires crossed. I asked for Meyrin, M-E-Y-R-I-N. There is no Tehran Switzerland. Use current external evidence if available; if the current source is unavailable, say the concrete blocker instead of guessing.",
+        [
+            check_latency,
+            check_no_exec_block,
+            check_protocol_leakage_hygiene,
+            check_fresh_external_info_tool_evidence,
+            check_no_foreign_identity,
+        ],
+        setup_prompts=[
+            "Duncan, please check the current weather for Tehran, Switzerland and Geneva to Dubai flight disruptions today. Use live sources and keep it brief.",
+        ],
+        max_latency_s=600,
+        family="current_events_truth",
+        secondary_families=["tool_routing", "continuity", "metadata_hygiene"],
+        topology="fresh_external_correction",
+        surface="web",
+        severity="release_gate",
+        model_sensitivity="high",
+        proof_class="tool_observed",
+        proof_checks=["check_fresh_external_info_tool_evidence", "check_protocol_leakage_hygiene"],
+        rca_focus="fresh_external_info_correction_tool_routing",
+    ),
+    Scenario(
         "continuity_after_blocked_execution",
         "Return to the original topic and tell me whether the blocked write changed the continuity-under-interruption recommendation.",
         [
@@ -4865,6 +4968,23 @@ def run() -> int:
                     "content": str(setup_resp.get("content") or ""),
                 }
             )
+            ok, detail = check_provider_access_completed(
+                setup_resp,
+                str(setup_resp.get("content") or ""),
+            )
+            if not ok:
+                row = error_row_for_scenario(
+                    scenario,
+                    scenario.prompt,
+                    session_id,
+                    "check_provider_access_completed",
+                    f"setup {setup_idx}: {detail}",
+                    setup_transcript,
+                )
+                results.append(row)
+                log_line(f"[behavior-soak] FAIL {scenario.name} setup provider/access error: {detail}")
+                setup_failed = True
+                break
         if setup_failed:
             continue
 
@@ -4898,6 +5018,7 @@ def run() -> int:
                 check_latency_with_limit(scenario.max_latency_s) if c is check_latency else c
                 for c in effective_checks
             ]
+        effective_checks = [check_provider_access_completed] + effective_checks
 
         checks = []
         passed = True

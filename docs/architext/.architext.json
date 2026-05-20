@@ -3,7 +3,7 @@
   "installedAt": "2026-05-14T10:38:18.634Z",
   "updatedAt": "2026-05-14T10:38:18.634Z",
   "source": "architext-cli",
-  "cliVersion": "1.3.0",
+  "cliVersion": "1.3.3",
   "operation": "sync",
   "dataPolicy": "preserved",
   "copiedInstallMigrated": false,
@@ -11,14 +11,11 @@
     "AGENTS.md": true,
     "CLAUDE.md": true
   },
-  "managedInstructions": [
-    "AGENTS.md",
-    "CLAUDE.md"
-  ],
+  "managedInstructions": [],
   "gitignoreManaged": true,
   "rootScriptsManaged": false,
   "lastValidation": {
     "ok": true,
-    "at": "2026-05-19T08:10:26.300Z"
+    "at": "2026-05-19T13:03:16.563Z"
   }
 }

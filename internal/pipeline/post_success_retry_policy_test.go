@@ -64,6 +64,46 @@ func TestDecideGuardRetryAfterProgress_AllowsInternalProtocolGuard(t *testing.T)
 	}
 }
 
+func TestBlockedOutcomeForGuardExhaustion_InternalToolCallLeak(t *testing.T) {
+	result := ApplyResult{
+		Content:        `Let me fetch that. <tool_call name="web_search" arguments="{&quot;query&quot;:&quot;weather&quot;}"/>`,
+		RetryRequested: true,
+		RetryReason:    "raw tool_call protocol leaked outside a fenced code block",
+		Violations:     []string{"internal_protocol"},
+	}
+
+	blocked, ok := blockedOutcomeForGuardExhaustion(result, &GuardContext{})
+	if !ok {
+		t.Fatal("expected internal protocol blocked outcome")
+	}
+	if strings.Contains(blocked, "tool_call") || strings.Contains(blocked, "<") {
+		t.Fatalf("blocked outcome leaked internal protocol details: %q", blocked)
+	}
+	if strings.Contains(strings.ToLower(blocked), "i ") {
+		t.Fatalf("framework blocker should not use first person: %q", blocked)
+	}
+}
+
+func TestBlockedOutcomeForGuardExhaustion_InternalExecutionStateLeak(t *testing.T) {
+	result := ApplyResult{
+		Content:        "Observation mode: tools disabled, delivering finalization.",
+		RetryRequested: true,
+		RetryReason:    "internal execution-state text leaked into assistant output",
+		Violations:     []string{"internal_protocol"},
+	}
+
+	blocked, ok := blockedOutcomeForGuardExhaustion(result, &GuardContext{})
+	if !ok {
+		t.Fatal("expected internal execution-state blocked outcome")
+	}
+	if strings.Contains(strings.ToLower(blocked), "tool-call") || strings.Contains(strings.ToLower(blocked), "observation mode") {
+		t.Fatalf("blocked outcome used incorrect or leaked internal wording: %q", blocked)
+	}
+	if strings.Contains(strings.ToLower(blocked), "i ") {
+		t.Fatalf("framework blocker should not use first person: %q", blocked)
+	}
+}
+
 func TestRecoveredOutcomeForGuardExhaustion_ProjectsInspectionListing(t *testing.T) {
 	ctx := &GuardContext{
 		UserPrompt:      "Now inspect the explicit child path /Users/jmachen/code/roboticus/docs/testing under that same docs tree and report two filenames you actually observed there.",
@@ -387,7 +427,7 @@ func TestBlockedOutcomeForGuardExhaustion_LiveWebEvidenceGap(t *testing.T) {
 	for _, want := range []string{
 		"Required live web evidence was not produced",
 		"Selected web-read tools were available (web_search)",
-		"no web-read tool call completed",
+		"no successful web-read tool call completed",
 	} {
 		if !strings.Contains(blocked, want) {
 			t.Fatalf("blocked outcome missing %q: %q", want, blocked)
@@ -395,6 +435,38 @@ func TestBlockedOutcomeForGuardExhaustion_LiveWebEvidenceGap(t *testing.T) {
 	}
 	if strings.Contains(strings.ToLower(blocked), "i could not") {
 		t.Fatalf("framework blocker should not use first person: %q", blocked)
+	}
+}
+
+func TestBlockedOutcomeForGuardExhaustion_LiveWebEvidenceGapWithFailedToolCall(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt:        "What is the current weather in Meyrin, Switzerland?",
+		SelectedToolNames: []string{"web_search", "http_fetch"},
+		ToolResults: []ToolResultEntry{
+			{
+				ToolName: "web_search",
+				Output:   "Error: search provider challenge returned instead of search results",
+			},
+		},
+	}
+	result := ApplyResult{
+		RetryRequested: true,
+		RetryReason:    "web-read turn finalized after failed web-read while alternate selected web-read tools remained unused",
+		Violations:     []string{"task_deferral"},
+	}
+
+	blocked, ok := blockedOutcomeForGuardExhaustion(result, ctx)
+	if !ok {
+		t.Fatal("expected live-web-evidence blocker")
+	}
+	for _, want := range []string{
+		"Required live web evidence was not produced",
+		"Selected web-read tools were available (web_search or http_fetch)",
+		"no successful web-read tool call completed",
+	} {
+		if !strings.Contains(blocked, want) {
+			t.Fatalf("blocked outcome missing %q: %q", want, blocked)
+		}
 	}
 }
 

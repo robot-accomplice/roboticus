@@ -136,6 +136,7 @@ func TestRegisterWebToolsSkipsUnavailableGhola(t *testing.T) {
 
 	registerWebTools(reg, core.WebToolsConfig{
 		WebSearchEnabled: true,
+		WebSearchURL:     "https://search.example.test/api",
 		HTTPFetchEnabled: true,
 		GholaEnabled:     true,
 		GholaPath:        "/path/that/does/not/exist/ghola",
@@ -147,6 +148,41 @@ func TestRegisterWebToolsSkipsUnavailableGhola(t *testing.T) {
 	}
 	if !containsString(names, "web_search") || !containsString(names, "http_fetch") {
 		t.Fatalf("registered tools = %v, want alternate web-read tools retained", names)
+	}
+}
+
+func TestRegisterWebToolsSkipsWebSearchWithoutConfiguredAPI(t *testing.T) {
+	reg := agent.NewToolRegistry()
+
+	registerWebTools(reg, core.WebToolsConfig{
+		WebSearchEnabled: true,
+		HTTPFetchEnabled: true,
+	})
+
+	names := reg.Names()
+	if containsString(names, "web_search") {
+		t.Fatalf("registered tools = %v, want web_search omitted without configured search API", names)
+	}
+	if !containsString(names, "http_fetch") {
+		t.Fatalf("registered tools = %v, want direct web-read fallback retained", names)
+	}
+}
+
+func TestRegisterWebToolsSkipsConsumerSearchPages(t *testing.T) {
+	for _, rawURL := range []string{
+		"https://html.duckduckgo.com/html/",
+		"https://www.google.com/search",
+	} {
+		reg := agent.NewToolRegistry()
+
+		registerWebTools(reg, core.WebToolsConfig{
+			WebSearchEnabled: true,
+			WebSearchURL:     rawURL,
+		})
+
+		if containsString(reg.Names(), "web_search") {
+			t.Fatalf("registered tools for %s = %v, want web_search omitted", rawURL, reg.Names())
+		}
 	}
 }
 

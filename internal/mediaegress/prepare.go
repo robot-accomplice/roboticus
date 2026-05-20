@@ -24,7 +24,7 @@ func PrepareSpeech(ctx context.Context, cfg core.Config, sourceChannel, content 
 	if !cfg.Voice.Enabled {
 		return nil, nil
 	}
-	svc, err := voice.NewService(voice.ConfigFromCore(cfg))
+	svc, err := voice.NewSynthesisService(voice.ConfigFromCore(cfg))
 	if err != nil {
 		return nil, err
 	}

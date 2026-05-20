@@ -6,7 +6,7 @@
   "posture": "blocked",
   "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral.",
   "targetWindow": "Release ceremony after final gates pass",
-  "lastUpdated": "2026-05-19T09:50:00.000+02:00",
+  "lastUpdated": "2026-05-20T14:17:00.000+02:00",
   "updateSource": ".codex/v1.1.0-release-status.html; docs/testing/v1.1.0-manual-release-drill.md; docs/releases/v1.1.0-release-notes.md; docs/plans/v1.1.0-benchmark-output-coherence.md; docs/plans/v1.1.0-media-benchmarking.md",
   "scope": {
     "required": [
@@ -32,14 +32,14 @@
         "title": "Practical DeepSeek media gate",
         "kind": "test",
         "status": "blocked",
-        "summary": "Web audio/TTS passed on DeepSeek. Web image passes through normal WebSocket media ingress, runtime-owned vision preprocessing, and final DeepSeek response. Telegram voice-note proof reaches central media ingress and STT. Spoken weather and fresh external-info tests exposed central web-read evidence handling, then practical flight lookup exposed optional executable-backed web-tool availability drift; route-contract tests, fail-closed live-web-evidence blockers, and executable availability prevention are now in place. Telegram photo now reaches central image evidence, vision preprocessing, and final DeepSeek response. A practical Telegram current-info correction drill on DeepSeek v4 pro completed without silent death and exposed exact-secret keystore CLI truth debt.",
+        "summary": "Web audio/TTS passed on DeepSeek. Web image passes through normal WebSocket media ingress, runtime-owned vision preprocessing, and final DeepSeek response. Telegram voice-note proof reaches central media ingress and STT. Spoken weather and fresh external-info tests exposed central web-read evidence handling, then practical flight lookup exposed optional executable-backed web-tool availability drift; route-contract tests, fail-closed live-web-evidence blockers, and executable availability prevention are now in place. Telegram photo now reaches central image evidence, vision preprocessing, and final DeepSeek response. A practical Telegram current-info correction drill on DeepSeek v4 pro completed without silent death, but exposed two central blockers: correction turns can lose the active live-info web-read obligation, and uncured raw tool_call protocol markup can still reach Telegram after bounded retries. Focused central-pipeline regressions now cover correction-context web-read inheritance, raw tool_call leakage, and internal execution-state leakage. The targeted fresh-external correction behavior soak now passes locally with grade A and zero release-gate log findings. A later normal-surface Telegram voice/current-info rerun exposed STT misrecognition of Meyrin, DuckDuckGo CAPTCHA content being treated as search output, Piper startup ignoring the configured installed voice when the packaged default was absent, and finalization after one failed web-read while selected alternatives remained unused. Piper startup, CAPTCHA classification, and selected web-read alternate exhaustion are now fixed centrally. The 2026-05-20 rerun then exposed context-budget loss of post-user tool evidence before reflection and prompt-prose enforcement of live-evidence obligations; context construction now preserves the current-turn user-plus-evidence suffix, current-events guards reject first-person live-data capability denial, and selected operation-class obligations now use structured session evidence. The next rerun showed DeepSeek rejects native required tool choice despite its OpenAI-compatible shape and an Ollama fallback emitted text-form functionCall JSON; provider behavior now disables unsupported required-tool-choice dispatch and text functionCall payloads are normalized centrally. Normal-surface rerun evidence is still required.",
         "owner": "maintainer",
         "priority": "critical",
         "workstreamId": "media-proofs",
         "dependsOn": [
           "agency-live-proof"
         ],
-        "rationale": "The latest DeepSeek Web audio/TTS rerun passed through the normal Web path. The image leg originally exposed DeepSeek rejecting image_url content, then verifier retry erasure and media-cache replay defects. Runtime-owned vision preprocessing, retry preservation, and media cache bypass now allow the normal Web surface to pass visual proof through final route deepseek/deepseek-v4-flash. The first Telegram voice-note proof reached central media ingress but failed before pipeline execution because channel-native Ogg/Opus audio was not normalized before whisper.cpp STT. The next Telegram proof transcribed the weather request correctly, then exposed central current-info classification and web-read tool-selection debt; focused route-contract tests now cover the central fix. A later practical flight lookup exposed a related prevention gap: executable-backed web tools could be advertised when enabled even if the daemon environment could not resolve their executable, despite durable path settings such as `web_tools.ghola_path`. Runtime model-visible tool registration now validates executable-backed tools before advertising them and falls back to the default public search endpoint when `web_search_url` is malformed. The `2026-05-18` Telegram photo proof then exposed webhook/polling media parity debt and generic-document image downgrade. Both were fixed centrally: webhook media is hydrated before pipeline ingress, and media ingress classifies `image/*` documents as canonical image evidence. The rerun used central vision preprocessing through ollama/gemma3:4b-it-qat and final answer route deepseek/deepseek-v4-pro. User-facing Telegram delivery was confirmed. The same run exposed verifier/recovery duplicate vision preprocessing; turn-scoped memoization is required so the same media evidence is not reinterpreted repeatedly inside one turn. A `2026-05-19` Telegram current-info correction drill completed on deepseek/deepseek-v4-pro with a long-running typing indicator and a bounded MeteoSwiss answer after operator correction from phonetic misrecognition to Meyrin. That drill exposed a separate CLI truth defect: exact non-provider secrets such as `telegram_bot_token` can be listed and used by the daemon while `keystore get` falsely reports `not found` because the command only checks provider aliases. The remaining voice/current-info rerun and exact-secret keystore regression evidence are still required.",
+        "rationale": "The latest DeepSeek Web audio/TTS rerun passed through the normal Web path. The image leg originally exposed DeepSeek rejecting image_url content, then verifier retry erasure and media-cache replay defects. Runtime-owned vision preprocessing, retry preservation, and media cache bypass now allow the normal Web surface to pass visual proof through final route deepseek/deepseek-v4-flash. The first Telegram voice-note proof reached central media ingress but failed before pipeline execution because channel-native Ogg/Opus audio was not normalized before whisper.cpp STT. The next Telegram proof transcribed the weather request correctly, then exposed central current-info classification and web-read tool-selection debt; focused route-contract tests now cover the central fix. A later practical flight lookup exposed a related prevention gap: executable-backed web tools could be advertised when enabled even if the daemon environment could not resolve their executable, despite durable path settings such as `web_tools.ghola_path`. Runtime model-visible tool registration now validates executable-backed tools before advertising them, and malformed or missing `web_search_url` disables `web_search` instead of falling back to a consumer search page. The `2026-05-18` Telegram photo proof then exposed webhook/polling media parity debt and generic-document image downgrade. Both were fixed centrally: webhook media is hydrated before pipeline ingress, and media ingress classifies `image/*` documents as canonical image evidence. The rerun used central vision preprocessing through ollama/gemma3:4b-it-qat and final answer route deepseek/deepseek-v4-pro. User-facing Telegram delivery was confirmed. The same run exposed verifier/recovery duplicate vision preprocessing; turn-scoped memoization is required so the same media evidence is not reinterpreted repeatedly inside one turn. A `2026-05-19` Telegram current-info correction drill completed on deepseek/deepseek-v4-pro with a long-running typing indicator and a bounded MeteoSwiss answer after operator correction from phonetic misrecognition to Meyrin. Exact-secret keystore CLI truth has regression coverage. The next rerun exposed a central follow-up policy and guard finalization defect: the correction turn lost web-read tools because the active live-info topic was not carried into turn-envelope policy, and DeepSeek pseudo tool-call markup containing `tool_call` leaked to Telegram after bounded retries. Focused central-pipeline regressions now cover policy-only prior live-info inheritance for corrections, raw tool_call protocol rejection outside fenced code, internal execution-state leakage rejection, and fail-closed framework wording. The targeted `fresh_external_info_correction_preserves_web_read` behavior soak passed against the isolated hydrated clone with `ollama/phi4-mini:latest`, score `100`/grade `A`, zero release-gate log findings, and zero stale retry-model waits. The latest Telegram voice/current-info rerun then exposed three central gaps: STT misheard Meyrin, DuckDuckGo returned a CAPTCHA challenge that was treated as search output, and Piper service startup ignored configured installed voice IDs when the packaged default model was absent. It also showed that the task-deferral guard could accept finalization after one failed selected web-read even though another selected web-read tool remained unused. Piper startup now resolves configured installed voices, CAPTCHA/search-provider challenge pages now return tool errors, `web_search` requires a configured JSON search API/gateway instead of DuckDuckGo/Google browser scraping, product-knowledge/wiki guidance now explains search credential setup, and task-deferral/live-web-evidence logic now requires successful web-read results or exhaustion of selected web-read alternates before finalization. The 2026-05-20 normal-surface Telegram rerun showed DeepSeek emitted two tool calls, but reflection then claimed no live-data or browsing capability because context construction preserved the latest user message while dropping the newer assistant/tool-result chunk under negative budget pressure. Context construction now preserves the latest user plus all newer current-turn evidence as a mandatory suffix, current-events truth guards reject first-person live-data capability denials, and live-evidence/tool-action turns now record structured required action evidence. The follow-up rerun showed provider-native required tool-choice is not universally supported by OpenAI-compatible providers: DeepSeek rejected `tool_choice=required`, and an Ollama fallback produced plain-text `functionCall` JSON. Provider behavior now records required-tool-choice rejection and request marshalling degrades unsupported required tool choice to `auto`; text-form `functionCall` payloads are parsed and stripped at the LLM response boundary. Normal-surface rerun evidence remains required.",
         "decisionSource": "docs/testing/v1.1.0-manual-release-drill.md",
         "evidence": [
           "docs/testing/v1.1.0-manual-release-drill.md",
@@ -47,7 +47,8 @@
           "/tmp/roboticus-v1.1-web-deepseek-vision-preprocess-drill.json",
           "/tmp/roboticus-v1.1-telegram-media-proof.log",
           "/tmp/roboticus-v1.1-telegram-deepseek-media-rerun3.log",
-          "/tmp/roboticus-v1.1-telegram-deepseek-current-info-proof.log"
+          "/tmp/roboticus-v1.1-telegram-deepseek-current-info-proof.log",
+          "/tmp/roboticus-v1.1-targeted-correction-soak-rerun.json"
         ]
       },
       {
@@ -114,14 +115,14 @@
         "title": "Project knowledge and wiki completeness",
         "kind": "documentation",
         "status": "complete",
-        "summary": "Expert knowledge gate, source-controlled wiki drafts, product manifest, and Architext data are aligned with release behavior. Live wiki/site sync remains ordered after final evidence gates.",
+        "summary": "Expert knowledge gate, source-controlled wiki drafts, product manifest, and Architext data are aligned with release behavior. Web search setup is now source-backed as API/gateway-only product knowledge, including credential guidance. Live wiki/site sync remains ordered after final evidence gates.",
         "owner": "maintainer",
         "priority": "medium",
         "workstreamId": "release-collateral",
         "dependsOn": [
           "cli-design-language"
         ],
-        "rationale": "The release status page keeps expert knowledge and Architext data in the release scope so user-facing claims match implementation reality.",
+        "rationale": "The release status page keeps expert knowledge and Architext data in the release scope so user-facing claims match implementation reality. Search-provider guidance is explicitly source-backed because Google/DuckDuckGo browser scraping is not a supported runtime capability.",
         "decisionSource": ".codex/v1.1.0-release-status.html; docs/releases/v1.1.0-release-notes.md",
         "evidence": [
           "docs/releases/v1.1.0-release-notes.md",
@@ -129,7 +130,33 @@
           "docs/operations/v1.1.0-wiki-refresh-inventory.md",
           "docs/product-knowledge/manifest.json",
           "docs/wiki/README.md",
+          "docs/wiki/Basic-Setup.md",
+          "docs/wiki/Browser-And-Carbonyl.md",
+          "docs/wiki/Skills-Plugins-And-MCP.md",
+          "docs/configuration.md",
+          "/tmp/roboticus-product-knowledge.XXXXXX.tar.gz sha256=95401c85ace718b58a640d8fc838e516981bf956ea3310eff4510ec14eac6a0b",
           "/tmp/roboticus-product-knowledge-pack.37fedy/product-knowledge.tar.gz"
+        ]
+      },
+      {
+        "id": "architext-c4-drilldown",
+        "title": "Architext C4 drilldown data",
+        "kind": "architecture",
+        "status": "complete",
+        "summary": "Roboticus Architext data now includes an explicit context-to-container-to-component C4 drilldown chain using scoped view metadata. Doctor diagnostics report no C4 drilldown gaps.",
+        "owner": "maintainer",
+        "priority": "medium",
+        "workstreamId": "release-collateral",
+        "dependsOn": [
+          "knowledge-wiki-completeness"
+        ],
+        "rationale": "The latest Architext viewer supports drilldown through `scopeNodeId`, but Roboticus had component views without scoped parent linkage. This was a project data completeness defect, not a framework defect.",
+        "decisionSource": "docs/architext/data/views.json; docs/architext/data/nodes.json",
+        "evidence": [
+          "docs/architext/data/views.json",
+          "docs/architext/data/nodes.json",
+          "architext validate /Users/jmachen/code/roboticus",
+          "architext doctor /Users/jmachen/code/roboticus"
         ]
       },
       {
@@ -137,7 +164,7 @@
         "title": "Final release gates after latest changes",
         "kind": "test",
         "status": "in-progress",
-        "summary": "Full local behavior soak passed 36/36 after stream finalization, retry taxonomy, and live-web-evidence fail-closed fixes. The log monitor reported zero same-turn retry_model_call_wait findings; remaining model-call pressure is classified as stress-only multi_step_model_call_wait. DeepSeek diagnostic behavior soaks remain blocked because the preferred funded route `deepseek/deepseek-v4-pro` returned provider governor/auth failures instead of completing as compatibility evidence. Provider auth rejection and circuit-open state now have distinct telemetry classes so they are not misread as model quality or framework behavior.",
+        "summary": "Unit, lint, race, Architext, live smoke, soak/fuzz, first-party API-boundary contracts, focused runtime package gates, full local behavior soak gates, isolated-instance runtime-owned DeepSeek provider verification, targeted DeepSeek behavior proof, and the full DeepSeek diagnostic behavior soak passed. The 2026-05-20 local rerun of `go test ./...`, `golangci-lint run ./...`, `go test -race -timeout 20m ./...`, `bash scripts/run-soak-fuzz.sh`, first-party API/TUI boundary tests, focused runtime package gates, live smoke, and `architext validate /Users/jmachen/code/roboticus` passed after the API-only search changes. A Carbonyl executable proof timeout was hardened by removing the bespoke two-second test timeout, and full unit/lint reruns remained green afterward. The earlier credential-validity conclusion was invalid because it treated status-only keystore output as a secret. Clone provider sidecar normalization and machine-id/keystore portability are proven. Remaining release gates are live/manual evidence blockers, Windows stale-sidecar proof, plus the final architecture audit after the complete diff.",
         "owner": "maintainer",
         "priority": "critical",
         "workstreamId": "release-gates",
@@ -147,7 +174,7 @@
           "windows-stale-sidecar-proof",
           "cli-design-language"
         ],
-        "rationale": "Local framework behavior is currently green on the intentional local route. Release remains blocked by external/manual gates, valid DeepSeek diagnostic evidence without provider access failures, Windows sidecar proof, and final architecture audit after the complete diff.",
+        "rationale": "Local framework behavior is green on the intentional local route, and DeepSeek compatibility is now green on the preferred funded route. The verifier false positive in constrained continuity recall was fixed centrally before accepting the DeepSeek diagnostic rerun.",
         "decisionSource": ".codex/v1.1.0-release-status.html",
         "evidence": [
           ".codex/v1.1.0-release-status.html",
@@ -155,6 +182,15 @@
           "architext validate /Users/jmachen/code/roboticus",
           "go test ./...",
           "golangci-lint run ./...",
+          "2026-05-20 go test ./...",
+          "2026-05-20 PATH=/opt/homebrew/bin:$PATH /opt/homebrew/bin/golangci-lint run ./...",
+          "2026-05-20 go test -race -timeout 20m ./...",
+          "2026-05-20 architext validate /Users/jmachen/code/roboticus",
+          "2026-05-20 PATH=/opt/homebrew/bin:$PATH bash scripts/run-soak-fuzz.sh",
+          "2026-05-20 go test ./internal/api ./cmd ./internal/tui -run 'TestArchitecture|ProductSurfaces|Dashboard|TUI|FirstParty|InternalAPI|REST|Loopback|NoRoboticusAPI' -count=1",
+          "2026-05-20 go test ./internal/api ./internal/pipeline ./internal/channel ./internal/voice ./internal/mail ./internal/camera ./internal/browser ./internal/agency ./internal/agencyexec -count=1",
+          "2026-05-20 go test ./internal/browser -count=1 after Carbonyl executable proof timeout hardening",
+          "2026-05-20 go test -v -run TestLiveSmokeTest -timeout 120s .",
           "go test -race -timeout 20m ./...",
           "go test -v -run TestLiveSmokeTest -timeout 120s .",
           "bash scripts/run-soak-fuzz.sh",
@@ -173,7 +209,15 @@
           "/tmp/roboticus-v1.1.0-local-behavior-soak-20260517-225209.json",
           "/tmp/roboticus-v1.1.0-capability-denial-targeted-20260517-225022.json",
           "/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-20260517-230637.json",
-          "/tmp/roboticus-v1.1.0-deepseek-flash-behavior-soak-20260517-230933.json"
+          "/tmp/roboticus-v1.1.0-deepseek-flash-behavior-soak-20260517-230933.json",
+          "/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-20260519.json",
+          "scripts/run-agent-behavior-soak.py",
+          "scripts/behavior_soak_log_monitor_test.go",
+          "/tmp/roboticus-v1.1.0-deepseek-pro-provider-sidecar-proof-20260519.json",
+          "/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-20260519-rerun.json",
+          "/tmp/roboticus-v1.1.0-deepseek-pro-compression-recall-20260519-after-verifier.json",
+          "/tmp/roboticus-v1.1.0-deepseek-pro-full-diagnostic-20260519-after-verifier.json",
+          "/tmp/roboticus-dev-refresh-20260519-161924.json"
         ]
       },
       {
@@ -270,13 +314,13 @@
         "id": "behavior-soaks",
         "title": "Local and DeepSeek behavior soaks",
         "kind": "test",
-        "status": "blocked",
-        "summary": "The latest full local behavior soak from the hydrated clone passed 36/36 scenario checks, including the new greeting-plus-current-weather route, with all scorecard families at A and zero release-gate log findings. Retry telemetry has been tightened so only explicit guard/verifier/provider-fallback/tool-repair paths count as retry model-call waits; ordinary same-turn follow-up model calls are tracked separately. The DeepSeek diagnostic behavior soak on the preferred funded route deepseek/deepseek-v4-pro ended 34/36 because the selected DeepSeek route returned Authentication Fails (governor) during provider attempts.",
+        "status": "complete",
+        "summary": "Full local behavior soak passed 36/36 after stream finalization, retry taxonomy, and live-web-evidence fail-closed fixes. The full DeepSeek diagnostic behavior soak passed 37/37 on the preferred funded `deepseek/deepseek-v4-pro` route after the constrained-memory-recall verifier false positive was fixed centrally. The log monitor reported zero release-gate findings and zero `retry_model_call_wait` findings; remaining model-call pressure is classified as stress-only `multi_step_model_call_wait` plus one stress-only ReAct deadline in a passing row.",
         "owner": "maintainer",
         "priority": "high",
         "workstreamId": "release-gates",
         "dependsOn": [],
-        "rationale": "Behavioral soaks are release gates. The local suite proves framework behavior under an intentional local route. True retry model-call waits are now explicit and gateable; multi-step same-turn model calls are separate telemetry and no longer overcalled as retries. Stale orphan retry attempts remain release-gate failures. Provider auth rejection and bad circuit state are now distinct diagnostics. The DeepSeek diagnostic cannot be accepted while selected provider attempts fail authorization/governor checks.",
+        "rationale": "Local framework behavior is green on the intentional local route. DeepSeek access is verified through the same keystore lookup cascade and LLM client path as inference; the prior credential-validity conclusion was invalid release evidence. The remaining pressure findings are classified as stress-only diagnostics rather than release-gate failures.",
         "decisionSource": "docs/testing/v1.1.0-manual-release-drill.md",
         "evidence": [
           "docs/testing/v1.1.0-manual-release-drill.md",
@@ -290,7 +334,15 @@
           "/tmp/roboticus-v1.1.0-local-behavior-soak-20260517-225209.json",
           "/tmp/roboticus-v1.1.0-capability-denial-targeted-20260517-225022.json",
           "/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-20260517-230637.json",
-          "/tmp/roboticus-v1.1.0-deepseek-flash-behavior-soak-20260517-230933.json"
+          "/tmp/roboticus-v1.1.0-deepseek-flash-behavior-soak-20260517-230933.json",
+          "/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-20260519.json",
+          "scripts/run-agent-behavior-soak.py",
+          "scripts/behavior_soak_log_monitor_test.go",
+          "/tmp/roboticus-v1.1.0-deepseek-pro-provider-sidecar-proof-20260519.json",
+          "/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-20260519-rerun.json",
+          "/tmp/roboticus-v1.1.0-deepseek-pro-compression-recall-20260519-after-verifier.json",
+          "/tmp/roboticus-v1.1.0-deepseek-pro-full-diagnostic-20260519-after-verifier.json",
+          "/tmp/roboticus-dev-refresh-20260519-161924.json"
         ]
       },
       {
@@ -675,8 +727,8 @@
       "owner": "maintainer",
       "status": "in-progress",
       "posture": "at-risk",
-      "summary": "Unit, lint, race, Architext, live smoke, soak/fuzz, first-party API-boundary contracts, focused runtime package gates, and full local behavior soak gates passed. DeepSeek diagnostic behavior soaks are blocked by provider governor failures on the preferred funded deepseek-v4-pro route. Provider auth rejection and circuit-open state now remain distinct in diagnostics. Remaining release gates are live/manual evidence blockers, a valid DeepSeek diagnostic rerun after provider access is corrected, plus the final architecture audit after the complete diff.",
-      "progress": 82,
+      "summary": "Unit, lint, race, Architext, live smoke, soak/fuzz, first-party API-boundary contracts, focused runtime package gates, full local behavior soak gates, isolated-instance runtime-owned DeepSeek provider verification, targeted DeepSeek behavior proof, and the full DeepSeek diagnostic behavior soak passed. The 2026-05-20 API-only search, Carbonyl executable timeout hardening, and live-smoke reruns are green. The earlier credential-validity conclusion was invalid because it treated status-only keystore output as a secret. Clone provider sidecar normalization and machine-id/keystore portability are proven. Remaining release gates are live/manual evidence blockers, Windows stale-sidecar proof, plus the final architecture audit after the complete diff.",
+      "progress": 88,
       "itemIds": [
         "final-release-gates",
         "isolated-test-instance",
@@ -694,10 +746,11 @@
       "owner": "maintainer",
       "status": "in-progress",
       "posture": "on-track",
-      "summary": "Source-controlled wiki drafts and product-knowledge manifest are expanded; live site/wiki sync remains after final gates.",
-      "progress": 75,
+      "summary": "Source-controlled wiki drafts, product-knowledge manifest, web-search credential guidance, and C4 drilldown data are expanded; live site/wiki sync remains after final gates.",
+      "progress": 80,
       "itemIds": [
         "knowledge-wiki-completeness",
+        "architext-c4-drilldown",
         "release-collateral-refresh",
         "release-branch-cleanup",
         "source-controlled-wiki-drafts"
@@ -706,6 +759,8 @@
         "docs/releases/v1.1.0-release-notes.md",
         "docs/operations/v1.1.0-wiki-refresh-inventory.md",
         "docs/product-knowledge/manifest.json",
+        "docs/architext/data/views.json",
+        "docs/architext/data/nodes.json",
         "docs/wiki/README.md",
         "/tmp/roboticus-product-knowledge-pack.37fedy/product-knowledge.tar.gz"
       ]
@@ -751,9 +806,9 @@
       "severity": "critical",
       "status": "blocked",
       "owner": "maintainer",
-      "summary": "Web audio/TTS and Web image proof passed with DeepSeek through normal WebSocket media ingress and runtime-owned vision preprocessing. Telegram voice-note proof now reaches central STT and exposed current-info web-read routing debt for spoken weather requests; practical flight lookup then exposed optional executable-backed web-tool availability drift. Focused route-contract tests, executable-backed tool registration prevention, and normal-surface rerun evidence remain required.",
-      "dependency": "Usable Telegram channel proof after central current-info classification selects available web-read tools for live weather/current-state prompts or emits a truthful missing-web-tool blocker",
-      "nextAction": "Restart the isolated runtime with persisted executable paths, rerun the normal Telegram media drill with DeepSeek, and verify weather/flight prompts reach an available selected web-read tool instead of tool-less XML pseudo-search or a false single-tool capability denial.",
+      "summary": "Web audio/TTS and Web image proof passed with DeepSeek through normal WebSocket media ingress and runtime-owned vision preprocessing. Telegram voice-note proof now reaches central STT and exposed current-info web-read routing debt for spoken weather requests; practical flight lookup then exposed optional executable-backed web-tool availability drift. The latest correction/current-info reruns exposed active live-info context loss, raw tool_call leakage after bounded retries, CAPTCHA search-provider challenge handling, Piper configured voice startup, selected web-read alternate exhaustion, context-budget loss of post-user tool evidence before reflection, unsupported DeepSeek required-tool-choice dispatch, and text-form functionCall payload leakage from a fallback model. Focused route-contract tests, executable-backed tool registration prevention, correction-context policy tests, fail-closed tool_call leakage tests, internal execution-state leakage tests, exact named keystore secret tests, CAPTCHA-classification tests, Piper installed-voice startup tests, selected web-read alternate-exhaustion tests, current-turn evidence suffix tests, live-data capability-denial tests, structured required-action evidence tests, provider behavior tests, and text-form functionCall normalization tests are now in place. The targeted fresh-external correction behavior soak passes locally with grade A and zero release-gate findings. Normal-surface rerun evidence remains required.",
+      "dependency": "Usable Telegram channel proof after central current-info classification preserves web-read tools across corrections, fail-closes uncured tool_call protocol leakage, treats CAPTCHA pages as failed evidence, exhausts selected web-read alternatives before finalization, preserves post-user tool evidence through reflection under context pressure, and proactively enforces selected live-evidence obligations through structured required action evidence with provider-profile-aware tool-choice dispatch",
+      "nextAction": "Restart the isolated runtime after the central context/guard/Piper/provider-behavior/functionCall fixes, rerun the normal Telegram media drill with DeepSeek, and verify weather/flight correction prompts reach a successful selected web-read tool or emit a truthful missing-web-tool blocker without leaking pseudo tool-call markup, internal execution-state text, or false no-live-data capability denial.",
       "itemIds": [
         "practical-deepseek-media-gate"
       ],
@@ -762,23 +817,6 @@
         "DeepSeek Web image proof on normal surface after vision preprocessing",
         "DeepSeek Web audio/TTS proof evidence",
         "Telegram media proof on normal surface"
-      ]
-    },
-    {
-      "id": "windows-sidecar-proof",
-      "title": "Windows stale-sidecar proof",
-      "severity": "high",
-      "status": "blocked",
-      "owner": "maintainer",
-      "summary": "Live Windows locked-sidecar stop/rerun evidence is required before release.",
-      "dependency": "Windows host with stale-sidecar condition or clone drill",
-      "nextAction": "Run the exact Windows stale-sidecar drill, using natural reproduction if available or the synthetic locked-sidecar path on a non-production test install, then capture the evidence bundle for M-REPAIR-01.",
-      "itemIds": [
-        "windows-stale-sidecar-proof"
-      ],
-      "evidenceNeeded": [
-        "Windows command transcript",
-        "Repair output showing stop/rerun guidance"
       ]
     },
     {
@@ -796,6 +834,23 @@
       "evidenceNeeded": [
         "Published Piper asset checksums",
         "Installed packaged TTS smoke from released artifacts"
+      ]
+    },
+    {
+      "id": "windows-sidecar-proof",
+      "title": "Windows stale-sidecar proof",
+      "severity": "high",
+      "status": "blocked",
+      "owner": "maintainer",
+      "summary": "Live Windows locked-sidecar stop/rerun evidence is required before release and is intentionally last in the closure order.",
+      "dependency": "Windows host with stale-sidecar condition or clone drill",
+      "nextAction": "After non-Windows blockers are closed, run the exact Windows stale-sidecar drill, using natural reproduction if available or the synthetic locked-sidecar path on a non-production test install, then capture the evidence bundle for M-REPAIR-01.",
+      "itemIds": [
+        "windows-stale-sidecar-proof"
+      ],
+      "evidenceNeeded": [
+        "Windows command transcript",
+        "Repair output showing stop/rerun guidance"
       ]
     }
   ],
@@ -838,8 +893,8 @@
         "behavior-soaks",
         "agency-live-proof",
         "practical-deepseek-media-gate",
-        "windows-stale-sidecar-proof",
-        "cross-platform-bundled-tts"
+        "cross-platform-bundled-tts",
+        "windows-stale-sidecar-proof"
       ]
     },
     {

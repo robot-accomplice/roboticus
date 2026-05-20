@@ -37,7 +37,7 @@ func (c *Client) marshalOpenAICompatibleWithMessages(req *Request, msgs []map[st
 			return nil, core.WrapError(core.ErrLLM, "provider tool schema normalization failed", err)
 		}
 		payload["tools"] = tools
-		payload["tool_choice"] = "auto"
+		payload["tool_choice"] = c.openAICompatibleToolChoice(req.ToolChoice)
 	}
 	if len(req.Stop) > 0 {
 		payload["stop"] = req.Stop
@@ -414,12 +414,24 @@ func (c *Client) marshalOpenAIResponsesWithMessages(req *Request, msgs []map[str
 			return nil, core.WrapError(core.ErrLLM, "provider tool schema normalization failed", err)
 		}
 		payload["tools"] = tools
-		payload["tool_choice"] = "auto"
+		payload["tool_choice"] = c.openAICompatibleToolChoice(req.ToolChoice)
 	}
 	if req.Stream {
 		payload["stream"] = true
 	}
 	return json.Marshal(payload)
+}
+
+func (c *Client) openAICompatibleToolChoice(choice ToolChoice) string {
+	switch choice {
+	case ToolChoiceRequired:
+		if c.provider != nil && (c.provider.Format == FormatOllama || c.provider.Behavior.RejectRequiredToolChoice) {
+			return string(ToolChoiceAuto)
+		}
+		return string(ToolChoiceRequired)
+	default:
+		return string(ToolChoiceAuto)
+	}
 }
 
 func openAIResponsesContent(content any) any {

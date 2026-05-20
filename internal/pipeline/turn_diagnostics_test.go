@@ -613,6 +613,9 @@ func TestTurnDiagnosticsRecorder_LivenessSnapshotDistinguishesRetryChurn(t *test
 	if retry.Details["model_call_purpose"] != "verifier_repair" {
 		t.Fatalf("model_call_purpose = %v, want verifier_repair", retry.Details["model_call_purpose"])
 	}
+	if got, ok := retry.Details["running_for_ms"].(int64); !ok || got >= int64((10*time.Second)/time.Millisecond) {
+		t.Fatalf("running_for_ms = %v (%T), want active attempt duration below stage duration", retry.Details["running_for_ms"], retry.Details["running_for_ms"])
+	}
 
 	dr.RecordTimedEvent("model_attempt_finished", "ok",
 		"inference attempt succeeded", "", time.Now().Add(-1*time.Second), "", map[string]any{

@@ -106,6 +106,7 @@ cost_per_output_token = 0.0
 [providers.deepseek.behavior]
 require_reasoning_content_for_tool_calls = true
 reject_image_content = true
+reject_required_tool_choice = true
 
 [providers.venice]
 url = "https://api.venice.ai/api/v1"

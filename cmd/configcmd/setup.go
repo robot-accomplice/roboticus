@@ -141,6 +141,7 @@ func buildConfigTOML(name, provider, apiKey string) string {
 		sb.WriteString("api_key_ref = \"deepseek_api_key\"\n")
 		sb.WriteString("\n[providers.deepseek.behavior]\n")
 		sb.WriteString("require_reasoning_content_for_tool_calls = true\n")
+		sb.WriteString("reject_required_tool_choice = true\n")
 	case "venice":
 		sb.WriteString("# Provider/model drift belongs in providers.toml; pin the Venice model you intend to route here.\n")
 		sb.WriteString("primary = \"venice/zai-org-glm-5.1\"\n\n")

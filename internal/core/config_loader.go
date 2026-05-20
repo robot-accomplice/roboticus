@@ -122,6 +122,9 @@ func (c *Config) mergeProviderDefaults(defaults map[string]ProviderConfig) {
 			if existing.Behavior.RejectImageContent == nil {
 				existing.Behavior.RejectImageContent = bcfg.Behavior.RejectImageContent
 			}
+			if existing.Behavior.RejectRequiredToolChoice == nil {
+				existing.Behavior.RejectRequiredToolChoice = bcfg.Behavior.RejectRequiredToolChoice
+			}
 			if !existing.IsLocal && bcfg.IsLocal {
 				existing.IsLocal = true
 			}

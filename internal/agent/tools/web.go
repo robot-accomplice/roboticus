@@ -4,18 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"html"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 )
-
-const defaultWebSearchURL = "https://html.duckduckgo.com/html/"
 
 // WebSearchTool performs web searches using a configurable search API.
 type WebSearchTool struct {
@@ -26,12 +22,9 @@ type WebSearchTool struct {
 
 // NewWebSearchTool creates a web search tool.
 func NewWebSearchTool(searchURL, apiKey string) *WebSearchTool {
-	if searchURL == "" {
-		searchURL = defaultWebSearchURL
-	}
 	return &WebSearchTool{
 		httpClient: &http.Client{Timeout: 15 * time.Second},
-		searchURL:  searchURL,
+		searchURL:  strings.TrimSpace(searchURL),
 		apiKey:     apiKey,
 	}
 }
@@ -69,6 +62,9 @@ func (t *WebSearchTool) Execute(ctx context.Context, params string, _ *Context) 
 	if err != nil {
 		return nil, fmt.Errorf("invalid search URL: %w", err)
 	}
+	if !isConfiguredSearchAPIURL(u) {
+		return nil, fmt.Errorf("search URL must be a configured JSON search API or gateway")
+	}
 	q := u.Query()
 	q.Set("q", p.Query)
 	q.Set("format", "json")
@@ -83,9 +79,6 @@ func (t *WebSearchTool) Execute(ctx context.Context, params string, _ *Context) 
 		req.Header.Set("Authorization", "Bearer "+t.apiKey)
 	}
 	req.Header.Set("Accept", "application/json")
-	if looksLikeHTMLSearchEndpoint(u) {
-		req.Header.Set("Accept", "text/html,application/xhtml+xml")
-	}
 	req.Header.Set("User-Agent", "Roboticus/1.0 (+https://roboticus.ai)")
 
 	resp, err := t.httpClient.Do(req)
@@ -102,6 +95,9 @@ func (t *WebSearchTool) Execute(ctx context.Context, params string, _ *Context) 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("search API returned %d: %s", resp.StatusCode, string(body))
 	}
+	if looksLikeSearchProviderChallenge(body) {
+		return nil, fmt.Errorf("search provider challenge returned instead of search results")
+	}
 
 	var result struct {
 		Results []struct {
@@ -111,7 +107,7 @@ func (t *WebSearchTool) Execute(ctx context.Context, params string, _ *Context) 
 		} `json:"results"`
 	}
 	if err := json.Unmarshal(body, &result); err != nil {
-		return &Result{Output: formatHTMLSearchResults(body, p.NumResults)}, nil
+		return nil, fmt.Errorf("search API returned non-JSON response: %w", err)
 	}
 
 	var sb strings.Builder
@@ -128,62 +124,29 @@ func (t *WebSearchTool) Execute(ctx context.Context, params string, _ *Context) 
 	return &Result{Output: sb.String()}, nil
 }
 
-func looksLikeHTMLSearchEndpoint(u *url.URL) bool {
-	path := strings.ToLower(u.Path)
-	return strings.Contains(path, "/html") || strings.Contains(strings.ToLower(u.Host), "duckduckgo")
+func isConfiguredSearchAPIURL(u *url.URL) bool {
+	if u == nil || u.Scheme == "" || u.Host == "" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	path := strings.ToLower(u.EscapedPath())
+	if strings.Contains(host, "duckduckgo.com") && host != "api.duckduckgo.com" {
+		return false
+	}
+	if (host == "google.com" || strings.HasSuffix(host, ".google.com")) && host != "www.googleapis.com" {
+		return false
+	}
+	if strings.Contains(path, "/html") {
+		return false
+	}
+	return true
 }
 
-var (
-	ddgResultRE = regexp.MustCompile(`(?is)<a[^>]+class="[^"]*\bresult__a\b[^"]*"[^>]+href="([^"]+)"[^>]*>(.*?)</a>`)
-	tagRE       = regexp.MustCompile(`(?is)<[^>]+>`)
-	spaceRE     = regexp.MustCompile(`\s+`)
-)
-
-func formatHTMLSearchResults(body []byte, limit int) string {
-	text := string(body)
-	matches := ddgResultRE.FindAllStringSubmatch(text, limit)
-	var sb strings.Builder
-	for i, match := range matches {
-		if len(match) < 3 {
-			continue
-		}
-		title := cleanHTMLText(match[2])
-		link := cleanSearchResultURL(match[1])
-		if title == "" && link == "" {
-			continue
-		}
-		fmt.Fprintf(&sb, "%d. %s\n   %s\n\n", i+1, title, link)
-	}
-	if sb.Len() > 0 {
-		return sb.String()
-	}
-	trimmed := strings.TrimSpace(text)
-	if len(trimmed) > 8192 {
-		trimmed = trimmed[:8192] + "\n...[truncated]"
-	}
-	if trimmed == "" {
-		return "No results found."
-	}
-	return trimmed
-}
-
-func cleanHTMLText(raw string) string {
-	noTags := tagRE.ReplaceAllString(raw, " ")
-	return strings.TrimSpace(spaceRE.ReplaceAllString(html.UnescapeString(noTags), " "))
-}
-
-func cleanSearchResultURL(raw string) string {
-	unescaped := html.UnescapeString(strings.TrimSpace(raw))
-	parsed, err := url.Parse(unescaped)
-	if err == nil {
-		if uddg := parsed.Query().Get("uddg"); uddg != "" {
-			if decoded, decErr := url.QueryUnescape(uddg); decErr == nil {
-				return decoded
-			}
-			return uddg
-		}
-	}
-	return unescaped
+func looksLikeSearchProviderChallenge(body []byte) bool {
+	text := strings.ToLower(string(body))
+	return strings.Contains(text, "bots use duckduckgo too") ||
+		strings.Contains(text, "captcha challenge") ||
+		strings.Contains(text, "captcha") && strings.Contains(text, "duckduckgo")
 }
 
 // HTTPFetchTool fetches content from a URL.

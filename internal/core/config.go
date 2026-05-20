@@ -303,6 +303,7 @@ type ProviderConfig struct {
 type ProviderBehavior struct {
 	RequireReasoningContentForToolCalls *bool `json:"require_reasoning_content_for_tool_calls,omitempty" toml:"require_reasoning_content_for_tool_calls" mapstructure:"require_reasoning_content_for_tool_calls"`
 	RejectImageContent                  *bool `json:"reject_image_content,omitempty" toml:"reject_image_content" mapstructure:"reject_image_content"`
+	RejectRequiredToolChoice            *bool `json:"reject_required_tool_choice,omitempty" toml:"reject_required_tool_choice" mapstructure:"reject_required_tool_choice"`
 }
 
 // RequiresReasoningContentForToolCalls reports whether provider replay must
@@ -315,6 +316,12 @@ func (b ProviderBehavior) RequiresReasoningContentForToolCalls() bool {
 // even when it otherwise uses an OpenAI-compatible chat wire format.
 func (b ProviderBehavior) RejectsImageContent() bool {
 	return b.RejectImageContent != nil && *b.RejectImageContent
+}
+
+// RejectsRequiredToolChoice reports whether the provider rejects native
+// required tool-choice controls despite otherwise accepting tools.
+func (b ProviderBehavior) RejectsRequiredToolChoice() bool {
+	return b.RejectRequiredToolChoice != nil && *b.RejectRequiredToolChoice
 }
 
 // SessionConfig holds session scoping and timeout settings.

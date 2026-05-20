@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sqlite3
 import stat
 import sys
@@ -24,7 +25,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-SUBCOMMANDS = ("health", "archive", "hydrate", "refresh", "fresh")
+SUBCOMMANDS = ("health", "archive", "hydrate", "refresh", "fresh", "verify-provider")
 MANIFEST_NAME = "archive_manifest.json"
 DEFAULT_SOURCE = Path.home() / ".roboticus"
 DEFAULT_TARGET = Path.home() / ".roboticus-dev"
@@ -113,12 +114,22 @@ def configured_path(config_text: str, section: str, key: str, root: Path, fallba
 
 
 def sqlite_quick_check(path: Path) -> List[str]:
-    uri = f"file:{path}?mode=ro"
-    conn = sqlite3.connect(uri, uri=True)
+    conn = connect_sqlite_readonly(path)
     try:
+        return [row[0] for row in conn.execute("PRAGMA quick_check").fetchall()]
+    except sqlite3.OperationalError:
+        conn.close()
+        conn = connect_sqlite_readonly(path, immutable=True)
         return [row[0] for row in conn.execute("PRAGMA quick_check").fetchall()]
     finally:
         conn.close()
+
+
+def connect_sqlite_readonly(path: Path, immutable: bool = False) -> sqlite3.Connection:
+    uri = f"file:{path}?mode=ro"
+    if immutable:
+        uri = f"{uri}&immutable=1"
+    return sqlite3.connect(uri, uri=True)
 
 
 def copy_sqlite_database(source_db: Path, target_db: Path) -> Dict[str, Any]:
@@ -129,11 +140,16 @@ def copy_sqlite_database(source_db: Path, target_db: Path) -> Dict[str, Any]:
     temp_target = target_db.with_name(target_db.name + ".tmp")
     if temp_target.exists():
         temp_target.unlink()
-    source = sqlite3.connect(f"file:{source_db}?mode=ro", uri=True)
+    source = connect_sqlite_readonly(source_db)
     try:
         target = sqlite3.connect(str(temp_target))
         try:
-            source.backup(target)
+            try:
+                source.backup(target)
+            except sqlite3.OperationalError:
+                source.close()
+                source = connect_sqlite_readonly(source_db, immutable=True)
+                source.backup(target)
         finally:
             target.close()
     finally:
@@ -392,7 +408,10 @@ def make_tree_writable(target: Path) -> None:
 
 def remove_test_home(target: Path) -> None:
     make_tree_writable(target)
-    shutil.rmtree(target, onexc=make_writable_and_retry)
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(target, onexc=make_writable_and_retry)
+        return
+    shutil.rmtree(target, onerror=make_writable_and_retry)
 
 
 def create_fresh_home(target: Path) -> Dict[str, Any]:
@@ -434,6 +453,64 @@ stream_by_default = false
     }
 
 
+def verify_provider(target: Path, provider: str, model: str, timeout: str, roboticus_bin: str, repo_root: Optional[Path]) -> Dict[str, Any]:
+    target = canonical(target)
+    health = run_health(target)
+    if not health.get("ok"):
+        fail(f"target health failed; refresh or hydrate before provider verification: {target}")
+    config_path = target / "roboticus.toml"
+    command: List[str]
+    cwd: Optional[str] = None
+    if repo_root is not None:
+        repo = canonical(repo_root)
+        go_bin = find_executable("go", (Path("/opt/homebrew/bin/go"), Path("/usr/local/bin/go")))
+        if not go_bin:
+            fail("go executable not found; install Go or pass --roboticus-bin")
+        command = [str(go_bin), "run", "."]
+        cwd = str(repo)
+    else:
+        command = [roboticus_bin]
+    command.extend([
+        "--config",
+        str(config_path),
+        "--no-draw",
+        "--color",
+        "never",
+        "keystore",
+        "verify-provider",
+        provider,
+    ])
+    if model:
+        command.extend(["--model", model])
+    if timeout:
+        command.extend(["--timeout", timeout])
+    proc = subprocess.run(command, cwd=cwd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    result = {
+        "target": str(target),
+        "config": str(config_path),
+        "provider": provider,
+        "model": model,
+        "command": command,
+        "exit_code": proc.returncode,
+        "stdout": proc.stdout,
+        "stderr": proc.stderr,
+        "ok": proc.returncode == 0,
+    }
+    if proc.returncode != 0:
+        return result
+    return result
+
+
+def find_executable(name: str, fallbacks: Tuple[Path, ...]) -> Optional[Path]:
+    found = shutil.which(name)
+    if found:
+        return Path(found)
+    for path in fallbacks:
+        if path.exists() and os.access(path, os.X_OK):
+            return path
+    return None
+
+
 def default_archive_path() -> Path:
     stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime())
     return DEFAULT_ARCHIVE_DIR / f"roboticus-production-snapshot-{stamp}.tar.gz"
@@ -456,6 +533,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--source", type=Path, default=DEFAULT_SOURCE)
     parser.add_argument("--target", type=Path, default=DEFAULT_TARGET)
     parser.add_argument("--archive", type=Path, default=None)
+    parser.add_argument("--provider", default="")
+    parser.add_argument("--model", default="")
+    parser.add_argument("--timeout", default="30s")
+    parser.add_argument("--roboticus-bin", default="roboticus")
+    parser.add_argument("--repo-root", type=Path, default=None)
     parser.add_argument("--json", action="store_true")
     return parser.parse_args()
 
@@ -484,6 +566,16 @@ def main() -> None:
     if args.command == "fresh":
         ensure_safe_target(args.source, args.target)
         print_result(create_fresh_home(args.target), args.json)
+        return
+    if args.command == "verify-provider":
+        ensure_safe_target(args.source, args.target)
+        if not args.provider:
+            fail("--provider is required for verify-provider")
+        result = verify_provider(args.target, args.provider, args.model, args.timeout, args.roboticus_bin, args.repo_root)
+        print_result(result, args.json)
+        if not result.get("ok"):
+            raise SystemExit(result.get("exit_code") or 1)
+        return
 
 
 if __name__ == "__main__":

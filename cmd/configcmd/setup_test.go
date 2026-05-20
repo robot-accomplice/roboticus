@@ -82,7 +82,8 @@ func TestBuildConfigTOML_DeepSeek(t *testing.T) {
 		t.Error("expected deepseek_api_key keystore ref")
 	}
 	if !strings.Contains(out, `[providers.deepseek.behavior]`) ||
-		!strings.Contains(out, `require_reasoning_content_for_tool_calls = true`) {
+		!strings.Contains(out, `require_reasoning_content_for_tool_calls = true`) ||
+		!strings.Contains(out, `reject_required_tool_choice = true`) {
 		t.Error("expected DeepSeek thinking-mode replay behavior profile")
 	}
 	if strings.Contains(out, "sk-deepseek") {

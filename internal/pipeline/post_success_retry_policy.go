@@ -62,6 +62,12 @@ func guardExhaustionBlockedDiagnostics(result ApplyResult, ctx *GuardContext) (s
 }
 
 func blockedOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {
+	if guardExhaustionIsInternalToolCallLeak(result) {
+		return "Error: The model produced internal tool-call markup instead of a valid tool call. Nothing further was completed.", true
+	}
+	if guardExhaustionIsInternalProtocolLeak(result) {
+		return "Error: The model exposed internal execution-state text instead of a user-facing answer. Nothing further was completed.", true
+	}
 	if blocked, ok := liveWebEvidenceBlockedOutcomeForGuardExhaustion(result, ctx); ok {
 		return blocked, true
 	}
@@ -79,6 +85,25 @@ func blockedOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (st
 	return "I could not complete the requested artifact write. No file or note has been verified as written. If you want me to retry, keep the same document request and provide or confirm the exact path; I should only report success after the write is verified.", true
 }
 
+func guardExhaustionIsInternalToolCallLeak(result ApplyResult) bool {
+	if !guardExhaustionIsInternalProtocolLeak(result) {
+		return false
+	}
+	return containsRawToolCallOutsideCodeBlock(result.Content) || containsRawToolProtocolSentinelOutsideCodeBlock(result.Content)
+}
+
+func guardExhaustionIsInternalProtocolLeak(result ApplyResult) bool {
+	if !result.RetryRequested {
+		return false
+	}
+	for _, violation := range result.Violations {
+		if strings.TrimSpace(strings.SplitN(violation, ":", 2)[0]) == "internal_protocol" {
+			return true
+		}
+	}
+	return false
+}
+
 func liveWebEvidenceBlockedOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {
 	if !guardExhaustionIsLiveWebEvidenceGap(result, ctx) {
 		return "", false
@@ -86,9 +111,9 @@ func liveWebEvidenceBlockedOutcomeForGuardExhaustion(result ApplyResult, ctx *Gu
 	tools := selectedSourceReadTools(ctx)
 	if tools != "" {
 		return "Error: Required live web evidence was not produced. Selected web-read tools were available (" +
-			tools + "), but no web-read tool call completed for this turn. Nothing further was completed.", true
+			tools + "), but no successful web-read tool call completed for this turn. Nothing further was completed.", true
 	}
-	return "Error: Required live web evidence was not produced. No web-read tool call completed for this turn. Nothing further was completed.", true
+	return "Error: Required live web evidence was not produced. No successful web-read tool call completed for this turn. Nothing further was completed.", true
 }
 
 func guardExhaustionIsLiveWebEvidenceGap(result ApplyResult, ctx *GuardContext) bool {
@@ -98,7 +123,7 @@ func guardExhaustionIsLiveWebEvidenceGap(result ApplyResult, ctx *GuardContext) 
 	if requestedActionClass(ctx) != agenttools.OperationWebRead {
 		return false
 	}
-	if len(ctx.ToolResults) > 0 {
+	if hasSuccessfulWebReadToolResult(ctx) {
 		return false
 	}
 	if selectedSourceReadTools(ctx) == "" {
@@ -108,6 +133,21 @@ func guardExhaustionIsLiveWebEvidenceGap(result ApplyResult, ctx *GuardContext) 
 	return strings.Contains(reason, "action-specific tool evidence") ||
 		strings.Contains(reason, "falsely denied capability") ||
 		strings.Contains(reason, "web")
+}
+
+func hasSuccessfulWebReadToolResult(ctx *GuardContext) bool {
+	if ctx == nil {
+		return false
+	}
+	for _, tr := range ctx.ToolResults {
+		if agenttools.OperationClassForName(tr.ToolName) != agenttools.OperationWebRead {
+			continue
+		}
+		if !toolResultSignalsFailure(tr) {
+			return true
+		}
+	}
+	return false
 }
 
 func recoveredOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {

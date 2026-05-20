@@ -287,8 +287,9 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	}
 	agentSkills = append(agentSkills, RuntimeCapabilityLexiconFromPruner(p.pruner)...)
 	pc.synthesis = SynthesizeTaskState(pc.content, pc.session.TurnCount(), agentSkills)
-	perception := BuildPerception(pc.content, pc.synthesis)
-	pc.policy = DeriveTurnEnvelopePolicyWithPerception(pc.content, pc.synthesis, perception, pc.session.TurnCount())
+	policyContent := EffectiveTurnPolicyContent(pc.content, pc.session)
+	perception := BuildPerception(policyContent, pc.synthesis)
+	pc.policy = DeriveTurnEnvelopePolicyWithPerception(policyContent, pc.synthesis, perception, pc.session.TurnCount())
 	pc.session.SetTurnEnvelopePolicy(string(pc.policy.Weight), string(pc.policy.ToolProfile), pc.policy.Reason)
 	AnnotateTaskStateTrace(pc.tr, pc.synthesis)
 	pc.tr.Annotate("turn_weight", string(pc.policy.Weight))
@@ -327,11 +328,7 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 			pc.synthesis.PlannedAction,
 			verificationSubgoalsHint,
 		)
-		if pc.policy.RequireArtifactWrite {
-			pc.session.SetRequiredActionEvidence([]string{string(agenttools.OperationArtifactWrite)})
-		} else {
-			pc.session.SetRequiredActionEvidence(nil)
-		}
+		pc.session.SetRequiredActionEvidence(requiredActionEvidenceForTurnPolicy(pc.policy))
 		pc.session.SetSourceArtifacts(artifactContract.SourceInputs)
 		pc.session.SetExpectedArtifactPaths(ExpectedArtifactPaths(pc.content))
 		pc.session.SetExpectedSourceURLs(ExpectedSourceURLs(pc.content))
@@ -1083,7 +1080,9 @@ func (p *Pipeline) stageToolExecutionNote(pc *pipelineContext) {
 		notes = append(notes, artifactWriteExecutionNote(pc.content, pc.session))
 	}
 	if pc.policy.ToolProfile == ToolProfileFocusedWebRead {
-		notes = append(notes, focusedWebReadExecutionNote(pc.session))
+		if len(selectedToolsByOperation(pc.session, agenttools.OperationWebRead)) == 0 {
+			notes = append(notes, focusedWebReadExecutionNote(pc.session))
+		}
 	}
 	if pc.policy.ToolProfile == ToolProfileFocusedToolDemonstration {
 		notes = append(notes, "This is a focused tool-demonstration turn: choose one selected non-inventory tool, execute it if possible, then report the tool name and observed result. Do not add generic follow-up offers unless a required input is missing.")
@@ -1101,9 +1100,20 @@ func (p *Pipeline) stageToolExecutionNote(pc *pipelineContext) {
 
 func focusedWebReadExecutionNote(session *Session) string {
 	if len(selectedToolsByOperation(session, agenttools.OperationWebRead)) > 0 {
-		return "This turn requires live public web evidence. Use the selected web-read tool before answering. If the web-read tool fails, state the observed tool failure instead of answering from memory or generic knowledge."
+		return ""
 	}
 	return "This turn requires live public web evidence, but no web-read tool is selected. State that you cannot verify current external information from the available tool surface instead of answering from memory or generic knowledge."
+}
+
+func requiredActionEvidenceForTurnPolicy(policy TurnEnvelopePolicy) []string {
+	var evidence []string
+	if policy.RequireArtifactWrite {
+		evidence = append(evidence, string(agenttools.OperationArtifactWrite))
+	}
+	if policy.ToolProfile == ToolProfileFocusedWebRead {
+		evidence = append(evidence, string(agenttools.OperationWebRead))
+	}
+	return evidence
 }
 
 func artifactWriteExecutionNote(prompt string, session *Session) string {

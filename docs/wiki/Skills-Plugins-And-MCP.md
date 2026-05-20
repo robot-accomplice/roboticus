@@ -24,6 +24,14 @@ Web research is a plugin/capability setup concern, not a prompt-only skill
 toggle. Installing a skill named like a web capability does not by itself create
 browser or search execution support.
 
+Built-in `web_search` is available only when `[web_tools]` points at a real JSON
+search API or operator-owned gateway. Google, DuckDuckGo, and similar consumer
+search pages should not be treated as normal browser tools because CAPTCHA gates
+are expected behavior, not transient failures. If search credentials are
+required, configure the gateway URL and token in `roboticus.toml`; if no gateway
+is configured, the agent should use direct URL tools for prompt-named sources or
+return a clear missing-search-capability blocker.
+
 ## MCP Servers
 
 MCP servers expose tools through a standard tool protocol. Roboticus should

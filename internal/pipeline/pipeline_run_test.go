@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -426,12 +427,31 @@ func TestStageToolExecutionNote_FocusedWebReadDirectsSelectedWebToolUse(t *testi
 
 	pipe.stageToolExecutionNote(pc)
 
-	note := sess.TurnExecutionNote()
-	if !strings.Contains(note, "Use the selected web-read tool before answering") {
-		t.Fatalf("turn execution note should require selected web tool use, got %q", note)
+	if note := strings.TrimSpace(sess.TurnExecutionNote()); note != "" {
+		t.Fatalf("selected web-read obligations must use structured request controls, not prompt prose: %q", note)
 	}
-	if strings.Contains(note, "no web-read tool is selected") {
-		t.Fatalf("turn execution note should not claim selected tool is missing: %q", note)
+}
+
+func TestRequiredActionEvidenceForTurnPolicy_FocusedWebRead(t *testing.T) {
+	got := requiredActionEvidenceForTurnPolicy(TurnEnvelopePolicy{ToolProfile: ToolProfileFocusedWebRead})
+	want := []string{string(agenttools.OperationWebRead)}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("required evidence = %#v, want %#v", got, want)
+	}
+}
+
+func TestBuildGuardContext_UsesStructuredRequiredActionEvidence(t *testing.T) {
+	sess := NewSession("sess-required-web", "agent-1", "Test")
+	sess.AddUserMessage("Tell me something current.")
+	sess.SetRequiredActionEvidence([]string{string(agenttools.OperationWebRead)})
+	sess.SetSelectedToolDefs([]llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "web_search"}}})
+
+	ctx := (&Pipeline{}).buildGuardContext(sess)
+	if ctx == nil {
+		t.Fatal("buildGuardContext returned nil")
+	}
+	if requestedActionClass(ctx) != agenttools.OperationWebRead {
+		t.Fatalf("requested action class = %q, want %q; ctx=%#v", requestedActionClass(ctx), agenttools.OperationWebRead, ctx.RequiredActionEvidence)
 	}
 }
 
@@ -2466,7 +2486,7 @@ func TestPipeline_WebEvidenceRequiredBlocksAfterRepeatedNoToolAnswer(t *testing.
 	for _, want := range []string{
 		"required live web evidence was not produced",
 		"selected web-read tools were available",
-		"no web-read tool call completed",
+		"no successful web-read tool call completed",
 	} {
 		if !strings.Contains(lower, want) {
 			t.Fatalf("output missing %q: %q", want, out.Content)

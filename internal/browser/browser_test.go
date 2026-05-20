@@ -100,9 +100,8 @@ printf '\033[38;5;16mExample Domain\033[0m\nThis domain is for use in documentat
 		t.Fatalf("write fake carbonyl: %v", err)
 	}
 	b := NewBrowser(BrowserConfig{
-		Backend:        BackendCarbonyl,
-		CarbonylPath:   bin,
-		TimeoutSeconds: 2,
+		Backend:      BackendCarbonyl,
+		CarbonylPath: bin,
 	})
 	if err := b.Start(); err != nil {
 		t.Fatalf("Start: %v", err)

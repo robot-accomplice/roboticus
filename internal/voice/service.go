@@ -17,6 +17,38 @@ type Service struct {
 func NewService(cfg Config) (*Service, error) {
 	cfg = DefaultConfig(cfg)
 	svc := &Service{cfg: cfg}
+	if err := svc.configureTranscriber(cfg); err != nil {
+		return nil, err
+	}
+	if err := svc.configureSynthesizer(cfg); err != nil {
+		return nil, err
+	}
+	return svc, nil
+}
+
+// NewTranscriptionService initializes only the runtime STT side. Channel media
+// ingress must not be blocked by unrelated TTS installation state.
+func NewTranscriptionService(cfg Config) (*Service, error) {
+	cfg = DefaultConfig(cfg)
+	svc := &Service{cfg: cfg}
+	if err := svc.configureTranscriber(cfg); err != nil {
+		return nil, err
+	}
+	return svc, nil
+}
+
+// NewSynthesisService initializes only the runtime TTS side. Channel media
+// egress must not be blocked by unrelated STT installation state.
+func NewSynthesisService(cfg Config) (*Service, error) {
+	cfg = DefaultConfig(cfg)
+	svc := &Service{cfg: cfg}
+	if err := svc.configureSynthesizer(cfg); err != nil {
+		return nil, err
+	}
+	return svc, nil
+}
+
+func (s *Service) configureTranscriber(cfg Config) error {
 	switch cfg.STTBackend {
 	case BackendWhisperCPP:
 		transcriber, err := NewWhisperCPPTranscriber(WhisperCPPConfig{
@@ -25,40 +57,45 @@ func NewService(cfg Config) (*Service, error) {
 			FFmpegPath:     cfg.FFmpegPath,
 		})
 		if err != nil {
-			return nil, err
+			return err
 		}
-		svc.transcriber = transcriber
+		s.transcriber = transcriber
 	case BackendOpenAI:
-		svc.transcriber = NewOpenAIAdapter(cfg)
+		s.transcriber = NewOpenAIAdapter(cfg)
 	default:
-		return nil, classify(FailureUnsupported, fmt.Errorf("unsupported STT backend %q", cfg.STTBackend))
+		return classify(FailureUnsupported, fmt.Errorf("unsupported STT backend %q", cfg.STTBackend))
 	}
+	return nil
+}
+
+func (s *Service) configureSynthesizer(cfg Config) error {
 	switch cfg.TTSBackend {
 	case BackendOpenAI:
-		svc.synthesizer = NewOpenAIAdapter(cfg)
+		s.synthesizer = NewOpenAIAdapter(cfg)
 	case BackendPiper:
 		synthesizer, err := NewPiperSynthesizer(PiperConfig{
 			ExecutablePath: cfg.TTSPath,
 			ModelPath:      cfg.TTSModel,
+			VoiceID:        cfg.TTSVoice,
 			RuntimeDir:     cfg.RuntimeDir,
 		})
 		if err != nil {
-			return nil, err
+			return err
 		}
-		svc.synthesizer = synthesizer
+		s.synthesizer = synthesizer
 	case BackendMacOSSay:
 		synthesizer, err := NewMacOSSaySynthesizer(MacOSSayConfig{})
 		if err != nil {
-			return nil, err
+			return err
 		}
-		svc.synthesizer = synthesizer
+		s.synthesizer = synthesizer
 	case BackendWhisperCPP:
 		// whisper.cpp is STT-only.
-		svc.synthesizer = unavailableSynthesizer{backend: cfg.TTSBackend}
+		s.synthesizer = unavailableSynthesizer{backend: cfg.TTSBackend}
 	default:
-		svc.synthesizer = unavailableSynthesizer{backend: cfg.TTSBackend}
+		s.synthesizer = unavailableSynthesizer{backend: cfg.TTSBackend}
 	}
-	return svc, nil
+	return nil
 }
 
 func NewServiceWithBackends(cfg Config, transcriber Transcriber, synthesizer Synthesizer) *Service {

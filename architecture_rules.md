@@ -178,6 +178,29 @@ speak, select a TTS backend, clean/sanitize speech text, or synthesize speech.
 Those decisions and transformations belong to shared runtime media services
 after the canonical assistant response exists.
 
+Action and tool obligations are pipeline-owned structured state, not prompt
+phrasing. When the pipeline determines that a turn requires an action such as
+public web evidence, artifact writing, scheduling, execution, or another
+operation-classed tool path, it MUST record that obligation in the session's
+required action evidence contract. The model request boundary SHOULD enforce
+tool use through provider-native tool-choice controls when the selected model
+surface supports them. Provider-native support is provider-profile metadata,
+not an inference from a shared wire format. Finalization MUST then require one
+of: successful typed evidence for the required operation class, exhausted
+selected evidence paths with observed failures, or a concrete typed blocker.
+Connectors, UI surfaces, and ad hoc guards MUST NOT re-infer these obligations
+from user wording or inject large prompt prose to compensate for missing
+structured state.
+
+Public search engines are not browser-readable product APIs. Google,
+DuckDuckGo, and similar consumer search surfaces MUST NOT be operated through
+normal browser automation, HTML scraping, or default public web pages as the
+canonical search path. Search-provider access MUST be represented by a
+configured API or search-gateway tool with typed success/failure behavior; if no
+such API/gateway is configured, the search tool MUST be unavailable rather than
+advertising a brittle capability. Browser tools remain for user-visible pages
+and applications, not CAPTCHA-gated search-result scraping.
+
 #### Rationale
 
 Goboticus uses a factory-oriented architecture. The unified pipeline is the

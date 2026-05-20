@@ -145,12 +145,12 @@ type BrowserConfig struct {
 	Headless       bool   `json:"headless" toml:"headless" mapstructure:"headless"`
 }
 
-const DefaultWebSearchURL = "https://html.duckduckgo.com/html/"
+const DefaultWebSearchURL = ""
 
 // WebToolsConfig holds settings for the web_search, http_fetch, and ghola
-// builtin tools. Public web discovery is enabled by default through
-// web_search; broader raw fetch/browser-like tools remain opt-in.
-// WebSearchURL may point at SearXNG-compatible JSON or an HTML search endpoint.
+// builtin tools. Public web discovery requires an explicitly configured JSON
+// search API/gateway; consumer search-result pages are not a stable tool
+// surface. Broader raw fetch/browser-like tools remain opt-in.
 //
 // GholaPath is the ghola binary name (looked up on PATH) or an absolute path;
 // empty means "ghola".

@@ -74,7 +74,7 @@ var freshExternalInfoSubjects = []string{
 var freshExternalInfoActions = []string{
 	"fetch", "pull", "open", "browse", "surf", "navigate", "visit", "read",
 	"search", "look up", "lookup", "find", "latest", "current", "use",
-	"what can you tell me", "what is", "what's", "how is", "how's",
+	"tell me about", "what can you tell me", "what is", "what's", "how is", "how's",
 	"today", "tonight", "tomorrow", "this morning", "this afternoon",
 }
 

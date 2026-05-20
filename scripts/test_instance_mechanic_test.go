@@ -20,17 +20,26 @@ func TestTestInstanceMechanic_PinsArchiveHydrateContract(t *testing.T) {
 	text := string(data)
 
 	required := []string{
-		`SUBCOMMANDS = ("health", "archive", "hydrate", "refresh", "fresh")`,
+		`SUBCOMMANDS = ("health", "archive", "hydrate", "refresh", "fresh", "verify-provider")`,
 		`def ensure_not_same_path(source: Path, target: Path)`,
 		`def run_health(root: Path)`,
 		`def create_archive(source: Path, archive_path: Path)`,
 		`def hydrate_archive(archive_path: Path, target: Path)`,
 		`def refresh_from_archive(archive_path: Path, target: Path)`,
+		`def verify_provider(target: Path, provider: str, model: str, timeout: str, roboticus_bin: str, repo_root: Optional[Path])`,
+		`def find_executable(name: str, fallbacks: Tuple[Path, ...]) -> Optional[Path]:`,
+		`"verify-provider"`,
+		`if not result.get("ok"):`,
+		`"keystore"`,
+		`"--config"`,
+		`def connect_sqlite_readonly(path: Path, immutable: bool = False) -> sqlite3.Connection:`,
+		`immutable=1`,
 		`def remove_test_home(target: Path)`,
 		`def make_tree_writable(target: Path)`,
+		`shutil.rmtree(target, onerror=make_writable_and_retry)`,
 		`stat.S_IWUSR`,
 		`def create_fresh_home(target: Path)`,
-		`sqlite3.connect(f"file:{source_db}?mode=ro", uri=True)`,
+		`source = connect_sqlite_readonly(source_db)`,
 		`source.backup(target)`,
 		`PRAGMA quick_check`,
 		`rewrite_toml_paths(`,
@@ -64,6 +73,8 @@ func TestBehaviorSoakCloneModeRequiresHydratedSource(t *testing.T) {
 		`scripts/manage-roboticus-test-instance.py archive`,
 		`scripts/manage-roboticus-test-instance.py hydrate`,
 		`source database required for clone mode`,
+		`def normalize_provider_sidecar_paths(content: str, isolated_root: Path) -> str:`,
+		`"machine-id"`,
 		`copy_sqlite_snapshot(source_db_path, db_path)`,
 	}
 	for _, marker := range required {

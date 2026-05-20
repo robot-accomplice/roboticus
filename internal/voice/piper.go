@@ -29,6 +29,7 @@ const (
 type PiperConfig struct {
 	ExecutablePath string
 	ModelPath      string
+	VoiceID        string
 	RuntimeDir     string
 }
 
@@ -46,7 +47,7 @@ func NewPiperSynthesizer(cfg PiperConfig) (*PiperSynthesizer, error) {
 		return nil, err
 	}
 	voicesDir := PiperVoicesDir(runtimeDir)
-	modelPath, modelConfigPath, err := resolvePiperModel(cfg.ModelPath, runtimeDir)
+	modelPath, modelConfigPath, err := resolvePiperModel(cfg.ModelPath, runtimeDir, cfg.VoiceID)
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +77,7 @@ func resolvePiperExecutable(configured, runtimeDir string) (string, error) {
 	return path, nil
 }
 
-func resolvePiperModel(configured, runtimeDir string) (string, string, error) {
+func resolvePiperModel(configured, runtimeDir, voiceID string) (string, string, error) {
 	if strings.TrimSpace(configured) != "" {
 		if _, err := os.Stat(configured); err != nil {
 			return "", "", classify(FailureUnavailable, fmt.Errorf("configured piper model %q unavailable: %w", configured, err))
@@ -85,6 +86,9 @@ func resolvePiperModel(configured, runtimeDir string) (string, string, error) {
 	}
 	packaged := PiperModelPath(runtimeDir)
 	if _, err := os.Stat(packaged); err != nil {
+		if strings.TrimSpace(voiceID) != "" && !piperSpeakerIDIsValid(strings.TrimSpace(voiceID)) {
+			return resolveInstalledPiperVoice(PiperVoicesDir(runtimeDir), voiceID)
+		}
 		return "", "", classify(FailureUnavailable, fmt.Errorf("piper model path is required; packaged model %q unavailable: %w", packaged, err))
 	}
 	configPath := piperModelConfigPath(packaged)
@@ -182,6 +186,11 @@ func resolvePiperSynthesisModel(defaultModelPath, defaultConfigPath, voicesDir, 
 	if voiceID == "" || piperSpeakerIDIsValid(voiceID) {
 		return defaultModelPath, defaultConfigPath, nil
 	}
+	return resolveInstalledPiperVoice(voicesDir, voiceID)
+}
+
+func resolveInstalledPiperVoice(voicesDir, voiceID string) (string, string, error) {
+	voiceID = strings.TrimSpace(voiceID)
 	if filepath.Base(voiceID) != voiceID {
 		return "", "", classify(FailureUnavailable, fmt.Errorf("piper voice %q is not an installed voice id; use --tts-model for explicit paths", voiceID))
 	}

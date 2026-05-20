@@ -22,7 +22,7 @@
       "path": "docs/wiki/Basic-Setup.md",
       "audience": "operator",
       "surfaces": ["wiki", "cli", "web-ui"],
-      "categories": ["installation", "configuration", "providers", "skills_plugins", "troubleshooting"]
+      "categories": ["installation", "configuration", "providers", "skills_plugins", "web_search", "web_tools", "troubleshooting"]
     },
     {
       "id": "wiki-agency-autonomy",
@@ -36,7 +36,7 @@
       "path": "docs/wiki/Browser-And-Carbonyl.md",
       "audience": "operator",
       "surfaces": ["wiki", "cli", "browser"],
-      "categories": ["browser", "carbonyl", "troubleshooting"]
+      "categories": ["browser", "carbonyl", "web_search", "web_tools", "troubleshooting"]
     },
     {
       "id": "wiki-interfaces-observability",
@@ -71,7 +71,7 @@
       "path": "docs/wiki/Skills-Plugins-And-MCP.md",
       "audience": "operator",
       "surfaces": ["wiki", "web-ui", "cli"],
-      "categories": ["skills_plugins", "mcp", "integrations", "troubleshooting"]
+      "categories": ["skills_plugins", "mcp", "integrations", "web_search", "web_tools", "troubleshooting"]
     },
     {
       "id": "wiki-voice-camera",
@@ -92,7 +92,7 @@
       "path": "docs/configuration.md",
       "audience": "operator",
       "surfaces": ["cli", "web-ui", "config"],
-      "categories": ["configuration", "providers", "models", "channels", "database"]
+      "categories": ["configuration", "providers", "models", "channels", "database", "web_search", "web_tools"]
     },
     {
       "id": "mail-operations",
@@ -200,6 +200,8 @@
     "upgrade_repair",
     "voice",
     "wallet",
+    "web_search",
+    "web_tools",
     "web-ui",
     "windows_repair"
   ]

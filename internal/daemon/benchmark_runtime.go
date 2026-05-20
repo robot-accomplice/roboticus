@@ -69,6 +69,7 @@ func NewBenchmarkRuntime(ctx context.Context, cfg *core.Config, store *db.Store)
 			Behavior: llm.ProviderBehavior{
 				RequireReasoningContentForToolCalls: pc.Behavior.RequiresReasoningContentForToolCalls(),
 				RejectImageContent:                  pc.Behavior.RejectsImageContent(),
+				RejectRequiredToolChoice:            pc.Behavior.RejectsRequiredToolChoice(),
 			},
 		})
 	}

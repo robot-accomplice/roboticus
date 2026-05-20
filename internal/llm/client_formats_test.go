@@ -32,6 +32,95 @@ func TestMarshalOpenAI(t *testing.T) {
 	}
 }
 
+func TestMarshalOpenAI_RequiredToolChoice(t *testing.T) {
+	c := &Client{provider: &Provider{Format: FormatOpenAI}}
+	req := &Request{
+		Model:      "gpt-4",
+		Messages:   []Message{{Role: "user", Content: "lookup"}},
+		ToolChoice: ToolChoiceRequired,
+		Tools: []ToolDef{{
+			Type: "function",
+			Function: ToolFuncDef{
+				Name:        "web_search",
+				Description: "Search the web",
+				Parameters:  []byte(`{"type":"object","properties":{}}`),
+			},
+		}},
+	}
+	data, err := c.marshalRequest(req)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if raw["tool_choice"] != string(ToolChoiceRequired) {
+		t.Fatalf("tool_choice = %v, want %q", raw["tool_choice"], ToolChoiceRequired)
+	}
+}
+
+func TestMarshalOllama_DegradesRequiredToolChoiceToAuto(t *testing.T) {
+	c := &Client{provider: &Provider{Format: FormatOllama}}
+	req := &Request{
+		Model:      "llama3",
+		Messages:   []Message{{Role: "user", Content: "lookup"}},
+		ToolChoice: ToolChoiceRequired,
+		Tools: []ToolDef{{
+			Type: "function",
+			Function: ToolFuncDef{
+				Name:        "web_search",
+				Description: "Search the web",
+				Parameters:  []byte(`{"type":"object","properties":{}}`),
+			},
+		}},
+	}
+	data, err := c.marshalRequest(req)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if raw["tool_choice"] != string(ToolChoiceAuto) {
+		t.Fatalf("tool_choice = %v, want %q for ollama compatibility", raw["tool_choice"], ToolChoiceAuto)
+	}
+}
+
+func TestMarshalOpenAI_DegradesRequiredToolChoiceWhenProviderRejectsIt(t *testing.T) {
+	c := &Client{provider: &Provider{
+		Format: FormatOpenAI,
+		Behavior: ProviderBehavior{
+			RejectRequiredToolChoice: true,
+		},
+	}}
+	req := &Request{
+		Model:      "deepseek-reasoner",
+		Messages:   []Message{{Role: "user", Content: "lookup"}},
+		ToolChoice: ToolChoiceRequired,
+		Tools: []ToolDef{{
+			Type: "function",
+			Function: ToolFuncDef{
+				Name:        "web_search",
+				Description: "Search the web",
+				Parameters:  []byte(`{"type":"object","properties":{}}`),
+			},
+		}},
+	}
+	data, err := c.marshalRequest(req)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if raw["tool_choice"] != string(ToolChoiceAuto) {
+		t.Fatalf("tool_choice = %v, want %q for provider compatibility", raw["tool_choice"], ToolChoiceAuto)
+	}
+}
+
 func TestMarshalOpenAI_PreservesCanonicalMultimodalParts(t *testing.T) {
 	c := &Client{provider: &Provider{Format: FormatOpenAI}}
 	req := &Request{

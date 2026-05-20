@@ -34,6 +34,7 @@ type Provider struct {
 type ProviderBehavior struct {
 	RequireReasoningContentForToolCalls bool `json:"require_reasoning_content_for_tool_calls,omitempty"`
 	RejectImageContent                  bool `json:"reject_image_content,omitempty"`
+	RejectRequiredToolChoice            bool `json:"reject_required_tool_choice,omitempty"`
 }
 
 // APIFormat identifies which wire format a provider speaks.
@@ -133,15 +134,26 @@ type ToolFuncDef struct {
 	Parameters  json.RawMessage `json:"parameters"`
 }
 
+// ToolChoice controls provider-native tool-use disposition when the wire
+// format supports it. Empty means provider default; Auto lets the model decide;
+// Required requires at least one tool call from the supplied tool set.
+type ToolChoice string
+
+const (
+	ToolChoiceAuto     ToolChoice = "auto"
+	ToolChoiceRequired ToolChoice = "required"
+)
+
 // Request is a provider-agnostic inference request.
 type Request struct {
-	Model       string    `json:"model"`
-	Messages    []Message `json:"messages"`
-	Tools       []ToolDef `json:"tools,omitempty"`
-	Temperature *float64  `json:"temperature,omitempty"`
-	MaxTokens   int       `json:"max_tokens,omitempty"`
-	Stream      bool      `json:"stream,omitempty"`
-	Stop        []string  `json:"stop,omitempty"`
+	Model       string     `json:"model"`
+	Messages    []Message  `json:"messages"`
+	Tools       []ToolDef  `json:"tools,omitempty"`
+	ToolChoice  ToolChoice `json:"-"`
+	Temperature *float64   `json:"temperature,omitempty"`
+	MaxTokens   int        `json:"max_tokens,omitempty"`
+	Stream      bool       `json:"stream,omitempty"`
+	Stop        []string   `json:"stop,omitempty"`
 	// IntentClass carries the classified intent for per-(model, intent) quality
 	// tracking. Set by the pipeline before inference. Not sent to the provider.
 	IntentClass string `json:"-"`

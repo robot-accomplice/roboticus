@@ -202,7 +202,7 @@ func DefaultConfig() Config {
 			Headless:       true,
 		},
 		WebTools: WebToolsConfig{
-			WebSearchEnabled: true,
+			WebSearchEnabled: false,
 			WebSearchURL:     DefaultWebSearchURL,
 			HTTPFetchEnabled: false,
 			GholaEnabled:     false,

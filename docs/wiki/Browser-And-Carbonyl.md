@@ -7,13 +7,23 @@ plugin family and not as a replacement for web search.
 
 Use browser access when Roboticus needs rendered-page evidence, page text, or a
 runtime-backed browser action. Use web search when Roboticus needs public-web
-discovery.
+discovery and a search API or operator-owned search gateway is configured.
 
 These are different capabilities:
 
-- Web search finds candidate sources.
+- Web search finds candidate sources through a configured API/gateway.
 - Browser access opens or reads rendered pages.
 - Carbonyl is one possible browser backend.
+
+Roboticus must not use Google, DuckDuckGo, or similar consumer search-result
+pages through browser automation or HTML scraping as its canonical search path.
+Those providers require API-backed access or no search-provider tool is
+advertised.
+
+For setup, configure `[web_tools].web_search_url` with a JSON search API or
+operator-owned gateway and set `[web_tools].web_search_api_key` if that gateway
+requires a bearer token. Browser access, including Carbonyl, should not be used
+as a workaround for missing search credentials.
 
 ## Backend Ownership
 

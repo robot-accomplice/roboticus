@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	agenttools "roboticus/internal/agent/tools"
@@ -574,6 +575,57 @@ func TestDeriveTurnEnvelopePolicy_FreshExternalInfoUsesFocusedWebProfile(t *test
 				t.Fatal("fresh external info request should not retrieve stale memories before attempting web tools")
 			}
 		})
+	}
+}
+
+func TestEffectiveTurnPolicyContent_CorrectionInheritsFreshExternalObligation(t *testing.T) {
+	sess := session.New("s1", "default", "Duncan")
+	sess.AddUserMessage("Duncan, please check the current weather for Meyrin, Switzerland and Geneva to Dubai flight disruptions today.")
+	sess.AddAssistantMessage("I searched the wrong place.", nil)
+	correction := "I think we have our wires crossed. I asked for Meyrin, M-E-Y-R-I-N. There is no Tehran Switzerland."
+
+	policyContent := EffectiveTurnPolicyContent(correction, sess)
+	if policyContent == correction {
+		t.Fatal("correction did not inherit prior live-info context")
+	}
+	synthesis := SynthesizeTaskState(correction, 2, []string{"web search current weather forecast news flight status"})
+	got := DeriveTurnEnvelopePolicyWithPerception(policyContent, synthesis, BuildPerception(policyContent, synthesis), 2)
+	if got.ToolProfile != ToolProfileFocusedWebRead {
+		t.Fatalf("ToolProfile = %q, want %q", got.ToolProfile, ToolProfileFocusedWebRead)
+	}
+	if got.LightweightToolSurface {
+		t.Fatal("live-info correction must not suppress web-read tools")
+	}
+}
+
+func TestEffectiveTurnPolicyContent_SpelledPlaceCorrectionInheritsFreshExternalObligation(t *testing.T) {
+	sess := session.New("s1", "default", "Duncan")
+	sess.AddUserMessage("Duncan, tell me about the weather for the next week in Marin, Switzerland, and what impact if any it might have on flights from Geneva to Dubai.")
+	sess.AddAssistantMessage("I checked the wrong place.", nil)
+	correction := "The town name is Merin, M-E-Y-R-I-N, not M-A-Y-R-I-N."
+
+	policyContent := EffectiveTurnPolicyContent(correction, sess)
+	if policyContent == correction {
+		t.Fatal("spelled place correction did not inherit prior live-info context")
+	}
+	if !strings.Contains(policyContent, "flights from Geneva to Dubai") {
+		t.Fatalf("policy content did not retain prior live-info request: %q", policyContent)
+	}
+	synthesis := SynthesizeTaskState(correction, 2, []string{"web search current weather forecast flight status"})
+	got := DeriveTurnEnvelopePolicyWithPerception(policyContent, synthesis, BuildPerception(policyContent, synthesis), 2)
+	if got.ToolProfile != ToolProfileFocusedWebRead {
+		t.Fatalf("ToolProfile = %q, want %q", got.ToolProfile, ToolProfileFocusedWebRead)
+	}
+}
+
+func TestEffectiveTurnPolicyContent_GreetingDoesNotInheritFreshExternalObligation(t *testing.T) {
+	sess := session.New("s1", "default", "Duncan")
+	sess.AddUserMessage("What is the current weather in Meyrin, Switzerland?")
+	sess.AddAssistantMessage("It looks stormy.", nil)
+	greeting := "Hello Duncan, how are you?"
+
+	if got := EffectiveTurnPolicyContent(greeting, sess); got != greeting {
+		t.Fatalf("greeting inherited prior live-info context: %q", got)
 	}
 }
 

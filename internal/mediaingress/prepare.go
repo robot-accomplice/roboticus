@@ -75,7 +75,7 @@ func prepareAudio(ctx context.Context, cfg core.Config, item channel.MediaAttach
 	if err != nil {
 		return llm.ContentPart{}, "", err
 	}
-	svc, err := voice.NewService(voice.ConfigFromCore(cfg))
+	svc, err := voice.NewTranscriptionService(voice.ConfigFromCore(cfg))
 	if err != nil {
 		return llm.ContentPart{}, "", err
 	}

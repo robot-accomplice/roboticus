@@ -11,8 +11,14 @@ import (
 // response text. Guards implementing ContextualGuard receive this context;
 // simple text-only guards implement the base Guard interface.
 type GuardContext struct {
-	// UserPrompt is the original user message that triggered this inference.
+	// UserPrompt is the effective prompt used for proof obligations. Short
+	// correction turns may include policy-only prior context so guards enforce
+	// the same action class selected by turn-envelope policy.
 	UserPrompt string
+
+	// OriginalUserPrompt is the literal user message that triggered this
+	// inference, preserved for diagnostics and guards that need exact wording.
+	OriginalUserPrompt string
 
 	// Intents are the classified intent labels for the user message.
 	// Populated by the IntentClassifier (Phase 3). Empty until classifier is wired.
@@ -25,6 +31,12 @@ type GuardContext struct {
 	// before execution. They prove capability availability; ToolResults prove
 	// execution outcome.
 	SelectedToolNames []string
+
+	// RequiredActionEvidence is the pipeline-owned operation-class proof
+	// obligation for this turn. Guards consume this before lexical fallbacks so
+	// finalization follows structured pipeline state rather than re-parsing
+	// operator wording.
+	RequiredActionEvidence []string
 
 	// AgentName is the configured agent display name.
 	AgentName string

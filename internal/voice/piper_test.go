@@ -197,6 +197,40 @@ func TestNewPiperSynthesizerUsesConfiguredRuntimeDirForPackagedVoice(t *testing.
 	}
 }
 
+func TestNewPiperSynthesizerUsesConfiguredInstalledVoiceWhenPackagedDefaultMissing(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	runtimeDir := t.TempDir()
+	modelDir := filepath.Join(runtimeDir, "models", "piper")
+	if err := os.MkdirAll(modelDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	voiceID := "en_US-norman-medium"
+	model := filepath.Join(modelDir, voiceID+".onnx")
+	if err := os.WriteFile(model, []byte("fake model"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(model+".json", []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	synth, err := NewPiperSynthesizer(PiperConfig{
+		ExecutablePath: "/bin/echo",
+		RuntimeDir:     runtimeDir,
+		VoiceID:        voiceID,
+	})
+	if err != nil {
+		t.Fatalf("NewPiperSynthesizer: %v", err)
+	}
+	if synth.modelPath != model {
+		t.Fatalf("model = %q, want configured installed voice %q", synth.modelPath, model)
+	}
+	if synth.modelConfigPath != model+".json" {
+		t.Fatalf("modelConfig = %q, want %q", synth.modelConfigPath, model+".json")
+	}
+}
+
 func TestNewPiperSynthesizerUsesConfiguredRuntimeDirForPackagedExecutable(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

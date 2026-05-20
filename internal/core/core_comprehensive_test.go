@@ -644,6 +644,9 @@ func TestMergeBundledProviders(t *testing.T) {
 	if !deepseek.Behavior.RejectsImageContent() {
 		t.Error("deepseek should reject direct image content dispatch")
 	}
+	if !deepseek.Behavior.RejectsRequiredToolChoice() {
+		t.Error("deepseek should reject required tool-choice dispatch")
+	}
 
 	venice := cfg.Providers["venice"]
 	if venice.URL != "https://api.venice.ai/api/v1" {
@@ -696,6 +699,9 @@ func TestMergeBundledProviders_FillsMissingBehaviorButPreservesExplicitOverride(
 	if !cfg.Providers["deepseek"].Behavior.RejectsImageContent() {
 		t.Fatal("bundled behavior should fill missing image-content capability behavior")
 	}
+	if !cfg.Providers["deepseek"].Behavior.RejectsRequiredToolChoice() {
+		t.Fatal("bundled behavior should fill missing required-tool-choice behavior")
+	}
 
 	disabled := false
 	cfg = DefaultConfig()
@@ -705,6 +711,7 @@ func TestMergeBundledProviders_FillsMissingBehaviorButPreservesExplicitOverride(
 			Behavior: ProviderBehavior{
 				RequireReasoningContentForToolCalls: &disabled,
 				RejectImageContent:                  &disabled,
+				RejectRequiredToolChoice:            &disabled,
 			},
 		},
 	}
@@ -716,6 +723,9 @@ func TestMergeBundledProviders_FillsMissingBehaviorButPreservesExplicitOverride(
 	}
 	if cfg.Providers["deepseek"].Behavior.RejectsImageContent() {
 		t.Fatal("explicit operator image-content behavior override should be preserved")
+	}
+	if cfg.Providers["deepseek"].Behavior.RejectsRequiredToolChoice() {
+		t.Fatal("explicit operator required-tool-choice behavior override should be preserved")
 	}
 }
 
@@ -757,6 +767,9 @@ chat_path = "/v1/chat/completions"
 	}
 	if !cfg.Providers["deepseek"].Behavior.RequiresReasoningContentForToolCalls() {
 		t.Fatal("bundled behavior should fill missing provider-pack behavior fields")
+	}
+	if !cfg.Providers["deepseek"].Behavior.RejectsRequiredToolChoice() {
+		t.Fatal("bundled behavior should fill missing provider-pack required-tool-choice fields")
 	}
 	if cfg.Providers["example"].URL != "https://example.test" {
 		t.Fatal("provider pack should add providers absent from operator config")

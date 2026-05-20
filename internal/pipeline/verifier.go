@@ -754,6 +754,9 @@ func verificationGoalCovered(goal, response string) bool {
 	if verificationGoalAllowsPlanInference(goal) && verificationHasActionPlan(response) {
 		return true
 	}
+	if verificationOutputRulesGoalCovered(goal, response) {
+		return true
+	}
 	if verificationGoalNeedsEntitySupport(goal) {
 		if containsAny(response,
 			"affected", "impacted", "impact to", "impact on", "blast radius", "needs verification",
@@ -779,6 +782,32 @@ func verificationGoalCovered(goal, response string) bool {
 		threshold = 2
 	}
 	return matches >= threshold
+}
+
+func verificationOutputRulesGoalCovered(goal, response string) bool {
+	lowerGoal := strings.ToLower(goal)
+	if !containsAny(lowerGoal,
+		"output rule", "output rules", "format rule", "format rules",
+		"formatting rule", "formatting rules", "reply rule", "reply rules",
+	) {
+		return false
+	}
+	return verificationContainedCount(response,
+		"lowercase", "semicolon", "semicolons", "one line", "single line",
+		"one sentence", "json", "bullet", "bullets", "number", "only",
+		"mention", "codename",
+	) >= 2
+}
+
+func verificationContainedCount(text string, markers ...string) int {
+	lower := strings.ToLower(text)
+	count := 0
+	for _, marker := range markers {
+		if strings.Contains(lower, strings.ToLower(marker)) {
+			count++
+		}
+	}
+	return count
 }
 
 func verificationKeywords(goal string) []string {

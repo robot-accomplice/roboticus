@@ -68,6 +68,18 @@ func TestCurrentEventsTruthGuard_RejectsOverbroadRefusal(t *testing.T) {
 	}
 }
 
+func TestCurrentEventsTruthGuard_RejectsLiveDataCapabilityDenial(t *testing.T) {
+	g := &CurrentEventsTruthGuard{}
+	ctx := &GuardContext{Intents: []string{"current_events"}}
+	result := g.CheckWithContext("I'm afraid I can't look up live weather conditions or flight statuses — I don't have access to real-time data or internet browsing capability.", ctx)
+	if result.Passed {
+		t.Fatal("should reject first-person live-data capability denial for current-events prompts")
+	}
+	if !result.Retry {
+		t.Fatal("should request retry so selected web-read tools or typed framework failure can handle the turn")
+	}
+}
+
 func TestCurrentEventsTruthGuard_AllowsOverbroadRefusalOutsideCurrentEvents(t *testing.T) {
 	g := &CurrentEventsTruthGuard{}
 	ctx := &GuardContext{Intents: []string{"conversation"}}

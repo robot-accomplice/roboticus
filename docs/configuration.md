@@ -260,27 +260,46 @@ historical tool-call exchanges that lack it are downgraded into factual
 transcript text before dispatch so Roboticus does not send an invalid provider
 request.
 
+`reject_required_tool_choice = true` tells the request marshaller that the
+provider rejects provider-native required tool-choice controls even if it uses an
+OpenAI-compatible chat shape. Roboticus still records structured required action
+evidence and still requires successful evidence or exhausted selected evidence
+paths before finalization; this flag only prevents sending an unsupported wire
+field.
+
 ## Web Tools
 
-`web_search` is the default public-web discovery capability. It is read-only,
-uses the `[web_tools]` configuration seam, and should be the agent's first
-answer to ordinary "look this up" or "find public information" requests when no
-browser-specific interaction is required.
+`web_search` is a configured public-web discovery capability. It is read-only
+and uses the `[web_tools]` configuration seam, but it is advertised only when it
+points at a real JSON search API or operator-owned search gateway.
 
 ```toml
 [web_tools]
-web_search_enabled = true
-web_search_url = "https://html.duckduckgo.com/html/"
+web_search_enabled = false
+web_search_url = ""
 http_fetch_enabled = false
 ghola_enabled = false
 ```
 
 Operators may point `web_search_url` at a SearXNG-compatible JSON endpoint or
-another configured search gateway. Raw URL fetching (`http_fetch`), ghola, and
-Playwright/browser MCP tools remain distinct capabilities with broader network
-or browser behavior. They must not be used as a substitute for the canonical
-search surface unless the task specifically requires page rendering, raw fetch
-evidence, or the operator names that tool.
+another configured search API/gateway. Google, DuckDuckGo, and similar consumer
+search-result pages must not be used through browser automation or HTML
+scraping; if those providers are used, they must be reached through an API or
+operator-owned gateway. If no valid API/gateway is configured, `web_search` is
+not registered and the agent must use other selected web-read tools such as
+direct URL fetches, or report a concrete missing-search blocker.
+
+`web_search_api_key`, when present, is sent as `Authorization: Bearer <token>`.
+Use it only for gateways that expect bearer-token authentication. If the
+gateway uses a different credential shape, expose that shape through the
+operator-owned gateway rather than teaching the agent to scrape a consumer
+search page.
+
+Raw URL fetching (`http_fetch`), ghola, and Playwright/browser MCP tools remain
+distinct capabilities with broader network or browser behavior. They must not
+be used as a substitute for canonical search unless the task specifically
+requires page rendering, raw fetch evidence, a prompt-named source URL, or the
+operator names that tool.
 
 Executable-backed tools are advertised only when the runtime can resolve the
 configured executable in the running process environment. This is a generic

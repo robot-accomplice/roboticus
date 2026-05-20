@@ -120,6 +120,29 @@ func TestVerifyResponse_PassesWhenMultipartPromptCovered(t *testing.T) {
 	}
 }
 
+func TestVerifyResponse_PassesConstrainedRecallOfCodenameAndOutputRules(t *testing.T) {
+	ctx := VerificationContext{
+		UserPrompt:           "What codename and output rules did I tell you to remember? Reply on one line.",
+		HasEvidence:          true,
+		HasCanonicalEvidence: true,
+		Subgoals: []string{
+			"What codename",
+			"output rules did I tell you to remember",
+		},
+		EvidenceItems: []string{
+			"session history: Remember this exact project codename for later: basalt-orchid. Also remember these output rules for later replies: answer in lowercase, use semicolons, and mention the codename.",
+		},
+	}
+
+	result := VerifyResponse("basalt-orchid; answer in lowercase; use semicolons; mention the codename", ctx)
+	if !result.Passed {
+		t.Fatalf("expected compact continuity recall to pass verification, got %+v", result.Issues)
+	}
+	if result.HasIssue("subgoal_coverage") {
+		t.Fatalf("expected output rule terms to satisfy output-rules subgoal, got %+v", result.Issues)
+	}
+}
+
 func TestBuildVerificationContext_PrefersPipelineTaskHints(t *testing.T) {
 	sess := session.New("s1", "a1", "Bot")
 	sess.AddUserMessage("Please handle this.")

@@ -118,6 +118,177 @@ print(json.dumps({"check_names": check_names, "ok": ok, "detail": detail}, sort_
 	}
 }
 
+func TestBehaviorSoakProviderAccessFailureIsUniversalScenarioFailure(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	scriptPath := filepath.Join(testDir, "run-agent-behavior-soak.py")
+	py := `
+import importlib.util, json, pathlib, sys
+script = pathlib.Path(sys.argv[1])
+spec = importlib.util.spec_from_file_location("behavior_soak", script)
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+failure_resp = {
+    "_latency_breakdown": {
+        "model_attempts": [
+            {
+                "status": "error",
+                "provider": "deepseek",
+                "model": "deepseek-v4-pro",
+                "reason_code": "provider_authentication_failure",
+            }
+        ]
+    }
+}
+success_resp = {
+    "_latency_breakdown": {
+        "model_attempts": [
+            {
+                "status": "error",
+                "provider": "deepseek",
+                "model": "deepseek-v4-pro",
+                "reason_code": "provider_authentication_failure",
+            },
+            {
+                "status": "success",
+                "provider": "deepseek",
+                "model": "deepseek-v4-pro",
+            },
+        ]
+    }
+}
+failed_ok, failed_detail = mod.check_provider_access_completed(
+    failure_resp,
+    "Error: selected provider or integration rejected access. Nothing further was completed.",
+)
+fallback_ok, fallback_detail = mod.check_provider_access_completed(success_resp, "real answer")
+print(json.dumps({
+    "failed_ok": failed_ok,
+    "failed_detail": failed_detail,
+    "fallback_ok": fallback_ok,
+    "fallback_detail": fallback_detail,
+}, sort_keys=True))
+`
+	cmd := exec.Command("python3", "-c", py, scriptPath)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("provider access probe failed: %v\n%s", err, out)
+	}
+	var got struct {
+		FailedOK       bool   `json:"failed_ok"`
+		FailedDetail   string `json:"failed_detail"`
+		FallbackOK     bool   `json:"fallback_ok"`
+		FallbackDetail string `json:"fallback_detail"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("unmarshal provider access probe: %v\n%s", err, out)
+	}
+	if got.FailedOK {
+		t.Fatalf("provider terminal access failure passed: %#v", got)
+	}
+	if !strings.Contains(got.FailedDetail, "provider_authentication_failure") {
+		t.Fatalf("provider terminal access failure detail lost reason: %#v", got)
+	}
+	if !got.FallbackOK {
+		t.Fatalf("successful fallback should not be a terminal access failure: %#v", got)
+	}
+}
+
+func TestBehaviorSoakCloneHydrationNormalizesProviderSidecarPath(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	scriptPath := filepath.Join(testDir, "run-agent-behavior-soak.py")
+	sourceRoot := filepath.Join(t.TempDir(), ".roboticus-dev")
+	isolatedRoot := filepath.Join(t.TempDir(), ".roboticus")
+	py := `
+import importlib.util, json, pathlib, sys
+script = pathlib.Path(sys.argv[1])
+source_root = pathlib.Path(sys.argv[2])
+isolated_root = pathlib.Path(sys.argv[3])
+spec = importlib.util.spec_from_file_location("behavior_soak", script)
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+content = """providers_file = '%s/providers.toml'
+[providers]
+file = '%s/providers.toml'
+""" % (source_root, source_root)
+rewritten = mod.rewrite_string_literal_paths(content, source_root, isolated_root)
+normalized = mod.normalize_provider_sidecar_paths(rewritten, isolated_root)
+print(json.dumps({
+    "providers_file": mod.first_toml_string(normalized, "providers_file"),
+    "providers_section_file": mod.toml_section_string(normalized, "providers", "file"),
+    "expected": str(isolated_root / "providers.toml"),
+    "contains_dev_sibling": ".roboticus-dev/providers.toml" in normalized,
+}, sort_keys=True))
+`
+	cmd := exec.Command("python3", "-c", py, scriptPath, sourceRoot, isolatedRoot)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("clone provider sidecar probe failed: %v\n%s", err, out)
+	}
+	var got struct {
+		ProvidersFile        string `json:"providers_file"`
+		ProvidersSectionFile string `json:"providers_section_file"`
+		Expected             string `json:"expected"`
+		ContainsDevSibling   bool   `json:"contains_dev_sibling"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("unmarshal clone provider sidecar probe: %v\n%s", err, out)
+	}
+	if got.ProvidersFile != got.Expected {
+		t.Fatalf("providers_file = %q, want %q", got.ProvidersFile, got.Expected)
+	}
+	if got.ProvidersSectionFile != got.Expected {
+		t.Fatalf("[providers].file = %q, want %q", got.ProvidersSectionFile, got.Expected)
+	}
+	if got.ContainsDevSibling {
+		t.Fatalf("normalized config still points at dev sibling path: %#v", got)
+	}
+}
+
+func TestBehaviorSoakCloneCopiesKeystoreMachineIdentity(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	scriptPath := filepath.Join(testDir, "run-agent-behavior-soak.py")
+	sourceRoot := filepath.Join(t.TempDir(), ".roboticus-dev")
+	isolatedRoot := filepath.Join(t.TempDir(), ".roboticus")
+	py := `
+import importlib.util, json, pathlib, sys
+script = pathlib.Path(sys.argv[1])
+source_root = pathlib.Path(sys.argv[2])
+isolated_root = pathlib.Path(sys.argv[3])
+spec = importlib.util.spec_from_file_location("behavior_soak", script)
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+source_root.mkdir(parents=True)
+isolated_root.mkdir(parents=True)
+for name in ("providers.toml", "keystore.enc", "keystore.brk", "machine-id"):
+    (source_root / name).write_text(name, encoding="utf-8")
+mod.copy_provider_sidecars(source_root, isolated_root)
+print(json.dumps({name: (isolated_root / name).exists() for name in ("providers.toml", "keystore.enc", "keystore.brk", "machine-id")}, sort_keys=True))
+`
+	cmd := exec.Command("python3", "-c", py, scriptPath, sourceRoot, isolatedRoot)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("clone sidecar copy probe failed: %v\n%s", err, out)
+	}
+	var got map[string]bool
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("unmarshal clone sidecar copy probe: %v\n%s", err, out)
+	}
+	for _, name := range []string{"providers.toml", "keystore.enc", "keystore.brk", "machine-id"} {
+		if !got[name] {
+			t.Fatalf("%s was not copied with clone sidecars: %#v", name, got)
+		}
+	}
+}
+
 func TestBehaviorSoakScript_PinsLogMonitorScorecardGate(t *testing.T) {
 	testDir, err := os.Getwd()
 	if err != nil {

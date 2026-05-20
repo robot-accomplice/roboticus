@@ -1680,10 +1680,10 @@ func TestWebSearchTool_EmptyQuery(t *testing.T) {
 	}
 }
 
-func TestWebSearchTool_DefaultURL(t *testing.T) {
+func TestWebSearchTool_NoDefaultConsumerSearchURL(t *testing.T) {
 	tool := NewWebSearchTool("", "")
-	if tool.searchURL != defaultWebSearchURL {
-		t.Errorf("default URL = %q", tool.searchURL)
+	if tool.searchURL != "" {
+		t.Errorf("default URL = %q, want empty until configured", tool.searchURL)
 	}
 }
 
@@ -1707,6 +1707,30 @@ func TestWebSearchTool_Success(t *testing.T) {
 		t.Fatalf("execute: %v", err)
 	}
 	if !strings.Contains(result.Output, "Result 1") {
+		t.Errorf("output = %q", result.Output)
+	}
+}
+
+func TestWebSearchTool_AllowsConfiguredSearchAPIPath(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/search" {
+			t.Errorf("path = %q, want /search", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"results": []map[string]string{
+				{"title": "API Result", "url": "https://example.com", "content": "Configured gateway content"},
+			},
+		})
+	}))
+	defer srv.Close()
+
+	tool := NewWebSearchTool(srv.URL+"/search", "")
+	result, err := tool.Execute(context.Background(), `{"query":"test query"}`, &Context{})
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if !strings.Contains(result.Output, "API Result") {
 		t.Errorf("output = %q", result.Output)
 	}
 }
@@ -1935,7 +1959,7 @@ func TestAllToolRiskLevels(t *testing.T) {
 // WebSearchTool - non-JSON response (fallback path)
 // ---------------------------------------------------------------------------
 
-func TestWebSearchTool_NonJSONResponse(t *testing.T) {
+func TestWebSearchTool_NonJSONResponseFails(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
 		_, _ = w.Write([]byte("plain text response"))
@@ -1943,38 +1967,21 @@ func TestWebSearchTool_NonJSONResponse(t *testing.T) {
 	defer srv.Close()
 
 	tool := NewWebSearchTool(srv.URL, "")
-	result, err := tool.Execute(context.Background(), `{"query":"test"}`, &Context{})
-	if err != nil {
-		t.Fatalf("execute: %v", err)
-	}
-	// Non-JSON gets returned raw after failed unmarshal
-	if !strings.Contains(result.Output, "plain text response") {
-		t.Errorf("output = %q", result.Output)
+	_, err := tool.Execute(context.Background(), `{"query":"test"}`, &Context{})
+	if err == nil || !strings.Contains(err.Error(), "non-JSON") {
+		t.Fatalf("error = %v, want non-JSON search API error", err)
 	}
 }
 
-func TestWebSearchTool_HTMLResponseParsesSearchResults(t *testing.T) {
-	htmlBody := `<html><body>
-		<a rel="nofollow" class="result__a" href="/l/?uddg=https%3A%2F%2Fexample.com%2Falpha">Alpha <b>Result</b></a>
-		<a rel="nofollow" class="result__a" href="https://example.org/beta">Beta Result</a>
-	</body></html>`
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("q") != "alpha" {
-			t.Errorf("query = %q", r.URL.Query().Get("q"))
-		}
-		w.Header().Set("Content-Type", "text/html")
-		_, _ = w.Write([]byte(htmlBody))
-	}))
-	defer srv.Close()
-
-	tool := NewWebSearchTool(srv.URL+"/html/", "")
-	result, err := tool.Execute(context.Background(), `{"query":"alpha","num_results":2}`, &Context{})
-	if err != nil {
-		t.Fatalf("execute: %v", err)
-	}
-	for _, want := range []string{"Alpha Result", "https://example.com/alpha", "Beta Result", "https://example.org/beta"} {
-		if !strings.Contains(result.Output, want) {
-			t.Fatalf("HTML search output missing %q: %q", want, result.Output)
+func TestWebSearchTool_ConsumerSearchPageURLFails(t *testing.T) {
+	for _, rawURL := range []string{
+		"https://html.duckduckgo.com/html/",
+		"https://www.google.com/search",
+	} {
+		tool := NewWebSearchTool(rawURL, "")
+		_, err := tool.Execute(context.Background(), `{"query":"alpha","num_results":2}`, &Context{})
+		if err == nil || !strings.Contains(err.Error(), "configured JSON search API") {
+			t.Fatalf("%s error = %v, want configured JSON search API error", rawURL, err)
 		}
 	}
 }

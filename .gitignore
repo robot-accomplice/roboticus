@@ -50,6 +50,7 @@ node_modules/
 .playwright-mcp/
 example_domain.png
 example-screenshot.png
+example_screenshot.png
 roboticus
 
 # Architext local dependency/build artifacts. Source files under docs/architext

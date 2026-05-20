@@ -10,6 +10,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/agent/memory"
+	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
 )
@@ -707,16 +708,16 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 			continue
 		}
 
-		if i == latestUserChunkIdx {
+		if i >= latestUserChunkIdx && latestUserChunkIdx >= 0 {
 			if usedTokens+chunkTokens > remaining {
 				log.Warn().
 					Int("budget", remaining).
 					Int("used", usedTokens).
-					Int("user_msg_tokens", chunkTokens).
+					Int("current_turn_tokens", chunkTokens).
 					Int("system_prompt_tokens", sysTokCount).
 					Int("memory_tokens", memTokCount).
 					Int("tool_def_tokens", toolTokCount).
-					Msg("context budget exhausted by system prompt + memory + tool defs; including latest user message anyway (the alternative — dropping it — produces 'no user instructions' replies). Consider reducing system prompt, memory cap, or tool count.")
+					Msg("context budget exhausted by system prompt + memory + tool defs; including latest user message and newer current-turn evidence anyway (dropping either produces false no-capability/no-evidence replies). Consider reducing system prompt, memory cap, or tool count.")
 			}
 			selectedChunks = append(selectedChunks, chunkMessages)
 			usedTokens += chunkTokens
@@ -828,6 +829,7 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 	return &llm.Request{
 		Messages:       result,
 		Tools:          cb.toolDefs,
+		ToolChoice:     requiredToolChoice(session, cb.toolDefs),
 		ContextBudget:  budget,
 		IntentClass:    llmIntentClassForSession(session),
 		AgentRole:      session.AgentRole(),
@@ -835,6 +837,33 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 		TaskIntent:     session.TaskIntent(),
 		TaskComplexity: session.TaskComplexity(),
 	}
+}
+
+func requiredToolChoice(session *Session, tools []llm.ToolDef) llm.ToolChoice {
+	if session == nil || len(tools) == 0 {
+		return ""
+	}
+	required := session.RequiredActionEvidence()
+	if len(required) == 0 {
+		return ""
+	}
+	requiredClasses := make(map[agenttools.OperationClass]struct{}, len(required))
+	for _, item := range required {
+		class := agenttools.OperationClass(strings.TrimSpace(item))
+		if class == "" || class == agenttools.OperationUnknown {
+			continue
+		}
+		requiredClasses[class] = struct{}{}
+	}
+	if len(requiredClasses) == 0 {
+		return ""
+	}
+	for _, def := range tools {
+		if _, ok := requiredClasses[agenttools.OperationClassForName(def.Function.Name)]; ok {
+			return llm.ToolChoiceRequired
+		}
+	}
+	return ""
 }
 
 func llmIntentClassForSession(session *Session) string {

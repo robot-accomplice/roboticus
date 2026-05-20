@@ -648,6 +648,51 @@ func TestDeclaredActionGuard_NoAction(t *testing.T) {
 	}
 }
 
+func TestTaskDeferralGuard_RetriesWhenWebSearchFailsButHTTPFetchRemainsUnused(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{
+		UserPrompt:        "What can you tell me about the current weather in Meyrin, Switzerland and whether it could affect Geneva Airport?",
+		SelectedToolNames: []string{"web_search", "http_fetch", "ghola"},
+		ToolResults: []ToolResultEntry{
+			{
+				ToolName: "web_search",
+				Output:   "Error: search provider challenge returned instead of search results",
+			},
+		},
+	}
+
+	result := g.CheckWithContext("The web search tool failed because DuckDuckGo returned a CAPTCHA, so I cannot answer from memory.", ctx)
+	if result.Passed || !result.Retry {
+		t.Fatalf("result = %#v, want retry", result)
+	}
+	if result.Reason != "web-read turn finalized after failed web-read while alternate selected web-read tools remained unused" {
+		t.Fatalf("reason = %q", result.Reason)
+	}
+}
+
+func TestTaskDeferralGuard_AllowsConcreteBlockAfterAllSelectedWebReadsFail(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{
+		UserPrompt:        "What can you tell me about the current weather in Meyrin, Switzerland and whether it could affect Geneva Airport?",
+		SelectedToolNames: []string{"web_search", "http_fetch"},
+		ToolResults: []ToolResultEntry{
+			{
+				ToolName: "web_search",
+				Output:   "Error: search provider challenge returned instead of search results",
+			},
+			{
+				ToolName: "http_fetch",
+				Output:   "Error: fetch request failed: context deadline exceeded",
+			},
+		},
+	}
+
+	result := g.CheckWithContext("Both selected web-read paths failed: web_search hit a CAPTCHA and http_fetch timed out.", ctx)
+	if !result.Passed {
+		t.Fatalf("result = %#v, want concrete blocker pass after all selected web-read paths failed", result)
+	}
+}
+
 func TestDeclaredActionGuard_DoesNotTreatOperationalBlockerAsRoleplayAction(t *testing.T) {
 	g := &DeclaredActionGuard{}
 	ctx := &GuardContext{UserPrompt: "Check whether /tmp/file.md exists and report the observed result or a concrete blocker."}

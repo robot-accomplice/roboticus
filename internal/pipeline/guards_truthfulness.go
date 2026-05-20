@@ -66,8 +66,13 @@ var staleKnowledgeMarkers = []string{
 	"as of 2023",
 	"as of 2024",
 	"i can't provide real-time updates",
+	"i can't look up live",
 	"i cannot provide real-time geopolitical analysis",
 	"i can't provide real-time geopolitical analysis",
+	"i don't have access to real-time data",
+	"i do not have access to real-time data",
+	"internet browsing capability",
+	"no live data",
 	"do not include live news feeds",
 	"no live news feeds",
 }

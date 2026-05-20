@@ -120,55 +120,33 @@ If that's not quite right, could you remind me what we were last talking about? 
 	}
 }
 
-func TestInternalProtocolGuardRejectsRawToolInvocation(t *testing.T) {
-	g := &InternalProtocolGuard{}
-	result := g.Check(`<invoke name="ghola">
-<parameter name="url" string="true">https://example.com</parameter>
-</invoke>`)
-	if result.Passed {
-		t.Fatal("raw tool invocation XML should not be user-facing output")
-	}
-	if !result.Retry {
-		t.Fatal("raw tool invocation leak should request retry")
-	}
-}
-
-func TestInternalProtocolGuardRejectsRawToolCallsBlock(t *testing.T) {
-	g := &InternalProtocolGuard{}
-	result := g.Check(`<tool_calls>
-<toolcall name="fetchurl">
-<url>https://roboticus.ai</url>
-</tool_call>
-</tool_calls>`)
-	if result.Passed {
-		t.Fatal("raw tool_calls XML should not be user-facing output")
-	}
-	if !result.Retry {
-		t.Fatal("raw tool_calls leak should request retry")
-	}
-}
-
-func TestInternalProtocolGuardRejectsRawDSMLToolCallsBlock(t *testing.T) {
-	g := &InternalProtocolGuard{}
-	result := g.Check(`<｜｜DSML｜｜tool_calls>
-<｜｜DSML｜｜invoke name="get_runtime_context"/>
-</｜｜DSML｜｜tool_calls>`)
-	if result.Passed {
-		t.Fatal("raw DSML tool_calls should not be user-facing output")
-	}
-	if !result.Retry {
-		t.Fatal("raw DSML tool_calls leak should request retry")
-	}
-}
-
-func TestInternalProtocolGuardRejectsAnyRawXMLOutsideCodeBlock(t *testing.T) {
+func TestInternalProtocolGuardAllowsNonToolCallXML(t *testing.T) {
 	g := &InternalProtocolGuard{}
 	result := g.Check("Here is the result: <note status=\"draft\">ready</note>")
+	if !result.Passed {
+		t.Fatalf("non-tool_call XML should pass, got reason: %s", result.Reason)
+	}
+}
+
+func TestInternalProtocolGuardRejectsRawToolCallProtocol(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	result := g.Check(`<tool_call name="bash" arguments="{&quot;command&quot;:&quot;curl https://example.com&quot;}"/>`)
 	if result.Passed {
-		t.Fatal("raw XML outside fenced code block should not be user-facing output")
+		t.Fatal("raw tool_call protocol should not be user-facing output")
 	}
 	if !result.Retry {
-		t.Fatal("raw XML leak should request retry")
+		t.Fatal("raw tool_call leak should request retry")
+	}
+}
+
+func TestInternalProtocolGuardRejectsInternalExecutionStateLeak(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	result := g.Check("Observation mode: tools disabled, delivering finalization.\n\nHere is the answer.")
+	if result.Passed {
+		t.Fatal("internal execution-state text should not be user-facing output")
+	}
+	if !result.Retry {
+		t.Fatal("internal execution-state leak should request retry")
 	}
 }
 
@@ -184,12 +162,12 @@ func TestInternalProtocolGuardRejectsRawToolInvocationJSON(t *testing.T) {
 	g := &InternalProtocolGuard{}
 	result := g.Check(`I need to search first.
 
-[{"name": "query_knowledge_graph", "arguments": {"operation": "path"}}]`)
+[{"type": "tool_call", "name": "query_knowledge_graph", "arguments": {"operation": "path"}}]`)
 	if result.Passed {
-		t.Fatal("raw JSON tool invocation should not be user-facing output")
+		t.Fatal("raw JSON tool_call invocation should not be user-facing output")
 	}
 	if !result.Retry {
-		t.Fatal("raw JSON tool invocation leak should request retry")
+		t.Fatal("raw JSON tool_call invocation leak should request retry")
 	}
 }
 

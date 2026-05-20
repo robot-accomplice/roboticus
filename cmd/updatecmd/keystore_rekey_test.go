@@ -1,9 +1,15 @@
 package updatecmd
 
 import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"roboticus/internal/core"
 )
@@ -96,6 +102,138 @@ func TestKeystoreSetCmd_WritesLocalKeystoreWithoutDaemon(t *testing.T) {
 	if got != "sk-test" {
 		t.Fatalf("deepseek_api_key = %q, want sk-test", got)
 	}
+}
+
+func TestProviderKeystoreStatusRows_UsesRuntimeLookupCascade(t *testing.T) {
+	ks, err := core.OpenKeystore(core.KeystoreConfig{
+		Path:       filepath.Join(t.TempDir(), "keystore.enc"),
+		Passphrase: "test-pass",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ks.Set("deepseek_api_key", "sk-test"); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := core.DefaultConfig()
+	cfg.Providers = map[string]core.ProviderConfig{
+		"deepseek": {URL: "https://api.deepseek.com", Format: "openai"},
+		"venice":   {URL: "https://api.venice.ai/api/v1", Format: "openai", APIKeyRef: "venice_api_key"},
+		"ollama":   {URL: "http://localhost:11434", Format: "openai", IsLocal: true},
+	}
+
+	rows, configured, total := providerKeystoreStatusRows(cfg, ks)
+	if configured != 1 || total != 2 {
+		t.Fatalf("configured,total = %d,%d; want 1,2", configured, total)
+	}
+	foundDeepSeek := false
+	for _, row := range rows {
+		if row[0] != "deepseek" {
+			continue
+		}
+		foundDeepSeek = true
+		if row[1] != "configured" {
+			t.Fatalf("deepseek status = %q, want configured", row[1])
+		}
+		if row[2] != "deepseek_api_key, provider_key:deepseek" {
+			t.Fatalf("deepseek lookup = %q, want runtime lookup cascade", row[2])
+		}
+	}
+	if !foundDeepSeek {
+		t.Fatal("deepseek row missing")
+	}
+}
+
+func TestVerifyProviderAccess_UsesRuntimeLookupCascade(t *testing.T) {
+	const secret = "sk-runtime-secret"
+	var gotAuth string
+	var gotModel string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		var body struct {
+			Model string `json:"model"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		gotModel = body.Model
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"verify","model":"deepseek-v4-pro","choices":[{"message":{"content":"OK"},"finish_reason":"stop"}],"usage":{}}`)
+	}))
+	defer srv.Close()
+
+	ks, err := core.OpenKeystore(core.KeystoreConfig{
+		Path:       filepath.Join(t.TempDir(), "keystore.enc"),
+		Passphrase: "test-pass",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ks.Set("deepseek_api_key", secret); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := core.DefaultConfig()
+	cfg.Models.Primary = "deepseek/deepseek-v4-pro"
+	cfg.Providers = map[string]core.ProviderConfig{
+		"deepseek": {URL: srv.URL, Format: "openai", ChatPath: "/chat/completions"},
+	}
+
+	result, err := verifyProviderAccess(t.Context(), cfg, ks, "deepseek", "", time.Second)
+	if err != nil {
+		t.Fatalf("verify provider: %v", err)
+	}
+	if result.Status != "ok" || result.Provider != "deepseek" || result.Model != "deepseek-v4-pro" {
+		t.Fatalf("result = %+v, want deepseek/deepseek-v4-pro ok", result)
+	}
+	if gotAuth != "Bearer "+secret {
+		t.Fatalf("Authorization = %q, want bearer from runtime lookup cascade", gotAuth)
+	}
+	if gotModel != "deepseek-v4-pro" {
+		t.Fatalf("model = %q, want provider-local model name", gotModel)
+	}
+}
+
+func TestKeystoreGetCmd_StatusOnlyDoesNotExposeSecret(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("ROBOTICUS_MASTER_KEY", "test-pass")
+
+	const secret = "sk-do-not-print"
+	if err := keystoreSetCmd.RunE(keystoreSetCmd, []string{"deepseek", secret}); err != nil {
+		t.Fatalf("keystore set: %v", err)
+	}
+
+	output := captureStdout(t, func() {
+		if err := keystoreGetCmd.RunE(keystoreGetCmd, []string{"deepseek_api_key"}); err != nil {
+			t.Fatalf("keystore get: %v", err)
+		}
+	})
+	if strings.Contains(output, secret) {
+		t.Fatalf("keystore get exposed secret in output %q", output)
+	}
+	if !strings.Contains(output, "deepseek_api_key: configured") {
+		t.Fatalf("keystore get output = %q, want status-only configured output", output)
+	}
+}
+
+func captureStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	orig := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = w
+	fn()
+	_ = w.Close()
+	os.Stdout = orig
+	out, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
 }
 
 func TestKeystoreSetCmd_NormalizesEnvironmentStyleProviderAlias(t *testing.T) {

@@ -327,11 +327,13 @@ func (r *TurnDiagnosticsRecorder) LivenessSnapshot(stage string, runningFor time
 	}
 
 	if r.activeAttempt != nil {
+		modelCallRunningFor := time.Since(r.activeAttempt.Started)
 		snap.Scope = "model_attempt"
+		snap.Details["running_for_ms"] = modelCallRunningFor.Milliseconds()
 		snap.Details["provider"] = r.activeAttempt.Provider
 		snap.Details["model"] = r.activeAttempt.Model
 		snap.Details["model_call_purpose"] = r.activeAttempt.Purpose
-		snap.Details["model_call_running_for_ms"] = time.Since(r.activeAttempt.Started).Milliseconds()
+		snap.Details["model_call_running_for_ms"] = modelCallRunningFor.Milliseconds()
 		if r.completedAttempts == 0 {
 			snap.Phase = "initial_model_call_wait"
 			snap.Message = "waiting on the first model call to return"

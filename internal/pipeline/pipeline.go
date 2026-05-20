@@ -343,6 +343,10 @@ func (p *Pipeline) runStageWatchdog(ctx context.Context, tr *TraceRecorder, dr *
 				if dr != nil {
 					live = dr.LivenessSnapshot(cs.Name, cs.Duration)
 				}
+				runningFor := livenessRunningFor(live, cs.Duration)
+				if runningFor < stageLivenessThreshold {
+					continue
+				}
 				provider, _ := live.Details["provider"].(string)
 				model, _ := live.Details["model"].(string)
 				modelCallPurpose, _ := live.Details["model_call_purpose"].(string)
@@ -363,7 +367,7 @@ func (p *Pipeline) runStageWatchdog(ctx context.Context, tr *TraceRecorder, dr *
 					Str("model", model).
 					Str("model_call_purpose", modelCallPurpose).
 					Str("retry_kind", retryKind).
-					Dur("running_for", cs.Duration).
+					Dur("running_for", runningFor).
 					Msg(live.Message)
 				if dr != nil {
 					dr.RecordEvent("stage_liveness_warning", "error",
@@ -377,6 +381,22 @@ func (p *Pipeline) runStageWatchdog(ctx context.Context, tr *TraceRecorder, dr *
 				lastLogTime = time.Now()
 			}
 		}
+	}
+}
+
+func livenessRunningFor(live LivenessSnapshot, fallback time.Duration) time.Duration {
+	if live.Details == nil {
+		return fallback
+	}
+	switch v := live.Details["running_for_ms"].(type) {
+	case int:
+		return time.Duration(v) * time.Millisecond
+	case int64:
+		return time.Duration(v) * time.Millisecond
+	case float64:
+		return time.Duration(v) * time.Millisecond
+	default:
+		return fallback
 	}
 }
 
@@ -586,9 +606,10 @@ func (p *Pipeline) buildGuardContext(session *Session) *GuardContext {
 	}
 
 	ctx := &GuardContext{
-		AgentName:       session.AgentName,
-		DestinationRoot: session.DestinationTargetRoot(),
-		InspectionRoots: session.InspectionTargetRoots(),
+		AgentName:              session.AgentName,
+		DestinationRoot:        session.DestinationTargetRoot(),
+		InspectionRoots:        session.InspectionTargetRoots(),
+		RequiredActionEvidence: session.RequiredActionEvidence(),
 	}
 
 	for _, def := range session.SelectedToolDefs() {
@@ -613,7 +634,8 @@ func (p *Pipeline) buildGuardContext(session *Session) *GuardContext {
 	for i := len(msgs) - 1; i >= 0; i-- {
 		if msgs[i].Role == "user" {
 			lastUserIdx = i
-			ctx.UserPrompt = msgs[i].Content
+			ctx.OriginalUserPrompt = msgs[i].Content
+			ctx.UserPrompt = EffectiveTurnPolicyContent(msgs[i].Content, session)
 			break
 		}
 	}
