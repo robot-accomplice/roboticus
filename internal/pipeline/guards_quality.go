@@ -201,6 +201,7 @@ var bulletCountRe = regexp.MustCompile(`(?i)(?:give me|list|provide|write)\s+(\d
 var countOnlyContractRe = regexp.MustCompile(`(?i)\b(?:return|respond|reply|answer|give me)\s+(?:with\s+)?(?:only\s+|just\s+)?(?:the\s+)?(?:number|count|digits?)\b|\b(?:only|just)\s+(?:the\s+)?(?:number|count|digits?)\b`)
 var oneSentenceContractRe = regexp.MustCompile(`(?i)\b(?:one|single)\s+sentence\b|\bin\s+one\s+sentence\b`)
 var replyOnlyLiteralRe = regexp.MustCompile(`(?i)\b(?:reply|respond|answer)\s+(?:with\s+only|only\s+with)\s+(?:the\s+word\s+|word\s+)?([a-z0-9_-]+)\b`)
+var includePhraseContractRe = regexp.MustCompile(`(?i)\b(?:include|includes|containing|contains)\s+the\s+phrase\s+(.+?)(?:[.!?]\s*)?$`)
 var bareDigitsRe = regexp.MustCompile(`^\d+$`)
 
 func (g *OutputContractGuard) Name() string { return "output_contract" }
@@ -235,6 +236,16 @@ func (g *OutputContractGuard) CheckWithContext(content string, ctx *GuardContext
 			Passed: false,
 			Retry:  true,
 			Reason: "response violated reply-only literal output contract",
+		}
+	}
+	if phrase := includedPhraseContract(ctx.UserPrompt); phrase != "" {
+		if strings.Contains(strings.ToLower(trimmed), phrase) {
+			return GuardResult{Passed: true}
+		}
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "response omitted required phrase: " + phrase,
 		}
 	}
 	if countOnlyContractRe.MatchString(ctx.UserPrompt) && !isFutureScopedOutputContract(ctx.UserPrompt) {
@@ -338,6 +349,22 @@ func isFutureScopedOutputContract(prompt string) bool {
 		"for future",
 		"next time",
 	})
+}
+
+func includedPhraseContract(prompt string) string {
+	if isFutureScopedOutputContract(prompt) {
+		return ""
+	}
+	matches := includePhraseContractRe.FindStringSubmatch(prompt)
+	if len(matches) < 2 {
+		return ""
+	}
+	phrase := strings.ToLower(strings.TrimSpace(matches[1]))
+	phrase = strings.Trim(phrase, " \t\r\n\"'`“”‘’.!?")
+	if len(strings.Fields(phrase)) == 0 {
+		return ""
+	}
+	return phrase
 }
 
 func replyOnlyLiteral(prompt string) string {

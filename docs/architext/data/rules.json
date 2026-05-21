@@ -1,0 +1,287 @@
+{
+  "rules": [
+    {
+      "id": "systemic-problems-first",
+      "title": "Treat problems as systemic first",
+      "summary": "Treat all problems as systemic problems until proven otherwise, and prefer systemic solutions over ad hoc or localized fixes wherever they can be effectively implemented.",
+      "category": "Architecture",
+      "criticality": "critical",
+      "order": 10,
+      "source": "maintainer",
+      "rationale": "Source-backed by AGENTS.md and repeated release decisions: Roboticus failures usually come from divergent execution paths, duplicated policy, or local patches that leave the same defect elsewhere.",
+      "appliesTo": [
+        "architecture",
+        "bug fixes",
+        "release blockers",
+        "connector audits",
+        "pipeline changes"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "architecture-docs-before-code",
+      "title": "Architecture and docs before code",
+      "summary": "Start substantial work with architecture analysis and documentation, then implement code after the intended boundary or behavior is explicit.",
+      "category": "Development",
+      "criticality": "critical",
+      "order": 20,
+      "source": "maintainer",
+      "rationale": "Source-backed by AGENTS.md and docs/contributing.md. Roboticus release work must not begin from implementation guesses when architecture boundaries are at stake.",
+      "appliesTo": [
+        "feature work",
+        "bug fixes",
+        "refactors",
+        "release gates"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "centralized-pipeline-authority",
+      "title": "Pipeline owns behavior",
+      "summary": "Agent-turn business logic belongs in the unified pipeline or connector-agnostic application services, not in connectors, UI surfaces, scheduler shortcuts, or channel-specific helpers.",
+      "category": "Architecture",
+      "criticality": "critical",
+      "order": 30,
+      "source": "maintainer",
+      "rationale": "Source-backed by architecture_rules.md and docs/architecture-rules-diagrams.md. Single-path execution is required for consistency, reliability, and RCA traceability.",
+      "appliesTo": [
+        "internal/pipeline",
+        "connectors",
+        "channels",
+        "scheduler",
+        "agency",
+        "Web UI",
+        "CLI",
+        "TUI"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "connectors-parse-call-format-only",
+      "title": "Connectors parse, call, and format only",
+      "summary": "Connectors may normalize transport input, delegate to a shared seam, map typed service errors, and format output; they must not execute business policy, routing, guards, model choice, tools, memory, STT, TTS, camera policy, or media interpretation.",
+      "category": "Architecture",
+      "criticality": "critical",
+      "order": 40,
+      "source": "maintainer",
+      "rationale": "Source-backed by architecture_rules.md. Moving helper functions into a connector package does not make connector-executed business sequencing acceptable.",
+      "appliesTo": [
+        "API routes",
+        "streaming routes",
+        "websocket transport",
+        "Telegram",
+        "email",
+        "voice",
+        "camera",
+        "cron"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "api-is-external-only",
+      "title": "API is external integration only",
+      "summary": "Roboticus first-party surfaces must not use Roboticus /api/** routes as an internal bus; APIs are for external integration, contract tests, automation, debugging, and explicit API clients.",
+      "category": "Architecture",
+      "criticality": "critical",
+      "order": 50,
+      "source": "maintainer",
+      "rationale": "Source-backed by docs/testing/application-api-boundary-audit.md and architecture_rules.md. Internal REST mutation paths remain unsafe until real authentication and SSL/TLS support exist.",
+      "appliesTo": [
+        "Web UI",
+        "CLI",
+        "TUI",
+        "daemon-local control",
+        "scheduler",
+        "benchmarks",
+        "mechanic"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "evidence-chain-required",
+      "title": "Preserve the evidence chain",
+      "summary": "All code from connector ingress through connector egress must preserve structured diagnostic evidence for every agent-involved activity, including user turns, cron, proactive agency, media, tools, recovery, fallbacks, notifications, and framework failures.",
+      "category": "Evidence",
+      "criticality": "critical",
+      "order": 60,
+      "source": "maintainer",
+      "rationale": "Source-backed by architecture_rules.md and docs/architecture-rules-diagrams.md. RCA and logs are only useful if new code does not introduce blind spots.",
+      "appliesTo": [
+        "connectors",
+        "pipeline",
+        "guards",
+        "verifiers",
+        "retry",
+        "fallback",
+        "scheduler",
+        "agency",
+        "voice",
+        "video"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "production-state-is-off-limits",
+      "title": "Production state is off limits",
+      "summary": "Development tests, soaks, benchmarks, and manual drills must never inspect, start, mutate, migrate, repair, defrag, reset, overwrite, or corrupt the operator production instance; use isolated hydrated or fresh test homes instead.",
+      "category": "Testing",
+      "criticality": "critical",
+      "order": 70,
+      "source": "maintainer",
+      "rationale": "Source-backed by docs/operations/isolated-test-instance.md. Production may be read only through the managed snapshot mechanic when explicitly authorized, and test execution must use the resulting non-production clone.",
+      "appliesTo": [
+        "tests",
+        "soaks",
+        "benchmarks",
+        "manual drills",
+        "database work",
+        "daemon work"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "authority-config-central-policy",
+      "title": "Authority changes require central policy",
+      "summary": "Agency, autonomy, scopes, action classes, cadence, concurrency, notification visibility, and cloud token budgets are authority-bearing settings and must pass through central confirmation, warning, audit, and policy enforcement.",
+      "category": "Security",
+      "criticality": "critical",
+      "order": 80,
+      "source": "maintainer",
+      "rationale": "Source-backed by architecture_rules.md and release decisions. User footguns are allowed only after explicit warning and confirmation; rogue internal mutation paths are not.",
+      "appliesTo": [
+        "agency",
+        "autonomy",
+        "config",
+        "dashboard controls",
+        "CLI",
+        "cloud budgets"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "search-uses-api-not-consumer-browser",
+      "title": "Search uses APIs, not consumer browser scraping",
+      "summary": "Google, DuckDuckGo, and similar CAPTCHA-gated consumer search pages must not be operated through normal browser sessions as canonical search tools; configured search APIs or gateways are required.",
+      "category": "Integrations",
+      "criticality": "high",
+      "order": 90,
+      "source": "maintainer",
+      "rationale": "Source-backed by architecture_rules.md and v1.1.0 current-info failures. CAPTCHA pages are not successful web-read evidence and must fail closed.",
+      "appliesTo": [
+        "web search",
+        "tool registration",
+        "product knowledge",
+        "current-info prompts",
+        "agent guidance"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": false
+      }
+    },
+    {
+      "id": "no-canned-first-person-fallbacks",
+      "title": "No canned first-person fallbacks",
+      "summary": "Framework-originated fallback messages must be brief, non-first-person, and clearly framework-originated; dynamic model-grounded explanations are preferred whenever available.",
+      "category": "Design",
+      "criticality": "high",
+      "order": 100,
+      "source": "maintainer",
+      "rationale": "Source-backed by architecture_rules.md. First-person canned prose misrepresents the agent and hides the real diagnostic cause.",
+      "appliesTo": [
+        "terminal failures",
+        "guards",
+        "framework fallbacks",
+        "channel delivery",
+        "Web UI",
+        "CLI",
+        "TUI"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": false
+      }
+    },
+    {
+      "id": "model-is-judgment-not-determinism",
+      "title": "Use the model only for judgment calls",
+      "summary": "Use models for classification, drafting, summarization, and extraction; deterministic routing, retries, transforms, schema normalization, and proof checks must be handled by code.",
+      "category": "Development",
+      "criticality": "high",
+      "order": 110,
+      "source": "maintainer",
+      "rationale": "Source-backed by AGENTS.md. If code can answer, code answers; model calls should not replace deterministic control flow.",
+      "appliesTo": [
+        "routing",
+        "retry policy",
+        "tool normalization",
+        "guards",
+        "verification",
+        "benchmarks"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": false
+      }
+    },
+    {
+      "id": "literals-become-constants-then-config",
+      "title": "No durable magic values",
+      "summary": "A literal is acceptable only when used exactly once with no realistic expectation of change; otherwise migrate literals to constants and constants to configuration when operator control is appropriate.",
+      "category": "Development",
+      "criticality": "medium",
+      "order": 120,
+      "source": "maintainer",
+      "rationale": "Source-backed by maintainer direction during v1.1.0. Magic values erode consistency and make release behavior difficult to audit.",
+      "appliesTo": [
+        "runtime policy",
+        "timeouts",
+        "limits",
+        "model names",
+        "paths",
+        "UI labels"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
+      "id": "consistency",
+      "title": "Consistent UI/UX",
+      "summary": "Always consider the current UI design language before modifying an existing component or introducing a new one.",
+      "category": "Design",
+      "criticality": "high",
+      "order": 130,
+      "source": "agent",
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    }
+  ]
+}

@@ -119,13 +119,18 @@ func CanonicalToolNameForSelectedSurface(requested string, selected []string) (s
 	return trimmed, false
 }
 
-// CanonicalSourceReadToolForExpectedURL chooses the direct URL-fetching tool
-// when a model asks a search tool to satisfy an operator-specified source URL.
-// This prevents search-provider configuration from substituting for source
-// inspection when a canonical fetch tool was already selected.
+// CanonicalSourceReadToolForExpectedURL chooses a direct URL-fetching tool when
+// a model asks a non-targeted source-read tool to satisfy an
+// operator-specified source URL. This prevents search providers or ambient
+// browser state from substituting for source inspection when a canonical fetch
+// tool was already selected.
 func CanonicalSourceReadToolForExpectedURL(requested string, selected []string, sourceURLs []string) (string, bool) {
-	if len(sourceURLs) != 1 || !strings.EqualFold(strings.TrimSpace(requested), "web_search") {
-		return strings.TrimSpace(requested), false
+	trimmed := strings.TrimSpace(requested)
+	if len(sourceURLs) != 1 || OperationClassForName(trimmed) != OperationWebRead {
+		return trimmed, false
+	}
+	if !strings.EqualFold(trimmed, "web_search") && sourceReadTargetKey(trimmed) != "" {
+		return trimmed, false
 	}
 	for _, candidate := range []string{"http_fetch", "fetch_url", "fetchurl", "ghola"} {
 		for _, selectedName := range selected {
@@ -134,7 +139,7 @@ func CanonicalSourceReadToolForExpectedURL(requested string, selected []string, 
 			}
 		}
 	}
-	return strings.TrimSpace(requested), false
+	return trimmed, false
 }
 
 var toolNameAliases = map[string][]string{

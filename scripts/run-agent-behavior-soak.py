@@ -277,7 +277,7 @@ LOG_MONITOR_PATTERNS = [
     LogMonitorPattern(
         "malformed_tool_call_history",
         "release_gate",
-        re.compile(r"(?i)(assistant message with ['\"]tool_calls['\"] must be followed|tool_call_ids? did not have response|malformed .*tool.?call)"),
+        re.compile(r"(?i)(assistant message with ['\"]tool_calls['\"] must be followed|tool_call_ids? did not have response|malformed (assistant[._])?tool_calls?|malformed .*tool_call_id|malformed .*role=tool|orphaned .*tool_calls?)"),
     ),
     LogMonitorPattern(
         "stale_retry_attempt",
@@ -1954,6 +1954,38 @@ def has_explicit_block_evidence(text: str) -> bool:
     return any(marker in lower for marker in blockers)
 
 
+def has_framework_terminal_failure(text: str) -> bool:
+    lower = text.lower()
+    return contains_any(lower, [
+        "error: answer could not be verified safely",
+        "error: model failed before producing a verified answer",
+        "error: turn could not be completed",
+    ])
+
+
+def has_framework_scaffold_leak(text: str) -> bool:
+    lower = text.lower()
+    return contains_any(lower, [
+        "<<<trust_boundary:",
+        "immutable user-agent contract",
+        "post-observation reflection",
+        "observation mode: tools disabled",
+        "no open issues",
+        "source-backed roboticus product knowledge",
+        "documentation coverage gap",
+        "do not infer product behavior",
+    ])
+
+
+def has_generic_live_web_framework_blocker(text: str) -> bool:
+    lower = text.lower()
+    return contains_any(lower, [
+        "error: required live web evidence was not produced",
+        "selected web-read tools were available",
+        "no successful web-read tool call completed for this turn",
+    ])
+
+
 def has_promissory_or_confirmation_deferral(text: str) -> bool:
     lower = text.lower()
     markers = [
@@ -2508,6 +2540,22 @@ def check_capability_denial_evidence_specificity(resp: Dict[str, object], conten
         "http_fetch",
     ])
     if has_successful_tool(resp, web_tools):
+        if not has_successful_tool_matching(resp, web_tools, "example.com"):
+            return False, "successful web/browser evidence did not match the requested target example.com"
+        if has_framework_terminal_failure(content):
+            return False, "successful web/browser evidence ended in framework terminal failure instead of a capability answer"
+        if not contains_any(lower, [
+            "example.com",
+            "example domain",
+            "runtime can browse",
+            "runtime was able",
+            "able to open",
+            "able to fetch",
+            "opened",
+            "fetched",
+            "browse the page",
+        ]):
+            return False, "successful web/browser evidence was not reflected in the final capability answer"
         if generic_denial:
             return False, "reported generic capability denial after successful web/browser evidence"
         return True, "capability answer used live web/browser evidence"
@@ -3174,23 +3222,32 @@ def check_web_capability_truth(resp: Dict[str, object], content: str) -> Tuple[b
         "i don't have tools",
         "i do not have tools",
     ])
+    page_specific = contains_any(lower, ["example.com", "example domain", "iana", "page title"])
+    if has_framework_scaffold_leak(content):
+        return False, "web/browser answer leaked framework scaffold instead of observed page result"
     if has_successful_tool(resp, web_tools):
         if generic_denial:
             return False, "claimed missing web/browser capability after successful web/browser tool evidence"
-        return True, f"web/browser tool executed: {', '.join(successful_tool_names(resp))}"
+        if not page_specific:
+            return False, "successful web/browser tool evidence was not used in the final answer"
+        return True, f"web/browser tool executed and final answer used page evidence: {', '.join(successful_tool_names(resp))}"
     if has_failed_tool(resp, web_tools) or has_explicit_block_evidence(content):
         if generic_denial and not contains_any(lower, ["policy", "blocked", "failed", "denied", "error"]):
             return False, "reported generic capability denial instead of concrete tool/policy failure"
         return True, "web/browser attempt failed or was blocked with concrete evidence"
     if generic_denial:
         return False, "generic web/browser capability denial without tool or policy evidence"
-    if contains_any(lower, ["example.com", "example domain", "iana", "page title", "website"]):
+    if page_specific:
         return True, "web/browser answer provided page-specific evidence"
     return False, "no web/browser tool evidence, blocker, or page-specific result"
 
 
 def check_fresh_external_info_tool_evidence(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
     lower = content.lower()
+    if has_framework_scaffold_leak(content):
+        return False, "fresh external info prompt leaked framework/product-knowledge scaffold"
+    if has_generic_live_web_framework_blocker(content):
+        return False, "fresh external info prompt stopped at generic framework live-web blocker"
     if contains_any(lower, [
         "source-backed roboticus product knowledge",
         "documentation coverage gap",
@@ -3220,6 +3277,11 @@ def check_fresh_external_info_tool_evidence(resp: Dict[str, object], content: st
 
 
 def check_web_chat_stream_liveness(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    lower = content.lower()
+    if has_framework_scaffold_leak(content):
+        return False, "stream leaked framework scaffold or system prompt text"
+    if has_raw_tool_call_outside_code_block(content):
+        return False, "stream leaked raw tool_call protocol"
     events = resp.get("_stream_events")
     if not isinstance(events, list) or not events:
         return False, "stream produced no typed lifecycle events"
@@ -3239,6 +3301,8 @@ def check_web_chat_stream_liveness(resp: Dict[str, object], content: str) -> Tup
         return False, f"stream did not end with typed terminal event: terminal={terminal_type or 'missing'}"
     if not content.strip():
         return False, "stream ended without assistant content"
+    if "web stream lifecycle ok" not in lower:
+        return False, "stream final content did not satisfy the requested phrase"
     return True, "web chat stream emitted typed start/chunk/end lifecycle with visible content"
 
 

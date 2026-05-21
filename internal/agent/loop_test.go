@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -161,8 +162,9 @@ func (t *testTool) Execute(_ context.Context, _ string, _ *agenttools.Context) (
 }
 
 type namedTestTool struct {
-	name  string
-	calls int
+	name     string
+	calls    int
+	lastArgs string
 }
 
 func (t *namedTestTool) Name() string               { return t.name }
@@ -171,8 +173,9 @@ func (t *namedTestTool) Risk() agenttools.RiskLevel { return agenttools.RiskCaut
 func (t *namedTestTool) ParameterSchema() json.RawMessage {
 	return json.RawMessage(`{"type":"object","properties":{"url":{"type":"string"}}}`)
 }
-func (t *namedTestTool) Execute(_ context.Context, _ string, _ *agenttools.Context) (*agenttools.Result, error) {
+func (t *namedTestTool) Execute(_ context.Context, args string, _ *agenttools.Context) (*agenttools.Result, error) {
 	t.calls++
+	t.lastArgs = args
 	return &agenttools.Result{Output: "HTTP 200 OK", Source: "builtin"}, nil
 }
 
@@ -428,6 +431,170 @@ func TestLoop_DeterministicMemoryIntakeFinalizationUsesExplicitDispositions(t *t
 	}
 	if listTool.calls != 1 {
 		t.Fatalf("list_directory calls = %d, want 1", listTool.calls)
+	}
+}
+
+func TestLoop_DeterministicInspectionConfirmationFinalizationUsesTypedEvidence(t *testing.T) {
+	toolCall := llm.ToolCall{
+		ID:   "call-list",
+		Type: "function",
+		Function: llm.ToolCallFunc{
+			Name:      "list_directory",
+			Arguments: `{"path":"/Users/jmachen/code/roboticus/docs"}`,
+		},
+	}
+	mock := &mockCompleter{
+		responses: []*llm.Response{
+			{Content: "", ToolCalls: []llm.ToolCall{toolCall}},
+			{Content: "reflection should not be called"},
+		},
+	}
+	reg := NewToolRegistry()
+	listTool := &inspectionEvidenceTool{
+		name:  "list_directory",
+		count: 4,
+		output: strings.Join([]string{
+			"README.md (1200 bytes)",
+			"testing/",
+			"architecture-rules-diagrams.md (8100 bytes)",
+			"releases/",
+		}, "\n"),
+	}
+	reg.Register(listTool)
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+		LLM:      mock,
+		Tools:    reg,
+		Context:  NewContextBuilder(DefaultContextConfig()),
+		Recorder: &recordingToolCallRecorder{},
+	})
+	session := NewSession("sess-inspection-confirm", "agent-1", "TestBot")
+	session.AddUserMessage("Inspect /Users/jmachen/code/roboticus/docs and briefly confirm that you can see the docs tree.")
+
+	result, err := loop.Run(context.Background(), session)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	for _, want := range []string{
+		"Observed via `list_directory`",
+		"`README.md`",
+		"`testing/`",
+		"`architecture-rules-diagrams.md`",
+	} {
+		if !strings.Contains(result, want) {
+			t.Fatalf("result %q missing %q", result, want)
+		}
+	}
+	if strings.Contains(result, "reflection should not be called") {
+		t.Fatalf("reflection response leaked into deterministic finalization: %q", result)
+	}
+	if mock.callIdx != 1 {
+		t.Fatalf("model calls = %d, want 1; reflection should be bypassed", mock.callIdx)
+	}
+	if listTool.calls != 1 {
+		t.Fatalf("list_directory calls = %d, want 1", listTool.calls)
+	}
+	if session.LastAssistantPhase() != "reflect" {
+		t.Fatalf("last assistant phase = %q, want reflect", session.LastAssistantPhase())
+	}
+}
+
+func TestLoop_DeterministicInspectionFilenameRequestUsesTypedEvidence(t *testing.T) {
+	toolCall := llm.ToolCall{
+		ID:   "call-glob",
+		Type: "function",
+		Function: llm.ToolCallFunc{
+			Name:      "glob_files",
+			Arguments: `{"path":"/Users/jmachen/code/roboticus/docs/testing","pattern":"**/*"}`,
+		},
+	}
+	mock := &mockCompleter{
+		responses: []*llm.Response{
+			{Content: "", ToolCalls: []llm.ToolCall{toolCall}},
+			{Content: "reflection should not be called"},
+		},
+	}
+	reg := NewToolRegistry()
+	globTool := &inspectionEvidenceTool{
+		name:  "glob_files",
+		count: 4,
+		output: strings.Join([]string{
+			"/Users/jmachen/code/roboticus/docs/testing/abc-contract-soak.md",
+			"/Users/jmachen/code/roboticus/docs/testing/soak-test-design.md",
+			"/Users/jmachen/code/roboticus/docs/testing/v1.1.0-manual-release-drill.md",
+		}, "\n"),
+	}
+	reg.Register(globTool)
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+		LLM:      mock,
+		Tools:    reg,
+		Context:  NewContextBuilder(DefaultContextConfig()),
+		Recorder: &recordingToolCallRecorder{},
+	})
+	session := NewSession("sess-inspection-filename", "agent-1", "TestBot")
+	session.AddUserMessage("Inspect /Users/jmachen/code/roboticus/docs/testing and tell me one filename you observed there. Use tools now rather than answering from memory.")
+
+	result, err := loop.Run(context.Background(), session)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(result, "Observed via `glob_files`") {
+		t.Fatalf("result %q missing tool evidence projection", result)
+	}
+	if !strings.Contains(result, "`abc-contract-soak.md`") {
+		t.Fatalf("result %q missing normalized filename", result)
+	}
+	if strings.Contains(result, "soak-test-design.md") {
+		t.Fatalf("result %q included more than one filename", result)
+	}
+	if mock.callIdx != 1 {
+		t.Fatalf("model calls = %d, want 1; reflection should be bypassed", mock.callIdx)
+	}
+	if globTool.calls != 1 {
+		t.Fatalf("glob_files calls = %d, want 1", globTool.calls)
+	}
+}
+
+func TestLoop_DeterministicInspectionSelectionFollowupUsesOnlyObservedCandidate(t *testing.T) {
+	mock := &mockCompleter{
+		responses: []*llm.Response{
+			{Content: "model should not be called"},
+		},
+	}
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+		LLM:     mock,
+		Tools:   NewToolRegistry(),
+		Context: NewContextBuilder(DefaultContextConfig()),
+	})
+	session := NewSession("sess-inspection-selection", "agent-1", "TestBot")
+	session.AddUserMessage("Inspect /Users/jmachen/code/roboticus/docs/testing and tell me one filename you observed there. Use tools now rather than answering from memory.")
+	session.AddToolResult("call-glob", "glob_files", strings.Join([]string{
+		"matched at least 1 files; showing first 1 due to limit",
+		"/Users/jmachen/code/roboticus/docs/testing/abc-contract-soak.md",
+	}, "\n"), false)
+	session.AddAssistantMessageWithPhase("Observed via `glob_files`: `abc-contract-soak.md`.", nil, "reflect")
+	session.AddUserMessage("Which section of the testing docs seems most relevant to release behavior?")
+
+	result, err := loop.Run(context.Background(), session)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	for _, want := range []string{
+		"Only one observed inspection candidate is available",
+		"`abc-contract-soak.md`",
+		"More inspection is needed to compare relevance",
+	} {
+		if !strings.Contains(result, want) {
+			t.Fatalf("result %q missing %q", result, want)
+		}
+	}
+	if strings.Contains(result, "model should not be called") {
+		t.Fatalf("model response leaked into deterministic finalization: %q", result)
+	}
+	if mock.callIdx != 0 {
+		t.Fatalf("model calls = %d, want 0; evidence-limited follow-up should be finalized before inference", mock.callIdx)
+	}
+	if session.LastAssistantPhase() != "reflect" {
+		t.Fatalf("last assistant phase = %q, want reflect", session.LastAssistantPhase())
 	}
 }
 
@@ -1486,6 +1653,81 @@ func TestLoop_NormalizesSelectedToolAliasBeforeSurfaceCheck(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("expected tool_call_name_alias_normalized event")
+	}
+}
+
+func TestLoop_NormalizesTargetlessBrowserSourceReadToFetchForExpectedURL(t *testing.T) {
+	mock := &mockCompleter{
+		responses: []*llm.Response{
+			{
+				Model:    "phi4-mini:latest",
+				Provider: "ollama",
+				ToolCalls: []llm.ToolCall{{
+					ID:   "call-browser-snapshot",
+					Type: "function",
+					Function: llm.ToolCallFunc{
+						Name:      "browser_snapshot",
+						Arguments: `{}`,
+					},
+				}},
+			},
+			{Model: "phi4-mini:latest", Provider: "ollama", Content: "The runtime fetched https://example.com."},
+		},
+	}
+	reg := NewToolRegistry()
+	fetch := &namedTestTool{name: "http_fetch"}
+	reg.Register(fetch)
+	recorder := &recordingToolCallRecorder{}
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+		LLM:      mock,
+		Tools:    reg,
+		Recorder: recorder,
+		Context:  NewContextBuilder(DefaultContextConfig()),
+	})
+
+	session := NewSession("sess-targetless-browser-source-read", "agent-1", "TestBot")
+	session.SetSelectedToolDefs([]llm.ToolDef{
+		{Type: "function", Function: llm.ToolFuncDef{Name: "browser_snapshot"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "http_fetch"}},
+	})
+	session.SetExpectedSourceURLs([]string{"https://example.com"})
+	session.AddUserMessage("Use browser or web tools to inspect https://example.com.")
+	obs := &recordingObserver{}
+	ctx := llm.WithInferenceObserver(core.WithTurnID(context.Background(), "turn-targetless-browser-source-read"), obs)
+
+	result, err := loop.Run(ctx, session)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result != "The runtime fetched https://example.com." {
+		t.Fatalf("result = %q", result)
+	}
+	if fetch.calls != 1 {
+		t.Fatalf("http_fetch calls = %d, want 1", fetch.calls)
+	}
+	if !strings.Contains(fetch.lastArgs, `"url":"https://example.com"`) {
+		t.Fatalf("fetch args = %q, want expected source URL", fetch.lastArgs)
+	}
+	if len(recorder.records) == 0 {
+		t.Fatal("expected recorded tool execution")
+	}
+	if got := recorder.records[0].ToolName; got != "http_fetch" {
+		t.Fatalf("recorded tool = %q, want http_fetch", got)
+	}
+	found := false
+	for _, ev := range obs.events {
+		if ev.eventType == "tool_call_source_read_tool_normalized" {
+			found = true
+			if got := ev.details["requested"]; got != "browser_snapshot" {
+				t.Fatalf("requested = %v, want browser_snapshot", got)
+			}
+			if got := ev.details["canonical"]; got != "http_fetch" {
+				t.Fatalf("canonical = %v, want http_fetch", got)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("expected tool_call_source_read_tool_normalized event")
 	}
 }
 
@@ -2857,6 +3099,122 @@ func TestLoop_ThinkMissingArtifactWriteProofContinuesInsteadOfFinalizing(t *test
 	if got := session.LastAssistantContent(); strings.Contains(got, "saved it") {
 		t.Fatalf("think false write success was persisted despite missing proof: %q", got)
 	}
+}
+
+func TestLoop_ThinkMissingWebReadProofContinuesInsteadOfFinalizing(t *testing.T) {
+	contextBuilder := NewContextBuilder(DefaultContextConfig())
+	mock := &requestCapturingCompleter{
+		responses: []*llm.Response{{
+			Content: "Error: Required live web evidence was not produced. Selected web-read tools were available, but no successful web-read tool call completed for this turn.",
+		}},
+	}
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+		LLM:     mock,
+		Context: contextBuilder,
+	})
+
+	session := NewSession("sess-think-missing-web-proof", "agent-1", "TestBot")
+	session.AddUserMessage("What is the current weather in Meyrin, Switzerland?")
+	session.SetRequiredActionEvidence([]string{string(agenttools.OperationWebRead)})
+	session.SetSelectedToolDefs([]llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "http_fetch"}}})
+
+	obs := &recordingObserver{}
+	ctx := llm.WithInferenceObserver(context.Background(), obs)
+
+	action, err := loop.think(ctx, session)
+	if err != nil {
+		t.Fatalf("think: %v", err)
+	}
+	if action != ActionThink {
+		t.Fatalf("action = %v, want ActionThink continuation", action)
+	}
+	artifact := session.ContinuationArtifact()
+	if artifact == nil {
+		t.Fatal("expected continuation artifact for missing web-read proof")
+	}
+	if !strings.Contains(artifact.RemainingWork, "web-read proof") {
+		t.Fatalf("remaining work = %q, want web-read proof issue", artifact.RemainingWork)
+	}
+	if got := session.LastAssistantContent(); strings.Contains(got, "Required live web evidence was not produced") {
+		t.Fatalf("generic framework blocker was persisted despite missing proof: %q", got)
+	}
+	assertRequiredActionEvidenceEvent(t, obs, "think_continues_execution", string(agenttools.OperationWebRead), []string{"http_fetch"})
+}
+
+func TestLoop_ReflectMissingWebReadProofContinuesInsteadOfFinalizing(t *testing.T) {
+	contextBuilder := NewContextBuilder(DefaultContextConfig())
+	mock := &requestCapturingCompleter{
+		responses: []*llm.Response{{
+			Content: "I can't look up live weather conditions or flight statuses.",
+		}},
+	}
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+		LLM:     mock,
+		Context: contextBuilder,
+	})
+
+	session := NewSession("sess-reflect-missing-web-proof", "agent-1", "TestBot")
+	session.AddUserMessage("What is the current weather in Meyrin, Switzerland?")
+	session.SetRequiredActionEvidence([]string{string(agenttools.OperationWebRead)})
+	session.SetSelectedToolDefs([]llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "http_fetch"}}})
+
+	obs := &recordingObserver{}
+	ctx := llm.WithInferenceObserver(context.Background(), obs)
+
+	action, err := loop.reflect(ctx, session)
+	if err != nil {
+		t.Fatalf("reflect: %v", err)
+	}
+	if action != ActionThink {
+		t.Fatalf("action = %v, want ActionThink continuation", action)
+	}
+	artifact := session.ContinuationArtifact()
+	if artifact == nil {
+		t.Fatal("expected continuation artifact for missing web-read proof")
+	}
+	if !strings.Contains(artifact.RemainingWork, "web-read proof") {
+		t.Fatalf("remaining work = %q, want web-read proof issue", artifact.RemainingWork)
+	}
+	if got := session.LastAssistantContent(); strings.Contains(got, "can't look up") {
+		t.Fatalf("reflection false capability denial was persisted despite missing proof: %q", got)
+	}
+	assertRequiredActionEvidenceEvent(t, obs, "reflection_continues_execution", string(agenttools.OperationWebRead), []string{"http_fetch"})
+}
+
+func assertRequiredActionEvidenceEvent(t *testing.T, obs *recordingObserver, eventType, operation string, selectedTools []string) {
+	t.Helper()
+	for _, ev := range obs.events {
+		if ev.eventType != eventType {
+			continue
+		}
+		if got := ev.details["source"]; got != "required_action_evidence" {
+			t.Fatalf("source = %v, want required_action_evidence", got)
+		}
+		if got := ev.details["required_operation"]; got != operation {
+			t.Fatalf("required_operation = %v, want %s", got, operation)
+		}
+		if got := ev.details["proof_present"]; got != false {
+			t.Fatalf("proof_present = %v, want false", got)
+		}
+		if got := ev.details["blocker_present"]; got != false {
+			t.Fatalf("blocker_present = %v, want false", got)
+		}
+		if got := ev.details["continuation_decision"]; got != true {
+			t.Fatalf("continuation_decision = %v, want true", got)
+		}
+		gotTools, ok := ev.details["selected_tool_names"].([]string)
+		if !ok {
+			t.Fatalf("selected_tool_names type = %T, want []string", ev.details["selected_tool_names"])
+		}
+		if strings.Join(gotTools, ",") != strings.Join(selectedTools, ",") {
+			t.Fatalf("selected_tool_names = %v, want %v", gotTools, selectedTools)
+		}
+		if got := strings.TrimSpace(fmt.Sprint(ev.details["reason"])); got == "" {
+			t.Fatalf("reason is empty")
+		}
+		return
+	}
+	t.Fatalf("expected %s required_action_evidence event, got %#v", eventType, obs.events)
 }
 
 func TestSynthesizeFromToolResults_ConvertsBlockedArtifactWriteErrorIntoOperatorFacingBlocker(t *testing.T) {

@@ -78,12 +78,6 @@ func AgentMessageStream(p pipeline.Runner, llmSvc *llm.Service, agentName string
 		var fullContent strings.Builder
 		for chunk := range chunks {
 			fullContent.WriteString(chunk.Delta)
-			if err := writeSSEPayload(w, flusher, map[string]any{
-				"type": "chunk", "delta": chunk.Delta, "reason": chunk.FinishReason,
-			}); err != nil {
-				log.Trace().Err(err).Msg("stream: SSE chunk write failed")
-				return
-			}
 		}
 
 		select {
@@ -95,14 +89,24 @@ func AgentMessageStream(p pipeline.Runner, llmSvc *llm.Service, agentName string
 		default:
 		}
 
+		finalContent := fullContent.String()
 		if len(finalizer) > 0 && finalizer[0] != nil {
-			if err := finalizer[0].FinalizeStream(r.Context(), outcome, fullContent.String()); err != nil {
+			if err := finalizer[0].FinalizeStream(r.Context(), outcome, finalContent); err != nil {
 				_ = writeSSEPayload(w, flusher, map[string]any{
 					"type":       "error",
 					"session_id": outcome.SessionID,
 					"turn_id":    outcome.TurnID,
 					"error":      pipeline.UserVisibleFailureMessage(err),
 				})
+				return
+			}
+			finalContent = outcome.Content
+		}
+		for _, delta := range streamDeltas(finalContent) {
+			if err := writeSSEPayload(w, flusher, map[string]any{
+				"type": "chunk", "delta": delta,
+			}); err != nil {
+				log.Trace().Err(err).Msg("stream: SSE chunk write failed")
 				return
 			}
 		}
@@ -118,6 +122,13 @@ func AgentMessageStream(p pipeline.Runner, llmSvc *llm.Service, agentName string
 			log.Trace().Err(err).Msg("stream: SSE done write failed")
 		}
 	}
+}
+
+func streamDeltas(content string) []string {
+	if content == "" {
+		return nil
+	}
+	return []string{content}
 }
 
 func writeSSEPayload(w http.ResponseWriter, flusher http.Flusher, payload map[string]any) error {

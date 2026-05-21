@@ -248,7 +248,7 @@ func (g *TaskDeferralGuard) CheckWithContext(content string, ctx *GuardContext) 
 		return GuardResult{Passed: true}
 	}
 	if len(requestedActionClasses(ctx)) > 0 &&
-		guardContextHasActionSurface(ctx) &&
+		(guardContextHasActionSurface(ctx) || hasStructuredRequiredActionEvidence(ctx)) &&
 		!hasRequestedActionEvidence(ctx) &&
 		!hasUntriedSelectedWebReadAlternates(ctx) &&
 		!reportsFileExistenceCheckResult(ctx, content) &&
@@ -592,6 +592,29 @@ func requiresGenericToolDemonstrationEvidence(ctx *GuardContext) bool {
 		guardContextHasActionSurface(ctx) &&
 		requiresActionSpecificEvidence(ctx) &&
 		requestedActionClass(ctx) == agenttools.OperationUnknown
+}
+
+func hasStructuredRequiredActionEvidence(ctx *GuardContext) bool {
+	return ctx != nil && len(ctx.RequiredActionEvidence) > 0
+}
+
+func hasEnforceableRequiredActionEvidence(ctx *GuardContext) bool {
+	if ctx == nil || len(ctx.RequiredActionEvidence) == 0 {
+		return false
+	}
+	for _, class := range requestedActionClasses(ctx) {
+		for _, name := range ctx.SelectedToolNames {
+			if toolResultMatchesRequestedAction(class, name) {
+				return true
+			}
+		}
+		for _, result := range ctx.ToolResults {
+			if toolResultMatchesRequestedAction(class, result.ToolName) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func guardContextHasActionSurface(ctx *GuardContext) bool {
@@ -961,6 +984,9 @@ func hasConcreteActionBlock(ctx *GuardContext, content string) bool {
 	}) {
 		return false
 	}
+	if reportsMissingRequiredToolSurface(ctx, lower) {
+		return true
+	}
 	requested := requestedActionClass(ctx)
 	for _, tr := range ctx.ToolResults {
 		if !toolResultSignalsFailure(tr) {
@@ -971,6 +997,60 @@ func hasConcreteActionBlock(ctx *GuardContext, content string) bool {
 		}
 	}
 	return guardContextHasPolicyOrSandboxDenial(ctx)
+}
+
+func reportsMissingRequiredToolSurface(ctx *GuardContext, lower string) bool {
+	if ctx == nil || hasEnforceableRequiredActionEvidence(ctx) {
+		return false
+	}
+	for _, class := range requestedActionClasses(ctx) {
+		switch class {
+		case agenttools.OperationWebRead:
+			if containsAnyMarker(lower, []string{
+				"no web-read tool is selected",
+				"no web read tool is selected",
+				"no web-read tools are selected",
+				"no web read tools are selected",
+				"no web-read tool surface",
+				"no web read tool surface",
+			}) {
+				return true
+			}
+		case agenttools.OperationArtifactWrite:
+			if containsAnyMarker(lower, []string{
+				"no artifact-write tool is selected",
+				"no artifact write tool is selected",
+				"no artifact-writing tool is selected",
+				"no artifact writing tool is selected",
+				"no write tool is selected",
+				"no artifact-write tool surface",
+			}) {
+				return true
+			}
+		case agenttools.OperationWorkspaceInspect, agenttools.OperationInspection, agenttools.OperationArtifactRead:
+			if containsAnyMarker(lower, []string{
+				"no inspection tool is selected",
+				"no workspace inspection tool is selected",
+				"no file-read tool is selected",
+				"no file read tool is selected",
+				"no source-read tool is selected",
+				"no source read tool is selected",
+				"no inspection tool surface",
+			}) {
+				return true
+			}
+		case agenttools.OperationScheduling:
+			if containsAnyMarker(lower, []string{
+				"no scheduling tool is selected",
+				"no cron tool is selected",
+				"no scheduler tool is selected",
+				"no scheduling tool surface",
+			}) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // --- ClarificationDeflectionGuard ---
@@ -1268,6 +1348,7 @@ var orchestrationNarrativeMarkers = []string{
 // toolProtocolMarkers — Rust: is_internal_tool_protocol_line()
 var toolProtocolMarkers = []string{
 	`"tool_call"`,
+	"function_calls",
 	"unexecuted_streaming_tool_call:",
 	"<｜｜DSML｜｜",
 	"</｜｜DSML｜｜",
@@ -1313,6 +1394,13 @@ func (g *InternalProtocolGuard) Check(content string) GuardResult {
 			Passed: false,
 			Retry:  true,
 			Reason: "raw tool protocol sentinel leaked outside a fenced code block",
+		}
+	}
+	if containsToolShapedXMLTagOutsideCodeBlock(content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "tool-shaped XML protocol leaked outside a fenced code block",
 		}
 	}
 	if containsHallucinatedToolProofMarkerOutsideCodeBlock(content) {
@@ -1367,14 +1455,23 @@ func (g *InternalProtocolGuard) Check(content string) GuardResult {
 	return GuardResult{Passed: true}
 }
 
-var rawToolCallPattern = regexp.MustCompile(`(?i)\btool_?calls?\b`)
+var rawToolCallPattern = regexp.MustCompile(`(?i)\b(?:tool_?calls?|function_calls?)\b`)
 var rawToolProtocolSentinelPattern = regexp.MustCompile(`(?i)<\|/?tool_?calls?\|>`)
+var toolShapedXMLTagPattern = regexp.MustCompile(`(?i)</?\s*[a-z0-9_:-]*(?:tool|search|query|fetch|read|write|list|get|invoke|execute|run|command|browser|http|bash)[a-z0-9_:-]*(?:\s|>|/)`)
 var hallucinatedToolProofMarkerPattern = regexp.MustCompile(`(?i)\[(?:artifact-write|file-write|filesystem|tool)[^\]\n]{0,80}\b(?:tool\s+)?invoked[^\]\n]*\]`)
 var boundaryMarkerPlaceholderPattern = regexp.MustCompile(`(?i)\[BOUNDARY:[^\]\s]*\]`)
 
 func containsInternalExecutionStateLeak(content string) bool {
 	visible := strings.ToLower(stripFencedCodeBlocks(content))
 	return containsAnyMarker(visible, []string{
+		"assistant content:",
+		"post-observation reflection",
+		"finalization instruction",
+		"finalization:",
+		"finalization complete",
+		"internal prompt boundary marker",
+		"remaining work:",
+		"assistant requested tool",
 		"observation mode: tools disabled",
 		"tools disabled, delivering finalization",
 		"delivering finalization",
@@ -1389,8 +1486,29 @@ func containsRawToolProtocolSentinelOutsideCodeBlock(content string) bool {
 	return rawToolProtocolSentinelPattern.MatchString(stripFencedCodeBlocks(content))
 }
 
+func containsToolShapedXMLTagOutsideCodeBlock(content string) bool {
+	return toolShapedXMLTagPattern.MatchString(stripFencedCodeBlocks(content))
+}
+
 func containsHallucinatedToolProofMarkerOutsideCodeBlock(content string) bool {
 	return hallucinatedToolProofMarkerPattern.MatchString(stripFencedCodeBlocks(content))
+}
+
+func containsSelectedToolXMLTagOutsideCodeBlock(content string, selectedToolNames []string) bool {
+	if len(selectedToolNames) == 0 {
+		return false
+	}
+	visible := strings.ToLower(stripFencedCodeBlocks(content))
+	for _, name := range selectedToolNames {
+		toolName := strings.ToLower(strings.TrimSpace(name))
+		if toolName == "" {
+			continue
+		}
+		if strings.Contains(visible, "<"+toolName) || strings.Contains(visible, "</"+toolName+">") {
+			return true
+		}
+	}
+	return false
 }
 
 func stripFencedCodeBlocks(content string) string {
@@ -1418,6 +1536,14 @@ func stripFencedCodeBlocks(content string) string {
 }
 
 func (g *InternalProtocolGuard) CheckWithContext(content string, ctx *GuardContext) GuardResult {
+	if ctx != nil && containsSelectedToolXMLTagOutsideCodeBlock(content, ctx.SelectedToolNames) {
+		return GuardResult{
+			Passed:  false,
+			Retry:   true,
+			Reason:  "selected tool XML protocol leaked outside a fenced code block",
+			Verdict: GuardRetryRequested,
+		}
+	}
 	if responseLooksLikeHallucinatedInjectionAlert(content, ctx) {
 		return GuardResult{
 			Passed:  false,

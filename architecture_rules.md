@@ -146,6 +146,13 @@ directly. They MUST NOT call Roboticus `/api/**` as a loopback transport for
 normal product behavior, and they MUST NOT be forced through browser-only
 websocket/webchannel seams when a direct local service seam exists.
 
+Benchmark and direct-measurement turns MAY disable model escalation, fallback,
+cache replay, and cache writes so the measured model remains attributable.
+They MUST NOT disable response guards, verifier contracts, internal-protocol
+leak prevention, or RCA evidence capture. A route-selection control is not a
+behavioral-safety bypass; `GuardSetNone` is the only explicit guard-disable
+contract.
+
 The browser dashboard is a different class of first-party surface because it
 cannot import Go internals. It MUST use dashboard websocket/webchannel topics
 and confirmed control commands for internal UI behavior, backed by the same
@@ -178,6 +185,31 @@ speak, select a TTS backend, clean/sanitize speech text, or synthesize speech.
 Those decisions and transformations belong to shared runtime media services
 after the canonical assistant response exists.
 
+Agent-involved activity evidence is mandatory. Every activity that involves the
+agent, directly or indirectly, MUST preserve structured diagnostic evidence from
+initiation through terminal outcome. This includes, but is not limited to,
+user-initiated turns, cron/scheduler-initiated work, agent-initiated proactive
+work, autonomous candidate evaluation, recovery/follow-up work, media
+ingress/egress, tool work, model/tool-assisted maintenance work,
+delivery/notification work, and any future runtime activity that enters the
+agent pipeline, calls a model or tool on the agent's behalf, or causes the
+agent to act. For connector or first-party surface activity, the chain starts
+when input is accepted and ends when output or a framework-originated failure
+is delivered. For scheduler, agency, maintenance, or background activity, the
+chain starts at the durable trigger/candidate decision and ends at completion,
+failure, deferral, notification, dead-letter state, or other durable terminal
+state. Connectors MAY translate transport metadata into canonical fields and
+format returned outcomes for their channel, but they MUST NOT create RCA blind
+spots around initiator identity, trigger/run identity, normalized input,
+selected pipeline path, required obligations, model routing,
+tool/media/memory activity, guard/verifier/retry/fallback decisions, terminal
+blockers, delivery state, or framework-originated failures. When a fact is
+knowable, it MUST be emitted as a named structured field rather than only as
+free-form text. New connector, UI, CLI/TUI, scheduler, agency, voice, video,
+guard, verifier, retry, or fallback work is incomplete unless the full evidence
+chain remains reconstructable from logs/traces/RCA surfaces and is covered by
+tests where practical.
+
 Action and tool obligations are pipeline-owned structured state, not prompt
 phrasing. When the pipeline determines that a turn requires an action such as
 public web evidence, artifact writing, scheduling, execution, or another
@@ -191,6 +223,25 @@ selected evidence paths with observed failures, or a concrete typed blocker.
 Connectors, UI surfaces, and ad hoc guards MUST NOT re-infer these obligations
 from user wording or inject large prompt prose to compensate for missing
 structured state.
+
+Verifier recovery is evidence-first. When a verifier finding identifies a
+missing proof obligation but the turn already contains typed evidence that can
+deterministically satisfy or fail-close that obligation, the pipeline MUST
+project from that evidence and preserve diagnostics instead of scheduling
+another model repair. Verifier retries are for genuinely missing or ambiguous
+evidence, not for deterministic transforms over evidence the runtime already
+owns.
+
+Focused inspection finalization follows the same rule before verifier recovery.
+When a successful filesystem/read inspection tool has already produced typed
+current-turn evidence and the user's requested answer is a bounded confirmation,
+single-filename request, count, listing, representative-entry report, or
+single-candidate relevance follow-up over that evidence, the runtime MUST
+project the answer from the tool result instead of asking the model to reflect
+on it. Open-ended analysis, synthesis, recommendations, artifact authoring, and
+ambiguous planning still require model judgment. This preserves the evidence
+chain while avoiding model churn that can introduce fabricated follow-up tasks
+or false capability claims.
 
 Public search engines are not browser-readable product APIs. Google,
 DuckDuckGo, and similar consumer search surfaces MUST NOT be operated through
@@ -579,6 +630,22 @@ Streaming is a delivery mode, not a separate architecture.
 
 Pre-inference behavior for streaming and non-streaming paths MUST remain
 pipeline-equivalent unless an explicit, documented exception exists.
+
+Streaming connectors MUST NOT emit model-generated assistant text to the user
+before central stream finalization accepts the complete assembled content. They
+MAY emit typed lifecycle events such as `stream_start` and typed terminal
+`error` events to preserve liveness, but unverified assistant text is not
+transport metadata. It is user-visible product output and MUST pass the same
+guard, diagnostics, persistence, and post-turn obligations as non-streamed
+answers before delivery.
+
+All final answers, streamed or non-streamed, MUST reject framework scaffold
+before connector delivery. Reflection/finalization labels, retry instructions,
+internal prompt-boundary wording, synthetic assistant-content wrappers, and
+tool-call protocol markup are framework artifacts, not user content. Successful
+tool progress does not make these leaks narrative-only; the central runtime must
+retry, deterministically project from typed evidence, or emit a typed
+framework-originated terminal failure.
 
 #### Rationale
 

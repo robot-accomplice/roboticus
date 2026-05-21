@@ -1059,6 +1059,7 @@ func (s *Store) ensureOptionalColumns() error {
 		{Table: "exercise_results", Column: "resource_end_json", ColType: "TEXT"},
 		{Table: "exercise_results", Column: "turn_id", ColType: "TEXT"},
 		{Table: "exercise_results", Column: "phase_timings_json", ColType: "TEXT"},
+		{Table: "exercise_results", Column: "artifact_evidence_json", ColType: "TEXT"},
 		{Table: "exercise_results", Column: "result_class", ColType: "TEXT"},
 		{Table: "exercise_results", Column: "model_state_start_json", ColType: "TEXT"},
 		{Table: "exercise_results", Column: "model_state_end_json", ColType: "TEXT"},

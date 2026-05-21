@@ -118,6 +118,11 @@ Default to surfacing uncertainty, not hiding it.
 This project uses `docs/architext/data/**/*.json` as the machine-readable
 architecture and release source of truth.
 
+At the start of every new Roboticus work session, agents MUST ingest
+`docs/architext/data/rules.json` before making architectural, release,
+connector, pipeline, UI, CLI, TUI, testing, or documentation changes. Treat
+those rules as active project instructions, not passive reference data.
+
 `docs/architext/data/manifest.json` records the Architext data schema version.
 That version tracks the JSON data contract, not the installed CLI/package
 version. Additive schema changes may ship in minor releases; breaking schema
@@ -141,6 +146,22 @@ roadmap source and Release Planning as the approval boundary. Selected roadmap
 items keep `source: "roadmap"`; manually entered scope uses `source:
 "ad-hoc"` and should be promoted into `roadmap.json` when the plan is approved.
 Do not represent unreviewed planning proposals as current Release Truth facts.
+
+When project rules change, update `docs/architext/data/rules.json`.
+Categories are maintainer-defined classifications such as Architecture,
+Development, Design, Release, or any project-specific grouping. Respect
+`protection.edit` and `protection.delete`; protected rules are not casual
+cleanup targets. Rank rules by `criticality` and `order`, not alphabetical
+order or creation time.
+
+When ordered work or use-case paths deserve a dedicated Flows projection, add a
+`workflow` view in `docs/architext/data/views.json`. Workflow views should reuse
+existing nodes and ordered flows; do not duplicate flow facts or invent
+workflow-specific routing rules.
+
+For source extraction work, produce a reviewable draft of proposed JSON changes
+with source paths and confidence notes before editing data files. Never replace
+validation with extracted claims.
 
 For C4 views, keep Context, Container, and Component diagrams at their proper
 abstraction level. Prefer splitting dense views over forcing tangled routing,
@@ -177,6 +198,6 @@ Use `architext doctor [path]` to inspect installation health, including C4
 document quality issues, and `architext doctor [path] --yes` to apply
 deterministic repairs. `architext sync [path]` runs the same doctor diagnostics
 before converging lifecycle state. Use `architext prompt [path]` to print the
-current LLM build-out or maintenance instructions.
+current agent build-out or maintenance instructions.
 Do not claim the architecture documentation is current if validation fails or
 was skipped.

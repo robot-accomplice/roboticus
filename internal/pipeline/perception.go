@@ -79,7 +79,7 @@ var freshExternalInfoActions = []string{
 }
 
 func IsFreshExternalInfoRequest(content string) bool {
-	normalized := strings.ToLower(content)
+	normalized := strings.ToLower(stripMediaReferenceProjectionLines(content))
 	if strings.TrimSpace(normalized) == "" {
 		return false
 	}
@@ -104,6 +104,23 @@ func IsFreshExternalInfoRequest(content string) bool {
 		}
 	}
 	return false
+}
+
+func stripMediaReferenceProjectionLines(content string) string {
+	var kept []string
+	for _, line := range strings.Split(content, "\n") {
+		trimmed := strings.ToLower(strings.TrimSpace(line))
+		if strings.HasPrefix(trimmed, "[image url:") ||
+			strings.HasPrefix(trimmed, "[image:") ||
+			strings.HasPrefix(trimmed, "[audio:") ||
+			strings.HasPrefix(trimmed, "[camera frame:") ||
+			strings.HasPrefix(trimmed, "[file:") ||
+			strings.HasPrefix(trimmed, "[media:") {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return strings.Join(kept, "\n")
 }
 
 // BuildPerception produces a PerceptionArtifact from the raw user content

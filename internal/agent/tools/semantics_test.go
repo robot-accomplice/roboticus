@@ -139,6 +139,24 @@ func TestCanonicalSourceReadToolForExpectedURL_PrefersFetchOverSearch(t *testing
 	}
 }
 
+func TestCanonicalSourceReadToolForExpectedURL_PrefersFetchOverTargetlessBrowserRead(t *testing.T) {
+	got, changed := CanonicalSourceReadToolForExpectedURL("browser_snapshot", []string{"browser_snapshot", "http_fetch"}, []string{"https://example.com"})
+	if !changed {
+		t.Fatal("expected targetless browser source-read to prefer fetch")
+	}
+	if got != "http_fetch" {
+		t.Fatalf("canonical tool = %q, want http_fetch", got)
+	}
+
+	got, changed = CanonicalSourceReadToolForExpectedURL("browser_navigate", []string{"browser_navigate", "http_fetch"}, []string{"https://example.com"})
+	if changed {
+		t.Fatalf("browser_navigate has a URL target and should not be canonicalized to %q", got)
+	}
+	if got != "browser_navigate" {
+		t.Fatalf("tool = %q, want browser_navigate", got)
+	}
+}
+
 func TestMakesExecutionProgress_IncludesDataWrite(t *testing.T) {
 	if !MakesExecutionProgress("insert_row") {
 		t.Fatal("insert_row should make execution progress")

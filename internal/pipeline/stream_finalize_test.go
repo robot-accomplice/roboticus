@@ -177,6 +177,71 @@ func TestFinalizeStream_RejectsEmptyAssistantContent(t *testing.T) {
 	}
 }
 
+func TestFinalizeStream_RejectsOutputContractViolation(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+
+	pipe := New(PipelineDeps{
+		Store:    store,
+		Executor: &stubExecutor{response: "stream test"},
+		BGWorker: testutil.BGWorker(t, 4),
+	})
+
+	_, _ = store.ExecContext(ctx,
+		`INSERT INTO sessions (id, agent_id, scope_key) VALUES ('contract-stream-sess', 'agent-1', 'test:stream')`)
+	sess := NewSession("contract-stream-sess", "agent-1", "TestBot")
+	sess.AddUserMessage("Reply in one short sentence that includes the phrase web stream lifecycle ok.")
+	outcome := &Outcome{
+		SessionID:         sess.ID,
+		MessageID:         "msg-contract",
+		Stream:            true,
+		TurnID:            "turn-stream-contract",
+		streamSession:     sess,
+		streamConfig:      cfgPtr(PresetStreaming()),
+		streamDiagnostics: NewTurnDiagnosticsRecorder(sess.ID, "turn-stream-contract", "streaming"),
+	}
+
+	if err := pipe.FinalizeStream(ctx, outcome, "The web stream lifecycle is healthy."); err == nil {
+		t.Fatal("expected stream finalization to reject missing required phrase")
+	}
+
+	var assistantRows int
+	if err := store.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM session_messages WHERE session_id = ? AND role = 'assistant'`,
+		sess.ID,
+	).Scan(&assistantRows); err != nil {
+		t.Fatalf("query assistant rows: %v", err)
+	}
+	if assistantRows != 0 {
+		t.Fatalf("assistant rows = %d, want 0", assistantRows)
+	}
+
+	var status, diagnosis string
+	if err := store.QueryRowContext(ctx,
+		`SELECT status, primary_diagnosis FROM turn_diagnostics WHERE turn_id = ?`,
+		outcome.TurnID,
+	).Scan(&status, &diagnosis); err != nil {
+		t.Fatalf("query turn diagnostics: %v", err)
+	}
+	if status != "degraded" {
+		t.Fatalf("diagnostics status = %q, want degraded", status)
+	}
+	if diagnosis != "stream_guard_rejected" {
+		t.Fatalf("primary diagnosis = %q, want stream_guard_rejected", diagnosis)
+	}
+
+	var failedEvents int
+	if err := store.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM turn_diagnostic_events WHERE turn_id = ? AND event_type = 'turn_failed' AND status = 'error'`,
+		outcome.TurnID,
+	).Scan(&failedEvents); err != nil {
+		t.Fatalf("query turn failed events: %v", err)
+	}
+	if failedEvents != 1 {
+		t.Fatalf("turn_failed events = %d, want 1", failedEvents)
+	}
+}
+
 // TestFinalizeStream_MatchesStandardPostTurn verifies both paths produce
 // equivalent artifacts: assistant message stored, embeddings generated.
 func TestFinalizeStream_MatchesStandardPostTurn(t *testing.T) {

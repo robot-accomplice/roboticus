@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -138,10 +139,11 @@ func (e *deferralThenFalseCapabilityDenialExecutor) RunLoop(_ context.Context, s
 }
 
 type executionNoteCaptureExecutor struct {
-	responses []string
-	notes     []string
-	users     []string
-	calls     int
+	responses     []string
+	toolResultsBy [][]ToolResultEntry
+	notes         []string
+	users         []string
+	calls         int
 }
 
 func (e *executionNoteCaptureExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
@@ -158,6 +160,11 @@ func (e *executionNoteCaptureExecutor) RunLoop(_ context.Context, session *Sessi
 	}
 	if content == "" {
 		content = "stub response"
+	}
+	if e.calls < len(e.toolResultsBy) {
+		for i, tr := range e.toolResultsBy[e.calls] {
+			session.AddToolResult("execution-note-capture-"+strconv.Itoa(e.calls)+"-"+strconv.Itoa(i), tr.ToolName, tr.Output, toolResultSignalsFailure(tr))
+		}
 	}
 	e.calls++
 	session.AddAssistantMessage(content, nil)
@@ -427,8 +434,15 @@ func TestStageToolExecutionNote_FocusedWebReadDirectsSelectedWebToolUse(t *testi
 
 	pipe.stageToolExecutionNote(pc)
 
-	if note := strings.TrimSpace(sess.TurnExecutionNote()); note != "" {
-		t.Fatalf("selected web-read obligations must use structured request controls, not prompt prose: %q", note)
+	note := sess.TurnExecutionNote()
+	for _, want := range []string{
+		"prefer direct source/API fetches",
+		"CAPTCHA/search-shell pages as failures",
+		"observed source values",
+	} {
+		if !strings.Contains(note, want) {
+			t.Fatalf("turn execution note missing %q: %q", want, note)
+		}
 	}
 }
 
@@ -854,6 +868,54 @@ func TestPipeline_Run_VerifierRetryDoesNotFinalizeEmptyOverUsefulAnswer(t *testi
 	}
 	if preserved != 1 {
 		t.Fatalf("verifier_retry_empty_preserved_original events = %d, want 1", preserved)
+	}
+}
+
+func TestPipeline_Run_VerifierRetryCannotFinalizeGuardRejectedProtocolLeak(t *testing.T) {
+	store := testutil.TempStore(t)
+	exec := &sequencedExecutor{responses: []string{
+		"The root cause was a stale cache entry in billing.",
+		`[assistant message]<|tool_call|>[{"name":"ghola","arguments":{"url":"https://example.com"}}]`,
+	}}
+
+	pipe := New(PipelineDeps{
+		Store:    store,
+		Executor: exec,
+		Guards:   DefaultGuardChain(),
+	})
+
+	cfg := PresetAPI()
+	cfg.DecompositionGate = false
+	cfg.DelegatedExecution = false
+	cfg.PostTurnIngest = false
+	cfg.NicknameRefinement = false
+	cfg.TaskOperatingState = "test"
+
+	outcome, err := pipe.Run(context.Background(), cfg, Input{
+		Content: "Explain the root cause and propose a remediation plan",
+		AgentID: "test-agent",
+	})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if exec.calls != 2 {
+		t.Fatalf("expected verifier to trigger exactly one retry, got %d calls", exec.calls)
+	}
+	if strings.Contains(outcome.Content, "tool_call") || strings.Contains(outcome.Content, "<|") {
+		t.Fatalf("guard-rejected verifier retry leaked into final output: %q", outcome.Content)
+	}
+	if !strings.Contains(outcome.Content, "Error: The model produced internal tool-call markup") {
+		t.Fatalf("expected framework-originated blocked outcome, got %q", outcome.Content)
+	}
+
+	var stored string
+	if err := store.QueryRowContext(context.Background(),
+		`SELECT content FROM session_messages WHERE session_id = ? AND role = 'assistant' ORDER BY created_at DESC LIMIT 1`, outcome.SessionID,
+	).Scan(&stored); err != nil {
+		t.Fatalf("query stored assistant message: %v", err)
+	}
+	if strings.Contains(stored, "tool_call") || strings.Contains(stored, "<|") {
+		t.Fatalf("stored assistant message leaked guard-rejected verifier retry: %q", stored)
 	}
 }
 
@@ -2355,6 +2417,9 @@ func TestPipeline_ShortFollowupExpansionDoesNotRewriteStoredUserMessage(t *testi
 	exec := &executionNoteCaptureExecutor{responses: []string{
 		"The next step is to inspect page HTML/body content for score elements. Please confirm if I should proceed.",
 		"I proceeded with the Metacritic score extraction.",
+	}, toolResultsBy: [][]ToolResultEntry{
+		nil,
+		{{ToolName: "ghola", Output: "Metacritic score extraction attempted from retrieved page body"}},
 	}}
 	pipe := New(PipelineDeps{Store: store, Executor: exec})
 	cfg := PresetAPI()
@@ -2457,6 +2522,72 @@ func TestPipeline_FrameworkContinuationScaffoldCannotBecomeFinalOutput(t *testin
 	}
 }
 
+func TestRetryPolicy_DoesNotSuppressFinalAnswerScaffoldAfterToolProgress(t *testing.T) {
+	session := NewSession("s1", "duncan", "Duncan")
+	exec := &sequencedExecutor{responses: []string{
+		`Assistant content: The observed title of the webpage at 'https://example.com' is "Example Domain".
+
+Finalization complete in post-observation reflection mode.
+internal prompt boundary markers`,
+		`Assistant content: The observed title of the webpage at 'https://example.com' is "Example Domain".
+
+Finalization complete in post-observation reflection mode.
+internal prompt boundary markers`,
+	}}
+	policy := DefaultRetryPolicy()
+	policy.MaxRetries = 1
+	policy.ErrorOnExhaust = false
+
+	run, err := retryWithGuardsDetailed(context.Background(), exec, session, NewDefaultGuardRegistry().Chain(GuardSetFull), policy, func() *GuardContext {
+		return &GuardContext{
+			ToolResults: []ToolResultEntry{{
+				ToolName: "browser_navigate",
+				Output:   "Page Title: Example Domain",
+			}},
+		}
+	}, decideGuardRetryAfterProgress)
+	if err != nil {
+		t.Fatalf("retryWithGuardsDetailed returned error: %v", err)
+	}
+	if run.RetrySuppressed {
+		t.Fatalf("internal scaffold leak was suppressed as narrative-only: %s", run.RetrySuppressReason)
+	}
+	if !run.GuardRetried {
+		t.Fatal("expected central guard retry for final-answer scaffold leak")
+	}
+	if !run.FinalGuardResult.RetryRequested {
+		t.Fatal("expected final guard result to remain retry-requested after exhausted scaffold leak")
+	}
+	if !guardExhaustionMustFailClosed(run.FinalGuardResult.Violations) {
+		t.Fatalf("final violations should fail closed: %#v", run.FinalGuardResult.Violations)
+	}
+}
+
+func TestPipeline_FailsClosedAfterRepeatedPseudoToolXML(t *testing.T) {
+	store := testutil.TempStore(t)
+	exec := &sequencedExecutor{responses: []string{
+		`<get_runtime_context><path>.</path></get_runtime_context>`,
+		`<list_files><path>.</path></list_files>`,
+		`<get_runtime_context><path>.</path></get_runtime_context>`,
+	}}
+	pipe := New(PipelineDeps{Store: store, Executor: exec})
+	cfg := PresetAPI()
+
+	out, err := pipe.Run(context.Background(), cfg, Input{
+		Content: "Use available tools to inspect the workspace.",
+		AgentID: "duncan",
+	})
+	if err != nil {
+		t.Fatalf("pipeline returned error instead of user-visible fail-closed outcome: %v", err)
+	}
+	if !strings.Contains(strings.ToLower(out.Content), "internal") {
+		t.Fatalf("fail-closed outcome should explain internal protocol failure, got %q", out.Content)
+	}
+	if strings.Contains(out.Content, "<get_runtime_context") || strings.Contains(out.Content, "<list_files") {
+		t.Fatalf("pipeline leaked raw pseudo-tool XML: %q", out.Content)
+	}
+}
+
 func TestPipeline_WebEvidenceRequiredBlocksAfterRepeatedNoToolAnswer(t *testing.T) {
 	store := testutil.TempStore(t)
 	exec := &sequencedExecutor{responses: []string{
@@ -2494,6 +2625,54 @@ func TestPipeline_WebEvidenceRequiredBlocksAfterRepeatedNoToolAnswer(t *testing.
 	}
 	if exec.calls != 3 {
 		t.Fatalf("executor calls = %d, want bounded guard attempts only", exec.calls)
+	}
+}
+
+func TestPipeline_WebEvidenceIgnoredAfterSuccessfulReadRecoversFromEvidence(t *testing.T) {
+	store := testutil.TempStore(t)
+	exec := &executionNoteCaptureExecutor{
+		responses: []string{
+			"The wttr.in request did not return usable weather data for Meyrin.",
+			"The wttr.in source was checked, but weather in Meyrin could not be retrieved.",
+			"No current weather info returned for Meyrin.",
+		},
+		toolResultsBy: [][]ToolResultEntry{{
+			{
+				ToolName: "http_fetch",
+				Output: "URL: https://wttr.in/Meyrin,Switzerland?format=%C+%t+%w+%h\n" +
+					"Overcast  +21°C ↙10km/h 54%",
+			},
+		}},
+	}
+	pipe := New(PipelineDeps{Store: store, Executor: exec})
+	pipe.pruner = &countingPolicyPruner{
+		fn: func(_ context.Context, _ *Session) ([]llm.ToolDef, agenttools.ToolSearchStats, error) {
+			return []llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "http_fetch"}}}, agenttools.ToolSearchStats{
+				CandidatesSelected: 1,
+				EmbeddingStatus:    "ok",
+			}, nil
+		},
+	}
+	cfg := PresetAPI()
+
+	out, err := pipe.Run(context.Background(), cfg, Input{
+		Content: "What is the current weather in Meyrin, Switzerland?",
+		AgentID: "duncan",
+	})
+	if err != nil {
+		t.Fatalf("pipeline run failed: %v", err)
+	}
+	for _, want := range []string{"Observed web evidence", "Overcast", "+21°C"} {
+		if !strings.Contains(out.Content, want) {
+			t.Fatalf("output missing %q: %q", want, out.Content)
+		}
+	}
+	if strings.Contains(strings.ToLower(out.Content), "could not be retrieved") ||
+		strings.Contains(strings.ToLower(out.Content), "did not return usable") {
+		t.Fatalf("output preserved contradicted model answer instead of observed evidence: %q", out.Content)
+	}
+	if exec.calls != 3 {
+		t.Fatalf("executor calls = %d, want bounded guard attempts before deterministic recovery", exec.calls)
 	}
 }
 

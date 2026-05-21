@@ -8,19 +8,33 @@ import (
 
 // FilterToolOutput applies the canonical tool-output filter chain:
 //  1. ANSI escape stripping
-//  2. progress-line removal
-//  3. consecutive duplicate-line dedup
-//  4. whitespace normalization
+//  2. hidden implementation-artifact line removal
+//  3. progress-line removal
+//  4. consecutive duplicate-line dedup
+//  5. whitespace normalization
 func FilterToolOutput(raw string) string {
+	out, _ := FilterToolOutputWithRedactions(raw)
+	return out
+}
+
+func FilterToolOutputWithRedactions(raw string) (string, []string) {
 	s := stripANSI(raw)
+	var redactions []string
+	s, redactions = filterHiddenImplementationArtifactLines(s)
 	s = filterProgressLines(s)
 	s = dedupConsecutiveLines(s)
 	s = normalizeWhitespace(s)
-	return s
+	return s, redactions
 }
 
 var ansiCSI = regexp.MustCompile(`\x1b\[[0-9;]*[A-Za-z]`)
 var ansiOSC = regexp.MustCompile(`\x1b\][^\x07\x1b]*[\x07]|\x1b\][^\x07\x1b]*\x1b\\`)
+var hiddenImplementationArtifactPatterns = []struct {
+	name string
+	re   *regexp.Regexp
+}{
+	{name: "browser_console_artifact", re: regexp.MustCompile(`(?:^|[\s"'(])\.playwright-mcp/`)},
+}
 
 func stripANSI(s string) string {
 	s = ansiCSI.ReplaceAllString(s, "")
@@ -41,6 +55,30 @@ func stripANSI(s string) string {
 		result.WriteByte(s[i])
 	}
 	return result.String()
+}
+
+func filterHiddenImplementationArtifactLines(s string) (string, []string) {
+	lines := strings.Split(s, "\n")
+	filtered := make([]string, 0, len(lines))
+	seen := map[string]bool{}
+	var redactions []string
+	for _, line := range lines {
+		hidden := false
+		for _, pattern := range hiddenImplementationArtifactPatterns {
+			if pattern.re.MatchString(line) {
+				hidden = true
+				if !seen[pattern.name] {
+					seen[pattern.name] = true
+					redactions = append(redactions, pattern.name)
+				}
+			}
+		}
+		if hidden {
+			continue
+		}
+		filtered = append(filtered, line)
+	}
+	return strings.Join(filtered, "\n"), redactions
 }
 
 var progressChars = map[rune]bool{

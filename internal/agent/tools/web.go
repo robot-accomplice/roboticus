@@ -228,7 +228,8 @@ func (t *HTTPFetchTool) Execute(ctx context.Context, params string, _ *Context) 
 		return nil, fmt.Errorf("reading response: %w", err)
 	}
 
-	output := fmt.Sprintf("HTTP %d %s\nContent-Type: %s\nContent-Length: %d\n\n%s",
+	output := fmt.Sprintf("Source URL: %s\nHTTP %d %s\nContent-Type: %s\nContent-Length: %d\n\n%s",
+		resp.Request.URL.String(),
 		resp.StatusCode, resp.Status,
 		resp.Header.Get("Content-Type"),
 		len(body),

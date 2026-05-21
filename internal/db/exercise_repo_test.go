@@ -2,8 +2,38 @@ package db
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
+
+func TestInsertExerciseResultPersistsArtifactEvidence(t *testing.T) {
+	store := testTempStore(t)
+	ctx := context.Background()
+
+	if err := InsertExerciseResult(ctx, store, ExerciseResultRow{
+		ID:               "row-artifact",
+		RunID:            "run-artifact",
+		Model:            "model-a",
+		IntentClass:      "CODING",
+		Complexity:       "simple",
+		Prompt:           "write code",
+		Content:          "```go\nfunc reverseString(s string) string { return s }\n```",
+		Quality:          0.4,
+		LatencyMs:        100,
+		ArtifactEvidence: `{"artifact_found":true,"syntax_check":"passed"}`,
+		Passed:           false,
+	}); err != nil {
+		t.Fatalf("InsertExerciseResult: %v", err)
+	}
+
+	var raw string
+	if err := store.QueryRowContext(ctx, `SELECT COALESCE(artifact_evidence_json, '') FROM exercise_results WHERE id = ?`, "row-artifact").Scan(&raw); err != nil {
+		t.Fatalf("query artifact evidence: %v", err)
+	}
+	if !strings.Contains(raw, `"artifact_found":true`) || !strings.Contains(raw, `"syntax_check":"passed"`) {
+		t.Fatalf("artifact evidence not persisted: %q", raw)
+	}
+}
 
 func TestExerciseScorecard_IncludesModelAttributableLatency(t *testing.T) {
 	store := testTempStore(t)

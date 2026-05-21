@@ -10,6 +10,7 @@ import (
 )
 
 var artifactPathMentionRE = regexp.MustCompile(`(?i)([\w./-]+\.[a-z0-9]{1,8})`)
+var webEvidenceURLRE = regexp.MustCompile(`https?://[^\s<>"')]+`)
 
 // --- ModelIdentityTruthGuard ---
 
@@ -224,6 +225,21 @@ func (g *ExecutionTruthGuard) CheckWithContext(content string, ctx *GuardContext
 						Reason: "falsely denied execution despite real tool results",
 					}
 				}
+			}
+		}
+	}
+
+	if requestedActionClass(ctx) == agenttools.OperationWebRead &&
+		hasSuccessfulWebSourceReadEvidence(ctx.ToolResults) {
+		if webReadEvidenceGroundingEnforcementSkipped(ctx) {
+			return GuardResult{Passed: true}
+		}
+		if markers := successfulWebReadEvidenceGroundingMarkers(ctx.ToolResults); len(markers) > 0 &&
+			!contentMentionsAnyMarker(content, markers) {
+			return GuardResult{
+				Passed: false,
+				Retry:  true,
+				Reason: "successful web-read evidence was not used in final answer",
 			}
 		}
 	}
@@ -736,6 +752,54 @@ func webSourcedArtifactEvidenceRequired(ctx *GuardContext) bool {
 	})
 }
 
+func liveWebReadValueGroundingRequired(ctx *GuardContext) bool {
+	if ctx == nil || requestedActionClass(ctx) != agenttools.OperationWebRead {
+		return false
+	}
+	if webReadEvidenceGroundingEnforcementSkipped(ctx) {
+		return false
+	}
+	if ctx.HasIntent("current_events") {
+		return true
+	}
+	lower := strings.ToLower(strings.TrimSpace(ctx.UserPrompt + "\n" + ctx.OriginalUserPrompt))
+	if lower == "" {
+		return false
+	}
+	if len(ExpectedSourceURLs(ctx.UserPrompt)) > 0 || len(ExpectedSourceURLs(ctx.OriginalUserPrompt)) > 0 {
+		return true
+	}
+	explicitWebReadMarkers := []string{
+		"use a browser", "browser tool", "open http", "fetch http",
+		"web-read", "source-read", "report the observed", "observed page",
+		"page title", "verify whether web access works",
+	}
+	if containsAnyMarker(lower, explicitWebReadMarkers) {
+		return true
+	}
+	liveMarkers := []string{
+		"right now", "today", "latest", "live",
+		"weather", "forecast", "temperature", "rain", "snow", "storm", "thunderstorm",
+		"flight", "airport", "departures", "arrivals", "delay", "delays", "cancellations", "disruptions",
+		"price", "score", "news", "status",
+	}
+	return containsAnyMarker(lower, liveMarkers)
+}
+
+func webReadEvidenceGroundingEnforcementSkipped(ctx *GuardContext) bool {
+	if ctx == nil {
+		return false
+	}
+	lower := strings.ToLower(strings.TrimSpace(ctx.UserPrompt + "\n" + ctx.OriginalUserPrompt))
+	return strings.Contains(lower, "current-turn continuation context") ||
+		strings.Contains(lower, "user follow-up is a state-based continuation") ||
+		strings.Contains(lower, "user follow-up is a pending-action continuation") ||
+		strings.Contains(lower, "execute the resolved pending action") ||
+		strings.Contains(lower, "resolved pending action:") ||
+		strings.Contains(lower, "continue from that exact pending action") ||
+		strings.Contains(lower, "continue the exact pending action")
+}
+
 func hasSuccessfulWebSourceReadEvidence(results []ToolResultEntry) bool {
 	for _, tr := range results {
 		if agenttools.OperationClassForName(tr.ToolName) != agenttools.OperationWebRead {
@@ -745,6 +809,119 @@ func hasSuccessfulWebSourceReadEvidence(results []ToolResultEntry) bool {
 			continue
 		}
 		if strings.TrimSpace(tr.Output) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func successfulWebReadEvidenceMarkers(results []ToolResultEntry) []string {
+	var markers []string
+	for _, tr := range results {
+		if agenttools.OperationClassForName(tr.ToolName) != agenttools.OperationWebRead ||
+			toolResultSignalsFailure(tr) {
+			continue
+		}
+		output := strings.TrimSpace(tr.Output)
+		if output == "" {
+			continue
+		}
+		for _, line := range strings.Split(output, "\n") {
+			key, value, ok := strings.Cut(strings.TrimSpace(line), ":")
+			if !ok {
+				continue
+			}
+			switch strings.ToLower(strings.TrimSpace(key)) {
+			case "page url", "url", "source url":
+				markers = appendWebEvidenceURLMarkers(markers, value)
+			case "page title", "title":
+				markers = appendMeaningfulMarker(markers, value)
+			}
+		}
+		for _, rawURL := range webEvidenceURLRE.FindAllString(output, -1) {
+			markers = appendWebEvidenceURLMarkers(markers, rawURL)
+		}
+	}
+	return uniqueMeaningfulMarkers(markers)
+}
+
+func successfulWebReadEvidenceGroundingMarkers(results []ToolResultEntry) []string {
+	markers := successfulWebReadEvidenceValueMarkers(results)
+	if len(markers) > 0 {
+		return markers
+	}
+	return successfulWebReadEvidenceMarkers(results)
+}
+
+func successfulWebReadEvidenceValueMarkers(results []ToolResultEntry) []string {
+	var markers []string
+	for _, tr := range results {
+		if agenttools.OperationClassForName(tr.ToolName) != agenttools.OperationWebRead ||
+			toolResultSignalsFailure(tr) {
+			continue
+		}
+		summary := firstWebEvidenceSummaryLine(tr.Output)
+		if summary == "" {
+			continue
+		}
+		markers = appendMeaningfulMarker(markers, summary)
+		for _, token := range strings.Fields(summary) {
+			markers = appendMeaningfulMarker(markers, strings.Trim(token, " \t,.;:()[]{}"))
+		}
+	}
+	return uniqueMeaningfulMarkers(markers)
+}
+
+func appendWebEvidenceURLMarkers(markers []string, raw string) []string {
+	raw = strings.Trim(strings.TrimSpace(raw), ".,;")
+	if raw == "" {
+		return markers
+	}
+	markers = appendMeaningfulMarker(markers, raw)
+	markers = appendMeaningfulMarker(markers, strings.TrimRight(raw, "/"))
+	if host := hostFromHTTPURL(raw); host != "" {
+		markers = appendMeaningfulMarker(markers, host)
+		markers = appendMeaningfulMarker(markers, strings.TrimPrefix(host, "www."))
+	}
+	return markers
+}
+
+func hostFromHTTPURL(raw string) string {
+	trimmed := strings.TrimPrefix(strings.TrimPrefix(raw, "https://"), "http://")
+	host := strings.SplitN(trimmed, "/", 2)[0]
+	host = strings.TrimSpace(host)
+	if host == "" || strings.Contains(host, " ") {
+		return ""
+	}
+	return host
+}
+
+func appendMeaningfulMarker(markers []string, marker string) []string {
+	marker = strings.TrimSpace(marker)
+	if len(marker) < 4 {
+		return markers
+	}
+	return append(markers, marker)
+}
+
+func uniqueMeaningfulMarkers(markers []string) []string {
+	seen := map[string]bool{}
+	var unique []string
+	for _, marker := range markers {
+		key := strings.ToLower(strings.TrimSpace(marker))
+		if key == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		unique = append(unique, marker)
+	}
+	return unique
+}
+
+func contentMentionsAnyMarker(content string, markers []string) bool {
+	lower := strings.ToLower(content)
+	for _, marker := range markers {
+		if strings.Contains(lower, strings.ToLower(marker)) {
 			return true
 		}
 	}

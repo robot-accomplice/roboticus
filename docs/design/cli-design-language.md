@@ -61,6 +61,10 @@ Rules:
 
 - Header text is title case only when it is a proper UI label; otherwise use
   concise sentence-style labels.
+- A section header or category label must not be indented farther than the
+  content it introduces.
+- Leave a blank line after a section header or category label before dense
+  tables, scorecards, or multi-row field blocks.
 - Use one symbol per section family at most. Do not stack banners, emoji, and
   box art together.
 - Do not use symbols in `--json`, `--plain`, redirected, or non-TTY output when
@@ -125,6 +129,8 @@ Rules:
   Prefer separate `LLM`, `ROBOTICUS`, and `TOTAL` columns over phrases like
   `10.8s llm, 0.1s roboticus (10.9s total)` in dense progress tables.
 - Long previews wrap under the preview column, not under the row prefix.
+- Row suffixes and annotations are part of the preview/detail field. They must
+  be measured and wrapped with that field, never appended after wrapping.
 - Warm-up and provider-health errors should be summarized in operator language.
   Do not render raw JSON provider envelopes in human CLI output.
 - If both local warm-up calls fail, or two consecutive scored rows fail with

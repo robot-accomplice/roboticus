@@ -1080,9 +1080,7 @@ func (p *Pipeline) stageToolExecutionNote(pc *pipelineContext) {
 		notes = append(notes, artifactWriteExecutionNote(pc.content, pc.session))
 	}
 	if pc.policy.ToolProfile == ToolProfileFocusedWebRead {
-		if len(selectedToolsByOperation(pc.session, agenttools.OperationWebRead)) == 0 {
-			notes = append(notes, focusedWebReadExecutionNote(pc.session))
-		}
+		notes = append(notes, focusedWebReadExecutionNote(pc.session))
 	}
 	if pc.policy.ToolProfile == ToolProfileFocusedToolDemonstration {
 		notes = append(notes, "This is a focused tool-demonstration turn: choose one selected non-inventory tool, execute it if possible, then report the tool name and observed result. Do not add generic follow-up offers unless a required input is missing.")
@@ -1100,7 +1098,7 @@ func (p *Pipeline) stageToolExecutionNote(pc *pipelineContext) {
 
 func focusedWebReadExecutionNote(session *Session) string {
 	if len(selectedToolsByOperation(session, agenttools.OperationWebRead)) > 0 {
-		return ""
+		return "This turn requires live public web evidence: prefer direct source/API fetches before generic browser search, treat CAPTCHA/search-shell pages as failures, and ground the answer in observed source values or concrete source failures."
 	}
 	return "This turn requires live public web evidence, but no web-read tool is selected. State that you cannot verify current external information from the available tool surface instead of answering from memory or generic knowledge."
 }

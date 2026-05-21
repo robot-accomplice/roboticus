@@ -796,10 +796,10 @@ func TestRunStandardInference_ExecutorError(t *testing.T) {
 	}
 }
 
-func TestRunStandardInference_NoEscalateSkipsGuardRetries(t *testing.T) {
+func TestRunStandardInference_NoEscalatePreservesGuardRetries(t *testing.T) {
 	store := testutil.TempStore(t)
 	bgw := core.NewBackgroundWorker(4)
-	exec := &countingExec{response: "Ready."}
+	exec := &countingExec{response: `<tool_calls><tool_call name="list_files">{"path":"."}</tool_call></tool_calls>`}
 	pipe := &Pipeline{
 		store:    store,
 		executor: exec,
@@ -807,8 +807,7 @@ func TestRunStandardInference_NoEscalateSkipsGuardRetries(t *testing.T) {
 		bgWorker: bgw,
 	}
 	sess := NewSession("s1", "a1", "Bot")
-	sess.AddAssistantMessage("Ready.", nil)
-	sess.AddUserMessage("Reply with just: ready")
+	sess.AddUserMessage("Use available tools to inspect the workspace.")
 
 	outcome, err := pipe.runStandardInference(context.Background(), Config{
 		GuardSet:   GuardSetFull,
@@ -817,11 +816,11 @@ func TestRunStandardInference_NoEscalateSkipsGuardRetries(t *testing.T) {
 	if err != nil {
 		t.Fatalf("runStandardInference: %v", err)
 	}
-	if exec.calls != 1 {
-		t.Fatalf("executor calls = %d, want 1 when no-escalate disables guard retries", exec.calls)
+	if exec.calls < 2 {
+		t.Fatalf("executor calls = %d, want guard retry even when no-escalate disables routing fallback", exec.calls)
 	}
-	if outcome.Content != "Ready." {
-		t.Fatalf("content = %q, want raw response", outcome.Content)
+	if strings.Contains(outcome.Content, "<tool_calls") {
+		t.Fatalf("content = %q, no-escalate must not preserve raw guard-rejected response", outcome.Content)
 	}
 }
 

@@ -117,6 +117,59 @@ func TestSubagentClaimGuard_CompletedProvenance(t *testing.T) {
 	}
 }
 
+func TestInternalProtocolGuard_RetriesPostObservationScaffoldLeak(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	content := `The concrete blocker is an authentication failure due to the invalid API key.
+
+As per post-observation reflection mode and finalization instruction guidelines:
+
+POST-OBSERVATION REFLECTION
+Based on authoritative observed results, further external execution is blocked.
+
+Finalization: Reported failure block with concrete observed result.`
+
+	result := g.Check(content)
+	if result.Passed {
+		t.Fatal("post-observation/finalization scaffold must not reach the user")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry instead of rewrite for scaffold leak, got %#v", result)
+	}
+}
+
+func TestInternalProtocolGuard_RetriesFinalAnswerScaffoldLeakAfterToolEvidence(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	content := `Assistant content: The observed title of the webpage at 'https://example.com' is "Example Domain".
+
+Finalization complete in post-observation reflection mode as sufficient authoritative results have been obtained and reported directly to you.
+internal prompt boundary markers`
+
+	result := g.Check(content)
+	if result.Passed {
+		t.Fatal("final-answer framework scaffold must not reach the user")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry for final-answer scaffold leak, got %#v", result)
+	}
+}
+
+func TestInternalProtocolGuard_RetriesContinuationArtifactLeak(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	content := `The page was empty on retry.
+
+REMAINING WORK: I will persist in making attempts at accessing live weather data.
+
+Assistant requested tool browser_snapshot again with arguments {} based on current runtime context.`
+
+	result := g.Check(content)
+	if result.Passed {
+		t.Fatal("continuation artifact/tool-request narration must not reach the user")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry instead of rewrite for continuation artifact leak, got %#v", result)
+	}
+}
+
 func TestTaskDeferralGuard_IntrospectionWithDeferral(t *testing.T) {
 	g := &TaskDeferralGuard{}
 	ctx := &GuardContext{
@@ -125,6 +178,22 @@ func TestTaskDeferralGuard_IntrospectionWithDeferral(t *testing.T) {
 	result := g.CheckWithContext("Memory looks good. Let me check the other systems next.", ctx)
 	if result.Passed {
 		t.Error("should reject introspection-only turn with deferred action")
+	}
+}
+
+func TestTaskDeferralGuard_RequiredWebReadEvidenceDoesNotNeedSelectedToolSurface(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{
+		UserPrompt:             "What is the current weather in Meyrin?",
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+	}
+
+	result := g.CheckWithContext("I cannot provide real-time information due to current constraints.", ctx)
+	if result.Passed {
+		t.Fatal("required web-read proof must fail without web evidence or a concrete observed blocker")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry for missing required web-read evidence, got %#v", result)
 	}
 }
 
@@ -690,6 +759,33 @@ func TestTaskDeferralGuard_AllowsConcreteBlockAfterAllSelectedWebReadsFail(t *te
 	result := g.CheckWithContext("Both selected web-read paths failed: web_search hit a CAPTCHA and http_fetch timed out.", ctx)
 	if !result.Passed {
 		t.Fatalf("result = %#v, want concrete blocker pass after all selected web-read paths failed", result)
+	}
+}
+
+func TestTaskDeferralGuard_DoesNotRetryImpossibleStructuredEvidenceWithoutToolSurface(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{
+		UserPrompt:             "Get the current Metacritic score for Vampire Crawlers",
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+	}
+
+	result := g.CheckWithContext("I cannot verify the score because no web-read tool is selected for this turn.", ctx)
+	if !result.Passed {
+		t.Fatalf("result = %#v, want no retry when required evidence has no matching tool surface", result)
+	}
+}
+
+func TestTaskDeferralGuard_RetriesStructuredEvidenceWithMatchingToolSurface(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{
+		UserPrompt:             "Get the current Metacritic score for Vampire Crawlers",
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+		SelectedToolNames:      []string{"ghola"},
+	}
+
+	result := g.CheckWithContext("I will proceed with the score extraction.", ctx)
+	if result.Passed || !result.Retry {
+		t.Fatalf("result = %#v, want retry when web-read proof is enforceable", result)
 	}
 }
 

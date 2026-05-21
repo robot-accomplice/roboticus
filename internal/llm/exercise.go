@@ -29,6 +29,32 @@ type IntentClass int
 const DefaultExercisePassQualityFloor = 0.50
 
 const (
+	ArtifactEvidencePassed  = "passed"
+	ArtifactEvidenceFailed  = "failed"
+	ArtifactEvidenceSkipped = "skipped"
+)
+
+// CodingArtifactEvidence preserves the executable proof behind a coding
+// benchmark score. The score is still a scalar for ranking, but these fields
+// keep the lint/compile/runtime chain available for RCA and reports.
+type CodingArtifactEvidence struct {
+	ArtifactFound bool   `json:"artifact_found"`
+	Language      string `json:"language,omitempty"`
+	Fenced        bool   `json:"fenced"`
+	SyntaxCheck   string `json:"syntax_check,omitempty"`
+	TypeCheck     string `json:"type_check,omitempty"`
+	VetCheck      string `json:"vet_check,omitempty"`
+	RuntimeCheck  string `json:"runtime_check,omitempty"`
+	RuntimeCases  int    `json:"runtime_cases,omitempty"`
+	Evaluator     string `json:"evaluator,omitempty"`
+}
+
+type codingArtifactEvaluation struct {
+	Score    float64
+	Evidence CodingArtifactEvidence
+}
+
+const (
 	IntentExecution IntentClass = iota
 	IntentDelegation
 	IntentIntrospection
@@ -615,8 +641,13 @@ func RunExercise(ctx context.Context, completer Completer, model string, prompts
 // the primary signal and generic intent/style heuristics are secondary.
 // Otherwise the legacy generic heuristic remains the fallback.
 func ScoreExerciseResponse(prompt ExercisePrompt, content string) float64 {
+	score, _ := ScoreExerciseResponseWithEvidence(prompt, content)
+	return score
+}
+
+func ScoreExerciseResponseWithEvidence(prompt ExercisePrompt, content string) (float64, *CodingArtifactEvidence) {
 	if content == "" {
-		return 0.0
+		return 0.0, nil
 	}
 
 	lower := strings.ToLower(content)
@@ -640,30 +671,39 @@ func ScoreExerciseResponse(prompt ExercisePrompt, content string) float64 {
 	}
 
 	if prompt.Intent == IntentCoding && prompt.ScoringContract.ArtifactExpectation == ArtifactExpectationCodeRequired {
-		artifactScore := scoreCodingArtifact(prompt, content)
+		artifactEvaluation := evaluateCodingArtifact(prompt, content)
+		artifactScore := artifactEvaluation.Score
 		if prompt.ScoringContract.ArtifactEvaluator != ArtifactEvaluatorNone {
 			score = 0.85*artifactScore + 0.15*score
 		} else {
 			score = 0.55*artifactScore + 0.45*score
 		}
+		if artifactEvaluation.Evidence.SyntaxCheck == ArtifactEvidenceFailed {
+			score = minFloat(score, 0.49)
+		}
+		if score > 1 {
+			score = 1
+		}
+		evidence := artifactEvaluation.Evidence
+		return score, &evidence
 	}
 
 	if prompt.ScoringContract.ToolExpectation == ToolExpectationRequired && !hasRequiredToolOutcomeEvidence(lower) {
 		if hasToolFailureNonCompletion(lower) {
-			return minFloat(score, 0.49)
+			return minFloat(score, 0.49), nil
 		}
 		if hasPromissoryToolIntent(lower) {
-			return minFloat(score, 0.35)
+			return minFloat(score, 0.35), nil
 		}
-		return minFloat(score, 0.49)
+		return minFloat(score, 0.49), nil
 	}
 	if prompt.ScoringContract.ToolExpectation == ToolExpectationRequired && hasToolFailureNonCompletion(lower) {
-		return minFloat(score, 0.49)
+		return minFloat(score, 0.49), nil
 	}
 
 	if actionPromptRequiresCompletion(prompt) && hasBlockedActionNonCompletion(lower) {
 		if hasDeclaredTaskFailure(lower) || !hasConcreteActionCompletionEvidence(lower) {
-			return minFloat(score, 0.49)
+			return minFloat(score, 0.49), nil
 		}
 	}
 
@@ -686,7 +726,7 @@ func ScoreExerciseResponse(prompt ExercisePrompt, content string) float64 {
 		}
 	}
 
-	return score
+	return score, nil
 }
 
 func hasExplicitScoringContract(c ExerciseScoringContract) bool {
@@ -911,19 +951,26 @@ func extractPrimaryCodeArtifact(content string) extractedCodeArtifact {
 	return extractedCodeArtifact{}
 }
 
-func scoreCodingArtifact(prompt ExercisePrompt, content string) float64 {
+func evaluateCodingArtifact(prompt ExercisePrompt, content string) codingArtifactEvaluation {
 	artifact := extractPrimaryCodeArtifact(content)
+	evidence := CodingArtifactEvidence{
+		Evaluator: string(prompt.ScoringContract.ArtifactEvaluator),
+	}
 	if artifact.Code == "" {
-		return 0.1
+		return codingArtifactEvaluation{Score: 0.1, Evidence: evidence}
 	}
 	language := strings.TrimSpace(strings.ToLower(artifact.Language))
 	if language == "" {
 		language = strings.TrimSpace(strings.ToLower(prompt.ScoringContract.ArtifactLanguageHint))
 	}
+	evidence.ArtifactFound = true
+	evidence.Language = language
+	evidence.Fenced = artifact.Fenced
 	extractionScore := 0.75
 	if artifact.Fenced {
 		extractionScore = 1.0
 	}
+	populateCodingArtifactEvidence(&evidence, prompt.ScoringContract.ArtifactEvaluator, language, artifact.Code)
 	syntaxScore := scoreCodeSyntax(language, artifact.Code)
 	semanticScore := scoreCodeSemantics(prompt.ScoringContract.ArtifactEvaluator, language, artifact.Code)
 	score := 0.2*extractionScore + 0.35*syntaxScore + 0.45*semanticScore
@@ -931,9 +978,84 @@ func scoreCodingArtifact(prompt ExercisePrompt, content string) float64 {
 		score = 0.15*extractionScore + 0.25*syntaxScore + 0.60*semanticScore
 	}
 	if score > 1 {
-		return 1
+		score = 1
 	}
-	return score
+	return codingArtifactEvaluation{Score: score, Evidence: evidence}
+}
+
+func populateCodingArtifactEvidence(evidence *CodingArtifactEvidence, evaluator ExerciseArtifactEvaluator, language, code string) {
+	if evidence == nil {
+		return
+	}
+	evidence.SyntaxCheck = ArtifactEvidenceSkipped
+	evidence.TypeCheck = ArtifactEvidenceSkipped
+	evidence.VetCheck = ArtifactEvidenceSkipped
+	evidence.RuntimeCheck = ArtifactEvidenceSkipped
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return
+	}
+	switch language {
+	case "go", "golang":
+		src := code
+		if !strings.Contains(src, "package ") {
+			src = "package main\n\n" + src
+		}
+		fset := token.NewFileSet()
+		file, err := parser.ParseFile(fset, "artifact.go", src, parser.AllErrors)
+		if err != nil {
+			evidence.SyntaxCheck = ArtifactEvidenceFailed
+			evidence.TypeCheck = ArtifactEvidenceSkipped
+			evidence.VetCheck = ArtifactEvidenceSkipped
+			return
+		}
+		evidence.SyntaxCheck = ArtifactEvidencePassed
+		if goArtifactTypeChecks(fset, file) {
+			evidence.TypeCheck = ArtifactEvidencePassed
+		} else {
+			evidence.TypeCheck = ArtifactEvidenceFailed
+		}
+		if runGoVetOnArtifact(src) {
+			evidence.VetCheck = ArtifactEvidencePassed
+		} else {
+			evidence.VetCheck = ArtifactEvidenceFailed
+		}
+		if evaluator == ArtifactEvaluatorReverseString {
+			executed, passed := evaluateGoReverseStringIO(src)
+			if executed {
+				evidence.RuntimeCases = 5
+				if passed {
+					evidence.RuntimeCheck = ArtifactEvidencePassed
+				} else {
+					evidence.RuntimeCheck = ArtifactEvidenceFailed
+				}
+			}
+		}
+	case "python":
+		if pythonArtifactCompiles(code) {
+			evidence.SyntaxCheck = ArtifactEvidencePassed
+		} else {
+			evidence.SyntaxCheck = ArtifactEvidenceFailed
+			return
+		}
+		if evaluator == ArtifactEvaluatorReverseString {
+			executed, passed := evaluatePythonReverseStringIO(code)
+			if executed {
+				evidence.RuntimeCases = 5
+				if passed {
+					evidence.RuntimeCheck = ArtifactEvidencePassed
+				} else {
+					evidence.RuntimeCheck = ArtifactEvidenceFailed
+				}
+			}
+		}
+	default:
+		if scoreCodeSyntax(language, code) >= 0.8 {
+			evidence.SyntaxCheck = ArtifactEvidencePassed
+		} else {
+			evidence.SyntaxCheck = ArtifactEvidenceFailed
+		}
+	}
 }
 
 func scoreCodeSyntax(language, code string) float64 {
@@ -1128,6 +1250,25 @@ func TestReverseStringContract(t *testing.T) {
 	return true, true
 }
 
+func runGoVetOnArtifact(src string) bool {
+	dir, err := os.MkdirTemp("", "roboticus-go-vet-*")
+	if err != nil {
+		return false
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+
+	sourcePath := filepath.Join(dir, "artifact.go")
+	if err := os.WriteFile(sourcePath, []byte(src), 0o600); err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), codeArtifactEvalTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "go", "vet", ".")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GO111MODULE=off")
+	return cmd.Run() == nil
+}
+
 func extractGoStringToStringFunction(fset *token.FileSet, file *ast.File) (string, string, bool) {
 	for _, decl := range file.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
@@ -1216,6 +1357,24 @@ for _inp, _want in cases:
 		return true, false
 	}
 	return true, true
+}
+
+func pythonArtifactCompiles(code string) bool {
+	dir, err := os.MkdirTemp("", "roboticus-python-compile-*")
+	if err != nil {
+		return false
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+
+	sourcePath := filepath.Join(dir, "artifact.py")
+	if err := os.WriteFile(sourcePath, []byte(code), 0o600); err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), codeArtifactEvalTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "python3", "-m", "py_compile", sourcePath)
+	cmd.Dir = dir
+	return cmd.Run() == nil
 }
 
 func extractPythonSingleArgFunction(code string) (string, string, string, bool) {

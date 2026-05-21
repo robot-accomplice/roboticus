@@ -30,6 +30,43 @@ func TestGuardContext_HasToolResult(t *testing.T) {
 	}
 }
 
+func TestToolResultSignalsFailure_HTTPErrorStatus(t *testing.T) {
+	cases := []struct {
+		name string
+		out  string
+		want bool
+	}{
+		{
+			name: "http 404 status line",
+			out:  "HTTP/1.1 404 Not Found\nServer: cloudflare\n",
+			want: true,
+		},
+		{
+			name: "http 500 compact status line",
+			out:  "HTTP 500 Internal Server Error\n",
+			want: true,
+		},
+		{
+			name: "http 200 remains success",
+			out:  "HTTP 200 200 OK\nContent-Type: text/html\n<html>ok</html>",
+			want: false,
+		},
+		{
+			name: "plain text unchanged",
+			out:  "retrieved page body without explicit status",
+			want: false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := toolResultSignalsFailure(ToolResultEntry{ToolName: "ghola", Output: tc.out})
+			if got != tc.want {
+				t.Fatalf("toolResultSignalsFailure() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestApplyFullWithContext_ContextualGuard(t *testing.T) {
 	chain := NewGuardChain(&ModelIdentityTruthGuard{})
 	ctx := &GuardContext{
@@ -69,10 +106,10 @@ func TestFullGuardChain_Length(t *testing.T) {
 
 func TestStreamGuardChain_Length(t *testing.T) {
 	chain := StreamGuardChain()
-	// Streaming chain includes clarification-deflection protection in addition
-	// to the lightweight truth/behavior guards.
-	if len(chain.guards) != 7 {
-		t.Errorf("stream chain has %d guards, want 7", len(chain.guards))
+	// Streaming chain includes output-contract and clarification-deflection
+	// protection in addition to the lightweight truth/behavior guards.
+	if len(chain.guards) != 8 {
+		t.Errorf("stream chain has %d guards, want 8", len(chain.guards))
 	}
 }
 
@@ -179,6 +216,50 @@ func TestInternalProtocolGuardRejectsRawToolCallSentinel(t *testing.T) {
 	}
 	if !result.Retry {
 		t.Fatal("raw local-model tool call sentinel leak should request retry")
+	}
+}
+
+func TestInternalProtocolGuardRejectsRawFunctionCallsXML(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	result := g.Check(`<function_calls><invoke name="get_runtime_context"/></function_calls>`)
+	if result.Passed {
+		t.Fatal("raw function_calls XML should not be user-facing output")
+	}
+	if !result.Retry {
+		t.Fatal("raw function_calls XML leak should request retry")
+	}
+}
+
+func TestInternalProtocolGuardRejectsSelectedToolXMLTag(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	result := g.CheckWithContext(
+		`<get_runtime_context><observation>workspace root: /tmp/example</observation></get_runtime_context>`,
+		&GuardContext{SelectedToolNames: []string{"get_runtime_context"}},
+	)
+	if result.Passed {
+		t.Fatal("selected-tool XML tag should not be user-facing output")
+	}
+	if !result.Retry {
+		t.Fatal("selected-tool XML leak should request retry")
+	}
+}
+
+func TestInternalProtocolGuardRejectsToolShapedXMLTag(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	cases := []string{
+		`I'll inspect tools first. <search_available_tools><parameter name="query">database</parameter></search_available_tools>`,
+		`I'll run the command. <execute_command><command>get_runtime_context</command></execute_command>`,
+		`<get_runtime_context><path>.</path></get_runtime_context>`,
+		`<list_files><path>.</path></list_files>`,
+	}
+	for _, content := range cases {
+		result := g.Check(content)
+		if result.Passed {
+			t.Fatalf("tool-shaped XML tag should not be user-facing output: %s", content)
+		}
+		if !result.Retry {
+			t.Fatalf("tool-shaped XML leak should request retry: %s", content)
+		}
 	}
 }
 

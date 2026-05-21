@@ -64,6 +64,23 @@ func TestDecideGuardRetryAfterProgress_AllowsInternalProtocolGuard(t *testing.T)
 	}
 }
 
+func TestDecideGuardRetryAfterProgress_NormalizesGuardViolationBeforeSuppression(t *testing.T) {
+	ctx := &GuardContext{
+		ToolResults: []ToolResultEntry{{ToolName: "browser_navigate", Output: "Page Title: Example Domain"}},
+	}
+	result := ApplyResult{
+		Content:        `Assistant content: The observed title is "Example Domain".`,
+		RetryRequested: true,
+		RetryReason:    "internal execution-state text leaked into assistant output",
+		Violations:     []string{"internal_protocol: internal execution-state text leaked into assistant output"},
+	}
+
+	disposition := decideGuardRetryAfterProgress(result, ctx)
+	if !disposition.Allow {
+		t.Fatal("Allow = false, want true for normalized internal_protocol violation after tool progress")
+	}
+}
+
 func TestBlockedOutcomeForGuardExhaustion_InternalToolCallLeak(t *testing.T) {
 	result := ApplyResult{
 		Content:        `Let me fetch that. <tool_call name="web_search" arguments="{&quot;query&quot;:&quot;weather&quot;}"/>`,
@@ -129,6 +146,39 @@ func TestRecoveredOutcomeForGuardExhaustion_ProjectsInspectionListing(t *testing
 	} {
 		if !strings.Contains(recovered, want) {
 			t.Fatalf("recovered outcome %q missing %q", recovered, want)
+		}
+	}
+}
+
+func TestRecoveredOutcomeForGuardExhaustion_ProjectsWebReadEvidence(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt: "Use a browser tool to open https://example.com and report the observed page title.",
+		ToolResults: []ToolResultEntry{{
+			ToolName: "browser_navigate",
+			Output: "### Page\n" +
+				"- Page URL: https://example.com/\n" +
+				"- Page Title: Example Domain\n",
+		}},
+	}
+	result := ApplyResult{
+		Content:        "Assistant content: The observed title is Example Domain.\nFinalization complete in post-observation reflection mode.",
+		RetryRequested: true,
+		RetryReason:    "internal execution-state text leaked into assistant output",
+		Violations:     []string{"internal_protocol: internal execution-state text leaked into assistant output"},
+	}
+
+	recovered, ok := recoveredOutcomeForGuardExhaustion(result, ctx)
+	if !ok {
+		t.Fatal("expected web-read evidence recovery outcome")
+	}
+	for _, want := range []string{"https://example.com", "Example Domain"} {
+		if !strings.Contains(recovered, want) {
+			t.Fatalf("recovered outcome %q missing %q", recovered, want)
+		}
+	}
+	for _, forbidden := range []string{"Assistant content", "Finalization complete", "Nothing further was completed"} {
+		if strings.Contains(recovered, forbidden) {
+			t.Fatalf("recovered outcome leaked %q: %q", forbidden, recovered)
 		}
 	}
 }
@@ -447,6 +497,10 @@ func TestBlockedOutcomeForGuardExhaustion_LiveWebEvidenceGapWithFailedToolCall(t
 				ToolName: "web_search",
 				Output:   "Error: search provider challenge returned instead of search results",
 			},
+			{
+				ToolName: "http_fetch",
+				Output:   "HTTP/1.1 404 Not Found\nServer: example\n",
+			},
 		},
 	}
 	result := ApplyResult{
@@ -460,13 +514,16 @@ func TestBlockedOutcomeForGuardExhaustion_LiveWebEvidenceGapWithFailedToolCall(t
 		t.Fatal("expected live-web-evidence blocker")
 	}
 	for _, want := range []string{
-		"Required live web evidence was not produced",
-		"Selected web-read tools were available (web_search or http_fetch)",
-		"no successful web-read tool call completed",
+		"Web evidence tool failed",
+		"web_search: Error: search provider challenge returned instead of search results",
+		"http_fetch: HTTP/1.1 404 Not Found",
 	} {
 		if !strings.Contains(blocked, want) {
 			t.Fatalf("blocked outcome missing %q: %q", want, blocked)
 		}
+	}
+	if strings.Contains(blocked, "Required live web evidence was not produced") {
+		t.Fatalf("failed tool blocker should preserve concrete failure rather than generic missing-evidence text: %q", blocked)
 	}
 }
 
@@ -578,6 +635,89 @@ func TestDecideVerifierRetryAfterProgress_AllowsExecutionCriticalIssues(t *testi
 	disposition := decideVerifierRetryAfterProgress(result, ctx, progress)
 	if !disposition.Allow {
 		t.Fatal("Allow = false, want true")
+	}
+}
+
+func TestRecoveredOutcomeForVerifierFailure_ProjectsSuccessfulWebReadEvidence(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt:             "Use a browser tool to open https://example.com and report the observed page title.",
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+		SelectedToolNames:      []string{"browser_navigate"},
+		ToolResults: []ToolResultEntry{{
+			ToolName: "browser_navigate",
+			Output: "### Page\n" +
+				"- Page URL: https://example.com/\n" +
+				"- Page Title: Example Domain\n",
+		}},
+	}
+	result := VerificationResult{
+		Passed: false,
+		Issues: []VerificationIssue{{Code: "subgoal_coverage"}},
+	}
+
+	recovered, ok := recoveredOutcomeForVerifierFailure(result, ctx)
+	if !ok {
+		t.Fatal("expected verifier recovery from successful web-read evidence")
+	}
+	for _, want := range []string{"https://example.com", "Example Domain"} {
+		if !strings.Contains(recovered, want) {
+			t.Fatalf("recovered outcome %q missing %q", recovered, want)
+		}
+	}
+	if strings.Contains(recovered, "Nothing further was completed") {
+		t.Fatalf("successful web-read recovery should not fail closed: %q", recovered)
+	}
+}
+
+func TestWebReadOutcomeForGuardExhaustion_DoesNotProjectNonLiveContinuationEvidence(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt:             "Continue the extraction task from the previous page.",
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+		SelectedToolNames:      []string{"ghola"},
+		ToolResults: []ToolResultEntry{{
+			ToolName: "ghola",
+			Output:   "Page URL: https://www.metacritic.com/\nPage Title: Movie Reviews, TV Reviews, Game Reviews, and Music Reviews - Metacritic\nStatus: 200 OK",
+		}},
+	}
+	result := ApplyResult{
+		RetryRequested: true,
+		RetryReason:    "successful web-read evidence was not used in final answer",
+		Violations:     []string{"execution_truth"},
+	}
+
+	recovered, ok := webReadOutcomeForGuardExhaustion(result, ctx)
+	if ok {
+		t.Fatalf("non-live continuation should not be replaced with projected web evidence: %q", recovered)
+	}
+}
+
+func TestRecoveredOutcomeForVerifierFailure_FailClosesFailedWebReadEvidence(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt:             "What is the current weather in Meyrin, Switzerland?",
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+		SelectedToolNames:      []string{"ghola", "http_fetch"},
+		ToolResults: []ToolResultEntry{{
+			ToolName: "ghola",
+			Output:   "HTTP/1.1 401 Unauthorized\n{\"message\":\"Invalid API key\"}",
+		}},
+	}
+	result := VerificationResult{
+		Passed: false,
+		Issues: []VerificationIssue{{Code: "subgoal_coverage"}},
+	}
+
+	recovered, ok := recoveredOutcomeForVerifierFailure(result, ctx)
+	if !ok {
+		t.Fatal("expected verifier recovery to fail closed from failed web-read evidence")
+	}
+	for _, want := range []string{
+		"Error: Web evidence tool failed",
+		"ghola: HTTP/1.1 401 Unauthorized",
+		"Nothing further was completed",
+	} {
+		if !strings.Contains(recovered, want) {
+			t.Fatalf("recovered outcome %q missing %q", recovered, want)
+		}
 	}
 }
 

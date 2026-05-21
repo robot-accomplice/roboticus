@@ -578,6 +578,16 @@ func TestDeriveTurnEnvelopePolicy_FreshExternalInfoUsesFocusedWebProfile(t *test
 	}
 }
 
+func TestDeriveTurnEnvelopePolicy_MediaURLProjectionDoesNotForceWebRead(t *testing.T) {
+	prompt := "review this\n[image url: https://example.com/diagram.png]"
+	synthesis := SynthesizeTaskState(prompt, 1, []string{"web search current weather forecast news price score"})
+
+	got := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
+	if got.ToolProfile == ToolProfileFocusedWebRead {
+		t.Fatalf("ToolProfile = %q, want media reference to stay out of public-web policy", got.ToolProfile)
+	}
+}
+
 func TestEffectiveTurnPolicyContent_CorrectionInheritsFreshExternalObligation(t *testing.T) {
 	sess := session.New("s1", "default", "Duncan")
 	sess.AddUserMessage("Duncan, please check the current weather for Meyrin, Switzerland and Geneva to Dubai flight disruptions today.")

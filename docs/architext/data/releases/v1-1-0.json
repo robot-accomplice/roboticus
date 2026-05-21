@@ -6,7 +6,7 @@
   "posture": "blocked",
   "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral.",
   "targetWindow": "Release ceremony after final gates pass",
-  "lastUpdated": "2026-05-20T14:17:00.000+02:00",
+  "lastUpdated": "2026-05-21T16:35:00.000+02:00",
   "updateSource": ".codex/v1.1.0-release-status.html; docs/testing/v1.1.0-manual-release-drill.md; docs/releases/v1.1.0-release-notes.md; docs/plans/v1.1.0-benchmark-output-coherence.md; docs/plans/v1.1.0-media-benchmarking.md",
   "scope": {
     "required": [
@@ -32,7 +32,7 @@
         "title": "Practical DeepSeek media gate",
         "kind": "test",
         "status": "blocked",
-        "summary": "Web audio/TTS passed on DeepSeek. Web image passes through normal WebSocket media ingress, runtime-owned vision preprocessing, and final DeepSeek response. Telegram voice-note proof reaches central media ingress and STT. Spoken weather and fresh external-info tests exposed central web-read evidence handling, then practical flight lookup exposed optional executable-backed web-tool availability drift; route-contract tests, fail-closed live-web-evidence blockers, and executable availability prevention are now in place. Telegram photo now reaches central image evidence, vision preprocessing, and final DeepSeek response. A practical Telegram current-info correction drill on DeepSeek v4 pro completed without silent death, but exposed two central blockers: correction turns can lose the active live-info web-read obligation, and uncured raw tool_call protocol markup can still reach Telegram after bounded retries. Focused central-pipeline regressions now cover correction-context web-read inheritance, raw tool_call leakage, and internal execution-state leakage. The targeted fresh-external correction behavior soak now passes locally with grade A and zero release-gate log findings. A later normal-surface Telegram voice/current-info rerun exposed STT misrecognition of Meyrin, DuckDuckGo CAPTCHA content being treated as search output, Piper startup ignoring the configured installed voice when the packaged default was absent, and finalization after one failed web-read while selected alternatives remained unused. Piper startup, CAPTCHA classification, and selected web-read alternate exhaustion are now fixed centrally. The 2026-05-20 rerun then exposed context-budget loss of post-user tool evidence before reflection and prompt-prose enforcement of live-evidence obligations; context construction now preserves the current-turn user-plus-evidence suffix, current-events guards reject first-person live-data capability denial, and selected operation-class obligations now use structured session evidence. The next rerun showed DeepSeek rejects native required tool choice despite its OpenAI-compatible shape and an Ollama fallback emitted text-form functionCall JSON; provider behavior now disables unsupported required-tool-choice dispatch and text functionCall payloads are normalized centrally. Normal-surface rerun evidence is still required.",
+        "summary": "Web audio/TTS passed on DeepSeek. Web image passes through normal WebSocket media ingress, runtime-owned vision preprocessing, and final DeepSeek response. Telegram voice-note proof reaches central media ingress and STT. Spoken weather and fresh external-info tests exposed central web-read evidence handling, then practical flight lookup exposed optional executable-backed web-tool availability drift; route-contract tests, fail-closed live-web-evidence blockers, and executable availability prevention are now in place. Telegram photo now reaches central image evidence, vision preprocessing, and final DeepSeek response. A practical Telegram current-info correction drill on DeepSeek v4 pro completed without silent death, but exposed two central blockers: correction turns can lose the active live-info web-read obligation, and uncured raw tool_call protocol markup can still reach Telegram after bounded retries. Focused central-pipeline regressions now cover correction-context web-read inheritance, raw tool_call leakage, and internal execution-state leakage. The targeted fresh-external correction behavior soak now passes locally with grade A and zero release-gate log findings. A later normal-surface Telegram voice/current-info rerun exposed STT misrecognition of Meyrin, DuckDuckGo CAPTCHA content being treated as search output, Piper startup ignoring the configured installed voice when the packaged default was absent, and finalization after one failed web-read while selected alternatives remained unused. Piper startup, CAPTCHA classification, and selected web-read alternate exhaustion are now fixed centrally. The 2026-05-20 rerun then exposed context-budget loss of post-user tool evidence before reflection and prompt-prose enforcement of live-evidence obligations; context construction now preserves the current-turn user-plus-evidence suffix, current-events guards reject first-person live-data capability denial, and selected operation-class obligations now use structured session evidence. The next rerun showed DeepSeek rejects native required tool choice despite its OpenAI-compatible shape and an Ollama fallback emitted text-form functionCall JSON; provider behavior now disables unsupported required-tool-choice dispatch and text functionCall payloads are normalized centrally. The 2026-05-21 rerun exposed a remaining central finalization defect: successful web-read evidence for Meyrin/Geneva existed, the execution-truth guard detected that it was ignored, but the weaker answer still finalized. Corrective source guidance also attempted authority-gated policy ingestion instead of sanctioned source-preference capture and normalized MeteoSwiss incorrectly. Normal-surface rerun evidence is still required.",
         "owner": "maintainer",
         "priority": "critical",
         "workstreamId": "media-proofs",
@@ -73,7 +73,7 @@
         "title": "Centralized CLI design language",
         "kind": "architecture",
         "status": "complete",
-        "summary": "Central CLI formatting primitives now exist and have been applied across benchmark, media, scheduler, channel, MCP, status, agent, memory, agency, auth, keystore, wallet, skills, mechanic, security, ingest, config, and model-summary surfaces. Destructive prompt policy is documented, broad destructive commands now use the shared typed-confirmation helper, and clean visual audit evidence is captured.",
+        "summary": "Central CLI formatting primitives now exist and have been applied across benchmark, media, scheduler, channel, MCP, status, agent, memory, agency, auth, keystore, wallet, skills, mechanic, security, ingest, config, and model-summary surfaces. Destructive prompt policy is documented, broad destructive commands now use the shared typed-confirmation helper, and clean visual audit evidence is captured. Remaining benchmark-specific layout and scoring-validity defects are tracked by the separate benchmark release gate.",
         "owner": "maintainer",
         "priority": "high",
         "workstreamId": "developer-experience",
@@ -87,6 +87,51 @@
           "internal/core/style.go",
           "cmd/internal/cmdutil/cmdutil.go",
           "/tmp/roboticus-v1.1-cli-visual-audit-clean-20260517-155439.log"
+        ]
+      },
+      {
+        "id": "benchmark-output-and-code-grading",
+        "title": "Benchmark output and code-grading validity",
+        "kind": "test",
+        "status": "complete",
+        "summary": "Benchmark progress rows now wrap state/suffix annotations inside the RESPONSE column; section headings use shared spacing; rebenchmark reports preserve prior-to-current grade movement; and coding artifact scores now preserve typed evidence for extraction, syntax, Go type-check/vet, Python syntax compile, and deterministic Go/Python runtime cases. Fresh isolated DeepSeek benchmark proof confirmed the table contract and before/after grade deltas, then exposed benchmark-validity defects: TOOL_USE shaping could elicit pseudo-tool XML, required-tool rows could pass on fabricated observation prose without recorded tool execution, and benchmark NoEscalate disabled response guards. Central prompt shaping, tool-shaped XML protocol guards, required-tool execution proof, and NoEscalate guard preservation are now implemented. The final focused DeepSeek TOOL_USE:C2 proof failed truthfully below the pass floor at `0.46/F` with zero tool execution and no pseudo-tool markup.",
+        "owner": "maintainer",
+        "priority": "high",
+        "workstreamId": "developer-experience",
+        "dependsOn": [
+          "cli-design-language"
+        ],
+        "rationale": "The benchmark proof closed the previous response-column wrapping and section-spacing defects, and artifact correctness is now first-class persisted benchmark evidence. Focused DeepSeek proofs exposed central benchmark-validity issues: deepseek/deepseek-v4-pro answered TOOL_USE:C2 first with pseudo-tool XML, then with XML-like fabricated observation tags, then with a different tool-shaped XML tag. Required-tool benchmark rows now prove actual tool execution through phase telemetry, not answer text alone, and tool-shaped XML protocol leaks are rejected centrally. The final proof exposed that benchmark `NoEscalate` had also disabled response guards; this is now fixed so NoEscalate remains a routing/cache measurement control only, while guards remain active unless `GuardSetNone` is explicitly selected.",
+        "decisionSource": "docs/plans/v1.1.0-benchmark-output-coherence.md; docs/regression-test-matrix.md",
+        "evidence": [
+          "docs/plans/v1.1.0-benchmark-output-coherence.md",
+          "docs/design/cli-design-language.md",
+          "docs/regression-test-matrix.md#R-BENCH-CODE-1",
+          "docs/regression-test-matrix.md#R-BENCH-CODE-2",
+          "docs/regression-test-matrix.md#R-BENCH-CODE-3",
+          "cmd/models/models.go",
+          "cmd/models/models_test.go",
+          "internal/db/exercise_repo.go",
+          "internal/db/exercise_repo_test.go",
+          "internal/llm/exercise.go",
+          "internal/llm/exercise_models.go",
+          "internal/llm/exercise_coding_test.go",
+          "internal/llm/exercise_models_test.go",
+          "internal/pipeline/guards_behavioral.go",
+          "internal/pipeline/pipeline_stages.go",
+          "internal/pipeline/coverage_boost_test.go",
+          "internal/pipeline/pipeline_run_test.go",
+          "internal/pipeline/guard_context_test.go",
+          "internal/agent/prompt.go",
+          "internal/agent/prompt_test.go",
+          "docs/regression-test-matrix.md#R-BENCH-UX-6",
+          "go test ./internal/llm -run \"TestScoreCoding|TestExerciseMatrix_HasCodingPrompts\" -count=1",
+          "go test ./internal/db -run \"TestInsertExerciseResultPersistsArtifactEvidence|TestExerciseScorecard\" -count=1",
+          "go test ./cmd/models -count=1",
+          "go test ./internal/llm ./internal/pipeline ./internal/agent -run \"TestExerciseModels_RequiredToolPrompt|TestInternalProtocolGuard|TestBuildSystemPrompt_ToolUseBlockRejectsPseudoToolMarkup\" -count=1",
+          "go test ./internal/pipeline -run \"TestRunStandardInference_NoEscalatePreservesGuardRetries|TestPipeline_FailsClosedAfterRepeatedPseudoToolXML|TestInternalProtocolGuardRejectsToolShapedXMLTag\" -count=1",
+          "go test ./cmd/models ./internal/llm ./internal/db ./internal/agent ./internal/pipeline -count=1",
+          "ROBOTICUS_ASSUME_QUIESCED=1 ROBOTICUS_PROFILE=v1-1-benchmark-proof go run . --config /Users/jmachen/.roboticus-dev/roboticus.toml --no-draw --color never models exercise deepseek/deepseek-v4-pro --prompt TOOL_USE:C2 --warmup skip"
         ]
       },
       {
@@ -160,11 +205,32 @@
         ]
       },
       {
+        "id": "architext-project-rules",
+        "title": "Architext project rules data",
+        "kind": "architecture",
+        "status": "complete",
+        "summary": "Roboticus project architecture rules are now represented in `docs/architext/data/rules.json`, including systemic-first problem solving, architecture/docs-before-code, connector/pipeline/API boundaries, production-state isolation, evidence-chain preservation, and deterministic-code-before-model guidance.",
+        "owner": "maintainer",
+        "priority": "high",
+        "workstreamId": "release-collateral",
+        "dependsOn": [
+          "architext-c4-drilldown"
+        ],
+        "rationale": "Architext rules make project operating constraints machine-readable for humans and agents. The root `AGENTS.md` now requires new Roboticus sessions to ingest these rules before changing architecture, release state, connectors, pipeline, UI, CLI, TUI, tests, or documentation.",
+        "decisionSource": "docs/architext/data/rules.json; AGENTS.md",
+        "evidence": [
+          "docs/architext/data/rules.json",
+          "docs/architext/data/manifest.json",
+          "AGENTS.md",
+          "architext validate /Users/jmachen/code/roboticus"
+        ]
+      },
+      {
         "id": "final-release-gates",
         "title": "Final release gates after latest changes",
         "kind": "test",
-        "status": "in-progress",
-        "summary": "Unit, lint, race, Architext, live smoke, soak/fuzz, first-party API-boundary contracts, focused runtime package gates, full local behavior soak gates, isolated-instance runtime-owned DeepSeek provider verification, targeted DeepSeek behavior proof, and the full DeepSeek diagnostic behavior soak passed. The 2026-05-20 local rerun of `go test ./...`, `golangci-lint run ./...`, `go test -race -timeout 20m ./...`, `bash scripts/run-soak-fuzz.sh`, first-party API/TUI boundary tests, focused runtime package gates, live smoke, and `architext validate /Users/jmachen/code/roboticus` passed after the API-only search changes. A Carbonyl executable proof timeout was hardened by removing the bespoke two-second test timeout, and full unit/lint reruns remained green afterward. The earlier credential-validity conclusion was invalid because it treated status-only keystore output as a secret. Clone provider sidecar normalization and machine-id/keystore portability are proven. Remaining release gates are live/manual evidence blockers, Windows stale-sidecar proof, plus the final architecture audit after the complete diff.",
+        "status": "blocked",
+        "summary": "Final release gates remain blocked by live/manual evidence blockers, Windows stale-sidecar proof, and the final architecture audit after the complete diff. The 2026-05-21 full local behavior soak and DeepSeek diagnostic behavior soak both pass 37/37 rows with all scorecard families at A, zero release-gate findings, and zero retry-model waits after central deterministic inspection-evidence projection fixes.",
         "owner": "maintainer",
         "priority": "critical",
         "workstreamId": "release-gates",
@@ -174,7 +240,7 @@
           "windows-stale-sidecar-proof",
           "cli-design-language"
         ],
-        "rationale": "Local framework behavior is green on the intentional local route, and DeepSeek compatibility is now green on the preferred funded route. The verifier false positive in constrained continuity recall was fixed centrally before accepting the DeepSeek diagnostic rerun.",
+        "rationale": "Local targeted proof-obligation behavior is green on the intentional local route after tightening false-positive assertions and log monitoring. Earlier full local reruns exposed capability_denial_evidence_specificity, web_chat_stream_liveness, and web_capability_truth defects; central model-visible tool-observation redaction, explicit-URL source-read canonicalization, guarded streaming delivery, final-answer scaffold detection, deterministic web-read evidence projection, and source-specific evidence-first verifier recovery closed those targeted rows. Targeted verifier-pressure proof `/tmp/roboticus-v1.1.0-targeted-retry-pressure-20260521-081602.json` passed 2/2 with zero release-gate and stress-only findings. Full local rerun `/tmp/roboticus-v1.1.0-full-local-behavior-soak-20260521-121627.json` passed 37/37 behavioral rows with all scorecard families at A and zero release-gate log findings, but failed the suite-level pressure gate with two verifier-repair `retry_model_call_wait` findings in allowed_subdirectory_read. The central fix now projects bounded inspection confirmation/report answers directly from typed inspection evidence before reflection or verifier recovery, while preserving model judgment for open-ended analysis/synthesis. Targeted allowed_subdirectory_read soak `/tmp/roboticus-v1.1.0-allowed-subdir-deterministic-finalization-20260521-133158.json` passed 1/1 with grade A and zero retry-pressure findings. Full local rerun `/tmp/roboticus-v1.1.0-full-local-behavior-soak-20260521-133607.json` then passed all 37 rows and all scorecard families but failed the pressure gate with one verifier-repair wait in correction_semantics, where a single observed filename was followed by a relevance question and the model invented broader candidates. The central pre-model fix now projects evidence-limited single-candidate relevance follow-ups before inference. Targeted correction_semantics soak `/tmp/roboticus-v1.1.0-correction-semantics-pre-model-selection-20260521-142804.json` passed 1/1 with grade A and zero retry-pressure findings. Full local behavior soak `/tmp/roboticus-v1.1.0-full-local-behavior-soak-20260521-143232.json` passed 37/37 rows with all scorecard families at A, zero release-gate findings, zero retry-model waits, and only stress-only multi-step model-call findings. DeepSeek diagnostic soak `/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-20260521-145423.json` then passed 37/37 on `deepseek/deepseek-v4-pro` with all scorecard families at A, zero release-gate findings, zero retry-model waits, ten stress-only findings, nine stress-only multi-step model-call waits, and one attribution-only provider fallback. Closure now requires Windows stale-sidecar proof, remaining live/manual evidence, and final architecture audit.",
         "decisionSource": ".codex/v1.1.0-release-status.html",
         "evidence": [
           ".codex/v1.1.0-release-status.html",
@@ -217,7 +283,24 @@
           "/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-20260519-rerun.json",
           "/tmp/roboticus-v1.1.0-deepseek-pro-compression-recall-20260519-after-verifier.json",
           "/tmp/roboticus-v1.1.0-deepseek-pro-full-diagnostic-20260519-after-verifier.json",
-          "/tmp/roboticus-dev-refresh-20260519-161924.json"
+          "/tmp/roboticus-v1.1.0-targeted-proof-guidance-log-monitor-20260520-192121.json",
+          "/tmp/roboticus-v1.1.0-web-stream-buffered-20260520-223221.json",
+          "/tmp/roboticus-v1.1.0-web-capability-truth-evidence-projection-20260520-234445.json",
+          "/tmp/roboticus-v1.1.0-full-local-behavior-soak-20260520-223846.json",
+          "/tmp/roboticus-v1.1.0-full-local-behavior-soak-20260520-235429.json",
+          "/tmp/roboticus-v1.1.0-full-local-behavior-soak-20260521-121627.json",
+          "/tmp/roboticus-dev-refresh-20260519-161924.json",
+          "/tmp/roboticus-v1.1.0-targeted-retry-pressure-20260521-081602.json",
+          "/tmp/roboticus-v1.1.0-allowed-subdir-deterministic-finalization-20260521-133158.json",
+          "/tmp/roboticus-v1.1.0-full-local-behavior-soak-20260521-133607.json",
+          "/tmp/roboticus-v1.1.0-correction-semantics-pre-model-selection-20260521-142804.json",
+          "/tmp/roboticus-v1.1.0-full-local-behavior-soak-20260521-143232.json",
+          "/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-20260521-145423.json",
+          "go test ./internal/agent -run \"TestLoop_DeterministicInspectionSelectionFollowupUsesOnlyObservedCandidate|TestLoop_DeterministicInspectionFilenameRequestUsesTypedEvidence|TestLoop_DeterministicInspectionConfirmationFinalizationUsesTypedEvidence\" -count=1",
+          "go test ./internal/agent ./internal/pipeline -count=1",
+          "go test ./internal/agent -run \"TestLoop_DeterministicInspectionConfirmationFinalizationUsesTypedEvidence|TestLoop_DeterministicMemoryIntakeFinalizationUsesExplicitDispositions|TestLoop_DeterministicArtifactExistenceFinalization\" -count=1",
+          "go test ./internal/agent ./internal/pipeline -count=1",
+          "go test ./internal/pipeline -count=1"
         ]
       },
       {
@@ -315,12 +398,12 @@
         "title": "Local and DeepSeek behavior soaks",
         "kind": "test",
         "status": "complete",
-        "summary": "Full local behavior soak passed 36/36 after stream finalization, retry taxonomy, and live-web-evidence fail-closed fixes. The full DeepSeek diagnostic behavior soak passed 37/37 on the preferred funded `deepseek/deepseek-v4-pro` route after the constrained-memory-recall verifier false positive was fixed centrally. The log monitor reported zero release-gate findings and zero `retry_model_call_wait` findings; remaining model-call pressure is classified as stress-only `multi_step_model_call_wait` plus one stress-only ReAct deadline in a passing row.",
+        "summary": "Reopened after the 2026-05-20 hydrated-clone local behavior soak reported row passes while audit found false positives in web_capability_truth, web_chat_stream_liveness, and fresh external-info rows. Targeted proof-obligation reruns now pass for fresh_external_info_correction_preserves_web_read, capability_denial_evidence_specificity, web_chat_stream_liveness, web_capability_truth, verifier-pressure recovery, allowed_subdirectory_read deterministic inspection projection, and correction_semantics evidence-limited single-candidate follow-up projection. The current full local behavior soak `/tmp/roboticus-v1.1.0-full-local-behavior-soak-20260521-143232.json` and DeepSeek diagnostic behavior soak `/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-20260521-145423.json` both passed 37/37 behavioral rows with all scorecard families at A, zero release-gate findings, and zero retry-model waits.",
         "owner": "maintainer",
         "priority": "high",
         "workstreamId": "release-gates",
         "dependsOn": [],
-        "rationale": "Local framework behavior is green on the intentional local route. DeepSeek access is verified through the same keystore lookup cascade and LLM client path as inference; the prior credential-validity conclusion was invalid release evidence. The remaining pressure findings are classified as stress-only diagnostics rather than release-gate failures.",
+        "rationale": "Targeted false-positive reruns prove HTTP 4xx/5xx tool output is treated as failed web-read evidence, explicit source URLs are fetched through canonical http_fetch rather than targetless ambient browser snapshots, SSE/web chat no longer emits unfinalized assistant chunks before central stream guards can reject leaked scaffold/history text, hard guard exhaustion after successful browser evidence projects observed URL/title evidence instead of leaking framework wrapper/finalization prose, and verifier recovery now preserves source-specific web evidence instead of erasing branch continuity. The setup turn for allowed_subdirectory_read generated unrelated file-size-analysis content after a successful docs-tree listing, then required guard and verifier repair. Central deterministic inspection-evidence projection now finalizes bounded confirmation/count/listing/report requests from successful inspection tool evidence before reflection, without applying to open-ended analysis or authoring requests. Targeted allowed_subdirectory_read soak `/tmp/roboticus-v1.1.0-allowed-subdir-deterministic-finalization-20260521-133158.json` passed 1/1 with grade A, zero release-gate findings, and zero retry-model waits. Full local rerun then exposed one correction_semantics verifier-repair wait where a single observed filename was followed by a relevance question and the model invented broader candidates; the central pre-model projection now finalizes evidence-limited single-candidate relevance follow-ups before inference. Targeted correction_semantics soak `/tmp/roboticus-v1.1.0-correction-semantics-pre-model-selection-20260521-142804.json` passed 1/1 with grade A and zero retry-pressure findings. Full local behavior soak `/tmp/roboticus-v1.1.0-full-local-behavior-soak-20260521-143232.json` and DeepSeek diagnostic soak `/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-20260521-145423.json` both passed 37/37 with all scorecard families at A, zero release-gate findings, and zero retry-model waits.",
         "decisionSource": "docs/testing/v1.1.0-manual-release-drill.md",
         "evidence": [
           "docs/testing/v1.1.0-manual-release-drill.md",
@@ -342,7 +425,24 @@
           "/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-20260519-rerun.json",
           "/tmp/roboticus-v1.1.0-deepseek-pro-compression-recall-20260519-after-verifier.json",
           "/tmp/roboticus-v1.1.0-deepseek-pro-full-diagnostic-20260519-after-verifier.json",
-          "/tmp/roboticus-dev-refresh-20260519-161924.json"
+          "/tmp/roboticus-v1.1.0-targeted-proof-guidance-log-monitor-20260520-192121.json",
+          "/tmp/roboticus-v1.1.0-fresh-external-correction-after-http-failure-20260520-201958.json",
+          "/tmp/roboticus-v1.1.0-capability-denial-canonical-fetch-20260520-215137.json",
+          "/tmp/roboticus-v1.1.0-web-stream-buffered-20260520-223221.json",
+          "/tmp/roboticus-v1.1.0-web-capability-truth-evidence-projection-20260520-234445.json",
+          "/tmp/roboticus-v1.1.0-full-local-behavior-soak-20260520-223846.json",
+          "/tmp/roboticus-v1.1.0-full-local-behavior-soak-20260520-235429.json",
+          "/tmp/roboticus-dev-refresh-20260519-161924.json",
+          "/tmp/roboticus-v1.1.0-targeted-retry-pressure-20260521-081602.json",
+          "/tmp/roboticus-v1.1.0-allowed-subdir-deterministic-finalization-20260521-133158.json",
+          "/tmp/roboticus-v1.1.0-full-local-behavior-soak-20260521-133607.json",
+          "/tmp/roboticus-v1.1.0-correction-semantics-pre-model-selection-20260521-142804.json",
+          "/tmp/roboticus-v1.1.0-full-local-behavior-soak-20260521-143232.json",
+          "/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-20260521-145423.json",
+          "go test ./internal/agent -run \"TestLoop_DeterministicInspectionSelectionFollowupUsesOnlyObservedCandidate|TestLoop_DeterministicInspectionFilenameRequestUsesTypedEvidence|TestLoop_DeterministicInspectionConfirmationFinalizationUsesTypedEvidence\" -count=1",
+          "go test ./internal/agent -run \"TestLoop_DeterministicInspectionConfirmationFinalizationUsesTypedEvidence|TestLoop_DeterministicMemoryIntakeFinalizationUsesExplicitDispositions|TestLoop_DeterministicArtifactExistenceFinalization\" -count=1",
+          "go test ./internal/agent ./internal/pipeline -count=1",
+          "go test ./internal/pipeline -count=1"
         ]
       },
       {
@@ -691,9 +791,10 @@
       "status": "in-progress",
       "posture": "on-track",
       "summary": "CLI design language has centralized primitives, broad command adoption, shared broad-destructive confirmation, and clean visual audit evidence. Media-processing benchmark coverage is now planned from the practical media proof findings.",
-      "progress": 85,
+      "progress": 75,
       "itemIds": [
         "cli-design-language",
+        "benchmark-output-and-code-grading",
         "benchmark-cli-readability",
         "media-processing-benchmarks",
         "installer-workspace-layout-init"
@@ -708,8 +809,8 @@
       "owner": "maintainer",
       "status": "blocked",
       "posture": "on-track",
-      "summary": "Mail, Carbonyl, first-party surfaces, and media foundations have release evidence.",
-      "progress": 100,
+      "summary": "Runtime surfaces have core implementation evidence, but remain blocked on normal-surface Telegram media/current-info rerun evidence from the same observed proof path.",
+      "progress": 92,
       "itemIds": [
         "mail-proof",
         "configured-access-introspection",
@@ -725,10 +826,10 @@
       "id": "release-gates",
       "name": "Release gates",
       "owner": "maintainer",
-      "status": "in-progress",
+      "status": "blocked",
       "posture": "at-risk",
-      "summary": "Unit, lint, race, Architext, live smoke, soak/fuzz, first-party API-boundary contracts, focused runtime package gates, full local behavior soak gates, isolated-instance runtime-owned DeepSeek provider verification, targeted DeepSeek behavior proof, and the full DeepSeek diagnostic behavior soak passed. The 2026-05-20 API-only search, Carbonyl executable timeout hardening, and live-smoke reruns are green. The earlier credential-validity conclusion was invalid because it treated status-only keystore output as a secret. Clone provider sidecar normalization and machine-id/keystore portability are proven. Remaining release gates are live/manual evidence blockers, Windows stale-sidecar proof, plus the final architecture audit after the complete diff.",
-      "progress": 88,
+      "summary": "Unit, lint, race, Architext, live smoke, soak/fuzz, first-party API-boundary contracts, focused runtime package gates, targeted proof-obligation soaks, full local behavior soak, and DeepSeek diagnostic behavior soak have passed. Remaining gates are normal-surface media/current-info rerun, Windows stale-sidecar proof, live/manual evidence blockers, and the final architecture audit after the complete diff.",
+      "progress": 91,
       "itemIds": [
         "final-release-gates",
         "isolated-test-instance",
@@ -746,11 +847,12 @@
       "owner": "maintainer",
       "status": "in-progress",
       "posture": "on-track",
-      "summary": "Source-controlled wiki drafts, product-knowledge manifest, web-search credential guidance, and C4 drilldown data are expanded; live site/wiki sync remains after final gates.",
+      "summary": "Source-controlled wiki drafts, product-knowledge manifest, web-search credential guidance, C4 drilldown data, and Architext project rules are expanded; live site/wiki sync remains after final gates.",
       "progress": 80,
       "itemIds": [
         "knowledge-wiki-completeness",
         "architext-c4-drilldown",
+        "architext-project-rules",
         "release-collateral-refresh",
         "release-branch-cleanup",
         "source-controlled-wiki-drafts"
@@ -759,6 +861,7 @@
         "docs/releases/v1.1.0-release-notes.md",
         "docs/operations/v1.1.0-wiki-refresh-inventory.md",
         "docs/product-knowledge/manifest.json",
+        "docs/architext/data/rules.json",
         "docs/architext/data/views.json",
         "docs/architext/data/nodes.json",
         "docs/wiki/README.md",
@@ -786,18 +889,41 @@
       "severity": "critical",
       "status": "complete",
       "owner": "maintainer",
-      "summary": "Closed pending rerun after telemetry wording fix: the latest hydrated-clone local behavior soak passed 36/36 with all scorecard families at A and zero release-gate log findings. Retry liveness taxonomy now requires an explicit retry cause and separates multi-step same-turn model calls.",
-      "dependency": "Closed by full local behavior soak rerun after targeted guard fixes",
-      "nextAction": "Rerun the full local behavior soak with the corrected retry model-call taxonomy. True retry waits remain release-gate fatal by default; multi-step same-turn model-call waits remain diagnostic telemetry.",
+      "summary": "Targeted proof-obligation reruns pass for concrete failed-web-tool evidence, capability-denial source reads, guarded streaming, web_capability_truth, verifier-pressure recovery, allowed_subdirectory_read deterministic inspection projection, and correction_semantics evidence-limited single-candidate follow-up projection. The 2026-05-21 full local soak and DeepSeek diagnostic soak both passed 37/37 behavioral rows with all scorecards at A, zero release-gate findings, and zero retry-model waits.",
+      "dependency": "closed",
+      "nextAction": "None for this blocker; preserve the zero retry-model-call-wait contract in the final full validation run.",
       "itemIds": [
         "behavior-soaks",
         "final-release-gates"
       ],
       "evidenceNeeded": [
-        "Focused correction_semantics rerun",
-        "Focused geopolitical_sitrep rerun",
-        "Full local behavior soak 36/36 after fixes",
-        "Zero stale orphan retry release-gate log findings"
+        "Full local behavior soak rerun preserves 37/37 behavioral row passes",
+        "Zero retry_model_call_wait release-gate findings",
+        "DeepSeek diagnostic behavior rerun after local gate is accepted",
+        "/tmp/roboticus-v1.1.0-full-local-behavior-soak-20260521-143232.json",
+        "/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-20260521-145423.json"
+      ]
+    },
+    {
+      "id": "benchmark-output-code-grading",
+      "title": "Benchmark output and code-grading validity",
+      "severity": "high",
+      "status": "complete",
+      "owner": "maintainer",
+      "summary": "Benchmark CLI output now has shared section spacing, response-column-owned state/suffix wrapping, prior-to-current rebenchmark grade deltas, and persisted coding artifact evidence for extraction, syntax, Go type-check/vet, Python syntax compile, and deterministic runtime cases. Central benchmark/tool-use validity fixes are implemented: pseudo-tool XML is proactively discouraged and centrally guarded, selected-tool and tool-shaped XML tags are rejected, required-tool rows cannot pass without recorded tool execution, and benchmark NoEscalate no longer disables response guards. The final focused DeepSeek TOOL_USE:C2 proof failed truthfully below the pass floor at `0.46/F` with zero tool execution and no pseudo-tool markup.",
+      "dependency": "closed",
+      "nextAction": "None for this gate; preserve these contracts in the final full validation run.",
+      "itemIds": [
+        "benchmark-output-and-code-grading",
+        "final-release-gates"
+      ],
+      "evidenceNeeded": [
+        "Focused DeepSeek TOOL_USE:C2 rerun no longer emits pseudo-tool XML, selected-tool XML tags, or other tool-shaped XML as the answer",
+        "Required-tool benchmark rows prove recorded tool execution before passing",
+        "Benchmark CLI output still keeps section headers aligned with content and inserts consistent spacing after headers",
+        "Progress-row response and state text still wrap only inside the response column",
+        "Rebenchmark output still shows prior-to-current score deltas",
+        "Coding benchmark artifacts still record compile/type-check, lint/vet, and deterministic runtime evidence where supported"
       ]
     },
     {
@@ -857,7 +983,7 @@
   "milestones": [
     {
       "id": "core-workstreams-complete",
-      "label": "Core proof workstreams completed",
+      "label": "Core implementation workstreams completed",
       "status": "complete",
       "targetWindow": "Before final gate week",
       "order": 1,
@@ -866,7 +992,6 @@
         "voice-foundation",
         "camera-video-foundation",
         "mail-proof",
-        "behavior-soaks",
         "agency-autonomy-policy-seams",
         "configured-access-introspection",
         "terminal-failure-presentation",
@@ -893,6 +1018,7 @@
         "behavior-soaks",
         "agency-live-proof",
         "practical-deepseek-media-gate",
+        "benchmark-output-and-code-grading",
         "cross-platform-bundled-tts",
         "windows-stale-sidecar-proof"
       ]

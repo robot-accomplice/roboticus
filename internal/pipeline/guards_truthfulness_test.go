@@ -202,6 +202,81 @@ func TestExecutionTruthGuard_BlocksFalseBrowserCapabilityDenialFromSelectedToolS
 	}
 }
 
+func TestExecutionTruthGuard_RequiresSuccessfulWebEvidenceUse(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt:             "Use the browser to verify whether web access works.",
+		Intents:                []string{"task"},
+		SelectedToolNames:      []string{"browser_navigate"},
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+		ToolResults: []ToolResultEntry{{
+			ToolName: "browser_navigate",
+			Output:   "Page URL: https://example.com/\nPage Title: Example Domain\nStatus: 200 OK",
+		}},
+	}
+
+	result := g.CheckWithContext("Microsoft Code Pilot runs in a WebView and may not have web access.", ctx)
+	if result.Passed {
+		t.Fatal("expected successful web evidence to be required in the final answer")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry so the model must use observed web evidence, got %#v", result)
+	}
+
+	result = g.CheckWithContext("I reached https://example.com/ and observed the page title Example Domain.", ctx)
+	if !result.Passed {
+		t.Fatalf("expected answer grounded in observed web evidence to pass, got reason %q", result.Reason)
+	}
+}
+
+func TestExecutionTruthGuard_RequiresSuccessfulWebValueUse(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt:             "What is the current weather in Meyrin, Switzerland?",
+		Intents:                []string{"current_events"},
+		SelectedToolNames:      []string{"http_fetch"},
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+		ToolResults: []ToolResultEntry{{
+			ToolName: "http_fetch",
+			Output: "URL: https://wttr.in/Meyrin,Switzerland?format=%C+%t+%w+%h\n" +
+				"Overcast  +21°C ↙10km/h 54%",
+		}},
+	}
+
+	result := g.CheckWithContext("The wttr.in request did not return usable weather data for Meyrin.", ctx)
+	if result.Passed {
+		t.Fatal("expected source mention without observed value to be rejected")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry so the model must use observed web value, got %#v", result)
+	}
+
+	result = g.CheckWithContext("Meyrin is currently overcast at +21°C with wind around 10km/h.", ctx)
+	if !result.Passed {
+		t.Fatalf("expected answer grounded in observed web value to pass, got reason %q", result.Reason)
+	}
+}
+
+func TestExecutionTruthGuard_AllowsPendingContinuationWithoutRestatingWebMarkers(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt:             "You said you were doing this; continue from that exact pending action",
+		OriginalUserPrompt:     "You said you were doing this; continue from that exact pending action",
+		Intents:                []string{"task"},
+		SelectedToolNames:      []string{"ghola"},
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+		ToolResults: []ToolResultEntry{{
+			ToolName: "ghola",
+			Output:   "Metacritic main page retrieved HTML title: Movie Reviews, TV Reviews, Game Reviews, and Music Reviews - Metacritic",
+		}},
+	}
+
+	result := g.CheckWithContext("I will continue the exact pending extraction instead of treating this as a new conversation.", ctx)
+	if !result.Passed {
+		t.Fatalf("expected pending-action continuation to pass without artificial marker stuffing, got reason %q", result.Reason)
+	}
+}
+
 func TestExecutionTruthGuard_RejectsResolvedInspectionTaskWithoutInspectionEvidence(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{

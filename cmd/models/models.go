@@ -124,25 +124,32 @@ func appendExerciseRunResult(ctx context.Context, store *db.Store, runID string,
 	if o.Err != nil {
 		errMsg = o.Err.Error()
 	}
+	artifactEvidence := ""
+	if o.ArtifactEvidence != nil {
+		if raw, err := json.Marshal(o.ArtifactEvidence); err == nil {
+			artifactEvidence = string(raw)
+		}
+	}
 	return db.InsertExerciseResult(ctx, store, db.ExerciseResultRow{
-		ID:              db.NewID(),
-		RunID:           runID,
-		TurnID:          o.TurnID,
-		Model:           o.Model,
-		IntentClass:     o.Prompt.Intent.String(),
-		Complexity:      o.Prompt.Complexity.String(),
-		Prompt:          o.Prompt.Prompt,
-		Content:         o.Content,
-		Quality:         o.Quality,
-		LatencyMs:       o.LatencyMs,
-		PhaseTimings:    modelbench.MarshalExercisePhaseTimings(o.PhaseTimings),
-		Passed:          o.Passed,
-		ResultClass:     string(o.OutcomeClass),
-		ErrorMsg:        errMsg,
-		ResourceStart:   o.ResourceStart,
-		ResourceEnd:     o.ResourceEnd,
-		ModelStateStart: o.ModelStateStart,
-		ModelStateEnd:   o.ModelStateEnd,
+		ID:               db.NewID(),
+		RunID:            runID,
+		TurnID:           o.TurnID,
+		Model:            o.Model,
+		IntentClass:      o.Prompt.Intent.String(),
+		Complexity:       o.Prompt.Complexity.String(),
+		Prompt:           o.Prompt.Prompt,
+		Content:          o.Content,
+		Quality:          o.Quality,
+		LatencyMs:        o.LatencyMs,
+		PhaseTimings:     modelbench.MarshalExercisePhaseTimings(o.PhaseTimings),
+		ArtifactEvidence: artifactEvidence,
+		Passed:           o.Passed,
+		ResultClass:      string(o.OutcomeClass),
+		ErrorMsg:         errMsg,
+		ResourceStart:    o.ResourceStart,
+		ResourceEnd:      o.ResourceEnd,
+		ModelStateStart:  o.ModelStateStart,
+		ModelStateEnd:    o.ModelStateEnd,
 	})
 }
 
@@ -265,6 +272,10 @@ func printBenchmarkPreflight(out io.Writer) error {
 
 func printBenchmarkSectionTitle(out io.Writer, title string) error {
 	_, err := fmt.Fprintln(out, benchmarkCLITheme().CLISectionLine("  ", title))
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(out)
 	return err
 }
 
@@ -709,6 +720,7 @@ scored latency averages. Cloud models skip warm-up.`,
 				_ = printBenchmarkField(os.Stdout, "Flush", "all quality scores flushed")
 			}
 		}
+		scorecardBefore := db.ExerciseScorecard(cmd.Context(), store)
 
 		// Dispatch to the business-logic orchestrator.
 		runID, err := startExerciseRun(cmd.Context(), store, cfg, models, iterations, config, intentLabel, promptFilter, string(warmupMode))
@@ -786,7 +798,7 @@ scored latency averages. Cloud models skip warm-up.`,
 		// Always render the cross-model comparison — a single model's
 		// 0.71 is uninterpretable without peer context. Exercised
 		// models get the ★ highlight.
-		renderExerciseReport(report, db.ExerciseScorecard(cmd.Context(), store), minQuality)
+		renderExerciseReport(report, db.ExerciseScorecard(cmd.Context(), store), scorecardBefore, minQuality)
 		return nil
 	},
 }
@@ -1191,12 +1203,20 @@ func benchmarkCLITheme() *core.Theme {
 }
 
 func printPromptProgressWithResponse(rowPrefixWidth int, prefix, preview, suffix string) {
-	lines := wrapExerciseField(preview, benchmarkResponseWidth(rowPrefixWidth, prefix))
+	response := strings.TrimSpace(preview)
+	suffix = strings.TrimSpace(suffix)
+	if suffix != "" {
+		if response != "" {
+			response += " "
+		}
+		response += suffix
+	}
+	lines := wrapExerciseField(response, benchmarkResponseWidth(rowPrefixWidth, prefix))
 	if len(lines) == 0 {
-		fmt.Printf("%s%s\n", prefix, suffix)
+		fmt.Printf("%s\n", prefix)
 		return
 	}
-	fmt.Printf("%s%s%s%s\n", prefix, benchmarkResponseSeparator, lines[0], suffix)
+	fmt.Printf("%s%s%s\n", prefix, benchmarkResponseSeparator, lines[0])
 	continuationPrefix := strings.Repeat(" ", rowPrefixWidth+visibleStringWidth(prefix)+len(benchmarkResponseSeparator))
 	for _, line := range lines[1:] {
 		fmt.Printf("%s%s\n", continuationPrefix, line)
@@ -1442,9 +1462,10 @@ func formatModelStateSummary(snapshot *modelstate.Snapshot) string {
 // Exercised models are marked with ★ in the comparison table so
 // operators can see their fresh-run results against the historical
 // baseline of other configured models.
-func renderExerciseReport(report llm.ExerciseReport, scorecard []db.ExerciseScorecardEntry, minQuality float64) {
+func renderExerciseReport(report llm.ExerciseReport, scorecard, previousScorecard []db.ExerciseScorecardEntry, minQuality float64) {
 	intents := canonicalExerciseIntents
 	freshModelLatency := make(map[string]int64, len(report.Models))
+	previousByModel := buildPreviousBenchmarkEvidence(previousScorecard)
 
 	// Per-model detailed scorecards for the freshly-exercised models.
 	for _, r := range report.Models {
@@ -1458,10 +1479,14 @@ func renderExerciseReport(report llm.ExerciseReport, scorecard []db.ExerciseScor
 		grade := modelbench.QualitativeGradeFromFraction(r.AvgQuality)
 		fmt.Println()
 		_ = printBenchmarkSectionTitle(os.Stdout, r.Model)
-		cmdutil.OutputTable([]string{"Metric", "Value"}, [][]string{
+		summaryRows := [][]string{
 			{"Pass/Fail", fmt.Sprintf("%d / %d %s", r.Pass, r.Fail, status)},
 			{"Avg Quality", fmt.Sprintf("%s %.2f %s", qualityBar(r.AvgQuality), r.AvgQuality, formatQualitativeGrade(grade))},
-		})
+		}
+		if previous, ok := previousByModel[r.Model]; ok && previous.Count > 0 {
+			summaryRows = append(summaryRows, []string{"Grade change", formatQualitativeGradeChange(previous.AvgQuality, r.AvgQuality)})
+		}
+		cmdutil.OutputTable([]string{"Metric", "Value"}, summaryRows)
 
 		var intentRows [][]string
 		for _, intent := range intents {
@@ -1472,7 +1497,13 @@ func renderExerciseReport(report llm.ExerciseReport, scorecard []db.ExerciseScor
 				intentRows = append(intentRows, []string{intent, "—", "excluded from efficacy"})
 			default:
 				q := r.IntentQuality[intent]
-				intentRows = append(intentRows, []string{intent, fmt.Sprintf("%.2f", q), formatQualitativeGrade(modelbench.QualitativeGradeFromFraction(q))})
+				gradeCell := formatQualitativeGrade(modelbench.QualitativeGradeFromFraction(q))
+				if previous, ok := previousByModel[r.Model]; ok {
+					if previousQ, ok := previous.Intent[intent]; ok {
+						gradeCell = formatQualitativeGradeChange(previousQ, q)
+					}
+				}
+				intentRows = append(intentRows, []string{intent, fmt.Sprintf("%.2f", q), gradeCell})
 			}
 		}
 		cmdutil.OutputTable([]string{"Intent", "Quality", "Grade"}, intentRows)
@@ -1624,7 +1655,8 @@ func printModelComparisonRows(title string, rows []comparisonRow, showExercised 
 	if len(rows) == 0 {
 		return
 	}
-	fmt.Printf("\n  %s:\n\n", title)
+	fmt.Println()
+	_ = printBenchmarkSectionTitle(os.Stdout, title)
 	fmt.Printf(
 		"  %-*s  %-*s  %-17s  %-*s  %*s  %*s  %*s  %*s  %*s  %*s  %*s  %*s  %*s\n",
 		benchmarkComparisonRankWidth,
@@ -1752,6 +1784,39 @@ func formatComparisonGrade(grade string) string {
 		colored += strings.Repeat(" ", padding)
 	}
 	return colored
+}
+
+type previousBenchmarkEvidence struct {
+	AvgQuality float64
+	Count      int
+	Intent     map[string]float64
+}
+
+func buildPreviousBenchmarkEvidence(entries []db.ExerciseScorecardEntry) map[string]previousBenchmarkEvidence {
+	out := make(map[string]previousBenchmarkEvidence)
+	for _, entry := range entries {
+		if strings.TrimSpace(entry.Model) == "" || entry.Count <= 0 {
+			continue
+		}
+		prev := out[entry.Model]
+		if prev.Intent == nil {
+			prev.Intent = make(map[string]float64)
+		}
+		prev.Intent[entry.IntentClass] = entry.AvgQuality
+		total := prev.AvgQuality * float64(prev.Count)
+		total += entry.AvgQuality * float64(entry.Count)
+		prev.Count += entry.Count
+		prev.AvgQuality = total / float64(prev.Count)
+		out[entry.Model] = prev
+	}
+	return out
+}
+
+func formatQualitativeGradeChange(previous, current float64) string {
+	return fmt.Sprintf("%s -> %s",
+		strings.TrimSpace(formatQualitativeGrade(modelbench.QualitativeGradeFromFraction(previous))),
+		strings.TrimSpace(formatQualitativeGrade(modelbench.QualitativeGradeFromFraction(current))),
+	)
 }
 
 func formatPercent(fraction float64) string {

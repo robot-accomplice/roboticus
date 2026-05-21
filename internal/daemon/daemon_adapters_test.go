@@ -1089,6 +1089,67 @@ func TestBuildAgentContext_PromptToolRosterUsesSelectedDefs(t *testing.T) {
 	}
 }
 
+func TestBuildAgentContext_AddsWebProofObligationsForSelectedWebTools(t *testing.T) {
+	sess := session.New("s1", "a1", "TestBot")
+	sess.AddUserMessage("Use current external evidence to check the weather in Meyrin.")
+	sess.SetSelectedToolDefs([]llm.ToolDef{
+		{
+			Type: "function",
+			Function: llm.ToolFuncDef{
+				Name:        "http_fetch",
+				Description: "Fetch a URL",
+			},
+		},
+	})
+
+	ctx := buildAgentContext(context.Background(), sess, nil, nil, nil, tools.DefaultToolSearchConfig(), agent.PromptConfig{
+		AgentName: "TestBot",
+	}, nil, nil)
+	req := ctx.BuildRequest(sess)
+	if len(req.Messages) == 0 || req.Messages[0].Role != "system" {
+		t.Fatalf("expected system prompt in first message")
+	}
+	prompt := req.Messages[0].Content
+	if !strings.Contains(prompt, "## Turn Proof Obligations") {
+		t.Fatal("expected proof-obligation block for selected web-read tool")
+	}
+	if !strings.Contains(prompt, "successful web-read observation") {
+		t.Fatal("expected live web-read proof obligation")
+	}
+	if !strings.Contains(prompt, "Do not claim browser or live-data capability is unavailable") {
+		t.Fatal("expected proactive capability-denial prevention")
+	}
+	if !strings.Contains(prompt, "Next assistant action must call one selected web-read tool") {
+		t.Fatal("expected direct web-read execution guidance")
+	}
+	if !strings.Contains(prompt, "http_fetch") {
+		t.Fatal("expected selected web-read tool name in proof guidance")
+	}
+}
+
+func TestBuildAgentContext_AddsLiteralPhraseProofObligations(t *testing.T) {
+	sess := session.New("s1", "a1", "TestBot")
+	sess.AddUserMessage("Reply in one short sentence that includes the phrase web stream lifecycle ok.")
+
+	ctx := buildAgentContext(context.Background(), sess, nil, nil, nil, tools.DefaultToolSearchConfig(), agent.PromptConfig{
+		AgentName: "TestBot",
+	}, nil, nil)
+	req := ctx.BuildRequest(sess)
+	if len(req.Messages) == 0 || req.Messages[0].Role != "system" {
+		t.Fatalf("expected system prompt in first message")
+	}
+	prompt := req.Messages[0].Content
+	if !strings.Contains(prompt, "Literal output-contract turns") {
+		t.Fatal("expected literal output-contract proof obligation")
+	}
+	if !strings.Contains(prompt, "output that sentence directly") {
+		t.Fatal("expected proactive literal phrase instruction")
+	}
+	if !strings.Contains(prompt, "do not ask for more context") {
+		t.Fatal("expected context-deferral prevention")
+	}
+}
+
 func TestBuildAgentContext_PromptToolRosterClearsWhenSelectedDefsEmpty(t *testing.T) {
 	sess := session.New("s1", "a1", "TestBot")
 	sess.AddUserMessage("test")

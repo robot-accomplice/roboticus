@@ -612,6 +612,79 @@ func promptToolSurface(defs []llm.ToolDef) ([]string, [][2]string) {
 	return names, descs
 }
 
+func buildTurnProofObligations(sess *session.Session, defs []llm.ToolDef) string {
+	if sess == nil {
+		return ""
+	}
+	var obligations []string
+	latestUser := strings.ToLower(latestUserMessageContent(sess))
+	requiresWebRead := hasRequiredOperation(sess, agenttools.OperationWebRead) ||
+		hasSelectedOperation(defs, agenttools.OperationWebRead)
+	if requiresWebRead {
+		webReadTools := selectedOperationNames(defs, agenttools.OperationWebRead)
+		obligations = append(obligations,
+			"- Live/current external-information turns must finalize from a successful web-read observation or a concrete exhausted-tool blocker.",
+			"- Next assistant action must call one selected web-read tool when no same-turn web-read observation or blocker exists.",
+			"- Do not answer live/current external-information requests from memory or generic knowledge.",
+			"- Do not claim browser or live-data capability is unavailable until the selected web-read tools have actually failed or been denied.",
+			"- Successful tool execution is not enough by itself; the final answer must use the observed source result or report the observed blocker.",
+		)
+		if len(webReadTools) > 0 {
+			obligations = append(obligations, "- Selected web-read tool(s): "+strings.Join(webReadTools, " or ")+".")
+		}
+	}
+	if strings.Contains(latestUser, "includes the phrase") || strings.Contains(latestUser, "include the phrase") {
+		obligations = append(obligations,
+			"- Literal output-contract turns must include the requested phrase or shape exactly as requested.",
+			"- If the user asks for a short sentence containing a phrase, output that sentence directly; do not ask for more context or reinterpret it as a research task.",
+			"- Do not include trust-boundary markers, system-prompt text, or tool protocol text in the final answer.",
+		)
+	}
+	if len(obligations) == 0 {
+		return ""
+	}
+	return strings.Join(obligations, "\n")
+}
+
+func selectedOperationNames(defs []llm.ToolDef, op agenttools.OperationClass) []string {
+	seen := make(map[string]struct{}, len(defs))
+	names := make([]string, 0, len(defs))
+	for _, def := range defs {
+		name := strings.TrimSpace(def.Function.Name)
+		if name == "" || agenttools.OperationClassForName(name) != op {
+			continue
+		}
+		key := strings.ToLower(name)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		names = append(names, name)
+	}
+	return names
+}
+
+func hasRequiredOperation(sess *session.Session, op agenttools.OperationClass) bool {
+	if sess == nil {
+		return false
+	}
+	for _, item := range sess.RequiredActionEvidence() {
+		if agenttools.OperationClass(strings.TrimSpace(item)) == op {
+			return true
+		}
+	}
+	return false
+}
+
+func hasSelectedOperation(defs []llm.ToolDef, op agenttools.OperationClass) bool {
+	for _, def := range defs {
+		if agenttools.OperationClassForName(def.Function.Name) == op {
+			return true
+		}
+	}
+	return false
+}
+
 func applyPromptProfileForSession(ctx context.Context, store *db.Store, sess *session.Session, cfg agent.PromptConfig) (agent.PromptConfig, string) {
 	if sess == nil {
 		return cfg, "orchestrator"
@@ -734,6 +807,7 @@ func buildAgentContext(ctx context.Context, sess *session.Session, store *db.Sto
 	cfg.InspectionTarget = sess.InspectionTargetSummary()
 	cfg.DestinationTarget = sess.DestinationTargetSummary()
 	cfg.ToolProfile = sess.TurnToolProfile()
+	cfg.ProofObligations = buildTurnProofObligations(sess, selectedDefs)
 	systemPrompt := agent.BuildSystemPrompt(cfg)
 
 	// HMAC trust boundary: wrap system prompt so model output verification

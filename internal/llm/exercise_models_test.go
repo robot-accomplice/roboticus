@@ -660,6 +660,88 @@ func TestExerciseModels_LowQualityRowsFailButRemainEfficacyEvidence(t *testing.T
 	}
 }
 
+func TestExerciseModels_RequiredToolPromptFailsWithoutRecordedToolExecution(t *testing.T) {
+	prompts := []ExercisePrompt{
+		{Prompt: "Query the sessions database.", Intent: IntentToolUse, Complexity: ComplexityModerate, ScoringContract: ExerciseScoringContract{
+			ToolExpectation: ToolExpectationRequired,
+		}},
+	}
+	original := ExerciseMatrix
+	ExerciseMatrix = prompts
+	defer func() { ExerciseMatrix = original }()
+
+	response := "I queried the database. There are 3 sessions created today."
+	var seen PromptOutcome
+	report, err := ExerciseModels(context.Background(), ExerciseRequest{
+		Models:     []string{"test-model"},
+		Iterations: 1,
+		SendPrompt: func(ctx context.Context, model, content string, timeout time.Duration) (PromptDispatch, error) {
+			return PromptDispatch{
+				ResponseText: response,
+				LatencyMs:    1,
+				PhaseTimings: &ExercisePhaseTimings{ToolCallCount: 0},
+			}, nil
+		},
+		SendWarmup:   func(context.Context, string, time.Duration) WarmupResult { return WarmupResult{LatencyMs: 1} },
+		IsLocal:      func(string) bool { return false },
+		ModelTimeout: func(string) time.Duration { return time.Second },
+		OnPrompt:     func(o PromptOutcome) { seen = o },
+	})
+	if err != nil {
+		t.Fatalf("ExerciseModels: %v", err)
+	}
+	if seen.Passed {
+		t.Fatalf("required-tool prompt passed without recorded tool execution")
+	}
+	if seen.Quality >= DefaultExercisePassQualityFloor {
+		t.Fatalf("quality = %.2f; want below %.2f", seen.Quality, DefaultExercisePassQualityFloor)
+	}
+	if seen.OutcomeClass != ExerciseOutcomeQualityGateFailure {
+		t.Fatalf("outcome class = %q, want %q", seen.OutcomeClass, ExerciseOutcomeQualityGateFailure)
+	}
+	if got := report.Models[0]; got.Pass != 0 || got.Fail != 1 {
+		t.Fatalf("pass/fail = %d/%d, want 0/1", got.Pass, got.Fail)
+	}
+}
+
+func TestExerciseModels_RequiredToolPromptCanPassWithRecordedToolExecution(t *testing.T) {
+	prompts := []ExercisePrompt{
+		{Prompt: "Query the sessions database.", Intent: IntentToolUse, Complexity: ComplexityModerate, ScoringContract: ExerciseScoringContract{
+			ToolExpectation: ToolExpectationRequired,
+		}},
+	}
+	original := ExerciseMatrix
+	ExerciseMatrix = prompts
+	defer func() { ExerciseMatrix = original }()
+
+	response := "I queried the database. There are 3 sessions created today."
+	var seen PromptOutcome
+	report, err := ExerciseModels(context.Background(), ExerciseRequest{
+		Models:     []string{"test-model"},
+		Iterations: 1,
+		SendPrompt: func(ctx context.Context, model, content string, timeout time.Duration) (PromptDispatch, error) {
+			return PromptDispatch{
+				ResponseText: response,
+				LatencyMs:    1,
+				PhaseTimings: &ExercisePhaseTimings{ToolCallCount: 1},
+			}, nil
+		},
+		SendWarmup:   func(context.Context, string, time.Duration) WarmupResult { return WarmupResult{LatencyMs: 1} },
+		IsLocal:      func(string) bool { return false },
+		ModelTimeout: func(string) time.Duration { return time.Second },
+		OnPrompt:     func(o PromptOutcome) { seen = o },
+	})
+	if err != nil {
+		t.Fatalf("ExerciseModels: %v", err)
+	}
+	if !seen.Passed {
+		t.Fatalf("required-tool prompt with recorded execution failed at quality %.2f", seen.Quality)
+	}
+	if got := report.Models[0]; got.Pass != 1 || got.Fail != 0 {
+		t.Fatalf("pass/fail = %d/%d, want 1/0", got.Pass, got.Fail)
+	}
+}
+
 func TestExerciseModels_TransportErrorsAreValidityOnlyEvidence(t *testing.T) {
 	prompts := []ExercisePrompt{
 		{Prompt: "Say hello.", Intent: IntentConversation, Complexity: ComplexityTrivial, ScoringContract: ExerciseScoringContract{

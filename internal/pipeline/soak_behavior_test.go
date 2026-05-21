@@ -499,6 +499,9 @@ func (e *continuitySoakExecutor) RunLoop(_ context.Context, session *Session) (s
 	if strings.Contains(latest, "ghola tool") {
 		session.AddToolResult("ghola-fetch-initial", "ghola", "Metacritic main page retrieved headers and HTML shell", false)
 	}
+	if isExplicitPleaseDoContinuation(latest) && strings.Contains(joinSessionMessages(session), "Metacritic") {
+		session.AddToolResult("ghola-fetch-continuation", "ghola", "Metacritic body parsing continued from the pending ghola task", false)
+	}
 	if strings.Contains(latest, "use the evidence from the repo inspection") {
 		session.AddToolResult("arch-read", "read_file", "docs/architecture-gap-report.md and docs/architecture-rules-diagrams.md inspected", false)
 		proof := agenttools.NewArtifactReadProof("workspace_file", "/Users/jmachen/code/roboticus/internal/pipeline/pipeline.go", "package pipeline\nfunc RunPipeline(ctx context.Context, p *Pipeline, cfg Config, input Input) (*Outcome, error) { return p.Run(ctx, cfg, input) }")
@@ -596,7 +599,7 @@ func continuityResponseForLatestUser(latest string) string {
 	case isExplicitPleaseDoContinuation(latest) && (strings.Contains(latest, "parse") || strings.Contains(latest, "page html")):
 		return "I will proceed by parsing the retrieved Metacritic content from the pending ghola task."
 	case isStateContinuationEnvelope(latest) && strings.Contains(latest, "score elements"):
-		return "I will proceed with Playwright-backed score extraction from the existing Metacritic context."
+		return "I will proceed with Playwright-backed score extraction from the observed Metacritic.com page."
 	case strings.Contains(latest, "please review the code"):
 		return "I inspected /Users/jmachen/code/roboticus and found cmd, docs, internal, scripts, and testutil. I should next review the architecture documents before judging code quality. Would you like me to proceed?"
 	case strings.Contains(latest, "starting with the architecture documents"):

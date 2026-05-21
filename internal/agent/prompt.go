@@ -37,6 +37,7 @@ type PromptConfig struct {
 	InspectionTarget  string               // authoritative inspection-target hint for focused inspection turns
 	DestinationTarget string               // authoritative destination hint for focused filesystem authoring turns
 	ToolProfile       string               // pipeline-selected focused tool profile for the active turn
+	ProofObligations  string               // compact pipeline-owned finalization criteria for the active turn
 	BudgetTier        int                  // 0=L0, 1=L1, 2=L2, 3=L3 — controls prompt compaction
 	Obsidian          *core.ObsidianConfig // optional Obsidian config for vault directive
 }
@@ -111,6 +112,10 @@ func BuildSystemPrompt(cfg PromptConfig) string {
 
 	// 6. Tool use instructions — ported from Rust's tool_use_instructions().
 	sections = append(sections, buildToolUseBlock(cfg))
+
+	if strings.TrimSpace(cfg.ProofObligations) != "" {
+		sections = append(sections, "## Turn Proof Obligations\n"+strings.TrimSpace(cfg.ProofObligations)+"\n")
+	}
 
 	// 6a. Runtime-owned capability snapshot for introspection-shaped turns.
 	if cfg.CapabilitySummary != "" {
@@ -239,6 +244,8 @@ func buildToolUseBlock(cfg PromptConfig) string {
 	sb.WriteString("Use that selected surface as the authority for available capabilities; do not assume global registry access.\n")
 	sb.WriteString("To invoke a tool through text fallback, include a JSON block with this exact format:\n")
 	sb.WriteString("```\n{\"tool_call\": {\"name\": \"<tool-name>\", \"params\": {<parameters>}}}\n```\n")
+	sb.WriteString("Never invent alternate tool markup such as <function_calls>, <invoke>, Action:, or XML. ")
+	sb.WriteString("Tool syntax is not a final answer; final answers must summarize observed tool results or a concrete blocker.\n")
 	sb.WriteString("You may invoke multiple tools in a single response. Always use the selected tool that ")
 	sb.WriteString("best matches the task. If you need capability details, use runtime/tool/skill discovery or introspection before claiming a capability is unavailable.\n\n")
 	sb.WriteString("**Important**: You are an autonomous agent with real tool execution capabilities. ")

@@ -134,6 +134,45 @@ func TestBuildSystemPrompt_FrameworkVocabulary(t *testing.T) {
 	}
 }
 
+func TestBuildSystemPrompt_ToolUseBlockRejectsPseudoToolMarkup(t *testing.T) {
+	prompt := BuildSystemPrompt(PromptConfig{
+		AgentName: "Bot",
+		ToolNames: []string{
+			"query_table",
+		},
+		ToolDescs: [][2]string{
+			{"query_table", "Query a database table."},
+		},
+	})
+	if !strings.Contains(prompt, `{"tool_call": {"name": "<tool-name>", "params": {<parameters>}}}`) {
+		t.Fatal("tool-use block should still document the exact supported text fallback")
+	}
+	for _, expected := range []string{
+		"Never invent alternate tool markup",
+		"<function_calls>",
+		"<invoke>",
+		"Action:",
+		"final answer",
+	} {
+		if !strings.Contains(prompt, expected) {
+			t.Fatalf("tool-use block missing pseudo-tool prevention %q", expected)
+		}
+	}
+}
+
+func TestBuildSystemPrompt_ProofObligations(t *testing.T) {
+	prompt := BuildSystemPrompt(PromptConfig{
+		AgentName:        "Bot",
+		ProofObligations: "Final answer must use observed web-read evidence.",
+	})
+	if !strings.Contains(prompt, "## Turn Proof Obligations") {
+		t.Fatal("system prompt should include turn proof obligations")
+	}
+	if !strings.Contains(prompt, "Final answer must use observed web-read evidence.") {
+		t.Fatal("system prompt should include configured proof-obligation details")
+	}
+}
+
 func TestBuildSystemPrompt_Empty(t *testing.T) {
 	cfg := PromptConfig{}
 	prompt := BuildSystemPrompt(cfg)

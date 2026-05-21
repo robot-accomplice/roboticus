@@ -163,6 +163,24 @@ func TestOutputContractGuard_OneSentenceAllowsFilenameInsideCodeSpan(t *testing.
 	}
 }
 
+func TestOutputContractGuard_RequiresIncludedPhrase(t *testing.T) {
+	g := &OutputContractGuard{}
+	ctx := &GuardContext{UserPrompt: "Reply in one short sentence that includes the phrase web stream lifecycle ok."}
+
+	result := g.CheckWithContext("The web stream lifecycle is healthy.", ctx)
+	if result.Passed {
+		t.Fatal("included-phrase contract should reject responses that omit the exact phrase")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry for omitted phrase contract, got %#v", result)
+	}
+
+	result = g.CheckWithContext("The web stream lifecycle ok path is healthy.", ctx)
+	if !result.Passed {
+		t.Fatalf("response containing required phrase should pass, got reason %q", result.Reason)
+	}
+}
+
 func TestOutputContractGuard_ExplicitCorrectionRequiresCorrectedTerm(t *testing.T) {
 	g := &OutputContractGuard{}
 	ctx := &GuardContext{UserPrompt: "section, not session. Continue the same task in one sentence and name one docs/testing file you observed."}

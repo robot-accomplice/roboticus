@@ -193,3 +193,56 @@ func TestScoreCoding_ReverseStringPythonUsesBoundedInputOutputExecution(t *testi
 		t.Fatalf("input/output-incorrect Python artifact scored %.2f; want <= 0.55", identityScore)
 	}
 }
+
+func TestScoreCodingResponseWithEvidenceRecordsRunnableGoArtifactProof(t *testing.T) {
+	prompt := ResolveExercisePrompt(
+		"Write a function in any language that reverses a string in-place and explain one edge case to watch for.",
+		IntentCoding,
+		ComplexitySimple,
+	)
+	valid := "```go\nfunc reverseString(s string) string {\n\trunes := []rune(s)\n\tfor i, j := 0, len(runes)-1; i < j; i, j = i+1, j-1 {\n\t\trunes[i], runes[j] = runes[j], runes[i]\n\t}\n\treturn string(runes)\n}\n```\nEdge case: combining marks."
+
+	score, evidence := ScoreExerciseResponseWithEvidence(prompt, valid)
+	if score < 0.90 {
+		t.Fatalf("input/output-correct Go artifact scored %.2f; want >= 0.90", score)
+	}
+	if evidence == nil {
+		t.Fatal("expected coding artifact evidence")
+	}
+	if !evidence.ArtifactFound || evidence.Language != "go" || !evidence.Fenced {
+		t.Fatalf("artifact extraction evidence incomplete: %+v", evidence)
+	}
+	for name, got := range map[string]string{
+		"syntax":  evidence.SyntaxCheck,
+		"type":    evidence.TypeCheck,
+		"vet":     evidence.VetCheck,
+		"runtime": evidence.RuntimeCheck,
+	} {
+		if got != ArtifactEvidencePassed {
+			t.Fatalf("%s check = %q, want %q (evidence=%+v)", name, got, ArtifactEvidencePassed, evidence)
+		}
+	}
+	if evidence.RuntimeCases < 5 || evidence.Evaluator != string(ArtifactEvaluatorReverseString) {
+		t.Fatalf("runtime evidence missing deterministic evaluator facts: %+v", evidence)
+	}
+}
+
+func TestScoreCodingResponseWithEvidenceRecordsBrokenArtifactProof(t *testing.T) {
+	prompt := ResolveExercisePrompt(
+		"Design a memory-bounded LRU cache in Go with O(1) Get and Put, eviction callbacks, and safe concurrent access. Describe the data structures you'd use and write the core Put method.",
+		IntentCoding,
+		ComplexityExpert,
+	)
+	broken := "```go\nfunc (c *Cache) Put(key string, value string) {\n\tif c.items[key] == nil {\n\t\tc.items[key] = value\n```\nUse a map and linked list."
+
+	score, evidence := ScoreExerciseResponseWithEvidence(prompt, broken)
+	if evidence == nil {
+		t.Fatal("expected coding artifact evidence")
+	}
+	if score >= 0.50 {
+		t.Fatalf("broken artifact scored %.2f; want < 0.50 (evidence=%+v)", score, evidence)
+	}
+	if evidence.SyntaxCheck != ArtifactEvidenceFailed {
+		t.Fatalf("syntax check = %q, want %q (evidence=%+v)", evidence.SyntaxCheck, ArtifactEvidenceFailed, evidence)
+	}
+}

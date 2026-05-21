@@ -187,6 +187,48 @@ func TestPrintPromptProgressWrapsResponseUnderResponseColumn(t *testing.T) {
 	}
 }
 
+func TestPrintPromptProgressWrapsSuffixInsideResponseColumn(t *testing.T) {
+	oldColor := viper.GetString("color")
+	viper.Set("color", "never")
+	t.Cleanup(func() { viper.Set("color", oldColor) })
+
+	quality := 0.49
+	prefix := formatPromptProgressPrefix(benchmarkStatusFail, "quality fail", &quality, formatPromptLatency(llm.PromptOutcome{LatencyMs: 95600, ModelLatencyMs: 95300}))
+	rowPrefixWidth := 28
+	availableResponseWidth := 34
+	t.Setenv("COLUMNS", fmt.Sprintf("%d", rowPrefixWidth+visibleStringWidth(prefix)+len(benchmarkResponseSeparator)+availableResponseWidth))
+	out := captureStdout(t, func() {
+		printPromptProgressWithResponse(rowPrefixWidth, prefix, strings.Repeat("response text ", 12), "  [state: model missing]")
+	})
+	if !strings.Contains(out, "[state:") || !strings.Contains(out, "model missing]") {
+		t.Fatalf("suffix was not rendered:\n%s", out)
+	}
+	wantContinuation := strings.Repeat(" ", rowPrefixWidth+visibleStringWidth(prefix)+len(benchmarkResponseSeparator))
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	if len(lines) < 2 {
+		t.Fatalf("expected wrapped response lines:\n%s", out)
+	}
+	for _, line := range lines[1:] {
+		if !strings.HasPrefix(line, wantContinuation) {
+			t.Fatalf("response suffix/continuation escaped response column:\n%s", out)
+		}
+	}
+}
+
+func TestPrintPromptProgressRendersSuffixAsResponseWhenPreviewEmpty(t *testing.T) {
+	oldColor := viper.GetString("color")
+	viper.Set("color", "never")
+	t.Cleanup(func() { viper.Set("color", oldColor) })
+
+	prefix := formatPromptProgressPrefix(benchmarkStatusFail, "quality fail", nil, formatPromptLatency(llm.PromptOutcome{LatencyMs: 1200}))
+	out := captureStdout(t, func() {
+		printPromptProgressWithResponse(0, prefix, "", "  [state: model missing]")
+	})
+	if !strings.Contains(out, benchmarkResponseSeparator+"[state: model missing]") {
+		t.Fatalf("empty preview suffix should render as response-column content:\n%s", out)
+	}
+}
+
 func TestPrintPromptProgressHardWrapsLongResponseTokens(t *testing.T) {
 	oldColor := viper.GetString("color")
 	viper.Set("color", "never")
@@ -227,6 +269,20 @@ func TestRenderPromptProgressHeaderNamesLatencyAndResponseColumns(t *testing.T) 
 	}
 }
 
+func TestPrintBenchmarkSectionTitleSeparatesHeaderFromContent(t *testing.T) {
+	oldColor := viper.GetString("color")
+	viper.Set("color", "never")
+	t.Cleanup(func() { viper.Set("color", oldColor) })
+
+	var out bytes.Buffer
+	if err := printBenchmarkSectionTitle(&out, "Exercise plan"); err != nil {
+		t.Fatalf("printBenchmarkSectionTitle: %v", err)
+	}
+	if got := out.String(); got != "  ▌ Exercise plan\n\n" {
+		t.Fatalf("section title = %q, want header plus blank line", got)
+	}
+}
+
 func TestPrintModelComparisonRowsRendersQualitativeGrades(t *testing.T) {
 	rows := []comparisonRow{{
 		Model:           "openrouter/openai/gpt-4o-mini",
@@ -243,10 +299,40 @@ func TestPrintModelComparisonRowsRendersQualitativeGrades(t *testing.T) {
 			t.Fatalf("output missing %q:\n%s", want, out)
 		}
 	}
+	if strings.Contains(out, "Model Comparison:") {
+		t.Fatalf("comparison heading should use the shared section style, not a bespoke colon heading:\n%s", out)
+	}
+	if !strings.Contains(out, "▌ Model Comparison\n\n") {
+		t.Fatalf("comparison heading missing shared section style and blank line:\n%s", out)
+	}
 	headerIdx := strings.Index(out, "EVID")
 	evidenceIdx := strings.Index(out, "1/7")
 	if headerIdx < 0 || evidenceIdx < 0 || evidenceIdx < headerIdx {
 		t.Fatalf("evidence column was not rendered under its header:\n%s", out)
+	}
+}
+
+func TestPreviousBenchmarkEvidenceComputesWeightedAggregateAndIntentGrades(t *testing.T) {
+	oldColor := viper.GetString("color")
+	viper.Set("color", "never")
+	t.Cleanup(func() { viper.Set("color", oldColor) })
+
+	previous := buildPreviousBenchmarkEvidence([]db.ExerciseScorecardEntry{
+		{Model: "model-a", IntentClass: "TOOL_USE", AvgQuality: 0.90, Count: 3},
+		{Model: "model-a", IntentClass: "CODING", AvgQuality: 0.60, Count: 1},
+	})
+	got := previous["model-a"]
+	if got.Count != 4 {
+		t.Fatalf("previous count = %d, want 4", got.Count)
+	}
+	if got.AvgQuality < 0.82 || got.AvgQuality > 0.83 {
+		t.Fatalf("weighted avg = %.3f, want about 0.825", got.AvgQuality)
+	}
+	if got.Intent["TOOL_USE"] != 0.90 || got.Intent["CODING"] != 0.60 {
+		t.Fatalf("intent map = %#v", got.Intent)
+	}
+	if delta := formatQualitativeGradeChange(0.90, 0.84); delta != "A- -> B-" {
+		t.Fatalf("grade delta = %q, want A- -> B-", delta)
 	}
 }
 
@@ -1174,7 +1260,7 @@ func TestRenderExerciseReport_DistinguishesUnattemptedAndExcludedIntentSlices(t 
 	}
 
 	out := captureStdout(t, func() {
-		renderExerciseReport(report, nil, 0)
+		renderExerciseReport(report, nil, nil, 0)
 	})
 
 	if !strings.Contains(out, "EXECUTION") || !strings.Contains(out, "not exercised") {

@@ -114,20 +114,21 @@ type PromptOutcome struct {
 	TotalIterations   int
 	// LatencyMs is whole prompt dispatch latency. ModelLatencyMs is the
 	// model-attributable portion used by benchmark scorecards.
-	LatencyMs       int64
-	ModelLatencyMs  int64
-	PromptTimeoutMs int64
-	TurnID          string
-	Content         string  // response text (empty on err)
-	Quality         float64 // measured quality for evaluable rows
-	Passed          bool    // true iff response is evaluable and meets the pass-quality floor
-	OutcomeClass    ExerciseOutcomeClass
-	Err             error // transport error, nil on success
-	PhaseTimings    *ExercisePhaseTimings
-	ResourceStart   *hostresources.Snapshot
-	ResourceEnd     *hostresources.Snapshot
-	ModelStateStart *modelstate.Snapshot
-	ModelStateEnd   *modelstate.Snapshot
+	LatencyMs        int64
+	ModelLatencyMs   int64
+	PromptTimeoutMs  int64
+	TurnID           string
+	Content          string  // response text (empty on err)
+	Quality          float64 // measured quality for evaluable rows
+	Passed           bool    // true iff response is evaluable and meets the pass-quality floor
+	OutcomeClass     ExerciseOutcomeClass
+	Err              error // transport error, nil on success
+	PhaseTimings     *ExercisePhaseTimings
+	ResourceStart    *hostresources.Snapshot
+	ResourceEnd      *hostresources.Snapshot
+	ModelStateStart  *modelstate.Snapshot
+	ModelStateEnd    *modelstate.Snapshot
+	ArtifactEvidence *CodingArtifactEvidence
 }
 
 // OnPromptFn is invoked once per scored prompt AFTER the call
@@ -500,9 +501,13 @@ func ExerciseModels(ctx context.Context, req ExerciseRequest) (ExerciseReport, e
 					// caller can differentiate via outcome.Err==nil
 					// && !outcome.Passed.
 				default:
-					quality := ScoreExerciseResponse(ep, dispatch.ResponseText)
+					quality, artifactEvidence := ScoreExerciseResponseWithEvidence(ep, dispatch.ResponseText)
+					if requiredToolPromptMissingExecution(ep, dispatch.PhaseTimings) {
+						quality = minFloat(quality, 0.49)
+					}
 					outcome.Content = dispatch.ResponseText
 					outcome.Quality = quality
+					outcome.ArtifactEvidence = artifactEvidence
 					outcome.Passed = quality >= DefaultExercisePassQualityFloor
 					if outcome.Passed {
 						mr.Pass++
@@ -725,6 +730,11 @@ func exerciseOutcomeCountsAsEfficacyEvidence(class ExerciseOutcomeClass) bool {
 	default:
 		return true
 	}
+}
+
+func requiredToolPromptMissingExecution(prompt ExercisePrompt, timings *ExercisePhaseTimings) bool {
+	return prompt.ScoringContract.ToolExpectation == ToolExpectationRequired &&
+		(timings == nil || timings.ToolCallCount == 0)
 }
 
 func providerUnreachable(snapshot *modelstate.Snapshot) bool {

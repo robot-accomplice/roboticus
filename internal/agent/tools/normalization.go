@@ -233,7 +233,11 @@ func (filteredTextResultNormalizer) Normalize(input ToolResultNormalizationInput
 		return nil, NormalizationExact, nil
 	}
 	out := *input.Result
-	out.Output = FilterToolOutput(out.Output)
+	var redactions []string
+	out.Output, redactions = FilterToolOutputWithRedactions(out.Output)
+	if len(redactions) > 0 {
+		out.Metadata = mergeToolResultRedactionMetadata(out.Metadata, redactions)
+	}
 	if out.Source == "" {
 		out.Source = input.Result.Source
 	}
@@ -242,6 +246,22 @@ func (filteredTextResultNormalizer) Normalize(input ToolResultNormalizationInput
 		fidelity = NormalizationRepaired
 	}
 	return &out, fidelity, nil
+}
+
+func mergeToolResultRedactionMetadata(raw json.RawMessage, redactions []string) json.RawMessage {
+	if len(redactions) == 0 {
+		return raw
+	}
+	payload := map[string]any{}
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &payload)
+	}
+	payload["model_visible_redactions"] = redactions
+	merged, err := json.Marshal(payload)
+	if err != nil {
+		return raw
+	}
+	return merged
 }
 
 func isStructuredJSON(raw string) bool {

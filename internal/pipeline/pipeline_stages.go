@@ -91,9 +91,6 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 	guardRetried := false
 	guardExhaustedBlocked := false
 	activeGuards := p.guardsForPreset(cfg.GuardSet)
-	if cfg.NoEscalate {
-		activeGuards = nil
-	}
 
 	// Guard chain with full context and retry support. The helper owns the live
 	// guard-triggered retry path even when no guards are configured, so there is
@@ -341,7 +338,46 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 			Reason: "turn already completed reflective finalization after successful execution; generic verifier retry would violate the R-TEOR-R boundary",
 		}
 	}
-	if !verifyResult.Passed && !verifyRetryDisposition.Allow && dr != nil {
+	verifierRecoveredFromEvidence := false
+	if !verifyResult.Passed && verifyRetryDisposition.Allow {
+		guardCtx := p.buildGuardContext(session)
+		if recovered, ok := recoveredOutcomeForVerifierFailure(verifyResult, guardCtx); ok {
+			result = recovered
+			verifierRecoveredFromEvidence = true
+			verifyRetryDisposition = RetryDisposition{
+				Allow:  false,
+				Reason: "verifier finding resolved deterministically from typed runtime evidence",
+			}
+			if activeGuards != nil {
+				finalGuardResult = activeGuards.ApplyFullWithContext(result, guardCtx)
+				result = finalGuardResult.Content
+				if finalGuardResult.Blocked {
+					return nil, core.WrapError(core.ErrPolicy, "verifier evidence recovery blocked by guard", fmt.Errorf("%s", finalGuardResult.BlockReason))
+				}
+				if finalGuardResult.RetryRequested && guardExhaustionMustFailClosed(finalGuardResult.Violations) {
+					if blocked, ok := blockedOutcomeForGuardExhaustion(finalGuardResult, guardCtx); ok {
+						result = blocked
+					} else {
+						return nil, core.WrapError(core.ErrLLM, "inference failed",
+							fmt.Errorf("%w: verifier evidence recovery violated hard guard contract: %s", core.ErrGuardExhausted, finalGuardResult.RetryReason))
+					}
+				}
+			}
+			if dr != nil {
+				dr.RecordEvent("verifier_retry_recovered_from_evidence", "ok",
+					"verifier retry replaced by typed evidence recovery",
+					"The verifier identified a proof gap, but the runtime already had typed evidence that could deterministically satisfy or fail-close the obligation, so the pipeline avoided another model repair attempt.",
+					map[string]any{
+						"issues":      verifyResult.RetryMessage(),
+						"issue_codes": verifySummary.IssueCodes,
+						"reason":      verifyRetryDisposition.Reason,
+					},
+				)
+				p.storeTurnDiagnostics(ctx, dr)
+			}
+		}
+	}
+	if !verifyResult.Passed && !verifyRetryDisposition.Allow && dr != nil && !verifierRecoveredFromEvidence {
 		dr.RecordEvent("verifier_contract_evaluated", "warning",
 			"verifier contract finding recorded without retry",
 			"The answer had verifier concerns, but the retry policy preserved the best available task-specific response and recorded the finding as RCA evidence.",
@@ -407,6 +443,41 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 				guardCtx := p.buildGuardContext(session)
 				finalGuardResult = activeGuards.ApplyFullWithContext(retryContent, guardCtx)
 				retryContent = finalGuardResult.Content
+				if finalGuardResult.Blocked {
+					return nil, core.WrapError(core.ErrPolicy, "verifier retry blocked by guard", fmt.Errorf("%s", finalGuardResult.BlockReason))
+				}
+				if finalGuardResult.RetryRequested && guardExhaustionMustFailClosed(finalGuardResult.Violations) {
+					if recovered, ok := recoveredOutcomeForGuardExhaustion(finalGuardResult, guardCtx); ok {
+						result = recovered
+						if dr != nil {
+							dr.RecordEvent("verifier_retry_guard_recovered_outcome", "ok",
+								"verifier retry guard exhaustion recovered from typed evidence",
+								"The verifier-requested retry still violated a hard guard contract, but the runtime had concrete typed evidence and emitted a grounded recovery answer instead of a generic terminal failure.",
+								map[string]any{
+									"violations":   finalGuardResult.Violations,
+									"retry_reason": finalGuardResult.RetryReason,
+								},
+							)
+							p.storeTurnDiagnostics(ctx, dr)
+						}
+						goto finalizeResponse
+					}
+					if blocked, ok := blockedOutcomeForGuardExhaustion(finalGuardResult, guardCtx); ok {
+						result = blocked
+						if dr != nil {
+							blockedSummary, blockedNarrative, blockedDetails := guardExhaustionBlockedDiagnostics(finalGuardResult, guardCtx)
+							dr.RecordEvent("verifier_retry_guard_blocked_outcome", "error",
+								blockedSummary,
+								blockedNarrative,
+								blockedDetails,
+							)
+							p.storeTurnDiagnostics(ctx, dr)
+						}
+						goto finalizeResponse
+					}
+					return nil, core.WrapError(core.ErrLLM, "inference failed",
+						fmt.Errorf("%w: verifier retry violated hard guard contract: %s", core.ErrGuardExhausted, finalGuardResult.RetryReason))
+				}
 			}
 			if strings.TrimSpace(retryContent) == "" && strings.TrimSpace(result) != "" {
 				if dr != nil {
@@ -451,7 +522,7 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 				}
 			}
 		}
-	} else if !verifyResult.Passed && dr != nil {
+	} else if !verifyResult.Passed && dr != nil && !verifierRecoveredFromEvidence {
 		progress := executionProgressFromGuardContext(p.buildGuardContext(session))
 		dr.RecordEvent("verifier_retry_suppressed", "ok",
 			"verifier retry suppressed after substantive execution progress",
@@ -481,6 +552,7 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 		}
 	}
 
+finalizeResponse:
 	// Store assistant response with topic tag (matching Rust: append_message_with_topic).
 	assistantMsgID := db.NewID()
 	topicTag := p.deriveTopicTag(session, result)
@@ -802,6 +874,58 @@ func (p *Pipeline) FinalizeStream(ctx context.Context, outcome *Outcome, assembl
 		}
 		return err
 	}
+	if guards := p.guardsForPreset(cfg.GuardSet); guards != nil {
+		guardCtx := p.buildGuardContext(session)
+		guardResult := guards.ApplyFullWithContext(assembledContent, guardCtx)
+		if guardResult.Blocked || guardResult.RetryRequested {
+			reason := guardResult.BlockReason
+			if reason == "" {
+				reason = guardResult.RetryReason
+			}
+			if reason == "" {
+				reason = "stream finalization guard rejected assistant content"
+			}
+			err := core.NewError(core.ErrGuardExhausted, "stream finalization rejected assistant content: "+reason)
+			log.Warn().
+				Str("session", session.ID).
+				Str("turn_id", turnID).
+				Strs("violations", guardResult.Violations).
+				Str("reason", reason).
+				Msg("stream finalization rejected assistant content")
+			if dr := outcome.streamDiagnostics; dr != nil {
+				dr.SetSummaryField("session_id", session.ID)
+				dr.SetSummaryField("turn_id", turnID)
+				dr.SetSummaryField("channel", cfg.ChannelLabel)
+				dr.SetSummaryField("status", "degraded")
+				dr.SetSummaryField("primary_diagnosis", "stream_guard_rejected")
+				dr.SetSummaryField("diagnosis_confidence", 0.92)
+				dr.SetSummaryField("user_narrative", "The streamed answer did not satisfy the required response contract, so the turn stopped before storing verified content.")
+				dr.SetSummaryField("operator_narrative", "Streaming finalization rejected assistant content through the central guard chain.")
+				dr.RecordEvent("turn_failed", "error",
+					"stream finalization rejected assistant content",
+					"The streamed answer did not satisfy the required response contract.",
+					map[string]any{
+						"failure_class": "stream_guard_rejected",
+						"guard_reason":  reason,
+						"violations":    guardResult.Violations,
+					},
+				)
+				preSummary := dr.SummarySnapshot()
+				for _, rec := range TerminalFailureRecommendations(err, preSummary) {
+					dr.AddRecommendation(rec)
+				}
+				summary, events := dr.Finish("degraded")
+				p.storeTurnDiagnostics(ctx, dr)
+				return NewTerminalFailure(err, summary, events)
+			}
+			return err
+		}
+		assembledContent = strings.TrimSpace(guardResult.Content)
+		if assembledContent == "" {
+			return core.NewError(core.ErrGuardExhausted, "stream finalization rejected empty guarded assistant content")
+		}
+	}
+	outcome.Content = assembledContent
 
 	// Store assistant response with topic tag.
 	assistantMsgID := db.NewID()

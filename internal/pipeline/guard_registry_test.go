@@ -9,7 +9,7 @@ func TestGuardRegistry_Chain(t *testing.T) {
 		wantCount int
 	}{
 		{"full set", GuardSetFull, 30},
-		{"stream set", GuardSetStream, 7},
+		{"stream set", GuardSetStream, 8},
 		{"cached set", GuardSetCached, 27}, // Includes Go-only additive guards such as placeholder_content
 		{"none set", GuardSetNone, 0},
 	}

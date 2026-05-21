@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -378,6 +379,18 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 			if l.turnCount >= 8 && l.turnCount%4 == 0 {
 				l.injectInstructionReminder(session)
 			}
+			if content := l.synthesizeDeterministicPreModelFinalization(session); content != "" {
+				session.AddAssistantMessageWithPhase(content, nil, "reflect")
+				if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+					obs.RecordEvent("deterministic_pre_model_finalization", "ok",
+						"evidence-limited follow-up finalized without model inference",
+						"The available inspection evidence fully bounded the follow-up answer, so the loop emitted the deterministic result before opening another model attempt.",
+						map[string]any{"content_len": len(content)},
+					)
+				}
+				l.transition(ActionFinish)
+				continue
+			}
 
 			action, err := l.think(ctx, session)
 			if err != nil {
@@ -525,7 +538,21 @@ func (l *Loop) synthesizeDeterministicPostToolFinalization(session *Session) str
 	if content := synthesizeMemoryIntakeDispositionResult(prompt, session.Messages()); content != "" {
 		return content
 	}
+	if content := synthesizeInspectionConfirmationResult(prompt, session.Messages()); content != "" {
+		return content
+	}
 	return ""
+}
+
+func (l *Loop) synthesizeDeterministicPreModelFinalization(session *Session) string {
+	if session == nil || toolResultCount(session) == 0 {
+		return ""
+	}
+	prompt := lastUserContent(session)
+	if prompt == "" {
+		return ""
+	}
+	return synthesizeInspectionSelectionResult(prompt, session.Messages())
 }
 
 func lastUserContent(session *Session) string {
@@ -539,6 +566,39 @@ func lastUserContent(session *Session) string {
 		}
 	}
 	return ""
+}
+
+func synthesizeInspectionSelectionResult(prompt string, msgs []llm.Message) string {
+	lower := strings.ToLower(strings.TrimSpace(prompt))
+	if lower == "" {
+		return ""
+	}
+	if !strings.Contains(lower, "which ") || !strings.Contains(lower, "most relevant") {
+		return ""
+	}
+	if !strings.Contains(lower, "section") &&
+		!strings.Contains(lower, "file") &&
+		!strings.Contains(lower, "entry") &&
+		!strings.Contains(lower, "document") {
+		return ""
+	}
+	msg, ok := latestSuccessfulInspectionToolMessage(msgs)
+	if !ok {
+		return ""
+	}
+	entries := normalizedInspectionEntries(msg.Content)
+	if len(entries) != 1 {
+		return ""
+	}
+	entry := entries[0]
+	if strings.Contains(lower, "section") ||
+		strings.Contains(lower, "file") ||
+		strings.Contains(lower, "document") {
+		if base := filepath.Base(entry); base != "." && base != string(filepath.Separator) {
+			entry = base
+		}
+	}
+	return "Only one observed inspection candidate is available: `" + entry + "`. More inspection is needed to compare relevance."
 }
 
 func synthesizeFileExistenceResult(prompt string, msgs []llm.Message) string {
@@ -590,6 +650,164 @@ func synthesizeMemoryIntakeDispositionResult(prompt string, msgs []llm.Message) 
 	}
 	return "persist: `" + persist + "` — durable process guidance for future releases.\n" +
 		"do not persist: `" + doNotPersist + "` — version-specific evidence that should not become reusable memory."
+}
+
+func synthesizeInspectionConfirmationResult(prompt string, msgs []llm.Message) string {
+	if !looksLikeBoundedInspectionProjection(prompt) {
+		return ""
+	}
+	msg, ok := latestSuccessfulInspectionToolMessage(msgs)
+	if !ok {
+		return ""
+	}
+	entries := normalizedInspectionEntries(msg.Content)
+	if len(entries) == 0 {
+		return ""
+	}
+	limit := boundedInspectionEntryLimit(prompt)
+	if limit > len(entries) {
+		limit = len(entries)
+	}
+	if limit <= 0 {
+		return ""
+	}
+	selected := make([]string, 0, limit)
+	for _, entry := range entries[:limit] {
+		if boundedInspectionAsksForFilenames(prompt) {
+			if base := filepath.Base(entry); base != "." && base != string(filepath.Separator) {
+				entry = base
+			}
+		}
+		selected = append(selected, "`"+entry+"`")
+	}
+	tool := strings.TrimSpace(msg.Name)
+	if tool == "" {
+		tool = "inspection"
+	}
+	if boundedInspectionAsksForFilenames(prompt) {
+		return fmt.Sprintf("Observed via `%s`: %s.", tool, strings.Join(selected, ", "))
+	}
+	return fmt.Sprintf("Observed via `%s`: %s.", tool, strings.Join(selected, ", "))
+}
+
+func looksLikeBoundedInspectionProjection(prompt string) bool {
+	lower := strings.ToLower(strings.TrimSpace(prompt))
+	if lower == "" {
+		return false
+	}
+	openEnded := []string{
+		"analyze", "analysis", "compare", "recommend", "recommendation",
+		"propose", "synthesize", "draft", "write", "author", "create",
+		"candidate memory", "worth persisting", "root cause",
+	}
+	for _, marker := range openEnded {
+		if strings.Contains(lower, marker) {
+			return false
+		}
+	}
+	if strings.Contains(lower, "briefly confirm") && (strings.Contains(lower, "inspect") || strings.Contains(lower, "see")) {
+		return true
+	}
+	boundedMarkers := []string{
+		"tell me one filename", "tell me 1 filename", "name one filename",
+		"name 1 filename", "one filename", "1 filename",
+		"tell me one file", "tell me 1 file", "name one file", "name 1 file",
+		"report two filenames", "report 2 filenames", "two filenames",
+		"list two", "list 2", "report two entries", "report 2 entries",
+		"confirm that you can see", "confirm you can see",
+	}
+	for _, marker := range boundedMarkers {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func latestSuccessfulInspectionToolMessage(msgs []llm.Message) (llm.Message, bool) {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		msg := msgs[i]
+		if msg.Role != "tool" || toolMessageFailed(msg) {
+			continue
+		}
+		if _, ok := agenttools.ParseInspectionProof(msg.Metadata); ok {
+			return msg, true
+		}
+		switch strings.TrimSpace(msg.Name) {
+		case "list_directory", "glob_files", "search_files":
+			return msg, true
+		}
+	}
+	return llm.Message{}, false
+}
+
+func boundedInspectionEntryLimit(prompt string) int {
+	lower := strings.ToLower(prompt)
+	if strings.Contains(lower, "one filename") ||
+		strings.Contains(lower, "1 filename") ||
+		strings.Contains(lower, "one file") ||
+		strings.Contains(lower, "1 file") {
+		return 1
+	}
+	if strings.Contains(lower, "two filenames") ||
+		strings.Contains(lower, "2 filenames") ||
+		strings.Contains(lower, "report two") ||
+		strings.Contains(lower, "list two") {
+		return 2
+	}
+	return 3
+}
+
+func boundedInspectionAsksForFilenames(prompt string) bool {
+	lower := strings.ToLower(prompt)
+	return strings.Contains(lower, "filename") || strings.Contains(lower, "filenames")
+}
+
+func normalizedInspectionEntries(output string) []string {
+	var entries []string
+	seen := make(map[string]struct{})
+	for _, line := range strings.Split(output, "\n") {
+		entry := normalizeInspectionOutputEntry(line)
+		if entry == "" {
+			continue
+		}
+		key := strings.ToLower(entry)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		entries = append(entries, entry)
+	}
+	return entries
+}
+
+func normalizeInspectionOutputEntry(line string) string {
+	entry := strings.TrimSpace(line)
+	entry = strings.TrimPrefix(entry, "- ")
+	entry = strings.TrimPrefix(entry, "* ")
+	entry = strings.Trim(entry, "`'\" ")
+	if entry == "" {
+		return ""
+	}
+	lower := strings.ToLower(entry)
+	if strings.HasPrefix(lower, "matched ") ||
+		strings.HasPrefix(lower, "no files matched") ||
+		strings.HasPrefix(lower, "error:") ||
+		strings.HasPrefix(entry, "{") ||
+		strings.HasPrefix(entry, "[") {
+		return ""
+	}
+	if idx := strings.LastIndex(entry, " ("); idx > 0 && strings.HasSuffix(entry, ")") {
+		suffix := strings.ToLower(entry[idx:])
+		if strings.Contains(suffix, "bytes") ||
+			strings.Contains(suffix, "kb") ||
+			strings.Contains(suffix, "mb") ||
+			strings.Contains(suffix, "entries") ||
+			strings.Contains(suffix, "items") {
+			entry = strings.TrimSpace(entry[:idx])
+		}
+	}
+	return entry
 }
 
 func latestSuccessfulToolOutput(msgs []llm.Message, toolName string) string {
@@ -804,17 +1022,14 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 		return ActionNoOp, nil
 	}
 
-	if continueNeeded, reason := reflectionMissingRequiredActionEvidence(session, resp.Content); continueNeeded {
+	if continueNeeded, reason, details := reflectionMissingRequiredActionEvidence(session, resp.Content); continueNeeded {
 		artifact := session.BuildContinuationArtifact(reason, continuationInstruction)
 		session.SetContinuationArtifact(&artifact)
 		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
 			obs.RecordEvent("think_continues_execution", "warning",
 				"normal think still lacks required action proof",
 				"The pipeline required action-specific proof for this turn, but the normal think response tried to finalize before that proof existed.",
-				map[string]any{
-					"source": "required_action_evidence",
-					"reason": reason,
-				},
+				details,
 			)
 		}
 		return ActionThink, nil
@@ -988,17 +1203,14 @@ func (l *Loop) reflect(ctx context.Context, session *Session) (Action, error) {
 		return ActionThink, nil
 	}
 
-	if continueNeeded, reason := reflectionMissingRequiredActionEvidence(session, trimmed); continueNeeded {
+	if continueNeeded, reason, details := reflectionMissingRequiredActionEvidence(session, trimmed); continueNeeded {
 		artifact := session.BuildContinuationArtifact(reason, continuationInstruction)
 		session.SetContinuationArtifact(&artifact)
 		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
 			obs.RecordEvent("reflection_continues_execution", "warning",
 				"post-observation reflection still lacks required action proof",
 				"The pipeline required action-specific proof for this turn, but the reflection response tried to finalize before that proof existed.",
-				map[string]any{
-					"source": "required_action_evidence",
-					"reason": reason,
-				},
+				details,
 			)
 		}
 		return ActionThink, nil
@@ -1048,20 +1260,59 @@ func reflectionOpenIssueStillRequiresExecution(openIssues []string, session *Ses
 	return false, ""
 }
 
-func reflectionMissingRequiredActionEvidence(session *Session, content string) (bool, string) {
+func reflectionMissingRequiredActionEvidence(session *Session, content string) (bool, string, map[string]any) {
 	if session == nil {
-		return false, ""
+		return false, "", nil
 	}
 	for _, required := range session.RequiredActionEvidence() {
-		switch strings.TrimSpace(required) {
+		operation := strings.TrimSpace(required)
+		switch operation {
 		case string(agenttools.OperationArtifactWrite):
-			if sessionHasArtifactWriteEvidence(session) || reflectionReportsConcreteActionBlock(content, session) {
+			proofPresent := sessionHasArtifactWriteEvidence(session)
+			blockerPresent := reflectionReportsConcreteActionBlock(content, session)
+			if proofPresent || blockerPresent {
 				continue
 			}
-			return true, "artifact-writing turn still lacks artifact-write proof; call the artifact-writing tool or report the concrete tool, policy, sandbox, provider, or filesystem blocker"
+			reason := "artifact-writing turn still lacks artifact-write proof; call the artifact-writing tool or report the concrete tool, policy, sandbox, provider, or filesystem blocker"
+			return true, reason, requiredActionEvidenceDetails(session, operation, proofPresent, blockerPresent, true, reason)
+		case string(agenttools.OperationWebRead):
+			proofPresent := sessionHasWebReadEvidence(session)
+			blockerPresent := reflectionReportsConcreteWebReadBlock(content, session)
+			if proofPresent || blockerPresent {
+				continue
+			}
+			reason := "live external-information turn still lacks web-read proof; call a selected web-read tool or report the concrete tool, policy, network, provider, or source blocker"
+			return true, reason, requiredActionEvidenceDetails(session, operation, proofPresent, blockerPresent, true, reason)
 		}
 	}
-	return false, ""
+	return false, "", nil
+}
+
+func requiredActionEvidenceDetails(session *Session, operation string, proofPresent, blockerPresent, continueExecution bool, reason string) map[string]any {
+	return map[string]any{
+		"source":                "required_action_evidence",
+		"required_operation":    operation,
+		"selected_tool_names":   selectedToolNamesForOperation(session, operation),
+		"proof_present":         proofPresent,
+		"blocker_present":       blockerPresent,
+		"continuation_decision": continueExecution,
+		"reason":                reason,
+	}
+}
+
+func selectedToolNamesForOperation(session *Session, operation string) []string {
+	names := selectedToolNamesForTurnSurface(session)
+	selected := make([]string, 0, len(names))
+	for _, name := range names {
+		if strings.TrimSpace(operation) == string(agenttools.OperationArtifactWrite) && agenttools.WritesPersistentArtifact(name) {
+			selected = append(selected, name)
+			continue
+		}
+		if agenttools.OperationClassForName(name) == agenttools.OperationClass(operation) {
+			selected = append(selected, name)
+		}
+	}
+	return selected
 }
 
 func sessionHasArtifactWriteEvidence(session *Session) bool {
@@ -1098,6 +1349,45 @@ func reflectionReportsConcreteActionBlock(content string, session *Session) bool
 			continue
 		}
 		if strings.HasPrefix(strings.TrimSpace(msg.Content), "Error:") {
+			return true
+		}
+	}
+	return false
+}
+
+func sessionHasWebReadEvidence(session *Session) bool {
+	if session == nil {
+		return false
+	}
+	for _, msg := range session.Messages() {
+		if msg.Role != "tool" || agenttools.OperationClassForName(msg.Name) != agenttools.OperationWebRead {
+			continue
+		}
+		if toolMessageLooksFailed(msg.Content) || strings.TrimSpace(msg.Content) == "" {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+func reflectionReportsConcreteWebReadBlock(content string, session *Session) bool {
+	lower := strings.ToLower(strings.TrimSpace(content))
+	if !containsAnyLower(lower, []string{
+		"error", "failed", "denied", "blocked", "not allowed", "policy", "network",
+		"dns", "lookup", "timeout", "timed out", "unauthorized", "captcha",
+		"unavailable", "couldn't", "could not", "cannot", "can't",
+	}) {
+		return false
+	}
+	if session == nil {
+		return false
+	}
+	for _, msg := range session.Messages() {
+		if msg.Role != "tool" || agenttools.OperationClassForName(msg.Name) != agenttools.OperationWebRead {
+			continue
+		}
+		if toolMessageLooksFailed(msg.Content) || strings.TrimSpace(msg.Content) == "" {
 			return true
 		}
 	}

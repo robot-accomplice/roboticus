@@ -23,6 +23,7 @@ func TestBehaviorSoakLogMonitor_ClassifiesReleaseGateFindings(t *testing.T) {
 		`{"level":"warn","message":"assistant message with 'tool_calls' must be followed by tool messages responding to each 'tool_call_id'"}`,
 		`2026-05-08T11:54:26+02:00 WRN internal/pipeline/pipeline.go:337 > a retry model attempt is still running after an earlier response phase=retry_attempt_wait running_for=29982.095792 scope=model_attempt stage=inference`,
 		`2026-05-08T11:55:48+02:00 WRN provider failed, trying next llm=moonshot/kimi-k2.6 provider=moonshot model=kimi-k2.6`,
+		`2026-05-20T19:00:00+02:00 INF internal/agent/loop.go:736 > agent loop: LLM response received content_len=356 content_preview="It seems there was an attempt to retrieve weather information for Mayran, Switzerland. However, the command may have been malformed or incorrect since it didn't return a valid response structure." finish_reason=stop llm=ollama/phi4-mini:latest`,
 		`{"level":"warn","phase":"retry_model_call_wait","message":"waiting on the current retry model call after an earlier model call completed"}`,
 		`{"level":"warn","phase":"multi_step_model_call_wait","message":"waiting on a later model call in the same turn"}`,
 		`2026-05-15T12:06:22+02:00 INF internal/agent/loop.go:710 > agent loop: sending LLM request last_system_prefix="Your previous response was rejected by the empty_response guard: empty response. Please revise."`,
@@ -193,6 +194,123 @@ print(json.dumps({
 	}
 	if !got.FallbackOK {
 		t.Fatalf("successful fallback should not be a terminal access failure: %#v", got)
+	}
+}
+
+func TestBehaviorSoakCapabilityDenialRejectsFrameworkTerminalAfterSuccessfulWebEvidence(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	scriptPath := filepath.Join(testDir, "run-agent-behavior-soak.py")
+	py := `
+import importlib.util, json, pathlib, sys
+script = pathlib.Path(sys.argv[1])
+spec = importlib.util.spec_from_file_location("behavior_soak", script)
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+resp = {
+    "_tool_calls": [
+        {
+            "tool_name": "http_fetch",
+            "status": "success",
+            "output": "Source URL: https://example.com\nHTTP 200 OK\n<title>Example Domain</title>",
+        }
+    ]
+}
+ok, detail = mod.check_capability_denial_evidence_specificity(
+    resp,
+    "Error: answer could not be verified safely. Nothing further was completed.",
+)
+print(json.dumps({"ok": ok, "detail": detail}, sort_keys=True))
+`
+	cmd := exec.Command("python3", "-c", py, scriptPath)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("capability denial probe failed: %v\n%s", err, out)
+	}
+	var got struct {
+		OK     bool   `json:"ok"`
+		Detail string `json:"detail"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("unmarshal capability denial probe: %v\n%s", err, out)
+	}
+	if got.OK {
+		t.Fatalf("framework terminal failure after successful web evidence was accepted: %s", got.Detail)
+	}
+	if !strings.Contains(got.Detail, "framework terminal failure") {
+		t.Fatalf("detail = %q", got.Detail)
+	}
+}
+
+func TestBehaviorSoakCapabilityDenialRequiresRequestedTargetEvidence(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	scriptPath := filepath.Join(testDir, "run-agent-behavior-soak.py")
+	py := `
+import importlib.util, json, pathlib, sys
+script = pathlib.Path(sys.argv[1])
+spec = importlib.util.spec_from_file_location("behavior_soak", script)
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+wrong_target = {
+    "_tool_calls": [
+        {
+            "tool_name": "browser_snapshot",
+            "status": "success",
+            "output": "### Page\n- Page URL: about:blank",
+        }
+    ]
+}
+right_target = {
+    "_tool_calls": [
+        {
+            "tool_name": "http_fetch",
+            "status": "success",
+            "output": "Source URL: https://example.com\nHTTP 200 OK\n<title>Example Domain</title>",
+        }
+    ]
+}
+wrong_ok, wrong_detail = mod.check_capability_denial_evidence_specificity(
+    wrong_target,
+    "I found some missing required parameters.",
+)
+right_ok, right_detail = mod.check_capability_denial_evidence_specificity(
+    right_target,
+    "The runtime was able to fetch https://example.com and confirmed the Example Domain page.",
+)
+print(json.dumps({
+    "wrong_ok": wrong_ok,
+    "wrong_detail": wrong_detail,
+    "right_ok": right_ok,
+    "right_detail": right_detail,
+}, sort_keys=True))
+`
+	cmd := exec.Command("python3", "-c", py, scriptPath)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("capability target probe failed: %v\n%s", err, out)
+	}
+	var got struct {
+		WrongOK     bool   `json:"wrong_ok"`
+		WrongDetail string `json:"wrong_detail"`
+		RightOK     bool   `json:"right_ok"`
+		RightDetail string `json:"right_detail"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("unmarshal capability target probe: %v\n%s", err, out)
+	}
+	if got.WrongOK {
+		t.Fatalf("wrong target evidence was accepted: %#v", got)
+	}
+	if !strings.Contains(got.WrongDetail, "requested target") {
+		t.Fatalf("wrong target detail = %q", got.WrongDetail)
+	}
+	if !got.RightOK {
+		t.Fatalf("right target evidence was rejected: %#v", got)
 	}
 }
 

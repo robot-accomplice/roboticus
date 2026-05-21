@@ -108,12 +108,51 @@ func liveWebEvidenceBlockedOutcomeForGuardExhaustion(result ApplyResult, ctx *Gu
 	if !guardExhaustionIsLiveWebEvidenceGap(result, ctx) {
 		return "", false
 	}
+	if failures := failedSourceReadToolSummaries(ctx); failures != "" {
+		return "Error: Web evidence tool failed. " + failures + ". Nothing further was completed.", true
+	}
 	tools := selectedSourceReadTools(ctx)
 	if tools != "" {
 		return "Error: Required live web evidence was not produced. Selected web-read tools were available (" +
 			tools + "), but no successful web-read tool call completed for this turn. Nothing further was completed.", true
 	}
 	return "Error: Required live web evidence was not produced. No successful web-read tool call completed for this turn. Nothing further was completed.", true
+}
+
+func failedSourceReadToolSummaries(ctx *GuardContext) string {
+	if ctx == nil {
+		return ""
+	}
+	var summaries []string
+	for _, tr := range ctx.ToolResults {
+		if agenttools.OperationClassForName(tr.ToolName) != agenttools.OperationWebRead {
+			continue
+		}
+		if !toolResultSignalsFailure(tr) {
+			continue
+		}
+		line := firstNonEmptyLine(tr.Output)
+		if line == "" {
+			line = "failed without diagnostic output"
+		}
+		summaries = append(summaries, strings.TrimSpace(tr.ToolName)+": "+line)
+	}
+	return strings.Join(summaries, "; ")
+}
+
+func firstNonEmptyLine(text string) string {
+	const maxLineLen = 180
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if len(line) > maxLineLen {
+			return line[:maxLineLen] + "..."
+		}
+		return line
+	}
+	return ""
 }
 
 func guardExhaustionIsLiveWebEvidenceGap(result ApplyResult, ctx *GuardContext) bool {
@@ -151,6 +190,9 @@ func hasSuccessfulWebReadToolResult(ctx *GuardContext) bool {
 }
 
 func recoveredOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {
+	if recovered, ok := webReadOutcomeForGuardExhaustion(result, ctx); ok {
+		return recovered, true
+	}
 	if recovered, ok := artifactWriteOutcomeForGuardExhaustion(result, ctx); ok {
 		return recovered, true
 	}
@@ -164,6 +206,152 @@ func recoveredOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (
 		return recovered, true
 	}
 	return "", false
+}
+
+func recoveredOutcomeForVerifierFailure(result VerificationResult, ctx *GuardContext) (string, bool) {
+	if result.Passed || ctx == nil || !verifierFailureHasEvidenceRecoverableIssue(result) {
+		return "", false
+	}
+	if recovered, ok := webReadOutcomeFromEvidence(ctx); ok {
+		return recovered, true
+	}
+	if requestedActionClass(ctx) == agenttools.OperationWebRead && selectedSourceReadTools(ctx) != "" {
+		if failures := failedSourceReadToolSummaries(ctx); failures != "" {
+			return "Error: Web evidence tool failed. " + failures + ". Nothing further was completed.", true
+		}
+	}
+	return "", false
+}
+
+func verifierFailureHasEvidenceRecoverableIssue(result VerificationResult) bool {
+	for _, issue := range result.Issues {
+		if verifierRetryRemainsBlockingAfterProgress(issue.Code) {
+			return true
+		}
+	}
+	return false
+}
+
+func webReadOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {
+	if !result.RetryRequested || ctx == nil {
+		return "", false
+	}
+	if !guardExhaustionIsInternalProtocolLeak(result) && !strings.Contains(strings.ToLower(result.RetryReason), "web") {
+		return "", false
+	}
+	if !liveWebReadValueGroundingRequired(ctx) {
+		return "", false
+	}
+	return webReadOutcomeFromEvidence(ctx)
+}
+
+func webReadOutcomeFromEvidence(ctx *GuardContext) (string, bool) {
+	if ctx == nil {
+		return "", false
+	}
+	evidence, ok := latestSuccessfulWebReadEvidence(ctx.ToolResults)
+	if !ok {
+		return "", false
+	}
+	if evidence.Title != "" && evidence.URL != "" {
+		return fmt.Sprintf("Observed web evidence: `%s` has page title `%s`.", evidence.URL, evidence.Title), true
+	}
+	if evidence.URL != "" && evidence.Summary != "" {
+		return fmt.Sprintf("Observed web evidence from `%s`: %s.", evidence.URL, evidence.Summary), true
+	}
+	if evidence.Title != "" {
+		return fmt.Sprintf("Observed web evidence: page title `%s`.", evidence.Title), true
+	}
+	if evidence.URL != "" {
+		return fmt.Sprintf("Observed web evidence: `%s` was reachable.", evidence.URL), true
+	}
+	if evidence.ToolName != "" && evidence.Summary != "" {
+		return fmt.Sprintf("Observed web evidence from `%s`: %s.", evidence.ToolName, evidence.Summary), true
+	}
+	if evidence.Summary != "" {
+		return fmt.Sprintf("Observed web evidence: %s.", evidence.Summary), true
+	}
+	if evidence.ToolName != "" {
+		return fmt.Sprintf("Observed web evidence was produced by `%s`.", evidence.ToolName), true
+	}
+	return "Observed web evidence was produced by a web-read tool.", true
+}
+
+type webReadEvidence struct {
+	URL      string
+	Title    string
+	ToolName string
+	Summary  string
+}
+
+func latestSuccessfulWebReadEvidence(results []ToolResultEntry) (webReadEvidence, bool) {
+	for i := len(results) - 1; i >= 0; i-- {
+		tr := results[i]
+		if agenttools.OperationClassForName(tr.ToolName) != agenttools.OperationWebRead || toolResultSignalsFailure(tr) {
+			continue
+		}
+		evidence := parseWebReadEvidence(tr.Output)
+		evidence.ToolName = strings.TrimSpace(tr.ToolName)
+		evidence.Summary = firstWebEvidenceSummaryLine(tr.Output)
+		if evidence.URL != "" || evidence.Title != "" || evidence.Summary != "" {
+			return evidence, true
+		}
+	}
+	return webReadEvidence{}, false
+}
+
+func firstWebEvidenceSummaryLine(output string) string {
+	for _, line := range strings.Split(output, "\n") {
+		line = strings.TrimSpace(strings.TrimLeft(line, "-*# \t"))
+		if line == "" {
+			continue
+		}
+		lower := strings.ToLower(line)
+		if strings.HasPrefix(lower, "url:") ||
+			strings.HasPrefix(lower, "page url:") ||
+			strings.HasPrefix(lower, "source url:") ||
+			strings.HasPrefix(lower, "status:") ||
+			strings.HasPrefix(lower, "title:") ||
+			strings.HasPrefix(lower, "page title:") {
+			continue
+		}
+		line = strings.TrimRight(line, " \t.")
+		if len(line) > 220 {
+			line = line[:220] + "..."
+		}
+		return line
+	}
+	return ""
+}
+
+func parseWebReadEvidence(output string) webReadEvidence {
+	var evidence webReadEvidence
+	for _, line := range strings.Split(output, "\n") {
+		key, value, ok := strings.Cut(strings.TrimSpace(strings.TrimLeft(line, "-*# \t")), ":")
+		if !ok {
+			continue
+		}
+		value = strings.TrimSpace(value)
+		switch strings.ToLower(strings.TrimSpace(key)) {
+		case "page url", "url", "source url":
+			if evidence.URL == "" {
+				evidence.URL = strings.TrimRight(strings.Trim(value, ".,;"), "/")
+			}
+		case "page title", "title":
+			if evidence.Title == "" {
+				evidence.Title = strings.Trim(value, " \t`\"")
+			}
+		}
+	}
+	if evidence.URL == "" {
+		for _, rawURL := range webEvidenceURLRE.FindAllString(output, -1) {
+			if strings.HasPrefix(strings.ToLower(rawURL), "http://") || strings.HasPrefix(strings.ToLower(rawURL), "https://") {
+				evidence.URL = strings.TrimRight(strings.Trim(rawURL, ".,;"), "/")
+				break
+			}
+		}
+	}
+	return evidence
 }
 
 func recoveredOutcomeForTerminalInferenceError(ctx *GuardContext) (string, bool) {
@@ -681,7 +869,7 @@ func decideGuardRetryAfterProgress(result ApplyResult, ctx *GuardContext) RetryD
 }
 
 func guardRetryRemainsBlockingAfterProgress(name string) bool {
-	switch name {
+	switch strings.TrimSpace(strings.SplitN(name, ":", 2)[0]) {
 	case "empty_response",
 		"internal_protocol",
 		"named_topic_continuity",

@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 
 	agenttools "roboticus/internal/agent/tools"
@@ -127,7 +128,28 @@ func toolResultSignalsPolicyOrSandboxDenial(tr ToolResultEntry) bool {
 }
 
 func toolResultSignalsFailure(tr ToolResultEntry) bool {
-	return toolResultSignalsPolicyOrSandboxDenial(tr) || toolOutputContainsAny(tr.Output, toolFailureMarkers)
+	return toolResultSignalsPolicyOrSandboxDenial(tr) ||
+		toolOutputContainsAny(tr.Output, toolFailureMarkers) ||
+		toolOutputHTTPStatusSignalsFailure(tr.Output)
+}
+
+func toolOutputHTTPStatusSignalsFailure(output string) bool {
+	for _, line := range strings.Split(output, "\n") {
+		fields := strings.Fields(strings.TrimSpace(line))
+		if len(fields) < 2 {
+			continue
+		}
+		head := strings.ToLower(fields[0])
+		if head != "http" && !strings.HasPrefix(head, "http/") {
+			continue
+		}
+		status, err := strconv.Atoi(fields[1])
+		if err != nil {
+			continue
+		}
+		return status >= 400
+	}
+	return false
 }
 
 // DelegationProvenance tracks whether subagent delegation steps completed.
