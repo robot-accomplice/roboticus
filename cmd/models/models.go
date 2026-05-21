@@ -2168,8 +2168,10 @@ directly to your config, merge it with existing fallbacks, or copy a TOML snippe
 			if m.local {
 				locality = "Local"
 			}
-			costLabel := "Free"
-			if m.costRate > 0 {
+			costLabel := "unpriced"
+			if m.local {
+				costLabel = "free local"
+			} else if m.costRate > 0 {
 				costLabel = fmt.Sprintf("$%.6f/tok", m.costRate)
 			}
 

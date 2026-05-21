@@ -72,6 +72,7 @@ embedding_path = "/v1beta/models/{model}:embedContent"
 embedding_model = "text-embedding-004"
 embedding_dimensions = 768
 api_key_env = "GOOGLE_API_KEY"
+auth_header = "x-goog-api-key"
 cost_per_input_token = 0.0000025
 cost_per_output_token = 0.00001
 

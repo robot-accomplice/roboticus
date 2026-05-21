@@ -268,7 +268,11 @@ func (d *Daemon) newConsolidationHeartbeat() (*schedule.HeartbeatDaemon, schedul
 				EmbedClient: d.embedClient,
 				LLMService:  d.llm,
 			})
-			log.Info().
+			event := log.Info()
+			if report.Indexed == 0 && report.Deduped == 0 && report.Promoted == 0 && report.Pruned == 0 {
+				event = log.Debug()
+			}
+			event.
 				Int("indexed", report.Indexed).
 				Int("deduped", report.Deduped).
 				Int("promoted", report.Promoted).

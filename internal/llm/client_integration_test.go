@@ -13,9 +13,11 @@ type mockHTTP struct {
 	statusCode int
 	body       string
 	err        error
+	request    *http.Request
 }
 
-func (m *mockHTTP) Do(_ *http.Request) (*http.Response, error) {
+func (m *mockHTTP) Do(req *http.Request) (*http.Response, error) {
+	m.request = req
 	if m.err != nil {
 		return nil, m.err
 	}
@@ -118,15 +120,67 @@ func TestClient_Complete_Google(t *testing.T) {
 	client, _ := NewClientWithHTTP(&Provider{
 		Name: "test-google", URL: "http://mock.test", Format: FormatGoogle,
 	}, mock)
+	client.apiKey = "google-key"
 
 	resp, err := client.Complete(context.Background(), &Request{
-		Model: "gemini-pro", Messages: []Message{{Role: "user", Content: "hi"}},
+		Model: "google/gemini-3-flash-preview", Messages: []Message{{Role: "user", Content: "hi"}},
 	})
 	if err != nil {
 		t.Fatalf("complete: %v", err)
 	}
+	if mock.request == nil {
+		t.Fatal("expected HTTP request to be captured")
+	}
+	if got, want := mock.request.URL.Path, "/v1beta/models/gemini-3-flash-preview:generateContent"; got != want {
+		t.Fatalf("google request path = %q, want %q", got, want)
+	}
+	if got := mock.request.Header.Get("x-goog-api-key"); got != "google-key" {
+		t.Fatalf("google auth header = %q, want google-key", got)
+	}
+	if got := mock.request.Header.Get("Authorization"); got != "" {
+		t.Fatalf("google request should not use bearer authorization, got %q", got)
+	}
 	if resp.Content != "Google response" {
 		t.Errorf("content = %q", resp.Content)
+	}
+}
+
+func TestClient_Stream_GoogleUsesNativeSSEEndpoint(t *testing.T) {
+	mock := &mockHTTP{
+		statusCode: 200,
+		body: `data: {"candidates":[{"content":{"parts":[{"text":"streamed"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":2,"candidatesTokenCount":1}}
+
+`,
+	}
+	client, _ := NewClientWithHTTP(&Provider{
+		Name: "test-google", URL: "http://mock.test", Format: FormatGoogle,
+	}, mock)
+	client.apiKey = "google-key"
+
+	chunks, errs := client.Stream(context.Background(), &Request{
+		Model: "google/gemini-3-flash-preview", Messages: []Message{{Role: "user", Content: "hi"}},
+	})
+	var got string
+	for chunk := range chunks {
+		got += chunk.Delta
+	}
+	if err := <-errs; err != nil {
+		t.Fatalf("stream: %v", err)
+	}
+	if got != "streamed" {
+		t.Fatalf("stream content = %q, want streamed", got)
+	}
+	if mock.request == nil {
+		t.Fatal("expected HTTP request to be captured")
+	}
+	if got, want := mock.request.URL.Path, "/v1beta/models/gemini-3-flash-preview:streamGenerateContent"; got != want {
+		t.Fatalf("google stream path = %q, want %q", got, want)
+	}
+	if got := mock.request.URL.Query().Get("alt"); got != "sse" {
+		t.Fatalf("google stream alt query = %q, want sse", got)
+	}
+	if got := mock.request.Header.Get("x-goog-api-key"); got != "google-key" {
+		t.Fatalf("google auth header = %q, want google-key", got)
 	}
 }
 
@@ -180,7 +234,6 @@ func TestClient_ChatURL(t *testing.T) {
 		{FormatOpenAI, "/v1/chat/completions"},
 		{FormatAnthropic, "/v1/messages"},
 		{FormatOllama, "/v1/chat/completions"}, // Now routes to OpenAI-compatible (Rust parity)
-		{FormatGoogle, "/v1/models/"},
 	}
 	for _, tt := range tests {
 		client := &Client{provider: &Provider{URL: "http://test.com", Format: tt.format}}

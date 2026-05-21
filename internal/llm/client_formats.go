@@ -322,9 +322,24 @@ func (c *Client) unmarshalStreamChunk(data []byte) (*StreamChunk, error) {
 	switch c.provider.Format {
 	case FormatAnthropic:
 		return c.unmarshalAnthropicChunk(data)
+	case FormatGoogle:
+		return c.unmarshalGoogleChunk(data)
 	default:
 		return c.unmarshalOpenAIChunk(data)
 	}
+}
+
+func (c *Client) unmarshalGoogleChunk(data []byte) (*StreamChunk, error) {
+	resp, err := c.unmarshalGoogleResponse(data)
+	if err != nil {
+		return nil, err
+	}
+	return &StreamChunk{
+		Delta:        resp.Content,
+		ToolCalls:    resp.ToolCalls,
+		FinishReason: resp.FinishReason,
+		Usage:        &resp.Usage,
+	}, nil
 }
 
 func (c *Client) unmarshalOpenAIChunk(data []byte) (*StreamChunk, error) {

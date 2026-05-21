@@ -554,7 +554,7 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 			Msg("sending inference request")
 
 		start := time.Now()
-		resp, rawResponse, err := client.completePrepared(ctx, prepared, inferReq.ModelCallTimeout)
+		resp, rawResponse, err := client.completePrepared(ctx, prepared, inferReq.Model, inferReq.ModelCallTimeout)
 		if err != nil && req.NoEscalate && len(inferReq.Tools) > 0 && requestRejectedUnsupportedTools(err, rawResponse) {
 			log.Info().Str("provider", pm.provider).Str("model", pm.model).Int("tools", len(inferReq.Tools)).Msg("provider rejected structured tools during direct measurement; retrying same target without tools")
 			retryReq := inferReq
@@ -564,7 +564,7 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 				err = prepErr
 				rawResponse = nil
 			} else {
-				resp, rawResponse, err = client.completePrepared(ctx, retryPrepared, retryReq.ModelCallTimeout)
+				resp, rawResponse, err = client.completePrepared(ctx, retryPrepared, retryReq.Model, retryReq.ModelCallTimeout)
 				inferReq = retryReq
 			}
 		}

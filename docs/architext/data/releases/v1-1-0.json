@@ -6,7 +6,7 @@
   "posture": "blocked",
   "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral.",
   "targetWindow": "Release ceremony after final gates pass",
-  "lastUpdated": "2026-05-21T16:35:00.000+02:00",
+  "lastUpdated": "2026-05-21T18:27:34.000+02:00",
   "updateSource": ".codex/v1.1.0-release-status.html; docs/testing/v1.1.0-manual-release-drill.md; docs/releases/v1.1.0-release-notes.md; docs/plans/v1.1.0-benchmark-output-coherence.md; docs/plans/v1.1.0-media-benchmarking.md",
   "scope": {
     "required": [
@@ -682,6 +682,32 @@
         "workstreamId": "runtime-surfaces",
         "summary": "Dashboard roster model changes and plugin catalog installs were moved toward first-party websocket controls and away from broad REST mutation paths.",
         "rationale": "The release notes identify this as part of the internal/API boundary cleanup."
+      },
+      {
+        "owner": "maintainer",
+        "priority": "high",
+        "status": "complete",
+        "dependsOn": [],
+        "decisionSource": "provider contract regression evidence; benchmark metadata truth evidence; structured logging noise audit",
+        "evidence": [
+          "internal/llm/client.go",
+          "internal/llm/client_formats.go",
+          "internal/llm/client_integration_test.go",
+          "internal/core/bundled_providers.toml",
+          "cmd/configcmd/setup.go",
+          "cmd/models/models.go",
+          "cmd/models/models_test.go",
+          "internal/daemon/daemon_subsystems.go",
+          "go test ./internal/llm ./cmd/models ./cmd/configcmd ./internal/daemon",
+          "golangci-lint run ./internal/llm ./cmd/models ./cmd/configcmd ./internal/daemon",
+          "architext validate /Users/jmachen/code/roboticus"
+        ],
+        "id": "provider-contract-and-metadata-truth",
+        "title": "Provider contract and metadata truth",
+        "kind": "bug-fix",
+        "workstreamId": "runtime-surfaces",
+        "summary": "Google model calls now use model-specific Gemini API endpoints and x-goog-api-key authentication; Google streaming parses native SSE chunks; unpriced cloud models are no longer described as free; and no-op memory curation heartbeat completions are debug-only.",
+        "rationale": "A live attempt to exercise Google models returned 404s because Google-native Gemini requests require per-model generateContent/streamGenerateContent paths rather than the shared chat-completions-style endpoint. The same audit exposed misleading cloud-cost labels and high-volume INFO noise for zero-work curation loops."
       }
     ],
     "planned": [
@@ -1005,7 +1031,8 @@
         "release-branch-cleanup",
         "source-controlled-wiki-drafts",
         "installer-workspace-layout-init",
-        "dashboard-rest-boundary-cleanup"
+        "dashboard-rest-boundary-cleanup",
+        "provider-contract-and-metadata-truth"
       ]
     },
     {

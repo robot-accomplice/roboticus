@@ -133,7 +133,7 @@ func (s *Service) describeImagesForTextRoute(ctx context.Context, req *Request) 
 	if err != nil {
 		return "", visionSpec, core.WrapError(core.ErrLLM, "vision preprocessing request preparation failed", err)
 	}
-	resp, _, err := client.completePrepared(ctx, prepared, visionReq.ModelCallTimeout)
+	resp, _, err := client.completePrepared(ctx, prepared, visionReq.Model, visionReq.ModelCallTimeout)
 	if err != nil {
 		return "", visionSpec, core.WrapError(core.ErrLLM, "vision preprocessing failed", err)
 	}

@@ -659,6 +659,30 @@ func TestModelsScanSuggest_DoNotUseConfigAPILoopback(t *testing.T) {
 	}
 }
 
+func TestModelsSuggest_DoesNotDescribeUnpricedCloudProvidersAsFree(t *testing.T) {
+	data, err := os.ReadFile("models.go")
+	if err != nil {
+		t.Fatalf("read models.go: %v", err)
+	}
+	src := string(data)
+	for _, banned := range []string{
+		`costLabel := "Free"`,
+		`costLabel := "free"`,
+	} {
+		if strings.Contains(src, banned) {
+			t.Fatalf("models suggest can still label unpriced cloud providers as free via %q", banned)
+		}
+	}
+	for _, want := range []string{
+		`costLabel := "unpriced"`,
+		`costLabel = "free local"`,
+	} {
+		if !strings.Contains(src, want) {
+			t.Fatalf("models suggest missing conservative cost label marker %q", want)
+		}
+	}
+}
+
 func TestModelsReset_DoesNotUseModelsResetAPILoopback(t *testing.T) {
 	data, err := os.ReadFile("models.go")
 	if err != nil {

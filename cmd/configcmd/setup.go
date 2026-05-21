@@ -112,6 +112,7 @@ func buildConfigTOML(name, provider, apiKey string) string {
 		sb.WriteString("url = \"https://generativelanguage.googleapis.com\"\n")
 		sb.WriteString("tier = \"T3\"\n")
 		sb.WriteString("format = \"google\"\n")
+		sb.WriteString("auth_header = \"x-goog-api-key\"\n")
 		sb.WriteString("api_key_ref = \"google_api_key\"\n")
 	case "moonshot":
 		sb.WriteString("primary = \"moonshot/kimi-k2.5\"\n\n")

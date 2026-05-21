@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	neturl "net/url"
 	"strings"
 	"time"
 
@@ -121,7 +122,7 @@ func (c *Client) Complete(ctx context.Context, req *Request) (*Response, error) 
 	if err != nil {
 		return nil, err
 	}
-	resp, _, err := c.completePrepared(ctx, prepared, req.ModelCallTimeout)
+	resp, _, err := c.completePrepared(ctx, prepared, req.Model, req.ModelCallTimeout)
 	return resp, err
 }
 
@@ -203,7 +204,7 @@ func (c *Client) normalizeProviderMessages(req *Request) ProviderMessageNormaliz
 	})
 }
 
-func (c *Client) completePrepared(ctx context.Context, prepared *preparedRequest, timeout time.Duration) (*Response, []byte, error) {
+func (c *Client) completePrepared(ctx context.Context, prepared *preparedRequest, model string, timeout time.Duration) (*Response, []byte, error) {
 	if timeout <= 0 {
 		timeout = c.defaultTimeout
 	}
@@ -212,8 +213,8 @@ func (c *Client) completePrepared(ctx context.Context, prepared *preparedRequest
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
-	url := c.chatURL()
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(prepared.body))
+	requestURL := c.requestURL(model, false)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, requestURL, bytes.NewReader(prepared.body))
 	if err != nil {
 		return nil, nil, core.WrapError(core.ErrNetwork, "failed to create request", err)
 	}
@@ -234,7 +235,7 @@ func (c *Client) completePrepared(ctx context.Context, prepared *preparedRequest
 		}
 
 		// Retry the same request with the X-Payment header.
-		retryReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(prepared.body))
+		retryReq, err := http.NewRequestWithContext(ctx, http.MethodPost, requestURL, bytes.NewReader(prepared.body))
 		if err != nil {
 			return nil, nil, core.WrapError(core.ErrNetwork, "failed to create payment retry request", err)
 		}
@@ -304,8 +305,8 @@ func (c *Client) Stream(ctx context.Context, req *Request) (<-chan StreamChunk, 
 			return
 		}
 
-		url := c.chatURL()
-		httpReq, err := http.NewRequestWithContext(callCtx, http.MethodPost, url, bytes.NewReader(prepared.body))
+		requestURL := c.requestURL(req.Model, true)
+		httpReq, err := http.NewRequestWithContext(callCtx, http.MethodPost, requestURL, bytes.NewReader(prepared.body))
 		if err != nil {
 			errs <- core.WrapError(core.ErrNetwork, "failed to create request", err)
 			return
@@ -326,7 +327,7 @@ func (c *Client) Stream(ctx context.Context, req *Request) (<-chan StreamChunk, 
 				return
 			}
 
-			retryReq, retryErr := http.NewRequestWithContext(callCtx, http.MethodPost, url, bytes.NewReader(prepared.body))
+			retryReq, retryErr := http.NewRequestWithContext(callCtx, http.MethodPost, requestURL, bytes.NewReader(prepared.body))
 			if retryErr != nil {
 				errs <- core.WrapError(core.ErrNetwork, "failed to create payment retry request", retryErr)
 				return
@@ -397,13 +398,17 @@ func (c *Client) readSSE(ctx context.Context, body io.Reader, chunks chan<- Stre
 // chatURL returns the full URL for the chat completions endpoint.
 // When AuthMode is "query", the API key is appended as a query parameter.
 func (c *Client) chatURL() string {
+	return c.requestURL("", false)
+}
+
+func (c *Client) requestURL(model string, stream bool) string {
 	path := c.provider.ChatPath
 	if path == "" {
 		switch c.provider.Format {
 		case FormatAnthropic:
 			path = "/v1/messages"
 		case FormatGoogle:
-			path = "/v1/models/"
+			path = c.googleGeneratePath(model, stream)
 		case FormatOpenAIResponses:
 			path = "/v1/responses"
 		default:
@@ -427,6 +432,24 @@ func (c *Client) chatURL() string {
 	return url
 }
 
+func (c *Client) googleGeneratePath(model string, stream bool) string {
+	model = strings.TrimSpace(model)
+	model = strings.TrimPrefix(model, "google/")
+	model = strings.TrimPrefix(model, "models/")
+	if model == "" {
+		model = "gemini-pro"
+	}
+	action := "generateContent"
+	if stream {
+		action = "streamGenerateContent"
+	}
+	path := "/v1beta/models/" + neturl.PathEscape(model) + ":" + action
+	if stream {
+		path += "?alt=sse"
+	}
+	return path
+}
+
 // setHeaders adds authentication and content-type headers.
 // When AuthMode is "query", authentication is handled in chatURL instead.
 func (c *Client) setHeaders(req *http.Request) {
@@ -438,6 +461,8 @@ func (c *Client) setHeaders(req *http.Request) {
 			switch c.provider.Format {
 			case FormatAnthropic:
 				authHeader = "x-api-key"
+			case FormatGoogle:
+				authHeader = "x-goog-api-key"
 			default:
 				authHeader = "Authorization"
 			}
