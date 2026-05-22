@@ -27,6 +27,7 @@ const (
 	ToolProfileFocusedInspection        ToolProfile = "focused_inspection"
 	ToolProfileFocusedScheduling        ToolProfile = "focused_scheduling"
 	ToolProfileFocusedWebRead           ToolProfile = "focused_web_read"
+	ToolProfileFocusedMemoryAction      ToolProfile = "focused_memory_action"
 	ToolProfileFocusedToolDemonstration ToolProfile = "focused_tool_demonstration"
 )
 
@@ -61,6 +62,7 @@ func DeriveTurnEnvelopePolicyWithPerception(content string, synthesis TaskSynthe
 	requiresWebRead := perception.SourceOfTruth == SourceExternal && IsFreshExternalInfoRequest(content)
 	requiresWebSourceAuthoring := requiresArtifactWrite && requiresWebRead
 	requiresToolDemonstration := looksLikeToolDemonstrationTurn(lower)
+	requiresMemoryBackedAction := looksLikeMemoryBackedActionTask(lower)
 
 	switch {
 	case isContextSettingOnlyTurn(lower):
@@ -104,6 +106,16 @@ func DeriveTurnEnvelopePolicyWithPerception(content string, synthesis TaskSynthe
 			AllowRetryExpansion: true,
 			ToolProfile:         ToolProfileFocusedToolDemonstration,
 			Reason:              "generic tool demonstration should use a bounded non-inventory tool surface",
+		}
+	case requiresMemoryBackedAction:
+		return TurnEnvelopePolicy{
+			Weight:              TurnWeightStandard,
+			ContextBudget:       2048,
+			AllowRetrieval:      true,
+			MaxTools:            8,
+			AllowRetryExpansion: true,
+			ToolProfile:         ToolProfileFocusedMemoryAction,
+			Reason:              "memory-backed proactive action should use focused memory and runtime evidence",
 		}
 	case synthesis.Intent == "code" &&
 		synthesis.PlannedAction == "execute_directly" &&
@@ -535,6 +547,24 @@ func toolPriorityForPolicy(name string, policy TurnEnvelopePolicy) int {
 			return 2
 		}
 	}
+	if policy.ToolProfile == ToolProfileFocusedMemoryAction {
+		switch agenttools.OperationClassForName(name) {
+		case agenttools.OperationMemoryRead:
+			return 0
+		case agenttools.OperationRuntimeContextRead:
+			return 1
+		case agenttools.OperationTaskInspection:
+			return 2
+		case agenttools.OperationCapabilityInventory:
+			return 3
+		case agenttools.OperationWorkspaceInspect:
+			return 4
+		case agenttools.OperationInspection:
+			return 5
+		default:
+			return 6
+		}
+	}
 	if policy.ToolProfile == ToolProfileFocusedInspection {
 		switch agenttools.OperationClassForName(name) {
 		case agenttools.OperationWorkspaceInspect:
@@ -660,6 +690,18 @@ func toolAllowedForPolicy(name string, policy TurnEnvelopePolicy) bool {
 			return true
 		case agenttools.OperationMemoryRead:
 			return policy.AllowRetrieval
+		default:
+			return false
+		}
+	case ToolProfileFocusedMemoryAction:
+		switch agenttools.OperationClassForName(name) {
+		case agenttools.OperationMemoryRead,
+			agenttools.OperationRuntimeContextRead,
+			agenttools.OperationTaskInspection,
+			agenttools.OperationCapabilityInventory,
+			agenttools.OperationWorkspaceInspect,
+			agenttools.OperationInspection:
+			return true
 		default:
 			return false
 		}

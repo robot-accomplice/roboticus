@@ -117,6 +117,23 @@ func TestRetryInstruction_ExecutionTruthArtifactContentAnchor(t *testing.T) {
 	}
 }
 
+func TestRetryInstruction_ExecutionTruthMemoryPersistenceClaim(t *testing.T) {
+	instruction := retryInstructionForGuardResult(
+		[]string{"execution_truth"},
+		"claimed memory or policy persistence without persistence tool evidence",
+		&GuardContext{},
+	)
+	for _, want := range []string{
+		"without claiming durable memory",
+		"unless a selected persistence tool succeeded",
+		"do not say feedback was recorded",
+	} {
+		if !strings.Contains(instruction, want) {
+			t.Fatalf("retry instruction missing %q:\n%s", want, instruction)
+		}
+	}
+}
+
 func TestRetryInstruction_ExecutionTruthWebSourcedArtifactSourceRead(t *testing.T) {
 	ctx := &GuardContext{
 		UserPrompt:        "Use a web/browser/source-read tool to inspect https://example.com, then create a short Markdown file at tmp/web-source-artifact-soak.md for Acme interview prep about agent workflows.",
@@ -143,11 +160,23 @@ func TestRetryInstruction_ExecutionTruthMemoryBackedAction(t *testing.T) {
 	instruction := retryInstructionForGuardResult(
 		[]string{"execution_truth"},
 		"memory-backed proactive action finalized without memory evidence, concrete blocker, or necessary question",
-		&GuardContext{},
+		&GuardContext{SelectedToolNames: []string{"http_fetch", "search_memories", "get_runtime_context", "write_file"}},
 	)
-	for _, want := range []string{"memory-backed proactive-action", "selected memory tools", "observed memory evidence"} {
+	for _, want := range []string{
+		"memory-backed proactive-action",
+		"search_memories",
+		"get_runtime_context",
+		"JSON fallback tool_call block",
+		"Do not say you searched",
+		"possible-action lists",
+	} {
 		if !strings.Contains(instruction, want) {
 			t.Fatalf("retry instruction missing %q:\n%s", want, instruction)
+		}
+	}
+	for _, reject := range []string{"http_fetch", "write_file"} {
+		if strings.Contains(instruction, reject) {
+			t.Fatalf("retry instruction included unrelated tool %q:\n%s", reject, instruction)
 		}
 	}
 }
@@ -377,6 +406,55 @@ func TestGuardRetryDetailed_ArtifactWriteDeferralUsesEvidenceSpecificInstruction
 		if !strings.Contains(executor.lastSystem, want) {
 			t.Fatalf("retry instruction = %q, want substring %q", executor.lastSystem, want)
 		}
+	}
+}
+
+type rejectedAssistantQuarantineExecutor struct {
+	calls                    int
+	sawRejectedAssistantNext bool
+}
+
+func (e *rejectedAssistantQuarantineExecutor) RunLoop(_ context.Context, sess *Session) (string, int, error) {
+	e.calls++
+	if e.calls == 2 {
+		for _, msg := range sess.Messages() {
+			if msg.Role == "assistant" && strings.Contains(msg.Content, "I reviewed my memories") {
+				e.sawRejectedAssistantNext = true
+			}
+		}
+	}
+	content := "I reviewed my memories and found several possible proactive actions I could take."
+	sess.AddAssistantMessageWithPhase(content, nil, "think")
+	return content, 1, nil
+}
+
+func TestGuardRetryDetailed_DiscardsRejectedAssistantForRequiredEvidenceRetry(t *testing.T) {
+	executor := &rejectedAssistantQuarantineExecutor{}
+	chain := NewGuardChain(namedRetryGuard{
+		name:   "execution_truth",
+		reason: "memory-backed proactive action finalized without memory evidence, concrete blocker, or necessary question",
+	})
+	policy := DefaultRetryPolicy()
+	policy.MaxRetries = 1
+	policy.ErrorOnExhaust = false
+	sess := NewSession("s", "a", "n")
+	sess.AddUserMessage("review memories and take a proactive action")
+	guardCtx := &GuardContext{
+		RequiredActionEvidence: []string{string(agenttools.OperationMemoryRead)},
+		SelectedToolNames:      []string{"search_memories", "get_runtime_context"},
+	}
+
+	_, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, policy, func() *GuardContext {
+		return guardCtx
+	}, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if executor.calls != 2 {
+		t.Fatalf("executor calls = %d, want 2", executor.calls)
+	}
+	if executor.sawRejectedAssistantNext {
+		t.Fatal("guard-rejected assistant prose was preserved into the retry request")
 	}
 }
 

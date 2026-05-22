@@ -475,9 +475,9 @@ func TestBlockedOutcomeForGuardExhaustion_LiveWebEvidenceGap(t *testing.T) {
 		t.Fatal("expected live-web-evidence blocker")
 	}
 	for _, want := range []string{
-		"Required live web evidence was not produced",
-		"Selected web-read tools were available (web_search)",
-		"no successful web-read tool call completed",
+		"Web-read execution failed because",
+		"selected web-read tools (web_search) were not executed",
+		"https://example.com",
 	} {
 		if !strings.Contains(blocked, want) {
 			t.Fatalf("blocked outcome missing %q: %q", want, blocked)
@@ -485,6 +485,41 @@ func TestBlockedOutcomeForGuardExhaustion_LiveWebEvidenceGap(t *testing.T) {
 	}
 	if strings.Contains(strings.ToLower(blocked), "i could not") {
 		t.Fatalf("framework blocker should not use first person: %q", blocked)
+	}
+}
+
+func TestBlockedOutcomeForGuardExhaustion_LiveWebEvidenceGapWithoutSourceDiscovery(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt:        "What is the current weather in Mayran, Switzerland?",
+		SelectedToolNames: []string{"ghola", "http_fetch", "browser_navigate"},
+	}
+	result := ApplyResult{
+		RetryRequested: true,
+		RetryReason:    "action-bearing turn finalized without action-specific tool evidence or concrete block",
+		Violations:     []string{"task_deferral"},
+	}
+
+	blocked, ok := blockedOutcomeForGuardExhaustion(result, ctx)
+	if !ok {
+		t.Fatal("expected live-web-evidence blocker")
+	}
+	for _, want := range []string{
+		"Web-read execution failed because",
+		"no API-backed source-discovery search tool was configured",
+		"provide a source URL",
+	} {
+		if !strings.Contains(blocked, want) {
+			t.Fatalf("blocked outcome missing %q: %q", want, blocked)
+		}
+	}
+	for _, generic := range []string{
+		"Required live web evidence was not produced",
+		"Selected web-read tools were available",
+		"no successful web-read tool call completed",
+	} {
+		if strings.Contains(blocked, generic) {
+			t.Fatalf("blocked outcome preserved generic framework blocker %q: %q", generic, blocked)
+		}
 	}
 }
 
@@ -666,6 +701,47 @@ func TestRecoveredOutcomeForVerifierFailure_ProjectsSuccessfulWebReadEvidence(t 
 	}
 	if strings.Contains(recovered, "Nothing further was completed") {
 		t.Fatalf("successful web-read recovery should not fail closed: %q", recovered)
+	}
+
+	guard := ExecutionTruthGuard{}
+	guardResult := guard.CheckWithContext(recovered, ctx)
+	if !guardResult.Passed {
+		t.Fatalf("recovered web-read outcome must satisfy execution-truth guard; reason=%q content=%q", guardResult.Reason, recovered)
+	}
+}
+
+func TestRecoveredOutcomeForVerifierFailure_ProjectsPlaywrightWebReadEvidenceThroughGuard(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt:             "Use the Playwright MCP or another available browser/web tool to open https://example.com and report the observed page title or the concrete tool/policy blocker. Do not answer from memory.",
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+		SelectedToolNames:      []string{"browser_navigate"},
+		ToolResults: []ToolResultEntry{{
+			ToolName: "browser_navigate",
+			Output: "### Ran Playwright code\n" +
+				"```js\n" +
+				"await page.goto('https://example.com');\n" +
+				"```\n" +
+				"### Page\n" +
+				"- Page URL: https://example.com/\n" +
+				"- Page Title: Example Domain\n" +
+				"- Console: 1 errors, 0 warnings\n" +
+				"### Snapshot\n" +
+				"### Events",
+		}},
+	}
+	result := VerificationResult{
+		Passed: false,
+		Issues: []VerificationIssue{{Code: "subgoal_coverage"}},
+	}
+
+	recovered, ok := recoveredOutcomeForVerifierFailure(result, ctx)
+	if !ok {
+		t.Fatal("expected verifier recovery from Playwright web-read evidence")
+	}
+	guard := ExecutionTruthGuard{}
+	guardResult := guard.CheckWithContext(recovered, ctx)
+	if !guardResult.Passed {
+		t.Fatalf("recovered Playwright web-read outcome must satisfy execution-truth guard; reason=%q content=%q", guardResult.Reason, recovered)
 	}
 }
 

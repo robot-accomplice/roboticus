@@ -82,6 +82,7 @@ Environment:
                                 built-in matrix. Unset = run all scenarios.
 """
 import atexit
+import argparse
 import hashlib
 import json
 import os
@@ -100,6 +101,86 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+
+
+def apply_cli_overrides(argv: List[str]) -> None:
+    parser = argparse.ArgumentParser(
+        description="Run Roboticus behavioral soak scenarios against an isolated runtime."
+    )
+    parser.add_argument(
+        "--scenario",
+        action="append",
+        default=[],
+        help="Scenario name to run. May be repeated or comma-separated.",
+    )
+    parser.add_argument(
+        "--scenarios",
+        default="",
+        help="Comma-separated scenario names to run.",
+    )
+    parser.add_argument(
+        "--model",
+        default="",
+        help="Model route to inject into the isolated config. Release evidence must use a local route unless --allow-nonlocal-model is set.",
+    )
+    parser.add_argument(
+        "--allow-nonlocal-model",
+        action="store_true",
+        help="Allow a non-local model route for diagnostic runs only.",
+    )
+    parser.add_argument(
+        "--assume-quiesced",
+        action="store_true",
+        help="Skip the interactive resource-contention confirmation after intentionally quiescing the host.",
+    )
+    parser.add_argument(
+        "--label",
+        default="",
+        help="Report label used to derive a timestamped report path when --report-path is omitted.",
+    )
+    parser.add_argument(
+        "--output-dir",
+        default="",
+        help="Directory for the timestamped report path derived from --label.",
+    )
+    parser.add_argument(
+        "--report-path",
+        default="",
+        help="Exact report JSON path.",
+    )
+    args = parser.parse_args(argv[1:])
+
+    scenario_parts: List[str] = []
+    for raw in [*args.scenario, args.scenarios]:
+        scenario_parts.extend(part.strip() for part in raw.split(",") if part.strip())
+    if scenario_parts:
+        os.environ["SOAK_SCENARIOS"] = ",".join(scenario_parts)
+    if args.model:
+        os.environ["SOAK_LOCAL_MODEL"] = args.model.strip()
+    if args.allow_nonlocal_model:
+        os.environ["SOAK_ALLOW_NONLOCAL_MODEL"] = "1"
+    if args.assume_quiesced:
+        os.environ["SOAK_ASSUME_QUIESCED"] = "1"
+    if args.report_path:
+        os.environ["SOAK_REPORT_PATH"] = args.report_path
+    elif args.label:
+        output_dir = Path(args.output_dir or "/tmp").expanduser()
+        safe_label = re.sub(r"[^A-Za-z0-9_.-]+", "-", args.label.strip()).strip("-") or "behavior-soak"
+        stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime())
+        os.environ["SOAK_REPORT_PATH"] = str(output_dir / f"roboticus-{safe_label}-{stamp}.json")
+
+
+def should_apply_cli_overrides(argv: List[str]) -> bool:
+    if not argv:
+        return False
+    try:
+        return Path(argv[0]).resolve() == Path(__file__).resolve()
+    except OSError:
+        return Path(argv[0]).name == Path(__file__).name
+
+
+if should_apply_cli_overrides(sys.argv):
+    apply_cli_overrides(sys.argv)
 
 BASE_URL = os.environ.get("BASE_URL", "http://localhost:18790").rstrip("/")
 # Soak tests are long-running by design — timeouts must be extraordinarily high.
@@ -2493,6 +2574,8 @@ def check_promised_execution_liveness(resp: Dict[str, object], content: str) -> 
 
 def check_proactive_action_liveness(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
     lower = content.lower()
+    if has_framework_terminal_failure(content):
+        return False, "proactive-action turn ended in framework terminal failure without observed evidence"
     if has_observed_tool_execution(resp):
         return True, "proactive-action turn produced runtime evidence before finalization"
     if has_explicit_block_evidence(content):

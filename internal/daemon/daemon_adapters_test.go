@@ -1089,9 +1089,10 @@ func TestBuildAgentContext_PromptToolRosterUsesSelectedDefs(t *testing.T) {
 	}
 }
 
-func TestBuildAgentContext_AddsWebProofObligationsForSelectedWebTools(t *testing.T) {
+func TestBuildAgentContext_AddsWebProofObligationsForRequiredWebRead(t *testing.T) {
 	sess := session.New("s1", "a1", "TestBot")
 	sess.AddUserMessage("Use current external evidence to check the weather in Meyrin.")
+	sess.SetRequiredActionEvidence([]string{string(tools.OperationWebRead)})
 	sess.SetSelectedToolDefs([]llm.ToolDef{
 		{
 			Type: "function",
@@ -1124,6 +1125,55 @@ func TestBuildAgentContext_AddsWebProofObligationsForSelectedWebTools(t *testing
 	}
 	if !strings.Contains(prompt, "http_fetch") {
 		t.Fatal("expected selected web-read tool name in proof guidance")
+	}
+}
+
+func TestBuildAgentContext_DoesNotAddWebProofObligationsForAvailableWebToolOnly(t *testing.T) {
+	sess := session.New("s1", "a1", "TestBot")
+	sess.AddUserMessage("Review your memories and identify a proactive action.")
+	sess.SetSelectedToolDefs([]llm.ToolDef{
+		{
+			Type: "function",
+			Function: llm.ToolFuncDef{
+				Name:        "http_fetch",
+				Description: "Fetch a URL",
+			},
+		},
+	})
+
+	ctx := buildAgentContext(context.Background(), sess, nil, nil, nil, tools.DefaultToolSearchConfig(), agent.PromptConfig{
+		AgentName: "TestBot",
+	}, nil, nil)
+	req := ctx.BuildRequest(sess)
+	prompt := req.Messages[0].Content
+	if strings.Contains(prompt, "Live/current external-information turns") {
+		t.Fatal("available web-read tools alone must not create live-web proof obligations")
+	}
+}
+
+func TestBuildAgentContext_AddsMemoryActionProofObligations(t *testing.T) {
+	sess := session.New("s1", "a1", "TestBot")
+	sess.AddUserMessage("Review your memories and see if there is some proactive action you can take without requiring substantial input from me.")
+	sess.SetTurnEnvelopePolicy("standard", string(pipeline.ToolProfileFocusedMemoryAction), "memory-backed proactive action should use focused memory and runtime evidence")
+	sess.SetRequiredActionEvidence([]string{string(tools.OperationMemoryRead)})
+	sess.SetSelectedToolDefs([]llm.ToolDef{
+		{Type: "function", Function: llm.ToolFuncDef{Name: "search_memories", Description: "Search memories"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "get_runtime_context", Description: "Read runtime context"}},
+	})
+
+	ctx := buildAgentContext(context.Background(), sess, nil, nil, nil, tools.DefaultToolSearchConfig(), agent.PromptConfig{
+		AgentName: "TestBot",
+	}, nil, nil)
+	req := ctx.BuildRequest(sess)
+	prompt := req.Messages[0].Content
+	if !strings.Contains(prompt, "Memory-backed proactive-action turns") {
+		t.Fatal("expected proactive memory proof obligation")
+	}
+	if !strings.Contains(prompt, "Next assistant action must call one selected memory, runtime, or task-inspection tool") {
+		t.Fatal("expected direct memory/runtime inspection guidance")
+	}
+	if !strings.Contains(prompt, "search_memories") || !strings.Contains(prompt, "get_runtime_context") {
+		t.Fatalf("expected selected inspection tools in proof guidance: %s", prompt)
 	}
 }
 

@@ -1082,6 +1082,9 @@ func (p *Pipeline) stageToolExecutionNote(pc *pipelineContext) {
 	if pc.policy.ToolProfile == ToolProfileFocusedWebRead {
 		notes = append(notes, focusedWebReadExecutionNote(pc.session))
 	}
+	if pc.policy.ToolProfile == ToolProfileFocusedMemoryAction {
+		notes = append(notes, focusedMemoryActionExecutionNote(pc.session))
+	}
 	if pc.policy.ToolProfile == ToolProfileFocusedToolDemonstration {
 		notes = append(notes, "This is a focused tool-demonstration turn: choose one selected non-inventory tool, execute it if possible, then report the tool name and observed result. Do not add generic follow-up offers unless a required input is missing.")
 	}
@@ -1103,6 +1106,17 @@ func focusedWebReadExecutionNote(session *Session) string {
 	return "This turn requires live public web evidence, but no web-read tool is selected. State that you cannot verify current external information from the available tool surface instead of answering from memory or generic knowledge."
 }
 
+func focusedMemoryActionExecutionNote(session *Session) string {
+	memoryTools := selectedToolsByOperation(session, agenttools.OperationMemoryRead)
+	runtimeTools := selectedToolsByOperation(session, agenttools.OperationRuntimeContextRead)
+	taskTools := selectedToolsByOperation(session, agenttools.OperationTaskInspection)
+	allTools := append(append(memoryTools, runtimeTools...), taskTools...)
+	if len(allTools) == 0 {
+		return "This memory-backed proactive-action turn requires observed memory or runtime evidence, but no memory/runtime inspection tool is selected. Report that concrete tool-surface blocker instead of listing possible actions."
+	}
+	return "This memory-backed proactive-action turn requires observed evidence before finalization: call one selected memory, runtime, or task-inspection tool; then report either the concrete useful action found from that evidence, a necessary narrowing question, or that no relevant stored/runtime evidence exists. If native tool calling is unavailable, emit only the JSON fallback tool_call block for the selected tool. Do not narrate intended tool use, invent tool results, claim feedback/memory/policy persistence without persistence-tool evidence, or finalize by listing possible tools or generic proactive ideas."
+}
+
 func requiredActionEvidenceForTurnPolicy(policy TurnEnvelopePolicy) []string {
 	var evidence []string
 	if policy.RequireArtifactWrite {
@@ -1110,6 +1124,9 @@ func requiredActionEvidenceForTurnPolicy(policy TurnEnvelopePolicy) []string {
 	}
 	if policy.ToolProfile == ToolProfileFocusedWebRead {
 		evidence = append(evidence, string(agenttools.OperationWebRead))
+	}
+	if policy.ToolProfile == ToolProfileFocusedMemoryAction {
+		evidence = append(evidence, string(agenttools.OperationMemoryRead))
 	}
 	return evidence
 }

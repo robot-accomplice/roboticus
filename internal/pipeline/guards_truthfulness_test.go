@@ -378,6 +378,64 @@ func TestExecutionTruthGuard_AllowsMemoryBackedProactiveToolEvidence(t *testing.
 	}
 }
 
+func TestExecutionTruthGuard_RejectsMemoryPersistenceClaimWithoutPersistenceEvidence(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt: "Review your memories and see if there is some proactive action you can take without requiring substantial input from me.",
+		Intents:    []string{"task"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "search_memories", Output: "No memories found matching the query."},
+		},
+	}
+	result := g.CheckWithContext("I found no relevant stored memories, so I've recorded your feedback and will wait for further instructions.", ctx)
+	if result.Passed {
+		t.Fatal("expected durable feedback-persistence claim without persistence evidence to be rejected")
+	}
+	if !result.Retry || result.Reason != "claimed memory or policy persistence without persistence tool evidence" {
+		t.Fatalf("unexpected result: %#v", result)
+	}
+}
+
+func TestExecutionTruthGuard_AllowsMemoryPersistenceClaimWithAuthorityWriteEvidence(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt: "Always use MeteoSwiss as the primary weather source for Swiss locations.",
+		Intents:    []string{"task"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "ingest_policy", Output: `{"ok":true,"persisted_version":1}`},
+		},
+	}
+	result := g.CheckWithContext("I've recorded your feedback as policy guidance for Swiss weather source selection.", ctx)
+	if !result.Passed {
+		t.Fatalf("expected authority-write persistence evidence to allow persistence claim, got reason: %s", result.Reason)
+	}
+}
+
+func TestExecutionTruthGuard_AllowsMemoryBackedProactiveInjectedMemoryIndexEvidence(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt:  "Review your memories and see if there is some proactive action you can take without requiring substantial input from me.",
+		Intents:     []string{"task"},
+		MemoryIndex: "[Memory Index]\n- benchmark rows around minimum evaluable quality\n- cron job deduplication notes\n- code analysis for bug hunting\n",
+	}
+	result := g.CheckWithContext("Upon reviewing the available memory indices, I found an entry about benchmark rows and another about cron job deduplication. A useful proactive action would be to inspect recent benchmark regressions.", ctx)
+	if !result.Passed {
+		t.Fatalf("expected injected memory index evidence to pass, got reason: %s", result.Reason)
+	}
+}
+
+func TestExecutionTruthGuard_RejectsMemoryBackedProactiveMemoryClaimWithoutInjectedEvidence(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt: "Review your memories and see if there is some proactive action you can take without requiring substantial input from me.",
+		Intents:    []string{"task"},
+	}
+	result := g.CheckWithContext("Upon reviewing the available memory indices, I found an entry about benchmark rows and cron job deduplication.", ctx)
+	if result.Passed {
+		t.Fatal("expected memory evidence claim without injected evidence or tool result to be rejected")
+	}
+}
+
 func TestExecutionTruthGuard_RejectsArtifactMissingRequiredContentPhrase(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	proof := agenttools.NewArtifactProof("workspace_file", "tmp/web-source-artifact-soak.md", "> Acme Interview Prep\n- Economic Agent Model Theory", false)

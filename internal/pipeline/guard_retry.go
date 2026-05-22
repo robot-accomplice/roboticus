@@ -247,6 +247,9 @@ func retryWithGuardsDetailed(
 		lastReason = guardResult.RetryReason
 		lastViolations = append([]string(nil), guardResult.Violations...)
 		lastGuardContext = guardCtx
+		if shouldDiscardRejectedAssistantForRetry(policy, guardResult, guardCtx) {
+			session.DiscardLatestAssistantMessageWithoutToolCalls()
+		}
 	}
 
 	if !policy.ErrorOnExhaust {
@@ -254,6 +257,28 @@ func retryWithGuardsDetailed(
 	}
 	return run, fmt.Errorf("%w: after %d attempts, last reason: %s",
 		core.ErrGuardExhausted, policy.MaxRetries+1, lastReason)
+}
+
+func shouldDiscardRejectedAssistantForRetry(policy RetryPolicy, result ApplyResult, guardCtx *GuardContext) bool {
+	if !policy.PreserveChain {
+		return true
+	}
+	if guardCtx == nil || len(guardCtx.RequiredActionEvidence) == 0 {
+		return false
+	}
+	reason := strings.ToLower(strings.TrimSpace(result.RetryReason))
+	if strings.Contains(reason, "without") &&
+		(strings.Contains(reason, "evidence") || strings.Contains(reason, "proof")) {
+		return true
+	}
+	for _, violation := range result.Violations {
+		name := strings.TrimSpace(strings.SplitN(violation, ":", 2)[0])
+		switch name {
+		case "task_deferral", "execution_truth":
+			return true
+		}
+	}
+	return false
 }
 
 func retryInstructionForGuardResult(violations []string, reason string, guardCtx *GuardContext) string {
@@ -278,12 +303,28 @@ func retryInstructionForGuardResult(violations []string, reason string, guardCtx
 			if executionTruthNeedsArtifactWriteRetry(reason, guardCtx) {
 				return artifactWriteRetryInstruction(guardCtx)
 			}
+			if strings.TrimSpace(reason) == "claimed memory or policy persistence without persistence tool evidence" {
+				return memoryPersistenceRetryInstruction(guardCtx)
+			}
 			if executionTruthNeedsMemoryBackedActionRetry(reason, guardCtx) {
-				return "This is a memory-backed proactive-action turn. Use the selected memory tools or injected memory evidence before finalizing. If no relevant memory exists or access is blocked, report that concrete result. Do not substitute generic autonomy disclaimers for observed memory evidence."
+				return memoryBackedActionRetryInstruction(guardCtx)
 			}
 		}
 	}
 	return retryInstructionForViolations(violations)
+}
+
+func memoryBackedActionRetryInstruction(guardCtx *GuardContext) string {
+	tools := selectedMemoryActionTools(guardCtx)
+	if tools == "" {
+		tools = "a selected memory, runtime, or task-inspection tool"
+	}
+	return "This is a memory-backed proactive-action turn. Continue by calling " + tools +
+		" and finalize only from observed tool output or injected memory evidence. If native tool calling is unavailable, emit only the JSON fallback tool_call block for the selected tool. If no relevant evidence exists or access is blocked, report that concrete blocker. Do not say you searched, inspected, recalled, found, recorded, saved, stored, persisted, or remembered anything until matching tool evidence exists, and do not substitute generic autonomy disclaimers or possible-action lists for observed evidence."
+}
+
+func memoryPersistenceRetryInstruction(_ *GuardContext) string {
+	return "Revise without claiming durable memory, policy, or feedback persistence unless a selected persistence tool succeeded in this turn. If no persistence tool succeeded, say only what was observed and what remains possible; do not say feedback was recorded, saved, stored, persisted, or remembered."
 }
 
 func schedulerInventoryRetryInstruction(reason string, guardCtx *GuardContext) string {
@@ -436,6 +477,32 @@ func selectedArtifactWriteTools(guardCtx *GuardContext) string {
 	for _, name := range guardCtx.SelectedToolNames {
 		trimmed := strings.TrimSpace(name)
 		if trimmed == "" || !agenttools.WritesPersistentArtifact(trimmed) {
+			continue
+		}
+		key := strings.ToLower(trimmed)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		names = append(names, trimmed)
+	}
+	return strings.Join(names, " or ")
+}
+
+func selectedMemoryActionTools(guardCtx *GuardContext) string {
+	if guardCtx == nil {
+		return ""
+	}
+	allowed := map[agenttools.OperationClass]bool{
+		agenttools.OperationMemoryRead:         true,
+		agenttools.OperationRuntimeContextRead: true,
+		agenttools.OperationTaskInspection:     true,
+	}
+	names := make([]string, 0, len(guardCtx.SelectedToolNames))
+	seen := map[string]bool{}
+	for _, name := range guardCtx.SelectedToolNames {
+		trimmed := strings.TrimSpace(name)
+		if trimmed == "" || !allowed[agenttools.OperationClassForName(trimmed)] {
 			continue
 		}
 		key := strings.ToLower(trimmed)

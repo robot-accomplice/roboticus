@@ -150,6 +150,24 @@ func (s *Session) SetMessages(messages []llm.Message) {
 	s.messages = messages
 }
 
+// DiscardLatestAssistantMessageWithoutToolCalls removes an unsupported final
+// assistant prose message from live retry context while preserving observed
+// tool messages and tool-call correlation history. Guard-rejected final prose
+// must not become fresh prompt evidence for action-evidence retries.
+func (s *Session) DiscardLatestAssistantMessageWithoutToolCalls() bool {
+	if len(s.messages) == 0 {
+		return false
+	}
+	last := s.messages[len(s.messages)-1]
+	if last.Role != "assistant" || len(last.ToolCalls) > 0 {
+		return false
+	}
+	s.messages = s.messages[:len(s.messages)-1]
+	s.lastAssistantPhase = ""
+	s.pendingAction = nil
+	return true
+}
+
 // AddUserMessage appends a user message.
 func (s *Session) AddUserMessage(content string) {
 	s.AddUserMessageWithTopic(content, "")

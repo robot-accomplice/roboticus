@@ -446,9 +446,49 @@ func TestStageToolExecutionNote_FocusedWebReadDirectsSelectedWebToolUse(t *testi
 	}
 }
 
+func TestStageToolExecutionNote_FocusedMemoryActionDirectsEvidenceUse(t *testing.T) {
+	pipe := New(PipelineDeps{})
+	sess := NewSession("sess-memory-action-note", "agent-1", "Test")
+	sess.SetSelectedToolDefs([]llm.ToolDef{
+		{Type: "function", Function: llm.ToolFuncDef{Name: "search_memories"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "get_runtime_context"}},
+	})
+	pc := &pipelineContext{
+		session: sess,
+		content: "Review your memories and see if there is some proactive action you can take without requiring substantial input from me.",
+		tr:      NewTraceRecorder(),
+		policy: TurnEnvelopePolicy{
+			ToolProfile:    ToolProfileFocusedMemoryAction,
+			MaxTools:       8,
+			AllowRetrieval: true,
+		},
+	}
+
+	pipe.stageToolExecutionNote(pc)
+
+	note := sess.TurnExecutionNote()
+	for _, want := range []string{
+		"memory-backed proactive-action",
+		"call one selected memory, runtime, or task-inspection tool",
+		"or finalize by listing possible tools",
+	} {
+		if !strings.Contains(note, want) {
+			t.Fatalf("turn execution note missing %q: %q", want, note)
+		}
+	}
+}
+
 func TestRequiredActionEvidenceForTurnPolicy_FocusedWebRead(t *testing.T) {
 	got := requiredActionEvidenceForTurnPolicy(TurnEnvelopePolicy{ToolProfile: ToolProfileFocusedWebRead})
 	want := []string{string(agenttools.OperationWebRead)}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("required evidence = %#v, want %#v", got, want)
+	}
+}
+
+func TestRequiredActionEvidenceForTurnPolicy_FocusedMemoryAction(t *testing.T) {
+	got := requiredActionEvidenceForTurnPolicy(TurnEnvelopePolicy{ToolProfile: ToolProfileFocusedMemoryAction})
+	want := []string{string(agenttools.OperationMemoryRead)}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("required evidence = %#v, want %#v", got, want)
 	}
@@ -2615,9 +2655,9 @@ func TestPipeline_WebEvidenceRequiredBlocksAfterRepeatedNoToolAnswer(t *testing.
 	}
 	lower := strings.ToLower(out.Content)
 	for _, want := range []string{
-		"required live web evidence was not produced",
-		"selected web-read tools were available",
-		"no successful web-read tool call completed",
+		"web-read execution failed because",
+		"selected web-read tools",
+		"https://example.com",
 	} {
 		if !strings.Contains(lower, want) {
 			t.Fatalf("output missing %q: %q", want, out.Content)

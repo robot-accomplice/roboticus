@@ -609,6 +609,8 @@ func (p *Pipeline) buildGuardContext(session *Session) *GuardContext {
 		AgentName:              session.AgentName,
 		DestinationRoot:        session.DestinationTargetRoot(),
 		InspectionRoots:        session.InspectionTargetRoots(),
+		MemoryContext:          session.MemoryContext(),
+		MemoryIndex:            session.MemoryIndex(),
 		RequiredActionEvidence: session.RequiredActionEvidence(),
 	}
 

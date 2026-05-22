@@ -578,6 +578,21 @@ func TestDeriveTurnEnvelopePolicy_FreshExternalInfoUsesFocusedWebProfile(t *test
 	}
 }
 
+func TestDeriveTurnEnvelopePolicy_MemoryBackedProactiveActionUsesFocusedMemoryProfile(t *testing.T) {
+	prompt := "Review your memories and see if there is some proactive action you can take without requiring substantial input from me."
+	synthesis := SynthesizeTaskState(prompt, 1, []string{"memory proactive action runtime"})
+	got := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
+	if got.ToolProfile != ToolProfileFocusedMemoryAction {
+		t.Fatalf("ToolProfile = %q, want %q", got.ToolProfile, ToolProfileFocusedMemoryAction)
+	}
+	if !got.AllowRetrieval {
+		t.Fatal("memory-backed proactive action should allow retrieval")
+	}
+	if got.MaxTools != 8 {
+		t.Fatalf("MaxTools = %d, want 8", got.MaxTools)
+	}
+}
+
 func TestDeriveTurnEnvelopePolicy_MediaURLProjectionDoesNotForceWebRead(t *testing.T) {
 	prompt := "review this\n[image url: https://example.com/diagram.png]"
 	synthesis := SynthesizeTaskState(prompt, 1, []string{"web search current weather forecast news price score"})
@@ -1028,6 +1043,43 @@ func TestApplyToolPolicy_ToolDemonstrationOverridesUnsafePins(t *testing.T) {
 	}
 	if got[0] != "inventory_projects" {
 		t.Fatalf("first tool = %q, want inventory_projects ahead of inventory tools; got %v", got[0], got)
+	}
+}
+
+func TestApplyToolPolicy_FocusedMemoryActionExcludesUnrelatedWebAndWriteTools(t *testing.T) {
+	sess := session.New("sess-memory-action", "agent-1", "Test")
+	pruner := &countingPolicyPruner{
+		fn: func(_ context.Context, _ *session.Session) ([]llm.ToolDef, agenttools.ToolSearchStats, error) {
+			return []llm.ToolDef{
+				{Type: "function", Function: llm.ToolFuncDef{Name: "http_fetch"}},
+				{Type: "function", Function: llm.ToolFuncDef{Name: "write_file"}},
+				{Type: "function", Function: llm.ToolFuncDef{Name: "search_memories"}},
+				{Type: "function", Function: llm.ToolFuncDef{Name: "get_runtime_context"}},
+				{Type: "function", Function: llm.ToolFuncDef{Name: "get_subagent_status"}},
+				{Type: "function", Function: llm.ToolFuncDef{Name: "inventory_projects"}},
+			}, agenttools.ToolSearchStats{CandidatesSelected: 6, EmbeddingStatus: "ok"}, nil
+		},
+	}
+	_, err := (TurnEnvelopePolicy{
+		Weight:         TurnWeightStandard,
+		MaxTools:       8,
+		ToolProfile:    ToolProfileFocusedMemoryAction,
+		AllowRetrieval: true,
+	}).applyToolPolicy(context.Background(), sess, pruner)
+	if err != nil {
+		t.Fatalf("applyToolPolicy: %v", err)
+	}
+	got := toolDefNamesForPolicy(sess.SelectedToolDefs())
+	if containsString(got, "http_fetch") || containsString(got, "write_file") {
+		t.Fatalf("memory action should exclude unrelated web/write tools; got %v", got)
+	}
+	for _, want := range []string{"search_memories", "get_runtime_context", "get_subagent_status", "inventory_projects"} {
+		if !containsString(got, want) {
+			t.Fatalf("memory action should retain %s; got %v", want, got)
+		}
+	}
+	if got[0] != "search_memories" {
+		t.Fatalf("first tool = %q, want search_memories; got %v", got[0], got)
 	}
 }
 

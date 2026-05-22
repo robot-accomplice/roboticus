@@ -195,7 +195,8 @@ func (t *replayProtectedTestTool) Execute(_ context.Context, _ string, _ *agentt
 }
 
 type readOnlySearchTool struct {
-	calls int
+	calls    int
+	lastArgs string
 }
 
 func (t *readOnlySearchTool) Name() string               { return "search_memories" }
@@ -204,8 +205,9 @@ func (t *readOnlySearchTool) Risk() agenttools.RiskLevel { return agenttools.Ris
 func (t *readOnlySearchTool) ParameterSchema() json.RawMessage {
 	return json.RawMessage(`{"type":"object"}`)
 }
-func (t *readOnlySearchTool) Execute(_ context.Context, _ string, _ *agenttools.Context) (*agenttools.Result, error) {
+func (t *readOnlySearchTool) Execute(_ context.Context, args string, _ *agenttools.Context) (*agenttools.Result, error) {
 	t.calls++
+	t.lastArgs = args
 	return &agenttools.Result{Output: "found prior notes", Source: "builtin"}, nil
 }
 
@@ -1577,6 +1579,83 @@ func TestLoop_RejectsToolCallOutsideSelectedToolSurface(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("expected tool_call_blocked event")
+	}
+}
+
+func TestLoop_ExecutesTextFallbackToolCallThroughCanonicalPath(t *testing.T) {
+	mock := &mockCompleter{
+		responses: []*llm.Response{
+			{
+				Model:    "gemma3",
+				Provider: "ollama",
+				Content:  "```json\n{\"tool_call\":{\"name\":\"search_memories\",\"params\":{}}}\n```",
+			},
+			{Model: "gemma3", Provider: "ollama", Content: "Found release checklist notes."},
+		},
+	}
+	reg := NewToolRegistry()
+	tool := &readOnlySearchTool{}
+	reg.Register(tool)
+	recorder := &recordingToolCallRecorder{}
+	contextBuilder := NewContextBuilder(DefaultContextConfig())
+	contextBuilder.SetTools([]llm.ToolDef{{
+		Type: "function",
+		Function: llm.ToolFuncDef{
+			Name:        "search_memories",
+			Description: "Search memories",
+			Parameters:  json.RawMessage(`{"type":"object"}`),
+		},
+	}})
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+		LLM:      mock,
+		Tools:    reg,
+		Recorder: recorder,
+		Context:  contextBuilder,
+	})
+
+	session := NewSession("sess-1", "agent-1", "TestBot")
+	session.SetSelectedToolDefs([]llm.ToolDef{{
+		Type: "function",
+		Function: llm.ToolFuncDef{
+			Name:        "search_memories",
+			Description: "Search memories",
+			Parameters:  json.RawMessage(`{"type":"object"}`),
+		},
+	}})
+	session.AddUserMessage("review your memories for something proactive")
+	obs := &recordingObserver{}
+	ctx := llm.WithInferenceObserver(core.WithTurnID(context.Background(), "turn-text-fallback-tool"), obs)
+
+	result, err := loop.Run(ctx, session)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result != "Found release checklist notes." {
+		t.Fatalf("result = %q", result)
+	}
+	if tool.calls != 1 {
+		t.Fatalf("tool Execute called %d times, want 1", tool.calls)
+	}
+	if !strings.Contains(tool.lastArgs, "review your memories for something proactive") {
+		t.Fatalf("tool args = %q, want query normalized from current user request", tool.lastArgs)
+	}
+	if len(recorder.records) != 1 || recorder.records[0].ToolName != "search_memories" {
+		t.Fatalf("expected one recorded search_memories call, got %+v", recorder.records)
+	}
+	found := false
+	for _, ev := range obs.events {
+		if ev.eventType == "text_fallback_tool_call_parsed" {
+			found = true
+			if got := ev.details["tool_name"]; got != "search_memories" {
+				t.Fatalf("tool_name = %v, want search_memories", got)
+			}
+			if got := ev.details["selected"]; got != true {
+				t.Fatalf("selected = %v, want true", got)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("expected text_fallback_tool_call_parsed event")
 	}
 }
 

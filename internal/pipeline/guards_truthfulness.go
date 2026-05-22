@@ -292,6 +292,14 @@ func (g *ExecutionTruthGuard) CheckWithContext(content string, ctx *GuardContext
 		}
 	}
 
+	if responseClaimsPersistentMemoryMutation(content) && !hasSuccessfulMemoryPersistenceEvidence(ctx.ToolResults) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "claimed memory or policy persistence without persistence tool evidence",
+		}
+	}
+
 	// Check 2c: Inspection-backed listing/reporting turns must surface concrete
 	// observed entries, not only meta-claims that a list existed.
 	if inspectionListingCoverageRequired(ctx.UserPrompt) {
@@ -584,10 +592,98 @@ func responseDeniesPersistentArtifactMutation(lower string) bool {
 	return containsAnyMarker(lower, denialMarkers)
 }
 
+func responseClaimsPersistentMemoryMutation(content string) bool {
+	lower := normalizeArtifactClaimText(content)
+	if responseDeniesPersistentMemoryMutation(lower) {
+		return false
+	}
+	claimMarkers := []string{
+		"recorded your feedback",
+		"recorded that feedback",
+		"recorded this feedback",
+		"saved your feedback",
+		"stored your feedback",
+		"persisted your feedback",
+		"added this to memory",
+		"added that to memory",
+		"saved this to memory",
+		"saved that to memory",
+		"stored this in memory",
+		"stored that in memory",
+		"persisted this in memory",
+		"persisted that in memory",
+		"i will remember that",
+		"i'll remember that",
+		"i have remembered",
+		"i've remembered",
+		"i have recorded your",
+		"i've recorded your",
+		"i have recorded this",
+		"i've recorded this",
+		"i have recorded that",
+		"i've recorded that",
+		"i have saved your",
+		"i've saved your",
+		"i have saved this",
+		"i've saved this",
+		"i have saved that",
+		"i've saved that",
+		"i have stored your",
+		"i've stored your",
+		"i have stored this",
+		"i've stored this",
+		"i have stored that",
+		"i've stored that",
+	}
+	return containsAnyMarker(lower, claimMarkers)
+}
+
+func responseDeniesPersistentMemoryMutation(lower string) bool {
+	denialMarkers := []string{
+		"not recorded",
+		"not saved",
+		"not stored",
+		"not persisted",
+		"was not recorded",
+		"was not saved",
+		"was not stored",
+		"was not persisted",
+		"could not record",
+		"couldn't record",
+		"could not save",
+		"couldn't save",
+		"could not store",
+		"couldn't store",
+		"unable to record",
+		"unable to save",
+		"unable to store",
+		"no memory was created",
+		"no policy was ingested",
+		"cannot persist",
+		"can't persist",
+		"do not persist",
+	}
+	return containsAnyMarker(lower, denialMarkers)
+}
+
 func artifactWriteToolAttempted(results []ToolResultEntry) bool {
 	for _, tr := range results {
 		if agenttools.WritesPersistentArtifact(tr.ToolName) {
 			return true
+		}
+	}
+	return false
+}
+
+func hasSuccessfulMemoryPersistenceEvidence(results []ToolResultEntry) bool {
+	for _, tr := range results {
+		switch agenttools.OperationClassForName(tr.ToolName) {
+		case agenttools.OperationAuthorityWrite, agenttools.OperationDataWrite:
+			if !toolResultSignalsFailure(tr) {
+				return true
+			}
+		default:
+			continue
 		}
 	}
 	return false
@@ -618,7 +714,33 @@ func memoryBackedActionHasEvidenceOrBlocker(ctx *GuardContext, content string) b
 			return true
 		}
 	}
+	if memoryArtifactEvidenceAvailable(ctx) && contentMentionsMemoryArtifactEvidence(lower) {
+		return true
+	}
 	return false
+}
+
+func memoryArtifactEvidenceAvailable(ctx *GuardContext) bool {
+	if ctx == nil {
+		return false
+	}
+	return strings.TrimSpace(ctx.MemoryContext) != "" || strings.TrimSpace(ctx.MemoryIndex) != ""
+}
+
+func contentMentionsMemoryArtifactEvidence(lower string) bool {
+	return containsAnyMarker(lower, []string{
+		"available memory",
+		"found an entry",
+		"found entries",
+		"found references",
+		"memory index",
+		"memory indices",
+		"memory suggests",
+		"retrieved evidence",
+		"reviewing my memories",
+		"stored memory",
+		"working memory",
+	})
 }
 
 func hasSuccessfulArtifactWriteEvidence(results []ToolResultEntry) bool {

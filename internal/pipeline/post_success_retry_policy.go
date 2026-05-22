@@ -113,10 +113,35 @@ func liveWebEvidenceBlockedOutcomeForGuardExhaustion(result ApplyResult, ctx *Gu
 	}
 	tools := selectedSourceReadTools(ctx)
 	if tools != "" {
-		return "Error: Required live web evidence was not produced. Selected web-read tools were available (" +
-			tools + "), but no successful web-read tool call completed for this turn. Nothing further was completed.", true
+		return noSuccessfulWebReadToolCallBlocker(ctx, tools), true
 	}
-	return "Error: Required live web evidence was not produced. No successful web-read tool call completed for this turn. Nothing further was completed.", true
+	return "Error: Web-read execution failed because no web-read tool produced successful evidence for this turn. Nothing further was completed.", true
+}
+
+func noSuccessfulWebReadToolCallBlocker(ctx *GuardContext, tools string) string {
+	if urls := ExpectedSourceURLs(ctx.UserPrompt + "\n" + ctx.OriginalUserPrompt); len(urls) > 0 {
+		return "Error: Web-read execution failed because the selected web-read tools (" +
+			tools + ") were not executed for the required source URL(s): " +
+			strings.Join(urls, ", ") + ". Nothing further was completed."
+	}
+	if sourceDiscoveryToolSelected(ctx) {
+		return "Error: Web-read execution failed because the selected source-discovery/web-read tools (" +
+			tools + ") did not produce a successful source observation. Nothing further was completed."
+	}
+	return "Error: Web-read execution failed because the request did not include an explicit source URL and no API-backed source-discovery search tool was configured. Configure an API-backed web_search provider or provide a source URL. Nothing further was completed."
+}
+
+func sourceDiscoveryToolSelected(ctx *GuardContext) bool {
+	if ctx == nil {
+		return false
+	}
+	for _, name := range ctx.SelectedToolNames {
+		normalized := strings.ToLower(strings.TrimSpace(name))
+		if normalized == "web_search" || normalized == "search_web" || normalized == "source_search" {
+			return true
+		}
+	}
+	return false
 }
 
 func failedSourceReadToolSummaries(ctx *GuardContext) string {
@@ -307,6 +332,9 @@ func firstWebEvidenceSummaryLine(output string) string {
 			continue
 		}
 		lower := strings.ToLower(line)
+		if webEvidenceWrapperLine(lower) {
+			continue
+		}
 		if strings.HasPrefix(lower, "url:") ||
 			strings.HasPrefix(lower, "page url:") ||
 			strings.HasPrefix(lower, "source url:") ||
@@ -322,6 +350,17 @@ func firstWebEvidenceSummaryLine(output string) string {
 		return line
 	}
 	return ""
+}
+
+func webEvidenceWrapperLine(lower string) bool {
+	return lower == "page" ||
+		lower == "snapshot" ||
+		lower == "events" ||
+		lower == "console" ||
+		strings.HasPrefix(lower, "ran playwright code") ||
+		strings.HasPrefix(lower, "```") ||
+		strings.HasPrefix(lower, "await page.") ||
+		strings.HasPrefix(lower, "console:")
 }
 
 func parseWebReadEvidence(output string) webReadEvidence {

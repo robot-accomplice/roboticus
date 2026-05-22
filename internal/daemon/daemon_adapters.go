@@ -270,6 +270,10 @@ func (a *prunerAdapter) resolvedSearchConfig(sess *session.Session) agenttools.T
 		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude,
 			"inventory_projects", "list_directory", "glob_files", "read_file", "get_runtime_context",
 		)
+	case string(pipeline.ToolProfileFocusedMemoryAction):
+		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude,
+			"search_memories", "recall_memory", "get_memory_stats", "get_runtime_context", "get_subagent_status",
+		)
 	}
 	return cfg
 }
@@ -618,8 +622,7 @@ func buildTurnProofObligations(sess *session.Session, defs []llm.ToolDef) string
 	}
 	var obligations []string
 	latestUser := strings.ToLower(latestUserMessageContent(sess))
-	requiresWebRead := hasRequiredOperation(sess, agenttools.OperationWebRead) ||
-		hasSelectedOperation(defs, agenttools.OperationWebRead)
+	requiresWebRead := hasRequiredOperation(sess, agenttools.OperationWebRead)
 	if requiresWebRead {
 		webReadTools := selectedOperationNames(defs, agenttools.OperationWebRead)
 		obligations = append(obligations,
@@ -631,6 +634,20 @@ func buildTurnProofObligations(sess *session.Session, defs []llm.ToolDef) string
 		)
 		if len(webReadTools) > 0 {
 			obligations = append(obligations, "- Selected web-read tool(s): "+strings.Join(webReadTools, " or ")+".")
+		}
+	}
+	if hasRequiredOperation(sess, agenttools.OperationMemoryRead) && sess.TurnToolProfile() == string(pipeline.ToolProfileFocusedMemoryAction) {
+		inspectionTools := selectedOperationNames(defs, agenttools.OperationMemoryRead)
+		inspectionTools = append(inspectionTools, selectedOperationNames(defs, agenttools.OperationRuntimeContextRead)...)
+		inspectionTools = append(inspectionTools, selectedOperationNames(defs, agenttools.OperationTaskInspection)...)
+		obligations = append(obligations,
+			"- Memory-backed proactive-action turns must finalize from observed memory/runtime evidence, a concrete evidence-access blocker, or a necessary narrowing question.",
+			"- Next assistant action must call one selected memory, runtime, or task-inspection tool when no same-turn observation or blocker exists.",
+			"- If native tool calling is unavailable, the next response must be only the JSON fallback tool_call block for the selected tool; do not narrate the intended tool use.",
+			"- Do not answer by listing possible tools, generic proactive ideas, or future plans without observed evidence.",
+		)
+		if len(inspectionTools) > 0 {
+			obligations = append(obligations, "- Selected memory/runtime inspection tool(s): "+strings.Join(inspectionTools, " or ")+".")
 		}
 	}
 	if strings.Contains(latestUser, "includes the phrase") || strings.Contains(latestUser, "include the phrase") {
@@ -670,15 +687,6 @@ func hasRequiredOperation(sess *session.Session, op agenttools.OperationClass) b
 	}
 	for _, item := range sess.RequiredActionEvidence() {
 		if agenttools.OperationClass(strings.TrimSpace(item)) == op {
-			return true
-		}
-	}
-	return false
-}
-
-func hasSelectedOperation(defs []llm.ToolDef, op agenttools.OperationClass) bool {
-	for _, def := range defs {
-		if agenttools.OperationClassForName(def.Function.Name) == op {
 			return true
 		}
 	}

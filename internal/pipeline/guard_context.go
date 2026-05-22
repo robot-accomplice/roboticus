@@ -28,6 +28,12 @@ type GuardContext struct {
 	// ToolResults are (tool_name, output) pairs from tool calls in this turn.
 	ToolResults []ToolResultEntry
 
+	// MemoryContext and MemoryIndex are the retrieval artifacts injected into
+	// the current model request. They are evidence inputs for memory-backed
+	// tasks even when no explicit memory tool call is needed.
+	MemoryContext string
+	MemoryIndex   string
+
 	// SelectedToolNames are the tool names selected for the current LLM request
 	// before execution. They prove capability availability; ToolResults prove
 	// execution outcome.
