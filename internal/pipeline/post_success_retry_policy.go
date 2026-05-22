@@ -270,6 +270,31 @@ func webReadOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (st
 	return webReadOutcomeFromEvidence(ctx)
 }
 
+func projectWebReadResultFromToolEvidence(result ApplyResult, ctx *GuardContext) (string, bool) {
+	if !result.RetryRequested || ctx == nil {
+		return "", false
+	}
+	if requestedActionClass(ctx) != agenttools.OperationWebRead {
+		return "", false
+	}
+	if !webReadRetryReasonRecoverableFromEvidence(result.RetryReason) {
+		return "", false
+	}
+	return webReadOutcomeFromEvidence(ctx)
+}
+
+func webReadRetryReasonRecoverableFromEvidence(reason string) bool {
+	lower := strings.ToLower(strings.TrimSpace(reason))
+	if lower == "" {
+		return false
+	}
+	return strings.Contains(lower, "successful web evidence") ||
+		strings.Contains(lower, "observed web evidence") ||
+		strings.Contains(lower, "falsely denied capability") ||
+		strings.Contains(lower, "web-read evidence") ||
+		strings.Contains(lower, "web evidence")
+}
+
 func webReadOutcomeFromEvidence(ctx *GuardContext) (string, bool) {
 	if ctx == nil {
 		return "", false

@@ -2668,7 +2668,7 @@ func TestPipeline_WebEvidenceRequiredBlocksAfterRepeatedNoToolAnswer(t *testing.
 	}
 }
 
-func TestPipeline_WebEvidenceIgnoredAfterSuccessfulReadRecoversFromEvidence(t *testing.T) {
+func TestPipeline_WebEvidenceIgnoredAfterSuccessfulReadRecoversFromEvidenceWithoutRetry(t *testing.T) {
 	store := testutil.TempStore(t)
 	exec := &executionNoteCaptureExecutor{
 		responses: []string{
@@ -2711,8 +2711,8 @@ func TestPipeline_WebEvidenceIgnoredAfterSuccessfulReadRecoversFromEvidence(t *t
 		strings.Contains(strings.ToLower(out.Content), "did not return usable") {
 		t.Fatalf("output preserved contradicted model answer instead of observed evidence: %q", out.Content)
 	}
-	if exec.calls != 3 {
-		t.Fatalf("executor calls = %d, want bounded guard attempts before deterministic recovery", exec.calls)
+	if exec.calls != 1 {
+		t.Fatalf("executor calls = %d, want deterministic recovery from observed web evidence without guard retries", exec.calls)
 	}
 }
 

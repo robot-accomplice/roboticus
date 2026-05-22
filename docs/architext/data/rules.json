@@ -282,6 +282,348 @@
         "edit": false,
         "delete": false
       }
+    },
+    {
+      "id": "state-your-assumptions-explicitly-if-uncertain-a",
+      "title": "State your assumptions explicitly",
+      "summary": "State your assumptions explicitly. If uncertain, ask.",
+      "category": "Agent Collaboration",
+      "criticality": "medium",
+      "order": 140,
+      "source": "maintainer",
+      "rationale": "Migrated from AGENTS.md so model-specific instruction files can point at one model-agnostic rules source.",
+      "appliesTo": [
+        "agent instructions",
+        "project rules"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
+      "id": "if-multiple-interpretations-exist-present-them-d",
+      "title": "If multiple interpretations exist, present them - d...",
+      "summary": "If multiple interpretations exist, present them - don't pick silently.",
+      "category": "Agent Collaboration",
+      "criticality": "medium",
+      "order": 150,
+      "source": "maintainer",
+      "rationale": "Migrated from AGENTS.md so model-specific instruction files can point at one model-agnostic rules source.",
+      "appliesTo": [
+        "agent instructions",
+        "project rules"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
+      "id": "if-a-simpler-approach-exists-say-so-push-back-wh",
+      "title": "If a simpler approach exists, say so",
+      "summary": "If a simpler approach exists, say so. Push back when warranted.",
+      "category": "Agent Collaboration",
+      "criticality": "medium",
+      "order": 160,
+      "source": "maintainer",
+      "rationale": "Migrated from AGENTS.md so model-specific instruction files can point at one model-agnostic rules source.",
+      "appliesTo": [
+        "agent instructions",
+        "project rules"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
+      "id": "if-something-is-unclear-stop-name-what-s-confusi",
+      "title": "If something is unclear, stop",
+      "summary": "If something is unclear, stop. Name what's confusing. Ask.",
+      "category": "Agent Collaboration",
+      "criticality": "medium",
+      "order": 170,
+      "source": "maintainer",
+      "rationale": "Migrated from AGENTS.md so model-specific instruction files can point at one model-agnostic rules source.",
+      "appliesTo": [
+        "agent instructions",
+        "project rules"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
+      "id": "no-features-beyond-what-was-asked",
+      "title": "No features beyond what was asked",
+      "summary": "No features beyond what was asked.",
+      "category": "Agent Collaboration",
+      "criticality": "medium",
+      "order": 180,
+      "source": "maintainer",
+      "rationale": "Migrated from AGENTS.md so model-specific instruction files can point at one model-agnostic rules source.",
+      "appliesTo": [
+        "agent instructions",
+        "project rules"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
+      "id": "no-abstractions-for-single-use-code",
+      "title": "No abstractions for single-use code",
+      "summary": "No abstractions for single-use code.",
+      "category": "Agent Collaboration",
+      "criticality": "medium",
+      "order": 190,
+      "source": "maintainer",
+      "rationale": "Migrated from AGENTS.md so model-specific instruction files can point at one model-agnostic rules source.",
+      "appliesTo": [
+        "agent instructions",
+        "project rules"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
+      "id": "no-flexibility-or-configurability-that-wasn-t-re",
+      "title": "No \"flexibility\" or \"configurability\" that wasn't r...",
+      "summary": "No \"flexibility\" or \"configurability\" that wasn't requested.",
+      "category": "Agent Collaboration",
+      "criticality": "medium",
+      "order": 200,
+      "source": "maintainer",
+      "rationale": "Migrated from AGENTS.md so model-specific instruction files can point at one model-agnostic rules source.",
+      "appliesTo": [
+        "agent instructions",
+        "project rules"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
+      "id": "no-error-handling-for-impossible-scenarios",
+      "title": "No error handling for impossible scenarios",
+      "summary": "No error handling for impossible scenarios.",
+      "category": "Agent Collaboration",
+      "criticality": "medium",
+      "order": 210,
+      "source": "maintainer",
+      "rationale": "Migrated from AGENTS.md so model-specific instruction files can point at one model-agnostic rules source.",
+      "appliesTo": [
+        "agent instructions",
+        "project rules"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
+      "id": "if-you-write-200-lines-and-it-could-be-50-rewrit",
+      "title": "If you write 200 lines and it could be 50, rewrite it",
+      "summary": "If you write 200 lines and it could be 50, rewrite it.",
+      "category": "Agent Collaboration",
+      "criticality": "medium",
+      "order": 220,
+      "source": "maintainer",
+      "rationale": "Migrated from AGENTS.md so model-specific instruction files can point at one model-agnostic rules source.",
+      "appliesTo": [
+        "agent instructions",
+        "project rules"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
+      "id": "don-t-improve-adjacent-code-comments-or-formatti",
+      "title": "Don't \"improve\" adjacent code, comments, or formatting",
+      "summary": "Don't \"improve\" adjacent code, comments, or formatting.",
+      "category": "Agent Collaboration",
+      "criticality": "medium",
+      "order": 230,
+      "source": "maintainer",
+      "rationale": "Migrated from AGENTS.md so model-specific instruction files can point at one model-agnostic rules source.",
+      "appliesTo": [
+        "agent instructions",
+        "project rules"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
+      "id": "don-t-refactor-things-that-aren-t-broken",
+      "title": "Don't refactor things that aren't broken",
+      "summary": "Don't refactor things that aren't broken.",
+      "category": "Agent Collaboration",
+      "criticality": "medium",
+      "order": 240,
+      "source": "maintainer",
+      "rationale": "Migrated from AGENTS.md so model-specific instruction files can point at one model-agnostic rules source.",
+      "appliesTo": [
+        "agent instructions",
+        "project rules"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
+      "id": "match-existing-style-even-if-you-d-do-it-differe",
+      "title": "Match existing style, even if you'd do it differently",
+      "summary": "Match existing style, even if you'd do it differently.",
+      "category": "Agent Collaboration",
+      "criticality": "medium",
+      "order": 250,
+      "source": "maintainer",
+      "rationale": "Migrated from AGENTS.md so model-specific instruction files can point at one model-agnostic rules source.",
+      "appliesTo": [
+        "agent instructions",
+        "project rules"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
+      "id": "if-you-notice-unrelated-dead-code-mention-it-don",
+      "title": "If you notice unrelated dead code, mention it - don...",
+      "summary": "If you notice unrelated dead code, mention it - don't delete it.",
+      "category": "Agent Collaboration",
+      "criticality": "medium",
+      "order": 260,
+      "source": "maintainer",
+      "rationale": "Migrated from AGENTS.md so model-specific instruction files can point at one model-agnostic rules source.",
+      "appliesTo": [
+        "agent instructions",
+        "project rules"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
+      "id": "remove-imports-variables-functions-that-your-cha",
+      "title": "Remove imports/variables/functions that YOUR change...",
+      "summary": "Remove imports/variables/functions that YOUR changes made unused.",
+      "category": "Agent Collaboration",
+      "criticality": "medium",
+      "order": 270,
+      "source": "maintainer",
+      "rationale": "Migrated from AGENTS.md so model-specific instruction files can point at one model-agnostic rules source.",
+      "appliesTo": [
+        "agent instructions",
+        "project rules"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
+      "id": "don-t-remove-pre-existing-dead-code-unless-asked",
+      "title": "Don't remove pre-existing dead code unless asked",
+      "summary": "Don't remove pre-existing dead code unless asked.",
+      "category": "Agent Collaboration",
+      "criticality": "medium",
+      "order": 280,
+      "source": "maintainer",
+      "rationale": "Migrated from AGENTS.md so model-specific instruction files can point at one model-agnostic rules source.",
+      "appliesTo": [
+        "agent instructions",
+        "project rules"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
+      "id": "add-validation-write-tests-for-invalid-inputs-th",
+      "title": "\"Add validation\" → \"Write tests for invalid inputs,...",
+      "summary": "\"Add validation\" → \"Write tests for invalid inputs, then make them pass\"",
+      "category": "Agent Collaboration",
+      "criticality": "medium",
+      "order": 290,
+      "source": "maintainer",
+      "rationale": "Migrated from AGENTS.md so model-specific instruction files can point at one model-agnostic rules source.",
+      "appliesTo": [
+        "agent instructions",
+        "project rules"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
+      "id": "fix-the-bug-write-a-test-that-reproduces-it-then",
+      "title": "\"Fix the bug\" → \"Write a test that reproduces it, t...",
+      "summary": "\"Fix the bug\" → \"Write a test that reproduces it, then make it pass\"",
+      "category": "Agent Collaboration",
+      "criticality": "medium",
+      "order": 300,
+      "source": "maintainer",
+      "rationale": "Migrated from AGENTS.md so model-specific instruction files can point at one model-agnostic rules source.",
+      "appliesTo": [
+        "agent instructions",
+        "project rules"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
+      "id": "refactor-x-ensure-tests-pass-before-and-after",
+      "title": "\"Refactor X\" → \"Ensure tests pass before and after\"",
+      "summary": "\"Refactor X\" → \"Ensure tests pass before and after\"",
+      "category": "Agent Collaboration",
+      "criticality": "medium",
+      "order": 310,
+      "source": "maintainer",
+      "rationale": "Migrated from AGENTS.md so model-specific instruction files can point at one model-agnostic rules source.",
+      "appliesTo": [
+        "agent instructions",
+        "project rules"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
+      "id": "step-verify-check",
+      "title": "[Step] → verify",
+      "summary": "[Step] → verify: [check]",
+      "category": "Agent Collaboration",
+      "criticality": "medium",
+      "order": 320,
+      "source": "maintainer",
+      "rationale": "Migrated from AGENTS.md so model-specific instruction files can point at one model-agnostic rules source.",
+      "appliesTo": [
+        "agent instructions",
+        "project rules"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
     }
   ]
 }

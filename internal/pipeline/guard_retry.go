@@ -231,6 +231,21 @@ func retryWithGuardsDetailed(
 			}
 			guardResult = projectedResult
 		}
+		if projected, ok := projectWebReadResultFromToolEvidence(guardResult, guardCtx); ok {
+			projectedResult := applyGuardChainWithOptionalContext(guards, projected, guardCtx)
+			run.Content = projectedResult.Content
+			run.FinalGuardResult = projectedResult
+			if attempt == 0 {
+				run.InitialGuardResult = guardResult
+			}
+			if projectedResult.Blocked {
+				return run, core.NewError(core.ErrPolicy, projectedResult.BlockReason)
+			}
+			if !projectedResult.RetryRequested {
+				return run, nil
+			}
+			guardResult = projectedResult
+		}
 		if guards == nil || guards.Len() == 0 || !guardResult.RetryRequested {
 			return run, nil
 		}

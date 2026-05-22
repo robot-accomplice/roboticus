@@ -118,11 +118,6 @@ Default to surfacing uncertainty, not hiding it.
 This project uses `docs/architext/data/**/*.json` as the machine-readable
 architecture and release source of truth.
 
-At the start of every new Roboticus work session, agents MUST ingest
-`docs/architext/data/rules.json` before making architectural, release,
-connector, pipeline, UI, CLI, TUI, testing, or documentation changes. Treat
-those rules as active project instructions, not passive reference data.
-
 `docs/architext/data/manifest.json` records the Architext data schema version.
 That version tracks the JSON data contract, not the installed CLI/package
 version. Additive schema changes may ship in minor releases; breaking schema
@@ -201,3 +196,9 @@ before converging lifecycle state. Use `architext prompt [path]` to print the
 current agent build-out or maintenance instructions.
 Do not claim the architecture documentation is current if validation fails or
 was skipped.
+
+## Architext Project Rules
+
+Project rules are maintained in `docs/architext/data/rules.json`.
+Read that file before changing code, update it when project rules change, and run `architext validate [path]` after Architext data edits.
+Do not duplicate long-lived project rules across model-specific instruction files.

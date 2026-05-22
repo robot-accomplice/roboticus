@@ -86,3 +86,30 @@ func TestBehaviorSoakCloneModeRequiresHydratedSource(t *testing.T) {
 		t.Fatal("behavior soak still documents config-only clone semantics")
 	}
 }
+
+func TestBehaviorSoakSupportsFailFastMode(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	path := filepath.Join(testDir, "run-agent-behavior-soak.py")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	text := string(data)
+
+	required := []string{
+		`SOAK_FAIL_FAST                1=stop scheduling scenarios after the first`,
+		`parser.add_argument(` + "\n" + `        "--fail-fast",`,
+		`os.environ["SOAK_FAIL_FAST"] = "1"`,
+		`FAIL_FAST = os.environ.get("SOAK_FAIL_FAST", "0") == "1"`,
+		`if FAIL_FAST:` + "\n" + `                    break`,
+		`if FAIL_FAST:` + "\n" + `                break`,
+	}
+	for _, marker := range required {
+		if !strings.Contains(text, marker) {
+			t.Fatalf("behavior soak fail-fast contract missing marker %q", marker)
+		}
+	}
+}

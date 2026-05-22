@@ -57,6 +57,7 @@ roboticus
 # are tracked intentionally; generated dependencies and builds are not.
 docs/architext/node_modules/
 docs/architext/dist/
+docs/architext/.architext-write.lock/
 
 # Ad-hoc ops/monitoring scripts (not part of the Go project)
 alert.sh

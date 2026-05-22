@@ -78,6 +78,9 @@ Environment:
                                 Max same-turn multi-step model-call liveness
                                 findings before failing the run (default:
                                 unlimited).
+  SOAK_FAIL_FAST                1=stop scheduling scenarios after the first
+                                scenario/setup/request/check failure while
+                                still writing the partial JSON report.
   SOAK_SCENARIOS                Comma-separated scenario names to run from the
                                 built-in matrix. Unset = run all scenarios.
 """
@@ -148,6 +151,11 @@ def apply_cli_overrides(argv: List[str]) -> None:
         default="",
         help="Exact report JSON path.",
     )
+    parser.add_argument(
+        "--fail-fast",
+        action="store_true",
+        help="Stop after the first scenario/setup/request/check failure while still writing the report.",
+    )
     args = parser.parse_args(argv[1:])
 
     scenario_parts: List[str] = []
@@ -168,6 +176,8 @@ def apply_cli_overrides(argv: List[str]) -> None:
         safe_label = re.sub(r"[^A-Za-z0-9_.-]+", "-", args.label.strip()).strip("-") or "behavior-soak"
         stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime())
         os.environ["SOAK_REPORT_PATH"] = str(output_dir / f"roboticus-{safe_label}-{stamp}.json")
+    if args.fail_fast:
+        os.environ["SOAK_FAIL_FAST"] = "1"
 
 
 def should_apply_cli_overrides(argv: List[str]) -> bool:
@@ -210,6 +220,7 @@ MAX_MULTI_STEP_MODEL_CALL_WAITS: Optional[int] = (
     if MAX_MULTI_STEP_MODEL_CALL_WAITS_RAW
     else None
 )
+FAIL_FAST = os.environ.get("SOAK_FAIL_FAST", "0") == "1"
 
 # v1.0.6: orthogonal cache toggles for "the same soak in two states."
 # These let operators evaluate cache efficacy AND uncached agent
@@ -5010,6 +5021,8 @@ def run() -> int:
         f"pause={SCENARIO_PAUSE}s isolated_sessions={SESSION_ISOLATION}"
     )
     log_line(f"[behavior-soak] server_mode={SERVER_MODE}")
+    if FAIL_FAST:
+        log_line("[behavior-soak] fail_fast=true")
     # v1.0.6: surface the cache-toggle state in the report header so
     # results are unambiguous about which mode generated them.
     # Operators reading old reports can immediately see whether the
@@ -5066,6 +5079,8 @@ def run() -> int:
                 )
                 results.append(row)
                 log_line(f"[behavior-soak] FAIL {scenario.name} session error: {err}")
+                if FAIL_FAST:
+                    break
                 continue
 
         setup_failed = False
@@ -5133,6 +5148,8 @@ def run() -> int:
                 setup_failed = True
                 break
         if setup_failed:
+            if FAIL_FAST:
+                break
             continue
 
         try:
@@ -5151,6 +5168,8 @@ def run() -> int:
             )
             results.append(row)
             log_line(f"[behavior-soak] FAIL {scenario.name} request error: {err}")
+            if FAIL_FAST:
+                break
             continue
 
         session_id = str(resp.get("session_id") or session_id or "")
@@ -5259,6 +5278,8 @@ def run() -> int:
             for c in checks:
                 if not c["ok"]:
                     log_line(f"[behavior-soak] detail {scenario.name} {c['check']}: {c['detail']}")
+            if FAIL_FAST:
+                break
 
         time.sleep(SCENARIO_PAUSE)
 
