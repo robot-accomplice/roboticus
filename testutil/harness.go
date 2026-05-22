@@ -2,8 +2,11 @@ package testutil
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -11,15 +14,22 @@ import (
 	"roboticus/internal/db"
 )
 
-// TempStore creates an in-memory SQLite store for testing. The store is
+var testStoreTemplate = struct {
+	sync.Once
+	path string
+	err  error
+}{}
+
+// TempStore creates an isolated SQLite store for testing. The store is
 // automatically closed when the test completes.
 func TempStore(t *testing.T) *db.Store {
 	t.Helper()
 
-	// Use a temp file rather than :memory: so the embedded migrations
-	// directory is resolved correctly.
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "test.db")
+	if err := copyTempStoreTemplate(dbPath); err != nil {
+		t.Fatalf("failed to prepare test store: %v", err)
+	}
 
 	store, err := db.Open(dbPath)
 	if err != nil {
@@ -27,6 +37,50 @@ func TempStore(t *testing.T) *db.Store {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	return store
+}
+
+func copyTempStoreTemplate(dst string) error {
+	src, err := tempStoreTemplatePath()
+	if err != nil {
+		return err
+	}
+	if err := copyFile(src, dst); err != nil {
+		return err
+	}
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if err := copyFileIfExists(src+suffix, dst+suffix); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func tempStoreTemplatePath() (string, error) {
+	testStoreTemplate.Do(func() {
+		dir, err := os.MkdirTemp("", "roboticus-test-store-template-*")
+		if err != nil {
+			testStoreTemplate.err = err
+			return
+		}
+		path := filepath.Join(dir, "template.db")
+		store, err := db.Open(path)
+		if err != nil {
+			testStoreTemplate.err = err
+			return
+		}
+		if err := store.Close(); err != nil {
+			testStoreTemplate.err = err
+			return
+		}
+		testStoreTemplate.path = path
+	})
+	if testStoreTemplate.err != nil {
+		return "", testStoreTemplate.err
+	}
+	if testStoreTemplate.path == "" {
+		return "", fmt.Errorf("test store template path was not initialized")
+	}
+	return testStoreTemplate.path, nil
 }
 
 // BackupAndRestoreRoboticus creates a backup of ~/.roboticus before a test
@@ -84,6 +138,28 @@ func copyDir(src, dst string) error {
 		}
 		return os.WriteFile(dstPath, data, info.Mode())
 	})
+}
+
+func copyFileIfExists(src, dst string) error {
+	if _, err := os.Stat(src); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	return copyFile(src, dst)
+}
+
+func copyFile(src, dst string) error {
+	info, err := os.Stat(src)
+	if err != nil {
+		return err
+	}
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(dst, data, info.Mode())
 }
 
 // BGWorker creates a background worker tied to the test's lifecycle.
