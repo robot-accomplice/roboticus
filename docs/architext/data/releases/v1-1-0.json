@@ -307,15 +307,15 @@
         "id": "release-collateral-refresh",
         "title": "Release collateral current",
         "kind": "documentation",
-        "status": "planned",
-        "summary": "Update release notes, site, wiki, and architecture data only after final gates pass.",
+        "status": "in-progress",
+        "summary": "Release notes have been realigned with current release truth for completed Carbonyl/video/CLI/TTS scope, Google provider contract fixes, benchmark code-artifact scoring, provider metadata truth, log-noise reduction, current 37/37 local and DeepSeek Pro diagnostic soak evidence, and remaining manual gates. Site/wiki publication remains after final gates.",
         "owner": "maintainer",
         "priority": "medium",
         "workstreamId": "release-collateral",
         "dependsOn": [
           "final-release-gates"
         ],
-        "rationale": "Collateral is intentionally ordered after evidence gates to avoid publishing claims before they are proven.",
+        "rationale": "Pre-final collateral must not overclaim release readiness, but stale release notes also create release risk. The current update aligns source-controlled notes to proven scope and explicitly preserves remaining manual gates.",
         "decisionSource": ".codex/v1.1.0-release-status.html",
         "evidence": [
           "docs/releases/v1.1.0-release-notes.md"
@@ -1063,7 +1063,7 @@
     {
       "id": "release-collateral-current",
       "label": "Release collateral current",
-      "status": "planned",
+      "status": "in-progress",
       "targetWindow": "After final gates",
       "order": 4,
       "itemIds": [

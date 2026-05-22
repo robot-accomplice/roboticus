@@ -302,8 +302,8 @@
         "workstreams": 8,
         "blockers": 5,
         "complete": 26,
-        "inProgress": 1,
-        "planned": 2,
+        "inProgress": 2,
+        "planned": 1,
         "stretch": 0
       },
       "file": "v1-1-0.json"
