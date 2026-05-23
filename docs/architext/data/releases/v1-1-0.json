@@ -232,7 +232,7 @@
         "title": "Final release gates after latest changes",
         "kind": "test",
         "status": "blocked",
-        "summary": "Final release gates remain blocked by live/manual evidence blockers, Windows stale-sidecar proof, cross-platform Piper publication proof, and final release-candidate gates after any additional code changes. The latest full local behavior soak `/tmp/roboticus-v1.1.0-final-local-behavior-soak-after-web-evidence-projection-20260522-20260522-165053.json` and latest DeepSeek diagnostic behavior soak `/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-after-web-evidence-projection-20260522-20260522-171952.json` both passed 37/37 with all scorecard families at A, zero release-gate findings, and zero retry-model waits after central web-read evidence projection. Current pre-final `go test ./...`, `golangci-lint run ./...`, `git diff --check`, Architext validation, focused pipeline race proof, package pipeline race proof, and full package-level race proof passed after the latest release-truth/soak-history and test-store template slice. Windows validation then exposed portable-test gaps in voice fixtures, POSIX permission tests, shell-script execution, and fail-fast assertions; focused macOS package proof now passes for those fixes, CI now runs unit tests on Linux, macOS, and Windows, CI cross-compiles every supported release platform, and Windows rerun is required.",
+        "summary": "Final release gates remain blocked by live/manual evidence blockers, Windows stale-sidecar proof, cross-platform Piper publication proof, and final release-candidate gates after any additional code changes. The latest full local behavior soak `/tmp/roboticus-v1.1.0-final-local-behavior-soak-after-web-evidence-projection-20260522-20260522-165053.json` and latest DeepSeek diagnostic behavior soak `/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-after-web-evidence-projection-20260522-20260522-171952.json` both passed 37/37 with all scorecard families at A, zero release-gate findings, and zero retry-model waits after central web-read evidence projection. Windows validation exposed portable-test gaps in voice fixtures, POSIX permission tests, shell-script execution, service-install state, daemon skill-directory setup, channel/core assumptions, pipeline absolute-path expectations, plugin shell assumptions, and Windows path separators. The current portability slice now has green macOS `go test ./...`, `go vet ./...`, `golangci-lint run ./...`, `git diff --check`, full race proof, and Linux/Windows cross-compile gates; actual Windows `go test ./...` rerun evidence is in progress and still required.",
         "owner": "maintainer",
         "priority": "critical",
         "workstreamId": "release-gates",
@@ -327,7 +327,14 @@
           "2026-05-23 CI unit-test matrix expanded to Linux, macOS, and Windows",
           "2026-05-23 CI cross-platform compile gate added for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64, windows/amd64",
           "2026-05-23 local cross-compile proof built linux/amd64, linux/arm64, darwin/amd64, darwin/arm64, windows/amd64 into /tmp/roboticus-crosscompile-proof",
-          "2026-05-23 architext validate /Users/jmachen/code/roboticus"
+          "2026-05-23 architext validate /Users/jmachen/code/roboticus",
+          "2026-05-23 go test ./... passed after cross-platform fixture and pathing fixes",
+          "2026-05-23 go vet ./... passed after cross-platform fixture and pathing fixes",
+          "2026-05-23 golangci-lint run ./... passed after cross-platform fixture and pathing fixes",
+          "2026-05-23 git diff --check passed after cross-platform fixture and pathing fixes",
+          "2026-05-23 go test -race -timeout 20m ./... passed after cross-platform fixture and pathing fixes",
+          "2026-05-23 GOOS=windows GOARCH=amd64 go test -exec=/usr/bin/true ./... passed as cross-compile gate",
+          "2026-05-23 GOOS=linux GOARCH=amd64 go test -exec=/usr/bin/true ./... passed as cross-compile gate"
         ]
       },
       {
