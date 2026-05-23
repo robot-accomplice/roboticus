@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -278,7 +279,7 @@ func TestValidate_ScriptAllowedPathsMustBeAbsolute(t *testing.T) {
 
 func TestValidate_ScriptAllowedPathsAbsolute(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.Security.ScriptAllowedPaths = []string{"/absolute/path"}
+	cfg.Security.ScriptAllowedPaths = []string{t.TempDir()}
 	if err := cfg.Validate(); err != nil {
 		t.Errorf("absolute script_allowed_paths should be valid: %v", err)
 	}
@@ -1507,6 +1508,9 @@ func TestDefaultFirmwareConfig(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestLoadConfigFromFile_Unreadable(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows ACL semantics do not make chmod(0000) a reliable unreadable-file fixture")
+	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "unreadable.toml")
 	if err := os.WriteFile(path, []byte("[agent]\nname = \"test\"\n"), 0644); err != nil {

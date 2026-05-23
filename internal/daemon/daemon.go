@@ -1176,7 +1176,7 @@ func validateServiceInstallInputs(configPath string) error {
 
 func isGoTestExecutable(path string) bool {
 	base := filepath.Base(path)
-	return strings.HasSuffix(base, ".test")
+	return strings.HasSuffix(base, ".test") || strings.HasSuffix(base, ".test.exe")
 }
 
 // Uninstall removes roboticus from the OS service manager.

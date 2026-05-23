@@ -4,12 +4,21 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"roboticus/internal/agent/skills"
 	"roboticus/internal/core"
 	"roboticus/testutil"
 )
+
+func setTestHome(t *testing.T, path string) {
+	t.Helper()
+	t.Setenv("HOME", path)
+	if runtime.GOOS == "windows" {
+		t.Setenv("USERPROFILE", path)
+	}
+}
 
 func TestSkillInventoryReloadMakesNewSkillMatchable(t *testing.T) {
 	store := testutil.TempStore(t)
@@ -80,7 +89,7 @@ func TestSkillInventoryReloadHonorsDisabledDBRows(t *testing.T) {
 
 func TestSkillInventoryReloadCreatesMissingSkillDirectory(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	setTestHome(t, tmp)
 	store := testutil.TempStore(t)
 	cfg := core.DefaultConfig()
 	cfg.Agent.Workspace = filepath.Join(tmp, ".roboticus", "workspace")
@@ -107,7 +116,7 @@ func TestSkillInventoryReloadCreatesMissingSkillDirectory(t *testing.T) {
 func TestSkillInventoryWorkspaceFallbackUsesConfiguredInstanceDir(t *testing.T) {
 	tmp := t.TempDir()
 	productionHome := filepath.Join(tmp, "prod-home")
-	t.Setenv("HOME", productionHome)
+	setTestHome(t, productionHome)
 	store := testutil.TempStore(t)
 	instanceDir := filepath.Join(tmp, "instance")
 	cfg := core.DefaultConfig()
