@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -41,47 +42,57 @@ func TestRiskLevel_String(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestResolvePath_AbsoluteInAllowed(t *testing.T) {
-	allowed := []string{"/opt/data"}
-	resolved, err := resolvePath("/workspace", "/opt/data/file.txt", allowed)
+	workspace := t.TempDir()
+	allowedRoot := testPathOutside(t, workspace, "opt", "data")
+	target := filepath.Join(allowedRoot, "file.txt")
+	allowed := []string{allowedRoot}
+	resolved, err := resolvePath(workspace, target, allowed)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if resolved != "/opt/data/file.txt" {
-		t.Errorf("resolved = %q", resolved)
+	if resolved != canonicalSandboxPath(target) {
+		t.Errorf("resolved = %q, want %q", resolved, canonicalSandboxPath(target))
 	}
 }
 
 func TestResolvePath_AbsoluteNotAllowed(t *testing.T) {
-	_, err := resolvePath("/workspace", "/etc/passwd", nil)
+	workspace := t.TempDir()
+	_, err := resolvePath(workspace, testPathOutside(t, workspace, "etc", "passwd"), nil)
 	if err == nil {
 		t.Error("expected error for absolute path not in allowed list")
 	}
 }
 
 func TestResolvePath_PathBoundaryCheck(t *testing.T) {
-	// Regression: allowed path "/data/vault" must NOT match "/data/vaultBackup".
-	allowed := []string{"/data/vault"}
-	_, err := resolvePath("/workspace", "/data/vaultBackup/secrets.txt", allowed)
+	workspace := t.TempDir()
+	allowedRoot := testPathOutside(t, workspace, "data", "vault")
+	siblingRoot := testPathOutside(t, workspace, "data", "vaultBackup")
+
+	// Regression: allowed root must NOT match a sibling whose name merely has
+	// the allowed root as a string prefix.
+	allowed := []string{allowedRoot}
+	_, err := resolvePath(workspace, filepath.Join(siblingRoot, "secrets.txt"), allowed)
 	if err == nil {
-		t.Error("expected error: /data/vaultBackup should not match allowed path /data/vault")
+		t.Errorf("expected error: %s should not match allowed path %s", siblingRoot, allowedRoot)
 	}
 
-	// But /data/vault/notes.md should pass.
-	resolved, err := resolvePath("/workspace", "/data/vault/notes.md", allowed)
+	// But a child of the allowed root should pass.
+	target := filepath.Join(allowedRoot, "notes.md")
+	resolved, err := resolvePath(workspace, target, allowed)
 	if err != nil {
 		t.Fatalf("unexpected error for path within allowed dir: %v", err)
 	}
-	if resolved != "/data/vault/notes.md" {
-		t.Errorf("resolved = %q, want /data/vault/notes.md", resolved)
+	if resolved != canonicalSandboxPath(target) {
+		t.Errorf("resolved = %q, want %q", resolved, canonicalSandboxPath(target))
 	}
 
 	// Exact match of allowed path itself should pass.
-	resolved, err = resolvePath("/workspace", "/data/vault", allowed)
+	resolved, err = resolvePath(workspace, allowedRoot, allowed)
 	if err != nil {
 		t.Fatalf("unexpected error for exact allowed path match: %v", err)
 	}
-	if resolved != "/data/vault" {
-		t.Errorf("resolved = %q, want /data/vault", resolved)
+	if resolved != canonicalSandboxPath(allowedRoot) {
+		t.Errorf("resolved = %q, want %q", resolved, canonicalSandboxPath(allowedRoot))
 	}
 }
 
@@ -389,19 +400,21 @@ func TestBashTool_TimeoutClamping(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestRuntimeContextTool_OutputContainsFields(t *testing.T) {
+	workspace := t.TempDir()
+	allowedRoot := testPathInside(t, workspace, "allowed")
 	tool := &RuntimeContextTool{}
 	tctx := &Context{
 		AgentID:      "agent-123",
 		SessionID:    "session-456",
-		Workspace:    "/test/workspace",
+		Workspace:    workspace,
 		Channel:      "telegram",
-		AllowedPaths: []string{"/opt", "/data"},
+		AllowedPaths: []string{allowedRoot},
 	}
 	result, err := tool.Execute(context.Background(), `{}`, tctx)
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
-	for _, want := range []string{"agent-123", "session-456", "/test/workspace", "telegram", "/opt"} {
+	for _, want := range []string{"agent-123", "session-456", workspace, "telegram", allowedRoot} {
 		if !strings.Contains(result.Output, want) {
 			t.Errorf("output missing %q", want)
 		}
@@ -414,11 +427,16 @@ func TestRuntimeContextTool_OutputContainsFields(t *testing.T) {
 
 func TestShellCommand(t *testing.T) {
 	name, args := shellCommand("echo hello")
-	// On non-windows, should use sh -c
-	if name != "sh" {
-		t.Errorf("name = %q, want sh", name)
+	wantName := "sh"
+	wantFlag := "-c"
+	if runtime.GOOS == "windows" {
+		wantName = "cmd"
+		wantFlag = "/C"
 	}
-	if len(args) != 2 || args[0] != "-c" || args[1] != "echo hello" {
+	if name != wantName {
+		t.Errorf("name = %q, want %s", name, wantName)
+	}
+	if len(args) != 2 || args[0] != wantFlag || args[1] != "echo hello" {
 		t.Errorf("args = %v", args)
 	}
 }

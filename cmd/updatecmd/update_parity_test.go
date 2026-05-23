@@ -12,10 +12,12 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"roboticus/testutil"
 )
 
 func TestUpdateStateRoundTrip(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.SetHome(t, t.TempDir())
 
 	original := updateState{
 		BinaryVersion: "2026.04.10",
@@ -69,7 +71,7 @@ func TestResolveRegistryURL(t *testing.T) {
 
 func TestApplyProvidersUpdateAndSkillsUpdate(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 	configPath := filepath.Join(home, "roboticus.toml")
 	skillsDir := filepath.Join(home, "custom-skills")
 	providersPath := filepath.Join(home, "custom-providers.toml")
@@ -162,7 +164,7 @@ func TestApplyProvidersUpdateAndSkillsUpdate(t *testing.T) {
 // error message would surface here.
 func TestApplyProvidersUpdate_MismatchErrorIsSelfDescribing(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 	configPath := filepath.Join(home, "roboticus.toml")
 	if err := os.WriteFile(configPath, []byte(""), 0o600); err != nil {
 		t.Fatal(err)
@@ -226,7 +228,7 @@ func TestApplyProvidersUpdate_MismatchErrorIsSelfDescribing(t *testing.T) {
 // pipeline mishandled one file or the whole pack.
 func TestApplySkillsUpdate_MismatchErrorIsSelfDescribing(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 	configPath := filepath.Join(home, "roboticus.toml")
 	skillsDir := filepath.Join(home, "skills")
 	if err := os.WriteFile(configPath, []byte("[skills]\ndirectory = \""+skillsDir+"\"\n"), 0o600); err != nil {
@@ -297,7 +299,7 @@ func TestApplySkillsUpdate_MismatchErrorIsSelfDescribing(t *testing.T) {
 // the preservation path is active.
 func TestApplyProvidersUpdate_PreservesLocalEditsByDefault(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 	configPath := filepath.Join(home, "roboticus.toml")
 	providersPath := filepath.Join(home, "custom-providers.toml")
 	customConfig := "[providers.openai]\nurl = \"https://my-edited-endpoint.example\"\napi_key = \"sk-user-secret\"\n"
@@ -357,7 +359,7 @@ func TestApplyProvidersUpdate_PreservesLocalEditsByDefault(t *testing.T) {
 // path — a stale registry SHA produces the documented mismatch error.
 func TestApplyProvidersUpdate_RefreshConfigOverwritesLocal(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 	configPath := filepath.Join(home, "roboticus.toml")
 	providersPath := filepath.Join(home, "custom-providers.toml")
 	if err := os.WriteFile(configPath, []byte("providers_file = \""+providersPath+"\"\n"), 0o600); err != nil {
@@ -413,7 +415,7 @@ func TestApplyProvidersUpdate_RefreshConfigOverwritesLocal(t *testing.T) {
 // edited locally.
 func TestApplySkillsUpdate_PreservesPerFile(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 	configPath := filepath.Join(home, "roboticus.toml")
 	skillsDir := filepath.Join(home, "skills")
 	if err := os.MkdirAll(skillsDir, 0o700); err != nil {
@@ -481,7 +483,7 @@ func TestApplySkillsUpdate_PreservesPerFile(t *testing.T) {
 
 func TestRunUpdateAllOrchestratesBinaryProvidersAndSkills(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 
 	configPath := filepath.Join(home, "roboticus.toml")
 	skillsDir := filepath.Join(home, "skills")
@@ -618,7 +620,7 @@ func TestApplyRemovedLegacyConfigMigration(t *testing.T) {
 
 func TestRunUpdateAll_DefaultModeDoesNotFailOnProviderPackMismatch(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 
 	configPath := filepath.Join(home, "roboticus.toml")
 	if err := os.WriteFile(configPath, []byte(""), 0o600); err != nil {
@@ -704,7 +706,7 @@ func TestRunUpdateAll_DefaultModeDoesNotFailOnProviderPackMismatch(t *testing.T)
 
 func TestRunUpdateAll_RefreshConfigStillFailsOnProviderPackMismatch(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 
 	configPath := filepath.Join(home, "roboticus.toml")
 	if err := os.WriteFile(configPath, []byte(""), 0o600); err != nil {
@@ -771,7 +773,7 @@ func TestRunUpdateAll_RefreshConfigStillFailsOnProviderPackMismatch(t *testing.T
 
 func TestReconcileUpdateState_RecoversExistingLocalInstall(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 
 	configPath := filepath.Join(home, ".roboticus", "roboticus.toml")
 	providersPath := filepath.Join(home, ".roboticus", "providers.toml")
@@ -828,7 +830,7 @@ func TestReconcileUpdateState_RecoversExistingLocalInstall(t *testing.T) {
 
 func TestReconcileUpdateState_RepairsIncompleteExistingState(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 
 	configPath := filepath.Join(home, ".roboticus", "roboticus.toml")
 	providersPath := filepath.Join(home, ".roboticus", "providers.toml")
@@ -881,7 +883,7 @@ func TestReconcileUpdateState_RepairsIncompleteExistingState(t *testing.T) {
 
 func TestLoadUpdateState_UsesLegacyHyphenatedPath(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 
 	if err := os.MkdirAll(filepath.Join(home, ".roboticus"), 0o700); err != nil {
 		t.Fatal(err)

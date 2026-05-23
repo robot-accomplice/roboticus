@@ -17,6 +17,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"roboticus/testutil"
 )
 
 func TestBinaryName(t *testing.T) {
@@ -274,13 +276,10 @@ func TestExtractVoiceRuntimeTarGzInstallsExecutableAndModel(t *testing.T) {
 	}
 
 	piperPath := filepath.Join(dest, "bin", "piper")
-	info, err := os.Stat(piperPath)
-	if err != nil {
+	if _, err := os.Stat(piperPath); err != nil {
 		t.Fatalf("piper executable missing: %v", err)
 	}
-	if info.Mode().Perm() != 0o755 {
-		t.Fatalf("piper mode = %v, want executable 0755", info.Mode().Perm())
-	}
+	testutil.AssertExecutableFileMode(t, piperPath)
 	if _, err := os.Stat(filepath.Join(dest, "models", "piper", "en_US-lessac-low.onnx.json")); err != nil {
 		t.Fatalf("piper model config missing: %v", err)
 	}

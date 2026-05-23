@@ -10,7 +10,7 @@ import (
 	"roboticus/internal/core"
 )
 
-var directArtifactUnderPathRE = regexp.MustCompile(`(?i)\bunder\s+((?:/[^\s,.;)]+)+)`)
+var directArtifactUnderPathRE = regexp.MustCompile(`(?i)\bunder\s+((?:(?:[a-z]:)?[\\/]|/)[^\s,.;)]+)`)
 
 func parseDirectArtifactDestination(prompt string) (string, bool) {
 	lower := strings.ToLower(strings.Join(strings.Fields(prompt), " "))
@@ -34,7 +34,7 @@ func requestedMarkdownFilename(prompt string) string {
 	for _, field := range fields {
 		candidate := strings.Trim(field, "`'\".,:;()[]{}")
 		if strings.HasSuffix(strings.ToLower(candidate), ".md") {
-			return filepath.Base(candidate)
+			return artifactBaseName(candidate)
 		}
 	}
 	return ""

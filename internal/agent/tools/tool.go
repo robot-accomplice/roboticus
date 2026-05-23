@@ -351,10 +351,10 @@ func (c *Context) normalizeAllowedPathAlias(path string) (string, bool) {
 
 func (c *Context) normalizeExpectedArtifactPath(path string) (string, bool) {
 	trimmed := strings.TrimSpace(path)
-	if trimmed == "" || !filepath.IsAbs(trimmed) {
+	if trimmed == "" || !isFilesystemLeadingArtifactAlias(trimmed) {
 		return path, false
 	}
-	withoutLeadingSeparator := strings.TrimLeft(filepath.Clean(trimmed), string(filepath.Separator))
+	withoutLeadingSeparator := strings.TrimLeft(filepath.Clean(filepath.FromSlash(trimmed)), string(filepath.Separator))
 	if withoutLeadingSeparator == "" {
 		return path, false
 	}
@@ -368,6 +368,13 @@ func (c *Context) normalizeExpectedArtifactPath(path string) (string, bool) {
 		}
 	}
 	return path, false
+}
+
+func isFilesystemLeadingArtifactAlias(path string) bool {
+	if filepath.IsAbs(path) {
+		return true
+	}
+	return strings.HasPrefix(path, "/") || strings.HasPrefix(path, `\`)
 }
 
 func (c *Context) pathAllowedForFilesystemAlias(path string) bool {

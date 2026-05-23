@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"roboticus/internal/core"
+	"roboticus/testutil"
 )
 
 func TestAuthCmd_DoesNotUseProviderKeyAPILoopback(t *testing.T) {
@@ -29,7 +30,7 @@ func TestAuthCmd_DoesNotUseProviderKeyAPILoopback(t *testing.T) {
 
 func TestAuthStatusCmd_LocalConfigAndKeystore(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 	t.Setenv("ROBOTICUS_MASTER_KEY", "test-pass")
 
 	if err := storeProviderKey("deepseek", "sk-test"); err != nil {
@@ -43,7 +44,7 @@ func TestAuthStatusCmd_LocalConfigAndKeystore(t *testing.T) {
 
 func TestAuthLogoutCmd_RemovesLocalProviderKeys(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 	t.Setenv("ROBOTICUS_MASTER_KEY", "test-pass")
 
 	path := filepath.Join(home, ".roboticus", "keystore.enc")
@@ -79,7 +80,7 @@ func TestAuthLogoutCmd_RemovesLocalProviderKeys(t *testing.T) {
 
 func TestAuthLogoutCmd_MissingProviderKey(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 	t.Setenv("ROBOTICUS_MASTER_KEY", "test-pass")
 
 	err := authLogoutCmd.RunE(authLogoutCmd, []string{"nonexistent"})

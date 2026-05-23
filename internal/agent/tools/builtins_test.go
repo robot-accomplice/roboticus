@@ -244,7 +244,11 @@ func TestFilesystemPathAliases_NormalizeAllowedTildeBeforePolicy(t *testing.T) {
 	if strings.Contains(normalized, "~") {
 		t.Fatalf("normalized args still contain tilde: %q", normalized)
 	}
-	if !strings.Contains(normalized, filepath.Join(root, "ARCHITECTURE.md")) {
+	var normalizedFields map[string]string
+	if err := json.Unmarshal([]byte(normalized), &normalizedFields); err != nil {
+		t.Fatalf("normalized args are not valid JSON: %v", err)
+	}
+	if normalizedFields["path"] != filepath.Join(root, "ARCHITECTURE.md") {
 		t.Fatalf("normalized args = %q, want absolute allowed path under %q", normalized, root)
 	}
 
@@ -282,7 +286,18 @@ func TestFilesystemPathAliases_NormalizeExpectedArtifactLeadingSlash(t *testing.
 		ExpectedArtifactPaths: []string{"tmp/web-source-artifact-soak.md"},
 	}
 
-	normalized, ok := tctx.NormalizeAllowedFilesystemPathAliases("write_file", `{"path":"/tmp/web-source-artifact-soak.md","content":"# Acme Interview Prep"}`)
+	inputPath := "/tmp/web-source-artifact-soak.md"
+	if filepath.Separator == '\\' {
+		inputPath = `\tmp\web-source-artifact-soak.md`
+	}
+	payload, err := json.Marshal(map[string]string{
+		"path":    inputPath,
+		"content": "# Acme Interview Prep",
+	})
+	if err != nil {
+		t.Fatalf("marshal payload: %v", err)
+	}
+	normalized, ok := tctx.NormalizeAllowedFilesystemPathAliases("write_file", string(payload))
 	if !ok {
 		t.Fatal("expected leading-slash artifact path to normalize")
 	}

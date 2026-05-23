@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"roboticus/testutil"
 )
 
 // TestCollectFirmwarePaths_PrefersWorkspaceOverConfigDir is the regression
@@ -136,7 +138,7 @@ func TestCollectFirmwarePaths_ConfigLoadFailureFallsBack(t *testing.T) {
 func TestCollectFirmwarePaths_ExpandsTildeInWorkspace(t *testing.T) {
 	// Set HOME to a known tmp dir so ~ expansion is predictable.
 	isolatedHome := t.TempDir()
-	t.Setenv("HOME", isolatedHome)
+	testutil.SetHome(t, isolatedHome)
 
 	tmp := t.TempDir()
 	configPath := filepath.Join(tmp, "roboticus.toml")

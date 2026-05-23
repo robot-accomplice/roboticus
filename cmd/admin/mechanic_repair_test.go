@@ -46,11 +46,10 @@ func TestRepairLocalInstallLayoutCreatesMissingDirsAndConfig(t *testing.T) {
 			t.Fatalf("%s is not a directory", path)
 		}
 	}
-	if info, err := os.Stat(configPath); err != nil {
+	if _, err := os.Stat(configPath); err != nil {
 		t.Fatalf("expected config file to be created: %v", err)
-	} else if info.Mode().Perm() != 0o600 {
-		t.Fatalf("config mode = %o, want 600", info.Mode().Perm())
 	}
+	testutil.AssertPrivateFileMode(t, configPath)
 	if !hasMechanicAction(actions, "config_file", "repaired") {
 		t.Fatalf("expected repaired config_file action, got %#v", actions)
 	}

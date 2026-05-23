@@ -1,9 +1,10 @@
 package channel
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
+
+	"roboticus/testutil"
 )
 
 func TestNewMatrixCrypto_KeyGeneration(t *testing.T) {
@@ -243,14 +244,7 @@ func TestPersistAndLoad(t *testing.T) {
 		t.Fatalf("persist: %v", err)
 	}
 
-	// Verify file permissions.
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatalf("stat: %v", err)
-	}
-	if info.Mode().Perm() != 0o600 {
-		t.Errorf("file permissions = %o, want 600", info.Mode().Perm())
-	}
+	testutil.AssertPrivateFileMode(t, path)
 
 	// Load it back.
 	loaded, err := LoadCrypto(path)

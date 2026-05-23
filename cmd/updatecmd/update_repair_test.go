@@ -7,11 +7,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"roboticus/testutil"
 )
 
 func TestRunInstallCleanup_ReconcilesUpdaterState(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 
 	configPath := filepath.Join(home, ".roboticus", "roboticus.toml")
 	providersPath := filepath.Join(home, ".roboticus", "providers.toml")

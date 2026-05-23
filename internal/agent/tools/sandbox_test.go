@@ -38,7 +38,7 @@ func TestValidatePath(t *testing.T) {
 		},
 		{
 			name:      "absolute path outside workspace",
-			path:      "/etc/passwd",
+			path:      testPathOutside(t, tmpDir, "etc", "passwd"),
 			workspace: tmpDir,
 			wantErr:   true,
 		},

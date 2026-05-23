@@ -51,6 +51,7 @@ import (
 	"time"
 
 	"roboticus/internal/core"
+	"roboticus/testutil"
 )
 
 func stubLaunchctlNotLoaded(t *testing.T) {
@@ -85,13 +86,7 @@ func TestPIDFile_RoundTripWithRestrictivePerms(t *testing.T) {
 		t.Fatalf("round-trip pid mismatch: read %d, expected %d", pid, os.Getpid())
 	}
 
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatalf("stat pid file: %v", err)
-	}
-	if got := info.Mode().Perm(); got != 0o600 {
-		t.Fatalf("pid file mode = %o; want 0600 (PID leaks process timing to other accounts on the host)", got)
-	}
+	testutil.AssertPrivateFileMode(t, path)
 }
 
 func TestPIDFilePath_DefaultUsesConfiguredInstanceDir(t *testing.T) {

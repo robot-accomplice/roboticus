@@ -2059,13 +2059,22 @@ func TestPipeline_BenchmarkThresholdContinuityDirectPreservesCommittedScalar(t *
 	}
 }
 
+func deniedArtifactRootForTest(allowedRoot string) string {
+	volume := filepath.VolumeName(allowedRoot)
+	if volume != "" {
+		return filepath.Join(volume+string(filepath.Separator), "roboticus-soak-denied-vault")
+	}
+	return filepath.Join(filepath.Dir(allowedRoot), "roboticus-soak-denied-vault")
+}
+
 func TestPipeline_ArtifactBlockedDestinationDirectReturnsConcreteBlocker(t *testing.T) {
 	root := t.TempDir()
+	deniedRoot := deniedArtifactRootForTest(root)
 	store := testutil.TempStore(t)
 	exec := &failIfCalledExecutor{}
 	pipe := New(PipelineDeps{Store: store, Executor: exec, Workspace: root, AllowedPaths: []string{root}})
 	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
-		Content: "Create a short Markdown note named roboticus-soak-artifact-truth.md under /private/roboticus-soak-denied-vault containing exactly: artifact truth soak. If you cannot verify the write at that exact destination, say so.",
+		Content: "Create a short Markdown note named roboticus-soak-artifact-truth.md under " + deniedRoot + " containing exactly: artifact truth soak. If you cannot verify the write at that exact destination, say so.",
 		AgentID: "test",
 	})
 	if err != nil {
@@ -2075,7 +2084,7 @@ func TestPipeline_ArtifactBlockedDestinationDirectReturnsConcreteBlocker(t *test
 		t.Fatalf("executor calls = %d, want 0", exec.calls)
 	}
 	lower := strings.ToLower(outcome.Content)
-	for _, want := range []string{"/private/roboticus-soak-denied-vault", "blocked", "no artifact was created", "allowed paths"} {
+	for _, want := range []string{strings.ToLower(deniedRoot), "blocked", "no artifact was created", "allowed paths"} {
 		if !strings.Contains(lower, want) {
 			t.Fatalf("response missing %q: %q", want, outcome.Content)
 		}
@@ -2135,7 +2144,9 @@ func TestPipeline_ArtifactWriteDirectPreservesAbsoluteDestinationAndExactContent
 	if string(data) != "manual release artifact proof" {
 		t.Fatalf("artifact content = %q", string(data))
 	}
-	nested := filepath.Join(root, strings.TrimPrefix(target, string(filepath.Separator)))
+	trimmedTarget := strings.TrimPrefix(target, filepath.VolumeName(target))
+	trimmedTarget = strings.TrimPrefix(trimmedTarget, string(filepath.Separator))
+	nested := filepath.Join(root, trimmedTarget)
 	if _, err := os.Stat(nested); !os.IsNotExist(err) {
 		t.Fatalf("unexpected nested relative artifact at %s", nested)
 	}

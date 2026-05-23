@@ -12,11 +12,12 @@ import (
 	"time"
 
 	"roboticus/internal/core"
+	"roboticus/testutil"
 )
 
 func TestKeystoreRekeyCmd_RekeysFile(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 	t.Setenv("ROBOTICUS_MASTER_KEY", "old-pass")
 	t.Setenv("ROBOTICUS_NEW_MASTER_KEY", "new-pass")
 	t.Setenv("ROBOTICUS_NEW_MASTER_KEY_CONFIRM", "new-pass")
@@ -55,7 +56,7 @@ func TestKeystoreRekeyCmd_RekeysFile(t *testing.T) {
 
 func TestKeystoreRekeyCmd_RejectsMismatchedConfirmation(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 	t.Setenv("ROBOTICUS_MASTER_KEY", "old-pass")
 	t.Setenv("ROBOTICUS_NEW_MASTER_KEY", "new-pass")
 	t.Setenv("ROBOTICUS_NEW_MASTER_KEY_CONFIRM", "wrong-pass")
@@ -83,7 +84,7 @@ func TestKeystoreRekeyCmd_RejectsMismatchedConfirmation(t *testing.T) {
 
 func TestKeystoreSetCmd_WritesLocalKeystoreWithoutDaemon(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 	t.Setenv("ROBOTICUS_MASTER_KEY", "test-pass")
 
 	if err := keystoreSetCmd.RunE(keystoreSetCmd, []string{"deepseek", "sk-test"}); err != nil {
@@ -197,7 +198,7 @@ func TestVerifyProviderAccess_UsesRuntimeLookupCascade(t *testing.T) {
 
 func TestKeystoreGetCmd_StatusOnlyDoesNotExposeSecret(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 	t.Setenv("ROBOTICUS_MASTER_KEY", "test-pass")
 
 	const secret = "sk-do-not-print"
@@ -238,7 +239,7 @@ func captureStdout(t *testing.T, fn func()) string {
 
 func TestKeystoreSetCmd_NormalizesEnvironmentStyleProviderAlias(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 	t.Setenv("ROBOTICUS_MASTER_KEY", "test-pass")
 
 	if err := keystoreSetCmd.RunE(keystoreSetCmd, []string{"VENICE_API_KEY", "sk-venice"}); err != nil {
@@ -260,7 +261,7 @@ func TestKeystoreSetCmd_NormalizesEnvironmentStyleProviderAlias(t *testing.T) {
 
 func TestKeystoreSetGetRemoveCmd_SupportsExactNamedSecrets(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 	t.Setenv("ROBOTICUS_MASTER_KEY", "test-pass")
 
 	if err := keystoreSetCmd.RunE(keystoreSetCmd, []string{"telegram_bot_token", "123:token"}); err != nil {
@@ -300,7 +301,7 @@ func TestKeystoreSetGetRemoveCmd_SupportsExactNamedSecrets(t *testing.T) {
 
 func TestKeystoreRemoveCmd_RemovesConventionalAndLegacyProviderKeys(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 	t.Setenv("ROBOTICUS_MASTER_KEY", "test-pass")
 
 	path := filepath.Join(home, ".roboticus", "keystore.enc")

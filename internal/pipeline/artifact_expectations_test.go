@@ -220,6 +220,15 @@ func TestExpectedArtifactPaths_PreservesAbsoluteOperatorDestination(t *testing.T
 	}
 }
 
+func TestExpectedArtifactPaths_PreservesWindowsAbsoluteOperatorDestination(t *testing.T) {
+	prompt := `Create a markdown file at C:\roboticus-manual\workspace\manual-release-artifact.md containing exactly the line: manual release artifact proof`
+
+	paths := ExpectedArtifactPaths(prompt)
+	if len(paths) != 1 || paths[0] != `C:\roboticus-manual\workspace\manual-release-artifact.md` {
+		t.Fatalf("expected artifact paths = %#v, want Windows absolute destination", paths)
+	}
+}
+
 func TestParseArtifactPromptContract_ExtractsAbsoluteExactLine(t *testing.T) {
 	prompt := "Create a markdown file at /tmp/roboticus-manual/workspace/manual-release-artifact.md containing exactly the line: manual release artifact proof"
 
@@ -228,6 +237,21 @@ func TestParseArtifactPromptContract_ExtractsAbsoluteExactLine(t *testing.T) {
 		t.Fatalf("specs = %#v, want one", specs)
 	}
 	if specs[0].Path != "/tmp/roboticus-manual/workspace/manual-release-artifact.md" {
+		t.Fatalf("path = %q", specs[0].Path)
+	}
+	if specs[0].ExactContent != "manual release artifact proof" {
+		t.Fatalf("exact content = %q", specs[0].ExactContent)
+	}
+}
+
+func TestParseArtifactPromptContract_ExtractsWindowsAbsoluteExactLine(t *testing.T) {
+	prompt := `Create a markdown file at C:\roboticus-manual\workspace\manual-release-artifact.md containing exactly the line: manual release artifact proof`
+
+	specs := ParseExpectedArtifactSpecs(prompt)
+	if len(specs) != 1 {
+		t.Fatalf("specs = %#v, want one", specs)
+	}
+	if specs[0].Path != `C:\roboticus-manual\workspace\manual-release-artifact.md` {
 		t.Fatalf("path = %q", specs[0].Path)
 	}
 	if specs[0].ExactContent != "manual release artifact proof" {
