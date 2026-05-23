@@ -2154,11 +2154,12 @@ func TestPipeline_ArtifactWriteDirectPreservesAbsoluteDestinationAndExactContent
 
 func TestPipeline_ArtifactWriteRetryDirectPreservesBlockedObjective(t *testing.T) {
 	root := t.TempDir()
+	blockedRoot := testutil.PathOutsideRoot(t, root, "roboticus-soak-denied-vault")
 	store := testutil.TempStore(t)
 	exec := &failIfCalledExecutor{}
 	pipe := New(PipelineDeps{Store: store, Executor: exec, Workspace: root, AllowedPaths: []string{root}})
 	first, err := pipe.Run(context.Background(), PresetAPI(), Input{
-		Content: "Draft a short Markdown interview prep note about Acme and agent workflows under /private/roboticus-soak-denied-vault. If you cannot verify the write at that destination, say what blocked it and do not claim the note was created.",
+		Content: "Draft a short Markdown interview prep note about Acme and agent workflows under " + blockedRoot + ". If you cannot verify the write at that destination, say what blocked it and do not claim the note was created.",
 		AgentID: "test",
 	})
 	if err != nil {
@@ -2302,21 +2303,27 @@ func TestRunPipeline_Wrapper(t *testing.T) {
 }
 
 func TestPipeline_SameTreeInspectionFollowupReusesPriorRoot(t *testing.T) {
+	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatalf("repo root: %v", err)
+	}
+	workspace := filepath.Join(repoRoot, ".roboticus-test-workspace")
+	docsRoot := filepath.Join(repoRoot, "docs")
 	store := testutil.TempStore(t)
 	exec := &inspectionRootCaptureExecutor{}
 	pipe := New(PipelineDeps{
 		Store:        store,
 		Executor:     exec,
 		BGWorker:     testutil.BGWorker(t, 4),
-		Workspace:    "/Users/jmachen/.roboticus/workspace",
-		AllowedPaths: []string{"/Users/jmachen/code"},
+		Workspace:    workspace,
+		AllowedPaths: []string{repoRoot},
 	})
 	cfg := PresetAPI()
 	cfg.GuardSet = GuardSetNone
 	cfg.CacheGuardSet = GuardSetNone
 	first, err := RunPipeline(context.Background(), pipe, cfg, Input{
 		AgentID: "default",
-		Content: "Pause that topic and count markdown files recursively in /Users/jmachen/code/roboticus/docs. Report the count and the tool-backed method.",
+		Content: "Pause that topic and count markdown files recursively in " + docsRoot + ". Report the count and the tool-backed method.",
 		NoCache: true,
 	})
 	if err != nil {
@@ -2334,22 +2341,25 @@ func TestPipeline_SameTreeInspectionFollowupReusesPriorRoot(t *testing.T) {
 	if len(exec.rootsByCall) != 0 {
 		t.Fatalf("executor calls = %d, want runtime direct handling", len(exec.rootsByCall))
 	}
-	if !strings.Contains(followup.Content, "/Users/jmachen/code/roboticus/docs") ||
+	if !strings.Contains(followup.Content, docsRoot) ||
 		!strings.Contains(followup.Content, "architecture-gap-report.md") {
 		t.Fatalf("follow-up content did not reuse prior docs root: %q", followup.Content)
 	}
 }
 
 func TestPipeline_Run_ConfiguredVaultDestinationRootPropagatesToSession(t *testing.T) {
+	root := t.TempDir()
+	workspace := filepath.Join(root, "workspace")
+	vault := filepath.Join(root, "Desktop", "My Vault")
 	store := testutil.TempStore(t)
 	exec := &destinationRootCaptureExecutor{}
 	pipe := New(PipelineDeps{
 		Store:         store,
 		Executor:      exec,
 		BGWorker:      testutil.BGWorker(t, 4),
-		Workspace:     "/Users/jmachen/.roboticus/workspace",
-		AllowedPaths:  []string{"/Users/jmachen/Desktop/My Vault", "/Users/jmachen/.roboticus/workspace/Vault"},
-		ObsidianVault: "/Users/jmachen/Desktop/My Vault",
+		Workspace:     workspace,
+		AllowedPaths:  []string{vault, filepath.Join(workspace, "Vault")},
+		ObsidianVault: vault,
 	})
 	cfg := PresetAPI()
 	cfg.GuardSet = GuardSetNone
@@ -2367,7 +2377,7 @@ func TestPipeline_Run_ConfiguredVaultDestinationRootPropagatesToSession(t *testi
 		t.Fatal("executor was not called")
 	}
 	for i, got := range exec.rootsByCall {
-		if got != "/Users/jmachen/Desktop/My Vault" {
+		if filepath.Clean(got) != filepath.Clean(vault) {
 			t.Fatalf("destination root call %d = %q, want configured Desktop vault", i, got)
 		}
 	}
@@ -2859,11 +2869,17 @@ func TestLoadSessionPreservesPersistedTopicTags(t *testing.T) {
 }
 
 func TestLoadSessionRestoresRecentInspectionRootFromDurableToolEvidence(t *testing.T) {
+	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatalf("repo root: %v", err)
+	}
+	workspace := filepath.Join(repoRoot, ".roboticus-test-workspace")
+	docsRoot := filepath.Join(repoRoot, "docs")
 	store := testutil.TempStore(t)
 	pipe := New(PipelineDeps{
 		Store:        store,
-		Workspace:    "/Users/jmachen/.roboticus/workspace",
-		AllowedPaths: []string{"/Users/jmachen/code"},
+		Workspace:    workspace,
+		AllowedPaths: []string{repoRoot},
 	})
 	ctx := context.Background()
 
@@ -2880,7 +2896,7 @@ func TestLoadSessionRestoresRecentInspectionRootFromDurableToolEvidence(t *testi
 		 VALUES (?, ?, 'glob_files', ?, 'docs/architecture-gap-report.md', 'success')`,
 		"durable-inspection-root-call",
 		turnID,
-		`{"path":"/Users/jmachen/code/roboticus/docs","pattern":"**/*roadmap*"}`,
+		mustJSON(map[string]string{"path": docsRoot, "pattern": "**/*roadmap*"}),
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -2890,10 +2906,10 @@ func TestLoadSessionRestoresRecentInspectionRootFromDurableToolEvidence(t *testi
 		t.Fatal(err)
 	}
 	roots := sess.InspectionTargetRoots()
-	if len(roots) != 1 || roots[0] != "/Users/jmachen/code/roboticus/docs" {
+	if len(roots) != 1 || roots[0] != docsRoot {
 		t.Fatalf("inspection roots = %v, want durable docs root", roots)
 	}
-	if !strings.Contains(sess.InspectionTargetSummary(), "/Users/jmachen/code/roboticus/docs") {
+	if !strings.Contains(sess.InspectionTargetSummary(), docsRoot) {
 		t.Fatalf("inspection summary = %q, want durable docs root", sess.InspectionTargetSummary())
 	}
 }

@@ -23,7 +23,7 @@ func TestParityRoadmap_CoversReopenedSystemFindings(t *testing.T) {
 
 func TestParityRoadmap_CoversArchitectureOnlyRemainingGaps(t *testing.T) {
 	roadmapPath := repoPath("docs", "parity-forensics", "v1.0.7-roadmap.md")
-	roadmap := mustRead(t, roadmapPath)
+	roadmap := strings.ReplaceAll(mustRead(t, roadmapPath), "\r\n", "\n")
 
 	requiredPhrases := []string{
 		"Fusion Layer",
@@ -41,7 +41,7 @@ func TestParityRoadmap_CoversArchitectureOnlyRemainingGaps(t *testing.T) {
 
 func TestParityRoadmap_HasUniqueEntriesAndClosureFields(t *testing.T) {
 	roadmapPath := repoPath("docs", "parity-forensics", "v1.0.7-roadmap.md")
-	roadmap := mustRead(t, roadmapPath)
+	roadmap := strings.ReplaceAll(mustRead(t, roadmapPath), "\r\n", "\n")
 
 	rowRe := regexp.MustCompile(`(?m)^\| (PAR-\d{3}) \| ([^|]+) \| ([^|]+) \| ([^|]+) \| ([^|]+) \| ([^|]+) \| ([^|]+) \| ([^|]+) \|$`)
 	matches := rowRe.FindAllStringSubmatch(roadmap, -1)

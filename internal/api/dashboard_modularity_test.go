@@ -51,7 +51,7 @@ func TestDashboard_EveryNavItemHasDataPage(t *testing.T) {
 	if err != nil {
 		t.Skipf("dashboard_spa.html not found: %v", err)
 	}
-	content := string(data)
+	content := strings.ReplaceAll(string(data), "\r\n", "\n")
 
 	// Count data-page attributes in nav links.
 	navCount := strings.Count(content, `data-page="`)
@@ -247,7 +247,7 @@ func TestDashboard_PageNavigationSubscribesToTopicSnapshots(t *testing.T) {
 	if err != nil {
 		t.Skipf("dashboard_spa.html not found: %v", err)
 	}
-	content := string(data)
+	content := strings.ReplaceAll(string(data), "\r\n", "\n")
 
 	required := []string{
 		"_wsTopicsForPage",
@@ -298,7 +298,7 @@ func TestDashboard_SettingsModelOrderUsesModelSnapshot(t *testing.T) {
 			if err != nil {
 				t.Fatalf("read first-party UI audit: %v", err)
 			}
-			source = string(doc)
+			source = strings.ReplaceAll(string(doc), "\r\n", "\n")
 		}
 		if !strings.Contains(source, needle) {
 			t.Fatalf("settings model-order page does not use model snapshot evidence %q", needle)

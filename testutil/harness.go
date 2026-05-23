@@ -25,7 +25,10 @@ var testStoreTemplate = struct {
 func TempStore(t *testing.T) *db.Store {
 	t.Helper()
 
-	dir := t.TempDir()
+	dir, err := os.MkdirTemp("", "roboticus-test-store-*")
+	if err != nil {
+		t.Fatalf("failed to create test store dir: %v", err)
+	}
 	dbPath := filepath.Join(dir, "test.db")
 	if err := copyTempStoreTemplate(dbPath); err != nil {
 		t.Fatalf("failed to prepare test store: %v", err)
@@ -35,8 +38,26 @@ func TempStore(t *testing.T) *db.Store {
 	if err != nil {
 		t.Fatalf("failed to create test store: %v", err)
 	}
-	t.Cleanup(func() { _ = store.Close() })
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Errorf("close temp store: %v", err)
+		}
+		removeTempStoreDir(t, dir)
+	})
 	return store
+}
+
+func removeTempStoreDir(t testing.TB, dir string) {
+	t.Helper()
+	var err error
+	for attempt := 0; attempt < 20; attempt++ {
+		err = os.RemoveAll(dir)
+		if err == nil {
+			return
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	t.Errorf("remove temp store dir %s: %v", dir, err)
 }
 
 func copyTempStoreTemplate(dst string) error {
