@@ -33,15 +33,12 @@ func TestCollectFirmwarePaths_PrefersWorkspaceOverConfigDir(t *testing.T) {
 	}
 
 	configPath := filepath.Join(configDir, "roboticus.toml")
-	// Minimal TOML that carries a non-default workspace.
-	cfgContent := `
-[agent]
-id = "test-agent"
-workspace = "` + workspaceDir + `"
-`
-	if err := os.WriteFile(configPath, []byte(cfgContent), 0o644); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+	testutil.WriteTOML(t, configPath, map[string]any{
+		"agent": map[string]any{
+			"id":        "test-agent",
+			"workspace": workspaceDir,
+		},
+	}, 0o644)
 
 	paths := collectFirmwarePaths(configPath)
 	if len(paths) < 1 {
@@ -74,15 +71,12 @@ workspace = "` + workspaceDir + `"
 func TestCollectFirmwarePaths_DefaultWorkspaceNotDuplicated(t *testing.T) {
 	tmp := t.TempDir()
 	configPath := filepath.Join(tmp, "roboticus.toml")
-	// Workspace == config dir.
-	cfgContent := `
-[agent]
-id = "test-agent"
-workspace = "` + tmp + `"
-`
-	if err := os.WriteFile(configPath, []byte(cfgContent), 0o644); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+	testutil.WriteTOML(t, configPath, map[string]any{
+		"agent": map[string]any{
+			"id":        "test-agent",
+			"workspace": tmp,
+		},
+	}, 0o644)
 	paths := collectFirmwarePaths(configPath)
 	seen := map[string]int{}
 	for _, p := range paths {

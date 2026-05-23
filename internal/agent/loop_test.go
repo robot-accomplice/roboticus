@@ -74,12 +74,18 @@ func TestLoop_ReflectionRequestLogIsDebugOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read loop.go: %v", err)
 	}
+	text := string(src)
 
-	needle := "log.Debug().\n\t\tInt(\"turn\", turn)"
-	if !strings.Contains(string(src), needle) || !strings.Contains(string(src), "Msg(\"agent loop: sending reflection request\")") {
+	msgIdx := strings.Index(text, "Msg(\"agent loop: sending reflection request\")")
+	if msgIdx < 0 {
+		t.Fatalf("reflection request lifecycle log marker missing")
+	}
+	blockStart := strings.LastIndex(text[:msgIdx], "log.")
+	if blockStart < 0 || !strings.HasPrefix(text[blockStart:], "log.Debug().") {
 		t.Fatalf("reflection request lifecycle log should remain debug-only")
 	}
-	if strings.Contains(string(src), "log.Info().\n\t\tInt(\"turn\", turn).\n\t\tStr(\"session\", session.ID).\n\t\tInt(\"messages\", len(req.Messages)).\n\t\tInt(\"totof_observations\"") {
+	logBlock := text[blockStart:msgIdx]
+	if strings.Contains(logBlock, "log.Info().") {
 		t.Fatalf("reflection request lifecycle log must not be emitted at info level")
 	}
 }
@@ -1883,8 +1889,14 @@ func TestLoop_NormalizesAllowedTildePathBeforePolicy(t *testing.T) {
 	if strings.Contains(first.Input, "~") {
 		t.Fatalf("policy/execution input still contains tilde: %q", first.Input)
 	}
-	if !strings.Contains(first.Input, filepath.Join(root, "ARCHITECTURE.md")) {
-		t.Fatalf("tool input = %q, want canonical path under %q", first.Input, root)
+	var input struct {
+		Path string `json:"path"`
+	}
+	if err := json.Unmarshal([]byte(first.Input), &input); err != nil {
+		t.Fatalf("unmarshal tool input %q: %v", first.Input, err)
+	}
+	if input.Path != filepath.Join(root, "ARCHITECTURE.md") {
+		t.Fatalf("tool path = %q, want canonical path under %q", input.Path, root)
 	}
 	found := false
 	for _, ev := range obs.events {

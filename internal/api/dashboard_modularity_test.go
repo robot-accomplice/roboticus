@@ -14,7 +14,7 @@ func TestDashboard_EveryNavPageHasRenderer(t *testing.T) {
 	if err != nil {
 		t.Skipf("dashboard_spa.html not found: %v", err)
 	}
-	content := string(data)
+	content := strings.ReplaceAll(string(data), "\r\n", "\n")
 
 	// Extract pages from the pages array.
 	pagesStart := strings.Index(content, "var pages = [")

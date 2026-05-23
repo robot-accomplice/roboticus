@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -1801,11 +1802,13 @@ func TestUninstall_DoesNotOpenDB(t *testing.T) {
 }
 
 func TestControl_InvalidDB(t *testing.T) {
-	if runtime.GOOS == "darwin" {
-		t.Setenv("HOME", t.TempDir())
+	testutil.SetHome(t, t.TempDir())
+	notDir := filepath.Join(t.TempDir(), "not-a-directory")
+	if err := os.WriteFile(notDir, []byte("not a directory"), 0o600); err != nil {
+		t.Fatalf("seed invalid database parent: %v", err)
 	}
 	cfg := core.DefaultConfig()
-	cfg.Database.Path = "/nonexistent/deep/path/db.sqlite"
+	cfg.Database.Path = filepath.Join(notDir, "db.sqlite")
 	err := Control(&cfg, "start")
 	if err == nil {
 		t.Error("should fail with invalid DB")

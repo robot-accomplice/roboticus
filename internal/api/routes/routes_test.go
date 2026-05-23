@@ -366,7 +366,7 @@ func TestInstallCatalogThemeAndActivate(t *testing.T) {
 func TestInstallCatalogTheme_MaterializesBundledTexture(t *testing.T) {
 	store := testutil.TempStore(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 
 	installReq := httptest.NewRequest("POST", "/api/themes/catalog/install", strings.NewReader(`{"id":"psychedelic-freakout-marble"}`))
 	installRec := httptest.NewRecorder()

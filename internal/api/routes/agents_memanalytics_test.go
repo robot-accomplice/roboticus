@@ -388,7 +388,7 @@ func TestGetMemoryAnalytics_CustomHours(t *testing.T) {
 
 func TestGetConfigRaw_Success(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	testutil.SetHome(t, tmp)
 
 	configDir := filepath.Join(tmp, ".roboticus")
 	if err := os.MkdirAll(configDir, 0o755); err != nil {
@@ -417,7 +417,7 @@ func TestGetConfigRaw_Success(t *testing.T) {
 
 func TestGetConfigRaw_NotFound(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	testutil.SetHome(t, tmp)
 
 	handler := GetConfigRaw()
 	req := httptest.NewRequest("GET", "/api/config/raw", nil)
@@ -431,7 +431,7 @@ func TestGetConfigRaw_NotFound(t *testing.T) {
 
 func TestUpdateConfigRaw_Success(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	testutil.SetHome(t, tmp)
 
 	configDir := filepath.Join(tmp, ".roboticus")
 	if err := os.MkdirAll(configDir, 0o755); err != nil {
@@ -464,7 +464,7 @@ func TestUpdateConfigRaw_Success(t *testing.T) {
 
 func TestUpdateConfigRaw_FailOpenRequiresConfirmation(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	testutil.SetHome(t, tmp)
 
 	newContent := "[security.filesystem]\ndeny_on_empty_allowlist = false\n"
 	handler := UpdateConfigRaw()
@@ -491,7 +491,7 @@ func TestUpdateConfigRaw_FailOpenRequiresConfirmation(t *testing.T) {
 
 func TestUpdateConfigRaw_AgencyAuthorityMutationRejected(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	testutil.SetHome(t, tmp)
 
 	newContent := "[agency]\nenabled = true\nagency_level = \"aggressive\"\nautonomy_level = \"never_ask_not_recommended\"\n"
 	handler := UpdateConfigRaw()
@@ -514,7 +514,7 @@ func TestUpdateConfigRaw_AgencyAuthorityMutationRejected(t *testing.T) {
 
 func TestUpdateConfigRaw_EmptyBody(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	testutil.SetHome(t, tmp)
 
 	handler := UpdateConfigRaw()
 	req := httptest.NewRequest("PUT", "/api/config/raw", strings.NewReader(""))
@@ -528,7 +528,7 @@ func TestUpdateConfigRaw_EmptyBody(t *testing.T) {
 
 func TestUpdateConfigRaw_CreatesDir(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	testutil.SetHome(t, tmp)
 	// core.WriteConfigRaw now creates .roboticus dir automatically.
 
 	handler := UpdateConfigRaw()

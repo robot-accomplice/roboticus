@@ -11,7 +11,7 @@ import (
 
 func TestParityRoadmap_CoversReopenedSystemFindings(t *testing.T) {
 	roadmapPath := repoPath("docs", "parity-forensics", "v1.0.7-roadmap.md")
-	roadmap := mustRead(t, roadmapPath)
+	roadmap := strings.ReplaceAll(mustRead(t, roadmapPath), "\r\n", "\n")
 
 	reopened := reopenedSystemFindings(t)
 	for _, findingID := range reopened {

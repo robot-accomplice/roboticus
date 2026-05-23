@@ -59,9 +59,9 @@ func looksLikeFocusedInspectionTurn(content string) bool {
 		"tree", "contents", "content",
 		"path", "paths", "inside", "project", "projects", "repo", "repos", "repository", "repositories",
 	}
-	pathMarkers := []string{"/users/", "/tmp/", "/var/", "/opt/", "/srv/", "~/", "home folder", "home directory", "my home"}
+	pathMarkers := []string{"/users/", "/tmp/", "/var/", "/opt/", "/srv/", "~/", `:\`, "home folder", "home directory", "my home"}
 
-	if !containsAnyMarker(lower, inspectionTargets) {
+	if !containsAnyMarker(lower, inspectionTargets) && !explicitInspectionPath {
 		if !containsAnyMarker(lower, pathMarkers) {
 			return false
 		}
@@ -139,7 +139,7 @@ func resolveAliasedInspectionPaths(content, workspace string, allowedPaths []str
 
 	if strings.Contains(lower, "desktop") && strings.Contains(lower, "vault") {
 		for _, path := range allowedPaths {
-			pathLower := strings.ToLower(path)
+			pathLower := strings.ToLower(filepath.ToSlash(path))
 			baseLower := strings.ToLower(filepath.Base(path))
 			if strings.Contains(pathLower, "/desktop/") && strings.Contains(baseLower, "vault") {
 				resolved = append(resolved, filepath.Clean(path))
@@ -153,7 +153,7 @@ func resolveAliasedInspectionPaths(content, workspace string, allowedPaths []str
 			resolved = append(resolved, workspaceVault)
 		}
 		for _, path := range allowedPaths {
-			pathLower := strings.ToLower(path)
+			pathLower := strings.ToLower(filepath.ToSlash(path))
 			if strings.Contains(pathLower, "/workspace/vault") {
 				resolved = append(resolved, filepath.Clean(path))
 			}
@@ -217,10 +217,14 @@ func resolveHomeChildAlias(dir, workspace string, allowedPaths []string) string 
 }
 
 var absolutePathCandidateRE = regexp.MustCompile(`/[^\n\r\t,;]+`)
-var tildePathCandidateRE = regexp.MustCompile(`(?:^|\s)(~(?:/[^\n\r\t,;]+)?)`)
+var windowsDrivePathCandidateRE = regexp.MustCompile(`[A-Za-z]:[\\/][^\n\r\t,;]+`)
+var uncPathCandidateRE = regexp.MustCompile(`\\\\[^\\/\s]+[\\/][^\n\r\t,;]+`)
+var tildePathCandidateRE = regexp.MustCompile(`(?:^|\s)(~(?:[\\/][^\n\r\t,;]+)?)`)
 
 func extractInspectionPathCandidates(content string) []string {
 	matches := absolutePathCandidateRE.FindAllString(content, -1)
+	matches = append(matches, windowsDrivePathCandidateRE.FindAllString(content, -1)...)
+	matches = append(matches, uncPathCandidateRE.FindAllString(content, -1)...)
 	tildeMatches := tildePathCandidateRE.FindAllStringSubmatch(content, -1)
 	if len(matches) == 0 && len(tildeMatches) == 0 {
 		return nil
@@ -230,6 +234,9 @@ func extractInspectionPathCandidates(content string) []string {
 		candidate := cleanInspectionPathCandidate(match)
 		if strings.Contains(candidate, "/Desktop ") && !strings.Contains(candidate, "/Desktop/") {
 			candidate = strings.Replace(candidate, "/Desktop ", "/Desktop/", 1)
+		}
+		if strings.Contains(candidate, `\Desktop `) && !strings.Contains(candidate, `\Desktop\`) {
+			candidate = strings.Replace(candidate, `\Desktop `, `\Desktop\`, 1)
 		}
 		if candidate != "" {
 			out = append(out, candidate)
@@ -280,7 +287,7 @@ func qualifyInspectionPath(candidate, workspace string, allowedPaths []string) (
 		if clean == "~" {
 			clean = home
 		} else {
-			clean = filepath.Join(home, strings.TrimPrefix(clean, "~/"))
+			clean = filepath.Join(home, strings.TrimLeft(strings.TrimPrefix(clean, "~"), `/\`))
 		}
 	}
 	if clean == "." || clean == "" || !filepath.IsAbs(clean) {
@@ -372,7 +379,7 @@ func ResolveFilesystemDestination(content, workspace string, allowedPaths []stri
 
 	if strings.Contains(lower, "desktop") && strings.Contains(lower, "vault") {
 		for _, path := range allowedPaths {
-			pathLower := strings.ToLower(path)
+			pathLower := strings.ToLower(filepath.ToSlash(path))
 			baseLower := strings.ToLower(filepath.Base(path))
 			if strings.Contains(pathLower, "/desktop/") && strings.Contains(baseLower, "vault") {
 				clean := filepath.Clean(path)

@@ -5,12 +5,25 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/pelletier/go-toml/v2"
 )
 
 func SetHome(t testing.TB, home string) {
 	t.Helper()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+}
+
+func WriteTOML(t testing.TB, path string, value any, perm os.FileMode) {
+	t.Helper()
+	data, err := toml.Marshal(value)
+	if err != nil {
+		t.Fatalf("marshal TOML fixture: %v", err)
+	}
+	if err := os.WriteFile(path, data, perm); err != nil {
+		t.Fatalf("write TOML fixture %s: %v", path, err)
+	}
 }
 
 func PathOutsideRoot(t testing.TB, root string, elems ...string) string {

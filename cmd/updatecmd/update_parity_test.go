@@ -75,13 +75,12 @@ func TestApplyProvidersUpdateAndSkillsUpdate(t *testing.T) {
 	configPath := filepath.Join(home, "roboticus.toml")
 	skillsDir := filepath.Join(home, "custom-skills")
 	providersPath := filepath.Join(home, "custom-providers.toml")
-	config := "" +
-		"providers_file = \"" + providersPath + "\"\n" +
-		"[skills]\n" +
-		"directory = \"" + skillsDir + "\"\n"
-	if err := os.WriteFile(configPath, []byte(config), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteTOML(t, configPath, map[string]any{
+		"providers_file": providersPath,
+		"skills": map[string]any{
+			"directory": skillsDir,
+		},
+	}, 0o600)
 
 	providersBody := "[providers.openai]\nurl = \"https://api.openai.com\"\n"
 	skillBody := "# Hello\n"
@@ -231,9 +230,11 @@ func TestApplySkillsUpdate_MismatchErrorIsSelfDescribing(t *testing.T) {
 	testutil.SetHome(t, home)
 	configPath := filepath.Join(home, "roboticus.toml")
 	skillsDir := filepath.Join(home, "skills")
-	if err := os.WriteFile(configPath, []byte("[skills]\ndirectory = \""+skillsDir+"\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteTOML(t, configPath, map[string]any{
+		"skills": map[string]any{
+			"directory": skillsDir,
+		},
+	}, 0o600)
 
 	declaredHash := BytesSHA256([]byte("the manifest claims THIS is the skill body"))
 	servedBody := "but the skill URL serves THESE bytes instead"
@@ -303,9 +304,7 @@ func TestApplyProvidersUpdate_PreservesLocalEditsByDefault(t *testing.T) {
 	configPath := filepath.Join(home, "roboticus.toml")
 	providersPath := filepath.Join(home, "custom-providers.toml")
 	customConfig := "[providers.openai]\nurl = \"https://my-edited-endpoint.example\"\napi_key = \"sk-user-secret\"\n"
-	if err := os.WriteFile(configPath, []byte("providers_file = \""+providersPath+"\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteTOML(t, configPath, map[string]any{"providers_file": providersPath}, 0o600)
 	if err := os.WriteFile(providersPath, []byte(customConfig), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -362,9 +361,7 @@ func TestApplyProvidersUpdate_RefreshConfigOverwritesLocal(t *testing.T) {
 	testutil.SetHome(t, home)
 	configPath := filepath.Join(home, "roboticus.toml")
 	providersPath := filepath.Join(home, "custom-providers.toml")
-	if err := os.WriteFile(configPath, []byte("providers_file = \""+providersPath+"\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteTOML(t, configPath, map[string]any{"providers_file": providersPath}, 0o600)
 	if err := os.WriteFile(providersPath, []byte("[providers.old]\nurl = \"http://stale\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -421,9 +418,11 @@ func TestApplySkillsUpdate_PreservesPerFile(t *testing.T) {
 	if err := os.MkdirAll(skillsDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(configPath, []byte("[skills]\ndirectory = \""+skillsDir+"\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteTOML(t, configPath, map[string]any{
+		"skills": map[string]any{
+			"directory": skillsDir,
+		},
+	}, 0o600)
 
 	// "edited.md" exists locally with user edits; "missing.md" does not
 	// exist locally and should be fresh-installed even on the
@@ -487,9 +486,11 @@ func TestRunUpdateAllOrchestratesBinaryProvidersAndSkills(t *testing.T) {
 
 	configPath := filepath.Join(home, "roboticus.toml")
 	skillsDir := filepath.Join(home, "skills")
-	if err := os.WriteFile(configPath, []byte("[skills]\ndirectory = \""+skillsDir+"\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteTOML(t, configPath, map[string]any{
+		"skills": map[string]any{
+			"directory": skillsDir,
+		},
+	}, 0o600)
 	t.Setenv("ROBOTICUS_CONFIG", configPath)
 
 	binaryBytes := []byte("fake binary")

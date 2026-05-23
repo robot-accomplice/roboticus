@@ -354,7 +354,7 @@ func (c *Context) normalizeExpectedArtifactPath(path string) (string, bool) {
 	if trimmed == "" || !isFilesystemLeadingArtifactAlias(trimmed) {
 		return path, false
 	}
-	withoutLeadingSeparator := strings.TrimLeft(filepath.Clean(filepath.FromSlash(trimmed)), string(filepath.Separator))
+	withoutLeadingSeparator := strings.TrimLeft(filepath.Clean(filepath.FromSlash(trimmed)), `/\`)
 	if withoutLeadingSeparator == "" {
 		return path, false
 	}
@@ -363,8 +363,9 @@ func (c *Context) normalizeExpectedArtifactPath(path string) (string, bool) {
 		if expected == "" || filepath.IsAbs(expected) {
 			continue
 		}
-		if strings.EqualFold(filepath.Clean(expected), withoutLeadingSeparator) {
-			return filepath.Clean(expected), true
+		expectedClean := filepath.Clean(filepath.FromSlash(expected))
+		if strings.EqualFold(expectedClean, withoutLeadingSeparator) {
+			return filepath.ToSlash(expectedClean), true
 		}
 	}
 	return path, false
