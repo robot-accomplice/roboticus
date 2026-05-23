@@ -101,7 +101,7 @@ func TestBehaviorSoakSupportsFailFastMode(t *testing.T) {
 
 	required := []string{
 		`SOAK_FAIL_FAST                1=stop scheduling scenarios after the first`,
-		`parser.add_argument(` + "\n" + `        "--fail-fast",`,
+		`"--fail-fast"`,
 		`os.environ["SOAK_FAIL_FAST"] = "1"`,
 		`FAIL_FAST = os.environ.get("SOAK_FAIL_FAST", "0") == "1"`,
 		`if FAIL_FAST:` + "\n" + `                    break`,

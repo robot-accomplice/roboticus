@@ -29,7 +29,11 @@ func TestBranchCleanupReportDeletesOnlyContainedBranchesWithAllowedPrefix(t *tes
 	runGit(t, repo, "switch", "c/v1.1.0-program")
 
 	script := filepath.Join(projectRoot(t), "scripts", "branch-cleanup-report.sh")
-	out := runCmd(t, repo, script, "--delete-local")
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash is required to exercise branch-cleanup-report.sh")
+	}
+	out := runCmd(t, repo, bash, script, "--delete-local")
 
 	requireContains(t, out, "| `c/v1.1.0-merged` | deleted | tip contained in `main` | `git branch -d c/v1.1.0-merged` |")
 	requireContains(t, out, "| `feat/merged-outside-prefix` | retained | tip contained in `main`, but outside delete prefixes | none |")

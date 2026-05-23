@@ -6,8 +6,8 @@
   "posture": "blocked",
   "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral.",
   "targetWindow": "Release ceremony after final gates pass",
-  "lastUpdated": "2026-05-22T15:08:00Z",
-  "updateSource": ".codex/v1.1.0-release-status.html; docs/testing/v1.1.0-manual-release-drill.md; docs/releases/v1.1.0-release-notes.md; docs/plans/v1.1.0-benchmark-output-coherence.md; docs/plans/v1.1.0-media-benchmarking.md",
+  "lastUpdated": "2026-05-23T11:30:00Z",
+  "updateSource": ".codex/v1.1.0-release-status.html; docs/testing/v1.1.0-manual-release-drill.md; docs/releases/v1.1.0-release-notes.md; docs/plans/v1.1.0-benchmark-output-coherence.md; docs/plans/v1.1.0-media-benchmarking.md; testutil/harness.go; testutil/harness_test.go; docs/architext/data/rules.json; internal/voice/test_helpers_test.go; internal/db/store_permissions_test.go; scripts/branch_cleanup_report_test.go",
   "scope": {
     "required": [
       {
@@ -56,7 +56,7 @@
         "title": "Windows stale-sidecar proof",
         "kind": "test",
         "status": "blocked",
-        "summary": "Shared repair tests passed, but release requires live Windows locked-sidecar stop/rerun evidence.",
+        "summary": "Shared repair tests passed, Windows test triage exposed cross-platform test harness gaps now fixed in focused packages, and release still requires live Windows locked-sidecar stop/rerun evidence.",
         "owner": "maintainer",
         "priority": "high",
         "workstreamId": "platform-repair",
@@ -65,7 +65,9 @@
         "decisionSource": "docs/testing/v1.1.0-manual-release-drill.md",
         "evidence": [
           "docs/testing/v1.1.0-manual-release-drill.md",
-          "docs/testing/v1.1.0-windows-stale-sidecar-drill.md"
+          "docs/testing/v1.1.0-windows-stale-sidecar-drill.md",
+          "docs/architext/data/rules.json#supported-platforms-first-class",
+          "2026-05-23 Windows go test ./... portability triage"
         ]
       },
       {
@@ -230,7 +232,7 @@
         "title": "Final release gates after latest changes",
         "kind": "test",
         "status": "blocked",
-        "summary": "Final release gates remain blocked by live/manual evidence blockers, Windows stale-sidecar proof, cross-platform Piper publication proof, and final release-candidate gates after any additional code changes. The latest full local behavior soak `/tmp/roboticus-v1.1.0-final-local-behavior-soak-after-web-evidence-projection-20260522-20260522-165053.json` and latest DeepSeek diagnostic behavior soak `/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-after-web-evidence-projection-20260522-20260522-171952.json` both passed 37/37 with all scorecard families at A, zero release-gate findings, and zero retry-model waits after central web-read evidence projection. Current pre-final `go test ./...`, `golangci-lint run ./...`, Architext validation, and focused pipeline race proof passed after the latest release-truth/soak-history slice. A full package-level race rerun remains required before release.",
+        "summary": "Final release gates remain blocked by live/manual evidence blockers, Windows stale-sidecar proof, cross-platform Piper publication proof, and final release-candidate gates after any additional code changes. The latest full local behavior soak `/tmp/roboticus-v1.1.0-final-local-behavior-soak-after-web-evidence-projection-20260522-20260522-165053.json` and latest DeepSeek diagnostic behavior soak `/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-after-web-evidence-projection-20260522-20260522-171952.json` both passed 37/37 with all scorecard families at A, zero release-gate findings, and zero retry-model waits after central web-read evidence projection. Current pre-final `go test ./...`, `golangci-lint run ./...`, `git diff --check`, Architext validation, focused pipeline race proof, package pipeline race proof, and full package-level race proof passed after the latest release-truth/soak-history and test-store template slice. Windows validation then exposed portable-test gaps in voice fixtures, POSIX permission tests, shell-script execution, and fail-fast assertions; focused macOS package proof now passes for those fixes and Windows rerun is required.",
         "owner": "maintainer",
         "priority": "critical",
         "workstreamId": "release-gates",
@@ -314,7 +316,15 @@
           "go test ./internal/agent -run \"TestLoop_DeterministicInspectionConfirmationFinalizationUsesTypedEvidence|TestLoop_DeterministicMemoryIntakeFinalizationUsesExplicitDispositions|TestLoop_DeterministicArtifactExistenceFinalization\" -count=1",
           "go test ./internal/agent ./internal/pipeline -count=1",
           "go test ./internal/pipeline -count=1",
-          "/tmp/roboticus-v1.1.0-final-local-behavior-soak-after-web-evidence-projection-20260522-20260522-165053.json"
+          "/tmp/roboticus-v1.1.0-final-local-behavior-soak-after-web-evidence-projection-20260522-20260522-165053.json",
+          "2026-05-22 go test ./testutil",
+          "2026-05-22 go test -race -timeout 5m ./internal/pipeline -run '^TestSoakMatrix_KnownFailureModes$' -count=1 -v",
+          "2026-05-22 go test -race -timeout 20m ./internal/pipeline -count=1",
+          "2026-05-22 git diff --check",
+          "2026-05-22 go test -race -timeout 20m ./...",
+          "2026-05-23 Windows go test ./... exposed portable-test gaps in internal/voice, internal/db, and scripts",
+          "2026-05-23 go test ./internal/voice ./internal/db ./scripts",
+          "2026-05-23 architext validate /Users/jmachen/code/roboticus"
         ]
       },
       {
@@ -401,7 +411,7 @@
         "priority": "medium",
         "workstreamId": "runtime-surfaces",
         "dependsOn": [],
-        "rationale": "Mail proof is complete and no longer a v1.1.0 blocker.",
+        "rationale": "Mail proof is complete and is not tracked as an active v1.1.0 release blocker.",
         "decisionSource": "docs/testing/v1.1.0-manual-release-drill.md",
         "evidence": [
           "docs/testing/v1.1.0-manual-release-drill.md"
@@ -598,7 +608,7 @@
         "kind": "feature",
         "workstreamId": "developer-experience",
         "summary": "Benchmark readability gained aligned columns, structured preflight/final summaries, and clearer audit output.",
-        "rationale": "These improvements are complete, while the broader CLI design-language work remains blocked."
+        "rationale": "These readability improvements are complete and are not tracked as active v1.1.0 release blockers; remaining benchmark validity work is tracked by the benchmark output and code-grading gate."
       },
       {
         "owner": "maintainer",
@@ -631,8 +641,8 @@
         "title": "Windows stale-updater repair messaging",
         "kind": "bug-fix",
         "workstreamId": "platform-repair",
-        "summary": "Windows stale-updater-sidecar repair messaging and shared repair behavior were improved, pending live Windows proof.",
-        "rationale": "The implementation-side repair messaging shipped; the release blocker is evidence on a Windows host."
+        "summary": "Windows stale-updater-sidecar repair messaging and shared repair behavior are implemented.",
+        "rationale": "The implementation-side repair messaging is complete; live Windows evidence is tracked separately by the Windows stale-sidecar proof gate."
       },
       {
         "owner": "maintainer",

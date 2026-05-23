@@ -20,7 +20,7 @@ func TestPiperSynthesizerRequiresModelPath(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	_, err := NewPiperSynthesizer(PiperConfig{ExecutablePath: "/bin/echo"})
+	_, err := NewPiperSynthesizer(PiperConfig{ExecutablePath: testExecutablePath(t)})
 	var vErr *Error
 	if !errors.As(err, &vErr) || vErr.Class != FailureUnavailable {
 		t.Fatalf("error = %#v, want %s", err, FailureUnavailable)
@@ -186,7 +186,7 @@ func TestNewPiperSynthesizerUsesConfiguredRuntimeDirForPackagedVoice(t *testing.
 	}
 
 	synth, err := NewPiperSynthesizer(PiperConfig{
-		ExecutablePath: "/bin/echo",
+		ExecutablePath: testExecutablePath(t),
 		RuntimeDir:     runtimeDir,
 	})
 	if err != nil {
@@ -216,7 +216,7 @@ func TestNewPiperSynthesizerUsesConfiguredInstalledVoiceWhenPackagedDefaultMissi
 	}
 
 	synth, err := NewPiperSynthesizer(PiperConfig{
-		ExecutablePath: "/bin/echo",
+		ExecutablePath: testExecutablePath(t),
 		RuntimeDir:     runtimeDir,
 		VoiceID:        voiceID,
 	})

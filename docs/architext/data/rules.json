@@ -161,6 +161,31 @@
       }
     },
     {
+      "id": "supported-platforms-first-class",
+      "title": "Keep all supported platforms first-class",
+      "summary": "Design, tests, release drills, and operator guidance must keep macOS, Linux, and Windows behavior in mind at all times; platform-specific behavior must be explicit, tested, and documented rather than discovered late in release triage.",
+      "category": "Testing",
+      "criticality": "critical",
+      "order": 75,
+      "source": "maintainer",
+      "rationale": "Windows release validation exposed Unix-only test fixtures, shell-script execution assumptions, and POSIX permission helpers that were invisible on macOS. Future release work must prevent platform drift rather than rediscover it manually.",
+      "appliesTo": [
+        "tests",
+        "release gates",
+        "CLI",
+        "TUI",
+        "Web UI",
+        "installers",
+        "updaters",
+        "media services",
+        "operator guidance"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
       "id": "authority-config-central-policy",
       "title": "Authority changes require central policy",
       "summary": "Agency, autonomy, scopes, action classes, cadence, concurrency, notification visibility, and cloud token budgets are authority-bearing settings and must pass through central confirmation, warning, audit, and policy enforcement.",

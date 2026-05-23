@@ -57,7 +57,7 @@ func TestAudioContentPart_CarriesTranscriptMetadataWithoutOwningInterpretation(t
 }
 
 func TestNewService_WhisperCPPRequiresModelPath(t *testing.T) {
-	_, err := NewService(Config{Enabled: true, STTBackend: BackendWhisperCPP, WhisperPath: "/bin/echo"})
+	_, err := NewService(Config{Enabled: true, STTBackend: BackendWhisperCPP, WhisperPath: testExecutablePath(t)})
 	var vErr *Error
 	if !errors.As(err, &vErr) || vErr.Class != FailureUnavailable {
 		t.Fatalf("error = %#v, want unavailable", err)
@@ -73,7 +73,7 @@ func TestNewTranscriptionService_DoesNotRequireTTSModel(t *testing.T) {
 	_, err := NewTranscriptionService(Config{
 		Enabled:          true,
 		STTBackend:       BackendWhisperCPP,
-		WhisperPath:      "/bin/echo",
+		WhisperPath:      testExecutablePath(t),
 		WhisperModelPath: model,
 		TTSBackend:       BackendPiper,
 	})
@@ -95,7 +95,7 @@ func TestNewSynthesisService_DoesNotRequireSTTModel(t *testing.T) {
 		Enabled:    true,
 		STTBackend: BackendWhisperCPP,
 		TTSBackend: BackendPiper,
-		TTSPath:    "/bin/echo",
+		TTSPath:    testExecutablePath(t),
 		TTSModel:   model,
 	})
 	if err != nil {
