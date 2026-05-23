@@ -35,6 +35,7 @@ func TestCIWorkflowPromotionControlIsExactShapeAndExactSHA(t *testing.T) {
 		"required_jobs=(",
 		"Test (ubuntu-latest)",
 		"Test (macos-latest)",
+		"Test (windows-latest)",
 		"Security (govulncheck)",
 		"Validate promotion control files",
 	}
@@ -68,6 +69,58 @@ func TestCIWorkflowPinsReleaseGateGolangCILintVersion(t *testing.T) {
 	}
 	if strings.Contains(workflow, "version: v2.11.4") {
 		t.Fatal("CI workflow still pins stale golangci-lint v2.11.4")
+	}
+}
+
+func TestCIWorkflowCrossCompilesAllSupportedReleasePlatforms(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	workflowPath := filepath.Join(testDir, "..", ".github", "workflows", "ci.yml")
+	raw, err := os.ReadFile(workflowPath)
+	if err != nil {
+		t.Fatalf("read CI workflow: %v", err)
+	}
+	workflow := string(raw)
+
+	required := []string{
+		"Cross-compile supported platforms",
+		"linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64",
+		`if [ "${goos}" = "windows" ]; then`,
+		`GOOS="${goos}" GOARCH="${goarch}" go build -trimpath`,
+		"build/ci/roboticus-${goos}-${goarch}${suffix}",
+	}
+	for _, marker := range required {
+		if !strings.Contains(workflow, marker) {
+			t.Fatalf("CI workflow missing cross-platform compile marker %q", marker)
+		}
+	}
+}
+
+func TestCIWorkflowRunsUnitTestsOnAllSupportedOSFamilies(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	workflowPath := filepath.Join(testDir, "..", ".github", "workflows", "ci.yml")
+	raw, err := os.ReadFile(workflowPath)
+	if err != nil {
+		t.Fatalf("read CI workflow: %v", err)
+	}
+	workflow := string(raw)
+
+	required := []string{
+		"os: [ubuntu-latest, macos-latest, windows-latest]",
+		"if: matrix.os == 'ubuntu-latest'",
+		"if: matrix.os == 'macos-latest'",
+		"if: matrix.os == 'windows-latest'",
+		"run: go test -timeout 20m ./...",
+	}
+	for _, marker := range required {
+		if !strings.Contains(workflow, marker) {
+			t.Fatalf("CI workflow missing supported-OS test marker %q", marker)
+		}
 	}
 }
 

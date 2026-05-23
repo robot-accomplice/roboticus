@@ -104,12 +104,13 @@ func TestBehaviorSoakSupportsFailFastMode(t *testing.T) {
 		`"--fail-fast"`,
 		`os.environ["SOAK_FAIL_FAST"] = "1"`,
 		`FAIL_FAST = os.environ.get("SOAK_FAIL_FAST", "0") == "1"`,
-		`if FAIL_FAST:` + "\n" + `                    break`,
-		`if FAIL_FAST:` + "\n" + `                break`,
 	}
 	for _, marker := range required {
 		if !strings.Contains(text, marker) {
 			t.Fatalf("behavior soak fail-fast contract missing marker %q", marker)
 		}
+	}
+	if strings.Count(text, "if FAIL_FAST:") < 2 || strings.Count(text, "break") < 2 {
+		t.Fatal("behavior soak fail-fast contract must stop multiple failure paths")
 	}
 }

@@ -114,6 +114,9 @@ The release candidate must pass:
 - `go test ./internal/api -run Architecture -count=1`
 - `go test ./internal/llm ./internal/db ./internal/api -count=1`
 - `go test -v -run TestLiveSmokeTest .`
+- CI unit-test proof on Linux, macOS, and Windows
+- CI cross-platform compile proof for linux/amd64, linux/arm64, darwin/amd64,
+  darwin/arm64, and windows/amd64
 - parity audit against the frozen Rust baseline
 - any required soak and regression batteries
 - release-specific install/update smoke

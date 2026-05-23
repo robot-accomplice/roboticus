@@ -73,6 +73,7 @@ jobs:
             "Lint"
             "Test (ubuntu-latest)"
             "Test (macos-latest)"
+            "Test (windows-latest)"
             "Integration (Smoke)"
             "Fuzz"
             "Soak/Fuzz"
@@ -128,8 +129,9 @@ jobs:
           version: v2.12.2
 
   # --------------------------------------------------------------------------
-  # Stage 2a: Unit Tests (matrix: linux + macOS)
-  # Race detector enabled, coverage on linux only.
+  # Stage 2a: Unit Tests (matrix: linux + macOS + Windows)
+  # Race detector enabled on linux/macOS; Windows runs non-race tests so
+  # platform compile and behavior drift is caught without requiring CGO/GCC.
   # --------------------------------------------------------------------------
   test:
     name: Test (${{ matrix.os }})
@@ -140,7 +142,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
@@ -165,6 +167,10 @@ jobs:
       - name: Run unit tests with race detector
         if: matrix.os == 'macos-latest'
         run: go test -race -timeout 20m ./...
+
+      - name: Run unit tests
+        if: matrix.os == 'windows-latest'
+        run: go test -timeout 20m ./...
 
       - name: Upload coverage report
         if: matrix.os == 'ubuntu-latest'
@@ -288,8 +294,8 @@ jobs:
 
   # --------------------------------------------------------------------------
   # Stage 3a: Build Verification
-  # Produces a statically-linked linux/amd64 binary to verify the build.
-  # The real multi-platform build happens in release.yml.
+  # Produces a runnable linux/amd64 binary and cross-compiles every supported
+  # release platform so platform compile drift is caught before release.
   # --------------------------------------------------------------------------
   build:
     name: Build
@@ -317,6 +323,26 @@ jobs:
           go build -trimpath \
             -ldflags="-s -w -X roboticus/internal/version.Version=ci-${COMMIT_SHA:0:8} -X roboticus/cmd/internal/cmdutil.Version=ci-${COMMIT_SHA:0:8} -X roboticus/internal/daemon.version=ci-${COMMIT_SHA:0:8}" \
             -o roboticus .
+
+      - name: Cross-compile supported platforms
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          set -euo pipefail
+          mkdir -p build/ci
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+            goos="${target%/*}"
+            goarch="${target#*/}"
+            suffix=""
+            if [ "${goos}" = "windows" ]; then
+              suffix=".exe"
+            fi
+            output="build/ci/roboticus-${goos}-${goarch}${suffix}"
+            echo "building ${target} -> ${output}"
+            GOOS="${goos}" GOARCH="${goarch}" go build -trimpath \
+              -ldflags="-s -w -X roboticus/internal/version.Version=ci-${COMMIT_SHA:0:8} -X roboticus/cmd/internal/cmdutil.Version=ci-${COMMIT_SHA:0:8} -X roboticus/internal/daemon.version=ci-${COMMIT_SHA:0:8}" \
+              -o "${output}" .
+          done
 
       - name: Verify binary runs
         run: ./roboticus version

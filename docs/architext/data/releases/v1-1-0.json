@@ -7,7 +7,7 @@
   "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral.",
   "targetWindow": "Release ceremony after final gates pass",
   "lastUpdated": "2026-05-23T11:30:00Z",
-  "updateSource": ".codex/v1.1.0-release-status.html; docs/testing/v1.1.0-manual-release-drill.md; docs/releases/v1.1.0-release-notes.md; docs/plans/v1.1.0-benchmark-output-coherence.md; docs/plans/v1.1.0-media-benchmarking.md; testutil/harness.go; testutil/harness_test.go; docs/architext/data/rules.json; internal/voice/test_helpers_test.go; internal/db/store_permissions_test.go; scripts/branch_cleanup_report_test.go",
+  "updateSource": ".codex/v1.1.0-release-status.html; docs/testing/v1.1.0-manual-release-drill.md; docs/releases/v1.1.0-release-notes.md; docs/plans/v1.1.0-benchmark-output-coherence.md; docs/plans/v1.1.0-media-benchmarking.md; testutil/harness.go; testutil/harness_test.go; docs/architext/data/rules.json; internal/voice/test_helpers_test.go; internal/db/store_permissions_test.go; scripts/branch_cleanup_report_test.go; .github/workflows/ci.yml; docs/release-ceremony.md",
   "scope": {
     "required": [
       {
@@ -232,7 +232,7 @@
         "title": "Final release gates after latest changes",
         "kind": "test",
         "status": "blocked",
-        "summary": "Final release gates remain blocked by live/manual evidence blockers, Windows stale-sidecar proof, cross-platform Piper publication proof, and final release-candidate gates after any additional code changes. The latest full local behavior soak `/tmp/roboticus-v1.1.0-final-local-behavior-soak-after-web-evidence-projection-20260522-20260522-165053.json` and latest DeepSeek diagnostic behavior soak `/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-after-web-evidence-projection-20260522-20260522-171952.json` both passed 37/37 with all scorecard families at A, zero release-gate findings, and zero retry-model waits after central web-read evidence projection. Current pre-final `go test ./...`, `golangci-lint run ./...`, `git diff --check`, Architext validation, focused pipeline race proof, package pipeline race proof, and full package-level race proof passed after the latest release-truth/soak-history and test-store template slice. Windows validation then exposed portable-test gaps in voice fixtures, POSIX permission tests, shell-script execution, and fail-fast assertions; focused macOS package proof now passes for those fixes and Windows rerun is required.",
+        "summary": "Final release gates remain blocked by live/manual evidence blockers, Windows stale-sidecar proof, cross-platform Piper publication proof, and final release-candidate gates after any additional code changes. The latest full local behavior soak `/tmp/roboticus-v1.1.0-final-local-behavior-soak-after-web-evidence-projection-20260522-20260522-165053.json` and latest DeepSeek diagnostic behavior soak `/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-after-web-evidence-projection-20260522-20260522-171952.json` both passed 37/37 with all scorecard families at A, zero release-gate findings, and zero retry-model waits after central web-read evidence projection. Current pre-final `go test ./...`, `golangci-lint run ./...`, `git diff --check`, Architext validation, focused pipeline race proof, package pipeline race proof, and full package-level race proof passed after the latest release-truth/soak-history and test-store template slice. Windows validation then exposed portable-test gaps in voice fixtures, POSIX permission tests, shell-script execution, and fail-fast assertions; focused macOS package proof now passes for those fixes, CI now runs unit tests on Linux, macOS, and Windows, CI cross-compiles every supported release platform, and Windows rerun is required.",
         "owner": "maintainer",
         "priority": "critical",
         "workstreamId": "release-gates",
@@ -324,6 +324,9 @@
           "2026-05-22 go test -race -timeout 20m ./...",
           "2026-05-23 Windows go test ./... exposed portable-test gaps in internal/voice, internal/db, and scripts",
           "2026-05-23 go test ./internal/voice ./internal/db ./scripts",
+          "2026-05-23 CI unit-test matrix expanded to Linux, macOS, and Windows",
+          "2026-05-23 CI cross-platform compile gate added for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64, windows/amd64",
+          "2026-05-23 local cross-compile proof built linux/amd64, linux/arm64, darwin/amd64, darwin/arm64, windows/amd64 into /tmp/roboticus-crosscompile-proof",
           "2026-05-23 architext validate /Users/jmachen/code/roboticus"
         ]
       },

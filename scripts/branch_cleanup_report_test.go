@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -32,6 +33,9 @@ func TestBranchCleanupReportDeletesOnlyContainedBranchesWithAllowedPrefix(t *tes
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("bash is required to exercise branch-cleanup-report.sh")
+	}
+	if runtime.GOOS == "windows" && strings.Contains(strings.ToLower(bash), `windows\system32\bash.exe`) {
+		t.Skip("WSL bash cannot execute Windows working-directory paths for this script test")
 	}
 	out := runCmd(t, repo, bash, script, "--delete-local")
 
