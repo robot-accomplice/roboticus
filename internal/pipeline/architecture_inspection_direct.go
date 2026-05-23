@@ -32,7 +32,7 @@ func parseDirectArchitectureInspectionIntent(prompt string, sess *Session, curre
 	docsOnly := strings.Contains(lower, "docs tree")
 	if root == "" && docsOnly && sess != nil {
 		for _, candidate := range sess.InspectionTargetRoots() {
-			if strings.Contains(strings.ToLower(candidate), "/docs") {
+			if pathBaseAnySeparator(candidate) == "docs" {
 				root = candidate
 				break
 			}
@@ -52,6 +52,15 @@ func parseDirectArchitectureInspectionIntent(prompt string, sess *Session, curre
 		DocsOnly:   docsOnly,
 		ReviewCode: shortcutContainsAny(lower, []string{"compare", "code", "implementation"}),
 	}, true
+}
+
+func pathBaseAnySeparator(value string) string {
+	value = strings.TrimRight(strings.TrimSpace(value), `/\`)
+	idx := strings.LastIndexAny(value, `/\`)
+	if idx >= 0 {
+		return value[idx+1:]
+	}
+	return value
 }
 
 func (p *Pipeline) stageArchitectureInspectionDirect(ctx context.Context, pc *pipelineContext) (*Outcome, error) {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -50,10 +51,13 @@ func TempStore(t *testing.T) *db.Store {
 func removeTempStoreDir(t testing.TB, dir string) {
 	t.Helper()
 	var err error
-	for attempt := 0; attempt < 20; attempt++ {
+	for attempt := 0; attempt < 200; attempt++ {
 		err = os.RemoveAll(dir)
 		if err == nil {
 			return
+		}
+		if attempt%20 == 0 {
+			runtime.GC()
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
