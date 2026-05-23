@@ -3,11 +3,22 @@ package browser
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+const carbonylHelperEnv = "ROBOTICUS_CARBONYL_HELPER_PROCESS"
+
+func TestCarbonylHelperProcess(t *testing.T) {
+	if os.Getenv(carbonylHelperEnv) != "1" {
+		return
+	}
+	fmt.Print("\033[38;5;16mExample Domain\033[0m\nThis domain is for use in documentation examples\n")
+	os.Exit(0)
+}
 
 func TestNewBrowser(t *testing.T) {
 	b := NewBrowser(BrowserConfig{Enabled: false})
@@ -92,16 +103,11 @@ func TestBrowser_CarbonylSelectionFailsVisiblyWhenExecutableMissing(t *testing.T
 }
 
 func TestBrowser_CarbonylExecutableBackendReadsRenderedPage(t *testing.T) {
-	bin := filepath.Join(t.TempDir(), "carbonyl")
-	script := `#!/bin/sh
-printf '\033[38;5;16mExample Domain\033[0m\nThis domain is for use in documentation examples\n'
-`
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatalf("write fake carbonyl: %v", err)
-	}
+	t.Setenv(carbonylHelperEnv, "1")
 	b := NewBrowser(BrowserConfig{
 		Backend:      BackendCarbonyl,
-		CarbonylPath: bin,
+		CarbonylPath: os.Args[0],
+		CarbonylArgs: "-test.run=TestCarbonylHelperProcess",
 	})
 	if err := b.Start(); err != nil {
 		t.Fatalf("Start: %v", err)

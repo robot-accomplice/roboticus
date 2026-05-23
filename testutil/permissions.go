@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"os"
+	"path/filepath"
 	"runtime"
 	"testing"
 )
@@ -10,6 +11,20 @@ func SetHome(t testing.TB, home string) {
 	t.Helper()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+}
+
+func PathOutsideRoot(t testing.TB, root string, elems ...string) string {
+	t.Helper()
+	volume := filepath.VolumeName(root)
+	base := string(filepath.Separator)
+	if volume != "" {
+		base = volume + string(filepath.Separator)
+	}
+	if len(elems) == 0 {
+		elems = []string{"roboticus-outside"}
+	}
+	parts := append([]string{base}, elems...)
+	return filepath.Join(parts...)
 }
 
 func AssertPrivateFileMode(t testing.TB, path string) {
