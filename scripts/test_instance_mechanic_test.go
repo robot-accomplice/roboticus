@@ -129,6 +129,8 @@ func TestBehaviorSoakRejectsStatusOnlyWebEvidence(t *testing.T) {
 
 	required := []string{
 		`"fresh_external_route_link_status_only"`,
+		`is_structural_only_answer`,
+		`fresh external info prompt finalized structural-only answer content`,
 		`has_status_only_successful_web_read`,
 		`fresh external info prompt treated URL/status-only web output as source evidence`,
 		`no route-specific details`,

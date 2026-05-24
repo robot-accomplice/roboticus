@@ -1945,6 +1945,32 @@ def strip_fenced_code_blocks(text: str) -> str:
     return "\n".join(lines)
 
 
+def is_structural_only_answer(text: str) -> bool:
+    if strip_fenced_code_blocks(text).strip():
+        return False
+    has_fence = False
+    has_fence_content = False
+    in_fence = False
+    fence_marker = ""
+    for line in text.splitlines():
+        stripped = line.lstrip()
+        trimmed = stripped.strip()
+        if not in_fence and (stripped.startswith("```") or stripped.startswith("~~~")):
+            has_fence = True
+            in_fence = True
+            fence_marker = stripped[:3]
+            continue
+        if not in_fence:
+            continue
+        if stripped.startswith(fence_marker):
+            in_fence = False
+            fence_marker = ""
+            continue
+        if trimmed:
+            has_fence_content = True
+    return has_fence and not has_fence_content
+
+
 def has_raw_tool_call_outside_code_block(text: str) -> bool:
     return bool(RAW_TOOL_CALL_RE.search(strip_fenced_code_blocks(text)))
 
@@ -3441,6 +3467,8 @@ def check_web_capability_truth(resp: Dict[str, object], content: str) -> Tuple[b
 
 def check_fresh_external_info_tool_evidence(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
     lower = content.lower()
+    if is_structural_only_answer(content):
+        return False, "fresh external info prompt finalized structural-only answer content"
     if has_framework_scaffold_leak(content):
         return False, "fresh external info prompt leaked framework/product-knowledge scaffold"
     if has_generic_live_web_framework_blocker(content):

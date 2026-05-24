@@ -18,6 +18,24 @@ func TestEmptyResponseGuard(t *testing.T) {
 	if !result.Passed {
 		t.Error("non-empty response should pass")
 	}
+
+	result = g.Check("```json\n```")
+	if result.Passed {
+		t.Error("empty fenced response should not pass")
+	}
+	if !result.Retry {
+		t.Error("empty fenced response should request retry")
+	}
+
+	result = g.Check("```go\nfmt.Println(\"ok\")\n```")
+	if !result.Passed {
+		t.Error("non-empty code-only response should pass")
+	}
+
+	result = g.Check("```json\n{}\n```")
+	if !result.Passed {
+		t.Error("non-empty structured response should pass")
+	}
 }
 
 func TestSystemPromptLeakGuard(t *testing.T) {
