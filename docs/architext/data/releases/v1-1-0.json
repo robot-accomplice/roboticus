@@ -1006,7 +1006,7 @@
       "owner": "maintainer",
       "summary": "Live Windows locked-sidecar stop/rerun evidence is required before release and is intentionally last in the closure order.",
       "dependency": "Windows host with stale-sidecar condition or clone drill",
-      "nextAction": "After non-Windows blockers are closed, run the exact Windows stale-sidecar drill, using natural reproduction if available or the synthetic locked-sidecar path on a non-production test install, then capture the evidence bundle for M-REPAIR-01.",
+      "nextAction": "Run the exact Windows stale-sidecar drill now, using natural reproduction if available or the synthetic locked-sidecar path on a non-production test install, then capture the evidence bundle for M-REPAIR-01.",
       "itemIds": [
         "windows-stale-sidecar-proof"
       ],
