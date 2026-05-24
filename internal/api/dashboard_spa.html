@@ -13518,7 +13518,12 @@
     'agency.config.updated': function(data) {
       App._agencyDraft = null;
       App._agencyDirty = false;
-      toast('Agency controls updated');
+      var runtime = data && data.runtime ? data.runtime : {};
+      if (runtime.restart_required) {
+        toast('Agency controls saved; restart required for runtime apply');
+      } else {
+        toast('Agency controls applied to runtime');
+      }
       if (App.page === 'settings') App.navigate('settings');
     },
     'agency.config.confirmation_required': function(data) {

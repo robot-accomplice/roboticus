@@ -25,23 +25,24 @@ import (
 
 // AppState holds all shared state for the API server.
 type AppState struct {
-	Store           *db.Store
-	Pipeline        pipeline.Runner          // connectors must depend on the interface, not *pipeline.Pipeline
-	StreamFinalizer pipeline.StreamFinalizer // post-stream work (Rule 7.2 parity)
-	LLM             *llm.Service
-	Embeddings      *llm.EmbeddingClient
-	Config          *core.Config
-	Keystore        *core.Keystore
-	EventBus        *EventBus
-	Approvals       routes.ApprovalService
-	Tools           *tools.Registry
-	MCP             *mcp.ConnectionManager
-	MCPGateway      *mcp.Gateway // serves the agent's tools to external MCP clients
-	Plugins         *plugin.Registry
-	Browser         *browser.Browser
-	TelegramWebhook routesWebhookBatchParser
-	WhatsAppWebhook routesWhatsAppWebhook
-	ReloadSkills    func(context.Context) error
+	Store                    *db.Store
+	Pipeline                 pipeline.Runner          // connectors must depend on the interface, not *pipeline.Pipeline
+	StreamFinalizer          pipeline.StreamFinalizer // post-stream work (Rule 7.2 parity)
+	LLM                      *llm.Service
+	Embeddings               *llm.EmbeddingClient
+	Config                   *core.Config
+	Keystore                 *core.Keystore
+	EventBus                 *EventBus
+	Approvals                routes.ApprovalService
+	Tools                    *tools.Registry
+	MCP                      *mcp.ConnectionManager
+	MCPGateway               *mcp.Gateway // serves the agent's tools to external MCP clients
+	Plugins                  *plugin.Registry
+	Browser                  *browser.Browser
+	TelegramWebhook          routesWebhookBatchParser
+	WhatsAppWebhook          routesWhatsAppWebhook
+	ReloadSkills             func(context.Context) error
+	ApplyAgencyRuntimeConfig func(context.Context, core.AgencyConfig) (map[string]any, error)
 }
 
 type routesWebhookBatchParser interface {
@@ -461,22 +462,23 @@ func NewServer(ctx context.Context, cfg ServerConfig, state *AppState) *http.Ser
 		// WebSocket.
 		wsTickets := NewTicketStore(ctx, 60*time.Second)
 		r.Get("/ws", HandleWebSocket(WSHandlerDeps{
-			Bus:          state.EventBus,
-			APIKey:       "",
-			Tickets:      wsTickets,
-			Store:        state.Store,
-			Config:       state.Config,
-			Keystore:     state.Keystore,
-			LLM:          state.LLM,
-			Pipeline:     state.Pipeline,
-			AgentName:    state.Config.Agent.Name,
-			Plugins:      state.Plugins,
-			Tools:        state.Tools,
-			Embeddings:   state.Embeddings,
-			MCP:          state.MCP,
-			MCPSurface:   mcpToolSurface,
-			ReloadSkills: state.ReloadSkills,
-			Snapshots:    BuildTopicSnapshots(state),
+			Bus:                      state.EventBus,
+			APIKey:                   "",
+			Tickets:                  wsTickets,
+			Store:                    state.Store,
+			Config:                   state.Config,
+			Keystore:                 state.Keystore,
+			LLM:                      state.LLM,
+			Pipeline:                 state.Pipeline,
+			AgentName:                state.Config.Agent.Name,
+			Plugins:                  state.Plugins,
+			Tools:                    state.Tools,
+			Embeddings:               state.Embeddings,
+			MCP:                      state.MCP,
+			MCPSurface:               mcpToolSurface,
+			ReloadSkills:             state.ReloadSkills,
+			ApplyAgencyRuntimeConfig: state.ApplyAgencyRuntimeConfig,
+			Snapshots:                BuildTopicSnapshots(state),
 		}))
 		r.Post("/api/ws-ticket", routes.IssueWSTicket(wsTickets))
 	})

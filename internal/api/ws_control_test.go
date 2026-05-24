@@ -50,6 +50,7 @@ func TestWebSocketControl_AgencyConfigPatchRequiresAuthorityConfirmation(t *test
 func TestWebSocketControl_AgencyConfigPatchUsesCentralConfigService(t *testing.T) {
 	writeDefaultConfigForWSControlTest(t)
 	cfg := core.DefaultConfig()
+	applied := false
 	patch := map[string]any{
 		"agency": map[string]any{
 			"enabled":                true,
@@ -73,12 +74,36 @@ func TestWebSocketControl_AgencyConfigPatchUsesCentralConfigService(t *testing.T
 		t.Fatalf("marshal control command: %v", err)
 	}
 
-	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{Config: &cfg}, payload)
+	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{
+		Config: &cfg,
+		ApplyAgencyRuntimeConfig: func(ctx context.Context, agencyCfg core.AgencyConfig) (map[string]any, error) {
+			applied = true
+			if !agencyCfg.Enabled || agencyCfg.AgencyLevel != core.AgencyLevelBalanced {
+				t.Fatalf("runtime apply received stale agency config: %#v", agencyCfg)
+			}
+			return map[string]any{
+				"status":           "applied",
+				"restart_required": false,
+				"loop_active":      true,
+			}, nil
+		},
+	}, payload)
 	if msg.Type != "agency.config.updated" {
 		t.Fatalf("message type = %q, data = %#v", msg.Type, msg.Data)
 	}
+	if !applied {
+		t.Fatal("agency config patch persisted config but did not invoke live runtime apply")
+	}
 	if !cfg.Agency.Enabled || cfg.Agency.AgencyLevel != core.AgencyLevelBalanced {
 		t.Fatalf("in-memory config not refreshed: %#v", cfg.Agency)
+	}
+	data := msg.Data.(map[string]any)
+	runtimeStatus, ok := data["runtime"].(map[string]any)
+	if !ok {
+		t.Fatalf("data missing runtime status: %#v", data)
+	}
+	if runtimeStatus["restart_required"] != false || runtimeStatus["loop_active"] != true {
+		t.Fatalf("runtime status = %#v, want live apply without restart", runtimeStatus)
 	}
 	loaded, err := core.LoadConfigFromFile(core.ConfigFilePath())
 	if err != nil {

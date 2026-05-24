@@ -13,6 +13,7 @@ import (
 	"roboticus/internal/core"
 	"roboticus/internal/pipeline"
 	"roboticus/internal/schedule"
+	"roboticus/testutil"
 )
 
 type agencySubsystemFakeProvider struct {
@@ -131,6 +132,61 @@ func TestAgencyCadenceInterval_UsesConfiguredMinutes(t *testing.T) {
 	cfg.Agency.CadenceMinutes = 0
 	if got := (&Daemon{cfg: &cfg}).agencyCadenceInterval(); got != time.Hour {
 		t.Fatalf("fallback interval = %v, want 1h", got)
+	}
+}
+
+func TestApplyAgencyRuntimeConfig_RebindsServiceAndLoopWithoutRestart(t *testing.T) {
+	cfg := core.DefaultConfig()
+	cfg.Agency.Enabled = false
+	store := testutil.TempStore(t)
+	runtimeCtx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	d := &Daemon{
+		cfg:        &cfg,
+		store:      store,
+		eventBus:   api.NewEventBus(4),
+		runtimeCtx: runtimeCtx,
+	}
+
+	enabled := cfg.Agency
+	enabled.Enabled = true
+	enabled.AgencyLevel = core.AgencyLevelAggressive
+	enabled.AutonomyLevel = core.AutonomyLevelNeverAsk
+	enabled.CadenceMinutes = 1
+	status, err := d.applyAgencyRuntimeConfig(context.Background(), enabled)
+	if err != nil {
+		t.Fatalf("apply enabled agency runtime config: %v", err)
+	}
+	if status["restart_required"] != false || status["loop_active"] != true {
+		t.Fatalf("enabled runtime status = %#v, want active loop without restart", status)
+	}
+	if d.agencySvc == nil || d.agencyLoopCancel == nil {
+		t.Fatal("agency runtime apply did not construct service and start cadence loop")
+	}
+
+	disabled := enabled
+	disabled.Enabled = false
+	status, err = d.applyAgencyRuntimeConfig(context.Background(), disabled)
+	if err != nil {
+		t.Fatalf("apply disabled agency runtime config: %v", err)
+	}
+	if status["loop_active"] != false {
+		t.Fatalf("disabled runtime status = %#v, want inactive loop", status)
+	}
+	if d.agencyLoopCancel != nil {
+		t.Fatal("disabling agency did not stop cadence loop")
+	}
+	cancel()
+	done := make(chan struct{})
+	go func() {
+		d.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("agency loop did not stop after runtime config disable")
 	}
 }
 

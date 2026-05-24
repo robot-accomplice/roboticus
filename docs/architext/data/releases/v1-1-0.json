@@ -15,19 +15,20 @@
         "title": "Agency/autonomy live execution proof",
         "kind": "test",
         "status": "blocked",
-        "summary": "Live hydrated daemon proof executed one agency-approved candidate through the canonical pipeline, but observed high-agency/high-autonomy runtime settings were not producing operator-visible autonomous work. Agency evaluation telemetry and memory-scope discovery are now implemented; sustained daemon behavior proof remains required.",
+        "summary": "Live hydrated daemon proof executed one agency-approved candidate through the canonical pipeline, but observed high-agency/high-autonomy dashboard settings were not producing operator-visible autonomous work. Current root cause: the websocket agency config control persisted authority changes and refreshed config snapshots, but did not rebind the live daemon agency service or cadence loop, allowing the UI to show raised settings while the daemon continued with stale startup agency state. Runtime config rebind and sustained daemon proof remain required.",
         "owner": "maintainer",
         "priority": "critical",
         "workstreamId": "agency-autonomy",
         "dependsOn": [],
-        "rationale": "The previous proof validates the execution seam and read-model surfacing for one candidate, not that the daemon continuously discovers, qualifies, schedules, executes, and reports autonomous work when agency/autonomy are configured at high levels.",
+        "rationale": "The previous proof validates the execution seam and read-model surfacing for one candidate, not that live authority changes start/reconfigure the daemon agency loop and continuously discover, qualify, schedule, execute, and report autonomous work when agency/autonomy are configured at high levels.",
         "decisionSource": ".codex/v1.1.0-release-status.html; docs/testing/v1.1.0-manual-release-drill.md",
         "evidence": [
           "docs/testing/v1.1.0-manual-release-drill.md#M-AGENCY-EXEC-01",
           "/tmp/roboticus-agency-live-proof-terminal-20260516-192141.log",
           "User observation 2026-05-24: no visible autonomous work even with agency/autonomy settings all the way up",
           "/tmp/roboticus-agency-evaluate-proof-2.log",
-          "/tmp/roboticus-agency-status-proof-2.log"
+          "/tmp/roboticus-agency-status-proof-2.log",
+          "Root cause 2026-05-24: agency.config.patch persisted config but did not apply live daemon agency runtime/loop rebind"
         ]
       },
       {
@@ -1056,14 +1057,15 @@
       "severity": "critical",
       "status": "blocked",
       "owner": "maintainer",
-      "summary": "With agency and autonomy settings raised to their maximums, the operator was not seeing evidence of autonomous work. The first root-cause slice is implemented: every agency evaluation now leaves durable provider-level telemetry, and the configured memory scope now has a real provider instead of being a no-op. Release remains blocked until hydrated daemon proof shows sustained autonomous work or explicit no-candidate visibility without direct user prompting.",
+      "summary": "With agency and autonomy settings raised to their maximums, the operator was not seeing evidence of autonomous work. Provider telemetry and memory-scope discovery exist, and the live-runtime root cause is now fixed: websocket agency control changes rebind the daemon-owned agency service and cadence loop instead of leaving stale startup agency state active. Release remains blocked until hydrated daemon proof shows sustained autonomous work or explicit no-candidate visibility without direct user prompting.",
       "dependency": "Runtime agency scheduler, candidate providers, agency policy, canonical execution path, notification/read-model surfacing, and hydrated test-instance evidence",
-      "nextAction": "Run a hydrated daemon proof under high agency/autonomy settings and capture scheduler wake-up, provider discovery counts, policy disposition, canonical execution or confirmation, and UI/CLI/read-model visibility.",
+      "nextAction": "Run a hydrated daemon proof under high agency/autonomy settings and capture websocket runtime-apply evidence, scheduler wake-up, provider discovery counts, policy disposition, canonical execution or confirmation, and UI/CLI/read-model visibility.",
       "itemIds": [
         "agency-live-proof",
         "agency-autonomy-policy-seams"
       ],
       "evidenceNeeded": [
+        "Websocket agency config patch evidence showing daemon agency service/loop reconfigured without restart",
         "Hydrated test-instance log showing agency scheduler wake-up under high agency/autonomy settings",
         "Candidate discovery evidence with at least one eligible autonomous work item",
         "Policy disposition evidence explaining execute_allowed, requires_confirmation, or blocked outcomes",

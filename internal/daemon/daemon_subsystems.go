@@ -499,25 +499,90 @@ func (d *Daemon) runEmailPoller(ctx context.Context) {
 }
 
 func (d *Daemon) startAgencyEvaluationLoop(ctx context.Context) {
+	d.agencyLoopMu.Lock()
+	defer d.agencyLoopMu.Unlock()
+	d.startAgencyEvaluationLoopLocked(ctx)
+}
+
+func (d *Daemon) startAgencyEvaluationLoopLocked(ctx context.Context) {
 	if !d.agencyEvaluationEnabled() {
 		return
 	}
+	if d.agencyLoopCancel != nil {
+		return
+	}
+	loopCtx, cancel := context.WithCancel(ctx)
+	d.agencyLoopID++
+	loopID := d.agencyLoopID
+	d.agencyLoopCancel = cancel
 	interval := d.agencyCadenceInterval()
 	d.wg.Add(1)
 	go func() {
 		defer d.wg.Done()
-		d.runAgencyEvaluation(ctx)
+		defer func() {
+			d.agencyLoopMu.Lock()
+			if d.agencyLoopID == loopID {
+				d.agencyLoopCancel = nil
+			}
+			d.agencyLoopMu.Unlock()
+		}()
+		d.runAgencyEvaluation(loopCtx)
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
 			select {
 			case <-ticker.C:
-				d.runAgencyEvaluation(ctx)
-			case <-ctx.Done():
+				d.runAgencyEvaluation(loopCtx)
+			case <-loopCtx.Done():
 				return
 			}
 		}
 	}()
+}
+
+func (d *Daemon) applyAgencyRuntimeConfig(ctx context.Context, cfg core.AgencyConfig) (map[string]any, error) {
+	if d == nil || d.cfg == nil || d.store == nil {
+		return nil, errors.New("daemon agency runtime is unavailable")
+	}
+	d.agencyLoopMu.Lock()
+	defer d.agencyLoopMu.Unlock()
+
+	d.cfg.Agency = cfg
+	d.agencySvc = newAgencyService(cfg, d.store)
+	if d.agencyLoopCancel != nil {
+		d.agencyLoopCancel()
+		d.agencyLoopCancel = nil
+		d.agencyLoopID++
+	}
+
+	loopActive := false
+	if d.agencyEvaluationEnabled() {
+		loopCtx := d.runtimeCtx
+		if loopCtx == nil {
+			loopCtx = ctx
+		}
+		if loopCtx == nil {
+			loopCtx = context.Background()
+		}
+		d.startAgencyEvaluationLoopLocked(loopCtx)
+		loopActive = d.agencyLoopCancel != nil
+	}
+	if d.eventBus != nil {
+		d.eventBus.NotifyTopicChanged(api.TopicAgency)
+	}
+	log.Info().
+		Bool("enabled", cfg.Enabled).
+		Str("agency_level", cfg.AgencyLevel).
+		Str("autonomy_level", cfg.AutonomyLevel).
+		Int("cadence_minutes", cfg.CadenceMinutes).
+		Bool("loop_active", loopActive).
+		Msg("agency runtime config applied")
+	return map[string]any{
+		"status":           "applied",
+		"restart_required": false,
+		"loop_active":      loopActive,
+		"cadence_minutes":  cfg.CadenceMinutes,
+	}, nil
 }
 
 func (d *Daemon) agencyEvaluationEnabled() bool {
@@ -532,7 +597,14 @@ func (d *Daemon) agencyCadenceInterval() time.Duration {
 }
 
 func (d *Daemon) runAgencyEvaluation(ctx context.Context) {
-	results, err := d.agencySvc.Evaluate(ctx)
+	d.agencyLoopMu.Lock()
+	svc := d.agencySvc
+	d.agencyLoopMu.Unlock()
+	if svc == nil {
+		log.Warn().Msg("agency evaluation skipped: agency service unavailable")
+		return
+	}
+	results, err := svc.Evaluate(ctx)
 	if err != nil {
 		log.Warn().Err(err).Msg("agency evaluation failed")
 		return

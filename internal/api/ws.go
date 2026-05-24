@@ -92,22 +92,23 @@ type TopicSnapshotFunc func() any
 
 // WSHandlerDeps bundles dependencies for the WebSocket handler.
 type WSHandlerDeps struct {
-	Bus          *EventBus
-	APIKey       string
-	Tickets      *TicketStore
-	Store        *db.Store
-	Config       *core.Config
-	Keystore     *core.Keystore
-	LLM          *llm.Service
-	Pipeline     pipeline.Runner
-	AgentName    string
-	Plugins      *plugin.Registry
-	Tools        *tools.Registry
-	Embeddings   *llm.EmbeddingClient
-	MCP          *mcp.ConnectionManager
-	MCPSurface   mcpstate.ToolSurface
-	ReloadSkills func(context.Context) error
-	Snapshots    map[string]TopicSnapshotFunc // topic → snapshot generator
+	Bus                      *EventBus
+	APIKey                   string
+	Tickets                  *TicketStore
+	Store                    *db.Store
+	Config                   *core.Config
+	Keystore                 *core.Keystore
+	LLM                      *llm.Service
+	Pipeline                 pipeline.Runner
+	AgentName                string
+	Plugins                  *plugin.Registry
+	Tools                    *tools.Registry
+	Embeddings               *llm.EmbeddingClient
+	MCP                      *mcp.ConnectionManager
+	MCPSurface               mcpstate.ToolSurface
+	ReloadSkills             func(context.Context) error
+	ApplyAgencyRuntimeConfig func(context.Context, core.AgencyConfig) (map[string]any, error)
+	Snapshots                map[string]TopicSnapshotFunc // topic → snapshot generator
 }
 
 const (
@@ -1391,20 +1392,31 @@ func handleAgencyConfigControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 		}
 		return controlError("agency.config.error", "apply_failed", err.Error(), nil)
 	}
+	runtimeStatus := map[string]any{
+		"status":           "not_applied",
+		"restart_required": true,
+	}
 	if deps.Config != nil {
 		if loaded, loadErr := core.LoadConfigFromFile(path); loadErr == nil {
 			*deps.Config = loaded
+			if deps.ApplyAgencyRuntimeConfig != nil {
+				runtimeStatus, err = deps.ApplyAgencyRuntimeConfig(ctx, loaded.Agency)
+				if err != nil {
+					return controlError("agency.config.error", "runtime_apply_failed", err.Error(), nil)
+				}
+			}
 		}
 	}
 	if deps.Bus != nil {
 		deps.Bus.NotifyTopicChanged(TopicConfig)
+		deps.Bus.NotifyTopicChanged(TopicAgency)
 	}
 	return ServerMessage{
 		Type: "agency.config.updated",
 		Data: map[string]any{
-			"status":           "patched",
-			"path":             path,
-			"restart_required": true,
+			"status":  "patched",
+			"path":    path,
+			"runtime": runtimeStatus,
 		},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}

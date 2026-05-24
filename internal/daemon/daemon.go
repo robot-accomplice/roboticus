@@ -56,11 +56,15 @@ type Daemon struct {
 	agencySvc    *agency.Service
 	agencyRunner pipeline.Runner
 
-	startupStart time.Time
-	errBusCancel context.CancelFunc
-	cancel       context.CancelFunc
-	wg           sync.WaitGroup
-	lifecycleMu  sync.Mutex
+	startupStart     time.Time
+	runtimeCtx       context.Context
+	errBusCancel     context.CancelFunc
+	cancel           context.CancelFunc
+	wg               sync.WaitGroup
+	lifecycleMu      sync.Mutex
+	agencyLoopMu     sync.Mutex
+	agencyLoopCancel context.CancelFunc
+	agencyLoopID     int64
 
 	// pidFilePath is the resolved location for the v1.0.6 PID file.
 	// Set in New() from cfg.Daemon.PIDFile (or the default path
@@ -802,6 +806,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 		agenttools.RegisterPluginTools(tools, pluginRegistry)
 	}
 
+	var daemonRef *Daemon
 	appState := &api.AppState{
 		Store:           store,
 		Pipeline:        pipe,
@@ -821,14 +826,14 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 			_, err := skillInv.Reload(ctx)
 			return err
 		},
+		ApplyAgencyRuntimeConfig: func(ctx context.Context, agencyCfg core.AgencyConfig) (map[string]any, error) {
+			if daemonRef == nil {
+				return nil, errors.New("daemon runtime unavailable")
+			}
+			return daemonRef.applyAgencyRuntimeConfig(ctx, agencyCfg)
+		},
 	}
-	agencySvc := agency.NewService(
-		cfg.Agency,
-		db.NewAgencyRepository(store),
-		agency.NewSchedulerProvider(store),
-		agency.NewTaskProvider(store),
-		agency.NewMemoryProvider(store),
-	)
+	agencySvc := newAgencyService(cfg.Agency, store)
 
 	bootStep(11, steps, "Hippocampus, approvals, events ready")
 	log.Info().Msg("[startup 11/12] hippocampus, approvals, events ready")
@@ -856,7 +861,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	log.Info().Int64("startup_ms", time.Since(startupStart).Milliseconds()).Msg("[startup 12/12] daemon initialization complete")
 
 	daemonReady = true
-	return &Daemon{
+	daemonRef = &Daemon{
 		cfg:          cfg,
 		store:        store,
 		llm:          llmSvc,
@@ -874,7 +879,18 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 		startupStart: startupStart,
 		errBusCancel: errBusCancel,
 		pidFilePath:  PIDFilePath(cfg),
-	}, nil
+	}
+	return daemonRef, nil
+}
+
+func newAgencyService(cfg core.AgencyConfig, store *db.Store) *agency.Service {
+	return agency.NewService(
+		cfg,
+		db.NewAgencyRepository(store),
+		agency.NewSchedulerProvider(store),
+		agency.NewTaskProvider(store),
+		agency.NewMemoryProvider(store),
+	)
 }
 
 func registerWebTools(tools *agent.ToolRegistry, cfg core.WebToolsConfig) {
@@ -992,6 +1008,7 @@ func (d *Daemon) Start(s service.Service) error {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	d.cancel = cancel
+	d.runtimeCtx = ctx
 
 	log.Info().Str("agent", d.cfg.Agent.Name).Str("platform", service.Platform()).Int("port", d.cfg.Server.Port).Msg("roboticus starting")
 	d.lifecycleMu.Lock()
