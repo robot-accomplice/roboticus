@@ -114,3 +114,28 @@ func TestBehaviorSoakSupportsFailFastMode(t *testing.T) {
 		t.Fatal("behavior soak fail-fast contract must stop multiple failure paths")
 	}
 }
+
+func TestBehaviorSoakRejectsStatusOnlyWebEvidence(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	path := filepath.Join(testDir, "run-agent-behavior-soak.py")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	text := string(data)
+
+	required := []string{
+		`"fresh_external_route_link_status_only"`,
+		`has_status_only_successful_web_read`,
+		`fresh external info prompt treated URL/status-only web output as source evidence`,
+		`no route-specific details`,
+	}
+	for _, marker := range required {
+		if !strings.Contains(text, marker) {
+			t.Fatalf("behavior soak status-only web evidence contract missing marker %q", marker)
+		}
+	}
+}

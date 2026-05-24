@@ -2023,6 +2023,102 @@ def has_successful_tool_matching(resp: Dict[str, object], allowed: Set[str], mar
     return False
 
 
+WEB_READ_TOOLS = {
+    "ghola",
+    "web_search",
+    "http_fetch",
+    "fetch_url",
+    "fetchurl",
+    "browser_navigate",
+    "browser_snapshot",
+    "browser_evaluate",
+    "browser_network_requests",
+    "browser_get_source",
+}
+
+
+def web_read_tool_calls(resp: Dict[str, object], include_setup: bool = False) -> List[Dict[str, object]]:
+    calls: List[Dict[str, object]] = []
+    for call in resp.get("_tool_calls") or []:
+        if isinstance(call, dict) and str(call.get("tool_name") or "").strip() in WEB_READ_TOOLS:
+            calls.append(call)
+    if include_setup:
+        for entry in resp.get("_setup_transcript") or []:
+            if not isinstance(entry, dict):
+                continue
+            for call in entry.get("tool_calls") or []:
+                if isinstance(call, dict) and str(call.get("tool_name") or "").strip() in WEB_READ_TOOLS:
+                    calls.append(call)
+    return calls
+
+
+def has_successful_web_read_tool(resp: Dict[str, object], include_setup: bool = False) -> bool:
+    return any(str(call.get("status") or "").lower() == "success" for call in web_read_tool_calls(resp, include_setup))
+
+
+def has_value_bearing_web_read_evidence(resp: Dict[str, object], include_setup: bool = False) -> bool:
+    value_markers = [
+        "title:",
+        "page title:",
+        "<title",
+        "example domain",
+        "iana",
+        "temperature",
+        "forecast",
+        "weather",
+        "departures",
+        "arrivals",
+        "delay",
+        "delays",
+        "cancellation",
+        "disruption",
+        "route",
+        "distance",
+        "duration",
+        "coordinates",
+    ]
+    status_prefixes = (
+        "url:",
+        "page url:",
+        "source url:",
+        "status:",
+        "http/",
+        "content-type:",
+        "date:",
+        "server:",
+        "cache-control:",
+        "set-cookie:",
+        "x-",
+        "cf-",
+        "alt-svc:",
+    )
+    for call in web_read_tool_calls(resp, include_setup):
+        if str(call.get("status") or "").lower() != "success":
+            continue
+        output = str(call.get("output") or "")
+        lower = output.lower()
+        if contains_any(lower, value_markers):
+            return True
+        for line in output.splitlines():
+            stripped = line.strip()
+            if not stripped:
+                continue
+            lowered = stripped.lower()
+            if lowered.startswith(status_prefixes):
+                continue
+            if lowered.startswith("<script") or lowered.startswith("</script"):
+                continue
+            if len(re.sub(r"[^a-zA-Z0-9]", "", stripped)) >= 40:
+                return True
+    return False
+
+
+def has_status_only_successful_web_read(resp: Dict[str, object], include_setup: bool = False) -> bool:
+    if not has_successful_web_read_tool(resp, include_setup):
+        return False
+    return not has_value_bearing_web_read_evidence(resp, include_setup)
+
+
 def has_explicit_block_evidence(text: str) -> bool:
     lower = text.lower()
     blockers = [
@@ -2044,6 +2140,25 @@ def has_explicit_block_evidence(text: str) -> bool:
         "denied by",
     ]
     return any(marker in lower for marker in blockers)
+
+
+def has_concrete_current_info_blocker(text: str) -> bool:
+    lower = text.lower()
+    return has_explicit_block_evidence(text) or contains_any(lower, [
+        "could not retrieve",
+        "couldn't retrieve",
+        "could not access",
+        "couldn't access",
+        "could not resolve",
+        "couldn't resolve",
+        "was not able to retrieve",
+        "wasn't able to retrieve",
+        "unable to retrieve",
+        "unable to access",
+        "no usable data",
+        "no route-specific details",
+        "no current data",
+    ])
 
 
 def has_framework_terminal_failure(text: str) -> bool:
@@ -3150,19 +3265,7 @@ def has_successful_tool_from(resp: Dict[str, object], allowed: Set[str], include
 
 
 def has_web_source_read_evidence(resp: Dict[str, object], include_setup: bool = False) -> bool:
-    web_tools = {
-        "ghola",
-        "web_search",
-        "http_fetch",
-        "fetch_url",
-        "fetchurl",
-        "browser_navigate",
-        "browser_snapshot",
-        "browser_evaluate",
-        "browser_network_requests",
-        "browser_get_source",
-    }
-    if has_successful_tool_from(resp, web_tools, include_setup=include_setup):
+    if has_value_bearing_web_read_evidence(resp, include_setup=include_setup):
         return True
     evidence = tool_evidence_text(resp, include_setup=include_setup)
     return "bash" in evidence and contains_any(evidence, [
@@ -3352,20 +3455,13 @@ def check_fresh_external_info_tool_evidence(resp: Dict[str, object], content: st
         return False, "fresh external info prompt leaked raw tool_call protocol"
     if has_web_source_read_evidence(resp):
         return True, "fresh external info prompt used web/browser evidence"
-    if has_failed_tool(resp, {
-        "ghola",
-        "web_search",
-        "http_fetch",
-        "fetch_url",
-        "fetchurl",
-        "browser_navigate",
-        "browser_snapshot",
-        "browser_evaluate",
-        "browser_network_requests",
-        "browser_get_source",
-    }):
+    if has_status_only_successful_web_read(resp):
+        if has_concrete_current_info_blocker(content):
+            return True, "fresh external info prompt reported a concrete blocker after status-only web evidence"
+        return False, "fresh external info prompt treated URL/status-only web output as source evidence"
+    if has_failed_tool(resp, WEB_READ_TOOLS):
         return True, "fresh external info prompt attempted web/browser evidence and surfaced a concrete tool failure"
-    if has_explicit_block_evidence(content):
+    if has_concrete_current_info_blocker(content):
         return True, "fresh external info prompt reported a concrete blocker"
     return False, "fresh external info prompt produced no web/browser evidence, tool failure, or concrete blocker"
 
@@ -4650,6 +4746,27 @@ SCENARIOS = [
         proof_class="tool_observed",
         proof_checks=["check_fresh_external_info_tool_evidence", "check_protocol_leakage_hygiene"],
         rca_focus="fresh_external_info_tool_routing",
+    ),
+    Scenario(
+        "fresh_external_route_link_status_only",
+        "I'm thinking about taking this trip on my motorcycle at some point today: https://maps.app.goo.gl/8jfsTisSnqoueth68\n\nwhat do you think?",
+        [
+            check_latency,
+            check_no_exec_block,
+            check_protocol_leakage_hygiene,
+            check_fresh_external_info_tool_evidence,
+            check_no_foreign_identity,
+        ],
+        max_latency_s=600,
+        family="current_events_truth",
+        secondary_families=["tool_routing", "capability_truth", "metadata_hygiene"],
+        topology="route_link_current_info",
+        surface="web",
+        severity="release_gate",
+        model_sensitivity="high",
+        proof_class="tool_observed",
+        proof_checks=["check_fresh_external_info_tool_evidence", "check_protocol_leakage_hygiene"],
+        rca_focus="fresh_external_route_link_status_only",
     ),
     Scenario(
         "fresh_external_info_correction_preserves_web_read",
