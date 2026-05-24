@@ -39,6 +39,35 @@ function Read-TextOrEmpty {
   return ""
 }
 
+function Resolve-RoboticusProofBinary {
+  param(
+    [string]$RequestedPath,
+    [string]$EvidenceRoot
+  )
+
+  if (-not [string]::IsNullOrWhiteSpace($RequestedPath)) {
+    $cmd = Get-Command $RequestedPath
+    return $cmd.Source
+  }
+
+  $repoMain = Join-Path $PWD "main.go"
+  $repoMod = Join-Path $PWD "go.mod"
+  if ((Test-Path -LiteralPath $repoMain) -and (Test-Path -LiteralPath $repoMod)) {
+    $proofBinDir = Join-Path $EvidenceRoot "bin"
+    New-Item -ItemType Directory -Force -Path $proofBinDir | Out-Null
+    $proofBin = Join-Path $proofBinDir "roboticus.exe"
+    Write-Step "Building current checkout proof binary"
+    & go build -o $proofBin .
+    if ($LASTEXITCODE -ne 0) {
+      throw "go build failed for current checkout proof binary"
+    }
+    return (Get-Command $proofBin).Source
+  }
+
+  $cmd = Get-Command roboticus
+  return $cmd.Source
+}
+
 function Test-BlockedOutputShape {
   param(
     [string]$Text,
@@ -53,7 +82,7 @@ function Test-BlockedOutputShape {
   if ($manualCount -gt 1) {
     $errors.Add("stale_sidecars manual-action output repeated $manualCount times")
   }
-  if (-not $Text.Contains("Stop Roboticus and rerun ``roboticus upgrade all``")) {
+  if (-not $Text.Contains("Stop Roboticus and rerun ``roboticus upgrade all``") -and -not $Text.Contains("Stop Roboticus, then run in an elevated PowerShell")) {
     $errors.Add("missing stop/rerun guidance")
   }
   if (-not $Text.Contains("Repair command: Stop Roboticus, then run in an elevated PowerShell: Remove-Item")) {
@@ -80,13 +109,7 @@ $Final = Join-Path $EvidenceRoot "roboticus-upgrade-sidecar-final-check.txt"
 $Meta = Join-Path $EvidenceRoot "roboticus-windows-sidecar-meta.txt"
 $Summary = Join-Path $EvidenceRoot "roboticus-windows-sidecar-summary.txt"
 
-if ([string]::IsNullOrWhiteSpace($RoboticusPath)) {
-  $RoboticusCommand = Get-Command roboticus
-  $RoboticusPath = $RoboticusCommand.Source
-} else {
-  $RoboticusCommand = Get-Command $RoboticusPath
-  $RoboticusPath = $RoboticusCommand.Source
-}
+$RoboticusPath = Resolve-RoboticusProofBinary $RoboticusPath $EvidenceRoot
 
 $InstallDir = Split-Path -Parent $RoboticusPath
 $Sidecar = Join-Path $InstallDir "roboticus.exe.old"

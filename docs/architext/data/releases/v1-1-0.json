@@ -56,12 +56,12 @@
         "title": "Windows stale-sidecar proof",
         "kind": "test",
         "status": "blocked",
-        "summary": "Shared repair tests passed, Windows test triage exposed cross-platform test harness gaps now fixed in focused packages, and the repo now has a canonical PowerShell runner that validates stale-sidecar output shape and emits the Windows evidence bundle. Release still requires the live Windows locked-sidecar stop/rerun evidence bundle.",
+        "summary": "Shared repair tests passed, Windows test triage exposed cross-platform test harness gaps now fixed in focused packages, and the repo now has a canonical PowerShell runner that builds the current checkout proof binary, validates stale-sidecar output shape, and emits the Windows evidence bundle. Release still requires the live Windows locked-sidecar stop/rerun evidence bundle from the current checkout proof binary.",
         "owner": "maintainer",
         "priority": "high",
         "workstreamId": "platform-repair",
         "dependsOn": [],
-        "rationale": "The manual release drill explicitly blocks release on M-REPAIR-01 until a Windows host captures the drill output. The drill now has natural and synthetic locked-sidecar paths so the proof is repeatable without editing production data.",
+        "rationale": "The manual release drill explicitly blocks release on M-REPAIR-01 until a Windows host captures the drill output. The drill now has natural and synthetic locked-sidecar paths and builds an isolated current-checkout proof binary by default so the proof is repeatable without editing production data or depending on an older installed binary.",
         "decisionSource": "docs/testing/v1.1.0-manual-release-drill.md",
         "evidence": [
           "docs/testing/v1.1.0-manual-release-drill.md",
@@ -1007,9 +1007,9 @@
       "severity": "high",
       "status": "blocked",
       "owner": "maintainer",
-      "summary": "Live Windows locked-sidecar stop/rerun evidence is required before release and is now the next closure item.",
+      "summary": "Live Windows locked-sidecar stop/rerun evidence is required before release. The first attached bundle proved cleanup mechanics against installed 1.0.12, but the runner was tightened to build and validate the current checkout proof binary by default.",
       "dependency": "Windows host with stale-sidecar condition or clone drill",
-      "nextAction": "Run scripts/run-windows-sidecar-drill.ps1 on the Windows clone/test install. If no natural stale sidecar exists, rerun with -AllowSynthetic only against a non-production test install, then attach roboticus-v1.1.0-windows-sidecar-evidence.zip for M-REPAIR-01.",
+      "nextAction": "Pull the updated runner on the Windows clone and rerun scripts/run-windows-sidecar-drill.ps1 -AllowSynthetic so the evidence bundle is produced from the current checkout proof binary, then attach roboticus-v1.1.0-windows-sidecar-evidence.zip for M-REPAIR-01.",
       "itemIds": [
         "windows-stale-sidecar-proof"
       ],
