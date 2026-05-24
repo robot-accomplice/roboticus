@@ -283,6 +283,30 @@ func TestPrintBenchmarkSectionTitleSeparatesHeaderFromContent(t *testing.T) {
 	}
 }
 
+func TestExerciseTimingSectionsUseSharedSectionStyle(t *testing.T) {
+	oldColor := viper.GetString("color")
+	viper.Set("color", "never")
+	t.Cleanup(func() { viper.Set("color", oldColor) })
+
+	latencyOut := captureStdout(t, func() {
+		printLatencyScorecard(map[string][]int64{"TOOL_USE": {95000}})
+	})
+	phaseOut := captureStdout(t, func() {
+		printPhaseLatencyScorecard(map[string][]int64{"MODEL_INFERENCE": {95000}})
+	})
+	for name, out := range map[string]string{
+		"latency": latencyOut,
+		"phase":   phaseOut,
+	} {
+		if strings.Contains(out, "    ▌") {
+			t.Fatalf("%s section used deeper bespoke indentation:\n%s", name, out)
+		}
+		if !strings.Contains(out, "  ▌ ") || !strings.Contains(out, "\n\n    Metric") {
+			t.Fatalf("%s section missing shared title style or blank line before table:\n%s", name, out)
+		}
+	}
+}
+
 func TestPrintModelComparisonRowsRendersQualitativeGrades(t *testing.T) {
 	rows := []comparisonRow{{
 		Model:           "openrouter/openai/gpt-4o-mini",

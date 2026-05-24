@@ -2404,7 +2404,7 @@ func printLatencyScorecard(latencies map[string][]int64) {
 	}
 
 	fmt.Println()
-	fmt.Println(benchmarkCLITheme().CLISectionLine("    ", "Model latency by intent"))
+	_ = printBenchmarkSectionTitle(os.Stdout, "Model latency by intent")
 
 	var allLatencies []int64
 	rows := [][]string{}
@@ -2481,7 +2481,7 @@ func printPhaseLatencyScorecard(latencies map[string][]int64) {
 	}
 
 	fmt.Println()
-	fmt.Println(benchmarkCLITheme().CLISectionLine("    ", "Phase timing"))
+	_ = printBenchmarkSectionTitle(os.Stdout, "Phase timing")
 	rows := [][]string{}
 	for _, key := range order {
 		times := latencies[key]
