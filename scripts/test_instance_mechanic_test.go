@@ -141,3 +141,44 @@ func TestBehaviorSoakRejectsStatusOnlyWebEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestAgencyAutonomyDrillUsesIsolatedRuntimeEvidence(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	path := filepath.Join(testDir, "run-agency-autonomy-drill.py")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	text := string(data)
+
+	required := []string{
+		`refusing to run agency/autonomy drill against production path`,
+		`"agency.config.patch"`,
+		`CONFIRM AGENCY AUTHORITY CHANGE`,
+		`"agency.config.updated"`,
+		`restart_required`,
+		`loop_active`,
+		`SELECT COUNT(*) AS count FROM agency_evaluations`,
+		`FROM agency_decisions`,
+		`websocket-events.jsonl`,
+		`daemon.log`,
+		`roboticus-v1.1.0-agency-autonomy-evidence.zip`,
+		`production_paths_used`,
+		`assert_config_patch_target`,
+		`expected isolated target config`,
+		`--seed-memory-candidate`,
+		`--expect-candidate`,
+		`manage-roboticus-test-instance.py`,
+	}
+	for _, marker := range required {
+		if !strings.Contains(text, marker) {
+			t.Fatalf("agency/autonomy drill contract missing marker %q", marker)
+		}
+	}
+	if strings.Contains(text, `"/api/`) || strings.Contains(text, `'/api/`) {
+		t.Fatal("agency/autonomy drill must not use same-origin REST API loopback")
+	}
+}

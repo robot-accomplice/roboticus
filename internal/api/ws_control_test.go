@@ -114,6 +114,61 @@ func TestWebSocketControl_AgencyConfigPatchUsesCentralConfigService(t *testing.T
 	}
 }
 
+func TestWebSocketControl_AgencyConfigPatchUsesEffectiveConfigPath(t *testing.T) {
+	writeDefaultConfigForWSControlTest(t)
+	cfg := core.DefaultConfig()
+	isolatedConfigPath := filepath.Join(t.TempDir(), "roboticus.toml")
+	writeDefaultConfigAtPathForWSControlTest(t, isolatedConfigPath)
+	patch := map[string]any{
+		"agency": map[string]any{
+			"enabled":              true,
+			"agency_level":         core.AgencyLevelConservative,
+			"autonomy_level":       core.AutonomyLevelAskForWrites,
+			"cadence_minutes":      15,
+			"max_concurrent_tasks": 1,
+		},
+	}
+	payload, err := json.Marshal(ControlCommand{
+		Command:          controlAgencyConfigPatch,
+		Patch:            patch,
+		ConfirmAuthority: true,
+		ConfirmationText: authorityConfirmation,
+		ConfirmUnsafe:    true,
+	})
+	if err != nil {
+		t.Fatalf("marshal control command: %v", err)
+	}
+
+	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{
+		Config:     &cfg,
+		ConfigPath: isolatedConfigPath,
+		ApplyAgencyRuntimeConfig: func(ctx context.Context, agencyCfg core.AgencyConfig) (map[string]any, error) {
+			return map[string]any{"status": "applied", "restart_required": false, "loop_active": true}, nil
+		},
+	}, payload)
+	if msg.Type != "agency.config.updated" {
+		t.Fatalf("message type = %q, data = %#v", msg.Type, msg.Data)
+	}
+	data := msg.Data.(map[string]any)
+	if data["path"] != isolatedConfigPath {
+		t.Fatalf("config path = %q, want isolated path %q", data["path"], isolatedConfigPath)
+	}
+	loaded, err := core.LoadConfigFromFile(isolatedConfigPath)
+	if err != nil {
+		t.Fatalf("load isolated config: %v", err)
+	}
+	if loaded.Agency.AgencyLevel != core.AgencyLevelConservative {
+		t.Fatalf("isolated agency level = %q", loaded.Agency.AgencyLevel)
+	}
+	defaultLoaded, err := core.LoadConfigFromFile(core.ConfigFilePath())
+	if err != nil {
+		t.Fatalf("load default config: %v", err)
+	}
+	if defaultLoaded.Agency.Enabled {
+		t.Fatal("default config mutated instead of explicit isolated config path")
+	}
+}
+
 func TestWebSocketControl_AgencyConfigPatchPersistsAuthorityAudit(t *testing.T) {
 	writeDefaultConfigForWSControlTest(t)
 	cfg := core.DefaultConfig()
@@ -1297,12 +1352,17 @@ func writeDefaultConfigForWSControlTest(t *testing.T) {
 	t.Helper()
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
+	path := core.ConfigFilePath()
+	writeDefaultConfigAtPathForWSControlTest(t, path)
+}
+
+func writeDefaultConfigAtPathForWSControlTest(t *testing.T, path string) {
+	t.Helper()
 	cfg := core.DefaultConfig()
 	body, err := core.MarshalTOML(&cfg)
 	if err != nil {
 		t.Fatalf("marshal default config: %v", err)
 	}
-	path := core.ConfigFilePath()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatalf("mkdir config dir: %v", err)
 	}

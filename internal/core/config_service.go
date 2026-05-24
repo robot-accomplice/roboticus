@@ -133,11 +133,18 @@ func IsConfigValidationError(err error) (*ConfigValidationError, bool) {
 // ApplyConfigSection applies one mutable config section through the canonical
 // patch path. Section ownership lives here rather than in HTTP/CLI connectors.
 func ApplyConfigSection(ctx context.Context, store DBExecer, section string, values map[string]any, opts ConfigPatchOptions) (string, error) {
+	return ApplyConfigSectionAtPath(ctx, store, ConfigFilePath(), section, values, opts)
+}
+
+// ApplyConfigSectionAtPath applies one mutable config section to the selected
+// runtime config file. First-party runtime surfaces must pass the effective
+// config path so isolated/test instances cannot mutate the operator default.
+func ApplyConfigSectionAtPath(ctx context.Context, store DBExecer, path string, section string, values map[string]any, opts ConfigPatchOptions) (string, error) {
 	section = strings.TrimSpace(section)
 	if !isMutableConfigSection(section) {
-		return ConfigFilePath(), &InvalidConfigSectionError{Section: section}
+		return selectedConfigPath(path), &InvalidConfigSectionError{Section: section}
 	}
-	return ApplyConfigPatchWithOptions(ctx, store, map[string]any{section: values}, opts)
+	return ApplyConfigPatchAtPathWithOptions(ctx, store, path, map[string]any{section: values}, opts)
 }
 
 func isMutableConfigSection(section string) bool {
@@ -163,7 +170,14 @@ func ApplyConfigPatch(ctx context.Context, store DBExecer, patch map[string]any)
 // ApplyConfigPatchWithOptions is ApplyConfigPatch with explicit confirmation
 // controls for valid-but-unsafe operator choices.
 func ApplyConfigPatchWithOptions(ctx context.Context, store DBExecer, patch map[string]any, opts ConfigPatchOptions) (string, error) {
-	path := ConfigFilePath()
+	return ApplyConfigPatchAtPathWithOptions(ctx, store, ConfigFilePath(), patch, opts)
+}
+
+// ApplyConfigPatchAtPathWithOptions applies a structured config patch to the
+// selected runtime config file. This keeps first-party controls on the same
+// runtime instance they booted, instead of silently falling back to ~/.roboticus.
+func ApplyConfigPatchAtPathWithOptions(ctx context.Context, store DBExecer, path string, patch map[string]any, opts ConfigPatchOptions) (string, error) {
+	path = selectedConfigPath(path)
 
 	// Load the existing config from disk (falls back to defaults if absent).
 	merged, err := LoadConfigFromFile(path)
@@ -237,7 +251,7 @@ func ApplyConfigPatchWithOptions(ctx context.Context, store DBExecer, patch map[
 		return path, fmt.Errorf("failed to marshal TOML: %w", err)
 	}
 
-	if err := os.MkdirAll(ConfigDir(), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return path, fmt.Errorf("failed to create config dir: %w", err)
 	}
 	if err := os.WriteFile(path, tomlBytes, 0o644); err != nil {
@@ -245,6 +259,13 @@ func ApplyConfigPatchWithOptions(ctx context.Context, store DBExecer, patch map[
 	}
 
 	return path, nil
+}
+
+func selectedConfigPath(path string) string {
+	if strings.TrimSpace(path) == "" {
+		return ConfigFilePath()
+	}
+	return path
 }
 
 func normalizeLegacySecurityPatch(m map[string]any) {
@@ -486,7 +507,12 @@ func coerceArrayFields(m map[string]any) {
 
 // ReadConfigRaw reads the raw TOML config file content.
 func ReadConfigRaw() ([]byte, error) {
-	return os.ReadFile(ConfigFilePath())
+	return ReadConfigRawFromPath("")
+}
+
+// ReadConfigRawFromPath reads raw TOML content from a selected config file.
+func ReadConfigRawFromPath(path string) ([]byte, error) {
+	return os.ReadFile(selectedConfigPath(path))
 }
 
 // WriteConfigRaw writes raw TOML content directly to the config file.
@@ -504,6 +530,7 @@ func WriteConfigRawWithOptions(content []byte, opts ConfigPatchOptions) (string,
 // WriteConfigRawToPathWithOptions writes raw TOML content to a specific config
 // path after applying the canonical unsafe and authority mutation contracts.
 func WriteConfigRawToPathWithOptions(path string, content []byte, opts ConfigPatchOptions) (string, error) {
+	path = selectedConfigPath(path)
 	if warnings := authorityWarningsFromRawAtPath(path, content); len(warnings) > 0 && !opts.AllowAuthorityMutation {
 		return path, &AuthorityConfigChangeError{Warnings: warnings}
 	}

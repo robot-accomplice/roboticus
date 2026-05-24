@@ -97,6 +97,7 @@ type WSHandlerDeps struct {
 	Tickets                  *TicketStore
 	Store                    *db.Store
 	Config                   *core.Config
+	ConfigPath               string
 	Keystore                 *core.Keystore
 	LLM                      *llm.Service
 	Pipeline                 pipeline.Runner
@@ -109,6 +110,13 @@ type WSHandlerDeps struct {
 	ReloadSkills             func(context.Context) error
 	ApplyAgencyRuntimeConfig func(context.Context, core.AgencyConfig) (map[string]any, error)
 	Snapshots                map[string]TopicSnapshotFunc // topic → snapshot generator
+}
+
+func effectiveWSConfigPath(deps WSHandlerDeps) string {
+	if strings.TrimSpace(deps.ConfigPath) != "" {
+		return deps.ConfigPath
+	}
+	return core.ConfigFilePath()
 }
 
 const (
@@ -1303,9 +1311,10 @@ func handleRosterModelControl(ctx context.Context, deps WSHandlerDeps, cmd Contr
 	model, _ := cmd.Patch["model"].(string)
 	fallbacks := stringSliceFromAny(cmd.Patch["fallbacks"])
 	result, err := agentstate.PatchRosterModel(ctx, deps.Store, deps.Config, agentstate.ModelPatchRequest{
-		Agent:     agent,
-		Model:     model,
-		Fallbacks: fallbacks,
+		Agent:      agent,
+		Model:      model,
+		Fallbacks:  fallbacks,
+		ConfigPath: effectiveWSConfigPath(deps),
 	})
 	if err != nil {
 		return controlError("roster.model.error", "apply_failed", err.Error(), nil)
@@ -1375,7 +1384,7 @@ func handleAgencyConfigControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 	if deps.Store != nil {
 		store = deps.Store
 	}
-	path, err := core.ApplyConfigPatchWithOptions(ctx, store, cmd.Patch, core.ConfigPatchOptions{
+	path, err := core.ApplyConfigPatchAtPathWithOptions(ctx, store, effectiveWSConfigPath(deps), cmd.Patch, core.ConfigPatchOptions{
 		ConfirmUnsafe:          cmd.ConfirmUnsafe,
 		AllowAuthorityMutation: confirmed,
 	})
@@ -1428,7 +1437,7 @@ func handleConfigPatchControl(ctx context.Context, deps WSHandlerDeps, cmd Contr
 	if deps.Store != nil {
 		store = deps.Store
 	}
-	path, err := core.ApplyConfigPatchWithOptions(ctx, store, cmd.Patch, core.ConfigPatchOptions{
+	path, err := core.ApplyConfigPatchAtPathWithOptions(ctx, store, effectiveWSConfigPath(deps), cmd.Patch, core.ConfigPatchOptions{
 		ConfirmUnsafe:          cmd.ConfirmUnsafe,
 		AllowAuthorityMutation: false,
 	})
@@ -1466,7 +1475,7 @@ func handleConfigPatchControl(ctx context.Context, deps WSHandlerDeps, cmd Contr
 func handleConfigRawUpdateControl(deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
 	requestID, _ := cmd.Patch["request_id"].(string)
 	raw, _ := cmd.Patch["raw"].(string)
-	path, err := core.WriteConfigRawWithOptions([]byte(raw), core.ConfigPatchOptions{
+	path, err := core.WriteConfigRawToPathWithOptions(effectiveWSConfigPath(deps), []byte(raw), core.ConfigPatchOptions{
 		ConfirmUnsafe:          cmd.ConfirmUnsafe,
 		AllowAuthorityMutation: false,
 	})

@@ -11,9 +11,13 @@ import (
 )
 
 // GetConfigRaw returns the raw TOML config file content as text/plain.
-func GetConfigRaw() http.HandlerFunc {
+func GetConfigRaw(configPaths ...string) http.HandlerFunc {
+	configPath := ""
+	if len(configPaths) > 0 {
+		configPath = configPaths[0]
+	}
 	return func(w http.ResponseWriter, r *http.Request) {
-		data, err := core.ReadConfigRaw()
+		data, err := core.ReadConfigRawFromPath(configPath)
 		if err != nil {
 			if os.IsNotExist(err) {
 				writeError(w, http.StatusNotFound, "config file not found")
@@ -31,7 +35,11 @@ func GetConfigRaw() http.HandlerFunc {
 }
 
 // UpdateConfigRaw writes new TOML content to the config file.
-func UpdateConfigRaw() http.HandlerFunc {
+func UpdateConfigRaw(configPaths ...string) http.HandlerFunc {
+	configPath := ""
+	if len(configPaths) > 0 {
+		configPath = configPaths[0]
+	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
@@ -43,7 +51,7 @@ func UpdateConfigRaw() http.HandlerFunc {
 			return
 		}
 
-		writtenPath, err := core.WriteConfigRawWithOptions(body, core.ConfigPatchOptions{
+		writtenPath, err := core.WriteConfigRawToPathWithOptions(configPath, body, core.ConfigPatchOptions{
 			ConfirmUnsafe: unsafeConfigConfirmed(r),
 		})
 		if err != nil {

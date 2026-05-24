@@ -31,6 +31,7 @@ type AppState struct {
 	LLM                      *llm.Service
 	Embeddings               *llm.EmbeddingClient
 	Config                   *core.Config
+	ConfigPath               string
 	Keystore                 *core.Keystore
 	EventBus                 *EventBus
 	Approvals                routes.ApprovalService
@@ -290,12 +291,12 @@ func NewServer(ctx context.Context, cfg ServerConfig, state *AppState) *http.Ser
 
 		// Config.
 		r.Get("/api/config", routes.GetConfig(state.Config, state.Keystore))
-		r.Put("/api/config", routes.UpdateConfig(state.Config, state.Store))
+		r.Put("/api/config", routes.UpdateConfig(state.Config, state.Store, state.ConfigPath))
 		r.Get("/api/config/capabilities", routes.GetCapabilities())
 		r.Get("/api/config/status", routes.GetConfigStatus())
 		r.Get("/api/config/schema", routes.GetConfigSchema(state.Config))
-		r.Get("/api/config/raw", routes.GetConfigRaw())
-		r.Put("/api/config/raw", routes.UpdateConfigRaw())
+		r.Get("/api/config/raw", routes.GetConfigRaw(state.ConfigPath))
+		r.Put("/api/config/raw", routes.UpdateConfigRaw(state.ConfigPath))
 
 		// Wallet.
 		r.Get("/api/wallet/balance", routes.GetWalletBalance(state.Store))
@@ -467,6 +468,7 @@ func NewServer(ctx context.Context, cfg ServerConfig, state *AppState) *http.Ser
 			Tickets:                  wsTickets,
 			Store:                    state.Store,
 			Config:                   state.Config,
+			ConfigPath:               state.ConfigPath,
 			Keystore:                 state.Keystore,
 			LLM:                      state.LLM,
 			Pipeline:                 state.Pipeline,

@@ -145,3 +145,39 @@ Every release-gate run that uses local state must record:
 - source health summary
 - database quick-check result
 - confirmation that production paths were not used as runtime paths
+
+## Agency/Autonomy Drill Evidence
+
+Agency and autonomy validation uses the same isolated instance mechanic. The
+repeatable harness is:
+
+```sh
+scripts/run-agency-autonomy-drill.py --target ~/.roboticus-dev --repo-root /path/to/roboticus
+```
+
+The default drill starts a foreground daemon against the selected non-production
+home, applies authority-bearing agency settings through the runtime WebSocket
+control seam, and records the resulting durable `agency_evaluations` row. This
+proves the live daemon runtime accepted the authority change, rebound the agency
+service, started the cadence loop, and made agency state visible without touching
+production.
+
+When release proof requires actual autonomous work, run the same harness with a
+seeded candidate and an intentionally configured model/provider:
+
+```sh
+scripts/run-agency-autonomy-drill.py \
+  --target ~/.roboticus-dev \
+  --repo-root /path/to/roboticus \
+  --seed-memory-candidate \
+  --expect-candidate
+```
+
+The harness must write an evidence bundle containing daemon logs, WebSocket
+control events, pre/post agency status, config copies, database agency
+evaluation rows, agency decision rows, source commit, selected target home, and
+an explicit production-path isolation assertion. The WebSocket config response
+path must match the selected target `roboticus.toml`; writing the default
+`~/.roboticus` path fails the drill. A drill that relies on a manual dashboard
+click, a production daemon, or a copied config outside the managed test instance
+mechanic is not release evidence.

@@ -42,6 +42,7 @@ import (
 // (systemd on Linux, launchd on macOS, SCM on Windows).
 type Daemon struct {
 	cfg          *core.Config
+	configPath   string
 	store        *db.Store
 	llm          *llm.Service
 	pipe         *pipeline.Pipeline
@@ -814,6 +815,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 		LLM:             llmSvc,
 		Embeddings:      embedClient,
 		Config:          cfg,
+		ConfigPath:      opts.ConfigPath,
 		Keystore:        ks,
 		EventBus:        eventBus,
 		Approvals:       approvalMgr,
@@ -863,6 +865,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	daemonReady = true
 	daemonRef = &Daemon{
 		cfg:          cfg,
+		configPath:   opts.ConfigPath,
 		store:        store,
 		llm:          llmSvc,
 		pipe:         pipe,

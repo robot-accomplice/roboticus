@@ -14,9 +14,10 @@ var ErrInvalidModelPatch = errors.New("invalid model patch")
 
 // ModelPatchRequest describes a roster model mutation independent of transport.
 type ModelPatchRequest struct {
-	Agent     string
-	Model     string
-	Fallbacks []string
+	Agent      string
+	Model      string
+	Fallbacks  []string
+	ConfigPath string
 }
 
 // ModelPatchResult is the connector-agnostic projection for roster model changes.
@@ -53,7 +54,7 @@ func PatchRosterModel(ctx context.Context, store *db.Store, cfg *core.Config, re
 				"fallbacks": fallbacks,
 			},
 		}
-		if _, err := core.ApplyConfigPatchWithOptions(ctx, store, patch, core.ConfigPatchOptions{}); err != nil {
+		if _, err := core.ApplyConfigPatchAtPathWithOptions(ctx, store, req.ConfigPath, patch, core.ConfigPatchOptions{}); err != nil {
 			return ModelPatchResult{}, err
 		}
 		cfg.Models.Primary = model

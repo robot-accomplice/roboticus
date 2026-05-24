@@ -23,7 +23,11 @@ type ConfigApplyResponse struct {
 
 // ConfigApply applies a config section's values through the same TOML
 // round-trip logic as UpdateConfig: load, merge, validate, write.
-func ConfigApply(cfg *core.Config, store *db.Store) http.HandlerFunc {
+func ConfigApply(cfg *core.Config, store *db.Store, configPaths ...string) http.HandlerFunc {
+	configPath := ""
+	if len(configPaths) > 0 {
+		configPath = configPaths[0]
+	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
@@ -41,7 +45,7 @@ func ConfigApply(cfg *core.Config, store *db.Store) http.HandlerFunc {
 			return
 		}
 
-		_, err := core.ApplyConfigSection(r.Context(), store, req.Section, req.Values, core.ConfigPatchOptions{
+		_, err := core.ApplyConfigSectionAtPath(r.Context(), store, configPath, req.Section, req.Values, core.ConfigPatchOptions{
 			ConfirmUnsafe: unsafeConfigConfirmed(r),
 		})
 		if err != nil {
