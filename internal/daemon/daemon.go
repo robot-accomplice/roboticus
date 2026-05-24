@@ -827,6 +827,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 		db.NewAgencyRepository(store),
 		agency.NewSchedulerProvider(store),
 		agency.NewTaskProvider(store),
+		agency.NewMemoryProvider(store),
 	)
 
 	bootStep(11, steps, "Hippocampus, approvals, events ready")

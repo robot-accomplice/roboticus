@@ -9415,6 +9415,29 @@
         if (!values || !values.length) return '<span style="color:var(--muted)">none configured</span>';
         return values.map(function(v) { return '<span class="badge muted" style="font-size:0.62rem;margin:0 0.25rem 0.25rem 0">' + esc(v) + '</span>'; }).join('');
       }
+      function renderLastEvaluation(evaluation) {
+        if (!evaluation) {
+          return '<div class="settings-section"><div class="settings-section-title">Agency Evaluation Evidence</div>'
+            + '<div style="font-size:0.78rem;color:var(--muted)">No agency evaluation has been recorded yet.</div></div>';
+        }
+        var providers = evaluation.providers || [];
+        var providerRows = providers.length
+          ? providers.map(function(provider) {
+            return '<tr><td>' + esc(provider.provider || 'unknown') + '</td><td>' + esc(String(provider.candidates_discovered || 0)) + '</td><td>' + esc(String(provider.candidates_included || 0)) + '</td><td>' + esc(String(provider.skipped_by_agency_level || 0)) + '</td></tr>';
+          }).join('')
+          : '<tr><td colspan="4" style="color:var(--muted)">No provider detail recorded.</td></tr>';
+        return '<div class="settings-section" data-agency-evaluation-evidence="1">'
+          + '<div class="settings-section-title">Agency Evaluation Evidence</div>'
+          + '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:0.75rem;margin-bottom:0.75rem">'
+          + '<div><div class="settings-label">Outcome</div><div style="font-family:var(--font-mono);font-size:0.8rem">' + esc(evaluation.outcome || 'unknown') + '</div></div>'
+          + '<div><div class="settings-label">Recorded</div><div style="font-family:var(--font-mono);font-size:0.8rem">' + esc(evaluation.created_at || 'unknown') + '</div></div>'
+          + '<div><div class="settings-label">Candidates</div><div style="font-family:var(--font-mono);font-size:0.8rem">' + esc(String(evaluation.candidate_count || 0)) + '</div></div>'
+          + '<div><div class="settings-label">Providers</div><div style="font-family:var(--font-mono);font-size:0.8rem">' + esc(String(evaluation.provider_count || 0)) + '</div></div>'
+          + '</div>'
+          + (evaluation.error ? '<div style="font-size:0.74rem;color:var(--danger);margin-bottom:0.65rem">' + esc(evaluation.error) + '</div>' : '')
+          + '<table class="table compact"><thead><tr><th>Provider</th><th>Found</th><th>Included</th><th>Skipped</th></tr></thead><tbody>' + providerRows + '</tbody></table>'
+          + '</div>';
+      }
       var enabled = !!agency.enabled;
       var agencyLevel = agency.agency_level || 'disabled';
       var autonomyLevel = agency.autonomy_level || 'always_ask';
@@ -9443,6 +9466,7 @@
         + '<div style="margin-top:0.85rem"><div class="settings-label">Allowed scopes</div>' + listValue(agency.allowed_scopes || []) + '</div>'
         + '<div style="margin-top:0.65rem"><div class="settings-label">Allowed action classes</div>' + listValue(agency.allowed_action_classes || []) + '</div>'
         + '</div>'
+        + renderLastEvaluation(agency.last_evaluation)
         + renderDiscreteSlider('Agency Slider', 'agency_level', agencyLevel, agencyStops, 'Agency controls how proactively the runtime searches for useful work.')
         + renderDiscreteSlider('Autonomy Slider', 'autonomy_level', autonomyLevel, autonomyStops, 'Autonomy controls when the runtime must ask before executing approved work.')
         + '<div class="settings-section agency-control-panel" data-agency-authority-panel="1">'

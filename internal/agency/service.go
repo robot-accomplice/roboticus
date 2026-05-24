@@ -19,10 +19,34 @@ type AuditStore interface {
 	RecordDecision(ctx context.Context, decision Decision, cfg core.AgencyConfig, outcome string) (string, error)
 }
 
+type EvaluationAuditStore interface {
+	RecordEvaluation(ctx context.Context, evaluation EvaluationRecord, cfg core.AgencyConfig) (string, error)
+}
+
 type EvaluationResult struct {
 	Decision Decision `json:"decision"`
 	AuditID  string   `json:"audit_id"`
 	Outcome  string   `json:"outcome"`
+}
+
+type ProviderEvaluation struct {
+	Provider             string `json:"provider"`
+	CandidatesDiscovered int    `json:"candidates_discovered"`
+	CandidatesIncluded   int    `json:"candidates_included"`
+	SkippedByAgencyLevel int    `json:"skipped_by_agency_level"`
+}
+
+type EvaluationRecord struct {
+	ProviderEvaluations  []ProviderEvaluation `json:"provider_evaluations"`
+	CandidateCount       int                  `json:"candidate_count"`
+	ProviderCount        int                  `json:"provider_count"`
+	ExecuteAllowed       int                  `json:"execute_allowed"`
+	RequiresConfirmation int                  `json:"requires_confirmation"`
+	ProposeOnly          int                  `json:"propose_only"`
+	ObserveOnly          int                  `json:"observe_only"`
+	Blocked              int                  `json:"blocked"`
+	Outcome              string               `json:"outcome"`
+	Error                string               `json:"error,omitempty"`
 }
 
 type Service struct {
@@ -42,20 +66,40 @@ func NewService(cfg core.AgencyConfig, audit AuditStore, providers ...CandidateP
 }
 
 func (s *Service) Evaluate(ctx context.Context) ([]EvaluationResult, error) {
+	evaluation, err := s.EvaluateDetailed(ctx)
+	return evaluation.Results, err
+}
+
+type EvaluationSummary struct {
+	Results []EvaluationResult `json:"results"`
+	Record  EvaluationRecord   `json:"record"`
+	AuditID string             `json:"audit_id"`
+}
+
+func (s *Service) EvaluateDetailed(ctx context.Context) (EvaluationSummary, error) {
 	if s == nil {
-		return nil, errors.New("agency service is nil")
+		return EvaluationSummary{}, errors.New("agency service is nil")
 	}
-	var results []EvaluationResult
+	var summary EvaluationSummary
 	for _, provider := range s.providers {
 		if provider == nil {
 			continue
 		}
+		providerEval := ProviderEvaluation{Provider: providerName(provider)}
 		candidates, err := provider.Candidates(ctx, s.cfg)
 		if err != nil {
-			return results, err
+			summary.Record.ProviderEvaluations = append(summary.Record.ProviderEvaluations, providerEval)
+			summary.Record.ProviderCount = len(summary.Record.ProviderEvaluations)
+			summary.Record.CandidateCount = len(summary.Results)
+			summary.Record.Error = err.Error()
+			summary.Record.Outcome = "provider_error"
+			_ = s.recordEvaluation(ctx, &summary)
+			return summary, err
 		}
+		providerEval.CandidatesDiscovered = len(candidates)
 		for _, candidate := range candidates {
 			if !agencyLevelAllows(s.cfg.AgencyLevel, candidate.MinimumAgencyLevel) {
+				providerEval.SkippedByAgencyLevel++
 				continue
 			}
 			decision := s.policy.Classify(candidate)
@@ -64,18 +108,24 @@ func (s *Service) Evaluate(ctx context.Context) ([]EvaluationResult, error) {
 			if s.audit != nil {
 				id, err := s.audit.RecordDecision(ctx, decision, s.cfg, outcome)
 				if err != nil {
-					return results, err
+					return summary, err
 				}
 				auditID = id
 			}
-			results = append(results, EvaluationResult{
+			providerEval.CandidatesIncluded++
+			summary.Results = append(summary.Results, EvaluationResult{
 				Decision: decision,
 				AuditID:  auditID,
 				Outcome:  outcome,
 			})
 		}
+		summary.Record.ProviderEvaluations = append(summary.Record.ProviderEvaluations, providerEval)
 	}
-	return results, nil
+	summary.Record = evaluationRecordFromResults(summary.Record.ProviderEvaluations, summary.Results)
+	if err := s.recordEvaluation(ctx, &summary); err != nil {
+		return summary, err
+	}
+	return summary, nil
 }
 
 func outcomeForDisposition(disposition string) string {
@@ -93,4 +143,61 @@ func outcomeForDisposition(disposition string) string {
 	default:
 		return "unknown"
 	}
+}
+
+type namedProvider interface {
+	ProviderName() string
+}
+
+func providerName(provider CandidateProvider) string {
+	if named, ok := provider.(namedProvider); ok {
+		if name := named.ProviderName(); name != "" {
+			return name
+		}
+	}
+	return "unknown"
+}
+
+func evaluationRecordFromResults(providers []ProviderEvaluation, results []EvaluationResult) EvaluationRecord {
+	record := EvaluationRecord{
+		ProviderEvaluations: append([]ProviderEvaluation(nil), providers...),
+		ProviderCount:       len(providers),
+		CandidateCount:      len(results),
+	}
+	for _, result := range results {
+		switch result.Decision.Disposition {
+		case DispositionExecuteAllowed:
+			record.ExecuteAllowed++
+		case DispositionRequiresConfirmation:
+			record.RequiresConfirmation++
+		case DispositionProposeOnly:
+			record.ProposeOnly++
+		case DispositionObserveOnly:
+			record.ObserveOnly++
+		case DispositionBlocked:
+			record.Blocked++
+		}
+	}
+	if len(results) == 0 {
+		record.Outcome = "no_candidates"
+	} else {
+		record.Outcome = "candidates_found"
+	}
+	return record
+}
+
+func (s *Service) recordEvaluation(ctx context.Context, summary *EvaluationSummary) error {
+	if s == nil || s.audit == nil || summary == nil {
+		return nil
+	}
+	audit, ok := s.audit.(EvaluationAuditStore)
+	if !ok {
+		return nil
+	}
+	id, err := audit.RecordEvaluation(ctx, summary.Record, s.cfg)
+	if err != nil {
+		return err
+	}
+	summary.AuditID = id
+	return nil
 }

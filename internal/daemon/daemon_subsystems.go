@@ -551,6 +551,9 @@ func (d *Daemon) runAgencyEvaluation(ctx context.Context) {
 		Int("propose_only", counts["propose_only"]).
 		Int("blocked", counts["blocked"]).
 		Msg("agency evaluation completed")
+	if d.eventBus != nil {
+		d.eventBus.NotifyTopicChanged(api.TopicAgency)
+	}
 }
 
 func (d *Daemon) executeAgencyDecision(ctx context.Context, result agency.EvaluationResult) {

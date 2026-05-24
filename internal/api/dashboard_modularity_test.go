@@ -219,6 +219,8 @@ func TestDashboard_AgencyAuthorityPanelContract(t *testing.T) {
 		`authority-bearing runtime controls`,
 		`runtime websocket/control channel`,
 		`explicit operator confirmation and audit evidence`,
+		`data-agency-evaluation-evidence="1"`,
+		`Agency Evaluation Evidence`,
 		`No agency-specific REST endpoint is used here`,
 		`0 blocks agency-initiated cloud inference`,
 		`disabled`,

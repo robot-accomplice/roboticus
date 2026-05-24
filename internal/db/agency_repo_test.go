@@ -78,3 +78,52 @@ func TestAgencyRepository_RecordAndListDecision(t *testing.T) {
 		t.Fatalf("stored agency level = %q", storedCfg.AgencyLevel)
 	}
 }
+
+func TestAgencyRepository_RecordAndReadLatestEvaluation(t *testing.T) {
+	store := testTempStore(t)
+	repo := NewAgencyRepository(store)
+	ctx := context.Background()
+
+	cfg := core.DefaultConfig().Agency
+	cfg.Enabled = true
+	cfg.AgencyLevel = core.AgencyLevelAggressive
+
+	id, err := repo.RecordEvaluation(ctx, agency.EvaluationRecord{
+		ProviderEvaluations: []agency.ProviderEvaluation{
+			{Provider: "scheduler", CandidatesDiscovered: 0, CandidatesIncluded: 0},
+			{Provider: "memory", CandidatesDiscovered: 1, CandidatesIncluded: 1},
+		},
+		CandidateCount: 1,
+		ProviderCount:  2,
+		ExecuteAllowed: 1,
+		Outcome:        "candidates_found",
+	}, cfg)
+	if err != nil {
+		t.Fatalf("RecordEvaluation: %v", err)
+	}
+	if id == "" {
+		t.Fatal("RecordEvaluation returned empty id")
+	}
+
+	record, ok, err := repo.LatestEvaluation(ctx)
+	if err != nil {
+		t.Fatalf("LatestEvaluation: %v", err)
+	}
+	if !ok {
+		t.Fatal("expected latest evaluation")
+	}
+	if record.ID != id {
+		t.Fatalf("record id = %q, want %q", record.ID, id)
+	}
+	if record.CandidateCount != 1 || record.ProviderCount != 2 || record.ExecuteAllowed != 1 {
+		t.Fatalf("record counts = %#v", record)
+	}
+
+	var providers []agency.ProviderEvaluation
+	if err := json.Unmarshal([]byte(record.ProvidersJSON), &providers); err != nil {
+		t.Fatalf("providers json: %v", err)
+	}
+	if len(providers) != 2 || providers[1].Provider != "memory" {
+		t.Fatalf("providers = %#v", providers)
+	}
+}

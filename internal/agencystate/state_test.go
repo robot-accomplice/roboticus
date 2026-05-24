@@ -38,6 +38,19 @@ func TestBuildSnapshot_IncludesConfigAndAuditState(t *testing.T) {
 	}, cfg.Agency, "pending_confirmation"); err != nil {
 		t.Fatalf("record second decision: %v", err)
 	}
+	if _, err := repo.RecordEvaluation(ctx, agency.EvaluationRecord{
+		ProviderEvaluations: []agency.ProviderEvaluation{
+			{Provider: "scheduler", CandidatesDiscovered: 1, CandidatesIncluded: 1},
+			{Provider: "memory", CandidatesDiscovered: 1, CandidatesIncluded: 1},
+		},
+		CandidateCount:       2,
+		ProviderCount:        2,
+		ExecuteAllowed:       1,
+		RequiresConfirmation: 1,
+		Outcome:              "candidates_found",
+	}, cfg.Agency); err != nil {
+		t.Fatalf("record evaluation: %v", err)
+	}
 
 	snap, err := BuildSnapshot(ctx, store, &cfg)
 	if err != nil {
@@ -60,6 +73,15 @@ func TestBuildSnapshot_IncludesConfigAndAuditState(t *testing.T) {
 	}
 	if snap.DispositionCounts[agency.DispositionRequiresConfirmation] != 1 {
 		t.Fatalf("requires_confirmation count = %d", snap.DispositionCounts[agency.DispositionRequiresConfirmation])
+	}
+	if snap.LastEvaluation == nil {
+		t.Fatal("snapshot should include latest evaluation")
+	}
+	if snap.LastEvaluation.CandidateCount != 2 {
+		t.Fatalf("last evaluation candidate count = %d, want 2", snap.LastEvaluation.CandidateCount)
+	}
+	if len(snap.LastEvaluation.Providers) != 2 {
+		t.Fatalf("last evaluation providers = %d, want 2", len(snap.LastEvaluation.Providers))
 	}
 }
 

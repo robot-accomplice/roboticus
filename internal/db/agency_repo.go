@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 
 	"roboticus/internal/agency"
@@ -21,6 +22,24 @@ type AgencyDecisionRecord struct {
 	ConfigJSON   string
 	Outcome      string
 	CreatedAt    string
+}
+
+// AgencyEvaluationRecord represents one durable agency evaluation heartbeat,
+// including zero-candidate runs.
+type AgencyEvaluationRecord struct {
+	ID                   string
+	CandidateCount       int
+	ProviderCount        int
+	ExecuteAllowed       int
+	RequiresConfirmation int
+	ProposeOnly          int
+	ObserveOnly          int
+	Blocked              int
+	ProvidersJSON        string
+	ConfigJSON           string
+	Outcome              string
+	Error                string
+	CreatedAt            string
 }
 
 // AgencyRepository persists runtime-owned agency decisions and outcomes.
@@ -61,6 +80,40 @@ func (r *AgencyRepository) RecordDecision(ctx context.Context, decision agency.D
 	return id, nil
 }
 
+func (r *AgencyRepository) RecordEvaluation(ctx context.Context, evaluation agency.EvaluationRecord, cfg core.AgencyConfig) (string, error) {
+	id := NewID()
+	configJSON, err := json.Marshal(cfg)
+	if err != nil {
+		return "", err
+	}
+	providersJSON, err := json.Marshal(evaluation.ProviderEvaluations)
+	if err != nil {
+		return "", err
+	}
+	_, err = r.q.ExecContext(ctx,
+		`INSERT INTO agency_evaluations (
+			id, candidate_count, provider_count, execute_allowed, requires_confirmation,
+			propose_only, observe_only, blocked, providers_json, config_json, outcome, error
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id,
+		evaluation.CandidateCount,
+		evaluation.ProviderCount,
+		evaluation.ExecuteAllowed,
+		evaluation.RequiresConfirmation,
+		evaluation.ProposeOnly,
+		evaluation.ObserveOnly,
+		evaluation.Blocked,
+		string(providersJSON),
+		string(configJSON),
+		evaluation.Outcome,
+		evaluation.Error,
+	)
+	if err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
 func (r *AgencyRepository) UpdateDecisionOutcome(ctx context.Context, id, outcome string) error {
 	_, err := r.q.ExecContext(ctx,
 		`UPDATE agency_decisions SET outcome = ? WHERE id = ?`,
@@ -68,6 +121,37 @@ func (r *AgencyRepository) UpdateDecisionOutcome(ctx context.Context, id, outcom
 		id,
 	)
 	return err
+}
+
+func (r *AgencyRepository) LatestEvaluation(ctx context.Context) (AgencyEvaluationRecord, bool, error) {
+	var record AgencyEvaluationRecord
+	err := r.q.QueryRowContext(ctx, `
+SELECT id, candidate_count, provider_count, execute_allowed, requires_confirmation,
+       propose_only, observe_only, blocked, providers_json, config_json, outcome, error, created_at
+FROM agency_evaluations
+ORDER BY created_at DESC
+LIMIT 1`).Scan(
+		&record.ID,
+		&record.CandidateCount,
+		&record.ProviderCount,
+		&record.ExecuteAllowed,
+		&record.RequiresConfirmation,
+		&record.ProposeOnly,
+		&record.ObserveOnly,
+		&record.Blocked,
+		&record.ProvidersJSON,
+		&record.ConfigJSON,
+		&record.Outcome,
+		&record.Error,
+		&record.CreatedAt,
+	)
+	if err == sql.ErrNoRows {
+		return AgencyEvaluationRecord{}, false, nil
+	}
+	if err != nil {
+		return AgencyEvaluationRecord{}, false, err
+	}
+	return record, true, nil
 }
 
 func (r *AgencyRepository) ListRecentDecisions(ctx context.Context, limit int) ([]AgencyDecisionRecord, error) {

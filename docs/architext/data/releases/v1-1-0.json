@@ -6,7 +6,7 @@
   "posture": "blocked",
   "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral.",
   "targetWindow": "Release ceremony after final gates pass",
-  "lastUpdated": "2026-05-24T14:40:00Z",
+  "lastUpdated": "2026-05-24T17:25:00Z",
   "updateSource": ".codex/v1.1.0-release-status.html; docs/testing/v1.1.0-manual-release-drill.md; docs/releases/v1.1.0-release-notes.md; docs/plans/v1.1.0-benchmark-output-coherence.md; docs/plans/v1.1.0-media-benchmarking.md; testutil/harness.go; testutil/harness_test.go; docs/architext/data/rules.json; internal/voice/test_helpers_test.go; internal/db/store_permissions_test.go; scripts/branch_cleanup_report_test.go; .github/workflows/ci.yml; docs/release-ceremony.md",
   "scope": {
     "required": [
@@ -14,17 +14,20 @@
         "id": "agency-live-proof",
         "title": "Agency/autonomy live execution proof",
         "kind": "test",
-        "status": "complete",
-        "summary": "Live hydrated daemon proof executed an agency-approved candidate through the canonical pipeline and surfaced a typed terminal outcome through the operator agency read model.",
+        "status": "blocked",
+        "summary": "Live hydrated daemon proof executed one agency-approved candidate through the canonical pipeline, but observed high-agency/high-autonomy runtime settings were not producing operator-visible autonomous work. Agency evaluation telemetry and memory-scope discovery are now implemented; sustained daemon behavior proof remains required.",
         "owner": "maintainer",
         "priority": "critical",
         "workstreamId": "agency-autonomy",
         "dependsOn": [],
-        "rationale": "Manual drill M-AGENCY-EXEC-01 now passes: discovery, confirmation behavior, pipeline execution identity, runtime outcome publishing, and operator-visible typed failure evidence are recorded.",
+        "rationale": "The previous proof validates the execution seam and read-model surfacing for one candidate, not that the daemon continuously discovers, qualifies, schedules, executes, and reports autonomous work when agency/autonomy are configured at high levels.",
         "decisionSource": ".codex/v1.1.0-release-status.html; docs/testing/v1.1.0-manual-release-drill.md",
         "evidence": [
           "docs/testing/v1.1.0-manual-release-drill.md#M-AGENCY-EXEC-01",
-          "/tmp/roboticus-agency-live-proof-terminal-20260516-192141.log"
+          "/tmp/roboticus-agency-live-proof-terminal-20260516-192141.log",
+          "User observation 2026-05-24: no visible autonomous work even with agency/autonomy settings all the way up",
+          "/tmp/roboticus-agency-evaluate-proof-2.log",
+          "/tmp/roboticus-agency-status-proof-2.log"
         ]
       },
       {
@@ -816,16 +819,18 @@
       "id": "agency-autonomy",
       "name": "Agency and autonomy",
       "owner": "maintainer",
-      "status": "in-progress",
-      "posture": "on-track",
-      "summary": "Behavior, policy seams, confirmation behavior, and live agency execution through the canonical pipeline are proven.",
-      "progress": 100,
+      "status": "blocked",
+      "posture": "at-risk",
+      "summary": "Policy seams and one live execution path are proven; agency evaluation telemetry and memory-scope discovery are now implemented, but sustained daemon-side autonomous discovery/execution/reporting at high settings still needs hydrated proof.",
+      "progress": 85,
       "itemIds": [
         "agency-live-proof",
         "agency-autonomy-policy-seams"
       ],
       "evidence": [
-        "docs/testing/v1.1.0-manual-release-drill.md"
+        "docs/testing/v1.1.0-manual-release-drill.md",
+        "/tmp/roboticus-agency-evaluate-proof-2.log",
+        "/tmp/roboticus-agency-status-proof-2.log"
       ]
     },
     {
@@ -1039,6 +1044,29 @@
         "Central regressions proving status-only web transport evidence is not projected as user-facing evidence",
         "/tmp/roboticus-v1.1.0-status-only-route-link-fix-20260524-181855.json targeted local soak passed with a typed blocker instead of status-only evidence",
         "Normal-surface Telegram or Web rerun showing no evidence-stub leakage"
+      ]
+    },
+    {
+      "id": "agency-autonomy-observable-work",
+      "title": "Agency/autonomy observable autonomous work",
+      "severity": "critical",
+      "status": "blocked",
+      "owner": "maintainer",
+      "summary": "With agency and autonomy settings raised to their maximums, the operator was not seeing evidence of autonomous work. The first root-cause slice is implemented: every agency evaluation now leaves durable provider-level telemetry, and the configured memory scope now has a real provider instead of being a no-op. Release remains blocked until hydrated daemon proof shows sustained autonomous work or explicit no-candidate visibility without direct user prompting.",
+      "dependency": "Runtime agency scheduler, candidate providers, agency policy, canonical execution path, notification/read-model surfacing, and hydrated test-instance evidence",
+      "nextAction": "Run a hydrated daemon proof under high agency/autonomy settings and capture scheduler wake-up, provider discovery counts, policy disposition, canonical execution or confirmation, and UI/CLI/read-model visibility.",
+      "itemIds": [
+        "agency-live-proof",
+        "agency-autonomy-policy-seams"
+      ],
+      "evidenceNeeded": [
+        "Hydrated test-instance log showing agency scheduler wake-up under high agency/autonomy settings",
+        "Candidate discovery evidence with at least one eligible autonomous work item",
+        "Policy disposition evidence explaining execute_allowed, requires_confirmation, or blocked outcomes",
+        "Canonical pipeline execution evidence for execute_allowed work or operator-visible confirmation evidence for gated work",
+        "UI/CLI/read-model evidence that the operator can see what autonomous work happened or why none happened",
+        "/tmp/roboticus-agency-evaluate-proof-2.log shows CLI evaluation includes memory provider candidate discovery",
+        "/tmp/roboticus-agency-status-proof-2.log shows operator-visible latest evaluation/provider counts"
       ]
     }
   ],

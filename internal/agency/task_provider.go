@@ -23,6 +23,10 @@ func NewTaskProvider(q taskQuerier) *TaskProvider {
 	return &TaskProvider{q: q}
 }
 
+func (p *TaskProvider) ProviderName() string {
+	return "tasks"
+}
+
 func (p *TaskProvider) Candidates(ctx context.Context, cfg core.AgencyConfig) ([]CandidateAction, error) {
 	if p == nil || p.q == nil || !contains(cfg.AllowedScopes, "tasks") {
 		return nil, nil

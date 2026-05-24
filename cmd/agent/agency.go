@@ -72,6 +72,7 @@ func runLocalAgencyEvaluation(ctx context.Context) ([]agencycore.EvaluationResul
 		db.NewAgencyRepository(store),
 		agencycore.NewSchedulerProvider(store),
 		agencycore.NewTaskProvider(store),
+		agencycore.NewMemoryProvider(store),
 	)
 	return service.Evaluate(ctx)
 }
@@ -120,6 +121,7 @@ func printAgencySnapshot(snapshot agencystate.Snapshot) {
 	if len(snapshot.AllowedActionClasses) > 0 {
 		printAgentField("Allowed action classes", strings.Join(snapshot.AllowedActionClasses, ", "))
 	}
+	printLastAgencyEvaluation(snapshot.LastEvaluation)
 	printDispositionCounts(snapshot.DispositionCounts)
 	if len(snapshot.RecentDecisions) == 0 {
 		printAgentField("Recent decisions", "none")
@@ -134,6 +136,35 @@ func printAgencySnapshot(snapshot agencystate.Snapshot) {
 		rows = append(rows, []string{decision.CandidateID, decision.Scope, decision.Summary, decision.Disposition, decision.Outcome})
 	}
 	cmdutil.OutputTable([]string{"Candidate", "Scope", "Summary", "Disposition", "Outcome"}, rows)
+}
+
+func printLastAgencyEvaluation(evaluation *agencystate.EvaluationRecord) {
+	if evaluation == nil {
+		printAgentField("Last evaluation", "none")
+		return
+	}
+	printAgentField("Last evaluation", fmt.Sprintf(
+		"%s at %s (%d candidate(s), %d provider(s))",
+		evaluation.Outcome,
+		evaluation.CreatedAt,
+		evaluation.CandidateCount,
+		evaluation.ProviderCount,
+	))
+	if strings.TrimSpace(evaluation.Error) != "" {
+		printAgentField("Last evaluation error", evaluation.Error)
+	}
+	rows := make([][]string, 0, len(evaluation.Providers))
+	for _, provider := range evaluation.Providers {
+		rows = append(rows, []string{
+			provider.Provider,
+			fmt.Sprint(provider.CandidatesDiscovered),
+			fmt.Sprint(provider.CandidatesIncluded),
+			fmt.Sprint(provider.SkippedByAgencyLevel),
+		})
+	}
+	if len(rows) > 0 {
+		cmdutil.OutputTable([]string{"Provider", "Discovered", "Included", "Skipped"}, rows)
+	}
 }
 
 func printAgencyEvaluation(results []agencycore.EvaluationResult) {

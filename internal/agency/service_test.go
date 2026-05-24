@@ -19,14 +19,20 @@ func (p fakeCandidateProvider) Candidates(ctx context.Context, cfg core.AgencyCo
 }
 
 type fakeAuditStore struct {
-	records []Decision
-	outcome []string
+	records     []Decision
+	outcome     []string
+	evaluations []EvaluationRecord
 }
 
 func (s *fakeAuditStore) RecordDecision(ctx context.Context, decision Decision, cfg core.AgencyConfig, outcome string) (string, error) {
 	s.records = append(s.records, decision)
 	s.outcome = append(s.outcome, outcome)
 	return "audit-id", nil
+}
+
+func (s *fakeAuditStore) RecordEvaluation(ctx context.Context, evaluation EvaluationRecord, cfg core.AgencyConfig) (string, error) {
+	s.evaluations = append(s.evaluations, evaluation)
+	return "evaluation-id", nil
 }
 
 func TestServiceEvaluate_ClassifiesAndAuditsCandidates(t *testing.T) {
@@ -76,6 +82,12 @@ func TestServiceEvaluate_ClassifiesAndAuditsCandidates(t *testing.T) {
 	if len(audit.records) != 2 {
 		t.Fatalf("audit records = %d, want 2", len(audit.records))
 	}
+	if len(audit.evaluations) != 1 {
+		t.Fatalf("evaluation records = %d, want 1", len(audit.evaluations))
+	}
+	if audit.evaluations[0].CandidateCount != 2 || audit.evaluations[0].Outcome != "candidates_found" {
+		t.Fatalf("evaluation record = %#v", audit.evaluations[0])
+	}
 }
 
 func TestServiceEvaluate_ProviderErrorStopsEvaluation(t *testing.T) {
@@ -91,6 +103,30 @@ func TestServiceEvaluate_ProviderErrorStopsEvaluation(t *testing.T) {
 	}
 	if len(results) != 0 {
 		t.Fatalf("results = %d, want 0", len(results))
+	}
+}
+
+func TestServiceEvaluateDetailed_AuditsZeroCandidateEvaluations(t *testing.T) {
+	cfg := core.DefaultConfig().Agency
+	cfg.Enabled = true
+	cfg.AgencyLevel = core.AgencyLevelAggressive
+
+	audit := &fakeAuditStore{}
+	summary, err := NewService(cfg, audit, fakeCandidateProvider{}).EvaluateDetailed(context.Background())
+	if err != nil {
+		t.Fatalf("EvaluateDetailed: %v", err)
+	}
+	if len(summary.Results) != 0 {
+		t.Fatalf("results = %d, want 0", len(summary.Results))
+	}
+	if summary.Record.Outcome != "no_candidates" {
+		t.Fatalf("outcome = %q, want no_candidates", summary.Record.Outcome)
+	}
+	if len(audit.evaluations) != 1 {
+		t.Fatalf("evaluation records = %d, want 1", len(audit.evaluations))
+	}
+	if audit.evaluations[0].CandidateCount != 0 {
+		t.Fatalf("candidate count = %d, want 0", audit.evaluations[0].CandidateCount)
 	}
 }
 

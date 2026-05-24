@@ -3,6 +3,7 @@ package agencystate
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"strings"
 
 	"roboticus/internal/core"
@@ -10,17 +11,18 @@ import (
 )
 
 type Snapshot struct {
-	Enabled              bool             `json:"enabled"`
-	AgencyLevel          string           `json:"agency_level"`
-	AutonomyLevel        string           `json:"autonomy_level"`
-	CadenceMinutes       int              `json:"cadence_minutes"`
-	MaxConcurrentTasks   int              `json:"max_concurrent_tasks"`
-	CloudTokenDailyLimit int              `json:"cloud_token_daily_limit"`
-	AllowedScopes        []string         `json:"allowed_scopes"`
-	AllowedActionClasses []string         `json:"allowed_action_classes"`
-	NotificationPolicy   string           `json:"notification_policy"`
-	RecentDecisions      []DecisionRecord `json:"recent_decisions"`
-	DispositionCounts    map[string]int   `json:"disposition_counts"`
+	Enabled              bool              `json:"enabled"`
+	AgencyLevel          string            `json:"agency_level"`
+	AutonomyLevel        string            `json:"autonomy_level"`
+	CadenceMinutes       int               `json:"cadence_minutes"`
+	MaxConcurrentTasks   int               `json:"max_concurrent_tasks"`
+	CloudTokenDailyLimit int               `json:"cloud_token_daily_limit"`
+	AllowedScopes        []string          `json:"allowed_scopes"`
+	AllowedActionClasses []string          `json:"allowed_action_classes"`
+	NotificationPolicy   string            `json:"notification_policy"`
+	RecentDecisions      []DecisionRecord  `json:"recent_decisions"`
+	DispositionCounts    map[string]int    `json:"disposition_counts"`
+	LastEvaluation       *EvaluationRecord `json:"last_evaluation,omitempty"`
 }
 
 type DecisionRecord struct {
@@ -33,6 +35,28 @@ type DecisionRecord struct {
 	Reason      string `json:"reason"`
 	Outcome     string `json:"outcome"`
 	CreatedAt   string `json:"created_at"`
+}
+
+type EvaluationRecord struct {
+	ID                   string               `json:"id"`
+	CandidateCount       int                  `json:"candidate_count"`
+	ProviderCount        int                  `json:"provider_count"`
+	ExecuteAllowed       int                  `json:"execute_allowed"`
+	RequiresConfirmation int                  `json:"requires_confirmation"`
+	ProposeOnly          int                  `json:"propose_only"`
+	ObserveOnly          int                  `json:"observe_only"`
+	Blocked              int                  `json:"blocked"`
+	Providers            []ProviderEvaluation `json:"providers"`
+	Outcome              string               `json:"outcome"`
+	Error                string               `json:"error,omitempty"`
+	CreatedAt            string               `json:"created_at"`
+}
+
+type ProviderEvaluation struct {
+	Provider             string `json:"provider"`
+	CandidatesDiscovered int    `json:"candidates_discovered"`
+	CandidatesIncluded   int    `json:"candidates_included"`
+	SkippedByAgencyLevel int    `json:"skipped_by_agency_level"`
 }
 
 func BuildSnapshot(ctx context.Context, store *db.Store, cfg *core.Config) (Snapshot, error) {
@@ -70,6 +94,11 @@ func BuildSnapshot(ctx context.Context, store *db.Store, cfg *core.Config) (Snap
 		return snap, err
 	}
 	snap.DispositionCounts = counts
+	last, err := readLastEvaluation(ctx, store)
+	if err != nil {
+		return snap, err
+	}
+	snap.LastEvaluation = last
 	return snap, nil
 }
 
@@ -105,6 +134,43 @@ LIMIT ?`, limit)
 	return records, rows.Err()
 }
 
+func readLastEvaluation(ctx context.Context, store *db.Store) (*EvaluationRecord, error) {
+	row := store.QueryRowContext(ctx, `
+SELECT id, candidate_count, provider_count, execute_allowed, requires_confirmation,
+       propose_only, observe_only, blocked, providers_json, outcome, error, created_at
+FROM agency_evaluations
+ORDER BY created_at DESC
+LIMIT 1`)
+	var record EvaluationRecord
+	var providersJSON string
+	err := row.Scan(
+		&record.ID,
+		&record.CandidateCount,
+		&record.ProviderCount,
+		&record.ExecuteAllowed,
+		&record.RequiresConfirmation,
+		&record.ProposeOnly,
+		&record.ObserveOnly,
+		&record.Blocked,
+		&providersJSON,
+		&record.Outcome,
+		&record.Error,
+		&record.CreatedAt,
+	)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, ignoreMissingAgencyTable(err)
+	}
+	if strings.TrimSpace(providersJSON) != "" {
+		if err := json.Unmarshal([]byte(providersJSON), &record.Providers); err != nil {
+			return nil, err
+		}
+	}
+	return &record, nil
+}
+
 func readDispositionCounts(ctx context.Context, store *db.Store) (map[string]int, error) {
 	rows, err := store.QueryContext(ctx, `
 SELECT disposition, COUNT(*)
@@ -135,6 +201,9 @@ func ignoreMissingAgencyTable(err error) error {
 		return nil
 	}
 	if strings.Contains(strings.ToLower(err.Error()), "no such table: agency_decisions") {
+		return nil
+	}
+	if strings.Contains(strings.ToLower(err.Error()), "no such table: agency_evaluations") {
 		return nil
 	}
 	return err

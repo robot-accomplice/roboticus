@@ -24,6 +24,10 @@ func NewSchedulerProvider(q schedulerQuerier) *SchedulerProvider {
 	return &SchedulerProvider{q: q}
 }
 
+func (p *SchedulerProvider) ProviderName() string {
+	return "scheduler"
+}
+
 func (p *SchedulerProvider) Candidates(ctx context.Context, cfg core.AgencyConfig) ([]CandidateAction, error) {
 	if p == nil || p.q == nil || !contains(cfg.AllowedScopes, "scheduler") {
 		return nil, nil
