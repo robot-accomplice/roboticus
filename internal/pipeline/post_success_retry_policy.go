@@ -344,6 +344,9 @@ func latestSuccessfulWebReadEvidence(ctx *GuardContext) (webReadEvidence, bool) 
 		if agenttools.OperationClassForName(tr.ToolName) != agenttools.OperationWebRead || toolResultSignalsFailure(tr) {
 			continue
 		}
+		if agenttools.WebReadOutputHasOnlyTransportStatus(tr.Output) {
+			continue
+		}
 		evidence := parseWebReadEvidence(tr.Output)
 		evidence.ToolName = strings.TrimSpace(tr.ToolName)
 		evidence.Summary = firstWebEvidenceSummaryLine(tr.Output)
@@ -369,6 +372,9 @@ func firstWebEvidenceSummaryLine(output string) string {
 		}
 		lower := strings.ToLower(line)
 		if webEvidenceWrapperLine(lower) {
+			continue
+		}
+		if agenttools.WebReadOutputHasOnlyTransportStatus(line) {
 			continue
 		}
 		if strings.HasPrefix(lower, "url:") ||
@@ -422,7 +428,7 @@ func parseWebReadEvidence(output string) webReadEvidence {
 	if evidence.URL == "" {
 		for _, rawURL := range webEvidenceURLRE.FindAllString(output, -1) {
 			if strings.HasPrefix(strings.ToLower(rawURL), "http://") || strings.HasPrefix(strings.ToLower(rawURL), "https://") {
-				evidence.URL = strings.TrimRight(strings.Trim(rawURL, ".,;"), "/")
+				evidence.URL = strings.TrimRight(strings.Trim(rawURL, ".,;"), "/:")
 				break
 			}
 		}

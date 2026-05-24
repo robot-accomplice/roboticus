@@ -13,6 +13,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
@@ -1391,6 +1392,10 @@ func synthesizePipelineResultFromToolObservations(session *Session) string {
 		}
 		content := strings.TrimSpace(msgs[i].Content)
 		if content == "" {
+			continue
+		}
+		if agenttools.OperationClassForName(msgs[i].Name) == agenttools.OperationWebRead &&
+			agenttools.WebReadOutputHasOnlyTransportStatus(content) {
 			continue
 		}
 		if len(content) > 200 {

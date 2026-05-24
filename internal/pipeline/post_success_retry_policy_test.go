@@ -184,16 +184,6 @@ func TestRecoveredOutcomeForGuardExhaustion_ProjectsWebReadEvidence(t *testing.T
 }
 
 func TestRecoveredOutcomeForGuardExhaustion_DoesNotProjectStatusOnlyWebEvidence(t *testing.T) {
-	ctx := &GuardContext{
-		UserPrompt:             "I'm thinking about taking this motorcycle route today: https://maps.app.goo.gl/8jfsTisSnqoueth68. What do you think?",
-		Intents:                []string{"current_events"},
-		SelectedToolNames:      []string{"http_fetch"},
-		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
-		ToolResults: []ToolResultEntry{{
-			ToolName: "http_fetch",
-			Output:   "URL: https://apis.google.com\nHTTP/1.1 200 OK",
-		}},
-	}
 	result := ApplyResult{
 		Content:        "I could not retrieve route-specific details from the link you provided, so I can't make a grounded recommendation about this trip yet.",
 		RetryRequested: true,
@@ -201,9 +191,35 @@ func TestRecoveredOutcomeForGuardExhaustion_DoesNotProjectStatusOnlyWebEvidence(
 		Violations:     []string{"execution_truth"},
 	}
 
-	recovered, ok := recoveredOutcomeForGuardExhaustion(result, ctx)
-	if ok {
-		t.Fatalf("status-only web evidence should not be projected into a user-facing answer: %q", recovered)
+	for _, output := range []string{
+		"URL: https://apis.google.com\nHTTP/1.1 200 OK",
+		"https://apis.google.com: HTTP/1.1 200 OK",
+		"Observed web evidence from https://apis.google.com: HTTP/1.1 200 OK.",
+	} {
+		ctx := &GuardContext{
+			UserPrompt:             "I'm thinking about taking this motorcycle route today: https://maps.app.goo.gl/8jfsTisSnqoueth68. What do you think?",
+			Intents:                []string{"current_events"},
+			SelectedToolNames:      []string{"http_fetch"},
+			RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+			ToolResults: []ToolResultEntry{{
+				ToolName: "http_fetch",
+				Output:   output,
+			}},
+		}
+
+		recovered, ok := recoveredOutcomeForGuardExhaustion(result, ctx)
+		if ok {
+			t.Fatalf("status-only web evidence should not be projected into a user-facing answer: %q", recovered)
+		}
+	}
+}
+
+func TestSynthesizePipelineResultFromToolObservations_SkipsStatusOnlyWebEvidence(t *testing.T) {
+	session := NewSession("s", "a", "n")
+	session.AddToolResult("call-1", "http_fetch", "Observed web evidence from https://apis.google.com: HTTP/1.1 200 OK.", false)
+
+	if got := synthesizePipelineResultFromToolObservations(session); got != "" {
+		t.Fatalf("status-only web observation must not become fallback user content: %q", got)
 	}
 }
 

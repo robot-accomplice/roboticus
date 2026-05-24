@@ -95,6 +95,49 @@ func OperationClassForName(name string) OperationClass {
 	}
 }
 
+// WebReadOutputHasOnlyTransportStatus reports whether a web-read tool result
+// contains only transport metadata such as URL/status lines. Such output proves
+// that a request reached an endpoint, but it is not source evidence about the
+// user's requested current-info question.
+func WebReadOutputHasOnlyTransportStatus(output string) bool {
+	sawLine := false
+	for _, line := range strings.Split(output, "\n") {
+		trimmed := strings.TrimSpace(strings.TrimLeft(line, "-*# \t"))
+		if trimmed == "" {
+			continue
+		}
+		sawLine = true
+		lower := strings.ToLower(trimmed)
+		if strings.HasPrefix(lower, "url:") ||
+			strings.HasPrefix(lower, "page url:") ||
+			strings.HasPrefix(lower, "source url:") ||
+			strings.HasPrefix(lower, "status:") ||
+			webReadTransportStatusLine(lower) {
+			continue
+		}
+		return false
+	}
+	return sawLine
+}
+
+func webReadTransportStatusLine(lower string) bool {
+	if strings.HasPrefix(lower, "http/") {
+		return true
+	}
+	if !strings.Contains(lower, "http/1.") &&
+		!strings.Contains(lower, "http/2") &&
+		!strings.Contains(lower, "http/3") {
+		return false
+	}
+	return strings.Contains(lower, " 200 ") ||
+		strings.Contains(lower, " 204 ") ||
+		strings.Contains(lower, " 301 ") ||
+		strings.Contains(lower, " 302 ") ||
+		strings.Contains(lower, " ok") ||
+		strings.Contains(lower, " moved") ||
+		strings.Contains(lower, " found")
+}
+
 // CanonicalToolNameForSelectedSurface rewrites common model-facing tool aliases
 // to the canonical tool that was actually selected for the current turn. The
 // resolver does not broaden authority: an alias is accepted only when one of

@@ -476,6 +476,10 @@ func (l *Loop) synthesizeFromToolResults(session *Session) string {
 	toolResults := make([]string, 0, len(toolMsgs))
 	for _, msg := range toolMsgs {
 		summary := msg.Content
+		if agenttools.OperationClassForName(msg.Name) == agenttools.OperationWebRead &&
+			agenttools.WebReadOutputHasOnlyTransportStatus(summary) {
+			continue
+		}
 		if len(summary) > 200 {
 			summary = summary[:200] + "..."
 		}

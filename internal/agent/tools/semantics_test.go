@@ -76,6 +76,37 @@ func TestOperationClassForName_v108CoverageGaps(t *testing.T) {
 	}
 }
 
+func TestWebReadOutputHasOnlyTransportStatus(t *testing.T) {
+	cases := []struct {
+		name string
+		out  string
+		want bool
+	}{
+		{
+			name: "newline status only",
+			out:  "URL: https://apis.google.com\nHTTP/1.1 200 OK",
+			want: true,
+		},
+		{
+			name: "single line status only",
+			out:  "Observed web evidence from https://apis.google.com: HTTP/1.1 200 OK.",
+			want: true,
+		},
+		{
+			name: "value bearing weather",
+			out:  "URL: https://wttr.in/Meyrin\nOvercast +21°C wind 10km/h",
+			want: false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := WebReadOutputHasOnlyTransportStatus(tc.out); got != tc.want {
+				t.Fatalf("WebReadOutputHasOnlyTransportStatus() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 // TestReadOnlyExploration_IncludesDataAndWebReads ensures the
 // read-only filter recognises the new OperationDataRead and
 // OperationWebRead classes so retrieval and exploration plans can

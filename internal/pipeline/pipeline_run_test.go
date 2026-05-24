@@ -2737,6 +2737,53 @@ func TestPipeline_WebEvidenceIgnoredAfterSuccessfulReadRecoversFromEvidenceWitho
 	}
 }
 
+func TestPipeline_StatusOnlyWebEvidencePreservesUsefulFinalAnswer(t *testing.T) {
+	store := testutil.TempStore(t)
+	exec := &executionNoteCaptureExecutor{
+		responses: []string{
+			"Let me check what route that resolves to.",
+			"I could not retrieve route-specific details from the link you provided. For a same-day motorcycle trip, I would check weather, daylight, road closures, fuel stops, and whether the route includes high passes before deciding.",
+		},
+		toolResultsBy: [][]ToolResultEntry{{
+			{
+				ToolName: "http_fetch",
+				Output:   "URL: https://apis.google.com\nHTTP/1.1 200 OK",
+			},
+		}},
+	}
+	pipe := New(PipelineDeps{Store: store, Executor: exec})
+	pipe.pruner = &countingPolicyPruner{
+		fn: func(_ context.Context, _ *Session) ([]llm.ToolDef, agenttools.ToolSearchStats, error) {
+			return []llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "http_fetch"}}}, agenttools.ToolSearchStats{
+				CandidatesSelected: 1,
+				EmbeddingStatus:    "ok",
+			}, nil
+		},
+	}
+	cfg := PresetAPI()
+
+	out, err := pipe.Run(context.Background(), cfg, Input{
+		Content: "I'm thinking about taking this trip on my motorcycle at some point today: https://maps.app.goo.gl/8jfsTisSnqoueth68\n\nwhat do you think?",
+		AgentID: "duncan",
+	})
+	if err != nil {
+		t.Fatalf("pipeline run failed: %v", err)
+	}
+	for _, want := range []string{"could not retrieve route-specific details", "motorcycle trip", "road closures"} {
+		if !strings.Contains(out.Content, want) {
+			t.Fatalf("output missing %q: %q", want, out.Content)
+		}
+	}
+	for _, forbidden := range []string{"Observed web evidence", "apis.google.com", "HTTP/1.1 200 OK"} {
+		if strings.Contains(out.Content, forbidden) {
+			t.Fatalf("status-only web evidence leaked into final answer: %q", out.Content)
+		}
+	}
+	if exec.calls != 2 {
+		t.Fatalf("executor calls = %d, want one bounded retry for missing value-bearing web evidence", exec.calls)
+	}
+}
+
 func TestPipeline_LoadSessionUsesRecentTailForPendingActionContinuity(t *testing.T) {
 	store := testutil.TempStore(t)
 	exec := &executionNoteCaptureExecutor{responses: []string{

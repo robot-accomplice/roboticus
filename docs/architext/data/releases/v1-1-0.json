@@ -6,7 +6,7 @@
   "posture": "blocked",
   "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral.",
   "targetWindow": "Release ceremony after final gates pass",
-  "lastUpdated": "2026-05-24T12:00:00Z",
+  "lastUpdated": "2026-05-24T14:40:00Z",
   "updateSource": ".codex/v1.1.0-release-status.html; docs/testing/v1.1.0-manual-release-drill.md; docs/releases/v1.1.0-release-notes.md; docs/plans/v1.1.0-benchmark-output-coherence.md; docs/plans/v1.1.0-media-benchmarking.md; testutil/harness.go; testutil/harness_test.go; docs/architext/data/rules.json; internal/voice/test_helpers_test.go; internal/db/store_permissions_test.go; scripts/branch_cleanup_report_test.go; .github/workflows/ci.yml; docs/release-ceremony.md",
   "scope": {
     "required": [
@@ -1028,15 +1028,16 @@
       "severity": "high",
       "status": "blocked",
       "owner": "maintainer",
-      "summary": "A normal Telegram route-link/current-info turn produced useful model/reflection content in logs, but the user received only a low-value web-evidence stub. The central pipeline must preserve and deliver the best final answer instead of leaking partial evidence or completing with zero delivered tokens.",
+      "summary": "A normal Telegram route-link/current-info turn produced useful model/reflection content in logs, but the user received only a low-value web-evidence stub. Central regressions now suppress transport-only web evidence and preserve typed blockers or useful bounded final content; normal-surface Telegram/Web rerun remains required.",
       "dependency": "Central pipeline finalization and connector delivery evidence",
-      "nextAction": "Reproduce from the 2026-05-24 Telegram Maps-link prompt using an isolated test route, add a failing central pipeline/delivery regression, and fix the shared finalization path rather than patching Telegram.",
+      "nextAction": "Rerun the normal Telegram/Web route-link prompt through a hydrated test instance and confirm the user receives either a useful route-specific answer or a concrete typed blocker, never a status-only evidence stub.",
       "itemIds": [
         "practical-deepseek-media-gate",
         "behavior-soaks"
       ],
       "evidenceNeeded": [
-        "Central regression proving fallback/reflection answer is delivered when tool evidence is insufficient",
+        "Central regressions proving status-only web transport evidence is not projected as user-facing evidence",
+        "/tmp/roboticus-v1.1.0-status-only-route-link-fix-20260524-181855.json targeted local soak passed with a typed blocker instead of status-only evidence",
         "Normal-surface Telegram or Web rerun showing no evidence-stub leakage"
       ]
     }
