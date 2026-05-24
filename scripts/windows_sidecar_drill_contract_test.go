@@ -22,6 +22,7 @@ func TestWindowsSidecarDrillScriptProducesEvidenceBundle(t *testing.T) {
 	required := []string{
 		`[ValidateSet("Auto", "Natural", "Synthetic")]`,
 		`[switch]$AllowSynthetic`,
+		`[switch]$KeepEvidenceDirectory`,
 		`This drill must run on Windows.`,
 		`roboticus-v1.1.0-windows-sidecar-evidence`,
 		`roboticus-upgrade-sidecar-before.txt`,
@@ -29,13 +30,25 @@ func TestWindowsSidecarDrillScriptProducesEvidenceBundle(t *testing.T) {
 		`roboticus-upgrade-sidecar-final-check.txt`,
 		`roboticus-windows-sidecar-summary.txt`,
 		`Compress-Archive -Path $EvidenceRoot -DestinationPath $zipPath -Force`,
+		`Remove-Item -LiteralPath $EvidenceRoot -Recurse -Force`,
 		`Resolve-RoboticusProofBinary`,
-		`go build -o $proofBin .`,
+		`Resolve-RepoRoot`,
+		`Assert-SafeEvidenceRoot`,
+		`No repository root detected. Run this script from the Roboticus checkout or pass -RoboticusPath explicitly.`,
+		`Proof binary source: $($ProofBinary.Source)`,
+		`Proof binary built from checkout: $($ProofBinary.BuiltFromCheckout)`,
+		`Run ID: $RunId`,
+		`Script path: $PSCommandPath`,
+		`Working directory: $($PWD.Path)`,
+		`Repository root: $RepoRoot`,
+		`Source = "checkout-build"`,
+		`Source = "explicit"`,
+		`go build -o $proofBin $RepoRoot`,
 		`Repair: stale_sidecars needs manual action`,
 		"Stop Roboticus and rerun ``roboticus upgrade all``",
 		`Stop Roboticus, then run in an elevated PowerShell`,
 		`Repair command: Stop Roboticus, then run in an elevated PowerShell: Remove-Item`,
-		`git rev-parse HEAD`,
+		`git -C $RepoRoot rev-parse HEAD`,
 		`Sidecar path: $Sidecar`,
 		`Final sidecar exists: $finalExists`,
 	}
@@ -43,5 +56,8 @@ func TestWindowsSidecarDrillScriptProducesEvidenceBundle(t *testing.T) {
 		if !strings.Contains(text, marker) {
 			t.Fatalf("Windows sidecar drill missing marker %q", marker)
 		}
+	}
+	if strings.Contains(text, "Get-Command roboticus") {
+		t.Fatalf("Windows sidecar drill must not fall back to an ambient roboticus binary")
 	}
 }

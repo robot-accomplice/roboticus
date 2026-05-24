@@ -229,6 +229,30 @@
       }
     },
     {
+      "id": "proactive-metadata-before-guard-repair",
+      "title": "Prefer proactive metadata shaping before guard repair",
+      "summary": "When a recurring agent behavior failure can be prevented by clearer structured turn metadata, tool capability metadata, provider-profile metadata, selected operation contracts, or source-backed guidance, shape that metadata before inference instead of relying primarily on heavier post-inference guard repair loops.",
+      "category": "Architecture",
+      "criticality": "high",
+      "order": 95,
+      "source": "maintainer",
+      "rationale": "Source-backed by architecture_rules.md and v1.1.0 current-info/tool-use triage. Guards still enforce safety and evidence, but proactive model-visible state reduces retries, leakage, and brittle correction loops.",
+      "appliesTo": [
+        "pipeline",
+        "tool metadata",
+        "provider profiles",
+        "current-info prompts",
+        "product knowledge",
+        "guards",
+        "verifier recovery",
+        "behavior soaks"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": false
+      }
+    },
+    {
       "id": "no-canned-first-person-fallbacks",
       "title": "No canned first-person fallbacks",
       "summary": "Framework-originated fallback messages must be brief, non-first-person, and clearly framework-originated; dynamic model-grounded explanations are preferred whenever available.",

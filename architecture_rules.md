@@ -224,6 +224,17 @@ Connectors, UI surfaces, and ad hoc guards MUST NOT re-infer these obligations
 from user wording or inject large prompt prose to compensate for missing
 structured state.
 
+Proactive metadata shaping is the preferred first line of behavior correction.
+When a recurring behavioral failure can be prevented by clearer structured
+turn metadata, tool capability metadata, provider-profile metadata, selected
+operation contracts, or source-backed guidance, the runtime SHOULD shape that
+metadata before inference instead of relying primarily on heavier guard repair
+loops after inference. Guards remain mandatory safety and evidence checks, but
+their role should trend toward typed validation, fail-closed blockers, and
+bounded recovery over broad prose steering or repeated model repair. This rule
+does not weaken hard safety gates; it prevents using guards as a substitute for
+accurate model-visible state.
+
 Verifier recovery is evidence-first. When a verifier finding identifies a
 missing proof obligation but the turn already contains typed evidence that can
 deterministically satisfy or fail-close that obligation, the pipeline MUST

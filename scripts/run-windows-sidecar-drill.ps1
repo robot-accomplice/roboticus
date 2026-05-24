@@ -2,6 +2,7 @@ param(
   [ValidateSet("Auto", "Natural", "Synthetic")]
   [string]$Mode = "Auto",
   [switch]$AllowSynthetic,
+  [switch]$KeepEvidenceDirectory,
   [string]$RoboticusPath = "",
   [string]$EvidenceRoot = ""
 )
@@ -39,33 +40,90 @@ function Read-TextOrEmpty {
   return ""
 }
 
-function Resolve-RoboticusProofBinary {
-  param(
-    [string]$RequestedPath,
-    [string]$EvidenceRoot
-  )
-
-  if (-not [string]::IsNullOrWhiteSpace($RequestedPath)) {
-    $cmd = Get-Command $RequestedPath
-    return $cmd.Source
+function Resolve-RepoRoot {
+  $gitRoot = ""
+  try {
+    $gitRoot = (& git rev-parse --show-toplevel 2>$null)
+  } catch {
+    $gitRoot = ""
+  }
+  if (-not [string]::IsNullOrWhiteSpace($gitRoot)) {
+    return $gitRoot.Trim()
   }
 
   $repoMain = Join-Path $PWD "main.go"
   $repoMod = Join-Path $PWD "go.mod"
   if ((Test-Path -LiteralPath $repoMain) -and (Test-Path -LiteralPath $repoMod)) {
+    return $PWD.Path
+  }
+
+  return ""
+}
+
+function Assert-SafeEvidenceRoot {
+  param(
+    [string]$Path,
+    [string]$RepoRoot
+  )
+
+  $fullPath = [System.IO.Path]::GetFullPath($Path)
+  $fullRepo = ""
+  if (-not [string]::IsNullOrWhiteSpace($RepoRoot)) {
+    $fullRepo = [System.IO.Path]::GetFullPath($RepoRoot)
+  }
+
+  if ([string]::IsNullOrWhiteSpace($fullPath) -or $fullPath.Length -lt 12) {
+    throw "Refusing unsafe evidence root: $Path"
+  }
+  if (-not [string]::IsNullOrWhiteSpace($fullRepo) -and $fullPath.TrimEnd('\') -eq $fullRepo.TrimEnd('\')) {
+    throw "Refusing to use repository root as evidence root: $Path"
+  }
+  if ($fullPath -match '^[A-Za-z]:\\$') {
+    throw "Refusing to use drive root as evidence root: $Path"
+  }
+}
+
+function Resolve-RoboticusProofBinary {
+  param(
+    [string]$RequestedPath,
+    [string]$EvidenceRoot,
+    [string]$RepoRoot
+  )
+
+  if (-not [string]::IsNullOrWhiteSpace($RequestedPath)) {
+    $cmd = Get-Command $RequestedPath
+    return [pscustomobject]@{
+      Path = $cmd.Source
+      Source = "explicit"
+      BuiltFromCheckout = $false
+      RepoRoot = $RepoRoot
+    }
+  }
+
+  if ([string]::IsNullOrWhiteSpace($RepoRoot)) {
+    throw "No repository root detected. Run this script from the Roboticus checkout or pass -RoboticusPath explicitly."
+  }
+
+  $repoMain = Join-Path $RepoRoot "main.go"
+  $repoMod = Join-Path $RepoRoot "go.mod"
+  if ((Test-Path -LiteralPath $repoMain) -and (Test-Path -LiteralPath $repoMod)) {
     $proofBinDir = Join-Path $EvidenceRoot "bin"
     New-Item -ItemType Directory -Force -Path $proofBinDir | Out-Null
     $proofBin = Join-Path $proofBinDir "roboticus.exe"
     Write-Step "Building current checkout proof binary"
-    & go build -o $proofBin .
+    & go build -o $proofBin $RepoRoot
     if ($LASTEXITCODE -ne 0) {
       throw "go build failed for current checkout proof binary"
     }
-    return (Get-Command $proofBin).Source
+    return [pscustomobject]@{
+      Path = (Get-Command $proofBin).Source
+      Source = "checkout-build"
+      BuiltFromCheckout = $true
+      RepoRoot = $RepoRoot
+    }
   }
 
-  $cmd = Get-Command roboticus
-  return $cmd.Source
+  throw "Repository root $RepoRoot does not look like a Roboticus checkout. Pass -RoboticusPath explicitly only for an installed test binary."
 }
 
 function Test-BlockedOutputShape {
@@ -98,8 +156,14 @@ if ($env:OS -ne "Windows_NT") {
   throw "This drill must run on Windows."
 }
 
+$RunId = [guid]::NewGuid().ToString()
+$RepoRoot = Resolve-RepoRoot
 if ([string]::IsNullOrWhiteSpace($EvidenceRoot)) {
   $EvidenceRoot = Join-Path $PWD "roboticus-v1.1.0-windows-sidecar-evidence"
+}
+Assert-SafeEvidenceRoot $EvidenceRoot $RepoRoot
+if (Test-Path -LiteralPath $EvidenceRoot) {
+  Remove-Item -LiteralPath $EvidenceRoot -Recurse -Force
 }
 New-Item -ItemType Directory -Force -Path $EvidenceRoot | Out-Null
 
@@ -109,7 +173,8 @@ $Final = Join-Path $EvidenceRoot "roboticus-upgrade-sidecar-final-check.txt"
 $Meta = Join-Path $EvidenceRoot "roboticus-windows-sidecar-meta.txt"
 $Summary = Join-Path $EvidenceRoot "roboticus-windows-sidecar-summary.txt"
 
-$RoboticusPath = Resolve-RoboticusProofBinary $RoboticusPath $EvidenceRoot
+$ProofBinary = Resolve-RoboticusProofBinary $RoboticusPath $EvidenceRoot $RepoRoot
+$RoboticusPath = $ProofBinary.Path
 
 $InstallDir = Split-Path -Parent $RoboticusPath
 $Sidecar = Join-Path $InstallDir "roboticus.exe.old"
@@ -134,6 +199,12 @@ if ($selectedMode -eq "Synthetic" -and -not $AllowSynthetic) {
 }
 
 @(
+  "Run ID: $RunId"
+  "Script path: $PSCommandPath"
+  "Working directory: $($PWD.Path)"
+  "Repository root: $RepoRoot"
+  "Proof binary source: $($ProofBinary.Source)"
+  "Proof binary built from checkout: $($ProofBinary.BuiltFromCheckout)"
   "Roboticus command: $RoboticusPath"
   "Install dir: $InstallDir"
   "Sidecar path: $Sidecar"
@@ -146,7 +217,11 @@ if ($selectedMode -eq "Synthetic" -and -not $AllowSynthetic) {
 ) | Tee-Object -FilePath $Meta | Out-Null
 & $RoboticusPath version 2>&1 | Tee-Object -FilePath $Meta -Append | Out-Null
 "Git commit:" | Tee-Object -FilePath $Meta -Append | Out-Null
-git rev-parse HEAD 2>&1 | Tee-Object -FilePath $Meta -Append | Out-Null
+if (-not [string]::IsNullOrWhiteSpace($RepoRoot)) {
+  git -C $RepoRoot rev-parse HEAD 2>&1 | Tee-Object -FilePath $Meta -Append | Out-Null
+} else {
+  "unknown (no repository root detected)" | Tee-Object -FilePath $Meta -Append | Out-Null
+}
 
 $hadFailure = $false
 $failureReasons = New-Object System.Collections.Generic.List[string]
@@ -188,6 +263,9 @@ try {
   $blockedAfter = $afterText.Contains("Repair: stale_sidecars needs manual action")
 
   @(
+    "Run ID: $RunId"
+    "Proof binary source: $($ProofBinary.Source)"
+    "Proof binary built from checkout: $($ProofBinary.BuiltFromCheckout)"
     "Selected mode: $selectedMode"
     "Sidecar path: $Sidecar"
     "Final sidecar exists: $finalExists"
@@ -217,6 +295,9 @@ try {
 
   $zipPath = "$EvidenceRoot.zip"
   @(
+    "Run ID: $RunId"
+    "Proof binary source: $($ProofBinary.Source)"
+    "Proof binary built from checkout: $($ProofBinary.BuiltFromCheckout)"
     "Mode: $selectedMode"
     "Evidence root: $EvidenceRoot"
     "Evidence bundle: $zipPath"
@@ -228,6 +309,9 @@ try {
   }
 
   Compress-Archive -Path $EvidenceRoot -DestinationPath $zipPath -Force
+  if (-not $KeepEvidenceDirectory) {
+    Remove-Item -LiteralPath $EvidenceRoot -Recurse -Force
+  }
   Write-Host ""
   Write-Host "Evidence bundle: $zipPath"
   if ($hadFailure) {
