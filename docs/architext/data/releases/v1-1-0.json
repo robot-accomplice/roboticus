@@ -96,7 +96,7 @@
         "title": "Benchmark output and code-grading validity",
         "kind": "test",
         "status": "complete",
-        "summary": "Benchmark progress rows now wrap state/suffix annotations inside the RESPONSE column; section headings use shared spacing; rebenchmark reports preserve prior-to-current grade movement; and coding artifact scores now preserve typed evidence for extraction, syntax, Go type-check/vet, Python syntax compile, and deterministic Go/Python runtime cases. Fresh isolated DeepSeek benchmark proof confirmed the table contract and before/after grade deltas, then exposed benchmark-validity defects: TOOL_USE shaping could elicit pseudo-tool XML, required-tool rows could pass on fabricated observation prose without recorded tool execution, and benchmark NoEscalate disabled response guards. Central prompt shaping, tool-shaped XML protocol guards, required-tool execution proof, and NoEscalate guard preservation are now implemented. The final focused DeepSeek TOOL_USE:C2 proof failed truthfully below the pass floor at `0.46/F` with zero tool execution and no pseudo-tool markup.",
+        "summary": "Benchmark progress rows now wrap state/suffix annotations inside the RESPONSE column; all benchmark scorecard section headings, including model-latency and phase-timing summaries, use shared spacing; rebenchmark reports preserve prior-to-current grade movement; and coding artifact scores now preserve typed evidence for extraction, syntax, Go type-check/vet, Python syntax compile, and deterministic Go/Python runtime cases. Fresh isolated DeepSeek benchmark proof confirmed the table contract and before/after grade deltas, then exposed benchmark-validity defects: TOOL_USE shaping could elicit pseudo-tool XML, required-tool rows could pass on fabricated observation prose without recorded tool execution, and benchmark NoEscalate disabled response guards. Central prompt shaping, tool-shaped XML protocol guards, required-tool execution proof, and NoEscalate guard preservation are now implemented. The final focused DeepSeek TOOL_USE:C2 proof failed truthfully below the pass floor at `0.46/F` with zero tool execution and no pseudo-tool markup.",
         "owner": "maintainer",
         "priority": "high",
         "workstreamId": "developer-experience",
@@ -133,7 +133,10 @@
           "go test ./internal/llm ./internal/pipeline ./internal/agent -run \"TestExerciseModels_RequiredToolPrompt|TestInternalProtocolGuard|TestBuildSystemPrompt_ToolUseBlockRejectsPseudoToolMarkup\" -count=1",
           "go test ./internal/pipeline -run \"TestRunStandardInference_NoEscalatePreservesGuardRetries|TestPipeline_FailsClosedAfterRepeatedPseudoToolXML|TestInternalProtocolGuardRejectsToolShapedXMLTag\" -count=1",
           "go test ./cmd/models ./internal/llm ./internal/db ./internal/agent ./internal/pipeline -count=1",
-          "ROBOTICUS_ASSUME_QUIESCED=1 ROBOTICUS_PROFILE=v1-1-benchmark-proof go run . --config /Users/jmachen/.roboticus-dev/roboticus.toml --no-draw --color never models exercise deepseek/deepseek-v4-pro --prompt TOOL_USE:C2 --warmup skip"
+          "ROBOTICUS_ASSUME_QUIESCED=1 ROBOTICUS_PROFILE=v1-1-benchmark-proof go run . --config /Users/jmachen/.roboticus-dev/roboticus.toml --no-draw --color never models exercise deepseek/deepseek-v4-pro --prompt TOOL_USE:C2 --warmup skip",
+          "9d7ede9f",
+          "go test ./cmd/models -run 'TestExerciseTimingSectionsUseSharedSectionStyle|TestPrintBenchmarkSectionTitleSeparatesHeaderFromContent|TestPrintModelComparisonRowsRendersQualitativeGrades|TestModelsExercise|TestExercise' -count=1",
+          "go test ./cmd/models -count=1"
         ]
       },
       {
@@ -232,7 +235,7 @@
         "title": "Final release gates after latest changes",
         "kind": "test",
         "status": "blocked",
-        "summary": "Final release gates remain blocked by live/manual evidence blockers, Windows stale-sidecar proof, cross-platform Piper publication proof, and final release-candidate gates after any additional code changes. The latest full local behavior soak `/tmp/roboticus-v1.1.0-final-local-behavior-soak-after-web-evidence-projection-20260522-20260522-165053.json` and latest DeepSeek diagnostic behavior soak `/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-after-web-evidence-projection-20260522-20260522-171952.json` both passed 37/37 with all scorecard families at A, zero release-gate findings, and zero retry-model waits after central web-read evidence projection. Windows validation exposed portable-test gaps in voice fixtures, POSIX permission tests, shell-script execution, service-install state, daemon skill-directory setup, channel/core assumptions, pipeline absolute-path expectations, plugin shell assumptions, Windows path separators, and delayed Windows SQLite temp-store cleanup. The current portability slice now has green macOS `go test ./...`, `go vet ./...`, `golangci-lint run ./...`, `git diff --check`, full race proof, Linux/Windows cross-compile gates, and actual Windows `go test ./...` runtime evidence after `aa2c92b0`.",
+        "summary": "Final release gates remain blocked by live/manual evidence blockers, Windows stale-sidecar proof, cross-platform Piper publication proof, and final release-candidate gates after any additional code changes. The latest full local behavior soak `/tmp/roboticus-v1.1.0-final-local-behavior-soak-after-web-evidence-projection-20260522-20260522-165053.json` and latest DeepSeek diagnostic behavior soak `/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-after-web-evidence-projection-20260522-20260522-171952.json` both passed 37/37 with all scorecard families at A, zero release-gate findings, and zero retry-model waits after central web-read evidence projection. Windows validation exposed portable-test gaps in voice fixtures, POSIX permission tests, shell-script execution, service-install state, daemon skill-directory setup, channel/core assumptions, pipeline absolute-path expectations, plugin shell assumptions, Windows path separators, and delayed Windows SQLite temp-store cleanup. The current portability slice has green macOS `go test ./...`, `go vet ./...`, `golangci-lint run ./...`, `git diff --check`, full race proof, Linux/Windows cross-compile gates, and actual Windows `go test ./...` runtime evidence after `aa2c92b0`. After benchmark timing heading normalization commit `9d7ede9f`, local unit, vet/lint, diff, Architext validation, full race, live smoke, and soak/fuzz gates passed again.",
         "owner": "maintainer",
         "priority": "critical",
         "workstreamId": "release-gates",
@@ -256,6 +259,14 @@
           "2026-05-22 go test -v -run TestLiveSmokeTest -timeout 120s .",
           "2026-05-22 bash scripts/run-soak-fuzz.sh",
           "2026-05-22 architext validate /Users/jmachen/code/roboticus",
+          "2026-05-24 go test ./...",
+          "2026-05-24 go vet ./...",
+          "2026-05-24 golangci-lint run ./...",
+          "2026-05-24 git diff --check",
+          "2026-05-24 architext validate /Users/jmachen/code/roboticus",
+          "2026-05-24 go test -race -timeout 20m ./...",
+          "2026-05-24 go test -v -run TestLiveSmokeTest -timeout 120s .",
+          "2026-05-24 bash scripts/run-soak-fuzz.sh",
           "2026-05-22 go test ./internal/api ./cmd ./internal/tui -run 'TestArchitecture|ProductSurfaces|Dashboard|TUI|FirstParty|InternalAPI|REST|Loopback|NoRoboticusAPI' -count=1",
           "2026-05-22 go test ./internal/api ./internal/pipeline ./internal/channel ./internal/voice ./internal/mail ./internal/camera ./internal/browser ./internal/agency ./internal/agencyexec -count=1",
           "2026-05-20 go test ./...",
@@ -896,7 +907,7 @@
       "owner": "maintainer",
       "status": "blocked",
       "posture": "at-risk",
-      "summary": "Unit, lint, Architext, live smoke, soak/fuzz, first-party API-boundary contracts, focused runtime package gates, targeted proof-obligation soaks, historical full local behavior soak, historical DeepSeek diagnostic behavior soak, the post-projection full local behavior soak, the post-projection DeepSeek diagnostic behavior soak, and focused pipeline race proof have passed. Remaining gates are normal-surface media/current-info rerun, Windows stale-sidecar proof, Piper publication proof, live/manual evidence blockers, final full race rerun, and final release-candidate gates after any additional code changes.",
+      "summary": "Latest local unit, vet/lint, Architext, live smoke, soak/fuzz, and full race gates passed after benchmark timing heading normalization commit `9d7ede9f`. First-party API-boundary contracts, focused runtime package gates, targeted proof-obligation soaks, historical full local behavior soak, historical DeepSeek diagnostic behavior soak, the post-projection full local behavior soak, the post-projection DeepSeek diagnostic behavior soak, and focused pipeline race proof have also passed. Remaining gates are normal-surface media/current-info rerun, Windows stale-sidecar proof, Piper publication proof, live/manual evidence blockers, and final release-candidate gates if additional code changes land.",
       "progress": 91,
       "itemIds": [
         "final-release-gates",
