@@ -183,6 +183,30 @@ func TestRecoveredOutcomeForGuardExhaustion_ProjectsWebReadEvidence(t *testing.T
 	}
 }
 
+func TestRecoveredOutcomeForGuardExhaustion_DoesNotProjectStatusOnlyWebEvidence(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt:             "I'm thinking about taking this motorcycle route today: https://maps.app.goo.gl/8jfsTisSnqoueth68. What do you think?",
+		Intents:                []string{"current_events"},
+		SelectedToolNames:      []string{"http_fetch"},
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+		ToolResults: []ToolResultEntry{{
+			ToolName: "http_fetch",
+			Output:   "URL: https://apis.google.com\nHTTP/1.1 200 OK",
+		}},
+	}
+	result := ApplyResult{
+		Content:        "I could not retrieve route-specific details from the link you provided, so I can't make a grounded recommendation about this trip yet.",
+		RetryRequested: true,
+		RetryReason:    "successful web-read evidence was not used in final answer",
+		Violations:     []string{"execution_truth"},
+	}
+
+	recovered, ok := recoveredOutcomeForGuardExhaustion(result, ctx)
+	if ok {
+		t.Fatalf("status-only web evidence should not be projected into a user-facing answer: %q", recovered)
+	}
+}
+
 func TestRecoveredOutcomeForGuardExhaustion_ProjectsArtifactWriteProof(t *testing.T) {
 	proof := agenttools.NewArtifactProof("workspace_file", "tmp/acme-interview-prep-soak.md", "# Acme Interview Prep\n", false)
 	ctx := &GuardContext{

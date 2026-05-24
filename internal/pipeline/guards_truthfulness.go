@@ -234,7 +234,8 @@ func (g *ExecutionTruthGuard) CheckWithContext(content string, ctx *GuardContext
 		if webReadEvidenceGroundingEnforcementSkipped(ctx) {
 			return GuardResult{Passed: true}
 		}
-		if markers := successfulWebReadEvidenceGroundingMarkers(ctx.ToolResults); len(markers) > 0 &&
+		markers := successfulWebReadEvidenceGroundingMarkers(ctx)
+		if len(markers) > 0 &&
 			!contentMentionsAnyMarker(content, markers) {
 			return GuardResult{
 				Passed: false,
@@ -967,12 +968,38 @@ func successfulWebReadEvidenceMarkers(results []ToolResultEntry) []string {
 	return uniqueMeaningfulMarkers(markers)
 }
 
-func successfulWebReadEvidenceGroundingMarkers(results []ToolResultEntry) []string {
-	markers := successfulWebReadEvidenceValueMarkers(results)
+func successfulWebReadEvidenceGroundingMarkers(ctx *GuardContext) []string {
+	if ctx == nil {
+		return nil
+	}
+	markers := successfulWebReadEvidenceValueMarkers(ctx.ToolResults)
 	if len(markers) > 0 {
 		return markers
 	}
-	return successfulWebReadEvidenceMarkers(results)
+	if currentInfoWebReadValueGroundingRequired(ctx) {
+		return nil
+	}
+	return successfulWebReadEvidenceMarkers(ctx.ToolResults)
+}
+
+func currentInfoWebReadValueGroundingRequired(ctx *GuardContext) bool {
+	if ctx == nil || requestedActionClass(ctx) != agenttools.OperationWebRead {
+		return false
+	}
+	if ctx.HasIntent("current_events") {
+		return true
+	}
+	lower := strings.ToLower(strings.TrimSpace(ctx.UserPrompt + "\n" + ctx.OriginalUserPrompt))
+	if lower == "" {
+		return false
+	}
+	liveMarkers := []string{
+		"right now", "today", "latest", "live",
+		"weather", "forecast", "temperature", "rain", "snow", "storm", "thunderstorm",
+		"flight", "airport", "departures", "arrivals", "delay", "delays", "cancellations", "disruptions",
+		"route", "trip", "traffic", "road conditions", "price", "score", "news", "status",
+	}
+	return containsAnyMarker(lower, liveMarkers)
 }
 
 func successfulWebReadEvidenceValueMarkers(results []ToolResultEntry) []string {

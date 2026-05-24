@@ -299,7 +299,7 @@ func webReadOutcomeFromEvidence(ctx *GuardContext) (string, bool) {
 	if ctx == nil {
 		return "", false
 	}
-	evidence, ok := latestSuccessfulWebReadEvidence(ctx.ToolResults)
+	evidence, ok := latestSuccessfulWebReadEvidence(ctx)
 	if !ok {
 		return "", false
 	}
@@ -334,7 +334,11 @@ type webReadEvidence struct {
 	Summary  string
 }
 
-func latestSuccessfulWebReadEvidence(results []ToolResultEntry) (webReadEvidence, bool) {
+func latestSuccessfulWebReadEvidence(ctx *GuardContext) (webReadEvidence, bool) {
+	if ctx == nil {
+		return webReadEvidence{}, false
+	}
+	results := ctx.ToolResults
 	for i := len(results) - 1; i >= 0; i-- {
 		tr := results[i]
 		if agenttools.OperationClassForName(tr.ToolName) != agenttools.OperationWebRead || toolResultSignalsFailure(tr) {
@@ -343,11 +347,18 @@ func latestSuccessfulWebReadEvidence(results []ToolResultEntry) (webReadEvidence
 		evidence := parseWebReadEvidence(tr.Output)
 		evidence.ToolName = strings.TrimSpace(tr.ToolName)
 		evidence.Summary = firstWebEvidenceSummaryLine(tr.Output)
+		if evidence.Title == "" && evidence.Summary == "" && webReadEvidenceNeedsValue(ctx) {
+			continue
+		}
 		if evidence.URL != "" || evidence.Title != "" || evidence.Summary != "" {
 			return evidence, true
 		}
 	}
 	return webReadEvidence{}, false
+}
+
+func webReadEvidenceNeedsValue(ctx *GuardContext) bool {
+	return currentInfoWebReadValueGroundingRequired(ctx)
 }
 
 func firstWebEvidenceSummaryLine(output string) string {
@@ -364,6 +375,7 @@ func firstWebEvidenceSummaryLine(output string) string {
 			strings.HasPrefix(lower, "page url:") ||
 			strings.HasPrefix(lower, "source url:") ||
 			strings.HasPrefix(lower, "status:") ||
+			strings.HasPrefix(lower, "http/") ||
 			strings.HasPrefix(lower, "title:") ||
 			strings.HasPrefix(lower, "page title:") {
 			continue

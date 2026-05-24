@@ -257,6 +257,25 @@ func TestExecutionTruthGuard_RequiresSuccessfulWebValueUse(t *testing.T) {
 	}
 }
 
+func TestExecutionTruthGuard_AllowsConcreteBlockerWhenWebReadHasOnlyStatusEvidence(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt:             "I'm thinking about taking this motorcycle route today: https://maps.app.goo.gl/8jfsTisSnqoueth68. What do you think?",
+		Intents:                []string{"current_events"},
+		SelectedToolNames:      []string{"http_fetch"},
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+		ToolResults: []ToolResultEntry{{
+			ToolName: "http_fetch",
+			Output:   "URL: https://apis.google.com\nHTTP/1.1 200 OK",
+		}},
+	}
+
+	result := g.CheckWithContext("I could not retrieve route-specific details from the link you provided, so I can't make a grounded recommendation about this trip yet.", ctx)
+	if !result.Passed {
+		t.Fatalf("HTTP status alone should not force a low-value evidence marker into the final answer, got reason %q", result.Reason)
+	}
+}
+
 func TestExecutionTruthGuard_AllowsPendingContinuationWithoutRestatingWebMarkers(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{

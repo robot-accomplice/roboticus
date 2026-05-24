@@ -1017,6 +1017,24 @@
         "Windows command transcript",
         "Repair output showing stop/rerun guidance"
       ]
+    },
+    {
+      "id": "normal-surface-web-evidence-delivery",
+      "title": "Normal-surface web evidence delivery",
+      "severity": "high",
+      "status": "blocked",
+      "owner": "maintainer",
+      "summary": "A normal Telegram route-link/current-info turn produced useful model/reflection content in logs, but the user received only a low-value web-evidence stub. The central pipeline must preserve and deliver the best final answer instead of leaking partial evidence or completing with zero delivered tokens.",
+      "dependency": "Central pipeline finalization and connector delivery evidence",
+      "nextAction": "Reproduce from the 2026-05-24 Telegram Maps-link prompt using an isolated test route, add a failing central pipeline/delivery regression, and fix the shared finalization path rather than patching Telegram.",
+      "itemIds": [
+        "practical-deepseek-media-gate",
+        "behavior-soaks"
+      ],
+      "evidenceNeeded": [
+        "Central regression proving fallback/reflection answer is delivered when tool evidence is insufficient",
+        "Normal-surface Telegram or Web rerun showing no evidence-stub leakage"
+      ]
     }
   ],
   "milestones": [
