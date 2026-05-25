@@ -45,6 +45,10 @@ func (p *Pipeline) CheckCacheForSession(ctx context.Context, sess *Session, cfg 
 	if p.store == nil {
 		return nil
 	}
+	if shouldBypassSemanticCacheForPrompt(content) {
+		log.Debug().Msg("cache bypassed: live/current-info prompt")
+		return nil
+	}
 
 	fp := cacheFingerprint(sess, cfg, content)
 	return p.checkCacheByFingerprint(ctx, content, fp)
@@ -118,6 +122,9 @@ func (p *Pipeline) StoreInCacheForSession(ctx context.Context, sess *Session, cf
 	if p.store == nil {
 		return
 	}
+	if shouldBypassSemanticCacheForPrompt(content) {
+		return
+	}
 
 	// Don't cache very short responses.
 	if len(strings.TrimSpace(response)) < 20 {
@@ -142,6 +149,23 @@ func (p *Pipeline) StoreInCacheForSession(ctx context.Context, sess *Session, cf
 
 	fp := cacheFingerprint(sess, cfg, content)
 	p.storeInCacheByFingerprint(ctx, response, model, fp)
+}
+
+func shouldBypassSemanticCacheForPrompt(content string) bool {
+	lower := strings.ToLower(strings.TrimSpace(content))
+	if lower == "" {
+		return false
+	}
+	if len(ExpectedSourceURLs(content)) > 0 {
+		return true
+	}
+	currentInfoMarkers := []string{
+		"right now", "today", "latest", "live", "current",
+		"weather", "forecast", "temperature", "rain", "snow", "storm", "thunderstorm",
+		"flight", "airport", "departures", "arrivals", "delay", "delays", "cancellations", "disruptions",
+		"traffic", "road conditions", "price", "score", "news",
+	}
+	return containsAnyMarker(lower, currentInfoMarkers)
 }
 
 func (p *Pipeline) storeInCacheByFingerprint(ctx context.Context, response, model, fp string) {

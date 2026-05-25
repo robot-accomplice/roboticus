@@ -936,7 +936,7 @@
       "owner": "maintainer",
       "status": "in-progress",
       "posture": "on-track",
-      "summary": "Runtime surfaces have core implementation evidence. Remaining work is normal-surface Telegram/Web validation evidence for media/current-info delivery through the hydrated proof path.",
+      "summary": "Runtime surfaces have core implementation evidence. Normal Web dashboard validation now proves route-link current-info delivery without status/header evidence leakage; remaining work is normal Telegram validation evidence for media/current-info delivery through the hydrated proof path.",
       "progress": 94,
       "itemIds": [
         "mail-proof",
@@ -955,7 +955,7 @@
       "owner": "maintainer",
       "status": "blocked",
       "posture": "at-risk",
-      "summary": "Latest local unit, vet/lint, Architext, live smoke, soak/fuzz, and full race gates passed after benchmark timing heading normalization commit `9d7ede9f`. First-party API-boundary contracts, focused runtime package gates, targeted proof-obligation soaks, historical full local behavior soak, historical DeepSeek diagnostic behavior soak, the post-projection full local behavior soak, the post-projection DeepSeek diagnostic behavior soak, and focused pipeline race proof have also passed. Remaining gates are extensive manual agent exercise, normal-surface media/current-info rerun, agency/autonomy normal-surface visibility, Piper publication proof, live/manual evidence blockers, and final release-candidate gates if additional code changes land.",
+      "summary": "Latest local unit, vet/lint, Architext, live smoke, soak/fuzz, and full race gates passed after benchmark timing heading normalization commit `9d7ede9f`. First-party API-boundary contracts, focused runtime package gates, targeted proof-obligation soaks, historical full local behavior soak, historical DeepSeek diagnostic behavior soak, the post-projection full local behavior soak, the post-projection DeepSeek diagnostic behavior soak, focused pipeline race proof, and normal Web route-link evidence delivery proof have also passed. Remaining gates are extensive manual agent exercise, normal Telegram media/current-info rerun, agency/autonomy normal-surface visibility, Piper publication proof, live/manual evidence blockers, and final release-candidate gates if additional code changes land.",
       "progress": 91,
       "itemIds": [
         "final-release-gates",
@@ -1020,15 +1020,13 @@
       "summary": "Web audio/TTS and Web image proof passed with DeepSeek through normal WebSocket media ingress and runtime-owned vision preprocessing. Telegram voice-note proof reaches central STT, and Telegram photo proof reaches central image evidence, vision preprocessing, and final DeepSeek response. The latest correction/current-info reruns exposed active live-info context loss, raw tool_call leakage after bounded retries, CAPTCHA search-provider challenge handling, Piper configured voice startup, selected web-read alternate exhaustion, context-budget loss of post-user tool evidence before reflection, unsupported DeepSeek required-tool-choice dispatch, and text-form functionCall payload leakage from a fallback model. Focused route-contract tests, executable-backed tool registration prevention, correction-context policy tests, fail-closed tool_call leakage tests, internal execution-state leakage tests, exact named keystore secret tests, CAPTCHA-classification tests, Piper installed-voice startup tests, selected web-read alternate-exhaustion tests, current-turn evidence suffix tests, live-data capability-denial tests, structured required-action evidence tests, provider behavior tests, and text-form functionCall normalization tests are in place. The targeted fresh-external correction behavior soak passes locally with grade A and zero release-gate findings. Follow-on normal-surface rerun evidence is tracked by normal-surface-web-evidence-delivery.",
       "dependency": "Usable Telegram channel proof after central current-info classification preserves web-read tools across corrections, fail-closes uncured tool_call protocol leakage, treats CAPTCHA pages as failed evidence, exhausts selected web-read alternatives before finalization, preserves post-user tool evidence through reflection under context pressure, and proactively enforces selected live-evidence obligations through structured required action evidence with provider-profile-aware tool-choice dispatch",
       "nextAction": "Use normal-surface-web-evidence-delivery to capture the remaining Telegram/Web rerun evidence through the hydrated test instance.",
-      "itemIds": [
-        "practical-deepseek-media-gate"
-      ],
       "evidenceNeeded": [
         "DeepSeek Web image capability guard evidence",
         "DeepSeek Web image proof on normal surface after vision preprocessing",
         "DeepSeek Web audio/TTS proof evidence",
         "Telegram media proof on normal surface"
-      ]
+      ],
+      "itemIds": []
     },
     {
       "id": "cross-platform-tts-publication",
@@ -1039,13 +1037,11 @@
       "summary": "Runtime discovery, installed voice-ID selection, installer/update/release workflow contracts, and packaged Piper asset handling passed. Actual publication verification remains a release-ceremony artifact check, not an incomplete implementation item.",
       "dependency": "Release workflow publication",
       "nextAction": "During release ceremony, verify Piper executable and model sidecars are published and installable on supported platforms.",
-      "itemIds": [
-        "cross-platform-bundled-tts"
-      ],
       "evidenceNeeded": [
         "Published Piper asset checksums",
         "Installed packaged TTS smoke from released artifacts"
-      ]
+      ],
+      "itemIds": []
     },
     {
       "id": "windows-sidecar-proof",
@@ -1056,14 +1052,12 @@
       "summary": "Windows stale-sidecar stop/rerun evidence passed from a checkout-built proof binary at commit 232cc214. The bundle proves the blocked sidecar is named, stop/rerun guidance is preferred, the elevated PowerShell command remains as fallback, and rerun after lock release repairs the sidecar.",
       "dependency": "Windows host with stale-sidecar condition or clone drill",
       "nextAction": "No Windows stale-sidecar action remains unless repair code changes again before ceremony.",
-      "itemIds": [
-        "windows-stale-sidecar-proof"
-      ],
       "evidenceNeeded": [
         "Windows command transcript captured",
         "Repair output showing stop/rerun guidance captured",
         "/Users/jmachen/Desktop/roboticus-v1.1.0-windows-sidecar-evidence.zip sha256:6e37f7a5e9978da0db42919146f81f68e6ee45ae0176020e9e11bc5bf4bb6e22"
-      ]
+      ],
+      "itemIds": []
     },
     {
       "id": "normal-surface-web-evidence-delivery",
@@ -1071,18 +1065,16 @@
       "severity": "high",
       "status": "in-progress",
       "owner": "maintainer",
-      "summary": "A normal Telegram route-link/current-info turn produced useful model/reflection content in logs, but the user received only a low-value web-evidence stub. Central regressions now suppress transport-only web evidence and preserve typed blockers or useful bounded final content; normal-surface Telegram/Web rerun remains required.",
+      "summary": "A normal Telegram route-link/current-info turn produced useful model/reflection content in logs, but the user received only a low-value web-evidence stub. Central regressions now suppress transport-only web evidence, reject HTTP headers as value-bearing evidence, bypass semantic cache for live/current-info prompts, and preserve typed blockers or useful bounded final content. Normal Web dashboard rerun now returns a route-aware DeepSeek answer without status/header evidence leakage; remaining validation is normal Telegram rerun through the hydrated test instance.",
       "dependency": "Central pipeline finalization and connector delivery evidence",
-      "nextAction": "Rerun the normal Telegram/Web route-link prompt through a hydrated test instance and confirm the user receives either a useful route-specific answer or a concrete typed blocker, never a status-only evidence stub.",
-      "itemIds": [
-        "practical-deepseek-media-gate",
-        "behavior-soaks"
-      ],
+      "nextAction": "Rerun the normal Telegram route-link prompt through a hydrated test instance and confirm the user receives either a useful route-specific answer or a concrete typed blocker, never a status-only evidence stub.",
       "evidenceNeeded": [
-        "Central regressions proving status-only web transport evidence is not projected as user-facing evidence",
+        "Central regressions proving status-only web transport evidence and HTTP headers are not projected as user-facing evidence",
         "/tmp/roboticus-v1.1.0-status-only-route-link-fix-20260524-181855.json targeted local soak passed with a typed blocker instead of status-only evidence",
-        "Normal-surface Telegram or Web rerun showing no evidence-stub leakage"
-      ]
+        "/tmp/roboticus-normal-web-proof-20260525-grounding-fix/browser-ws-result.json normal Web dashboard proof returned route-aware content without Observed web evidence or Server: ESF leakage",
+        "Normal Telegram rerun showing no evidence-stub leakage"
+      ],
+      "itemIds": []
     },
     {
       "id": "agency-autonomy-observable-work",
@@ -1093,10 +1085,6 @@
       "summary": "With agency and autonomy settings raised to their maximums, the operator was not seeing evidence of autonomous work. Provider telemetry and memory-scope discovery exist, and the live-runtime root causes are fixed locally: websocket agency control changes rebind the daemon-owned agency service/cadence loop, config writes use the effective isolated runtime config path, agency execution fan-out is bounded by max_concurrent_tasks, and autonomous wrapper text no longer triggers generic tool-demonstration guard behavior. The hydrated zero-budget drill proves controlled start, 43 discovered candidates, 40 execute_allowed decisions, one cloud-budget-blocked execution attempt, and 39 capacity-deferred decisions without production path use. The hydrated budgeted rerun now proves canonical agency execution through DeepSeek, one executed agency decision, and 39 capacity-deferred decisions. Remaining work is normal-surface operator visibility: the user must be able to see what autonomous work happened, or why no autonomous work happened, without inspecting logs.",
       "dependency": "Runtime agency scheduler, candidate providers, agency policy, canonical execution path, notification/read-model surfacing, and hydrated test-instance evidence",
       "nextAction": "Run a normal-surface proof under high agency/autonomy settings and capture operator-visible autonomous-work evidence showing what autonomous work happened, what was deferred by capacity or budget, and where the detailed evidence chain can be inspected.",
-      "itemIds": [
-        "agency-live-proof",
-        "agency-autonomy-policy-seams"
-      ],
       "evidenceNeeded": [
         "Websocket agency config patch evidence showing daemon agency service/loop reconfigured without restart",
         "/private/tmp/roboticus-agency-autonomy-current-fresh-evidence.zip proves isolated fresh runtime patch and scheduler evaluation without production path use",
@@ -1109,7 +1097,8 @@
         "Remaining: UI/CLI/read-model evidence that the operator can see what autonomous work happened or why none happened",
         "/tmp/roboticus-agency-evaluate-proof-2.log shows CLI evaluation includes memory provider candidate discovery",
         "/tmp/roboticus-agency-status-proof-2.log shows operator-visible latest evaluation/provider counts"
-      ]
+      ],
+      "itemIds": []
     }
   ],
   "milestones": [

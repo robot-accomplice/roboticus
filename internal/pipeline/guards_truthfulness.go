@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -976,6 +977,10 @@ func successfulWebReadEvidenceGroundingMarkers(ctx *GuardContext) []string {
 	if len(markers) > 0 {
 		return markers
 	}
+	markers = successfulWebReadEvidenceContextMarkers(ctx.ToolResults)
+	if len(markers) > 0 {
+		return markers
+	}
 	if currentInfoWebReadValueGroundingRequired(ctx) {
 		return nil
 	}
@@ -1021,6 +1026,36 @@ func successfulWebReadEvidenceValueMarkers(results []ToolResultEntry) []string {
 	return uniqueMeaningfulMarkers(markers)
 }
 
+func successfulWebReadEvidenceContextMarkers(results []ToolResultEntry) []string {
+	var markers []string
+	for _, tr := range results {
+		if agenttools.OperationClassForName(tr.ToolName) != agenttools.OperationWebRead ||
+			toolResultSignalsFailure(tr) {
+			continue
+		}
+		output := strings.TrimSpace(tr.Output)
+		if output == "" {
+			continue
+		}
+		for _, line := range strings.Split(output, "\n") {
+			key, value, ok := strings.Cut(strings.TrimSpace(strings.TrimLeft(line, "-*# \t")), ":")
+			if !ok {
+				continue
+			}
+			switch strings.ToLower(strings.TrimSpace(key)) {
+			case "page title", "title":
+				markers = appendEvidencePhraseMarkers(markers, value)
+			case "page url", "url", "source url":
+				markers = appendURLPhraseMarkers(markers, value)
+			}
+		}
+		for _, rawURL := range webEvidenceURLRE.FindAllString(output, -1) {
+			markers = appendURLPhraseMarkers(markers, rawURL)
+		}
+	}
+	return uniqueMeaningfulMarkers(markers)
+}
+
 func appendWebEvidenceURLMarkers(markers []string, raw string) []string {
 	raw = strings.Trim(strings.TrimSpace(raw), ".,;")
 	if raw == "" {
@@ -1033,6 +1068,72 @@ func appendWebEvidenceURLMarkers(markers []string, raw string) []string {
 		markers = appendMeaningfulMarker(markers, strings.TrimPrefix(host, "www."))
 	}
 	return markers
+}
+
+func appendURLPhraseMarkers(markers []string, raw string) []string {
+	raw = strings.Trim(strings.TrimSpace(raw), ".,;")
+	if raw == "" {
+		return markers
+	}
+	parsed, err := url.Parse(raw)
+	if err == nil {
+		markers = appendEvidencePhraseMarkers(markers, parsed.Path)
+		markers = appendEvidencePhraseMarkers(markers, parsed.RawQuery)
+	}
+	decoded, err := url.QueryUnescape(raw)
+	if err == nil {
+		markers = appendEvidencePhraseMarkers(markers, decoded)
+	}
+	return markers
+}
+
+func appendEvidencePhraseMarkers(markers []string, text string) []string {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return markers
+	}
+	replacer := strings.NewReplacer(
+		"Google Maps", " ",
+		"https", " ",
+		"http", " ",
+		"www", " ",
+		"com", " ",
+		"maps", " ",
+		"google", " ",
+		"dir", " ",
+		"data", " ",
+		"api", " ",
+		"query", " ",
+		"entry", " ",
+		"travelmode", " ",
+	)
+	normalized := replacer.Replace(text)
+	fields := strings.FieldsFunc(normalized, func(r rune) bool {
+		return (r < 'A' || r > 'Z') &&
+			(r < 'a' || r > 'z') &&
+			(r < '0' || r > '9') &&
+			r != '\'' &&
+			r != '-'
+	})
+	for _, field := range fields {
+		field = strings.Trim(field, " \t,.;:()[]{}'\"")
+		if len(field) < 4 || evidenceContextStopWord(field) {
+			continue
+		}
+		markers = appendMeaningfulMarker(markers, field)
+	}
+	return markers
+}
+
+func evidenceContextStopWord(token string) bool {
+	switch strings.ToLower(strings.TrimSpace(token)) {
+	case "route", "routepreview", "search", "place", "direction", "directions", "destination", "origin",
+		"maps", "google", "travelmode", "driving", "walking", "bicycling", "transit", "unknown",
+		"from", "nach", "with", "without", "this", "that", "today", "trip":
+		return true
+	default:
+		return false
+	}
 }
 
 func hostFromHTTPURL(raw string) string {

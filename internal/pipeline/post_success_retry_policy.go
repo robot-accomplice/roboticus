@@ -108,6 +108,11 @@ func liveWebEvidenceBlockedOutcomeForGuardExhaustion(result ApplyResult, ctx *Gu
 	if !guardExhaustionIsLiveWebEvidenceGap(result, ctx) {
 		return "", false
 	}
+	if currentInfoWebReadValueGroundingRequired(ctx) &&
+		hasSuccessfulWebReadToolResult(ctx) &&
+		len(successfulWebReadEvidenceValueMarkers(ctx.ToolResults)) == 0 {
+		return "Error: Web-read execution produced only navigation or transport metadata, not value-bearing source content for this live/current-info turn. Nothing further was completed.", true
+	}
 	if failures := failedSourceReadToolSummaries(ctx); failures != "" {
 		return "Error: Web evidence tool failed. " + failures + ". Nothing further was completed.", true
 	}
@@ -188,7 +193,10 @@ func guardExhaustionIsLiveWebEvidenceGap(result ApplyResult, ctx *GuardContext) 
 		return false
 	}
 	if hasSuccessfulWebReadToolResult(ctx) {
-		return false
+		if !currentInfoWebReadValueGroundingRequired(ctx) ||
+			len(successfulWebReadEvidenceValueMarkers(ctx.ToolResults)) > 0 {
+			return false
+		}
 	}
 	if selectedSourceReadTools(ctx) == "" {
 		return false
@@ -350,7 +358,7 @@ func latestSuccessfulWebReadEvidence(ctx *GuardContext) (webReadEvidence, bool) 
 		evidence := parseWebReadEvidence(tr.Output)
 		evidence.ToolName = strings.TrimSpace(tr.ToolName)
 		evidence.Summary = firstWebEvidenceSummaryLine(tr.Output)
-		if evidence.Title == "" && evidence.Summary == "" && webReadEvidenceNeedsValue(ctx) {
+		if webReadEvidenceNeedsValue(ctx) && evidence.Summary == "" {
 			continue
 		}
 		if evidence.URL != "" || evidence.Title != "" || evidence.Summary != "" {
@@ -383,7 +391,8 @@ func firstWebEvidenceSummaryLine(output string) string {
 			strings.HasPrefix(lower, "status:") ||
 			strings.HasPrefix(lower, "http/") ||
 			strings.HasPrefix(lower, "title:") ||
-			strings.HasPrefix(lower, "page title:") {
+			strings.HasPrefix(lower, "page title:") ||
+			webEvidenceTransportHeaderLine(lower) {
 			continue
 		}
 		line = strings.TrimRight(line, " \t.")
@@ -393,6 +402,25 @@ func firstWebEvidenceSummaryLine(output string) string {
 		return line
 	}
 	return ""
+}
+
+func webEvidenceTransportHeaderLine(lower string) bool {
+	key, _, ok := strings.Cut(lower, ":")
+	if !ok {
+		return false
+	}
+	switch strings.TrimSpace(key) {
+	case "accept-ch", "accept-ranges", "access-control-allow-origin", "age",
+		"alt-svc", "cache-control", "connection", "content-encoding",
+		"content-length", "content-security-policy", "content-type", "date",
+		"etag", "expires", "last-modified", "location", "pragma", "referrer-policy",
+		"server", "set-cookie", "strict-transport-security", "transfer-encoding",
+		"vary", "via", "x-cache", "x-content-type-options", "x-frame-options",
+		"x-request-id", "x-xss-protection":
+		return true
+	default:
+		return strings.HasPrefix(strings.TrimSpace(key), "x-")
+	}
 }
 
 func webEvidenceWrapperLine(lower string) bool {

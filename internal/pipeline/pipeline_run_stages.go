@@ -955,6 +955,9 @@ func schedulerPayloadTask(payload string) string {
 
 func (p *Pipeline) stageCacheCheck(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
 	if pc.cfg.CacheEnabled && !pc.input.NoCache && !pc.cfg.NoEscalate && len(pc.input.ContentParts) == 0 {
+		if shouldBypassSemanticCacheForPrompt(pc.content) {
+			return nil, nil
+		}
 		if pc.cacheFingerprint == "" {
 			pc.cacheFingerprint = cacheFingerprint(pc.session, pc.cfg, pc.content)
 		}
@@ -1390,7 +1393,7 @@ func (p *Pipeline) persistTerminalFailureMessage(ctx context.Context, pc *pipeli
 
 func (p *Pipeline) stagePostInference(ctx context.Context, pc *pipelineContext, outcome *Outcome) {
 	// Cache store (Rust: store_in_cache).
-	if pc.cfg.CacheEnabled && !pc.input.NoCache && !pc.cfg.NoEscalate && len(pc.input.ContentParts) == 0 && outcome != nil && !outcome.Stream && outcome.Content != "" {
+	if pc.cfg.CacheEnabled && !pc.input.NoCache && !pc.cfg.NoEscalate && len(pc.input.ContentParts) == 0 && !shouldBypassSemanticCacheForPrompt(pc.content) && outcome != nil && !outcome.Stream && outcome.Content != "" {
 		if pc.cacheFingerprint == "" {
 			pc.cacheFingerprint = cacheFingerprint(pc.session, pc.cfg, pc.content)
 		}

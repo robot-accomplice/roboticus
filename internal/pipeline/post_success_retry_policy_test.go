@@ -214,6 +214,39 @@ func TestRecoveredOutcomeForGuardExhaustion_DoesNotProjectStatusOnlyWebEvidence(
 	}
 }
 
+func TestFirstWebEvidenceSummaryLine_IgnoresHTTPHeaders(t *testing.T) {
+	output := "HTTP/1.1 200 OK\n" +
+		"Server: ESF\n" +
+		"Date: Mon, 25 May 2026 13:22:44 GMT\n" +
+		"Content-Type: text/html; charset=utf-8\n" +
+		"X-Frame-Options: SAMEORIGIN\n"
+
+	if got := firstWebEvidenceSummaryLine(output); got != "" {
+		t.Fatalf("transport headers must not become web evidence summary, got %q", got)
+	}
+}
+
+func TestExecutionTruthGuard_AllowsResolvedRouteAnswerGroundedInBrowserEvidence(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt:             "I'm thinking about taking this trip on my motorcycle at some point today: https://maps.app.goo.gl/8jfsTisSnqoueth68\n\nwhat do you think?",
+		Intents:                []string{"current_events"},
+		SelectedToolNames:      []string{"browser_navigate"},
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+		ToolResults: []ToolResultEntry{{
+			ToolName: "browser_navigate",
+			Output: "### Page\n" +
+				"- Page URL: https://www.google.com/maps/dir/Meyrin/Gex/Les+Rousses/Saint-Cergue/Meyrin\n" +
+				"- Page Title: Av. de Mategnin 71, 1217 Meyrin nach Av. de Mategnin 71, 1217 Meyrin - Google Maps\n",
+		}},
+	}
+	content := "That looks like a solid Jura motorcycle loop: Meyrin to Gex, up toward Les Rousses, across Saint-Cergue, then back to Meyrin. I would check same-day weather and daylight before leaving."
+
+	result := (&ExecutionTruthGuard{}).CheckWithContext(content, ctx)
+	if !result.Passed || result.Retry {
+		t.Fatalf("resolved route answer should be considered grounded in browser evidence: %+v", result)
+	}
+}
+
 func TestSynthesizePipelineResultFromToolObservations_SkipsStatusOnlyWebEvidence(t *testing.T) {
 	session := NewSession("s", "a", "n")
 	session.AddToolResult("call-1", "http_fetch", "Observed web evidence from https://apis.google.com: HTTP/1.1 200 OK.", false)
@@ -599,6 +632,51 @@ func TestBlockedOutcomeForGuardExhaustion_LiveWebEvidenceGapWithFailedToolCall(t
 	}
 	if strings.Contains(blocked, "Required live web evidence was not produced") {
 		t.Fatalf("failed tool blocker should preserve concrete failure rather than generic missing-evidence text: %q", blocked)
+	}
+}
+
+func TestBlockedOutcomeForGuardExhaustion_LiveWebEvidenceGapWithMetadataOnlyToolCall(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt:             "I'm thinking about taking this trip on my motorcycle today: https://maps.app.goo.gl/example",
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+		SelectedToolNames:      []string{"http_fetch"},
+		ToolResults: []ToolResultEntry{{
+			ToolName: "http_fetch",
+			Output: "URL: https://www.google.com/maps/dir/Meyrin/Gex/Les+Rousses\n" +
+				"Page Title: Meyrin to Les Rousses - Google Maps\n" +
+				"Status: 200 OK",
+		}},
+	}
+	result := ApplyResult{
+		RetryRequested: true,
+		RetryReason:    "successful web evidence was not used in final answer",
+		Violations:     []string{"execution_truth"},
+	}
+
+	if recovered, ok := webReadOutcomeForGuardExhaustion(result, ctx); ok {
+		t.Fatalf("metadata-only web read must not be projected as a user answer: %q", recovered)
+	}
+	blocked, ok := blockedOutcomeForGuardExhaustion(result, ctx)
+	if !ok {
+		t.Fatal("expected metadata-only live web evidence blocker")
+	}
+	for _, want := range []string{
+		"only navigation or transport metadata",
+		"value-bearing source content",
+		"Nothing further was completed",
+	} {
+		if !strings.Contains(blocked, want) {
+			t.Fatalf("blocked outcome missing %q: %q", want, blocked)
+		}
+	}
+	for _, forbidden := range []string{
+		"Observed web evidence",
+		"Google Maps",
+		"https://www.google.com/maps",
+	} {
+		if strings.Contains(blocked, forbidden) {
+			t.Fatalf("metadata-only blocker leaked projected source metadata %q: %q", forbidden, blocked)
+		}
 	}
 }
 
