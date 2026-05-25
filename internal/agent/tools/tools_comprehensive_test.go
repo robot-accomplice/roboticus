@@ -1623,6 +1623,18 @@ func TestDataTools_Integration(t *testing.T) {
 		t.Errorf("expected 1 row with level=2, got %d", len(rows))
 	}
 
+	// Query with a parameterized string predicate.
+	result, err = qt.Execute(context.Background(), `{"table":"logs","query":"msg LIKE \"wor%\" AND level >= 2"}`, tctx)
+	if err != nil {
+		t.Fatalf("query with bounded predicates: %v", err)
+	}
+	if err := json.Unmarshal([]byte(result.Output), &rows); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(rows) != 1 || rows[0]["msg"] != "world" {
+		t.Errorf("expected world row from bounded predicate, got %#v", rows)
+	}
+
 	// Query empty result
 	result, err = qt.Execute(context.Background(), `{"table":"logs","query":"level = 999"}`, tctx)
 	if err != nil {
@@ -1630,6 +1642,49 @@ func TestDataTools_Integration(t *testing.T) {
 	}
 	if result.Output != "[]" {
 		t.Errorf("expected empty array, got: %q", result.Output)
+	}
+}
+
+func TestQueryTableTool_RejectsRawSQLPredicateInjection(t *testing.T) {
+	store := testutil.TempStore(t)
+	tctx := &Context{Store: store, AgentID: "bot1"}
+
+	ct := &CreateTableTool{}
+	_, err := ct.Execute(context.Background(),
+		`{"name":"logs","description":"Event logs","columns":[{"name":"msg","type":"TEXT"},{"name":"level","type":"INTEGER"}]}`, tctx)
+	if err != nil {
+		t.Fatalf("create table: %v", err)
+	}
+
+	qt := &QueryTableTool{}
+	_, err = qt.Execute(context.Background(),
+		`{"table":"logs","query":"level = 2 UNION SELECT name, sql FROM sqlite_master"}`, tctx)
+	if err == nil {
+		t.Fatal("expected raw SQL injection predicate to be rejected")
+	}
+	if !strings.Contains(err.Error(), "invalid query predicate") {
+		t.Fatalf("error = %q, want invalid query predicate", err)
+	}
+}
+
+func TestQueryTableTool_RejectsUnregisteredPredicateColumn(t *testing.T) {
+	store := testutil.TempStore(t)
+	tctx := &Context{Store: store, AgentID: "bot1"}
+
+	ct := &CreateTableTool{}
+	_, err := ct.Execute(context.Background(),
+		`{"name":"logs","description":"Event logs","columns":[{"name":"msg","type":"TEXT"}]}`, tctx)
+	if err != nil {
+		t.Fatalf("create table: %v", err)
+	}
+
+	qt := &QueryTableTool{}
+	_, err = qt.Execute(context.Background(), `{"table":"logs","query":"secret = 'x'"}`, tctx)
+	if err == nil {
+		t.Fatal("expected unregistered predicate column to be rejected")
+	}
+	if !strings.Contains(err.Error(), "not registered") {
+		t.Fatalf("error = %q, want unregistered column", err)
 	}
 }
 
