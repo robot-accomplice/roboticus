@@ -41,21 +41,22 @@ import (
 // Implements kardianos/service.Interface for cross-platform service management
 // (systemd on Linux, launchd on macOS, SCM on Windows).
 type Daemon struct {
-	cfg          *core.Config
-	configPath   string
-	store        *db.Store
-	llm          *llm.Service
-	pipe         *pipeline.Pipeline
-	router       *channel.Router
-	appState     *api.AppState
-	eventBus     *api.EventBus
-	bgWorker     *core.BackgroundWorker
-	errBus       *core.ErrorBus
-	embedClient  *llm.EmbeddingClient
-	memMgr       *memory.Manager
-	skillInv     *skillInventory
-	agencySvc    *agency.Service
-	agencyRunner pipeline.Runner
+	cfg            *core.Config
+	configPath     string
+	store          *db.Store
+	llm            *llm.Service
+	pipe           *pipeline.Pipeline
+	router         *channel.Router
+	appState       *api.AppState
+	eventBus       *api.EventBus
+	bgWorker       *core.BackgroundWorker
+	errBus         *core.ErrorBus
+	inboundDeduper inboundMessageClaimer
+	embedClient    *llm.EmbeddingClient
+	memMgr         *memory.Manager
+	skillInv       *skillInventory
+	agencySvc      *agency.Service
+	agencyRunner   pipeline.Runner
 
 	startupStart     time.Time
 	runtimeCtx       context.Context
@@ -813,6 +814,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 		agenttools.RegisterPluginTools(tools, pluginRegistry)
 	}
 
+	inboundDeduper := db.NewInboundReceiptRepository(store)
 	var daemonRef *Daemon
 	appState := &api.AppState{
 		Store:           store,
@@ -830,6 +832,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 		Plugins:         pluginRegistry,
 		TelegramWebhook: telegramWebhook,
 		WhatsAppWebhook: whatsAppWebhook,
+		InboundMessages: inboundDeduper,
 		ReloadSkills: func(ctx context.Context) error {
 			_, err := skillInv.Reload(ctx)
 			return err
@@ -870,24 +873,25 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 
 	daemonReady = true
 	daemonRef = &Daemon{
-		cfg:          cfg,
-		configPath:   opts.ConfigPath,
-		store:        store,
-		llm:          llmSvc,
-		pipe:         pipe,
-		router:       router,
-		appState:     appState,
-		eventBus:     eventBus,
-		bgWorker:     bgWorker,
-		errBus:       errBus,
-		embedClient:  embedClient,
-		memMgr:       memMgr,
-		skillInv:     skillInv,
-		agencySvc:    agencySvc,
-		agencyRunner: pipe,
-		startupStart: startupStart,
-		errBusCancel: errBusCancel,
-		pidFilePath:  PIDFilePath(cfg),
+		cfg:            cfg,
+		configPath:     opts.ConfigPath,
+		store:          store,
+		llm:            llmSvc,
+		pipe:           pipe,
+		router:         router,
+		appState:       appState,
+		eventBus:       eventBus,
+		inboundDeduper: inboundDeduper,
+		bgWorker:       bgWorker,
+		errBus:         errBus,
+		embedClient:    embedClient,
+		memMgr:         memMgr,
+		skillInv:       skillInv,
+		agencySvc:      agencySvc,
+		agencyRunner:   pipe,
+		startupStart:   startupStart,
+		errBusCancel:   errBusCancel,
+		pidFilePath:    PIDFilePath(cfg),
 	}
 	return daemonRef, nil
 }

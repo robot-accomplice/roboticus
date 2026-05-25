@@ -42,6 +42,7 @@ type AppState struct {
 	Browser                  *browser.Browser
 	TelegramWebhook          routesTelegramWebhook
 	WhatsAppWebhook          routesWhatsAppWebhook
+	InboundMessages          routesInboundMessageClaimer
 	ReloadSkills             func(context.Context) error
 	ApplyAgencyRuntimeConfig func(context.Context, core.AgencyConfig) (map[string]any, error)
 }
@@ -53,6 +54,10 @@ type routesWebhookBatchParser interface {
 type routesTelegramWebhook interface {
 	routesWebhookBatchParser
 	ValidateWebhookSecret(secret string) bool
+}
+
+type routesInboundMessageClaimer interface {
+	ClaimInboundMessage(ctx context.Context, platform, chatID, messageID string) (bool, error)
 }
 
 type routesWhatsAppWebhook interface {
@@ -127,9 +132,9 @@ func NewServer(ctx context.Context, cfg ServerConfig, state *AppState) *http.Ser
 		r.Get("/.well-known/agent.json", routes.AgentCard())
 		r.Get("/openapi.yaml", OpenAPIHandler())
 		r.Get("/api/docs", DocsHandler())
-		r.Post("/api/webhooks/telegram", routes.WebhookTelegram(state.Pipeline, state.TelegramWebhook, state.TelegramWebhook))
+		r.Post("/api/webhooks/telegram", routes.WebhookTelegram(state.Pipeline, state.TelegramWebhook, state.TelegramWebhook, state.InboundMessages))
 		r.Get("/api/webhooks/whatsapp", routes.WebhookWhatsAppVerify(state.WhatsAppWebhook))
-		r.Post("/api/webhooks/whatsapp", routes.WebhookWhatsApp(state.Pipeline, state.WhatsAppWebhook, state.WhatsAppWebhook))
+		r.Post("/api/webhooks/whatsapp", routes.WebhookWhatsApp(state.Pipeline, state.WhatsAppWebhook, state.WhatsAppWebhook, state.InboundMessages))
 
 		// MCP gateway — external MCP clients authenticate via their own mechanism.
 		if state.MCPGateway != nil {

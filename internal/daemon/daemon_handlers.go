@@ -21,12 +21,27 @@ import (
 	"roboticus/internal/pipeline"
 )
 
+type inboundMessageClaimer interface {
+	ClaimInboundMessage(ctx context.Context, platform, chatID, messageID string) (bool, error)
+}
+
 func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) {
 	log.Debug().
 		Str("platform", msg.Platform).
 		Str("sender", msg.SenderID).
 		Str("chat", msg.ChatID).
 		Msg("processing inbound message")
+
+	claimed, err := d.claimInboundForProcessing(ctx, msg)
+	if err != nil {
+		log.Error().Err(err).Str("platform", msg.Platform).Str("chat", msg.ChatID).Str("message_id", msg.ID).Msg("inbound dedup claim failed")
+		d.sendPipelineFailureReply(ctx, msg, err)
+		return
+	}
+	if !claimed {
+		log.Info().Str("platform", msg.Platform).Str("chat", msg.ChatID).Str("message_id", msg.ID).Msg("duplicate inbound message skipped")
+		return
+	}
 
 	// Send typing indicator on a loop until the pipeline completes.
 	// Telegram's typing action expires after 5s, so we repeat every 4s.
@@ -103,6 +118,13 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 	if result.Content != "" {
 		d.sendPipelineReply(ctx, msg, result.Content, mediaCfg)
 	}
+}
+
+func (d *Daemon) claimInboundForProcessing(ctx context.Context, msg channel.InboundMessage) (bool, error) {
+	if d.inboundDeduper == nil || msg.ID == "" {
+		return true, nil
+	}
+	return d.inboundDeduper.ClaimInboundMessage(ctx, msg.Platform, msg.ChatID, msg.ID)
 }
 
 func (d *Daemon) sendPipelineReply(ctx context.Context, msg channel.InboundMessage, content string, cfg core.Config) {

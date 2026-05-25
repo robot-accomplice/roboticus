@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"context"
 	"crypto/subtle"
 	"io"
 	"net/http"
@@ -17,6 +18,10 @@ type webhookBatchParser interface {
 
 type telegramWebhookVerifier interface {
 	ValidateWebhookSecret(secret string) bool
+}
+
+type inboundMessageClaimer interface {
+	ClaimInboundMessage(ctx context.Context, platform, chatID, messageID string) (bool, error)
 }
 
 type whatsappWebhookVerifier interface {
@@ -46,7 +51,7 @@ func inboundToPipelineInput(msg channel.InboundMessage) pipeline.Input {
 // WebhookTelegram handles inbound Telegram webhook messages.
 // The adapter owns Telegram payload normalization; the route only bridges
 // normalized inbound messages into the pipeline.
-func WebhookTelegram(p pipeline.Runner, parser webhookBatchParser, verifier telegramWebhookVerifier) http.HandlerFunc {
+func WebhookTelegram(p pipeline.Runner, parser webhookBatchParser, verifier telegramWebhookVerifier, claimer inboundMessageClaimer) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if parser == nil {
 			writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "note": "telegram adapter not configured"})
@@ -73,22 +78,43 @@ func WebhookTelegram(p pipeline.Runner, parser webhookBatchParser, verifier tele
 			return
 		}
 
-		msg := msgs[0]
-		if msg.Content == "" {
-			writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "note": "non-text update ignored"})
-			return
+		processed := 0
+		duplicates := 0
+		var lastOutcome *pipeline.Outcome
+		for _, msg := range msgs {
+			if msg.Content == "" && len(msg.Media) == 0 {
+				continue
+			}
+			claimed, err := claimInboundMessage(r.Context(), claimer, msg)
+			if err != nil {
+				log.Error().Err(err).Str("platform", msg.Platform).Str("chat", msg.ChatID).Str("message_id", msg.ID).Msg("telegram webhook: inbound dedup claim failed")
+				http.Error(w, "inbound message claim failed", http.StatusInternalServerError)
+				return
+			}
+			if !claimed {
+				duplicates++
+				continue
+			}
+			outcome, err := pipeline.RunPipeline(r.Context(), p, pipeline.PresetChannel(msg.Platform), inboundToPipelineInput(msg))
+			if err != nil {
+				log.Error().Err(err).Str("platform", "telegram").Msg("pipeline error on webhook")
+				writeJSON(w, http.StatusOK, map[string]string{"status": "error", "detail": err.Error()})
+				return
+			}
+			processed++
+			lastOutcome = outcome
 		}
-		outcome, err := pipeline.RunPipeline(r.Context(), p, pipeline.PresetChannel(msg.Platform), inboundToPipelineInput(msg))
-		if err != nil {
-			log.Error().Err(err).Str("platform", "telegram").Msg("pipeline error on webhook")
-			writeJSON(w, http.StatusOK, map[string]string{"status": "error", "detail": err.Error()})
+		if processed == 0 {
+			writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "note": "non-text or duplicate update ignored", "duplicates": duplicates})
 			return
 		}
 
 		writeJSON(w, http.StatusOK, map[string]any{
 			"status":     "processed",
-			"session_id": outcome.SessionID,
-			"response":   outcome.Content,
+			"processed":  processed,
+			"duplicates": duplicates,
+			"session_id": lastOutcome.SessionID,
+			"response":   lastOutcome.Content,
 		})
 	}
 }
@@ -126,7 +152,7 @@ func WebhookWhatsAppVerify(verifier whatsappWebhookVerifier) http.HandlerFunc {
 // WebhookWhatsApp handles inbound WhatsApp messages from the Meta webhook API.
 // The adapter owns signature verification and payload normalization; the route
 // only bridges normalized inbound messages into the pipeline.
-func WebhookWhatsApp(p pipeline.Runner, parser webhookBatchParser, verifier whatsappWebhookVerifier) http.HandlerFunc {
+func WebhookWhatsApp(p pipeline.Runner, parser webhookBatchParser, verifier whatsappWebhookVerifier, claimer inboundMessageClaimer) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if parser == nil || verifier == nil {
 			writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "note": "whatsapp adapter not configured"})
@@ -150,11 +176,22 @@ func WebhookWhatsApp(p pipeline.Runner, parser webhookBatchParser, verifier what
 		}
 
 		processed := 0
+		duplicates := 0
 		for _, msg := range msgs {
 			if msg.Content == "" {
 				continue
 			}
-			_, err := pipeline.RunPipeline(r.Context(), p, pipeline.PresetChannel(msg.Platform), inboundToPipelineInput(msg))
+			claimed, err := claimInboundMessage(r.Context(), claimer, msg)
+			if err != nil {
+				log.Error().Err(err).Str("platform", msg.Platform).Str("chat", msg.ChatID).Str("message_id", msg.ID).Msg("whatsapp webhook: inbound dedup claim failed")
+				http.Error(w, "inbound message claim failed", http.StatusInternalServerError)
+				return
+			}
+			if !claimed {
+				duplicates++
+				continue
+			}
+			_, err = pipeline.RunPipeline(r.Context(), p, pipeline.PresetChannel(msg.Platform), inboundToPipelineInput(msg))
 			if err != nil {
 				log.Error().Err(err).Str("platform", "whatsapp").Str("from", msg.SenderID).Msg("pipeline error on webhook")
 			} else {
@@ -163,8 +200,16 @@ func WebhookWhatsApp(p pipeline.Runner, parser webhookBatchParser, verifier what
 		}
 
 		writeJSON(w, http.StatusOK, map[string]any{
-			"status":    "ok",
-			"processed": processed,
+			"status":     "ok",
+			"processed":  processed,
+			"duplicates": duplicates,
 		})
 	}
+}
+
+func claimInboundMessage(ctx context.Context, claimer inboundMessageClaimer, msg channel.InboundMessage) (bool, error) {
+	if claimer == nil || msg.ID == "" {
+		return true, nil
+	}
+	return claimer.ClaimInboundMessage(ctx, msg.Platform, msg.ChatID, msg.ID)
 }

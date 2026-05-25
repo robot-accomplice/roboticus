@@ -11,6 +11,22 @@ import (
 	"roboticus/internal/core"
 )
 
+type daemonStubDeduper struct {
+	seen map[string]bool
+}
+
+func (d *daemonStubDeduper) ClaimInboundMessage(_ context.Context, platform, chatID, messageID string) (bool, error) {
+	if d.seen == nil {
+		d.seen = map[string]bool{}
+	}
+	key := platform + "/" + chatID + "/" + messageID
+	if d.seen[key] {
+		return false, nil
+	}
+	d.seen[key] = true
+	return true, nil
+}
+
 type terminalFailureAdapter struct {
 	sent []channel.OutboundMessage
 }
@@ -65,6 +81,27 @@ func TestSendPipelineFailureReply_EmitsTerminalMessage(t *testing.T) {
 		if strings.Contains(raw, leaked) {
 			t.Fatalf("raw_content leaked raw failure detail %q: %q", leaked, raw)
 		}
+	}
+}
+
+func TestClaimInboundForProcessing_DeduplicatesStableChannelMessage(t *testing.T) {
+	d := &Daemon{inboundDeduper: &daemonStubDeduper{}}
+	msg := channel.InboundMessage{ID: "msg-1", Platform: "telegram", ChatID: "chat-1"}
+
+	first, err := d.claimInboundForProcessing(context.Background(), msg)
+	if err != nil {
+		t.Fatalf("first claim: %v", err)
+	}
+	if !first {
+		t.Fatal("first claim should be processable")
+	}
+
+	second, err := d.claimInboundForProcessing(context.Background(), msg)
+	if err != nil {
+		t.Fatalf("second claim: %v", err)
+	}
+	if second {
+		t.Fatal("second claim should be duplicate")
 	}
 }
 
