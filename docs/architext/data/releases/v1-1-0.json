@@ -1106,11 +1106,11 @@
       "id": "code-audit-critical-findings",
       "title": "Code audit critical/high findings",
       "severity": "critical",
-      "status": "in-progress",
+      "status": "complete",
       "owner": "maintainer",
       "summary": "The 2026-05-25 code audit identified release-blocking financial-correctness, untrusted-input, control-surface, SSRF, lease-idempotency, shutdown, and guard-coverage findings. C1 wallet nonce serialization, C2 query_table SQL injection, H1 Telegram webhook authentication, durable inbound channel deduplication, H2 websocket control-surface loopback enforcement, H3 DNS-rebinding-safe http_fetch resolution, H4 cron lease heartbeat/claim-time schedule advancement, H5 wallet poller waitgroup ownership, H8 turnstate off-pipeline diagnostic coverage, H7 non-success tool-result recording deduplication, H6 Loop.act stage extraction, M1 truth-guard decomposition, M2 benchmark intent relevance profile extraction, M4 same-session ingress serialization, M5 background-worker backpressure, M6 MCP SSE POST timeout separation, M7 wallet RPC context cancellation, M8 constrained benchmark artifact execution, M9 wildcard CORS credential hardening, M10 db dependency DAG correction, M11 SQL sentinel leakage, deterministic low-severity cleanup, and OAuth/wallet-poller security/financial coverage now have focused implementations or package-level regression coverage. Remaining release work is validation, behavior soaks, and any defects found during those gates unless superseded by validated evidence.",
       "dependency": "Architecture rules, focused tests, and audited release gates",
-      "nextAction": "Run release-candidate validation, behavior soaks, and remaining manual evidence gates; fix any defects found before release ceremony.",
+      "nextAction": "No code-audit remediation action remains unless final release gates find a regression before release ceremony.",
       "evidenceNeeded": [
         "C1 regression proving concurrent/back-to-back wallet sends allocate unique nonces through one seam: `go test ./internal/wallet -count=1` passed after implementation",
         "C2 regression proving raw SQL predicates are rejected and safe parameterized predicates still work: `go test ./internal/agent/tools -count=1` passed after implementation",
