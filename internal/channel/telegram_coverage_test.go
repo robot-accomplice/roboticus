@@ -36,6 +36,19 @@ func TestNewTelegramAdapter_WithAllowedChats(t *testing.T) {
 	}
 }
 
+func TestTelegramValidateWebhookSecret(t *testing.T) {
+	a := NewTelegramAdapter(TelegramConfig{WebhookSecret: "configured-secret"})
+	if !a.ValidateWebhookSecret("configured-secret") {
+		t.Fatal("expected configured Telegram webhook secret to validate")
+	}
+	if a.ValidateWebhookSecret("wrong") {
+		t.Fatal("wrong Telegram webhook secret must not validate")
+	}
+	if NewTelegramAdapter(TelegramConfig{}).ValidateWebhookSecret("anything") {
+		t.Fatal("empty configured Telegram webhook secret must fail closed")
+	}
+}
+
 func TestTelegramProcessWebhook(t *testing.T) {
 	tests := []struct {
 		name    string

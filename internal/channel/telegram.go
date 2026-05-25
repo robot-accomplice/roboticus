@@ -3,6 +3,7 @@ package channel
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -97,6 +98,14 @@ func NewTelegramAdapterWithHTTP(cfg TelegramConfig, httpClient core.HTTPDoer) *T
 }
 
 func (t *TelegramAdapter) PlatformName() string { return "telegram" }
+
+// ValidateWebhookSecret verifies Telegram's X-Telegram-Bot-Api-Secret-Token header.
+func (t *TelegramAdapter) ValidateWebhookSecret(secret string) bool {
+	if t.cfg.WebhookSecret == "" || secret == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(secret), []byte(t.cfg.WebhookSecret)) == 1
+}
 
 // DeleteWebhook removes any registered webhook so getUpdates polling works.
 // Telegram returns 409 Conflict if both webhook and polling are active.

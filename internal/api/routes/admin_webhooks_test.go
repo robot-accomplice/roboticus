@@ -30,6 +30,15 @@ func (s stubBatchParser) ProcessWebhookBatch(_ []byte) ([]channel.InboundMessage
 	return s.msgs, s.err
 }
 
+type stubTelegramWebhook struct {
+	stubBatchParser
+	secret string
+}
+
+func (s stubTelegramWebhook) ValidateWebhookSecret(secret string) bool {
+	return s.secret != "" && secret == s.secret
+}
+
 type stubWhatsAppWebhook struct {
 	stubBatchParser
 	verifyOK  bool
@@ -53,18 +62,22 @@ func (s stubWhatsAppWebhook) ValidateWebhookSignature(_ []byte, _ string) bool {
 
 func TestWebhookTelegram_UsesAdapterNormalizedMessage(t *testing.T) {
 	runner := &webhookStubRunner{}
-	parser := stubBatchParser{
-		msgs: []channel.InboundMessage{{
-			Platform: "telegram",
-			SenderID: "99",
-			ChatID:   "111",
-			Content:  "hello",
-		}},
+	parser := stubTelegramWebhook{
+		stubBatchParser: stubBatchParser{
+			msgs: []channel.InboundMessage{{
+				Platform: "telegram",
+				SenderID: "99",
+				ChatID:   "111",
+				Content:  "hello",
+			}},
+		},
+		secret: "secret-token",
 	}
 	req := httptest.NewRequest(http.MethodPost, "/api/webhooks/telegram", strings.NewReader(`{"ignored":true}`))
+	req.Header.Set("X-Telegram-Bot-Api-Secret-Token", "secret-token")
 	rec := httptest.NewRecorder()
 
-	WebhookTelegram(runner, parser).ServeHTTP(rec, req)
+	WebhookTelegram(runner, parser, parser).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
@@ -77,6 +90,45 @@ func TestWebhookTelegram_UsesAdapterNormalizedMessage(t *testing.T) {
 	}
 	if runner.inputs[0].Claim == nil || !runner.inputs[0].Claim.SenderInAllowlist {
 		t.Fatalf("webhook input missing accepted-channel claim: %+v", runner.inputs[0].Claim)
+	}
+}
+
+func TestWebhookTelegram_RejectsMissingOrWrongSecretBeforePipeline(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		header string
+	}{
+		{name: "missing"},
+		{name: "wrong", header: "wrong-token"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runner := &webhookStubRunner{}
+			parser := stubTelegramWebhook{
+				stubBatchParser: stubBatchParser{
+					msgs: []channel.InboundMessage{{
+						Platform: "telegram",
+						SenderID: "99",
+						ChatID:   "111",
+						Content:  "hello",
+					}},
+				},
+				secret: "secret-token",
+			}
+			req := httptest.NewRequest(http.MethodPost, "/api/webhooks/telegram", strings.NewReader(`{"ignored":true}`))
+			if tc.header != "" {
+				req.Header.Set("X-Telegram-Bot-Api-Secret-Token", tc.header)
+			}
+			rec := httptest.NewRecorder()
+
+			WebhookTelegram(runner, parser, parser).ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusForbidden {
+				t.Fatalf("status = %d, want %d", rec.Code, http.StatusForbidden)
+			}
+			if len(runner.inputs) != 0 {
+				t.Fatalf("pipeline should not run on unauthenticated Telegram webhook, inputs=%d", len(runner.inputs))
+			}
+		})
 	}
 }
 

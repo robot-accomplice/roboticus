@@ -15,6 +15,10 @@ type webhookBatchParser interface {
 	ProcessWebhookBatch(data []byte) ([]channel.InboundMessage, error)
 }
 
+type telegramWebhookVerifier interface {
+	ValidateWebhookSecret(secret string) bool
+}
+
 type whatsappWebhookVerifier interface {
 	VerifyWebhook(mode, token, challenge string) (string, bool)
 	ValidateWebhookSignature(body []byte, signature string) bool
@@ -42,10 +46,14 @@ func inboundToPipelineInput(msg channel.InboundMessage) pipeline.Input {
 // WebhookTelegram handles inbound Telegram webhook messages.
 // The adapter owns Telegram payload normalization; the route only bridges
 // normalized inbound messages into the pipeline.
-func WebhookTelegram(p pipeline.Runner, parser webhookBatchParser) http.HandlerFunc {
+func WebhookTelegram(p pipeline.Runner, parser webhookBatchParser, verifier telegramWebhookVerifier) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if parser == nil {
 			writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "note": "telegram adapter not configured"})
+			return
+		}
+		if verifier == nil || !verifier.ValidateWebhookSecret(r.Header.Get("X-Telegram-Bot-Api-Secret-Token")) {
+			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
 		body, err := io.ReadAll(r.Body)

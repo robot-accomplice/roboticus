@@ -543,6 +543,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	router := channel.NewRouter(dq)
 	var telegramWebhook interface {
 		ProcessWebhookBatch(data []byte) ([]channel.InboundMessage, error)
+		ValidateWebhookSecret(secret string) bool
 	}
 	var whatsAppWebhook interface {
 		ProcessWebhookBatch(data []byte) ([]channel.InboundMessage, error)
@@ -564,11 +565,16 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 				pollTimeout = cfg.Channels.Telegram.PollTimeoutSeconds
 			}
 		}
+		webhookSecret := ""
+		if cfg.Channels.Telegram != nil {
+			webhookSecret = cfg.Channels.Telegram.WebhookSecret
+		}
 		tgCfg := channel.TelegramConfig{
 			Token:          telegramToken,
 			PollTimeout:    pollTimeout,
 			AllowedChatIDs: allowedChatIDs,
 			DenyOnEmpty:    cfg.Security.Filesystem.DenyOnEmptyAllowlist,
+			WebhookSecret:  webhookSecret,
 		}
 		tgAdapter := channel.NewTelegramAdapter(tgCfg)
 		telegramWebhook = tgAdapter

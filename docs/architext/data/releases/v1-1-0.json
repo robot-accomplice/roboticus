@@ -1106,12 +1106,13 @@
       "severity": "critical",
       "status": "in-progress",
       "owner": "maintainer",
-      "summary": "The 2026-05-25 code audit identified release-blocking financial-correctness, untrusted-input, control-surface, SSRF, lease-idempotency, shutdown, and guard-coverage findings. C1 wallet nonce serialization and C2 query_table SQL injection now have focused implementations and package-level regression coverage. Remaining untrusted-ingress, control-surface, network-safety, lease-idempotency, shutdown, and guard-coverage findings continue in severity order unless superseded by validated evidence.",
+      "summary": "The 2026-05-25 code audit identified release-blocking financial-correctness, untrusted-input, control-surface, SSRF, lease-idempotency, shutdown, and guard-coverage findings. C1 wallet nonce serialization, C2 query_table SQL injection, and H1 Telegram webhook authentication now have focused implementations and package-level regression coverage. Remaining inbound deduplication, control-surface, network-safety, lease-idempotency, shutdown, and guard-coverage findings continue in severity order unless superseded by validated evidence.",
       "dependency": "Architecture rules, focused tests, and audited release gates",
-      "nextAction": "Implement focused tests and systemic fixes for H1 Telegram webhook authentication and related inbound deduplication, then continue through H2-H8 in severity order.",
+      "nextAction": "Implement focused tests and systemic fixes for durable inbound channel deduplication, then continue through H2-H8 in severity order.",
       "evidenceNeeded": [
         "C1 regression proving concurrent/back-to-back wallet sends allocate unique nonces through one seam: `go test ./internal/wallet -count=1` passed after implementation",
         "C2 regression proving raw SQL predicates are rejected and safe parameterized predicates still work: `go test ./internal/agent/tools -count=1` passed after implementation",
+        "H1 regression proving Telegram webhook missing/wrong secrets are rejected before pipeline execution: `go test ./internal/api/routes ./internal/channel -run 'TestWebhookTelegram|TestTelegramValidateWebhookSecret' -count=1` passed after implementation",
         "H1-H8 focused tests or documented superseding evidence",
         "Full local gates after audit remediation"
       ],

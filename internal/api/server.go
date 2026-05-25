@@ -40,7 +40,7 @@ type AppState struct {
 	MCPGateway               *mcp.Gateway // serves the agent's tools to external MCP clients
 	Plugins                  *plugin.Registry
 	Browser                  *browser.Browser
-	TelegramWebhook          routesWebhookBatchParser
+	TelegramWebhook          routesTelegramWebhook
 	WhatsAppWebhook          routesWhatsAppWebhook
 	ReloadSkills             func(context.Context) error
 	ApplyAgencyRuntimeConfig func(context.Context, core.AgencyConfig) (map[string]any, error)
@@ -48,6 +48,11 @@ type AppState struct {
 
 type routesWebhookBatchParser interface {
 	ProcessWebhookBatch(data []byte) ([]channel.InboundMessage, error)
+}
+
+type routesTelegramWebhook interface {
+	routesWebhookBatchParser
+	ValidateWebhookSecret(secret string) bool
 }
 
 type routesWhatsAppWebhook interface {
@@ -122,7 +127,7 @@ func NewServer(ctx context.Context, cfg ServerConfig, state *AppState) *http.Ser
 		r.Get("/.well-known/agent.json", routes.AgentCard())
 		r.Get("/openapi.yaml", OpenAPIHandler())
 		r.Get("/api/docs", DocsHandler())
-		r.Post("/api/webhooks/telegram", routes.WebhookTelegram(state.Pipeline, state.TelegramWebhook))
+		r.Post("/api/webhooks/telegram", routes.WebhookTelegram(state.Pipeline, state.TelegramWebhook, state.TelegramWebhook))
 		r.Get("/api/webhooks/whatsapp", routes.WebhookWhatsAppVerify(state.WhatsAppWebhook))
 		r.Post("/api/webhooks/whatsapp", routes.WebhookWhatsApp(state.Pipeline, state.WhatsAppWebhook, state.WhatsAppWebhook))
 
