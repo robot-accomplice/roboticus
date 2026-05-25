@@ -474,7 +474,7 @@ func NewServer(ctx context.Context, cfg ServerConfig, state *AppState) *http.Ser
 		wsTickets := NewTicketStore(ctx, 60*time.Second)
 		r.Get("/ws", HandleWebSocket(WSHandlerDeps{
 			Bus:                      state.EventBus,
-			APIKey:                   "",
+			APIKey:                   cfg.APIKey,
 			Tickets:                  wsTickets,
 			Store:                    state.Store,
 			Config:                   state.Config,

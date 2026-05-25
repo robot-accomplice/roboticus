@@ -17,6 +17,23 @@ import (
 	"roboticus/testutil"
 )
 
+func TestWebSocketControlAccessRequiresLoopbackWhenAPIKeyEmpty(t *testing.T) {
+	if !websocketControlAccessAllowed("", "127.0.0.1:12345") {
+		t.Fatal("empty API key should allow loopback websocket control")
+	}
+	if websocketControlAccessAllowed("", "203.0.113.10:12345") {
+		t.Fatal("empty API key must reject non-loopback websocket control")
+	}
+}
+
+func TestWebSocketOriginPatternsExcludeWildcardBindAddress(t *testing.T) {
+	for _, pattern := range websocketOriginPatterns() {
+		if pattern == "0.0.0.0:*" {
+			t.Fatal("websocket origins must not include wildcard bind address")
+		}
+	}
+}
+
 func TestWebSocketControl_AgencyConfigPatchRequiresAuthorityConfirmation(t *testing.T) {
 	writeDefaultConfigForWSControlTest(t)
 	cfg := core.DefaultConfig()
