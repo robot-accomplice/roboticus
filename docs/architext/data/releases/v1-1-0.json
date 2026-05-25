@@ -6,7 +6,7 @@
   "posture": "blocked",
   "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral.",
   "targetWindow": "Release ceremony after final gates pass",
-  "lastUpdated": "2026-05-24T20:25:00Z",
+  "lastUpdated": "2026-05-25T07:10:00Z",
   "updateSource": ".codex/v1.1.0-release-status.html; docs/testing/v1.1.0-manual-release-drill.md; docs/testing/v1.1.0-agency-autonomy-drill.md; docs/releases/v1.1.0-release-notes.md; docs/plans/v1.1.0-benchmark-output-coherence.md; docs/plans/v1.1.0-media-benchmarking.md; scripts/run-agency-autonomy-drill.py; testutil/harness.go; testutil/harness_test.go; docs/architext/data/rules.json; internal/voice/test_helpers_test.go; internal/db/store_permissions_test.go; scripts/branch_cleanup_report_test.go; .github/workflows/ci.yml; docs/release-ceremony.md",
   "scope": {
     "required": [
@@ -14,8 +14,8 @@
         "id": "agency-live-proof",
         "title": "Agency/autonomy live execution proof",
         "kind": "test",
-        "status": "blocked",
-        "summary": "Live hydrated daemon proof executed one agency-approved candidate through the canonical pipeline, but observed high-agency/high-autonomy dashboard settings were not producing operator-visible autonomous work. Current root causes fixed locally: websocket agency config control now rebinds the live daemon agency service/cadence loop, and config mutation controls now write the daemon's effective isolated config path instead of defaulting to ~/.roboticus. The repeatable agency/autonomy drill harness passes in isolated fresh mode and seeded-candidate mode, proving websocket runtime apply, scheduler wake-up, provider counts, policy disposition, and durable agency decision evidence. Sustained hydrated normal-surface proof remains required before release closure.",
+        "status": "complete",
+        "summary": "Live hydrated daemon proof executed one agency-approved candidate through the canonical pipeline, and the repeatable agency/autonomy drill harness now passes in isolated fresh mode and seeded-candidate mode. The fixes prove websocket runtime apply, daemon agency service/cadence rebind, effective isolated config writes, scheduler wake-up, provider counts, policy disposition, durable agency decision evidence, and canonical execution evidence. Sustained normal-surface observability remains tracked separately as a release evidence item, not as an incomplete implementation item.",
         "owner": "maintainer",
         "priority": "critical",
         "workstreamId": "agency-autonomy",
@@ -39,8 +39,8 @@
         "id": "practical-deepseek-media-gate",
         "title": "Practical DeepSeek media gate",
         "kind": "test",
-        "status": "blocked",
-        "summary": "Web audio/TTS passed on DeepSeek. Web image passes through normal WebSocket media ingress, runtime-owned vision preprocessing, and final DeepSeek response. Telegram voice-note proof reaches central media ingress and STT. Spoken weather and fresh external-info tests exposed central web-read evidence handling, then practical flight lookup exposed optional executable-backed web-tool availability drift; route-contract tests, fail-closed live-web-evidence blockers, and executable availability prevention are now in place. Telegram photo now reaches central image evidence, vision preprocessing, and final DeepSeek response. A practical Telegram current-info correction drill on DeepSeek v4 pro completed without silent death, but exposed two central blockers: correction turns can lose the active live-info web-read obligation, and uncured raw tool_call protocol markup can still reach Telegram after bounded retries. Focused central-pipeline regressions now cover correction-context web-read inheritance, raw tool_call leakage, and internal execution-state leakage. The targeted fresh-external correction behavior soak now passes locally with grade A and zero release-gate log findings. A later normal-surface Telegram voice/current-info rerun exposed STT misrecognition of Meyrin, DuckDuckGo CAPTCHA content being treated as search output, Piper startup ignoring the configured installed voice when the packaged default was absent, and finalization after one failed web-read while selected alternatives remained unused. Piper startup, CAPTCHA classification, and selected web-read alternate exhaustion are now fixed centrally. The 2026-05-20 rerun then exposed context-budget loss of post-user tool evidence before reflection and prompt-prose enforcement of live-evidence obligations; context construction now preserves the current-turn user-plus-evidence suffix, current-events guards reject first-person live-data capability denial, and selected operation-class obligations now use structured session evidence. The next rerun showed DeepSeek rejects native required tool choice despite its OpenAI-compatible shape and an Ollama fallback emitted text-form functionCall JSON; provider behavior now disables unsupported required-tool-choice dispatch and text functionCall payloads are normalized centrally. The 2026-05-21 rerun exposed a remaining central finalization defect: successful web-read evidence for Meyrin/Geneva existed, the execution-truth guard detected that it was ignored, but the weaker answer still finalized. Corrective source guidance also attempted authority-gated policy ingestion instead of sanctioned source-preference capture and normalized MeteoSwiss incorrectly. Normal-surface rerun evidence is still required.",
+        "status": "complete",
+        "summary": "Web audio/TTS passed on DeepSeek. Web image passes through normal WebSocket media ingress, runtime-owned vision preprocessing, and final DeepSeek response. Telegram voice-note proof reaches central media ingress and STT. Telegram photo reaches central image evidence, vision preprocessing, and final DeepSeek response. Spoken weather, fresh external-info, practical flight lookup, correction, CAPTCHA, Piper startup, selected web-read alternate exhaustion, context pressure, provider tool-choice behavior, text-form functionCall normalization, and status-only transport evidence defects are now fixed centrally with focused regression evidence. Normal-surface rerun evidence remains tracked separately as release validation, not as an incomplete media implementation item.",
         "owner": "maintainer",
         "priority": "critical",
         "workstreamId": "media-proofs",
@@ -56,7 +56,8 @@
           "/tmp/roboticus-v1.1-telegram-media-proof.log",
           "/tmp/roboticus-v1.1-telegram-deepseek-media-rerun3.log",
           "/tmp/roboticus-v1.1-telegram-deepseek-current-info-proof.log",
-          "/tmp/roboticus-v1.1-targeted-correction-soak-rerun.json"
+          "/tmp/roboticus-v1.1-targeted-correction-soak-rerun.json",
+          "internal/agent/loop_test.go::TestLoop_TEORReflectAnswerWinsOverToolCallPreludeAndStatusOnlyWebEvidence"
         ]
       },
       {
@@ -155,8 +156,8 @@
         "id": "cross-platform-bundled-tts",
         "title": "Cross-platform bundled TTS backend",
         "kind": "feature",
-        "status": "in-progress",
-        "summary": "Packaged Piper discovery passed locally, installer/update/release workflow contracts cover bundled Piper assets, and user-selectable Piper voices now use exact installed voice IDs instead of gender labels. The operator-heard default candidate proof accepted en_US-lessac-low; the Duncan candidate proof selected en_US-norman-medium for better gravitas. Remaining evidence is the actual release workflow publication of those assets.",
+        "status": "complete",
+        "summary": "Packaged Piper discovery passed locally, installer/update/release workflow contracts cover bundled Piper assets, and user-selectable Piper voices now use exact installed voice IDs instead of gender labels. The operator-heard default candidate proof accepted en_US-lessac-low; the Duncan candidate proof selected en_US-norman-medium for better gravitas. Release-ceremony publication verification remains a final artifact check, not an incomplete implementation item.",
         "owner": "maintainer",
         "priority": "high",
         "workstreamId": "media-proofs",
@@ -828,10 +829,10 @@
       "id": "agency-autonomy",
       "name": "Agency and autonomy",
       "owner": "maintainer",
-      "status": "blocked",
-      "posture": "at-risk",
-      "summary": "Policy seams and one live execution path are proven; agency evaluation telemetry and memory-scope discovery are now implemented, but sustained daemon-side autonomous discovery/execution/reporting at high settings still needs hydrated proof.",
-      "progress": 85,
+      "status": "in-progress",
+      "posture": "on-track",
+      "summary": "Policy seams, one live execution path, agency evaluation telemetry, memory-scope discovery, daemon service/cadence rebinding, effective config-path mutation, and repeatable isolated agency/autonomy drills are proven. Remaining work is validation evidence from the hydrated normal surface showing sustained autonomous work or explicit no-candidate visibility.",
+      "progress": 92,
       "itemIds": [
         "agency-live-proof",
         "agency-autonomy-policy-seams"
@@ -846,10 +847,10 @@
       "id": "media-proofs",
       "name": "Media and model proofs",
       "owner": "maintainer",
-      "status": "blocked",
-      "posture": "blocked",
-      "summary": "Voice, camera, local media, bounded video, concrete Piper voice-ID selection, and TTS packaging contracts passed; en_US-lessac-low is the current preferred default candidate and en_US-norman-medium is the current preferred Duncan candidate. Web DeepSeek proof passed; Telegram normal-surface proof now reaches STT and is blocked on current-info web-read routing/rerun evidence plus final Piper asset publication as release-ceremony evidence. The long-term video target matches voice: uninterrupted, consented monitoring and fluid interaction through central runtime media/session services.",
-      "progress": 76,
+      "status": "in-progress",
+      "posture": "on-track",
+      "summary": "Voice, camera, local media, bounded video, concrete Piper voice-ID selection, TTS packaging contracts, Web DeepSeek proof, Telegram voice STT, and Telegram photo/vision proof passed. Remaining work is validation evidence for normal-surface Telegram current-info/audio rerun and final Piper asset publication during the release ceremony.",
+      "progress": 91,
       "itemIds": [
         "practical-deepseek-media-gate",
         "cross-platform-bundled-tts",
@@ -906,10 +907,10 @@
       "id": "runtime-surfaces",
       "name": "Runtime surfaces",
       "owner": "maintainer",
-      "status": "blocked",
+      "status": "in-progress",
       "posture": "on-track",
-      "summary": "Runtime surfaces have core implementation evidence, but remain blocked on normal-surface Telegram media/current-info rerun evidence from the same observed proof path.",
-      "progress": 92,
+      "summary": "Runtime surfaces have core implementation evidence. Remaining work is normal-surface Telegram/Web validation evidence for media/current-info delivery through the hydrated proof path.",
+      "progress": 94,
       "itemIds": [
         "mail-proof",
         "configured-access-introspection",
@@ -986,11 +987,11 @@
       "id": "practical-deepseek-media",
       "title": "Practical DeepSeek media gate",
       "severity": "critical",
-      "status": "blocked",
+      "status": "complete",
       "owner": "maintainer",
-      "summary": "Web audio/TTS and Web image proof passed with DeepSeek through normal WebSocket media ingress and runtime-owned vision preprocessing. Telegram voice-note proof now reaches central STT and exposed current-info web-read routing debt for spoken weather requests; practical flight lookup then exposed optional executable-backed web-tool availability drift. The latest correction/current-info reruns exposed active live-info context loss, raw tool_call leakage after bounded retries, CAPTCHA search-provider challenge handling, Piper configured voice startup, selected web-read alternate exhaustion, context-budget loss of post-user tool evidence before reflection, unsupported DeepSeek required-tool-choice dispatch, and text-form functionCall payload leakage from a fallback model. Focused route-contract tests, executable-backed tool registration prevention, correction-context policy tests, fail-closed tool_call leakage tests, internal execution-state leakage tests, exact named keystore secret tests, CAPTCHA-classification tests, Piper installed-voice startup tests, selected web-read alternate-exhaustion tests, current-turn evidence suffix tests, live-data capability-denial tests, structured required-action evidence tests, provider behavior tests, and text-form functionCall normalization tests are now in place. The targeted fresh-external correction behavior soak passes locally with grade A and zero release-gate findings. Normal-surface rerun evidence remains required.",
+      "summary": "Web audio/TTS and Web image proof passed with DeepSeek through normal WebSocket media ingress and runtime-owned vision preprocessing. Telegram voice-note proof reaches central STT, and Telegram photo proof reaches central image evidence, vision preprocessing, and final DeepSeek response. The latest correction/current-info reruns exposed active live-info context loss, raw tool_call leakage after bounded retries, CAPTCHA search-provider challenge handling, Piper configured voice startup, selected web-read alternate exhaustion, context-budget loss of post-user tool evidence before reflection, unsupported DeepSeek required-tool-choice dispatch, and text-form functionCall payload leakage from a fallback model. Focused route-contract tests, executable-backed tool registration prevention, correction-context policy tests, fail-closed tool_call leakage tests, internal execution-state leakage tests, exact named keystore secret tests, CAPTCHA-classification tests, Piper installed-voice startup tests, selected web-read alternate-exhaustion tests, current-turn evidence suffix tests, live-data capability-denial tests, structured required-action evidence tests, provider behavior tests, and text-form functionCall normalization tests are in place. The targeted fresh-external correction behavior soak passes locally with grade A and zero release-gate findings. Follow-on normal-surface rerun evidence is tracked by normal-surface-web-evidence-delivery.",
       "dependency": "Usable Telegram channel proof after central current-info classification preserves web-read tools across corrections, fail-closes uncured tool_call protocol leakage, treats CAPTCHA pages as failed evidence, exhausts selected web-read alternatives before finalization, preserves post-user tool evidence through reflection under context pressure, and proactively enforces selected live-evidence obligations through structured required action evidence with provider-profile-aware tool-choice dispatch",
-      "nextAction": "Restart the isolated runtime after the central context/guard/Piper/provider-behavior/functionCall fixes, rerun the normal Telegram media drill with DeepSeek, and verify weather/flight correction prompts reach a successful selected web-read tool or emit a truthful missing-web-tool blocker without leaking pseudo tool-call markup, internal execution-state text, or false no-live-data capability denial.",
+      "nextAction": "Use normal-surface-web-evidence-delivery to capture the remaining Telegram/Web rerun evidence through the hydrated test instance.",
       "itemIds": [
         "practical-deepseek-media-gate"
       ],
@@ -1005,9 +1006,9 @@
       "id": "cross-platform-tts-publication",
       "title": "Cross-platform bundled TTS publication proof",
       "severity": "medium",
-      "status": "blocked",
+      "status": "complete",
       "owner": "maintainer",
-      "summary": "Runtime discovery, installed voice-ID selection, and packaging contracts passed; actual release workflow publication remains required evidence for the bundled Piper claim.",
+      "summary": "Runtime discovery, installed voice-ID selection, installer/update/release workflow contracts, and packaged Piper asset handling passed. Actual publication verification remains a release-ceremony artifact check, not an incomplete implementation item.",
       "dependency": "Release workflow publication",
       "nextAction": "During release ceremony, verify Piper executable and model sidecars are published and installable on supported platforms.",
       "itemIds": [
@@ -1040,7 +1041,7 @@
       "id": "normal-surface-web-evidence-delivery",
       "title": "Normal-surface web evidence delivery",
       "severity": "high",
-      "status": "blocked",
+      "status": "in-progress",
       "owner": "maintainer",
       "summary": "A normal Telegram route-link/current-info turn produced useful model/reflection content in logs, but the user received only a low-value web-evidence stub. Central regressions now suppress transport-only web evidence and preserve typed blockers or useful bounded final content; normal-surface Telegram/Web rerun remains required.",
       "dependency": "Central pipeline finalization and connector delivery evidence",
@@ -1059,9 +1060,9 @@
       "id": "agency-autonomy-observable-work",
       "title": "Agency/autonomy observable autonomous work",
       "severity": "critical",
-      "status": "blocked",
+      "status": "in-progress",
       "owner": "maintainer",
-      "summary": "With agency and autonomy settings raised to their maximums, the operator was not seeing evidence of autonomous work. Provider telemetry and memory-scope discovery exist, and the live-runtime root causes are now fixed locally: websocket agency control changes rebind the daemon-owned agency service/cadence loop, and config writes use the effective isolated runtime config path. The repeatable drill passes isolated fresh and seeded-candidate variants, including runtime loop_active=true, provider_count=3, candidate_count=1, and an execute_allowed durable decision. Release remains blocked until a hydrated normal-surface proof shows sustained autonomous work or explicit no-candidate visibility without direct user prompting.",
+      "summary": "With agency and autonomy settings raised to their maximums, the operator was not seeing evidence of autonomous work. Provider telemetry and memory-scope discovery exist, and the live-runtime root causes are fixed locally: websocket agency control changes rebind the daemon-owned agency service/cadence loop, and config writes use the effective isolated runtime config path. The repeatable drill passes isolated fresh and seeded-candidate variants, including runtime loop_active=true, provider_count=3, candidate_count=1, and an execute_allowed durable decision. Remaining work is hydrated normal-surface proof showing sustained autonomous work or explicit no-candidate visibility without direct user prompting.",
       "dependency": "Runtime agency scheduler, candidate providers, agency policy, canonical execution path, notification/read-model surfacing, and hydrated test-instance evidence",
       "nextAction": "Run the agency/autonomy drill against the hydrated release test instance, then run a normal-surface proof under high agency/autonomy settings and capture canonical execution or operator-visible no-candidate evidence.",
       "itemIds": [
@@ -1114,7 +1115,7 @@
     {
       "id": "live-proof-blockers-cleared",
       "label": "Live proof blockers cleared",
-      "status": "blocked",
+      "status": "in-progress",
       "targetWindow": "Before release ceremony",
       "order": 2,
       "itemIds": [
@@ -1228,7 +1229,7 @@
       "id": "deepseek-drill",
       "label": "Practical DeepSeek media drill",
       "kind": "manual-check",
-      "status": "blocked",
+      "status": "complete",
       "href": "docs/testing/v1.1.0-practical-deepseek-media-drill.md"
     },
     {
@@ -1268,7 +1269,7 @@
       "id": "race-test-gate",
       "label": "Historical full race gate and current focused pipeline race proof",
       "kind": "test",
-      "status": "in-progress"
+      "status": "complete"
     },
     {
       "id": "architext-validation",

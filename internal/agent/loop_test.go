@@ -1002,6 +1002,67 @@ func TestLoop_TEORReflectEmptyFinalizesFromObservedToolEvidence(t *testing.T) {
 	}
 }
 
+func TestLoop_TEORReflectAnswerWinsOverToolCallPreludeAndStatusOnlyWebEvidence(t *testing.T) {
+	contextBuilder := NewContextBuilder(DefaultContextConfig())
+	contextBuilder.SetTools([]llm.ToolDef{{
+		Type: "function",
+		Function: llm.ToolFuncDef{
+			Name:        "http_fetch",
+			Description: "fetch a URL",
+			Parameters:  json.RawMessage(`{"type":"object","properties":{"url":{"type":"string"}}}`),
+		},
+	}})
+
+	mock := &requestCapturingCompleter{
+		responses: []*llm.Response{
+			{
+				Content: "Let me check what route that resolves to.",
+				ToolCalls: []llm.ToolCall{{
+					ID:   "call-1",
+					Type: "function",
+					Function: llm.ToolCallFunc{
+						Name:      "http_fetch",
+						Arguments: `{"url":"https://apis.google.com"}`,
+					},
+				}},
+			},
+			{Content: "I could not retrieve route-specific details from the link, so I cannot make a grounded recommendation about this ride yet."},
+		},
+	}
+	reg := NewToolRegistry()
+	reg.Register(&namedTestTool{name: "http_fetch"})
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+		LLM:     mock,
+		Tools:   reg,
+		Context: contextBuilder,
+	})
+
+	session := NewSession("sess-teor-status-only-web", "agent-1", "TestBot")
+	session.AddUserMessage("I'm thinking about taking this motorcycle trip today: https://maps.app.goo.gl/8jfsTisSnqoueth68. What do you think?")
+	session.SetRequiredActionEvidence([]string{string(agenttools.OperationWebRead)})
+
+	result, err := loop.Run(context.Background(), session)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(result, "could not retrieve route-specific details") {
+		t.Fatalf("result = %q, want reflected answer", result)
+	}
+	for _, forbidden := range []string{
+		"Let me check what route that resolves to",
+		"Observed web evidence",
+		"HTTP 200 OK",
+		"https://apis.google.com",
+	} {
+		if strings.Contains(result, forbidden) {
+			t.Fatalf("result leaked %q instead of preserving reflected answer: %q", forbidden, result)
+		}
+	}
+	if got := session.LastAssistantPhase(); got != "reflect" {
+		t.Fatalf("last assistant phase = %q, want reflect", got)
+	}
+}
+
 func TestLoop_TEORReflectMayExplicitlyReopenExecution(t *testing.T) {
 	contextBuilder := NewContextBuilder(DefaultContextConfig())
 	contextBuilder.SetTools([]llm.ToolDef{{
