@@ -6,7 +6,7 @@
   "posture": "blocked",
   "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral.",
   "targetWindow": "Release ceremony after final gates pass",
-  "lastUpdated": "2026-05-25T10:45:00Z",
+  "lastUpdated": "2026-05-25T11:15:00Z",
   "updateSource": ".codex/v1.1.0-release-status.html; docs/testing/v1.1.0-manual-release-drill.md; docs/testing/v1.1.0-agency-autonomy-drill.md; docs/releases/v1.1.0-release-notes.md; docs/plans/v1.1.0-benchmark-output-coherence.md; docs/plans/v1.1.0-media-benchmarking.md; scripts/run-agency-autonomy-drill.py; testutil/harness.go; testutil/harness_test.go; docs/architext/data/rules.json; internal/voice/test_helpers_test.go; internal/db/store_permissions_test.go; scripts/branch_cleanup_report_test.go; .github/workflows/ci.yml; docs/release-ceremony.md",
   "scope": {
     "required": [
@@ -31,11 +31,13 @@
           "Root cause 2026-05-24: agency.config.patch persisted config but did not apply live daemon agency runtime/loop rebind",
           "Root cause 2026-05-24: WebSocket config mutation honored --config for initial load but wrote default ~/.roboticus on patch; fixed by passing effective config path through API/WebSocket/core config mutation",
           "2026-05-25 fix: agency evaluation execution attempts are bounded by configured max_concurrent_tasks; over-capacity execute_allowed decisions are recorded as execution_deferred_capacity",
+          "2026-05-25 fix: autonomous agency wrapper text no longer triggers the generic tool-demonstration guard; classification now keys on actual tool-demonstration/tool-execution requests",
           "docs/testing/v1.1.0-agency-autonomy-drill.md",
           "/private/tmp/roboticus-agency-autonomy-current-fresh-evidence.zip",
           "/private/tmp/roboticus-agency-autonomy-current-evidence.zip",
           "/private/tmp/roboticus-v1.1.0-agency-autonomy-hydrated-bounded-evidence-v2.zip",
-          "/private/tmp/roboticus-v1.1.0-agency-autonomy-hydrated-execution-evidence-v3.zip"
+          "/private/tmp/roboticus-v1.1.0-agency-autonomy-hydrated-execution-evidence-v3.zip",
+          "/private/tmp/roboticus-v1.1.0-agency-autonomy-hydrated-execution-evidence-v4.zip"
         ]
       },
       {
@@ -1088,9 +1090,9 @@
       "severity": "critical",
       "status": "in-progress",
       "owner": "maintainer",
-      "summary": "With agency and autonomy settings raised to their maximums, the operator was not seeing evidence of autonomous work. Provider telemetry and memory-scope discovery exist, and the live-runtime root causes are fixed locally: websocket agency control changes rebind the daemon-owned agency service/cadence loop, config writes use the effective isolated runtime config path, and agency execution fan-out is bounded by max_concurrent_tasks. The hydrated zero-budget drill now proves controlled start, 43 discovered candidates, 40 execute_allowed decisions, one cloud-budget-blocked execution attempt, and 39 capacity-deferred decisions without production path use. The hydrated budgeted drill proves autonomous execution reaches the canonical pipeline and records a terminal execution_failed outcome, but that outcome exposed a central guard/tool-use behavior failure: the autonomous summarize turn exhausted guard retries after generic tool-use ignored executed non-inventory tool evidence. Remaining work is to fix that central behavior path, rerun the hydrated budgeted drill to a useful completion or concrete typed blocker, then prove normal-surface operator visibility.",
+      "summary": "With agency and autonomy settings raised to their maximums, the operator was not seeing evidence of autonomous work. Provider telemetry and memory-scope discovery exist, and the live-runtime root causes are fixed locally: websocket agency control changes rebind the daemon-owned agency service/cadence loop, config writes use the effective isolated runtime config path, agency execution fan-out is bounded by max_concurrent_tasks, and autonomous wrapper text no longer triggers generic tool-demonstration guard behavior. The hydrated zero-budget drill proves controlled start, 43 discovered candidates, 40 execute_allowed decisions, one cloud-budget-blocked execution attempt, and 39 capacity-deferred decisions without production path use. The hydrated budgeted rerun now proves canonical agency execution through DeepSeek, one executed agency decision, and 39 capacity-deferred decisions. Remaining work is normal-surface operator visibility: the user must be able to see what autonomous work happened, or why no autonomous work happened, without inspecting logs.",
       "dependency": "Runtime agency scheduler, candidate providers, agency policy, canonical execution path, notification/read-model surfacing, and hydrated test-instance evidence",
-      "nextAction": "Fix the central guard/tool-use failure exposed by the budgeted hydrated agency execution, rerun the hydrated drill until the autonomous candidate reaches useful completion or a concrete typed blocker, then run a normal-surface proof under high agency/autonomy settings and capture operator-visible autonomous-work evidence.",
+      "nextAction": "Run a normal-surface proof under high agency/autonomy settings and capture operator-visible autonomous-work evidence showing what autonomous work happened, what was deferred by capacity or budget, and where the detailed evidence chain can be inspected.",
       "itemIds": [
         "agency-live-proof",
         "agency-autonomy-policy-seams"
@@ -1101,10 +1103,10 @@
         "/private/tmp/roboticus-agency-autonomy-current-evidence.zip proves seeded memory candidate discovery and execute_allowed durable decision without production path use",
         "/private/tmp/roboticus-v1.1.0-agency-autonomy-hydrated-bounded-evidence-v2.zip proves controlled hydrated start, no production paths, 43 candidates, 40 execute_allowed decisions, one zero-budget execution_failed outcome, and 39 execution_deferred_capacity outcomes",
         "/private/tmp/roboticus-v1.1.0-agency-autonomy-hydrated-execution-evidence-v3.zip proves controlled hydrated start, no production paths, agency channel pipeline start, one terminal execution_failed outcome, and 39 execution_deferred_capacity outcomes",
+        "/private/tmp/roboticus-v1.1.0-agency-autonomy-hydrated-execution-evidence-v4.zip proves controlled hydrated start, no production paths, agency channel pipeline start, one executed agency decision through deepseek/deepseek-v4-flash, and 39 execution_deferred_capacity outcomes",
         "Focused regression proving agency execution attempts are bounded by configured max_concurrent_tasks",
-        "Remaining: central guard/tool-use fix for autonomous summarize execution",
-        "Remaining: rerun hydrated budgeted proof to useful autonomous completion or concrete typed blocker",
-        "UI/CLI/read-model evidence that the operator can see what autonomous work happened or why none happened",
+        "Focused regression proving agency wrapper/infrastructure text does not trigger generic tool-demonstration proof obligations",
+        "Remaining: UI/CLI/read-model evidence that the operator can see what autonomous work happened or why none happened",
         "/tmp/roboticus-agency-evaluate-proof-2.log shows CLI evaluation includes memory provider candidate discovery",
         "/tmp/roboticus-agency-status-proof-2.log shows operator-visible latest evaluation/provider counts"
       ]

@@ -399,6 +399,32 @@ func TestTaskDeferralGuard_GenericToolUseAcceptsReportedObservedToolResult(t *te
 	}
 }
 
+func TestTaskDeferralGuard_AgencyWrapperDoesNotRequireGenericToolDemonstrationProof(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{
+		UserPrompt: strings.Join([]string{
+			"Autonomous agency action approved by runtime policy.",
+			"Execute only the bounded task below through the normal pipeline, tool, guard, verifier, telemetry, and finalization paths.",
+			"If execution is blocked, report the concrete blocker instead of inventing completion.",
+			"",
+			"Candidate: Review stale high-priority task state and summarize the next safe step.",
+			"Scope: memory",
+			"Action class: summarize",
+			"Policy disposition: execute_allowed",
+			"Policy reason: proactive summary is within configured agency scope",
+		}, "\n"),
+		SelectedToolNames: []string{"search_memories", "get_runtime_context"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "search_memories", Output: "task: review release readiness"},
+		},
+	}
+
+	result := g.CheckWithContext("The stored evidence points to one safe next step: continue release-readiness validation.", ctx)
+	if !result.Passed {
+		t.Fatalf("agency wrapper should not require generic tool-demonstration proof, got reason %q", result.Reason)
+	}
+}
+
 func TestTaskDeferralGuard_GenericToolUseRejectsOpenEndedTailAfterAction(t *testing.T) {
 	g := &TaskDeferralGuard{}
 	ctx := &GuardContext{

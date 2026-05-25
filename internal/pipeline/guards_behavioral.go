@@ -478,12 +478,28 @@ func requiresActionSpecificEvidence(ctx *GuardContext) bool {
 		return true
 	}
 	lower := strings.ToLower(ctx.UserPrompt)
+	if looksLikeToolDemonstrationTurn(lower) {
+		return true
+	}
+	if looksLikeNamedToolExecutionTurn(lower) {
+		return true
+	}
 	return containsAnyMarker(lower, []string{
 		"use the", "use a", "use an", "run the", "invoke", "call the",
-		"use it", "pick", "reattempt", "try the", "execute",
+		"use it", "pick", "reattempt", "try the",
 	}) && containsAnyMarker(lower, []string{
 		"tool", "tools", "skill", "skills", "ghola", "playwright", "browser",
 	})
+}
+
+func looksLikeNamedToolExecutionTurn(lower string) bool {
+	if strings.TrimSpace(lower) == "" {
+		return false
+	}
+	if !containsAnyMarker(lower, []string{"execute", "run", "invoke", "call", "use", "try"}) {
+		return false
+	}
+	return containsAnyMarker(lower, []string{"ghola", "playwright", "browser_take", "browser_", "web_search", "http_fetch"})
 }
 
 func requiresBoundedReviewCompletion(ctx *GuardContext) bool {

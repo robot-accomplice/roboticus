@@ -158,6 +158,26 @@ func TestDeriveTurnEnvelopePolicy_GenericToolDemonstrationUsesFocusedEnvelope(t 
 	}
 }
 
+func TestDeriveTurnEnvelopePolicy_AgencyWrapperDoesNotLookLikeGenericToolDemonstration(t *testing.T) {
+	prompt := strings.Join([]string{
+		"Autonomous agency action approved by runtime policy.",
+		"Execute only the bounded task below through the normal pipeline, tool, guard, verifier, telemetry, and finalization paths.",
+		"If execution is blocked, report the concrete blocker instead of inventing completion.",
+		"",
+		"Candidate: Review stale high-priority task state and summarize the next safe step.",
+		"Scope: memory",
+		"Action class: summarize",
+		"Policy disposition: execute_allowed",
+		"Policy reason: proactive summary is within configured agency scope",
+	}, "\n")
+	synthesis := SynthesizeTaskState(prompt, 1, nil)
+	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
+
+	if policy.ToolProfile == ToolProfileFocusedToolDemonstration {
+		t.Fatalf("agency wrapper was misclassified as %q", policy.ToolProfile)
+	}
+}
+
 func TestDeriveTurnEnvelopePolicy_VerboseSingleStepAuthoringStillUsesFocusedEnvelope(t *testing.T) {
 	prompt := "Create a new Obsidian note named codex-live-test-2.md in the vault containing exactly: # Codex Live Test 2. Use the Obsidian vault tool if you have it. Do not ask for confirmation."
 	synthesis := SynthesizeTaskState(prompt, 1, nil)
