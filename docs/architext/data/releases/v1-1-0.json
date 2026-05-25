@@ -1106,9 +1106,9 @@
       "severity": "critical",
       "status": "in-progress",
       "owner": "maintainer",
-      "summary": "The 2026-05-25 code audit identified release-blocking financial-correctness, untrusted-input, control-surface, SSRF, lease-idempotency, shutdown, and guard-coverage findings. C1 wallet nonce serialization, C2 query_table SQL injection, H1 Telegram webhook authentication, durable inbound channel deduplication, H2 websocket control-surface loopback enforcement, and H3 DNS-rebinding-safe http_fetch resolution now have focused implementations and package-level regression coverage. Remaining lease-idempotency, shutdown, and guard-coverage findings continue in severity order unless superseded by validated evidence.",
+      "summary": "The 2026-05-25 code audit identified release-blocking financial-correctness, untrusted-input, control-surface, SSRF, lease-idempotency, shutdown, and guard-coverage findings. C1 wallet nonce serialization, C2 query_table SQL injection, H1 Telegram webhook authentication, durable inbound channel deduplication, H2 websocket control-surface loopback enforcement, H3 DNS-rebinding-safe http_fetch resolution, and H4 cron lease heartbeat/claim-time schedule advancement now have focused implementations and package-level regression coverage. Remaining shutdown and guard-coverage findings continue in severity order unless superseded by validated evidence.",
       "dependency": "Architecture rules, focused tests, and audited release gates",
-      "nextAction": "Implement focused tests and systemic fixes for H4 cron lease heartbeat/idempotency, then continue through H5-H8 in severity order.",
+      "nextAction": "Implement focused tests and systemic fixes for H5 wallet poller waitgroup ownership, then continue through H6-H8 in severity order.",
       "evidenceNeeded": [
         "C1 regression proving concurrent/back-to-back wallet sends allocate unique nonces through one seam: `go test ./internal/wallet -count=1` passed after implementation",
         "C2 regression proving raw SQL predicates are rejected and safe parameterized predicates still work: `go test ./internal/agent/tools -count=1` passed after implementation",
@@ -1116,6 +1116,7 @@
         "M3 regression proving duplicate channel message IDs are claimed once before daemon/webhook pipeline execution: `go test ./internal/db ./internal/api/routes ./internal/daemon -run 'TestInboundReceiptRepository|TestWebhookTelegram_DeduplicatesBeforePipeline|TestWebhookWhatsApp_UsesBatchParser|TestClaimInboundForProcessing_DeduplicatesStableChannelMessage' -count=1` passed after implementation",
         "H2 regression proving empty-API-key websocket control requires loopback and excludes wildcard origin patterns: `go test ./internal/api -run 'TestWebSocketControlAccessRequiresLoopbackWhenAPIKeyEmpty|TestWebSocketOriginPatternsExcludeWildcardBindAddress' -count=1` passed after implementation",
         "H3 regression proving http_fetch validates public DNS answers and rejects a public-to-private rebinding at connection time: `go test ./internal/agent/tools -run 'TestHTTPFetchToolRejectsDNSRebindAtDialTime|TestPublicIPForHostRejectsMixedPublicAndPrivateAnswers' -count=1` passed after implementation",
+        "H4 regression proving cron jobs advance next_run_at at claim time and renew held leases during long execution: `go test ./internal/schedule -run 'TestClaimJobExecutionAdvancesNextRunAtBeforeExecutor|TestExecuteJobRenewsLeaseWhileRunning' -count=1` passed after implementation",
         "H1-H8 focused tests or documented superseding evidence",
         "Full local gates after audit remediation"
       ],
