@@ -1241,9 +1241,8 @@ func TestReverseStringContract(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), codeArtifactEvalTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "go", "test", ".")
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GO111MODULE=off")
+	cmd := newCodeArtifactCommand(ctx, dir, "go", "test", ".")
+	cmd.Env = append(cmd.Env, "GO111MODULE=off")
 	if err := cmd.Run(); err != nil {
 		return true, false
 	}
@@ -1263,9 +1262,8 @@ func runGoVetOnArtifact(src string) bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), codeArtifactEvalTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "go", "vet", ".")
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GO111MODULE=off")
+	cmd := newCodeArtifactCommand(ctx, dir, "go", "vet", ".")
+	cmd.Env = append(cmd.Env, "GO111MODULE=off")
 	return cmd.Run() == nil
 }
 
@@ -1351,8 +1349,7 @@ for _inp, _want in cases:
 
 	ctx, cancel := context.WithTimeout(context.Background(), codeArtifactEvalTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "python3", sourcePath)
-	cmd.Dir = dir
+	cmd := newCodeArtifactCommand(ctx, dir, "python3", "-I", "-S", sourcePath)
 	if err := cmd.Run(); err != nil {
 		return true, false
 	}
@@ -1372,9 +1369,32 @@ func pythonArtifactCompiles(code string) bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), codeArtifactEvalTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "python3", "-m", "py_compile", sourcePath)
-	cmd.Dir = dir
+	cmd := newCodeArtifactCommand(ctx, dir, "python3", "-I", "-S", "-m", "py_compile", sourcePath)
 	return cmd.Run() == nil
+}
+
+func newCodeArtifactCommand(ctx context.Context, dir, name string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = dir
+	cmd.Env = codeArtifactCommandEnv(dir)
+	return cmd
+}
+
+func codeArtifactCommandEnv(dir string) []string {
+	env := []string{
+		"PATH=" + os.Getenv("PATH"),
+		"HOME=" + dir,
+		"USERPROFILE=" + dir,
+		"TMPDIR=" + dir,
+		"TMP=" + dir,
+		"TEMP=" + dir,
+		"GOCACHE=" + filepath.Join(dir, "go-build-cache"),
+		"GOENV=off",
+		"GOTOOLCHAIN=local",
+		"PYTHONNOUSERSITE=1",
+		"PYTHONSAFEPATH=1",
+	}
+	return env
 }
 
 func extractPythonSingleArgFunction(code string) (string, string, string, bool) {

@@ -2,7 +2,6 @@ package pipeline
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -1153,18 +1152,8 @@ func (p *Pipeline) loadSession(ctx context.Context, input Input) (*Session, erro
 	sess := NewSession(input.SessionID, input.AgentID, input.AgentName)
 	p.applyRuntimeSessionContext(sess, input)
 
-	var existingID string
-	err := p.store.QueryRowContext(ctx,
-		`SELECT id FROM sessions WHERE id = ? LIMIT 1`,
-		input.SessionID,
-	).Scan(&existingID)
-	switch err {
-	case nil:
-		// continue
-	case sql.ErrNoRows:
-		return nil, core.NewError(core.ErrNotFound, "session not found")
-	default:
-		return nil, core.WrapError(core.ErrDatabase, "failed to verify session", err)
+	if err := p.store.RequireSessionExists(ctx, input.SessionID); err != nil {
+		return nil, err
 	}
 
 	rows, err := p.store.QueryContext(ctx,

@@ -1,7 +1,6 @@
 package agency
 
 import (
-	"encoding/json"
 	"strings"
 
 	"roboticus/internal/core"
@@ -34,16 +33,7 @@ type CandidateAction struct {
 	PrivacySensitive    bool     `json:"privacy_sensitive"`
 }
 
-// Decision is the auditable policy result for a candidate action.
-type Decision struct {
-	CandidateID  string   `json:"candidate_id"`
-	Summary      string   `json:"summary"`
-	Scope        string   `json:"scope"`
-	ActionClass  string   `json:"action_class"`
-	Disposition  string   `json:"disposition"`
-	Reason       string   `json:"reason"`
-	EvidenceRefs []string `json:"evidence_refs"`
-}
+type Decision = core.AgencyDecision
 
 type Policy struct {
 	cfg core.AgencyConfig
@@ -64,48 +54,40 @@ func (p Policy) Classify(candidate CandidateAction) Decision {
 
 	switch {
 	case !p.cfg.Enabled || p.cfg.AgencyLevel == core.AgencyLevelDisabled:
-		return decision.with(DispositionBlocked, "agency is disabled")
+		return withDecision(decision, DispositionBlocked, "agency is disabled")
 	case decision.Summary == "":
-		return decision.with(DispositionBlocked, "candidate summary is required")
+		return withDecision(decision, DispositionBlocked, "candidate summary is required")
 	case decision.Scope == "" || !contains(p.cfg.AllowedScopes, decision.Scope):
-		return decision.with(DispositionBlocked, "candidate scope is not allowed")
+		return withDecision(decision, DispositionBlocked, "candidate scope is not allowed")
 	case decision.ActionClass == "" || !contains(p.cfg.AllowedActionClasses, decision.ActionClass):
-		return decision.with(DispositionBlocked, "candidate action class is not allowed")
+		return withDecision(decision, DispositionBlocked, "candidate action class is not allowed")
 	case len(decision.EvidenceRefs) == 0:
-		return decision.with(DispositionProposeOnly, "candidate lacks durable evidence")
+		return withDecision(decision, DispositionProposeOnly, "candidate lacks durable evidence")
 	case candidate.Risk == "unknown":
-		return decision.with(DispositionProposeOnly, "candidate risk is unknown")
+		return withDecision(decision, DispositionProposeOnly, "candidate risk is unknown")
 	case candidate.Destructive || candidate.CredentialSensitive || candidate.Financial || candidate.PrivacySensitive:
-		return decision.with(DispositionRequiresConfirmation, "sensitive action requires explicit confirmation")
+		return withDecision(decision, DispositionRequiresConfirmation, "sensitive action requires explicit confirmation")
 	}
 
 	switch p.cfg.AutonomyLevel {
 	case core.AutonomyLevelAlwaysAsk:
-		return decision.with(DispositionRequiresConfirmation, "autonomy level requires confirmation for every action")
+		return withDecision(decision, DispositionRequiresConfirmation, "autonomy level requires confirmation for every action")
 	case core.AutonomyLevelAskForWrites:
 		if candidate.RequiresWrite || candidate.ExternalEffect {
-			return decision.with(DispositionRequiresConfirmation, "write or external-effect action requires confirmation")
+			return withDecision(decision, DispositionRequiresConfirmation, "write or external-effect action requires confirmation")
 		}
-		return decision.with(DispositionExecuteAllowed, "read-only action is allowed")
+		return withDecision(decision, DispositionExecuteAllowed, "read-only action is allowed")
 	case core.AutonomyLevelAskForSensitive, core.AutonomyLevelAskOnPolicyEscalation, core.AutonomyLevelNeverAsk:
-		return decision.with(DispositionExecuteAllowed, "action is within configured agency policy")
+		return withDecision(decision, DispositionExecuteAllowed, "action is within configured agency policy")
 	default:
-		return decision.with(DispositionBlocked, "autonomy level is invalid")
+		return withDecision(decision, DispositionBlocked, "autonomy level is invalid")
 	}
 }
 
-func (d Decision) with(disposition, reason string) Decision {
+func withDecision(d Decision, disposition, reason string) Decision {
 	d.Disposition = disposition
 	d.Reason = reason
 	return d
-}
-
-func (d Decision) EvidenceJSON() string {
-	data, err := json.Marshal(d.EvidenceRefs)
-	if err != nil {
-		return "[]"
-	}
-	return string(data)
 }
 
 func contains(values []string, needle string) bool {

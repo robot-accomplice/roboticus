@@ -2,7 +2,10 @@ package db
 
 import (
 	"context"
+	"errors"
 	"testing"
+
+	"roboticus/internal/core"
 )
 
 func TestFindOrCreateSession(t *testing.T) {
@@ -58,6 +61,24 @@ func TestGetSession(t *testing.T) {
 	}
 	if got != nil {
 		t.Error("GetSession() should return nil for nonexistent ID")
+	}
+}
+
+func TestStoreRequireSessionExistsReturnsCoreNotFound(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+
+	err := store.RequireSessionExists(ctx, "missing-session")
+	if !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("RequireSessionExists() err = %v, want core.ErrNotFound", err)
+	}
+
+	sess, err := store.FindOrCreateSession(ctx, "agent-1", "web:user1")
+	if err != nil {
+		t.Fatalf("FindOrCreateSession() error: %v", err)
+	}
+	if err := store.RequireSessionExists(ctx, sess.ID); err != nil {
+		t.Fatalf("RequireSessionExists(existing) error: %v", err)
 	}
 }
 

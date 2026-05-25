@@ -280,7 +280,7 @@ Primary import flow (see **Supplementary: Go package import graph** in `docs/arc
 cmd/ ──> daemon/ ──> api/ ──> pipeline/ ──> agent/ ──> llm/ ──> core/
                        │          │            │          │        ^
                        │          │            │          └────────┘
-                       │          │            ├──> db/ ──> core/
+                       │          │            ├──> db/ ──> core/ , evidence snapshots
                        │          │            │
                        │          │            ├──> session/ ──> llm/ , core/
                        │          │            │
@@ -300,7 +300,9 @@ daemon/ ──> agent/ , channel/ , schedule/ , session/ , mcp/   (composition r
 _Note: `internal/wallet/` is a standalone library (on-chain helpers); it is not yet imported by daemon or api. HTTP `/api/wallet/*` routes read wallet-related fields via `db/` today._
 
 **Rule: No circular imports.** `core` has zero internal deps. `db` depends
-only on `core`. Everything else forms a DAG.
+only on `core` and low-level evidence snapshot packages such as
+`hostresources`/`modelstate`; it must not import behavior layers such as
+`agent`, `agency`, `pipeline`, `api`, or `llm`. Everything else forms a DAG.
 
 ---
 

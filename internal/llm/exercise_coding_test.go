@@ -1,6 +1,10 @@
 package llm
 
-import "testing"
+import (
+	"os"
+	"strings"
+	"testing"
+)
 
 // TestExerciseMatrix_HasCodingPrompts pins the v1.0.6 CODING intent
 // class: five prompts, one per complexity level. If a future edit
@@ -244,5 +248,34 @@ func TestScoreCodingResponseWithEvidenceRecordsBrokenArtifactProof(t *testing.T)
 	}
 	if evidence.SyntaxCheck != ArtifactEvidenceFailed {
 		t.Fatalf("syntax check = %q, want %q (evidence=%+v)", evidence.SyntaxCheck, ArtifactEvidenceFailed, evidence)
+	}
+}
+
+func TestCodeArtifactCommandEnvIsIsolated(t *testing.T) {
+	t.Setenv("ROBOTICUS_SECRET_SHOULD_NOT_LEAK", "do-not-inherit")
+
+	dir := t.TempDir()
+	env := codeArtifactCommandEnv(dir)
+	joined := "\n" + strings.Join(env, "\n") + "\n"
+	if strings.Contains(joined, "ROBOTICUS_SECRET_SHOULD_NOT_LEAK=") {
+		t.Fatalf("artifact runner inherited unrelated process environment: %q", joined)
+	}
+	for _, want := range []string{
+		"HOME=" + dir,
+		"USERPROFILE=" + dir,
+		"TMPDIR=" + dir,
+		"TMP=" + dir,
+		"TEMP=" + dir,
+		"GOENV=off",
+		"GOTOOLCHAIN=local",
+		"PYTHONNOUSERSITE=1",
+		"PYTHONSAFEPATH=1",
+	} {
+		if !strings.Contains(joined, "\n"+want+"\n") {
+			t.Fatalf("artifact runner env missing %q in %q", want, joined)
+		}
+	}
+	if _, ok := os.LookupEnv("PATH"); ok && !strings.Contains(joined, "\nPATH=") {
+		t.Fatalf("artifact runner env must preserve PATH only for executable lookup")
 	}
 }

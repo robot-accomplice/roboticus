@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 
-	"roboticus/internal/agency"
 	"roboticus/internal/core"
 )
 
@@ -51,7 +50,7 @@ func NewAgencyRepository(q Querier) *AgencyRepository {
 	return &AgencyRepository{q: q}
 }
 
-func (r *AgencyRepository) RecordDecision(ctx context.Context, decision agency.Decision, cfg core.AgencyConfig, outcome string) (string, error) {
+func (r *AgencyRepository) RecordDecision(ctx context.Context, decision core.AgencyDecision, cfg core.AgencyConfig, outcome string) (string, error) {
 	id := NewID()
 	if outcome == "" {
 		outcome = "pending"
@@ -80,7 +79,7 @@ func (r *AgencyRepository) RecordDecision(ctx context.Context, decision agency.D
 	return id, nil
 }
 
-func (r *AgencyRepository) RecordEvaluation(ctx context.Context, evaluation agency.EvaluationRecord, cfg core.AgencyConfig) (string, error) {
+func (r *AgencyRepository) RecordEvaluation(ctx context.Context, evaluation core.AgencyEvaluationRecord, cfg core.AgencyConfig) (string, error) {
 	id := NewID()
 	configJSON, err := json.Marshal(cfg)
 	if err != nil {

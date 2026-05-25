@@ -43,7 +43,9 @@ This file follows the same C4 conventions used elsewhere in the repo:
   alternative; see `ARCHITECTURE.md` §0 and `architecture_rules.md` §4.0
 - shared low-level primitives such as hashing and ID/content normalization live
   at or below `internal/core`; `internal/db` is not allowed to depend upward on
-  `internal/agent/*` for generic helpers
+  behavior packages such as `internal/agent/*` or `internal/agency` for generic
+  helpers. Persistence DTOs used by `internal/db` must live in `core` or a
+  low-level evidence snapshot package with no behavior ownership.
 - planned helper wrappers and dormant subsystem methods are not acceptable
   architecture. If a path is not wired into live control flow or covered as a
   compatibility contract, delete it and reintroduce it with tests when the
@@ -1294,7 +1296,7 @@ C4Container
 
     Person(user, "User / Operator", "Interacts through channels, API, dashboard, and CLI")
 
-    System_Boundary(runtime, "Goboticus") {
+    System_Boundary(runtime, "Roboticus") {
         Container(connectors, "Connector Layer", "Go", "Routes, streaming handlers, cron triggers, channel adapters, CLI adapters. Owns parse/call/format only.")
         Container(pipeline, "Unified Pipeline Factory", "Go", "Single behavioral authority for agent turns. Owns session, consent, task state, delegation, inference preparation, guards, ingest, trace, and parity.")
         Container(agent, "Agent Capabilities", "Go", "Tool execution, policy, orchestration, memory ingestion, runtime execution seams")

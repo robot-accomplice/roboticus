@@ -141,9 +141,8 @@ func (t *TelegramAdapter) apiURL(method string) string {
 func (t *TelegramAdapter) Recv(ctx context.Context) (*InboundMessage, error) {
 	log.Trace().Msg("telegram: polling getUpdates")
 	t.mu.Lock()
-	if len(t.messageBuffer) > 0 {
-		msg := t.messageBuffer[0]
-		t.messageBuffer = t.messageBuffer[1:]
+	if msg, remaining, ok := popInboundMessage(t.messageBuffer); ok {
+		t.messageBuffer = remaining
 		t.mu.Unlock()
 		return &msg, nil
 	}
@@ -264,7 +263,7 @@ func (t *TelegramAdapter) Recv(ctx context.Context) (*InboundMessage, error) {
 	}
 
 	t.mu.Lock()
-	t.messageBuffer = append(t.messageBuffer, messages[1:]...)
+	t.messageBuffer = appendInboundMessages("telegram", t.messageBuffer, messages[1:]...)
 	t.mu.Unlock()
 	return &messages[0], nil
 }

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rs/zerolog/log"
+
 	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
@@ -124,7 +126,7 @@ func (p *Pipeline) recordDirectToolExecution(ctx context.Context, pc *pipelineCo
 	if p.store == nil || pc == nil {
 		return nil
 	}
-	return db.NewToolsRepository(p.store).Record(ctx, db.ToolCallRow{
+	err := db.NewToolsRepository(p.store).Record(ctx, db.ToolCallRow{
 		ID:         pc.turnID + ":direct:" + toolName,
 		TurnID:     pc.turnID,
 		ToolName:   toolName,
@@ -133,6 +135,15 @@ func (p *Pipeline) recordDirectToolExecution(ctx context.Context, pc *pipelineCo
 		Status:     status,
 		DurationMs: durationMs,
 	})
+	if err != nil {
+		log.Warn().
+			Err(err).
+			Str("turn", pc.turnID).
+			Str("tool", toolName).
+			Str("status", status).
+			Msg("failed to record direct tool execution")
+	}
+	return err
 }
 
 func buildSourceBackedMarkdown(prompt string, intent directSourceBackedArtifactIntent, sourceOutput string) string {

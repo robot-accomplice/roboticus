@@ -29,25 +29,9 @@ type EvaluationResult struct {
 	Outcome  string   `json:"outcome"`
 }
 
-type ProviderEvaluation struct {
-	Provider             string `json:"provider"`
-	CandidatesDiscovered int    `json:"candidates_discovered"`
-	CandidatesIncluded   int    `json:"candidates_included"`
-	SkippedByAgencyLevel int    `json:"skipped_by_agency_level"`
-}
+type ProviderEvaluation = core.AgencyProviderEvaluation
 
-type EvaluationRecord struct {
-	ProviderEvaluations  []ProviderEvaluation `json:"provider_evaluations"`
-	CandidateCount       int                  `json:"candidate_count"`
-	ProviderCount        int                  `json:"provider_count"`
-	ExecuteAllowed       int                  `json:"execute_allowed"`
-	RequiresConfirmation int                  `json:"requires_confirmation"`
-	ProposeOnly          int                  `json:"propose_only"`
-	ObserveOnly          int                  `json:"observe_only"`
-	Blocked              int                  `json:"blocked"`
-	Outcome              string               `json:"outcome"`
-	Error                string               `json:"error,omitempty"`
-}
+type EvaluationRecord = core.AgencyEvaluationRecord
 
 type Service struct {
 	cfg       core.AgencyConfig

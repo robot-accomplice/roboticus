@@ -258,3 +258,42 @@ func TestBreakerRegistry(t *testing.T) {
 		t.Error("different providers should get different breakers")
 	}
 }
+
+func TestBreakerRegistry_ResetProvider(t *testing.T) {
+	reg := NewBreakerRegistry(DefaultCircuitBreakerConfig())
+	cb := reg.Get("deepseek")
+	cb.ForceOpen()
+
+	if !reg.ResetProvider("deepseek") {
+		t.Fatal("ResetProvider(existing) = false, want true")
+	}
+	if cb.State() != CircuitClosed || cb.IsForcedOpen() {
+		t.Fatalf("breaker was not reset: state=%v forced=%v", cb.State(), cb.IsForcedOpen())
+	}
+	if reg.ResetProvider("missing") {
+		t.Fatal("ResetProvider(missing) = true, want false")
+	}
+}
+
+func TestBreakerRegistry_ResetAllAndStatus(t *testing.T) {
+	reg := NewBreakerRegistry(DefaultCircuitBreakerConfig())
+	reg.Get("openrouter").RecordCreditError()
+	reg.Get("ollama").SetCapacityPressure(true)
+
+	status := reg.Status()
+	if status["openrouter"]["state"] != "open" || status["openrouter"]["credit_tripped"] != true {
+		t.Fatalf("openrouter status = %#v, want open credit-tripped", status["openrouter"])
+	}
+	if status["ollama"]["capacity_pressure"] != true {
+		t.Fatalf("ollama status = %#v, want capacity_pressure", status["ollama"])
+	}
+
+	if count := reg.ResetAll(); count != 2 {
+		t.Fatalf("ResetAll() = %d, want 2", count)
+	}
+	for name, provider := range reg.Status() {
+		if provider["state"] != "closed" || provider["credit_tripped"] != false || provider["capacity_pressure"] != false {
+			t.Fatalf("%s status after reset = %#v", name, provider)
+		}
+	}
+}

@@ -139,7 +139,7 @@ func startWalletPollerLoop(ctx context.Context, interval time.Duration, wg *sync
 
 func pollWalletBalance(ctx context.Context, w *wallet.Wallet, store *db.Store) {
 	// Fetch native ETH balance.
-	if balance, err := w.GetBalance(); err == nil {
+	if balance, err := w.GetBalanceWithContext(ctx); err == nil {
 		ethBalance := weiToEther(balance)
 		upsertBalance(ctx, store, "ETH", "Ether", ethBalance, "", 18, true)
 	} else {
@@ -148,7 +148,7 @@ func pollWalletBalance(ctx context.Context, w *wallet.Wallet, store *db.Store) {
 
 	// Fetch USDC balance (Base mainnet USDC contract).
 	usdcContract := "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
-	if balance, err := w.GetERC20Balance(usdcContract); err == nil {
+	if balance, err := w.GetERC20BalanceWithContext(ctx, usdcContract); err == nil {
 		usdcBalance := float64(balance.Int64()) / 1e6 // USDC has 6 decimals
 		upsertBalance(ctx, store, "USDC", "USD Coin", usdcBalance, usdcContract, 6, false)
 	} else {

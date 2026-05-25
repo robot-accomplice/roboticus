@@ -113,6 +113,23 @@ func (s *Store) GetSession(ctx context.Context, id string) (*Session, error) {
 	return sess, nil
 }
 
+// RequireSessionExists verifies that a session exists and translates the
+// persistence sentinel into the project-wide not-found error boundary.
+func (s *Store) RequireSessionExists(ctx context.Context, id string) error {
+	var existingID string
+	err := s.QueryRowContext(ctx,
+		`SELECT id FROM sessions WHERE id = ? LIMIT 1`,
+		id,
+	).Scan(&existingID)
+	if err == sql.ErrNoRows {
+		return core.NewError(core.ErrNotFound, "session not found")
+	}
+	if err != nil {
+		return core.WrapError(core.ErrDatabase, "failed to verify session", err)
+	}
+	return nil
+}
+
 // ArchiveSession sets a session's status to 'archived' and fires post-archival hooks.
 func (s *Store) ArchiveSession(ctx context.Context, id string) error {
 	_, err := s.ExecContext(ctx,

@@ -1697,36 +1697,7 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 			l.suppressDuplicateFailedToolCall(ctx, session, tc, failCount)
 			continue
 		}
-		execToolName := tc.Function.Name
-		if canonicalName, changed := agenttools.CanonicalToolNameForSelectedSurface(tc.Function.Name, selectedToolNamesForTurnSurface(session)); changed {
-			execToolName = canonicalName
-			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-				obs.RecordEvent("tool_call_name_alias_normalized", "info",
-					"tool-call name alias normalized before execution",
-					"The framework mapped a model-facing tool alias to the selected canonical tool before selected-surface enforcement.",
-					map[string]any{
-						"tool_call_id": tc.ID,
-						"requested":    tc.Function.Name,
-						"canonical":    execToolName,
-					},
-				)
-			}
-		}
-		if canonicalName, changed := agenttools.CanonicalSourceReadToolForExpectedURL(execToolName, selectedToolNamesForTurnSurface(session), session.ExpectedSourceURLs()); changed {
-			previousToolName := execToolName
-			execToolName = canonicalName
-			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-				obs.RecordEvent("tool_call_source_read_tool_normalized", "info",
-					"direct URL source-read routed to canonical fetch tool",
-					"The framework mapped a source-read search call to the selected URL-fetching tool because the operator supplied an explicit source URL.",
-					map[string]any{
-						"tool_call_id": tc.ID,
-						"requested":    previousToolName,
-						"canonical":    execToolName,
-					},
-				)
-			}
-		}
+		execToolName := l.resolveExecutableToolName(ctx, session, tc)
 		if !toolAllowedForTurnSurface(session, execToolName) {
 			l.resetReadOnlyExploration()
 			output := fmt.Sprintf("[Tool %s rejected]: this tool was not on the selected tool surface for the current turn", tc.Function.Name)
@@ -1792,152 +1763,15 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 			continue
 		}
 
-		tctx := &ToolContext{
-			SessionID:              session.ID,
-			AgentID:                session.AgentID,
-			AgentName:              session.AgentName,
-			Workspace:              session.Workspace,
-			PathAnchor:             singleInspectionRoot(session),
-			DestinationRoot:        session.DestinationTargetRoot(),
-			ExpectedArtifactPaths:  session.ExpectedArtifactPaths(),
-			ExpectedSourceURLs:     session.ExpectedSourceURLs(),
-			AllowedPaths:           session.AllowedPaths,
-			ProtectedReadOnlyPaths: session.SourceArtifacts(),
-			Channel:                session.Channel,
-			RecipientID:            session.ReplyRecipient,
-			Store:                  l.store,
-		}
+		tctx := l.buildToolContext(session)
 
 		normFactory := l.normalizer
 		if normFactory == nil {
 			normFactory = agenttools.NewNormalizationFactory()
 		}
-		callNorm := normFactory.NormalizeToolCall(agenttools.ToolCallNormalizationInput{
-			ToolName:      execToolName,
-			RawArguments:  tc.Function.Arguments,
-			RequestModel:  "",
-			ResponseModel: "",
-			Provider:      "",
-		})
-		switch callNorm.Disposition {
-		case agenttools.NormalizationQualifiedTransform:
-			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-				obs.RecordEvent("tool_call_normalized", "warning",
-					"tool-call arguments normalized before execution",
-					"The framework repaired malformed tool-call arguments before executing the tool.",
-					map[string]any{
-						"tool_call_id":  tc.ID,
-						"tool_name":     execToolName,
-						"transformer":   callNorm.Transformer,
-						"fidelity":      string(callNorm.Fidelity),
-						"disposition":   string(callNorm.Disposition),
-						"original_args": tc.Function.Arguments,
-					},
-				)
-			}
-		case agenttools.NormalizationTransformFailed, agenttools.NormalizationNoQualifiedTransformer:
-			l.resetReadOnlyExploration()
-			output := "[Tool " + execToolName + " rejected]: malformed structured arguments could not be normalized before execution"
-			if callNorm.Reason != "" {
-				output += " (" + callNorm.Reason + ")"
-			}
-			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-				obs.RecordEvent("tool_call_normalization_failed", "error",
-					"tool-call arguments were rejected before execution",
-					"The framework blocked a malformed tool call because it could not normalize the structured arguments safely.",
-					map[string]any{
-						"tool_call_id": tc.ID,
-						"tool_name":    execToolName,
-						"transformer":  callNorm.Transformer,
-						"fidelity":     string(callNorm.Fidelity),
-						"disposition":  string(callNorm.Disposition),
-						"reason":       callNorm.Reason,
-						"raw_args":     tc.Function.Arguments,
-					},
-				)
-			}
-			l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, "invalid_arguments", true, 0)
+		execArgs, ok := l.normalizeToolExecutionArgs(ctx, session, tc, execToolName, tctx, normFactory)
+		if !ok {
 			continue
-		}
-
-		execArgs := callNorm.Arguments
-		if execArgs == "" {
-			execArgs = tc.Function.Arguments
-		}
-		if normalizedArgs, changed := tctx.NormalizeSourceReadArguments(execToolName, execArgs); changed {
-			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-				obs.RecordEvent("tool_call_source_read_args_normalized", "info",
-					"source-read tool arguments completed from operator URL",
-					"The framework filled a missing source-read target from the current turn's explicit operator-provided URL before policy evaluation and tool execution.",
-					map[string]any{
-						"tool_call_id":  tc.ID,
-						"tool_name":     execToolName,
-						"original_args": execArgs,
-						"normalized":    normalizedArgs,
-					},
-				)
-			}
-			execArgs = normalizedArgs
-		}
-		if normalizedArgs, changed := tctx.NormalizeArtifactWriteArguments(execToolName, execArgs); changed {
-			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-				obs.RecordEvent("tool_call_artifact_write_args_normalized", "warning",
-					"artifact-write tool arguments normalized before execution",
-					"The framework repaired a malformed artifact-write argument shape using the current turn's operator-specified destination before policy evaluation and tool execution.",
-					map[string]any{
-						"tool_call_id":  tc.ID,
-						"tool_name":     execToolName,
-						"original_args": execArgs,
-						"normalized":    normalizedArgs,
-					},
-				)
-			}
-			execArgs = normalizedArgs
-		}
-		if normalizedArgs, changed := tctx.NormalizeAllowedFilesystemPathAliases(execToolName, execArgs); changed {
-			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-				obs.RecordEvent("tool_call_path_alias_normalized", "info",
-					"filesystem path alias normalized before policy",
-					"The framework canonicalized an operator-facing filesystem path alias to an allowed absolute path before policy evaluation and tool execution.",
-					map[string]any{
-						"tool_call_id":  tc.ID,
-						"tool_name":     execToolName,
-						"original_args": execArgs,
-						"normalized":    normalizedArgs,
-					},
-				)
-			}
-			execArgs = normalizedArgs
-		}
-		if normalizedArgs, changed := normalizeMemorySearchArgsFromSession(execToolName, execArgs, session); changed {
-			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-				obs.RecordEvent("tool_call_memory_search_args_normalized", "info",
-					"memory-search query completed from current turn",
-					"The framework filled a missing memory-search query from the current user request before policy evaluation and tool execution.",
-					map[string]any{
-						"tool_call_id":  tc.ID,
-						"tool_name":     execToolName,
-						"original_args": execArgs,
-						"normalized":    normalizedArgs,
-					},
-				)
-			}
-			execArgs = normalizedArgs
-		}
-		if normalizedArgs, changed := normalizeCronCreateArgsFromSession(execToolName, execArgs, session); changed {
-			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-				obs.RecordEvent("tool_call_cron_alias_normalized", "info",
-					"cron create arguments normalized from session context",
-					"The framework filled missing cron create fields from an explicit recent user-defined alias before policy evaluation and tool execution.",
-					map[string]any{
-						"tool_call_id":  tc.ID,
-						"tool_name":     execToolName,
-						"original_args": execArgs,
-						"normalized":    normalizedArgs,
-					},
-				)
-			}
-			execArgs = normalizedArgs
 		}
 		if output, blocked := validateMutationToolContract(execToolName, execArgs, session); blocked {
 			l.resetReadOnlyExploration()
@@ -2145,6 +1979,176 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 	}
 
 	return ActionObserve, nil
+}
+
+func (l *Loop) resolveExecutableToolName(ctx context.Context, session *Session, tc llm.ToolCall) string {
+	execToolName := tc.Function.Name
+	if canonicalName, changed := agenttools.CanonicalToolNameForSelectedSurface(tc.Function.Name, selectedToolNamesForTurnSurface(session)); changed {
+		execToolName = canonicalName
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("tool_call_name_alias_normalized", "info",
+				"tool-call name alias normalized before execution",
+				"The framework mapped a model-facing tool alias to the selected canonical tool before selected-surface enforcement.",
+				map[string]any{
+					"tool_call_id": tc.ID,
+					"requested":    tc.Function.Name,
+					"canonical":    execToolName,
+				},
+			)
+		}
+	}
+	if canonicalName, changed := agenttools.CanonicalSourceReadToolForExpectedURL(execToolName, selectedToolNamesForTurnSurface(session), session.ExpectedSourceURLs()); changed {
+		previousToolName := execToolName
+		execToolName = canonicalName
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("tool_call_source_read_tool_normalized", "info",
+				"direct URL source-read routed to canonical fetch tool",
+				"The framework mapped a source-read search call to the selected URL-fetching tool because the operator supplied an explicit source URL.",
+				map[string]any{
+					"tool_call_id": tc.ID,
+					"requested":    previousToolName,
+					"canonical":    execToolName,
+				},
+			)
+		}
+	}
+	return execToolName
+}
+
+func (l *Loop) buildToolContext(session *Session) *ToolContext {
+	return &ToolContext{
+		SessionID:              session.ID,
+		AgentID:                session.AgentID,
+		AgentName:              session.AgentName,
+		Workspace:              session.Workspace,
+		PathAnchor:             singleInspectionRoot(session),
+		DestinationRoot:        session.DestinationTargetRoot(),
+		ExpectedArtifactPaths:  session.ExpectedArtifactPaths(),
+		ExpectedSourceURLs:     session.ExpectedSourceURLs(),
+		AllowedPaths:           session.AllowedPaths,
+		ProtectedReadOnlyPaths: session.SourceArtifacts(),
+		Channel:                session.Channel,
+		RecipientID:            session.ReplyRecipient,
+		Store:                  l.store,
+	}
+}
+
+func (l *Loop) normalizeToolExecutionArgs(ctx context.Context, session *Session, tc llm.ToolCall, execToolName string, tctx *ToolContext, normFactory *agenttools.NormalizationFactory) (string, bool) {
+	callNorm := normFactory.NormalizeToolCall(agenttools.ToolCallNormalizationInput{
+		ToolName:      execToolName,
+		RawArguments:  tc.Function.Arguments,
+		RequestModel:  "",
+		ResponseModel: "",
+		Provider:      "",
+	})
+	switch callNorm.Disposition {
+	case agenttools.NormalizationQualifiedTransform:
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("tool_call_normalized", "warning",
+				"tool-call arguments normalized before execution",
+				"The framework repaired malformed tool-call arguments before executing the tool.",
+				map[string]any{
+					"tool_call_id":  tc.ID,
+					"tool_name":     execToolName,
+					"transformer":   callNorm.Transformer,
+					"fidelity":      string(callNorm.Fidelity),
+					"disposition":   string(callNorm.Disposition),
+					"original_args": tc.Function.Arguments,
+				},
+			)
+		}
+	case agenttools.NormalizationTransformFailed, agenttools.NormalizationNoQualifiedTransformer:
+		l.resetReadOnlyExploration()
+		output := "[Tool " + execToolName + " rejected]: malformed structured arguments could not be normalized before execution"
+		if callNorm.Reason != "" {
+			output += " (" + callNorm.Reason + ")"
+		}
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("tool_call_normalization_failed", "error",
+				"tool-call arguments were rejected before execution",
+				"The framework blocked a malformed tool call because it could not normalize the structured arguments safely.",
+				map[string]any{
+					"tool_call_id": tc.ID,
+					"tool_name":    execToolName,
+					"transformer":  callNorm.Transformer,
+					"fidelity":     string(callNorm.Fidelity),
+					"disposition":  string(callNorm.Disposition),
+					"reason":       callNorm.Reason,
+					"raw_args":     tc.Function.Arguments,
+				},
+			)
+		}
+		l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, "invalid_arguments", true, 0)
+		return "", false
+	}
+
+	execArgs := callNorm.Arguments
+	if execArgs == "" {
+		execArgs = tc.Function.Arguments
+	}
+	normalizers := []struct {
+		event           string
+		status          string
+		operatorSummary string
+		userSummary     string
+		normalize       func(string, string) (string, bool)
+	}{
+		{
+			event:           "tool_call_source_read_args_normalized",
+			status:          "info",
+			operatorSummary: "source-read tool arguments completed from operator URL",
+			userSummary:     "The framework filled a missing source-read target from the current turn's explicit operator-provided URL before policy evaluation and tool execution.",
+			normalize:       tctx.NormalizeSourceReadArguments,
+		},
+		{
+			event:           "tool_call_artifact_write_args_normalized",
+			status:          "warning",
+			operatorSummary: "artifact-write tool arguments normalized before execution",
+			userSummary:     "The framework repaired a malformed artifact-write argument shape using the current turn's operator-specified destination before policy evaluation and tool execution.",
+			normalize:       tctx.NormalizeArtifactWriteArguments,
+		},
+		{
+			event:           "tool_call_path_alias_normalized",
+			status:          "info",
+			operatorSummary: "filesystem path alias normalized before policy",
+			userSummary:     "The framework canonicalized an operator-facing filesystem path alias to an allowed absolute path before policy evaluation and tool execution.",
+			normalize:       tctx.NormalizeAllowedFilesystemPathAliases,
+		},
+		{
+			event:           "tool_call_memory_search_args_normalized",
+			status:          "info",
+			operatorSummary: "memory-search query completed from current turn",
+			userSummary:     "The framework filled a missing memory-search query from the current user request before policy evaluation and tool execution.",
+			normalize: func(toolName, args string) (string, bool) {
+				return normalizeMemorySearchArgsFromSession(toolName, args, session)
+			},
+		},
+		{
+			event:           "tool_call_cron_alias_normalized",
+			status:          "info",
+			operatorSummary: "cron create arguments normalized from session context",
+			userSummary:     "The framework filled missing cron create fields from an explicit recent user-defined alias before policy evaluation and tool execution.",
+			normalize: func(toolName, args string) (string, bool) {
+				return normalizeCronCreateArgsFromSession(toolName, args, session)
+			},
+		},
+	}
+	for _, stage := range normalizers {
+		normalizedArgs, changed := stage.normalize(execToolName, execArgs)
+		if !changed {
+			continue
+		}
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent(stage.event, stage.status, stage.operatorSummary, stage.userSummary, map[string]any{
+				"tool_call_id":  tc.ID,
+				"tool_name":     execToolName,
+				"original_args": execArgs,
+				"normalized":    normalizedArgs,
+			})
+		}
+		execArgs = normalizedArgs
+	}
+	return execArgs, true
 }
 
 func singleInspectionRoot(session *Session) string {
