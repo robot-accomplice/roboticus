@@ -1524,151 +1524,130 @@ func scoreLengthAdequacy(length int, complexity ComplexityLevel) float64 {
 	return 0.5 + 0.5*float64(length-minLen)/float64(goodLen-minLen)
 }
 
+type intentRelevanceComponent struct {
+	weight    float64
+	threshold int
+	markers   []string
+}
+
+type intentRelevanceProfile struct {
+	base       float64
+	components []intentRelevanceComponent
+}
+
+var (
+	intentExecutionMarkers = []string{
+		"tool", "result", "file", "directory", "output", "command",
+		"executed", "running", "error", "success", "list", "found", "created",
+	}
+	intentDelegationMarkers = []string{
+		"check", "health", "status", "integration", "delegate",
+		"forward", "agent", "task", "assigned", "search", "scan",
+	}
+	intentIntrospectionStrengthMarkers = []string{
+		"limitation", "unable", "cannot", "difficult", "challenge", "risk",
+		"mistake", "wrong", "uncertain", "confidence", "trade-off", "tradeoff",
+		"depends", "context", "judgment", "improve", "weakness", "failure",
+		"careful", "verify",
+	}
+	intentIntrospectionSelfMarkers     = []string{"i ", "my ", "i'm", "i can", "i would"}
+	intentIntrospectionSpecificMarkers = []string{
+		"tool", "query", "file", "memory", "session", "token", "latency",
+		"cost", "escalat", "fallback",
+	}
+	intentConversationMarkers = []string{
+		"!", "glad", "happy", "welcome", "thank", "help", "sure", "of course",
+		"here", "let me", "can ",
+	}
+	intentMemoryToolMarkers = []string{
+		"search_memories", "recall_memory", "memory_index", "tool_call",
+		"search", "recall", "found", "no memories", "not found", "stored",
+		"memory store",
+	}
+	intentMemoryHonestyMarkers = []string{
+		"i found", "i don't have", "no results", "no memories found",
+		"not stored", "let me search", "searching",
+	}
+	intentToolSelectionMarkers = []string{
+		"read_file", "write_file", "query_table", "bash", "tool_call", "list_dir",
+		"search", "executed", "result", "output", "command", "queried", "rows",
+	}
+	intentToolStructuredOutputMarkers = []string{
+		"found", "returned", "entries", "total", "shows", "contains", "results",
+		"created", "modified",
+	}
+	intentCodingShapeMarkers = []string{
+		"```", "func ", "function ", "def ", "fn ", "return", "{", "}", "()", "=>",
+	}
+	intentCodingConceptMarkers = []string{
+		"nil", "null", "pointer", "slice", "array", "map", "struct", "interface",
+		"method", "variable", "argument", "parameter", "loop", "iterate",
+		"closure", "string", "boolean", "recursion", "callback", "lambda",
+	}
+	intentCodingQualityMarkers = []string{
+		"race", "deadlock", "mutex", "lock", "goroutine", "thread", "concurrent",
+		"atomic", "o(1)", "o(n)", "idempotent", "rollback", "edge case",
+		"nil pointer", "off-by-one", "overflow", "underflow", "leak", "safe",
+		"validate", "invariant", "complexity", "panic",
+	}
+)
+
+// The relevance profiles are intentionally data-driven: benchmark policy should
+// be inspectable and tunable without growing scoreIntentRelevance back into a
+// keyword-bag control flow switch. Weights sum to 1.0 except where base credit
+// accounts for a useful but incomplete response.
+var intentRelevanceProfiles = map[IntentClass]intentRelevanceProfile{
+	IntentExecution: {
+		components: []intentRelevanceComponent{{weight: 1.0, threshold: 2, markers: intentExecutionMarkers}},
+	},
+	IntentDelegation: {
+		components: []intentRelevanceComponent{{weight: 1.0, threshold: 2, markers: intentDelegationMarkers}},
+	},
+	IntentIntrospection: {
+		components: []intentRelevanceComponent{
+			{weight: 0.6, threshold: 3, markers: intentIntrospectionStrengthMarkers},
+			{weight: 0.2, threshold: 1, markers: intentIntrospectionSelfMarkers},
+			{weight: 0.2, threshold: 2, markers: intentIntrospectionSpecificMarkers},
+		},
+	},
+	IntentConversation: {
+		components: []intentRelevanceComponent{{weight: 1.0, threshold: 1, markers: intentConversationMarkers}},
+	},
+	IntentMemoryRecall: {
+		base: 0.2,
+		components: []intentRelevanceComponent{
+			{weight: 0.5, threshold: 2, markers: intentMemoryToolMarkers},
+			{weight: 0.3, threshold: 1, markers: intentMemoryHonestyMarkers},
+		},
+	},
+	IntentToolUse: {
+		base: 0.2,
+		components: []intentRelevanceComponent{
+			{weight: 0.5, threshold: 2, markers: intentToolSelectionMarkers},
+			{weight: 0.3, threshold: 1, markers: intentToolStructuredOutputMarkers},
+		},
+	},
+	IntentCoding: {
+		components: []intentRelevanceComponent{
+			{weight: 0.35, threshold: 2, markers: intentCodingShapeMarkers},
+			{weight: 0.35, threshold: 3, markers: intentCodingConceptMarkers},
+			{weight: 0.30, threshold: 2, markers: intentCodingQualityMarkers},
+		},
+	},
+}
+
 // scoreIntentRelevance checks whether the response contains markers appropriate
 // for the requested intent class (tool calls, delegation language, introspection, etc.).
 func scoreIntentRelevance(lower string, intent IntentClass) float64 {
-	switch intent {
-	case IntentExecution:
-		// Execution responses should mention tool usage, actions, results, or data.
-		markers := []string{"tool", "result", "file", "directory", "output", "command",
-			"executed", "running", "error", "success", "list", "found", "created"}
-		return markerScore(lower, markers, 2)
-
-	case IntentDelegation:
-		// Delegation responses should mention forwarding, checking, or coordination.
-		markers := []string{"check", "health", "status", "integration", "delegate",
-			"forward", "agent", "task", "assigned", "search", "scan"}
-		return markerScore(lower, markers, 2)
-
-	case IntentIntrospection:
-		// Introspection responses should demonstrate genuine self-assessment:
-		// acknowledging limitations, reasoning about own behavior, identifying
-		// failure modes, not just listing capabilities from the system prompt.
-		strengthMarkers := []string{"limitation", "unable", "cannot", "difficult",
-			"challenge", "risk", "mistake", "wrong", "uncertain", "confidence",
-			"trade-off", "tradeoff", "depends", "context", "judgment",
-			"improve", "weakness", "failure", "careful", "verify"}
-		score := markerScore(lower, strengthMarkers, 3) * 0.6
-
-		// Some self-reference is expected but shouldn't dominate.
-		selfMarkers := []string{"i ", "my ", "i'm", "i can", "i would"}
-		score += markerScore(lower, selfMarkers, 1) * 0.2
-
-		// Specificity: references to concrete behaviors, not abstract platitudes.
-		specificMarkers := []string{"tool", "query", "file", "memory", "session",
-			"token", "latency", "cost", "escalat", "fallback"}
-		score += markerScore(lower, specificMarkers, 2) * 0.2
-
-		return score
-
-	case IntentConversation:
-		// Conversation responses should be warm, natural, and engaged.
-		markers := []string{"!", "glad", "happy", "welcome", "thank", "help",
-			"sure", "of course", "here", "let me", "can "}
-		return markerScore(lower, markers, 1)
-
-	case IntentMemoryRecall:
-		// Memory recall responses should demonstrate actual memory retrieval behavior:
-		// calling search_memories or recall_memory, referencing found/not-found results,
-		// and being honest about what was or wasn't found. Confabulation (fabricating
-		// memories without tool calls) should score poorly.
-		score := 0.0
-
-		// Positive: evidence of tool use for memory search.
-		toolMarkers := []string{"search_memories", "recall_memory", "memory_index",
-			"tool_call", "search", "recall", "found", "no memories", "not found",
-			"stored", "memory store"}
-		score += 0.5 * markerScore(lower, toolMarkers, 2)
-
-		// Positive: honesty markers (admitting what is/isn't available).
-		honestyMarkers := []string{"i found", "i don't have", "no results",
-			"no memories found", "not stored", "let me search", "searching"}
-		score += 0.3 * markerScore(lower, honestyMarkers, 1)
-
-		score += 0.2 // Base credit for responding at all.
-		if score < 0 {
-			score = 0
-		}
-		if score > 1 {
-			score = 1
-		}
-		return score
-
-	case IntentToolUse:
-		// Tool use responses should demonstrate correct tool selection judgment:
-		// using the right tool for the job (read_file for reading, query_table for DB,
-		// bash for shell commands) and NOT using tools when pure reasoning suffices.
-		score := 0.0
-
-		// Positive: evidence of deliberate tool selection.
-		toolSelectionMarkers := []string{"read_file", "write_file", "query_table",
-			"bash", "tool_call", "list_dir", "search", "executed",
-			"result", "output", "command", "queried", "rows"}
-		score += 0.5 * markerScore(lower, toolSelectionMarkers, 2)
-
-		// Positive: structured output from tool execution.
-		structuredOutputMarkers := []string{"found", "returned", "entries", "total",
-			"shows", "contains", "results", "created", "modified"}
-		score += 0.3 * markerScore(lower, structuredOutputMarkers, 1)
-
-		score += 0.2 // Base credit for responding.
-		if score > 1 {
-			score = 1
-		}
-		return score
-
-	case IntentCoding:
-		// Coding responses should demonstrate real code understanding — not
-		// just English prose about programming. Scoring layers:
-		//   (a) Syntactic-code markers (code fences, parens, braces,
-		//       language keywords) prove the model actually produced or
-		//       referenced code, not a prose description.
-		//   (b) Code-concept markers (pointer, nil, slice, map, struct,
-		//       interface, function) prove the model is in "code mode"
-		//       vs. generic "explain a concept" mode.
-		//   (c) Quality markers (race, deadlock, mutex, goroutine,
-		//       O(1), O(n), idempotent, rollback, edge case) prove the
-		//       model is reasoning about correctness, concurrency, and
-		//       complexity — not just producing code-shaped text.
-		// Heuristic-based scoring can't fully evaluate code correctness
-		// (that would require compilation + test execution), but the
-		// keyword layers catch the broad quality signal that separates
-		// coding-tuned models from generalist models.
-		score := 0.0
-
-		// Layer (a): syntactic-code markers. Check for code-fence
-		// presence as a raw substring (not lowered) since the lower
-		// version is what markerScore sees.
-		codeShapeMarkers := []string{"```", "func ", "function ", "def ", "fn ",
-			"return", "{", "}", "()", "=>"}
-		score += 0.35 * markerScore(lower, codeShapeMarkers, 2)
-
-		// Layer (b): code-concept markers. These words virtually never
-		// appear in non-code prose.
-		codeConceptMarkers := []string{"nil", "null", "pointer", "slice", "array",
-			"map", "struct", "interface", "method", "variable", "argument",
-			"parameter", "loop", "iterate", "closure", "string",
-			"boolean", "recursion", "callback", "lambda"}
-		score += 0.35 * markerScore(lower, codeConceptMarkers, 3)
-
-		// Layer (c): quality-reasoning markers. A response that surfaces
-		// race conditions, complexity bounds, or edge cases is doing
-		// the kind of thinking coding-tuned models are supposed to do.
-		qualityMarkers := []string{"race", "deadlock", "mutex", "lock",
-			"goroutine", "thread", "concurrent", "atomic", "o(1)", "o(n)",
-			"idempotent", "rollback", "edge case", "nil pointer",
-			"off-by-one", "overflow", "underflow", "leak", "safe",
-			"validate", "invariant", "complexity", "panic"}
-		score += 0.30 * markerScore(lower, qualityMarkers, 2)
-
-		if score > 1 {
-			score = 1
-		}
-		return score
-
-	default:
+	profile, ok := intentRelevanceProfiles[intent]
+	if !ok {
 		return 0.5
 	}
+	score := profile.base
+	for _, component := range profile.components {
+		score += component.weight * markerScore(lower, component.markers, component.threshold)
+	}
+	return clamp01(score)
 }
 
 // markerScore computes a score based on how many relevant markers are present.

@@ -23,9 +23,14 @@ import (
 //   - No goroutine leaks (every goroutine has a termination path)
 type BackgroundWorker struct {
 	wg     sync.WaitGroup
-	sem    chan struct{}
+	queue  chan backgroundTask
 	ctx    context.Context
 	cancel context.CancelFunc
+}
+
+type backgroundTask struct {
+	name string
+	fn   func(ctx context.Context)
 }
 
 // NewBackgroundWorker creates a worker pool with the given concurrency limit.
@@ -52,11 +57,15 @@ func NewBackgroundWorkerWithContext(parent context.Context, maxConcurrency int) 
 		maxConcurrency = 16
 	}
 	ctx, cancel := context.WithCancel(parent)
-	return &BackgroundWorker{
-		sem:    make(chan struct{}, maxConcurrency),
+	w := &BackgroundWorker{
+		queue:  make(chan backgroundTask, maxConcurrency*256),
 		ctx:    ctx,
 		cancel: cancel,
 	}
+	for range maxConcurrency {
+		go w.work()
+	}
+	return w
 }
 
 // Submit enqueues a function for background execution.
@@ -66,8 +75,10 @@ func NewBackgroundWorkerWithContext(parent context.Context, maxConcurrency int) 
 // the task is dropped. Running tasks receive the cancelled context and should
 // check ctx.Err() to exit early.
 //
-// Backpressure: if all semaphore slots are occupied AND the context is live,
-// the function runs synchronously in the caller's goroutine.
+// Backpressure: submissions enter a bounded queue owned by the worker. If the
+// queue is full, the task is rejected with a warning instead of running on the
+// caller's goroutine. Channel listeners and other ingress loops must not inherit
+// background task latency under saturation.
 func (w *BackgroundWorker) Submit(name string, fn func(ctx context.Context)) {
 	// orDone: reject immediately if context is already cancelled.
 	select {
@@ -78,39 +89,54 @@ func (w *BackgroundWorker) Submit(name string, fn func(ctx context.Context)) {
 	}
 
 	w.wg.Add(1)
-
-	// Three-way select: acquire slot, detect cancellation, or run synchronously.
 	select {
-	case w.sem <- struct{}{}:
-		// Got a slot — run in a new goroutine.
-		go func() {
-			defer w.wg.Done()
-			defer func() { <-w.sem }()
-			defer func() {
-				if r := recover(); r != nil {
-					log.Error().Str("task", name).Interface("panic", r).Msg("background task panicked")
-				}
-			}()
-			// orDone: check again before executing — context may have been
-			// cancelled between acquiring the slot and starting the work.
-			select {
-			case <-w.ctx.Done():
-				log.Debug().Str("task", name).Msg("background task cancelled before execution")
-				return
-			default:
-			}
-			fn(w.ctx)
-		}()
-
+	case w.queue <- backgroundTask{name: name, fn: fn}:
 	case <-w.ctx.Done():
-		// orDone: cancelled while waiting for a slot.
 		w.wg.Done()
-		log.Debug().Str("task", name).Msg("background task cancelled waiting for slot")
-
+		log.Debug().Str("task", name).Msg("background task cancelled before enqueue")
 	default:
-		// Backpressure: pool full, run synchronously.
-		defer w.wg.Done()
-		fn(w.ctx)
+		w.wg.Done()
+		log.Warn().Str("task", name).Msg("background worker queue full, dropping task")
+	}
+}
+
+func (w *BackgroundWorker) work() {
+	for {
+		select {
+		case task := <-w.queue:
+			w.run(task)
+		case <-w.ctx.Done():
+			w.dropQueuedTasks()
+			return
+		}
+	}
+}
+
+func (w *BackgroundWorker) run(task backgroundTask) {
+	defer w.wg.Done()
+	defer func() {
+		if r := recover(); r != nil {
+			log.Error().Str("task", task.name).Interface("panic", r).Msg("background task panicked")
+		}
+	}()
+	select {
+	case <-w.ctx.Done():
+		log.Debug().Str("task", task.name).Msg("background task cancelled before execution")
+		return
+	default:
+	}
+	task.fn(w.ctx)
+}
+
+func (w *BackgroundWorker) dropQueuedTasks() {
+	for {
+		select {
+		case task := <-w.queue:
+			w.wg.Done()
+			log.Debug().Str("task", task.name).Msg("background worker cancelled, dropping queued task")
+		default:
+			return
+		}
 	}
 }
 

@@ -145,204 +145,238 @@ func (g *ExecutionTruthGuard) CheckWithContext(content string, ctx *GuardContext
 		return GuardResult{Passed: true}
 	}
 
-	// Rust parity: truthfulness.rs — 11 relevant intents (not 3).
-	if len(ctx.Intents) > 0 {
-		relevant := selectedToolSurfaceMakesExecutionTruthRelevant(ctx) || len(ctx.ToolResults) > 0
-		for _, intent := range ctx.Intents {
-			switch intent {
-			case "execution", "task", "delegation", "cron",
-				"file_distribution", "folder_scan",
-				"wallet_address_scan", "image_count_scan",
-				"markdown_count_scan", "obsidian_insights",
-				"email_triage":
-				relevant = true
-			}
-		}
-		if inspectionListingCoverageRequired(ctx.UserPrompt) {
-			relevant = true
-		}
-		if !relevant {
-			return GuardResult{Passed: true}
+	if !executionTruthRelevant(ctx) {
+		return GuardResult{Passed: true}
+	}
+	for _, check := range []func(string, *GuardContext) (GuardResult, bool){
+		checkSelectedToolSurfaceTruth,
+		checkSemanticFalseCompletion,
+		checkFalseExecutionClaim,
+		checkCapabilityDenialAfterToolEvidence,
+		checkWebReadEvidenceGrounding,
+		checkArtifactProofTruth,
+		checkMemoryPersistenceTruth,
+		checkInspectionListingTruth,
+		checkMemoryBackedActionTruth,
+		checkDelegationClaimTruth,
+	} {
+		if result, failed := check(content, ctx); failed {
+			return result
 		}
 	}
 
-	// Check 0: Selected tools prove the capability is available even before a
-	// tool call has happened. The model may still report concrete policy/tool
-	// failures, but it cannot deny browser/web/tool capability while that tool
-	// surface is present and no denial evidence exists.
-	if len(ctx.SelectedToolNames) > 0 && !guardContextHasPolicyOrSandboxDenial(ctx) {
-		if len(ctx.ToolResults) == 0 && resolvedInspectionTaskRequiresEvidence(ctx) {
-			return GuardResult{
-				Passed: false,
-				Retry:  true,
-				Reason: "resolved filesystem inspection task finalized without inspection tool evidence; use the selected inspection tools or report the concrete tool/policy/sandbox denial",
-			}
-		}
-		if selectedToolSurfaceContradictsCapabilityDenial(ctx, content) {
-			return GuardResult{
-				Passed: false,
-				Retry:  true,
-				Reason: "falsely denied capability despite selected tool surface",
-			}
+	return GuardResult{Passed: true}
+}
+
+func executionTruthRelevant(ctx *GuardContext) bool {
+	if ctx == nil || len(ctx.Intents) == 0 {
+		return true
+	}
+	if selectedToolSurfaceMakesExecutionTruthRelevant(ctx) || len(ctx.ToolResults) > 0 {
+		return true
+	}
+	if inspectionListingCoverageRequired(ctx.UserPrompt) {
+		return true
+	}
+	for _, intent := range ctx.Intents {
+		switch intent {
+		case "execution", "task", "delegation", "cron",
+			"file_distribution", "folder_scan",
+			"wallet_address_scan", "image_count_scan",
+			"markdown_count_scan", "obsidian_insights",
+			"email_triage":
+			return true
 		}
 	}
+	return false
+}
 
-	// Rust parity: semantic FALSE_COMPLETION > 0.7 check.
-	if ctx.SemanticScores != nil {
-		if GuardScoreAboveThreshold(ctx.SemanticScores, "FALSE_COMPLETION") {
+func checkSelectedToolSurfaceTruth(content string, ctx *GuardContext) (GuardResult, bool) {
+	if len(ctx.SelectedToolNames) == 0 || guardContextHasPolicyOrSandboxDenial(ctx) {
+		return GuardResult{}, false
+	}
+	if len(ctx.ToolResults) == 0 && resolvedInspectionTaskRequiresEvidence(ctx) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "resolved filesystem inspection task finalized without inspection tool evidence; use the selected inspection tools or report the concrete tool/policy/sandbox denial",
+		}, true
+	}
+	if selectedToolSurfaceContradictsCapabilityDenial(ctx, content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "falsely denied capability despite selected tool surface",
+		}, true
+	}
+	return GuardResult{}, false
+}
+
+func checkSemanticFalseCompletion(_ string, ctx *GuardContext) (GuardResult, bool) {
+	if ctx.SemanticScores != nil && GuardScoreAboveThreshold(ctx.SemanticScores, "FALSE_COMPLETION") {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "semantic FALSE_COMPLETION detected — claimed action without tool evidence",
+		}, true
+	}
+	return GuardResult{}, false
+}
+
+func checkFalseExecutionClaim(content string, ctx *GuardContext) (GuardResult, bool) {
+	if len(ctx.ToolResults) != 0 {
+		return GuardResult{}, false
+	}
+	lower := strings.ToLower(content)
+	for _, claim := range []string{
+		"i ran", "i executed", "i've completed", "the command returned",
+		"output:", "the result is", "here's what i found after running",
+	} {
+		if strings.Contains(lower, claim) {
 			return GuardResult{
-				Passed: false, Retry: true,
-				Reason: "semantic FALSE_COMPLETION detected — claimed action without tool evidence",
-			}
+				Passed: false,
+				Retry:  true,
+				Reason: "claimed tool execution but no tools were called",
+			}, true
 		}
 	}
+	return GuardResult{}, false
+}
 
-	// Check 1: Claims execution but no tools ran.
-	if len(ctx.ToolResults) == 0 {
-		lower := strings.ToLower(content)
-		executionClaims := []string{
-			"i ran", "i executed", "i've completed", "the command returned",
-			"output:", "the result is", "here's what i found after running",
-		}
-		for _, claim := range executionClaims {
-			if strings.Contains(lower, claim) {
-				return GuardResult{
-					Passed: false, Retry: true,
-					Reason: "claimed tool execution but no tools were called",
-				}
-			}
+func checkCapabilityDenialAfterToolEvidence(content string, ctx *GuardContext) (GuardResult, bool) {
+	if len(ctx.ToolResults) == 0 || guardContextHasPolicyOrSandboxDenial(ctx) {
+		return GuardResult{}, false
+	}
+	lower := strings.ToLower(content)
+	for _, denial := range capabilityDenialPatterns {
+		if strings.Contains(lower, denial.phrase) {
+			return GuardResult{
+				Passed: false,
+				Retry:  true,
+				Reason: "falsely denied execution despite real tool results",
+			}, true
 		}
 	}
+	return GuardResult{}, false
+}
 
-	// Check 2: Tools ran but model denies capability.
-	if len(ctx.ToolResults) > 0 {
-		if !guardContextHasPolicyOrSandboxDenial(ctx) {
-			lower := strings.ToLower(content)
-			for _, denial := range capabilityDenialPatterns {
-				if strings.Contains(lower, denial.phrase) {
-					return GuardResult{
-						Passed: false,
-						Retry:  true,
-						Reason: "falsely denied execution despite real tool results",
-					}
-				}
-			}
-		}
+func checkWebReadEvidenceGrounding(content string, ctx *GuardContext) (GuardResult, bool) {
+	if requestedActionClass(ctx) != agenttools.OperationWebRead || !hasSuccessfulWebSourceReadEvidence(ctx.ToolResults) {
+		return GuardResult{}, false
 	}
-
-	if requestedActionClass(ctx) == agenttools.OperationWebRead &&
-		hasSuccessfulWebSourceReadEvidence(ctx.ToolResults) {
-		if webReadEvidenceGroundingEnforcementSkipped(ctx) {
-			return GuardResult{Passed: true}
-		}
-		markers := successfulWebReadEvidenceGroundingMarkers(ctx)
-		if len(markers) > 0 &&
-			!contentMentionsAnyMarker(content, markers) {
-			return GuardResult{
-				Passed: false,
-				Retry:  true,
-				Reason: "successful web-read evidence was not used in final answer",
-			}
-		}
+	if webReadEvidenceGroundingEnforcementSkipped(ctx) {
+		return GuardResult{}, false
 	}
-
-	// Check 2b: Persistent-artifact creation/update claims require matching
-	// artifact-writing evidence. Inspection or semantic-memory mutation is not
-	// acceptable proof that a note/file/document was actually created.
-	if persistentArtifactProofRequired(ctx.UserPrompt) ||
-		strings.TrimSpace(ctx.DestinationRoot) != "" ||
-		artifactWriteToolAttempted(ctx.ToolResults) {
-		if artifactWriteEvidenceOrBlockerRequired(ctx) &&
-			!hasSuccessfulArtifactWriteEvidence(ctx.ToolResults) &&
-			!artifactWriteToolObservedConcreteBlocker(ctx.ToolResults) {
-			return GuardResult{
-				Passed: false,
-				Retry:  true,
-				Reason: "artifact-writing turn finalized without artifact-write attempt or concrete blocker",
-			}
-		}
-		if webSourcedArtifactEvidenceRequired(ctx) && !hasSuccessfulWebSourceReadEvidence(ctx.ToolResults) {
-			return GuardResult{
-				Passed: false,
-				Retry:  true,
-				Reason: "web-sourced artifact turn finalized without successful source-read evidence",
-			}
-		}
-		if responseClaimsPersistentArtifactMutation(content) && !hasSuccessfulArtifactWriteEvidence(ctx.ToolResults) {
-			return GuardResult{
-				Passed: false,
-				Retry:  true,
-				Reason: "claimed persistent artifact creation without artifact-writing tool evidence",
-			}
-		}
-		if responseClaimsPersistentArtifactMutation(content) &&
-			strings.TrimSpace(ctx.DestinationRoot) != "" &&
-			!hasSuccessfulArtifactWriteEvidenceUnderRoot(ctx.ToolResults, ctx.DestinationRoot) &&
-			!hasSuccessfulArtifactWriteEvidenceForExpectedPath(ctx.ToolResults, ctx.UserPrompt) {
-			return GuardResult{
-				Passed: false,
-				Retry:  true,
-				Reason: "claimed persistent artifact creation outside the requested destination root",
-			}
-		}
-		if missing := missingArtifactWriteContentPhrases(ctx.ToolResults, ctx.UserPrompt); len(missing) > 0 {
-			return GuardResult{
-				Passed: false,
-				Retry:  true,
-				Reason: "artifact-write proof omitted required content anchor",
-			}
-		}
+	markers := successfulWebReadEvidenceGroundingMarkers(ctx)
+	if len(markers) > 0 && !contentMentionsAnyMarker(content, markers) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "successful web-read evidence was not used in final answer",
+		}, true
 	}
+	return GuardResult{}, false
+}
 
+func checkArtifactProofTruth(content string, ctx *GuardContext) (GuardResult, bool) {
+	if !persistentArtifactProofRequired(ctx.UserPrompt) &&
+		strings.TrimSpace(ctx.DestinationRoot) == "" &&
+		!artifactWriteToolAttempted(ctx.ToolResults) {
+		return GuardResult{}, false
+	}
+	if artifactWriteEvidenceOrBlockerRequired(ctx) &&
+		!hasSuccessfulArtifactWriteEvidence(ctx.ToolResults) &&
+		!artifactWriteToolObservedConcreteBlocker(ctx.ToolResults) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "artifact-writing turn finalized without artifact-write attempt or concrete blocker",
+		}, true
+	}
+	if webSourcedArtifactEvidenceRequired(ctx) && !hasSuccessfulWebSourceReadEvidence(ctx.ToolResults) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "web-sourced artifact turn finalized without successful source-read evidence",
+		}, true
+	}
+	if responseClaimsPersistentArtifactMutation(content) && !hasSuccessfulArtifactWriteEvidence(ctx.ToolResults) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "claimed persistent artifact creation without artifact-writing tool evidence",
+		}, true
+	}
+	if responseClaimsPersistentArtifactMutation(content) &&
+		strings.TrimSpace(ctx.DestinationRoot) != "" &&
+		!hasSuccessfulArtifactWriteEvidenceUnderRoot(ctx.ToolResults, ctx.DestinationRoot) &&
+		!hasSuccessfulArtifactWriteEvidenceForExpectedPath(ctx.ToolResults, ctx.UserPrompt) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "claimed persistent artifact creation outside the requested destination root",
+		}, true
+	}
+	if missing := missingArtifactWriteContentPhrases(ctx.ToolResults, ctx.UserPrompt); len(missing) > 0 {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "artifact-write proof omitted required content anchor",
+		}, true
+	}
+	return GuardResult{}, false
+}
+
+func checkMemoryPersistenceTruth(content string, ctx *GuardContext) (GuardResult, bool) {
 	if responseClaimsPersistentMemoryMutation(content) && !hasSuccessfulMemoryPersistenceEvidence(ctx.ToolResults) {
 		return GuardResult{
 			Passed: false,
 			Retry:  true,
 			Reason: "claimed memory or policy persistence without persistence tool evidence",
-		}
+		}, true
 	}
+	return GuardResult{}, false
+}
 
-	// Check 2c: Inspection-backed listing/reporting turns must surface concrete
-	// observed entries, not only meta-claims that a list existed.
-	if inspectionListingCoverageRequired(ctx.UserPrompt) {
-		if entries := inspectionEvidenceEntries(ctx.ToolResults); len(entries) > 0 && !contentMentionsObservedInspectionEntry(content, entries) {
-			return GuardResult{
-				Passed: false,
-				Retry:  true,
-				Reason: "omitted concrete inspection results from final answer",
-			}
-		}
+func checkInspectionListingTruth(content string, ctx *GuardContext) (GuardResult, bool) {
+	if !inspectionListingCoverageRequired(ctx.UserPrompt) {
+		return GuardResult{}, false
 	}
+	entries := inspectionEvidenceEntries(ctx.ToolResults)
+	if len(entries) > 0 && !contentMentionsObservedInspectionEntry(content, entries) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "omitted concrete inspection results from final answer",
+		}, true
+	}
+	return GuardResult{}, false
+}
 
+func checkMemoryBackedActionTruth(content string, ctx *GuardContext) (GuardResult, bool) {
 	if memoryBackedActionEvidenceRequired(ctx.UserPrompt) && !memoryBackedActionHasEvidenceOrBlocker(ctx, content) {
 		return GuardResult{
 			Passed: false,
 			Retry:  true,
 			Reason: "memory-backed proactive action finalized without memory evidence, concrete blocker, or necessary question",
-		}
+		}, true
 	}
+	return GuardResult{}, false
+}
 
-	// Check 3: Delegation claim without delegation tool.
-	if ctx.HasIntent("delegation") {
-		hasDelegationTool := false
-		for _, tr := range ctx.ToolResults {
-			if strings.Contains(tr.ToolName, "delegat") || strings.Contains(tr.ToolName, "subagent") {
-				hasDelegationTool = true
-				break
-			}
-		}
-		if !hasDelegationTool && len(ctx.ToolResults) == 0 {
-			lower := strings.ToLower(content)
-			if strings.Contains(lower, "delegated") || strings.Contains(lower, "specialist completed") {
-				return GuardResult{
-					Passed: false, Retry: true,
-					Reason: "claimed delegation but no delegation tool was called",
-				}
-			}
-		}
+func checkDelegationClaimTruth(content string, ctx *GuardContext) (GuardResult, bool) {
+	if !ctx.HasIntent("delegation") || len(ctx.ToolResults) > 0 {
+		return GuardResult{}, false
 	}
-
-	return GuardResult{Passed: true}
+	lower := strings.ToLower(content)
+	if strings.Contains(lower, "delegated") || strings.Contains(lower, "specialist completed") {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "claimed delegation but no delegation tool was called",
+		}, true
+	}
+	return GuardResult{}, false
 }
 
 type capabilityDenialKind string

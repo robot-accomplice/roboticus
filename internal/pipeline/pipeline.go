@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -145,6 +146,13 @@ type Pipeline struct {
 	obsidianVault    string   // configured Obsidian vault root for authoring destination resolution
 	cacheTTL         time.Duration
 	checkpointPolicy CheckpointPolicy
+	sessionLocksMu   sync.Mutex
+	sessionLocks     map[string]*pipelineSessionLock
+}
+
+type pipelineSessionLock struct {
+	mu   sync.Mutex
+	refs int
 }
 
 // PipelineDeps bundles dependencies for the Pipeline.
@@ -477,6 +485,9 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (*Outcome, 
 		defer p.dedup.Release(pc.dedupFP)
 	}
 
+	releaseSessionLock := p.acquireSessionSerializationLock(pc.cfg, pc.input)
+	defer releaseSessionLock()
+
 	// Stage 4: session resolution, consent, bot command, short-followup.
 	if out, err := p.stageSessionResolution(ctx, pc); out != nil || err != nil {
 		return out, err
@@ -586,6 +597,54 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (*Outcome, 
 	p.dashNotify("agent_idle", map[string]string{"agent_id": pc.input.AgentID})
 
 	return outcome, nil
+}
+
+func (p *Pipeline) acquireSessionSerializationLock(cfg Config, input Input) func() {
+	key := pipelineSessionSerializationKey(cfg, input)
+	if key == "" {
+		return func() {}
+	}
+	p.sessionLocksMu.Lock()
+	if p.sessionLocks == nil {
+		p.sessionLocks = make(map[string]*pipelineSessionLock)
+	}
+	lock := p.sessionLocks[key]
+	if lock == nil {
+		lock = &pipelineSessionLock{}
+		p.sessionLocks[key] = lock
+	}
+	lock.refs++
+	p.sessionLocksMu.Unlock()
+
+	lock.mu.Lock()
+	return func() {
+		lock.mu.Unlock()
+		p.sessionLocksMu.Lock()
+		lock.refs--
+		if lock.refs == 0 {
+			delete(p.sessionLocks, key)
+		}
+		p.sessionLocksMu.Unlock()
+	}
+}
+
+func pipelineSessionSerializationKey(cfg Config, input Input) string {
+	switch cfg.SessionResolution {
+	case SessionFromChannel:
+		if strings.TrimSpace(input.AgentID) == "" ||
+			strings.TrimSpace(input.Platform) == "" ||
+			strings.TrimSpace(input.ChatID) == "" {
+			return ""
+		}
+		return "channel:" + input.AgentID + ":" + input.Platform + ":" + input.ChatID
+	case SessionFromBody:
+		if strings.TrimSpace(input.SessionID) == "" {
+			return ""
+		}
+		return "session:" + input.SessionID
+	default:
+		return ""
+	}
 }
 
 // guardOutcome applies the guard chain to an outcome if guards are configured.

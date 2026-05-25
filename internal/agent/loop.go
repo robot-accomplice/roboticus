@@ -1686,50 +1686,15 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 			return ActionFinish, nil
 		}
 		if l.shouldTerminateReadOnlyExploration(session, tc.Function.Name) {
-			streak := l.currentReadOnlyExplorationStreak()
-			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-				obs.RecordEvent("loop_terminated", "error",
-					"terminated exploratory read-only tool churn",
-					"The framework stopped repeated read-only exploration because the turn was not making execution progress.",
-					map[string]any{
-						"reason_code":         "exploratory_tool_churn",
-						"tool_name":           tc.Function.Name,
-						"operation_class":     string(agenttools.OperationClassForName(tc.Function.Name)),
-						"exploration_streak":  streak,
-						"repeat_threshold":    max(1, l.config.MaxReadOnlyExploration),
-						"task_intent":         session.TaskIntent(),
-						"task_planned_action": session.TaskPlannedAction(),
-					},
-				)
-				obs.SetSummaryField("termination_cause", "exploratory_tool_churn")
-				obs.SetSummaryField("primary_diagnosis", "exploratory_tool_churn")
-			}
-			l.terminate("loop terminated: exploratory read-only tool churn")
-			session.AddAssistantMessage(
-				"I stopped because this direct execution turn kept gathering context without taking action. The framework treated that as exploratory churn instead of continuing to spend tool calls.",
-				nil,
-			)
+			l.terminateReadOnlyExploration(ctx, session, tc)
 			return ActionFinish, nil
 		}
 
 		// Error dedup: suppress duplicate failed tool calls (Rust: should_suppress_duplicate).
 		callKey := tc.Function.Name + ":" + tc.Function.Arguments
-		l.mu.Lock()
-		failCount := l.failedCalls[callKey]
-		l.mu.Unlock()
+		failCount := l.failedToolCallCount(callKey)
 		if failCount >= 2 {
-			l.resetReadOnlyExploration()
-			output := fmt.Sprintf("[Tool %s suppressed]: This call was already attempted and failed %d times", tc.Function.Name, failCount)
-			session.AddToolResult(tc.ID, tc.Function.Name, output, true)
-			l.recordToolExecution(ctx, ToolExecutionRecord{
-				TurnID:     core.TurnIDFromCtx(ctx),
-				ToolCallID: tc.ID,
-				ToolName:   tc.Function.Name,
-				Input:      tc.Function.Arguments,
-				Output:     output,
-				Status:     "suppressed",
-			})
-			log.Warn().Str("tool", tc.Function.Name).Int("failures", failCount).Msg("suppressing duplicate failed tool call")
+			l.suppressDuplicateFailedToolCall(ctx, session, tc, failCount)
 			continue
 		}
 		execToolName := tc.Function.Name
@@ -1765,7 +1730,6 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		if !toolAllowedForTurnSurface(session, execToolName) {
 			l.resetReadOnlyExploration()
 			output := fmt.Sprintf("[Tool %s rejected]: this tool was not on the selected tool surface for the current turn", tc.Function.Name)
-			session.AddToolResult(tc.ID, execToolName, output, true)
 			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
 				obs.RecordEvent("tool_call_blocked", "error",
 					"tool call blocked outside the selected tool surface",
@@ -1777,14 +1741,7 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 					},
 				)
 			}
-			l.recordToolExecution(ctx, ToolExecutionRecord{
-				TurnID:     core.TurnIDFromCtx(ctx),
-				ToolCallID: tc.ID,
-				ToolName:   execToolName,
-				Input:      tc.Function.Arguments,
-				Output:     output,
-				Status:     "out_of_surface",
-			})
+			l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, "out_of_surface", true, 0)
 			continue
 		}
 		if shouldBlockArtifactWriteBeforeSourceRead(session, execToolName) {
@@ -1793,7 +1750,6 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 				sourceTools = "the selected source-read tool"
 			}
 			output := fmt.Sprintf("[Tool %s rejected]: this web-sourced artifact-writing turn must collect successful source-read evidence first; continue by calling %s with the operator-provided source URL", execToolName, sourceTools)
-			session.AddToolResult(tc.ID, execToolName, output, true)
 			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
 				obs.RecordEvent("tool_call_blocked", "warning",
 					"artifact write blocked before source-read proof",
@@ -1805,14 +1761,7 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 					},
 				)
 			}
-			l.recordToolExecution(ctx, ToolExecutionRecord{
-				TurnID:     core.TurnIDFromCtx(ctx),
-				ToolCallID: tc.ID,
-				ToolName:   execToolName,
-				Input:      tc.Function.Arguments,
-				Output:     output,
-				Status:     "blocked_source_read_required",
-			})
+			l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, "blocked_source_read_required", true, 0)
 			continue
 		}
 		if shouldBlockRedundantSourceReadForArtifactWrite(session, execToolName) {
@@ -1821,7 +1770,6 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 				writeTools = "the selected artifact-writing tool"
 			}
 			output := fmt.Sprintf("[Tool %s rejected]: source-read evidence has already been collected for this artifact-writing turn; continue by calling %s and finalize only from typed artifact-write proof", execToolName, writeTools)
-			session.AddToolResult(tc.ID, execToolName, output, true)
 			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
 				obs.RecordEvent("tool_call_blocked", "warning",
 					"duplicate source-read blocked before artifact write",
@@ -1833,29 +1781,14 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 					},
 				)
 			}
-			l.recordToolExecution(ctx, ToolExecutionRecord{
-				TurnID:     core.TurnIDFromCtx(ctx),
-				ToolCallID: tc.ID,
-				ToolName:   execToolName,
-				Input:      tc.Function.Arguments,
-				Output:     output,
-				Status:     "blocked_duplicate_source_read",
-			})
+			l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, "blocked_duplicate_source_read", true, 0)
 			continue
 		}
 		// Execute the tool.
 		tool := l.tools.Get(execToolName)
 		if tool == nil {
 			l.resetReadOnlyExploration()
-			session.AddToolResult(tc.ID, execToolName, "unknown tool", true)
-			l.recordToolExecution(ctx, ToolExecutionRecord{
-				TurnID:     core.TurnIDFromCtx(ctx),
-				ToolCallID: tc.ID,
-				ToolName:   execToolName,
-				Input:      tc.Function.Arguments,
-				Output:     "unknown tool",
-				Status:     "unknown_tool",
-			})
+			l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, "unknown tool", "unknown_tool", true, 0)
 			continue
 		}
 
@@ -1908,7 +1841,6 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 			if callNorm.Reason != "" {
 				output += " (" + callNorm.Reason + ")"
 			}
-			session.AddToolResult(tc.ID, execToolName, output, true)
 			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
 				obs.RecordEvent("tool_call_normalization_failed", "error",
 					"tool-call arguments were rejected before execution",
@@ -1924,14 +1856,7 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 					},
 				)
 			}
-			l.recordToolExecution(ctx, ToolExecutionRecord{
-				TurnID:     core.TurnIDFromCtx(ctx),
-				ToolCallID: tc.ID,
-				ToolName:   execToolName,
-				Input:      tc.Function.Arguments,
-				Output:     output,
-				Status:     "invalid_arguments",
-			})
+			l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, "invalid_arguments", true, 0)
 			continue
 		}
 
@@ -2016,7 +1941,6 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		}
 		if output, blocked := validateMutationToolContract(execToolName, execArgs, session); blocked {
 			l.resetReadOnlyExploration()
-			session.AddToolResult(tc.ID, execToolName, output, true)
 			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
 				obs.RecordEvent("tool_call_contract_blocked", "warning",
 					"state-changing tool call blocked by mutation contract",
@@ -2028,14 +1952,7 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 					},
 				)
 			}
-			l.recordToolExecution(ctx, ToolExecutionRecord{
-				TurnID:     core.TurnIDFromCtx(ctx),
-				ToolCallID: tc.ID,
-				ToolName:   execToolName,
-				Input:      execArgs,
-				Output:     output,
-				Status:     "invalid_arguments",
-			})
+			l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, "invalid_arguments", true, 0)
 			continue
 		}
 		replayFingerprint := agenttools.ReplayFingerprintForCall(execToolName, execArgs)
@@ -2047,7 +1964,6 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		}
 		if successCount > 0 && agenttools.RequiresReplayProtection(execToolName) {
 			output := fmt.Sprintf("[Tool %s suppressed]: duplicate replay of a successful side-effecting call was blocked to avoid repeating non-idempotent work", execToolName)
-			session.AddToolResult(tc.ID, execToolName, output, false)
 			replayReason := "a prior successful execution made the duplicate call replay-risky"
 			if replayFingerprint.Resource != "" {
 				replayReason = fmt.Sprintf("a prior successful execution already mutated %s in this turn", replayFingerprint.Resource)
@@ -2069,14 +1985,7 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 					},
 				)
 			}
-			l.recordToolExecution(ctx, ToolExecutionRecord{
-				TurnID:     core.TurnIDFromCtx(ctx),
-				ToolCallID: tc.ID,
-				ToolName:   execToolName,
-				Input:      execArgs,
-				Output:     output,
-				Status:     "suppressed_replay",
-			})
+			l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, "suppressed_replay", false, 0)
 			log.Warn().
 				Str("tool", execToolName).
 				Str("protected_resource", replayFingerprint.Resource).
@@ -2098,7 +2007,6 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 			case policy.ToolBlocked:
 				l.resetReadOnlyExploration()
 				output := policy.FormatBlockedToolResult(execToolName)
-				session.AddToolResult(tc.ID, execToolName, output, true)
 				if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
 					obs.RecordEvent("tool_call_blocked_by_approval", "error",
 						"tool call blocked by approval policy",
@@ -2110,14 +2018,7 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 						},
 					)
 				}
-				l.recordToolExecution(ctx, ToolExecutionRecord{
-					TurnID:     core.TurnIDFromCtx(ctx),
-					ToolCallID: tc.ID,
-					ToolName:   execToolName,
-					Input:      execArgs,
-					Output:     output,
-					Status:     "blocked",
-				})
+				l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, "blocked", true, 0)
 				log.Warn().Str("tool", execToolName).Str("session", session.ID).Msg("tool call blocked by approval classification")
 				continue
 			case policy.ToolGated:
@@ -2146,15 +2047,7 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 			if decision.Denied() {
 				l.resetReadOnlyExploration()
 				result := policy.FormatDeniedToolResult(execToolName, decision, session.Authority, session.SecurityClaim)
-				session.AddToolResult(tc.ID, execToolName, result, true)
-				l.recordToolExecution(ctx, ToolExecutionRecord{
-					TurnID:     core.TurnIDFromCtx(ctx),
-					ToolCallID: tc.ID,
-					ToolName:   execToolName,
-					Input:      execArgs,
-					Output:     result,
-					Status:     "denied",
-				})
+				l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, result, "denied", true, 0)
 				log.Warn().Str("tool", execToolName).Str("reason", decision.Reason).Str("session", session.ID).Msg("tool call denied by policy")
 				continue
 			}
@@ -2178,16 +2071,7 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 			})
 			l.mu.Unlock()
 			output := fmt.Sprintf("error: %v", err)
-			session.AddToolResult(tc.ID, execToolName, output, true)
-			l.recordToolExecution(ctx, ToolExecutionRecord{
-				TurnID:     core.TurnIDFromCtx(ctx),
-				ToolCallID: tc.ID,
-				ToolName:   execToolName,
-				Input:      execArgs,
-				Output:     output,
-				Status:     "error",
-				DurationMs: toolDuration,
-			})
+			l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, "error", true, toolDuration)
 			continue
 		}
 
@@ -2272,6 +2156,45 @@ func singleInspectionRoot(session *Session) string {
 		return ""
 	}
 	return strings.TrimSpace(roots[0])
+}
+
+func (l *Loop) terminateReadOnlyExploration(ctx context.Context, session *Session, tc llm.ToolCall) {
+	streak := l.currentReadOnlyExplorationStreak()
+	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+		obs.RecordEvent("loop_terminated", "error",
+			"terminated exploratory read-only tool churn",
+			"The framework stopped repeated read-only exploration because the turn was not making execution progress.",
+			map[string]any{
+				"reason_code":         "exploratory_tool_churn",
+				"tool_name":           tc.Function.Name,
+				"operation_class":     string(agenttools.OperationClassForName(tc.Function.Name)),
+				"exploration_streak":  streak,
+				"repeat_threshold":    max(1, l.config.MaxReadOnlyExploration),
+				"task_intent":         session.TaskIntent(),
+				"task_planned_action": session.TaskPlannedAction(),
+			},
+		)
+		obs.SetSummaryField("termination_cause", "exploratory_tool_churn")
+		obs.SetSummaryField("primary_diagnosis", "exploratory_tool_churn")
+	}
+	l.terminate("loop terminated: exploratory read-only tool churn")
+	session.AddAssistantMessage(
+		"I stopped because this direct execution turn kept gathering context without taking action. The framework treated that as exploratory churn instead of continuing to spend tool calls.",
+		nil,
+	)
+}
+
+func (l *Loop) failedToolCallCount(callKey string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.failedCalls[callKey]
+}
+
+func (l *Loop) suppressDuplicateFailedToolCall(ctx context.Context, session *Session, tc llm.ToolCall, failCount int) {
+	l.resetReadOnlyExploration()
+	output := fmt.Sprintf("[Tool %s suppressed]: This call was already attempted and failed %d times", tc.Function.Name, failCount)
+	l.addToolResultAndRecord(ctx, session, tc, tc.Function.Name, tc.Function.Arguments, output, "suppressed", true, 0)
+	log.Warn().Str("tool", tc.Function.Name).Int("failures", failCount).Msg("suppressing duplicate failed tool call")
 }
 
 func toolAllowedForTurnSurface(session *Session, toolName string) bool {
@@ -3134,4 +3057,17 @@ func (l *Loop) recordToolExecution(ctx context.Context, rec ToolExecutionRecord)
 	if err := l.recorder.RecordToolExecution(ctx, rec); err != nil {
 		log.Warn().Err(err).Str("tool", rec.ToolName).Str("turn", rec.TurnID).Msg("failed to persist tool execution record")
 	}
+}
+
+func (l *Loop) addToolResultAndRecord(ctx context.Context, session *Session, tc llm.ToolCall, toolName, input, output, status string, isError bool, durationMs int64) {
+	session.AddToolResult(tc.ID, toolName, output, isError)
+	l.recordToolExecution(ctx, ToolExecutionRecord{
+		TurnID:     core.TurnIDFromCtx(ctx),
+		ToolCallID: tc.ID,
+		ToolName:   toolName,
+		Input:      input,
+		Output:     output,
+		Status:     status,
+		DurationMs: durationMs,
+	})
 }

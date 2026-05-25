@@ -1106,9 +1106,9 @@
       "severity": "critical",
       "status": "in-progress",
       "owner": "maintainer",
-      "summary": "The 2026-05-25 code audit identified release-blocking financial-correctness, untrusted-input, control-surface, SSRF, lease-idempotency, shutdown, and guard-coverage findings. C1 wallet nonce serialization, C2 query_table SQL injection, H1 Telegram webhook authentication, durable inbound channel deduplication, H2 websocket control-surface loopback enforcement, H3 DNS-rebinding-safe http_fetch resolution, H4 cron lease heartbeat/claim-time schedule advancement, and H5 wallet poller waitgroup ownership now have focused implementations and package-level regression coverage. Remaining guard-coverage and loop refactor findings continue in severity order unless superseded by validated evidence.",
+      "summary": "The 2026-05-25 code audit identified release-blocking financial-correctness, untrusted-input, control-surface, SSRF, lease-idempotency, shutdown, and guard-coverage findings. C1 wallet nonce serialization, C2 query_table SQL injection, H1 Telegram webhook authentication, durable inbound channel deduplication, H2 websocket control-surface loopback enforcement, H3 DNS-rebinding-safe http_fetch resolution, H4 cron lease heartbeat/claim-time schedule advancement, H5 wallet poller waitgroup ownership, H8 turnstate off-pipeline diagnostic coverage, H7 non-success tool-result recording deduplication, M1 truth-guard decomposition, M2 benchmark intent relevance profile extraction, M4 same-session ingress serialization, M5 background-worker backpressure, and M6 MCP SSE POST timeout separation now have focused implementations or package-level regression coverage. Remaining Loop.act stage extraction and medium findings continue in severity order unless superseded by validated evidence.",
       "dependency": "Architecture rules, focused tests, and audited release gates",
-      "nextAction": "Implement focused tests for H8 guard/turnstate coverage gaps and start reducing Loop.act guard duplication where directly needed by those tests.",
+      "nextAction": "Extract Loop.act guard stages behind focused regressions, then continue medium and low audit findings in severity order.",
       "evidenceNeeded": [
         "C1 regression proving concurrent/back-to-back wallet sends allocate unique nonces through one seam: `go test ./internal/wallet -count=1` passed after implementation",
         "C2 regression proving raw SQL predicates are rejected and safe parameterized predicates still work: `go test ./internal/agent/tools -count=1` passed after implementation",
@@ -1118,7 +1118,14 @@
         "H3 regression proving http_fetch validates public DNS answers and rejects a public-to-private rebinding at connection time: `go test ./internal/agent/tools -run 'TestHTTPFetchToolRejectsDNSRebindAtDialTime|TestPublicIPForHostRejectsMixedPublicAndPrivateAnswers' -count=1` passed after implementation",
         "H4 regression proving cron jobs advance next_run_at at claim time and renew held leases during long execution: `go test ./internal/schedule -run 'TestClaimJobExecutionAdvancesNextRunAtBeforeExecutor|TestExecuteJobRenewsLeaseWhileRunning' -count=1` passed after implementation",
         "H5 regression proving wallet poller loop participates in daemon waitgroup ownership until context cancellation: `go test ./internal/daemon -run TestStartWalletPollerLoopUsesWaitGroup -count=1` passed after implementation",
-        "H1-H8 focused tests or documented superseding evidence",
+        "H8 regression proving turnstate.Analyze remains deterministic/read-only when running without off-pipeline LLM analysis: `go test ./internal/turnstate -count=1` passed after implementation",
+        "H7 regression preserving tool-loop behavior after centralizing non-success tool result plus execution recording: `go test ./internal/agent ./internal/turnstate -count=1` passed after implementation",
+        "M1 regression preserving truthfulness guard behavior after decomposing ExecutionTruthGuard into named predicate checks: `go test ./internal/pipeline -run 'Test.*TruthGuard|Test.*Guard' -count=1` passed after implementation",
+        "M2 regression proving benchmark intent relevance now uses explicit package-level profiles and representative tool/coding/memory signals still score correctly: `go test ./internal/llm -run 'TestScoreIntentRelevance|TestScoreCoding|TestScoreToolUse' -count=1` passed after implementation",
+        "M4 regression proving same channel/session scopes serialize through the pipeline while different chat scopes keep parallel execution: `go test ./internal/pipeline -run 'TestPipelineSerializesSameChannelScope|TestPipelineDoesNotSerializeDifferentChannelScopes' -count=1` passed after implementation",
+        "M5 regression proving saturated background workers do not run work synchronously on caller ingress loops: `go test ./internal/core -run 'TestBackgroundWorker' -count=1` passed after implementation",
+        "M6 regression proving MCP SSE outbound POSTs time out independently without closing long-lived stream reads: `go test ./internal/mcp -run 'TestSSETransport_UsesSeparatePostTimeoutWithoutTimingOutStream|TestSSETransport_Send' -count=1` passed after implementation",
+        "H6 Loop.act guard-stage extraction evidence",
         "Full local gates after audit remediation"
       ],
       "itemIds": []
