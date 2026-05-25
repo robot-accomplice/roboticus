@@ -208,6 +208,49 @@
       }
     },
     {
+      "id": "money-moving-single-transaction-seam",
+      "title": "Money movement uses one serialized transaction seam",
+      "summary": "All EVM transaction broadcasts must pass through a single wallet transaction manager that serializes nonce allocation through broadcast and records structured financial evidence.",
+      "category": "Security",
+      "criticality": "critical",
+      "order": 82,
+      "source": "maintainer",
+      "rationale": "The v1.1.0 code audit found nonce reuse risk when back-to-back or concurrent sends fetched mined-only transaction counts independently. Financial correctness requires systemic serialization and idempotency, not per-caller discipline.",
+      "appliesTo": [
+        "wallet",
+        "yield",
+        "agency financial actions",
+        "cron financial actions",
+        "transaction broadcasting"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
+      "id": "untrusted-ingress-auth-dedup",
+      "title": "Authenticate and deduplicate untrusted ingress",
+      "summary": "External or channel-originated input must be authenticated, deduplicated when the platform is at-least-once, normalized, and recorded before it can drive tool-capable agent behavior.",
+      "category": "Security",
+      "criticality": "critical",
+      "order": 84,
+      "source": "maintainer",
+      "rationale": "The v1.1.0 code audit found unauthenticated webhook and unbounded agent-query surfaces. Treating ingress as a formal trust boundary prevents connector-specific patches and repeated side effects.",
+      "appliesTo": [
+        "webhooks",
+        "channels",
+        "API routes",
+        "websocket controls",
+        "plugin tools",
+        "agent database tools"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
       "id": "search-uses-api-not-consumer-browser",
       "title": "Search uses APIs, not consumer browser scraping",
       "summary": "Google, DuckDuckGo, and similar CAPTCHA-gated consumer search pages must not be operated through normal browser sessions as canonical search tools; configured search APIs or gateways are required.",

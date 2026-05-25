@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -42,9 +43,12 @@ type WalletConfig struct {
 
 // Wallet manages an Ethereum-compatible HD wallet.
 type Wallet struct {
-	cfg        WalletConfig
-	privateKey *ecdsa.PrivateKey
-	address    string
+	cfg               WalletConfig
+	privateKey        *ecdsa.PrivateKey
+	address           string
+	txMu              sync.Mutex
+	nextPendingNonce  uint64
+	pendingNonceReady bool
 }
 
 // NewWallet creates or loads a wallet.
@@ -349,7 +353,16 @@ func (w *Wallet) GetChainID() (uint64, error) {
 
 // GetTransactionCount returns the nonce for the wallet address.
 func (w *Wallet) GetTransactionCount() (uint64, error) {
-	result, err := w.rpcCall("eth_getTransactionCount", []any{w.address, "latest"})
+	return w.transactionCount("latest")
+}
+
+// GetPendingTransactionCount returns the next nonce including pending mempool transactions.
+func (w *Wallet) GetPendingTransactionCount() (uint64, error) {
+	return w.transactionCount("pending")
+}
+
+func (w *Wallet) transactionCount(tag string) (uint64, error) {
+	result, err := w.rpcCall("eth_getTransactionCount", []any{w.address, tag})
 	if err != nil {
 		return 0, err
 	}
@@ -360,6 +373,20 @@ func (w *Wallet) GetTransactionCount() (uint64, error) {
 	nonce := new(big.Int)
 	nonce.SetString(strings.TrimPrefix(hexVal, "0x"), 16)
 	return nonce.Uint64(), nil
+}
+
+func (w *Wallet) allocatePendingNonceLocked() (uint64, error) {
+	chainNonce, err := w.GetPendingTransactionCount()
+	if err != nil {
+		return 0, err
+	}
+	if !w.pendingNonceReady || chainNonce > w.nextPendingNonce {
+		w.nextPendingNonce = chainNonce
+	}
+	nonce := w.nextPendingNonce
+	w.nextPendingNonce++
+	w.pendingNonceReady = true
+	return nonce, nil
 }
 
 // ValidateAddress checks that addr is a valid Ethereum address: "0x" prefix + 40 hex chars.
@@ -418,7 +445,25 @@ func (w *Wallet) SendTransactionWithParams(to string, value *big.Int, data []byt
 		return "", fmt.Errorf("wallet: no RPC URL")
 	}
 
-	raw, err := w.BuildSignedTx(to, value, data, params)
+	w.txMu.Lock()
+	defer w.txMu.Unlock()
+
+	nonceSource := "explicit"
+	if params.Nonce == nil {
+		nonce, err := w.allocatePendingNonceLocked()
+		if err != nil {
+			return "", fmt.Errorf("wallet: fetching pending nonce: %w", err)
+		}
+		params.Nonce = NonceVal(nonce)
+		nonceSource = "pending"
+	}
+
+	sendValue := value
+	if sendValue == nil {
+		sendValue = new(big.Int)
+	}
+
+	raw, err := w.BuildSignedTx(to, sendValue, data, params)
 	if err != nil {
 		return "", err
 	}
@@ -430,8 +475,10 @@ func (w *Wallet) SendTransactionWithParams(to string, value *big.Int, data []byt
 
 	log.Info().
 		Str("to", to).
-		Str("value", value.String()).
+		Str("value", sendValue.String()).
 		Int("data_len", len(data)).
+		Uint64("nonce", *params.Nonce).
+		Str("nonce_source", nonceSource).
 		Str("tx_hash", txHash).
 		Msg("wallet: EIP-1559 transaction sent")
 
@@ -439,7 +486,8 @@ func (w *Wallet) SendTransactionWithParams(to string, value *big.Int, data []byt
 }
 
 // BuildSignedTx constructs and signs an EIP-1559 (type 2) transaction,
-// returning the raw bytes ready for eth_sendRawTransaction.
+// returning the raw bytes ready for eth_sendRawTransaction. It does not reserve
+// a nonce; callers that intend to broadcast should use SendTransactionWithParams.
 func (w *Wallet) BuildSignedTx(to string, value *big.Int, data []byte, params TxParams) ([]byte, error) {
 	// Resolve defaults.
 	var nonce uint64

@@ -1,7 +1,7 @@
 # Architecture Rules for Contributors and AI Assistants
 
 This document codifies the development requirements for clean code and clean
-architecture in Goboticus. It is both a normative rulebook and an
+architecture in Roboticus. It is both a normative rulebook and an
 architectural explanation for human contributors and AI coding assistants
 working in this repository.
 
@@ -13,7 +13,7 @@ update both documents to remove the ambiguity before merging.
 The visual companion to this document is
 [docs/architecture-rules-diagrams.md](docs/architecture-rules-diagrams.md).
 
-Goboticus is built around a simple architectural model:
+Roboticus is built around a simple architectural model:
 
 - connectors are transport adapters
 - the pipeline is the single behavioral authority
@@ -52,7 +52,7 @@ These rules apply most strongly to:
 
 ### Rationale
 
-These are the areas where Goboticus is most vulnerable to architectural drift.
+These are the areas where Roboticus is most vulnerable to architectural drift.
 The common failure mode is not missing code. It is code being added at the
 wrong seam.
 
@@ -75,7 +75,7 @@ architecture.
 
 ### Rationale
 
-Goboticus has multiple entry points into the same behavioral core. A bug in
+Roboticus has multiple entry points into the same behavioral core. A bug in
 one path is often a divergence from the shared path, not a justification for a
 local patch. The correct first question is not "how do I fix this route?" but
 "where does this behavior actually belong?"
@@ -263,9 +263,30 @@ such API/gateway is configured, the search tool MUST be unavailable rather than
 advertising a brittle capability. Browser tools remain for user-visible pages
 and applications, not CAPTCHA-gated search-result scraping.
 
+Money-moving operations require a single serialized transaction seam. Wallet
+keys, transaction construction, nonce allocation, signing, broadcasting,
+receipt tracking, retry, and idempotency are separate responsibilities, but any
+path that broadcasts an EVM transaction MUST pass through one wallet
+transaction manager that serializes nonce allocation through broadcast. Code
+MUST NOT fetch a mined-only nonce and independently build/broadcast multiple
+transactions from concurrent goroutines or back-to-back operations. Financial
+side effects MUST preserve structured evidence for nonce source, allocated
+nonce, transaction hash, sender, destination, chain, retry/idempotency key, and
+terminal outcome.
+
+Untrusted ingress requires one authenticated and deduplicated boundary before
+agent execution. Webhooks, public API routes, channel adapters, plugin
+surfaces, browser-submitted controls, mail, and future connectors MUST reject
+unauthenticated or malformed input before invoking pipeline/tool-capable
+behavior, and SHOULD persist enough platform/message identity to skip
+at-least-once redelivery without repeating side effects. Any tool that exposes
+shared database reads to model- or user-controlled input MUST use a bounded
+parser and parameterized query plan, or an isolated read-only store; raw
+predicate concatenation is not allowed.
+
 #### Rationale
 
-Goboticus uses a factory-oriented architecture. The unified pipeline is the
+Roboticus uses a factory-oriented architecture. The unified pipeline is the
 factory. It takes normalized input, runs the behavioral stages of an agent
 turn, and produces an outcome. Connectors are adapters around that factory.
 They translate transport shapes into pipeline-friendly input and translate
@@ -329,7 +350,7 @@ one connector unless that exception is explicitly documented in
 #### Rationale
 
 The pipeline is the single behavioral authority for agent turns. It is where
-Goboticus expresses:
+Roboticus expresses:
 
 - what an agent turn is
 - how turns are persisted
@@ -460,7 +481,7 @@ shared logic. Pipeline-owned modules MUST NOT depend back on `internal/api`.
 
 #### Rationale
 
-Goboticus follows clean architecture by keeping dependencies pointed inward
+Roboticus follows clean architecture by keeping dependencies pointed inward
 toward reusable behavior and away from transport-specific details.
 
 In practical terms:
@@ -571,7 +592,7 @@ require a broader refactor.
 
 #### Rationale
 
-In Goboticus, duplication across connectors is especially dangerous because it
+In Roboticus, duplication across connectors is especially dangerous because it
 creates false parity. Two entry points may appear equivalent while quietly
 drifting apart over time.
 
@@ -630,7 +651,7 @@ Contributors MUST NOT:
 
 #### Rationale
 
-Goboticus has many surfaces over the same engine. Without discipline, bug fixes
+Roboticus has many surfaces over the same engine. Without discipline, bug fixes
 naturally drift toward connector-local patches. That is how parity rot happens.
 
 ### 7.2 Streaming Is Not a Separate Product
@@ -727,7 +748,7 @@ replace them.
 
 Architecture is not real unless the repository can defend it.
 
-Goboticus uses both structural tests and behavioral tests:
+Roboticus uses both structural tests and behavioral tests:
 
 - structural tests protect boundaries and dependency direction
 - behavioral tests verify that the intended owner still owns the behavior
