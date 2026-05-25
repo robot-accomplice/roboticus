@@ -164,7 +164,7 @@ func (d *Daemon) run(ctx context.Context) {
 	}
 
 	// Start wallet balance poller.
-	startWalletPoller(ctx, d.cfg, d.store, d.appState.Keystore)
+	startWalletPoller(ctx, d.cfg, d.store, d.appState.Keystore, &d.wg)
 
 	// Treasury refresh loop — derives treasury_state from cached wallet balances
 	// on its own slower cadence, not the application-health heartbeat.

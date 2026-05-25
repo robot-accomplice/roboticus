@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/big"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -17,7 +18,7 @@ import (
 // startWalletPoller periodically fetches on-chain balances and caches them in
 // the wallet_balances table. The poll interval is configurable via
 // wallet.balance_poll_seconds (default 60s, minimum 10s to respect RPC rate limits).
-func startWalletPoller(ctx context.Context, cfg *core.Config, store *db.Store, ks *core.Keystore) {
+func startWalletPoller(ctx context.Context, cfg *core.Config, store *db.Store, ks *core.Keystore, wg *sync.WaitGroup) {
 	interval := cfg.Wallet.BalancePollSeconds
 	if interval <= 0 {
 		log.Info().Msg("wallet balance poller disabled (balance_poll_seconds=0)")
@@ -107,21 +108,33 @@ func startWalletPoller(ctx context.Context, cfg *core.Config, store *db.Store, k
 		return
 	}
 
-	ticker := time.NewTicker(time.Duration(interval) * time.Second)
-	go func() {
-		// Poll immediately on startup, then on interval.
+	startWalletPollerLoop(ctx, time.Duration(interval)*time.Second, wg, func(ctx context.Context) {
 		pollWalletBalance(ctx, w, store)
+	})
+	log.Info().Int("interval_s", interval).Msg("wallet balance poller started")
+}
+
+func startWalletPollerLoop(ctx context.Context, interval time.Duration, wg *sync.WaitGroup, poll func(context.Context)) {
+	ticker := time.NewTicker(interval)
+	if wg != nil {
+		wg.Add(1)
+	}
+	go func() {
+		if wg != nil {
+			defer wg.Done()
+		}
+		defer ticker.Stop()
+		// Poll immediately on startup, then on interval.
+		poll(ctx)
 		for {
 			select {
 			case <-ctx.Done():
-				ticker.Stop()
 				return
 			case <-ticker.C:
-				pollWalletBalance(ctx, w, store)
+				poll(ctx)
 			}
 		}
 	}()
-	log.Info().Int("interval_s", interval).Msg("wallet balance poller started")
 }
 
 func pollWalletBalance(ctx context.Context, w *wallet.Wallet, store *db.Store) {
