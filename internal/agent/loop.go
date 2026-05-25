@@ -1828,63 +1828,11 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 			continue
 		}
 
-		// Approval gating. Blocked tools are rejected outright; gated
-		// tools currently log a warning and proceed (the human-approval
-		// flow is owned by the API/UX layer in pipeline). This is the
-		// single authoritative call site for `policy.ApprovalManager.
-		// ClassifyTool` — the loop must consult the manager before the
-		// policy engine so blocked tools never reach the registry, and
-		// before recording a "denied" outcome that mixes blocked with
-		// policy-denied semantics.
-		if l.approvals != nil {
-			switch l.approvals.ClassifyTool(execToolName) {
-			case policy.ToolBlocked:
-				l.resetReadOnlyExploration()
-				output := policy.FormatBlockedToolResult(execToolName)
-				if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-					obs.RecordEvent("tool_call_blocked_by_approval", "error",
-						"tool call blocked by approval policy",
-						"The framework rejected a tool call because the operator listed the tool under approvals.blocked_tools.",
-						map[string]any{
-							"tool_call_id": tc.ID,
-							"tool_name":    execToolName,
-							"reason_code":  "tool_blocked",
-						},
-					)
-				}
-				l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, "blocked", true, 0)
-				log.Warn().Str("tool", execToolName).Str("session", session.ID).Msg("tool call blocked by approval classification")
-				continue
-			case policy.ToolGated:
-				if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-					obs.RecordEvent("tool_call_gated", "warning",
-						"gated tool executed without explicit approval",
-						"The framework executed a tool that was configured as gated. Until human-in-the-loop approvals are wired through the API layer, gated tools proceed with a warning so the operator sees the call in audit logs.",
-						map[string]any{
-							"tool_call_id": tc.ID,
-							"tool_name":    execToolName,
-							"reason_code":  "tool_gated",
-						},
-					)
-				}
-				log.Warn().Str("tool", execToolName).Str("session", session.ID).Msg("gated tool executed without explicit approval flow")
-			}
+		if l.enforceApprovalGate(ctx, session, tc, execToolName, execArgs) {
+			continue
 		}
-
-		// Policy check.
-		if l.policy != nil {
-			decision := l.policy.EvaluateWithTools(&policy.ToolCallRequest{
-				ToolName:  execToolName,
-				Arguments: execArgs,
-				Authority: session.Authority,
-			}, l.tools)
-			if decision.Denied() {
-				l.resetReadOnlyExploration()
-				result := policy.FormatDeniedToolResult(execToolName, decision, session.Authority, session.SecurityClaim)
-				l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, result, "denied", true, 0)
-				log.Warn().Str("tool", execToolName).Str("reason", decision.Reason).Str("session", session.ID).Msg("tool call denied by policy")
-				continue
-			}
+		if l.enforceToolPolicy(ctx, session, tc, execToolName, execArgs) {
+			continue
 		}
 
 		toolStart := time.Now()
@@ -1894,16 +1842,7 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		if err != nil {
 			l.resetReadOnlyExploration()
 			// Record failure for error dedup.
-			l.mu.Lock()
-			l.failedCalls[callKey]++
-			l.traceEntries = append(l.traceEntries, ReactTraceEntry{
-				ToolName:      execToolName,
-				DurationMs:    toolDuration,
-				Success:       false,
-				ResultSummary: truncate(err.Error(), 120),
-				Source:        "builtin",
-			})
-			l.mu.Unlock()
+			l.recordFailedToolTrace(callKey, execToolName, toolDuration, err)
 			output := fmt.Sprintf("error: %v", err)
 			l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, "error", true, toolDuration)
 			continue
@@ -1944,16 +1883,7 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 			}
 		}
 
-		// Record in flight recorder.
-		l.mu.Lock()
-		l.traceEntries = append(l.traceEntries, ReactTraceEntry{
-			ToolName:      execToolName,
-			DurationMs:    toolDuration,
-			Success:       true,
-			ResultSummary: truncate(result.Output, 120),
-			Source:        result.Source,
-		})
-		l.mu.Unlock()
+		l.recordSuccessfulToolTrace(execToolName, toolDuration, result)
 
 		session.AddToolResultWithMetadata(tc.ID, execToolName, result.Output, result.Metadata, false)
 		if agenttools.RequiresReplayProtection(execToolName) {
@@ -1979,6 +1909,91 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 	}
 
 	return ActionObserve, nil
+}
+
+func (l *Loop) enforceApprovalGate(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string) bool {
+	if l.approvals == nil {
+		return false
+	}
+	// Blocked tools are rejected outright; gated tools currently log a warning
+	// and proceed until the API/UX human-approval flow is wired through.
+	switch l.approvals.ClassifyTool(execToolName) {
+	case policy.ToolBlocked:
+		l.resetReadOnlyExploration()
+		output := policy.FormatBlockedToolResult(execToolName)
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("tool_call_blocked_by_approval", "error",
+				"tool call blocked by approval policy",
+				"The framework rejected a tool call because the operator listed the tool under approvals.blocked_tools.",
+				map[string]any{
+					"tool_call_id": tc.ID,
+					"tool_name":    execToolName,
+					"reason_code":  "tool_blocked",
+				},
+			)
+		}
+		l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, "blocked", true, 0)
+		log.Warn().Str("tool", execToolName).Str("session", session.ID).Msg("tool call blocked by approval classification")
+		return true
+	case policy.ToolGated:
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("tool_call_gated", "warning",
+				"gated tool executed without explicit approval",
+				"The framework executed a tool that was configured as gated. Until human-in-the-loop approvals are wired through the API layer, gated tools proceed with a warning so the operator sees the call in audit logs.",
+				map[string]any{
+					"tool_call_id": tc.ID,
+					"tool_name":    execToolName,
+					"reason_code":  "tool_gated",
+				},
+			)
+		}
+		log.Warn().Str("tool", execToolName).Str("session", session.ID).Msg("gated tool executed without explicit approval flow")
+	}
+	return false
+}
+
+func (l *Loop) enforceToolPolicy(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string) bool {
+	if l.policy == nil {
+		return false
+	}
+	decision := l.policy.EvaluateWithTools(&policy.ToolCallRequest{
+		ToolName:  execToolName,
+		Arguments: execArgs,
+		Authority: session.Authority,
+	}, l.tools)
+	if !decision.Denied() {
+		return false
+	}
+	l.resetReadOnlyExploration()
+	result := policy.FormatDeniedToolResult(execToolName, decision, session.Authority, session.SecurityClaim)
+	l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, result, "denied", true, 0)
+	log.Warn().Str("tool", execToolName).Str("reason", decision.Reason).Str("session", session.ID).Msg("tool call denied by policy")
+	return true
+}
+
+func (l *Loop) recordFailedToolTrace(callKey, execToolName string, toolDuration int64, err error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.failedCalls[callKey]++
+	l.traceEntries = append(l.traceEntries, ReactTraceEntry{
+		ToolName:      execToolName,
+		DurationMs:    toolDuration,
+		Success:       false,
+		ResultSummary: truncate(err.Error(), 120),
+		Source:        "builtin",
+	})
+}
+
+func (l *Loop) recordSuccessfulToolTrace(execToolName string, toolDuration int64, result *ToolResult) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.traceEntries = append(l.traceEntries, ReactTraceEntry{
+		ToolName:      execToolName,
+		DurationMs:    toolDuration,
+		Success:       true,
+		ResultSummary: truncate(result.Output, 120),
+		Source:        result.Source,
+	})
 }
 
 func (l *Loop) resolveExecutableToolName(ctx context.Context, session *Session, tc llm.ToolCall) string {
