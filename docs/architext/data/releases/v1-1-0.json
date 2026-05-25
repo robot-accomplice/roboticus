@@ -248,13 +248,14 @@
         "title": "Final release gates after latest changes",
         "kind": "test",
         "status": "blocked",
-        "summary": "Final release gates remain blocked by live/manual evidence blockers, cross-platform Piper publication proof, and final release-candidate gates after any additional code changes. The latest full local behavior soak `/tmp/roboticus-v1.1.0-final-local-behavior-soak-after-web-evidence-projection-20260522-20260522-165053.json` and latest DeepSeek diagnostic behavior soak `/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-after-web-evidence-projection-20260522-20260522-171952.json` both passed 37/37 with all scorecard families at A, zero release-gate findings, and zero retry-model waits after central web-read evidence projection. Windows validation exposed portable-test gaps in voice fixtures, POSIX permission tests, shell-script execution, service-install state, daemon skill-directory setup, channel/core assumptions, pipeline absolute-path expectations, plugin shell assumptions, Windows path separators, and delayed Windows SQLite temp-store cleanup. The current portability slice has green macOS `go test ./...`, `go vet ./...`, `golangci-lint run ./...`, `git diff --check`, full race proof, Linux/Windows cross-compile gates, and actual Windows `go test ./...` runtime evidence after `aa2c92b0`. After benchmark timing heading normalization commit `9d7ede9f`, local unit, vet/lint, diff, Architext validation, full race, live smoke, and soak/fuzz gates passed again.",
+        "summary": "Final release gates remain blocked by extensive manual agent exercise, live/manual evidence blockers, cross-platform Piper publication proof, normal-surface media/current-info rerun, agency/autonomy normal-surface visibility, release collateral publication, and final release-candidate gates after any additional code changes. The latest full local behavior soak `/tmp/roboticus-v1.1.0-final-local-behavior-soak-after-web-evidence-projection-20260522-20260522-165053.json` and latest DeepSeek diagnostic behavior soak `/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-after-web-evidence-projection-20260522-20260522-171952.json` both passed 37/37 with all scorecard families at A, zero release-gate findings, and zero retry-model waits after central web-read evidence projection. Windows validation exposed portable-test gaps in voice fixtures, POSIX permission tests, shell-script execution, service-install state, daemon skill-directory setup, channel/core assumptions, pipeline absolute-path expectations, plugin shell assumptions, Windows path separators, and delayed Windows SQLite temp-store cleanup. The current portability slice has green macOS `go test ./...`, `go vet ./...`, `golangci-lint run ./...`, `git diff --check`, full race proof, Linux/Windows cross-compile gates, and actual Windows `go test ./...` runtime evidence after `aa2c92b0`. After benchmark timing heading normalization commit `9d7ede9f`, local unit, vet/lint, diff, Architext validation, full race, live smoke, and soak/fuzz gates passed again.",
         "owner": "maintainer",
         "priority": "critical",
         "workstreamId": "release-gates",
         "dependsOn": [
           "agency-live-proof",
           "practical-deepseek-media-gate",
+          "manual-agent-exercise",
           "windows-stale-sidecar-proof",
           "cli-design-language"
         ],
@@ -515,6 +516,27 @@
           "/tmp/roboticus-full-local-after-structural-guard-20260524-200449.json",
           "/tmp/roboticus-deepseek-after-structural-guard-20260524.json",
           "docs/release-history/behavior-soaks.json"
+        ]
+      },
+      {
+        "id": "manual-agent-exercise",
+        "title": "Extensive manual agent exercise",
+        "kind": "test",
+        "status": "in-progress",
+        "summary": "Before release, Roboticus must be manually exercised as a real agent across normal user surfaces, not only through scripted soaks. The drill must include open-ended conversation, corrective follow-up, current-info requests, tool-backed requests, memory continuity, media interactions, failure presentation, and agency/autonomy behavior through hydrated non-production state. Evidence must show the user-visible response, logs/RCA evidence chain, route/model, connector surface, and whether the result was pass, fail, or a typed blocker.",
+        "owner": "maintainer",
+        "priority": "critical",
+        "workstreamId": "release-gates",
+        "dependsOn": [
+          "isolated-test-instance",
+          "behavior-soaks",
+          "practical-deepseek-media-gate",
+          "agency-live-proof"
+        ],
+        "rationale": "Behavior soaks are necessary but insufficient. The release must prove that normal agent surfaces behave coherently under realistic operator interaction, including ambiguity, corrections, multimodal turns, current information, tool availability, and failure handling.",
+        "decisionSource": "docs/testing/v1.1.0-manual-release-drill.md",
+        "evidence": [
+          "docs/testing/v1.1.0-manual-release-drill.md#M-AGENT-EXERCISE-01"
         ]
       },
       {
@@ -928,12 +950,13 @@
       "owner": "maintainer",
       "status": "blocked",
       "posture": "at-risk",
-      "summary": "Latest local unit, vet/lint, Architext, live smoke, soak/fuzz, and full race gates passed after benchmark timing heading normalization commit `9d7ede9f`. First-party API-boundary contracts, focused runtime package gates, targeted proof-obligation soaks, historical full local behavior soak, historical DeepSeek diagnostic behavior soak, the post-projection full local behavior soak, the post-projection DeepSeek diagnostic behavior soak, and focused pipeline race proof have also passed. Remaining gates are normal-surface media/current-info rerun, Piper publication proof, live/manual evidence blockers, and final release-candidate gates if additional code changes land.",
+      "summary": "Latest local unit, vet/lint, Architext, live smoke, soak/fuzz, and full race gates passed after benchmark timing heading normalization commit `9d7ede9f`. First-party API-boundary contracts, focused runtime package gates, targeted proof-obligation soaks, historical full local behavior soak, historical DeepSeek diagnostic behavior soak, the post-projection full local behavior soak, the post-projection DeepSeek diagnostic behavior soak, and focused pipeline race proof have also passed. Remaining gates are extensive manual agent exercise, normal-surface media/current-info rerun, agency/autonomy normal-surface visibility, Piper publication proof, live/manual evidence blockers, and final release-candidate gates if additional code changes land.",
       "progress": 91,
       "itemIds": [
         "final-release-gates",
         "isolated-test-instance",
-        "behavior-soaks"
+        "behavior-soaks",
+        "manual-agent-exercise"
       ],
       "evidence": [
         ".codex/v1.1.0-release-status.html",
@@ -1183,6 +1206,12 @@
       "from": "practical-deepseek-media-gate",
       "to": "final-release-gates",
       "summary": "Final release gates after latest changes depends on practical-deepseek-media-gate."
+    },
+    {
+      "id": "final-release-gates-depends-on-manual-agent-exercise",
+      "from": "manual-agent-exercise",
+      "to": "final-release-gates",
+      "summary": "Final release gates after latest changes depends on extensive manual agent exercise."
     },
     {
       "id": "final-release-gates-depends-on-windows-stale-sidecar-proof",
