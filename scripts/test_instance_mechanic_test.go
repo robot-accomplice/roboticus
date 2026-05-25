@@ -171,6 +171,9 @@ func TestAgencyAutonomyDrillUsesIsolatedRuntimeEvidence(t *testing.T) {
 		`expected isolated target config`,
 		`--seed-memory-candidate`,
 		`--expect-candidate`,
+		`--cloud-token-daily-limit`,
+		`agency_disabled_for_controlled_start`,
+		`wait_for_decision_outcomes`,
 		`manage-roboticus-test-instance.py`,
 	}
 	for _, marker := range required {

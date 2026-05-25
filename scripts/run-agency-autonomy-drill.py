@@ -83,6 +83,27 @@ def ensure_startable_config(target: Path, model: str) -> bool:
     return True
 
 
+def normalize_agency_disabled_for_controlled_start(target: Path) -> bool:
+    config_path = target / "roboticus.toml"
+    lines = read_text(config_path).splitlines()
+    in_agency = False
+    changed = False
+    for idx, raw in enumerate(lines):
+        line = raw.strip()
+        if line.startswith("[") and line.endswith("]"):
+            in_agency = line == "[agency]"
+            continue
+        if in_agency and line.startswith("enabled"):
+            replacement = "enabled = false"
+            if raw != replacement:
+                lines[idx] = replacement
+                changed = True
+            break
+    if changed:
+        config_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return changed
+
+
 def configured_database_path(target: Path) -> Path:
     config_path = target / "roboticus.toml"
     if not config_path.exists():
@@ -328,6 +349,39 @@ def wait_for_new_evaluation(db_path: Path, after_count: int, timeout_seconds: in
     fail("no new agency_evaluations row was recorded after agency config patch")
 
 
+def latest_decision_rowid(db_path: Path) -> int:
+    rows = sqlite_rows(db_path, "SELECT COALESCE(MAX(rowid), 0) AS rowid FROM agency_decisions")
+    return int(rows[0]["rowid"] or 0)
+
+
+def wait_for_decision_outcomes(db_path: Path, after_rowid: int, timeout_seconds: int, require_execution_outcome: bool) -> List[Dict[str, Any]]:
+    terminal_execution_outcomes = {"executed", "execution_failed", "execution_skipped_no_runner"}
+    deadline = time.time() + timeout_seconds
+    last_rows: List[Dict[str, Any]] = []
+    while time.time() < deadline:
+        rows = sqlite_rows(
+            db_path,
+            """
+            SELECT rowid, id, candidate_id, summary, scope, action_class, disposition, reason, outcome, created_at
+            FROM agency_decisions
+            WHERE rowid > ?
+            ORDER BY rowid DESC
+            LIMIT 50
+            """,
+            (after_rowid,),
+        )
+        if rows:
+            last_rows = rows
+            if not require_execution_outcome or any(row.get("outcome") in terminal_execution_outcomes for row in rows):
+                return rows
+        time.sleep(0.5)
+    if last_rows:
+        if require_execution_outcome:
+            fail("agency execution outcome did not settle before timeout")
+        return last_rows
+    fail("no new agency_decisions rows were recorded after agency config patch")
+
+
 def collect_status(binary: Path, target: Path, evidence_dir: Path, name: str) -> None:
     run([
         str(binary),
@@ -367,9 +421,12 @@ def main() -> None:
     parser.add_argument("--seed-memory-candidate", action="store_true", help="seed an evidence-backed memory candidate")
     parser.add_argument("--expect-candidate", action="store_true", help="fail unless the agency evaluation finds a candidate")
     parser.add_argument("--model", default="ollama/gemma3:4b-it-qat", help="placeholder model used only when a fresh test config has no primary")
+    parser.add_argument("--cloud-token-daily-limit", type=int, default=0, help="intentional non-production cloud token budget for autonomous execution proof")
     parser.add_argument("--timeout", type=int, default=60, help="seconds to wait for daemon/evaluation evidence")
     parser.add_argument("--out", type=Path, default=None, help="evidence zip output path")
     args = parser.parse_args()
+    if args.cloud_token_daily_limit < 0:
+        fail("--cloud-token-daily-limit must be >= 0")
 
     repo_root = canonical(args.repo_root)
     target = ensure_non_production_target(args.target)
@@ -395,8 +452,10 @@ def main() -> None:
         if not (target / "roboticus.toml").exists():
             fail(f"target is not prepared; run hydrate/refresh/fresh first or pass --fresh: {target}")
 
+        copy_if_exists(target / "roboticus.toml", evidence_dir / "roboticus.toml.original")
         summary["startable_config_model_patch"] = ensure_startable_config(target, args.model)
         summary["startable_config_model"] = args.model
+        summary["agency_disabled_for_controlled_start"] = normalize_agency_disabled_for_controlled_start(target)
         copy_if_exists(target / "roboticus.toml", evidence_dir / "roboticus.toml.before")
         db_path = configured_database_path(target)
         summary["database"] = str(db_path)
@@ -412,7 +471,9 @@ def main() -> None:
 
         collect_status(binary, target, evidence_dir, "agency-status-before")
         before_count = sqlite_rows(db_path, "SELECT COUNT(*) AS count FROM agency_evaluations")[0]["count"]
+        before_decision_rowid = latest_decision_rowid(db_path)
         summary["agency_evaluations_before"] = before_count
+        summary["agency_decision_rowid_before"] = before_decision_rowid
         if args.seed_memory_candidate:
             seed_memory_candidate(db_path)
 
@@ -423,7 +484,7 @@ def main() -> None:
                 "autonomy_level": "never_ask_not_recommended",
                 "cadence_minutes": 1,
                 "max_concurrent_tasks": 1,
-                "cloud_token_daily_limit": 0,
+                "cloud_token_daily_limit": args.cloud_token_daily_limit,
                 "allowed_scopes": ["scheduler", "tasks", "memory"],
                 "allowed_action_classes": ["observe", "summarize", "diagnose"],
                 "quiet_hours_start": "",
@@ -453,14 +514,11 @@ def main() -> None:
                 fail(f"agency runtime patch did not apply live loop: {runtime}")
 
         evaluation = wait_for_new_evaluation(db_path, before_count, args.timeout)
-        decisions = sqlite_rows(
+        decisions = wait_for_decision_outcomes(
             db_path,
-            """
-            SELECT id, candidate_id, summary, scope, action_class, disposition, reason, outcome, created_at
-            FROM agency_decisions
-            ORDER BY created_at DESC
-            LIMIT 20
-            """,
+            before_decision_rowid,
+            args.timeout,
+            require_execution_outcome=int(evaluation.get("execute_allowed") or 0) > 0,
         )
         collect_status(binary, target, evidence_dir, "agency-status-after")
         copy_if_exists(target / "roboticus.toml", evidence_dir / "roboticus.toml.after")

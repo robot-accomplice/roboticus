@@ -241,6 +241,57 @@ func TestRunAgencyEvaluation_ExecutesApprovedCandidatesThroughPipelineRunner(t *
 	}
 }
 
+func TestRunAgencyEvaluation_BoundsExecutionsByConfiguredConcurrency(t *testing.T) {
+	cfg := core.DefaultConfig()
+	cfg.Agency.Enabled = true
+	cfg.Agency.AgencyLevel = core.AgencyLevelBalanced
+	cfg.Agency.AutonomyLevel = core.AutonomyLevelAskForWrites
+	cfg.Agency.MaxConcurrentTasks = 2
+	cfg.Agency.AllowedScopes = []string{"tasks"}
+	cfg.Agency.AllowedActionClasses = []string{"diagnose"}
+
+	runner := &agencySubsystemFakeRunner{}
+	svc := agency.NewService(
+		cfg.Agency,
+		agencySubsystemFakeAudit{},
+		agencySubsystemFakeProvider{candidates: []agency.CandidateAction{
+			{
+				ID:                 "candidate-1",
+				Summary:            "Inspect stale task one",
+				Scope:              "tasks",
+				ActionClass:        "diagnose",
+				MinimumAgencyLevel: core.AgencyLevelConservative,
+				Risk:               "low",
+				EvidenceRefs:       []string{"task:stale:1"},
+			},
+			{
+				ID:                 "candidate-2",
+				Summary:            "Inspect stale task two",
+				Scope:              "tasks",
+				ActionClass:        "diagnose",
+				MinimumAgencyLevel: core.AgencyLevelConservative,
+				Risk:               "low",
+				EvidenceRefs:       []string{"task:stale:2"},
+			},
+			{
+				ID:                 "candidate-3",
+				Summary:            "Inspect stale task three",
+				Scope:              "tasks",
+				ActionClass:        "diagnose",
+				MinimumAgencyLevel: core.AgencyLevelConservative,
+				Risk:               "low",
+				EvidenceRefs:       []string{"task:stale:3"},
+			},
+		}},
+	)
+
+	(&Daemon{cfg: &cfg, agencySvc: svc, agencyRunner: runner}).runAgencyEvaluation(context.Background())
+
+	if runner.calls != cfg.Agency.MaxConcurrentTasks {
+		t.Fatalf("pipeline executions = %d, want bounded execution count %d", runner.calls, cfg.Agency.MaxConcurrentTasks)
+	}
+}
+
 func TestExecuteAgencyDecision_PublishesRuntimeOutcomeEvent(t *testing.T) {
 	cfg := core.DefaultConfig()
 	cfg.Agency.NotificationPolicy = core.AgencyNotificationSummaryOnly

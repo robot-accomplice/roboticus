@@ -596,6 +596,13 @@ func (d *Daemon) agencyCadenceInterval() time.Duration {
 	return time.Duration(d.cfg.Agency.CadenceMinutes) * time.Minute
 }
 
+func (d *Daemon) agencyExecutionLimit() int {
+	if d == nil || d.cfg == nil || d.cfg.Agency.MaxConcurrentTasks < 1 {
+		return 1
+	}
+	return d.cfg.Agency.MaxConcurrentTasks
+}
+
 func (d *Daemon) runAgencyEvaluation(ctx context.Context) {
 	d.agencyLoopMu.Lock()
 	svc := d.agencySvc
@@ -610,15 +617,27 @@ func (d *Daemon) runAgencyEvaluation(ctx context.Context) {
 		return
 	}
 	counts := map[string]int{}
+	executionLimit := d.agencyExecutionLimit()
+	executionAttempts := 0
+	deferredCapacity := 0
 	for _, result := range results {
 		counts[result.Decision.Disposition]++
 		if result.Decision.Disposition == agency.DispositionExecuteAllowed {
+			if executionAttempts >= executionLimit {
+				deferredCapacity++
+				d.updateAgencyDecisionOutcome(ctx, result.AuditID, "execution_deferred_capacity")
+				continue
+			}
+			executionAttempts++
 			d.executeAgencyDecision(ctx, result)
 		}
 	}
 	log.Info().
 		Int("candidates", len(results)).
 		Int("execute_allowed", counts["execute_allowed"]).
+		Int("execution_attempted", executionAttempts).
+		Int("execution_deferred_capacity", deferredCapacity).
+		Int("execution_limit", executionLimit).
 		Int("requires_confirmation", counts["requires_confirmation"]).
 		Int("propose_only", counts["propose_only"]).
 		Int("blocked", counts["blocked"]).

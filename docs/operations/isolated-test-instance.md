@@ -156,11 +156,12 @@ scripts/run-agency-autonomy-drill.py --target ~/.roboticus-dev --repo-root /path
 ```
 
 The default drill starts a foreground daemon against the selected non-production
-home, applies authority-bearing agency settings through the runtime WebSocket
-control seam, and records the resulting durable `agency_evaluations` row. This
-proves the live daemon runtime accepted the authority change, rebound the agency
-service, started the cadence loop, and made agency state visible without touching
-production.
+home, normalizes preexisting agency settings to disabled before daemon start,
+applies authority-bearing agency settings through the runtime WebSocket control
+seam, and records the resulting durable `agency_evaluations` row. This proves
+the live daemon runtime accepted the authority change, rebound the agency
+service, started the cadence loop, and made agency state visible without
+touching production.
 
 When release proof requires actual autonomous work, run the same harness with a
 seeded candidate and an intentionally configured model/provider:
@@ -170,7 +171,8 @@ scripts/run-agency-autonomy-drill.py \
   --target ~/.roboticus-dev \
   --repo-root /path/to/roboticus \
   --seed-memory-candidate \
-  --expect-candidate
+  --expect-candidate \
+  --cloud-token-daily-limit 1000
 ```
 
 The harness must write an evidence bundle containing daemon logs, WebSocket
@@ -181,3 +183,12 @@ path must match the selected target `roboticus.toml`; writing the default
 `~/.roboticus` path fails the drill. A drill that relies on a manual dashboard
 click, a production daemon, or a copied config outside the managed test instance
 mechanic is not release evidence.
+
+Agency discovery and agency execution are separate release facts. Discovery may
+surface many `execute_allowed` candidates from hydrated state, but the runtime
+must bound execution attempts per evaluation by the configured execution cap.
+Zero-budget cloud runs prove budget enforcement and operator-visible typed
+failure; they do not prove autonomous work completion. Completion evidence
+requires a bounded non-production run where at least one approved candidate
+reaches the canonical pipeline and either executes or returns a concrete typed
+blocker.
