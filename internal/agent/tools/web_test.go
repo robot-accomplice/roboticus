@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -54,8 +55,60 @@ func TestHTTPFetchToolOutputIncludesSourceURL(t *testing.T) {
 	}
 }
 
+func TestHTTPFetchToolRejectsDNSRebindAtDialTime(t *testing.T) {
+	tool := NewHTTPFetchTool()
+	tool.resolver = &sequenceResolver{
+		answers: [][]net.IPAddr{
+			{{IP: net.ParseIP("93.184.216.34")}},
+			{{IP: net.ParseIP("169.254.169.254")}},
+		},
+	}
+
+	_, err := tool.Execute(context.Background(), `{"url":"http://rebind.test/resource"}`, nil)
+	if err == nil {
+		t.Fatal("Execute returned nil error for rebinding host")
+	}
+	if !strings.Contains(err.Error(), "private") && !strings.Contains(err.Error(), "reserved") {
+		t.Fatalf("error = %q, want private/reserved rejection", err.Error())
+	}
+	if tool.resolver.(*sequenceResolver).calls < 2 {
+		t.Fatalf("resolver calls = %d, want connection-time validation", tool.resolver.(*sequenceResolver).calls)
+	}
+}
+
+func TestPublicIPForHostRejectsMixedPublicAndPrivateAnswers(t *testing.T) {
+	resolver := &sequenceResolver{
+		answers: [][]net.IPAddr{{
+			{IP: net.ParseIP("93.184.216.34")},
+			{IP: net.ParseIP("127.0.0.1")},
+		}},
+	}
+
+	_, err := publicIPForHost(context.Background(), resolver, "mixed.test")
+	if err == nil {
+		t.Fatal("publicIPForHost returned nil error for mixed public/private DNS answer")
+	}
+	if !strings.Contains(err.Error(), "private") && !strings.Contains(err.Error(), "reserved") {
+		t.Fatalf("error = %q, want private/reserved rejection", err.Error())
+	}
+}
+
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 	return f(req)
+}
+
+type sequenceResolver struct {
+	answers [][]net.IPAddr
+	calls   int
+}
+
+func (r *sequenceResolver) LookupIPAddr(_ context.Context, _ string) ([]net.IPAddr, error) {
+	if r.calls >= len(r.answers) {
+		return r.answers[len(r.answers)-1], nil
+	}
+	answer := r.answers[r.calls]
+	r.calls++
+	return answer, nil
 }

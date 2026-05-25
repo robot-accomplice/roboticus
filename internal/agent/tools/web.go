@@ -152,6 +152,7 @@ func looksLikeSearchProviderChallenge(body []byte) bool {
 // HTTPFetchTool fetches content from a URL.
 type HTTPFetchTool struct {
 	httpClient *http.Client
+	resolver   hostResolver
 }
 
 // NewHTTPFetchTool creates an HTTP fetch tool.
@@ -166,7 +167,12 @@ func NewHTTPFetchTool() *HTTPFetchTool {
 				return nil
 			},
 		},
+		resolver: net.DefaultResolver,
 	}
+}
+
+type hostResolver interface {
+	LookupIPAddr(ctx context.Context, host string) ([]net.IPAddr, error)
 }
 
 func (t *HTTPFetchTool) Name() string        { return "http_fetch" }
@@ -203,9 +209,12 @@ func (t *HTTPFetchTool) Execute(ctx context.Context, params string, _ *Context) 
 		return nil, fmt.Errorf("only http and https URLs are supported")
 	}
 
-	host := parsed.Hostname()
-	if isPrivateHost(host) {
-		return nil, fmt.Errorf("fetching from private/localhost addresses is not allowed")
+	resolver := t.resolver
+	if resolver == nil {
+		resolver = net.DefaultResolver
+	}
+	if _, err := publicIPForHost(ctx, resolver, parsed.Hostname()); err != nil {
+		return nil, err
 	}
 
 	req, err := http.NewRequestWithContext(ctx, "GET", p.URL, nil)
@@ -217,7 +226,7 @@ func (t *HTTPFetchTool) Execute(ctx context.Context, params string, _ *Context) 
 		req.Header.Set(k, v)
 	}
 
-	resp, err := t.httpClient.Do(req)
+	resp, err := t.httpClientForFetch(resolver).Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("fetch failed: %w", err)
 	}
@@ -238,41 +247,87 @@ func (t *HTTPFetchTool) Execute(ctx context.Context, params string, _ *Context) 
 	return &Result{Output: output}, nil
 }
 
-func isPrivateHost(host string) bool {
-	lower := strings.ToLower(host)
-
-	// Loopback and special addresses.
-	if lower == "localhost" || lower == "0.0.0.0" {
-		return true
+func (t *HTTPFetchTool) httpClientForFetch(resolver hostResolver) *http.Client {
+	base := t.httpClient
+	if base == nil {
+		base = NewHTTPFetchTool().httpClient
 	}
+	transport, ok := base.Transport.(*http.Transport)
+	if base.Transport != nil && !ok {
+		return base
+	}
+	cloned := *base
+	if transport == nil {
+		transport = http.DefaultTransport.(*http.Transport)
+	}
+	pinnedTransport := transport.Clone()
+	pinnedTransport.Proxy = nil
+	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
+	pinnedTransport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(address)
+		if err != nil {
+			return nil, fmt.Errorf("invalid dial target: %w", err)
+		}
+		ip, err := publicIPForHost(ctx, resolver, host)
+		if err != nil {
+			return nil, err
+		}
+		return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+	}
+	cloned.Transport = pinnedTransport
+	return &cloned
+}
 
-	// Resolve to IP and check using net.IP methods for comprehensive coverage.
-	// This also handles IPv4-mapped IPv6 (::ffff:127.0.0.1), DNS rebinding defense
-	// is handled by resolving the hostname to IPs before the HTTP call.
-	ips, err := net.LookupHost(host)
+func publicIPForHost(ctx context.Context, resolver hostResolver, host string) (net.IP, error) {
+	lower := strings.ToLower(strings.TrimSpace(host))
+	if lower == "" {
+		return nil, fmt.Errorf("URL has no host")
+	}
+	if isPrivateHostString(lower) {
+		return nil, fmt.Errorf("fetching from private or reserved addresses is not allowed")
+	}
+	if resolver == nil {
+		resolver = net.DefaultResolver
+	}
+	ips, err := resolver.LookupIPAddr(ctx, lower)
 	if err != nil {
-		// If we can't resolve, check string patterns as fallback.
-		return isPrivateHostString(lower)
+		return nil, fmt.Errorf("resolving host: %w", err)
 	}
-
-	for _, ipStr := range ips {
-		ip := net.ParseIP(ipStr)
+	var selected net.IP
+	for _, ipAddr := range ips {
+		ip := ipAddr.IP
 		if ip == nil {
 			continue
 		}
-		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
-			return true
+		if isBlockedFetchIP(ip) {
+			return nil, fmt.Errorf("fetching from private or reserved addresses is not allowed")
 		}
-		// Cloud metadata endpoints (AWS, GCP, Azure).
-		if ip.Equal(net.ParseIP("169.254.169.254")) {
-			return true
-		}
-		// GCP metadata alternative.
-		if ip.Equal(net.ParseIP("metadata.google.internal")) {
-			return true
+		if selected == nil {
+			selected = ip
 		}
 	}
-	return false
+	if selected == nil {
+		return nil, fmt.Errorf("host resolved to no usable IP addresses")
+	}
+	return selected, nil
+}
+
+func isBlockedFetchIP(ip net.IP) bool {
+	if ip == nil {
+		return true
+	}
+	return ip.IsLoopback() ||
+		ip.IsPrivate() ||
+		ip.IsLinkLocalUnicast() ||
+		ip.IsLinkLocalMulticast() ||
+		ip.IsUnspecified() ||
+		ip.IsMulticast() ||
+		ip.Equal(net.ParseIP("169.254.169.254"))
+}
+
+func isPrivateHost(host string) bool {
+	_, err := publicIPForHost(context.Background(), net.DefaultResolver, host)
+	return err != nil
 }
 
 // isPrivateHostString is a fallback string-based check when DNS resolution fails.
