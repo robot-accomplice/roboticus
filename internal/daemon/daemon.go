@@ -45,7 +45,7 @@ type Daemon struct {
 	configPath     string
 	store          *db.Store
 	llm            *llm.Service
-	pipe           *pipeline.Pipeline
+	pipe           pipeline.Runner
 	router         *channel.Router
 	appState       *api.AppState
 	eventBus       *api.EventBus

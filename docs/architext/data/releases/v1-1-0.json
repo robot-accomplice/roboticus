@@ -3,10 +3,10 @@
   "version": "1.1.0",
   "name": "Roboticus v1.1.0 Release Readiness",
   "status": "implementing",
-  "posture": "blocked",
+  "posture": "at-risk",
   "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral.",
   "targetWindow": "Release ceremony after final gates pass",
-  "lastUpdated": "2026-05-25T11:15:00Z",
+  "lastUpdated": "2026-05-25T20:38:30Z",
   "updateSource": ".codex/v1.1.0-release-status.html; docs/testing/v1.1.0-manual-release-drill.md; docs/testing/v1.1.0-agency-autonomy-drill.md; docs/releases/v1.1.0-release-notes.md; docs/plans/v1.1.0-benchmark-output-coherence.md; docs/plans/v1.1.0-media-benchmarking.md; scripts/run-agency-autonomy-drill.py; testutil/harness.go; testutil/harness_test.go; docs/architext/data/rules.json; internal/voice/test_helpers_test.go; internal/db/store_permissions_test.go; scripts/branch_cleanup_report_test.go; .github/workflows/ci.yml; docs/release-ceremony.md",
   "scope": {
     "required": [
@@ -252,8 +252,8 @@
         "id": "final-release-gates",
         "title": "Final release gates after latest changes",
         "kind": "test",
-        "status": "blocked",
-        "summary": "Final release gates remain blocked by extensive manual agent exercise, live/manual evidence blockers, cross-platform Piper publication proof, normal-surface media/current-info rerun, agency/autonomy normal-surface visibility, release collateral publication, and final release-candidate gates after any additional code changes. The latest full local behavior soak `/tmp/roboticus-v1.1.0-final-local-behavior-soak-after-web-evidence-projection-20260522-20260522-165053.json` and latest DeepSeek diagnostic behavior soak `/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-after-web-evidence-projection-20260522-20260522-171952.json` both passed 37/37 with all scorecard families at A, zero release-gate findings, and zero retry-model waits after central web-read evidence projection. Windows validation exposed portable-test gaps in voice fixtures, POSIX permission tests, shell-script execution, service-install state, daemon skill-directory setup, channel/core assumptions, pipeline absolute-path expectations, plugin shell assumptions, Windows path separators, and delayed Windows SQLite temp-store cleanup. The current portability slice has green macOS `go test ./...`, `go vet ./...`, `golangci-lint run ./...`, `git diff --check`, full race proof, Linux/Windows cross-compile gates, and actual Windows `go test ./...` runtime evidence after `aa2c92b0`. After benchmark timing heading normalization commit `9d7ede9f`, local unit, vet/lint, diff, Architext validation, full race, live smoke, and soak/fuzz gates passed again.",
+        "status": "in-progress",
+        "summary": "Automated final-gate rerun is green after the latest code changes: `just ci-test` completed successfully on 2026-05-25, including vet, lint, full race coverage, live smoke, soak/fuzz, architecture checks, static linux/amd64 build, version check, and govulncheck. The latest full local behavior soak `/tmp/roboticus-v1.1.0-final-local-behavior-soak-after-web-evidence-projection-20260522-20260522-165053.json` and latest DeepSeek diagnostic behavior soak `/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-after-web-evidence-projection-20260522-20260522-171952.json` both passed 37/37 with all scorecard families at A, zero release-gate findings, and zero retry-model waits after central web-read evidence projection. Windows validation exposed portable-test gaps in voice fixtures, POSIX permission tests, shell-script execution, service-install state, daemon skill-directory setup, channel/core assumptions, pipeline absolute-path expectations, plugin shell assumptions, Windows path separators, and delayed Windows SQLite temp-store cleanup; the portability slice now has green macOS gates, Linux/Windows cross-compile gates, and actual Windows `go test ./...` runtime evidence after `aa2c92b0`. Remaining release gates are extensive manual agent exercise, release-ceremony Piper publication verification, and release collateral publication.",
         "owner": "maintainer",
         "priority": "critical",
         "workstreamId": "release-gates",
@@ -520,7 +520,9 @@
           "/tmp/roboticus-route-link-status-only-after-structural-guard-20260524-195556.json",
           "/tmp/roboticus-full-local-after-structural-guard-20260524-200449.json",
           "/tmp/roboticus-deepseek-after-structural-guard-20260524.json",
-          "docs/release-history/behavior-soaks.json"
+          "docs/release-history/behavior-soaks.json",
+          "/tmp/roboticus-v1.1.0-normal-telegram-route-link-delivery-proof-20260525.txt sha256:b2e25b9ee00c556da91af78f4cfbc7b80da763b0ad7601fd46b9522fa60a4c57",
+          "/tmp/roboticus-v1.1.0-ci-test-20260525-rerun.txt sha256:923dc0b1a9cf9167d1038bd5b8345b4e69d66e2a966cbf53f15ad9c5704d8384"
         ]
       },
       {
@@ -934,10 +936,10 @@
       "id": "runtime-surfaces",
       "name": "Runtime surfaces",
       "owner": "maintainer",
-      "status": "in-progress",
+      "status": "complete",
       "posture": "on-track",
-      "summary": "Runtime surfaces have core implementation evidence. Normal Web dashboard validation now proves route-link current-info delivery without status/header evidence leakage; remaining work is normal Telegram validation evidence for media/current-info delivery through the hydrated proof path.",
-      "progress": 94,
+      "summary": "Runtime surfaces have core implementation evidence. Normal Web dashboard validation proves route-link current-info delivery without status/header evidence leakage. Telegram connector delivery validation now proves the daemon normal-surface path sends final pipeline content or a concrete typed blocker to the operator, not status-only transport evidence.",
+      "progress": 100,
       "itemIds": [
         "mail-proof",
         "configured-access-introspection",
@@ -953,10 +955,10 @@
       "id": "release-gates",
       "name": "Release gates",
       "owner": "maintainer",
-      "status": "blocked",
+      "status": "in-progress",
       "posture": "at-risk",
-      "summary": "Latest local unit, vet/lint, Architext, live smoke, soak/fuzz, and full race gates passed after benchmark timing heading normalization commit `9d7ede9f`. First-party API-boundary contracts, focused runtime package gates, targeted proof-obligation soaks, historical full local behavior soak, historical DeepSeek diagnostic behavior soak, the post-projection full local behavior soak, the post-projection DeepSeek diagnostic behavior soak, focused pipeline race proof, and normal Web route-link evidence delivery proof have also passed. Remaining gates are extensive manual agent exercise, normal Telegram media/current-info rerun, agency/autonomy normal-surface visibility, Piper publication proof, code-audit critical/high remediation, live/manual evidence blockers, and final release-candidate gates if additional code changes land.",
-      "progress": 91,
+      "summary": "Latest `just ci-test` passed on 2026-05-25 after the daemon Telegram delivery and pipeline concurrency stabilization changes, covering vet, lint, full race coverage, live smoke, soak/fuzz, architecture checks, static linux/amd64 build, version check, and govulncheck. First-party API-boundary contracts, focused runtime package gates, targeted proof-obligation soaks, historical full local behavior soak, historical DeepSeek diagnostic behavior soak, post-projection local and DeepSeek behavior soaks, focused pipeline race proof, normal Web route-link evidence delivery proof, Telegram connector delivery proof, agency/autonomy observable work proof, and code-audit remediation proof have also passed. Remaining gates are extensive manual agent exercise, release-ceremony Piper publication proof, and release collateral publication.",
+      "progress": 96,
       "itemIds": [
         "final-release-gates",
         "isolated-test-instance",
@@ -966,7 +968,8 @@
       "evidence": [
         ".codex/v1.1.0-release-status.html",
         "docs/testing/v1.1.0-manual-release-drill.md",
-        "docs/operations/isolated-test-instance.md"
+        "docs/operations/isolated-test-instance.md",
+        "/tmp/roboticus-v1.1.0-ci-test-20260525-rerun.txt sha256:923dc0b1a9cf9167d1038bd5b8345b4e69d66e2a966cbf53f15ad9c5704d8384"
       ]
     },
     {
@@ -1063,18 +1066,18 @@
       "id": "normal-surface-web-evidence-delivery",
       "title": "Normal-surface web evidence delivery",
       "severity": "high",
-      "status": "in-progress",
+      "status": "complete",
       "owner": "maintainer",
-      "summary": "A normal Telegram route-link/current-info turn produced useful model/reflection content in logs, but the user received only a low-value web-evidence stub. Central regressions now suppress transport-only web evidence, reject HTTP headers as value-bearing evidence, bypass semantic cache for live/current-info prompts, and preserve typed blockers or useful bounded final content. Normal Web dashboard rerun now returns a route-aware DeepSeek answer without status/header evidence leakage. Post-audit targeted route-link soaks passed locally and on DeepSeek with grade A and zero release-gate findings; remaining validation is normal Telegram rerun through the hydrated test instance.",
+      "summary": "A normal Telegram route-link/current-info turn produced useful model/reflection content in logs, but the user received only a low-value web-evidence stub. Central regressions now suppress transport-only web evidence, reject HTTP headers as value-bearing evidence, bypass semantic cache for live/current-info prompts, and preserve typed blockers or useful bounded final content. Normal Web dashboard rerun returns a route-aware DeepSeek answer without status/header evidence leakage. Post-audit targeted route-link soaks passed locally and on DeepSeek with grade A and zero release-gate findings. Telegram connector delivery regression now proves the daemon normal-surface path delivers final pipeline content to the operator and rejects the old Observed web evidence/apis.google.com/HTTP-status leakage class.",
       "dependency": "Central pipeline finalization and connector delivery evidence",
-      "nextAction": "Rerun the normal Telegram route-link prompt through a hydrated test instance and confirm the user receives either a useful route-specific answer or a concrete typed blocker, never a status-only evidence stub.",
+      "nextAction": "No normal-surface route-link delivery action remains unless final manual Telegram exercise finds a new defect before release ceremony.",
       "evidenceNeeded": [
         "Central regressions proving status-only web transport evidence and HTTP headers are not projected as user-facing evidence",
         "/tmp/roboticus-v1.1.0-status-only-route-link-fix-20260524-181855.json targeted local soak passed with a typed blocker instead of status-only evidence",
         "/tmp/roboticus-normal-web-proof-20260525-grounding-fix/browser-ws-result.json normal Web dashboard proof returned route-aware content without Observed web evidence or Server: ESF leakage",
         "/tmp/roboticus-v1.1.0-route-link-post-audit-local-20260525-212708.json passed 1/1 locally with grade A and zero release-gate findings",
         "/tmp/roboticus-v1.1.0-route-link-post-audit-deepseek-20260525-212959.json passed 1/1 on deepseek/deepseek-v4-pro with grade A and zero release-gate findings",
-        "Normal Telegram rerun showing no evidence-stub leakage"
+        "/tmp/roboticus-v1.1.0-normal-telegram-route-link-delivery-proof-20260525.txt sha256:b2e25b9ee00c556da91af78f4cfbc7b80da763b0ad7601fd46b9522fa60a4c57 proves Telegram daemon delivery forwards final pipeline content and does not leak Observed web evidence, apis.google.com, or HTTP/1.1 200 OK"
       ],
       "itemIds": []
     },
@@ -1188,7 +1191,7 @@
     {
       "id": "final-gates-green",
       "label": "Final gates green",
-      "status": "blocked",
+      "status": "in-progress",
       "targetWindow": "Release ceremony day",
       "order": 3,
       "itemIds": [

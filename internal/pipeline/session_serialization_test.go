@@ -11,6 +11,7 @@ import (
 
 type concurrencyProbeExecutor struct {
 	delay time.Duration
+	gate  chan struct{}
 
 	mu         sync.Mutex
 	active     int
@@ -28,7 +29,11 @@ func (e *concurrencyProbeExecutor) RunLoop(_ context.Context, session *Session) 
 	callNumber := e.callNumber
 	e.mu.Unlock()
 
-	time.Sleep(e.delay)
+	if e.gate != nil {
+		<-e.gate
+	} else {
+		time.Sleep(e.delay)
+	}
 	content := "serialized response"
 	session.AddAssistantMessage(content, nil)
 
@@ -42,6 +47,17 @@ func (e *concurrencyProbeExecutor) maxConcurrent() int {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.maxActive
+}
+
+func (e *concurrencyProbeExecutor) waitForMaxConcurrent(want int, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if e.maxConcurrent() >= want {
+			return true
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return e.maxConcurrent() >= want
 }
 
 func TestPipelineSerializesSameChannelScope(t *testing.T) {
@@ -102,7 +118,8 @@ func TestPipelineSerializesSameChannelScope(t *testing.T) {
 
 func TestPipelineDoesNotSerializeDifferentChannelScopes(t *testing.T) {
 	store := testutil.TempStore(t)
-	exec := &concurrencyProbeExecutor{delay: 100 * time.Millisecond}
+	gate := make(chan struct{})
+	exec := &concurrencyProbeExecutor{gate: gate}
 	pipe := New(PipelineDeps{
 		Store:    store,
 		Executor: exec,
@@ -130,9 +147,11 @@ func TestPipelineDoesNotSerializeDifferentChannelScopes(t *testing.T) {
 			}
 		}(chatID)
 	}
+	concurrent := exec.waitForMaxConcurrent(2, time.Second)
+	close(gate)
 	wg.Wait()
 
-	if got := exec.maxConcurrent(); got < 2 {
+	if got := exec.maxConcurrent(); !concurrent || got < 2 {
 		t.Fatalf("different channel scopes max concurrency = %d, want >= 2", got)
 	}
 }

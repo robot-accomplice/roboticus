@@ -292,9 +292,9 @@
       "version": "1.1.0",
       "name": "Roboticus v1.1.0 Release Readiness",
       "status": "implementing",
-      "posture": "blocked",
+      "posture": "at-risk",
       "targetWindow": "Release ceremony after final gates pass",
-      "lastUpdated": "2026-05-25T11:15:00Z",
+      "lastUpdated": "2026-05-25T20:38:30Z",
       "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral.",
       "counts": {
         "features": 10,
@@ -302,7 +302,7 @@
         "workstreams": 8,
         "blockers": 6,
         "complete": 29,
-        "inProgress": 2,
+        "inProgress": 3,
         "planned": 1,
         "stretch": 0
       },

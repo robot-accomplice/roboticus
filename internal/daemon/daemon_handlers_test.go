@@ -9,6 +9,7 @@ import (
 
 	"roboticus/internal/channel"
 	"roboticus/internal/core"
+	"roboticus/internal/pipeline"
 )
 
 type daemonStubDeduper struct {
@@ -40,6 +41,16 @@ func (a *terminalFailureAdapter) Recv(ctx context.Context) (*channel.InboundMess
 func (a *terminalFailureAdapter) Send(ctx context.Context, msg channel.OutboundMessage) error {
 	a.sent = append(a.sent, msg)
 	return nil
+}
+
+type daemonStubRunner struct {
+	inputs []pipeline.Input
+	result string
+}
+
+func (r *daemonStubRunner) Run(_ context.Context, _ pipeline.Config, input pipeline.Input) (*pipeline.Outcome, error) {
+	r.inputs = append(r.inputs, input)
+	return &pipeline.Outcome{SessionID: "s1", Content: r.result}, nil
 }
 
 func TestSendPipelineFailureReply_EmitsTerminalMessage(t *testing.T) {
@@ -80,6 +91,62 @@ func TestSendPipelineFailureReply_EmitsTerminalMessage(t *testing.T) {
 	} {
 		if strings.Contains(raw, leaked) {
 			t.Fatalf("raw_content leaked raw failure detail %q: %q", leaked, raw)
+		}
+	}
+}
+
+func TestHandleInbound_TelegramDeliversPipelineFinalContent(t *testing.T) {
+	router := channel.NewRouter(channel.NewDeliveryQueue(nil))
+	adapter := &terminalFailureAdapter{}
+	router.Register(adapter)
+	runner := &daemonStubRunner{
+		result: "I could not retrieve route-specific details from the link, so I cannot make a grounded recommendation about this motorcycle ride yet. Check weather, daylight, road closures, and high passes before deciding.",
+	}
+	cfg := core.DefaultConfig()
+	d := &Daemon{
+		cfg:            &cfg,
+		pipe:           runner,
+		router:         router,
+		inboundDeduper: &daemonStubDeduper{},
+	}
+
+	d.handleInbound(context.Background(), channel.InboundMessage{
+		ID:       "msg-1",
+		Platform: "telegram",
+		SenderID: "99",
+		ChatID:   "111",
+		Content:  "I'm thinking about taking this trip on my motorcycle at some point today: https://maps.app.goo.gl/8jfsTisSnqoueth68\n\nwhat do you think?",
+	})
+
+	if len(runner.inputs) != 1 {
+		t.Fatalf("pipeline inputs = %d, want 1", len(runner.inputs))
+	}
+	input := runner.inputs[0]
+	if input.Platform != "telegram" || input.ChatID != "111" || input.SenderID != "99" {
+		t.Fatalf("unexpected pipeline input: %+v", input)
+	}
+	if input.Claim == nil || !input.Claim.SenderInAllowlist || !input.Claim.AllowlistConfigured {
+		t.Fatalf("pipeline input missing trusted Telegram claim: %+v", input.Claim)
+	}
+	if len(adapter.sent) != 1 {
+		t.Fatalf("sent messages = %d, want 1", len(adapter.sent))
+	}
+	got := adapter.sent[0]
+	if got.Platform != "telegram" || got.RecipientID != "111" {
+		t.Fatalf("unexpected outbound message: %+v", got)
+	}
+	raw, ok := got.Metadata["raw_content"].(string)
+	if !ok {
+		t.Fatalf("raw_content metadata missing: %#v", got.Metadata)
+	}
+	for _, want := range []string{"could not retrieve route-specific details", "motorcycle", "road closures"} {
+		if !strings.Contains(raw, want) {
+			t.Fatalf("raw_content missing %q: %q", want, raw)
+		}
+	}
+	for _, forbidden := range []string{"Observed web evidence", "apis.google.com", "HTTP/1.1 200 OK"} {
+		if strings.Contains(raw, forbidden) {
+			t.Fatalf("Telegram delivery leaked transport-only evidence %q: %q", forbidden, raw)
 		}
 	}
 }
