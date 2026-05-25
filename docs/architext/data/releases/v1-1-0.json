@@ -1065,13 +1065,15 @@
       "severity": "high",
       "status": "in-progress",
       "owner": "maintainer",
-      "summary": "A normal Telegram route-link/current-info turn produced useful model/reflection content in logs, but the user received only a low-value web-evidence stub. Central regressions now suppress transport-only web evidence, reject HTTP headers as value-bearing evidence, bypass semantic cache for live/current-info prompts, and preserve typed blockers or useful bounded final content. Normal Web dashboard rerun now returns a route-aware DeepSeek answer without status/header evidence leakage; remaining validation is normal Telegram rerun through the hydrated test instance.",
+      "summary": "A normal Telegram route-link/current-info turn produced useful model/reflection content in logs, but the user received only a low-value web-evidence stub. Central regressions now suppress transport-only web evidence, reject HTTP headers as value-bearing evidence, bypass semantic cache for live/current-info prompts, and preserve typed blockers or useful bounded final content. Normal Web dashboard rerun now returns a route-aware DeepSeek answer without status/header evidence leakage. Post-audit targeted route-link soaks passed locally and on DeepSeek with grade A and zero release-gate findings; remaining validation is normal Telegram rerun through the hydrated test instance.",
       "dependency": "Central pipeline finalization and connector delivery evidence",
       "nextAction": "Rerun the normal Telegram route-link prompt through a hydrated test instance and confirm the user receives either a useful route-specific answer or a concrete typed blocker, never a status-only evidence stub.",
       "evidenceNeeded": [
         "Central regressions proving status-only web transport evidence and HTTP headers are not projected as user-facing evidence",
         "/tmp/roboticus-v1.1.0-status-only-route-link-fix-20260524-181855.json targeted local soak passed with a typed blocker instead of status-only evidence",
         "/tmp/roboticus-normal-web-proof-20260525-grounding-fix/browser-ws-result.json normal Web dashboard proof returned route-aware content without Observed web evidence or Server: ESF leakage",
+        "/tmp/roboticus-v1.1.0-route-link-post-audit-local-20260525-212708.json passed 1/1 locally with grade A and zero release-gate findings",
+        "/tmp/roboticus-v1.1.0-route-link-post-audit-deepseek-20260525-212959.json passed 1/1 on deepseek/deepseek-v4-pro with grade A and zero release-gate findings",
         "Normal Telegram rerun showing no evidence-stub leakage"
       ],
       "itemIds": []
