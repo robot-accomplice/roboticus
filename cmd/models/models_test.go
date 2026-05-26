@@ -11,6 +11,7 @@ import (
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
+	"roboticus/internal/modelbench"
 	"strings"
 	"testing"
 	"time"
@@ -95,6 +96,39 @@ func TestModelsListCmd_RendersLocalScorecardWithoutAPI(t *testing.T) {
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("output missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestRenderMediaBenchmarkReportShowsAllFamiliesAndEvidence(t *testing.T) {
+	oldColor := viper.GetString("color")
+	viper.Set("color", "never")
+	t.Cleanup(func() { viper.Set("color", oldColor) })
+
+	report, err := modelbench.RunFixtureMediaBenchmarks(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("RunFixtureMediaBenchmarks: %v", err)
+	}
+	var out bytes.Buffer
+	if err := renderMediaBenchmarkReport(&out, report); err != nil {
+		t.Fatalf("renderMediaBenchmarkReport: %v", err)
+	}
+	got := out.String()
+	for _, want := range []string{
+		"Media benchmark",
+		"FAMILY",
+		"MEDIA",
+		"stt",
+		"tts",
+		"vision_preprocessing",
+		"camera",
+		"video",
+		"end_to_end_media_turn",
+		"roboticus media benchmark fixture transcript",
+		"fixture/vision",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("media benchmark output missing %q:\n%s", want, got)
 		}
 	}
 }

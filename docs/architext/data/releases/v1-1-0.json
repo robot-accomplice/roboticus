@@ -6,7 +6,7 @@
   "posture": "at-risk",
   "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral.",
   "targetWindow": "Release ceremony after final gates pass",
-  "lastUpdated": "2026-05-25T20:38:30Z",
+  "lastUpdated": "2026-05-26T00:00:00Z",
   "updateSource": ".codex/v1.1.0-release-status.html; docs/testing/v1.1.0-manual-release-drill.md; docs/testing/v1.1.0-agency-autonomy-drill.md; docs/releases/v1.1.0-release-notes.md; docs/plans/v1.1.0-benchmark-output-coherence.md; docs/plans/v1.1.0-media-benchmarking.md; scripts/run-agency-autonomy-drill.py; testutil/harness.go; testutil/harness_test.go; docs/architext/data/rules.json; internal/voice/test_helpers_test.go; internal/db/store_permissions_test.go; scripts/branch_cleanup_report_test.go; .github/workflows/ci.yml; docs/release-ceremony.md",
   "scope": {
     "required": [
@@ -809,29 +809,33 @@
         "workstreamId": "runtime-surfaces",
         "summary": "Google model calls now use model-specific Gemini API endpoints and x-goog-api-key authentication; Google streaming parses native SSE chunks; unpriced cloud models are no longer described as free; and no-op memory curation heartbeat completions are debug-only.",
         "rationale": "A live attempt to exercise Google models returned 404s because Google-native Gemini requests require per-model generateContent/streamGenerateContent paths rather than the shared chat-completions-style endpoint. The same audit exposed misleading cloud-cost labels and high-volume INFO noise for zero-work curation loops."
-      }
-    ],
-    "planned": [
+      },
       {
         "owner": "maintainer",
-        "priority": "medium",
-        "status": "planned",
+        "priority": "high",
+        "status": "complete",
         "dependsOn": [
           "practical-deepseek-media-gate"
         ],
         "decisionSource": "docs/plans/v1.1.0-media-benchmarking.md",
         "evidence": [
           "docs/plans/v1.1.0-media-benchmarking.md",
-          "docs/testing/v1.1.0-practical-deepseek-media-drill.md"
+          "internal/modelbench/media.go",
+          "internal/modelbench/media_test.go",
+          "cmd/models/models.go",
+          "cmd/models/models_test.go",
+          "go test ./internal/modelbench ./cmd/models -run 'TestRunFixtureMediaBenchmarks|TestRunMediaBenchmarks|TestParseMediaBenchmarkFamilies|TestRenderMediaBenchmarkReportShowsAllFamiliesAndEvidence' -count=1",
+          "go run . --color never --no-draw models media-benchmark"
         ],
         "id": "media-processing-benchmarks",
         "title": "Media processing benchmark coverage",
         "kind": "test",
         "workstreamId": "developer-experience",
-        "summary": "Add first-class benchmark coverage for STT, TTS, vision preprocessing, camera, bounded video, and end-to-end media turns with media-service latency attribution.",
-        "rationale": "Practical DeepSeek media proof exposed media-ingress, vision-preprocessing, and verifier-efficiency behavior that ordinary text benchmarks cannot measure cleanly."
+        "summary": "Fixture-backed media benchmark coverage now exercises STT, TTS, vision preprocessing, camera capture, bounded video frame extraction, and an end-to-end media turn with media-service, LLM, and total latency attribution.",
+        "rationale": "Practical DeepSeek media proof exposed media-ingress, vision-preprocessing, and verifier-efficiency behavior that ordinary text benchmarks cannot measure cleanly. The benchmark implementation keeps policy in runtime media services and modelbench scoring while the CLI only assembles deterministic fixtures and renders human/JSON output."
       }
     ],
+    "planned": [],
     "stretch": [],
     "deferred": [
       {
@@ -919,8 +923,8 @@
       "owner": "maintainer",
       "status": "in-progress",
       "posture": "on-track",
-      "summary": "CLI design language has centralized primitives, broad command adoption, shared broad-destructive confirmation, and clean visual audit evidence. Media-processing benchmark coverage is now planned from the practical media proof findings.",
-      "progress": 75,
+      "summary": "CLI design language has centralized primitives, broad command adoption, shared broad-destructive confirmation, and clean visual audit evidence. Fixture-backed media-processing benchmark coverage now exercises STT, TTS, vision preprocessing, camera, bounded video, and end-to-end media-turn attribution.",
+      "progress": 90,
       "itemIds": [
         "cli-design-language",
         "benchmark-output-and-code-grading",

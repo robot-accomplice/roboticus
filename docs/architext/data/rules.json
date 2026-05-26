@@ -296,6 +296,28 @@
       }
     },
     {
+      "id": "sequence-diagrams-show-return-paths",
+      "title": "Sequence diagrams show return paths",
+      "summary": "Architext sequence data must explicitly model response, acknowledgement, error, evidence, or delivery return paths for request/response interactions; unidirectional call-only sequences are incomplete unless the modeled interaction is truly one-way.",
+      "category": "Architecture Documentation",
+      "criticality": "high",
+      "order": 97,
+      "source": "maintainer",
+      "rationale": "Sequence diagrams are used to understand lifecycle completeness. If returns are omitted, valid request/response flows look like incomplete one-way dependency chains and hide where evidence, typed failures, and user-visible outcomes are produced.",
+      "appliesTo": [
+        "docs/architext/data/flows.json",
+        "sequence views",
+        "request/response flows",
+        "connector ingress and egress",
+        "pipeline lifecycle documentation",
+        "release validation documentation"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": false
+      }
+    },
+    {
       "id": "no-canned-first-person-fallbacks",
       "title": "No canned first-person fallbacks",
       "summary": "Framework-originated fallback messages must be brief, non-first-person, and clearly framework-originated; dynamic model-grounded explanations are preferred whenever available.",

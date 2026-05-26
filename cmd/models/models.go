@@ -341,6 +341,32 @@ var modelsDiagnosticsCmd = &cobra.Command{
 	},
 }
 
+var modelsMediaBenchmarkCmd = &cobra.Command{
+	Use:   "media-benchmark",
+	Short: "Run fixture-backed media processing benchmarks",
+	Long: `Run deterministic media processing benchmark families without touching
+production state or requiring random live hardware. The command exercises the
+runtime media services through fixture-backed adapters so STT, TTS, camera,
+vision preprocessing, video frame extraction, and end-to-end media-turn
+attribution are visible before live media drills.`,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		familyFlags, _ := cmd.Flags().GetStringSlice("family")
+		families, err := modelbench.ParseMediaBenchmarkFamilies(familyFlags)
+		if err != nil {
+			return err
+		}
+		report, err := modelbench.RunFixtureMediaBenchmarks(cmd.Context(), families)
+		if err != nil {
+			return err
+		}
+		if viper.GetBool("json") {
+			cmdutil.PrintJSON(report)
+			return nil
+		}
+		return renderMediaBenchmarkReport(cmd.OutOrStdout(), report)
+	},
+}
+
 func localRoutingDiagnostics(ctx context.Context, cfg core.Config) map[string]any {
 	if ctx == nil {
 		ctx = context.Background()
@@ -851,6 +877,74 @@ func printExercisePlanSummary(out io.Writer, summary exercisePlanSummary) {
 		_, _ = fmt.Fprintln(out, formatExerciseModelPlanLine(summary.Config, plan))
 	}
 	_, _ = fmt.Fprintln(out)
+}
+
+func renderMediaBenchmarkReport(out io.Writer, report *modelbench.MediaBenchmarkReport) error {
+	if report == nil {
+		return fmt.Errorf("media benchmark report is required")
+	}
+	if _, err := fmt.Fprintln(out); err != nil {
+		return err
+	}
+	if err := printBenchmarkSectionTitle(out, "Media benchmark"); err != nil {
+		return err
+	}
+	rows := make([][]string, 0, len(report.Results))
+	for _, result := range report.Results {
+		state := benchmarkStatusPass
+		if result.State != modelbench.MediaBenchmarkStatePass {
+			state = benchmarkStatusFail
+		}
+		rows = append(rows, []string{
+			string(result.Family),
+			state,
+			result.FailureClass,
+			fmt.Sprintf("%.2f", result.Quality),
+			result.Grade,
+			fmt.Sprintf("%dms", result.MediaServiceLatencyMs),
+			formatOptionalMillis(result.LLMLatencyMs),
+			fmt.Sprintf("%dms", result.TotalLatencyMs),
+			mediaBenchmarkEvidenceSummary(result),
+		})
+	}
+	_, err := fmt.Fprintln(out, benchmarkCLITheme().CLITable("    ", []core.CLITableColumn{
+		{Header: "FAMILY"},
+		{Header: "STATE"},
+		{Header: "DETAIL"},
+		{Header: "Q", Align: core.CLIAlignRight},
+		{Header: "G", Align: core.CLIAlignRight},
+		{Header: "MEDIA", Align: core.CLIAlignRight},
+		{Header: "LLM", Align: core.CLIAlignRight},
+		{Header: "TOTAL", Align: core.CLIAlignRight},
+		{Header: "EVIDENCE"},
+	}, rows))
+	return err
+}
+
+func formatOptionalMillis(value int64) string {
+	if value <= 0 {
+		return "-"
+	}
+	return fmt.Sprintf("%dms", value)
+}
+
+func mediaBenchmarkEvidenceSummary(result modelbench.MediaBenchmarkResult) string {
+	switch result.Family {
+	case modelbench.MediaBenchmarkSTT:
+		return strings.TrimSpace(result.Transcript)
+	case modelbench.MediaBenchmarkTTS:
+		return fmt.Sprintf("%s %d bytes", result.VoiceID, result.AudioBytes)
+	case modelbench.MediaBenchmarkCamera:
+		return strings.TrimSpace(fmt.Sprintf("%s %s %d bytes", result.DeviceID, result.MediaType, result.SizeBytes))
+	case modelbench.MediaBenchmarkVideo:
+		return fmt.Sprintf("%d frame(s), %d bytes", result.FrameCount, result.SizeBytes)
+	case modelbench.MediaBenchmarkVisionPreprocess:
+		return strings.TrimSpace(result.Route + " " + result.Description)
+	case modelbench.MediaBenchmarkEndToEndMediaTurn:
+		return strings.TrimSpace(result.Route + " " + result.Description)
+	default:
+		return result.Detail
+	}
 }
 
 func formatExerciseModelPlanHeader() string {
@@ -2595,6 +2689,7 @@ func truncateBenchmarkField(value string, width int) string {
 // splitModelForDisplay splits "provider/model" into (provider, model).
 // Returns ("", input) if no slash present.
 func init() {
+	modelsMediaBenchmarkCmd.Flags().StringSlice("family", nil, "Media benchmark family to run (repeatable): stt, tts, vision_preprocessing, camera, video, end_to_end_media_turn, or all")
 	modelsCmd.AddCommand(modelsListCmd, modelsDiagnosticsCmd, modelsScanCmd,
-		modelsExerciseCmd, modelsSuggestCmd, modelsResetCmd, modelsRescoreCmd)
+		modelsExerciseCmd, modelsMediaBenchmarkCmd, modelsSuggestCmd, modelsResetCmd, modelsRescoreCmd)
 }
