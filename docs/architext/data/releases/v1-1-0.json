@@ -1307,7 +1307,7 @@
       "id": "media-benchmark-plan",
       "label": "Media processing benchmark plan",
       "kind": "document",
-      "status": "planned",
+      "status": "complete",
       "href": "docs/plans/v1.1.0-media-benchmarking.md"
     },
     {
