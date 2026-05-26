@@ -6,7 +6,7 @@
   "posture": "at-risk",
   "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral.",
   "targetWindow": "Release ceremony after final gates pass",
-  "lastUpdated": "2026-05-26T12:00:00Z",
+  "lastUpdated": "2026-05-26T12:30:00Z",
   "updateSource": ".codex/v1.1.0-release-status.html; docs/testing/v1.1.0-manual-release-drill.md; docs/testing/v1.1.0-agency-autonomy-drill.md; docs/releases/v1.1.0-release-notes.md; docs/plans/v1.1.0-benchmark-output-coherence.md; docs/plans/v1.1.0-media-benchmarking.md; scripts/run-agency-autonomy-drill.py; testutil/harness.go; testutil/harness_test.go; docs/architext/data/rules.json; internal/voice/test_helpers_test.go; internal/db/store_permissions_test.go; scripts/branch_cleanup_report_test.go; .github/workflows/ci.yml; docs/release-ceremony.md",
   "scope": {
     "required": [
@@ -253,7 +253,7 @@
         "title": "Final release gates after latest changes",
         "kind": "test",
         "status": "in-progress",
-        "summary": "Automated final-gate rerun is green after the latest code changes: `just ci-test` completed successfully on 2026-05-25, including vet, lint, full race coverage, live smoke, soak/fuzz, architecture checks, static linux/amd64 build, version check, and govulncheck. The latest full local behavior soak `/tmp/roboticus-v1.1.0-final-local-behavior-soak-after-web-evidence-projection-20260522-20260522-165053.json` and latest DeepSeek diagnostic behavior soak `/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-after-web-evidence-projection-20260522-20260522-171952.json` both passed 37/37 with all scorecard families at A, zero release-gate findings, and zero retry-model waits after central web-read evidence projection. Windows validation exposed portable-test gaps in voice fixtures, POSIX permission tests, shell-script execution, service-install state, daemon skill-directory setup, channel/core assumptions, pipeline absolute-path expectations, plugin shell assumptions, Windows path separators, and delayed Windows SQLite temp-store cleanup; the portability slice now has green macOS gates, Linux/Windows cross-compile gates, and actual Windows `go test ./...` runtime evidence after `aa2c92b0`. Remaining release gates are extensive manual agent exercise, release-ceremony Piper publication verification, and release collateral publication.",
+        "summary": "Automated final-gate rerun is green after the latest code changes: `just ci-test` completed successfully on 2026-05-26 from the working tree based on `1a6041a6`, including vet, lint, full race coverage, live smoke, soak/fuzz, architecture checks, static linux/amd64 build, version check, and govulncheck. The latest full local behavior soak `/tmp/roboticus-v1.1.0-final-local-behavior-soak-after-web-evidence-projection-20260522-20260522-165053.json` and latest DeepSeek diagnostic behavior soak `/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-after-web-evidence-projection-20260522-20260522-171952.json` both passed 37/37 with all scorecard families at A, zero release-gate findings, and zero retry-model waits after central web-read evidence projection. Windows validation exposed portable-test gaps in voice fixtures, POSIX permission tests, shell-script execution, service-install state, daemon skill-directory setup, channel/core assumptions, pipeline absolute-path expectations, plugin shell assumptions, Windows path separators, and delayed Windows SQLite temp-store cleanup; the portability slice now has green macOS gates, Linux/Windows cross-compile gates, and actual Windows `go test ./...` runtime evidence after `aa2c92b0`. Remaining release gates are extensive manual agent exercise, release-ceremony Piper publication verification, and release collateral publication.",
         "owner": "maintainer",
         "priority": "critical",
         "workstreamId": "release-gates",
@@ -367,7 +367,8 @@
           "2026-05-23 GOOS=linux GOARCH=amd64 go test -exec=/usr/bin/true ./... passed as cross-compile gate",
           "2026-05-23 go test -race -timeout 20m ./... passed after delayed Windows temp-store cleanup handling",
           "2026-05-23 architext validate /Users/jmachen/code/roboticus passed after delayed Windows temp-store cleanup handling",
-          "2026-05-24 actual Windows go test ./... passed from Windows clone after pulling aa2c92b0"
+          "2026-05-24 actual Windows go test ./... passed from Windows clone after pulling aa2c92b0",
+          "2026-05-26 working tree based on 1a6041a6: just ci-test passed after central live-info continuation, evidence-projection, and current-session continuity fixes"
         ]
       },
       {
@@ -530,7 +531,7 @@
         "title": "Extensive manual agent exercise",
         "kind": "test",
         "status": "in-progress",
-        "summary": "Before release, Roboticus must be manually exercised as a real agent across normal user surfaces, not only through scripted soaks. The Web text drill exposed a central continuation/tool-surface defect: after a Geneva-to-Dubai live-data planning turn, the short follow-up `give me the whole dataset` retained the natural-language objective but tool pruning ranked only the short latest utterance, leaving the focused web-read continuation with no selected web tools. The daemon tool-pruning query now includes current-turn execution context, and focused regressions prove the dataset continuation preserves the travel-planning objective, keeps the focused web-read surface, and ranks tools from that expanded objective. A 2026-05-26 WebSocket dashboard rerun then exposed the broader systemic variant: dataset/source/evidence continuations that follow a prior live-info request but do not pass through the short-followup expansion path could still drop the focused web-read surface. Central policy context and tool-pruning now inherit prior live-info objective context for dataset/source/evidence continuations. The same rerun also exposed an evidence-projection defect where generic web-read wrappers and transport headers (`Result`, `Access-Control-Allow-Credentials`) could replace useful model output. The web-read evidence summarizer now filters generic wrappers and transport headers before projecting evidence. Focused regressions and a rebuilt WebSocket dashboard proof show the continuation selects web-read tools and the first response remains operator-meaningful instead of transport metadata. The drill remains in progress for broader normal-surface manual coverage.",
+        "summary": "Before release, Roboticus must be manually exercised as a real agent across normal user surfaces, not only through scripted soaks. The Web text drill exposed a central continuation/tool-surface defect: after a Geneva-to-Dubai live-data planning turn, the short follow-up `give me the whole dataset` retained the natural-language objective but tool pruning ranked only the short latest utterance, leaving the focused web-read continuation with no selected web tools. The daemon tool-pruning query now includes current-turn execution context, and focused regressions prove the dataset continuation preserves the travel-planning objective, keeps the focused web-read surface, and ranks tools from that expanded objective. A 2026-05-26 WebSocket dashboard rerun then exposed the broader systemic variant: dataset/source/evidence continuations that follow a prior live-info request but do not pass through the short-followup expansion path could still drop the focused web-read surface. Central policy context and tool-pruning now inherit prior live-info objective context for dataset/source/evidence continuations. The same rerun also exposed an evidence-projection defect where generic web-read wrappers and transport headers (`Result`, `Access-Control-Allow-Credentials`) could replace useful model output. The web-read evidence summarizer now filters generic wrappers and transport headers before projecting evidence. Focused regressions and a rebuilt WebSocket dashboard proof show the continuation selects web-read tools and the first response remains operator-meaningful instead of transport metadata. A follow-on WebSocket manual drill exposed a central verifier-recovery regression: a correct current-session trip recall answer was rejected as only covering 1/2 requested parts because `Keep it to one sentence` was treated as a semantic subgoal; recovery then substituted stale older trip memory. Shared output-shape parsing and current-session continuity verification now cover that class, and the rebuilt daemon proof answered the same current-session recall with Geneva to Chamonix while stale Dubai memory was still present. The drill remains in progress for broader normal-surface manual coverage.",
         "owner": "maintainer",
         "priority": "critical",
         "workstreamId": "release-gates",
@@ -552,12 +553,17 @@
           "/tmp/roboticus-manual-agent-web.rcuURy/websocket-manual-fixed-events-2.jsonl",
           "/tmp/roboticus-manual-agent-web.rcuURy/websocket-manual-fixed-one-turn.jsonl",
           "/tmp/roboticus-manual-agent-web.rcuURy/serve-fixed-pty-3.log",
+          "/tmp/roboticus-manual-agent-20260526/websocket-manual-agent-events.jsonl",
+          "/tmp/roboticus-manual-agent-20260526/serve.log",
+          "/tmp/roboticus-manual-agent-20260526/websocket-continuity-fixed-events.jsonl",
+          "/tmp/roboticus-manual-agent-20260526/serve-continuity-fixed.log",
           "session edc2a4026bbbe628f4173629dc3b5960",
           "session 519dd63d487626fac1af31671bc8dac6",
           "go test ./internal/pipeline -run 'Test(ContextualizeShortFollowup|DeriveTurnEnvelopePolicy|EffectiveTurnPolicyContent|StageToolExecutionNote|RequiredActionEvidence|BuildGuardContext)' -count=1",
           "go test ./internal/daemon -run 'TestToolPruningQuery|TestBuildAgentContext|TestPrompt|TestPruner' -count=1",
           "go test ./internal/pipeline -run 'TestFirstWebEvidenceSummaryLine_IgnoresHTTPHeaders|TestRecoveredOutcomeForGuardExhaustion_DoesNotProjectStatusOnlyWebEvidence|TestEffectiveTurnPolicyContent_DatasetContinuationInheritsPriorLiveInfo|TestDeriveTurnEnvelopePolicy_DatasetContinuationKeepsWebReadSurface|TestBuildPerception_ClassifiesFreshExternalInfoAsExternalSource' -count=1",
-          "go test ./internal/daemon -run 'TestToolPruningQuery_(UsesCurrentTurnExecutionContext|DatasetContinuationUsesPriorLiveInfo)' -count=1"
+          "go test ./internal/daemon -run 'TestToolPruningQuery_(UsesCurrentTurnExecutionContext|DatasetContinuationUsesPriorLiveInfo)' -count=1",
+          "go test ./internal/pipeline -run 'TestBuildVerificationContext_UsesSessionHistoryForEarlierThisSessionPrompt|TestVerifyResponse_PassesCurrentSessionTopicRecallWithOutputShapeDirective' -count=1"
         ]
       },
       {

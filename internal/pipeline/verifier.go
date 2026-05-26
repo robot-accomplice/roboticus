@@ -688,6 +688,11 @@ func verificationNeedsSessionContinuity(prompt string) bool {
 		"for the rest of this session",
 		"what codename",
 		"what did i tell you",
+		"earlier in this session",
+		"discussing earlier",
+		"discussed earlier",
+		"what trip were we discussing",
+		"what were we discussing",
 		"quiet ticker",
 		"target docs dir",
 	)
@@ -726,7 +731,13 @@ func verificationSessionHistoryEvidence(session *Session, prompt string) []strin
 			items = append(items, "session continuity: "+content)
 			continue
 		}
-		if strings.Contains(lowerPrompt, "what codename") || strings.Contains(lowerPrompt, "did i tell you") {
+		if strings.Contains(lowerPrompt, "what codename") ||
+			strings.Contains(lowerPrompt, "did i tell you") ||
+			strings.Contains(lowerPrompt, "earlier in this session") ||
+			strings.Contains(lowerPrompt, "discussing earlier") ||
+			strings.Contains(lowerPrompt, "discussed earlier") ||
+			strings.Contains(lowerPrompt, "what trip were we discussing") ||
+			strings.Contains(lowerPrompt, "what were we discussing") {
 			items = append(items, "session history: "+content)
 		}
 	}

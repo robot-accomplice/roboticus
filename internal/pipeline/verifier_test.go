@@ -143,6 +143,26 @@ func TestVerifyResponse_PassesConstrainedRecallOfCodenameAndOutputRules(t *testi
 	}
 }
 
+func TestVerifyResponse_PassesCurrentSessionTopicRecallWithOutputShapeDirective(t *testing.T) {
+	ctx := VerificationContext{
+		UserPrompt:           "What trip were we discussing earlier in this session? Keep it to one sentence.",
+		HasEvidence:          true,
+		HasCanonicalEvidence: true,
+		Subgoals:             verificationSubgoals("What trip were we discussing earlier in this session? Keep it to one sentence."),
+		EvidenceItems: []string{
+			"session history: I am thinking about riding my motorcycle from Geneva to Chamonix today.",
+		},
+	}
+
+	result := VerifyResponse("We were discussing your motorcycle ride from Geneva to Chamonix today.", ctx)
+	if !result.Passed {
+		t.Fatalf("expected current-session topic recall to pass verification, got %+v", result.Issues)
+	}
+	if got := len(ctx.Subgoals); got != 1 {
+		t.Fatalf("expected output-shape directive to be stripped from semantic subgoals, got %d: %+v", got, ctx.Subgoals)
+	}
+}
+
 func TestBuildVerificationContext_PrefersPipelineTaskHints(t *testing.T) {
 	sess := session.New("s1", "a1", "Bot")
 	sess.AddUserMessage("Please handle this.")
@@ -221,6 +241,21 @@ func TestBuildVerificationContext_UsesSessionHistoryAsContinuityEvidence(t *test
 	}
 	if len(ctx.EvidenceItems) == 0 {
 		t.Fatal("expected continuity evidence items")
+	}
+}
+
+func TestBuildVerificationContext_UsesSessionHistoryForEarlierThisSessionPrompt(t *testing.T) {
+	sess := session.New("s-current-topic", "a1", "Bot")
+	sess.AddUserMessage("I am thinking about riding my motorcycle from Geneva to Chamonix today.")
+	sess.AddAssistantMessage("I can help check weather and route concerns for that ride.", nil)
+	sess.AddUserMessage("What trip were we discussing earlier in this session? Keep it to one sentence.")
+
+	ctx := BuildVerificationContext(sess)
+	if !ctx.HasCanonicalEvidence {
+		t.Fatal("expected current-session recall to promote recent session history to canonical evidence")
+	}
+	if len(ctx.EvidenceItems) == 0 {
+		t.Fatal("expected current-session history evidence items")
 	}
 }
 
