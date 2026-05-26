@@ -243,14 +243,15 @@ func (a *prunerAdapter) resolvedSearchConfig(sess *session.Session) agenttools.T
 	if sess == nil {
 		return cfg
 	}
+	query := toolPruningQuery(sess)
 	if a != nil && a.tools != nil {
 		cfg.AlwaysInclude = appendAlwaysInclude(
 			cfg.AlwaysInclude,
-			explicitlyRequestedRegisteredTools(latestUserMessageContent(sess), a.tools.Names())...,
+			explicitlyRequestedRegisteredTools(query, a.tools.Names())...,
 		)
 		cfg.AlwaysInclude = appendAlwaysInclude(
 			cfg.AlwaysInclude,
-			requestedWebReadRegisteredTools(latestUserMessageContent(sess), a.tools.Names())...,
+			requestedWebReadRegisteredTools(query, a.tools.Names())...,
 		)
 	}
 	if len(sess.SourceArtifacts()) > 0 {
@@ -425,6 +426,9 @@ func toolPruningQuery(sess *session.Session) string {
 	base := latestUserMessageContent(sess)
 	if sess == nil {
 		return base
+	}
+	if note := strings.TrimSpace(sess.TurnExecutionNote()); note != "" {
+		base = strings.TrimSpace(base + "\n\nCurrent-turn execution context for tool selection:\n" + note)
 	}
 	sources := sess.SourceArtifacts()
 	if len(sources) == 0 {

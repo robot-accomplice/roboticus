@@ -90,6 +90,24 @@ func TestToolPruningQuery_AppendsSourceArtifactHints(t *testing.T) {
 	}
 }
 
+func TestToolPruningQuery_UsesCurrentTurnExecutionContext(t *testing.T) {
+	sess := session.New("s1", "agent1", "Bot")
+	sess.AddUserMessage("give me the whole dataset")
+	sess.SetTurnExecutionNote("Current-turn continuation context\nOriginal user task: check Meyrin weather and Geneva to Dubai flight disruption data using live web evidence")
+
+	got := toolPruningQuery(sess)
+	for _, want := range []string{
+		"give me the whole dataset",
+		"check Meyrin weather",
+		"Geneva to Dubai flight disruption",
+		"live web evidence",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("query = %q, want current-turn execution context containing %q", got, want)
+		}
+	}
+}
+
 func TestAppendAlwaysInclude_DeduplicatesNames(t *testing.T) {
 	got := appendAlwaysInclude([]string{"get_runtime_context", "read_file"}, "read_file", "write_file")
 	want := []string{"get_runtime_context", "read_file", "write_file"}
@@ -384,6 +402,38 @@ func TestPrunerAdapter_FreshExternalInfoPinsRegisteredWebTool(t *testing.T) {
 				t.Fatalf("selected tool = %q, want web_search", got)
 			}
 		})
+	}
+}
+
+func TestPrunerAdapter_CurrentTurnExecutionContextPinsRegisteredWebTool(t *testing.T) {
+	reg := agent.NewToolRegistry()
+	reg.Register(&tools.EchoTool{})
+	reg.Register(tools.NewWebSearchTool("", ""))
+
+	sess := session.New("s1", "agent1", "Bot")
+	sess.AddUserMessage("give me the whole dataset")
+	sess.SetTurnExecutionNote("Current-turn continuation context\nOriginal user task: check Meyrin weather and Geneva to Dubai flight disruption data using live web evidence")
+
+	pruner := &prunerAdapter{
+		tools: reg,
+		toolSearchCfg: tools.ToolSearchConfig{
+			TopK:        1,
+			TokenBudget: 10000,
+		},
+	}
+
+	if got := pruner.AlwaysIncluded(sess); !containsString(got, "web_search") {
+		t.Fatalf("AlwaysIncluded = %v, want web_search from current-turn execution context", got)
+	}
+	defs, _, err := pruner.PruneTools(context.Background(), sess)
+	if err != nil {
+		t.Fatalf("PruneTools returned error: %v", err)
+	}
+	if len(defs) != 1 {
+		t.Fatalf("selected tools = %v, want exactly web_search", defs)
+	}
+	if got := defs[0].Function.Name; got != "web_search" {
+		t.Fatalf("selected tool = %q, want web_search", got)
 	}
 }
 

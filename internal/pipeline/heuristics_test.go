@@ -201,6 +201,30 @@ func TestContextualizeShortFollowup_StateBasedContinuationWithoutMagicPhrase(t *
 	}
 }
 
+func TestContextualizeShortFollowup_DatasetContinuationPreservesTravelPlanningObjective(t *testing.T) {
+	sess := newTestSession("s-travel-dataset-continuation")
+	sess.AddUserMessage("Perhaps you can help me plan for my trip by giving me a breakdown of weather and political conditions at either end of my journey and telling me how they might impact my flights and packing.")
+	sess.AddAssistantMessage("Mind filling in the blanks?\n\n1. Departure city\n2. Exact travel date", nil)
+	sess.AddUserMessage("I live in Geneva, Switzerland and will likely depart on Thursday or Friday of this week")
+	sess.AddAssistantMessage("Got it — Geneva to Dubai, departing Thursday May 28 or Friday May 29.\n\nI can look up flights, weather, visa requirements, or anything else you need for the trip. Want me to start with flight options on those two days?", nil)
+
+	expanded, correction := ContextualizeShortFollowup(sess, "give me the whole dataset")
+
+	if correction {
+		t.Fatal("dataset continuation should not be treated as correction")
+	}
+	for _, want := range []string{
+		"Current-turn continuation context",
+		"Geneva to Dubai",
+		"flights, weather, visa requirements",
+		"Operator follow-up: give me the whole dataset",
+	} {
+		if !strings.Contains(expanded, want) {
+			t.Fatalf("expanded dataset continuation missing %q: %q", want, expanded)
+		}
+	}
+}
+
 func TestContextualizeShortFollowup_StateBasedContinuationTypoConfirmation(t *testing.T) {
 	sess := newTestSession("s-state-continuation-typo")
 	sess.AddUserMessage("Please review all subdirectories and compare architecture docs with code.")

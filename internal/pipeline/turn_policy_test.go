@@ -674,6 +674,29 @@ func TestEffectiveTurnPolicyContent_GreetingDoesNotInheritFreshExternalObligatio
 	}
 }
 
+func TestDeriveTurnEnvelopePolicy_DatasetContinuationKeepsWebReadSurface(t *testing.T) {
+	sess := session.New("s1", "default", "Duncan")
+	sess.AddUserMessage("Perhaps you can help me plan for my trip by giving me a breakdown of weather and political conditions at either end of my journey and telling me how they might impact my flights and packing.")
+	sess.AddAssistantMessage("Mind filling in the blanks?\n\n1. Departure city\n2. Exact travel date", nil)
+	sess.AddUserMessage("I live in Geneva, Switzerland and will likely depart on Thursday or Friday of this week")
+	sess.AddAssistantMessage("Got it — Geneva to Dubai, departing Thursday May 28 or Friday May 29.\n\nI can look up flights, weather, visa requirements, or anything else you need for the trip. Want me to start with flight options on those two days?", nil)
+	expanded, correction := ContextualizeShortFollowup(sess, "give me the whole dataset")
+	if correction {
+		t.Fatal("dataset continuation should not be classified as correction")
+	}
+
+	synthesis := SynthesizeTaskState(expanded, 5, []string{"web search current weather flight status travel"})
+	policyContent := EffectiveTurnPolicyContent(expanded, sess)
+	got := DeriveTurnEnvelopePolicyWithPerception(policyContent, synthesis, BuildPerception(policyContent, synthesis), 5)
+
+	if got.ToolProfile != ToolProfileFocusedWebRead {
+		t.Fatalf("ToolProfile = %q, want %q", got.ToolProfile, ToolProfileFocusedWebRead)
+	}
+	if got.LightweightToolSurface {
+		t.Fatal("dataset continuation with live travel data must not suppress web-read tools")
+	}
+}
+
 func TestApplyToolPolicy_FocusedWebReadExcludesRuntimeContext(t *testing.T) {
 	sess := session.New("sess-web-focused", "agent-1", "Test")
 	pruner := &countingPolicyPruner{

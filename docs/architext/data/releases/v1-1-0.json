@@ -6,7 +6,7 @@
   "posture": "at-risk",
   "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral.",
   "targetWindow": "Release ceremony after final gates pass",
-  "lastUpdated": "2026-05-26T00:00:00Z",
+  "lastUpdated": "2026-05-26T12:00:00Z",
   "updateSource": ".codex/v1.1.0-release-status.html; docs/testing/v1.1.0-manual-release-drill.md; docs/testing/v1.1.0-agency-autonomy-drill.md; docs/releases/v1.1.0-release-notes.md; docs/plans/v1.1.0-benchmark-output-coherence.md; docs/plans/v1.1.0-media-benchmarking.md; scripts/run-agency-autonomy-drill.py; testutil/harness.go; testutil/harness_test.go; docs/architext/data/rules.json; internal/voice/test_helpers_test.go; internal/db/store_permissions_test.go; scripts/branch_cleanup_report_test.go; .github/workflows/ci.yml; docs/release-ceremony.md",
   "scope": {
     "required": [
@@ -530,7 +530,7 @@
         "title": "Extensive manual agent exercise",
         "kind": "test",
         "status": "in-progress",
-        "summary": "Before release, Roboticus must be manually exercised as a real agent across normal user surfaces, not only through scripted soaks. The drill must include open-ended conversation, corrective follow-up, current-info requests, tool-backed requests, memory continuity, media interactions, failure presentation, and agency/autonomy behavior through hydrated non-production state. Evidence must show the user-visible response, logs/RCA evidence chain, route/model, connector surface, and whether the result was pass, fail, or a typed blocker.",
+        "summary": "Before release, Roboticus must be manually exercised as a real agent across normal user surfaces, not only through scripted soaks. The Web text drill exposed a central continuation/tool-surface defect: after a Geneva-to-Dubai live-data planning turn, the short follow-up `give me the whole dataset` retained the natural-language objective but tool pruning ranked only the short latest utterance, leaving the focused web-read continuation with no selected web tools. The daemon tool-pruning query now includes current-turn execution context, and focused regressions prove the dataset continuation preserves the travel-planning objective, keeps the focused web-read surface, and ranks tools from that expanded objective. The drill remains in progress for further normal-surface manual coverage.",
         "owner": "maintainer",
         "priority": "critical",
         "workstreamId": "release-gates",
@@ -540,10 +540,15 @@
           "practical-deepseek-media-gate",
           "agency-live-proof"
         ],
-        "rationale": "Behavior soaks are necessary but insufficient. The release must prove that normal agent surfaces behave coherently under realistic operator interaction, including ambiguity, corrections, multimodal turns, current information, tool availability, and failure handling.",
+        "rationale": "Behavior soaks are necessary but insufficient. The release must prove that normal agent surfaces behave coherently under realistic operator interaction, including ambiguity, corrections, multimodal turns, current information, tool availability, failure handling, and continuation turns where the latest user utterance is too short to independently select the required tool surface.",
         "decisionSource": "docs/testing/v1.1.0-manual-release-drill.md",
         "evidence": [
-          "docs/testing/v1.1.0-manual-release-drill.md#M-AGENT-EXERCISE-01"
+          "docs/testing/v1.1.0-manual-release-drill.md#M-AGENT-EXERCISE-01",
+          "/tmp/roboticus-v1.1-manual-agent-exercise-20260526-101504/web-text-trip-dataset-defect.log",
+          "/tmp/roboticus-v1.1-manual-agent-exercise-20260526-101504/daemon-detached-125704.log",
+          "session edc2a4026bbbe628f4173629dc3b5960",
+          "go test ./internal/pipeline -run 'Test(ContextualizeShortFollowup|DeriveTurnEnvelopePolicy|EffectiveTurnPolicyContent|StageToolExecutionNote|RequiredActionEvidence|BuildGuardContext)' -count=1",
+          "go test ./internal/daemon -run 'TestToolPruningQuery|TestBuildAgentContext|TestPrompt|TestPruner' -count=1"
         ]
       },
       {
