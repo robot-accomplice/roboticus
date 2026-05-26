@@ -429,12 +429,39 @@ func toolPruningQuery(sess *session.Session) string {
 	}
 	if note := strings.TrimSpace(sess.TurnExecutionNote()); note != "" {
 		base = strings.TrimSpace(base + "\n\nCurrent-turn execution context for tool selection:\n" + note)
+	} else if pipeline.LooksLikeFreshExternalInfoContinuation(base) {
+		if prior := latestFreshExternalUserMessage(base, sess.Messages()); prior != "" {
+			base = strings.TrimSpace(base + "\n\nPrior live-info request context for tool selection:\n" + prior)
+		}
 	}
 	sources := sess.SourceArtifacts()
 	if len(sources) == 0 {
 		return base
 	}
 	return base + "\n\nAuthoritative source artifacts to read before answering: " + strings.Join(sources, ", ")
+}
+
+func latestFreshExternalUserMessage(current string, messages []llm.Message) string {
+	current = strings.TrimSpace(current)
+	skippedCurrent := false
+	for i := len(messages) - 1; i >= 0; i-- {
+		msg := messages[i]
+		if msg.Role != "user" {
+			continue
+		}
+		prior := strings.TrimSpace(msg.Content)
+		if prior == "" {
+			continue
+		}
+		if !skippedCurrent && prior == current {
+			skippedCurrent = true
+			continue
+		}
+		if pipeline.IsFreshExternalInfoRequest(prior) {
+			return prior
+		}
+	}
+	return ""
 }
 
 func appendAlwaysInclude(existing []string, names ...string) []string {

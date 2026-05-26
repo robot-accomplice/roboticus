@@ -530,7 +530,7 @@
         "title": "Extensive manual agent exercise",
         "kind": "test",
         "status": "in-progress",
-        "summary": "Before release, Roboticus must be manually exercised as a real agent across normal user surfaces, not only through scripted soaks. The Web text drill exposed a central continuation/tool-surface defect: after a Geneva-to-Dubai live-data planning turn, the short follow-up `give me the whole dataset` retained the natural-language objective but tool pruning ranked only the short latest utterance, leaving the focused web-read continuation with no selected web tools. The daemon tool-pruning query now includes current-turn execution context, and focused regressions prove the dataset continuation preserves the travel-planning objective, keeps the focused web-read surface, and ranks tools from that expanded objective. The drill remains in progress for further normal-surface manual coverage.",
+        "summary": "Before release, Roboticus must be manually exercised as a real agent across normal user surfaces, not only through scripted soaks. The Web text drill exposed a central continuation/tool-surface defect: after a Geneva-to-Dubai live-data planning turn, the short follow-up `give me the whole dataset` retained the natural-language objective but tool pruning ranked only the short latest utterance, leaving the focused web-read continuation with no selected web tools. The daemon tool-pruning query now includes current-turn execution context, and focused regressions prove the dataset continuation preserves the travel-planning objective, keeps the focused web-read surface, and ranks tools from that expanded objective. A 2026-05-26 WebSocket dashboard rerun then exposed the broader systemic variant: dataset/source/evidence continuations that follow a prior live-info request but do not pass through the short-followup expansion path could still drop the focused web-read surface. Central policy context and tool-pruning now inherit prior live-info objective context for dataset/source/evidence continuations. The same rerun also exposed an evidence-projection defect where generic web-read wrappers and transport headers (`Result`, `Access-Control-Allow-Credentials`) could replace useful model output. The web-read evidence summarizer now filters generic wrappers and transport headers before projecting evidence. Focused regressions and a rebuilt WebSocket dashboard proof show the continuation selects web-read tools and the first response remains operator-meaningful instead of transport metadata. The drill remains in progress for broader normal-surface manual coverage.",
         "owner": "maintainer",
         "priority": "critical",
         "workstreamId": "release-gates",
@@ -546,9 +546,18 @@
           "docs/testing/v1.1.0-manual-release-drill.md#M-AGENT-EXERCISE-01",
           "/tmp/roboticus-v1.1-manual-agent-exercise-20260526-101504/web-text-trip-dataset-defect.log",
           "/tmp/roboticus-v1.1-manual-agent-exercise-20260526-101504/daemon-detached-125704.log",
+          "/tmp/roboticus-manual-agent-web.rcuURy/websocket-manual-events.jsonl",
+          "/tmp/roboticus-manual-agent-web.rcuURy/serve-pty.log",
+          "/tmp/roboticus-manual-agent-web.rcuURy/websocket-manual-fixed-events.jsonl",
+          "/tmp/roboticus-manual-agent-web.rcuURy/websocket-manual-fixed-events-2.jsonl",
+          "/tmp/roboticus-manual-agent-web.rcuURy/websocket-manual-fixed-one-turn.jsonl",
+          "/tmp/roboticus-manual-agent-web.rcuURy/serve-fixed-pty-3.log",
           "session edc2a4026bbbe628f4173629dc3b5960",
+          "session 519dd63d487626fac1af31671bc8dac6",
           "go test ./internal/pipeline -run 'Test(ContextualizeShortFollowup|DeriveTurnEnvelopePolicy|EffectiveTurnPolicyContent|StageToolExecutionNote|RequiredActionEvidence|BuildGuardContext)' -count=1",
-          "go test ./internal/daemon -run 'TestToolPruningQuery|TestBuildAgentContext|TestPrompt|TestPruner' -count=1"
+          "go test ./internal/daemon -run 'TestToolPruningQuery|TestBuildAgentContext|TestPrompt|TestPruner' -count=1",
+          "go test ./internal/pipeline -run 'TestFirstWebEvidenceSummaryLine_IgnoresHTTPHeaders|TestRecoveredOutcomeForGuardExhaustion_DoesNotProjectStatusOnlyWebEvidence|TestEffectiveTurnPolicyContent_DatasetContinuationInheritsPriorLiveInfo|TestDeriveTurnEnvelopePolicy_DatasetContinuationKeepsWebReadSurface|TestBuildPerception_ClassifiesFreshExternalInfoAsExternalSource' -count=1",
+          "go test ./internal/daemon -run 'TestToolPruningQuery_(UsesCurrentTurnExecutionContext|DatasetContinuationUsesPriorLiveInfo)' -count=1"
         ]
       },
       {

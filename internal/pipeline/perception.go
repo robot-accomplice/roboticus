@@ -69,6 +69,7 @@ var freshExternalInfoSubjects = []string{
 	"weather", "forecast", "temperature", "precipitation", "rain", "snow",
 	"air quality", "news", "score", "price", "stock price", "exchange rate",
 	"market price", "crypto price", "flight status", "traffic", "event schedule",
+	"flight", "flights", "political conditions", "travel advisory", "travel advisories",
 }
 
 var freshExternalInfoActions = []string{
@@ -76,6 +77,7 @@ var freshExternalInfoActions = []string{
 	"search", "look up", "lookup", "find", "latest", "current", "use",
 	"tell me about", "what can you tell me", "what is", "what's", "how is", "how's",
 	"today", "tonight", "tomorrow", "this morning", "this afternoon",
+	"plan", "help me plan", "breakdown", "give me a breakdown",
 }
 
 func IsFreshExternalInfoRequest(content string) bool {

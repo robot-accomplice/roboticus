@@ -195,6 +195,7 @@ func TestRecoveredOutcomeForGuardExhaustion_DoesNotProjectStatusOnlyWebEvidence(
 		"URL: https://apis.google.com\nHTTP/1.1 200 OK",
 		"https://apis.google.com: HTTP/1.1 200 OK",
 		"Observed web evidence from https://apis.google.com: HTTP/1.1 200 OK.",
+		"Result",
 	} {
 		ctx := &GuardContext{
 			UserPrompt:             "I'm thinking about taking this motorcycle route today: https://maps.app.goo.gl/8jfsTisSnqoueth68. What do you think?",
@@ -219,6 +220,7 @@ func TestFirstWebEvidenceSummaryLine_IgnoresHTTPHeaders(t *testing.T) {
 		"Server: ESF\n" +
 		"Date: Mon, 25 May 2026 13:22:44 GMT\n" +
 		"Content-Type: text/html; charset=utf-8\n" +
+		"Access-Control-Allow-Credentials: true\n" +
 		"X-Frame-Options: SAMEORIGIN\n"
 
 	if got := firstWebEvidenceSummaryLine(output); got != "" {

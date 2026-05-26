@@ -410,7 +410,7 @@ func webEvidenceTransportHeaderLine(lower string) bool {
 		return false
 	}
 	switch strings.TrimSpace(key) {
-	case "accept-ch", "accept-ranges", "access-control-allow-origin", "age",
+	case "accept-ch", "accept-ranges", "access-control-allow-credentials", "access-control-allow-origin", "age",
 		"alt-svc", "cache-control", "connection", "content-encoding",
 		"content-length", "content-security-policy", "content-type", "date",
 		"etag", "expires", "last-modified", "location", "pragma", "referrer-policy",
@@ -425,6 +425,10 @@ func webEvidenceTransportHeaderLine(lower string) bool {
 
 func webEvidenceWrapperLine(lower string) bool {
 	return lower == "page" ||
+		lower == "result" ||
+		lower == "results" ||
+		lower == "success" ||
+		lower == "ok" ||
 		lower == "snapshot" ||
 		lower == "events" ||
 		lower == "console" ||

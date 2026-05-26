@@ -108,6 +108,27 @@ func TestToolPruningQuery_UsesCurrentTurnExecutionContext(t *testing.T) {
 	}
 }
 
+func TestToolPruningQuery_DatasetContinuationUsesPriorLiveInfo(t *testing.T) {
+	sess := session.New("s1", "agent1", "Bot")
+	sess.AddUserMessage("Perhaps you can help me plan for my trip by giving me a breakdown of weather and political conditions at either end of my journey and telling me how they might impact my flights and packing.")
+	sess.AddAssistantMessage("I need your destination before I can pull the live data.", nil)
+	sess.AddUserMessage("I live in Geneva, Switzerland and will likely depart on Thursday or Friday of this week.")
+	sess.AddAssistantMessage("I still need the destination before I can look up current weather, travel advisories, and flight impact.", nil)
+	sess.AddUserMessage("Give me the whole dataset, including sources.")
+
+	got := toolPruningQuery(sess)
+	for _, want := range []string{
+		"Give me the whole dataset",
+		"Prior live-info request context for tool selection",
+		"weather and political conditions",
+		"impact my flights",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("query = %q, want inherited live-info context containing %q", got, want)
+		}
+	}
+}
+
 func TestAppendAlwaysInclude_DeduplicatesNames(t *testing.T) {
 	got := appendAlwaysInclude([]string{"get_runtime_context", "read_file"}, "read_file", "write_file")
 	want := []string{"get_runtime_context", "read_file", "write_file"}

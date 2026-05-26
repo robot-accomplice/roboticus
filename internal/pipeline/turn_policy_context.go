@@ -15,13 +15,38 @@ var spelledOutTokenPattern = regexp.MustCompile(`(?i)\b[a-z](?:-[a-z]){2,}\b`)
 // corrections. It is deliberately used only for policy/perception; the model
 // still receives the user's actual turn text.
 func EffectiveTurnPolicyContent(content string, sess *Session) string {
-	if sess == nil || IsFreshExternalInfoRequest(content) || !looksLikeCorrectionTurn(content) {
+	if sess == nil || !LooksLikeFreshExternalInfoContinuation(content) {
 		return content
 	}
 	if prior := latestPriorFreshExternalUserTurn(content, sess.Messages()); prior != "" {
 		return content + priorLiveInfoPolicyNote + prior
 	}
 	return content
+}
+
+// LooksLikeFreshExternalInfoContinuation identifies short operator turns that
+// request source/evidence output for an earlier live-information task. The
+// earlier task supplies the actual obligation; this helper only says the
+// current wording is a continuation candidate.
+func LooksLikeFreshExternalInfoContinuation(content string) bool {
+	return looksLikeCorrectionTurn(content) || looksLikeSourceDatasetContinuation(content)
+}
+
+func looksLikeSourceDatasetContinuation(content string) bool {
+	lower := strings.ToLower(strings.TrimSpace(content))
+	if lower == "" || len(strings.Fields(lower)) > 18 {
+		return false
+	}
+	if strings.Contains(lower, "dataset") || strings.Contains(lower, "data set") {
+		return true
+	}
+	if strings.Contains(lower, "source") || strings.Contains(lower, "sources") {
+		return containsAnyMarker(lower, []string{"show", "give", "list", "include", "used", "using", "cite", "citation"})
+	}
+	if strings.Contains(lower, "evidence") {
+		return containsAnyMarker(lower, []string{"show", "give", "list", "include", "used", "using"})
+	}
+	return false
 }
 
 func latestPriorFreshExternalUserTurn(content string, messages []llm.Message) string {

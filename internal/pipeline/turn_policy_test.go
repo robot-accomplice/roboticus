@@ -697,6 +697,29 @@ func TestDeriveTurnEnvelopePolicy_DatasetContinuationKeepsWebReadSurface(t *test
 	}
 }
 
+func TestEffectiveTurnPolicyContent_DatasetContinuationInheritsPriorLiveInfo(t *testing.T) {
+	sess := session.New("s1", "default", "Duncan")
+	prior := "Perhaps you can help me plan for my trip by giving me a breakdown of weather and political conditions at either end of my journey and telling me how they might impact my flights and packing."
+	sess.AddUserMessage(prior)
+	sess.AddAssistantMessage("I need your destination before I can pull the live data.", nil)
+	sess.AddUserMessage("I live in Geneva, Switzerland and will likely depart on Thursday or Friday of this week.")
+	sess.AddAssistantMessage("I still need the destination before I can look up current weather, travel advisories, and flight impact.", nil)
+
+	got := EffectiveTurnPolicyContent("Give me the whole dataset, including sources.", sess)
+
+	if !strings.Contains(got, priorLiveInfoPolicyNote) {
+		t.Fatalf("policy content did not mark inherited live-info context: %q", got)
+	}
+	if !strings.Contains(got, "weather and political conditions") || !strings.Contains(got, "impact my flights") {
+		t.Fatalf("policy content did not preserve prior live-info task: %q", got)
+	}
+	synthesis := SynthesizeTaskState(got, 5, []string{"web search current weather flight status travel"})
+	policy := DeriveTurnEnvelopePolicyWithPerception(got, synthesis, BuildPerception(got, synthesis), 5)
+	if policy.ToolProfile != ToolProfileFocusedWebRead {
+		t.Fatalf("ToolProfile = %q, want %q", policy.ToolProfile, ToolProfileFocusedWebRead)
+	}
+}
+
 func TestApplyToolPolicy_FocusedWebReadExcludesRuntimeContext(t *testing.T) {
 	sess := session.New("sess-web-focused", "agent-1", "Test")
 	pruner := &countingPolicyPruner{
