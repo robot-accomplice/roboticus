@@ -318,6 +318,28 @@
       }
     },
     {
+      "id": "flow-diagrams-remain-contiguous",
+      "title": "Flow diagrams remain contiguous",
+      "summary": "Architext flow views must keep primary diagram elements connected to the modeled flow. Do not include orphaned contextual nodes in the main canvas; split them into a separate scoped view, add truthful connecting steps, or remove them from that view.",
+      "category": "Architecture Documentation",
+      "criticality": "high",
+      "order": 98,
+      "source": "maintainer",
+      "rationale": "Disconnected diagram elements make architecture maps look broken and obscure the real lifecycle. If context is useful but not part of the flow, it belongs in another view or details panel, not as an orphaned primary diagram element.",
+      "appliesTo": [
+        "docs/architext/data/views.json",
+        "docs/architext/data/flows.json",
+        "flow-explorer views",
+        "sequence views",
+        "C4 scoped drilldowns",
+        "release flow documentation"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": false
+      }
+    },
+    {
       "id": "no-canned-first-person-fallbacks",
       "title": "No canned first-person fallbacks",
       "summary": "Framework-originated fallback messages must be brief, non-first-person, and clearly framework-originated; dynamic model-grounded explanations are preferred whenever available.",

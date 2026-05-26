@@ -79,6 +79,7 @@
             "cli",
             "tui",
             "web-dashboard",
+            "websocket-control-plane",
             "external-channel-adapters"
           ]
         },

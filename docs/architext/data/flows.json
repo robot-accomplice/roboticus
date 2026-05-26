@@ -17,6 +17,22 @@
           "data": ["operator-input"]
         },
         {
+          "id": "submit-web-session-message",
+          "from": "web-dashboard",
+          "to": "websocket-control-plane",
+          "action": "send session message",
+          "summary": "The first-party dashboard sends session messages through the websocket control seam instead of internal REST.",
+          "data": ["operator-input", "telemetry"]
+        },
+        {
+          "id": "delegate-web-message",
+          "from": "websocket-control-plane",
+          "to": "unified-pipeline",
+          "action": "delegate web message",
+          "summary": "The websocket control plane delegates dashboard session messages to the unified pipeline without owning agent behavior.",
+          "data": ["operator-input", "telemetry"]
+        },
+        {
           "id": "normalize-input",
           "from": "external-channel-adapters",
           "to": "unified-pipeline",
@@ -1202,6 +1218,22 @@
           "action": "record manual evidence",
           "summary": "Voice, camera, mail, Windows repair, Web UI, CLI, and TUI manual drills record commit, OS, route, config root, and evidence path.",
           "data": ["telemetry", "media-capture", "mail-content"]
+        },
+        {
+          "id": "run-platform-repair-drill",
+          "from": "test-release-harness",
+          "to": "os-service-manager",
+          "action": "run platform repair drill",
+          "summary": "Windows stale-sidecar repair and platform service-manager checks run through the release harness instead of ad hoc manual cleanup.",
+          "data": ["telemetry", "runtime-config"]
+        },
+        {
+          "id": "platform-repair-result",
+          "from": "os-service-manager",
+          "to": "test-release-harness",
+          "action": "return platform repair evidence",
+          "summary": "The platform service boundary returns repair success, blocker, or typed manual-action evidence.",
+          "data": ["telemetry", "runtime-config"]
         },
         {
           "id": "manual-evidence-recorded",
