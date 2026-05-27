@@ -652,9 +652,13 @@ func (t *TelegramAdapter) downloadTelegramFile(ctx context.Context, fileID strin
 		errBody, _ := io.ReadAll(downloadResp.Body)
 		return nil, "", fmt.Errorf("telegram file download %d: %s", downloadResp.StatusCode, string(errBody))
 	}
-	data, err := io.ReadAll(downloadResp.Body)
+	const maxTelegramFileBytes = 20 << 20 // Telegram Bot API caps downloadable files at 20 MiB
+	data, err := io.ReadAll(io.LimitReader(downloadResp.Body, maxTelegramFileBytes+1))
 	if err != nil {
 		return nil, "", err
+	}
+	if len(data) > maxTelegramFileBytes {
+		return nil, "", fmt.Errorf("telegram file exceeds %d byte limit", maxTelegramFileBytes)
 	}
 	return data, result.Result.FilePath, nil
 }

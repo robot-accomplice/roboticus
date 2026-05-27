@@ -61,6 +61,9 @@ func (r *ServiceRequestsRepository) List(ctx context.Context, limit int) ([]map[
 			"status": status, "quoted_amount": amount, "currency": currency, "created_at": created,
 		})
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	return result, nil
 }
 
@@ -96,6 +99,9 @@ func (r *ServiceRequestsRepository) ListServiceIDs(ctx context.Context) ([]map[s
 		}
 		result = append(result, map[string]string{"service_id": svcID})
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	return result, nil
 }
 
@@ -120,6 +126,9 @@ func (r *ServiceRequestsRepository) ListByServicePattern(ctx context.Context, pa
 			"id": id, "service_id": svcID, "status": status,
 			"amount": amount, "currency": currency, "created_at": created,
 		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	return result, nil
 }
