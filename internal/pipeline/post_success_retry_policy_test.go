@@ -193,6 +193,7 @@ func TestRecoveredOutcomeForGuardExhaustion_DoesNotProjectStatusOnlyWebEvidence(
 
 	for _, output := range []string{
 		"URL: https://apis.google.com\nHTTP/1.1 200 OK",
+		"Source URL: https://www.m%C3%A9t%C3%A9o.fr/France/Meyrin\nHTTP 200 200 OK\nContent-Type: text/html; charset=UTF-8\nContent-Length: 0",
 		"https://apis.google.com: HTTP/1.1 200 OK",
 		"Observed web evidence from https://apis.google.com: HTTP/1.1 200 OK.",
 		"HTTP/1.1 200 OK\nCross-Origin-Opener-Policy: same-origin-allow-popups\nReport-To: {\"group\":\"g\"}\nNel: {\"report_to\":\"g\"}",
@@ -373,6 +374,54 @@ func TestRecoveredOutcomeForTerminalInferenceError_ProjectsCronCreateProof(t *te
 		if !strings.Contains(recovered, want) {
 			t.Fatalf("recovered outcome %q missing %q", recovered, want)
 		}
+	}
+}
+
+func TestRecoveredOutcomeForTerminalInferenceError_ProjectsValueBearingWebEvidence(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt:             "Use any available browser or web tools to open https://example.com and tell me whether this runtime can browse the page.",
+		Intents:                []string{"current_events"},
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+		ToolResults: []ToolResultEntry{{
+			ToolName: "http_fetch",
+			Output: "Source URL: https://example.com\n" +
+				"HTTP 200 200 OK\n" +
+				"Content-Type: text/html\n" +
+				"Content-Length: 528\n\n" +
+				"<!doctype html><html lang=\"en\"><head><title>Example Domain</title></head><body><h1>Example Domain</h1></body></html>",
+		}},
+	}
+
+	recovered, ok := recoveredOutcomeForTerminalInferenceError(ctx)
+	if !ok {
+		t.Fatal("expected terminal inference recovery from value-bearing web evidence")
+	}
+	for _, want := range []string{"https://example.com", "Example Domain"} {
+		if !strings.Contains(recovered, want) {
+			t.Fatalf("recovered outcome %q missing %q", recovered, want)
+		}
+	}
+	if strings.Contains(strings.ToLower(recovered), "model failed") {
+		t.Fatalf("recovered outcome preserved generic model failure: %q", recovered)
+	}
+}
+
+func TestRecoveredOutcomeForTerminalInferenceError_DoesNotProjectStatusOnlyWebEvidence(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt:             "What is the current weather in Meyrin?",
+		Intents:                []string{"current_events"},
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+		ToolResults: []ToolResultEntry{{
+			ToolName: "http_fetch",
+			Output: "Source URL: https://www.m%C3%A9t%C3%A9o.fr/France/Meyrin\n" +
+				"HTTP 200 200 OK\n" +
+				"Content-Type: text/html; charset=UTF-8\n" +
+				"Content-Length: 0",
+		}},
+	}
+
+	if recovered, ok := recoveredOutcomeForTerminalInferenceError(ctx); ok {
+		t.Fatalf("status-only web evidence should not recover terminal inference failure: %q", recovered)
 	}
 }
 

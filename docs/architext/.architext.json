@@ -11,15 +11,18 @@
     "AGENTS.md": true,
     "CLAUDE.md": true
   },
-  "managedInstructions": [],
+  "managedInstructions": [
+    "AGENTS.md",
+    "CLAUDE.md"
+  ],
   "gitignoreManaged": true,
   "rootScriptsManaged": false,
   "lastValidation": {
     "ok": true,
-    "at": "2026-05-27T14:00:43.847Z"
+    "at": "2026-05-27T21:32:49.318Z"
   },
   "syncChoices": {
-    "branch": "current",
+    "branch": "none",
     "instructionFiles": [
       "AGENTS.md",
       "CLAUDE.md"

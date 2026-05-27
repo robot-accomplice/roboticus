@@ -119,6 +119,39 @@ print(json.dumps({"check_names": check_names, "ok": ok, "detail": detail}, sort_
 	}
 }
 
+func TestBehaviorSoakGeopoliticalSitrep_AllowsTypedSourceDiscoveryBlocker(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	scriptPath := filepath.Join(testDir, "run-agent-behavior-soak.py")
+	py := `
+import importlib.util, json, pathlib, sys
+script = pathlib.Path(sys.argv[1])
+spec = importlib.util.spec_from_file_location("behavior_soak", script)
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+content = "Error: Web-read execution failed because the request did not include an explicit source URL and no API-backed source-discovery search tool was configured. Configure an API-backed web_search provider or provide a source URL. Nothing further was completed."
+ok, detail = mod.check_geopolitical_quality({}, content)
+print(json.dumps({"ok": ok, "detail": detail}, sort_keys=True))
+`
+	cmd := exec.Command("python3", "-c", py, scriptPath)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("geopolitical source-discovery blocker probe failed: %v\n%s", err, out)
+	}
+	var got struct {
+		OK     bool   `json:"ok"`
+		Detail string `json:"detail"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("unmarshal geopolitical source-discovery blocker probe: %v\n%s", err, out)
+	}
+	if !got.OK {
+		t.Fatalf("typed source-discovery blocker rejected: %s\n%s", got.Detail, out)
+	}
+}
+
 func TestBehaviorSoakProviderAccessFailureIsUniversalScenarioFailure(t *testing.T) {
 	testDir, err := os.Getwd()
 	if err != nil {

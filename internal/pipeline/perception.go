@@ -70,6 +70,7 @@ var freshExternalInfoSubjects = []string{
 	"air quality", "news", "score", "price", "stock price", "exchange rate",
 	"market price", "crypto price", "flight status", "traffic", "event schedule",
 	"flight", "flights", "political conditions", "travel advisory", "travel advisories",
+	"geopolitical", "geopolitics",
 }
 
 var freshExternalInfoActions = []string{

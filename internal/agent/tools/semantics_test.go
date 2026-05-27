@@ -101,6 +101,14 @@ func TestWebReadOutputHasOnlyTransportStatus(t *testing.T) {
 			want: true,
 		},
 		{
+			name: "project http fetch empty body",
+			out: "Source URL: https://www.m%C3%A9t%C3%A9o.fr/France/Meyrin\n" +
+				"HTTP 200 200 OK\n" +
+				"Content-Type: text/html; charset=UTF-8\n" +
+				"Content-Length: 0",
+			want: true,
+		},
+		{
 			name: "value bearing weather",
 			out:  "URL: https://wttr.in/Meyrin\nOvercast +21°C wind 10km/h",
 			want: false,

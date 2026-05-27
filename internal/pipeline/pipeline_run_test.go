@@ -291,6 +291,13 @@ func (e *emptyAfterToolProgressExecutor) RunLoop(_ context.Context, session *Ses
 	return "", 1, nil
 }
 
+type emptyFinalExecutor struct{}
+
+func (e *emptyFinalExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
+	session.AddAssistantMessage("", nil)
+	return "", 1, nil
+}
+
 type countOnlyRawListingExecutor struct{}
 
 func (e *countOnlyRawListingExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
@@ -908,6 +915,44 @@ func TestPipeline_Run_VerifierRetryDoesNotFinalizeEmptyOverUsefulAnswer(t *testi
 	}
 	if preserved != 1 {
 		t.Fatalf("verifier_retry_empty_preserved_original events = %d, want 1", preserved)
+	}
+}
+
+func TestPipeline_Run_EmptyFinalResponseFailsClosedWithTerminalMessage(t *testing.T) {
+	store := testutil.TempStore(t)
+	pipe := New(PipelineDeps{
+		Store:    store,
+		Executor: &emptyFinalExecutor{},
+		Guards:   DefaultGuardChain(),
+	})
+
+	cfg := PresetAPI()
+	cfg.GuardSet = GuardSetNone
+	cfg.DecompositionGate = false
+	cfg.DelegatedExecution = false
+	cfg.PostTurnIngest = false
+	cfg.NicknameRefinement = false
+	cfg.TaskOperatingState = "test"
+
+	outcome, err := pipe.Run(context.Background(), cfg, Input{
+		Content: "Use current external evidence for this trip link",
+		AgentID: "test-agent",
+	})
+	if err == nil {
+		t.Fatal("empty final response should fail closed")
+	}
+	if outcome != nil {
+		t.Fatalf("outcome = %#v, want nil on terminal failure", outcome)
+	}
+	var stored string
+	if err := store.QueryRowContext(context.Background(),
+		`SELECT content FROM session_messages WHERE role = 'assistant' AND trim(content) <> '' ORDER BY created_at DESC LIMIT 1`,
+	).Scan(&stored); err != nil {
+		t.Fatalf("query terminal assistant message: %v", err)
+	}
+	if !strings.Contains(stored, "answer could not be verified safely") &&
+		!strings.Contains(stored, "model failed before producing a verified answer") {
+		t.Fatalf("stored terminal message = %q", stored)
 	}
 }
 

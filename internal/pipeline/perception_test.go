@@ -64,6 +64,7 @@ func TestBuildPerception_ClassifiesFreshExternalInfoAsExternalSource(t *testing.
 		"Hello Duncan, what can you tell me about the weather in Mayran, Switzerland?",
 		"What's the latest news about Acme?",
 		"Good morning Duncan, what is the exchange rate for USD to CHF today?",
+		"What's the geopolitical situation?",
 	}
 	for _, prompt := range tests {
 		t.Run(prompt, func(t *testing.T) {

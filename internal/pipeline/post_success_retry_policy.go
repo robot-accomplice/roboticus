@@ -390,6 +390,7 @@ func firstWebEvidenceSummaryLine(output string) string {
 			strings.HasPrefix(lower, "source url:") ||
 			strings.HasPrefix(lower, "status:") ||
 			strings.HasPrefix(lower, "http/") ||
+			strings.HasPrefix(lower, "http ") ||
 			strings.HasPrefix(lower, "title:") ||
 			strings.HasPrefix(lower, "page title:") ||
 			agenttools.WebReadTransportMetadataLine(lower) {
@@ -552,6 +553,9 @@ func parseWebReadEvidence(output string) webReadEvidence {
 func recoveredOutcomeForTerminalInferenceError(ctx *GuardContext) (string, bool) {
 	if ctx == nil {
 		return "", false
+	}
+	if recovered, ok := webReadOutcomeFromEvidence(ctx); ok {
+		return recovered, true
 	}
 	if recovered, ok := schedulerCreateOutcomeFromEvidence(ctx); ok {
 		return recovered, true

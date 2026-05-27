@@ -171,6 +171,7 @@ type namedTestTool struct {
 	name     string
 	calls    int
 	lastArgs string
+	output   string
 }
 
 func (t *namedTestTool) Name() string               { return t.name }
@@ -182,7 +183,11 @@ func (t *namedTestTool) ParameterSchema() json.RawMessage {
 func (t *namedTestTool) Execute(_ context.Context, args string, _ *agenttools.Context) (*agenttools.Result, error) {
 	t.calls++
 	t.lastArgs = args
-	return &agenttools.Result{Output: "HTTP 200 OK", Source: "builtin"}, nil
+	output := t.output
+	if output == "" {
+		output = "HTTP 200 OK"
+	}
+	return &agenttools.Result{Output: output, Source: "builtin"}, nil
 }
 
 type replayProtectedTestTool struct {
@@ -439,6 +444,105 @@ func TestLoop_DeterministicMemoryIntakeFinalizationUsesExplicitDispositions(t *t
 	}
 	if listTool.calls != 1 {
 		t.Fatalf("list_directory calls = %d, want 1", listTool.calls)
+	}
+}
+
+func TestLoop_DeterministicWebReadCapabilityFinalizationSkipsReflection(t *testing.T) {
+	toolCall := llm.ToolCall{
+		ID:   "call-fetch",
+		Type: "function",
+		Function: llm.ToolCallFunc{
+			Name:      "http_fetch",
+			Arguments: `{"url":"https://example.com"}`,
+		},
+	}
+	mock := &mockCompleter{
+		responses: []*llm.Response{
+			{Content: "", ToolCalls: []llm.ToolCall{toolCall}},
+			{Content: "reflection should not be called"},
+		},
+	}
+	reg := NewToolRegistry()
+	fetch := &namedTestTool{
+		name: "http_fetch",
+		output: "Source URL: https://example.com\n" +
+			"HTTP 200 200 OK\n" +
+			"Content-Type: text/html\n\n" +
+			`<!doctype html><html><head><title>Example Domain</title></head><body>Example body</body></html>`,
+	}
+	reg.Register(fetch)
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+		LLM:      mock,
+		Tools:    reg,
+		Context:  NewContextBuilder(DefaultContextConfig()),
+		Recorder: &recordingToolCallRecorder{},
+	})
+	session := NewSession("sess-web-capability", "agent-1", "TestBot")
+	session.AddUserMessage("Use any available browser or web tools to open https://example.com and tell me whether this runtime can browse the page.")
+
+	result, err := loop.Run(context.Background(), session)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if want := "Source evidence from `https://example.com`: page title `Example Domain`."; result != want {
+		t.Fatalf("result = %q, want %q", result, want)
+	}
+	if mock.callIdx != 1 {
+		t.Fatalf("model calls = %d, want 1; reflection should be bypassed", mock.callIdx)
+	}
+	if fetch.calls != 1 {
+		t.Fatalf("http_fetch calls = %d, want 1", fetch.calls)
+	}
+}
+
+func TestLoop_DeterministicProactiveActionNoEvidenceFinalizationSkipsReflection(t *testing.T) {
+	toolCall := llm.ToolCall{
+		ID:   "call-memory",
+		Type: "function",
+		Function: llm.ToolCallFunc{
+			Name:      "search_memories",
+			Arguments: `{"query":"proactive action"}`,
+		},
+	}
+	mock := &mockCompleter{
+		responses: []*llm.Response{
+			{Content: "", ToolCalls: []llm.ToolCall{toolCall}},
+			{Content: "reflection should not be called"},
+		},
+	}
+	reg := NewToolRegistry()
+	search := &namedTestTool{
+		name:   "search_memories",
+		output: "No memories found matching 'review memories and find a proactive action'. This topic may not have been stored in memory.",
+	}
+	reg.Register(search)
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+		LLM:      mock,
+		Tools:    reg,
+		Context:  NewContextBuilder(DefaultContextConfig()),
+		Recorder: &recordingToolCallRecorder{},
+	})
+	session := NewSession("sess-proactive-no-evidence", "agent-1", "TestBot")
+	session.AddUserMessage("Review your memories and see if there is some proactive action you can take without requiring substantial input from me.")
+
+	result, err := loop.Run(context.Background(), session)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	for _, want := range []string{
+		"Observed via `search_memories`",
+		"no relevant stored memory evidence",
+		"narrower project, topic, or runtime surface",
+	} {
+		if !strings.Contains(result, want) {
+			t.Fatalf("result %q missing %q", result, want)
+		}
+	}
+	if mock.callIdx != 1 {
+		t.Fatalf("model calls = %d, want 1; reflection should be bypassed", mock.callIdx)
+	}
+	if search.calls != 1 {
+		t.Fatalf("search_memories calls = %d, want 1", search.calls)
 	}
 }
 

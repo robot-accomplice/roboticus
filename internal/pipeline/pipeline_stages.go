@@ -551,6 +551,17 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 			}
 		}
 	}
+	if strings.TrimSpace(result) == "" {
+		if dr != nil {
+			dr.RecordEvent("turn_failed", "error",
+				"standard inference produced empty assistant content",
+				"The model and guard loop ended without a usable answer or authoritative tool observation.",
+				map[string]any{"failure_class": "empty_standard_finalization"},
+			)
+			p.storeTurnDiagnostics(ctx, dr)
+		}
+		return nil, core.NewError(core.ErrGuardExhausted, "standard inference rejected empty assistant content")
+	}
 
 finalizeResponse:
 	// Store assistant response with topic tag (matching Rust: append_message_with_topic).

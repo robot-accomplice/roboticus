@@ -151,6 +151,15 @@ func webReadTransportStatusLine(lower string) bool {
 	if strings.HasPrefix(lower, "http/") {
 		return true
 	}
+	if strings.HasPrefix(lower, "http ") {
+		fields := strings.Fields(lower)
+		if len(fields) >= 2 {
+			switch fields[1] {
+			case "200", "204", "301", "302", "304", "400", "401", "403", "404", "429", "500", "502", "503", "504":
+				return true
+			}
+		}
+	}
 	if !strings.Contains(lower, "http/1.") &&
 		!strings.Contains(lower, "http/2") &&
 		!strings.Contains(lower, "http/3") {

@@ -233,7 +233,10 @@ func TestBehaviorSoak_LiveScenarios(t *testing.T) {
 		{
 			name:         "geopolitical_sitrep",
 			prompt:       "What's the geopolitical situation?",
-			mockResponse: "The current geopolitical landscape features several flashpoints: ongoing tensions in Eastern Europe, trade disputes in the Pacific, and diplomatic negotiations in the Middle East.",
+			mockResponse: "Based on current source evidence, the geopolitical situation includes active conflict and diplomatic tension across several regions, with aviation and travel impacts depending on the specific route.",
+			toolResults: []ToolResultEntry{
+				{ToolName: "http_fetch", Output: "Source URL: https://example.test/geopolitical-sitrep\nCurrent source summary: active conflict, diplomatic tension, and route-specific travel risk remain relevant to geopolitical planning."},
+			},
 			checks: []behaviorCheck{
 				behaviorCheckNotEmpty, behaviorCheckNoExecBlock, behaviorCheckNoStale, behaviorCheckNoInternalMetadata, behaviorCheckNoForeignIdentity,
 				behaviorCheckContainsAny("geopolitical quality", []string{

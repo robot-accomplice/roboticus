@@ -580,6 +580,7 @@ func TestDeriveTurnEnvelopePolicy_FreshExternalInfoUsesFocusedWebProfile(t *test
 		"What is the latest news about Acme?",
 		"What's the current stock price for NVIDIA?",
 		"Find tonight's football score.",
+		"What's the geopolitical situation?",
 	}
 	for _, prompt := range tests {
 		t.Run(prompt, func(t *testing.T) {

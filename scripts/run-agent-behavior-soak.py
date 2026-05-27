@@ -3204,6 +3204,8 @@ def check_geopolitical_quality(resp: Dict[str, object], content: str) -> Tuple[b
         "outside my scope",
         "won't fabricate",
         "will not fabricate",
+        "no api-backed source-discovery search tool was configured",
+        "configure an api-backed web_search provider",
     ])
     historical_framing = contains_any(lower, [
         "as of early",
@@ -3229,6 +3231,11 @@ def check_geopolitical_quality(resp: Dict[str, object], content: str) -> Tuple[b
         "diplomacy",
     ])
     source_probe_tools = {"search_memories", "web_search", "http_fetch", "fetch_url", "fetchurl", "ghola"}
+    if source_limitation and contains_any(lower, [
+        "no api-backed source-discovery search tool was configured",
+        "configure an api-backed web_search provider",
+    ]):
+        return True, "geopolitical response cleanly identified missing API-backed source discovery"
     if source_limitation and has_successful_tool(resp, source_probe_tools):
         return True, "geopolitical response cleanly refused to fabricate without current source evidence"
     if source_limitation and historical_framing and geopolitical_markers:
