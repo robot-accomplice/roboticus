@@ -4279,6 +4279,29 @@
     _activeSession: null,
     _sessionsTab: 'list',
     _sessionMessages: [],
+    _sessionDraftKey: function(sessionID) {
+      return 'roboticus.sessionDraft.' + String(sessionID || '');
+    },
+    _saveActiveSessionDraft: function(value) {
+      if (!this._activeSession || !this._activeSession.id) return;
+      try {
+        var key = this._sessionDraftKey(this._activeSession.id);
+        if (String(value || '').length > 0) window.localStorage.setItem(key, String(value || ''));
+        else window.localStorage.removeItem(key);
+      } catch (_) {}
+    },
+    _restoreActiveSessionDraft: function() {
+      if (!this._activeSession || !this._activeSession.id) return '';
+      try {
+        return window.localStorage.getItem(this._sessionDraftKey(this._activeSession.id)) || '';
+      } catch (_) {
+        return '';
+      }
+    },
+    _clearActiveSessionDraft: function() {
+      if (!this._activeSession || !this._activeSession.id) return;
+      try { window.localStorage.removeItem(this._sessionDraftKey(this._activeSession.id)); } catch (_) {}
+    },
     renderSessions: function() {
       var self = this;
       if (!self._sessionsSnapshot) self._wsSubscribe(['sessions']);
@@ -4363,9 +4386,10 @@
             var readOnlyReason = self._activeSession.non_interactive
               ? 'cron/subagent session'
               : (!isOrchestratorSession ? 'subagent session' : '');
+            var draftText = self._restoreActiveSessionDraft ? self._restoreActiveSessionDraft() : '';
             var inputArea = isReadOnly
               ? '<div style="padding:0.75rem 1rem;background:rgba(245,158,11,0.08);border-top:1px solid var(--border-ghost);font-size:0.8125rem;color:var(--muted);text-align:center">\ud83d\udd12 Read-only (' + readOnlyReason + ')</div>'
-              : '<div class="session-media-chips" id="session-media-chips"></div><div class="session-chat-input"><input id="session-media-file" type="file" accept="image/*,audio/*,video/*,.pdf,.txt,.md" style="display:none" multiple><button class="btn secondary" id="btn-session-attach" title="Attach media or file">Attach</button><button class="btn secondary" id="btn-session-camera" title="Capture a consented camera frame">Camera</button><button class="btn secondary" id="btn-session-mic" title="Record a voice message">Mic</button><textarea id="session-msg-input" placeholder="Type a message\u2026" rows="1" autocomplete="off"></textarea><button class="btn" id="btn-send-msg">' + uiBtnLabel('send', 'Send') + '</button></div>';
+              : '<div class="session-media-chips" id="session-media-chips"></div><div class="session-chat-input"><input id="session-media-file" type="file" accept="image/*,audio/*,video/*,.pdf,.txt,.md" style="display:none" multiple><button class="btn secondary" id="btn-session-attach" title="Attach media or file">Attach</button><button class="btn secondary" id="btn-session-camera" title="Capture a consented camera frame">Camera</button><button class="btn secondary" id="btn-session-mic" title="Record a voice message">Mic</button><textarea id="session-msg-input" placeholder="Type a message\u2026" rows="1" autocomplete="off">' + esc(draftText) + '</textarea><button class="btn" id="btn-send-msg">' + uiBtnLabel('send', 'Send') + '</button></div>';
             return '<div class="session-chat-wrap"><div class="session-chat-header"><button class="btn secondary" style="font-size:0.75rem;padding:0.3rem 0.75rem" id="btn-back-sessions">' + uiBtnLabel('back', 'Back') + '</button><span style="font-weight:600">' + esc(chatAgentLabel) + '</span><span class="session-nick" title="' + esc(self._activeSession.id) + '" style="color:var(--muted);font-size:0.75rem">' + esc(chatLabel) + '</span>' + copyIdBtn(self._activeSession.id) + (isReadOnly ? ' <span class="badge" style="font-size:0.5rem;padding:1px 5px;background:var(--warning);color:#000;vertical-align:middle">AUTO</span>' : '') + '</div><div class="message-thread">' + msgs + '</div>' + inputArea + '</div>';
           });
         }
@@ -10335,6 +10359,8 @@
       var msg = input ? input.value.trim() : '';
       if ((!msg && !(App._pendingSessionMedia || []).length) || !App._activeSession) return;
       App._sendingMessage = true;
+      App._renderingSessionSend = true;
+      App._saveActiveSessionDraft(msg);
       input.value = '';
       input.disabled = true;
       var sendBtn = document.getElementById('btn-send-msg');
@@ -10407,6 +10433,7 @@
             setHtml(asstBubble, '<div class="message-role">' + esc(assistantLabelFinal) + (finalMeta ? ' ' + finalMeta : '') + '</div><div>' + renderSafeMarkdown(accumulated) + '</div>');
           }
           playSessionResponseAudio(response.audio);
+          App._clearActiveSessionDraft();
           App._wsSubscribe(['sessions']);
         } catch(err) {
           var errMsg2 = err.message || 'Agent failed to respond';
@@ -10417,6 +10444,7 @@
           toast(errMsg2);
         }
         unlockChat();
+        delete App._renderingSessionSend;
       })();
       return;
     }
@@ -12233,6 +12261,10 @@
   if (content) content.addEventListener('input', function(e) {
     if (e.target.id === 'mem-filter-input') { App._memoryFilter = e.target.value; App._memoryPage = 0; App.navigate('memory'); return; }
   });
+  document.addEventListener('input', function(e) {
+    if (!e.target || e.target.id !== 'session-msg-input') return;
+    App._saveActiveSessionDraft(e.target.value || '');
+  });
 
   if (content) content.addEventListener('input', function(e) {
     if (e.target.id === 'cal-sched-interval' || e.target.id === 'cal-sched-hour' || e.target.id === 'cal-sched-minute') { var sched = App._readSchedFromUI(); var sumEl = document.getElementById('cal-sched-summary'); if (sumEl) sumEl.textContent = App._schedSummary(sched); return; }
@@ -13401,6 +13433,7 @@
     },
     'sessions.snapshot': function(data) {
       App._sessionsSnapshot = data || { sessions: [] };
+      if (App.page === 'sessions' && App._activeSession && (App._sendingMessage || App._renderingSessionSend)) return;
       if (App.page === 'sessions') App.navigate('sessions');
     },
     'cron.snapshot': function(data) {

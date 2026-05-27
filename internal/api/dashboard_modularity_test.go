@@ -122,6 +122,54 @@ func TestDashboard_SessionSendControlCannotNavigate(t *testing.T) {
 	}
 }
 
+func TestDashboard_SessionDraftAndThinkingSurviveSnapshotRefresh(t *testing.T) {
+	data, err := os.ReadFile("dashboard_spa.html")
+	if err != nil {
+		t.Skipf("dashboard_spa.html not found: %v", err)
+	}
+	content := string(data)
+
+	for _, needle := range []string{
+		"_sessionDraftKey",
+		"_saveActiveSessionDraft",
+		"_restoreActiveSessionDraft",
+		"_clearActiveSessionDraft",
+		"_renderingSessionSend",
+		"if (App.page === 'sessions' && App._activeSession && (App._sendingMessage || App._renderingSessionSend)) return;",
+		"document.addEventListener('input', function(e) {",
+		"e.target.id === 'session-msg-input'",
+	} {
+		if !strings.Contains(content, needle) {
+			t.Fatalf("dashboard session draft/thinking preservation contract missing %q", needle)
+		}
+	}
+
+	sendBlock := extractDelimitedBlock(t, content, "if (e.target.closest('#btn-send-msg')) {")
+	for _, needle := range []string{
+		"App._saveActiveSessionDraft(msg);",
+		"App._renderingSessionSend = true;",
+		"App._clearActiveSessionDraft();",
+		"delete App._renderingSessionSend;",
+	} {
+		if !strings.Contains(sendBlock, needle) {
+			t.Fatalf("session send block must preserve draft/in-flight state; missing %q", needle)
+		}
+	}
+
+	doc, err := os.ReadFile("../../docs/testing/first-party-ui-functionality-audit.md")
+	if err != nil {
+		t.Fatalf("read first-party UI audit: %v", err)
+	}
+	for _, needle := range []string{
+		"Unsent active-session drafts are browser presentation state",
+		"topic refreshes while a send is in flight must not destroy the optimistic user bubble or thinking/streaming state",
+	} {
+		if !strings.Contains(string(doc), needle) {
+			t.Fatalf("first-party UI audit missing session draft preservation rule %q", needle)
+		}
+	}
+}
+
 func TestFirstPartyUIFunctionalityAuditCoversDashboardPages(t *testing.T) {
 	data, err := os.ReadFile("dashboard_spa.html")
 	if err != nil {
