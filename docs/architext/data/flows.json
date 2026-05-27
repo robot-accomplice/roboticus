@@ -20,6 +20,7 @@
           "id": "submit-web-session-message",
           "from": "web-dashboard",
           "to": "websocket-control-plane",
+          "kind": "request",
           "action": "send session message",
           "summary": "The first-party dashboard sends session messages through the websocket control seam instead of internal REST.",
           "data": ["operator-input", "telemetry"]
@@ -28,6 +29,7 @@
           "id": "delegate-web-message",
           "from": "websocket-control-plane",
           "to": "unified-pipeline",
+          "kind": "request",
           "action": "delegate web message",
           "summary": "The websocket control plane delegates dashboard session messages to the unified pipeline without owning agent behavior.",
           "data": ["operator-input", "telemetry"]
@@ -36,6 +38,7 @@
           "id": "normalize-input",
           "from": "external-channel-adapters",
           "to": "unified-pipeline",
+          "kind": "request",
           "action": "call pipeline",
           "summary": "The connector parses transport data and delegates once to pipeline.RunPipeline with channel context.",
           "data": ["operator-input", "telemetry"]
@@ -44,6 +47,7 @@
           "id": "resolve-session",
           "from": "unified-pipeline",
           "to": "sqlite-store",
+          "kind": "persistence",
           "action": "resolve session and persist user turn",
           "summary": "The pipeline enforces session scope, cross-channel consent, topic continuity, and durable message/turn storage.",
           "data": ["operator-input", "telemetry"]
@@ -52,6 +56,8 @@
           "id": "session-resolved",
           "from": "sqlite-store",
           "to": "unified-pipeline",
+          "kind": "return",
+          "returnOf": "resolve-session",
           "action": "return session scope",
           "summary": "The store returns the resolved session, persisted user message, and trace identifiers used by the rest of the turn.",
           "data": ["operator-input", "telemetry"]
@@ -60,6 +66,7 @@
           "id": "retrieve-context",
           "from": "unified-pipeline",
           "to": "memory-system",
+          "kind": "request",
           "action": "retrieve context",
           "summary": "The pipeline requests memory context and retrieval artifacts through memory services.",
           "data": ["memory-records", "telemetry"]
@@ -68,6 +75,8 @@
           "id": "context-returned",
           "from": "memory-system",
           "to": "unified-pipeline",
+          "kind": "return",
+          "returnOf": "retrieve-context",
           "action": "return relevant context",
           "summary": "Memory services return bounded context, citations, freshness metadata, and retrieval diagnostics.",
           "data": ["memory-records", "telemetry"]
@@ -76,6 +85,7 @@
           "id": "execute-tools",
           "from": "unified-pipeline",
           "to": "mcp-system",
+          "kind": "request",
           "action": "execute eligible tools",
           "summary": "Tool execution remains behind the pipeline so typed evidence and guard obligations are shared across entry points.",
           "data": ["tool-artifacts", "telemetry"]
@@ -84,6 +94,8 @@
           "id": "tool-evidence-returned",
           "from": "mcp-system",
           "to": "unified-pipeline",
+          "kind": "return",
+          "returnOf": "execute-tools",
           "action": "return tool evidence",
           "summary": "Tool surfaces return typed observations, errors, and execution evidence for guard and final-answer checks.",
           "data": ["tool-artifacts", "telemetry"]
@@ -92,6 +104,7 @@
           "id": "request-model",
           "from": "unified-pipeline",
           "to": "llm-service",
+          "kind": "request",
           "action": "run inference",
           "summary": "The pipeline delegates inference to the LLM service with sanitized message history, route policy, and trace context.",
           "data": ["operator-input", "memory-records", "tool-artifacts", "telemetry"]
@@ -100,6 +113,8 @@
           "id": "model-response",
           "from": "llm-service",
           "to": "unified-pipeline",
+          "kind": "return",
+          "returnOf": "request-model",
           "action": "return model output",
           "summary": "The LLM service returns final text, tool calls, provider attribution, token usage, latency, and typed provider failures.",
           "data": ["operator-input", "tool-artifacts", "telemetry"]
@@ -108,6 +123,7 @@
           "id": "persist-response",
           "from": "unified-pipeline",
           "to": "sqlite-store",
+          "kind": "persistence",
           "action": "persist assistant response and diagnostics",
           "summary": "The response, guard results, post-turn ingest, trace, latency, and diagnostics are persisted.",
           "data": ["operator-input", "memory-records", "telemetry"]
@@ -116,14 +132,38 @@
           "id": "persistence-confirmed",
           "from": "sqlite-store",
           "to": "unified-pipeline",
+          "kind": "return",
+          "returnOf": "persist-response",
           "action": "return persistence proof",
           "summary": "The store confirms durable message, trace, and diagnostic writes before the outcome is formatted for the caller.",
           "data": ["telemetry"]
         },
         {
+          "id": "web-pipeline-outcome",
+          "from": "unified-pipeline",
+          "to": "websocket-control-plane",
+          "kind": "return",
+          "returnOf": "delegate-web-message",
+          "action": "return web pipeline outcome",
+          "summary": "The pipeline returns the same typed outcome to the websocket control seam for dashboard sessions.",
+          "data": ["operator-input", "telemetry"]
+        },
+        {
+          "id": "web-deliver-response",
+          "from": "websocket-control-plane",
+          "to": "web-dashboard",
+          "kind": "return",
+          "returnOf": "submit-web-session-message",
+          "action": "deliver web session response",
+          "summary": "The dashboard receives the final assistant response or framework-originated terminal failure through the websocket session stream.",
+          "data": ["operator-input", "telemetry"]
+        },
+        {
           "id": "format-response",
           "from": "unified-pipeline",
           "to": "external-channel-adapters",
+          "kind": "return",
+          "returnOf": "normalize-input",
           "action": "return pipeline outcome",
           "summary": "The connector formats the PipelineOutcome for the original channel without changing agent behavior.",
           "data": ["operator-input", "telemetry"]
@@ -132,9 +172,31 @@
           "id": "deliver-response",
           "from": "external-channel-adapters",
           "to": "operator",
+          "kind": "return",
+          "returnOf": "receive-message",
           "action": "deliver final response",
           "summary": "The active surface delivers the final assistant response or framework-originated terminal failure to the operator.",
           "data": ["operator-input", "telemetry"]
+        }
+      ],
+      "sequenceFrames": [
+        {
+          "id": "web-session-frame",
+          "type": "transaction",
+          "label": "Web session turn",
+          "stepIds": ["submit-web-session-message", "delegate-web-message", "web-pipeline-outcome", "web-deliver-response"]
+        },
+        {
+          "id": "channel-session-frame",
+          "type": "transaction",
+          "label": "Connector session turn",
+          "stepIds": ["receive-message", "normalize-input", "format-response", "deliver-response"]
+        },
+        {
+          "id": "pipeline-core-frame",
+          "type": "transaction",
+          "label": "Unified pipeline execution",
+          "stepIds": ["resolve-session", "session-resolved", "retrieve-context", "context-returned", "execute-tools", "tool-evidence-returned", "request-model", "model-response", "persist-response", "persistence-confirmed"]
         }
       ],
       "guarantees": [
@@ -1183,6 +1245,7 @@
           "id": "run-static-gates",
           "from": "test-release-harness",
           "to": "sqlite-store",
+          "kind": "request",
           "action": "run tests with isolated state",
           "summary": "Unit, integration, race, lint, and architecture tests run without touching production state.",
           "data": ["telemetry", "runtime-config"]
@@ -1191,6 +1254,8 @@
           "id": "static-gate-results",
           "from": "sqlite-store",
           "to": "test-release-harness",
+          "kind": "return",
+          "returnOf": "run-static-gates",
           "action": "return static gate evidence",
           "summary": "Test execution returns pass/fail evidence, isolated state paths, and typed failures.",
           "data": ["telemetry", "runtime-config"]
@@ -1199,6 +1264,7 @@
           "id": "run-soaks",
           "from": "test-release-harness",
           "to": "unified-pipeline",
+          "kind": "request",
           "action": "run behavioral soaks",
           "summary": "Behavioral soaks generate quantitative and qualitative scorecards against intentional model routes.",
           "data": ["operator-input", "telemetry", "memory-records", "tool-artifacts"]
@@ -1207,6 +1273,8 @@
           "id": "soak-scorecards-returned",
           "from": "unified-pipeline",
           "to": "test-release-harness",
+          "kind": "return",
+          "returnOf": "run-soaks",
           "action": "return behavior scorecards",
           "summary": "The pipeline/harness returns scenario outcomes, scorecards, route attribution, log findings, and stress diagnostics.",
           "data": ["operator-input", "telemetry", "memory-records", "tool-artifacts"]
@@ -1215,6 +1283,7 @@
           "id": "run-manual-drills",
           "from": "operator",
           "to": "test-release-harness",
+          "kind": "request",
           "action": "record manual evidence",
           "summary": "Voice, camera, mail, Windows repair, Web UI, CLI, and TUI manual drills record commit, OS, route, config root, and evidence path.",
           "data": ["telemetry", "media-capture", "mail-content"]
@@ -1223,6 +1292,7 @@
           "id": "run-platform-repair-drill",
           "from": "test-release-harness",
           "to": "os-service-manager",
+          "kind": "request",
           "action": "run platform repair drill",
           "summary": "Windows stale-sidecar repair and platform service-manager checks run through the release harness instead of ad hoc manual cleanup.",
           "data": ["telemetry", "runtime-config"]
@@ -1231,6 +1301,8 @@
           "id": "platform-repair-result",
           "from": "os-service-manager",
           "to": "test-release-harness",
+          "kind": "return",
+          "returnOf": "run-platform-repair-drill",
           "action": "return platform repair evidence",
           "summary": "The platform service boundary returns repair success, blocker, or typed manual-action evidence.",
           "data": ["telemetry", "runtime-config"]
@@ -1239,6 +1311,8 @@
           "id": "manual-evidence-recorded",
           "from": "test-release-harness",
           "to": "operator",
+          "kind": "return",
+          "returnOf": "run-manual-drills",
           "action": "return manual drill status",
           "summary": "The harness reports pass, blocked, or failed manual evidence with the exact evidence path.",
           "data": ["telemetry", "media-capture", "mail-content"]
@@ -1247,6 +1321,7 @@
           "id": "publish-evidence",
           "from": "test-release-harness",
           "to": "observability-system",
+          "kind": "request",
           "action": "publish report cards",
           "summary": "Final successful behavior-soak scorecards and release evidence are copied into release notes before ceremony.",
           "data": ["telemetry", "public-metadata"]
@@ -1255,9 +1330,31 @@
           "id": "release-evidence-published",
           "from": "observability-system",
           "to": "test-release-harness",
+          "kind": "return",
+          "returnOf": "publish-evidence",
           "action": "return collateral status",
           "summary": "Release collateral generation returns publication status or a typed release blocker.",
           "data": ["telemetry", "public-metadata"]
+        }
+      ],
+      "sequenceFrames": [
+        {
+          "id": "automated-gates-frame",
+          "type": "transaction",
+          "label": "Automated gates",
+          "stepIds": ["run-static-gates", "static-gate-results", "run-soaks", "soak-scorecards-returned"]
+        },
+        {
+          "id": "manual-gates-frame",
+          "type": "transaction",
+          "label": "Manual gates",
+          "stepIds": ["run-manual-drills", "run-platform-repair-drill", "platform-repair-result", "manual-evidence-recorded"]
+        },
+        {
+          "id": "release-collateral-frame",
+          "type": "transaction",
+          "label": "Release collateral",
+          "stepIds": ["publish-evidence", "release-evidence-published"]
         }
       ],
       "guarantees": [
