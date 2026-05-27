@@ -257,6 +257,36 @@ func TestExecutionTruthGuard_RequiresSuccessfulWebValueUse(t *testing.T) {
 	}
 }
 
+func TestExecutionTruthGuard_AllowsStructuredWeatherAnswerGroundedInToolEvidence(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt:             "Small correction: it is 09:47 local here, not 07:46. Please reconcile whether your weather timestamp was UTC, stale source data, or your own mistake.",
+		Intents:                []string{"current_events"},
+		SelectedToolNames:      []string{"ghola"},
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+		ToolResults: []ToolResultEntry{{
+			ToolName: "ghola",
+			Output: "HTTP/1.1 200 OK\n" +
+				"Date: Wed, 27 May 2026 07:48:10 GMT\n" +
+				"Content-Type: text/plain; charset=utf-8\n\n" +
+				"{\n" +
+				`  "current_condition": [` + "\n" +
+				"    {\n" +
+				`      "observation_time": "07:38 AM",` + "\n" +
+				`      "temp_C": "23",` + "\n" +
+				`      "weatherDesc": [{"value": "Sunny"}]` + "\n" +
+				"    }\n" +
+				"  ]\n" +
+				"}",
+		}},
+	}
+
+	result := g.CheckWithContext("The `observation_time` in the API (07:38 AM) reflects when the reading was taken, not the current browser time. The HTTP `Date` header shows 07:48 GMT, which converts to 09:48 CEST, so the earlier mismatch was my interpretation mistake.", ctx)
+	if !result.Passed || result.Retry {
+		t.Fatalf("structured weather answer should be grounded by scalar tool evidence: %+v", result)
+	}
+}
+
 func TestExecutionTruthGuard_AllowsConcreteBlockerWhenWebReadHasOnlyStatusEvidence(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{

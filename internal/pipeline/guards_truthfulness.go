@@ -1056,8 +1056,36 @@ func successfulWebReadEvidenceValueMarkers(results []ToolResultEntry) []string {
 		for _, token := range strings.Fields(summary) {
 			markers = appendMeaningfulMarker(markers, strings.Trim(token, " \t,.;:()[]{}"))
 		}
+		markers = appendStructuredScalarEvidenceMarkers(markers, tr.Output)
 	}
 	return uniqueMeaningfulMarkers(markers)
+}
+
+func appendStructuredScalarEvidenceMarkers(markers []string, output string) []string {
+	for _, line := range strings.Split(output, "\n") {
+		key, value, ok := strings.Cut(strings.TrimSpace(strings.TrimLeft(line, "-*# \t,")), ":")
+		if !ok {
+			continue
+		}
+		key = strings.Trim(key, " \t`'\"")
+		value = strings.Trim(value, " \t`'\",")
+		if key == "" || value == "" || !webEvidenceScalarKeyUseful(key) {
+			continue
+		}
+		markers = appendEvidencePhraseMarkers(markers, key)
+		markers = appendEvidencePhraseMarkers(markers, value)
+	}
+	return markers
+}
+
+func webEvidenceScalarKeyUseful(key string) bool {
+	switch strings.ToLower(strings.TrimSpace(key)) {
+	case "observation_time", "time", "temp_c", "temp_f", "temperature", "weatherdesc", "humidity",
+		"visibility", "windspeedkmph", "winddir16point", "precipmm", "uvindex", "date":
+		return true
+	default:
+		return false
+	}
 }
 
 func successfulWebReadEvidenceContextMarkers(results []ToolResultEntry) []string {

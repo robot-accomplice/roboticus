@@ -396,12 +396,81 @@ func firstWebEvidenceSummaryLine(output string) string {
 			continue
 		}
 		line = strings.TrimRight(line, " \t.")
+		if !webEvidenceSummaryLineHasValue(line) {
+			continue
+		}
 		if len(line) > 220 {
 			line = line[:220] + "..."
 		}
 		return line
 	}
 	return ""
+}
+
+func webEvidenceSummaryLineHasValue(line string) bool {
+	line = strings.TrimSpace(line)
+	if line == "" {
+		return false
+	}
+	lower := strings.ToLower(line)
+	if strings.HasPrefix(lower, "observed web evidence") {
+		for _, rawURL := range webEvidenceURLRE.FindAllString(line, -1) {
+			if !webEvidenceURLIsStaticAsset(rawURL) {
+				continue
+			}
+			after := ""
+			if idx := strings.Index(line, rawURL); idx >= 0 {
+				after = line[idx+len(rawURL):]
+			}
+			after = strings.Trim(after, " \t`'\"{}[]().,;:")
+			return len(after) >= 12
+		}
+		_, after, ok := strings.Cut(line, ":")
+		if ok {
+			for _, rawURL := range webEvidenceURLRE.FindAllString(after, -1) {
+				after = strings.ReplaceAll(after, rawURL, "")
+			}
+			after = strings.Trim(after, " \t`'\"{}[]().,;:")
+			return len(after) >= 12
+		}
+	}
+	for _, rawURL := range webEvidenceURLRE.FindAllString(line, -1) {
+		if webEvidenceURLIsStaticAsset(rawURL) {
+			withoutURL := strings.TrimSpace(strings.ReplaceAll(line, rawURL, ""))
+			withoutURL = strings.Trim(withoutURL, "`'\" :.-{}[]()")
+			if withoutURL == "" || len(withoutURL) < 12 {
+				return false
+			}
+		}
+	}
+	trimmed := strings.Trim(line, " \t`'\"{}[]().,;:")
+	return len(trimmed) >= 12
+}
+
+func webEvidenceURLIsStaticAsset(raw string) bool {
+	raw = strings.ToLower(strings.Trim(strings.TrimSpace(raw), "`'\".,;:"))
+	if raw == "" {
+		return false
+	}
+	cutAt := len(raw)
+	for _, sep := range []string{"?", "#"} {
+		if idx := strings.Index(raw, sep); idx >= 0 && idx < cutAt {
+			cutAt = idx
+		}
+	}
+	path := raw[:cutAt]
+	for _, suffix := range []string{
+		".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ico",
+		".css", ".js", ".mjs", ".map", ".woff", ".woff2", ".ttf", ".otf",
+	} {
+		if strings.HasSuffix(path, suffix) {
+			return true
+		}
+	}
+	return strings.Contains(path, "/images/") ||
+		strings.Contains(path, "/img/") ||
+		strings.Contains(path, "/assets/") ||
+		strings.Contains(path, "/static/")
 }
 
 func webEvidenceTransportHeaderLine(lower string) bool {
@@ -449,7 +518,10 @@ func parseWebReadEvidence(output string) webReadEvidence {
 		switch strings.ToLower(strings.TrimSpace(key)) {
 		case "page url", "url", "source url":
 			if evidence.URL == "" {
-				evidence.URL = strings.TrimRight(strings.Trim(value, ".,;"), "/")
+				candidate := strings.TrimRight(strings.Trim(value, " \t`\"'.,;"), "/")
+				if !webEvidenceURLIsStaticAsset(candidate) {
+					evidence.URL = candidate
+				}
 			}
 		case "page title", "title":
 			if evidence.Title == "" {
@@ -459,8 +531,9 @@ func parseWebReadEvidence(output string) webReadEvidence {
 	}
 	if evidence.URL == "" {
 		for _, rawURL := range webEvidenceURLRE.FindAllString(output, -1) {
-			if strings.HasPrefix(strings.ToLower(rawURL), "http://") || strings.HasPrefix(strings.ToLower(rawURL), "https://") {
-				evidence.URL = strings.TrimRight(strings.Trim(rawURL, ".,;"), "/:")
+			if (strings.HasPrefix(strings.ToLower(rawURL), "http://") || strings.HasPrefix(strings.ToLower(rawURL), "https://")) &&
+				!webEvidenceURLIsStaticAsset(rawURL) {
+				evidence.URL = strings.TrimRight(strings.Trim(rawURL, " \t`\"'.,;"), "/:")
 				break
 			}
 		}

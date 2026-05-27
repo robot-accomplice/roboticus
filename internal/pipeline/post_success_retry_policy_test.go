@@ -215,6 +215,30 @@ func TestRecoveredOutcomeForGuardExhaustion_DoesNotProjectStatusOnlyWebEvidence(
 	}
 }
 
+func TestRecoveredOutcomeForGuardExhaustion_DoesNotProjectStaticAssetWebEvidence(t *testing.T) {
+	result := ApplyResult{
+		Content:        "The weather source timestamp appears to be UTC; the local Geneva time is two hours later.",
+		RetryRequested: true,
+		RetryReason:    "successful web-read evidence was not used in final answer",
+		Violations:     []string{"execution_truth"},
+	}
+	ctx := &GuardContext{
+		UserPrompt:             "Reconcile whether the weather timestamp was UTC, stale source data, or your own mistake.",
+		Intents:                []string{"current_events"},
+		SelectedToolNames:      []string{"http_fetch"},
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+		ToolResults: []ToolResultEntry{{
+			ToolName: "http_fetch",
+			Output:   "Observed web evidence from `https://cdn.worldweatheronline.com/images/wsymbols01_png_64/wsymbol_0001_sunny.png`: {.",
+		}},
+	}
+
+	recovered, ok := recoveredOutcomeForGuardExhaustion(result, ctx)
+	if ok {
+		t.Fatalf("static asset web evidence should not be projected into a user-facing answer: %q", recovered)
+	}
+}
+
 func TestFirstWebEvidenceSummaryLine_IgnoresHTTPHeaders(t *testing.T) {
 	output := "HTTP/1.1 200 OK\n" +
 		"Server: ESF\n" +
@@ -225,6 +249,14 @@ func TestFirstWebEvidenceSummaryLine_IgnoresHTTPHeaders(t *testing.T) {
 
 	if got := firstWebEvidenceSummaryLine(output); got != "" {
 		t.Fatalf("transport headers must not become web evidence summary, got %q", got)
+	}
+}
+
+func TestFirstWebEvidenceSummaryLine_IgnoresStaticAssetFragments(t *testing.T) {
+	output := "Observed web evidence from `https://cdn.worldweatheronline.com/images/wsymbols01_png_64/wsymbol_0001_sunny.png`: {.\n"
+
+	if got := firstWebEvidenceSummaryLine(output); got != "" {
+		t.Fatalf("static asset fragments must not become web evidence summary, got %q", got)
 	}
 }
 
