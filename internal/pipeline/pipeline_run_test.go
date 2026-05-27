@@ -2723,7 +2723,7 @@ func TestPipeline_WebEvidenceIgnoredAfterSuccessfulReadRecoversFromEvidenceWitho
 	if err != nil {
 		t.Fatalf("pipeline run failed: %v", err)
 	}
-	for _, want := range []string{"Observed web evidence", "Overcast", "+21°C"} {
+	for _, want := range []string{"Source evidence", "Overcast", "+21°C"} {
 		if !strings.Contains(out.Content, want) {
 			t.Fatalf("output missing %q: %q", want, out.Content)
 		}

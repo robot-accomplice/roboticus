@@ -112,12 +112,39 @@ func WebReadOutputHasOnlyTransportStatus(output string) bool {
 			strings.HasPrefix(lower, "page url:") ||
 			strings.HasPrefix(lower, "source url:") ||
 			strings.HasPrefix(lower, "status:") ||
+			WebReadTransportMetadataLine(lower) ||
 			webReadTransportStatusLine(lower) {
 			continue
 		}
 		return false
 	}
 	return sawLine
+}
+
+// WebReadTransportMetadataLine reports whether a line is HTTP/browser transport
+// metadata rather than user-requested source content. Keep this connector-neutral:
+// web tools, guards, and recovery paths should all agree on what is not evidence.
+func WebReadTransportMetadataLine(lower string) bool {
+	key, _, ok := strings.Cut(strings.ToLower(strings.TrimSpace(lower)), ":")
+	if !ok {
+		return false
+	}
+	switch strings.TrimSpace(key) {
+	case "accept-ch", "accept-ranges", "access-control-allow-credentials",
+		"access-control-allow-headers", "access-control-allow-methods",
+		"access-control-allow-origin", "access-control-expose-headers", "age",
+		"alt-svc", "cache-control", "clear-site-data", "connection",
+		"content-encoding", "content-length", "content-security-policy",
+		"content-type", "cross-origin-embedder-policy", "cross-origin-opener-policy",
+		"cross-origin-resource-policy", "date", "etag", "expires", "last-modified",
+		"location", "nel", "permissions-policy", "pragma", "referrer-policy",
+		"report-to", "server", "set-cookie", "strict-transport-security",
+		"transfer-encoding", "vary", "via", "x-cache", "x-content-type-options",
+		"x-frame-options", "x-request-id", "x-xss-protection":
+		return true
+	default:
+		return strings.HasPrefix(strings.TrimSpace(key), "x-")
+	}
 }
 
 func webReadTransportStatusLine(lower string) bool {

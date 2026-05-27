@@ -312,27 +312,27 @@ func webReadOutcomeFromEvidence(ctx *GuardContext) (string, bool) {
 		return "", false
 	}
 	if evidence.Title != "" && evidence.URL != "" {
-		return fmt.Sprintf("Observed web evidence: `%s` has page title `%s`.", evidence.URL, evidence.Title), true
+		return fmt.Sprintf("Source evidence: `%s` has page title `%s`.", evidence.URL, evidence.Title), true
 	}
 	if evidence.URL != "" && evidence.Summary != "" {
-		return fmt.Sprintf("Observed web evidence from `%s`: %s.", evidence.URL, evidence.Summary), true
+		return fmt.Sprintf("Source evidence from `%s`: %s.", evidence.URL, evidence.Summary), true
 	}
 	if evidence.Title != "" {
-		return fmt.Sprintf("Observed web evidence: page title `%s`.", evidence.Title), true
+		return fmt.Sprintf("Source evidence: page title `%s`.", evidence.Title), true
 	}
 	if evidence.URL != "" {
-		return fmt.Sprintf("Observed web evidence: `%s` was reachable.", evidence.URL), true
+		return fmt.Sprintf("Source evidence: `%s` was reachable.", evidence.URL), true
 	}
 	if evidence.ToolName != "" && evidence.Summary != "" {
-		return fmt.Sprintf("Observed web evidence from `%s`: %s.", evidence.ToolName, evidence.Summary), true
+		return fmt.Sprintf("Source evidence from `%s`: %s.", evidence.ToolName, evidence.Summary), true
 	}
 	if evidence.Summary != "" {
-		return fmt.Sprintf("Observed web evidence: %s.", evidence.Summary), true
+		return fmt.Sprintf("Source evidence: %s.", evidence.Summary), true
 	}
 	if evidence.ToolName != "" {
-		return fmt.Sprintf("Observed web evidence was produced by `%s`.", evidence.ToolName), true
+		return fmt.Sprintf("Source evidence was produced by `%s`.", evidence.ToolName), true
 	}
-	return "Observed web evidence was produced by a web-read tool.", true
+	return "Source evidence was produced by a web-read tool.", true
 }
 
 type webReadEvidence struct {
@@ -392,7 +392,7 @@ func firstWebEvidenceSummaryLine(output string) string {
 			strings.HasPrefix(lower, "http/") ||
 			strings.HasPrefix(lower, "title:") ||
 			strings.HasPrefix(lower, "page title:") ||
-			webEvidenceTransportHeaderLine(lower) {
+			agenttools.WebReadTransportMetadataLine(lower) {
 			continue
 		}
 		line = strings.TrimRight(line, " \t.")
@@ -427,10 +427,20 @@ func webEvidenceSummaryLineHasValue(line string) bool {
 		}
 		_, after, ok := strings.Cut(line, ":")
 		if ok {
-			for _, rawURL := range webEvidenceURLRE.FindAllString(after, -1) {
-				after = strings.ReplaceAll(after, rawURL, "")
+			withoutURLs := line
+			for _, rawURL := range webEvidenceURLRE.FindAllString(withoutURLs, -1) {
+				withoutURLs = strings.ReplaceAll(withoutURLs, rawURL, "")
+			}
+			if webEvidenceWrapperContainsTransportMetadata(withoutURLs) {
+				return false
+			}
+			if _, afterURLs, ok := strings.Cut(withoutURLs, ":"); ok {
+				after = afterURLs
 			}
 			after = strings.Trim(after, " \t`'\"{}[]().,;:")
+			if agenttools.WebReadTransportMetadataLine(strings.ToLower(after)) {
+				return false
+			}
 			return len(after) >= 12
 		}
 	}
@@ -445,6 +455,23 @@ func webEvidenceSummaryLineHasValue(line string) bool {
 	}
 	trimmed := strings.Trim(line, " \t`'\"{}[]().,;:")
 	return len(trimmed) >= 12
+}
+
+func webEvidenceWrapperContainsTransportMetadata(line string) bool {
+	for {
+		idx := strings.Index(line, ":")
+		if idx < 0 {
+			return false
+		}
+		candidate := strings.TrimSpace(line[:idx])
+		if cut := strings.LastIndexAny(candidate, " \t`'\"()[]{}"); cut >= 0 {
+			candidate = strings.TrimSpace(candidate[cut+1:])
+		}
+		if agenttools.WebReadTransportMetadataLine(strings.ToLower(candidate + ":")) {
+			return true
+		}
+		line = line[idx+1:]
+	}
 }
 
 func webEvidenceURLIsStaticAsset(raw string) bool {
@@ -471,25 +498,6 @@ func webEvidenceURLIsStaticAsset(raw string) bool {
 		strings.Contains(path, "/img/") ||
 		strings.Contains(path, "/assets/") ||
 		strings.Contains(path, "/static/")
-}
-
-func webEvidenceTransportHeaderLine(lower string) bool {
-	key, _, ok := strings.Cut(lower, ":")
-	if !ok {
-		return false
-	}
-	switch strings.TrimSpace(key) {
-	case "accept-ch", "accept-ranges", "access-control-allow-credentials", "access-control-allow-origin", "age",
-		"alt-svc", "cache-control", "connection", "content-encoding",
-		"content-length", "content-security-policy", "content-type", "date",
-		"etag", "expires", "last-modified", "location", "pragma", "referrer-policy",
-		"server", "set-cookie", "strict-transport-security", "transfer-encoding",
-		"vary", "via", "x-cache", "x-content-type-options", "x-frame-options",
-		"x-request-id", "x-xss-protection":
-		return true
-	default:
-		return strings.HasPrefix(strings.TrimSpace(key), "x-")
-	}
 }
 
 func webEvidenceWrapperLine(lower string) bool {

@@ -323,7 +323,7 @@ type webEvidenceRetryGuard struct{}
 
 func (g *webEvidenceRetryGuard) Name() string { return "execution_truth" }
 func (g *webEvidenceRetryGuard) Check(content string) GuardResult {
-	if strings.Contains(content, "Observed web evidence") {
+	if strings.Contains(content, "Source evidence") {
 		return GuardResult{Passed: true, Content: content}
 	}
 	return GuardResult{Passed: false, Retry: true, Reason: "successful web evidence was not used in final answer"}
@@ -351,7 +351,7 @@ func TestGuardRetryDetailed_ProjectsWebReadEvidenceBeforeRetry(t *testing.T) {
 	if executor.calls != 1 {
 		t.Fatalf("executor calls = %d, want 1", executor.calls)
 	}
-	for _, want := range []string{"Observed web evidence", "https://example.com"} {
+	for _, want := range []string{"Source evidence", "https://example.com"} {
 		if !strings.Contains(result.Content, want) {
 			t.Fatalf("projected content %q missing %q", result.Content, want)
 		}

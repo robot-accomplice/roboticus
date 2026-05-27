@@ -127,6 +127,7 @@ var toolFailureMarkers = []string{
 	"insufficient",
 	"rejected",
 	"denied",
+	"signal: killed",
 }
 
 func toolResultSignalsPolicyOrSandboxDenial(tr ToolResultEntry) bool {

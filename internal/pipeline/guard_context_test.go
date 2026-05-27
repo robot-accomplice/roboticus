@@ -52,6 +52,11 @@ func TestToolResultSignalsFailure_HTTPErrorStatus(t *testing.T) {
 			want: false,
 		},
 		{
+			name: "killed tool process is failure",
+			out:  "signal: killed",
+			want: true,
+		},
+		{
 			name: "plain text unchanged",
 			out:  "retrieved page body without explicit status",
 			want: false,

@@ -93,6 +93,14 @@ func TestWebReadOutputHasOnlyTransportStatus(t *testing.T) {
 			want: true,
 		},
 		{
+			name: "headers only",
+			out: "HTTP/1.1 200 OK\n" +
+				"Cross-Origin-Opener-Policy: same-origin-allow-popups\n" +
+				"Report-To: {\"group\":\"cf-nel\"}\n" +
+				"Nel: {\"report_to\":\"cf-nel\"}",
+			want: true,
+		},
+		{
 			name: "value bearing weather",
 			out:  "URL: https://wttr.in/Meyrin\nOvercast +21°C wind 10km/h",
 			want: false,

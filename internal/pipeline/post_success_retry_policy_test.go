@@ -195,6 +195,8 @@ func TestRecoveredOutcomeForGuardExhaustion_DoesNotProjectStatusOnlyWebEvidence(
 		"URL: https://apis.google.com\nHTTP/1.1 200 OK",
 		"https://apis.google.com: HTTP/1.1 200 OK",
 		"Observed web evidence from https://apis.google.com: HTTP/1.1 200 OK.",
+		"HTTP/1.1 200 OK\nCross-Origin-Opener-Policy: same-origin-allow-popups\nReport-To: {\"group\":\"g\"}\nNel: {\"report_to\":\"g\"}",
+		"Observed web evidence from https://apis.google.com: Cross-Origin-Opener-Policy: same-origin-allow-popups.",
 		"Result",
 	} {
 		ctx := &GuardContext{
@@ -245,6 +247,9 @@ func TestFirstWebEvidenceSummaryLine_IgnoresHTTPHeaders(t *testing.T) {
 		"Date: Mon, 25 May 2026 13:22:44 GMT\n" +
 		"Content-Type: text/html; charset=utf-8\n" +
 		"Access-Control-Allow-Credentials: true\n" +
+		"Cross-Origin-Opener-Policy: same-origin-allow-popups\n" +
+		"Report-To: {\"group\":\"g\"}\n" +
+		"Nel: {\"report_to\":\"g\"}\n" +
 		"X-Frame-Options: SAMEORIGIN\n"
 
 	if got := firstWebEvidenceSummaryLine(output); got != "" {
