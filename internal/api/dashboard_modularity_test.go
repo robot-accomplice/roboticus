@@ -122,6 +122,35 @@ func TestDashboard_SessionSendControlCannotNavigate(t *testing.T) {
 	}
 }
 
+func TestDashboard_NonStreamingSessionSendUsesThinkingBadge(t *testing.T) {
+	data, err := os.ReadFile("dashboard_spa.html")
+	if err != nil {
+		t.Skipf("dashboard_spa.html not found: %v", err)
+	}
+	content := string(data)
+
+	block := extractDelimitedBlock(t, content, "function ensureAssistantPendingBubble() {")
+	for _, required := range []string{
+		">thinking</span>",
+		"pending-response-content",
+	} {
+		if !strings.Contains(block, required) {
+			t.Fatalf("non-streaming session placeholder missing honest thinking-state contract %q", required)
+		}
+	}
+	if strings.Contains(block, ">streaming</span>") {
+		t.Fatal("non-streaming agent.message.send placeholder must not claim streaming mode")
+	}
+
+	doc, err := os.ReadFile("../../docs/testing/first-party-ui-functionality-audit.md")
+	if err != nil {
+		t.Fatalf("read first-party UI audit: %v", err)
+	}
+	if !strings.Contains(string(doc), "final-only sends must show thinking rather than a streaming badge") {
+		t.Fatal("first-party UI audit must document the non-streaming session placeholder contract")
+	}
+}
+
 func TestDashboard_SessionDraftAndThinkingSurviveSnapshotRefresh(t *testing.T) {
 	data, err := os.ReadFile("dashboard_spa.html")
 	if err != nil {
@@ -162,7 +191,7 @@ func TestDashboard_SessionDraftAndThinkingSurviveSnapshotRefresh(t *testing.T) {
 	}
 	for _, needle := range []string{
 		"Unsent active-session drafts are browser presentation state",
-		"topic refreshes while a send is in flight must not destroy the optimistic user bubble or thinking/streaming state",
+		"topic refreshes while a send is in flight must not destroy the optimistic user bubble or thinking state",
 	} {
 		if !strings.Contains(string(doc), needle) {
 			t.Fatalf("first-party UI audit missing session draft preservation rule %q", needle)

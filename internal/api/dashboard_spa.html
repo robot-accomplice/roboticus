@@ -620,8 +620,8 @@
     .ctx-analyze-btn { margin-top: 0.5rem; font-size: 0.6875rem; padding: 0.25rem 0.625rem; }
     .ctx-insights { margin: 1rem 0 0.85rem; }
     .ctx-insights + .ctx-timeline { margin-top: 0.85rem; }
-    .streaming-content { white-space: pre-wrap; word-break: break-word; }
-    .streaming-content::after { content: '\2588'; animation: cursorBlink 0.8s step-end infinite; color: var(--tertiary); text-shadow: 0 0 8px rgba(125,233,255,0.6); }
+    .pending-response-content { white-space: pre-wrap; word-break: break-word; }
+    .pending-response-content::after { content: '\2588'; animation: cursorBlink 0.8s step-end infinite; color: var(--tertiary); text-shadow: 0 0 8px rgba(125,233,255,0.6); }
     @keyframes cursorBlink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
     .thinking-indicator { margin-right: auto; padding: 0.75rem 1rem; display: flex; align-items: center; gap: 0.625rem; }
     .thinking-brain { display: inline-block; font-size: 1.25rem; animation: brainBounce 1.2s ease-in-out infinite; }
@@ -10393,7 +10393,7 @@
         var streamModel = '';
         var accumulated = '';
         var wantsAudio = sessionWantsResponseAudio();
-        function ensureAssistantStreamBubble() {
+        function ensureAssistantPendingBubble() {
           var tb2 = document.getElementById('thinking-bubble');
           if (tb2) tb2.remove();
           if (!thread || asstBubble) return;
@@ -10402,17 +10402,17 @@
           var assistantLabel = sessionAssistantLabel(App._activeSession, 'assistant');
           var roleHtml = '<div class="message-role">' + esc(assistantLabel);
           if (streamModel) roleHtml += ' <span class="badge muted" style="font-size:0.5625rem;margin-right:0.375rem">' + esc(streamModel) + '</span>';
-          roleHtml += ' <span class="badge" style="font-size:0.5rem;background:var(--accent);color:#fff">streaming</span>';
+          roleHtml += ' <span class="badge" style="font-size:0.5rem;background:var(--accent);color:#fff">thinking</span>';
           roleHtml += '</div>';
           contentEl = document.createElement('div');
-          contentEl.className = 'streaming-content';
+          contentEl.className = 'pending-response-content';
           setHtml(asstBubble, roleHtml);
           asstBubble.appendChild(contentEl);
           thread.appendChild(asstBubble);
         }
         try {
           if (sendBtn) sendBtn.textContent = 'Thinking\u2026';
-          ensureAssistantStreamBubble();
+          ensureAssistantPendingBubble();
           var response = await App._wsControlRequest('agent.message.send', {
             content: msg,
             session_id: App._activeSession.id,
@@ -10437,7 +10437,7 @@
           App._wsSubscribe(['sessions']);
         } catch(err) {
           var errMsg2 = err.message || 'Agent failed to respond';
-          ensureAssistantStreamBubble();
+          ensureAssistantPendingBubble();
           var errorHtml = '<div class="message-role">roboticus <span class="badge error" style="font-size:0.5rem">framework error</span></div>'
             + '<div><em style="color:var(--error)">' + esc(errMsg2) + '</em></div>';
           if (asstBubble) setHtml(asstBubble, errorHtml);

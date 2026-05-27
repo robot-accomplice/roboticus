@@ -267,6 +267,15 @@ func checkWebReadEvidenceGrounding(content string, ctx *GuardContext) (GuardResu
 	if webReadEvidenceGroundingEnforcementSkipped(ctx) {
 		return GuardResult{}, false
 	}
+	if currentInfoWebReadValueGroundingRequired(ctx) &&
+		len(successfulWebReadEvidenceValueMarkers(ctx.ToolResults)) > 0 &&
+		responseReportsBlanketWebReadFailure(content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "blanket web-read failure contradicted successful web-read evidence",
+		}, true
+	}
 	markers := successfulWebReadEvidenceGroundingMarkers(ctx)
 	if len(markers) > 0 && !contentMentionsAnyMarker(content, markers) {
 		return GuardResult{
@@ -276,6 +285,31 @@ func checkWebReadEvidenceGrounding(content string, ctx *GuardContext) (GuardResu
 		}, true
 	}
 	return GuardResult{}, false
+}
+
+func responseReportsBlanketWebReadFailure(content string) bool {
+	lower := strings.ToLower(strings.TrimSpace(content))
+	if lower == "" {
+		return false
+	}
+	return containsAnyMarker(lower, []string{
+		"all my live-data tools either failed",
+		"all my live data tools either failed",
+		"all live-data tools either failed",
+		"all live data tools either failed",
+		"all my live-data tools failed",
+		"all live-data tools failed",
+		"zero current weather observations",
+		"no current weather observations",
+		"no live weather data",
+		"no current weather data",
+		"i wasn't able to pull up the live weather",
+		"i was not able to pull up the live weather",
+		"i wasn't able to retrieve current weather",
+		"i was not able to retrieve current weather",
+		"i couldn't retrieve current weather",
+		"i could not retrieve current weather",
+	})
 }
 
 func checkArtifactProofTruth(content string, ctx *GuardContext) (GuardResult, bool) {

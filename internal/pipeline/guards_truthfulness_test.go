@@ -257,6 +257,37 @@ func TestExecutionTruthGuard_RequiresSuccessfulWebValueUse(t *testing.T) {
 	}
 }
 
+func TestExecutionTruthGuard_RetriesBlanketWebFailureWhenCurrentEvidenceExists(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt:             "Tell me about the weather in both Geneva and Dubai over the next week and estimate the impact on flights.",
+		Intents:                []string{"current_events"},
+		SelectedToolNames:      []string{"http_fetch", "web_search"},
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+		ToolResults: []ToolResultEntry{
+			{
+				ToolName: "http_fetch",
+				Output: "Weather for Geneva\n" +
+					"Temperature: 17°C\n" +
+					"Conditions: sunny\n" +
+					"Visibility: 10 km",
+			},
+			{
+				ToolName: "web_search",
+				Output:   "Error: provider returned 401 Unauthorized",
+			},
+		},
+	}
+
+	result := g.CheckWithContext("I wasn't able to pull up the live weather or current geopolitical data. All my live-data tools either failed or returned an auth error, so I have zero current weather observations for Geneva or Dubai.", ctx)
+	if result.Passed || !result.Retry {
+		t.Fatalf("blanket web failure must not erase successful current web evidence; got %#v", result)
+	}
+	if result.Reason != "blanket web-read failure contradicted successful web-read evidence" {
+		t.Fatalf("reason = %q", result.Reason)
+	}
+}
+
 func TestExecutionTruthGuard_AllowsStructuredWeatherAnswerGroundedInToolEvidence(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{
