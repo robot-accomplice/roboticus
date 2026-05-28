@@ -645,7 +645,10 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	if embedTier.Mode == llm.EmbedModeProvider {
 		log.Info().Str("provider", embedTier.Provider).Str("model", embedTier.Model).Msg("embedding client configured")
 	} else {
-		log.Info().Str("detail", embedTier.Detail).Msg("embedding client: using local n-gram fallback")
+		// Hard-warn at boot: behavioral correction is running at lexical-floor
+		// strength, which the tier surfaces report as degraded. This is loud on
+		// purpose so an operator notices instead of silently shipping weak guards.
+		log.Warn().Str("detail", embedTier.Detail).Msg("embedder on n-gram fallback — behavioral correction at lexical-floor strength; run `roboticus models provision-embedder` for semantic-strength guards")
 	}
 	// Wire embedding client into the memory manager so that newly stored
 	// episodic and semantic memories are embedded at ingestion time.
