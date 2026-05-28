@@ -28,6 +28,7 @@ type Snapshot struct {
 	CacheHitRatePct float64
 	WalletBalance   float64
 	WalletToken     string
+	Embedding       llm.EmbeddingTier
 	Providers       []ProviderStatus
 	Channels        []ChannelStatus
 }
@@ -54,6 +55,7 @@ func BuildSnapshot(ctx context.Context, store *db.Store, cfg *core.Config) (Snap
 		Model:       "auto",
 		Uptime:      "unknown",
 		WalletToken: walletstate.DefaultCurrency,
+		Embedding:   llm.ResolveEmbeddingTier(cfg),
 	}
 	if cfg != nil {
 		if cfg.Agent.Name != "" {
@@ -140,6 +142,7 @@ func ReadAgentStatus(llmSvc *llm.Service, cfg *core.Config, startedAt time.Time)
 		"cache_entries":          0,
 		"cache_hit_rate_pct":     0.0,
 		"providers":              providers,
+		"embedding":              llm.ResolveEmbeddingTier(cfg),
 	}
 }
 

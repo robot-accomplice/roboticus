@@ -266,12 +266,12 @@
     },
     {
       "id": "embedder-quality-foundational",
-      "title": "Behavioral correction quality depends on an embedder that is optional and unsurfaced",
+      "title": "Behavioral correction quality depends on an embedder that is optional and defaults to the n-gram fallback",
       "category": "operational",
       "severity": "high",
-      "status": "open",
-      "summary": "The semantic correction layer's accuracy rides on the embedding client. The live daemon defaults the embedder to nil (local character-n-gram fallback) unless an operator sets embedding_model/embedding_path, so out-of-the-box deployments run behavioral correction at lexical-floor strength with no signal that they are degraded. Correct model behavior is foundational to the framework, so an invisible optional embedder is an architecture risk re-litigated every release.",
-      "mitigations": ["Planned: make a local embedding model (e.g. nomic-embed-text via the existing Ollama provider path) the required default.", "Planned: surface the active embedder tier (semantic vs lexical-floor) in /status, the web UI, and benchmark run metadata.", "Planned: A/B behavior soak (model vs n-gram) to measure the guard-accuracy delta and tune centroid thresholds.", "Planned: release gate fails a build that cannot reach a working embedder."],
+      "status": "mitigating",
+      "summary": "The semantic correction layer's accuracy rides on the embedding client. The live daemon defaults the embedder to nil (local character-n-gram fallback) unless an operator sets embedding_model/embedding_path, so out-of-the-box deployments run behavioral correction at lexical-floor strength. The active tier is now surfaced (CLI /status, REST/websocket agent_status, dashboard System Health) so the degradation is no longer silent, but a working embedder is still optional rather than defaulted. Correct model behavior is foundational to the framework, so an optional embedder remains an architecture risk re-litigated every release.",
+      "mitigations": ["Planned: make a local embedding model (e.g. nomic-embed-text via the existing Ollama provider path) the required default.", "Done: the active embedder tier (semantic vs ngram-fallback) is surfaced in CLI /status, the REST/websocket agent_status, and the dashboard System Health card.", "Planned: include the active embedder tier in benchmark run metadata.", "Planned: A/B behavior soak (model vs n-gram) to measure the guard-accuracy delta and tune centroid thresholds.", "Planned: release gate fails a build that cannot reach a working embedder."],
       "relatedNodes": ["guard-verifier-stage", "llm-service", "external-model-providers"],
       "relatedFlows": []
     }

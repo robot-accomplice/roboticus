@@ -37,6 +37,11 @@ var statusCmd = &cobra.Command{
 		printAgentField("Cron", fmt.Sprintf("%d jobs (%d failed)", snapshot.CronJobs, snapshot.CronFailed))
 		printAgentField("Cache", fmt.Sprintf("%.1f%% hit rate", snapshot.CacheHitRatePct))
 		printAgentField("Wallet", fmt.Sprintf("%.2f %s", snapshot.WalletBalance, snapshot.WalletToken))
+		embedDesc := snapshot.Embedding.Mode
+		if snapshot.Embedding.Model != "" {
+			embedDesc = fmt.Sprintf("%s (%s)", snapshot.Embedding.Mode, snapshot.Embedding.Model)
+		}
+		printAgentField("Embedding", embedDesc)
 
 		fmt.Println()
 

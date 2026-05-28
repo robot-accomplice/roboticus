@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -639,24 +638,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	// Create embedding client for post-turn ingest and ANN search.
 	// Priority: config's memory.embedding_provider → any provider with embedding_model set → nil (n-gram fallback).
 	var embedClient *llm.EmbeddingClient
-	embedProviderName := cfg.Memory.EmbeddingProvider
-	if embedProviderName == "" {
-		// Auto-detect the first provider (by sorted name, for determinism) with
-		// an embedding model or path configured. Ranging the map directly would
-		// pick a non-deterministic provider when several qualify.
-		names := make([]string, 0, len(cfg.Providers))
-		for name := range cfg.Providers {
-			names = append(names, name)
-		}
-		sort.Strings(names)
-		for _, name := range names {
-			pc := cfg.Providers[name]
-			if pc.EmbeddingModel != "" || pc.EmbeddingPath != "" {
-				embedProviderName = name
-				break
-			}
-		}
-	}
+	embedProviderName := llm.SelectEmbeddingProvider(cfg)
 	if embedProviderName != "" {
 		if pc, ok := cfg.Providers[embedProviderName]; ok {
 			embedClient = llm.NewEmbeddingClient(&llm.Provider{
