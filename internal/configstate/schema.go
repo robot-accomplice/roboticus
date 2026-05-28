@@ -19,6 +19,16 @@ type SchemaField struct {
 	ItemEnum    []string               `json:"item_enum,omitempty"`
 	Properties  map[string]SchemaField `json:"properties,omitempty"`
 	Immutable   bool                   `json:"immutable,omitempty"`
+	Critical    bool                   `json:"critical,omitempty"`
+}
+
+// criticalFields marks config fields whose correct value is foundational to the
+// framework, so the settings UI can elevate them above ordinary knobs. The
+// embedding selection determines whether behavioral correction runs at semantic
+// strength or silently degrades to the n-gram floor.
+var criticalFields = map[string]bool{
+	"memory.embedding_provider": true,
+	"memory.embedding_model":    true,
 }
 
 // immutableSections lists top-level config sections that require a restart.
@@ -313,6 +323,9 @@ func walkStruct(defaultVal, currentVal reflect.Value, prefix, section string) []
 		}
 		if immutableSections[topSection] {
 			sf.Immutable = true
+		}
+		if criticalFields[dottedPath] {
+			sf.Critical = true
 		}
 
 		fields = append(fields, sf)

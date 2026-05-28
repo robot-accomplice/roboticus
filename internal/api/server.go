@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -30,7 +31,8 @@ type AppState struct {
 	StreamFinalizer          pipeline.StreamFinalizer // post-stream work (Rule 7.2 parity)
 	LLM                      *llm.Service
 	Embeddings               *llm.EmbeddingClient
-	EmbeddingTier            llm.EmbeddingTier // honest post-probe tier for status surfaces
+	embeddingTier            atomic.Pointer[llm.EmbeddingTier] // honest post-probe tier; hot-swapped on reprovision
+	ReprovisionEmbedder      func(context.Context) (llm.EmbeddingTier, error)
 	Config                   *core.Config
 	ConfigPath               string
 	Keystore                 *core.Keystore
@@ -46,6 +48,20 @@ type AppState struct {
 	InboundMessages          routesInboundMessageClaimer
 	ReloadSkills             func(context.Context) error
 	ApplyAgencyRuntimeConfig func(context.Context, core.AgencyConfig) (map[string]any, error)
+}
+
+// SetEmbeddingTier stores the post-probe embedding tier for the status surfaces.
+// Safe to call at runtime (e.g. after reprovisioning) concurrently with reads.
+func (s *AppState) SetEmbeddingTier(t llm.EmbeddingTier) { s.embeddingTier.Store(&t) }
+
+// CurrentEmbeddingTier returns the live embedding tier, or a zero (fallback)
+// value before one has been set. Callers must read it per-request, not capture
+// it at route registration, so a reprovision is reflected immediately.
+func (s *AppState) CurrentEmbeddingTier() llm.EmbeddingTier {
+	if p := s.embeddingTier.Load(); p != nil {
+		return *p
+	}
+	return llm.EmbeddingTier{}
 }
 
 type routesWebhookBatchParser interface {
@@ -172,7 +188,7 @@ func NewServer(ctx context.Context, cfg ServerConfig, state *AppState) *http.Ser
 		}
 		r.Post("/api/agent/message", routes.AgentMessage(state.Pipeline, agentName))
 		r.Post("/api/agent/message/stream", routes.AgentMessageStream(state.Pipeline, state.LLM, agentName, state.StreamFinalizer))
-		r.Get("/api/agent/status", routes.AgentStatus(state.LLM, state.Config, state.EmbeddingTier))
+		r.Get("/api/agent/status", routes.AgentStatus(state.LLM, state.Config, state.CurrentEmbeddingTier))
 
 		// Sessions.
 		r.Get("/api/sessions", routes.ListSessions(state.Store))
@@ -280,6 +296,7 @@ func NewServer(ctx context.Context, cfg ServerConfig, state *AppState) *http.Ser
 		r.Delete("/api/models/policies", routes.DeleteModelPolicy(state.Store, state.Config, state.LLM))
 		r.Get("/api/models/routing-dataset", routes.GetRoutingDataset(state.Store))
 		r.Post("/api/models/reset", routes.ResetModelScores(state.LLM))
+		r.Post("/api/models/provision-embedder", routes.ProvisionEmbedder(state.ReprovisionEmbedder))
 		r.Post("/api/models/exercise", routes.ExerciseModel(state.Pipeline, state.Store, state.Config, agentName, state.EventBus))
 		r.Post("/api/models/exercise/runs", routes.StartExerciseRun(state.Store, state.Config, state.EventBus))
 		r.Get("/api/models/exercise/runs", routes.ListExerciseRuns(state.Store))

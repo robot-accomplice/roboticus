@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"strings"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/rs/zerolog/log"
@@ -65,7 +66,7 @@ type Manager struct {
 	config      Config
 	store       *db.Store
 	errBus      *core.ErrorBus
-	embedClient *llm.EmbeddingClient
+	embedClient atomic.Pointer[llm.EmbeddingClient] // hot-swappable so provisioning can activate the semantic tier without a restart
 	vectorIndex db.VectorIndex
 }
 
@@ -80,7 +81,7 @@ func (mm *Manager) SetErrBus(eb *core.ErrorBus) { mm.errBus = eb }
 // SetEmbeddingClient attaches an embedding client for ingestion-time embedding.
 // When set, newly stored episodic and semantic memories are embedded and persisted
 // to the embeddings table, enabling hybrid retrieval via cosine similarity.
-func (mm *Manager) SetEmbeddingClient(ec *llm.EmbeddingClient) { mm.embedClient = ec }
+func (mm *Manager) SetEmbeddingClient(ec *llm.EmbeddingClient) { mm.embedClient.Store(ec) }
 
 // SetVectorIndex attaches a vector index for incremental updates during ingestion.
 func (mm *Manager) SetVectorIndex(idx db.VectorIndex) { mm.vectorIndex = idx }
@@ -93,10 +94,11 @@ func (mm *Manager) SetVectorIndex(idx db.VectorIndex) { mm.vectorIndex = idx }
 // so they never block memory ingestion. The consolidation pipeline backfills
 // any entries that were missed (e.g., due to transient provider errors).
 func (mm *Manager) embedAndStore(ctx context.Context, sourceTable, sourceID, content string) {
-	if mm.embedClient == nil || mm.store == nil {
+	ec := mm.embedClient.Load()
+	if ec == nil || mm.store == nil {
 		return
 	}
-	vec, err := mm.embedClient.EmbedSingle(ctx, content)
+	vec, err := ec.EmbedSingle(ctx, content)
 	if err != nil {
 		log.Debug().Err(err).Str("source", sourceTable).Msg("embedAndStore: embedding failed, will backfill later")
 		return
@@ -203,10 +205,10 @@ func (mm *Manager) IngestTurn(ctx context.Context, session *session.Session) {
 	// Embedding-based classification upgrade: if keyword-based classification
 	// returned a non-ToolUse type and an embed client is available, try
 	// embedding-based classification for better accuracy.
-	if turnType != TurnToolUse && mm.embedClient != nil {
+	if ec := mm.embedClient.Load(); turnType != TurnToolUse && ec != nil {
 		for i := len(messages) - 1; i >= 0; i-- {
 			if messages[i].Role == "user" && messages[i].Content != "" {
-				if embType, ok := classifyTurnWithEmbeddings(ctx, mm.embedClient, messages[i].Content); ok {
+				if embType, ok := classifyTurnWithEmbeddings(ctx, ec, messages[i].Content); ok {
 					turnType = embType
 				}
 				break

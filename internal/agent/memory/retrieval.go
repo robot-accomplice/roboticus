@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -51,7 +52,7 @@ type Retriever struct {
 	config        RetrievalConfig
 	store         *db.Store
 	budgets       TierBudget
-	embedClient   *llm.EmbeddingClient
+	embedClient   atomic.Pointer[llm.EmbeddingClient] // hot-swappable; see Manager.embedClient
 	completer     llm.Completer
 	vectorIndex   db.VectorIndex
 	charsPerToken int
@@ -69,7 +70,7 @@ func NewRetriever(cfg RetrievalConfig, budgets TierBudget, store *db.Store) *Ret
 
 // SetEmbeddingClient attaches an embedding client for hybrid search.
 func (mr *Retriever) SetEmbeddingClient(ec *llm.EmbeddingClient) {
-	mr.embedClient = ec
+	mr.embedClient.Store(ec)
 }
 
 // SetCompleter attaches an LLM completer for optional post-fusion reranking.
@@ -232,15 +233,16 @@ func (mr *Retriever) RetrieveWithMetrics(ctx context.Context, sessionID, query s
 			}
 		}
 	}
-	strategy := NewRetrievalStrategy(mr.embedClient != nil, corpusSize)
+	ec := mr.embedClient.Load()
+	strategy := NewRetrievalStrategy(ec != nil, corpusSize)
 	mode := strategy.SelectMode(query, sessionAge)
 	metrics.RetrievalMode = mode.String()
 
 	// Generate query embedding if embedding client is available and mode uses it.
 	var queryEmbed []float32
-	if mr.embedClient != nil && query != "" && mode != RetrievalKeyword && mode != RetrievalRecency {
+	if ec != nil && query != "" && mode != RetrievalKeyword && mode != RetrievalRecency {
 		var err error
-		queryEmbed, err = mr.embedClient.EmbedSingle(ctx, query)
+		queryEmbed, err = ec.EmbedSingle(ctx, query)
 		if err != nil {
 			log.Warn().Err(err).Msg("failed to embed query, falling back to recency")
 		}

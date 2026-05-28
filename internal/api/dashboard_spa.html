@@ -8593,6 +8593,58 @@
           return ' <span class="settings-help-trigger" data-tooltip-key="' + esc(tipKey) + '">(?)</span>';
         }
         var html = tabs + '<div class="settings-form">';
+        // Pinned embedding panel — elevates the foundational behavioral-correction
+        // dependency above ordinary settings. Provider/model use data-settings-path
+        // so they ride the existing draft/save flow; the provision button hot-swaps
+        // the live embedder via POST /api/models/provision-embedder.
+        (function() {
+          var mem = (draft && draft.memory) || {};
+          var ep = mem.embedding_provider || '';
+          var em = mem.embedding_model || '';
+          var provs = Object.keys((draft && draft.providers) || {}).sort();
+          // Resolve the effective provider the way the server does: explicit
+          // memory.embedding_provider, else local-first auto-detect (a local
+          // provider with embedding config), else any with embedding config.
+          var effProvider = ep;
+          var sel = null;
+          if (ep && draft.providers) {
+            sel = draft.providers[ep];
+          } else if (draft.providers) {
+            for (var li = 0; li < provs.length && !sel; li++) {
+              var lpc = draft.providers[provs[li]];
+              if (lpc && lpc.is_local && (lpc.embedding_path || lpc.embedding_model)) { effProvider = provs[li]; sel = lpc; }
+            }
+            for (var ci = 0; ci < provs.length && !sel; ci++) {
+              var cpc = draft.providers[provs[ci]];
+              if (cpc && (cpc.embedding_path || cpc.embedding_model)) { effProvider = provs[ci]; sel = cpc; }
+            }
+          }
+          var configuredSemantic = !!(sel && (sel.embedding_path || sel.embedding_model));
+          var badge = configuredSemantic
+            ? '<span class="badge success" style="font-size:0.65rem">semantic configured</span>'
+            : '<span class="badge warning" style="font-size:0.65rem">n-gram floor</span>';
+          var opts = '<option value=""' + (ep === '' ? ' selected' : '') + '>(auto-detect: local-first)</option>';
+          provs.forEach(function(p) {
+            var loc = draft.providers[p] && draft.providers[p].is_local ? ' • local' : '';
+            opts += '<option value="' + esc(p) + '"' + (p === ep ? ' selected' : '') + '>' + esc(p) + loc + '</option>';
+          });
+          var warn = configuredSemantic ? '' :
+            '<div style="background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.35);border-radius:0.5rem;padding:0.6rem 0.8rem;margin:0.6rem 0;font-size:0.78rem;color:#fca5a5">'
+            + '⚠ Behavioral correction is the framework’s foundational correctness layer. With no local embedding model it runs at the deterministic <strong>n-gram floor</strong> (misses paraphrases). Select a local provider and provision its model to run at semantic strength.</div>';
+          html += '<div class="card composite-card" style="margin-bottom:1.25rem;border:1px solid var(--accent)">'
+            + '<div class="cc-header"><div class="cc-left"><div class="cc-label">Behavioral Correction — Embedding</div>'
+            + '<div class="cc-value" style="display:flex;align-items:center;gap:0.5rem">' + badge + '</div>'
+            + '<div class="cc-sub">' + (configuredSemantic ? esc(effProvider + ' / ' + (em || sel.embedding_model || '')) : 'no local embedding model selected') + '</div></div></div>'
+            + warn
+            + '<div class="settings-row"><div class="settings-label">Embedding provider <span class="badge" style="background:rgba(239,68,68,0.15);color:#fca5a5;border:1px solid rgba(239,68,68,0.3);font-size:0.55rem">critical</span></div>'
+            + '<select class="settings-input" data-settings-path="memory.embedding_provider" style="min-width:200px">' + opts + '</select></div>'
+            + '<div class="settings-row"><div class="settings-label">Embedding model</div>'
+            + '<input class="settings-input" type="text" data-settings-path="memory.embedding_model" value="' + esc(em) + '" placeholder="' + esc(sel && sel.embedding_model ? sel.embedding_model : 'nomic-embed-text') + '"></div>'
+            + '<div style="display:flex;align-items:center;gap:0.75rem;margin-top:0.6rem;flex-wrap:wrap">'
+            + '<button class="btn secondary" id="embed-provision-btn" style="font-size:0.75rem">Provision &amp; activate local model</button>'
+            + '<span style="font-size:0.7rem;color:var(--muted)">Pulls the model via Ollama and hot-swaps the live embedder — no restart. Live tier also shows in Overview → System Health.</span></div>'
+            + '</div>';
+        })();
         var specialSections = ['models', 'providers', 'wallet'];
         var defaultEditableSections = {
           channels: {}
@@ -8728,6 +8780,11 @@
           }
           // Immutable field hint.
           var immutableHint = (sf && sf.immutable) ? ' <span class="badge muted" style="font-size:0.55rem;vertical-align:middle">restart</span>' : '';
+          // Critical field hint — foundational settings (e.g. the embedder) get
+          // elevated so their importance is visible, not buried as a plain field.
+          if (sf && sf.critical) {
+            immutableHint += ' <span class="badge" style="background:rgba(239,68,68,0.15);color:#fca5a5;border:1px solid rgba(239,68,68,0.3);font-size:0.55rem;vertical-align:middle" title="Foundational setting — a correct value is critical to behavioral correctness">critical</span>';
+          }
           // Placeholder from schema default.
           var placeholder = 'none';
           if (sf && sf['default'] != null && sf['default'] !== '') {
@@ -10226,6 +10283,25 @@
         App._connectWs();
       }
       toast('Retrying websocket topic: ' + retryTopic);
+      return;
+    }
+    if (e.target.closest('#embed-provision-btn')) {
+      var provBtn = e.target.closest('#embed-provision-btn');
+      provBtn.disabled = true;
+      provBtn.textContent = 'Provisioning…';
+      toast('Pulling embedding model and activating semantic tier…');
+      fetch('/api/models/provision-embedder', { method: 'POST' })
+        .then(function(r) { return r.json().then(function(j) { return { ok: r.ok, j: j }; }); })
+        .then(function(res) {
+          if (!res.ok) {
+            toast('Provision failed: ' + ((res.j && res.j.error) || 'error'));
+          } else {
+            var t = (res.j && res.j.embedding) || {};
+            toast('Embedder now: ' + (t.mode || 'unknown') + (t.model ? ' (' + t.model + ')' : ''));
+          }
+        })
+        .catch(function(err) { toast('Provision error: ' + err); })
+        .then(function() { App.navigate('settings'); });
       return;
     }
     var mediaSelectBtn = e.target.closest('[data-media-select-path]');

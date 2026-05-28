@@ -641,7 +641,10 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	// embedder is preferred over a cloud one. A local embedder that is
 	// unreachable (or whose model is not pulled) honestly falls back to the
 	// n-gram floor instead of claiming semantic strength.
-	embedClient, embedTier := llm.BuildEmbedder(context.Background(), cfg, 3*time.Second)
+	// 30s tolerates Ollama's cold model-load: the first /api/embed loads the
+	// model into memory and can exceed a few seconds, so a tight probe would
+	// falsely boot to the n-gram floor even with a working embedder.
+	embedClient, embedTier := llm.BuildEmbedder(context.Background(), cfg, 30*time.Second)
 	if embedTier.Mode == llm.EmbedModeProvider {
 		log.Info().Str("provider", embedTier.Provider).Str("model", embedTier.Model).Msg("embedding client configured")
 	} else {
@@ -806,7 +809,6 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 		StreamFinalizer: pipe, // *Pipeline satisfies both Runner and StreamFinalizer
 		LLM:             llmSvc,
 		Embeddings:      embedClient,
-		EmbeddingTier:   embedTier,
 		Config:          cfg,
 		ConfigPath:      opts.ConfigPath,
 		Keystore:        ks,
@@ -828,6 +830,20 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 			}
 			return daemonRef.applyAgencyRuntimeConfig(ctx, agencyCfg)
 		},
+	}
+	appState.SetEmbeddingTier(embedTier)
+	// Reprovision: pull the local model if missing, re-resolve, and hot-swap the
+	// live embedder (memory manager + retriever hold atomic.Pointer clients) so
+	// the semantic tier activates from the dashboard without a daemon restart.
+	appState.ReprovisionEmbedder = func(ctx context.Context) (llm.EmbeddingTier, error) {
+		if _, _, err := llm.EnsureEmbeddingModel(ctx, cfg, nil); err != nil {
+			return appState.CurrentEmbeddingTier(), err
+		}
+		client, tier := llm.BuildEmbedder(ctx, cfg, 30*time.Second)
+		memMgr.SetEmbeddingClient(client)
+		retriever.SetEmbeddingClient(client)
+		appState.SetEmbeddingTier(tier)
+		return tier, nil
 	}
 	agencySvc := newAgencyService(cfg.Agency, store)
 
