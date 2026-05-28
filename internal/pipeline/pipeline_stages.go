@@ -1129,6 +1129,15 @@ func precomputeGuardScores(ctx *GuardContext, content string) {
 		}
 	}
 	ctx.SemanticScores["identity_claim"] = identityScore
+
+	// Embedding-backed semantic category scores (NARRATED_DELEGATION,
+	// TASK_DEFERRAL, FALSE_COMPLETION, CAPABILITY_DENIAL, FINANCIAL_ACTION_CLAIM).
+	// Centroids are cached on the classifier; only the response is embedded here.
+	if ctx.semanticScorer != nil {
+		for cat, score := range ctx.semanticScorer.Scores(context.Background(), content) {
+			ctx.SemanticScores[cat] = score
+		}
+	}
 }
 
 // resolveSession finds or creates a session based on the resolution mode.

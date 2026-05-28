@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"strings"
+	"sync"
 
 	"roboticus/internal/llm"
 )
@@ -105,37 +106,64 @@ var guardExemplars = []GuardExemplarSet{
 	},
 }
 
-// PrecomputeGuardScores computes semantic similarity scores for all guard
-// categories against the given response text.
-// Rust parity: guard_registry.rs precompute_guard_scores().
+// GuardSemanticClassifier scores response text against the guard exemplar
+// centroids. The exemplar sets are static, so the centroids are computed once
+// and cached on first use; only the response is embedded per call. This is what
+// makes the semantic guard path affordable: without caching, each score request
+// re-embedded ~56 exemplars, and the guard context is rebuilt many times per
+// turn, so naive use would issue ~1,100 embedding calls per turn.
 //
-// Uses the embedding client to embed the response and each exemplar set's
-// centroid, then returns cosine similarity scores per category.
-// When no embedding provider is configured, falls back to n-gram embeddings.
-func PrecomputeGuardScores(ctx context.Context, ec *llm.EmbeddingClient, responseText string) map[string]float64 {
-	scores := make(map[string]float64, len(guardExemplars))
+// Determinism: when the embedding client uses its local n-gram fallback (no
+// remote provider configured) the scores are fully deterministic. A configured
+// remote provider trades determinism for paraphrase recall.
+type GuardSemanticClassifier struct {
+	ec        *llm.EmbeddingClient
+	once      sync.Once
+	centroids map[string][]float32
+}
 
-	if ec == nil || strings.TrimSpace(responseText) == "" {
+// NewGuardSemanticClassifier builds a classifier over the given embedding
+// client. A nil client yields a classifier that returns no scores.
+func NewGuardSemanticClassifier(ec *llm.EmbeddingClient) *GuardSemanticClassifier {
+	return &GuardSemanticClassifier{ec: ec}
+}
+
+func (c *GuardSemanticClassifier) ensureCentroids(ctx context.Context) {
+	c.once.Do(func() {
+		c.centroids = make(map[string][]float32, len(guardExemplars))
+		for _, cat := range guardExemplars {
+			if centroid := computeCentroid(ctx, c.ec, cat.Exemplars); centroid != nil {
+				c.centroids[cat.Name] = centroid
+			}
+		}
+	})
+}
+
+// Scores embeds responseText once and returns its cosine similarity to each
+// cached exemplar centroid, keyed by category name. Returns an empty map when
+// the classifier or embedding client is nil, or the text is blank.
+func (c *GuardSemanticClassifier) Scores(ctx context.Context, responseText string) map[string]float64 {
+	scores := make(map[string]float64, len(guardExemplars))
+	if c == nil || c.ec == nil || strings.TrimSpace(responseText) == "" {
 		return scores
 	}
-
-	// Embed the response text.
-	responseVec, err := ec.EmbedSingle(ctx, responseText)
+	c.ensureCentroids(ctx)
+	responseVec, err := c.ec.EmbedSingle(ctx, responseText)
 	if err != nil {
 		return scores
 	}
-
-	// For each guard category, compute centroid of exemplars and compare.
-	for _, cat := range guardExemplars {
-		centroid := computeCentroid(ctx, ec, cat.Exemplars)
-		if centroid == nil {
-			continue
-		}
-		sim := llm.CosineSimilarity(responseVec, centroid)
-		scores[cat.Name] = sim
+	for name, centroid := range c.centroids {
+		scores[name] = llm.CosineSimilarity(responseVec, centroid)
 	}
-
 	return scores
+}
+
+// PrecomputeGuardScores computes semantic similarity scores for all guard
+// categories against the given response text using a transient classifier.
+// Production code uses a cached GuardSemanticClassifier (built once per
+// pipeline) instead; this helper remains for ad-hoc and test callers.
+func PrecomputeGuardScores(ctx context.Context, ec *llm.EmbeddingClient, responseText string) map[string]float64 {
+	return NewGuardSemanticClassifier(ec).Scores(ctx, responseText)
 }
 
 // computeCentroid embeds all exemplars and returns their element-wise mean vector.

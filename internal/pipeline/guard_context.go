@@ -64,6 +64,11 @@ type GuardContext struct {
 	// Values are (score, trust_level) pairs. Populated by semantic classifier.
 	SemanticScores map[string]float64
 
+	// semanticScorer computes embedding-backed guard category scores for the
+	// response. Set by the pipeline when building the context; nil for
+	// manually-constructed contexts, which then skip semantic scoring.
+	semanticScorer *GuardSemanticClassifier
+
 	// DelegationProvenance tracks subagent lifecycle events in this turn.
 	DelegationProvenance DelegationProvenance
 

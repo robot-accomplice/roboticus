@@ -136,6 +136,7 @@ type Pipeline struct {
 	// classifier (M6 follow-on). Built once per pipeline so the corpus
 	// embedding cost is amortised across every turn.
 	certaintyClass   *llm.SemanticClassifier
+	guardSemantic    *GuardSemanticClassifier
 	errBus           *core.ErrorBus
 	dashboard        DashboardNotifier
 	capabilities     CapabilitySummarizer
@@ -235,6 +236,7 @@ func New(deps PipelineDeps) *Pipeline {
 		tasks:            NewTaskTracker(),
 		embeddings:       deps.Embeddings,
 		certaintyClass:   NewClaimCertaintyClassifier(deps.Embeddings),
+		guardSemantic:    NewGuardSemanticClassifier(deps.Embeddings),
 		errBus:           deps.ErrBus,
 		dashboard:        deps.Dashboard,
 		capabilities:     deps.Capabilities,
@@ -672,6 +674,7 @@ func (p *Pipeline) buildGuardContext(session *Session) *GuardContext {
 		MemoryIndex:            session.MemoryIndex(),
 		RequiredActionEvidence: session.RequiredActionEvidence(),
 	}
+	ctx.semanticScorer = p.guardSemantic
 
 	for _, def := range session.SelectedToolDefs() {
 		if name := strings.TrimSpace(def.Function.Name); name != "" {
