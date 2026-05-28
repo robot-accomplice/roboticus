@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 
 	agenttools "roboticus/internal/agent/tools"
@@ -943,12 +944,19 @@ func sharedSchedulerSchedules(jobs []schedulerInventoryJobEvidence) string {
 		}
 		counts[schedule]++
 	}
+	var shared []string
 	for schedule, count := range counts {
 		if count >= 2 {
-			return "`" + schedule + "`"
+			shared = append(shared, schedule)
 		}
 	}
-	return ""
+	if len(shared) == 0 {
+		return ""
+	}
+	// Sort so the cited shared schedule is deterministic when several qualify
+	// (map iteration order would otherwise vary the user-visible correction).
+	sort.Strings(shared)
+	return "`" + shared[0] + "`"
 }
 
 func inspectionListingOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {
@@ -1141,7 +1149,19 @@ func verifierRetryRemainsBlockingAfterProgress(code string) bool {
 		"source_artifact_unread",
 		"artifact_content_mismatch",
 		"artifact_set_overclaim",
-		"artifact_unexpected_write":
+		"artifact_unexpected_write",
+		// Unsupported/fabricated high-risk CLAIM failures must remain blocking
+		// even after tool progress — otherwise an incidental successful read
+		// (e.g. recall_memory) lets a fabricated high-risk claim ship unverified,
+		// the fail-open hole in the financial/action verification gate. This is
+		// the codebase's serious-claim cluster (see verifier.go HasAnyIssue).
+		// Softer narrative-tone findings (unsupported_certainty, freshness_overclaim,
+		// canonical_source_omitted, ignored_contradictions) stay suppressed after
+		// real work, by design (see the SuppressesNarrativeOnlyIssues tests).
+		"proof_obligation_unmet",
+		"unsupported_absolute_claim",
+		"unresolved_contradicted_claim",
+		"weak_provenance_coverage":
 		return true
 	default:
 		return false
