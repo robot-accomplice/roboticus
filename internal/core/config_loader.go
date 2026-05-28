@@ -128,6 +128,20 @@ func (c *Config) mergeProviderDefaults(defaults map[string]ProviderConfig) {
 			if !existing.IsLocal && bcfg.IsLocal {
 				existing.IsLocal = true
 			}
+			// Embedding config must be backfilled too. Struct-serialized settings
+			// (the norm) write every provider with empty embedding fields, which
+			// otherwise shadow the embedding endpoint from the provider pack /
+			// bundled defaults — silently degrading the semantic embedder to the
+			// n-gram floor.
+			if existing.EmbeddingPath == "" {
+				existing.EmbeddingPath = bcfg.EmbeddingPath
+			}
+			if existing.EmbeddingModel == "" {
+				existing.EmbeddingModel = bcfg.EmbeddingModel
+			}
+			if existing.EmbeddingDimensions == 0 {
+				existing.EmbeddingDimensions = bcfg.EmbeddingDimensions
+			}
 			c.Providers[name] = existing
 		}
 	}
