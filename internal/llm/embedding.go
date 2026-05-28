@@ -141,20 +141,35 @@ func (ec *EmbeddingClient) embedOpenAI(ctx context.Context, texts []string) ([][
 		return ec.fallbackNgram(texts), nil
 	}
 
-	var result struct {
-		Data []struct {
-			Embedding []float32 `json:"embedding"`
-		} `json:"data"`
-	}
+	var result embeddingResponse
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		return nil, fmt.Errorf("decoding embedding response: %w", err)
 	}
+	return result.vectors(), nil
+}
 
-	embeddings := make([][]float32, len(result.Data))
-	for i, d := range result.Data {
-		embeddings[i] = d.Embedding
+// embeddingResponse covers the two response envelopes the OpenAI-compatible
+// embedding request can elicit: OpenAI-style providers return data[].embedding,
+// while Ollama's /api/embed returns a top-level embeddings[][]. The bundled
+// local Ollama embedder (the default) uses /api/embed, so supporting both is
+// required for the semantic tier to actually produce vectors rather than
+// silently degrading to empty embeddings.
+type embeddingResponse struct {
+	Data []struct {
+		Embedding []float32 `json:"embedding"`
+	} `json:"data"`
+	Embeddings [][]float32 `json:"embeddings"`
+}
+
+func (r embeddingResponse) vectors() [][]float32 {
+	if len(r.Data) > 0 {
+		out := make([][]float32, len(r.Data))
+		for i, d := range r.Data {
+			out[i] = d.Embedding
+		}
+		return out
 	}
-	return embeddings, nil
+	return r.Embeddings
 }
 
 // embedGoogle calls the Google Generative AI batch embed endpoint.

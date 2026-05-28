@@ -139,6 +139,17 @@ func (ec *EmbeddingClient) Probe(ctx context.Context) error {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("embedding provider returned status %d", resp.StatusCode)
 	}
+	// A 200 is not enough: a response whose envelope we cannot parse (e.g. a
+	// shape mismatch) yields empty vectors and a silently dead semantic tier.
+	// Require a real vector so the reachability probe reflects usability.
+	var parsed embeddingResponse
+	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
+		return fmt.Errorf("decoding embedding response: %w", err)
+	}
+	vecs := parsed.vectors()
+	if len(vecs) == 0 || len(vecs[0]) == 0 {
+		return errors.New("embedding provider returned no usable vectors")
+	}
 	return nil
 }
 
