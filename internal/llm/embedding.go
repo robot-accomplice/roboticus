@@ -33,6 +33,39 @@ func NewEmbeddingClient(provider *Provider) *EmbeddingClient {
 	}
 }
 
+// Embedding tier identifiers reported by Mode(). The semantic correction layer
+// runs at "semantic" strength only when a real provider is configured; the
+// "ngram-fallback" floor is deterministic but misses paraphrases.
+const (
+	EmbedModeProvider = "semantic"
+	EmbedModeFallback = "ngram-fallback"
+)
+
+// Mode reports whether the client uses a configured embedding provider or the
+// local character-n-gram fallback. It lets status, UI, and benchmark surfaces
+// make the active embedding tier visible instead of silently degrading.
+func (ec *EmbeddingClient) Mode() string {
+	if ec.UsesFallback() {
+		return EmbedModeFallback
+	}
+	return EmbedModeProvider
+}
+
+// UsesFallback reports true when the client has no configured embedding
+// provider and is running on the deterministic n-gram floor.
+func (ec *EmbeddingClient) UsesFallback() bool {
+	return ec == nil || ec.provider == nil || ec.provider.EmbeddingPath == ""
+}
+
+// ProviderModel returns the configured embedding model name, or "" on the
+// n-gram fallback.
+func (ec *EmbeddingClient) ProviderModel() string {
+	if ec == nil || ec.provider == nil {
+		return ""
+	}
+	return ec.provider.EmbeddingModel
+}
+
 // Embed generates embeddings for a batch of texts.
 func (ec *EmbeddingClient) Embed(ctx context.Context, texts []string) ([][]float32, error) {
 	if ec.provider == nil || ec.provider.EmbeddingPath == "" {
