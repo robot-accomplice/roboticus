@@ -263,6 +263,17 @@
       "mitigations": ["ServiceInstallConfig captures config path, ROBOTICUS_* env, PATH, and HOME.", "Daemon install/start manual drills.", "Clear platform-specific errors."],
       "relatedNodes": ["daemon-runtime", "os-service-manager", "config-keystore"],
       "relatedFlows": ["release-validation"]
+    },
+    {
+      "id": "embedder-quality-foundational",
+      "title": "Behavioral correction quality depends on an embedder that is optional and unsurfaced",
+      "category": "operational",
+      "severity": "high",
+      "status": "open",
+      "summary": "The semantic correction layer's accuracy rides on the embedding client. The live daemon defaults the embedder to nil (local character-n-gram fallback) unless an operator sets embedding_model/embedding_path, so out-of-the-box deployments run behavioral correction at lexical-floor strength with no signal that they are degraded. Correct model behavior is foundational to the framework, so an invisible optional embedder is an architecture risk re-litigated every release.",
+      "mitigations": ["Planned: make a local embedding model (e.g. nomic-embed-text via the existing Ollama provider path) the required default.", "Planned: surface the active embedder tier (semantic vs lexical-floor) in /status, the web UI, and benchmark run metadata.", "Planned: A/B behavior soak (model vs n-gram) to measure the guard-accuracy delta and tune centroid thresholds.", "Planned: release gate fails a build that cannot reach a working embedder."],
+      "relatedNodes": ["guard-verifier-stage", "llm-service", "external-model-providers"],
+      "relatedFlows": []
     }
   ]
 }

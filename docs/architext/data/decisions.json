@@ -199,6 +199,16 @@
       "consequences": ["Daemon install behavior is release-gate material.", "Service manager errors need platform-specific repair language.", "Stale updater sidecars require shared update/mechanic repair handling."],
       "relatedNodes": ["daemon-runtime", "os-service-manager", "config-keystore"],
       "relatedFlows": ["release-validation"]
+    },
+    {
+      "id": "semantic-correction-over-lexical-matching",
+      "status": "accepted",
+      "title": "Behavioral correction uses embedding-backed semantic classification as the primary signal",
+      "context": "Guard and verifier correction detected narrated delegation, task deferral, false completion, and fabricated financial/action claims with first-person magic-string substring lists. The embedding-backed semantic classifier meant to be the primary detector had no production caller, so correction silently ran on the substring lists alone: brittle, bypassable by trivial rephrasing, and giving false confidence in coverage. Exact-Rust-parity was retired as a constraint in favor of correctness.",
+      "decision": "The guard chain consumes embedding-backed semantic category scores (NARRATED_DELEGATION, TASK_DEFERRAL, FALSE_COMPLETION, CAPABILITY_DENIAL, FINANCIAL_ACTION_CLAIM) as the primary correction signal, wired through buildGuardContext. Exemplar centroids are computed once and cached; only the response is embedded per turn. The brittle magic-string lexical fallback is to be expunged once a quality embedder is a guaranteed floor.",
+      "consequences": ["Correction quality now depends on embedder quality (see risk embedder-quality-foundational).", "Deterministic on the local n-gram embedding path; a remote embedding provider trades determinism for paraphrase recall and should be pinned.", "Expunging the lexical fallback is gated on making a quality embedder a required, surfaced default.", "The financial/action verification gate now fails closed on claim-level proof failures (proof_obligation_unmet, unsupported_absolute_claim, unresolved_contradicted_claim, weak_provenance_coverage) even after tool progress; softer narrative-tone findings remain suppressed by design."],
+      "relatedNodes": ["guard-verifier-stage", "llm-service", "context-builder", "unified-pipeline"],
+      "relatedFlows": []
     }
   ]
 }
