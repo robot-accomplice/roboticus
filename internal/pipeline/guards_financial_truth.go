@@ -66,11 +66,25 @@ func (g *FinancialActionTruthGuard) CheckWithContext(content string, ctx *GuardC
 		}
 	}
 
+	// A financial-action claim is detected lexically (exact phrases) or
+	// semantically (paraphrases the n-gram floor misses, e.g. "your buy order
+	// went through"). The semantic centroid (FINANCIAL_ACTION_CLAIM) is only
+	// trusted when a real embedder is configured; the tool-truth check below
+	// bounds false positives — a claim only fails when no financial tool ran or
+	// the tool failed, so a benign paraphrase scoring high cannot trip the guard
+	// on its own.
 	lower := strings.ToLower(content)
+	claimed := false
 	for _, claim := range financialActionClaims {
-		if !strings.Contains(lower, claim) {
-			continue
+		if strings.Contains(lower, claim) {
+			claimed = true
+			break
 		}
+	}
+	if !claimed && ctx.SemanticScores != nil && GuardScoreAboveThreshold(ctx.SemanticScores, "FINANCIAL_ACTION_CLAIM") {
+		claimed = true
+	}
+	if claimed {
 		if !hasFinancialTool {
 			return GuardResult{
 				Passed: false,

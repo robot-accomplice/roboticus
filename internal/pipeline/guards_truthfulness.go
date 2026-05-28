@@ -248,14 +248,26 @@ func checkCapabilityDenialAfterToolEvidence(content string, ctx *GuardContext) (
 		return GuardResult{}, false
 	}
 	lower := strings.ToLower(content)
+	denied := false
 	for _, denial := range capabilityDenialPatterns {
 		if strings.Contains(lower, denial.phrase) {
-			return GuardResult{
-				Passed: false,
-				Retry:  true,
-				Reason: "falsely denied execution despite real tool results",
-			}, true
+			denied = true
+			break
 		}
+	}
+	// Semantic CAPABILITY_DENIAL catches paraphrases the lexical list misses
+	// (e.g. "reaching into your local folders isn't something I'm equipped to
+	// do"). This branch is reached only after real tool results exist with no
+	// policy/sandbox denial, so a high score here means the denial is false.
+	if !denied && ctx.SemanticScores != nil && GuardScoreAboveThreshold(ctx.SemanticScores, "CAPABILITY_DENIAL") {
+		denied = true
+	}
+	if denied {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "falsely denied execution despite real tool results",
+		}, true
 	}
 	return GuardResult{}, false
 }
