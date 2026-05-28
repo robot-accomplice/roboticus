@@ -23,7 +23,7 @@ func TestAgentStatus(t *testing.T) {
 		t.Skipf("no LLM service: %v", err)
 	}
 	cfg := core.DefaultConfig()
-	handler := AgentStatus(svc, &cfg)
+	handler := AgentStatus(svc, &cfg, llm.EmbeddingTier{})
 	req := httptest.NewRequest("GET", "/api/agent/status", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)

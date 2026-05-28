@@ -7,13 +7,10 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"sort"
 	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
-
-	"roboticus/internal/core"
 )
 
 const (
@@ -67,63 +64,6 @@ func (ec *EmbeddingClient) ProviderModel() string {
 		return ""
 	}
 	return ec.provider.EmbeddingModel
-}
-
-// EmbeddingTier reports the embedding strength resolved from config. Status,
-// CLI, UI, and benchmark surfaces use it so the active behavioral-correction
-// tier is visible instead of silently degrading. The daemon constructs its
-// embedding client from the same selection (SelectEmbeddingProvider), so the
-// reported tier matches the live client by construction.
-type EmbeddingTier struct {
-	Mode     string `json:"mode"`     // EmbedModeProvider | EmbedModeFallback
-	Provider string `json:"provider"` // selected provider name, "" on fallback
-	Model    string `json:"model"`    // embedding model, "" on fallback
-}
-
-// SelectEmbeddingProvider returns the provider name used for embeddings:
-// memory.embedding_provider when set, else the first provider (by sorted name,
-// for determinism) declaring an embedding model or path. It returns "" when no
-// provider qualifies, meaning the deterministic n-gram fallback is used. The
-// daemon and the status surfaces both call this so neither can drift.
-func SelectEmbeddingProvider(cfg *core.Config) string {
-	if cfg == nil {
-		return ""
-	}
-	if name := strings.TrimSpace(cfg.Memory.EmbeddingProvider); name != "" {
-		return name
-	}
-	names := make([]string, 0, len(cfg.Providers))
-	for name := range cfg.Providers {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		pc := cfg.Providers[name]
-		if pc.EmbeddingModel != "" || pc.EmbeddingPath != "" {
-			return name
-		}
-	}
-	return ""
-}
-
-// ResolveEmbeddingTier reports the embedding tier active for cfg. It mirrors the
-// live EmbeddingClient: "semantic" only when the selected provider declares an
-// embedding endpoint path (what Embed requires to call out); otherwise the
-// n-gram fallback.
-func ResolveEmbeddingTier(cfg *core.Config) EmbeddingTier {
-	name := SelectEmbeddingProvider(cfg)
-	if name == "" {
-		return EmbeddingTier{Mode: EmbedModeFallback}
-	}
-	pc, ok := cfg.Providers[name]
-	if !ok || pc.EmbeddingPath == "" {
-		return EmbeddingTier{Mode: EmbedModeFallback}
-	}
-	return EmbeddingTier{
-		Mode:     EmbedModeProvider,
-		Provider: name,
-		Model:    pc.EmbeddingModel,
-	}
 }
 
 // Embed generates embeddings for a batch of texts.

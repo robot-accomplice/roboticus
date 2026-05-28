@@ -30,6 +30,7 @@ type AppState struct {
 	StreamFinalizer          pipeline.StreamFinalizer // post-stream work (Rule 7.2 parity)
 	LLM                      *llm.Service
 	Embeddings               *llm.EmbeddingClient
+	EmbeddingTier            llm.EmbeddingTier // honest post-probe tier for status surfaces
 	Config                   *core.Config
 	ConfigPath               string
 	Keystore                 *core.Keystore
@@ -171,7 +172,7 @@ func NewServer(ctx context.Context, cfg ServerConfig, state *AppState) *http.Ser
 		}
 		r.Post("/api/agent/message", routes.AgentMessage(state.Pipeline, agentName))
 		r.Post("/api/agent/message/stream", routes.AgentMessageStream(state.Pipeline, state.LLM, agentName, state.StreamFinalizer))
-		r.Get("/api/agent/status", routes.AgentStatus(state.LLM, state.Config))
+		r.Get("/api/agent/status", routes.AgentStatus(state.LLM, state.Config, state.EmbeddingTier))
 
 		// Sessions.
 		r.Get("/api/sessions", routes.ListSessions(state.Store))

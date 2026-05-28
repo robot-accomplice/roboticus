@@ -496,7 +496,7 @@
       ],
       "observability": ["model route", "provider/model fields", "model latency", "framework latency", "fallback logs"],
       "verification": ["LLM unit tests", "Model benchmark exercise", "Local and DeepSeek behavior soaks"],
-      "knownGaps": ["Benchmark execution correctness for generated code is planned in the v1.1.0 roadmap."]
+      "knownGaps": ["Benchmark execution correctness for generated code is planned in the v1.1.0 roadmap.", "The daemon's local-first embedding-provider resolution and boot-time reachability probe against local-model-provider is a startup-phase behavior (not a per-turn inference step); it determines the embedding tier reported on all status surfaces and is documented in the daemon-runtime node observability."]
     },
     {
       "id": "memory-lifecycle",

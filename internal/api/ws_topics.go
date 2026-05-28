@@ -34,7 +34,7 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 	snapshots := make(map[string]TopicSnapshotFunc, 32)
 
 	snapshots[TopicAgentStatus] = func() any {
-		return statusstate.ReadAgentStatus(state.LLM, state.Config, routes.ProcessStartTime())
+		return statusstate.ReadAgentStatus(state.LLM, state.Config, routes.ProcessStartTime(), state.EmbeddingTier)
 	}
 
 	snapshots[TopicModels] = func() any {

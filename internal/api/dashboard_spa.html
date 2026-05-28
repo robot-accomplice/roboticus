@@ -4214,7 +4214,8 @@
         var embedSemantic = embedMode === 'semantic';
         var embedClass = embedSemantic ? 'success' : 'warning';
         var embedLabel = embedSemantic ? 'semantic' : (embedMode ? 'n-gram fallback' : 'unknown');
-        var embedTitle = embedSemantic && embed.model ? esc(String(embed.model)) : 'no embedding model configured — behavioral correction runs on the n-gram floor';
+        var embedDetail = embed.detail ? String(embed.detail) : '';
+        var embedTitle = embedSemantic && embed.model ? esc(String(embed.model)) : esc(embedDetail || 'no embedding model configured — behavioral correction runs on the n-gram floor');
         var cardSystem ='<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">System Health</div><div class="cc-value"><span class="badge ' + healthClass + '">' + esc(health.status || 'unknown') + '</span></div><div class="cc-sub">uptime ' + formatUptime(health.uptime_seconds) + '</div></div><div class="cc-right"><span class="cc-delta up">' + (seriesLast(TS.cronSuccess) * 100).toFixed(0) + '% cron</span></div></div>' + renderSparkCanvas(TS.cronSuccess, { color: '#22c55e' }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Breaker</div><div class="cc-stat-value"><span class="badge ' + breakerClass + '" style="font-size:0.6875rem">' + esc(breaker.note || 'closed') + '</span></div></div><div class="cc-stat"><div class="cc-stat-label">Correction</div><div class="cc-stat-value"><span class="badge ' + embedClass + '" style="font-size:0.6875rem" title="' + embedTitle + '">' + embedLabel + '</span></div></div><div class="cc-stat"><div class="cc-stat-label">Cron errors</div><div class="cc-stat-value">' + cronErrors + '</div></div></div></div>';
         var errLast = seriesLast(TS.errorRate), errPrev = seriesPrev(TS.errorRate);
         var errPeak = seriesMax(TS.errorRate);
@@ -4262,7 +4263,7 @@
         if (cronErrors > 0) attention.push('Cron has ' + cronErrors + ' consecutive error(s)');
         if (breakerClass !== 'success') attention.push('Circuit breaker is ' + (breaker.note || 'not closed'));
         if (healthClass !== 'success') attention.push('System health reports "' + (health.status || 'unknown') + '"');
-        if (embedMode && !embedSemantic) attention.push('Behavioral correction running on n-gram fallback — configure an embedding model for semantic-strength guards');
+        if (embedMode && !embedSemantic) attention.push(embedDetail ? ('Behavioral correction on n-gram fallback (' + embedDetail + ') — run `roboticus models provision-embedder`') : 'Behavioral correction running on n-gram fallback — configure an embedding model for semantic-strength guards');
 
         return {
           cost: cardCost,

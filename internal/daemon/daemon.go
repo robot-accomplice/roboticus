@@ -635,27 +635,17 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	log.Info().Int("adapters", len(router.Adapters())).Msg("[startup 8/12] channel adapters registered")
 
 	// ── Phase 9: Embeddings ─────────────────────────────────────────────
-	// Create embedding client for post-turn ingest and ANN search.
-	// Priority: config's memory.embedding_provider → any provider with embedding_model set → nil (n-gram fallback).
-	var embedClient *llm.EmbeddingClient
-	embedProviderName := llm.SelectEmbeddingProvider(cfg)
-	if embedProviderName != "" {
-		if pc, ok := cfg.Providers[embedProviderName]; ok {
-			embedClient = llm.NewEmbeddingClient(&llm.Provider{
-				Name:           embedProviderName,
-				URL:            pc.URL,
-				Format:         llm.APIFormat(pc.Format),
-				EmbeddingPath:  pc.EmbeddingPath,
-				EmbeddingModel: pc.EmbeddingModel,
-				IsLocal:        pc.IsLocal,
-			})
-			log.Info().Str("provider", embedProviderName).Str("model", pc.EmbeddingModel).Msg("embedding client configured")
-		}
-	}
-	if embedClient == nil {
-		// Fallback: n-gram hashing (no API calls, works offline).
-		embedClient = llm.NewEmbeddingClient(nil)
-		log.Info().Msg("embedding client: using local n-gram fallback")
+	// Resolve, construct, and (for a local provider) reachability-probe the
+	// embedder in one place so the wired client and the tier reported by
+	// /status cannot drift. Selection is local-first: the offline, key-free
+	// embedder is preferred over a cloud one. A local embedder that is
+	// unreachable (or whose model is not pulled) honestly falls back to the
+	// n-gram floor instead of claiming semantic strength.
+	embedClient, embedTier := llm.BuildEmbedder(context.Background(), cfg, 3*time.Second)
+	if embedTier.Mode == llm.EmbedModeProvider {
+		log.Info().Str("provider", embedTier.Provider).Str("model", embedTier.Model).Msg("embedding client configured")
+	} else {
+		log.Info().Str("detail", embedTier.Detail).Msg("embedding client: using local n-gram fallback")
 	}
 	// Wire embedding client into the memory manager so that newly stored
 	// episodic and semantic memories are embedded at ingestion time.
@@ -669,8 +659,8 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 		mgr.PromoteSessionSummary(ctx, sessionID)
 	})
 	bootStep(9, steps, "Embeddings configured")
-	if embedProviderName != "" {
-		bootDetail("provider", embedProviderName)
+	if embedTier.Mode == llm.EmbedModeProvider {
+		bootDetail("provider", embedTier.Provider)
 	} else {
 		bootDetail("provider", "n-gram fallback (local)")
 	}
@@ -813,6 +803,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 		StreamFinalizer: pipe, // *Pipeline satisfies both Runner and StreamFinalizer
 		LLM:             llmSvc,
 		Embeddings:      embedClient,
+		EmbeddingTier:   embedTier,
 		Config:          cfg,
 		ConfigPath:      opts.ConfigPath,
 		Keystore:        ks,

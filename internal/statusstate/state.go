@@ -49,13 +49,18 @@ func BuildSnapshot(ctx context.Context, store *db.Store, cfg *core.Config) (Snap
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	// BuildEmbedder probes a local embedder's reachability so the CLI status is
+	// honest about a down Ollama instead of reporting a tier it can't deliver.
+	// The probe is bounded so `roboticus status` never hangs; the client is
+	// discarded — only the resolved tier is reported here.
+	_, embedTier := llm.BuildEmbedder(ctx, cfg, 2*time.Second)
 	snap := Snapshot{
 		AgentName:   "unknown",
 		AgentStatus: "unknown",
 		Model:       "auto",
 		Uptime:      "unknown",
 		WalletToken: walletstate.DefaultCurrency,
-		Embedding:   llm.ResolveEmbeddingTier(cfg),
+		Embedding:   embedTier,
 	}
 	if cfg != nil {
 		if cfg.Agent.Name != "" {
@@ -107,11 +112,16 @@ func BuildSnapshot(ctx context.Context, store *db.Store, cfg *core.Config) (Snap
 }
 
 // ReadAgentStatus returns the operator-facing daemon status projection shared
-// by REST and websocket surfaces.
-func ReadAgentStatus(llmSvc *llm.Service, cfg *core.Config, startedAt time.Time) map[string]any {
+// by REST and websocket surfaces. The caller passes the live, post-probe
+// embedding tier (the daemon's BuildEmbedder result); a zero-value tier means
+// no live probe is available, so the configured tier is reported instead.
+func ReadAgentStatus(llmSvc *llm.Service, cfg *core.Config, startedAt time.Time, tier llm.EmbeddingTier) map[string]any {
 	providers := []llm.ProviderStatus{}
 	if llmSvc != nil {
 		providers = llmSvc.Status()
+	}
+	if tier.Mode == "" {
+		tier = llm.ResolveEmbeddingTier(cfg)
 	}
 	name := ""
 	id := ""
@@ -142,7 +152,7 @@ func ReadAgentStatus(llmSvc *llm.Service, cfg *core.Config, startedAt time.Time)
 		"cache_entries":          0,
 		"cache_hit_rate_pct":     0.0,
 		"providers":              providers,
-		"embedding":              llm.ResolveEmbeddingTier(cfg),
+		"embedding":              tier,
 	}
 }
 

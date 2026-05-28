@@ -2691,5 +2691,6 @@ func truncateBenchmarkField(value string, width int) string {
 func init() {
 	modelsMediaBenchmarkCmd.Flags().StringSlice("family", nil, "Media benchmark family to run (repeatable): stt, tts, vision_preprocessing, camera, video, end_to_end_media_turn, or all")
 	modelsCmd.AddCommand(modelsListCmd, modelsDiagnosticsCmd, modelsScanCmd,
-		modelsExerciseCmd, modelsMediaBenchmarkCmd, modelsSuggestCmd, modelsResetCmd, modelsRescoreCmd)
+		modelsExerciseCmd, modelsMediaBenchmarkCmd, modelsSuggestCmd, modelsResetCmd, modelsRescoreCmd,
+		modelsProvisionEmbedderCmd)
 }

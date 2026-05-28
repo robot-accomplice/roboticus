@@ -465,7 +465,11 @@ func hasProductRESTLoopbackUse(_ string, src string) bool {
 		return true
 	}
 	for _, line := range strings.Split(src, "\n") {
-		if strings.Contains(line, `"/api/tags"`) || strings.Contains(line, `'/api/tags'`) {
+		// Ollama's management API (/api/tags, /api/pull) is an external provider
+		// surface used by `models` model discovery and embedder provisioning, not
+		// the roboticus internal REST bus this guard protects.
+		if strings.Contains(line, `"/api/tags"`) || strings.Contains(line, `'/api/tags'`) ||
+			strings.Contains(line, `"/api/pull"`) || strings.Contains(line, `'/api/pull'`) {
 			continue
 		}
 		if strings.Contains(line, `"/api/`) || strings.Contains(line, `'/api/`) {

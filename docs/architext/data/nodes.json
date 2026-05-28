@@ -444,7 +444,8 @@
         "Service install captures explicit config path, PATH, HOME, and ROBOTICUS_* env to avoid wrong-home startup."
       ],
       "observability": [
-        "Structured logs, startup phases, status snapshots, pipeline traces."
+        "Structured logs, startup phases, status snapshots, pipeline traces.",
+        "Boot-time embedder reachability probe result and resolved EmbeddingTier (semantic vs ngram-fallback) recorded in startup logs and surfaced on AppState for status snapshots."
       ],
       "relatedFlows": [
         "interactive-turn",
@@ -681,13 +682,15 @@
         "internal/llm/service.go",
         "internal/llm/router.go",
         "internal/llm/message_sanitize.go",
-        "internal/llm/exercise.go"
+        "internal/llm/exercise.go",
+        "internal/llm/embedder_resolve.go"
       ],
       "runtime": "Go service with external/local provider calls",
       "interfaces": [
         "Complete",
         "streaming completion",
         "embedding",
+        "BuildEmbedder (local-first resolve, construct, and reachability probe)",
         "model exercise"
       ],
       "dependencies": [
@@ -782,18 +785,22 @@
       "name": "Local model frameworks",
       "summary": "Local model runtimes such as Ollama, llama.cpp, Docker model runner, vLLM, and related local inference surfaces.",
       "responsibilities": [
-        "Serve local model inference under host CPU/GPU/memory constraints."
+        "Serve local model inference under host CPU/GPU/memory constraints.",
+        "Expose Ollama model-management endpoints (/api/tags, /api/pull) used for CLI model discovery, embedder provisioning, and the daemon boot-time embedding reachability probe."
       ],
       "owner": "Operator-managed local services",
       "sourcePaths": [
         "internal/llm/provider.go",
         "internal/llm/exercise_models.go",
-        "internal/hostresources/"
+        "internal/hostresources/",
+        "cmd/models/provision_embedder.go"
       ],
       "runtime": "Local external processes",
       "interfaces": [
         "OpenAI-compatible local endpoints",
-        "provider-specific local endpoints"
+        "provider-specific local endpoints",
+        "Ollama /api/tags (model list and reachability probe)",
+        "Ollama /api/pull (model pull)"
       ],
       "dependencies": [],
       "dataHandled": [

@@ -10,22 +10,7 @@ import (
 // selected provider, so tests can assert the reported tier never diverges from
 // the live client the daemon would actually construct.
 func clientForConfig(cfg *core.Config) *EmbeddingClient {
-	name := SelectEmbeddingProvider(cfg)
-	if name == "" {
-		return NewEmbeddingClient(nil)
-	}
-	pc, ok := cfg.Providers[name]
-	if !ok {
-		return NewEmbeddingClient(nil)
-	}
-	return NewEmbeddingClient(&Provider{
-		Name:           name,
-		URL:            pc.URL,
-		Format:         APIFormat(pc.Format),
-		EmbeddingPath:  pc.EmbeddingPath,
-		EmbeddingModel: pc.EmbeddingModel,
-		IsLocal:        pc.IsLocal,
-	})
+	return newEmbeddingClientForProvider(cfg, SelectEmbeddingProvider(cfg))
 }
 
 // The reported tier must equal what the daemon-constructed client reports.
@@ -70,6 +55,35 @@ func TestSelectEmbeddingProvider_ExplicitWins(t *testing.T) {
 	cfg.Memory.EmbeddingProvider = "zzz"
 	if got := SelectEmbeddingProvider(cfg); got != "zzz" {
 		t.Fatalf("explicit provider not honored: got %q, want zzz", got)
+	}
+}
+
+// The local embedder must win over a cloud one when neither is explicitly
+// selected. This is the core defect fix: the bundled config carries cloud
+// (google) and local (ollama) embedders, and the alphabetical scan used to
+// pick google — shipping memory text to a cloud API (or failing without a key)
+// when an offline, key-free embedder was already present.
+func TestSelectEmbeddingProvider_LocalFirst(t *testing.T) {
+	cfg := &core.Config{
+		Providers: map[string]core.ProviderConfig{
+			"google": {EmbeddingPath: "/v1beta/x", EmbeddingModel: "text-embedding-004"},
+			"ollama": {IsLocal: true, EmbeddingPath: "/api/embed", EmbeddingModel: "nomic-embed-text"},
+			"openai": {EmbeddingPath: "/v1/embeddings", EmbeddingModel: "text-embedding-3-small"},
+		},
+	}
+	if got := SelectEmbeddingProvider(cfg); got != "ollama" {
+		t.Fatalf("local-first selection failed: got %q, want ollama", got)
+	}
+
+	// With no local embedder, fall back to the cloud provider (sorted first).
+	cloudOnly := &core.Config{
+		Providers: map[string]core.ProviderConfig{
+			"google": {EmbeddingPath: "/v1beta/x", EmbeddingModel: "text-embedding-004"},
+			"openai": {EmbeddingPath: "/v1/embeddings", EmbeddingModel: "text-embedding-3-small"},
+		},
+	}
+	if got := SelectEmbeddingProvider(cloudOnly); got != "google" {
+		t.Fatalf("cloud fallback selection failed: got %q, want google", got)
 	}
 }
 

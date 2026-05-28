@@ -41,6 +41,9 @@ var statusCmd = &cobra.Command{
 		if snapshot.Embedding.Model != "" {
 			embedDesc = fmt.Sprintf("%s (%s)", snapshot.Embedding.Mode, snapshot.Embedding.Model)
 		}
+		if snapshot.Embedding.Detail != "" {
+			embedDesc = fmt.Sprintf("%s — %s", embedDesc, snapshot.Embedding.Detail)
+		}
 		printAgentField("Embedding", embedDesc)
 
 		fmt.Println()
