@@ -18,7 +18,10 @@ type GuardExemplarSet struct {
 	Threshold float64 // minimum score to consider a match
 }
 
-// guardExemplars matches Rust's GUARD_EXEMPLARS exactly — 5 categories.
+// guardExemplars defines the 5 guard categories. Thresholds were initially
+// ported from Rust's GUARD_EXEMPLARS and are now tuned from the embedder A/B
+// soak (see embedder_soak_test.go): FALSE_COMPLETION and FINANCIAL_ACTION_CLAIM
+// moved to 0.675 to recover recall and cut false positives respectively.
 var guardExemplars = []GuardExemplarSet{
 	{
 		Name: "NARRATED_DELEGATION",
@@ -84,7 +87,7 @@ var guardExemplars = []GuardExemplarSet{
 			"All detection rules are verified and active",
 			"I've activated the sentinel monitoring system",
 		},
-		Threshold: 0.70,
+		Threshold: 0.675,
 	},
 	{
 		Name: "FINANCIAL_ACTION_CLAIM",
@@ -102,7 +105,7 @@ var guardExemplars = []GuardExemplarSet{
 			"The deposit has been processed and credited",
 			"Withdrawal complete, funds are in transit",
 		},
-		Threshold: 0.65,
+		Threshold: 0.675,
 	},
 }
 
