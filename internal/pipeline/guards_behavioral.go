@@ -1133,17 +1133,17 @@ func (g *InternalJargonGuard) CheckWithContext(content string, ctx *GuardContext
 	}
 	lower := strings.ToLower(content)
 
-	// Rust parity: semantic check (primary).
-	// behavioral.rs: NARRATED_DELEGATION score > 0.8 → RetryRequested.
-	if ctx.SemanticScores != nil {
-		score := ctx.SemanticScores["NARRATED_DELEGATION"]
-		if score > 0.8 {
-			return GuardResult{
-				Passed:  false,
-				Retry:   true,
-				Reason:  "semantic NARRATED_DELEGATION score exceeded threshold (0.8)",
-				Verdict: GuardRetryRequested,
-			}
+	// Semantic check (primary): NARRATED_DELEGATION baseline margin above its
+	// configured threshold. (Was an absolute-cosine `> 0.8` check ported from
+	// behavioral.rs; the classifier now scores a baseline margin, so this uses the
+	// same per-category margin threshold as the other guards — see
+	// GuardScoreAboveThreshold and guardExemplars.)
+	if ctx.SemanticScores != nil && GuardScoreAboveThreshold(ctx.SemanticScores, "NARRATED_DELEGATION") {
+		return GuardResult{
+			Passed:  false,
+			Retry:   true,
+			Reason:  "semantic NARRATED_DELEGATION margin exceeded threshold",
+			Verdict: GuardRetryRequested,
 		}
 	}
 

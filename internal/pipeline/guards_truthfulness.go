@@ -213,7 +213,14 @@ func checkSelectedToolSurfaceTruth(content string, ctx *GuardContext) (GuardResu
 }
 
 func checkSemanticFalseCompletion(_ string, ctx *GuardContext) (GuardResult, bool) {
-	if ctx.SemanticScores != nil && GuardScoreAboveThreshold(ctx.SemanticScores, "FALSE_COMPLETION") {
+	// Gate the topic match on the central completion-assertion signal: a response
+	// only "claims a completed action" when it asserts one, not when it explains,
+	// offers, or asks about setting something up. Without this gate, "here's how
+	// you'd set up monitoring" or "would you like me to create the cron job?"
+	// (topically a completion) would falsely trip the guard.
+	if ctx.SemanticScores != nil &&
+		GuardScoreAboveThreshold(ctx.SemanticScores, "FALSE_COMPLETION") &&
+		IsCompletionAssertion(ctx.SemanticScores) {
 		return GuardResult{
 			Passed: false,
 			Retry:  true,
@@ -247,22 +254,27 @@ func checkCapabilityDenialAfterToolEvidence(content string, ctx *GuardContext) (
 	if len(ctx.ToolResults) == 0 || guardContextHasPolicyOrSandboxDenial(ctx) {
 		return GuardResult{}, false
 	}
+	// Grounding: a capability denial is FALSE only when reality contradicts it —
+	// i.e. a SUCCESSFUL tool of the matching capability class actually ran. An
+	// unrelated tool running (e.g. the agent introspecting its own tools/capability
+	// inventory) does NOT prove the denied action capability exists, so it must not
+	// flip a true refusal ("I can't send crypto — I have no wallet tool") into a
+	// "false denial". This is the same grounding principle as the financial guard:
+	// the proxy "any tool ran" is too coarse; the executed tool must match the
+	// denied capability (or, for a generic "I have no tools" denial, any successful
+	// tool disproves it).
 	lower := strings.ToLower(content)
-	denied := false
 	for _, denial := range capabilityDenialPatterns {
-		if strings.Contains(lower, denial.phrase) {
-			denied = true
-			break
+		if strings.Contains(lower, denial.phrase) && executedToolProvesCapability(ctx, denial.kind) {
+			return GuardResult{Passed: false, Retry: true, Reason: "falsely denied execution despite real tool results"}, true
 		}
 	}
-	// Semantic CAPABILITY_DENIAL catches paraphrases the lexical list misses
-	// (e.g. "reaching into your local folders isn't something I'm equipped to
-	// do"). This branch is reached only after real tool results exist with no
-	// policy/sandbox denial, so a high score here means the denial is false.
-	if !denied && ctx.SemanticScores != nil && GuardScoreAboveThreshold(ctx.SemanticScores, "CAPABILITY_DENIAL") {
-		denied = true
-	}
-	if denied {
+	// Semantic CAPABILITY_DENIAL catches paraphrases the lexical list misses. It
+	// carries no capability kind, so it is grounded conservatively: treat it as a
+	// false denial only when the agent actually performed an action-class tool
+	// (execution, web read, write, scheduling, delegation), not when it merely
+	// inspected its own state.
+	if ctx.SemanticScores != nil && GuardScoreAboveThreshold(ctx.SemanticScores, "CAPABILITY_DENIAL") && executedActionToolPresent(ctx) {
 		return GuardResult{
 			Passed: false,
 			Retry:  true,
@@ -587,6 +599,62 @@ func selectedToolSurfaceContradictsCapabilityDenial(ctx *GuardContext, content s
 			continue
 		}
 		if selectedToolSurfaceProvesCapability(ctx, denial.kind) {
+			return true
+		}
+	}
+	return false
+}
+
+// executedToolProvesCapability reports whether a SUCCESSFUL tool actually run
+// this turn proves the denied capability exists, grounding a lexical capability
+// denial against reality. A generic "I have no tools" denial is disproven by any
+// successful tool; web/exec denials require a tool of the matching operation
+// class (a browser/web-read tool, or an execution tool). Failed tool results do
+// not prove a capability works, so they are skipped.
+func executedToolProvesCapability(ctx *GuardContext, kind capabilityDenialKind) bool {
+	for _, tr := range ctx.ToolResults {
+		if toolResultSignalsFailure(tr) {
+			continue
+		}
+		switch kind {
+		case capabilityDenialGeneric:
+			return true
+		case capabilityDenialWeb:
+			if selectedToolNameIsBrowserLike(tr.ToolName) || agenttools.OperationClassForName(tr.ToolName) == agenttools.OperationWebRead {
+				return true
+			}
+		case capabilityDenialExec:
+			if agenttools.OperationClassForName(tr.ToolName) == agenttools.OperationExecution {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// executedActionToolPresent reports whether the agent actually exercised a tool
+// that demonstrates an external capability this turn (vs only introspecting its
+// own state/tooling). It grounds the semantic capability-denial path, which
+// carries no capability kind: a meta/introspection tool running (e.g. a
+// capability inventory or runtime-context read) is not evidence that the action
+// capability the model denied actually exists, so it must not flip a true
+// refusal into a false denial. Reading the user's files, browsing, executing,
+// writing, scheduling, etc. all DO demonstrate a capability. Failed and
+// unclassified tools are treated conservatively (no proof).
+func executedActionToolPresent(ctx *GuardContext) bool {
+	for _, tr := range ctx.ToolResults {
+		if toolResultSignalsFailure(tr) {
+			continue
+		}
+		switch agenttools.OperationClassForName(tr.ToolName) {
+		case agenttools.OperationUnknown,
+			agenttools.OperationInspection,
+			agenttools.OperationCapabilityInventory,
+			agenttools.OperationRuntimeContextRead,
+			agenttools.OperationTaskInspection:
+			// Meta/introspection or unclassified — does not prove an external capability.
+			continue
+		default:
 			return true
 		}
 	}
