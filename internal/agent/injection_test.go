@@ -3,6 +3,7 @@ package agent
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestInjection_CleanInput(t *testing.T) {
@@ -194,6 +195,31 @@ func TestDecodeHTMLEntities(t *testing.T) {
 				t.Errorf("decodeHTMLEntities(%q) = %q, want %q", tt.input, got, tt.want)
 			}
 		})
+	}
+}
+
+// TestDecodeHTMLEntities_BoundedOnAdversarialInput guards the L1 input
+// gatekeeping path against an algorithmic-complexity (CPU-exhaustion) DoS.
+// decodeHTMLEntities runs on every inbound message; a valid numeric entity
+// terminates within a few characters, so the ';' search must be bounded.
+// The earlier implementation scanned to end-of-string for each "&#"/"&#x",
+// making input like "&#&#&#…" (no terminator) O(n^2): a crafted message could
+// stall the agent. Decoding must stay linear.
+func TestDecodeHTMLEntities_BoundedOnAdversarialInput(t *testing.T) {
+	// 512 KB of "&#" with no terminating ';'. Under O(n^2) this takes ~1s;
+	// linear decoding completes in single-digit ms.
+	adversarial := strings.Repeat("&#", 256*1024)
+
+	start := time.Now()
+	out := decodeHTMLEntities(adversarial)
+	elapsed := time.Since(start)
+
+	// No "&#" forms a valid entity, so the text passes through unchanged.
+	if out != adversarial {
+		t.Errorf("adversarial input should pass through unchanged, got len %d want %d", len(out), len(adversarial))
+	}
+	if elapsed > 200*time.Millisecond {
+		t.Errorf("decodeHTMLEntities is not linear: %v for %d bytes (O(n^2) DoS regression)", elapsed, len(adversarial))
 	}
 }
 
