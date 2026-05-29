@@ -832,16 +832,18 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 		},
 	}
 	appState.SetEmbeddingTier(embedTier)
-	// Reprovision: pull the local model if missing, re-resolve, and hot-swap the
-	// live embedder (memory manager + retriever hold atomic.Pointer clients) so
-	// the semantic tier activates from the dashboard without a daemon restart.
+	// Reprovision: pull the local model if missing, then rebind the one shared
+	// embedClient in place. Every consumer — memory ingestion/retrieval, the
+	// pipeline behavioral guards, and the plugin/tool routes — holds this same
+	// *EmbeddingClient, so a single Rebind activates the semantic tier everywhere
+	// from the dashboard without a daemon restart and without re-pointing any
+	// holder. The reported tier is updated from the same resolution so it cannot
+	// drift from what the client actually runs.
 	appState.ReprovisionEmbedder = func(ctx context.Context) (llm.EmbeddingTier, error) {
 		if _, _, err := llm.EnsureEmbeddingModel(ctx, cfg, nil); err != nil {
 			return appState.CurrentEmbeddingTier(), err
 		}
-		client, tier := llm.BuildEmbedder(ctx, cfg, 30*time.Second)
-		memMgr.SetEmbeddingClient(client)
-		retriever.SetEmbeddingClient(client)
+		tier := embedClient.Rebind(ctx, cfg, 30*time.Second)
 		appState.SetEmbeddingTier(tier)
 		return tier, nil
 	}

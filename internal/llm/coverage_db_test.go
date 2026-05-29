@@ -353,15 +353,12 @@ func TestEmbeddingClient_Embed_OpenAI_FullDispatch(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	ec := &EmbeddingClient{
-		httpClient: ts.Client(),
-		provider: &Provider{
-			Format:         FormatOpenAI,
-			URL:            ts.URL,
-			EmbeddingPath:  "/v1/embeddings",
-			EmbeddingModel: "test-model",
-		},
-	}
+	ec := testEmbeddingClient(ts.Client(), &Provider{
+		Format:         FormatOpenAI,
+		URL:            ts.URL,
+		EmbeddingPath:  "/v1/embeddings",
+		EmbeddingModel: "test-model",
+	})
 
 	results, err := ec.Embed(context.Background(), []string{"hello"})
 	if err != nil {
@@ -379,15 +376,12 @@ func TestEmbeddingClient_Embed_Ollama_FullDispatch(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	ec := &EmbeddingClient{
-		httpClient: ts.Client(),
-		provider: &Provider{
-			Format:         FormatOllama,
-			URL:            ts.URL,
-			EmbeddingPath:  "/v1/embeddings",
-			EmbeddingModel: "nomic-embed",
-		},
-	}
+	ec := testEmbeddingClient(ts.Client(), &Provider{
+		Format:         FormatOllama,
+		URL:            ts.URL,
+		EmbeddingPath:  "/v1/embeddings",
+		EmbeddingModel: "nomic-embed",
+	})
 
 	results, err := ec.Embed(context.Background(), []string{"hello"})
 	if err != nil {
@@ -405,15 +399,12 @@ func TestEmbeddingClient_Embed_Google_FullDispatch(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	ec := &EmbeddingClient{
-		httpClient: ts.Client(),
-		provider: &Provider{
-			Format:         FormatGoogle,
-			URL:            ts.URL,
-			EmbeddingPath:  "/v1/embeddings",
-			EmbeddingModel: "text-embedding-004",
-		},
-	}
+	ec := testEmbeddingClient(ts.Client(), &Provider{
+		Format:         FormatGoogle,
+		URL:            ts.URL,
+		EmbeddingPath:  "/v1/embeddings",
+		EmbeddingModel: "text-embedding-004",
+	})
 
 	results, err := ec.Embed(context.Background(), []string{"hello"})
 	if err != nil {
@@ -431,15 +422,12 @@ func TestEmbeddingClient_Embed_DefaultFormat(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	ec := &EmbeddingClient{
-		httpClient: ts.Client(),
-		provider: &Provider{
-			Format:         APIFormat("custom"),
-			URL:            ts.URL,
-			EmbeddingPath:  "/v1/embeddings",
-			EmbeddingModel: "custom-model",
-		},
-	}
+	ec := testEmbeddingClient(ts.Client(), &Provider{
+		Format:         APIFormat("custom"),
+		URL:            ts.URL,
+		EmbeddingPath:  "/v1/embeddings",
+		EmbeddingModel: "custom-model",
+	})
 
 	results, err := ec.Embed(context.Background(), []string{"hello"})
 	if err != nil {
@@ -469,15 +457,12 @@ func TestClassifier_EmbedText_WithEmbedder(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	ec := &EmbeddingClient{
-		httpClient: ts.Client(),
-		provider: &Provider{
-			Format:         FormatOpenAI,
-			URL:            ts.URL,
-			EmbeddingPath:  "/v1/embeddings",
-			EmbeddingModel: "test-embed",
-		},
-	}
+	ec := testEmbeddingClient(ts.Client(), &Provider{
+		Format:         FormatOpenAI,
+		URL:            ts.URL,
+		EmbeddingPath:  "/v1/embeddings",
+		EmbeddingModel: "test-embed",
+	})
 
 	sc := NewSemanticClassifier(ec, nil)
 	vec, trust, err := sc.embedText(context.Background(), "hello world")
@@ -498,15 +483,12 @@ func TestClassifier_EmbedText_EmbedderError(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	ec := &EmbeddingClient{
-		httpClient: ts.Client(),
-		provider: &Provider{
-			Format:         FormatOpenAI,
-			URL:            ts.URL,
-			EmbeddingPath:  "/v1/embeddings",
-			EmbeddingModel: "fail-embed",
-		},
-	}
+	ec := testEmbeddingClient(ts.Client(), &Provider{
+		Format:         FormatOpenAI,
+		URL:            ts.URL,
+		EmbeddingPath:  "/v1/embeddings",
+		EmbeddingModel: "fail-embed",
+	})
 
 	sc := NewSemanticClassifier(ec, nil)
 	vec, trust, err := sc.embedText(context.Background(), "hello world")
@@ -746,13 +728,10 @@ func TestEmbeddingClient_EmbedSingle_EmptyResult(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	ec := &EmbeddingClient{
-		httpClient: ts.Client(),
-		provider: &Provider{
-			Format: FormatOpenAI, URL: ts.URL,
-			EmbeddingPath: "/v1/embeddings", EmbeddingModel: "m",
-		},
-	}
+	ec := testEmbeddingClient(ts.Client(), &Provider{
+		Format: FormatOpenAI, URL: ts.URL,
+		EmbeddingPath: "/v1/embeddings", EmbeddingModel: "m",
+	})
 
 	// embedOpenAI returns empty slice, but EmbedSingle will fail with len(results)==0 error.
 	// Actually embedOpenAI returns the Data results... let me check: it returns

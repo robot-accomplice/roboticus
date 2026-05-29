@@ -412,16 +412,13 @@ func TestEmbeddingClient_EmbedOpenAI(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	ec := &EmbeddingClient{
-		httpClient: ts.Client(),
-		provider: &Provider{
-			Name:           "test-openai-embed",
-			URL:            ts.URL,
-			Format:         FormatOpenAI,
-			EmbeddingPath:  "/v1/embeddings",
-			EmbeddingModel: "text-embedding-3-small",
-		},
-	}
+	ec := testEmbeddingClient(ts.Client(), &Provider{
+		Name:           "test-openai-embed",
+		URL:            ts.URL,
+		Format:         FormatOpenAI,
+		EmbeddingPath:  "/v1/embeddings",
+		EmbeddingModel: "text-embedding-3-small",
+	})
 
 	results, err := ec.Embed(context.Background(), []string{"hello", "world"})
 	if err != nil {
@@ -441,13 +438,10 @@ func TestEmbeddingClient_EmbedOpenAI_ServerError(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	ec := &EmbeddingClient{
-		httpClient: ts.Client(),
-		provider: &Provider{
-			URL: ts.URL, Format: FormatOpenAI,
-			EmbeddingPath: "/v1/embeddings", EmbeddingModel: "m",
-		},
-	}
+	ec := testEmbeddingClient(ts.Client(), &Provider{
+		URL: ts.URL, Format: FormatOpenAI,
+		EmbeddingPath: "/v1/embeddings", EmbeddingModel: "m",
+	})
 	results, err := ec.Embed(context.Background(), []string{"test"})
 	if err != nil {
 		t.Fatalf("should fallback, not error: %v", err)
@@ -472,18 +466,15 @@ func TestEmbeddingClient_EmbedGoogle(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	ec := &EmbeddingClient{
-		httpClient: ts.Client(),
-		provider: &Provider{
-			Name:           "test-google-embed",
-			URL:            ts.URL,
-			Format:         FormatGoogle,
-			EmbeddingPath:  "/v1/embeddings",
-			EmbeddingModel: "text-embedding-004",
-		},
-	}
+	ec := testEmbeddingClient(ts.Client(), &Provider{
+		Name:           "test-google-embed",
+		URL:            ts.URL,
+		Format:         FormatGoogle,
+		EmbeddingPath:  "/v1/embeddings",
+		EmbeddingModel: "text-embedding-004",
+	})
 
-	results, err := ec.embedGoogle(context.Background(), []string{"test"})
+	results, err := ec.embedGoogle(context.Background(), ec.provider.Load(), []string{"test"})
 	if err != nil {
 		t.Fatalf("embedGoogle: %v", err)
 	}
@@ -498,14 +489,11 @@ func TestEmbeddingClient_EmbedGoogle_ServerError(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	ec := &EmbeddingClient{
-		httpClient: ts.Client(),
-		provider: &Provider{
-			URL: ts.URL, Format: FormatGoogle,
-			EmbeddingPath: "/v1/embeddings", EmbeddingModel: "m",
-		},
-	}
-	results, err := ec.embedGoogle(context.Background(), []string{"test"})
+	ec := testEmbeddingClient(ts.Client(), &Provider{
+		URL: ts.URL, Format: FormatGoogle,
+		EmbeddingPath: "/v1/embeddings", EmbeddingModel: "m",
+	})
+	results, err := ec.embedGoogle(context.Background(), ec.provider.Load(), []string{"test"})
 	if err != nil {
 		t.Fatalf("should fallback: %v", err)
 	}
@@ -516,9 +504,9 @@ func TestEmbeddingClient_EmbedGoogle_ServerError(t *testing.T) {
 
 func TestEmbeddingClient_SetAuth(t *testing.T) {
 	// With nil provider.
-	ec := &EmbeddingClient{provider: nil}
+	ec := NewEmbeddingClient(nil)
 	req, _ := http.NewRequest("GET", "http://test", nil)
-	ec.setAuth(req) // should not panic
+	ec.setAuth(req, ec.provider.Load()) // should not panic
 
 	// With bearer default via keystore.
 	origResolver := KeyResolver
@@ -529,13 +517,13 @@ func TestEmbeddingClient_SetAuth(t *testing.T) {
 		}
 		return ""
 	}
-	ec = &EmbeddingClient{provider: &Provider{
+	ec = NewEmbeddingClient(&Provider{
 		Name:         "test-embed",
 		ExtraHeaders: map[string]string{"X-Custom": "val"},
-	}}
+	})
 
 	req, _ = http.NewRequest("GET", "http://test", nil)
-	ec.setAuth(req)
+	ec.setAuth(req, ec.provider.Load())
 	if req.Header.Get("Authorization") != "Bearer testkey123" {
 		t.Errorf("auth = %s", req.Header.Get("Authorization"))
 	}
@@ -544,21 +532,21 @@ func TestEmbeddingClient_SetAuth(t *testing.T) {
 	}
 
 	// With custom auth header.
-	ec = &EmbeddingClient{provider: &Provider{
+	ec = NewEmbeddingClient(&Provider{
 		Name:       "test-embed",
 		AuthHeader: "x-api-key",
-	}}
+	})
 	req, _ = http.NewRequest("GET", "http://test", nil)
-	ec.setAuth(req)
+	ec.setAuth(req, ec.provider.Load())
 	if req.Header.Get("x-api-key") != "testkey123" {
 		t.Errorf("custom auth = %s", req.Header.Get("x-api-key"))
 	}
 }
 
 func TestEmbeddingClient_SetAuth_NoKey(t *testing.T) {
-	ec := &EmbeddingClient{provider: &Provider{Name: "test-embed"}}
+	ec := NewEmbeddingClient(&Provider{Name: "test-embed"})
 	req, _ := http.NewRequest("GET", "http://test", nil)
-	ec.setAuth(req)
+	ec.setAuth(req, ec.provider.Load())
 	if req.Header.Get("Authorization") != "" {
 		t.Error("should not set auth with empty key")
 	}

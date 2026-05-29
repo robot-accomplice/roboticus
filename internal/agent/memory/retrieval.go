@@ -6,7 +6,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -52,7 +51,7 @@ type Retriever struct {
 	config        RetrievalConfig
 	store         *db.Store
 	budgets       TierBudget
-	embedClient   atomic.Pointer[llm.EmbeddingClient] // hot-swappable; see Manager.embedClient
+	embedClient   *llm.EmbeddingClient // shared client, set once at boot; self-rebinds on reprovision (see Manager.embedClient)
 	completer     llm.Completer
 	vectorIndex   db.VectorIndex
 	charsPerToken int
@@ -68,9 +67,10 @@ func NewRetriever(cfg RetrievalConfig, budgets TierBudget, store *db.Store) *Ret
 	}
 }
 
-// SetEmbeddingClient attaches an embedding client for hybrid search.
+// SetEmbeddingClient attaches the shared embedding client for hybrid search.
+// Called once during boot wiring; the client self-rebinds on reprovision.
 func (mr *Retriever) SetEmbeddingClient(ec *llm.EmbeddingClient) {
-	mr.embedClient.Store(ec)
+	mr.embedClient = ec
 }
 
 // SetCompleter attaches an LLM completer for optional post-fusion reranking.
@@ -233,7 +233,7 @@ func (mr *Retriever) RetrieveWithMetrics(ctx context.Context, sessionID, query s
 			}
 		}
 	}
-	ec := mr.embedClient.Load()
+	ec := mr.embedClient
 	strategy := NewRetrievalStrategy(ec != nil, corpusSize)
 	mode := strategy.SelectMode(query, sessionAge)
 	metrics.RetrievalMode = mode.String()

@@ -82,30 +82,41 @@ func ResolveEmbeddingTier(cfg *core.Config) EmbeddingTier {
 	}
 }
 
-// newEmbeddingClientForProvider builds a client from the named provider's
-// config, mirroring the daemon's construction. Returns the n-gram client when
-// the name is empty or the provider is unknown.
-func newEmbeddingClientForProvider(cfg *core.Config, name string) *EmbeddingClient {
+// providerFromConfig builds an llm.Provider from the named config provider, or
+// nil when the name is empty or the provider is unknown (caller treats nil as
+// the n-gram floor).
+func providerFromConfig(cfg *core.Config, name string) *Provider {
 	if cfg == nil || name == "" {
-		return NewEmbeddingClient(nil)
+		return nil
 	}
 	pc, ok := cfg.Providers[name]
 	if !ok {
-		return NewEmbeddingClient(nil)
+		return nil
 	}
-	return NewEmbeddingClient(&Provider{
+	return &Provider{
 		Name:           name,
 		URL:            pc.URL,
 		Format:         APIFormat(pc.Format),
 		EmbeddingPath:  pc.EmbeddingPath,
 		EmbeddingModel: pc.EmbeddingModel,
 		IsLocal:        pc.IsLocal,
-	})
+	}
+}
+
+// newEmbeddingClientForProvider builds a client from the named provider's
+// config, mirroring the daemon's construction. Returns the n-gram client when
+// the name is empty or the provider is unknown.
+func newEmbeddingClientForProvider(cfg *core.Config, name string) *EmbeddingClient {
+	return NewEmbeddingClient(providerFromConfig(cfg, name))
 }
 
 // IsLocal reports whether the client targets a local (offline) provider.
 func (ec *EmbeddingClient) IsLocal() bool {
-	return ec != nil && ec.provider != nil && ec.provider.IsLocal
+	if ec == nil {
+		return false
+	}
+	p := ec.provider.Load()
+	return p != nil && p.IsLocal
 }
 
 // Probe verifies the configured provider can actually produce an embedding,
@@ -116,20 +127,24 @@ func (ec *EmbeddingClient) IsLocal() bool {
 // uses the OpenAI-compatible embedding shape, which is what local embedders
 // (e.g. Ollama at /api/embed) speak.
 func (ec *EmbeddingClient) Probe(ctx context.Context) error {
-	if ec == nil || ec.provider == nil || ec.provider.EmbeddingPath == "" {
+	if ec == nil {
+		return errors.New("no embedding provider configured")
+	}
+	p := ec.provider.Load()
+	if p == nil || p.EmbeddingPath == "" {
 		return errors.New("no embedding provider configured")
 	}
 	rawBody, _ := json.Marshal(map[string]any{
 		"input": []string{"probe"},
-		"model": ec.provider.EmbeddingModel,
+		"model": p.EmbeddingModel,
 	})
-	url := strings.TrimRight(ec.provider.URL, "/") + ec.provider.EmbeddingPath
+	url := strings.TrimRight(p.URL, "/") + p.EmbeddingPath
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(rawBody))
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	ec.setAuth(req)
+	ec.setAuth(req, p)
 
 	resp, err := ec.httpClient.Do(req)
 	if err != nil {
@@ -153,20 +168,24 @@ func (ec *EmbeddingClient) Probe(ctx context.Context) error {
 	return nil
 }
 
-// BuildEmbedder resolves the embedding provider (local-first), constructs the
-// client, and — for a local provider — probes reachability within timeout. On
-// probe failure it returns the n-gram client and a fallback tier whose Detail
-// explains why, so callers never report or run a tier the embedder cannot
-// deliver. Cloud providers are trusted as configured (no boot-time external
-// call); their transient failures are handled by Embed's per-call fallback.
-func BuildEmbedder(ctx context.Context, cfg *core.Config, timeout time.Duration) (*EmbeddingClient, EmbeddingTier) {
+// resolveAndProbe resolves the embedding provider for cfg (local-first) and —
+// for a local provider — probes reachability within timeout. It returns the
+// provider to bind together with the honest tier they jointly represent: on
+// probe failure it returns (nil, fallback-with-Detail) so callers never bind or
+// report a tier the embedder cannot deliver. Cloud providers are trusted as
+// configured (no boot-time external call); their transient failures are handled
+// by Embed's per-call fallback. A nil provider means the n-gram floor.
+func resolveAndProbe(ctx context.Context, cfg *core.Config, timeout time.Duration) (*Provider, EmbeddingTier) {
 	tier := ResolveEmbeddingTier(cfg)
 	if tier.Mode == EmbedModeFallback {
-		return NewEmbeddingClient(nil), tier
+		return nil, tier
 	}
-	client := newEmbeddingClientForProvider(cfg, tier.Provider)
-	if !client.IsLocal() {
-		return client, tier
+	p := providerFromConfig(cfg, tier.Provider)
+	if p == nil {
+		return nil, EmbeddingTier{Mode: EmbedModeFallback}
+	}
+	if !p.IsLocal {
+		return p, tier
 	}
 	probeCtx := ctx
 	if timeout > 0 {
@@ -174,13 +193,34 @@ func BuildEmbedder(ctx context.Context, cfg *core.Config, timeout time.Duration)
 		probeCtx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
-	if err := client.Probe(probeCtx); err != nil {
+	if err := NewEmbeddingClient(p).Probe(probeCtx); err != nil {
 		log.Warn().Str("provider", tier.Provider).Str("model", tier.Model).Err(err).
 			Msg("local embedder unreachable; running on n-gram fallback (run `roboticus models provision-embedder`)")
-		return NewEmbeddingClient(nil), EmbeddingTier{
+		return nil, EmbeddingTier{
 			Mode:   EmbedModeFallback,
 			Detail: fmt.Sprintf("%s unreachable: %v", tier.Provider, err),
 		}
 	}
-	return client, tier
+	return p, tier
+}
+
+// BuildEmbedder resolves the embedding provider (local-first), constructs the
+// client, and reports the honest post-probe tier. The returned client and tier
+// cannot drift because they come from the same resolution. See resolveAndProbe
+// for the resolution and probe rules.
+func BuildEmbedder(ctx context.Context, cfg *core.Config, timeout time.Duration) (*EmbeddingClient, EmbeddingTier) {
+	p, tier := resolveAndProbe(ctx, cfg, timeout)
+	return NewEmbeddingClient(p), tier
+}
+
+// Rebind re-resolves the embedding provider from cfg and swaps it into this
+// client in place, returning the new honest tier. Because every consumer shares
+// this one *EmbeddingClient, a single Rebind activates (or honestly degrades)
+// the semantic tier everywhere at once — memory ingestion/retrieval, the
+// pipeline behavioral guards, and the plugin/tool routes — without a daemon
+// restart and without re-pointing any holder.
+func (ec *EmbeddingClient) Rebind(ctx context.Context, cfg *core.Config, timeout time.Duration) EmbeddingTier {
+	p, tier := resolveAndProbe(ctx, cfg, timeout)
+	ec.setProvider(p)
+	return tier
 }
