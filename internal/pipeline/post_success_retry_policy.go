@@ -537,15 +537,11 @@ func parseWebReadEvidence(output string) webReadEvidence {
 			}
 		}
 	}
-	if evidence.URL == "" {
-		for _, rawURL := range webEvidenceURLRE.FindAllString(output, -1) {
-			if (strings.HasPrefix(strings.ToLower(rawURL), "http://") || strings.HasPrefix(strings.ToLower(rawURL), "https://")) &&
-				!webEvidenceURLIsStaticAsset(rawURL) {
-				evidence.URL = strings.TrimRight(strings.Trim(rawURL, " \t`\"'.,;"), "/:")
-				break
-			}
-		}
-	}
+	// Attribute only the URL the tool was asked to fetch, surfaced as an
+	// explicit "URL:"/"Page URL:"/"Source URL:" line. Never scrape a URL out of
+	// the response body or header values (e.g. a CSP `script-src` directive or
+	// an embedded sign-in beacon) — those are not the source we fetched, and
+	// attributing one produces a false "source evidence from <url>" claim.
 	return evidence
 }
 

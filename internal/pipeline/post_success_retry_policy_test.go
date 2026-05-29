@@ -972,6 +972,47 @@ func TestWebReadOutcomeForGuardExhaustion_DoesNotProjectNonLiveContinuationEvide
 	}
 }
 
+// A URL embedded in a response body (e.g. a third-party sign-in beacon the
+// page references) is not the source we fetched, so it must never be
+// attributed as "source evidence from <url>". The actual fetched URL lives in
+// the tool input, not the output; when the output has no explicit URL line the
+// outcome must not claim a scraped body URL.
+func TestWebReadOutcomeForGuardExhaustion_DoesNotAttributeBodyScrapedURL(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt:             "What is the current USD price of Ethereum right now?",
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+		SelectedToolNames:      []string{"ghola"},
+		ToolResults: []ToolResultEntry{{
+			ToolName: "ghola",
+			// Real ghola output for a CoinGecko fetch: HTTP headers, then a
+			// JSON body. No explicit "URL:" line. A CSP header VALUE references
+			// accounts.google.com, which the old body-scrape fallback wrongly
+			// attributed as the source URL.
+			Output: "HTTP/1.1 200 OK\n" +
+				"Server: cloudflare\n" +
+				"Content-Type: application/json; charset=utf-8\n" +
+				"Content-Security-Policy-Report-Only: script-src https://accounts.google.com/gsi/client; frame-src https://accounts.google.com/gsi/\n" +
+				"{\"ethereum\":{\"usd\":1995.89}}",
+		}},
+	}
+	result := ApplyResult{
+		RetryRequested: true,
+		RetryReason:    "successful web evidence was not used in final answer",
+		Violations:     []string{"execution_truth"},
+	}
+
+	recovered, ok := webReadOutcomeForGuardExhaustion(result, ctx)
+	if !ok {
+		t.Fatalf("expected a projected web-evidence outcome from the observed value")
+	}
+	if strings.Contains(recovered, "accounts.google.com") {
+		t.Fatalf("outcome must not attribute a body-scraped beacon URL: %q", recovered)
+	}
+	if !strings.Contains(recovered, "1995.89") {
+		t.Fatalf("outcome should surface the observed value: %q", recovered)
+	}
+}
+
 func TestRecoveredOutcomeForVerifierFailure_FailClosesFailedWebReadEvidence(t *testing.T) {
 	ctx := &GuardContext{
 		UserPrompt:             "What is the current weather in Meyrin, Switzerland?",
