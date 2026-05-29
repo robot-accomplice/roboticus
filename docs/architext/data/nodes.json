@@ -691,6 +691,7 @@
         "streaming completion",
         "embedding",
         "BuildEmbedder (local-first resolve, construct, and reachability probe)",
+        "EmbeddingClient.Rebind (in-place provider hot-swap on the one shared client, so a single reprovision activates the tier across memory, the pipeline guards, and plugin/tool routes)",
         "model exercise"
       ],
       "dependencies": [
