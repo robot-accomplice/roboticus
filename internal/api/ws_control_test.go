@@ -12,6 +12,7 @@ import (
 
 	"roboticus/internal/core"
 	"roboticus/internal/cronstate"
+	"roboticus/internal/llm"
 	"roboticus/internal/pipeline"
 	"roboticus/internal/plugin"
 	"roboticus/testutil"
@@ -435,6 +436,91 @@ func TestWebSocketControl_SkillsReloadUsesRuntimeCallback(t *testing.T) {
 	data := msg.Data.(map[string]any)
 	if data["request_id"] != "r-skills-reload" {
 		t.Fatalf("request id = %v, want r-skills-reload", data["request_id"])
+	}
+}
+
+// TestWebSocketControl_ProvisionEmbedderRebindsAndReturnsTier proves the
+// dashboard's provision button reaches the live reprovision through the
+// websocket control seam (the dashboard runtime-blocks direct /api/ fetches) and
+// gets the resulting tier back so it can report what the embedder activated to.
+func TestWebSocketControl_ProvisionEmbedderRebindsAndReturnsTier(t *testing.T) {
+	called := false
+	payload, err := json.Marshal(ControlCommand{
+		Command: controlProvisionEmbedder,
+		Patch:   map[string]any{"request_id": "r-provision"},
+	})
+	if err != nil {
+		t.Fatalf("marshal control command: %v", err)
+	}
+
+	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{
+		ReprovisionEmbedder: func(context.Context) (llm.EmbeddingTier, error) {
+			called = true
+			return llm.EmbeddingTier{Mode: llm.EmbedModeProvider, Provider: "ollama", Model: "nomic-embed-text"}, nil
+		},
+	}, payload)
+	if !called {
+		t.Fatal("reprovision callback was not invoked")
+	}
+	if msg.Type != "models.provision-embedder.response" {
+		t.Fatalf("message type = %q, data = %#v", msg.Type, msg.Data)
+	}
+	data := msg.Data.(map[string]any)
+	if data["request_id"] != "r-provision" {
+		t.Fatalf("request id = %v, want r-provision", data["request_id"])
+	}
+	tier, ok := data["embedding"].(llm.EmbeddingTier)
+	if !ok {
+		t.Fatalf("embedding payload type = %T, want llm.EmbeddingTier", data["embedding"])
+	}
+	if tier.Mode != llm.EmbedModeProvider || tier.Model != "nomic-embed-text" {
+		t.Fatalf("returned tier = %#v, want semantic nomic-embed-text", tier)
+	}
+}
+
+// TestWebSocketControl_ProvisionEmbedderSurfacesError verifies a failed pull is
+// surfaced as a control error (never silently swallowed) so the dashboard can
+// tell the user provisioning failed instead of falsely reporting success.
+func TestWebSocketControl_ProvisionEmbedderSurfacesError(t *testing.T) {
+	payload, err := json.Marshal(ControlCommand{
+		Command: controlProvisionEmbedder,
+		Patch:   map[string]any{"request_id": "r-provision-fail"},
+	})
+	if err != nil {
+		t.Fatalf("marshal control command: %v", err)
+	}
+
+	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{
+		ReprovisionEmbedder: func(context.Context) (llm.EmbeddingTier, error) {
+			return llm.EmbeddingTier{}, context.DeadlineExceeded
+		},
+	}, payload)
+	if msg.Type != "models.provision-embedder.error" {
+		t.Fatalf("message type = %q, data = %#v", msg.Type, msg.Data)
+	}
+	data := msg.Data.(map[string]any)
+	if data["code"] != "provision_failed" {
+		t.Fatalf("error code = %v, want provision_failed", data["code"])
+	}
+}
+
+// TestWebSocketControl_ProvisionEmbedderUnavailable verifies the control reports
+// unavailability honestly when no reprovision callback is wired.
+func TestWebSocketControl_ProvisionEmbedderUnavailable(t *testing.T) {
+	payload, err := json.Marshal(ControlCommand{
+		Command: controlProvisionEmbedder,
+		Patch:   map[string]any{"request_id": "r-provision-na"},
+	})
+	if err != nil {
+		t.Fatalf("marshal control command: %v", err)
+	}
+
+	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{}, payload)
+	if msg.Type != "models.provision-embedder.error" {
+		t.Fatalf("message type = %q, data = %#v", msg.Type, msg.Data)
+	}
+	if msg.Data.(map[string]any)["code"] != "provision_unavailable" {
+		t.Fatalf("error code = %v, want provision_unavailable", msg.Data.(map[string]any)["code"])
 	}
 }
 

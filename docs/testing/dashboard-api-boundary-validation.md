@@ -54,6 +54,7 @@ boundary ledger.
 | Skills reload/control | `/api/skills/reload`, `/api/skills/catalog/install`, `/api/skills/catalog/activate` | `TestDashboard_InternalMutationsUseWebSocketControlNotREST` rejects the old mutation paths and requires `skills.reload`. |
 | Memory panels | `/api/stats/memory-analytics`, `/api/memory/working`, `/api/memory/semantic`, `/api/memory/episodic`, `/api/memory/search` | `TestDashboard_InternalMutationsUseWebSocketControlNotREST` rejects memory REST reads/search and requires `memory.snapshot`. |
 | Agent roster reads | `/api/roster`, `/api/subagents` | `TestDashboard_InternalMutationsUseWebSocketControlNotREST` rejects roster/subagent REST reads and requires `roster.snapshot` and `subagents.snapshot`. |
+| Embedder provisioning | `/api/models/provision-embedder` | `TestDashboard_RemainingInternalAPICallsAreExplicitlyValidated` rejects the direct provision fetch and requires the `models.provision-embedder` WebSocket control. |
 
 ## Remaining Dashboard REST Debt
 

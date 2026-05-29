@@ -8596,7 +8596,7 @@
         // Pinned embedding panel — elevates the foundational behavioral-correction
         // dependency above ordinary settings. Provider/model use data-settings-path
         // so they ride the existing draft/save flow; the provision button hot-swaps
-        // the live embedder via POST /api/models/provision-embedder.
+        // the live embedder via the models.provision-embedder websocket control.
         (function() {
           var mem = (draft && draft.memory) || {};
           var ep = mem.embedding_provider || '';
@@ -8631,8 +8631,8 @@
           var warn = configuredSemantic ? '' :
             '<div style="background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.35);border-radius:0.5rem;padding:0.6rem 0.8rem;margin:0.6rem 0;font-size:0.78rem;color:#fca5a5">'
             + '⚠ Behavioral correction is the framework’s foundational correctness layer. With no local embedding model it runs at the deterministic <strong>n-gram floor</strong> (misses paraphrases). Select a local provider and provision its model to run at semantic strength.</div>';
-          html += '<div class="card composite-card" style="margin-bottom:1.25rem;border:1px solid var(--accent)">'
-            + '<div class="cc-header"><div class="cc-left"><div class="cc-label">Behavioral Correction — Embedding</div>'
+          html += '<div class="card composite-card" style="margin-bottom:1.25rem;border:1px solid var(--accent);padding:16px 20px 18px">'
+            + '<div class="cc-header" style="padding:0"><div class="cc-left"><div class="cc-label">Behavioral Correction — Embedding</div>'
             + '<div class="cc-value" style="display:flex;align-items:center;gap:0.5rem">' + badge + '</div>'
             + '<div class="cc-sub">' + (configuredSemantic ? esc(effProvider + ' / ' + (em || sel.embedding_model || '')) : 'no local embedding model selected') + '</div></div></div>'
             + warn
@@ -10290,17 +10290,15 @@
       provBtn.disabled = true;
       provBtn.textContent = 'Provisioning…';
       toast('Pulling embedding model and activating semantic tier…');
-      fetch('/api/models/provision-embedder', { method: 'POST' })
-        .then(function(r) { return r.json().then(function(j) { return { ok: r.ok, j: j }; }); })
-        .then(function(res) {
-          if (!res.ok) {
-            toast('Provision failed: ' + ((res.j && res.j.error) || 'error'));
-          } else {
-            var t = (res.j && res.j.embedding) || {};
-            toast('Embedder now: ' + (t.mode || 'unknown') + (t.model ? ' (' + t.model + ')' : ''));
-          }
+      // Route through the websocket control seam: the dashboard runtime-blocks
+      // direct internal /api/ fetches. A model pull can take a while, so allow a
+      // generous timeout. Status surfaces refresh via the agent.status topic.
+      App._wsControlRequest('models.provision-embedder', {}, 300000)
+        .then(function(data) {
+          var t = (data && data.embedding) || {};
+          toast('Embedder now: ' + (t.mode || 'unknown') + (t.model ? ' (' + t.model + ')' : ''));
         })
-        .catch(function(err) { toast('Provision error: ' + err); })
+        .catch(function(err) { toast('Provision failed: ' + ((err && err.message) ? err.message : err)); })
         .then(function() { App.navigate('settings'); });
       return;
     }

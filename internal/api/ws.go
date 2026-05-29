@@ -106,6 +106,7 @@ type WSHandlerDeps struct {
 	Plugins                  *plugin.Registry
 	Tools                    *tools.Registry
 	Embeddings               *llm.EmbeddingClient
+	ReprovisionEmbedder      func(context.Context) (llm.EmbeddingTier, error)
 	MCP                      *mcp.ConnectionManager
 	MCPSurface               mcpstate.ToolSurface
 	ReloadSkills             func(context.Context) error
@@ -396,6 +397,7 @@ const (
 	controlMCPToolsRefresh   = "mcp.tools.refresh"
 	controlBreakerReset      = "routing.breaker.reset"
 	controlRosterModelPatch  = "roster.model.patch"
+	controlProvisionEmbedder = "models.provision-embedder"
 	controlPluginInstall     = "plugin.catalog.install"
 	controlSkillsReload      = "skills.reload"
 	controlSkillInstall      = "skill.catalog.install"
@@ -460,6 +462,8 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleBreakerResetControl(deps, cmd)
 	case controlRosterModelPatch:
 		return handleRosterModelControl(ctx, deps, cmd)
+	case controlProvisionEmbedder:
+		return handleProvisionEmbedderControl(ctx, deps, cmd)
 	case controlPluginInstall:
 		return handlePluginInstallControl(ctx, deps, cmd)
 	case controlSkillsReload:
@@ -612,6 +616,30 @@ func handleMCPToolsRefreshControl(ctx context.Context, deps WSHandlerDeps, cmd C
 	return ServerMessage{
 		Type:      "mcp.tools.refresh.response",
 		Data:      controlResponseData(requestID, result),
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+// handleProvisionEmbedderControl pulls the local embedding model if missing and
+// rebinds the shared embedder in place, returning the new honest tier. The
+// dashboard uses this WebSocket control seam instead of a direct internal-API
+// fetch (which the dashboard runtime-blocks); reprovision is a potentially slow
+// model pull, handled synchronously like skill.catalog.install.
+func handleProvisionEmbedderControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	if deps.ReprovisionEmbedder == nil {
+		return controlErrorWithRequest("models.provision-embedder.error", "provision_unavailable", "embedder provisioning is unavailable", nil, requestID)
+	}
+	tier, err := deps.ReprovisionEmbedder(ctx)
+	if err != nil {
+		return controlErrorWithRequest("models.provision-embedder.error", "provision_failed", err.Error(), nil, requestID)
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicAgentStatus)
+	}
+	return ServerMessage{
+		Type:      "models.provision-embedder.response",
+		Data:      map[string]any{"request_id": requestID, "embedding": tier},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
