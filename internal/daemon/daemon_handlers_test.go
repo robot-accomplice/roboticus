@@ -81,8 +81,8 @@ func TestSendPipelineFailureReply_EmitsTerminalMessage(t *testing.T) {
 	if !ok {
 		t.Fatalf("raw_content metadata missing: %#v", got.Metadata)
 	}
-	if !strings.HasPrefix(raw, "Error:") || !strings.Contains(raw, "could not be verified safely") {
-		t.Fatalf("raw_content = %q, want framework-originated guard fallback", raw)
+	if !strings.Contains(raw, "couldn't get an answer we were confident") {
+		t.Fatalf("raw_content = %q, want plain platform-voice guard fallback", raw)
 	}
 	for _, leaked := range []string{
 		"guard retries exhausted",

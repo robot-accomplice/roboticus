@@ -318,8 +318,8 @@ func TestAgentMessage_TerminalPipelineFailureReturnsSanitizedResponse(t *testing
 	if resp.SessionID != "s-terminal" || resp.TurnID != "t-terminal" {
 		t.Fatalf("terminal ids = %q/%q", resp.SessionID, resp.TurnID)
 	}
-	if !strings.HasPrefix(resp.Content, "Error:") {
-		t.Fatalf("content = %q, want framework-originated error", resp.Content)
+	if !strings.Contains(resp.Content, "couldn't get an answer we were confident") {
+		t.Fatalf("content = %q, want plain platform-voice fallback", resp.Content)
 	}
 	for _, leaked := range []string{"guard retries exhausted", "bounded retries", "raw internal guard detail"} {
 		if strings.Contains(resp.Content, leaked) {
@@ -550,7 +550,7 @@ func TestAgentMessageStream_EmitsTypedErrorWhenFinalizationRejectsEmptyContent(t
 	for _, needle := range []string{
 		`"type":"stream_start"`,
 		`"type":"error"`,
-		`Error: answer could not be verified safely. Nothing further was completed.`,
+		`couldn't get an answer we were confident enough to send.`,
 		`"turn_id":"t-stream-empty"`,
 	} {
 		if !strings.Contains(stream, needle) {

@@ -143,8 +143,32 @@ func WebReadTransportMetadataLine(lower string) bool {
 		"x-frame-options", "x-request-id", "x-xss-protection":
 		return true
 	default:
-		return strings.HasPrefix(strings.TrimSpace(key), "x-")
+		// An allow-list can't enumerate every vendor/standard response header
+		// (cf-*, x-*, alternate-protocol, strict-transport-security, fly-*, ...).
+		// Recognize HTTP-header grammar generically: a single hyphenated token
+		// key is a response header, i.e. transport metadata, not value-bearing
+		// source content. Biasing header-shaped lines toward metadata is the
+		// safe direction — a raw header must never be templated into a
+		// fabricated "Source evidence" answer.
+		return looksLikeHTTPHeaderKey(strings.TrimSpace(key))
 	}
+}
+
+// looksLikeHTTPHeaderKey reports whether key matches HTTP response-header
+// grammar: a single hyphenated token of header-name-legal characters
+// (lowercase letters, digits, hyphen) with no spaces. key is expected to be
+// already lowercased. A non-hyphenated label (e.g. "price") is treated as
+// content, so genuine "Label: value" source lines are preserved.
+func looksLikeHTTPHeaderKey(key string) bool {
+	if key == "" || !strings.Contains(key, "-") {
+		return false
+	}
+	for _, r := range key {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
+			return false
+		}
+	}
+	return true
 }
 
 func webReadTransportStatusLine(lower string) bool {

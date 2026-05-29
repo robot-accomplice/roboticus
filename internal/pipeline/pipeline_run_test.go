@@ -950,8 +950,8 @@ func TestPipeline_Run_EmptyFinalResponseFailsClosedWithTerminalMessage(t *testin
 	).Scan(&stored); err != nil {
 		t.Fatalf("query terminal assistant message: %v", err)
 	}
-	if !strings.Contains(stored, "answer could not be verified safely") &&
-		!strings.Contains(stored, "model failed before producing a verified answer") {
+	if !strings.Contains(stored, "couldn't get an answer we were confident") &&
+		!strings.Contains(stored, "unable to get a meaningful response from the model") {
 		t.Fatalf("stored terminal message = %q", stored)
 	}
 }
@@ -989,7 +989,7 @@ func TestPipeline_Run_VerifierRetryCannotFinalizeGuardRejectedProtocolLeak(t *te
 	if strings.Contains(outcome.Content, "tool_call") || strings.Contains(outcome.Content, "<|") {
 		t.Fatalf("guard-rejected verifier retry leaked into final output: %q", outcome.Content)
 	}
-	if !strings.Contains(outcome.Content, "Error: The model produced internal tool-call markup") {
+	if !strings.Contains(outcome.Content, "the model kept returning unusable internal output") {
 		t.Fatalf("expected framework-originated blocked outcome, got %q", outcome.Content)
 	}
 
@@ -2455,10 +2455,10 @@ func TestPipeline_Run_ArtifactGuardExhaustionReturnsBlockedOutcome(t *testing.T)
 	}
 	content := strings.ToLower(outcome.Content)
 	for _, want := range []string{
-		"could not complete",
-		"no file or note has been verified as written",
+		"couldn't complete",
+		"nothing has been confirmed as written",
 		"retry",
-		"only report success after the write is verified",
+		"only report success once the write is verified",
 	} {
 		if !strings.Contains(content, want) {
 			t.Fatalf("outcome content = %q, want substring %q", outcome.Content, want)
@@ -2721,8 +2721,8 @@ func TestPipeline_WebEvidenceRequiredBlocksAfterRepeatedNoToolAnswer(t *testing.
 	}
 	lower := strings.ToLower(out.Content)
 	for _, want := range []string{
-		"web-read execution failed because",
-		"selected web-read tools",
+		"couldn't read the source(s) you referenced",
+		"confirm or re-share",
 		"https://example.com",
 	} {
 		if !strings.Contains(lower, want) {

@@ -636,8 +636,8 @@ func TestBlockedOutcomeForGuardExhaustion_LiveWebEvidenceGap(t *testing.T) {
 		t.Fatal("expected live-web-evidence blocker")
 	}
 	for _, want := range []string{
-		"Web-read execution failed because",
-		"selected web-read tools (web_search) were not executed",
+		"couldn't read the source(s) you referenced",
+		"confirm or re-share",
 		"https://example.com",
 	} {
 		if !strings.Contains(blocked, want) {
@@ -645,7 +645,7 @@ func TestBlockedOutcomeForGuardExhaustion_LiveWebEvidenceGap(t *testing.T) {
 		}
 	}
 	if strings.Contains(strings.ToLower(blocked), "i could not") {
-		t.Fatalf("framework blocker should not use first person: %q", blocked)
+		t.Fatalf("framework blocker should not use agent first person: %q", blocked)
 	}
 }
 
@@ -665,9 +665,9 @@ func TestBlockedOutcomeForGuardExhaustion_LiveWebEvidenceGapWithoutSourceDiscove
 		t.Fatal("expected live-web-evidence blocker")
 	}
 	for _, want := range []string{
-		"Web-read execution failed because",
-		"no API-backed source-discovery search tool was configured",
-		"provide a source URL",
+		"couldn't look this up",
+		"no web search provider is set up",
+		"include a source URL",
 	} {
 		if !strings.Contains(blocked, want) {
 			t.Fatalf("blocked outcome missing %q: %q", want, blocked)
@@ -710,7 +710,7 @@ func TestBlockedOutcomeForGuardExhaustion_LiveWebEvidenceGapWithFailedToolCall(t
 		t.Fatal("expected live-web-evidence blocker")
 	}
 	for _, want := range []string{
-		"Web evidence tool failed",
+		"couldn't reach the sources needed to answer this",
 		"web_search: Error: search provider challenge returned instead of search results",
 		"http_fetch: HTTP/1.1 404 Not Found",
 	} {
@@ -749,9 +749,8 @@ func TestBlockedOutcomeForGuardExhaustion_LiveWebEvidenceGapWithMetadataOnlyTool
 		t.Fatal("expected metadata-only live web evidence blocker")
 	}
 	for _, want := range []string{
-		"only navigation or transport metadata",
-		"value-bearing source content",
-		"Nothing further was completed",
+		"returned only technical metadata",
+		"not the actual content",
 	} {
 		if !strings.Contains(blocked, want) {
 			t.Fatalf("blocked outcome missing %q: %q", want, blocked)
@@ -788,9 +787,9 @@ func TestGuardExhaustionIsArtifactProofGap_AllowsDestinationScopedArtifactIntent
 		t.Fatal("expected blocked artifact-write outcome")
 	}
 	for _, want := range []string{
-		"could not complete the requested artifact write",
-		"Requested destination: /tmp/roboticus-soak",
-		"only report success after the write is verified",
+		"couldn't complete the requested file write",
+		"destination: /tmp/roboticus-soak",
+		"only report success once the write is verified",
 	} {
 		if !strings.Contains(blocked, want) {
 			t.Fatalf("blocked outcome missing %q: %q", want, blocked)
@@ -993,9 +992,8 @@ func TestRecoveredOutcomeForVerifierFailure_FailClosesFailedWebReadEvidence(t *t
 		t.Fatal("expected verifier recovery to fail closed from failed web-read evidence")
 	}
 	for _, want := range []string{
-		"Error: Web evidence tool failed",
+		"couldn't reach the sources needed to answer this",
 		"ghola: HTTP/1.1 401 Unauthorized",
-		"Nothing further was completed",
 	} {
 		if !strings.Contains(recovered, want) {
 			t.Fatalf("recovered outcome %q missing %q", recovered, want)

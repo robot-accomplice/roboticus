@@ -113,6 +113,41 @@ func TestWebReadOutputHasOnlyTransportStatus(t *testing.T) {
 			out:  "URL: https://wttr.in/Meyrin\nOvercast +21°C wind 10km/h",
 			want: false,
 		},
+		{
+			// Cloudflare CDN headers are transport metadata, not source
+			// evidence. A live-price turn that only observed Cf-Cache-Status
+			// must not be templated into a fabricated "Source evidence" answer.
+			name: "cloudflare cache header only",
+			out: "URL: https://accounts.google.com/gsi/client\n" +
+				"HTTP/1.1 200 OK\n" +
+				"Cf-Cache-Status: HIT",
+			want: true,
+		},
+		{
+			name: "cloudflare ray header only",
+			out:  "URL: https://example.com\nCf-Ray: 8a1b2c3d4e5f6789-FRA",
+			want: true,
+		},
+		{
+			// Any HTTP response header is transport metadata, not source
+			// content. An allow-list can't enumerate every vendor header
+			// (Alternate-Protocol, x-amz-*, fly-*, ...), so header grammar —
+			// a single hyphenated token key — must be recognized generically.
+			name: "alternate-protocol header only",
+			out:  "URL: https://accounts.google.com/gsi/client\nAlternate-Protocol: 443:npn-spdy/2",
+			want: true,
+		},
+		{
+			name: "unknown vendor hyphenated header only",
+			out:  "URL: https://example.com\nFly-Request-Id: 01HZ-abc\nX-Amz-Cf-Pop: FRA56-P2",
+			want: true,
+		},
+		{
+			// A plain (non-hyphenated) label with a real value is still content.
+			name: "labelled value is content",
+			out:  "URL: https://api.example.com/eth\nPrice: $4321.50",
+			want: false,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -64,10 +64,10 @@ func guardExhaustionBlockedDiagnostics(result ApplyResult, ctx *GuardContext) (s
 
 func blockedOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {
 	if guardExhaustionIsInternalToolCallLeak(result) {
-		return "Error: The model produced internal tool-call markup instead of a valid tool call. Nothing further was completed.", true
+		return "We couldn't complete this — the model kept returning unusable internal output instead of an answer.", true
 	}
 	if guardExhaustionIsInternalProtocolLeak(result) {
-		return "Error: The model exposed internal execution-state text instead of a user-facing answer. Nothing further was completed.", true
+		return "We couldn't complete this — the model kept returning internal text instead of an answer.", true
 	}
 	if blocked, ok := liveWebEvidenceBlockedOutcomeForGuardExhaustion(result, ctx); ok {
 		return blocked, true
@@ -80,10 +80,10 @@ func blockedOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (st
 		destination = strings.TrimSpace(ctx.DestinationRoot)
 	}
 	if destination != "" {
-		return "I could not complete the requested artifact write. No file or note has been verified as written. Requested destination: " +
-			destination + ". If you want me to retry, keep the same document request and provide or confirm the exact path; I should only report success after the write is verified.", true
+		return "We couldn't complete the requested file write — nothing has been confirmed as written (destination: " +
+			destination + "). To retry, keep the same request and confirm the exact path; we'll only report success once the write is verified.", true
 	}
-	return "I could not complete the requested artifact write. No file or note has been verified as written. If you want me to retry, keep the same document request and provide or confirm the exact path; I should only report success after the write is verified.", true
+	return "We couldn't complete the requested file write — nothing has been confirmed as written. To retry, keep the same request and confirm the exact path; we'll only report success once the write is verified.", true
 }
 
 func guardExhaustionIsInternalToolCallLeak(result ApplyResult) bool {
@@ -112,29 +112,27 @@ func liveWebEvidenceBlockedOutcomeForGuardExhaustion(result ApplyResult, ctx *Gu
 	if currentInfoWebReadValueGroundingRequired(ctx) &&
 		hasSuccessfulWebReadToolResult(ctx) &&
 		len(successfulWebReadEvidenceValueMarkers(ctx.ToolResults)) == 0 {
-		return "Error: Web-read execution produced only navigation or transport metadata, not value-bearing source content for this live/current-info turn. Nothing further was completed.", true
+		return "We couldn't find the current information you asked for — the sources we reached returned only technical metadata, not the actual content.", true
 	}
 	if failures := failedSourceReadToolSummaries(ctx); failures != "" {
-		return "Error: Web evidence tool failed. " + failures + ". Nothing further was completed.", true
+		return "We couldn't reach the sources needed to answer this: " + failures + ".", true
 	}
 	tools := selectedSourceReadTools(ctx)
 	if tools != "" {
 		return noSuccessfulWebReadToolCallBlocker(ctx, tools), true
 	}
-	return "Error: Web-read execution failed because no web-read tool produced successful evidence for this turn. Nothing further was completed.", true
+	return "We couldn't gather the up-to-date information needed to answer this.", true
 }
 
 func noSuccessfulWebReadToolCallBlocker(ctx *GuardContext, tools string) string {
 	if urls := ExpectedSourceURLs(ctx.UserPrompt + "\n" + ctx.OriginalUserPrompt); len(urls) > 0 {
-		return "Error: Web-read execution failed because the selected web-read tools (" +
-			tools + ") were not executed for the required source URL(s): " +
-			strings.Join(urls, ", ") + ". Nothing further was completed."
+		return "We couldn't read the source(s) you referenced (" +
+			strings.Join(urls, ", ") + "). To retry, confirm or re-share the link(s)."
 	}
 	if sourceDiscoveryToolSelected(ctx) {
-		return "Error: Web-read execution failed because the selected source-discovery/web-read tools (" +
-			tools + ") did not produce a successful source observation. Nothing further was completed."
+		return "We couldn't find a usable source to answer this from the search tools available."
 	}
-	return "Error: Web-read execution failed because the request did not include an explicit source URL and no API-backed source-discovery search tool was configured. Configure an API-backed web_search provider or provide a source URL. Nothing further was completed."
+	return "We couldn't look this up — there's no source link and no web search provider is set up. Add an API-backed web_search provider, or include a source URL, and we'll try again."
 }
 
 func sourceDiscoveryToolSelected(ctx *GuardContext) bool {
@@ -251,7 +249,7 @@ func recoveredOutcomeForVerifierFailure(result VerificationResult, ctx *GuardCon
 	}
 	if requestedActionClass(ctx) == agenttools.OperationWebRead && selectedSourceReadTools(ctx) != "" {
 		if failures := failedSourceReadToolSummaries(ctx); failures != "" {
-			return "Error: Web evidence tool failed. " + failures + ". Nothing further was completed.", true
+			return "We couldn't reach the sources needed to answer this: " + failures + ".", true
 		}
 	}
 	return "", false

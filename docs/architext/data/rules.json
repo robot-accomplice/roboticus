@@ -341,17 +341,41 @@
     },
     {
       "id": "no-canned-first-person-fallbacks",
-      "title": "No canned first-person fallbacks",
-      "summary": "Framework-originated fallback messages must be brief, non-first-person, and clearly framework-originated; dynamic model-grounded explanations are preferred whenever available.",
+      "title": "Framework speaks as the platform (\"we\"), not the agent (\"I\")",
+      "summary": "Framework-originated fallback messages speak in plain human language as the platform using first-person plural (\"we\"), never in the agent persona's first-person singular (\"I\"). The voice shift is deliberate: the agent+model pairing speaks as \"I\", so \"we\" signals to the user that this is Roboticus the platform, not the agent. Messages stay brief, honest, jargon-free, and prefer dynamic model-grounded explanations whenever available.",
       "category": "Design",
       "criticality": "high",
       "order": 100,
       "source": "maintainer",
-      "rationale": "Source-backed by architecture_rules.md. First-person canned prose misrepresents the agent and hides the real diagnostic cause.",
+      "rationale": "Source-backed by architecture_rules.md. First-person-singular canned prose impersonates the agent and hides the real cause; opaque jargon (\"model failed before producing a verified answer\", \"turn could not be completed\") is gobbledygook to users. The platform \"we\" voice delineates framework from agent and shares honest, actionable detail (e.g. attempt count, recovery action) in language a non-technical user understands.",
       "appliesTo": [
         "terminal failures",
         "guards",
         "framework fallbacks",
+        "channel delivery",
+        "Web UI",
+        "CLI",
+        "TUI"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": false
+      }
+    },
+    {
+      "id": "canned-responses-panic-only",
+      "title": "Canned responses only in panic-level failures",
+      "summary": "Pipeline-authored canned or templated user-facing text is reserved for panic-level failures; every other turn surfaces honest natural language, preferably the model's own content. Never fabricate or normalize quality that does not exist.",
+      "category": "Design",
+      "criticality": "high",
+      "order": 105,
+      "source": "maintainer",
+      "rationale": "Response quality is a product of model efficacy and cannot be substituted where it does not exist. A panic-level failure is one where the platform cannot produce a trustworthy response in its own generated voice: no model turn is possible at all (no model/route configured, all providers down or auth/credits/rate-limited), or a hard safety/integrity boundary forbids speaking (injection block, security stop, corrupted state). Outside panic, canned strings like 'model failed before producing a verified answer' or a templated 'Source evidence from <url>: <header>' built from transport-only CDN metadata are nonsensical to users and fabricate quality. Sharpens no-canned-first-person-fallbacks from a form constraint into a hard when-allowed gate.",
+      "appliesTo": [
+        "terminal failures",
+        "failure presentation",
+        "guards",
+        "web-evidence recovery",
         "channel delivery",
         "Web UI",
         "CLI",

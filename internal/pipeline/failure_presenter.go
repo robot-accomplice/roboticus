@@ -3,6 +3,7 @@ package pipeline
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"roboticus/internal/core"
@@ -83,56 +84,84 @@ func PresentUserVisibleFailure(input FailurePresentationInput) string {
 		case voice.FailureDisabled:
 			return appendFailureRecommendation(voiceDisabledMessage(voiceErr), input.Summary)
 		case voice.FailureUnsupported:
-			return appendFailureRecommendation("Error: configured voice backend is not supported. Update the voice backend configuration, then retry.", input.Summary)
+			return appendFailureRecommendation("We can't use the configured voice backend — it isn't supported. Update the voice backend configuration, then try again.", input.Summary)
 		case voice.FailureUnavailable:
-			return appendFailureRecommendation("Error: configured voice service is unavailable. Check the configured voice executable/model paths, then retry.", input.Summary)
+			return appendFailureRecommendation("We couldn't reach the configured voice service. Check the voice executable and model paths, then try again.", input.Summary)
 		case voice.FailureInvalidAudio:
-			return appendFailureRecommendation("Error: audio input could not be read or converted. Send a supported audio file or voice note, then retry.", input.Summary)
+			return appendFailureRecommendation("We couldn't read or convert that audio. Send a supported audio file or voice note, then try again.", input.Summary)
 		case voice.FailureLowConfidence:
-			return appendFailureRecommendation("Error: speech transcription confidence was too low to safely continue. Retry with clearer audio or lower the configured confidence threshold.", input.Summary)
+			return appendFailureRecommendation("We weren't confident enough in the transcription to continue safely. Try again with clearer audio, or lower the configured confidence threshold.", input.Summary)
 		case voice.FailureBackendFailed:
-			return appendFailureRecommendation("Error: configured voice backend failed. Check the voice backend logs or configuration, then retry.", input.Summary)
+			return appendFailureRecommendation("The configured voice backend failed. Check its logs or configuration, then try again.", input.Summary)
 		}
 	}
 	lower := strings.ToLower(err.Error())
 	message := ""
 	switch {
 	case isNoModelConfiguredFailure(lower):
-		message = "Error: no usable model is configured. Open the Roboticus Settings page, or run `roboticus config set models.primary <provider/model>`."
+		message = "We don't have a usable model configured yet. Open the Roboticus Settings page, or run `roboticus config set models.primary <provider/model>`."
 	case errors.Is(err, core.ErrGuardExhausted):
-		message = "Error: answer could not be verified safely. Nothing further was completed."
+		message = framedAttempt(input.Summary, "couldn't get an answer we were confident enough to send.")
 	case errors.Is(err, core.ErrCreditExhausted):
-		message = "Error: selected model provider is out of credits. Nothing further was completed."
+		message = "We couldn't run this because the selected model provider is out of credits. Add credits or switch to another provider, then try again."
 	case errors.Is(err, core.ErrRateLimited):
-		message = "Error: selected model provider is temporarily limiting requests. Nothing further was completed."
+		message = "The selected model provider is temporarily limiting our requests. Give it a moment, then try again."
 	case errors.Is(err, core.ErrUnauthorized):
-		message = "Error: selected provider or integration rejected access. Nothing further was completed."
+		message = "The selected provider rejected our access. Check the API key or credentials, then try again."
 	case strings.Contains(lower, "assistant message with") && strings.Contains(lower, "tool_calls"):
-		message = "Error: internal tool handoff failed. Nothing further was completed."
+		message = "We ran into a problem coordinating a tool and couldn't finish this request."
 	case strings.Contains(lower, "empty response"):
-		message = "Error: model returned no answer. Nothing further was completed."
+		message = framedAttempt(input.Summary, "didn't get any response back from the model.")
 	case strings.Contains(lower, "does not support image content"):
-		message = "Error: selected model route does not support image input. Select a vision-capable model route or enable centralized vision preprocessing. Nothing further was completed."
+		message = "The selected model can't read images. Switch to a vision-capable model, or turn on image preprocessing, then try again."
 	case errors.Is(err, core.ErrLLM):
-		message = "Error: model failed before producing a verified answer. Nothing further was completed."
+		message = framedAttempt(input.Summary, "were unable to get a meaningful response from the model.")
 	default:
-		message = "Error: turn could not be completed. Nothing further was completed."
+		message = "Something went wrong and we couldn't complete this request."
 	}
 	return appendFailureRecommendation(message, input.Summary)
 }
 
+// attemptCount returns how many model attempts this turn made, for honest
+// "after N attempts" framing. It prefers total inference attempts, falling
+// back to guard/verifier retry counts (+1 for the initial attempt).
+func attemptCount(summary *TurnDiagnosticSummary) int {
+	if summary == nil {
+		return 0
+	}
+	n := summary.InferenceAttempts
+	if c := summary.GuardRetryCount + 1; c > n {
+		n = c
+	}
+	if c := summary.VerifierRetryCount + 1; c > n {
+		n = c
+	}
+	return n
+}
+
+// framedAttempt builds a plain-language, platform-voice ("we") failure line.
+// It prefixes the honest attempt count only when the turn actually retried
+// (>= 2 attempts). rest continues the sentence after "we " — e.g.
+// "were unable to get a meaningful response from the model.".
+func framedAttempt(summary *TurnDiagnosticSummary, rest string) string {
+	if n := attemptCount(summary); n >= 2 {
+		return fmt.Sprintf("After %d attempts, we %s", n, rest)
+	}
+	return "We " + rest
+}
+
 func voiceDisabledMessage(err *voice.Error) string {
 	if err == nil || err.Err == nil {
-		return "Error: voice is disabled. Enable voice in Roboticus settings or config before sending audio."
+		return "Voice is turned off. Enable it in Roboticus settings or config before sending audio."
 	}
 	lower := strings.ToLower(err.Err.Error())
 	switch {
 	case strings.Contains(lower, "input"):
-		return "Error: voice input is disabled. Enable voice input in Roboticus settings or config before sending audio."
+		return "Voice input is turned off. Enable voice input in Roboticus settings or config before sending audio."
 	case strings.Contains(lower, "output"):
-		return "Error: voice output is disabled. Enable voice output in Roboticus settings or config before requesting audio responses."
+		return "Voice output is turned off. Enable voice output in Roboticus settings or config before requesting audio responses."
 	default:
-		return "Error: voice is disabled. Enable voice in Roboticus settings or config before using audio."
+		return "Voice is turned off. Enable it in Roboticus settings or config before using audio."
 	}
 }
 

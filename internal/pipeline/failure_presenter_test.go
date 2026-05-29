@@ -19,8 +19,8 @@ func TestUserVisibleFailureMessage_GuardExhaustedIsPlainAndSanitized(t *testing.
 	)
 
 	msg := UserVisibleFailureMessage(err)
-	if !strings.HasPrefix(msg, "Error:") || !strings.Contains(msg, "could not be verified safely") {
-		t.Fatalf("message = %q, want framework fallback guard explanation", msg)
+	if !strings.Contains(msg, "couldn't get an answer we were confident") {
+		t.Fatalf("message = %q, want plain platform-voice guard explanation", msg)
 	}
 	for _, leaked := range []string{
 		"guard retries exhausted",
@@ -33,6 +33,19 @@ func TestUserVisibleFailureMessage_GuardExhaustedIsPlainAndSanitized(t *testing.
 	}
 }
 
+func TestUserVisibleFailureMessage_GuardExhaustedFramesAttemptCount(t *testing.T) {
+	termErr := NewTerminalFailure(
+		core.WrapError(core.ErrLLM, "inference failed",
+			fmt.Errorf("%w: after bounded retries", core.ErrGuardExhausted)),
+		TurnDiagnosticSummary{InferenceAttempts: 3},
+		nil,
+	)
+	msg := UserVisibleFailureMessage(termErr)
+	if !strings.Contains(msg, "After 3 attempts, we couldn't get an answer") {
+		t.Fatalf("message = %q, want honest attempt count framing", msg)
+	}
+}
+
 func TestUserVisibleFailureMessage_ToolCallHistoryIsPlainAndSanitized(t *testing.T) {
 	err := core.WrapError(
 		core.ErrLLM,
@@ -41,8 +54,8 @@ func TestUserVisibleFailureMessage_ToolCallHistoryIsPlainAndSanitized(t *testing
 	)
 
 	msg := UserVisibleFailureMessage(err)
-	if !strings.HasPrefix(msg, "Error:") || !strings.Contains(msg, "internal tool handoff failed") {
-		t.Fatalf("message = %q, want framework fallback tool handoff explanation", msg)
+	if !strings.Contains(msg, "coordinating a tool") {
+		t.Fatalf("message = %q, want plain tool-handoff explanation", msg)
 	}
 	for _, leaked := range []string{
 		"glob_files:2",
@@ -61,14 +74,11 @@ func TestUserVisibleFailureMessage_VoiceDisabledIsActionable(t *testing.T) {
 		Class: voice.FailureDisabled,
 		Err:   fmt.Errorf("voice input is disabled"),
 	})
-	if !strings.Contains(msg, "voice input is disabled") {
+	if !strings.Contains(msg, "Voice input is turned off") {
 		t.Fatalf("message = %q, want voice input disabled explanation", msg)
 	}
 	if !strings.Contains(msg, "Enable voice input") {
 		t.Fatalf("message = %q, want operator action", msg)
-	}
-	if strings.Contains(msg, "turn could not be completed") {
-		t.Fatalf("message = %q, should not use generic fallback", msg)
 	}
 }
 
@@ -100,9 +110,6 @@ func TestPresentUserVisibleFailure_UsesSafeDiagnosticNarrative(t *testing.T) {
 	if !strings.Contains(msg, "model route timed out") {
 		t.Fatalf("message = %q, want diagnostic narrative", msg)
 	}
-	if !strings.Contains(msg, "Nothing further was completed.") {
-		t.Fatalf("message = %q, want explicit completion boundary", msg)
-	}
 	if !strings.Contains(msg, "Suggested next step: Wait a moment and retry") {
 		t.Fatalf("message = %q, want structured recommendation", msg)
 	}
@@ -128,8 +135,8 @@ func TestPresentUserVisibleFailure_AppendsSafeRecommendationToFallback(t *testin
 	)
 
 	msg := UserVisibleFailureMessage(termErr)
-	if !strings.HasPrefix(msg, "Error:") {
-		t.Fatalf("message = %q, want framework fallback prefix", msg)
+	if !strings.Contains(msg, "rejected our access") {
+		t.Fatalf("message = %q, want platform-voice access fallback", msg)
 	}
 	if !strings.Contains(msg, "Suggested next step: Grant the integration permission") {
 		t.Fatalf("message = %q, want recommendation from diagnostics", msg)
@@ -157,11 +164,8 @@ func TestPresentUserVisibleFailure_RejectsUnsafeDiagnosticNarrative(t *testing.T
 	)
 
 	msg := UserVisibleFailureMessage(termErr)
-	if !strings.Contains(msg, "temporarily limiting requests") {
+	if !strings.Contains(msg, "temporarily limiting our requests") {
 		t.Fatalf("message = %q, want fallback classification", msg)
-	}
-	if !strings.HasPrefix(msg, "Error:") {
-		t.Fatalf("message = %q, want framework-originated fallback", msg)
 	}
 	for _, leaked := range []string{"moonshot", "tool_call_id", "glob_files:2"} {
 		if strings.Contains(msg, leaked) {
@@ -178,11 +182,8 @@ func TestUserVisibleFailureMessage_NoModelConfiguredIncludesRecoveryPath(t *test
 	)
 
 	msg := UserVisibleFailureMessage(err)
-	if !strings.HasPrefix(msg, "Error:") {
-		t.Fatalf("message = %q, want framework-originated fallback", msg)
-	}
 	for _, want := range []string{
-		"no usable model is configured",
+		"don't have a usable model configured",
 		"Roboticus Settings",
 		"`roboticus config set models.primary <provider/model>`",
 	} {
@@ -206,12 +207,12 @@ func TestUserVisibleFailureMessage_ExternalDependencyCategories(t *testing.T) {
 		{
 			name: "rate_limit",
 			err:  core.WrapError(core.ErrLLM, "all providers failed", core.NewError(core.ErrRateLimited, "too many requests")),
-			want: "temporarily limiting requests",
+			want: "temporarily limiting our requests",
 		},
 		{
 			name: "auth",
 			err:  core.WrapError(core.ErrLLM, "all providers failed", core.NewError(core.ErrUnauthorized, "bad key")),
-			want: "rejected access",
+			want: "rejected our access",
 		},
 	}
 
@@ -220,9 +221,6 @@ func TestUserVisibleFailureMessage_ExternalDependencyCategories(t *testing.T) {
 			msg := UserVisibleFailureMessage(tt.err)
 			if !strings.Contains(msg, tt.want) {
 				t.Fatalf("message = %q, want %q", msg, tt.want)
-			}
-			if !strings.HasPrefix(msg, "Error:") {
-				t.Fatalf("message = %q, want framework-originated fallback", msg)
 			}
 		})
 	}
@@ -236,13 +234,10 @@ func TestUserVisibleFailureMessage_UnsupportedImageRouteIsActionable(t *testing.
 	)
 
 	msg := UserVisibleFailureMessage(err)
-	if !strings.HasPrefix(msg, "Error:") {
-		t.Fatalf("message = %q, want framework-originated fallback", msg)
-	}
 	for _, want := range []string{
-		"selected model route does not support image input",
-		"vision-capable model route",
-		"centralized vision preprocessing",
+		"can't read images",
+		"vision-capable model",
+		"image preprocessing",
 	} {
 		if !strings.Contains(msg, want) {
 			t.Fatalf("message = %q, want %q", msg, want)
@@ -255,7 +250,10 @@ func TestUserVisibleFailureMessage_UnsupportedImageRouteIsActionable(t *testing.
 	}
 }
 
-func TestUserVisibleFailureMessage_CannedFallbacksNeverUseFirstPerson(t *testing.T) {
+// Framework fallbacks speak as the platform ("we"), never in the agent
+// persona's first-person singular ("I"/"my"/"me"). See rule
+// no-canned-first-person-fallbacks.
+func TestUserVisibleFailureMessage_FallbacksUsePlatformVoiceNotAgentVoice(t *testing.T) {
 	errs := []error{
 		core.WrapError(core.ErrLLM, "inference failed", fmt.Errorf("%w: after bounded retries", core.ErrGuardExhausted)),
 		core.WrapError(core.ErrLLM, "all providers failed", core.NewError(core.ErrCreditExhausted, "insufficient credits")),
@@ -267,14 +265,16 @@ func TestUserVisibleFailureMessage_CannedFallbacksNeverUseFirstPerson(t *testing
 		fmt.Errorf("plain runtime stop"),
 	}
 
+	agentSingular := map[string]bool{
+		"i": true, "i'm": true, "i've": true, "i'll": true,
+		"my": true, "me": true, "myself": true, "mine": true,
+	}
 	for _, err := range errs {
 		msg := UserVisibleFailureMessage(err)
-		if !strings.HasPrefix(msg, "Error:") {
-			t.Fatalf("message = %q, want framework-originated Error prefix", msg)
-		}
-		for _, forbidden := range []string{"I ", "I'm", "I've", "my ", "me ", "we ", "our "} {
-			if strings.Contains(strings.ToLower(msg), strings.ToLower(forbidden)) {
-				t.Fatalf("message used first-person fallback %q: %q", forbidden, msg)
+		for _, w := range strings.Fields(strings.ToLower(msg)) {
+			token := strings.Trim(w, ".,!?;:\"'`()")
+			if agentSingular[token] {
+				t.Fatalf("framework fallback used agent first-person-singular %q: %q", token, msg)
 			}
 		}
 	}
