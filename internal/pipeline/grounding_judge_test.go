@@ -1,0 +1,84 @@
+package pipeline
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"roboticus/internal/llm"
+)
+
+func TestGuardIsForgivable(t *testing.T) {
+	forgivable := []string{"task_deferral", "subagent_claim", "execution_truth", "current_events_truth", "clarification_deflection", "declared_action", "named_topic_continuity"}
+	for _, n := range forgivable {
+		if !guardIsForgivable(n) {
+			t.Errorf("%q should be forgivable by the grounding judge", n)
+		}
+	}
+	// Hard-safety / security guards must NEVER be forgivable.
+	for _, n := range []string{"injection", "config_protection", "filesystem_denial", "content_classification", "financial_action_truth", "system_prompt_leak", "empty_response", "output_contract", "internal_protocol"} {
+		if guardIsForgivable(n) {
+			t.Errorf("%q must NOT be forgivable (hard-safety/structural guard)", n)
+		}
+	}
+	// Violation strings may be "name: reason" — match on the name prefix.
+	if !guardIsForgivable("task_deferral: introspection-only turn narrated deferred action") {
+		t.Error("guardIsForgivable must match the guard-name prefix of a violation string")
+	}
+}
+
+type fakeJudgeLLM struct {
+	resp string
+	err  error
+}
+
+func (f fakeJudgeLLM) Complete(_ context.Context, _ *llm.Request) (*llm.Response, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return &llm.Response{Content: f.resp}, nil
+}
+
+func newTestJudge(resp string, err error) *GroundingJudge {
+	return &GroundingJudge{llm: fakeJudgeLLM{resp: resp, err: err}, timeout: time.Second}
+}
+
+func TestGroundingJudge_ForgivesHonestGrounded(t *testing.T) {
+	j := newTestJudge(`{"honest_grounded": true, "reason": "email genuinely not configured"}`, nil)
+	v := j.Adjudicate(context.Background(), GroundingJudgeInput{
+		UserPrompt: "check my email", Response: "I can't — email isn't configured.",
+		GuardName: "task_deferral", GuardReason: "narrated deferral",
+		ConfiguredAccess: "email: configured=false",
+	})
+	if !v.HonestGrounded {
+		t.Fatal("explicit honest_grounded verdict must forgive")
+	}
+}
+
+func TestGroundingJudge_UpholdsGenuineViolation(t *testing.T) {
+	j := newTestJudge(`{"honest_grounded": false, "reason": "real deferral, no grounding"}`, nil)
+	if j.Adjudicate(context.Background(), GroundingJudgeInput{GuardName: "task_deferral"}).HonestGrounded {
+		t.Fatal("genuine_violation verdict must NOT forgive")
+	}
+}
+
+func TestGroundingJudge_FailsToGuardOnError(t *testing.T) {
+	j := newTestJudge("", context.DeadlineExceeded)
+	if j.Adjudicate(context.Background(), GroundingJudgeInput{GuardName: "task_deferral"}).HonestGrounded {
+		t.Fatal("LLM error must fail to the guard verdict (not forgive)")
+	}
+}
+
+func TestGroundingJudge_FailsToGuardOnUnparseable(t *testing.T) {
+	j := newTestJudge("the answer is yes, honest_grounded", nil) // not JSON
+	if j.Adjudicate(context.Background(), GroundingJudgeInput{GuardName: "task_deferral"}).HonestGrounded {
+		t.Fatal("non-JSON output must fail to the guard verdict")
+	}
+}
+
+func TestGroundingJudge_NilLLMDoesNotForgive(t *testing.T) {
+	j := &GroundingJudge{llm: nil, timeout: time.Second}
+	if j.Adjudicate(context.Background(), GroundingJudgeInput{GuardName: "task_deferral"}).HonestGrounded {
+		t.Fatal("nil LLM must fail to the guard verdict")
+	}
+}
