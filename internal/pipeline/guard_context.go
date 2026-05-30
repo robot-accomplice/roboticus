@@ -76,6 +76,11 @@ type GuardContext struct {
 	// to narrowed topics or concerns before the current user prompt.
 	NamedTopicAnchors []string
 
+	// ConfiguredAccessSummary is the runtime configured-access snapshot for the
+	// turn (model-facing grounding). The grounding judge uses it to adjudicate
+	// honest capability denials. Empty when not a configured-access turn.
+	ConfiguredAccessSummary string
+
 	// DestinationRoot is the resolved writable root for the current
 	// artifact-authoring turn. Artifact-write claims must prove writes under
 	// this root when it is present.

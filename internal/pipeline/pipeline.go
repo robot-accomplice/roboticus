@@ -667,12 +667,13 @@ func (p *Pipeline) buildGuardContext(session *Session) *GuardContext {
 	}
 
 	ctx := &GuardContext{
-		AgentName:              session.AgentName,
-		DestinationRoot:        session.DestinationTargetRoot(),
-		InspectionRoots:        session.InspectionTargetRoots(),
-		MemoryContext:          session.MemoryContext(),
-		MemoryIndex:            session.MemoryIndex(),
-		RequiredActionEvidence: session.RequiredActionEvidence(),
+		AgentName:               session.AgentName,
+		DestinationRoot:         session.DestinationTargetRoot(),
+		InspectionRoots:         session.InspectionTargetRoots(),
+		MemoryContext:           session.MemoryContext(),
+		MemoryIndex:             session.MemoryIndex(),
+		RequiredActionEvidence:  session.RequiredActionEvidence(),
+		ConfiguredAccessSummary: session.ConfiguredAccessSummary(),
 	}
 	ctx.semanticScorer = p.guardSemantic
 

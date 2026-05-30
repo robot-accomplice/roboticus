@@ -149,7 +149,7 @@ func retryWithGuards(
 	guards *GuardChain,
 	policy RetryPolicy,
 ) (string, int, error) {
-	result, err := retryWithGuardsDetailed(ctx, executor, session, guards, policy, nil, nil)
+	result, err := retryWithGuardsDetailed(ctx, executor, session, guards, policy, nil, nil, nil)
 	if err != nil {
 		return "", result.Turns, err
 	}
@@ -180,6 +180,7 @@ func retryWithGuardsDetailed(
 	policy RetryPolicy,
 	buildGuardContext func() *GuardContext,
 	decideRetry func(ApplyResult, *GuardContext) RetryDisposition,
+	judgeForgive func(ApplyResult, *GuardContext) bool,
 ) (GuardRetryRun, error) {
 	run := GuardRetryRun{}
 	var lastReason string
@@ -248,6 +249,19 @@ func retryWithGuardsDetailed(
 		}
 		if guards == nil || guards.Len() == 0 || !guardResult.RetryRequested {
 			return run, nil
+		}
+		// Forgive-only grounding judge: if an in-scope behavioral guard rejected
+		// but the response is honest grounded content, suppress the retry. Only
+		// consulted when the violating guard is forgivable; never overrides a
+		// hard-safety guard (those already returned Blocked above or are absent
+		// from the allowlist). Any judge error/timeout => not forgiven (the
+		// retry proceeds as today).
+		if judgeForgive != nil && len(guardResult.Violations) > 0 && guardIsForgivable(guardResult.Violations[0]) {
+			if judgeForgive(guardResult, guardCtx) {
+				run.RetrySuppressed = true
+				run.RetrySuppressReason = "grounding judge: response is honest grounded content"
+				return run, nil
+			}
 		}
 		if decideRetry != nil {
 			disposition := decideRetry(guardResult, guardCtx)

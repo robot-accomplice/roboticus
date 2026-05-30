@@ -2651,7 +2651,7 @@ internal prompt boundary markers`,
 				Output:   "Page Title: Example Domain",
 			}},
 		}
-	}, decideGuardRetryAfterProgress)
+	}, decideGuardRetryAfterProgress, nil)
 	if err != nil {
 		t.Fatalf("retryWithGuardsDetailed returned error: %v", err)
 	}

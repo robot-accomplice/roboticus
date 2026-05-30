@@ -166,6 +166,16 @@ func TestBuildGuardContext_PreservesDestinationRoot(t *testing.T) {
 	}
 }
 
+func TestBuildGuardContext_CarriesConfiguredAccessSummary(t *testing.T) {
+	pipe := New(PipelineDeps{BGWorker: testutil.BGWorker(t, 1)})
+	sess := session.New("s1", "a1", "Bot")
+	sess.SetConfiguredAccessSummary("email: configured=false")
+	ctx := pipe.buildGuardContext(sess)
+	if ctx.ConfiguredAccessSummary != "email: configured=false" {
+		t.Fatalf("guard context must carry the session's configured-access summary, got %q", ctx.ConfiguredAccessSummary)
+	}
+}
+
 func TestApplyFullWithContext_PrecomputesGuardScoresAndIntent(t *testing.T) {
 	chain := NewGuardChain(&TaskDeferralGuard{}, &InternalJargonGuard{})
 	ctx := &GuardContext{

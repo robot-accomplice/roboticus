@@ -267,7 +267,7 @@ func TestGuardRetryDetailed_RebuildsContextAcrossRetry(t *testing.T) {
 
 	result, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, DefaultRetryPolicy(), func() *GuardContext {
 		return (&Pipeline{}).buildGuardContext(sess)
-	}, nil)
+	}, nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -301,7 +301,7 @@ func TestGuardRetryDetailed_SuppressesNarrativeOnlyRetryAfterExecutionProgress(t
 
 	result, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, DefaultRetryPolicy(), func() *GuardContext {
 		return (&Pipeline{}).buildGuardContext(sess)
-	}, decideGuardRetryAfterProgress)
+	}, decideGuardRetryAfterProgress, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -341,7 +341,7 @@ func TestGuardRetryDetailed_ProjectsWebReadEvidenceBeforeRetry(t *testing.T) {
 		ctx.RequiredActionEvidence = []string{string(agenttools.OperationWebRead)}
 		ctx.SelectedToolNames = []string{"http_fetch"}
 		return ctx
-	}, decideGuardRetryAfterProgress)
+	}, decideGuardRetryAfterProgress, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -401,7 +401,7 @@ func TestGuardRetryDetailed_UsesGuardSpecificRetryInstruction(t *testing.T) {
 	sess := NewSession("s", "a", "n")
 	sess.AddUserMessage("schedule the quiet ticker")
 
-	_, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, policy, nil, nil)
+	_, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, policy, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -432,7 +432,7 @@ func TestGuardRetryDetailed_ArtifactWriteDeferralUsesEvidenceSpecificInstruction
 
 	_, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, policy, func() *GuardContext {
 		return guardCtx
-	}, nil)
+	}, nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -488,7 +488,7 @@ func TestGuardRetryDetailed_DiscardsRejectedAssistantForRequiredEvidenceRetry(t 
 
 	_, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, policy, func() *GuardContext {
 		return guardCtx
-	}, nil)
+	}, nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -551,7 +551,7 @@ func TestGuardRetryDetailed_ArtifactWriteProofSatisfiesTaskDeferralRetry(t *test
 
 	result, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, policy, func() *GuardContext {
 		return (&Pipeline{}).buildGuardContext(sess)
-	}, nil)
+	}, nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -570,5 +570,57 @@ func TestGuardRetryDetailed_ArtifactWriteProofSatisfiesTaskDeferralRetry(t *test
 	}
 	if executor.calls != 2 {
 		t.Fatalf("executor calls = %d, want 2", executor.calls)
+	}
+}
+
+// fixedContentExecutor always returns a fixed content string.
+type fixedContentExecutor struct{ content string }
+
+func (s *fixedContentExecutor) RunLoop(_ context.Context, _ *Session) (string, int, error) {
+	return s.content, 1, nil
+}
+
+// alwaysRetryGuard always fails with RetryRequested=true for the configured guard name.
+type alwaysRetryGuard struct {
+	name   string
+	reason string
+}
+
+func (g alwaysRetryGuard) Name() string { return g.name }
+func (g alwaysRetryGuard) Check(_ string) GuardResult {
+	return GuardResult{Passed: false, Retry: true, Reason: g.reason}
+}
+
+func firstViolation(r ApplyResult) string {
+	if len(r.Violations) == 0 {
+		return ""
+	}
+	return r.Violations[0]
+}
+
+func TestRetryWithGuardsDetailed_JudgeForgivesInScopeRetry(t *testing.T) {
+	// A guard requests retry; the injected judgeForgive returns true for the
+	// in-scope guard -> the retry is suppressed (forgiven) and the response stands.
+	exec := &fixedContentExecutor{content: "I can't read your email — it isn't configured."}
+	guards := NewGuardChain(alwaysRetryGuard{name: "task_deferral", reason: "narrated deferral"})
+	policy := DefaultRetryPolicy()
+	policy.MaxRetries = 2
+	forgave := false
+	run, err := retryWithGuardsDetailed(context.Background(), exec, NewSession("s", "a", "B"), guards, policy,
+		func() *GuardContext { return &GuardContext{} },
+		nil, // no progress-based decideRetry
+		func(r ApplyResult, _ *GuardContext) bool { forgave = true; return guardIsForgivable(firstViolation(r)) },
+	)
+	if err != nil {
+		t.Fatalf("err: %v", err)
+	}
+	if !forgave {
+		t.Fatal("judge should have been consulted on the in-scope retry")
+	}
+	if !run.RetrySuppressed {
+		t.Fatal("forgiven retry must be suppressed (treated as pass), not retried")
+	}
+	if run.Turns != 1 {
+		t.Fatalf("forgiven retry must not re-run inference; turns=%d want 1", run.Turns)
 	}
 }
