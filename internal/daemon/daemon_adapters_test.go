@@ -1806,6 +1806,100 @@ func TestBuildAgentContext_UsesMinimalPromptProfileForSubagent(t *testing.T) {
 	}
 }
 
+// TestBuildAgentContext_CatalogAndRequestToolsResident asserts two invariants
+// introduced in v1.1.0:
+//
+//	(a) request_tools is resident-native (always in req.Tools) — so the model
+//	    can call it without first hydrating it from the catalog.
+//	(b) when the registry contains more tools than the native head allows, a
+//	    "Tool catalog" system message is injected so the model knows what else
+//	    is reachable.
+//
+// Both paths are exercised here via the FALLBACK selection path (sess has no
+// pre-selected defs), which is the one where buildAgentContext calls
+// SelectToolDefsWithCatalog directly.
+func TestBuildAgentContext_CatalogAndRequestToolsResident(t *testing.T) {
+	// Build a registry with request_tools + many stub tools that push the
+	// total count above the native head so a catalog is produced.
+	reg := agent.NewToolRegistry()
+	reg.Register(&tools.RequestToolsTool{})
+
+	// Register enough stub tools that at least some fall into the catalog band.
+	// DefaultToolSearchConfig has TopK=15; adding 20 extras ensures the catalog
+	// band is non-empty when embeddings are absent (all score equally, so AlwaysInclude
+	// wins the head, extras overflow into catalog).
+	for i := 0; i < 20; i++ {
+		name := fmt.Sprintf("stub_tool_%02d", i)
+		reg.Register(stubTool{
+			name:        name,
+			description: fmt.Sprintf("stub tool %d for catalog test", i),
+		})
+	}
+
+	sess := session.New("s1", "a1", "TestBot")
+	sess.AddUserMessage("do something")
+
+	cfg := tools.DefaultToolSearchConfig()
+	ctx := buildAgentContext(context.Background(), sess, nil, reg, nil, cfg, agent.PromptConfig{
+		AgentName: "TestBot",
+	}, nil, nil)
+	req := ctx.BuildRequest(sess)
+
+	// (a) request_tools must be resident-native in req.Tools.
+	var requestToolsFound bool
+	for _, td := range req.Tools {
+		if td.Function.Name == "request_tools" {
+			requestToolsFound = true
+			break
+		}
+	}
+	if !requestToolsFound {
+		names := make([]string, 0, len(req.Tools))
+		for _, td := range req.Tools {
+			names = append(names, td.Function.Name)
+		}
+		t.Fatalf("request_tools not found in req.Tools; got %v", names)
+	}
+
+	// (b) A "Tool catalog" system message must be present (we have more tools
+	// than the native head).
+	var catalogFound bool
+	for _, msg := range req.Messages {
+		if msg.Role == "system" && strings.Contains(msg.Content, "Tool catalog") {
+			catalogFound = true
+			break
+		}
+	}
+	if !catalogFound {
+		t.Fatal("expected Tool catalog system message; none found in req.Messages")
+	}
+}
+
+// TestRenderToolCatalog_EmptyReturnsEmpty and TestRenderToolCatalog_FormatsProperly
+// verify the renderToolCatalog helper in isolation.
+func TestRenderToolCatalog_EmptyReturnsEmpty(t *testing.T) {
+	if got := renderToolCatalog(nil); got != "" {
+		t.Fatalf("renderToolCatalog(nil) = %q, want empty string", got)
+	}
+}
+
+func TestRenderToolCatalog_FormatsProperly(t *testing.T) {
+	entries := []tools.ToolCatalogEntry{
+		{Name: "calendar_read", Description: "Read calendar events"},
+		{Name: "crm_query", Description: "Query the CRM"},
+	}
+	got := renderToolCatalog(entries)
+	if !strings.Contains(got, "Tool catalog") {
+		t.Fatalf("renderToolCatalog output missing header: %q", got)
+	}
+	if !strings.Contains(got, "- calendar_read — Read calendar events") {
+		t.Fatalf("renderToolCatalog output missing first entry: %q", got)
+	}
+	if !strings.Contains(got, "- crm_query — Query the CRM") {
+		t.Fatalf("renderToolCatalog output missing second entry: %q", got)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // streamAdapter.PrepareStream
 // ---------------------------------------------------------------------------

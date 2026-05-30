@@ -328,6 +328,7 @@ func DefaultConfig() Config {
 				"orchestrate-subagents",
 				"task-status",
 				"list-open-tasks",
+				"request_tools",
 			},
 		},
 	}

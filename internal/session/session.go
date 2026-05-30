@@ -98,6 +98,15 @@ type Session struct {
 	// (b) the registry is empty. Consumers MUST NOT inject an empty
 	// hippocampus message.
 	hippocampusSummary string
+
+	// v1.1.0 tool catalog string for the current turn.
+	// Populated by the pipeline's tool-pruning stage (via PruneTools) or the
+	// adapter's fallback path. Carries the thin catalog band (name+description
+	// rows) that buildAgentContext injects via ContextBuilder.SetToolCatalog so
+	// the model can call request_tools to hydrate catalog tools into the live
+	// surface. Empty when no catalog was produced (all tools fit in the native
+	// head) or when the pipeline stage did not run.
+	toolCatalog string
 }
 
 // New creates a session with the given identity.
@@ -227,6 +236,15 @@ func (s *Session) SetMemoryIndex(block string) { s.memoryIndex = block }
 
 // MemoryIndex returns the pre-built memory index block, if any.
 func (s *Session) MemoryIndex() string { return s.memoryIndex }
+
+// SetToolCatalog stores the rendered tool catalog for prompt injection.
+// Called by the pipeline's PruneTools path (or the adapter fallback) after
+// SelectToolDefsWithCatalog produces the catalog band; consumed by
+// buildAgentContext to feed ContextBuilder.SetToolCatalog.
+func (s *Session) SetToolCatalog(c string) { s.toolCatalog = c }
+
+// ToolCatalog returns the pipeline-computed tool catalog, if any.
+func (s *Session) ToolCatalog() string { return s.toolCatalog }
 
 // SetTurnExecutionNote stores execution-only current-turn context. This is
 // for framework-derived scaffolding such as short-followup expansion: it may

@@ -379,6 +379,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	introspection := agenttools.NewIntrospectionTool(cfg.Agent.Name, "0.1.0", tools.Names)
 	tools.Register(introspection)
 	tools.Register(agenttools.NewIntrospectionAliasTool("introspection", introspection))
+	tools.Register(&agenttools.RequestToolsTool{})
 
 	// Memory tools.
 	tools.Register(agenttools.NewMemoryRecallTool(store))

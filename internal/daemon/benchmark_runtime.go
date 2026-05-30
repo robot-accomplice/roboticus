@@ -276,6 +276,7 @@ func benchmarkToolRegistry(cfg *core.Config, store *db.Store) *agent.ToolRegistr
 	introspection := agenttools.NewIntrospectionTool(cfg.Agent.Name, "0.1.0", tools.Names)
 	tools.Register(introspection)
 	tools.Register(agenttools.NewIntrospectionAliasTool("introspection", introspection))
+	tools.Register(&agenttools.RequestToolsTool{})
 	tools.Register(agenttools.NewMemoryRecallTool(store))
 	tools.Register(agenttools.NewMemorySearchTool(store))
 	tools.Register(agenttools.NewGraphQueryTool(store))

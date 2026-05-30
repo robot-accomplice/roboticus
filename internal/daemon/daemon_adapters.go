@@ -173,7 +173,13 @@ func (a *capabilitySummaryAdapter) SummarizeConfiguredAccess(_ context.Context, 
 func (a *prunerAdapter) PruneTools(ctx context.Context, sess *session.Session) ([]llm.ToolDef, agenttools.ToolSearchStats, error) {
 	query := toolPruningQuery(sess)
 	cfg := a.resolvedSearchConfig(sess)
+	// Defs are selected with the caller-configured TopK so that policy
+	// filtering and MaxTools enforcement (applyToolPolicy) operate on the
+	// intended surface. Catalog is derived in a second pass that always
+	// uses the defaultNativeHead width independent of TopK.
 	defs, stats := agenttools.SelectToolDefs(ctx, a.tools, a.embedClient, query, cfg)
+	_, catalog, _ := agenttools.SelectToolDefsWithCatalog(ctx, a.tools, a.embedClient, query, cfg)
+	sess.SetToolCatalog(renderToolCatalog(catalog))
 	return defs, stats, nil
 }
 
@@ -647,6 +653,25 @@ func promptToolSurface(defs []llm.ToolDef) ([]string, [][2]string) {
 	return names, descs
 }
 
+// renderToolCatalog converts the embedder-ranked catalog band into the
+// system-message text injected by ContextBuilder.SetToolCatalog. Returns
+// empty string when entries is empty (no catalog message is injected).
+func renderToolCatalog(entries []agenttools.ToolCatalogEntry) string {
+	if len(entries) == 0 {
+		return ""
+	}
+	var sb strings.Builder
+	sb.WriteString("Tool catalog — additional tools you can load with request_tools(names):\n")
+	for _, e := range entries {
+		sb.WriteString("- ")
+		sb.WriteString(e.Name)
+		sb.WriteString(" — ")
+		sb.WriteString(e.Description)
+		sb.WriteByte('\n')
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
 func buildTurnProofObligations(sess *session.Session, defs []llm.ToolDef) string {
 	if sess == nil {
 		return ""
@@ -816,16 +841,19 @@ func buildAgentContext(ctx context.Context, sess *session.Session, store *db.Sto
 		searchSource = "pipeline"
 		selectedSet = true
 		ctxBuilder.SetTools(selectedDefs)
+		ctxBuilder.SetToolCatalog(sess.ToolCatalog())
 	} else if tools != nil {
 		query := toolPruningQuery(sess)
 		cfg := toolSearchCfg
 		if len(sess.SourceArtifacts()) > 0 {
 			cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude, "read_file")
 		}
-		selectedDefs, searchStats = agenttools.SelectToolDefs(ctx, tools, embedClient, query, cfg)
+		var catalog []agenttools.ToolCatalogEntry
+		selectedDefs, catalog, searchStats = agenttools.SelectToolDefsWithCatalog(ctx, tools, embedClient, query, cfg)
 		searchSource = "fallback"
 		selectedSet = true
 		ctxBuilder.SetTools(selectedDefs)
+		ctxBuilder.SetToolCatalog(renderToolCatalog(catalog))
 	}
 
 	cfg, promptProfile := applyPromptProfileForSession(ctx, store, sess, promptCfg)
@@ -878,6 +906,7 @@ func buildAgentContext(ctx context.Context, sess *session.Session, store *db.Sto
 		Int("fallback_tool_token_savings", searchStats.TokenSavings).
 		Str("fallback_tool_search_status", searchStats.EmbeddingStatus).
 		Int("tool_names_in_prompt", len(cfg.ToolNames)).
+		Int("tool_catalog_size", len(sess.ToolCatalog())).
 		Bool("memory_ctx_present", sess.MemoryContext() != "").
 		Bool("memory_idx_present", sess.MemoryIndex() != "").
 		Msg("context built for inference")

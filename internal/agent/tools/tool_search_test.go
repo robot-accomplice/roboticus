@@ -269,6 +269,7 @@ func TestDefaultToolSearchConfig_MatchesRustParity(t *testing.T) {
 		"task-status":           true, // restored delegated task inspection surface
 		"list-open-tasks":       true, // restored delegated task inventory surface
 		"obsidian_write":        true, // explicit configured-vault authoring surface
+		"request_tools":         true, // v1.1.0 catalog hydration — always resident
 	}
 	if len(cfg.AlwaysInclude) != len(wantIncludes) {
 		t.Fatalf("AlwaysInclude = %v; want %d entries: %v", cfg.AlwaysInclude, len(wantIncludes), wantIncludes)
