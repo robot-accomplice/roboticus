@@ -76,6 +76,12 @@ type Context struct {
 
 	// MemoryBudgets holds configured budget percentages per tier (e.g., "working" -> 30).
 	MemoryBudgets map[string]float64
+
+	// RequestTools hydrates catalog tools into the live per-turn surface. Set by
+	// the ReAct loop (closes over session + registry + embedder). Returns the
+	// names actually loaded and any unknown names. Nil when hydration is not
+	// wired (tests, non-loop callers) — request_tools degrades gracefully.
+	RequestTools func(names []string) (loaded []string, unknown []string)
 }
 
 // NormalizeSourceReadArguments completes missing source-read targets from the
