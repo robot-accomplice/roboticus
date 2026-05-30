@@ -150,3 +150,28 @@ func TestMemoryRecallFloor_IsFirstClassRegardlessOfConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestRegistryDefFor_BuildsSchemaCarryingDef(t *testing.T) {
+	reg := NewRegistry()
+	reg.Register(&EchoTool{})
+
+	def := reg.DefFor("echo")
+	if def.Function.Name != "echo" {
+		t.Fatalf("DefFor name = %q, want %q", def.Function.Name, "echo")
+	}
+	if def.Function.Parameters == nil {
+		t.Fatal("DefFor parameters should not be nil")
+	}
+	if def.Type != "function" {
+		t.Fatalf("DefFor type = %q, want \"function\"", def.Type)
+	}
+}
+
+func TestRegistryDefFor_UnknownToolReturnsZeroValue(t *testing.T) {
+	reg := NewRegistry()
+
+	def := reg.DefFor("does_not_exist")
+	if def.Function.Name != "" {
+		t.Fatalf("DefFor unknown tool name = %q, want empty", def.Function.Name)
+	}
+}

@@ -236,6 +236,23 @@ func (r *Registry) NamesWithDescriptions() [][2]string {
 	return pairs
 }
 
+// DefFor returns the llm.ToolDef for a single registered tool by name, built
+// identically to ToolDefs(). Zero value if the tool is not registered.
+func (r *Registry) DefFor(name string) llm.ToolDef {
+	t := r.Get(name)
+	if t == nil {
+		return llm.ToolDef{}
+	}
+	return llm.ToolDef{
+		Type: "function",
+		Function: llm.ToolFuncDef{
+			Name:        t.Name(),
+			Description: t.Description(),
+			Parameters:  t.ParameterSchema(),
+		},
+	}
+}
+
 // ToolDefs returns LLM-compatible tool definitions for all registered tools.
 func (r *Registry) ToolDefs() []llm.ToolDef {
 	r.mu.RLock()

@@ -1803,9 +1803,11 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		}
 
 		// Error dedup: suppress duplicate failed tool calls (Rust: should_suppress_duplicate).
+		// request_tools is exempt — it is a legitimate repeatable observe step whose
+		// repeated invocations with different names are valid and must not be suppressed.
 		callKey := tc.Function.Name + ":" + tc.Function.Arguments
 		failCount := l.failedToolCallCount(callKey)
-		if failCount >= 2 {
+		if failCount >= 2 && tc.Function.Name != "request_tools" {
 			l.suppressDuplicateFailedToolCall(ctx, session, tc, failCount)
 			continue
 		}
@@ -1876,6 +1878,7 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		}
 
 		tctx := l.buildToolContext(session)
+		tctx.RequestTools = buildRequestToolsHook(ctx, session, l.tools, nil)
 
 		normFactory := l.normalizer
 		if normFactory == nil {
@@ -2140,6 +2143,34 @@ func (l *Loop) resolveExecutableToolName(ctx context.Context, session *Session, 
 		}
 	}
 	return execToolName
+}
+
+// buildRequestToolsHook returns the request_tools hydration closure for a turn.
+// It resolves names against the full registry, appends matching defs to the
+// session's selected set (dedup, no drop), and reports unknown names. The next
+// BuildRequest reflects the grown set (ContextBuilder refreshes from the session).
+func buildRequestToolsHook(_ context.Context, session *Session, reg *ToolRegistry, _ *llm.EmbeddingClient) func([]string) ([]string, []string) {
+	return func(names []string) (loaded, unknown []string) {
+		current := session.SelectedToolDefs()
+		have := make(map[string]struct{}, len(current))
+		for _, d := range current {
+			have[d.Function.Name] = struct{}{}
+		}
+		for _, name := range names {
+			name = strings.TrimSpace(name)
+			if reg.Get(name) == nil {
+				unknown = append(unknown, name)
+				continue
+			}
+			if _, dup := have[name]; !dup {
+				current = append(current, reg.DefFor(name))
+				have[name] = struct{}{}
+			}
+			loaded = append(loaded, name)
+		}
+		session.SetSelectedToolDefs(current)
+		return loaded, unknown
+	}
 }
 
 func (l *Loop) buildToolContext(session *Session) *ToolContext {

@@ -3674,3 +3674,57 @@ func TestLoop_ReflectStillUsesSynthesizeFallbackOnEmptyContent(t *testing.T) {
 		t.Fatalf("phase = %q, want reflect", session.LastAssistantPhase())
 	}
 }
+
+// registerLoopTestTool registers a minimal stub tool with the given name into reg.
+func registerLoopTestTool(_ *testing.T, reg *ToolRegistry, name string) {
+	reg.Register(&namedTestTool{name: name})
+}
+
+func TestLoop_RequestToolsHook_HydratesSessionSelectedDefs(t *testing.T) {
+	reg := NewToolRegistry()
+	registerLoopTestTool(t, reg, "recall_memory")
+	registerLoopTestTool(t, reg, "calendar_read")
+
+	sess := NewSession("sess-request-tools-hook", "agent-1", "TestBot")
+	sess.SetSelectedToolDefs([]llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "recall_memory"}}})
+
+	hook := buildRequestToolsHook(context.Background(), sess, reg, nil)
+	loaded, unknown := hook([]string{"calendar_read", "nope"})
+
+	if len(loaded) != 1 || loaded[0] != "calendar_read" {
+		t.Fatalf("loaded = %v, want [calendar_read]", loaded)
+	}
+	if len(unknown) != 1 || unknown[0] != "nope" {
+		t.Fatalf("unknown = %v, want [nope]", unknown)
+	}
+	// session selected set now contains both, no drop:
+	names := map[string]bool{}
+	for _, d := range sess.SelectedToolDefs() {
+		names[d.Function.Name] = true
+	}
+	if !names["calendar_read"] || !names["recall_memory"] {
+		t.Fatalf("selected defs after hydration = %v, want recall_memory+calendar_read", sess.SelectedToolDefs())
+	}
+}
+
+func TestLoop_RequestToolsHook_DeduplicatesAlreadyLoaded(t *testing.T) {
+	reg := NewToolRegistry()
+	registerLoopTestTool(t, reg, "recall_memory")
+
+	sess := NewSession("sess-request-tools-dedup", "agent-1", "TestBot")
+	sess.SetSelectedToolDefs([]llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "recall_memory"}}})
+
+	hook := buildRequestToolsHook(context.Background(), sess, reg, nil)
+	loaded, unknown := hook([]string{"recall_memory"})
+
+	if len(loaded) != 1 || loaded[0] != "recall_memory" {
+		t.Fatalf("loaded = %v, want [recall_memory]", loaded)
+	}
+	if len(unknown) != 0 {
+		t.Fatalf("unknown = %v, want []", unknown)
+	}
+	// no duplicate added:
+	if count := len(sess.SelectedToolDefs()); count != 1 {
+		t.Fatalf("selected defs count = %d, want 1 (no dup)", count)
+	}
+}
