@@ -365,6 +365,7 @@ type ContextBuilder struct {
 	toolDefs     []llm.ToolDef
 	memory       string // current memory block
 	memoryIndex  string // lightweight memory index for recall_memory
+	toolCatalog  string // thin tool catalog injected so the model can call request_tools
 
 	// systemNotes are additional ambient system messages produced by
 	// pipeline stages (e.g. hippocampus summary, checkpoint restore note)
@@ -399,6 +400,11 @@ func (cb *ContextBuilder) SetMemory(mem string) {
 func (cb *ContextBuilder) SetMemoryIndex(index string) {
 	cb.memoryIndex = index
 }
+
+// SetToolCatalog sets the thin tool catalog block (names + one-line
+// descriptions) injected as a system message so the model can see what it may
+// hydrate via request_tools.
+func (cb *ContextBuilder) SetToolCatalog(catalog string) { cb.toolCatalog = catalog }
 
 // AppendSystemNote queues an additional ambient system message to be
 // injected after the memory index and before conversation history.
@@ -532,6 +538,13 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 		result = append(result, llm.Message{Role: "system", Content: note, ContextKind: llm.ContextKindAmbient})
 	}
 
+	// Prefer the session's current selected tools so mid-turn request_tools
+	// hydration is reflected on the next iteration. Falls back to the statically
+	// set toolDefs when the session has no per-turn selection.
+	if sel := session.SelectedToolDefs(); len(sel) > 0 {
+		cb.toolDefs = sel
+	}
+
 	// Account for tool definitions in the token budget. Each tool adds ~100-200
 	// tokens (name, description, parameter schema). Without this, the context
 	// builder overfills the budget and the model gets too much history, drowning
@@ -540,6 +553,22 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 	for _, td := range cb.toolDefs {
 		// Rough estimate: function name + description + JSON schema overhead.
 		toolTokCount += cb.estimateTokens(td.Function.Name + td.Function.Description + string(td.Function.Parameters))
+	}
+
+	// Inject tool catalog (thin name+description list for request_tools hydration).
+	// Token-capped at budget/8; compacted if oversized. Counted in toolTokCount so
+	// budget accounting includes the catalog overhead before remaining is computed.
+	// Injected into result here (adjacent to memoryIndex above) so it appears in
+	// the system-message preamble before conversation history.
+	if cb.toolCatalog != "" {
+		catalog := cb.toolCatalog
+		if catTokens := cb.estimateTokens(catalog); catTokens > budget/8 {
+			catalog = memory.CompactText(catalog, budget/8)
+		}
+		if strings.TrimSpace(catalog) != "" {
+			toolTokCount += cb.estimateTokens(catalog)
+			result = append(result, llm.Message{Role: "system", Content: catalog, ContextKind: llm.ContextKindToolCatalog})
+		}
 	}
 
 	// Trailing system overlay accounting (reflect/continuation brief).
