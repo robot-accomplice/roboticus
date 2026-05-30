@@ -5,6 +5,30 @@ import (
 	"testing"
 )
 
+func TestDefaultShortcuts_DoNotAnswerRuntimeStateQueries(t *testing.T) {
+	// Intent: configured-access and introspection questions must NOT be answered
+	// by a canned shortcut that returns runtime-owned grounding scaffolding
+	// verbatim. That scaffolding is model-facing context (it even contains the
+	// model-directed line "Do not infer access from installed skills..."); when a
+	// shortcut emits it directly it leaks internal scaffolding to the user. The
+	// fix routes these turns to the grounded model instead, so DispatchShortcut
+	// must return nil for them even when the runtime summaries are populated.
+	ctx := &ShortcutContext{
+		CapabilitySummary:       "## Capability Snapshot\nthis is authoritative runtime state",
+		ConfiguredAccessSummary: "Configured access snapshot (authoritative runtime state):\n- calendar: configured=false",
+	}
+	for _, query := range []string{
+		"do I have calendar access configured",
+		"is my email connected",
+		"what tools do you have available",
+		"introspect your capabilities",
+	} {
+		if result := DispatchShortcut(DefaultShortcutHandlers(), query, ctx); result != nil {
+			t.Errorf("query %q should route to the grounded model, but shortcut %q answered with canned runtime scaffolding", query, result.Handler)
+		}
+	}
+}
+
 func TestAcknowledgementShortcut_BasicMatches(t *testing.T) {
 	for _, input := range []string{"ok", "thanks", "got it", "ty", "cool", "np"} {
 		if !isAcknowledgementLike(input) {
@@ -75,52 +99,6 @@ func TestHelpShortcut_Matches(t *testing.T) {
 	}
 }
 
-func TestIntrospectionShortcut_MatchesWhenCapabilitySummaryPresent(t *testing.T) {
-	handler := &IntrospectionShortcut{}
-	ctx := &ShortcutContext{CapabilitySummary: "runtime-owned capability summary"}
-
-	for _, input := range []string{
-		"use your introspection tool to discover your current subagent functionality and summarize it for me",
-		"what can your subagents do?",
-		"what tools can you use?",
-	} {
-		m := handler.TryMatch(input, ctx)
-		if m == nil {
-			t.Errorf("expected match for %q", input)
-		}
-	}
-}
-
-func TestIntrospectionShortcut_DoesNotMatchWithoutSummary(t *testing.T) {
-	handler := &IntrospectionShortcut{}
-	if m := handler.TryMatch("what can you do?", &ShortcutContext{}); m != nil {
-		t.Fatal("should not match without runtime-owned capability summary")
-	}
-}
-
-func TestConfiguredAccessShortcut_MatchesWhenAccessSummaryPresent(t *testing.T) {
-	handler := &ConfiguredAccessShortcut{}
-	ctx := &ShortcutContext{ConfiguredAccessSummary: "configured access snapshot"}
-
-	for _, input := range []string{
-		"what access do you currently have to my calendar and email?",
-		"can you read my email?",
-		"are IMAP and SMTP connected?",
-	} {
-		m := handler.TryMatch(input, ctx)
-		if m == nil {
-			t.Errorf("expected configured-access match for %q", input)
-		}
-	}
-}
-
-func TestConfiguredAccessShortcut_DoesNotMatchWithoutSummary(t *testing.T) {
-	handler := &ConfiguredAccessShortcut{}
-	if m := handler.TryMatch("what access do you currently have to my calendar and email?", &ShortcutContext{}); m != nil {
-		t.Fatal("should not match without runtime-owned configured-access summary")
-	}
-}
-
 func TestCronMutationContractShortcut_MatchesMissingTask(t *testing.T) {
 	handler := &CronMutationContractShortcut{}
 	match := handler.TryMatch("schedule a cron job that runs every 5 minutes and tell me exactly what was scheduled", &ShortcutContext{})
@@ -164,41 +142,6 @@ func TestDispatchShortcut_PicksHighestConfidence(t *testing.T) {
 	result := DispatchShortcut(handlers, "who are you", &ShortcutContext{AgentName: "Bot"})
 	if result != nil {
 		t.Fatalf("expected no match for disabled canned shortcut, got %+v", result)
-	}
-}
-
-func TestDispatchShortcut_IntrospectionWinsForCapabilityQueries(t *testing.T) {
-	handlers := DefaultShortcutHandlers()
-	result := DispatchShortcut(handlers, "what can your subagents do?", &ShortcutContext{
-		AgentName:         "Bot",
-		CapabilitySummary: "Enabled subagents: researcher",
-	})
-	if result == nil {
-		t.Fatal("expected a match")
-	}
-	if result.Handler != "introspection" {
-		t.Fatalf("expected introspection handler, got %s", result.Handler)
-	}
-	if result.Content != "Enabled subagents: researcher" {
-		t.Fatalf("unexpected introspection response: %q", result.Content)
-	}
-}
-
-func TestDispatchShortcut_ConfiguredAccessWinsForCalendarEmailAccess(t *testing.T) {
-	handlers := DefaultShortcutHandlers()
-	result := DispatchShortcut(handlers, "what access do you currently have to my calendar and email?", &ShortcutContext{
-		AgentName:               "Bot",
-		CapabilitySummary:       "generic capability summary",
-		ConfiguredAccessSummary: "configured access summary",
-	})
-	if result == nil {
-		t.Fatal("expected a match")
-	}
-	if result.Handler != "configured_access" {
-		t.Fatalf("expected configured_access handler, got %s", result.Handler)
-	}
-	if result.Content != "configured access summary" {
-		t.Fatalf("unexpected configured-access response: %q", result.Content)
 	}
 }
 

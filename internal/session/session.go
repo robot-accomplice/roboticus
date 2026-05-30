@@ -24,16 +24,17 @@ type Session struct {
 	ReplyRecipient string
 	ScopeKey       string // "platform:chatid" — used for cross-channel consent
 
-	messages          []llm.Message
-	pendingCalls      []llm.ToolCall
-	memoryContext     string // Pre-retrieved memory block for cognitive scaffold (ARCHITECTURE.md §4).
-	memoryIndex       string // Pre-built memory index block for recall/search tool guidance.
-	turnExecutionNote string // Transient current-turn scaffold; not persisted or mined as transcript.
-	taskIntent        string
-	taskComplexity    string
-	taskPlannedAction string
-	taskSubgoals      []string
-	requiredEvidence  []string
+	messages                []llm.Message
+	pendingCalls            []llm.ToolCall
+	memoryContext           string // Pre-retrieved memory block for cognitive scaffold (ARCHITECTURE.md §4).
+	memoryIndex             string // Pre-built memory index block for recall/search tool guidance.
+	configuredAccessSummary string // Pre-computed authoritative configured-access facts; model-facing grounding for integration-access turns.
+	turnExecutionNote       string // Transient current-turn scaffold; not persisted or mined as transcript.
+	taskIntent              string
+	taskComplexity          string
+	taskPlannedAction       string
+	taskSubgoals            []string
+	requiredEvidence        []string
 
 	// Perception artifact (Milestone 2): unified decision record produced
 	// after task synthesis. Later stages read these fields instead of
@@ -211,6 +212,15 @@ func (s *Session) SetMemoryContext(block string) {
 
 // MemoryContext returns the pre-retrieved memory block, if any.
 func (s *Session) MemoryContext() string { return s.memoryContext }
+
+// SetConfiguredAccessSummary stores the authoritative configured-access facts
+// for the turn. This is model-facing grounding injected into the prompt so the
+// model answers integration-access questions truthfully; it is never delivered
+// to the user (the leak fix removed the shortcut that emitted it verbatim).
+func (s *Session) SetConfiguredAccessSummary(summary string) { s.configuredAccessSummary = summary }
+
+// ConfiguredAccessSummary returns the pre-computed configured-access facts, if any.
+func (s *Session) ConfiguredAccessSummary() string { return s.configuredAccessSummary }
 
 // SetMemoryIndex stores the pre-built memory index for prompt injection.
 func (s *Session) SetMemoryIndex(block string) { s.memoryIndex = block }

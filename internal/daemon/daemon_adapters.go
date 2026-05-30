@@ -843,6 +843,10 @@ func buildAgentContext(ctx context.Context, sess *session.Session, store *db.Sto
 		selectedDefs,
 		latestUserMessageContent(sess),
 	)
+	// Configured-access facts are pipeline-owned (stagePrepareInference) and
+	// carried on the session; the prompt injects them as model-facing grounding
+	// for integration-access turns. They are never the user-facing answer.
+	cfg.ConfiguredAccessSummary = sess.ConfiguredAccessSummary()
 	cfg.InspectionTarget = sess.InspectionTargetSummary()
 	cfg.DestinationTarget = sess.DestinationTargetSummary()
 	cfg.ToolProfile = sess.TurnToolProfile()

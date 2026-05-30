@@ -1371,12 +1371,10 @@ func (p *Pipeline) tryShortcut(ctx context.Context, session *Session, content st
 		PreviousAssistantText:   session.LastAssistantContent(),
 		ChannelLabel:            channelLabel,
 	}
-	if p.capabilities != nil {
-		sctx.CapabilitySummary = p.capabilities.Summarize(ctx, session, content)
-	}
-	if p.configuredAccess != nil {
-		sctx.ConfiguredAccessSummary = p.configuredAccess.SummarizeConfiguredAccess(ctx, session, content)
-	}
+	// Capability / configured-access summaries are no longer consumed by any
+	// shortcut: those runtime-state questions are grounded in the model prompt
+	// (agent.PromptConfig.CapabilitySummary / ConfiguredAccessSummary) and
+	// answered by the model, not short-circuited with verbatim scaffolding.
 
 	result := DispatchShortcut(DefaultShortcutHandlers(), content, sctx)
 	if result == nil {

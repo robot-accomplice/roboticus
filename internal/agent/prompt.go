@@ -19,27 +19,28 @@ const defaultFirmwareContract = "- MUST: Preserve user trust by grounding answer
 
 // PromptConfig holds parameters for system prompt construction.
 type PromptConfig struct {
-	AgentName         string
-	Firmware          string               // custom immutable user-agent contract; defaults when empty
-	Personality       string               // optional OS personality/identity
-	Operator          string               // optional operator context (OPERATOR.toml)
-	Directives        string               // optional goals/missions (DIRECTIVES.toml)
-	Version           string               // runtime version
-	Model             string               // primary model name
-	Workspace         string               // workspace root path
-	Skills            []string             // active skill names
-	SkillDescriptions map[string]string    // optional: skill name -> description
-	IsSubagent        bool                 // include orchestration workflow block
-	BoundaryKey       []byte               // HMAC-SHA256 key for trust boundary signing (nil = no signing)
-	ToolNames         []string             // registered tool names for introspection block
-	ToolDescs         [][2]string          // selected tool metadata used only for compact capability hints
-	CapabilitySummary string               // compact runtime-owned capability snapshot for introspection-shaped turns
-	InspectionTarget  string               // authoritative inspection-target hint for focused inspection turns
-	DestinationTarget string               // authoritative destination hint for focused filesystem authoring turns
-	ToolProfile       string               // pipeline-selected focused tool profile for the active turn
-	ProofObligations  string               // compact pipeline-owned finalization criteria for the active turn
-	BudgetTier        int                  // 0=L0, 1=L1, 2=L2, 3=L3 — controls prompt compaction
-	Obsidian          *core.ObsidianConfig // optional Obsidian config for vault directive
+	AgentName               string
+	Firmware                string               // custom immutable user-agent contract; defaults when empty
+	Personality             string               // optional OS personality/identity
+	Operator                string               // optional operator context (OPERATOR.toml)
+	Directives              string               // optional goals/missions (DIRECTIVES.toml)
+	Version                 string               // runtime version
+	Model                   string               // primary model name
+	Workspace               string               // workspace root path
+	Skills                  []string             // active skill names
+	SkillDescriptions       map[string]string    // optional: skill name -> description
+	IsSubagent              bool                 // include orchestration workflow block
+	BoundaryKey             []byte               // HMAC-SHA256 key for trust boundary signing (nil = no signing)
+	ToolNames               []string             // registered tool names for introspection block
+	ToolDescs               [][2]string          // selected tool metadata used only for compact capability hints
+	CapabilitySummary       string               // compact runtime-owned capability snapshot for introspection-shaped turns
+	ConfiguredAccessSummary string               // authoritative configured-access facts for integration-access turns (grounds the model; never the user answer)
+	InspectionTarget        string               // authoritative inspection-target hint for focused inspection turns
+	DestinationTarget       string               // authoritative destination hint for focused filesystem authoring turns
+	ToolProfile             string               // pipeline-selected focused tool profile for the active turn
+	ProofObligations        string               // compact pipeline-owned finalization criteria for the active turn
+	BudgetTier              int                  // 0=L0, 1=L1, 2=L2, 3=L3 — controls prompt compaction
+	Obsidian                *core.ObsidianConfig // optional Obsidian config for vault directive
 }
 
 // BuildSystemPrompt constructs the full system prompt from config sections.
@@ -120,6 +121,14 @@ func BuildSystemPrompt(cfg PromptConfig) string {
 	// 6a. Runtime-owned capability snapshot for introspection-shaped turns.
 	if cfg.CapabilitySummary != "" {
 		sections = append(sections, "## Capability Snapshot\n"+cfg.CapabilitySummary+"\n")
+	}
+
+	// 6a-bis. Authoritative configured-access facts for integration-access turns.
+	// These ground the model so it answers access questions truthfully in its
+	// own voice; they are model-facing context, never the user-facing answer
+	// (the leak fix removed the shortcut that emitted this block verbatim).
+	if strings.TrimSpace(cfg.ConfiguredAccessSummary) != "" {
+		sections = append(sections, "## Configured Access\n"+strings.TrimSpace(cfg.ConfiguredAccessSummary)+"\n")
 	}
 
 	// 6b. Inspection-target hint for focused filesystem inspection turns.

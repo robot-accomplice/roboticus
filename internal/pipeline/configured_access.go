@@ -12,8 +12,22 @@ const (
 	accessStateConfiguredNoAuth = "configured_auth_unverified"
 )
 
-// ConfiguredAccessSnapshot is the runtime-owned access truth used by
-// introspection shortcuts, agency policy, UI/API surfaces, and future soaks.
+// Scaffolding phrase constants shared by the producer (SummaryFor, below) and
+// the output-leak guard (SystemPromptLeakGuard). The snapshot is model-facing
+// grounding — it must reach the model but never the user — so these phrases are
+// also leak signatures. Defining them once keeps producer and guard from
+// drifting. configuredAccessAuthoritativeStateMarker is intentionally the bare
+// substring so it also matches the capability snapshot's "...authoritative
+// runtime state for capability questions" phrasing.
+const (
+	configuredAccessAuthoritativeStateMarker = "authoritative runtime state"
+	configuredAccessSnapshotHeader           = "Configured access snapshot (" + configuredAccessAuthoritativeStateMarker + "):"
+	configuredAccessNoInferDirective         = "Do not infer access from installed skills, selected tools, memory, filesystem paths, or generic integration wording."
+)
+
+// ConfiguredAccessSnapshot is the runtime-owned access truth injected into the
+// model prompt as grounding for integration-access turns, and used by agency
+// policy, UI/API surfaces, and future soaks.
 type ConfiguredAccessSnapshot struct {
 	Surfaces []ConfiguredAccessSurface
 }
@@ -158,7 +172,7 @@ func (s ConfiguredAccessSnapshot) SummaryFor(query string) string {
 		return ""
 	}
 	var sb strings.Builder
-	sb.WriteString("Configured access snapshot (authoritative runtime state):\n")
+	sb.WriteString(configuredAccessSnapshotHeader + "\n")
 	for _, surface := range s.Surfaces {
 		_, _ = fmt.Fprintf(&sb, "- %s: configured=%t, enabled=%t, read=%s, write=%s, reachability=%s, credential_proof=%s\n",
 			surface.Name,
@@ -173,7 +187,7 @@ func (s ConfiguredAccessSnapshot) SummaryFor(query string) string {
 			_, _ = fmt.Fprintf(&sb, "  evidence: %s\n", strings.Join(surface.Evidence, "; "))
 		}
 	}
-	sb.WriteString("Do not infer access from installed skills, selected tools, memory, filesystem paths, or generic integration wording.")
+	sb.WriteString(configuredAccessNoInferDirective)
 	return strings.TrimSpace(sb.String())
 }
 

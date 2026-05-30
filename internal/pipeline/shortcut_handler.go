@@ -119,59 +119,15 @@ func (h *HelpShortcut) Respond(_ string, ctx *ShortcutContext) string {
 	return ""
 }
 
-// ── IntrospectionShortcut ────────────────────────────────────────────────
-// Matches capability/introspection questions and answers from runtime-owned
-// summary state instead of sending the model into an exploratory tool loop.
-
-type IntrospectionShortcut struct{}
-
-func (i *IntrospectionShortcut) TryMatch(content string, ctx *ShortcutContext) *ShortcutMatch {
-	if ctx == nil || strings.TrimSpace(ctx.CapabilitySummary) == "" {
-		return nil
-	}
-	lower := strings.TrimSpace(strings.ToLower(content))
-	markers := []string{
-		"introspect",
-		"introspection",
-		"current subagent functionality",
-		"what can you do",
-		"what tools",
-		"available tools",
-		"capabilities",
-		"subagent functionality",
-		"what can your subagents do",
-	}
-	for _, marker := range markers {
-		if strings.Contains(lower, marker) {
-			return &ShortcutMatch{Confidence: 0.98, Handler: "introspection"}
-		}
-	}
-	return nil
-}
-
-func (i *IntrospectionShortcut) Respond(_ string, ctx *ShortcutContext) string {
-	return ctx.CapabilitySummary
-}
-
-// ── ConfiguredAccessShortcut ─────────────────────────────────────────────
-// Answers integration access questions from runtime-owned access facts instead
-// of letting the model infer access from skills, memory, or generic tool names.
-
-type ConfiguredAccessShortcut struct{}
-
-func (c *ConfiguredAccessShortcut) TryMatch(content string, ctx *ShortcutContext) *ShortcutMatch {
-	if ctx == nil || strings.TrimSpace(ctx.ConfiguredAccessSummary) == "" {
-		return nil
-	}
-	if !IsConfiguredAccessQuery(content) {
-		return nil
-	}
-	return &ShortcutMatch{Confidence: 0.99, Handler: "configured_access"}
-}
-
-func (c *ConfiguredAccessShortcut) Respond(_ string, ctx *ShortcutContext) string {
-	return ctx.ConfiguredAccessSummary
-}
+// Runtime-state introspection/configured-access questions are intentionally NOT
+// answered by a shortcut. Their runtime-owned snapshots are model-facing grounding
+// (they carry model-directed instructions like "Do not infer access from..."), so
+// emitting them verbatim leaks internal scaffolding to the user. These turns are
+// grounded by injecting the snapshot into the model prompt (see
+// agent.PromptConfig.CapabilitySummary / ConfiguredAccessSummary) and answered by
+// the model in platform voice, with the capability-truth guards preventing
+// confabulation. The former IntrospectionShortcut/ConfiguredAccessShortcut were
+// removed for this reason.
 
 // ── DefaultShortcutHandlers ───────────────────────────────────────────────
 
@@ -180,8 +136,6 @@ func DefaultShortcutHandlers() []ShortcutHandler {
 	return []ShortcutHandler{
 		&CronMutationContractShortcut{},
 		&DirectedAcknowledgementShortcut{},
-		&ConfiguredAccessShortcut{},
-		&IntrospectionShortcut{},
 	}
 }
 

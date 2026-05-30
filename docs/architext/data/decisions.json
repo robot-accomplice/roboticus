@@ -209,6 +209,16 @@
       "consequences": ["Correction quality now depends on embedder quality (see risk embedder-quality-foundational).", "Deterministic on the local n-gram embedding path; a remote embedding provider trades determinism for paraphrase recall and should be pinned.", "Expunging the lexical fallback is gated on making a quality embedder a required, surfaced default.", "The financial/action verification gate now fails closed on claim-level proof failures (proof_obligation_unmet, unsupported_absolute_claim, unresolved_contradicted_claim, weak_provenance_coverage) even after tool progress; softer narrative-tone findings remain suppressed by design."],
       "relatedNodes": ["guard-verifier-stage", "llm-service", "context-builder", "unified-pipeline"],
       "relatedFlows": []
+    },
+    {
+      "id": "capability-access-grounded-not-shortcut",
+      "status": "accepted",
+      "title": "Capability and configured-access questions are answered by the grounded model, not a verbatim runtime-state shortcut",
+      "context": "Runtime-owned capability and configured-access snapshots are model-facing grounding: they carry authoritative-state headers and model-directed instructions (e.g. 'Do not infer access from installed skills, selected tools, memory, filesystem paths, or generic integration wording'). ConfiguredAccessShortcut and IntrospectionShortcut short-circuited the model and returned these snapshots verbatim as the user-facing answer, leaking internal scaffolding to the user. The post-response guard chain ran on the shortcut output but had no guard that recognized model-facing scaffolding, so it passed clean.",
+      "decision": "ConfiguredAccessShortcut and IntrospectionShortcut are removed. The configured-access snapshot is injected into the model prompt as grounding (pipeline stagePrepareInference computes it onto the session; the daemon adapter maps it to agent.PromptConfig.ConfiguredAccessSummary under a '## Configured Access' section); the capability snapshot is already prompt-injected under '## Capability Snapshot'. The model answers in platform voice, grounded by the authoritative facts, with the capability-truth guards preventing confabulation. As defense-in-depth, SystemPromptLeakGuard's markers are extended with the scaffolding signatures (shared constants in configured_access.go) so any echo of model-facing scaffolding triggers a clean re-inference rather than reaching the user.",
+      "consequences": ["Capability/access answers are model-generated (subject to model quality) instead of deterministic; the capability-truth guards and the leak guard backstop bound the risk.", "The configured-access snapshot is computed once per integration-access turn in stagePrepareInference (was duplicated in the removed shortcut path).", "Adding new runtime-owned grounding scaffolding requires registering its signature with the leak guard to preserve the no-leak trust boundary.", "Aligns with the existing decision that product knowledge is a read-only tool, not a pre-LLM conversational shortcut."],
+      "relatedNodes": ["unified-pipeline", "context-builder", "guard-verifier-stage"],
+      "relatedFlows": []
     }
   ]
 }

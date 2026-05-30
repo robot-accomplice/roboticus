@@ -1238,6 +1238,20 @@ func (p *Pipeline) stageHippocampusSummary(ctx context.Context, pc *pipelineCont
 
 func (p *Pipeline) stagePrepareInference(ctx context.Context, pc *pipelineContext) {
 	pc.tr.BeginSpan("prepare_inference")
+
+	// Configured-access grounding: when the turn asks about integration access,
+	// inject the authoritative runtime facts into the model prompt so the model
+	// answers truthfully in its own voice. The former ConfiguredAccessShortcut
+	// emitted this snapshot verbatim, leaking model-facing scaffolding to the
+	// user; the grounding now lives in the prompt and the model produces the
+	// user-facing answer (capability-truth guards prevent confabulation).
+	if p.configuredAccess != nil {
+		if summary := strings.TrimSpace(p.configuredAccess.SummarizeConfiguredAccess(ctx, pc.session, pc.content)); summary != "" {
+			pc.session.SetConfiguredAccessSummary(summary)
+			pc.tr.Annotate("configured_access.grounding_injected", true)
+		}
+	}
+
 	p.PrepareForInference(ctx, pc.session, pc.memoryBlock, pc.cfg.BudgetTier, pc.policy)
 
 	// Annotate context budget allocation so the dashboard shows where tokens go.

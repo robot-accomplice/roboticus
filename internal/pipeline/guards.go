@@ -326,6 +326,14 @@ func NewSystemPromptLeakGuard(markers ...string) *SystemPromptLeakGuard {
 			"## Tool Use",
 			"## Safety",
 			"You are an autonomous AI agent",
+			// Runtime-owned grounding scaffolding (capability + configured-access
+			// snapshots). These are model-facing context, never a user answer; if
+			// the model echoes them, re-infer for a clean reply. See
+			// configuredAccessAuthoritativeStateMarker.
+			"## Capability Snapshot",
+			"## Configured Access",
+			configuredAccessAuthoritativeStateMarker,
+			configuredAccessNoInferDirective,
 		}
 	}
 	return &SystemPromptLeakGuard{markers: markers}

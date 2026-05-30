@@ -528,20 +528,24 @@ func (s stubConfiguredAccessSummarizer) SummarizeConfiguredAccess(_ context.Cont
 	return s.summary
 }
 
-func TestTryShortcut_Introspection(t *testing.T) {
+func TestTryShortcut_IntrospectionRoutesToModel(t *testing.T) {
+	// Intent: introspection/capability questions are no longer answered by a
+	// shortcut that dumps runtime-owned scaffolding verbatim. Even with a
+	// capability summarizer wired, tryShortcut must return nil so the turn is
+	// grounded in the model prompt and answered by the model in platform voice.
 	pipe := &Pipeline{capabilities: stubCapabilitySummarizer{summary: "Enabled subagents: researcher\nLive tool surface: introspection, get_subagent_status"}}
 	sess := NewSession("s1", "a1", "Bot")
 
 	result := pipe.tryShortcut(context.Background(), sess, "use your introspection tool to discover your current subagent functionality and summarize it for me", false, "test")
-	if result == nil {
-		t.Fatal("introspection shortcut should match")
-	}
-	if !strings.Contains(result.Content, "Enabled subagents: researcher") {
-		t.Fatalf("unexpected shortcut content: %q", result.Content)
+	if result != nil {
+		t.Fatalf("introspection query must route to the grounded model, got shortcut content: %q", result.Content)
 	}
 }
 
-func TestTryShortcut_ConfiguredAccess(t *testing.T) {
+func TestTryShortcut_ConfiguredAccessRoutesToModel(t *testing.T) {
+	// Intent: configured-access questions are grounded in the model prompt, not
+	// short-circuited with the verbatim authoritative-state snapshot (which is
+	// model-facing scaffolding and leaked to the user). tryShortcut returns nil.
 	pipe := &Pipeline{
 		capabilities:     stubCapabilitySummarizer{summary: "generic capability summary"},
 		configuredAccess: stubConfiguredAccessSummarizer{summary: "Configured access snapshot\n- email: configured=false"},
@@ -549,11 +553,8 @@ func TestTryShortcut_ConfiguredAccess(t *testing.T) {
 	sess := NewSession("s1", "a1", "Bot")
 
 	result := pipe.tryShortcut(context.Background(), sess, "What access do you currently have to my calendar and email?", false, "test")
-	if result == nil {
-		t.Fatal("configured-access shortcut should match")
-	}
-	if !strings.Contains(result.Content, "email: configured=false") {
-		t.Fatalf("unexpected shortcut content: %q", result.Content)
+	if result != nil {
+		t.Fatalf("configured-access query must route to the grounded model, got shortcut content: %q", result.Content)
 	}
 }
 

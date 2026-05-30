@@ -33,6 +33,23 @@ func TestBuildSystemPrompt_FirmwareAlwaysPresentAndFirst(t *testing.T) {
 	}
 }
 
+func TestBuildSystemPrompt_ContainsConfiguredAccessSnapshot(t *testing.T) {
+	// Intent: when the runtime has authoritative configured-access facts for the
+	// turn, those facts must reach the MODEL as grounding so the model answers
+	// access questions truthfully in its own voice. This is the grounding that
+	// replaces the removed ConfiguredAccessShortcut: without it, removing the
+	// shortcut would regress to capability confabulation (prod issue #5).
+	const facts = "- calendar: configured=false, enabled=false"
+	cfg := PromptConfig{AgentName: "Roboticus", ConfiguredAccessSummary: facts}
+	prompt := BuildSystemPrompt(cfg)
+	if !strings.Contains(prompt, "## Configured Access") {
+		t.Error("configured-access snapshot should be injected under its own section header")
+	}
+	if !strings.Contains(prompt, facts) {
+		t.Error("model prompt must carry the authoritative configured-access facts")
+	}
+}
+
 func TestBuildSystemPrompt_ContainsVersion(t *testing.T) {
 	cfg := PromptConfig{AgentName: "Bot", Version: "1.0.0"}
 	prompt := BuildSystemPrompt(cfg)
