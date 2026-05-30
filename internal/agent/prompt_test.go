@@ -33,6 +33,17 @@ func TestBuildSystemPrompt_FirmwareAlwaysPresentAndFirst(t *testing.T) {
 	}
 }
 
+func TestBuildSystemPrompt_ExplainsToolCatalogHydration(t *testing.T) {
+	// Intent: the model must be told that catalog tools aren't directly callable
+	// until hydrated via request_tools, and that memory recall is always available.
+	cfg := PromptConfig{AgentName: "Roboticus", ToolNames: []string{"recall_memory"}}
+	prompt := BuildSystemPrompt(cfg)
+	low := strings.ToLower(prompt)
+	if !strings.Contains(low, "request_tools") || !strings.Contains(low, "catalog") {
+		t.Fatal("tool-use guidance must explain hydrating catalog tools via request_tools")
+	}
+}
+
 func TestBuildSystemPrompt_ContainsConfiguredAccessSnapshot(t *testing.T) {
 	// Intent: when the runtime has authoritative configured-access facts for the
 	// turn, those facts must reach the MODEL as grounding so the model answers
