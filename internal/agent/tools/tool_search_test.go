@@ -340,6 +340,72 @@ func TestCosineSimilarity_EdgeCases(t *testing.T) {
 	}
 }
 
+// TestSearchAndPruneWithCatalog_HeadAndCatalogSplit pins the native-head /
+// catalog split contract: pinned tools + exactly defaultNativeHead top-ranked
+// non-pinned tools land in the native band; every other ranked tool appears
+// in the catalog band with a non-empty Name and Description; the two bands
+// are disjoint and together cover all input tools.
+func TestSearchAndPruneWithCatalog_HeadAndCatalogSplit(t *testing.T) {
+	// 1 pinned + 8 scored tools. Query = {1,0}; embeddings give strictly
+	// decreasing cosine so ranking is deterministic.
+	tools := []*ToolDescriptor{
+		{Name: "pinned_tool", Description: "desc of pinned_tool", Source: ToolSourceBuiltIn, TokenCost: 50, Embedding: []float32{0.5, 0.5}},
+		{Name: "tool_a", Description: "desc of tool_a", Source: ToolSourceBuiltIn, TokenCost: 50, Embedding: []float32{1.0, 0.0}},
+		{Name: "tool_b", Description: "desc of tool_b", Source: ToolSourceBuiltIn, TokenCost: 50, Embedding: []float32{0.9, 0.1}},
+		{Name: "tool_c", Description: "desc of tool_c", Source: ToolSourceBuiltIn, TokenCost: 50, Embedding: []float32{0.8, 0.2}},
+		{Name: "tool_d", Description: "desc of tool_d", Source: ToolSourceBuiltIn, TokenCost: 50, Embedding: []float32{0.7, 0.3}},
+		{Name: "tool_e", Description: "desc of tool_e", Source: ToolSourceBuiltIn, TokenCost: 50, Embedding: []float32{0.6, 0.4}},
+		{Name: "tool_f", Description: "desc of tool_f", Source: ToolSourceBuiltIn, TokenCost: 50, Embedding: []float32{0.5, 0.5}},
+		{Name: "tool_g", Description: "desc of tool_g", Source: ToolSourceBuiltIn, TokenCost: 50, Embedding: []float32{0.4, 0.6}},
+		{Name: "tool_h", Description: "desc of tool_h", Source: ToolSourceBuiltIn, TokenCost: 50, Embedding: []float32{0.3, 0.7}},
+	}
+	query := []float32{1.0, 0.0}
+
+	cfg := ToolSearchConfig{
+		TopK:              15,
+		TokenBudget:       100_000, // large: budget never cuts
+		MCPLatencyPenalty: 0.0,
+		AlwaysInclude:     []string{"pinned_tool"},
+	}
+
+	native, catalog := SearchAndPruneWithCatalog(tools, query, cfg)
+
+	// Native band: pinned + defaultNativeHead non-pinned.
+	wantNative := 1 + defaultNativeHead
+	if len(native) != wantNative {
+		t.Fatalf("native band len = %d; want %d (1 pinned + defaultNativeHead=%d)", len(native), wantNative, defaultNativeHead)
+	}
+	nativeNames := make(map[string]struct{}, len(native))
+	for _, r := range native {
+		nativeNames[r.Descriptor.Name] = struct{}{}
+	}
+	if _, ok := nativeNames["pinned_tool"]; !ok {
+		t.Fatal("pinned_tool must be in native band")
+	}
+
+	// Catalog band: remaining tools, non-overlapping with native.
+	wantCatalog := len(tools) - wantNative
+	if len(catalog) != wantCatalog {
+		t.Fatalf("catalog band len = %d; want %d", len(catalog), wantCatalog)
+	}
+	for _, e := range catalog {
+		if e.Name == "" {
+			t.Fatal("catalog entry has empty Name")
+		}
+		if e.Description == "" {
+			t.Fatalf("catalog entry %q has empty Description", e.Name)
+		}
+		if _, ok := nativeNames[e.Name]; ok {
+			t.Fatalf("catalog entry %q also appears in native band (overlap)", e.Name)
+		}
+	}
+
+	// Together they cover all tools.
+	if len(native)+len(catalog) != len(tools) {
+		t.Fatalf("native(%d)+catalog(%d) != tools(%d)", len(native), len(catalog), len(tools))
+	}
+}
+
 // Helpers for tests.
 
 func extractNames(ranked []RankedTool) []string {

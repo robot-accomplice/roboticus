@@ -131,6 +131,19 @@ type ToolSearchConfig struct {
 	AlwaysInclude []string
 }
 
+// defaultNativeHead is how many top embedder-ranked non-pinned tools are sent
+// to the model as full native schemas each turn. The rest become the catalog
+// the model can hydrate on demand via request_tools. Small to keep the resident
+// surface thin while covering the common "turn needs the obvious tool" case.
+const defaultNativeHead = 5
+
+// ToolCatalogEntry is a thin, embedder-ranked catalog row: enough for the model
+// to decide whether to hydrate the full schema via request_tools, no schema.
+type ToolCatalogEntry struct {
+	Name        string
+	Description string
+}
+
 // DefaultToolSearchConfig returns the Go defaults for tool search.
 // Operators override via [tool_search] in roboticus.toml (see
 // core.ToolSearchConfig). Ranking knobs match Rust's
@@ -355,6 +368,31 @@ func SearchAndPrune(tools []*ToolDescriptor, queryEmbedding []float32, config To
 	}
 
 	return selected, stats
+}
+
+// SearchAndPruneWithCatalog ranks tools (embedder cosine, identical to
+// SearchAndPrune) and splits them into a native band (always-include pinned +
+// the top defaultNativeHead non-pinned within TopK/budget) and a catalog band
+// (every remaining ranked tool as a name+description entry). Reachability of
+// catalog tools never depends on ranking quality — only their ordering does.
+func SearchAndPruneWithCatalog(tools []*ToolDescriptor, queryEmbedding []float32, config ToolSearchConfig) ([]RankedTool, []ToolCatalogEntry) {
+	headCfg := config
+	headCfg.TopK = len(config.AlwaysInclude) + defaultNativeHead
+	native, _ := SearchAndPrune(tools, queryEmbedding, headCfg)
+
+	inNative := make(map[string]struct{}, len(native))
+	for _, r := range native {
+		inNative[r.Descriptor.Name] = struct{}{}
+	}
+	ranked := RankTools(tools, queryEmbedding, config)
+	catalog := make([]ToolCatalogEntry, 0, len(ranked))
+	for _, r := range ranked {
+		if _, ok := inNative[r.Descriptor.Name]; ok {
+			continue
+		}
+		catalog = append(catalog, ToolCatalogEntry{Name: r.Descriptor.Name, Description: r.Descriptor.Description})
+	}
+	return native, catalog
 }
 
 // cosineSimilarity computes the cosine similarity of two float32
