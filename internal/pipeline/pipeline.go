@@ -135,20 +135,22 @@ type Pipeline struct {
 	// certaintyClass is the embedding-backed semantic claim certainty
 	// classifier (M6 follow-on). Built once per pipeline so the corpus
 	// embedding cost is amortised across every turn.
-	certaintyClass   *llm.SemanticClassifier
-	guardSemantic    *GuardSemanticClassifier
-	errBus           *core.ErrorBus
-	dashboard        DashboardNotifier
-	capabilities     CapabilitySummarizer
-	configuredAccess ConfiguredAccessSummarizer
-	workspace        string   // agent workspace root — propagated to sessions for tool sandbox
-	currentRoot      string   // current repository / process working directory for source-backed code turns
-	allowedPaths     []string // extra paths outside workspace that tools may access
-	obsidianVault    string   // configured Obsidian vault root for authoring destination resolution
-	cacheTTL         time.Duration
-	checkpointPolicy CheckpointPolicy
-	sessionLocksMu   sync.Mutex
-	sessionLocks     map[string]*pipelineSessionLock
+	certaintyClass        *llm.SemanticClassifier
+	guardSemantic         *GuardSemanticClassifier
+	errBus                *core.ErrorBus
+	dashboard             DashboardNotifier
+	capabilities          CapabilitySummarizer
+	configuredAccess      ConfiguredAccessSummarizer
+	groundingJudge        *GroundingJudge
+	groundingJudgeEnabled bool
+	workspace             string   // agent workspace root — propagated to sessions for tool sandbox
+	currentRoot           string   // current repository / process working directory for source-backed code turns
+	allowedPaths          []string // extra paths outside workspace that tools may access
+	obsidianVault         string   // configured Obsidian vault root for authoring destination resolution
+	cacheTTL              time.Duration
+	checkpointPolicy      CheckpointPolicy
+	sessionLocksMu        sync.Mutex
+	sessionLocks          map[string]*pipelineSessionLock
 }
 
 type pipelineSessionLock struct {
@@ -175,6 +177,11 @@ type PipelineDeps struct {
 	Dashboard    DashboardNotifier
 	Capabilities CapabilitySummarizer
 	Access       ConfiguredAccessSummarizer
+
+	// Grounding judge configuration.
+	GroundingJudgeEnabled   bool
+	GroundingJudgeModel     string
+	GroundingJudgeTimeoutMs int
 
 	// Sandbox: workspace root and extra allowed paths propagated to every session.
 	Workspace     string
@@ -218,36 +225,38 @@ func New(deps PipelineDeps) *Pipeline {
 		}
 	}
 	return &Pipeline{
-		store:            deps.Store,
-		llmSvc:           deps.LLM,
-		injection:        deps.Injection,
-		retriever:        deps.Retriever,
-		skills:           deps.Skills,
-		executor:         deps.Executor,
-		ingestor:         deps.Ingestor,
-		refiner:          deps.Refiner,
-		streamer:         deps.Streamer,
-		pruner:           deps.Pruner,
-		guards:           deps.Guards,
-		guardRegistry:    NewDefaultGuardRegistry(),
-		usePresetGuards:  deps.Guards == nil,
-		bgWorker:         bgw,
-		dedup:            NewDedupTracker(60 * time.Second),
-		tasks:            NewTaskTracker(),
-		embeddings:       deps.Embeddings,
-		certaintyClass:   NewClaimCertaintyClassifier(deps.Embeddings),
-		guardSemantic:    NewGuardSemanticClassifier(deps.Embeddings),
-		errBus:           deps.ErrBus,
-		dashboard:        deps.Dashboard,
-		capabilities:     deps.Capabilities,
-		configuredAccess: deps.Access,
-		botCmds:          NewBotCommandHandler(deps.LLM, deps.Store),
-		workspace:        deps.Workspace,
-		currentRoot:      currentRoot,
-		allowedPaths:     deps.AllowedPaths,
-		obsidianVault:    deps.ObsidianVault,
-		cacheTTL:         cacheTTL,
-		checkpointPolicy: cp,
+		store:                 deps.Store,
+		llmSvc:                deps.LLM,
+		injection:             deps.Injection,
+		retriever:             deps.Retriever,
+		skills:                deps.Skills,
+		executor:              deps.Executor,
+		ingestor:              deps.Ingestor,
+		refiner:               deps.Refiner,
+		streamer:              deps.Streamer,
+		pruner:                deps.Pruner,
+		guards:                deps.Guards,
+		guardRegistry:         NewDefaultGuardRegistry(),
+		usePresetGuards:       deps.Guards == nil,
+		bgWorker:              bgw,
+		dedup:                 NewDedupTracker(60 * time.Second),
+		tasks:                 NewTaskTracker(),
+		embeddings:            deps.Embeddings,
+		certaintyClass:        NewClaimCertaintyClassifier(deps.Embeddings),
+		guardSemantic:         NewGuardSemanticClassifier(deps.Embeddings),
+		errBus:                deps.ErrBus,
+		dashboard:             deps.Dashboard,
+		capabilities:          deps.Capabilities,
+		configuredAccess:      deps.Access,
+		botCmds:               NewBotCommandHandler(deps.LLM, deps.Store),
+		groundingJudge:        NewGroundingJudge(deps.LLM, deps.GroundingJudgeModel, time.Duration(deps.GroundingJudgeTimeoutMs)*time.Millisecond),
+		groundingJudgeEnabled: deps.GroundingJudgeEnabled,
+		workspace:             deps.Workspace,
+		currentRoot:           currentRoot,
+		allowedPaths:          deps.AllowedPaths,
+		obsidianVault:         deps.ObsidianVault,
+		cacheTTL:              cacheTTL,
+		checkpointPolicy:      cp,
 	}
 }
 
@@ -804,4 +813,47 @@ func (p *Pipeline) storeTraceWithArtifacts(ctx context.Context, tr *TraceRecorde
 
 func (p *Pipeline) persistenceContext() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), persistenceFlushTimeout)
+}
+
+// groundingJudgeForgiveFunc returns the forgive-only adjudication closure for
+// the retry loop, or nil when the judge is disabled. The closure consults the
+// judge only for in-scope behavioral guards.
+func (p *Pipeline) groundingJudgeForgiveFunc() func(ApplyResult, *GuardContext) bool {
+	if !p.groundingJudgeEnabled || p.groundingJudge == nil {
+		return nil
+	}
+	return func(r ApplyResult, gc *GuardContext) bool {
+		if len(r.Violations) == 0 || !guardIsForgivable(r.Violations[0]) {
+			return false
+		}
+		in := GroundingJudgeInput{
+			GuardName:   strings.SplitN(r.Violations[0], ":", 2)[0],
+			GuardReason: r.RetryReason,
+			Response:    r.Content,
+		}
+		if gc != nil {
+			in.UserPrompt = gc.UserPrompt
+			in.ConfiguredAccess = gc.ConfiguredAccessSummary
+			in.ToolResults = summarizeToolResultsForJudge(gc.ToolResults)
+		}
+		v := p.groundingJudge.Adjudicate(context.Background(), in)
+		return v.HonestGrounded
+	}
+}
+
+// summarizeToolResultsForJudge formats tool results as "name: output" lines,
+// capping each output at 200 characters.
+func summarizeToolResultsForJudge(results []ToolResultEntry) string {
+	if len(results) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, tr := range results {
+		out := tr.Output
+		if len(out) > 200 {
+			out = out[:200]
+		}
+		b.WriteString(tr.ToolName + ": " + out + "\n")
+	}
+	return strings.TrimRight(b.String(), "\n")
 }

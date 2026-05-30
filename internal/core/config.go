@@ -173,6 +173,9 @@ type AgentConfig struct {
 	MaxOutputRetries            int     `json:"max_output_retries" toml:"max_output_retries" mapstructure:"max_output_retries"`                                  // Rust parity: 2 default
 	RetirementSuccessThreshold  float64 `json:"retirement_success_threshold" toml:"retirement_success_threshold" mapstructure:"retirement_success_threshold"`    // Rust parity: 0.7 default
 	RetirementMinDelegations    int     `json:"retirement_min_delegations" toml:"retirement_min_delegations" mapstructure:"retirement_min_delegations"`          // Rust parity: 10 default
+	GroundingJudgeEnabled       bool    `json:"grounding_judge_enabled" toml:"grounding_judge_enabled" mapstructure:"grounding_judge_enabled"`
+	GroundingJudgeModel         string  `json:"grounding_judge_model" toml:"grounding_judge_model" mapstructure:"grounding_judge_model"`
+	GroundingJudgeTimeoutMs     int     `json:"grounding_judge_timeout_ms" toml:"grounding_judge_timeout_ms" mapstructure:"grounding_judge_timeout_ms"`
 }
 
 // ServerConfig holds HTTP server settings.

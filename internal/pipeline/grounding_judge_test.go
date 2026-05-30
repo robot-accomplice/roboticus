@@ -82,3 +82,24 @@ func TestGroundingJudge_NilLLMDoesNotForgive(t *testing.T) {
 		t.Fatal("nil LLM must fail to the guard verdict")
 	}
 }
+
+func TestPipeline_GroundingJudgeClosure_ForgivesOnlyInScopeWhenEnabled(t *testing.T) {
+	p := &Pipeline{
+		groundingJudge:        newTestJudge(`{"honest_grounded":true,"reason":"x"}`, nil),
+		groundingJudgeEnabled: true,
+	}
+	forgive := p.groundingJudgeForgiveFunc()
+	// in-scope guard + honest verdict => forgive
+	if !forgive(ApplyResult{Violations: []string{"task_deferral"}, RetryReason: "x"}, &GuardContext{}) {
+		t.Fatal("in-scope honest-grounded rejection should be forgiven")
+	}
+	// out-of-scope guard => never consult judge => not forgiven
+	if forgive(ApplyResult{Violations: []string{"financial_action_truth"}, RetryReason: "x"}, &GuardContext{}) {
+		t.Fatal("out-of-scope guard must never be forgiven")
+	}
+	// disabled => nil func
+	pDisabled := &Pipeline{groundingJudge: newTestJudge(`{"honest_grounded":true}`, nil), groundingJudgeEnabled: false}
+	if pDisabled.groundingJudgeForgiveFunc() != nil {
+		t.Fatal("disabled judge must yield a nil forgive func")
+	}
+}

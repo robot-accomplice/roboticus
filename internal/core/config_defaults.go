@@ -28,6 +28,8 @@ func DefaultConfig() Config {
 			MaxOutputRetries:            2,          // Rust parity
 			RetirementSuccessThreshold:  0.7,        // Rust parity
 			RetirementMinDelegations:    10,         // Rust parity
+			GroundingJudgeEnabled:       true,
+			GroundingJudgeTimeoutMs:     6000,
 		},
 		Server: ServerConfig{
 			Port:                      DefaultServerPort,

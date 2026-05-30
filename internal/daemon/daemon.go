@@ -765,6 +765,9 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 			Enabled:       cfg.Context.CheckpointEnabled,
 			IntervalTurns: cfg.Context.CheckpointIntervalTurns,
 		},
+		GroundingJudgeEnabled:   cfg.Agent.GroundingJudgeEnabled,
+		GroundingJudgeModel:     cfg.Agent.GroundingJudgeModel,
+		GroundingJudgeTimeoutMs: cfg.Agent.GroundingJudgeTimeoutMs,
 	})
 
 	bootStep(10, steps, "Pipeline assembled")
