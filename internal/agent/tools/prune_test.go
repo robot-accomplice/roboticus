@@ -18,8 +18,8 @@ import (
 func TestSelectToolDefsWithCatalog_NativeCallableCatalogThin(t *testing.T) {
 	// Register pinned tools + enough extras to produce a non-empty catalog band.
 	// Use zero-dependency builtins only (no db.Store, no vault path required).
-	// We pin get_runtime_context and obsidian_write (both in DefaultToolSearchConfig
-	// AlwaysInclude), plus enough extras to exceed defaultNativeHead+pinned so the
+	// get_runtime_context is in the DefaultToolSearchConfig always-native floor;
+	// we register enough additional tools to exceed the native cap (TopK) so the
 	// catalog band is non-empty.
 	reg := NewRegistry()
 	reg.Register(&RuntimeContextTool{})
