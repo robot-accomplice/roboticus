@@ -34,7 +34,7 @@ func TestToolSearchAlwaysIncludeReconciled(t *testing.T) {
 	if !reflect.DeepEqual(pkgSorted, cfgSorted) {
 		t.Fatalf("AlwaysInclude drift detected\n  agenttools.DefaultToolSearchConfig(): %v\n  core.DefaultConfig().ToolSearch:      %v", pkgSorted, cfgSorted)
 	}
-	for _, want := range []string{"obsidian_write", "get_runtime_context", "introspect", "list-available-skills", "compose-skill", "orchestrate-subagents", "request_tools"} {
+	for _, want := range []string{"request_tools", "recall_memory", "search_memories", "get_memory_stats", "introspect", "get_runtime_context"} {
 		found := false
 		for _, n := range pkgSorted {
 			if n == want {

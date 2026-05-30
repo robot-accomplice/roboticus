@@ -245,8 +245,8 @@ func TestSearchAndPrune_PreservesDescriptorOrderOnEqualScores(t *testing.T) {
 // every pin is guaranteed to survive ranking — there are no silent no-op pins.
 func TestDefaultToolSearchConfig_MatchesRustParity(t *testing.T) {
 	cfg := DefaultToolSearchConfig()
-	if cfg.TopK != 15 {
-		t.Fatalf("TopK = %d; want 15 (Rust parity)", cfg.TopK)
+	if cfg.TopK != 9 {
+		t.Fatalf("TopK = %d; want 9 (floor+ranked cap)", cfg.TopK)
 	}
 	if cfg.TokenBudget != 4000 {
 		t.Fatalf("TokenBudget = %d; want 4000 (Rust parity)", cfg.TokenBudget)
@@ -255,21 +255,12 @@ func TestDefaultToolSearchConfig_MatchesRustParity(t *testing.T) {
 		t.Fatalf("MCPLatencyPenalty = %v; want 0.05 (Rust parity)", cfg.MCPLatencyPenalty)
 	}
 	wantIncludes := map[string]bool{
-		"recall_memory":         true, // Go improvement (SYS-03-005)
-		"search_memories":       true, // Go improvement (SYS-03-005)
-		"get_memory_stats":      true, // Rust parity
-		"get_runtime_context":   true, // Rust parity
-		"get_subagent_status":   true, // broader Go-native status surface
-		"introspect":            true, // canonical runtime capability discovery
-		"list-subagent-roster":  true, // restored runtime inventory surface
-		"list-available-skills": true, // restored runtime inventory surface
-		"compose-skill":         true, // restored runtime skill composition surface
-		"compose-subagent":      true, // restored runtime composition surface
-		"orchestrate-subagents": true, // restored runtime orchestration surface
-		"task-status":           true, // restored delegated task inspection surface
-		"list-open-tasks":       true, // restored delegated task inventory surface
-		"obsidian_write":        true, // explicit configured-vault authoring surface
-		"request_tools":         true, // v1.1.0 catalog hydration — always resident
+		"request_tools":       true, // v1.1.0 catalog hydration — always resident
+		"recall_memory":       true, // Go improvement (SYS-03-005)
+		"search_memories":     true, // Go improvement (SYS-03-005)
+		"get_memory_stats":    true, // Rust parity
+		"introspect":          true, // canonical runtime capability discovery
+		"get_runtime_context": true, // Rust parity
 	}
 	if len(cfg.AlwaysInclude) != len(wantIncludes) {
 		t.Fatalf("AlwaysInclude = %v; want %d entries: %v", cfg.AlwaysInclude, len(wantIncludes), wantIncludes)
@@ -341,11 +332,11 @@ func TestCosineSimilarity_EdgeCases(t *testing.T) {
 	}
 }
 
-// TestSearchAndPruneWithCatalog_HeadAndCatalogSplit pins the native-head /
-// catalog split contract: pinned tools + exactly defaultNativeHead top-ranked
-// non-pinned tools land in the native band; every other ranked tool appears
-// in the catalog band with a non-empty Name and Description; the two bands
-// are disjoint and together cover all input tools.
+// TestSearchAndPruneWithCatalog_HeadAndCatalogSplit pins the TopK-based split
+// contract: the native band = always-include floor + top query-ranked tools up
+// to config.TopK; the catalog band = every remaining ranked tool as a thin
+// name+description row. The split is at the same boundary as SearchAndPrune,
+// so the two bands are disjoint and together cover all input tools.
 func TestSearchAndPruneWithCatalog_HeadAndCatalogSplit(t *testing.T) {
 	// 1 pinned + 8 scored tools. Query = {1,0}; embeddings give strictly
 	// decreasing cosine so ranking is deterministic.
@@ -362,8 +353,9 @@ func TestSearchAndPruneWithCatalog_HeadAndCatalogSplit(t *testing.T) {
 	}
 	query := []float32{1.0, 0.0}
 
+	// TopK=3: native = 1 pinned + top 2 ranked (tool_a, tool_b). Catalog = remaining 6.
 	cfg := ToolSearchConfig{
-		TopK:              15,
+		TopK:              3,
 		TokenBudget:       100_000, // large: budget never cuts
 		MCPLatencyPenalty: 0.0,
 		AlwaysInclude:     []string{"pinned_tool"},
@@ -371,11 +363,22 @@ func TestSearchAndPruneWithCatalog_HeadAndCatalogSplit(t *testing.T) {
 
 	native, catalog := SearchAndPruneWithCatalog(tools, query, cfg)
 
-	// Native band: pinned + defaultNativeHead non-pinned.
-	wantNative := 1 + defaultNativeHead
-	if len(native) != wantNative {
-		t.Fatalf("native band len = %d; want %d (1 pinned + defaultNativeHead=%d)", len(native), wantNative, defaultNativeHead)
+	// Native must equal SearchAndPrune with the same config (same names, same order).
+	wantNative, _ := SearchAndPrune(tools, query, cfg)
+	if len(native) != len(wantNative) {
+		t.Fatalf("native band len = %d; want %d (same as SearchAndPrune)", len(native), len(wantNative))
 	}
+	for i := range wantNative {
+		if native[i].Descriptor.Name != wantNative[i].Descriptor.Name {
+			t.Fatalf("native[%d] = %q; want %q", i, native[i].Descriptor.Name, wantNative[i].Descriptor.Name)
+		}
+	}
+
+	// Native has exactly TopK=3 tools (1 pinned + top 2 ranked).
+	if len(native) != 3 {
+		t.Fatalf("native band len = %d; want 3 (TopK=3: 1 pinned + 2 ranked)", len(native))
+	}
+
 	nativeNames := make(map[string]struct{}, len(native))
 	for _, r := range native {
 		nativeNames[r.Descriptor.Name] = struct{}{}
@@ -383,9 +386,15 @@ func TestSearchAndPruneWithCatalog_HeadAndCatalogSplit(t *testing.T) {
 	if _, ok := nativeNames["pinned_tool"]; !ok {
 		t.Fatal("pinned_tool must be in native band")
 	}
+	// The two highest-scored non-pinned tools (tool_a, tool_b) must be in native.
+	for _, name := range []string{"tool_a", "tool_b"} {
+		if _, ok := nativeNames[name]; !ok {
+			t.Fatalf("%q must be in native band (top-2 ranked)", name)
+		}
+	}
 
-	// Catalog band: remaining tools, non-overlapping with native.
-	wantCatalog := len(tools) - wantNative
+	// Catalog band: remaining 6 tools, non-overlapping with native.
+	wantCatalog := len(tools) - 3
 	if len(catalog) != wantCatalog {
 		t.Fatalf("catalog band len = %d; want %d", len(catalog), wantCatalog)
 	}

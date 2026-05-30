@@ -131,11 +131,9 @@ type ToolSearchConfig struct {
 	AlwaysInclude []string
 }
 
-// defaultNativeHead is how many top embedder-ranked non-pinned tools are sent
-// to the model as full native schemas each turn. The rest become the catalog
-// the model can hydrate on demand via request_tools. Small to keep the resident
-// surface thin while covering the common "turn needs the obvious tool" case.
-const defaultNativeHead = 5
+// defaultNativeTopK is the default native tool cap: the floor (always-include
+// pinned tools) plus a small query-ranked head; the rest go to the catalog.
+const defaultNativeTopK = 9
 
 // ToolCatalogEntry is a thin, embedder-ranked catalog row: enough for the model
 // to decide whether to hydrate the full schema via request_tools, no schema.
@@ -162,25 +160,16 @@ type ToolCatalogEntry struct {
 // derive the authoritative operator values.
 func DefaultToolSearchConfig() ToolSearchConfig {
 	return ToolSearchConfig{
-		TopK:              15,
+		TopK:              defaultNativeTopK,
 		TokenBudget:       4000,
 		MCPLatencyPenalty: 0.05,
 		AlwaysInclude: []string{
+			"request_tools",
 			"recall_memory",
 			"search_memories",
 			"get_memory_stats",
-			"get_runtime_context",
-			"get_subagent_status",
 			"introspect",
-			"obsidian_write",
-			"list-subagent-roster",
-			"list-available-skills",
-			"compose-skill",
-			"compose-subagent",
-			"orchestrate-subagents",
-			"task-status",
-			"list-open-tasks",
-			"request_tools",
+			"get_runtime_context",
 		},
 	}
 }
@@ -372,15 +361,12 @@ func SearchAndPrune(tools []*ToolDescriptor, queryEmbedding []float32, config To
 }
 
 // SearchAndPruneWithCatalog ranks tools (embedder cosine, identical to
-// SearchAndPrune) and splits them into a native band (always-include pinned +
-// the top defaultNativeHead non-pinned within TopK/budget) and a catalog band
-// (every remaining ranked tool as a name+description entry). Reachability of
-// catalog tools never depends on ranking quality — only their ordering does.
+// SearchAndPrune) and returns the native band — the always-include floor plus
+// the top query-ranked tools up to config.TopK — together with a catalog band
+// of every remaining ranked tool as a thin name+description row. The split is
+// at the same boundary as the native sent set, so a tool is never in both.
 func SearchAndPruneWithCatalog(tools []*ToolDescriptor, queryEmbedding []float32, config ToolSearchConfig) ([]RankedTool, []ToolCatalogEntry) {
-	headCfg := config
-	headCfg.TopK = len(config.AlwaysInclude) + defaultNativeHead
-	native, _ := SearchAndPrune(tools, queryEmbedding, headCfg)
-
+	native, _ := SearchAndPrune(tools, queryEmbedding, config)
 	inNative := make(map[string]struct{}, len(native))
 	for _, r := range native {
 		inNative[r.Descriptor.Name] = struct{}{}
