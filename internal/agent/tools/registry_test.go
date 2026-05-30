@@ -135,3 +135,18 @@ func TestRegistry_Get_IntrospectionAlias(t *testing.T) {
 		t.Fatal("alias lookup should not replace canonical tool instance")
 	}
 }
+
+func TestMemoryRecallFloor_IsFirstClassRegardlessOfConfig(t *testing.T) {
+	floor := MemoryRecallFloor()
+	for _, want := range []string{"recall_memory", "search_memories"} {
+		found := false
+		for _, n := range floor {
+			if n == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("%q must be in the memory-recall floor", want)
+		}
+	}
+}

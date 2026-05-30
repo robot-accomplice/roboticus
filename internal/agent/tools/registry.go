@@ -212,6 +212,17 @@ func (r *Registry) Names() []string {
 	return names
 }
 
+// memoryRecallFloor names the memory tools that must always be resident-native
+// and directly callable, independent of operator AlwaysInclude config. Memory
+// recall is a first-class capability at all times; it is never demoted into the
+// catalog/hydration band.
+var memoryRecallFloor = []string{"recall_memory", "search_memories", "get_memory_stats"}
+
+// MemoryRecallFloor returns the always-resident memory-recall tool names.
+func MemoryRecallFloor() []string {
+	return append([]string(nil), memoryRecallFloor...)
+}
+
 // NamesWithDescriptions returns (name, description) pairs for all registered tools.
 func (r *Registry) NamesWithDescriptions() [][2]string {
 	r.mu.RLock()
