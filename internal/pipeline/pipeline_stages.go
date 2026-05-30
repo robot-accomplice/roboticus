@@ -280,6 +280,24 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 				},
 			)
 			p.storeTurnDiagnostics(ctx, dr)
+			// Rule 14 triage telemetry: emit a dedicated event when the grounding
+			// judge forgave a behavioral-guard rejection so forgiveness is
+			// observable in logs and traces without parsing the suppression_reason.
+			if strings.HasPrefix(guardRun.RetrySuppressReason, "grounding judge") {
+				guardName := ""
+				if len(guardRun.FinalGuardResult.Violations) > 0 {
+					guardName = strings.TrimSpace(strings.SplitN(guardRun.FinalGuardResult.Violations[0], ":", 2)[0])
+				}
+				dr.RecordEvent("grounding_judge_forgave", "ok",
+					"grounding judge forgave a behavioral-guard rejection",
+					"The LLM grounding judge determined the response was honest grounded content and suppressed the guard retry.",
+					map[string]any{
+						"guard_name": guardName,
+						"reason":     guardRun.RetrySuppressReason,
+					},
+				)
+				p.storeTurnDiagnostics(ctx, dr)
+			}
 		}
 		guardDur := time.Since(guardStart).Milliseconds()
 		if activeGuards != nil {
