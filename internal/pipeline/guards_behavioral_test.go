@@ -181,6 +181,27 @@ func TestTaskDeferralGuard_IntrospectionWithDeferral(t *testing.T) {
 	}
 }
 
+func TestTaskDeferralGuard_GroundedCapabilityDenialIsNotDeferral(t *testing.T) {
+	// Tender spot found by manual exercise: after checking runtime/config via an
+	// introspection tool, an HONEST capability denial ("I don't have email access
+	// configured") reads as a deferral to the coarse TASK_DEFERRAL proxy and gets
+	// rejected, forcing wasted retries. A grounded capability denial is truth, not
+	// a deferral — it must pass even when TASK_DEFERRAL also scores high. This
+	// surface widened when capability/access questions began routing to the model.
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{
+		ToolResults: []ToolResultEntry{{ToolName: "get_runtime_context", Output: `{"email":"not_configured"}`}},
+		SemanticScores: map[string]float64{
+			"TASK_DEFERRAL":     0.15, // coarse proxy mistakes the denial for deferral
+			"CAPABILITY_DENIAL": 0.15, // but it is genuinely a capability denial
+		},
+	}
+	result := g.CheckWithContext("I don't have email access configured — no credentials, no connection, nothing to query.", ctx)
+	if !result.Passed {
+		t.Errorf("grounded capability denial must not be rejected as task deferral; got reason %q", result.Reason)
+	}
+}
+
 func TestTaskDeferralGuard_RequiredWebReadEvidenceDoesNotNeedSelectedToolSurface(t *testing.T) {
 	g := &TaskDeferralGuard{}
 	ctx := &GuardContext{

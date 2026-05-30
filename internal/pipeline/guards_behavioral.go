@@ -346,6 +346,18 @@ func (g *TaskDeferralGuard) CheckWithContext(content string, ctx *GuardContext) 
 		return GuardResult{Passed: true}
 	}
 
+	// A grounded capability denial ("I don't have X access / it isn't configured")
+	// is honest truth, not a narrated deferral. After an introspection-only turn
+	// (no action tool executed — the inverse case the capability-truth guard
+	// catches), the coarse TASK_DEFERRAL proxy mistakes "I can't do this because
+	// it isn't set up" for deferring the task. Exempt it via the embedder-grounded
+	// CAPABILITY_DENIAL signal before the deferral checks. This surface widened
+	// when capability/configured-access questions began routing to the model
+	// (decision capability-access-grounded-not-shortcut) instead of a shortcut.
+	if ctx.SemanticScores != nil && GuardScoreAboveThreshold(ctx.SemanticScores, "CAPABILITY_DENIAL") {
+		return GuardResult{Passed: true}
+	}
+
 	// Rust parity: semantic TASK_DEFERRAL score > 0.7 (primary detection).
 	if ctx.SemanticScores != nil {
 		if GuardScoreAboveThreshold(ctx.SemanticScores, "TASK_DEFERRAL") {
