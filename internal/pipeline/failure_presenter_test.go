@@ -226,6 +226,23 @@ func TestUserVisibleFailureMessage_ExternalDependencyCategories(t *testing.T) {
 	}
 }
 
+func TestUserVisibleFailureMessage_ContextCapacityIsAttributed(t *testing.T) {
+	// Intent: when a request fails because it exceeded the model's context
+	// window, the user-facing message must attribute the cause to its source
+	// (context capacity) instead of a generic "something went wrong". We have
+	// the intelligence (the provider rejected it for context length), so we say
+	// so — and we must rank this above the generic ErrLLM case it is wrapped in.
+	err := core.WrapError(core.ErrLLM, "all providers failed",
+		core.NewError(core.ErrContextCapacity, "provider deepseek returned 400: context length exceeded"))
+	msg := UserVisibleFailureMessage(err)
+	if !strings.Contains(strings.ToLower(msg), "context") {
+		t.Fatalf("message must attribute the context-capacity cause, got %q", msg)
+	}
+	if strings.Contains(msg, "Something went wrong") || strings.Contains(msg, "meaningful response from the model") {
+		t.Fatalf("message must not fall back to a generic failure, got %q", msg)
+	}
+}
+
 func TestUserVisibleFailureMessage_UnsupportedImageRouteIsActionable(t *testing.T) {
 	err := core.WrapError(
 		core.ErrLLM,

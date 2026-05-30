@@ -28,6 +28,7 @@ var (
 	ErrUnauthorized     = errors.New("unauthorized")
 	ErrRateLimited      = errors.New("rate limited")
 	ErrCreditExhausted  = errors.New("credit exhausted")
+	ErrContextCapacity  = errors.New("context capacity exceeded")
 	ErrGuardExhausted   = errors.New("guard retries exhausted")
 )
 

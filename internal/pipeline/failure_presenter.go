@@ -114,6 +114,12 @@ func PresentUserVisibleFailure(input FailurePresentationInput) string {
 		message = framedAttempt(input.Summary, "didn't get any response back from the model.")
 	case strings.Contains(lower, "does not support image content"):
 		message = "The selected model can't read images. Switch to a vision-capable model, or turn on image preprocessing, then try again."
+	case errors.Is(err, core.ErrContextCapacity):
+		// Attribute the failure to its actual source. This case must rank above
+		// the generic ErrLLM case, which the context-capacity error is wrapped
+		// in. We know the request overflowed the model's context window, so we
+		// say so instead of a generic failure.
+		message = "This request exceeded the selected model's context window — the system prompt, memory, tools, and conversation together were too large to fit. Trim the conversation or memory, or switch to a model with a larger context window, then try again."
 	case errors.Is(err, core.ErrLLM):
 		message = framedAttempt(input.Summary, "were unable to get a meaningful response from the model.")
 	default:

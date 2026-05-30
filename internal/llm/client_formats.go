@@ -548,6 +548,18 @@ func (c *Client) parseErrorResponseBody(statusCode int, body []byte) error {
 		strings.Contains(bodyStr, "account_suspended") ||
 		strings.Contains(bodyStr, "billing")
 
+	// Context-window overflow: providers reject these (usually 400) with a
+	// distinctive body. Classify into ErrContextCapacity so the user-facing
+	// failure presenter can attribute the failure to its actual source rather
+	// than a generic LLM error.
+	lowerBody := strings.ToLower(bodyStr)
+	isContextCapacityError := strings.Contains(lowerBody, "context length") ||
+		strings.Contains(lowerBody, "context window") ||
+		strings.Contains(lowerBody, "context_length_exceeded") ||
+		strings.Contains(lowerBody, "maximum context") ||
+		strings.Contains(lowerBody, "too many tokens") ||
+		strings.Contains(lowerBody, "reduce the length")
+
 	switch {
 	case isBillingError:
 		return core.NewError(core.ErrCreditExhausted, msg)
@@ -555,6 +567,8 @@ func (c *Client) parseErrorResponseBody(statusCode int, body []byte) error {
 		return core.NewError(core.ErrRateLimited, msg)
 	case statusCode == 401 || statusCode == 403:
 		return core.NewError(core.ErrUnauthorized, msg)
+	case isContextCapacityError:
+		return core.NewError(core.ErrContextCapacity, msg)
 	default:
 		return core.NewError(core.ErrLLM,
 			fmt.Sprintf("provider %s returned %d: %s", c.provider.Name, statusCode, bodyStr))
