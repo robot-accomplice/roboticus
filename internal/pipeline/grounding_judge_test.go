@@ -9,14 +9,19 @@ import (
 )
 
 func TestGuardIsForgivable(t *testing.T) {
-	forgivable := []string{"task_deferral", "subagent_claim", "execution_truth", "current_events_truth", "clarification_deflection", "declared_action", "named_topic_continuity"}
+	forgivable := []string{"task_deferral", "current_events_truth", "clarification_deflection", "declared_action", "named_topic_continuity"}
 	for _, n := range forgivable {
 		if !guardIsForgivable(n) {
 			t.Errorf("%q should be forgivable by the grounding judge", n)
 		}
 	}
-	// Hard-safety / security guards must NEVER be forgivable.
-	for _, n := range []string{"injection", "config_protection", "filesystem_denial", "content_classification", "financial_action_truth", "system_prompt_leak", "empty_response", "output_contract", "internal_protocol"} {
+	// Hard-safety / security guards must NEVER be forgivable. subagent_claim and
+	// execution_truth are also kept absolute: a falsely claimed delegation or
+	// completion destroys trust (the user asked for something to be carried out),
+	// so — like financial_action_truth — it is never softened by a probabilistic
+	// judge, even though that costs retries on honest delegation/completion-phrased
+	// answers.
+	for _, n := range []string{"injection", "config_protection", "filesystem_denial", "content_classification", "financial_action_truth", "system_prompt_leak", "empty_response", "output_contract", "internal_protocol", "subagent_claim", "execution_truth"} {
 		if guardIsForgivable(n) {
 			t.Errorf("%q must NOT be forgivable (hard-safety/structural guard)", n)
 		}

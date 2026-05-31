@@ -13,15 +13,24 @@ import (
 )
 
 // forgivableGuards are the behavioral/grounding guards whose rejections the
-// grounding judge may override to PASS. Hard-safety and security guards
-// (injection, config_protection, filesystem_denial, content_classification,
-// financial_action_truth, system_prompt_leak, empty_response, output_contract,
-// internal_protocol) are intentionally absent: their boundaries are absolute and
-// are never adjudicated by a probabilistic judge.
+// grounding judge may override to PASS. Two categories are intentionally absent
+// and never adjudicated by a probabilistic judge:
+//
+//   - Hard-safety / security: injection, config_protection, filesystem_denial,
+//     content_classification, system_prompt_leak, empty_response,
+//     output_contract, internal_protocol — their boundaries are absolute.
+//   - Trust-critical completion/delegation claims: financial_action_truth,
+//     execution_truth, subagent_claim. A falsely claimed completion or
+//     delegation — telling the user something was carried out when it was not —
+//     destroys trust and leaves the real task undone, so it is kept absolute
+//     rather than softened. The cost is that honest answers which merely use
+//     completion/delegation phrasing exhaust the retry budget before standing;
+//     that cost is accepted to eliminate the false-negative (forgiving a real
+//     fabrication) risk entirely. task_deferral remains forgivable, so honest
+//     capability denials ("I can't read your email, it isn't configured") are
+//     still rescued from guard over-fire.
 var forgivableGuards = map[string]bool{
 	"task_deferral":            true,
-	"subagent_claim":           true,
-	"execution_truth":          true,
 	"current_events_truth":     true,
 	"clarification_deflection": true,
 	"declared_action":          true,
