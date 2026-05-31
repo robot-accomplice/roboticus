@@ -1451,3 +1451,34 @@ func TestShouldKeepSocialTurnAmbientContextMinimal(t *testing.T) {
 		t.Fatal("light non-conversational turn should not force minimal ambient context")
 	}
 }
+
+// TestFilterToolDefsForFocusedWebRead_KeepsRequestToolsBootstrap verifies that the
+// focused web-read profile keeps web-read tools AND the request_tools hydration
+// bootstrap (while still dropping other non-web tools). Dropping request_tools
+// strands interactive web turns: the model can navigate (browser_navigate is
+// web-read) but can never load the execution tools it needs (browser_click is not
+// web-read) because the only way to hydrate them — request_tools — was gone.
+func TestFilterToolDefsForFocusedWebRead_KeepsRequestToolsBootstrap(t *testing.T) {
+	defs := []llm.ToolDef{
+		{Function: llm.ToolFuncDef{Name: "http_fetch"}},    // web-read -> keep
+		{Function: llm.ToolFuncDef{Name: "request_tools"}}, // pinned floor -> keep
+		{Function: llm.ToolFuncDef{Name: "write_file"}},    // neither -> drop
+	}
+	got, removed := filterToolDefsForFocusedWebRead(defs)
+	names := map[string]bool{}
+	for _, d := range got {
+		names[d.Function.Name] = true
+	}
+	if !names["request_tools"] {
+		t.Error("focused web-read must keep the pinned request_tools hydration bootstrap")
+	}
+	if !names["http_fetch"] {
+		t.Error("focused web-read must keep web-read tools")
+	}
+	if names["write_file"] {
+		t.Error("focused web-read must drop non-web, non-pinned tools")
+	}
+	if removed != 1 {
+		t.Errorf("removed = %d, want 1 (write_file only)", removed)
+	}
+}

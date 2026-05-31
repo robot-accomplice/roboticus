@@ -302,7 +302,14 @@ func filterToolDefsForFocusedWebRead(defs []llm.ToolDef) ([]llm.ToolDef, int) {
 	filtered := make([]llm.ToolDef, 0, len(defs))
 	removed := 0
 	for _, def := range defs {
-		if agenttools.OperationClassForName(def.Function.Name) == agenttools.OperationWebRead {
+		// Keep web-read tools plus the request_tools hydration bootstrap. The
+		// focused profile deliberately drops memory/runtime-context, but
+		// request_tools must survive (the always-native floor invariant): without
+		// it the model can navigate (browser_navigate is web-read) yet can never
+		// load the execution tools an interactive web task needs (browser_click is
+		// not web-read), since request_tools is the only path to them.
+		name := strings.ToLower(strings.TrimSpace(def.Function.Name))
+		if name == "request_tools" || agenttools.OperationClassForName(def.Function.Name) == agenttools.OperationWebRead {
 			filtered = append(filtered, def)
 			continue
 		}
