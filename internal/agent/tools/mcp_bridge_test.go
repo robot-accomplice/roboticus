@@ -79,3 +79,18 @@ func TestSyncMCPTools_RemovesDisconnectedServerTools(t *testing.T) {
 		t.Fatalf("registry.Get(echo) = %T, want nil after sync pruning", got)
 	}
 }
+
+// TestMcpBridgeTool_ServerToolNameUsesRawName verifies the bridge calls the MCP
+// server with the RAW tool name, not the namespaced registry name — otherwise the
+// server (which only knows e.g. "browser_navigate") would reject the call.
+func TestMcpBridgeTool_ServerToolNameUsesRawName(t *testing.T) {
+	bt := &McpBridgeTool{name: "mcp__playwright__browser_navigate", toolName: "browser_navigate"}
+	if got := bt.serverToolName(); got != "browser_navigate" {
+		t.Fatalf("serverToolName() = %q, want raw browser_navigate", got)
+	}
+	// Legacy bridge without a separate raw name falls back to name.
+	legacy := &McpBridgeTool{name: "search"}
+	if got := legacy.serverToolName(); got != "search" {
+		t.Fatalf("serverToolName() legacy = %q, want search", got)
+	}
+}

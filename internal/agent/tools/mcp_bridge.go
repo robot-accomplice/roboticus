@@ -13,7 +13,8 @@ import (
 // McpBridgeTool wraps an MCP server's tool as a local Tool interface
 // so it appears in the agent's ToolRegistry alongside builtins.
 type McpBridgeTool struct {
-	name        string
+	name        string // namespaced registry/display name: mcp__server__tool
+	toolName    string // raw tool name as the MCP server knows it (used for CallTool)
 	description string
 	schema      json.RawMessage
 	risk        RiskLevel
@@ -21,7 +22,8 @@ type McpBridgeTool struct {
 	manager     *mcp.ConnectionManager
 }
 
-// Name returns the namespaced tool name (mcp__server__toolname).
+// Name returns the namespaced tool name (mcp__server__toolname) — the registry
+// key and the name surfaced to the model.
 func (t *McpBridgeTool) Name() string { return t.name }
 
 // Description returns the tool's description from the MCP server.
@@ -33,9 +35,20 @@ func (t *McpBridgeTool) Risk() RiskLevel { return t.risk }
 // ParameterSchema returns the JSON schema for the tool's input parameters.
 func (t *McpBridgeTool) ParameterSchema() json.RawMessage { return t.schema }
 
-// Execute delegates the tool call to the MCP connection manager.
+// serverToolName returns the raw tool name the MCP server knows (the namespaced
+// registry name is model/registry-facing only). Falls back to the registry name
+// for legacy bridges constructed without a separate raw name.
+func (t *McpBridgeTool) serverToolName() string {
+	if t.toolName != "" {
+		return t.toolName
+	}
+	return t.name
+}
+
+// Execute delegates the tool call to the MCP connection manager using the RAW
+// tool name the server knows (not the namespaced registry name).
 func (t *McpBridgeTool) Execute(ctx context.Context, params string, _ *Context) (*Result, error) {
-	result, err := t.manager.CallTool(ctx, t.serverName, t.name, []byte(params))
+	result, err := t.manager.CallTool(ctx, t.serverName, t.serverToolName(), []byte(params))
 	if err != nil {
 		return nil, fmt.Errorf("mcp tool %s: %w", t.name, err)
 	}
@@ -74,7 +87,8 @@ func RegisterMCPTools(registry *Registry, manager *mcp.ConnectionManager) int {
 
 		for _, td := range conn.Tools {
 			bridge := &McpBridgeTool{
-				name:        td.Name,
+				name:        MCPToolName(status.Name, td.Name),
+				toolName:    td.Name,
 				description: td.Description,
 				schema:      td.InputSchema,
 				risk:        RiskCaution,
@@ -85,7 +99,8 @@ func RegisterMCPTools(registry *Registry, manager *mcp.ConnectionManager) int {
 			registered++
 
 			log.Debug().
-				Str("tool", td.Name).
+				Str("tool", bridge.name).
+				Str("raw_tool", td.Name).
 				Str("server", status.Name).
 				Msg("registered MCP tool in agent registry")
 		}
@@ -119,14 +134,15 @@ func SyncMCPTools(registry *Registry, manager *mcp.ConnectionManager) int {
 		}
 
 		for _, td := range conn.Tools {
-			activeToolNames[td.Name] = true
-			if existing := registry.Get(td.Name); existing != nil {
+			nsName := MCPToolName(status.Name, td.Name)
+			activeToolNames[nsName] = true
+			if existing := registry.Get(nsName); existing != nil {
 				if bridge, ok := existing.(*McpBridgeTool); !ok {
-					log.Warn().Str("tool", td.Name).Str("server", status.Name).
+					log.Warn().Str("tool", nsName).Str("server", status.Name).
 						Msg("skipping MCP tool registration due to existing non-MCP tool")
 					continue
 				} else if bridge.serverName != status.Name {
-					log.Warn().Str("tool", td.Name).Str("server", status.Name).
+					log.Warn().Str("tool", nsName).Str("server", status.Name).
 						Str("existing_server", bridge.serverName).
 						Msg("skipping MCP tool registration due to existing MCP tool from another server")
 					continue
@@ -134,7 +150,8 @@ func SyncMCPTools(registry *Registry, manager *mcp.ConnectionManager) int {
 			}
 
 			registry.Register(&McpBridgeTool{
-				name:        td.Name,
+				name:        nsName,
+				toolName:    td.Name,
 				description: td.Description,
 				schema:      td.InputSchema,
 				risk:        RiskCaution,

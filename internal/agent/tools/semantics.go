@@ -45,11 +45,36 @@ const (
 	ReplayProtected ReplayClass = "protected"
 )
 
+// MCPToolName builds the namespaced registry/display name for an MCP tool:
+// mcp__<server>__<tool>. Namespacing prevents collisions when two servers expose
+// the same bare tool name. The server segment is sanitized so it cannot contain
+// the "__" separator (which would break bareMCPToolName's round-trip).
+func MCPToolName(server, tool string) string {
+	server = strings.ReplaceAll(strings.TrimSpace(server), "__", "_")
+	return "mcp__" + server + "__" + strings.TrimSpace(tool)
+}
+
+// bareMCPToolName strips the MCP namespace from a tool name. MCP tools register
+// as mcp__server__tool; the bare tool name (the part after the server segment) is
+// what carries the operation semantics. Non-MCP names are returned unchanged.
+func bareMCPToolName(name string) string {
+	if !strings.HasPrefix(name, "mcp__") {
+		return name
+	}
+	parts := strings.SplitN(name, "__", 3)
+	if len(parts) == 3 && parts[2] != "" {
+		return parts[2]
+	}
+	return name
+}
+
 // OperationClassForName returns the central semantic classification for a tool.
 // Unknown names intentionally degrade to OperationUnknown rather than being
-// guessed from prompt text at the point of use.
+// guessed from prompt text at the point of use. MCP tools (mcp__server__tool)
+// are classified by their bare tool name so namespaced web/execution tools are
+// recognized instead of degrading to Unknown.
 func OperationClassForName(name string) OperationClass {
-	switch strings.TrimSpace(strings.ToLower(name)) {
+	switch bareMCPToolName(strings.TrimSpace(strings.ToLower(name))) {
 	case "obsidian_write", "write_file", "edit_file":
 		return OperationArtifactWrite
 	case "read_file":

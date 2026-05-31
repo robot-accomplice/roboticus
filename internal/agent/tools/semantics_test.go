@@ -301,3 +301,44 @@ func TestCanonicalToolNameForSelectedSurface_ResolvesBareMCPSuffix(t *testing.T)
 		t.Fatalf("ambiguous bare name must not be guessed, got %q changed=%v", got, changed)
 	}
 }
+
+// TestOperationClassForName_StripsMCPNamespace verifies that namespaced MCP tool
+// names classify by their bare operation: MCP tools register as mcp__server__tool,
+// so without stripping the namespace a browser tool reads as OperationUnknown and
+// (e.g.) the focused web-read profile can't recognize it as a web-read tool.
+func TestOperationClassForName_StripsMCPNamespace(t *testing.T) {
+	cases := []struct {
+		name string
+		want OperationClass
+	}{
+		{"mcp__playwright__browser_navigate", OperationWebRead},
+		{"mcp__playwright__browser_snapshot", OperationWebRead},
+		{"mcp__playwright__browser_click", OperationExecution},
+		{"browser_navigate", OperationWebRead},                   // bare still classifies
+		{"http_fetch", OperationWebRead},                         // non-MCP unaffected
+		{"mcp__feedoracle__some_unknown_tool", OperationUnknown}, // genuinely unknown stays unknown
+	}
+	for _, c := range cases {
+		if got := OperationClassForName(c.name); got != c.want {
+			t.Errorf("OperationClassForName(%q) = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// TestMCPToolName_RoundTripsWithBare verifies the MCP namespacing convention:
+// MCPToolName builds mcp__server__tool, and bareMCPToolName recovers the raw tool
+// name (so namespaced tools still classify by operation). A server name that
+// itself contains the "__" separator must be sanitized so the round-trip holds.
+func TestMCPToolName_RoundTripsWithBare(t *testing.T) {
+	got := MCPToolName("playwright", "browser_navigate")
+	if got != "mcp__playwright__browser_navigate" {
+		t.Fatalf("MCPToolName = %q, want mcp__playwright__browser_navigate", got)
+	}
+	if bare := bareMCPToolName(got); bare != "browser_navigate" {
+		t.Fatalf("bareMCPToolName(%q) = %q, want browser_navigate", got, bare)
+	}
+	weird := MCPToolName("we__ird", "do_thing")
+	if bare := bareMCPToolName(weird); bare != "do_thing" {
+		t.Fatalf("bareMCPToolName(%q) = %q, want do_thing (server-name __ must be sanitized)", weird, bare)
+	}
+}
