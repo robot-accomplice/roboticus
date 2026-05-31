@@ -2158,15 +2158,19 @@ func buildRequestToolsHook(_ context.Context, session *Session, reg *ToolRegistr
 		}
 		for _, name := range names {
 			name = strings.TrimSpace(name)
-			if reg.Get(name) == nil {
+			// Resolve bare names (e.g. browser_navigate) to the unique registered
+			// namespaced MCP tool (mcp__playwright__browser_navigate). Returns ""
+			// when unknown or ambiguous, so we never hydrate the wrong tool.
+			canonical := reg.ResolveName(name)
+			if canonical == "" {
 				unknown = append(unknown, name)
 				continue
 			}
-			if _, dup := have[name]; !dup {
-				current = append(current, reg.DefFor(name))
-				have[name] = struct{}{}
+			if _, dup := have[canonical]; !dup {
+				current = append(current, reg.DefFor(canonical))
+				have[canonical] = struct{}{}
 			}
-			loaded = append(loaded, name)
+			loaded = append(loaded, canonical)
 		}
 		session.SetSelectedToolDefs(current)
 		return loaded, unknown

@@ -212,6 +212,13 @@ func CanonicalToolNameForSelectedSurface(requested string, selected []string) (s
 			return trimmed, false
 		}
 	}
+	// Bare MCP names: models reference MCP tools by their bare suffix
+	// (browser_navigate) but they are selected under the namespaced name
+	// (mcp__playwright__browser_navigate). Resolve to the unique match on the
+	// surface; never guess when ambiguous across servers.
+	if canonical := resolveToolNameBySuffix(trimmed, selected); canonical != "" && !strings.EqualFold(canonical, trimmed) {
+		return canonical, true
+	}
 	for _, candidate := range toolNameAliases[strings.ToLower(trimmed)] {
 		for _, selectedName := range selected {
 			if strings.EqualFold(strings.TrimSpace(selectedName), candidate) {
@@ -431,4 +438,34 @@ func canonicalArgumentShape(raw string) string {
 		return strings.ToLower(raw)
 	}
 	return strings.ToLower(string(buf))
+}
+
+// resolveToolNameBySuffix resolves a bare/short tool name to a single fully
+// qualified candidate. MCP tools are registered namespaced (mcp__server__tool),
+// but models routinely reference them by the bare suffix (e.g. browser_navigate).
+// Returns the exact match when present, otherwise the unique candidate ending in
+// "__<name>"; returns "" when there is no match or more than one (ambiguous —
+// callers must never guess which server's tool the model meant).
+func resolveToolNameBySuffix(name string, candidates []string) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return ""
+	}
+	suffix := "__" + name
+	var match string
+	n := 0
+	for _, c := range candidates {
+		c = strings.TrimSpace(c)
+		if c == name {
+			return c
+		}
+		if strings.HasSuffix(c, suffix) {
+			match = c
+			n++
+		}
+	}
+	if n == 1 {
+		return match
+	}
+	return ""
 }

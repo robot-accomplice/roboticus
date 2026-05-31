@@ -3728,3 +3728,32 @@ func TestLoop_RequestToolsHook_DeduplicatesAlreadyLoaded(t *testing.T) {
 		t.Fatalf("selected defs count = %d, want 1 (no dup)", count)
 	}
 }
+
+// TestLoop_RequestToolsHook_HydratesBareMCPName verifies the hydration path
+// resolves a bare MCP tool name (browser_navigate) to its registered namespaced
+// form (mcp__playwright__browser_navigate) and loads it onto the surface — the
+// fix for request_tools rejecting bare MCP names ("not in the catalog").
+func TestLoop_RequestToolsHook_HydratesBareMCPName(t *testing.T) {
+	reg := NewToolRegistry()
+	registerLoopTestTool(t, reg, "mcp__playwright__browser_navigate")
+
+	sess := NewSession("sess-request-tools-mcp", "agent-1", "TestBot")
+	hook := buildRequestToolsHook(context.Background(), sess, reg, nil)
+	loaded, unknown := hook([]string{"browser_navigate"})
+
+	if len(unknown) != 0 {
+		t.Fatalf("bare MCP name should resolve, unknown = %v", unknown)
+	}
+	if len(loaded) != 1 || loaded[0] != "mcp__playwright__browser_navigate" {
+		t.Fatalf("loaded = %v, want [mcp__playwright__browser_navigate]", loaded)
+	}
+	found := false
+	for _, d := range sess.SelectedToolDefs() {
+		if d.Function.Name == "mcp__playwright__browser_navigate" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("selected defs must contain the namespaced tool after hydration, got %v", sess.SelectedToolDefs())
+	}
+}

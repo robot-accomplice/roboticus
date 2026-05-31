@@ -1,6 +1,10 @@
 package tools
 
-import "testing"
+import (
+	"context"
+	"encoding/json"
+	"testing"
+)
 
 func TestRegistry_RegisterAndGet(t *testing.T) {
 	reg := NewRegistry()
@@ -173,5 +177,41 @@ func TestRegistryDefFor_UnknownToolReturnsZeroValue(t *testing.T) {
 	def := reg.DefFor("does_not_exist")
 	if def.Function.Name != "" {
 		t.Fatalf("DefFor unknown tool name = %q, want empty", def.Function.Name)
+	}
+}
+
+// namedStubTool is a minimal Tool with a configurable name for registry tests.
+type namedStubTool struct{ name string }
+
+func (s *namedStubTool) Name() string        { return s.name }
+func (s *namedStubTool) Description() string { return "stub" }
+func (s *namedStubTool) Risk() RiskLevel     { return RiskSafe }
+func (s *namedStubTool) ParameterSchema() json.RawMessage {
+	return json.RawMessage(`{"type":"object"}`)
+}
+func (s *namedStubTool) Execute(context.Context, string, *Context) (*Result, error) {
+	return &Result{Output: "ok"}, nil
+}
+
+// TestRegistryResolveName_BareMCPSuffix verifies registry name resolution maps a
+// bare name to the unique namespaced MCP tool (exact match wins; ambiguous and
+// unknown both resolve to empty so request_tools never hydrates the wrong tool).
+func TestRegistryResolveName_BareMCPSuffix(t *testing.T) {
+	reg := NewRegistry()
+	reg.Register(&namedStubTool{name: "mcp__playwright__browser_navigate"})
+	reg.Register(&namedStubTool{name: "http_fetch"})
+
+	if got := reg.ResolveName("browser_navigate"); got != "mcp__playwright__browser_navigate" {
+		t.Fatalf("bare MCP name should resolve to namespaced, got %q", got)
+	}
+	if got := reg.ResolveName("http_fetch"); got != "http_fetch" {
+		t.Fatalf("exact name must resolve to itself, got %q", got)
+	}
+	if got := reg.ResolveName("does_not_exist"); got != "" {
+		t.Fatalf("unknown must resolve to empty, got %q", got)
+	}
+	reg.Register(&namedStubTool{name: "mcp__other__browser_navigate"})
+	if got := reg.ResolveName("browser_navigate"); got != "" {
+		t.Fatalf("ambiguous bare name must resolve to empty (refuse to guess), got %q", got)
 	}
 }

@@ -283,3 +283,21 @@ func TestReplayFingerprintForResult_PrefersArtifactProof(t *testing.T) {
 		t.Fatalf("resource = %q, want tmp/out.txt", fp.Resource)
 	}
 }
+
+// TestCanonicalToolNameForSelectedSurface_ResolvesBareMCPSuffix verifies that a
+// bare tool name (e.g. browser_navigate) the model uses resolves to the unique
+// namespaced MCP tool actually on the surface (mcp__playwright__browser_navigate),
+// so a hydrated MCP tool is callable; ambiguous bare names must NOT be guessed.
+func TestCanonicalToolNameForSelectedSurface_ResolvesBareMCPSuffix(t *testing.T) {
+	selected := []string{"mcp__playwright__browser_navigate", "http_fetch"}
+	if got, changed := CanonicalToolNameForSelectedSurface("browser_navigate", selected); !changed || got != "mcp__playwright__browser_navigate" {
+		t.Fatalf("bare MCP name should resolve to the namespaced surface tool, got %q changed=%v", got, changed)
+	}
+	if got, changed := CanonicalToolNameForSelectedSurface("http_fetch", selected); changed || got != "http_fetch" {
+		t.Fatalf("exact selected name must be unchanged, got %q changed=%v", got, changed)
+	}
+	ambiguous := []string{"mcp__a__browser_navigate", "mcp__b__browser_navigate"}
+	if got, changed := CanonicalToolNameForSelectedSurface("browser_navigate", ambiguous); changed {
+		t.Fatalf("ambiguous bare name must not be guessed, got %q changed=%v", got, changed)
+	}
+}

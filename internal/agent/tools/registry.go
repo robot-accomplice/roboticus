@@ -253,6 +253,19 @@ func (r *Registry) DefFor(name string) llm.ToolDef {
 	}
 }
 
+// ResolveName maps a requested tool name to a registered canonical name. An
+// exact registration wins; otherwise a bare name resolves to the unique
+// namespaced MCP tool ending in "__<name>" (models reference MCP tools by their
+// bare suffix, but they register as mcp__server__tool). Returns "" when the name
+// is unknown or ambiguous across servers, so request_tools never hydrates the
+// wrong tool.
+func (r *Registry) ResolveName(name string) string {
+	if r.Get(name) != nil {
+		return name
+	}
+	return resolveToolNameBySuffix(name, r.Names())
+}
+
 // ToolDefs returns LLM-compatible tool definitions for all registered tools.
 func (r *Registry) ToolDefs() []llm.ToolDef {
 	r.mu.RLock()
