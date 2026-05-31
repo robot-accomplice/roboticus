@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
@@ -92,5 +93,34 @@ func TestMcpBridgeTool_ServerToolNameUsesRawName(t *testing.T) {
 	legacy := &McpBridgeTool{name: "search"}
 	if got := legacy.serverToolName(); got != "search" {
 		t.Fatalf("serverToolName() legacy = %q, want search", got)
+	}
+}
+
+// recordingCaller records the tool name passed to CallTool.
+type recordingCaller struct{ gotTool string }
+
+func (r *recordingCaller) CallTool(_ context.Context, _, toolName string, _ []byte) (*mcp.ToolCallResult, error) {
+	r.gotTool = toolName
+	return &mcp.ToolCallResult{Content: "ok"}, nil
+}
+
+// TestMcpBridgeTool_ExecuteCallsServerWithRawName closes the end-to-end gap: it
+// proves Execute dispatches to the MCP server with the RAW tool name, even though
+// the registry/model-facing name is namespaced. Without this, a namespaced name
+// would be sent to the server, which only knows the raw name, and every MCP call
+// would fail. Deterministic — independent of the model's tool choice.
+func TestMcpBridgeTool_ExecuteCallsServerWithRawName(t *testing.T) {
+	rec := &recordingCaller{}
+	bt := &McpBridgeTool{
+		name:       "mcp__playwright__browser_navigate",
+		toolName:   "browser_navigate",
+		serverName: "playwright",
+		manager:    rec,
+	}
+	if _, err := bt.Execute(context.Background(), `{"url":"https://example.com"}`, nil); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if rec.gotTool != "browser_navigate" {
+		t.Fatalf("CallTool received %q, want raw 'browser_navigate' (not the namespaced registry name)", rec.gotTool)
 	}
 }

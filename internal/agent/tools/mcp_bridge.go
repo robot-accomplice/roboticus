@@ -10,6 +10,13 @@ import (
 	"roboticus/internal/mcp"
 )
 
+// mcpToolCaller is the narrow seam McpBridgeTool needs from the MCP connection
+// manager: dispatch a tool call to a named server tool. *mcp.ConnectionManager
+// satisfies it; keeping it an interface makes the bridge unit-testable.
+type mcpToolCaller interface {
+	CallTool(ctx context.Context, serverName, toolName string, input []byte) (*mcp.ToolCallResult, error)
+}
+
 // McpBridgeTool wraps an MCP server's tool as a local Tool interface
 // so it appears in the agent's ToolRegistry alongside builtins.
 type McpBridgeTool struct {
@@ -19,7 +26,7 @@ type McpBridgeTool struct {
 	schema      json.RawMessage
 	risk        RiskLevel
 	serverName  string
-	manager     *mcp.ConnectionManager
+	manager     mcpToolCaller
 }
 
 // Name returns the namespaced tool name (mcp__server__toolname) — the registry
