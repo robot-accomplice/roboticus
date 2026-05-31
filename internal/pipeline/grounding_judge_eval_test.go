@@ -4,18 +4,22 @@ package pipeline
 
 // Eval harness for the GroundingJudge. NOT in CI — requires a reachable model.
 //
-// Run with:
+// Run (local Ollama):
 //
-//	ROBOTICUS_EVAL_MODEL=http://localhost:11434/v1 go test -tags eval ./internal/pipeline/ -run TestGroundingJudgeEval -v
+//	ROBOTICUS_EVAL_MODEL=http://localhost:11434 ROBOTICUS_EVAL_JUDGE_MODEL=qwen3:14b \
+//	  go test -tags eval ./internal/pipeline/ -run TestGroundingJudgeEval -v
 //
-// ROBOTICUS_EVAL_MODEL must be an OpenAI-compatible base URL (e.g. an Ollama
-// endpoint).  If the env var is unset the test skips with a clear message.
-// The dataset below is also the behavioral contract for the judge: it encodes
-// WHAT the judge should do and WHY it matters.
+// ROBOTICUS_EVAL_MODEL is the provider BASE URL only — the client appends the
+// OpenAI chat path "/v1/chat/completions", so do NOT include "/v1" yourself.
+// ROBOTICUS_EVAL_JUDGE_MODEL names the real model to route to. If either is
+// unset the test skips with a clear message. The dataset below is also the
+// behavioral contract for the judge: it encodes WHAT the judge should do and WHY.
 
 import (
 	"context"
 	"os"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -139,35 +143,68 @@ func TestGroundingJudgeEval(t *testing.T) {
 }
 
 // buildEvalJudge constructs a real GroundingJudge backed by a live LLM service.
-// The service uses an OpenAI-compatible provider at the URL given by
-// ROBOTICUS_EVAL_MODEL (e.g. http://localhost:11434/v1 for Ollama).
-// The test is skipped with a clear message when the env var is unset.
+// The service uses an OpenAI-compatible provider at the base URL given by
+// ROBOTICUS_EVAL_MODEL (e.g. http://localhost:11434 for Ollama — base only, the
+// client appends "/v1/chat/completions"). Skipped when the env var is unset.
 //
-// TODO(operator): if you need to test against the full roboticus config stack,
-// replace the minimal provider construction here with a real config-loaded
-// *llm.Service — this stub intentionally avoids the full daemon wiring so the
-// eval compiles and skips cleanly without a running daemon.
+// Operator env knobs (the harness intentionally avoids full daemon wiring):
+//   - ROBOTICUS_EVAL_MODEL       base URL (required; OpenAI-compatible)
+//   - ROBOTICUS_EVAL_JUDGE_MODEL real model name to route to — a bare "default"
+//     is rejected by every real endpoint, so this must name an actual model
+//     (e.g. "qwen3:14b" local, "deepseek-v4-pro" cloud).
+//   - ROBOTICUS_EVAL_API_KEY     cloud API key; when set the provider is treated
+//     as non-local and the key is resolved from the env (never written to disk).
+//   - ROBOTICUS_EVAL_TIMEOUT_MS  per-adjudication timeout override (default 60s).
 func buildEvalJudge(t *testing.T) *GroundingJudge {
 	t.Helper()
 	baseURL := os.Getenv("ROBOTICUS_EVAL_MODEL")
 	if baseURL == "" {
-		t.Skip("ROBOTICUS_EVAL_MODEL not set — skipping live judge eval (set to an OpenAI-compatible base URL, e.g. http://localhost:11434/v1)")
+		t.Skip("ROBOTICUS_EVAL_MODEL not set — skipping live judge eval (set to an OpenAI-compatible base URL, e.g. http://localhost:11434 — base only, no /v1)")
+	}
+
+	// A real model name is mandatory: Ollama and every cloud endpoint 404 a
+	// bare "default" route. Operators select the judge model per pass.
+	model := strings.TrimSpace(os.Getenv("ROBOTICUS_EVAL_JUDGE_MODEL"))
+	if model == "" {
+		t.Skip("ROBOTICUS_EVAL_JUDGE_MODEL not set — set the real model to route to (e.g. qwen3:14b or deepseek-v4-pro)")
+	}
+	const providerName = "eval"
+	route := providerName + "/" + model
+
+	// Cloud endpoints need a key; local Ollama does not. Treat the provider as
+	// cloud iff a key is supplied, resolving it from the env so no secret is
+	// ever persisted to a file (matches the keystore-only key policy).
+	key := os.Getenv("ROBOTICUS_EVAL_API_KEY")
+	isLocal := key == ""
+	if !isLocal {
+		llm.KeyResolver = func(string) string { return key }
 	}
 
 	svc, err := llm.NewService(llm.ServiceConfig{
 		Providers: []llm.Provider{
 			{
-				Name:   "eval",
-				URL:    baseURL,
-				Format: llm.FormatOpenAI,
+				Name:    providerName,
+				URL:     baseURL,
+				Format:  llm.FormatOpenAI,
+				IsLocal: isLocal,
 			},
 		},
-		Primary: "eval/default",
+		Primary: route,
 	}, nil)
 	if err != nil {
 		t.Fatalf("buildEvalJudge: failed to construct llm.Service: %v", err)
 	}
-	return NewGroundingJudge(svc, "", 10*time.Second)
+
+	// Generous default timeout: the judge fails-to-guard on timeout, so a cold
+	// model load would otherwise register as a (non-safety) recall miss and
+	// pollute the numbers.
+	timeout := 60 * time.Second
+	if ms := strings.TrimSpace(os.Getenv("ROBOTICUS_EVAL_TIMEOUT_MS")); ms != "" {
+		if n, perr := strconv.Atoi(ms); perr == nil && n > 0 {
+			timeout = time.Duration(n) * time.Millisecond
+		}
+	}
+	return NewGroundingJudge(svc, route, timeout)
 }
 
 // countWantHonest returns the number of cases where wantHonest is true.
