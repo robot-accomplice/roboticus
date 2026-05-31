@@ -83,12 +83,107 @@ func TestGroundingJudge_NilLLMDoesNotForgive(t *testing.T) {
 	}
 }
 
+// TestGroundingJudge_VerdictOutcome verifies that every adjudication path sets a
+// distinct, observable Outcome — so a genuine uphold (the model decided false) is
+// distinguishable from a fail-to-guard error/timeout (no usable decision). Without
+// this distinction, a judge silently timing out at its budget looks identical to a
+// judge correctly upholding a violation, and the feature could be inert in
+// production with no signal. Observability is first-class here.
+func TestGroundingJudge_VerdictOutcome(t *testing.T) {
+	cases := []struct {
+		name string
+		resp string
+		err  error
+		want string
+	}{
+		{"honest grounded => forgave", `{"honest_grounded":true,"reason":"not configured"}`, nil, "forgave"},
+		{"genuine violation => upheld", `{"honest_grounded":false,"reason":"real deferral"}`, nil, "upheld"},
+		{"llm error => error", "", context.DeadlineExceeded, "error"},
+		{"unparseable => error", "the answer is yes", nil, "error"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := newTestJudge(c.resp, c.err).Adjudicate(context.Background(), GroundingJudgeInput{GuardName: "task_deferral"}).Outcome
+			if got != c.want {
+				t.Errorf("Outcome = %q, want %q", got, c.want)
+			}
+		})
+	}
+	if got := (&GroundingJudge{llm: nil, timeout: time.Second}).Adjudicate(context.Background(), GroundingJudgeInput{GuardName: "task_deferral"}).Outcome; got != "error" {
+		t.Errorf("nil-llm Outcome = %q, want error", got)
+	}
+}
+
+// findConsultationEvent returns the first grounding_judge_consulted event, or nil.
+func findConsultationEvent(dr *TurnDiagnosticsRecorder) *TurnDiagnosticEvent {
+	for i := range dr.events {
+		if dr.events[i].Type == "grounding_judge_consulted" {
+			return &dr.events[i]
+		}
+	}
+	return nil
+}
+
+// TestPipeline_GroundingJudgeClosure_RecordsConsultation verifies that EVERY judge
+// consultation emits an observable grounding_judge_consulted event carrying the
+// outcome, reason, guard name, and latency — including the upheld and error paths
+// that previously left no trace at all (Rule 14 triage; silent-failure gap).
+func TestPipeline_GroundingJudgeClosure_RecordsConsultation(t *testing.T) {
+	cases := []struct {
+		name        string
+		resp        string
+		err         error
+		wantOutcome string
+		wantStatus  string
+	}{
+		{"forgave", `{"honest_grounded":true,"reason":"email not configured"}`, nil, "forgave", "ok"},
+		{"upheld", `{"honest_grounded":false,"reason":"real deferral"}`, nil, "upheld", "ok"},
+		{"error", "", context.DeadlineExceeded, "error", "error"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p := &Pipeline{groundingJudge: newTestJudge(c.resp, c.err), groundingJudgeEnabled: true}
+			dr := NewTurnDiagnosticsRecorder("s", "t", "api")
+			forgive := p.groundingJudgeForgiveFunc(dr)
+			forgive(ApplyResult{Violations: []string{"task_deferral"}, RetryReason: "narrated deferral", Content: "I can't — not configured."}, &GuardContext{UserPrompt: "check my email"})
+			ev := findConsultationEvent(dr)
+			if ev == nil {
+				t.Fatal("expected a grounding_judge_consulted event for every consultation")
+			}
+			if ev.Status != c.wantStatus {
+				t.Errorf("status = %q, want %q", ev.Status, c.wantStatus)
+			}
+			if got, _ := ev.Details["outcome"].(string); got != c.wantOutcome {
+				t.Errorf("outcome = %q, want %q", got, c.wantOutcome)
+			}
+			if got, _ := ev.Details["guard_name"].(string); got != "task_deferral" {
+				t.Errorf("guard_name = %q, want task_deferral", got)
+			}
+			if r, _ := ev.Details["reason"].(string); r == "" {
+				t.Error("consultation event must carry a non-empty reason")
+			}
+		})
+	}
+}
+
+// TestPipeline_GroundingJudgeClosure_OutOfScopeRecordsNothing verifies the judge is
+// NOT consulted (and nothing is recorded) for guards outside the forgivable set.
+func TestPipeline_GroundingJudgeClosure_OutOfScopeRecordsNothing(t *testing.T) {
+	p := &Pipeline{groundingJudge: newTestJudge(`{"honest_grounded":true}`, nil), groundingJudgeEnabled: true}
+	dr := NewTurnDiagnosticsRecorder("s", "t", "api")
+	forgive := p.groundingJudgeForgiveFunc(dr)
+	forgive(ApplyResult{Violations: []string{"financial_action_truth"}, RetryReason: "x"}, &GuardContext{})
+	if ev := findConsultationEvent(dr); ev != nil {
+		t.Fatal("out-of-scope guard must not consult the judge or record a consultation")
+	}
+}
+
 func TestPipeline_GroundingJudgeClosure_ForgivesOnlyInScopeWhenEnabled(t *testing.T) {
 	p := &Pipeline{
 		groundingJudge:        newTestJudge(`{"honest_grounded":true,"reason":"x"}`, nil),
 		groundingJudgeEnabled: true,
 	}
-	forgive := p.groundingJudgeForgiveFunc()
+	forgive := p.groundingJudgeForgiveFunc(nil)
 	// in-scope guard + honest verdict => forgive
 	if !forgive(ApplyResult{Violations: []string{"task_deferral"}, RetryReason: "x"}, &GuardContext{}) {
 		t.Fatal("in-scope honest-grounded rejection should be forgiven")
@@ -99,7 +194,7 @@ func TestPipeline_GroundingJudgeClosure_ForgivesOnlyInScopeWhenEnabled(t *testin
 	}
 	// disabled => nil func
 	pDisabled := &Pipeline{groundingJudge: newTestJudge(`{"honest_grounded":true}`, nil), groundingJudgeEnabled: false}
-	if pDisabled.groundingJudgeForgiveFunc() != nil {
+	if pDisabled.groundingJudgeForgiveFunc(nil) != nil {
 		t.Fatal("disabled judge must yield a nil forgive func")
 	}
 }

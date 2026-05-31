@@ -102,7 +102,7 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 		liveRetryPolicy.ErrorOnExhaust = false
 		guardRun, guardErr := retryWithGuardsDetailed(ctx, p.executor, session, activeGuards, liveRetryPolicy, func() *GuardContext {
 			return p.buildGuardContext(session)
-		}, decideGuardRetryAfterProgress, p.groundingJudgeForgiveFunc())
+		}, decideGuardRetryAfterProgress, p.groundingJudgeForgiveFunc(dr))
 		if guardErr != nil {
 			if recovered, ok := recoveredOutcomeForTerminalInferenceError(p.buildGuardContext(session)); ok {
 				result = recovered

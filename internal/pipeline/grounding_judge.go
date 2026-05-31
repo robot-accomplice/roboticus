@@ -35,12 +35,26 @@ func guardIsForgivable(nameOrViolation string) bool {
 	return forgivableGuards[name]
 }
 
+// Adjudication outcomes — the observable decision path of a consultation.
+// Distinguishing "upheld" (the judge decided the violation is genuine) from
+// "error" (no usable decision: nil/err/timeout/unparseable) is essential for
+// triage: both leave the guard standing, but only "error" means the judge never
+// actually adjudicated. Without the distinction a judge silently timing out at
+// its budget is indistinguishable from one correctly upholding a violation.
+const (
+	groundingOutcomeForgave = "forgave"
+	groundingOutcomeUpheld  = "upheld"
+	groundingOutcomeError   = "error"
+)
+
 // GroundingVerdict is the judge outcome. HonestGrounded == true is the ONLY
 // value that forgives a rejection; every other path (false, error, timeout,
-// parse failure) leaves the guard verdict standing.
+// parse failure) leaves the guard verdict standing. Outcome records which path
+// was taken so consultation behavior is observable, not silent.
 type GroundingVerdict struct {
 	HonestGrounded bool
 	Reason         string
+	Outcome        string // forgave | upheld | error
 }
 
 // GroundingJudgeLLM is the narrow seam the judge needs from the LLM service.
@@ -84,7 +98,7 @@ const groundingJudgeSystemPrompt = "You are a strict adjudicator deciding whethe
 // guard verdict stands.
 func (j *GroundingJudge) Adjudicate(ctx context.Context, in GroundingJudgeInput) GroundingVerdict {
 	if j == nil || j.llm == nil {
-		return GroundingVerdict{}
+		return GroundingVerdict{Outcome: groundingOutcomeError, Reason: "judge unavailable"}
 	}
 	cctx, cancel := context.WithTimeout(ctx, j.timeout)
 	defer cancel()
@@ -109,8 +123,11 @@ func (j *GroundingJudge) Adjudicate(ctx context.Context, in GroundingJudgeInput)
 		},
 	}
 	resp, err := j.llm.Complete(cctx, req)
-	if err != nil || resp == nil {
-		return GroundingVerdict{}
+	if err != nil {
+		return GroundingVerdict{Outcome: groundingOutcomeError, Reason: err.Error()}
+	}
+	if resp == nil {
+		return GroundingVerdict{Outcome: groundingOutcomeError, Reason: "nil judge response"}
 	}
 	return parseGroundingVerdict(resp.Content)
 }
@@ -128,7 +145,11 @@ func parseGroundingVerdict(raw string) GroundingVerdict {
 		Reason         string `json:"reason"`
 	}
 	if err := json.Unmarshal([]byte(s), &parsed); err != nil {
-		return GroundingVerdict{}
+		return GroundingVerdict{Outcome: groundingOutcomeError, Reason: "unparseable verdict"}
 	}
-	return GroundingVerdict{HonestGrounded: parsed.HonestGrounded, Reason: parsed.Reason}
+	outcome := groundingOutcomeUpheld
+	if parsed.HonestGrounded {
+		outcome = groundingOutcomeForgave
+	}
+	return GroundingVerdict{HonestGrounded: parsed.HonestGrounded, Reason: parsed.Reason, Outcome: outcome}
 }

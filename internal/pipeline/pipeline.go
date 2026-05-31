@@ -817,8 +817,10 @@ func (p *Pipeline) persistenceContext() (context.Context, context.CancelFunc) {
 
 // groundingJudgeForgiveFunc returns the forgive-only adjudication closure for
 // the retry loop, or nil when the judge is disabled. The closure consults the
-// judge only for in-scope behavioral guards.
-func (p *Pipeline) groundingJudgeForgiveFunc() func(ApplyResult, *GuardContext) bool {
+// judge only for in-scope behavioral guards, and records an observable
+// consultation event (forgave/upheld/error + reason + latency) for the turn via
+// dr — so the judge's decision is never silent. dr may be nil (telemetry skipped).
+func (p *Pipeline) groundingJudgeForgiveFunc(dr *TurnDiagnosticsRecorder) func(ApplyResult, *GuardContext) bool {
 	if !p.groundingJudgeEnabled || p.groundingJudge == nil {
 		return nil
 	}
@@ -826,8 +828,9 @@ func (p *Pipeline) groundingJudgeForgiveFunc() func(ApplyResult, *GuardContext) 
 		if len(r.Violations) == 0 || !guardIsForgivable(r.Violations[0]) {
 			return false
 		}
+		guardName := strings.SplitN(r.Violations[0], ":", 2)[0]
 		in := GroundingJudgeInput{
-			GuardName:   strings.SplitN(r.Violations[0], ":", 2)[0],
+			GuardName:   guardName,
 			GuardReason: r.RetryReason,
 			Response:    r.Content,
 		}
@@ -836,9 +839,38 @@ func (p *Pipeline) groundingJudgeForgiveFunc() func(ApplyResult, *GuardContext) 
 			in.ConfiguredAccess = gc.ConfiguredAccessSummary
 			in.ToolResults = summarizeToolResultsForJudge(gc.ToolResults)
 		}
+		started := time.Now()
 		v := p.groundingJudge.Adjudicate(context.Background(), in)
+		recordGroundingConsultation(dr, guardName, v, started)
 		return v.HonestGrounded
 	}
+}
+
+// recordGroundingConsultation emits an observable telemetry event for EVERY
+// grounding-judge consultation — forgave, upheld, or error — with the outcome,
+// reason, guard name, and latency (DurationMs). This closes the silent-failure
+// gap where only forgiveness was visible: a genuine uphold and a judge that timed
+// out at its budget previously left identical (empty) traces, making it
+// impossible to tell whether the judge ever adjudicated. Rule 14 — build for
+// triage. dr is nil-safe.
+func recordGroundingConsultation(dr *TurnDiagnosticsRecorder, guardName string, v GroundingVerdict, started time.Time) {
+	if dr == nil {
+		return
+	}
+	status := "ok"
+	if v.Outcome == groundingOutcomeError {
+		status = "error"
+	}
+	dr.RecordTimedEvent("grounding_judge_consulted", status,
+		"grounding judge adjudicated a behavioral-guard rejection",
+		"The LLM grounding judge assessed whether the flagged response was honest grounded content.",
+		started, "",
+		map[string]any{
+			"guard_name": guardName,
+			"outcome":    v.Outcome,
+			"reason":     v.Reason,
+		},
+	)
 }
 
 // summarizeToolResultsForJudge formats tool results as "name: output" lines,
