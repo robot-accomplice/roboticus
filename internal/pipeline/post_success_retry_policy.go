@@ -344,23 +344,29 @@ func webReadOutcomeFromEvidence(ctx *GuardContext) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	if evidence.Title != "" && evidence.URL != "" {
-		return fmt.Sprintf("Source evidence: `%s` has page title `%s`.", evidence.URL, evidence.Title), true
-	}
+	// Prefer the actual retrieved value over bare page metadata. A page title is
+	// not an answer to a content question, so surfacing it ahead of retrieved
+	// content ships "has page title X" scaffolding as the reply even when real
+	// content was read. Page-title/reachability metadata stays available only as
+	// a last resort (e.g. a reachability or page-title request, where it is the
+	// answer); a current-info value request with no value is skipped upstream.
 	if evidence.URL != "" && evidence.Summary != "" {
 		return fmt.Sprintf("Source evidence from `%s`: %s.", evidence.URL, evidence.Summary), true
-	}
-	if evidence.Title != "" {
-		return fmt.Sprintf("Source evidence: page title `%s`.", evidence.Title), true
-	}
-	if evidence.URL != "" {
-		return fmt.Sprintf("Source evidence: `%s` was reachable.", evidence.URL), true
 	}
 	if evidence.ToolName != "" && evidence.Summary != "" {
 		return fmt.Sprintf("Source evidence from `%s`: %s.", evidence.ToolName, evidence.Summary), true
 	}
 	if evidence.Summary != "" {
 		return fmt.Sprintf("Source evidence: %s.", evidence.Summary), true
+	}
+	if evidence.Title != "" && evidence.URL != "" {
+		return fmt.Sprintf("Source evidence: `%s` has page title `%s`.", evidence.URL, evidence.Title), true
+	}
+	if evidence.Title != "" {
+		return fmt.Sprintf("Source evidence: page title `%s`.", evidence.Title), true
+	}
+	if evidence.URL != "" {
+		return fmt.Sprintf("Source evidence: `%s` was reachable.", evidence.URL), true
 	}
 	if evidence.ToolName != "" {
 		return fmt.Sprintf("Source evidence was produced by `%s`.", evidence.ToolName), true

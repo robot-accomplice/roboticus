@@ -319,6 +319,29 @@ func TestFirstWebEvidenceSummaryLine_StripsRawHTMLToReadableText(t *testing.T) {
 	}
 }
 
+func TestWebReadOutcomeFromEvidence_PrefersRetrievedValueOverMetadata(t *testing.T) {
+	// A real retrieved value takes precedence over bare page-title metadata, so a
+	// content read never ships "has page title X" scaffolding when actual content
+	// was retrieved. (A bare reachability/title request, where the title is the
+	// answer, still surfaces it — covered by the recovery-projection tests.)
+	ctx := &GuardContext{
+		ToolResults: []ToolResultEntry{{
+			ToolName: "http_fetch",
+			Output:   "Source URL: https://example.com\nTitle: Example Domain\nThe ethereum price is 2001 USD right now.",
+		}},
+	}
+	msg, ok := webReadOutcomeFromEvidence(ctx)
+	if !ok {
+		t.Fatal("expected a recovered outcome")
+	}
+	if !strings.Contains(msg, "2001") {
+		t.Fatalf("recovered outcome should surface the retrieved value, not the page title: %q", msg)
+	}
+	if strings.Contains(msg, "has page title") {
+		t.Fatalf("page-title metadata must not shadow a retrieved value: %q", msg)
+	}
+}
+
 func TestWebReadOutcomeFromEvidence_DoesNotLeakRawHTML(t *testing.T) {
 	ctx := &GuardContext{
 		ToolResults: []ToolResultEntry{{
