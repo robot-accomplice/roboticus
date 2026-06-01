@@ -779,7 +779,7 @@ func applyPromptProfileForSession(ctx context.Context, store *db.Store, sess *se
 // iteration of that user request.
 //
 // Callers pass embedClient (for query embedding) and toolSearchCfg
-// (pruning knobs: top_k, token_budget, mcp_penalty, always_include).
+// (pruning knobs: top_k, token_budget, always_include).
 // If embedClient is nil or the embedding call fails, pruning falls
 // back to always_include + the tool set sorted by registration order
 // within budget — callers still get a bounded tool surface, just
