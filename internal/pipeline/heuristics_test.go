@@ -179,6 +179,43 @@ Next Steps:
 	}
 }
 
+func TestIsShortStateContinuation_ExcludesGreetings(t *testing.T) {
+	if isShortStateContinuation("Welcome back, Duncan") {
+		t.Error("a social greeting must not be treated as a state-continuation signal")
+	}
+	if isShortStateContinuation("hi there") {
+		t.Error("a greeting must not be a state-continuation signal")
+	}
+	// A greeting prefix that also carries a continuation directive must still continue.
+	if !isShortStateContinuation("hey continue") {
+		t.Error("a greeting prefix carrying a continuation directive must still register as continuation")
+	}
+	if !isShortStateContinuation("Fine.") {
+		t.Error("an affirmative short continuation must still register")
+	}
+}
+
+func TestContextualizeShortFollowup_GreetingOffersResumeWithoutExecuting(t *testing.T) {
+	// Live Telegram regression: a bare "Welcome back, Duncan" auto-executed a
+	// stale MeteoSwiss weather task. Persistence is good; silently resuming and
+	// running tools is the defect. Greet + offer to resume, never auto-execute.
+	sess := newTestSession("s-greeting-pending")
+	sess.AddUserMessage("Get me the weather forecast for Meyrin from MeteoSwiss.")
+	sess.AddAssistantMessage("The next step is to navigate the MeteoSwiss page and click the Geneve / Cointrin station to read the forecast.", nil)
+
+	expanded, correction := ContextualizeShortFollowup(sess, "Welcome back, Duncan")
+
+	if correction {
+		t.Fatal("a greeting should not be treated as a correction")
+	}
+	if strings.Contains(expanded, "execute the resolved pending action now") {
+		t.Fatalf("a bare greeting must not force execution of a stale pending action: %q", expanded)
+	}
+	if !strings.Contains(strings.ToLower(expanded), "offer to resume") {
+		t.Fatalf("a greeting with unfinished work should offer to resume it, not ignore it: %q", expanded)
+	}
+}
+
 func TestContextualizeShortFollowup_StateBasedContinuationWithoutMagicPhrase(t *testing.T) {
 	sess := newTestSession("s-state-continuation")
 	sess.AddUserMessage("Get the Metacritic score for Vampire Crawlers.")

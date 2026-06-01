@@ -135,7 +135,42 @@ func isShortStateContinuation(content string) bool {
 	if isClearlyNegativeContinuation(lower) {
 		return false
 	}
+	// A bare social greeting carries no continuation intent: it must not
+	// silently resume a stale pending action (the persisted context is good,
+	// auto-executing it is not).
+	if isGreetingOrSocialOpener(content) {
+		return false
+	}
 	return true
+}
+
+// isGreetingOrSocialOpener reports whether content is a pure social greeting
+// with no continuation/action directive. A greeting that also carries a
+// directive ("hey continue") is not pure and is left to continuation handling.
+func isGreetingOrSocialOpener(content string) bool {
+	lower := strings.Trim(strings.TrimSpace(strings.ToLower(content)), " \t\r\n.!,?")
+	if lower == "" || len(strings.Fields(lower)) > 6 {
+		return false
+	}
+	for _, directive := range []string{
+		"continue", "proceed", "go ahead", "go on", "keep going",
+		"do it", "execute", "resume", "carry on", "next", "yes",
+	} {
+		if strings.Contains(lower, directive) {
+			return false
+		}
+	}
+	for _, g := range []string{
+		"hi", "hello", "hey", "heya", "hiya", "yo", "sup", "howdy",
+		"greetings", "welcome back", "good morning", "good afternoon",
+		"good evening", "good day", "morning", "afternoon", "evening",
+		"thanks", "thank you", "cheers",
+	} {
+		if lower == g || strings.HasPrefix(lower, g+" ") || strings.HasPrefix(lower, g+",") {
+			return true
+		}
+	}
+	return false
 }
 
 func isClearlyNegativeContinuation(lower string) bool {
@@ -244,8 +279,23 @@ func ContextualizeShortFollowup(session *Session, content string) (string, bool)
 		hasPendingActionState &&
 		isShortStateContinuation(content)
 
-	if !isSarcasm && !isContradiction && !isExplicitCorrection && !isRetryClarification && !isFollowup && !isReferentialExecution && !isStructuralActionReference && !isStateContinuation {
+	isGreetingResumeOffer := pending != nil &&
+		isGreetingOrSocialOpener(content) &&
+		!isSarcasm && !isContradiction && !isExplicitCorrection &&
+		!isRetryClarification && !isFollowup && !isReferentialExecution &&
+		!isStructuralActionReference && !isStateContinuation
+
+	if !isSarcasm && !isContradiction && !isExplicitCorrection && !isRetryClarification && !isFollowup && !isReferentialExecution && !isStructuralActionReference && !isStateContinuation && !isGreetingResumeOffer {
 		return content, false
+	}
+
+	if isGreetingResumeOffer {
+		return fmt.Sprintf(
+			"The user sent a social greeting while an earlier task remains unfinished. "+
+				"Greet them back briefly and offer to resume that task; do NOT execute it or call any tools until they explicitly confirm.\n"+
+				"Unfinished pending action: %s\nUser greeting: %s",
+			quoteOrUnknown(pending.ProposedAction), content,
+		), false
 	}
 
 	correction := isSarcasm || isContradiction || isExplicitCorrection || isRetryClarification
