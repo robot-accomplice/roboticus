@@ -160,13 +160,47 @@ func failedSourceReadToolSummaries(ctx *GuardContext) string {
 		if !toolResultSignalsFailure(tr) {
 			continue
 		}
-		line := firstNonEmptyLine(tr.Output)
-		if line == "" {
-			line = "failed without diagnostic output"
+		// Never template raw tool output into a user-facing message: SSRF blocks,
+		// provider error JSON, and stack traces are internal. Uncategorized
+		// failures are omitted so the caller falls through to the generic
+		// blocker; the raw detail stays in the turn trace for operators.
+		reason := safeSourceReadFailureReason(tr.Output)
+		if reason == "" {
+			continue
 		}
-		summaries = append(summaries, strings.TrimSpace(tr.ToolName)+": "+line)
+		summaries = append(summaries, strings.TrimSpace(tr.ToolName)+": "+reason)
 	}
 	return strings.Join(summaries, "; ")
+}
+
+// safeSourceReadFailureReason returns a user-appropriate reason for a failed
+// web-read tool. Concrete, request-level failures (HTTP status, provider
+// challenge, host-not-found) are preserved so the blocker stays diagnostic.
+// Security-guard internals are humanized, and raw implementation detail (error
+// JSON, stack traces, panics) returns "" so the caller falls back to a generic
+// blocker — the raw detail remains in the turn trace for operators.
+func safeSourceReadFailureReason(output string) string {
+	lower := strings.ToLower(output)
+	if strings.Contains(lower, "private or reserved address") ||
+		strings.Contains(lower, "fetching from private") {
+		return "the address requested isn't a publicly reachable source"
+	}
+	for _, marker := range []string{
+		"{\"error\"",
+		"stack trace",
+		"goroutine ",
+		"panic",
+		"tool_call_id",
+	} {
+		if strings.Contains(lower, marker) {
+			return ""
+		}
+	}
+	line := firstNonEmptyLine(output)
+	if line == "" {
+		return "failed without diagnostic output"
+	}
+	return line
 }
 
 func firstNonEmptyLine(text string) string {

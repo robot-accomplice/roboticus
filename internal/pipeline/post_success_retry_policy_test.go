@@ -7,6 +7,40 @@ import (
 	agenttools "roboticus/internal/agent/tools"
 )
 
+func TestFailedSourceReadToolSummaries_SanitizesPrivateAddressBlock(t *testing.T) {
+	// The raw SSRF-guard error must never be templated into the user-facing
+	// "we couldn't reach the sources" message; it is humanized instead, with the
+	// raw detail left in the turn trace for operators.
+	ctx := &GuardContext{
+		ToolResults: []ToolResultEntry{{
+			ToolName: "http_fetch",
+			Output:   "Error: error: fetching from private or reserved addresses is not allowed",
+		}},
+	}
+	summary := failedSourceReadToolSummaries(ctx)
+	lower := strings.ToLower(summary)
+	if strings.Contains(lower, "fetching from private or reserved addresses") || strings.Contains(lower, "is not allowed") {
+		t.Fatalf("summary leaked the raw transport error: %q", summary)
+	}
+	if !strings.Contains(lower, "publicly reachable") {
+		t.Fatalf("summary should humanize the private-address failure; got %q", summary)
+	}
+}
+
+func TestFailedSourceReadToolSummaries_OmitsUnknownRawError(t *testing.T) {
+	// An uncategorized raw error is omitted (never leaked); the caller then falls
+	// through to the generic blocker message rather than echoing internals.
+	ctx := &GuardContext{
+		ToolResults: []ToolResultEntry{{
+			ToolName: "http_fetch",
+			Output:   "error: internal tool panic\nstack trace: goroutine 42 [running]:",
+		}},
+	}
+	if summary := failedSourceReadToolSummaries(ctx); summary != "" {
+		t.Fatalf("uncategorized raw error must be omitted, not leaked; got %q", summary)
+	}
+}
+
 func TestDecideGuardRetryAfterProgress_SuppressesNarrativeOnlyGuard(t *testing.T) {
 	ctx := &GuardContext{
 		ToolResults: []ToolResultEntry{{ToolName: "obsidian_write", Output: "wrote 32 bytes"}},
