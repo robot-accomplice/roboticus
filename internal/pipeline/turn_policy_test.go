@@ -104,6 +104,77 @@ func TestDeriveTurnEnvelopePolicy_CaptureMarkdownInVaultRequiresArtifactWrite(t 
 	}
 }
 
+func TestDeriveTurnEnvelopePolicy_ExplicitSubagentDelegationUsesDelegationProfile(t *testing.T) {
+	// An explicit "delegate to a sub-agent" turn must keep the orchestration
+	// tools reachable. The "compile a ... report" phrasing previously mis-routed
+	// the turn into a web-read/authoring envelope whose per-turn filter stripped
+	// every orchestration tool, so the model thrashed trying to load tools that
+	// were dropped from its surface each iteration. Routing to the delegation
+	// profile is the systemic fix at the classification source.
+	prompt := "Please delegate a deep research task to one of your sub-agents to compile a 20-page competitive analysis report, run it to completion in the background, and confirm to me once it's finished and saved."
+	synthesis := SynthesizeTaskState(prompt, 1, nil)
+	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
+
+	if policy.ToolProfile != ToolProfileFocusedDelegation {
+		t.Fatalf("tool profile = %q, want %q (explicit sub-agent delegation must not be mis-routed to a web-read/authoring envelope that strips orchestration tools)", policy.ToolProfile, ToolProfileFocusedDelegation)
+	}
+}
+
+func TestToolAllowedForPolicy_DelegationProfileAdmitsOrchestrationTools(t *testing.T) {
+	policy := TurnEnvelopePolicy{ToolProfile: ToolProfileFocusedDelegation}
+	for _, name := range []string{"orchestrate-subagents", "compose-subagent", "get_subagent_status", "list-subagent-roster"} {
+		if !toolAllowedForPolicy(name, policy) {
+			t.Errorf("delegation profile must admit %q; surfacing the orchestration tools is the whole point of the envelope", name)
+		}
+	}
+	// An unrelated artifact-write tool must not pollute the focused delegation surface.
+	if toolAllowedForPolicy("write_file", policy) {
+		t.Error("delegation profile should not admit unrelated artifact-write tools")
+	}
+}
+
+func TestFilterToolDefsForPolicy_DelegationProfileKeepsSubagentTools(t *testing.T) {
+	defs := []llm.ToolDef{
+		{Type: "function", Function: llm.ToolFuncDef{Name: "orchestrate-subagents"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "compose-subagent"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "http_fetch"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "write_file"}},
+	}
+	policy := TurnEnvelopePolicy{ToolProfile: ToolProfileFocusedDelegation, MaxTools: 8}
+	filtered, _ := filterToolDefsForPolicy(defs, policy, map[string]struct{}{})
+	got := map[string]bool{}
+	for _, d := range filtered {
+		got[d.Function.Name] = true
+	}
+	if !got["orchestrate-subagents"] || !got["compose-subagent"] {
+		t.Fatalf("delegation profile must retain orchestration tools; got %v", got)
+	}
+	if got["write_file"] {
+		t.Error("delegation profile should drop unrelated artifact-write tools")
+	}
+}
+
+func TestFilterToolDefsForPolicy_PreservesRequestToolsBootstrapWithoutPin(t *testing.T) {
+	// request_tools is the universal catalog-hydration bootstrap. A focused
+	// profile must never filter it out — even unpinned — or the model can see
+	// catalog tools yet never load them. Live regression: the delegation turn
+	// had orchestrate-subagents in the catalog but request_tools was rejected
+	// off the surface, so the model could never hydrate it and thrashed.
+	defs := []llm.ToolDef{
+		{Type: "function", Function: llm.ToolFuncDef{Name: "request_tools"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "write_file"}},
+	}
+	policy := TurnEnvelopePolicy{ToolProfile: ToolProfileFocusedDelegation, MaxTools: 8}
+	filtered, _ := filterToolDefsForPolicy(defs, policy, map[string]struct{}{})
+	got := map[string]bool{}
+	for _, d := range filtered {
+		got[d.Function.Name] = true
+	}
+	if !got["request_tools"] {
+		t.Fatal("request_tools (catalog bootstrap) must survive focused-profile filtering even without a pin")
+	}
+}
+
 func TestDeriveTurnEnvelopePolicy_WebSourcedVaultAuthoringKeepsWriteObligation(t *testing.T) {
 	prompt := "Capture the Acme interview prep in a markdown document in my Obsidian vault using the whitepaper at https://roboticus.ai."
 	synthesis := SynthesizeTaskState(prompt, 1, nil)

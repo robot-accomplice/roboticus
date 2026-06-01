@@ -29,6 +29,7 @@ const (
 	ToolProfileFocusedWebRead           ToolProfile = "focused_web_read"
 	ToolProfileFocusedMemoryAction      ToolProfile = "focused_memory_action"
 	ToolProfileFocusedToolDemonstration ToolProfile = "focused_tool_demonstration"
+	ToolProfileFocusedDelegation        ToolProfile = "focused_delegation"
 )
 
 type TurnEnvelopePolicy struct {
@@ -63,6 +64,7 @@ func DeriveTurnEnvelopePolicyWithPerception(content string, synthesis TaskSynthe
 	requiresWebSourceAuthoring := requiresArtifactWrite && requiresWebRead
 	requiresToolDemonstration := looksLikeToolDemonstrationTurn(lower)
 	requiresMemoryBackedAction := looksLikeMemoryBackedActionTask(lower)
+	requiresSubagentDelegation := looksLikeSubagentDelegationTask(lower)
 
 	switch {
 	case isContextSettingOnlyTurn(lower):
@@ -74,6 +76,20 @@ func DeriveTurnEnvelopePolicyWithPerception(content string, synthesis TaskSynthe
 			MaxTools:               0,
 			AllowRetryExpansion:    true,
 			Reason:                 "context-setting alias definition should not expose mutating action tools",
+		}
+	case requiresSubagentDelegation:
+		// Must precede the web-read/authoring branches: a delegation request that
+		// merely mentions a "research report" would otherwise route to a web-read
+		// envelope whose per-turn filter strips every orchestration tool, leaving
+		// the model unable to delegate and thrashing to reload dropped tools.
+		return TurnEnvelopePolicy{
+			Weight:              TurnWeightStandard,
+			ContextBudget:       2048,
+			AllowRetrieval:      synthesis.RetrievalNeeded,
+			MaxTools:            8,
+			AllowRetryExpansion: true,
+			ToolProfile:         ToolProfileFocusedDelegation,
+			Reason:              "explicit sub-agent delegation should retain orchestration tools",
 		}
 	case requiresWebSourceAuthoring:
 		return TurnEnvelopePolicy{
@@ -406,6 +422,14 @@ func filterToolDefsForPolicy(defs []llm.ToolDef, policy TurnEnvelopePolicy, pinS
 			filtered = append(filtered, def)
 			continue
 		}
+		// request_tools is the universal catalog-hydration bootstrap: every
+		// focused profile exposes a tool catalog, so request_tools must always
+		// survive (mirrors the focused-web-read invariant). Without it the model
+		// can see catalog tools but can never load them.
+		if lower == "request_tools" {
+			filtered = append(filtered, def)
+			continue
+		}
 		// Authority-layer mutation is the one admission rule that overrides
 		// pinning: if the operator pinned an authority-mutating tool on a
 		// turn that explicitly does not allow it, the pin loses. Everything
@@ -447,6 +471,22 @@ func filterToolDefsForPolicy(defs []llm.ToolDef, policy TurnEnvelopePolicy, pinS
 }
 
 func toolPriorityForPolicy(name string, policy TurnEnvelopePolicy) int {
+	if policy.ToolProfile == ToolProfileFocusedDelegation {
+		switch agenttools.OperationClassForName(name) {
+		case agenttools.OperationDelegation:
+			return 0
+		case agenttools.OperationTaskInspection:
+			return 1
+		case agenttools.OperationCapabilityInventory:
+			return 2
+		case agenttools.OperationRuntimeContextRead:
+			return 3
+		case agenttools.OperationMemoryRead:
+			return 4
+		default:
+			return 5
+		}
+	}
 	if policy.ToolProfile == ToolProfileFocusedAuthoring {
 		switch agenttools.OperationClassForName(name) {
 		case agenttools.OperationArtifactWrite:
@@ -700,6 +740,18 @@ func toolAllowedForPolicy(name string, policy TurnEnvelopePolicy) bool {
 		default:
 			return false
 		}
+	case ToolProfileFocusedDelegation:
+		switch agenttools.OperationClassForName(name) {
+		case agenttools.OperationDelegation,
+			agenttools.OperationCapabilityInventory,
+			agenttools.OperationTaskInspection,
+			agenttools.OperationRuntimeContextRead:
+			return true
+		case agenttools.OperationMemoryRead:
+			return policy.AllowRetrieval
+		default:
+			return false
+		}
 	case ToolProfileFocusedMemoryAction:
 		switch agenttools.OperationClassForName(name) {
 		case agenttools.OperationMemoryRead,
@@ -744,6 +796,31 @@ func looksLikeToolDemonstrationTurn(lower string) bool {
 
 func looksLikePublicWebReadTurn(content string) bool {
 	return IsFreshExternalInfoRequest(content)
+}
+
+// looksLikeSubagentDelegationTask detects a turn whose explicit intent is to
+// hand work to a sub-agent (delegate/orchestrate). High precision: an explicit
+// sub-agent reference is the primary signal; "delegate"/"orchestrate" paired
+// with an agent/roster reference is the secondary signal. Generic "agent"
+// mentions without a delegation verb do not qualify.
+func looksLikeSubagentDelegationTask(lower string) bool {
+	if strings.TrimSpace(lower) == "" {
+		return false
+	}
+	// Substring (not word-boundary) matching so plurals/variants register:
+	// "sub-agents", "subagents". An explicit sub-agent reference is decisive.
+	if strings.Contains(lower, "subagent") ||
+		strings.Contains(lower, "sub-agent") ||
+		strings.Contains(lower, "sub agent") {
+		return true
+	}
+	hasDelegationVerb := strings.Contains(lower, "delegate") ||
+		strings.Contains(lower, "delegation") ||
+		strings.Contains(lower, "orchestrate")
+	hasAgentRef := strings.Contains(lower, "agent") ||
+		strings.Contains(lower, "roster") ||
+		strings.Contains(lower, "specialist")
+	return hasDelegationVerb && hasAgentRef
 }
 
 func looksLikeSchedulingTask(lower string) bool {
