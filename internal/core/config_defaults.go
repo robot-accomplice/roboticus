@@ -312,9 +312,8 @@ func DefaultConfig() Config {
 		// (crates/roboticus-pipeline/src/core/tool_prune.rs). See System 02
 		// Intentional Deviations for the mapping rationale.
 		ToolSearch: ToolSearchConfig{
-			TopK:              9,
-			TokenBudget:       4000,
-			MCPLatencyPenalty: 0.05,
+			TopK:        9,
+			TokenBudget: 4000,
 			AlwaysInclude: []string{
 				"request_tools",
 				"recall_memory",

@@ -89,12 +89,6 @@ type ToolSearchConfig struct {
 	// Rust default: 4000. Zero falls back to the default.
 	TokenBudget int `json:"token_budget" toml:"token_budget" mapstructure:"token_budget"`
 
-	// MCPLatencyPenalty is subtracted from the raw cosine-similarity
-	// score for MCP tools before ranking, breaking ties in favor of
-	// local tools. Rust default: 0.05. Zero is a valid explicit value;
-	// negative values are clamped to zero at consumption time.
-	MCPLatencyPenalty float64 `json:"mcp_latency_penalty" toml:"mcp_latency_penalty" mapstructure:"mcp_latency_penalty"`
-
 	// AlwaysInclude names tools pinned into the selected set regardless
 	// of score. Rust pins a 12-item operational-tools list at runtime
 	// (see crates/roboticus-pipeline/src/core/tool_prune.rs::always_include_operational_tools).

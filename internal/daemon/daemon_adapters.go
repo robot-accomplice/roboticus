@@ -80,10 +80,6 @@ func (a *ingestorAdapter) IngestTurn(ctx context.Context, session *session.Sessi
 // Zero-valued fields fall back to the package default so a partially-filled
 // TOML section still gets sensible knobs without the operator having to
 // redeclare every value.
-//
-// Clamps MCPLatencyPenalty at zero (negative penalties would be an
-// operator mistake that rewards remote tools; agenttools.RankTools also
-// clamps, but clamping at the boundary makes the telemetry stable).
 func resolveToolSearchConfig(c core.ToolSearchConfig) agenttools.ToolSearchConfig {
 	d := agenttools.DefaultToolSearchConfig()
 
@@ -95,20 +91,15 @@ func resolveToolSearchConfig(c core.ToolSearchConfig) agenttools.ToolSearchConfi
 	if tokenBudget <= 0 {
 		tokenBudget = d.TokenBudget
 	}
-	penalty := c.MCPLatencyPenalty
-	if penalty < 0 {
-		penalty = 0
-	}
 	alwaysInclude := c.AlwaysInclude
 	if alwaysInclude == nil {
 		alwaysInclude = d.AlwaysInclude
 	}
 
 	return agenttools.ToolSearchConfig{
-		TopK:              topK,
-		TokenBudget:       tokenBudget,
-		MCPLatencyPenalty: penalty,
-		AlwaysInclude:     alwaysInclude,
+		TopK:          topK,
+		TokenBudget:   tokenBudget,
+		AlwaysInclude: alwaysInclude,
 	}
 }
 

@@ -37,37 +37,31 @@ func TestRankTools_SortsByAdjustedScore(t *testing.T) {
 }
 
 // TestRankTools_MCPPenaltyBreaksTies pins the v1.0.6 MCP latency
-// discipline: when an MCP tool and a local tool have identical
-// semantic match, the local tool wins because MCP incurs a
-// round-trip penalty.
-func TestRankTools_MCPPenaltyBreaksTies(t *testing.T) {
+// semantic relevance only: a tool is ranked on how well it matches the task,
+// not on its source. An MCP tool and a local tool with identical embeddings must
+// score identically — penalizing MCP as a class was an arbitrary thumb on the
+// scale, not a relevance signal.
+func TestRankTools_ScoresMCPLikeAnyOtherTool(t *testing.T) {
 	tools := []*ToolDescriptor{
-		{
-			Name:      "local_tool",
-			Source:    ToolSourceBuiltIn,
-			Embedding: []float32{0.9, 0.1},
-			TokenCost: 50,
-		},
-		{
-			Name:      "remote_tool",
-			Source:    ToolSourceMCP,
-			MCPServer: "someserver",
-			Embedding: []float32{0.9, 0.1},
-			TokenCost: 50,
-		},
+		{Name: "local_tool", Source: ToolSourceBuiltIn, Embedding: []float32{0.9, 0.1}, TokenCost: 50},
+		{Name: "remote_tool", Source: ToolSourceMCP, MCPServer: "someserver", Embedding: []float32{0.9, 0.1}, TokenCost: 50},
 	}
 	query := []float32{0.9, 0.1}
 
-	cfg := DefaultToolSearchConfig()
-	cfg.MCPLatencyPenalty = 0.1
-	ranked := RankTools(tools, query, cfg)
-
-	if ranked[0].Descriptor.Name != "local_tool" {
-		t.Fatalf("MCP penalty should have ranked local_tool first; got %q", ranked[0].Descriptor.Name)
+	ranked := RankTools(tools, query, DefaultToolSearchConfig())
+	byName := map[string]RankedTool{}
+	for _, r := range ranked {
+		byName[r.Descriptor.Name] = r
 	}
-	// Adjusted score of MCP tool should be raw-penalty, floored at 0.
-	if math.Abs(ranked[1].AdjustedScore-(ranked[1].RawScore-0.1)) > 1e-9 {
-		t.Fatalf("MCP adjusted score should equal raw - penalty; got raw=%v adjusted=%v", ranked[1].RawScore, ranked[1].AdjustedScore)
+
+	if math.Abs(byName["remote_tool"].AdjustedScore-byName["local_tool"].AdjustedScore) > 1e-9 {
+		t.Fatalf("MCP and local tools with identical embeddings must score equally; local=%v remote=%v",
+			byName["local_tool"].AdjustedScore, byName["remote_tool"].AdjustedScore)
+	}
+	// Adjusted score is the raw cosine — no source-based penalty.
+	if math.Abs(byName["remote_tool"].AdjustedScore-byName["remote_tool"].RawScore) > 1e-9 {
+		t.Fatalf("adjusted score must equal raw cosine (no MCP penalty); raw=%v adjusted=%v",
+			byName["remote_tool"].RawScore, byName["remote_tool"].AdjustedScore)
 	}
 }
 
@@ -216,7 +210,7 @@ func TestSearchAndPrune_PreservesDescriptorOrderOnEqualScores(t *testing.T) {
 // parity defaults. If a future edit changes these, it should be a
 // deliberate choice that breaks the test, not an accidental drift.
 //
-// The ranking knobs (TopK/TokenBudget/MCPLatencyPenalty) mirror Rust's
+// The ranking knobs (TopK/TokenBudget) mirror Rust's
 // SearchConfig::default in crates/roboticus-agent/src/tool_search.rs.
 //
 // AlwaysInclude is deliberately NOT Rust's SearchConfig::default value
@@ -250,9 +244,6 @@ func TestDefaultToolSearchConfig_MatchesRustParity(t *testing.T) {
 	}
 	if cfg.TokenBudget != 4000 {
 		t.Fatalf("TokenBudget = %d; want 4000 (Rust parity)", cfg.TokenBudget)
-	}
-	if cfg.MCPLatencyPenalty != 0.05 {
-		t.Fatalf("MCPLatencyPenalty = %v; want 0.05 (Rust parity)", cfg.MCPLatencyPenalty)
 	}
 	wantIncludes := map[string]bool{
 		"request_tools":       true, // v1.1.0 catalog hydration — always resident
@@ -355,10 +346,9 @@ func TestSearchAndPruneWithCatalog_HeadAndCatalogSplit(t *testing.T) {
 
 	// TopK=3: native = 1 pinned + top 2 ranked (tool_a, tool_b). Catalog = remaining 6.
 	cfg := ToolSearchConfig{
-		TopK:              3,
-		TokenBudget:       100_000, // large: budget never cuts
-		MCPLatencyPenalty: 0.0,
-		AlwaysInclude:     []string{"pinned_tool"},
+		TopK:          3,
+		TokenBudget:   100_000, // large: budget never cuts
+		AlwaysInclude: []string{"pinned_tool"},
 	}
 
 	native, catalog := SearchAndPruneWithCatalog(tools, query, cfg)

@@ -25,7 +25,6 @@
 //   [tool_search]
 //   top_k = 15
 //   token_budget = 4000
-//   mcp_latency_penalty = 0.05
 //   always_include = ["recall_memory", "search_memories",
 //                     "get_memory_stats", "get_runtime_context",
 //                     "get_subagent_status", "introspect",
@@ -117,12 +116,6 @@ type ToolSearchConfig struct {
 	// model's total context).
 	TokenBudget int
 
-	// MCPLatencyPenalty is subtracted from the raw cosine-similarity
-	// score for MCP tools before ranking. Rust default: 0.05 —
-	// small enough that a strong semantic match still wins, large
-	// enough to break ties in favor of local tools.
-	MCPLatencyPenalty float64
-
 	// AlwaysInclude names tools pinned into the selected set regardless
 	// of score. Consumed from budget first. See the package doc comment
 	// for why Go's list differs from Rust's agent-crate test fixture
@@ -160,9 +153,8 @@ type ToolCatalogEntry struct {
 // derive the authoritative operator values.
 func DefaultToolSearchConfig() ToolSearchConfig {
 	return ToolSearchConfig{
-		TopK:              defaultNativeTopK,
-		TokenBudget:       4000,
-		MCPLatencyPenalty: 0.05,
+		TopK:        defaultNativeTopK,
+		TokenBudget: 4000,
 		AlwaysInclude: []string{
 			"request_tools",
 			"recall_memory",
@@ -240,12 +232,10 @@ func RankTools(tools []*ToolDescriptor, queryEmbedding []float32, config ToolSea
 			raw = cosineSimilarity(tool.Embedding, queryEmbedding)
 		}
 
-		penalty := 0.0
-		if tool.Source == ToolSourceMCP {
-			penalty = config.MCPLatencyPenalty
-		}
-
-		adjusted := raw - penalty
+		// Tools are ranked purely on semantic relevance, regardless of source.
+		// Latency/cost is a separate axis, not a relevance signal, so MCP tools
+		// are scored exactly like builtins.
+		adjusted := raw
 		if adjusted < 0 {
 			adjusted = 0
 		}
