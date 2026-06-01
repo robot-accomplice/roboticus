@@ -430,6 +430,12 @@ func firstWebEvidenceSummaryLine(output string) string {
 			continue
 		}
 		line = strings.TrimRight(line, " \t.")
+		// Raw HTML must never reach the user: reduce a markup-bearing line to its
+		// readable text before it becomes user-facing evidence (clean-web-value
+		// rendering). The structured-output path above is unaffected.
+		if containsHTMLMarkup(line) {
+			line = strings.TrimSpace(stripHTML(line))
+		}
 		if !webEvidenceSummaryLineHasValue(line) {
 			continue
 		}

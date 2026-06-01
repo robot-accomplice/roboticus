@@ -300,6 +300,42 @@ func TestFirstWebEvidenceSummaryLine_IgnoresStaticAssetFragments(t *testing.T) {
 	}
 }
 
+func TestFirstWebEvidenceSummaryLine_StripsRawHTMLToReadableText(t *testing.T) {
+	// Live Telegram regression: a MeteoSwiss web-read returned raw page HTML that
+	// was surfaced verbatim as "Source evidence from <url>: <!DOCTYPE html>...".
+	// Raw markup must never reach the user; the readable page text is surfaced
+	// instead (clean-web-value-rendering).
+	output := `<!DOCTYPE html><html lang="en"><head><title>MeteoSwiss</title></head>` +
+		`<body><h1>Geneve / Cointrin</h1><p>Wednesday: 22 degrees, sunny</p></body></html>`
+	got := firstWebEvidenceSummaryLine(output)
+	if got == "" {
+		t.Fatal("expected readable text extracted from HTML, got empty")
+	}
+	if strings.Contains(got, "<") || strings.Contains(strings.ToLower(got), "doctype") {
+		t.Fatalf("raw HTML markup leaked into the evidence summary: %q", got)
+	}
+	if !strings.Contains(got, "Cointrin") || !strings.Contains(got, "22") {
+		t.Fatalf("readable page value not extracted from HTML: %q", got)
+	}
+}
+
+func TestWebReadOutcomeFromEvidence_DoesNotLeakRawHTML(t *testing.T) {
+	ctx := &GuardContext{
+		ToolResults: []ToolResultEntry{{
+			ToolName: "http_fetch",
+			Output: "Source URL: https://www.meteoswiss.admin.ch\n" +
+				`<!DOCTYPE html><html lang="en"><head><title>MeteoSwiss</title></head><body><p>Geneve: 22 sunny</p></body></html>`,
+		}},
+	}
+	msg, ok := webReadOutcomeFromEvidence(ctx)
+	if !ok {
+		t.Fatal("expected a web-read outcome message")
+	}
+	if strings.Contains(msg, "<!DOCTYPE") || strings.Contains(msg, "<html") || strings.Contains(msg, "<body") || strings.Contains(msg, "<p>") {
+		t.Fatalf("delivered web-read outcome leaked raw HTML: %q", msg)
+	}
+}
+
 func TestExecutionTruthGuard_AllowsResolvedRouteAnswerGroundedInBrowserEvidence(t *testing.T) {
 	ctx := &GuardContext{
 		UserPrompt:             "I'm thinking about taking this trip on my motorcycle at some point today: https://maps.app.goo.gl/8jfsTisSnqoueth68\n\nwhat do you think?",
