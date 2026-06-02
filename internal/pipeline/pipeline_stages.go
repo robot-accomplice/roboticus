@@ -1293,6 +1293,11 @@ func (p *Pipeline) restoreRecentFailedSources(ctx context.Context, sess *Session
 	}
 	sess.SetPriorFailedSources(counts)
 	sess.SetPriorFailedSourcesSummary(buildFailedSourcesSummary(order))
+	log.Info().
+		Str("session_id", sess.ID).
+		Int("failed_sources", len(counts)).
+		Strs("sources", order).
+		Msg("seeded cross-turn previously-failed web sources for this turn")
 }
 
 func buildFailedSourcesSummary(sources []string) string {
