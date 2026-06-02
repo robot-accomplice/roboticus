@@ -1,7 +1,41 @@
 # Remediation: cross-turn navigation looping + topic-shift over-persistence
 
-Status: **DIAGNOSED — not implemented.** Operator approved the fix direction
-("that + topic-shift displacement") on 2026-06-02. Implement next session.
+Status: **IMPLEMENTED 2026-06-02** (commits `33050c22` Defect A, `c079da0e`
+Defect B). Operator approved the fix direction ("that + topic-shift
+displacement") on 2026-06-02 and the conservative-embedder-gate option for B.
+
+## Implementation notes (what changed vs. this diagnosis)
+
+- **Defect A — implemented as diagnosed, with one correction.** A 404 is
+  returned by the fetch tool as a *successful* `*Result` whose body carries the
+  `HTTP 404` status line (only DNS/SSRF/network errors land with status
+  `error`). So failures are classified from the **output**, not the status
+  column (`agenttools.IsPermanentWebFailure`), and the restore query scans
+  recent web-read calls regardless of status. Permanent (404/403/410/DNS/SSRF)
+  is counted; transient (timeout/5xx/429) and unclassifiable errors are never
+  blocked. `pipeline.restoreRecentFailedSources` (mirrors
+  `restoreRecentInspectionRoot`) seeds the session; the loop folds the count
+  into its `failCount>=2` suppression; a `## Previously Failed Sources` prompt
+  hint informs the model. URL fingerprint normalized via
+  `agenttools.WebSourceFingerprint`.
+- **Defect B — framing sharpened.** Substantive (long) topic-shift messages
+  already pass through `ContextualizeShortFollowup` **unchanged** — there is no
+  code path that steers them toward the pending action, so the observed
+  MeteoSwiss "didn't pivot" was Defect A, not B. The genuine B path is a
+  **short** topic-divergent message misclassified as a continuation. Fixed with
+  an embedder margin-based gate (`GuardSemanticClassifier.PendingActionTopicDiverges`)
+  that protects generic confirmations via an affirmation centroid and only
+  displaces on a confident topic shift; fails safe to resume on any error.
+- **Open / deferred:** the Defect B real-embedder soak
+  (`TestPendingActionTopicDivergenceSoak`, build tag `soak`) could not run in
+  the implementation environment (local ollama 0.30.0 missing the llama-server
+  binary). Thresholds are reasoned defaults (= `CompletionAssertionThreshold`);
+  **run the soak on a healthy embedder host to calibrate.** Live MeteoSwiss
+  re-run on `~/.roboticus-dev` remains for the operator manual-exercise.
+
+---
+
+Original diagnosis (retained for reference):
 
 Surfaced during the live Telegram manual-exercise (agent Duncan, session
 8faa17de, MeteoSwiss-weather/Dubai-trip context). Duncan kept re-trying a
