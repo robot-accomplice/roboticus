@@ -484,7 +484,7 @@ func TestLoop_DeterministicWebReadCapabilityFinalizationSkipsReflection(t *testi
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if want := "Source evidence from `https://example.com`: page title `Example Domain`."; result != want {
+	if want := `Yes — I reached https://example.com (page title "Example Domain").`; result != want {
 		t.Fatalf("result = %q, want %q", result, want)
 	}
 	if mock.callIdx != 1 {

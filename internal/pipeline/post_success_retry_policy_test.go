@@ -319,6 +319,32 @@ func TestFirstWebEvidenceSummaryLine_StripsRawHTMLToReadableText(t *testing.T) {
 	}
 }
 
+func TestFirstWebEvidenceSummaryLine_RejectsHTMLComment(t *testing.T) {
+	// Live Telegram regression: a page whose first content line is an HTML comment
+	// shipped "Source evidence from <url>: <!-- For non-Retina ... -->". An HTML
+	// comment is not content and must never become evidence summary.
+	out := "Source URL: https://www.meteoswiss.admin.ch/local-forecasts/meyrin/1217.html\n" +
+		"<!-- For non-Retina (@1x display) iPhone, iPod Touch, and Android devices: -->"
+	if got := firstWebEvidenceSummaryLine(out); got != "" {
+		t.Fatalf("an HTML comment must not become evidence summary, got %q", got)
+	}
+}
+
+func TestLatestSuccessfulWebReadEvidence_SkipsScreenshotArtifacts(t *testing.T) {
+	// Live Telegram regression: "Source evidence from mcp__playwright__browser_take_screenshot:
+	// Screenshot of viewport." A screenshot is a visual artifact, not textual
+	// evidence, and must not be surfaced as a grounded answer.
+	ctx := &GuardContext{
+		ToolResults: []ToolResultEntry{{
+			ToolName: "mcp__playwright__browser_take_screenshot",
+			Output:   "Screenshot of viewport.",
+		}},
+	}
+	if _, ok := latestSuccessfulWebReadEvidence(ctx); ok {
+		t.Fatal("a screenshot (visual artifact) must not be treated as textual web-read evidence")
+	}
+}
+
 func TestWebReadOutcomeFromEvidence_PrefersRetrievedValueOverMetadata(t *testing.T) {
 	// A real retrieved value takes precedence over bare page-title metadata, so a
 	// content read never ships "has page title X" scaffolding when actual content

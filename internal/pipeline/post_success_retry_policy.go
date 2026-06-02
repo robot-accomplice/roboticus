@@ -344,34 +344,26 @@ func webReadOutcomeFromEvidence(ctx *GuardContext) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	// Prefer the actual retrieved value over bare page metadata. A page title is
-	// not an answer to a content question, so surfacing it ahead of retrieved
-	// content ships "has page title X" scaffolding as the reply even when real
-	// content was read. Page-title/reachability metadata stays available only as
-	// a last resort (e.g. a reachability or page-title request, where it is the
-	// answer); a current-info value request with no value is skipped upstream.
-	if evidence.URL != "" && evidence.Summary != "" {
-		return fmt.Sprintf("Source evidence from `%s`: %s.", evidence.URL, evidence.Summary), true
-	}
-	if evidence.ToolName != "" && evidence.Summary != "" {
-		return fmt.Sprintf("Source evidence from `%s`: %s.", evidence.ToolName, evidence.Summary), true
-	}
+	// Present a genuine retrieved value plainly — never wrap it in internal
+	// "Source evidence" scaffolding. Bare page metadata (title, reachability) is
+	// only an answer to a reachability/title request (a current-info value
+	// request with no value is skipped upstream) and is reported naturally.
 	if evidence.Summary != "" {
-		return fmt.Sprintf("Source evidence: %s.", evidence.Summary), true
+		if evidence.URL != "" {
+			return fmt.Sprintf("From %s: %s", evidence.URL, evidence.Summary), true
+		}
+		return evidence.Summary, true
 	}
 	if evidence.Title != "" && evidence.URL != "" {
-		return fmt.Sprintf("Source evidence: `%s` has page title `%s`.", evidence.URL, evidence.Title), true
+		return fmt.Sprintf("I reached %s — the page title is %q.", evidence.URL, evidence.Title), true
 	}
 	if evidence.Title != "" {
-		return fmt.Sprintf("Source evidence: page title `%s`.", evidence.Title), true
+		return fmt.Sprintf("The page title is %q.", evidence.Title), true
 	}
 	if evidence.URL != "" {
-		return fmt.Sprintf("Source evidence: `%s` was reachable.", evidence.URL), true
+		return fmt.Sprintf("%s was reachable, but I couldn't pull specific content from it.", evidence.URL), true
 	}
-	if evidence.ToolName != "" {
-		return fmt.Sprintf("Source evidence was produced by `%s`.", evidence.ToolName), true
-	}
-	return "Source evidence was produced by a web-read tool.", true
+	return "I reached a source but couldn't retrieve usable content from it.", true
 }
 
 type webReadEvidence struct {
@@ -389,6 +381,11 @@ func latestSuccessfulWebReadEvidence(ctx *GuardContext) (webReadEvidence, bool) 
 	for i := len(results) - 1; i >= 0; i-- {
 		tr := results[i]
 		if agenttools.OperationClassForName(tr.ToolName) != agenttools.OperationWebRead || toolResultSignalsFailure(tr) {
+			continue
+		}
+		// A screenshot is a visual artifact, not textual evidence; its output
+		// ("Screenshot of viewport") must never be surfaced as a grounded answer.
+		if strings.Contains(strings.ToLower(tr.ToolName), "screenshot") {
 			continue
 		}
 		if agenttools.WebReadOutputHasOnlyTransportStatus(tr.Output) {

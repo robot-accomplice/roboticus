@@ -2768,10 +2768,14 @@ func TestPipeline_WebEvidenceIgnoredAfterSuccessfulReadRecoversFromEvidenceWitho
 	if err != nil {
 		t.Fatalf("pipeline run failed: %v", err)
 	}
-	for _, want := range []string{"Source evidence", "Overcast", "+21°C"} {
+	// Grounded in the fetched values, without internal "Source evidence" scaffolding.
+	for _, want := range []string{"Overcast", "+21°C"} {
 		if !strings.Contains(out.Content, want) {
 			t.Fatalf("output missing %q: %q", want, out.Content)
 		}
+	}
+	if strings.Contains(out.Content, "Source evidence") {
+		t.Fatalf("recovered answer must not ship internal Source-evidence scaffolding: %q", out.Content)
 	}
 	if strings.Contains(strings.ToLower(out.Content), "could not be retrieved") ||
 		strings.Contains(strings.ToLower(out.Content), "did not return usable") {

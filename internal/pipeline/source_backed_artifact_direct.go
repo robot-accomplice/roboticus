@@ -226,11 +226,11 @@ func firstHTMLMatch(text string, re *regexp.Regexp) string {
 	return strings.Join(strings.Fields(stripHTML(match[1])), " ")
 }
 
-var htmlMarkupRE = regexp.MustCompile(`(?is)<(!doctype\b|/?[a-z][a-z0-9]*)(\s[^>]*)?>`)
+var htmlMarkupRE = regexp.MustCompile(`(?is)<!--|<!doctype\b|</?[a-z][a-z0-9]*(\s[^>]*)?>`)
 
-// containsHTMLMarkup reports whether s carries HTML tags (or a doctype) that
-// must never be surfaced verbatim as user-facing evidence; the caller reduces
-// such content to readable text via stripHTML.
+// containsHTMLMarkup reports whether s carries HTML tags, a doctype, or an HTML
+// comment that must never be surfaced verbatim as user-facing evidence; the
+// caller reduces such content to readable text via stripHTML.
 func containsHTMLMarkup(s string) bool {
 	return htmlMarkupRE.MatchString(s)
 }
@@ -238,6 +238,7 @@ func containsHTMLMarkup(s string) bool {
 func stripHTML(text string) string {
 	replacer := strings.NewReplacer("\n", " ", "\r", " ", "\t", " ")
 	text = replacer.Replace(text)
+	text = regexp.MustCompile(`(?is)<!--.*?-->`).ReplaceAllString(text, " ")
 	text = regexp.MustCompile(`(?is)<script[^>]*>.*?</script>`).ReplaceAllString(text, " ")
 	text = regexp.MustCompile(`(?is)<style[^>]*>.*?</style>`).ReplaceAllString(text, " ")
 	text = regexp.MustCompile(`(?s)<[^>]+>`).ReplaceAllString(text, " ")

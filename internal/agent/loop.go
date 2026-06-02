@@ -703,15 +703,15 @@ func synthesizeWebReadCapabilityResult(prompt string, msgs []llm.Message) string
 	url := webReadSourceURL(msg.Content)
 	title := webReadPageTitle(msg.Content)
 	if title != "" && url != "" {
-		return fmt.Sprintf("Source evidence from `%s`: page title `%s`.", url, title)
+		return fmt.Sprintf("Yes — I reached %s (page title %q).", url, title)
 	}
 	if url != "" {
-		return fmt.Sprintf("Source evidence from `%s`: web-read content was returned.", url)
+		return fmt.Sprintf("Yes — I reached %s and read web content from it.", url)
 	}
 	if title != "" {
-		return fmt.Sprintf("Source evidence: page title `%s`.", title)
+		return fmt.Sprintf("Yes — I read a page (title %q).", title)
 	}
-	return "Source evidence was produced by a selected web-read tool."
+	return "Yes — I read content from a web tool."
 }
 
 func synthesizeInspectionConfirmationResult(prompt string, msgs []llm.Message) string {

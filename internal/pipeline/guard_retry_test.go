@@ -323,7 +323,9 @@ type webEvidenceRetryGuard struct{}
 
 func (g *webEvidenceRetryGuard) Name() string { return "execution_truth" }
 func (g *webEvidenceRetryGuard) Check(content string) GuardResult {
-	if strings.Contains(content, "Source evidence") {
+	// The recovered answer is grounded in the fetched source (it cites the URL),
+	// without internal "Source evidence" scaffolding.
+	if strings.Contains(content, "example.com") {
 		return GuardResult{Passed: true, Content: content}
 	}
 	return GuardResult{Passed: false, Retry: true, Reason: "successful web evidence was not used in final answer"}
@@ -351,10 +353,13 @@ func TestGuardRetryDetailed_ProjectsWebReadEvidenceBeforeRetry(t *testing.T) {
 	if executor.calls != 1 {
 		t.Fatalf("executor calls = %d, want 1", executor.calls)
 	}
-	for _, want := range []string{"Source evidence", "https://example.com"} {
+	for _, want := range []string{"https://example.com", "Example Domain"} {
 		if !strings.Contains(result.Content, want) {
 			t.Fatalf("projected content %q missing %q", result.Content, want)
 		}
+	}
+	if strings.Contains(result.Content, "Source evidence") {
+		t.Fatalf("projected content must not ship internal Source-evidence scaffolding: %q", result.Content)
 	}
 	if result.FinalGuardResult.RetryRequested {
 		t.Fatalf("final guard result still requested retry: %+v", result.FinalGuardResult)
