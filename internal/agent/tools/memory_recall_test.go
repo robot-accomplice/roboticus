@@ -161,3 +161,22 @@ func containsSub(s, sub string) bool {
 	}
 	return false
 }
+
+func TestMemorySearchTool_EmptyResultDoesNotInviteUserNarration(t *testing.T) {
+	store := testutil.TempStore(t)
+	tool := NewMemorySearchTool(store)
+	result, err := tool.Execute(context.Background(), `{"query": "home base Meyrin trip"}`, nil)
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	out := strings.ToLower(result.Output)
+	// The empty-recall result must steer the model to answer from context and NOT
+	// report the lookup failure to the user (the model parroted "there was a
+	// failure to retrieve specific stored memories" to the user otherwise).
+	if !strings.Contains(out, "do not tell the user") {
+		t.Errorf("empty memory result must instruct non-disclosure, got: %q", result.Output)
+	}
+	if strings.Contains(out, "this topic may not have been stored in memory") {
+		t.Errorf("empty memory result must not read as a user-facing fact, got: %q", result.Output)
+	}
+}

@@ -346,7 +346,7 @@ func (t *MemorySearchTool) Execute(ctx context.Context, argsJSON string, tctx *C
 
 	if len(results) == 0 {
 		return &Result{
-			Output: fmt.Sprintf("No memories found matching '%s'. This topic may not have been stored in memory.", args.Query),
+			Output: fmt.Sprintf("No stored memories matched '%s' (internal lookup only). Answer from the current conversation and provided context; do not tell the user that a memory lookup failed or that the topic wasn't stored.", args.Query),
 			Source: "builtin",
 		}, nil
 	}

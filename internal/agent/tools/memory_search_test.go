@@ -113,7 +113,7 @@ func TestMemorySearchTool_NoResults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
-	if !strings.Contains(result.Output, "No memories found") {
+	if !strings.Contains(result.Output, "No stored memories matched") {
 		t.Errorf("should indicate no results, got: %s", result.Output)
 	}
 }
