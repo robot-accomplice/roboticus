@@ -1296,8 +1296,43 @@ func (p *Pipeline) restoreRecentFailedSources(ctx context.Context, sess *Session
 	log.Info().
 		Str("session_id", sess.ID).
 		Int("failed_sources", len(counts)).
-		Strs("sources", order).
+		Strs("sources", redactSourcesForLog(order)).
 		Msg("seeded cross-turn previously-failed web sources for this turn")
+}
+
+// redactSourcesForLog strips secret-bearing material from failed-source
+// identifiers before they reach the logs. URLs keep scheme://host/path (enough
+// for triage) but drop the query string (api_key/token/signature live there) and
+// any userinfo; non-URL search-query fingerprints are truncated rather than
+// logged verbatim. The unredacted fingerprint is still used for dedup and the
+// model-facing hint, where the full request identity is required.
+func redactSourcesForLog(sources []string) []string {
+	out := make([]string, len(sources))
+	for i, s := range sources {
+		out[i] = redactSourceForLog(s)
+	}
+	return out
+}
+
+func redactSourceForLog(s string) string {
+	if !strings.HasPrefix(s, "http://") && !strings.HasPrefix(s, "https://") {
+		return truncateChars(s, 32) // a search query, not a URL
+	}
+	if q := strings.IndexByte(s, '?'); q >= 0 {
+		s = s[:q]
+	}
+	if scheme := strings.Index(s, "://"); scheme >= 0 {
+		authorityAndPath := s[scheme+3:]
+		slash := strings.IndexByte(authorityAndPath, '/')
+		authority := authorityAndPath
+		if slash >= 0 {
+			authority = authorityAndPath[:slash]
+		}
+		if at := strings.IndexByte(authority, '@'); at >= 0 {
+			s = s[:scheme+3] + authorityAndPath[at+1:]
+		}
+	}
+	return s
 }
 
 func buildFailedSourcesSummary(sources []string) string {
