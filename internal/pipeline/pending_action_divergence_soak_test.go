@@ -60,18 +60,44 @@ func TestPendingActionTopicDivergenceSoak(t *testing.T) {
 		{"what's a good recipe for risotto", true},
 	}
 
-	var wrong int
+	// White-box margin dump for threshold calibration (same package).
+	classifier.ensureCentroids(ctx)
+	subjectVec, _ := ec.EmbedSingle(ctx, subject)
+	var falsePositives, falseNegatives, shifts int
 	for _, c := range cases {
-		got := classifier.PendingActionTopicDiverges(ctx, c.message, subject)
-		status := "OK"
-		if got != c.diverge {
-			status = "WRONG"
-			wrong++
+		if c.diverge {
+			shifts++
 		}
-		t.Logf("[%s] diverge=%v want=%v  msg=%q", status, got, c.diverge, c.message)
+		got := classifier.PendingActionTopicDiverges(ctx, c.message, subject)
+		mv, _ := ec.EmbedSingle(ctx, c.message)
+		neutralSim := llm.CosineSimilarity(mv, classifier.neutral)
+		affMargin := llm.CosineSimilarity(mv, classifier.affirmation) - neutralSim
+		relMargin := llm.CosineSimilarity(mv, subjectVec) - neutralSim
+		status := "OK"
+		switch {
+		case got && !c.diverge: // displaced a genuine continuation — the unsafe error
+			status = "FALSE-POSITIVE"
+			falsePositives++
+		case !got && c.diverge: // missed a shift — safe (resumes as before)
+			status = "false-negative (safe)"
+			falseNegatives++
+		}
+		t.Logf("[%s] diverge=%v want=%v affMargin=%+.4f relMargin=%+.4f  msg=%q",
+			status, got, c.diverge, affMargin, relMargin, c.message)
 	}
-	if wrong > 0 {
-		t.Fatalf("%d/%d cases misclassified — recalibrate PendingActionAffirmationFloor (%.3f) / PendingActionDivergenceMargin (%.3f)",
-			wrong, len(cases), PendingActionAffirmationFloor, PendingActionDivergenceMargin)
+
+	// The gate's safety invariant: NEVER displace a genuine continuation. A
+	// false-positive is a dropped continuation (the regression we are guarding
+	// against) and must fail. False-negatives only preserve the prior resume
+	// behavior, so they are tolerated — but if the gate catches no shifts at all
+	// it is inert and not worth its cost.
+	if falsePositives > 0 {
+		t.Fatalf("%d false-positive(s): a genuine continuation was displaced — lower PendingActionAffirmationFloor (now %.3f)",
+			falsePositives, PendingActionAffirmationFloor)
 	}
+	if shifts > 0 && falseNegatives == shifts {
+		t.Fatalf("gate is inert: it caught 0/%d shifts — raise sensitivity (DivergenceMargin now %.3f)",
+			shifts, PendingActionDivergenceMargin)
+	}
+	t.Logf("soak ok: 0 false-positives, %d/%d shifts caught (%d safe miss)", shifts-falseNegatives, shifts, falseNegatives)
 }

@@ -33,13 +33,21 @@ var affirmationExemplars = []string{
 //
 // PendingActionDivergenceMargin is how far BELOW neutral a non-affirmation
 // message's similarity to the pending subject must fall before it is treated as
-// a confident topic shift. Both are deliberately conservative (mirroring
-// CompletionAssertionThreshold): the gate only displaces on a positive
-// divergence signal and otherwise preserves the existing resume behavior.
-// Calibrated against the real embedder by TestPendingActionTopicDivergenceSoak;
-// the n-gram fallback cannot separate topics, so it simply never displaces.
+// a confident topic shift.
+//
+// Both are conservative and calibrated against the real nomic embedder by
+// TestPendingActionTopicDivergenceSoak (the n-gram floor never displaces — see
+// IsFallbackEmbedding). The floor is deliberately slightly negative: contentless
+// confirmations ("sounds good") embed FAR from everything, landing near zero
+// affirmation margin and very negative subject margin — indistinguishable from a
+// shift by subject similarity alone — so the floor must sit just below them
+// (observed affirmations >= -0.008, observed shifts <= -0.031). The remaining
+// error mode is a SAFE false-negative (an affirmation-phrased shift like "let's
+// do X instead" is protected and merely resumes as before), never a dropped
+// continuation. Recalibrate on a larger held-out corpus; bias any adjustment
+// toward protecting continuations (lower floor) over catching every shift.
 const (
-	PendingActionAffirmationFloor = 0.04
+	PendingActionAffirmationFloor = -0.02
 	PendingActionDivergenceMargin = 0.04
 )
 
