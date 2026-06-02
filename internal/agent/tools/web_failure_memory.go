@@ -68,5 +68,33 @@ func IsPermanentWebFailure(status, output string) bool {
 			}
 		}
 	}
+
+	// Browser navigation (e.g. the playwright MCP tool) records a 404 as a
+	// SUCCESSFUL navigation whose only failure signal is the rendered page title
+	// ("Page Title: 404 Error - Page Not Found"). Scope the check to the title
+	// line so a reachable page that merely discusses 404s in its body is not
+	// blocked.
+	return browserPageTitleIndicatesNotFound(lo)
+}
+
+func browserPageTitleIndicatesNotFound(lowerOutput string) bool {
+	for _, line := range strings.Split(lowerOutput, "\n") {
+		title, ok := pageTitleFromLine(line)
+		if !ok {
+			continue
+		}
+		if strings.Contains(title, "404") || strings.Contains(title, "page not found") {
+			return true
+		}
+	}
 	return false
+}
+
+func pageTitleFromLine(lowerLine string) (string, bool) {
+	trimmed := strings.TrimSpace(strings.TrimLeft(lowerLine, "-*# \t"))
+	const marker = "page title:"
+	if !strings.HasPrefix(trimmed, marker) {
+		return "", false
+	}
+	return strings.TrimSpace(trimmed[len(marker):]), true
 }

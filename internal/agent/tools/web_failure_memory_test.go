@@ -78,6 +78,29 @@ func TestIsPermanentWebFailure_DNSAndPolicyArePermanent(t *testing.T) {
 	}
 }
 
+func TestIsPermanentWebFailure_BrowserRenderedPageTitle404IsPermanent(t *testing.T) {
+	// The playwright MCP browser records a 404 as a SUCCESSFUL navigation whose
+	// 404 lives only in the rendered page title, not an HTTP status line.
+	cases := []string{
+		"### Ran Playwright code\n```js\nawait page.goto('https://x/meyrin.html');\n```\n### Page\n- Page URL: https://x/meyrin.html\n- Page Title: 404 Error - Page Not Found\n- Console: 2 err",
+		"### Page\n- Page Title: Page Not Found\n- Console: 1 err",
+	}
+	for _, out := range cases {
+		if !IsPermanentWebFailure("success", out) {
+			t.Errorf("browser-rendered 404 page title should be a permanent failure: %q", out)
+		}
+	}
+}
+
+func TestIsPermanentWebFailure_PageBodyMentioning404IsNotPermanent(t *testing.T) {
+	// A real, reachable page whose CONTENT discusses 404s (but whose title is a
+	// normal title) must NOT be blocked — only the title line is authoritative.
+	out := "### Page\n- Page URL: https://blog/http-status-codes\n- Page Title: Understanding HTTP Status Codes\n\nA 404 error means the page was not found on the server..."
+	if IsPermanentWebFailure("success", out) {
+		t.Error("a reachable page that merely discusses 404 in its body must not be blocked")
+	}
+}
+
 func TestIsPermanentWebFailure_TransientAreNotPermanent(t *testing.T) {
 	transient := []struct{ status, output string }{
 		{"error", "error: fetch failed: context deadline exceeded"},
