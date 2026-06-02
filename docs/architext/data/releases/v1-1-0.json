@@ -6,7 +6,7 @@
   "posture": "at-risk",
   "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral.",
   "targetWindow": "Release ceremony after final gates pass",
-  "lastUpdated": "2026-06-02T14:20:00Z",
+  "lastUpdated": "2026-06-02T15:55:00Z",
   "updateSource": ".codex/v1.1.0-release-status.html; docs/testing/v1.1.0-manual-release-drill.md; docs/testing/v1.1.0-agency-autonomy-drill.md; docs/releases/v1.1.0-release-notes.md; docs/plans/v1.1.0-benchmark-output-coherence.md; docs/plans/v1.1.0-media-benchmarking.md; scripts/run-agency-autonomy-drill.py; testutil/harness.go; testutil/harness_test.go; docs/architext/data/rules.json; internal/voice/test_helpers_test.go; internal/db/store_permissions_test.go; scripts/branch_cleanup_report_test.go; .github/workflows/ci.yml; docs/release-ceremony.md",
   "scope": {
     "required": [
@@ -1117,9 +1117,9 @@
       "severity": "medium",
       "status": "complete",
       "owner": "maintainer",
-      "summary": "Runtime discovery, installed voice-ID selection, installer/update/release workflow contracts, and packaged Piper asset handling passed. Actual publication verification remains a release-ceremony artifact check, not an incomplete implementation item.",
+      "summary": "Runtime discovery, installed voice-ID selection, installer/update/release workflow contracts, and packaged Piper asset handling passed. A 2026-06-02 pre-ceremony dry-run of the bundled-Piper publish step (new since v1.0.12, never run in a real release) found it would publish CRASH-ON-LAUNCH macOS voice runtimes: upstream rhasspy/piper 2023.11.14-2 macOS tarballs ship the piper binary but omit its @rpath runtime dylibs (libespeak-ng/libpiper_phonemize/libonnxruntime), and the binary carries no embedded rpath. Linux/Windows bundles were unaffected (they ship their .so/.dll beside the binary; all 5 upstream platform assets + the HuggingFace voice model returned HTTP 200). Fixed in commit b74234d2: release.yml now vendors the three macOS dylibs from rhasspy/piper-phonemize 2023.11.14-4 (x86_64, matching both x86_64 darwin piper binaries) under the exact leaf names the @rpath load commands request (excluding the unloadable .dSYM companion), and internal/voice/piper.go launches piper with DYLD_LIBRARY_PATH pointed at the bundle bin dir on darwin. Proven end-to-end: a workflow-faithful assembly synthesized a valid WAV on darwin/arm64 (PIPER_EXIT=0). Final published-artifact verification remains a release-ceremony check, but the latent macOS publication defect is now closed pre-ceremony.",
       "dependency": "Release workflow publication",
-      "nextAction": "During release ceremony, verify Piper executable and model sidecars are published and installable on supported platforms.",
+      "nextAction": "During release ceremony, verify the published Piper assets are installable on supported platforms; macOS bundles now vendor piper-phonemize dylibs (commit b74234d2) and resolve them via DYLD_LIBRARY_PATH.",
       "evidenceNeeded": [
         "Published Piper asset checksums",
         "Installed packaged TTS smoke from released artifacts"
