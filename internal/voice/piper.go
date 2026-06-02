@@ -154,6 +154,7 @@ func (s *PiperSynthesizer) Synthesize(ctx context.Context, req SynthesisRequest)
 	}
 	args := buildPiperSynthesisArgs(modelPath, modelConfigPath, outputPath, req.Voice)
 	cmd := exec.CommandContext(ctx, s.executablePath, args...)
+	cmd.Env = piperCommandEnv(runtime.GOOS, s.executablePath, os.Environ())
 	cmd.Stdin = strings.NewReader(text + "\n")
 	output, err := cmd.CombinedOutput()
 	if err != nil {
@@ -207,6 +208,32 @@ func resolveInstalledPiperVoice(voicesDir, voiceID string) (string, string, erro
 		return "", "", classify(FailureUnavailable, fmt.Errorf("piper voice %q is missing config %s. Install the matching .onnx.json file next to %s", voiceID, filepath.Base(configPath), modelName))
 	}
 	return modelPath, configPath, nil
+}
+
+// piperCommandEnv returns the environment for launching piper. On macOS the
+// bundled piper binary links libespeak-ng/libpiper_phonemize/libonnxruntime via
+// @rpath but ships no embedded rpath, so the dynamic loader is pointed at the
+// executable's own directory where the vendored dylibs live. Other platforms
+// ship their shared libraries beside the binary and resolve them normally, so
+// the base environment is returned unchanged.
+func piperCommandEnv(goos, executablePath string, baseEnv []string) []string {
+	if goos != "darwin" {
+		return baseEnv
+	}
+	const key = "DYLD_LIBRARY_PATH"
+	libDir := filepath.Dir(executablePath)
+	env := make([]string, 0, len(baseEnv)+1)
+	for _, kv := range baseEnv {
+		if existing, ok := strings.CutPrefix(kv, key+"="); ok {
+			if existing != "" {
+				libDir += string(os.PathListSeparator) + existing
+			}
+			continue
+		}
+		env = append(env, kv)
+	}
+	env = append(env, key+"="+libDir)
+	return env
 }
 
 func buildPiperSynthesisArgs(modelPath, modelConfigPath, outputPath, speaker string) []string {

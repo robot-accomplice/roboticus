@@ -119,3 +119,36 @@ func TestReleaseWorkflowPublishesBundledPiperVoiceRuntime(t *testing.T) {
 		}
 	}
 }
+
+// TestReleaseWorkflowVendorsMacOSPiperDylibs pins the macOS repair: upstream
+// rhasspy/piper macOS tarballs ship the piper binary but omit the runtime
+// dylibs (libespeak-ng/libpiper_phonemize/libonnxruntime), so the bundle must
+// vendor them from rhasspy/piper-phonemize and expose them under the exact leaf
+// names the binary's @rpath load commands request, or macOS piper aborts at
+// launch with a dyld missing-library error.
+func TestReleaseWorkflowVendorsMacOSPiperDylibs(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	workflowPath := filepath.Join(testDir, "..", ".github", "workflows", "release.yml")
+	raw, err := os.ReadFile(workflowPath)
+	if err != nil {
+		t.Fatalf("read release workflow: %v", err)
+	}
+	workflow := string(raw)
+
+	required := []string{
+		"piper-phonemize",                  // the dylib source project
+		"2023.11.14-4",                     // pinned piper-phonemize release
+		"piper-phonemize_macos_x64.tar.gz", // x86_64 dylibs (both darwin assets ship x86_64 piper)
+		"libespeak-ng.1.dylib",             // leaf-name symlink the binary requests
+		"libpiper_phonemize.1.dylib",       // leaf-name symlink the binary requests
+		".dSYM",                            // dSYM duplicate must be excluded when copying libonnxruntime.1.14.1.dylib
+	}
+	for _, marker := range required {
+		if !strings.Contains(workflow, marker) {
+			t.Fatalf("release workflow missing macOS Piper dylib-vendoring marker %q", marker)
+		}
+	}
+}

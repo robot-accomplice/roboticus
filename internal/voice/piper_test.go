@@ -16,6 +16,55 @@ func TestNormalizeBackend_PiperAliases(t *testing.T) {
 	}
 }
 
+func TestPiperCommandEnv_DarwinPointsLoaderAtBundledDylibs(t *testing.T) {
+	exe := filepath.Join("/opt", "roboticus", "voice", "piper", "bin", "piper")
+	wantLib := "DYLD_LIBRARY_PATH=" + filepath.Dir(exe)
+
+	// The bundled macOS piper binary links its runtime dylibs via @rpath but
+	// ships no embedded rpath, so the loader must be pointed at the executable's
+	// own directory where the vendored dylibs live, or it aborts at launch.
+	got := piperCommandEnv("darwin", exe, []string{"PATH=/usr/bin"})
+	if !envContains(got, wantLib) {
+		t.Fatalf("darwin env = %v, want it to contain %q", got, wantLib)
+	}
+
+	// Linux/Windows upstream bundles ship their shared libraries beside the
+	// binary and resolve them normally, so DYLD must not be injected there.
+	gotLinux := piperCommandEnv("linux", exe, []string{"PATH=/usr/bin"})
+	for _, kv := range gotLinux {
+		if strings.HasPrefix(kv, "DYLD_LIBRARY_PATH=") {
+			t.Fatalf("linux env must not set DYLD_LIBRARY_PATH, got %v", gotLinux)
+		}
+	}
+}
+
+func TestPiperCommandEnv_DarwinMergesExistingLibraryPath(t *testing.T) {
+	exe := filepath.Join("/opt", "roboticus", "voice", "piper", "bin", "piper")
+	got := piperCommandEnv("darwin", exe, []string{"DYLD_LIBRARY_PATH=/custom/lib"})
+	want := "DYLD_LIBRARY_PATH=" + filepath.Dir(exe) + string(os.PathListSeparator) + "/custom/lib"
+	count := 0
+	for _, kv := range got {
+		if strings.HasPrefix(kv, "DYLD_LIBRARY_PATH=") {
+			count++
+			if kv != want {
+				t.Fatalf("merged DYLD entry = %q, want %q", kv, want)
+			}
+		}
+	}
+	if count != 1 {
+		t.Fatalf("want exactly one DYLD_LIBRARY_PATH entry, got %d in %v", count, got)
+	}
+}
+
+func envContains(env []string, want string) bool {
+	for _, kv := range env {
+		if kv == want {
+			return true
+		}
+	}
+	return false
+}
+
 func TestPiperSynthesizerRequiresModelPath(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

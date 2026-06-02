@@ -279,6 +279,31 @@ jobs:
             cp -R "${WORK_DIR}/extract/." "${WORK_DIR}/runtime/bin/"
           fi
 
+          # Upstream rhasspy/piper macOS tarballs ship the piper binary but omit
+          # its @rpath runtime dylibs (libespeak-ng/libpiper_phonemize/libonnxruntime),
+          # so vendor them from rhasspy/piper-phonemize. Both darwin assets carry an
+          # x86_64 piper binary, so the x64 dylibs serve both arches. roboticus points
+          # DYLD_LIBRARY_PATH at this bin dir at launch (internal/voice/piper.go), and
+          # the binary references its libs by leaf name via @rpath, so the dylibs are
+          # exposed under the exact leaf names it requests.
+          if [ "${GOOS}" = "darwin" ]; then
+            PIPER_PHONEMIZE_TAG="2023.11.14-4"
+            PHZ_URL="https://github.com/rhasspy/piper-phonemize/releases/download/${PIPER_PHONEMIZE_TAG}/piper-phonemize_macos_x64.tar.gz"
+            curl -fsSL "${PHZ_URL}" -o "${WORK_DIR}/piper-phonemize.tar.gz"
+            mkdir -p "${WORK_DIR}/phz"
+            tar xzf "${WORK_DIR}/piper-phonemize.tar.gz" -C "${WORK_DIR}/phz"
+            # Copy only real dylibs; never the .dSYM debug companion, which shares the
+            # libonnxruntime.1.14.1.dylib leaf name but is an unloadable mach-o file.
+            find "${WORK_DIR}/phz" -path '*.dSYM*' -prune -o -type f \
+              \( -name 'libespeak-ng*.dylib' -o -name 'libpiper_phonemize*.dylib' -o -name 'libonnxruntime.1.14.1.dylib' \) \
+              -exec cp {} "${WORK_DIR}/runtime/bin/" \;
+            (
+              cd "${WORK_DIR}/runtime/bin"
+              ln -sf libespeak-ng.1.52.0.1.dylib libespeak-ng.1.dylib
+              ln -sf libpiper_phonemize.1.2.0.dylib libpiper_phonemize.1.dylib
+            )
+          fi
+
           curl -fsSL "${PIPER_MODEL_BASE_URL}/en_US-lessac-low.onnx" \
             -o "${WORK_DIR}/runtime/models/piper/en_US-lessac-low.onnx"
           curl -fsSL "${PIPER_MODEL_BASE_URL}/en_US-lessac-low.onnx.json" \
