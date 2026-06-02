@@ -19,7 +19,17 @@ func WebSourceFingerprint(toolName, rawArgs string) (string, bool) {
 		return "", false
 	}
 	raw = strings.SplitN(raw, "#", 2)[0] // drop fragment
-	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
+	// Strip surrounding whitespace and trailing slashes to convergence: trimming
+	// a trailing slash can expose a trailing space (and vice versa), so a single
+	// pass leaves trivial variants like "x /" and "x" with different identities,
+	// which would let a looping model evade cross-turn suppression.
+	for {
+		before := raw
+		raw = strings.TrimRight(strings.TrimSpace(raw), "/")
+		if raw == before {
+			break
+		}
+	}
 	if raw == "" {
 		return "", false
 	}
