@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 )
 
@@ -138,7 +139,7 @@ func (r *SkillsRepository) GetByName(ctx context.Context, name string) (*SkillRo
 	err := row.Scan(&s.ID, &s.Name, &s.Kind, &s.Description, &s.SourcePath, &s.ContentHash,
 		&s.TriggersJSON, &s.ToolChainJSON, &s.PolicyOverridesJSON, &s.ScriptPath,
 		&s.RiskLevel, &enabled, &s.LastLoadedAt, &s.CreatedAt, &s.Version, &s.Author, &s.RegistrySource)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {

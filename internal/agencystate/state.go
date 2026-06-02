@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 
 	"roboticus/internal/core"
@@ -157,7 +158,7 @@ LIMIT 1`)
 		&record.Error,
 		&record.CreatedAt,
 	)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
@@ -197,7 +198,7 @@ func ignoreMissingAgencyTable(err error) error {
 	if err == nil {
 		return nil
 	}
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if strings.Contains(strings.ToLower(err.Error()), "no such table: agency_decisions") {

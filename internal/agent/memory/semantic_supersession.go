@@ -99,7 +99,7 @@ func (mm *Manager) CurrentSemanticValue(ctx context.Context, startID string) (*S
 			&memoryState, &effective, &updated, &superseded,
 		)
 		if err != nil {
-			if err == sql.ErrNoRows {
+			if errors.Is(err, sql.ErrNoRows) {
 				if last != nil {
 					return last, nil
 				}

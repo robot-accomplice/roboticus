@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 
 	"roboticus/internal/core"
@@ -69,7 +70,7 @@ func (s *Store) FindActiveSession(ctx context.Context, agentID, scopeKey string)
 		&createdAt, &updatedAt,
 		&sess.Metadata, &consent,
 	)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
@@ -100,7 +101,7 @@ func (s *Store) GetSession(ctx context.Context, id string) (*Session, error) {
 		&createdAt, &updatedAt,
 		&sess.Metadata, &consent,
 	)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
@@ -121,7 +122,7 @@ func (s *Store) RequireSessionExists(ctx context.Context, id string) error {
 		`SELECT id FROM sessions WHERE id = ? LIMIT 1`,
 		id,
 	).Scan(&existingID)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return core.NewError(core.ErrNotFound, "session not found")
 	}
 	if err != nil {

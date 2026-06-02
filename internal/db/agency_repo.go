@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 
 	"roboticus/internal/core"
 )
@@ -144,7 +145,7 @@ LIMIT 1`).Scan(
 		&record.Error,
 		&record.CreatedAt,
 	)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return AgencyEvaluationRecord{}, false, nil
 	}
 	if err != nil {

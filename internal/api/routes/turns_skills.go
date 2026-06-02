@@ -52,7 +52,7 @@ func GetTurnFeedback(store *db.Store) http.HandlerFunc {
 		var comment *string
 		err := row.Scan(&feedbackID, &turnID, &sessionID, &grade, &source, &comment, &createdAt)
 		if err != nil {
-			if err == sql.ErrNoRows {
+			if errors.Is(err, sql.ErrNoRows) {
 				writeJSON(w, http.StatusOK, map[string]any{"feedback": nil})
 				return
 			}

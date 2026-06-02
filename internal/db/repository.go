@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 
 	"github.com/rs/zerolog/log"
 )
@@ -125,7 +126,7 @@ func (r *SessionRepository) FindActiveSession(ctx context.Context, agentID, scop
 		`SELECT id FROM sessions WHERE agent_id = ? AND scope_key = ? AND status = 'active'
 		 ORDER BY created_at DESC LIMIT 1`,
 		agentID, scopeKey).Scan(&id)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
 	return id, err

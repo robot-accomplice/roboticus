@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -28,7 +29,7 @@ func (p *Pipeline) appendTurnDiagnosticEvent(ctx context.Context, turnID, eventT
 		turnID,
 	).Scan(&atMs)
 	if err != nil {
-		if err != sql.ErrNoRows {
+		if !errors.Is(err, sql.ErrNoRows) {
 			log.Debug().Err(err).Str("turn", turnID).Str("event_type", eventType).Msg("failed to load turn diagnostics summary for append")
 		}
 		return
@@ -97,8 +98,8 @@ func (p *Pipeline) storeTurnDiagnostics(ctx context.Context, dr *TurnDiagnostics
 		`SELECT id FROM turn_diagnostics WHERE turn_id = ? LIMIT 1`,
 		summary.TurnID,
 	).Scan(&existingID)
-	switch err {
-	case nil:
+	switch {
+	case err == nil:
 		_, err = p.store.ExecContext(persistCtx,
 			`UPDATE turn_diagnostics SET
 				session_id = ?, channel = ?, status = ?, final_model = ?, final_provider = ?, total_ms = ?,
@@ -112,7 +113,7 @@ func (p *Pipeline) storeTurnDiagnostics(ctx context.Context, dr *TurnDiagnostics
 			summary.ResourceSnapshotJSON, summary.PrimaryDiagnosis, summary.DiagnosisConfidence, summary.UserNarrative, summary.OperatorNarrative, summary.RecommendationsJSON,
 			summary.TurnID,
 		)
-	case sql.ErrNoRows:
+	case errors.Is(err, sql.ErrNoRows):
 		_, err = p.store.ExecContext(persistCtx,
 			`INSERT INTO turn_diagnostics (
 				id, turn_id, session_id, channel, status, final_model, final_provider, total_ms,

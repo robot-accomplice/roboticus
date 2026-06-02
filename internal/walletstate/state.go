@@ -113,7 +113,7 @@ func ReadAddress(ctx context.Context, store *db.Store) (Address, error) {
 	var value string
 	row := db.NewRouteQueries(store).GetIdentityValue(ctx, "wallet_address")
 	if err := row.Scan(&value); err != nil {
-		if err == sql.ErrNoRows || isMissingTableError(err) {
+		if errors.Is(err, sql.ErrNoRows) || isMissingTableError(err) {
 			return address, nil
 		}
 		return address, err
