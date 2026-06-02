@@ -129,5 +129,6 @@ Before starting, read the release procedure. Do not improvise the sequence. In p
 - `develop` is audited and green before PR to `main`
 - Tag creation happens only after merge to `main`
 - Release monitoring includes artifacts, site sync, fingerprinting, and install verification
+- Two release gates are **local-only** (no CI mirror, since CI has no Ollama): `roboticus models embedder-check` (reachability) and `bash scripts/run-embedder-soak.sh` (the embedder behavioral soak, which fails loud if the soaks skip rather than exercise the real embedder). Run both on a host with the embedder provisioned before the ceremony — see the `release-prep` skill (gates 10–11)
 
 Late-cycle fixes: rerun the exact failing local gate plus formatting/lint and affected package tests before pushing. If the fix changes the release path after a branch advanced, resume from the correct earlier gate. Release publication must use one explicit tag authority; CI/release workflows must not rely on `@latest` for security tooling; the workflow should self-evaluate the published release object. Keep the local `golangci-lint` release-gate version and the pinned CI action version synchronized.

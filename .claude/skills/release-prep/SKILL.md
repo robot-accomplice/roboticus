@@ -22,8 +22,9 @@ Run each from the repo root. Capture output; a non-zero exit is a FAIL.
 8. **Architext validity** — `architext validate`. Do not claim docs are current if this fails or is skipped.
 9. **Live smoke test** — `go test -v -run TestLiveSmokeTest -timeout 120s .` (boots the server and hits all endpoints).
 10. **Embedder reachability (local-only)** — `roboticus models embedder-check`. A non-zero exit is a release blocker: it means no working semantic embedder is reachable, so behavioral-correction guards would ship degraded to the n-gram floor. This gate is **not** in CI (CI has no local Ollama); run it on a host with the embedder provisioned (`roboticus models provision-embedder`). If the embedder genuinely cannot be provisioned on this machine, mark it `SKIPPED` and say so — but do not cut a release with it unverified.
+11. **Embedder behavioral soak (local-only)** — `bash scripts/run-embedder-soak.sh`. Goes beyond gate 10's reachability check: it runs the four embedder-dependent soaks (`TestGuardEmbedderSoak`, the guard-margin gates, the pending-action divergence calibration) against the real local embedder and **treats a SKIP as a FAILURE**, so a degraded or absent embedder cannot pass silently (a bare `go test -tags soak` would skip-to-green). A non-zero exit is a release blocker. Like gate 10 it is **not** in CI; run it on a provisioned host. If the embedder genuinely cannot be provisioned, mark `SKIPPED` and say so — do not cut a release with it unverified.
 
-Gates 1–9 mirror the core CI jobs but are **not** full CI parity: `.github/workflows/ci.yml` also runs the fuzz harnesses (`FuzzInjectionDetector_*`, formatter/cron fuzzers) and the soak script (`scripts/run-soak-fuzz.sh`), plus a Windows non-race test pass. A green run here means the fast gates pass — say so honestly; do not present it as "CI will pass." Gate 10 is a local-only release gate with no CI mirror.
+Gates 1–9 mirror the core CI jobs but are **not** full CI parity: `.github/workflows/ci.yml` also runs the fuzz harnesses (`FuzzInjectionDetector_*`, formatter/cron fuzzers) and the soak script (`scripts/run-soak-fuzz.sh`), plus a Windows non-race test pass. A green run here means the fast gates pass — say so honestly; do not present it as "CI will pass." Gates 10–11 are local-only release gates with no CI mirror (embedder reachability and the embedder behavioral soak).
 
 ## Output
 
@@ -41,8 +42,9 @@ GATE                       RESULT
 8 architext validate       PASS / FAIL
 9 live smoke test          PASS / FAIL
 10 embedder reachability   PASS / FAIL / SKIPPED (local-only, not in CI)
+11 embedder behavioral soak PASS / FAIL / SKIPPED (local-only, not in CI)
 ```
 
-Then: **Verdict — CORE GATES GREEN** (gates 1–9 pass; remind the maintainer that fuzz/soak still run in CI, and that gate 10 is a local-only embedder reachability check) or **NOT READY** (list failing gates with the failing command and a snippet of its real output). Do not summarize a failure as success. If a gate is genuinely not runnable on this machine, mark it `SKIPPED` and say why — never silently omit it.
+Then: **Verdict — CORE GATES GREEN** (gates 1–9 pass; remind the maintainer that fuzz/soak still run in CI, and that gates 10–11 are local-only embedder checks) or **NOT READY** (list failing gates with the failing command and a snippet of its real output). Do not summarize a failure as success. If a gate is genuinely not runnable on this machine, mark it `SKIPPED` and say why — never silently omit it.
 
 This skill verifies; it does not fix, commit, tag, or push. Releases follow the project's gitflow (cut after the audit passes), so leave the actual release ceremony to the maintainer.
