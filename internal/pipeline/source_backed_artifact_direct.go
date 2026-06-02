@@ -236,13 +236,18 @@ func containsHTMLMarkup(s string) bool {
 }
 
 func stripHTML(text string) string {
-	replacer := strings.NewReplacer("\n", " ", "\r", " ", "\t", " ")
-	text = replacer.Replace(text)
-	text = regexp.MustCompile(`(?is)<!--.*?-->`).ReplaceAllString(text, " ")
+	text = strings.NewReplacer("\n", " ", "\r", " ", "\t", " ").Replace(text)
+	// Decode entities first so escaped markup (&lt;script&gt;) is neutralized by
+	// the strips below instead of re-forming into live markup after them.
+	text = strings.NewReplacer("&nbsp;", " ", "&amp;", "&", "&lt;", "<", "&gt;", ">", "&#39;", "'", "&quot;", `"`).Replace(text)
+	// Comments and doctype declarations may arrive unterminated (no closing -->
+	// or >), so match through the closing delimiter OR end of string; otherwise a
+	// bare "<!--" or "<!doctype" opener survives and leaks as user-facing markup.
+	text = regexp.MustCompile(`(?is)<!--.*?(?:-->|$)`).ReplaceAllString(text, " ")
 	text = regexp.MustCompile(`(?is)<script[^>]*>.*?</script>`).ReplaceAllString(text, " ")
 	text = regexp.MustCompile(`(?is)<style[^>]*>.*?</style>`).ReplaceAllString(text, " ")
+	text = regexp.MustCompile(`(?is)<!doctype\b[^>]*>?`).ReplaceAllString(text, " ")
 	text = regexp.MustCompile(`(?s)<[^>]+>`).ReplaceAllString(text, " ")
-	text = strings.NewReplacer("&nbsp;", " ", "&amp;", "&", "&lt;", "<", "&gt;", ">", "&#39;", "'", "&quot;", `"`).Replace(text)
 	return strings.Join(strings.Fields(text), " ")
 }
 
