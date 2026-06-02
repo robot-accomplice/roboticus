@@ -90,6 +90,13 @@ func (c *GuardSemanticClassifier) PendingActionTopicDiverges(ctx context.Context
 	if err != nil || len(subjectVec) == 0 {
 		return false
 	}
+	// Stay inert on the n-gram floor (configured fallback OR a configured
+	// provider that silently fell back at runtime). n-gram cannot separate
+	// topics, so any divergence verdict from it is noise that would spuriously
+	// displace genuine continuations.
+	if c.ec.UsesFallback() || c.ec.IsFallbackEmbedding(messageVec) || c.ec.IsFallbackEmbedding(subjectVec) {
+		return false
+	}
 
 	neutralSim := llm.CosineSimilarity(messageVec, c.neutral)
 	affirmationMargin := llm.CosineSimilarity(messageVec, c.affirmation) - neutralSim

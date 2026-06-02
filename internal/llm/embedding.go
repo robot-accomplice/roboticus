@@ -66,13 +66,29 @@ func (ec *EmbeddingClient) Mode() string {
 }
 
 // UsesFallback reports true when the client has no configured embedding
-// provider and is running on the deterministic n-gram floor.
+// provider and is running on the deterministic n-gram floor. Note this is a
+// CONFIG-level check: a configured provider that fails at runtime still falls
+// back to n-gram silently (Embed returns the n-gram vector with a nil error),
+// and that is NOT reflected here. Use IsFallbackEmbedding on a returned vector
+// to detect a per-call runtime fallback.
 func (ec *EmbeddingClient) UsesFallback() bool {
 	if ec == nil {
 		return true
 	}
 	p := ec.provider.Load()
 	return p == nil || p.EmbeddingPath == ""
+}
+
+// IsFallbackEmbedding reports whether a returned vector came from the n-gram
+// floor rather than a real semantic provider. The n-gram fallback is the only
+// path that produces ngramDim-length vectors (configured providers return their
+// own, larger dimensionality), so this detects a SILENT runtime fallback — a
+// configured embedder that errored mid-session and degraded per-call — which
+// UsesFallback cannot see. Consumers whose decision is only valid on real
+// semantic vectors (e.g. topic-divergence judgments) use this to stay inert on
+// the floor instead of acting on uninformative n-gram noise.
+func (ec *EmbeddingClient) IsFallbackEmbedding(vec []float32) bool {
+	return len(vec) == ngramDim
 }
 
 // ProviderModel returns the configured embedding model name, or "" on the
