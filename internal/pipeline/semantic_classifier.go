@@ -218,6 +218,7 @@ type GuardSemanticClassifier struct {
 	neutral       []float32 // baseline centroid; category scores are margins above this
 	completion    []float32 // central completion-assertion centroid
 	nonCompletion []float32 // central non-completion (refusal/offer/question/explanation) centroid
+	affirmation   []float32 // generic confirmation centroid; protects "ok/please do" from topic-shift displacement
 }
 
 // NewGuardSemanticClassifier builds a classifier over the given embedding
@@ -237,6 +238,7 @@ func (c *GuardSemanticClassifier) ensureCentroids(ctx context.Context) {
 		c.neutral = computeCentroid(ctx, c.ec, neutralExemplars)
 		c.completion = computeCentroid(ctx, c.ec, completionAssertionExemplars)
 		c.nonCompletion = computeCentroid(ctx, c.ec, nonCompletionExemplars)
+		c.affirmation = computeCentroid(ctx, c.ec, affirmationExemplars)
 	})
 }
 

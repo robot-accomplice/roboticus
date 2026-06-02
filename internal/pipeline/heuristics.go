@@ -245,6 +245,16 @@ func isShortContradictionFollowup(content string) bool {
 // When sarcasm or contradiction is detected, the expanded content includes
 // coaching instructions for the LLM to handle the reaction appropriately.
 func ContextualizeShortFollowup(session *Session, content string) (string, bool) {
+	return contextualizeShortFollowup(session, content, nil)
+}
+
+// contextualizeShortFollowup is the implementation. topicDiverges, when
+// non-nil, decides whether a short message's topic has shifted away from the
+// pending action's subject; when it reports divergence the stale pending action
+// is displaced (not resumed) and the message passes through as a fresh turn.
+// A nil checker preserves the original resume behavior — the gate fails safe
+// toward continuation, never displacing without a positive divergence signal.
+func contextualizeShortFollowup(session *Session, content string, topicDiverges func(content, pendingSubject string) bool) (string, bool) {
 	isSarcasm := isShortReactiveSarcasm(content)
 	isContradiction := isShortContradictionFollowup(content)
 	isFollowup := isShortFollowupForPreviousReply(content)
@@ -268,7 +278,16 @@ func ContextualizeShortFollowup(session *Session, content string) (string, bool)
 	}
 
 	pending := session.PendingActionArtifact()
-	hasPendingActionState := pending != nil || assistantProposedNextAction(previousAssistant)
+	// Topic-shift displacement: a short message whose topic has clearly shifted
+	// away from the pending action is not a continuation of it, so it must not
+	// resume that stale action. Fully neutralizes the pending state (so the
+	// "execute the resolved pending action now" injection cannot fire) and lets
+	// the message proceed as a fresh turn.
+	pendingDisplaced := pending != nil && topicDiverges != nil && topicDiverges(content, pending.ProposedAction)
+	if pendingDisplaced {
+		pending = nil
+	}
+	hasPendingActionState := !pendingDisplaced && (pending != nil || assistantProposedNextAction(previousAssistant))
 	isStateContinuation := !isSarcasm &&
 		!isContradiction &&
 		!isExplicitCorrection &&

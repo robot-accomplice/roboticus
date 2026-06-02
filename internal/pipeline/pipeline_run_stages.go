@@ -186,7 +186,7 @@ func (p *Pipeline) stageSessionResolution(ctx context.Context, pc *pipelineConte
 	pc.content = pc.input.Content
 	pc.storedContent = pc.input.Content
 	if pc.cfg.ShortFollowupExpansion {
-		pc.content, pc.correctionTurn = ContextualizeShortFollowup(pc.session, pc.content)
+		pc.content, pc.correctionTurn = contextualizeShortFollowup(pc.session, pc.content, p.pendingActionTopicDivergesFn(ctx))
 		if strings.TrimSpace(pc.content) != strings.TrimSpace(pc.storedContent) {
 			pc.session.SetTurnExecutionNote(pc.content)
 		}
