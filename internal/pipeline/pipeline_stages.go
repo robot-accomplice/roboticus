@@ -1074,7 +1074,14 @@ func (p *Pipeline) BuildAndPrepareInference(ctx context.Context, cfg Config, ses
 // to request assembly.
 // Matches Rust's prepare_for_inference().
 func (p *Pipeline) PrepareForInference(ctx context.Context, session *Session, memoryBlock string, budgetTier int, policy TurnEnvelopePolicy) {
-	if session != nil && policy.Weight == TurnWeightLight && session.TaskIntent() == "conversational" {
+	// A short affirmation/continuation of a pending action is contextualized into
+	// a continuation directive (SetTurnExecutionNote). Such a turn is NOT social
+	// chitchat — framing it as a lightweight greeting makes the model answer with
+	// a non-sequitur ("yes, go ahead" -> "Hey there!") and drops the pending
+	// action. Suppress Conversation Mode whenever a continuation/correction
+	// directive is active for the turn.
+	if session != nil && policy.Weight == TurnWeightLight && session.TaskIntent() == "conversational" &&
+		strings.TrimSpace(session.TurnExecutionNote()) == "" {
 		session.AddSystemMessage("[Conversation Mode]\nReply briefly and naturally to a lightweight social or colloquial greeting. Do not mention sandbox state, workspace paths, vault access, memory state, or runtime status unless the user explicitly asks about them.")
 	}
 
