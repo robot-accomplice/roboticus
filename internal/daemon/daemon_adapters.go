@@ -865,6 +865,7 @@ func buildAgentContext(ctx context.Context, sess *session.Session, store *db.Sto
 	// for integration-access turns. They are never the user-facing answer.
 	cfg.ConfiguredAccessSummary = sess.ConfiguredAccessSummary()
 	cfg.InspectionTarget = sess.InspectionTargetSummary()
+	cfg.FailedSources = sess.PriorFailedSourcesSummary()
 	cfg.DestinationTarget = sess.DestinationTargetSummary()
 	cfg.ToolProfile = sess.TurnToolProfile()
 	cfg.ProofObligations = buildTurnProofObligations(sess, selectedDefs)

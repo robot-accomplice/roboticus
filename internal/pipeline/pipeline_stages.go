@@ -1231,7 +1231,81 @@ func (p *Pipeline) loadSession(ctx context.Context, input Input) (*Session, erro
 		}
 	}
 	p.restoreRecentInspectionRoot(ctx, sess)
+	p.restoreRecentFailedSources(ctx, sess)
 	return sess, nil
+}
+
+// recentToolCallScanLimit bounds how many recent tool calls loadSession inspects
+// for cross-turn web-source failures. maxFailedSourcesInSummary bounds how many
+// distinct dead sources are named in the model-facing hint to keep it token-cheap.
+const (
+	recentToolCallScanLimit   = 40
+	maxFailedSourcesInSummary = 6
+)
+
+// restoreRecentFailedSources rehydrates web sources that already failed
+// permanently in earlier turns so the per-turn ReAct loop (rebuilt every turn,
+// blind to cross-turn repeats) stops re-attempting them and the model is told
+// not to. It mirrors restoreRecentInspectionRoot's durable-tool-evidence hook.
+//
+// A 404 is recorded by the fetch tool as a SUCCESSFUL call whose body carries
+// the status line, so failures are classified from the output, not the status
+// column; only permanent failures count (see agenttools.IsPermanentWebFailure).
+func (p *Pipeline) restoreRecentFailedSources(ctx context.Context, sess *Session) {
+	if p == nil || p.store == nil || sess == nil || strings.TrimSpace(sess.ID) == "" {
+		return
+	}
+	rows, err := p.store.QueryContext(ctx,
+		`SELECT tc.tool_name, tc.input, COALESCE(tc.status, ''), substr(COALESCE(tc.output, ''), 1, 400)
+		   FROM tool_calls tc
+		   JOIN turns t ON t.id = tc.turn_id
+		  WHERE t.session_id = ?
+		  ORDER BY datetime(tc.created_at) DESC, tc.rowid DESC
+		  LIMIT ?`,
+		sess.ID, recentToolCallScanLimit,
+	)
+	if err != nil {
+		return
+	}
+	defer func() { _ = rows.Close() }()
+
+	counts := make(map[string]int)
+	var order []string // most-recent-first, for a stable summary
+	for rows.Next() {
+		var toolName, input, status, output string
+		if err := rows.Scan(&toolName, &input, &status, &output); err != nil {
+			continue
+		}
+		fingerprint, ok := agenttools.WebSourceFingerprint(toolName, input)
+		if !ok {
+			continue
+		}
+		if !agenttools.IsPermanentWebFailure(status, output) {
+			continue
+		}
+		if counts[fingerprint] == 0 {
+			order = append(order, fingerprint)
+		}
+		counts[fingerprint]++
+	}
+	if len(counts) == 0 {
+		return
+	}
+	sess.SetPriorFailedSources(counts)
+	sess.SetPriorFailedSourcesSummary(buildFailedSourcesSummary(order))
+}
+
+func buildFailedSourcesSummary(sources []string) string {
+	if len(sources) == 0 {
+		return ""
+	}
+	shown := sources
+	if len(shown) > maxFailedSourcesInSummary {
+		shown = shown[:maxFailedSourcesInSummary]
+	}
+	return "These sources already failed in earlier turns and will not succeed on retry; do NOT call web tools against them again. " +
+		"If you still need this information, try a different URL pattern or a different source, or tell the operator the source is unreachable.\n" +
+		"Failed sources: " + strings.Join(shown, ", ")
 }
 
 func (p *Pipeline) restoreRecentInspectionRoot(ctx context.Context, sess *Session) {

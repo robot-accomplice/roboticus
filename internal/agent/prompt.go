@@ -36,6 +36,7 @@ type PromptConfig struct {
 	CapabilitySummary       string               // compact runtime-owned capability snapshot for introspection-shaped turns
 	ConfiguredAccessSummary string               // authoritative configured-access facts for integration-access turns (grounds the model; never the user answer)
 	InspectionTarget        string               // authoritative inspection-target hint for focused inspection turns
+	FailedSources           string               // web sources that failed permanently in earlier turns; model-facing "do not re-attempt" grounding
 	DestinationTarget       string               // authoritative destination hint for focused filesystem authoring turns
 	ToolProfile             string               // pipeline-selected focused tool profile for the active turn
 	ProofObligations        string               // compact pipeline-owned finalization criteria for the active turn
@@ -134,6 +135,9 @@ func BuildSystemPrompt(cfg PromptConfig) string {
 	// 6b. Inspection-target hint for focused filesystem inspection turns.
 	if strings.TrimSpace(cfg.InspectionTarget) != "" {
 		sections = append(sections, "## Inspection Target\n"+cfg.InspectionTarget+"\n")
+	}
+	if strings.TrimSpace(cfg.FailedSources) != "" {
+		sections = append(sections, "## Previously Failed Sources\n"+cfg.FailedSources+"\n")
 	}
 	if strings.TrimSpace(cfg.DestinationTarget) != "" {
 		sections = append(sections, "## Destination Target\n"+cfg.DestinationTarget+"\n")

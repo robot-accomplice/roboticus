@@ -1805,8 +1805,11 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		// Error dedup: suppress duplicate failed tool calls (Rust: should_suppress_duplicate).
 		// request_tools is exempt — it is a legitimate repeatable observe step whose
 		// repeated invocations with different names are valid and must not be suppressed.
+		// Cross-turn failures are folded in via priorFailedSourceCount: the loop is
+		// rebuilt per turn, so a web source that already failed permanently in earlier
+		// turns is invisible to the in-turn failedCalls map without this seed.
 		callKey := tc.Function.Name + ":" + tc.Function.Arguments
-		failCount := l.failedToolCallCount(callKey)
+		failCount := l.failedToolCallCount(callKey) + priorFailedSourceCount(session, tc.Function.Name, tc.Function.Arguments)
 		if failCount >= 2 && tc.Function.Name != "request_tools" {
 			l.suppressDuplicateFailedToolCall(ctx, session, tc, failCount)
 			continue
@@ -2354,6 +2357,26 @@ func (l *Loop) failedToolCallCount(callKey string) int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.failedCalls[callKey]
+}
+
+// priorFailedSourceCount returns how many times this web-read call's normalized
+// source already failed permanently in earlier turns of the session. The count
+// is DB-rehydrated by the pipeline at turn start (the per-turn loop cannot see
+// cross-turn repeats on its own). Returns 0 for non-web tools, calls with no
+// resolvable source, or sources with no prior permanent failures.
+func priorFailedSourceCount(session *Session, toolName, args string) int {
+	if session == nil {
+		return 0
+	}
+	prior := session.PriorFailedSources()
+	if len(prior) == 0 {
+		return 0
+	}
+	fingerprint, ok := agenttools.WebSourceFingerprint(toolName, args)
+	if !ok {
+		return 0
+	}
+	return prior[fingerprint]
 }
 
 func (l *Loop) suppressDuplicateFailedToolCall(ctx context.Context, session *Session, tc llm.ToolCall, failCount int) {

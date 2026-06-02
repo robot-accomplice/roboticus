@@ -61,6 +61,22 @@ func TestBuildSystemPrompt_ContainsConfiguredAccessSnapshot(t *testing.T) {
 	}
 }
 
+func TestBuildSystemPrompt_ContainsPreviouslyFailedSources(t *testing.T) {
+	// Intent: a web source that already failed permanently in earlier turns must
+	// reach the MODEL as grounding so it stops re-attempting the dead URL and can
+	// pivot. Without this hint the per-turn loop is the only line of defense and
+	// the model never learns the source is futile.
+	const hint = "Failed sources: https://www.meteoswiss.admin.ch/meyrin.html"
+	cfg := PromptConfig{AgentName: "Roboticus", FailedSources: hint}
+	prompt := BuildSystemPrompt(cfg)
+	if !strings.Contains(prompt, "## Previously Failed Sources") {
+		t.Error("previously-failed-sources hint should be injected under its own section header")
+	}
+	if !strings.Contains(prompt, hint) {
+		t.Error("model prompt must carry the previously-failed-sources hint")
+	}
+}
+
 func TestBuildSystemPrompt_ContainsVersion(t *testing.T) {
 	cfg := PromptConfig{AgentName: "Bot", Version: "1.0.0"}
 	prompt := BuildSystemPrompt(cfg)

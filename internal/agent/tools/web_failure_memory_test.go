@@ -1,0 +1,103 @@
+package tools
+
+import "testing"
+
+func TestWebSourceFingerprint_CollapsesURLVariants(t *testing.T) {
+	base, ok := WebSourceFingerprint("http_fetch", `{"url":"https://www.meteoswiss.admin.ch/meyrin.html"}`)
+	if !ok || base == "" {
+		t.Fatalf("expected a fingerprint for a web-read URL, got %q ok=%v", base, ok)
+	}
+	variants := []string{
+		`{"url":"https://www.meteoswiss.admin.ch/meyrin.html/"}`,    // trailing slash
+		`{"url":"https://www.meteoswiss.admin.ch/meyrin.html#now"}`, // fragment
+		`{"url":"https://www.MeteoSwiss.admin.ch/meyrin.html"}`,     // host case
+	}
+	for _, v := range variants {
+		got, ok := WebSourceFingerprint("http_fetch", v)
+		if !ok {
+			t.Fatalf("variant %s: expected ok", v)
+		}
+		if got != base {
+			t.Errorf("variant %s collapsed to %q, want %q", v, got, base)
+		}
+	}
+}
+
+func TestWebSourceFingerprint_NonWebToolReturnsFalse(t *testing.T) {
+	if got, ok := WebSourceFingerprint("read_file", `{"path":"/tmp/x"}`); ok {
+		t.Fatalf("read_file is not a web-read tool, got %q ok=true", got)
+	}
+}
+
+func TestWebSourceFingerprint_BrowserAndSearch(t *testing.T) {
+	if _, ok := WebSourceFingerprint("browser_navigate", `{"url":"https://example.com"}`); !ok {
+		t.Error("browser_navigate with a url should produce a fingerprint")
+	}
+	// web_search carries a query, not a URL; it must still fingerprint so a
+	// repeated dead-end search is recognizable.
+	q, ok := WebSourceFingerprint("web_search", `{"query":"meyrin weather"}`)
+	if !ok || q == "" {
+		t.Errorf("web_search query should fingerprint, got %q ok=%v", q, ok)
+	}
+}
+
+func TestWebSourceFingerprint_EmptyArgs(t *testing.T) {
+	if _, ok := WebSourceFingerprint("http_fetch", ``); ok {
+		t.Error("empty args must not fingerprint")
+	}
+	if _, ok := WebSourceFingerprint("http_fetch", `{}`); ok {
+		t.Error("args with no url/query must not fingerprint")
+	}
+}
+
+func TestIsPermanentWebFailure_HTTPClientErrorsArePermanent(t *testing.T) {
+	// A 404 comes back as a SUCCESSFUL tool result with the status line in the
+	// output body — the failure lives in the output, not the status column.
+	perm := []string{
+		"Source URL: https://x/y\nHTTP 404 Not Found\n\n<html>",
+		"HTTP 410 Gone",
+		"HTTP 403 Forbidden",
+		"HTTP 401 Unauthorized",
+	}
+	for _, out := range perm {
+		if !IsPermanentWebFailure("success", out) {
+			t.Errorf("output %q should be a permanent web failure", out)
+		}
+	}
+}
+
+func TestIsPermanentWebFailure_DNSAndPolicyArePermanent(t *testing.T) {
+	cases := []string{
+		"error: fetch failed: dial tcp: lookup nope.invalid: no such host",
+		"error: fetching from private or reserved addresses is not allowed",
+	}
+	for _, out := range cases {
+		if !IsPermanentWebFailure("error", out) {
+			t.Errorf("output %q should be a permanent web failure", out)
+		}
+	}
+}
+
+func TestIsPermanentWebFailure_TransientAreNotPermanent(t *testing.T) {
+	transient := []struct{ status, output string }{
+		{"error", "error: fetch failed: context deadline exceeded"},
+		{"error", "error: fetch failed: connection refused"},
+		{"success", "HTTP 503 Service Unavailable"},
+		{"success", "HTTP 502 Bad Gateway"},
+		{"success", "HTTP 429 Too Many Requests"},
+	}
+	for _, c := range transient {
+		if IsPermanentWebFailure(c.status, c.output) {
+			t.Errorf("status=%q output=%q must NOT be permanent (retry may succeed)", c.status, c.output)
+		}
+	}
+}
+
+func TestIsPermanentWebFailure_SuccessAndUnknownAreNotPermanent(t *testing.T) {
+	if IsPermanentWebFailure("success", "Source URL: https://x\nHTTP 200 OK\n\nhello") {
+		t.Error("a clean 200 must not be a failure")
+	}
+	if IsPermanentWebFailure("error", "error: something inscrutable happened") {
+		t.Error("an unclassifiable error must default to NOT permanent (avoid over-blocking)")
+	}
+}

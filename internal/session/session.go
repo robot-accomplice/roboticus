@@ -53,7 +53,17 @@ type Session struct {
 	inspectionTarget   string
 	inspectionRoots    []string
 	destinationTarget  string
-	destinationRoot    string
+
+	// priorFailedSources maps a normalized web-source fingerprint (see
+	// agenttools.WebSourceFingerprint) to the number of times it permanently
+	// failed in earlier turns of this session. The ReAct loop is rebuilt per
+	// turn, so its in-turn failure dedup cannot see cross-turn repeats; this
+	// DB-rehydrated count (set by the pipeline at turn start) is how the loop
+	// recognizes a source that already proved futile. priorFailedSourcesSummary
+	// is the operator/model-facing hint listing those sources.
+	priorFailedSources        map[string]int
+	priorFailedSourcesSummary string
+	destinationRoot           string
 
 	// v1.0.6 typed evidence artifact (see verification_evidence.go).
 	// Populated by the pipeline after retrieval; consumed by the
@@ -415,6 +425,41 @@ func (s *Session) SetExpectedSourceURLs(urls []string) {
 func (s *Session) ExpectedSourceURLs() []string {
 	return append([]string(nil), s.expectedSourceURLs...)
 }
+
+// SetPriorFailedSources records the cross-turn permanent-failure counts for web
+// sources, keyed by normalized fingerprint. The session stores a defensive copy.
+func (s *Session) SetPriorFailedSources(counts map[string]int) {
+	if len(counts) == 0 {
+		s.priorFailedSources = nil
+		return
+	}
+	copied := make(map[string]int, len(counts))
+	for k, v := range counts {
+		copied[k] = v
+	}
+	s.priorFailedSources = copied
+}
+
+// PriorFailedSources returns a defensive copy of the cross-turn permanent-failure
+// counts for web sources. Returns nil when none were recorded for this turn.
+func (s *Session) PriorFailedSources() map[string]int {
+	if len(s.priorFailedSources) == 0 {
+		return nil
+	}
+	out := make(map[string]int, len(s.priorFailedSources))
+	for k, v := range s.priorFailedSources {
+		out[k] = v
+	}
+	return out
+}
+
+// SetPriorFailedSourcesSummary records the model-facing hint that lists web
+// sources which already failed permanently in earlier turns.
+func (s *Session) SetPriorFailedSourcesSummary(summary string) { s.priorFailedSourcesSummary = summary }
+
+// PriorFailedSourcesSummary returns the model-facing previously-failed-sources
+// hint for the current turn, if any.
+func (s *Session) PriorFailedSourcesSummary() string { return s.priorFailedSourcesSummary }
 
 // SetInspectionTargetSummary records the authoritative inspection-target hint
 // for the current turn. Empty string means no focused inspection target could
