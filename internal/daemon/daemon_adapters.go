@@ -1052,6 +1052,7 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 		promptCfg.Skills = a.skillNames()
 	}
 	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg)
+	ctxBuilder.SetModelContextWindow(llm.ContextWindowForModel(a.llmSvc.Primary()))
 
 	loopCfg := agent.DefaultLoopConfig()
 	loopCfg.MaxLoopDuration = effectiveLoopDuration(a.maxTurnDuration, sess, loopCfg.MaxLoopDuration)
@@ -1320,6 +1321,7 @@ func (a *streamAdapter) PrepareStream(ctx context.Context, sess *session.Session
 		promptCfg.Skills = a.skillNames()
 	}
 	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg)
+	ctxBuilder.SetModelContextWindow(llm.ContextWindowForModel(a.llmSvc.Primary()))
 	req := ctxBuilder.BuildRequest(sess)
 	req.Stream = true
 	return req, nil

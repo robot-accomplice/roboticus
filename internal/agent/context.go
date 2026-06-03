@@ -44,14 +44,24 @@ func stageFromExcess(ratio float64) CompactionStage {
 
 // ContextConfig controls context window management.
 type ContextConfig struct {
-	MaxTokens         int                       // Token budget for context (used if BudgetTier not set)
-	BudgetTier        int                       // 0=L0, 1=L1, 2=L2, 3=L3 — overrides MaxTokens when BudgetConfig is set
-	BudgetConfig      *core.ContextBudgetConfig // Tier-aware budget config (nil = use MaxTokens)
-	SoulMaxContextPct float64                   // Personality cap as fraction of budget (default 0.4)
-	SoftTrimRatio     float64                   // Start trimming at this fraction (default 0.8)
-	HardClearRatio    float64                   // Emergency clear at this fraction (default 0.95)
-	CharsPerToken     int                       // Rough estimation factor (default 4)
-	AntiFadeAfter     int                       // Inject reminder after this many non-system turns
+	MaxTokens    int                       // Token budget for context (used if BudgetTier not set)
+	BudgetTier   int                       // 0=L0, 1=L1, 2=L2, 3=L3 — overrides MaxTokens when BudgetConfig is set
+	BudgetConfig *core.ContextBudgetConfig // Tier-aware budget config (nil = use MaxTokens)
+
+	// ModelContextWindow is the resolved model's input context window in tokens
+	// (0 = unknown). When known, the budget tracks the model's real capacity
+	// instead of the fixed tier, which otherwise budgets 8k even on a 128k model
+	// and starves history/memory/evidence every turn. Set per turn from
+	// llm.ContextWindowForModel(primary model).
+	ModelContextWindow int
+	// InputBudgetFraction is the share of ModelContextWindow used for input
+	// context, reserving the remainder for output (default 0.75 when unset).
+	InputBudgetFraction float64
+	SoulMaxContextPct   float64 // Personality cap as fraction of budget (default 0.4)
+	SoftTrimRatio       float64 // Start trimming at this fraction (default 0.8)
+	HardClearRatio      float64 // Emergency clear at this fraction (default 0.95)
+	CharsPerToken       int     // Rough estimation factor (default 4)
+	AntiFadeAfter       int     // Inject reminder after this many non-system turns
 
 	// PromptCompression controls the Rust-parity ratio-based prompt
 	// compression pass (SYS-01-005). When true, BuildRequest runs
@@ -91,8 +101,26 @@ func DefaultContextConfig() ContextConfig {
 	}
 }
 
-// effectiveBudget resolves the token budget from tier config or flat MaxTokens.
+// defaultInputBudgetFraction reserves ~25% of the model window for output when
+// the budget is derived from ModelContextWindow.
+const defaultInputBudgetFraction = 0.75
+
+// effectiveBudget resolves the token budget. When the resolved model's context
+// window is known it tracks the model's real capacity (reserving output
+// headroom via InputBudgetFraction); otherwise it falls back to the configured
+// tier or flat MaxTokens. The model window is NOT floored up to a tier value: a
+// genuinely small model must get a small budget so input cannot crowd out its
+// output headroom.
 func (cc ContextConfig) effectiveBudget() int {
+	if cc.ModelContextWindow > 0 {
+		frac := cc.InputBudgetFraction
+		if frac <= 0 || frac > 1 {
+			frac = defaultInputBudgetFraction
+		}
+		if budget := int(float64(cc.ModelContextWindow) * frac); budget > 0 {
+			return budget
+		}
+	}
 	if cc.BudgetConfig != nil {
 		return cc.BudgetConfig.BudgetForTier(cc.BudgetTier)
 	}
@@ -405,6 +433,11 @@ func (cb *ContextBuilder) SetMemoryIndex(index string) {
 // descriptions) injected as a system message so the model can see what it may
 // hydrate via request_tools.
 func (cb *ContextBuilder) SetToolCatalog(catalog string) { cb.toolCatalog = catalog }
+
+// SetModelContextWindow sets the resolved model's input context window so the
+// budget tracks the model's real capacity instead of the fixed tier. A value of
+// 0 (unknown model) leaves the tier fallback in effect.
+func (cb *ContextBuilder) SetModelContextWindow(w int) { cb.config.ModelContextWindow = w }
 
 // AppendSystemNote queues an additional ambient system message to be
 // injected after the memory index and before conversation history.
