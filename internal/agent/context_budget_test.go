@@ -6,6 +6,18 @@ import (
 	"roboticus/internal/core"
 )
 
+func TestResidentMemoryCap_DoesNotScaleWithLargeWindow(t *testing.T) {
+	// At a small budget the legacy budget/4 share applies.
+	if got := residentMemoryCap(8000); got != 2000 {
+		t.Errorf("residentMemoryCap(8000) = %d, want 2000", got)
+	}
+	// At a large model-window budget the fixed ceiling caps it — the window is
+	// for conversation/evidence, not bulk memory (would be budget/4=12288).
+	if got := residentMemoryCap(49152); got != residentMemoryCeiling {
+		t.Errorf("residentMemoryCap(49152) = %d, want ceiling %d", got, residentMemoryCeiling)
+	}
+}
+
 func TestEffectiveBudget_DerivesFromModelWindow(t *testing.T) {
 	tiers := &core.ContextBudgetConfig{L0: 8000, L1: 8000, L2: 16000, L3: 32000}
 

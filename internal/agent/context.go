@@ -105,6 +105,22 @@ func DefaultContextConfig() ContextConfig {
 // the budget is derived from ModelContextWindow.
 const defaultInputBudgetFraction = 0.75
 
+// residentMemoryCeiling bounds the always-resident memory block in tokens. A
+// large model window must be spent on conversation/evidence, not bulk memory:
+// without this cap, the budget/4 share scales with the window (e.g. ~12k on a
+// 49k budget), re-creating the bulk-injection the index/recall pattern exists to
+// avoid.
+const residentMemoryCeiling = 4096
+
+// residentMemoryCap returns the smaller of the legacy budget/4 share and the
+// fixed ceiling, so resident memory cannot scale up with a large window.
+func residentMemoryCap(budget int) int {
+	if c := budget / 4; c < residentMemoryCeiling {
+		return c
+	}
+	return residentMemoryCeiling
+}
+
 // effectiveBudget resolves the token budget. When the resolved model's context
 // window is known it tracks the model's real capacity (reserving output
 // headroom via InputBudgetFraction); otherwise it falls back to the configured
@@ -539,7 +555,7 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 	// empty system message is worse than no message — it tells the
 	// model "memory is intentionally blank."
 	memTokCount := 0
-	memCap := budget / 4
+	memCap := residentMemoryCap(budget)
 	if cb.memory != "" {
 		memTokens := cb.estimateTokens(cb.memory)
 		if memTokens > memCap {
