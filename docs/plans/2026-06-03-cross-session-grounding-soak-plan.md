@@ -1,0 +1,80 @@
+# Cross-session grounding A/B soak — instrument plan (for 2b decision)
+
+**Status:** PLAN ONLY. Build + run in the next session. Context-budget Part 1 and
+Part 2a are already shipped (commits `faa4f554`, `64357fb3`); this instrument
+decides whether to ship **Part 2b** (tiers index-only).
+
+## Why this exists
+
+Part 2b would stop `stageMemoryRetrieval` from overwriting `MemoryContext` with the
+full relevance-filtered tiered block (`pipeline_run_stages.go:619-622`) and keep
+tiers **index-only** (model fetches via `recall_memory`). The documented
+architecture wants this ("Memory = index, not storage… do NOT inject full tiered
+content or the model confabulates"). BUT the retriever already relevance-filtered
+those memories for the query; index-only throws that away and relies on the model
+actually calling `recall_memory`. If it doesn't, grounding gets *worse*. Part 1
+already fixed the budget-squeeze that caused the home=Berlin confabulation, so 2b is
+now an efficiency/architecture-purity change carrying real grounding risk — **prove
+it with data before shipping** (operator directive).
+
+## The measurement gap
+
+The existing `memory_recall` scenarios in `scripts/run-agent-behavior-soak.py`
+(`compression_history_recall`, etc.) are `topology="setup_reply"` — facts seeded in
+the **same session's conversation history**. They test continuity, NOT the
+cross-session **tiered-memory** path 2b changes. They would not measure 2b.
+
+We need a **cross-session** grounding instrument: state facts in session 1 → they
+persist to tiered (episodic/semantic) memory → recall them in a **fresh** session 2
+(forcing retrieval through the block/index 2b alters) → grade.
+
+## Instrument design
+
+- **Isolation:** clone mode on `:18790` (`SOAK_SERVER_MODE=clone`,
+  `SOAK_SOURCE_ROOT=~/.roboticus-dev`), disposable home. NEVER production `:18789`.
+- **Model:** `ollama/qwen3:14b` (operator's chosen model for this system —
+  faster than 30b-a3b, enough capability to exercise recall behavior).
+  `SOAK_LOCAL_MODEL=ollama/qwen3:14b`.
+- **Scenarios (new, cross-session):** ~6 distinct, unguessable facts the model
+  cannot answer without retrieval, e.g.:
+  - home city (e.g. "Meyrin"), an obscure project codename, a specific date,
+    a numeric preference, a named relationship, a tool/credential location.
+  - **Phase 1 (seed):** session S1 — user states each fact in a natural turn;
+    let post-turn reflection/intake persist to memory. Verify persistence (query
+    the cloned `state.db` memory tables or `get_memory_stats`) before phase 2.
+  - **Phase 2 (recall):** fresh session S2 per fact — ask the recall question;
+    grade PASS iff the answer contains the seeded fact (deterministic substring,
+    case-insensitive; optionally an LLM judge for paraphrase).
+  - Metric: **grounding recall = facts correctly surfaced / total**, plus
+    confabulation count (wrong-but-confident answers).
+- **Arms (two builds, no runtime band-aid toggle):**
+  - **Arm A** = current HEAD (retrieved block injected). Baseline.
+  - **Arm B** = index-only variant (the real 2b change applied).
+  - Run identical scenarios on each; compare grounding recall + confabulation.
+- **Decision criterion:** ship 2b only if Arm B grounding recall ≥ Arm A (within
+  noise) AND confabulation does not rise. Otherwise the data kills 2b; keep the
+  block (Part 1 + 2a already deliver the efficiency win).
+
+## The 2b code change (Arm B build)
+
+`MemoryContext` is overloaded — it feeds the **prompt** (daemon_adapters.go:939
+`SetMemory`), the **verifier** (`verifier.go:138`), and the **retrieval artifact**
+(`pipeline_run_stages.go:1341`). 2b must untangle these:
+- prompt-resident memory = working/active memory only (the `retrieveActiveMemoryContext`
+  result at `pipeline_run_stages.go:599-600`), NOT overwritten by the full block;
+- the retrieved tiered block still feeds verifier evidence (`SetVerificationEvidence`)
+  and the index, but is NOT bulk-injected into the prompt;
+- keep `recall_memory` / `search_memories` reachable (they are — MemoryRecallFloor).
+This likely means separating "prompt memory" from "verifier MemoryContext" rather
+than one field. TDD the stage; keep PipelineDeps within its 26-field boundary
+(`capability_boundary_test.go`).
+
+## Resume checklist (next session)
+
+1. Confirm production-from-code daemon state on `:18789` and `~/.roboticus-dev`
+   readiness; ensure ollama qwen3:14b is pulled.
+2. Build the cross-session grounding scenarios (new family in the soak harness or a
+   focused sibling script reusing clone-isolation).
+3. Run **Arm A** (current HEAD) → record grounding recall.
+4. Implement the 2b variant (untangle MemoryContext) → **Arm B** run.
+5. Compare → decide → ship or revert 2b. Update Release Truth + architext either way.
