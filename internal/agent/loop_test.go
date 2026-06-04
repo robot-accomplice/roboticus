@@ -831,6 +831,49 @@ func TestLoop_ReturnsCompletedStateBeforeDeadlineCheck(t *testing.T) {
 	}
 }
 
+func TestLoop_DeadlineWithToolResultsSynthesizesInsteadOfEmpty(t *testing.T) {
+	// A tool-using turn whose ReAct deadline fires before the model emits a
+	// final answer must NOT collapse into an empty response: it synthesizes
+	// from the tool results, matching the StateDone path. (Operator directive:
+	// shape tool calls so there is never an empty response.)
+	cfg := LoopConfig{MaxLoopDuration: time.Nanosecond}
+	loop := NewLoop(cfg, LoopDeps{})
+	loop.turnCount = 2
+
+	sess := NewSession("sess-deadline-tools", "agent-1", "TestBot")
+	sess.AddToolResult("call-1", "search_memories", "Your mentor is Dr. Priya Venkataraman", false)
+	time.Sleep(time.Millisecond) // ensure the nanosecond deadline has elapsed
+
+	content, err := loop.Run(context.Background(), sess)
+	if err != nil {
+		t.Fatalf("Run returned error: %v", err)
+	}
+	if !strings.Contains(content, "Priya Venkataraman") {
+		t.Fatalf("deadline bail with tool results must synthesize from them; got %q", content)
+	}
+}
+
+func TestLoop_GenuinelyEmptyResponseReportedAsFailure(t *testing.T) {
+	// No content and no tool results to synthesize from: the loop must report a
+	// failure rather than return an empty turn that the empty_response guard
+	// silently retries to exhaustion. (Operator directive: if there is an empty
+	// response, report it as a failure.)
+	cfg := LoopConfig{MaxLoopDuration: time.Nanosecond}
+	loop := NewLoop(cfg, LoopDeps{})
+	loop.turnCount = 2
+
+	sess := NewSession("sess-deadline-empty", "agent-1", "TestBot")
+	time.Sleep(time.Millisecond)
+
+	content, err := loop.Run(context.Background(), sess)
+	if err == nil {
+		t.Fatalf("genuinely empty response must be reported as a failure; got content=%q err=nil", content)
+	}
+	if !errors.Is(err, core.ErrLLM) {
+		t.Fatalf("empty-response failure should wrap core.ErrLLM; got %v", err)
+	}
+}
+
 func TestShouldBlockRedundantSourceReadForArtifactWrite(t *testing.T) {
 	sess := NewSession("sess-source-phase", "agent-1", "TestBot")
 	sess.SetExpectedSourceURLs([]string{"https://example.com"})

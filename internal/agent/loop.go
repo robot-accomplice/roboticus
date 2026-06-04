@@ -346,13 +346,7 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 		l.mu.Lock()
 		if l.state == StateDone {
 			l.mu.Unlock()
-			content := session.LastAssistantContent()
-			// Failure synthesis: if LLM returned empty after tool execution,
-			// synthesize a summary from tool results (Rust parity).
-			if content == "" && l.turnCount > 1 {
-				content = l.synthesizeFromToolResults(session)
-			}
-			return content, nil
+			return l.finalizeContent(session), nil
 		}
 		state := l.state
 		l.mu.Unlock()
@@ -361,7 +355,15 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 		if time.Now().After(deadline) {
 			l.terminate("wall-clock deadline exceeded")
 			log.Warn().Str("session", session.ID).Dur("limit", loopDuration).Msg("ReAct loop hit wall-clock deadline")
-			content := session.LastAssistantContent()
+			content := l.finalizeContent(session)
+			if strings.TrimSpace(content) == "" {
+				// Ran out of wall-clock time with no usable content and no tool
+				// results to synthesize from. Report a failure rather than
+				// returning an empty turn that the empty_response guard would
+				// silently retry to exhaustion. (Operator directive: if there is
+				// an empty response, report it as a failure.)
+				return "", core.NewError(core.ErrLLM, "empty response")
+			}
 			return content, nil
 		}
 
@@ -449,9 +451,24 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 
 		case StateIdle:
 			l.terminate("idle: no progress")
-			return session.LastAssistantContent(), nil
+			return l.finalizeContent(session), nil
 		}
 	}
+}
+
+// finalizeContent computes the loop's terminal response, synthesizing from tool
+// results when the model left no final prose so a tool-using turn never
+// surfaces as an empty response. (Operator directive: shape tool calls so there
+// is never an empty response.) It does NOT decide failure — callers that treat
+// an empty result as a failure do so explicitly, because some terminations
+// (same-route churn, idle filler suppression) legitimately finalize empty and
+// are handled downstream.
+func (l *Loop) finalizeContent(session *Session) string {
+	content := session.LastAssistantContent()
+	if strings.TrimSpace(content) == "" {
+		content = l.synthesizeFromToolResults(session)
+	}
+	return content
 }
 
 // synthesizeFromToolResults creates a response summary when the LLM returns
