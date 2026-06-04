@@ -1055,7 +1055,7 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	ctxBuilder.SetModelContextWindow(llm.ContextWindowForModel(a.llmSvc.Primary()))
 
 	loopCfg := agent.DefaultLoopConfig()
-	loopCfg.MaxLoopDuration = effectiveLoopDuration(a.maxTurnDuration, sess, loopCfg.MaxLoopDuration)
+	loopCfg.MaxLoopDuration = effectiveLoopDuration(a.maxTurnDuration, sess, loopCfg.MaxLoopDuration, a.llmSvc.ModelCallTimeout(a.llmSvc.Primary()))
 	loop := agent.NewLoop(loopCfg, agent.LoopDeps{
 		LLM:       a.llmSvc,
 		Tools:     a.tools,
@@ -1072,7 +1072,7 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	return content, loop.TurnCount(), err
 }
 
-func effectiveLoopDuration(configured time.Duration, sess *session.Session, fallback time.Duration) time.Duration {
+func effectiveLoopDuration(configured time.Duration, sess *session.Session, fallback time.Duration, modelCallTimeout time.Duration) time.Duration {
 	duration := configured
 	if duration <= 0 {
 		duration = fallback
@@ -1080,9 +1080,15 @@ func effectiveLoopDuration(configured time.Duration, sess *session.Session, fall
 	if duration <= 0 {
 		duration = 300 * time.Second
 	}
-	minimum := minimumLoopDurationForTurn(sess)
-	if minimum > duration {
-		return minimum
+	if minimum := minimumLoopDurationForTurn(sess); minimum > duration {
+		duration = minimum
+	}
+	// Floor the deadline by the model's own turn budget so a slow local model is
+	// not killed mid-call by a model-blind global budget (a single qwen3:14b
+	// inference can exceed the 90s AutonomyMaxTurnDurationSecs default). 0 means
+	// the model's provider is unknown — leave the configured budget alone.
+	if modelFloor := llm.TurnBudgetForCallTimeout(modelCallTimeout); modelFloor > duration {
+		duration = modelFloor
 	}
 	return duration
 }

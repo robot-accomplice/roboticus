@@ -1481,6 +1481,26 @@ func (s *Service) Primary() string {
 	return s.primary
 }
 
+// ModelCallTimeout returns the effective per-inference-call timeout for a model,
+// resolved from its provider client (provider override → local 300s → cloud
+// 120s). It is the unit the ReAct loop budget is derived from so a slow local
+// model is not killed mid-call by a model-blind wall-clock deadline. Returns 0
+// when the model's provider is not configured, letting callers fall back to
+// their own default.
+func (s *Service) ModelCallTimeout(model string) time.Duration {
+	provider := model
+	if i := strings.Index(model, "/"); i >= 0 {
+		provider = model[:i]
+	}
+	if client, ok := s.providers[provider]; ok && client != nil {
+		if client.defaultTimeout > 0 {
+			return client.defaultTimeout
+		}
+		return defaultProviderTimeout(client.provider)
+	}
+	return 0
+}
+
 // Fallbacks returns the ordered fallback model list.
 func (s *Service) Fallbacks() []string {
 	return s.fallbacks

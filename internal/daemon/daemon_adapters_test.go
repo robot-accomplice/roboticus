@@ -1330,7 +1330,7 @@ func TestEffectiveLoopDuration_RaisesAnalysisAuthoringFloor(t *testing.T) {
 		"web-sourced artifact authoring should retain both source-read and artifact-write tools",
 	)
 
-	got := effectiveLoopDuration(90*time.Second, sess, 300*time.Second)
+	got := effectiveLoopDuration(90*time.Second, sess, 300*time.Second, 0)
 	if got != 300*time.Second {
 		t.Fatalf("effective loop duration = %s, want 300s", got)
 	}
@@ -1344,7 +1344,7 @@ func TestEffectiveLoopDuration_RaisesFocusedAuthoringFloor(t *testing.T) {
 		"artifact authoring should retain write-proof tools",
 	)
 
-	got := effectiveLoopDuration(90*time.Second, sess, 300*time.Second)
+	got := effectiveLoopDuration(90*time.Second, sess, 300*time.Second, 0)
 	if got != 300*time.Second {
 		t.Fatalf("effective loop duration = %s, want 300s", got)
 	}
@@ -1358,9 +1358,32 @@ func TestEffectiveLoopDuration_PreservesHigherConfiguredBudget(t *testing.T) {
 		"web-sourced artifact authoring should retain both source-read and artifact-write tools",
 	)
 
-	got := effectiveLoopDuration(10*time.Minute, sess, 300*time.Second)
+	got := effectiveLoopDuration(10*time.Minute, sess, 300*time.Second, 0)
 	if got != 10*time.Minute {
 		t.Fatalf("effective loop duration = %s, want 10m", got)
+	}
+}
+
+func TestEffectiveLoopDuration_FloorsBySlowModelTurnBudget(t *testing.T) {
+	// A slow local model (300s per call) must get a loop deadline large enough
+	// for a multi-step turn (3x = 900s), not the model-blind 90s global budget
+	// that kills it mid-call. A plain session carries no profile floor.
+	sess := session.New("s1", "a1", "TestBot")
+
+	got := effectiveLoopDuration(90*time.Second, sess, 300*time.Second, 300*time.Second)
+	if got != 900*time.Second {
+		t.Fatalf("effective loop duration = %s, want 900s (model turn budget floor)", got)
+	}
+}
+
+func TestEffectiveLoopDuration_NoModelFloorWhenTimeoutUnknown(t *testing.T) {
+	// modelCallTimeout=0 (provider unknown) must leave the configured budget
+	// untouched.
+	sess := session.New("s1", "a1", "TestBot")
+
+	got := effectiveLoopDuration(90*time.Second, sess, 300*time.Second, 0)
+	if got != 90*time.Second {
+		t.Fatalf("effective loop duration = %s, want 90s (no model floor)", got)
 	}
 }
 
