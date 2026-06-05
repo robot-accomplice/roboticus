@@ -78,3 +78,34 @@ than one field. TDD the stage; keep PipelineDeps within its 26-field boundary
 3. Run **Arm A** (current HEAD) → record grounding recall.
 4. Implement the 2b variant (untangle MemoryContext) → **Arm B** run.
 5. Compare → decide → ship or revert 2b. Update Release Truth + architext either way.
+
+## OUTCOME (2026-06-05) — 2b REJECTED (do not ship index-only)
+
+Instrument built (`scripts/run-memory-grounding-soak.py`) and a clean A/B run on
+`ollama/qwen3:14b` (clone on `:18790`, both prerequisite fixes committed:
+empty-response shaping `bcb1d1bd`, per-model ReAct timeout `d9e2f4b9` — without
+which recalls were swamped by no-answer turns and the signal was unmeasurable).
+
+**Result (4 facts persisted in both arms — the fair basis):**
+- Arm A (retrieved block injected, current HEAD): **3 pass / 0 confabulation.**
+- Arm B (2b, tiers index-only): **0 pass / confabulation rose (1–2).**
+
+Facts Arm A answered correctly from the injected block (home_city=Meyrin,
+project_codename=Bluefin Lantern, seat_pref=14C) became no_answer / "not found,
+provide again" / partial-fabrication under index-only.
+
+**Root cause:** `recall_tool_used = 0/6 in BOTH arms` — qwen3:14b never invokes
+`recall_memory`/`search_memories`. So removing the relevance-filtered block from
+the prompt strands the facts with no fallback the model actually calls. The
+injected block is what carries grounding. This confirms the risk flagged above.
+
+**Decision:** keep the injected retrieved block (do NOT make tiers index-only).
+Part 1 + Part 2a already delivered the context-budget/efficiency win and fixed
+the home=Berlin confabulation; 2b would regress grounding on this model. The
+documented "Memory = index, not storage" target is only safe once the model
+reliably invokes the recall-tool fallback, which qwen3:14b does not. Revisit 2b
+only behind a model/prompt change that demonstrably drives `recall_memory` usage.
+
+Caveat: N=1/arm, 4 comparable facts; one Arm B "confab" (seat_pref) is arguably
+an honest abstention (grader lacked a "not found" marker). The decisive metric —
+pass 3→0 — is unaffected.
