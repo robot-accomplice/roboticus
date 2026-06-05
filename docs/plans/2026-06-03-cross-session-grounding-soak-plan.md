@@ -94,18 +94,38 @@ Facts Arm A answered correctly from the injected block (home_city=Meyrin,
 project_codename=Bluefin Lantern, seat_pref=14C) became no_answer / "not found,
 provide again" / partial-fabrication under index-only.
 
-**Root cause:** `recall_tool_used = 0/6 in BOTH arms` — qwen3:14b never invokes
-`recall_memory`/`search_memories`. So removing the relevance-filtered block from
-the prompt strands the facts with no fallback the model actually calls. The
-injected block is what carries grounding. This confirms the risk flagged above.
+**Root cause (CORRECTED 2026-06-05 from DB ground truth — `tool_calls` table):**
+the original conclusion here ("recall_tool_used = 0/6; the model never invokes
+recall_memory/search_memories") was WRONG — it came from a broken instrument
+metric that read recall usage from the FINAL API response, which carries only
+the last ReAct step's tool_calls and misses in-loop calls. The DB shows the
+model calls `recall_memory`/`search_memories` heavily. Per Arm B recall fact:
+- launch_date → `recall_memory`(not found) then `search_memories`(Found 1) →
+  **PASS**: the index-only fallback works when the model searches and extracts.
+- seat_pref → `recall_memory(id)`(not found), then gave up WITHOUT trying
+  `search_memories(query)` → wrong-tool-choice failure.
+- mentor → `search_memories`(Found 2) but the model did not extract the value
+  ("Venkataraman") → extraction failure.
+- home_city, project_codename → **0 tool calls**, empty/think-only output →
+  no_answer (qwen3:14b output-reliability, not a retrieval problem).
+Arm A's passes used **0 recall/search calls** — they answered straight from the
+injected block, sidestepping all of the above.
 
-**Decision:** keep the injected retrieved block (do NOT make tiers index-only).
-Part 1 + Part 2a already delivered the context-budget/efficiency win and fixed
-the home=Berlin confabulation; 2b would regress grounding on this model. The
-documented "Memory = index, not storage" target is only safe once the model
-reliably invokes the recall-tool fallback, which qwen3:14b does not. Revisit 2b
-only behind a model/prompt change that demonstrably drives `recall_memory` usage.
+So index-only fails not because the fallback is never called, but because it
+stacks THREE failure points the injected block avoids: (1) empty/think-only
+turns that never call a tool, (2) `recall_memory(id)` misuse without a
+`search_memories` fallback, (3) extraction failure from a successful search.
+
+**Decision (unchanged):** keep the injected retrieved block (do NOT make tiers
+index-only). Part 1 + Part 2a already delivered the context-budget/efficiency
+win and fixed the home=Berlin confabulation; on this model the injected block is
+materially more robust (Arm A 3/4 vs Arm B 0/4 comparable, 0 confab vs rising).
+The documented "Memory = index, not storage" target becomes viable only once
+those three failure points are closed (reliable model output, steer toward
+`search_memories` over `recall_memory(id)`, better extraction). Revisit 2b
+behind those, not behind "make the model call recall" (it already does).
 
 Caveat: N=1/arm, 4 comparable facts; one Arm B "confab" (seat_pref) is arguably
 an honest abstention (grader lacked a "not found" marker). The decisive metric —
-pass 3→0 — is unaffected.
+comparable pass 3→0 — is unaffected. The instrument's `recall_tool_used` metric
+has been fixed to read in-loop tool calls from the cloned DB.

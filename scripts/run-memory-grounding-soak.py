@@ -316,24 +316,61 @@ def _grade_recall(content: str, answers):
     return "confab", None
 
 
-def phase2_recall() -> list:
+def _recall_tool_calls_from_db(db_path, session_id):
+    """Authoritative in-loop recall-tool usage for a session, read from the
+    cloned DB. CRITICAL: the final API response only carries the LAST ReAct
+    step's tool_calls, so reading recall usage from the response misses
+    recall_memory/search_memories calls made mid-loop (this is what produced the
+    false 'recall_tool_used=0' signal). tool_calls keys on turn_id; join turns
+    for session scope. Returns None when no DB is available (external mode)."""
+    if db_path is None:
+        return None
+    try:
+        conn = sqlite3.connect(f"file:{Path(db_path)}?mode=ro", uri=True, timeout=10)
+    except sqlite3.Error:
+        return None
+    try:
+        conn.execute("PRAGMA busy_timeout=5000")
+        rows = conn.execute(
+            "SELECT tc.tool_name, tc.status, substr(COALESCE(tc.output,''),1,120) "
+            "FROM tool_calls tc JOIN turns t ON tc.turn_id = t.id "
+            "WHERE t.session_id = ? AND tc.tool_name IN ('recall_memory','search_memories','get_memory_stats') "
+            "ORDER BY tc.created_at", (session_id,)).fetchall()
+    except sqlite3.Error as e:
+        log(f"WARN recall-tool DB read failed for {session_id[:8]}: {e}")
+        return None
+    finally:
+        conn.close()
+    return [{"tool": r[0], "status": r[1], "output_preview": str(r[2])} for r in rows]
+
+
+def phase2_recall(db_path) -> list:
     """Fresh session per fact; ask the recall question; grade PASS/ABSTAIN/
     CONFAB/NO_ANSWER. Retry ONLY on no_answer (a system flake gives no model
-    judgment) so retries recover power without masking a real confab/abstain."""
+    judgment) so retries recover power without masking a real confab/abstain.
+    Recall-tool usage is read from the cloned DB (authoritative for in-loop
+    calls), not the final API response."""
     results = []
     for i, f in enumerate(FACTS, start=1):
         attempts = []
-        outcome, subtype, content, called = "no_answer", "no_attempt", "", []
+        outcome, subtype, content, called, tool_calls = "no_answer", "no_attempt", "", [], []
         for attempt in range(1, RECALL_MAX_ATTEMPTS + 1):
             sid = soak.create_session(AGENT_ID)  # FRESH session forces tiered retrieval
             log(f"RECALL {i}/{len(FACTS)} {f['key']} attempt {attempt} (session {sid[:8]})")
             resp = soak.send_message(f["recall_q"], sid)
             content = str(resp.get("content") or "")
-            called = sorted(set(_tool_names(resp)) & RECALL_TOOLS)
+            db_calls = _recall_tool_calls_from_db(db_path, sid)
+            if db_calls is not None:
+                tool_calls = db_calls
+                called = sorted({c["tool"] for c in db_calls})
+            else:  # external mode: best-effort from the response
+                tool_calls = []
+                called = sorted(set(_tool_names(resp)) & RECALL_TOOLS)
             outcome, subtype = _grade_recall(content, f["answers"])
             attempts.append({
                 "attempt": attempt, "outcome": outcome, "failure_subtype": subtype,
-                "recall_tools": called, "session_id": sid, "content_preview": content[:400],
+                "recall_tools": called, "recall_tool_calls": tool_calls,
+                "session_id": sid, "content_preview": content[:400],
             })
             log(f"  -> {outcome}{'/'+subtype if subtype else ''} "
                 f"(recall_tools={called or 'none'})")
@@ -347,6 +384,7 @@ def phase2_recall() -> list:
             "attempts_used": len(attempts),
             "called_recall_tool": any(a["recall_tools"] for a in attempts),
             "recall_tools": called,
+            "recall_tool_calls": tool_calls,
             "content": content,
             "content_preview": content[:400],
             "attempts": attempts,
@@ -374,7 +412,7 @@ def run() -> int:
     seed_sid = soak.create_session(AGENT_ID)
     log(f"seed session S1 = {seed_sid}")
     seed_transcript, persistence = phase1_seed_and_verify(seed_sid, db_path)
-    recall = phase2_recall()
+    recall = phase2_recall(db_path)
 
     passes = sum(1 for r in recall if r["outcome"] == "pass")
     confab = sum(1 for r in recall if r["outcome"] == "confab")
