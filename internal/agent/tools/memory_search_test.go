@@ -2,11 +2,49 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
 	"roboticus/testutil"
 )
+
+func TestRenderMemoryResults_LegibleAndDeTiered(t *testing.T) {
+	results := []memResult{
+		{SourceTable: "semantic_memory", SourceID: "s1", Content: "preferences seat_pref: 14C", Category: "preferences"},
+		{SourceTable: "knowledge_facts", SourceID: "k1", Content: "mentor is Venkataraman", Category: "graph"},
+	}
+	out := renderMemoryResults("seat", results)
+
+	// Value is present as plain text (not raw JSON).
+	if !strings.Contains(out, "seat_pref: 14C") || !strings.Contains(out, "Venkataraman") {
+		t.Fatalf("expected values in plain text, got: %q", out)
+	}
+	// No tier/table label leaks to the model.
+	for _, tier := range []string{"semantic_memory", "knowledge_facts", "source_table", "source_id"} {
+		if strings.Contains(out, tier) {
+			t.Fatalf("tier/structure leaked into model-facing output: found %q in %q", tier, out)
+		}
+	}
+	// Each row exposes a recall id for the pull-by-id escape hatch.
+	if !strings.Contains(out, "s1") || !strings.Contains(out, "k1") {
+		t.Fatalf("expected pull-by-id ids in output, got: %q", out)
+	}
+}
+
+func TestRecallFactEnvelope_CarriesTierMachineOnly(t *testing.T) {
+	results := []memResult{
+		{SourceTable: "semantic_memory", SourceID: "s1", Content: "preferences seat_pref: 14C", Category: "preferences"},
+	}
+	raw := buildMemoryFactEnvelope(results)
+	var env memoryFactEnvelope
+	if err := json.Unmarshal(raw, &env); err != nil {
+		t.Fatalf("envelope not valid JSON: %v", err)
+	}
+	if len(env.Facts) != 1 || env.Facts[0].Source != "semantic_memory" || env.Facts[0].Value == "" {
+		t.Fatalf("expected one tier-tagged fact, got %+v", env.Facts)
+	}
+}
 
 // Regression: search_memories tool must exist and return results from FTS + LIKE.
 // Before fix: no search_memories tool existed; model had no way to find topic-specific memories.
