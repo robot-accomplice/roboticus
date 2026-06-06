@@ -2297,12 +2297,12 @@ func (l *Loop) normalizeToolExecutionArgs(ctx context.Context, session *Session,
 			normalize:       tctx.NormalizeAllowedFilesystemPathAliases,
 		},
 		{
-			event:           "tool_call_memory_search_args_normalized",
+			event:           "tool_call_memory_recall_args_normalized",
 			status:          "info",
-			operatorSummary: "memory-search query completed from current turn",
-			userSummary:     "The framework filled a missing memory-search query from the current user request before policy evaluation and tool execution.",
+			operatorSummary: "memory-recall query completed from current turn",
+			userSummary:     "The framework filled a missing memory-recall query from the current user request before policy evaluation and tool execution.",
 			normalize: func(toolName, args string) (string, bool) {
-				return normalizeMemorySearchArgsFromSession(toolName, args, session)
+				return normalizeMemoryRecallArgsFromSession(toolName, args, session)
 			},
 		},
 		{
@@ -2662,8 +2662,8 @@ func validateMutationToolContract(toolName, args string, session *Session) (stri
 	return "error: cron create requires a concrete task/payload grounded in the current request or recent session context; ask the operator what task should run before scheduling", true
 }
 
-func normalizeMemorySearchArgsFromSession(toolName, args string, session *Session) (string, bool) {
-	if strings.TrimSpace(strings.ToLower(toolName)) != "search_memories" || session == nil {
+func normalizeMemoryRecallArgsFromSession(toolName, args string, session *Session) (string, bool) {
+	if strings.TrimSpace(strings.ToLower(toolName)) != "recall_memory" || session == nil {
 		return args, false
 	}
 	var fields map[string]json.RawMessage
@@ -2672,6 +2672,9 @@ func normalizeMemorySearchArgsFromSession(toolName, args string, session *Sessio
 	}
 	if strings.TrimSpace(cronJSONFieldString(fields, "query")) != "" {
 		return args, false
+	}
+	if strings.TrimSpace(cronJSONFieldString(fields, "memory_id")) != "" {
+		return args, false // a precise id needs no topic backfill
 	}
 	query := lastUserContent(session)
 	if strings.TrimSpace(query) == "" {

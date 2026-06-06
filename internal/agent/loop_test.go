@@ -3800,3 +3800,24 @@ func TestLoop_RequestToolsHook_HydratesBareMCPName(t *testing.T) {
 		t.Fatalf("selected defs must contain the namespaced tool after hydration, got %v", sess.SelectedToolDefs())
 	}
 }
+
+func TestRecallMemory_EmptyArgsBackfillsQueryFromLastUser(t *testing.T) {
+	session := NewSession("sess-recall-backfill", "agent-1", "TestBot")
+	session.AddUserMessage("what is my seat preference?")
+	out, changed := normalizeMemoryRecallArgsFromSession("recall_memory", `{}`, session)
+	if !changed {
+		t.Fatalf("expected backfill to fire")
+	}
+	if !strings.Contains(out, "seat preference") {
+		t.Fatalf("query not backfilled: %q", out)
+	}
+}
+
+func TestRecallMemory_BackfillSkippedWhenIDPresent(t *testing.T) {
+	session := NewSession("sess-recall-id", "agent-1", "TestBot")
+	session.AddUserMessage("what is my seat preference?")
+	out, changed := normalizeMemoryRecallArgsFromSession("recall_memory", `{"memory_id":"sem-1"}`, session)
+	if changed {
+		t.Fatalf("a precise id needs no topic backfill, got changed=%v out=%q", changed, out)
+	}
+}
