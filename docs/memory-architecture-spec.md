@@ -134,7 +134,9 @@ consolidated the distinction.
 
 1. **Memory = Index, Not Storage.** Only working memory and recent activity
    are injected directly. All other stores appear as compact index entries.
-   The model calls `recall_memory(id)` or `search_memories(query)` on demand.
+   The model calls the single polymorphic `recall_memory(memory_id?, query?)`
+   verb on demand — an id fetches full content, a topic returns a ranked
+   preview list. Tiering is internal and abstracted from the agent.
    Canonical knowledge facts are a special case: they're treated as
    authoritative evidence rows and surfaced with the `canonical=true`
    qualifier by the retrieval assembler.
@@ -516,8 +518,9 @@ operation.
 - Recent Activity (last 2 hours of episodic)
 - Memory Index (top 20 entries, query-aware in Go)
 
-**Stage 2 (On-Demand)**: Model calls `recall_memory(id)` or
-`search_memories(query)` to fetch content from the memory store.
+**Stage 2 (On-Demand)**: Model calls the single `recall_memory` verb —
+`recall_memory(memory_id)` to fetch full content, or `recall_memory(query)` to
+get a ranked preview list — from the memory store. Tier labels are never shown.
 
 ### 5.2 What the Model Sees
 
@@ -530,13 +533,17 @@ operation.
 - [14:32] (observation) User asked about deployment status
 - [14:28] (action) Ran health check on production
 
-[Memory Index -- call recall_memory(id) or search_memories(query) for details]
-- [semantic|example] Six months keeping the porch light on... (recall: 4a5ed6d7)
-- [obsidian] Example Promotion Bot Initiative Report (recall: idx-obsidian-Projects/Pal)
-- [semantic] USDC hosting for ClawDBots... (recall: idx-semantic_memory-28c50e05)
-- [semantic] Workspace cleanup performed (recall: idx-episodic_memory-ep001)
+[Memory Index -- call recall_memory(id) for full detail, or recall_memory(topic) to search]
+- [example] Six months keeping the porch light on... (recall: 4a5ed6d7)
+- Example Promotion Bot Initiative Report (recall: idx-obsidian-Projects/Pal)
+- USDC hosting for ClawDBots... (recall: idx-semantic_memory-28c50e05)
+- Workspace cleanup performed (recall: idx-episodic_memory-ep001)
 - [entity] Jon trust=0.9 (recall: idx-relationship_me-rel003)
 ```
+
+Index rows show an optional category facet (e.g. `[example]`, `[entity]`) but
+never the source tier/table — tiering is internal. See ADR
+`memory-single-recall-verb` and rule `memory-tiering-internal`.
 
 ### 5.3 Memory Index Selection (Go: query-aware)
 
@@ -613,10 +620,9 @@ Ambient recency gets 1/3 of episodic budget.
 
 ### 6.1 Agent Tools
 
-| Tool | Parameters | What it Does | Parity |
+| Tool | Parameters | What it Does | Notes |
 |------|-----------|-------------|--------|
-| `recall_memory` | `id: string` | Fetch full content from memory_index entry. Reinforces confidence +0.1. | Rust parity (Go: +0.1 vs Rust: =1.0) |
-| `search_memories` | `query: string, limit?: int` | FTS5 + LIKE search across all tiers. Returns matches with IDs. | **Go beyond-parity** |
+| `recall_memory` | `memory_id?: string`, `query?: string`, `limit?: int` | Single polymorphic recall verb. `memory_id` fetches full de-tiered content (reinforces confidence +0.1); `query` runs FTS5 + LIKE across all tiers and returns a ranked, de-tiered preview list (each row carries a recall id); an id-miss with a query falls back to topic search; empty args backfill the query from the last user message. Facts travel to the verifier via `Result.Metadata`, not the rendered output. | Collapsed from `recall_memory` + `search_memories` (ADR `memory-single-recall-verb`). Tiering internal (rule `memory-tiering-internal`). |
 
 ### 6.4 OpenAI-Compatible Tool Call Serialization
 
@@ -903,18 +909,24 @@ writes.
 
 These improvements exist in the Go port but NOT in the Rust reference.
 
-### 9.1 `search_memories(query)` Tool
+### 9.1 Topic recall via `recall_memory(query)`
 
-FTS5 + LIKE fallback search across all memory tiers. Returns matching entries
-with source table and ID for follow-up `recall_memory(id)` calls.
+Topic search is the `query` mode of the single polymorphic `recall_memory` verb
+(it was originally a separate `search_memories` tool, since collapsed — see ADR
+`memory-single-recall-verb`). FTS5 + LIKE fallback search across all memory
+tiers returns a ranked, **de-tiered** preview list; each row carries a recall id
+for a follow-up `recall_memory(memory_id)` fetch. Source tier never appears in
+the output.
 
 ```
-Parameters: { query: string, limit?: int }
-Strategy:
+Parameters: { memory_id?: string, query?: string, limit?: int }
+Topic (query) strategy:
   1. FTS5 MATCH on memory_fts (episodic, semantic, working)
-  2. LIKE fallback on relationship_memory (entity_name, interaction_summary)
-  3. LIKE fallback on procedural_memory (name, steps)
+  2. LIKE fallback on knowledge_facts (subject, relation, object)
+  3. LIKE fallback on relationship_memory (entity_name, interaction_summary)
+  4. LIKE fallback on procedural_memory (name, steps)
 Confidence reinforce: +0.1 per hit (capped at 1.0)
+Facts for the verifier travel via Result.Metadata, not the rendered output.
 ```
 
 ### 9.2 Query-Aware Memory Index

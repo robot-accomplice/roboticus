@@ -4,6 +4,24 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Collapsed the two memory tools into a single polymorphic
+  `recall_memory(memory_id?, query?)` verb: an id fetches full content, a topic
+  returns a ranked preview list, and an id-miss with a topic falls back to
+  search. Empty args backfill the query from the last user message. Memory
+  tiering is now fully internal — the source tier no longer appears in the tool
+  schema, the tool output, or the injected memory index. Recall facts reach the
+  verifier via a machine-only `Result.Metadata` envelope, keeping the
+  model-facing output de-tiered and legible.
+
+### Removed
+
+- Retired the `search_memories` tool; all topic recall now flows through
+  `recall_memory(query)`.
+
 ## [1.0.12] - 2026-05-08
 
 ### Fixed

@@ -645,7 +645,7 @@ This file follows the same C4 conventions used elsewhere in the repo:
   a memory index for the current turn, that injected evidence is the first
   memory authority for the turn. Prompt guidance is not allowed to tell the
   model to re-search memory unconditionally “even if injected memories are
-  present”; follow-up `recall_memory` / `search_memories` calls are gap-filling
+  present”; follow-up `recall_memory` calls (by id or topic) are gap-filling
   hydration steps only when the injected evidence or index is insufficient for
   the task
 - the official execution architecture is `R-TEOR-R`:
@@ -894,7 +894,7 @@ This file follows the same C4 conventions used elsewhere in the repo:
   verifier has already identified a concrete missing evidence seam. Findings
   like `source_artifact_unread` must become structured corrective guidance,
   and that corrective path must prefer authoritative source reads over
-  `recall_memory` / `search_memories` churn until the missing source proof is
+  `recall_memory` churn until the missing source proof is
   satisfied
 - malformed or provider-skewed structured tool I/O is not allowed to leak
   straight into tool implementations or session history. One central
@@ -1531,8 +1531,8 @@ runs at one dispatch site. The agent loop never invents its own admission
 logic.
 
 Pin survival is not a backdoor around explicit turn-envelope exclusions. If a
-focused action envelope disables retrieval, globally pinned memory tools such
-as `recall_memory` and `search_memories` must still be removed from that turn
+focused action envelope disables retrieval, the globally pinned memory tool
+`recall_memory` must still be removed from that turn
 surface. The model should execute the action-specific tool first and use
 memory only when the task is genuinely continuity-shaped or the focused
 envelope explicitly permits retrieval.
@@ -2483,8 +2483,9 @@ SHOULD be treated as architecturally suspect until its ownership becomes clear.
 ## 15. Memory Retrieval Architecture (v1.0.1+)
 
 Two-stage pattern: direct injection for cheap/session-scoped data, index for
-everything else. The model uses tools (`recall_memory`, `search_memories`) to
-fetch full content on demand.
+everything else. The model uses the single polymorphic `recall_memory` verb
+(by id or by topic) to fetch content on demand; tiering is internal (ADR
+`memory-single-recall-verb`, rule `memory-tiering-internal`).
 
 ```mermaid
 sequenceDiagram
@@ -2494,7 +2495,7 @@ sequenceDiagram
     participant DB as SQLite
     participant CB as ContextBuilder
     participant M as Model (LLM)
-    participant T as search_memories / recall_memory
+    participant T as recall_memory (single verb)
 
     U->>P: "Do you remember example?"
     P->>R: RetrieveDirectOnly(session, query, budget)
@@ -2509,14 +2510,14 @@ sequenceDiagram
     DB-->>CB: [Memory Index] with Example entries in first 1/3
 
     CB->>M: System prompt + Working + Ambient + Index + History
-    M->>T: search_memories(query="example")
+    M->>T: recall_memory(query="example")
     T->>DB: FTS5 MATCH + LIKE fallback (all tiers)
     DB-->>T: 21 results
-    T-->>M: Matching memories with source IDs
-    M->>T: recall_memory(id="idx-obsidian-Projects/Pal")
-    T->>DB: SELECT full content from source tier
+    T-->>M: Ranked de-tiered preview list (each row has a recall id)
+    M->>T: recall_memory(memory_id="idx-obsidian-Projects/Pal")
+    T->>DB: SELECT full content from source tier (internal)
     DB-->>T: Full Example USD project details
-    T-->>M: Complete memory content
+    T-->>M: Complete de-tiered content (facts via Result.Metadata)
     M-->>U: Response with real Example memories
 ```
 
@@ -2531,7 +2532,7 @@ sequenceDiagram
 | Semantic facts | **Tool** (`recall_memory`) | `semantic_memory` by ID |
 | Procedural stats | **Tool** (`recall_memory`) | `procedural_memory` by ID |
 | Relationship data | **Tool** (`recall_memory`) | `relationship_memory` by ID |
-| Topic search | **Tool** (`search_memories`) | FTS5 + LIKE across all tiers |
+| Topic search | **Tool** (`recall_memory(query)`) | FTS5 + LIKE across all tiers, de-tiered preview list |
 
 ### Guard Evidence Precedence
 
