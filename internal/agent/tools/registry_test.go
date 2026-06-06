@@ -142,7 +142,7 @@ func TestRegistry_Get_IntrospectionAlias(t *testing.T) {
 
 func TestMemoryRecallFloor_IsFirstClassRegardlessOfConfig(t *testing.T) {
 	floor := MemoryRecallFloor()
-	for _, want := range []string{"recall_memory", "search_memories"} {
+	for _, want := range []string{"recall_memory", "get_memory_stats"} {
 		found := false
 		for _, n := range floor {
 			if n == want {

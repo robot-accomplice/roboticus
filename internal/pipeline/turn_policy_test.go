@@ -1119,14 +1119,13 @@ func TestApplyToolPolicy_AuthorityMutationOverridesPin(t *testing.T) {
 func TestApplyToolPolicy_RetrievalExclusionOverridesMemoryPin(t *testing.T) {
 	sess := session.New("sess-memory-pin-override", "agent-1", "Test")
 	pruner := &countingPolicyPruner{
-		pinned: []string{"search_memories", "recall_memory"},
+		pinned: []string{"recall_memory"},
 		fn: func(_ context.Context, _ *session.Session) ([]llm.ToolDef, agenttools.ToolSearchStats, error) {
 			return []llm.ToolDef{
-				{Type: "function", Function: llm.ToolFuncDef{Name: "search_memories"}},
 				{Type: "function", Function: llm.ToolFuncDef{Name: "recall_memory"}},
 				{Type: "function", Function: llm.ToolFuncDef{Name: "cron"}},
 				{Type: "function", Function: llm.ToolFuncDef{Name: "get_runtime_context"}},
-			}, agenttools.ToolSearchStats{CandidatesSelected: 4, EmbeddingStatus: "ok"}, nil
+			}, agenttools.ToolSearchStats{CandidatesSelected: 3, EmbeddingStatus: "ok"}, nil
 		},
 	}
 	_, err := (TurnEnvelopePolicy{
@@ -1139,7 +1138,7 @@ func TestApplyToolPolicy_RetrievalExclusionOverridesMemoryPin(t *testing.T) {
 		t.Fatalf("applyToolPolicy: %v", err)
 	}
 	got := toolDefNamesForPolicy(sess.SelectedToolDefs())
-	if containsString(got, "search_memories") || containsString(got, "recall_memory") {
+	if containsString(got, "recall_memory") {
 		t.Fatalf("memory pins should not override focused scheduling retrieval exclusion; got %v", got)
 	}
 	if !containsString(got, "cron") {
@@ -1191,7 +1190,7 @@ func TestApplyToolPolicy_FocusedMemoryActionExcludesUnrelatedWebAndWriteTools(t 
 			return []llm.ToolDef{
 				{Type: "function", Function: llm.ToolFuncDef{Name: "http_fetch"}},
 				{Type: "function", Function: llm.ToolFuncDef{Name: "write_file"}},
-				{Type: "function", Function: llm.ToolFuncDef{Name: "search_memories"}},
+				{Type: "function", Function: llm.ToolFuncDef{Name: "recall_memory"}},
 				{Type: "function", Function: llm.ToolFuncDef{Name: "get_runtime_context"}},
 				{Type: "function", Function: llm.ToolFuncDef{Name: "get_subagent_status"}},
 				{Type: "function", Function: llm.ToolFuncDef{Name: "inventory_projects"}},
@@ -1211,13 +1210,13 @@ func TestApplyToolPolicy_FocusedMemoryActionExcludesUnrelatedWebAndWriteTools(t 
 	if containsString(got, "http_fetch") || containsString(got, "write_file") {
 		t.Fatalf("memory action should exclude unrelated web/write tools; got %v", got)
 	}
-	for _, want := range []string{"search_memories", "get_runtime_context", "get_subagent_status", "inventory_projects"} {
+	for _, want := range []string{"recall_memory", "get_runtime_context", "get_subagent_status", "inventory_projects"} {
 		if !containsString(got, want) {
 			t.Fatalf("memory action should retain %s; got %v", want, got)
 		}
 	}
-	if got[0] != "search_memories" {
-		t.Fatalf("first tool = %q, want search_memories; got %v", got[0], got)
+	if got[0] != "recall_memory" {
+		t.Fatalf("first tool = %q, want recall_memory; got %v", got[0], got)
 	}
 }
 

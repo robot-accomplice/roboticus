@@ -160,11 +160,11 @@ func TestRetryInstruction_ExecutionTruthMemoryBackedAction(t *testing.T) {
 	instruction := retryInstructionForGuardResult(
 		[]string{"execution_truth"},
 		"memory-backed proactive action finalized without memory evidence, concrete blocker, or necessary question",
-		&GuardContext{SelectedToolNames: []string{"http_fetch", "search_memories", "get_runtime_context", "write_file"}},
+		&GuardContext{SelectedToolNames: []string{"http_fetch", "recall_memory", "get_runtime_context", "write_file"}},
 	)
 	for _, want := range []string{
 		"memory-backed proactive-action",
-		"search_memories",
+		"recall_memory",
 		"get_runtime_context",
 		"JSON fallback tool_call block",
 		"Do not say you searched",

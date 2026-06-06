@@ -247,8 +247,7 @@ func TestDefaultToolSearchConfig_MatchesRustParity(t *testing.T) {
 	}
 	wantIncludes := map[string]bool{
 		"request_tools":       true, // v1.1.0 catalog hydration — always resident
-		"recall_memory":       true, // Go improvement (SYS-03-005)
-		"search_memories":     true, // Go improvement (SYS-03-005)
+		"recall_memory":       true, // polymorphic memory verb (id or topic)
 		"get_memory_stats":    true, // Rust parity
 		"introspect":          true, // canonical runtime capability discovery
 		"get_runtime_context": true, // Rust parity
