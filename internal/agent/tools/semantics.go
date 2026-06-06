@@ -95,7 +95,7 @@ func OperationClassForName(name string) OperationClass {
 		"introspect", "introspection",
 		"compose-skill":
 		return OperationCapabilityInventory
-	case "recall_memory", "search_memories", "get_memory_stats",
+	case "recall_memory", "get_memory_stats",
 		"query_knowledge_graph", "find_workflow":
 		return OperationMemoryRead
 	case "compose-subagent", "orchestrate-subagents", "retry-task":

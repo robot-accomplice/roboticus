@@ -268,7 +268,7 @@ func (a *prunerAdapter) resolvedSearchConfig(sess *session.Session) agenttools.T
 		)
 	case string(pipeline.ToolProfileFocusedMemoryAction):
 		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude,
-			"search_memories", "recall_memory", "get_memory_stats", "get_runtime_context", "get_subagent_status",
+			"recall_memory", "get_memory_stats", "get_runtime_context", "get_subagent_status",
 		)
 	}
 	return cfg

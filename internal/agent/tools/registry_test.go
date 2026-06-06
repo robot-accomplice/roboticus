@@ -215,3 +215,18 @@ func TestRegistryResolveName_BareMCPSuffix(t *testing.T) {
 		t.Fatalf("ambiguous bare name must resolve to empty (refuse to guess), got %q", got)
 	}
 }
+
+func TestMemoryRecallFloor_NoSearchMemories(t *testing.T) {
+	found := false
+	for _, n := range memoryRecallFloor {
+		if n == "search_memories" {
+			t.Fatalf("search_memories must be retired from the recall floor")
+		}
+		if n == "recall_memory" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("recall_memory must remain in the floor")
+	}
+}

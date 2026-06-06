@@ -25,7 +25,7 @@
 //   [tool_search]
 //   top_k = 15
 //   token_budget = 4000
-//   always_include = ["recall_memory", "search_memories",
+//   always_include = ["recall_memory",
 //                     "get_memory_stats", "get_runtime_context",
 //                     "get_subagent_status", "introspect",
 //                     "list-subagent-roster", "list-available-skills",
@@ -158,7 +158,6 @@ func DefaultToolSearchConfig() ToolSearchConfig {
 		AlwaysInclude: []string{
 			"request_tools",
 			"recall_memory",
-			"search_memories",
 			"get_memory_stats",
 			"introspect",
 			"get_runtime_context",

@@ -96,7 +96,7 @@ type ToolSearchConfig struct {
 	// that isn't registered is a silent no-op and hides the intent.
 	// Go's default list is the functional analogue: memory recall
 	// primitives plus operational introspection tools. Names beyond
-	// Rust's list that exist in Go (e.g. search_memories, get_subagent_status)
+	// Rust's list that exist in Go (e.g. get_subagent_status)
 	// are included because they serve the same purpose Rust's pinned
 	// tools serve — keeping memory + subagent/skill reach reachable at
 	// every turn regardless of the query.

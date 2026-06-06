@@ -216,7 +216,7 @@ func (r *Registry) Names() []string {
 // and directly callable, independent of operator AlwaysInclude config. Memory
 // recall is a first-class capability at all times; it is never demoted into the
 // catalog/hydration band.
-var memoryRecallFloor = []string{"recall_memory", "search_memories", "get_memory_stats"}
+var memoryRecallFloor = []string{"recall_memory", "get_memory_stats"}
 
 // MemoryRecallFloor returns the always-resident memory-recall tool names.
 func MemoryRecallFloor() []string {

@@ -317,7 +317,6 @@ func DefaultConfig() Config {
 			AlwaysInclude: []string{
 				"request_tools",
 				"recall_memory",
-				"search_memories",
 				"get_memory_stats",
 				"introspect",
 				"get_runtime_context",
