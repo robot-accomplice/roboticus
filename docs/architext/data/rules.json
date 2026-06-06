@@ -784,6 +784,26 @@
         "edit": false,
         "delete": false
       }
+    },
+    {
+      "id": "memory-tiering-internal",
+      "title": "Memory tiering is internal; the agent's relationship to memory is transactional",
+      "summary": "Memory tiers (semantic, episodic, working, procedural, relationship, knowledge_facts) are internal organization only. They govern persistence duration, retrieval speed, and maintenance, and exist to support promotion/demotion, scoring/reinforcement, housekeeping, and acuity segregation. They must never be a model-facing concept: recall takes no tier parameter and emits no tier label in tool output or in the injected memory index. The agent asks, receives, and stores; it does not choose a tool, a tier, or how memory is organized. Machine-only consumers (the verifier/index fact harvester) read tier information from Result.Metadata, never from the rendered output.",
+      "category": "Architecture",
+      "criticality": "high",
+      "order": 330,
+      "source": "maintainer",
+      "rationale": "A human does not consciously retrieve from short-term memory; surfacing tiers forced local models to make routing decisions they fail (cross-session grounding A/B, f409b80e). Hiding tiers is not removing them — the tiered substrate keeps doing real work beneath a transactional interface.",
+      "appliesTo": [
+        "memory tools",
+        "recall and retrieval",
+        "agent prompt",
+        "pipeline memory injection"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
     }
   ]
 }
