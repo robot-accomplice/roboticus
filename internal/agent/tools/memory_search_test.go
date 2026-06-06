@@ -49,15 +49,8 @@ func TestRecallFactEnvelope_CarriesTierMachineOnly(t *testing.T) {
 // Regression: search_memories tool must exist and return results from FTS + LIKE.
 // Before fix: no search_memories tool existed; model had no way to find topic-specific memories.
 
-func TestMemorySearchTool_Name(t *testing.T) {
-	tool := NewMemorySearchTool(nil)
-	if tool.Name() != "search_memories" {
-		t.Errorf("name = %q, want search_memories", tool.Name())
-	}
-}
-
-func TestMemorySearchTool_NoStore(t *testing.T) {
-	tool := NewMemorySearchTool(nil)
+func TestRecallMemory_TopicNoStore(t *testing.T) {
+	tool := NewMemoryRecallTool(nil)
 	result, err := tool.Execute(context.Background(), `{"query": "example"}`, nil)
 	if err != nil {
 		t.Fatalf("execute: %v", err)
@@ -67,19 +60,19 @@ func TestMemorySearchTool_NoStore(t *testing.T) {
 	}
 }
 
-func TestMemorySearchTool_EmptyQuery(t *testing.T) {
+func TestRecallMemory_NoIDOrQueryReturnsGuidance(t *testing.T) {
 	store := testutil.TempStore(t)
-	tool := NewMemorySearchTool(store)
+	tool := NewMemoryRecallTool(store)
 	result, err := tool.Execute(context.Background(), `{"query": ""}`, nil)
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
-	if result.Output != "query is required" {
+	if !strings.Contains(strings.ToLower(result.Output), "memory_id or a query") {
 		t.Errorf("output = %q", result.Output)
 	}
 }
 
-func TestMemorySearchTool_FTSFindsEpisodicMemory(t *testing.T) {
+func TestRecallMemory_TopicFTSFindsEpisodicMemory(t *testing.T) {
 	store := testutil.TempStore(t)
 	ctx := context.Background()
 
@@ -88,7 +81,7 @@ func TestMemorySearchTool_FTSFindsEpisodicMemory(t *testing.T) {
 		`INSERT INTO episodic_memory (id, classification, content, importance, memory_state)
 		 VALUES ('ep-example-1', 'project', 'Example USD stablecoin discussion with team', 5, 'active')`)
 
-	tool := NewMemorySearchTool(store)
+	tool := NewMemoryRecallTool(store)
 	result, err := tool.Execute(ctx, `{"query": "example"}`, nil)
 	if err != nil {
 		t.Fatalf("execute: %v", err)
@@ -101,7 +94,7 @@ func TestMemorySearchTool_FTSFindsEpisodicMemory(t *testing.T) {
 	}
 }
 
-func TestMemorySearchTool_LIKEFallbackFindsRelationship(t *testing.T) {
+func TestRecallMemory_TopicLIKEFallbackFindsRelationship(t *testing.T) {
 	store := testutil.TempStore(t)
 	ctx := context.Background()
 
@@ -110,7 +103,7 @@ func TestMemorySearchTool_LIKEFallbackFindsRelationship(t *testing.T) {
 		`INSERT INTO relationship_memory (id, entity_id, entity_name, trust_score, interaction_summary, interaction_count)
 		 VALUES ('rel-1', 'example-corp', 'Example Corporation', 0.7, 'Ongoing contract negotiation', 5)`)
 
-	tool := NewMemorySearchTool(store)
+	tool := NewMemoryRecallTool(store)
 	result, err := tool.Execute(ctx, `{"query": "Example"}`, nil)
 	if err != nil {
 		t.Fatalf("execute: %v", err)
@@ -123,7 +116,7 @@ func TestMemorySearchTool_LIKEFallbackFindsRelationship(t *testing.T) {
 	}
 }
 
-func TestMemorySearchTool_FindsKnowledgeFacts(t *testing.T) {
+func TestRecallMemory_TopicFindsKnowledgeFacts(t *testing.T) {
 	store := testutil.TempStore(t)
 	ctx := context.Background()
 
@@ -131,7 +124,7 @@ func TestMemorySearchTool_FindsKnowledgeFacts(t *testing.T) {
 		`INSERT INTO knowledge_facts (id, subject, relation, object, confidence)
 		 VALUES ('fact-ledger', 'Billing Service', 'depends_on', 'Ledger Service', 0.8)`)
 
-	tool := NewMemorySearchTool(store)
+	tool := NewMemoryRecallTool(store)
 	result, err := tool.Execute(ctx, `{"query": "Ledger"}`, nil)
 	if err != nil {
 		t.Fatalf("execute: %v", err)
@@ -140,13 +133,13 @@ func TestMemorySearchTool_FindsKnowledgeFacts(t *testing.T) {
 		t.Fatalf("should find graph fact, got: %s", result.Output)
 	}
 	if !strings.Contains(result.Output, "Billing Service depends_on Ledger Service") {
-		t.Fatalf("expected graph fact in search results, got: %s", result.Output)
+		t.Fatalf("expected graph fact in recall results, got: %s", result.Output)
 	}
 }
 
-func TestMemorySearchTool_NoResults(t *testing.T) {
+func TestRecallMemory_TopicNoResults(t *testing.T) {
 	store := testutil.TempStore(t)
-	tool := NewMemorySearchTool(store)
+	tool := NewMemoryRecallTool(store)
 	result, err := tool.Execute(context.Background(), `{"query": "zzzznonexistent"}`, nil)
 	if err != nil {
 		t.Fatalf("execute: %v", err)
@@ -156,7 +149,7 @@ func TestMemorySearchTool_NoResults(t *testing.T) {
 	}
 }
 
-func TestMemorySearchTool_ConfidenceReinforce(t *testing.T) {
+func TestRecallMemory_TopicConfidenceReinforce(t *testing.T) {
 	store := testutil.TempStore(t)
 	ctx := context.Background()
 
@@ -168,7 +161,7 @@ func TestMemorySearchTool_ConfidenceReinforce(t *testing.T) {
 		`INSERT INTO memory_index (id, source_table, source_id, summary, confidence)
 		 VALUES ('idx-ep-test', 'episodic_memory', 'ep-test', 'Example project timeline', 0.5)`)
 
-	tool := NewMemorySearchTool(store)
+	tool := NewMemoryRecallTool(store)
 	_, _ = tool.Execute(ctx, `{"query": "example"}`, nil)
 
 	// Check confidence was reinforced by +0.1 (not reset to 1.0).

@@ -383,7 +383,6 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 
 	// Memory tools.
 	tools.Register(agenttools.NewMemoryRecallTool(store))
-	tools.Register(agenttools.NewMemorySearchTool(store))
 	tools.Register(agenttools.NewGraphQueryTool(store))
 	tools.Register(agenttools.NewWorkflowSearchTool(store))
 	tools.Register(agenttools.NewPolicyIngestTool(store, cfg.Agent.Name))

@@ -234,68 +234,6 @@ func scanToMap(row *sql.Row, columns []string) (map[string]any, error) {
 	return result, nil
 }
 
-// MemorySearchTool allows the agent to search memories by topic/keyword.
-// This fills a design gap that exists in both Rust and Go: the agent previously
-// had no way to find memories by topic — only by ID from the injected index.
-//
-// Search strategy: FTS5 MATCH on memory_fts, with LIKE fallback across
-// episodic, semantic, and relationship tiers for non-FTS-indexed content.
-type MemorySearchTool struct {
-	store *db.Store
-}
-
-// NewMemorySearchTool creates a memory search tool.
-func NewMemorySearchTool(store *db.Store) *MemorySearchTool {
-	return &MemorySearchTool{store: store}
-}
-
-func (t *MemorySearchTool) Name() string { return "search_memories" }
-func (t *MemorySearchTool) Description() string {
-	return "Search memories by topic or keyword. Use when asked about past conversations, " +
-		"specific people, events, or topics — especially when the Memory Index doesn't " +
-		"contain what you need. Returns matching memories with IDs you can pass to recall_memory."
-}
-func (t *MemorySearchTool) Risk() RiskLevel { return RiskSafe }
-func (t *MemorySearchTool) ParameterSchema() json.RawMessage {
-	return json.RawMessage(`{
-		"type": "object",
-		"properties": {
-			"query": {
-				"type": "string",
-				"description": "Topic, keyword, or phrase to search for (e.g., 'example', 'job offer', 'deployment')"
-			},
-			"limit": {
-				"type": "integer",
-				"description": "Maximum results to return (default 10, max 25)"
-			}
-		},
-		"required": ["query"]
-	}`)
-}
-
-func (t *MemorySearchTool) Execute(ctx context.Context, argsJSON string, tctx *Context) (*Result, error) {
-	if t.store == nil {
-		return &Result{Output: "memory store not available"}, nil
-	}
-
-	var args struct {
-		Query string `json:"query"`
-		Limit int    `json:"limit"`
-	}
-	if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
-		return &Result{Output: "invalid arguments: " + err.Error()}, nil
-	}
-	if args.Query == "" {
-		return &Result{Output: "query is required"}, nil
-	}
-
-	results := searchMemories(ctx, t.store, args.Query, args.Limit)
-	return &Result{
-		Output: renderMemoryResults(args.Query, results),
-		Source: "builtin",
-	}, nil
-}
-
 // BuildMemoryIndex generates the top-N memory index for system prompt injection.
 // Returns a compact list of memory references the agent can use with recall_memory.
 //

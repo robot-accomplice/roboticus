@@ -244,9 +244,9 @@ func containsSub(s, sub string) bool {
 	return false
 }
 
-func TestMemorySearchTool_EmptyResultDoesNotInviteUserNarration(t *testing.T) {
+func TestRecallMemory_EmptyResultDoesNotInviteUserNarration(t *testing.T) {
 	store := testutil.TempStore(t)
-	tool := NewMemorySearchTool(store)
+	tool := NewMemoryRecallTool(store)
 	result, err := tool.Execute(context.Background(), `{"query": "home base Meyrin trip"}`, nil)
 	if err != nil {
 		t.Fatalf("execute: %v", err)
