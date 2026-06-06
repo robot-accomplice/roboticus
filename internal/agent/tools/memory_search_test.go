@@ -262,8 +262,8 @@ func TestBuildMemoryIndex_IncludesSearchInstruction(t *testing.T) {
 		 VALUES ('idx-1', 'semantic_memory', 'sem-1', 'Test entry', '', 0.8)`)
 
 	result := BuildMemoryIndex(ctx, store, 20)
-	if !strings.Contains(result, "search_memories") {
-		t.Error("index should mention search_memories tool")
+	if strings.Contains(result, "search_memories") {
+		t.Error("index must not mention the retired search_memories tool")
 	}
 	if !strings.Contains(result, "recall_memory") {
 		t.Error("index should mention recall_memory tool")
@@ -299,5 +299,30 @@ func TestMemoryRecallTool_ConfidenceIncrementalReinforce(t *testing.T) {
 	}
 	if conf < 0.59 {
 		t.Errorf("confidence should be at least 0.6, got %f", conf)
+	}
+}
+
+func TestBuildMemoryIndex_NoTierLabelsNoSearchMemories(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	_, _ = store.ExecContext(ctx,
+		`INSERT INTO semantic_memory (id, category, key, value, confidence, memory_state)
+		 VALUES ('sem-seat', 'preferences', 'seat preference', '14C', 0.8, 'active')`)
+	_, _ = store.ExecContext(ctx,
+		`INSERT INTO memory_index (id, source_table, source_id, summary, category, confidence)
+		 VALUES ('idx-seat', 'semantic_memory', 'sem-seat', 'seat preference 14C', 'preferences', 0.8)`)
+
+	idx := BuildMemoryIndex(ctx, store, 20)
+	if idx == "" {
+		t.Fatalf("expected an index")
+	}
+	if strings.Contains(idx, "semantic_memory") {
+		t.Fatalf("tier label leaked into index: %q", idx)
+	}
+	if strings.Contains(idx, "search_memories") {
+		t.Fatalf("retired tool named in index footer: %q", idx)
+	}
+	if !strings.Contains(idx, "recall_memory") {
+		t.Fatalf("footer should reference recall_memory")
 	}
 }

@@ -373,16 +373,16 @@ func BuildMemoryIndex(ctx context.Context, store *db.Store, limit int, query ...
 	var lines []string
 	for _, e := range entries {
 		if e.category != "" {
-			lines = append(lines, fmt.Sprintf("- [%s|%s] %s (recall: %s)", e.table, e.category, e.summary, e.id))
+			lines = append(lines, fmt.Sprintf("- [%s] %s (recall: %s)", e.category, e.summary, e.id))
 		} else {
-			lines = append(lines, fmt.Sprintf("- [%s] %s (recall: %s)", e.table, e.summary, e.id))
+			lines = append(lines, fmt.Sprintf("- %s (recall: %s)", e.summary, e.id))
 		}
 	}
-	return "[Memory Index — call recall_memory(id) or search_memories(query) for details]\n" +
+	return "[Memory Index — call recall_memory(id) for full detail, or recall_memory(topic) to search]\n" +
 		strings.Join(lines, "\n") +
 		"\n\nWhen asked about a specific topic, person, or past event: first scan this index " +
 		"for relevant entries and call recall_memory(id). If nothing matches, call " +
-		"search_memories(query) to search the full memory store. " +
+		"recall_memory with the topic to search the full memory store. " +
 		"NEVER fabricate, synthesize, or guess at memory content."
 }
 
