@@ -8,6 +8,88 @@ import (
 	"roboticus/testutil"
 )
 
+func TestRecallMemory_TopicReturnsLegiblePreviewAndMetadata(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	_, _ = store.ExecContext(ctx,
+		`INSERT INTO semantic_memory (id, category, key, value, confidence, memory_state)
+		 VALUES ('sem-seat', 'preferences', 'seat preference', '14C', 0.8, 'active')`)
+
+	tool := NewMemoryRecallTool(store)
+	res, err := tool.Execute(ctx, `{"query":"seat"}`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.Output, "14C") {
+		t.Fatalf("value missing from output: %q", res.Output)
+	}
+	if strings.Contains(res.Output, "semantic_memory") {
+		t.Fatalf("tier leaked: %q", res.Output)
+	}
+	if len(res.Metadata) == 0 {
+		t.Fatalf("expected fact metadata side-channel")
+	}
+}
+
+func TestRecallMemory_BadIdWithTopicFallsBack(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	_, _ = store.ExecContext(ctx,
+		`INSERT INTO semantic_memory (id, category, key, value, confidence, memory_state)
+		 VALUES ('sem-seat', 'preferences', 'seat preference', '14C', 0.8, 'active')`)
+
+	tool := NewMemoryRecallTool(store)
+	res, err := tool.Execute(ctx, `{"memory_id":"nope","query":"seat"}`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.Output, "14C") {
+		t.Fatalf("fallback search did not find value: %q", res.Output)
+	}
+}
+
+func TestRecallMemory_BadIdNoTopicReturnsRetryGuidance(t *testing.T) {
+	store := testutil.TempStore(t)
+	tool := NewMemoryRecallTool(store)
+	res, err := tool.Execute(context.Background(), `{"memory_id":"nope"}`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.ToLower(res.Output), "topic") {
+		t.Fatalf("expected retry-with-topic guidance: %q", res.Output)
+	}
+}
+
+func TestRecallMemory_SchemaHasNoSourceTable(t *testing.T) {
+	tool := NewMemoryRecallTool(nil)
+	if strings.Contains(string(tool.ParameterSchema()), "source_table") {
+		t.Fatalf("source_table must not appear in the recall schema")
+	}
+}
+
+func TestRecallMemory_IDReturnsDeTieredFullContent(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	_, _ = store.ExecContext(ctx,
+		`INSERT INTO semantic_memory (id, category, key, value, confidence, memory_state)
+		 VALUES ('sem-seat', 'preferences', 'seat preference', '14C', 0.8, 'active')`)
+
+	tool := NewMemoryRecallTool(store)
+	res, err := tool.Execute(ctx, `{"memory_id":"sem-seat"}`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.Output, "14C") {
+		t.Fatalf("full content missing value: %q", res.Output)
+	}
+	if strings.Contains(res.Output, "source_table") {
+		t.Fatalf("tier label leaked into recall-by-id output: %q", res.Output)
+	}
+	if len(res.Metadata) == 0 {
+		t.Fatalf("expected fact metadata side-channel on recall-by-id")
+	}
+}
+
 func TestMemoryRecallTool_Name(t *testing.T) {
 	tool := NewMemoryRecallTool(nil)
 	if tool.Name() != "recall_memory" {
