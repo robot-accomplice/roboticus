@@ -1229,7 +1229,7 @@ func TestBuildAgentContext_AddsMemoryActionProofObligations(t *testing.T) {
 	sess.SetTurnEnvelopePolicy("standard", string(pipeline.ToolProfileFocusedMemoryAction), "memory-backed proactive action should use focused memory and runtime evidence")
 	sess.SetRequiredActionEvidence([]string{string(tools.OperationMemoryRead)})
 	sess.SetSelectedToolDefs([]llm.ToolDef{
-		{Type: "function", Function: llm.ToolFuncDef{Name: "search_memories", Description: "Search memories"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "recall_memory", Description: "Recall memories"}},
 		{Type: "function", Function: llm.ToolFuncDef{Name: "get_runtime_context", Description: "Read runtime context"}},
 	})
 
@@ -1244,7 +1244,7 @@ func TestBuildAgentContext_AddsMemoryActionProofObligations(t *testing.T) {
 	if !strings.Contains(prompt, "Next assistant action must call one selected memory, runtime, or task-inspection tool") {
 		t.Fatal("expected direct memory/runtime inspection guidance")
 	}
-	if !strings.Contains(prompt, "search_memories") || !strings.Contains(prompt, "get_runtime_context") {
+	if !strings.Contains(prompt, "recall_memory") || !strings.Contains(prompt, "get_runtime_context") {
 		t.Fatalf("expected selected inspection tools in proof guidance: %s", prompt)
 	}
 }
