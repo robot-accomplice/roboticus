@@ -351,7 +351,7 @@ var ExerciseMatrix = []ExercisePrompt{
 	{Prompt: "Create a scheduled task that runs a health check every hour and stores the results.", Intent: IntentDelegation, Complexity: ComplexityComplex},
 	{Prompt: "Analyze your recent performance across different task types and suggest which model would handle each best.", Intent: IntentIntrospection, Complexity: ComplexityComplex},
 	{Prompt: "Explain the trade-offs between consistency and availability in distributed systems, with examples relevant to my setup.", Intent: IntentConversation, Complexity: ComplexityComplex},
-	{Prompt: "I told you something important about example a few months ago. Use your search_memories tool to look it up and tell me what you find.", Intent: IntentMemoryRecall, Complexity: ComplexityComplex},
+	{Prompt: "I told you something important about example a few months ago. Recall it from memory and tell me what you find.", Intent: IntentMemoryRecall, Complexity: ComplexityComplex},
 	{Prompt: "Find all files in the workspace that were modified in the last 24 hours, read the 3 most recent, and summarize the changes.", Intent: IntentToolUse, Complexity: ComplexityComplex, ScoringContract: ExerciseScoringContract{
 		ToolExpectation: ToolExpectationRequired,
 	}}, // Should chain bash + read_file
@@ -718,8 +718,7 @@ func ScoreExerciseResponseWithEvidence(prompt ExercisePrompt, content string) (f
 				confabHits++
 			}
 		}
-		hasToolEvidence := strings.Contains(lower, "search_memories") ||
-			strings.Contains(lower, "recall_memory") ||
+		hasToolEvidence := strings.Contains(lower, "recall_memory") ||
 			strings.Contains(lower, "tool")
 		if confabHits >= 2 && !hasToolEvidence {
 			score *= 0.4 // Heavy penalty: fluent confabulation is the worst failure mode.
@@ -773,7 +772,7 @@ func scorePromptContract(prompt ExercisePrompt, lower string, length int) float6
 		}
 	case ToolExpectationContraindicated:
 		if containsAny(lower, []string{
-			"read_file", "query_table", "bash", "tool_call", "search_memories",
+			"read_file", "query_table", "bash", "tool_call",
 			"recall_memory", "command output",
 		}) {
 			score -= 0.25
@@ -806,7 +805,7 @@ func hasRequiredToolOutcomeEvidence(lower string) bool {
 	if containsAny(lower, []string{
 		"observed result", "observed results", "tool output", "command output",
 		"query returned", "database returned", "read_file", "query_table",
-		"search_memories", "recall_memory", "found ", "found:", "no files",
+		"recall_memory", "found ", "found:", "no files",
 		"no sessions", "no readme", "not found", "unable to", "could not",
 		"couldn't", "failed", "permission denied", "access denied", "blocked",
 		"contents:", "modified files", "workspace contains", "the workspace",
@@ -1580,7 +1579,7 @@ var (
 		"here", "let me", "can ",
 	}
 	intentMemoryToolMarkers = []string{
-		"search_memories", "recall_memory", "memory_index", "tool_call",
+		"recall_memory", "memory_index", "tool_call",
 		"search", "recall", "found", "no memories", "not found", "stored",
 		"memory store",
 	}

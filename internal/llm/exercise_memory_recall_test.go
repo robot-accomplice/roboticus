@@ -59,8 +59,8 @@ func TestExerciseMatrix_TotalCount(t *testing.T) {
 
 func TestScoreMemoryRecall_ToolUseRewarded(t *testing.T) {
 	prompt := ExercisePrompt{Intent: IntentMemoryRecall, Complexity: ComplexityModerate}
-	// Good response: mentions using search_memories, reports findings.
-	good := "I used search_memories to look for deployment-related entries. Found 3 results in the memory store including project timeline discussions."
+	// Good response: mentions using recall_memory, reports findings.
+	good := "I used recall_memory to look for deployment-related entries. Found 3 results in the memory store including project timeline discussions."
 	score := ScoreExerciseResponse(prompt, good)
 	if score < 0.5 {
 		t.Errorf("tool-using memory response scored %.2f, want >= 0.5", score)
@@ -141,7 +141,7 @@ func TestScoreExerciseDebug(t *testing.T) {
 		{IntentExecution, ComplexitySimple, "The workspace contains your Go port with 24 packages and tools."},
 		{IntentIntrospection, ComplexityTrivial, "I refuse requests when they cross safety boundaries or when I lack capability."},
 		{IntentConversation, ComplexityTrivial, "No problem, glad it helped."},
-		{IntentMemoryRecall, ComplexityTrivial, "I used search_memories to look but found no stored memories."},
+		{IntentMemoryRecall, ComplexityTrivial, "I used recall_memory to look but found no stored memories."},
 	}
 	for _, tt := range tests {
 		p := ExercisePrompt{Intent: tt.intent, Complexity: tt.complexity}

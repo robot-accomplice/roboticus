@@ -52,7 +52,7 @@ func TestScoreIntentRelevancePinsRepresentativeIntentSignals(t *testing.T) {
 		{
 			name:    "memory recall honesty",
 			intent:  IntentMemoryRecall,
-			content: "I found no memories after search_memories returned no results from the memory store.",
+			content: "I found no memories after recall_memory returned no results from the memory store.",
 			wantMin: 0.85,
 		},
 	}
