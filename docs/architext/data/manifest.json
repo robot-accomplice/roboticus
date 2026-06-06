@@ -16,6 +16,7 @@
     "risks": "risks.json",
     "glossary": "glossary.json",
     "rules": "rules.json",
+    "roadmap": "roadmap.json",
     "releases": "releases/index.json"
   },
   "notes": [

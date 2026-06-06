@@ -1,0 +1,17 @@
+{
+  "items": [
+    {
+      "id": "voice-phone-channel-elevenlabs",
+      "title": "Voice phone channel via ElevenLabs ElevenAgents",
+      "summary": "Add a telephony channel adapter so a user can call their Roboticus agent over the phone and converse in natural voice. Bridge inbound/outbound phone audio to the centralized agent pipeline using ElevenLabs ElevenAgents (low-latency TTS + Scribe STT) with MCP/tool-call passthrough, mirroring the existing text channel adapters (e.g. Telegram). Inspired by ElevenLabs' \"Call Your Hermes Agent over the phone using ElevenAgents\" demo.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Channels",
+      "dateAdded": "2026-06-06T00:00:00.000Z",
+      "evidence": [
+        "https://x.com/ElevenLabsDevs/status/2062561944385519801"
+      ]
+    }
+  ]
+}
