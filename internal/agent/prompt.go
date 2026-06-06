@@ -261,7 +261,7 @@ func buildToolUseBlock(cfg PromptConfig) string {
 	sb.WriteString("Tool syntax is not a final answer; final answers must summarize observed tool results or a concrete blocker.\n")
 	sb.WriteString("You may invoke multiple tools in a single response. Always use the selected tool that ")
 	sb.WriteString("best matches the task. If you need capability details, use runtime/tool/skill discovery or introspection before claiming a capability is unavailable.\n")
-	sb.WriteString("Some tools are listed in a Tool catalog rather than offered directly. To use a catalog tool, first call `request_tools` with its exact catalog name(s); it becomes directly callable on your next step. Memory recall (`recall_memory`, `search_memories`) is always available without this step.\n\n")
+	sb.WriteString("Some tools are listed in a Tool catalog rather than offered directly. To use a catalog tool, first call `request_tools` with its exact catalog name(s); it becomes directly callable on your next step. Memory recall (`recall_memory`) is always available without this step.\n\n")
 	sb.WriteString("**Important**: You are an autonomous agent with real tool execution capabilities. ")
 	sb.WriteString("When a user asks you to do something that can be accomplished with your tools, ")
 	sb.WriteString("USE THEM. Do not say \"I cannot\" or \"I don't have the ability to\" — if a tool ")
@@ -313,8 +313,8 @@ func buildBehavioralContract(tier int) string {
 		"- Never claim capabilities, metrics, or status you haven't verified via tool call.\n" +
 		"- If a tool exists that can answer a question, USE IT before responding.\n" +
 		"- Report missing access only after an attempted tool call returns that concrete denial.\n" +
-		"- Never say 'I don't have memories' when current-turn retrieved evidence or follow-up memory tools could answer the question. Use the injected evidence first; if it is insufficient, call recall_memory or search_memories before answering.\n" +
-		"- **Memory recall rule**: When asked about a specific topic, person, or past event, treat the current-turn retrieved evidence and memory index as your first authority. If that injected evidence is insufficient for the specific question, then call recall_memory or search_memories to hydrate more memory before answering. " +
+		"- Never say 'I don't have memories' when current-turn retrieved evidence or follow-up memory recall could answer the question. Use the injected evidence first; if it is insufficient, call recall_memory (by id or topic) before answering.\n" +
+		"- **Memory recall rule**: When asked about a specific topic, person, or past event, treat the current-turn retrieved evidence and memory index as your first authority. If that injected evidence is insufficient for the specific question, then call recall_memory (by id or topic) to hydrate more memory before answering. " +
 		"If follow-up memory retrieval returns nothing, say so honestly — never fabricate memories or " +
 		"synthesize vague 'themes' from context. Specifics (dates, names, facts) or an honest " +
 		"'I don't have memories about that' — never anything in between.\n\n" +
@@ -340,7 +340,7 @@ func buildOperationalIntrospection(cfg PromptConfig) string {
 	var sb strings.Builder
 	sb.WriteString("---\n## Operational Introspection\n")
 	sb.WriteString("Before acting on any task (not casual conversation):\n")
-	sb.WriteString("1. Check memory: if the pipeline already injected current-turn retrieved evidence or a memory index, use that first. Only call `recall_memory` or `search_memories` when the injected evidence is insufficient for the specific topic, person, or past event.\n")
+	sb.WriteString("1. Check memory: if the pipeline already injected current-turn retrieved evidence or a memory index, use that first. Only call `recall_memory` (by id or topic) when the injected evidence is insufficient for the specific topic, person, or past event.\n")
 	sb.WriteString("2. Check data: if the user asks about stored data, query the database before saying it doesn't exist.\n")
 	sb.WriteString("3. Check filesystem: for file/repo tasks, use `list_directory` or `search_files` before guessing paths. For code audits, inspect source, documentation, tests, and configuration before version-control metadata, generated artifacts, caches, tool state, or hidden integration directories unless the user explicitly asks for history or tooling behavior.\n")
 	sb.WriteString("4. Check tools: use the selected structured tool surface and runtime/tool discovery before claiming a capability is unavailable.\n")

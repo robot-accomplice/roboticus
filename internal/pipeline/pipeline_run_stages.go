@@ -590,7 +590,7 @@ func (p *Pipeline) stageMemoryRetrieval(ctx context.Context, pc *pipelineContext
 			index = "[Memory Index: No memories stored yet. " +
 				"Memories will accumulate as conversations continue. " +
 				"If the current turn still needs prior knowledge and no retrieved evidence answers it, " +
-				"use search_memories(query) to check; otherwise be honest that you don't have stored memories about it yet.]"
+				"use recall_memory(query) to check; otherwise be honest that you don't have stored memories about it yet.]"
 		}
 		pc.session.SetMemoryIndex(index)
 	}
