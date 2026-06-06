@@ -2,6 +2,8 @@ package pipeline
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 
 	agentmemory "roboticus/internal/agent/memory"
@@ -29,9 +31,43 @@ func sessionWithToolResult(t *testing.T, toolName, toolBody, finalResponse strin
 	return sess
 }
 
+// sessionWithToolResultMeta is like sessionWithToolResult but carries a typed
+// metadata side-channel on the tool result (the recall fact envelope).
+func sessionWithToolResultMeta(t *testing.T, toolName, toolBody string, meta json.RawMessage, finalResponse string) *session.Session {
+	t.Helper()
+	sess := session.New("s-tool", "a1", "Bot")
+	sess.AddUserMessage("help")
+	sess.AddAssistantMessage("using "+toolName, []llm.ToolCall{{
+		ID: "c1", Type: "function",
+		Function: llm.ToolCallFunc{Name: toolName, Arguments: `{}`},
+	}})
+	sess.AddToolResultWithMetadata("c1", toolName, toolBody, meta, false)
+	if finalResponse != "" {
+		sess.AddAssistantMessage(finalResponse, nil)
+	}
+	return sess
+}
+
+func TestHarvestRecallMemory_ReadsMetadataEnvelope(t *testing.T) {
+	meta := []byte(`{"memory_facts":[{"subject":"seat_pref","value":"14C","source":"semantic_memory"}]}`)
+	facts := harvestRecallMemory("Found 1 memories... (recall id: s1)", meta)
+	if len(facts) != 1 || facts[0].Subject != "seat_pref" || facts[0].Value != "14C" {
+		t.Fatalf("expected fact from metadata, got %+v", facts)
+	}
+	if facts[0].Source != FactSourceMemoryRecall {
+		t.Fatalf("expected memory_recall source, got %s", facts[0].Source)
+	}
+}
+
+func TestHarvestRecallMemory_NoMetadataHarvestsNothing(t *testing.T) {
+	if facts := harvestRecallMemory("some legible text", nil); len(facts) != 0 {
+		t.Fatalf("expected no facts without metadata, got %+v", facts)
+	}
+}
+
 func TestExtractToolFacts_RecallMemorySemantic(t *testing.T) {
-	body := `{"source_table":"semantic_memory","category":"policy","key":"refund_window","value":"30 days for unused items","confidence":0.85,"id":"abc"}`
-	sess := sessionWithToolResult(t, "recall_memory", body, "")
+	meta := []byte(`{"memory_facts":[{"subject":"refund_window","value":"30 days for unused items","source":"semantic_memory"}]}`)
+	sess := sessionWithToolResultMeta(t, "recall_memory", "1. refund_window: 30 days (recall id: abc)", meta, "")
 	facts := ExtractToolFacts(sess)
 	if len(facts) != 1 {
 		t.Fatalf("expected 1 fact, got %+v", facts)
@@ -39,48 +75,19 @@ func TestExtractToolFacts_RecallMemorySemantic(t *testing.T) {
 	if facts[0].Subject != "refund_window" {
 		t.Fatalf("expected subject=refund_window, got %q", facts[0].Subject)
 	}
-	if facts[0].Confidence != 0.85 {
-		t.Fatalf("expected inherited confidence 0.85, got %f", facts[0].Confidence)
-	}
 	if facts[0].Source != FactSourceMemoryRecall {
 		t.Fatalf("expected memory_recall source, got %s", facts[0].Source)
 	}
 }
 
-func TestExtractToolFacts_RecallMemoryCapsInheritedConfidence(t *testing.T) {
-	body := `{"source_table":"semantic_memory","key":"k","value":"v","confidence":0.99}`
-	facts := ExtractToolFacts(sessionWithToolResult(t, "recall_memory", body, ""))
-	if len(facts) != 1 || facts[0].Confidence != 0.9 {
-		t.Fatalf("expected confidence capped at 0.9, got %+v", facts)
-	}
-}
-
 func TestExtractToolFacts_RecallMemoryKnowledgeFact(t *testing.T) {
-	body := `{"source_table":"knowledge_facts","subject":"Billing","relation":"depends_on","object":"Ledger","confidence":0.8}`
-	facts := ExtractToolFacts(sessionWithToolResult(t, "recall_memory", body, ""))
+	meta := []byte(`{"memory_facts":[{"subject":"graph","value":"Billing depends_on Ledger","source":"knowledge_facts"}]}`)
+	facts := ExtractToolFacts(sessionWithToolResultMeta(t, "recall_memory", "1. Billing depends_on Ledger (recall id: f1)", meta, ""))
 	if len(facts) != 1 {
 		t.Fatalf("expected 1 fact, got %+v", facts)
 	}
-	if facts[0].Subject != "Billing" {
-		t.Fatalf("expected subject=Billing, got %q", facts[0].Subject)
-	}
-}
-
-func TestExtractToolFacts_SearchMemoriesInventoryConfidence(t *testing.T) {
-	body := `Found 2 memories matching 'refund':
-[{"source_table":"semantic_memory","source_id":"s1","content":"refund policy 30 days","category":"policy"},
- {"source_table":"semantic_memory","source_id":"s2","content":"refund flow overview","category":"policy"}]`
-	facts := ExtractToolFacts(sessionWithToolResult(t, "search_memories", body, ""))
-	if len(facts) != 2 {
-		t.Fatalf("expected 2 facts, got %d", len(facts))
-	}
-	for _, f := range facts {
-		if f.Confidence != 0.65 {
-			t.Fatalf("expected inventory confidence 0.65, got %f", f.Confidence)
-		}
-		if f.Source != FactSourceMemorySearch {
-			t.Fatalf("expected memory_search source, got %s", f.Source)
-		}
+	if !strings.Contains(facts[0].Value, "Billing depends_on Ledger") {
+		t.Fatalf("expected graph value, got %q", facts[0].Value)
 	}
 }
 
@@ -232,13 +239,15 @@ func TestGrowExecutiveState_RecordsReferencedToolFacts(t *testing.T) {
 	sess.SetTaskVerificationHints("question", "simple", "execute_directly", []string{"find the refund window"})
 	sess.SetMemoryContext("[Active Memory]\n\n[Retrieved Evidence]\n1. [semantic, 0.9] refund policy\n")
 
-	// Tool call returns a semantic_memory recall with inherited confidence.
+	// Tool call returns a semantic_memory recall; facts arrive via the
+	// machine-only Result.Metadata envelope (de-tiered, flat-confidence).
 	sess.AddAssistantMessage("let me check", []llm.ToolCall{{
 		ID: "c1", Type: "function",
 		Function: llm.ToolCallFunc{Name: "recall_memory", Arguments: `{}`},
 	}})
-	sess.AddToolResult("c1", "recall_memory",
-		`{"source_table":"semantic_memory","key":"refund_window","value":"30 days","confidence":0.85}`, false)
+	sess.AddToolResultWithMetadata("c1", "recall_memory",
+		"1. refund_window: 30 days (recall id: r1)",
+		json.RawMessage(`{"memory_facts":[{"subject":"refund_window","value":"30 days","source":"semantic_memory"}]}`), false)
 
 	finalAnswer := "The refund window is 30 days based on the refund_window policy entry."
 	result := p.growExecutiveState(ctx, sess, finalAnswer)
@@ -262,8 +271,8 @@ func TestGrowExecutiveState_RecordsReferencedToolFacts(t *testing.T) {
 		t.Fatalf("expected a memory_recall-sourced assumption, got %+v", state.Assumptions)
 	}
 	conf, _ := found.Payload["confidence"].(float64)
-	if conf != 0.85 {
-		t.Fatalf("expected inherited confidence 0.85 persisted, got %f", conf)
+	if conf != 0.75 {
+		t.Fatalf("expected flat recall confidence 0.75 persisted, got %f", conf)
 	}
 }
 
@@ -286,8 +295,9 @@ func TestGrowExecutiveState_SkipsUnreferencedToolFacts(t *testing.T) {
 		ID: "c1", Type: "function",
 		Function: llm.ToolCallFunc{Name: "recall_memory", Arguments: `{}`},
 	}})
-	sess.AddToolResult("c1", "recall_memory",
-		`{"source_table":"semantic_memory","key":"deployment_window","value":"Tuesday mornings","confidence":0.9}`, false)
+	sess.AddToolResultWithMetadata("c1", "recall_memory",
+		"1. deployment_window: Tuesday mornings (recall id: d1)",
+		json.RawMessage(`{"memory_facts":[{"subject":"deployment_window","value":"Tuesday mornings","source":"semantic_memory"}]}`), false)
 
 	// Response does NOT reference the recalled fact — the reference gate
 	// should drop it so it never lands as an assumption.
