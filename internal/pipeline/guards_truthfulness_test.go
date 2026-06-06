@@ -432,7 +432,7 @@ func TestExecutionTruthGuard_RejectsMemoryBackedProactiveNarrativeWithoutEvidenc
 	ctx := &GuardContext{
 		UserPrompt:        "Review your memories and see if there is some proactive action you can take without requiring substantial input from me.",
 		Intents:           []string{"task"},
-		SelectedToolNames: []string{"search_memories", "recall_memory"},
+		SelectedToolNames: []string{"recall_memory"},
 	}
 	result := g.CheckWithContext("I can monitor system health and review logs proactively if you give me a direction.", ctx)
 	if result.Passed {
@@ -449,7 +449,7 @@ func TestExecutionTruthGuard_AllowsMemoryBackedProactiveToolEvidence(t *testing.
 		UserPrompt: "Review your memories and see if there is some proactive action you can take without requiring substantial input from me.",
 		Intents:    []string{"task"},
 		ToolResults: []ToolResultEntry{
-			{ToolName: "search_memories", Output: `{"results":[]}`},
+			{ToolName: "recall_memory", Output: `{"results":[]}`},
 		},
 	}
 	result := g.CheckWithContext("I searched memory and found no relevant stored memories to ground a safe proactive action.", ctx)
@@ -464,7 +464,7 @@ func TestExecutionTruthGuard_RejectsMemoryPersistenceClaimWithoutPersistenceEvid
 		UserPrompt: "Review your memories and see if there is some proactive action you can take without requiring substantial input from me.",
 		Intents:    []string{"task"},
 		ToolResults: []ToolResultEntry{
-			{ToolName: "search_memories", Output: "No memories found matching the query."},
+			{ToolName: "recall_memory", Output: "No memories found matching the query."},
 		},
 	}
 	result := g.CheckWithContext("I found no relevant stored memories, so I've recorded your feedback and will wait for further instructions.", ctx)

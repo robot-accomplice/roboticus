@@ -687,17 +687,18 @@ func synthesizeProactiveActionNoEvidenceResult(prompt string, msgs []llm.Message
 	if !strings.Contains(lower, "memories") && !strings.Contains(lower, "memory") {
 		return ""
 	}
-	output := latestSuccessfulToolOutput(msgs, "search_memories")
+	output := latestSuccessfulToolOutput(msgs, "recall_memory")
 	if output == "" {
 		return ""
 	}
 	outputLower := strings.ToLower(output)
 	if !strings.Contains(outputLower, "no memories found") &&
+		!strings.Contains(outputLower, "no stored memories matched") &&
 		!strings.Contains(outputLower, "no memory") &&
 		!strings.Contains(outputLower, "no matching") {
 		return ""
 	}
-	return "Observed via `search_memories`: no relevant stored memory evidence was found for a safe proactive action. I need a narrower project, topic, or runtime surface before taking action."
+	return "Observed via memory recall: no relevant stored memory evidence was found for a safe proactive action. I need a narrower project, topic, or runtime surface before taking action."
 }
 
 func synthesizeWebReadCapabilityResult(prompt string, msgs []llm.Message) string {

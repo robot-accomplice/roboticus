@@ -853,14 +853,14 @@ func memoryBackedActionHasEvidenceOrBlocker(ctx *GuardContext, content string) b
 	}
 	if containsAnyMarker(lower, []string{
 		"no memories", "no stored memories", "no relevant memories",
-		"memory search returned", "search_memories returned", "recall_memory returned",
+		"memory search returned", "recall_memory returned",
 		"policy denied", "permission denied", "access denied", "tool failed", "tool error",
 	}) {
 		return true
 	}
 	for _, tr := range ctx.ToolResults {
 		name := strings.TrimSpace(strings.ToLower(tr.ToolName))
-		if name == "search_memories" || name == "recall_memory" {
+		if name == "recall_memory" {
 			return true
 		}
 	}

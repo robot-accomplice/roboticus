@@ -210,8 +210,8 @@ type readOnlySearchTool struct {
 	lastArgs string
 }
 
-func (t *readOnlySearchTool) Name() string               { return "search_memories" }
-func (t *readOnlySearchTool) Description() string        { return "search memories" }
+func (t *readOnlySearchTool) Name() string               { return "recall_memory" }
+func (t *readOnlySearchTool) Description() string        { return "recall memories" }
 func (t *readOnlySearchTool) Risk() agenttools.RiskLevel { return agenttools.RiskSafe }
 func (t *readOnlySearchTool) ParameterSchema() json.RawMessage {
 	return json.RawMessage(`{"type":"object"}`)
@@ -500,7 +500,7 @@ func TestLoop_DeterministicProactiveActionNoEvidenceFinalizationSkipsReflection(
 		ID:   "call-memory",
 		Type: "function",
 		Function: llm.ToolCallFunc{
-			Name:      "search_memories",
+			Name:      "recall_memory",
 			Arguments: `{"query":"proactive action"}`,
 		},
 	}
@@ -512,7 +512,7 @@ func TestLoop_DeterministicProactiveActionNoEvidenceFinalizationSkipsReflection(
 	}
 	reg := NewToolRegistry()
 	search := &namedTestTool{
-		name:   "search_memories",
+		name:   "recall_memory",
 		output: "No memories found matching 'review memories and find a proactive action'. This topic may not have been stored in memory.",
 	}
 	reg.Register(search)
@@ -530,7 +530,7 @@ func TestLoop_DeterministicProactiveActionNoEvidenceFinalizationSkipsReflection(
 		t.Fatalf("unexpected error: %v", err)
 	}
 	for _, want := range []string{
-		"Observed via `search_memories`",
+		"Observed via memory recall",
 		"no relevant stored memory evidence",
 		"narrower project, topic, or runtime surface",
 	} {
@@ -542,7 +542,7 @@ func TestLoop_DeterministicProactiveActionNoEvidenceFinalizationSkipsReflection(
 		t.Fatalf("model calls = %d, want 1; reflection should be bypassed", mock.callIdx)
 	}
 	if search.calls != 1 {
-		t.Fatalf("search_memories calls = %d, want 1", search.calls)
+		t.Fatalf("recall_memory calls = %d, want 1", search.calls)
 	}
 }
 
@@ -841,7 +841,7 @@ func TestLoop_DeadlineWithToolResultsSynthesizesInsteadOfEmpty(t *testing.T) {
 	loop.turnCount = 2
 
 	sess := NewSession("sess-deadline-tools", "agent-1", "TestBot")
-	sess.AddToolResult("call-1", "search_memories", "Your mentor is Dr. Priya Venkataraman", false)
+	sess.AddToolResult("call-1", "recall_memory", "Your mentor is Dr. Priya Venkataraman", false)
 	time.Sleep(time.Millisecond) // ensure the nanosecond deadline has elapsed
 
 	content, err := loop.Run(context.Background(), sess)
@@ -1811,7 +1811,7 @@ func TestLoop_ExecutesTextFallbackToolCallThroughCanonicalPath(t *testing.T) {
 			{
 				Model:    "gemma3",
 				Provider: "ollama",
-				Content:  "```json\n{\"tool_call\":{\"name\":\"search_memories\",\"params\":{}}}\n```",
+				Content:  "```json\n{\"tool_call\":{\"name\":\"recall_memory\",\"params\":{}}}\n```",
 			},
 			{Model: "gemma3", Provider: "ollama", Content: "Found release checklist notes."},
 		},
@@ -1824,7 +1824,7 @@ func TestLoop_ExecutesTextFallbackToolCallThroughCanonicalPath(t *testing.T) {
 	contextBuilder.SetTools([]llm.ToolDef{{
 		Type: "function",
 		Function: llm.ToolFuncDef{
-			Name:        "search_memories",
+			Name:        "recall_memory",
 			Description: "Search memories",
 			Parameters:  json.RawMessage(`{"type":"object"}`),
 		},
@@ -1840,7 +1840,7 @@ func TestLoop_ExecutesTextFallbackToolCallThroughCanonicalPath(t *testing.T) {
 	session.SetSelectedToolDefs([]llm.ToolDef{{
 		Type: "function",
 		Function: llm.ToolFuncDef{
-			Name:        "search_memories",
+			Name:        "recall_memory",
 			Description: "Search memories",
 			Parameters:  json.RawMessage(`{"type":"object"}`),
 		},
@@ -1862,15 +1862,15 @@ func TestLoop_ExecutesTextFallbackToolCallThroughCanonicalPath(t *testing.T) {
 	if !strings.Contains(tool.lastArgs, "review your memories for something proactive") {
 		t.Fatalf("tool args = %q, want query normalized from current user request", tool.lastArgs)
 	}
-	if len(recorder.records) != 1 || recorder.records[0].ToolName != "search_memories" {
-		t.Fatalf("expected one recorded search_memories call, got %+v", recorder.records)
+	if len(recorder.records) != 1 || recorder.records[0].ToolName != "recall_memory" {
+		t.Fatalf("expected one recorded recall_memory call, got %+v", recorder.records)
 	}
 	found := false
 	for _, ev := range obs.events {
 		if ev.eventType == "text_fallback_tool_call_parsed" {
 			found = true
-			if got := ev.details["tool_name"]; got != "search_memories" {
-				t.Fatalf("tool_name = %v, want search_memories", got)
+			if got := ev.details["tool_name"]; got != "recall_memory" {
+				t.Fatalf("tool_name = %v, want recall_memory", got)
 			}
 			if got := ev.details["selected"]; got != true {
 				t.Fatalf("selected = %v, want true", got)
@@ -2283,7 +2283,7 @@ func TestLoop_TerminatesExploratoryToolChurnOnDirectExecutionTurns(t *testing.T)
 					ID:   "call-1",
 					Type: "function",
 					Function: llm.ToolCallFunc{
-						Name:      "search_memories",
+						Name:      "recall_memory",
 						Arguments: `{"query":"deploy workflow"}`,
 					},
 				}},
@@ -2295,7 +2295,7 @@ func TestLoop_TerminatesExploratoryToolChurnOnDirectExecutionTurns(t *testing.T)
 					ID:   "call-2",
 					Type: "function",
 					Function: llm.ToolCallFunc{
-						Name:      "search_memories",
+						Name:      "recall_memory",
 						Arguments: `{"query":"deploy rollback"}`,
 					},
 				}},
@@ -2307,7 +2307,7 @@ func TestLoop_TerminatesExploratoryToolChurnOnDirectExecutionTurns(t *testing.T)
 					ID:   "call-3",
 					Type: "function",
 					Function: llm.ToolCallFunc{
-						Name:      "search_memories",
+						Name:      "recall_memory",
 						Arguments: `{"query":"deploy canary"}`,
 					},
 				}},
@@ -2362,8 +2362,8 @@ func TestLoop_TerminatesExploratoryToolChurnOnDirectExecutionTurns(t *testing.T)
 			if got := ev.details["exploration_streak"]; got != 2 {
 				t.Fatalf("exploration_streak = %v, want 2", got)
 			}
-			if got := ev.details["tool_name"]; got != "search_memories" {
-				t.Fatalf("tool_name = %v, want search_memories", got)
+			if got := ev.details["tool_name"]; got != "recall_memory" {
+				t.Fatalf("tool_name = %v, want recall_memory", got)
 			}
 		}
 	}
@@ -3819,5 +3819,16 @@ func TestRecallMemory_BackfillSkippedWhenIDPresent(t *testing.T) {
 	out, changed := normalizeMemoryRecallArgsFromSession("recall_memory", `{"memory_id":"sem-1"}`, session)
 	if changed {
 		t.Fatalf("a precise id needs no topic backfill, got changed=%v out=%q", changed, out)
+	}
+}
+
+func TestProactiveNoEvidence_ReadsRecallMemoryOutput(t *testing.T) {
+	msgs := []llm.Message{{Role: "tool", Name: "recall_memory", Content: "No stored memories matched 'x' (internal lookup only)."}}
+	out := synthesizeProactiveActionNoEvidenceResult("take proactive action using memories", msgs)
+	if out == "" {
+		t.Fatalf("expected a synthesized no-evidence observation for recall_memory")
+	}
+	if strings.Contains(out, "search_memories") {
+		t.Fatalf("observation must not name the retired tool: %q", out)
 	}
 }
