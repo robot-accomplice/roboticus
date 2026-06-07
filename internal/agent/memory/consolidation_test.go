@@ -556,3 +556,40 @@ func TestPipeline_FullRun_Integration(t *testing.T) {
 		t.Errorf("expected at least 1 orphaned, got %d", r.Orphaned)
 	}
 }
+
+// Regression: a stored vector tagged with a stale embedding_version (old model /
+// prefix scheme / ollama runtime) must be re-embedded under the current scheme,
+// not left as an incompatible vector. Guards the 2026-06-06 nomic-prefix +
+// runtime-pin migration path.
+func TestPipeline_EmbeddingBackfill_ReembedsStaleVersion(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	pipe := NewConsolidationPipeline()
+	pipe.MinInterval = 0
+	pipe.EmbedClient = ngramEmbedClient()
+
+	seedEpisodic(t, store, "ep1", "fact", "the sky is blue", 5, nowStr())
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO embeddings (id, source_table, source_id, content_preview, embedding_blob, dimensions, embedding_version)
+		 VALUES ('emb-stale', 'episodic_memory', 'ep1', 'old', X'00', 1, 'OLD-SCHEME')`); err != nil {
+		t.Fatalf("seed stale embedding: %v", err)
+	}
+
+	pipe.Run(ctx, store)
+
+	want := ngramEmbedClient().CurrentEmbeddingVersion()
+	var got string
+	var rowCount int
+	_ = store.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM embeddings WHERE source_table='episodic_memory' AND source_id='ep1'`).Scan(&rowCount)
+	if rowCount != 1 {
+		t.Fatalf("expected exactly 1 embedding row after re-embed, got %d", rowCount)
+	}
+	if err := store.QueryRowContext(ctx,
+		`SELECT embedding_version FROM embeddings WHERE source_table='episodic_memory' AND source_id='ep1'`).Scan(&got); err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	if got != want {
+		t.Fatalf("stale embedding not re-embedded: version=%q want %q", got, want)
+	}
+}

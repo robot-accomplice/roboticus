@@ -32,6 +32,10 @@ const (
 type EmbeddingClient struct {
 	httpClient *http.Client
 	provider   atomic.Pointer[Provider]
+	// runtimeVer is the embedder runtime version (ollama) captured at build/rebind
+	// time. It feeds the embedding_version fingerprint so stored vectors carry the
+	// runtime they were produced under. Empty when unknown / non-ollama.
+	runtimeVer atomic.Pointer[string]
 }
 
 // NewEmbeddingClient creates an embedding client using the given provider.
@@ -46,6 +50,16 @@ func NewEmbeddingClient(provider *Provider) *EmbeddingClient {
 // the client to the n-gram floor. Lock-free and safe to call concurrently with
 // Embed; in-flight calls keep the snapshot they loaded.
 func (ec *EmbeddingClient) setProvider(p *Provider) { ec.provider.Store(p) }
+
+// setRuntimeVersion records the embedder runtime version (probed at build/rebind).
+func (ec *EmbeddingClient) setRuntimeVersion(v string) { ec.runtimeVer.Store(&v) }
+
+func (ec *EmbeddingClient) runtimeVersion() string {
+	if p := ec.runtimeVer.Load(); p != nil {
+		return *p
+	}
+	return ""
+}
 
 // Embedding tier identifiers reported by Mode(). The semantic correction layer
 // runs at "semantic" strength only when a real provider is configured; the
@@ -132,14 +146,15 @@ func embeddingVersionFingerprint(model, runtimeVersion string) string {
 	return model + "|" + EmbeddingPrefixSchemeID + "|" + runtimeVersion
 }
 
-// EmbeddingVersion returns the current fingerprint for the active provider and
-// the given runtime version (caller probes the runtime via ProbeOllamaVersion).
-func (ec *EmbeddingClient) EmbeddingVersion(runtimeVersion string) string {
+// CurrentEmbeddingVersion returns the fingerprint for the active provider using
+// the runtime version captured at build/rebind. Stored vectors are tagged with
+// this so a model/prefix/runtime change marks them stale for re-embedding.
+func (ec *EmbeddingClient) CurrentEmbeddingVersion() string {
 	model := "ngram"
 	if p := ec.provider.Load(); p != nil && p.EmbeddingModel != "" {
 		model = p.EmbeddingModel
 	}
-	return embeddingVersionFingerprint(model, runtimeVersion)
+	return embeddingVersionFingerprint(model, ec.runtimeVersion())
 }
 
 // EmbedSingle generates an embedding for a single text under the given task.

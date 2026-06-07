@@ -213,7 +213,21 @@ func resolveAndProbe(ctx context.Context, cfg *core.Config, timeout time.Duratio
 // for the resolution and probe rules.
 func BuildEmbedder(ctx context.Context, cfg *core.Config, timeout time.Duration) (*EmbeddingClient, EmbeddingTier) {
 	p, tier := resolveAndProbe(ctx, cfg, timeout)
-	return NewEmbeddingClient(p), tier
+	ec := NewEmbeddingClient(p)
+	captureRuntimeVersion(ctx, ec, tier)
+	return ec, tier
+}
+
+// captureRuntimeVersion best-effort probes the embedder runtime version (ollama)
+// and records it on the client for the embedding_version fingerprint. Non-ollama
+// or unreachable runtimes leave it empty (the fingerprint then omits a runtime).
+func captureRuntimeVersion(ctx context.Context, ec *EmbeddingClient, tier EmbeddingTier) {
+	if ec == nil || tier.Mode != EmbedModeProvider || tier.URL == "" {
+		return
+	}
+	if v, err := ProbeOllamaVersion(ctx, tier.URL); err == nil {
+		ec.setRuntimeVersion(v)
+	}
 }
 
 // Rebind re-resolves the embedding provider from cfg and swaps it into this
@@ -225,5 +239,6 @@ func BuildEmbedder(ctx context.Context, cfg *core.Config, timeout time.Duration)
 func (ec *EmbeddingClient) Rebind(ctx context.Context, cfg *core.Config, timeout time.Duration) EmbeddingTier {
 	p, tier := resolveAndProbe(ctx, cfg, timeout)
 	ec.setProvider(p)
+	captureRuntimeVersion(ctx, ec, tier)
 	return tier
 }
