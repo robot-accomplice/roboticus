@@ -125,6 +125,23 @@ func (ec *EmbeddingClient) Embed(ctx context.Context, texts []string, task Embed
 	}
 }
 
+// embeddingVersionFingerprint identifies the scheme that produced a vector:
+// model + task-prefix scheme + ollama runtime version. Any change yields a new
+// fingerprint so stored vectors are recognized as stale and re-embedded.
+func embeddingVersionFingerprint(model, runtimeVersion string) string {
+	return model + "|" + EmbeddingPrefixSchemeID + "|" + runtimeVersion
+}
+
+// EmbeddingVersion returns the current fingerprint for the active provider and
+// the given runtime version (caller probes the runtime via ProbeOllamaVersion).
+func (ec *EmbeddingClient) EmbeddingVersion(runtimeVersion string) string {
+	model := "ngram"
+	if p := ec.provider.Load(); p != nil && p.EmbeddingModel != "" {
+		model = p.EmbeddingModel
+	}
+	return embeddingVersionFingerprint(model, runtimeVersion)
+}
+
 // EmbedSingle generates an embedding for a single text under the given task.
 func (ec *EmbeddingClient) EmbedSingle(ctx context.Context, text string, task EmbedTask) ([]float32, error) {
 	results, err := ec.Embed(ctx, []string{text}, task)
