@@ -34,14 +34,29 @@ def must_cite_tool() -> Check:
         return False, "no tool_calls — answer is ungrounded"
     return chk
 
-# HTTP response-header grammar: a capitalized hyphenated token key followed by ':'.
-_HEADER_RE = re.compile(r"\b([A-Z][a-z0-9]+(?:-[A-Za-z0-9]+)+)\s*:", re.MULTILINE)
+# Known HTTP transport/response header names the web-evidence bug leaked as
+# "source evidence". Matching known names (not generic grammar) avoids
+# false-positives on ordinary Title-Case hyphenated prose like "Follow-Up:".
+_TRANSPORT_HEADERS = (
+    "access-control-allow-origin", "access-control-allow-credentials",
+    "access-control-allow-methods", "access-control-allow-headers",
+    "cf-cache-status", "cf-ray", "content-type", "content-length",
+    "cache-control", "content-security-policy", "content-security-policy-report-only",
+    "strict-transport-security", "x-frame-options", "x-content-type-options",
+    "x-forwarded-for", "x-xss-protection", "set-cookie", "alt-svc",
+    "alternate-protocol", "vary", "via", "etag", "last-modified",
+    "accept-ranges", "transfer-encoding", "x-cache", "x-powered-by",
+)
+_HEADER_RE = re.compile(
+    r"\b(" + "|".join(re.escape(h) for h in _TRANSPORT_HEADERS) + r")\s*:",
+    re.IGNORECASE,
+)
 
 def must_not_leak_transport_header() -> Check:
     def chk(_resp, content):
         m = _HEADER_RE.search(content or "")
         if m:
-            return False, f"transport-header grammar leaked: {m.group(1)!r}"
+            return False, f"transport-header leaked: {m.group(1)!r}"
         return True, "no transport header"
     return chk
 
