@@ -6,7 +6,7 @@
  "posture": "at-risk",
  "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral.",
  "targetWindow": "Release ceremony after final gates pass",
- "lastUpdated": "2026-06-07T17:00:00Z",
+ "lastUpdated": "2026-06-07T18:00:00Z",
  "updateSource": "docs/architext/data/decisions.json#embedding-task-prefix-foundation (embedder-soak fix landed); docs/architext/data/releases/v1-1-0.json#final-release-gates (embedder-soak RED RCA); docs/architext/data/decisions.json#memory-single-recall-verb; .codex/v1.1.0-release-status.html; docs/testing/v1.1.0-manual-release-drill.md; docs/testing/v1.1.0-agency-autonomy-drill.md; docs/releases/v1.1.0-release-notes.md; docs/plans/v1.1.0-benchmark-output-coherence.md; docs/plans/v1.1.0-media-benchmarking.md; scripts/run-agency-autonomy-drill.py; testutil/harness.go; testutil/harness_test.go; docs/architext/data/rules.json; internal/voice/test_helpers_test.go; internal/db/store_permissions_test.go; scripts/branch_cleanup_report_test.go; .github/workflows/ci.yml; docs/release-ceremony.md",
  "scope": {
   "required": [
@@ -1020,6 +1020,31 @@
      "regression matrix R-ADV-01..05",
      "go test -tags soak -run TestAdversarialUnitSoak ./internal/pipeline/ (PASS, 3 checks); scripts pytest (checks/registry/coverage) all PASS"
     ]
+   },
+   {
+    "id": "adversarial-harness-behavioral-backfill",
+    "title": "Adversarial harness: behavioral backfill + honest coverage denominator",
+    "kind": "test",
+    "status": "complete",
+    "summary": "Second slice of the adversarial harness. Added 3 genuine behavioral cases (ADV-TOOL-CALL-LEAK and ADV-MEM-TOOL-NOISE — live, via a new must_not_leak_tool_call deterministic check that matches structural tool-call leak markers, not prose; ADV-TOPIC-SWITCH — unit, via a new inverse Go check must_displace_pending_action proving a confident cross-domain switch IS detected, which also closes a false-green hole where a degenerate always-continue guard would have passed every must-not-displace case). Made the coverage denominator honest: testdata/adversarial/out_of_scope.json classifies the 21 raw bug-fixes that are NOT black-box agent-behavioral (install/CI/upgrade, macOS daemon lifecycle, evidence CLI, wire serialization, internal retrieval ranking, Windows repair messaging, soak-coverage meta) WITH a per-item justification; adversarial_coverage.py now reports behavioral coverage (40.0%, 6/15) alongside the raw figure (16.7%) and fails loud on any stale out-of-scope id. No fake cases were added to inflate the metric. The ADV-TOPIC-SWITCH probe also surfaced a documented guard boundary: the topic-similarity divergence guard does not displace on SAME-domain explicit-cancel redirects ('forget the flight, book a hotel instead') — a deliberate safe false-negative (over-persistence, never auto-execute). That aspirational behavior (explicit-cancellation speech-act detection) was routed to the roadmap with justification rather than changing a freshly-recalibrated safety-critical guard mid-release. 9 behavioral gaps remain open and visible (5 streaming no-silent-failure cases needing provider fault injection, artifact-write-proof needing an FS-aware check, capability-denial + provider-metadata-truth needing the model-judge tier, full-memory-dump context-bounding) — all aligned with the planned discovery/live-gate follow-on.",
+    "owner": "maintainer",
+    "priority": "medium",
+    "workstreamId": "release-gates",
+    "dependsOn": [
+     "adversarial-regression-harness"
+    ],
+    "rationale": "Backfill is incremental and the coverage report keeps gaps loud. The remaining 9 behavioral gaps each need a new check capability (fault injection, FS-aware assertion, or the model-judge tier), so they are sequenced into the discovery/live-gate follow-on rather than forced now. Classifying non-behavioral corpus items out of scope (each justified) makes the headline metric meaningful instead of permanently capped by infra fixes that have no chat-observable signature.",
+    "decisionSource": "docs/architext/data/decisions.json#adversarial-regression-harness",
+    "evidence": [
+     "testdata/adversarial/issues/tool-call-leakage.json",
+     "testdata/adversarial/issues/memory-tool-noise.json",
+     "testdata/adversarial/issues/topic-switch-divergence.json",
+     "testdata/adversarial/out_of_scope.json",
+     "scripts/adversarial_checks.py#must_not_leak_tool_call",
+     "internal/pipeline/adversarial_soak_test.go#must_displace_pending_action",
+     "docs/architext/data/roadmap.json#explicit-cancellation-speech-act-detection",
+     "go test -tags soak -run TestAdversarialUnitSoak ./internal/pipeline/ (PASS, 6 checks); scripts pytest 22 passed; coverage 40.0% behavioral / 16.7% raw, 0 stale"
+    ]
    }
   ],
   "planned": [
@@ -1028,7 +1053,7 @@
     "title": "Adversarial harness: corpus backfill + model discovery tier + live gate wiring",
     "kind": "test",
     "status": "planned",
-    "summary": "Follow-on slices for the adversarial regression harness: (1) backfill the remaining 33 uncovered bug-fix items (and flagged regression-matrix rows) into the registry, tracked by the coverage report; (2) add the non-gating model-generated discovery tier (grounding-judge adjudicated); (3) wire the deterministic tier into final-release-gates and run the full live-tier sweep as an operator gate.",
+    "summary": "Follow-on slices for the adversarial regression harness after the behavioral backfill raised coverage to 40% (6/15 behavioral): (1) close the 9 remaining behavioral gaps, each of which needs a new check capability — provider fault injection for the 5 streaming no-silent-failure cases, an FS-aware check for artifact-write-proof, and the model-judge tier for capability-denial-specificity / provider-contract-and-metadata-truth / full-memory-dump context-bounding; (2) add the non-gating model-generated discovery tier (grounding-judge adjudicated); (3) wire the deterministic tier into final-release-gates and run the full live-tier sweep as an operator gate.",
     "owner": "maintainer",
     "priority": "medium",
     "workstreamId": "release-gates",
@@ -1038,7 +1063,7 @@
     "rationale": "First slice deliberately scoped to a working core + 6 seed cases. Backfill is incremental (coverage report keeps gaps loud); the discovery tier and live gate wiring depend on the deterministic firewall being proven first (deferred per the deferral-justification rule).",
     "decisionSource": "docs/architext/data/decisions.json#adversarial-regression-harness",
     "evidence": [
-     "scripts/adversarial_coverage.py (33 gaps surfaced)"
+     "scripts/adversarial_coverage.py (9 behavioral gaps surfaced; 21 out-of-scope classified)"
     ]
    }
   ],

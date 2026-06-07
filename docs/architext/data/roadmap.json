@@ -15,6 +15,20 @@
       ]
     },
     {
+      "id": "explicit-cancellation-speech-act-detection",
+      "title": "Detect explicit cancellation/redirection as a displacement speech act in the pending-action guard",
+      "summary": "PendingActionTopicDiverges (internal/pipeline/pending_action_divergence.go) decides whether a follow-up displaces a pending action using topic similarity only: it displaces on confident cross-domain shifts but, by deliberate documented design, treats SAME-domain redirects as safe false-negatives (it biases toward protecting continuations). The adversarial harness (ADV-TOPIC-SWITCH) confirmed the boundary: 'forget the flight, find me a hotel in Paris instead' is read as continuation because flight/hotel/Paris cluster as travel. The safe failure mode is over-persistence (the pending action is re-surfaced for confirmation, never auto-executed), so this is an enhancement, not a regression. Add an explicit-cancellation speech-act signal (an inverse of affirmationExemplars: 'forget that', 'never mind', 'cancel that', 'scrap it') that forces displacement even within a domain, calibrated against the pinned nomic-task-v1 / ollama 0.30.6 embedder with a documented margin gap like PendingActionAffirmationFloor. Deferred from v1.1.0: changing a freshly-recalibrated safety-critical guard mid-release is high-risk and the current behavior is safe (over-persistence), so it is sequenced after the v1.1.0 embedder calibration ships.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Embedder foundation",
+      "dateAdded": "2026-06-07T00:00:00.000Z",
+      "evidence": [
+        "internal/pipeline/pending_action_divergence.go (PendingActionTopicDiverges; documented same-domain safe false-negative)",
+        "testdata/adversarial/issues/topic-switch-divergence.json (ADV-TOPIC-SWITCH; cross-domain gate only)"
+      ]
+    },
+    {
       "id": "voice-phone-channel-elevenlabs",
       "title": "Voice phone channel via ElevenLabs ElevenAgents",
       "summary": "Add a telephony channel adapter so a user can call their Roboticus agent over the phone and converse in natural voice. Bridge inbound/outbound phone audio to the centralized agent pipeline using ElevenLabs ElevenAgents (low-latency TTS + Scribe STT) with MCP/tool-call passthrough, mirroring the existing text channel adapters (e.g. Telegram). Inspired by ElevenLabs' \"Call Your Hermes Agent over the phone using ElevenAgents\" demo.",
