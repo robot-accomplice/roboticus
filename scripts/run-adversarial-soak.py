@@ -14,6 +14,11 @@ os.environ.setdefault("BASE_URL", "http://localhost:18790")
 os.environ.setdefault("SOAK_SERVER_MODE", "clone")
 os.environ.setdefault("SOAK_SOURCE_ROOT", str(pathlib.Path.home() / ".roboticus-dev"))
 os.environ.setdefault("SOAK_ASSUME_QUIESCED", "1")
+# Pin a LOCAL model route so the isolated clone config cannot inherit cloud
+# routes: the adversarial gate must be deterministic + cloud-free + reproducible.
+# (The behavior-soak clone builder enforces this; default to the operator's
+# preferred local model. Override with SOAK_LOCAL_MODEL=ollama/<model>.)
+os.environ.setdefault("SOAK_LOCAL_MODEL", "ollama/qwen3:14b")
 assert "18789" not in os.environ["BASE_URL"], "refusing to target production :18789"
 assert os.environ["SOAK_SERVER_MODE"] == "clone", \
     f"adversarial runner requires clone mode; refusing SOAK_SERVER_MODE={os.environ['SOAK_SERVER_MODE']!r}"
