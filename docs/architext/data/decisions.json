@@ -1,6 +1,21 @@
 {
   "decisions": [
     {
+      "id": "embedding-task-prefix-foundation",
+      "status": "accepted",
+      "title": "Embed nomic with task prefixes; pin + assert the embedder runtime",
+      "context": "Behavioral guards and classifiers depend on cosine margins from a local nomic-embed-text embedder served by ollama. On 2026-06-06 the v1.1.0 final-release-gate re-run found the pending-action topic-divergence soak RED. RCA (logs + git topology): the ollama runtime auto-updated 0.24.0 -> 0.30.6 between the 2026-06-02 floor calibration (gate green at 5862ec20, ollama 0.24.0 per ~/.ollama/logs/app-5.log) and the re-run, shifting nomic output enough that two genuine continuations crossed the calibrated PendingActionAffirmationFloor. Model GGUF digest (0a109f422b47) and the divergence/embedder code were byte-identical across 5862ec20..HEAD, so the only changed variable was the runtime. Two pre-existing fragilities amplified it: nomic-embed-text was embedded with NO task-instruction prefix (out-of-distribution, razor-thin runtime-sensitive margins) and the guard floors were absolute and runtime-tied.",
+      "decision": "Embed nomic-embed-text in-distribution with its required task-instruction prefixes via a typed EmbedTask (search_query / search_document / classification / clustering) applied at the single embed seam; symmetric comparisons share one task (the pending-action divergence reuses the GuardSemanticClassifier centroids, so it uses the classification task). Pin the embedder runtime (memory.expected_embedder_runtime) and make models embedder-check + daemon startup probe /api/version and fail loud on drift. Tag stored vectors with an embedding_version fingerprint (model | prefix-scheme | runtime) so a model/prefix/runtime change marks them stale and the consolidation backfill re-embeds them in place. Recalibrate the divergence floor from the observed affirmation/shift cluster gap under the pinned, prefixed embedder (broadened the bare-affirmation anchors, set floor to the gap midpoint). Floors remain absolute; a relative/anchor-based redesign and runtime bundling are deferred.",
+      "consequences": [
+        "Embeddings are in-distribution and far more stable across ollama upgrades; runtime drift surfaces as a loud gate failure instead of a silent behavioral regression.",
+        "Persisted prefix-less vectors self-heal via the versioned re-embed in the consolidation backfill.",
+        "Every behavioral floor is now calibrated against a specific pinned runtime and must be re-derived if the pin changes; a prefix-scheme bump invalidates all stored vectors (handled by the embedding_version fingerprint + backfill).",
+        "tool_embeddings DB cache was left as-is (unused; tool ranking re-embeds in-memory at startup)."
+      ],
+      "relatedNodes": [],
+      "relatedFlows": []
+    },
+    {
       "id": "centralized-pipeline",
       "status": "accepted",
       "title": "Agent-turn behavior belongs in the unified pipeline",

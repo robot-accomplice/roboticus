@@ -953,6 +953,36 @@ Search reinforcement: MIN(1.0, confidence + 0.1)
 This creates organic differentiation: frequently-recalled memories climb
 toward 1.0 while rarely-used ones drift toward pruning via decay.
 
+### 9.4 Embedder task prefixes + runtime pinning (foundation)
+
+`nomic-embed-text` v1.5 is trained to require a task-instruction prefix. Every
+embedding request is therefore tagged with an `EmbedTask` and prefixed at the
+single embed seam:
+
+| Task | Prefix | Consumers |
+|------|--------|-----------|
+| `search_query` | `search_query:` | memory retrieval query, tool-search query |
+| `search_document` | `search_document:` | stored memory docs, tool descriptors, ingest chunks |
+| `classification` | `classification:` | guard semantic classifier, llm classifier, memory classify, pending-action divergence (reuses the classifier centroids) |
+| `clustering` | `clustering:` | dedup similarity |
+
+Embedding raw text (no prefix) is out-of-distribution and produces razor-thin,
+runtime-sensitive cosine margins. On 2026-06-06 an ollama auto-update
+(0.24→0.30) shifted those margins past a calibrated guard floor — a silent
+behavioral regression (ADR `embedding-task-prefix-foundation`). Mitigations:
+
+- **Runtime pin + assert.** `memory.expected_embedder_runtime` pins the ollama
+  version the guard floors were calibrated against; `models embedder-check` and
+  daemon startup probe `/api/version` and **fail loud** on drift (rule
+  `embedder-runtime-pinned-invariant`).
+- **Versioned vectors.** Stored vectors carry an `embedding_version` fingerprint
+  (`model | prefix-scheme | runtime`); a change marks them stale and the
+  consolidation backfill re-embeds them in place rather than mixing
+  incompatible vectors.
+- **Recalibration.** Behavioral floors (e.g. `PendingActionAffirmationFloor`)
+  are derived from the observed cluster gap under the pinned, prefixed embedder
+  and document the runtime they were derived against.
+
 ---
 
-*Document generated 2026-04-12. Source: exhaustive analysis of roboticus-rust v0.11.4 codebase + Go port implementation.*
+*Document generated 2026-04-12. Source: exhaustive analysis of roboticus-rust v0.11.4 codebase + Go port implementation. Embedder foundation (§9.4) added 2026-06-06.*

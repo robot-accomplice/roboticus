@@ -6,6 +6,18 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Embedder runtime drift no longer silently degrades behavioral guards. An
+  ollama auto-update (0.24→0.30) had shifted `nomic-embed-text` output past a
+  calibrated guard floor, regressing the pending-action topic-divergence guard.
+  Root fix: embed `nomic-embed-text` with its required task-instruction prefixes
+  (search_query / search_document / classification / clustering) so embeddings
+  are in-distribution; pin + assert the embedder runtime (`embedder-check` and
+  startup fail loud on drift); version-tag stored vectors so a model/prefix/
+  runtime change re-embeds them instead of mixing incompatible vectors; and
+  recalibrate the divergence floor against the pinned, prefixed baseline.
+
 ### Changed
 
 - Collapsed the two memory tools into a single polymorphic
