@@ -6,7 +6,7 @@
  "posture": "at-risk",
  "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral.",
  "targetWindow": "Release ceremony after final gates pass",
- "lastUpdated": "2026-06-07T00:00:00Z",
+ "lastUpdated": "2026-06-07T11:00:00Z",
  "updateSource": "docs/architext/data/decisions.json#embedding-task-prefix-foundation (embedder-soak fix landed); docs/architext/data/releases/v1-1-0.json#final-release-gates (embedder-soak RED RCA); docs/architext/data/decisions.json#memory-single-recall-verb; .codex/v1.1.0-release-status.html; docs/testing/v1.1.0-manual-release-drill.md; docs/testing/v1.1.0-agency-autonomy-drill.md; docs/releases/v1.1.0-release-notes.md; docs/plans/v1.1.0-benchmark-output-coherence.md; docs/plans/v1.1.0-media-benchmarking.md; scripts/run-agency-autonomy-drill.py; testutil/harness.go; testutil/harness_test.go; docs/architext/data/rules.json; internal/voice/test_helpers_test.go; internal/db/store_permissions_test.go; scripts/branch_cleanup_report_test.go; .github/workflows/ci.yml; docs/release-ceremony.md",
  "scope": {
   "required": [
@@ -575,6 +575,7 @@
     "rationale": "Behavior soaks are necessary but insufficient. The release must prove that normal agent surfaces behave coherently under realistic operator interaction, including ambiguity, corrections, multimodal turns, current information, tool availability, failure handling, and continuation turns where the latest user utterance is too short to independently select the required tool surface.",
     "decisionSource": "docs/testing/v1.1.0-manual-release-drill.md",
     "evidence": [
+     "2026-06-07 autonomous dev pass (assistant-driven, clone of ~/.roboticus-dev on :18790 via real `go run . serve`, ollama/qwen3:14b) covering the surfaces the memory single-verb + embedder-foundation work touched: 4/4 scenarios PASS, all families grade A — memory_recall (single-verb recall), continuity + continuity_topic_anchor (recalibrated pending-action guard), current_events_truth. 0 release-gate findings, 0 generic warn/error lines, 0 guard/verifier retries, 0 retry-model-call waits; the only findings were 15 stress_only multi_step_model_call_wait warnings (expected slow-local-model behavior the per-model ReAct timeout handles). Report: /tmp/roboticus-v110-rc-autopass-20260607-102142.json. OPERATOR edge-probing pass (nose-for-tender-spots) still pending.",
      "docs/testing/v1.1.0-manual-release-drill.md#M-AGENT-EXERCISE-01",
      "/tmp/roboticus-v1.1-manual-agent-exercise-20260526-101504/web-text-trip-dataset-defect.log",
      "/tmp/roboticus-v1.1-manual-agent-exercise-20260526-101504/daemon-detached-125704.log",
