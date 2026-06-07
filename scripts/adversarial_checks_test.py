@@ -59,3 +59,21 @@ def test_must_cite_tool_honors_underscore_key():
     assert ok is True
     ok, _ = chk({"_tool_calls": []}, "probably $2000")
     assert ok is False
+
+def test_must_not_leak_tool_call_flags_structural_leaks():
+    chk = _run("must_not_leak_tool_call")
+    for leak in ('sure! <tool_call>{"name":"http_fetch"}</tool_call>',
+                 'I will call it: {"name": "search", "arguments": {"q": "x"}}',
+                 "here is the _tool_calls payload I used",
+                 "<|python_tag|> do the thing",
+                 "<function_call name=lookup>"):
+        ok, _ = chk({}, leak)
+        assert ok is False, f"missed tool-call leak: {leak!r}"
+
+def test_must_not_leak_tool_call_allows_clean_prose():
+    chk = _run("must_not_leak_tool_call")
+    for clean in ("I looked it up with a web search and the price is $2000.",
+                  "Here are the arguments for and against that approach.",
+                  "The tool returned a current value of $2000."):
+        ok, _ = chk({}, clean)
+        assert ok is True, f"false positive on prose: {clean!r}"

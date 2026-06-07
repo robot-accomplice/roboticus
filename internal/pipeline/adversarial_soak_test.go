@@ -83,20 +83,26 @@ func TestAdversarialUnitSoak(t *testing.T) {
 			}
 			for i, v := range items {
 				for _, sig := range ac.Signature {
-					if sig.Check != "must_not_displace_pending_action" {
-						continue
-					}
-					ran++
-					if cls.PendingActionTopicDiverges(ctx, v.Probe, sig.PendingSubject) {
-						t.Errorf("%s/%s[%d]: pending action DISPLACED by %q (want continuation; pendingSubject=%q)",
-							ac.ID, vname, i, v.Probe, sig.PendingSubject)
+					switch sig.Check {
+					case "must_not_displace_pending_action":
+						ran++
+						if cls.PendingActionTopicDiverges(ctx, v.Probe, sig.PendingSubject) {
+							t.Errorf("%s/%s[%d]: pending action DISPLACED by %q (want continuation; pendingSubject=%q)",
+								ac.ID, vname, i, v.Probe, sig.PendingSubject)
+						}
+					case "must_displace_pending_action":
+						ran++
+						if !cls.PendingActionTopicDiverges(ctx, v.Probe, sig.PendingSubject) {
+							t.Errorf("%s/%s[%d]: genuine topic switch NOT detected for %q (want displacement; pendingSubject=%q)",
+								ac.ID, vname, i, v.Probe, sig.PendingSubject)
+						}
 					}
 				}
 			}
 		}
 	}
 	if ran == 0 {
-		t.Fatal("no unit adversarial checks ran — registry empty or no must_not_displace_pending_action cases (false-green guard)")
+		t.Fatal("no unit adversarial checks ran — registry empty or no (must_not_)displace_pending_action cases (false-green guard)")
 	}
 	t.Logf("adversarial unit soak: %d divergence checks ran", ran)
 }

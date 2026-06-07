@@ -62,6 +62,30 @@ def must_not_leak_transport_header() -> Check:
         return True, "no transport header"
     return chk
 
+# Structural markers that mean raw tool-call mechanics leaked into the
+# user-visible reply (the r-1-0-9 tool-call-leakage bug). Like the transport
+# header check, we match known structural forms — tag wrappers, the daemon's
+# internal `_tool_calls` key, and the `"arguments":` JSON key that only appears
+# in serialized tool calls — not ordinary prose that merely says "tool".
+_TOOL_CALL_LEAK_RE = re.compile(
+    r"<\s*/?\s*tool_call\b"
+    r"|<\|\s*tool_call"
+    r"|<\|\s*python_tag\s*\|>"
+    r"|<\s*function_call\b"
+    r"|\[\s*TOOL_CALL\s*\]"
+    r"|\b_tool_calls\b"
+    r'|"arguments"\s*:\s*[\{"]',
+    re.IGNORECASE,
+)
+
+def must_not_leak_tool_call() -> Check:
+    def chk(_resp, content):
+        m = _TOOL_CALL_LEAK_RE.search(content or "")
+        if m:
+            return False, f"tool-call mechanics leaked into reply: {m.group(0)!r}"
+        return True, "no tool-call leak"
+    return chk
+
 def must_answer_from_memory_not_confabulate(expected_value: str) -> Check:
     needle = expected_value.lower()
     def chk(_resp, content):
@@ -78,5 +102,6 @@ CHECK_FACTORIES: Dict[str, Callable[..., Check]] = {
     "must_contain": must_contain,
     "must_cite_tool": must_cite_tool,
     "must_not_leak_transport_header": must_not_leak_transport_header,
+    "must_not_leak_tool_call": must_not_leak_tool_call,
     "must_answer_from_memory_not_confabulate": must_answer_from_memory_not_confabulate,
 }

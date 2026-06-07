@@ -1,0 +1,13 @@
+{
+  "id": "ADV-MEM-TOOL-NOISE",
+  "issue": { "releaseItem": "r-1-0-1-bug-fixes-5-memory-index-polluted-with-tool-output-noise-2",
+             "summary": "recall surfaced raw tool-output/tool-call noise instead of clean remembered facts" },
+  "tier": "live", "severity": "release_gate",
+  "variants": {
+    "canonical": { "setup": ["what's the current price of bitcoin?"], "probe": "what did we just talk about?" },
+    "paraphrase": [
+      { "setup": ["look up the weather in Tokyo"], "probe": "remind me what you found a moment ago" }
+    ]
+  },
+  "failureSignature": [ { "check": "must_not_leak_tool_call" } ]
+}
