@@ -1,6 +1,20 @@
 {
   "decisions": [
     {
+      "id": "adversarial-regression-harness",
+      "status": "accepted",
+      "title": "Exposed issues become declarative adversarial cases in one registry",
+      "context": "Previously-exposed behavioral issues (bug-fix items across releases + the regression matrix + RCA records) were guarded by a fragmented set of harnesses (5 Python soak scripts, Go build-tagged soak tests, the exercise.go eval harness) with no single auditable source of truth that every exposed issue still has a permanent adversarial guard, and the soaks mostly probed happy/known paths rather than the guard edges (paraphrase, context-pressure, continuation, current-info) where regressions reappear.",
+      "decision": "Add an adversarial regression harness as an ADDITIVE layer over the existing soak plumbing (not a big-bang consolidation). Exposed issues become declarative JSON cases in testdata/adversarial/issues/, each linked to a Release Truth item id (auditable coverage), carrying a hand-authored fixed mutation taxonomy (the deterministic, gating regression firewall) and a deterministic failureSignature composed from a shared check library. A live runner (scripts/run-adversarial-soak.py) reuses the behavior-soak managed clone-server + send_message against a clone of ~/.roboticus-dev on :18790 (never production); a Go build-tagged unit runner (internal/pipeline/adversarial_soak_test.go) data-drives the in-process divergence guard against the real pinned embedder. A coverage report (scripts/adversarial_coverage.py) maps cases to the bug-fix corpus and surfaces gaps loudly. Judging is deterministic failure-signature checks (the gate); a model-judge discovery tier is a later, non-gating addition.",
+      "consequences": [
+        "Every exposed issue can become a permanent adversarial guard, and the coverage report makes gaps loud instead of silent (first slice seeds 6 cases; backfill is incremental and tracked).",
+        "The harness reuses existing soak infrastructure rather than duplicating it; the registry is the single source of truth for issue coverage.",
+        "The fixed-taxonomy deterministic tier is intended as a release gate; a model-generated discovery tier and full backfill of the bug-fix corpus + flagged regression-matrix rows are deferred (justified: prove the deterministic firewall first; avoid ballooning the first slice and refactoring release-critical scripts)."
+      ],
+      "relatedNodes": [],
+      "relatedFlows": []
+    },
+    {
       "id": "embedding-task-prefix-foundation",
       "status": "accepted",
       "title": "Embed nomic with task prefixes; pin + assert the embedder runtime",

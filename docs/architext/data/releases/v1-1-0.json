@@ -6,7 +6,7 @@
  "posture": "at-risk",
  "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral.",
  "targetWindow": "Release ceremony after final gates pass",
- "lastUpdated": "2026-06-07T11:00:00Z",
+ "lastUpdated": "2026-06-07T17:00:00Z",
  "updateSource": "docs/architext/data/decisions.json#embedding-task-prefix-foundation (embedder-soak fix landed); docs/architext/data/releases/v1-1-0.json#final-release-gates (embedder-soak RED RCA); docs/architext/data/decisions.json#memory-single-recall-verb; .codex/v1.1.0-release-status.html; docs/testing/v1.1.0-manual-release-drill.md; docs/testing/v1.1.0-agency-autonomy-drill.md; docs/releases/v1.1.0-release-notes.md; docs/plans/v1.1.0-benchmark-output-coherence.md; docs/plans/v1.1.0-media-benchmarking.md; scripts/run-agency-autonomy-drill.py; testutil/harness.go; testutil/harness_test.go; docs/architext/data/rules.json; internal/voice/test_helpers_test.go; internal/db/store_permissions_test.go; scripts/branch_cleanup_report_test.go; .github/workflows/ci.yml; docs/release-ceremony.md",
  "scope": {
   "required": [
@@ -996,9 +996,52 @@
      "docs/architext/data/rules.json#embedder-runtime-pinned-invariant",
      "scripts/run-embedder-soak.sh: EMBEDDER SOAK PASS (all 4) on HEAD post-fix"
     ]
+   },
+   {
+    "id": "adversarial-regression-harness",
+    "title": "Adversarial regression harness (first slice)",
+    "kind": "test",
+    "status": "complete",
+    "summary": "Systemic adversarial regression harness: a declarative issue registry (testdata/adversarial/issues/*.json) where each exposed issue links to a Release Truth item and carries hand-authored adversarial variants (paraphrase / context-pressure / continuation) + a deterministic failure signature. A deterministic check library (scripts/adversarial_checks.py), a registry loader with load-time validation (scripts/adversarial_registry.py), a live runner reusing the behavior-soak clone driver against ~/.roboticus-dev on :18790 (scripts/run-adversarial-soak.py; clone-mode + local-model rails, per-variant error isolation, exit non-zero only on a release_gate regression), an in-process Go unit runner data-driving the divergence guard against the real pinned embedder (internal/pipeline/adversarial_soak_test.go, build tag soak), and a coverage report mapping cases to the bug-fix corpus (scripts/adversarial_coverage.py). Seeded with 6 cases (memory single-verb, memory confabulation, web-evidence transport leak, source-URL mis-attribution, canned-response voice, pending-action divergence). Built subagent-driven with per-task spec+quality review (reviews caught a header-regex false-positive, a must_cite_tool _tool_calls key bug, and a Critical per-variant error-isolation gap, all fixed). Verified: all Python unit tests pass; the Go unit soak passes (3 divergence checks, continuation never displaced); the live runner was observed running real multi-turn clone-agent conversations end-to-end (session threading + checks applying) before the operator stopped the slow local-model sweep. Coverage report: 3/36 bug-fixes covered, 33 gaps surfaced loudly.",
+    "owner": "maintainer",
+    "priority": "medium",
+    "workstreamId": "release-gates",
+    "dependsOn": [],
+    "rationale": "Previously-exposed issues were guarded by fragmented soaks with no single source of truth that each issue stays dead, and the soaks probed happy paths rather than the guard edges where regressions reappear. The registry makes coverage auditable and gaps loud; the deterministic unit tier is gating-ready now, while the full live-tier sweep is an operator-run (slow under a local model, like manual-agent-exercise).",
+    "decisionSource": "docs/architext/data/decisions.json#adversarial-regression-harness",
+    "evidence": [
+     "scripts/adversarial_checks.py",
+     "scripts/adversarial_registry.py",
+     "scripts/run-adversarial-soak.py",
+     "scripts/adversarial_coverage.py",
+     "internal/pipeline/adversarial_soak_test.go",
+     "testdata/adversarial/issues/",
+     "docs/architext/data/decisions.json#adversarial-regression-harness",
+     "regression matrix R-ADV-01..05",
+     "go test -tags soak -run TestAdversarialUnitSoak ./internal/pipeline/ (PASS, 3 checks); scripts pytest (checks/registry/coverage) all PASS"
+    ]
    }
   ],
-  "planned": [],
+  "planned": [
+   {
+    "id": "adversarial-harness-backfill-and-discovery",
+    "title": "Adversarial harness: corpus backfill + model discovery tier + live gate wiring",
+    "kind": "test",
+    "status": "planned",
+    "summary": "Follow-on slices for the adversarial regression harness: (1) backfill the remaining 33 uncovered bug-fix items (and flagged regression-matrix rows) into the registry, tracked by the coverage report; (2) add the non-gating model-generated discovery tier (grounding-judge adjudicated); (3) wire the deterministic tier into final-release-gates and run the full live-tier sweep as an operator gate.",
+    "owner": "maintainer",
+    "priority": "medium",
+    "workstreamId": "release-gates",
+    "dependsOn": [
+     "adversarial-regression-harness"
+    ],
+    "rationale": "First slice deliberately scoped to a working core + 6 seed cases. Backfill is incremental (coverage report keeps gaps loud); the discovery tier and live gate wiring depend on the deterministic firewall being proven first (deferred per the deferral-justification rule).",
+    "decisionSource": "docs/architext/data/decisions.json#adversarial-regression-harness",
+    "evidence": [
+     "scripts/adversarial_coverage.py (33 gaps surfaced)"
+    ]
+   }
+  ],
   "stretch": [],
   "deferred": [
    {
@@ -1133,7 +1176,9 @@
     "final-release-gates",
     "isolated-test-instance",
     "behavior-soaks",
-    "manual-agent-exercise"
+    "manual-agent-exercise",
+    "adversarial-regression-harness",
+    "adversarial-harness-backfill-and-discovery"
    ],
    "evidence": [
     ".codex/v1.1.0-release-status.html",
