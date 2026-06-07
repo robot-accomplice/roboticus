@@ -24,6 +24,7 @@ type EmbeddingTier struct {
 	Mode     string `json:"mode"`             // EmbedModeProvider | EmbedModeFallback
 	Provider string `json:"provider"`         // selected provider name, "" on fallback
 	Model    string `json:"model"`            // embedding model, "" on fallback
+	URL      string `json:"url,omitempty"`    // resolved provider base URL (for runtime probe)
 	Detail   string `json:"detail,omitempty"` // why a configured embedder fell back (e.g. unreachable)
 }
 
@@ -185,6 +186,7 @@ func resolveAndProbe(ctx context.Context, cfg *core.Config, timeout time.Duratio
 		return nil, EmbeddingTier{Mode: EmbedModeFallback}
 	}
 	if !p.IsLocal {
+		tier.URL = p.URL
 		return p, tier
 	}
 	probeCtx := ctx
@@ -201,6 +203,7 @@ func resolveAndProbe(ctx context.Context, cfg *core.Config, timeout time.Duratio
 			Detail: fmt.Sprintf("%s unreachable: %v", tier.Provider, err),
 		}
 	}
+	tier.URL = p.URL
 	return p, tier
 }
 

@@ -331,14 +331,21 @@ type SessionConfig struct {
 // MemoryConfig holds memory budget settings as percentages (must sum to 100).
 // WorkingBudgetPct is an alias for WorkingBudget for roboticus compatibility.
 type MemoryConfig struct {
-	WorkingBudget            float64 `json:"working_budget" toml:"working_budget" mapstructure:"working_budget"`
-	WorkingBudgetPct         float64 `json:"working_budget_pct,omitempty" toml:"working_budget_pct" mapstructure:"working_budget_pct"`
-	EpisodicBudget           float64 `json:"episodic_budget" toml:"episodic_budget" mapstructure:"episodic_budget"`
-	SemanticBudget           float64 `json:"semantic_budget" toml:"semantic_budget" mapstructure:"semantic_budget"`
-	ProceduralBudget         float64 `json:"procedural_budget" toml:"procedural_budget" mapstructure:"procedural_budget"`
-	RelationshipBudget       float64 `json:"relationship_budget" toml:"relationship_budget" mapstructure:"relationship_budget"`
-	EmbeddingProvider        string  `json:"embedding_provider,omitempty" toml:"embedding_provider" mapstructure:"embedding_provider"`
-	EmbeddingModel           string  `json:"embedding_model,omitempty" toml:"embedding_model" mapstructure:"embedding_model"`
+	WorkingBudget      float64 `json:"working_budget" toml:"working_budget" mapstructure:"working_budget"`
+	WorkingBudgetPct   float64 `json:"working_budget_pct,omitempty" toml:"working_budget_pct" mapstructure:"working_budget_pct"`
+	EpisodicBudget     float64 `json:"episodic_budget" toml:"episodic_budget" mapstructure:"episodic_budget"`
+	SemanticBudget     float64 `json:"semantic_budget" toml:"semantic_budget" mapstructure:"semantic_budget"`
+	ProceduralBudget   float64 `json:"procedural_budget" toml:"procedural_budget" mapstructure:"procedural_budget"`
+	RelationshipBudget float64 `json:"relationship_budget" toml:"relationship_budget" mapstructure:"relationship_budget"`
+	EmbeddingProvider  string  `json:"embedding_provider,omitempty" toml:"embedding_provider" mapstructure:"embedding_provider"`
+	EmbeddingModel     string  `json:"embedding_model,omitempty" toml:"embedding_model" mapstructure:"embedding_model"`
+	// ExpectedEmbedderRuntime pins the embedder runtime version the behavioral
+	// floors were calibrated against. The embedder-check gate and daemon startup
+	// fail/warn loud on mismatch so a silent runtime auto-update (which shifts
+	// nomic-embed-text output past calibrated floors — see the 2026-06-06
+	// 0.24->0.30 RCA) surfaces immediately instead of as a mystery regression.
+	// Empty disables the check.
+	ExpectedEmbedderRuntime  string  `json:"expected_embedder_runtime,omitempty" toml:"expected_embedder_runtime" mapstructure:"expected_embedder_runtime"`
 	HybridWeightOverride     float64 `json:"hybrid_weight_override" toml:"hybrid_weight_override" mapstructure:"hybrid_weight_override"` // 0 = adaptive (default); >0 = manual override
 	DecayHalfLifeDays        float64 `json:"decay_half_life_days" toml:"decay_half_life_days" mapstructure:"decay_half_life_days"`
 	SimilarityThreshold      float64 `json:"similarity_threshold" toml:"similarity_threshold" mapstructure:"similarity_threshold"`

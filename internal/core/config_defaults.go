@@ -70,14 +70,19 @@ func DefaultConfig() Config {
 		Providers:     make(map[string]ProviderConfig),
 		ProvidersFile: filepath.Join(dataDir, "providers.toml"),
 		Memory: MemoryConfig{
-			WorkingBudget:            30,
-			EpisodicBudget:           25,
-			SemanticBudget:           20,
-			ProceduralBudget:         15,
-			RelationshipBudget:       10,
-			HybridWeightOverride:     0, // 0 = adaptive (corpus-size based)
-			DecayHalfLifeDays:        7.0,
-			VectorIndexThreshold:     1000,
+			WorkingBudget:        30,
+			EpisodicBudget:       25,
+			SemanticBudget:       20,
+			ProceduralBudget:     15,
+			RelationshipBudget:   10,
+			HybridWeightOverride: 0, // 0 = adaptive (corpus-size based)
+			DecayHalfLifeDays:    7.0,
+			VectorIndexThreshold: 1000,
+			// Behavioral guard floors are calibrated against this ollama runtime
+			// (nomic-task-v1 prefix scheme). embedder-check + startup fail/warn
+			// loud if the live runtime differs (2026-06-06 RCA: a 0.24->0.30
+			// auto-update silently broke a calibrated floor).
+			ExpectedEmbedderRuntime:  "0.30.6",
 			RerankerMinScore:         0.1,
 			RerankerAuthorityBoost:   1.5,
 			RerankerRecencyPenalty:   0.8,

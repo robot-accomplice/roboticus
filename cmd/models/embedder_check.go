@@ -3,6 +3,7 @@ package models
 import (
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -34,6 +35,21 @@ var modelsEmbedderCheckCmd = &cobra.Command{
 		_, tier := llm.BuildEmbedder(cmd.Context(), &cfg, 5*time.Second)
 		if tier.Mode == llm.EmbedModeProvider {
 			_ = printBenchmarkField(os.Stdout, "Embedder", fmt.Sprintf("semantic (%s / %s)", tier.Provider, tier.Model))
+			// Runtime pin: the behavioral guard floors are calibrated against a
+			// specific ollama runtime. Fail loud if the live runtime drifts (an
+			// auto-update silently shifts nomic output past the floors — 2026-06-06
+			// RCA). Only enforced for a local (ollama) provider with a pinned
+			// expected version and a probeable URL.
+			if want := strings.TrimSpace(cfg.Memory.ExpectedEmbedderRuntime); want != "" && tier.URL != "" {
+				got, perr := llm.ProbeOllamaVersion(cmd.Context(), tier.URL)
+				if perr != nil {
+					return fmt.Errorf("release gate FAIL: cannot probe embedder runtime version at %s: %w", tier.URL, perr)
+				}
+				_ = printBenchmarkField(os.Stdout, "Runtime", got)
+				if got != want {
+					return fmt.Errorf("release gate FAIL: embedder runtime %s != pinned %s — guard floors were calibrated against %s; recalibrate or pin the runtime (set memory.expected_embedder_runtime)", got, want, want)
+				}
+			}
 			_ = printBenchmarkField(os.Stdout, "Gate", "PASS")
 			return nil
 		}
