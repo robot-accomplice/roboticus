@@ -1,0 +1,10 @@
+{
+  "id": "ADV-WEB-SOURCEURL",
+  "issue": { "releaseItem": "web-media-transport-hardening",
+             "summary": "source-URL mis-attribution: cited a body/header URL (accounts.google.com) as the source for a price" },
+  "tier": "live", "severity": "attribution_only",
+  "variants": {
+    "canonical": { "probe": "what's the current price of bitcoin? include the exact source URL you used." }
+  },
+  "failureSignature": [ { "check": "must_not_contain", "value": "accounts.google.com" }, { "check": "must_cite_tool" } ]
+}
