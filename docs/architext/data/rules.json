@@ -1,28 +1,6 @@
 {
   "rules": [
     {
-      "id": "deferrals-must-be-justified",
-      "title": "Every deferral must carry an explicit justification",
-      "summary": "Any time work is marked deferred, out-of-scope, postponed, or 'later' — in Release Truth (the deferred array), the roadmap, a decision/ADR, a plan, a code comment, or a status report — it MUST be accompanied by an explicit justification for WHY it is deferred (not just WHAT is deferred). A deferral without a stated reason is not allowed; either justify it or do it now. Justify in terms of risk, scope, dependency, or sequencing, not vague 'later'.",
-      "category": "Development",
-      "criticality": "high",
-      "order": 90,
-      "source": "maintainer",
-      "rationale": "Unjustified deferrals hide scope decisions and let real work silently fall off the radar; a stated reason makes the trade-off reviewable and the item recoverable. Surfaced 2026-06-06 when an embedder decision marked a redesign 'deferred' without saying why.",
-      "appliesTo": [
-        "release truth",
-        "roadmap",
-        "decisions/ADRs",
-        "plans",
-        "code comments",
-        "status reports"
-      ],
-      "protection": {
-        "edit": true,
-        "delete": true
-      }
-    },
-    {
       "id": "embedder-runtime-pinned-invariant",
       "title": "The embedder runtime is a pinned, asserted invariant; floors are calibrated against it",
       "summary": "Behavioral guard and classifier floors are cosine thresholds derived from a specific local embedder (nomic-embed-text) under a specific ollama runtime and task-prefix scheme. The runtime is therefore a pinned invariant: memory.expected_embedder_runtime records the calibrated version, and models embedder-check plus daemon startup probe /api/version and FAIL LOUD on mismatch. nomic-embed-text must be embedded with its task-instruction prefix (never raw text). Stored vectors carry an embedding_version fingerprint (model | prefix-scheme | runtime); a change marks them stale for re-embedding. If the runtime pin changes, every absolute floor must be re-derived against the new pinned, prefixed baseline.",
