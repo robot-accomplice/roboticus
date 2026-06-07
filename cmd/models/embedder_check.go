@@ -40,7 +40,7 @@ var modelsEmbedderCheckCmd = &cobra.Command{
 			// auto-update silently shifts nomic output past the floors — 2026-06-06
 			// RCA). Only enforced for a local (ollama) provider with a pinned
 			// expected version and a probeable URL.
-			if want := strings.TrimSpace(cfg.Memory.ExpectedEmbedderRuntime); want != "" && tier.URL != "" {
+			if want := strings.TrimSpace(cfg.Memory.ExpectedEmbedderRuntime); want != "" && tier.IsLocal && tier.URL != "" {
 				got, perr := llm.ProbeOllamaVersion(cmd.Context(), tier.URL)
 				if perr != nil {
 					return fmt.Errorf("release gate FAIL: cannot probe embedder runtime version at %s: %w", tier.URL, perr)

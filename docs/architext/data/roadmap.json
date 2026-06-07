@@ -1,6 +1,20 @@
 {
   "items": [
     {
+      "id": "contradiction-detection-soak-calibration",
+      "title": "Calibrate the contradiction-detection cosine threshold under the pinned, prefixed embedder",
+      "summary": "phaseContradictionDetection (internal/agent/memory/consolidation_phases.go) supersedes a semantic memory when cosine similarity > 0.7 AND subject overlap > 0.5. That 0.7 cutoff predates the nomic-task-v1 prefix scheme + ollama 0.30.6 runtime pin and has no dedicated soak anchoring it to that baseline (the comparison is internally consistent — both sides embed with TaskClustering — but the absolute cutoff is unanchored). Add a contradiction-detection soak that observes the cosine distribution of true contradictions vs complementary entries under the pinned, prefixed embedder, and re-derive the threshold with a documented gap, the same way PendingActionAffirmationFloor is calibrated. Surfaced by the embedder-foundation code review (2026-06-06).",
+      "kind": "test",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Embedder foundation",
+      "dateAdded": "2026-06-07T00:00:00.000Z",
+      "evidence": [
+        "internal/agent/memory/consolidation_phases.go (phaseContradictionDetection, sim > 0.7)",
+        "docs/architext/data/decisions.json#embedding-task-prefix-foundation"
+      ]
+    },
+    {
       "id": "voice-phone-channel-elevenlabs",
       "title": "Voice phone channel via ElevenLabs ElevenAgents",
       "summary": "Add a telephony channel adapter so a user can call their Roboticus agent over the phone and converse in natural voice. Bridge inbound/outbound phone audio to the centralized agent pipeline using ElevenLabs ElevenAgents (low-latency TTS + Scribe STT) with MCP/tool-call passthrough, mirroring the existing text channel adapters (e.g. Telegram). Inspired by ElevenLabs' \"Call Your Hermes Agent over the phone using ElevenAgents\" demo.",

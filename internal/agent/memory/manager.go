@@ -114,10 +114,14 @@ func (mm *Manager) embedAndStore(ctx context.Context, sourceTable, sourceID, con
 	}
 	blob := db.EmbeddingToBlob(vec)
 
+	// Tag with the current embedding scheme fingerprint so this primary write
+	// path matches what the version-gated consolidation backfill expects.
+	// Omitting it would leave every freshly-ingested vector NULL-versioned, so
+	// the backfill would treat it as stale and re-embed (+ clobber) it every run.
 	_, err = mm.store.ExecContext(ctx,
-		`INSERT OR IGNORE INTO embeddings (id, source_table, source_id, content_preview, embedding_blob, dimensions)
-		 VALUES (?, ?, ?, ?, ?, ?)`,
-		db.NewID(), sourceTable, sourceID, preview, blob, len(vec))
+		`INSERT OR IGNORE INTO embeddings (id, source_table, source_id, content_preview, embedding_blob, dimensions, embedding_version)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		db.NewID(), sourceTable, sourceID, preview, blob, len(vec), ec.CurrentEmbeddingVersion())
 	if err != nil {
 		log.Debug().Err(err).Str("source", sourceTable).Msg("embedAndStore: insert failed")
 		return

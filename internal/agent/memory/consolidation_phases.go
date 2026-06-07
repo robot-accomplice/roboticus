@@ -486,6 +486,11 @@ func (p *ConsolidationPipeline) phaseContradictionDetection(ctx context.Context,
 			if err != nil || len(existVec) == 0 {
 				continue
 			}
+			// This 0.7 cosine cutoff predates the nomic-task-v1 prefix + ollama
+			// 0.30.6 pin. Both sides embed with the same task (TaskClustering) so
+			// the comparison is internally consistent, but the absolute cutoff is
+			// not yet anchored to that baseline. Roadmap item
+			// contradiction-detection-soak-calibration tracks re-deriving it.
 			sim := llm.CosineSimilarity(newVec, existVec)
 			if sim > 0.7 {
 				// High similarity + different content → check if same subject (contradiction)

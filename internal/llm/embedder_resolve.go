@@ -25,6 +25,7 @@ type EmbeddingTier struct {
 	Provider string `json:"provider"`         // selected provider name, "" on fallback
 	Model    string `json:"model"`            // embedding model, "" on fallback
 	URL      string `json:"url,omitempty"`    // resolved provider base URL (for runtime probe)
+	IsLocal  bool   `json:"is_local"`         // true for a local (ollama) provider; gates the runtime probe/pin
 	Detail   string `json:"detail,omitempty"` // why a configured embedder fell back (e.g. unreachable)
 }
 
@@ -189,6 +190,7 @@ func resolveAndProbe(ctx context.Context, cfg *core.Config, timeout time.Duratio
 		tier.URL = p.URL
 		return p, tier
 	}
+	tier.IsLocal = true
 	probeCtx := ctx
 	if timeout > 0 {
 		var cancel context.CancelFunc
@@ -222,7 +224,9 @@ func BuildEmbedder(ctx context.Context, cfg *core.Config, timeout time.Duration)
 // and records it on the client for the embedding_version fingerprint. Non-ollama
 // or unreachable runtimes leave it empty (the fingerprint then omits a runtime).
 func captureRuntimeVersion(ctx context.Context, ec *EmbeddingClient, tier EmbeddingTier) {
-	if ec == nil || tier.Mode != EmbedModeProvider || tier.URL == "" {
+	// Only ollama exposes /api/version; probing a cloud provider's URL is a
+	// guaranteed-failing spurious call, so gate on the local provider.
+	if ec == nil || tier.Mode != EmbedModeProvider || !tier.IsLocal || tier.URL == "" {
 		return
 	}
 	if v, err := ProbeOllamaVersion(ctx, tier.URL); err == nil {
