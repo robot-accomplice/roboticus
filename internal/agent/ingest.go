@@ -267,7 +267,7 @@ func IngestFile(ctx context.Context, store *db.Store, embedClient *llm.Embedding
 		// participates in vector search without waiting for a backfill job.
 		var embedding []float32
 		if embedClient != nil {
-			results, embedErr := embedClient.Embed(ctx, []string{chunk.Text})
+			results, embedErr := embedClient.Embed(ctx, []string{chunk.Text}, llm.TaskSearchDocument)
 			if embedErr == nil && len(results) > 0 {
 				embedding = results[0]
 			}

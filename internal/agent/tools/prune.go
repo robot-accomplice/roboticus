@@ -81,7 +81,7 @@ func embedQuery(ctx context.Context, ec *llm.EmbeddingClient, query string) []fl
 	if query == "" || ec == nil {
 		return nil
 	}
-	emb, err := ec.EmbedSingle(ctx, query)
+	emb, err := ec.EmbedSingle(ctx, query, llm.TaskSearchQuery)
 	if err != nil {
 		log.Debug().Err(err).Msg("tool_search: query embed failed; tool ranking falls back to always_include only")
 		return nil

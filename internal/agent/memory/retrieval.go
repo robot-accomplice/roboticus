@@ -242,7 +242,7 @@ func (mr *Retriever) RetrieveWithMetrics(ctx context.Context, sessionID, query s
 	var queryEmbed []float32
 	if ec != nil && query != "" && mode != RetrievalKeyword && mode != RetrievalRecency {
 		var err error
-		queryEmbed, err = ec.EmbedSingle(ctx, query)
+		queryEmbed, err = ec.EmbedSingle(ctx, query, llm.TaskSearchQuery)
 		if err != nil {
 			log.Warn().Err(err).Msg("failed to embed query, falling back to recency")
 		}

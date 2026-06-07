@@ -90,11 +90,11 @@ func (c *GuardSemanticClassifier) PendingActionTopicDiverges(ctx context.Context
 		return false
 	}
 
-	messageVec, err := c.ec.EmbedSingle(ctx, message)
+	messageVec, err := c.ec.EmbedSingle(ctx, message, llm.TaskClassification)
 	if err != nil || len(messageVec) == 0 {
 		return false
 	}
-	subjectVec, err := c.ec.EmbedSingle(ctx, pendingSubject)
+	subjectVec, err := c.ec.EmbedSingle(ctx, pendingSubject, llm.TaskClassification)
 	if err != nil || len(subjectVec) == 0 {
 		return false
 	}

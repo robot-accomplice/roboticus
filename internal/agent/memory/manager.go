@@ -99,7 +99,7 @@ func (mm *Manager) embedAndStore(ctx context.Context, sourceTable, sourceID, con
 	if ec == nil || mm.store == nil {
 		return
 	}
-	vec, err := ec.EmbedSingle(ctx, content)
+	vec, err := ec.EmbedSingle(ctx, content, llm.TaskSearchDocument)
 	if err != nil {
 		log.Debug().Err(err).Str("source", sourceTable).Msg("embedAndStore: embedding failed, will backfill later")
 		return

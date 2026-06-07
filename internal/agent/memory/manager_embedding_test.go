@@ -114,7 +114,7 @@ func TestEmbedAndStore_BlobRoundTrip(t *testing.T) {
 	}
 
 	// Generate the expected embedding directly and compare.
-	expected, err := ngramEmbedClient().EmbedSingle(ctx, content)
+	expected, err := ngramEmbedClient().EmbedSingle(ctx, content, llm.TaskClustering)
 	if err != nil {
 		t.Fatalf("embed expected: %v", err)
 	}
@@ -163,7 +163,7 @@ func TestRetrieveEpisodic_UsesPrecomputedEmbeddings(t *testing.T) {
 	}
 
 	// Generate and store the embedding.
-	vec, err := ec.EmbedSingle(ctx, content)
+	vec, err := ec.EmbedSingle(ctx, content, llm.TaskClustering)
 	if err != nil {
 		t.Fatalf("embed: %v", err)
 	}
@@ -181,7 +181,7 @@ func TestRetrieveEpisodic_UsesPrecomputedEmbeddings(t *testing.T) {
 	retriever.SetEmbeddingClient(ec)
 
 	// Retrieve with a semantically related query.
-	queryVec, _ := ec.EmbedSingle(ctx, "production deployment error")
+	queryVec, _ := ec.EmbedSingle(ctx, "production deployment error", llm.TaskClustering)
 	result := retriever.retrieveEpisodic(ctx, "production deployment error", queryVec, 500, 0)
 
 	if result == "" {
@@ -247,7 +247,7 @@ func TestLoadStoredEmbeddings_BulkLoad(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		ids[i] = db.NewID()
 		content := "test content number " + string(rune('A'+i))
-		vec, _ := ec.EmbedSingle(ctx, content)
+		vec, _ := ec.EmbedSingle(ctx, content, llm.TaskClustering)
 		blob := db.EmbeddingToBlob(vec)
 		_, _ = store.ExecContext(ctx,
 			`INSERT INTO embeddings (id, source_table, source_id, content_preview, embedding_blob, dimensions)
@@ -275,7 +275,7 @@ func TestLoadStoredEmbeddings_MissingSomeIDs(t *testing.T) {
 
 	// Seed only 1 of 3 IDs.
 	realID := db.NewID()
-	vec, _ := ec.EmbedSingle(ctx, "real content")
+	vec, _ := ec.EmbedSingle(ctx, "real content", llm.TaskClustering)
 	blob := db.EmbeddingToBlob(vec)
 	_, _ = store.ExecContext(ctx,
 		`INSERT INTO embeddings (id, source_table, source_id, content_preview, embedding_blob, dimensions)

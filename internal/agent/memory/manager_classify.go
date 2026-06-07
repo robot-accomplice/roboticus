@@ -23,7 +23,7 @@ var classifyTurnPrototypes = map[TurnType]string{
 
 // classifyTurnWithEmbeddings uses cosine similarity against prototype embeddings.
 func classifyTurnWithEmbeddings(ctx context.Context, ec *llm.EmbeddingClient, text string) (TurnType, bool) {
-	queryVec, err := ec.EmbedSingle(ctx, text)
+	queryVec, err := ec.EmbedSingle(ctx, text, llm.TaskClassification)
 	if err != nil || len(queryVec) == 0 {
 		return TurnReasoning, false
 	}
@@ -33,7 +33,7 @@ func classifyTurnWithEmbeddings(ctx context.Context, ec *llm.EmbeddingClient, te
 	const threshold = 0.3
 
 	for turnType, proto := range classifyTurnPrototypes {
-		protoVec, err := ec.EmbedSingle(ctx, proto)
+		protoVec, err := ec.EmbedSingle(ctx, proto, llm.TaskClassification)
 		if err != nil {
 			continue
 		}

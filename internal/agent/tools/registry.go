@@ -120,7 +120,7 @@ func (r *Registry) EmbedDescriptors(ctx context.Context, ec *llm.EmbeddingClient
 		return nil
 	}
 
-	embeddings, err := ec.Embed(ctx, texts)
+	embeddings, err := ec.Embed(ctx, texts, llm.TaskSearchDocument)
 	if err != nil {
 		log.Warn().Err(err).Int("tool_count", len(texts)).
 			Msg("tool_search: batch embedding failed; tools will rank at 0 (always_include still honored)")

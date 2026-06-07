@@ -259,7 +259,7 @@ func (c *GuardSemanticClassifier) Scores(ctx context.Context, responseText strin
 	if c.neutral == nil {
 		return scores
 	}
-	responseVec, err := c.ec.EmbedSingle(ctx, responseText)
+	responseVec, err := c.ec.EmbedSingle(ctx, responseText, llm.TaskClassification)
 	if err != nil {
 		return scores
 	}
@@ -293,7 +293,7 @@ func computeCentroid(ctx context.Context, ec *llm.EmbeddingClient, phrases []str
 
 	var vecs [][]float32
 	for _, phrase := range phrases {
-		v, err := ec.EmbedSingle(ctx, phrase)
+		v, err := ec.EmbedSingle(ctx, phrase, llm.TaskClassification)
 		if err != nil {
 			continue
 		}

@@ -360,7 +360,7 @@ func TestEmbeddingClient_Embed_OpenAI_FullDispatch(t *testing.T) {
 		EmbeddingModel: "test-model",
 	})
 
-	results, err := ec.Embed(context.Background(), []string{"hello"})
+	results, err := ec.Embed(context.Background(), []string{"hello"}, TaskClustering)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -383,7 +383,7 @@ func TestEmbeddingClient_Embed_Ollama_FullDispatch(t *testing.T) {
 		EmbeddingModel: "nomic-embed",
 	})
 
-	results, err := ec.Embed(context.Background(), []string{"hello"})
+	results, err := ec.Embed(context.Background(), []string{"hello"}, TaskClustering)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -406,7 +406,7 @@ func TestEmbeddingClient_Embed_Google_FullDispatch(t *testing.T) {
 		EmbeddingModel: "text-embedding-004",
 	})
 
-	results, err := ec.Embed(context.Background(), []string{"hello"})
+	results, err := ec.Embed(context.Background(), []string{"hello"}, TaskClustering)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -429,7 +429,7 @@ func TestEmbeddingClient_Embed_DefaultFormat(t *testing.T) {
 		EmbeddingModel: "custom-model",
 	})
 
-	results, err := ec.Embed(context.Background(), []string{"hello"})
+	results, err := ec.Embed(context.Background(), []string{"hello"}, TaskClustering)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -737,7 +737,7 @@ func TestEmbeddingClient_EmbedSingle_EmptyResult(t *testing.T) {
 	// Actually embedOpenAI returns the Data results... let me check: it returns
 	// len(result.Data) == 0, so embeddings is empty slice. Then EmbedSingle returns
 	// "embedding returned no results" error.
-	_, err := ec.EmbedSingle(context.Background(), "test")
+	_, err := ec.EmbedSingle(context.Background(), "test", TaskClustering)
 	if err == nil {
 		t.Error("expected error for empty embedding result")
 	}

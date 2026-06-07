@@ -106,7 +106,7 @@ func (ec *EmbeddingClient) ProviderModel() string {
 
 // Embed generates embeddings for a batch of texts. It snapshots the provider
 // once so a concurrent Rebind cannot make a single call mix two providers.
-func (ec *EmbeddingClient) Embed(ctx context.Context, texts []string) ([][]float32, error) {
+func (ec *EmbeddingClient) Embed(ctx context.Context, texts []string, task EmbedTask) ([][]float32, error) {
 	p := ec.provider.Load()
 	if p == nil || p.EmbeddingPath == "" {
 		return ec.fallbackNgram(texts), nil
@@ -114,20 +114,20 @@ func (ec *EmbeddingClient) Embed(ctx context.Context, texts []string) ([][]float
 
 	switch p.Format {
 	case FormatOpenAI, FormatOllama:
-		return ec.embedOpenAI(ctx, p, texts, TaskClustering)
+		return ec.embedOpenAI(ctx, p, texts, task)
 	case FormatAnthropic:
 		// Anthropic doesn't have a public embedding endpoint; fall back.
 		return ec.fallbackNgram(texts), nil
 	case FormatGoogle:
 		return ec.embedGoogle(ctx, p, texts)
 	default:
-		return ec.embedOpenAI(ctx, p, texts, TaskClustering)
+		return ec.embedOpenAI(ctx, p, texts, task)
 	}
 }
 
-// EmbedSingle generates an embedding for a single text.
-func (ec *EmbeddingClient) EmbedSingle(ctx context.Context, text string) ([]float32, error) {
-	results, err := ec.Embed(ctx, []string{text})
+// EmbedSingle generates an embedding for a single text under the given task.
+func (ec *EmbeddingClient) EmbedSingle(ctx context.Context, text string, task EmbedTask) ([]float32, error) {
+	results, err := ec.Embed(ctx, []string{text}, task)
 	if err != nil {
 		return nil, err
 	}

@@ -420,7 +420,7 @@ func TestEmbeddingClient_EmbedOpenAI(t *testing.T) {
 		EmbeddingModel: "text-embedding-3-small",
 	})
 
-	results, err := ec.Embed(context.Background(), []string{"hello", "world"})
+	results, err := ec.Embed(context.Background(), []string{"hello", "world"}, TaskClustering)
 	if err != nil {
 		t.Fatalf("Embed: %v", err)
 	}
@@ -442,7 +442,7 @@ func TestEmbeddingClient_EmbedOpenAI_ServerError(t *testing.T) {
 		URL: ts.URL, Format: FormatOpenAI,
 		EmbeddingPath: "/v1/embeddings", EmbeddingModel: "m",
 	})
-	results, err := ec.Embed(context.Background(), []string{"test"})
+	results, err := ec.Embed(context.Background(), []string{"test"}, TaskClustering)
 	if err != nil {
 		t.Fatalf("should fallback, not error: %v", err)
 	}
@@ -561,7 +561,7 @@ func TestEmbeddingClient_Embed_AnthropicFallback(t *testing.T) {
 		Format:        FormatAnthropic,
 		EmbeddingPath: "/v1/embeddings",
 	})
-	results, err := ec.Embed(context.Background(), []string{"test"})
+	results, err := ec.Embed(context.Background(), []string{"test"}, TaskClustering)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -572,7 +572,7 @@ func TestEmbeddingClient_Embed_AnthropicFallback(t *testing.T) {
 
 func TestEmbeddingClient_Embed_NilProvider(t *testing.T) {
 	ec := NewEmbeddingClient(nil)
-	results, err := ec.Embed(context.Background(), []string{"test"})
+	results, err := ec.Embed(context.Background(), []string{"test"}, TaskClustering)
 	if err != nil {
 		t.Fatal(err)
 	}

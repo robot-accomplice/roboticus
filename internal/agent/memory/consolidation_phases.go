@@ -51,7 +51,7 @@ func (p *ConsolidationPipeline) backfillTierEmbeddings(ctx context.Context, stor
 		if rows.Scan(&id, &content) != nil {
 			continue
 		}
-		vec, err := p.EmbedClient.EmbedSingle(ctx, content)
+		vec, err := p.EmbedClient.EmbedSingle(ctx, content, llm.TaskSearchDocument)
 		if err != nil {
 			log.Debug().Err(err).Str("id", id).Msg("consolidation: embedding backfill embed failed")
 			continue
@@ -438,7 +438,7 @@ func (p *ConsolidationPipeline) phaseContradictionDetection(ctx context.Context,
 		if alreadySuperseded[entry.id] {
 			continue // This entry was already superseded by a newer one — skip.
 		}
-		newVec, err := p.EmbedClient.EmbedSingle(ctx, entry.value)
+		newVec, err := p.EmbedClient.EmbedSingle(ctx, entry.value, llm.TaskClustering)
 		if err != nil || len(newVec) == 0 {
 			continue
 		}
@@ -462,7 +462,7 @@ func (p *ConsolidationPipeline) phaseContradictionDetection(ctx context.Context,
 			if existValue == entry.value {
 				continue
 			}
-			existVec, err := p.EmbedClient.EmbedSingle(ctx, existValue)
+			existVec, err := p.EmbedClient.EmbedSingle(ctx, existValue, llm.TaskClustering)
 			if err != nil || len(existVec) == 0 {
 				continue
 			}
