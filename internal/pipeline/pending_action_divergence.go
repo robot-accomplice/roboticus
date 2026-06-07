@@ -24,6 +24,15 @@ var affirmationExemplars = []string{
 	"sure, go for it",
 	"fine, carry on",
 	"yep, do that",
+	// Bare acknowledgements with no action verb — the affirmation speech act
+	// also covers a plain "that's fine" reply. Without these the centroid skews
+	// toward action-verb phrasings and bare confirmations score low (2026-06-06:
+	// under the nomic classification-prefix runtime, bare "sounds good" fell to
+	// affMargin -0.0281, below the floor). Test phrases themselves are NOT added.
+	"sounds great",
+	"that's perfect",
+	"works for me",
+	"that's great",
 }
 
 // PendingActionAffirmationFloor is the minimum affirmation margin (cos to the
@@ -37,18 +46,23 @@ var affirmationExemplars = []string{
 //
 // Both are conservative and calibrated against the real nomic embedder by
 // TestPendingActionTopicDivergenceSoak (the n-gram floor never displaces — see
-// IsFallbackEmbedding). The floor is deliberately slightly negative: contentless
-// confirmations ("sounds good") embed FAR from everything, landing near zero
-// affirmation margin and very negative subject margin — indistinguishable from a
-// shift by subject similarity alone — so the floor must sit just below them
-// (observed affirmations >= -0.008, observed shifts <= -0.031). The remaining
-// error mode is a SAFE false-negative (an affirmation-phrased shift like "let's
-// do X instead" is protected and merely resumes as before), never a dropped
-// continuation. Recalibrate on a larger held-out corpus; bias any adjustment
-// toward protecting continuations (lower floor) over catching every shift.
+// IsFallbackEmbedding). The floor sits at the MIDPOINT of the observed
+// affirmation/shift gap so it has balanced margin on both sides.
+//
+// Calibration runtime: ollama 0.30.6 (pinned), nomic-embed-text under the
+// classification task prefix (nomic-task-v1). Re-derive if either changes (the
+// 2026-06-06 RCA: an ollama 0.24->0.30 runtime update silently shifted these
+// margins and broke the old prefix-less -0.02 floor).
+// Observed clusters (this runtime+prefix, after broadening the bare-affirmation
+// exemplars): affirmation floor case "sounds good" affMargin = +0.0197; topmost
+// non-affirmation shift "switch to ... dubai trip" affMargin = -0.0182 — gap
+// midpoint ~0.0. relatedMargin: shifts <= -0.0777, in-subject replies >= -0.0231
+// — gap midpoint ~ -0.05. The remaining error mode is a SAFE false-negative (an
+// affirmation-phrased shift like "let's do X instead" merely resumes), never a
+// dropped continuation. Bias any adjustment toward protecting continuations.
 const (
-	PendingActionAffirmationFloor = -0.02
-	PendingActionDivergenceMargin = 0.04
+	PendingActionAffirmationFloor = 0.0
+	PendingActionDivergenceMargin = 0.05
 )
 
 // pendingActionTopicDivergesFn builds the divergence checker the short-followup
