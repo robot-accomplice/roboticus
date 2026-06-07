@@ -26,7 +26,10 @@ class Case:
 def load_cases(issues_dir) -> List[Case]:
     cases: List[Case] = []
     for path in sorted(pathlib.Path(issues_dir).glob("*.json")):
-        obj = json.loads(path.read_text())
+        try:
+            obj = json.loads(path.read_text())
+        except json.JSONDecodeError as e:
+            raise ValueError(f"{path.name}: invalid JSON: {e}") from e
         for key in ("id", "issue", "tier", "severity", "variants", "failureSignature"):
             if key not in obj:
                 raise ValueError(f"{path.name}: missing required key {key!r}")
@@ -34,8 +37,15 @@ def load_cases(issues_dir) -> List[Case]:
             raise ValueError(f"{path.name}: invalid tier {obj['tier']!r}")
         if obj["severity"] not in VALID_SEVERITY:
             raise ValueError(f"{path.name}: invalid severity {obj['severity']!r}")
+        if not isinstance(obj["issue"], dict):
+            raise ValueError(f"{path.name}: 'issue' must be an object")
         if "releaseItem" not in obj["issue"]:
             raise ValueError(f"{path.name}: issue.releaseItem is required for coverage")
+        for vname, vval in obj["variants"].items():
+            entries = vval if isinstance(vval, list) else [vval]
+            for entry in entries:
+                if not isinstance(entry, dict) or "probe" not in entry:
+                    raise ValueError(f"{path.name}: variant {vname!r} missing required key 'probe'")
         cases.append(Case(
             id=obj["id"], issue=obj["issue"], tier=obj["tier"],
             severity=obj["severity"], variants=obj["variants"],

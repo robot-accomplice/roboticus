@@ -47,3 +47,26 @@ def test_missing_release_item_rejected(tmp_path):
         assert False, "expected ValueError"
     except ValueError:
         pass
+
+def test_invalid_severity_rejected(tmp_path):
+    try:
+        load_cases(_write(tmp_path, _case(severity="meh")) / "issues")
+        assert False, "expected ValueError"
+    except ValueError:
+        pass
+
+def test_missing_required_key_rejected(tmp_path):
+    c = _case(); del c["failureSignature"]
+    try:
+        load_cases(_write(tmp_path, c) / "issues")
+        assert False, "expected ValueError"
+    except ValueError:
+        pass
+
+def test_variant_missing_probe_rejected(tmp_path):
+    c = _case(variants={"canonical": {"setup": ["x"]}})  # no probe
+    try:
+        load_cases(_write(tmp_path, c) / "issues")
+        assert False, "expected ValueError"
+    except ValueError:
+        pass
