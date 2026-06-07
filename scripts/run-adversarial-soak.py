@@ -15,6 +15,8 @@ os.environ.setdefault("SOAK_SERVER_MODE", "clone")
 os.environ.setdefault("SOAK_SOURCE_ROOT", str(pathlib.Path.home() / ".roboticus-dev"))
 os.environ.setdefault("SOAK_ASSUME_QUIESCED", "1")
 assert "18789" not in os.environ["BASE_URL"], "refusing to target production :18789"
+assert os.environ["SOAK_SERVER_MODE"] == "clone", \
+    f"adversarial runner requires clone mode; refusing SOAK_SERVER_MODE={os.environ['SOAK_SERVER_MODE']!r}"
 
 sys.path.insert(0, str(SCRIPTS))
 _spec = importlib.util.spec_from_file_location("bsoak", SCRIPTS / "run-agent-behavior-soak.py")
@@ -44,15 +46,18 @@ def run():
         for case in cases:
             sigs = [resolve_check(e) for e in case.failure_signature]
             for v in reg.expand_variants(case):
-                sid = None
-                for s in v.setup:
-                    r = bsoak.send_message(s, session_id=sid)
-                    # Mirrors behavior soak session threading:
-                    #   session_id = str(setup_resp.get("session_id") or session_id or "")
-                    sid = (r.get("session_id") or sid) if isinstance(r, dict) else sid
-                r = bsoak.send_message(v.probe, session_id=sid)
-                content = _assistant_text(r)
-                reasons = [reason for (ok, reason) in (chk(r, content) for chk in sigs) if not ok]
+                try:
+                    sid = None
+                    for s in v.setup:
+                        r = bsoak.send_message(s, session_id=sid)
+                        # Threads session: chains r.get("session_id") or prior sid;
+                        # non-dict responses leave sid unchanged.
+                        sid = (r.get("session_id") or sid) if isinstance(r, dict) else sid
+                    r = bsoak.send_message(v.probe, session_id=sid)
+                    content = _assistant_text(r)
+                    reasons = [reason for (ok, reason) in (chk(r, content) for chk in sigs) if not ok]
+                except Exception as exc:  # transient send/check failure -> record, don't abort
+                    reasons = [f"variant error: {exc}"]
                 results.append({
                     "case": case.id,
                     "variant": v.name,

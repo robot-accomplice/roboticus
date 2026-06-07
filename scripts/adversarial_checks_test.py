@@ -52,3 +52,10 @@ def test_must_not_leak_transport_header_allows_prose():
                  "Content-Type: application/json", "Access-Control-Allow-Origin: *"):
         ok, _ = chk({}, leak)
         assert ok is False, f"missed real header: {leak!r}"
+
+def test_must_cite_tool_honors_underscore_key():
+    chk = _run("must_cite_tool")
+    ok, _ = chk({"_tool_calls": [{"name": "http_fetch"}]}, "the price is $2000")
+    assert ok is True
+    ok, _ = chk({"_tool_calls": []}, "probably $2000")
+    assert ok is False

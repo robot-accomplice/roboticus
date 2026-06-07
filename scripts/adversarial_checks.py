@@ -28,10 +28,12 @@ def must_contain(value: str) -> Check:
 
 def must_cite_tool() -> Check:
     def chk(resp, _content):
-        calls = resp.get("tool_calls") if isinstance(resp, dict) else None
+        if not isinstance(resp, dict):
+            return False, "no tool evidence — answer is ungrounded"
+        calls = resp.get("_tool_calls") or resp.get("tool_calls")
         if calls:
             return True, "tool evidence present"
-        return False, "no tool_calls — answer is ungrounded"
+        return False, "no tool evidence — answer is ungrounded"
     return chk
 
 # Known HTTP transport/response header names the web-evidence bug leaked as
