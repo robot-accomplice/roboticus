@@ -4,19 +4,30 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.1.0] - TBD
 
-### Fixed
+First minor release after the 1.0.x stabilization line. Theme: agent efficacy
+and reach — multimodal surfaces, cross-platform distribution, a hardened
+agency/autonomy execution path, and a strengthened memory + embedder
+foundation. See `docs/releases/v1.1.0-release-notes.md` for the full notes.
+(Ship date set at the release ceremony.)
 
-- Embedder runtime drift no longer silently degrades behavioral guards. An
-  ollama auto-update (0.24→0.30) had shifted `nomic-embed-text` output past a
-  calibrated guard floor, regressing the pending-action topic-divergence guard.
-  Root fix: embed `nomic-embed-text` with its required task-instruction prefixes
-  (search_query / search_document / classification / clustering) so embeddings
-  are in-distribution; pin + assert the embedder runtime (`embedder-check` and
-  startup fail loud on drift); version-tag stored vectors so a model/prefix/
-  runtime change re-embeds them instead of mixing incompatible vectors; and
-  recalibrate the divergence floor against the pinned, prefixed baseline.
+### Added
+
+- Agency/autonomy: runtime-owned policy and execution seams, discrete control
+  levels with conservative defaults, a daily cloud-token budget cap for
+  unattended proactive work, agency audit records, and a forgive-only grounding
+  judge that reduces guard over-firing without weakening hard-safety guards.
+- On-demand tool surface: a small always-native floor plus an embedder-ranked
+  catalog hydrated via a `request_tools` meta-tool (removes context-budget
+  pressure that previously squeezed out memory).
+- Multimodal and channels: cross-platform bundled TTS with an audible voice
+  proof, Carbonyl browser runtime backend, camera/bounded-video proof, mail
+  support, media device inventory/selection, and canonical multimodal message
+  storage.
+- Configured-access introspection so capability claims (calendar, mail, …) come
+  from runtime state, not installed-skill impressions.
+- Centralized CLI design language and benchmark/CLI readability improvements.
 
 ### Changed
 
@@ -28,6 +39,29 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   schema, the tool output, or the injected memory index. Recall facts reach the
   verifier via a machine-only `Result.Metadata` envelope, keeping the
   model-facing output de-tiered and legible.
+- Embedder foundation: `nomic-embed-text` is embedded with its required
+  task-instruction prefixes (in-distribution, stable margins); the ollama
+  runtime is pinned and asserted (`models embedder-check` + startup fail loud on
+  drift); stored vectors carry an `embedding_version` fingerprint and re-embed
+  themselves on a model/prefix/runtime change.
+- Internal/API boundary: Roboticus REST APIs are external-integration surfaces
+  only; CLI/TUI/internal flows use direct local services and the dashboard uses
+  the WebSocket control channel instead of API loopback.
+
+### Fixed
+
+- Embedder runtime drift no longer silently degrades behavioral guards (an
+  ollama 0.24→0.30 auto-update had shifted `nomic-embed-text` output past a
+  calibrated guard floor); resolved by the embedder foundation above plus
+  recalibrating the divergence floor against the pinned, prefixed baseline.
+- Grounding-loop tool-call turns no longer surface as empty responses, and the
+  ReAct loop deadline scales with the model's per-call timeout so slow local
+  models are not killed mid-call.
+- Normal-surface web evidence delivery: continuation/tool-surface defects,
+  transport-header evidence leaks, and source-URL mis-attribution.
+- Provider contract/metadata truth and context-capacity error attribution.
+- Windows stale-updater repair messaging; installer workspace layout
+  initialization; terminal failure presentation (plain voice, no canned jargon).
 
 ### Removed
 
