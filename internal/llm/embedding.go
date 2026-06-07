@@ -114,14 +114,14 @@ func (ec *EmbeddingClient) Embed(ctx context.Context, texts []string) ([][]float
 
 	switch p.Format {
 	case FormatOpenAI, FormatOllama:
-		return ec.embedOpenAI(ctx, p, texts)
+		return ec.embedOpenAI(ctx, p, texts, TaskClustering)
 	case FormatAnthropic:
 		// Anthropic doesn't have a public embedding endpoint; fall back.
 		return ec.fallbackNgram(texts), nil
 	case FormatGoogle:
 		return ec.embedGoogle(ctx, p, texts)
 	default:
-		return ec.embedOpenAI(ctx, p, texts)
+		return ec.embedOpenAI(ctx, p, texts, TaskClustering)
 	}
 }
 
@@ -155,9 +155,9 @@ func (ec *EmbeddingClient) Dimensions() int {
 
 // embedOpenAI calls the OpenAI-compatible /v1/embeddings endpoint using the
 // provider snapshot taken by Embed.
-func (ec *EmbeddingClient) embedOpenAI(ctx context.Context, p *Provider, texts []string) ([][]float32, error) {
+func (ec *EmbeddingClient) embedOpenAI(ctx context.Context, p *Provider, texts []string, task EmbedTask) ([][]float32, error) {
 	body := map[string]any{
-		"input": texts,
+		"input": applyTaskPrefix(task, texts),
 		"model": p.EmbeddingModel,
 	}
 	rawBody, _ := json.Marshal(body)
