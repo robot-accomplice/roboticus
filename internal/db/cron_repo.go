@@ -2,10 +2,37 @@ package db
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/rs/zerolog/log"
 )
+
+// validateCronJobPayload rejects payloads that would create an inert job — one
+// whose action is "noop" and therefore never performs work. Such a job runs on
+// schedule but does nothing and silently produces no output (the v1.0.x
+// security-job defect, where richly described jobs were created with
+// action:"noop" and never generated a report). Callers must specify a real
+// task action.
+func validateCronJobPayload(payloadJSON string) error {
+	trimmed := strings.TrimSpace(payloadJSON)
+	if trimmed == "" {
+		return nil
+	}
+	var p struct {
+		Action string `json:"action"`
+	}
+	if err := json.Unmarshal([]byte(trimmed), &p); err != nil {
+		// JSON shape is validated elsewhere; the inert-action guard only acts on
+		// a well-formed payload that explicitly declares a no-op action.
+		return nil
+	}
+	if strings.EqualFold(strings.TrimSpace(p.Action), "noop") {
+		return fmt.Errorf("cron job payload action %q performs no work; specify a real task action so the job is not inert", "noop")
+	}
+	return nil
+}
 
 // CronRepository handles cron job persistence.
 type CronRepository struct {
@@ -19,6 +46,9 @@ func NewCronRepository(q Querier) *CronRepository {
 
 // CreateJob inserts a new cron job.
 func (r *CronRepository) CreateJob(ctx context.Context, id, name, description, kind, expr string, intervalMs any, agentID, payloadJSON, deliveryMode, deliveryChannel, deliveryRecipient string) error {
+	if err := validateCronJobPayload(payloadJSON); err != nil {
+		return err
+	}
 	_, err := r.q.ExecContext(ctx,
 		`INSERT INTO cron_jobs (id, name, description, schedule_kind, schedule_expr, schedule_every_ms, agent_id, payload_json, delivery_mode, delivery_channel, delivery_recipient)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
