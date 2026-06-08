@@ -427,6 +427,7 @@ const (
 	controlCronUpdate        = "cron.update"
 	controlCronDelete        = "cron.delete"
 	controlCronRun           = "cron.run"
+	controlDBMaintenance     = "db.maintenance.run"
 	authorityConfirmation    = "CONFIRM AGENCY AUTHORITY CHANGE"
 )
 
@@ -464,6 +465,8 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleRosterModelControl(ctx, deps, cmd)
 	case controlProvisionEmbedder:
 		return handleProvisionEmbedderControl(ctx, deps, cmd)
+	case controlDBMaintenance:
+		return handleDBMaintenanceControl(ctx, deps, cmd)
 	case controlPluginInstall:
 		return handlePluginInstallControl(ctx, deps, cmd)
 	case controlSkillsReload:
