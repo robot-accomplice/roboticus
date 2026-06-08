@@ -8,6 +8,8 @@
 
 **Tech Stack:** Go, `modernc.org/sqlite` v1.47.0 (WAL, `synchronous=NORMAL`, `mmap_size=0`), cobra CLI, `internal/daemoncontrol` HTTP control client, fts5.
 
+> **STATUS (2026-06-08): Tasks 1, 4, 5, 6 COMPLETE** (commits on `c/v1.1.0-program`); Tasks 2, 3 and the single-writer split remain deferred as below.
+>
 > **EXECUTION SCOPE (2026-06-08):** This pass implements **Tasks 1, 4, 5, 6 only** — the consolidation, daemon-routing, and defrag retirement. **Tasks 2 (auto-rebuild from source) and 3 (snapshot-only heartbeat) are DEFERRED**, and the **single-writer read/write split is DEFERRED**, all by operator decision. Justification (Rule 16): the recurring corruption is a *benign transient* already neutralized in HEAD by snapshot-disambiguation, so the runtime-prevention tasks are defense-in-depth, not a fix — they carry hot-path risk and warrant their own soak, while this pass is a safe, self-contained CLI/daemon consolidation. `RunMaintenance` (Task 1) therefore uses the **existing** `CheckHealth` + `RepairDerivedStructures(ctx,true)` as-is (a genuinely-unparseable fts5 error still reports `needs_manual_action` here — that is the deferred Task 2's job).
 
 **Root-cause evidence (for the executor):**

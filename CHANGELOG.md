@@ -47,6 +47,13 @@ foundation. See `docs/releases/v1.1.0-release-notes.md` for the full notes.
 - Internal/API boundary: Roboticus REST APIs are external-integration surfaces
   only; CLI/TUI/internal flows use direct local services and the dashboard uses
   the WebSocket control channel instead of API loopback.
+- Consolidated database maintenance into `mechanic --repair`, backed by a single
+  `Store.RunMaintenance` (snapshot-safe integrity check, FTS rebuild, stale-data
+  prune, vacuum). When the daemon is running, `mechanic --repair` routes the
+  heavy maintenance through the daemon's own connection over the WS control seam
+  (`db.maintenance.run`, online-safe incremental vacuum) instead of opening the
+  live database from a second process — removing a cross-process write path that
+  was itself an FTS-corruption vector.
 
 ### Fixed
 
@@ -67,6 +74,9 @@ foundation. See `docs/releases/v1.1.0-release-notes.md` for the full notes.
 
 - Retired the `search_memories` tool; all topic recall now flows through
   `recall_memory(query)`.
+- Retired the `mechanic defrag` subcommand: its database maintenance is folded
+  into `mechanic --repair`, and its code-quality scanner moved to a dev/CI tool
+  (`go run ./scripts/codescan`).
 
 ## [1.0.12] - 2026-05-08
 
