@@ -423,10 +423,15 @@ func TestMechanicCmd_Flags(t *testing.T) {
 	}
 
 	subcommands := commandMap(cmd)
-	for _, name := range []string{"check", "defrag"} {
+	for _, name := range []string{"check"} {
 		if _, ok := subcommands[name]; !ok {
 			t.Errorf("mechanic command missing subcommand %q", name)
 		}
+	}
+	// defrag was retired: its DB maintenance folded into `mechanic --repair`,
+	// its code scanner rehomed to `go run ./scripts/codescan`.
+	if _, ok := subcommands["defrag"]; ok {
+		t.Errorf("mechanic should no longer expose the retired 'defrag' subcommand")
 	}
 }
 

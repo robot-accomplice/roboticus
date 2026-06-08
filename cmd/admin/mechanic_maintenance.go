@@ -3,7 +3,6 @@ package admin
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"strings"
 	"time"
 
@@ -32,22 +31,6 @@ func mechanicDaemonEndpoint(cfg core.Config) string {
 	return fmt.Sprintf("http://%s:%d", bind, port)
 }
 
-// daemonReachable probes the daemon health endpoint with a short timeout.
-func daemonReachable(endpoint string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(endpoint, "/")+"/api/health", nil)
-	if err != nil {
-		return false
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return false
-	}
-	defer func() { _ = resp.Body.Close() }()
-	return resp.StatusCode == http.StatusOK
-}
-
 // runConsolidatedMaintenance runs the folded-in defrag database maintenance
 // (snapshot-safe integrity check, FTS rebuild, stale-data prune, vacuum). When
 // the daemon is running it routes through the daemon's own connection — avoiding
@@ -56,11 +39,14 @@ func daemonReachable(endpoint string) bool {
 // full VACUUM.
 func runConsolidatedMaintenance(ctx context.Context, store *db.Store, cfg core.Config, report map[string]any, jsonOut bool) {
 	endpoint := mechanicDaemonEndpoint(cfg)
-	if endpoint != "" && daemonReachable(endpoint) {
+	client := daemoncontrol.Client{Endpoint: endpoint, Timeout: 60 * time.Second}
+	pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	daemonUp := endpoint != "" && client.Ping(pingCtx) == nil
+	cancel()
+	if daemonUp {
 		if !jsonOut {
 			fmt.Println("  📡 Routing maintenance through the running daemon (avoids second-process writes)...")
 		}
-		client := daemoncontrol.Client{Endpoint: endpoint, Timeout: 60 * time.Second}
 		data, err := client.RunMaintenance(ctx, true)
 		if err != nil {
 			report["maintenance"] = map[string]any{"status": "failed", "routed_via": "daemon", "detail": err.Error()}

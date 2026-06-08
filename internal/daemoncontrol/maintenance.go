@@ -12,6 +12,19 @@ import (
 
 const dbMaintenanceCommand = "db.maintenance.run"
 
+// Ping reports whether the daemon control seam is reachable. It uses the WS
+// control endpoint (not an internal REST seam), so callers on product surfaces
+// can probe daemon liveness without violating the API boundary.
+func (c Client) Ping(ctx context.Context) error {
+	conn, cancel, err := c.dial(ctx)
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	_ = conn.Close(websocket.StatusNormalClosure, "ping")
+	return nil
+}
+
 // RunMaintenance asks the running daemon to run database maintenance through its
 // own connection. Routing through the daemon avoids opening the live DB from a
 // second process (a corruption vector); the daemon path is online-safe

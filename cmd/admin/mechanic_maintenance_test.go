@@ -1,8 +1,6 @@
 package admin
 
 import (
-	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	"github.com/spf13/viper"
@@ -34,23 +32,5 @@ func TestMechanicDaemonEndpoint_HonorsGatewayURL(t *testing.T) {
 	defer viper.Set("gateway.url", "")
 	if got := mechanicDaemonEndpoint(core.Config{}); got != "http://example:9999" {
 		t.Fatalf("endpoint = %q, want the gateway.url override", got)
-	}
-}
-
-func TestDaemonReachable(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/health" {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		w.WriteHeader(http.StatusNotFound)
-	}))
-	defer srv.Close()
-
-	if !daemonReachable(srv.URL) {
-		t.Fatalf("expected reachable daemon at %s", srv.URL)
-	}
-	if daemonReachable("http://127.0.0.1:1") {
-		t.Fatalf("expected unreachable for a dead endpoint")
 	}
 }
