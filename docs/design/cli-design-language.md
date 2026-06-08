@@ -233,10 +233,12 @@ why the commands belong together, not where the implementation happens to live.
 - `Help`: completion and help-only support commands.
 
 Mechanic is the canonical home for runtime diagnostics and repair actions.
-`roboticus mechanic check` and `roboticus mechanic defrag` are the preferred
-paths for health validation and database/code maintenance. Top-level `check`
-and `defrag` may remain as compatibility aliases, but root help must not imply
-that they are a separate administrative domain.
+`roboticus mechanic check` validates health and `roboticus mechanic --repair`
+performs database maintenance (integrity check, FTS rebuild, stale-data prune,
+vacuum) — routed through the running daemon when one is up. The former `defrag`
+subcommand is retired: its DB maintenance is folded into `mechanic --repair`,
+and its code-quality scanner is a dev/CI tool run via `go run ./scripts/codescan`
+(not a shipped agent command).
 
 ## Defaults And Discovery
 

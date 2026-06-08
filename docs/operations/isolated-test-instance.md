@@ -19,8 +19,8 @@ instance mechanic.
 Test tooling must not:
 
 - start a daemon or server with production config
-- write, migrate, reset, defrag, cache-clear, repair, or restore production
-  files
+- write, migrate, reset, run `mechanic --repair`, cache-clear, or restore
+  production files
 - use production pid, log, service, LaunchAgent, systemd, Windows Service, or
   runtime control-plane paths
 - overwrite production from test output
