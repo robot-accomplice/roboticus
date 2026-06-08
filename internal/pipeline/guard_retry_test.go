@@ -514,7 +514,10 @@ func TestSchedulerInventoryRetryInstructionUsesPriorEvidence(t *testing.T) {
 	got := schedulerInventoryRetryInstruction("turn finalized by narrating a future action instead of answering or executing", ctx)
 	for _, want := range []string{
 		"observed cron inventory",
-		"job names, schedules, and task payloads",
+		"job names, schedules, task payloads",
+		"last_run",
+		"execution status",
+		"functioning as designed",
 		"do not invent new cron jobs",
 	} {
 		if !strings.Contains(got, want) {

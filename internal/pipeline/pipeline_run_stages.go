@@ -840,7 +840,8 @@ func (p *Pipeline) runDirectSchedulerInventory(ctx context.Context, pc *pipeline
 		return nil, core.NewError(core.ErrConfig, "database store not available for scheduler inventory")
 	}
 	rows, err := p.store.QueryContext(ctx,
-		`SELECT name, schedule_expr, enabled, COALESCE(payload_json, '')
+		`SELECT name, schedule_expr, enabled, COALESCE(payload_json, ''),
+		        COALESCE(last_run_at, ''), COALESCE(last_status, ''), COALESCE(next_run_at, '')
 		   FROM cron_jobs
 		  ORDER BY name ASC
 		  LIMIT 20`)
@@ -854,9 +855,9 @@ func (p *Pipeline) runDirectSchedulerInventory(ctx context.Context, pc *pipeline
 	b.WriteString("Cron jobs:\n")
 	count := 0
 	for rows.Next() {
-		var name, schedule, payload string
+		var name, schedule, payload, lastRun, lastStatus, nextRun string
 		var enabled bool
-		if err := rows.Scan(&name, &schedule, &enabled, &payload); err != nil {
+		if err := rows.Scan(&name, &schedule, &enabled, &payload, &lastRun, &lastStatus, &nextRun); err != nil {
 			pc.tr.EndSpan("error")
 			return nil, err
 		}
@@ -865,8 +866,23 @@ func (p *Pipeline) runDirectSchedulerInventory(ctx context.Context, pc *pipeline
 		if enabled {
 			state = "enabled"
 		}
+		// Surface real EXECUTION status so the agent reports actual run history
+		// instead of inferring "functioning as designed" from configuration.
+		lastRunDisp := lastRun
+		if lastRunDisp == "" {
+			lastRunDisp = "never"
+		}
+		lastStatusDisp := lastStatus
+		if lastStatusDisp == "" {
+			lastStatusDisp = "unknown"
+		}
+		nextRunDisp := nextRun
+		if nextRunDisp == "" {
+			nextRunDisp = "unscheduled"
+		}
 		count++
-		fmt.Fprintf(&b, "- `%s` schedule=%s status=%s task=%s\n", name, schedule, state, task)
+		fmt.Fprintf(&b, "- `%s` schedule=%s status=%s task=%s last_run=%s last_status=%s next_run=%s\n",
+			name, schedule, state, task, lastRunDisp, lastStatusDisp, nextRunDisp)
 	}
 	if err := rows.Err(); err != nil {
 		pc.tr.EndSpan("error")

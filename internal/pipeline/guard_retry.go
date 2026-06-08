@@ -369,7 +369,7 @@ func schedulerInventoryRetryInstruction(reason string, guardCtx *GuardContext) s
 	if !containsAnyMarker(prior, []string{"cron job", "cron jobs", "schedule"}) {
 		return ""
 	}
-	return "Answer from the observed cron inventory already present in this conversation. Compare the job names, schedules, and task payloads that were already listed. Do not say you will investigate later, do not invent new cron jobs or script paths, and do not ask for confirmation unless a concrete required field is missing."
+	return "Answer from the observed cron inventory already present in this conversation. Compare the job names, schedules, task payloads, and the per-job last_run / last_status / next_run that were already listed. Report each job's real execution status — including when it last ran (or that it has not run) and any failures — rather than assuming a job is working from its configuration. Do not claim jobs are 'functioning as designed' without execution evidence, do not say you will investigate later, do not invent new cron jobs or script paths, and do not ask for confirmation unless a concrete required field is missing."
 }
 
 func namedTopicContinuityRetryInstruction(guardCtx *GuardContext) string {
