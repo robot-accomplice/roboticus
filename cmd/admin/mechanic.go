@@ -144,37 +144,17 @@ var mechanicCmd = &cobra.Command{
 		}
 
 		if repair {
+			// Consolidated database maintenance (formerly the `defrag` command):
+			// snapshot-safe integrity check, FTS rebuild, stale-data prune, vacuum.
+			// Routes through the running daemon when it is up (avoids a
+			// second-process write path that is itself a corruption vector).
 			if !jsonOut {
 				printMechanicSection("Database maintenance")
-				fmt.Println("  🧹 Running VACUUM...")
 			}
-			if _, err := store.ExecContext(ctx, `VACUUM`); err != nil {
-				report["vacuum"] = map[string]string{"status": "failed", "detail": err.Error()}
-				if !jsonOut {
-					printMechanicAction(mechanicRepairAction{Name: "vacuum", Status: "failed", Detail: err.Error()})
-				}
-			} else {
-				report["vacuum"] = map[string]string{"status": "repaired", "detail": "VACUUM complete"}
-				if !jsonOut {
-					printMechanicAction(mechanicRepairAction{Name: "vacuum", Status: "repaired", Detail: "VACUUM complete"})
-				}
-			}
+			runConsolidatedMaintenance(ctx, store, cfg, report, jsonOut)
 
 			if !jsonOut {
 				printMechanicSection("Database hygiene")
-			}
-
-			derivedStructureReport, derivedStructureErr := store.RepairDerivedStructures(ctx, true)
-			if derivedStructureErr != nil {
-				report["derived_structure_integrity"] = map[string]any{"status": "failed", "detail": derivedStructureErr.Error()}
-				if !jsonOut {
-					printMechanicAction(mechanicRepairAction{Name: "derived_structure_integrity", Status: "failed", Detail: derivedStructureErr.Error()})
-				}
-			} else {
-				report["derived_structure_integrity"] = derivedStructureReport
-				if !jsonOut {
-					printMechanicAction(mechanicRepairAction{Name: "derived_structure_integrity", Status: derivedStructureReport.Status, Detail: derivedStructureReport.Detail})
-				}
 			}
 
 			orphaned, orphanErr := repairOrphanReactTraces(ctx, store)
