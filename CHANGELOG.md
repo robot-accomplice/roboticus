@@ -69,6 +69,16 @@ foundation. See `docs/releases/v1.1.0-release-notes.md` for the full notes.
 - Provider contract/metadata truth and context-capacity error attribution.
 - Windows stale-updater repair messaging; installer workspace layout
   initialization; terminal failure presentation (plain voice, no canned jargon).
+- Recurring `memory_fts` "corruption" is auto-healed: real fts5 corruption now
+  rebuilds the index from the authoritative memory tables (instead of dead-ending
+  at `needs_manual_action`), while the heartbeat's snapshot-confirmed health gate
+  ignores the transient live-FTS/WAL read races that produced the false positives.
+- Cron observability/truth: `/status` reports cron executions (`ran/24h`) so a
+  dead scheduler is no longer hidden behind a vacuous "0 failed/24h"; the agent's
+  cron inventory now carries real per-job execution status (`last_run`/
+  `last_status`/`next_run`) and the agent is steered to report it rather than
+  claim jobs are "functioning as designed" without evidence; inert `action:"noop"`
+  cron jobs are rejected at the creation boundary.
 
 ### Removed
 

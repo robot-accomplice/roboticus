@@ -6,7 +6,7 @@
   "posture": "at-risk",
   "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral.",
   "targetWindow": "Release ceremony after final gates pass",
-  "lastUpdated": "2026-06-08T12:00:00Z",
+  "lastUpdated": "2026-06-08T13:30:00Z",
   "updateSource": "docs/architext/data/decisions.json#embedding-task-prefix-foundation (embedder-soak fix landed); docs/architext/data/releases/v1-1-0.json#final-release-gates (embedder-soak RED RCA); docs/architext/data/decisions.json#memory-single-recall-verb; .codex/v1.1.0-release-status.html; docs/testing/v1.1.0-manual-release-drill.md; docs/testing/v1.1.0-agency-autonomy-drill.md; docs/releases/v1.1.0-release-notes.md; docs/plans/v1.1.0-benchmark-output-coherence.md; docs/plans/v1.1.0-media-benchmarking.md; scripts/run-agency-autonomy-drill.py; testutil/harness.go; testutil/harness_test.go; docs/architext/data/rules.json; internal/voice/test_helpers_test.go; internal/db/store_permissions_test.go; scripts/branch_cleanup_report_test.go; .github/workflows/ci.yml; docs/release-ceremony.md",
   "scope": {
     "required": [
@@ -1067,6 +1067,28 @@
           "docs/regression-test-matrix.md R-DBM-01..03",
           "go test ./internal/db ./internal/api ./internal/daemoncontrol ./cmd ./cmd/admin PASS; golangci-lint 0 issues; architecture REST guard PASS"
         ]
+      },
+      {
+        "id": "fts-corruption-resilience-and-cron-observability",
+        "title": "FTS auto-heal + cron observability/truth hardening",
+        "kind": "bug-fix",
+        "status": "complete",
+        "summary": "Second wave of the production-incident hardening, wrapped into 1.1.0 by operator decision. DB FTS-resilience: real fts5 corruption now auto-rebuilds memory_fts from the authoritative memory tables (assessQuickCheckReport recognizes fts5/memory_fts quick_check lines as repairable) instead of dead-ending at needs_manual_action; the heartbeat's snapshot-confirmed health gate (CheckDatabaseIntegrity -> DatabaseIntegrityReport, already in HEAD and verified wired as d.store) ignores the transient live-FTS/WAL read races that produced the false positives, so rebuilds only fire on snapshot-confirmed corruption. Cron observability/truth (the original incident): /status reports executions (ran/24h) so a dead scheduler is not hidden behind a vacuous '0 failed/24h'; the agent's injected cron inventory carries per-job last_run/last_status/next_run and the answer-from-inventory guard steers the agent to report real execution status rather than claim jobs are 'functioning as designed' without evidence; inert action:'noop' cron jobs are rejected at the CronRepository.CreateJob boundary. Verified: internal/db + internal/pipeline tests green; gofmt/build/golangci-lint(0) clean.",
+        "owner": "maintainer",
+        "priority": "medium",
+        "workstreamId": "release-gates",
+        "dependsOn": [
+          "db-maintenance-consolidation"
+        ],
+        "rationale": "Closes the corruption-resilience story (auto-heal real corruption, ignore transients) and the original cron-reports incident's code surfaces (status truth, anti-confabulation, inert-job guard). A2 (snapshot-only heartbeat) required no change \u2014 it is already correct in HEAD and was verified. The /status column was confirmed to be `timestamp` in the current schema (the `created_at` seen on the operator's box is the diverged v1.0.12 production schema).",
+        "decisionSource": "docs/architext/data/decisions.json#db-maintenance-consolidation",
+        "evidence": [
+          "internal/db/derived_repair.go (fts5-aware assessQuickCheckReport) + derived_repair_fts5_test.go",
+          "internal/pipeline/cron_status.go + cron_status_test.go (/status ran/24h)",
+          "internal/pipeline/pipeline_run_stages.go (inventory last_run/last_status/next_run) + guard_retry.go (anti-confabulation steer)",
+          "internal/db/cron_repo.go (reject action:noop) + cron_repo_validation_test.go",
+          "docs/regression-test-matrix.md R-DBM-04, R-CRON-01..03"
+        ]
       }
     ],
     "planned": [
@@ -1086,6 +1108,25 @@
         "decisionSource": "docs/architext/data/decisions.json#adversarial-regression-harness",
         "evidence": [
           "scripts/adversarial_coverage.py (9 behavioral gaps surfaced; 21 out-of-scope classified)"
+        ]
+      },
+      {
+        "id": "mechanic-hygiene-daemon-routing",
+        "title": "Route mechanic's lightweight hygiene helpers through the daemon too",
+        "kind": "feature",
+        "status": "planned",
+        "summary": "When the daemon is up, mechanic --repair already routes the heavy, corruption-prone maintenance (VACUUM, FTS rebuild) through the daemon's own connection, but the lightweight hygiene helpers (orphan react-trace deletes, false-capability-denial quarantine, inactive-derived-row deletes, quarantine retention) still run from the mechanic process. Move those helpers into internal/db and run them on the daemon side (or skip them locally when the daemon is up) so NO repair writes come from a second process. Scoped into 1.1.0 by operator decision; sequenced as its own focused change rather than rushed, since the heavy corruption vector is already eliminated and the remaining hygiene is WAL-safe targeted DML.",
+        "owner": "maintainer",
+        "priority": "medium",
+        "workstreamId": "release-gates",
+        "dependsOn": [
+          "db-maintenance-consolidation"
+        ],
+        "rationale": "Completes the 'no second-process writes' goal. Deferred-but-in-1.1.0 (Rule 16): it is a ~150-line refactor (moving mechanic-domain hygiene into internal/db) with low marginal safety value, so it is done as a clean focused change before the cut rather than rushed at the end of a large session.",
+        "decisionSource": "docs/architext/data/decisions.json#db-maintenance-consolidation",
+        "evidence": [
+          "cmd/admin/mechanic.go (hygiene helpers currently local)",
+          "cmd/admin/mechanic_maintenance.go (heavy maintenance already routed)"
         ]
       }
     ],
