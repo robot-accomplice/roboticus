@@ -29,7 +29,36 @@ func EffectiveTurnPolicyContent(content string, sess *Session) string {
 // earlier task supplies the actual obligation; this helper only says the
 // current wording is a continuation candidate.
 func LooksLikeFreshExternalInfoContinuation(content string) bool {
+	// An explicit subject change breaks the continuation: a turn that announces a
+	// new topic must NOT inherit the prior live-info (web-read) routing, even when
+	// it opens with a correction-shaped cue like "Actually,". Without this, a turn
+	// such as "Actually, let's move on to another subject: <cron question>" was read
+	// as continuing the earlier web-research topic and inherited its web-read tool
+	// surface, dropping the correct (e.g. scheduling/cron) tools for the new topic.
+	if signalsTopicChange(content) {
+		return false
+	}
 	return looksLikeCorrectionTurn(content) || looksLikeSourceDatasetContinuation(content)
+}
+
+// signalsTopicChange reports whether the turn explicitly announces a switch to a
+// new subject. Such a turn starts a fresh obligation and must not inherit the
+// prior turn's live-info/web-read routing context.
+func signalsTopicChange(content string) bool {
+	lower := strings.ToLower(content)
+	for _, marker := range []string{
+		"move on to another", "move on to a different", "moving on to",
+		"another subject", "different subject", "change of subject",
+		"change the subject", "changing the subject", "new subject",
+		"new topic", "different topic", "switch topics", "switching topics",
+		"let's switch to", "on a different note", "on another note",
+		"unrelated", "off topic", "off-topic", "different question",
+	} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func looksLikeSourceDatasetContinuation(content string) bool {
