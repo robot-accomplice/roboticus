@@ -46,6 +46,50 @@ func TestUserVisibleFailureMessage_GuardExhaustedFramesAttemptCount(t *testing.T
 	}
 }
 
+func TestUserVisibleFailureMessage_ProviderDegradationFailsLoudWithCause(t *testing.T) {
+	// Capable providers were unreachable (deepseek network error, moonshot credit),
+	// inference fell to a limited model, and guards exhausted. The message must name
+	// the real cause (a temporary provider outage), not read as the model's own
+	// inability or deliver a weak fallback's fabrication.
+	events := []TurnDiagnosticEvent{
+		{Type: "fallback_triggered", Details: map[string]any{"reason_code": "provider_unreachable"}},
+		{Type: "fallback_triggered", Details: map[string]any{"reason_code": "provider_credit_exhausted"}},
+	}
+	termErr := NewTerminalFailure(
+		fmt.Errorf("%w: after bounded retries", core.ErrGuardExhausted),
+		TurnDiagnosticSummary{InferenceAttempts: 4},
+		events,
+	)
+	msg := UserVisibleFailureMessage(termErr)
+	if !strings.Contains(msg, "providers were unreachable") {
+		t.Fatalf("message = %q, want honest provider-degradation cause", msg)
+	}
+	for _, leaked := range []string{"provider_unreachable", "provider_credit_exhausted", "fallback_triggered"} {
+		if strings.Contains(msg, leaked) {
+			t.Fatalf("message leaked raw diagnostic %q: %q", leaked, msg)
+		}
+	}
+}
+
+func TestUserVisibleFailureMessage_GuardExhaustedWithoutDegradationStaysGeneric(t *testing.T) {
+	// A non-provider (quality/contract) fallback must NOT be attributed to an outage.
+	events := []TurnDiagnosticEvent{
+		{Type: "fallback_triggered", Details: map[string]any{"reason_code": "invalid_request"}},
+	}
+	termErr := NewTerminalFailure(
+		fmt.Errorf("%w: after bounded retries", core.ErrGuardExhausted),
+		TurnDiagnosticSummary{InferenceAttempts: 2},
+		events,
+	)
+	msg := UserVisibleFailureMessage(termErr)
+	if strings.Contains(msg, "providers were unreachable") {
+		t.Fatalf("non-degradation exhaustion must not claim a provider outage: %q", msg)
+	}
+	if !strings.Contains(msg, "couldn't get an answer") {
+		t.Fatalf("want generic guard-exhaustion framing, got %q", msg)
+	}
+}
+
 func TestUserVisibleFailureMessage_ToolCallHistoryIsPlainAndSanitized(t *testing.T) {
 	err := core.WrapError(
 		core.ErrLLM,

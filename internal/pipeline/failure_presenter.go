@@ -100,6 +100,15 @@ func PresentUserVisibleFailure(input FailurePresentationInput) string {
 	switch {
 	case isNoModelConfiguredFailure(lower):
 		message = "We don't have a usable model configured yet. Open the Roboticus Settings page, or run `roboticus config set models.primary <provider/model>`."
+	case providerDegradationDuringTurn(input.Events) &&
+		(errors.Is(err, core.ErrGuardExhausted) || errors.Is(err, core.ErrLLM) || strings.Contains(lower, "empty response")):
+		// Fail loud with the real cause: the capable model providers were
+		// unreachable this turn (network/credit/circuit), so inference fell back to
+		// a limited model that could not complete the request. Saying so is the
+		// honest alternative to a generic "couldn't get a confident answer" — which
+		// reads as the model's judgment — or to delivering a weak fallback's
+		// fabrication. This is a temporary provider condition, not the request.
+		message = "I couldn't get a reliable answer for this — my usual model providers were unreachable just now (network or credit limits), so I fell back to a limited model that couldn't complete it. This is a temporary provider issue, not your request; try again in a moment."
 	case errors.Is(err, core.ErrGuardExhausted):
 		message = framedAttempt(input.Summary, "couldn't get an answer we were confident enough to send.")
 	case errors.Is(err, core.ErrCreditExhausted):
@@ -126,6 +135,37 @@ func PresentUserVisibleFailure(input FailurePresentationInput) string {
 		message = "Something went wrong and we couldn't complete this request."
 	}
 	return appendFailureRecommendation(message, input.Summary)
+}
+
+// providerUnavailabilityReasonCodes are fallback reason codes (from
+// classifyInferenceError) that mean a capable model provider was temporarily
+// unreachable — distinct from a quality/contract-driven fallback. Authentication
+// failures are excluded: those are a configuration problem with their own message,
+// not a transient "try again" condition.
+var providerUnavailabilityReasonCodes = map[string]struct{}{
+	"provider_unreachable":       {},
+	"provider_credit_exhausted":  {},
+	"provider_circuit_open":      {},
+	"provider_timeout":           {},
+	"provider_selection_failure": {},
+	"model_unavailable":          {},
+}
+
+// providerDegradationDuringTurn reports whether the turn fell back because a
+// capable model provider was unreachable. When true, a terminal guard-exhaustion
+// or empty-response failure is best explained as a temporary provider outage that
+// forced a limited fallback — not as the model's own inability to answer.
+func providerDegradationDuringTurn(events []TurnDiagnosticEvent) bool {
+	for _, ev := range events {
+		if ev.Type != "fallback_triggered" {
+			continue
+		}
+		code, _ := ev.Details["reason_code"].(string)
+		if _, degraded := providerUnavailabilityReasonCodes[code]; degraded {
+			return true
+		}
+	}
+	return false
 }
 
 // attemptCount returns how many model attempts this turn made, for honest
