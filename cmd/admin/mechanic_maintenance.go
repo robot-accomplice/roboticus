@@ -37,7 +37,11 @@ func mechanicDaemonEndpoint(cfg core.Config) string {
 // a second-process write path that is itself a corruption vector — and uses the
 // online-safe incremental vacuum. When no daemon is up it runs locally with a
 // full VACUUM.
-func runConsolidatedMaintenance(ctx context.Context, store *db.Store, cfg core.Config, report map[string]any, jsonOut bool) {
+//
+// Returns routedViaDaemon=true when the maintenance ran through the daemon, so
+// the caller skips local hygiene writes (the daemon ran them on its own
+// connection) and avoids any second-process write while the daemon is up.
+func runConsolidatedMaintenance(ctx context.Context, store *db.Store, cfg core.Config, report map[string]any, jsonOut bool) (routedViaDaemon bool) {
 	endpoint := mechanicDaemonEndpoint(cfg)
 	client := daemoncontrol.Client{Endpoint: endpoint, Timeout: 60 * time.Second}
 	pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
@@ -53,13 +57,13 @@ func runConsolidatedMaintenance(ctx context.Context, store *db.Store, cfg core.C
 			if !jsonOut {
 				printMechanicAction(mechanicRepairAction{Name: "maintenance", Status: "failed", Detail: err.Error()})
 			}
-			return
+			return true
 		}
 		report["maintenance"] = map[string]any{"status": "repaired", "routed_via": "daemon", "report": data["report"]}
 		if !jsonOut {
 			printMechanicAction(mechanicRepairAction{Name: "maintenance", Status: "repaired", Detail: "ran via daemon (fts rebuild, prune, incremental vacuum)"})
 		}
-		return
+		return true
 	}
 
 	rep, err := store.RunMaintenance(ctx, db.MaintenanceOptions{Prune: true, FullVacuum: true})
@@ -68,7 +72,7 @@ func runConsolidatedMaintenance(ctx context.Context, store *db.Store, cfg core.C
 		if !jsonOut {
 			printMechanicAction(mechanicRepairAction{Name: "maintenance", Status: "failed", Detail: err.Error()})
 		}
-		return
+		return false
 	}
 	report["maintenance"] = map[string]any{"status": "repaired", "routed_via": "local", "report": rep}
 	if !jsonOut {
@@ -78,5 +82,71 @@ func runConsolidatedMaintenance(ctx context.Context, store *db.Store, cfg core.C
 			Detail: fmt.Sprintf("fts_rebuilt=%v leases_cleared=%d abuse_pruned=%d vacuumed=%v %.2f MB",
 				rep.FTSRebuilt, rep.LeasesCleared, rep.AbuseEventsPruned, rep.Vacuumed, rep.SizeMB),
 		})
+	}
+	return false
+}
+
+// renderHygieneReport projects a db.HygieneReport into the mechanic --repair
+// report map and console output, preserving the per-repair keys the JSON
+// surface previously emitted (orphan_react_traces, false_capability_denial_memories,
+// derived_memory_hygiene, mechanic_quarantine_retention).
+func renderHygieneReport(report map[string]any, h db.HygieneReport, retentionDays int, jsonOut bool) {
+	if h.OrphanReactTraces > 0 {
+		report["orphan_react_traces"] = map[string]any{"status": "repaired", "deleted": h.OrphanReactTraces}
+		if !jsonOut {
+			printMechanicAction(mechanicRepairAction{Name: "orphan_react_traces", Status: "repaired", Detail: fmt.Sprintf("deleted %d orphan row(s)", h.OrphanReactTraces)})
+		}
+	} else {
+		report["orphan_react_traces"] = map[string]any{"status": "healthy", "deleted": int64(0)}
+		if !jsonOut {
+			printMechanicAction(mechanicRepairAction{Name: "orphan_react_traces", Status: "healthy", Detail: "no orphan rows found"})
+		}
+	}
+
+	if h.StaledMemories > 0 || h.QuarantinedRows > 0 || h.DeletedFacts > 0 {
+		report["false_capability_denial_memories"] = map[string]any{
+			"status":           "repaired",
+			"staled_rows":      h.StaledMemories,
+			"quarantined_rows": h.QuarantinedRows,
+			"deleted_facts":    h.DeletedFacts,
+			"repair_rationale": "false capability-denial memories are non-reinforcing audit artifacts",
+		}
+		if !jsonOut {
+			printMechanicAction(mechanicRepairAction{Name: "false_capability_denial_memories", Status: "repaired", Detail: fmt.Sprintf("quarantined %d row(s); staled %d memory row(s); deleted %d fact row(s)", h.QuarantinedRows, h.StaledMemories, h.DeletedFacts)})
+		}
+	} else {
+		report["false_capability_denial_memories"] = map[string]any{"status": "healthy", "staled_rows": int64(0), "quarantined_rows": int64(0), "deleted_facts": int64(0)}
+		if !jsonOut {
+			printMechanicAction(mechanicRepairAction{Name: "false_capability_denial_memories", Status: "healthy", Detail: "no active false capability-denial rows found"})
+		}
+	}
+
+	if h.InactiveIndexRows > 0 || h.InactiveFTSRows > 0 {
+		report["derived_memory_hygiene"] = map[string]any{
+			"status":                    "repaired",
+			"deleted_memory_index_rows": h.InactiveIndexRows,
+			"deleted_memory_fts_rows":   h.InactiveFTSRows,
+			"repair_rationale":          "derived memory rows must not outlive active source memory state",
+		}
+		if !jsonOut {
+			printMechanicAction(mechanicRepairAction{Name: "derived_memory_hygiene", Status: "repaired", Detail: fmt.Sprintf("deleted %d index row(s); deleted %d FTS row(s)", h.InactiveIndexRows, h.InactiveFTSRows)})
+		}
+	} else {
+		report["derived_memory_hygiene"] = map[string]any{"status": "healthy", "deleted_memory_index_rows": int64(0), "deleted_memory_fts_rows": int64(0)}
+		if !jsonOut {
+			printMechanicAction(mechanicRepairAction{Name: "derived_memory_hygiene", Status: "healthy", Detail: "no stale derived memory rows found"})
+		}
+	}
+
+	if h.PurgedQuarantine > 0 {
+		report[mechanicQuarantineRetentionAction] = map[string]any{"status": "repaired", "purged_rows": h.PurgedQuarantine, "retention_days": retentionDays}
+		if !jsonOut {
+			printMechanicAction(mechanicRepairAction{Name: mechanicQuarantineRetentionAction, Status: "repaired", Detail: fmt.Sprintf("purged %d expired quarantine row(s)", h.PurgedQuarantine)})
+		}
+	} else {
+		report[mechanicQuarantineRetentionAction] = map[string]any{"status": "healthy", "purged_rows": int64(0), "retention_days": retentionDays}
+		if !jsonOut {
+			printMechanicAction(mechanicRepairAction{Name: mechanicQuarantineRetentionAction, Status: "healthy", Detail: "no expired quarantine rows found"})
+		}
 	}
 }
