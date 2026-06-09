@@ -49,8 +49,10 @@ foundation. See `docs/releases/v1.1.0-release-notes.md` for the full notes.
   the WebSocket control channel instead of API loopback.
 - Consolidated database maintenance into `mechanic --repair`, backed by a single
   `Store.RunMaintenance` (snapshot-safe integrity check, FTS rebuild, stale-data
-  prune, vacuum). When the daemon is running, `mechanic --repair` routes the
-  heavy maintenance through the daemon's own connection over the WS control seam
+  prune, vacuum) plus `Store.RunHygiene` (orphan react-traces, false
+  capability-denial quarantine, inactive derived-row pruning, quarantine
+  retention). When the daemon is running, `mechanic --repair` routes **all**
+  repair work through the daemon's own connection over the WS control seam
   (`db.maintenance.run`, online-safe incremental vacuum) instead of opening the
   live database from a second process — removing a cross-process write path that
   was itself an FTS-corruption vector.

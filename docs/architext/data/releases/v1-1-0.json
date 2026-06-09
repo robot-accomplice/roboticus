@@ -6,7 +6,7 @@
   "posture": "at-risk",
   "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral.",
   "targetWindow": "Release ceremony after final gates pass",
-  "lastUpdated": "2026-06-08T13:30:00Z",
+  "lastUpdated": "2026-06-08T15:00:00Z",
   "updateSource": "docs/architext/data/decisions.json#embedding-task-prefix-foundation (embedder-soak fix landed); docs/architext/data/releases/v1-1-0.json#final-release-gates (embedder-soak RED RCA); docs/architext/data/decisions.json#memory-single-recall-verb; .codex/v1.1.0-release-status.html; docs/testing/v1.1.0-manual-release-drill.md; docs/testing/v1.1.0-agency-autonomy-drill.md; docs/releases/v1.1.0-release-notes.md; docs/plans/v1.1.0-benchmark-output-coherence.md; docs/plans/v1.1.0-media-benchmarking.md; scripts/run-agency-autonomy-drill.py; testutil/harness.go; testutil/harness_test.go; docs/architext/data/rules.json; internal/voice/test_helpers_test.go; internal/db/store_permissions_test.go; scripts/branch_cleanup_report_test.go; .github/workflows/ci.yml; docs/release-ceremony.md",
   "scope": {
     "required": [
@@ -1114,8 +1114,8 @@
         "id": "mechanic-hygiene-daemon-routing",
         "title": "Route mechanic's lightweight hygiene helpers through the daemon too",
         "kind": "feature",
-        "status": "planned",
-        "summary": "When the daemon is up, mechanic --repair already routes the heavy, corruption-prone maintenance (VACUUM, FTS rebuild) through the daemon's own connection, but the lightweight hygiene helpers (orphan react-trace deletes, false-capability-denial quarantine, inactive-derived-row deletes, quarantine retention) still run from the mechanic process. Move those helpers into internal/db and run them on the daemon side (or skip them locally when the daemon is up) so NO repair writes come from a second process. Scoped into 1.1.0 by operator decision; sequenced as its own focused change rather than rushed, since the heavy corruption vector is already eliminated and the remaining hygiene is WAL-safe targeted DML.",
+        "status": "complete",
+        "summary": "DONE. The mechanic hygiene repairs (orphan react-traces, false capability-denial quarantine, inactive derived-row pruning, quarantine retention) moved into Store.RunHygiene in internal/db. mechanic --repair now routes BOTH maintenance and hygiene through the daemon's own connection when it is up (skipping all local writes), and runs them locally otherwise; the db.maintenance.run control command runs RunHygiene after RunMaintenance. This completes the 'no second-process writes when the daemon is up' goal. Hygiene tests migrated to internal/db; mechanic report keys preserved via renderHygieneReport. Verified: go build ./..., go vet, golangci-lint 0, internal/db + cmd/admin + internal/api tests, architecture REST guard all green.",
         "owner": "maintainer",
         "priority": "medium",
         "workstreamId": "release-gates",
