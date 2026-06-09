@@ -18,6 +18,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"roboticus/internal/core"
 	"roboticus/internal/db"
 )
 
@@ -183,7 +184,15 @@ func shouldBypassSemanticCacheForPrompt(content string) bool {
 // acknowledgements, continuations, short references. These are never safe to
 // answer from a content-keyed response cache. `lower` must already be lowercased
 // and trimmed.
+//
+// The generic phrase/word-count detection lives in core.IsContextDependentPrompt
+// so the lower llm cache (which cannot import pipeline) gates on the same
+// predicate. This wrapper adds pipeline-only signals: the acknowledgement
+// classifier and the embedding affirmation exemplars used by the divergence guard.
 func isContextDependentPrompt(lower string) bool {
+	if core.IsContextDependentPrompt(lower) {
+		return true
+	}
 	if isAcknowledgementLike(lower) {
 		return true
 	}
@@ -191,22 +200,6 @@ func isContextDependentPrompt(lower string) bool {
 		if lower == ex || strings.HasPrefix(lower, ex) {
 			return true
 		}
-	}
-	contextual := []string{
-		"yes please", "yes, please", "please do", "go ahead", "go for it", "do it",
-		"do that", "continue", "keep going", "carry on", "proceed", "sounds good",
-		"the first", "the second", "the third", "the last", "that one", "this one",
-		"both", "neither", "next", "the other",
-	}
-	for _, c := range contextual {
-		if lower == c || strings.HasPrefix(lower, c) {
-			return true
-		}
-	}
-	// Very short inputs are almost always context-dependent follow-ups, not
-	// self-contained queries worth a content-keyed cache entry.
-	if len(strings.Fields(lower)) <= 3 {
-		return true
 	}
 	return false
 }

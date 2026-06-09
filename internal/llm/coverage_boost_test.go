@@ -692,11 +692,11 @@ func TestService_Stream_CacheHit(t *testing.T) {
 
 	// Pre-populate cache. Stream sets req.Stream=true before Get, but hashRequest
 	// does not include the Stream field, so the hash matches.
-	req := &Request{Model: "gpt-4", Messages: []Message{{Role: "user", Content: "cache-stream-test"}}}
+	req := &Request{Model: "gpt-4", Messages: []Message{{Role: "user", Content: "Explain how cached responses are streamed back to the caller"}}}
 	svc.cache.Put(context.Background(), req, &Response{Content: "cached-stream"})
 
 	chunks, errs := svc.Stream(context.Background(), &Request{
-		Model: "gpt-4", Messages: []Message{{Role: "user", Content: "cache-stream-test"}},
+		Model: "gpt-4", Messages: []Message{{Role: "user", Content: "Explain how cached responses are streamed back to the caller"}},
 	})
 
 	var content strings.Builder
@@ -1043,9 +1043,11 @@ func TestCache_PutEviction(t *testing.T) {
 	c := NewCache(CacheConfig{Enabled: true, MaxEntries: 2, TTL: time.Hour}, nil, nil)
 	ctx := context.Background()
 
-	r1 := &Request{Model: "m", Messages: []Message{{Role: "user", Content: "one"}}}
-	r2 := &Request{Model: "m", Messages: []Message{{Role: "user", Content: "two"}}}
-	r3 := &Request{Model: "m", Messages: []Message{{Role: "user", Content: "three"}}}
+	// Distinct topics so the L1 n-gram semantic fallback cannot match an evicted
+	// entry against a surviving sibling (which would mask the LFU assertion).
+	r1 := &Request{Model: "m", Messages: []Message{{Role: "user", Content: "Explain how TCP congestion control avoids network collapse"}}}
+	r2 := &Request{Model: "m", Messages: []Message{{Role: "user", Content: "Describe the lifecycle of a butterfly during springtime"}}}
+	r3 := &Request{Model: "m", Messages: []Message{{Role: "user", Content: "Summarize the plot of a classic detective mystery novel"}}}
 
 	c.Put(ctx, r1, &Response{Content: "resp1"})
 	c.Put(ctx, r2, &Response{Content: "resp2"})
@@ -1077,7 +1079,7 @@ func TestCache_ToolAwareTTL(t *testing.T) {
 	// Request with tools should have TTL/4 = 100ms.
 	req := &Request{
 		Model:    "m",
-		Messages: []Message{{Role: "user", Content: "tool test"}},
+		Messages: []Message{{Role: "user", Content: "Describe how tool-aware TTL expires cached entries early"}},
 		Tools:    []ToolDef{{Type: "function", Function: ToolFuncDef{Name: "t"}}},
 	}
 	c.Put(ctx, req, &Response{Content: "tool-response"})

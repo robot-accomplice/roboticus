@@ -34,7 +34,7 @@ func TestCache_L2_PutAndGet(t *testing.T) {
 	c := NewCache(CacheConfig{Enabled: true, MaxEntries: 100, TTL: time.Hour}, store, nil)
 	ctx := context.Background()
 
-	req := &Request{Model: "gpt-4", Messages: []Message{{Role: "user", Content: "L2 cache test"}}}
+	req := &Request{Model: "gpt-4", Messages: []Message{{Role: "user", Content: "Explain the L2 cache promotion path in detail"}}}
 	resp := &Response{
 		ID:      "resp-1",
 		Model:   "gpt-4",
@@ -77,7 +77,7 @@ func TestCache_L2_Expiry(t *testing.T) {
 	c := NewCache(CacheConfig{Enabled: true, MaxEntries: 100, TTL: 100 * time.Millisecond}, store, nil)
 	ctx := context.Background()
 
-	req := &Request{Model: "m", Messages: []Message{{Role: "user", Content: "expire-test"}}}
+	req := &Request{Model: "m", Messages: []Message{{Role: "user", Content: "Describe how a short cache TTL triggers entry expiry"}}}
 	c.Put(ctx, req, &Response{Content: "short-lived"})
 
 	// Should hit immediately.
@@ -100,7 +100,7 @@ func TestCache_L2_PutWithTools(t *testing.T) {
 
 	req := &Request{
 		Model:    "gpt-4",
-		Messages: []Message{{Role: "user", Content: "tools-cache-test"}},
+		Messages: []Message{{Role: "user", Content: "Describe how tool-aware TTL shortens cache lifetime"}},
 		Tools:    []ToolDef{{Type: "function", Function: ToolFuncDef{Name: "my_tool"}}},
 	}
 	resp := &Response{Content: "tool response", Usage: Usage{InputTokens: 5, OutputTokens: 3}}
@@ -313,7 +313,7 @@ func TestService_Complete_WithStore(t *testing.T) {
 
 	resp, err := svc.Complete(context.Background(), &Request{
 		Model:    "gpt-4",
-		Messages: []Message{{Role: "user", Content: "store test"}},
+		Messages: []Message{{Role: "user", Content: "Explain how completion responses persist to the L2 store"}},
 	})
 	if err != nil {
 		t.Fatalf("complete: %v", err)
