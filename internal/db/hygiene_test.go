@@ -140,6 +140,7 @@ func TestRunHygiene_RepairVolatileToolEventMemories(t *testing.T) {
 		 VALUES
 		   ('ep-mut', 'tool_event', 'cron: Deleted cron job daily_security_briefing', 7, 'active'),
 		   ('ep-http', 'tool_event', 'http_fetch: HTTP/1.1 200 OK Server: cloudflare', 7, 'active'),
+		   ('ep-promoted', 'tool_event', 'cron: Created cron job "run-health-check-and"', 7, 'promoted'),
 		   ('ep-keep', 'tool_event', 'get_weather: Geneva is 12C and raining this afternoon.', 7, 'active')`); err != nil {
 		t.Fatalf("insert episodic memory: %v", err)
 	}
@@ -148,12 +149,15 @@ func TestRunHygiene_RepairVolatileToolEventMemories(t *testing.T) {
 	if err != nil {
 		t.Fatalf("repairVolatileToolEventMemories: %v", err)
 	}
-	// 2 semantic (sem-mut, sem-err) + 2 episodic (ep-mut, ep-http) = 4.
-	if staled != 4 {
-		t.Fatalf("staled = %d, want 4", staled)
+	// 2 semantic (sem-mut, sem-err) + 3 episodic (ep-mut, ep-http, ep-promoted) = 5.
+	// ep-promoted exercises the regression: a PROMOTED (durable, consolidated)
+	// volatile tool-event was missed by the active-only quarantine and surfaced via
+	// the derived memory_index/FTS (the adversarial soak's phantom-job failure).
+	if staled != 5 {
+		t.Fatalf("staled = %d, want 5", staled)
 	}
-	if quarantined != 4 {
-		t.Fatalf("quarantined = %d, want 4", quarantined)
+	if quarantined != 5 {
+		t.Fatalf("quarantined = %d, want 5", quarantined)
 	}
 
 	mustState := func(table, id, want string) {

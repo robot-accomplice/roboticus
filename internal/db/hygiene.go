@@ -210,13 +210,13 @@ func (s *Store) repairVolatileToolEventMemories(ctx context.Context, retentionDa
 
 	semIDs, err := s.collectRowIDs(ctx,
 		`SELECT id FROM semantic_memory
-		  WHERE memory_state = 'active' AND category = 'tool_event' AND `+semClause, semArgs...)
+		  WHERE memory_state IN ('active', 'promoted') AND category = 'tool_event' AND `+semClause, semArgs...)
 	if err != nil {
 		return 0, 0, err
 	}
 	epiIDs, err := s.collectRowIDs(ctx,
 		`SELECT id FROM episodic_memory
-		  WHERE memory_state = 'active' AND classification = 'tool_event' AND `+epiClause, epiArgs...)
+		  WHERE memory_state IN ('active', 'promoted') AND classification = 'tool_event' AND `+epiClause, epiArgs...)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -243,7 +243,7 @@ func (s *Store) repairVolatileToolEventMemories(ctx context.Context, retentionDa
 
 	res, err := s.ExecContext(ctx,
 		`UPDATE semantic_memory SET memory_state = 'stale', state_reason = ?
-		  WHERE memory_state = 'active' AND category = 'tool_event' AND `+semClause,
+		  WHERE memory_state IN ('active', 'promoted') AND category = 'tool_event' AND `+semClause,
 		append([]any{volatileToolEventStateReason}, semArgs...)...)
 	if err != nil {
 		return staledRows, quarantinedRows, err
@@ -254,7 +254,7 @@ func (s *Store) repairVolatileToolEventMemories(ctx context.Context, retentionDa
 
 	res, err = s.ExecContext(ctx,
 		`UPDATE episodic_memory SET memory_state = 'stale', state_reason = ?
-		  WHERE memory_state = 'active' AND classification = 'tool_event' AND `+epiClause,
+		  WHERE memory_state IN ('active', 'promoted') AND classification = 'tool_event' AND `+epiClause,
 		append([]any{volatileToolEventStateReason}, epiArgs...)...)
 	if err != nil {
 		return staledRows, quarantinedRows, err
