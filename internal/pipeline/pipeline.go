@@ -137,6 +137,7 @@ type Pipeline struct {
 	// embedding cost is amortised across every turn.
 	certaintyClass        *llm.SemanticClassifier
 	guardSemantic         *GuardSemanticClassifier
+	turnClassifier        *TurnClassifier
 	errBus                *core.ErrorBus
 	dashboard             DashboardNotifier
 	capabilities          CapabilitySummarizer
@@ -244,6 +245,7 @@ func New(deps PipelineDeps) *Pipeline {
 		embeddings:            deps.Embeddings,
 		certaintyClass:        NewClaimCertaintyClassifier(deps.Embeddings),
 		guardSemantic:         NewGuardSemanticClassifier(deps.Embeddings),
+		turnClassifier:        NewTurnClassifier(deps.Embeddings),
 		errBus:                deps.ErrBus,
 		dashboard:             deps.Dashboard,
 		capabilities:          deps.Capabilities,

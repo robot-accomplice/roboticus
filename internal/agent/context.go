@@ -918,14 +918,20 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 }
 
 func requiredToolChoice(session *Session, tools []llm.ToolDef) llm.ToolChoice {
-	if session == nil || len(tools) == 0 {
+	if session == nil {
 		return ""
 	}
 	// One-shot escalation: a guard retry detected the model narrating an action
-	// instead of calling a tool. Force tool_choice=required so weaker/non-thinking
-	// models actually call a tool this inference instead of describing one again.
-	// Consumed here so it only forces this single (opening) inference of the retry.
-	if session.ConsumeForceToolCall() {
+	// instead of calling a tool, OR the turn classifier marked the turn tool-grounded
+	// up front. Force tool_choice=required so weaker/non-thinking models actually call
+	// a tool this inference instead of describing one. Consume unconditionally (even
+	// with no tools) so a proactively-armed flag can never leak to a later turn; only
+	// return required when a tool surface actually exists.
+	forced := session.ConsumeForceToolCall()
+	if len(tools) == 0 {
+		return ""
+	}
+	if forced {
 		return llm.ToolChoiceRequired
 	}
 	required := session.RequiredActionEvidence()

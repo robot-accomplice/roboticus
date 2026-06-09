@@ -329,6 +329,19 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 			verificationSubgoalsHint,
 		)
 		pc.session.SetRequiredActionEvidence(requiredActionEvidenceForTurnPolicy(pc.policy))
+		// Proactive tool grounding (embedding turn classifier). When no structured
+		// action evidence already forces a tool call and the turn's truthful
+		// answer/action needs one (current/mutable/external state — scheduled jobs,
+		// tasks, files, balances, live web), arm the one-shot force flag so the
+		// opening inference uses tool_choice=required. This makes a weak/non-thinking
+		// model call the tool instead of narrating, without depending on a guard
+		// catching the narration after the fact, and generalizes across tools rather
+		// than keyword-matching. Skipped on light/conversational turns.
+		if p.turnClassifier != nil && pc.policy.Weight != TurnWeightLight &&
+			len(pc.session.RequiredActionEvidence()) == 0 &&
+			p.turnClassifier.Classify(ctx, pc.content).RequiresToolGrounding() {
+			pc.session.SetForceToolCall(true)
+		}
 		pc.session.SetSourceArtifacts(artifactContract.SourceInputs)
 		pc.session.SetExpectedArtifactPaths(ExpectedArtifactPaths(pc.content))
 		pc.session.SetExpectedSourceURLs(ExpectedSourceURLs(pc.content))

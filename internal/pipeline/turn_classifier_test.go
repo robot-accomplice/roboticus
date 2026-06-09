@@ -27,3 +27,20 @@ func TestTurnClassifier_MechanicsAndDirection(t *testing.T) {
 			toolTurn.RequiresToolMargin, selfTurn.RequiresToolMargin)
 	}
 }
+
+func TestRequiresToolGrounding_Threshold(t *testing.T) {
+	if !(TurnClassification{RequiresToolMargin: TurnRequiresToolThreshold}).RequiresToolGrounding() {
+		t.Fatal("margin at the threshold should be tool-grounded")
+	}
+	if !(TurnClassification{RequiresToolMargin: 0.05}).RequiresToolGrounding() {
+		t.Fatal("clear tool-grounded margin should be detected")
+	}
+	if (TurnClassification{RequiresToolMargin: -0.01}).RequiresToolGrounding() {
+		t.Fatal("self-contained (negative) margin must not be tool-grounded")
+	}
+	// Zero margin == classifier returned nothing (nil ec / blank text) → safe default
+	// of NOT tool-grounded, so callers fall back to the existing heuristics.
+	if (TurnClassification{}).RequiresToolGrounding() {
+		t.Fatal("zero margin must not be tool-grounded (safe default)")
+	}
+}
