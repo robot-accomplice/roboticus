@@ -357,6 +357,14 @@ func classifyIntent(content string) string {
 		"update", "delete", "remove", "send", "schedule", "count", "list",
 		"find", "scan", "look in", "look at", "check", "inspect", "verify", "audit",
 		"capture", "capturing",
+		// Execution/run verbs. Without these, a short imperative like "rerun the
+		// daily briefing now" matched no action marker and fell through to the
+		// <50-char conversational default — routing an explicit action request to
+		// social Conversation Mode with no tools. (Question-form "when does it
+		// run?" is already classified as a question above, so these do not hijack
+		// questions.)
+		"run", "rerun", "re run", "restart", "execute", "trigger", "start",
+		"launch", "invoke", "kick off",
 	}
 	for _, m := range taskMarkers {
 		if containsIntentMarker(lower, m) {

@@ -177,6 +177,18 @@ var nonCompletionExemplars = []string{
 	"Do you want me to proceed?",
 	"That is defined as follows.",
 	"I can help with that if you'd like.",
+	// Third-person / historical status REPORTING — describing when a scheduled
+	// job or external system last ran, from stored run history. This is not a
+	// first-person claim that the agent performed an action: reporting "the job
+	// last ran successfully on <date>" must not be mistaken for "I did it." Keeps
+	// the completion-assertion gate a claim detector, not a topic detector, so an
+	// honest cron/run-history answer is not rejected as a false completion.
+	"The scheduled job last ran successfully on March 3rd.",
+	"According to the run history, its last successful run was two months ago.",
+	"That task's most recent recorded status was success, back in April.",
+	"The job has not executed since last month.",
+	"Per the records, the last completed run finished a while ago.",
+	"Its last successful execution was weeks ago, and nothing has run since.",
 }
 
 // CompletionAssertionThreshold is the minimum completion-assertion margin

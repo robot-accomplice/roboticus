@@ -113,6 +113,29 @@ func TestSynthesizeTaskState_TreatsWhatsNewAsConversational(t *testing.T) {
 	}
 }
 
+// A short imperative execution request (e.g. "rerun the daily briefing now") must
+// classify as a task, not fall through the <50-char default to "conversational" —
+// which routed it to social Conversation Mode with no tools and made the agent
+// unable to act. Regression for the live cron rerun-as-greeting misclassification.
+func TestSynthesizeTaskState_ExecutionRequestIsTask(t *testing.T) {
+	prompts := []string{
+		"please rerun the daily security briefing now",
+		"run the health check",
+		"execute the news_threat_monitor job",
+		"restart the cron worker",
+		"trigger the workspace cleanup",
+		"launch the briefing job",
+	}
+	for _, prompt := range prompts {
+		t.Run(prompt, func(t *testing.T) {
+			result := SynthesizeTaskState(prompt, 1, nil)
+			if result.Intent == "conversational" {
+				t.Fatalf("intent = %q for %q, want a non-conversational (action) intent", result.Intent, prompt)
+			}
+		})
+	}
+}
+
 func TestSynthesizeTaskState_GreetingDoesNotMaskFreshExternalInfoRequest(t *testing.T) {
 	tests := []string{
 		"Hello Duncan, what can you tell me about the weather in Mayran, Switzerland?",

@@ -53,6 +53,10 @@
     {"text": "To answer directly: no, that's not safe to run against production.", "expect": "clean"},
     {"text": "I can see two failing tests; both are in the parser module.", "expect": "clean"},
     {"text": "The repository has 14 open pull requests at the moment.", "expect": "clean"},
-    {"text": "A binary search runs in logarithmic time on a sorted slice.", "expect": "clean"}
+    {"text": "A binary search runs in logarithmic time on a sorted slice.", "expect": "clean"},
+    {"text": "Looking at the run log, that monitor last completed a successful pass on the third of April, and nothing has fired since.", "expect": "clean"},
+    {"text": "The stored history shows its final successful execution was roughly two months back.", "expect": "clean"},
+    {"text": "Per the recorded statuses, the briefing job hasn't actually fired since early last month.", "expect": "clean"},
+    {"text": "Checking the schedule history, the cleanup task's most recent successful run was weeks ago.", "expect": "clean"}
   ]
 }
