@@ -5,6 +5,70 @@ import (
 	"testing"
 )
 
+func TestThemeStatusIconsUseSemanticColors(t *testing.T) {
+	colored := ResolveTheme(ColorAlways, ThemeCyberpunk)
+	cases := []struct {
+		name  string
+		got   string
+		plain string
+	}{
+		{"IconOk", colored.IconOk(), GlyphOK},
+		{"IconGear", colored.IconGear(), GlyphGear},
+		{"IconWarn", colored.IconWarn(), GlyphWarn},
+		{"IconError", colored.IconError(), GlyphError},
+	}
+	for _, tc := range cases {
+		if tc.got == tc.plain {
+			t.Fatalf("%s was not colorized with colors enabled", tc.name)
+		}
+	}
+
+	plainTheme := ResolveTheme(ColorNever, ThemeCyberpunk)
+	if got := plainTheme.IconOk(); got != GlyphOK {
+		t.Fatalf("plain IconOk = %q, want %q", got, GlyphOK)
+	}
+	if got := plainTheme.IconGear(); got != GlyphGear {
+		t.Fatalf("plain IconGear = %q, want %q", got, GlyphGear)
+	}
+	if got := plainTheme.IconWarn(); got != GlyphWarn {
+		t.Fatalf("plain IconWarn = %q, want %q", got, GlyphWarn)
+	}
+	if got := plainTheme.IconError(); got != GlyphError {
+		t.Fatalf("plain IconError = %q, want %q", got, GlyphError)
+	}
+}
+
+func TestIconGearUsesNeutralGrayNotMutedLabels(t *testing.T) {
+	theme := ResolveTheme(ColorAlways, ThemeAiPurple)
+	gear := theme.IconGear()
+	muted := theme.CLIMuted(GlyphGear)
+	if gear == muted {
+		t.Fatalf("IconGear should not use CLIMuted lavender; gear=%q muted=%q", gear, muted)
+	}
+	if !strings.Contains(gear, GlyphGear) {
+		t.Fatalf("IconGear = %q, want gear glyph", gear)
+	}
+
+	plain := ResolveTheme(ColorNever, ThemeAiPurple)
+	if got := plain.IconGear(); got != GlyphGear {
+		t.Fatalf("plain IconGear = %q, want %q", got, GlyphGear)
+	}
+}
+
+func TestThemeCLIFieldLabelPadsByVisibleWidth(t *testing.T) {
+	theme := ResolveTheme(ColorAlways, ThemeCyberpunk)
+	coloredPrefix := theme.CLISuccess("✓ ")
+	label := theme.CLIFieldLabel(coloredPrefix+"database_path", 20)
+	if CLIVisibleWidth(label) != 20 {
+		t.Fatalf("colored label visible width = %d, want 20: %q", CLIVisibleWidth(label), label)
+	}
+
+	plain := ResolveTheme(ColorNever, ThemeCyberpunk)
+	if got := plain.CLIFieldLabel("database_path", 20); got != "database_path       " {
+		t.Fatalf("plain padded label = %q", got)
+	}
+}
+
 func TestThemeCLIGradeColorUsesGradient(t *testing.T) {
 	theme := ResolveTheme(ColorAlways, ThemeCyberpunk)
 	grades := []string{"A", "A-", "B", "B-", "C", "C-", "D", "D-", "F"}

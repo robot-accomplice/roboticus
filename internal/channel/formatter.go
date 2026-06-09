@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"roboticus/internal/core"
 )
 
 var mdLinkRe = regexp.MustCompile(`\[([^\]]+)\]\(([^)]+)\)`)
@@ -485,7 +487,7 @@ func (f *SignalFormatter) Format(content string) string {
 	if body == "" {
 		return body
 	}
-	return "🤖 " + body
+	return core.ChannelRobotPrefix + body
 }
 
 // formatPlainTerminal converts Markdown to clean plain text for no-markup
@@ -664,7 +666,7 @@ func voiceInternalNarrativeLine(line string) bool {
 	if strings.HasPrefix(trimmed, "###") {
 		return true
 	}
-	if strings.HasPrefix(trimmed, "•") {
+	if strings.HasPrefix(trimmed, core.CLIBullet) {
 		return true
 	}
 	return strings.Contains(lower, "answer generating mode") ||

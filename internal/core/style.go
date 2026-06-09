@@ -45,9 +45,6 @@ const (
 	ColorNever
 )
 
-// CLISectionPrefix is the shared section marker for human-facing CLI output.
-const CLISectionPrefix = "▌ "
-
 // Theme holds the resolved terminal style configuration.
 type Theme struct {
 	enabled  bool
@@ -134,44 +131,52 @@ func (t *Theme) Variant() ThemeVariant { return t.variant }
 // Icons — Rust parity: nerdmode gives ASCII, default gives unicode/emoji.
 // ---------------------------------------------------------------------------
 
-// IconOk returns the success icon.
+// IconOk returns the success icon in CLI success (green) color when enabled.
 func (t *Theme) IconOk() string {
 	if t.nerdmode || t.variant == ThemeMinimal {
-		return "[OK]"
+		return t.CLISuccess(GlyphOKASCII)
 	}
-	return "✓"
+	return t.CLISuccess(GlyphOK)
+}
+
+// IconGear returns the repair/gear icon in neutral gray, distinct from muted labels.
+func (t *Theme) IconGear() string {
+	if t.nerdmode || t.variant == ThemeMinimal {
+		return t.CLIGrayText(GlyphGearASCII)
+	}
+	return t.CLIGrayText(GlyphGear)
 }
 
 // IconAction returns the action/progress icon.
 func (t *Theme) IconAction() string {
 	if t.nerdmode || t.variant == ThemeMinimal {
-		return "[>>]"
+		return GlyphActionASCII
 	}
-	return "→"
+	return GlyphArrow
 }
 
-// IconWarn returns the warning icon.
+// IconWarn returns the warning icon in CLI warning (yellow) color when enabled.
 func (t *Theme) IconWarn() string {
 	if t.nerdmode || t.variant == ThemeMinimal {
-		return "[!!]"
+		return t.CLIWarn(GlyphWarnASCII)
 	}
-	return "⚠"
+	return t.CLIWarn(GlyphWarn)
 }
 
-// IconError returns the error icon.
+// IconError returns the error icon in CLI error (red) color when enabled.
 func (t *Theme) IconError() string {
 	if t.nerdmode || t.variant == ThemeMinimal {
-		return "[XX]"
+		return t.CLIError(GlyphErrorASCII)
 	}
-	return "✗"
+	return t.CLIError(GlyphError)
 }
 
 // IconDetail returns the detail/sub-item icon.
 func (t *Theme) IconDetail() string {
 	if t.nerdmode || t.variant == ThemeMinimal {
-		return ">"
+		return GlyphDetailASCII
 	}
-	return "→"
+	return GlyphArrow
 }
 
 // ---------------------------------------------------------------------------
@@ -318,6 +323,21 @@ func (t *Theme) CLIMuted(text string) string {
 	return t.Colorize(t.Dim(), text)
 }
 
+// CLIGray returns a neutral gray escape code for secondary icons. Unlike
+// CLIMuted, this stays theme-neutral so icons read as instrumentation marks
+// rather than body text.
+func (t *Theme) CLIGray() string {
+	if !t.enabled {
+		return ""
+	}
+	return "\x1b[90m"
+}
+
+// CLIGrayText applies neutral gray to icon-sized glyphs.
+func (t *Theme) CLIGrayText(text string) string {
+	return t.Colorize(t.CLIGray(), text)
+}
+
 // CLISectionTitle renders a shared human-facing CLI section heading. Commands
 // may still apply their own indentation, but the marker and accent treatment
 // stay centralized so CLI output has one visual grammar.
@@ -325,12 +345,16 @@ func (t *Theme) CLISectionTitle(title string) string {
 	return t.CLIAccent(CLISectionPrefix + strings.TrimSpace(title))
 }
 
-// CLIFieldLabel renders a padded field label for key/value blocks.
+// CLIFieldLabel renders a padded field label for key/value blocks. Padding uses
+// visible width so embedded semantic colors do not throw off column alignment.
 func (t *Theme) CLIFieldLabel(label string, width int) string {
 	if width <= 0 {
 		return t.CLIMuted(label)
 	}
-	return t.CLIMuted(fmt.Sprintf("%-*s", width, label))
+	if CLIStripANSI(label) == label {
+		return t.CLIMuted(cliPadVisible(label, width, CLIAlignLeft))
+	}
+	return cliPadVisible(label, width, CLIAlignLeft)
 }
 
 // CLISectionLine renders a complete section heading line with the shared
@@ -351,7 +375,7 @@ func (t *Theme) CLIRule(width int) string {
 	if width <= 0 {
 		return ""
 	}
-	return t.CLIMuted(strings.Repeat("─", width))
+	return t.CLIMuted(strings.Repeat(CLIRuleChar, width))
 }
 
 // CLISuccess applies the shared CLI success color.
