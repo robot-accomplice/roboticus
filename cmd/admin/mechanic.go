@@ -3,6 +3,7 @@ package admin
 import (
 	"bufio"
 	"context"
+	_ "embed"
 	"fmt"
 	"os"
 	"os/exec"
@@ -22,6 +23,9 @@ import (
 	"roboticus/internal/db"
 )
 
+//go:embed mechanic_banner.txt
+var mechanicBannerArt string
+
 var MemoryTypes = []string{"sessions", "turns", "episodic_memory", "semantic_memory"}
 
 const (
@@ -30,6 +34,8 @@ const (
 	falseCapabilityStateReason     = "false capability denial; non-reinforcing"
 
 	mechanicQuarantineRetentionAction = "mechanic_quarantine_retention"
+
+	mechanicActionNameWidth = 30
 )
 
 type mechanicRepairAction struct {
@@ -59,8 +65,8 @@ var mechanicCmd = &cobra.Command{
 			"database_path": dbPath,
 			"repair":        repair,
 		}
-		if !jsonOut && repair {
-			fmt.Println("🛠️  Performing health checks and repairs...")
+		if !jsonOut {
+			printMechanicBanner(repair)
 		}
 
 		// Report disk usage.
@@ -341,15 +347,51 @@ func init() {
 	mechanicCmd.AddCommand(newCheckCmd(false))
 }
 
+func printMechanicBanner(repair bool) {
+	theme := mechanicCLITheme()
+	fmt.Println()
+	printMechanicBannerArt(theme)
+	if repair {
+		fmt.Printf("  %s\n", theme.CLIMuted("Performing health checks and repairs..."))
+	}
+	fmt.Println()
+}
+
+func printMechanicBannerArt(theme *core.Theme) {
+	accent, reset := theme.Accent(), theme.Reset()
+	for _, line := range strings.Split(mechanicBannerArt, "\n") {
+		if line == "" {
+			fmt.Println()
+			continue
+		}
+		fmt.Println(accent + line + reset)
+	}
+}
+
 func printMechanicSection(title string) {
-	fmt.Printf("\n  %s\n", mechanicCLITheme().CLISectionTitle(title))
+	fmt.Printf("\n  %s\n\n", mechanicCLITheme().CLISectionTitle(title))
 }
 
 func printMechanicAction(action mechanicRepairAction) {
 	status := mechanicDisplayStatus(action.Status, action.Detail)
-	fmt.Println(mechanicCLITheme().CLIFieldLine("  ", mechanicStatusIcon(status)+" "+action.Name, mechanicStatusText(status)+" "+action.Detail, 40))
+	theme := mechanicCLITheme()
+	icon := mechanicStatusIcon(status)
+	name := theme.CLIFieldLabel(mechanicActionDisplayName(action.Name), mechanicActionNameWidth)
+	value := mechanicStatusText(status) + " " + action.Detail
+	fmt.Printf("  %s%s %s\n", icon, name, value)
 	if action.SuggestedCommand != "" {
-		fmt.Println(mechanicCLITheme().CLIFieldLine("    ", "Suggested", action.SuggestedCommand, 12))
+		fmt.Println(theme.CLIFieldLine("    ", "Suggested", action.SuggestedCommand, 12))
+	}
+}
+
+func mechanicActionDisplayName(name string) string {
+	switch name {
+	case "false_capability_denial_memories":
+		return "capability_denials"
+	case mechanicQuarantineRetentionAction:
+		return "quarantine_retention"
+	default:
+		return name
 	}
 }
 
@@ -370,17 +412,18 @@ func mechanicDisplayStatus(status, detail string) string {
 }
 
 func mechanicStatusIcon(status string) string {
+	theme := mechanicCLITheme()
 	switch status {
 	case "healthy":
-		return "🟢"
+		return theme.IconOk()
 	case "repaired":
-		return "🛠️"
+		return theme.IconGear()
 	case "needs_manual_action":
-		return "🟡"
+		return core.StatusHalfOpen
 	case "failed":
-		return "🔴"
+		return core.StatusOpen
 	default:
-		return "⚪"
+		return core.StatusNeutral
 	}
 }
 

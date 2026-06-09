@@ -45,7 +45,7 @@ func runConsolidatedMaintenance(ctx context.Context, store *db.Store, cfg core.C
 	cancel()
 	if daemonUp {
 		if !jsonOut {
-			fmt.Println("  📡 Routing maintenance through the running daemon (avoids second-process writes)...")
+			fmt.Println("  " + core.MaintenanceRoutedPrefix + "Routing maintenance through the running daemon (avoids second-process writes)...")
 		}
 		data, err := client.RunMaintenance(ctx, true)
 		if err != nil {
