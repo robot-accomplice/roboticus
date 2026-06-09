@@ -93,9 +93,14 @@ type TurnClassification struct {
 }
 
 // TurnRequiresToolThreshold is the minimum REQUIRES_TOOL margin for a turn to be
-// treated as tool-grounded. Placeholder pending calibration against the pinned
-// embedder via the embedder soak (do not wire consumers until calibrated).
-const TurnRequiresToolThreshold = 0.03
+// treated as tool-grounded. Calibrated against the pinned nomic-embed-text embedder
+// via TestTurnClassifierCalibrationSoak: on the held-out set the classes separated
+// cleanly (REQUIRES_TOOL min +0.0236, SELF_CONTAINED max -0.0145; gap 0.038, F1 1.0),
+// so the cut is the gap midpoint (~0.0046), rounded to 0.005 — every held-out
+// tool-grounded turn clears it and every self-contained turn falls below, with margin
+// on both sides. Re-derive if the embedder model/prefix/runtime pin changes (the
+// embedding_version fingerprint forces this).
+const TurnRequiresToolThreshold = 0.005
 
 // RequiresToolGrounding reports whether the turn's truthful answer/action needs a
 // tool call, so the pipeline should force tool_choice=required rather than let a
