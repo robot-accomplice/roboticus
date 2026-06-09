@@ -187,7 +187,8 @@ func isSchedulerInventoryRequest(lower string) bool {
 	return shortcutContainsAny(" "+lower+" ", []string{
 		" inventory ", " list ", " existing ", " current ", " scheduled for today ",
 		" scheduled today ", " were scheduled ", " are scheduled ", " show ",
-		" inspect ", " investigate ", " audit ",
+		" inspect ", " investigate ", " audit ", " check ", " status ", " did ",
+		" ran ", " run ",
 	})
 }
 

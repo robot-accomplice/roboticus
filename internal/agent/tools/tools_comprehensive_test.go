@@ -1140,6 +1140,15 @@ func TestCronTool_CreateAndList(t *testing.T) {
 	if !strings.Contains(result.Output, "run health check") {
 		t.Errorf("list should contain job task payload, got: %q", result.Output)
 	}
+	// Execution status must be present so the agent reports run history instead
+	// of confabulating "scheduled, therefore working". A just-created job has
+	// never run.
+	if !strings.Contains(result.Output, `"last_run":"never"`) {
+		t.Errorf("list must expose last_run=never for an unrun job, got: %q", result.Output)
+	}
+	if !strings.Contains(result.Output, `"last_status":"never_run"`) {
+		t.Errorf("list must expose last_status=never_run for an unrun job, got: %q", result.Output)
+	}
 }
 
 func TestCronTool_CreatePersistsDeliveryRecipientFromReplyTarget(t *testing.T) {

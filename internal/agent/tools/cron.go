@@ -109,7 +109,9 @@ func normalizeCronAction(action, subcommand string) string {
 
 func (t *CronTool) list(ctx context.Context, tctx *Context) (*Result, error) {
 	rows, err := tctx.Store.QueryContext(ctx,
-		`SELECT id, name, schedule_expr, enabled, COALESCE(payload_json, '') FROM cron_jobs ORDER BY id DESC LIMIT 20`)
+		`SELECT id, name, schedule_expr, enabled, COALESCE(payload_json, ''),
+		        COALESCE(last_run_at, ''), COALESCE(last_status, ''), COALESCE(next_run_at, '')
+		   FROM cron_jobs ORDER BY id DESC LIMIT 20`)
 	if err != nil {
 		return nil, fmt.Errorf("query cron_jobs: %w", err)
 	}
@@ -122,6 +124,12 @@ func (t *CronTool) list(ctx context.Context, tctx *Context) (*Result, error) {
 		Enabled  bool   `json:"enabled"`
 		Task     string `json:"task,omitempty"`
 		Payload  string `json:"payload,omitempty"`
+		// Execution status — always present (explicit "never"/"never_run" when a
+		// job has not executed) so the agent reports real run history instead of
+		// inferring "scheduled, therefore working" from configuration.
+		LastRun    string `json:"last_run"`
+		LastStatus string `json:"last_status"`
+		NextRun    string `json:"next_run"`
 	}
 
 	var jobs []job
@@ -130,13 +138,22 @@ func (t *CronTool) list(ctx context.Context, tctx *Context) (*Result, error) {
 		var schedExpr *string
 		var enabled int
 		var payload string
-		if err := rows.Scan(&j.ID, &j.Name, &schedExpr, &enabled, &payload); err != nil {
+		if err := rows.Scan(&j.ID, &j.Name, &schedExpr, &enabled, &payload, &j.LastRun, &j.LastStatus, &j.NextRun); err != nil {
 			return nil, fmt.Errorf("scan cron_jobs row: %w", err)
 		}
 		if schedExpr != nil {
 			j.Schedule = *schedExpr
 		}
 		j.Enabled = enabled != 0
+		if j.LastRun == "" {
+			j.LastRun = "never"
+		}
+		if j.LastStatus == "" {
+			j.LastStatus = "never_run"
+		}
+		if j.NextRun == "" {
+			j.NextRun = "unscheduled"
+		}
 		j.Payload = strings.TrimSpace(payload)
 		if j.Payload != "" {
 			var decoded map[string]string
