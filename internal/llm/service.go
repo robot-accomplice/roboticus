@@ -436,14 +436,27 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 		cb := s.breakers.Get(pm.provider)
 		trackBreaker := !req.NoEscalate
 		if trackBreaker && !cb.Allow() {
+			reasonCode := "provider_circuit_open"
 			if cb.IsCreditTripped() {
 				lastErr = core.NewError(core.ErrCreditExhausted, fmt.Sprintf("provider %s circuit breaker open due to credit exhaustion", pm.provider))
+				reasonCode = "provider_credit_exhausted"
 			} else if cb.IsForcedOpen() {
 				lastErr = core.NewError(core.ErrLLM, fmt.Sprintf("provider %s circuit breaker force-opened", pm.provider))
 			} else {
 				lastErr = core.NewError(core.ErrLLM, fmt.Sprintf("provider %s circuit breaker open", pm.provider))
 			}
 			log.Warn().Str("provider", pm.provider).Msg("circuit breaker open, trying next")
+			// Record the skip as a fallback so terminal-failure presentation can name
+			// the real cause (a capable provider was unavailable) instead of a generic
+			// "couldn't get a confident answer". Without this, a breaker-open skip was
+			// invisible to the failure presenter.
+			if obs := inferenceObserverFromContext(ctx); obs != nil {
+				obs.RecordEvent("fallback_triggered", "error",
+					"fallback triggered: provider circuit breaker open",
+					"A model provider was skipped because its circuit breaker was open after recent failures, so the system tried another model.",
+					map[string]any{"provider": pm.provider, "model": pm.model, "reason_code": reasonCode},
+				)
+			}
 			continue
 		}
 
