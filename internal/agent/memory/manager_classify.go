@@ -108,6 +108,58 @@ func isToolFailure(output string) bool {
 	return false
 }
 
+// shouldSkipVolatileToolEventMemory reports whether a summarized tool output is
+// too volatile or low-value to persist as a recallable memory.
+//
+// Root cause of the cron-job confabulation: tool outputs were stored as durable,
+// recallable memories, so retrieval later resurfaced a stale record of a one-time
+// mutation ("created cron job X") as if it were a current fact, and the model
+// trusted it over the live cron list — inventing jobs that no longer exist. The
+// authoritative state for such mutations lives in its owning table (cron_jobs,
+// tasks), never in memory. Tool failures, rejections, empty/no-result outputs,
+// and raw transport noise are likewise plumbing, not knowledge. Substantive data
+// observations are deliberately NOT filtered here.
+func shouldSkipVolatileToolEventMemory(content string) bool {
+	lower := strings.ToLower(strings.TrimSpace(content))
+	if lower == "" {
+		return true
+	}
+	if isToolFailure(lower) || strings.Contains(lower, "rejected]") {
+		return true
+	}
+	for _, marker := range []string{
+		"no memories found", "no results", "0 results", "nothing found",
+		"no matching", "no data found",
+	} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	// Raw HTTP status lines / header dumps are evidence plumbing, not knowledge.
+	// summarizeToolOutput prepends a "toolname: " label, so strip that first.
+	body := lower
+	if i := strings.Index(body, ": "); i >= 0 && i < 24 {
+		body = strings.TrimSpace(body[i+2:])
+	}
+	if strings.HasPrefix(body, "http/") ||
+		strings.HasPrefix(body, "http 2") || strings.HasPrefix(body, "http 3") ||
+		strings.HasPrefix(body, "http 4") || strings.HasPrefix(body, "http 5") {
+		return true
+	}
+	// Mutable-state MUTATION records — true only until the next mutation. The
+	// owning table (cron_jobs, tasks) is the source of truth, not memory.
+	for _, mut := range []string{
+		"created cron job", "deleted cron job", "updated cron job",
+		"scheduled cron job", "created cron", "deleted cron",
+		"created task", "deleted task", "cancelled task", "canceled task",
+	} {
+		if strings.Contains(lower, mut) {
+			return true
+		}
+	}
+	return false
+}
+
 // summarizeToolOutput produces a human-readable summary of a tool's output.
 func summarizeToolOutput(toolName, content string) string {
 	trimmed := strings.TrimSpace(content)

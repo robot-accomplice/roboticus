@@ -236,6 +236,15 @@ func (mm *Manager) IngestTurn(ctx context.Context, session *session.Session) {
 					continue
 				}
 				event := summarizeToolOutput(m.Name, m.Content) // Summarize JSON; plain-text truncated to 150 chars
+				// Volatile/noise tool events (failures, empty results, transport
+				// plumbing, and one-time mutable-state mutations) must not become
+				// durable recallable memory — that is the cron-confabulation root
+				// cause, where a stale "created cron job X" record resurfaced as a
+				// current fact. The owning table is the source of truth, not memory.
+				if shouldSkipVolatileToolEventMemory(event) {
+					log.Debug().Str("tool", m.Name).Msg("skipping volatile/noise tool event in memory ingestion")
+					continue
+				}
 				// Dedup check: don't store if identical episodic content exists.
 				if !mm.episodicContentExists(ctx, event) {
 					mm.storeEpisodicMemoryWithImportance(ctx, "tool_event", event, 7)
