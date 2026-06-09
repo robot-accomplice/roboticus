@@ -6,8 +6,8 @@
   "posture": "at-risk",
   "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral.",
   "targetWindow": "Release ceremony after final gates pass",
-  "lastUpdated": "2026-06-09T15:50:00Z",
-  "updateSource": "docs/architext/data/decisions.json#behavior-correction-advisory-posture (memory-grounding fix complete: formation hygiene + recall grounding + repair-path quarantine)",
+  "lastUpdated": "2026-06-09T17:30:00Z",
+  "updateSource": "docs/plans/2026-06-09-semantic-turn-classifier-design.md (fallback-degradation root fix + turn classifier core/calibration/wiring)",
   "scope": {
     "required": [
       {
@@ -1145,6 +1145,28 @@
           "live mechanic --repair on ~/.roboticus-dev: volatile_tool_event_memories=repaired (quarantined 1, staled 1)",
           "vector A fix (commit 8e1320a9): explicit topic change breaks live-info web-read inheritance (turn_policy_context.go signalsTopicChange) — 'Actually, let's move on to another subject: <cron>' no longer inherits prior crypto/web-read routing and drops the cron tool; turn_policy_topic_change_test.go; live-verified routing (no 'requires live public web evidence' prefix, model reaches cron tool)",
           "NOTE: full end-to-end cron answer on the topic-switch turn currently blocked by a TRANSIENT dev provider outage (deepseek network-unreachable, moonshot credit-exhausted) — weak fallbacks (jamba/gpt-4o-mini) describe-not-call tools and exhaust; environmental, not a code regression; deepseek-served turns earlier same day answered correctly"
+        ]
+      },
+      {
+        "id": "fallback-degradation-and-turn-classifier",
+        "title": "Fallback-degradation root fix + semantic turn classifier foundation",
+        "kind": "bug-fix",
+        "status": "in-progress",
+        "summary": "Operator probing exposed a deterministic fallback-degradation class: a tool-grounded QUESTION gets tool_choice=auto (requiredActionEvidenceForTurnPolicy only forces required for artifact-write/web-read/memory-action, not scheduling/inspection/status questions); on auto a capable model calls the tool but a weak/non-thinking fallback (AI21 Jamba via openrouter) NARRATES (tool_calls=0). Full deterministic chain traced to tool_choice + a model that accepts required and ignores it (deepseek's reject_required_tool_choice is scoped to deepseek only; openrouter sent real required; Jamba ignored it). Reactive fixes (committed, unit-verified): force tool_choice=required (one-shot SetForceToolCall) when a guard retry catches narrate-instead-of-call (762473c4); record circuit-breaker-open provider skips as fallback events so terminal failures can name the cause (da73ec89); DON'T trust a model that ignores required — try next, fail loud with the honest cause (7ed20b99); provider-degradation fail-loud message (2d6b274a). PROACTIVE root fix + anti-brittleness: a new embedding-centroid TurnClassifier (extends GuardSemanticClassifier) replaces phrase-list turn heuristics; first head REQUIRES_TOOL vs SELF_CONTAINED calibrated against the pinned nomic embedder (held-out gap 0.038, F1 1.0, threshold 0.005) and WIRED so a tool-grounded turn proactively forces tool_choice=required from the opening inference (fb6e4362, slice 3) — no dependency on the variable task_deferral guard, generalizes across tools. REMAINING: migrate the other phrase-list heads (topic-shift/correction, intent, scheduling-vs-web) each gated on its own soak; add today's resolved issues as adversarial cases; full behavioral soak (needs a stable capable provider — deepseek was intermittently network-unreachable; moonshot is an unrelated standing credit-out).",
+        "owner": "maintainer",
+        "priority": "critical",
+        "workstreamId": "release-gates",
+        "dependsOn": [
+          "manual-agent-exercise"
+        ],
+        "rationale": "Behavioral correctness on tool-grounded turns is paramount; the degradation produced narration/fabrication or generic give-ups when capable providers were down. The reactive chain makes the failure honest; the turn classifier makes it not happen (force the tool call up front) and is the systemic replacement for the brittle phrase-list classification the operator flagged. Each classifier head ships only if its calibration/soak number beats the heuristic it replaces.",
+        "decisionSource": "docs/plans/2026-06-09-semantic-turn-classifier-design.md",
+        "evidence": [
+          "commits 2d6b274a, 762473c4, da73ec89, 7ed20b99 (reactive degradation chain)",
+          "internal/pipeline/turn_classifier.go + turn_classifier_soak_test.go (core + calibration: gap 0.038 / F1 1.0 / threshold 0.005 under nomic-embed-text)",
+          "commits 4ee5078a, 4954396d, fb6e4362 (classifier core, calibration, wiring)",
+          "internal/agent/context.go requiredToolChoice one-shot + consume-before-no-tools fix",
+          "docs/plans/2026-06-09-semantic-turn-classifier-design.md"
         ]
       }
     ],
