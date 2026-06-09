@@ -71,6 +71,24 @@ func TestUserVisibleFailureMessage_ProviderDegradationFailsLoudWithCause(t *test
 	}
 }
 
+func TestUserVisibleFailureMessage_ModelsIgnoredRequiredToolFailsLoud(t *testing.T) {
+	// The turn needed a tool action but the only reachable model accepted
+	// tool_choice=required and returned no tool call (ignored it). The message must
+	// say that honestly, not narrate/fabricate or read as a generic give-up.
+	events := []TurnDiagnosticEvent{
+		{Type: "fallback_triggered", Details: map[string]any{"reason_code": "model_ignored_required_tool_choice"}},
+	}
+	termErr := NewTerminalFailure(
+		fmt.Errorf("%w: after bounded retries", core.ErrGuardExhausted),
+		TurnDiagnosticSummary{InferenceAttempts: 3},
+		events,
+	)
+	msg := UserVisibleFailureMessage(termErr)
+	if !strings.Contains(msg, "needs a tool action") || !strings.Contains(msg, "won't actually run tools") {
+		t.Fatalf("message = %q, want honest ignore-required-tool cause", msg)
+	}
+}
+
 func TestUserVisibleFailureMessage_GuardExhaustedWithoutDegradationStaysGeneric(t *testing.T) {
 	// A non-provider (quality/contract) fallback must NOT be attributed to an outage.
 	events := []TurnDiagnosticEvent{

@@ -100,6 +100,12 @@ func PresentUserVisibleFailure(input FailurePresentationInput) string {
 	switch {
 	case isNoModelConfiguredFailure(lower):
 		message = "We don't have a usable model configured yet. Open the Roboticus Settings page, or run `roboticus config set models.primary <provider/model>`."
+	case modelsIgnoredRequiredToolDuringTurn(input.Events) &&
+		(errors.Is(err, core.ErrGuardExhausted) || errors.Is(err, core.ErrLLM) || strings.Contains(lower, "empty response")):
+		// The turn needed a tool action, but the only reachable model(s) accepted the
+		// forced tool-call instruction and didn't call a tool. Say that honestly
+		// rather than narrate or fabricate the action.
+		message = "I couldn't do this safely — it needs a tool action, but the only model I could reach right now won't actually run tools (it describes them instead of calling them). My usual tool-capable model is unavailable; try again in a moment."
 	case providerDegradationDuringTurn(input.Events) &&
 		(errors.Is(err, core.ErrGuardExhausted) || errors.Is(err, core.ErrLLM) || strings.Contains(lower, "empty response")):
 		// Fail loud with the real cause: the capable model providers were
@@ -155,6 +161,22 @@ var providerUnavailabilityReasonCodes = map[string]struct{}{
 // capable model provider was unreachable. When true, a terminal guard-exhaustion
 // or empty-response failure is best explained as a temporary provider outage that
 // forced a limited fallback — not as the model's own inability to answer.
+// modelsIgnoredRequiredToolDuringTurn reports whether the turn fell back because a
+// model accepted tool_choice=required but returned no tool calls (ignored it). The
+// honest explanation is that no reachable model would perform the required tool
+// action — not that the request was unanswerable.
+func modelsIgnoredRequiredToolDuringTurn(events []TurnDiagnosticEvent) bool {
+	for _, ev := range events {
+		if ev.Type != "fallback_triggered" {
+			continue
+		}
+		if code, _ := ev.Details["reason_code"].(string); code == "model_ignored_required_tool_choice" {
+			return true
+		}
+	}
+	return false
+}
+
 func providerDegradationDuringTurn(events []TurnDiagnosticEvent) bool {
 	for _, ev := range events {
 		if ev.Type != "fallback_triggered" {

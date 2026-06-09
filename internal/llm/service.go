@@ -654,6 +654,26 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 			cb.RecordSuccess()
 		}
 
+		// Honest tool-capability: this turn required a tool call (tool_choice=required,
+		// from a guard escalation or structured action evidence), the provider honors
+		// required (it was not downgraded to auto), yet the model returned NO tool
+		// calls — it accepted the forced-tool instruction and ignored it (observed
+		// live with AI21 Jamba). Its answer is a narration/fabrication for an action
+		// turn, so do not trust it: try the next model. If none honor required, the
+		// loop exits to the fail-loud terminal path instead of delivering it.
+		if req.ToolChoice == ToolChoiceRequired && clientHonorsRequiredToolChoice(client) && len(resp.ToolCalls) == 0 {
+			lastErr = core.NewError(core.ErrLLM, fmt.Sprintf("provider %s ignored tool_choice=required (returned no tool calls)", pm.provider))
+			log.Warn().Str("provider", pm.provider).Str("model", pm.model).Msg("model ignored tool_choice=required, trying next provider")
+			if obs != nil && !req.NoEscalate {
+				obs.RecordEvent("fallback_triggered", "error",
+					"fallback triggered: model ignored required tool choice",
+					"A model accepted the forced tool-call instruction but did not call a tool, so the system tried another model.",
+					map[string]any{"provider": pm.provider, "model": pm.model, "reason_code": "model_ignored_required_tool_choice"},
+				)
+			}
+			continue
+		}
+
 		// Tag response with provider metadata so the pipeline can make
 		// routing decisions (confidence evaluation, escalation) at its layer.
 		resp.Provider = pm.provider
@@ -1550,6 +1570,17 @@ func modelSupportsTools(model string, allowlist, blocklist []string) bool {
 	}
 
 	return true
+}
+
+// clientHonorsRequiredToolChoice reports whether tool_choice=required is actually
+// sent to the provider rather than downgraded to auto. Mirrors the downgrade in
+// openAICompatibleToolChoice so the ignored-required detection only fires when the
+// model genuinely received (and disregarded) the forced-tool instruction.
+func clientHonorsRequiredToolChoice(client *Client) bool {
+	if client == nil || client.provider == nil {
+		return false
+	}
+	return client.provider.Format != FormatOllama && !client.provider.Behavior.RejectRequiredToolChoice
 }
 
 func requestRejectedUnsupportedTools(err error, rawResponse []byte) bool {

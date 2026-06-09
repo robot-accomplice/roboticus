@@ -742,3 +742,65 @@ func TestEmbeddingClient_EmbedSingle_EmptyResult(t *testing.T) {
 		t.Error("expected error for empty embedding result")
 	}
 }
+
+// Honest tool-capability: a model that accepts tool_choice=required but returns no
+// tool call (ignored it) must NOT be accepted for a tool-required turn — the loop
+// tries the next provider and, with none, fails loud rather than delivering a
+// narration/fabrication. Regression for the AI21-Jamba fallback degradation.
+func TestService_Complete_IgnoredRequiredToolChoiceFailsLoud(t *testing.T) {
+	mock := &mockHTTP{
+		statusCode: 200,
+		body: `{
+			"id": "ignore-test",
+			"model": "gpt-4",
+			"choices": [{"message": {"content": "I can use the cron tool to do that."}, "finish_reason": "stop"}],
+			"usage": {"prompt_tokens": 5, "completion_tokens": 8}
+		}`,
+	}
+	client, _ := NewClientWithHTTP(&Provider{
+		Name: "honors-p", URL: "http://mock", Format: FormatOpenAI,
+	}, mock)
+	svc, _ := NewService(ServiceConfig{Primary: "honors-p"}, nil)
+	svc.providers["honors-p"] = client
+
+	_, err := svc.Complete(context.Background(), &Request{
+		Model:      "gpt-4",
+		Messages:   []Message{{Role: "user", Content: "trigger the cron job now"}},
+		Tools:      []ToolDef{{Type: "function", Function: ToolFuncDef{Name: "cron"}}},
+		ToolChoice: ToolChoiceRequired,
+	})
+	if err == nil {
+		t.Fatal("a model that ignored tool_choice=required must not be accepted for a tool-required turn")
+	}
+}
+
+// Control: when the model honors required and returns a tool call, it is accepted.
+func TestService_Complete_RequiredToolChoiceWithToolCallIsAccepted(t *testing.T) {
+	mock := &mockHTTP{
+		statusCode: 200,
+		body: `{
+			"id": "ok-test",
+			"model": "gpt-4",
+			"choices": [{"message": {"content": "", "tool_calls": [{"id":"c1","type":"function","function":{"name":"cron","arguments":"{}"}}]}, "finish_reason": "tool_calls"}],
+			"usage": {"prompt_tokens": 5, "completion_tokens": 8}
+		}`,
+	}
+	client, _ := NewClientWithHTTP(&Provider{
+		Name: "honors-p", URL: "http://mock", Format: FormatOpenAI,
+	}, mock)
+	svc, _ := NewService(ServiceConfig{Primary: "honors-p"}, nil)
+	svc.providers["honors-p"] = client
+
+	resp, err := svc.Complete(context.Background(), &Request{
+		Model:      "gpt-4",
+		Messages:   []Message{{Role: "user", Content: "trigger the cron job now"}},
+		Tools:      []ToolDef{{Type: "function", Function: ToolFuncDef{Name: "cron"}}},
+		ToolChoice: ToolChoiceRequired,
+	})
+	if err != nil {
+		t.Fatalf("a tool call under required must be accepted: %v", err)
+	}
+	if len(resp.ToolCalls) != 1 {
+		t.Fatalf("ToolCalls = %d, want 1", len(resp.ToolCalls))
+	}
+}
