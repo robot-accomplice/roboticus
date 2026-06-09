@@ -23,6 +23,18 @@ func NewTaskProvider(q taskQuerier) *TaskProvider {
 	return &TaskProvider{q: q}
 }
 
+const (
+	// agencyTaskCooldown prevents the runaway re-discovery loop: once the agency
+	// has acted on a task, it is not re-selected as a candidate until the cooldown
+	// elapses. Without this, a high-priority pending task (priority >= 7) is
+	// re-picked on EVERY tick — the failure that churned a stale revenue task
+	// hundreds of times a day.
+	agencyTaskCooldown = "-6 hours"
+	// agencyTaskMaxDelegations caps total agency delegations per task so a task
+	// that never resolves is eventually dropped instead of churned forever.
+	agencyTaskMaxDelegations = 12
+)
+
 func (p *TaskProvider) ProviderName() string {
 	return "tasks"
 }
@@ -34,18 +46,30 @@ func (p *TaskProvider) Candidates(ctx context.Context, cfg core.AgencyConfig) ([
 
 	rows, err := p.q.QueryContext(ctx, `
 SELECT id, title, COALESCE(description, ''), status, priority, source, updated_at
-FROM tasks
+FROM tasks t
 WHERE status IN ('pending', 'in_progress', 'blocked')
   AND (
     status = 'blocked'
     OR priority >= 7
     OR updated_at <= datetime('now', '-1 day')
   )
+  -- Backoff: do not re-select a task the agency acted on within the cooldown
+  -- window, and never re-select a task already delegated many times without
+  -- resolution. Prevents re-discovering the same task on every tick.
+  AND NOT EXISTS (
+    SELECT 1 FROM agency_decisions ad
+    WHERE ad.candidate_id LIKE '%' || t.id
+      AND ad.created_at > datetime('now', ?)
+  )
+  AND (
+    SELECT COUNT(*) FROM agency_decisions ad2
+    WHERE ad2.candidate_id LIKE '%' || t.id
+  ) < ?
 ORDER BY
   CASE status WHEN 'blocked' THEN 0 WHEN 'in_progress' THEN 1 ELSE 2 END,
   priority DESC,
   updated_at ASC
-LIMIT 20`)
+LIMIT 20`, agencyTaskCooldown, agencyTaskMaxDelegations)
 	if err != nil {
 		return nil, err
 	}
