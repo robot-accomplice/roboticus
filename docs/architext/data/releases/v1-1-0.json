@@ -6,7 +6,7 @@
   "posture": "at-risk",
   "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral.",
   "targetWindow": "Release ceremony after final gates pass",
-  "lastUpdated": "2026-06-09T15:05:00Z",
+  "lastUpdated": "2026-06-09T15:50:00Z",
   "updateSource": "docs/architext/data/decisions.json#behavior-correction-advisory-posture (memory-grounding fix complete: formation hygiene + recall grounding + repair-path quarantine)",
   "scope": {
     "required": [
@@ -1142,7 +1142,9 @@
           "commit 06594afd",
           "internal/db/hygiene.go repairVolatileToolEventMemories + RunHygiene wiring (commit d472b503)",
           "internal/db/hygiene_test.go TestRunHygiene_RepairVolatileToolEventMemories",
-          "live mechanic --repair on ~/.roboticus-dev: volatile_tool_event_memories=repaired (quarantined 1, staled 1)"
+          "live mechanic --repair on ~/.roboticus-dev: volatile_tool_event_memories=repaired (quarantined 1, staled 1)",
+          "vector A fix (commit 8e1320a9): explicit topic change breaks live-info web-read inheritance (turn_policy_context.go signalsTopicChange) — 'Actually, let's move on to another subject: <cron>' no longer inherits prior crypto/web-read routing and drops the cron tool; turn_policy_topic_change_test.go; live-verified routing (no 'requires live public web evidence' prefix, model reaches cron tool)",
+          "NOTE: full end-to-end cron answer on the topic-switch turn currently blocked by a TRANSIENT dev provider outage (deepseek network-unreachable, moonshot credit-exhausted) — weak fallbacks (jamba/gpt-4o-mini) describe-not-call tools and exhaust; environmental, not a code regression; deepseek-served turns earlier same day answered correctly"
         ]
       }
     ],
