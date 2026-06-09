@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"roboticus/internal/core"
@@ -13,7 +14,26 @@ const (
 	falseCapabilityDenialReason    = "false capability denial"
 	falseCapabilityDenialDiagnosis = "capability_denial"
 	falseCapabilityStateReason     = "false capability denial; non-reinforcing"
+
+	volatileToolEventReason      = "volatile tool-event (non-durable operational state)"
+	volatileToolEventDiagnosis   = "volatile_tool_event"
+	volatileToolEventStateReason = "volatile tool-event; not durable knowledge"
 )
+
+// volatileToolEventMarkers mirror internal/agent/memory.shouldSkipVolatileToolEventMemory:
+// tool outputs recording one-time mutable-state mutations, failures/rejections,
+// empty results, or raw HTTP transport are not durable knowledge. The formation
+// filter stops new ones; this list lets `mechanic --repair` quarantine pre-existing
+// active tool-event rows that predate the filter (the cron-confabulation source,
+// where a stale "created cron job X" resurfaced as a current fact). Keep in sync
+// with the formation filter. Lowercased; matched against lower()ed columns.
+var volatileToolEventMarkers = []string{
+	"created cron", "deleted cron", "updated cron job", "scheduled cron job",
+	"created task", "deleted task", "cancelled task", "canceled task",
+	"rejected]", "error:",
+	"no memories found", "no results", "nothing found", "no matching",
+	"http/1.", "http/2", "http/3",
+}
 
 // HygieneReport summarizes a RunHygiene pass.
 type HygieneReport struct {
@@ -24,6 +44,9 @@ type HygieneReport struct {
 	InactiveIndexRows int64 `json:"inactive_index_rows"`
 	InactiveFTSRows   int64 `json:"inactive_fts_rows"`
 	PurgedQuarantine  int64 `json:"purged_quarantine"`
+
+	VolatileToolEventStaled      int64 `json:"volatile_tool_event_staled"`
+	VolatileToolEventQuarantined int64 `json:"volatile_tool_event_quarantined"`
 }
 
 // RunHygiene runs the operator-grade memory/state hygiene repairs as a single
@@ -39,6 +62,9 @@ func (s *Store) RunHygiene(ctx context.Context, retentionDays int, now time.Time
 		return r, err
 	}
 	if r.StaledMemories, r.QuarantinedRows, r.DeletedFacts, err = s.repairFalseCapabilityDenialMemories(ctx, retentionDays); err != nil {
+		return r, err
+	}
+	if r.VolatileToolEventStaled, r.VolatileToolEventQuarantined, err = s.repairVolatileToolEventMemories(ctx, retentionDays); err != nil {
 		return r, err
 	}
 	if r.InactiveIndexRows, r.InactiveFTSRows, err = s.repairInactiveMemoryDerivedRows(ctx); err != nil {
@@ -75,7 +101,7 @@ func (s *Store) repairFalseCapabilityDenialMemoriesWithRetention(ctx context.Con
 	browsePattern := `%browse%`
 	playwrightPattern := `%playwright%`
 
-	episodicIDs, err := s.collectFalseCapabilityDenialIDs(ctx,
+	episodicIDs, err := s.collectRowIDs(ctx,
 		`SELECT id FROM episodic_memory
 		  WHERE memory_state = 'active'
 		    AND (lower(content) LIKE ? OR lower(content) LIKE ? OR lower(content) LIKE ? OR lower(content) LIKE ?)
@@ -84,7 +110,7 @@ func (s *Store) repairFalseCapabilityDenialMemoriesWithRetention(ctx context.Con
 	if err != nil {
 		return 0, 0, 0, err
 	}
-	semanticIDs, err := s.collectFalseCapabilityDenialIDs(ctx,
+	semanticIDs, err := s.collectRowIDs(ctx,
 		`SELECT id FROM semantic_memory
 		  WHERE memory_state = 'active'
 		    AND (lower(value) LIKE ? OR lower(key) LIKE ? OR lower(value) LIKE ? OR lower(value) LIKE ? OR lower(value) LIKE ?)
@@ -93,7 +119,7 @@ func (s *Store) repairFalseCapabilityDenialMemoriesWithRetention(ctx context.Con
 	if err != nil {
 		return 0, 0, 0, err
 	}
-	factIDs, err := s.collectFalseCapabilityDenialIDs(ctx,
+	factIDs, err := s.collectRowIDs(ctx,
 		`SELECT id FROM knowledge_facts
 		  WHERE (lower(subject) LIKE ? OR lower(object) LIKE ?)
 		    AND (lower(object) LIKE ? OR lower(object) LIKE ? OR lower(object) LIKE ?)
@@ -153,7 +179,94 @@ func (s *Store) repairFalseCapabilityDenialMemoriesWithRetention(ctx context.Con
 	return staledRows, quarantinedRows, deletedFacts, nil
 }
 
-func (s *Store) collectFalseCapabilityDenialIDs(ctx context.Context, query string, args ...any) ([]string, error) {
+// likeAnyClause builds an OR-joined "(lower(col) LIKE ? OR ...)" predicate over
+// every (column, marker) pair, returning the SQL fragment and the matching
+// %marker% arguments in the same order.
+func likeAnyClause(columns, markers []string) (string, []any) {
+	parts := make([]string, 0, len(columns)*len(markers))
+	args := make([]any, 0, len(columns)*len(markers))
+	for _, m := range markers {
+		for _, c := range columns {
+			parts = append(parts, "lower("+c+") LIKE ?")
+			args = append(args, "%"+m+"%")
+		}
+	}
+	return "(" + strings.Join(parts, " OR ") + ")", args
+}
+
+// repairVolatileToolEventMemories quarantines and stales active tool-event memories
+// whose content records a non-durable operational event (one-time mutable-state
+// mutations, failures/rejections, empty results, transport noise). These were the
+// cron-confabulation source: a stale "created cron job X" tool-event resurfaced via
+// retrieval as a current fact. The formation filter blocks new ones; this repair
+// neutralizes pre-existing rows so production self-heals via `mechanic --repair`
+// instead of manual SQL. Non-destructive (memory_state='stale') and idempotent.
+func (s *Store) repairVolatileToolEventMemories(ctx context.Context, retentionDays int) (staledRows int64, quarantinedRows int64, err error) {
+	if retentionDays <= 0 {
+		retentionDays = core.DefaultMechanicQuarantineRetentionDays
+	}
+	semClause, semArgs := likeAnyClause([]string{"value", "key"}, volatileToolEventMarkers)
+	epiClause, epiArgs := likeAnyClause([]string{"content"}, volatileToolEventMarkers)
+
+	semIDs, err := s.collectRowIDs(ctx,
+		`SELECT id FROM semantic_memory
+		  WHERE memory_state = 'active' AND category = 'tool_event' AND `+semClause, semArgs...)
+	if err != nil {
+		return 0, 0, err
+	}
+	epiIDs, err := s.collectRowIDs(ctx,
+		`SELECT id FROM episodic_memory
+		  WHERE memory_state = 'active' AND classification = 'tool_event' AND `+epiClause, epiArgs...)
+	if err != nil {
+		return 0, 0, err
+	}
+
+	for _, spec := range []struct {
+		table string
+		ids   []string
+	}{
+		{table: "semantic_memory", ids: semIDs},
+		{table: "episodic_memory", ids: epiIDs},
+	} {
+		records, qErr := s.QuarantineRows(ctx, MechanicQuarantineOptions{
+			SourceTable:   spec.table,
+			SourceIDs:     spec.ids,
+			Reason:        volatileToolEventReason,
+			Diagnosis:     volatileToolEventDiagnosis,
+			RetentionDays: retentionDays,
+		})
+		if qErr != nil {
+			return 0, quarantinedRows, qErr
+		}
+		quarantinedRows += int64(len(records))
+	}
+
+	res, err := s.ExecContext(ctx,
+		`UPDATE semantic_memory SET memory_state = 'stale', state_reason = ?
+		  WHERE memory_state = 'active' AND category = 'tool_event' AND `+semClause,
+		append([]any{volatileToolEventStateReason}, semArgs...)...)
+	if err != nil {
+		return staledRows, quarantinedRows, err
+	}
+	if n, cErr := res.RowsAffected(); cErr == nil {
+		staledRows += n
+	}
+
+	res, err = s.ExecContext(ctx,
+		`UPDATE episodic_memory SET memory_state = 'stale', state_reason = ?
+		  WHERE memory_state = 'active' AND classification = 'tool_event' AND `+epiClause,
+		append([]any{volatileToolEventStateReason}, epiArgs...)...)
+	if err != nil {
+		return staledRows, quarantinedRows, err
+	}
+	if n, cErr := res.RowsAffected(); cErr == nil {
+		staledRows += n
+	}
+
+	return staledRows, quarantinedRows, nil
+}
+
+func (s *Store) collectRowIDs(ctx context.Context, query string, args ...any) ([]string, error) {
 	rows, err := s.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err

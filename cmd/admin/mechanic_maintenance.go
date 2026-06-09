@@ -121,6 +121,23 @@ func renderHygieneReport(report map[string]any, h db.HygieneReport, retentionDay
 		}
 	}
 
+	if h.VolatileToolEventStaled > 0 || h.VolatileToolEventQuarantined > 0 {
+		report["volatile_tool_event_memories"] = map[string]any{
+			"status":           "repaired",
+			"staled_rows":      h.VolatileToolEventStaled,
+			"quarantined_rows": h.VolatileToolEventQuarantined,
+			"repair_rationale": "tool-event memories recording one-time mutations, failures, or transport noise are not durable knowledge and resurface as stale facts",
+		}
+		if !jsonOut {
+			printMechanicAction(mechanicRepairAction{Name: "volatile_tool_event_memories", Status: "repaired", Detail: fmt.Sprintf("quarantined %d row(s); staled %d memory row(s)", h.VolatileToolEventQuarantined, h.VolatileToolEventStaled)})
+		}
+	} else {
+		report["volatile_tool_event_memories"] = map[string]any{"status": "healthy", "staled_rows": int64(0), "quarantined_rows": int64(0)}
+		if !jsonOut {
+			printMechanicAction(mechanicRepairAction{Name: "volatile_tool_event_memories", Status: "healthy", Detail: "no active volatile tool-event rows found"})
+		}
+	}
+
 	if h.InactiveIndexRows > 0 || h.InactiveFTSRows > 0 {
 		report["derived_memory_hygiene"] = map[string]any{
 			"status":                    "repaired",

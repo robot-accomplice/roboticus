@@ -119,6 +119,71 @@ func TestRunHygiene_RepairFalseCapabilityDenialMemories(t *testing.T) {
 	}
 }
 
+func TestRunHygiene_RepairVolatileToolEventMemories(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+
+	// Volatile/noise tool-event rows (the cron-confabulation class) + substantive
+	// observations that must survive. The seed's mutation phrase is in the KEY, the
+	// value is a derived claim — exercises the key+value matching.
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO semantic_memory (id, category, key, value, confidence, memory_state)
+		 VALUES
+		   ('sem-mut', 'tool_event', 'cron: Created cron job "run-health-check-and"', 'Multiple cron jobs were created to perform hourly health checks.', 0.27, 'active'),
+		   ('sem-err', 'tool_event', 'list-skills', 'list-skills: [Tool list-available-skills rejected]: disabled', 0.3, 'active'),
+		   ('sem-keep', 'tool_event', 'http_fetch', 'http_fetch: The current ETH price is $2000 per CoinGecko.', 0.5, 'active'),
+		   ('sem-knowledge', 'knowledge', 'created cron job note', 'created cron job is a phrase that must NOT be touched outside tool_event', 0.9, 'active')`); err != nil {
+		t.Fatalf("insert semantic memory: %v", err)
+	}
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO episodic_memory (id, classification, content, importance, memory_state)
+		 VALUES
+		   ('ep-mut', 'tool_event', 'cron: Deleted cron job daily_security_briefing', 7, 'active'),
+		   ('ep-http', 'tool_event', 'http_fetch: HTTP/1.1 200 OK Server: cloudflare', 7, 'active'),
+		   ('ep-keep', 'tool_event', 'get_weather: Geneva is 12C and raining this afternoon.', 7, 'active')`); err != nil {
+		t.Fatalf("insert episodic memory: %v", err)
+	}
+
+	staled, quarantined, err := store.repairVolatileToolEventMemories(ctx, 0)
+	if err != nil {
+		t.Fatalf("repairVolatileToolEventMemories: %v", err)
+	}
+	// 2 semantic (sem-mut, sem-err) + 2 episodic (ep-mut, ep-http) = 4.
+	if staled != 4 {
+		t.Fatalf("staled = %d, want 4", staled)
+	}
+	if quarantined != 4 {
+		t.Fatalf("quarantined = %d, want 4", quarantined)
+	}
+
+	mustState := func(table, id, want string) {
+		t.Helper()
+		var got string
+		if err := store.QueryRowContext(ctx, `SELECT memory_state FROM `+table+` WHERE id = ?`, id).Scan(&got); err != nil {
+			t.Fatalf("query %s/%s: %v", table, id, err)
+		}
+		if got != want {
+			t.Fatalf("%s/%s memory_state = %q, want %q", table, id, got, want)
+		}
+	}
+	mustState("semantic_memory", "sem-mut", "stale")
+	mustState("semantic_memory", "sem-err", "stale")
+	mustState("semantic_memory", "sem-keep", "active")      // substantive observation survives
+	mustState("semantic_memory", "sem-knowledge", "active") // non-tool_event category untouched
+	mustState("episodic_memory", "ep-mut", "stale")
+	mustState("episodic_memory", "ep-http", "stale")
+	mustState("episodic_memory", "ep-keep", "active")
+
+	// Idempotent: a second pass finds nothing active.
+	staled, quarantined, err = store.repairVolatileToolEventMemories(ctx, 0)
+	if err != nil {
+		t.Fatalf("second repairVolatileToolEventMemories: %v", err)
+	}
+	if staled != 0 || quarantined != 0 {
+		t.Fatalf("second repair = (%d, %d), want idempotent zeroes", staled, quarantined)
+	}
+}
+
 func TestRunHygiene_RepairInactiveMemoryDerivedRows(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
