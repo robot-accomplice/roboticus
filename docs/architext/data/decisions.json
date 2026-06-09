@@ -623,6 +623,21 @@
       ],
       "relatedNodes": [],
       "relatedFlows": []
+    },
+    {
+      "id": "behavior-correction-advisory-posture",
+      "status": "accepted",
+      "title": "Keep the pipeline, flip behavior-correction from overriding to advisory",
+      "context": "A code-verified audit of openclaw (github.com/openclaw) vs roboticus (docs/plans/2026-06-09-openclaw-vs-roboticus-behavior-audit.md) found the cause of roboticus's recurring weird behavior is not the pipeline's existence (openclaw has comparable reliability/context/retry machinery) but CONTENT-LEVEL OVERRIDING: a semantic response cache that replays a stale answer for a new input, pre-model shortcuts that answer conversational turns, and behavioral guards that reject/replace valid model output. openclaw never replaces a valid model conversational answer; its hooks are advisory (context hygiene + action gates). Reproduced harms: the 'Yes, please do' -> 'What's on your mind?' turn-collapse (cache replay), cron confabulation, guard over-firing.",
+      "decision": "Keep the pipeline architecture but change its default posture from overriding to advisory. Sort every stage: KEEP-overriding only the hard safety gates (financial-action verification, L1 injection decode, irreversible-tool confirmation, which gate ACTIONS); LIGHTEN behavioral guards/verifiers to advisory (prompt-level nudge into a bounded retry, or annotate-and-pass-through); REMOVE the semantic response cache for conversational turns and any pre-model shortcut that answers a conversational turn (context-enrichment shortcuts and provider prompt-prefix caching stay). Every removal must be earned by a harness number (disable-and-measure), not by feel.",
+      "consequences": [
+        "DONE: the semantic response cache now bypasses context-dependent turns (acknowledgements/affirmations/continuations/<=3-word follow-ups) for lookup AND store \u2014 ends the turn-collapse replay engine (internal/pipeline/pipeline_cache.go).",
+        "DONE: turn-collapse measurement instrument (must_not_revert_to_greeting check + ADV-TURN-COLLAPSE adversarial case) so the refactor's validation gate has a number.",
+        "NEXT (gated on harness numbers): classify the ~2600 guard touchpoints into safety-critical (keep) vs behavioral (lighten/delete), and remove the pre-model shortcuts that answer conversational turns. Each removal kept only if disabling it measurably worsens turn-collapse / guard-false-fire / confabulation / scorecard.",
+        "Methodology guard (Rule: do not trust documentation): the audit determination was re-verified against openclaw SOURCE, correcting the initial 'they're minimal' framing while confirming the advisory-vs-overriding distinction."
+      ],
+      "relatedNodes": [],
+      "relatedFlows": []
     }
   ]
 }
