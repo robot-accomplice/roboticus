@@ -37,13 +37,14 @@ var volatileToolEventMarkers = []string{
 
 // HygieneReport summarizes a RunHygiene pass.
 type HygieneReport struct {
-	OrphanReactTraces int64 `json:"orphan_react_traces"`
-	StaledMemories    int64 `json:"staled_memories"`
-	QuarantinedRows   int64 `json:"quarantined_rows"`
-	DeletedFacts      int64 `json:"deleted_facts"`
-	InactiveIndexRows int64 `json:"inactive_index_rows"`
-	InactiveFTSRows   int64 `json:"inactive_fts_rows"`
-	PurgedQuarantine  int64 `json:"purged_quarantine"`
+	OrphanReactTraces     int64 `json:"orphan_react_traces"`
+	StaledMemories        int64 `json:"staled_memories"`
+	QuarantinedRows       int64 `json:"quarantined_rows"`
+	DeletedFacts          int64 `json:"deleted_facts"`
+	InactiveIndexRows     int64 `json:"inactive_index_rows"`
+	InactiveFTSRows       int64 `json:"inactive_fts_rows"`
+	InactiveEmbeddingRows int64 `json:"inactive_embedding_rows"`
+	PurgedQuarantine      int64 `json:"purged_quarantine"`
 
 	VolatileToolEventStaled      int64 `json:"volatile_tool_event_staled"`
 	VolatileToolEventQuarantined int64 `json:"volatile_tool_event_quarantined"`
@@ -67,7 +68,7 @@ func (s *Store) RunHygiene(ctx context.Context, retentionDays int, now time.Time
 	if r.VolatileToolEventStaled, r.VolatileToolEventQuarantined, err = s.repairVolatileToolEventMemories(ctx, retentionDays); err != nil {
 		return r, err
 	}
-	if r.InactiveIndexRows, r.InactiveFTSRows, err = s.repairInactiveMemoryDerivedRows(ctx); err != nil {
+	if r.InactiveIndexRows, r.InactiveFTSRows, r.InactiveEmbeddingRows, err = s.repairInactiveMemoryDerivedRows(ctx); err != nil {
 		return r, err
 	}
 	if r.PurgedQuarantine, err = s.PurgeExpiredMechanicQuarantine(ctx, now); err != nil {
@@ -308,7 +309,7 @@ func (s *Store) quarantineFalseCapabilityRows(ctx context.Context, retentionDays
 	return total, nil
 }
 
-func (s *Store) repairInactiveMemoryDerivedRows(ctx context.Context) (indexRows int64, ftsRows int64, err error) {
+func (s *Store) repairInactiveMemoryDerivedRows(ctx context.Context) (indexRows int64, ftsRows int64, embeddingRows int64, err error) {
 	indexResult, err := s.ExecContext(ctx,
 		`DELETE FROM memory_index
 		  WHERE (
@@ -328,7 +329,7 @@ func (s *Store) repairInactiveMemoryDerivedRows(ctx context.Context) (indexRows 
 		      )
 		    )`)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
 	if n, countErr := indexResult.RowsAffected(); countErr == nil {
 		indexRows = n
@@ -353,10 +354,42 @@ func (s *Store) repairInactiveMemoryDerivedRows(ctx context.Context) (indexRows 
 		      )
 		    )`)
 	if err != nil {
-		return indexRows, 0, err
+		return indexRows, 0, 0, err
 	}
 	if n, countErr := ftsResult.RowsAffected(); countErr == nil {
 		ftsRows = n
 	}
-	return indexRows, ftsRows, nil
+
+	// Third derived structure: the vector index. Embeddings whose source memory is
+	// no longer active still surface the stale content via semantic/vector retrieval,
+	// bypassing the memory_state filter entirely (the cron-phantom resurfaced through
+	// embeddings even after memory_index + memory_fts were cleaned). Scoped to memory
+	// source tables only — session_messages / knowledge_facts embeddings are not
+	// memory_state-tracked and must not be reaped here.
+	embeddingResult, err := s.ExecContext(ctx,
+		`DELETE FROM embeddings
+		  WHERE (
+		      source_table IN ('semantic_memory', 'semantic')
+		      AND NOT EXISTS (
+		        SELECT 1 FROM semantic_memory sm
+		         WHERE sm.id = embeddings.source_id
+		           AND sm.memory_state = 'active'
+		      )
+		    )
+		    OR (
+		      source_table IN ('episodic_memory', 'episodic')
+		      AND NOT EXISTS (
+		        SELECT 1 FROM episodic_memory em
+		         WHERE em.id = embeddings.source_id
+		           AND em.memory_state IN ('active', 'promoted')
+		      )
+		    )`)
+	if err != nil {
+		return indexRows, ftsRows, 0, err
+	}
+	if n, countErr := embeddingResult.RowsAffected(); countErr == nil {
+		embeddingRows = n
+	}
+
+	return indexRows, ftsRows, embeddingRows, nil
 }

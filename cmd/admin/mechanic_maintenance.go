@@ -138,18 +138,19 @@ func renderHygieneReport(report map[string]any, h db.HygieneReport, retentionDay
 		}
 	}
 
-	if h.InactiveIndexRows > 0 || h.InactiveFTSRows > 0 {
+	if h.InactiveIndexRows > 0 || h.InactiveFTSRows > 0 || h.InactiveEmbeddingRows > 0 {
 		report["derived_memory_hygiene"] = map[string]any{
 			"status":                    "repaired",
 			"deleted_memory_index_rows": h.InactiveIndexRows,
 			"deleted_memory_fts_rows":   h.InactiveFTSRows,
-			"repair_rationale":          "derived memory rows must not outlive active source memory state",
+			"deleted_embedding_rows":    h.InactiveEmbeddingRows,
+			"repair_rationale":          "derived memory rows (index, FTS, and the embeddings vector index) must not outlive active source memory state, or stale content resurfaces via search/recall",
 		}
 		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "derived_memory_hygiene", Status: "repaired", Detail: fmt.Sprintf("deleted %d index row(s); deleted %d FTS row(s)", h.InactiveIndexRows, h.InactiveFTSRows)})
+			printMechanicAction(mechanicRepairAction{Name: "derived_memory_hygiene", Status: "repaired", Detail: fmt.Sprintf("deleted %d index row(s); %d FTS row(s); %d embedding row(s)", h.InactiveIndexRows, h.InactiveFTSRows, h.InactiveEmbeddingRows)})
 		}
 	} else {
-		report["derived_memory_hygiene"] = map[string]any{"status": "healthy", "deleted_memory_index_rows": int64(0), "deleted_memory_fts_rows": int64(0)}
+		report["derived_memory_hygiene"] = map[string]any{"status": "healthy", "deleted_memory_index_rows": int64(0), "deleted_memory_fts_rows": int64(0), "deleted_embedding_rows": int64(0)}
 		if !jsonOut {
 			printMechanicAction(mechanicRepairAction{Name: "derived_memory_hygiene", Status: "healthy", Detail: "no stale derived memory rows found"})
 		}

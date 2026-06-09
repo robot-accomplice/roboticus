@@ -224,8 +224,19 @@ func TestRunHygiene_RepairInactiveMemoryDerivedRows(t *testing.T) {
 		   ('Missing episodic row should not remain.', 'episodic_memory', 'ep-missing', 'conversation')`); err != nil {
 		t.Fatalf("insert manual fts rows: %v", err)
 	}
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO embeddings (id, source_table, source_id, content_preview, dimensions)
+		 VALUES
+		   ('emb-sem-stale', 'semantic_memory', 'sem-stale', 'I cannot use Playwright.', 0),
+		   ('emb-sem-active', 'semantic_memory', 'sem-active', 'Playwright browser tools are available.', 0),
+		   ('emb-ep-stale', 'episodic_memory', 'ep-stale', 'I cannot browse web pages.', 0),
+		   ('emb-ep-promoted', 'episodic_memory', 'ep-promoted', 'Used browser_navigate successfully.', 0),
+		   ('emb-sem-missing', 'semantic_memory', 'sem-missing', 'Missing semantic row.', 0),
+		   ('emb-ep-missing', 'episodic_memory', 'ep-missing', 'Missing episodic row.', 0)`); err != nil {
+		t.Fatalf("insert embeddings: %v", err)
+	}
 
-	indexRows, ftsRows, err := store.repairInactiveMemoryDerivedRows(ctx)
+	indexRows, ftsRows, embeddingRows, err := store.repairInactiveMemoryDerivedRows(ctx)
 	if err != nil {
 		t.Fatalf("repairInactiveMemoryDerivedRows: %v", err)
 	}
@@ -234,6 +245,11 @@ func TestRunHygiene_RepairInactiveMemoryDerivedRows(t *testing.T) {
 	}
 	if ftsRows != 4 {
 		t.Fatalf("ftsRows = %d, want 4", ftsRows)
+	}
+	// The embeddings vector index is the third derived structure: stale/missing
+	// source embeddings must be reaped or they resurface content via vector recall.
+	if embeddingRows != 4 {
+		t.Fatalf("embeddingRows = %d, want 4", embeddingRows)
 	}
 
 	var count int
@@ -253,13 +269,21 @@ func TestRunHygiene_RepairInactiveMemoryDerivedRows(t *testing.T) {
 	if count != 2 {
 		t.Fatalf("surviving active/promoted fts rows = %d, want 2", count)
 	}
+	if err := store.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM embeddings
+		  WHERE source_id IN ('sem-active', 'ep-promoted')`).Scan(&count); err != nil {
+		t.Fatalf("count surviving embedding rows: %v", err)
+	}
+	if count != 2 {
+		t.Fatalf("surviving active/promoted embedding rows = %d, want 2", count)
+	}
 
-	indexRows, ftsRows, err = store.repairInactiveMemoryDerivedRows(ctx)
+	indexRows, ftsRows, embeddingRows, err = store.repairInactiveMemoryDerivedRows(ctx)
 	if err != nil {
 		t.Fatalf("second repairInactiveMemoryDerivedRows: %v", err)
 	}
-	if indexRows != 0 || ftsRows != 0 {
-		t.Fatalf("second repair = (%d, %d), want idempotent zeroes", indexRows, ftsRows)
+	if indexRows != 0 || ftsRows != 0 || embeddingRows != 0 {
+		t.Fatalf("second repair = (%d, %d, %d), want idempotent zeroes", indexRows, ftsRows, embeddingRows)
 	}
 }
 
