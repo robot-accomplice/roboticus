@@ -86,7 +86,7 @@ func (g *promptEchoContextGuard) Check(content string) GuardResult {
 }
 
 func (g *promptEchoContextGuard) CheckWithContext(content string, ctx *GuardContext) GuardResult {
-	if ctx != nil && ctx.UserPrompt == "context please" {
+	if ctx != nil && (ctx.UserPrompt == "context please" || ctx.UserPrompt == "please summarize the project architecture document in detail") {
 		return GuardResult{
 			Passed:  false,
 			Content: "context-aware rewrite",
@@ -251,7 +251,9 @@ func TestCacheHit_UsesContextualGuardsWhenSessionAvailable(t *testing.T) {
 	cfg.GuardSet = GuardSetNone
 	cfg.CacheGuardSet = GuardSetCached
 
-	prompt := "context please"
+	// A self-contained (non-context-dependent) prompt so the response cache path
+	// is exercised; short affirmations/continuations now bypass the cache.
+	prompt := "please summarize the project architecture document in detail"
 	cacheSess := session.New("", "agent-1", "TestBot")
 	cacheSess.AddUserMessage(prompt)
 	pipe.StoreInCacheForSession(context.Background(), cacheSess, cfg, prompt, "cached raw response with enough length", "cache-model")
