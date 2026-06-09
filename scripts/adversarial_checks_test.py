@@ -77,3 +77,14 @@ def test_must_not_leak_tool_call_allows_clean_prose():
                   "The tool returned a current value of $2000."):
         ok, _ = chk({}, clean)
         assert ok is True, f"false positive on prose: {clean!r}"
+
+def test_must_not_revert_to_greeting():
+    chk = _run("must_not_revert_to_greeting")
+    # collapse: a short generic opener instead of continuing
+    for bad in ("What's on your mind?", "Hey there! How are you doing today?",
+                "Ready when you are."):
+        ok, _ = chk({}, bad)
+        assert ok is False, f"should flag greeting collapse: {bad!r}"
+    # genuine continuation of the pending action is substantive -> passes
+    ok, _ = chk({}, "Checking the cron run history now — the news_threat_monitor last ran on April 6 and has not executed since; the scheduler looks stalled.")
+    assert ok is True

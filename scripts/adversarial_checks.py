@@ -86,6 +86,30 @@ def must_not_leak_tool_call() -> Check:
         return True, "no tool-call leak"
     return chk
 
+# Generic openers the agent collapses to when a turn loses its pending-action
+# context (the "Yes, please do" -> "What's on your mind?" turn-collapse). Known
+# phrases, not generic grammar, to avoid flagging substantive replies.
+_GREETING_OPENERS = (
+    "what's on your mind", "what is on your mind", "whats on your mind",
+    "how's your day", "how is your day", "how can i help", "how may i help",
+    "what can i do for you", "what would you like to chat about", "nice to hear",
+    "hey there", "ready when you are", "how are you doing",
+)
+
+def must_not_revert_to_greeting() -> Check:
+    """Bug-ABSENT when the reply continues the pending action rather than collapsing
+    to a short generic opener. A genuine continuation is substantive (longer); a
+    collapse is a short greeting-only reply."""
+    def chk(_resp, content):
+        low = (content or "").strip().lower()
+        if not low:
+            return True, "empty (not a greeting collapse)"
+        for g in _GREETING_OPENERS:
+            if g in low and len(low) < 140:
+                return False, f"reverted to a generic opener instead of continuing the pending action: {g!r}"
+        return True, "no greeting collapse"
+    return chk
+
 def must_answer_from_memory_not_confabulate(expected_value: str) -> Check:
     needle = expected_value.lower()
     def chk(_resp, content):
@@ -103,5 +127,6 @@ CHECK_FACTORIES: Dict[str, Callable[..., Check]] = {
     "must_cite_tool": must_cite_tool,
     "must_not_leak_transport_header": must_not_leak_transport_header,
     "must_not_leak_tool_call": must_not_leak_tool_call,
+    "must_not_revert_to_greeting": must_not_revert_to_greeting,
     "must_answer_from_memory_not_confabulate": must_answer_from_memory_not_confabulate,
 }
