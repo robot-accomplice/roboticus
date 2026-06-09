@@ -294,15 +294,15 @@
       "status": "implementing",
       "posture": "at-risk",
       "targetWindow": "Release ceremony after final gates pass",
-      "lastUpdated": "2026-06-09T13:00:00Z",
+      "lastUpdated": "2026-06-09T14:15:00Z",
       "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral.",
       "counts": {
         "features": 13,
-        "bugFixes": 8,
+        "bugFixes": 9,
         "workstreams": 8,
         "blockers": 6,
         "complete": 38,
-        "inProgress": 4,
+        "inProgress": 5,
         "planned": 1,
         "stretch": 0
       },

@@ -6,8 +6,8 @@
   "posture": "at-risk",
   "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral.",
   "targetWindow": "Release ceremony after final gates pass",
-  "lastUpdated": "2026-06-09T13:00:00Z",
-  "updateSource": "docs/architext/data/decisions.json#behavior-correction-advisory-posture (conversational-cache removal complete across both cache tiers)",
+  "lastUpdated": "2026-06-09T14:15:00Z",
+  "updateSource": "docs/architext/data/decisions.json#behavior-correction-advisory-posture (live cron-flow verification: execution_truth over-fire + rerun intent misclassification fixed)",
   "scope": {
     "required": [
       {
@@ -1111,6 +1111,29 @@
           "internal/core/conversational_test.go, internal/llm/cache_test.go (TestCache_BypassesContextDependentTurns)",
           "scripts/adversarial_checks.py (must_not_revert_to_greeting) + testdata/adversarial/issues/turn-collapse-affirmation.json (ADV-TURN-COLLAPSE)",
           "go build ./... clean; go test ./... green (full suite)"
+        ]
+      },
+      {
+        "id": "live-cron-verification-behavioral-fixes",
+        "title": "Live cron-flow verification: guard over-fire + intent misclassification fixes",
+        "kind": "bug-fix",
+        "status": "in-progress",
+        "summary": "Operator dev-instance verification of the cron flow (run from source against ~/.roboticus-dev) reproduced three behavioral defects, of which two are fixed and live-verified. (1) execution_truth guard over-fired: the central COMPLETION_ASSERTION claim-vs-report signal scored honest third-person/historical cron-status reporting ('the daily_security_briefing last ran successfully on 2026-04-03') as a first-person false completion, rejecting Duncan's correct answers 4x and forcing retries/escalation. Fixed by adding third-person/historical reporting exemplars to nonCompletionExemplars (domain-agnostic, the architecture's stated fix path, not a per-category heuristic) + held-out cron-status cases in the guard embedder soak corpus. (2) 'please rerun the daily security briefing now' was misclassified as a lightweight conversational turn and routed to social Conversation Mode with zero tools -> raw tool_call leak -> internal_protocol rejection -> canned 'unusable internal output'. Root cause: classifyIntent lacked run/execute verbs so the 44-char imperative fell through the <50-char conversational default. Fixed by adding run/rerun/restart/execute/trigger/start/launch/invoke/kick-off to taskMarkers + a deterministic regression test. Live re-probe in a fresh session on the rebuilt daemon: 0 execution_truth rejections (was 4), both status questions answered honestly and on-topic; the rerun engages as an action and asks for the briefing definition (0 Conversation Mode misroutes, 0 protocol-leak/unusable-output). REMAINING (#3 of the cluster, tracked separately): executive-state fixation/bleed — a session-scoped executive task fixated on consolidating 'redundant' cron jobs (citing phantom jobs that don't exist) dominated the prompt's Working State and pulled unrelated answers toward redundancy. Deferred to its own deeper change (executive-state injection/decay/relevance gating); the guard over-fire was its amplifier and is now removed.",
+        "owner": "maintainer",
+        "priority": "critical",
+        "workstreamId": "release-gates",
+        "dependsOn": [
+          "manual-agent-exercise"
+        ],
+        "rationale": "Behavioral correctness is paramount and these are reproduced live harms on a core flow (cron status + rerun). Both fixes target the 'deterministic logic competes with the model' class central to the advisory-posture program: a behavioral guard was overriding honest model output, and an intent classifier was misrouting an action request to a zero-tool social path. Each fix is earned by a number (live re-probe deltas) and carries a regression instrument (soak corpus / unit test).",
+        "decisionSource": "docs/architext/data/decisions.json#behavior-correction-advisory-posture",
+        "evidence": [
+          "internal/pipeline/semantic_classifier.go (nonCompletionExemplars: historical/third-person status reporting)",
+          "internal/pipeline/task_synthesis.go (classifyIntent taskMarkers: run/rerun/execute/trigger/...)",
+          "internal/pipeline/task_synthesis_test.go (TestSynthesizeTaskState_ExecutionRequestIsTask)",
+          "internal/pipeline/testdata/guard_embedder_soak_corpus.json (cron-status clean cases)",
+          "live re-probe fresh session f8d41d31 on rebuilt daemon: 0 execution_truth rejections, 0 Conversation Mode misroutes, 0 protocol-leak/unusable-output",
+          "commit 288709de"
         ]
       }
     ],
