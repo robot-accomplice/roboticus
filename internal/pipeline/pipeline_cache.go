@@ -159,6 +159,16 @@ func shouldBypassSemanticCacheForPrompt(content string) bool {
 	if len(ExpectedSourceURLs(content)) > 0 {
 		return true
 	}
+	// Context-dependent conversational turns must never be served from (or stored
+	// in) a content-keyed response cache: the correct answer depends on the
+	// conversation state (a pending action), not the words. Caching them replays a
+	// stale, context-free answer for a later affirmation — the "Yes, please do" ->
+	// "What's on your mind?" turn-collapse. This is the response cache going
+	// advisory-only: it keeps cost-free factual replay but never overrides a
+	// conversational turn.
+	if isContextDependentPrompt(lower) {
+		return true
+	}
 	currentInfoMarkers := []string{
 		"right now", "today", "latest", "live", "current",
 		"weather", "forecast", "temperature", "rain", "snow", "storm", "thunderstorm",
@@ -166,6 +176,39 @@ func shouldBypassSemanticCacheForPrompt(content string) bool {
 		"traffic", "road conditions", "price", "score", "news",
 	}
 	return containsAnyMarker(lower, currentInfoMarkers)
+}
+
+// isContextDependentPrompt reports whether an input's correct response depends on
+// the conversation state rather than the words themselves — affirmations,
+// acknowledgements, continuations, short references. These are never safe to
+// answer from a content-keyed response cache. `lower` must already be lowercased
+// and trimmed.
+func isContextDependentPrompt(lower string) bool {
+	if isAcknowledgementLike(lower) {
+		return true
+	}
+	for _, ex := range affirmationExemplars {
+		if lower == ex || strings.HasPrefix(lower, ex) {
+			return true
+		}
+	}
+	contextual := []string{
+		"yes please", "yes, please", "please do", "go ahead", "go for it", "do it",
+		"do that", "continue", "keep going", "carry on", "proceed", "sounds good",
+		"the first", "the second", "the third", "the last", "that one", "this one",
+		"both", "neither", "next", "the other",
+	}
+	for _, c := range contextual {
+		if lower == c || strings.HasPrefix(lower, c) {
+			return true
+		}
+	}
+	// Very short inputs are almost always context-dependent follow-ups, not
+	// self-contained queries worth a content-keyed cache entry.
+	if len(strings.Fields(lower)) <= 3 {
+		return true
+	}
+	return false
 }
 
 func (p *Pipeline) storeInCacheByFingerprint(ctx context.Context, response, model, fp string) {
