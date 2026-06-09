@@ -91,6 +91,7 @@ type Session struct {
 	selectedToolDefs   []llm.ToolDef
 	lastAssistantPhase string
 	continuation       *ContinuationArtifact
+	forceToolCall      bool
 	pendingAction      *PendingActionArtifact
 
 	// v1.0.6 hippocampus table summary for the current turn.
@@ -148,6 +149,24 @@ func (s *Session) ConsumeContinuationArtifact() *ContinuationArtifact {
 	artifact := s.continuation
 	s.continuation = nil
 	return artifact
+}
+
+// SetForceToolCall arms a one-shot signal that the NEXT inference for this turn
+// must use tool_choice=required. It is set when a guard retry detects the model
+// narrated an action instead of calling a tool (task_deferral / execution_truth):
+// re-prompting in text is ignored by weaker/non-thinking models on tool_choice=auto,
+// so we force the call. One-shot so it only forces the retry's opening inference,
+// not the post-tool-result step (which must be free to produce the final answer).
+func (s *Session) SetForceToolCall(force bool) {
+	s.forceToolCall = force
+}
+
+// ConsumeForceToolCall reports whether the next inference must force a tool call,
+// clearing the flag so it applies to a single inference only.
+func (s *Session) ConsumeForceToolCall() bool {
+	force := s.forceToolCall
+	s.forceToolCall = false
+	return force
 }
 
 // PendingActionArtifact returns typed assistant-proposed continuation state

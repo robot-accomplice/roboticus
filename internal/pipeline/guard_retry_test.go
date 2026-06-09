@@ -632,3 +632,26 @@ func TestRetryWithGuardsDetailed_JudgeForgivesInScopeRetry(t *testing.T) {
 		t.Fatalf("forgiven retry must not re-run inference; turns=%d want 1", run.Turns)
 	}
 }
+
+func TestViolationsWarrantForcedToolCall(t *testing.T) {
+	// Narrate-instead-of-call rejections warrant forcing tool_choice=required.
+	for _, v := range [][]string{
+		{"task_deferral"},
+		{"execution_truth: action-bearing turn finalized without action-specific tool evidence"},
+		{"output_contract", "task_deferral"},
+	} {
+		if !violationsWarrantForcedToolCall(v) {
+			t.Errorf("expected forced tool call for violations %v", v)
+		}
+	}
+	// Unrelated guard rejections must not force a tool call.
+	for _, v := range [][]string{
+		{"output_contract"},
+		{"named_topic_continuity"},
+		nil,
+	} {
+		if violationsWarrantForcedToolCall(v) {
+			t.Errorf("did not expect forced tool call for violations %v", v)
+		}
+	}
+}

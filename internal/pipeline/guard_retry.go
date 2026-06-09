@@ -187,6 +187,9 @@ func retryWithGuardsDetailed(
 	var lastViolations []string
 	var lastGuardContext *GuardContext
 
+	// Never let a forced-tool-call escalation leak past this turn's retry loop.
+	defer session.SetForceToolCall(false)
+
 	for attempt := 0; attempt <= policy.MaxRetries; attempt++ {
 		if attempt > 0 && policy.InjectReason && lastReason != "" {
 			prefix := "Your previous response was rejected"
@@ -195,6 +198,16 @@ func retryWithGuardsDetailed(
 			}
 			instruction := retryInstructionForGuardResult(lastViolations, lastReason, lastGuardContext)
 			session.AddSystemMessage(fmt.Sprintf("%s: %s. %s", prefix, lastReason, instruction))
+			// A text instruction alone is ignored by weaker/non-thinking models on
+			// tool_choice=auto — they describe the tool again instead of calling it.
+			// When the rejection was exactly that (narrated an action without tool
+			// evidence), force tool_choice=required for this retry's opening inference
+			// so the model actually calls a tool. (Providers that reject required
+			// degrade to auto; the terminal failure then fails loud with the real
+			// provider cause.)
+			if violationsWarrantForcedToolCall(lastViolations) {
+				session.SetForceToolCall(true)
+			}
 		}
 
 		content, turns, err := executor.RunLoop(ctx, session)
@@ -304,6 +317,20 @@ func shouldDiscardRejectedAssistantForRetry(policy RetryPolicy, result ApplyResu
 		name := strings.TrimSpace(strings.SplitN(violation, ":", 2)[0])
 		switch name {
 		case "task_deferral", "execution_truth":
+			return true
+		}
+	}
+	return false
+}
+
+// violationsWarrantForcedToolCall reports whether a guard rejection was an
+// action narrated without tool evidence — the case a tool_choice=required retry
+// fixes (the model must actually call a tool, not describe one). Keyed on the
+// guard names that mean exactly that.
+func violationsWarrantForcedToolCall(violations []string) bool {
+	for _, violation := range violations {
+		name := strings.TrimSpace(strings.SplitN(violation, ":", 2)[0])
+		if name == "task_deferral" || name == "execution_truth" {
 			return true
 		}
 	}

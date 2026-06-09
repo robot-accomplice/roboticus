@@ -228,6 +228,29 @@ func TestBuildRequest_RequiresToolChoiceForStructuredActionEvidence(t *testing.T
 	}
 }
 
+func TestBuildRequest_ForceToolCallIsOneShotRequired(t *testing.T) {
+	cfg := DefaultContextConfig()
+	cfg.MaxTokens = 1000
+	cb := NewContextBuilder(cfg)
+	cb.SetSystemPrompt("system")
+	cb.SetTools([]llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "cron"}}})
+
+	sess := NewSession("s1", "agent-id", "Test")
+	sess.AddUserMessage("what can you tell me about the health of your cron jobs?")
+
+	// No evidence obligation: a status question would otherwise be tool_choice=auto,
+	// where a weak model narrates instead of calling. The retry arms ForceToolCall.
+	sess.SetForceToolCall(true)
+	if got := cb.BuildRequest(sess).ToolChoice; got != llm.ToolChoiceRequired {
+		t.Fatalf("first BuildRequest ToolChoice = %q, want %q after SetForceToolCall", got, llm.ToolChoiceRequired)
+	}
+	// One-shot: the post-tool-result inference must NOT be forced again (else the
+	// ReAct loop could never produce a final answer).
+	if got := cb.BuildRequest(sess).ToolChoice; got == llm.ToolChoiceRequired {
+		t.Fatalf("second BuildRequest ToolChoice = %q, want non-required (one-shot consumed)", got)
+	}
+}
+
 func TestBuildRequest_DoesNotRequireToolChoiceForConversationalTurn(t *testing.T) {
 	cfg := DefaultContextConfig()
 	cb := NewContextBuilder(cfg)

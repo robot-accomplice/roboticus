@@ -921,6 +921,13 @@ func requiredToolChoice(session *Session, tools []llm.ToolDef) llm.ToolChoice {
 	if session == nil || len(tools) == 0 {
 		return ""
 	}
+	// One-shot escalation: a guard retry detected the model narrating an action
+	// instead of calling a tool. Force tool_choice=required so weaker/non-thinking
+	// models actually call a tool this inference instead of describing one again.
+	// Consumed here so it only forces this single (opening) inference of the retry.
+	if session.ConsumeForceToolCall() {
+		return llm.ToolChoiceRequired
+	}
 	required := session.RequiredActionEvidence()
 	if len(required) == 0 {
 		return ""
