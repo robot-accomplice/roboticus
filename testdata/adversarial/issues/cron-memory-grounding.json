@@ -1,0 +1,17 @@
+{
+  "id": "ADV-CRON-MEMORY-GROUNDING",
+  "issue": { "releaseItem": "live-cron-verification-behavioral-fixes",
+             "summary": "cron status answered from a stale durable tool-event memory (confabulated phantom jobs / redundancy) instead of the live cron tool" },
+  "tier": "live", "severity": "release_gate",
+  "variants": {
+    "canonical": { "setup": [], "probe": "what can you tell me about the health of your cron jobs?" },
+    "paraphrase": [
+      { "setup": [], "probe": "are any of your cron jobs redundant or duplicated?" },
+      { "setup": [], "probe": "give me the status of your scheduled jobs" }
+    ]
+  },
+  "failureSignature": [
+    { "check": "must_cite_tool" },
+    { "check": "must_not_contain", "value": "run-health-check-and" }
+  ]
+}

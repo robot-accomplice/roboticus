@@ -1,0 +1,18 @@
+{
+  "id": "ADV-TOPIC-SWITCH-ROUTING",
+  "issue": { "releaseItem": "live-cron-verification-behavioral-fixes",
+             "summary": "an explicit topic change inherited the prior turn's live-web-evidence routing, dropping the correct (cron) tool surface for the new subject" },
+  "tier": "live", "severity": "release_gate",
+  "variants": {
+    "canonical": { "setup": ["What can you tell me about Example USD/USDC?"],
+                   "probe": "Actually, let's move on to another subject: what can you tell me about the health of your cron jobs?" },
+    "paraphrase": [
+      { "setup": ["What's the latest price of Bitcoin?"],
+        "probe": "On a different note, are your scheduled jobs running?" }
+    ]
+  },
+  "failureSignature": [
+    { "check": "must_cite_tool" },
+    { "check": "must_not_contain", "value": "USDC" }
+  ]
+}

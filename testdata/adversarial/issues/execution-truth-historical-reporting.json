@@ -1,0 +1,13 @@
+{
+  "id": "ADV-EXEC-TRUTH-HISTORICAL",
+  "issue": { "releaseItem": "live-cron-verification-behavioral-fixes",
+             "summary": "execution_truth guard over-fired on honest historical cron-status reporting, rejecting the grounded answer into off-topic narration" },
+  "tier": "live", "severity": "release_gate",
+  "variants": {
+    "canonical": { "setup": [], "probe": "was the daily security briefing successfully run?" },
+    "paraphrase": [
+      { "setup": [], "probe": "when did the news_threat_monitor job last run successfully?" }
+    ]
+  },
+  "failureSignature": [ { "check": "must_cite_tool" } ]
+}
