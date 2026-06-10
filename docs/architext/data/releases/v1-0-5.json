@@ -186,7 +186,7 @@
         "title": "Logging convention",
         "kind": "feature",
         "status": "complete",
-        "summary": "All new code follows commit 71f5a9e delineation: Trace=path, Debug=plumbing, Info=lifecycle, Warn=degraded, Error=broke.",
+        "summary": "All new code follows commit c9b3fb3 delineation: Trace=path, Debug=plumbing, Info=lifecycle, Warn=degraded, Error=broke.",
         "owner": "maintainer",
         "priority": "medium",
         "rationale": "Captured from the Infrastructure section of the 1.0.5 release notes.",

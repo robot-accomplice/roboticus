@@ -55,7 +55,7 @@ this design:
 
 ## Background — the diagnosed failures
 
-The 2026-06-03 cross-session grounding A/B (committed at `f409b80e`) rejected
+The 2026-06-03 cross-session grounding A/B (committed at `c336288b`) rejected
 index-only memory (2b) on `ollama/qwen3:14b` and, from DB ground truth,
 identified the failure points in the recall loop:
 

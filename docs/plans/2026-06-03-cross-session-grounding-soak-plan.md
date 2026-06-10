@@ -1,7 +1,7 @@
 # Cross-session grounding A/B soak — instrument plan (for 2b decision)
 
 **Status:** PLAN ONLY. Build + run in the next session. Context-budget Part 1 and
-Part 2a are already shipped (commits `faa4f554`, `64357fb3`); this instrument
+Part 2a are already shipped (commits `f6418ded`, `56b4f342`); this instrument
 decides whether to ship **Part 2b** (tiers index-only).
 
 ## Why this exists
@@ -83,7 +83,7 @@ than one field. TDD the stage; keep PipelineDeps within its 26-field boundary
 
 Instrument built (`scripts/run-memory-grounding-soak.py`) and a clean A/B run on
 `ollama/qwen3:14b` (clone on `:18790`, both prerequisite fixes committed:
-empty-response shaping `bcb1d1bd`, per-model ReAct timeout `d9e2f4b9` — without
+empty-response shaping `153b9b18`, per-model ReAct timeout `8af9e17f` — without
 which recalls were swamped by no-answer turns and the signal was unmeasurable).
 
 **Result (4 facts persisted in both arms — the fair basis):**

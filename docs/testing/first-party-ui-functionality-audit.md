@@ -421,7 +421,7 @@ go test ./internal/api -run 'TestWebSocketControl_(SkillMutationsUseCentralServi
 go test ./internal/api -run 'TestWebSocketControl_(TurnFeedbackUsesSessionState|TurnAnalyzeUsesTurnState|TurnDetailUsesTurnState|RecommendationsGenerateUsesStatsState|ServiceTaskTransitionUsesWalletState)' -count=1
 ```
 
-Result: all focused command sets passed on commit `08b32470`.
+Result: all focused command sets passed on commit `88be5031`.
 
 Covered control seams:
 

@@ -813,7 +813,7 @@
       "criticality": "high",
       "order": 330,
       "source": "maintainer",
-      "rationale": "A human does not consciously retrieve from short-term memory; surfacing tiers forced local models to make routing decisions they fail (cross-session grounding A/B, f409b80e). Hiding tiers is not removing them — the tiered substrate keeps doing real work beneath a transactional interface.",
+      "rationale": "A human does not consciously retrieve from short-term memory; surfacing tiers forced local models to make routing decisions they fail (cross-session grounding A/B, c336288b). Hiding tiers is not removing them — the tiered substrate keeps doing real work beneath a transactional interface.",
       "appliesTo": [
         "memory tools",
         "recall and retrieval",

@@ -18,7 +18,7 @@
         "ollama"
       ],
       "generated_at": "2026-05-21T12:50:42Z",
-      "git_commit": "c3fa9e596434",
+      "git_commit": "f882ec0325cd",
       "git_dirty": true,
       "label": "roboticus-v1.1.0-full-local-behavior-soak-20260521-143232",
       "max_host_load1_per_cpu": 0.708,
@@ -61,7 +61,7 @@
         "deepseek"
       ],
       "generated_at": "2026-05-21T13:07:26Z",
-      "git_commit": "c3fa9e596434",
+      "git_commit": "f882ec0325cd",
       "git_dirty": true,
       "label": "roboticus-v1.1.0-deepseek-pro-behavior-soak-20260521-145423",
       "max_host_load1_per_cpu": 0.365,
@@ -104,7 +104,7 @@
         "ollama"
       ],
       "generated_at": "2026-05-22T14:04:50Z",
-      "git_commit": "93b41aa552b0",
+      "git_commit": "c803ded99921",
       "git_dirty": false,
       "label": "roboticus-v1.1.0-final-local-behavior-soak-20260522-20260522-153806",
       "max_host_load1_per_cpu": 0.989,
@@ -147,7 +147,7 @@
         "ollama"
       ],
       "generated_at": "2026-05-22T14:17:21Z",
-      "git_commit": "93b41aa552b0",
+      "git_commit": "c803ded99921",
       "git_dirty": true,
       "label": "roboticus-v1.1.0-web-evidence-projection-local-20260522-20260522-161656",
       "max_host_load1_per_cpu": 0.313,
@@ -188,7 +188,7 @@
         "ollama"
       ],
       "generated_at": "2026-05-22T15:04:19Z",
-      "git_commit": "93b41aa552b0",
+      "git_commit": "c803ded99921",
       "git_dirty": true,
       "label": "roboticus-v1.1.0-final-local-behavior-soak-after-web-evidence-projection-20260522-20260522-165053",
       "max_host_load1_per_cpu": 3.72,
@@ -231,7 +231,7 @@
         "deepseek"
       ],
       "generated_at": "2026-05-22T15:25:28Z",
-      "git_commit": "93b41aa552b0",
+      "git_commit": "c803ded99921",
       "git_dirty": true,
       "label": "roboticus-v1.1.0-deepseek-pro-behavior-soak-after-web-evidence-projection-20260522-20260522-171952",
       "max_host_load1_per_cpu": 0.509,

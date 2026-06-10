@@ -10,12 +10,12 @@ went RED during the v1.1.0 `final-release-gates` re-run. Root cause, proven by
 logs + git topology:
 
 - The ollama runtime auto-updated **0.24.0 → 0.30.6** between the floor
-  calibration (`d7bfd3d5`, 2026-06-02, gate green at `5862ec20`, ollama 0.24.0
+  calibration (`07e67cbc`, 2026-06-02, gate green at `422e2400`, ollama 0.24.0
   per `~/.ollama/logs/app-5.log`) and now (0.30.6). ollama 0.24→0.30 changed
   nomic-embed-text inference, reorienting the vectors.
 - Model GGUF digest unchanged (`0a109f422b47`) and **no diff** in
   `pending_action_divergence.go`, the soak corpus, or any embedder file across
-  `5862ec20..HEAD`. Margins = f(code, weights, runtime); only the runtime
+  `422e2400..HEAD`. Margins = f(code, weights, runtime); only the runtime
   changed. Two affirmation/continuation phrases crossed the `-0.02` floor
   (`"sounds good"` -0.0646, `"what is the weather there right now"` -0.1676).
 

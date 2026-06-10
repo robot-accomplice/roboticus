@@ -1,6 +1,6 @@
 # Remediation: cross-turn navigation looping + topic-shift over-persistence
 
-Status: **IMPLEMENTED 2026-06-02** (commits `33050c22` Defect A, `c079da0e`
+Status: **IMPLEMENTED 2026-06-02** (commits `2ee7b34e` Defect A, `1cf0945d`
 Defect B). Operator approved the fix direction ("that + topic-shift
 displacement") on 2026-06-02 and the conservative-embedder-gate option for B.
 
