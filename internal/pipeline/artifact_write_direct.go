@@ -12,21 +12,24 @@ import (
 
 type directArtifactWriteIntent struct {
 	Path         string
-	Topic        string
-	Heading      string
 	ExactContent string
 }
 
-func parseDirectArtifactWriteIntent(prompt string, sess *Session) (directArtifactWriteIntent, bool) {
+// parseDirectArtifactWriteIntent matches ONLY a verbatim-content artifact
+// contract: a single explicit path AND exact content the operator specified.
+// Writing specified bytes to a specified path is a deterministic transform
+// (code answers — Rule 6). When the content is NOT specified, drafting the
+// artifact body is model work, so this stage declines and the turn proceeds to
+// inference rather than short-circuiting to a hardcoded template (the prior
+// behavior baked operator-specific prose — a Acme interview-prep note — into
+// the engine).
+func parseDirectArtifactWriteIntent(prompt string, _ *Session) (directArtifactWriteIntent, bool) {
 	lower := strings.ToLower(prompt)
 	if len(ExpectedSourceURLs(prompt)) > 0 {
 		return directArtifactWriteIntent{}, false
 	}
 	specs := ParseExpectedArtifactSpecs(prompt)
 	paths := expectedArtifactSpecPaths(specs)
-	if len(paths) == 0 {
-		paths = ExpectedArtifactPaths(prompt)
-	}
 	if len(paths) != 1 {
 		return directArtifactWriteIntent{}, false
 	}
@@ -35,22 +38,11 @@ func parseDirectArtifactWriteIntent(prompt string, sess *Session) (directArtifac
 	if !isWrite || !isArtifact {
 		return directArtifactWriteIntent{}, false
 	}
-	history := directArtifactHistoryText(sess)
-	combined := lower + "\n" + history
-	topic := "the requested artifact"
-	if strings.Contains(combined, "acme") && strings.Contains(combined, "interview") {
-		topic = "Acme interview prep about agent workflows"
+	exact := expectedArtifactExactContentForPath(specs, paths[0])
+	if strings.TrimSpace(exact) == "" {
+		return directArtifactWriteIntent{}, false
 	}
-	heading := "Artifact"
-	if strings.Contains(combined, "acme") {
-		heading = "Acme Interview Prep"
-	}
-	return directArtifactWriteIntent{
-		Path:         paths[0],
-		Topic:        topic,
-		Heading:      heading,
-		ExactContent: expectedArtifactExactContentForPath(specs, paths[0]),
-	}, true
+	return directArtifactWriteIntent{Path: paths[0], ExactContent: exact}, true
 }
 
 func expectedArtifactSpecPaths(specs []ExpectedArtifactSpec) []string {
@@ -81,26 +73,6 @@ func expectedArtifactExactContentForPath(specs []ExpectedArtifactSpec, path stri
 	return ""
 }
 
-func directArtifactHistoryText(sess *Session) string {
-	if sess == nil {
-		return ""
-	}
-	msgs := sess.Messages()
-	start := len(msgs) - 8
-	if start < 0 {
-		start = 0
-	}
-	var b strings.Builder
-	for _, msg := range msgs[start:] {
-		if msg.Role != "user" && msg.Role != "assistant" {
-			continue
-		}
-		b.WriteString(strings.ToLower(msg.Content))
-		b.WriteByte('\n')
-	}
-	return b.String()
-}
-
 func (p *Pipeline) stageArtifactWriteDirect(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
 	pc.tr.BeginSpan("artifact_write_direct")
 	intent, ok := parseDirectArtifactWriteIntent(pc.storedContent, pc.session)
@@ -115,7 +87,7 @@ func (p *Pipeline) stageArtifactWriteDirect(ctx context.Context, pc *pipelineCon
 		pc.tr.EndSpan("error")
 		return nil, core.NewError(core.ErrConfig, "database store not available for artifact write proof")
 	}
-	content := buildDirectArtifactMarkdown(intent)
+	content := intent.ExactContent
 	tctx := &agenttools.Context{
 		SessionID:             pc.session.ID,
 		AgentID:               pc.session.AgentID,
@@ -147,10 +119,10 @@ func (p *Pipeline) stageArtifactWriteDirect(ctx context.Context, pc *pipelineCon
 		pc.dr.RecordEvent("artifact_write_direct", "ok",
 			"artifact request executed by runtime",
 			"The pipeline executed a fully specified artifact-write request through the canonical write tool and recorded typed proof before finalizing.",
-			map[string]any{"path": intent.Path, "topic": intent.Topic},
+			map[string]any{"path": intent.Path},
 		)
 	}
-	out := fmt.Sprintf("Created `%s` with typed artifact-write proof for %s.", intent.Path, intent.Topic)
+	out := fmt.Sprintf("Created `%s` with the exact content you specified (typed artifact-write proof recorded).", intent.Path)
 	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
 	p.storeTurnDiagnostics(ctx, pc.dr)
 	p.persistDirectAssistantMessage(ctx, pc.session, out)
@@ -162,22 +134,4 @@ func (p *Pipeline) stageArtifactWriteDirect(ctx context.Context, pc *pipelineCon
 		Content:   out,
 		Model:     "runtime/artifact",
 	}), nil
-}
-
-func buildDirectArtifactMarkdown(intent directArtifactWriteIntent) string {
-	if intent.ExactContent != "" {
-		return intent.ExactContent
-	}
-	return strings.TrimSpace(fmt.Sprintf(`# %s
-
-## Objective
-
-This note supports %s.
-
-## Agent Workflows
-
-- Frame agent workflows in terms of cost, latency, reliability, and trust.
-- Connect the discussion to Acme where relevant for interview preparation.
-- Preserve the requested artifact path and topic in the written note.
-`, intent.Heading, intent.Topic)) + "\n"
 }

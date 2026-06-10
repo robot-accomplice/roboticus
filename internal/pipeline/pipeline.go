@@ -531,9 +531,6 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (*Outcome, 
 	if out, err := p.stageSchedulerDirectMutation(ctx, pc); out != nil || err != nil {
 		return out, err
 	}
-	if out, err := p.stageContinuityDirect(ctx, pc); out != nil || err != nil {
-		return out, err
-	}
 	if out, err := p.stageToolActionDirect(ctx, pc); out != nil || err != nil {
 		return out, err
 	}
@@ -559,9 +556,6 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (*Outcome, 
 		return out, err
 	}
 	if out, err := p.stageArchitectureInspectionDirect(ctx, pc); out != nil || err != nil {
-		return out, err
-	}
-	if out, err := p.stageSourceBackedArtifactDirect(ctx, pc); out != nil || err != nil {
 		return out, err
 	}
 	if out, err := p.stageShortcut(ctx, pc); out != nil || err != nil {

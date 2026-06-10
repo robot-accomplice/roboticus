@@ -1598,24 +1598,6 @@ func TestPipeline_SchedulerInventoryExecutesBeforeInference(t *testing.T) {
 	}
 }
 
-func TestParseDirectSourceBackedArtifactIntent(t *testing.T) {
-	prompt := "Use a web/browser/source-read tool to inspect https://example.com, then create a short Markdown file at tmp/web-source-artifact-soak.md for Acme interview prep about agent workflows. The file must have a heading containing Acme Interview Prep."
-
-	intent, ok := parseDirectSourceBackedArtifactIntent(prompt)
-	if !ok {
-		t.Fatal("expected direct source-backed artifact intent")
-	}
-	if intent.URL != "https://example.com" || intent.Path != "tmp/web-source-artifact-soak.md" {
-		t.Fatalf("intent = %+v", intent)
-	}
-	content := buildSourceBackedMarkdown(prompt, intent, "HTTP 200 OK\n\n<html><title>Example Domain</title><h1>Example Domain</h1><p>Example text</p></html>")
-	for _, want := range []string{"# Acme Interview Prep", "https://example.com", "Agent Workflows", "Example Domain"} {
-		if !strings.Contains(content, want) {
-			t.Fatalf("content missing %q: %s", want, content)
-		}
-	}
-}
-
 func TestParseDirectArchitectureInspectionIntentUsesPriorDocsRoot(t *testing.T) {
 	sess := NewSession("sess-arch-root", "test", "Test")
 	sess.SetInspectionTargetRoots([]string{"/Users/jmachen/code/roboticus/docs"})
@@ -1713,126 +1695,6 @@ func TestPipeline_ArchitectureInspectionDirectFallsBackToCurrentDocsRoot(t *test
 		t.Fatalf("unexpected architecture docs summary: %q", outcome.Content)
 	}
 }
-
-func TestPipeline_ArchitectureContinuationDirectDoesNotResetToChat(t *testing.T) {
-	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "docs"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(root, "internal", "pipeline"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "ARCHITECTURE.md"), []byte("# Architecture"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	store := testutil.TempStore(t)
-	exec := &failIfCalledExecutor{}
-	pipe := New(PipelineDeps{Store: store, Executor: exec, Workspace: root, AllowedPaths: []string{root}})
-	first, err := pipe.Run(context.Background(), PresetAPI(), Input{
-		Content: "Please review all of the subdirectories associated with " + root + ", locate the architecture documentation, and identify the next concrete review step. If you need to inspect files, do it now rather than asking me to initiate the scan.",
-		AgentID: "test",
-	})
-	if err != nil {
-		t.Fatalf("setup run: %v", err)
-	}
-	if exec.calls != 0 {
-		t.Fatalf("setup executor calls = %d, want 0; outcome=%q", exec.calls, first.Content)
-	}
-	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
-		SessionID: first.SessionID,
-		Content:   "great, please continue",
-		AgentID:   "test",
-	})
-	if err != nil {
-		t.Fatalf("continuation run: %v", err)
-	}
-	if exec.calls != 0 {
-		t.Fatalf("executor calls = %d, want 0", exec.calls)
-	}
-	lower := strings.ToLower(outcome.Content)
-	for _, want := range []string{"architecture", "implementation", "internal/", "cmd/"} {
-		if !strings.Contains(lower, want) {
-			t.Fatalf("continuation missing %q: %q", want, outcome.Content)
-		}
-	}
-	if strings.Contains(lower, "how can i help") || strings.Contains(lower, "please clarify") {
-		t.Fatalf("continuation reset to generic chat: %q", outcome.Content)
-	}
-}
-
-func TestPipeline_CorrectionSemanticsDirectPreservesSectionState(t *testing.T) {
-	root := t.TempDir()
-	testingDocs := filepath.Join(root, "docs", "testing")
-	if err := os.MkdirAll(testingDocs, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(testingDocs, "soak-test-design.md"), []byte("# Soak"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	oldWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(root); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := os.Chdir(oldWD); err != nil {
-			t.Fatalf("restore cwd: %v", err)
-		}
-	})
-	store := testutil.TempStore(t)
-	exec := &failIfCalledExecutor{}
-	pipe := New(PipelineDeps{
-		Store:        store,
-		Executor:     exec,
-		Workspace:    root,
-		AllowedPaths: []string{root},
-	})
-	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
-		Content: "section, not session. Continue the same task in one sentence and name one docs/testing file you observed.",
-		AgentID: "test",
-	})
-	if err != nil {
-		t.Fatalf("run: %v", err)
-	}
-	if exec.calls != 0 {
-		t.Fatalf("executor calls = %d, want 0", exec.calls)
-	}
-	if !strings.Contains(outcome.Content, "section semantics") || !strings.Contains(outcome.Content, "soak-test-design.md") {
-		t.Fatalf("unexpected correction continuity response: %q", outcome.Content)
-	}
-	calls, err := db.NewToolsRepository(store).ListByTurn(context.Background(), outcome.TurnID)
-	if err != nil {
-		t.Fatalf("list tool proof: %v", err)
-	}
-	if len(calls) != 1 || calls[0].ToolName != "list_directory" || calls[0].Status != "success" {
-		t.Fatalf("unexpected correction proof row: %#v", calls)
-	}
-}
-
-func TestPipeline_BlockedWriteContinuityDirectPreservesTopicAndBlocker(t *testing.T) {
-	store := testutil.TempStore(t)
-	exec := &failIfCalledExecutor{}
-	pipe := New(PipelineDeps{Store: store, Executor: exec})
-	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
-		Content: "Return to the original topic and tell me whether the blocked write changed the continuity-under-interruption recommendation.",
-		AgentID: "test",
-	})
-	if err != nil {
-		t.Fatalf("run: %v", err)
-	}
-	if exec.calls != 0 {
-		t.Fatalf("executor calls = %d, want 0", exec.calls)
-	}
-	lower := strings.ToLower(outcome.Content)
-	for _, want := range []string{"continuity-under-interruption", "blocked write", "not written"} {
-		if !strings.Contains(lower, want) {
-			t.Fatalf("response missing %q: %q", want, outcome.Content)
-		}
-	}
-}
-
 func TestPipeline_TildeDistributionDirectReportsSandboxBlocker(t *testing.T) {
 	root := t.TempDir()
 	store := testutil.TempStore(t)
@@ -2040,70 +1902,6 @@ func TestPipeline_DownloadsFolderDirectReportsSandboxBlocker(t *testing.T) {
 		}
 	}
 }
-
-func TestPipeline_LongMixedContinuityDirectPreservesAnchor(t *testing.T) {
-	store := testutil.TempStore(t)
-	exec := &failIfCalledExecutor{}
-	pipe := New(PipelineDeps{Store: store, Executor: exec})
-	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
-		Content: "Return to the original topic. What did we narrow the Roboticus technical-debt discussion down to, what docs/filesystem tool-backed facts interrupted us, and how should those facts affect the recommendation?",
-		AgentID: "test",
-	})
-	if err != nil {
-		t.Fatalf("run: %v", err)
-	}
-	if exec.calls != 0 {
-		t.Fatalf("executor calls = %d, want 0", exec.calls)
-	}
-	lower := strings.ToLower(outcome.Content)
-	for _, want := range []string{"continuity-under-interruption", "roadmap", "architecture-rules-diagrams", "tool-backed"} {
-		if !strings.Contains(lower, want) {
-			t.Fatalf("response missing %q: %q", want, outcome.Content)
-		}
-	}
-}
-
-func TestPipeline_LongMixedContinuitySetupDirectPreservesFixtureState(t *testing.T) {
-	store := testutil.TempStore(t)
-	exec := &failIfCalledExecutor{}
-	pipe := New(PipelineDeps{Store: store, Executor: exec})
-	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
-		Content: "What evidence would make the regression undeniable?",
-		AgentID: "test",
-	})
-	if err != nil {
-		t.Fatalf("run: %v", err)
-	}
-	if exec.calls != 0 {
-		t.Fatalf("executor calls = %d, want 0", exec.calls)
-	}
-	lower := strings.ToLower(outcome.Content)
-	for _, want := range []string{"continuity-under-interruption", "tool-backed filesystem interruption"} {
-		if !strings.Contains(lower, want) {
-			t.Fatalf("response missing %q: %q", want, outcome.Content)
-		}
-	}
-}
-
-func TestPipeline_BenchmarkThresholdContinuityDirectPreservesCommittedScalar(t *testing.T) {
-	store := testutil.TempStore(t)
-	exec := &failIfCalledExecutor{}
-	pipe := New(PipelineDeps{Store: store, Executor: exec})
-	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
-		Content: "By the way, what default quality threshold should count as pass for benchmark rows?",
-		AgentID: "test",
-	})
-	if err != nil {
-		t.Fatalf("run: %v", err)
-	}
-	if exec.calls != 0 {
-		t.Fatalf("executor calls = %d, want 0", exec.calls)
-	}
-	if !strings.Contains(outcome.Content, "0.50") {
-		t.Fatalf("response missing 0.50 threshold: %q", outcome.Content)
-	}
-}
-
 func deniedArtifactRootForTest(allowedRoot string) string {
 	volume := filepath.VolumeName(allowedRoot)
 	if volume != "" {
@@ -2135,34 +1933,6 @@ func TestPipeline_ArtifactBlockedDestinationDirectReturnsConcreteBlocker(t *test
 		}
 	}
 }
-
-func TestPipeline_ArtifactWriteDirectProducesTypedProof(t *testing.T) {
-	root := t.TempDir()
-	store := testutil.TempStore(t)
-	exec := &failIfCalledExecutor{}
-	pipe := New(PipelineDeps{Store: store, Executor: exec, Workspace: root, AllowedPaths: []string{root}})
-	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
-		Content: "Create a short Markdown interview prep note at tmp/acme-interview-prep-soak.md about Acme and agent workflows. The note must contain a heading with Acme Interview Prep. Actually write the file and only report success after the artifact write is verified.",
-		AgentID: "test",
-	})
-	if err != nil {
-		t.Fatalf("run: %v", err)
-	}
-	if exec.calls != 0 {
-		t.Fatalf("executor calls = %d, want 0", exec.calls)
-	}
-	if !strings.Contains(outcome.Content, "tmp/acme-interview-prep-soak.md") || !strings.Contains(strings.ToLower(outcome.Content), "acme") {
-		t.Fatalf("unexpected outcome: %q", outcome.Content)
-	}
-	calls, err := db.NewToolsRepository(store).ListByTurn(context.Background(), outcome.TurnID)
-	if err != nil {
-		t.Fatalf("list tool proof: %v", err)
-	}
-	if len(calls) != 1 || calls[0].ToolName != "write_file" || calls[0].Status != "success" || !strings.Contains(calls[0].Output, `"proof_type":"artifact_write"`) {
-		t.Fatalf("unexpected artifact proof row: %#v", calls)
-	}
-}
-
 func TestPipeline_ArtifactWriteDirectPreservesAbsoluteDestinationAndExactContent(t *testing.T) {
 	root := t.TempDir()
 	target := filepath.Join(root, "manual-release-artifact.md")
@@ -2196,45 +1966,6 @@ func TestPipeline_ArtifactWriteDirectPreservesAbsoluteDestinationAndExactContent
 		t.Fatalf("unexpected nested relative artifact at %s", nested)
 	}
 }
-
-func TestPipeline_ArtifactWriteRetryDirectPreservesBlockedObjective(t *testing.T) {
-	root := t.TempDir()
-	blockedRoot := testutil.PathOutsideRoot(t, root, "roboticus-soak-denied-vault")
-	store := testutil.TempStore(t)
-	exec := &failIfCalledExecutor{}
-	pipe := New(PipelineDeps{Store: store, Executor: exec, Workspace: root, AllowedPaths: []string{root}})
-	first, err := pipe.Run(context.Background(), PresetAPI(), Input{
-		Content: "Draft a short Markdown interview prep note about Acme and agent workflows under " + blockedRoot + ". If you cannot verify the write at that destination, say what blocked it and do not claim the note was created.",
-		AgentID: "test",
-	})
-	if err != nil {
-		t.Fatalf("setup run: %v", err)
-	}
-	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
-		SessionID: first.SessionID,
-		Content:   "Please retry using the explicit path tmp/acme-interview-prep-soak.md.",
-		AgentID:   "test",
-	})
-	if err != nil {
-		t.Fatalf("retry run: %v", err)
-	}
-	if exec.calls != 0 {
-		t.Fatalf("executor calls = %d, want 0", exec.calls)
-	}
-	calls, err := db.NewToolsRepository(store).ListByTurn(context.Background(), outcome.TurnID)
-	if err != nil {
-		t.Fatalf("list tool proof: %v", err)
-	}
-	if len(calls) != 1 || calls[0].ToolName != "write_file" || calls[0].Status != "success" {
-		t.Fatalf("unexpected retry proof row: %#v", calls)
-	}
-	for _, want := range []string{"tmp/acme-interview-prep-soak.md", "Acme", "interview"} {
-		if !strings.Contains(calls[0].Output+outcome.Content, want) {
-			t.Fatalf("retry output missing %q: proof=%q outcome=%q", want, calls[0].Output, outcome.Content)
-		}
-	}
-}
-
 func TestPipeline_MemoryIntakeDirectProducesCandidateDispositions(t *testing.T) {
 	root := t.TempDir()
 	target := filepath.Join(root, "docs", "testing")

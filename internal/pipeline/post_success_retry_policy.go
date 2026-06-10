@@ -952,7 +952,7 @@ func formatSchedulerInventoryOutcome(jobs []schedulerInventoryJobEvidence) strin
 		b.WriteString(" should stay separate unless their task payloads are intentionally merged. ")
 	}
 	if len(healthLike) >= 2 {
-		b.WriteString("For 1.0.10, keep one comprehensive health check after choosing the desired notification/output destination, merge or retire the duplicate hourly health-check variants, and keep the news/security/cleanup jobs separate.")
+		b.WriteString("Several health-check-like jobs share a schedule; compare their task payloads and consolidate to one comprehensive check if they do the same work, keeping the distinct jobs separate.")
 	} else {
 		b.WriteString("Closure action: compare the observed task payloads before deleting anything; same schedule alone is not proof of duplicate work.")
 	}
