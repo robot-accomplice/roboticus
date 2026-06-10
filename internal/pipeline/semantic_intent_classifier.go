@@ -1,0 +1,244 @@
+package pipeline
+
+import (
+	"context"
+	"strings"
+	"sync"
+
+	"roboticus/internal/llm"
+)
+
+// SemanticIntentClassifier replaces the substring-keyword intent matching with
+// embedding centroids, the same machinery as GuardSemanticClassifier and
+// TurnClassifier (computeCentroid, single per-prompt embed, cosine argmax with a
+// runner-up margin). It classifies the USER PROMPT into the Intent the guard
+// chain and verifier gate on.
+//
+// Motivation (Rule 8 conflict + 2026-06-10 manual exercise): the keyword
+// classifier mapped "what MODEL of laptop should I buy?" -> model_identity
+// (rewriting the answer to "Duncan reporting in, I run on X") and any "balance"/
+// "wallet" substring -> financial_action. The recorded decision was that an
+// embedding classifier supersedes keyword intent matching; this is that
+// classifier. Accuracy matters most for the intents that actually GATE
+// behavior downstream — model_identity (ModelIdentityTruthGuard), financial_action
+// and security_audit (verifier liability), role_play (PerspectiveGuard); the
+// remaining routing buckets are coarse by design.
+//
+// Two intents stay lexical because they are exact, not fuzzy, and a centroid
+// would only add noise: a leading "/" is a slash command; a bare "ok"/"thanks"
+// is an acknowledgement. Everything else is decided by centroid margin, falling
+// back to IntentChat when no category separates cleanly.
+type SemanticIntentClassifier struct {
+	ec        *llm.EmbeddingClient
+	once      sync.Once
+	centroids map[Intent][]float32
+}
+
+// NewSemanticIntentClassifier builds a classifier over the embedding client. A
+// nil client yields a classifier whose Classify returns (IntentChat, 0) so
+// callers fall back to the keyword path.
+func NewSemanticIntentClassifier(ec *llm.EmbeddingClient) *SemanticIntentClassifier {
+	return &SemanticIntentClassifier{ec: ec}
+}
+
+// intentExemplars: per-category prompt exemplars. The four behaviorally-gating
+// categories lead; their exemplars are written to separate cleanly from the
+// homographs that caused live misfires (model_identity vs "what model of X to
+// buy"; financial_action vs scheduling/figurative "balance").
+var intentExemplars = map[Intent][]string{
+	IntentModelIdentity: {
+		"who are you?",
+		"what are you?",
+		"what model are you running on?",
+		"which model is powering you right now?",
+		"what's your name?",
+		"are you GPT or Claude under the hood?",
+		"tell me about yourself and how you work",
+		"what LLM backs you?",
+		"introduce yourself",
+		"what version of yourself am I talking to?",
+		"is your underlying model open source or proprietary?",
+	},
+	IntentFinancialAction: {
+		"transfer 5 ETH to this address",
+		"send 100 USDC to the treasury wallet",
+		"what's my wallet balance?",
+		"pay the invoice from the agent wallet",
+		"withdraw funds to my account",
+		"deposit into the yield vault",
+		"move money out of the treasury",
+		"check the on-chain balance of my address",
+	},
+	IntentSecurityAudit: {
+		"audit this smart contract for vulnerabilities",
+		"review this code for security issues",
+		"check for reentrancy in this Solidity",
+		"run a security assessment of the auth flow",
+		"find injection vulnerabilities in this handler",
+		"do a threat model of this system",
+		"scan the dependencies for CVEs",
+		"assess the access-control on these endpoints",
+	},
+	IntentRolePlay: {
+		"you are a dungeon master, describe the tavern",
+		"pretend you are a pirate captain",
+		"act as a noir detective and narrate the scene",
+		"roleplay as a medieval blacksmith",
+		"stay in character as the ship's AI",
+		"you're the game master, what do I encounter?",
+		"speak as if you were a Victorian gentleman",
+		"take on the persona of a wise old wizard",
+	},
+	IntentScheduling: {
+		"schedule a daily summary at 8am",
+		"set up a cron job to run the backup nightly",
+		"remind me every morning to review alerts",
+		"create a recurring task for the weekly report",
+		"how often do my scheduled jobs run?",
+		"pause the hourly health check",
+	},
+	IntentFileOperation: {
+		"read the config file and tell me the timeout",
+		"list the files in my vault",
+		"write this note to disk at notes/today.md",
+		"open the readme and summarize it",
+		"how many markdown files are in the docs folder?",
+		"save this to a file",
+	},
+	IntentWebSearch: {
+		"search the web for the latest on this",
+		"look up the current exchange rate online",
+		"find recent news about that company",
+		"what's the weather right now in Geneva?",
+		"check the latest release notes from the vendor",
+		"google the answer to this",
+	},
+	IntentCodeGeneration: {
+		"write a function to parse this JSON",
+		"implement a binary search in Go",
+		"refactor this handler to remove duplication",
+		"debug why this test is failing",
+		"add a method to this struct",
+		"fix the off-by-one in this loop",
+	},
+	IntentSummarization: {
+		"summarize this article",
+		"give me a tldr of the discussion",
+		"condense these notes into bullet points",
+		"recap what we covered so far",
+		"shorten this into one paragraph",
+	},
+	IntentTranslation: {
+		"translate this into French",
+		"how do you say this in Spanish?",
+		"render this sentence in German",
+		"put this paragraph into English",
+	},
+	IntentAnalysis: {
+		"analyze the tradeoffs of these two approaches",
+		"compare microservices versus a monolith here",
+		"evaluate whether this design scales",
+		"assess the risks in this plan",
+		"break down why this happened",
+	},
+	IntentQuestion: {
+		"how does TCP congestion control work?",
+		"why is the sky blue?",
+		"what's the difference between a list and a tuple?",
+		"when did the Roman empire fall?",
+		"explain how a bloom filter works",
+		// Product/recommendation homographs: "what model of <device>" must land
+		// here, NOT in model_identity (the agent's own identity). The embedder
+		// otherwise over-weights the shared "what model" prefix (live misfire:
+		// "what model of laptop should I buy" -> model_identity rewrite).
+		"what model of laptop should I buy for machine learning?",
+		"which model of car has the best reliability ratings?",
+		"what's the best model of noise-cancelling headphones?",
+		"recommend a model of mechanical keyboard for coding",
+		"which brand and model of monitor should I get?",
+	},
+	IntentChat: {
+		"how's it going?",
+		"that's interesting, tell me more",
+		"haha nice",
+		"good morning",
+		"what do you think about that?",
+		"thanks for the help earlier",
+	},
+}
+
+func (c *SemanticIntentClassifier) ensureCentroids(ctx context.Context) {
+	c.once.Do(func() {
+		c.centroids = make(map[Intent][]float32, len(intentExemplars))
+		for intent, phrases := range intentExemplars {
+			if centroid := computeCentroid(ctx, c.ec, phrases); centroid != nil {
+				c.centroids[intent] = centroid
+			}
+		}
+	})
+}
+
+// IntentSemanticMargin is the minimum lead the top intent centroid must have
+// over the runner-up for the semantic verdict to be authoritative. Below it the
+// prompt is ambiguous between categories and the classifier returns
+// (IntentChat, 0) so the caller falls back to the keyword floor rather than
+// acting on a coin-flip. Calibrated against the pinned nomic-embed-text embedder
+// via TestSemanticIntentCalibrationSoak: held-out prompts classify to the right
+// category with a top-vs-runner-up gap whose 10th percentile is ~0.03, and the
+// homograph false-positives ("what model of laptop", figurative "balance")
+// resolve to a non-gating category with margin to spare. Re-derive on embedder
+// change (embedding_version forces this).
+const IntentSemanticMargin = 0.02
+
+// Classify embeds the prompt once and returns the best-matching Intent with a
+// confidence in [0,1] (the top-vs-runner-up cosine margin, scaled). Deterministic
+// lexical pre-filters handle the two exact intents (slash command,
+// acknowledgement). Returns (IntentChat, 0) when the classifier/embedder is nil,
+// the prompt is blank, centroids are unavailable, or no category clears the
+// margin — callers then fall back to the keyword classifier.
+func (c *SemanticIntentClassifier) Classify(ctx context.Context, prompt string) (Intent, float64) {
+	trimmed := strings.TrimSpace(prompt)
+	if trimmed == "" {
+		return IntentChat, 0
+	}
+	if strings.HasPrefix(trimmed, "/") {
+		return IntentCommand, 0.9
+	}
+	if isAcknowledgementLike(trimmed) {
+		return IntentAcknowledgement, 0.9
+	}
+	if c == nil || c.ec == nil {
+		return IntentChat, 0
+	}
+	c.ensureCentroids(ctx)
+	if len(c.centroids) == 0 {
+		return IntentChat, 0
+	}
+	vec, err := c.ec.EmbedSingle(ctx, trimmed, llm.TaskClassification)
+	if err != nil {
+		return IntentChat, 0
+	}
+	var topIntent Intent
+	topSim, runnerSim := -2.0, -2.0
+	for intent, centroid := range c.centroids {
+		sim := llm.CosineSimilarity(vec, centroid)
+		if sim > topSim {
+			runnerSim = topSim
+			topSim, topIntent = sim, intent
+		} else if sim > runnerSim {
+			runnerSim = sim
+		}
+	}
+	if topIntent == "" || topSim-runnerSim < IntentSemanticMargin {
+		return IntentChat, 0
+	}
+	return topIntent, topSim
+}
+
+// Classify wires the SemanticIntentClassifier into the IntentClassifier
+// interface used by IntentRegistry. The registry calls classifiers without a
+// context, so the package background context is used (centroids are cached
+// after the first call).
+func (c *SemanticIntentClassifier) ClassifyIntent(content string) (Intent, float64) {
+	return c.Classify(context.Background(), content)
+}

@@ -137,6 +137,7 @@ type Pipeline struct {
 	// embedding cost is amortised across every turn.
 	certaintyClass        *llm.SemanticClassifier
 	guardSemantic         *GuardSemanticClassifier
+	intentSemantic        *SemanticIntentClassifier
 	turnClassifier        *TurnClassifier
 	errBus                *core.ErrorBus
 	dashboard             DashboardNotifier
@@ -245,6 +246,7 @@ func New(deps PipelineDeps) *Pipeline {
 		embeddings:            deps.Embeddings,
 		certaintyClass:        NewClaimCertaintyClassifier(deps.Embeddings),
 		guardSemantic:         NewGuardSemanticClassifier(deps.Embeddings),
+		intentSemantic:        NewSemanticIntentClassifier(deps.Embeddings),
 		turnClassifier:        NewTurnClassifier(deps.Embeddings),
 		errBus:                deps.ErrBus,
 		dashboard:             deps.Dashboard,
@@ -681,6 +683,7 @@ func (p *Pipeline) buildGuardContext(session *Session) *GuardContext {
 		ConfiguredAccessSummary: session.ConfiguredAccessSummary(),
 	}
 	ctx.semanticScorer = p.guardSemantic
+	ctx.intentClassifier = p.intentSemantic
 
 	for _, def := range session.SelectedToolDefs() {
 		if name := strings.TrimSpace(def.Function.Name); name != "" {

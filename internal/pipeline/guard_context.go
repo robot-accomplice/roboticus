@@ -69,6 +69,12 @@ type GuardContext struct {
 	// manually-constructed contexts, which then skip semantic scoring.
 	semanticScorer *GuardSemanticClassifier
 
+	// intentClassifier supersedes the keyword IntentRegistry for user-prompt
+	// intent (Rule 8: one authoritative classifier). The keyword path is the
+	// fallback only when the semantic classifier abstains (low margin / no
+	// embedder).
+	intentClassifier *SemanticIntentClassifier
+
 	// DelegationProvenance tracks subagent lifecycle events in this turn.
 	DelegationProvenance DelegationProvenance
 

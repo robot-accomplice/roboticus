@@ -1114,10 +1114,21 @@ func precomputeGuardScores(ctx *GuardContext, content string) {
 		return
 	}
 
-	// Pre-compute intent classification if not already set.
+	// Pre-compute intent classification if not already set. The semantic
+	// classifier is authoritative (Rule 8); the keyword registry is the
+	// fallback only when it abstains (low margin / no embedder) so the
+	// substring brittleness can no longer DECIDE a gating intent
+	// ("what model of laptop" -> model_identity; "balance" -> financial_action).
 	if len(ctx.Intents) == 0 && ctx.UserPrompt != "" {
-		registry := NewIntentRegistry()
-		intent, _ := registry.Classify(ctx.UserPrompt)
+		var intent Intent
+		if ctx.intentClassifier != nil {
+			if si, conf := ctx.intentClassifier.Classify(context.Background(), ctx.UserPrompt); conf > 0 {
+				intent = si
+			}
+		}
+		if intent == "" {
+			intent, _ = NewIntentRegistry().Classify(ctx.UserPrompt)
+		}
 		ctx.Intents = append(ctx.Intents, string(intent))
 	}
 
