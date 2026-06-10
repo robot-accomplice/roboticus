@@ -131,6 +131,43 @@ foundation. See `docs/releases/v1.1.0-release-notes.md` for the full notes.
 - Session deletion is transactional: the cascade across turns, tool calls,
   traces, and messages commits atomically and surfaces errors instead of
   silently orphaning child rows under a deleted session.
+- Brittle-phrase sweep (operator-mandated, freeze-break): substring/keyword
+  heuristics on the behavioral path were replaced with semantic classification
+  or turn-local evidence grounding, after an empirical probe of each candidate
+  (sites that probed healthy were left untouched). Confirmed and fixed:
+  the keyword intent classifier mis-gating product questions ("what model of
+  laptop should I buy") into model-identity rewrites — superseded by an
+  embedding intent classifier with contrastive exemplars; the
+  scheduler-identifier guard arming off session-wide "cron"/"schedule" markers
+  and rejecting a later unrelated vault answer — now armed only by turn-local
+  scheduler evidence; the placeholder guard retrying explicitly requested
+  fill-in templates to exhaustion — exempted when the prompt asks for a
+  template/skeleton/blank form; under-specified-cron refusal of fully specified
+  purpose-clause jobs ("…to summarize overnight alerts"); and sarcasm coaching
+  firing on sincere one-word praise after successful replies — now grounded in
+  a prior reply that actually invites it.
+- Tool-surface routing no longer strands a turn without the tool it is required
+  to use: the fuzzy embedding scheduling-lean yields to explicit filesystem
+  obligations (it had preempted artifact-write and inspection routing, pruning
+  `write_file`/`read_file` off the surface so the loop rejected the model's
+  correct calls); artifact-write turns pin their write tool by operation class
+  and carry the write requirement regardless of classified intent; short
+  inspection continuations keep a tool surface instead of collapsing to the
+  lightweight envelope; and a verifier coverage failure on a
+  filesystem-inspection turn now delivers the gathered evidence instead of
+  asking the user to restate.
+- A reply-only output contract ("answer with only READY") no longer deadlocks
+  against the low-value-placeholder guard: the user's explicit contract
+  outranks the placeholder heuristic, so the demanded literal is delivered
+  instead of exhausting every attempt.
+- Embedder runtime re-pinned to ollama 0.30.7 after a host auto-update tripped
+  the release pin gate; every calibrated guard floor was re-verified against
+  0.30.7 (intent, turn-classifier, pending-action divergence, financial gates)
+  before the pin moved.
+- The behavior-soak log monitor's orphaned-tool_calls pattern requires
+  adjacency, so healthy model prose mentioning "orphaned tasks" on a line that
+  also carries the `tool_calls=` log field is no longer flagged as a
+  release-gate finding.
 
 ### Removed
 
@@ -139,6 +176,12 @@ foundation. See `docs/releases/v1.1.0-release-notes.md` for the full notes.
 - Retired the `mechanic defrag` subcommand: its database maintenance is folded
   into `mechanic --repair`, and its code-quality scanner moved to a dev/CI tool
   (`go run ./scripts/codescan`).
+- Removed the canned scenario-fingerprint response stages (`continuity_direct`,
+  `source_backed_artifact_direct`) and the hardcoded artifact template: canned
+  prose was answering real conversational turns and letting behavioral soaks
+  pass against fixtures instead of the model. Those turns now run through real
+  inference, and the tool-surface gaps the canned paths had been masking were
+  fixed (see Fixed) rather than re-papered.
 
 ## [1.0.12] - 2026-05-08
 
