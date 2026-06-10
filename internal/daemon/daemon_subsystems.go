@@ -30,6 +30,14 @@ func (d *Daemon) run(ctx context.Context) {
 		d.skillInv.StartWatchers(ctx, &d.wg)
 	}
 
+	// Config hot-reload: seed with the boot config (viper env/flag overlays
+	// intact) and poll the file for changes. The poll goroutine exits with
+	// the daemon lifecycle ctx.
+	if d.configWatcher != nil {
+		d.configWatcher.Watch(ctx, d.cfg)
+		log.Info().Str("path", d.configPath).Msg("config hot-reload watcher started")
+	}
+
 	// ── Startup Phase: MCP server connections (Rust parity) ──────────────
 	// Connect to all configured MCP servers with a 30-second timeout.
 	// Non-fatal: individual server failures are logged, not fatal.

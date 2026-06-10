@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -253,24 +252,7 @@ func initLogger() {
 	if level == "" {
 		level = "info"
 	}
-	zerolog.SetGlobalLevel(parseLogLevel(level))
-}
-
-func parseLogLevel(s string) zerolog.Level {
-	switch strings.ToLower(strings.TrimSpace(s)) {
-	case "trace":
-		return zerolog.TraceLevel
-	case "debug":
-		return zerolog.DebugLevel
-	case "warn", "warning":
-		return zerolog.WarnLevel
-	case "error":
-		return zerolog.ErrorLevel
-	case "fatal":
-		return zerolog.FatalLevel
-	default:
-		return zerolog.InfoLevel
-	}
+	zerolog.SetGlobalLevel(core.ParseLogLevel(level))
 }
 
 // ensureParentDir creates the parent directory for a file path.

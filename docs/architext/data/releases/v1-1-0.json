@@ -6,8 +6,8 @@
   "posture": "at-risk",
   "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral.",
   "targetWindow": "Release ceremony after final gates pass",
-  "lastUpdated": "2026-06-09T17:30:00Z",
-  "updateSource": "docs/plans/2026-06-09-semantic-turn-classifier-design.md (fallback-degradation root fix + turn classifier core/calibration/wiring)",
+  "lastUpdated": "2026-06-10T05:00:00Z",
+  "updateSource": "config hot-reload foundation wiring + local tool-choice floor validation (operator-directed, 2026-06-10)",
   "scope": {
     "required": [
       {
@@ -1172,6 +1172,23 @@
           "docs/plans/2026-06-09-semantic-turn-classifier-design.md",
           "2026-06-09 REGRESSION FIX (local-model tool turns): the required-tool-choice enforcement added this session keyed Ollama-specific handling on provider.Format==FormatOllama, but real local OpenAI-compatible servers (ollama, sglang, vllm, docker-model-runner, llama-cpp) are configured format='openai'. So tool_choice=required was sent to Ollama, Ollama ignored it (returns no tool calls), and service.go:664 mistook that for the AI21-Jamba 'honors-required-but-ignored-it' case and hard-failed the whole turn into the 'no tool-capable model' degradation message — final_model empty, deterministic on EVERY tool-requiring turn for any local model. This also explains the 229s/475s qwen3:14b latencies (retry-then-degrade, not slow inference). RCA via kept-clone server log: WRN service.go:666 'model ignored tool_choice=required' + ERR 'all LLM providers failed' for provider=ollama. Fix: set reject_required_tool_choice=true in bundled_providers.toml for the local OpenAI-compat provider class (mirrors [providers.deepseek.behavior]); propagates to every instance via the existing mergeProviderDefaults backfill (dev/prod ollama behavior is nil). Verified on phi4-mini: pre-fix final_model='' / 0 tool calls / hard-fail; post-fix final_model=phi4-mini:latest / tool attempted / no ignored-required errors. deepseek capable route unaffected (already sets the flag) — full behavioral soak stays 38/38.",
           "2026-06-10 floor validation (weak-model worst case): full behavioral soak on ollama/phi4-mini:latest with the fix = 36/38, up from 31/38 pre-fix. The 5 recovered scenarios are exactly the deterministic hard-fails (introspection_discovery, geopolitical_sitrep, fresh_external_info_greeting_weather, fresh_external_info_correction_preserves_web_read, capability_denial_evidence_specificity) — proving the defect was framework, not model. The 2 residual failures (fresh_external_route_link_status_only, proactive_action_liveness) now show final_model=phi4-mini:latest / tool_call_count=0: the hard-fail is gone and the model RAN, but under the (correct) required->auto downgrade the weak model declined to call the tool and confabulated/rambled instead of producing tool evidence or a clean blocker. These are model-strength-dependent behaviors, not framework defects (deepseek passes them 38/38 under the same code). Floor characterized and accepted for v1.1.0; raising it (a guard that turns no-evidence/no-blocker tool-required turns into honest blockers) is tracked on the roadmap as raise-weak-model-floor-honest-blocker-guard rather than coded around under the release gate."
+        ]
+      },
+      {
+        "id": "config-hot-reload-foundation",
+        "title": "Config hot-reload: watcher wired into the daemon with boot-path parity and event bridging",
+        "kind": "feature",
+        "status": "complete",
+        "summary": "Wired the previously-unwired core.ConfigWatcher into the daemon runtime (operator-directed 2026-06-10). The watcher polls roboticus.toml, validates, applies changes across registered component reloaders in order with batch rollback on any failure, and emits config lifecycle events. Wiring decisions: (1) reload parity with the boot path — reloads go through new core.LoadEffectiveConfigFromFile (file + provider-pack + bundled-provider merges) because plain LoadConfigFromFile would silently strip merge-supplied behavior flags such as reject_required_tool_choice, re-introducing the local tool-turn hard-fail the same day it was fixed; (2) Watch(ctx, bootCfg) seeds from the daemon's already-loaded viper config (env/flag overlays intact) and starts polling without re-reading or re-applying — boot overlays stay authoritative until the file actually changes; (3) lifecycle events are logged and bridged onto the api.EventBus dashboard/WS surface with a slim payload (status/fields/error, no config snapshots); (4) first reloader is log level (core.ParseLogLevel promoted from cmd/root.go's private copy), the canonical safe hot-reloadable setting; rollback works via the watcher's swapped-args re-apply. The poll goroutine exits with the daemon lifecycle ctx (no leak). Verified by running the real app from source against ~/.roboticus-dev: watcher start logged, live edit of log_level info->debug applied within one poll cycle (file_detected -> log level applied -> config.changed applied, debug lines flowing), then debug->info applied on revert. Unit coverage: watcher reload/rollback/validation suite, Watch-seeds-without-initial-apply, effective-load bundled-behavior parity, logLevelReloader apply/rollback/no-op, nil-watcher-on-empty-path.",
+        "owner": "maintainer",
+        "priority": "medium",
+        "workstreamId": "runtime-surfaces",
+        "evidence": [
+          "internal/core/config_watcher.go (Watch + LoadEffectiveConfigFromFile reload parity)",
+          "internal/core/config_loader.go (LoadEffectiveConfigFromFile, ParseLogLevel)",
+          "internal/daemon/config_reload.go (newDaemonConfigWatcher, event bridge, logLevelReloader)",
+          "internal/core/config_watcher_test.go + provider_tool_choice_test.go (TestLoadEffectiveConfigFromFile_MergesBundledProviderBehavior) + internal/daemon/config_reload_test.go",
+          "live dev-instance verification 2026-06-10: log_level info->debug->info hot-applied within one poll cycle, config lifecycle events logged"
         ]
       }
     ],

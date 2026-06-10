@@ -1,6 +1,10 @@
 package core
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 // Local OpenAI-compatible inference servers expose an OpenAI-shaped endpoint but
 // do NOT reliably honor tool_choice=required. The bundled defaults must declare
@@ -48,6 +52,28 @@ func TestMergeBundledProviders_BackfillsRejectRequiredOntoEmptyBehavior(t *testi
 
 	if !cfg.Providers["ollama"].Behavior.RejectsRequiredToolChoice() {
 		t.Fatal("empty ollama behavior was not backfilled to reject_required_tool_choice=true")
+	}
+}
+
+// Hot-reload parity: the ConfigWatcher reload path must load through
+// LoadEffectiveConfigFromFile so bundled provider behaviors survive a reload.
+// A reload through plain LoadConfigFromFile would return ollama with a nil
+// behavior block, silently stripping reject_required_tool_choice from the
+// running daemon and re-introducing the local tool-turn hard-fail.
+func TestLoadEffectiveConfigFromFile_MergesBundledProviderBehavior(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "roboticus.toml")
+	content := "agent.id = \"test-id\"\nagent.name = \"test-agent\"\n\n" +
+		"[providers.ollama]\nurl = \"http://127.0.0.1:11434\"\nformat = \"openai\"\nis_local = true\n"
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := LoadEffectiveConfigFromFile(path)
+	if err != nil {
+		t.Fatalf("LoadEffectiveConfigFromFile: %v", err)
+	}
+	if !cfg.Providers["ollama"].Behavior.RejectsRequiredToolChoice() {
+		t.Fatal("effective load must backfill reject_required_tool_choice onto ollama (reload parity with the boot path)")
 	}
 }
 

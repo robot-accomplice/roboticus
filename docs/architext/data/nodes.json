@@ -1077,14 +1077,17 @@
         "Load and validate config.",
         "Preserve provider config during upgrades.",
         "Store secrets.",
-        "Mediate high-risk config mutations."
+        "Mediate high-risk config mutations.",
+        "Hot-reload config file changes at runtime: poll, validate, apply across registered component reloaders with batch rollback on failure, and emit config lifecycle events."
       ],
       "owner": "internal/core/config.go, internal/configstate, cmd/configcmd",
       "sourcePaths": [
         "internal/core/config.go",
+        "internal/core/config_watcher.go",
         "internal/configstate/",
         "cmd/configcmd/",
-        "cmd/admin/"
+        "cmd/admin/",
+        "internal/daemon/config_reload.go"
       ],
       "runtime": "Go services and local files",
       "interfaces": [
@@ -1104,7 +1107,8 @@
         "Secrets must not be returned in cleartext through UI snapshots or logs."
       ],
       "observability": [
-        "Validation output, upgrade logs, config repair output."
+        "Validation output, upgrade logs, config repair output.",
+        "Config lifecycle events (file_detected / applied / validation_failed / rolled_back) logged and bridged to the dashboard event bus with a slim payload (no config snapshots)."
       ],
       "relatedFlows": [
         "dashboard-control",

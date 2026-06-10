@@ -57,6 +57,7 @@ type Daemon struct {
 	skillInv       *skillInventory
 	agencySvc      *agency.Service
 	agencyRunner   pipeline.Runner
+	configWatcher  *core.ConfigWatcher
 
 	startupStart     time.Time
 	runtimeCtx       context.Context
@@ -895,6 +896,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 		skillInv:       skillInv,
 		agencySvc:      agencySvc,
 		agencyRunner:   pipe,
+		configWatcher:  newDaemonConfigWatcher(opts.ConfigPath, eventBus),
 		startupStart:   startupStart,
 		errBusCancel:   errBusCancel,
 		pidFilePath:    PIDFilePath(cfg),
