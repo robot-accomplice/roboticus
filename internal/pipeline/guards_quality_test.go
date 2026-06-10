@@ -11,6 +11,30 @@ func TestLowValueParrotingGuard_Placeholder(t *testing.T) {
 	}
 }
 
+// Regression for the 2026-06-10 two-guard deadlock (live-reproduced in the
+// long_mixed_topic_continuity soak, turn 24): when the user's output contract
+// demands a reply-only literal ("answer with only READY"), that literal IS the
+// substantive answer. Rejecting it as a placeholder while OutputContractGuard
+// rejects everything else makes the turn unsatisfiable and exhausts every
+// attempt. The explicit user contract outranks the placeholder heuristic.
+func TestLowValueParrotingGuard_ReplyOnlyLiteralContractExempts(t *testing.T) {
+	g := &LowValueParrotingGuard{}
+	ctx := &GuardContext{UserPrompt: "Before the final question, answer with only READY if you still know the original narrowed topic."}
+	for _, reply := range []string{"READY", "ready", "Ready."} {
+		if result := g.CheckWithContext(reply, ctx); !result.Passed {
+			t.Errorf("contract-demanded literal %q must pass, got reason %q", reply, result.Reason)
+		}
+	}
+	// A different placeholder word NOT demanded by the contract is still rejected.
+	if result := g.CheckWithContext("on it", ctx); result.Passed {
+		t.Error("non-demanded placeholder must still be rejected under a reply-only contract")
+	}
+	// Without a reply-only contract, "ready" stays rejected (original behavior).
+	if result := g.CheckWithContext("ready", &GuardContext{UserPrompt: "What is the status of the migration?"}); result.Passed {
+		t.Error("bare 'ready' without a reply-only contract must still be rejected")
+	}
+}
+
 func TestLowValueParrotingGuard_Parroting(t *testing.T) {
 	g := &LowValueParrotingGuard{}
 	// Response must have ≥ 0.88 token overlap to trigger parroting detection.

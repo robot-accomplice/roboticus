@@ -28,6 +28,20 @@ func (g *LowValueParrotingGuard) CheckWithContext(content string, ctx *GuardCont
 	}
 	trimmed := strings.TrimSpace(strings.ToLower(content))
 
+	// A user-demanded reply-only literal outranks the placeholder heuristic.
+	// When the prompt's output contract requires answering with exactly one
+	// word ("answer with only READY"), that word IS the substantive answer —
+	// rejecting it here while OutputContractGuard rejects everything else is a
+	// deterministic two-guard deadlock that exhausts every attempt (live
+	// reproduction 2026-06-10: behavior-soak long_mixed_topic_continuity turn
+	// 24 burned 4 attempts on violations=["low_value_parroting"] reason
+	// "low-value placeholder response: ready" and fell to the canned failure).
+	// Same normalization as OutputContractGuard's reply-only check.
+	if literal := replyOnlyLiteral(ctx.UserPrompt); literal != "" &&
+		strings.EqualFold(strings.Trim(trimmed, " \t\r\n.!,;:\"'`"), literal) {
+		return GuardResult{Passed: true}
+	}
+
 	// Check placeholders.
 	for _, ph := range placeholderPhrases {
 		if trimmed == ph || trimmed == ph+"." || trimmed == ph+"!" {
