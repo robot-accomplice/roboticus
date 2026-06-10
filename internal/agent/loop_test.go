@@ -1791,6 +1791,15 @@ func TestLoop_RejectsToolCallOutsideSelectedToolSurface(t *testing.T) {
 	if len(recorder.records) == 0 || recorder.records[0].Status != "out_of_surface" {
 		t.Fatalf("expected out_of_surface record, got %+v", recorder.records)
 	}
+	// The rejection must enumerate the on-surface tools so a weaker model can
+	// pivot to an available equivalent instead of dead-ending (manual exercise
+	// 2026-06-10: deepseek reached for bash, got a bare rejection, gave up).
+	out := recorder.records[0].Output
+	for _, want := range []string{"read_file", "write_file"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("out-of-surface rejection should list available tool %q; got %q", want, out)
+		}
+	}
 	found := false
 	for _, ev := range obs.events {
 		if ev.eventType == "tool_call_blocked" {

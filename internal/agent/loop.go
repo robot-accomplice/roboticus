@@ -1835,7 +1835,16 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		execToolName := l.resolveExecutableToolName(ctx, session, tc)
 		if !toolAllowedForTurnSurface(session, execToolName) {
 			l.resetReadOnlyExploration()
-			output := fmt.Sprintf("[Tool %s rejected]: this tool was not on the selected tool surface for the current turn", tc.Function.Name)
+			// Enumerate the on-surface tools so a weaker model pivots to an
+			// available equivalent instead of dead-ending. Manual exercise
+			// 2026-06-10: deepseek-v4-flash reached for `bash` to list a vault
+			// directory, got a bare "not on the surface" rejection, and gave up —
+			// while `list_directory` was pinned and ready. A bare rejection tells
+			// the model nothing to pivot to; listing the surface lets it recover.
+			output := fmt.Sprintf("[Tool %s rejected]: this tool is not on the selected tool surface for this turn.", tc.Function.Name)
+			if avail := selectedToolNamesForTurnSurface(session); len(avail) > 0 {
+				output += " Use one of the tools available this turn instead: " + strings.Join(avail, ", ") + "."
+			}
 			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
 				obs.RecordEvent("tool_call_blocked", "error",
 					"tool call blocked outside the selected tool surface",
