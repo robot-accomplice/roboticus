@@ -80,6 +80,32 @@ func isPriorEvidenceSynthesisTurn(lower string) bool {
 		containsAnyMarker(lower, []string{"affect the recommendation", "recommendation", "synthesize", "use those"})
 }
 
+// recallsPriorObservationTurn detects a continuation/correction turn that asks
+// the agent to RESTATE or CONTINUE from something it already observed earlier in
+// the session — "name one file you observed", "the doc you listed", "continue
+// the same task" — as opposed to a fresh inspection directive ("list the files
+// in X", "identify the docs you see"). The distinguishing signal is a
+// past-tense, second-person reference to the agent's own prior inspection act:
+// present-tense "you see"/"you can see" is a fresh look, not a recall, and is
+// intentionally excluded. A recall turn is truthfully answerable from the
+// conversation, so it must not carry a fresh in-turn inspection-evidence
+// obligation. Callers gate this on genuine prior in-session context so a
+// first-turn fabrication ("a file I observed" with no inspection ever) is still
+// caught.
+func recallsPriorObservationTurn(prompt string) bool {
+	lower := strings.ToLower(strings.TrimSpace(prompt))
+	if lower == "" {
+		return false
+	}
+	return containsAnyMarker(lower, []string{
+		"you observed", "you saw", "you found", "you listed",
+		"you noted", "you mentioned", "you identified", "you spotted",
+		"you reported", "you already", "observed earlier", "saw earlier",
+		"listed earlier", "noted earlier", "mentioned earlier",
+		"file you observed", "files you observed", "you observed there",
+	})
+}
+
 func referencesPriorInspectionRoot(content string) bool {
 	lower := strings.ToLower(strings.TrimSpace(content))
 	if lower == "" {

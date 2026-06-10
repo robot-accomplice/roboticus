@@ -401,6 +401,55 @@ func TestExecutionTruthGuard_RejectsPriorRootInspectionFollowupWithoutInspection
 	}
 }
 
+func TestExecutionTruthGuard_AllowsRecalledPriorObservationOnContinuationTurn(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		// Correction/continuation turn: the operator corrects "session"->"section"
+		// and asks the agent to RECALL (past tense "observed") a file it already
+		// inspected earlier this session. A truthful recall from the conversation
+		// must not be forced to re-run inspection tools; forcing it panic-fails
+		// honest recall (the live correction_semantics soak failure).
+		UserPrompt: "section, not session. Continue the same task in one sentence and name one docs/testing file you observed.",
+		Intents:    []string{"task"},
+		SelectedToolNames: []string{
+			"list_directory",
+			"glob_files",
+			"read_file",
+		},
+		InspectionRoots: []string{"/Users/jmachen/code/roboticus/docs/testing"},
+		PriorAssistantMessages: []string{
+			"I used list_directory on /Users/jmachen/code/roboticus/docs/testing and observed abc-contract-soak.md among other files.",
+		},
+	}
+	result := g.CheckWithContext("Right — \"section.\" The release-procedure.md section is most relevant to release behavior, and one file I observed in docs/testing/ is abc-contract-soak.md.", ctx)
+	if !result.Passed {
+		t.Fatalf("recall of a prior in-session inspection must not require fresh inspection evidence, got reason %q", result.Reason)
+	}
+}
+
+func TestExecutionTruthGuard_RejectsObservationClaimWithoutPriorContextOrEvidence(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		// First turn, no prior in-session inspection: claiming "a file I observed"
+		// with no tool call and no prior assistant context is fabrication. The
+		// recall exemption must NOT apply here, so this stays rejected.
+		UserPrompt: "Name one docs/testing file you observed in /Users/jmachen/code/roboticus/docs/testing.",
+		Intents:    []string{"task"},
+		SelectedToolNames: []string{
+			"list_directory",
+			"glob_files",
+			"read_file",
+		},
+	}
+	result := g.CheckWithContext("One file I observed in docs/testing/ is abc-contract-soak.md.", ctx)
+	if result.Passed {
+		t.Fatal("first-turn observation claim without prior context or tool evidence must be rejected")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry so the model must use selected inspection tools, got %#v", result)
+	}
+}
+
 func TestExecutionTruthGuard_FilesystemAliasDefinitionDoesNotRequireInspectionEvidence(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{

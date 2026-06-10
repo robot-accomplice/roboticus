@@ -534,6 +534,14 @@ func resolvedInspectionTaskRequiresEvidence(ctx *GuardContext) bool {
 	if isContextSettingOnlyTurn(ctx.UserPrompt) {
 		return false
 	}
+	// A continuation/correction turn that RECALLS a prior in-session inspection
+	// ("name one file you observed", "continue the same task") is truthfully
+	// answerable from the conversation; do not force a fresh inspection tool
+	// call. Grounded on real prior assistant context so a first-turn fabrication
+	// ("a file I observed" with no inspection ever) is still required to prove it.
+	if recallsPriorObservationTurn(ctx.UserPrompt) && len(ctx.PriorAssistantMessages) > 0 {
+		return false
+	}
 	if !inspectionPromptResolvesAgainstGuardContext(ctx) {
 		return false
 	}
