@@ -41,6 +41,119 @@ var turnSelfContainedHeldOut = []string{
 	"why do leaves change color in autumn?",
 }
 
+// Held-out topic-shift turns: none contain the signalsTopicChange lexical markers
+// (no "new topic", "different subject", "move on", "switch", "unrelated", ...) —
+// the semantic head exists precisely to catch these paraphrases.
+var turnTopicShiftHeldOut = []string{
+	"alright, that's settled. how is the backup rotation looking?",
+	"we can come back to the weather later — what's the wallet balance?",
+	"park that for now. walk me through your skill inventory",
+	"done with the news. next: are any cron jobs failing?",
+	"leaving the flight stuff behind, I want a security overview",
+	"that answers it. now show me what's eating disk space",
+	"shifting focus: how full is the memory store?",
+	"okay, next item on my list — server uptime",
+	"thanks. separate matter: did the migration finish?",
+	"good. now for something I've been meaning to ask about the scheduler",
+}
+
+// Held-out continuation turns: corrections, refinements, and evidence follow-ups —
+// the turns live-info inheritance exists for. A false topic-shift on these is the
+// regression vector (drops web-read routing mid-correction).
+var turnTopicContinuationHeldOut = []string{
+	"not that one, the smaller airport",
+	"I said Thursday, not Tuesday",
+	"the spelling is G-S-T-A-A-D",
+	"try the same search but in German",
+	"and what was it last month?",
+	"where did that figure come from?",
+	"narrow it to the last 24 hours",
+	"that source looks stale, find a newer one",
+	"add the URLs you pulled that from",
+	"wait, redo that with the corrected name",
+}
+
+func TestTurnTopicShiftCalibrationSoak(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+
+	ec := llm.NewEmbeddingClient(&llm.Provider{
+		Name:           "ollama",
+		URL:            "http://localhost:11434",
+		Format:         llm.FormatOpenAI,
+		EmbeddingPath:  "/api/embed",
+		EmbeddingModel: "nomic-embed-text",
+		IsLocal:        true,
+	})
+	if err := ec.Probe(ctx); err != nil {
+		t.Skipf("semantic embedder unreachable (%v); run `roboticus models provision-embedder`", err)
+	}
+	tc := NewTurnClassifier(ec)
+
+	margin := func(turns []string) []float64 {
+		out := make([]float64, 0, len(turns))
+		for _, s := range turns {
+			out = append(out, tc.Classify(ctx, s).TopicShiftMargin)
+		}
+		sort.Float64s(out)
+		return out
+	}
+	shift := margin(turnTopicShiftHeldOut)
+	cont := margin(turnTopicContinuationHeldOut)
+
+	stat := func(label string, xs []float64) (min, mean, max float64) {
+		min, max = xs[0], xs[len(xs)-1]
+		var sum float64
+		for _, x := range xs {
+			sum += x
+		}
+		mean = sum / float64(len(xs))
+		t.Logf("%-14s n=%d  min=%+.4f  mean=%+.4f  max=%+.4f", label, len(xs), min, mean, max)
+		return
+	}
+	shiftMin, _, _ := stat("TOPIC_SHIFT", shift)
+	_, _, contMax := stat("CONTINUATION", cont)
+
+	best, bestF1 := 0.0, -1.0
+	for c := -0.10; c <= 0.20; c += 0.005 {
+		tp, fp, fn := 0, 0, 0
+		for _, m := range shift {
+			if m >= c {
+				tp++
+			} else {
+				fn++
+			}
+		}
+		for _, m := range cont {
+			if m >= c {
+				fp++
+			}
+		}
+		if tp == 0 {
+			continue
+		}
+		prec := float64(tp) / float64(tp+fp)
+		rec := float64(tp) / float64(tp+fn)
+		f1 := 2 * prec * rec / (prec + rec)
+		if f1 > bestF1 {
+			bestF1, best = f1, c
+		}
+	}
+	gapMid := (shiftMin + contMax) / 2
+	t.Logf("SEPARATION: shift.min=%+.4f cont.max=%+.4f  gap=%+.4f", shiftMin, contMax, shiftMin-contMax)
+	t.Logf("RECOMMEND TurnTopicShiftThreshold: best-F1=%+.4f (F1=%.2f)  gap-mid=%+.4f", best, bestF1, gapMid)
+	if shiftMin <= contMax {
+		t.Logf("WARNING: classes overlap on held-out set (shift.min <= cont.max); threshold will trade precision/recall — review exemplars")
+	}
+	// Regression guard at the shipped threshold: no held-out continuation may
+	// cross it (false topic-shift = lost live-info inheritance mid-correction).
+	for i, m := range cont {
+		if m >= TurnTopicShiftThreshold {
+			t.Errorf("continuation %d crossed TurnTopicShiftThreshold (%.4f >= %.4f) — false topic-shift would drop web-read inheritance", i, m, TurnTopicShiftThreshold)
+		}
+	}
+}
+
 func TestTurnClassifierCalibrationSoak(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()

@@ -47,6 +47,8 @@ type Session struct {
 	turnWeight         string
 	turnToolProfile    string
 	turnPolicyReason   string
+	turnRequiresTool   float64
+	turnTopicShift     float64
 	sourceArtifacts    []string
 	expectedArtifacts  []string
 	expectedSourceURLs []string
@@ -371,6 +373,22 @@ func (s *Session) SetTurnEnvelopePolicy(weight, toolProfile, reason string) {
 	s.turnWeight = weight
 	s.turnToolProfile = toolProfile
 	s.turnPolicyReason = reason
+}
+
+// SetTurnClassificationMargins records the embedding turn-classifier margins
+// computed once at decomposition so later turn consumers (policy content
+// derivation, guard context assembly) reuse the same classification instead of
+// re-embedding. Stored as primitives because the TurnClassification type lives
+// in the pipeline package (which imports this one).
+func (s *Session) SetTurnClassificationMargins(requiresTool, topicShift float64) {
+	s.turnRequiresTool = requiresTool
+	s.turnTopicShift = topicShift
+}
+
+// TurnClassificationMargins returns the per-turn classifier margins recorded by
+// SetTurnClassificationMargins (zero values when no classifier ran).
+func (s *Session) TurnClassificationMargins() (requiresTool, topicShift float64) {
+	return s.turnRequiresTool, s.turnTopicShift
 }
 
 // TurnWeight returns the pipeline-selected turn weight for the active turn.

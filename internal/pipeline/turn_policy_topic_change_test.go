@@ -1,6 +1,9 @@
 package pipeline
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // An explicit topic change must break live-info (web-read) inheritance, even when
 // the turn opens with a correction-shaped cue. Regression for the cron tool being
@@ -29,5 +32,40 @@ func TestLooksLikeFreshExternalInfoContinuation_TopicChangeBreaksInheritance(t *
 		if !LooksLikeFreshExternalInfoContinuation(c) {
 			t.Errorf("genuine correction/continuation must still inherit: %q", c)
 		}
+	}
+}
+
+// A semantic topic-shift (embedding classifier margin recorded on the session at
+// decomposition) must break live-info inheritance the same way the lexical
+// markers do — paraphrase coverage beyond the magic-word list. The margin is
+// injected directly here (deterministic); real semantic separation is validated
+// by TestTurnTopicShiftCalibrationSoak against the pinned embedder.
+func TestEffectiveTurnPolicyContent_SemanticTopicShiftBreaksInheritance(t *testing.T) {
+	// Correction-shaped turn that the lexical lists read as a continuation.
+	content := "Actually, that's settled — how is the backup rotation looking?"
+	if !LooksLikeFreshExternalInfoContinuation(content) {
+		t.Fatalf("precondition: %q must read as continuation lexically (starts with %q)", content, "actually, ")
+	}
+
+	sess := NewSession("test-semantic-topic-shift", "duncan", "Duncan")
+	sess.AddUserMessage("what's the weather in Geneva right now?")
+	sess.AddAssistantMessage("It is 18C and clear in Geneva.", nil)
+	sess.AddUserMessage(content)
+
+	// Without a recorded topic-shift margin the prior live-info turn is inherited.
+	if got := EffectiveTurnPolicyContent(content, sess); !strings.Contains(got, "Geneva") {
+		t.Fatalf("without semantic margin the prior live-info turn must be inherited, got %q", got)
+	}
+
+	// With a topic-shift margin at/above threshold, inheritance breaks.
+	sess.SetTurnClassificationMargins(0, TurnTopicShiftThreshold)
+	if got := EffectiveTurnPolicyContent(content, sess); got != content {
+		t.Fatalf("semantic topic-shift must break inheritance, got %q", got)
+	}
+
+	// Below threshold, inheritance is preserved (advisory, precision-biased).
+	sess.SetTurnClassificationMargins(0, TurnTopicShiftThreshold/2)
+	if got := EffectiveTurnPolicyContent(content, sess); !strings.Contains(got, "Geneva") {
+		t.Fatalf("sub-threshold margin must not break inheritance, got %q", got)
 	}
 }

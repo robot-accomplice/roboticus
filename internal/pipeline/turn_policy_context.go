@@ -18,6 +18,14 @@ func EffectiveTurnPolicyContent(content string, sess *Session) string {
 	if sess == nil || !LooksLikeFreshExternalInfoContinuation(content) {
 		return content
 	}
+	// Semantic topic-shift (embedding turn classifier, recorded at decomposition)
+	// breaks inheritance the same way the lexical markers do, extending coverage
+	// to paraphrases ("alright, that's settled — how is the backup rotation
+	// looking?") the signalsTopicChange list misses. Margins are zero when no
+	// classifier ran, so this is a no-op for classifier-less callers.
+	if _, topicShift := sess.TurnClassificationMargins(); topicShift >= TurnTopicShiftThreshold {
+		return content
+	}
 	if prior := latestPriorFreshExternalUserTurn(content, sess.Messages()); prior != "" {
 		return content + priorLiveInfoPolicyNote + prior
 	}

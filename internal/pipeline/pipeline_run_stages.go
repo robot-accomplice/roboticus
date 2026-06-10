@@ -287,6 +287,12 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	}
 	agentSkills = append(agentSkills, RuntimeCapabilityLexiconFromPruner(p.pruner)...)
 	pc.synthesis = SynthesizeTaskState(pc.content, pc.session.TurnCount(), agentSkills)
+	// Classify the turn once (single embed) and record the margins on the
+	// session: policy-content derivation (semantic topic-shift breaking
+	// live-info inheritance), guard-context assembly, and the force-tool-call
+	// decision below all consume the same classification.
+	turnCl := p.turnClassifier.Classify(ctx, pc.content)
+	pc.session.SetTurnClassificationMargins(turnCl.RequiresToolMargin, turnCl.TopicShiftMargin)
 	policyContent := EffectiveTurnPolicyContent(pc.content, pc.session)
 	perception := BuildPerception(policyContent, pc.synthesis)
 	pc.policy = DeriveTurnEnvelopePolicyWithPerception(policyContent, pc.synthesis, perception, pc.session.TurnCount())
@@ -337,9 +343,9 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 		// model call the tool instead of narrating, without depending on a guard
 		// catching the narration after the fact, and generalizes across tools rather
 		// than keyword-matching. Skipped on light/conversational turns.
-		if p.turnClassifier != nil && pc.policy.Weight != TurnWeightLight &&
+		if pc.policy.Weight != TurnWeightLight &&
 			len(pc.session.RequiredActionEvidence()) == 0 &&
-			p.turnClassifier.Classify(ctx, pc.content).RequiresToolGrounding() {
+			turnCl.RequiresToolGrounding() {
 			pc.session.SetForceToolCall(true)
 		}
 		pc.session.SetSourceArtifacts(artifactContract.SourceInputs)
