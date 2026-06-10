@@ -369,7 +369,13 @@ LOG_MONITOR_PATTERNS = [
     LogMonitorPattern(
         "malformed_tool_call_history",
         "release_gate",
-        re.compile(r"(?i)(assistant message with ['\"]tool_calls['\"] must be followed|tool_call_ids? did not have response|malformed (assistant[._])?tool_calls?|malformed .*tool_call_id|malformed .*role=tool|orphaned .*tool_calls?)"),
+        # The orphaned-tool_calls alternative must keep "orphaned" ADJACENT to
+        # "tool_call(s)" (optionally "assistant"): provider 400s read "orphaned
+        # tool_calls ...". An unbounded `orphaned .*tool_calls?` spanned from
+        # model PROSE to the zerolog field name on one line ("dozens of orphaned
+        # tasks (swaps, ...)" ... "tool_calls=0") and flagged a healthy reflection
+        # as a release-gate finding (2026-06-10 b8-continuity-verify run).
+        re.compile(r"(?i)(assistant message with ['\"]tool_calls['\"] must be followed|tool_call_ids? did not have response|malformed (assistant[._])?tool_calls?|malformed .*tool_call_id|malformed .*role=tool|orphaned\s+(?:assistant\s+)?tool_calls?)"),
     ),
     LogMonitorPattern(
         "stale_retry_attempt",

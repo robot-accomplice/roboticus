@@ -21,6 +21,11 @@ func TestBehaviorSoakLogMonitor_ClassifiesReleaseGateFindings(t *testing.T) {
 		`{"level":"warn","message":"database quick_check failed: fts5: corruption found reading blob 1924145348609 from table \"memory_fts\""}`,
 		`2026-05-10T11:09:12+02:00 WRN internal/db/maintenance.go:52 > database live quick_check failed but consistent snapshot verified; treating as transient live FTS/WAL check live_quick_check=["fts5: corruption found reading blob 1786706395137 from table \"memory_fts\""]`,
 		`{"level":"warn","message":"assistant message with 'tool_calls' must be followed by tool messages responding to each 'tool_call_id'"}`,
+		`{"level":"warn","message":"provider rejected request: orphaned tool_calls detected in conversation history"}`,
+		// Healthy reflection whose PROSE says "orphaned tasks" on a line that also
+		// carries the zerolog tool_calls=0 field — must NOT be flagged (the old
+		// unbounded `orphaned .*tool_calls?` spanned prose-to-field and misfired).
+		`2026-06-10T16:07:01+04:00 INF internal/agent/loop.go:1481 > agent loop: reflection response received content_len=743 content_preview="Based on the observable runtime state — three untracked Go projects languishing without version control, dozens of orphaned tasks (swaps, tax payouts, audits, bounties) stuck in pending" finish_reason=stop llm=deepseek/deepseek-v4-flash tool_calls=0 turn=2`,
 		`2026-05-08T11:54:26+02:00 WRN internal/pipeline/pipeline.go:337 > a retry model attempt is still running after an earlier response phase=retry_attempt_wait running_for=29982.095792 scope=model_attempt stage=inference`,
 		`2026-05-08T11:55:48+02:00 WRN provider failed, trying next llm=moonshot/kimi-k2.6 provider=moonshot model=kimi-k2.6`,
 		`2026-05-20T19:00:00+02:00 INF internal/agent/loop.go:736 > agent loop: LLM response received content_len=356 content_preview="It seems there was an attempt to retrieve weather information for Mayran, Switzerland. However, the command may have been malformed or incorrect since it didn't return a valid response structure." finish_reason=stop llm=ollama/phi4-mini:latest`,
@@ -55,8 +60,8 @@ print(json.dumps(mod.scan_soak_log(log_path), sort_keys=True))
 	if got["available"] != true {
 		t.Fatalf("available = %v", got["available"])
 	}
-	if int(got["release_gate_findings"].(float64)) != 3 {
-		t.Fatalf("release_gate_findings = %v, want 3\n%s", got["release_gate_findings"], out)
+	if int(got["release_gate_findings"].(float64)) != 4 {
+		t.Fatalf("release_gate_findings = %v, want 4\n%s", got["release_gate_findings"], out)
 	}
 	if int(got["stress_only_findings"].(float64)) != 5 {
 		t.Fatalf("stress_only_findings = %v, want 5\n%s", got["stress_only_findings"], out)
