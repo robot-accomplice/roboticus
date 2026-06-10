@@ -56,6 +56,24 @@ foundation. See `docs/releases/v1.1.0-release-notes.md` for the full notes.
   (`db.maintenance.run`, online-safe incremental vacuum) instead of opening the
   live database from a second process — removing a cross-process write path that
   was itself an FTS-corruption vector.
+- Semantic turn classifier: five embedding-centroid heads replace the brittle
+  phrase-list turn heuristics, each calibrated and soak-gated against the pinned
+  embedder. A tool-grounded turn proactively forces `tool_choice=required` so a
+  weak model calls the tool instead of narrating; a semantic topic shift breaks
+  live-info (web-read) inheritance beyond the lexical markers; marker-less short
+  imperatives are rescued from the conversational fallthrough; and
+  scheduling-vs-web routing ties resolve semantically (explicit URLs stay web).
+  Lexical signals remain the floor — the classifier only extends coverage.
+- Adversarial regression harness: permanent, deterministic gate cases distilled
+  from every live-surfaced behavioral defect (cron memory grounding,
+  execution-truth historical reporting, rerun-as-action, topic-switch routing,
+  turn-collapse, transport leaks), run against an isolated clone of a hydrated
+  instance with seeded scheduler and stale-memory fixtures.
+- Config hot-reload: the daemon watches `roboticus.toml`, validates, and applies
+  changes across registered component reloaders with batch rollback on failure,
+  emitting config lifecycle events to the dashboard. Reloads load with boot-path
+  parity (provider-pack + bundled merges) so merge-supplied behavior flags
+  survive a reload; log level is the first hot-applied setting.
 
 ### Fixed
 
@@ -81,6 +99,38 @@ foundation. See `docs/releases/v1.1.0-release-notes.md` for the full notes.
   `last_status`/`next_run`) and the agent is steered to report it rather than
   claim jobs are "functioning as designed" without evidence; inert `action:"noop"`
   cron jobs are rejected at the creation boundary.
+- Conversational turn-collapse ("Yes, please do" answered with a stale greeting):
+  both response-cache tiers now bypass context-dependent conversational turns
+  (acknowledgements, affirmations, continuations, short follow-ups) for lookup
+  and store, so a cached reply can never displace an answer that depends on the
+  prior turn.
+- Stale durable memory no longer overrides live tool evidence: volatile
+  tool-event outputs (one-time mutations, failures, transport noise) are kept
+  out of durable memory at formation; recalled context carries an explicit
+  live-evidence-precedence caveat; and `mechanic --repair` quarantines
+  pre-existing volatile rows including promoted ones, reaping every derived
+  projection (memory index, FTS, and the embeddings vector index) so quarantined
+  content cannot resurface through search.
+- Tool-grounded turns on local models: local OpenAI-compatible servers (ollama,
+  vllm, sglang, llama-cpp, docker-model-runner) don't honor
+  `tool_choice=required`; the bundled provider defaults now declare it so the
+  request degrades to `auto` instead of the service hard-failing every local
+  tool turn into a "no tool-capable model" message. A model that *accepts*
+  `required` and ignores it is still distrusted and failed loud.
+- `execution_truth` no longer rejects honest third-person/historical status
+  reporting; short imperatives ("rerun the daily briefing now") route as actions
+  rather than small talk; an explicit topic change no longer inherits the prior
+  turn's web-research tool routing.
+- Web-evidence summaries can no longer surface raw HTTP response headers:
+  leading header blocks are stripped positionally (redirect-chain aware), with
+  standard single-token header names (`Allow`, `Link`, …) filtered as
+  defense-in-depth.
+- Wallet liveness: a failed transaction build or broadcast now rolls back the
+  optimistically allocated nonce, so one transient RPC failure can no longer
+  wedge every subsequent transaction behind a phantom nonce gap until restart.
+- Session deletion is transactional: the cascade across turns, tool calls,
+  traces, and messages commits atomically and surfaces errors instead of
+  silently orphaning child rows under a deleted session.
 
 ### Removed
 
