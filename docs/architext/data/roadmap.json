@@ -56,6 +56,21 @@
         "commit a027bb5b (local tool-choice fix that exposed the floor)",
         "scripts/run-agent-behavior-soak.py check_fresh_external_info_tool_evidence + check_proactive_action_liveness (the floor checks)"
       ]
+    },
+    {
+      "id": "split-oversized-daemon-files",
+      "title": "Split internal/daemon/daemon.go and daemon_subsystems.go by responsibility (500-line cap)",
+      "summary": "internal/daemon/daemon.go (~1356 lines) and internal/daemon/daemon_subsystems.go (~809 lines) both exceed the project's ~500-line file cap. daemon.go mixes the Daemon struct/lifecycle (New/Start/Stop/RunInteractive), the 12-step subsystem construction sequence, service-manager integration (kardianos), and PID-file handling; daemon_subsystems.go mixes run()'s subsystem startup orchestration with heartbeat builders (treasury/consolidation/maintenance) and cron delivery helpers. Split by responsibility (construction vs lifecycle vs service integration vs heartbeats) following the existing pattern of focused files (config_reload.go, banner.go, pidfile.go). Deferred from the v1.1.0 cycle deliberately: it is a large mechanical refactor touching the daemon boot path mid-release-stabilization, where regression risk outweighs the structural benefit; sequenced after v1.1.0 ships. Surfaced by the file-size convention hook during the 2026-06-10 config hot-reload wiring (which already placed its new logic in a separate file rather than growing the oversized ones).",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "low",
+      "section": "Architecture debt",
+      "dateAdded": "2026-06-10T00:00:00.000Z",
+      "evidence": [
+        "internal/daemon/daemon.go (~1356 lines vs ~500 cap)",
+        "internal/daemon/daemon_subsystems.go (~809 lines vs ~500 cap)",
+        "go-package-conventions file-size hook findings during commit 3a7ca5ac"
+      ]
     }
   ]
 }
