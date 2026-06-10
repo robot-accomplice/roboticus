@@ -67,10 +67,22 @@ func DeriveTurnEnvelopePolicyClassified(content string, synthesis TaskSynthesis,
 		looksLikeBoundedAuthoringTask(lower) ||
 		looksLikeFilesystemAuthoringTurn(lower)
 	allowAuthorityMutation := requiresExplicitAuthorityMutation(content)
-	requiresScheduling := looksLikeSchedulingTask(lower) ||
-		(cl.LeansScheduling() && !isContextSettingOnlyTurn(lower))
 	requiresInspection := looksLikeFocusedInspectionTurn(content)
 	requiresAnalysisAuthoring := looksLikeInspectionBackedArtifactAuthoring(content)
+	// The FUZZY embedding scheduling-lean must not steal a turn that carries an
+	// explicit filesystem obligation (artifact-write, inspection, or
+	// inspection-backed authoring). Live freeze-break soak exposed two misroutes
+	// the lean caused: "Create a Markdown note at tmp/x.md ... write the file" and
+	// the inspection continuation "section, not session ... name one docs/testing
+	// file you observed" both scored as scheduling-leaning, so the scheduling case
+	// preempted the correct case — RequireArtifactWrite / the inspection profile
+	// were never set, and write_file / list_directory were pruned off the surface
+	// and rejected. An EXPLICIT scheduling keyword (looksLikeSchedulingTask) still
+	// wins (a genuine "set up a cron that writes report.md" is unaffected); only the
+	// margin-only lean yields to a stronger explicit filesystem obligation.
+	requiresScheduling := looksLikeSchedulingTask(lower) ||
+		(cl.LeansScheduling() && !isContextSettingOnlyTurn(lower) &&
+			!requiresArtifactWrite && !requiresInspection && !requiresAnalysisAuthoring)
 	requiresWebRead := perception.SourceOfTruth == SourceExternal && IsFreshExternalInfoRequest(content)
 	// Scheduling-vs-web tie-break: web-read wins by case order below, which was
 	// the live-verified misroute for scheduler questions that also smell like

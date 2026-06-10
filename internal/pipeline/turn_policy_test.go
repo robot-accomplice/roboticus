@@ -27,6 +27,36 @@ func TestDeriveTurnEnvelopePolicy_LightweightConversationalTurn(t *testing.T) {
 	}
 }
 
+func TestDeriveTurnEnvelopePolicy_FuzzySchedulingLeanYieldsToFilesystemObligation(t *testing.T) {
+	// Live freeze-break soak: the embedding scheduling classifier scored both an
+	// artifact-write turn and an inspection-continuation turn as scheduling-leaning,
+	// so the scheduling case preempted the correct routing and the needed
+	// filesystem tool was pruned off the surface and rejected. The fuzzy lean must
+	// yield to an explicit filesystem obligation; an explicit scheduling keyword
+	// still wins.
+	leans := TurnClassification{Classified: true, SchedulingVsWebMargin: TurnSchedulingThreshold + 0.1}
+	syn := TaskSynthesis{Intent: "task", Complexity: "moderate", PlannedAction: "execute_directly"}
+
+	writePrompt := "Create a short Markdown note at tmp/x.md about a topic and actually write the file."
+	pol := DeriveTurnEnvelopePolicyClassified(writePrompt, syn, BuildPerception(writePrompt, syn), 1, leans)
+	if pol.ToolProfile == ToolProfileFocusedScheduling || !pol.RequireArtifactWrite {
+		t.Fatalf("scheduling-leaning artifact-write turn must route to artifact-write, not scheduling: profile=%q requireArtifactWrite=%v", pol.ToolProfile, pol.RequireArtifactWrite)
+	}
+
+	inspectPrompt := "Continue the same task in one sentence and name one docs/testing file you observed."
+	pol2 := DeriveTurnEnvelopePolicyClassified(inspectPrompt, syn, BuildPerception(inspectPrompt, syn), 1, leans)
+	if pol2.ToolProfile == ToolProfileFocusedScheduling {
+		t.Fatalf("scheduling-leaning inspection turn must not route to scheduling: profile=%q", pol2.ToolProfile)
+	}
+
+	// An EXPLICIT scheduling keyword still routes to scheduling even with a write-ish path mention.
+	cronPrompt := "set up a cron job every morning to summarize overnight alerts"
+	pol3 := DeriveTurnEnvelopePolicyClassified(cronPrompt, syn, BuildPerception(cronPrompt, syn), 1, leans)
+	if pol3.ToolProfile != ToolProfileFocusedScheduling {
+		t.Fatalf("explicit scheduling keyword must still route to scheduling; got %q", pol3.ToolProfile)
+	}
+}
+
 func TestDeriveTurnEnvelopePolicy_ArtifactWriteRequiredAcrossClassifiedIntents(t *testing.T) {
 	// An explicit artifact-write turn must carry RequireArtifactWrite (-> the
 	// write-tool pin) regardless of how synthesis labels the intent. Live
