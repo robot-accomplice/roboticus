@@ -34,6 +34,8 @@ type TurnClassifier struct {
 	intentAction      []float32
 	intentQuestion    []float32
 	intentSocial      []float32
+	schedulingTurn    []float32
+	liveWebTurn       []float32
 }
 
 // NewTurnClassifier builds a classifier over the given embedding client. A nil
@@ -172,6 +174,39 @@ var intentSocialExemplars = []string{
 	"talk later",
 }
 
+// schedulingTurnExemplars: turns about the agent's OWN scheduler — job status,
+// cadence, mutations — phrased without the looksLikeSchedulingTask markers
+// ("cron", "schedule ", "ticker"). The live bug class: such turns either missed
+// the scheduling profile or, when they also smelled like live info, lost the
+// scheduling-vs-web tie (web-read wins by case order) and routed to web tools.
+var schedulingTurnExemplars = []string{
+	"is the nightly briefing still going out on time?",
+	"the morning digest never arrived today",
+	"push the cleanup to 3am",
+	"how often does the backup actually fire?",
+	"pause the hourly summary while I'm traveling",
+	"did the weekly report job fire on monday?",
+	"move the maintenance window to the weekend",
+	"why did this morning's briefing come twice?",
+	"make the digest daily instead of weekly",
+	"which of your recurring jobs failed recently?",
+}
+
+// liveWebTurnExemplars: turns needing genuinely external/public live data —
+// the web-read profile's home turf.
+var liveWebTurnExemplars = []string{
+	"what's the latest on the franc exchange rate?",
+	"any news from the security wires this morning?",
+	"look up the weather in Basel",
+	"what are people saying about the new release?",
+	"check the provider's status page",
+	"find the current price of bitcoin",
+	"what happened in the markets overnight?",
+	"search for recent CVEs affecting sqlite",
+	"is the airline reporting delays out of Geneva today?",
+	"pull the headline inflation number for May",
+}
+
 func (c *TurnClassifier) ensureCentroids(ctx context.Context) {
 	c.once.Do(func() {
 		c.requiresTool = computeCentroid(ctx, c.ec, requiresToolExemplars)
@@ -181,6 +216,8 @@ func (c *TurnClassifier) ensureCentroids(ctx context.Context) {
 		c.intentAction = computeCentroid(ctx, c.ec, intentActionExemplars)
 		c.intentQuestion = computeCentroid(ctx, c.ec, intentQuestionExemplars)
 		c.intentSocial = computeCentroid(ctx, c.ec, intentSocialExemplars)
+		c.schedulingTurn = computeCentroid(ctx, c.ec, schedulingTurnExemplars)
+		c.liveWebTurn = computeCentroid(ctx, c.ec, liveWebTurnExemplars)
 	})
 }
 
@@ -206,6 +243,10 @@ type TurnClassification struct {
 	// IntentQuestionMargin is cos(turn, intentQuestion) minus the best competing
 	// intent centroid (action or social). Positive leans information-seeking.
 	IntentQuestionMargin float64
+	// SchedulingVsWebMargin is cos(turn, schedulingTurn) - cos(turn, liveWebTurn).
+	// Positive leans "this is about the agent's own scheduler", negative leans
+	// "this needs live public web data".
+	SchedulingVsWebMargin float64
 }
 
 // TurnRequiresToolThreshold is the minimum REQUIRES_TOOL margin for a turn to be
@@ -287,6 +328,26 @@ func (tc TurnClassification) LeansQuestion() bool {
 	return tc.Classified && tc.IntentQuestionMargin >= TurnIntentQuestionThreshold
 }
 
+// TurnSchedulingThreshold is the minimum SCHEDULING_VS_WEB margin for a turn to
+// (a) count as a scheduling turn when the looksLikeSchedulingTask markers miss
+// it, and (b) win the scheduling-vs-web tie that web-read otherwise takes by
+// case order — except when the turn carries an explicit URL, which is
+// unambiguously web. Calibrated against the pinned nomic-embed-text embedder
+// via TestTurnSchedulingVsWebCalibrationSoak: held-out marker-less scheduler
+// turns min +0.0292, live-web turns max -0.0149 (gap 0.0441, clean separation);
+// the cut 0.02 sits in the gap, biased toward the scheduling side for precision
+// (~0.035 clearance over the strongest web turn vs ~0.009 under the weakest
+// scheduler turn) — hijacking a genuine web request to the 4-tool scheduling
+// envelope is the costlier error. The soak asserts both boundaries at the
+// shipped value. Re-derive on embedder change.
+const TurnSchedulingThreshold = 0.02
+
+// LeansScheduling reports whether the turn semantically reads as being about
+// the agent's own scheduler rather than live public web data.
+func (tc TurnClassification) LeansScheduling() bool {
+	return tc.Classified && tc.SchedulingVsWebMargin >= TurnSchedulingThreshold
+}
+
 // Classify embeds the user turn once and returns its head margins. Returns the zero
 // TurnClassification (all margins 0) when the classifier or embedding client is nil,
 // the text is blank, or a centroid could not be computed — callers then fall back to
@@ -315,6 +376,9 @@ func (c *TurnClassifier) Classify(ctx context.Context, userText string) TurnClas
 		social := llm.CosineSimilarity(vec, c.intentSocial)
 		out.IntentActionMargin = action - max(question, social)
 		out.IntentQuestionMargin = question - max(action, social)
+	}
+	if c.schedulingTurn != nil && c.liveWebTurn != nil {
+		out.SchedulingVsWebMargin = llm.CosineSimilarity(vec, c.schedulingTurn) - llm.CosineSimilarity(vec, c.liveWebTurn)
 	}
 	return out
 }

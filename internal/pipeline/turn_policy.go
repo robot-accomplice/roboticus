@@ -50,6 +50,16 @@ func DeriveTurnEnvelopePolicy(content string, synthesis TaskSynthesis, sessionTu
 }
 
 func DeriveTurnEnvelopePolicyWithPerception(content string, synthesis TaskSynthesis, perception PerceptionArtifact, sessionTurns int) TurnEnvelopePolicy {
+	return DeriveTurnEnvelopePolicyClassified(content, synthesis, perception, sessionTurns, TurnClassification{})
+}
+
+// DeriveTurnEnvelopePolicyClassified is DeriveTurnEnvelopePolicyWithPerception
+// with the turn's embedding classification. A decisive scheduling-vs-web margin
+// (a) counts marker-less scheduler turns as scheduling and (b) wins the
+// scheduling-vs-web tie that the web-read case otherwise takes by case order —
+// unless the turn carries an explicit URL, which is unambiguously web. A zero
+// classification degrades to the lexical-only behavior.
+func DeriveTurnEnvelopePolicyClassified(content string, synthesis TaskSynthesis, perception PerceptionArtifact, sessionTurns int, cl TurnClassification) TurnEnvelopePolicy {
 	words := len(strings.Fields(strings.TrimSpace(content)))
 	lower := strings.ToLower(content)
 	requiresArtifactWrite := len(ParseExpectedArtifactSpecs(content)) > 0 ||
@@ -57,10 +67,18 @@ func DeriveTurnEnvelopePolicyWithPerception(content string, synthesis TaskSynthe
 		looksLikeBoundedAuthoringTask(lower) ||
 		looksLikeFilesystemAuthoringTurn(lower)
 	allowAuthorityMutation := requiresExplicitAuthorityMutation(content)
-	requiresScheduling := looksLikeSchedulingTask(lower)
+	requiresScheduling := looksLikeSchedulingTask(lower) ||
+		(cl.LeansScheduling() && !isContextSettingOnlyTurn(lower))
 	requiresInspection := looksLikeFocusedInspectionTurn(content)
 	requiresAnalysisAuthoring := looksLikeInspectionBackedArtifactAuthoring(content)
 	requiresWebRead := perception.SourceOfTruth == SourceExternal && IsFreshExternalInfoRequest(content)
+	// Scheduling-vs-web tie-break: web-read wins by case order below, which was
+	// the live-verified misroute for scheduler questions that also smell like
+	// live info. A decisive scheduling margin flips the tie — except for turns
+	// with an explicit URL, where web intent is not in question.
+	if requiresWebRead && requiresScheduling && cl.LeansScheduling() && !containsExplicitURL(lower) {
+		requiresWebRead = false
+	}
 	requiresWebSourceAuthoring := requiresArtifactWrite && requiresWebRead
 	requiresToolDemonstration := looksLikeToolDemonstrationTurn(lower)
 	requiresMemoryBackedAction := looksLikeMemoryBackedActionTask(lower)
@@ -821,6 +839,15 @@ func looksLikeSubagentDelegationTask(lower string) bool {
 		strings.Contains(lower, "roster") ||
 		strings.Contains(lower, "specialist")
 	return hasDelegationVerb && hasAgentRef
+}
+
+// containsExplicitURL reports whether the turn carries a literal URL — the
+// unambiguous web-read signal that the scheduling-vs-web tie-break must never
+// override (mirrors the URL fast-path in IsFreshExternalInfoRequest).
+func containsExplicitURL(lower string) bool {
+	return strings.Contains(lower, "http://") ||
+		strings.Contains(lower, "https://") ||
+		strings.Contains(lower, "www.")
 }
 
 func looksLikeSchedulingTask(lower string) bool {

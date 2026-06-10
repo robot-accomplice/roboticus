@@ -260,6 +260,76 @@ func TestTurnIntentCalibrationSoak(t *testing.T) {
 	}
 }
 
+// Held-out scheduling turns: about the agent's own scheduler, phrased without
+// the looksLikeSchedulingTask markers ("cron", "schedule ", "reminder",
+// "ticker"). Held-out web turns: genuinely external live data.
+var turnSchedulingHeldOut = []string{
+	"did the overnight digest actually go out?",
+	"the 6am briefing showed up an hour late",
+	"make the cleanup job weekly instead of daily",
+	"how many of your recurring jobs are paused?",
+	"skip tomorrow's morning summary",
+	"the backup keeps firing twice a night",
+	"when is the next maintenance run due?",
+	"retire the old report job, it's obsolete",
+}
+
+var turnLiveWebHeldOut = []string{
+	"what's the dollar doing against the euro today?",
+	"any fresh advisories on the security feeds?",
+	"how hot is it in Lugano right now?",
+	"what's trending in the AI news cycle?",
+	"grab the latest release notes from the vendor site",
+	"are the trains out of Zurich running on time?",
+	"what did the central bank announce this morning?",
+	"look for reviews of that new laptop",
+}
+
+func TestTurnSchedulingVsWebCalibrationSoak(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+
+	ec := llm.NewEmbeddingClient(&llm.Provider{
+		Name:           "ollama",
+		URL:            "http://localhost:11434",
+		Format:         llm.FormatOpenAI,
+		EmbeddingPath:  "/api/embed",
+		EmbeddingModel: "nomic-embed-text",
+		IsLocal:        true,
+	})
+	if err := ec.Probe(ctx); err != nil {
+		t.Skipf("semantic embedder unreachable (%v); run `roboticus models provision-embedder`", err)
+	}
+	tc := NewTurnClassifier(ec)
+
+	margin := func(turns []string) []float64 {
+		out := make([]float64, 0, len(turns))
+		for _, s := range turns {
+			out = append(out, tc.Classify(ctx, s).SchedulingVsWebMargin)
+		}
+		sort.Float64s(out)
+		return out
+	}
+	sched := margin(turnSchedulingHeldOut)
+	web := margin(turnLiveWebHeldOut)
+
+	t.Logf("SCHEDULING n=%d  min=%+.4f max=%+.4f", len(sched), sched[0], sched[len(sched)-1])
+	t.Logf("LIVE_WEB   n=%d  min=%+.4f max=%+.4f", len(web), web[0], web[len(web)-1])
+	t.Logf("SEPARATION: sched.min=%+.4f web.max=%+.4f gap=%+.4f", sched[0], web[len(web)-1], sched[0]-web[len(web)-1])
+
+	// Regression guards at the shipped threshold.
+	for i, m := range sched {
+		if m < TurnSchedulingThreshold {
+			t.Errorf("held-out marker-less scheduler turn %d below TurnSchedulingThreshold (%.4f < %.4f) — would lose the scheduling profile/tie-break", i, m, TurnSchedulingThreshold)
+		}
+	}
+	for i, m := range web {
+		if m >= TurnSchedulingThreshold {
+			t.Errorf("held-out live-web turn %d crossed TurnSchedulingThreshold (%.4f >= %.4f) — web request would be hijacked to the scheduling profile", i, m, TurnSchedulingThreshold)
+		}
+	}
+}
+
 func maxF(a, b float64) float64 {
 	if a > b {
 		return a

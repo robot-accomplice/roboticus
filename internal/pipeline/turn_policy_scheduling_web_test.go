@@ -1,0 +1,53 @@
+package pipeline
+
+import "testing"
+
+// Semantic scheduling-vs-web: a decisive scheduling margin (injected directly —
+// real separation is validated by TestTurnSchedulingVsWebCalibrationSoak) must
+// (a) give marker-less scheduler turns the focused scheduling envelope, and
+// (b) win the scheduling-vs-web tie that web-read otherwise takes by case
+// order — except when the turn carries an explicit URL.
+func TestDeriveTurnEnvelopePolicyClassified_SchedulingVsWeb(t *testing.T) {
+	derive := func(content string, cl TurnClassification) TurnEnvelopePolicy {
+		synthesis := SynthesizeTaskState(content, 1, nil)
+		return DeriveTurnEnvelopePolicyClassified(content, synthesis, BuildPerception(content, synthesis), 1, cl)
+	}
+	schedCl := TurnClassification{Classified: true, SchedulingVsWebMargin: TurnSchedulingThreshold}
+
+	// (a) Marker-less scheduler action: no "cron"/"schedule "/"reminder" marker,
+	// lexically not a scheduling task. The decisive margin must put it on the
+	// focused scheduling envelope.
+	markerless := "retire the old report job, it's obsolete"
+	if got := derive(markerless, TurnClassification{}).ToolProfile; got == ToolProfileFocusedScheduling {
+		t.Fatalf("precondition: %q must not reach the scheduling profile lexically, got %q", markerless, got)
+	}
+	if got := derive(markerless, schedCl).ToolProfile; got != ToolProfileFocusedScheduling {
+		t.Fatalf("decisive scheduling margin must select the scheduling envelope for %q, got %q", markerless, got)
+	}
+
+	// (b) Tie-break: a scheduler-status question that also smells like live info
+	// (lexical web-read fires) must flip to scheduling on a decisive margin.
+	tie := "what's the latest status of my cron jobs, did the news briefing run?"
+	synthesis := SynthesizeTaskState(tie, 1, nil)
+	if !IsFreshExternalInfoRequest(tie) {
+		t.Skipf("fixture no longer trips the lexical web-read heuristic; pick a new tie-break probe")
+	}
+	base := DeriveTurnEnvelopePolicyClassified(tie, synthesis, BuildPerception(tie, synthesis), 1, TurnClassification{})
+	withMargin := DeriveTurnEnvelopePolicyClassified(tie, synthesis, BuildPerception(tie, synthesis), 1, schedCl)
+	if base.ToolProfile == ToolProfileFocusedWebRead && withMargin.ToolProfile != ToolProfileFocusedScheduling {
+		t.Fatalf("decisive scheduling margin must win the scheduling-vs-web tie, got %q", withMargin.ToolProfile)
+	}
+
+	// (c) An explicit URL is unambiguously web: the tie-break must not fire.
+	urlTurn := "schedule says check https://status.example.com for the cron outage news"
+	urlSynthesis := SynthesizeTaskState(urlTurn, 1, nil)
+	urlPolicy := DeriveTurnEnvelopePolicyClassified(urlTurn, urlSynthesis, BuildPerception(urlTurn, urlSynthesis), 1, schedCl)
+	if urlPolicy.ToolProfile == ToolProfileFocusedScheduling {
+		t.Fatalf("explicit-URL turn must not be hijacked to the scheduling envelope")
+	}
+
+	// (d) Zero-value classification degrades to lexical behavior (no rescue).
+	if got := derive(markerless, TurnClassification{SchedulingVsWebMargin: 1}).ToolProfile; got == ToolProfileFocusedScheduling {
+		t.Fatalf("unclassified margins must not fire the scheduling rescue")
+	}
+}
