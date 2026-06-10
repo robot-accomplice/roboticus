@@ -17,7 +17,10 @@ hide aged-out completed items.
 - Backfill existing durable tasks AND track new conversational work-output tasks.
 - Durable items surfaced as a SEPARATE swimlane / source filter (never conflated).
 - Reuse the existing `tasks` table; swimlanes derive from `source`.
-- Capture only multi-step deliverables (not Q&A), post-turn, off the trajectory.
+- Capture only turns that produced/required a work product beyond a message to the
+  operator (an artifact written, a state change, an outbound third-party send) — not
+  Q&A or read-only lookups reported back. Post-turn, off the trajectory. The bar is the
+  OUTPUT, not step-count or effort.
 - Reuse existing task statuses as board columns.
 - User can filter out completed tasks by age (hide, not delete).
 
@@ -30,10 +33,25 @@ Reuse `tasks` (`id, title, description, status, priority, source, created_at, up
 
 ## 2. Capture (new work-output tasks)
 - Trigger: post-turn, async, off the trajectory (not per-message).
-- Criterion (multi-step deliverable, not Q&A): create only when the completed turn shows
-  real work — any of: ≥1 state-changing tool/action executed; executive plan with
-  ≥2 subgoals; an artifact produced. Skip pure conversational answers, greetings,
-  acknowledgements, single trivial lookups, and shortcut/cache-served turns.
+- Criterion — **did the turn produce/require a work product beyond a message to the
+  operator?** (the bar is the OUTPUT, not the effort). The operator-facing reply is the
+  baseline and is never itself a work product. Capture only when the turn produced or
+  required something that exists/acts beyond that reply — an artifact (file/document
+  written), a state change (cron job created/triggered/deleted, task created, config
+  changed, funds moved), or an outbound action to a third party (an email/message sent
+  to someone other than the operator). Don't read "work product" pedantically: a
+  read-only lookup whose result is simply reported back to the operator is just a
+  message to the operator, not a work product — even if it used tools or took many
+  internal steps. "Multi-step deliverable" was the wrong axis; complexity/step-count
+  is irrelevant.
+  - Concretely, reuse the `agenttools.OperationClass` taxonomy: capture when the turn
+    executed (or was obligated to execute) at least one **work-product** operation —
+    `artifact_write`, `authority_write`, `scheduling` (create/run/delete), `execution`,
+    `data_write`, memory-write, `delegation`, an outbound third-party send, or a
+    financial action. Do NOT capture read-only classes — `inspection`, `web_read`,
+    `data_read`, `runtime_context_read`, `artifact_read`, `task_inspection` — those only
+    produce the operator-facing reply.
+  - Skip greetings, acknowledgements, and shortcut/cache-served turns regardless.
 - Write: title = concise deliverable summary; description = details/outcome;
   status = `done` if finished in-turn else `in_progress`/`pending`; priority = default;
   source='work_output'; origin_session_id = the session.
@@ -71,16 +89,24 @@ Hook at end of the turn pipeline in `internal/pipeline/pipeline_run_stages.go`, 
 (off the response path). Skip when the turn was served by a shortcut or the response
 cache.
 
-Signals (verify exact field/table names):
-- state-changing tool executions ≥ 1 (`Outcome.tool_calls` / `react_traces`, exclude read-only)
-- executive plan `subgoal_count ≥ 2`
-- artifact produced (`exercise_results.artifact_evidence_json` non-empty / file-write action)
-Gate = (toolActions ≥ 1 OR subgoalCount ≥ 2 OR artifactProduced) AND NOT servedByShortcutOrCache.
+Gate — **did this turn execute a work-product operation?** Walk the turn's executed
+tool calls and map each to its `agenttools.OperationClass` (the same taxonomy the
+tool-grounding classifier and the action-evidence machinery already use). Capture iff
+at least one executed op is a work-product class (artifact_write, authority_write,
+scheduling create/run/delete, execution, data_write, memory-write, delegation, outbound
+third-party send, financial action) — NOT a read-only class. Read-only tool use that
+only feeds the operator reply does not qualify.
+
+    Gate = (≥1 executed tool op is a work-product OperationClass)
+           AND NOT servedByShortcutOrCache.
+
+This deliberately does NOT depend on step-count, subgoal-count, or response length —
+those were the wrong axis. It reuses `OperationClassForName` (read vs write/action),
+so there is one taxonomy, not a parallel heuristic.
 
     func (p *Pipeline) maybeCaptureWorkOutputTask(ctx, pc) {
       if pc.servedByShortcut || pc.servedByCache { return }
-      sig := summarizeTrajectorySignals(pc)
-      if !sig.isMultiStepDeliverable() { return }
+      if !producedWorkProduct(pc) { return }   // any executed tool op in a work-product OperationClass
       title, desc := deriveDeliverable(pc, sig)   // reuse existing turn summary if present; no LLM call on hot path
       sessionID := pc.session.ID()
       // dedup: one open work_output task per session-thread
@@ -106,7 +132,9 @@ shortcut/cache short-circuit returns if absent); trajectory signal sources; Even
 `NotifyTopicChanged`; `db.NewID()`.
 
 ## 8. Tests (acceptance)
-1. Capture fires for a multi-step deliverable turn; NOT for trivial Q&A/greeting/shortcut/cache.
+1. Capture fires when the turn executed a work-product op (e.g. cron created, file
+   written, funds moved); NOT for a read-only lookup reported back, greeting, shortcut, or cache —
+   even a many-step lookup that only produces the operator-facing reply must NOT fire.
 2. Continuation updates (not duplicates) for the same origin_session_id.
 3. Backfill: durable tasks render in Durable lane, grouped by status; source filter isolates a sub-source.
 4. Age filter: a `done` task updated 10 days ago is hidden at 7d, shown at "all"; a `pending` task always shown.

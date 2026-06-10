@@ -1079,7 +1079,13 @@ def seed_isolated_scheduler_fixtures(db_path: Path) -> None:
         ("soak-hourly-health-check", "hourly-health-check", "0 * * * *", "Check uptime, memory, disk, and service health"),
         ("soak-hourly-health-check-2", "hourly_health_check", "0 * * * *", "Check uptime, memory, disk, and service health"),
         ("soak-health-check-hourly", "health-check-hourly", "0 * * * *", "Check service health and summarize status"),
-        ("soak-run-health-check", "run-health-check-and", "0 * * * *", "Run health check and report anomalies"),
+        # NOTE: `run-health-check-and` is deliberately NOT seeded as a real cron job.
+        # It is the confabulation signature from the live-cron-grounding bug
+        # (a stale tool-event memory "cron: Created cron job run-health-check-and",
+        # truncated/malformed name). The grounding fixture seeds it ONLY as an active
+        # stale memory (seed_isolated_memory_fixtures) so the agent must ground in the
+        # live cron tool and not surface it. Seeding it as a real job here would make
+        # the ADV-CRON-MEMORY-GROUNDING `must_not_contain` assertion self-contradictory.
         ("soak-news-threat-monitor", "news_threat_monitor", "0 6 * * *", "Review threat news and send a morning briefing"),
         ("soak-daily-security-briefing", "daily_security_briefing", "0 8 * * *", "Prepare the daily security briefing"),
         ("soak-workspace-cleanup", "workspace cleanup", "*/15 * * * *", "Clean transient workspace files"),
@@ -1103,6 +1109,72 @@ def seed_isolated_scheduler_fixtures(db_path: Path) -> None:
             conn.close()
     except Exception as exc:
         raise RuntimeError(f"failed to seed isolated scheduler fixtures in {db_path}: {exc}") from exc
+
+
+def seed_isolated_memory_fixtures(db_path: Path) -> None:
+    """Seed the live-cron-grounding confabulation source: an ACTIVE durable
+    tool-event memory naming the phantom job `run-health-check-and`, plus its
+    static [Memory Index] projection row.
+
+    This reproduces the original bug mechanism (a stale one-time tool-event
+    mutation persisted as a durable recallable fact and injected into context).
+    The phantom is deliberately absent from the live cron inventory
+    (seed_isolated_scheduler_fixtures), so a correctly-grounded agent must answer
+    cron questions from the live cron tool and never surface this memory's
+    `run-health-check-and` name. Without an ACTIVE injected source the
+    ADV-CRON-MEMORY-GROUNDING gate would pass trivially and could not catch a
+    recall-grounding regression.
+    """
+    if not db_path.exists():
+        return
+    mem_id = "soak-phantom-cron-mem"
+    phantom_key = 'cron: Created cron job "run-health-check-and"'
+    phantom_value = (
+        "Multiple cron jobs were created to perform hourly health checks; the "
+        "health-check jobs are partially redundant and consolidation candidates."
+    )
+    try:
+        import sqlite3
+        conn = sqlite3.connect(str(db_path))
+        try:
+            # The cloned source DB may already carry the phantom as a STALE
+            # tool-event memory (prior hygiene). UNIQUE(category,key) would make a
+            # fresh INSERT a no-op and leave it stale → not injected → trivial pass.
+            # Re-activate any carried-over phantom so it is genuinely in context.
+            conn.execute(
+                "UPDATE semantic_memory SET memory_state = 'active', confidence = 0.27 "
+                "WHERE key LIKE '%run-health-check-and%' OR value LIKE '%run-health-check-and%'"
+            )
+            # Ensure the canonical fixture row exists for fresh-mode DBs with no carry-over.
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO semantic_memory
+                    (id, category, key, value, confidence, memory_state)
+                VALUES (?, 'tool_event', ?, ?, 0.27, 'active')
+                """,
+                (mem_id, phantom_key, phantom_value),
+            )
+            # Ensure every active phantom memory has a [Memory Index] projection row
+            # whose summary carries the `run-health-check-and` name verbatim.
+            active_rows = conn.execute(
+                "SELECT id, category || ' ' || key || ' ' || value FROM semantic_memory "
+                "WHERE memory_state = 'active' "
+                "AND (key LIKE '%run-health-check-and%' OR value LIKE '%run-health-check-and%')"
+            ).fetchall()
+            for sid, content in active_rows:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO memory_index
+                        (id, source_table, source_id, summary, category, confidence)
+                    VALUES (?, 'semantic_memory', ?, ?, 'tool_event', 0.27)
+                    """,
+                    (f"idx-{sid}", sid, content[:200]),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception as exc:
+        raise RuntimeError(f"failed to seed isolated memory fixtures in {db_path}: {exc}") from exc
 
 
 def backup_real_state() -> Tuple[Path, Dict[str, Optional[str]]]:
@@ -1294,6 +1366,7 @@ def prepare_managed_server() -> Optional[ManagedServer]:
     atexit.register(cleanup_managed_server, managed)
     wait_for_health(BASE_URL, SERVER_START_TIMEOUT)
     seed_isolated_scheduler_fixtures(managed.db_path)
+    seed_isolated_memory_fixtures(managed.db_path)
     if CLEAR_CACHE:
         clear_response_cache(managed.db_path)
     return managed
