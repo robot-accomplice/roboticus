@@ -192,3 +192,58 @@ func TestHippocampusRegistry_RegisterCustomTable(t *testing.T) {
 		}
 	}
 }
+
+// TestSessionRepository_DeleteSessionCascade guards the transactional cascade
+// fix (code-audit M3): DeleteSession must remove all dependent rows and
+// surface errors, not silently orphan children under a deleted parent.
+func TestSessionRepository_DeleteSessionCascade(t *testing.T) {
+	store := tempStore(t)
+	repo := NewSessionRepository(store)
+	ctx := context.Background()
+
+	id := NewID()
+	if err := repo.CreateSession(ctx, id, "agent1", "api"); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.StoreMessage(ctx, NewID(), id, "user", "hello"); err != nil {
+		t.Fatal(err)
+	}
+	// Insert a turn + grandchild tool_call directly to exercise the loop.
+	turnID := NewID()
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO turns (id, session_id, created_at) VALUES (?, ?, datetime('now'))`, turnID, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO tool_calls (id, turn_id, tool_name, input, status) VALUES (?, ?, ?, ?, ?)`, NewID(), turnID, "noop", "{}", "success"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := repo.DeleteSession(ctx, id); err != nil {
+		t.Fatalf("DeleteSession: %v", err)
+	}
+
+	for _, q := range []struct {
+		table string
+		sql   string
+	}{
+		{"sessions", `SELECT count(*) FROM sessions WHERE id = ?`},
+		{"session_messages", `SELECT count(*) FROM session_messages WHERE session_id = ?`},
+		{"turns", `SELECT count(*) FROM turns WHERE session_id = ?`},
+	} {
+		var n int
+		if err := store.QueryRowContext(ctx, q.sql, id).Scan(&n); err != nil {
+			t.Fatalf("count %s: %v", q.table, err)
+		}
+		if n != 0 {
+			t.Errorf("%s not cascade-deleted: %d rows remain", q.table, n)
+		}
+	}
+	var toolCalls int
+	if err := store.QueryRowContext(ctx, `SELECT count(*) FROM tool_calls WHERE turn_id = ?`, turnID).Scan(&toolCalls); err != nil {
+		t.Fatal(err)
+	}
+	if toolCalls != 0 {
+		t.Errorf("grandchild tool_calls orphaned: %d rows remain", toolCalls)
+	}
+}

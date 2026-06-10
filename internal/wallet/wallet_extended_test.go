@@ -1245,3 +1245,41 @@ func TestWallet_GenerateAndSave_UnwritablePath(t *testing.T) {
 		t.Errorf("error = %q, want 'wallet save'", err)
 	}
 }
+
+// TestSendTransaction_RollsBackNonceOnSendFailure guards the wallet-liveness fix
+// (code-audit M1): a broadcast failure must roll back the optimistically
+// allocated pending nonce, or the local counter drifts permanently ahead of
+// chain and every later tx signs a future nonce that never mines.
+func TestSendTransaction_RollsBackNonceOnSendFailure(t *testing.T) {
+	srv := mockRPCServer(t, func(method string, _ []any) (any, error) {
+		switch method {
+		case "eth_getTransactionCount":
+			return "0x5", nil // chain pending nonce = 5
+		case "eth_gasPrice", "eth_maxPriorityFeePerGas":
+			return "0x1", nil
+		case "eth_sendRawTransaction":
+			return nil, fmt.Errorf("simulated transient RPC failure")
+		}
+		return "0x1", nil
+	})
+	defer srv.Close()
+
+	w, _ := NewWallet(WalletConfig{RPCURL: srv.URL, ChainID: 1})
+	to := "0x000000000000000000000000000000000000dEaD"
+	params := TxParams{GasLimit: 21000, MaxFeePerGas: big.NewInt(2), MaxPriorityFeePerGas: big.NewInt(1)}
+
+	if _, err := w.SendTransactionWithParamsContext(context.Background(), to, big.NewInt(1), nil, params); err == nil {
+		t.Fatal("expected send to fail")
+	}
+	if w.nextPendingNonce != 5 {
+		t.Fatalf("nonce not rolled back: nextPendingNonce = %d, want 5 (the failed broadcast must not advance the counter)", w.nextPendingNonce)
+	}
+
+	// A second send must reuse nonce 5, not skip to 6 (the gap bug).
+	if _, err := w.SendTransactionWithParamsContext(context.Background(), to, big.NewInt(1), nil, params); err == nil {
+		t.Fatal("expected second send to fail")
+	}
+	if w.nextPendingNonce != 5 {
+		t.Fatalf("second failed send left a nonce gap: nextPendingNonce = %d, want 5", w.nextPendingNonce)
+	}
+}

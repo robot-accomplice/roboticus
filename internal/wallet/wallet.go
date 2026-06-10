@@ -499,6 +499,23 @@ func (w *Wallet) SendTransactionWithParamsContext(ctx context.Context, to string
 	w.txMu.Lock()
 	defer w.txMu.Unlock()
 
+	// allocatePendingNonce optimistically advances nextPendingNonce. If the tx
+	// is never broadcast (build/sign error or a transient send failure) that
+	// nonce is consumed by nobody, leaving the local counter one ahead of chain
+	// — and because the reset guard only re-syncs when chain is AHEAD of local,
+	// the gap is permanent and every later send signs a future nonce that never
+	// mines (wallet wedged until restart). txMu is held for the whole function,
+	// so nextPendingNonce is still exactly allocatedNonce+1 at any failure
+	// below: roll the reservation back unless the broadcast was accepted.
+	allocated := false
+	allocatedNonce := uint64(0)
+	broadcastAccepted := false
+	defer func() {
+		if allocated && !broadcastAccepted && w.nextPendingNonce == allocatedNonce+1 {
+			w.nextPendingNonce--
+		}
+	}()
+
 	nonceSource := "explicit"
 	if params.Nonce == nil {
 		nonce, err := w.allocatePendingNonceLockedWithContext(ctx)
@@ -507,6 +524,8 @@ func (w *Wallet) SendTransactionWithParamsContext(ctx context.Context, to string
 		}
 		params.Nonce = NonceVal(nonce)
 		nonceSource = "pending"
+		allocated = true
+		allocatedNonce = nonce
 	}
 
 	sendValue := value
@@ -523,6 +542,7 @@ func (w *Wallet) SendTransactionWithParamsContext(ctx context.Context, to string
 	if err != nil {
 		return "", fmt.Errorf("wallet: send failed: %w", err)
 	}
+	broadcastAccepted = true // the nonce is now in flight; keep the advance
 
 	log.Info().
 		Str("to", to).
