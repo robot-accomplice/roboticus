@@ -71,18 +71,39 @@ func TestContextualizeShortFollowup_NormalPassthrough(t *testing.T) {
 }
 
 func TestContextualizeShortFollowup_SarcasmExpands(t *testing.T) {
+	// Sarcasm coaching fires only when the previous reply gives the user
+	// something to be sarcastic ABOUT — a failure/apology/non-answer. The bare
+	// word alone is not enough (see _SincereAfterGoodReplyNotSarcasm below).
 	sess := newTestSession("s-sarcasm")
-	sess.AddUserMessage("What is 2+2?")
-	sess.AddAssistantMessage("2+2 equals 5.", nil)
-	expanded, correction := ContextualizeShortFollowup(sess, "sure")
+	sess.AddUserMessage("Fetch the overnight metrics.")
+	sess.AddAssistantMessage("Sorry, I couldn't fetch the metrics — the request failed.", nil)
+	expanded, correction := ContextualizeShortFollowup(sess, "great")
 	if !strings.Contains(expanded, "sarcasm") {
 		t.Errorf("expected sarcasm context, got %q", expanded)
 	}
-	if !strings.Contains(expanded, "2+2 equals 5") {
+	if !strings.Contains(expanded, "couldn't fetch the metrics") {
 		t.Errorf("expected previous reply excerpt, got %q", expanded)
 	}
 	if !correction {
 		t.Error("sarcasm should be correction turn")
+	}
+}
+
+// Regression for the 2026-06-10 live over-fire: a bare "great"/"sure" after a
+// substantive, SUCCESSFUL reply is sincere praise, not sarcasm. Coaching the
+// model to "acknowledge the miss and not treat it as praise" then makes it
+// apologize for nothing. With no failure/apology marker in the prior reply the
+// sarcasm scaffold must NOT fire and the turn is not a correction.
+func TestContextualizeShortFollowup_SincereAfterGoodReplyNotSarcasm(t *testing.T) {
+	sess := newTestSession("s-sincere")
+	sess.AddUserMessage("Summarize the overnight alerts.")
+	sess.AddAssistantMessage("Three alerts fired overnight: two disk-space warnings on db-01 and one resolved latency spike on the API gateway.", nil)
+	expanded, correction := ContextualizeShortFollowup(sess, "great")
+	if strings.Contains(expanded, "sarcasm") {
+		t.Errorf("sincere praise after a successful reply must not trigger sarcasm coaching, got %q", expanded)
+	}
+	if correction {
+		t.Error("sincere praise is not a correction turn")
 	}
 }
 
@@ -396,13 +417,17 @@ func TestContextualizeShortFollowup_RetryExplicitPathPreservesBlockedWrite(t *te
 }
 
 func TestContextualizeShortFollowup_NoHistory(t *testing.T) {
+	// With no prior reply there is nothing to be sarcastic about, so a bare
+	// "sure" is a plain acknowledgement — passthrough, NOT a correction turn.
+	// (Pre-2026-06-10 this returned correction=true on the word alone, which is
+	// the over-fire the sarcasm grounding removes.)
 	sess := newTestSession("s-empty")
 	expanded, correction := ContextualizeShortFollowup(sess, "sure")
 	if expanded != "sure" {
 		t.Errorf("expected passthrough without history, got %q", expanded)
 	}
-	if !correction {
-		t.Error("sarcasm should still be correction even without history")
+	if correction {
+		t.Error("bare acknowledgement with no history is not a correction turn")
 	}
 }
 

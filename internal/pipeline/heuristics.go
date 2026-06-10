@@ -217,6 +217,25 @@ func isShortReactiveSarcasm(content string) bool {
 	return false
 }
 
+// previousReplyInvitesSarcasm reports whether the prior assistant reply is the
+// kind of failure/apology/non-answer that a short "great"/"sure"/"right" could
+// be reacting to sarcastically. A substantive successful reply (no such markers)
+// makes the same word sincere praise.
+func previousReplyInvitesSarcasm(previousAssistant string) bool {
+	lower := strings.ToLower(strings.TrimSpace(previousAssistant))
+	if lower == "" {
+		return false
+	}
+	return containsAnyMarker(lower, []string{
+		"i couldn't", "i could not", "i wasn't able", "i was not able",
+		"i'm unable", "i am unable", "i can't", "i cannot",
+		"sorry", "apolog", "my mistake", "i was wrong", "that was incorrect",
+		"failed", "failure", "error", "blocked", "couldn't complete",
+		"i don't have", "i do not have", "no results", "nothing found",
+		"unable to", "didn't work", "did not work", "try again",
+	})
+}
+
 // isShortContradictionFollowup detects brief contradictions (≤48 chars).
 func isShortContradictionFollowup(content string) bool {
 	lower := strings.TrimSpace(strings.ToLower(content))
@@ -255,7 +274,6 @@ func ContextualizeShortFollowup(session *Session, content string) (string, bool)
 // A nil checker preserves the original resume behavior — the gate fails safe
 // toward continuation, never displacing without a positive divergence signal.
 func contextualizeShortFollowup(session *Session, content string, topicDiverges func(content, pendingSubject string) bool) (string, bool) {
-	isSarcasm := isShortReactiveSarcasm(content)
 	isContradiction := isShortContradictionFollowup(content)
 	isFollowup := isShortFollowupForPreviousReply(content)
 	isReferentialExecution := isShortReferentialExecutionFollowup(content)
@@ -272,6 +290,14 @@ func contextualizeShortFollowup(session *Session, content string, topicDiverges 
 			break
 		}
 	}
+
+	// Sarcasm grounding: a bare "great"/"sure"/"right" is sarcasm ONLY when the
+	// previous reply gives it something to be sarcastic ABOUT — a failure,
+	// apology, or non-answer. After a substantive, successful reply the same
+	// word is sincere praise; coaching the model to "acknowledge the miss and
+	// not treat it as praise" then makes it apologize for nothing (live over-fire
+	// 2026-06-10). Turn-local evidence (the prior reply), not the word alone.
+	isSarcasm := isShortReactiveSarcasm(content) && previousReplyInvitesSarcasm(previousAssistant)
 
 	if previousAssistant == "" {
 		return content, isSarcasm || isContradiction || isExplicitCorrection

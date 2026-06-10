@@ -177,7 +177,41 @@ func isUnderspecifiedCronCreate(content string) bool {
 		" post ", " hit ", " ping ", " run script", " run command", " execute ",
 		" task ", " payload ", " command ", " script ",
 	}
-	return !shortcutContainsAny(" "+lower+" ", taskMarkers)
+	if shortcutContainsAny(" "+lower+" ", taskMarkers) {
+		return false
+	}
+	// A purpose clause ("...to summarize alerts", "...that compiles the digest",
+	// "...which analyzes errors") fully specifies the task regardless of the verb.
+	// The taskMarkers enumeration can't list every verb (live over-fire: a cron
+	// "to summarize overnight alerts" was falsely refused as underspecified); a
+	// generic purpose-clause check is the systemic fix.
+	return !cronCreatePromptHasPurposeClause(lower)
+}
+
+// cronCreatePromptHasPurposeClause reports whether the prompt carries a task
+// purpose clause — an infinitive-of-purpose " to <content>" tail with at least
+// two words of substance — distinguishing a specified job ("...to summarize
+// overnight alerts") from a bare "create a cron job that runs every 5 minutes".
+//
+// Only the infinitive-of-purpose " to " is accepted. In English a cron task is
+// attached to its schedule as a purpose ("<schedule> to <verb phrase>"), whereas
+// " that "/" which " introduce a relative clause that almost always describes
+// the SCHEDULE, not the task ("a job that runs every 5 minutes"), and " for " / ":"
+// collide with times and durations ("at 8:00", "for an hour"). Accepting those
+// connectors made a genuinely under-specified cron read as specified
+// (TestPipeline_UnderspecifiedCronCreateClarifiesBeforeInference). The verb
+// enumeration in isUnderspecifiedCronCreate remains the primary signal; this
+// clause only rescues purpose-stated tasks whose verb the enumeration misses
+// (live over-fire: "to summarize overnight alerts" was wrongly refused).
+func cronCreatePromptHasPurposeClause(lower string) bool {
+	const connector = " to "
+	idx := strings.Index(lower, connector)
+	if idx < 0 {
+		return false
+	}
+	tail := strings.TrimSpace(lower[idx+len(connector):])
+	// Require real content after the connector, not a trailing schedule word.
+	return len(strings.Fields(tail)) >= 2
 }
 
 func isSchedulerInventoryRequest(lower string) bool {

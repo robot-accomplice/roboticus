@@ -122,6 +122,24 @@ func TestCronMutationContractShortcut_AllowsSpecifiedTask(t *testing.T) {
 	}
 }
 
+// Regression for the live over-fire: a cron whose task is stated as an
+// infinitive-of-purpose ("...to summarize overnight alerts") is fully specified
+// even though "summarize" is not in the taskMarkers verb enumeration. It must
+// NOT be refused as under-specified. The verb enumeration can never be
+// exhaustive; the " to <verb phrase>" purpose clause is the systemic catch.
+func TestCronMutationContractShortcut_AllowsPurposeClauseTask(t *testing.T) {
+	handler := &CronMutationContractShortcut{}
+	for _, prompt := range []string{
+		"create a cron job every morning to summarize overnight alerts",
+		"schedule a daily cron to compile the weekly digest",
+		"set up a cron every hour to reconcile the ledger",
+	} {
+		if match := handler.TryMatch(prompt, &ShortcutContext{}); match != nil {
+			t.Errorf("purpose-clause cron must not short-circuit as under-specified: %q -> %+v", prompt, match)
+		}
+	}
+}
+
 func TestCronMutationContractShortcut_DoesNotTreatCronInventoryAsCreate(t *testing.T) {
 	handler := &CronMutationContractShortcut{}
 	prompts := []string{
