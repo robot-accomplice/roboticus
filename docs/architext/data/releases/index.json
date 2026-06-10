@@ -294,15 +294,15 @@
       "status": "implementing",
       "posture": "at-risk",
       "targetWindow": "Release ceremony after the full behavioral-confidence sweep and re-run gates pass",
-      "lastUpdated": "2026-06-10T08:30:00Z",
+      "lastUpdated": "2026-06-10T21:30:00Z",
       "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral. GATING DECISION (operator, 2026-06-10): the release's marketing story is the agent-behavior improvements, so behavioral confidence must be extremely high — the FULL brittle-phrase/behavioral-confidence sweep blocks the ship: code freeze at 8df8b1df was deliberately broken after manual exercise surfaced guard misfires and canned-prose-in-prod; the release now gates on the complete sweep (evidence-delivery projection, retiring the keyword intent classifier, grounding all ranked behavioral phrase heuristics, adversarial cases for every live finding, full gate re-run, honest-soak remediation of every scenario the canned-path removal exposes, and the git-history personal-content scrub), not on a partial fix set.",
       "counts": {
         "features": 14,
-        "bugFixes": 11,
+        "bugFixes": 12,
         "workstreams": 8,
         "blockers": 6,
         "complete": 41,
-        "inProgress": 5,
+        "inProgress": 6,
         "planned": 1,
         "stretch": 0
       },
