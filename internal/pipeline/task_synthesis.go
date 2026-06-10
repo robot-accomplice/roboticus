@@ -31,7 +31,16 @@ type TaskSynthesis struct {
 // adding inference latency to every turn. The classification accuracy is
 // comparable for the common cases.
 func SynthesizeTaskState(content string, sessionTurns int, agentSkills []string) TaskSynthesis {
-	intent := classifyIntent(content)
+	return SynthesizeTaskStateClassified(content, sessionTurns, agentSkills, TurnClassification{})
+}
+
+// SynthesizeTaskStateClassified is SynthesizeTaskState with the turn's embedding
+// classification: decisive intent margins rescue classifyIntent's weak
+// fallthrough defaults (marker-less short imperatives no longer land in social
+// Conversation Mode). A zero TurnClassification degrades to the lexical-only
+// behavior.
+func SynthesizeTaskStateClassified(content string, sessionTurns int, agentSkills []string, cl TurnClassification) TaskSynthesis {
+	intent := classifyIntent(content, cl)
 	complexity := classifyComplexity(content, sessionTurns)
 	capTokens := capabilityTokens(content)
 	fit, missing := matchCapabilities(capTokens, agentSkills)
@@ -293,8 +302,13 @@ func looksLikeLanguageRuntimeFactQuestion(lower string) bool {
 }
 
 // classifyIntent determines the user's intent from message content.
-// Matches Rust's semantic classifier categories.
-func classifyIntent(content string) string {
+// Matches Rust's semantic classifier categories. Lexical signals (social
+// detection, artifact contracts, marker lists) decide first; the embedding
+// classification only rescues the two weak fallthrough defaults at the bottom
+// (<50-char conversational and trailing general), upgrading them to task or
+// question when the semantic intent is decisive. It never downgrades or
+// overrides a lexical decision.
+func classifyIntent(content string, cl TurnClassification) string {
 	lower := strings.ToLower(content)
 	artifactContract := ParseArtifactPromptContract(content)
 
@@ -378,6 +392,17 @@ func classifyIntent(content string) string {
 		if containsIntentMarker(lower, m) {
 			return "creative"
 		}
+	}
+
+	// Weak fallthrough defaults. Semantic rescue: a marker-less imperative
+	// ("get the nightly report job going again") or question must not land in
+	// social Conversation Mode (zero tools) just because it is short and missed
+	// every marker list — the live-verified misroute class.
+	if cl.LeansAction() {
+		return "task"
+	}
+	if cl.LeansQuestion() {
+		return "question"
 	}
 
 	// Conversational.

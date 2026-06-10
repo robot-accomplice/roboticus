@@ -286,13 +286,13 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 		agentSkills = SkillCapabilityLexiconFromDB(p.store)
 	}
 	agentSkills = append(agentSkills, RuntimeCapabilityLexiconFromPruner(p.pruner)...)
-	pc.synthesis = SynthesizeTaskState(pc.content, pc.session.TurnCount(), agentSkills)
 	// Classify the turn once (single embed) and record the margins on the
-	// session: policy-content derivation (semantic topic-shift breaking
-	// live-info inheritance), guard-context assembly, and the force-tool-call
-	// decision below all consume the same classification.
+	// session: intent synthesis (fallthrough rescue), policy-content derivation
+	// (semantic topic-shift breaking live-info inheritance), and the
+	// force-tool-call decision below all consume the same classification.
 	turnCl := p.turnClassifier.Classify(ctx, pc.content)
 	pc.session.SetTurnClassificationMargins(turnCl.RequiresToolMargin, turnCl.TopicShiftMargin)
+	pc.synthesis = SynthesizeTaskStateClassified(pc.content, pc.session.TurnCount(), agentSkills, turnCl)
 	policyContent := EffectiveTurnPolicyContent(pc.content, pc.session)
 	perception := BuildPerception(policyContent, pc.synthesis)
 	pc.policy = DeriveTurnEnvelopePolicyWithPerception(policyContent, pc.synthesis, perception, pc.session.TurnCount())

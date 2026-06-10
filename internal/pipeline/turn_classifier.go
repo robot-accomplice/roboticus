@@ -31,6 +31,9 @@ type TurnClassifier struct {
 	selfContained     []float32
 	topicShift        []float32
 	topicContinuation []float32
+	intentAction      []float32
+	intentQuestion    []float32
+	intentSocial      []float32
 }
 
 // NewTurnClassifier builds a classifier over the given embedding client. A nil
@@ -118,12 +121,66 @@ var topicContinuationExemplars = []string{
 	"correction: I asked about the morning, not the evening",
 }
 
+// intentActionExemplars: imperative/command turns — the user wants something
+// DONE. Phrasing-diverse and deliberately including short imperatives without
+// the classifyIntent taskMarkers verbs: the proven live misroute was a short
+// action turn ("rerun the daily briefing now") matching no marker and falling
+// through to the <50-char conversational default (social mode, zero tools).
+var intentActionExemplars = []string{
+	"get the nightly report job going again",
+	"rerun that briefing for me",
+	"fire off the backup now",
+	"post the summary to the channel",
+	"queue a scan for tonight",
+	"stop the indexer",
+	"bump the log level to debug",
+	"archive last month's reports",
+	"I need the report regenerated",
+	"make sure the backup actually runs tonight",
+	"wipe the temp folder",
+	"have the watchdog restart itself",
+}
+
+// intentQuestionExemplars: information-seeking turns — the user wants to KNOW.
+// Mixes tool-backed and knowledge questions so the centroid captures the
+// question speech act, not the requires-tool axis (that is head 1's job).
+var intentQuestionExemplars = []string{
+	"when did the last backup run?",
+	"what's the difference between a VM and a container?",
+	"how many jobs are scheduled?",
+	"why did the deploy fail?",
+	"which model are you using right now?",
+	"where do you store your memories?",
+	"what would happen if I disabled the cache?",
+	"is the indexer still running?",
+	"how does your retry logic work?",
+	"who created this task?",
+}
+
+// intentSocialExemplars: phatic/social turns — greetings, thanks, banter. No
+// information or action obligation.
+var intentSocialExemplars = []string{
+	"hey, how's it going?",
+	"good morning!",
+	"thanks, that's all for now",
+	"haha nice one",
+	"you did great today",
+	"happy friday!",
+	"ok cool",
+	"no worries, take your time",
+	"just checking in",
+	"talk later",
+}
+
 func (c *TurnClassifier) ensureCentroids(ctx context.Context) {
 	c.once.Do(func() {
 		c.requiresTool = computeCentroid(ctx, c.ec, requiresToolExemplars)
 		c.selfContained = computeCentroid(ctx, c.ec, selfContainedExemplars)
 		c.topicShift = computeCentroid(ctx, c.ec, topicShiftExemplars)
 		c.topicContinuation = computeCentroid(ctx, c.ec, topicContinuationExemplars)
+		c.intentAction = computeCentroid(ctx, c.ec, intentActionExemplars)
+		c.intentQuestion = computeCentroid(ctx, c.ec, intentQuestionExemplars)
+		c.intentSocial = computeCentroid(ctx, c.ec, intentSocialExemplars)
 	})
 }
 
@@ -131,12 +188,24 @@ func (c *TurnClassifier) ensureCentroids(ctx context.Context) {
 // (topic-shift vs correction, intent action/question/social, focused profiles) are
 // added here as they earn a soak number.
 type TurnClassification struct {
+	// Classified is true when a real embedding classification ran. The zero
+	// value (no classifier / embed failure) must read as "no signal": with a
+	// negative threshold (TurnIntentQuestionThreshold) a zero margin would
+	// otherwise satisfy the cut and fire the rescue on every turn.
+	Classified bool
 	// RequiresToolMargin is cos(turn, requiresTool) - cos(turn, selfContained).
 	// Positive leans tool-grounded.
 	RequiresToolMargin float64
 	// TopicShiftMargin is cos(turn, topicShift) - cos(turn, topicContinuation).
 	// Positive leans "this turn abandons the prior thread for a new subject".
 	TopicShiftMargin float64
+	// IntentActionMargin is cos(turn, intentAction) minus the best competing
+	// intent centroid (question or social). Positive leans "the user wants
+	// something done".
+	IntentActionMargin float64
+	// IntentQuestionMargin is cos(turn, intentQuestion) minus the best competing
+	// intent centroid (action or social). Positive leans information-seeking.
+	IntentQuestionMargin float64
 }
 
 // TurnRequiresToolThreshold is the minimum REQUIRES_TOOL margin for a turn to be
@@ -178,6 +247,46 @@ func (tc TurnClassification) SignalsTopicShift() bool {
 	return tc.TopicShiftMargin >= TurnTopicShiftThreshold
 }
 
+// TurnIntentActionThreshold / TurnIntentQuestionThreshold gate the semantic
+// rescue of classifyIntent's weak fallthrough defaults (<50-char conversational
+// and trailing general). They only UPGRADE a fallthrough to task/question —
+// strong lexical results (social detection, artifact contracts, marker hits) are
+// never overridden — so the false-positive cost is a chatty turn routed as a
+// task (tool access it doesn't need) rather than a lost capability.
+//
+// Calibrated against the pinned nomic-embed-text embedder via
+// TestTurnIntentCalibrationSoak. Action head: held-out marker-less imperatives
+// ActionMargin min +0.0332; the strongest competitor is an operational QUESTION
+// at +0.0103 (questions and commands about jobs/systems sit close), social max
+// -0.0324. The cut 0.02 is the question/action gap midpoint — action is checked
+// FIRST in the fallthrough, so it must not capture ambiguous questions.
+// Question head: margins are vs the BEST competitor, and operational questions
+// can lose narrowly to the action centroid (held-out question min -0.0103) while
+// social stays far below (max -0.0650, action set max -0.0332). The cut -0.02 is
+// therefore deliberately negative: it admits near-tie questions (checked only
+// AFTER the action rescue declines) while keeping 0.025+ clearance over social.
+// The soak asserts all four boundaries at the shipped values. Re-derive on
+// embedder change.
+const (
+	TurnIntentActionThreshold   = 0.02
+	TurnIntentQuestionThreshold = -0.02
+)
+
+// LeansAction reports whether the turn semantically reads as an imperative the
+// user wants executed (rescues marker-less short imperatives from the
+// conversational fallthrough). Requires a real classification: the zero value
+// must never fire a rescue.
+func (tc TurnClassification) LeansAction() bool {
+	return tc.Classified && tc.IntentActionMargin >= TurnIntentActionThreshold
+}
+
+// LeansQuestion reports whether the turn semantically reads as
+// information-seeking. Requires a real classification — the threshold is
+// negative, so an unclassified zero margin would otherwise always pass.
+func (tc TurnClassification) LeansQuestion() bool {
+	return tc.Classified && tc.IntentQuestionMargin >= TurnIntentQuestionThreshold
+}
+
 // Classify embeds the user turn once and returns its head margins. Returns the zero
 // TurnClassification (all margins 0) when the classifier or embedding client is nil,
 // the text is blank, or a centroid could not be computed — callers then fall back to
@@ -195,9 +304,17 @@ func (c *TurnClassifier) Classify(ctx context.Context, userText string) TurnClas
 	if err != nil {
 		return out
 	}
+	out.Classified = true
 	out.RequiresToolMargin = llm.CosineSimilarity(vec, c.requiresTool) - llm.CosineSimilarity(vec, c.selfContained)
 	if c.topicShift != nil && c.topicContinuation != nil {
 		out.TopicShiftMargin = llm.CosineSimilarity(vec, c.topicShift) - llm.CosineSimilarity(vec, c.topicContinuation)
+	}
+	if c.intentAction != nil && c.intentQuestion != nil && c.intentSocial != nil {
+		action := llm.CosineSimilarity(vec, c.intentAction)
+		question := llm.CosineSimilarity(vec, c.intentQuestion)
+		social := llm.CosineSimilarity(vec, c.intentSocial)
+		out.IntentActionMargin = action - max(question, social)
+		out.IntentQuestionMargin = question - max(action, social)
 	}
 	return out
 }

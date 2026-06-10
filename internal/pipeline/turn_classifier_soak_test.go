@@ -154,6 +154,119 @@ func TestTurnTopicShiftCalibrationSoak(t *testing.T) {
 	}
 }
 
+// Held-out intent sets. The action set deliberately avoids classifyIntent's
+// taskMarkers verbs (create/build/run/rerun/...) — these are the marker-less
+// imperatives the semantic rescue exists for.
+var turnIntentActionHeldOut = []string{
+	"get that failing job back on its feet",
+	"have the digest go out tonight",
+	"put the scanner on a daily cadence",
+	"silence those disk alerts for now",
+	"push the briefing to telegram",
+	"bring the indexer down for maintenance",
+	"requeue whatever failed overnight",
+	"flip the cache off for this session",
+}
+
+var turnIntentQuestionHeldOut = []string{
+	"how long has the daemon been up?",
+	"what timezone do your schedules use?",
+	"did anything error out last night?",
+	"how big is the database file now?",
+	"what's your fallback chain look like?",
+	"are there duplicate entries in the task list?",
+	"when's the next maintenance window?",
+	"why was my last request slow?",
+}
+
+var turnIntentSocialHeldOut = []string{
+	"morning! sleep well?",
+	"appreciate the help earlier",
+	"haha that's perfect",
+	"nothing else, you're all set",
+	"hope your day's going smoothly",
+	"nice work on that last one",
+	"catch you tomorrow",
+	"all good on my end",
+}
+
+func TestTurnIntentCalibrationSoak(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+
+	ec := llm.NewEmbeddingClient(&llm.Provider{
+		Name:           "ollama",
+		URL:            "http://localhost:11434",
+		Format:         llm.FormatOpenAI,
+		EmbeddingPath:  "/api/embed",
+		EmbeddingModel: "nomic-embed-text",
+		IsLocal:        true,
+	})
+	if err := ec.Probe(ctx); err != nil {
+		t.Skipf("semantic embedder unreachable (%v); run `roboticus models provision-embedder`", err)
+	}
+	tc := NewTurnClassifier(ec)
+
+	type margins struct{ action, question []float64 }
+	collect := func(turns []string) margins {
+		var m margins
+		for _, s := range turns {
+			cl := tc.Classify(ctx, s)
+			m.action = append(m.action, cl.IntentActionMargin)
+			m.question = append(m.question, cl.IntentQuestionMargin)
+		}
+		sort.Float64s(m.action)
+		sort.Float64s(m.question)
+		return m
+	}
+	act := collect(turnIntentActionHeldOut)
+	qst := collect(turnIntentQuestionHeldOut)
+	soc := collect(turnIntentSocialHeldOut)
+
+	t.Logf("ACTION   set: ActionMargin   min=%+.4f max=%+.4f", act.action[0], act.action[len(act.action)-1])
+	t.Logf("QUESTION set: ActionMargin   max=%+.4f | QuestionMargin min=%+.4f", qst.action[len(qst.action)-1], qst.question[0])
+	t.Logf("SOCIAL   set: ActionMargin   max=%+.4f | QuestionMargin max=%+.4f", soc.action[len(soc.action)-1], soc.question[len(soc.question)-1])
+	t.Logf("SEPARATION action-head: action.min=%+.4f vs competitors.max=%+.4f", act.action[0], maxF(qst.action[len(qst.action)-1], soc.action[len(soc.action)-1]))
+	t.Logf("SEPARATION question-head: question.min=%+.4f vs competitors.max=%+.4f", qst.question[0], maxF(act.question[len(act.question)-1], soc.question[len(soc.question)-1]))
+
+	// Regression guards at the shipped thresholds.
+	for i, m := range act.action {
+		if m < TurnIntentActionThreshold {
+			t.Errorf("held-out marker-less imperative %d below TurnIntentActionThreshold (%.4f < %.4f) — would fall to conversational", i, m, TurnIntentActionThreshold)
+		}
+	}
+	for i, m := range soc.action {
+		if m >= TurnIntentActionThreshold {
+			t.Errorf("held-out social turn %d crossed TurnIntentActionThreshold (%.4f >= %.4f) — chitchat would route as a task", i, m, TurnIntentActionThreshold)
+		}
+	}
+	// Action is checked before question in the fallthrough: an ambiguous
+	// operational question must NOT clear the action cut (it would route as a
+	// task instead of a question).
+	for i, m := range qst.action {
+		if m >= TurnIntentActionThreshold {
+			t.Errorf("held-out question %d crossed TurnIntentActionThreshold (%.4f >= %.4f) — question would route as a task", i, m, TurnIntentActionThreshold)
+		}
+	}
+	for i, m := range soc.question {
+		if m >= TurnIntentQuestionThreshold {
+			t.Errorf("held-out social turn %d crossed TurnIntentQuestionThreshold (%.4f >= %.4f)", i, m, TurnIntentQuestionThreshold)
+		}
+	}
+	for i, m := range qst.question {
+		if m < TurnIntentQuestionThreshold {
+			t.Errorf("held-out question %d below TurnIntentQuestionThreshold (%.4f < %.4f)", i, m, TurnIntentQuestionThreshold)
+		}
+	}
+}
+
+func maxF(a, b float64) float64 {
+	if a > b {
+		return a
+	}
+	return b
+}
+
 func TestTurnClassifierCalibrationSoak(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
