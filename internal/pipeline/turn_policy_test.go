@@ -27,6 +27,25 @@ func TestDeriveTurnEnvelopePolicy_LightweightConversationalTurn(t *testing.T) {
 	}
 }
 
+func TestDeriveTurnEnvelopePolicy_InspectionContinuationKeepsToolsNotLightweight(t *testing.T) {
+	// A short correction that CONTINUES a filesystem-inspection task. The synthesis
+	// reads it as conversational, but it needs read tools to name an observed file.
+	// It must NOT collapse to a lightweight/empty surface (2026-06-10 freeze-break
+	// soak: correction_semantics — the model called read_file and the loop rejected
+	// it as out-of-surface because MaxTools was 0).
+	policy := DeriveTurnEnvelopePolicy(
+		"section, not session. Continue the same task in one sentence and name one docs/testing file you observed.",
+		TaskSynthesis{Intent: "conversational", Complexity: "simple", RetrievalNeeded: false},
+		3,
+	)
+	if policy.LightweightToolSurface || policy.MaxTools == 0 {
+		t.Fatalf("inspection continuation must keep a tool surface; got lightweight=%v maxTools=%d", policy.LightweightToolSurface, policy.MaxTools)
+	}
+	if policy.ToolProfile != ToolProfileFocusedInspection {
+		t.Fatalf("inspection continuation should use the focused_inspection profile (pins read tools); got %q", policy.ToolProfile)
+	}
+}
+
 func TestDeriveTurnEnvelopePolicy_LightweightColloquialGreeting(t *testing.T) {
 	policy := DeriveTurnEnvelopePolicy("What's the good word?", TaskSynthesis{
 		Intent:          "conversational",

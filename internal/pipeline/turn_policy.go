@@ -212,6 +212,27 @@ func DeriveTurnEnvelopePolicyClassified(content string, synthesis TaskSynthesis,
 			AllowRetryExpansion: false,
 			Reason:              "multi-step task requires the full adaptive envelope",
 		}
+	case requiresInspection:
+		// A filesystem-inspection turn the synthesis classified as
+		// conversational/question — e.g. a short correction that continues an
+		// inspection task ("section, not session. Continue the same task ... name
+		// one docs/testing file you observed") — must keep its inspection tools.
+		// Without this case it falls through to the lightweight branch below, gets
+		// an empty tool surface (MaxTools=0), and the loop then rejects the model's
+		// read_file call as out-of-surface (2026-06-10 freeze-break soak:
+		// correction_semantics, exposed after the canned continuity stage was
+		// removed). Task/complex/web/scheduling/authoring turns are already handled
+		// by the earlier cases, so this only rescues the otherwise-lightweight
+		// inspection turns; focused_inspection pins read_file/list_directory/glob_files.
+		return TurnEnvelopePolicy{
+			Weight:              TurnWeightStandard,
+			ContextBudget:       2048,
+			AllowRetrieval:      synthesis.RetrievalNeeded,
+			MaxTools:            6,
+			AllowRetryExpansion: true,
+			ToolProfile:         ToolProfileFocusedInspection,
+			Reason:              "filesystem-inspection turn retains inspection tools even when phrased as a short conversational continuation",
+		}
 	case synthesis.Intent == "question" &&
 		looksLikeDerivableDirectFactQuestion(content):
 		return TurnEnvelopePolicy{
