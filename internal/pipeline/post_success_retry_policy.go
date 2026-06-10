@@ -286,7 +286,88 @@ func recoveredOutcomeForVerifierFailure(result VerificationResult, ctx *GuardCon
 			return "We couldn't reach the sources needed to answer this: " + failures + ".", true
 		}
 	}
+	// Filesystem inspection evidence the answer failed to carry. Live defect
+	// (manual exercise 2026-06-10): a vault-organization turn ran
+	// list_directory/read_file successfully, the verifier flagged 0/2 coverage,
+	// and bounded retries converged on a content-free closer ("That's the lay
+	// of the land…") that shipped anyway — the user had to demand the output
+	// twice. A coverage failure with observed filesystem evidence must never
+	// ship evidence-free: project the observed listing/file content plainly.
+	if verifierFailureHasCoverageIssue(result) {
+		if recovered, ok := filesystemInspectionOutcomeFromEvidence(ctx); ok {
+			return recovered, true
+		}
+	}
 	return "", false
+}
+
+// verifierFailureHasCoverageIssue restricts the filesystem projection to the
+// "answer didn't carry/cover the work" cluster, so artifact-claim mismatches
+// and other blocking findings are not hijacked by an incidental file read.
+func verifierFailureHasCoverageIssue(result VerificationResult) bool {
+	for _, issue := range result.Issues {
+		switch issue.Code {
+		case "subgoal_coverage", "missing_action_plan", "stopping_criteria_unmet":
+			return true
+		}
+	}
+	return false
+}
+
+// filesystemInspectionOutcomeFromEvidence projects the newest successful
+// filesystem read/listing evidence into a plain user-facing answer (mirrors
+// webReadOutcomeFromEvidence: genuine observed values, no internal
+// scaffolding). Newest-first, bounded, at most three evidence sections.
+func filesystemInspectionOutcomeFromEvidence(ctx *GuardContext) (string, bool) {
+	if ctx == nil {
+		return "", false
+	}
+	const maxSections = 3
+	const maxSectionBytes = 1600
+	var sections []string
+	for i := len(ctx.ToolResults) - 1; i >= 0 && len(sections) < maxSections; i-- {
+		tr := ctx.ToolResults[i]
+		if toolResultSignalsFailure(tr) {
+			continue
+		}
+		name := strings.ToLower(strings.TrimSpace(tr.ToolName))
+		if name != "list_directory" && name != "read_file" {
+			continue
+		}
+		body := strings.TrimSpace(tr.Output)
+		if tr.ReadProof != nil && strings.TrimSpace(tr.ReadProof.Content) != "" {
+			body = strings.TrimSpace(tr.ReadProof.Content)
+		}
+		if body == "" {
+			continue
+		}
+		if len(body) > maxSectionBytes {
+			body = body[:maxSectionBytes] + "\n…(truncated)"
+		}
+		label := "Directory listing"
+		if name == "read_file" {
+			label = "File contents"
+		}
+		if path := filesystemEvidencePath(tr); path != "" {
+			label += " — `" + path + "`"
+		}
+		// Prepend so the final order is oldest→newest (reads like the work).
+		sections = append([]string{label + ":\n\n" + body}, sections...)
+	}
+	if len(sections) == 0 {
+		return "", false
+	}
+	return "Here is what I observed:\n\n" + strings.Join(sections, "\n\n"), true
+}
+
+func filesystemEvidencePath(tr ToolResultEntry) string {
+	if tr.ReadProof != nil && strings.TrimSpace(tr.ReadProof.Path) != "" {
+		return strings.TrimSpace(tr.ReadProof.Path)
+	}
+	if tr.Inspection != nil && strings.TrimSpace(tr.Inspection.Path) != "" {
+		return strings.TrimSpace(tr.Inspection.Path)
+	}
+	return ""
 }
 
 func verifierFailureHasEvidenceRecoverableIssue(result VerificationResult) bool {
