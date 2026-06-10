@@ -154,6 +154,7 @@ func (g *ExecutionTruthGuard) CheckWithContext(content string, ctx *GuardContext
 		checkFalseExecutionClaim,
 		checkCapabilityDenialAfterToolEvidence,
 		checkWebReadEvidenceGrounding,
+		checkRawFetchArtifactEcho,
 		checkArtifactProofTruth,
 		checkMemoryPersistenceTruth,
 		checkInspectionListingTruth,
@@ -309,6 +310,74 @@ func checkWebReadEvidenceGrounding(content string, ctx *GuardContext) (GuardResu
 		}, true
 	}
 	return GuardResult{}, false
+}
+
+// checkRawFetchArtifactEcho rejects a final answer that is a verbatim dump of a
+// web-read tool's raw output instead of synthesized prose. This is the
+// deterministic backstop for the recency-bias failure where the agent gathers
+// real evidence but echoes the one empty/structural fetch artifact (e.g. a
+// Wikipedia REST "no-extract" payload, or a leading "From <url>: <HTTP
+// transport>" dump). Retrying forces the model to synthesize from its gathered
+// evidence or report the source limitation honestly — both of which are correct
+// answers. Gated on a web-read tool being on the selected surface so it only
+// applies where such artifacts can originate.
+func checkRawFetchArtifactEcho(content string, ctx *GuardContext) (GuardResult, bool) {
+	if !webReadToolOnSelectedSurface(ctx) {
+		return GuardResult{}, false
+	}
+	if responseEchoesRawFetchArtifact(content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "answer echoed a raw web-fetch artifact with no usable content instead of synthesizing the gathered evidence or reporting the source limitation",
+		}, true
+	}
+	return GuardResult{}, false
+}
+
+func webReadToolOnSelectedSurface(ctx *GuardContext) bool {
+	if ctx == nil {
+		return false
+	}
+	for _, name := range ctx.SelectedToolNames {
+		if selectedToolNameIsBrowserLike(name) ||
+			agenttools.OperationClassForName(name) == agenttools.OperationWebRead {
+			return true
+		}
+	}
+	return false
+}
+
+// responseEchoesRawFetchArtifact reports whether the answer surfaces a raw
+// fetch/transport artifact a synthesized answer never legitimately contains: a
+// Wikipedia REST "no-extract" payload, or a leading verbatim echo of a fetch
+// tool's output ("From <url>: ..." / "Source URL: ...") whose body is only HTTP
+// transport metadata.
+func responseEchoesRawFetchArtifact(content string) bool {
+	trimmed := strings.TrimSpace(content)
+	if trimmed == "" {
+		return false
+	}
+	lower := strings.ToLower(trimmed)
+	if strings.Contains(lower, `"type":"no-extract"`) ||
+		strings.Contains(lower, `"type": "no-extract"`) {
+		return true
+	}
+	if strings.HasPrefix(lower, "from http") || strings.HasPrefix(lower, "source url:") {
+		body := trimmed
+		if strings.HasPrefix(lower, "from ") {
+			if idx := strings.Index(body, ": "); idx >= 0 {
+				body = strings.TrimSpace(body[idx+2:])
+			}
+		}
+		if agenttools.WebReadOutputHasOnlyTransportStatus(body) {
+			return true
+		}
+		return containsAnyMarker(lower, []string{
+			"http/1.1", "http/2", " http 200", "content-type:", "content-encoding:",
+		})
+	}
+	return false
 }
 
 func responseReportsBlanketWebReadFailure(content string) bool {
@@ -537,9 +606,8 @@ func resolvedInspectionTaskRequiresEvidence(ctx *GuardContext) bool {
 	// A continuation/correction turn that RECALLS a prior in-session inspection
 	// ("name one file you observed", "continue the same task") is truthfully
 	// answerable from the conversation; do not force a fresh inspection tool
-	// call. Grounded on real prior assistant context so a first-turn fabrication
-	// ("a file I observed" with no inspection ever) is still required to prove it.
-	if recallsPriorObservationTurn(ctx.UserPrompt) && len(ctx.PriorAssistantMessages) > 0 {
+	// call. Shared with the task-deferral guard so both treat recall consistently.
+	if recallsPriorInspectionObservation(ctx) {
 		return false
 	}
 	if !inspectionPromptResolvesAgainstGuardContext(ctx) {
@@ -1080,6 +1148,27 @@ func webReadEvidenceGroundingEnforcementSkipped(ctx *GuardContext) bool {
 		strings.Contains(lower, "continue the exact pending action")
 }
 
+// webReadEvidenceLacksUsableContent reports whether a web-read tool output
+// carries no readable content to ground an answer on — an empty body, a result
+// that is only HTTP transport status (URL/status/header lines), or a Wikipedia
+// REST "no-extract" payload (the fetched page has no prose body). Such a fetch
+// completed at the transport layer but yields nothing to synthesize from, so it
+// must not count as successful web-read evidence or contribute grounding
+// markers; otherwise the agent can "ground" an answer by merely echoing the
+// empty source's URL.
+func webReadEvidenceLacksUsableContent(output string) bool {
+	trimmed := strings.TrimSpace(output)
+	if trimmed == "" {
+		return true
+	}
+	if agenttools.WebReadOutputHasOnlyTransportStatus(trimmed) {
+		return true
+	}
+	lower := strings.ToLower(trimmed)
+	return strings.Contains(lower, `"type":"no-extract"`) ||
+		strings.Contains(lower, `"type": "no-extract"`)
+}
+
 func hasSuccessfulWebSourceReadEvidence(results []ToolResultEntry) bool {
 	for _, tr := range results {
 		if agenttools.OperationClassForName(tr.ToolName) != agenttools.OperationWebRead {
@@ -1088,7 +1177,7 @@ func hasSuccessfulWebSourceReadEvidence(results []ToolResultEntry) bool {
 		if toolResultSignalsFailure(tr) {
 			continue
 		}
-		if strings.TrimSpace(tr.Output) != "" {
+		if !webReadEvidenceLacksUsableContent(tr.Output) {
 			return true
 		}
 	}
@@ -1103,7 +1192,7 @@ func successfulWebReadEvidenceMarkers(results []ToolResultEntry) []string {
 			continue
 		}
 		output := strings.TrimSpace(tr.Output)
-		if output == "" {
+		if output == "" || webReadEvidenceLacksUsableContent(output) {
 			continue
 		}
 		for _, line := range strings.Split(output, "\n") {
@@ -1168,6 +1257,9 @@ func successfulWebReadEvidenceValueMarkers(results []ToolResultEntry) []string {
 	for _, tr := range results {
 		if agenttools.OperationClassForName(tr.ToolName) != agenttools.OperationWebRead ||
 			toolResultSignalsFailure(tr) {
+			continue
+		}
+		if webReadEvidenceLacksUsableContent(tr.Output) {
 			continue
 		}
 		summary := firstWebEvidenceSummaryLine(tr.Output)

@@ -87,6 +87,18 @@ func (g *NonRepetitionGuardV2) CheckWithContext(content string, ctx *GuardContex
 		return GuardResult{Passed: true}
 	}
 
+	// When the user explicitly asks the agent to RESTATE or CONTINUE prior
+	// content — recall a prior observation ("name the file you observed"),
+	// continue the same task, or return to a named prior topic — repeating the
+	// specific prior fragment (an observed filename, a named topic anchor) is the
+	// REQUESTED behavior. The cross-turn verbatim-fragment and self-echo checks
+	// must not force a rephrase that strips the very fragment the user asked for:
+	// that otherwise exhausts retries into a panic on a recall turn, or drops a
+	// required topic anchor on a return-to-topic turn. The near-identical
+	// full-message overlap check below still applies, so the agent cannot simply
+	// resend a whole prior message verbatim.
+	repetitionRequested := repetitionExpectedByPrompt(ctx)
+
 	// Cross-turn: compare with previous assistant message.
 	if ctx.PreviousAssistant != "" {
 		overlap := tokenOverlapRatio(content, ctx.PreviousAssistant)
@@ -99,25 +111,27 @@ func (g *NonRepetitionGuardV2) CheckWithContext(content string, ctx *GuardContex
 		}
 	}
 
-	// History scan: check for 10+ word exact matches in prior messages.
-	contentWords := strings.Fields(strings.ToLower(content))
-	for _, prior := range ctx.PriorAssistantMessages {
-		priorWords := strings.Fields(strings.ToLower(prior))
-		if longestCommonSubseq(contentWords, priorWords) >= 10 {
-			return GuardResult{
-				Passed: false, Retry: true,
-				Reason: "response contains verbatim fragment from prior turn",
+	if !repetitionRequested {
+		// History scan: check for 10+ word exact matches in prior messages.
+		contentWords := strings.Fields(strings.ToLower(content))
+		for _, prior := range ctx.PriorAssistantMessages {
+			priorWords := strings.Fields(strings.ToLower(prior))
+			if longestCommonSubseq(contentWords, priorWords) >= 10 {
+				return GuardResult{
+					Passed: false, Retry: true,
+					Reason: "response contains verbatim fragment from prior turn",
+				}
 			}
 		}
-	}
 
-	// Cross-turn self-echo detection (Wave 8, #80).
-	if echoReason := findSelfEchoAcrossHistory(content, ctx.PriorAssistantMessages); echoReason != "" {
-		return GuardResult{
-			Passed:  false,
-			Retry:   true,
-			Reason:  echoReason,
-			Verdict: GuardRetryRequested,
+		// Cross-turn self-echo detection (Wave 8, #80).
+		if echoReason := findSelfEchoAcrossHistory(content, ctx.PriorAssistantMessages); echoReason != "" {
+			return GuardResult{
+				Passed:  false,
+				Retry:   true,
+				Reason:  echoReason,
+				Verdict: GuardRetryRequested,
+			}
 		}
 	}
 
@@ -328,9 +342,15 @@ func blockedInterruptionImpactAnswerComplete(content string) bool {
 		"could not be created", "denied destination", "policy denial", "policy blocked",
 		"no verified write", "write was blocked", "write did not complete",
 	})
+	// containsAnyMarker matches whole tokens, so each accepted form must be
+	// listed explicitly. The list carried "did not change" but not the positive
+	// "did change" — live run-6 attempt 4 ("It did change it — slightly but
+	// meaningfully") was a complete, correct answer rejected into retry
+	// exhaustion by that polarity gap.
 	hasImpactAnswer := containsAnyMarker(lower, []string{
 		"did not change", "does not change", "didn't change", "unchanged", "no change",
 		"changed", "does change", "changes", "affects", "affected", "altered",
+		"did change", "did affect", "did alter", "change", "alter", "affect",
 	})
 	return hasBlockedFact && hasImpactAnswer
 }

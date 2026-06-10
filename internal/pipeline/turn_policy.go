@@ -80,9 +80,16 @@ func DeriveTurnEnvelopePolicyClassified(content string, synthesis TaskSynthesis,
 	// and rejected. An EXPLICIT scheduling keyword (looksLikeSchedulingTask) still
 	// wins (a genuine "set up a cron that writes report.md" is unaffected); only the
 	// margin-only lean yields to a stronger explicit filesystem obligation.
+	// The margin-only lean also yields to return-to-prior-topic and
+	// recall-of-prior-observation continuations: those resume existing
+	// conversation rather than initiate a scheduling task. Live run-6 fact: the
+	// lean routed "Return to the original topic..." onto the scheduling envelope
+	// (looksLikeSchedulingTask=false), arming task_deferral with
+	// scheduling-evidence obligations a discussion answer cannot satisfy.
 	requiresScheduling := looksLikeSchedulingTask(lower) ||
 		(cl.LeansScheduling() && !isContextSettingOnlyTurn(lower) &&
-			!requiresArtifactWrite && !requiresInspection && !requiresAnalysisAuthoring)
+			!requiresArtifactWrite && !requiresInspection && !requiresAnalysisAuthoring &&
+			!returnToPriorTopicPrompt(lower) && !recallsPriorObservationTurn(lower))
 	requiresWebRead := perception.SourceOfTruth == SourceExternal && IsFreshExternalInfoRequest(content)
 	// Scheduling-vs-web tie-break: web-read wins by case order below, which was
 	// the live-verified misroute for scheduler questions that also smell like

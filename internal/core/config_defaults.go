@@ -29,7 +29,12 @@ func DefaultConfig() Config {
 			RetirementSuccessThreshold:  0.7,        // Rust parity
 			RetirementMinDelegations:    10,         // Rust parity
 			GroundingJudgeEnabled:       true,
-			GroundingJudgeTimeoutMs:     6000,
+			// 15s, not 6s: the judge is forgive-only and fail-closed, so a judge
+			// timeout converts a guard over-fire into a hard turn failure. Live
+			// soak fact (2026-06-10): two consecutive judge calls timed out at 6s
+			// while the same provider's main-turn calls measured 3-11s, so every
+			// adjudication the turn needed was lost to the deadline.
+			GroundingJudgeTimeoutMs: 15000,
 		},
 		Server: ServerConfig{
 			Port:                      DefaultServerPort,

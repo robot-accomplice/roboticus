@@ -57,6 +57,37 @@ func TestDeriveTurnEnvelopePolicy_FuzzySchedulingLeanYieldsToFilesystemObligatio
 	}
 }
 
+func TestDeriveTurnEnvelopePolicy_FuzzySchedulingLeanYieldsToReturnToTopicTurn(t *testing.T) {
+	// Live run-6 (continuity_after_blocked_execution): the embedding classifier
+	// leaned scheduling on "Return to the original topic..." (recorded
+	// turn_policy_reason "direct scheduling..." in two separate failing runs while
+	// looksLikeSchedulingTask is false). The scheduling envelope then armed
+	// task_deferral with scheduling-class obligations a discussion answer can
+	// never satisfy. A return-to-prior-topic or recall continuation is by
+	// definition not a new scheduling task; the fuzzy lean must yield.
+	leans := TurnClassification{Classified: true, SchedulingVsWebMargin: TurnSchedulingThreshold + 0.1}
+	syn := TaskSynthesis{Intent: "creative", Complexity: "simple", PlannedAction: "execute_directly"}
+
+	prompt := "Return to the original topic and tell me whether the blocked write changed the continuity-under-interruption recommendation."
+	pol := DeriveTurnEnvelopePolicyClassified(prompt, syn, BuildPerception(prompt, syn), 1, leans)
+	if pol.ToolProfile == ToolProfileFocusedScheduling {
+		t.Fatalf("scheduling-leaning return-to-topic turn must not route to scheduling: profile=%q reason=%q", pol.ToolProfile, pol.Reason)
+	}
+
+	recallPrompt := "section, not session. Continue the same task in one sentence and name one docs/testing file you observed."
+	pol2 := DeriveTurnEnvelopePolicyClassified(recallPrompt, syn, BuildPerception(recallPrompt, syn), 1, leans)
+	if pol2.ToolProfile == ToolProfileFocusedScheduling {
+		t.Fatalf("scheduling-leaning recall continuation must not route to scheduling: profile=%q reason=%q", pol2.ToolProfile, pol2.Reason)
+	}
+
+	// An EXPLICIT scheduling keyword still routes to scheduling.
+	cronPrompt := "set up a cron job every morning to summarize overnight alerts"
+	pol3 := DeriveTurnEnvelopePolicyClassified(cronPrompt, syn, BuildPerception(cronPrompt, syn), 1, leans)
+	if pol3.ToolProfile != ToolProfileFocusedScheduling {
+		t.Fatalf("explicit scheduling keyword must still route to scheduling; got %q", pol3.ToolProfile)
+	}
+}
+
 func TestDeriveTurnEnvelopePolicy_ArtifactWriteRequiredAcrossClassifiedIntents(t *testing.T) {
 	// An explicit artifact-write turn must carry RequireArtifactWrite (-> the
 	// write-tool pin) regardless of how synthesis labels the intent. Live

@@ -80,9 +80,9 @@ func (g *NamedTopicContinuityGuard) CheckWithContext(content string, ctx *GuardC
 	if !returnToPriorTopicPrompt(ctx.UserPrompt) {
 		return GuardResult{Passed: true}
 	}
-	lower := strings.ToLower(content)
+	lower := normalizeAnchorTypography(strings.ToLower(content))
 	for _, anchor := range ctx.NamedTopicAnchors {
-		if strings.Contains(lower, strings.ToLower(anchor)) {
+		if strings.Contains(lower, normalizeAnchorTypography(strings.ToLower(anchor))) {
 			return GuardResult{Passed: true}
 		}
 	}
@@ -91,6 +91,23 @@ func (g *NamedTopicContinuityGuard) CheckWithContext(content string, ctx *GuardC
 		Retry:  true,
 		Reason: "return-to-topic answer omitted explicit named current-session topic anchor",
 	}
+}
+
+// normalizeAnchorTypography folds typographic dash and space variants to their
+// ASCII forms so anchor matching is about the NAME, not the byte rendering.
+// Live run-6 fact: the model wrote the operator's anchor
+// "continuity-under-interruption" with U+2011 non-breaking hyphens; byte-literal
+// Contains missed it and a correct answer was rejected into retry exhaustion.
+func normalizeAnchorTypography(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch r {
+		case '‐', '‑', '‒', '–', '—', '―', '−':
+			return '-'
+		case ' ', ' ', ' ':
+			return ' '
+		}
+		return r
+	}, s)
 }
 
 var namedTopicAnchorRe = regexp.MustCompile(`\b[A-Za-z][A-Za-z0-9]+(?:-[A-Za-z0-9]+)+\b`)
@@ -252,6 +269,7 @@ func (g *TaskDeferralGuard) CheckWithContext(content string, ctx *GuardContext) 
 		!hasRequestedActionEvidence(ctx) &&
 		!hasUntriedSelectedWebReadAlternates(ctx) &&
 		!reportsFileExistenceCheckResult(ctx, content) &&
+		!recallsPriorInspectionObservation(ctx) &&
 		!hasConcreteActionBlock(ctx, content) {
 		return GuardResult{
 			Passed: false,

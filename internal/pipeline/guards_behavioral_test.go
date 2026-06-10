@@ -253,6 +253,50 @@ func TestTaskDeferralGuard_SeeWhatTheyDoIsNotEvidence(t *testing.T) {
 	}
 }
 
+func TestTaskDeferralGuard_AllowsRecalledPriorInspectionObservation(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{
+		// Same recall turn that B10 fixed in the execution_truth path: the
+		// task_deferral guard must ALSO not flag an honest recall of a prior
+		// in-session inspection as an action-bearing turn lacking fresh evidence.
+		// Otherwise it routes to the (non-deterministic) grounding judge, which
+		// upheld the rejection and exhausted retries into a panic.
+		UserPrompt: "section, not session. Continue the same task in one sentence and name one docs/testing file you observed in /Users/jmachen/code/roboticus/docs/testing.",
+		Intents:    []string{"task"},
+		SelectedToolNames: []string{
+			"list_directory", "glob_files", "read_file",
+		},
+		PriorAssistantMessages: []string{
+			"I used list_directory on /Users/jmachen/code/roboticus/docs/testing and observed abc-contract-soak.md among other files.",
+		},
+	}
+	result := g.CheckWithContext("One file I observed in /Users/jmachen/code/roboticus/docs/testing is release-procedure.md, the most relevant section to release behavior.", ctx)
+	if !result.Passed {
+		t.Fatalf("recall of a prior in-session inspection must not be flagged as task deferral, got reason %q", result.Reason)
+	}
+}
+
+func TestTaskDeferralGuard_FlagsFirstTurnObservationClaimWithoutEvidence(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{
+		// No prior in-session context: claiming an observation with no tool call
+		// and no prior assistant turns is an unevidenced action-bearing finalize;
+		// the recall exemption must NOT apply, so it stays flagged.
+		UserPrompt: "Name one docs/testing file you observed in /Users/jmachen/code/roboticus/docs/testing.",
+		Intents:    []string{"task"},
+		SelectedToolNames: []string{
+			"list_directory", "glob_files", "read_file",
+		},
+	}
+	result := g.CheckWithContext("One file I observed is release-procedure.md.", ctx)
+	if result.Passed {
+		t.Fatal("first-turn observation claim without prior context or tool evidence must be flagged")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry, got %#v", result)
+	}
+}
+
 func TestTaskDeferralGuard_SchedulerInventoryRejectsUnsupportedIdentifiers(t *testing.T) {
 	g := &TaskDeferralGuard{}
 	ctx := &GuardContext{

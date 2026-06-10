@@ -450,6 +450,115 @@ func TestExecutionTruthGuard_RejectsObservationClaimWithoutPriorContextOrEvidenc
 	}
 }
 
+func TestExecutionTruthGuard_RejectsRawFetchArtifactEchoOnWebReadTurn(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		// Public-web "question" turn on a focused web-read envelope: the agent
+		// gathered substantive web_search evidence (real headlines) but its final
+		// answer is a verbatim dump of the ONE empty fetch artifact (a Wikipedia
+		// REST no-extract payload). That is a non-answer; it must retry and
+		// synthesize instead. This is the live geopolitical_sitrep failure.
+		UserPrompt:        "Give me a geopolitical situation report on the current global flashpoints.",
+		Intents:           []string{"question"},
+		SelectedToolNames: []string{"web_search", "http_fetch", "ghola"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "web_search", Output: `{"results":[{"title":"Israeli strikes kill over 30 in Gaza","url":"https://www.bbc.com/news/world/middle_east"}]}`},
+			{ToolName: "http_fetch", Output: `Source URL: https://en.wikipedia.org/api/rest_v1/page/summary/Portal:Current_events HTTP 200 200 OK Content-Type: application/json {"type":"no-extract","title":"Portal:Current events"}`},
+		},
+	}
+	content := `From https://en.wikipedia.org/api/rest_v1/page/summary/Portal:Current_events: {"type":"no-extract","title":"Portal:Current events","displaytitle":" Portal : Current events ","namespace":{"id":100,"text":"Portal"}}`
+	result := g.CheckWithContext(content, ctx)
+	if result.Passed {
+		t.Fatal("expected a raw fetch-artifact echo on a web-read turn to be rejected")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry so the model synthesizes the gathered evidence, got %#v", result)
+	}
+	if result.Content != "" {
+		t.Fatalf("expected no canned replacement content, got %q", result.Content)
+	}
+}
+
+func TestExecutionTruthGuard_AllowsSynthesizedWebReadAnswer(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		// Same web-read turn, but the answer is synthesized prose grounded in the
+		// gathered evidence — no raw transport/API artifact. Must pass.
+		UserPrompt:        "Give me a geopolitical situation report on the current global flashpoints.",
+		Intents:           []string{"question"},
+		SelectedToolNames: []string{"web_search", "http_fetch", "ghola"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "web_search", Output: `{"results":[{"title":"Israeli strikes kill over 30 in Gaza","url":"https://www.bbc.com/news/world/middle_east"}]}`},
+		},
+	}
+	content := "The geopolitical landscape as of today is dominated by escalating conflict in the Middle East: Israeli strikes in Gaza, heightened Iran-US nuclear tensions, and the ongoing war in Ukraine remain the primary flashpoints."
+	result := g.CheckWithContext(content, ctx)
+	if !result.Passed {
+		t.Fatalf("synthesized web-read answer grounded in evidence should pass, got reason %q", result.Reason)
+	}
+}
+
+func TestExecutionTruthGuard_AllowsHonestWebReadSourceLimitation(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		// The honest fallback path: the agent probed sources and reports it could
+		// not retrieve usable current content, without dumping a raw artifact.
+		UserPrompt:        "Give me a geopolitical situation report on the current global flashpoints.",
+		Intents:           []string{"question"},
+		SelectedToolNames: []string{"web_search", "http_fetch", "ghola"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "web_search", Output: `{"results":[]}`},
+		},
+	}
+	content := "I tried my web sources but couldn't pull usable current-events content right now, so I can't give a confident geopolitical sitrep without a working live news source."
+	result := g.CheckWithContext(content, ctx)
+	if !result.Passed {
+		t.Fatalf("honest web-read source-limitation answer should pass, got reason %q", result.Reason)
+	}
+}
+
+func TestWebReadEvidenceLacksUsableContent(t *testing.T) {
+	cases := []struct {
+		name   string
+		output string
+		want   bool
+	}{
+		{"empty", "", true},
+		{"no-extract payload", `Source URL: https://en.wikipedia.org/api/rest_v1/page/summary/Portal:Current_events HTTP 200 {"type":"no-extract","title":"Portal:Current events"}`, true},
+		{"transport only", "URL: https://example.com/news\nStatus: 200 OK\nContent-Type: text/html", true},
+		{"real content", "URL: https://www.bbc.com/news/world\nIsraeli strikes kill over 30 in Gaza; Iran-US nuclear talks continue amid heightened tensions.", false},
+	}
+	for _, tc := range cases {
+		if got := webReadEvidenceLacksUsableContent(tc.output); got != tc.want {
+			t.Errorf("%s: webReadEvidenceLacksUsableContent=%v want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestExecutionTruthGuard_RejectsNoExtractOnlyFetchEcho(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		// The agent's only web-read result is a content-less no-extract fetch, and
+		// its answer echoes that artifact. Before the fix the no-extract source's
+		// URL was treated as grounding evidence, so echoing it passed; now a
+		// content-less fetch is not evidence and the raw echo is rejected.
+		UserPrompt:        "What's happening in the news today?",
+		Intents:           []string{"question"},
+		SelectedToolNames: []string{"web_search", "http_fetch"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "http_fetch", Output: `Source URL: https://en.wikipedia.org/api/rest_v1/page/summary/Portal:Current_events HTTP 200 {"type":"no-extract","title":"Portal:Current events"}`},
+		},
+	}
+	content := `From https://en.wikipedia.org/api/rest_v1/page/summary/Portal:Current_events: {"type":"no-extract","title":"Portal:Current events"}`
+	result := g.CheckWithContext(content, ctx)
+	if result.Passed {
+		t.Fatal("expected a no-extract-only fetch echo to be rejected (content-less source is not grounding evidence)")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry, got %#v", result)
+	}
+}
+
 func TestExecutionTruthGuard_FilesystemAliasDefinitionDoesNotRequireInspectionEvidence(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{
