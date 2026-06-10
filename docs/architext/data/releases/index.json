@@ -76,7 +76,7 @@
       "targetDate": "2026-04-12",
       "releasedAt": "2026-04-12T12:00:00.000Z",
       "lastUpdated": "2026-04-12T12:00:00.000Z",
-      "summary": "Memory recall was fundamentally broken \u2014 asking Duncan about past topics produced confabulated responses instead of actual stored memories. Root cause was a chain of 5 compounding issues spanning the retrieval pipeline, prompt injection, memory indexing, tool surface, and LLM serialization.",
+      "summary": "Memory recall was fundamentally broken — asking Duncan about past topics produced confabulated responses instead of actual stored memories. Root cause was a chain of 5 compounding issues spanning the retrieval pipeline, prompt injection, memory indexing, tool surface, and LLM serialization.",
       "counts": {
         "features": 11,
         "bugFixes": 5,
@@ -120,7 +120,7 @@
       "targetDate": "2026-04-14",
       "releasedAt": "2026-04-14T12:00:00.000Z",
       "lastUpdated": "2026-04-14T12:00:00.000Z",
-      "summary": "Agentic retrieval architecture: systemic redesign of the memory retrieval pipeline around a 13-layer reference architecture for agentic AI systems. Replaces the previous \"embed query \u2192 search vector DB\" approach with intent-driven routing, evidence filtering, query decomposition, structured context assembly, and post-turn reflection. Working memory now persi",
+      "summary": "Agentic retrieval architecture: systemic redesign of the memory retrieval pipeline around a 13-layer reference architecture for agentic AI systems. Replaces the previous \"embed query → search vector DB\" approach with intent-driven routing, evidence filtering, query decomposition, structured context assembly, and post-turn reflection. Working memory now persi",
       "counts": {
         "features": 8,
         "bugFixes": 0,
@@ -293,9 +293,9 @@
       "name": "Roboticus v1.1.0 Release Readiness",
       "status": "implementing",
       "posture": "at-risk",
-      "targetWindow": "Release ceremony after final gates pass",
+      "targetWindow": "Release ceremony after the full behavioral-confidence sweep and re-run gates pass",
       "lastUpdated": "2026-06-10T08:30:00Z",
-      "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral. GATING DECISION (operator, 2026-06-10): the release's marketing story is the agent-behavior improvements, so behavioral confidence must be extremely high \u2014 the FULL brittle-phrase/behavioral-confidence sweep blocks the ship: code freeze at 8df8b1df was deliberately broken after manual exercise surfaced guard misfires and canned-prose-in-prod; the release now gates on the complete sweep (evidence-delivery projection, retiring the keyword intent classifier, grounding all ranked behavioral phrase heuristics, adversarial cases for every live finding, full gate re-run, honest-soak remediation of every scenario the canned-path removal exposes, and the git-history personal-content scrub), not on a partial fix set.",
+      "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral. GATING DECISION (operator, 2026-06-10): the release's marketing story is the agent-behavior improvements, so behavioral confidence must be extremely high — the FULL brittle-phrase/behavioral-confidence sweep blocks the ship: code freeze at 8df8b1df was deliberately broken after manual exercise surfaced guard misfires and canned-prose-in-prod; the release now gates on the complete sweep (evidence-delivery projection, retiring the keyword intent classifier, grounding all ranked behavioral phrase heuristics, adversarial cases for every live finding, full gate re-run, honest-soak remediation of every scenario the canned-path removal exposes, and the git-history personal-content scrub), not on a partial fix set.",
       "counts": {
         "features": 14,
         "bugFixes": 11,

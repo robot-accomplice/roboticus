@@ -214,7 +214,6 @@ before converging lifecycle state. Use `architext prompt [path]` to print the
 current agent build-out or maintenance instructions.
 Do not claim the architecture documentation is current if validation fails or
 was skipped.
-
 ## Architext Project Rules
 
 Project rules are maintained in `docs/architext/data/rules.json`.
