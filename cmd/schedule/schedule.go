@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
 	"roboticus/internal/cronstate"
 	"roboticus/internal/db"
 	"strings"
@@ -55,7 +56,7 @@ var cronListCmd = &cobra.Command{
 				lastRun = "never"
 			}
 			if nextRun == "" {
-				nextRun = "—"
+				nextRun = core.CLIMissingMark
 			}
 
 			// Truncate timestamps.

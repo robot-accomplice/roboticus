@@ -1586,9 +1586,9 @@ func renderExerciseReport(report llm.ExerciseReport, scorecard, previousScorecar
 		for _, intent := range intents {
 			switch {
 			case r.IntentAttempts[intent] == 0:
-				intentRows = append(intentRows, []string{intent, "—", "not exercised"})
+				intentRows = append(intentRows, []string{intent, core.CLIMissingMark, "not exercised"})
 			case r.IntentEfficacyCounts[intent] == 0:
-				intentRows = append(intentRows, []string{intent, "—", "excluded from efficacy"})
+				intentRows = append(intentRows, []string{intent, core.CLIMissingMark, "excluded from efficacy"})
 			default:
 				q := r.IntentQuality[intent]
 				gradeCell := formatQualitativeGrade(modelbench.QualitativeGradeFromFraction(q))
@@ -1779,14 +1779,14 @@ func printModelComparisonRows(title string, rows []comparisonRow, showExercised 
 		benchmarkComparisonAvgTimeWidth,
 		"MODEL AVG TIME",
 	)
-	fmt.Println("  " + strings.Repeat("─", 136))
+	fmt.Println("  " + strings.Repeat(core.CLIRuleChar, 136))
 	for i, row := range rows {
 		label := truncateBenchmarkField(row.Model, benchmarkModelColumnWidth)
 		prefix := "  "
 		if showExercised && row.Exercised {
-			prefix = "! "
+			prefix = core.GlyphExclamation + " "
 			if row.FreshEfficacyEvidence {
-				prefix = "★ "
+				prefix = core.GlyphStar + " "
 			}
 		}
 		grade := modelbench.QualitativeGradeFromFraction(row.AvgQuality)

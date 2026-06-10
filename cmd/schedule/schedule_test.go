@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"roboticus/cmd/internal/testhelp"
+	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"strings"
 	"testing"
@@ -112,7 +113,7 @@ func TestCronListCmd_UsesSharedTableGrammar(t *testing.T) {
 		t.Fatalf("cron list: %v", err)
 	}
 	out := restoreOutput()
-	for _, required := range []string{"Status", "Name", "Schedule", "Last Run", "Next Run", "─", "active-job"} {
+	for _, required := range []string{"Status", "Name", "Schedule", "Last Run", "Next Run", core.CLIRuleChar, "active-job"} {
 		if !strings.Contains(out, required) {
 			t.Fatalf("cron list output missing %q:\n%s", required, out)
 		}

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"roboticus/cmd/internal/testhelp"
+	"roboticus/internal/core"
 
 	"github.com/spf13/viper"
 )
@@ -51,7 +52,7 @@ func TestMCPListCmd_UsesSharedTableGrammar(t *testing.T) {
 		t.Fatalf("mcp list: %v", err)
 	}
 	out := restoreOutput()
-	for _, required := range []string{"Server", "Enabled", "Transport", "─", "bad", "unsupported"} {
+	for _, required := range []string{"Server", "Enabled", "Transport", core.CLIRuleChar, "bad", "unsupported"} {
 		if !strings.Contains(out, required) {
 			t.Fatalf("mcp list output missing %q:\n%s", required, out)
 		}

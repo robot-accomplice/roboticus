@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"roboticus/cmd/internal/testhelp"
 	"roboticus/internal/channelstate"
+	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"strings"
 	"testing"
@@ -111,7 +112,7 @@ func TestChannelsListCmd_UsesSharedTableGrammar(t *testing.T) {
 		t.Fatalf("channels list: %v", err)
 	}
 	out := restoreOutput()
-	for _, required := range []string{"Channel", "Status", "─", "telegram", "missing_secret"} {
+	for _, required := range []string{"Channel", "Status", core.CLIRuleChar, "telegram", "missing_secret"} {
 		if !strings.Contains(out, required) {
 			t.Fatalf("channels list output missing %q:\n%s", required, out)
 		}

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"roboticus/internal/core"
 )
 
 func TestChunkText(t *testing.T) {
@@ -59,7 +61,7 @@ func TestIngestDryRunUsesSharedOutputGrammar(t *testing.T) {
 		}
 	})
 
-	for _, required := range []string{"Files", "Chunks", "Bytes", "Total Chunks", "─"} {
+	for _, required := range []string{"Files", "Chunks", "Bytes", "Total Chunks", core.CLIRuleChar} {
 		if !strings.Contains(out, required) {
 			t.Fatalf("ingest output missing %q:\n%s", required, out)
 		}

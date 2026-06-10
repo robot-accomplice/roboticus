@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/spf13/viper"
+
+	"roboticus/internal/core"
 )
 
 func TestOutputTableUsesSharedHumanTableGrammar(t *testing.T) {
@@ -27,7 +29,7 @@ func TestOutputTableUsesSharedHumanTableGrammar(t *testing.T) {
 	OutputTable([]string{"Name", "State"}, [][]string{{"telegram", "enabled"}})
 
 	out := restore()
-	for _, required := range []string{"Name", "State", "─", "telegram", "enabled"} {
+	for _, required := range []string{"Name", "State", core.CLIRuleChar, "telegram", "enabled"} {
 		if !strings.Contains(out, required) {
 			t.Fatalf("output table missing %q:\n%s", required, out)
 		}

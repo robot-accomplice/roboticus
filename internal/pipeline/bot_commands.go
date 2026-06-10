@@ -368,13 +368,13 @@ func (h *BotCommandHandler) cmdBreaker(_ context.Context, args string, s *Sessio
 		var indicator, state string
 		switch ps.State {
 		case 1:
-			indicator = "🔴"
+			indicator = core.StatusOpen
 			state = "open"
 		case 2:
-			indicator = "🟡"
+			indicator = core.StatusHalfOpen
 			state = "half-open"
 		default:
-			indicator = "🟢"
+			indicator = core.StatusClosed
 			state = "closed"
 		}
 		fmt.Fprintf(&b, "%s %s: %s\n", indicator, ps.Name, state)

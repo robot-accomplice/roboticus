@@ -14,7 +14,7 @@ func TestFormatMediaDevicesTableUsesSharedTableGrammar(t *testing.T) {
 		{Kind: "camera", Provider: "imagesnap", ID: "MacBook Air Camera", State: "available", Name: "MacBook Air Camera", Note: "permission required"},
 	}, core.PlainTheme())
 
-	for _, required := range []string{"KIND", "PROVIDER", "ID", "STATE", "NAME", "─"} {
+	for _, required := range []string{"KIND", "PROVIDER", "ID", "STATE", "NAME", core.CLIRuleChar} {
 		if !strings.Contains(table, required) {
 			t.Fatalf("media devices table missing %q:\n%s", required, table)
 		}

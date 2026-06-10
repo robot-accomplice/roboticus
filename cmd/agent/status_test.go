@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"roboticus/cmd/internal/testhelp"
+	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/statusstate"
 	"strings"
@@ -75,7 +76,7 @@ func TestStatusCmd_UsesSharedOutputGrammar(t *testing.T) {
 			t.Fatalf("status command: %v", err)
 		}
 	})
-	for _, required := range []string{"Agent", "Duncan", "Provider", "State", "Channel", "Status", "─"} {
+	for _, required := range []string{"Agent", "Duncan", "Provider", "State", "Channel", "Status", core.CLIRuleChar} {
 		if !strings.Contains(out, required) {
 			t.Fatalf("status output missing %q:\n%s", required, out)
 		}
