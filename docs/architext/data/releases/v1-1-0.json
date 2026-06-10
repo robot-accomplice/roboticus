@@ -6,8 +6,8 @@
   "posture": "at-risk",
   "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral.",
   "targetWindow": "Release ceremony after final gates pass",
-  "lastUpdated": "2026-06-10T05:00:00Z",
-  "updateSource": "config hot-reload foundation wiring + local tool-choice floor validation (operator-directed, 2026-06-10)",
+  "lastUpdated": "2026-06-10T06:30:00Z",
+  "updateSource": "classifier head migrations complete + partial code-audit hot-path fixes; comprehensive audit parked to next-release opener (operator-directed, 2026-06-10)",
   "scope": {
     "required": [
       {
@@ -1192,6 +1192,22 @@
           "internal/daemon/config_reload.go (newDaemonConfigWatcher, event bridge, logLevelReloader)",
           "internal/core/config_watcher_test.go + provider_tool_choice_test.go (TestLoadEffectiveConfigFromFile_MergesBundledProviderBehavior) + internal/daemon/config_reload_test.go",
           "live dev-instance verification 2026-06-10: log_level info->debug->info hot-applied within one poll cycle, config lifecycle events logged"
+        ]
+      },
+      {
+        "id": "code-audit-hotpath-fixes",
+        "title": "Partial triple-lens code audit: hot-path bug fixes (wallet nonce liveness, transactional session delete) + zero-TODO closure",
+        "kind": "bug-fix",
+        "status": "complete",
+        "summary": "A partial triple-lens code audit (architectural mandates + clean-code + clean-architecture, operator-directed 2026-06-10) ran against the behavioral core and infrastructure hot paths mid-release. Mandate compliance: PASS — all nine critical rules verified (pipeline owns behavior, connectors parse/call/format only, single serialized money seam, authenticated/deduped ingress, no off-pipeline inference, authority via central policy), actively enforced by architecture_fitness_test.go, with only two LOW documentation nits (off-pipeline exemption registry omissions). Two real pre-existing bugs were found and fixed per the fix-all-findings rule (commit 02901ae1): (1) wallet liveness — SendTransactionWithParamsContext optimistically advanced nextPendingNonce but never rolled it back on a build/sign error or transient broadcast failure; since the reset guard only re-syncs when chain is AHEAD of local, one failed send wedged the wallet permanently (every later tx signed a future nonce that never mines) until daemon restart; now the reservation is rolled back exactly under txMu unless the broadcast was accepted, with a regression test asserting no gap across repeated failures. (2) data integrity / fail-loud — SessionRepository.DeleteSession ran ~11 cascade deletes outside any transaction and discarded every intermediate error, so a SQLITE_BUSY mid-cascade could delete the parent session while orphaning tool_calls/turns/pipeline_traces; the cascade now runs in store.InTx with every error propagated, regression-tested incl. grandchild rows. Also closed the no-TODOs rule to a provable zero (8337bab8): the only TODO token in non-test source was a self-referential string literal in an exercise prompt, reworded so marker scans read true zero and the eval can no longer be gamed by echoing the prompt's own token. Structural findings (god files/functions, LoopDeps concrete-store testability gap) were roadmapped (decompose-behavioral-core-god-files), and the COMPREHENSIVE audit was deliberately parked as the opening activity of the next release (roadmap full-codebase-triple-lens-audit) — mid-stabilization is the wrong time for a tree-wide sweep.",
+        "owner": "maintainer",
+        "priority": "high",
+        "workstreamId": "release-gates",
+        "evidence": [
+          "commit 02901ae1 (wallet nonce rollback + transactional DeleteSession, both regression-tested)",
+          "commit 8337bab8 (zero-TODO closure: exercise-prompt literal reworded, rescore compatibility verified)",
+          "mandate-compliance audit: PASS across the nine critical rules; enforcement via internal/api/architecture_fitness_test.go; 2 LOW doc nits folded into roadmap full-codebase-triple-lens-audit",
+          "roadmap: full-codebase-triple-lens-audit (next-release opener) + decompose-behavioral-core-god-files (structural remediation)"
         ]
       }
     ],
