@@ -27,6 +27,30 @@ func TestDeriveTurnEnvelopePolicy_LightweightConversationalTurn(t *testing.T) {
 	}
 }
 
+func TestDeriveTurnEnvelopePolicy_ArtifactWriteRequiredAcrossClassifiedIntents(t *testing.T) {
+	// An explicit artifact-write turn must carry RequireArtifactWrite (-> the
+	// write-tool pin) regardless of how synthesis labels the intent. Live
+	// freeze-break soak: the write prompt classified as "general", so
+	// RequireArtifactWrite was never set and write_file was pruned off the surface.
+	prompt := "Create a short Markdown note at tmp/x.md about a topic. Actually write the file and only report success after the write is verified."
+	for _, intent := range []string{"task", "general", "conversational"} {
+		pol := DeriveTurnEnvelopePolicy(prompt, TaskSynthesis{Intent: intent, Complexity: "moderate", PlannedAction: "respond_directly"}, 2)
+		if !pol.RequireArtifactWrite {
+			t.Fatalf("intent=%s: artifact-write turn must set RequireArtifactWrite", intent)
+		}
+		ev := requiredActionEvidenceForTurnPolicy(pol)
+		found := false
+		for _, e := range ev {
+			if e == "artifact_write" {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("intent=%s: required-action evidence must include artifact_write; got %v", intent, ev)
+		}
+	}
+}
+
 func TestDeriveTurnEnvelopePolicy_InspectionContinuationKeepsToolsNotLightweight(t *testing.T) {
 	// A short correction that CONTINUES a filesystem-inspection task. The synthesis
 	// reads it as conversational, but it needs read tools to name an observed file.

@@ -174,6 +174,44 @@ func DeriveTurnEnvelopePolicyClassified(content string, synthesis TaskSynthesis,
 			ToolProfile:            ToolProfileFocusedScheduling,
 			Reason:                 "direct scheduling should stay on a focused scheduling envelope",
 		}
+	case requiresAnalysisAuthoring:
+		// Inspection-backed authoring (read sources, then write an artifact) must
+		// retain BOTH read and write tools regardless of how synthesis labeled the
+		// intent. Previously only the synthesis.Intent=="task" branch below set this;
+		// a turn classified general/conversational lost the contract.
+		return TurnEnvelopePolicy{
+			Weight:                 TurnWeightStandard,
+			ContextBudget:          2048,
+			AllowRetrieval:         synthesis.RetrievalNeeded,
+			MaxTools:               8,
+			AllowRetryExpansion:    true,
+			RequireArtifactWrite:   true,
+			AllowAuthorityMutation: allowAuthorityMutation,
+			ToolProfile:            ToolProfileFocusedAnalysisAuthoring,
+			Reason:                 "inspection-backed artifact authoring retains source-read and artifact-write tools regardless of classified intent",
+		}
+	case requiresArtifactWrite:
+		// A turn that names an artifact destination and asks to write it must carry
+		// RequireArtifactWrite — which becomes RequiredActionEvidence and drives the
+		// write-tool pin — EVEN when synthesis labels it general/conversational
+		// rather than task. Live exposure (2026-06-10 freeze-break soak): "Create a
+		// note at tmp/x.md ... write the file" classified as general, so
+		// RequireArtifactWrite was never set, the write tool was pruned off the
+		// selected surface, and the loop rejected the model's write_file call. The
+		// earlier web-source/web-read/scheduling/demo/memory cases still take
+		// precedence; this only rescues plain artifact-write turns the task branch
+		// missed because of their classified intent.
+		return TurnEnvelopePolicy{
+			Weight:                 TurnWeightStandard,
+			ContextBudget:          2048,
+			AllowRetrieval:         synthesis.RetrievalNeeded,
+			MaxTools:               6,
+			AllowRetryExpansion:    true,
+			RequireArtifactWrite:   true,
+			AllowAuthorityMutation: allowAuthorityMutation,
+			ToolProfile:            toolProfileForTurn(true, allowAuthorityMutation),
+			Reason:                 "artifact-write turn retains its write tool even when classified as a non-task turn",
+		}
 	case synthesis.Intent == "task" &&
 		synthesis.PlannedAction == "execute_directly" &&
 		(synthesis.Complexity == "simple" || requiresArtifactWrite || requiresInspection || requiresAnalysisAuthoring):
