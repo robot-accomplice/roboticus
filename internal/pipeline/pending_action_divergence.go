@@ -49,10 +49,11 @@ var affirmationExemplars = []string{
 // IsFallbackEmbedding). The floor sits at the MIDPOINT of the observed
 // affirmation/shift gap so it has balanced margin on both sides.
 //
-// Calibration runtime: ollama 0.30.6 (pinned), nomic-embed-text under the
-// classification task prefix (nomic-task-v1). Re-derive if either changes (the
-// 2026-06-06 RCA: an ollama 0.24->0.30 runtime update silently shifted these
-// margins and broke the old prefix-less -0.02 floor).
+// Calibration runtime: ollama 0.30.6, nomic-embed-text under the classification
+// task prefix (nomic-task-v1); re-verified and re-pinned to 0.30.7 on 2026-06-10
+// (TestPendingActionTopicDivergenceSoak holds with margin). Re-derive if either
+// changes (the 2026-06-06 RCA: an ollama 0.24->0.30 runtime update silently
+// shifted these margins and broke the old prefix-less -0.02 floor).
 // Observed clusters (this runtime+prefix, after broadening the bare-affirmation
 // exemplars): affirmation floor case "sounds good" affMargin = +0.0197; topmost
 // non-affirmation shift "switch to ... dubai trip" affMargin = -0.0182 — gap

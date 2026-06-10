@@ -81,8 +81,12 @@ func DefaultConfig() Config {
 			// Behavioral guard floors are calibrated against this ollama runtime
 			// (nomic-task-v1 prefix scheme). embedder-check + startup fail/warn
 			// loud if the live runtime differs (2026-06-06 RCA: a 0.24->0.30
-			// auto-update silently broke a calibrated floor).
-			ExpectedEmbedderRuntime:  "0.30.6",
+			// auto-update silently broke a calibrated floor). Floors were
+			// originally calibrated on 0.30.6; re-pinned to 0.30.7 on 2026-06-10
+			// after a host auto-update, having re-verified every calibration and
+			// guard soak holds with margin on 0.30.7 (B0c intent 12/12, the four
+			// canonical embedder soaks, the four turn-classifier soaks).
+			ExpectedEmbedderRuntime:  "0.30.7",
 			RerankerMinScore:         0.1,
 			RerankerAuthorityBoost:   1.5,
 			RerankerRecencyPenalty:   0.8,
