@@ -252,6 +252,20 @@ func (a *prunerAdapter) resolvedSearchConfig(sess *session.Session) agenttools.T
 	if len(sess.SourceArtifacts()) > 0 {
 		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude, "read_file")
 	}
+	// An artifact-write turn must keep its write tool on the surface even when the
+	// turn profile is not focused_analysis_authoring. The policy already decided
+	// this turn REQUIRES artifact-write evidence (RequireArtifactWrite ->
+	// RequiredActionEvidence); the pin set, however, was driven only by the tool
+	// profile, so the embedding ranker could prune the only write tool below
+	// MaxTools and the loop then rejected the model's write_file call as
+	// out-of-surface. Live exposure (2026-06-10 freeze-break soak): with the
+	// canned direct-write stage removed, artifact_write_tool_execution_required
+	// and artifact_write_retry_path_continuity reached the model, which called
+	// write_file correctly but found it off the selected surface. Pin whatever
+	// write tools are registered, by operation class — not a hardcoded name list.
+	if a.tools != nil && hasRequiredOperation(sess, agenttools.OperationArtifactWrite) {
+		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude, registeredArtifactWriteToolNames(a.tools.Names())...)
+	}
 	switch sess.TurnToolProfile() {
 	case "focused_inspection":
 		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude, "glob_files", "list_directory", "read_file")
@@ -272,6 +286,20 @@ func (a *prunerAdapter) resolvedSearchConfig(sess *session.Session) agenttools.T
 		)
 	}
 	return cfg
+}
+
+// registeredArtifactWriteToolNames returns the registered tool names whose
+// operation class is artifact-write, so an artifact-write turn can pin its write
+// tool(s) by capability rather than a hardcoded name list (write_file/edit_file
+// plus any registered Obsidian/vault writer).
+func registeredArtifactWriteToolNames(registered []string) []string {
+	out := make([]string, 0, 2)
+	for _, name := range registered {
+		if agenttools.WritesPersistentArtifact(name) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 func requestedWebReadRegisteredTools(query string, registered []string) []string {

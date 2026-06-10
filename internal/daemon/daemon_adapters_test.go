@@ -315,6 +315,48 @@ func TestToolPruningQuery_FocusedAnalysisAuthoringPinsAnalysisAndWriteTools(t *t
 	}
 }
 
+func TestPrunerAdapter_RequiredArtifactWritePinsWriteToolOffProfile(t *testing.T) {
+	reg := agent.NewToolRegistry()
+	reg.Register(&tools.WriteFileTool{})
+	reg.Register(&tools.EchoTool{})
+
+	pruner := &prunerAdapter{tools: reg}
+
+	// A turn the policy flagged as requiring artifact-write evidence but WITHOUT
+	// the focused_analysis_authoring profile — e.g. a plain "write a note to
+	// tmp/x.md" turn that reaches the model after the canned direct-write stage
+	// was removed (2026-06-10 freeze-break soak: artifact_write_tool_execution_required
+	// failed because write_file was pruned off the selected surface and the loop
+	// rejected the model's write_file call). The write tool must be pinned by its
+	// required operation class, not by the tool profile.
+	sess := session.New("s1", "agent1", "Bot")
+	sess.AddUserMessage("Create a short markdown note at tmp/x.md and actually write the file.")
+	sess.SetRequiredActionEvidence([]string{string(tools.OperationArtifactWrite)})
+
+	cfg := pruner.resolvedSearchConfig(sess)
+	if !strings.Contains(fmt.Sprint(cfg.AlwaysInclude), "write_file") {
+		t.Fatalf("required artifact-write turn must pin write_file; always_include = %v", cfg.AlwaysInclude)
+	}
+}
+
+func TestPrunerAdapter_NoArtifactWriteRequirementDoesNotForcePinWriteTool(t *testing.T) {
+	reg := agent.NewToolRegistry()
+	reg.Register(&tools.WriteFileTool{})
+	reg.Register(&tools.EchoTool{})
+
+	pruner := &prunerAdapter{tools: reg}
+
+	// A plain conversational turn with no artifact-write requirement must not
+	// force the write tool onto the surface — the ranker still decides.
+	sess := session.New("s1", "agent1", "Bot")
+	sess.AddUserMessage("What's the capital of France?")
+
+	cfg := pruner.resolvedSearchConfig(sess)
+	if strings.Contains(fmt.Sprint(cfg.AlwaysInclude), "write_file") {
+		t.Fatalf("non-write turn must not force-pin write_file; always_include = %v", cfg.AlwaysInclude)
+	}
+}
+
 func TestPrunerAdapter_ExplicitRegisteredToolMentionPinsTool(t *testing.T) {
 	reg := agent.NewToolRegistry()
 	reg.Register(&tools.EchoTool{})
