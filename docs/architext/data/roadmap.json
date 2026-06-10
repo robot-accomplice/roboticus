@@ -40,6 +40,22 @@
       "evidence": [
         "https://x.com/ElevenLabsDevs/status/2062561944385519801"
       ]
+    },
+    {
+      "id": "raise-weak-model-floor-honest-blocker-guard",
+      "title": "Raise the weak-model floor: convert no-evidence/no-blocker tool turns into honest blockers",
+      "summary": "After the local tool-choice fix (commit a027bb5b, reject_required_tool_choice for local OpenAI-compat providers), tool_choice=required is correctly downgraded to auto for local models and the framework no longer hard-fails the turn. A capable model (deepseek) still calls the tool under auto; a weak model (phi4-mini) sometimes does NOT — it confabulates a result without calling the tool (e.g. 'the link appears invalid… cannot open if not from Google' with tool_call_count=0) or emits a progress preface that trails off without delivering ('to proceed with reviewing my memories…'), the silent-death-after-preface pattern. These are model-strength-dependent behaviors, not framework defects, and they set the floor: the phi4-mini behavioral soak is 36/38 vs deepseek 38/38, with the 2-scenario gap exactly these two failure modes (fresh_external_route_link_status_only, proactive_action_liveness). Raise the floor with a deterministic post-model guard: when a turn was tool-required (RequiredActionEvidence / ForceToolCall) but produced neither successful tool evidence nor a clean capability blocker — i.e. an unsupported web/action claim or a progress preface with no completion — convert the answer into an honest blocker ('I could not complete this without running the tool') instead of delivering the confabulation. This makes weak models fail HONESTLY rather than fabricate, lifting the floor toward the ceiling without forcing tool calls a local model cannot emit. Deferred from the v1.1.0 soak-green work: it is a deliberate new guard with strong-model false-positive risk (deepseek passes these today and must keep passing), so it needs its own design + calibration pass and adversarial coverage, sequenced after v1.1.0 ships rather than bolted on under the release gate.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Behavioral robustness",
+      "dateAdded": "2026-06-10T00:00:00.000Z",
+      "evidence": [
+        "phi4-mini floor behavioral soak 2026-06-10: 36/38 (post fix), failures fresh_external_route_link_status_only + proactive_action_liveness, both final_model populated / tool_call_count=0 (model declined to call under auto + confabulated/rambled)",
+        "deepseek-v4-flash full behavioral soak: 38/38 (ceiling) — same code, strong model calls the tool under auto",
+        "commit a027bb5b (local tool-choice fix that exposed the floor)",
+        "scripts/run-agent-behavior-soak.py check_fresh_external_info_tool_evidence + check_proactive_action_liveness (the floor checks)"
+      ]
     }
   ]
 }
