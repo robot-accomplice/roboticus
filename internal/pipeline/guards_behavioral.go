@@ -420,6 +420,31 @@ func schedulerInventoryResponseIntroducesUnsupportedIdentifiers(ctx *GuardContex
 	if ctx == nil || strings.TrimSpace(content) == "" {
 		return false
 	}
+	// Turn-local arming. This guard protects scheduler-inventory FOLLOW-UPS
+	// from confabulated job names; it must not arm off session-wide marker
+	// words. Live misfire (manual exercise 2026-06-10): an Obsidian-vault
+	// answer an hour after unrelated cron talk was rejected because the
+	// session prior contained "cron job" and the vault's backticked
+	// hyphenated folder names matched cron-identifier grammar. Arm only when
+	// THIS turn engaged the scheduler: cron tool evidence in this turn's
+	// results, or this turn's own prompt is a scheduler-inventory ask.
+	if len(schedulerInventoryEvidenceFromToolResults(ctx.ToolResults)) == 0 {
+		prompt := strings.TrimSpace(ctx.OriginalUserPrompt)
+		if prompt == "" {
+			prompt = strings.TrimSpace(ctx.UserPrompt)
+		}
+		lowerPrompt := strings.ToLower(prompt)
+		// A pronoun redundancy follow-up ("if they don't do different things,
+		// they're likely redundant") names no scheduler noun but is still a
+		// scheduler continuation when the prior turns actually presented an
+		// inventory — that pairing (shape + parseable prior inventory, not
+		// mere marker words) keeps the original confabulation protection.
+		schedulerContinuation := schedulerRedundancyContinuationShaped(lowerPrompt) &&
+			len(schedulerInventoryEvidenceFromPriorAssistant(ctx.PriorAssistantMessages)) > 0
+		if !isSchedulerInventoryRequest(lowerPrompt) && !schedulerContinuation {
+			return false
+		}
+	}
 	prior := strings.Join(ctx.PriorAssistantMessages, "\n")
 	if !containsAnyMarker(strings.ToLower(prior), []string{"cron job", "cron jobs", "schedule"}) {
 		return false

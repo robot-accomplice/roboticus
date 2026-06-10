@@ -192,14 +192,24 @@ func isSchedulerInventoryRequest(lower string) bool {
 	})
 }
 
+// schedulerRedundancyContinuationShaped reports whether a prompt has the
+// redundancy/overlap follow-up shape ("are they redundant?", "do they do
+// different things?"). Shape only — callers must pair it with real scheduler
+// context (session history here; parsed prior inventory in the
+// unsupported-identifier guard) before treating the turn as a scheduler
+// continuation.
+func schedulerRedundancyContinuationShaped(lower string) bool {
+	return shortcutContainsAny(" "+lower+" ", []string{
+		" redundant", " redundancy", " different things", " different thing",
+		" likely redundant", " overlap", " duplicate",
+	})
+}
+
 func isSchedulerInventoryContinuationRequest(lower string, sess *Session) bool {
 	if sess == nil {
 		return false
 	}
-	if !shortcutContainsAny(" "+lower+" ", []string{
-		" redundant", " redundancy", " different things", " different thing",
-		" likely redundant", " overlap", " duplicate",
-	}) {
+	if !schedulerRedundancyContinuationShaped(lower) {
 		return false
 	}
 	for i := len(sess.Messages()) - 1; i >= 0; i-- {

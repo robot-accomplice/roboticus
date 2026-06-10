@@ -267,6 +267,31 @@ func TestTaskDeferralGuard_SchedulerInventoryRejectsUnsupportedIdentifiers(t *te
 	}
 }
 
+// Live misfire (manual exercise 2026-06-10): a vault-organization answer an
+// hour after unrelated cron talk in the same session was rejected as
+// "scheduler inventory follow-up introduced identifiers" because the session
+// prior contained cron markers and the vault's backticked hyphenated folder
+// names matched cron-identifier grammar. The guard must arm on TURN-LOCAL
+// scheduler signals (this turn's cron evidence or scheduler ask), not
+// session-wide marker words.
+func TestTaskDeferralGuard_SchedulerIdentifierGuardIgnoresNonSchedulerTurns(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	vaultPrompt := "Please take a look at my Obsidian vault and see if you have any suggestions for organization, new content, or culling of stale information."
+	ctx := &GuardContext{
+		OriginalUserPrompt: vaultPrompt,
+		UserPrompt:         vaultPrompt,
+		PriorAssistantMessages: []string{
+			"Existing cron jobs: `hourly-health-check`, `news_threat_monitor`, `workspace cleanup`, schedule `0 * * * *`.",
+		},
+		ToolResults: []ToolResultEntry{{ToolName: "list_directory", Output: "Daily Notes/\nProjects/\nTemplates/\nArchive/"}},
+	}
+	content := "Top level of your vault: `daily-notes`, `project-tracker`, `meeting-templates`, and `reading-list`. The `daily-notes` folder looks stale past March."
+	result := g.CheckWithContext(content, ctx)
+	if !result.Passed {
+		t.Fatalf("vault answer must not be rejected as scheduler-inventory confabulation: %s", result.Reason)
+	}
+}
+
 func TestTaskDeferralGuard_RealToolUse(t *testing.T) {
 	g := &TaskDeferralGuard{}
 	ctx := &GuardContext{
