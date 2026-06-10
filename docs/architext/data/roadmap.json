@@ -71,6 +71,23 @@
         "internal/daemon/daemon_subsystems.go (~809 lines vs ~500 cap)",
         "go-package-conventions file-size hook findings during commit 3a7ca5ac"
       ]
+    },
+    {
+      "id": "decompose-behavioral-core-god-files",
+      "title": "Decompose god files/functions in the behavioral core (loop.go, ws.go, oversized boot/inference/fallback functions) and introduce a loop store interface",
+      "summary": "The 2026-06-10 triple-lens code audit confirmed the MACRO-architecture is healthy — the Clean-Architecture dependency rule holds (internal/core imports nothing outward; internal/pipeline never imports channel/api/daemon in production; mandates enforced by architecture_fitness_test.go), and only documentation-level mandate nits were found. The debt is micro-structural: god files and god functions. Headline targets: (1) internal/agent/loop.go (3283 lines) tangles 5+ responsibilities in one file — the ReAct state machine, a self-contained text-fallback tool-call JSON parser (parseTextFallbackToolCall/balancedJSONObjectCandidates, pure, no *Loop receiver), the deterministic result-synthesis family (~12 synthesize*/latestSuccessful* helpers, mostly pure), tool policy/approval/duplicate-suppression, and tool-arg normalization; split into loop_toolcall_parse.go / loop_synthesis.go / loop_toolpolicy.go / loop_normalize.go with zero behavior change, targeting a <=~600-line state machine. (2) Three oversized AND infra-coupled functions that are effectively untestable in isolation: daemon.New (~704 lines, 12-step boot — extract per-step bootX methods), Pipeline.runStandardInferenceWithTrace (~626 lines, pipeline_stages.go), Service.completeWithFallback (~470 lines, llm/service.go). (3) internal/api/ws.go (1776 lines) is a god router — 44 handle*Control funcs for 7+ unrelated subsystems; split by subsystem (ws_control_skills.go, _themes.go, _mcp.go, _channels.go) leaving ws.go as connection lifecycle + dispatch only. (4) LoopDeps injects concrete *db.Store and *memory.Manager (loop.go:258) instead of narrow interfaces, capping testability of act/reflect paths — introduce a SessionStore/TraceStore interface mirroring the existing ToolCallRecorder pattern. There are 78 non-test files over the ~500-line cap total; the remainder (guards_truthfulness.go 1768, guards_behavioral.go 1714, exercise.go 1902, models.go 2696, etc.) are cohesive single-purpose files (not god objects) and split mechanically one-file-per-guard-family/sub-view. Deferred from v1.1.0 deliberately: these are large mechanical refactors of the hottest behavioral-core paths (ReAct loop, inference, provider fallback) during release stabilization, where regression risk outweighs the structural benefit and there is no behavioral defect — sequence after v1.1.0 ships, highest-value-first (loop.go split, then the three infra-coupled functions, then the loop store interface, then ws.go).",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Architecture debt",
+      "dateAdded": "2026-06-10T00:00:00.000Z",
+      "evidence": [
+        "internal/agent/loop.go (3283 lines, 5+ tangled responsibilities)",
+        "internal/api/ws.go (1776 lines, 44 handle*Control across 7+ subsystems)",
+        "daemon.New ~704 lines / runStandardInferenceWithTrace ~626 / completeWithFallback ~470 (oversized + infra-coupled)",
+        "LoopDeps concrete *db.Store + *memory.Manager (loop.go:258) — testability gap",
+        "2026-06-10 triple-lens code-audit (clean-architecture + clean-code + architecture_rules.md); 78 non-test files >500-line cap"
+      ]
     }
   ]
 }
