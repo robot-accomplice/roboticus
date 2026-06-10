@@ -15,7 +15,7 @@ import (
 // (filesystem count/list/exist, architecture inspection, artifact write/blocker).
 // Relocated here when the source-backed-artifact direct stage was removed in the
 // 2026-06-10 brittle-phrase sweep — that stage summarized a fetched source into
-// a hardcoded Acme/agent-economics note, which is model authoring work, not a
+// a hardcoded, operator-specific note, which is model authoring work, not a
 // deterministic transform; these helpers it shared with the legitimate stages
 // outlive it.
 
