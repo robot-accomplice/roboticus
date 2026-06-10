@@ -165,7 +165,14 @@ func WebReadTransportMetadataLine(lower string) bool {
 		"location", "nel", "permissions-policy", "pragma", "referrer-policy",
 		"report-to", "server", "set-cookie", "strict-transport-security",
 		"transfer-encoding", "vary", "via", "x-cache", "x-content-type-options",
-		"x-frame-options", "x-request-id", "x-xss-protection":
+		"x-frame-options", "x-request-id", "x-xss-protection",
+		// Standard single-token response headers: the hyphen-grammar fallback
+		// below cannot catch these, and one of them leaking proved costly —
+		// Cloudflare fronting example.com added "Allow: GET, HEAD", which
+		// escaped both lists and was projected verbatim as the final answer of
+		// a web-read turn (caught by the 2026-06-10 behavior soak).
+		"allow", "digest", "link", "refresh", "sourcemap", "status",
+		"trailer", "upgrade", "warning":
 		return true
 	default:
 		// An allow-list can't enumerate every vendor/standard response header

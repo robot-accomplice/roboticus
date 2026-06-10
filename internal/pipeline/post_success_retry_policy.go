@@ -409,6 +409,13 @@ func webReadEvidenceNeedsValue(ctx *GuardContext) bool {
 }
 
 func firstWebEvidenceSummaryLine(output string) string {
+	// Positional transport hygiene first: drop leading HTTP header block(s)
+	// wholesale (status line through blank line, repeated across redirect
+	// chains). Name-based per-line checks below remain as defense-in-depth for
+	// header lines quoted outside a block, but cannot enumerate every header —
+	// a single-token "Allow: GET, HEAD" escaped them and became a web turn's
+	// final answer (2026-06-10 soak).
+	output = agenttools.StripLeadingHTTPHeaderBlocks(output)
 	for _, line := range strings.Split(output, "\n") {
 		line = strings.TrimSpace(strings.TrimLeft(line, "-*# \t"))
 		if line == "" {
