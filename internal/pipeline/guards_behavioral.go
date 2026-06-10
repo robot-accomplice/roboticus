@@ -1672,6 +1672,33 @@ func containsContinuationScaffoldLeak(content string) bool {
 type PlaceholderContentGuard struct{}
 
 func (g *PlaceholderContentGuard) Name() string { return "placeholder_content" }
+
+// CheckWithContext exempts turns where the operator EXPLICITLY asked for a
+// template/skeleton/blank form: there the bracketed [Title]/[Date]/[Name]
+// fields are the deliverable, not regurgitated boilerplate. Live over-fire
+// (2026-06-10 brittle-phrase sweep probe): "give me a meeting-notes template"
+// produced "# [Title]\nDate: [Date]\nAttendees: [Names]" and was retried to
+// exhaustion. Turn-local prompt evidence gates the exemption; without a
+// template request the guard is unchanged.
+func (g *PlaceholderContentGuard) CheckWithContext(content string, ctx *GuardContext) GuardResult {
+	if ctx != nil && promptRequestsTemplate(ctx.UserPrompt) {
+		return GuardResult{Passed: true}
+	}
+	return g.Check(content)
+}
+
+// promptRequestsTemplate reports whether the user asked for a fill-in template,
+// skeleton, blank form, or boilerplate the model is meant to leave with
+// placeholder fields.
+func promptRequestsTemplate(prompt string) bool {
+	lower := strings.ToLower(prompt)
+	return containsAnyMarker(lower, []string{
+		"template", "skeleton", "boilerplate", "blank form", "fillable",
+		"fill-in-the-blank", "fill in the blank", "placeholder", "scaffold",
+		"starter document", "starter doc", "form to fill",
+	})
+}
+
 func (g *PlaceholderContentGuard) Check(content string) GuardResult {
 	lower := strings.ToLower(strings.TrimSpace(content))
 	if lower == "[assistant message]" {
