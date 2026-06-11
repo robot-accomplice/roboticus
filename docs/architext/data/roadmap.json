@@ -230,6 +230,21 @@
         "internal/db/store_rwsplit_test.go (pool-config, read-your-writes, concurrent-writer-serialization, in-memory single-handle)",
         "production corruption history: state.db.corrupt.20260422-174042/174137/174227 + state.precover.20260422-174407.db"
       ]
+    },
+    {
+      "id": "email-channel-starttls",
+      "title": "Email channel STARTTLS support (local-bridge capable) + configurable SMTP security",
+      "summary": "The mail transport only did implicit-TLS or plain, so a STARTTLS endpoint — what a local Proton Bridge advertises on 127.0.0.1 (IMAP 1143, SMTP 1025) — could not connect; the email channel therefore could not be wired to the operator's bridge. CODE COMPLETE on c/v1.1.2-hotfix: 'starttls' is a real security mode end to end (mail + core constants, config validation); SMTP security is now configurable (SMTPSecurity / smtp_security) like IMAP/POP3, having been implicit before; IMAP connects plain and upgrades in-protocol (STARTTLS + handshake) before login; SMTP replaced smtp.SendMail with an explicit dial->STARTTLS->auth->send client so the send path drives STARTTLS with a controlled TLS config and authenticates only over the secured connection. mailTLSConfig skip-verifies a loopback bridge's self-signed cert (loopback cannot be MITM'd) while fully verifying every remote host. PRODUCTION WIRING PENDING operator confirmation (not done — writes a secret to the production keystore and enables a new command channel): keystore set email_password, and a [channels.email] block (imap/smtp 127.0.0.1:1143/1025, security=starttls, username robot@accomplice.ch). allowed_senders is a security boundary (who may instruct the agent by email) and must be specified by the operator before enabling.",
+      "kind": "feature",
+      "status": "in-progress",
+      "priority": "medium",
+      "section": "Channels",
+      "dateAdded": "2026-06-11T00:00:00.000Z",
+      "evidence": [
+        "internal/mail/transport.go (wantsStartTLS, mailTLSConfig loopback-only skip-verify); internal/mail/imap.go (STARTTLS upgrade); internal/mail/service.go (explicit SMTP STARTTLS client)",
+        "internal/core/config.go EmailConfig.SMTPSecurity + config_validation.go (starttls accepted, smtp_security validated); internal/channel/email.go threading",
+        "internal/mail/transport_starttls_test.go (RED reproductions); operator Proton Bridge screenshot 2026-06-11 (STARTTLS on 127.0.0.1:1143/1025)"
+      ]
     }
   ]
 }
