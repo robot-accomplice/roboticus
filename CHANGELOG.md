@@ -4,7 +4,7 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.1.0] - TBD
+## [1.1.0] - 2026-06-11
 
 First minor release after the 1.0.x stabilization line. Theme: agent efficacy
 and reach — multimodal surfaces, cross-platform distribution, a hardened

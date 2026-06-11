@@ -3,7 +3,7 @@
   "installedAt": "2026-05-14T10:38:18.634Z",
   "updatedAt": "2026-05-14T10:38:18.634Z",
   "source": "architext-cli",
-  "cliVersion": "1.5.0",
+  "cliVersion": "1.6.1",
   "operation": "sync",
   "dataPolicy": "preserved",
   "copiedInstallMigrated": false,
@@ -18,8 +18,8 @@
   "gitignoreManaged": true,
   "rootScriptsManaged": false,
   "lastValidation": {
-    "ok": true,
-    "at": "2026-05-29T06:53:39.663Z"
+    "ok": false,
+    "at": "2026-06-11T03:24:25.997Z"
   },
   "syncChoices": {
     "branch": "none",
