@@ -206,3 +206,135 @@ func candidateIDs(results []EvaluationResult) []string {
 	}
 	return ids
 }
+
+// ── Candidate cooldown / attempt budget / parking (v1.1.1, H3a) ──────────────
+//
+// Recorded production basis (2026-06-11): 23,015 agency_decisions accumulated
+// for one junk memory-diagnose candidate since 2026-05-29, and 1,226 duplicate
+// decisions per scheduler-catchup candidate — the evaluation loop re-decided
+// and re-executed every candidate every cycle with no memory of prior attempts.
+
+type fakeHistoryAuditStore struct {
+	fakeAuditStore
+	decisionCounts map[string]int
+	executedCounts map[string]int
+	parkedAt       map[string]string // candidateID -> RFC3339; "" means not parked
+}
+
+func (s *fakeHistoryAuditStore) DecisionCount(ctx context.Context, candidateID string, sinceRFC3339 string) (int, error) {
+	return s.decisionCounts[candidateID], nil
+}
+
+func (s *fakeHistoryAuditStore) ExecutedAttemptCount(ctx context.Context, candidateID string, sinceRFC3339 string) (int, error) {
+	return s.executedCounts[candidateID], nil
+}
+
+func (s *fakeHistoryAuditStore) LastParkedAt(ctx context.Context, candidateID string) (string, bool, error) {
+	at, ok := s.parkedAt[candidateID]
+	return at, ok && at != "", nil
+}
+
+func budgetCfg() core.AgencyConfig {
+	cfg := core.DefaultConfig().Agency
+	cfg.Enabled = true
+	cfg.AgencyLevel = core.AgencyLevelProactive
+	cfg.AllowedScopes = []string{"memory"}
+	cfg.AllowedActionClasses = []string{"diagnose"}
+	return cfg
+}
+
+func diagCandidate(id string) CandidateAction {
+	return CandidateAction{
+		ID:                 id,
+		Summary:            "Inspect unresolved question",
+		Scope:              "memory",
+		ActionClass:        "diagnose",
+		MinimumAgencyLevel: core.AgencyLevelConservative,
+		Risk:               "low",
+	}
+}
+
+func TestServiceEvaluate_CooldownSkipsRecentlyDecidedCandidate(t *testing.T) {
+	cfg := budgetCfg()
+	audit := &fakeHistoryAuditStore{decisionCounts: map[string]int{"memory-diagnose-x": 1}}
+	svc := NewService(cfg, audit, fakeCandidateProvider{candidates: []CandidateAction{diagCandidate("memory-diagnose-x")}})
+
+	summary, err := svc.EvaluateDetailed(context.Background())
+	if err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	if len(summary.Results) != 0 {
+		t.Fatalf("recently-decided candidate must be skipped by cooldown, got %d results", len(summary.Results))
+	}
+	if len(audit.records) != 0 {
+		t.Fatalf("cooldown skip must not record a new decision (audit bloat), got %d", len(audit.records))
+	}
+	if summary.Record.ProviderEvaluations[0].SkippedCooldown != 1 {
+		t.Fatalf("SkippedCooldown = %d, want 1", summary.Record.ProviderEvaluations[0].SkippedCooldown)
+	}
+}
+
+func TestServiceEvaluate_AttemptBudgetParksUnresolvableCandidate(t *testing.T) {
+	cfg := budgetCfg()
+	audit := &fakeHistoryAuditStore{executedCounts: map[string]int{"memory-diagnose-x": cfg.MaxCandidateAttempts}}
+	svc := NewService(cfg, audit, fakeCandidateProvider{candidates: []CandidateAction{diagCandidate("memory-diagnose-x")}})
+
+	summary, err := svc.EvaluateDetailed(context.Background())
+	if err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	if len(summary.Results) != 1 || summary.Results[0].Outcome != "parked" {
+		t.Fatalf("budget-exhausted candidate must yield exactly one parked result, got %#v", summary.Results)
+	}
+	if len(audit.outcome) != 1 || audit.outcome[0] != "parked" {
+		t.Fatalf("parking must record one decision with outcome=parked, got %v", audit.outcome)
+	}
+	if !strings.Contains(audit.records[0].Reason, "attempt") {
+		t.Fatalf("parked decision reason should explain the attempt budget, got %q", audit.records[0].Reason)
+	}
+	if summary.Record.ProviderEvaluations[0].Parked != 1 {
+		t.Fatalf("Parked = %d, want 1", summary.Record.ProviderEvaluations[0].Parked)
+	}
+}
+
+func TestServiceEvaluate_ParkedCandidateSkippedWithoutNewAudit(t *testing.T) {
+	cfg := budgetCfg()
+	audit := &fakeHistoryAuditStore{
+		executedCounts: map[string]int{"memory-diagnose-x": cfg.MaxCandidateAttempts},
+		parkedAt:       map[string]string{"memory-diagnose-x": "2099-01-01T00:00:00Z"},
+	}
+	svc := NewService(cfg, audit, fakeCandidateProvider{candidates: []CandidateAction{diagCandidate("memory-diagnose-x")}})
+
+	summary, err := svc.EvaluateDetailed(context.Background())
+	if err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	if len(summary.Results) != 0 {
+		t.Fatalf("parked candidate inside the retry window must be skipped entirely, got %d results", len(summary.Results))
+	}
+	if len(audit.records) != 0 {
+		t.Fatalf("parked skip must not record decisions (no repeat park spam), got %d", len(audit.records))
+	}
+	if summary.Record.ProviderEvaluations[0].SkippedParked != 1 {
+		t.Fatalf("SkippedParked = %d, want 1", summary.Record.ProviderEvaluations[0].SkippedParked)
+	}
+}
+
+func TestServiceEvaluate_BudgetDisabledKeepsLegacyBehavior(t *testing.T) {
+	cfg := budgetCfg()
+	cfg.MaxCandidateAttempts = 0
+	cfg.DecisionCooldownMinutes = 0
+	audit := &fakeHistoryAuditStore{
+		decisionCounts: map[string]int{"memory-diagnose-x": 99},
+		executedCounts: map[string]int{"memory-diagnose-x": 99},
+	}
+	svc := NewService(cfg, audit, fakeCandidateProvider{candidates: []CandidateAction{diagCandidate("memory-diagnose-x")}})
+
+	summary, err := svc.EvaluateDetailed(context.Background())
+	if err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	if len(summary.Results) != 1 || summary.Results[0].Outcome == "parked" {
+		t.Fatalf("with budget disabled the candidate must be classified normally, got %#v", summary.Results)
+	}
+}

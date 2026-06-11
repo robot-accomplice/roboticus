@@ -357,6 +357,21 @@ func (d *Daemon) newMaintenanceHeartbeat() (*schedule.HeartbeatDaemon, schedule.
 			report, err := d.store.RepairDerivedStructures(ctx, repair)
 			return report.Status, report.Detail, err
 		},
+		// Periodic self-heal: the same RunHygiene pipeline behind
+		// `mechanic --repair`, so repair classes reach every install without
+		// operator action (daily cadence).
+		Hygiene: func(ctx context.Context) (string, error) {
+			report, err := d.store.RunHygiene(ctx, d.cfg.Mechanic.QuarantineRetentionDays, time.Now().UTC())
+			if err != nil {
+				return "", err
+			}
+			return fmt.Sprintf(
+				"staled=%d quarantined=%d accretion_pruned=%d churn_questions_removed=%d decisions_pruned=%d",
+				report.StaledMemories+report.VolatileToolEventStaled,
+				report.QuarantinedRows+report.VolatileToolEventQuarantined,
+				report.AgencyAccretionPruned, report.AgencyChurnQuestionsRemoved, report.AgencyDecisionsPruned), nil
+		},
+		HygieneInterval: 24 * time.Hour,
 	}
 	interval := d.maintenanceHeartbeatInterval()
 	daemon := schedule.NewHeartbeatDaemon(interval, []schedule.HeartbeatTask{task})
@@ -658,6 +673,12 @@ func (d *Daemon) runAgencyEvaluation(ctx context.Context) {
 	deferredCapacity := 0
 	for _, result := range results {
 		counts[result.Decision.Disposition]++
+		if result.Outcome == agency.OutcomeParked {
+			// One operator notification per parking event; the service skips
+			// parked candidates silently until the retry horizon passes.
+			d.publishAgencyOutcome(result, agency.OutcomeParked, result.Decision.Reason)
+			continue
+		}
 		if result.Decision.Disposition == agency.DispositionExecuteAllowed {
 			if executionAttempts >= executionLimit {
 				deferredCapacity++
@@ -749,6 +770,11 @@ func agencyOutcomeOperatorText(decision agency.Decision, outcome, detail string)
 	switch outcome {
 	case "executed":
 		return fmt.Sprintf("Agency action completed: %s", summary)
+	case agency.OutcomeParked:
+		if strings.TrimSpace(detail) != "" {
+			return fmt.Sprintf("Agency parked an item that isn't making progress: %s — %s", summary, strings.TrimSpace(detail))
+		}
+		return fmt.Sprintf("Agency parked an item that isn't making progress: %s", summary)
 	case "execution_failed":
 		if strings.TrimSpace(detail) == "" {
 			return fmt.Sprintf("Agency action failed: %s", summary)

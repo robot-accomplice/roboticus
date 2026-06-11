@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -298,5 +299,97 @@ func TestRunHygiene_Aggregates(t *testing.T) {
 	if rep.OrphanReactTraces != 0 || rep.StaledMemories != 0 || rep.DeletedFacts != 0 ||
 		rep.InactiveIndexRows != 0 || rep.InactiveFTSRows != 0 || rep.PurgedQuarantine != 0 {
 		t.Fatalf("clean store should report zero hygiene work, got %+v", rep)
+	}
+}
+
+// ── Agency-churn repair class (v1.1.1, H3b) ──────────────────────────────────
+//
+// Seeded with the exact production pathology shape recorded 2026-06-11: one
+// junk unresolved_question ("unresolved: hello") whose agency candidate
+// executed dozens of fruitless investigations, each accreting a duplicate
+// 'tool-fact:' working-memory row, while agency_decisions grew by thousands
+// of audit rows.
+func TestRunHygiene_RepairAgencyChurnArtifacts(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	old := now.AddDate(0, 0, -4).Format("2006-01-02 15:04:05")
+	aged := now.AddDate(0, 0, -40).Format("2006-01-02 15:04:05")
+
+	// The junk question + 3 duplicate derivative accretions + 1 unrelated row.
+	if _, err := store.ExecContext(ctx, `
+INSERT INTO working_memory (id, session_id, entry_type, content, importance, created_at) VALUES
+  ('q1', 's1', 'unresolved_question', 'unresolved: hello', 8, ?),
+  ('a1', 's2', 'assumption', 'tool-fact: unresolved: hello', 5, ?),
+  ('a2', 's3', 'assumption', 'tool-fact: unresolved: hello', 5, datetime('now')),
+  ('a3', 's4', 'turn_summary', 'tool-fact: unresolved: hello', 5, datetime('now')),
+  ('keep1', 's5', 'unresolved_question', 'which provider should host the embedder?', 7, datetime('now'))`,
+		old, old); err != nil {
+		t.Fatalf("seed working_memory: %v", err)
+	}
+
+	// Candidate q1 has exhausted its attempt budget; keep1's candidate has not.
+	for i := 0; i < 6; i++ {
+		if _, err := store.ExecContext(ctx, `
+INSERT INTO agency_decisions (id, candidate_id, summary, scope, action_class, disposition, reason, outcome, created_at)
+VALUES (?, 'memory-diagnose-q1', 'inspect', 'memory', 'diagnose', 'execute_allowed', 'r', 'executed', datetime('now'))`,
+			fmt.Sprintf("d%d", i)); err != nil {
+			t.Fatalf("seed decisions: %v", err)
+		}
+	}
+	// Aged audit rows: one ordinary (prunable), one parked marker (must survive).
+	if _, err := store.ExecContext(ctx, `
+INSERT INTO agency_decisions (id, candidate_id, summary, scope, action_class, disposition, reason, outcome, created_at) VALUES
+  ('aged1', 'memory-diagnose-old', 'inspect', 'memory', 'diagnose', 'observe_only', 'r', 'observed', ?),
+  ('aged2', 'memory-diagnose-old', 'inspect', 'memory', 'diagnose', 'observe_only', 'r', 'parked', ?)`,
+		aged, aged); err != nil {
+		t.Fatalf("seed aged decisions: %v", err)
+	}
+
+	report, err := store.RunHygiene(ctx, 30, now)
+	if err != nil {
+		t.Fatalf("RunHygiene: %v", err)
+	}
+
+	// Duplicate accretions pruned to one survivor, then the survivor tied to the
+	// removed question goes too.
+	var accretions int64
+	if err := store.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM working_memory WHERE content LIKE 'tool-fact: %'`).Scan(&accretions); err != nil {
+		t.Fatalf("count accretions: %v", err)
+	}
+	if accretions != 0 {
+		t.Fatalf("accretions remaining = %d, want 0 (dedup + question-linked removal)", accretions)
+	}
+	if report.AgencyAccretionPruned < 2 {
+		t.Fatalf("AgencyAccretionPruned = %d, want >= 2", report.AgencyAccretionPruned)
+	}
+
+	// The exhausted question is removed; the healthy one survives.
+	var q1, keep1 int64
+	_ = store.QueryRowContext(ctx, `SELECT COUNT(*) FROM working_memory WHERE id='q1'`).Scan(&q1)
+	_ = store.QueryRowContext(ctx, `SELECT COUNT(*) FROM working_memory WHERE id='keep1'`).Scan(&keep1)
+	if q1 != 0 {
+		t.Fatal("exhausted unresolved_question q1 should be removed")
+	}
+	if keep1 != 1 {
+		t.Fatal("healthy unresolved_question keep1 must survive")
+	}
+	if report.AgencyChurnQuestionsRemoved != 1 {
+		t.Fatalf("AgencyChurnQuestionsRemoved = %d, want 1", report.AgencyChurnQuestionsRemoved)
+	}
+
+	// Audit retention: aged ordinary row pruned, parked marker survives.
+	var aged1, aged2 int64
+	_ = store.QueryRowContext(ctx, `SELECT COUNT(*) FROM agency_decisions WHERE id='aged1'`).Scan(&aged1)
+	_ = store.QueryRowContext(ctx, `SELECT COUNT(*) FROM agency_decisions WHERE id='aged2'`).Scan(&aged2)
+	if aged1 != 0 {
+		t.Fatal("aged ordinary agency decision should be pruned by retention")
+	}
+	if aged2 != 1 {
+		t.Fatal("parked marker must survive retention pruning")
+	}
+	if report.AgencyDecisionsPruned < 1 {
+		t.Fatalf("AgencyDecisionsPruned = %d, want >= 1", report.AgencyDecisionsPruned)
 	}
 }

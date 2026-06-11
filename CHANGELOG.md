@@ -17,6 +17,25 @@ a cache-replayed stale directive answering a greeting).
   half-alive — channels and agency up while clients silently reached whatever
   process owned the port (a split-brain with two live agents).
 
+### Added
+
+- Agency candidate attempt budget and parking: evaluation now has memory of
+  prior decisions. A candidate is not re-decided inside a cooldown window
+  (stops per-cycle audit bloat — production had accreted 23,015 decisions for
+  one junk candidate and 1,226 per stuck scheduler candidate), and one that
+  has burned its executed-attempt budget without resolution is PARKED with a
+  single operator notification instead of being re-investigated every cadence
+  tick forever. Config: `decision_cooldown_minutes`, `max_candidate_attempts`,
+  `attempt_window_hours`, `park_retry_after_hours` (zero disables).
+- A new hygiene repair class heals the accumulated churn damage on every
+  install: duplicate `tool-fact:` working-memory accretions collapse, junk
+  unresolved-questions whose candidate exhausted its budget are removed, and
+  aged agency audit rows are pruned (parked markers survive).
+- `RunHygiene` now also runs on a daily cadence inside the maintenance
+  heartbeat, so all shipped repair classes reach every install automatically —
+  previously hygiene only ran when an operator invoked `mechanic --repair` by
+  hand.
+
 ### Removed
 
 - The semantic response cache is removed entirely: the pipeline cache stage,

@@ -169,8 +169,23 @@ type MaintenanceLoopTask struct {
 	BackupInterval    time.Duration
 	IntegrityInterval time.Duration
 	RepairDerived     DerivedRepairFunc
-	lastBackup        time.Time
-	lastIntegrity     time.Time
+	// Hygiene runs the operator-grade RunHygiene repair pipeline on its own
+	// cadence so every install self-heals without anyone running
+	// `mechanic --repair` by hand (v1.1.1: until now hygiene was on-demand
+	// only, so shipped repair classes never reached installs whose operators
+	// did not know to invoke them). Returns a short report string.
+	Hygiene         func(ctx context.Context) (string, error)
+	HygieneInterval time.Duration
+	lastBackup      time.Time
+	lastIntegrity   time.Time
+	lastHygiene     time.Time
+}
+
+func (t *MaintenanceLoopTask) shouldRunHygiene() bool {
+	if t.Hygiene == nil || t.HygieneInterval <= 0 {
+		return false
+	}
+	return t.lastHygiene.IsZero() || time.Since(t.lastHygiene) >= t.HygieneInterval
 }
 
 func (t *MaintenanceLoopTask) Kind() HeartbeatTaskKind { return TaskCacheEvict }
@@ -192,6 +207,18 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 	log.Debug().
 		Int64("leases_cleared", leases).
 		Msg("maintenance loop: cleanup")
+
+	var hygieneMsg string
+	if t.shouldRunHygiene() {
+		t.lastHygiene = time.Now()
+		if report, err := t.Hygiene(ctx); err != nil {
+			log.Warn().Err(err).Msg("maintenance loop: hygiene failed")
+			hygieneMsg = " hygiene_error=" + err.Error()
+		} else if report != "" {
+			log.Info().Str("report", report).Msg("maintenance loop: hygiene complete")
+			hygieneMsg = " hygiene=" + report
+		}
+	}
 
 	var integrityMsg string
 	if t.Database != nil && t.shouldRunIntegrity() {
@@ -232,7 +259,7 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 
 	return TaskResult{
 		Success: true,
-		Message: fmt.Sprintf("leases_cleared=%d%s%s", leases, integrityMsg, backupMsg),
+		Message: fmt.Sprintf("leases_cleared=%d%s%s%s", leases, hygieneMsg, integrityMsg, backupMsg),
 	}
 }
 

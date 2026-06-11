@@ -26,6 +26,9 @@ type AgencyProviderEvaluation struct {
 	CandidatesDiscovered int    `json:"candidates_discovered"`
 	CandidatesIncluded   int    `json:"candidates_included"`
 	SkippedByAgencyLevel int    `json:"skipped_by_agency_level"`
+	SkippedCooldown      int    `json:"skipped_cooldown,omitempty"`
+	SkippedParked        int    `json:"skipped_parked,omitempty"`
+	Parked               int    `json:"parked,omitempty"`
 }
 
 type AgencyEvaluationRecord struct {
