@@ -4,7 +4,7 @@
   "name": "v1.1.2 reliability + channels",
   "status": "implementing",
   "posture": "release-candidate",
-  "summary": "Reliability hotfix + agency confinement + DB writer/read pool split + email STARTTLS. Every fix was proven from recorded state (production daemon log + state.db), TDD'd (RED->GREEN), with the full module suite green (60 ok / 0 fail) and the db race detector clean. BEHAVIORAL CORRECTNESS: the inbound dedup claim now fails open (a transient SQLITE_BUSY on the idempotency INSERT was silently dropping user messages — two Telegram messages eaten during a maintenance lock storm, RCA 2026-06-11); read-only agency action classes (observe/summarize/diagnose) are confined to read-only tools at execution (the action-class policy gated the decision but not the tool surface, so a 'summarize' approval spawned three self-funding workflows via orchestrate-subagents/retry-task on 2026-06-09). SCHEDULER: the cron worker dropped every cron-expression job for ~2 months because a non-nullable scan of NULL schedule_every_ms silently failed; fixed with a nullable scan + fail-loud, and legacy cron_runs columns are converged (error->error_msg, created_at->timestamp, output_text canonicalized) so the revived worker records run history. DB CONTENTION (corruption-window fix): state.db has corrupted in production; the single shared pool is split into a dedicated 1-connection serialized writer + a concurrent read pool, the O(n^2) correlated hygiene dedup that held the WAL writer ~90s is rewritten set-based, the backup VACUUM INTO moved off the writer, and SQLITE_BUSY is surfaced honestly. CHANNELS: STARTTLS is a real mail security mode end to end (IMAP + SMTP, configurable SMTP security), enabling a local Proton Bridge. LIVE VALIDATION (operator instance, binary 1.1.2-dev.06be37e8): clean startup on the 468MB production DB, cron_runs converged in place, the scheduler revived (workspace cleanup ran for the first time since 2026-04-06 and recorded to the converged schema), agency confinement active, and the email channel validated both directions over STARTTLS (IMAP auth + allowed_senders filtering, SMTP send). FORMAL SHIP PENDING: merged to develop (PR #94, merge ad367826); the formal tag + release workflow + published assets have NOT yet run. DEFERRED (justified, tracked in roadmap.json): agency blocked-proposal notification (its recorded trigger is mooted by the cron revival), cron-job creation validation (the briefings still carry delivery_mode='none'), and 'service stop' respawn under launchd KeepAlive (service-management behavior with its own test surface).",
+  "summary": "Reliability hotfix + agency confinement + DB writer/read pool split + email STARTTLS. Every fix was proven from recorded state (production daemon log + state.db), TDD'd (RED->GREEN), with the full module suite green (60 ok / 0 fail) and the db race detector clean. BEHAVIORAL CORRECTNESS: the inbound dedup claim now fails open (a transient SQLITE_BUSY on the idempotency INSERT was silently dropping user messages — two Telegram messages eaten during a maintenance lock storm, RCA 2026-06-11); read-only agency action classes (observe/summarize/diagnose) are confined to read-only tools at execution (the action-class policy gated the decision but not the tool surface, so a 'summarize' approval spawned three self-funding workflows via orchestrate-subagents/retry-task on 2026-06-09). SCHEDULER: the cron worker dropped every cron-expression job for ~2 months because a non-nullable scan of NULL schedule_every_ms silently failed; fixed with a nullable scan + fail-loud, and legacy cron_runs columns are converged (error->error_msg, created_at->timestamp, output_text canonicalized) so the revived worker records run history. DB CONTENTION (corruption-window fix): state.db has corrupted in production; the single shared pool is split into a dedicated 1-connection serialized writer + a concurrent read pool, the O(n^2) correlated hygiene dedup that held the WAL writer ~90s is rewritten set-based, the backup VACUUM INTO moved off the writer, and SQLITE_BUSY is surfaced honestly. CHANNELS: STARTTLS is a real mail security mode end to end (IMAP + SMTP, configurable SMTP security), enabling a local Proton Bridge. LIVE VALIDATION (operator instance, binary 1.1.2-dev.06be37e8): clean startup on the 468MB production DB, cron_runs converged in place, the scheduler revived (workspace cleanup ran for the first time since 2026-04-06 and recorded to the converged schema), agency confinement active, and the email channel validated both directions over STARTTLS (IMAP auth + allowed_senders filtering, SMTP send). PRE-SHIP SOAK (2026-06-11, cloud route, production quiesced): the v1.1.2 cron guard-exhaustion regression is FIXED — 0 release-gate log findings (the first soak had 9; the autonomous capability-denial exemption eliminated them), 22/23 families grade A (capability_denial_specificity and execution_truth stay A, so user-facing false-denial detection is intact). The single rotating non-A is current_events_truth (fresh_external_info), grounded as a soak-isolation artifact: the isolated instance sandbox-killed the external ghola fetch at 20s ('signal: killed') while host ghola AND curl fetch the same Open-Meteo URL in under 1s — not a network, tool, model, or v1.1.2-code fault. continuity_topic_anchor is a verifier-sensitivity on a reply-only literal that passes on re-run. Full module suite green (60 ok / 0 fail) + db race detector clean. The two residual rotating failures do not trace to any v1.1.2 change (the changes touch autonomous turns, DB plumbing, inbound handling, and email — not the user-facing turn path these scenarios exercise). FORMAL TAG/PUBLISH PENDING. DEFERRED (justified, tracked in roadmap.json): agency blocked-proposal notification (its recorded trigger is mooted by the cron revival), cron-job creation validation (the briefings still carry delivery_mode='none'), and 'service stop' respawn under launchd KeepAlive (service-management behavior with its own test surface).",
   "targetWindow": "Formal cut after audit of PR #94 per docs/testing/release-procedure.md",
   "lastUpdated": "2026-06-11T18:30:00Z",
   "updateSource": "v1.1.2 merged to develop + deployed-and-validated on operator instance (2026-06-11); formal tag/publish pending",
@@ -90,6 +90,22 @@
           "live mail-smoke: IMAP auth + STARTTLS + allowed_senders filtering OK; SMTP send OK to robot@accomplice.ch",
           "operator Proton Bridge: STARTTLS on 127.0.0.1:1143/1025"
         ]
+      },
+      {
+        "id": "autonomous-capability-denial-exemption",
+        "title": "Exempt autonomous (agency/cron) turns from the capability-denial false-denial",
+        "kind": "bug-fix",
+        "status": "complete",
+        "summary": "Surfaced by the v1.1.2 pre-ship soak: the execution-truth capability-denial guard false-denies an honest 'I can't fully do this' when any action tool ran (coarse semantic proxy / generic lexical kind), retrying autonomous turns into exhaustion. Recorded: production wasted 11 retries on an agency memory-diagnose that honestly said recall_memory wasn't on its surface; the cron revival exposed it further (revived briefing jobs that ask for more than the agent can do exhausted the guard). Input.Autonomous threads through session->GuardContext (set on the agency and cron executors); checkCapabilityDenialAfterToolEvidence skips when autonomous so the task completes with an honest result. User-facing turns still enforce the false-denial. Pre-existing guard fragility, made visible by the (correct) scheduler revival.",
+        "owner": "maintainer",
+        "priority": "high",
+        "workstreamId": "v112-reliability",
+        "dependsOn": [],
+        "evidence": [
+          "internal/pipeline/guards_truthfulness_test.go::TestExecutionTruthGuard_ExemptsCapabilityDenialOnAutonomousTurn",
+          "production state.db: agency memory-diagnose session a97bf72d exhausted 11 attempts (2026-06-11 19:02)",
+          "v1.1.2 soak release-gate findings: cron guard_retry_exhaustion (daemon_subsystems.go:162 / worker.go:223)"
+        ]
       }
     ],
     "stretch": [],
@@ -150,7 +166,8 @@
         "inbound-fail-open-lock-storm",
         "cron-scheduler-revival",
         "agency-action-class-confinement",
-        "db-rw-pool-split"
+        "db-rw-pool-split",
+        "autonomous-capability-denial-exemption"
       ],
       "evidence": []
     },
@@ -178,6 +195,13 @@
       "kind": "test",
       "status": "complete",
       "href": "internal/db/store_rwsplit_test.go"
+    },
+    {
+      "id": "v112-behavioral-soak",
+      "label": "Pre-ship behavioral soak (cloud, production quiesced): 0 release-gate findings (cron guard-exhaustion regression FIXED, was 9), 22/23 families grade A; the one non-A (current_events_truth) is a grounded soak-isolation fetch-kill (host ghola+curl fetch the same URL in <1s), not a v1.1.2 regression",
+      "kind": "test",
+      "status": "complete",
+      "href": "/tmp/roboticus-v1.1.2-soak2.json"
     },
     {
       "id": "v112-live-scheduler-revival",
