@@ -14,15 +14,17 @@ const (
 
 	defaultSubject = "Re: Conversation"
 
-	SecurityAuto  = "auto"
-	SecurityTLS   = "tls"
-	SecurityPlain = "plain"
+	SecurityAuto     = "auto"
+	SecurityTLS      = "tls"
+	SecurityPlain    = "plain"
+	SecurityStartTLS = "starttls"
 )
 
 type Config struct {
 	FromAddress    string
 	SMTPHost       string
 	SMTPPort       int
+	SMTPSecurity   string
 	IMAPHost       string
 	IMAPPort       int
 	IMAPSecurity   string
@@ -74,6 +76,9 @@ func DefaultConfig(cfg Config) Config {
 	}
 	if cfg.POP3Port == 0 {
 		cfg.POP3Port = DefaultPOP3Port
+	}
+	if cfg.SMTPSecurity == "" {
+		cfg.SMTPSecurity = SecurityAuto
 	}
 	if cfg.IMAPSecurity == "" {
 		cfg.IMAPSecurity = SecurityAuto
