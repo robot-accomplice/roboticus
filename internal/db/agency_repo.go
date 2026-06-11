@@ -190,3 +190,42 @@ func (r *AgencyRepository) ListRecentDecisions(ctx context.Context, limit int) (
 	}
 	return records, rows.Err()
 }
+
+// ── Decision history (agency.DecisionHistoryStore) ───────────────────────────
+//
+// Gives evaluation memory of prior decisions so candidates are not re-decided
+// every cycle and unresolvable items park instead of looping (v1.1.1; recorded
+// basis: 23,015 decisions accreted for one junk candidate).
+
+func (r *AgencyRepository) DecisionCount(ctx context.Context, candidateID string, since string) (int, error) {
+	var n int
+	err := r.q.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM agency_decisions WHERE candidate_id = ? AND created_at >= ?`,
+		candidateID, since).Scan(&n)
+	return n, err
+}
+
+func (r *AgencyRepository) ExecutedAttemptCount(ctx context.Context, candidateID string, since string) (int, error) {
+	var n int
+	err := r.q.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM agency_decisions
+		 WHERE candidate_id = ? AND outcome = 'executed' AND created_at >= ?`,
+		candidateID, since).Scan(&n)
+	return n, err
+}
+
+func (r *AgencyRepository) LastParkedAt(ctx context.Context, candidateID string) (string, bool, error) {
+	var at string
+	err := r.q.QueryRowContext(ctx,
+		`SELECT created_at FROM agency_decisions
+		 WHERE candidate_id = ? AND outcome = 'parked'
+		 ORDER BY created_at DESC LIMIT 1`,
+		candidateID).Scan(&at)
+	if err == sql.ErrNoRows {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return at, true, nil
+}

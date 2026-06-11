@@ -225,7 +225,6 @@ func NewBenchmarkRuntime(ctx context.Context, cfg *core.Config, store *db.Store)
 		Workspace:     cfg.Agent.Workspace,
 		AllowedPaths:  cfg.Security.AllowedPaths,
 		ObsidianVault: cfg.Obsidian.VaultPath,
-		CacheTTL:      time.Duration(cfg.Cache.TTLSeconds) * time.Second,
 		CheckpointPolicy: &pipeline.CheckpointPolicy{
 			Enabled:       cfg.Context.CheckpointEnabled,
 			IntervalTurns: cfg.Context.CheckpointIntervalTurns,

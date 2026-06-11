@@ -275,11 +275,6 @@ func TestBuildTopicSnapshots_StatsUsesSharedProducer(t *testing.T) {
 		t.Fatalf("seed cost: %v", err)
 	}
 	if _, err := store.ExecContext(context.Background(),
-		`INSERT INTO semantic_cache (id, prompt_hash, response, model)
-		 VALUES ('sc1', 'h1', 'resp', 'deepseek-v4')`); err != nil {
-		t.Fatalf("seed cache: %v", err)
-	}
-	if _, err := store.ExecContext(context.Background(),
 		`INSERT INTO abuse_events (id, actor_id, origin, channel, signal_type, severity, action_taken, score, created_at)
 		 VALUES ('a1', 'user1', 'api', 'web', 'rate_burst', 'low', 'allow', 0.15, datetime('now'))`); err != nil {
 		t.Fatalf("seed abuse event: %v", err)
@@ -318,8 +313,8 @@ func TestBuildTopicSnapshots_StatsUsesSharedProducer(t *testing.T) {
 	if len(costs["costs"].([]map[string]any)) != 1 {
 		t.Fatalf("cost rows = %#v, want one row", costs["costs"])
 	}
-	if cache["cached_entries"] != int64(1) {
-		t.Fatalf("cached_entries = %v, want 1", cache["cached_entries"])
+	if cache["cached_entries"] != int64(0) {
+		t.Fatalf("cached_entries = %v, want 0 (semantic cache removed in v1.1.1)", cache["cached_entries"])
 	}
 	if len(timeseries["labels"].([]any)) == 0 {
 		t.Fatalf("timeseries labels = %#v, want at least one bucket", timeseries["labels"])

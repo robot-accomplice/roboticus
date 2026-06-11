@@ -4,6 +4,11 @@ import "path/filepath"
 
 const DefaultMechanicQuarantineRetentionDays = 30
 
+// DefaultAgencyMaxCandidateAttempts is the executed-attempt budget after which
+// an agency candidate is parked (service gate) and its working-memory source
+// is eligible for hygiene removal (repairAgencyChurnArtifacts).
+const DefaultAgencyMaxCandidateAttempts = 5
+
 // DefaultConfig returns a Config with sensible defaults.
 func DefaultConfig() Config {
 	home := homeDir()
@@ -102,10 +107,6 @@ func DefaultConfig() Config {
 			LLMRerankerKeepTop:       5,
 		},
 		Cache: CacheConfig{
-			Enabled:                true,
-			TTLSeconds:             3600,
-			SimilarityThreshold:    0.95,
-			MaxEntries:             10000,
 			CompressionTargetRatio: 0.5,
 		},
 		Treasury: TreasuryConfig{
@@ -175,6 +176,13 @@ func DefaultConfig() Config {
 			AllowedScopes:        []string{"scheduler", "tasks", "memory"},
 			AllowedActionClasses: []string{"observe", "summarize", "diagnose"},
 			NotificationPolicy:   AgencyNotificationSummaryOnly,
+			// Park unresolvable candidates instead of re-investigating forever
+			// (recorded 2026-06-11: a junk item burned one cloud call per
+			// minute for days and accreted 23k audit rows).
+			DecisionCooldownMinutes: 30,
+			MaxCandidateAttempts:    DefaultAgencyMaxCandidateAttempts,
+			AttemptWindowHours:      24,
+			ParkRetryAfterHours:     168,
 		},
 		CircuitBreaker: CircuitBreakerConfig{
 			Threshold:          3,

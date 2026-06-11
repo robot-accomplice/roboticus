@@ -129,19 +129,16 @@ func TestMaintenanceLoopTask_Run_ExecutesCleanupQueries(t *testing.T) {
 	if !result.Success {
 		t.Fatalf("task should succeed: %+v", result)
 	}
-	if store.execCount != 2 {
-		t.Fatalf("exec count = %d, want 2", store.execCount)
+	if store.execCount != 1 {
+		t.Fatalf("exec count = %d, want 1", store.execCount)
 	}
-	if len(store.queries) != 2 {
-		t.Fatalf("query count = %d, want 2", len(store.queries))
+	if len(store.queries) != 1 {
+		t.Fatalf("query count = %d, want 1", len(store.queries))
 	}
-	if !strings.Contains(store.queries[0], "DELETE FROM semantic_cache") || !strings.Contains(store.queries[0], "expires_at") {
-		t.Fatalf("first query should evict by expires_at, got %q", store.queries[0])
+	if !strings.Contains(store.queries[0], "UPDATE cron_jobs SET lease_holder = NULL") {
+		t.Fatalf("query should clear expired leases, got %q", store.queries[0])
 	}
-	if !strings.Contains(store.queries[1], "UPDATE cron_jobs SET lease_holder = NULL") {
-		t.Fatalf("second query should clear expired leases, got %q", store.queries[1])
-	}
-	if result.Message != "evicted=1 leases_cleared=1" {
+	if result.Message != "leases_cleared=1" {
 		t.Fatalf("message = %q", result.Message)
 	}
 }
@@ -284,5 +281,36 @@ func TestTreasuryLoopTask_Run_PersistsTreasuryState(t *testing.T) {
 	}
 	if tier != core.SurvivalTierStable.String() {
 		t.Fatalf("survival_tier = %q", tier)
+	}
+}
+
+func TestMaintenanceLoopTask_RunsHygieneOnInterval(t *testing.T) {
+	store := &stubDB{}
+	calls := 0
+	task := &MaintenanceLoopTask{
+		Store:           store,
+		Hygiene:         func(ctx context.Context) (string, error) { calls++; return "churn_questions_removed=1", nil },
+		HygieneInterval: time.Hour,
+	}
+
+	r1 := task.Run(context.Background(), &TickContext{})
+	if calls != 1 {
+		t.Fatalf("hygiene calls after first run = %d, want 1", calls)
+	}
+	if !strings.Contains(r1.Message, "hygiene=churn_questions_removed=1") {
+		t.Fatalf("task message should carry the hygiene report, got %q", r1.Message)
+	}
+
+	// Second run inside the interval must not re-run hygiene.
+	_ = task.Run(context.Background(), &TickContext{})
+	if calls != 1 {
+		t.Fatalf("hygiene must respect its interval, got %d calls", calls)
+	}
+}
+
+func TestMaintenanceLoopTask_HygieneDisabledWithoutFunc(t *testing.T) {
+	task := &MaintenanceLoopTask{Store: &stubDB{}, HygieneInterval: time.Hour}
+	if task.shouldRunHygiene() {
+		t.Fatal("hygiene must be disabled when no func is wired")
 	}
 }

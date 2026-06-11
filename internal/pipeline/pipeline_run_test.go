@@ -2096,11 +2096,9 @@ func TestPipeline_SameTreeInspectionFollowupReusesPriorRoot(t *testing.T) {
 	})
 	cfg := PresetAPI()
 	cfg.GuardSet = GuardSetNone
-	cfg.CacheGuardSet = GuardSetNone
 	first, err := RunPipeline(context.Background(), pipe, cfg, Input{
 		AgentID: "default",
 		Content: "Pause that topic and count markdown files recursively in " + docsRoot + ". Report the count and the tool-backed method.",
-		NoCache: true,
 	})
 	if err != nil {
 		t.Fatalf("first RunPipeline: %v", err)
@@ -2109,7 +2107,6 @@ func TestPipeline_SameTreeInspectionFollowupReusesPriorRoot(t *testing.T) {
 		SessionID: first.SessionID,
 		AgentID:   "default",
 		Content:   "Still in the docs tree, identify architecture-related docs you see.",
-		NoCache:   true,
 	})
 	if err != nil {
 		t.Fatalf("follow-up RunPipeline: %v", err)
@@ -2139,12 +2136,10 @@ func TestPipeline_Run_ConfiguredVaultDestinationRootPropagatesToSession(t *testi
 	})
 	cfg := PresetAPI()
 	cfg.GuardSet = GuardSetNone
-	cfg.CacheGuardSet = GuardSetNone
 
 	_, err := RunPipeline(context.Background(), pipe, cfg, Input{
 		AgentID: "default",
 		Content: "Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault",
-		NoCache: true,
 	})
 	if err != nil {
 		t.Fatalf("RunPipeline: %v", err)
@@ -2176,7 +2171,6 @@ func TestPipeline_Run_ArtifactGuardExhaustionReturnsBlockedOutcome(t *testing.T)
 	outcome, err := RunPipeline(context.Background(), pipe, cfg, Input{
 		AgentID: "default",
 		Content: "Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault at /Users/jmachen/Desktop/My Vault",
-		NoCache: true,
 	})
 	if err != nil {
 		t.Fatalf("RunPipeline: %v", err)

@@ -382,7 +382,6 @@ func TestBehaviorSoak_MixedToolAndConversationContinuity25Turns(t *testing.T) {
 			SenderID:  "continuity-soak",
 			AgentID:   "duncan",
 			AgentName: "Duncan",
-			NoCache:   true,
 		})
 		if err != nil {
 			t.Fatalf("turn %d pipeline error: %v", i+1, err)

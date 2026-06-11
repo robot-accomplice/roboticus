@@ -56,7 +56,7 @@ func TestTablesExist(t *testing.T) {
 		"semantic_memory", "procedural_memory", "relationship_memory",
 		"knowledge_facts",
 		"cron_jobs", "cron_runs", "transactions", "inference_costs",
-		"semantic_cache", "delivery_queue", "approval_requests",
+		"delivery_queue", "approval_requests",
 		"plugins", "embeddings", "sub_agents", "skills",
 		"abuse_events", "learned_skills", "hygiene_log",
 		"turn_diagnostics", "turn_diagnostic_events", "baseline_runs", "model_policies",

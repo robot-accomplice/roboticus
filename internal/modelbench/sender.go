@@ -113,7 +113,6 @@ func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string) 
 			AgentName:     agentName,
 			Platform:      "benchmark",
 			ModelOverride: model,
-			NoCache:       true,
 			NoEscalate:    true,
 		})
 		latencyMs := time.Since(start).Milliseconds()

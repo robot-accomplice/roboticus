@@ -70,8 +70,6 @@ func TestPipelineSerializesSameChannelScope(t *testing.T) {
 	})
 	cfg := PresetChannel("telegram")
 	cfg.GuardSet = GuardSetNone
-	cfg.CacheGuardSet = GuardSetNone
-	cfg.CacheEnabled = false
 
 	run := func(content string) error {
 		_, err := RunPipeline(context.Background(), pipe, cfg, Input{
@@ -79,7 +77,6 @@ func TestPipelineSerializesSameChannelScope(t *testing.T) {
 			AgentID:  "duncan",
 			Platform: "telegram",
 			ChatID:   "chat-1",
-			NoCache:  true,
 		})
 		return err
 	}
@@ -127,8 +124,6 @@ func TestPipelineDoesNotSerializeDifferentChannelScopes(t *testing.T) {
 	})
 	cfg := PresetChannel("telegram")
 	cfg.GuardSet = GuardSetNone
-	cfg.CacheGuardSet = GuardSetNone
-	cfg.CacheEnabled = false
 
 	var wg sync.WaitGroup
 	for _, chatID := range []string{"chat-1", "chat-2"} {
@@ -140,7 +135,6 @@ func TestPipelineDoesNotSerializeDifferentChannelScopes(t *testing.T) {
 				AgentID:  "duncan",
 				Platform: "telegram",
 				ChatID:   chatID,
-				NoCache:  true,
 			})
 			if err != nil {
 				t.Errorf("RunPipeline[%s]: %v", chatID, err)

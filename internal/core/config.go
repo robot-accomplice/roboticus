@@ -362,11 +362,10 @@ type MemoryConfig struct {
 }
 
 // CacheConfig holds semantic cache settings.
+// CacheConfig holds prompt-compression settings. The semantic response cache
+// it once configured was removed in v1.1.1; the [cache] section name is kept
+// so existing configs keep resolving their compression keys.
 type CacheConfig struct {
-	Enabled                bool    `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	TTLSeconds             int     `json:"ttl_seconds" toml:"ttl_seconds" mapstructure:"ttl_seconds"`
-	SimilarityThreshold    float64 `json:"similarity_threshold" toml:"similarity_threshold" mapstructure:"similarity_threshold"`
-	MaxEntries             int     `json:"max_entries" toml:"max_entries" mapstructure:"max_entries"`
 	PromptCompression      bool    `json:"prompt_compression" toml:"prompt_compression" mapstructure:"prompt_compression"`
 	CompressionTargetRatio float64 `json:"compression_target_ratio" toml:"compression_target_ratio" mapstructure:"compression_target_ratio"`
 }

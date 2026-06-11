@@ -31,8 +31,20 @@ type AgencyConfig struct {
 	AllowedScopes        []string `json:"allowed_scopes" toml:"allowed_scopes" mapstructure:"allowed_scopes"`
 	AllowedActionClasses []string `json:"allowed_action_classes" toml:"allowed_action_classes" mapstructure:"allowed_action_classes"`
 	QuietHoursStart      string   `json:"quiet_hours_start" toml:"quiet_hours_start" mapstructure:"quiet_hours_start"`
-	QuietHoursEnd        string   `json:"quiet_hours_end" toml:"quiet_hours_end" mapstructure:"quiet_hours_end"`
-	NotificationPolicy   string   `json:"notification_policy" toml:"notification_policy" mapstructure:"notification_policy"`
+	// Candidate attempt budget (v1.1.1). Recorded production basis: with no
+	// per-candidate memory, one junk unresolved-question candidate accumulated
+	// 23,015 audit decisions and an OpenRouter call every cadence tick.
+	// DecisionCooldownMinutes suppresses re-deciding the same candidate within
+	// the window (audit-bloat control); MaxCandidateAttempts parks a candidate
+	// after that many executed investigations without resolution;
+	// ParkRetryAfterHours is the parking horizon before the candidate may be
+	// considered again. Zero disables the corresponding control.
+	DecisionCooldownMinutes int    `json:"decision_cooldown_minutes" toml:"decision_cooldown_minutes" mapstructure:"decision_cooldown_minutes"`
+	MaxCandidateAttempts    int    `json:"max_candidate_attempts" toml:"max_candidate_attempts" mapstructure:"max_candidate_attempts"`
+	AttemptWindowHours      int    `json:"attempt_window_hours" toml:"attempt_window_hours" mapstructure:"attempt_window_hours"`
+	ParkRetryAfterHours     int    `json:"park_retry_after_hours" toml:"park_retry_after_hours" mapstructure:"park_retry_after_hours"`
+	QuietHoursEnd           string `json:"quiet_hours_end" toml:"quiet_hours_end" mapstructure:"quiet_hours_end"`
+	NotificationPolicy      string `json:"notification_policy" toml:"notification_policy" mapstructure:"notification_policy"`
 }
 
 func validAgencyLevel(level string) bool {

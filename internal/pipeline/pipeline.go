@@ -25,7 +25,6 @@ type Outcome struct {
 	TokensIn           int    `json:"tokens_in,omitempty"`
 	TokensOut          int    `json:"tokens_out,omitempty"`
 	ReactTurns         int    `json:"react_turns,omitempty"`
-	FromCache          bool   `json:"from_cache,omitempty"`
 	Stream             bool   `json:"stream,omitempty"`
 	ModelShiftFrom     string `json:"model_shift_from,omitempty"`
 	ModelShiftTo       string `json:"model_shift_to,omitempty"`
@@ -71,7 +70,6 @@ type Input struct {
 	SenderID      string // channel sender identifier
 	ChatID        string // channel chat identifier
 	ModelOverride string // force a specific model, bypassing router
-	NoCache       bool   // skip semantic cache (used by exercise/baseline)
 	NoEscalate    bool   // disable routing escalation/fallback contamination for benchmark paths
 	Claim         *ChannelClaimContext
 }
@@ -149,7 +147,6 @@ type Pipeline struct {
 	currentRoot           string   // current repository / process working directory for source-backed code turns
 	allowedPaths          []string // extra paths outside workspace that tools may access
 	obsidianVault         string   // configured Obsidian vault root for authoring destination resolution
-	cacheTTL              time.Duration
 	checkpointPolicy      CheckpointPolicy
 	sessionLocksMu        sync.Mutex
 	sessionLocks          map[string]*pipelineSessionLock
@@ -189,7 +186,6 @@ type PipelineDeps struct {
 	Workspace     string
 	AllowedPaths  []string
 	ObsidianVault string
-	CacheTTL      time.Duration
 
 	// Optional lifecycle policy. Nil means use package defaults so tests and
 	// ad-hoc callers keep the historical behavior unless they opt in.
@@ -212,13 +208,9 @@ func New(deps PipelineDeps) *Pipeline {
 		Enabled:       true,
 		IntervalTurns: checkpointIntervalTurns,
 	}
-	cacheTTL := llm.DefaultCacheConfig().TTL
 	currentRoot := ""
 	if wd, err := os.Getwd(); err == nil {
 		currentRoot = wd
-	}
-	if deps.CacheTTL > 0 {
-		cacheTTL = deps.CacheTTL
 	}
 	if deps.CheckpointPolicy != nil {
 		cp.Enabled = deps.CheckpointPolicy.Enabled
@@ -259,7 +251,6 @@ func New(deps PipelineDeps) *Pipeline {
 		currentRoot:           currentRoot,
 		allowedPaths:          deps.AllowedPaths,
 		obsidianVault:         deps.ObsidianVault,
-		cacheTTL:              cacheTTL,
 		checkpointPolicy:      cp,
 	}
 }
@@ -569,11 +560,6 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (*Outcome, 
 
 	// Stage 11.65: hippocampus summary (database surface ambient note).
 	p.stageHippocampusSummary(ctx, pc)
-
-	// Stage 11.7: cache check on the shaped pre-inference surface.
-	if out, err := p.stageCacheCheck(ctx, pc); out != nil || err != nil {
-		return out, err
-	}
 
 	// Stage 11.75: prepare inference context.
 	p.stagePrepareInference(ctx, pc)

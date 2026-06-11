@@ -59,9 +59,6 @@ func TestPipelineExecutor_UsesCanonicalAgencyPipelinePreset(t *testing.T) {
 	if runner.input.Platform != "agency" || runner.input.SenderID != "agency" || runner.input.ChatID != "agency" {
 		t.Fatalf("agency execution input identity not isolated: %#v", runner.input)
 	}
-	if !runner.input.NoCache {
-		t.Fatal("agency execution should bypass semantic cache")
-	}
 	for _, want := range []string{
 		"Autonomous agency action approved by runtime policy.",
 		"Candidate: Inspect missed scheduler jobs",

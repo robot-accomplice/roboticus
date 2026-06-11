@@ -29,95 +29,6 @@ func tempStore(t *testing.T) *db.Store {
 // Cache L2 path: Get and Put with SQLite store (cache.go:65,127)
 // ---------------------------------------------------------------------------
 
-func TestCache_L2_PutAndGet(t *testing.T) {
-	store := tempStore(t)
-	c := NewCache(CacheConfig{Enabled: true, MaxEntries: 100, TTL: time.Hour}, store, nil)
-	ctx := context.Background()
-
-	req := &Request{Model: "gpt-4", Messages: []Message{{Role: "user", Content: "Explain the L2 cache promotion path in detail"}}}
-	resp := &Response{
-		ID:      "resp-1",
-		Model:   "gpt-4",
-		Content: "L2 cached response",
-		Usage:   Usage{InputTokens: 10, OutputTokens: 5},
-	}
-
-	c.Put(ctx, req, resp)
-
-	// Verify L1 hit.
-	got := c.Get(ctx, req)
-	if got == nil || got.Content != "L2 cached response" {
-		t.Fatalf("L1 hit failed: %v", got)
-	}
-
-	// Evict from L1 by clearing memory map, then verify L2 hit.
-	c.mu.Lock()
-	c.mem = make(map[string]*cacheEntry)
-	c.order = nil
-	c.mu.Unlock()
-
-	got = c.Get(ctx, req)
-	if got == nil {
-		t.Fatal("L2 miss after clearing L1")
-	}
-	if got.Content != "L2 cached response" {
-		t.Errorf("L2 content = %q", got.Content)
-	}
-
-	// After L2 hit, the entry should be promoted back to L1.
-	got = c.Get(ctx, req)
-	if got == nil {
-		t.Fatal("should hit L1 after promotion")
-	}
-}
-
-func TestCache_L2_Expiry(t *testing.T) {
-	store := tempStore(t)
-	// Very short TTL to test expiry.
-	c := NewCache(CacheConfig{Enabled: true, MaxEntries: 100, TTL: 100 * time.Millisecond}, store, nil)
-	ctx := context.Background()
-
-	req := &Request{Model: "m", Messages: []Message{{Role: "user", Content: "Describe how a short cache TTL triggers entry expiry"}}}
-	c.Put(ctx, req, &Response{Content: "short-lived"})
-
-	// Should hit immediately.
-	if c.Get(ctx, req) == nil {
-		t.Fatal("should hit immediately")
-	}
-
-	// Wait for L1 TTL expiry.
-	time.Sleep(150 * time.Millisecond)
-
-	// L1 should have expired. L2 may or may not have expired depending on DB check.
-	// The key assertion: no panic, graceful nil return is acceptable.
-	_ = c.Get(ctx, req)
-}
-
-func TestCache_L2_PutWithTools(t *testing.T) {
-	store := tempStore(t)
-	c := NewCache(CacheConfig{Enabled: true, MaxEntries: 100, TTL: time.Hour}, store, nil)
-	ctx := context.Background()
-
-	req := &Request{
-		Model:    "gpt-4",
-		Messages: []Message{{Role: "user", Content: "Describe how tool-aware TTL shortens cache lifetime"}},
-		Tools:    []ToolDef{{Type: "function", Function: ToolFuncDef{Name: "my_tool"}}},
-	}
-	resp := &Response{Content: "tool response", Usage: Usage{InputTokens: 5, OutputTokens: 3}}
-
-	c.Put(ctx, req, resp)
-
-	// Should hit with tool-aware TTL (TTL/4).
-	got := c.Get(ctx, req)
-	if got == nil || got.Content != "tool response" {
-		t.Errorf("tool cache miss: %v", got)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// recordCost with SQLite (service.go:398 — 28.6%)
-// ---------------------------------------------------------------------------
-
 func TestService_RecordCost_WithStore(t *testing.T) {
 	store := tempStore(t)
 
@@ -307,7 +218,6 @@ func TestService_Complete_WithStore(t *testing.T) {
 
 	svc, _ := NewService(ServiceConfig{
 		Primary: "store-p",
-		Cache:   CacheConfig{Enabled: true, MaxEntries: 100, TTL: time.Hour},
 	}, store)
 	svc.providers["store-p"] = client
 
@@ -324,14 +234,6 @@ func TestService_Complete_WithStore(t *testing.T) {
 
 	// Give background worker time to record cost.
 	time.Sleep(100 * time.Millisecond)
-
-	// Verify cache was populated in L2.
-	var cacheCount int
-	_ = store.QueryRowContext(context.Background(),
-		`SELECT COUNT(*) FROM semantic_cache`).Scan(&cacheCount)
-	if cacheCount != 1 {
-		t.Errorf("expected 1 cache entry, got %d", cacheCount)
-	}
 
 	// Verify cost was recorded.
 	var costCount int
