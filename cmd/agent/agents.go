@@ -36,10 +36,15 @@ var agentsListCmd = &cobra.Command{
 			fmt.Println("No agents.")
 			return nil
 		}
+		rows := make([][]string, 0, len(agents))
 		for _, a := range agents {
-			fmt.Printf("  %-20v status=%-10v model=%v\n",
-				a["id"], a["status"], a["model"])
+			rows = append(rows, []string{
+				fmt.Sprint(a["id"]),
+				fmt.Sprint(a["status"]),
+				fmt.Sprint(a["model"]),
+			})
 		}
+		cmdutil.OutputTable([]string{"Agent", "Status", "Model"}, rows)
 		return nil
 	},
 }
@@ -49,13 +54,7 @@ var agentsStartCmd = &cobra.Command{
 	Short: "Start an agent",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIPost("/api/agents/"+args[0]+"/start", nil)
-		if err != nil {
-			return err
-		}
-		fmt.Printf("Agent %s started.\n", args[0])
-		cmdutil.PrintJSON(data)
-		return nil
+		return setLocalAgentEnabled(commandContext(cmd), args[0], true)
 	},
 }
 
@@ -64,13 +63,7 @@ var agentsStopCmd = &cobra.Command{
 	Short: "Stop an agent",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIPost("/api/agents/"+args[0]+"/stop", nil)
-		if err != nil {
-			return err
-		}
-		fmt.Printf("Agent %s stopped.\n", args[0])
-		cmdutil.PrintJSON(data)
-		return nil
+		return setLocalAgentEnabled(commandContext(cmd), args[0], false)
 	},
 }
 
@@ -89,6 +82,15 @@ func readLocalAgentRegistry(ctx context.Context) (map[string]any, error) {
 		return nil, err
 	}
 	return map[string]any{"agents": agents}, nil
+}
+
+func setLocalAgentEnabled(ctx context.Context, idOrName string, enabled bool) error {
+	store, _, closeStore, err := openAgentStore()
+	if err != nil {
+		return err
+	}
+	defer closeStore()
+	return db.NewAgentsRepository(store).SetEnabledByNameOrID(ctx, idOrName, enabled)
 }
 
 func openAgentStore() (*db.Store, *core.Config, func(), error) {

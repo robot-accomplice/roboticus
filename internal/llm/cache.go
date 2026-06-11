@@ -72,6 +72,16 @@ const semanticSimilarityThreshold = 0.85
 // Get checks L1 exact, then L1 semantic (n-gram), then L2 SQLite.
 // Rust parity: lookup() → L1 exact → L3 tool-TTL → L2 semantic.
 func (c *Cache) Get(ctx context.Context, req *Request) *Response {
+	// Context-dependent conversational turns (affirmations, continuations, short
+	// references) must never be served from a content-keyed cache: their correct
+	// answer depends on the pending action in the conversation, not the words.
+	// Serving one replays a stale, context-free reply — the turn-collapse. This
+	// gate mirrors the pipeline semantic cache so the lower (n-gram semantic) tier
+	// cannot resurrect the collapse through a fuzzy match.
+	if core.IsContextDependentPrompt(extractPromptText(req)) {
+		return nil
+	}
+
 	hash := hashRequest(req)
 
 	// L1: exact hash match.
@@ -147,6 +157,11 @@ func (c *Cache) Get(ctx context.Context, req *Request) *Response {
 // Put stores a response in both L1 and L2.
 // Automatically computes an n-gram embedding for semantic search (Rust parity).
 func (c *Cache) Put(ctx context.Context, req *Request, resp *Response) {
+	// Never persist a conversational turn's answer keyed by its words — see Get.
+	if core.IsContextDependentPrompt(extractPromptText(req)) {
+		return
+	}
+
 	hash := hashRequest(req)
 	now := time.Now()
 	involvedTools := len(req.Tools) > 0
@@ -370,6 +385,10 @@ func hashRequest(req *Request) string {
 	for _, m := range req.Messages {
 		h.Write([]byte(m.Role))
 		h.Write([]byte(m.Content))
+		if len(m.ContentParts) > 0 {
+			partBytes, _ := json.Marshal(m.ContentParts)
+			h.Write(partBytes)
+		}
 	}
 	// Include tool definitions in hash so different tool sets don't collide.
 	if len(req.Tools) > 0 {

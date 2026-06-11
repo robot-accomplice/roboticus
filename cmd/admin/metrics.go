@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -50,7 +51,7 @@ var metricsCapacityCmd = &cobra.Command{
 	Use:   "capacity",
 	Short: "Show system capacity and rate limits",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIGet("/api/stats/capacity")
+		data, err := readLocalCapacity()
 		if err != nil {
 			return err
 		}
@@ -97,6 +98,38 @@ func readLocalTransactions(ctx context.Context, limit int) (map[string]any, erro
 	}
 	defer closeStore()
 	return statsstate.ReadTransactions(ctx, store, limit)
+}
+
+func readLocalCapacity() (map[string]any, error) {
+	cfg, err := cmdutil.LoadConfig()
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(cfg.Providers))
+	for name := range cfg.Providers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	providers := make([]map[string]any, 0, len(names))
+	for _, name := range names {
+		provider := cfg.Providers[name]
+		providers = append(providers, map[string]any{
+			"name":        name,
+			"tier":        provider.Tier,
+			"local":       provider.IsLocal,
+			"tpm_limit":   provider.TPMLimit,
+			"rpm_limit":   provider.RPMLimit,
+			"state":       "configured",
+			"evidence":    "local_config_only",
+			"live_usage":  "unavailable_without_runtime_telemetry",
+			"live_health": "not_claimed",
+		})
+	}
+	return map[string]any{
+		"providers": providers,
+		"source":    "local_config_only",
+		"note":      "configured provider limits only; live headroom requires runtime telemetry",
+	}, nil
 }
 
 func readLocalEfficiency(ctx context.Context, period string) (map[string]any, error) {

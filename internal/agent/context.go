@@ -10,6 +10,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/agent/memory"
+	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
 )
@@ -43,14 +44,24 @@ func stageFromExcess(ratio float64) CompactionStage {
 
 // ContextConfig controls context window management.
 type ContextConfig struct {
-	MaxTokens         int                       // Token budget for context (used if BudgetTier not set)
-	BudgetTier        int                       // 0=L0, 1=L1, 2=L2, 3=L3 — overrides MaxTokens when BudgetConfig is set
-	BudgetConfig      *core.ContextBudgetConfig // Tier-aware budget config (nil = use MaxTokens)
-	SoulMaxContextPct float64                   // Personality cap as fraction of budget (default 0.4)
-	SoftTrimRatio     float64                   // Start trimming at this fraction (default 0.8)
-	HardClearRatio    float64                   // Emergency clear at this fraction (default 0.95)
-	CharsPerToken     int                       // Rough estimation factor (default 4)
-	AntiFadeAfter     int                       // Inject reminder after this many non-system turns
+	MaxTokens    int                       // Token budget for context (used if BudgetTier not set)
+	BudgetTier   int                       // 0=L0, 1=L1, 2=L2, 3=L3 — overrides MaxTokens when BudgetConfig is set
+	BudgetConfig *core.ContextBudgetConfig // Tier-aware budget config (nil = use MaxTokens)
+
+	// ModelContextWindow is the resolved model's input context window in tokens
+	// (0 = unknown). When known, the budget tracks the model's real capacity
+	// instead of the fixed tier, which otherwise budgets 8k even on a 128k model
+	// and starves history/memory/evidence every turn. Set per turn from
+	// llm.ContextWindowForModel(primary model).
+	ModelContextWindow int
+	// InputBudgetFraction is the share of ModelContextWindow used for input
+	// context, reserving the remainder for output (default 0.75 when unset).
+	InputBudgetFraction float64
+	SoulMaxContextPct   float64 // Personality cap as fraction of budget (default 0.4)
+	SoftTrimRatio       float64 // Start trimming at this fraction (default 0.8)
+	HardClearRatio      float64 // Emergency clear at this fraction (default 0.95)
+	CharsPerToken       int     // Rough estimation factor (default 4)
+	AntiFadeAfter       int     // Inject reminder after this many non-system turns
 
 	// PromptCompression controls the Rust-parity ratio-based prompt
 	// compression pass (SYS-01-005). When true, BuildRequest runs
@@ -90,8 +101,42 @@ func DefaultContextConfig() ContextConfig {
 	}
 }
 
-// effectiveBudget resolves the token budget from tier config or flat MaxTokens.
+// defaultInputBudgetFraction reserves ~25% of the model window for output when
+// the budget is derived from ModelContextWindow.
+const defaultInputBudgetFraction = 0.75
+
+// residentMemoryCeiling bounds the always-resident memory block in tokens. A
+// large model window must be spent on conversation/evidence, not bulk memory:
+// without this cap, the budget/4 share scales with the window (e.g. ~12k on a
+// 49k budget), re-creating the bulk-injection the index/recall pattern exists to
+// avoid.
+const residentMemoryCeiling = 4096
+
+// residentMemoryCap returns the smaller of the legacy budget/4 share and the
+// fixed ceiling, so resident memory cannot scale up with a large window.
+func residentMemoryCap(budget int) int {
+	if c := budget / 4; c < residentMemoryCeiling {
+		return c
+	}
+	return residentMemoryCeiling
+}
+
+// effectiveBudget resolves the token budget. When the resolved model's context
+// window is known it tracks the model's real capacity (reserving output
+// headroom via InputBudgetFraction); otherwise it falls back to the configured
+// tier or flat MaxTokens. The model window is NOT floored up to a tier value: a
+// genuinely small model must get a small budget so input cannot crowd out its
+// output headroom.
 func (cc ContextConfig) effectiveBudget() int {
+	if cc.ModelContextWindow > 0 {
+		frac := cc.InputBudgetFraction
+		if frac <= 0 || frac > 1 {
+			frac = defaultInputBudgetFraction
+		}
+		if budget := int(float64(cc.ModelContextWindow) * frac); budget > 0 {
+			return budget
+		}
+	}
 	if cc.BudgetConfig != nil {
 		return cc.BudgetConfig.BudgetForTier(cc.BudgetTier)
 	}
@@ -364,6 +409,7 @@ type ContextBuilder struct {
 	toolDefs     []llm.ToolDef
 	memory       string // current memory block
 	memoryIndex  string // lightweight memory index for recall_memory
+	toolCatalog  string // thin tool catalog injected so the model can call request_tools
 
 	// systemNotes are additional ambient system messages produced by
 	// pipeline stages (e.g. hippocampus summary, checkpoint restore note)
@@ -398,6 +444,16 @@ func (cb *ContextBuilder) SetMemory(mem string) {
 func (cb *ContextBuilder) SetMemoryIndex(index string) {
 	cb.memoryIndex = index
 }
+
+// SetToolCatalog sets the thin tool catalog block (names + one-line
+// descriptions) injected as a system message so the model can see what it may
+// hydrate via request_tools.
+func (cb *ContextBuilder) SetToolCatalog(catalog string) { cb.toolCatalog = catalog }
+
+// SetModelContextWindow sets the resolved model's input context window so the
+// budget tracks the model's real capacity instead of the fixed tier. A value of
+// 0 (unknown model) leaves the tier fallback in effect.
+func (cb *ContextBuilder) SetModelContextWindow(w int) { cb.config.ModelContextWindow = w }
 
 // AppendSystemNote queues an additional ambient system message to be
 // injected after the memory index and before conversation history.
@@ -499,7 +555,7 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 	// empty system message is worse than no message — it tells the
 	// model "memory is intentionally blank."
 	memTokCount := 0
-	memCap := budget / 4
+	memCap := residentMemoryCap(budget)
 	if cb.memory != "" {
 		memTokens := cb.estimateTokens(cb.memory)
 		if memTokens > memCap {
@@ -531,6 +587,13 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 		result = append(result, llm.Message{Role: "system", Content: note, ContextKind: llm.ContextKindAmbient})
 	}
 
+	// Prefer the session's current selected tools so mid-turn request_tools
+	// hydration is reflected on the next iteration. Falls back to the statically
+	// set toolDefs when the session has no per-turn selection.
+	if sel := session.SelectedToolDefs(); len(sel) > 0 {
+		cb.toolDefs = sel
+	}
+
 	// Account for tool definitions in the token budget. Each tool adds ~100-200
 	// tokens (name, description, parameter schema). Without this, the context
 	// builder overfills the budget and the model gets too much history, drowning
@@ -539,6 +602,22 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 	for _, td := range cb.toolDefs {
 		// Rough estimate: function name + description + JSON schema overhead.
 		toolTokCount += cb.estimateTokens(td.Function.Name + td.Function.Description + string(td.Function.Parameters))
+	}
+
+	// Inject tool catalog (thin name+description list for request_tools hydration).
+	// Token-capped at budget/8; compacted if oversized. Counted in toolTokCount so
+	// budget accounting includes the catalog overhead before remaining is computed.
+	// Injected into result here (adjacent to memoryIndex above) so it appears in
+	// the system-message preamble before conversation history.
+	if cb.toolCatalog != "" {
+		catalog := cb.toolCatalog
+		if catTokens := cb.estimateTokens(catalog); catTokens > budget/8 {
+			catalog = memory.CompactText(catalog, budget/8)
+		}
+		if strings.TrimSpace(catalog) != "" {
+			toolTokCount += cb.estimateTokens(catalog)
+			result = append(result, llm.Message{Role: "system", Content: catalog, ContextKind: llm.ContextKindToolCatalog})
+		}
 	}
 
 	// Trailing system overlay accounting (reflect/continuation brief).
@@ -693,6 +772,7 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 			chunkMessages = append(chunkMessages, llm.Message{
 				Role:             m.Role,
 				Content:          content,
+				ContentParts:     m.ContentParts,
 				ReasoningContent: m.ReasoningContent,
 				ToolCalls:        m.ToolCalls,
 				ToolCallID:       m.ToolCallID,
@@ -706,16 +786,16 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 			continue
 		}
 
-		if i == latestUserChunkIdx {
+		if i >= latestUserChunkIdx && latestUserChunkIdx >= 0 {
 			if usedTokens+chunkTokens > remaining {
 				log.Warn().
 					Int("budget", remaining).
 					Int("used", usedTokens).
-					Int("user_msg_tokens", chunkTokens).
+					Int("current_turn_tokens", chunkTokens).
 					Int("system_prompt_tokens", sysTokCount).
 					Int("memory_tokens", memTokCount).
 					Int("tool_def_tokens", toolTokCount).
-					Msg("context budget exhausted by system prompt + memory + tool defs; including latest user message anyway (the alternative — dropping it — produces 'no user instructions' replies). Consider reducing system prompt, memory cap, or tool count.")
+					Msg("context budget exhausted by system prompt + memory + tool defs; including latest user message and newer current-turn evidence anyway (dropping either produces false no-capability/no-evidence replies). Consider reducing system prompt, memory cap, or tool count.")
 			}
 			selectedChunks = append(selectedChunks, chunkMessages)
 			usedTokens += chunkTokens
@@ -827,6 +907,7 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 	return &llm.Request{
 		Messages:       result,
 		Tools:          cb.toolDefs,
+		ToolChoice:     requiredToolChoice(session, cb.toolDefs),
 		ContextBudget:  budget,
 		IntentClass:    llmIntentClassForSession(session),
 		AgentRole:      session.AgentRole(),
@@ -834,6 +915,46 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 		TaskIntent:     session.TaskIntent(),
 		TaskComplexity: session.TaskComplexity(),
 	}
+}
+
+func requiredToolChoice(session *Session, tools []llm.ToolDef) llm.ToolChoice {
+	if session == nil {
+		return ""
+	}
+	// One-shot escalation: a guard retry detected the model narrating an action
+	// instead of calling a tool, OR the turn classifier marked the turn tool-grounded
+	// up front. Force tool_choice=required so weaker/non-thinking models actually call
+	// a tool this inference instead of describing one. Consume unconditionally (even
+	// with no tools) so a proactively-armed flag can never leak to a later turn; only
+	// return required when a tool surface actually exists.
+	forced := session.ConsumeForceToolCall()
+	if len(tools) == 0 {
+		return ""
+	}
+	if forced {
+		return llm.ToolChoiceRequired
+	}
+	required := session.RequiredActionEvidence()
+	if len(required) == 0 {
+		return ""
+	}
+	requiredClasses := make(map[agenttools.OperationClass]struct{}, len(required))
+	for _, item := range required {
+		class := agenttools.OperationClass(strings.TrimSpace(item))
+		if class == "" || class == agenttools.OperationUnknown {
+			continue
+		}
+		requiredClasses[class] = struct{}{}
+	}
+	if len(requiredClasses) == 0 {
+		return ""
+	}
+	for _, def := range tools {
+		if _, ok := requiredClasses[agenttools.OperationClassForName(def.Function.Name)]; ok {
+			return llm.ToolChoiceRequired
+		}
+	}
+	return ""
 }
 
 func llmIntentClassForSession(session *Session) string {

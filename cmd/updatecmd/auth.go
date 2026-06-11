@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"roboticus/cmd/internal/cmdutil"
+	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -29,9 +30,16 @@ var authStatusCmd = &cobra.Command{
 			return nil
 		}
 
-		ks, ksErr := core.OpenKeystoreMachine()
-		fmt.Println("Provider Authentication Status:")
+		ks, ksErr := core.OpenKeystoreMachineForConfig(&cfg)
+		rows := make([][]string, 0, len(cfg.Providers))
+		names := make([]string, 0, len(cfg.Providers))
 		for name, provider := range cfg.Providers {
+			names = append(names, name)
+			_ = provider
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			provider := cfg.Providers[name]
 			ref := provider.APIKeyRef
 			if ref == "" {
 				ref = providerKeystoreName(name)
@@ -42,8 +50,9 @@ var authStatusCmd = &cobra.Command{
 			} else if ks.GetOrEmpty(ref) != "" || localKeystoreHasProviderKey(ks, name) {
 				status = fmt.Sprintf("configured (keystore ref: %s)", ref)
 			}
-			fmt.Printf("  %-20s %s\n", name, status)
+			rows = append(rows, []string{name, status})
 		}
+		cmdutil.OutputTable([]string{"Provider", "Status"}, rows)
 		return nil
 	},
 }
@@ -139,7 +148,7 @@ var authLogoutCmd = &cobra.Command{
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		provider := args[0]
-		ks, err := core.OpenKeystoreMachine()
+		ks, err := openConfiguredKeystore()
 		if err != nil {
 			return err
 		}
@@ -161,7 +170,7 @@ var authLogoutCmd = &cobra.Command{
 }
 
 func storeProviderKey(provider, key string) error {
-	ks, err := core.OpenKeystoreMachine()
+	ks, err := openConfiguredKeystore()
 	if err != nil {
 		return err
 	}

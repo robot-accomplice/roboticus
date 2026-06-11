@@ -23,7 +23,7 @@ func TestAgentStatus(t *testing.T) {
 		t.Skipf("no LLM service: %v", err)
 	}
 	cfg := core.DefaultConfig()
-	handler := AgentStatus(svc, &cfg)
+	handler := AgentStatus(svc, &cfg, func() llm.EmbeddingTier { return llm.EmbeddingTier{} })
 	req := httptest.NewRequest("GET", "/api/agent/status", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -183,6 +183,90 @@ func TestAgentMessage_PreservesNoEscalate(t *testing.T) {
 	}
 }
 
+func TestAgentMessage_ForwardsCanonicalContentParts(t *testing.T) {
+	runner := &captureRunner{}
+	handler := AgentMessage(runner, "Duncan")
+
+	parts := []llm.ContentPart{
+		llm.TextPart("review this"),
+		{
+			Type:       llm.ContentPartImageURL,
+			URL:        "https://example.com/diagram.png",
+			Source:     llm.SourceUpload,
+			Provenance: llm.ProvenanceUserSupplied,
+			Consent:    llm.ConsentGranted,
+			Retention:  llm.RetentionEphemeral,
+		},
+	}
+	body, err := json.Marshal(map[string]any{"content_parts": parts, "channel": "web"})
+	if err != nil {
+		t.Fatalf("marshal body: %v", err)
+	}
+
+	req := httptest.NewRequest("POST", "/api/agent/message", bytes.NewReader(body))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	if runner.input.Content != "" {
+		t.Fatalf("route must not invent content before pipeline projection, got %q", runner.input.Content)
+	}
+	if runner.input.Platform != "web" {
+		t.Fatalf("platform = %q, want web", runner.input.Platform)
+	}
+	if len(runner.input.ContentParts) != len(parts) {
+		t.Fatalf("content parts = %d, want %d", len(runner.input.ContentParts), len(parts))
+	}
+	if runner.input.ContentParts[1].URL != parts[1].URL || runner.input.ContentParts[1].Retention != llm.RetentionEphemeral {
+		t.Fatalf("content parts not forwarded canonically: %#v", runner.input.ContentParts[1])
+	}
+}
+
+func TestAgentMessageStream_ForwardsCanonicalContentParts(t *testing.T) {
+	runner := &captureRunner{}
+	svc, err := llm.NewService(llm.ServiceConfig{}, nil)
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+	handler := AgentMessageStream(runner, svc, "Duncan")
+
+	parts := []llm.ContentPart{
+		llm.TextPart("listen to this"),
+		{
+			Type:       llm.ContentPartAudioRef,
+			StorageRef: "media://voice/turn-1",
+			MediaType:  llm.MediaTypeAudioWAV,
+			Source:     llm.SourceVoice,
+			Provenance: llm.ProvenanceUserSupplied,
+			Consent:    llm.ConsentGranted,
+			Retention:  llm.RetentionEphemeral,
+		},
+	}
+	body, err := json.Marshal(map[string]any{"content_parts": parts})
+	if err != nil {
+		t.Fatalf("marshal body: %v", err)
+	}
+
+	req := httptest.NewRequest("POST", "/api/agent/message/stream", bytes.NewReader(body))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	if runner.input.Content != "" {
+		t.Fatalf("stream route must not invent content before pipeline projection, got %q", runner.input.Content)
+	}
+	if len(runner.input.ContentParts) != len(parts) {
+		t.Fatalf("stream content parts = %d, want %d", len(runner.input.ContentParts), len(parts))
+	}
+	if runner.input.ContentParts[1].StorageRef != parts[1].StorageRef {
+		t.Fatalf("stream content part not forwarded canonically: %#v", runner.input.ContentParts[1])
+	}
+}
+
 func TestAgentMessage_Returns404ForMissingSession(t *testing.T) {
 	handler := AgentMessage(&errorRunner{err: core.NewError(core.ErrNotFound, "session not found")}, "Duncan")
 
@@ -200,6 +284,47 @@ func TestAgentMessage_Returns404ForMissingSession(t *testing.T) {
 
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusNotFound)
+	}
+}
+
+func TestAgentMessage_TerminalPipelineFailureReturnsSanitizedResponse(t *testing.T) {
+	termErr := pipeline.NewTerminalFailure(
+		core.NewError(core.ErrGuardExhausted, "after bounded retries, last reason: raw internal guard detail"),
+		pipeline.TurnDiagnosticSummary{
+			SessionID:  "s-terminal",
+			TurnID:     "t-terminal",
+			FinalModel: "ollama/phi4-mini:latest",
+		},
+		nil,
+	)
+	handler := AgentMessage(&errorRunner{err: termErr}, "Duncan")
+
+	body, err := json.Marshal(map[string]any{"content": "test"})
+	if err != nil {
+		t.Fatalf("marshal body: %v", err)
+	}
+
+	req := httptest.NewRequest("POST", "/api/agent/message", bytes.NewReader(body))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var resp agentMessageResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if resp.SessionID != "s-terminal" || resp.TurnID != "t-terminal" {
+		t.Fatalf("terminal ids = %q/%q", resp.SessionID, resp.TurnID)
+	}
+	if !strings.Contains(resp.Content, "couldn't get an answer we were confident") {
+		t.Fatalf("content = %q, want plain platform-voice fallback", resp.Content)
+	}
+	for _, leaked := range []string{"guard retries exhausted", "bounded retries", "raw internal guard detail"} {
+		if strings.Contains(resp.Content, leaked) {
+			t.Fatalf("content leaked %q: %q", leaked, resp.Content)
+		}
 	}
 }
 
@@ -309,8 +434,7 @@ func TestAgentMessageStream_EmitsTypedLifecycleEvents(t *testing.T) {
 	for _, needle := range []string{
 		`"type":"stream_start"`,
 		`"type":"chunk"`,
-		`"delta":"Hello"`,
-		`"delta":" world"`,
+		`"delta":"Hello world"`,
 		`"type":"stream_end"`,
 		`"turn_id":"t-stream"`,
 	} {
@@ -426,14 +550,73 @@ func TestAgentMessageStream_EmitsTypedErrorWhenFinalizationRejectsEmptyContent(t
 	for _, needle := range []string{
 		`"type":"stream_start"`,
 		`"type":"error"`,
-		`stream finalization rejected empty assistant content`,
+		`couldn't get an answer we were confident enough to send.`,
 		`"turn_id":"t-stream-empty"`,
 	} {
 		if !strings.Contains(stream, needle) {
 			t.Fatalf("stream missing %s in:\n%s", needle, stream)
 		}
 	}
+	for _, leaked := range []string{
+		"guard retries exhausted",
+		"stream finalization rejected empty assistant content",
+	} {
+		if strings.Contains(stream, leaked) {
+			t.Fatalf("stream leaked raw framework detail %q in:\n%s", leaked, stream)
+		}
+	}
 	if strings.Contains(stream, `"type":"stream_end"`) {
 		t.Fatalf("empty stream must not claim normal stream_end:\n%s", stream)
+	}
+}
+
+func TestAgentMessageStream_DoesNotEmitUnfinalizedAssistantText(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"<<<TRUST_BOUNDARY:abc>>>\"},\"finish_reason\":null}]}\n\n"))
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"\\n[END_OF_HISTORY]\"},\"finish_reason\":\"stop\"}]}\n\n"))
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer upstream.Close()
+
+	svc, err := llm.NewService(llm.ServiceConfig{
+		Primary: "stream-provider/gpt-stream",
+		Providers: []llm.Provider{{
+			Name:   "stream-provider",
+			URL:    upstream.URL,
+			Format: llm.FormatOpenAI,
+		}},
+	}, nil)
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+
+	runner := &captureRunner{outcome: &pipeline.Outcome{
+		SessionID: "s-stream",
+		TurnID:    "t-stream-unverified",
+		Stream:    true,
+		StreamRequest: &llm.Request{
+			Model:    "stream-provider/gpt-stream",
+			Messages: []llm.Message{{Role: "user", Content: "hello"}},
+		},
+	}}
+	handler := AgentMessageStream(runner, svc, "Duncan", erringStreamFinalizer{})
+
+	body, err := json.Marshal(map[string]any{"content": "hello", "session_id": "s-stream"})
+	if err != nil {
+		t.Fatalf("marshal body: %v", err)
+	}
+	req := httptest.NewRequest("POST", "/api/agent/message/stream", bytes.NewReader(body))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	stream := rec.Body.String()
+	if !strings.Contains(stream, `"type":"stream_start"`) || !strings.Contains(stream, `"type":"error"`) {
+		t.Fatalf("stream should emit typed lifecycle start/error:\n%s", stream)
+	}
+	for _, leaked := range []string{"TRUST_BOUNDARY", "[END_OF_HISTORY]", `"type":"chunk"`} {
+		if strings.Contains(stream, leaked) {
+			t.Fatalf("stream leaked unfinalized assistant text %q in:\n%s", leaked, stream)
+		}
 	}
 }

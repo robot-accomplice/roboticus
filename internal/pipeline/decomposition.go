@@ -80,14 +80,17 @@ func EvaluateDecomposition(content string, sessionTurns int) DecompositionResult
 	if len(content) > 1000 && sessionTurns > 10 {
 		// Check for domain-specific keywords suggesting specialist need.
 		lower := strings.ToLower(content)
-		specialists := map[string]string{
-			"financial analysis":  "finance",
-			"code review":         "code-review",
-			"security audit":      "security",
-			"data analysis":       "data",
-			"system architecture": "architecture",
+		// Ordered slice (not a map) so first-match specialist routing is
+		// deterministic when a prompt mentions more than one domain.
+		specialists := []struct{ phrase, domain string }{
+			{"financial analysis", "finance"},
+			{"code review", "code-review"},
+			{"security audit", "security"},
+			{"data analysis", "data"},
+			{"system architecture", "architecture"},
 		}
-		for phrase, domain := range specialists {
+		for _, sp := range specialists {
+			phrase, domain := sp.phrase, sp.domain
 			if strings.Contains(lower, phrase) {
 				query := content[:min(100, len(content))]
 				margin := utilityMargin(0.8, 1, 0.7)

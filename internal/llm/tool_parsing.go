@@ -15,6 +15,7 @@ var dsmlToolCallsPattern = regexp.MustCompile(`(?s)<｜｜DSML｜｜tool_calls(?
 
 func containsTextToolCallMarker(content string) bool {
 	return strings.Contains(content, `"tool_call"`) ||
+		strings.Contains(content, `"functionCall"`) ||
 		strings.Contains(content, "<｜｜DSML｜｜tool_calls") ||
 		strings.Contains(content, "<｜｜DSML｜｜invoke")
 }
@@ -29,88 +30,8 @@ func containsTextToolCallMarker(content string) bool {
 func ParseToolCallsFromText(content string) []ToolCall {
 	var calls []ToolCall
 	calls = append(calls, parseDSMLToolCallsFromText(content)...)
-
-	// Forward scan for "tool_call" markers.
-	searchFrom := 0
-	for searchFrom < len(content) {
-		idx := strings.Index(content[searchFrom:], `"tool_call"`)
-		if idx < 0 {
-			break
-		}
-		idx += searchFrom
-
-		// Find the opening brace before the marker.
-		braceStart := -1
-		for i := idx - 1; i >= searchFrom; i-- {
-			if content[i] == '{' {
-				braceStart = i
-				break
-			}
-		}
-		if braceStart < 0 {
-			searchFrom = idx + 1
-			continue
-		}
-
-		// False positive check: if there is a closing brace between the
-		// opening brace and the "tool_call" marker, this brace belongs to
-		// a different JSON object — skip it.
-		hasClosingBetween := false
-		for i := braceStart + 1; i < idx; i++ {
-			if content[i] == '}' {
-				hasClosingBetween = true
-				break
-			}
-		}
-		if hasClosingBetween {
-			searchFrom = idx + 1
-			continue
-		}
-
-		// Track brace depth to find the closing brace.
-		depth := 0
-		braceEnd := -1
-	scanLoop:
-		for i := braceStart; i < len(content); i++ {
-			switch content[i] {
-			case '{':
-				depth++
-			case '}':
-				depth--
-				if depth == 0 {
-					braceEnd = i + 1
-					break scanLoop
-				}
-			}
-		}
-
-		// Truncation recovery: if JSON not closed, append closing braces.
-		jsonStr := ""
-		if braceEnd > 0 {
-			jsonStr = content[braceStart:braceEnd]
-		} else if depth > 0 {
-			// Append missing closing braces (Rust: truncation repair).
-			jsonStr = content[braceStart:]
-			for i := 0; i < depth; i++ {
-				jsonStr += "}"
-			}
-		} else {
-			searchFrom = idx + 1
-			continue
-		}
-
-		// Parse the JSON block.
-		tc, ok := extractToolInvocation(jsonStr)
-		if ok {
-			calls = append(calls, tc)
-		}
-
-		if braceEnd > 0 {
-			searchFrom = braceEnd
-		} else {
-			searchFrom = idx + 1
-		}
-	}
+	calls = append(calls, parseMarkedJSONToolCalls(content, `"tool_call"`)...)
+	calls = append(calls, parseMarkedJSONToolCalls(content, `"functionCall"`)...)
 
 	// Fallback: single tool call from end of response (Rust: parse_tool_call).
 	if len(calls) == 0 {
@@ -119,6 +40,27 @@ func ParseToolCallsFromText(content string) []ToolCall {
 		}
 	}
 
+	return calls
+}
+
+type toolCallTextSpan struct {
+	start int
+	end   int
+}
+
+func parseMarkedJSONToolCalls(content, marker string) []ToolCall {
+	var calls []ToolCall
+	for _, s := range findMarkedJSONSpans(content, marker, true) {
+		jsonStr := content[s.start:s.end]
+		if s.end == len(content) && unbalancedBraceDepth(jsonStr) > 0 {
+			for depth := unbalancedBraceDepth(jsonStr); depth > 0; depth-- {
+				jsonStr += "}"
+			}
+		}
+		if tc, ok := extractToolInvocation(jsonStr); ok {
+			calls = append(calls, tc)
+		}
+	}
 	return calls
 }
 
@@ -136,63 +78,12 @@ func StripToolCallsFromText(content string) string {
 		end   int
 	}
 	var spans []span
-
-	searchFrom := 0
-	for searchFrom < len(content) {
-		idx := strings.Index(content[searchFrom:], `"tool_call"`)
-		if idx < 0 {
-			break
-		}
-		idx += searchFrom
-
-		braceStart := -1
-		for i := idx - 1; i >= searchFrom; i-- {
-			if content[i] == '{' {
-				braceStart = i
-				break
+	for _, marker := range []string{`"tool_call"`, `"functionCall"`} {
+		for _, s := range findMarkedJSONSpans(content, marker, false) {
+			if _, ok := extractToolInvocation(content[s.start:s.end]); ok {
+				spans = append(spans, span(s))
 			}
 		}
-		if braceStart < 0 {
-			searchFrom = idx + 1
-			continue
-		}
-
-		hasClosingBetween := false
-		for i := braceStart + 1; i < idx; i++ {
-			if content[i] == '}' {
-				hasClosingBetween = true
-				break
-			}
-		}
-		if hasClosingBetween {
-			searchFrom = idx + 1
-			continue
-		}
-
-		depth := 0
-		braceEnd := -1
-	scanLoop:
-		for i := braceStart; i < len(content); i++ {
-			switch content[i] {
-			case '{':
-				depth++
-			case '}':
-				depth--
-				if depth == 0 {
-					braceEnd = i + 1
-					break scanLoop
-				}
-			}
-		}
-		if braceEnd < 0 {
-			searchFrom = idx + 1
-			continue
-		}
-
-		if _, ok := extractToolInvocation(content[braceStart:braceEnd]); ok {
-			spans = append(spans, span{start: braceStart, end: braceEnd})
-		}
-		searchFrom = braceEnd
 	}
 
 	if len(spans) == 0 {
@@ -211,6 +102,80 @@ func StripToolCallsFromText(content string) string {
 		out.WriteString(content[last:])
 	}
 	return normalizeStrippedToolCallText(out.String())
+}
+
+func findMarkedJSONSpans(content, marker string, allowTruncated bool) []toolCallTextSpan {
+	var spans []toolCallTextSpan
+	searchFrom := 0
+	for searchFrom < len(content) {
+		idx := strings.Index(content[searchFrom:], marker)
+		if idx < 0 {
+			break
+		}
+		idx += searchFrom
+
+		braceStart := -1
+		for i := idx - 1; i >= searchFrom; i-- {
+			if content[i] == '{' {
+				braceStart = i
+				break
+			}
+		}
+		if braceStart < 0 || hasClosingBraceBetween(content, braceStart+1, idx) {
+			searchFrom = idx + 1
+			continue
+		}
+
+		braceEnd := findBalancedBraceEnd(content, braceStart)
+		if braceEnd < 0 {
+			if allowTruncated && unbalancedBraceDepth(content[braceStart:]) > 0 {
+				spans = append(spans, toolCallTextSpan{start: braceStart, end: len(content)})
+			}
+			searchFrom = idx + 1
+			continue
+		}
+		spans = append(spans, toolCallTextSpan{start: braceStart, end: braceEnd})
+		searchFrom = braceEnd
+	}
+	return spans
+}
+
+func hasClosingBraceBetween(content string, start, end int) bool {
+	for i := start; i < end; i++ {
+		if content[i] == '}' {
+			return true
+		}
+	}
+	return false
+}
+
+func findBalancedBraceEnd(content string, start int) int {
+	depth := 0
+	for i := start; i < len(content); i++ {
+		switch content[i] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return i + 1
+			}
+		}
+	}
+	return -1
+}
+
+func unbalancedBraceDepth(content string) int {
+	depth := 0
+	for _, c := range content {
+		switch c {
+		case '{':
+			depth++
+		case '}':
+			depth--
+		}
+	}
+	return depth
 }
 
 func normalizeStrippedToolCallText(content string) string {
@@ -296,7 +261,8 @@ func extractToolInvocation(jsonStr string) (ToolCall, bool) {
 		return ToolCall{}, false
 	}
 
-	// The tool call payload may be nested under "tool_call" key.
+	// The tool call payload may be nested under "tool_call" or
+	// provider-style "functionCall" keys.
 	var callPayload map[string]json.RawMessage
 	if tc, ok := raw["tool_call"]; ok {
 		// Try parsing as object.
@@ -317,6 +283,10 @@ func extractToolInvocation(jsonStr string) (ToolCall, bool) {
 			}
 			return ToolCall{}, false
 		}
+	} else if fc, ok := raw["functionCall"]; ok {
+		if err := json.Unmarshal(fc, &callPayload); err != nil {
+			return ToolCall{}, false
+		}
 	} else {
 		callPayload = raw
 	}
@@ -327,7 +297,7 @@ func extractToolInvocation(jsonStr string) (ToolCall, bool) {
 		return ToolCall{}, false
 	}
 
-	// Extract params (priority: params > arguments > args > input).
+	// Extract params (priority: params > parameters > arguments > args > input).
 	params := extractParams(callPayload)
 
 	return ToolCall{
@@ -389,7 +359,7 @@ func extractString(m map[string]json.RawMessage, keys ...string) string {
 }
 
 func extractParams(m map[string]json.RawMessage) string {
-	for _, key := range []string{"params", "arguments", "args", "input"} {
+	for _, key := range []string{"params", "parameters", "arguments", "args", "input"} {
 		if v, ok := m[key]; ok {
 			return string(v)
 		}

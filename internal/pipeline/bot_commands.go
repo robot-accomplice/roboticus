@@ -172,14 +172,10 @@ func (h *BotCommandHandler) cmdStatus(ctx context.Context, _ string, s *Session)
 			}
 		}
 
-		// Cron jobs.
-		var cronTotal, cronFailed int
-		if err := h.store.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM cron_jobs`).Scan(&cronTotal); err == nil {
-			_ = h.store.QueryRowContext(ctx,
-				`SELECT COUNT(*) FROM cron_runs WHERE status = 'failed'
-				 AND timestamp > datetime('now', '-24 hours')`).Scan(&cronFailed)
-			fmt.Fprintf(&b, "Cron: %d jobs (%d failed/24h)\n", cronTotal, cronFailed)
+		// Cron jobs. Report executions, not just failures: "0 ran/24h" surfaces a
+		// dead scheduler that a bare "0 failed/24h" would hide.
+		if cs, err := cronStatusCounts(ctx, h.store); err == nil {
+			fmt.Fprintf(&b, "Cron: %d jobs (%d ran/24h, %d failed/24h)\n", cs.Jobs, cs.Ran24h, cs.Failed24h)
 		}
 
 		// Cache hit rate.
@@ -372,13 +368,13 @@ func (h *BotCommandHandler) cmdBreaker(_ context.Context, args string, s *Sessio
 		var indicator, state string
 		switch ps.State {
 		case 1:
-			indicator = "🔴"
+			indicator = core.StatusOpen
 			state = "open"
 		case 2:
-			indicator = "🟡"
+			indicator = core.StatusHalfOpen
 			state = "half-open"
 		default:
-			indicator = "🟢"
+			indicator = core.StatusClosed
 			state = "closed"
 		}
 		fmt.Fprintf(&b, "%s %s: %s\n", indicator, ps.Name, state)

@@ -76,6 +76,88 @@ func TestOperationClassForName_v108CoverageGaps(t *testing.T) {
 	}
 }
 
+func TestWebReadOutputHasOnlyTransportStatus(t *testing.T) {
+	cases := []struct {
+		name string
+		out  string
+		want bool
+	}{
+		{
+			name: "newline status only",
+			out:  "URL: https://apis.google.com\nHTTP/1.1 200 OK",
+			want: true,
+		},
+		{
+			name: "single line status only",
+			out:  "Observed web evidence from https://apis.google.com: HTTP/1.1 200 OK.",
+			want: true,
+		},
+		{
+			name: "headers only",
+			out: "HTTP/1.1 200 OK\n" +
+				"Cross-Origin-Opener-Policy: same-origin-allow-popups\n" +
+				"Report-To: {\"group\":\"cf-nel\"}\n" +
+				"Nel: {\"report_to\":\"cf-nel\"}",
+			want: true,
+		},
+		{
+			name: "project http fetch empty body",
+			out: "Source URL: https://www.m%C3%A9t%C3%A9o.fr/France/Meyrin\n" +
+				"HTTP 200 200 OK\n" +
+				"Content-Type: text/html; charset=UTF-8\n" +
+				"Content-Length: 0",
+			want: true,
+		},
+		{
+			name: "value bearing weather",
+			out:  "URL: https://wttr.in/Meyrin\nOvercast +21°C wind 10km/h",
+			want: false,
+		},
+		{
+			// Cloudflare CDN headers are transport metadata, not source
+			// evidence. A live-price turn that only observed Cf-Cache-Status
+			// must not be templated into a fabricated "Source evidence" answer.
+			name: "cloudflare cache header only",
+			out: "URL: https://accounts.google.com/gsi/client\n" +
+				"HTTP/1.1 200 OK\n" +
+				"Cf-Cache-Status: HIT",
+			want: true,
+		},
+		{
+			name: "cloudflare ray header only",
+			out:  "URL: https://example.com\nCf-Ray: 8a1b2c3d4e5f6789-FRA",
+			want: true,
+		},
+		{
+			// Any HTTP response header is transport metadata, not source
+			// content. An allow-list can't enumerate every vendor header
+			// (Alternate-Protocol, x-amz-*, fly-*, ...), so header grammar —
+			// a single hyphenated token key — must be recognized generically.
+			name: "alternate-protocol header only",
+			out:  "URL: https://accounts.google.com/gsi/client\nAlternate-Protocol: 443:npn-spdy/2",
+			want: true,
+		},
+		{
+			name: "unknown vendor hyphenated header only",
+			out:  "URL: https://example.com\nFly-Request-Id: 01HZ-abc\nX-Amz-Cf-Pop: FRA56-P2",
+			want: true,
+		},
+		{
+			// A plain (non-hyphenated) label with a real value is still content.
+			name: "labelled value is content",
+			out:  "URL: https://api.example.com/eth\nPrice: $4321.50",
+			want: false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := WebReadOutputHasOnlyTransportStatus(tc.out); got != tc.want {
+				t.Fatalf("WebReadOutputHasOnlyTransportStatus() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 // TestReadOnlyExploration_IncludesDataAndWebReads ensures the
 // read-only filter recognises the new OperationDataRead and
 // OperationWebRead classes so retrieval and exploration plans can
@@ -85,6 +167,75 @@ func TestReadOnlyExploration_IncludesDataAndWebReads(t *testing.T) {
 		if !IsReadOnlyExploration(name) {
 			t.Errorf("IsReadOnlyExploration(%q) = false, want true", name)
 		}
+	}
+}
+
+func TestCanonicalToolNameForSelectedSurface_WebFetchAliasRequiresSelectedCanonicalTool(t *testing.T) {
+	got, changed := CanonicalToolNameForSelectedSurface("web_fetch", []string{"write_file", "http_fetch"})
+	if !changed {
+		t.Fatal("expected web_fetch alias to resolve")
+	}
+	if got != "http_fetch" {
+		t.Fatalf("canonical tool = %q, want http_fetch", got)
+	}
+
+	got, changed = CanonicalToolNameForSelectedSurface("web_fetch", []string{"write_file"})
+	if changed {
+		t.Fatalf("unexpected alias resolution to %q without selected canonical tool", got)
+	}
+	if got != "web_fetch" {
+		t.Fatalf("tool = %q, want original alias", got)
+	}
+}
+
+func TestCanonicalToolNameForSelectedSurface_ArtifactWriteAliasRequiresSelectedWriteTool(t *testing.T) {
+	got, changed := CanonicalToolNameForSelectedSurface("artifact_write", []string{"read_file", "write_file"})
+	if !changed {
+		t.Fatal("expected artifact_write alias to resolve")
+	}
+	if got != "write_file" {
+		t.Fatalf("canonical tool = %q, want write_file", got)
+	}
+
+	got, changed = CanonicalToolNameForSelectedSurface("artifact_write", []string{"read_file"})
+	if changed {
+		t.Fatalf("unexpected alias resolution to %q without selected artifact write tool", got)
+	}
+	if got != "artifact_write" {
+		t.Fatalf("tool = %q, want original alias", got)
+	}
+}
+
+func TestCanonicalSourceReadToolForExpectedURL_PrefersFetchOverSearch(t *testing.T) {
+	got, changed := CanonicalSourceReadToolForExpectedURL("web_search", []string{"web_search", "http_fetch"}, []string{"https://example.com"})
+	if !changed {
+		t.Fatal("expected direct URL source-read to prefer fetch")
+	}
+	if got != "http_fetch" {
+		t.Fatalf("canonical tool = %q, want http_fetch", got)
+	}
+
+	got, changed = CanonicalSourceReadToolForExpectedURL("web_search", []string{"web_search"}, []string{"https://example.com"})
+	if changed {
+		t.Fatalf("unexpected canonicalization to %q without selected fetch tool", got)
+	}
+}
+
+func TestCanonicalSourceReadToolForExpectedURL_PrefersFetchOverTargetlessBrowserRead(t *testing.T) {
+	got, changed := CanonicalSourceReadToolForExpectedURL("browser_snapshot", []string{"browser_snapshot", "http_fetch"}, []string{"https://example.com"})
+	if !changed {
+		t.Fatal("expected targetless browser source-read to prefer fetch")
+	}
+	if got != "http_fetch" {
+		t.Fatalf("canonical tool = %q, want http_fetch", got)
+	}
+
+	got, changed = CanonicalSourceReadToolForExpectedURL("browser_navigate", []string{"browser_navigate", "http_fetch"}, []string{"https://example.com"})
+	if changed {
+		t.Fatalf("browser_navigate has a URL target and should not be canonicalized to %q", got)
+	}
+	if got != "browser_navigate" {
+		t.Fatalf("tool = %q, want browser_navigate", got)
 	}
 }
 
@@ -130,5 +281,64 @@ func TestReplayFingerprintForResult_PrefersArtifactProof(t *testing.T) {
 	}
 	if fp.Resource != "tmp/out.txt" {
 		t.Fatalf("resource = %q, want tmp/out.txt", fp.Resource)
+	}
+}
+
+// TestCanonicalToolNameForSelectedSurface_ResolvesBareMCPSuffix verifies that a
+// bare tool name (e.g. browser_navigate) the model uses resolves to the unique
+// namespaced MCP tool actually on the surface (mcp__playwright__browser_navigate),
+// so a hydrated MCP tool is callable; ambiguous bare names must NOT be guessed.
+func TestCanonicalToolNameForSelectedSurface_ResolvesBareMCPSuffix(t *testing.T) {
+	selected := []string{"mcp__playwright__browser_navigate", "http_fetch"}
+	if got, changed := CanonicalToolNameForSelectedSurface("browser_navigate", selected); !changed || got != "mcp__playwright__browser_navigate" {
+		t.Fatalf("bare MCP name should resolve to the namespaced surface tool, got %q changed=%v", got, changed)
+	}
+	if got, changed := CanonicalToolNameForSelectedSurface("http_fetch", selected); changed || got != "http_fetch" {
+		t.Fatalf("exact selected name must be unchanged, got %q changed=%v", got, changed)
+	}
+	ambiguous := []string{"mcp__a__browser_navigate", "mcp__b__browser_navigate"}
+	if got, changed := CanonicalToolNameForSelectedSurface("browser_navigate", ambiguous); changed {
+		t.Fatalf("ambiguous bare name must not be guessed, got %q changed=%v", got, changed)
+	}
+}
+
+// TestOperationClassForName_StripsMCPNamespace verifies that namespaced MCP tool
+// names classify by their bare operation: MCP tools register as mcp__server__tool,
+// so without stripping the namespace a browser tool reads as OperationUnknown and
+// (e.g.) the focused web-read profile can't recognize it as a web-read tool.
+func TestOperationClassForName_StripsMCPNamespace(t *testing.T) {
+	cases := []struct {
+		name string
+		want OperationClass
+	}{
+		{"mcp__playwright__browser_navigate", OperationWebRead},
+		{"mcp__playwright__browser_snapshot", OperationWebRead},
+		{"mcp__playwright__browser_click", OperationExecution},
+		{"browser_navigate", OperationWebRead},                   // bare still classifies
+		{"http_fetch", OperationWebRead},                         // non-MCP unaffected
+		{"mcp__feedoracle__some_unknown_tool", OperationUnknown}, // genuinely unknown stays unknown
+	}
+	for _, c := range cases {
+		if got := OperationClassForName(c.name); got != c.want {
+			t.Errorf("OperationClassForName(%q) = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// TestMCPToolName_RoundTripsWithBare verifies the MCP namespacing convention:
+// MCPToolName builds mcp__server__tool, and bareMCPToolName recovers the raw tool
+// name (so namespaced tools still classify by operation). A server name that
+// itself contains the "__" separator must be sanitized so the round-trip holds.
+func TestMCPToolName_RoundTripsWithBare(t *testing.T) {
+	got := MCPToolName("playwright", "browser_navigate")
+	if got != "mcp__playwright__browser_navigate" {
+		t.Fatalf("MCPToolName = %q, want mcp__playwright__browser_navigate", got)
+	}
+	if bare := bareMCPToolName(got); bare != "browser_navigate" {
+		t.Fatalf("bareMCPToolName(%q) = %q, want browser_navigate", got, bare)
+	}
+	weird := MCPToolName("we__ird", "do_thing")
+	if bare := bareMCPToolName(weird); bare != "do_thing" {
+		t.Fatalf("bareMCPToolName(%q) = %q, want do_thing (server-name __ must be sanitized)", weird, bare)
 	}
 }

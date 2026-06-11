@@ -1,16 +1,19 @@
 package updatecmd
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"roboticus/testutil"
 )
 
 func TestRunInstallCleanup_ReconcilesUpdaterState(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 
 	configPath := filepath.Join(home, ".roboticus", "roboticus.toml")
 	providersPath := filepath.Join(home, ".roboticus", "providers.toml")
@@ -99,6 +102,41 @@ func TestCleanupStaleSidecars_ManualActionNamesBlockedPathsAndCommand(t *testing
 	}
 	if !strings.Contains(strings.ToLower(action.SuggestedCommand), "stop roboticus") {
 		t.Fatalf("suggested command %q missing stop prerequisite", action.SuggestedCommand)
+	}
+	if !strings.Contains(strings.ToLower(action.Detail), "rerun `roboticus upgrade all`") {
+		t.Fatalf("detail %q missing preferred rerun guidance", action.Detail)
+	}
+	if !strings.Contains(strings.ToLower(action.Detail), "running roboticus daemon") {
+		t.Fatalf("detail %q missing likely running-daemon/process cause", action.Detail)
+	}
+}
+
+func TestPrintRepairActions_DeduplicatesStaleSidecarManualAction(t *testing.T) {
+	blocked := filepath.Join(t.TempDir(), "roboticus.exe.old")
+	actions := []RepairAction{
+		{
+			Name:             "stale_sidecars",
+			Status:           "needs_manual_action",
+			Detail:           "removed some sidecars; blocked sidecars may be held by a running Roboticus daemon or another process. Stop Roboticus and rerun `roboticus upgrade all`; if still blocked, use the fallback command. Blocked sidecars: " + blocked + " (remove failed: access denied)",
+			SuggestedCommand: "Stop Roboticus, then run in an elevated PowerShell: Remove-Item -LiteralPath '" + blocked + "' -Force",
+		},
+		{
+			Name:             "stale_sidecars",
+			Status:           "needs_manual_action",
+			Detail:           "blocked sidecars may be held by a running Roboticus daemon or another process. Stop Roboticus and rerun `roboticus upgrade all`; if still blocked, use the fallback command. Blocked sidecars: " + blocked + " (remove failed: access denied)",
+			SuggestedCommand: "Stop Roboticus, then run in an elevated PowerShell: Remove-Item -LiteralPath '" + blocked + "' -Force",
+		},
+	}
+	var out bytes.Buffer
+	printed := map[string]struct{}{}
+	printRepairActions(&out, actions[:1], printed, true)
+	printRepairActions(&out, actions[1:], printed, false)
+
+	if got := strings.Count(out.String(), "Repair: stale_sidecars needs manual action"); got != 1 {
+		t.Fatalf("manual-action repair printed %d times, want 1:\n%s", got, out.String())
+	}
+	if got := strings.Count(out.String(), "Repair command:"); got != 1 {
+		t.Fatalf("repair command printed %d times, want 1:\n%s", got, out.String())
 	}
 }
 

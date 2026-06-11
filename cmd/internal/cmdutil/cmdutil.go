@@ -2,14 +2,13 @@
 package cmdutil
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/spf13/viper"
 
@@ -17,160 +16,12 @@ import (
 	buildversion "roboticus/internal/version"
 )
 
-// APIBaseURL returns the base URL for API calls.
-func APIBaseURL() string {
-	if u := viper.GetString("gateway.url"); u != "" {
-		return strings.TrimRight(u, "/")
-	}
-	if u := os.Getenv("ROBOTICUS_URL"); u != "" {
-		return strings.TrimRight(u, "/")
-	}
-	port := viper.GetInt("server.port")
-	if port == 0 {
-		port = core.DefaultServerPort
-	}
-	return fmt.Sprintf("http://localhost:%d", port)
-}
-
-// APIGet performs a GET request to the local API.
-func APIGet(path string) (map[string]any, error) {
-	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Get(APIBaseURL() + path)
-	if err != nil {
-		return nil, fmt.Errorf("connection failed (is roboticus running?): %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-
-	var data map[string]any
-	if err := json.Unmarshal(body, &data); err != nil {
-		return nil, fmt.Errorf("invalid JSON response: %s", string(body))
-	}
-
-	if resp.StatusCode >= 400 {
-		return nil, apiStatusError(resp.StatusCode, data)
-	}
-
-	return data, nil
-}
-
-// APIPostSlow performs a POST request with a longer timeout for inference calls.
-func APIPostSlow(path string, payload map[string]any, timeout time.Duration) (map[string]any, error) {
-	client := &http.Client{Timeout: timeout}
-	b, _ := json.Marshal(payload)
-	resp, err := client.Post(APIBaseURL()+path, "application/json", strings.NewReader(string(b)))
-	if err != nil {
-		return nil, fmt.Errorf("connection failed (is roboticus running?): %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-
-	var data map[string]any
-	if err := json.Unmarshal(body, &data); err != nil {
-		return nil, fmt.Errorf("invalid JSON response: %s", string(body))
-	}
-
-	if resp.StatusCode >= 400 {
-		return nil, apiStatusError(resp.StatusCode, data)
-	}
-
-	return data, nil
-}
-
-// APIPost performs a POST request with JSON body.
-func APIPost(path string, payload map[string]any) (map[string]any, error) {
-	client := &http.Client{Timeout: 10 * time.Second}
-	b, _ := json.Marshal(payload)
-	resp, err := client.Post(APIBaseURL()+path, "application/json", strings.NewReader(string(b)))
-	if err != nil {
-		return nil, fmt.Errorf("connection failed (is roboticus running?): %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-
-	var data map[string]any
-	if err := json.Unmarshal(body, &data); err != nil {
-		return nil, fmt.Errorf("invalid JSON response: %s", string(body))
-	}
-
-	if resp.StatusCode >= 400 {
-		return nil, apiStatusError(resp.StatusCode, data)
-	}
-
-	return data, nil
-}
-
-func apiStatusError(status int, data map[string]any) error {
-	if msg, ok := data["error"]; ok && strings.TrimSpace(fmt.Sprint(msg)) != "" {
-		return fmt.Errorf("API error: %v", msg)
-	}
-	if detail, ok := data["detail"]; ok && strings.TrimSpace(fmt.Sprint(detail)) != "" {
-		return fmt.Errorf("API error: %v", detail)
-	}
-	if title, ok := data["title"]; ok && strings.TrimSpace(fmt.Sprint(title)) != "" {
-		return fmt.Errorf("HTTP %d: %v", status, title)
-	}
-	return fmt.Errorf("HTTP %d", status)
-}
-
-// APIPut performs a PUT request with JSON body.
-func APIPut(path string, payload map[string]any) (map[string]any, error) {
-	client := &http.Client{Timeout: 10 * time.Second}
-	b, _ := json.Marshal(payload)
-	req, _ := http.NewRequest("PUT", APIBaseURL()+path, strings.NewReader(string(b)))
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("connection failed (is roboticus running?): %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-
-	var data map[string]any
-	if err := json.Unmarshal(body, &data); err != nil {
-		return nil, fmt.Errorf("invalid JSON response: %s", string(body))
-	}
-
-	if resp.StatusCode >= 400 {
-		if msg, ok := data["error"]; ok {
-			return nil, fmt.Errorf("API error: %v", msg)
-		}
-		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
-	}
-
-	return data, nil
-}
-
-// APIDelete performs a DELETE request.
-func APIDelete(path string) error {
-	client := &http.Client{Timeout: 10 * time.Second}
-	req, _ := http.NewRequest("DELETE", APIBaseURL()+path, nil)
-	resp, err := client.Do(req)
-	if err != nil {
-		return fmt.Errorf("connection failed: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(body))
-	}
-	return nil
+// CLITheme resolves the shared human-facing CLI theme from global flags/env.
+func CLITheme() *core.Theme {
+	return core.ResolveTheme(
+		core.ParseColorMode(viper.GetString("color")),
+		core.ParseThemeVariant(viper.GetString("theme")),
+	)
 }
 
 // PrintJSON pretty-prints data as JSON. Respects --quiet and --json flags.
@@ -228,32 +79,11 @@ func OutputTable(headers []string, rows [][]string) {
 		fmt.Println(string(b))
 		return
 	}
-
-	widths := make([]int, len(headers))
-	for i, h := range headers {
-		widths[i] = len(h)
+	columns := make([]core.CLITableColumn, 0, len(headers))
+	for _, header := range headers {
+		columns = append(columns, core.CLITableColumn{Header: header})
 	}
-	for _, row := range rows {
-		for i, cell := range row {
-			if i < len(widths) && len(cell) > widths[i] {
-				widths[i] = len(cell)
-			}
-		}
-	}
-
-	for i, h := range headers {
-		fmt.Printf("%-*s  ", widths[i], strings.ToUpper(h))
-	}
-	fmt.Println()
-
-	for _, row := range rows {
-		for i, cell := range row {
-			if i < len(widths) {
-				fmt.Printf("%-*s  ", widths[i], cell)
-			}
-		}
-		fmt.Println()
-	}
+	fmt.Println(CLITheme().CLITable("", columns, rows))
 }
 
 // OutputMessage prints a simple message, respecting --quiet.
@@ -262,6 +92,64 @@ func OutputMessage(format string, args ...any) {
 		return
 	}
 	fmt.Printf(format+"\n", args...)
+}
+
+// DangerousConfirmation describes a broad destructive or authority-raising CLI
+// confirmation. Narrow resource deletes can rely on explicit command grammar;
+// high-blast-radius operations should use this helper instead of local prompts.
+type DangerousConfirmation struct {
+	Action       string
+	Target       string
+	Impact       string
+	BypassFlag   string
+	ConfirmToken string
+}
+
+// ConfirmDangerousAction asks the operator to confirm a high-blast-radius
+// operation with a typed token. It returns false for an intentional abort.
+func ConfirmDangerousAction(in io.Reader, out io.Writer, theme *core.Theme, opts DangerousConfirmation) (bool, error) {
+	if in == nil {
+		in = os.Stdin
+	}
+	if out == nil {
+		out = os.Stdout
+	}
+	if theme == nil {
+		theme = PlainCLITheme()
+	}
+	token := strings.TrimSpace(opts.ConfirmToken)
+	if token == "" {
+		token = "YES"
+	}
+	labelWidth := 7
+	_, _ = fmt.Fprintln(out, theme.CLISectionLine("", "Dangerous operation"))
+	if opts.Action != "" {
+		_, _ = fmt.Fprintln(out, theme.CLIFieldLine("  ", "Action", opts.Action, labelWidth))
+	}
+	if opts.Target != "" {
+		_, _ = fmt.Fprintln(out, theme.CLIFieldLine("  ", "Target", opts.Target, labelWidth))
+	}
+	if opts.Impact != "" {
+		_, _ = fmt.Fprintln(out, theme.CLIFieldLine("  ", "Impact", theme.CLIWarn(opts.Impact), labelWidth))
+	}
+	if opts.BypassFlag != "" {
+		_, _ = fmt.Fprintln(out, theme.CLIFieldLine("  ", "Bypass", opts.BypassFlag, labelWidth))
+	}
+	_, _ = fmt.Fprintf(out, "  %s Type %s to continue: ", theme.CLIFieldLabel("Confirm", labelWidth), token)
+	scanner := bufio.NewScanner(in)
+	if !scanner.Scan() {
+		if err := scanner.Err(); err != nil {
+			return false, fmt.Errorf("read confirmation: %w", err)
+		}
+		return false, nil
+	}
+	return strings.TrimSpace(scanner.Text()) == token, nil
+}
+
+// PlainCLITheme returns an unstyled CLI theme for callers that need deterministic
+// formatting before global flags are available.
+func PlainCLITheme() *core.Theme {
+	return core.PlainTheme()
 }
 
 // LoadConfig unmarshals viper config into a core.Config struct.

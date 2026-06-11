@@ -35,12 +35,17 @@ func runServe(cmd *cobra.Command, args []string) error {
 	themeFlag, _ := cmd.Flags().GetString("theme")
 	nerdmode, _ := cmd.Flags().GetBool("nerdmode")
 	noDraw, _ := cmd.Flags().GetBool("no-draw")
+	configPath, err := cmdutil.EffectiveConfigPathAbs()
+	if err != nil {
+		return err
+	}
 
 	d, err := daemon.New(&cfg, daemon.BootOptions{
-		ColorMode: colorFlag,
-		Theme:     themeFlag,
-		NerdMode:  nerdmode,
-		NoDraw:    noDraw,
+		ColorMode:  colorFlag,
+		Theme:      themeFlag,
+		NerdMode:   nerdmode,
+		NoDraw:     noDraw,
+		ConfigPath: configPath,
 	})
 	if err != nil {
 		return fmt.Errorf("failed to initialize daemon: %w", err)

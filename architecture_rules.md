@@ -1,7 +1,7 @@
 # Architecture Rules for Contributors and AI Assistants
 
 This document codifies the development requirements for clean code and clean
-architecture in Goboticus. It is both a normative rulebook and an
+architecture in Roboticus. It is both a normative rulebook and an
 architectural explanation for human contributors and AI coding assistants
 working in this repository.
 
@@ -13,7 +13,7 @@ update both documents to remove the ambiguity before merging.
 The visual companion to this document is
 [docs/architecture-rules-diagrams.md](docs/architecture-rules-diagrams.md).
 
-Goboticus is built around a simple architectural model:
+Roboticus is built around a simple architectural model:
 
 - connectors are transport adapters
 - the pipeline is the single behavioral authority
@@ -52,7 +52,7 @@ These rules apply most strongly to:
 
 ### Rationale
 
-These are the areas where Goboticus is most vulnerable to architectural drift.
+These are the areas where Roboticus is most vulnerable to architectural drift.
 The common failure mode is not missing code. It is code being added at the
 wrong seam.
 
@@ -75,7 +75,7 @@ architecture.
 
 ### Rationale
 
-Goboticus has multiple entry points into the same behavioral core. A bug in
+Roboticus has multiple entry points into the same behavioral core. A bug in
 one path is often a divergence from the shared path, not a justification for a
 local patch. The correct first question is not "how do I fix this route?" but
 "where does this behavior actually belong?"
@@ -139,9 +139,154 @@ connector-agnostic pipeline/application/service seam until proven otherwise.
 Moving helper functions into the connector package is not sufficient if the
 route still executes business sequencing through those helpers.
 
+Local first-party surfaces are not connectors merely because they are user
+interfaces. The CLI and TUI run in the local Roboticus process and SHOULD use
+shared application services, local repositories, and `pipeline.RunPipeline()`
+directly. They MUST NOT call Roboticus `/api/**` as a loopback transport for
+normal product behavior, and they MUST NOT be forced through browser-only
+websocket/webchannel seams when a direct local service seam exists.
+
+Benchmark and direct-measurement turns MAY disable model escalation, fallback,
+cache replay, and cache writes so the measured model remains attributable.
+They MUST NOT disable response guards, verifier contracts, internal-protocol
+leak prevention, or RCA evidence capture. A route-selection control is not a
+behavioral-safety bypass; `GuardSetNone` is the only explicit guard-disable
+contract.
+
+The browser dashboard is a different class of first-party surface because it
+cannot import Go internals. It MUST use dashboard websocket/webchannel topics
+and confirmed control commands for internal UI behavior, backed by the same
+shared producers and services used by API routes or local surfaces.
+Dashboard websocket controls that carry media MUST size their transport limit
+from runtime multimodal media limits. The websocket seam is not allowed to
+silently preserve a framework default that makes configured media sizes
+impossible to submit.
+
+Verifier retries are correction turns, not fresh action-discovery turns. They
+MUST default to the existing evidence context with no structured tools. A
+verifier retry may expose a narrow tool surface only when the retry plan names
+a specific authoritative evidence-gathering obligation, such as reading a
+prompt-named source artifact. Generic verifier retries must not widen tools or
+send tool definitions to a model that was otherwise selected for a media,
+conversation, or no-tool response.
+
+Media ingress follows the same connector boundary. A connector or first-party
+surface MAY identify transport-native media objects, capture local browser
+media with explicit consent, and attach bytes or transport references to the
+canonical message contract. It MUST NOT perform STT, TTS policy, camera/photo
+interpretation, model routing, media retention policy, or vision-specific
+prompting. Those behaviors MUST live behind shared runtime media services and
+the unified pipeline so Web, Telegram, CLI, TUI, and future channels execute
+the same code path.
+
+Media egress follows the same rule in reverse. Surfaces MAY transport
+runtime-prepared audio bytes or references, but they MUST NOT decide whether to
+speak, select a TTS backend, clean/sanitize speech text, or synthesize speech.
+Those decisions and transformations belong to shared runtime media services
+after the canonical assistant response exists.
+
+Agent-involved activity evidence is mandatory. Every activity that involves the
+agent, directly or indirectly, MUST preserve structured diagnostic evidence from
+initiation through terminal outcome. This includes, but is not limited to,
+user-initiated turns, cron/scheduler-initiated work, agent-initiated proactive
+work, autonomous candidate evaluation, recovery/follow-up work, media
+ingress/egress, tool work, model/tool-assisted maintenance work,
+delivery/notification work, and any future runtime activity that enters the
+agent pipeline, calls a model or tool on the agent's behalf, or causes the
+agent to act. For connector or first-party surface activity, the chain starts
+when input is accepted and ends when output or a framework-originated failure
+is delivered. For scheduler, agency, maintenance, or background activity, the
+chain starts at the durable trigger/candidate decision and ends at completion,
+failure, deferral, notification, dead-letter state, or other durable terminal
+state. Connectors MAY translate transport metadata into canonical fields and
+format returned outcomes for their channel, but they MUST NOT create RCA blind
+spots around initiator identity, trigger/run identity, normalized input,
+selected pipeline path, required obligations, model routing,
+tool/media/memory activity, guard/verifier/retry/fallback decisions, terminal
+blockers, delivery state, or framework-originated failures. When a fact is
+knowable, it MUST be emitted as a named structured field rather than only as
+free-form text. New connector, UI, CLI/TUI, scheduler, agency, voice, video,
+guard, verifier, retry, or fallback work is incomplete unless the full evidence
+chain remains reconstructable from logs/traces/RCA surfaces and is covered by
+tests where practical.
+
+Action and tool obligations are pipeline-owned structured state, not prompt
+phrasing. When the pipeline determines that a turn requires an action such as
+public web evidence, artifact writing, scheduling, execution, or another
+operation-classed tool path, it MUST record that obligation in the session's
+required action evidence contract. The model request boundary SHOULD enforce
+tool use through provider-native tool-choice controls when the selected model
+surface supports them. Provider-native support is provider-profile metadata,
+not an inference from a shared wire format. Finalization MUST then require one
+of: successful typed evidence for the required operation class, exhausted
+selected evidence paths with observed failures, or a concrete typed blocker.
+Connectors, UI surfaces, and ad hoc guards MUST NOT re-infer these obligations
+from user wording or inject large prompt prose to compensate for missing
+structured state.
+
+Proactive metadata shaping is the preferred first line of behavior correction.
+When a recurring behavioral failure can be prevented by clearer structured
+turn metadata, tool capability metadata, provider-profile metadata, selected
+operation contracts, or source-backed guidance, the runtime SHOULD shape that
+metadata before inference instead of relying primarily on heavier guard repair
+loops after inference. Guards remain mandatory safety and evidence checks, but
+their role should trend toward typed validation, fail-closed blockers, and
+bounded recovery over broad prose steering or repeated model repair. This rule
+does not weaken hard safety gates; it prevents using guards as a substitute for
+accurate model-visible state.
+
+Verifier recovery is evidence-first. When a verifier finding identifies a
+missing proof obligation but the turn already contains typed evidence that can
+deterministically satisfy or fail-close that obligation, the pipeline MUST
+project from that evidence and preserve diagnostics instead of scheduling
+another model repair. Verifier retries are for genuinely missing or ambiguous
+evidence, not for deterministic transforms over evidence the runtime already
+owns.
+
+Focused inspection finalization follows the same rule before verifier recovery.
+When a successful filesystem/read inspection tool has already produced typed
+current-turn evidence and the user's requested answer is a bounded confirmation,
+single-filename request, count, listing, representative-entry report, or
+single-candidate relevance follow-up over that evidence, the runtime MUST
+project the answer from the tool result instead of asking the model to reflect
+on it. Open-ended analysis, synthesis, recommendations, artifact authoring, and
+ambiguous planning still require model judgment. This preserves the evidence
+chain while avoiding model churn that can introduce fabricated follow-up tasks
+or false capability claims.
+
+Public search engines are not browser-readable product APIs. Google,
+DuckDuckGo, and similar consumer search surfaces MUST NOT be operated through
+normal browser automation, HTML scraping, or default public web pages as the
+canonical search path. Search-provider access MUST be represented by a
+configured API or search-gateway tool with typed success/failure behavior; if no
+such API/gateway is configured, the search tool MUST be unavailable rather than
+advertising a brittle capability. Browser tools remain for user-visible pages
+and applications, not CAPTCHA-gated search-result scraping.
+
+Money-moving operations require a single serialized transaction seam. Wallet
+keys, transaction construction, nonce allocation, signing, broadcasting,
+receipt tracking, retry, and idempotency are separate responsibilities, but any
+path that broadcasts an EVM transaction MUST pass through one wallet
+transaction manager that serializes nonce allocation through broadcast. Code
+MUST NOT fetch a mined-only nonce and independently build/broadcast multiple
+transactions from concurrent goroutines or back-to-back operations. Financial
+side effects MUST preserve structured evidence for nonce source, allocated
+nonce, transaction hash, sender, destination, chain, retry/idempotency key, and
+terminal outcome.
+
+Untrusted ingress requires one authenticated and deduplicated boundary before
+agent execution. Webhooks, public API routes, channel adapters, plugin
+surfaces, browser-submitted controls, mail, and future connectors MUST reject
+unauthenticated or malformed input before invoking pipeline/tool-capable
+behavior, and SHOULD persist enough platform/message identity to skip
+at-least-once redelivery without repeating side effects. Any tool that exposes
+shared database reads to model- or user-controlled input MUST use a bounded
+parser and parameterized query plan, or an isolated read-only store; raw
+predicate concatenation is not allowed.
+
 #### Rationale
 
-Goboticus uses a factory-oriented architecture. The unified pipeline is the
+Roboticus uses a factory-oriented architecture. The unified pipeline is the
 factory. It takes normalized input, runs the behavioral stages of an agent
 turn, and produces an outcome. Connectors are adapters around that factory.
 They translate transport shapes into pipeline-friendly input and translate
@@ -205,7 +350,7 @@ one connector unless that exception is explicitly documented in
 #### Rationale
 
 The pipeline is the single behavioral authority for agent turns. It is where
-Goboticus expresses:
+Roboticus expresses:
 
 - what an agent turn is
 - how turns are persisted
@@ -234,15 +379,56 @@ connectors.
 API and dashboard webchannels are distinct connector classes, not interchangeable
 paths. `/api/**` routes MUST be treated as externally addressable,
 independently permission-controlled control/data surfaces for remote management,
-automation, debugging, bootstrap, and explicit API-client actions. Dashboard
-webchannels MUST be treated as dashboard-private delivery channels for state
-snapshots and UI event streams.
+automation, debugging, bootstrap, and explicit API-client actions. They MUST NOT
+be used as an internal bus by Roboticus itself, including dashboard, TUI, CLI,
+mechanic, upgrade, scheduler, benchmark, or daemon-local control flows.
+Dashboard webchannels MUST be treated as dashboard-private delivery channels for
+state snapshots and UI event streams.
 
 The dashboard MUST NOT use direct API polling as its normal interface control
 path. When the dashboard and an API route expose the same domain truth, both
 MUST consume the same shared producer/composition seam. A webchannel MUST NOT
 reimplement business logic, and an API route MUST NOT become the dashboard's
 implicit state bus.
+Initial topic snapshots are acceptable for page load, reconnect, or explicit
+resynchronization. After initial hydration, UI updates SHOULD be event-driven
+wherever a domain event exists or can be emitted without inventing polling. A
+snapshot-only dashboard surface is transitional unless the data is effectively
+static, manually refreshed, or too expensive/noisy to maintain as a live event
+stream.
+
+TUI and CLI commands MUST use local repositories, in-process services, or an
+explicit daemon-control seam. They MUST NOT loop back into Roboticus `/api/**`
+routes to perform work. A command that is intentionally acting as an external API
+client must say so in its command contract and tests.
+
+The local/direct rule is scoped to state that actually lives in the current
+process or in a durable store the current process opens. CLI/TUI code MUST NOT
+construct a fresh local runtime to inspect or mutate state that only exists
+inside an already-running daemon, because that creates a parallel truth source.
+Cross-process daemon-live state, such as in-memory provider circuit breakers,
+requires an explicit non-REST daemon-control seam that delegates to the same
+runtime service instance the daemon uses. Until that seam exists, the command
+must fail loudly rather than report fake local success.
+
+This rule may only be reconsidered after Roboticus ships a real authentication
+mechanism for local control plus SSL/TLS support for the exposed control
+surface. API-key-style headers, localhost assumptions, or UI adjacency are not
+sufficient justification for internal REST mutation paths.
+
+Agency/autonomy settings are authority-bearing configuration. Implementations
+MUST NOT allow ordinary API config-save routes, dashboard-only state, connector
+helpers, or scheduler shortcuts to silently increase agency, increase autonomy,
+enable agency, expand agency scopes/action classes, increase autonomous
+concurrency, shorten agency cadence, or reduce operator notification visibility.
+Cloud token and spend budgets for agency/autonomy are part of the same
+authority-bearing envelope: increasing or disabling those budgets expands the
+agent's unattended external-model execution capacity and MUST require the same
+central policy confirmation and audit path.
+Authority-bearing mutations MUST pass through a connector-agnostic config/policy
+service with explicit operator confirmation and audit evidence. Externally
+addressable API routes MAY expose read/debug projections, but they MUST NOT be
+the normal mutation surface for authority-bearing configuration.
 
 #### Rationale
 
@@ -295,7 +481,7 @@ shared logic. Pipeline-owned modules MUST NOT depend back on `internal/api`.
 
 #### Rationale
 
-Goboticus follows clean architecture by keeping dependencies pointed inward
+Roboticus follows clean architecture by keeping dependencies pointed inward
 toward reusable behavior and away from transport-specific details.
 
 In practical terms:
@@ -406,7 +592,7 @@ require a broader refactor.
 
 #### Rationale
 
-In Goboticus, duplication across connectors is especially dangerous because it
+In Roboticus, duplication across connectors is especially dangerous because it
 creates false parity. Two entry points may appear equivalent while quietly
 drifting apart over time.
 
@@ -465,7 +651,7 @@ Contributors MUST NOT:
 
 #### Rationale
 
-Goboticus has many surfaces over the same engine. Without discipline, bug fixes
+Roboticus has many surfaces over the same engine. Without discipline, bug fixes
 naturally drift toward connector-local patches. That is how parity rot happens.
 
 ### 7.2 Streaming Is Not a Separate Product
@@ -476,6 +662,22 @@ Streaming is a delivery mode, not a separate architecture.
 
 Pre-inference behavior for streaming and non-streaming paths MUST remain
 pipeline-equivalent unless an explicit, documented exception exists.
+
+Streaming connectors MUST NOT emit model-generated assistant text to the user
+before central stream finalization accepts the complete assembled content. They
+MAY emit typed lifecycle events such as `stream_start` and typed terminal
+`error` events to preserve liveness, but unverified assistant text is not
+transport metadata. It is user-visible product output and MUST pass the same
+guard, diagnostics, persistence, and post-turn obligations as non-streamed
+answers before delivery.
+
+All final answers, streamed or non-streamed, MUST reject framework scaffold
+before connector delivery. Reflection/finalization labels, retry instructions,
+internal prompt-boundary wording, synthetic assistant-content wrappers, and
+tool-call protocol markup are framework artifacts, not user content. Successful
+tool progress does not make these leaks narrative-only; the central runtime must
+retry, deterministically project from typed evidence, or emit a typed
+framework-originated terminal failure.
 
 #### Rationale
 
@@ -546,7 +748,7 @@ replace them.
 
 Architecture is not real unless the repository can defend it.
 
-Goboticus uses both structural tests and behavioral tests:
+Roboticus uses both structural tests and behavioral tests:
 
 - structural tests protect boundaries and dependency direction
 - behavioral tests verify that the intended owner still owns the behavior

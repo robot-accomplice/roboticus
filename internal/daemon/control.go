@@ -25,7 +25,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
@@ -110,6 +112,10 @@ func controlStop(cfg *core.Config) error {
 // Idempotent: if the daemon is already running (per PID file or per
 // service manager status), returns nil with a friendly log.
 func controlStart(cfg *core.Config) error {
+	if err := validateControlStartTarget(cfg); err != nil {
+		return err
+	}
+
 	// Already-running short-circuit: check both signals (PID file
 	// + service manager status) so we don't accidentally try to
 	// double-start a foreground `serve` invocation.
@@ -134,6 +140,31 @@ func controlStart(cfg *core.Config) error {
 		return nil
 	}
 	return service.Control(svc, "start")
+}
+
+func validateControlStartTarget(cfg *core.Config) error {
+	if cfg == nil {
+		return nil
+	}
+	dbPath := strings.TrimSpace(cfg.Database.Path)
+	if dbPath == "" || dbPath == ":memory:" {
+		return nil
+	}
+	parent := filepath.Dir(dbPath)
+	if parent == "." || parent == "" {
+		return nil
+	}
+	info, err := os.Stat(parent)
+	if err == nil {
+		if !info.IsDir() {
+			return fmt.Errorf("database parent is not a directory: %s", parent)
+		}
+		return nil
+	}
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return fmt.Errorf("database parent is not accessible: %s: %w", parent, err)
 }
 
 // stopByPID sends SIGTERM, waits for graceful shutdown, escalates to

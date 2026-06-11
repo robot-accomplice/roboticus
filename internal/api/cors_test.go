@@ -75,8 +75,14 @@ func TestCORSMiddleware_WildcardOrigin(t *testing.T) {
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
-	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "http://any-origin.com" {
-		t.Errorf("ACAO = %q, want http://any-origin.com", got)
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "*" {
+		t.Errorf("ACAO = %q, want *", got)
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Credentials"); got != "" {
+		t.Errorf("ACAC should be empty for wildcard origins, got %q", got)
+	}
+	if got := rec.Header().Get("Vary"); got != "" {
+		t.Errorf("Vary should be empty for wildcard origins, got %q", got)
 	}
 }
 

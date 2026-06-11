@@ -21,7 +21,7 @@ var initCmd = &cobra.Command{
 		if err := os.MkdirAll(configDir, 0o700); err != nil {
 			return fmt.Errorf("failed to create %s: %w", configDir, err)
 		}
-		fmt.Printf("  created %s\n", configDir)
+		printConfigField("Created", configDir)
 
 		// Create standard subdirectories in the config dir. "workspace"
 		// is included here as the default placement, but the ACTUAL
@@ -34,7 +34,11 @@ var initCmd = &cobra.Command{
 			if err := os.MkdirAll(dir, 0o700); err != nil {
 				return fmt.Errorf("failed to create %s: %w", dir, err)
 			}
-			fmt.Printf("  created %s\n", dir)
+			label := "Created"
+			if sub == "workspace" {
+				label = "Workspace"
+			}
+			printConfigField(label, dir)
 		}
 
 		// Write default config file if it doesn't exist.
@@ -44,10 +48,10 @@ var initCmd = &cobra.Command{
 			if err := os.WriteFile(configPath, []byte(defaultConfigTOML), 0o600); err != nil {
 				return fmt.Errorf("failed to write config: %w", err)
 			}
-			fmt.Printf("  created %s\n", configPath)
+			printConfigField("Config", configPath)
 			configNewlyWritten = true
 		} else {
-			fmt.Printf("  config already exists: %s\n", configPath)
+			printConfigField("Config", "already exists: "+configPath)
 		}
 
 		// v1.0.6 self-audit P2-K: ensure the workspace dir the config
@@ -74,9 +78,9 @@ var initCmd = &cobra.Command{
 						// the default dir. A missing custom workspace
 						// dir can be created later by setup.go's
 						// personality flow. Log rather than fail.
-						fmt.Printf("  warning: could not create configured workspace %s: %v\n", ws, err)
+						printConfigField("Warning", fmt.Sprintf("could not create configured workspace %s: %v", ws, err))
 					} else {
-						fmt.Printf("  created %s (from config)\n", ws)
+						printConfigField("Workspace", ws+" (from config)")
 					}
 				}
 			}

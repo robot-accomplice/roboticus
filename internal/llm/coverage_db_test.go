@@ -34,7 +34,7 @@ func TestCache_L2_PutAndGet(t *testing.T) {
 	c := NewCache(CacheConfig{Enabled: true, MaxEntries: 100, TTL: time.Hour}, store, nil)
 	ctx := context.Background()
 
-	req := &Request{Model: "gpt-4", Messages: []Message{{Role: "user", Content: "L2 cache test"}}}
+	req := &Request{Model: "gpt-4", Messages: []Message{{Role: "user", Content: "Explain the L2 cache promotion path in detail"}}}
 	resp := &Response{
 		ID:      "resp-1",
 		Model:   "gpt-4",
@@ -77,7 +77,7 @@ func TestCache_L2_Expiry(t *testing.T) {
 	c := NewCache(CacheConfig{Enabled: true, MaxEntries: 100, TTL: 100 * time.Millisecond}, store, nil)
 	ctx := context.Background()
 
-	req := &Request{Model: "m", Messages: []Message{{Role: "user", Content: "expire-test"}}}
+	req := &Request{Model: "m", Messages: []Message{{Role: "user", Content: "Describe how a short cache TTL triggers entry expiry"}}}
 	c.Put(ctx, req, &Response{Content: "short-lived"})
 
 	// Should hit immediately.
@@ -100,7 +100,7 @@ func TestCache_L2_PutWithTools(t *testing.T) {
 
 	req := &Request{
 		Model:    "gpt-4",
-		Messages: []Message{{Role: "user", Content: "tools-cache-test"}},
+		Messages: []Message{{Role: "user", Content: "Describe how tool-aware TTL shortens cache lifetime"}},
 		Tools:    []ToolDef{{Type: "function", Function: ToolFuncDef{Name: "my_tool"}}},
 	}
 	resp := &Response{Content: "tool response", Usage: Usage{InputTokens: 5, OutputTokens: 3}}
@@ -313,7 +313,7 @@ func TestService_Complete_WithStore(t *testing.T) {
 
 	resp, err := svc.Complete(context.Background(), &Request{
 		Model:    "gpt-4",
-		Messages: []Message{{Role: "user", Content: "store test"}},
+		Messages: []Message{{Role: "user", Content: "Explain how completion responses persist to the L2 store"}},
 	})
 	if err != nil {
 		t.Fatalf("complete: %v", err)
@@ -353,17 +353,14 @@ func TestEmbeddingClient_Embed_OpenAI_FullDispatch(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	ec := &EmbeddingClient{
-		httpClient: ts.Client(),
-		provider: &Provider{
-			Format:         FormatOpenAI,
-			URL:            ts.URL,
-			EmbeddingPath:  "/v1/embeddings",
-			EmbeddingModel: "test-model",
-		},
-	}
+	ec := testEmbeddingClient(ts.Client(), &Provider{
+		Format:         FormatOpenAI,
+		URL:            ts.URL,
+		EmbeddingPath:  "/v1/embeddings",
+		EmbeddingModel: "test-model",
+	})
 
-	results, err := ec.Embed(context.Background(), []string{"hello"})
+	results, err := ec.Embed(context.Background(), []string{"hello"}, TaskClustering)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -379,17 +376,14 @@ func TestEmbeddingClient_Embed_Ollama_FullDispatch(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	ec := &EmbeddingClient{
-		httpClient: ts.Client(),
-		provider: &Provider{
-			Format:         FormatOllama,
-			URL:            ts.URL,
-			EmbeddingPath:  "/v1/embeddings",
-			EmbeddingModel: "nomic-embed",
-		},
-	}
+	ec := testEmbeddingClient(ts.Client(), &Provider{
+		Format:         FormatOllama,
+		URL:            ts.URL,
+		EmbeddingPath:  "/v1/embeddings",
+		EmbeddingModel: "nomic-embed",
+	})
 
-	results, err := ec.Embed(context.Background(), []string{"hello"})
+	results, err := ec.Embed(context.Background(), []string{"hello"}, TaskClustering)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -405,17 +399,14 @@ func TestEmbeddingClient_Embed_Google_FullDispatch(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	ec := &EmbeddingClient{
-		httpClient: ts.Client(),
-		provider: &Provider{
-			Format:         FormatGoogle,
-			URL:            ts.URL,
-			EmbeddingPath:  "/v1/embeddings",
-			EmbeddingModel: "text-embedding-004",
-		},
-	}
+	ec := testEmbeddingClient(ts.Client(), &Provider{
+		Format:         FormatGoogle,
+		URL:            ts.URL,
+		EmbeddingPath:  "/v1/embeddings",
+		EmbeddingModel: "text-embedding-004",
+	})
 
-	results, err := ec.Embed(context.Background(), []string{"hello"})
+	results, err := ec.Embed(context.Background(), []string{"hello"}, TaskClustering)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -431,17 +422,14 @@ func TestEmbeddingClient_Embed_DefaultFormat(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	ec := &EmbeddingClient{
-		httpClient: ts.Client(),
-		provider: &Provider{
-			Format:         APIFormat("custom"),
-			URL:            ts.URL,
-			EmbeddingPath:  "/v1/embeddings",
-			EmbeddingModel: "custom-model",
-		},
-	}
+	ec := testEmbeddingClient(ts.Client(), &Provider{
+		Format:         APIFormat("custom"),
+		URL:            ts.URL,
+		EmbeddingPath:  "/v1/embeddings",
+		EmbeddingModel: "custom-model",
+	})
 
-	results, err := ec.Embed(context.Background(), []string{"hello"})
+	results, err := ec.Embed(context.Background(), []string{"hello"}, TaskClustering)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -469,15 +457,12 @@ func TestClassifier_EmbedText_WithEmbedder(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	ec := &EmbeddingClient{
-		httpClient: ts.Client(),
-		provider: &Provider{
-			Format:         FormatOpenAI,
-			URL:            ts.URL,
-			EmbeddingPath:  "/v1/embeddings",
-			EmbeddingModel: "test-embed",
-		},
-	}
+	ec := testEmbeddingClient(ts.Client(), &Provider{
+		Format:         FormatOpenAI,
+		URL:            ts.URL,
+		EmbeddingPath:  "/v1/embeddings",
+		EmbeddingModel: "test-embed",
+	})
 
 	sc := NewSemanticClassifier(ec, nil)
 	vec, trust, err := sc.embedText(context.Background(), "hello world")
@@ -498,15 +483,12 @@ func TestClassifier_EmbedText_EmbedderError(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	ec := &EmbeddingClient{
-		httpClient: ts.Client(),
-		provider: &Provider{
-			Format:         FormatOpenAI,
-			URL:            ts.URL,
-			EmbeddingPath:  "/v1/embeddings",
-			EmbeddingModel: "fail-embed",
-		},
-	}
+	ec := testEmbeddingClient(ts.Client(), &Provider{
+		Format:         FormatOpenAI,
+		URL:            ts.URL,
+		EmbeddingPath:  "/v1/embeddings",
+		EmbeddingModel: "fail-embed",
+	})
 
 	sc := NewSemanticClassifier(ec, nil)
 	vec, trust, err := sc.embedText(context.Background(), "hello world")
@@ -746,20 +728,79 @@ func TestEmbeddingClient_EmbedSingle_EmptyResult(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	ec := &EmbeddingClient{
-		httpClient: ts.Client(),
-		provider: &Provider{
-			Format: FormatOpenAI, URL: ts.URL,
-			EmbeddingPath: "/v1/embeddings", EmbeddingModel: "m",
-		},
-	}
+	ec := testEmbeddingClient(ts.Client(), &Provider{
+		Format: FormatOpenAI, URL: ts.URL,
+		EmbeddingPath: "/v1/embeddings", EmbeddingModel: "m",
+	})
 
 	// embedOpenAI returns empty slice, but EmbedSingle will fail with len(results)==0 error.
 	// Actually embedOpenAI returns the Data results... let me check: it returns
 	// len(result.Data) == 0, so embeddings is empty slice. Then EmbedSingle returns
 	// "embedding returned no results" error.
-	_, err := ec.EmbedSingle(context.Background(), "test")
+	_, err := ec.EmbedSingle(context.Background(), "test", TaskClustering)
 	if err == nil {
 		t.Error("expected error for empty embedding result")
+	}
+}
+
+// Honest tool-capability: a model that accepts tool_choice=required but returns no
+// tool call (ignored it) must NOT be accepted for a tool-required turn — the loop
+// tries the next provider and, with none, fails loud rather than delivering a
+// narration/fabrication. Regression for the AI21-Jamba fallback degradation.
+func TestService_Complete_IgnoredRequiredToolChoiceFailsLoud(t *testing.T) {
+	mock := &mockHTTP{
+		statusCode: 200,
+		body: `{
+			"id": "ignore-test",
+			"model": "gpt-4",
+			"choices": [{"message": {"content": "I can use the cron tool to do that."}, "finish_reason": "stop"}],
+			"usage": {"prompt_tokens": 5, "completion_tokens": 8}
+		}`,
+	}
+	client, _ := NewClientWithHTTP(&Provider{
+		Name: "honors-p", URL: "http://mock", Format: FormatOpenAI,
+	}, mock)
+	svc, _ := NewService(ServiceConfig{Primary: "honors-p"}, nil)
+	svc.providers["honors-p"] = client
+
+	_, err := svc.Complete(context.Background(), &Request{
+		Model:      "gpt-4",
+		Messages:   []Message{{Role: "user", Content: "trigger the cron job now"}},
+		Tools:      []ToolDef{{Type: "function", Function: ToolFuncDef{Name: "cron"}}},
+		ToolChoice: ToolChoiceRequired,
+	})
+	if err == nil {
+		t.Fatal("a model that ignored tool_choice=required must not be accepted for a tool-required turn")
+	}
+}
+
+// Control: when the model honors required and returns a tool call, it is accepted.
+func TestService_Complete_RequiredToolChoiceWithToolCallIsAccepted(t *testing.T) {
+	mock := &mockHTTP{
+		statusCode: 200,
+		body: `{
+			"id": "ok-test",
+			"model": "gpt-4",
+			"choices": [{"message": {"content": "", "tool_calls": [{"id":"c1","type":"function","function":{"name":"cron","arguments":"{}"}}]}, "finish_reason": "tool_calls"}],
+			"usage": {"prompt_tokens": 5, "completion_tokens": 8}
+		}`,
+	}
+	client, _ := NewClientWithHTTP(&Provider{
+		Name: "honors-p", URL: "http://mock", Format: FormatOpenAI,
+	}, mock)
+	svc, _ := NewService(ServiceConfig{Primary: "honors-p"}, nil)
+	svc.providers["honors-p"] = client
+
+	resp, err := svc.Complete(context.Background(), &Request{
+		Model:      "gpt-4",
+		Messages:   []Message{{Role: "user", Content: "trigger the cron job now"}},
+		Tools:      []ToolDef{{Type: "function", Function: ToolFuncDef{Name: "cron"}}},
+		ToolChoice: ToolChoiceRequired,
+	})
+	if err != nil {
+		t.Fatalf("a tool call under required must be accepted: %v", err)
+	}
+	if len(resp.ToolCalls) != 1 {
+		t.Fatalf("ToolCalls = %d, want 1", len(resp.ToolCalls))
 	}
 }

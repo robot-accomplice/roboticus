@@ -23,6 +23,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -335,7 +336,7 @@ func (mm *Manager) latestTaskID(ctx context.Context, sessionID string) (string, 
 		EntryVerifiedConclusion, EntryDecisionCheckpoint, EntryStoppingCriteria,
 	)
 	if err := row.Scan(&taskID); err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return "", nil
 		}
 		return "", err

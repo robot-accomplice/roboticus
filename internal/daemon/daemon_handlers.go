@@ -16,8 +16,14 @@ import (
 
 	"roboticus/internal/channel"
 	"roboticus/internal/core"
+	"roboticus/internal/mediaegress"
+	"roboticus/internal/mediaingress"
 	"roboticus/internal/pipeline"
 )
+
+type inboundMessageClaimer interface {
+	ClaimInboundMessage(ctx context.Context, platform, chatID, messageID string) (bool, error)
+}
 
 func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) {
 	log.Debug().
@@ -25,6 +31,17 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 		Str("sender", msg.SenderID).
 		Str("chat", msg.ChatID).
 		Msg("processing inbound message")
+
+	claimed, err := d.claimInboundForProcessing(ctx, msg)
+	if err != nil {
+		log.Error().Err(err).Str("platform", msg.Platform).Str("chat", msg.ChatID).Str("message_id", msg.ID).Msg("inbound dedup claim failed")
+		d.sendPipelineFailureReply(ctx, msg, err)
+		return
+	}
+	if !claimed {
+		log.Info().Str("platform", msg.Platform).Str("chat", msg.ChatID).Str("message_id", msg.ID).Msg("duplicate inbound message skipped")
+		return
+	}
 
 	// Send typing indicator on a loop until the pipeline completes.
 	// Telegram's typing action expires after 5s, so we repeat every 4s.
@@ -69,23 +86,91 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 		TrustedSenderIDs:    trustedIDs,
 	}
 
+	mediaCfg := core.DefaultConfig()
+	if d.cfg != nil {
+		mediaCfg = *d.cfg
+	}
+	prepared, err := mediaingress.Prepare(ctx, mediaCfg, msg.Content, msg.Media)
+	if err != nil {
+		close(typingDone)
+		log.Error().Err(err).Str("platform", msg.Platform).Msg("media ingress error")
+		d.sendPipelineFailureReply(ctx, msg, err)
+		return
+	}
+
 	cfg := pipeline.PresetChannel(msg.Platform)
 	result, err := pipeline.RunPipeline(ctx, d.pipe, cfg, pipeline.Input{
-		Content:   msg.Content,
-		Platform:  msg.Platform,
-		SenderID:  msg.SenderID,
-		ChatID:    msg.ChatID,
-		AgentName: agentName,
-		Claim:     claim,
+		Content:      prepared.Content,
+		ContentParts: prepared.Parts,
+		Platform:     msg.Platform,
+		SenderID:     msg.SenderID,
+		ChatID:       msg.ChatID,
+		AgentName:    agentName,
+		Claim:        claim,
 	})
 	close(typingDone) // Stop typing indicator loop (orDone).
 	if err != nil {
 		log.Error().Err(err).Str("platform", msg.Platform).Msg("pipeline error")
+		d.sendPipelineFailureReply(ctx, msg, err)
 		return
 	}
 
 	if result.Content != "" {
-		_ = d.router.SendReply(ctx, msg.Platform, msg.ChatID, result.Content)
+		d.sendPipelineReply(ctx, msg, result.Content, mediaCfg)
+	}
+}
+
+func (d *Daemon) claimInboundForProcessing(ctx context.Context, msg channel.InboundMessage) (bool, error) {
+	if d.inboundDeduper == nil || msg.ID == "" {
+		return true, nil
+	}
+	return d.inboundDeduper.ClaimInboundMessage(ctx, msg.Platform, msg.ChatID, msg.ID)
+}
+
+func (d *Daemon) sendPipelineReply(ctx context.Context, msg channel.InboundMessage, content string, cfg core.Config) {
+	if d.router == nil {
+		return
+	}
+	if inboundHasAudio(msg.Media) {
+		if speech, err := mediaegress.PrepareSpeech(ctx, cfg, msg.Platform, content); err != nil {
+			log.Warn().Err(err).Str("platform", msg.Platform).Msg("response speech synthesis failed; falling back to text")
+		} else if speech != nil {
+			if err := d.router.SendTo(ctx, msg.Platform, channel.OutboundMessage{
+				Content:     channel.FormatFor("voice").Format(content),
+				RecipientID: msg.ChatID,
+				Platform:    msg.Platform,
+				Media:       []channel.MediaAttachment{speech.Attachment},
+				Metadata: map[string]any{
+					"raw_content": content,
+				},
+			}); err == nil {
+				return
+			}
+		}
+	}
+	_ = d.router.SendReply(ctx, msg.Platform, msg.ChatID, content)
+}
+
+func inboundHasAudio(media []channel.MediaAttachment) bool {
+	for _, item := range media {
+		if item.Type == channel.MediaAudio {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *Daemon) sendPipelineFailureReply(ctx context.Context, msg channel.InboundMessage, err error) {
+	content := pipeline.UserVisibleFailureMessage(err)
+	if content == "" || d.router == nil {
+		return
+	}
+	if sendErr := d.router.SendReply(ctx, msg.Platform, msg.ChatID, content); sendErr != nil {
+		log.Error().
+			Err(sendErr).
+			Str("platform", msg.Platform).
+			Str("chat", msg.ChatID).
+			Msg("failed to send terminal pipeline failure reply")
 	}
 }
 

@@ -61,18 +61,18 @@ func (d *DiscordAdapter) PlatformName() string { return "discord" }
 func (d *DiscordAdapter) PushMessage(msg InboundMessage) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.messageBuffer = append(d.messageBuffer, msg)
+	d.messageBuffer = appendInboundMessages("discord", d.messageBuffer, msg)
 }
 
 // Recv returns the next buffered inbound message.
 func (d *DiscordAdapter) Recv(ctx context.Context) (*InboundMessage, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if len(d.messageBuffer) == 0 {
+	msg, remaining, ok := popInboundMessage(d.messageBuffer)
+	if !ok {
 		return nil, nil
 	}
-	msg := d.messageBuffer[0]
-	d.messageBuffer = d.messageBuffer[1:]
+	d.messageBuffer = remaining
 	return &msg, nil
 }
 

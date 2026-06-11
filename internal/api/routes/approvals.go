@@ -5,6 +5,8 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+
+	"roboticus/internal/approvalstate"
 )
 
 // ApprovalEntry is a JSON-serializable approval request (avoids agent import).
@@ -28,17 +30,7 @@ type ApprovalService interface {
 // ListApprovals returns all approval requests.
 func ListApprovals(svc ApprovalService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		status := r.URL.Query().Get("status")
-		var reqs []map[string]any
-		if status == "pending" {
-			reqs = svc.ListPendingJSON()
-		} else {
-			reqs = svc.ListAllJSON()
-		}
-		if reqs == nil {
-			reqs = []map[string]any{}
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"approvals": reqs})
+		writeJSON(w, http.StatusOK, approvalstate.ReadApprovals(svc, r.URL.Query().Get("status")))
 	}
 }
 

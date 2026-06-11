@@ -80,10 +80,6 @@ func (a *ingestorAdapter) IngestTurn(ctx context.Context, session *session.Sessi
 // Zero-valued fields fall back to the package default so a partially-filled
 // TOML section still gets sensible knobs without the operator having to
 // redeclare every value.
-//
-// Clamps MCPLatencyPenalty at zero (negative penalties would be an
-// operator mistake that rewards remote tools; agenttools.RankTools also
-// clamps, but clamping at the boundary makes the telemetry stable).
 func resolveToolSearchConfig(c core.ToolSearchConfig) agenttools.ToolSearchConfig {
 	d := agenttools.DefaultToolSearchConfig()
 
@@ -95,20 +91,15 @@ func resolveToolSearchConfig(c core.ToolSearchConfig) agenttools.ToolSearchConfi
 	if tokenBudget <= 0 {
 		tokenBudget = d.TokenBudget
 	}
-	penalty := c.MCPLatencyPenalty
-	if penalty < 0 {
-		penalty = 0
-	}
 	alwaysInclude := c.AlwaysInclude
 	if alwaysInclude == nil {
 		alwaysInclude = d.AlwaysInclude
 	}
 
 	return agenttools.ToolSearchConfig{
-		TopK:              topK,
-		TokenBudget:       tokenBudget,
-		MCPLatencyPenalty: penalty,
-		AlwaysInclude:     alwaysInclude,
+		TopK:          topK,
+		TokenBudget:   tokenBudget,
+		AlwaysInclude: alwaysInclude,
 	}
 }
 
@@ -133,6 +124,7 @@ type capabilitySummaryAdapter struct {
 	tools      *agent.ToolRegistry
 	promptBase agent.PromptConfig
 	skillNames func() []string
+	access     pipeline.ConfiguredAccessSnapshot
 }
 
 func (a *capabilitySummaryAdapter) Summarize(ctx context.Context, sess *session.Session, query string) string {
@@ -153,6 +145,13 @@ func (a *capabilitySummaryAdapter) Summarize(ctx context.Context, sess *session.
 	return buildCapabilitySummary(ctx, a.store, cfg, nil, query)
 }
 
+func (a *capabilitySummaryAdapter) SummarizeConfiguredAccess(_ context.Context, _ *session.Session, query string) string {
+	if a == nil {
+		return ""
+	}
+	return a.access.SummaryFor(query)
+}
+
 // PruneTools extracts the latest user message as the ranking query and
 // delegates to SelectToolDefs. Returns the selected []llm.ToolDef plus
 // telemetry stats for the pipeline stage to annotate.
@@ -165,7 +164,11 @@ func (a *capabilitySummaryAdapter) Summarize(ctx context.Context, sess *session.
 func (a *prunerAdapter) PruneTools(ctx context.Context, sess *session.Session) ([]llm.ToolDef, agenttools.ToolSearchStats, error) {
 	query := toolPruningQuery(sess)
 	cfg := a.resolvedSearchConfig(sess)
-	defs, stats := agenttools.SelectToolDefs(ctx, a.tools, a.embedClient, query, cfg)
+	// Single-pass: native set = always-include floor + top query-ranked tools
+	// up to cfg.TopK (the catalog is the ranked tail beyond it). Policy
+	// filtering and MaxTools enforcement operate on the native set.
+	defs, catalog, stats := agenttools.SelectToolDefsWithCatalog(ctx, a.tools, a.embedClient, query, cfg)
+	sess.SetToolCatalog(renderToolCatalog(catalog))
 	return defs, stats, nil
 }
 
@@ -235,18 +238,33 @@ func (a *prunerAdapter) resolvedSearchConfig(sess *session.Session) agenttools.T
 	if sess == nil {
 		return cfg
 	}
+	query := toolPruningQuery(sess)
 	if a != nil && a.tools != nil {
 		cfg.AlwaysInclude = appendAlwaysInclude(
 			cfg.AlwaysInclude,
-			explicitlyRequestedRegisteredTools(latestUserMessageContent(sess), a.tools.Names())...,
+			explicitlyRequestedRegisteredTools(query, a.tools.Names())...,
 		)
 		cfg.AlwaysInclude = appendAlwaysInclude(
 			cfg.AlwaysInclude,
-			requestedWebReadRegisteredTools(latestUserMessageContent(sess), a.tools.Names())...,
+			requestedWebReadRegisteredTools(query, a.tools.Names())...,
 		)
 	}
 	if len(sess.SourceArtifacts()) > 0 {
 		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude, "read_file")
+	}
+	// An artifact-write turn must keep its write tool on the surface even when the
+	// turn profile is not focused_analysis_authoring. The policy already decided
+	// this turn REQUIRES artifact-write evidence (RequireArtifactWrite ->
+	// RequiredActionEvidence); the pin set, however, was driven only by the tool
+	// profile, so the embedding ranker could prune the only write tool below
+	// MaxTools and the loop then rejected the model's write_file call as
+	// out-of-surface. Live exposure (2026-06-10 freeze-break soak): with the
+	// canned direct-write stage removed, artifact_write_tool_execution_required
+	// and artifact_write_retry_path_continuity reached the model, which called
+	// write_file correctly but found it off the selected surface. Pin whatever
+	// write tools are registered, by operation class — not a hardcoded name list.
+	if a.tools != nil && hasRequiredOperation(sess, agenttools.OperationArtifactWrite) {
+		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude, registeredArtifactWriteToolNames(a.tools.Names())...)
 	}
 	switch sess.TurnToolProfile() {
 	case "focused_inspection":
@@ -262,13 +280,31 @@ func (a *prunerAdapter) resolvedSearchConfig(sess *session.Session) agenttools.T
 		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude,
 			"inventory_projects", "list_directory", "glob_files", "read_file", "get_runtime_context",
 		)
+	case string(pipeline.ToolProfileFocusedMemoryAction):
+		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude,
+			"recall_memory", "get_memory_stats", "get_runtime_context", "get_subagent_status",
+		)
 	}
 	return cfg
 }
 
+// registeredArtifactWriteToolNames returns the registered tool names whose
+// operation class is artifact-write, so an artifact-write turn can pin its write
+// tool(s) by capability rather than a hardcoded name list (write_file/edit_file
+// plus any registered Obsidian/vault writer).
+func registeredArtifactWriteToolNames(registered []string) []string {
+	out := make([]string, 0, 2)
+	for _, name := range registered {
+		if agenttools.WritesPersistentArtifact(name) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
 func requestedWebReadRegisteredTools(query string, registered []string) []string {
 	normalizedQuery := normalizeToolMentionText(query)
-	if normalizedQuery == "" || len(registered) == 0 || !isPublicWebReadRequest(normalizedQuery) {
+	if normalizedQuery == "" || len(registered) == 0 || !pipeline.IsFreshExternalInfoRequest(query) {
 		return nil
 	}
 	preferBrowser := containsNormalizedPhrase(normalizedQuery, "playwright") ||
@@ -283,32 +319,6 @@ func requestedWebReadRegisteredTools(query string, registered []string) []string
 		}
 	}
 	return out
-}
-
-func isPublicWebReadRequest(normalizedQuery string) bool {
-	if containsNormalizedPhrase(normalizedQuery, "http") ||
-		containsNormalizedPhrase(normalizedQuery, "https") ||
-		containsNormalizedPhrase(normalizedQuery, "www") {
-		return true
-	}
-	webSubjects := []string{"website", "web site", "webpage", "web page", "page", "site", "url", "metacritic"}
-	webActions := []string{"fetch", "pull", "open", "browse", "surf", "navigate", "visit", "read", "search", "look up", "lookup", "find", "latest", "current", "use"}
-	hasSubject := false
-	for _, subject := range webSubjects {
-		if containsNormalizedPhrase(normalizedQuery, subject) {
-			hasSubject = true
-			break
-		}
-	}
-	if !hasSubject {
-		return false
-	}
-	for _, action := range webActions {
-		if containsNormalizedPhrase(normalizedQuery, action) {
-			return true
-		}
-	}
-	return false
 }
 
 func explicitlyRequestedRegisteredTools(query string, registered []string) []string {
@@ -440,11 +450,41 @@ func toolPruningQuery(sess *session.Session) string {
 	if sess == nil {
 		return base
 	}
+	if note := strings.TrimSpace(sess.TurnExecutionNote()); note != "" {
+		base = strings.TrimSpace(base + "\n\nCurrent-turn execution context for tool selection:\n" + note)
+	} else if pipeline.LooksLikeFreshExternalInfoContinuation(base) {
+		if prior := latestFreshExternalUserMessage(base, sess.Messages()); prior != "" {
+			base = strings.TrimSpace(base + "\n\nPrior live-info request context for tool selection:\n" + prior)
+		}
+	}
 	sources := sess.SourceArtifacts()
 	if len(sources) == 0 {
 		return base
 	}
 	return base + "\n\nAuthoritative source artifacts to read before answering: " + strings.Join(sources, ", ")
+}
+
+func latestFreshExternalUserMessage(current string, messages []llm.Message) string {
+	current = strings.TrimSpace(current)
+	skippedCurrent := false
+	for i := len(messages) - 1; i >= 0; i-- {
+		msg := messages[i]
+		if msg.Role != "user" {
+			continue
+		}
+		prior := strings.TrimSpace(msg.Content)
+		if prior == "" {
+			continue
+		}
+		if !skippedCurrent && prior == current {
+			skippedCurrent = true
+			continue
+		}
+		if pipeline.IsFreshExternalInfoRequest(prior) {
+			return prior
+		}
+	}
+	return ""
 }
 
 func appendAlwaysInclude(existing []string, names ...string) []string {
@@ -630,6 +670,102 @@ func promptToolSurface(defs []llm.ToolDef) ([]string, [][2]string) {
 	return names, descs
 }
 
+// renderToolCatalog converts the embedder-ranked catalog band into the
+// system-message text injected by ContextBuilder.SetToolCatalog. Returns
+// empty string when entries is empty (no catalog message is injected).
+func renderToolCatalog(entries []agenttools.ToolCatalogEntry) string {
+	if len(entries) == 0 {
+		return ""
+	}
+	var sb strings.Builder
+	sb.WriteString("Tool catalog — additional tools you can load with request_tools(names):\n")
+	for _, e := range entries {
+		sb.WriteString("- ")
+		sb.WriteString(e.Name)
+		sb.WriteString(" — ")
+		sb.WriteString(e.Description)
+		sb.WriteByte('\n')
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func buildTurnProofObligations(sess *session.Session, defs []llm.ToolDef) string {
+	if sess == nil {
+		return ""
+	}
+	var obligations []string
+	latestUser := strings.ToLower(latestUserMessageContent(sess))
+	requiresWebRead := hasRequiredOperation(sess, agenttools.OperationWebRead)
+	if requiresWebRead {
+		webReadTools := selectedOperationNames(defs, agenttools.OperationWebRead)
+		obligations = append(obligations,
+			"- Live/current external-information turns must finalize from a successful web-read observation or a concrete exhausted-tool blocker.",
+			"- Next assistant action must call one selected web-read tool when no same-turn web-read observation or blocker exists.",
+			"- Do not answer live/current external-information requests from memory or generic knowledge.",
+			"- Do not claim browser or live-data capability is unavailable until the selected web-read tools have actually failed or been denied.",
+			"- Successful tool execution is not enough by itself; the final answer must use the observed source result or report the observed blocker.",
+		)
+		if len(webReadTools) > 0 {
+			obligations = append(obligations, "- Selected web-read tool(s): "+strings.Join(webReadTools, " or ")+".")
+		}
+	}
+	if hasRequiredOperation(sess, agenttools.OperationMemoryRead) && sess.TurnToolProfile() == string(pipeline.ToolProfileFocusedMemoryAction) {
+		inspectionTools := selectedOperationNames(defs, agenttools.OperationMemoryRead)
+		inspectionTools = append(inspectionTools, selectedOperationNames(defs, agenttools.OperationRuntimeContextRead)...)
+		inspectionTools = append(inspectionTools, selectedOperationNames(defs, agenttools.OperationTaskInspection)...)
+		obligations = append(obligations,
+			"- Memory-backed proactive-action turns must finalize from observed memory/runtime evidence, a concrete evidence-access blocker, or a necessary narrowing question.",
+			"- Next assistant action must call one selected memory, runtime, or task-inspection tool when no same-turn observation or blocker exists.",
+			"- If native tool calling is unavailable, the next response must be only the JSON fallback tool_call block for the selected tool; do not narrate the intended tool use.",
+			"- Do not answer by listing possible tools, generic proactive ideas, or future plans without observed evidence.",
+		)
+		if len(inspectionTools) > 0 {
+			obligations = append(obligations, "- Selected memory/runtime inspection tool(s): "+strings.Join(inspectionTools, " or ")+".")
+		}
+	}
+	if strings.Contains(latestUser, "includes the phrase") || strings.Contains(latestUser, "include the phrase") {
+		obligations = append(obligations,
+			"- Literal output-contract turns must include the requested phrase or shape exactly as requested.",
+			"- If the user asks for a short sentence containing a phrase, output that sentence directly; do not ask for more context or reinterpret it as a research task.",
+			"- Do not include trust-boundary markers, system-prompt text, or tool protocol text in the final answer.",
+		)
+	}
+	if len(obligations) == 0 {
+		return ""
+	}
+	return strings.Join(obligations, "\n")
+}
+
+func selectedOperationNames(defs []llm.ToolDef, op agenttools.OperationClass) []string {
+	seen := make(map[string]struct{}, len(defs))
+	names := make([]string, 0, len(defs))
+	for _, def := range defs {
+		name := strings.TrimSpace(def.Function.Name)
+		if name == "" || agenttools.OperationClassForName(name) != op {
+			continue
+		}
+		key := strings.ToLower(name)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		names = append(names, name)
+	}
+	return names
+}
+
+func hasRequiredOperation(sess *session.Session, op agenttools.OperationClass) bool {
+	if sess == nil {
+		return false
+	}
+	for _, item := range sess.RequiredActionEvidence() {
+		if agenttools.OperationClass(strings.TrimSpace(item)) == op {
+			return true
+		}
+	}
+	return false
+}
+
 func applyPromptProfileForSession(ctx context.Context, store *db.Store, sess *session.Session, cfg agent.PromptConfig) (agent.PromptConfig, string) {
 	if sess == nil {
 		return cfg, "orchestrator"
@@ -671,7 +807,7 @@ func applyPromptProfileForSession(ctx context.Context, store *db.Store, sess *se
 // iteration of that user request.
 //
 // Callers pass embedClient (for query embedding) and toolSearchCfg
-// (pruning knobs: top_k, token_budget, mcp_penalty, always_include).
+// (pruning knobs: top_k, token_budget, always_include).
 // If embedClient is nil or the embedding call fails, pruning falls
 // back to always_include + the tool set sorted by registration order
 // within budget — callers still get a bounded tool surface, just
@@ -722,16 +858,19 @@ func buildAgentContext(ctx context.Context, sess *session.Session, store *db.Sto
 		searchSource = "pipeline"
 		selectedSet = true
 		ctxBuilder.SetTools(selectedDefs)
+		ctxBuilder.SetToolCatalog(sess.ToolCatalog())
 	} else if tools != nil {
 		query := toolPruningQuery(sess)
 		cfg := toolSearchCfg
 		if len(sess.SourceArtifacts()) > 0 {
 			cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude, "read_file")
 		}
-		selectedDefs, searchStats = agenttools.SelectToolDefs(ctx, tools, embedClient, query, cfg)
+		var catalog []agenttools.ToolCatalogEntry
+		selectedDefs, catalog, searchStats = agenttools.SelectToolDefsWithCatalog(ctx, tools, embedClient, query, cfg)
 		searchSource = "fallback"
 		selectedSet = true
 		ctxBuilder.SetTools(selectedDefs)
+		ctxBuilder.SetToolCatalog(renderToolCatalog(catalog))
 	}
 
 	cfg, promptProfile := applyPromptProfileForSession(ctx, store, sess, promptCfg)
@@ -749,9 +888,15 @@ func buildAgentContext(ctx context.Context, sess *session.Session, store *db.Sto
 		selectedDefs,
 		latestUserMessageContent(sess),
 	)
+	// Configured-access facts are pipeline-owned (stagePrepareInference) and
+	// carried on the session; the prompt injects them as model-facing grounding
+	// for integration-access turns. They are never the user-facing answer.
+	cfg.ConfiguredAccessSummary = sess.ConfiguredAccessSummary()
 	cfg.InspectionTarget = sess.InspectionTargetSummary()
+	cfg.FailedSources = sess.PriorFailedSourcesSummary()
 	cfg.DestinationTarget = sess.DestinationTargetSummary()
 	cfg.ToolProfile = sess.TurnToolProfile()
+	cfg.ProofObligations = buildTurnProofObligations(sess, selectedDefs)
 	systemPrompt := agent.BuildSystemPrompt(cfg)
 
 	// HMAC trust boundary: wrap system prompt so model output verification
@@ -779,6 +924,7 @@ func buildAgentContext(ctx context.Context, sess *session.Session, store *db.Sto
 		Int("fallback_tool_token_savings", searchStats.TokenSavings).
 		Str("fallback_tool_search_status", searchStats.EmbeddingStatus).
 		Int("tool_names_in_prompt", len(cfg.ToolNames)).
+		Int("tool_catalog_size", len(sess.ToolCatalog())).
 		Bool("memory_ctx_present", sess.MemoryContext() != "").
 		Bool("memory_idx_present", sess.MemoryIndex() != "").
 		Msg("context built for inference")
@@ -934,11 +1080,10 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 		promptCfg.Skills = a.skillNames()
 	}
 	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg)
+	ctxBuilder.SetModelContextWindow(llm.ContextWindowForModel(a.llmSvc.Primary()))
 
 	loopCfg := agent.DefaultLoopConfig()
-	if a.maxTurnDuration > 0 {
-		loopCfg.MaxLoopDuration = a.maxTurnDuration
-	}
+	loopCfg.MaxLoopDuration = effectiveLoopDuration(a.maxTurnDuration, sess, loopCfg.MaxLoopDuration, a.llmSvc.ModelCallTimeout(a.llmSvc.Primary()))
 	loop := agent.NewLoop(loopCfg, agent.LoopDeps{
 		LLM:       a.llmSvc,
 		Tools:     a.tools,
@@ -953,6 +1098,45 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 
 	content, err := loop.Run(ctx, sess)
 	return content, loop.TurnCount(), err
+}
+
+func effectiveLoopDuration(configured time.Duration, sess *session.Session, fallback time.Duration, modelCallTimeout time.Duration) time.Duration {
+	duration := configured
+	if duration <= 0 {
+		duration = fallback
+	}
+	if duration <= 0 {
+		duration = 300 * time.Second
+	}
+	if minimum := minimumLoopDurationForTurn(sess); minimum > duration {
+		duration = minimum
+	}
+	// Floor the deadline by the model's own turn budget so a slow local model is
+	// not killed mid-call by a model-blind global budget (a single qwen3:14b
+	// inference can exceed the 90s AutonomyMaxTurnDurationSecs default). 0 means
+	// the model's provider is unknown — leave the configured budget alone.
+	if modelFloor := llm.TurnBudgetForCallTimeout(modelCallTimeout); modelFloor > duration {
+		duration = modelFloor
+	}
+	return duration
+}
+
+func minimumLoopDurationForTurn(sess *session.Session) time.Duration {
+	if sess == nil {
+		return 0
+	}
+	switch sess.TurnWeight() {
+	case string(pipeline.TurnWeightHeavy):
+		return 300 * time.Second
+	}
+	switch sess.TurnToolProfile() {
+	case string(pipeline.ToolProfileFocusedAuthoring),
+		string(pipeline.ToolProfileFocusedAnalysisAuthoring),
+		string(pipeline.ToolProfileFocusedSourceCode):
+		return 300 * time.Second
+	default:
+		return 0
+	}
 }
 
 type toolCallRecorderAdapter struct {
@@ -1171,6 +1355,7 @@ func (a *streamAdapter) PrepareStream(ctx context.Context, sess *session.Session
 		promptCfg.Skills = a.skillNames()
 	}
 	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg)
+	ctxBuilder.SetModelContextWindow(llm.ContextWindowForModel(a.llmSvc.Primary()))
 	req := ctxBuilder.BuildRequest(sess)
 	req.Stream = true
 	return req, nil

@@ -1,0 +1,260 @@
+{
+  "runs": [
+    {
+      "attribution_only_findings": 0,
+      "avg_aggregate_latency_ms": 78819.667,
+      "avg_framework_latency_ms": 1749.556,
+      "avg_guard_retries": 0.333,
+      "avg_model_attempt_count": 2.556,
+      "avg_model_attempt_errors": 0.0,
+      "avg_model_latency_ms": 77070.111,
+      "avg_tool_latency_ms": 0.0,
+      "avg_verifier_retries": 0.0,
+      "failed": 0,
+      "final_models": [
+        "phi4-mini:latest"
+      ],
+      "final_providers": [
+        "ollama"
+      ],
+      "generated_at": "2026-05-21T12:50:42Z",
+      "git_commit": "f882ec0325cd",
+      "git_dirty": true,
+      "label": "roboticus-v1.1.0-full-local-behavior-soak-20260521-143232",
+      "max_host_load1_per_cpu": 0.708,
+      "max_local_model_process_cpu_pct": 2.9,
+      "min_memory_available_pct": 25.79,
+      "model_route": "ollama/phi4-mini:latest",
+      "model_tier": "local",
+      "multi_step_model_call_waits": 16,
+      "p95_aggregate_latency_ms": 202412.8,
+      "p95_framework_latency_ms": 8238.8,
+      "p95_model_latency_ms": 202085.6,
+      "passed": 37,
+      "primary_latency_contributors": {
+        "framework_overhead": 1,
+        "model_attempts": 5,
+        "post_attempt_retry_or_reflection": 3
+      },
+      "release": "1.1.0",
+      "release_gate_findings": 0,
+      "report_path": "/tmp/roboticus-v1.1.0-full-local-behavior-soak-20260521-143232.json",
+      "retry_model_call_waits": 0,
+      "stress_only_findings": 16,
+      "total": 37
+    },
+    {
+      "attribution_only_findings": 1,
+      "avg_aggregate_latency_ms": 52759.222,
+      "avg_framework_latency_ms": 1154.444,
+      "avg_guard_retries": 0.444,
+      "avg_model_attempt_count": 2.556,
+      "avg_model_attempt_errors": 0.0,
+      "avg_model_latency_ms": 51604.778,
+      "avg_tool_latency_ms": 0.0,
+      "avg_verifier_retries": 0.0,
+      "failed": 0,
+      "final_models": [
+        "deepseek-v4-pro"
+      ],
+      "final_providers": [
+        "deepseek"
+      ],
+      "generated_at": "2026-05-21T13:07:26Z",
+      "git_commit": "f882ec0325cd",
+      "git_dirty": true,
+      "label": "roboticus-v1.1.0-deepseek-pro-behavior-soak-20260521-145423",
+      "max_host_load1_per_cpu": 0.365,
+      "max_local_model_process_cpu_pct": 0.0,
+      "min_memory_available_pct": 35.54,
+      "model_route": "deepseek/deepseek-v4-pro",
+      "model_tier": "cloud",
+      "multi_step_model_call_waits": 9,
+      "p95_aggregate_latency_ms": 155582.0,
+      "p95_framework_latency_ms": 3302.8,
+      "p95_model_latency_ms": 153159.8,
+      "passed": 37,
+      "primary_latency_contributors": {
+        "framework_overhead": 1,
+        "model_attempts": 5,
+        "post_attempt_retry_or_reflection": 3
+      },
+      "release": "1.1.0",
+      "release_gate_findings": 0,
+      "report_path": "/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-20260521-145423.json",
+      "retry_model_call_waits": 0,
+      "stress_only_findings": 10,
+      "total": 37
+    },
+    {
+      "attribution_only_findings": 1,
+      "avg_aggregate_latency_ms": 92814.111,
+      "avg_framework_latency_ms": 2263.556,
+      "avg_guard_retries": 0.556,
+      "avg_model_attempt_count": 3.333,
+      "avg_model_attempt_errors": 0.0,
+      "avg_model_latency_ms": 90550.556,
+      "avg_tool_latency_ms": 0.0,
+      "avg_verifier_retries": 0.111,
+      "failed": 0,
+      "final_models": [
+        "phi4-mini:latest"
+      ],
+      "final_providers": [
+        "ollama"
+      ],
+      "generated_at": "2026-05-22T14:04:50Z",
+      "git_commit": "c803ded99921",
+      "git_dirty": false,
+      "label": "roboticus-v1.1.0-final-local-behavior-soak-20260522-20260522-153806",
+      "max_host_load1_per_cpu": 0.989,
+      "max_local_model_process_cpu_pct": 4.8,
+      "min_memory_available_pct": 20.85,
+      "model_route": "ollama/phi4-mini:latest",
+      "model_tier": "local",
+      "multi_step_model_call_waits": 39,
+      "p95_aggregate_latency_ms": 234376.0,
+      "p95_framework_latency_ms": 8577.6,
+      "p95_model_latency_ms": 233240.2,
+      "passed": 37,
+      "primary_latency_contributors": {
+        "framework_overhead": 1,
+        "model_attempts": 2,
+        "post_attempt_retry_or_reflection": 6
+      },
+      "release": "1.1.0",
+      "release_gate_findings": 0,
+      "report_path": "/tmp/roboticus-v1.1.0-final-local-behavior-soak-20260522-20260522-153806.json",
+      "retry_model_call_waits": 1,
+      "stress_only_findings": 42,
+      "total": 37
+    },
+    {
+      "attribution_only_findings": 0,
+      "avg_aggregate_latency_ms": 19307.0,
+      "avg_framework_latency_ms": 267.0,
+      "avg_guard_retries": 0.0,
+      "avg_model_attempt_count": 2.0,
+      "avg_model_attempt_errors": 0.0,
+      "avg_model_latency_ms": 19040.0,
+      "avg_tool_latency_ms": 0.0,
+      "avg_verifier_retries": 0.0,
+      "failed": 0,
+      "final_models": [
+        "phi4-mini:latest"
+      ],
+      "final_providers": [
+        "ollama"
+      ],
+      "generated_at": "2026-05-22T14:17:21Z",
+      "git_commit": "c803ded99921",
+      "git_dirty": true,
+      "label": "roboticus-v1.1.0-web-evidence-projection-local-20260522-20260522-161656",
+      "max_host_load1_per_cpu": 0.313,
+      "max_local_model_process_cpu_pct": 2.6,
+      "min_memory_available_pct": 30.14,
+      "model_route": "ollama/phi4-mini:latest",
+      "model_tier": "local",
+      "multi_step_model_call_waits": 0,
+      "p95_aggregate_latency_ms": 19307.0,
+      "p95_framework_latency_ms": 267.0,
+      "p95_model_latency_ms": 19040.0,
+      "passed": 1,
+      "primary_latency_contributors": {
+        "model_attempts": 1
+      },
+      "release": "1.1.0",
+      "release_gate_findings": 0,
+      "report_path": "/tmp/roboticus-v1.1.0-web-evidence-projection-local-20260522-20260522-161656.json",
+      "retry_model_call_waits": 0,
+      "stress_only_findings": 0,
+      "total": 1
+    },
+    {
+      "attribution_only_findings": 0,
+      "avg_aggregate_latency_ms": 42388.778,
+      "avg_framework_latency_ms": 1397.0,
+      "avg_guard_retries": 0.222,
+      "avg_model_attempt_count": 1.778,
+      "avg_model_attempt_errors": 0.0,
+      "avg_model_latency_ms": 40991.778,
+      "avg_tool_latency_ms": 0.0,
+      "avg_verifier_retries": 0.0,
+      "failed": 0,
+      "final_models": [
+        "phi4-mini:latest"
+      ],
+      "final_providers": [
+        "ollama"
+      ],
+      "generated_at": "2026-05-22T15:04:19Z",
+      "git_commit": "c803ded99921",
+      "git_dirty": true,
+      "label": "roboticus-v1.1.0-final-local-behavior-soak-after-web-evidence-projection-20260522-20260522-165053",
+      "max_host_load1_per_cpu": 3.72,
+      "max_local_model_process_cpu_pct": 7.5,
+      "min_memory_available_pct": 20.4,
+      "model_route": "ollama/phi4-mini:latest",
+      "model_tier": "local",
+      "multi_step_model_call_waits": 11,
+      "p95_aggregate_latency_ms": 93078.8,
+      "p95_framework_latency_ms": 5972.6,
+      "p95_model_latency_ms": 91557.6,
+      "passed": 37,
+      "primary_latency_contributors": {
+        "framework_overhead": 1,
+        "model_attempts": 6,
+        "post_attempt_retry_or_reflection": 2
+      },
+      "release": "1.1.0",
+      "release_gate_findings": 0,
+      "report_path": "/tmp/roboticus-v1.1.0-final-local-behavior-soak-after-web-evidence-projection-20260522-20260522-165053.json",
+      "retry_model_call_waits": 0,
+      "stress_only_findings": 12,
+      "total": 37
+    },
+    {
+      "attribution_only_findings": 0,
+      "avg_aggregate_latency_ms": 15725.333,
+      "avg_framework_latency_ms": 5871.667,
+      "avg_guard_retries": 0.0,
+      "avg_model_attempt_count": 1.556,
+      "avg_model_attempt_errors": 0.0,
+      "avg_model_latency_ms": 9853.667,
+      "avg_tool_latency_ms": 0.0,
+      "avg_verifier_retries": 0.0,
+      "failed": 0,
+      "final_models": [
+        "deepseek-v4-pro"
+      ],
+      "final_providers": [
+        "deepseek"
+      ],
+      "generated_at": "2026-05-22T15:25:28Z",
+      "git_commit": "c803ded99921",
+      "git_dirty": true,
+      "label": "roboticus-v1.1.0-deepseek-pro-behavior-soak-after-web-evidence-projection-20260522-20260522-171952",
+      "max_host_load1_per_cpu": 0.509,
+      "max_local_model_process_cpu_pct": 1.4,
+      "min_memory_available_pct": 41.23,
+      "model_route": "deepseek/deepseek-v4-pro",
+      "model_tier": "cloud",
+      "multi_step_model_call_waits": 1,
+      "p95_aggregate_latency_ms": 36561.2,
+      "p95_framework_latency_ms": 24134.4,
+      "p95_model_latency_ms": 16250.8,
+      "passed": 37,
+      "primary_latency_contributors": {
+        "framework_overhead": 3,
+        "model_attempts": 6
+      },
+      "release": "v1.1.0",
+      "release_gate_findings": 0,
+      "report_path": "/tmp/roboticus-v1.1.0-deepseek-pro-behavior-soak-after-web-evidence-projection-20260522-20260522-171952.json",
+      "retry_model_call_waits": 0,
+      "stress_only_findings": 2,
+      "total": 37
+    }
+  ],
+  "schema_version": 1
+}

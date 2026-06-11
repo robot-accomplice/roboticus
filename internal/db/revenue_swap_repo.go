@@ -9,6 +9,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -73,7 +74,7 @@ func (r *RevenueSwapRepository) GetRevenueSwapTask(ctx context.Context, opportun
 	var t RevenueSwapTaskRow
 	var source sql.NullString
 	err := row.Scan(&t.ID, &t.Title, &t.Status, &source, &t.CreatedAt, &t.UpdatedAt)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
@@ -150,7 +151,7 @@ func (r *RevenueSwapRepository) updateRevenueSwapStatus(
 	var sourceRaw sql.NullString
 	var currentStatus string
 	if err := row.Scan(&sourceRaw, &currentStatus); err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return false, fmt.Errorf("swap task %s not found", opportunityID)
 		}
 		return false, err

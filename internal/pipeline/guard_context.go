@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 
 	agenttools "roboticus/internal/agent/tools"
@@ -11,8 +12,14 @@ import (
 // response text. Guards implementing ContextualGuard receive this context;
 // simple text-only guards implement the base Guard interface.
 type GuardContext struct {
-	// UserPrompt is the original user message that triggered this inference.
+	// UserPrompt is the effective prompt used for proof obligations. Short
+	// correction turns may include policy-only prior context so guards enforce
+	// the same action class selected by turn-envelope policy.
 	UserPrompt string
+
+	// OriginalUserPrompt is the literal user message that triggered this
+	// inference, preserved for diagnostics and guards that need exact wording.
+	OriginalUserPrompt string
 
 	// Intents are the classified intent labels for the user message.
 	// Populated by the IntentClassifier (Phase 3). Empty until classifier is wired.
@@ -21,10 +28,22 @@ type GuardContext struct {
 	// ToolResults are (tool_name, output) pairs from tool calls in this turn.
 	ToolResults []ToolResultEntry
 
+	// MemoryContext and MemoryIndex are the retrieval artifacts injected into
+	// the current model request. They are evidence inputs for memory-backed
+	// tasks even when no explicit memory tool call is needed.
+	MemoryContext string
+	MemoryIndex   string
+
 	// SelectedToolNames are the tool names selected for the current LLM request
 	// before execution. They prove capability availability; ToolResults prove
 	// execution outcome.
 	SelectedToolNames []string
+
+	// RequiredActionEvidence is the pipeline-owned operation-class proof
+	// obligation for this turn. Guards consume this before lexical fallbacks so
+	// finalization follows structured pipeline state rather than re-parsing
+	// operator wording.
+	RequiredActionEvidence []string
 
 	// AgentName is the configured agent display name.
 	AgentName string
@@ -45,12 +64,28 @@ type GuardContext struct {
 	// Values are (score, trust_level) pairs. Populated by semantic classifier.
 	SemanticScores map[string]float64
 
+	// semanticScorer computes embedding-backed guard category scores for the
+	// response. Set by the pipeline when building the context; nil for
+	// manually-constructed contexts, which then skip semantic scoring.
+	semanticScorer *GuardSemanticClassifier
+
+	// intentClassifier supersedes the keyword IntentRegistry for user-prompt
+	// intent (Rule 8: one authoritative classifier). The keyword path is the
+	// fallback only when the semantic classifier abstains (low margin / no
+	// embedder).
+	intentClassifier *SemanticIntentClassifier
+
 	// DelegationProvenance tracks subagent lifecycle events in this turn.
 	DelegationProvenance DelegationProvenance
 
 	// NamedTopicAnchors are explicit current-session names the operator gave
 	// to narrowed topics or concerns before the current user prompt.
 	NamedTopicAnchors []string
+
+	// ConfiguredAccessSummary is the runtime configured-access snapshot for the
+	// turn (model-facing grounding). The grounding judge uses it to adjudicate
+	// honest capability denials. Empty when not a configured-access turn.
+	ConfiguredAccessSummary string
 
 	// DestinationRoot is the resolved writable root for the current
 	// artifact-authoring turn. Artifact-write claims must prove writes under
@@ -108,6 +143,7 @@ var toolFailureMarkers = []string{
 	"insufficient",
 	"rejected",
 	"denied",
+	"signal: killed",
 }
 
 func toolResultSignalsPolicyOrSandboxDenial(tr ToolResultEntry) bool {
@@ -115,7 +151,28 @@ func toolResultSignalsPolicyOrSandboxDenial(tr ToolResultEntry) bool {
 }
 
 func toolResultSignalsFailure(tr ToolResultEntry) bool {
-	return toolResultSignalsPolicyOrSandboxDenial(tr) || toolOutputContainsAny(tr.Output, toolFailureMarkers)
+	return toolResultSignalsPolicyOrSandboxDenial(tr) ||
+		toolOutputContainsAny(tr.Output, toolFailureMarkers) ||
+		toolOutputHTTPStatusSignalsFailure(tr.Output)
+}
+
+func toolOutputHTTPStatusSignalsFailure(output string) bool {
+	for _, line := range strings.Split(output, "\n") {
+		fields := strings.Fields(strings.TrimSpace(line))
+		if len(fields) < 2 {
+			continue
+		}
+		head := strings.ToLower(fields[0])
+		if head != "http" && !strings.HasPrefix(head, "http/") {
+			continue
+		}
+		status, err := strconv.Atoi(fields[1])
+		if err != nil {
+			continue
+		}
+		return status >= 400
+	}
+	return false
 }
 
 // DelegationProvenance tracks whether subagent delegation steps completed.

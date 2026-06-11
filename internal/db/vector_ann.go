@@ -180,8 +180,8 @@ func (h *HNSWGraph) greedyClosest(query []float32, start int, layer int) int {
 }
 
 // searchLayer performs a beam search at a given layer, returning the ef closest nodes.
-// TODO(perf): Replace sorted slice with container/heap for O(log c) vs O(c log c)
-// per expansion step. Not blocking at efSearch=50 but needed before tuning ef>100.
+// Performance roadmap: replace sorted slice with container/heap for O(log c)
+// vs O(c log c) per expansion step before tuning efSearch above 100.
 func (h *HNSWGraph) searchLayer(query []float32, entryIdx int, ef int, layer int) []candidateItem {
 	visited := make(map[int]bool)
 	visited[entryIdx] = true

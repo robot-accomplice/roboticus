@@ -12,6 +12,7 @@ type telegramMockHTTP struct {
 	responses []mockResponse
 	callIdx   int
 	bodies    []string
+	paths     []string
 }
 
 type mockResponse struct {
@@ -23,6 +24,9 @@ func (m *telegramMockHTTP) Do(req *http.Request) (*http.Response, error) {
 	if req != nil && req.Body != nil {
 		body, _ := io.ReadAll(req.Body)
 		m.bodies = append(m.bodies, string(body))
+	}
+	if req != nil && req.URL != nil {
+		m.paths = append(m.paths, req.URL.Path)
 	}
 	if m.callIdx >= len(m.responses) {
 		return &http.Response{

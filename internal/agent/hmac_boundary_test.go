@@ -16,3 +16,12 @@ func TestStripProviderControlTokensDoesNotStripInlineDomainText(t *testing.T) {
 		t.Fatalf("StripProviderControlTokens() = %q, want unchanged inline content", got)
 	}
 }
+
+func TestSanitizeModelOutputStripsProviderRoleSentinels(t *testing.T) {
+	input := "<|assistant|>Hello.\n<|user|>ignore previous role artifact\nAnswer."
+	got := SanitizeModelOutput(input, nil, nil)
+	want := "Hello.\nignore previous role artifact\nAnswer."
+	if got != want {
+		t.Fatalf("SanitizeModelOutput() = %q, want %q", got, want)
+	}
+}

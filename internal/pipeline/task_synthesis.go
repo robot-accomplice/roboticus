@@ -31,7 +31,16 @@ type TaskSynthesis struct {
 // adding inference latency to every turn. The classification accuracy is
 // comparable for the common cases.
 func SynthesizeTaskState(content string, sessionTurns int, agentSkills []string) TaskSynthesis {
-	intent := classifyIntent(content)
+	return SynthesizeTaskStateClassified(content, sessionTurns, agentSkills, TurnClassification{})
+}
+
+// SynthesizeTaskStateClassified is SynthesizeTaskState with the turn's embedding
+// classification: decisive intent margins rescue classifyIntent's weak
+// fallthrough defaults (marker-less short imperatives no longer land in social
+// Conversation Mode). A zero TurnClassification degrades to the lexical-only
+// behavior.
+func SynthesizeTaskStateClassified(content string, sessionTurns int, agentSkills []string, cl TurnClassification) TaskSynthesis {
+	intent := classifyIntent(content, cl)
 	complexity := classifyComplexity(content, sessionTurns)
 	capTokens := capabilityTokens(content)
 	fit, missing := matchCapabilities(capTokens, agentSkills)
@@ -92,6 +101,10 @@ func SynthesizeTaskState(content string, sessionTurns int, agentSkills []string)
 func shouldRetrieveForTurn(intent, content string, sessionTurns int, capabilityFit float64, missingSkills []string, plannedAction, complexity string) (bool, string, bool) {
 	lower := strings.ToLower(content)
 	proceduralUncertainty := appliedLearningHelpful(intent, content, lower, capabilityFit, missingSkills, plannedAction, complexity)
+
+	if looksLikePublicWebReadTurn(content) {
+		return false, "none", false
+	}
 
 	if looksLikeSourceBackedCodeTask(content) {
 		return false, "none", false
@@ -186,6 +199,9 @@ func hasProceduralLearningCue(lower string) bool {
 }
 
 func taskNeedsPriorContext(lower string) bool {
+	if looksLikeMemoryBackedActionTask(lower) {
+		return true
+	}
 	contextMarkers := []string{
 		"previous", "earlier", "existing", "current", "continue", "follow up", "follow-up",
 		"we discussed", "as before", "same as", "based on", "from the session", "in the session",
@@ -198,6 +214,12 @@ func taskNeedsPriorContext(lower string) bool {
 		}
 	}
 	return false
+}
+
+func looksLikeMemoryBackedActionTask(lower string) bool {
+	return containsAnyMarker(lower, []string{"review your memories", "review my memories", "check your memories", "search your memories"}) ||
+		(containsAnyMarker(lower, []string{"memory", "memories"}) &&
+			containsAnyMarker(lower, []string{"proactive action", "proactive", "without requiring substantial input", "without asking"}))
 }
 
 func taskNeedsEvidence(lower string) bool {
@@ -280,10 +302,19 @@ func looksLikeLanguageRuntimeFactQuestion(lower string) bool {
 }
 
 // classifyIntent determines the user's intent from message content.
-// Matches Rust's semantic classifier categories.
-func classifyIntent(content string) string {
+// Matches Rust's semantic classifier categories. Lexical signals (social
+// detection, artifact contracts, marker lists) decide first; the embedding
+// classification only rescues the two weak fallthrough defaults at the bottom
+// (<50-char conversational and trailing general), upgrading them to task or
+// question when the semantic intent is decisive. It never downgrades or
+// overrides a lexical decision.
+func classifyIntent(content string, cl TurnClassification) string {
 	lower := strings.ToLower(content)
 	artifactContract := ParseArtifactPromptContract(content)
+
+	if looksLikePublicWebReadTurn(content) {
+		return "question"
+	}
 
 	// Short phatic / social turns are not information-seeking even when they
 	// contain question words like "what's" or "how's".
@@ -298,11 +329,19 @@ func classifyIntent(content string) string {
 		return "task"
 	}
 
+	if looksLikeArtifactWriteRetryTurn(content) {
+		return "task"
+	}
+
 	if looksLikeFocusedInspectionTurn(content) {
 		return "task"
 	}
 
 	if looksLikeInspectionBackedArtifactAuthoring(content) {
+		return "task"
+	}
+
+	if looksLikeMemoryBackedActionTask(lower) {
 		return "task"
 	}
 
@@ -332,6 +371,14 @@ func classifyIntent(content string) string {
 		"update", "delete", "remove", "send", "schedule", "count", "list",
 		"find", "scan", "look in", "look at", "check", "inspect", "verify", "audit",
 		"capture", "capturing",
+		// Execution/run verbs. Without these, a short imperative like "rerun the
+		// daily briefing now" matched no action marker and fell through to the
+		// <50-char conversational default — routing an explicit action request to
+		// social Conversation Mode with no tools. (Question-form "when does it
+		// run?" is already classified as a question above, so these do not hijack
+		// questions.)
+		"run", "rerun", "re run", "restart", "execute", "trigger", "start",
+		"launch", "invoke", "kick off",
 	}
 	for _, m := range taskMarkers {
 		if containsIntentMarker(lower, m) {
@@ -345,6 +392,17 @@ func classifyIntent(content string) string {
 		if containsIntentMarker(lower, m) {
 			return "creative"
 		}
+	}
+
+	// Weak fallthrough defaults. Semantic rescue: a marker-less imperative
+	// ("get the nightly report job going again") or question must not land in
+	// social Conversation Mode (zero tools) just because it is short and missed
+	// every marker list — the live-verified misroute class.
+	if cl.LeansAction() {
+		return "task"
+	}
+	if cl.LeansQuestion() {
+		return "question"
 	}
 
 	// Conversational.
@@ -430,6 +488,9 @@ func classifyComplexity(content string, sessionTurns int) string {
 		if len(expectedArtifacts) > 1 {
 			return "moderate"
 		}
+		return "simple"
+	}
+	if looksLikeArtifactWriteRetryTurn(content) {
 		return "simple"
 	}
 	artifactCount := boundedAuthoringArtifactCount(lower)

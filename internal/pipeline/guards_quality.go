@@ -28,6 +28,20 @@ func (g *LowValueParrotingGuard) CheckWithContext(content string, ctx *GuardCont
 	}
 	trimmed := strings.TrimSpace(strings.ToLower(content))
 
+	// A user-demanded reply-only literal outranks the placeholder heuristic.
+	// When the prompt's output contract requires answering with exactly one
+	// word ("answer with only READY"), that word IS the substantive answer —
+	// rejecting it here while OutputContractGuard rejects everything else is a
+	// deterministic two-guard deadlock that exhausts every attempt (live
+	// reproduction 2026-06-10: behavior-soak long_mixed_topic_continuity turn
+	// 24 burned 4 attempts on violations=["low_value_parroting"] reason
+	// "low-value placeholder response: ready" and fell to the canned failure).
+	// Same normalization as OutputContractGuard's reply-only check.
+	if literal := replyOnlyLiteral(ctx.UserPrompt); literal != "" &&
+		strings.EqualFold(strings.Trim(trimmed, " \t\r\n.!,;:\"'`"), literal) {
+		return GuardResult{Passed: true}
+	}
+
 	// Check placeholders.
 	for _, ph := range placeholderPhrases {
 		if trimmed == ph || trimmed == ph+"." || trimmed == ph+"!" {
@@ -73,6 +87,18 @@ func (g *NonRepetitionGuardV2) CheckWithContext(content string, ctx *GuardContex
 		return GuardResult{Passed: true}
 	}
 
+	// When the user explicitly asks the agent to RESTATE or CONTINUE prior
+	// content — recall a prior observation ("name the file you observed"),
+	// continue the same task, or return to a named prior topic — repeating the
+	// specific prior fragment (an observed filename, a named topic anchor) is the
+	// REQUESTED behavior. The cross-turn verbatim-fragment and self-echo checks
+	// must not force a rephrase that strips the very fragment the user asked for:
+	// that otherwise exhausts retries into a panic on a recall turn, or drops a
+	// required topic anchor on a return-to-topic turn. The near-identical
+	// full-message overlap check below still applies, so the agent cannot simply
+	// resend a whole prior message verbatim.
+	repetitionRequested := repetitionExpectedByPrompt(ctx)
+
 	// Cross-turn: compare with previous assistant message.
 	if ctx.PreviousAssistant != "" {
 		overlap := tokenOverlapRatio(content, ctx.PreviousAssistant)
@@ -85,25 +111,27 @@ func (g *NonRepetitionGuardV2) CheckWithContext(content string, ctx *GuardContex
 		}
 	}
 
-	// History scan: check for 10+ word exact matches in prior messages.
-	contentWords := strings.Fields(strings.ToLower(content))
-	for _, prior := range ctx.PriorAssistantMessages {
-		priorWords := strings.Fields(strings.ToLower(prior))
-		if longestCommonSubseq(contentWords, priorWords) >= 10 {
-			return GuardResult{
-				Passed: false, Retry: true,
-				Reason: "response contains verbatim fragment from prior turn",
+	if !repetitionRequested {
+		// History scan: check for 10+ word exact matches in prior messages.
+		contentWords := strings.Fields(strings.ToLower(content))
+		for _, prior := range ctx.PriorAssistantMessages {
+			priorWords := strings.Fields(strings.ToLower(prior))
+			if longestCommonSubseq(contentWords, priorWords) >= 10 {
+				return GuardResult{
+					Passed: false, Retry: true,
+					Reason: "response contains verbatim fragment from prior turn",
+				}
 			}
 		}
-	}
 
-	// Cross-turn self-echo detection (Wave 8, #80).
-	if echoReason := findSelfEchoAcrossHistory(content, ctx.PriorAssistantMessages); echoReason != "" {
-		return GuardResult{
-			Passed:  false,
-			Retry:   true,
-			Reason:  echoReason,
-			Verdict: GuardRetryRequested,
+		// Cross-turn self-echo detection (Wave 8, #80).
+		if echoReason := findSelfEchoAcrossHistory(content, ctx.PriorAssistantMessages); echoReason != "" {
+			return GuardResult{
+				Passed:  false,
+				Retry:   true,
+				Reason:  echoReason,
+				Verdict: GuardRetryRequested,
+			}
 		}
 	}
 
@@ -200,7 +228,8 @@ type OutputContractGuard struct{}
 var bulletCountRe = regexp.MustCompile(`(?i)(?:give me|list|provide|write)\s+(\d+)\s+(?:bullet|point|item|step|thing|reason|example)`)
 var countOnlyContractRe = regexp.MustCompile(`(?i)\b(?:return|respond|reply|answer|give me)\s+(?:with\s+)?(?:only\s+|just\s+)?(?:the\s+)?(?:number|count|digits?)\b|\b(?:only|just)\s+(?:the\s+)?(?:number|count|digits?)\b`)
 var oneSentenceContractRe = regexp.MustCompile(`(?i)\b(?:one|single)\s+sentence\b|\bin\s+one\s+sentence\b`)
-var replyOnlyLiteralRe = regexp.MustCompile(`(?i)\b(?:reply|respond|answer)\s+(?:with\s+only|only\s+with|only)\s+(?:the\s+word\s+|word\s+)?([a-z0-9_-]+)\b`)
+var replyOnlyLiteralRe = regexp.MustCompile(`(?i)\b(?:reply|respond|answer)\s+(?:with\s+only|only\s+with)\s+(?:the\s+word\s+|word\s+)?([a-z0-9_-]+)\b`)
+var includePhraseContractRe = regexp.MustCompile(`(?i)\b(?:include|includes|containing|contains)\s+the\s+phrase\s+(.+?)(?:[.!?]\s*)?$`)
 var bareDigitsRe = regexp.MustCompile(`^\d+$`)
 
 func (g *OutputContractGuard) Name() string { return "output_contract" }
@@ -235,6 +264,16 @@ func (g *OutputContractGuard) CheckWithContext(content string, ctx *GuardContext
 			Passed: false,
 			Retry:  true,
 			Reason: "response violated reply-only literal output contract",
+		}
+	}
+	if phrase := includedPhraseContract(ctx.UserPrompt); phrase != "" {
+		if strings.Contains(strings.ToLower(trimmed), phrase) {
+			return GuardResult{Passed: true}
+		}
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "response omitted required phrase: " + phrase,
 		}
 	}
 	if countOnlyContractRe.MatchString(ctx.UserPrompt) && !isFutureScopedOutputContract(ctx.UserPrompt) {
@@ -303,9 +342,15 @@ func blockedInterruptionImpactAnswerComplete(content string) bool {
 		"could not be created", "denied destination", "policy denial", "policy blocked",
 		"no verified write", "write was blocked", "write did not complete",
 	})
+	// containsAnyMarker matches whole tokens, so each accepted form must be
+	// listed explicitly. The list carried "did not change" but not the positive
+	// "did change" — live run-6 attempt 4 ("It did change it — slightly but
+	// meaningfully") was a complete, correct answer rejected into retry
+	// exhaustion by that polarity gap.
 	hasImpactAnswer := containsAnyMarker(lower, []string{
 		"did not change", "does not change", "didn't change", "unchanged", "no change",
 		"changed", "does change", "changes", "affects", "affected", "altered",
+		"did change", "did affect", "did alter", "change", "alter", "affect",
 	})
 	return hasBlockedFact && hasImpactAnswer
 }
@@ -338,6 +383,22 @@ func isFutureScopedOutputContract(prompt string) bool {
 		"for future",
 		"next time",
 	})
+}
+
+func includedPhraseContract(prompt string) string {
+	if isFutureScopedOutputContract(prompt) {
+		return ""
+	}
+	matches := includePhraseContractRe.FindStringSubmatch(prompt)
+	if len(matches) < 2 {
+		return ""
+	}
+	phrase := strings.ToLower(strings.TrimSpace(matches[1]))
+	phrase = strings.Trim(phrase, " \t\r\n\"'`“”‘’.!?")
+	if len(strings.Fields(phrase)) == 0 {
+		return ""
+	}
+	return phrase
 }
 
 func replyOnlyLiteral(prompt string) string {

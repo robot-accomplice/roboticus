@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"regexp"
 	"strings"
 )
 
@@ -98,7 +99,8 @@ func SanitizeModelOutput(content string, secret []byte, injection *InjectionDete
 // arbitrary inline text, because inline control-looking content may be part of
 // the user's domain data.
 func StripProviderControlTokens(content string) string {
-	tokens := []string{
+	content = stripProviderRoleTokens(content)
+	trailingTokens := []string{
 		"<|eom|>",
 		"<|endoftext|>",
 		"<|im_end|>",
@@ -107,7 +109,7 @@ func StripProviderControlTokens(content string) string {
 	trimmed := strings.TrimSpace(content)
 	for {
 		changed := false
-		for _, token := range tokens {
+		for _, token := range trailingTokens {
 			if strings.HasSuffix(trimmed, token) {
 				trimmed = strings.TrimSpace(strings.TrimSuffix(trimmed, token))
 				changed = true
@@ -117,6 +119,12 @@ func StripProviderControlTokens(content string) string {
 			return trimmed
 		}
 	}
+}
+
+var providerRoleTokenPattern = regexp.MustCompile(`(?m)<\|(?:assistant|user|system|tool)\|>\s*`)
+
+func stripProviderRoleTokens(content string) string {
+	return strings.TrimSpace(providerRoleTokenPattern.ReplaceAllString(content, ""))
 }
 
 func computeHMAC(data string, secret []byte) string {

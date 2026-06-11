@@ -308,6 +308,22 @@ func foldHomoglyph(r rune) rune {
 	return r
 }
 
+// indexByteWithin returns the index of b within the next window bytes of s
+// starting at start (relative to start), or -1 if b is absent from that bounded
+// range. Bounding the search keeps entity decoding linear: a caller that scans
+// to end-of-string for a terminator it may never find is O(n) per call, which
+// is O(n^2) overall and a CPU-exhaustion vector on adversarial input.
+func indexByteWithin(s string, start, window int, b byte) int {
+	end := start + window
+	if end > len(s) {
+		end = len(s)
+	}
+	if start >= end {
+		return -1
+	}
+	return strings.IndexByte(s[start:end], b)
+}
+
 // decodeHTMLEntities decodes common HTML entities and percent-encoded sequences
 // to catch injection attempts that use encoding to bypass pattern matching.
 // Handles: &#xHH; (hex), &#DDD; (decimal), named entities, %HH (URL encoding).
@@ -320,7 +336,10 @@ func decodeHTMLEntities(s string) string {
 		if s[i] == '&' {
 			// Try hex numeric entity: &#xHH;
 			if i+4 < len(s) && s[i+1] == '#' && (s[i+2] == 'x' || s[i+2] == 'X') {
-				end := strings.IndexByte(s[i+3:], ';')
+				// A valid hex entity terminates within 6 chars; bound the
+				// search so adversarial "&#x…" without a ';' stays linear
+				// instead of scanning to end-of-string (O(n^2) DoS).
+				end := indexByteWithin(s, i+3, 7, ';')
 				if end > 0 && end <= 6 {
 					hexStr := s[i+3 : i+3+end]
 					var val int
@@ -333,7 +352,9 @@ func decodeHTMLEntities(s string) string {
 			}
 			// Try decimal numeric entity: &#DDD;
 			if i+3 < len(s) && s[i+1] == '#' {
-				end := strings.IndexByte(s[i+2:], ';')
+				// A valid decimal entity terminates within 7 chars; bound the
+				// search (see hex branch) to keep decoding linear.
+				end := indexByteWithin(s, i+2, 8, ';')
 				if end > 0 && end <= 7 {
 					decStr := s[i+2 : i+2+end]
 					var val int

@@ -57,14 +57,25 @@ func TestBuildPerception_ClassifiesDependencyAsRelationshipSourceOfTruth(t *test
 	}
 }
 
-func TestBuildPerception_ClassifiesCurrentAsExternalSource(t *testing.T) {
+func TestBuildPerception_ClassifiesFreshExternalInfoAsExternalSource(t *testing.T) {
 	synthesis := TaskSynthesis{Intent: "question", Complexity: "simple", RetrievalNeeded: true}
-	art := BuildPerception("What is the current price of bitcoin?", synthesis)
-	if art.SourceOfTruth != SourceExternal {
-		t.Fatalf("expected SourceExternal, got %s", art.SourceOfTruth)
+	tests := []string{
+		"What is the current price of bitcoin?",
+		"Hello Duncan, what can you tell me about the weather in Mayran, Switzerland?",
+		"What's the latest news about Acme?",
+		"Good morning Duncan, what is the exchange rate for USD to CHF today?",
+		"What's the geopolitical situation?",
 	}
-	if !art.FreshnessRequired {
-		t.Fatalf("expected freshness_required=true for current-state query")
+	for _, prompt := range tests {
+		t.Run(prompt, func(t *testing.T) {
+			art := BuildPerception(prompt, synthesis)
+			if art.SourceOfTruth != SourceExternal {
+				t.Fatalf("expected SourceExternal, got %s", art.SourceOfTruth)
+			}
+			if !art.FreshnessRequired {
+				t.Fatalf("expected freshness_required=true for current-state query")
+			}
+		})
 	}
 }
 

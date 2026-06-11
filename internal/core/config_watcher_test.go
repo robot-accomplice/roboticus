@@ -1,0 +1,356 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"roboticus/engine/events"
+)
+
+// mockReloader records calls and reports success/failure on demand.
+type mockReloader struct {
+	applyCount atomic.Int32
+	accept     bool
+}
+
+func (m *mockReloader) ApplyConfig(ctx context.Context, old, new *Config) error {
+	m.applyCount.Add(1)
+	if !m.accept {
+		return errors.New("mock reloader rejected change")
+	}
+	return nil
+}
+
+// writeTestConfig writes a minimal valid TOML config to the given path.
+// The write is atomic (temp file + rename) so one logical change produces
+// exactly ONE mtime transition at the destination. A direct os.WriteFile
+// (truncate, then write) produces two, and the mtime-poll watcher can
+// legitimately observe both under race/coverage slowdown — double-firing
+// reloaders and breaking exactly-once assertions. Real config writers land
+// changes atomically as well.
+func writeTestConfig(t *testing.T, path, name string) {
+	t.Helper()
+	content := `
+agent.name = "` + name + `"
+agent.id = "test-id"
+`
+	tmp := path + ".tmp"
+	require.NoError(t, os.WriteFile(tmp, []byte(content), 0o644))
+	require.NoError(t, os.Rename(tmp, path))
+}
+
+func TestAgentEmptyTableFailsValidation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "roboticus.toml")
+	require.NoError(t, os.WriteFile(path, []byte("agent.id = \"\"\nagent.name = \"\"\n"), 0o644))
+	cfg, err := LoadConfigFromFile(path)
+	require.NoError(t, err)
+	assert.Error(t, cfg.Validate())
+}
+
+func TestConfigWatcher_ReloadAfterFileChange(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "roboticus.toml")
+	writeTestConfig(t, cfgPath, "test-agent")
+
+	hub := events.NewHub()
+	w := NewConfigWatcher(cfgPath, hub)
+	w.PollInterval(50 * time.Millisecond)
+
+	reloader := &mockReloader{accept: true}
+	w.Register("mock", reloader)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	require.NoError(t, w.Load(ctx))
+
+	// Give the poll loop time to load and settle.
+	time.Sleep(200 * time.Millisecond)
+
+	before := reloader.applyCount.Load()
+
+	// Modify the config file to trigger a reload.
+	writeTestConfig(t, cfgPath, "test-agent-2")
+
+	// Wait for the poll tick to detect the change and reload.
+	time.Sleep(400 * time.Millisecond)
+
+	after := reloader.applyCount.Load()
+	assert.Greater(t, after, before,
+		"expected applyCount to increase after config file change")
+}
+
+func TestConfigWatcher_RollbackOnReloaderFailure(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "roboticus.toml")
+	writeTestConfig(t, cfgPath, "test-agent")
+
+	hub := events.NewHub()
+	w := NewConfigWatcher(cfgPath, hub)
+	w.PollInterval(50 * time.Millisecond)
+
+	first := &mockReloader{accept: true}
+	second := &mockReloader{accept: true}
+	w.Register("first", first)
+	w.Register("second", second)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	require.NoError(t, w.Load(ctx))
+
+	time.Sleep(200 * time.Millisecond)
+
+	second.accept = false
+
+	// Trigger file change.
+	writeTestConfig(t, cfgPath, "test-agent-3")
+
+	time.Sleep(400 * time.Millisecond)
+
+	// first: initial load (1) + reload-apply (1) + rollback-apply (i.e., ApplyConfig(swapped)) (1) = 3
+	assert.Equal(t, int32(3), first.applyCount.Load(),
+		"first reloader should be applied then rolled back")
+
+	// second: initial load (1) + reload-apply-that-fails (1) = 2
+	assert.Equal(t, int32(2), second.applyCount.Load(),
+		"second reloader should be called once and fail")
+}
+
+func TestConfigWatcher_ValidationFailureSkipsReloaders(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "roboticus.toml")
+	writeTestConfig(t, cfgPath, "test-agent")
+
+	hub := events.NewHub()
+	w := NewConfigWatcher(cfgPath, hub)
+	w.PollInterval(50 * time.Millisecond)
+
+	reloader := &mockReloader{accept: true}
+	w.Register("mock", reloader)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	require.NoError(t, w.Load(ctx))
+
+	time.Sleep(200 * time.Millisecond)
+
+	// Write invalid config: clear required agent identity fields.
+	badContent := []byte("agent.id = \"\"\nagent.name = \"\"\n")
+	require.NoError(t, os.WriteFile(cfgPath, badContent, 0o644))
+
+	time.Sleep(400 * time.Millisecond)
+
+	// applyCount should still be 1 (only initial load was applied).
+	assert.Equal(t, int32(1), reloader.applyCount.Load(),
+		"reloader should not be called for an invalid config")
+}
+
+func TestConfigWatcher_ValidateThenApply(t *testing.T) {
+	// Verify that Validate is called before reloaders, so invalid changes
+	// never reach components even if they match the file mtime.
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "roboticus.toml")
+	writeTestConfig(t, cfgPath, "test-agent")
+
+	hub := events.NewHub()
+
+	// Track events.
+	gotValidateFailed := make(chan struct{}, 1)
+	hub.SubscribeFunc(events.ConfigValidateFailed, func(ctx context.Context, e events.Event) error {
+		gotValidateFailed <- struct{}{}
+		return nil
+	})
+
+	w := NewConfigWatcher(cfgPath, hub)
+	w.PollInterval(50 * time.Millisecond)
+
+	reloader := &mockReloader{accept: true}
+	w.Register("mock", reloader)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	require.NoError(t, w.Load(ctx))
+
+	time.Sleep(200 * time.Millisecond)
+
+	// Write invalid config: clear required agent identity fields.
+	badContent := []byte("agent.id = \"\"\nagent.name = \"\"\n")
+	require.NoError(t, os.WriteFile(cfgPath, badContent, 0o644))
+
+	select {
+	case <-gotValidateFailed:
+		// Good — validation failed event was emitted.
+	case <-time.After(time.Second):
+		t.Fatal("expected ConfigValidateFailed event but got none")
+	}
+
+	assert.Equal(t, int32(1), reloader.applyCount.Load(),
+		"reloader should not be called after validation failure")
+}
+
+func TestConfigWatcher_CurrentReturnsLatest(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "roboticus.toml")
+	writeTestConfig(t, cfgPath, "v1")
+
+	hub := events.NewHub()
+	w := NewConfigWatcher(cfgPath, hub)
+	w.PollInterval(50 * time.Millisecond)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	require.NoError(t, w.Load(ctx))
+
+	// Initial config must be available via Current().
+	cur := w.Current()
+	require.NotNil(t, cur)
+	assert.Equal(t, "v1", cur.Agent.Name)
+	assert.Equal(t, "test-id", cur.Agent.ID)
+
+	writeTestConfig(t, cfgPath, "v2")
+
+	time.Sleep(400 * time.Millisecond)
+
+	cur = w.Current()
+	require.NotNil(t, cur)
+	assert.Equal(t, "v2", cur.Agent.Name,
+		"Current() should reflect the last successfully applied config")
+}
+
+func TestConfigWatcher_WatchSeedsWithoutInitialApply(t *testing.T) {
+	// Watch is the daemon wiring entry point: the boot path has already
+	// loaded the config (with viper overlays) and constructed every
+	// subsystem from it, so Watch must NOT re-read the file or re-apply
+	// reloaders — only seed Current() and start polling for changes.
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "roboticus.toml")
+	writeTestConfig(t, cfgPath, "boot-agent")
+
+	hub := events.NewHub()
+	w := NewConfigWatcher(cfgPath, hub)
+	w.PollInterval(50 * time.Millisecond)
+
+	reloader := &mockReloader{accept: true}
+	w.Register("mock", reloader)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	seed := DefaultConfig()
+	seed.Agent.ID = "test-id"
+	seed.Agent.Name = "boot-agent-with-overlays"
+	w.Watch(ctx, &seed)
+
+	time.Sleep(200 * time.Millisecond)
+
+	// No initial apply: the daemon already built subsystems from the seed.
+	assert.Equal(t, int32(0), reloader.applyCount.Load(),
+		"Watch must not re-apply the boot config")
+	require.NotNil(t, w.Current())
+	assert.Equal(t, "boot-agent-with-overlays", w.Current().Agent.Name,
+		"Current() must reflect the seeded boot config, not a file re-read")
+
+	// A real file change takes over as the live source of truth.
+	writeTestConfig(t, cfgPath, "reloaded-agent")
+	time.Sleep(400 * time.Millisecond)
+
+	assert.Equal(t, int32(1), reloader.applyCount.Load(),
+		"file change after Watch must apply reloaders")
+	assert.Equal(t, "reloaded-agent", w.Current().Agent.Name)
+}
+
+func TestConfigWatcher_EmptyFilePathDefaults(t *testing.T) {
+	// NewConfigWatcher should not panic with zero-value file path.
+	hub := events.NewHub()
+	w := NewConfigWatcher("", hub)
+	assert.NotNil(t, w)
+	assert.Equal(t, 5*time.Second, w.pollDelay)
+}
+
+func TestConfigWatcher_DoubleRegister(t *testing.T) {
+	hub := events.NewHub()
+	w := NewConfigWatcher("/tmp/test.toml", hub)
+
+	w.Register("foo", &mockReloader{accept: true})
+	assert.Equal(t, 1, len(w.reloaders))
+
+	// Register same name again — allowed but becomes separate entry.
+	w.Register("foo", &mockReloader{accept: true})
+	assert.Equal(t, 2, len(w.reloaders))
+
+	// Register nil should be ignored.
+	w.Register("bar", nil)
+	assert.Equal(t, 2, len(w.reloaders))
+
+	// Register empty name should be ignored.
+	w.Register("", &mockReloader{accept: true})
+	assert.Equal(t, 2, len(w.reloaders))
+}
+
+func TestConfigWatcher_EventOnSuccessfulReload(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "roboticus.toml")
+	writeTestConfig(t, cfgPath, "test-agent")
+
+	hub := events.NewHub()
+
+	gotApplied := make(chan events.ConfigChangePayload, 1)
+	hub.SubscribeFunc(events.ConfigChanged, func(ctx context.Context, e events.Event) error {
+		if p, ok := e.Payload.(events.ConfigChangePayload); ok {
+			gotApplied <- p
+		}
+		return nil
+	})
+
+	w := NewConfigWatcher(cfgPath, hub)
+	w.PollInterval(50 * time.Millisecond)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	require.NoError(t, w.Load(ctx))
+
+	time.Sleep(200 * time.Millisecond)
+
+	writeTestConfig(t, cfgPath, "test-agent-2")
+
+	select {
+	case p := <-gotApplied:
+		assert.Equal(t, events.StatusApplied, p.Status)
+		assert.NotEmpty(t, p.Fields)
+		assert.NotNil(t, p.NewSnapshot)
+		assert.NotNil(t, p.OldSnapshot)
+	case <-time.After(time.Second):
+		t.Fatal("expected ConfigChanged event after successful reload")
+	}
+}
+
+func TestChangedFields(t *testing.T) {
+	a := DefaultConfig()
+	b := DefaultConfig()
+	b.Agent.Name = "modified"
+
+	fields := changedFields(&a, &b)
+	assert.Contains(t, fields, "agent")
+
+	// Unchanged — empty slice.
+	c := DefaultConfig()
+	fields = changedFields(&a, &c)
+	assert.Empty(t, fields)
+
+	// Nil safety.
+	assert.Nil(t, changedFields(nil, &a))
+	assert.Nil(t, changedFields(&a, nil))
+	assert.Nil(t, changedFields(nil, nil))
+}

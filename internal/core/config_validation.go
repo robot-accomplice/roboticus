@@ -48,6 +48,57 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("%w: agent.autonomy_max_turn_duration_seconds must be > 0", ErrConfig)
 	}
 
+	// Multimodal/camera constraints.
+	if c.Multimodal.MaxImageSizeBytes < 0 {
+		return fmt.Errorf("%w: multimodal.max_image_size_bytes must be >= 0, got %d", ErrConfig, c.Multimodal.MaxImageSizeBytes)
+	}
+	if c.Multimodal.MaxAudioSizeBytes < 0 {
+		return fmt.Errorf("%w: multimodal.max_audio_size_bytes must be >= 0, got %d", ErrConfig, c.Multimodal.MaxAudioSizeBytes)
+	}
+	if c.Multimodal.MaxVideoSizeBytes < 0 {
+		return fmt.Errorf("%w: multimodal.max_video_size_bytes must be >= 0, got %d", ErrConfig, c.Multimodal.MaxVideoSizeBytes)
+	}
+	if c.Multimodal.MaxDocumentSizeBytes < 0 {
+		return fmt.Errorf("%w: multimodal.max_document_size_bytes must be >= 0, got %d", ErrConfig, c.Multimodal.MaxDocumentSizeBytes)
+	}
+	if c.Camera.MaxCaptureBytes <= 0 {
+		return fmt.Errorf("%w: camera.max_capture_bytes must be > 0, got %d", ErrConfig, c.Camera.MaxCaptureBytes)
+	}
+	if !validCameraRetention(c.Camera.DefaultRetention) {
+		return fmt.Errorf("%w: camera.default_retention must be one of unknown, ephemeral, persisted, redacted, got %q", ErrConfig, c.Camera.DefaultRetention)
+	}
+
+	// Agency/autonomy controls.
+	if !validAgencyLevel(c.Agency.AgencyLevel) {
+		return fmt.Errorf("%w: agency.agency_level must be one of disabled, conservative, balanced, proactive, aggressive, got %q", ErrConfig, c.Agency.AgencyLevel)
+	}
+	if !validAutonomyLevel(c.Agency.AutonomyLevel) {
+		return fmt.Errorf("%w: agency.autonomy_level must be one of always_ask, ask_for_writes, ask_for_sensitive_actions, ask_only_on_policy_escalation, never_ask_not_recommended, got %q", ErrConfig, c.Agency.AutonomyLevel)
+	}
+	if c.Agency.CadenceMinutes < 1 {
+		return fmt.Errorf("%w: agency.cadence_minutes must be > 0", ErrConfig)
+	}
+	if c.Agency.MaxConcurrentTasks < 1 || c.Agency.MaxConcurrentTasks > 16 {
+		return fmt.Errorf("%w: agency.max_concurrent_tasks must be 1-16, got %d", ErrConfig, c.Agency.MaxConcurrentTasks)
+	}
+	if c.Agency.CloudTokenDailyLimit < 0 {
+		return fmt.Errorf("%w: agency.cloud_token_daily_limit must be >= 0, got %d", ErrConfig, c.Agency.CloudTokenDailyLimit)
+	}
+	if !validAgencyNotificationPolicy(c.Agency.NotificationPolicy) {
+		return fmt.Errorf("%w: agency.notification_policy must be one of summary_only, every_action, silent_audit, got %q", ErrConfig, c.Agency.NotificationPolicy)
+	}
+	if c.Mechanic.QuarantineRetentionDays < 1 {
+		return fmt.Errorf("%w: mechanic.quarantine_retention_days must be > 0", ErrConfig)
+	}
+	if c.Channels.Email != nil {
+		if !validMailSecurity(c.Channels.Email.IMAPSecurity) {
+			return fmt.Errorf("%w: channels.email.imap_security must be one of auto, tls, plain, got %q", ErrConfig, c.Channels.Email.IMAPSecurity)
+		}
+		if !validMailSecurity(c.Channels.Email.POP3Security) {
+			return fmt.Errorf("%w: channels.email.pop3_security must be one of auto, tls, plain, got %q", ErrConfig, c.Channels.Email.POP3Security)
+		}
+	}
+
 	// Session scope mode.
 	switch c.Session.ScopeMode {
 	case "agent", "peer", "group":
@@ -181,6 +232,24 @@ func WarnEmptyFilesystemAllowlistFailureOpen(c *Config) {
 		return
 	}
 	log.Warn().Msg("security.filesystem.deny_on_empty_allowlist=false: empty tool allowlist will not deny all paths (fail-open); confirm security.filesystem settings are intentional")
+}
+
+func validCameraRetention(value string) bool {
+	switch strings.TrimSpace(value) {
+	case CameraRetentionUnknown, CameraRetentionEphemeral, CameraRetentionPersisted, CameraRetentionRedacted:
+		return true
+	default:
+		return false
+	}
+}
+
+func validMailSecurity(value string) bool {
+	switch strings.TrimSpace(value) {
+	case "", MailSecurityAuto, MailSecurityTLS, MailSecurityPlain:
+		return true
+	default:
+		return false
+	}
 }
 
 // NormalizePaths expands ~ in all path-valued fields.

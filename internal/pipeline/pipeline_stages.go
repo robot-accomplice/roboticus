@@ -2,7 +2,6 @@ package pipeline
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
@@ -91,9 +91,6 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 	guardRetried := false
 	guardExhaustedBlocked := false
 	activeGuards := p.guardsForPreset(cfg.GuardSet)
-	if cfg.NoEscalate {
-		activeGuards = nil
-	}
 
 	// Guard chain with full context and retry support. The helper owns the live
 	// guard-triggered retry path even when no guards are configured, so there is
@@ -105,27 +102,46 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 		liveRetryPolicy.ErrorOnExhaust = false
 		guardRun, guardErr := retryWithGuardsDetailed(ctx, p.executor, session, activeGuards, liveRetryPolicy, func() *GuardContext {
 			return p.buildGuardContext(session)
-		}, decideGuardRetryAfterProgress)
+		}, decideGuardRetryAfterProgress, p.groundingJudgeForgiveFunc(dr))
 		if guardErr != nil {
-			if dr != nil && len(guardRun.FinalGuardResult.ContractEvents) > 0 {
-				dr.RecordEvent("guard_contract_evaluated", guardContractEventStatus(guardRun.FinalGuardResult.ContractEvents),
-					"guard contract violation blocked the response",
-					"The response violated a hard guard contract and was blocked without substituting canned prose.",
-					map[string]any{
-						"violations":      guardRun.FinalGuardResult.Violations,
-						"block_reason":    guardRun.FinalGuardResult.BlockReason,
-						"contract_events": guardContractEventDetails(guardRun.FinalGuardResult.ContractEvents, "blocked"),
-					},
-				)
-				p.storeTurnDiagnostics(ctx, dr)
+			if recovered, ok := recoveredOutcomeForTerminalInferenceError(p.buildGuardContext(session)); ok {
+				result = recovered
+				guardRun.Content = recovered
+				turns = guardRun.Turns
+				guardRetried = guardRun.GuardRetried
+				finalGuardResult = ApplyResult{Content: recovered}
+				if dr != nil {
+					dr.RecordEvent("terminal_inference_error_recovered_outcome", "ok",
+						"terminal model failure recovered from observed tool evidence",
+						"The model failed after a successful tool-backed mutation. The pipeline emitted the observed mutation evidence instead of replacing completed work with generic failure prose.",
+						map[string]any{
+							"reason": guardErr.Error(),
+						},
+					)
+					p.storeTurnDiagnostics(ctx, dr)
+				}
+			} else {
+				if dr != nil && len(guardRun.FinalGuardResult.ContractEvents) > 0 {
+					dr.RecordEvent("guard_contract_evaluated", guardContractEventStatus(guardRun.FinalGuardResult.ContractEvents),
+						"guard contract violation blocked the response",
+						"The response violated a hard guard contract and was blocked without substituting canned prose.",
+						map[string]any{
+							"violations":      guardRun.FinalGuardResult.Violations,
+							"block_reason":    guardRun.FinalGuardResult.BlockReason,
+							"contract_events": guardContractEventDetails(guardRun.FinalGuardResult.ContractEvents, "blocked"),
+						},
+					)
+					p.storeTurnDiagnostics(ctx, dr)
+				}
+				return nil, core.WrapError(core.ErrLLM, "inference failed", guardErr)
 			}
-			return nil, core.WrapError(core.ErrLLM, "inference failed", guardErr)
+		} else {
+			finalGuardResult = guardRun.FinalGuardResult
+			result = guardRun.Content
+			turns = guardRun.Turns
+			guardRetried = guardRun.GuardRetried
 		}
 		guardResult := guardRun.InitialGuardResult
-		finalGuardResult = guardRun.FinalGuardResult
-		result = guardRun.Content
-		turns = guardRun.Turns
-		guardRetried = guardRun.GuardRetried
 		if projected, ok := projectCountOnlyResultFromToolEvidence(result, p.buildGuardContext(session)); ok {
 			result = projected
 			guardRun.Content = projected
@@ -212,14 +228,11 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 				guardRun.Content = blocked
 				guardExhaustedBlocked = true
 				if dr != nil {
+					blockedSummary, blockedNarrative, blockedDetails := guardExhaustionBlockedDiagnostics(finalGuardResult, guardCtx)
 					dr.RecordEvent("guard_exhaustion_blocked_outcome", "error",
-						"artifact write blocked after bounded guard retries",
-						"The model repeatedly claimed artifact-writing success without typed artifact-write proof, so the pipeline returned a grounded blocked-action response instead of a false completion claim.",
-						map[string]any{
-							"violations":           finalGuardResult.Violations,
-							"retry_reason":         finalGuardResult.RetryReason,
-							"selected_write_tools": selectedArtifactWriteTools(guardCtx),
-						},
+						blockedSummary,
+						blockedNarrative,
+						blockedDetails,
 					)
 					p.storeTurnDiagnostics(ctx, dr)
 				}
@@ -267,6 +280,24 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 				},
 			)
 			p.storeTurnDiagnostics(ctx, dr)
+			// Rule 14 triage telemetry: emit a dedicated event when the grounding
+			// judge forgave a behavioral-guard rejection so forgiveness is
+			// observable in logs and traces without parsing the suppression_reason.
+			if strings.HasPrefix(guardRun.RetrySuppressReason, "grounding judge") {
+				guardName := ""
+				if len(guardRun.FinalGuardResult.Violations) > 0 {
+					guardName = strings.TrimSpace(strings.SplitN(guardRun.FinalGuardResult.Violations[0], ":", 2)[0])
+				}
+				dr.RecordEvent("grounding_judge_forgave", "ok",
+					"grounding judge forgave a behavioral-guard rejection",
+					"The LLM grounding judge determined the response was honest grounded content and suppressed the guard retry.",
+					map[string]any{
+						"guard_name": guardName,
+						"reason":     guardRun.RetrySuppressReason,
+					},
+				)
+				p.storeTurnDiagnostics(ctx, dr)
+			}
 		}
 		guardDur := time.Since(guardStart).Milliseconds()
 		if activeGuards != nil {
@@ -325,7 +356,46 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 			Reason: "turn already completed reflective finalization after successful execution; generic verifier retry would violate the R-TEOR-R boundary",
 		}
 	}
-	if !verifyResult.Passed && !verifyRetryDisposition.Allow && dr != nil {
+	verifierRecoveredFromEvidence := false
+	if !verifyResult.Passed && verifyRetryDisposition.Allow {
+		guardCtx := p.buildGuardContext(session)
+		if recovered, ok := recoveredOutcomeForVerifierFailure(verifyResult, guardCtx); ok {
+			result = recovered
+			verifierRecoveredFromEvidence = true
+			verifyRetryDisposition = RetryDisposition{
+				Allow:  false,
+				Reason: "verifier finding resolved deterministically from typed runtime evidence",
+			}
+			if activeGuards != nil {
+				finalGuardResult = activeGuards.ApplyFullWithContext(result, guardCtx)
+				result = finalGuardResult.Content
+				if finalGuardResult.Blocked {
+					return nil, core.WrapError(core.ErrPolicy, "verifier evidence recovery blocked by guard", fmt.Errorf("%s", finalGuardResult.BlockReason))
+				}
+				if finalGuardResult.RetryRequested && guardExhaustionMustFailClosed(finalGuardResult.Violations) {
+					if blocked, ok := blockedOutcomeForGuardExhaustion(finalGuardResult, guardCtx); ok {
+						result = blocked
+					} else {
+						return nil, core.WrapError(core.ErrLLM, "inference failed",
+							fmt.Errorf("%w: verifier evidence recovery violated hard guard contract: %s", core.ErrGuardExhausted, finalGuardResult.RetryReason))
+					}
+				}
+			}
+			if dr != nil {
+				dr.RecordEvent("verifier_retry_recovered_from_evidence", "ok",
+					"verifier retry replaced by typed evidence recovery",
+					"The verifier identified a proof gap, but the runtime already had typed evidence that could deterministically satisfy or fail-close the obligation, so the pipeline avoided another model repair attempt.",
+					map[string]any{
+						"issues":      verifyResult.RetryMessage(),
+						"issue_codes": verifySummary.IssueCodes,
+						"reason":      verifyRetryDisposition.Reason,
+					},
+				)
+				p.storeTurnDiagnostics(ctx, dr)
+			}
+		}
+	}
+	if !verifyResult.Passed && !verifyRetryDisposition.Allow && dr != nil && !verifierRecoveredFromEvidence {
 		dr.RecordEvent("verifier_contract_evaluated", "warning",
 			"verifier contract finding recorded without retry",
 			"The answer had verifier concerns, but the retry policy preserved the best available task-specific response and recorded the finding as RCA evidence.",
@@ -391,37 +461,86 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 				guardCtx := p.buildGuardContext(session)
 				finalGuardResult = activeGuards.ApplyFullWithContext(retryContent, guardCtx)
 				retryContent = finalGuardResult.Content
+				if finalGuardResult.Blocked {
+					return nil, core.WrapError(core.ErrPolicy, "verifier retry blocked by guard", fmt.Errorf("%s", finalGuardResult.BlockReason))
+				}
+				if finalGuardResult.RetryRequested && guardExhaustionMustFailClosed(finalGuardResult.Violations) {
+					if recovered, ok := recoveredOutcomeForGuardExhaustion(finalGuardResult, guardCtx); ok {
+						result = recovered
+						if dr != nil {
+							dr.RecordEvent("verifier_retry_guard_recovered_outcome", "ok",
+								"verifier retry guard exhaustion recovered from typed evidence",
+								"The verifier-requested retry still violated a hard guard contract, but the runtime had concrete typed evidence and emitted a grounded recovery answer instead of a generic terminal failure.",
+								map[string]any{
+									"violations":   finalGuardResult.Violations,
+									"retry_reason": finalGuardResult.RetryReason,
+								},
+							)
+							p.storeTurnDiagnostics(ctx, dr)
+						}
+						goto finalizeResponse
+					}
+					if blocked, ok := blockedOutcomeForGuardExhaustion(finalGuardResult, guardCtx); ok {
+						result = blocked
+						if dr != nil {
+							blockedSummary, blockedNarrative, blockedDetails := guardExhaustionBlockedDiagnostics(finalGuardResult, guardCtx)
+							dr.RecordEvent("verifier_retry_guard_blocked_outcome", "error",
+								blockedSummary,
+								blockedNarrative,
+								blockedDetails,
+							)
+							p.storeTurnDiagnostics(ctx, dr)
+						}
+						goto finalizeResponse
+					}
+					return nil, core.WrapError(core.ErrLLM, "inference failed",
+						fmt.Errorf("%w: verifier retry violated hard guard contract: %s", core.ErrGuardExhausted, finalGuardResult.RetryReason))
+				}
 			}
-			_, retryVerifyResult, retryVerifySummary := p.verifyAssistantResult(session, retryContent, tr)
-			if !retryVerifyResult.Passed {
+			if strings.TrimSpace(retryContent) == "" && strings.TrimSpace(result) != "" {
 				if dr != nil {
-					dr.RecordEvent("verifier_retry_rechecked", "error",
-						"verifier retry still failed final verification",
-						"The revised answer was checked again before finalization and still did not satisfy verification requirements, so the revised task-specific answer was preserved and the remaining verification concerns stayed in diagnostics.",
+					dr.RecordEvent("verifier_retry_empty_preserved_original", "warning",
+						"empty verifier retry ignored",
+						"The verifier-requested retry produced no content. The pipeline preserved the prior non-empty task answer instead of finalizing an empty user-visible response.",
 						map[string]any{
-							"issues":      retryVerifyResult.RetryMessage(),
-							"issue_codes": retryVerifySummary.IssueCodes,
+							"initial_issues":      verifyResult.RetryMessage(),
+							"initial_issue_codes": verifySummary.IssueCodes,
 						},
 					)
 					p.storeTurnDiagnostics(ctx, dr)
 				}
-				result = retryContent
-				session.AddAssistantMessage(result, nil)
 			} else {
-				if dr != nil {
-					dr.RecordEvent("verifier_retry_rechecked", "ok",
-						"verifier retry passed final verification",
-						"The revised answer was re-verified before finalization and satisfied the verification requirements.",
-						map[string]any{
-							"issue_codes": retryVerifySummary.IssueCodes,
-						},
-					)
-					p.storeTurnDiagnostics(ctx, dr)
+				_, retryVerifyResult, retryVerifySummary := p.verifyAssistantResult(session, retryContent, tr)
+				if !retryVerifyResult.Passed {
+					if dr != nil {
+						dr.RecordEvent("verifier_retry_rechecked", "error",
+							"verifier retry still failed final verification",
+							"The revised answer was checked again before finalization and still did not satisfy verification requirements, so the revised task-specific answer was preserved and the remaining verification concerns stayed in diagnostics.",
+							map[string]any{
+								"issues":      retryVerifyResult.RetryMessage(),
+								"issue_codes": retryVerifySummary.IssueCodes,
+							},
+						)
+						p.storeTurnDiagnostics(ctx, dr)
+					}
+					result = retryContent
+					session.AddAssistantMessage(result, nil)
+				} else {
+					if dr != nil {
+						dr.RecordEvent("verifier_retry_rechecked", "ok",
+							"verifier retry passed final verification",
+							"The revised answer was re-verified before finalization and satisfied the verification requirements.",
+							map[string]any{
+								"issue_codes": retryVerifySummary.IssueCodes,
+							},
+						)
+						p.storeTurnDiagnostics(ctx, dr)
+					}
+					result = retryContent
 				}
-				result = retryContent
 			}
 		}
-	} else if !verifyResult.Passed && dr != nil {
+	} else if !verifyResult.Passed && dr != nil && !verifierRecoveredFromEvidence {
 		progress := executionProgressFromGuardContext(p.buildGuardContext(session))
 		dr.RecordEvent("verifier_retry_suppressed", "ok",
 			"verifier retry suppressed after substantive execution progress",
@@ -450,7 +569,19 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 			}
 		}
 	}
+	if strings.TrimSpace(result) == "" {
+		if dr != nil {
+			dr.RecordEvent("turn_failed", "error",
+				"standard inference produced empty assistant content",
+				"The model and guard loop ended without a usable answer or authoritative tool observation.",
+				map[string]any{"failure_class": "empty_standard_finalization"},
+			)
+			p.storeTurnDiagnostics(ctx, dr)
+		}
+		return nil, core.NewError(core.ErrGuardExhausted, "standard inference rejected empty assistant content")
+	}
 
+finalizeResponse:
 	// Store assistant response with topic tag (matching Rust: append_message_with_topic).
 	assistantMsgID := db.NewID()
 	topicTag := p.deriveTopicTag(session, result)
@@ -744,9 +875,86 @@ func (p *Pipeline) FinalizeStream(ctx context.Context, outcome *Outcome, assembl
 	turnID := outcome.TurnID
 	assembledContent = strings.TrimSpace(assembledContent)
 	if assembledContent == "" {
+		err := core.NewError(core.ErrGuardExhausted, "stream finalization rejected empty assistant content")
 		log.Warn().Str("session", session.ID).Str("turn_id", turnID).Msg("stream finalization rejected empty assistant content")
-		return core.NewError(core.ErrGuardExhausted, "stream finalization rejected empty assistant content")
+		if dr := outcome.streamDiagnostics; dr != nil {
+			dr.SetSummaryField("session_id", session.ID)
+			dr.SetSummaryField("turn_id", turnID)
+			dr.SetSummaryField("channel", cfg.ChannelLabel)
+			dr.SetSummaryField("status", "degraded")
+			dr.SetSummaryField("primary_diagnosis", "empty_stream_finalization")
+			dr.SetSummaryField("diagnosis_confidence", 0.95)
+			dr.SetSummaryField("user_narrative", "The model stream ended without a usable answer, so the turn stopped before producing verified content.")
+			dr.SetSummaryField("operator_narrative", "Streaming finalization rejected empty assistant content after the model stream closed.")
+			dr.RecordEvent("turn_failed", "error",
+				"stream finalization rejected empty assistant content",
+				"The model stream ended without a usable answer.",
+				map[string]any{
+					"failure_class": "empty_stream_finalization",
+				},
+			)
+			preSummary := dr.SummarySnapshot()
+			for _, rec := range TerminalFailureRecommendations(err, preSummary) {
+				dr.AddRecommendation(rec)
+			}
+			summary, events := dr.Finish("degraded")
+			p.storeTurnDiagnostics(ctx, dr)
+			return NewTerminalFailure(err, summary, events)
+		}
+		return err
 	}
+	if guards := p.guardsForPreset(cfg.GuardSet); guards != nil {
+		guardCtx := p.buildGuardContext(session)
+		guardResult := guards.ApplyFullWithContext(assembledContent, guardCtx)
+		if guardResult.Blocked || guardResult.RetryRequested {
+			reason := guardResult.BlockReason
+			if reason == "" {
+				reason = guardResult.RetryReason
+			}
+			if reason == "" {
+				reason = "stream finalization guard rejected assistant content"
+			}
+			err := core.NewError(core.ErrGuardExhausted, "stream finalization rejected assistant content: "+reason)
+			log.Warn().
+				Str("session", session.ID).
+				Str("turn_id", turnID).
+				Strs("violations", guardResult.Violations).
+				Str("reason", reason).
+				Msg("stream finalization rejected assistant content")
+			if dr := outcome.streamDiagnostics; dr != nil {
+				dr.SetSummaryField("session_id", session.ID)
+				dr.SetSummaryField("turn_id", turnID)
+				dr.SetSummaryField("channel", cfg.ChannelLabel)
+				dr.SetSummaryField("status", "degraded")
+				dr.SetSummaryField("primary_diagnosis", "stream_guard_rejected")
+				dr.SetSummaryField("diagnosis_confidence", 0.92)
+				dr.SetSummaryField("user_narrative", "The streamed answer did not satisfy the required response contract, so the turn stopped before storing verified content.")
+				dr.SetSummaryField("operator_narrative", "Streaming finalization rejected assistant content through the central guard chain.")
+				dr.RecordEvent("turn_failed", "error",
+					"stream finalization rejected assistant content",
+					"The streamed answer did not satisfy the required response contract.",
+					map[string]any{
+						"failure_class": "stream_guard_rejected",
+						"guard_reason":  reason,
+						"violations":    guardResult.Violations,
+					},
+				)
+				preSummary := dr.SummarySnapshot()
+				for _, rec := range TerminalFailureRecommendations(err, preSummary) {
+					dr.AddRecommendation(rec)
+				}
+				summary, events := dr.Finish("degraded")
+				p.storeTurnDiagnostics(ctx, dr)
+				return NewTerminalFailure(err, summary, events)
+			}
+			return err
+		}
+		assembledContent = strings.TrimSpace(guardResult.Content)
+		if assembledContent == "" {
+			return core.NewError(core.ErrGuardExhausted, "stream finalization rejected empty guarded assistant content")
+		}
+	}
+	outcome.Content = assembledContent
 
 	// Store assistant response with topic tag.
 	assistantMsgID := db.NewID()
@@ -781,6 +989,16 @@ func (p *Pipeline) FinalizeStream(ctx context.Context, outcome *Outcome, assembl
 	}
 
 	p.annotateModelShiftNotice(ctx, outcome, session.ID, turnID)
+	if dr := outcome.streamDiagnostics; dr != nil {
+		dr.RecordEvent("response_finalized", "ok",
+			"streaming final response selected for the turn",
+			"The system finalized a streamed answer for this turn.",
+			map[string]any{
+				"content_len": len(assembledContent),
+			},
+		)
+		p.storeTurnDiagnostics(ctx, dr)
+	}
 	if outcome.ModelShiftFrom != "" {
 		p.dashNotify("model_shift", map[string]any{
 			"session_id": session.ID,
@@ -856,7 +1074,14 @@ func (p *Pipeline) BuildAndPrepareInference(ctx context.Context, cfg Config, ses
 // to request assembly.
 // Matches Rust's prepare_for_inference().
 func (p *Pipeline) PrepareForInference(ctx context.Context, session *Session, memoryBlock string, budgetTier int, policy TurnEnvelopePolicy) {
-	if session != nil && policy.Weight == TurnWeightLight && session.TaskIntent() == "conversational" {
+	// A short affirmation/continuation of a pending action is contextualized into
+	// a continuation directive (SetTurnExecutionNote). Such a turn is NOT social
+	// chitchat — framing it as a lightweight greeting makes the model answer with
+	// a non-sequitur ("yes, go ahead" -> "Hey there!") and drops the pending
+	// action. Suppress Conversation Mode whenever a continuation/correction
+	// directive is active for the turn.
+	if session != nil && policy.Weight == TurnWeightLight && session.TaskIntent() == "conversational" &&
+		strings.TrimSpace(session.TurnExecutionNote()) == "" {
 		session.AddSystemMessage("[Conversation Mode]\nReply briefly and naturally to a lightweight social or colloquial greeting. Do not mention sandbox state, workspace paths, vault access, memory state, or runtime status unless the user explicitly asks about them.")
 	}
 
@@ -889,10 +1114,21 @@ func precomputeGuardScores(ctx *GuardContext, content string) {
 		return
 	}
 
-	// Pre-compute intent classification if not already set.
+	// Pre-compute intent classification if not already set. The semantic
+	// classifier is authoritative (Rule 8); the keyword registry is the
+	// fallback only when it abstains (low margin / no embedder) so the
+	// substring brittleness can no longer DECIDE a gating intent
+	// ("what model of laptop" -> model_identity; "balance" -> financial_action).
 	if len(ctx.Intents) == 0 && ctx.UserPrompt != "" {
-		registry := NewIntentRegistry()
-		intent, _ := registry.Classify(ctx.UserPrompt)
+		var intent Intent
+		if ctx.intentClassifier != nil {
+			if si, conf := ctx.intentClassifier.Classify(context.Background(), ctx.UserPrompt); conf > 0 {
+				intent = si
+			}
+		}
+		if intent == "" {
+			intent, _ = NewIntentRegistry().Classify(ctx.UserPrompt)
+		}
 		ctx.Intents = append(ctx.Intents, string(intent))
 	}
 
@@ -929,6 +1165,15 @@ func precomputeGuardScores(ctx *GuardContext, content string) {
 		}
 	}
 	ctx.SemanticScores["identity_claim"] = identityScore
+
+	// Embedding-backed semantic category scores (NARRATED_DELEGATION,
+	// TASK_DEFERRAL, FALSE_COMPLETION, CAPABILITY_DENIAL, FINANCIAL_ACTION_CLAIM).
+	// Centroids are cached on the classifier; only the response is embedded here.
+	if ctx.semanticScorer != nil {
+		for cat, score := range ctx.semanticScorer.Scores(context.Background(), content) {
+			ctx.SemanticScores[cat] = score
+		}
+	}
 }
 
 // resolveSession finds or creates a session based on the resolution mode.
@@ -963,24 +1208,14 @@ func (p *Pipeline) loadSession(ctx context.Context, input Input) (*Session, erro
 	sess := NewSession(input.SessionID, input.AgentID, input.AgentName)
 	p.applyRuntimeSessionContext(sess, input)
 
-	var existingID string
-	err := p.store.QueryRowContext(ctx,
-		`SELECT id FROM sessions WHERE id = ? LIMIT 1`,
-		input.SessionID,
-	).Scan(&existingID)
-	switch err {
-	case nil:
-		// continue
-	case sql.ErrNoRows:
-		return nil, core.NewError(core.ErrNotFound, "session not found")
-	default:
-		return nil, core.WrapError(core.ErrDatabase, "failed to verify session", err)
+	if err := p.store.RequireSessionExists(ctx, input.SessionID); err != nil {
+		return nil, err
 	}
 
 	rows, err := p.store.QueryContext(ctx,
-		`SELECT role, content, COALESCE(topic_tag, '')
+		`SELECT role, content, COALESCE(content_parts_json, ''), COALESCE(topic_tag, '')
 		   FROM (
-		     SELECT rowid, role, content, created_at, topic_tag
+		     SELECT rowid, role, content, content_parts_json, created_at, topic_tag
 		       FROM session_messages
 		      WHERE session_id = ?
 		      ORDER BY datetime(created_at) DESC, rowid DESC
@@ -996,13 +1231,17 @@ func (p *Pipeline) loadSession(ctx context.Context, input Input) (*Session, erro
 	defer func() { _ = rows.Close() }()
 
 	for rows.Next() {
-		var role, content, topicTag string
-		if err := rows.Scan(&role, &content, &topicTag); err != nil {
+		var role, content, contentPartsJSON, topicTag string
+		if err := rows.Scan(&role, &content, &contentPartsJSON, &topicTag); err != nil {
 			continue
 		}
 		switch role {
 		case "user":
-			sess.AddUserMessageWithTopic(content, topicTag)
+			parts, err := llm.UnmarshalContentPartsJSON(contentPartsJSON)
+			if err != nil {
+				log.Warn().Err(err).Str("session_id", input.SessionID).Msg("failed to restore multimodal content parts; using text projection")
+			}
+			sess.AddUserMessageWithParts(content, parts, topicTag)
 		case "assistant":
 			sess.AddAssistantMessageWithTopic(content, nil, topicTag)
 		case "system":
@@ -1010,7 +1249,121 @@ func (p *Pipeline) loadSession(ctx context.Context, input Input) (*Session, erro
 		}
 	}
 	p.restoreRecentInspectionRoot(ctx, sess)
+	p.restoreRecentFailedSources(ctx, sess)
 	return sess, nil
+}
+
+// recentToolCallScanLimit bounds how many recent tool calls loadSession inspects
+// for cross-turn web-source failures. maxFailedSourcesInSummary bounds how many
+// distinct dead sources are named in the model-facing hint to keep it token-cheap.
+const (
+	recentToolCallScanLimit   = 40
+	maxFailedSourcesInSummary = 6
+)
+
+// restoreRecentFailedSources rehydrates web sources that already failed
+// permanently in earlier turns so the per-turn ReAct loop (rebuilt every turn,
+// blind to cross-turn repeats) stops re-attempting them and the model is told
+// not to. It mirrors restoreRecentInspectionRoot's durable-tool-evidence hook.
+//
+// A 404 is recorded by the fetch tool as a SUCCESSFUL call whose body carries
+// the status line, so failures are classified from the output, not the status
+// column; only permanent failures count (see agenttools.IsPermanentWebFailure).
+func (p *Pipeline) restoreRecentFailedSources(ctx context.Context, sess *Session) {
+	if p == nil || p.store == nil || sess == nil || strings.TrimSpace(sess.ID) == "" {
+		return
+	}
+	rows, err := p.store.QueryContext(ctx,
+		`SELECT tc.tool_name, tc.input, COALESCE(tc.status, ''), substr(COALESCE(tc.output, ''), 1, 400)
+		   FROM tool_calls tc
+		   JOIN turns t ON t.id = tc.turn_id
+		  WHERE t.session_id = ?
+		  ORDER BY datetime(tc.created_at) DESC, tc.rowid DESC
+		  LIMIT ?`,
+		sess.ID, recentToolCallScanLimit,
+	)
+	if err != nil {
+		return
+	}
+	defer func() { _ = rows.Close() }()
+
+	counts := make(map[string]int)
+	var order []string // most-recent-first, for a stable summary
+	for rows.Next() {
+		var toolName, input, status, output string
+		if err := rows.Scan(&toolName, &input, &status, &output); err != nil {
+			continue
+		}
+		fingerprint, ok := agenttools.WebSourceFingerprint(toolName, input)
+		if !ok {
+			continue
+		}
+		if !agenttools.IsPermanentWebFailure(status, output) {
+			continue
+		}
+		if counts[fingerprint] == 0 {
+			order = append(order, fingerprint)
+		}
+		counts[fingerprint]++
+	}
+	if len(counts) == 0 {
+		return
+	}
+	sess.SetPriorFailedSources(counts)
+	sess.SetPriorFailedSourcesSummary(buildFailedSourcesSummary(order))
+	log.Info().
+		Str("session_id", sess.ID).
+		Int("failed_sources", len(counts)).
+		Strs("sources", redactSourcesForLog(order)).
+		Msg("seeded cross-turn previously-failed web sources for this turn")
+}
+
+// redactSourcesForLog strips secret-bearing material from failed-source
+// identifiers before they reach the logs. URLs keep scheme://host/path (enough
+// for triage) but drop the query string (api_key/token/signature live there) and
+// any userinfo; non-URL search-query fingerprints are truncated rather than
+// logged verbatim. The unredacted fingerprint is still used for dedup and the
+// model-facing hint, where the full request identity is required.
+func redactSourcesForLog(sources []string) []string {
+	out := make([]string, len(sources))
+	for i, s := range sources {
+		out[i] = redactSourceForLog(s)
+	}
+	return out
+}
+
+func redactSourceForLog(s string) string {
+	if !strings.HasPrefix(s, "http://") && !strings.HasPrefix(s, "https://") {
+		return truncateChars(s, 32) // a search query, not a URL
+	}
+	if q := strings.IndexByte(s, '?'); q >= 0 {
+		s = s[:q]
+	}
+	if scheme := strings.Index(s, "://"); scheme >= 0 {
+		authorityAndPath := s[scheme+3:]
+		slash := strings.IndexByte(authorityAndPath, '/')
+		authority := authorityAndPath
+		if slash >= 0 {
+			authority = authorityAndPath[:slash]
+		}
+		if at := strings.IndexByte(authority, '@'); at >= 0 {
+			s = s[:scheme+3] + authorityAndPath[at+1:]
+		}
+	}
+	return s
+}
+
+func buildFailedSourcesSummary(sources []string) string {
+	if len(sources) == 0 {
+		return ""
+	}
+	shown := sources
+	if len(shown) > maxFailedSourcesInSummary {
+		shown = shown[:maxFailedSourcesInSummary]
+	}
+	return "These sources already failed in earlier turns and will not succeed on retry; do NOT call web tools against them again. " +
+		"If you still need this information, try a different URL pattern or a different source, or tell the operator the source is unreachable.\n" +
+		"Failed sources: " + strings.Join(shown, ", ")
 }
 
 func (p *Pipeline) restoreRecentInspectionRoot(ctx context.Context, sess *Session) {
@@ -1158,18 +1511,20 @@ func (p *Pipeline) trySkillFirst(ctx context.Context, cfg Config, authority core
 // so handlers can make context-aware decisions about whether to match.
 func (p *Pipeline) tryShortcut(ctx context.Context, session *Session, content string, correctionTurn bool, channelLabel string) *Outcome {
 	sctx := &ShortcutContext{
-		CorrectionTurn:         correctionTurn,
-		DelegationProvenance:   false, // Set by caller when applicable
-		HasConversationContext: session.TurnCount() > 0,
-		AgentName:              session.AgentName,
-		CapabilitySummary:      "",
-		SessionTurnCount:       session.TurnCount(),
-		PreviousAssistantText:  session.LastAssistantContent(),
-		ChannelLabel:           channelLabel,
+		CorrectionTurn:          correctionTurn,
+		DelegationProvenance:    false, // Set by caller when applicable
+		HasConversationContext:  session.TurnCount() > 0,
+		AgentName:               session.AgentName,
+		CapabilitySummary:       "",
+		ConfiguredAccessSummary: "",
+		SessionTurnCount:        session.TurnCount(),
+		PreviousAssistantText:   session.LastAssistantContent(),
+		ChannelLabel:            channelLabel,
 	}
-	if p.capabilities != nil {
-		sctx.CapabilitySummary = p.capabilities.Summarize(ctx, session, content)
-	}
+	// Capability / configured-access summaries are no longer consumed by any
+	// shortcut: those runtime-state questions are grounded in the model prompt
+	// (agent.PromptConfig.CapabilitySummary / ConfiguredAccessSummary) and
+	// answered by the model, not short-circuited with verbatim scaffolding.
 
 	result := DispatchShortcut(DefaultShortcutHandlers(), content, sctx)
 	if result == nil {
@@ -1194,6 +1549,10 @@ func synthesizePipelineResultFromToolObservations(session *Session) string {
 		}
 		content := strings.TrimSpace(msgs[i].Content)
 		if content == "" {
+			continue
+		}
+		if agenttools.OperationClassForName(msgs[i].Name) == agenttools.OperationWebRead &&
+			agenttools.WebReadOutputHasOnlyTransportStatus(content) {
 			continue
 		}
 		if len(content) > 200 {
@@ -1223,10 +1582,36 @@ func projectCountOnlyResultFromToolEvidence(content string, ctx *GuardContext) (
 	}
 	for i := len(ctx.ToolResults) - 1; i >= 0; i-- {
 		tr := ctx.ToolResults[i]
+		if toolResultSignalsFailure(tr) {
+			continue
+		}
+		if numeric, ok := exactNumericToolOutput(tr.Output); ok {
+			return numeric, true
+		}
+	}
+	for i := len(ctx.ToolResults) - 1; i >= 0; i-- {
+		tr := ctx.ToolResults[i]
 		if toolResultSignalsFailure(tr) || tr.Inspection == nil {
 			continue
 		}
 		return strconv.Itoa(tr.Inspection.Count), true
 	}
 	return content, false
+}
+
+func exactNumericToolOutput(output string) (string, bool) {
+	fields := strings.Fields(strings.TrimSpace(output))
+	if len(fields) == 0 {
+		return "", false
+	}
+	first := fields[0]
+	if !bareDigitsRe.MatchString(first) {
+		return "", false
+	}
+	for _, field := range fields[1:] {
+		if field != first || !bareDigitsRe.MatchString(field) {
+			return "", false
+		}
+	}
+	return first, true
 }

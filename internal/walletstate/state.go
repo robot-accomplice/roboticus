@@ -3,6 +3,8 @@ package walletstate
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"fmt"
 	"strings"
 
 	"roboticus/internal/db"
@@ -36,6 +38,11 @@ type Address struct {
 	Address string `json:"address"`
 	ChainID int    `json:"chain_id"`
 	Network string `json:"network"`
+}
+
+type ServiceTaskTransition struct {
+	PaymentTxHash string
+	FailureReason string
 }
 
 func EmptyBalance() Balance {
@@ -106,13 +113,80 @@ func ReadAddress(ctx context.Context, store *db.Store) (Address, error) {
 	var value string
 	row := db.NewRouteQueries(store).GetIdentityValue(ctx, "wallet_address")
 	if err := row.Scan(&value); err != nil {
-		if err == sql.ErrNoRows || isMissingTableError(err) {
+		if errors.Is(err, sql.ErrNoRows) || isMissingTableError(err) {
 			return address, nil
 		}
 		return address, err
 	}
 	address.Address = value
 	return address, nil
+}
+
+func ReadSwaps(ctx context.Context, store *db.Store) (map[string]any, error) {
+	tasks, err := readServiceTasks(ctx, store, "%swap%")
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"swap_tasks": tasks}, nil
+}
+
+func ReadTaxPayouts(ctx context.Context, store *db.Store) (map[string]any, error) {
+	tasks, err := readServiceTasks(ctx, store, "%tax%")
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"tax_tasks": tasks}, nil
+}
+
+func TransitionServiceTask(ctx context.Context, store *db.Store, id, status string, transitions ...ServiceTaskTransition) (map[string]string, error) {
+	if store == nil {
+		return nil, errors.New("service task database unavailable")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	id = strings.TrimSpace(id)
+	status = strings.TrimSpace(status)
+	if id == "" {
+		return nil, fmt.Errorf("%w: id is required", db.ErrNoRowsAffected)
+	}
+	if status == "" {
+		return nil, errors.New("service task status is required")
+	}
+	var transition ServiceTaskTransition
+	if len(transitions) > 0 {
+		transition = transitions[0]
+	}
+	transition.PaymentTxHash = strings.TrimSpace(transition.PaymentTxHash)
+	transition.FailureReason = strings.TrimSpace(transition.FailureReason)
+	if err := db.NewServiceRequestsRepository(store).UpdateStatusDetails(ctx, id, status, transition.PaymentTxHash, transition.FailureReason); err != nil {
+		return nil, err
+	}
+	result := map[string]string{"id": id, "status": status}
+	if transition.PaymentTxHash != "" {
+		result["payment_tx_hash"] = transition.PaymentTxHash
+	}
+	if transition.FailureReason != "" {
+		result["failure_reason"] = transition.FailureReason
+	}
+	return result, nil
+}
+
+func readServiceTasks(ctx context.Context, store *db.Store, pattern string) ([]map[string]any, error) {
+	if store == nil {
+		return []map[string]any{}, nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	tasks, err := db.NewServiceRequestsRepository(store).ListByServicePattern(ctx, pattern, 20)
+	if err != nil {
+		return nil, err
+	}
+	if tasks == nil {
+		return []map[string]any{}, nil
+	}
+	return tasks, nil
 }
 
 func isMissingTableError(err error) bool {

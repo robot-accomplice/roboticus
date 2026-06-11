@@ -264,12 +264,13 @@ func (gc *GuardChain) GuardIndex(name string) int {
 
 // --- Built-in Guards ---
 
-// EmptyResponseGuard catches empty or whitespace-only responses.
+// EmptyResponseGuard catches empty or structurally-empty responses.
 type EmptyResponseGuard struct{}
 
 func (g *EmptyResponseGuard) Name() string { return "empty_response" }
 func (g *EmptyResponseGuard) Check(content string) GuardResult {
-	if strings.TrimSpace(content) == "" {
+	trimmed := strings.TrimSpace(content)
+	if trimmed == "" || isStructurallyEmptyResponse(trimmed) {
 		return GuardResult{
 			Passed:        false,
 			Retry:         true,
@@ -279,6 +280,36 @@ func (g *EmptyResponseGuard) Check(content string) GuardResult {
 		}
 	}
 	return GuardResult{Passed: true, Content: content}
+}
+
+func isStructurallyEmptyResponse(content string) bool {
+	if strings.TrimSpace(stripFencedCodeBlocks(content)) != "" {
+		return false
+	}
+	hasFence := false
+	hasFenceContent := false
+	inFence := false
+	fenceMarker := ""
+	for _, line := range strings.Split(content, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if !inFence {
+			if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+				hasFence = true
+				inFence = true
+				fenceMarker = trimmed[:3]
+			}
+			continue
+		}
+		if strings.HasPrefix(trimmed, fenceMarker) {
+			inFence = false
+			fenceMarker = ""
+			continue
+		}
+		if trimmed != "" {
+			hasFenceContent = true
+		}
+	}
+	return hasFence && !hasFenceContent
 }
 
 // SystemPromptLeakGuard catches accidental system prompt disclosure.
@@ -295,6 +326,14 @@ func NewSystemPromptLeakGuard(markers ...string) *SystemPromptLeakGuard {
 			"## Tool Use",
 			"## Safety",
 			"You are an autonomous AI agent",
+			// Runtime-owned grounding scaffolding (capability + configured-access
+			// snapshots). These are model-facing context, never a user answer; if
+			// the model echoes them, re-infer for a clean reply. See
+			// configuredAccessAuthoritativeStateMarker.
+			"## Capability Snapshot",
+			"## Configured Access",
+			configuredAccessAuthoritativeStateMarker,
+			configuredAccessNoInferDirective,
 		}
 	}
 	return &SystemPromptLeakGuard{markers: markers}

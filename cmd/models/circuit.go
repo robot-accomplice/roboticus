@@ -1,10 +1,17 @@
 package models
 
 import (
+	"context"
 	"fmt"
-	"roboticus/cmd/internal/cmdutil"
+	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
+
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
+	"roboticus/internal/daemoncontrol"
 )
 
 var circuitCmd = &cobra.Command{
@@ -16,20 +23,15 @@ var circuitStatusCmd = &cobra.Command{
 	Use:   "status",
 	Short: "Show circuit breaker status for all providers",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIGet("/api/breaker/status")
+		client, err := circuitControlClient()
 		if err != nil {
 			return err
 		}
-		breakers, ok := data["breakers"].([]any)
-		if !ok {
-			cmdutil.PrintJSON(data)
-			return nil
+		status, err := client.BreakerStatus(commandContext(cmd))
+		if err != nil {
+			return err
 		}
-		for _, b := range breakers {
-			bm, _ := b.(map[string]any)
-			fmt.Printf("%-20v state=%-8v failures=%v\n",
-				bm["provider"], bm["state"], bm["failures"])
-		}
+		cmdutil.OutputResult(status, printBreakerStatus)
 		return nil
 	},
 }
@@ -39,18 +41,79 @@ var circuitResetCmd = &cobra.Command{
 	Short: "Reset the circuit breaker for a provider",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIPost("/api/breaker/reset/"+args[0], nil)
+		client, err := circuitControlClient()
 		if err != nil {
 			return err
 		}
-		fmt.Printf("Circuit breaker for %q reset.\n", args[0])
-		if data != nil {
-			cmdutil.PrintJSON(data)
+		result, err := client.ResetBreaker(commandContext(cmd), args[0])
+		if err != nil {
+			return err
 		}
+		cmdutil.OutputResult(result, func(any) {
+			fmt.Printf("reset circuit breaker for %s\n", args[0])
+		})
 		return nil
 	},
 }
 
 func init() {
 	circuitCmd.AddCommand(circuitStatusCmd, circuitResetCmd)
+}
+
+func circuitControlClient() (daemoncontrol.Client, error) {
+	cfg, err := cmdutil.LoadConfig()
+	if err != nil {
+		return daemoncontrol.Client{}, err
+	}
+	endpoint := strings.TrimSpace(viper.GetString("gateway.url"))
+	if endpoint == "" {
+		bind := strings.TrimSpace(cfg.Server.Bind)
+		if bind == "" || bind == "0.0.0.0" || bind == "::" {
+			bind = "127.0.0.1"
+		}
+		port := cfg.Server.Port
+		if port == 0 {
+			port = core.DefaultServerPort
+		}
+		endpoint = fmt.Sprintf("http://%s:%d", bind, port)
+	}
+	return daemoncontrol.Client{
+		Endpoint: endpoint,
+		Timeout:  10 * time.Second,
+	}, nil
+}
+
+func printBreakerStatus(data any) {
+	payload, ok := data.(map[string]any)
+	if !ok {
+		cmdutil.PrintJSON(data)
+		return
+	}
+	breakers, ok := payload["breakers"].(map[string]any)
+	if !ok {
+		cmdutil.PrintJSON(data)
+		return
+	}
+	rows := make([][]string, 0, len(breakers))
+	for provider, raw := range breakers {
+		state := "unknown"
+		failures := ""
+		if entry, ok := raw.(map[string]any); ok {
+			if value, ok := entry["state"].(string); ok && value != "" {
+				state = value
+			}
+			if value, ok := entry["failures"].(float64); ok {
+				failures = fmt.Sprintf("%.0f", value)
+			}
+		}
+		rows = append(rows, []string{provider, state, failures})
+	}
+	cmdutil.OutputTable([]string{"provider", "state", "failures"}, rows)
+}
+
+func commandContext(cmd *cobra.Command) context.Context {
+	if ctx := cmd.Context(); ctx != nil {
+		return ctx
+	}
+	return context.Background()
 }

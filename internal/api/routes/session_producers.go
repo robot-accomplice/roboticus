@@ -1,0 +1,273 @@
+package routes
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"strings"
+
+	"roboticus/internal/db"
+)
+
+const (
+	defaultSessionListLimit    = 100
+	defaultSessionMessageLimit = 200
+)
+
+// BuildSessionsPayload returns the canonical session-list read model used by
+// both external REST routes and first-party WebSocket topics.
+func BuildSessionsPayload(ctx context.Context, store *db.Store, opts SessionListOptions) (map[string]any, error) {
+	if store == nil {
+		return nil, fmt.Errorf("session store is unavailable")
+	}
+	limit := opts.Limit
+	if limit <= 0 {
+		limit = defaultSessionListLimit
+	}
+	rq := db.NewRouteQueries(store)
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if opts.HasFlightRecords {
+		rows, err = rq.ListSessionsWithFlightRecords(ctx, limit)
+	} else {
+		rows, err = rq.ListSessions(ctx, limit)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	sessions := make([]map[string]any, 0)
+	for rows.Next() {
+		var id, agentID, scopeKey, status, createdAt, updatedAt string
+		var nickname *string
+		var turnCount, messageCount, traceCount, snapshotCount, totalTokens int64
+		var totalCost float64
+		var lastActivityAt string
+		if err := rows.Scan(
+			&id,
+			&agentID,
+			&scopeKey,
+			&status,
+			&nickname,
+			&createdAt,
+			&updatedAt,
+			&turnCount,
+			&messageCount,
+			&traceCount,
+			&snapshotCount,
+			&totalTokens,
+			&totalCost,
+			&lastActivityAt,
+		); err != nil {
+			return nil, fmt.Errorf("failed to read session row: %w", err)
+		}
+		session := map[string]any{
+			"id":               id,
+			"agent_id":         agentID,
+			"scope":            scopeKey,
+			"status":           status,
+			"created_at":       createdAt,
+			"updated_at":       updatedAt,
+			"turn_count":       turnCount,
+			"message_count":    messageCount,
+			"trace_count":      traceCount,
+			"snapshot_count":   snapshotCount,
+			"total_tokens":     totalTokens,
+			"total_cost":       totalCost,
+			"last_activity_at": lastActivityAt,
+		}
+		if nickname != nil {
+			session["nickname"] = *nickname
+		}
+		sessions = append(sessions, session)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return map[string]any{"sessions": sessions}, nil
+}
+
+// SessionListOptions configures the canonical session-list read model.
+type SessionListOptions struct {
+	HasFlightRecords bool
+	Limit            int
+}
+
+// BuildSessionDetailPayload returns one session's chat detail read model.
+func BuildSessionDetailPayload(ctx context.Context, store *db.Store, sessionID string) (map[string]any, error) {
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		return nil, fmt.Errorf("session_id is required")
+	}
+	if store == nil {
+		return nil, fmt.Errorf("session store is unavailable")
+	}
+	rq := db.NewRouteQueries(store)
+	session, err := buildSessionPayload(ctx, rq, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	messages, err := buildSessionMessagesPayload(ctx, rq, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	turns, err := buildSessionTurnsPayload(ctx, rq, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	feedback, err := buildSessionFeedbackPayload(ctx, rq, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"session":  session,
+		"messages": messages,
+		"turns":    turns,
+		"feedback": feedback,
+	}, nil
+}
+
+func buildSessionPayload(ctx context.Context, rq *db.RouteQueries, sessionID string) (map[string]any, error) {
+	row := rq.GetSession(ctx, sessionID)
+	var id, agentID, scopeKey, status, createdAt, updatedAt string
+	var nickname *string
+	if err := row.Scan(&id, &agentID, &scopeKey, &status, &nickname, &createdAt, &updatedAt); err != nil {
+		return nil, fmt.Errorf("session not found")
+	}
+	session := map[string]any{
+		"id":         id,
+		"agent_id":   agentID,
+		"scope":      scopeKey,
+		"status":     status,
+		"created_at": createdAt,
+		"updated_at": updatedAt,
+	}
+	if nickname != nil {
+		session["nickname"] = *nickname
+	}
+	return session, nil
+}
+
+func buildSessionMessagesPayload(ctx context.Context, rq *db.RouteQueries, sessionID string) ([]map[string]string, error) {
+	rows, err := rq.SessionMessages(ctx, sessionID, defaultSessionMessageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	messages := make([]map[string]string, 0)
+	for rows.Next() {
+		var id, role, content, createdAt string
+		if err := rows.Scan(&id, &role, &content, &createdAt); err != nil {
+			return nil, fmt.Errorf("failed to read session message row: %w", err)
+		}
+		messages = append(messages, map[string]string{
+			"id":         id,
+			"role":       role,
+			"content":    content,
+			"created_at": createdAt,
+		})
+	}
+	return messages, rows.Err()
+}
+
+func buildSessionTurnsPayload(ctx context.Context, rq *db.RouteQueries, sessionID string) ([]map[string]any, error) {
+	rows, err := rq.SessionTurnsWithMessages(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	turns := make([]map[string]any, 0)
+	for rows.Next() {
+		var id, role, content, createdAt, model string
+		var cost float64
+		var tokensIn, tokensOut int64
+		if err := rows.Scan(&id, &role, &content, &createdAt, &model, &cost, &tokensIn, &tokensOut); err != nil {
+			return nil, fmt.Errorf("failed to read session turn row: %w", err)
+		}
+		turns = append(turns, map[string]any{
+			"id": id, "role": role, "content": content, "created_at": createdAt,
+			"model": model, "cost": cost, "tokens_in": tokensIn, "tokens_out": tokensOut,
+		})
+	}
+	return turns, rows.Err()
+}
+
+func buildSessionFeedbackPayload(ctx context.Context, rq *db.RouteQueries, sessionID string) ([]map[string]any, error) {
+	rows, err := rq.SessionFeedback(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	feedback := make([]map[string]any, 0)
+	for rows.Next() {
+		var id, turnID, source, createdAt string
+		var grade int
+		var comment *string
+		if err := rows.Scan(&id, &turnID, &grade, &source, &comment, &createdAt); err != nil {
+			return nil, fmt.Errorf("failed to read session feedback row: %w", err)
+		}
+		row := map[string]any{
+			"id": id, "turn_id": turnID, "grade": grade,
+			"source": source, "created_at": createdAt,
+		}
+		if comment != nil {
+			row["comment"] = *comment
+		}
+		feedback = append(feedback, row)
+	}
+	return feedback, rows.Err()
+}
+
+// CreateSessionRecord creates a session through the shared session repository.
+func CreateSessionRecord(ctx context.Context, store *db.Store, agentID, scope string) (map[string]string, error) {
+	if store == nil {
+		return nil, fmt.Errorf("session store is unavailable")
+	}
+	agentID = strings.TrimSpace(agentID)
+	if agentID == "" {
+		agentID = "default"
+	}
+	scope = strings.TrimSpace(scope)
+	if scope == "" {
+		scope = "dashboard"
+	}
+	id := db.NewID()
+	scopeKey := scope + ":" + id
+	if err := db.NewSessionRepository(store).CreateSession(ctx, id, agentID, scopeKey); err != nil {
+		return nil, err
+	}
+	return map[string]string{"id": id, "session_id": id, "agent_id": agentID, "scope": scope}, nil
+}
+
+// ArchiveSessionRecord archives a session through the shared repository.
+func ArchiveSessionRecord(ctx context.Context, store *db.Store, sessionID string) (map[string]string, error) {
+	if store == nil {
+		return nil, fmt.Errorf("session store is unavailable")
+	}
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		return nil, fmt.Errorf("session_id is required")
+	}
+	if err := db.NewSessionRepository(store).ArchiveSession(ctx, sessionID); err != nil {
+		return nil, err
+	}
+	return map[string]string{"status": "archived", "id": sessionID}, nil
+}
+
+// DeleteSessionRecord deletes a session through the shared repository.
+func DeleteSessionRecord(ctx context.Context, store *db.Store, sessionID string) (map[string]string, error) {
+	if store == nil {
+		return nil, fmt.Errorf("session store is unavailable")
+	}
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		return nil, fmt.Errorf("session_id is required")
+	}
+	if err := db.NewSessionRepository(store).DeleteSession(ctx, sessionID); err != nil {
+		return nil, err
+	}
+	return map[string]string{"status": "deleted", "id": sessionID}, nil
+}

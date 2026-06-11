@@ -65,7 +65,7 @@ type Manager struct {
 	config      Config
 	store       *db.Store
 	errBus      *core.ErrorBus
-	embedClient *llm.EmbeddingClient
+	embedClient *llm.EmbeddingClient // shared client, set once at boot; it self-rebinds on reprovision (see llm.EmbeddingClient.Rebind)
 	vectorIndex db.VectorIndex
 }
 
@@ -77,9 +77,11 @@ func NewManager(cfg Config, store *db.Store) *Manager {
 // SetErrBus wires the centralized error bus (called after construction in daemon).
 func (mm *Manager) SetErrBus(eb *core.ErrorBus) { mm.errBus = eb }
 
-// SetEmbeddingClient attaches an embedding client for ingestion-time embedding.
-// When set, newly stored episodic and semantic memories are embedded and persisted
-// to the embeddings table, enabling hybrid retrieval via cosine similarity.
+// SetEmbeddingClient attaches the shared embedding client for ingestion-time
+// embedding. Called once during boot wiring. When set, newly stored episodic and
+// semantic memories are embedded and persisted to the embeddings table, enabling
+// hybrid retrieval via cosine similarity. The client self-rebinds on reprovision,
+// so the semantic tier activates here without re-calling this setter.
 func (mm *Manager) SetEmbeddingClient(ec *llm.EmbeddingClient) { mm.embedClient = ec }
 
 // SetVectorIndex attaches a vector index for incremental updates during ingestion.
@@ -93,10 +95,11 @@ func (mm *Manager) SetVectorIndex(idx db.VectorIndex) { mm.vectorIndex = idx }
 // so they never block memory ingestion. The consolidation pipeline backfills
 // any entries that were missed (e.g., due to transient provider errors).
 func (mm *Manager) embedAndStore(ctx context.Context, sourceTable, sourceID, content string) {
-	if mm.embedClient == nil || mm.store == nil {
+	ec := mm.embedClient
+	if ec == nil || mm.store == nil {
 		return
 	}
-	vec, err := mm.embedClient.EmbedSingle(ctx, content)
+	vec, err := ec.EmbedSingle(ctx, content, llm.TaskSearchDocument)
 	if err != nil {
 		log.Debug().Err(err).Str("source", sourceTable).Msg("embedAndStore: embedding failed, will backfill later")
 		return
@@ -111,10 +114,14 @@ func (mm *Manager) embedAndStore(ctx context.Context, sourceTable, sourceID, con
 	}
 	blob := db.EmbeddingToBlob(vec)
 
+	// Tag with the current embedding scheme fingerprint so this primary write
+	// path matches what the version-gated consolidation backfill expects.
+	// Omitting it would leave every freshly-ingested vector NULL-versioned, so
+	// the backfill would treat it as stale and re-embed (+ clobber) it every run.
 	_, err = mm.store.ExecContext(ctx,
-		`INSERT OR IGNORE INTO embeddings (id, source_table, source_id, content_preview, embedding_blob, dimensions)
-		 VALUES (?, ?, ?, ?, ?, ?)`,
-		db.NewID(), sourceTable, sourceID, preview, blob, len(vec))
+		`INSERT OR IGNORE INTO embeddings (id, source_table, source_id, content_preview, embedding_blob, dimensions, embedding_version)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		db.NewID(), sourceTable, sourceID, preview, blob, len(vec), ec.CurrentEmbeddingVersion())
 	if err != nil {
 		log.Debug().Err(err).Str("source", sourceTable).Msg("embedAndStore: insert failed")
 		return
@@ -203,10 +210,10 @@ func (mm *Manager) IngestTurn(ctx context.Context, session *session.Session) {
 	// Embedding-based classification upgrade: if keyword-based classification
 	// returned a non-ToolUse type and an embed client is available, try
 	// embedding-based classification for better accuracy.
-	if turnType != TurnToolUse && mm.embedClient != nil {
+	if ec := mm.embedClient; turnType != TurnToolUse && ec != nil {
 		for i := len(messages) - 1; i >= 0; i-- {
 			if messages[i].Role == "user" && messages[i].Content != "" {
-				if embType, ok := classifyTurnWithEmbeddings(ctx, mm.embedClient, messages[i].Content); ok {
+				if embType, ok := classifyTurnWithEmbeddings(ctx, ec, messages[i].Content); ok {
 					turnType = embType
 				}
 				break
@@ -229,6 +236,15 @@ func (mm *Manager) IngestTurn(ctx context.Context, session *session.Session) {
 					continue
 				}
 				event := summarizeToolOutput(m.Name, m.Content) // Summarize JSON; plain-text truncated to 150 chars
+				// Volatile/noise tool events (failures, empty results, transport
+				// plumbing, and one-time mutable-state mutations) must not become
+				// durable recallable memory — that is the cron-confabulation root
+				// cause, where a stale "created cron job X" record resurfaced as a
+				// current fact. The owning table is the source of truth, not memory.
+				if shouldSkipVolatileToolEventMemory(event) {
+					log.Debug().Str("tool", m.Name).Msg("skipping volatile/noise tool event in memory ingestion")
+					continue
+				}
 				// Dedup check: don't store if identical episodic content exists.
 				if !mm.episodicContentExists(ctx, event) {
 					mm.storeEpisodicMemoryWithImportance(ctx, "tool_event", event, 7)

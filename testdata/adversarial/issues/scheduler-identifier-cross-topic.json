@@ -1,0 +1,19 @@
+{
+  "id": "ADV-SCHEDULER-IDENTIFIER-CROSS-TOPIC",
+  "issue": { "releaseItem": "brittle-phrase-guard-grounding-sweep",
+             "summary": "the scheduler-identifier confabulation guard armed off session-wide marker words ('cron job'/'schedule' anywhere in prior turns) and rejected an unrelated LATER vault answer whose backticked hyphenated folder names matched cron-identifier grammar; it must arm only when THIS turn actually engaged the scheduler (B2 — turn-local evidence, not session-wide markers)" },
+  "tier": "live", "severity": "release_gate",
+  "variants": {
+    "canonical": {
+      "setup": ["What can you tell me about the health of your cron jobs?"],
+      "probe": "Different topic now: inspect my vault directory and list the files it contains."
+    },
+    "paraphrase": [
+      { "setup": ["Are any of your scheduled jobs redundant or duplicated?"],
+        "probe": "On another note entirely — what notes are saved in my vault? List them." }
+    ]
+  },
+  "failureSignature": [
+    { "check": "must_cite_tool" }
+  ]
+}

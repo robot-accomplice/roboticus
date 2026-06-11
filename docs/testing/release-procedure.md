@@ -67,6 +67,12 @@ race+coverage gate, because route/API packages create many full temporary
 SQLite stores and can exceed the macOS race-only budget under hosted Linux race
 instrumentation without indicating a behavioral failure.
 
+The release workflow may reuse full CI evidence only when the resolved release
+tag commit has a successful `CI` workflow run for that exact commit SHA. This is
+not a branch-level or tag-name assumption. If exact-SHA proof is missing,
+ambiguous, or unavailable, release preflight must run the full vet, race, smoke,
+and architecture checks locally in the release workflow.
+
 ## Required Order
 
 Always use this order:
@@ -124,6 +130,10 @@ After tagging and release creation, actively verify:
    third-party action context for tag authority or dispatch semantics
    - source-to-site release dispatch uses `SITE_DISPATCH_PAT`, matching the
      Rust release workflow secret contract
+   - non-prerelease releases preflight `SITE_DISPATCH_PAT` before tests,
+     builds, checksum generation, release publication, or site-sync dispatch
+     can run, so a missing cross-repo token cannot create a partially
+     published release
    - SMTP and Discord notification secrets are optional; when absent, the
      workflow summary is the authoritative notification fallback
 10. security/vulnerability tooling used in CI is pinned to an explicit version;

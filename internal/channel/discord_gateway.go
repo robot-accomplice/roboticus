@@ -329,7 +329,7 @@ func (a *DiscordAdapter) handleMessageCreate(data json.RawMessage) {
 	}
 
 	a.mu.Lock()
-	a.messageBuffer = append(a.messageBuffer, InboundMessage{
+	a.messageBuffer = appendInboundMessages("discord", a.messageBuffer, InboundMessage{
 		ID:        m.ID,
 		Platform:  "discord",
 		ChatID:    m.ChannelID,

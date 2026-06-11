@@ -455,6 +455,25 @@ Historical closure path:
   use the literal sitrep/conflict/flashpoint wording. The scenario remains
   useful, but the proof must accept concrete source-limitation evidence as
   clean behavior rather than forcing synthetic current-events framing.
+- The `v1.1.0` pinned-local run on `ollama/phi4-mini:latest` exposed the
+  companion current-events checker defect: `geopolitical_sitrep` accepted
+  bounded historical framing with explicit freshness limits, then failed the
+  generic stale-marker ban because the freshness limitation used stale-marker
+  language. Current-events attribution rows should reject unbounded stale
+  claims, not honest source-limit disclaimers.
+- The same run exposed a log-health classification distinction: terminal
+  database corruption, malformed tool-call history, guard exhaustion, panic, and
+  raw terminal empty-finalization remain release blockers. Recovered
+  empty-response retries and ReAct wall-clock degradation are stress evidence
+  unless the user-visible turn dies silently, leaks raw framework/provider
+  errors, or loses typed proof.
+- The full rerun then exposed a soak-harness boundary defect: scenario
+  `max_latency_s` was also being used as the HTTP transport timeout. That
+  cancels local-model requests at the behavioral SLA and destroys terminal
+  evidence, turning "slow but explainable" into `context canceled`/`timed out`.
+  The latency SLA must remain a scoring gate, while transport timeout remains a
+  separate high hard cap so the suite can classify slow turns from their actual
+  terminal response and diagnostics.
 - The targeted changed/failure-family bundle then passed `6/6`:
   `geopolitical_sitrep`, `web_chat_stream_liveness`,
   `allowed_subdirectory_read`, `web_sourced_artifact_write_topic_continuity`,

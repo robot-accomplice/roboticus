@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 )
 
@@ -203,7 +204,7 @@ func (r *MemoryRepository) GetSemantic(ctx context.Context, category, key string
 	var m MemoryRow
 	m.Tier = "semantic"
 	err := row.Scan(&m.ID, &m.Category, &m.Key, &m.Value, &m.Confidence)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {

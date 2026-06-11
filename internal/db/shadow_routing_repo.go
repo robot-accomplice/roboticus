@@ -2,8 +2,6 @@ package db
 
 import (
 	"context"
-	"fmt"
-	"time"
 )
 
 // ShadowRoutingRepository handles shadow routing prediction persistence.
@@ -18,7 +16,7 @@ func NewShadowRoutingRepository(q Querier) *ShadowRoutingRepository {
 
 // SavePrediction inserts a shadow routing prediction.
 func (r *ShadowRoutingRepository) SavePrediction(ctx context.Context, turnID, prodModel, shadowModel string, prodComplexity, shadowComplexity float64, agreed bool) error {
-	id := fmt.Sprintf("sr-%d", time.Now().UnixNano())
+	id := NewID()
 	agreedInt := 0
 	if agreed {
 		agreedInt = 1

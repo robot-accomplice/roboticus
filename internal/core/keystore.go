@@ -107,10 +107,41 @@ func OpenKeystoreMachine() (*Keystore, error) {
 	return OpenKeystore(KeystoreConfig{Path: path, Passphrase: passphrase})
 }
 
+// OpenKeystoreMachineForConfig opens the keystore owned by the runtime
+// instance selected by cfg. This is required for isolated hydrated test homes:
+// explicit --config must carry secrets with the same instance root instead of
+// falling back to the operator's default ~/.roboticus keystore.
+func OpenKeystoreMachineForConfig(cfg *Config) (*Keystore, error) {
+	instanceDir := InstanceDir(cfg)
+	path := filepath.Join(instanceDir, "keystore.enc")
+	passphrase := os.Getenv("ROBOTICUS_MASTER_KEY")
+	if passphrase == "" {
+		passphrase = MachinePassphraseForDir(instanceDir)
+	}
+	return OpenKeystore(KeystoreConfig{Path: path, Passphrase: passphrase})
+}
+
 // MachinePassphrase reads or creates the machine-id and returns the derived
 // passphrase in the format "roboticus-machine-key:{hex-id}".
 func MachinePassphrase() string {
 	idPath := machineIDPath()
+	id, err := os.ReadFile(idPath)
+	if err == nil {
+		trimmed := strings.TrimSpace(string(id))
+		if trimmed != "" {
+			return "roboticus-machine-key:" + trimmed
+		}
+	}
+	return "roboticus-machine-key:" + createMachineID(idPath)
+}
+
+// MachinePassphraseForDir derives the machine passphrase from a specific
+// Roboticus instance root.
+func MachinePassphraseForDir(instanceDir string) string {
+	if strings.TrimSpace(instanceDir) == "" {
+		return MachinePassphrase()
+	}
+	idPath := filepath.Join(instanceDir, "machine-id")
 	id, err := os.ReadFile(idPath)
 	if err == nil {
 		trimmed := strings.TrimSpace(string(id))

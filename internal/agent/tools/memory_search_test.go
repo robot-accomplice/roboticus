@@ -2,24 +2,55 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
 	"roboticus/testutil"
 )
 
-// Regression: search_memories tool must exist and return results from FTS + LIKE.
-// Before fix: no search_memories tool existed; model had no way to find topic-specific memories.
+func TestRenderMemoryResults_LegibleAndDeTiered(t *testing.T) {
+	results := []memResult{
+		{SourceTable: "semantic_memory", SourceID: "s1", Content: "preferences seat_pref: 14C", Category: "preferences"},
+		{SourceTable: "knowledge_facts", SourceID: "k1", Content: "mentor is Venkataraman", Category: "graph"},
+	}
+	out := renderMemoryResults("seat", results)
 
-func TestMemorySearchTool_Name(t *testing.T) {
-	tool := NewMemorySearchTool(nil)
-	if tool.Name() != "search_memories" {
-		t.Errorf("name = %q, want search_memories", tool.Name())
+	// Value is present as plain text (not raw JSON).
+	if !strings.Contains(out, "seat_pref: 14C") || !strings.Contains(out, "Venkataraman") {
+		t.Fatalf("expected values in plain text, got: %q", out)
+	}
+	// No tier/table label leaks to the model.
+	for _, tier := range []string{"semantic_memory", "knowledge_facts", "source_table", "source_id"} {
+		if strings.Contains(out, tier) {
+			t.Fatalf("tier/structure leaked into model-facing output: found %q in %q", tier, out)
+		}
+	}
+	// Each row exposes a recall id for the pull-by-id escape hatch.
+	if !strings.Contains(out, "s1") || !strings.Contains(out, "k1") {
+		t.Fatalf("expected pull-by-id ids in output, got: %q", out)
 	}
 }
 
-func TestMemorySearchTool_NoStore(t *testing.T) {
-	tool := NewMemorySearchTool(nil)
+func TestRecallFactEnvelope_CarriesTierMachineOnly(t *testing.T) {
+	results := []memResult{
+		{SourceTable: "semantic_memory", SourceID: "s1", Content: "preferences seat_pref: 14C", Category: "preferences"},
+	}
+	raw := buildMemoryFactEnvelope(results)
+	var env memoryFactEnvelope
+	if err := json.Unmarshal(raw, &env); err != nil {
+		t.Fatalf("envelope not valid JSON: %v", err)
+	}
+	if len(env.Facts) != 1 || env.Facts[0].Source != "semantic_memory" || env.Facts[0].Value == "" {
+		t.Fatalf("expected one tier-tagged fact, got %+v", env.Facts)
+	}
+}
+
+// Regression: search_memories tool must exist and return results from FTS + LIKE.
+// Before fix: no search_memories tool existed; model had no way to find topic-specific memories.
+
+func TestRecallMemory_TopicNoStore(t *testing.T) {
+	tool := NewMemoryRecallTool(nil)
 	result, err := tool.Execute(context.Background(), `{"query": "example"}`, nil)
 	if err != nil {
 		t.Fatalf("execute: %v", err)
@@ -29,19 +60,19 @@ func TestMemorySearchTool_NoStore(t *testing.T) {
 	}
 }
 
-func TestMemorySearchTool_EmptyQuery(t *testing.T) {
+func TestRecallMemory_NoIDOrQueryReturnsGuidance(t *testing.T) {
 	store := testutil.TempStore(t)
-	tool := NewMemorySearchTool(store)
+	tool := NewMemoryRecallTool(store)
 	result, err := tool.Execute(context.Background(), `{"query": ""}`, nil)
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
-	if result.Output != "query is required" {
+	if !strings.Contains(strings.ToLower(result.Output), "memory_id or a query") {
 		t.Errorf("output = %q", result.Output)
 	}
 }
 
-func TestMemorySearchTool_FTSFindsEpisodicMemory(t *testing.T) {
+func TestRecallMemory_TopicFTSFindsEpisodicMemory(t *testing.T) {
 	store := testutil.TempStore(t)
 	ctx := context.Background()
 
@@ -50,7 +81,7 @@ func TestMemorySearchTool_FTSFindsEpisodicMemory(t *testing.T) {
 		`INSERT INTO episodic_memory (id, classification, content, importance, memory_state)
 		 VALUES ('ep-example-1', 'project', 'Example USD stablecoin discussion with team', 5, 'active')`)
 
-	tool := NewMemorySearchTool(store)
+	tool := NewMemoryRecallTool(store)
 	result, err := tool.Execute(ctx, `{"query": "example"}`, nil)
 	if err != nil {
 		t.Fatalf("execute: %v", err)
@@ -63,7 +94,7 @@ func TestMemorySearchTool_FTSFindsEpisodicMemory(t *testing.T) {
 	}
 }
 
-func TestMemorySearchTool_LIKEFallbackFindsRelationship(t *testing.T) {
+func TestRecallMemory_TopicLIKEFallbackFindsRelationship(t *testing.T) {
 	store := testutil.TempStore(t)
 	ctx := context.Background()
 
@@ -72,7 +103,7 @@ func TestMemorySearchTool_LIKEFallbackFindsRelationship(t *testing.T) {
 		`INSERT INTO relationship_memory (id, entity_id, entity_name, trust_score, interaction_summary, interaction_count)
 		 VALUES ('rel-1', 'example-corp', 'Example Corporation', 0.7, 'Ongoing contract negotiation', 5)`)
 
-	tool := NewMemorySearchTool(store)
+	tool := NewMemoryRecallTool(store)
 	result, err := tool.Execute(ctx, `{"query": "Example"}`, nil)
 	if err != nil {
 		t.Fatalf("execute: %v", err)
@@ -85,7 +116,7 @@ func TestMemorySearchTool_LIKEFallbackFindsRelationship(t *testing.T) {
 	}
 }
 
-func TestMemorySearchTool_FindsKnowledgeFacts(t *testing.T) {
+func TestRecallMemory_TopicFindsKnowledgeFacts(t *testing.T) {
 	store := testutil.TempStore(t)
 	ctx := context.Background()
 
@@ -93,7 +124,7 @@ func TestMemorySearchTool_FindsKnowledgeFacts(t *testing.T) {
 		`INSERT INTO knowledge_facts (id, subject, relation, object, confidence)
 		 VALUES ('fact-ledger', 'Billing Service', 'depends_on', 'Ledger Service', 0.8)`)
 
-	tool := NewMemorySearchTool(store)
+	tool := NewMemoryRecallTool(store)
 	result, err := tool.Execute(ctx, `{"query": "Ledger"}`, nil)
 	if err != nil {
 		t.Fatalf("execute: %v", err)
@@ -102,23 +133,23 @@ func TestMemorySearchTool_FindsKnowledgeFacts(t *testing.T) {
 		t.Fatalf("should find graph fact, got: %s", result.Output)
 	}
 	if !strings.Contains(result.Output, "Billing Service depends_on Ledger Service") {
-		t.Fatalf("expected graph fact in search results, got: %s", result.Output)
+		t.Fatalf("expected graph fact in recall results, got: %s", result.Output)
 	}
 }
 
-func TestMemorySearchTool_NoResults(t *testing.T) {
+func TestRecallMemory_TopicNoResults(t *testing.T) {
 	store := testutil.TempStore(t)
-	tool := NewMemorySearchTool(store)
+	tool := NewMemoryRecallTool(store)
 	result, err := tool.Execute(context.Background(), `{"query": "zzzznonexistent"}`, nil)
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
-	if !strings.Contains(result.Output, "No memories found") {
+	if !strings.Contains(result.Output, "No stored memories matched") {
 		t.Errorf("should indicate no results, got: %s", result.Output)
 	}
 }
 
-func TestMemorySearchTool_ConfidenceReinforce(t *testing.T) {
+func TestRecallMemory_TopicConfidenceReinforce(t *testing.T) {
 	store := testutil.TempStore(t)
 	ctx := context.Background()
 
@@ -130,7 +161,7 @@ func TestMemorySearchTool_ConfidenceReinforce(t *testing.T) {
 		`INSERT INTO memory_index (id, source_table, source_id, summary, confidence)
 		 VALUES ('idx-ep-test', 'episodic_memory', 'ep-test', 'Example project timeline', 0.5)`)
 
-	tool := NewMemorySearchTool(store)
+	tool := NewMemoryRecallTool(store)
 	_, _ = tool.Execute(ctx, `{"query": "example"}`, nil)
 
 	// Check confidence was reinforced by +0.1 (not reset to 1.0).
@@ -231,8 +262,8 @@ func TestBuildMemoryIndex_IncludesSearchInstruction(t *testing.T) {
 		 VALUES ('idx-1', 'semantic_memory', 'sem-1', 'Test entry', '', 0.8)`)
 
 	result := BuildMemoryIndex(ctx, store, 20)
-	if !strings.Contains(result, "search_memories") {
-		t.Error("index should mention search_memories tool")
+	if strings.Contains(result, "search_memories") {
+		t.Error("index must not mention the retired search_memories tool")
 	}
 	if !strings.Contains(result, "recall_memory") {
 		t.Error("index should mention recall_memory tool")
@@ -268,5 +299,30 @@ func TestMemoryRecallTool_ConfidenceIncrementalReinforce(t *testing.T) {
 	}
 	if conf < 0.59 {
 		t.Errorf("confidence should be at least 0.6, got %f", conf)
+	}
+}
+
+func TestBuildMemoryIndex_NoTierLabelsNoSearchMemories(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	_, _ = store.ExecContext(ctx,
+		`INSERT INTO semantic_memory (id, category, key, value, confidence, memory_state)
+		 VALUES ('sem-seat', 'preferences', 'seat preference', '14C', 0.8, 'active')`)
+	_, _ = store.ExecContext(ctx,
+		`INSERT INTO memory_index (id, source_table, source_id, summary, category, confidence)
+		 VALUES ('idx-seat', 'semantic_memory', 'sem-seat', 'seat preference 14C', 'preferences', 0.8)`)
+
+	idx := BuildMemoryIndex(ctx, store, 20)
+	if idx == "" {
+		t.Fatalf("expected an index")
+	}
+	if strings.Contains(idx, "semantic_memory") {
+		t.Fatalf("tier label leaked into index: %q", idx)
+	}
+	if strings.Contains(idx, "search_memories") {
+		t.Fatalf("retired tool named in index footer: %q", idx)
+	}
+	if !strings.Contains(idx, "recall_memory") {
+		t.Fatalf("footer should reference recall_memory")
 	}
 }

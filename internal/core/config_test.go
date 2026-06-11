@@ -48,15 +48,14 @@ func TestConfigValidate(t *testing.T) {
 }
 
 // TestWebToolsConfigDefaultsAreSafe verifies that the WebTools config block
-// ships with a core public-search path while broader fetch/browser-like tools
-// remain opt-in.
+// does not advertise brittle consumer search-page scraping by default.
 func TestWebToolsConfigDefaultsAreSafe(t *testing.T) {
 	cfg := DefaultConfig()
-	if !cfg.WebTools.WebSearchEnabled {
-		t.Fatal("WebTools.WebSearchEnabled defaults to false; expected true so public web discovery is a core capability")
+	if cfg.WebTools.WebSearchEnabled {
+		t.Fatal("WebTools.WebSearchEnabled defaults to true; expected false until a search API/gateway is configured")
 	}
-	if cfg.WebTools.WebSearchURL == "" {
-		t.Fatal("WebTools.WebSearchURL is empty; expected default public search endpoint")
+	if cfg.WebTools.WebSearchURL != "" {
+		t.Fatalf("WebTools.WebSearchURL = %q; expected no default consumer search endpoint", cfg.WebTools.WebSearchURL)
 	}
 	if cfg.WebTools.HTTPFetchEnabled {
 		t.Fatal("WebTools.HTTPFetchEnabled defaults to true; expected false so operators opt in explicitly")

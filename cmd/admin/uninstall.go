@@ -1,11 +1,9 @@
 package admin
 
 import (
-	"bufio"
 	"fmt"
 	"os"
 	"roboticus/cmd/internal/cmdutil"
-	"strings"
 
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
@@ -22,18 +20,23 @@ var uninstallCmd = &cobra.Command{
 		yes, _ := cmd.Flags().GetBool("yes")
 
 		if !yes {
-			msg := "Uninstall the roboticus service?"
+			impact := "Removes the Roboticus service from the service manager."
 			if purge {
-				msg = "Uninstall the roboticus service and REMOVE all data in ~/.roboticus/?"
+				impact = "Removes the Roboticus service and permanently deletes the local instance directory."
 			}
-			fmt.Printf("%s [y/N] ", msg)
-			scanner := bufio.NewScanner(os.Stdin)
-			if scanner.Scan() {
-				answer := strings.TrimSpace(strings.ToLower(scanner.Text()))
-				if answer != "y" && answer != "yes" {
-					fmt.Println("Aborted.")
-					return nil
-				}
+			confirmed, confirmErr := cmdutil.ConfirmDangerousAction(os.Stdin, cmd.OutOrStdout(), cmdutil.CLITheme(), cmdutil.DangerousConfirmation{
+				Action:       "Uninstall Roboticus",
+				Target:       core.ConfigDir(),
+				Impact:       impact,
+				BypassFlag:   "--yes",
+				ConfirmToken: "YES",
+			})
+			if confirmErr != nil {
+				return confirmErr
+			}
+			if !confirmed {
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Aborted.")
+				return nil
 			}
 		}
 

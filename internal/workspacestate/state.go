@@ -97,6 +97,7 @@ type ChannelProbe struct {
 	Platform   string `json:"platform"`
 	Configured bool   `json:"configured"`
 	Enabled    bool   `json:"enabled"`
+	Note       string `json:"note,omitempty"`
 }
 
 func TestChannel(cfg *core.Config, platform string) (ChannelProbe, error) {

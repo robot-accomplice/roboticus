@@ -28,7 +28,10 @@ func NewMemoryRecallTool(store *db.Store) *MemoryRecallTool {
 
 func (t *MemoryRecallTool) Name() string { return "recall_memory" }
 func (t *MemoryRecallTool) Description() string {
-	return "Retrieve full content of a memory entry by ID. Use when the memory index summary is insufficient and you need complete details."
+	return "Recall from memory by id or by topic. Pass memory_id to fetch a known entry in full, " +
+		"or query with a topic/keyword to get a ranked list of matching memories you can answer from " +
+		"directly (each lists a recall id for fetching more detail). If you have neither, just call it " +
+		"with the topic of the user's question."
 }
 func (t *MemoryRecallTool) Risk() RiskLevel { return RiskSafe }
 func (t *MemoryRecallTool) ParameterSchema() json.RawMessage {
@@ -37,15 +40,17 @@ func (t *MemoryRecallTool) ParameterSchema() json.RawMessage {
 		"properties": {
 			"memory_id": {
 				"type": "string",
-				"description": "The ID of the memory entry to recall (from the memory index)"
+				"description": "The id of a specific memory to fetch in full (from a memory index or a prior recall result)."
 			},
-			"source_table": {
+			"query": {
 				"type": "string",
-				"description": "The source table: episodic_memory, semantic_memory, working_memory, procedural_memory, relationship_memory, knowledge_facts",
-				"enum": ["episodic_memory", "semantic_memory", "working_memory", "procedural_memory", "relationship_memory", "knowledge_facts"]
+				"description": "Topic, keyword, or phrase to recall by when you don't have a specific id (e.g. 'seat preference', 'deployment window')."
+			},
+			"limit": {
+				"type": "integer",
+				"description": "Max results for a topic recall (default 10, max 25)."
 			}
-		},
-		"required": ["memory_id"]
+		}
 	}`)
 }
 
@@ -55,95 +60,161 @@ func (t *MemoryRecallTool) Execute(ctx context.Context, argsJSON string, tctx *C
 	}
 
 	var args struct {
-		MemoryID    string `json:"memory_id"`
-		SourceTable string `json:"source_table"`
+		MemoryID string `json:"memory_id"`
+		Query    string `json:"query"`
+		Limit    int    `json:"limit"`
 	}
 	if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
 		return &Result{Output: "invalid arguments: " + err.Error()}, nil
 	}
-	if args.MemoryID == "" {
-		return &Result{Output: "memory_id is required"}, nil
-	}
 
-	// If source_table not specified, look up in the memory_index first.
-	sourceTable := args.SourceTable
-	sourceID := args.MemoryID
-	if sourceTable == "" {
-		row := t.store.QueryRowContext(ctx,
-			`SELECT source_table, source_id FROM memory_index WHERE id = ?`, args.MemoryID)
-		if err := row.Scan(&sourceTable, &sourceID); err != nil {
-			// Fall back: try each table directly.
-			sourceTable = ""
+	// 1. Precise id wins.
+	if strings.TrimSpace(args.MemoryID) != "" {
+		if out, ok := t.recallByID(ctx, args.MemoryID); ok {
+			return out, nil
+		}
+		// 2. id miss with no topic: dead end -> retry-by-topic guidance.
+		if strings.TrimSpace(args.Query) == "" {
+			return &Result{Output: "No memory entry with id '" + args.MemoryID +
+				"'. Recall by topic instead: call recall_memory with a query describing what you need.",
+				Source: "builtin"}, nil
 		}
 	}
 
-	// Search across tables if no specific source.
-	if sourceTable == "" {
-		tables := []struct {
-			name    string
-			columns string
-		}{
-			{"episodic_memory", "classification, content, importance, created_at"},
-			{"semantic_memory", "category, key, value, confidence, created_at"},
-			{"working_memory", "entry_type, content, importance, created_at"},
-			{"procedural_memory", "name, steps, success_count, failure_count, created_at"},
-			{"relationship_memory", "entity_name, trust_score, interaction_summary, interaction_count, last_interaction"},
-			{"knowledge_facts", "subject, relation, object, confidence, updated_at"},
+	// 3. Topic recall (also the path for id-miss-with-query).
+	if strings.TrimSpace(args.Query) == "" {
+		return &Result{Output: "Provide a memory_id or a query topic to recall.", Source: "builtin"}, nil
+	}
+	results := searchMemories(ctx, t.store, args.Query, args.Limit)
+	return &Result{
+		Output:   renderMemoryResults(args.Query, results),
+		Metadata: buildMemoryFactEnvelope(results),
+		Source:   "builtin",
+	}, nil
+}
+
+// memoryTableColumns maps each memory tier to the columns recall reads. The map
+// and order are shared by the index resolution and the table-scan fallback.
+var memoryTableColumns = map[string]string{
+	"episodic_memory":     "classification, content, importance, created_at",
+	"semantic_memory":     "category, key, value, confidence, created_at",
+	"working_memory":      "entry_type, content, importance, created_at",
+	"procedural_memory":   "name, steps, success_count, failure_count, created_at",
+	"relationship_memory": "entity_name, trust_score, interaction_summary, interaction_count, last_interaction",
+	"knowledge_facts":     "subject, relation, object, confidence, updated_at",
+}
+
+// memoryTableScanOrder is the tier order used when an id is not registered in
+// memory_index and we must scan tiers directly.
+var memoryTableScanOrder = []string{
+	"episodic_memory", "semantic_memory", "working_memory",
+	"procedural_memory", "relationship_memory", "knowledge_facts",
+}
+
+// recallByID resolves a single entry to full, de-tiered content. ok=false means
+// the id did not resolve (the caller falls back to topic search). The resolved
+// tier is captured machine-only in Result.Metadata; the model-facing Output
+// carries no tier label.
+func (t *MemoryRecallTool) recallByID(ctx context.Context, id string) (*Result, bool) {
+	sourceTable := ""
+	sourceID := id
+	// Resolve tier + source id via the index; a miss leaves us scanning by id.
+	row := t.store.QueryRowContext(ctx,
+		`SELECT source_table, source_id FROM memory_index WHERE id = ?`, id)
+	_ = row.Scan(&sourceTable, &sourceID)
+
+	resolve := func(table, sid string) (map[string]any, bool) {
+		columns, ok := memoryTableColumns[table]
+		if !ok {
+			return nil, false
 		}
-		for _, tbl := range tables {
-			row := t.store.QueryRowContext(ctx,
-				fmt.Sprintf("SELECT %s FROM %s WHERE id = ?", tbl.columns, tbl.name), sourceID)
-			content, err := scanToMap(row, strings.Split(tbl.columns, ", "))
-			if err == nil {
-				content["source_table"] = tbl.name
-				content["id"] = sourceID
-				b, _ := json.MarshalIndent(content, "", "  ")
-				return &Result{Output: string(b), Source: "builtin"}, nil
+		r := t.store.QueryRowContext(ctx,
+			fmt.Sprintf("SELECT %s FROM %s WHERE id = ?", columns, table), sid)
+		content, err := scanToMap(r, strings.Split(columns, ", "))
+		if err != nil {
+			return nil, false
+		}
+		return content, true
+	}
+
+	var content map[string]any
+	if sourceTable != "" {
+		if c, ok := resolve(sourceTable, sourceID); ok {
+			content = c
+		}
+	}
+	if content == nil {
+		// Index miss or stale pointer: scan each tier directly by id.
+		sourceID = id
+		for _, table := range memoryTableScanOrder {
+			if c, ok := resolve(table, sourceID); ok {
+				sourceTable = table
+				content = c
+				break
 			}
 		}
-		return &Result{Output: "memory entry not found: " + args.MemoryID}, nil
 	}
-
-	// Direct table lookup.
-	var columns string
-	switch sourceTable {
-	case "episodic_memory":
-		columns = "classification, content, importance, created_at"
-	case "semantic_memory":
-		columns = "category, key, value, confidence, created_at"
-	case "working_memory":
-		columns = "entry_type, content, importance, created_at"
-	case "procedural_memory":
-		columns = "name, steps, success_count, failure_count, created_at"
-	case "relationship_memory":
-		columns = "entity_name, trust_score, interaction_summary, interaction_count, last_interaction"
-	case "knowledge_facts":
-		columns = "subject, relation, object, confidence, updated_at"
-	default:
-		return &Result{Output: "unknown source table: " + sourceTable}, nil
+	if content == nil {
+		return nil, false
 	}
-
-	row := t.store.QueryRowContext(ctx,
-		fmt.Sprintf("SELECT %s FROM %s WHERE id = ?", columns, sourceTable), sourceID)
-	content, err := scanToMap(row, strings.Split(columns, ", "))
-	if err != nil {
-		return &Result{Output: "memory entry not found"}, nil
-	}
-	content["source_table"] = sourceTable
-	content["id"] = sourceID
 
 	// Reinforce confidence — active recall prevents decay.
 	// Beyond-parity: uses +0.1 (capped at 1.0) instead of resetting to 1.0.
-	// This allows organic confidence growth rather than binary jumps that
-	// cause all recalled entries to pile up at 1.0 indistinguishably.
 	if _, err := t.store.ExecContext(ctx,
 		`UPDATE memory_index SET confidence = MIN(1.0, confidence + 0.1), last_verified = datetime('now')
 		 WHERE source_table = ? AND source_id = ?`, sourceTable, sourceID); err != nil {
 		log.Warn().Err(err).Str("source", sourceTable).Str("id", sourceID).Msg("recall: confidence reinforce failed")
 	}
 
+	// Machine-only fact carries the tier; the model-facing map is de-tiered.
+	fact := memResult{
+		SourceTable: sourceTable,
+		SourceID:    sourceID,
+		Content:     shapeRecalledContent(sourceTable, content),
+		Category:    mapString(content, "category"),
+	}
+	delete(content, "source_table")
+	content["id"] = sourceID
 	b, _ := json.MarshalIndent(content, "", "  ")
-	return &Result{Output: string(b), Source: "builtin"}, nil
+	return &Result{
+		Output:   string(b),
+		Metadata: buildMemoryFactEnvelope([]memResult{fact}),
+		Source:   "builtin",
+	}, true
+}
+
+// shapeRecalledContent builds the value-shaped, machine-only fact content for a
+// resolved entry, mirroring the FTS content shape per tier. It feeds the fact
+// envelope only and is never shown to the model.
+func shapeRecalledContent(sourceTable string, content map[string]any) string {
+	switch sourceTable {
+	case "semantic_memory":
+		return strings.TrimSpace(mapString(content, "key") + ": " + mapString(content, "value"))
+	case "knowledge_facts":
+		return strings.TrimSpace(mapString(content, "subject") + " " + mapString(content, "relation") + " " + mapString(content, "object"))
+	case "episodic_memory", "working_memory":
+		return mapString(content, "content")
+	case "relationship_memory":
+		return strings.TrimSpace(mapString(content, "entity_name") + ": " + mapString(content, "interaction_summary"))
+	case "procedural_memory":
+		return mapString(content, "name")
+	default:
+		b, _ := json.Marshal(content)
+		return string(b)
+	}
+}
+
+// mapString reads a key from a scanned content map as a string, tolerating the
+// driver's native column types.
+func mapString(content map[string]any, key string) string {
+	v, ok := content[key]
+	if !ok || v == nil {
+		return ""
+	}
+	if s, ok := v.(string); ok {
+		return s
+	}
+	return fmt.Sprintf("%v", v)
 }
 
 // scanToMap scans a single row into a string map using the given column names.
@@ -161,208 +232,6 @@ func scanToMap(row *sql.Row, columns []string) (map[string]any, error) {
 		result[strings.TrimSpace(col)] = values[i]
 	}
 	return result, nil
-}
-
-// MemorySearchTool allows the agent to search memories by topic/keyword.
-// This fills a design gap that exists in both Rust and Go: the agent previously
-// had no way to find memories by topic — only by ID from the injected index.
-//
-// Search strategy: FTS5 MATCH on memory_fts, with LIKE fallback across
-// episodic, semantic, and relationship tiers for non-FTS-indexed content.
-type MemorySearchTool struct {
-	store *db.Store
-}
-
-// NewMemorySearchTool creates a memory search tool.
-func NewMemorySearchTool(store *db.Store) *MemorySearchTool {
-	return &MemorySearchTool{store: store}
-}
-
-func (t *MemorySearchTool) Name() string { return "search_memories" }
-func (t *MemorySearchTool) Description() string {
-	return "Search memories by topic or keyword. Use when asked about past conversations, " +
-		"specific people, events, or topics — especially when the Memory Index doesn't " +
-		"contain what you need. Returns matching memories with IDs you can pass to recall_memory."
-}
-func (t *MemorySearchTool) Risk() RiskLevel { return RiskSafe }
-func (t *MemorySearchTool) ParameterSchema() json.RawMessage {
-	return json.RawMessage(`{
-		"type": "object",
-		"properties": {
-			"query": {
-				"type": "string",
-				"description": "Topic, keyword, or phrase to search for (e.g., 'example', 'job offer', 'deployment')"
-			},
-			"limit": {
-				"type": "integer",
-				"description": "Maximum results to return (default 10, max 25)"
-			}
-		},
-		"required": ["query"]
-	}`)
-}
-
-func (t *MemorySearchTool) Execute(ctx context.Context, argsJSON string, tctx *Context) (*Result, error) {
-	if t.store == nil {
-		return &Result{Output: "memory store not available"}, nil
-	}
-
-	var args struct {
-		Query string `json:"query"`
-		Limit int    `json:"limit"`
-	}
-	if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
-		return &Result{Output: "invalid arguments: " + err.Error()}, nil
-	}
-	if args.Query == "" {
-		return &Result{Output: "query is required"}, nil
-	}
-	if args.Limit <= 0 || args.Limit > 25 {
-		args.Limit = 10
-	}
-
-	type memResult struct {
-		SourceTable string `json:"source_table"`
-		SourceID    string `json:"source_id"`
-		Content     string `json:"content"`
-		Category    string `json:"category,omitempty"`
-	}
-	var results []memResult
-	seen := make(map[string]struct{})
-
-	// Leg 1: FTS5 MATCH on memory_fts.
-	ftsQuery := db.SanitizeFTSQuery(args.Query)
-	if ftsQuery != "" {
-		rows, err := t.store.QueryContext(ctx,
-			`SELECT content, source_table, source_id, category
-			 FROM memory_fts WHERE memory_fts MATCH ? LIMIT ?`,
-			ftsQuery, args.Limit*2)
-		if err == nil {
-			for rows.Next() {
-				var r memResult
-				if rows.Scan(&r.Content, &r.SourceTable, &r.SourceID, &r.Category) != nil {
-					continue
-				}
-				key := r.SourceTable + "|" + r.SourceID
-				if _, dup := seen[key]; dup {
-					continue
-				}
-				seen[key] = struct{}{}
-				// Truncate content preview.
-				if len(r.Content) > 300 {
-					r.Content = r.Content[:300] + "..."
-				}
-				results = append(results, r)
-				if len(results) >= args.Limit {
-					break
-				}
-			}
-			_ = rows.Close()
-		} else {
-			log.Debug().Err(err).Str("query", ftsQuery).Msg("search_memories: FTS5 failed")
-		}
-	}
-
-	// Leg 2: LIKE fallback for tiers not surfaced strongly enough via FTS
-	// and as backup if FTS returned few results.
-	if len(results) < args.Limit {
-		remaining := args.Limit - len(results)
-		likePattern := "%" + args.Query + "%"
-
-		rows, err := t.store.QueryContext(ctx,
-			`SELECT 'knowledge_facts', id,
-			   subject || ' ' || relation || ' ' || object,
-			   'graph'
-			 FROM knowledge_facts
-			 WHERE subject LIKE ? OR relation LIKE ? OR object LIKE ?
-			 LIMIT ?`, likePattern, likePattern, likePattern, remaining)
-		if err == nil {
-			for rows.Next() {
-				var r memResult
-				if rows.Scan(&r.SourceTable, &r.SourceID, &r.Content, &r.Category) != nil {
-					continue
-				}
-				key := r.SourceTable + "|" + r.SourceID
-				if _, dup := seen[key]; dup {
-					continue
-				}
-				seen[key] = struct{}{}
-				results = append(results, r)
-			}
-			_ = rows.Close()
-		}
-
-		// Relationship memory (not in FTS).
-		remaining = args.Limit - len(results)
-		rows, err = t.store.QueryContext(ctx,
-			`SELECT 'relationship_memory', id,
-			   entity_name || ' (trust=' || CAST(trust_score AS TEXT) || ', interactions=' || CAST(interaction_count AS TEXT) || '): ' || COALESCE(interaction_summary, ''),
-			   ''
-			 FROM relationship_memory
-			 WHERE entity_name LIKE ? OR interaction_summary LIKE ?
-			 LIMIT ?`, likePattern, likePattern, remaining)
-		if err == nil {
-			for rows.Next() {
-				var r memResult
-				if rows.Scan(&r.SourceTable, &r.SourceID, &r.Content, &r.Category) != nil {
-					continue
-				}
-				key := r.SourceTable + "|" + r.SourceID
-				if _, dup := seen[key]; dup {
-					continue
-				}
-				seen[key] = struct{}{}
-				results = append(results, r)
-			}
-			_ = rows.Close()
-		}
-
-		// Procedural memory (not in FTS).
-		if len(results) < args.Limit {
-			remaining = args.Limit - len(results)
-			rows, err = t.store.QueryContext(ctx,
-				`SELECT 'procedural_memory', id,
-				   name || ' (' || CAST(success_count AS TEXT) || ' success, ' || CAST(failure_count AS TEXT) || ' fail)',
-				   ''
-				 FROM procedural_memory WHERE name LIKE ? OR steps LIKE ?
-				 LIMIT ?`, likePattern, likePattern, remaining)
-			if err == nil {
-				for rows.Next() {
-					var r memResult
-					if rows.Scan(&r.SourceTable, &r.SourceID, &r.Content, &r.Category) != nil {
-						continue
-					}
-					key := r.SourceTable + "|" + r.SourceID
-					if _, dup := seen[key]; dup {
-						continue
-					}
-					seen[key] = struct{}{}
-					results = append(results, r)
-				}
-				_ = rows.Close()
-			}
-		}
-	}
-
-	if len(results) == 0 {
-		return &Result{
-			Output: fmt.Sprintf("No memories found matching '%s'. This topic may not have been stored in memory.", args.Query),
-			Source: "builtin",
-		}, nil
-	}
-
-	// Reinforce confidence on matched entries (active recall prevents decay).
-	for _, r := range results {
-		_, _ = t.store.ExecContext(ctx,
-			`UPDATE memory_index SET confidence = MIN(1.0, confidence + 0.1), last_verified = datetime('now')
-			 WHERE source_table = ? AND source_id = ?`, r.SourceTable, r.SourceID)
-	}
-
-	b, _ := json.MarshalIndent(results, "", "  ")
-	return &Result{
-		Output: fmt.Sprintf("Found %d memories matching '%s':\n%s", len(results), args.Query, string(b)),
-		Source: "builtin",
-	}, nil
 }
 
 // BuildMemoryIndex generates the top-N memory index for system prompt injection.
@@ -504,16 +373,16 @@ func BuildMemoryIndex(ctx context.Context, store *db.Store, limit int, query ...
 	var lines []string
 	for _, e := range entries {
 		if e.category != "" {
-			lines = append(lines, fmt.Sprintf("- [%s|%s] %s (recall: %s)", e.table, e.category, e.summary, e.id))
+			lines = append(lines, fmt.Sprintf("- [%s] %s (recall: %s)", e.category, e.summary, e.id))
 		} else {
-			lines = append(lines, fmt.Sprintf("- [%s] %s (recall: %s)", e.table, e.summary, e.id))
+			lines = append(lines, fmt.Sprintf("- %s (recall: %s)", e.summary, e.id))
 		}
 	}
-	return "[Memory Index — call recall_memory(id) or search_memories(query) for details]\n" +
+	return "[Memory Index — call recall_memory(id) for full detail, or recall_memory(topic) to search]\n" +
 		strings.Join(lines, "\n") +
 		"\n\nWhen asked about a specific topic, person, or past event: first scan this index " +
 		"for relevant entries and call recall_memory(id). If nothing matches, call " +
-		"search_memories(query) to search the full memory store. " +
+		"recall_memory with the topic to search the full memory store. " +
 		"NEVER fabricate, synthesize, or guess at memory content."
 }
 

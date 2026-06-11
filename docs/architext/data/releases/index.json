@@ -1,0 +1,312 @@
+{
+  "currentReleaseId": "v1-1-0",
+  "releases": [
+    {
+      "id": "v1-0-0",
+      "version": "1.0.0",
+      "name": "Roboticus 1.0.0",
+      "status": "completed",
+      "posture": "shipped",
+      "targetDate": "2026-04-11",
+      "releasedAt": "2026-04-11T12:00:00.000Z",
+      "lastUpdated": "2026-04-11T12:00:00.000Z",
+      "summary": "Roboticus 1.0.0 release tracked from release notes and changelog.",
+      "counts": {
+        "features": 15,
+        "bugFixes": 0,
+        "workstreams": 4,
+        "blockers": 0,
+        "complete": 18,
+        "inProgress": 0,
+        "planned": 0,
+        "stretch": 0
+      },
+      "file": "v1-0-0.json"
+    },
+    {
+      "id": "v1-0-2",
+      "version": "1.0.2",
+      "name": "Roboticus 1.0.2",
+      "status": "completed",
+      "posture": "shipped",
+      "targetDate": "2026-04-12",
+      "releasedAt": "2026-04-12T12:00:00.000Z",
+      "lastUpdated": "2026-04-12T12:00:00.000Z",
+      "summary": "Comprehensive parity sweep: bot command parity with Rust, FTS coverage for all memory tiers, auto-indexing at ingestion, security claim wiring, CLI command parity, model baselining for memory recall, and banner version fix.",
+      "counts": {
+        "features": 11,
+        "bugFixes": 0,
+        "workstreams": 5,
+        "blockers": 0,
+        "complete": 18,
+        "inProgress": 0,
+        "planned": 0,
+        "stretch": 0
+      },
+      "file": "v1-0-2.json"
+    },
+    {
+      "id": "v1-0-3",
+      "version": "1.0.3",
+      "name": "Roboticus 1.0.3",
+      "status": "completed",
+      "posture": "shipped",
+      "targetDate": "2026-04-12",
+      "releasedAt": "2026-04-12T12:00:00.000Z",
+      "lastUpdated": "2026-04-12T12:00:00.000Z",
+      "summary": "WebSocket-first dashboard architecture replacing all HTTP polling, struct-driven settings schema derived from the Config struct, plugin/app catalog with registry fallback, and a sweep of workspace/theme/layout bug fixes. Zero `setInterval` calls survive in the dashboard.",
+      "counts": {
+        "features": 18,
+        "bugFixes": 0,
+        "workstreams": 4,
+        "blockers": 0,
+        "complete": 18,
+        "inProgress": 0,
+        "planned": 0,
+        "stretch": 0
+      },
+      "file": "v1-0-3.json"
+    },
+    {
+      "id": "v1-0-1",
+      "version": "1.0.1",
+      "name": "Roboticus 1.0.1",
+      "status": "completed",
+      "posture": "shipped",
+      "targetDate": "2026-04-12",
+      "releasedAt": "2026-04-12T12:00:00.000Z",
+      "lastUpdated": "2026-04-12T12:00:00.000Z",
+      "summary": "Memory recall was fundamentally broken — asking Duncan about past topics produced confabulated responses instead of actual stored memories. Root cause was a chain of 5 compounding issues spanning the retrieval pipeline, prompt injection, memory indexing, tool surface, and LLM serialization.",
+      "counts": {
+        "features": 11,
+        "bugFixes": 5,
+        "workstreams": 5,
+        "blockers": 0,
+        "complete": 18,
+        "inProgress": 0,
+        "planned": 0,
+        "stretch": 0
+      },
+      "file": "v1-0-1.json"
+    },
+    {
+      "id": "v1-0-4",
+      "version": "1.0.4",
+      "name": "Roboticus 1.0.4",
+      "status": "completed",
+      "posture": "shipped",
+      "targetDate": "2026-04-14",
+      "releasedAt": "2026-04-14T12:00:00.000Z",
+      "lastUpdated": "2026-04-14T12:00:00.000Z",
+      "summary": "Comprehensive hardening release: security-first fixes (Store.DB() removed, wallet passphrase keystore-only, delivery queue recovery), pipeline refactored from 874-line monolith to 16 named stage methods, two new apps (Eastern/Western Philosophy), two new plugins (Codex CLI, Web Research), dashboard settings overhaul (16 hand-crafted sections, struct-driven s",
+      "counts": {
+        "features": 11,
+        "bugFixes": 0,
+        "workstreams": 5,
+        "blockers": 0,
+        "complete": 18,
+        "inProgress": 0,
+        "planned": 0,
+        "stretch": 0
+      },
+      "file": "v1-0-4.json"
+    },
+    {
+      "id": "v1-0-5",
+      "version": "1.0.5",
+      "name": "Roboticus 1.0.5",
+      "status": "completed",
+      "posture": "shipped",
+      "targetDate": "2026-04-14",
+      "releasedAt": "2026-04-14T12:00:00.000Z",
+      "lastUpdated": "2026-04-14T12:00:00.000Z",
+      "summary": "Agentic retrieval architecture: systemic redesign of the memory retrieval pipeline around a 13-layer reference architecture for agentic AI systems. Replaces the previous \"embed query → search vector DB\" approach with intent-driven routing, evidence filtering, query decomposition, structured context assembly, and post-turn reflection. Working memory now persi",
+      "counts": {
+        "features": 8,
+        "bugFixes": 0,
+        "workstreams": 4,
+        "blockers": 0,
+        "complete": 18,
+        "inProgress": 0,
+        "planned": 0,
+        "stretch": 0
+      },
+      "file": "v1-0-5.json"
+    },
+    {
+      "id": "v1-0-6",
+      "version": "1.0.6",
+      "name": "Roboticus 1.0.6",
+      "status": "completed",
+      "posture": "shipped",
+      "targetDate": "2026-04-19",
+      "releasedAt": "2026-04-19T12:00:00.000Z",
+      "lastUpdated": "2026-04-19T12:00:00.000Z",
+      "summary": "Two distinct streams converged into v1.0.6.",
+      "counts": {
+        "features": 14,
+        "bugFixes": 0,
+        "workstreams": 6,
+        "blockers": 0,
+        "complete": 18,
+        "inProgress": 0,
+        "planned": 0,
+        "stretch": 0
+      },
+      "file": "v1-0-6.json"
+    },
+    {
+      "id": "v1-0-7",
+      "version": "1.0.7",
+      "name": "Roboticus 1.0.7",
+      "status": "completed",
+      "posture": "shipped",
+      "targetDate": "2026-04-23",
+      "releasedAt": "2026-04-23T12:00:00.000Z",
+      "lastUpdated": "2026-04-23T12:00:00.000Z",
+      "summary": "Roboticus 1.0.7 release tracked from release notes and changelog.",
+      "counts": {
+        "features": 18,
+        "bugFixes": 0,
+        "workstreams": 4,
+        "blockers": 0,
+        "complete": 18,
+        "inProgress": 0,
+        "planned": 0,
+        "stretch": 0
+      },
+      "file": "v1-0-7.json"
+    },
+    {
+      "id": "v1-0-8",
+      "version": "1.0.8",
+      "name": "Roboticus 1.0.8",
+      "status": "completed",
+      "posture": "shipped",
+      "targetDate": "2026-05-04",
+      "releasedAt": "2026-05-04T12:00:00.000Z",
+      "lastUpdated": "2026-05-04T12:00:00.000Z",
+      "summary": "Roboticus 1.0.8 release tracked from release notes and changelog.",
+      "counts": {
+        "features": 13,
+        "bugFixes": 0,
+        "workstreams": 4,
+        "blockers": 0,
+        "complete": 18,
+        "inProgress": 0,
+        "planned": 0,
+        "stretch": 0
+      },
+      "file": "v1-0-8.json"
+    },
+    {
+      "id": "v1-0-9",
+      "version": "1.0.9",
+      "name": "Roboticus 1.0.9",
+      "status": "completed",
+      "posture": "shipped",
+      "targetDate": "2026-05-06",
+      "releasedAt": "2026-05-06T12:00:00.000Z",
+      "lastUpdated": "2026-05-06T12:00:00.000Z",
+      "summary": "`v1.0.9` is the public binary hotfix for the post-`v1.0.8` vault/web/artifact behavior fixes.",
+      "counts": {
+        "features": 4,
+        "bugFixes": 5,
+        "workstreams": 4,
+        "blockers": 0,
+        "complete": 18,
+        "inProgress": 0,
+        "planned": 0,
+        "stretch": 0
+      },
+      "file": "v1-0-9.json"
+    },
+    {
+      "id": "v1-0-10",
+      "version": "1.0.10",
+      "name": "Roboticus 1.0.10",
+      "status": "completed",
+      "posture": "shipped",
+      "targetDate": "2026-05-07",
+      "releasedAt": "2026-05-07T12:00:00.000Z",
+      "lastUpdated": "2026-05-07T12:00:00.000Z",
+      "summary": "`v1.0.10` is a patch hotfix for the post-`v1.0.9` installation, scheduler, provider, database-safety, and behavioral-truth issues found during live operator use.",
+      "counts": {
+        "features": 3,
+        "bugFixes": 5,
+        "workstreams": 4,
+        "blockers": 0,
+        "complete": 18,
+        "inProgress": 0,
+        "planned": 0,
+        "stretch": 0
+      },
+      "file": "v1-0-10.json"
+    },
+    {
+      "id": "v1-0-11",
+      "version": "1.0.11",
+      "name": "Roboticus 1.0.11",
+      "status": "completed",
+      "posture": "shipped",
+      "targetDate": "2026-05-07",
+      "releasedAt": "2026-05-07T12:00:00.000Z",
+      "lastUpdated": "2026-05-07T12:00:00.000Z",
+      "summary": "`v1.0.11` is a patch hotfix for two production-impacting defects found after `v1.0.10`:",
+      "counts": {
+        "features": 5,
+        "bugFixes": 10,
+        "workstreams": 4,
+        "blockers": 0,
+        "complete": 18,
+        "inProgress": 0,
+        "planned": 0,
+        "stretch": 0
+      },
+      "file": "v1-0-11.json"
+    },
+    {
+      "id": "v1-0-12",
+      "version": "1.0.12",
+      "name": "Roboticus 1.0.12",
+      "status": "completed",
+      "posture": "shipped",
+      "targetDate": "2026-05-08",
+      "releasedAt": "2026-05-08T12:00:00.000Z",
+      "lastUpdated": "2026-05-08T12:00:00.000Z",
+      "summary": "`v1.0.12` is a patch release for release-asset download resilience.",
+      "counts": {
+        "features": 0,
+        "bugFixes": 5,
+        "workstreams": 1,
+        "blockers": 0,
+        "complete": 5,
+        "inProgress": 0,
+        "planned": 0,
+        "stretch": 0
+      },
+      "file": "v1-0-12.json"
+    },
+    {
+      "id": "v1-1-0",
+      "version": "1.1.0",
+      "name": "Roboticus v1.1.0 Release Readiness",
+      "status": "implementing",
+      "posture": "release-candidate",
+      "targetWindow": "Release ceremony after the full behavioral-confidence sweep and re-run gates pass",
+      "lastUpdated": "2026-06-11T08:50:00Z",
+      "summary": "Tracks readiness for agency/autonomy evidence, media proofs, Windows repair proof, CLI design language, release gates, and collateral. GATING DECISION (operator, 2026-06-10): the release's marketing story is the agent-behavior improvements, so behavioral confidence must be extremely high — the FULL brittle-phrase/behavioral-confidence sweep blocks the ship: code freeze at eae78ee5 was deliberately broken after manual exercise surfaced guard misfires and canned-prose-in-prod; the release now gates on the complete sweep (evidence-delivery projection, retiring the keyword intent classifier, grounding all ranked behavioral phrase heuristics, adversarial cases for every live finding, full gate re-run, honest-soak remediation of every scenario the canned-path removal exposes, and the git-history personal-content scrub), not on a partial fix set. CEREMONY PREFLIGHT (2026-06-10): a fresh full behavioral soak on the release HEAD surfaced one more guard over-fire (B10/R-BPS-9): ExecutionTruthGuard force-failed a continuation/correction turn that truthfully RECALLED a prior in-session inspection ('name one file you observed') into an ErrGuardExhausted panic, because the recall made no fresh in-turn tool call. Fixed by grounding the inspection-evidence obligation in turn provenance (recallsPriorObservationTurn, gated on prior assistant context so first-turn fabrication is still caught). Authoritative pre-ship soak on the fixed tree (git_commit d288abd1, deepseek-v4-flash, cloud-only per directive): 37/38, 0 release-gate findings, 0 retry waits; correction_semantics now grade A. The sole miss is geopolitical_sitrep — live Wikipedia Current-Events source returned no-extract that instant — re-verified PASS in isolation (live-source variance, not a regression). REMEDIATION COMPLETE (2026-06-10 late): the 37/38 run's residual misses were NOT model variance — recorded turn_diagnostic events proved a cascade of guard/judge/routing defects against recall/continuation turns (B11-B13): content-less web fetches counted as grounding evidence; task_deferral and non_repetition rejected user-requested restatement (recalled filename, named topic anchor); named-topic anchor matching missed the model's U+2011 hyphen rendering; the blocked-impact contract lacked the positive 'did change' token form; the fuzzy scheduling lean misrouted return-to-topic turns; and the grounding judge's 6s timeout (two recorded 'context deadline exceeded' failures) converted over-fires into panics (default now 15s). All fixed with regression locks R-BPS-10/11/12 on commit 1ea584bc. Authoritative pre-ship soak on that commit: 38/38, all 23 families grade A, 0 quality slices below floor, 0 release-gate findings, 0 retry waits — the first fully clean suite on release code. Determinism evidence: correction_semantics 10/10 consecutive isolated PASS, continuity_after_blocked_execution 8/8, geopolitical_sitrep 3/3. Full gates green on the same commit (go test 60 ok/0 fail, race, lint 0 issues, vet, linux+windows cross-compile, live smoke). CEREMONY EXECUTION (2026-06-11): PR #90 (release->develop) was the branch's first Linux/Windows CI exercise and surfaced five platform defects + a stdlib vuln, each diagnosed from recorded job logs and fixed at the proven cause (artifact-evaluator cold-GOCACHE timeout, Windows monotonic-clock deadline race, Windows 8.3 tilde over-match, non-atomic test config writes double-firing the mtime-poll watcher, WAL busy_timeout 5s->30s, go 1.26.3->1.26.4); CI fully green on round 2. The post-fix soak then surfaced one more behavioral gap (B14/R-BPS-13): a web-read final ending by ANNOUNCING retrieval it never performed (promissory tail, incomplete turn) passed all guards; ExecutionTruthGuard now rejects promissory-retrieval tails with retry. Final authoritative pre-ship soak on release HEAD 8761b3b2: 38/38, all 23 families grade A, 0 release-gate findings; geopolitical_sitrep 6/6 isolated post-fix.",
+      "counts": {
+        "features": 14,
+        "bugFixes": 12,
+        "workstreams": 8,
+        "blockers": 6,
+        "complete": 47,
+        "inProgress": 0,
+        "planned": 1,
+        "stretch": 0
+      },
+      "file": "v1-1-0.json"
+    }
+  ]
+}

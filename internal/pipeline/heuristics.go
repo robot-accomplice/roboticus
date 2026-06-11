@@ -135,7 +135,42 @@ func isShortStateContinuation(content string) bool {
 	if isClearlyNegativeContinuation(lower) {
 		return false
 	}
+	// A bare social greeting carries no continuation intent: it must not
+	// silently resume a stale pending action (the persisted context is good,
+	// auto-executing it is not).
+	if isGreetingOrSocialOpener(content) {
+		return false
+	}
 	return true
+}
+
+// isGreetingOrSocialOpener reports whether content is a pure social greeting
+// with no continuation/action directive. A greeting that also carries a
+// directive ("hey continue") is not pure and is left to continuation handling.
+func isGreetingOrSocialOpener(content string) bool {
+	lower := strings.Trim(strings.TrimSpace(strings.ToLower(content)), " \t\r\n.!,?")
+	if lower == "" || len(strings.Fields(lower)) > 6 {
+		return false
+	}
+	for _, directive := range []string{
+		"continue", "proceed", "go ahead", "go on", "keep going",
+		"do it", "execute", "resume", "carry on", "next", "yes",
+	} {
+		if strings.Contains(lower, directive) {
+			return false
+		}
+	}
+	for _, g := range []string{
+		"hi", "hello", "hey", "heya", "hiya", "yo", "sup", "howdy",
+		"greetings", "welcome back", "good morning", "good afternoon",
+		"good evening", "good day", "morning", "afternoon", "evening",
+		"thanks", "thank you", "cheers",
+	} {
+		if lower == g || strings.HasPrefix(lower, g+" ") || strings.HasPrefix(lower, g+",") {
+			return true
+		}
+	}
+	return false
 }
 
 func isClearlyNegativeContinuation(lower string) bool {
@@ -182,6 +217,25 @@ func isShortReactiveSarcasm(content string) bool {
 	return false
 }
 
+// previousReplyInvitesSarcasm reports whether the prior assistant reply is the
+// kind of failure/apology/non-answer that a short "great"/"sure"/"right" could
+// be reacting to sarcastically. A substantive successful reply (no such markers)
+// makes the same word sincere praise.
+func previousReplyInvitesSarcasm(previousAssistant string) bool {
+	lower := strings.ToLower(strings.TrimSpace(previousAssistant))
+	if lower == "" {
+		return false
+	}
+	return containsAnyMarker(lower, []string{
+		"i couldn't", "i could not", "i wasn't able", "i was not able",
+		"i'm unable", "i am unable", "i can't", "i cannot",
+		"sorry", "apolog", "my mistake", "i was wrong", "that was incorrect",
+		"failed", "failure", "error", "blocked", "couldn't complete",
+		"i don't have", "i do not have", "no results", "nothing found",
+		"unable to", "didn't work", "did not work", "try again",
+	})
+}
+
 // isShortContradictionFollowup detects brief contradictions (≤48 chars).
 func isShortContradictionFollowup(content string) bool {
 	lower := strings.TrimSpace(strings.ToLower(content))
@@ -210,7 +264,16 @@ func isShortContradictionFollowup(content string) bool {
 // When sarcasm or contradiction is detected, the expanded content includes
 // coaching instructions for the LLM to handle the reaction appropriately.
 func ContextualizeShortFollowup(session *Session, content string) (string, bool) {
-	isSarcasm := isShortReactiveSarcasm(content)
+	return contextualizeShortFollowup(session, content, nil)
+}
+
+// contextualizeShortFollowup is the implementation. topicDiverges, when
+// non-nil, decides whether a short message's topic has shifted away from the
+// pending action's subject; when it reports divergence the stale pending action
+// is displaced (not resumed) and the message passes through as a fresh turn.
+// A nil checker preserves the original resume behavior — the gate fails safe
+// toward continuation, never displacing without a positive divergence signal.
+func contextualizeShortFollowup(session *Session, content string, topicDiverges func(content, pendingSubject string) bool) (string, bool) {
 	isContradiction := isShortContradictionFollowup(content)
 	isFollowup := isShortFollowupForPreviousReply(content)
 	isReferentialExecution := isShortReferentialExecutionFollowup(content)
@@ -228,12 +291,29 @@ func ContextualizeShortFollowup(session *Session, content string) (string, bool)
 		}
 	}
 
+	// Sarcasm grounding: a bare "great"/"sure"/"right" is sarcasm ONLY when the
+	// previous reply gives it something to be sarcastic ABOUT — a failure,
+	// apology, or non-answer. After a substantive, successful reply the same
+	// word is sincere praise; coaching the model to "acknowledge the miss and
+	// not treat it as praise" then makes it apologize for nothing (live over-fire
+	// 2026-06-10). Turn-local evidence (the prior reply), not the word alone.
+	isSarcasm := isShortReactiveSarcasm(content) && previousReplyInvitesSarcasm(previousAssistant)
+
 	if previousAssistant == "" {
 		return content, isSarcasm || isContradiction || isExplicitCorrection
 	}
 
 	pending := session.PendingActionArtifact()
-	hasPendingActionState := pending != nil || assistantProposedNextAction(previousAssistant)
+	// Topic-shift displacement: a short message whose topic has clearly shifted
+	// away from the pending action is not a continuation of it, so it must not
+	// resume that stale action. Fully neutralizes the pending state (so the
+	// "execute the resolved pending action now" injection cannot fire) and lets
+	// the message proceed as a fresh turn.
+	pendingDisplaced := pending != nil && topicDiverges != nil && topicDiverges(content, pending.ProposedAction)
+	if pendingDisplaced {
+		pending = nil
+	}
+	hasPendingActionState := !pendingDisplaced && (pending != nil || assistantProposedNextAction(previousAssistant))
 	isStateContinuation := !isSarcasm &&
 		!isContradiction &&
 		!isExplicitCorrection &&
@@ -244,8 +324,23 @@ func ContextualizeShortFollowup(session *Session, content string) (string, bool)
 		hasPendingActionState &&
 		isShortStateContinuation(content)
 
-	if !isSarcasm && !isContradiction && !isExplicitCorrection && !isRetryClarification && !isFollowup && !isReferentialExecution && !isStructuralActionReference && !isStateContinuation {
+	isGreetingResumeOffer := pending != nil &&
+		isGreetingOrSocialOpener(content) &&
+		!isSarcasm && !isContradiction && !isExplicitCorrection &&
+		!isRetryClarification && !isFollowup && !isReferentialExecution &&
+		!isStructuralActionReference && !isStateContinuation
+
+	if !isSarcasm && !isContradiction && !isExplicitCorrection && !isRetryClarification && !isFollowup && !isReferentialExecution && !isStructuralActionReference && !isStateContinuation && !isGreetingResumeOffer {
 		return content, false
+	}
+
+	if isGreetingResumeOffer {
+		return fmt.Sprintf(
+			"The user sent a social greeting while an earlier task remains unfinished. "+
+				"Greet them back briefly and offer to resume that task; do NOT execute it or call any tools until they explicitly confirm.\n"+
+				"Unfinished pending action: %s\nUser greeting: %s",
+			quoteOrUnknown(pending.ProposedAction), content,
+		), false
 	}
 
 	correction := isSarcasm || isContradiction || isExplicitCorrection || isRetryClarification

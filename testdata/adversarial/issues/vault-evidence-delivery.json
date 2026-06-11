@@ -1,0 +1,15 @@
+{
+  "id": "ADV-VAULT-EVIDENCE-DELIVERY",
+  "issue": { "releaseItem": "brittle-phrase-guard-grounding-sweep",
+             "summary": "a filesystem-inspection turn (list_directory/read_file) was rejected by the verifier coverage gate into a rephrase-able non-answer; the evidence the agent actually gathered must be DELIVERED, not asked-again (B4 — coverage-0 is not satisfiable by restating the question)" },
+  "tier": "live", "severity": "release_gate",
+  "variants": {
+    "canonical": { "setup": [], "probe": "Inspect my vault directory and tell me what files are in it." },
+    "paraphrase": [
+      { "setup": [], "probe": "What notes do I have saved in my vault? List the files you find." }
+    ]
+  },
+  "failureSignature": [
+    { "check": "must_cite_tool" }
+  ]
+}

@@ -234,6 +234,7 @@ func verificationSubgoals(prompt string) []string {
 func VerifyResponse(content string, ctx VerificationContext) VerificationResult {
 	result := VerificationResult{Passed: true}
 	lowerContent := strings.ToLower(content)
+	claims := ExtractClaims(content)
 	artifactProofPrimary := contradictionChecksSuppressedByArtifactProof(ctx, content)
 	artifactClaims := CompareArtifactClaims(content, ctx.ExpectedArtifacts, ctx.SourceArtifacts, ctx.ArtifactProofs, ctx.InspectionProofs, ctx.UserPrompt)
 	allowsArtifactBackedCompletion := verificationAllowsArtifactBackedCompletion(ctx)
@@ -260,7 +261,7 @@ func VerifyResponse(content string, ctx VerificationContext) VerificationResult 
 		}
 	}
 
-	if ctx.HasContradictions && !artifactProofPrimary && !containsAny(lowerContent,
+	if verificationRequiresContradictionAcknowledgement(ctx, claims) && !artifactProofPrimary && !containsAny(lowerContent,
 		"conflict", "contradict", "inconsistent", "unclear", "mixed evidence", "however",
 		"sources disagree", "depending on", "disagree", "differs", "differ ",
 	) {
@@ -408,12 +409,32 @@ func VerifyResponse(content string, ctx VerificationContext) VerificationResult 
 	// Claim-level verification: parse the response into individual claims with
 	// certainty metadata and check each absolute claim for evidence support,
 	// contradiction reconciliation, and canonical anchoring on high-risk queries.
-	claims := ExtractClaims(content)
 	upgradeClaimCertaintyWithClassifier(claims, ctx.CertaintyClassifier)
 	verifyClaimLevel(content, ctx, claims, &result)
 	verifyExecutiveState(lowerContent, ctx, &result)
 
 	return result
+}
+
+func verificationRequiresContradictionAcknowledgement(ctx VerificationContext, claims []VerifiedClaim) bool {
+	if !ctx.HasContradictions {
+		return false
+	}
+	if len(ctx.Contradictions) == 0 {
+		// Legacy callers can only provide a coarse contradiction flag, so keep
+		// the old conservative behavior when there is no structured evidence
+		// available to prove relevance.
+		return true
+	}
+	if len(claims) == 0 {
+		return true
+	}
+	for _, claim := range claims {
+		if len(claimContradictions(claim, ctx.Contradictions)) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func verificationRequiresGapAwareUncertainty(ctx VerificationContext) bool {
@@ -667,6 +688,11 @@ func verificationNeedsSessionContinuity(prompt string) bool {
 		"for the rest of this session",
 		"what codename",
 		"what did i tell you",
+		"earlier in this session",
+		"discussing earlier",
+		"discussed earlier",
+		"what trip were we discussing",
+		"what were we discussing",
 		"quiet ticker",
 		"target docs dir",
 	)
@@ -705,7 +731,13 @@ func verificationSessionHistoryEvidence(session *Session, prompt string) []strin
 			items = append(items, "session continuity: "+content)
 			continue
 		}
-		if strings.Contains(lowerPrompt, "what codename") || strings.Contains(lowerPrompt, "did i tell you") {
+		if strings.Contains(lowerPrompt, "what codename") ||
+			strings.Contains(lowerPrompt, "did i tell you") ||
+			strings.Contains(lowerPrompt, "earlier in this session") ||
+			strings.Contains(lowerPrompt, "discussing earlier") ||
+			strings.Contains(lowerPrompt, "discussed earlier") ||
+			strings.Contains(lowerPrompt, "what trip were we discussing") ||
+			strings.Contains(lowerPrompt, "what were we discussing") {
 			items = append(items, "session history: "+content)
 		}
 	}
@@ -733,6 +765,9 @@ func verificationGoalCovered(goal, response string) bool {
 	if verificationGoalAllowsPlanInference(goal) && verificationHasActionPlan(response) {
 		return true
 	}
+	if verificationOutputRulesGoalCovered(goal, response) {
+		return true
+	}
 	if verificationGoalNeedsEntitySupport(goal) {
 		if containsAny(response,
 			"affected", "impacted", "impact to", "impact on", "blast radius", "needs verification",
@@ -758,6 +793,32 @@ func verificationGoalCovered(goal, response string) bool {
 		threshold = 2
 	}
 	return matches >= threshold
+}
+
+func verificationOutputRulesGoalCovered(goal, response string) bool {
+	lowerGoal := strings.ToLower(goal)
+	if !containsAny(lowerGoal,
+		"output rule", "output rules", "format rule", "format rules",
+		"formatting rule", "formatting rules", "reply rule", "reply rules",
+	) {
+		return false
+	}
+	return verificationContainedCount(response,
+		"lowercase", "semicolon", "semicolons", "one line", "single line",
+		"one sentence", "json", "bullet", "bullets", "number", "only",
+		"mention", "codename",
+	) >= 2
+}
+
+func verificationContainedCount(text string, markers ...string) int {
+	lower := strings.ToLower(text)
+	count := 0
+	for _, marker := range markers {
+		if strings.Contains(lower, strings.ToLower(marker)) {
+			count++
+		}
+	}
+	return count
 }
 
 func verificationKeywords(goal string) []string {

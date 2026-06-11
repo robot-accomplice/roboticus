@@ -1,0 +1,33 @@
+package pipeline
+
+import (
+	"context"
+
+	"roboticus/internal/db"
+)
+
+// cronStatus summarizes scheduler health for the /status surface. It reports
+// EXECUTIONS, not just failures: "0 ran/24h" makes a dead scheduler obvious,
+// whereas a bare "0 failed/24h" reads as healthy when nothing executed at all.
+type cronStatus struct {
+	Jobs      int
+	Ran24h    int
+	Failed24h int
+}
+
+// cronStatusCounts computes the scheduler summary. The 24h windows filter on
+// cron_runs.timestamp (the execution time column in the current schema).
+func cronStatusCounts(ctx context.Context, store *db.Store) (cronStatus, error) {
+	var st cronStatus
+	if store == nil {
+		return st, nil
+	}
+	if err := store.QueryRowContext(ctx, `SELECT COUNT(*) FROM cron_jobs`).Scan(&st.Jobs); err != nil {
+		return st, err
+	}
+	_ = store.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM cron_runs WHERE timestamp > datetime('now', '-24 hours')`).Scan(&st.Ran24h)
+	_ = store.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM cron_runs WHERE status = 'failed' AND timestamp > datetime('now', '-24 hours')`).Scan(&st.Failed24h)
+	return st, nil
+}

@@ -22,7 +22,8 @@ import (
 type SSETransport struct {
 	baseURL         string
 	messageURL      string
-	httpClient      *http.Client
+	streamClient    *http.Client
+	postClient      *http.Client
 	headers         map[string]string
 	messages        chan json.RawMessage
 	cancel          context.CancelFunc
@@ -31,6 +32,8 @@ type SSETransport struct {
 	streamReadyOnce sync.Once
 	mu              sync.RWMutex
 }
+
+const ssePostTimeout = 30 * time.Second
 
 // NewSSETransport connects to an MCP SSE server at the given URL.
 func NewSSETransport(ctx context.Context, url string) (*SSETransport, error) {
@@ -46,7 +49,8 @@ func NewSSETransportWithConfig(ctx context.Context, cfg McpServerConfig) (*SSETr
 	t := &SSETransport{
 		baseURL:         baseURL,
 		messageURL:      baseURL,
-		httpClient:      &http.Client{},
+		streamClient:    &http.Client{},
+		postClient:      &http.Client{Timeout: ssePostTimeout},
 		headers:         cloneStringMap(cfg.Headers),
 		messages:        make(chan json.RawMessage, 64),
 		cancel:          cancel,
@@ -71,7 +75,7 @@ func (t *SSETransport) listenSSE(ctx context.Context) {
 	req.Header.Set("Accept", "text/event-stream")
 	t.applyHeaders(req)
 
-	resp, err := t.httpClient.Do(req)
+	resp, err := t.streamClient.Do(req)
 	if err != nil {
 		return
 	}
@@ -187,7 +191,7 @@ func (t *SSETransport) Send(ctx context.Context, msg json.RawMessage) error {
 	req.Header.Set("Content-Type", "application/json")
 	t.applyHeaders(req)
 
-	resp, err := t.httpClient.Do(req)
+	resp, err := t.postClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("mcp sse: send: %w", err)
 	}

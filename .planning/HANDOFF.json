@@ -1,0 +1,42 @@
+{
+  "version": "1.0",
+  "timestamp": "2026-06-06T15:40:00+04:00",
+  "context": "default",
+  "phase_name": "Embedder-foundation: nomic task-prefix + runtime-pin + recalibration (DESIGNED + PLANNED, pre-implementation)",
+  "status": "planned_pre_implementation",
+  "branch": "c/v1.1.0-program",
+  "head_commit": "17915f3b",
+  "unpushed_commits": 14,
+  "prior_work_done": "Memory single-verb collapse COMPLETE + committed (11 tasks). See earlier handoff state.",
+  "current_situation": {
+    "trigger": "v1.1.0 final-release-gates re-run on HEAD 17915f3b: 10/11 gates GREEN (gofmt, diff-check, vet, golangci-lint v2.12.2, govulncheck v1.3.0, TestArchitecture, TestLiveSmokeTest, architext validate, go test -race 0/0, run-soak-fuzz). 11th gate (run-embedder-soak.sh) RED.",
+    "red_gate": "TestPendingActionTopicDivergenceSoak — 2 false-positives ('sounds good' affMargin=-0.0646, 'what is the weather there right now' -0.1676) crossed PendingActionAffirmationFloor=-0.02.",
+    "rca": "PROVEN root cause: ollama runtime auto-updated 0.24.0 -> 0.30.6 between floor calibration (2026-06-02, gate green 5862ec20, ollama 0.24.0 per ~/.ollama/logs/app-5.log) and now (0.30.6). Model GGUF digest unchanged (0a109f422b47); ZERO diff in pending_action_divergence.go / soak corpus / any embedder file across 5862ec20..HEAD. Margins=f(code,weights,runtime); only runtime changed. NOT a code regression, NOT from the memory work. Amplified by 2 pre-existing fragilities: (1) nomic-embed-text embedded with NO task prefix (out-of-distribution -> tiny fragile margins); (2) absolute runtime-tied cosine floors.",
+    "operator_directive": "We are NOT shipping with a regression. Chose the FULL nomic-prefix root fix. Approved durability=pin+assert runtime, migration=version-tag+lazy/backfill re-embed, floors stay absolute (relative-decision redesign OUT of scope)."
+  },
+  "artifacts": {
+    "design_spec": "docs/plans/2026-06-06-nomic-prefix-embedding-foundation-design.md (EPHEMERAL scratch — DO NOT COMMIT)",
+    "implementation_plan": "docs/plans/2026-06-06-nomic-prefix-embedding-foundation-plan.md (EPHEMERAL scratch — DO NOT COMMIT; 11 tasks, TDD)",
+    "durable_record": "TO BE WRITTEN in Task 11: decision embedding-task-prefix-foundation + rule embedder-runtime-pinned-invariant in docs/architext/data/, plus Release Truth item."
+  },
+  "plan_summary_11_tasks": [
+    "T1 EmbedTask enum + taskPrefix applied in embedOpenAI",
+    "T2 thread task through Embed/EmbedSingle + declare task at all 11 call sites (mapping table in plan)",
+    "T3 embedding_version fingerprint (model+scheme+runtime) + schema columns on embeddings/tool_embeddings",
+    "T4 ollama runtime probe (/api/version) + config pin (ExpectedEmbedderRuntime=0.30.6) + embedder-check assert (fail loud on drift)",
+    "T5 version-gate stored vectors; stale tool/memory/cache vectors re-embed via existing backfill/hash-key",
+    "T6 recalibrate PendingActionAffirmationFloor+DivergenceMargin (RELEASE-BLOCKING soak)",
+    "T7 recalibrate semantic_classifier 5 thresholds + CompletionAssertionThreshold",
+    "T8 recalibrate memory manager_classify threshold 0.3",
+    "T9 recalibrate llm classifier per-set thresholds",
+    "T10 verify/recalibrate financial guard grounding gate",
+    "T11 full gate sweep + Architext decision/rule + Release Truth"
+  ],
+  "execution_requirements": [
+    "MUST run with pinned ollama 0.30.6 + nomic-embed-text reachable (recalibration is EMPIRICAL: observe margins -> set floor with documented safety gap -> verify; NEVER nudge-until-green).",
+    "If any guard's prefixed clusters cannot separate (no valid floor), STOP — that is a design decision (relative-decision redesign), not calibration.",
+    "Large, behavioral-correctness-critical, mid-release. Recommend a dedicated execution session/worktree + human review of every derived floor value."
+  ],
+  "release_status_note": "v1.1.0 final-release-gates is honestly RED until this phase lands (embedder soak). All 6 release blockers are complete; other in-progress items: release-collateral-refresh, manual-agent-exercise.",
+  "next_action": "Execute the plan (subagent-driven or inline executing-plans) on a host with pinned ollama 0.30.6. Start with T1; T6 clears the release-blocking soak."
+}

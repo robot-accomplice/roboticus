@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"roboticus/internal/llm"
 	"roboticus/internal/session"
 	"roboticus/testutil"
 )
@@ -85,7 +86,7 @@ func (g *promptEchoContextGuard) Check(content string) GuardResult {
 }
 
 func (g *promptEchoContextGuard) CheckWithContext(content string, ctx *GuardContext) GuardResult {
-	if ctx != nil && ctx.UserPrompt == "context please" {
+	if ctx != nil && (ctx.UserPrompt == "context please" || ctx.UserPrompt == "please summarize the project architecture document in detail") {
 		return GuardResult{
 			Passed:  false,
 			Content: "context-aware rewrite",
@@ -250,7 +251,9 @@ func TestCacheHit_UsesContextualGuardsWhenSessionAvailable(t *testing.T) {
 	cfg.GuardSet = GuardSetNone
 	cfg.CacheGuardSet = GuardSetCached
 
-	prompt := "context please"
+	// A self-contained (non-context-dependent) prompt so the response cache path
+	// is exercised; short affirmations/continuations now bypass the cache.
+	prompt := "please summarize the project architecture document in detail"
 	cacheSess := session.New("", "agent-1", "TestBot")
 	cacheSess.AddUserMessage(prompt)
 	pipe.StoreInCacheForSession(context.Background(), cacheSess, cfg, prompt, "cached raw response with enough length", "cache-model")
@@ -276,5 +279,47 @@ func TestCacheHit_UsesContextualGuardsWhenSessionAvailable(t *testing.T) {
 	}
 	if outcome.Content != "context-aware rewrite" {
 		t.Fatalf("outcome.Content = %q, want context-aware rewrite", outcome.Content)
+	}
+}
+
+func TestCacheHit_BypassesMediaBearingInput(t *testing.T) {
+	store := testutil.TempStore(t)
+	pipe := New(PipelineDeps{
+		Store:    store,
+		Executor: &staticExecutor{content: "unused because media input should bypass cache"},
+		Guards:   NewGuardChain(&promptEchoContextGuard{}),
+		BGWorker: testutil.BGWorker(t, 4),
+	})
+
+	cfg := PresetAPI()
+	cfg.PostTurnIngest = false
+	cfg.NicknameRefinement = false
+
+	prompt := "Describe the supplied image."
+	cacheSess := session.New("", "agent-1", "TestBot")
+	cacheSess.AddUserMessage(prompt)
+	pipe.StoreInCacheForSession(context.Background(), cacheSess, cfg, prompt, "stale cached text-only answer with enough length", "cache-model")
+
+	pc := &pipelineContext{
+		cfg: cfg,
+		input: Input{
+			Content: prompt,
+			ContentParts: []llm.ContentPart{
+				llm.TextPart(prompt),
+				llm.ImageBase64Part("image/png", "aW1hZ2U="),
+			},
+		},
+		session: cacheSess,
+		content: prompt,
+		msgID:   "msg-1",
+		tr:      NewTraceRecorder(),
+	}
+
+	outcome, err := pipe.stageCacheCheck(context.Background(), pc)
+	if err != nil {
+		t.Fatalf("stageCacheCheck: %v", err)
+	}
+	if outcome != nil {
+		t.Fatalf("media-bearing input should bypass cache, got outcome content %q", outcome.Content)
 	}
 }

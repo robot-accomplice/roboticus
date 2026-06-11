@@ -23,37 +23,48 @@ var statusCmd = &cobra.Command{
 			return err
 		}
 
-		fmt.Printf("Agent: %s (%s)\n", snapshot.AgentName, snapshot.AgentStatus)
+		printAgentField("Agent", fmt.Sprintf("%s (%s)", snapshot.AgentName, snapshot.AgentStatus))
 		if snapshot.Model != "" {
-			fmt.Printf("Model: %s\n", snapshot.Model)
+			printAgentField("Model", snapshot.Model)
 		}
-		fmt.Printf("Uptime: %s\n", snapshot.Uptime)
+		printAgentField("Uptime", snapshot.Uptime)
 		fmt.Println()
 
-		fmt.Printf("Sessions: %d active\n", snapshot.SessionsActive)
+		printAgentField("Sessions", fmt.Sprintf("%d active", snapshot.SessionsActive))
 		if snapshot.SkillsTotal > 0 {
-			fmt.Printf("Skills: %d/%d enabled\n", snapshot.SkillsEnabled, snapshot.SkillsTotal)
+			printAgentField("Skills", fmt.Sprintf("%d/%d enabled", snapshot.SkillsEnabled, snapshot.SkillsTotal))
 		}
-		fmt.Printf("Cron: %d jobs (%d failed)\n", snapshot.CronJobs, snapshot.CronFailed)
-		fmt.Printf("Cache: %.1f%% hit rate\n", snapshot.CacheHitRatePct)
-		fmt.Printf("Wallet: %.2f %s\n", snapshot.WalletBalance, snapshot.WalletToken)
+		printAgentField("Cron", fmt.Sprintf("%d jobs (%d failed)", snapshot.CronJobs, snapshot.CronFailed))
+		printAgentField("Cache", fmt.Sprintf("%.1f%% hit rate", snapshot.CacheHitRatePct))
+		printAgentField("Wallet", fmt.Sprintf("%.2f %s", snapshot.WalletBalance, snapshot.WalletToken))
+		embedDesc := snapshot.Embedding.Mode
+		if snapshot.Embedding.Model != "" {
+			embedDesc = fmt.Sprintf("%s (%s)", snapshot.Embedding.Mode, snapshot.Embedding.Model)
+		}
+		if snapshot.Embedding.Detail != "" {
+			embedDesc = fmt.Sprintf("%s — %s", embedDesc, snapshot.Embedding.Detail)
+		}
+		printAgentField("Embedding", embedDesc)
 
 		fmt.Println()
 
 		if len(snapshot.Providers) > 0 {
-			fmt.Printf("Providers: %d configured\n", len(snapshot.Providers))
+			printAgentField("Providers", fmt.Sprintf("%d configured", len(snapshot.Providers)))
+			rows := make([][]string, 0, len(snapshot.Providers))
 			for _, provider := range snapshot.Providers {
-				fmt.Printf("  %s: %s\n", provider.Name, provider.State)
+				rows = append(rows, []string{provider.Name, provider.State})
 			}
+			cmdutil.OutputTable([]string{"Provider", "State"}, rows)
 		}
 
 		fmt.Println()
 
 		if len(snapshot.Channels) > 0 {
-			fmt.Println("Channels:")
+			rows := make([][]string, 0, len(snapshot.Channels))
 			for _, channel := range snapshot.Channels {
-				fmt.Printf("  %s: %s\n", channel.Platform, channel.Status)
+				rows = append(rows, []string{channel.Platform, channel.Status})
 			}
+			cmdutil.OutputTable([]string{"Channel", "Status"}, rows)
 		}
 
 		return nil

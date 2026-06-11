@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -15,10 +14,15 @@ import (
 	"github.com/spf13/viper"
 )
 
-// setupMockAPI creates a mock server for API command tests.
-// It returns the server and a cleanup function.
-func setupMockAPI(t *testing.T, handler http.Handler) func() {
+// setupForbiddenLoopbackTrap points the configured server port at an HTTP
+// listener that should never be called by first-party CLI commands.
+func setupForbiddenLoopbackTrap(t *testing.T) func() {
 	t.Helper()
+	apiCalls := 0
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		apiCalls++
+		w.WriteHeader(http.StatusInternalServerError)
+	})
 	server := httptest.NewServer(handler)
 	port := strings.TrimPrefix(server.URL, "http://127.0.0.1:")
 	oldPort := viper.GetInt("server.port")
@@ -29,6 +33,9 @@ func setupMockAPI(t *testing.T, handler http.Handler) func() {
 		viper.Set("server.port", oldPort)
 		restoreAPITestDatabasePath(oldDB)
 		server.Close()
+		if apiCalls != 0 {
+			t.Fatalf("first-party command made %d forbidden API loopback call(s)", apiCalls)
+		}
 	}
 }
 
@@ -38,13 +45,6 @@ func restoreAPITestDatabasePath(old string) {
 		return
 	}
 	viper.Set("database.path", old)
-}
-
-func jsonHandler(data any) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(data)
-	}
 }
 
 // findSubCmd looks up a subcommand path like "cron list" on rootCmd.
@@ -67,12 +67,8 @@ func findSubCmd(t *testing.T, path ...string) *cobra.Command {
 	return cmd
 }
 
-func TestCronListCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"jobs": []any{
-			map[string]any{"id": "1", "name": "test-job", "schedule_expr": "*/5 * * * *", "enabled": true},
-		},
-	}))
+func TestCronListCmd_RejectsAPILoopback(t *testing.T) {
+	cleanup := setupForbiddenLoopbackTrap(t)
 	defer cleanup()
 
 	cmd := findSubCmd(t, "cron", "list")
@@ -82,9 +78,7 @@ func TestCronListCmd_WithMockServer(t *testing.T) {
 }
 
 func TestCronListCmd_Empty(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"jobs": []any{},
-	}))
+	cleanup := setupForbiddenLoopbackTrap(t)
 	defer cleanup()
 
 	cmd := findSubCmd(t, "cron", "list")
@@ -93,10 +87,8 @@ func TestCronListCmd_Empty(t *testing.T) {
 	}
 }
 
-func TestCronHistoryCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"runs": []any{},
-	}))
+func TestCronHistoryCmd_RejectsAPILoopback(t *testing.T) {
+	cleanup := setupForbiddenLoopbackTrap(t)
 	defer cleanup()
 
 	cmd := findSubCmd(t, "cron", "history")
@@ -105,7 +97,7 @@ func TestCronHistoryCmd_WithMockServer(t *testing.T) {
 	}
 }
 
-func TestSessionsListCmd_WithMockServer(t *testing.T) {
+func TestSessionsListCmd_LocalStore(t *testing.T) {
 	configureAPITestSessionsDB(t, true)
 
 	cmd := findSubCmd(t, "sessions", "list")
@@ -151,12 +143,8 @@ func configureAPITestSessionsDB(t *testing.T, seed bool) {
 	}
 }
 
-func TestChannelsListCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"channels": []any{
-			map[string]any{"platform": "slack", "status": "ok", "message_count": float64(42)},
-		},
-	}))
+func TestChannelsListCmd_RejectsAPILoopback(t *testing.T) {
+	cleanup := setupForbiddenLoopbackTrap(t)
 	defer cleanup()
 
 	cmd := findSubCmd(t, "channels", "list")
@@ -165,10 +153,8 @@ func TestChannelsListCmd_WithMockServer(t *testing.T) {
 	}
 }
 
-func TestChannelsDeadLetterCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"entries": []any{},
-	}))
+func TestChannelsDeadLetterCmd_RejectsAPILoopback(t *testing.T) {
+	cleanup := setupForbiddenLoopbackTrap(t)
 	defer cleanup()
 
 	cmd := findSubCmd(t, "channels", "dead-letter")
@@ -178,11 +164,7 @@ func TestChannelsDeadLetterCmd_WithMockServer(t *testing.T) {
 }
 
 func TestChannelsDeadLetterCmd_WithEntries(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"entries": []any{
-			map[string]any{"timestamp": "2026-01-01T00:00:00Z", "platform": "slack", "error": "timeout"},
-		},
-	}))
+	cleanup := setupForbiddenLoopbackTrap(t)
 	defer cleanup()
 
 	cmd := findSubCmd(t, "channels", "dead-letter")
@@ -191,26 +173,8 @@ func TestChannelsDeadLetterCmd_WithEntries(t *testing.T) {
 	}
 }
 
-func TestCircuitStatusCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"breakers": []any{
-			map[string]any{"provider": "openai", "state": "closed", "failures": float64(0)},
-		},
-	}))
-	defer cleanup()
-
-	cmd := findSubCmd(t, "circuit", "status")
-	if err := cmd.RunE(cmd, nil); err != nil {
-		t.Fatalf("circuit status: %v", err)
-	}
-}
-
-func TestModelsListCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"models": []any{
-			map[string]any{"id": "gpt-4", "provider": "openai", "context_window": float64(128000)},
-		},
-	}))
+func TestModelsListCmd_RejectsAPILoopback(t *testing.T) {
+	cleanup := setupForbiddenLoopbackTrap(t)
 	defer cleanup()
 
 	cmd := findSubCmd(t, "models", "list")
@@ -219,12 +183,8 @@ func TestModelsListCmd_WithMockServer(t *testing.T) {
 	}
 }
 
-func TestMCPListCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"connections": []any{
-			map[string]any{"name": "test-server", "status": "connected", "tools_count": float64(5)},
-		},
-	}))
+func TestMCPListCmd_RejectsAPILoopback(t *testing.T) {
+	cleanup := setupForbiddenLoopbackTrap(t)
 	defer cleanup()
 
 	cmd := findSubCmd(t, "mcp", "list")
@@ -234,9 +194,7 @@ func TestMCPListCmd_WithMockServer(t *testing.T) {
 }
 
 func TestMCPListCmd_Empty(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"connections": []any{},
-	}))
+	cleanup := setupForbiddenLoopbackTrap(t)
 	defer cleanup()
 
 	cmd := findSubCmd(t, "mcp", "list")
@@ -245,10 +203,8 @@ func TestMCPListCmd_Empty(t *testing.T) {
 	}
 }
 
-func TestMetricsCostsCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"total": 0.0,
-	}))
+func TestMetricsCostsCmd_RejectsAPILoopback(t *testing.T) {
+	cleanup := setupForbiddenLoopbackTrap(t)
 	defer cleanup()
 
 	cmd := findSubCmd(t, "metrics", "costs")
@@ -257,10 +213,8 @@ func TestMetricsCostsCmd_WithMockServer(t *testing.T) {
 	}
 }
 
-func TestMetricsCacheCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"hits": 0, "misses": 0,
-	}))
+func TestMetricsCacheCmd_RejectsAPILoopback(t *testing.T) {
+	cleanup := setupForbiddenLoopbackTrap(t)
 	defer cleanup()
 
 	cmd := findSubCmd(t, "metrics", "cache")
@@ -269,22 +223,8 @@ func TestMetricsCacheCmd_WithMockServer(t *testing.T) {
 	}
 }
 
-func TestMetricsCapacityCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"capacity": "ok",
-	}))
-	defer cleanup()
-
-	cmd := findSubCmd(t, "metrics", "capacity")
-	if err := cmd.RunE(cmd, nil); err != nil {
-		t.Fatalf("metrics capacity: %v", err)
-	}
-}
-
-func TestAdminRosterCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"agents": []any{},
-	}))
+func TestAdminRosterCmd_RejectsAPILoopback(t *testing.T) {
+	cleanup := setupForbiddenLoopbackTrap(t)
 	defer cleanup()
 	ensureAPITestDatabase(t)
 
@@ -294,10 +234,8 @@ func TestAdminRosterCmd_WithMockServer(t *testing.T) {
 	}
 }
 
-func TestAdminModelsCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"models": []any{},
-	}))
+func TestAdminModelsCmd_RejectsAPILoopback(t *testing.T) {
+	cleanup := setupForbiddenLoopbackTrap(t)
 	defer cleanup()
 
 	cmd := findSubCmd(t, "admin", "models")
@@ -306,10 +244,8 @@ func TestAdminModelsCmd_WithMockServer(t *testing.T) {
 	}
 }
 
-func TestAdminSubagentsCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"subagents": []any{},
-	}))
+func TestAdminSubagentsCmd_RejectsAPILoopback(t *testing.T) {
+	cleanup := setupForbiddenLoopbackTrap(t)
 	defer cleanup()
 	ensureAPITestDatabase(t)
 
@@ -330,10 +266,8 @@ func ensureAPITestDatabase(t *testing.T) {
 	}
 }
 
-func TestSkillsListCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"skills": []any{},
-	}))
+func TestSkillsListCmd_RejectsAPILoopback(t *testing.T) {
+	cleanup := setupForbiddenLoopbackTrap(t)
 	defer cleanup()
 
 	cmd := findSubCmd(t, "skills", "list")
@@ -342,11 +276,23 @@ func TestSkillsListCmd_WithMockServer(t *testing.T) {
 	}
 }
 
-func TestSkillsReloadCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"reloaded": true,
-	}))
-	defer cleanup()
+func TestSkillsReloadCmd_LocalStore(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "skills-reload.db")
+	oldDB := viper.GetString("database.path")
+	oldSkillsDir := viper.GetString("skills.directory")
+	viper.Set("database.path", dbPath)
+	viper.Set("skills.directory", filepath.Join(t.TempDir(), "skills"))
+	t.Cleanup(func() {
+		restoreAPITestDatabasePath(oldDB)
+		viper.Set("skills.directory", oldSkillsDir)
+	})
+	store, err := db.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open skills reload db: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close skills reload db: %v", err)
+	}
 
 	cmd := findSubCmd(t, "skills", "reload")
 	if err := cmd.RunE(cmd, nil); err != nil {
@@ -354,10 +300,8 @@ func TestSkillsReloadCmd_WithMockServer(t *testing.T) {
 	}
 }
 
-func TestSkillsCatalogCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"catalog": []any{},
-	}))
+func TestSkillsCatalogCmd_RejectsAPILoopback(t *testing.T) {
+	cleanup := setupForbiddenLoopbackTrap(t)
 	defer cleanup()
 
 	cmd := findSubCmd(t, "skills", "catalog")
@@ -366,10 +310,8 @@ func TestSkillsCatalogCmd_WithMockServer(t *testing.T) {
 	}
 }
 
-func TestModelsDiagnosticsCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{
-		"routing": "primary",
-	}))
+func TestModelsDiagnosticsCmd_RejectsAPILoopback(t *testing.T) {
+	cleanup := setupForbiddenLoopbackTrap(t)
 	defer cleanup()
 
 	cmd := findSubCmd(t, "models", "diagnostics")

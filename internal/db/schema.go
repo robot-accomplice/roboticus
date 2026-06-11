@@ -636,6 +636,17 @@ CREATE INDEX IF NOT EXISTS idx_abuse_events_actor ON abuse_events(actor_id, crea
 CREATE INDEX IF NOT EXISTS idx_abuse_events_origin ON abuse_events(origin, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_abuse_events_created ON abuse_events(created_at DESC);
 
+CREATE TABLE IF NOT EXISTS inbound_message_receipts (
+    platform TEXT NOT NULL,
+    chat_id TEXT NOT NULL,
+    message_id TEXT NOT NULL,
+    delivery_count INTEGER NOT NULL DEFAULT 1,
+    first_seen_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+    last_seen_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+    PRIMARY KEY (platform, chat_id, message_id)
+);
+CREATE INDEX IF NOT EXISTS idx_inbound_message_receipts_last_seen ON inbound_message_receipts(last_seen_at DESC);
+
 CREATE TABLE IF NOT EXISTS learned_skills (
     id                TEXT PRIMARY KEY,
     name              TEXT NOT NULL UNIQUE,
@@ -920,6 +931,58 @@ CREATE TABLE IF NOT EXISTS model_policies (
 );
 CREATE INDEX IF NOT EXISTS idx_model_policies_state ON model_policies(state);
 
+CREATE TABLE IF NOT EXISTS agency_decisions (
+    id TEXT PRIMARY KEY,
+    candidate_id TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    action_class TEXT NOT NULL,
+    disposition TEXT NOT NULL CHECK(disposition IN ('observe_only', 'propose_only', 'execute_allowed', 'requires_confirmation', 'blocked')),
+    reason TEXT NOT NULL,
+    evidence_json TEXT NOT NULL DEFAULT '[]',
+    config_json TEXT NOT NULL DEFAULT '{}',
+    outcome TEXT NOT NULL DEFAULT 'pending',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_agency_decisions_created ON agency_decisions(created_at);
+CREATE INDEX IF NOT EXISTS idx_agency_decisions_disposition ON agency_decisions(disposition);
+CREATE INDEX IF NOT EXISTS idx_agency_decisions_scope ON agency_decisions(scope);
+
+CREATE TABLE IF NOT EXISTS agency_evaluations (
+    id TEXT PRIMARY KEY,
+    candidate_count INTEGER NOT NULL DEFAULT 0,
+    provider_count INTEGER NOT NULL DEFAULT 0,
+    execute_allowed INTEGER NOT NULL DEFAULT 0,
+    requires_confirmation INTEGER NOT NULL DEFAULT 0,
+    propose_only INTEGER NOT NULL DEFAULT 0,
+    observe_only INTEGER NOT NULL DEFAULT 0,
+    blocked INTEGER NOT NULL DEFAULT 0,
+    providers_json TEXT NOT NULL DEFAULT '[]',
+    config_json TEXT NOT NULL DEFAULT '{}',
+    outcome TEXT NOT NULL DEFAULT 'unknown',
+    error TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_agency_evaluations_created ON agency_evaluations(created_at);
+CREATE INDEX IF NOT EXISTS idx_agency_evaluations_outcome ON agency_evaluations(outcome);
+
+CREATE TABLE IF NOT EXISTS mechanic_quarantine (
+    id TEXT PRIMARY KEY,
+    removed_at TEXT NOT NULL DEFAULT (datetime('now')),
+    expires_at TEXT NOT NULL,
+    source_table TEXT NOT NULL,
+    source_id TEXT,
+    reason TEXT NOT NULL,
+    diagnosis TEXT NOT NULL,
+    repair_run_id TEXT,
+    row_payload_json TEXT NOT NULL,
+    row_hash TEXT NOT NULL,
+    restored_at TEXT,
+    restore_result TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_mechanic_quarantine_source ON mechanic_quarantine(source_table, source_id);
+CREATE INDEX IF NOT EXISTS idx_mechanic_quarantine_expires ON mechanic_quarantine(expires_at);
+
 CREATE TABLE IF NOT EXISTS wallet_balances (
     symbol     TEXT PRIMARY KEY,
     name       TEXT NOT NULL DEFAULT '',
@@ -1005,6 +1068,7 @@ func (s *Store) ensureOptionalColumns() error {
 	// Nullable columns (no NOT NULL constraint).
 	nullableColumns := []optionalNullableColumn{
 		{Table: "session_messages", Column: "topic_tag", ColType: "TEXT"},
+		{Table: "session_messages", Column: "content_parts_json", ColType: "TEXT"},
 		{Table: "episodic_memory", Column: "owner_id", ColType: "TEXT"},
 		{Table: "episodic_memory", Column: "content_json", ColType: "TEXT"},
 		{Table: "skills", Column: "last_used_at", ColType: "TEXT"},
@@ -1024,6 +1088,7 @@ func (s *Store) ensureOptionalColumns() error {
 		{Table: "exercise_results", Column: "resource_end_json", ColType: "TEXT"},
 		{Table: "exercise_results", Column: "turn_id", ColType: "TEXT"},
 		{Table: "exercise_results", Column: "phase_timings_json", ColType: "TEXT"},
+		{Table: "exercise_results", Column: "artifact_evidence_json", ColType: "TEXT"},
 		{Table: "exercise_results", Column: "result_class", ColType: "TEXT"},
 		{Table: "exercise_results", Column: "model_state_start_json", ColType: "TEXT"},
 		{Table: "exercise_results", Column: "model_state_end_json", ColType: "TEXT"},

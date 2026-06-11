@@ -264,6 +264,28 @@ func TestUpdateConfig_FailOpenRequiresConfirmation(t *testing.T) {
 	}
 }
 
+func TestUpdateConfig_AgencyAuthorityMutationRejected(t *testing.T) {
+	store := testutil.TempStore(t)
+	tmpDir := t.TempDir()
+	t.Setenv("HOME", tmpDir)
+
+	cfg := core.DefaultConfig()
+	handler := UpdateConfig(&cfg, store)
+	body := `{"agency":{"enabled":true,"agency_level":"aggressive","autonomy_level":"never_ask_not_recommended","cadence_minutes":5,"max_concurrent_tasks":4,"allowed_scopes":["scheduler","tasks","memory","email"],"allowed_action_classes":["observe","summarize","diagnose","queue_scheduler_job"],"notification_policy":"silent_audit"}}`
+	req := httptest.NewRequest("PUT", "/api/config", strings.NewReader(body))
+	req.Header.Set("X-Roboticus-Confirm-Unsafe", "true")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403, body = %s", rec.Code, rec.Body.String())
+	}
+	resp := jsonBody(t, rec)
+	if resp["status"] != "authority_change_rejected" {
+		t.Fatalf("status = %v, want authority_change_rejected", resp["status"])
+	}
+}
+
 func TestUpdateConfig_InvalidJSON(t *testing.T) {
 	store := testutil.TempStore(t)
 	cfg := core.DefaultConfig()

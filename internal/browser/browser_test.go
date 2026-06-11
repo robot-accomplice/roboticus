@@ -3,8 +3,22 @@ package browser
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
+
+const carbonylHelperEnv = "ROBOTICUS_CARBONYL_HELPER_PROCESS"
+
+func TestCarbonylHelperProcess(t *testing.T) {
+	if os.Getenv(carbonylHelperEnv) != "1" {
+		return
+	}
+	fmt.Print("\033[38;5;16mExample Domain\033[0m\nThis domain is for use in documentation examples\n")
+	os.Exit(0)
+}
 
 func TestNewBrowser(t *testing.T) {
 	b := NewBrowser(BrowserConfig{Enabled: false})
@@ -55,6 +69,99 @@ func TestBrowserConfig_Defaults(t *testing.T) {
 	}
 	if cfg.CDPPort != 9222 {
 		t.Errorf("default CDP port = %d", cfg.CDPPort)
+	}
+}
+
+func TestNewBrowser_NormalizesBackendSelection(t *testing.T) {
+	b := NewBrowser(BrowserConfig{})
+	if b.BackendName() != BackendNativeCDP {
+		t.Fatalf("backend = %q, want %q", b.BackendName(), BackendNativeCDP)
+	}
+
+	b = NewBrowser(BrowserConfig{Backend: BackendCarbonyl})
+	status := b.Status()
+	if status.Backend != BackendCarbonyl {
+		t.Fatalf("status backend = %q, want %q", status.Backend, BackendCarbonyl)
+	}
+	// Availability depends on whether the executable exists on the host.
+}
+
+func TestBrowser_CarbonylSelectionFailsVisiblyWhenExecutableMissing(t *testing.T) {
+	b := NewBrowser(BrowserConfig{Backend: BackendCarbonyl, CarbonylPath: filepath.Join(t.TempDir(), "missing-carbonyl")})
+	err := b.Start()
+	if err == nil {
+		t.Fatal("expected carbonyl start to fail when executable is missing")
+	}
+
+	result := b.Execute(context.Background(), &BrowserAction{Kind: ActionReadPage})
+	if result.Success || result.Error == "" {
+		t.Fatalf("result = %#v, want visible backend failure", result)
+	}
+	if b.Status().LastFailure == "" {
+		t.Fatalf("status should retain last backend failure")
+	}
+}
+
+func TestBrowser_CarbonylExecutableBackendReadsRenderedPage(t *testing.T) {
+	t.Setenv(carbonylHelperEnv, "1")
+	b := NewBrowser(BrowserConfig{
+		Backend:      BackendCarbonyl,
+		CarbonylPath: os.Args[0],
+		CarbonylArgs: "-test.run=TestCarbonylHelperProcess",
+	})
+	if err := b.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if !b.Status().Available || !b.Status().Running {
+		t.Fatalf("status = %#v, want available running carbonyl backend", b.Status())
+	}
+	result := b.Execute(context.Background(), &BrowserAction{Kind: ActionNavigate, URL: "https://example.com"})
+	if !result.Success {
+		t.Fatalf("navigate result = %#v", result)
+	}
+	result = b.Execute(context.Background(), &BrowserAction{Kind: ActionReadPage})
+	if !result.Success {
+		t.Fatalf("read result = %#v", result)
+	}
+	var page PageContent
+	if err := json.Unmarshal(result.Data, &page); err != nil {
+		t.Fatalf("page data: %v", err)
+	}
+	if !strings.Contains(page.Text, "Example Domain") || strings.Contains(page.Text, "\x1b") {
+		t.Fatalf("page text = %q", page.Text)
+	}
+	unsupported := b.Execute(context.Background(), &BrowserAction{Kind: ActionClick, Selector: "#x"})
+	if unsupported.Success || !strings.Contains(unsupported.Error, "does not support click") {
+		t.Fatalf("unsupported result = %#v", unsupported)
+	}
+}
+
+func TestBrowser_CarbonylInstalledExecutableProof(t *testing.T) {
+	if os.Getenv("ROBOTICUS_CARBONYL_EXECUTABLE_PROOF") != "1" {
+		t.Skip("set ROBOTICUS_CARBONYL_EXECUTABLE_PROOF=1 to run against an installed carbonyl executable")
+	}
+	path := os.Getenv("ROBOTICUS_CARBONYL_PATH")
+	if path == "" {
+		path = "carbonyl"
+	}
+	b := NewBrowser(BrowserConfig{
+		Backend:        BackendCarbonyl,
+		CarbonylPath:   path,
+		TimeoutSeconds: 8,
+	})
+	if err := b.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	result := b.Execute(context.Background(), &BrowserAction{Kind: ActionNavigate, URL: "https://example.com"})
+	if !result.Success {
+		t.Fatalf("navigate result = %#v", result)
+	}
+	var page PageContent
+	if err := json.Unmarshal(result.Data, &page); err != nil {
+		t.Fatalf("page data: %v", err)
+	}
+	if !strings.Contains(page.Text, "Example Domain") {
+		t.Fatalf("page text did not include rendered content: %q", page.Text)
 	}
 }
 

@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 )
 
 type TaskRow struct {
@@ -45,7 +46,7 @@ func (r *TasksRepository) Get(ctx context.Context, id string) (*TaskRow, error) 
 	var tr TaskRow
 	var parentID sql.NullString
 	err := row.Scan(&tr.ID, &tr.Phase, &parentID, &tr.Goal, &tr.CurrentStep, &tr.CreatedAt, &tr.UpdatedAt)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {

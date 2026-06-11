@@ -46,6 +46,9 @@ func NewDurableScheduler() *DurableScheduler {
 
 // IsDue checks if a job should fire now.
 func (s *DurableScheduler) IsDue(job *CronJob, now time.Time) bool {
+	if job.NextRunAt != nil {
+		return !job.NextRunAt.After(now)
+	}
 	switch job.Kind {
 	case ScheduleCron:
 		return s.EvaluateCron(job.Expression, job.LastRunAt, now)

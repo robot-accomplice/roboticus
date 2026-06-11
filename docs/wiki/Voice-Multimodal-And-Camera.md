@@ -1,0 +1,260 @@
+# Voice, Multimodal, And Camera
+
+Roboticus `v1.1.0` tracks voice, multimodal input, and optional camera use as
+shared runtime capabilities. These features are not meant to be one-off web UI
+shortcuts.
+
+## Voice
+
+Voice input means audio is transcribed into the normal conversation path.
+Voice output means the finalized assistant response can be synthesized as
+audio after the normal response exists.
+
+The first local speech-to-text candidate is `whisper.cpp`, behind a pluggable
+runtime interface. It is not the only possible STT backend.
+
+The first local cross-platform text-to-speech candidate is `piper`, behind the
+same runtime synthesis interface. `macos_say` is allowed as a Darwin-only
+convenience proof, but it is not sufficient evidence for platform-agnostic
+voice support.
+
+Voice selection must be user-facing, but it must still be truthful about the
+installed backend assets. For Piper, select voices by installed model ID, for
+example `en_US-lessac-low`, `en_US-lessac-medium`, or
+`en_US-norman-medium`. Each installed voice requires both files below:
+
+```text
+~/.roboticus/models/piper/<voice-id>.onnx
+~/.roboticus/models/piper/<voice-id>.onnx.json
+```
+
+Friendly descriptions such as "robotic", "warm", or "Duncan-like" are
+selection guidance, not runtime voice IDs. The UI, CLI, and docs should use
+installed voice names so the operator can choose the exact voice they prefer.
+If an operator requests an unknown voice ID, Roboticus should fail clearly and
+explain which files to install or how to pass an explicit `--tts-model`.
+
+Installable local candidates include `en_US-lessac-low`,
+`en_US-lessac-medium`, `en_US-ryan-medium`, and `en_US-norman-medium`. These
+are examples of concrete Piper model IDs, not personas or demographic labels.
+
+For the default Roboticus voice, use a concrete Piper voice that is acceptable
+as a robotic/thematic product default without pretending Piper voice IDs encode
+personas. `en_US-lessac-low` is the current preferred default candidate because
+the operator heard it and accepted it for that role. For the Duncan persona,
+use a distinct installed voice ID and evaluate it by ear for seriousness and
+gravitas. `en_US-ryan-medium` proved audible but too light for the target
+persona. `en_US-norman-medium` is the current preferred local Piper candidate
+because the operator heard it and judged it a better fit.
+
+Audio playback is separate from synthesis. Roboticus should route local
+playback through a runtime-owned playback seam rather than embedding one
+platform player in CLI proof commands.
+
+Voice is a connector/output surface like web chat, Telegram, and the TUI. It
+must use centralized channel formatting and guard controls before synthesis.
+TTS backends should receive only user-facing spoken text, not raw model output,
+internal scaffolding, metadata sections, or role labels.
+
+Channels only transport audio and declare what they support. They do not choose
+speech policy, transcription semantics, memory handling, or model routing.
+
+Longer term, voice is expected to move toward an always-listening, fluidly
+conversant experience: the user can address an agent by name, the runtime
+recognizes that the agent is being addressed, and the agent can engage without a
+manual push-to-record ceremony. That target must still remain runtime-owned.
+Wake-word/address detection, streaming capture, interruption handling,
+barge-in, consent, quiet hours, notification policy, retention, and transcript
+creation belong in central voice/session services, not in individual channel
+connectors. The `v1.1.0` release proof remains the narrower foundation:
+explicit consented capture, STT, canonical pipeline execution, TTS, and
+audible playback.
+
+Video has the same long-term direction. The eventual target is uninterrupted,
+consented visual monitoring and fluid interaction: an agent can observe a
+permitted camera or video source, use visual context when it matters, and
+respond naturally without every interaction requiring a manual screenshot-style
+capture. This does not weaken consent. Continuous monitoring needs explicit
+operator-visible controls for enablement, selected devices, recording state,
+attention policy, redaction, retention, quiet hours, and notification behavior.
+Those controls belong in central runtime media/session services, not in a
+camera provider or channel connector.
+
+## Device Selection
+
+Hosts often expose multiple microphones, speakers, cameras, and capture
+sources. Roboticus must not make users guess opaque provider IDs.
+
+The runtime media service owns device discovery and selection. CLI and Web UI
+surfaces should show:
+
+- device kind: microphone, audio output, camera, screen/capture source
+- provider: for example `ffmpeg_avfoundation`, `macos_say`, or a future
+  cross-platform backend
+- stable provider ID where available
+- human-readable name
+- current selected default
+- unavailable or permission-denied state
+
+Voice and camera proof commands should record the selected device names and
+IDs. A command such as `--device 0:none` is acceptable as a low-level provider
+escape hatch, but it is not sufficient user experience by itself.
+
+Expected CLI surfaces:
+
+```bash
+roboticus voice devices
+roboticus voice record --input-device <device-id>
+roboticus camera devices
+```
+
+The Web UI should present the same inventory and selected defaults through
+runtime-owned controls, not by scraping provider output in the browser.
+
+Local `whisper.cpp` verification should exercise the Roboticus voice service,
+not only the external executable. The opt-in smoke test is:
+
+```bash
+ROBOTICUS_WHISPERCPP_SMOKE=1 \
+ROBOTICUS_WHISPERCPP_BIN=/path/to/whisper-cli \
+ROBOTICUS_WHISPERCPP_MODEL=/path/to/ggml-model.bin \
+ROBOTICUS_WHISPERCPP_AUDIO=/path/to/fixture.wav \
+go test ./internal/voice -run TestWhisperCPPSmoke_Env -count=1
+```
+
+Use a real Whisper model for this smoke. Tiny test fixtures bundled by package
+managers can prove executable availability but may not prove transcription.
+
+The local CLI proof surface exercises the same runtime voice service without
+using Roboticus' HTTP API or a channel connector:
+
+```bash
+roboticus voice transcribe ./sample.wav \
+  --enable-for-drill \
+  --backend whisper.cpp \
+  --whisper-bin /opt/homebrew/bin/whisper-cli \
+  --whisper-model /path/to/ggml-model.bin
+
+roboticus voice synthesize "Roboticus voice proof" \
+  --enable-for-drill \
+  --backend piper \
+  --tts-bin /path/to/piper \
+  --tts-model /path/to/voice.onnx \
+  --out /tmp/roboticus-voice-proof.wav \
+  --play
+
+roboticus voice converse ./spoken-prompt.wav \
+  --enable-for-drill \
+  --stt-backend whisper.cpp \
+  --tts-backend piper \
+  --whisper-bin /opt/homebrew/bin/whisper-cli \
+  --whisper-model /path/to/ggml-model.bin \
+  --tts-bin /path/to/piper \
+  --tts-model /path/to/voice.onnx \
+  --model ollama/phi4-mini:latest \
+  --out /tmp/roboticus-agent-response.wav \
+  --play
+```
+
+These commands prove STT and TTS foundations. They do not by themselves prove
+end-to-end audible conversation. `voice converse` is the manual bridge for that
+claim because it requires a spoken user turn, a normal agent pipeline response,
+and audible synthesized output from that response.
+
+## Multimodal Input
+
+Multimodal input means messages can include typed parts such as:
+
+- text
+- images
+- files
+- audio references
+- camera frames
+
+Those parts carry metadata such as MIME type, provenance, storage reference,
+consent state, retention decision, and redaction state. This prevents rich
+media from being silently flattened into ambiguous text.
+
+## Camera
+
+Camera access is sensitive. Roboticus should never silently enable it.
+
+The agent may request camera use, but capture requires explicit consent or a
+previously configured policy grant. Captured frames go through the same
+canonical multimodal message path as other media.
+
+On macOS, `ffmpeg_avfoundation` can enumerate cameras and capture screens, but
+some real-camera still captures hang in ffmpeg even when the camera is
+available. Roboticus therefore also supports `imagesnap` as a local still-camera
+provider. If `imagesnap` reports `Camera access not granted`, grant camera
+permission to the launching application and retry.
+
+On macOS, Camera permission is not granted to a shell command in isolation. It
+is attributed to the application that launched the command. If Roboticus is run
+from Terminal, iTerm, VS Code, Codex, or another agent host, that parent
+application needs Camera permission in System Settings. Verify the permission
+with the same parent application before rerunning Roboticus:
+
+```bash
+/opt/homebrew/bin/imagesnap -d "MacBook Air Camera" /tmp/imagesnap-proof.jpg
+```
+
+If this direct command fails, Roboticus camera capture will fail from the same
+launcher as well.
+
+Camera diagnostics should show:
+
+- whether camera use was enabled
+- whether consent was granted or denied
+- which provider was used
+- what retention decision was applied
+- whether model routing could handle the media
+- why a capture or interpretation failed
+
+The local CLI proof surface exercises the runtime camera service and a concrete
+provider without moving camera policy into the CLI:
+
+```bash
+roboticus camera capture \
+  --enable-for-drill \
+  --consent \
+  --provider ffmpeg_avfoundation \
+  --device 0:none \
+  --out /tmp/roboticus-camera-proof.jpg
+```
+
+macOS still-camera proof:
+
+```bash
+roboticus camera capture \
+  --enable-for-drill \
+  --consent \
+  --provider imagesnap \
+  --device "MacBook Air Camera" \
+  --imagesnap-bin /opt/homebrew/bin/imagesnap \
+  --out /tmp/roboticus-camera-proof.jpg
+```
+
+This proves permissioned frame capture through `internal/camera`. It does not
+by itself prove vision; vision is only working when the captured frame is routed
+through the canonical multimodal path to a vision-capable model and grounded in
+the agent's response or action.
+
+The `v1.1.0` video claim is bounded: representative frames from a provided video
+or consented camera frame can be routed through the canonical multimodal
+pipeline and grounded in a response. It is the foundation for continuous video
+monitoring, not a claim that Roboticus already performs always-on visual
+awareness or arbitrary temporal video reasoning.
+
+## Expected Failures
+
+Roboticus should fail visibly when:
+
+- a channel does not support audio or media transport
+- `whisper.cpp` or another STT backend is unavailable
+- the camera is disabled, denied, or unavailable
+- a media file exceeds configured size or duration limits
+- only text-only models are available for a multimodal turn
+
+A visible typed failure is acceptable. Silent turns or invented observations are
+not acceptable.

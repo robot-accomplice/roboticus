@@ -27,14 +27,14 @@ func NewRouteQueries(q Querier) *RouteQueries {
 // ListSkillsAll returns all skills for catalog display.
 func (rq *RouteQueries) ListSkillsAll(ctx context.Context) (*sql.Rows, error) {
 	return rq.q.QueryContext(ctx,
-		`SELECT id, name, kind, description, version, risk_level, enabled, created_at
+		`SELECT id, name, kind, description, version, risk_level, enabled, created_at, usage_count, last_used_at
 		 FROM skills ORDER BY name`)
 }
 
 // GetSkillByID returns a skill by ID.
 func (rq *RouteQueries) GetSkillByID(ctx context.Context, id string) *sql.Row {
 	return rq.q.QueryRowContext(ctx,
-		`SELECT id, name, kind, description, enabled, version, risk_level, created_at
+		`SELECT id, name, kind, description, enabled, version, risk_level, created_at, usage_count, last_used_at, source_path
 		 FROM skills WHERE id = ?`, id)
 }
 
@@ -79,7 +79,7 @@ func (rq *RouteQueries) LatestSkillTimestamp(ctx context.Context) (*string, erro
 // ListSkillsFull returns all skills with full detail for the skills page.
 func (rq *RouteQueries) ListSkillsFull(ctx context.Context) (*sql.Rows, error) {
 	return rq.q.QueryContext(ctx,
-		`SELECT id, name, kind, description, enabled, version, risk_level, created_at
+		`SELECT id, name, kind, description, enabled, version, risk_level, created_at, usage_count, last_used_at, source_path
 		 FROM skills ORDER BY name`)
 }
 

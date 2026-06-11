@@ -95,6 +95,29 @@ func TestPipeline_DoesNotPrecompactSessionBeforeExecutor(t *testing.T) {
 	}
 }
 
+func TestPrepareForInference_SuppressesConversationModeWhenContinuationApplied(t *testing.T) {
+	// A short affirmation/continuation of a pending action ("yes, go ahead")
+	// gets contextualized into a continuation directive (SetTurnExecutionNote);
+	// it must NOT also be framed as a lightweight social greeting, or the model
+	// answers with chitchat and drops the pending action.
+	pipe := New(PipelineDeps{})
+	sess := session.New("s-continuation", "agent-1", "TestBot")
+	sess.AddUserMessage("yes, go ahead")
+	sess.SetTaskVerificationHints("conversational", "simple", "execute_directly", nil)
+	sess.SetTurnExecutionNote("Current-turn continuation context\nExecution instruction: execute the resolved pending action now")
+
+	pipe.PrepareForInference(t.Context(), sess, "", 0, TurnEnvelopePolicy{
+		Weight:                 TurnWeightLight,
+		LightweightToolSurface: true,
+	})
+
+	for _, msg := range sess.Messages() {
+		if msg.Role == "system" && strings.Contains(msg.Content, "[Conversation Mode]") {
+			t.Fatalf("conversation mode must be suppressed when a continuation directive is active: %q", msg.Content)
+		}
+	}
+}
+
 func TestPrepareForInference_AddsSocialTurnConversationModeInstruction(t *testing.T) {
 	pipe := New(PipelineDeps{})
 	sess := session.New("s-social", "agent-1", "TestBot")

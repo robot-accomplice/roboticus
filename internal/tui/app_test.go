@@ -1,10 +1,8 @@
 package tui
 
 import (
-	"encoding/json"
+	"context"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -17,10 +15,7 @@ import (
 // ---------------------------------------------------------------------------
 
 func TestNewModel(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
-	if m.baseURL != "http://localhost:8080" {
-		t.Errorf("baseURL = %q, want %q", m.baseURL, "http://localhost:8080")
-	}
+	m := NewModel()
 	if m.focused != PanelInput {
 		t.Errorf("focused = %d, want PanelInput (%d)", m.focused, PanelInput)
 	}
@@ -32,13 +27,6 @@ func TestNewModel(t *testing.T) {
 	}
 	if len(m.logs) != 0 {
 		t.Errorf("logs should be empty, got %d", len(m.logs))
-	}
-}
-
-func TestNewModel_WithAPIKey(t *testing.T) {
-	m := NewModel("http://localhost:8080", "secret123")
-	if m.apiKey != "secret123" {
-		t.Errorf("apiKey = %q, want %q", m.apiKey, "secret123")
 	}
 }
 
@@ -105,7 +93,7 @@ func TestVisibleMessages(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestModel_AddLog(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.addLog("test log message")
 	if len(m.logs) != 1 {
 		t.Fatalf("logs count = %d, want 1", len(m.logs))
@@ -120,7 +108,7 @@ func TestModel_AddLog(t *testing.T) {
 }
 
 func TestModel_AddLog_Multiple(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.addLog("first")
 	m.addLog("second")
 	m.addLog("third")
@@ -137,7 +125,7 @@ func TestModel_AddLog_Multiple(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestModel_View_ZeroDimensions(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	view := m.View()
 	if view != "Initializing..." {
 		t.Errorf("View with zero dims = %q, want %q", view, "Initializing...")
@@ -149,7 +137,7 @@ func TestModel_View_ZeroDimensions(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestModel_View_WithDimensions(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.width = 120
 	m.height = 40
 	view := m.View()
@@ -162,7 +150,7 @@ func TestModel_View_WithDimensions(t *testing.T) {
 }
 
 func TestModel_View_StatusBar_Connecting(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.width = 100
 	m.height = 30
 	view := m.View()
@@ -172,7 +160,7 @@ func TestModel_View_StatusBar_Connecting(t *testing.T) {
 }
 
 func TestModel_View_StatusBar_Connected(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.width = 100
 	m.height = 30
 	m.status = StatusConnected
@@ -187,7 +175,7 @@ func TestModel_View_StatusBar_Connected(t *testing.T) {
 }
 
 func TestModel_View_StatusBar_Disconnected(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.width = 100
 	m.height = 30
 	m.status = StatusDisconnected
@@ -198,7 +186,7 @@ func TestModel_View_StatusBar_Disconnected(t *testing.T) {
 }
 
 func TestModel_View_StreamingIndicator(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.width = 100
 	m.height = 30
 	m.streaming = true
@@ -209,7 +197,7 @@ func TestModel_View_StreamingIndicator(t *testing.T) {
 }
 
 func TestModel_View_ChatMessages(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.width = 100
 	m.height = 30
 	m.messages = []ChatMessage{
@@ -226,7 +214,7 @@ func TestModel_View_ChatMessages(t *testing.T) {
 }
 
 func TestModel_View_LogPanel(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.width = 200 // wide enough for the log panel to not truncate
 	m.height = 30
 	m.addLog("conn ok")
@@ -237,7 +225,7 @@ func TestModel_View_LogPanel(t *testing.T) {
 }
 
 func TestModel_View_InputCursor(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.width = 100
 	m.height = 30
 	m.focused = PanelInput
@@ -251,7 +239,7 @@ func TestModel_View_InputCursor(t *testing.T) {
 }
 
 func TestModel_View_SmallHeight(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.width = 80
 	m.height = 5 // very small -- chatHeight should clamp to 3
 	view := m.View()
@@ -265,7 +253,7 @@ func TestModel_View_SmallHeight(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestUpdate_WindowSizeMsg(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	updated, cmd := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	model := asModel(t, updated)
 	if model.width != 120 || model.height != 40 {
@@ -281,7 +269,7 @@ func TestUpdate_WindowSizeMsg(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestUpdate_SessionCreatedMsg(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	updated, cmd := m.Update(sessionCreatedMsg{sessionID: "abcdef1234567890"})
 	model := asModel(t, updated)
 	if model.sessionID != "abcdef1234567890" {
@@ -306,10 +294,10 @@ func TestUpdate_SessionCreatedMsg(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestUpdate_AgentReplyMsg(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.streaming = true
 	m.height = 30
-	updated, _ := m.Update(agentReplyMsg{content: "I can help with that"})
+	updated, _ := m.Update(agentReplyMsg{role: "assistant", content: "I can help with that"})
 	model := asModel(t, updated)
 	if len(model.messages) != 1 {
 		t.Fatalf("messages count = %d, want 1", len(model.messages))
@@ -325,12 +313,29 @@ func TestUpdate_AgentReplyMsg(t *testing.T) {
 	}
 }
 
+func TestUpdate_FrameworkReplyMsg(t *testing.T) {
+	m := NewModel()
+	m.streaming = true
+	m.height = 30
+	updated, _ := m.Update(agentReplyMsg{role: "framework", content: "Error: model route unavailable"})
+	model := asModel(t, updated)
+	if len(model.messages) != 1 {
+		t.Fatalf("messages count = %d, want 1", len(model.messages))
+	}
+	if model.messages[0].Role != "framework" {
+		t.Errorf("role = %q, want framework", model.messages[0].Role)
+	}
+	if model.streaming {
+		t.Error("streaming should be false after framework reply")
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Update — errorMsg
 // ---------------------------------------------------------------------------
 
 func TestUpdate_ErrorMsg(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.streaming = true
 	updated, _ := m.Update(errorMsg{err: fmt.Errorf("network timeout")})
 	model := asModel(t, updated)
@@ -350,7 +355,7 @@ func TestUpdate_ErrorMsg(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestUpdate_UnknownMsg(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	type customMsg struct{}
 	updated, cmd := m.Update(customMsg{})
 	model := asModel(t, updated)
@@ -367,7 +372,7 @@ func TestUpdate_UnknownMsg(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestHandleKey_Tab(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	// Input -> Chat -> Logs -> Input
 	steps := []FocusedPanel{PanelChat, PanelLogs, PanelInput}
 	for i, expected := range steps {
@@ -380,7 +385,7 @@ func TestHandleKey_Tab(t *testing.T) {
 }
 
 func TestHandleKey_ShiftTab(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	// Input -> Logs -> Chat -> Input
 	steps := []FocusedPanel{PanelLogs, PanelChat, PanelInput}
 	for i, expected := range steps {
@@ -397,7 +402,7 @@ func TestHandleKey_ShiftTab(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestHandleKey_CtrlC(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
 	if cmd == nil {
 		t.Fatal("ctrl+c should produce a quit command")
@@ -414,7 +419,7 @@ func TestHandleKey_CtrlC(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestHandleKey_TypingCharacters(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelInput
 
 	for _, ch := range "hello" {
@@ -430,7 +435,7 @@ func TestHandleKey_TypingCharacters(t *testing.T) {
 }
 
 func TestHandleKey_TypingIgnoredInOtherPanels(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelChat
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'x'}})
 	model := asModel(t, updated)
@@ -439,12 +444,34 @@ func TestHandleKey_TypingIgnoredInOtherPanels(t *testing.T) {
 	}
 }
 
+func TestHandleKey_TypingPrintableRunes(t *testing.T) {
+	m := NewModel()
+	m.focused = PanelInput
+
+	for _, ch := range "Hello," {
+		updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{ch}})
+		m = asModel(t, updated)
+	}
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeySpace})
+	m = asModel(t, updated)
+	for _, ch := range "TUI!" {
+		updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{ch}})
+		m = asModel(t, updated)
+	}
+	if m.input != "Hello, TUI!" {
+		t.Errorf("input = %q, want %q", m.input, "Hello, TUI!")
+	}
+	if m.cursor != len("Hello, TUI!") {
+		t.Errorf("cursor = %d, want %d", m.cursor, len("Hello, TUI!"))
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Key handling — backspace
 // ---------------------------------------------------------------------------
 
 func TestHandleKey_Backspace(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelInput
 	m.input = "hello"
 	m.cursor = 5
@@ -460,7 +487,7 @@ func TestHandleKey_Backspace(t *testing.T) {
 }
 
 func TestHandleKey_Backspace_AtStart(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelInput
 	m.input = "hello"
 	m.cursor = 0
@@ -476,7 +503,7 @@ func TestHandleKey_Backspace_AtStart(t *testing.T) {
 }
 
 func TestHandleKey_Backspace_MidString(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelInput
 	m.input = "hello"
 	m.cursor = 3 // between 'l' and 'l'
@@ -496,7 +523,7 @@ func TestHandleKey_Backspace_MidString(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestHandleKey_LeftRight(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelInput
 	m.input = "abc"
 	m.cursor = 3
@@ -519,7 +546,7 @@ func TestHandleKey_LeftRight(t *testing.T) {
 }
 
 func TestHandleKey_Left_AtBoundary(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelInput
 	m.input = "a"
 	m.cursor = 0
@@ -532,7 +559,7 @@ func TestHandleKey_Left_AtBoundary(t *testing.T) {
 }
 
 func TestHandleKey_Right_AtBoundary(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelInput
 	m.input = "ab"
 	m.cursor = 2
@@ -549,7 +576,7 @@ func TestHandleKey_Right_AtBoundary(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestHandleKey_UpDown_ChatPanel(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelChat
 	m.chatScroll = 5
 
@@ -567,7 +594,7 @@ func TestHandleKey_UpDown_ChatPanel(t *testing.T) {
 }
 
 func TestHandleKey_Up_ChatAtZero(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelChat
 	m.chatScroll = 0
 
@@ -579,7 +606,7 @@ func TestHandleKey_Up_ChatAtZero(t *testing.T) {
 }
 
 func TestHandleKey_UpDown_LogPanel(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelLogs
 	m.logScroll = 3
 
@@ -597,7 +624,7 @@ func TestHandleKey_UpDown_LogPanel(t *testing.T) {
 }
 
 func TestHandleKey_Up_LogAtZero(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelLogs
 	m.logScroll = 0
 
@@ -609,7 +636,7 @@ func TestHandleKey_Up_LogAtZero(t *testing.T) {
 }
 
 func TestHandleKey_UpDown_InputPanel_NoOp(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelInput
 
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyUp})
@@ -625,7 +652,7 @@ func TestHandleKey_UpDown_InputPanel_NoOp(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestHandleKey_Enter_SendsMessage(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelInput
 	m.input = "test message"
 	m.cursor = 12
@@ -657,7 +684,7 @@ func TestHandleKey_Enter_SendsMessage(t *testing.T) {
 }
 
 func TestHandleKey_Enter_EmptyInput(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelInput
 	m.input = ""
 
@@ -672,7 +699,7 @@ func TestHandleKey_Enter_EmptyInput(t *testing.T) {
 }
 
 func TestHandleKey_Enter_WhitespaceOnly(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelInput
 	m.input = "   "
 
@@ -687,7 +714,7 @@ func TestHandleKey_Enter_WhitespaceOnly(t *testing.T) {
 }
 
 func TestHandleKey_Enter_NotInputPanel(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.focused = PanelChat
 	m.input = "some text"
 
@@ -706,7 +733,7 @@ func TestHandleKey_Enter_NotInputPanel(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestModel_Init(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	cmd := m.Init()
 	if cmd == nil {
 		t.Error("Init should return a command (batch of window title + session creation)")
@@ -714,172 +741,89 @@ func TestModel_Init(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// tuiAPIPost — integration via httptest
+// createSession command
 // ---------------------------------------------------------------------------
 
-func TestTuiAPIPost_Success(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			t.Errorf("method = %s, want POST", r.Method)
-		}
-		if ct := r.Header.Get("Content-Type"); ct != "application/json" {
-			t.Errorf("content-type = %q", ct)
-		}
-		var body map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Fatalf("decode request body: %v", err)
-		}
-		if body["key"] != "value" {
-			t.Errorf("request body key = %v", body["key"])
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"id": "sess-123"})
-	}))
-	defer srv.Close()
-
-	data, err := tuiAPIPost(srv.URL, map[string]any{"key": "value"})
-	if err != nil {
-		t.Fatalf("tuiAPIPost: %v", err)
-	}
-	if data["id"] != "sess-123" {
-		t.Errorf("response id = %v", data["id"])
-	}
-}
-
-func TestTuiAPIPost_ConnectionError(t *testing.T) {
-	_, err := tuiAPIPost("http://127.0.0.1:1", map[string]any{})
-	if err == nil {
-		t.Fatal("expected connection error")
-	}
-	if !strings.Contains(err.Error(), "connection failed") {
-		t.Errorf("error = %v, want 'connection failed'", err)
-	}
-}
-
-func TestTuiAPIPost_InvalidJSON(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("not json"))
-	}))
-	defer srv.Close()
-
-	_, err := tuiAPIPost(srv.URL, map[string]any{})
-	if err == nil {
-		t.Fatal("expected JSON decode error")
-	}
-	if !strings.Contains(err.Error(), "invalid JSON") {
-		t.Errorf("error = %v, want 'invalid JSON'", err)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// createSession command — integration
-// ---------------------------------------------------------------------------
-
-func TestCreateSession_Success(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"id": "session-abcdef12"})
-	}))
-	defer srv.Close()
-
-	m := NewModel(srv.URL, "")
+func TestCreateSession_UsesLocalRunner(t *testing.T) {
+	runner := &fakeTUIRunner{sessionID: "session-123456"}
+	m := NewModelWithRunner(runner)
 	cmd := m.createSession()
 	msg := cmd()
-	if created, ok := msg.(sessionCreatedMsg); ok {
-		if created.sessionID != "session-abcdef12" {
-			t.Errorf("sessionID = %q", created.sessionID)
-		}
-	} else {
-		t.Errorf("expected sessionCreatedMsg, got %T", msg)
+	created, ok := msg.(sessionCreatedMsg)
+	if !ok {
+		t.Fatalf("expected sessionCreatedMsg, got %T", msg)
 	}
-}
-
-func TestCreateSession_NoID(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok"})
-	}))
-	defer srv.Close()
-
-	m := NewModel(srv.URL, "")
-	cmd := m.createSession()
-	msg := cmd()
-	if errMsg, ok := msg.(errorMsg); ok {
-		if !strings.Contains(errMsg.err.Error(), "no session id") {
-			t.Errorf("error = %v", errMsg.err)
-		}
-	} else {
-		t.Errorf("expected errorMsg, got %T", msg)
+	if created.sessionID != "session-123456" {
+		t.Fatalf("sessionID = %q", created.sessionID)
 	}
-}
-
-func TestCreateSession_ConnectionFailure(t *testing.T) {
-	m := NewModel("http://127.0.0.1:1", "")
-	cmd := m.createSession()
-	msg := cmd()
-	if _, ok := msg.(errorMsg); !ok {
-		t.Errorf("expected errorMsg, got %T", msg)
+	if runner.createCalls != 1 {
+		t.Fatalf("createCalls = %d", runner.createCalls)
 	}
 }
 
 // ---------------------------------------------------------------------------
-// sendMessage command — integration
+// sendMessage command
 // ---------------------------------------------------------------------------
 
-func TestSendMessage_Success(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		if body["content"] != "hello bot" {
-			t.Errorf("content = %v", body["content"])
-		}
-		if body["session_id"] != "sess-1" {
-			t.Errorf("session_id = %v", body["session_id"])
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"content": "Hello! How can I help?"})
-	}))
-	defer srv.Close()
-
-	m := NewModel(srv.URL, "")
+func TestSendMessage_UsesLocalRunner(t *testing.T) {
+	runner := &fakeTUIRunner{reply: RunnerResponse{Role: "assistant", Content: "hello from local pipeline"}}
+	m := NewModelWithRunner(runner)
 	m.sessionID = "sess-1"
 	cmd := m.sendMessage("hello bot")
 	msg := cmd()
-	if reply, ok := msg.(agentReplyMsg); ok {
-		if reply.content != "Hello! How can I help?" {
-			t.Errorf("content = %q", reply.content)
-		}
-	} else {
-		t.Errorf("expected agentReplyMsg, got %T", msg)
+	reply, ok := msg.(agentReplyMsg)
+	if !ok {
+		t.Fatalf("expected agentReplyMsg, got %T", msg)
+	}
+	if reply.role != "assistant" || reply.content != "hello from local pipeline" {
+		t.Fatalf("reply = %+v", reply)
+	}
+	if runner.lastSessionID != "sess-1" || runner.lastContent != "hello bot" {
+		t.Fatalf("runner call = session %q content %q", runner.lastSessionID, runner.lastContent)
 	}
 }
 
-func TestSendMessage_EmptyResponse(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"content": ""})
-	}))
-	defer srv.Close()
-
-	m := NewModel(srv.URL, "")
-	cmd := m.sendMessage("test")
-	msg := cmd()
-	if reply, ok := msg.(agentReplyMsg); ok {
-		if reply.content != "(empty response)" {
-			t.Errorf("content = %q, want %q", reply.content, "(empty response)")
-		}
-	} else {
-		t.Errorf("expected agentReplyMsg, got %T", msg)
+func TestSendMessage_LocalRunnerFailureRendersError(t *testing.T) {
+	runner := &fakeTUIRunner{err: fmt.Errorf("model route unavailable")}
+	m := NewModelWithRunner(runner)
+	m.sessionID = "sess-1"
+	msg := m.sendMessage("hello bot")()
+	got, ok := msg.(errorMsg)
+	if !ok {
+		t.Fatalf("expected errorMsg, got %T", msg)
+	}
+	if !strings.Contains(got.err.Error(), "model route unavailable") {
+		t.Fatalf("err = %v", got.err)
 	}
 }
 
-func TestSendMessage_ConnectionFailure(t *testing.T) {
-	m := NewModel("http://127.0.0.1:1", "")
-	cmd := m.sendMessage("test")
-	msg := cmd()
-	if _, ok := msg.(errorMsg); !ok {
-		t.Errorf("expected errorMsg, got %T", msg)
+type fakeTUIRunner struct {
+	sessionID     string
+	reply         RunnerResponse
+	err           error
+	createCalls   int
+	lastSessionID string
+	lastContent   string
+}
+
+func (f *fakeTUIRunner) CreateSession(context.Context) (string, error) {
+	f.createCalls++
+	if f.err != nil {
+		return "", f.err
 	}
+	if strings.TrimSpace(f.sessionID) == "" {
+		return "session-1", nil
+	}
+	return f.sessionID, nil
+}
+
+func (f *fakeTUIRunner) SendMessage(_ context.Context, sessionID, content string) (RunnerResponse, error) {
+	f.lastSessionID = sessionID
+	f.lastContent = content
+	if f.err != nil {
+		return RunnerResponse{}, f.err
+	}
+	return f.reply, nil
 }
 
 // asModel extracts the Model from a tea.Model, handling both value and pointer receivers.
@@ -913,7 +857,7 @@ func TestChatMessage_Fields(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestFullConversationFlow(t *testing.T) {
-	m := NewModel("http://localhost:8080", "key")
+	m := NewModel()
 	m.width = 100
 	m.height = 30
 
@@ -952,7 +896,7 @@ func TestFullConversationFlow(t *testing.T) {
 	}
 
 	// 4. Receive reply.
-	updated, _ = m.Update(agentReplyMsg{content: "Hello!"})
+	updated, _ = m.Update(agentReplyMsg{role: "assistant", content: "Hello!"})
 	m = asModel(t, updated)
 	if m.streaming {
 		t.Error("streaming should be off after reply")
@@ -984,7 +928,7 @@ func TestFullConversationFlow(t *testing.T) {
 
 func TestModel_View_SessionIDShort(t *testing.T) {
 	// sessionID shorter than 8 chars should not panic.
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.width = 100
 	m.height = 30
 	m.status = StatusConnected
@@ -997,7 +941,7 @@ func TestModel_View_SessionIDShort(t *testing.T) {
 }
 
 func TestModel_View_CursorMidInput(t *testing.T) {
-	m := NewModel("http://localhost:8080", "")
+	m := NewModel()
 	m.width = 100
 	m.height = 30
 	m.focused = PanelInput

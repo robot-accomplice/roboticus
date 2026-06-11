@@ -63,3 +63,41 @@ func TestBackgroundWorker_PanicRecovery(t *testing.T) {
 		t.Error("panic in one task should not prevent others from running")
 	}
 }
+
+func TestBackgroundWorker_SubmitDoesNotRunSynchronouslyWhenSaturated(t *testing.T) {
+	w := NewBackgroundWorker(1)
+	release := make(chan struct{})
+	started := make(chan struct{})
+
+	w.Submit("block-worker", func(context.Context) {
+		close(started)
+		<-release
+	})
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("blocking task did not start")
+	}
+
+	returned := make(chan struct{})
+	taskRan := make(chan struct{})
+	go func() {
+		w.Submit("queued-task", func(context.Context) {
+			close(taskRan)
+		})
+		close(returned)
+	}()
+
+	select {
+	case <-returned:
+	case <-time.After(100 * time.Millisecond):
+		t.Fatal("Submit blocked the caller while worker was saturated")
+	}
+	select {
+	case <-taskRan:
+		t.Fatal("queued task ran synchronously before the occupied worker was released")
+	default:
+	}
+	close(release)
+	w.Drain(time.Second)
+}

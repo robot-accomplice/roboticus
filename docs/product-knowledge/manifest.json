@@ -1,0 +1,208 @@
+{
+  "schema_version": "0.1.0",
+  "release": "v1.1.0",
+  "authority": "source_backed",
+  "rules": [
+    "do_not_store_derivable_content",
+    "source_docs_are_authority",
+    "wiki_is_user_facing_projection",
+    "cli_inventory_derives_from_help",
+    "live_access_requires_runtime_evidence"
+  ],
+  "sources": [
+    {
+      "id": "wiki-home",
+      "path": "docs/wiki/Home.md",
+      "audience": "operator",
+      "surfaces": ["wiki"],
+      "categories": ["overview"]
+    },
+    {
+      "id": "wiki-basic-setup",
+      "path": "docs/wiki/Basic-Setup.md",
+      "audience": "operator",
+      "surfaces": ["wiki", "cli", "web-ui"],
+      "categories": ["installation", "configuration", "providers", "skills_plugins", "web_search", "web_tools", "troubleshooting"]
+    },
+    {
+      "id": "wiki-agency-autonomy",
+      "path": "docs/wiki/Agency-And-Autonomy.md",
+      "audience": "operator",
+      "surfaces": ["wiki", "web-ui", "cli"],
+      "categories": ["agency_autonomy", "authority_policy"]
+    },
+    {
+      "id": "wiki-browser-carbonyl",
+      "path": "docs/wiki/Browser-And-Carbonyl.md",
+      "audience": "operator",
+      "surfaces": ["wiki", "cli", "browser"],
+      "categories": ["browser", "carbonyl", "web_search", "web_tools", "troubleshooting"]
+    },
+    {
+      "id": "wiki-interfaces-observability",
+      "path": "docs/wiki/Interfaces-And-Observability.md",
+      "audience": "operator",
+      "surfaces": ["wiki", "web-ui", "cli", "tui"],
+      "categories": ["web-ui", "cli", "tui", "observability", "wallet", "integrations", "troubleshooting"]
+    },
+    {
+      "id": "wiki-mail",
+      "path": "docs/wiki/Mail-And-Proton-Bridge.md",
+      "audience": "operator",
+      "surfaces": ["wiki", "integrations"],
+      "categories": ["mail", "integrations", "troubleshooting"]
+    },
+    {
+      "id": "wiki-memory-repair",
+      "path": "docs/wiki/Memory-Ingestion-And-Repair.md",
+      "audience": "operator",
+      "surfaces": ["wiki", "cli", "mechanic"],
+      "categories": ["memory", "database", "maintenance", "troubleshooting"]
+    },
+    {
+      "id": "wiki-scheduler-automation",
+      "path": "docs/wiki/Scheduler-And-Automation.md",
+      "audience": "operator",
+      "surfaces": ["wiki", "web-ui", "cli"],
+      "categories": ["scheduler", "channels", "troubleshooting"]
+    },
+    {
+      "id": "wiki-skills-plugins-mcp",
+      "path": "docs/wiki/Skills-Plugins-And-MCP.md",
+      "audience": "operator",
+      "surfaces": ["wiki", "web-ui", "cli"],
+      "categories": ["skills_plugins", "mcp", "integrations", "web_search", "web_tools", "troubleshooting"]
+    },
+    {
+      "id": "wiki-voice-camera",
+      "path": "docs/wiki/Voice-Multimodal-And-Camera.md",
+      "audience": "operator",
+      "surfaces": ["wiki", "cli", "channels"],
+      "categories": ["voice", "camera", "multimodal", "troubleshooting"]
+    },
+    {
+      "id": "wiki-release-maintenance",
+      "path": "docs/wiki/Release-And-Maintenance.md",
+      "audience": "operator",
+      "surfaces": ["wiki", "cli"],
+      "categories": ["release_gates", "maintenance", "database", "upgrade_repair", "troubleshooting"]
+    },
+    {
+      "id": "configuration",
+      "path": "docs/configuration.md",
+      "audience": "operator",
+      "surfaces": ["cli", "web-ui", "config"],
+      "categories": ["configuration", "providers", "models", "channels", "database", "web_search", "web_tools"]
+    },
+    {
+      "id": "mail-operations",
+      "path": "docs/operations/mail-integration.md",
+      "audience": "operator",
+      "surfaces": ["cli", "integrations"],
+      "categories": ["mail", "integrations"]
+    },
+    {
+      "id": "database-maintenance",
+      "path": "docs/operations/database-integrity-maintenance.md",
+      "audience": "operator",
+      "surfaces": ["cli", "mechanic"],
+      "categories": ["database", "maintenance", "troubleshooting"]
+    },
+    {
+      "id": "cli-design",
+      "path": "docs/design/cli-design-language.md",
+      "audience": "operator",
+      "surfaces": ["cli"],
+      "categories": ["cli", "benchmarks"]
+    },
+    {
+      "id": "manual-release-drill",
+      "path": "docs/testing/v1.1.0-manual-release-drill.md",
+      "audience": "maintainer",
+      "surfaces": ["release"],
+      "categories": ["release_gates", "voice", "camera", "mail", "windows_repair", "web-ui", "cli", "tui"]
+    },
+    {
+      "id": "first-party-ui-audit",
+      "path": "docs/testing/first-party-ui-functionality-audit.md",
+      "audience": "maintainer",
+      "surfaces": ["web-ui", "cli", "tui"],
+      "categories": ["web-ui", "cli", "tui", "observability", "skills_plugins", "scheduler", "wallet"]
+    },
+    {
+      "id": "architecture-rules",
+      "path": "architecture_rules.md",
+      "audience": "maintainer",
+      "surfaces": ["architecture"],
+      "categories": ["architecture", "authority_policy", "integrations"]
+    },
+    {
+      "id": "release-notes",
+      "path": "docs/releases/v1.1.0-release-notes.md",
+      "audience": "operator",
+      "surfaces": ["release"],
+      "categories": ["release_gates", "agency_autonomy", "voice", "camera", "mail", "web-ui", "cli", "tui"]
+    }
+  ],
+  "derivations": [
+    {
+      "id": "cli-root-help",
+      "kind": "cli_help",
+      "command": ["roboticus", "--help"],
+      "categories": ["cli"]
+    },
+    {
+      "id": "cli-subcommand-help",
+      "kind": "cli_help_recursive",
+      "command": ["roboticus", "<command>", "--help"],
+      "categories": ["cli"]
+    },
+    {
+      "id": "web-ui-surface-inventory",
+      "kind": "source_scan",
+      "paths": ["internal/api/dashboard_spa.html", "docs/testing/first-party-ui-functionality-audit.md"],
+      "categories": ["web-ui"]
+    },
+    {
+      "id": "settings-schema",
+      "kind": "source_scan",
+      "paths": ["internal/configstate", "internal/core", "docs/configuration.md"],
+      "categories": ["configuration"]
+    }
+  ],
+  "required_categories": [
+    "agency_autonomy",
+    "architecture",
+    "benchmarks",
+    "browser",
+    "camera",
+    "carbonyl",
+    "channels",
+    "cli",
+    "configuration",
+    "database",
+    "installation",
+    "integrations",
+    "mail",
+    "maintenance",
+    "mcp",
+    "memory",
+    "models",
+    "multimodal",
+    "observability",
+    "overview",
+    "providers",
+    "release_gates",
+    "scheduler",
+    "skills_plugins",
+    "troubleshooting",
+    "tui",
+    "upgrade_repair",
+    "voice",
+    "wallet",
+    "web_search",
+    "web_tools",
+    "web-ui",
+    "windows_repair"
+  ]
+}

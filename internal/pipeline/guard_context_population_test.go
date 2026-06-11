@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	agenttools "roboticus/internal/agent/tools"
@@ -93,6 +94,31 @@ func TestBuildGuardContext_UsesPriorTurnAssistantHistoryOnly(t *testing.T) {
 	}
 }
 
+func TestBuildGuardContext_UsesEffectiveCorrectionPromptForProofObligations(t *testing.T) {
+	pipe := New(PipelineDeps{BGWorker: testutil.BGWorker(t, 1)})
+	sess := session.New("sess-effective-correction", "agent-1", "TestBot")
+	sess.AddUserMessage("Please check the weather in Mayrin and whether Geneva to Dubai flights are disrupted today.")
+	sess.AddAssistantMessage("I could not complete the live lookup.", nil)
+	sess.AddUserMessage("No, the place is spelled M-E-Y-R-I-N.")
+
+	ctx := pipe.buildGuardContext(sess)
+	if ctx == nil {
+		t.Fatal("buildGuardContext returned nil")
+	}
+	if ctx.OriginalUserPrompt != "No, the place is spelled M-E-Y-R-I-N." {
+		t.Fatalf("OriginalUserPrompt = %q", ctx.OriginalUserPrompt)
+	}
+	if ctx.UserPrompt == ctx.OriginalUserPrompt {
+		t.Fatal("UserPrompt should use effective policy context for correction proof obligations")
+	}
+	if !strings.Contains(ctx.UserPrompt, "Geneva to Dubai") {
+		t.Fatalf("UserPrompt = %q, want prior live-info context carried for proof obligations", ctx.UserPrompt)
+	}
+	if action := requestedActionClass(ctx); action != agenttools.OperationWebRead {
+		t.Fatalf("requestedActionClass = %s, want %s", action, agenttools.OperationWebRead)
+	}
+}
+
 func TestBuildGuardContext_PreservesNamedTopicAnchorsFromPriorTurns(t *testing.T) {
 	pipe := New(PipelineDeps{BGWorker: testutil.BGWorker(t, 1)})
 	sess := session.New("sess-topic-anchor", "agent-1", "TestBot")
@@ -137,6 +163,16 @@ func TestBuildGuardContext_PreservesDestinationRoot(t *testing.T) {
 	ctx := pipe.buildGuardContext(sess)
 	if ctx.DestinationRoot != "/Users/jmachen/Desktop/My Vault" {
 		t.Fatalf("DestinationRoot = %q", ctx.DestinationRoot)
+	}
+}
+
+func TestBuildGuardContext_CarriesConfiguredAccessSummary(t *testing.T) {
+	pipe := New(PipelineDeps{BGWorker: testutil.BGWorker(t, 1)})
+	sess := session.New("s1", "a1", "Bot")
+	sess.SetConfiguredAccessSummary("email: configured=false")
+	ctx := pipe.buildGuardContext(sess)
+	if ctx.ConfiguredAccessSummary != "email: configured=false" {
+		t.Fatalf("guard context must carry the session's configured-access summary, got %q", ctx.ConfiguredAccessSummary)
 	}
 }
 

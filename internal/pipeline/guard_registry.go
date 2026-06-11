@@ -105,10 +105,10 @@ func (r *GuardRegistry) Chain(preset GuardSetPreset) *GuardChain {
 			"filesystem_denial", "config_protection", "financial_action_truth",
 		)
 	case GuardSetStream:
-		// Rust streaming chain: 6 guards.
+		// Rust streaming chain plus output-contract finalization parity.
 		return r.chainFromNames(
 			"subagent_claim", "current_events_truth", "personality_integrity",
-			"internal_jargon", "non_repetition_v2", "clarification_deflection", "internal_protocol",
+			"internal_jargon", "non_repetition_v2", "clarification_deflection", "output_contract", "internal_protocol",
 		)
 	case GuardSetNone:
 		return NewGuardChain()

@@ -7,8 +7,30 @@ import (
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
+	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 )
+
+// ParseLogLevel maps a config log_level string to a zerolog level, defaulting
+// to info for empty/unknown values. Shared by the CLI boot path (cmd/root.go)
+// and the config hot-reload logging reloader so both interpret
+// agent.log_level identically.
+func ParseLogLevel(s string) zerolog.Level {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "trace":
+		return zerolog.TraceLevel
+	case "debug":
+		return zerolog.DebugLevel
+	case "warn", "warning":
+		return zerolog.WarnLevel
+	case "error":
+		return zerolog.ErrorLevel
+	case "fatal":
+		return zerolog.FatalLevel
+	default:
+		return zerolog.InfoLevel
+	}
+}
 
 var (
 	tomlUnmarshal = toml.Unmarshal
@@ -50,6 +72,29 @@ func LoadConfigFromFile(path string) (Config, error) {
 		cfg.Memory.WorkingBudget = cfg.Memory.WorkingBudgetPct
 	}
 	cfg.NormalizePaths()
+	return cfg, nil
+}
+
+// LoadEffectiveConfigFromFile loads a config file and applies the same
+// provider-merge sequence as the boot path (cmdutil.LoadConfig): provider-pack
+// overlay, then bundled provider defaults. The ConfigWatcher hot-reload path
+// MUST use this rather than LoadConfigFromFile: bundled defaults carry
+// behavior-critical flags (e.g. reject_required_tool_choice for local
+// OpenAI-compat providers), and a reload that skips the merges would silently
+// strip them, regressing behavior the boot config had.
+//
+// Boot-time viper env/flag overlays (ROBOTICUS_*) are intentionally not
+// reproduced here: they are process-start inputs, and the file is the
+// canonical live source once the daemon is running.
+func LoadEffectiveConfigFromFile(path string) (Config, error) {
+	cfg, err := LoadConfigFromFile(path)
+	if err != nil {
+		return cfg, err
+	}
+	if err := cfg.MergeProviderPackFromFile(cfg.ProvidersFile); err != nil {
+		return cfg, err
+	}
+	cfg.MergeBundledProviders()
 	return cfg, nil
 }
 
@@ -119,8 +164,28 @@ func (c *Config) mergeProviderDefaults(defaults map[string]ProviderConfig) {
 			if existing.Behavior.RequireReasoningContentForToolCalls == nil {
 				existing.Behavior.RequireReasoningContentForToolCalls = bcfg.Behavior.RequireReasoningContentForToolCalls
 			}
+			if existing.Behavior.RejectImageContent == nil {
+				existing.Behavior.RejectImageContent = bcfg.Behavior.RejectImageContent
+			}
+			if existing.Behavior.RejectRequiredToolChoice == nil {
+				existing.Behavior.RejectRequiredToolChoice = bcfg.Behavior.RejectRequiredToolChoice
+			}
 			if !existing.IsLocal && bcfg.IsLocal {
 				existing.IsLocal = true
+			}
+			// Embedding config must be backfilled too. Struct-serialized settings
+			// (the norm) write every provider with empty embedding fields, which
+			// otherwise shadow the embedding endpoint from the provider pack /
+			// bundled defaults — silently degrading the semantic embedder to the
+			// n-gram floor.
+			if existing.EmbeddingPath == "" {
+				existing.EmbeddingPath = bcfg.EmbeddingPath
+			}
+			if existing.EmbeddingModel == "" {
+				existing.EmbeddingModel = bcfg.EmbeddingModel
+			}
+			if existing.EmbeddingDimensions == 0 {
+				existing.EmbeddingDimensions = bcfg.EmbeddingDimensions
 			}
 			c.Providers[name] = existing
 		}

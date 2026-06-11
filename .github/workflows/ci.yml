@@ -23,6 +23,8 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
 
 env:
   GO_VERSION_FILE: go.mod
@@ -30,11 +32,83 @@ env:
 
 jobs:
   # --------------------------------------------------------------------------
+  # Promotion Control
+  # For develop -> main release-promotion PRs, verify the exact promoted SHA
+  # already passed the full develop push CI gate instead of rerunning the same
+  # expensive matrix for the same code hash.
+  # --------------------------------------------------------------------------
+  promotion-control:
+    name: Promotion Control
+    if: github.event_name == 'pull_request' && github.base_ref == 'main' && github.head_ref == 'develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Verify exact develop CI evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROMOTION_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+
+          echo "Promotion PR head SHA: ${PROMOTION_HEAD_SHA}"
+          RUN_ID="$(gh run list \
+            --workflow ci.yml \
+            --branch develop \
+            --commit "${PROMOTION_HEAD_SHA}" \
+            --event push \
+            --json databaseId,conclusion,headSha,status,url \
+            --jq ".[] | select(.headSha == \"${PROMOTION_HEAD_SHA}\" and .status == \"completed\" and .conclusion == \"success\") | .databaseId" \
+            | head -n 1)"
+
+          if [ -z "${RUN_ID}" ]; then
+            echo "::error title=Missing develop CI evidence::No completed successful develop push CI run exists for ${PROMOTION_HEAD_SHA}." >&2
+            exit 1
+          fi
+
+          echo "Reusing develop push CI run ${RUN_ID} for ${PROMOTION_HEAD_SHA}."
+          required_jobs=(
+            "Lint"
+            "Test (ubuntu-latest)"
+            "Test (macos-latest)"
+            "Test (windows-latest)"
+            "Integration (Smoke)"
+            "Fuzz"
+            "Soak/Fuzz"
+            "Architecture"
+            "Build"
+            "Security (govulncheck)"
+          )
+
+          for job in "${required_jobs[@]}"; do
+            matched="$(gh run view "${RUN_ID}" \
+              --json jobs \
+              --jq ".jobs[] | select(.name == \"${job}\" and .conclusion == \"success\") | .name" \
+              | head -n 1)"
+            if [ "${matched}" != "${job}" ]; then
+              echo "::error title=Missing required CI job::Required job '${job}' was not successful in develop push CI run ${RUN_ID}." >&2
+              exit 1
+            fi
+          done
+
+      - name: Validate promotion control files
+        run: |
+          set -euo pipefail
+
+          test -f CHANGELOG.md
+          test -f .github/workflows/release.yml
+          grep -Fq "SITE_DISPATCH_PAT" .github/workflows/release.yml
+          grep -Fq "SHA256SUMS.txt" .github/workflows/release.yml
+
+  # --------------------------------------------------------------------------
   # Stage 1: Lint
   # Runs go vet and golangci-lint. All subsequent jobs depend on this.
   # --------------------------------------------------------------------------
   lint:
     name: Lint
+    if: github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -52,21 +126,23 @@ jobs:
       - name: Run golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.11.4
+          version: v2.12.2
 
   # --------------------------------------------------------------------------
-  # Stage 2a: Unit Tests (matrix: linux + macOS)
-  # Race detector enabled, coverage on linux only.
+  # Stage 2a: Unit Tests (matrix: linux + macOS + Windows)
+  # Race detector enabled on linux/macOS; Windows runs non-race tests so
+  # platform compile and behavior drift is caught without requiring CGO/GCC.
   # --------------------------------------------------------------------------
   test:
     name: Test (${{ matrix.os }})
+    if: github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop'
     needs: [lint]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
@@ -92,6 +168,10 @@ jobs:
         if: matrix.os == 'macos-latest'
         run: go test -race -timeout 20m ./...
 
+      - name: Run unit tests
+        if: matrix.os == 'windows-latest'
+        run: go test -timeout 20m ./...
+
       - name: Upload coverage report
         if: matrix.os == 'ubuntu-latest'
         uses: actions/upload-artifact@v7
@@ -106,6 +186,7 @@ jobs:
   # --------------------------------------------------------------------------
   test-integration:
     name: Integration (Smoke)
+    if: github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop'
     needs: [lint]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -127,6 +208,7 @@ jobs:
   # --------------------------------------------------------------------------
   fuzz:
     name: Fuzz
+    if: github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop'
     needs: [lint]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -169,6 +251,7 @@ jobs:
   # --------------------------------------------------------------------------
   soak-fuzz:
     name: Soak/Fuzz
+    if: github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop'
     needs: [lint]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -193,6 +276,7 @@ jobs:
   # --------------------------------------------------------------------------
   architecture:
     name: Architecture
+    if: github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop'
     needs: [lint]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -210,11 +294,12 @@ jobs:
 
   # --------------------------------------------------------------------------
   # Stage 3a: Build Verification
-  # Produces a statically-linked linux/amd64 binary to verify the build.
-  # The real multi-platform build happens in release.yml.
+  # Produces a runnable linux/amd64 binary and cross-compiles every supported
+  # release platform so platform compile drift is caught before release.
   # --------------------------------------------------------------------------
   build:
     name: Build
+    if: github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop'
     needs: [test, test-integration, fuzz, soak-fuzz, architecture]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -239,6 +324,26 @@ jobs:
             -ldflags="-s -w -X roboticus/internal/version.Version=ci-${COMMIT_SHA:0:8} -X roboticus/cmd/internal/cmdutil.Version=ci-${COMMIT_SHA:0:8} -X roboticus/internal/daemon.version=ci-${COMMIT_SHA:0:8}" \
             -o roboticus .
 
+      - name: Cross-compile supported platforms
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          set -euo pipefail
+          mkdir -p build/ci
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+            goos="${target%/*}"
+            goarch="${target#*/}"
+            suffix=""
+            if [ "${goos}" = "windows" ]; then
+              suffix=".exe"
+            fi
+            output="build/ci/roboticus-${goos}-${goarch}${suffix}"
+            echo "building ${target} -> ${output}"
+            GOOS="${goos}" GOARCH="${goarch}" go build -trimpath \
+              -ldflags="-s -w -X roboticus/internal/version.Version=ci-${COMMIT_SHA:0:8} -X roboticus/cmd/internal/cmdutil.Version=ci-${COMMIT_SHA:0:8} -X roboticus/internal/daemon.version=ci-${COMMIT_SHA:0:8}" \
+              -o "${output}" .
+          done
+
       - name: Verify binary runs
         run: ./roboticus version
 
@@ -254,6 +359,7 @@ jobs:
   # --------------------------------------------------------------------------
   security:
     name: Security (govulncheck)
+    if: github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop'
     needs: [lint]
     runs-on: ubuntu-latest
     timeout-minutes: 10

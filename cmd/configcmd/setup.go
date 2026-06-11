@@ -112,6 +112,7 @@ func buildConfigTOML(name, provider, apiKey string) string {
 		sb.WriteString("url = \"https://generativelanguage.googleapis.com\"\n")
 		sb.WriteString("tier = \"T3\"\n")
 		sb.WriteString("format = \"google\"\n")
+		sb.WriteString("auth_header = \"x-goog-api-key\"\n")
 		sb.WriteString("api_key_ref = \"google_api_key\"\n")
 	case "moonshot":
 		sb.WriteString("primary = \"moonshot/kimi-k2.5\"\n\n")
@@ -141,6 +142,7 @@ func buildConfigTOML(name, provider, apiKey string) string {
 		sb.WriteString("api_key_ref = \"deepseek_api_key\"\n")
 		sb.WriteString("\n[providers.deepseek.behavior]\n")
 		sb.WriteString("require_reasoning_content_for_tool_calls = true\n")
+		sb.WriteString("reject_required_tool_choice = true\n")
 	case "venice":
 		sb.WriteString("# Provider/model drift belongs in providers.toml; pin the Venice model you intend to route here.\n")
 		sb.WriteString("primary = \"venice/zai-org-glm-5.1\"\n\n")
@@ -257,9 +259,10 @@ var setupPersonalityCmd = &cobra.Command{
 			return fmt.Errorf("failed to write FIRMWARE.toml: %w", err)
 		}
 
-		fmt.Printf("\n  Personality configured for %s\n", agentName)
-		fmt.Printf("  OS.toml:       %s\n", osPath)
-		fmt.Printf("  FIRMWARE.toml: %s\n", fwPath)
+		fmt.Println()
+		printConfigField("Personality", agentName)
+		printConfigField("OS.toml", osPath)
+		printConfigField("FIRMWARE.toml", fwPath)
 		fmt.Println("\n  Run 'roboticus serve' to start with this personality.")
 		return nil
 	},

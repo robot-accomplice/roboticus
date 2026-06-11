@@ -101,7 +101,7 @@ func TestCosineSimilarity_Empty(t *testing.T) {
 
 func TestEmbeddingClient_FallbackNgram(t *testing.T) {
 	ec := NewEmbeddingClient(nil) // no provider
-	results, err := ec.Embed(context.Background(), []string{"hello", "world"})
+	results, err := ec.Embed(context.Background(), []string{"hello", "world"}, TaskClustering)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestEmbeddingClient_FallbackNgram(t *testing.T) {
 
 func TestEmbeddingClient_EmbedSingle(t *testing.T) {
 	ec := NewEmbeddingClient(nil)
-	v, err := ec.EmbedSingle(context.Background(), "test text")
+	v, err := ec.EmbedSingle(context.Background(), "test text", TaskClustering)
 	if err != nil {
 		t.Fatal(err)
 	}

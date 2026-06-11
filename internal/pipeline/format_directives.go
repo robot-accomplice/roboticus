@@ -11,6 +11,7 @@ var outputShapeDirectivePatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)[,;]?\s*reply on one line`),
 	regexp.MustCompile(`(?i)[,;]?\s*respond on one line`),
 	regexp.MustCompile(`(?i)[,;]?\s*answer in one sentence`),
+	regexp.MustCompile(`(?i)[,;]?\s*keep it to one sentence`),
 }
 
 func stripOutputShapeDirectives(text string) string {

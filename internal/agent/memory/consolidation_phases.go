@@ -19,57 +19,77 @@ func (p *ConsolidationPipeline) phaseEmbeddingBackfill(ctx context.Context, stor
 		return 0
 	}
 
+	// Current embedding scheme fingerprint: rows lacking a CURRENT-version
+	// embedding (missing OR produced under a stale model/prefix/runtime) are
+	// (re)embedded. This makes a prefix-scheme or ollama-runtime change
+	// self-healing instead of silently mixing incompatible vectors.
+	version := p.EmbedClient.CurrentEmbeddingVersion()
+
 	backfilled := 0
-	// Backfill episodic entries missing embeddings.
+	// Backfill episodic entries lacking a current-version embedding.
 	backfilled += p.backfillTierEmbeddings(ctx, store, "episodic_memory",
 		`SELECT em.id, em.content FROM episodic_memory em
 		 WHERE em.memory_state = 'active'
-		 AND NOT EXISTS (SELECT 1 FROM embeddings e WHERE e.source_table = 'episodic_memory' AND e.source_id = em.id)
-		 LIMIT 25`)
+		 AND NOT EXISTS (SELECT 1 FROM embeddings e WHERE e.source_table = 'episodic_memory' AND e.source_id = em.id AND e.embedding_version = ?)
+		 LIMIT 25`, version)
 
-	// Backfill semantic entries missing embeddings.
+	// Backfill semantic entries lacking a current-version embedding.
 	backfilled += p.backfillTierEmbeddings(ctx, store, "semantic_memory",
 		`SELECT sm.id, sm.key || ': ' || sm.value FROM semantic_memory sm
 		 WHERE sm.memory_state = 'active'
-		 AND NOT EXISTS (SELECT 1 FROM embeddings e WHERE e.source_table = 'semantic_memory' AND e.source_id = sm.id)
-		 LIMIT 25`)
+		 AND NOT EXISTS (SELECT 1 FROM embeddings e WHERE e.source_table = 'semantic_memory' AND e.source_id = sm.id AND e.embedding_version = ?)
+		 LIMIT 25`, version)
 
 	return backfilled
 }
 
-func (p *ConsolidationPipeline) backfillTierEmbeddings(ctx context.Context, store *db.Store, sourceTable, query string) int {
-	rows, err := store.QueryContext(ctx, query)
+func (p *ConsolidationPipeline) backfillTierEmbeddings(ctx context.Context, store *db.Store, sourceTable, query, version string) int {
+	rows, err := store.QueryContext(ctx, query, version)
 	if err != nil {
 		log.Debug().Err(err).Str("tier", sourceTable).Msg("consolidation: embedding backfill query failed")
 		return 0
 	}
-	defer func() { _ = rows.Close() }()
-
-	count := 0
+	// Materialize ids first so the per-row DELETE/INSERT below doesn't run while
+	// the SELECT cursor is still open on the same connection.
+	type pending struct{ id, content string }
+	var todo []pending
 	for rows.Next() {
-		var id, content string
-		if rows.Scan(&id, &content) != nil {
+		var pr pending
+		if rows.Scan(&pr.id, &pr.content) != nil {
 			continue
 		}
-		vec, err := p.EmbedClient.EmbedSingle(ctx, content)
+		todo = append(todo, pr)
+	}
+	_ = rows.Close()
+
+	count := 0
+	for _, pr := range todo {
+		vec, err := p.EmbedClient.EmbedSingle(ctx, pr.content, llm.TaskSearchDocument)
 		if err != nil {
-			log.Debug().Err(err).Str("id", id).Msg("consolidation: embedding backfill embed failed")
+			log.Debug().Err(err).Str("id", pr.id).Msg("consolidation: embedding backfill embed failed")
 			continue
 		}
 		if len(vec) == 0 {
 			continue
 		}
-		preview := content
+		preview := pr.content
 		if len(preview) > 200 {
 			preview = preview[:200]
 		}
 		blob := db.EmbeddingToBlob(vec)
+		// Replace any prior (possibly stale-version) vector for this entry so a
+		// prefix/runtime change re-embeds in place rather than duplicating.
+		if _, err := store.ExecContext(ctx,
+			`DELETE FROM embeddings WHERE source_table = ? AND source_id = ?`, sourceTable, pr.id); err != nil {
+			log.Debug().Err(err).Str("id", pr.id).Msg("consolidation: embedding backfill stale-delete failed")
+			continue
+		}
 		_, err = store.ExecContext(ctx,
-			`INSERT OR IGNORE INTO embeddings (id, source_table, source_id, content_preview, embedding_blob, dimensions)
-			 VALUES (?, ?, ?, ?, ?, ?)`,
-			db.NewID(), sourceTable, id, preview, blob, len(vec))
+			`INSERT INTO embeddings (id, source_table, source_id, content_preview, embedding_blob, dimensions, embedding_version)
+			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			db.NewID(), sourceTable, pr.id, preview, blob, len(vec), version)
 		if err != nil {
-			log.Debug().Err(err).Str("id", id).Msg("consolidation: embedding backfill insert failed")
+			log.Debug().Err(err).Str("id", pr.id).Msg("consolidation: embedding backfill insert failed")
 			continue
 		}
 		count++
@@ -438,7 +458,7 @@ func (p *ConsolidationPipeline) phaseContradictionDetection(ctx context.Context,
 		if alreadySuperseded[entry.id] {
 			continue // This entry was already superseded by a newer one — skip.
 		}
-		newVec, err := p.EmbedClient.EmbedSingle(ctx, entry.value)
+		newVec, err := p.EmbedClient.EmbedSingle(ctx, entry.value, llm.TaskClustering)
 		if err != nil || len(newVec) == 0 {
 			continue
 		}
@@ -462,10 +482,15 @@ func (p *ConsolidationPipeline) phaseContradictionDetection(ctx context.Context,
 			if existValue == entry.value {
 				continue
 			}
-			existVec, err := p.EmbedClient.EmbedSingle(ctx, existValue)
+			existVec, err := p.EmbedClient.EmbedSingle(ctx, existValue, llm.TaskClustering)
 			if err != nil || len(existVec) == 0 {
 				continue
 			}
+			// This 0.7 cosine cutoff predates the nomic-task-v1 prefix + ollama
+			// 0.30.6 pin. Both sides embed with the same task (TaskClustering) so
+			// the comparison is internally consistent, but the absolute cutoff is
+			// not yet anchored to that baseline. Roadmap item
+			// contradiction-detection-soak-calibration tracks re-deriving it.
 			sim := llm.CosineSimilarity(newVec, existVec)
 			if sim > 0.7 {
 				// High similarity + different content → check if same subject (contradiction)

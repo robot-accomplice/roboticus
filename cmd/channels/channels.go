@@ -7,8 +7,13 @@ import (
 	"os"
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/internal/channelstate"
+	"roboticus/internal/core"
 	"roboticus/internal/db"
+	"roboticus/internal/mail"
+	"roboticus/internal/mailruntime"
+	"roboticus/internal/workspacestate"
 	"strings"
+	"time"
 
 	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
@@ -27,25 +32,26 @@ var channelsListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		fmt.Println("Channels:")
+		rows := make([][]string, 0, len(channels))
 		for _, channel := range channels {
-			fmt.Printf("  %-15s %s\n", channel.Platform, channel.Status)
+			rows = append(rows, []string{channel.Platform, channel.Status})
 		}
+		cmdutil.OutputTable([]string{"Channel", "Status"}, rows)
 		return nil
 	},
 }
 
 var channelsTestCmd = &cobra.Command{
 	Use:   "test [platform]",
-	Short: "Send a test message through a channel adapter",
+	Short: "Probe local channel configuration, not outbound delivery",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIPost("/api/channels/"+args[0]+"/test", nil)
+		result, err := testLocalChannel(args[0])
 		if err != nil {
 			return err
 		}
-		fmt.Printf("Test message sent through %q channel.\n", args[0])
-		cmdutil.PrintJSON(data)
+		result.Note = channelProbeNote
+		cmdutil.PrintJSON(result)
 		return nil
 	},
 }
@@ -62,10 +68,11 @@ var channelsDeadLetterCmd = &cobra.Command{
 			fmt.Println("Dead-letter queue is empty.")
 			return nil
 		}
+		rows := make([][]string, 0, len(summary.Entries))
 		for _, entry := range summary.Entries {
-			fmt.Printf("  [%v] platform=%v  error=%v\n",
-				entry.CreatedAt, entry.Channel, entry.Error)
+			rows = append(rows, []string{entry.CreatedAt, entry.Channel, entry.Error})
 		}
+		cmdutil.OutputTable([]string{"Created", "Channel", "Error"}, rows)
 		return nil
 	},
 }
@@ -75,12 +82,38 @@ var channelsReplayCmd = &cobra.Command{
 	Short: "Replay a dead-letter queue entry",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIPost("/api/channels/dead-letter/"+args[0]+"/replay", nil)
+		result, err := replayLocalDeadLetter(commandContext(cmd), args[0])
 		if err != nil {
 			return err
 		}
-		fmt.Printf("Replayed dead-letter entry %s\n", args[0])
-		cmdutil.PrintJSON(data)
+		cmdutil.PrintJSON(result)
+		return nil
+	},
+}
+
+var mailSmokeOptions struct {
+	protocol      string
+	poll          bool
+	sendTo        string
+	subject       string
+	subjectFilter string
+	body          string
+	imapSearch    string
+	timeout       time.Duration
+}
+
+const defaultMailSmokeSubject = "Roboticus mail smoke"
+const defaultMailSmokeBody = "Roboticus mail smoke test."
+
+var channelsMailSmokeCmd = &cobra.Command{
+	Use:   "mail-smoke",
+	Short: "Run live mail smoke through the shared mail service",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		result, err := runMailSmoke(commandContext(cmd), mailSmokeOptions)
+		if err != nil {
+			return err
+		}
+		cmdutil.PrintJSON(result)
 		return nil
 	},
 }
@@ -121,14 +154,26 @@ SignalPhoneNumber = "+1234567890"
 #   signal-cli -u +1234567890 register
 #   signal-cli -u +1234567890 verify CODE`,
 
-			"email": `[channels]
-EmailIMAPHost = "imap.example.com:993"
-EmailSMTPHost = "smtp.example.com:587"
-EmailAddress = "bot@example.com"
-EmailPasswordEnv = "EMAIL_BOT_PASSWORD"
+			"email": `[channels.email]
+enabled = true
+imap_host = "imap.example.com"
+imap_port = 993
+imap_security = "auto"
+pop3_host = ""
+pop3_port = 995
+pop3_security = "auto"
+smtp_host = "smtp.example.com"
+smtp_port = 587
+username = "bot@example.com"
+from_address = "bot@example.com"
+allowed_senders = ["operator@example.com"]
 
-# Set your email password:
-#   roboticus keystore set email_bot_password YOUR_PASSWORD`,
+# Store your email or Proton Bridge password in the local keystore:
+#   roboticus keystore set email_password
+#
+# Validate against a live mailbox:
+#   roboticus channels mail-smoke --poll --protocol imap
+#   roboticus channels mail-smoke --send-to operator@example.com`,
 
 			"matrix": `[channels]
 MatrixHomeserver = "https://matrix.example.com"
@@ -157,7 +202,7 @@ MatrixAccessTokenEnv = "MATRIX_ACCESS_TOKEN"
 // Rust parity: `integrations health`.
 var channelsHealthCmd = &cobra.Command{
 	Use:   "health [platform]",
-	Short: "Check health of channel adapters",
+	Short: "Show local channel configuration state",
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		channels, err := readLocalChannels()
@@ -169,14 +214,17 @@ var channelsHealthCmd = &cobra.Command{
 			platform := strings.ToLower(args[0])
 			for _, channel := range channels {
 				if strings.ToLower(channel.Name) == platform || strings.ToLower(channel.Platform) == platform {
-					fmt.Printf("%s: %s\n", platform, channel.Status)
+					printChannelField("Channel", platform)
+					printChannelField("Status", channel.Status)
 					if channel.LastError != "" {
-						fmt.Printf("  last error: %s\n", channel.LastError)
+						printChannelField("Last error", channel.LastError)
 					}
 					return nil
 				}
 			}
-			fmt.Printf("%s: not configured\n", args[0])
+			printChannelField("Channel", args[0])
+			printChannelField("Status", "not configured")
+			printChannelField("Note", channelProbeNote)
 			return nil
 		}
 
@@ -185,13 +233,16 @@ var channelsHealthCmd = &cobra.Command{
 			fmt.Println("No channel adapters configured.")
 			return nil
 		}
-		fmt.Println("Channel Health:")
+		rows := make([][]string, 0, len(channels))
 		for _, channel := range channels {
-			fmt.Printf("  %-12s %s\n", channel.Name, channel.Status)
+			rows = append(rows, []string{channel.Name, channel.Status})
 		}
+		cmdutil.OutputTable([]string{"Channel", "Status"}, rows)
 		return nil
 	},
 }
+
+const channelProbeNote = "configuration probe only; outbound delivery requires a live channel send or dead-letter worker evidence"
 
 // channelsConnectCmd attempts to establish a channel connection.
 // Currently, channel adapters are started at boot — runtime connect/disconnect
@@ -221,9 +272,219 @@ var channelsDisconnectCmd = &cobra.Command{
 }
 
 func init() {
-	channelsCmd.AddCommand(channelsListCmd, channelsTestCmd, channelsDeadLetterCmd, channelsReplayCmd, channelsGuideCmd)
+	channelsMailSmokeCmd.Flags().StringVar(&mailSmokeOptions.protocol, "protocol", mailruntime.ProtocolAuto, "receive protocol to smoke: auto, imap, or pop3")
+	channelsMailSmokeCmd.Flags().BoolVar(&mailSmokeOptions.poll, "poll", false, "poll the configured receive endpoint once")
+	channelsMailSmokeCmd.Flags().StringVar(&mailSmokeOptions.sendTo, "send-to", "", "send a smoke message to this recipient over SMTP")
+	channelsMailSmokeCmd.Flags().StringVar(&mailSmokeOptions.subject, "subject", defaultMailSmokeSubject, "subject for SMTP smoke message")
+	channelsMailSmokeCmd.Flags().StringVar(&mailSmokeOptions.subjectFilter, "subject-filter", "", "only count received messages whose subject contains this value")
+	channelsMailSmokeCmd.Flags().StringVar(&mailSmokeOptions.imapSearch, "imap-search", mail.IMAPSearchUnseen, "IMAP search mode for polling: unseen or all")
+	channelsMailSmokeCmd.Flags().StringVar(&mailSmokeOptions.body, "body", defaultMailSmokeBody, "body for SMTP smoke message")
+	channelsMailSmokeCmd.Flags().DurationVar(&mailSmokeOptions.timeout, "timeout", 30*time.Second, "mail smoke timeout")
+	channelsCmd.AddCommand(channelsListCmd, channelsTestCmd, channelsDeadLetterCmd, channelsReplayCmd, channelsGuideCmd, channelsMailSmokeCmd)
 	channelsCmd.AddCommand(channelsHealthCmd, channelsConnectCmd, channelsDisconnectCmd)
 	channelsCmd.Aliases = []string{"integrations"} // Rust parity: `integrations` is an alias for `channels`
+}
+
+func printChannelField(label, value string) {
+	fmt.Println(cmdutil.CLITheme().CLIFieldLine("", label, value, 10))
+}
+
+type mailSmokeResult struct {
+	Configured bool              `json:"configured"`
+	Enabled    bool              `json:"enabled"`
+	Protocol   string            `json:"protocol"`
+	Endpoints  map[string]string `json:"endpoints"`
+	Credential string            `json:"credential"`
+	Send       *mailSendEvidence `json:"send,omitempty"`
+	Receive    *mailPollEvidence `json:"receive,omitempty"`
+	Error      string            `json:"error,omitempty"`
+	Note       string            `json:"note"`
+}
+
+type mailSendEvidence struct {
+	Attempted bool   `json:"attempted"`
+	Recipient string `json:"recipient"`
+	Sent      bool   `json:"sent"`
+	Error     string `json:"error,omitempty"`
+}
+
+type mailPollEvidence struct {
+	Attempted      bool                  `json:"attempted"`
+	IMAPSearch     string                `json:"imap_search,omitempty"`
+	SubjectFilter  string                `json:"subject_filter,omitempty"`
+	Searched       int                   `json:"searched,omitempty"`
+	SkippedSender  int                   `json:"skipped_sender,omitempty"`
+	SkippedSubject int                   `json:"skipped_subject,omitempty"`
+	SampleSubjects []string              `json:"sample_subjects,omitempty"`
+	Received       int                   `json:"received"`
+	Messages       []mailMessageEvidence `json:"messages,omitempty"`
+	Error          string                `json:"error,omitempty"`
+}
+
+type mailMessageEvidence struct {
+	ID       string `json:"id"`
+	From     string `json:"from"`
+	Subject  string `json:"subject"`
+	Protocol string `json:"protocol,omitempty"`
+}
+
+type mailSmokeRunOptions struct {
+	protocol      string
+	poll          bool
+	sendTo        string
+	subject       string
+	subjectFilter string
+	body          string
+	imapSearch    string
+	timeout       time.Duration
+}
+
+func runMailSmoke(ctx context.Context, opts mailSmokeRunOptions) (mailSmokeResult, error) {
+	cfg, err := cmdutil.LoadConfig()
+	if err != nil {
+		return mailSmokeResult{}, err
+	}
+	if !opts.poll && strings.TrimSpace(opts.sendTo) == "" {
+		return mailSmokeResult{}, fmt.Errorf("mail smoke requires --poll, --send-to, or both")
+	}
+	if cfg.Channels.Email == nil {
+		return mailSmokeResult{Configured: false, Note: mailSmokeNote()}, nil
+	}
+	ks, err := core.OpenKeystoreMachineForConfig(&cfg)
+	if err != nil {
+		return mailSmokeResult{}, fmt.Errorf("open keystore: %w", err)
+	}
+	mailCfg, err := mailruntime.ConfigFromCore(cfg.Channels.Email, cfg.Security.Filesystem.DenyOnEmptyAllowlist, ks)
+	if err != nil {
+		return mailSmokeResult{}, err
+	}
+	mailCfg, err = mailruntime.ForceReceiveProtocol(mailCfg, opts.protocol)
+	if err != nil {
+		return mailSmokeResult{}, err
+	}
+	protocol := effectiveMailProtocol(mailCfg)
+	result := mailSmokeResult{
+		Configured: true,
+		Enabled:    cfg.Channels.Email.Enabled,
+		Protocol:   protocol,
+		Endpoints:  mailEndpoints(mailCfg),
+		Credential: mailCredentialState(mailCfg),
+		Note:       mailSmokeNote(),
+	}
+	if !cfg.Channels.Email.Enabled {
+		result.Error = "channels.email is configured but disabled"
+		return result, nil
+	}
+
+	timeout := opts.timeout
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	svc := mail.NewService(mailCfg)
+	if strings.TrimSpace(opts.sendTo) != "" {
+		result.Send = &mailSendEvidence{Attempted: true, Recipient: opts.sendTo}
+		err := svc.Send(ctx, mail.OutboundMessage{
+			To:   strings.TrimSpace(opts.sendTo),
+			Body: opts.body,
+			Metadata: map[string]any{
+				"subject": opts.subject,
+			},
+		})
+		if err != nil {
+			result.Send.Error = err.Error()
+		} else {
+			result.Send.Sent = true
+		}
+	}
+	if opts.poll {
+		result.Receive = &mailPollEvidence{
+			Attempted:     true,
+			IMAPSearch:    strings.TrimSpace(opts.imapSearch),
+			SubjectFilter: strings.TrimSpace(opts.subjectFilter),
+		}
+		report, err := svc.PollOnceWithOptions(ctx, mail.PollOptions{
+			IMAPSearch:      opts.imapSearch,
+			SubjectContains: opts.subjectFilter,
+			MarkSeen:        strings.TrimSpace(opts.subjectFilter) == "",
+		})
+		result.Receive.Searched = report.Searched
+		result.Receive.SkippedSender = report.SkippedSender
+		result.Receive.SkippedSubject = report.SkippedSubject
+		result.Receive.SampleSubjects = report.SampleSubjects
+		if err != nil {
+			result.Receive.Error = err.Error()
+		} else {
+			for {
+				msg, err := svc.Recv(ctx)
+				if err != nil {
+					result.Receive.Error = err.Error()
+					break
+				}
+				if msg == nil {
+					break
+				}
+				result.Receive.Received++
+				result.Receive.Messages = append(result.Receive.Messages, mailMessageEvidence{
+					ID:       msg.ID,
+					From:     msg.From,
+					Subject:  msg.Subject,
+					Protocol: metadataString(msg.Metadata, "protocol"),
+				})
+			}
+		}
+	}
+	return result, nil
+}
+
+func mailSmokeNote() string {
+	return "live smoke only; use isolated config and test mailboxes, not production state"
+}
+
+func mailCredentialState(cfg mail.Config) string {
+	switch {
+	case cfg.OAuth2Token != "":
+		return "oauth2_token_present"
+	case cfg.Password != "":
+		return "password_present"
+	default:
+		return "missing"
+	}
+}
+
+func effectiveMailProtocol(cfg mail.Config) string {
+	switch {
+	case cfg.IMAPHost != "":
+		return mailruntime.ProtocolIMAP
+	case cfg.POP3Host != "":
+		return mailruntime.ProtocolPOP3
+	default:
+		return "none"
+	}
+}
+
+func mailEndpoints(cfg mail.Config) map[string]string {
+	endpoints := make(map[string]string)
+	if cfg.IMAPHost != "" {
+		endpoints[mailruntime.ProtocolIMAP] = fmt.Sprintf("%s:%d", cfg.IMAPHost, cfg.IMAPPort)
+	}
+	if cfg.POP3Host != "" {
+		endpoints[mailruntime.ProtocolPOP3] = fmt.Sprintf("%s:%d", cfg.POP3Host, cfg.POP3Port)
+	}
+	if cfg.SMTPHost != "" {
+		endpoints["smtp"] = fmt.Sprintf("%s:%d", cfg.SMTPHost, cfg.SMTPPort)
+	}
+	return endpoints
+}
+
+func metadataString(metadata map[string]any, key string) string {
+	if metadata == nil {
+		return ""
+	}
+	value, _ := metadata[key].(string)
+	return value
 }
 
 func readLocalChannels() ([]channelstate.Channel, error) {
@@ -231,7 +492,19 @@ func readLocalChannels() ([]channelstate.Channel, error) {
 	if err != nil {
 		return nil, err
 	}
-	return channelstate.Channels(&cfg), nil
+	ks, err := core.OpenKeystoreMachineForConfig(&cfg)
+	if err != nil {
+		return nil, err
+	}
+	return channelstate.Channels(&cfg, ks), nil
+}
+
+func testLocalChannel(platform string) (workspacestate.ChannelProbe, error) {
+	cfg, err := cmdutil.LoadConfig()
+	if err != nil {
+		return workspacestate.ChannelProbe{}, err
+	}
+	return workspacestate.TestChannel(&cfg, platform)
 }
 
 func readLocalDeadLetters(ctx context.Context, limit int) (channelstate.DeadLetterSummary, error) {
@@ -241,6 +514,15 @@ func readLocalDeadLetters(ctx context.Context, limit int) (channelstate.DeadLett
 	}
 	defer closeStore()
 	return channelstate.ReadDeadLetters(ctx, store, limit)
+}
+
+func replayLocalDeadLetter(ctx context.Context, id string) (map[string]any, error) {
+	store, closeStore, err := openChannelsStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	return channelstate.ReplayDeadLetter(ctx, store, id)
 }
 
 func openChannelsStore() (*db.Store, func(), error) {

@@ -82,7 +82,7 @@ func TestNarratorScenario_RealisticBackfill(t *testing.T) {
 	// Seed 'turn' embeddings (matching narrator's 768-dim, but we use 128-dim n-gram).
 	// These should NOT be confused with memory-tier embeddings.
 	for i := 0; i < 50; i++ {
-		vec, _ := ec.EmbedSingle(ctx, fmt.Sprintf("turn content %d", i))
+		vec, _ := ec.EmbedSingle(ctx, fmt.Sprintf("turn content %d", i), llm.TaskClustering)
 		blob := db.EmbeddingToBlob(vec)
 		_, _ = store.ExecContext(ctx,
 			`INSERT INTO embeddings (id, source_table, source_id, content_preview, embedding_blob, dimensions)

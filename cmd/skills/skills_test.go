@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"roboticus/cmd/internal/testhelp"
+	"roboticus/cmd/updatecmd"
 	"roboticus/internal/db"
 
 	"github.com/spf13/viper"
@@ -20,7 +22,7 @@ func TestSkillsReadCmds_DoNotUseSkillsAPILoopback(t *testing.T) {
 	configureSkillsTestDB(t, seedSkillsRows)
 
 	apiCalls := 0
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	cleanup := testhelp.SetupForbiddenLoopbackTrap(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		apiCalls++
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
@@ -35,8 +37,12 @@ func TestSkillsReadCmds_DoNotUseSkillsAPILoopback(t *testing.T) {
 	}{
 		{name: "list", run: func() error { return skillsListCmd.RunE(skillsListCmd, nil) }},
 		{name: "show", run: func() error { return skillsShowCmd.RunE(skillsShowCmd, []string{"skill-1"}) }},
+		{name: "reload", run: func() error { return skillsReloadCmd.RunE(skillsReloadCmd, nil) }},
 		{name: "catalog", run: func() error { return skillsCatalogCmd.RunE(skillsCatalogCmd, nil) }},
 		{name: "catalog-list", run: func() error { return skillsCatalogListCmd.RunE(skillsCatalogListCmd, nil) }},
+		{name: "catalog-activate", run: func() error {
+			return skillsCatalogActivateCmd.RunE(skillsCatalogActivateCmd, []string{"disabled-skill"})
+		}},
 		{name: "export", run: func() error { return skillsExportCmd.RunE(skillsExportCmd, []string{"skill-1"}) }},
 	}
 	for _, tt := range readCmds {
@@ -77,6 +83,63 @@ func TestSkillsReadCmds_LocalStore(t *testing.T) {
 	}
 }
 
+func TestSkillsReloadCmd_LocalStore(t *testing.T) {
+	_, skillsDir := configureSkillsTestDB(t, nil)
+	raw := []byte("---\nname: reload-skill\ndescription: Reloaded from disk\nversion: 0.2.0\nauthor: test\n---\nReload body")
+	if err := os.WriteFile(filepath.Join(skillsDir, "reload-skill.md"), raw, 0o600); err != nil {
+		t.Fatalf("write skill file: %v", err)
+	}
+
+	result, err := reloadLocalSkills(t.Context())
+	if err != nil {
+		t.Fatalf("reload local skills: %v", err)
+	}
+	if result.Count != 1 || result.Loaded[0] != "reload-skill" {
+		t.Fatalf("unexpected reload result: %#v", result)
+	}
+	skill, found, err := readLocalSkill(t.Context(), "reload-skill")
+	if err != nil {
+		t.Fatalf("read reloaded skill: %v", err)
+	}
+	if !found || skill.Description != "Reloaded from disk" {
+		t.Fatalf("reloaded skill mismatch: found=%v %#v", found, skill)
+	}
+}
+
+func TestSkillsCatalogInstallCmd_LocalRegistry(t *testing.T) {
+	configureSkillsTestDB(t, nil)
+	body := "# Web Research\nUse web sources carefully.\n"
+	hash := updatecmd.BytesSHA256([]byte(body))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/manifest.json":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"version":"test","packs":{"providers":{"sha256":"","path":""},"skills":{"sha256":"","path":"skills/","files":{"web-research.md":"` + hash + `"}}}}`))
+		case "/skills/web-research.md":
+			_, _ = w.Write([]byte(body))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	t.Setenv("ROBOTICUS_REGISTRY_URL", server.URL+"/manifest.json")
+
+	result, err := installLocalCatalogSkills(t.Context(), []string{"web-research"})
+	if err != nil {
+		t.Fatalf("install catalog skill: %v", err)
+	}
+	if result["source"] != "registry_skill_pack" {
+		t.Fatalf("unexpected install result: %#v", result)
+	}
+	skill, found, err := readLocalSkill(t.Context(), "web-research")
+	if err != nil {
+		t.Fatalf("read installed skill: %v", err)
+	}
+	if !found || !skill.Enabled {
+		t.Fatalf("installed skill mismatch: found=%v %#v", found, skill)
+	}
+}
+
 func TestSkillsExportCmd_LocalStore(t *testing.T) {
 	configureSkillsTestDB(t, seedSkillsRows)
 	output := filepath.Join(t.TempDir(), "skills.tar.gz")
@@ -99,10 +162,33 @@ func TestSkillsExportCmd_LocalStore(t *testing.T) {
 	}
 }
 
-func configureSkillsTestDB(t *testing.T, seed func(*testing.T, *db.Store)) {
+func TestSkillsCatalogActivateCmd_LocalStore(t *testing.T) {
+	configureSkillsTestDB(t, seedSkillsRows)
+	data, err := activateLocalCatalogSkills(t.Context(), []string{"disabled-skill"})
+	if err != nil {
+		t.Fatalf("activate local catalog skill: %v", err)
+	}
+	if data["source"] != "local_skill_registry" {
+		t.Fatalf("unexpected source: %#v", data)
+	}
+	skill, found, err := readLocalSkill(t.Context(), "disabled-skill")
+	if err != nil {
+		t.Fatalf("read activated skill: %v", err)
+	}
+	if !found || !skill.Enabled {
+		t.Fatalf("skill not activated: found=%v %#v", found, skill)
+	}
+}
+
+func configureSkillsTestDB(t *testing.T, seed func(*testing.T, *db.Store)) (string, string) {
 	t.Helper()
-	dbPath := filepath.Join(t.TempDir(), "skills.db")
-	configureSkillsTestConfig(t, dbPath)
+	root := t.TempDir()
+	dbPath := filepath.Join(root, "skills.db")
+	skillsDir := filepath.Join(root, "skills")
+	if err := os.MkdirAll(skillsDir, 0o700); err != nil {
+		t.Fatalf("create skills dir: %v", err)
+	}
+	configureSkillsTestConfig(t, dbPath, skillsDir)
 
 	store, err := db.Open(dbPath)
 	if err != nil {
@@ -114,19 +200,23 @@ func configureSkillsTestDB(t *testing.T, seed func(*testing.T, *db.Store)) {
 	if err := store.Close(); err != nil {
 		t.Fatalf("close skills db: %v", err)
 	}
+	return dbPath, skillsDir
 }
 
-func configureSkillsTestConfig(t *testing.T, dbPath string) {
+func configureSkillsTestConfig(t *testing.T, dbPath, skillsDir string) {
 	t.Helper()
 	oldDB := viper.GetString("database.path")
 	oldPort := viper.GetInt("server.port")
+	oldSkillsDir := viper.GetString("skills.directory")
 
 	viper.Set("database.path", dbPath)
 	viper.Set("server.port", 18789)
+	viper.Set("skills.directory", skillsDir)
 
 	t.Cleanup(func() {
 		viper.Set("database.path", oldDB)
 		viper.Set("server.port", oldPort)
+		viper.Set("skills.directory", oldSkillsDir)
 	})
 }
 

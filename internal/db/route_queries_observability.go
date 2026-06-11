@@ -219,7 +219,7 @@ func (rq *RouteQueries) ListSessionsWithFlightRecords(ctx context.Context, limit
 // ListTracesSimple returns traces with fewer columns for the trace list.
 func (rq *RouteQueries) ListTracesSimple(ctx context.Context, limit int) (*sql.Rows, error) {
 	return rq.q.QueryContext(ctx,
-		`SELECT id, turn_id, channel, total_ms, stages_json, created_at
+		`SELECT id, turn_id, session_id, channel, total_ms, stages_json, created_at
 		 FROM pipeline_traces ORDER BY created_at DESC LIMIT ?`, limit)
 }
 

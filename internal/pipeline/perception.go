@@ -63,6 +63,69 @@ type PerceptionArtifact struct {
 	Confidence            float64
 }
 
+var freshExternalInfoSubjects = []string{
+	"website", "web site", "webpage", "web page", "page", "site", "url",
+	"metacritic", "browser", "playwright",
+	"weather", "forecast", "temperature", "precipitation", "rain", "snow",
+	"air quality", "news", "score", "price", "stock price", "exchange rate",
+	"market price", "crypto price", "flight status", "traffic", "event schedule",
+	"flight", "flights", "political conditions", "travel advisory", "travel advisories",
+	"geopolitical", "geopolitics",
+}
+
+var freshExternalInfoActions = []string{
+	"fetch", "pull", "open", "browse", "surf", "navigate", "visit", "read",
+	"search", "look up", "lookup", "find", "latest", "current", "use",
+	"tell me about", "what can you tell me", "what is", "what's", "how is", "how's",
+	"today", "tonight", "tomorrow", "this morning", "this afternoon",
+	"plan", "help me plan", "breakdown", "give me a breakdown",
+}
+
+func IsFreshExternalInfoRequest(content string) bool {
+	normalized := strings.ToLower(stripMediaReferenceProjectionLines(content))
+	if strings.TrimSpace(normalized) == "" {
+		return false
+	}
+	if strings.Contains(normalized, "http://") ||
+		strings.Contains(normalized, "https://") ||
+		strings.Contains(normalized, "www.") {
+		return true
+	}
+	hasSubject := false
+	for _, subject := range freshExternalInfoSubjects {
+		if strings.Contains(normalized, subject) {
+			hasSubject = true
+			break
+		}
+	}
+	if !hasSubject {
+		return false
+	}
+	for _, action := range freshExternalInfoActions {
+		if strings.Contains(normalized, action) {
+			return true
+		}
+	}
+	return false
+}
+
+func stripMediaReferenceProjectionLines(content string) string {
+	var kept []string
+	for _, line := range strings.Split(content, "\n") {
+		trimmed := strings.ToLower(strings.TrimSpace(line))
+		if strings.HasPrefix(trimmed, "[image url:") ||
+			strings.HasPrefix(trimmed, "[image:") ||
+			strings.HasPrefix(trimmed, "[audio:") ||
+			strings.HasPrefix(trimmed, "[camera frame:") ||
+			strings.HasPrefix(trimmed, "[file:") ||
+			strings.HasPrefix(trimmed, "[media:") {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return strings.Join(kept, "\n")
+}
+
 // BuildPerception produces a PerceptionArtifact from the raw user content
 // plus the already-computed task synthesis. The function is deterministic:
 // given identical inputs it returns an identical artifact, so traces and
@@ -122,6 +185,10 @@ func classifyRisk(lower string, synthesis TaskSynthesis) RiskLevel {
 }
 
 func classifySourceOfTruth(lower string, synthesis TaskSynthesis) SourceOfTruth {
+	if IsFreshExternalInfoRequest(lower) {
+		return SourceExternal
+	}
+
 	// External / current-state queries first: these carry strong freshness
 	// cues ("current", "price of", "real-time") that outrank semantic
 	// lookups even when the sentence also contains semantic markers like
@@ -187,6 +254,9 @@ func classifySourceOfTruth(lower string, synthesis TaskSynthesis) SourceOfTruth 
 }
 
 func classifyFreshness(lower string, synthesis TaskSynthesis) bool {
+	if IsFreshExternalInfoRequest(lower) {
+		return true
+	}
 	return verificationRequiresFreshness(lower, synthesis.Intent)
 }
 

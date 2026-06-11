@@ -220,6 +220,12 @@ func TestNewServer_DashboardEndpoint(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("status = %d, want 200", resp.StatusCode)
 	}
+	if got := resp.Header.Get("Cache-Control"); got != "no-store, max-age=0" {
+		t.Errorf("Cache-Control = %q, want no-store, max-age=0", got)
+	}
+	if got := resp.Header.Get("Pragma"); got != "no-cache" {
+		t.Errorf("Pragma = %q, want no-cache", got)
+	}
 }
 
 func TestNewServer_AnalysisLimitConcurrency(t *testing.T) {

@@ -4,12 +4,21 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"roboticus/internal/agent/skills"
 	"roboticus/internal/core"
 	"roboticus/testutil"
 )
+
+func setTestHome(t *testing.T, path string) {
+	t.Helper()
+	t.Setenv("HOME", path)
+	if runtime.GOOS == "windows" {
+		t.Setenv("USERPROFILE", path)
+	}
+}
 
 func TestSkillInventoryReloadMakesNewSkillMatchable(t *testing.T) {
 	store := testutil.TempStore(t)
@@ -75,6 +84,61 @@ func TestSkillInventoryReloadHonorsDisabledDBRows(t *testing.T) {
 		if name == "muted-skill" {
 			t.Fatal("disabled DB skill leaked into prompt-facing runtime names")
 		}
+	}
+}
+
+func TestSkillInventoryReloadCreatesMissingSkillDirectory(t *testing.T) {
+	tmp := t.TempDir()
+	setTestHome(t, tmp)
+	store := testutil.TempStore(t)
+	cfg := core.DefaultConfig()
+	cfg.Agent.Workspace = filepath.Join(tmp, ".roboticus", "workspace")
+	cfg.Skills.Directory = ""
+
+	expected := filepath.Join(core.ConfigDir(), "skills")
+	if _, err := os.Stat(expected); !os.IsNotExist(err) {
+		t.Fatalf("expected skills dir to start missing, stat err=%v", err)
+	}
+
+	inventory := newSkillInventory(&cfg, store, skills.NewLoader(), skills.NewMatcher(nil))
+	if _, err := inventory.Reload(context.Background()); err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	info, err := os.Stat(expected)
+	if err != nil {
+		t.Fatalf("skills dir was not created: %v", err)
+	}
+	if !info.IsDir() {
+		t.Fatalf("skills path is not a directory: %s", expected)
+	}
+}
+
+func TestSkillInventoryWorkspaceFallbackUsesConfiguredInstanceDir(t *testing.T) {
+	tmp := t.TempDir()
+	productionHome := filepath.Join(tmp, "prod-home")
+	setTestHome(t, productionHome)
+	store := testutil.TempStore(t)
+	instanceDir := filepath.Join(tmp, "instance")
+	cfg := core.DefaultConfig()
+	cfg.Database.Path = filepath.Join(instanceDir, "state.db")
+	cfg.Agent.Workspace = filepath.Join(instanceDir, "workspace")
+	cfg.Skills.Directory = cfg.Agent.Workspace
+
+	expected := filepath.Join(instanceDir, "skills")
+	productionSkills := filepath.Join(productionHome, ".roboticus", "skills")
+	if _, err := os.Stat(expected); !os.IsNotExist(err) {
+		t.Fatalf("expected instance skills dir to start missing, stat err=%v", err)
+	}
+
+	inventory := newSkillInventory(&cfg, store, skills.NewLoader(), skills.NewMatcher(nil))
+	if _, err := inventory.Reload(context.Background()); err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	if _, err := os.Stat(expected); err != nil {
+		t.Fatalf("instance skills dir was not created: %v", err)
+	}
+	if _, err := os.Stat(productionSkills); !os.IsNotExist(err) {
+		t.Fatalf("production skills dir should not be touched, stat err=%v", err)
 	}
 }
 

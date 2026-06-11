@@ -120,12 +120,19 @@ Otherwise, SOURCE is treated as a catalog name.`,
 
 			checkPluginDependencies(payload)
 
-			data, err := cmdutil.APIPost("/api/plugins/install", payload)
+			cfg, cfgErr := cmdutil.LoadConfig()
+			if cfgErr != nil {
+				return cfgErr
+			}
+			result, err := pluginstate.InstallPlugin(cmd.Context(), &cfg, nil, nil, nil, pluginstate.InstallRequest{
+				Name:       fmt.Sprint(payload["name"]),
+				SourcePath: filepath.Dir(pluginJSON),
+			})
 			if err != nil {
 				return err
 			}
 			fmt.Printf("Plugin installed from archive %q.\n", source)
-			cmdutil.PrintJSON(data)
+			cmdutil.PrintJSON(result)
 			return nil
 		}
 
@@ -146,24 +153,32 @@ Otherwise, SOURCE is treated as a catalog name.`,
 
 			checkPluginDependencies(payload)
 
-			data, err := cmdutil.APIPost("/api/plugins/install", payload)
+			cfg, cfgErr := cmdutil.LoadConfig()
+			if cfgErr != nil {
+				return cfgErr
+			}
+			result, err := pluginstate.InstallPlugin(cmd.Context(), &cfg, nil, nil, nil, pluginstate.InstallRequest{
+				Name:       fmt.Sprint(payload["name"]),
+				SourcePath: absPath,
+			})
 			if err != nil {
 				return err
 			}
 			fmt.Printf("Plugin installed from local directory %q.\n", source)
-			cmdutil.PrintJSON(data)
+			cmdutil.PrintJSON(result)
 			return nil
 		}
 
-		// Catalog install (existing behavior).
-		data, err := cmdutil.APIPost("/api/plugins/catalog/install", map[string]any{
-			"name": source,
-		})
+		cfg, err := cmdutil.LoadConfig()
+		if err != nil {
+			return err
+		}
+		result, err := pluginstate.InstallCatalogPlugin(cmd.Context(), &cfg, nil, nil, nil, source)
 		if err != nil {
 			return err
 		}
 		fmt.Printf("Plugin %q installed.\n", source)
-		cmdutil.PrintJSON(data)
+		cmdutil.PrintJSON(result)
 		return nil
 	},
 }
@@ -174,14 +189,10 @@ var pluginsUninstallCmd = &cobra.Command{
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]
+		yes, _ := cmd.Flags().GetBool("yes")
 
-		// Step 1: Disable the plugin via the API.
-		_, err := cmdutil.APIPost("/api/plugins/"+name+"/disable", nil)
-		if err != nil {
-			fmt.Printf("Warning: could not disable plugin %q via API: %v\n", name, err)
-		}
-
-		// Step 2: Remove the plugin directory.
+		// Remove the plugin directory. Runtime disable requires the future
+		// non-REST plugin-control seam; do not call the Roboticus API here.
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return fmt.Errorf("failed to determine home directory: %w", err)
@@ -190,6 +201,22 @@ var pluginsUninstallCmd = &cobra.Command{
 		if _, statErr := os.Stat(pluginDir); os.IsNotExist(statErr) {
 			fmt.Printf("Plugin directory %q does not exist; nothing to remove.\n", pluginDir)
 			return nil
+		}
+		if !yes {
+			confirmed, confirmErr := cmdutil.ConfirmDangerousAction(os.Stdin, cmd.OutOrStdout(), cmdutil.CLITheme(), cmdutil.DangerousConfirmation{
+				Action:       "Uninstall plugin",
+				Target:       pluginDir,
+				Impact:       "Permanently removes the installed plugin directory. Companion skills may remain and need review.",
+				BypassFlag:   "--yes",
+				ConfirmToken: "YES",
+			})
+			if confirmErr != nil {
+				return confirmErr
+			}
+			if !confirmed {
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Aborted.")
+				return nil
+			}
 		}
 		if err := os.RemoveAll(pluginDir); err != nil {
 			return fmt.Errorf("failed to remove plugin directory %q: %w", pluginDir, err)
@@ -223,14 +250,13 @@ var pluginsEnableCmd = &cobra.Command{
 	Short: "Enable a plugin",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIPost("/api/plugins/"+args[0]+"/enable", nil)
+		result, err := pluginstate.SetPluginEnabled(cmdutil.EffectiveConfigPath(), true, args[0])
 		if err != nil {
 			return err
 		}
-		fmt.Printf("Plugin %q enabled.\n", args[0])
-		if data != nil {
-			cmdutil.PrintJSON(data)
-		}
+		fmt.Printf("Plugin %q enabled in local plugin policy.\n", args[0])
+		fmt.Println("Restart or reload the running daemon for active tool-surface changes.")
+		cmdutil.PrintJSON(result)
 		return nil
 	},
 }
@@ -240,14 +266,13 @@ var pluginsDisableCmd = &cobra.Command{
 	Short: "Disable a plugin",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIPost("/api/plugins/"+args[0]+"/disable", nil)
+		result, err := pluginstate.SetPluginEnabled(cmdutil.EffectiveConfigPath(), false, args[0])
 		if err != nil {
 			return err
 		}
-		fmt.Printf("Plugin %q disabled.\n", args[0])
-		if data != nil {
-			cmdutil.PrintJSON(data)
-		}
+		fmt.Printf("Plugin %q disabled in local plugin policy.\n", args[0])
+		fmt.Println("Restart or reload the running daemon for active tool-surface changes.")
+		cmdutil.PrintJSON(result)
 		return nil
 	},
 }
@@ -504,6 +529,7 @@ func readLocalPlugins() ([]plugin.PluginInfo, error) {
 }
 
 func init() {
+	pluginsUninstallCmd.Flags().Bool("yes", false, "skip dangerous uninstall confirmation")
 	pluginsCmd.AddCommand(
 		pluginsListCmd,
 		pluginsInfoCmd,

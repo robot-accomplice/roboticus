@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"roboticus/internal/db"
+	"roboticus/internal/walletstate"
 )
 
 // ListServiceCatalog returns available services.
@@ -160,8 +161,8 @@ func GetServiceRequest(store *db.Store) http.HandlerFunc {
 func TransitionServiceRequest(store *db.Store, targetStatus string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
-		svcRepo := db.NewServiceRequestsRepository(store)
-		if err := svcRepo.UpdateStatus(r.Context(), id, targetStatus); err != nil {
+		result, err := walletstate.TransitionServiceTask(r.Context(), store, id, targetStatus)
+		if err != nil {
 			if errors.Is(err, db.ErrNoRowsAffected) {
 				writeJSON(w, http.StatusNotFound, map[string]string{"error": "service request not found"})
 			} else {
@@ -169,7 +170,7 @@ func TransitionServiceRequest(store *db.Store, targetStatus string) http.Handler
 			}
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]string{"id": id, "status": targetStatus})
+		writeJSON(w, http.StatusOK, result)
 	}
 }
 

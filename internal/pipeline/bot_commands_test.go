@@ -134,7 +134,7 @@ func TestBotCommand_Status_UsesAuthoritativeCronTimestamp(t *testing.T) {
 	if !matched {
 		t.Fatal("/status should match")
 	}
-	if !strings.Contains(result.Content, "Cron: 1 jobs (1 failed/24h)") {
+	if !strings.Contains(result.Content, "Cron: 1 jobs (1 ran/24h, 1 failed/24h)") {
 		t.Fatalf("status content missing cron line: %s", result.Content)
 	}
 }

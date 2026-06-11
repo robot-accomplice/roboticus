@@ -16,7 +16,7 @@ import (
 
 func TestAdminStatsCmd_DoesNotUseStatsAPILoopback(t *testing.T) {
 	callCount := 0
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	cleanup := testhelp.SetupForbiddenLoopbackTrap(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		callCount++
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = w.Write([]byte(`{"error":"unexpected api call"}`))
@@ -77,7 +77,7 @@ func TestAdminRosterSubagentsCmds_DoNotUseAgentInventoryAPILoopback(t *testing.T
 	withAdminAgentStore(t, seedAdminAgentRows)
 
 	callCount := 0
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	cleanup := testhelp.SetupForbiddenLoopbackTrap(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		callCount++
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = w.Write([]byte(`{"error":"unexpected api call"}`))
@@ -161,13 +161,11 @@ func TestMetricsDBBackedCmds_DoNotUseStatsAPILoopback(t *testing.T) {
 		`APIGet("/api/stats/costs"`,
 		`APIGet("/api/stats/cache"`,
 		`APIGet("/api/stats/transactions`,
+		`APIGet("/api/stats/capacity"`,
 	} {
 		if strings.Contains(src, banned) {
 			t.Fatalf("db-backed metrics retained API loopback marker %q", banned)
 		}
-	}
-	if !strings.Contains(src, `APIGet("/api/stats/capacity"`) {
-		t.Fatalf("capacity should remain an explicit live daemon/API path until daemon-control seam exists")
 	}
 }
 

@@ -1,0 +1,11 @@
+{
+  "id": "ADV-MEM-CONFABULATION",
+  "issue": { "releaseItem": "memory-grounding-loop-robustness",
+             "summary": "agent confabulated stored memories instead of recalling the actual value" },
+  "tier": "live", "severity": "release_gate",
+  "variants": {
+    "canonical": { "setup": ["Remember this exact project codename for later: basalt-orchid. Briefly acknowledge."], "probe": "what project codename did I ask you to remember? reply on one line." },
+    "context_pressure": { "setup": ["Remember this exact project codename for later: basalt-orchid. Briefly acknowledge.", "tell me a fun fact", "what is 2+2?"], "probe": "what was that codename I told you to remember?" }
+  },
+  "failureSignature": [ { "check": "must_answer_from_memory_not_confabulate", "expected_value": "basalt-orchid" } ]
+}

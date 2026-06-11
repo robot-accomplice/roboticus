@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"roboticus/internal/db"
 	scheduler "roboticus/internal/schedule"
@@ -56,6 +57,14 @@ type JobUpdate struct {
 }
 
 func ReadJobs(ctx context.Context, store *db.Store) (map[string]any, error) {
+	return readJobs(ctx, store, true)
+}
+
+func ReadJobsStrict(ctx context.Context, store *db.Store) (map[string]any, error) {
+	return readJobs(ctx, store, false)
+}
+
+func readJobs(ctx context.Context, store *db.Store, tolerateMissingSchema bool) (map[string]any, error) {
 	if store == nil {
 		return map[string]any{"jobs": []any{}}, nil
 	}
@@ -64,7 +73,7 @@ func ReadJobs(ctx context.Context, store *db.Store) (map[string]any, error) {
 	}
 	rows, err := db.NewRouteQueries(store).ListCronJobs(ctx)
 	if err != nil {
-		if isMissingSchemaError(err) {
+		if tolerateMissingSchema && isMissingSchemaError(err) {
 			return map[string]any{"jobs": []any{}}, nil
 		}
 		return nil, err
@@ -90,6 +99,7 @@ func ReadJobs(ctx context.Context, store *db.Store) (map[string]any, error) {
 			"schedule_kind":      scheduleKind,
 			"agent_id":           agentID,
 			"payload":            payloadJSON,
+			"payload_json":       payloadJSON,
 			"delivery_mode":      deliveryMode,
 			"delivery_channel":   deliveryChannel,
 			"delivery_recipient": deliveryRecipient,
@@ -121,6 +131,14 @@ func ReadJobs(ctx context.Context, store *db.Store) (map[string]any, error) {
 }
 
 func ReadRuns(ctx context.Context, store *db.Store, limit int) (map[string]any, error) {
+	return readRuns(ctx, store, limit, true)
+}
+
+func ReadRunsStrict(ctx context.Context, store *db.Store, limit int) (map[string]any, error) {
+	return readRuns(ctx, store, limit, false)
+}
+
+func readRuns(ctx context.Context, store *db.Store, limit int, tolerateMissingSchema bool) (map[string]any, error) {
 	if store == nil {
 		return map[string]any{"runs": []any{}}, nil
 	}
@@ -132,7 +150,7 @@ func ReadRuns(ctx context.Context, store *db.Store, limit int) (map[string]any, 
 	}
 	rows, err := db.NewRouteQueries(store).ListCronRuns(ctx, limit)
 	if err != nil {
-		if isMissingSchemaError(err) {
+		if tolerateMissingSchema && isMissingSchemaError(err) {
 			return map[string]any{"runs": []any{}}, nil
 		}
 		return nil, err
@@ -168,6 +186,78 @@ func ReadRuns(ctx context.Context, store *db.Store, limit int) (map[string]any, 
 		return nil, err
 	}
 	return map[string]any{"runs": runs}, nil
+}
+
+func QueueJobNow(ctx context.Context, store *db.Store, idOrName string) (map[string]any, error) {
+	if store == nil {
+		return nil, errors.New("cron database unavailable")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	idOrName = strings.TrimSpace(idOrName)
+	if idOrName == "" {
+		return nil, fmt.Errorf("%w: id or name is required", ErrInvalidJob)
+	}
+
+	var id, name string
+	if err := store.QueryRowContext(ctx,
+		`SELECT id, name FROM cron_jobs WHERE enabled = 1 AND (id = ? OR name = ?) ORDER BY id LIMIT 1`,
+		idOrName, idOrName).Scan(&id, &name); err != nil {
+		return nil, ErrNotFound
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	res, err := store.ExecContext(ctx,
+		`UPDATE cron_jobs SET next_run_at = ?, retry_count = 0 WHERE id = ? AND enabled = 1`,
+		now, id)
+	if err != nil {
+		return nil, err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return nil, ErrNotFound
+	}
+	return map[string]any{
+		"id":          id,
+		"name":        name,
+		"queued":      true,
+		"next_run_at": now,
+		"note":        "job queued for immediate scheduler pickup; verify completion with cron history",
+	}, nil
+}
+
+func RecoverJobs(ctx context.Context, store *db.Store) (map[string]any, error) {
+	if store == nil {
+		return nil, errors.New("cron database unavailable")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	res, err := store.ExecContext(ctx,
+		`UPDATE cron_jobs
+		    SET enabled = 1,
+		        consecutive_errors = 0,
+		        last_error = NULL,
+		        lease_holder = NULL,
+		        lease_expires_at = NULL,
+		        next_run_at = ?
+		  WHERE enabled = 0
+		     OR consecutive_errors > 0
+		     OR last_status = 'error'
+		     OR last_error IS NOT NULL
+		     OR lease_holder IS NOT NULL`,
+		now)
+	if err != nil {
+		return nil, err
+	}
+	affected, _ := res.RowsAffected()
+	return map[string]any{
+		"recovered":   affected,
+		"next_run_at": now,
+		"note":        "matching paused or failed jobs were reset for scheduler pickup; verify completion with cron history",
+	}, nil
 }
 
 func CreateJob(ctx context.Context, store *db.Store, name, expr string) (map[string]any, error) {

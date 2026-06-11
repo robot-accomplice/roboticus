@@ -230,6 +230,40 @@ func TestSession_RequiredActionEvidenceDefensiveCopy(t *testing.T) {
 	}
 }
 
+func TestSession_ExpectedArtifactPathsDefensiveCopy(t *testing.T) {
+	s := New("sess-expected-artifacts", "agent-1", "Duncan")
+	source := []string{"tmp/out.md", "TMP/out.md", " "}
+	s.SetExpectedArtifactPaths(source)
+	source[0] = "mutated"
+
+	got := s.ExpectedArtifactPaths()
+	if len(got) != 1 || got[0] != "tmp/out.md" {
+		t.Fatalf("expected artifacts = %#v, want tmp/out.md", got)
+	}
+	got[0] = "mutated"
+	again := s.ExpectedArtifactPaths()
+	if len(again) != 1 || again[0] != "tmp/out.md" {
+		t.Fatalf("expected artifacts were not defensively copied: %#v", again)
+	}
+}
+
+func TestSession_ExpectedSourceURLsDefensiveCopy(t *testing.T) {
+	s := New("sess-expected-source-urls", "agent-1", "Duncan")
+	source := []string{"https://example.com", "https://example.com", "https://roboticus.ai", " "}
+	s.SetExpectedSourceURLs(source)
+	source[0] = "https://mutated.invalid"
+
+	got := s.ExpectedSourceURLs()
+	if len(got) != 2 || got[0] != "https://example.com" || got[1] != "https://roboticus.ai" {
+		t.Fatalf("expected source URLs = %#v", got)
+	}
+	got[0] = "https://mutated.invalid"
+	again := s.ExpectedSourceURLs()
+	if len(again) != 2 || again[0] != "https://example.com" {
+		t.Fatalf("expected source URLs were not defensively copied: %#v", again)
+	}
+}
+
 func TestBuildTOTOF_UsesObservationWindowAndOpenIssues(t *testing.T) {
 	s := New("sess-4", "agent-1", "Duncan")
 	s.AddUserMessage("What is 2 + 2?")

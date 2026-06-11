@@ -125,6 +125,57 @@ func TestSSETransport_Send_ServerError(t *testing.T) {
 	}
 }
 
+func TestSSETransport_UsesSeparatePostTimeoutWithoutTimingOutStream(t *testing.T) {
+	postStarted := make(chan struct{})
+	releasePost := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost:
+			close(postStarted)
+			<-releasePost
+		case http.MethodGet:
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+			if flusher, ok := w.(http.Flusher); ok {
+				flusher.Flush()
+			}
+			<-r.Context().Done()
+		}
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	transport, err := NewSSETransport(ctx, srv.URL)
+	if err != nil {
+		t.Fatalf("NewSSETransport: %v", err)
+	}
+	defer func() { _ = transport.Close() }()
+	defer close(releasePost)
+	if transport.streamClient.Timeout != 0 {
+		t.Fatalf("stream client timeout = %v, want no timeout for long-lived SSE", transport.streamClient.Timeout)
+	}
+	transport.postClient.Timeout = 50 * time.Millisecond
+
+	err = transport.Send(ctx, json.RawMessage(`{"jsonrpc":"2.0","id":1,"method":"slow"}`))
+	if err == nil {
+		t.Fatal("expected timed-out POST error")
+	}
+	if !strings.Contains(err.Error(), "Client.Timeout") && !strings.Contains(err.Error(), "context deadline exceeded") {
+		t.Fatalf("error = %v, want POST timeout", err)
+	}
+	select {
+	case <-postStarted:
+	default:
+		t.Fatal("POST handler was not reached")
+	}
+	select {
+	case <-transport.done:
+		t.Fatal("POST timeout should not close the long-lived SSE stream")
+	default:
+	}
+}
+
 func TestSSETransport_Receive_ContextCanceled(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 
 	"github.com/google/uuid"
@@ -164,7 +165,7 @@ func (r *DelegatedTaskLifecycleRepository) GetStatus(ctx context.Context, taskID
 		&summary.AssignedTo,
 		&summary.EventCount,
 	)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {

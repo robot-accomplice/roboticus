@@ -20,7 +20,7 @@ func TestSessionReadCmds_DoNotUseSessionsAPILoopback(t *testing.T) {
 	})
 
 	apiCalls := 0
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	cleanup := testhelp.SetupForbiddenLoopbackTrap(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		apiCalls++
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
@@ -43,10 +43,12 @@ func TestSessionReadCmds_DoNotUseSessionsAPILoopback(t *testing.T) {
 func TestSessionCRUDCmds_DoNotUseSessionsAPILoopback(t *testing.T) {
 	configureSessionTestDB(t, func(store *db.Store) {
 		insertTestSession(t, store, "s123", "default", "test", "Bot")
+		insertTestSession(t, store, "s456", "default", "backfill", "")
+		insertTestMessage(t, store, "m456", "s456", "user", "Backfill this nickname")
 	})
 
 	apiCalls := 0
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	cleanup := testhelp.SetupForbiddenLoopbackTrap(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		apiCalls++
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
@@ -58,8 +60,30 @@ func TestSessionCRUDCmds_DoNotUseSessionsAPILoopback(t *testing.T) {
 	if err := sessionsDeleteCmd.RunE(sessionsDeleteCmd, []string{"s123"}); err != nil {
 		t.Fatalf("sessions delete: %v", err)
 	}
+	if err := sessionsBackfillNicknamesCmd.RunE(sessionsBackfillNicknamesCmd, nil); err != nil {
+		t.Fatalf("sessions backfill nicknames: %v", err)
+	}
 	if apiCalls != 0 {
 		t.Fatalf("session CRUD commands made %d API call(s), want 0", apiCalls)
+	}
+}
+
+func TestSessionsBackfillNicknamesCmd_LocalStore(t *testing.T) {
+	configureSessionTestDB(t, func(store *db.Store) {
+		insertTestSession(t, store, "s123", "default", "test", "")
+		insertTestMessage(t, store, "m1", "s123", "user", "Session nickname from first message")
+	})
+
+	if err := sessionsBackfillNicknamesCmd.RunE(sessionsBackfillNicknamesCmd, nil); err != nil {
+		t.Fatalf("sessions backfill nicknames: %v", err)
+	}
+
+	data, err := readLocalSession(t.Context(), "s123")
+	if err != nil {
+		t.Fatalf("read session: %v", err)
+	}
+	if data["nickname"] != "Session nickname from first message" {
+		t.Fatalf("nickname = %v, want first user message", data["nickname"])
 	}
 }
 

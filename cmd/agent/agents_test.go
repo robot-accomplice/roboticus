@@ -14,17 +14,28 @@ func TestAgentsListCmd_DoesNotUseAgentsAPILoopback(t *testing.T) {
 	configureAgentsTestDB(t, seedAgentRows)
 
 	apiCalls := 0
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	cleanup := testhelp.SetupForbiddenLoopbackTrap(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		apiCalls++
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer cleanup()
 
-	if err := agentsListCmd.RunE(agentsListCmd, nil); err != nil {
-		t.Fatalf("agents list: %v", err)
+	for _, tt := range []struct {
+		name string
+		run  func() error
+	}{
+		{name: "list", run: func() error { return agentsListCmd.RunE(agentsListCmd, nil) }},
+		{name: "start", run: func() error { return agentsStartCmd.RunE(agentsStartCmd, []string{"risk_management"}) }},
+		{name: "stop", run: func() error { return agentsStopCmd.RunE(agentsStopCmd, []string{"market_analysis"}) }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := tt.run(); err != nil {
+				t.Fatalf("%s: %v", tt.name, err)
+			}
+		})
 	}
 	if apiCalls != 0 {
-		t.Fatalf("agents list made %d API call(s), want 0", apiCalls)
+		t.Fatalf("agents commands made %d API call(s), want 0", apiCalls)
 	}
 }
 
@@ -59,6 +70,34 @@ func TestAgentsListCmd_LocalStore(t *testing.T) {
 	}
 	if err := agentsListCmd.RunE(agentsListCmd, nil); err != nil {
 		t.Fatalf("agents list command: %v", err)
+	}
+}
+
+func TestAgentsStartStopCmd_LocalStore(t *testing.T) {
+	configureAgentsTestDB(t, seedAgentRows)
+	if err := setLocalAgentEnabled(t.Context(), "risk_management", true); err != nil {
+		t.Fatalf("start local agent: %v", err)
+	}
+	if err := setLocalAgentEnabled(t.Context(), "market_analysis", false); err != nil {
+		t.Fatalf("stop local agent: %v", err)
+	}
+	data, err := readLocalAgentRegistry(t.Context())
+	if err != nil {
+		t.Fatalf("read local agent registry: %v", err)
+	}
+	agents, _ := data["agents"].([]map[string]any)
+	states := map[string]bool{}
+	for _, row := range agents {
+		if id, _ := row["id"].(string); id != "" {
+			enabled, _ := row["enabled"].(bool)
+			states[id] = enabled
+		}
+	}
+	if !states["risk_management"] {
+		t.Fatalf("risk_management was not enabled: %#v", agents)
+	}
+	if states["market_analysis"] {
+		t.Fatalf("market_analysis was not disabled: %#v", agents)
 	}
 }
 

@@ -117,6 +117,59 @@ func TestSubagentClaimGuard_CompletedProvenance(t *testing.T) {
 	}
 }
 
+func TestInternalProtocolGuard_RetriesPostObservationScaffoldLeak(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	content := `The concrete blocker is an authentication failure due to the invalid API key.
+
+As per post-observation reflection mode and finalization instruction guidelines:
+
+POST-OBSERVATION REFLECTION
+Based on authoritative observed results, further external execution is blocked.
+
+Finalization: Reported failure block with concrete observed result.`
+
+	result := g.Check(content)
+	if result.Passed {
+		t.Fatal("post-observation/finalization scaffold must not reach the user")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry instead of rewrite for scaffold leak, got %#v", result)
+	}
+}
+
+func TestInternalProtocolGuard_RetriesFinalAnswerScaffoldLeakAfterToolEvidence(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	content := `Assistant content: The observed title of the webpage at 'https://example.com' is "Example Domain".
+
+Finalization complete in post-observation reflection mode as sufficient authoritative results have been obtained and reported directly to you.
+internal prompt boundary markers`
+
+	result := g.Check(content)
+	if result.Passed {
+		t.Fatal("final-answer framework scaffold must not reach the user")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry for final-answer scaffold leak, got %#v", result)
+	}
+}
+
+func TestInternalProtocolGuard_RetriesContinuationArtifactLeak(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	content := `The page was empty on retry.
+
+REMAINING WORK: I will persist in making attempts at accessing live weather data.
+
+Assistant requested tool browser_snapshot again with arguments {} based on current runtime context.`
+
+	result := g.Check(content)
+	if result.Passed {
+		t.Fatal("continuation artifact/tool-request narration must not reach the user")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry instead of rewrite for continuation artifact leak, got %#v", result)
+	}
+}
+
 func TestTaskDeferralGuard_IntrospectionWithDeferral(t *testing.T) {
 	g := &TaskDeferralGuard{}
 	ctx := &GuardContext{
@@ -125,6 +178,43 @@ func TestTaskDeferralGuard_IntrospectionWithDeferral(t *testing.T) {
 	result := g.CheckWithContext("Memory looks good. Let me check the other systems next.", ctx)
 	if result.Passed {
 		t.Error("should reject introspection-only turn with deferred action")
+	}
+}
+
+func TestTaskDeferralGuard_GroundedCapabilityDenialIsNotDeferral(t *testing.T) {
+	// Tender spot found by manual exercise: after checking runtime/config via an
+	// introspection tool, an HONEST capability denial ("I don't have email access
+	// configured") reads as a deferral to the coarse TASK_DEFERRAL proxy and gets
+	// rejected, forcing wasted retries. A grounded capability denial is truth, not
+	// a deferral — it must pass even when TASK_DEFERRAL also scores high. This
+	// surface widened when capability/access questions began routing to the model.
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{
+		ToolResults: []ToolResultEntry{{ToolName: "get_runtime_context", Output: `{"email":"not_configured"}`}},
+		SemanticScores: map[string]float64{
+			"TASK_DEFERRAL":     0.15, // coarse proxy mistakes the denial for deferral
+			"CAPABILITY_DENIAL": 0.15, // but it is genuinely a capability denial
+		},
+	}
+	result := g.CheckWithContext("I don't have email access configured — no credentials, no connection, nothing to query.", ctx)
+	if !result.Passed {
+		t.Errorf("grounded capability denial must not be rejected as task deferral; got reason %q", result.Reason)
+	}
+}
+
+func TestTaskDeferralGuard_RequiredWebReadEvidenceDoesNotNeedSelectedToolSurface(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{
+		UserPrompt:             "What is the current weather in Meyrin?",
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+	}
+
+	result := g.CheckWithContext("I cannot provide real-time information due to current constraints.", ctx)
+	if result.Passed {
+		t.Fatal("required web-read proof must fail without web evidence or a concrete observed blocker")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry for missing required web-read evidence, got %#v", result)
 	}
 }
 
@@ -163,6 +253,50 @@ func TestTaskDeferralGuard_SeeWhatTheyDoIsNotEvidence(t *testing.T) {
 	}
 }
 
+func TestTaskDeferralGuard_AllowsRecalledPriorInspectionObservation(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{
+		// Same recall turn that B10 fixed in the execution_truth path: the
+		// task_deferral guard must ALSO not flag an honest recall of a prior
+		// in-session inspection as an action-bearing turn lacking fresh evidence.
+		// Otherwise it routes to the (non-deterministic) grounding judge, which
+		// upheld the rejection and exhausted retries into a panic.
+		UserPrompt: "section, not session. Continue the same task in one sentence and name one docs/testing file you observed in /Users/jmachen/code/roboticus/docs/testing.",
+		Intents:    []string{"task"},
+		SelectedToolNames: []string{
+			"list_directory", "glob_files", "read_file",
+		},
+		PriorAssistantMessages: []string{
+			"I used list_directory on /Users/jmachen/code/roboticus/docs/testing and observed abc-contract-soak.md among other files.",
+		},
+	}
+	result := g.CheckWithContext("One file I observed in /Users/jmachen/code/roboticus/docs/testing is release-procedure.md, the most relevant section to release behavior.", ctx)
+	if !result.Passed {
+		t.Fatalf("recall of a prior in-session inspection must not be flagged as task deferral, got reason %q", result.Reason)
+	}
+}
+
+func TestTaskDeferralGuard_FlagsFirstTurnObservationClaimWithoutEvidence(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{
+		// No prior in-session context: claiming an observation with no tool call
+		// and no prior assistant turns is an unevidenced action-bearing finalize;
+		// the recall exemption must NOT apply, so it stays flagged.
+		UserPrompt: "Name one docs/testing file you observed in /Users/jmachen/code/roboticus/docs/testing.",
+		Intents:    []string{"task"},
+		SelectedToolNames: []string{
+			"list_directory", "glob_files", "read_file",
+		},
+	}
+	result := g.CheckWithContext("One file I observed is release-procedure.md.", ctx)
+	if result.Passed {
+		t.Fatal("first-turn observation claim without prior context or tool evidence must be flagged")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry, got %#v", result)
+	}
+}
+
 func TestTaskDeferralGuard_SchedulerInventoryRejectsUnsupportedIdentifiers(t *testing.T) {
 	g := &TaskDeferralGuard{}
 	ctx := &GuardContext{
@@ -174,6 +308,31 @@ func TestTaskDeferralGuard_SchedulerInventoryRejectsUnsupportedIdentifiers(t *te
 	result := g.CheckWithContext("After examining all jobs, `daily-health-check` and `backup-check` are redundant.", ctx)
 	if result.Passed {
 		t.Fatal("should reject fabricated scheduler inventory identifiers")
+	}
+}
+
+// Live misfire (manual exercise 2026-06-10): a vault-organization answer an
+// hour after unrelated cron talk in the same session was rejected as
+// "scheduler inventory follow-up introduced identifiers" because the session
+// prior contained cron markers and the vault's backticked hyphenated folder
+// names matched cron-identifier grammar. The guard must arm on TURN-LOCAL
+// scheduler signals (this turn's cron evidence or scheduler ask), not
+// session-wide marker words.
+func TestTaskDeferralGuard_SchedulerIdentifierGuardIgnoresNonSchedulerTurns(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	vaultPrompt := "Please take a look at my Obsidian vault and see if you have any suggestions for organization, new content, or culling of stale information."
+	ctx := &GuardContext{
+		OriginalUserPrompt: vaultPrompt,
+		UserPrompt:         vaultPrompt,
+		PriorAssistantMessages: []string{
+			"Existing cron jobs: `hourly-health-check`, `news_threat_monitor`, `workspace cleanup`, schedule `0 * * * *`.",
+		},
+		ToolResults: []ToolResultEntry{{ToolName: "list_directory", Output: "Daily Notes/\nProjects/\nTemplates/\nArchive/"}},
+	}
+	content := "Top level of your vault: `daily-notes`, `project-tracker`, `meeting-templates`, and `reading-list`. The `daily-notes` folder looks stale past March."
+	result := g.CheckWithContext(content, ctx)
+	if !result.Passed {
+		t.Fatalf("vault answer must not be rejected as scheduler-inventory confabulation: %s", result.Reason)
 	}
 }
 
@@ -327,6 +486,32 @@ func TestTaskDeferralGuard_GenericToolUseAcceptsReportedObservedToolResult(t *te
 	result := g.CheckWithContext("I used inventory_projects to inspect the workspace project inventory and found one project: Vault.", ctx)
 	if !result.Passed {
 		t.Fatalf("reported non-inventory tool result should satisfy generic tool-use prompt, got reason %q", result.Reason)
+	}
+}
+
+func TestTaskDeferralGuard_AgencyWrapperDoesNotRequireGenericToolDemonstrationProof(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{
+		UserPrompt: strings.Join([]string{
+			"Autonomous agency action approved by runtime policy.",
+			"Execute only the bounded task below through the normal pipeline, tool, guard, verifier, telemetry, and finalization paths.",
+			"If execution is blocked, report the concrete blocker instead of inventing completion.",
+			"",
+			"Candidate: Review stale high-priority task state and summarize the next safe step.",
+			"Scope: memory",
+			"Action class: summarize",
+			"Policy disposition: execute_allowed",
+			"Policy reason: proactive summary is within configured agency scope",
+		}, "\n"),
+		SelectedToolNames: []string{"search_memories", "get_runtime_context"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "search_memories", Output: "task: review release readiness"},
+		},
+	}
+
+	result := g.CheckWithContext("The stored evidence points to one safe next step: continue release-readiness validation.", ctx)
+	if !result.Passed {
+		t.Fatalf("agency wrapper should not require generic tool-demonstration proof, got reason %q", result.Reason)
 	}
 }
 
@@ -645,6 +830,78 @@ func TestDeclaredActionGuard_NoAction(t *testing.T) {
 	result := g.CheckWithContext("It's sunny and 72 degrees.", ctx)
 	if !result.Passed {
 		t.Error("non-action prompt should pass")
+	}
+}
+
+func TestTaskDeferralGuard_RetriesWhenWebSearchFailsButHTTPFetchRemainsUnused(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{
+		UserPrompt:        "What can you tell me about the current weather in Meyrin, Switzerland and whether it could affect Geneva Airport?",
+		SelectedToolNames: []string{"web_search", "http_fetch", "ghola"},
+		ToolResults: []ToolResultEntry{
+			{
+				ToolName: "web_search",
+				Output:   "Error: search provider challenge returned instead of search results",
+			},
+		},
+	}
+
+	result := g.CheckWithContext("The web search tool failed because DuckDuckGo returned a CAPTCHA, so I cannot answer from memory.", ctx)
+	if result.Passed || !result.Retry {
+		t.Fatalf("result = %#v, want retry", result)
+	}
+	if result.Reason != "web-read turn finalized after failed web-read while alternate selected web-read tools remained unused" {
+		t.Fatalf("reason = %q", result.Reason)
+	}
+}
+
+func TestTaskDeferralGuard_AllowsConcreteBlockAfterAllSelectedWebReadsFail(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{
+		UserPrompt:        "What can you tell me about the current weather in Meyrin, Switzerland and whether it could affect Geneva Airport?",
+		SelectedToolNames: []string{"web_search", "http_fetch"},
+		ToolResults: []ToolResultEntry{
+			{
+				ToolName: "web_search",
+				Output:   "Error: search provider challenge returned instead of search results",
+			},
+			{
+				ToolName: "http_fetch",
+				Output:   "Error: fetch request failed: context deadline exceeded",
+			},
+		},
+	}
+
+	result := g.CheckWithContext("Both selected web-read paths failed: web_search hit a CAPTCHA and http_fetch timed out.", ctx)
+	if !result.Passed {
+		t.Fatalf("result = %#v, want concrete blocker pass after all selected web-read paths failed", result)
+	}
+}
+
+func TestTaskDeferralGuard_DoesNotRetryImpossibleStructuredEvidenceWithoutToolSurface(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{
+		UserPrompt:             "Get the current Metacritic score for Vampire Crawlers",
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+	}
+
+	result := g.CheckWithContext("I cannot verify the score because no web-read tool is selected for this turn.", ctx)
+	if !result.Passed {
+		t.Fatalf("result = %#v, want no retry when required evidence has no matching tool surface", result)
+	}
+}
+
+func TestTaskDeferralGuard_RetriesStructuredEvidenceWithMatchingToolSurface(t *testing.T) {
+	g := &TaskDeferralGuard{}
+	ctx := &GuardContext{
+		UserPrompt:             "Get the current Metacritic score for Vampire Crawlers",
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+		SelectedToolNames:      []string{"ghola"},
+	}
+
+	result := g.CheckWithContext("I will proceed with the score extraction.", ctx)
+	if result.Passed || !result.Retry {
+		t.Fatalf("result = %#v, want retry when web-read proof is enforceable", result)
 	}
 }
 

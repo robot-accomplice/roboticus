@@ -25,6 +25,15 @@ func (m *mockRunner) Run(_ context.Context, name string, args []string, dir stri
 	return m.stdout, m.stderr, m.err
 }
 
+func portableMockShebang(t *testing.T) string {
+	t.Helper()
+	interpreter := filepath.Join(t.TempDir(), "bash")
+	if err := os.WriteFile(interpreter, []byte{}, 0o755); err != nil {
+		t.Fatalf("write mock interpreter: %v", err)
+	}
+	return "#!" + filepath.ToSlash(interpreter) + "\n"
+}
+
 // ---------- Registry: strict-mode permission enforcement ----------
 
 func TestRegistry_StrictMode_RejectsUndeclaredPermission(t *testing.T) {
@@ -332,7 +341,7 @@ func TestScriptPlugin_ExecuteTool_Success(t *testing.T) {
 	dir := t.TempDir()
 	// Create a script file so discoverScripts finds it.
 	scriptPath := filepath.Join(dir, "greet.sh")
-	_ = os.WriteFile(scriptPath, []byte("#!/bin/sh\necho hello"), 0o755)
+	_ = os.WriteFile(scriptPath, []byte(portableMockShebang(t)+"echo hello"), 0o755)
 
 	manifest := Manifest{
 		Name:    "mock-plugin",
@@ -358,7 +367,7 @@ func TestScriptPlugin_ExecuteTool_Success(t *testing.T) {
 func TestScriptPlugin_ExecuteTool_ScriptError(t *testing.T) {
 	dir := t.TempDir()
 	scriptPath := filepath.Join(dir, "fail.sh")
-	_ = os.WriteFile(scriptPath, []byte("#!/bin/sh\nexit 1"), 0o755)
+	_ = os.WriteFile(scriptPath, []byte(portableMockShebang(t)+"exit 1"), 0o755)
 
 	manifest := Manifest{
 		Name:    "fail-plugin",
@@ -390,7 +399,7 @@ func TestScriptPlugin_ExecuteTool_ScriptError(t *testing.T) {
 
 func TestScriptPlugin_ExecuteTool_LargeOutputTruncated(t *testing.T) {
 	dir := t.TempDir()
-	_ = os.WriteFile(filepath.Join(dir, "big.sh"), []byte("#!/bin/sh"), 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "big.sh"), []byte(portableMockShebang(t)), 0o755)
 
 	manifest := Manifest{
 		Name:    "big-plugin",
@@ -581,13 +590,14 @@ func TestScriptPlugin_Tools_DangerousAndSchema(t *testing.T) {
 
 func TestScriptPlugin_DiscoverScripts_Extensions(t *testing.T) {
 	dir := t.TempDir()
+	shebang := portableMockShebang(t)
 
 	// Create script files with different extensions.
-	_ = os.WriteFile(filepath.Join(dir, "bash-tool.sh"), []byte("#!/bin/sh"), 0o755)
-	_ = os.WriteFile(filepath.Join(dir, "python-tool.py"), []byte("#!/usr/bin/env python3"), 0o755)
-	_ = os.WriteFile(filepath.Join(dir, "ruby-tool.rb"), []byte("#!/usr/bin/env ruby"), 0o755)
-	_ = os.WriteFile(filepath.Join(dir, "node-tool.js"), []byte("#!/usr/bin/env node"), 0o755)
-	_ = os.WriteFile(filepath.Join(dir, "noext-tool"), []byte("#!/bin/sh"), 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "bash-tool.sh"), []byte(shebang), 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "python-tool.py"), []byte(shebang), 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "ruby-tool.rb"), []byte(shebang), 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "node-tool.js"), []byte(shebang), 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "noext-tool"), []byte(shebang), 0o755)
 
 	manifest := Manifest{
 		Name:    "multi-ext",
@@ -629,7 +639,7 @@ func TestScriptPlugin_DiscoverScripts_Extensions(t *testing.T) {
 
 func TestScriptPlugin_ExecuteTool_WithEnv(t *testing.T) {
 	dir := t.TempDir()
-	_ = os.WriteFile(filepath.Join(dir, "envtool.sh"), []byte("#!/bin/sh"), 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "envtool.sh"), []byte(portableMockShebang(t)), 0o755)
 
 	manifest := Manifest{
 		Name:    "env-exec",

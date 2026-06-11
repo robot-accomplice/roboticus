@@ -61,6 +61,9 @@ func (r *ServiceRequestsRepository) List(ctx context.Context, limit int) ([]map[
 			"status": status, "quoted_amount": amount, "currency": currency, "created_at": created,
 		})
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	return result, nil
 }
 
@@ -96,6 +99,9 @@ func (r *ServiceRequestsRepository) ListServiceIDs(ctx context.Context) ([]map[s
 		}
 		result = append(result, map[string]string{"service_id": svcID})
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	return result, nil
 }
 
@@ -121,14 +127,32 @@ func (r *ServiceRequestsRepository) ListByServicePattern(ctx context.Context, pa
 			"amount": amount, "currency": currency, "created_at": created,
 		})
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	return result, nil
 }
 
 // UpdateStatus updates a service request's status. Returns ErrNotFound if no row matched.
 func (r *ServiceRequestsRepository) UpdateStatus(ctx context.Context, id, status string) error {
+	return r.UpdateStatusDetails(ctx, id, status, "", "")
+}
+
+// UpdateStatusDetails updates service request status and optional lifecycle evidence.
+func (r *ServiceRequestsRepository) UpdateStatusDetails(ctx context.Context, id, status, paymentTxHash, failureReason string) error {
 	res, err := r.q.ExecContext(ctx,
-		`UPDATE service_requests SET status = ?, updated_at = datetime('now') WHERE id = ?`,
-		status, id)
+		`UPDATE service_requests
+		    SET status = ?,
+		        payment_tx_hash = CASE WHEN ? != '' THEN ? ELSE payment_tx_hash END,
+		        failure_reason = CASE WHEN ? != '' THEN ? ELSE failure_reason END,
+		        payment_verified_at = CASE WHEN ? = 'payment_verified' THEN COALESCE(payment_verified_at, datetime('now')) ELSE payment_verified_at END,
+		        updated_at = datetime('now')
+		  WHERE id = ?`,
+		status,
+		paymentTxHash, paymentTxHash,
+		failureReason, failureReason,
+		status,
+		id)
 	if err != nil {
 		return err
 	}

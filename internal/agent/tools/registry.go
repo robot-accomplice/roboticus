@@ -120,7 +120,7 @@ func (r *Registry) EmbedDescriptors(ctx context.Context, ec *llm.EmbeddingClient
 		return nil
 	}
 
-	embeddings, err := ec.Embed(ctx, texts)
+	embeddings, err := ec.Embed(ctx, texts, llm.TaskSearchDocument)
 	if err != nil {
 		log.Warn().Err(err).Int("tool_count", len(texts)).
 			Msg("tool_search: batch embedding failed; tools will rank at 0 (always_include still honored)")
@@ -212,6 +212,17 @@ func (r *Registry) Names() []string {
 	return names
 }
 
+// memoryRecallFloor names the memory tools that must always be resident-native
+// and directly callable, independent of operator AlwaysInclude config. Memory
+// recall is a first-class capability at all times; it is never demoted into the
+// catalog/hydration band.
+var memoryRecallFloor = []string{"recall_memory", "get_memory_stats"}
+
+// MemoryRecallFloor returns the always-resident memory-recall tool names.
+func MemoryRecallFloor() []string {
+	return append([]string(nil), memoryRecallFloor...)
+}
+
 // NamesWithDescriptions returns (name, description) pairs for all registered tools.
 func (r *Registry) NamesWithDescriptions() [][2]string {
 	r.mu.RLock()
@@ -223,6 +234,36 @@ func (r *Registry) NamesWithDescriptions() [][2]string {
 		}
 	}
 	return pairs
+}
+
+// DefFor returns the llm.ToolDef for a single registered tool by name, built
+// identically to ToolDefs(). Zero value if the tool is not registered.
+func (r *Registry) DefFor(name string) llm.ToolDef {
+	t := r.Get(name)
+	if t == nil {
+		return llm.ToolDef{}
+	}
+	return llm.ToolDef{
+		Type: "function",
+		Function: llm.ToolFuncDef{
+			Name:        t.Name(),
+			Description: t.Description(),
+			Parameters:  t.ParameterSchema(),
+		},
+	}
+}
+
+// ResolveName maps a requested tool name to a registered canonical name. An
+// exact registration wins; otherwise a bare name resolves to the unique
+// namespaced MCP tool ending in "__<name>" (models reference MCP tools by their
+// bare suffix, but they register as mcp__server__tool). Returns "" when the name
+// is unknown or ambiguous across servers, so request_tools never hydrates the
+// wrong tool.
+func (r *Registry) ResolveName(name string) string {
+	if r.Get(name) != nil {
+		return name
+	}
+	return resolveToolNameBySuffix(name, r.Names())
 }
 
 // ToolDefs returns LLM-compatible tool definitions for all registered tools.

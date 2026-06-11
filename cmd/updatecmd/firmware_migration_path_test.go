@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"roboticus/testutil"
 )
 
 // TestCollectFirmwarePaths_PrefersWorkspaceOverConfigDir is the regression
@@ -31,15 +33,12 @@ func TestCollectFirmwarePaths_PrefersWorkspaceOverConfigDir(t *testing.T) {
 	}
 
 	configPath := filepath.Join(configDir, "roboticus.toml")
-	// Minimal TOML that carries a non-default workspace.
-	cfgContent := `
-[agent]
-id = "test-agent"
-workspace = "` + workspaceDir + `"
-`
-	if err := os.WriteFile(configPath, []byte(cfgContent), 0o644); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+	testutil.WriteTOML(t, configPath, map[string]any{
+		"agent": map[string]any{
+			"id":        "test-agent",
+			"workspace": workspaceDir,
+		},
+	}, 0o644)
 
 	paths := collectFirmwarePaths(configPath)
 	if len(paths) < 1 {
@@ -72,15 +71,12 @@ workspace = "` + workspaceDir + `"
 func TestCollectFirmwarePaths_DefaultWorkspaceNotDuplicated(t *testing.T) {
 	tmp := t.TempDir()
 	configPath := filepath.Join(tmp, "roboticus.toml")
-	// Workspace == config dir.
-	cfgContent := `
-[agent]
-id = "test-agent"
-workspace = "` + tmp + `"
-`
-	if err := os.WriteFile(configPath, []byte(cfgContent), 0o644); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+	testutil.WriteTOML(t, configPath, map[string]any{
+		"agent": map[string]any{
+			"id":        "test-agent",
+			"workspace": tmp,
+		},
+	}, 0o644)
 	paths := collectFirmwarePaths(configPath)
 	seen := map[string]int{}
 	for _, p := range paths {
@@ -136,7 +132,7 @@ func TestCollectFirmwarePaths_ConfigLoadFailureFallsBack(t *testing.T) {
 func TestCollectFirmwarePaths_ExpandsTildeInWorkspace(t *testing.T) {
 	// Set HOME to a known tmp dir so ~ expansion is predictable.
 	isolatedHome := t.TempDir()
-	t.Setenv("HOME", isolatedHome)
+	testutil.SetHome(t, isolatedHome)
 
 	tmp := t.TempDir()
 	configPath := filepath.Join(tmp, "roboticus.toml")
@@ -161,11 +157,13 @@ workspace = "~/.roboticus/workspace"
 		t.Fatalf("primary firmware path = %q; want expanded workspace %q — did LoadConfigFromFile skip NormalizePaths again?", paths[0], expectedWorkspace)
 	}
 
-	// Defense in depth: nothing in the candidate list should contain
-	// a literal tilde. If any does, ~ expansion regressed somewhere.
+	// Defense in depth: no candidate may still START with a literal "~" —
+	// that is the unexpanded-config signature this test defends against.
+	// Matching "~" anywhere over-fires on Windows, where legitimate 8.3 short
+	// names contain mid-segment tildes (e.g. C:\Users\RUNNER~1\...).
 	for _, p := range paths {
-		if strings.Contains(p, "~") {
-			t.Fatalf("candidate path contains literal tilde %q — ~ expansion regressed", p)
+		if strings.HasPrefix(p, "~") {
+			t.Fatalf("candidate path %q still starts with literal tilde — ~ expansion regressed", p)
 		}
 	}
 }

@@ -29,14 +29,23 @@ package db
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
+
+func requirePOSIXPermissionMode(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX file-mode permissions are enforced through Unix modes; Windows uses ACLs")
+	}
+}
 
 // TestOpen_FreshDatabaseHasRestrictiveMode verifies the v1.0.6 perms
 // contract on a fresh install: a brand-new DB file created by Open()
 // MUST end up at mode 0o600, even when the process umask would otherwise
 // produce 0o644.
 func TestOpen_FreshDatabaseHasRestrictiveMode(t *testing.T) {
+	requirePOSIXPermissionMode(t)
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "fresh.db")
 
@@ -67,6 +76,7 @@ func TestOpen_FreshDatabaseHasRestrictiveMode(t *testing.T) {
 // tightened to 0o600 on the next Open(). Operators don't have to
 // remember to chmod existing files.
 func TestOpen_TightensExistingDatabaseWithLoosePermissions(t *testing.T) {
+	requirePOSIXPermissionMode(t)
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "preexisting.db")
 
@@ -96,6 +106,7 @@ func TestOpen_TightensExistingDatabaseWithLoosePermissions(t *testing.T) {
 // pragma is set also receive 0o600 permissions. These files can hold
 // uncommitted page data and are equally sensitive.
 func TestOpen_TightensWALSidecarFiles(t *testing.T) {
+	requirePOSIXPermissionMode(t)
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "with-wal.db")
 

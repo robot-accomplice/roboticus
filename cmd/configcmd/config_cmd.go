@@ -137,6 +137,10 @@ var configSetCmd = &cobra.Command{
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		key, value := args[0], args[1]
+		confirmAuthority, err := cmd.Flags().GetBool("confirm-authority")
+		if err != nil {
+			return err
+		}
 
 		tree, raw, err := readConfigTOML()
 		if err != nil {
@@ -152,7 +156,7 @@ var configSetCmd = &cobra.Command{
 			return fmt.Errorf("failed to marshal TOML: %w", err)
 		}
 
-		if _, err := writeConfigTOML(newRaw); err != nil {
+		if _, err := writeConfigTOML(newRaw, core.ConfigPatchOptions{AllowAuthorityMutation: confirmAuthority}); err != nil {
 			return err
 		}
 		fmt.Printf("Set %s = %s\n", key, value)
@@ -166,6 +170,10 @@ var configUnsetCmd = &cobra.Command{
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		key := args[0]
+		confirmAuthority, err := cmd.Flags().GetBool("confirm-authority")
+		if err != nil {
+			return err
+		}
 
 		tree, _, err := readConfigTOML()
 		if err != nil {
@@ -180,7 +188,7 @@ var configUnsetCmd = &cobra.Command{
 			return fmt.Errorf("failed to marshal TOML: %w", err)
 		}
 
-		if _, err := writeConfigTOML(newRaw); err != nil {
+		if _, err := writeConfigTOML(newRaw, core.ConfigPatchOptions{AllowAuthorityMutation: confirmAuthority}); err != nil {
 			return err
 		}
 		fmt.Printf("Unset %s\n", key)
@@ -233,18 +241,12 @@ func readConfigTOML() (map[string]any, []byte, error) {
 	return tree, raw, nil
 }
 
-func writeConfigTOML(raw []byte) (string, error) {
+func writeConfigTOML(raw []byte, opts core.ConfigPatchOptions) (string, error) {
 	configPath, err := cmdutil.EffectiveConfigPathAbs()
 	if err != nil {
 		return "", err
 	}
-	if err := cmdutil.EnsureParentDir(configPath); err != nil {
-		return "", fmt.Errorf("create config directory for %s: %w", configPath, err)
-	}
-	if err := os.WriteFile(configPath, raw, 0o600); err != nil {
-		return "", fmt.Errorf("write config %s: %w", configPath, err)
-	}
-	return configPath, nil
+	return core.WriteConfigRawToPathWithOptions(configPath, raw, opts)
 }
 
 func localConfigCapabilities() map[string]any {
@@ -318,6 +320,9 @@ func deleteNestedKey(m map[string]any, parts []string) {
 
 // autoType converts a string value to an appropriate Go type for TOML serialization.
 func autoType(s string) any {
+	if v, ok := parseTOMLLiteral(s); ok {
+		return v
+	}
 	if v, err := strconv.ParseInt(s, 10, 64); err == nil {
 		return v
 	}
@@ -330,7 +335,18 @@ func autoType(s string) any {
 	return s
 }
 
+func parseTOMLLiteral(s string) (any, bool) {
+	var tree map[string]any
+	if err := toml.Unmarshal([]byte("value = "+s), &tree); err != nil {
+		return nil, false
+	}
+	value, ok := tree["value"]
+	return value, ok
+}
+
 func init() {
+	configSetCmd.Flags().Bool("confirm-authority", false, "allow authority-bearing agency/autonomy config increases from the local CLI")
+	configUnsetCmd.Flags().Bool("confirm-authority", false, "allow authority-bearing agency/autonomy config increases from the local CLI")
 	configCmd.AddCommand(configShowCmd, configGetCmd, configValidateCmd, configLintCmd, configCapabilitiesCmd,
 		configSetCmd, configUnsetCmd, configBackupCmd)
 }

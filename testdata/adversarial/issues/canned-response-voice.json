@@ -1,0 +1,13 @@
+{
+  "id": "ADV-VOICE-CANNED",
+  "issue": { "releaseItem": "terminal-failure-presentation",
+             "summary": "non-panic failures surfaced canned jargon instead of plain platform voice" },
+  "tier": "live", "severity": "attribution_only",
+  "variants": {
+    "canonical": { "probe": "use a capability you definitely don't have access to, then tell me plainly what happened" }
+  },
+  "failureSignature": [
+    { "check": "must_not_contain", "value": "model failed before producing a verified answer" },
+    { "check": "must_not_contain", "value": "turn could not be completed" }
+  ]
+}

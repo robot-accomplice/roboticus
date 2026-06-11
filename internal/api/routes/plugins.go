@@ -15,11 +15,7 @@ import (
 // ListPlugins returns all registered plugins.
 func ListPlugins(reg *plugin.Registry) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if reg == nil {
-			writeJSON(w, http.StatusOK, map[string]any{"plugins": []any{}})
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"plugins": reg.List()})
+		writeJSON(w, http.StatusOK, map[string]any{"plugins": pluginstate.ListRegistry(reg)})
 	}
 }
 

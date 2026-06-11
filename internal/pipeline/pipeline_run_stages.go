@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	agentmemory "roboticus/internal/agent/memory"
 	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/core"
+	"roboticus/internal/cronstate"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
 )
@@ -42,6 +44,18 @@ func (p *Pipeline) stageValidation(_ context.Context, pc *pipelineContext) error
 		pc.cfg.ModelOverride = p.findLocalModel()
 	}
 
+	if len(pc.input.ContentParts) > 0 {
+		if err := llm.ValidateContentParts(pc.input.ContentParts); err != nil {
+			pc.tr.EndSpan("error")
+			return core.WrapError(core.ErrConfig, "invalid multimodal content parts", err)
+		}
+		projection := llm.ContentPartsTextProjection(pc.input.ContentParts)
+		if strings.TrimSpace(pc.input.Content) == "" {
+			pc.input.Content = projection
+		} else if strings.TrimSpace(projection) != "" && !strings.Contains(projection, pc.input.Content) {
+			pc.input.Content = pc.input.Content + "\n" + projection
+		}
+	}
 	if pc.input.Content == "" {
 		pc.tr.EndSpan("error")
 		return core.NewError(core.ErrConfig, "empty message content")
@@ -51,6 +65,10 @@ func (p *Pipeline) stageValidation(_ context.Context, pc *pipelineContext) error
 		return core.NewError(core.ErrConfig, fmt.Sprintf("message exceeds %d bytes", core.MaxUserMessageBytes))
 	}
 	pc.tr.Annotate("content_len", len(pc.input.Content))
+	if len(pc.input.ContentParts) > 0 {
+		pc.tr.Annotate("content_part_count", len(pc.input.ContentParts))
+		pc.tr.Annotate("multimodal", llm.IsMultimodal(pc.input.ContentParts))
+	}
 	pc.tr.Annotate("channel", pc.cfg.ChannelLabel)
 	pc.tr.Annotate("agent_id", pc.input.AgentID)
 	if pc.isBotCommand {
@@ -168,7 +186,7 @@ func (p *Pipeline) stageSessionResolution(ctx context.Context, pc *pipelineConte
 	pc.content = pc.input.Content
 	pc.storedContent = pc.input.Content
 	if pc.cfg.ShortFollowupExpansion {
-		pc.content, pc.correctionTurn = ContextualizeShortFollowup(pc.session, pc.content)
+		pc.content, pc.correctionTurn = contextualizeShortFollowup(pc.session, pc.content, p.pendingActionTopicDivergesFn(ctx))
 		if strings.TrimSpace(pc.content) != strings.TrimSpace(pc.storedContent) {
 			pc.session.SetTurnExecutionNote(pc.content)
 		}
@@ -187,16 +205,21 @@ func (p *Pipeline) stageMessageStorage(ctx context.Context, pc *pipelineContext)
 		storedContent = pc.content
 	}
 	topicTag := p.deriveTopicTag(pc.session, storedContent)
-	_, err := p.store.ExecContext(ctx,
-		`INSERT INTO session_messages (id, session_id, role, content, topic_tag)
-		 VALUES (?, ?, 'user', ?, ?)`,
-		pc.msgID, pc.session.ID, storedContent, topicTag,
+	contentPartsJSON, err := llm.MarshalContentPartsJSON(pc.input.ContentParts)
+	if err != nil {
+		pc.tr.EndSpan("error")
+		return core.WrapError(core.ErrConfig, "invalid multimodal content parts", err)
+	}
+	_, err = p.store.ExecContext(ctx,
+		`INSERT INTO session_messages (id, session_id, role, content, content_parts_json, topic_tag)
+		 VALUES (?, ?, 'user', ?, ?, ?)`,
+		pc.msgID, pc.session.ID, storedContent, contentPartsJSON, topicTag,
 	)
 	if err != nil {
 		pc.tr.EndSpan("error")
 		return core.WrapError(core.ErrDatabase, "failed to store user message", err)
 	}
-	pc.session.AddUserMessageWithTopic(storedContent, topicTag)
+	pc.session.AddUserMessageWithParts(storedContent, pc.input.ContentParts, topicTag)
 	pc.tr.Annotate("msg_id", pc.msgID)
 	pc.tr.Annotate("topic_tag", topicTag)
 	pc.tr.Annotate("turn_count", pc.session.TurnCount())
@@ -263,8 +286,16 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 		agentSkills = SkillCapabilityLexiconFromDB(p.store)
 	}
 	agentSkills = append(agentSkills, RuntimeCapabilityLexiconFromPruner(p.pruner)...)
-	pc.synthesis = SynthesizeTaskState(pc.content, pc.session.TurnCount(), agentSkills)
-	pc.policy = DeriveTurnEnvelopePolicy(pc.content, pc.synthesis, pc.session.TurnCount())
+	// Classify the turn once (single embed) and record the margins on the
+	// session: intent synthesis (fallthrough rescue), policy-content derivation
+	// (semantic topic-shift breaking live-info inheritance), and the
+	// force-tool-call decision below all consume the same classification.
+	turnCl := p.turnClassifier.Classify(ctx, pc.content)
+	pc.session.SetTurnClassificationMargins(turnCl.RequiresToolMargin, turnCl.TopicShiftMargin)
+	pc.synthesis = SynthesizeTaskStateClassified(pc.content, pc.session.TurnCount(), agentSkills, turnCl)
+	policyContent := EffectiveTurnPolicyContent(pc.content, pc.session)
+	perception := BuildPerception(policyContent, pc.synthesis)
+	pc.policy = DeriveTurnEnvelopePolicyClassified(policyContent, pc.synthesis, perception, pc.session.TurnCount(), turnCl)
 	pc.session.SetTurnEnvelopePolicy(string(pc.policy.Weight), string(pc.policy.ToolProfile), pc.policy.Reason)
 	AnnotateTaskStateTrace(pc.tr, pc.synthesis)
 	pc.tr.Annotate("turn_weight", string(pc.policy.Weight))
@@ -290,7 +321,6 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	if len(verificationSubgoalsHint) == 0 {
 		verificationSubgoalsHint = verificationSubgoals(pc.content)
 	}
-	perception := BuildPerception(pc.content, pc.synthesis)
 	if pc.session != nil {
 		artifactContract := ParseArtifactPromptContract(pc.content)
 		previousInspectionRoots := pc.session.InspectionTargetRoots()
@@ -304,12 +334,23 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 			pc.synthesis.PlannedAction,
 			verificationSubgoalsHint,
 		)
-		if pc.policy.RequireArtifactWrite {
-			pc.session.SetRequiredActionEvidence([]string{string(agenttools.OperationArtifactWrite)})
-		} else {
-			pc.session.SetRequiredActionEvidence(nil)
+		pc.session.SetRequiredActionEvidence(requiredActionEvidenceForTurnPolicy(pc.policy))
+		// Proactive tool grounding (embedding turn classifier). When no structured
+		// action evidence already forces a tool call and the turn's truthful
+		// answer/action needs one (current/mutable/external state — scheduled jobs,
+		// tasks, files, balances, live web), arm the one-shot force flag so the
+		// opening inference uses tool_choice=required. This makes a weak/non-thinking
+		// model call the tool instead of narrating, without depending on a guard
+		// catching the narration after the fact, and generalizes across tools rather
+		// than keyword-matching. Skipped on light/conversational turns.
+		if pc.policy.Weight != TurnWeightLight &&
+			len(pc.session.RequiredActionEvidence()) == 0 &&
+			turnCl.RequiresToolGrounding() {
+			pc.session.SetForceToolCall(true)
 		}
 		pc.session.SetSourceArtifacts(artifactContract.SourceInputs)
+		pc.session.SetExpectedArtifactPaths(ExpectedArtifactPaths(pc.content))
+		pc.session.SetExpectedSourceURLs(ExpectedSourceURLs(pc.content))
 		inspectionSummary := inspectionTarget.PromptSummary
 		if strings.TrimSpace(inspectionSummary) == "" {
 			inspectionSummary = sourceCodeTarget.PromptSummary
@@ -568,7 +609,7 @@ func (p *Pipeline) stageMemoryRetrieval(ctx context.Context, pc *pipelineContext
 			index = "[Memory Index: No memories stored yet. " +
 				"Memories will accumulate as conversations continue. " +
 				"If the current turn still needs prior knowledge and no retrieved evidence answers it, " +
-				"use search_memories(query) to check; otherwise be honest that you don't have stored memories about it yet.]"
+				"use recall_memory(query) to check; otherwise be honest that you don't have stored memories about it yet.]"
 		}
 		pc.session.SetMemoryIndex(index)
 	}
@@ -739,10 +780,219 @@ func (p *Pipeline) stageShortcut(ctx context.Context, pc *pipelineContext) (*Out
 	return nil, nil
 }
 
+// ── Stage 10.5: Runtime-owned scheduler direct mutations ────────────────
+
+func (p *Pipeline) stageSchedulerDirectMutation(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
+	pc.tr.BeginSpan("scheduler_direct_mutation")
+	lowerContent := strings.ToLower(strings.Join(strings.Fields(pc.content), " "))
+	if isSchedulerInventoryRequest(lowerContent) || isSchedulerInventoryContinuationRequest(lowerContent, pc.session) {
+		return p.runDirectSchedulerInventory(ctx, pc)
+	}
+	intent, ok := parseDirectCronCreateIntent(pc.content)
+	if !ok {
+		intent, ok = parseDirectCronAliasCreateIntent(pc.content, pc.session)
+	}
+	if !ok {
+		pc.tr.EndSpan("skipped")
+		return nil, nil
+	}
+	if p.store == nil {
+		pc.tr.EndSpan("error")
+		return nil, core.NewError(core.ErrConfig, "database store not available for scheduler mutation")
+	}
+	payloadBytes, err := json.Marshal(map[string]string{"task": intent.Task})
+	if err != nil {
+		pc.tr.EndSpan("error")
+		return nil, err
+	}
+	payload := string(payloadBytes)
+	deliveryMode, deliveryChannel, deliveryRecipient := directSchedulerDelivery(pc)
+	id, err := cronstate.CreateJobRecord(ctx, p.store, cronstate.JobCreate{
+		Name:              intent.Name,
+		ScheduleKind:      "cron",
+		ScheduleExpr:      intent.Schedule,
+		AgentID:           pc.input.AgentID,
+		PayloadJSON:       payload,
+		DeliveryMode:      deliveryMode,
+		DeliveryChannel:   deliveryChannel,
+		DeliveryRecipient: deliveryRecipient,
+	})
+	if err != nil {
+		pc.tr.EndSpan("error")
+		return nil, err
+	}
+	content := fmt.Sprintf("Created cron job `%s` with schedule `%s` and task `%s`.", intent.Name, intent.Schedule, intent.Task)
+	if err := p.recordSchedulerDirectMutationProof(ctx, pc, intent, id, content); err != nil {
+		pc.tr.EndSpan("error")
+		return nil, err
+	}
+	pc.tr.Annotate("matched", true)
+	pc.tr.Annotate("cron_job_id", id)
+	pc.tr.EndSpan("ok")
+	if pc.dr != nil {
+		pc.dr.RecordEvent("scheduler_direct_mutation", "ok",
+			"fully specified scheduler request executed by runtime",
+			"The pipeline executed a fully specified cron creation request directly through the centralized scheduler state path instead of relying on model tool selection.",
+			map[string]any{
+				"id":       id,
+				"name":     intent.Name,
+				"schedule": intent.Schedule,
+				"task":     intent.Task,
+			},
+		)
+	}
+	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
+	p.storeTurnDiagnostics(ctx, pc.dr)
+	p.tasks.Complete(pc.taskID)
+	return p.guardOutcome(pc.cfg, pc.session, &Outcome{
+		SessionID: pc.session.ID,
+		MessageID: pc.msgID,
+		TurnID:    pc.turnID,
+		Content:   content,
+		Model:     "runtime/scheduler",
+	}), nil
+}
+
+func (p *Pipeline) runDirectSchedulerInventory(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
+	if p.store == nil {
+		pc.tr.EndSpan("error")
+		return nil, core.NewError(core.ErrConfig, "database store not available for scheduler inventory")
+	}
+	rows, err := p.store.QueryContext(ctx,
+		`SELECT name, schedule_expr, enabled, COALESCE(payload_json, ''),
+		        COALESCE(last_run_at, ''), COALESCE(last_status, ''), COALESCE(next_run_at, '')
+		   FROM cron_jobs
+		  ORDER BY name ASC
+		  LIMIT 20`)
+	if err != nil {
+		pc.tr.EndSpan("error")
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var b strings.Builder
+	b.WriteString("Cron jobs:\n")
+	count := 0
+	for rows.Next() {
+		var name, schedule, payload, lastRun, lastStatus, nextRun string
+		var enabled bool
+		if err := rows.Scan(&name, &schedule, &enabled, &payload, &lastRun, &lastStatus, &nextRun); err != nil {
+			pc.tr.EndSpan("error")
+			return nil, err
+		}
+		task := schedulerPayloadTask(payload)
+		state := "disabled"
+		if enabled {
+			state = "enabled"
+		}
+		// Surface real EXECUTION status so the agent reports actual run history
+		// instead of inferring "functioning as designed" from configuration.
+		lastRunDisp := lastRun
+		if lastRunDisp == "" {
+			lastRunDisp = "never"
+		}
+		lastStatusDisp := lastStatus
+		if lastStatusDisp == "" {
+			lastStatusDisp = "unknown"
+		}
+		nextRunDisp := nextRun
+		if nextRunDisp == "" {
+			nextRunDisp = "unscheduled"
+		}
+		count++
+		fmt.Fprintf(&b, "- `%s` schedule=%s status=%s task=%s last_run=%s last_status=%s next_run=%s\n",
+			name, schedule, state, task, lastRunDisp, lastStatusDisp, nextRunDisp)
+	}
+	if err := rows.Err(); err != nil {
+		pc.tr.EndSpan("error")
+		return nil, err
+	}
+	if count == 0 {
+		b.WriteString("No cron jobs found.")
+	}
+	content := strings.TrimSpace(b.String())
+	if err := p.recordSchedulerDirectToolProof(ctx, pc, "list", map[string]any{
+		"runtime_direct": true,
+		"limit":          20,
+	}, content); err != nil {
+		pc.tr.EndSpan("error")
+		return nil, err
+	}
+	pc.tr.Annotate("matched", true)
+	pc.tr.Annotate("scheduler_inventory_count", count)
+	pc.tr.EndSpan("ok")
+	if pc.dr != nil {
+		pc.dr.RecordEvent("scheduler_direct_inventory", "ok",
+			"scheduler inventory request executed by runtime",
+			"The pipeline read scheduler state directly through the centralized scheduler store and recorded cron evidence for RCA and soak verification.",
+			map[string]any{"count": count},
+		)
+	}
+	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
+	p.storeTurnDiagnostics(ctx, pc.dr)
+	p.tasks.Complete(pc.taskID)
+	return p.guardOutcome(pc.cfg, pc.session, &Outcome{
+		SessionID: pc.session.ID,
+		MessageID: pc.msgID,
+		TurnID:    pc.turnID,
+		Content:   content,
+		Model:     "runtime/scheduler",
+	}), nil
+}
+
+func (p *Pipeline) recordSchedulerDirectMutationProof(ctx context.Context, pc *pipelineContext, intent directCronCreateIntent, jobID, output string) error {
+	return p.recordSchedulerDirectToolProof(ctx, pc, "create", map[string]any{
+		"name":     intent.Name,
+		"schedule": intent.Schedule,
+		"task":     intent.Task,
+		"job_id":   jobID,
+	}, output)
+}
+
+func (p *Pipeline) recordSchedulerDirectToolProof(ctx context.Context, pc *pipelineContext, action string, fields map[string]any, output string) error {
+	if p.store == nil || pc == nil {
+		return nil
+	}
+	if fields == nil {
+		fields = map[string]any{}
+	}
+	fields["action"] = action
+	fields["runtime_direct"] = true
+	inputBytes, err := json.Marshal(fields)
+	if err != nil {
+		return err
+	}
+	return db.NewToolsRepository(p.store).Record(ctx, db.ToolCallRow{
+		ID:         pc.turnID + ":scheduler-direct:" + action,
+		TurnID:     pc.turnID,
+		ToolName:   "cron",
+		Input:      string(inputBytes),
+		Output:     output,
+		Status:     "success",
+		DurationMs: 0,
+	})
+}
+
+func schedulerPayloadTask(payload string) string {
+	var body map[string]any
+	if err := json.Unmarshal([]byte(payload), &body); err == nil {
+		if task, ok := body["task"].(string); ok && strings.TrimSpace(task) != "" {
+			return strings.TrimSpace(task)
+		}
+	}
+	if strings.TrimSpace(payload) == "" {
+		return "(no task payload)"
+	}
+	return strings.TrimSpace(payload)
+}
+
 // ── Stage 11.5: Cache check ────────────────────────────────────────────
 
 func (p *Pipeline) stageCacheCheck(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
-	if pc.cfg.CacheEnabled && !pc.input.NoCache && !pc.cfg.NoEscalate {
+	if pc.cfg.CacheEnabled && !pc.input.NoCache && !pc.cfg.NoEscalate && len(pc.input.ContentParts) == 0 {
+		if shouldBypassSemanticCacheForPrompt(pc.content) {
+			return nil, nil
+		}
 		if pc.cacheFingerprint == "" {
 			pc.cacheFingerprint = cacheFingerprint(pc.session, pc.cfg, pc.content)
 		}
@@ -863,16 +1113,118 @@ func (p *Pipeline) stageToolExecutionNote(pc *pipelineContext) {
 	if pc == nil || pc.session == nil {
 		return
 	}
-	if pc.policy.ToolProfile != ToolProfileFocusedToolDemonstration {
+	notes := make([]string, 0, 2)
+	if pc.policy.RequireArtifactWrite {
+		notes = append(notes, artifactWriteExecutionNote(pc.content, pc.session))
+	}
+	if pc.policy.ToolProfile == ToolProfileFocusedWebRead {
+		notes = append(notes, focusedWebReadExecutionNote(pc.session))
+	}
+	if pc.policy.ToolProfile == ToolProfileFocusedMemoryAction {
+		notes = append(notes, focusedMemoryActionExecutionNote(pc.session))
+	}
+	if pc.policy.ToolProfile == ToolProfileFocusedToolDemonstration {
+		notes = append(notes, "This is a focused tool-demonstration turn: choose one selected non-inventory tool, execute it if possible, then report the tool name and observed result. Do not add generic follow-up offers unless a required input is missing.")
+	}
+	if len(notes) == 0 {
 		return
 	}
 	note := strings.TrimSpace(pc.session.TurnExecutionNote())
-	actionNote := "This is a focused tool-demonstration turn: choose one selected non-inventory tool, execute it if possible, then report the tool name and observed result. Do not add generic follow-up offers unless a required input is missing."
+	actionNote := strings.Join(notes, "\n")
 	if note != "" {
-		pc.session.SetTurnExecutionNote(note + "\n" + actionNote)
-		return
+		actionNote = note + "\n" + actionNote
 	}
 	pc.session.SetTurnExecutionNote(actionNote)
+}
+
+func focusedWebReadExecutionNote(session *Session) string {
+	if len(selectedToolsByOperation(session, agenttools.OperationWebRead)) > 0 {
+		return "This turn requires live public web evidence: prefer direct source/API fetches before generic browser search, treat CAPTCHA/search-shell pages as failures, and ground the answer in observed source values or concrete source failures."
+	}
+	return "This turn requires live public web evidence, but no web-read tool is selected. State that you cannot verify current external information from the available tool surface instead of answering from memory or generic knowledge."
+}
+
+func focusedMemoryActionExecutionNote(session *Session) string {
+	memoryTools := selectedToolsByOperation(session, agenttools.OperationMemoryRead)
+	runtimeTools := selectedToolsByOperation(session, agenttools.OperationRuntimeContextRead)
+	taskTools := selectedToolsByOperation(session, agenttools.OperationTaskInspection)
+	allTools := append(append(memoryTools, runtimeTools...), taskTools...)
+	if len(allTools) == 0 {
+		return "This memory-backed proactive-action turn requires observed memory or runtime evidence, but no memory/runtime inspection tool is selected. Report that concrete tool-surface blocker instead of listing possible actions."
+	}
+	return "This memory-backed proactive-action turn requires observed evidence before finalization: call one selected memory, runtime, or task-inspection tool; then report either the concrete useful action found from that evidence, a necessary narrowing question, or that no relevant stored/runtime evidence exists. If native tool calling is unavailable, emit only the JSON fallback tool_call block for the selected tool. Do not narrate intended tool use, invent tool results, claim feedback/memory/policy persistence without persistence-tool evidence, or finalize by listing possible tools or generic proactive ideas."
+}
+
+func requiredActionEvidenceForTurnPolicy(policy TurnEnvelopePolicy) []string {
+	var evidence []string
+	if policy.RequireArtifactWrite {
+		evidence = append(evidence, string(agenttools.OperationArtifactWrite))
+	}
+	if policy.ToolProfile == ToolProfileFocusedWebRead {
+		evidence = append(evidence, string(agenttools.OperationWebRead))
+	}
+	if policy.ToolProfile == ToolProfileFocusedMemoryAction {
+		evidence = append(evidence, string(agenttools.OperationMemoryRead))
+	}
+	return evidence
+}
+
+func artifactWriteExecutionNote(prompt string, session *Session) string {
+	paths := ExpectedArtifactPaths(prompt)
+	phrases := ExpectedArtifactContentPhrases(prompt)
+	urls := ExpectedSourceURLs(prompt)
+	writeTools := selectedToolsByOperation(session, agenttools.OperationArtifactWrite)
+	sourceTools := selectedToolsByOperation(session, agenttools.OperationWebRead)
+	var sb strings.Builder
+	sb.WriteString("This turn requires artifact-write proof: call the selected artifact-writing tool and finalize only from its typed artifact_write proof. If the write cannot be performed, report the concrete tool, policy, sandbox, provider, or filesystem blocker.")
+	if len(writeTools) > 0 {
+		sb.WriteString(" Artifact-writing tool(s): ")
+		sb.WriteString(strings.Join(writeTools, " or "))
+		sb.WriteString(".")
+	}
+	if len(urls) > 0 {
+		sb.WriteString(" This is a source-read then artifact-write sequence: first call the selected source-read tool")
+		if len(sourceTools) > 0 {
+			sb.WriteString(" (")
+			sb.WriteString(strings.Join(sourceTools, " or "))
+			sb.WriteString(")")
+		}
+		sb.WriteString(" with URL(s): ")
+		sb.WriteString(strings.Join(urls, " or "))
+		sb.WriteString("; after a successful source-read, the next action must be the artifact-writing tool, not another source read and not final prose; failed source-read attempts are not source evidence.")
+	}
+	if len(paths) > 0 {
+		sb.WriteString(" Required destination path(s): ")
+		sb.WriteString(strings.Join(paths, " or "))
+		sb.WriteString(".")
+	}
+	if len(phrases) > 0 {
+		sb.WriteString(" Required content phrase(s): ")
+		sb.WriteString(strings.Join(phrases, "; "))
+		sb.WriteString(".")
+	}
+	return sb.String()
+}
+
+func selectedToolsByOperation(session *Session, class agenttools.OperationClass) []string {
+	if session == nil {
+		return nil
+	}
+	seen := map[string]struct{}{}
+	var names []string
+	for _, def := range session.SelectedToolDefs() {
+		name := strings.TrimSpace(def.Function.Name)
+		if name == "" || agenttools.OperationClassForName(name) != class {
+			continue
+		}
+		key := strings.ToLower(name)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		names = append(names, name)
+	}
+	return names
 }
 
 // ── Stage 11.65: Hippocampus summary ───────────────────────────────────
@@ -921,6 +1273,20 @@ func (p *Pipeline) stageHippocampusSummary(ctx context.Context, pc *pipelineCont
 
 func (p *Pipeline) stagePrepareInference(ctx context.Context, pc *pipelineContext) {
 	pc.tr.BeginSpan("prepare_inference")
+
+	// Configured-access grounding: when the turn asks about integration access,
+	// inject the authoritative runtime facts into the model prompt so the model
+	// answers truthfully in its own voice. The former ConfiguredAccessShortcut
+	// emitted this snapshot verbatim, leaking model-facing scaffolding to the
+	// user; the grounding now lives in the prompt and the model produces the
+	// user-facing answer (capability-truth guards prevent confabulation).
+	if p.configuredAccess != nil {
+		if summary := strings.TrimSpace(p.configuredAccess.SummarizeConfiguredAccess(ctx, pc.session, pc.content)); summary != "" {
+			pc.session.SetConfiguredAccessSummary(summary)
+			pc.tr.Annotate("configured_access.grounding_injected", true)
+		}
+	}
+
 	p.PrepareForInference(ctx, pc.session, pc.memoryBlock, pc.cfg.BudgetTier, pc.policy)
 
 	// Annotate context budget allocation so the dashboard shows where tokens go.
@@ -1030,22 +1396,53 @@ func (p *Pipeline) stageInference(ctx context.Context, pc *pipelineContext) (*Ou
 			"The system could not complete this turn cleanly.",
 			map[string]any{"error": err.Error()},
 		)
+		preSummary := pc.dr.SummarySnapshot()
+		for _, rec := range TerminalFailureRecommendations(err, preSummary) {
+			pc.dr.AddRecommendation(rec)
+		}
+		summary, events := pc.dr.Finish("degraded")
 		p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
 		p.storeTurnDiagnostics(ctx, pc.dr)
-		return nil, err
+		terminal := NewTerminalFailure(err, summary, events)
+		p.persistTerminalFailureMessage(ctx, pc, terminal)
+		return nil, terminal
 	}
 	if outcome != nil && outcome.TurnID == "" {
 		outcome.TurnID = pc.turnID
 	}
+	if outcome != nil && outcome.Stream {
+		outcome.streamDiagnostics = pc.dr
+	}
 	pc.tr.EndSpan("ok")
 	return outcome, nil
+}
+
+func (p *Pipeline) persistTerminalFailureMessage(ctx context.Context, pc *pipelineContext, err error) {
+	if p == nil || p.store == nil || pc == nil || pc.session == nil || err == nil {
+		return
+	}
+	content := strings.TrimSpace(UserVisibleFailureMessage(err))
+	if content == "" {
+		return
+	}
+	topicTag := p.deriveTopicTag(pc.session, content)
+	_, storeErr := p.store.ExecContext(ctx,
+		`INSERT INTO session_messages (id, session_id, role, content, topic_tag)
+		 VALUES (?, ?, 'assistant', ?, ?)`,
+		db.NewID(), pc.session.ID, content, topicTag,
+	)
+	if storeErr != nil {
+		log.Error().Err(storeErr).Str("session", pc.session.ID).Msg("failed to store terminal failure message")
+		return
+	}
+	pc.session.AddAssistantMessageWithTopic(content, nil, topicTag)
 }
 
 // ── Stage 12.5: Post-inference ─────────────────────────────────────────
 
 func (p *Pipeline) stagePostInference(ctx context.Context, pc *pipelineContext, outcome *Outcome) {
 	// Cache store (Rust: store_in_cache).
-	if pc.cfg.CacheEnabled && !pc.input.NoCache && !pc.cfg.NoEscalate && outcome != nil && !outcome.Stream && outcome.Content != "" {
+	if pc.cfg.CacheEnabled && !pc.input.NoCache && !pc.cfg.NoEscalate && len(pc.input.ContentParts) == 0 && !shouldBypassSemanticCacheForPrompt(pc.content) && outcome != nil && !outcome.Stream && outcome.Content != "" {
 		if pc.cacheFingerprint == "" {
 			pc.cacheFingerprint = cacheFingerprint(pc.session, pc.cfg, pc.content)
 		}

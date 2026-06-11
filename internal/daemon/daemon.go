@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -15,6 +16,7 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 
+	"roboticus/internal/agency"
 	"roboticus/internal/agent"
 	"roboticus/internal/agent/memory"
 	"roboticus/internal/agent/policy"
@@ -26,10 +28,12 @@ import (
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
+	"roboticus/internal/mailruntime"
 	"roboticus/internal/mcp"
 	"roboticus/internal/pipeline"
 	"roboticus/internal/plugin"
 	"roboticus/internal/pluginstate"
+	"roboticus/internal/productknowledge"
 	"roboticus/internal/update"
 )
 
@@ -37,24 +41,33 @@ import (
 // Implements kardianos/service.Interface for cross-platform service management
 // (systemd on Linux, launchd on macOS, SCM on Windows).
 type Daemon struct {
-	cfg         *core.Config
-	store       *db.Store
-	llm         *llm.Service
-	pipe        *pipeline.Pipeline
-	router      *channel.Router
-	appState    *api.AppState
-	eventBus    *api.EventBus
-	bgWorker    *core.BackgroundWorker
-	errBus      *core.ErrorBus
-	embedClient *llm.EmbeddingClient
-	memMgr      *memory.Manager
-	skillInv    *skillInventory
+	cfg            *core.Config
+	configPath     string
+	store          *db.Store
+	llm            *llm.Service
+	pipe           pipeline.Runner
+	router         *channel.Router
+	appState       *api.AppState
+	eventBus       *api.EventBus
+	bgWorker       *core.BackgroundWorker
+	errBus         *core.ErrorBus
+	inboundDeduper inboundMessageClaimer
+	embedClient    *llm.EmbeddingClient
+	memMgr         *memory.Manager
+	skillInv       *skillInventory
+	agencySvc      *agency.Service
+	agencyRunner   pipeline.Runner
+	configWatcher  *core.ConfigWatcher
 
-	startupStart time.Time
-	errBusCancel context.CancelFunc
-	cancel       context.CancelFunc
-	wg           sync.WaitGroup
-	lifecycleMu  sync.Mutex
+	startupStart     time.Time
+	runtimeCtx       context.Context
+	errBusCancel     context.CancelFunc
+	cancel           context.CancelFunc
+	wg               sync.WaitGroup
+	lifecycleMu      sync.Mutex
+	agencyLoopMu     sync.Mutex
+	agencyLoopCancel context.CancelFunc
+	agencyLoopID     int64
 
 	// pidFilePath is the resolved location for the v1.0.6 PID file.
 	// Set in New() from cfg.Daemon.PIDFile (or the default path
@@ -253,6 +266,8 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 			TimeoutSecs:      pc.TimeoutSecs,
 			Behavior: llm.ProviderBehavior{
 				RequireReasoningContentForToolCalls: pc.Behavior.RequiresReasoningContentForToolCalls(),
+				RejectImageContent:                  pc.Behavior.RejectsImageContent(),
+				RejectRequiredToolChoice:            pc.Behavior.RejectsRequiredToolChoice(),
 			},
 		})
 	}
@@ -276,7 +291,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	}()
 
 	// Open keystore early so LLM providers can resolve API keys from it.
-	ks, ksErr := core.OpenKeystoreMachine()
+	ks, ksErr := core.OpenKeystoreMachineForConfig(cfg)
 	if ksErr != nil {
 		log.Warn().Err(ksErr).Msg("keystore: failed to open, provider key management unavailable")
 	}
@@ -318,6 +333,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 		ErrBus:        errBus,
 		ToolBlocklist: cfg.Models.ToolBlocklist,
 		ToolAllowlist: cfg.Models.ToolAllowlist,
+		Multimodal:    cfg.Multimodal,
 	}, store)
 	if err != nil {
 		return nil, fmt.Errorf("daemon: init LLM: %w", err)
@@ -364,10 +380,10 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	introspection := agenttools.NewIntrospectionTool(cfg.Agent.Name, "0.1.0", tools.Names)
 	tools.Register(introspection)
 	tools.Register(agenttools.NewIntrospectionAliasTool("introspection", introspection))
+	tools.Register(&agenttools.RequestToolsTool{})
 
 	// Memory tools.
 	tools.Register(agenttools.NewMemoryRecallTool(store))
-	tools.Register(agenttools.NewMemorySearchTool(store))
 	tools.Register(agenttools.NewGraphQueryTool(store))
 	tools.Register(agenttools.NewWorkflowSearchTool(store))
 	tools.Register(agenttools.NewPolicyIngestTool(store, cfg.Agent.Name))
@@ -377,7 +393,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	tools.Register(&agenttools.SubagentStatusTool{})
 	tools.Register(&agenttools.SubagentRosterTool{})
 	tools.Register(&agenttools.AvailableSkillsTool{})
-	tools.Register(agenttools.NewComposeSkillTool(cfg.Skills.Directory))
+	tools.Register(agenttools.NewComposeSkillTool(core.SkillsDir(cfg)))
 	tools.Register(&agenttools.ComposeSubagentTool{})
 	tools.Register(&agenttools.OrchestrateSubagentsTool{})
 	tools.Register(&agenttools.TaskStatusTool{})
@@ -391,16 +407,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	tools.Register(&agenttools.AlterTableTool{})
 	tools.Register(&agenttools.DropTableTool{})
 
-	// Web tools (opt-in: external network reach).
-	if cfg.WebTools.WebSearchEnabled {
-		tools.Register(agenttools.NewWebSearchTool(cfg.WebTools.WebSearchURL, cfg.WebTools.WebSearchAPIKey))
-	}
-	if cfg.WebTools.HTTPFetchEnabled {
-		tools.Register(agenttools.NewHTTPFetchTool())
-	}
-	if cfg.WebTools.GholaEnabled {
-		tools.Register(agenttools.NewGholaTool(cfg.WebTools.GholaPath))
-	}
+	registerWebTools(tools, cfg.WebTools)
 
 	bootStep(5, steps, "Identity resolved")
 	bootDetail("name", cfg.Agent.Name)
@@ -538,6 +545,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	router := channel.NewRouter(dq)
 	var telegramWebhook interface {
 		ProcessWebhookBatch(data []byte) ([]channel.InboundMessage, error)
+		ValidateWebhookSecret(secret string) bool
 	}
 	var whatsAppWebhook interface {
 		ProcessWebhookBatch(data []byte) ([]channel.InboundMessage, error)
@@ -559,11 +567,16 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 				pollTimeout = cfg.Channels.Telegram.PollTimeoutSeconds
 			}
 		}
+		webhookSecret := ""
+		if cfg.Channels.Telegram != nil {
+			webhookSecret = cfg.Channels.Telegram.WebhookSecret
+		}
 		tgCfg := channel.TelegramConfig{
 			Token:          telegramToken,
 			PollTimeout:    pollTimeout,
 			AllowedChatIDs: allowedChatIDs,
 			DenyOnEmpty:    cfg.Security.Filesystem.DenyOnEmptyAllowlist,
+			WebhookSecret:  webhookSecret,
 		}
 		tgAdapter := channel.NewTelegramAdapter(tgCfg)
 		telegramWebhook = tgAdapter
@@ -585,6 +598,15 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 		}
 		whatsAppWebhook = channel.NewWhatsAppAdapter(waCfg)
 	}
+	if cfg.Channels.Email != nil && cfg.Channels.Email.Enabled {
+		emailCfg, err := mailruntime.ConfigFromCore(cfg.Channels.Email, cfg.Security.Filesystem.DenyOnEmptyAllowlist, ks)
+		if err != nil {
+			log.Warn().Err(err).Msg("email adapter skipped")
+		} else {
+			router.Register(channel.NewEmailAdapterFromMailConfig(emailCfg))
+			log.Info().Msg("email adapter registered")
+		}
+	}
 
 	// Build channel list for display (Rust parity: serve.rs channels vec).
 	activeChannels := []string{"web"}
@@ -603,6 +625,9 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	if cfg.Matrix.Enabled {
 		activeChannels = append(activeChannels, "matrix")
 	}
+	if cfg.Channels.Email != nil && cfg.Channels.Email.Enabled {
+		activeChannels = append(activeChannels, "email")
+	}
 	if cfg.A2A.Enabled {
 		activeChannels = append(activeChannels, "a2a")
 	}
@@ -611,36 +636,23 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	log.Info().Int("adapters", len(router.Adapters())).Msg("[startup 8/12] channel adapters registered")
 
 	// ── Phase 9: Embeddings ─────────────────────────────────────────────
-	// Create embedding client for post-turn ingest and ANN search.
-	// Priority: config's memory.embedding_provider → any provider with embedding_model set → nil (n-gram fallback).
-	var embedClient *llm.EmbeddingClient
-	embedProviderName := cfg.Memory.EmbeddingProvider
-	if embedProviderName == "" {
-		// Auto-detect: find first provider with an embedding model or path configured.
-		for name, pc := range cfg.Providers {
-			if pc.EmbeddingModel != "" || pc.EmbeddingPath != "" {
-				embedProviderName = name
-				break
-			}
-		}
-	}
-	if embedProviderName != "" {
-		if pc, ok := cfg.Providers[embedProviderName]; ok {
-			embedClient = llm.NewEmbeddingClient(&llm.Provider{
-				Name:           embedProviderName,
-				URL:            pc.URL,
-				Format:         llm.APIFormat(pc.Format),
-				EmbeddingPath:  pc.EmbeddingPath,
-				EmbeddingModel: pc.EmbeddingModel,
-				IsLocal:        pc.IsLocal,
-			})
-			log.Info().Str("provider", embedProviderName).Str("model", pc.EmbeddingModel).Msg("embedding client configured")
-		}
-	}
-	if embedClient == nil {
-		// Fallback: n-gram hashing (no API calls, works offline).
-		embedClient = llm.NewEmbeddingClient(nil)
-		log.Info().Msg("embedding client: using local n-gram fallback")
+	// Resolve, construct, and (for a local provider) reachability-probe the
+	// embedder in one place so the wired client and the tier reported by
+	// /status cannot drift. Selection is local-first: the offline, key-free
+	// embedder is preferred over a cloud one. A local embedder that is
+	// unreachable (or whose model is not pulled) honestly falls back to the
+	// n-gram floor instead of claiming semantic strength.
+	// 30s tolerates Ollama's cold model-load: the first /api/embed loads the
+	// model into memory and can exceed a few seconds, so a tight probe would
+	// falsely boot to the n-gram floor even with a working embedder.
+	embedClient, embedTier := llm.BuildEmbedder(context.Background(), cfg, 30*time.Second)
+	if embedTier.Mode == llm.EmbedModeProvider {
+		log.Info().Str("provider", embedTier.Provider).Str("model", embedTier.Model).Msg("embedding client configured")
+	} else {
+		// Hard-warn at boot: behavioral correction is running at lexical-floor
+		// strength, which the tier surfaces report as degraded. This is loud on
+		// purpose so an operator notices instead of silently shipping weak guards.
+		log.Warn().Str("detail", embedTier.Detail).Msg("embedder on n-gram fallback — behavioral correction at lexical-floor strength; run `roboticus models provision-embedder` for semantic-strength guards")
 	}
 	// Wire embedding client into the memory manager so that newly stored
 	// episodic and semantic memories are embedded at ingestion time.
@@ -654,8 +666,8 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 		mgr.PromoteSessionSummary(ctx, sessionID)
 	})
 	bootStep(9, steps, "Embeddings configured")
-	if embedProviderName != "" {
-		bootDetail("provider", embedProviderName)
+	if embedTier.Mode == llm.EmbedModeProvider {
+		bootDetail("provider", embedTier.Provider)
 	} else {
 		bootDetail("provider", "n-gram fallback (local)")
 	}
@@ -680,6 +692,16 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	})
 
 	eventBus := api.NewEventBus(256)
+	productKnowledgeSvc, productKnowledgeErr := productknowledge.NewServiceFromCandidates(
+		productknowledge.CandidateRoots(filepath.Join(core.ConfigDir(), "product-knowledge")),
+	)
+	if productKnowledgeErr != nil {
+		log.Warn().Err(productKnowledgeErr).Msg("product knowledge source unavailable")
+	} else {
+		log.Info().Str("root", productKnowledgeSvc.Root()).Msg("product knowledge source loaded")
+		tools.Register(agenttools.NewProductKnowledgeTool(productKnowledgeSvc))
+	}
+
 	pipe := pipeline.New(pipeline.PipelineDeps{
 		Store:     store,
 		LLM:       llmSvc,
@@ -726,6 +748,10 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 			tools:      tools,
 			promptBase: basePromptCfg,
 			skillNames: skillInv.Names,
+			access:     pipeline.ConfiguredAccessFromConfig(cfg),
+		},
+		Access: &capabilitySummaryAdapter{
+			access: pipeline.ConfiguredAccessFromConfig(cfg),
 		},
 		BGWorker:      bgWorker,
 		Embeddings:    embedClient,
@@ -739,6 +765,9 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 			Enabled:       cfg.Context.CheckpointEnabled,
 			IntervalTurns: cfg.Context.CheckpointIntervalTurns,
 		},
+		GroundingJudgeEnabled:   cfg.Agent.GroundingJudgeEnabled,
+		GroundingJudgeModel:     cfg.Agent.GroundingJudgeModel,
+		GroundingJudgeTimeoutMs: cfg.Agent.GroundingJudgeTimeoutMs,
 	})
 
 	bootStep(10, steps, "Pipeline assembled")
@@ -776,6 +805,8 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 		agenttools.RegisterPluginTools(tools, pluginRegistry)
 	}
 
+	inboundDeduper := db.NewInboundReceiptRepository(store)
+	var daemonRef *Daemon
 	appState := &api.AppState{
 		Store:           store,
 		Pipeline:        pipe,
@@ -783,6 +814,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 		LLM:             llmSvc,
 		Embeddings:      embedClient,
 		Config:          cfg,
+		ConfigPath:      opts.ConfigPath,
 		Keystore:        ks,
 		EventBus:        eventBus,
 		Approvals:       approvalMgr,
@@ -791,11 +823,35 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 		Plugins:         pluginRegistry,
 		TelegramWebhook: telegramWebhook,
 		WhatsAppWebhook: whatsAppWebhook,
+		InboundMessages: inboundDeduper,
 		ReloadSkills: func(ctx context.Context) error {
 			_, err := skillInv.Reload(ctx)
 			return err
 		},
+		ApplyAgencyRuntimeConfig: func(ctx context.Context, agencyCfg core.AgencyConfig) (map[string]any, error) {
+			if daemonRef == nil {
+				return nil, errors.New("daemon runtime unavailable")
+			}
+			return daemonRef.applyAgencyRuntimeConfig(ctx, agencyCfg)
+		},
 	}
+	appState.SetEmbeddingTier(embedTier)
+	// Reprovision: pull the local model if missing, then rebind the one shared
+	// embedClient in place. Every consumer — memory ingestion/retrieval, the
+	// pipeline behavioral guards, and the plugin/tool routes — holds this same
+	// *EmbeddingClient, so a single Rebind activates the semantic tier everywhere
+	// from the dashboard without a daemon restart and without re-pointing any
+	// holder. The reported tier is updated from the same resolution so it cannot
+	// drift from what the client actually runs.
+	appState.ReprovisionEmbedder = func(ctx context.Context) (llm.EmbeddingTier, error) {
+		if _, _, err := llm.EnsureEmbeddingModel(ctx, cfg, nil); err != nil {
+			return appState.CurrentEmbeddingTier(), err
+		}
+		tier := embedClient.Rebind(ctx, cfg, 30*time.Second)
+		appState.SetEmbeddingTier(tier)
+		return tier, nil
+	}
+	agencySvc := newAgencyService(cfg.Agency, store)
 
 	bootStep(11, steps, "Hippocampus, approvals, events ready")
 	log.Info().Msg("[startup 11/12] hippocampus, approvals, events ready")
@@ -823,23 +879,109 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	log.Info().Int64("startup_ms", time.Since(startupStart).Milliseconds()).Msg("[startup 12/12] daemon initialization complete")
 
 	daemonReady = true
-	return &Daemon{
-		cfg:          cfg,
-		store:        store,
-		llm:          llmSvc,
-		pipe:         pipe,
-		router:       router,
-		appState:     appState,
-		eventBus:     eventBus,
-		bgWorker:     bgWorker,
-		errBus:       errBus,
-		embedClient:  embedClient,
-		memMgr:       memMgr,
-		skillInv:     skillInv,
-		startupStart: startupStart,
-		errBusCancel: errBusCancel,
-		pidFilePath:  PIDFilePath(cfg),
-	}, nil
+	daemonRef = &Daemon{
+		cfg:            cfg,
+		configPath:     opts.ConfigPath,
+		store:          store,
+		llm:            llmSvc,
+		pipe:           pipe,
+		router:         router,
+		appState:       appState,
+		eventBus:       eventBus,
+		inboundDeduper: inboundDeduper,
+		bgWorker:       bgWorker,
+		errBus:         errBus,
+		embedClient:    embedClient,
+		memMgr:         memMgr,
+		skillInv:       skillInv,
+		agencySvc:      agencySvc,
+		agencyRunner:   pipe,
+		configWatcher:  newDaemonConfigWatcher(opts.ConfigPath, eventBus),
+		startupStart:   startupStart,
+		errBusCancel:   errBusCancel,
+		pidFilePath:    PIDFilePath(cfg),
+	}
+	return daemonRef, nil
+}
+
+func newAgencyService(cfg core.AgencyConfig, store *db.Store) *agency.Service {
+	return agency.NewService(
+		cfg,
+		db.NewAgencyRepository(store),
+		agency.NewSchedulerProvider(store),
+		agency.NewTaskProvider(store),
+		agency.NewMemoryProvider(store),
+	)
+}
+
+func registerWebTools(tools *agent.ToolRegistry, cfg core.WebToolsConfig) {
+	if tools == nil {
+		return
+	}
+	if cfg.WebSearchEnabled {
+		searchURL := strings.TrimSpace(cfg.WebSearchURL)
+		if !validWebSearchURL(searchURL) {
+			log.Warn().
+				Str("configured_url", cfg.WebSearchURL).
+				Msg("web_search disabled because no valid search API/gateway is configured")
+		} else if consumerSearchPageURL(searchURL) {
+			log.Warn().
+				Str("configured_url", cfg.WebSearchURL).
+				Msg("web_search disabled because consumer search pages are not supported search APIs")
+		} else {
+			registerAvailableTool(tools, agenttools.NewWebSearchTool(searchURL, cfg.WebSearchAPIKey))
+		}
+	}
+	if cfg.HTTPFetchEnabled {
+		registerAvailableTool(tools, agenttools.NewHTTPFetchTool())
+	}
+	if cfg.GholaEnabled {
+		registerAvailableTool(tools, agenttools.NewGholaTool(cfg.GholaPath))
+	}
+}
+
+func registerAvailableTool(registry *agent.ToolRegistry, tool agenttools.Tool) bool {
+	if registry == nil || tool == nil {
+		return false
+	}
+	if executableTool, ok := tool.(agenttools.ExecutableBackedTool); ok {
+		resolved, err := executableTool.ResolveExecutable()
+		if err != nil {
+			log.Warn().
+				Err(err).
+				Str("tool", tool.Name()).
+				Msg("executable-backed tool disabled because executable is unavailable")
+			return false
+		}
+		tool = executableTool.WithResolvedExecutable(resolved)
+	}
+	registry.Register(tool)
+	return true
+}
+
+func validWebSearchURL(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return false
+	}
+	parsed, err := url.Parse(trimmed)
+	return err == nil && parsed.Scheme != "" && parsed.Host != ""
+}
+
+func consumerSearchPageURL(raw string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(parsed.Hostname())
+	path := strings.ToLower(parsed.EscapedPath())
+	if strings.Contains(host, "duckduckgo.com") && host != "api.duckduckgo.com" {
+		return true
+	}
+	if (host == "google.com" || strings.HasSuffix(host, ".google.com")) && host != "www.googleapis.com" {
+		return true
+	}
+	return strings.Contains(path, "/html")
 }
 
 func buildPluginRegistry(cfg *core.Config) (*plugin.Registry, error) {
@@ -887,6 +1029,7 @@ func (d *Daemon) Start(s service.Service) error {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	d.cancel = cancel
+	d.runtimeCtx = ctx
 
 	log.Info().Str("agent", d.cfg.Agent.Name).Str("platform", service.Platform()).Int("port", d.cfg.Server.Port).Msg("roboticus starting")
 	d.lifecycleMu.Lock()
@@ -1072,7 +1215,7 @@ func validateServiceInstallInputs(configPath string) error {
 
 func isGoTestExecutable(path string) bool {
 	base := filepath.Base(path)
-	return strings.HasSuffix(base, ".test")
+	return strings.HasSuffix(base, ".test") || strings.HasSuffix(base, ".test.exe")
 }
 
 // Uninstall removes roboticus from the OS service manager.

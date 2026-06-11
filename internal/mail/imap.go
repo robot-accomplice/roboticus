@@ -1,0 +1,242 @@
+package mail
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/rs/zerolog/log"
+)
+
+const (
+	IMAPSearchUnseen = "unseen"
+	IMAPSearchAll    = "all"
+)
+
+func (s *Service) pollIMAP(_ context.Context, opts PollOptions) (PollReport, error) {
+	conn, err := imapDial(s.cfg.IMAPHost, s.cfg.IMAPPort, s.cfg.IMAPSecurity)
+	if err != nil {
+		return PollReport{}, fmt.Errorf("imap connect: %w", err)
+	}
+	defer func() { _ = conn.Close() }()
+
+	if s.cfg.OAuth2Token != "" {
+		xoauth2 := BuildXOAuth2Token(s.cfg.Username, s.cfg.OAuth2Token)
+		if err := imapCommand(conn, fmt.Sprintf("AUTHENTICATE XOAUTH2 %s", xoauth2)); err != nil {
+			return PollReport{}, fmt.Errorf("imap xoauth2 auth: %w", err)
+		}
+	} else if err := imapCommand(conn, fmt.Sprintf("LOGIN %q %q", s.cfg.Username, s.cfg.Password)); err != nil {
+		return PollReport{}, fmt.Errorf("imap login: %w", err)
+	}
+
+	if err := imapCommand(conn, "SELECT INBOX"); err != nil {
+		return PollReport{}, fmt.Errorf("imap select: %w", err)
+	}
+
+	criteria, err := imapSearchCriteria(opts.IMAPSearch)
+	if err != nil {
+		return PollReport{}, err
+	}
+	uids, err := imapSearch(conn, criteria)
+	if err != nil {
+		return PollReport{}, fmt.Errorf("imap search: %w", err)
+	}
+	report := PollReport{Searched: len(uids)}
+
+	for _, uid := range uids {
+		from, subject, body, err := imapFetch(conn, uid)
+		if err != nil {
+			log.Warn().Err(err).Int("uid", uid).Msg("mail: failed to fetch imap message")
+			continue
+		}
+		report.SampleSubjects = appendSampleSubject(report.SampleSubjects, subject)
+		if !s.isSenderAllowed(from) {
+			report.SkippedSender++
+			log.Debug().Str("from", from).Msg("mail: sender not in allowlist")
+			continue
+		}
+		if !subjectMatches(subject, opts.SubjectContains) {
+			report.SkippedSubject++
+			continue
+		}
+		s.PushMessage(InboundMessage{
+			ID:        fmt.Sprintf("email-imap-%d", uid),
+			From:      from,
+			Subject:   subject,
+			Body:      body,
+			Timestamp: time.Now(),
+			Metadata:  map[string]any{"subject": subject, "uid": uid, "protocol": "imap"},
+		})
+		if opts.MarkSeen {
+			_ = imapCommand(conn, fmt.Sprintf("STORE %d +FLAGS (\\Seen)", uid))
+		}
+	}
+
+	_ = imapCommand(conn, "LOGOUT")
+	return report, nil
+}
+
+type imapConn struct {
+	conn    interface{ Close() error }
+	scanner interface {
+		Scan() bool
+		Text() string
+	}
+	writer interface {
+		WriteString(string) (int, error)
+		Flush() error
+	}
+	tag int
+}
+
+func imapDial(host string, port int, security string) (*imapConn, error) {
+	conn, err := dialMailTransport(host, port, security)
+	if err != nil {
+		return nil, err
+	}
+	scanner := bufio.NewScanner(conn)
+	scanner.Buffer(make([]byte, 4096), MaxIMAPLineBytes)
+	writer := bufio.NewWriter(conn)
+	if scanner.Scan() {
+		log.Trace().Str("greeting", scanner.Text()).Msg("imap")
+	}
+	return &imapConn{conn: conn, scanner: scanner, writer: writer}, nil
+}
+
+func (c *imapConn) Close() error {
+	return c.conn.Close()
+}
+
+func imapCommand(c *imapConn, cmd string) error {
+	c.tag++
+	tag := fmt.Sprintf("A%03d", c.tag)
+	line := fmt.Sprintf("%s %s\r\n", tag, cmd)
+	if _, err := c.writer.WriteString(line); err != nil {
+		return fmt.Errorf("imap: write failed: %w", err)
+	}
+	if err := c.writer.Flush(); err != nil {
+		return fmt.Errorf("imap: flush failed: %w", err)
+	}
+	for c.scanner.Scan() {
+		text := c.scanner.Text()
+		if strings.HasPrefix(text, tag+" OK") {
+			return nil
+		}
+		if strings.HasPrefix(text, tag+" NO") || strings.HasPrefix(text, tag+" BAD") {
+			return fmt.Errorf("imap: %s", text)
+		}
+	}
+	return fmt.Errorf("imap: connection closed")
+}
+
+func imapSearchCriteria(search string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(search)) {
+	case "", IMAPSearchUnseen:
+		return "UNSEEN", nil
+	case IMAPSearchAll:
+		return "ALL", nil
+	default:
+		return "", fmt.Errorf("unsupported imap search %q (want unseen or all)", search)
+	}
+}
+
+func imapSearch(c *imapConn, criteria string) ([]int, error) {
+	c.tag++
+	tag := fmt.Sprintf("A%03d", c.tag)
+	if _, err := c.writer.WriteString(fmt.Sprintf("%s SEARCH %s\r\n", tag, criteria)); err != nil {
+		return nil, fmt.Errorf("imap: write failed: %w", err)
+	}
+	if err := c.writer.Flush(); err != nil {
+		return nil, fmt.Errorf("imap: flush failed: %w", err)
+	}
+
+	var uids []int
+	for c.scanner.Scan() {
+		text := c.scanner.Text()
+		if strings.HasPrefix(text, "* SEARCH") {
+			for _, p := range strings.Fields(text)[2:] {
+				var uid int
+				if _, err := fmt.Sscanf(p, "%d", &uid); err == nil {
+					uids = append(uids, uid)
+				}
+			}
+		}
+		if strings.HasPrefix(text, tag+" OK") {
+			return uids, nil
+		}
+		if strings.HasPrefix(text, tag+" NO") || strings.HasPrefix(text, tag+" BAD") {
+			return nil, fmt.Errorf("imap search: %s", text)
+		}
+	}
+	return nil, fmt.Errorf("imap: connection closed during search")
+}
+
+func subjectMatches(subject string, contains string) bool {
+	needle := strings.TrimSpace(contains)
+	if needle == "" {
+		return true
+	}
+	return strings.Contains(strings.ToLower(subject), strings.ToLower(needle))
+}
+
+func appendSampleSubject(samples []string, subject string) []string {
+	if len(samples) >= 5 {
+		return samples
+	}
+	subject = strings.TrimSpace(subject)
+	if subject == "" {
+		subject = "(empty subject)"
+	}
+	for _, existing := range samples {
+		if existing == subject {
+			return samples
+		}
+	}
+	return append(samples, subject)
+}
+
+func imapFetch(c *imapConn, uid int) (from, subject, body string, err error) {
+	c.tag++
+	tag := fmt.Sprintf("A%03d", c.tag)
+	if _, err := c.writer.WriteString(fmt.Sprintf("%s FETCH %d (BODY[HEADER.FIELDS (FROM SUBJECT)] BODY[TEXT])\r\n", tag, uid)); err != nil {
+		return "", "", "", fmt.Errorf("imap: write failed: %w", err)
+	}
+	if err := c.writer.Flush(); err != nil {
+		return "", "", "", fmt.Errorf("imap: flush failed: %w", err)
+	}
+
+	var inHeader, inBody bool
+	var headerBuf, bodyBuf strings.Builder
+	for c.scanner.Scan() {
+		text := c.scanner.Text()
+		if strings.HasPrefix(text, tag+" OK") {
+			break
+		}
+		if strings.HasPrefix(text, tag+" NO") || strings.HasPrefix(text, tag+" BAD") {
+			return "", "", "", fmt.Errorf("imap fetch: %s", text)
+		}
+		if strings.Contains(text, "HEADER.FIELDS") {
+			inHeader, inBody = true, false
+			continue
+		}
+		if strings.Contains(text, "BODY[TEXT]") {
+			inHeader, inBody = false, true
+			continue
+		}
+		if text == ")" {
+			inHeader, inBody = false, false
+			continue
+		}
+		if inHeader {
+			headerBuf.WriteString(text + "\n")
+		}
+		if inBody {
+			bodyBuf.WriteString(text + "\n")
+		}
+	}
+
+	from, subject = parseHeaderFields(headerBuf.String())
+	return from, subject, truncateBody(strings.TrimSpace(bodyBuf.String())), nil
+}

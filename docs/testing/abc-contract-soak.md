@@ -22,7 +22,7 @@ The baseline must be captured before additional ABC aggregation changes land.
 The baseline commit is the current pre-aggregation v1.0.8 state:
 
 ```text
-b20bb69b Remove dead code and group CLI root commands
+3f61c13c Remove dead code and group CLI root commands
 ```
 
 The after run must use the same scenario set, same model configuration, same
@@ -154,7 +154,7 @@ regression:
 Create an isolated baseline worktree so the release branch is not detached:
 
 ```bash
-git worktree add /tmp/roboticus-abc-baseline b20bb69b
+git worktree add /tmp/roboticus-abc-baseline 3f61c13c
 cd /tmp/roboticus-abc-baseline
 SOAK_SERVER_MODE=fresh SOAK_CLEAR_CACHE=1 SOAK_BYPASS_CACHE=1 SOAK_SESSION_ISOLATION=1 \
   SOAK_REPORT_PATH=/tmp/roboticus-abc-baseline.json \

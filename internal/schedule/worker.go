@@ -2,6 +2,7 @@ package schedule
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -18,6 +19,9 @@ type CronWorker struct {
 	interval   time.Duration
 	executor   CronExecutor
 	errBus     *core.ErrorBus
+
+	leaseDuration   time.Duration
+	leaseRenewEvery time.Duration
 }
 
 // CronExecutor defines how a cron job is executed.
@@ -33,12 +37,14 @@ func (f CronExecutorFunc) Execute(ctx context.Context, job *CronJob) error { ret
 // NewCronWorker creates a cron worker.
 func NewCronWorker(store *db.Store, instanceID string, interval time.Duration, executor CronExecutor, errBus *core.ErrorBus) *CronWorker {
 	return &CronWorker{
-		store:      store,
-		scheduler:  NewDurableScheduler(),
-		instanceID: instanceID,
-		interval:   interval,
-		executor:   executor,
-		errBus:     errBus,
+		store:           store,
+		scheduler:       NewDurableScheduler(),
+		instanceID:      instanceID,
+		interval:        interval,
+		executor:        executor,
+		errBus:          errBus,
+		leaseDuration:   60 * time.Second,
+		leaseRenewEvery: 20 * time.Second,
 	}
 }
 
@@ -74,8 +80,7 @@ func (w *CronWorker) tick(ctx context.Context) {
 			continue
 		}
 
-		// Acquire lease.
-		if !w.acquireLease(ctx, job.ID) {
+		if !w.claimJobExecution(ctx, job, now) {
 			continue
 		}
 		if err := w.executeJob(ctx, job, now); err != nil {
@@ -141,9 +146,9 @@ func (w *CronWorker) acquireLease(ctx context.Context, jobID string) bool {
 	// Atomically claim the job if unleased or if the previous lease has expired.
 	res, err := w.store.ExecContext(ctx,
 		`UPDATE cron_jobs
-		 SET lease_holder = ?, lease_expires_at = datetime('now', '+60 seconds')
+		 SET lease_holder = ?, lease_expires_at = datetime('now', ?)
 		 WHERE id = ? AND (lease_holder IS NULL OR lease_expires_at < datetime('now'))`,
-		w.instanceID, jobID)
+		w.instanceID, sqliteLeaseModifier(w.effectiveLeaseDuration()), jobID)
 	if err != nil {
 		return false
 	}
@@ -151,16 +156,53 @@ func (w *CronWorker) acquireLease(ctx context.Context, jobID string) bool {
 	return n > 0
 }
 
+func (w *CronWorker) claimJobExecution(ctx context.Context, job *CronJob, now time.Time) bool {
+	nextRun := w.scheduler.CalculateNextRun(job, now)
+	var nextRunStr *string
+	if nextRun != nil {
+		s := nextRun.UTC().Format(time.RFC3339)
+		nextRunStr = &s
+	}
+	res, err := w.store.ExecContext(ctx,
+		`UPDATE cron_jobs
+		 SET lease_holder = ?, lease_expires_at = datetime('now', ?), next_run_at = ?
+		 WHERE id = ? AND (lease_holder IS NULL OR lease_expires_at < datetime('now'))`,
+		w.instanceID, sqliteLeaseModifier(w.effectiveLeaseDuration()), nextRunStr, job.ID)
+	if err != nil {
+		w.reportSchedulerErr(err, "claim_job")
+		return false
+	}
+	n, _ := res.RowsAffected()
+	return n > 0
+}
+
+func (w *CronWorker) renewLease(ctx context.Context, jobID string) {
+	res, err := w.store.ExecContext(ctx,
+		`UPDATE cron_jobs SET lease_expires_at = datetime('now', ?)
+		 WHERE id = ? AND lease_holder = ?`,
+		sqliteLeaseModifier(w.effectiveLeaseDuration()), jobID, w.instanceID)
+	if err != nil {
+		w.reportSchedulerErr(err, "renew_lease")
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		log.Warn().Str("job_id", jobID).Str("instance", w.instanceID).Msg("cron worker: lease renewal found no matching held lease")
+	}
+}
+
 func (w *CronWorker) releaseLease(ctx context.Context, jobID string) {
 	if _, err := w.store.ExecContext(ctx,
 		`UPDATE cron_jobs SET lease_holder = NULL, lease_expires_at = NULL
 		 WHERE id = ? AND lease_holder = ?`,
 		jobID, w.instanceID); err != nil {
-		w.errBus.ReportIfErr(err, "scheduler", "release_lease", core.SevWarning)
+		w.reportSchedulerErr(err, "release_lease")
 	}
 }
 
 func (w *CronWorker) executeJob(ctx context.Context, job *CronJob, now time.Time) error {
+	stopLeaseRenewal := w.startLeaseRenewal(ctx, job.ID)
+	defer stopLeaseRenewal()
+
 	start := time.Now()
 	err := w.executor.Execute(ctx, job)
 	duration := time.Since(start)
@@ -185,6 +227,64 @@ func (w *CronWorker) executeJob(ctx context.Context, job *CronJob, now time.Time
 	w.resetRetry(ctx, job.ID)
 	w.updateLastRun(ctx, job, now)
 	return nil
+}
+
+func (w *CronWorker) startLeaseRenewal(ctx context.Context, jobID string) func() {
+	interval := w.effectiveLeaseRenewEvery()
+	renewCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-renewCtx.Done():
+				return
+			case <-ticker.C:
+				w.renewLease(renewCtx, jobID)
+			}
+		}
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
+}
+
+func (w *CronWorker) effectiveLeaseDuration() time.Duration {
+	if w.leaseDuration <= 0 {
+		return 60 * time.Second
+	}
+	return w.leaseDuration
+}
+
+func (w *CronWorker) effectiveLeaseRenewEvery() time.Duration {
+	if w.leaseRenewEvery > 0 {
+		return w.leaseRenewEvery
+	}
+	duration := w.effectiveLeaseDuration()
+	if duration < 3*time.Second {
+		return time.Second
+	}
+	return duration / 3
+}
+
+func sqliteLeaseModifier(duration time.Duration) string {
+	seconds := int64(duration / time.Second)
+	if duration%time.Second != 0 {
+		seconds++
+	}
+	if seconds < 1 {
+		seconds = 1
+	}
+	return fmt.Sprintf("+%d seconds", seconds)
+}
+
+func (w *CronWorker) reportSchedulerErr(err error, op string) {
+	if w.errBus != nil {
+		w.errBus.ReportIfErr(err, "scheduler", op, core.SevWarning)
+	}
 }
 
 func (w *CronWorker) loadEnabledJob(ctx context.Context, jobID string) (*CronJob, error) {
@@ -242,7 +342,7 @@ func (w *CronWorker) updateLastRun(ctx context.Context, job *CronJob, now time.T
 	if _, err := w.store.ExecContext(ctx,
 		`UPDATE cron_jobs SET last_run_at = ?, next_run_at = ? WHERE id = ?`,
 		now.UTC().Format(time.RFC3339), nextRunStr, job.ID); err != nil {
-		w.errBus.ReportIfErr(err, "scheduler", "update_last_run", core.SevWarning)
+		w.reportSchedulerErr(err, "update_last_run")
 	}
 }
 
@@ -284,7 +384,7 @@ func (w *CronWorker) handleRetry(ctx context.Context, job *CronJob, now time.Tim
 	if _, err := w.store.ExecContext(ctx,
 		`UPDATE cron_jobs SET retry_count = ?, next_run_at = ?, last_run_at = ? WHERE id = ?`,
 		newCount, retryStr, now.UTC().Format(time.RFC3339), job.ID); err != nil {
-		w.errBus.ReportIfErr(err, "scheduler", "handle_retry", core.SevWarning)
+		w.reportSchedulerErr(err, "handle_retry")
 	}
 
 	log.Debug().Str("job", job.Name).Int("retry", newCount).Time("retry_at", retryAt).Msg("cron job scheduled for retry")
@@ -294,6 +394,6 @@ func (w *CronWorker) handleRetry(ctx context.Context, job *CronJob, now time.Tim
 func (w *CronWorker) resetRetry(ctx context.Context, jobID string) {
 	if _, err := w.store.ExecContext(ctx,
 		`UPDATE cron_jobs SET retry_count = 0 WHERE id = ?`, jobID); err != nil {
-		w.errBus.ReportIfErr(err, "scheduler", "reset_retry", core.SevWarning)
+		w.reportSchedulerErr(err, "reset_retry")
 	}
 }

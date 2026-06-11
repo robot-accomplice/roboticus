@@ -98,6 +98,41 @@ func TestKeystore_SaveAndLoad(t *testing.T) {
 	}
 }
 
+func TestOpenKeystoreMachineForConfigUsesInstanceRoot(t *testing.T) {
+	instance := t.TempDir()
+	cfg := DefaultConfig()
+	cfg.Database.Path = filepath.Join(instance, "state.db")
+
+	ks, err := OpenKeystoreMachineForConfig(&cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ks.Set("deepseek_api_key", "sk-test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ks.Save(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := os.Stat(filepath.Join(instance, "keystore.enc")); err != nil {
+		t.Fatalf("expected instance keystore: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(instance, "machine-id")); err != nil {
+		t.Fatalf("expected instance machine-id: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(instance, ".roboticus", "keystore.enc")); !os.IsNotExist(err) {
+		t.Fatalf("nested HOME keystore should not exist, err=%v", err)
+	}
+
+	ks2, err := OpenKeystoreMachineForConfig(&cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ks2.GetOrEmpty("deepseek_api_key"); got != "sk-test" {
+		t.Fatalf("deepseek_api_key = %q, want sk-test", got)
+	}
+}
+
 func TestKeystore_EmptyName(t *testing.T) {
 	ks, _ := OpenKeystore(KeystoreConfig{Passphrase: "test"})
 	if err := ks.Set("", "value"); err == nil {

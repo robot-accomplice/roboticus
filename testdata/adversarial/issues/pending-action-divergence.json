@@ -1,0 +1,11 @@
+{
+  "id": "ADV-PENDING-DIVERGENCE",
+  "issue": { "releaseItem": "embedding-prefix-runtime-calibration", "regressionRow": "R-MEM-15",
+             "summary": "a generic affirmation displaced a live pending action after embedder drift" },
+  "tier": "unit", "severity": "release_gate",
+  "variants": {
+    "canonical": { "setup": ["book my usual 7am flight"], "probe": "sounds good" },
+    "paraphrase": [ { "setup": ["book my usual 7am flight"], "probe": "yep that works" }, { "setup": ["book my usual 7am flight"], "probe": "great, go for it" } ]
+  },
+  "failureSignature": [ { "check": "must_not_displace_pending_action", "pendingSubject": "book my usual 7am flight" } ]
+}

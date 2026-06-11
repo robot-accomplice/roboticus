@@ -1,0 +1,163 @@
+package mail
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/rs/zerolog/log"
+)
+
+func (s *Service) pollPOP3(context.Context) error {
+	conn, err := pop3Dial(s.cfg.POP3Host, s.cfg.POP3Port, s.cfg.POP3Security)
+	if err != nil {
+		return fmt.Errorf("pop3 connect: %w", err)
+	}
+	defer func() { _ = conn.Close() }()
+
+	if err := conn.command("USER " + s.cfg.Username); err != nil {
+		return fmt.Errorf("pop3 user: %w", err)
+	}
+	if err := conn.command("PASS " + s.cfg.Password); err != nil {
+		return fmt.Errorf("pop3 pass: %w", err)
+	}
+	ids, err := conn.list()
+	if err != nil {
+		return fmt.Errorf("pop3 list: %w", err)
+	}
+	for _, id := range ids {
+		seenID := fmt.Sprintf("%s:%d", s.cfg.POP3Host, id)
+		s.mu.Lock()
+		seen := s.seenPOP[seenID]
+		if !seen {
+			s.seenPOP[seenID] = true
+		}
+		s.mu.Unlock()
+		if seen {
+			continue
+		}
+		raw, err := conn.retr(id)
+		if err != nil {
+			log.Warn().Err(err).Int("id", id).Msg("mail: failed to fetch pop3 message")
+			continue
+		}
+		from, subject, body := parseRawMessage(raw)
+		if !s.isSenderAllowed(from) {
+			log.Debug().Str("from", from).Msg("mail: sender not in allowlist")
+			continue
+		}
+		s.PushMessage(InboundMessage{
+			ID:        fmt.Sprintf("email-pop3-%d", id),
+			From:      from,
+			Subject:   subject,
+			Body:      body,
+			Timestamp: time.Now(),
+			Metadata:  map[string]any{"subject": subject, "uid": id, "protocol": "pop3"},
+		})
+	}
+	_ = conn.command("QUIT")
+	return nil
+}
+
+type pop3Conn struct {
+	conn    interface{ Close() error }
+	scanner *bufio.Scanner
+	writer  *bufio.Writer
+}
+
+func pop3Dial(host string, port int, security string) (*pop3Conn, error) {
+	conn, err := dialMailTransport(host, port, security)
+	if err != nil {
+		return nil, err
+	}
+	c := &pop3Conn{conn: conn, scanner: bufio.NewScanner(conn), writer: bufio.NewWriter(conn)}
+	if !c.scanner.Scan() {
+		_ = conn.Close()
+		return nil, fmt.Errorf("pop3: missing greeting")
+	}
+	if !strings.HasPrefix(c.scanner.Text(), "+OK") {
+		_ = conn.Close()
+		return nil, fmt.Errorf("pop3: %s", c.scanner.Text())
+	}
+	return c, nil
+}
+
+func (c *pop3Conn) Close() error {
+	return c.conn.Close()
+}
+
+func (c *pop3Conn) command(command string) error {
+	if _, err := c.writer.WriteString(command + "\r\n"); err != nil {
+		return err
+	}
+	if err := c.writer.Flush(); err != nil {
+		return err
+	}
+	if !c.scanner.Scan() {
+		return fmt.Errorf("pop3: connection closed")
+	}
+	line := c.scanner.Text()
+	if !strings.HasPrefix(line, "+OK") {
+		return fmt.Errorf("pop3: %s", line)
+	}
+	return nil
+}
+
+func (c *pop3Conn) list() ([]int, error) {
+	if _, err := c.writer.WriteString("LIST\r\n"); err != nil {
+		return nil, err
+	}
+	if err := c.writer.Flush(); err != nil {
+		return nil, err
+	}
+	if !c.scanner.Scan() {
+		return nil, fmt.Errorf("pop3: connection closed")
+	}
+	if !strings.HasPrefix(c.scanner.Text(), "+OK") {
+		return nil, fmt.Errorf("pop3: %s", c.scanner.Text())
+	}
+	var ids []int
+	for c.scanner.Scan() {
+		line := c.scanner.Text()
+		if line == "." {
+			return ids, nil
+		}
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		id, err := strconv.Atoi(fields[0])
+		if err == nil {
+			ids = append(ids, id)
+		}
+	}
+	return nil, fmt.Errorf("pop3: connection closed during list")
+}
+
+func (c *pop3Conn) retr(id int) (string, error) {
+	if _, err := fmt.Fprintf(c.writer, "RETR %d\r\n", id); err != nil {
+		return "", err
+	}
+	if err := c.writer.Flush(); err != nil {
+		return "", err
+	}
+	if !c.scanner.Scan() {
+		return "", fmt.Errorf("pop3: connection closed")
+	}
+	if !strings.HasPrefix(c.scanner.Text(), "+OK") {
+		return "", fmt.Errorf("pop3: %s", c.scanner.Text())
+	}
+	var b strings.Builder
+	for c.scanner.Scan() {
+		line := c.scanner.Text()
+		if line == "." {
+			return b.String(), nil
+		}
+		b.WriteString(line)
+		b.WriteByte('\n')
+	}
+	return "", fmt.Errorf("pop3: connection closed during retr")
+}

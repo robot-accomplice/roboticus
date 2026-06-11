@@ -1,41 +1,27 @@
 package channels
 
 import (
-	"encoding/json"
+	"bytes"
+	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"roboticus/cmd/internal/testhelp"
 	"roboticus/internal/channelstate"
+	"roboticus/internal/core"
 	"roboticus/internal/db"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/viper"
 )
-
-func TestChannelsTestCmd_WithMockServer(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			t.Errorf("expected POST, got %s", r.Method)
-		}
-		if r.URL.Path != "/api/channels/slack/test" {
-			t.Errorf("unexpected path: %s", r.URL.Path)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"sent": true})
-	}))
-	defer cleanup()
-
-	err := channelsTestCmd.RunE(channelsTestCmd, []string{"slack"})
-	if err != nil {
-		t.Fatalf("channels test: %v", err)
-	}
-}
 
 func TestChannelsReadCmds_DoNotUseChannelsAPILoopback(t *testing.T) {
 	configureChannelsTestDB(t, seedChannelsRows)
 
 	apiCalls := 0
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	cleanup := testhelp.SetupForbiddenLoopbackTrap(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		apiCalls++
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
@@ -47,7 +33,13 @@ func TestChannelsReadCmds_DoNotUseChannelsAPILoopback(t *testing.T) {
 	}{
 		{name: "list", run: func() error { return channelsListCmd.RunE(channelsListCmd, nil) }},
 		{name: "health", run: func() error { return channelsHealthCmd.RunE(channelsHealthCmd, nil) }},
+		{name: "test", run: func() error { return channelsTestCmd.RunE(channelsTestCmd, []string{"telegram"}) }},
 		{name: "dead-letter", run: func() error { return channelsDeadLetterCmd.RunE(channelsDeadLetterCmd, nil) }},
+		{name: "replay", run: func() error { return channelsReplayCmd.RunE(channelsReplayCmd, []string{"dlq-1"}) }},
+		{name: "mail-smoke", run: func() error {
+			_, err := runMailSmoke(t.Context(), mailSmokeRunOptions{poll: true, timeout: time.Second})
+			return err
+		}},
 	}
 	for _, tt := range readCmds {
 		t.Run(tt.name, func(t *testing.T) {
@@ -61,6 +53,34 @@ func TestChannelsReadCmds_DoNotUseChannelsAPILoopback(t *testing.T) {
 	}
 }
 
+func TestMailSmoke_RequiresExplicitAction(t *testing.T) {
+	configureChannelsTestDB(t, nil)
+
+	_, err := runMailSmoke(t.Context(), mailSmokeRunOptions{})
+	if err == nil {
+		t.Fatalf("mail smoke without --poll or --send-to should fail")
+	}
+}
+
+func TestChannelsTestCmd_LocalProbe(t *testing.T) {
+	configureChannelsTestDB(t, nil)
+
+	result, err := testLocalChannel("telegram")
+	if err != nil {
+		t.Fatalf("test local channel: %v", err)
+	}
+	if result.Platform != "telegram" || !result.Configured || !result.Enabled {
+		t.Fatalf("unexpected channel probe: %#v", result)
+	}
+	if result.Note != "" {
+		t.Fatalf("service probe should not inject CLI-only note: %#v", result)
+	}
+	result.Note = channelProbeNote
+	if result.Note == "" || result.Note == "healthy" {
+		t.Fatalf("channel probe note must clarify non-delivery semantics: %#v", result)
+	}
+}
+
 func TestChannelsReadCmds_LocalState(t *testing.T) {
 	configureChannelsTestDB(t, seedChannelsRows)
 
@@ -68,7 +88,7 @@ func TestChannelsReadCmds_LocalState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read local channels: %v", err)
 	}
-	if !hasChannelStatus(channels, "telegram", "configured_enabled_live_unknown") {
+	if !hasChannelStatus(channels, "telegram", "missing_secret") {
 		t.Fatalf("unexpected local channels: %#v", channels)
 	}
 	deadLetters, err := readLocalDeadLetters(t.Context(), 50)
@@ -80,6 +100,58 @@ func TestChannelsReadCmds_LocalState(t *testing.T) {
 	}
 	if deadLetters.Entries[0].Channel != "telegram" || deadLetters.Entries[0].Error != "boom" {
 		t.Fatalf("unexpected dead letter: %#v", deadLetters.Entries[0])
+	}
+}
+
+func TestChannelsListCmd_UsesSharedTableGrammar(t *testing.T) {
+	configureChannelsTestDB(t, seedChannelsRows)
+	restoreOutput := captureChannelsStdout(t)
+	configureChannelsHumanOutput(t)
+
+	if err := channelsListCmd.RunE(channelsListCmd, nil); err != nil {
+		t.Fatalf("channels list: %v", err)
+	}
+	out := restoreOutput()
+	for _, required := range []string{"Channel", "Status", core.CLIRuleChar, "telegram", "missing_secret"} {
+		if !strings.Contains(out, required) {
+			t.Fatalf("channels list output missing %q:\n%s", required, out)
+		}
+	}
+}
+
+func TestChannelsHealthSingle_UsesSharedFieldGrammar(t *testing.T) {
+	configureChannelsTestDB(t, seedChannelsRows)
+	restoreOutput := captureChannelsStdout(t)
+	configureChannelsHumanOutput(t)
+
+	if err := channelsHealthCmd.RunE(channelsHealthCmd, []string{"telegram"}); err != nil {
+		t.Fatalf("channels health: %v", err)
+	}
+	out := restoreOutput()
+	for _, required := range []string{"Channel", "telegram", "Status", "missing_secret"} {
+		if !strings.Contains(out, required) {
+			t.Fatalf("channels health output missing %q:\n%s", required, out)
+		}
+	}
+}
+
+func TestChannelsReplayCmd_LocalState(t *testing.T) {
+	configureChannelsTestDB(t, seedChannelsRows)
+
+	result, err := replayLocalDeadLetter(t.Context(), "dlq-1")
+	if err != nil {
+		t.Fatalf("replay dead letter: %v", err)
+	}
+	if result["status"] != "replayed" || result["id"] != "dlq-1" {
+		t.Fatalf("unexpected replay result: %#v", result)
+	}
+
+	deadLetters, err := readLocalDeadLetters(t.Context(), 50)
+	if err != nil {
+		t.Fatalf("read dead letters: %v", err)
+	}
+	if deadLetters.Count != 0 || len(deadLetters.Entries) != 0 {
+		t.Fatalf("dead letters after replay = count %d entries %#v, want 0", deadLetters.Count, deadLetters.Entries)
 	}
 }
 
@@ -99,19 +171,6 @@ func hasChannelStatus(channels []channelstate.Channel, name string, status strin
 		}
 	}
 	return false
-}
-
-func TestChannelsTestCmd_ServerError(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusBadGateway)
-		_ = json.NewEncoder(w).Encode(map[string]any{"error": "channel unavailable"})
-	}))
-	defer cleanup()
-
-	err := channelsTestCmd.RunE(channelsTestCmd, []string{"discord"})
-	if err == nil {
-		t.Fatal("expected error for 502 response")
-	}
 }
 
 func configureChannelsTestDB(t *testing.T, seed func(*testing.T, *db.Store)) {
@@ -163,5 +222,39 @@ func seedChannelsRows(t *testing.T, store *db.Store) {
 		VALUES ('dlq-1', 'telegram', 'chat-1', 'hello', 'dead_letter', 5, 5, 'boom')`
 	if _, err := store.ExecContext(t.Context(), stmt); err != nil {
 		t.Fatalf("seed dead letter: %v", err)
+	}
+}
+
+func configureChannelsHumanOutput(t *testing.T) {
+	t.Helper()
+	oldJSON := viper.GetBool("json")
+	oldQuiet := viper.GetBool("quiet")
+	oldColor := viper.GetString("color")
+	viper.Set("json", false)
+	viper.Set("quiet", false)
+	viper.Set("color", "never")
+	t.Cleanup(func() {
+		viper.Set("json", oldJSON)
+		viper.Set("quiet", oldQuiet)
+		viper.Set("color", oldColor)
+	})
+}
+
+func captureChannelsStdout(t *testing.T) func() string {
+	t.Helper()
+	original := os.Stdout
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("pipe stdout: %v", err)
+	}
+	os.Stdout = writer
+	return func() string {
+		t.Helper()
+		_ = writer.Close()
+		os.Stdout = original
+		var buf bytes.Buffer
+		_, _ = io.Copy(&buf, reader)
+		_ = reader.Close()
+		return buf.String()
 	}
 }

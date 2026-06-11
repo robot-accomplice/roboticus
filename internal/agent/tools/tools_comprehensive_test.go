@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -41,47 +42,57 @@ func TestRiskLevel_String(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestResolvePath_AbsoluteInAllowed(t *testing.T) {
-	allowed := []string{"/opt/data"}
-	resolved, err := resolvePath("/workspace", "/opt/data/file.txt", allowed)
+	workspace := t.TempDir()
+	allowedRoot := testPathOutside(t, workspace, "opt", "data")
+	target := filepath.Join(allowedRoot, "file.txt")
+	allowed := []string{allowedRoot}
+	resolved, err := resolvePath(workspace, target, allowed)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if resolved != "/opt/data/file.txt" {
-		t.Errorf("resolved = %q", resolved)
+	if resolved != canonicalSandboxPath(target) {
+		t.Errorf("resolved = %q, want %q", resolved, canonicalSandboxPath(target))
 	}
 }
 
 func TestResolvePath_AbsoluteNotAllowed(t *testing.T) {
-	_, err := resolvePath("/workspace", "/etc/passwd", nil)
+	workspace := t.TempDir()
+	_, err := resolvePath(workspace, testPathOutside(t, workspace, "etc", "passwd"), nil)
 	if err == nil {
 		t.Error("expected error for absolute path not in allowed list")
 	}
 }
 
 func TestResolvePath_PathBoundaryCheck(t *testing.T) {
-	// Regression: allowed path "/data/vault" must NOT match "/data/vaultBackup".
-	allowed := []string{"/data/vault"}
-	_, err := resolvePath("/workspace", "/data/vaultBackup/secrets.txt", allowed)
+	workspace := t.TempDir()
+	allowedRoot := testPathOutside(t, workspace, "data", "vault")
+	siblingRoot := testPathOutside(t, workspace, "data", "vaultBackup")
+
+	// Regression: allowed root must NOT match a sibling whose name merely has
+	// the allowed root as a string prefix.
+	allowed := []string{allowedRoot}
+	_, err := resolvePath(workspace, filepath.Join(siblingRoot, "secrets.txt"), allowed)
 	if err == nil {
-		t.Error("expected error: /data/vaultBackup should not match allowed path /data/vault")
+		t.Errorf("expected error: %s should not match allowed path %s", siblingRoot, allowedRoot)
 	}
 
-	// But /data/vault/notes.md should pass.
-	resolved, err := resolvePath("/workspace", "/data/vault/notes.md", allowed)
+	// But a child of the allowed root should pass.
+	target := filepath.Join(allowedRoot, "notes.md")
+	resolved, err := resolvePath(workspace, target, allowed)
 	if err != nil {
 		t.Fatalf("unexpected error for path within allowed dir: %v", err)
 	}
-	if resolved != "/data/vault/notes.md" {
-		t.Errorf("resolved = %q, want /data/vault/notes.md", resolved)
+	if resolved != canonicalSandboxPath(target) {
+		t.Errorf("resolved = %q, want %q", resolved, canonicalSandboxPath(target))
 	}
 
 	// Exact match of allowed path itself should pass.
-	resolved, err = resolvePath("/workspace", "/data/vault", allowed)
+	resolved, err = resolvePath(workspace, allowedRoot, allowed)
 	if err != nil {
 		t.Fatalf("unexpected error for exact allowed path match: %v", err)
 	}
-	if resolved != "/data/vault" {
-		t.Errorf("resolved = %q, want /data/vault", resolved)
+	if resolved != canonicalSandboxPath(allowedRoot) {
+		t.Errorf("resolved = %q, want %q", resolved, canonicalSandboxPath(allowedRoot))
 	}
 }
 
@@ -389,19 +400,21 @@ func TestBashTool_TimeoutClamping(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestRuntimeContextTool_OutputContainsFields(t *testing.T) {
+	workspace := t.TempDir()
+	allowedRoot := testPathInside(t, workspace, "allowed")
 	tool := &RuntimeContextTool{}
 	tctx := &Context{
 		AgentID:      "agent-123",
 		SessionID:    "session-456",
-		Workspace:    "/test/workspace",
+		Workspace:    workspace,
 		Channel:      "telegram",
-		AllowedPaths: []string{"/opt", "/data"},
+		AllowedPaths: []string{allowedRoot},
 	}
 	result, err := tool.Execute(context.Background(), `{}`, tctx)
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
-	for _, want := range []string{"agent-123", "session-456", "/test/workspace", "telegram", "/opt"} {
+	for _, want := range []string{"agent-123", "session-456", workspace, "telegram", allowedRoot} {
 		if !strings.Contains(result.Output, want) {
 			t.Errorf("output missing %q", want)
 		}
@@ -414,11 +427,16 @@ func TestRuntimeContextTool_OutputContainsFields(t *testing.T) {
 
 func TestShellCommand(t *testing.T) {
 	name, args := shellCommand("echo hello")
-	// On non-windows, should use sh -c
-	if name != "sh" {
-		t.Errorf("name = %q, want sh", name)
+	wantName := "sh"
+	wantFlag := "-c"
+	if runtime.GOOS == "windows" {
+		wantName = "cmd"
+		wantFlag = "/C"
 	}
-	if len(args) != 2 || args[0] != "-c" || args[1] != "echo hello" {
+	if name != wantName {
+		t.Errorf("name = %q, want %s", name, wantName)
+	}
+	if len(args) != 2 || args[0] != wantFlag || args[1] != "echo hello" {
 		t.Errorf("args = %v", args)
 	}
 }
@@ -1107,6 +1125,9 @@ func TestCronTool_CreateAndList(t *testing.T) {
 	if !strings.Contains(result.Output, "daily-check") {
 		t.Errorf("output = %q", result.Output)
 	}
+	if !strings.Contains(result.Output, `task="run health check"`) {
+		t.Errorf("create output should contain task proof, got: %q", result.Output)
+	}
 
 	// List
 	result, err = tool.Execute(context.Background(), `{"action":"list"}`, tctx)
@@ -1118,6 +1139,15 @@ func TestCronTool_CreateAndList(t *testing.T) {
 	}
 	if !strings.Contains(result.Output, "run health check") {
 		t.Errorf("list should contain job task payload, got: %q", result.Output)
+	}
+	// Execution status must be present so the agent reports run history instead
+	// of confabulating "scheduled, therefore working". A just-created job has
+	// never run.
+	if !strings.Contains(result.Output, `"last_run":"never"`) {
+		t.Errorf("list must expose last_run=never for an unrun job, got: %q", result.Output)
+	}
+	if !strings.Contains(result.Output, `"last_status":"never_run"`) {
+		t.Errorf("list must expose last_status=never_run for an unrun job, got: %q", result.Output)
 	}
 }
 
@@ -1163,19 +1193,121 @@ func TestCronTool_CreateDerivesNameFromTask(t *testing.T) {
 	}
 }
 
+func TestCronTool_CreateNormalizesMisplacedMinuteCadence(t *testing.T) {
+	store := testutil.TempStore(t)
+	tool := &CronTool{}
+	tctx := &Context{Store: store, AgentID: "agent1"}
+
+	for _, schedule := range []string{"* * * * */5", "* * */5 * *"} {
+		result, err := tool.Execute(context.Background(),
+			fmt.Sprintf(`{"action":"create","name":"quiet ticker","schedule":%q,"task":"record tick"}`, schedule), tctx)
+		if err != nil {
+			t.Fatalf("create with misplaced cadence %q: %v", schedule, err)
+		}
+		if !strings.Contains(result.Output, "schedule=*/5 * * * *") {
+			t.Fatalf("expected canonical every-five-minutes schedule for %q, got: %s", schedule, result.Output)
+		}
+	}
+}
+
+func TestCronTool_CreateRejectsInvalidSchedule(t *testing.T) {
+	store := testutil.TempStore(t)
+	tool := &CronTool{}
+	tctx := &Context{Store: store, AgentID: "agent1"}
+
+	_, err := tool.Execute(context.Background(),
+		`{"action":"create","name":"daily-check","schedule":"not a cron","task":"run health check"}`, tctx)
+	if err == nil || !strings.Contains(err.Error(), "invalid cron expression") {
+		t.Fatalf("expected invalid cron expression error, got: %v", err)
+	}
+}
+
 func TestCronTool_ParameterSchemaRequiresCreatePayload(t *testing.T) {
 	tool := &CronTool{}
 	schema := string(tool.ParameterSchema())
 	for _, want := range []string{
 		`"const": "create"`,
 		`"required": ["schedule", "task"]`,
+		`"const": "run"`,
 		`"const": "delete"`,
 		`"required": ["id"]`,
+		"History returns recent run evidence",
+		"immediate scheduler pickup",
 		"ask for missing create inputs before calling",
 	} {
 		if !strings.Contains(schema+"\n"+tool.Description(), want) {
 			t.Fatalf("cron schema/description missing %q:\n%s\n%s", want, schema, tool.Description())
 		}
+	}
+}
+
+func TestCronTool_AcceptsSubcommandAlias(t *testing.T) {
+	store := testutil.TempStore(t)
+	tool := &CronTool{}
+	tctx := &Context{Store: store, AgentID: "agent1"}
+
+	result, err := tool.Execute(context.Background(), `{"subcommand":"list"}`, tctx)
+	if err != nil {
+		t.Fatalf("list with subcommand alias: %v", err)
+	}
+	if result.Output != "No cron jobs found." {
+		t.Fatalf("output = %q", result.Output)
+	}
+}
+
+func TestCronTool_HistoryReturnsRunEvidence(t *testing.T) {
+	store := testutil.TempStore(t)
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO cron_jobs (id, name, enabled, schedule_kind, schedule_expr, agent_id, payload_json)
+		 VALUES ('cron-history-1', 'morning-brief', 1, 'cron', '0 8 * * *', 'agent1', '{}')`); err != nil {
+		t.Fatalf("insert cron job: %v", err)
+	}
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO cron_runs (id, job_id, status, duration_ms, error_msg, timestamp)
+		 VALUES ('run-history-1', 'cron-history-1', 'success', 42, '', '2026-05-08T06:00:00Z')`); err != nil {
+		t.Fatalf("insert cron run: %v", err)
+	}
+
+	tool := &CronTool{}
+	result, err := tool.Execute(context.Background(), `{"action":"history","limit":5}`, &Context{Store: store})
+	if err != nil {
+		t.Fatalf("history: %v", err)
+	}
+	for _, want := range []string{"run-history-1", "cron-history-1", "success"} {
+		if !strings.Contains(result.Output, want) {
+			t.Fatalf("history output missing %q: %s", want, result.Output)
+		}
+	}
+}
+
+func TestCronTool_RunQueuesImmediateSchedulerPickup(t *testing.T) {
+	store := testutil.TempStore(t)
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO cron_jobs (id, name, enabled, schedule_kind, schedule_expr, agent_id, payload_json, next_run_at, retry_count)
+		 VALUES ('cron-run-1', 'missed-brief', 1, 'cron', '0 8 * * *', 'agent1', '{}', '2099-01-01T00:00:00Z', 2)`); err != nil {
+		t.Fatalf("insert cron job: %v", err)
+	}
+
+	tool := &CronTool{}
+	result, err := tool.Execute(context.Background(), `{"action":"run","id":"missed-brief"}`, &Context{Store: store})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if !strings.Contains(result.Output, "immediate scheduler pickup") {
+		t.Fatalf("run output should be explicit queue evidence, got: %s", result.Output)
+	}
+
+	var nextRun string
+	var retryCount int
+	if err := store.QueryRowContext(context.Background(),
+		`SELECT next_run_at, retry_count FROM cron_jobs WHERE id = 'cron-run-1'`).Scan(&nextRun, &retryCount); err != nil {
+		t.Fatalf("select cron job: %v", err)
+	}
+	if retryCount != 0 {
+		t.Fatalf("retry_count = %d, want 0", retryCount)
+	}
+	if nextRun == "" || strings.HasPrefix(nextRun, "2099-") {
+		t.Fatalf("next_run_at = %q, want immediate timestamp", nextRun)
 	}
 }
 
@@ -1500,6 +1632,18 @@ func TestDataTools_Integration(t *testing.T) {
 		t.Errorf("expected 1 row with level=2, got %d", len(rows))
 	}
 
+	// Query with a parameterized string predicate.
+	result, err = qt.Execute(context.Background(), `{"table":"logs","query":"msg LIKE \"wor%\" AND level >= 2"}`, tctx)
+	if err != nil {
+		t.Fatalf("query with bounded predicates: %v", err)
+	}
+	if err := json.Unmarshal([]byte(result.Output), &rows); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(rows) != 1 || rows[0]["msg"] != "world" {
+		t.Errorf("expected world row from bounded predicate, got %#v", rows)
+	}
+
 	// Query empty result
 	result, err = qt.Execute(context.Background(), `{"table":"logs","query":"level = 999"}`, tctx)
 	if err != nil {
@@ -1507,6 +1651,49 @@ func TestDataTools_Integration(t *testing.T) {
 	}
 	if result.Output != "[]" {
 		t.Errorf("expected empty array, got: %q", result.Output)
+	}
+}
+
+func TestQueryTableTool_RejectsRawSQLPredicateInjection(t *testing.T) {
+	store := testutil.TempStore(t)
+	tctx := &Context{Store: store, AgentID: "bot1"}
+
+	ct := &CreateTableTool{}
+	_, err := ct.Execute(context.Background(),
+		`{"name":"logs","description":"Event logs","columns":[{"name":"msg","type":"TEXT"},{"name":"level","type":"INTEGER"}]}`, tctx)
+	if err != nil {
+		t.Fatalf("create table: %v", err)
+	}
+
+	qt := &QueryTableTool{}
+	_, err = qt.Execute(context.Background(),
+		`{"table":"logs","query":"level = 2 UNION SELECT name, sql FROM sqlite_master"}`, tctx)
+	if err == nil {
+		t.Fatal("expected raw SQL injection predicate to be rejected")
+	}
+	if !strings.Contains(err.Error(), "invalid query predicate") {
+		t.Fatalf("error = %q, want invalid query predicate", err)
+	}
+}
+
+func TestQueryTableTool_RejectsUnregisteredPredicateColumn(t *testing.T) {
+	store := testutil.TempStore(t)
+	tctx := &Context{Store: store, AgentID: "bot1"}
+
+	ct := &CreateTableTool{}
+	_, err := ct.Execute(context.Background(),
+		`{"name":"logs","description":"Event logs","columns":[{"name":"msg","type":"TEXT"}]}`, tctx)
+	if err != nil {
+		t.Fatalf("create table: %v", err)
+	}
+
+	qt := &QueryTableTool{}
+	_, err = qt.Execute(context.Background(), `{"table":"logs","query":"secret = 'x'"}`, tctx)
+	if err == nil {
+		t.Fatal("expected unregistered predicate column to be rejected")
+	}
+	if !strings.Contains(err.Error(), "not registered") {
+		t.Fatalf("error = %q, want unregistered column", err)
 	}
 }
 
@@ -1575,10 +1762,10 @@ func TestWebSearchTool_EmptyQuery(t *testing.T) {
 	}
 }
 
-func TestWebSearchTool_DefaultURL(t *testing.T) {
+func TestWebSearchTool_NoDefaultConsumerSearchURL(t *testing.T) {
 	tool := NewWebSearchTool("", "")
-	if tool.searchURL != defaultWebSearchURL {
-		t.Errorf("default URL = %q", tool.searchURL)
+	if tool.searchURL != "" {
+		t.Errorf("default URL = %q, want empty until configured", tool.searchURL)
 	}
 }
 
@@ -1602,6 +1789,30 @@ func TestWebSearchTool_Success(t *testing.T) {
 		t.Fatalf("execute: %v", err)
 	}
 	if !strings.Contains(result.Output, "Result 1") {
+		t.Errorf("output = %q", result.Output)
+	}
+}
+
+func TestWebSearchTool_AllowsConfiguredSearchAPIPath(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/search" {
+			t.Errorf("path = %q, want /search", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"results": []map[string]string{
+				{"title": "API Result", "url": "https://example.com", "content": "Configured gateway content"},
+			},
+		})
+	}))
+	defer srv.Close()
+
+	tool := NewWebSearchTool(srv.URL+"/search", "")
+	result, err := tool.Execute(context.Background(), `{"query":"test query"}`, &Context{})
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if !strings.Contains(result.Output, "API Result") {
 		t.Errorf("output = %q", result.Output)
 	}
 }
@@ -1830,7 +2041,7 @@ func TestAllToolRiskLevels(t *testing.T) {
 // WebSearchTool - non-JSON response (fallback path)
 // ---------------------------------------------------------------------------
 
-func TestWebSearchTool_NonJSONResponse(t *testing.T) {
+func TestWebSearchTool_NonJSONResponseFails(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
 		_, _ = w.Write([]byte("plain text response"))
@@ -1838,38 +2049,21 @@ func TestWebSearchTool_NonJSONResponse(t *testing.T) {
 	defer srv.Close()
 
 	tool := NewWebSearchTool(srv.URL, "")
-	result, err := tool.Execute(context.Background(), `{"query":"test"}`, &Context{})
-	if err != nil {
-		t.Fatalf("execute: %v", err)
-	}
-	// Non-JSON gets returned raw after failed unmarshal
-	if !strings.Contains(result.Output, "plain text response") {
-		t.Errorf("output = %q", result.Output)
+	_, err := tool.Execute(context.Background(), `{"query":"test"}`, &Context{})
+	if err == nil || !strings.Contains(err.Error(), "non-JSON") {
+		t.Fatalf("error = %v, want non-JSON search API error", err)
 	}
 }
 
-func TestWebSearchTool_HTMLResponseParsesSearchResults(t *testing.T) {
-	htmlBody := `<html><body>
-		<a rel="nofollow" class="result__a" href="/l/?uddg=https%3A%2F%2Fexample.com%2Falpha">Alpha <b>Result</b></a>
-		<a rel="nofollow" class="result__a" href="https://example.org/beta">Beta Result</a>
-	</body></html>`
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("q") != "alpha" {
-			t.Errorf("query = %q", r.URL.Query().Get("q"))
-		}
-		w.Header().Set("Content-Type", "text/html")
-		_, _ = w.Write([]byte(htmlBody))
-	}))
-	defer srv.Close()
-
-	tool := NewWebSearchTool(srv.URL+"/html/", "")
-	result, err := tool.Execute(context.Background(), `{"query":"alpha","num_results":2}`, &Context{})
-	if err != nil {
-		t.Fatalf("execute: %v", err)
-	}
-	for _, want := range []string{"Alpha Result", "https://example.com/alpha", "Beta Result", "https://example.org/beta"} {
-		if !strings.Contains(result.Output, want) {
-			t.Fatalf("HTML search output missing %q: %q", want, result.Output)
+func TestWebSearchTool_ConsumerSearchPageURLFails(t *testing.T) {
+	for _, rawURL := range []string{
+		"https://html.duckduckgo.com/html/",
+		"https://www.google.com/search",
+	} {
+		tool := NewWebSearchTool(rawURL, "")
+		_, err := tool.Execute(context.Background(), `{"query":"alpha","num_results":2}`, &Context{})
+		if err == nil || !strings.Contains(err.Error(), "configured JSON search API") {
+			t.Fatalf("%s error = %v, want configured JSON search API error", rawURL, err)
 		}
 	}
 }

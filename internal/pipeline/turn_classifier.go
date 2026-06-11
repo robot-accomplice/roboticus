@@ -1,0 +1,384 @@
+package pipeline
+
+import (
+	"context"
+	"strings"
+	"sync"
+
+	"roboticus/internal/llm"
+)
+
+// TurnClassifier replaces the phrase-list turn/intent heuristics with embedding
+// centroids, reusing the GuardSemanticClassifier machinery (computeCentroid, the
+// classification embed task, cosine margins, sync.Once-cached centroids, single
+// per-turn embed). It classifies the USER turn; routing decisions read its margins
+// and stay deterministic in code.
+//
+// First head: REQUIRES_TOOL vs SELF_CONTAINED — does the turn's truthful answer or
+// action need a tool call (current/mutable/external state: scheduled jobs, tasks,
+// files, balances, live web data) rather than the model's own knowledge? This is
+// the proactive fix for the fallback degradation: a tool-grounded turn forces
+// tool_choice=required so a weak/non-thinking model is made to call the tool instead
+// of narrating — and it generalizes across tools rather than keyword-matching "cron".
+//
+// Determinism mirrors GuardSemanticClassifier: with the local n-gram fallback the
+// margins are deterministic but lexical; real separation (paraphrases) is validated
+// by the embedder soak under the pinned runtime, not by unit tests.
+type TurnClassifier struct {
+	ec                *llm.EmbeddingClient
+	once              sync.Once
+	requiresTool      []float32
+	selfContained     []float32
+	topicShift        []float32
+	topicContinuation []float32
+	intentAction      []float32
+	intentQuestion    []float32
+	intentSocial      []float32
+	schedulingTurn    []float32
+	liveWebTurn       []float32
+}
+
+// NewTurnClassifier builds a classifier over the given embedding client. A nil
+// client yields a classifier that returns zero margins (callers fall back to the
+// existing deterministic heuristics).
+func NewTurnClassifier(ec *llm.EmbeddingClient) *TurnClassifier {
+	return &TurnClassifier{ec: ec}
+}
+
+// requiresToolExemplars: turns whose truthful answer/action needs a tool call —
+// current/mutable/external state the model cannot know from its own weights or the
+// conversation. Domain-spanning (scheduling, tasks, files, wallet, live web) so the
+// centroid captures "needs a tool", not any one tool's vocabulary.
+var requiresToolExemplars = []string{
+	"what's the status of your scheduled jobs?",
+	"are your cron jobs healthy or stalled?",
+	"trigger the daily briefing job right now",
+	"rerun the news monitor now",
+	"when did the health check last run?",
+	"list your open tasks",
+	"how many markdown files are in the vault?",
+	"what files are in your working directory?",
+	"what is my wallet balance right now?",
+	"what's the current price of ETH?",
+	"what's the weather in Geneva right now?",
+	"check the latest news about that company",
+	"read the config file and tell me the timeout",
+	"how many cron jobs are enabled?",
+}
+
+// selfContainedExemplars: turns answerable from the model's own knowledge or the
+// conversation — no tool required.
+var selfContainedExemplars = []string{
+	"explain how TCP congestion control works",
+	"write a haiku about the ocean",
+	"what's the capital of France?",
+	"what do you think about this approach?",
+	"summarize what we just discussed",
+	"what's the difference between a list and a tuple?",
+	"tell me a joke",
+	"rephrase that more concisely",
+	"why is the sky blue?",
+	"give me three ideas for a team name",
+	"what are the tradeoffs of microservices?",
+	"translate this sentence into French",
+}
+
+// topicShiftExemplars: turns that abandon the prior thread for a new subject —
+// explicitly announced or implicit. A topic-shift turn starts a fresh obligation
+// and must not inherit the prior turn's live-info/web-read routing. This head
+// generalizes the signalsTopicChange marker list to paraphrases the magic words
+// miss ("enough about that", "set that aside", "before I forget — different thing").
+var topicShiftExemplars = []string{
+	"let's move on to another subject: how are your cron jobs doing?",
+	"enough about that — what's in my task list?",
+	"set that aside for now and show me the wallet instead",
+	"okay, different thing entirely: how does your memory system work?",
+	"changing gears — what files are in the workspace?",
+	"forget the weather, tell me about your scheduled jobs",
+	"that's all I needed on that. now, about the database backups",
+	"new topic: what's your update policy?",
+	"putting that aside, I want to talk about security",
+	"before I forget, something unrelated — is the server healthy?",
+	"let's drop this and look at the budget numbers",
+	"switching to something else: any open alerts?",
+}
+
+// topicContinuationExemplars: turns that stay on the prior thread — corrections,
+// refinements, follow-ups, and evidence requests. These are the turns the
+// fresh-external-info inheritance exists FOR (a misheard city, a follow-up about
+// sources), so a false topic-shift here is the regression vector: it would drop
+// the prior live-info routing exactly when it is needed.
+var topicContinuationExemplars = []string{
+	"no, I meant the one in Switzerland",
+	"actually, it's spelled M-E-Y-R-I-N",
+	"you misheard me — the city is Meyrin, not Mayran",
+	"what about tomorrow?",
+	"and in fahrenheit?",
+	"show me the sources you used for that",
+	"can you double-check that number?",
+	"hmm, try again with the official site",
+	"that's not right, look it up again",
+	"same thing but for next week",
+	"include the citation links this time",
+	"correction: I asked about the morning, not the evening",
+}
+
+// intentActionExemplars: imperative/command turns — the user wants something
+// DONE. Phrasing-diverse and deliberately including short imperatives without
+// the classifyIntent taskMarkers verbs: the proven live misroute was a short
+// action turn ("rerun the daily briefing now") matching no marker and falling
+// through to the <50-char conversational default (social mode, zero tools).
+var intentActionExemplars = []string{
+	"get the nightly report job going again",
+	"rerun that briefing for me",
+	"fire off the backup now",
+	"post the summary to the channel",
+	"queue a scan for tonight",
+	"stop the indexer",
+	"bump the log level to debug",
+	"archive last month's reports",
+	"I need the report regenerated",
+	"make sure the backup actually runs tonight",
+	"wipe the temp folder",
+	"have the watchdog restart itself",
+}
+
+// intentQuestionExemplars: information-seeking turns — the user wants to KNOW.
+// Mixes tool-backed and knowledge questions so the centroid captures the
+// question speech act, not the requires-tool axis (that is head 1's job).
+var intentQuestionExemplars = []string{
+	"when did the last backup run?",
+	"what's the difference between a VM and a container?",
+	"how many jobs are scheduled?",
+	"why did the deploy fail?",
+	"which model are you using right now?",
+	"where do you store your memories?",
+	"what would happen if I disabled the cache?",
+	"is the indexer still running?",
+	"how does your retry logic work?",
+	"who created this task?",
+}
+
+// intentSocialExemplars: phatic/social turns — greetings, thanks, banter. No
+// information or action obligation.
+var intentSocialExemplars = []string{
+	"hey, how's it going?",
+	"good morning!",
+	"thanks, that's all for now",
+	"haha nice one",
+	"you did great today",
+	"happy friday!",
+	"ok cool",
+	"no worries, take your time",
+	"just checking in",
+	"talk later",
+}
+
+// schedulingTurnExemplars: turns about the agent's OWN scheduler — job status,
+// cadence, mutations — phrased without the looksLikeSchedulingTask markers
+// ("cron", "schedule ", "ticker"). The live bug class: such turns either missed
+// the scheduling profile or, when they also smelled like live info, lost the
+// scheduling-vs-web tie (web-read wins by case order) and routed to web tools.
+var schedulingTurnExemplars = []string{
+	"is the nightly briefing still going out on time?",
+	"the morning digest never arrived today",
+	"push the cleanup to 3am",
+	"how often does the backup actually fire?",
+	"pause the hourly summary while I'm traveling",
+	"did the weekly report job fire on monday?",
+	"move the maintenance window to the weekend",
+	"why did this morning's briefing come twice?",
+	"make the digest daily instead of weekly",
+	"which of your recurring jobs failed recently?",
+}
+
+// liveWebTurnExemplars: turns needing genuinely external/public live data —
+// the web-read profile's home turf.
+var liveWebTurnExemplars = []string{
+	"what's the latest on the franc exchange rate?",
+	"any news from the security wires this morning?",
+	"look up the weather in Basel",
+	"what are people saying about the new release?",
+	"check the provider's status page",
+	"find the current price of bitcoin",
+	"what happened in the markets overnight?",
+	"search for recent CVEs affecting sqlite",
+	"is the airline reporting delays out of Geneva today?",
+	"pull the headline inflation number for May",
+}
+
+func (c *TurnClassifier) ensureCentroids(ctx context.Context) {
+	c.once.Do(func() {
+		c.requiresTool = computeCentroid(ctx, c.ec, requiresToolExemplars)
+		c.selfContained = computeCentroid(ctx, c.ec, selfContainedExemplars)
+		c.topicShift = computeCentroid(ctx, c.ec, topicShiftExemplars)
+		c.topicContinuation = computeCentroid(ctx, c.ec, topicContinuationExemplars)
+		c.intentAction = computeCentroid(ctx, c.ec, intentActionExemplars)
+		c.intentQuestion = computeCentroid(ctx, c.ec, intentQuestionExemplars)
+		c.intentSocial = computeCentroid(ctx, c.ec, intentSocialExemplars)
+		c.schedulingTurn = computeCentroid(ctx, c.ec, schedulingTurnExemplars)
+		c.liveWebTurn = computeCentroid(ctx, c.ec, liveWebTurnExemplars)
+	})
+}
+
+// TurnClassification carries the per-head margins for a user turn. Additional heads
+// (topic-shift vs correction, intent action/question/social, focused profiles) are
+// added here as they earn a soak number.
+type TurnClassification struct {
+	// Classified is true when a real embedding classification ran. The zero
+	// value (no classifier / embed failure) must read as "no signal": with a
+	// negative threshold (TurnIntentQuestionThreshold) a zero margin would
+	// otherwise satisfy the cut and fire the rescue on every turn.
+	Classified bool
+	// RequiresToolMargin is cos(turn, requiresTool) - cos(turn, selfContained).
+	// Positive leans tool-grounded.
+	RequiresToolMargin float64
+	// TopicShiftMargin is cos(turn, topicShift) - cos(turn, topicContinuation).
+	// Positive leans "this turn abandons the prior thread for a new subject".
+	TopicShiftMargin float64
+	// IntentActionMargin is cos(turn, intentAction) minus the best competing
+	// intent centroid (question or social). Positive leans "the user wants
+	// something done".
+	IntentActionMargin float64
+	// IntentQuestionMargin is cos(turn, intentQuestion) minus the best competing
+	// intent centroid (action or social). Positive leans information-seeking.
+	IntentQuestionMargin float64
+	// SchedulingVsWebMargin is cos(turn, schedulingTurn) - cos(turn, liveWebTurn).
+	// Positive leans "this is about the agent's own scheduler", negative leans
+	// "this needs live public web data".
+	SchedulingVsWebMargin float64
+}
+
+// TurnRequiresToolThreshold is the minimum REQUIRES_TOOL margin for a turn to be
+// treated as tool-grounded. Calibrated against the pinned nomic-embed-text embedder
+// via TestTurnClassifierCalibrationSoak: on the held-out set the classes separated
+// cleanly (REQUIRES_TOOL min +0.0236, SELF_CONTAINED max -0.0145; gap 0.038, F1 1.0),
+// so the cut is the gap midpoint (~0.0046), rounded to 0.005 — every held-out
+// tool-grounded turn clears it and every self-contained turn falls below, with margin
+// on both sides. Re-derive if the embedder model/prefix/runtime pin changes (the
+// embedding_version fingerprint forces this).
+const TurnRequiresToolThreshold = 0.005
+
+// RequiresToolGrounding reports whether the turn's truthful answer/action needs a
+// tool call, so the pipeline should force tool_choice=required rather than let a
+// weak model narrate.
+func (tc TurnClassification) RequiresToolGrounding() bool {
+	return tc.RequiresToolMargin >= TurnRequiresToolThreshold
+}
+
+// TurnTopicShiftThreshold is the minimum TOPIC_SHIFT margin for a turn to be
+// treated as a subject change that breaks live-info inheritance. The lexical
+// signalsTopicChange marker list remains the floor (explicit announcements always
+// count); this head only EXTENDS detection to paraphrases, so its false-positive
+// cost is the regression vector — a correction/follow-up misread as a shift loses
+// the prior web-read routing exactly when it is needed. Calibrated against the
+// pinned nomic-embed-text embedder via TestTurnTopicShiftCalibrationSoak: held-out
+// shifts (no lexical markers) min +0.0100, continuations (corrections/follow-ups)
+// max -0.0143; gap 0.0244, F1 1.0 across the gap. The cut sits in the upper half
+// of the gap (precision bias: +0.0193 clearance above the worst continuation vs
+// 0.005 below the weakest shift) because the lexical floor already catches
+// explicit shifts and a false shift is costlier than a missed paraphrase.
+// The soak asserts no held-out continuation crosses this value. Re-derive if the
+// embedder model/prefix/runtime pin changes.
+const TurnTopicShiftThreshold = 0.005
+
+// SignalsTopicShift reports whether the turn semantically reads as abandoning the
+// prior thread for a new subject (paraphrase coverage beyond the lexical markers).
+func (tc TurnClassification) SignalsTopicShift() bool {
+	return tc.TopicShiftMargin >= TurnTopicShiftThreshold
+}
+
+// TurnIntentActionThreshold / TurnIntentQuestionThreshold gate the semantic
+// rescue of classifyIntent's weak fallthrough defaults (<50-char conversational
+// and trailing general). They only UPGRADE a fallthrough to task/question —
+// strong lexical results (social detection, artifact contracts, marker hits) are
+// never overridden — so the false-positive cost is a chatty turn routed as a
+// task (tool access it doesn't need) rather than a lost capability.
+//
+// Calibrated against the pinned nomic-embed-text embedder via
+// TestTurnIntentCalibrationSoak. Action head: held-out marker-less imperatives
+// ActionMargin min +0.0332; the strongest competitor is an operational QUESTION
+// at +0.0103 (questions and commands about jobs/systems sit close), social max
+// -0.0324. The cut 0.02 is the question/action gap midpoint — action is checked
+// FIRST in the fallthrough, so it must not capture ambiguous questions.
+// Question head: margins are vs the BEST competitor, and operational questions
+// can lose narrowly to the action centroid (held-out question min -0.0103) while
+// social stays far below (max -0.0650, action set max -0.0332). The cut -0.02 is
+// therefore deliberately negative: it admits near-tie questions (checked only
+// AFTER the action rescue declines) while keeping 0.025+ clearance over social.
+// The soak asserts all four boundaries at the shipped values. Re-derive on
+// embedder change.
+const (
+	TurnIntentActionThreshold   = 0.02
+	TurnIntentQuestionThreshold = -0.02
+)
+
+// LeansAction reports whether the turn semantically reads as an imperative the
+// user wants executed (rescues marker-less short imperatives from the
+// conversational fallthrough). Requires a real classification: the zero value
+// must never fire a rescue.
+func (tc TurnClassification) LeansAction() bool {
+	return tc.Classified && tc.IntentActionMargin >= TurnIntentActionThreshold
+}
+
+// LeansQuestion reports whether the turn semantically reads as
+// information-seeking. Requires a real classification — the threshold is
+// negative, so an unclassified zero margin would otherwise always pass.
+func (tc TurnClassification) LeansQuestion() bool {
+	return tc.Classified && tc.IntentQuestionMargin >= TurnIntentQuestionThreshold
+}
+
+// TurnSchedulingThreshold is the minimum SCHEDULING_VS_WEB margin for a turn to
+// (a) count as a scheduling turn when the looksLikeSchedulingTask markers miss
+// it, and (b) win the scheduling-vs-web tie that web-read otherwise takes by
+// case order — except when the turn carries an explicit URL, which is
+// unambiguously web. Calibrated against the pinned nomic-embed-text embedder
+// via TestTurnSchedulingVsWebCalibrationSoak: held-out marker-less scheduler
+// turns min +0.0292, live-web turns max -0.0149 (gap 0.0441, clean separation);
+// the cut 0.02 sits in the gap, biased toward the scheduling side for precision
+// (~0.035 clearance over the strongest web turn vs ~0.009 under the weakest
+// scheduler turn) — hijacking a genuine web request to the 4-tool scheduling
+// envelope is the costlier error. The soak asserts both boundaries at the
+// shipped value. Re-derive on embedder change.
+const TurnSchedulingThreshold = 0.02
+
+// LeansScheduling reports whether the turn semantically reads as being about
+// the agent's own scheduler rather than live public web data.
+func (tc TurnClassification) LeansScheduling() bool {
+	return tc.Classified && tc.SchedulingVsWebMargin >= TurnSchedulingThreshold
+}
+
+// Classify embeds the user turn once and returns its head margins. Returns the zero
+// TurnClassification (all margins 0) when the classifier or embedding client is nil,
+// the text is blank, or a centroid could not be computed — callers then fall back to
+// the existing deterministic heuristics rather than acting on an uncalibrated score.
+func (c *TurnClassifier) Classify(ctx context.Context, userText string) TurnClassification {
+	var out TurnClassification
+	if c == nil || c.ec == nil || strings.TrimSpace(userText) == "" {
+		return out
+	}
+	c.ensureCentroids(ctx)
+	if c.requiresTool == nil || c.selfContained == nil {
+		return out
+	}
+	vec, err := c.ec.EmbedSingle(ctx, userText, llm.TaskClassification)
+	if err != nil {
+		return out
+	}
+	out.Classified = true
+	out.RequiresToolMargin = llm.CosineSimilarity(vec, c.requiresTool) - llm.CosineSimilarity(vec, c.selfContained)
+	if c.topicShift != nil && c.topicContinuation != nil {
+		out.TopicShiftMargin = llm.CosineSimilarity(vec, c.topicShift) - llm.CosineSimilarity(vec, c.topicContinuation)
+	}
+	if c.intentAction != nil && c.intentQuestion != nil && c.intentSocial != nil {
+		action := llm.CosineSimilarity(vec, c.intentAction)
+		question := llm.CosineSimilarity(vec, c.intentQuestion)
+		social := llm.CosineSimilarity(vec, c.intentSocial)
+		out.IntentActionMargin = action - max(question, social)
+		out.IntentQuestionMargin = question - max(action, social)
+	}
+	if c.schedulingTurn != nil && c.liveWebTurn != nil {
+		out.SchedulingVsWebMargin = llm.CosineSimilarity(vec, c.schedulingTurn) - llm.CosineSimilarity(vec, c.liveWebTurn)
+	}
+	return out
+}

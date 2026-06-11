@@ -11,6 +11,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"roboticus/internal/agency"
+	"roboticus/internal/agencyexec"
 	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/api"
 	"roboticus/internal/channel"
@@ -26,6 +28,14 @@ import (
 func (d *Daemon) run(ctx context.Context) {
 	if d.skillInv != nil {
 		d.skillInv.StartWatchers(ctx, &d.wg)
+	}
+
+	// Config hot-reload: seed with the boot config (viper env/flag overlays
+	// intact) and poll the file for changes. The poll goroutine exits with
+	// the daemon lifecycle ctx.
+	if d.configWatcher != nil {
+		d.configWatcher.Watch(ctx, d.cfg)
+		log.Info().Str("path", d.configPath).Msg("config hot-reload watcher started")
 	}
 
 	// ── Startup Phase: MCP server connections (Rust parity) ──────────────
@@ -60,6 +70,7 @@ func (d *Daemon) run(ctx context.Context) {
 	// ── Startup Phase: Sub-agent registry (Rust parity) ──────────────────
 	// Load enabled sub-agents from DB and register them.
 	d.loadSubAgents(ctx)
+	d.startAgencyEvaluationLoop(ctx)
 
 	// API server.
 	srvCfg := api.DefaultServerConfig()
@@ -161,7 +172,7 @@ func (d *Daemon) run(ctx context.Context) {
 	}
 
 	// Start wallet balance poller.
-	startWalletPoller(ctx, d.cfg, d.store, d.appState.Keystore)
+	startWalletPoller(ctx, d.cfg, d.store, d.appState.Keystore, &d.wg)
 
 	// Treasury refresh loop — derives treasury_state from cached wallet balances
 	// on its own slower cadence, not the application-health heartbeat.
@@ -265,7 +276,11 @@ func (d *Daemon) newConsolidationHeartbeat() (*schedule.HeartbeatDaemon, schedul
 				EmbedClient: d.embedClient,
 				LLMService:  d.llm,
 			})
-			log.Info().
+			event := log.Info()
+			if report.Indexed == 0 && report.Deduped == 0 && report.Promoted == 0 && report.Pruned == 0 {
+				event = log.Debug()
+			}
+			event.
 				Int("indexed", report.Indexed).
 				Int("deduped", report.Deduped).
 				Int("promoted", report.Promoted).
@@ -450,7 +465,8 @@ func (d *Daemon) runSignalPoller(ctx context.Context) {
 	}
 }
 
-// runEmailPoller polls the Email adapter for inbound messages via IMAP in a loop.
+// runEmailPoller drains the email adapter buffer while the runtime-owned mail
+// service performs IMAP/POP3 polling behind the adapter compatibility seam.
 func (d *Daemon) runEmailPoller(ctx context.Context) {
 	log.Info().Msg("email poller started")
 	ticker := time.NewTicker(30 * time.Second)
@@ -460,6 +476,13 @@ func (d *Daemon) runEmailPoller(ctx context.Context) {
 	if emailAdapter == nil {
 		log.Warn().Msg("email adapter not registered, poller exiting")
 		return
+	}
+	if poller, ok := emailAdapter.(interface{ StartMailPoller(context.Context) error }); ok {
+		d.bgWorker.Submit("email:mail-poller", func(bgCtx context.Context) {
+			if err := poller.StartMailPoller(bgCtx); err != nil && bgCtx.Err() == nil {
+				log.Warn().Err(err).Msg("mail poller exited")
+			}
+		})
 	}
 
 	for {
@@ -480,6 +503,287 @@ func (d *Daemon) runEmailPoller(ctx context.Context) {
 				d.handleInbound(bgCtx, m)
 			})
 		}
+	}
+}
+
+func (d *Daemon) startAgencyEvaluationLoop(ctx context.Context) {
+	d.agencyLoopMu.Lock()
+	defer d.agencyLoopMu.Unlock()
+	d.startAgencyEvaluationLoopLocked(ctx)
+}
+
+func (d *Daemon) startAgencyEvaluationLoopLocked(ctx context.Context) {
+	if !d.agencyEvaluationEnabled() {
+		return
+	}
+	if d.agencyLoopCancel != nil {
+		return
+	}
+	loopCtx, cancel := context.WithCancel(ctx)
+	d.agencyLoopID++
+	loopID := d.agencyLoopID
+	d.agencyLoopCancel = cancel
+	interval := d.agencyCadenceInterval()
+	d.wg.Add(1)
+	go func() {
+		defer d.wg.Done()
+		defer func() {
+			d.agencyLoopMu.Lock()
+			if d.agencyLoopID == loopID {
+				d.agencyLoopCancel = nil
+			}
+			d.agencyLoopMu.Unlock()
+		}()
+		d.runAgencyEvaluation(loopCtx)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				d.runAgencyEvaluation(loopCtx)
+			case <-loopCtx.Done():
+				return
+			}
+		}
+	}()
+}
+
+func (d *Daemon) applyAgencyRuntimeConfig(ctx context.Context, cfg core.AgencyConfig) (map[string]any, error) {
+	if d == nil || d.cfg == nil || d.store == nil {
+		return nil, errors.New("daemon agency runtime is unavailable")
+	}
+	d.agencyLoopMu.Lock()
+	defer d.agencyLoopMu.Unlock()
+
+	d.cfg.Agency = cfg
+	d.agencySvc = newAgencyService(cfg, d.store)
+	if d.agencyLoopCancel != nil {
+		d.agencyLoopCancel()
+		d.agencyLoopCancel = nil
+		d.agencyLoopID++
+	}
+
+	loopActive := false
+	if d.agencyEvaluationEnabled() {
+		loopCtx := d.runtimeCtx
+		if loopCtx == nil {
+			loopCtx = ctx
+		}
+		if loopCtx == nil {
+			loopCtx = context.Background()
+		}
+		d.startAgencyEvaluationLoopLocked(loopCtx)
+		loopActive = d.agencyLoopCancel != nil
+	}
+	if d.eventBus != nil {
+		d.eventBus.NotifyTopicChanged(api.TopicAgency)
+	}
+	log.Info().
+		Bool("enabled", cfg.Enabled).
+		Str("agency_level", cfg.AgencyLevel).
+		Str("autonomy_level", cfg.AutonomyLevel).
+		Int("cadence_minutes", cfg.CadenceMinutes).
+		Bool("loop_active", loopActive).
+		Msg("agency runtime config applied")
+	return map[string]any{
+		"status":           "applied",
+		"restart_required": false,
+		"loop_active":      loopActive,
+		"cadence_minutes":  cfg.CadenceMinutes,
+	}, nil
+}
+
+func (d *Daemon) agencyEvaluationEnabled() bool {
+	return d != nil && d.cfg != nil && d.cfg.Agency.Enabled && d.agencySvc != nil
+}
+
+func (d *Daemon) agencyCadenceInterval() time.Duration {
+	if d == nil || d.cfg == nil || d.cfg.Agency.CadenceMinutes <= 0 {
+		return time.Hour
+	}
+	return time.Duration(d.cfg.Agency.CadenceMinutes) * time.Minute
+}
+
+func (d *Daemon) agencyExecutionLimit() int {
+	if d == nil || d.cfg == nil || d.cfg.Agency.MaxConcurrentTasks < 1 {
+		return 1
+	}
+	return d.cfg.Agency.MaxConcurrentTasks
+}
+
+func (d *Daemon) runAgencyEvaluation(ctx context.Context) {
+	d.agencyLoopMu.Lock()
+	svc := d.agencySvc
+	d.agencyLoopMu.Unlock()
+	if svc == nil {
+		log.Warn().Msg("agency evaluation skipped: agency service unavailable")
+		return
+	}
+	results, err := svc.Evaluate(ctx)
+	if err != nil {
+		log.Warn().Err(err).Msg("agency evaluation failed")
+		return
+	}
+	counts := map[string]int{}
+	executionLimit := d.agencyExecutionLimit()
+	executionAttempts := 0
+	deferredCapacity := 0
+	for _, result := range results {
+		counts[result.Decision.Disposition]++
+		if result.Decision.Disposition == agency.DispositionExecuteAllowed {
+			if executionAttempts >= executionLimit {
+				deferredCapacity++
+				d.updateAgencyDecisionOutcome(ctx, result.AuditID, "execution_deferred_capacity")
+				continue
+			}
+			executionAttempts++
+			d.executeAgencyDecision(ctx, result)
+		}
+	}
+	log.Info().
+		Int("candidates", len(results)).
+		Int("execute_allowed", counts["execute_allowed"]).
+		Int("execution_attempted", executionAttempts).
+		Int("execution_deferred_capacity", deferredCapacity).
+		Int("execution_limit", executionLimit).
+		Int("requires_confirmation", counts["requires_confirmation"]).
+		Int("propose_only", counts["propose_only"]).
+		Int("blocked", counts["blocked"]).
+		Msg("agency evaluation completed")
+	if d.eventBus != nil {
+		d.eventBus.NotifyTopicChanged(api.TopicAgency)
+	}
+}
+
+func (d *Daemon) executeAgencyDecision(ctx context.Context, result agency.EvaluationResult) {
+	runner := d.agencyExecutionRunner()
+	if runner == nil {
+		log.Warn().
+			Str("candidate_id", result.Decision.CandidateID).
+			Msg("agency execution skipped: pipeline runner unavailable")
+		outcome := "execution_skipped_no_runner"
+		d.updateAgencyDecisionOutcome(ctx, result.AuditID, outcome)
+		d.publishAgencyOutcome(result, outcome, "pipeline runner unavailable")
+		return
+	}
+
+	executor := agencyexec.PipelineExecutor{
+		Runner:          runner,
+		AgentID:         "agency",
+		AgentName:       d.agencyAgentName(),
+		AgencyConfig:    d.cfg.Agency,
+		CloudModelRoute: d.agencyPrimaryRouteUsesCloud(),
+	}
+	_, err := executor.Execute(ctx, agencyCandidateFromDecision(result.Decision), result.Decision)
+	if err != nil {
+		log.Warn().
+			Err(err).
+			Str("candidate_id", result.Decision.CandidateID).
+			Str("scope", result.Decision.Scope).
+			Str("action_class", result.Decision.ActionClass).
+			Msg("agency execution failed")
+		outcome := "execution_failed"
+		d.updateAgencyDecisionOutcome(ctx, result.AuditID, outcome)
+		d.publishAgencyOutcome(result, outcome, err.Error())
+		return
+	}
+	outcome := "executed"
+	d.updateAgencyDecisionOutcome(ctx, result.AuditID, outcome)
+	d.publishAgencyOutcome(result, outcome, "")
+}
+
+func (d *Daemon) publishAgencyOutcome(result agency.EvaluationResult, outcome, detail string) {
+	if d == nil || d.cfg == nil || d.eventBus == nil || d.cfg.Agency.NotificationPolicy == core.AgencyNotificationSilentAudit {
+		return
+	}
+	payload := map[string]any{
+		"audit_id":      result.AuditID,
+		"candidate_id":  result.Decision.CandidateID,
+		"summary":       result.Decision.Summary,
+		"scope":         result.Decision.Scope,
+		"action_class":  result.Decision.ActionClass,
+		"disposition":   result.Decision.Disposition,
+		"outcome":       outcome,
+		"detail":        detail,
+		"policy":        d.cfg.Agency.NotificationPolicy,
+		"origin":        "runtime",
+		"operator_text": agencyOutcomeOperatorText(result.Decision, outcome, detail),
+	}
+	d.eventBus.PublishEvent("agency.outcome", payload)
+	d.eventBus.NotifyTopicChanged(api.TopicAgency)
+}
+
+func agencyOutcomeOperatorText(decision agency.Decision, outcome, detail string) string {
+	summary := strings.TrimSpace(decision.Summary)
+	if summary == "" {
+		summary = strings.TrimSpace(decision.CandidateID)
+	}
+	switch outcome {
+	case "executed":
+		return fmt.Sprintf("Agency action completed: %s", summary)
+	case "execution_failed":
+		if strings.TrimSpace(detail) == "" {
+			return fmt.Sprintf("Agency action failed: %s", summary)
+		}
+		return fmt.Sprintf("Agency action failed: %s (%s)", summary, strings.TrimSpace(detail))
+	case "execution_skipped_no_runner":
+		return fmt.Sprintf("Agency action was not executed because the runtime pipeline runner is unavailable: %s", summary)
+	default:
+		if strings.TrimSpace(detail) == "" {
+			return fmt.Sprintf("Agency action outcome %s: %s", outcome, summary)
+		}
+		return fmt.Sprintf("Agency action outcome %s: %s (%s)", outcome, summary, strings.TrimSpace(detail))
+	}
+}
+
+func (d *Daemon) agencyExecutionRunner() pipeline.Runner {
+	if d == nil {
+		return nil
+	}
+	if d.agencyRunner != nil {
+		return d.agencyRunner
+	}
+	if d.pipe != nil {
+		return d.pipe
+	}
+	return nil
+}
+
+func (d *Daemon) agencyAgentName() string {
+	if d == nil || d.cfg == nil || strings.TrimSpace(d.cfg.Agent.Name) == "" {
+		return "Roboticus"
+	}
+	return strings.TrimSpace(d.cfg.Agent.Name)
+}
+
+func (d *Daemon) agencyPrimaryRouteUsesCloud() bool {
+	if d == nil || d.cfg == nil {
+		return false
+	}
+	providerName, _, ok := strings.Cut(strings.TrimSpace(d.cfg.Models.Primary), "/")
+	if !ok {
+		return false
+	}
+	provider, ok := d.cfg.Providers[providerName]
+	return ok && !provider.IsLocal
+}
+
+func (d *Daemon) updateAgencyDecisionOutcome(ctx context.Context, auditID, outcome string) {
+	if d == nil || d.store == nil || strings.TrimSpace(auditID) == "" {
+		return
+	}
+	if err := db.NewAgencyRepository(d.store).UpdateDecisionOutcome(ctx, auditID, outcome); err != nil {
+		log.Warn().Err(err).Str("agency_audit_id", auditID).Str("outcome", outcome).Msg("agency decision outcome update failed")
+	}
+}
+
+func agencyCandidateFromDecision(decision agency.Decision) agency.CandidateAction {
+	return agency.CandidateAction{
+		ID:           decision.CandidateID,
+		Summary:      decision.Summary,
+		Scope:        decision.Scope,
+		ActionClass:  decision.ActionClass,
+		EvidenceRefs: append([]string(nil), decision.EvidenceRefs...),
 	}
 }
 

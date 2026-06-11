@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 )
 
 // CacheRow represents a row in the semantic_cache table.
@@ -33,7 +34,7 @@ func (r *CacheRepository) Lookup(ctx context.Context, promptHash string) (*Cache
 		promptHash)
 	var c CacheRow
 	err := row.Scan(&c.ID, &c.PromptHash, &c.Response, &c.Model, &c.HitCount, &c.CreatedAt)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {

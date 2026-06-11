@@ -33,6 +33,50 @@ func TestBuildSystemPrompt_FirmwareAlwaysPresentAndFirst(t *testing.T) {
 	}
 }
 
+func TestBuildSystemPrompt_ExplainsToolCatalogHydration(t *testing.T) {
+	// Intent: the model must be told that catalog tools aren't directly callable
+	// until hydrated via request_tools, and that memory recall is always available.
+	cfg := PromptConfig{AgentName: "Roboticus", ToolNames: []string{"recall_memory"}}
+	prompt := BuildSystemPrompt(cfg)
+	low := strings.ToLower(prompt)
+	if !strings.Contains(low, "request_tools") || !strings.Contains(low, "catalog") {
+		t.Fatal("tool-use guidance must explain hydrating catalog tools via request_tools")
+	}
+}
+
+func TestBuildSystemPrompt_ContainsConfiguredAccessSnapshot(t *testing.T) {
+	// Intent: when the runtime has authoritative configured-access facts for the
+	// turn, those facts must reach the MODEL as grounding so the model answers
+	// access questions truthfully in its own voice. This is the grounding that
+	// replaces the removed ConfiguredAccessShortcut: without it, removing the
+	// shortcut would regress to capability confabulation (prod issue #5).
+	const facts = "- calendar: configured=false, enabled=false"
+	cfg := PromptConfig{AgentName: "Roboticus", ConfiguredAccessSummary: facts}
+	prompt := BuildSystemPrompt(cfg)
+	if !strings.Contains(prompt, "## Configured Access") {
+		t.Error("configured-access snapshot should be injected under its own section header")
+	}
+	if !strings.Contains(prompt, facts) {
+		t.Error("model prompt must carry the authoritative configured-access facts")
+	}
+}
+
+func TestBuildSystemPrompt_ContainsPreviouslyFailedSources(t *testing.T) {
+	// Intent: a web source that already failed permanently in earlier turns must
+	// reach the MODEL as grounding so it stops re-attempting the dead URL and can
+	// pivot. Without this hint the per-turn loop is the only line of defense and
+	// the model never learns the source is futile.
+	const hint = "Failed sources: https://www.meteoswiss.admin.ch/meyrin.html"
+	cfg := PromptConfig{AgentName: "Roboticus", FailedSources: hint}
+	prompt := BuildSystemPrompt(cfg)
+	if !strings.Contains(prompt, "## Previously Failed Sources") {
+		t.Error("previously-failed-sources hint should be injected under its own section header")
+	}
+	if !strings.Contains(prompt, hint) {
+		t.Error("model prompt must carry the previously-failed-sources hint")
+	}
+}
+
 func TestBuildSystemPrompt_ContainsVersion(t *testing.T) {
 	cfg := PromptConfig{AgentName: "Bot", Version: "1.0.0"}
 	prompt := BuildSystemPrompt(cfg)
@@ -131,6 +175,45 @@ func TestBuildSystemPrompt_FrameworkVocabulary(t *testing.T) {
 	}
 	if !strings.Contains(prompt, "evaluable quality is at least 0.50") {
 		t.Fatal("prompt should include benchmark pass-floor vocabulary")
+	}
+}
+
+func TestBuildSystemPrompt_ToolUseBlockRejectsPseudoToolMarkup(t *testing.T) {
+	prompt := BuildSystemPrompt(PromptConfig{
+		AgentName: "Bot",
+		ToolNames: []string{
+			"query_table",
+		},
+		ToolDescs: [][2]string{
+			{"query_table", "Query a database table."},
+		},
+	})
+	if !strings.Contains(prompt, `{"tool_call": {"name": "<tool-name>", "params": {<parameters>}}}`) {
+		t.Fatal("tool-use block should still document the exact supported text fallback")
+	}
+	for _, expected := range []string{
+		"Never invent alternate tool markup",
+		"<function_calls>",
+		"<invoke>",
+		"Action:",
+		"final answer",
+	} {
+		if !strings.Contains(prompt, expected) {
+			t.Fatalf("tool-use block missing pseudo-tool prevention %q", expected)
+		}
+	}
+}
+
+func TestBuildSystemPrompt_ProofObligations(t *testing.T) {
+	prompt := BuildSystemPrompt(PromptConfig{
+		AgentName:        "Bot",
+		ProofObligations: "Final answer must use observed web-read evidence.",
+	})
+	if !strings.Contains(prompt, "## Turn Proof Obligations") {
+		t.Fatal("system prompt should include turn proof obligations")
+	}
+	if !strings.Contains(prompt, "Final answer must use observed web-read evidence.") {
+		t.Fatal("system prompt should include configured proof-obligation details")
 	}
 }
 

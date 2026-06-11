@@ -9,6 +9,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/binary"
+	"errors"
 	"math"
 )
 
@@ -47,7 +48,7 @@ func (r *ToolEmbeddingsRepository) GetToolEmbedding(
 		`SELECT embedding FROM tool_embeddings
 		 WHERE tool_name = ? AND description_hash = ?`,
 		toolName, descHash).Scan(&blob)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {

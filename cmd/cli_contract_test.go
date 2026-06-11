@@ -63,14 +63,14 @@ func TestCLI_TopLevelCommands(t *testing.T) {
 	cmds := commandMap(rootCmd)
 
 	expected := []string{
-		"serve", "init", "setup", "check", "version",
+		"serve", "init", "setup", "version",
 		"update", "status", "mechanic", "logs", "circuit",
 		"sessions", "memory", "skills", "mcp", "schedule",
 		"metrics", "wallet", "auth", "config", "models",
-		"plugins", "agents", "channels", "security", "keystore",
+		"plugins", "agents", "agency", "channels", "security", "keystore",
 		"migrate", "daemon", "web", "reset", "uninstall",
 		"completion", "cron", "profile", "tui", "ingest",
-		"defrag", "admin", "upgrade",
+		"admin", "upgrade", "video",
 	}
 
 	for _, name := range expected {
@@ -88,7 +88,7 @@ func TestCLI_Aliases(t *testing.T) {
 	}{
 		{"serve", []string{"start", "run"}},
 		{"setup", []string{"onboard"}},
-		{"mechanic", []string{"doctor"}},
+		{"mechanic", nil},
 	}
 
 	cmds := commandMap(rootCmd)
@@ -119,10 +119,10 @@ func TestCLI_CommandGroups(t *testing.T) {
 	}
 	for id, title := range map[string]string{
 		cliGroupRuntime:      "Runtime & Operations",
-		cliGroupConfig:       "Configuration & Security",
-		cliGroupIntelligence: "Models, Agents & Memory",
+		cliGroupConfig:       "Configuration, Identity & Security",
+		cliGroupIntelligence: "Agent Intelligence & Resources",
 		cliGroupAutomation:   "Automation & Channels",
-		cliGroupAdmin:        "Administration & Maintenance",
+		cliGroupAdmin:        "Administration",
 		cliGroupHelp:         "Help",
 	} {
 		if got := groups[id]; got != title {
@@ -137,10 +137,18 @@ func TestCLI_CommandGroups(t *testing.T) {
 		"keystore":   cliGroupConfig,
 		"models":     cliGroupIntelligence,
 		"memory":     cliGroupIntelligence,
+		"agency":     cliGroupIntelligence,
 		"channels":   cliGroupAutomation,
+		"video":      cliGroupAutomation,
 		"cron":       cliGroupAutomation,
 		"admin":      cliGroupAdmin,
-		"update":     cliGroupAdmin,
+		"metrics":    cliGroupRuntime,
+		"migrate":    cliGroupRuntime,
+		"reset":      cliGroupRuntime,
+		"uninstall":  cliGroupRuntime,
+		"update":     cliGroupRuntime,
+		"upgrade":    cliGroupRuntime,
+		"version":    cliGroupRuntime,
 		"completion": cliGroupHelp,
 	}
 	cmds := commandMap(rootCmd)
@@ -169,6 +177,7 @@ func TestCLI_SubcommandSets(t *testing.T) {
 		{"update", []string{"check", "all", "binary"}},
 		{"upgrade", []string{"all"}},
 		{"admin", []string{"roster", "models", "subagents", "stats"}},
+		{"agency", []string{"status", "evaluate"}},
 		{"cron", []string{"list", "create", "delete", "run", "history", "audit-delivery", "repair-delivery"}},
 		{"schedule", []string{"list", "create", "delete", "run", "history", "audit-delivery", "repair-delivery"}},
 		{"sessions", []string{"list", "show", "delete", "export", "create"}},
@@ -183,6 +192,7 @@ func TestCLI_SubcommandSets(t *testing.T) {
 		{"channels", []string{"list", "test", "dead-letter"}},
 		{"profile", []string{"list", "create", "switch", "delete"}},
 		{"metrics", []string{"costs", "cache", "capacity"}},
+		{"mechanic", []string{"check"}},
 		{"skills", []string{"list", "reload", "catalog"}},
 		{"plugins", []string{"list", "info", "install", "uninstall", "enable", "disable", "search", "pack"}},
 		{"keystore", []string{"status", "list", "set", "get", "remove", "import", "rekey"}},

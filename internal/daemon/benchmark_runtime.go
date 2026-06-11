@@ -19,10 +19,14 @@ import (
 	"roboticus/internal/pipeline"
 )
 
-// BenchmarkRuntime is the local, non-HTTP runtime used by CLI model exercise
-// commands. It deliberately builds only the subsystems required to execute the
-// pipeline for benchmark turns; it must not start the daemon web server or
-// touch channel adapters.
+// LocalPipelineRuntime is the local, non-HTTP runtime used by CLI commands that
+// need the canonical pipeline without starting the daemon web server or touching
+// channel adapters.
+type LocalPipelineRuntime = BenchmarkRuntime
+
+// BenchmarkRuntime is retained for model exercise compatibility. It is a local,
+// non-HTTP runtime that deliberately builds only the subsystems required to
+// execute the pipeline for CLI-owned turns.
 type BenchmarkRuntime struct {
 	Pipeline pipeline.Runner
 	Store    *db.Store
@@ -30,6 +34,10 @@ type BenchmarkRuntime struct {
 	bgWorker *core.BackgroundWorker
 	errBus   *core.ErrorBus
 	cancel   context.CancelFunc
+}
+
+func NewLocalPipelineRuntime(ctx context.Context, cfg *core.Config, store *db.Store) (*LocalPipelineRuntime, error) {
+	return NewBenchmarkRuntime(ctx, cfg, store)
 }
 
 func NewBenchmarkRuntime(ctx context.Context, cfg *core.Config, store *db.Store) (*BenchmarkRuntime, error) {
@@ -60,11 +68,13 @@ func NewBenchmarkRuntime(ctx context.Context, cfg *core.Config, store *db.Store)
 			TimeoutSecs:      pc.TimeoutSecs,
 			Behavior: llm.ProviderBehavior{
 				RequireReasoningContentForToolCalls: pc.Behavior.RequiresReasoningContentForToolCalls(),
+				RejectImageContent:                  pc.Behavior.RejectsImageContent(),
+				RejectRequiredToolChoice:            pc.Behavior.RejectsRequiredToolChoice(),
 			},
 		})
 	}
 
-	ks, ksErr := core.OpenKeystoreMachine()
+	ks, ksErr := core.OpenKeystoreMachineForConfig(cfg)
 	if ksErr != nil {
 		log.Warn().Err(ksErr).Msg("keystore: failed to open, benchmark provider key management unavailable")
 	}
@@ -106,6 +116,7 @@ func NewBenchmarkRuntime(ctx context.Context, cfg *core.Config, store *db.Store)
 		ErrBus:        errBus,
 		ToolBlocklist: cfg.Models.ToolBlocklist,
 		ToolAllowlist: cfg.Models.ToolAllowlist,
+		Multimodal:    cfg.Multimodal,
 	}, store)
 	if err != nil {
 		cancel()
@@ -203,6 +214,10 @@ func NewBenchmarkRuntime(ctx context.Context, cfg *core.Config, store *db.Store)
 			tools:      tools,
 			promptBase: basePromptCfg,
 			skillNames: skillInv.Names,
+			access:     pipeline.ConfiguredAccessFromConfig(cfg),
+		},
+		Access: &capabilitySummaryAdapter{
+			access: pipeline.ConfiguredAccessFromConfig(cfg),
 		},
 		BGWorker:      bgWorker,
 		Embeddings:    embedClient,
@@ -261,8 +276,8 @@ func benchmarkToolRegistry(cfg *core.Config, store *db.Store) *agent.ToolRegistr
 	introspection := agenttools.NewIntrospectionTool(cfg.Agent.Name, "0.1.0", tools.Names)
 	tools.Register(introspection)
 	tools.Register(agenttools.NewIntrospectionAliasTool("introspection", introspection))
+	tools.Register(&agenttools.RequestToolsTool{})
 	tools.Register(agenttools.NewMemoryRecallTool(store))
-	tools.Register(agenttools.NewMemorySearchTool(store))
 	tools.Register(agenttools.NewGraphQueryTool(store))
 	tools.Register(agenttools.NewWorkflowSearchTool(store))
 	tools.Register(agenttools.NewPolicyIngestTool(store, cfg.Agent.Name))
@@ -270,7 +285,7 @@ func benchmarkToolRegistry(cfg *core.Config, store *db.Store) *agent.ToolRegistr
 	tools.Register(&agenttools.SubagentStatusTool{})
 	tools.Register(&agenttools.SubagentRosterTool{})
 	tools.Register(&agenttools.AvailableSkillsTool{})
-	tools.Register(agenttools.NewComposeSkillTool(cfg.Skills.Directory))
+	tools.Register(agenttools.NewComposeSkillTool(core.SkillsDir(cfg)))
 	tools.Register(&agenttools.ComposeSubagentTool{})
 	tools.Register(&agenttools.OrchestrateSubagentsTool{})
 	tools.Register(&agenttools.TaskStatusTool{})
@@ -281,15 +296,7 @@ func benchmarkToolRegistry(cfg *core.Config, store *db.Store) *agent.ToolRegistr
 	tools.Register(&agenttools.InsertRowTool{})
 	tools.Register(&agenttools.AlterTableTool{})
 	tools.Register(&agenttools.DropTableTool{})
-	if cfg.WebTools.WebSearchEnabled {
-		tools.Register(agenttools.NewWebSearchTool(cfg.WebTools.WebSearchURL, cfg.WebTools.WebSearchAPIKey))
-	}
-	if cfg.WebTools.HTTPFetchEnabled {
-		tools.Register(agenttools.NewHTTPFetchTool())
-	}
-	if cfg.WebTools.GholaEnabled {
-		tools.Register(agenttools.NewGholaTool(cfg.WebTools.GholaPath))
-	}
+	registerWebTools(tools, cfg.WebTools)
 	if pluginRegistry, err := buildPluginRegistry(cfg); err == nil && pluginRegistry != nil {
 		agenttools.RegisterPluginTools(tools, pluginRegistry)
 	} else if err != nil {

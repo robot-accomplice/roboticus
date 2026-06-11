@@ -143,6 +143,36 @@ func TestToolMessageNormalizationFactory_OpenAICompatible_DowngradesPartialToolC
 	}
 }
 
+func TestToolMessageNormalizationFactory_OpenAICompatible_DowngradesStructuredHistoryWhenToolsDisabled(t *testing.T) {
+	result := NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
+		Format:                       FormatOpenAI,
+		DisableStructuredToolHistory: true,
+		Messages: []Message{
+			{Role: "user", Content: "review the repo"},
+			{Role: "assistant", ToolCalls: []ToolCall{{
+				ID:       "call_1",
+				Type:     "function",
+				Function: ToolCallFunc{Name: "list_directory", Arguments: `{"path":"."}`},
+			}}},
+			{Role: "tool", ToolCallID: "call_1", Name: "list_directory", Content: "ARCHITECTURE.md"},
+		},
+	})
+	if result.Disposition != ToolMessageQualifiedTransform {
+		t.Fatalf("disposition = %q, want %q", result.Disposition, ToolMessageQualifiedTransform)
+	}
+	for i, msg := range result.Messages {
+		if _, ok := msg["tool_calls"]; ok {
+			t.Fatalf("message[%d] leaked tool_calls: %v", i, msg)
+		}
+		if _, ok := msg["tool_call_id"]; ok {
+			t.Fatalf("message[%d] leaked tool_call_id: %v", i, msg)
+		}
+		if msg["role"] == "tool" {
+			t.Fatalf("message[%d] leaked role=tool: %v", i, msg)
+		}
+	}
+}
+
 func TestToolMessageNormalizationFactory_OpenAICompatible_DowngradesOrphanToolResult(t *testing.T) {
 	result := NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
 		Format: FormatOpenAI,
@@ -163,6 +193,62 @@ func TestToolMessageNormalizationFactory_OpenAICompatible_DowngradesOrphanToolRe
 	}
 	if got := tool["content"].(string); !strings.Contains(got, "Tool result from search") {
 		t.Fatalf("orphan tool result content = %q", got)
+	}
+}
+
+func TestToolMessageNormalizationFactory_AllProviderFormats_DowngradeMalformedToolHistory(t *testing.T) {
+	formats := []APIFormat{
+		FormatOpenAI,
+		FormatOpenAIResponses,
+		FormatAnthropic,
+		FormatGoogle,
+		FormatOllama,
+	}
+	for _, format := range formats {
+		t.Run(string(format), func(t *testing.T) {
+			result := NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
+				Format: format,
+				Messages: []Message{
+					{Role: "user", Content: "review scheduled work"},
+					{
+						Role: "assistant",
+						ToolCalls: []ToolCall{
+							{
+								ID:       "glob_files:2",
+								Type:     "function",
+								Function: ToolCallFunc{Name: "glob_files", Arguments: `{"pattern":"**/*.md"}`},
+							},
+							{
+								ID:       "glob_files:3",
+								Type:     "function",
+								Function: ToolCallFunc{Name: "glob_files", Arguments: `{"pattern":"**/*.toml"}`},
+							},
+						},
+					},
+					{Role: "tool", ToolCallID: "glob_files:2", Name: "glob_files", Content: "README.md"},
+					{Role: "assistant", Content: "continuing after partial evidence"},
+					{Role: "tool", ToolCallID: "glob_files:6", Name: "glob_files", Content: "orphaned late result"},
+					{Role: "tool", Name: "glob_files", Content: "anonymous orphaned result"},
+				},
+			})
+			if result.Disposition != ToolMessageQualifiedTransform {
+				t.Fatalf("disposition = %q, want %q", result.Disposition, ToolMessageQualifiedTransform)
+			}
+			if result.Fidelity != ToolMessageRepaired {
+				t.Fatalf("fidelity = %q, want %q", result.Fidelity, ToolMessageRepaired)
+			}
+			for i, msg := range result.Messages {
+				if _, ok := msg["tool_calls"]; ok {
+					t.Fatalf("message[%d] leaked tool_calls for %s: %v", i, format, msg)
+				}
+				if _, ok := msg["tool_call_id"]; ok {
+					t.Fatalf("message[%d] leaked tool_call_id for %s: %v", i, format, msg)
+				}
+				if msg["role"] == "tool" {
+					t.Fatalf("message[%d] leaked role=tool for %s: %v", i, format, msg)
+				}
+			}
+		})
 	}
 }
 

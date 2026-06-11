@@ -3,6 +3,8 @@ package channel
 import (
 	"strings"
 	"testing"
+
+	"roboticus/internal/core"
 )
 
 func TestPreprocess(t *testing.T) {
@@ -119,8 +121,8 @@ func TestSignalFormatter_StripsMarkdown(t *testing.T) {
 	if strings.Contains(result, "**") || strings.Contains(result, "`") {
 		t.Error("signal should strip all markdown")
 	}
-	// Rust parity: Signal prefixes with 🤖.
-	if !strings.HasPrefix(result, "🤖") {
+	// Rust parity: Signal prefixes with robot emoji.
+	if !strings.HasPrefix(result, core.ChannelRobotPrefix) {
 		t.Errorf("signal should prefix with robot emoji, got %q", result)
 	}
 }

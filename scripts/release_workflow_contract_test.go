@@ -1,0 +1,154 @@
+package scripts_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestReleaseWorkflowPreflightsSiteDispatchSecret(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	workflowPath := filepath.Join(testDir, "..", ".github", "workflows", "release.yml")
+	raw, err := os.ReadFile(workflowPath)
+	if err != nil {
+		t.Fatalf("read release workflow: %v", err)
+	}
+	workflow := string(raw)
+
+	required := []string{
+		"release_preflight:",
+		"name: Release Preflight",
+		"SITE_DISPATCH_PAT: ${{ secrets.SITE_DISPATCH_PAT }}",
+		"Missing SITE_DISPATCH_PAT",
+		"repos/robot-accomplice/roboticus-site",
+		"--jq '.full_name' | grep -Fx 'robot-accomplice/roboticus-site'",
+		"needs: [release_preflight]",
+	}
+	for _, marker := range required {
+		if !strings.Contains(workflow, marker) {
+			t.Fatalf("release workflow missing preflight marker %q", marker)
+		}
+	}
+
+	preflightIndex := strings.Index(workflow, "release_preflight:")
+	publishIndex := strings.Index(workflow, "name: Publish Release")
+	if preflightIndex < 0 || publishIndex < 0 {
+		t.Fatalf("release workflow missing preflight or publish job")
+	}
+	if preflightIndex > publishIndex {
+		t.Fatalf("release preflight must appear before publish job")
+	}
+}
+
+func TestReleaseWorkflowReusesOnlyExactSuccessfulCIEvidence(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	workflowPath := filepath.Join(testDir, "..", ".github", "workflows", "release.yml")
+	raw, err := os.ReadFile(workflowPath)
+	if err != nil {
+		t.Fatalf("read release workflow: %v", err)
+	}
+	workflow := string(raw)
+
+	required := []string{
+		"actions: read",
+		"name: Check reusable CI evidence for exact release SHA",
+		"id: ci_reuse",
+		`RESOLVED_SHA="$(git rev-list -n 1 "${TAG_NAME}")"`,
+		"--workflow ci.yml",
+		`--commit "${RESOLVED_SHA}"`,
+		".headSha == \\\"${RESOLVED_SHA}\\\"",
+		`CI evidence lookup unavailable; release workflow will run full pre-release tests.`,
+		"reuse_ci=true",
+		"steps.ci_reuse.outputs.reuse_ci != 'true'",
+		"name: Report reused CI evidence",
+	}
+	for _, marker := range required {
+		if !strings.Contains(workflow, marker) {
+			t.Fatalf("release workflow missing exact-SHA CI reuse marker %q", marker)
+		}
+	}
+
+	notesIndex := strings.Index(workflow, "name: Validate release notes and changelog")
+	goSetupIndex := strings.Index(workflow, "name: Set up Go")
+	if notesIndex < 0 || goSetupIndex < 0 {
+		t.Fatalf("release workflow missing release notes validation or Go setup")
+	}
+	if notesIndex > goSetupIndex {
+		t.Fatalf("release notes/changelog validation must run before optional duplicate test gates")
+	}
+
+	notesBlock := workflow[notesIndex:goSetupIndex]
+	if strings.Contains(notesBlock, "steps.ci_reuse.outputs.reuse_ci") {
+		t.Fatalf("release notes/changelog validation must not be skipped by reusable CI evidence")
+	}
+}
+
+func TestReleaseWorkflowPublishesBundledPiperVoiceRuntime(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	workflowPath := filepath.Join(testDir, "..", ".github", "workflows", "release.yml")
+	raw, err := os.ReadFile(workflowPath)
+	if err != nil {
+		t.Fatalf("read release workflow: %v", err)
+	}
+	workflow := string(raw)
+
+	required := []string{
+		"Build bundled Piper voice runtime",
+		"PIPER_RELEASE_TAG=\"2023.11.14-2\"",
+		"piper_macos_aarch64.tar.gz",
+		"piper_windows_amd64.zip",
+		"en_US-lessac-low.onnx",
+		"roboticus-voice-piper-${BUILD_VERSION}-${OS_NAME}-${ARCH_NAME}",
+		"roboticus-voice-piper-${TAG_NAME#v}-linux-amd64.tar.gz",
+		"roboticus-voice-piper-${TAG_NAME#v}-darwin-arm64.tar.gz",
+		"roboticus-voice-piper-${TAG_NAME#v}-windows-amd64.zip",
+	}
+	for _, marker := range required {
+		if !strings.Contains(workflow, marker) {
+			t.Fatalf("release workflow missing bundled voice runtime marker %q", marker)
+		}
+	}
+}
+
+// TestReleaseWorkflowVendorsMacOSPiperDylibs pins the macOS repair: upstream
+// rhasspy/piper macOS tarballs ship the piper binary but omit the runtime
+// dylibs (libespeak-ng/libpiper_phonemize/libonnxruntime), so the bundle must
+// vendor them from rhasspy/piper-phonemize and expose them under the exact leaf
+// names the binary's @rpath load commands request, or macOS piper aborts at
+// launch with a dyld missing-library error.
+func TestReleaseWorkflowVendorsMacOSPiperDylibs(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	workflowPath := filepath.Join(testDir, "..", ".github", "workflows", "release.yml")
+	raw, err := os.ReadFile(workflowPath)
+	if err != nil {
+		t.Fatalf("read release workflow: %v", err)
+	}
+	workflow := string(raw)
+
+	required := []string{
+		"piper-phonemize",                  // the dylib source project
+		"2023.11.14-4",                     // pinned piper-phonemize release
+		"piper-phonemize_macos_x64.tar.gz", // x86_64 dylibs (both darwin assets ship x86_64 piper)
+		"libespeak-ng.1.dylib",             // leaf-name symlink the binary requests
+		"libpiper_phonemize.1.dylib",       // leaf-name symlink the binary requests
+		".dSYM",                            // dSYM duplicate must be excluded when copying libonnxruntime.1.14.1.dylib
+	}
+	for _, marker := range required {
+		if !strings.Contains(workflow, marker) {
+			t.Fatalf("release workflow missing macOS Piper dylib-vendoring marker %q", marker)
+		}
+	}
+}

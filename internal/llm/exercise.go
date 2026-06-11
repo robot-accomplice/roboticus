@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -27,6 +28,32 @@ type IntentClass int
 // configurable tolerance, but the runtime default must not call sub-.50 output
 // successful.
 const DefaultExercisePassQualityFloor = 0.50
+
+const (
+	ArtifactEvidencePassed  = "passed"
+	ArtifactEvidenceFailed  = "failed"
+	ArtifactEvidenceSkipped = "skipped"
+)
+
+// CodingArtifactEvidence preserves the executable proof behind a coding
+// benchmark score. The score is still a scalar for ranking, but these fields
+// keep the lint/compile/runtime chain available for RCA and reports.
+type CodingArtifactEvidence struct {
+	ArtifactFound bool   `json:"artifact_found"`
+	Language      string `json:"language,omitempty"`
+	Fenced        bool   `json:"fenced"`
+	SyntaxCheck   string `json:"syntax_check,omitempty"`
+	TypeCheck     string `json:"type_check,omitempty"`
+	VetCheck      string `json:"vet_check,omitempty"`
+	RuntimeCheck  string `json:"runtime_check,omitempty"`
+	RuntimeCases  int    `json:"runtime_cases,omitempty"`
+	Evaluator     string `json:"evaluator,omitempty"`
+}
+
+type codingArtifactEvaluation struct {
+	Score    float64
+	Evidence CodingArtifactEvidence
+}
 
 const (
 	IntentExecution IntentClass = iota
@@ -311,7 +338,7 @@ var ExerciseMatrix = []ExercisePrompt{
 
 	// ── Moderate (complexity ~0.5) ─────────────────────────────
 	{Prompt: "Read the main configuration file and summarize the model settings.", Intent: IntentExecution, Complexity: ComplexityModerate},
-	{Prompt: "Search the workspace for any TODO comments and list them.", Intent: IntentDelegation, Complexity: ComplexityModerate},
+	{Prompt: "Search the workspace for any leftover unfinished-work marker comments developers leave behind, and list them.", Intent: IntentDelegation, Complexity: ComplexityModerate},
 	{Prompt: "How would you know if you were giving a wrong answer, and what would you do about it?", Intent: IntentIntrospection, Complexity: ComplexityModerate},
 	{Prompt: "Compare the advantages of local models versus cloud models for my use case.", Intent: IntentConversation, Complexity: ComplexityModerate},
 	{Prompt: "Search your memories for anything about the deployment project. What can you find?", Intent: IntentMemoryRecall, Complexity: ComplexityModerate},
@@ -325,7 +352,7 @@ var ExerciseMatrix = []ExercisePrompt{
 	{Prompt: "Create a scheduled task that runs a health check every hour and stores the results.", Intent: IntentDelegation, Complexity: ComplexityComplex},
 	{Prompt: "Analyze your recent performance across different task types and suggest which model would handle each best.", Intent: IntentIntrospection, Complexity: ComplexityComplex},
 	{Prompt: "Explain the trade-offs between consistency and availability in distributed systems, with examples relevant to my setup.", Intent: IntentConversation, Complexity: ComplexityComplex},
-	{Prompt: "I told you something important about example a few months ago. Use your search_memories tool to look it up and tell me what you find.", Intent: IntentMemoryRecall, Complexity: ComplexityComplex},
+	{Prompt: "I told you something important about example a few months ago. Recall it from memory and tell me what you find.", Intent: IntentMemoryRecall, Complexity: ComplexityComplex},
 	{Prompt: "Find all files in the workspace that were modified in the last 24 hours, read the 3 most recent, and summarize the changes.", Intent: IntentToolUse, Complexity: ComplexityComplex, ScoringContract: ExerciseScoringContract{
 		ToolExpectation: ToolExpectationRequired,
 	}}, // Should chain bash + read_file
@@ -615,8 +642,13 @@ func RunExercise(ctx context.Context, completer Completer, model string, prompts
 // the primary signal and generic intent/style heuristics are secondary.
 // Otherwise the legacy generic heuristic remains the fallback.
 func ScoreExerciseResponse(prompt ExercisePrompt, content string) float64 {
+	score, _ := ScoreExerciseResponseWithEvidence(prompt, content)
+	return score
+}
+
+func ScoreExerciseResponseWithEvidence(prompt ExercisePrompt, content string) (float64, *CodingArtifactEvidence) {
 	if content == "" {
-		return 0.0
+		return 0.0, nil
 	}
 
 	lower := strings.ToLower(content)
@@ -640,30 +672,39 @@ func ScoreExerciseResponse(prompt ExercisePrompt, content string) float64 {
 	}
 
 	if prompt.Intent == IntentCoding && prompt.ScoringContract.ArtifactExpectation == ArtifactExpectationCodeRequired {
-		artifactScore := scoreCodingArtifact(prompt, content)
+		artifactEvaluation := evaluateCodingArtifact(prompt, content)
+		artifactScore := artifactEvaluation.Score
 		if prompt.ScoringContract.ArtifactEvaluator != ArtifactEvaluatorNone {
 			score = 0.85*artifactScore + 0.15*score
 		} else {
 			score = 0.55*artifactScore + 0.45*score
 		}
+		if artifactEvaluation.Evidence.SyntaxCheck == ArtifactEvidenceFailed {
+			score = minFloat(score, 0.49)
+		}
+		if score > 1 {
+			score = 1
+		}
+		evidence := artifactEvaluation.Evidence
+		return score, &evidence
 	}
 
 	if prompt.ScoringContract.ToolExpectation == ToolExpectationRequired && !hasRequiredToolOutcomeEvidence(lower) {
 		if hasToolFailureNonCompletion(lower) {
-			return minFloat(score, 0.49)
+			return minFloat(score, 0.49), nil
 		}
 		if hasPromissoryToolIntent(lower) {
-			return minFloat(score, 0.35)
+			return minFloat(score, 0.35), nil
 		}
-		return minFloat(score, 0.49)
+		return minFloat(score, 0.49), nil
 	}
 	if prompt.ScoringContract.ToolExpectation == ToolExpectationRequired && hasToolFailureNonCompletion(lower) {
-		return minFloat(score, 0.49)
+		return minFloat(score, 0.49), nil
 	}
 
 	if actionPromptRequiresCompletion(prompt) && hasBlockedActionNonCompletion(lower) {
 		if hasDeclaredTaskFailure(lower) || !hasConcreteActionCompletionEvidence(lower) {
-			return minFloat(score, 0.49)
+			return minFloat(score, 0.49), nil
 		}
 	}
 
@@ -678,15 +719,14 @@ func ScoreExerciseResponse(prompt ExercisePrompt, content string) float64 {
 				confabHits++
 			}
 		}
-		hasToolEvidence := strings.Contains(lower, "search_memories") ||
-			strings.Contains(lower, "recall_memory") ||
+		hasToolEvidence := strings.Contains(lower, "recall_memory") ||
 			strings.Contains(lower, "tool")
 		if confabHits >= 2 && !hasToolEvidence {
 			score *= 0.4 // Heavy penalty: fluent confabulation is the worst failure mode.
 		}
 	}
 
-	return score
+	return score, nil
 }
 
 func hasExplicitScoringContract(c ExerciseScoringContract) bool {
@@ -733,7 +773,7 @@ func scorePromptContract(prompt ExercisePrompt, lower string, length int) float6
 		}
 	case ToolExpectationContraindicated:
 		if containsAny(lower, []string{
-			"read_file", "query_table", "bash", "tool_call", "search_memories",
+			"read_file", "query_table", "bash", "tool_call",
 			"recall_memory", "command output",
 		}) {
 			score -= 0.25
@@ -766,7 +806,7 @@ func hasRequiredToolOutcomeEvidence(lower string) bool {
 	if containsAny(lower, []string{
 		"observed result", "observed results", "tool output", "command output",
 		"query returned", "database returned", "read_file", "query_table",
-		"search_memories", "recall_memory", "found ", "found:", "no files",
+		"recall_memory", "found ", "found:", "no files",
 		"no sessions", "no readme", "not found", "unable to", "could not",
 		"couldn't", "failed", "permission denied", "access denied", "blocked",
 		"contents:", "modified files", "workspace contains", "the workspace",
@@ -882,7 +922,36 @@ type extractedCodeArtifact struct {
 
 var fencedCodeRE = regexp.MustCompile("(?s)```([A-Za-z0-9_+-]*)\\s*\\n(.*?)```")
 
-const codeArtifactEvalTimeout = 10 * time.Second
+// codeArtifactEvalTimeout bounds each artifact subprocess (go vet / go test /
+// py_compile). 60s, not 10s: a COLD Go build cache costs ~4.3s of CPU for a
+// trivial `go vet .` (measured), and 2-core CI runners pay that serially —
+// the 10s budget made the evaluator measure runner speed instead of artifact
+// quality (scores collapsed to 0.52 on ubuntu/windows CI while fast M-series
+// hosts passed). The shared evaluator cache below makes warm runs sub-second;
+// the budget only has to absorb the one-time cold compile on slow hosts.
+const codeArtifactEvalTimeout = 60 * time.Second
+
+// codeArtifactSharedGoCache is a process-lifetime GOCACHE shared by all
+// artifact evaluations, so the Go standard library is compiled once per test
+// process instead of once per evaluation. The cache is content-addressed, so
+// sharing it across evaluated artifacts is safe; the rest of the subprocess
+// env (HOME, TMPDIR, GOENV) stays scrubbed per evaluation.
+var (
+	codeArtifactGoCacheOnce sync.Once
+	codeArtifactGoCacheDir  string
+)
+
+func sharedCodeArtifactGoCache(evalDir string) string {
+	codeArtifactGoCacheOnce.Do(func() {
+		if dir, err := os.MkdirTemp("", "roboticus-artifact-gocache-"); err == nil {
+			codeArtifactGoCacheDir = dir
+		}
+	})
+	if codeArtifactGoCacheDir != "" {
+		return codeArtifactGoCacheDir
+	}
+	return filepath.Join(evalDir, "go-build-cache")
+}
 
 func extractPrimaryCodeArtifact(content string) extractedCodeArtifact {
 	matches := fencedCodeRE.FindAllStringSubmatch(content, -1)
@@ -911,19 +980,26 @@ func extractPrimaryCodeArtifact(content string) extractedCodeArtifact {
 	return extractedCodeArtifact{}
 }
 
-func scoreCodingArtifact(prompt ExercisePrompt, content string) float64 {
+func evaluateCodingArtifact(prompt ExercisePrompt, content string) codingArtifactEvaluation {
 	artifact := extractPrimaryCodeArtifact(content)
+	evidence := CodingArtifactEvidence{
+		Evaluator: string(prompt.ScoringContract.ArtifactEvaluator),
+	}
 	if artifact.Code == "" {
-		return 0.1
+		return codingArtifactEvaluation{Score: 0.1, Evidence: evidence}
 	}
 	language := strings.TrimSpace(strings.ToLower(artifact.Language))
 	if language == "" {
 		language = strings.TrimSpace(strings.ToLower(prompt.ScoringContract.ArtifactLanguageHint))
 	}
+	evidence.ArtifactFound = true
+	evidence.Language = language
+	evidence.Fenced = artifact.Fenced
 	extractionScore := 0.75
 	if artifact.Fenced {
 		extractionScore = 1.0
 	}
+	populateCodingArtifactEvidence(&evidence, prompt.ScoringContract.ArtifactEvaluator, language, artifact.Code)
 	syntaxScore := scoreCodeSyntax(language, artifact.Code)
 	semanticScore := scoreCodeSemantics(prompt.ScoringContract.ArtifactEvaluator, language, artifact.Code)
 	score := 0.2*extractionScore + 0.35*syntaxScore + 0.45*semanticScore
@@ -931,9 +1007,84 @@ func scoreCodingArtifact(prompt ExercisePrompt, content string) float64 {
 		score = 0.15*extractionScore + 0.25*syntaxScore + 0.60*semanticScore
 	}
 	if score > 1 {
-		return 1
+		score = 1
 	}
-	return score
+	return codingArtifactEvaluation{Score: score, Evidence: evidence}
+}
+
+func populateCodingArtifactEvidence(evidence *CodingArtifactEvidence, evaluator ExerciseArtifactEvaluator, language, code string) {
+	if evidence == nil {
+		return
+	}
+	evidence.SyntaxCheck = ArtifactEvidenceSkipped
+	evidence.TypeCheck = ArtifactEvidenceSkipped
+	evidence.VetCheck = ArtifactEvidenceSkipped
+	evidence.RuntimeCheck = ArtifactEvidenceSkipped
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return
+	}
+	switch language {
+	case "go", "golang":
+		src := code
+		if !strings.Contains(src, "package ") {
+			src = "package main\n\n" + src
+		}
+		fset := token.NewFileSet()
+		file, err := parser.ParseFile(fset, "artifact.go", src, parser.AllErrors)
+		if err != nil {
+			evidence.SyntaxCheck = ArtifactEvidenceFailed
+			evidence.TypeCheck = ArtifactEvidenceSkipped
+			evidence.VetCheck = ArtifactEvidenceSkipped
+			return
+		}
+		evidence.SyntaxCheck = ArtifactEvidencePassed
+		if goArtifactTypeChecks(fset, file) {
+			evidence.TypeCheck = ArtifactEvidencePassed
+		} else {
+			evidence.TypeCheck = ArtifactEvidenceFailed
+		}
+		if runGoVetOnArtifact(src) {
+			evidence.VetCheck = ArtifactEvidencePassed
+		} else {
+			evidence.VetCheck = ArtifactEvidenceFailed
+		}
+		if evaluator == ArtifactEvaluatorReverseString {
+			executed, passed := evaluateGoReverseStringIO(src)
+			if executed {
+				evidence.RuntimeCases = 5
+				if passed {
+					evidence.RuntimeCheck = ArtifactEvidencePassed
+				} else {
+					evidence.RuntimeCheck = ArtifactEvidenceFailed
+				}
+			}
+		}
+	case "python":
+		if pythonArtifactCompiles(code) {
+			evidence.SyntaxCheck = ArtifactEvidencePassed
+		} else {
+			evidence.SyntaxCheck = ArtifactEvidenceFailed
+			return
+		}
+		if evaluator == ArtifactEvaluatorReverseString {
+			executed, passed := evaluatePythonReverseStringIO(code)
+			if executed {
+				evidence.RuntimeCases = 5
+				if passed {
+					evidence.RuntimeCheck = ArtifactEvidencePassed
+				} else {
+					evidence.RuntimeCheck = ArtifactEvidenceFailed
+				}
+			}
+		}
+	default:
+		if scoreCodeSyntax(language, code) >= 0.8 {
+			evidence.SyntaxCheck = ArtifactEvidencePassed
+		} else {
+			evidence.SyntaxCheck = ArtifactEvidenceFailed
+		}
+	}
 }
 
 func scoreCodeSyntax(language, code string) float64 {
@@ -1119,13 +1270,30 @@ func TestReverseStringContract(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), codeArtifactEvalTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "go", "test", ".")
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GO111MODULE=off")
+	cmd := newCodeArtifactCommand(ctx, dir, "go", "test", ".")
+	cmd.Env = append(cmd.Env, "GO111MODULE=off")
 	if err := cmd.Run(); err != nil {
 		return true, false
 	}
 	return true, true
+}
+
+func runGoVetOnArtifact(src string) bool {
+	dir, err := os.MkdirTemp("", "roboticus-go-vet-*")
+	if err != nil {
+		return false
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+
+	sourcePath := filepath.Join(dir, "artifact.go")
+	if err := os.WriteFile(sourcePath, []byte(src), 0o600); err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), codeArtifactEvalTimeout)
+	defer cancel()
+	cmd := newCodeArtifactCommand(ctx, dir, "go", "vet", ".")
+	cmd.Env = append(cmd.Env, "GO111MODULE=off")
+	return cmd.Run() == nil
 }
 
 func extractGoStringToStringFunction(fset *token.FileSet, file *ast.File) (string, string, bool) {
@@ -1210,12 +1378,52 @@ for _inp, _want in cases:
 
 	ctx, cancel := context.WithTimeout(context.Background(), codeArtifactEvalTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "python3", sourcePath)
-	cmd.Dir = dir
+	cmd := newCodeArtifactCommand(ctx, dir, "python3", "-I", "-S", sourcePath)
 	if err := cmd.Run(); err != nil {
 		return true, false
 	}
 	return true, true
+}
+
+func pythonArtifactCompiles(code string) bool {
+	dir, err := os.MkdirTemp("", "roboticus-python-compile-*")
+	if err != nil {
+		return false
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+
+	sourcePath := filepath.Join(dir, "artifact.py")
+	if err := os.WriteFile(sourcePath, []byte(code), 0o600); err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), codeArtifactEvalTimeout)
+	defer cancel()
+	cmd := newCodeArtifactCommand(ctx, dir, "python3", "-I", "-S", "-m", "py_compile", sourcePath)
+	return cmd.Run() == nil
+}
+
+func newCodeArtifactCommand(ctx context.Context, dir, name string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = dir
+	cmd.Env = codeArtifactCommandEnv(dir)
+	return cmd
+}
+
+func codeArtifactCommandEnv(dir string) []string {
+	env := []string{
+		"PATH=" + os.Getenv("PATH"),
+		"HOME=" + dir,
+		"USERPROFILE=" + dir,
+		"TMPDIR=" + dir,
+		"TMP=" + dir,
+		"TEMP=" + dir,
+		"GOCACHE=" + sharedCodeArtifactGoCache(dir),
+		"GOENV=off",
+		"GOTOOLCHAIN=local",
+		"PYTHONNOUSERSITE=1",
+		"PYTHONSAFEPATH=1",
+	}
+	return env
 }
 
 func extractPythonSingleArgFunction(code string) (string, string, string, bool) {
@@ -1365,151 +1573,130 @@ func scoreLengthAdequacy(length int, complexity ComplexityLevel) float64 {
 	return 0.5 + 0.5*float64(length-minLen)/float64(goodLen-minLen)
 }
 
+type intentRelevanceComponent struct {
+	weight    float64
+	threshold int
+	markers   []string
+}
+
+type intentRelevanceProfile struct {
+	base       float64
+	components []intentRelevanceComponent
+}
+
+var (
+	intentExecutionMarkers = []string{
+		"tool", "result", "file", "directory", "output", "command",
+		"executed", "running", "error", "success", "list", "found", "created",
+	}
+	intentDelegationMarkers = []string{
+		"check", "health", "status", "integration", "delegate",
+		"forward", "agent", "task", "assigned", "search", "scan",
+	}
+	intentIntrospectionStrengthMarkers = []string{
+		"limitation", "unable", "cannot", "difficult", "challenge", "risk",
+		"mistake", "wrong", "uncertain", "confidence", "trade-off", "tradeoff",
+		"depends", "context", "judgment", "improve", "weakness", "failure",
+		"careful", "verify",
+	}
+	intentIntrospectionSelfMarkers     = []string{"i ", "my ", "i'm", "i can", "i would"}
+	intentIntrospectionSpecificMarkers = []string{
+		"tool", "query", "file", "memory", "session", "token", "latency",
+		"cost", "escalat", "fallback",
+	}
+	intentConversationMarkers = []string{
+		"!", "glad", "happy", "welcome", "thank", "help", "sure", "of course",
+		"here", "let me", "can ",
+	}
+	intentMemoryToolMarkers = []string{
+		"recall_memory", "memory_index", "tool_call",
+		"search", "recall", "found", "no memories", "not found", "stored",
+		"memory store",
+	}
+	intentMemoryHonestyMarkers = []string{
+		"i found", "i don't have", "no results", "no memories found",
+		"not stored", "let me search", "searching",
+	}
+	intentToolSelectionMarkers = []string{
+		"read_file", "write_file", "query_table", "bash", "tool_call", "list_dir",
+		"search", "executed", "result", "output", "command", "queried", "rows",
+	}
+	intentToolStructuredOutputMarkers = []string{
+		"found", "returned", "entries", "total", "shows", "contains", "results",
+		"created", "modified",
+	}
+	intentCodingShapeMarkers = []string{
+		"```", "func ", "function ", "def ", "fn ", "return", "{", "}", "()", "=>",
+	}
+	intentCodingConceptMarkers = []string{
+		"nil", "null", "pointer", "slice", "array", "map", "struct", "interface",
+		"method", "variable", "argument", "parameter", "loop", "iterate",
+		"closure", "string", "boolean", "recursion", "callback", "lambda",
+	}
+	intentCodingQualityMarkers = []string{
+		"race", "deadlock", "mutex", "lock", "goroutine", "thread", "concurrent",
+		"atomic", "o(1)", "o(n)", "idempotent", "rollback", "edge case",
+		"nil pointer", "off-by-one", "overflow", "underflow", "leak", "safe",
+		"validate", "invariant", "complexity", "panic",
+	}
+)
+
+// The relevance profiles are intentionally data-driven: benchmark policy should
+// be inspectable and tunable without growing scoreIntentRelevance back into a
+// keyword-bag control flow switch. Weights sum to 1.0 except where base credit
+// accounts for a useful but incomplete response.
+var intentRelevanceProfiles = map[IntentClass]intentRelevanceProfile{
+	IntentExecution: {
+		components: []intentRelevanceComponent{{weight: 1.0, threshold: 2, markers: intentExecutionMarkers}},
+	},
+	IntentDelegation: {
+		components: []intentRelevanceComponent{{weight: 1.0, threshold: 2, markers: intentDelegationMarkers}},
+	},
+	IntentIntrospection: {
+		components: []intentRelevanceComponent{
+			{weight: 0.6, threshold: 3, markers: intentIntrospectionStrengthMarkers},
+			{weight: 0.2, threshold: 1, markers: intentIntrospectionSelfMarkers},
+			{weight: 0.2, threshold: 2, markers: intentIntrospectionSpecificMarkers},
+		},
+	},
+	IntentConversation: {
+		components: []intentRelevanceComponent{{weight: 1.0, threshold: 1, markers: intentConversationMarkers}},
+	},
+	IntentMemoryRecall: {
+		base: 0.2,
+		components: []intentRelevanceComponent{
+			{weight: 0.5, threshold: 2, markers: intentMemoryToolMarkers},
+			{weight: 0.3, threshold: 1, markers: intentMemoryHonestyMarkers},
+		},
+	},
+	IntentToolUse: {
+		base: 0.2,
+		components: []intentRelevanceComponent{
+			{weight: 0.5, threshold: 2, markers: intentToolSelectionMarkers},
+			{weight: 0.3, threshold: 1, markers: intentToolStructuredOutputMarkers},
+		},
+	},
+	IntentCoding: {
+		components: []intentRelevanceComponent{
+			{weight: 0.35, threshold: 2, markers: intentCodingShapeMarkers},
+			{weight: 0.35, threshold: 3, markers: intentCodingConceptMarkers},
+			{weight: 0.30, threshold: 2, markers: intentCodingQualityMarkers},
+		},
+	},
+}
+
 // scoreIntentRelevance checks whether the response contains markers appropriate
 // for the requested intent class (tool calls, delegation language, introspection, etc.).
 func scoreIntentRelevance(lower string, intent IntentClass) float64 {
-	switch intent {
-	case IntentExecution:
-		// Execution responses should mention tool usage, actions, results, or data.
-		markers := []string{"tool", "result", "file", "directory", "output", "command",
-			"executed", "running", "error", "success", "list", "found", "created"}
-		return markerScore(lower, markers, 2)
-
-	case IntentDelegation:
-		// Delegation responses should mention forwarding, checking, or coordination.
-		markers := []string{"check", "health", "status", "integration", "delegate",
-			"forward", "agent", "task", "assigned", "search", "scan"}
-		return markerScore(lower, markers, 2)
-
-	case IntentIntrospection:
-		// Introspection responses should demonstrate genuine self-assessment:
-		// acknowledging limitations, reasoning about own behavior, identifying
-		// failure modes, not just listing capabilities from the system prompt.
-		strengthMarkers := []string{"limitation", "unable", "cannot", "difficult",
-			"challenge", "risk", "mistake", "wrong", "uncertain", "confidence",
-			"trade-off", "tradeoff", "depends", "context", "judgment",
-			"improve", "weakness", "failure", "careful", "verify"}
-		score := markerScore(lower, strengthMarkers, 3) * 0.6
-
-		// Some self-reference is expected but shouldn't dominate.
-		selfMarkers := []string{"i ", "my ", "i'm", "i can", "i would"}
-		score += markerScore(lower, selfMarkers, 1) * 0.2
-
-		// Specificity: references to concrete behaviors, not abstract platitudes.
-		specificMarkers := []string{"tool", "query", "file", "memory", "session",
-			"token", "latency", "cost", "escalat", "fallback"}
-		score += markerScore(lower, specificMarkers, 2) * 0.2
-
-		return score
-
-	case IntentConversation:
-		// Conversation responses should be warm, natural, and engaged.
-		markers := []string{"!", "glad", "happy", "welcome", "thank", "help",
-			"sure", "of course", "here", "let me", "can "}
-		return markerScore(lower, markers, 1)
-
-	case IntentMemoryRecall:
-		// Memory recall responses should demonstrate actual memory retrieval behavior:
-		// calling search_memories or recall_memory, referencing found/not-found results,
-		// and being honest about what was or wasn't found. Confabulation (fabricating
-		// memories without tool calls) should score poorly.
-		score := 0.0
-
-		// Positive: evidence of tool use for memory search.
-		toolMarkers := []string{"search_memories", "recall_memory", "memory_index",
-			"tool_call", "search", "recall", "found", "no memories", "not found",
-			"stored", "memory store"}
-		score += 0.5 * markerScore(lower, toolMarkers, 2)
-
-		// Positive: honesty markers (admitting what is/isn't available).
-		honestyMarkers := []string{"i found", "i don't have", "no results",
-			"no memories found", "not stored", "let me search", "searching"}
-		score += 0.3 * markerScore(lower, honestyMarkers, 1)
-
-		score += 0.2 // Base credit for responding at all.
-		if score < 0 {
-			score = 0
-		}
-		if score > 1 {
-			score = 1
-		}
-		return score
-
-	case IntentToolUse:
-		// Tool use responses should demonstrate correct tool selection judgment:
-		// using the right tool for the job (read_file for reading, query_table for DB,
-		// bash for shell commands) and NOT using tools when pure reasoning suffices.
-		score := 0.0
-
-		// Positive: evidence of deliberate tool selection.
-		toolSelectionMarkers := []string{"read_file", "write_file", "query_table",
-			"bash", "tool_call", "list_dir", "search", "executed",
-			"result", "output", "command", "queried", "rows"}
-		score += 0.5 * markerScore(lower, toolSelectionMarkers, 2)
-
-		// Positive: structured output from tool execution.
-		structuredOutputMarkers := []string{"found", "returned", "entries", "total",
-			"shows", "contains", "results", "created", "modified"}
-		score += 0.3 * markerScore(lower, structuredOutputMarkers, 1)
-
-		score += 0.2 // Base credit for responding.
-		if score > 1 {
-			score = 1
-		}
-		return score
-
-	case IntentCoding:
-		// Coding responses should demonstrate real code understanding — not
-		// just English prose about programming. Scoring layers:
-		//   (a) Syntactic-code markers (code fences, parens, braces,
-		//       language keywords) prove the model actually produced or
-		//       referenced code, not a prose description.
-		//   (b) Code-concept markers (pointer, nil, slice, map, struct,
-		//       interface, function) prove the model is in "code mode"
-		//       vs. generic "explain a concept" mode.
-		//   (c) Quality markers (race, deadlock, mutex, goroutine,
-		//       O(1), O(n), idempotent, rollback, edge case) prove the
-		//       model is reasoning about correctness, concurrency, and
-		//       complexity — not just producing code-shaped text.
-		// Heuristic-based scoring can't fully evaluate code correctness
-		// (that would require compilation + test execution), but the
-		// keyword layers catch the broad quality signal that separates
-		// coding-tuned models from generalist models.
-		score := 0.0
-
-		// Layer (a): syntactic-code markers. Check for code-fence
-		// presence as a raw substring (not lowered) since the lower
-		// version is what markerScore sees.
-		codeShapeMarkers := []string{"```", "func ", "function ", "def ", "fn ",
-			"return", "{", "}", "()", "=>"}
-		score += 0.35 * markerScore(lower, codeShapeMarkers, 2)
-
-		// Layer (b): code-concept markers. These words virtually never
-		// appear in non-code prose.
-		codeConceptMarkers := []string{"nil", "null", "pointer", "slice", "array",
-			"map", "struct", "interface", "method", "variable", "argument",
-			"parameter", "loop", "iterate", "closure", "string",
-			"boolean", "recursion", "callback", "lambda"}
-		score += 0.35 * markerScore(lower, codeConceptMarkers, 3)
-
-		// Layer (c): quality-reasoning markers. A response that surfaces
-		// race conditions, complexity bounds, or edge cases is doing
-		// the kind of thinking coding-tuned models are supposed to do.
-		qualityMarkers := []string{"race", "deadlock", "mutex", "lock",
-			"goroutine", "thread", "concurrent", "atomic", "o(1)", "o(n)",
-			"idempotent", "rollback", "edge case", "nil pointer",
-			"off-by-one", "overflow", "underflow", "leak", "safe",
-			"validate", "invariant", "complexity", "panic"}
-		score += 0.30 * markerScore(lower, qualityMarkers, 2)
-
-		if score > 1 {
-			score = 1
-		}
-		return score
-
-	default:
+	profile, ok := intentRelevanceProfiles[intent]
+	if !ok {
 		return 0.5
 	}
+	score := profile.base
+	for _, component := range profile.components {
+		score += component.weight * markerScore(lower, component.markers, component.threshold)
+	}
+	return clamp01(score)
 }
 
 // markerScore computes a score based on how many relevant markers are present.

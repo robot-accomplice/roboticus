@@ -155,7 +155,7 @@ func (p *Pipeline) storeChunkEmbedding(ctx context.Context, sessionID, turnID, c
 		return
 	}
 
-	vec, err := embedClient.EmbedSingle(ctx, chunk)
+	vec, err := embedClient.EmbedSingle(ctx, chunk, llm.TaskSearchDocument)
 	if err != nil {
 		log.Warn().Err(err).Str("session", sessionID).Msg("embedding generation failed")
 		return

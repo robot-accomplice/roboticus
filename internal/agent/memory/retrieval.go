@@ -51,7 +51,7 @@ type Retriever struct {
 	config        RetrievalConfig
 	store         *db.Store
 	budgets       TierBudget
-	embedClient   *llm.EmbeddingClient
+	embedClient   *llm.EmbeddingClient // shared client, set once at boot; self-rebinds on reprovision (see Manager.embedClient)
 	completer     llm.Completer
 	vectorIndex   db.VectorIndex
 	charsPerToken int
@@ -67,7 +67,8 @@ func NewRetriever(cfg RetrievalConfig, budgets TierBudget, store *db.Store) *Ret
 	}
 }
 
-// SetEmbeddingClient attaches an embedding client for hybrid search.
+// SetEmbeddingClient attaches the shared embedding client for hybrid search.
+// Called once during boot wiring; the client self-rebinds on reprovision.
 func (mr *Retriever) SetEmbeddingClient(ec *llm.EmbeddingClient) {
 	mr.embedClient = ec
 }
@@ -232,15 +233,16 @@ func (mr *Retriever) RetrieveWithMetrics(ctx context.Context, sessionID, query s
 			}
 		}
 	}
-	strategy := NewRetrievalStrategy(mr.embedClient != nil, corpusSize)
+	ec := mr.embedClient
+	strategy := NewRetrievalStrategy(ec != nil, corpusSize)
 	mode := strategy.SelectMode(query, sessionAge)
 	metrics.RetrievalMode = mode.String()
 
 	// Generate query embedding if embedding client is available and mode uses it.
 	var queryEmbed []float32
-	if mr.embedClient != nil && query != "" && mode != RetrievalKeyword && mode != RetrievalRecency {
+	if ec != nil && query != "" && mode != RetrievalKeyword && mode != RetrievalRecency {
 		var err error
-		queryEmbed, err = mr.embedClient.EmbedSingle(ctx, query)
+		queryEmbed, err = ec.EmbedSingle(ctx, query, llm.TaskSearchQuery)
 		if err != nil {
 			log.Warn().Err(err).Msg("failed to embed query, falling back to recency")
 		}

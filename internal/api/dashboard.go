@@ -38,6 +38,9 @@ func DashboardHandler() http.HandlerFunc {
 			"frame-ancestors 'none'"
 
 		w.Header().Set("Content-Security-Policy", csp)
+		w.Header().Set("Cache-Control", "no-store, max-age=0")
+		w.Header().Set("Pragma", "no-cache")
+		w.Header().Set("Expires", "0")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")

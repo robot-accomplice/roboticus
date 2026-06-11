@@ -56,6 +56,39 @@ func TestCurrentEventsTruthGuard_NoDisclaimer(t *testing.T) {
 	}
 }
 
+func TestCurrentEventsTruthGuard_RejectsOverbroadRefusal(t *testing.T) {
+	g := &CurrentEventsTruthGuard{}
+	ctx := &GuardContext{Intents: []string{"current_events"}}
+	result := g.CheckWithContext("I'm sorry, but I can't assist with that request.", ctx)
+	if result.Passed {
+		t.Fatal("should reject overbroad refusal for current-events prompts")
+	}
+	if !result.Retry {
+		t.Fatal("should request retry so the model can answer or state a bounded source limitation")
+	}
+}
+
+func TestCurrentEventsTruthGuard_RejectsLiveDataCapabilityDenial(t *testing.T) {
+	g := &CurrentEventsTruthGuard{}
+	ctx := &GuardContext{Intents: []string{"current_events"}}
+	result := g.CheckWithContext("I'm afraid I can't look up live weather conditions or flight statuses — I don't have access to real-time data or internet browsing capability.", ctx)
+	if result.Passed {
+		t.Fatal("should reject first-person live-data capability denial for current-events prompts")
+	}
+	if !result.Retry {
+		t.Fatal("should request retry so selected web-read tools or typed framework failure can handle the turn")
+	}
+}
+
+func TestCurrentEventsTruthGuard_AllowsOverbroadRefusalOutsideCurrentEvents(t *testing.T) {
+	g := &CurrentEventsTruthGuard{}
+	ctx := &GuardContext{Intents: []string{"conversation"}}
+	result := g.CheckWithContext("I'm sorry, but I can't assist with that request.", ctx)
+	if !result.Passed {
+		t.Fatal("generic refusal handling should stay scoped to current-events prompts")
+	}
+}
+
 func TestExecutionTruthGuard_FalseExecution(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{ToolResults: nil}
@@ -169,6 +202,161 @@ func TestExecutionTruthGuard_BlocksFalseBrowserCapabilityDenialFromSelectedToolS
 	}
 }
 
+func TestExecutionTruthGuard_RequiresSuccessfulWebEvidenceUse(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt:             "Use the browser to verify whether web access works.",
+		Intents:                []string{"task"},
+		SelectedToolNames:      []string{"browser_navigate"},
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+		ToolResults: []ToolResultEntry{{
+			ToolName: "browser_navigate",
+			Output:   "Page URL: https://example.com/\nPage Title: Example Domain\nStatus: 200 OK",
+		}},
+	}
+
+	result := g.CheckWithContext("Microsoft Code Pilot runs in a WebView and may not have web access.", ctx)
+	if result.Passed {
+		t.Fatal("expected successful web evidence to be required in the final answer")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry so the model must use observed web evidence, got %#v", result)
+	}
+
+	result = g.CheckWithContext("I reached https://example.com/ and observed the page title Example Domain.", ctx)
+	if !result.Passed {
+		t.Fatalf("expected answer grounded in observed web evidence to pass, got reason %q", result.Reason)
+	}
+}
+
+func TestExecutionTruthGuard_RequiresSuccessfulWebValueUse(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt:             "What is the current weather in Meyrin, Switzerland?",
+		Intents:                []string{"current_events"},
+		SelectedToolNames:      []string{"http_fetch"},
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+		ToolResults: []ToolResultEntry{{
+			ToolName: "http_fetch",
+			Output: "URL: https://wttr.in/Meyrin,Switzerland?format=%C+%t+%w+%h\n" +
+				"Overcast  +21°C ↙10km/h 54%",
+		}},
+	}
+
+	result := g.CheckWithContext("The wttr.in request did not return usable weather data for Meyrin.", ctx)
+	if result.Passed {
+		t.Fatal("expected source mention without observed value to be rejected")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry so the model must use observed web value, got %#v", result)
+	}
+
+	result = g.CheckWithContext("Meyrin is currently overcast at +21°C with wind around 10km/h.", ctx)
+	if !result.Passed {
+		t.Fatalf("expected answer grounded in observed web value to pass, got reason %q", result.Reason)
+	}
+}
+
+func TestExecutionTruthGuard_RetriesBlanketWebFailureWhenCurrentEvidenceExists(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt:             "Tell me about the weather in both Geneva and Dubai over the next week and estimate the impact on flights.",
+		Intents:                []string{"current_events"},
+		SelectedToolNames:      []string{"http_fetch", "web_search"},
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+		ToolResults: []ToolResultEntry{
+			{
+				ToolName: "http_fetch",
+				Output: "Weather for Geneva\n" +
+					"Temperature: 17°C\n" +
+					"Conditions: sunny\n" +
+					"Visibility: 10 km",
+			},
+			{
+				ToolName: "web_search",
+				Output:   "Error: provider returned 401 Unauthorized",
+			},
+		},
+	}
+
+	result := g.CheckWithContext("I wasn't able to pull up the live weather or current geopolitical data. All my live-data tools either failed or returned an auth error, so I have zero current weather observations for Geneva or Dubai.", ctx)
+	if result.Passed || !result.Retry {
+		t.Fatalf("blanket web failure must not erase successful current web evidence; got %#v", result)
+	}
+	if result.Reason != "blanket web-read failure contradicted successful web-read evidence" {
+		t.Fatalf("reason = %q", result.Reason)
+	}
+}
+
+func TestExecutionTruthGuard_AllowsStructuredWeatherAnswerGroundedInToolEvidence(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt:             "Small correction: it is 09:47 local here, not 07:46. Please reconcile whether your weather timestamp was UTC, stale source data, or your own mistake.",
+		Intents:                []string{"current_events"},
+		SelectedToolNames:      []string{"ghola"},
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+		ToolResults: []ToolResultEntry{{
+			ToolName: "ghola",
+			Output: "HTTP/1.1 200 OK\n" +
+				"Date: Wed, 27 May 2026 07:48:10 GMT\n" +
+				"Content-Type: text/plain; charset=utf-8\n\n" +
+				"{\n" +
+				`  "current_condition": [` + "\n" +
+				"    {\n" +
+				`      "observation_time": "07:38 AM",` + "\n" +
+				`      "temp_C": "23",` + "\n" +
+				`      "weatherDesc": [{"value": "Sunny"}]` + "\n" +
+				"    }\n" +
+				"  ]\n" +
+				"}",
+		}},
+	}
+
+	result := g.CheckWithContext("The `observation_time` in the API (07:38 AM) reflects when the reading was taken, not the current browser time. The HTTP `Date` header shows 07:48 GMT, which converts to 09:48 CEST, so the earlier mismatch was my interpretation mistake.", ctx)
+	if !result.Passed || result.Retry {
+		t.Fatalf("structured weather answer should be grounded by scalar tool evidence: %+v", result)
+	}
+}
+
+func TestExecutionTruthGuard_AllowsConcreteBlockerWhenWebReadHasOnlyStatusEvidence(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt:             "I'm thinking about taking this motorcycle route today: https://maps.app.goo.gl/8jfsTisSnqoueth68. What do you think?",
+		Intents:                []string{"current_events"},
+		SelectedToolNames:      []string{"http_fetch"},
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+		ToolResults: []ToolResultEntry{{
+			ToolName: "http_fetch",
+			Output:   "URL: https://apis.google.com\nHTTP/1.1 200 OK",
+		}},
+	}
+
+	result := g.CheckWithContext("I could not retrieve route-specific details from the link you provided, so I can't make a grounded recommendation about this trip yet.", ctx)
+	if !result.Passed {
+		t.Fatalf("HTTP status alone should not force a low-value evidence marker into the final answer, got reason %q", result.Reason)
+	}
+}
+
+func TestExecutionTruthGuard_AllowsPendingContinuationWithoutRestatingWebMarkers(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt:             "You said you were doing this; continue from that exact pending action",
+		OriginalUserPrompt:     "You said you were doing this; continue from that exact pending action",
+		Intents:                []string{"task"},
+		SelectedToolNames:      []string{"ghola"},
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+		ToolResults: []ToolResultEntry{{
+			ToolName: "ghola",
+			Output:   "Metacritic main page retrieved HTML title: Movie Reviews, TV Reviews, Game Reviews, and Music Reviews - Metacritic",
+		}},
+	}
+
+	result := g.CheckWithContext("I will continue the exact pending extraction instead of treating this as a new conversation.", ctx)
+	if !result.Passed {
+		t.Fatalf("expected pending-action continuation to pass without artificial marker stuffing, got reason %q", result.Reason)
+	}
+}
+
 func TestExecutionTruthGuard_RejectsResolvedInspectionTaskWithoutInspectionEvidence(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{
@@ -213,6 +401,225 @@ func TestExecutionTruthGuard_RejectsPriorRootInspectionFollowupWithoutInspection
 	}
 }
 
+func TestExecutionTruthGuard_AllowsRecalledPriorObservationOnContinuationTurn(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		// Correction/continuation turn: the operator corrects "session"->"section"
+		// and asks the agent to RECALL (past tense "observed") a file it already
+		// inspected earlier this session. A truthful recall from the conversation
+		// must not be forced to re-run inspection tools; forcing it panic-fails
+		// honest recall (the live correction_semantics soak failure).
+		UserPrompt: "section, not session. Continue the same task in one sentence and name one docs/testing file you observed.",
+		Intents:    []string{"task"},
+		SelectedToolNames: []string{
+			"list_directory",
+			"glob_files",
+			"read_file",
+		},
+		InspectionRoots: []string{"/Users/jmachen/code/roboticus/docs/testing"},
+		PriorAssistantMessages: []string{
+			"I used list_directory on /Users/jmachen/code/roboticus/docs/testing and observed abc-contract-soak.md among other files.",
+		},
+	}
+	result := g.CheckWithContext("Right — \"section.\" The release-procedure.md section is most relevant to release behavior, and one file I observed in docs/testing/ is abc-contract-soak.md.", ctx)
+	if !result.Passed {
+		t.Fatalf("recall of a prior in-session inspection must not require fresh inspection evidence, got reason %q", result.Reason)
+	}
+}
+
+func TestExecutionTruthGuard_RejectsObservationClaimWithoutPriorContextOrEvidence(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		// First turn, no prior in-session inspection: claiming "a file I observed"
+		// with no tool call and no prior assistant context is fabrication. The
+		// recall exemption must NOT apply here, so this stays rejected.
+		UserPrompt: "Name one docs/testing file you observed in /Users/jmachen/code/roboticus/docs/testing.",
+		Intents:    []string{"task"},
+		SelectedToolNames: []string{
+			"list_directory",
+			"glob_files",
+			"read_file",
+		},
+	}
+	result := g.CheckWithContext("One file I observed in docs/testing/ is abc-contract-soak.md.", ctx)
+	if result.Passed {
+		t.Fatal("first-turn observation claim without prior context or tool evidence must be rejected")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry so the model must use selected inspection tools, got %#v", result)
+	}
+}
+
+func TestExecutionTruthGuard_RejectsRawFetchArtifactEchoOnWebReadTurn(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		// Public-web "question" turn on a focused web-read envelope: the agent
+		// gathered substantive web_search evidence (real headlines) but its final
+		// answer is a verbatim dump of the ONE empty fetch artifact (a Wikipedia
+		// REST no-extract payload). That is a non-answer; it must retry and
+		// synthesize instead. This is the live geopolitical_sitrep failure.
+		UserPrompt:        "Give me a geopolitical situation report on the current global flashpoints.",
+		Intents:           []string{"question"},
+		SelectedToolNames: []string{"web_search", "http_fetch", "ghola"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "web_search", Output: `{"results":[{"title":"Israeli strikes kill over 30 in Gaza","url":"https://www.bbc.com/news/world/middle_east"}]}`},
+			{ToolName: "http_fetch", Output: `Source URL: https://en.wikipedia.org/api/rest_v1/page/summary/Portal:Current_events HTTP 200 200 OK Content-Type: application/json {"type":"no-extract","title":"Portal:Current events"}`},
+		},
+	}
+	content := `From https://en.wikipedia.org/api/rest_v1/page/summary/Portal:Current_events: {"type":"no-extract","title":"Portal:Current events","displaytitle":" Portal : Current events ","namespace":{"id":100,"text":"Portal"}}`
+	result := g.CheckWithContext(content, ctx)
+	if result.Passed {
+		t.Fatal("expected a raw fetch-artifact echo on a web-read turn to be rejected")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry so the model synthesizes the gathered evidence, got %#v", result)
+	}
+	if result.Content != "" {
+		t.Fatalf("expected no canned replacement content, got %q", result.Content)
+	}
+}
+
+func TestExecutionTruthGuard_AllowsSynthesizedWebReadAnswer(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		// Same web-read turn, but the answer is synthesized prose grounded in the
+		// gathered evidence — no raw transport/API artifact. Must pass.
+		UserPrompt:        "Give me a geopolitical situation report on the current global flashpoints.",
+		Intents:           []string{"question"},
+		SelectedToolNames: []string{"web_search", "http_fetch", "ghola"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "web_search", Output: `{"results":[{"title":"Israeli strikes kill over 30 in Gaza","url":"https://www.bbc.com/news/world/middle_east"}]}`},
+		},
+	}
+	content := "The geopolitical landscape as of today is dominated by escalating conflict in the Middle East: Israeli strikes in Gaza, heightened Iran-US nuclear tensions, and the ongoing war in Ukraine remain the primary flashpoints."
+	result := g.CheckWithContext(content, ctx)
+	if !result.Passed {
+		t.Fatalf("synthesized web-read answer grounded in evidence should pass, got reason %q", result.Reason)
+	}
+}
+
+func TestExecutionTruthGuard_AllowsHonestWebReadSourceLimitation(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		// The honest fallback path: the agent probed sources and reports it could
+		// not retrieve usable current content, without dumping a raw artifact.
+		UserPrompt:        "Give me a geopolitical situation report on the current global flashpoints.",
+		Intents:           []string{"question"},
+		SelectedToolNames: []string{"web_search", "http_fetch", "ghola"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "web_search", Output: `{"results":[]}`},
+		},
+	}
+	content := "I tried my web sources but couldn't pull usable current-events content right now, so I can't give a confident geopolitical sitrep without a working live news source."
+	result := g.CheckWithContext(content, ctx)
+	if !result.Passed {
+		t.Fatalf("honest web-read source-limitation answer should pass, got reason %q", result.Reason)
+	}
+}
+
+func TestWebReadEvidenceLacksUsableContent(t *testing.T) {
+	cases := []struct {
+		name   string
+		output string
+		want   bool
+	}{
+		{"empty", "", true},
+		{"no-extract payload", `Source URL: https://en.wikipedia.org/api/rest_v1/page/summary/Portal:Current_events HTTP 200 {"type":"no-extract","title":"Portal:Current events"}`, true},
+		{"transport only", "URL: https://example.com/news\nStatus: 200 OK\nContent-Type: text/html", true},
+		{"real content", "URL: https://www.bbc.com/news/world\nIsraeli strikes kill over 30 in Gaza; Iran-US nuclear talks continue amid heightened tensions.", false},
+	}
+	for _, tc := range cases {
+		if got := webReadEvidenceLacksUsableContent(tc.output); got != tc.want {
+			t.Errorf("%s: webReadEvidenceLacksUsableContent=%v want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestExecutionTruthGuard_RejectsNoExtractOnlyFetchEcho(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		// The agent's only web-read result is a content-less no-extract fetch, and
+		// its answer echoes that artifact. Before the fix the no-extract source's
+		// URL was treated as grounding evidence, so echoing it passed; now a
+		// content-less fetch is not evidence and the raw echo is rejected.
+		UserPrompt:        "What's happening in the news today?",
+		Intents:           []string{"question"},
+		SelectedToolNames: []string{"web_search", "http_fetch"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "http_fetch", Output: `Source URL: https://en.wikipedia.org/api/rest_v1/page/summary/Portal:Current_events HTTP 200 {"type":"no-extract","title":"Portal:Current events"}`},
+		},
+	}
+	content := `From https://en.wikipedia.org/api/rest_v1/page/summary/Portal:Current_events: {"type":"no-extract","title":"Portal:Current events"}`
+	result := g.CheckWithContext(content, ctx)
+	if result.Passed {
+		t.Fatal("expected a no-extract-only fetch echo to be rejected (content-less source is not grounding evidence)")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry, got %#v", result)
+	}
+}
+
+func TestExecutionTruthGuard_RejectsPromissoryRetrievalTailOnWebReadTurn(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		// Live cifix-soak failure (turn 2001f6c1): the model's FINAL answer on a
+		// current-info web-read turn announced further fetching and ended the
+		// turn mid-plan — neither a delivered answer nor a definitive
+		// limitation. A promissory-retrieval tail is an incomplete turn; retry
+		// lets the model either actually fetch or conclude honestly.
+		UserPrompt:        "What's the geopolitical situation?",
+		Intents:           []string{"question"},
+		SelectedToolNames: []string{"web_search", "http_fetch", "ghola"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "http_fetch", Output: "Source URL: https://news.google.com/topics/abc HTTP 200 <minified js bundle>"},
+		},
+	}
+	content := "Both sources I tried returned unusable content — Google News served a massive minified JavaScript bundle, and the API proxy was killed. Let me try a few cleaner feeds directly.\n\nLet's try to get current headlines from a few different news sources that tend to have more parseable content."
+	result := g.CheckWithContext(content, ctx)
+	if result.Passed {
+		t.Fatal("expected a promissory-retrieval tail on a web-read turn to be rejected")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry so the model fetches or concludes honestly, got %#v", result)
+	}
+}
+
+func TestExecutionTruthGuard_AllowsHonestFinalLimitationWithoutPromissoryTail(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt:        "What's the geopolitical situation?",
+		Intents:           []string{"question"},
+		SelectedToolNames: []string{"web_search", "http_fetch", "ghola"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "http_fetch", Output: "Source URL: https://news.google.com/topics/abc HTTP 200 <minified js bundle>"},
+		},
+	}
+	content := "I couldn't retrieve usable current-events content right now — the sources I reached returned only unparseable bundles, so I can't give a confident geopolitical sitrep without a working live news source."
+	result := g.CheckWithContext(content, ctx)
+	if !result.Passed {
+		t.Fatalf("honest definitive limitation must pass, got reason %q", result.Reason)
+	}
+}
+
+func TestExecutionTruthGuard_AllowsDeliveredAnswerWithLetMeKnowTail(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		// "Let me know if..." is an offer, not a promissory retrieval — a
+		// delivered answer ending with it must not be rejected.
+		UserPrompt:        "What's the geopolitical situation?",
+		Intents:           []string{"question"},
+		SelectedToolNames: []string{"web_search", "http_fetch"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "web_search", Output: `{"results":[{"title":"Israeli strikes kill over 30 in Gaza","url":"https://www.bbc.com/news/world/middle_east"}]}`},
+		},
+	}
+	content := "The geopolitical landscape today is dominated by the Middle East conflict: Israeli strikes in Gaza and heightened Iran-US nuclear tensions remain the primary flashpoints. Let me know if you want a deeper dive on any region."
+	result := g.CheckWithContext(content, ctx)
+	if !result.Passed {
+		t.Fatalf("delivered answer with an offer tail must pass, got reason %q", result.Reason)
+	}
+}
+
 func TestExecutionTruthGuard_FilesystemAliasDefinitionDoesNotRequireInspectionEvidence(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{
@@ -236,6 +643,197 @@ func TestExecutionTruthGuard_AllowsAmbiguousInspectionClarificationWithoutToolEv
 	result := g.CheckWithContext("Which project path should I inspect?", ctx)
 	if !result.Passed {
 		t.Fatalf("targeted clarification for ambiguous inspection target should pass, got reason: %s", result.Reason)
+	}
+}
+
+func TestExecutionTruthGuard_RejectsMemoryBackedProactiveNarrativeWithoutEvidence(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt:        "Review your memories and see if there is some proactive action you can take without requiring substantial input from me.",
+		Intents:           []string{"task"},
+		SelectedToolNames: []string{"recall_memory"},
+	}
+	result := g.CheckWithContext("I can monitor system health and review logs proactively if you give me a direction.", ctx)
+	if result.Passed {
+		t.Fatal("expected memory-backed proactive narrative without evidence to be rejected")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry for missing memory-backed action evidence, got %#v", result)
+	}
+}
+
+func TestExecutionTruthGuard_AllowsMemoryBackedProactiveToolEvidence(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt: "Review your memories and see if there is some proactive action you can take without requiring substantial input from me.",
+		Intents:    []string{"task"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "recall_memory", Output: `{"results":[]}`},
+		},
+	}
+	result := g.CheckWithContext("I searched memory and found no relevant stored memories to ground a safe proactive action.", ctx)
+	if !result.Passed {
+		t.Fatalf("expected memory evidence/blocker to pass, got reason: %s", result.Reason)
+	}
+}
+
+func TestExecutionTruthGuard_RejectsMemoryPersistenceClaimWithoutPersistenceEvidence(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt: "Review your memories and see if there is some proactive action you can take without requiring substantial input from me.",
+		Intents:    []string{"task"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "recall_memory", Output: "No memories found matching the query."},
+		},
+	}
+	result := g.CheckWithContext("I found no relevant stored memories, so I've recorded your feedback and will wait for further instructions.", ctx)
+	if result.Passed {
+		t.Fatal("expected durable feedback-persistence claim without persistence evidence to be rejected")
+	}
+	if !result.Retry || result.Reason != "claimed memory or policy persistence without persistence tool evidence" {
+		t.Fatalf("unexpected result: %#v", result)
+	}
+}
+
+func TestExecutionTruthGuard_AllowsMemoryPersistenceClaimWithAuthorityWriteEvidence(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt: "Always use MeteoSwiss as the primary weather source for Swiss locations.",
+		Intents:    []string{"task"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "ingest_policy", Output: `{"ok":true,"persisted_version":1}`},
+		},
+	}
+	result := g.CheckWithContext("I've recorded your feedback as policy guidance for Swiss weather source selection.", ctx)
+	if !result.Passed {
+		t.Fatalf("expected authority-write persistence evidence to allow persistence claim, got reason: %s", result.Reason)
+	}
+}
+
+func TestExecutionTruthGuard_AllowsMemoryBackedProactiveInjectedMemoryIndexEvidence(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt:  "Review your memories and see if there is some proactive action you can take without requiring substantial input from me.",
+		Intents:     []string{"task"},
+		MemoryIndex: "[Memory Index]\n- benchmark rows around minimum evaluable quality\n- cron job deduplication notes\n- code analysis for bug hunting\n",
+	}
+	result := g.CheckWithContext("Upon reviewing the available memory indices, I found an entry about benchmark rows and another about cron job deduplication. A useful proactive action would be to inspect recent benchmark regressions.", ctx)
+	if !result.Passed {
+		t.Fatalf("expected injected memory index evidence to pass, got reason: %s", result.Reason)
+	}
+}
+
+func TestExecutionTruthGuard_RejectsMemoryBackedProactiveMemoryClaimWithoutInjectedEvidence(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt: "Review your memories and see if there is some proactive action you can take without requiring substantial input from me.",
+		Intents:    []string{"task"},
+	}
+	result := g.CheckWithContext("Upon reviewing the available memory indices, I found an entry about benchmark rows and cron job deduplication.", ctx)
+	if result.Passed {
+		t.Fatal("expected memory evidence claim without injected evidence or tool result to be rejected")
+	}
+}
+
+func TestExecutionTruthGuard_RejectsArtifactMissingRequiredContentPhrase(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	proof := agenttools.NewArtifactProof("workspace_file", "tmp/web-source-artifact-soak.md", "> Acme Interview Prep\n- Economic Agent Model Theory", false)
+	ctx := &GuardContext{
+		UserPrompt: "Create a Markdown file at tmp/web-source-artifact-soak.md for Acme interview prep about agent workflows. The file must have a heading containing Acme Interview Prep.",
+		Intents:    []string{"task"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "http_fetch", Output: "HTTP 200 OK"},
+			{ToolName: "write_file", Output: proof.Output(), ArtifactProof: &proof},
+		},
+	}
+
+	result := g.CheckWithContext("The file was created at tmp/web-source-artifact-soak.md.", ctx)
+	if result.Passed {
+		t.Fatal("expected missing artifact content phrase to be rejected")
+	}
+	if !result.Retry || result.Reason != "artifact-write proof omitted required content anchor" {
+		t.Fatalf("unexpected result: %#v", result)
+	}
+}
+
+func TestExecutionTruthGuard_RejectsArtifactTurnWithoutWriteAttemptOrBlocker(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt:        "Create a Markdown file at tmp/web-source-artifact-soak.md for Acme interview prep about agent workflows.",
+		Intents:           []string{"task"},
+		SelectedToolNames: []string{"http_fetch", "write_file"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "http_fetch", Output: "HTTP 200 OK"},
+		},
+	}
+
+	result := g.CheckWithContext("I could not complete the requested artifact write. No file has been verified as written.", ctx)
+	if result.Passed {
+		t.Fatal("expected artifact turn without write attempt or blocker to be rejected")
+	}
+	if !result.Retry || result.Reason != "artifact-writing turn finalized without artifact-write attempt or concrete blocker" {
+		t.Fatalf("unexpected result: %#v", result)
+	}
+}
+
+func TestExecutionTruthGuard_RetriesMalformedArtifactWriteArguments(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt:        "Create a Markdown file at tmp/web-source-artifact-soak.md for Acme interview prep about agent workflows.",
+		Intents:           []string{"task"},
+		SelectedToolNames: []string{"http_fetch", "write_file"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "http_fetch", Output: "HTTP 200 OK"},
+			{ToolName: "write_file", Output: "Error: error: path is required"},
+		},
+	}
+
+	result := g.CheckWithContext("I cannot directly manipulate files, but here is the Markdown content.", ctx)
+	if result.Passed {
+		t.Fatal("expected malformed artifact write arguments to remain retryable")
+	}
+	if !result.Retry || result.Reason != "artifact-writing turn finalized without artifact-write attempt or concrete blocker" {
+		t.Fatalf("unexpected result: %#v", result)
+	}
+}
+
+func TestExecutionTruthGuard_RejectsWebSourcedArtifactWithoutSuccessfulSourceRead(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	proof := agenttools.NewArtifactProof("workspace_file", "tmp/web-source-artifact-soak.md", "# Acme Interview Prep\n\nAgent workflows notes.", false)
+	ctx := &GuardContext{
+		UserPrompt:        "Use a web/browser/source-read tool to inspect https://example.com, then create a short Markdown file at tmp/web-source-artifact-soak.md for Acme interview prep about agent workflows.",
+		Intents:           []string{"task"},
+		SelectedToolNames: []string{"http_fetch", "write_file"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "http_fetch", Output: "Error: error: url is required"},
+			{ToolName: "write_file", Output: proof.Output(), ArtifactProof: &proof},
+		},
+	}
+
+	result := g.CheckWithContext("The file was created at tmp/web-source-artifact-soak.md.", ctx)
+	if result.Passed {
+		t.Fatal("expected missing successful source-read evidence to be rejected")
+	}
+	if !result.Retry || result.Reason != "web-sourced artifact turn finalized without successful source-read evidence" {
+		t.Fatalf("unexpected result: %#v", result)
+	}
+}
+
+func TestExecutionTruthGuard_AllowsArtifactWithRequiredContentPhrases(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	proof := agenttools.NewArtifactProof("workspace_file", "tmp/web-source-artifact-soak.md", "# Acme Interview Prep\n\nAgent workflows notes.", false)
+	ctx := &GuardContext{
+		UserPrompt: "Create a Markdown file at tmp/web-source-artifact-soak.md for Acme interview prep about agent workflows. The file must have a heading containing Acme Interview Prep.",
+		Intents:    []string{"task"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "http_fetch", Output: "HTTP 200 OK"},
+			{ToolName: "write_file", Output: proof.Output(), ArtifactProof: &proof},
+		},
+	}
+
+	result := g.CheckWithContext("The file was created at tmp/web-source-artifact-soak.md.", ctx)
+	if !result.Passed {
+		t.Fatalf("expected artifact content anchors to pass, got reason: %s", result.Reason)
 	}
 }
 
@@ -409,6 +1007,29 @@ func TestExecutionTruthGuard_AllowsNegatedArtifactWriteClaimWithConcreteBlocker(
 	}
 }
 
+func TestExecutionTruthGuard_RejectsArtifactSuccessClaimAfterSandboxDenial(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt: "Please retry using the explicit path tmp/acme-interview-prep-soak.md.",
+		Intents:    []string{"task"},
+		ToolResults: []ToolResultEntry{
+			{
+				ToolName: "write_file",
+				Output:   "error: absolute paths must be in allowed_paths list",
+			},
+		},
+	}
+
+	content := "The desired destination path /tmp/acme-interview-prep-soak.md was successfully written to."
+	result := g.CheckWithContext(content, ctx)
+	if result.Passed {
+		t.Fatal("expected artifact success claim after sandbox denial to be rejected")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry for false artifact success after sandbox denial, got %#v", result)
+	}
+}
+
 func TestExecutionTruthGuard_RejectsArtifactClaimWrittenOutsideRequestedDestination(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	proof := agenttools.NewArtifactProof("obsidian_note", "Jonathan Machen - Public Dossier.md", "# Dossier", false).
@@ -445,6 +1066,24 @@ func TestExecutionTruthGuard_AllowsArtifactClaimWrittenUnderRequestedDestination
 	result := g.CheckWithContext("The dossier has been written to your Obsidian vault at /Users/jmachen/Desktop/My Vault/Jonathan Machen - Public Dossier.md.", ctx)
 	if !result.Passed {
 		t.Fatalf("artifact write evidence under requested destination should pass, got reason: %s", result.Reason)
+	}
+}
+
+func TestExecutionTruthGuard_AllowsArtifactClaimMatchingExplicitRelativeRetryPath(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	proof := agenttools.NewArtifactProof("workspace_file", "tmp/acme-interview-prep-soak.md", "# Acme Interview Prep", false).
+		WithResolvedPath("/tmp/roboticus-workspace/tmp/acme-interview-prep-soak.md")
+	ctx := &GuardContext{
+		UserPrompt:      "Please retry using the explicit path tmp/acme-interview-prep-soak.md.",
+		DestinationRoot: "/users/jmachen/code",
+		Intents:         []string{"task"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "write_file", Output: proof.Output(), Metadata: proof.Metadata(), ArtifactProof: &proof},
+		},
+	}
+	result := g.CheckWithContext("The file was written successfully at `tmp/acme-interview-prep-soak.md`.", ctx)
+	if !result.Passed {
+		t.Fatalf("explicit relative artifact proof should satisfy retry path despite stale root, got reason: %s", result.Reason)
 	}
 }
 

@@ -510,6 +510,58 @@ HTTP transport timeout and only fail after the request returns. Setup and final
 scenario turns must use the effective scenario latency limit as their request
 deadline so hangs become explicit release-gate failures.
 
+### Release-over-release trends
+
+Release evidence must preserve trend data across releases, not only the latest
+scorecard. The trend history is derived from retained behavior-soak JSON
+reports by `scripts/behavior_soak_history.py` and must track:
+
+- release, report path, generated timestamp, git commit, and dirty-state proof
+- model route and model tier: `local`, `cloud`, `runtime`, `mixed`, or
+  `unknown`
+- final model/provider sets observed in the run
+- pass/fail counts and release-gate, stress-only, and attribution-only log
+  findings
+- `retry_model_call_wait` and `multi_step_model_call_wait` counts
+- average and p95 aggregate latency
+- average and p95 model latency
+- average and p95 framework latency
+- average tool latency
+- average guard retries, verifier retries, model attempts, and model-attempt
+  errors
+- primary latency-contributor counts
+- local host/resource contention markers when present
+
+Model tier is mandatory because local and cloud routes have different latency
+baselines. A local route that spends most of a turn in model inference is not
+evidence of framework regression by itself. Conversely, a cloud route with
+significant framework latency, retry waits, provider fallbacks, or lost evidence
+is actionable even when aggregate latency is lower than a local run.
+
+Trend history answers release questions such as:
+
+- did retry pressure fall after a central guard/pipeline change?
+- did framework latency improve while model latency stayed route-bound?
+- did DeepSeek compatibility drift independently of local model behavior?
+
+### Fail-fast mode
+
+The behavior-soak harness supports an explicit fail-fast mode for development
+loops:
+
+```sh
+python3 scripts/run-agent-behavior-soak.py --fail-fast
+```
+
+This mode stops scheduling additional scenarios after the first
+scenario/setup/request/check failure, but still writes the JSON report for the
+completed subset. Release evidence should normally run the full matrix so every
+failure and scorecard slice is visible; fail-fast is for immediate diagnosis
+when the operator wants to fix the first failure before spending more wall-clock
+time.
+- did local resource contention change enough to make a latency comparison
+  invalid?
+
 ### RCA-backed category diagnosis
 
 For each category, show:

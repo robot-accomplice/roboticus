@@ -61,11 +61,11 @@ func (w *WhatsAppAdapter) apiURL(path string) string {
 func (w *WhatsAppAdapter) Recv(ctx context.Context) (*InboundMessage, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if len(w.messageBuffer) == 0 {
+	msg, remaining, ok := popInboundMessage(w.messageBuffer)
+	if !ok {
 		return nil, nil
 	}
-	msg := w.messageBuffer[0]
-	w.messageBuffer = w.messageBuffer[1:]
+	w.messageBuffer = remaining
 	return &msg, nil
 }
 
@@ -156,7 +156,7 @@ func (w *WhatsAppAdapter) ProcessWebhook(data []byte) (*InboundMessage, error) {
 		return nil, nil
 	}
 	w.mu.Lock()
-	w.messageBuffer = append(w.messageBuffer, msgs...)
+	w.messageBuffer = appendInboundMessages("whatsapp", w.messageBuffer, msgs...)
 	w.mu.Unlock()
 	return &msgs[0], nil
 }

@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 )
 
@@ -138,7 +139,7 @@ func (r *SkillsRepository) GetByName(ctx context.Context, name string) (*SkillRo
 	err := row.Scan(&s.ID, &s.Name, &s.Kind, &s.Description, &s.SourcePath, &s.ContentHash,
 		&s.TriggersJSON, &s.ToolChainJSON, &s.PolicyOverridesJSON, &s.ScriptPath,
 		&s.RiskLevel, &enabled, &s.LastLoadedAt, &s.CreatedAt, &s.Version, &s.Author, &s.RegistrySource)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
@@ -231,6 +232,20 @@ func (r *SkillsRepository) UpdateField(ctx context.Context, id, field, value str
 	_, err := r.q.ExecContext(ctx,
 		`UPDATE skills SET `+field+` = ? WHERE id = ?`, value, id)
 	return err
+}
+
+// UpdateContentHashByID records the current file content hash for a skill.
+func (r *SkillsRepository) UpdateContentHashByID(ctx context.Context, id, hash string) error {
+	res, err := r.q.ExecContext(ctx,
+		`UPDATE skills SET content_hash = ?, last_loaded_at = datetime('now') WHERE id = ?`, hash, id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNoRowsAffected
+	}
+	return nil
 }
 
 func stringOr(value, fallback string) string {

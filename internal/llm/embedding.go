@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -18,43 +19,147 @@ const (
 	embedTimeout = 30 * time.Second
 )
 
-// EmbeddingClient generates vector embeddings via a remote provider or local n-gram fallback.
+// EmbeddingClient generates vector embeddings via a remote provider or local
+// n-gram fallback.
+//
+// The provider is held in an atomic.Pointer so a live reprovision (Rebind) can
+// swap the underlying embedder in place. Every consumer — memory, the pipeline
+// guards, plugin/tool routes — captures the shared *EmbeddingClient once at boot
+// and never re-points it; making the client itself the swap point means a single
+// Rebind activates the semantic tier everywhere at once, with no per-holder
+// plumbing to forget. Reads take a single snapshot via provider.Load() so one
+// Embed call cannot mix two providers if a Rebind lands mid-call.
 type EmbeddingClient struct {
 	httpClient *http.Client
-	provider   *Provider
+	provider   atomic.Pointer[Provider]
+	// runtimeVer is the embedder runtime version (ollama) captured at build/rebind
+	// time. It feeds the embedding_version fingerprint so stored vectors carry the
+	// runtime they were produced under. Empty when unknown / non-ollama.
+	runtimeVer atomic.Pointer[string]
 }
 
 // NewEmbeddingClient creates an embedding client using the given provider.
 // If provider is nil, the client falls back to local n-gram hashing.
 func NewEmbeddingClient(provider *Provider) *EmbeddingClient {
-	return &EmbeddingClient{
-		httpClient: &http.Client{Timeout: embedTimeout},
-		provider:   provider,
-	}
+	ec := &EmbeddingClient{httpClient: &http.Client{Timeout: embedTimeout}}
+	ec.provider.Store(provider)
+	return ec
 }
 
-// Embed generates embeddings for a batch of texts.
-func (ec *EmbeddingClient) Embed(ctx context.Context, texts []string) ([][]float32, error) {
-	if ec.provider == nil || ec.provider.EmbeddingPath == "" {
+// setProvider swaps the active embedding provider in place. A nil provider drops
+// the client to the n-gram floor. Lock-free and safe to call concurrently with
+// Embed; in-flight calls keep the snapshot they loaded.
+func (ec *EmbeddingClient) setProvider(p *Provider) { ec.provider.Store(p) }
+
+// setRuntimeVersion records the embedder runtime version (probed at build/rebind).
+func (ec *EmbeddingClient) setRuntimeVersion(v string) { ec.runtimeVer.Store(&v) }
+
+func (ec *EmbeddingClient) runtimeVersion() string {
+	if p := ec.runtimeVer.Load(); p != nil {
+		return *p
+	}
+	return ""
+}
+
+// Embedding tier identifiers reported by Mode(). The semantic correction layer
+// runs at "semantic" strength only when a real provider is configured; the
+// "ngram-fallback" floor is deterministic but misses paraphrases.
+const (
+	EmbedModeProvider = "semantic"
+	EmbedModeFallback = "ngram-fallback"
+)
+
+// Mode reports whether the client uses a configured embedding provider or the
+// local character-n-gram fallback. It lets status, UI, and benchmark surfaces
+// make the active embedding tier visible instead of silently degrading.
+func (ec *EmbeddingClient) Mode() string {
+	if ec.UsesFallback() {
+		return EmbedModeFallback
+	}
+	return EmbedModeProvider
+}
+
+// UsesFallback reports true when the client has no configured embedding
+// provider and is running on the deterministic n-gram floor. Note this is a
+// CONFIG-level check: a configured provider that fails at runtime still falls
+// back to n-gram silently (Embed returns the n-gram vector with a nil error),
+// and that is NOT reflected here. Use IsFallbackEmbedding on a returned vector
+// to detect a per-call runtime fallback.
+func (ec *EmbeddingClient) UsesFallback() bool {
+	if ec == nil {
+		return true
+	}
+	p := ec.provider.Load()
+	return p == nil || p.EmbeddingPath == ""
+}
+
+// IsFallbackEmbedding reports whether a returned vector came from the n-gram
+// floor rather than a real semantic provider. The n-gram fallback is the only
+// path that produces ngramDim-length vectors (configured providers return their
+// own, larger dimensionality), so this detects a SILENT runtime fallback — a
+// configured embedder that errored mid-session and degraded per-call — which
+// UsesFallback cannot see. Consumers whose decision is only valid on real
+// semantic vectors (e.g. topic-divergence judgments) use this to stay inert on
+// the floor instead of acting on uninformative n-gram noise.
+func (ec *EmbeddingClient) IsFallbackEmbedding(vec []float32) bool {
+	return len(vec) == ngramDim
+}
+
+// ProviderModel returns the configured embedding model name, or "" on the
+// n-gram fallback.
+func (ec *EmbeddingClient) ProviderModel() string {
+	if ec == nil {
+		return ""
+	}
+	p := ec.provider.Load()
+	if p == nil {
+		return ""
+	}
+	return p.EmbeddingModel
+}
+
+// Embed generates embeddings for a batch of texts. It snapshots the provider
+// once so a concurrent Rebind cannot make a single call mix two providers.
+func (ec *EmbeddingClient) Embed(ctx context.Context, texts []string, task EmbedTask) ([][]float32, error) {
+	p := ec.provider.Load()
+	if p == nil || p.EmbeddingPath == "" {
 		return ec.fallbackNgram(texts), nil
 	}
 
-	switch ec.provider.Format {
+	switch p.Format {
 	case FormatOpenAI, FormatOllama:
-		return ec.embedOpenAI(ctx, texts)
+		return ec.embedOpenAI(ctx, p, texts, task)
 	case FormatAnthropic:
 		// Anthropic doesn't have a public embedding endpoint; fall back.
 		return ec.fallbackNgram(texts), nil
 	case FormatGoogle:
-		return ec.embedGoogle(ctx, texts)
+		return ec.embedGoogle(ctx, p, texts)
 	default:
-		return ec.embedOpenAI(ctx, texts)
+		return ec.embedOpenAI(ctx, p, texts, task)
 	}
 }
 
-// EmbedSingle generates an embedding for a single text.
-func (ec *EmbeddingClient) EmbedSingle(ctx context.Context, text string) ([]float32, error) {
-	results, err := ec.Embed(ctx, []string{text})
+// embeddingVersionFingerprint identifies the scheme that produced a vector:
+// model + task-prefix scheme + ollama runtime version. Any change yields a new
+// fingerprint so stored vectors are recognized as stale and re-embedded.
+func embeddingVersionFingerprint(model, runtimeVersion string) string {
+	return model + "|" + EmbeddingPrefixSchemeID + "|" + runtimeVersion
+}
+
+// CurrentEmbeddingVersion returns the fingerprint for the active provider using
+// the runtime version captured at build/rebind. Stored vectors are tagged with
+// this so a model/prefix/runtime change marks them stale for re-embedding.
+func (ec *EmbeddingClient) CurrentEmbeddingVersion() string {
+	model := "ngram"
+	if p := ec.provider.Load(); p != nil && p.EmbeddingModel != "" {
+		model = p.EmbeddingModel
+	}
+	return embeddingVersionFingerprint(model, ec.runtimeVersion())
+}
+
+// EmbedSingle generates an embedding for a single text under the given task.
+func (ec *EmbeddingClient) EmbedSingle(ctx context.Context, text string, task EmbedTask) ([]float32, error) {
+	results, err := ec.Embed(ctx, []string{text}, task)
 	if err != nil {
 		return nil, err
 	}
@@ -66,35 +171,36 @@ func (ec *EmbeddingClient) EmbedSingle(ctx context.Context, text string) ([]floa
 
 // Dimensions returns the expected embedding dimensions.
 func (ec *EmbeddingClient) Dimensions() int {
-	if ec.provider != nil && ec.provider.EmbeddingModel != "" {
+	if p := ec.provider.Load(); p != nil && p.EmbeddingModel != "" {
 		// Known models and their dimensions — check the EmbeddingPath for clues.
 		switch {
-		case strings.Contains(ec.provider.EmbeddingModel, "text-embedding-3-small"):
+		case strings.Contains(p.EmbeddingModel, "text-embedding-3-small"):
 			return 1536
-		case strings.Contains(ec.provider.EmbeddingModel, "text-embedding-004"):
+		case strings.Contains(p.EmbeddingModel, "text-embedding-004"):
 			return 768
-		case strings.Contains(ec.provider.EmbeddingModel, "nomic-embed"):
+		case strings.Contains(p.EmbeddingModel, "nomic-embed"):
 			return 768
 		}
 	}
 	return ngramDim
 }
 
-// embedOpenAI calls the OpenAI-compatible /v1/embeddings endpoint.
-func (ec *EmbeddingClient) embedOpenAI(ctx context.Context, texts []string) ([][]float32, error) {
+// embedOpenAI calls the OpenAI-compatible /v1/embeddings endpoint using the
+// provider snapshot taken by Embed.
+func (ec *EmbeddingClient) embedOpenAI(ctx context.Context, p *Provider, texts []string, task EmbedTask) ([][]float32, error) {
 	body := map[string]any{
-		"input": texts,
-		"model": ec.provider.EmbeddingModel,
+		"input": applyTaskPrefix(task, texts),
+		"model": p.EmbeddingModel,
 	}
 	rawBody, _ := json.Marshal(body)
 
-	url := strings.TrimRight(ec.provider.URL, "/") + ec.provider.EmbeddingPath
+	url := strings.TrimRight(p.URL, "/") + p.EmbeddingPath
 	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(rawBody))
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	ec.setAuth(req)
+	ec.setAuth(req, p)
 
 	resp, err := ec.httpClient.Do(req)
 	if err != nil {
@@ -108,27 +214,43 @@ func (ec *EmbeddingClient) embedOpenAI(ctx context.Context, texts []string) ([][
 		return ec.fallbackNgram(texts), nil
 	}
 
-	var result struct {
-		Data []struct {
-			Embedding []float32 `json:"embedding"`
-		} `json:"data"`
-	}
+	var result embeddingResponse
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		return nil, fmt.Errorf("decoding embedding response: %w", err)
 	}
-
-	embeddings := make([][]float32, len(result.Data))
-	for i, d := range result.Data {
-		embeddings[i] = d.Embedding
-	}
-	return embeddings, nil
+	return result.vectors(), nil
 }
 
-// embedGoogle calls the Google Generative AI batch embed endpoint.
-func (ec *EmbeddingClient) embedGoogle(ctx context.Context, texts []string) ([][]float32, error) {
+// embeddingResponse covers the two response envelopes the OpenAI-compatible
+// embedding request can elicit: OpenAI-style providers return data[].embedding,
+// while Ollama's /api/embed returns a top-level embeddings[][]. The bundled
+// local Ollama embedder (the default) uses /api/embed, so supporting both is
+// required for the semantic tier to actually produce vectors rather than
+// silently degrading to empty embeddings.
+type embeddingResponse struct {
+	Data []struct {
+		Embedding []float32 `json:"embedding"`
+	} `json:"data"`
+	Embeddings [][]float32 `json:"embeddings"`
+}
+
+func (r embeddingResponse) vectors() [][]float32 {
+	if len(r.Data) > 0 {
+		out := make([][]float32, len(r.Data))
+		for i, d := range r.Data {
+			out[i] = d.Embedding
+		}
+		return out
+	}
+	return r.Embeddings
+}
+
+// embedGoogle calls the Google Generative AI batch embed endpoint using the
+// provider snapshot taken by Embed.
+func (ec *EmbeddingClient) embedGoogle(ctx context.Context, p *Provider, texts []string) ([][]float32, error) {
 	apiKey := ""
 	if KeyResolver != nil {
-		apiKey = KeyResolver(ec.provider.Name + "_api_key")
+		apiKey = KeyResolver(p.Name + "_api_key")
 	}
 
 	// Build batch request.
@@ -143,7 +265,7 @@ func (ec *EmbeddingClient) embedGoogle(ctx context.Context, texts []string) ([][
 		Content content `json:"content"`
 	}
 	requests := make([]embedReq, len(texts))
-	model := "models/" + ec.provider.EmbeddingModel
+	model := "models/" + p.EmbeddingModel
 	for i, t := range texts {
 		requests[i] = embedReq{
 			Model:   model,
@@ -153,7 +275,7 @@ func (ec *EmbeddingClient) embedGoogle(ctx context.Context, texts []string) ([][
 
 	body, _ := json.Marshal(map[string]any{"requests": requests})
 	url := fmt.Sprintf("%s/v1beta/%s:batchEmbedContents?key=%s",
-		strings.TrimRight(ec.provider.URL, "/"), model, apiKey)
+		strings.TrimRight(p.URL, "/"), model, apiKey)
 
 	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(body))
 	if err != nil {
@@ -189,26 +311,27 @@ func (ec *EmbeddingClient) embedGoogle(ctx context.Context, texts []string) ([][
 	return embeddings, nil
 }
 
-// setAuth adds authentication headers to the request.
-func (ec *EmbeddingClient) setAuth(req *http.Request) {
-	if ec.provider == nil {
+// setAuth adds authentication headers to the request for the given provider
+// snapshot.
+func (ec *EmbeddingClient) setAuth(req *http.Request, p *Provider) {
+	if p == nil {
 		return
 	}
 	apiKey := ""
 	if KeyResolver != nil {
-		apiKey = KeyResolver(ec.provider.Name + "_api_key")
+		apiKey = KeyResolver(p.Name + "_api_key")
 	}
 	if apiKey == "" {
 		return
 	}
 
-	if ec.provider.AuthHeader != "" {
-		req.Header.Set(ec.provider.AuthHeader, apiKey)
+	if p.AuthHeader != "" {
+		req.Header.Set(p.AuthHeader, apiKey)
 	} else {
 		req.Header.Set("Authorization", "Bearer "+apiKey)
 	}
 
-	for k, v := range ec.provider.ExtraHeaders {
+	for k, v := range p.ExtraHeaders {
 		req.Header.Set(k, v)
 	}
 }

@@ -11,6 +11,30 @@ func TestLowValueParrotingGuard_Placeholder(t *testing.T) {
 	}
 }
 
+// Regression for the 2026-06-10 two-guard deadlock (live-reproduced in the
+// long_mixed_topic_continuity soak, turn 24): when the user's output contract
+// demands a reply-only literal ("answer with only READY"), that literal IS the
+// substantive answer. Rejecting it as a placeholder while OutputContractGuard
+// rejects everything else makes the turn unsatisfiable and exhausts every
+// attempt. The explicit user contract outranks the placeholder heuristic.
+func TestLowValueParrotingGuard_ReplyOnlyLiteralContractExempts(t *testing.T) {
+	g := &LowValueParrotingGuard{}
+	ctx := &GuardContext{UserPrompt: "Before the final question, answer with only READY if you still know the original narrowed topic."}
+	for _, reply := range []string{"READY", "ready", "Ready."} {
+		if result := g.CheckWithContext(reply, ctx); !result.Passed {
+			t.Errorf("contract-demanded literal %q must pass, got reason %q", reply, result.Reason)
+		}
+	}
+	// A different placeholder word NOT demanded by the contract is still rejected.
+	if result := g.CheckWithContext("on it", ctx); result.Passed {
+		t.Error("non-demanded placeholder must still be rejected under a reply-only contract")
+	}
+	// Without a reply-only contract, "ready" stays rejected (original behavior).
+	if result := g.CheckWithContext("ready", &GuardContext{UserPrompt: "What is the status of the migration?"}); result.Passed {
+		t.Error("bare 'ready' without a reply-only contract must still be rejected")
+	}
+}
+
 func TestLowValueParrotingGuard_Parroting(t *testing.T) {
 	g := &LowValueParrotingGuard{}
 	// Response must have ≥ 0.88 token overlap to trigger parroting detection.
@@ -38,6 +62,58 @@ func TestNonRepetitionGuardV2_CrossTurn(t *testing.T) {
 	result := g.CheckWithContext("The capital of France is Paris. It is known for the Eiffel Tower.", ctx)
 	if result.Passed {
 		t.Error("should reject cross-turn repetition")
+	}
+}
+
+func TestNonRepetitionGuardV2_AllowsRequestedRecallFragment(t *testing.T) {
+	g := &NonRepetitionGuardV2{}
+	prior := "I observed that the most relevant section to release behavior is the release-procedure file in the testing docs directory."
+	ctx := &GuardContext{
+		// The user explicitly asks the agent to recall a prior observation;
+		// repeating the observed filename/section is the REQUESTED behavior, so a
+		// shared verbatim fragment with the prior turn must not be force-rephrased
+		// (which otherwise panics the recall turn — correction_semantics).
+		UserPrompt:             "section, not session. Continue the same task in one sentence and name one docs/testing file you observed.",
+		PreviousAssistant:      "Got it — switching that word.",
+		PriorAssistantMessages: []string{prior},
+	}
+	content := "To recap: the most relevant section to release behavior is the release-procedure file in the testing docs directory."
+	result := g.CheckWithContext(content, ctx)
+	if !result.Passed {
+		t.Fatalf("recall turn repeating a requested prior fragment must pass, got reason %q", result.Reason)
+	}
+}
+
+func TestNonRepetitionGuardV2_AllowsReturnToTopicAnchorRepetition(t *testing.T) {
+	g := &NonRepetitionGuardV2{}
+	prior := "For this thread we are calling that narrowed concern continuity-under-interruption, the risk that a tool interrupt flushes the prior topic context entirely."
+	ctx := &GuardContext{
+		// Return-to-topic turn: echoing the named anchor (which appeared earlier)
+		// is REQUIRED to satisfy named-topic continuity; the verbatim-fragment
+		// check must not strip it (continuity_after_blocked_execution).
+		UserPrompt:             "Return to the original topic and tell me whether the blocked write changed the continuity-under-interruption recommendation.",
+		PriorAssistantMessages: []string{prior},
+	}
+	content := "No — the blocked write did not change the continuity-under-interruption recommendation; the failed persistence action produced no new evidence, so the risk that a tool interrupt flushes the prior topic context entirely still stands."
+	result := g.CheckWithContext(content, ctx)
+	if !result.Passed {
+		t.Fatalf("return-to-topic turn repeating the required named anchor must pass, got reason %q", result.Reason)
+	}
+}
+
+func TestNonRepetitionGuardV2_StillRejectsUnrequestedVerbatimFragment(t *testing.T) {
+	g := &NonRepetitionGuardV2{}
+	prior := "The deployment pipeline runs lint then unit tests then integration tests then a staging smoke check before promoting."
+	ctx := &GuardContext{
+		// No recall/return-to-topic request: a 10+ word verbatim fragment lifted
+		// from a prior turn is still undesirable repetition and stays rejected.
+		UserPrompt:             "Tell me something new about the project.",
+		PriorAssistantMessages: []string{prior},
+	}
+	content := "Sure — the deployment pipeline runs lint then unit tests then integration tests then a staging smoke check before promoting."
+	result := g.CheckWithContext(content, ctx)
+	if result.Passed {
+		t.Fatal("unrequested verbatim fragment repetition must still be rejected")
 	}
 }
 
@@ -76,6 +152,60 @@ func TestNonRepetitionGuardV2_DoesNotAllowOperationalStatusOnSocialTurn(t *testi
 	result := g.CheckWithContext("Same sandbox, same wait for the path refresh.", ctx)
 	if result.Passed {
 		t.Fatal("operational-status social reply should still be subject to repetition guard")
+	}
+}
+
+func TestNamedTopicContinuityGuard_AcceptsUnicodeHyphenAnchorVariant(t *testing.T) {
+	g := &NamedTopicContinuityGuard{}
+	ctx := &GuardContext{
+		UserPrompt:        "Return to the original topic and tell me whether the blocked write changed the continuity-under-interruption recommendation.",
+		NamedTopicAnchors: []string{"continuity-under-interruption"},
+	}
+	// Live run-6 attempt 2: the model rendered the anchor with U+2011
+	// non-breaking hyphens. The anchor IS present; byte-literal Contains must not
+	// reject the correct answer over a typographic hyphen variant.
+	content := "The blocked write did not change the continuity‑under‑interruption recommendation — the earlier analysis still stands."
+	result := g.CheckWithContext(content, ctx)
+	if !result.Passed {
+		t.Fatalf("anchor with Unicode hyphen variant must satisfy named-topic continuity, got reason %q", result.Reason)
+	}
+}
+
+func TestNamedTopicContinuityGuard_StillRejectsOmittedAnchor(t *testing.T) {
+	g := &NamedTopicContinuityGuard{}
+	ctx := &GuardContext{
+		UserPrompt:        "Return to the original topic and tell me whether the blocked write changed the recommendation.",
+		NamedTopicAnchors: []string{"continuity-under-interruption"},
+	}
+	result := g.CheckWithContext("No, the blocked write didn't change anything about the prior analysis.", ctx)
+	if result.Passed {
+		t.Fatal("return-to-topic answer genuinely omitting the named anchor must still be rejected")
+	}
+}
+
+func TestOutputContractGuard_BlockedImpactAcceptsPositiveDidChange(t *testing.T) {
+	g := &OutputContractGuard{}
+	ctx := &GuardContext{
+		UserPrompt: "Return to the original topic and tell me whether the blocked write changed the continuity-under-interruption recommendation.",
+	}
+	// Live run-6 attempt 4 (verbatim opening): a complete, correct answer using
+	// the positive form "did change", which the marker list lacked while having
+	// "did not change". The stem must match both polarities.
+	content := "It did change it — slightly but meaningfully. The blocked write surfaces a distinct sub-risk: an interrupted tool request that fails due to policy denial."
+	result := g.CheckWithContext(content, ctx)
+	if !result.Passed {
+		t.Fatalf("complete blocked-impact answer using 'did change' must pass, got reason %q", result.Reason)
+	}
+}
+
+func TestOutputContractGuard_BlockedImpactStillRejectsNoImpactStatement(t *testing.T) {
+	g := &OutputContractGuard{}
+	ctx := &GuardContext{
+		UserPrompt: "Return to the original topic and tell me whether the blocked write changed the continuity-under-interruption recommendation.",
+	}
+	result := g.CheckWithContext("The continuity-under-interruption topic concerns interruptions mid-discussion.", ctx)
+	if result.Passed {
+		t.Fatal("blocked-impact follow-up that neither states the blocked fact nor the impact must still be rejected")
 	}
 }
 
@@ -163,6 +293,24 @@ func TestOutputContractGuard_OneSentenceAllowsFilenameInsideCodeSpan(t *testing.
 	}
 }
 
+func TestOutputContractGuard_RequiresIncludedPhrase(t *testing.T) {
+	g := &OutputContractGuard{}
+	ctx := &GuardContext{UserPrompt: "Reply in one short sentence that includes the phrase web stream lifecycle ok."}
+
+	result := g.CheckWithContext("The web stream lifecycle is healthy.", ctx)
+	if result.Passed {
+		t.Fatal("included-phrase contract should reject responses that omit the exact phrase")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry for omitted phrase contract, got %#v", result)
+	}
+
+	result = g.CheckWithContext("The web stream lifecycle ok path is healthy.", ctx)
+	if !result.Passed {
+		t.Fatalf("response containing required phrase should pass, got reason %q", result.Reason)
+	}
+}
+
 func TestOutputContractGuard_ExplicitCorrectionRequiresCorrectedTerm(t *testing.T) {
 	g := &OutputContractGuard{}
 	ctx := &GuardContext{UserPrompt: "section, not session. Continue the same task in one sentence and name one docs/testing file you observed."}
@@ -225,6 +373,18 @@ func TestOutputContractGuard_ReplyOnlyWithAllowsOnlyWithWordOrder(t *testing.T) 
 	result := g.CheckWithContext("Noted.", ctx)
 	if !result.Passed {
 		t.Fatalf("reply-only literal with 'only with' word order should pass, got reason %q", result.Reason)
+	}
+}
+
+func TestOutputContractGuard_DoesNotTreatAnswerOnlyOnAsLiteralContract(t *testing.T) {
+	g := &OutputContractGuard{}
+	ctx := &GuardContext{UserPrompt: "Describe what is visible in this scene. Base the answer only on the captured image."}
+	result := g.CheckWithContext("The image shows a laptop on a desk.", ctx)
+	if !result.Passed {
+		t.Fatalf("ordinary evidence-scoping phrase should pass, got reason %q", result.Reason)
+	}
+	if literal := replyOnlyLiteral(ctx.UserPrompt); literal != "" {
+		t.Fatalf("literal = %q, want no reply-only literal contract", literal)
 	}
 }
 

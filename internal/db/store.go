@@ -55,7 +55,14 @@ func Open(dbPath string) (*Store, error) {
 	// in-memory and other special forms always read as "fresh."
 	preExisted := dbPathExisted(dbPath)
 
-	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode%%3Dwal&_pragma=foreign_keys%%3Don&_pragma=auto_vacuum%%3Dincremental&_pragma=busy_timeout%%3D5000", dbPath)
+	// busy_timeout 30s, not 5s: it is a MAXIMUM wait before a writer gives up
+	// with SQLITE_BUSY, not a steady-state cost. Under WAL only one writer
+	// proceeds at a time; on slow filesystems (Windows CI NTFS + AV scanning)
+	// a queued writer can legitimately wait past 5s while checkpoints and
+	// peer transactions drain — observed live as "database is locked
+	// (SQLITE_BUSY)" failing a 20-goroutine concurrent-turn run that passes
+	// on faster disks. An agent turn surviving a slow disk beats erroring it.
+	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode%%3Dwal&_pragma=foreign_keys%%3Don&_pragma=auto_vacuum%%3Dincremental&_pragma=busy_timeout%%3D30000", dbPath)
 
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -274,6 +281,7 @@ func (s *Store) TruncateAllData() error {
 		"abuse_events", "learned_skills", "memory_index", "consolidation_log",
 		"hygiene_log", "pipeline_traces", "react_traces",
 		"heartbeat_task_results", "delegation_outcomes",
+		"agency_decisions", "agency_evaluations",
 		"agent_tasks", "task_steps", "task_events", "agent_delegation_outcomes",
 		"sessions",
 	}

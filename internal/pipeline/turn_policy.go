@@ -27,7 +27,9 @@ const (
 	ToolProfileFocusedInspection        ToolProfile = "focused_inspection"
 	ToolProfileFocusedScheduling        ToolProfile = "focused_scheduling"
 	ToolProfileFocusedWebRead           ToolProfile = "focused_web_read"
+	ToolProfileFocusedMemoryAction      ToolProfile = "focused_memory_action"
 	ToolProfileFocusedToolDemonstration ToolProfile = "focused_tool_demonstration"
+	ToolProfileFocusedDelegation        ToolProfile = "focused_delegation"
 )
 
 type TurnEnvelopePolicy struct {
@@ -44,16 +46,62 @@ type TurnEnvelopePolicy struct {
 }
 
 func DeriveTurnEnvelopePolicy(content string, synthesis TaskSynthesis, sessionTurns int) TurnEnvelopePolicy {
+	return DeriveTurnEnvelopePolicyWithPerception(content, synthesis, BuildPerception(content, synthesis), sessionTurns)
+}
+
+func DeriveTurnEnvelopePolicyWithPerception(content string, synthesis TaskSynthesis, perception PerceptionArtifact, sessionTurns int) TurnEnvelopePolicy {
+	return DeriveTurnEnvelopePolicyClassified(content, synthesis, perception, sessionTurns, TurnClassification{})
+}
+
+// DeriveTurnEnvelopePolicyClassified is DeriveTurnEnvelopePolicyWithPerception
+// with the turn's embedding classification. A decisive scheduling-vs-web margin
+// (a) counts marker-less scheduler turns as scheduling and (b) wins the
+// scheduling-vs-web tie that the web-read case otherwise takes by case order —
+// unless the turn carries an explicit URL, which is unambiguously web. A zero
+// classification degrades to the lexical-only behavior.
+func DeriveTurnEnvelopePolicyClassified(content string, synthesis TaskSynthesis, perception PerceptionArtifact, sessionTurns int, cl TurnClassification) TurnEnvelopePolicy {
 	words := len(strings.Fields(strings.TrimSpace(content)))
 	lower := strings.ToLower(content)
-	requiresArtifactWrite := len(ParseExpectedArtifactSpecs(content)) > 0 || looksLikeBoundedAuthoringTask(lower) || looksLikeFilesystemAuthoringTurn(lower)
+	requiresArtifactWrite := len(ParseExpectedArtifactSpecs(content)) > 0 ||
+		looksLikeArtifactWriteRetryTurn(content) ||
+		looksLikeBoundedAuthoringTask(lower) ||
+		looksLikeFilesystemAuthoringTurn(lower)
 	allowAuthorityMutation := requiresExplicitAuthorityMutation(content)
-	requiresScheduling := looksLikeSchedulingTask(lower)
 	requiresInspection := looksLikeFocusedInspectionTurn(content)
 	requiresAnalysisAuthoring := looksLikeInspectionBackedArtifactAuthoring(content)
-	requiresWebRead := looksLikePublicWebReadTurn(content)
+	// The FUZZY embedding scheduling-lean must not steal a turn that carries an
+	// explicit filesystem obligation (artifact-write, inspection, or
+	// inspection-backed authoring). Live freeze-break soak exposed two misroutes
+	// the lean caused: "Create a Markdown note at tmp/x.md ... write the file" and
+	// the inspection continuation "section, not session ... name one docs/testing
+	// file you observed" both scored as scheduling-leaning, so the scheduling case
+	// preempted the correct case — RequireArtifactWrite / the inspection profile
+	// were never set, and write_file / list_directory were pruned off the surface
+	// and rejected. An EXPLICIT scheduling keyword (looksLikeSchedulingTask) still
+	// wins (a genuine "set up a cron that writes report.md" is unaffected); only the
+	// margin-only lean yields to a stronger explicit filesystem obligation.
+	// The margin-only lean also yields to return-to-prior-topic and
+	// recall-of-prior-observation continuations: those resume existing
+	// conversation rather than initiate a scheduling task. Live run-6 fact: the
+	// lean routed "Return to the original topic..." onto the scheduling envelope
+	// (looksLikeSchedulingTask=false), arming task_deferral with
+	// scheduling-evidence obligations a discussion answer cannot satisfy.
+	requiresScheduling := looksLikeSchedulingTask(lower) ||
+		(cl.LeansScheduling() && !isContextSettingOnlyTurn(lower) &&
+			!requiresArtifactWrite && !requiresInspection && !requiresAnalysisAuthoring &&
+			!returnToPriorTopicPrompt(lower) && !recallsPriorObservationTurn(lower))
+	requiresWebRead := perception.SourceOfTruth == SourceExternal && IsFreshExternalInfoRequest(content)
+	// Scheduling-vs-web tie-break: web-read wins by case order below, which was
+	// the live-verified misroute for scheduler questions that also smell like
+	// live info. A decisive scheduling margin flips the tie — except for turns
+	// with an explicit URL, where web intent is not in question.
+	if requiresWebRead && requiresScheduling && cl.LeansScheduling() && !containsExplicitURL(lower) {
+		requiresWebRead = false
+	}
 	requiresWebSourceAuthoring := requiresArtifactWrite && requiresWebRead
 	requiresToolDemonstration := looksLikeToolDemonstrationTurn(lower)
+	requiresMemoryBackedAction := looksLikeMemoryBackedActionTask(lower)
+	requiresSubagentDelegation := looksLikeSubagentDelegationTask(lower)
 
 	switch {
 	case isContextSettingOnlyTurn(lower):
@@ -65,6 +113,20 @@ func DeriveTurnEnvelopePolicy(content string, synthesis TaskSynthesis, sessionTu
 			MaxTools:               0,
 			AllowRetryExpansion:    true,
 			Reason:                 "context-setting alias definition should not expose mutating action tools",
+		}
+	case requiresSubagentDelegation:
+		// Must precede the web-read/authoring branches: a delegation request that
+		// merely mentions a "research report" would otherwise route to a web-read
+		// envelope whose per-turn filter strips every orchestration tool, leaving
+		// the model unable to delegate and thrashing to reload dropped tools.
+		return TurnEnvelopePolicy{
+			Weight:              TurnWeightStandard,
+			ContextBudget:       2048,
+			AllowRetrieval:      synthesis.RetrievalNeeded,
+			MaxTools:            8,
+			AllowRetryExpansion: true,
+			ToolProfile:         ToolProfileFocusedDelegation,
+			Reason:              "explicit sub-agent delegation should retain orchestration tools",
 		}
 	case requiresWebSourceAuthoring:
 		return TurnEnvelopePolicy{
@@ -98,6 +160,16 @@ func DeriveTurnEnvelopePolicy(content string, synthesis TaskSynthesis, sessionTu
 			ToolProfile:         ToolProfileFocusedToolDemonstration,
 			Reason:              "generic tool demonstration should use a bounded non-inventory tool surface",
 		}
+	case requiresMemoryBackedAction:
+		return TurnEnvelopePolicy{
+			Weight:              TurnWeightStandard,
+			ContextBudget:       2048,
+			AllowRetrieval:      true,
+			MaxTools:            8,
+			AllowRetryExpansion: true,
+			ToolProfile:         ToolProfileFocusedMemoryAction,
+			Reason:              "memory-backed proactive action should use focused memory and runtime evidence",
+		}
 	case synthesis.Intent == "code" &&
 		synthesis.PlannedAction == "execute_directly" &&
 		looksLikeSourceBackedCodeTask(content):
@@ -120,6 +192,44 @@ func DeriveTurnEnvelopePolicy(content string, synthesis TaskSynthesis, sessionTu
 			AllowAuthorityMutation: false,
 			ToolProfile:            ToolProfileFocusedScheduling,
 			Reason:                 "direct scheduling should stay on a focused scheduling envelope",
+		}
+	case requiresAnalysisAuthoring:
+		// Inspection-backed authoring (read sources, then write an artifact) must
+		// retain BOTH read and write tools regardless of how synthesis labeled the
+		// intent. Previously only the synthesis.Intent=="task" branch below set this;
+		// a turn classified general/conversational lost the contract.
+		return TurnEnvelopePolicy{
+			Weight:                 TurnWeightStandard,
+			ContextBudget:          2048,
+			AllowRetrieval:         synthesis.RetrievalNeeded,
+			MaxTools:               8,
+			AllowRetryExpansion:    true,
+			RequireArtifactWrite:   true,
+			AllowAuthorityMutation: allowAuthorityMutation,
+			ToolProfile:            ToolProfileFocusedAnalysisAuthoring,
+			Reason:                 "inspection-backed artifact authoring retains source-read and artifact-write tools regardless of classified intent",
+		}
+	case requiresArtifactWrite:
+		// A turn that names an artifact destination and asks to write it must carry
+		// RequireArtifactWrite — which becomes RequiredActionEvidence and drives the
+		// write-tool pin — EVEN when synthesis labels it general/conversational
+		// rather than task. Live exposure (2026-06-10 freeze-break soak): "Create a
+		// note at tmp/x.md ... write the file" classified as general, so
+		// RequireArtifactWrite was never set, the write tool was pruned off the
+		// selected surface, and the loop rejected the model's write_file call. The
+		// earlier web-source/web-read/scheduling/demo/memory cases still take
+		// precedence; this only rescues plain artifact-write turns the task branch
+		// missed because of their classified intent.
+		return TurnEnvelopePolicy{
+			Weight:                 TurnWeightStandard,
+			ContextBudget:          2048,
+			AllowRetrieval:         synthesis.RetrievalNeeded,
+			MaxTools:               6,
+			AllowRetryExpansion:    true,
+			RequireArtifactWrite:   true,
+			AllowAuthorityMutation: allowAuthorityMutation,
+			ToolProfile:            toolProfileForTurn(true, allowAuthorityMutation),
+			Reason:                 "artifact-write turn retains its write tool even when classified as a non-task turn",
 		}
 	case synthesis.Intent == "task" &&
 		synthesis.PlannedAction == "execute_directly" &&
@@ -158,6 +268,27 @@ func DeriveTurnEnvelopePolicy(content string, synthesis TaskSynthesis, sessionTu
 			AllowRetrieval:      true,
 			AllowRetryExpansion: false,
 			Reason:              "multi-step task requires the full adaptive envelope",
+		}
+	case requiresInspection:
+		// A filesystem-inspection turn the synthesis classified as
+		// conversational/question — e.g. a short correction that continues an
+		// inspection task ("section, not session. Continue the same task ... name
+		// one docs/testing file you observed") — must keep its inspection tools.
+		// Without this case it falls through to the lightweight branch below, gets
+		// an empty tool surface (MaxTools=0), and the loop then rejects the model's
+		// read_file call as out-of-surface (2026-06-10 freeze-break soak:
+		// correction_semantics, exposed after the canned continuity stage was
+		// removed). Task/complex/web/scheduling/authoring turns are already handled
+		// by the earlier cases, so this only rescues the otherwise-lightweight
+		// inspection turns; focused_inspection pins read_file/list_directory/glob_files.
+		return TurnEnvelopePolicy{
+			Weight:              TurnWeightStandard,
+			ContextBudget:       2048,
+			AllowRetrieval:      synthesis.RetrievalNeeded,
+			MaxTools:            6,
+			AllowRetryExpansion: true,
+			ToolProfile:         ToolProfileFocusedInspection,
+			Reason:              "filesystem-inspection turn retains inspection tools even when phrased as a short conversational continuation",
 		}
 	case synthesis.Intent == "question" &&
 		looksLikeDerivableDirectFactQuestion(content):
@@ -283,7 +414,14 @@ func filterToolDefsForFocusedWebRead(defs []llm.ToolDef) ([]llm.ToolDef, int) {
 	filtered := make([]llm.ToolDef, 0, len(defs))
 	removed := 0
 	for _, def := range defs {
-		if agenttools.OperationClassForName(def.Function.Name) == agenttools.OperationWebRead {
+		// Keep web-read tools plus the request_tools hydration bootstrap. The
+		// focused profile deliberately drops memory/runtime-context, but
+		// request_tools must survive (the always-native floor invariant): without
+		// it the model can navigate (browser_navigate is web-read) yet can never
+		// load the execution tools an interactive web task needs (browser_click is
+		// not web-read), since request_tools is the only path to them.
+		name := strings.ToLower(strings.TrimSpace(def.Function.Name))
+		if name == "request_tools" || agenttools.OperationClassForName(def.Function.Name) == agenttools.OperationWebRead {
 			filtered = append(filtered, def)
 			continue
 		}
@@ -380,6 +518,14 @@ func filterToolDefsForPolicy(defs []llm.ToolDef, policy TurnEnvelopePolicy, pinS
 			filtered = append(filtered, def)
 			continue
 		}
+		// request_tools is the universal catalog-hydration bootstrap: every
+		// focused profile exposes a tool catalog, so request_tools must always
+		// survive (mirrors the focused-web-read invariant). Without it the model
+		// can see catalog tools but can never load them.
+		if lower == "request_tools" {
+			filtered = append(filtered, def)
+			continue
+		}
 		// Authority-layer mutation is the one admission rule that overrides
 		// pinning: if the operator pinned an authority-mutating tool on a
 		// turn that explicitly does not allow it, the pin loses. Everything
@@ -421,6 +567,22 @@ func filterToolDefsForPolicy(defs []llm.ToolDef, policy TurnEnvelopePolicy, pinS
 }
 
 func toolPriorityForPolicy(name string, policy TurnEnvelopePolicy) int {
+	if policy.ToolProfile == ToolProfileFocusedDelegation {
+		switch agenttools.OperationClassForName(name) {
+		case agenttools.OperationDelegation:
+			return 0
+		case agenttools.OperationTaskInspection:
+			return 1
+		case agenttools.OperationCapabilityInventory:
+			return 2
+		case agenttools.OperationRuntimeContextRead:
+			return 3
+		case agenttools.OperationMemoryRead:
+			return 4
+		default:
+			return 5
+		}
+	}
 	if policy.ToolProfile == ToolProfileFocusedAuthoring {
 		switch agenttools.OperationClassForName(name) {
 		case agenttools.OperationArtifactWrite:
@@ -526,6 +688,24 @@ func toolPriorityForPolicy(name string, policy TurnEnvelopePolicy) int {
 			return 1
 		default:
 			return 2
+		}
+	}
+	if policy.ToolProfile == ToolProfileFocusedMemoryAction {
+		switch agenttools.OperationClassForName(name) {
+		case agenttools.OperationMemoryRead:
+			return 0
+		case agenttools.OperationRuntimeContextRead:
+			return 1
+		case agenttools.OperationTaskInspection:
+			return 2
+		case agenttools.OperationCapabilityInventory:
+			return 3
+		case agenttools.OperationWorkspaceInspect:
+			return 4
+		case agenttools.OperationInspection:
+			return 5
+		default:
+			return 6
 		}
 	}
 	if policy.ToolProfile == ToolProfileFocusedInspection {
@@ -656,6 +836,30 @@ func toolAllowedForPolicy(name string, policy TurnEnvelopePolicy) bool {
 		default:
 			return false
 		}
+	case ToolProfileFocusedDelegation:
+		switch agenttools.OperationClassForName(name) {
+		case agenttools.OperationDelegation,
+			agenttools.OperationCapabilityInventory,
+			agenttools.OperationTaskInspection,
+			agenttools.OperationRuntimeContextRead:
+			return true
+		case agenttools.OperationMemoryRead:
+			return policy.AllowRetrieval
+		default:
+			return false
+		}
+	case ToolProfileFocusedMemoryAction:
+		switch agenttools.OperationClassForName(name) {
+		case agenttools.OperationMemoryRead,
+			agenttools.OperationRuntimeContextRead,
+			agenttools.OperationTaskInspection,
+			agenttools.OperationCapabilityInventory,
+			agenttools.OperationWorkspaceInspect,
+			agenttools.OperationInspection:
+			return true
+		default:
+			return false
+		}
 	case ToolProfileFocusedToolDemonstration:
 		switch agenttools.OperationClassForName(name) {
 		case agenttools.OperationWorkspaceInspect,
@@ -687,33 +891,41 @@ func looksLikeToolDemonstrationTurn(lower string) bool {
 }
 
 func looksLikePublicWebReadTurn(content string) bool {
-	normalized := strings.ToLower(content)
-	if strings.TrimSpace(normalized) == "" {
+	return IsFreshExternalInfoRequest(content)
+}
+
+// looksLikeSubagentDelegationTask detects a turn whose explicit intent is to
+// hand work to a sub-agent (delegate/orchestrate). High precision: an explicit
+// sub-agent reference is the primary signal; "delegate"/"orchestrate" paired
+// with an agent/roster reference is the secondary signal. Generic "agent"
+// mentions without a delegation verb do not qualify.
+func looksLikeSubagentDelegationTask(lower string) bool {
+	if strings.TrimSpace(lower) == "" {
 		return false
 	}
-	if strings.Contains(normalized, "http://") ||
-		strings.Contains(normalized, "https://") ||
-		strings.Contains(normalized, "www.") {
+	// Substring (not word-boundary) matching so plurals/variants register:
+	// "sub-agents", "subagents". An explicit sub-agent reference is decisive.
+	if strings.Contains(lower, "subagent") ||
+		strings.Contains(lower, "sub-agent") ||
+		strings.Contains(lower, "sub agent") {
 		return true
 	}
-	webSubjects := []string{"website", "web site", "webpage", "web page", "page", "site", "url", "metacritic", "browser", "playwright"}
-	webActions := []string{"fetch", "pull", "open", "browse", "surf", "navigate", "visit", "read", "search", "look up", "lookup", "find", "latest", "current", "use"}
-	hasSubject := false
-	for _, subject := range webSubjects {
-		if strings.Contains(normalized, subject) {
-			hasSubject = true
-			break
-		}
-	}
-	if !hasSubject {
-		return false
-	}
-	for _, action := range webActions {
-		if strings.Contains(normalized, action) {
-			return true
-		}
-	}
-	return false
+	hasDelegationVerb := strings.Contains(lower, "delegate") ||
+		strings.Contains(lower, "delegation") ||
+		strings.Contains(lower, "orchestrate")
+	hasAgentRef := strings.Contains(lower, "agent") ||
+		strings.Contains(lower, "roster") ||
+		strings.Contains(lower, "specialist")
+	return hasDelegationVerb && hasAgentRef
+}
+
+// containsExplicitURL reports whether the turn carries a literal URL — the
+// unambiguous web-read signal that the scheduling-vs-web tie-break must never
+// override (mirrors the URL fast-path in IsFreshExternalInfoRequest).
+func containsExplicitURL(lower string) bool {
+	return strings.Contains(lower, "http://") ||
+		strings.Contains(lower, "https://") ||
+		strings.Contains(lower, "www.")
 }
 
 func looksLikeSchedulingTask(lower string) bool {
