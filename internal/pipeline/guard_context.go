@@ -96,6 +96,14 @@ type GuardContext struct {
 	// focused inspection turn, including prior-root carry-forward when the
 	// operator says "still in that tree" or equivalent.
 	InspectionRoots []string
+
+	// EvidenceProjectionPass marks a guard re-validation of FRAMEWORK-projected
+	// evidence content (the B4 evidence-delivery recovery), as opposed to model
+	// output. Echo-style guards must not reject projected evidence: it is
+	// constructed from real tool results by design, and its surface form
+	// ("From <url>: <fragment>") is indistinguishable from the model raw-echo
+	// anti-pattern those guards exist to catch.
+	EvidenceProjectionPass bool
 }
 
 // ToolResultEntry pairs a tool name with its output.

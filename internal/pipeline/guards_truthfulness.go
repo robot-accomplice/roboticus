@@ -323,7 +323,7 @@ func checkWebReadEvidenceGrounding(content string, ctx *GuardContext) (GuardResu
 // answers. Gated on a web-read tool being on the selected surface so it only
 // applies where such artifacts can originate.
 func checkRawFetchArtifactEcho(content string, ctx *GuardContext) (GuardResult, bool) {
-	if !webReadToolOnSelectedSurface(ctx) {
+	if !webReadToolOnSelectedSurface(ctx) || ctx.EvidenceProjectionPass {
 		return GuardResult{}, false
 	}
 	if responseEchoesRawFetchArtifact(content) {
@@ -374,12 +374,33 @@ func responseEchoesRawFetchArtifact(content string) bool {
 		if agenttools.WebReadOutputHasOnlyTransportStatus(body) {
 			return true
 		}
-		return containsAnyMarker(lower, []string{
+		if containsAnyMarker(lower, []string{
 			"http/1.1", "http/2", " http 200", "content-type:", "content-encoding:",
-		})
+		}) {
+			return true
+		}
+		// A bare echo can also carry the fetched page's TITLE or a reference
+		// to it instead of transport metadata (recorded live, two variants:
+		// `From <url>: News | Today's latest from Al Jazeera` and
+		// `From <url>: [Snapshot](./bbc-news.md)`). The echo signature is the
+		// absence of synthesis, measured by substance — a short answer whose
+		// body is a handful of words or a bare markdown reference. Punctuation
+		// heuristics are byte-fragile here (titles and filenames carry dots);
+		// a genuine answer that merely OPENS with a source citation carries
+		// dozens of words of prose and stays untouched.
+		if len(trimmed) < 200 {
+			if len(strings.Fields(body)) < 8 {
+				return true
+			}
+			if markdownReferenceOnlyRE.MatchString(body) {
+				return true
+			}
+		}
 	}
 	return false
 }
+
+var markdownReferenceOnlyRE = regexp.MustCompile(`^\[[^\]]*\]\([^)]*\)$`)
 
 // checkPromissoryRetrievalTail rejects a final answer on a web-read surface
 // that ENDS by announcing further retrieval ("Let me try a few cleaner feeds",

@@ -584,6 +584,57 @@ func TestExecutionTruthGuard_RejectsPromissoryRetrievalTailOnWebReadTurn(t *test
 	}
 }
 
+func TestExecutionTruthGuard_RejectsTitleOnlyFetchEcho(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		// Live v1.1.1-h3 soak failure (turn 0aaaaa34): the final answer was the
+		// fetched page's URL + TITLE and nothing else — a raw echo without the
+		// transport artifacts the B11 detector keys on. An echo is an echo
+		// whether the fragment is an HTTP header or a page title.
+		UserPrompt:        "What's the geopolitical situation?",
+		Intents:           []string{"question"},
+		SelectedToolNames: []string{"web_search", "http_fetch"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "http_fetch", Output: "Source URL: https://www.aljazeera.com/news/ HTTP 200 <html><title>News | Today's latest from Al Jazeera</title>..."},
+		},
+	}
+	for _, content := range []string{
+		// v1.1.1-h3 soak, turn 0aaaaa34: URL + page title only.
+		"From https://www.aljazeera.com/news: News | Today&#x27;s latest from Al Jazeera",
+		// geo-b15 run 3, turn 7d096091: URL + markdown link to a snapshot file
+		// — the dot-bearing filename defeated a punctuation-based heuristic.
+		"From https://www.bbc.com/news/world: [Snapshot](./bbc-news.md)",
+	} {
+		result := g.CheckWithContext(content, ctx)
+		if result.Passed {
+			t.Fatalf("expected reference-only fetch echo to be rejected: %q", content)
+		}
+		if !result.Retry {
+			t.Fatalf("expected retry, got %#v for %q", result, content)
+		}
+	}
+}
+
+func TestExecutionTruthGuard_AllowsSynthesizedAnswerWithSourcePrefix(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		// A real synthesized answer that merely OPENS by citing its source must
+		// not be rejected — the echo signature is the absence of substance, not
+		// the presence of a source prefix.
+		UserPrompt:        "What's the geopolitical situation?",
+		Intents:           []string{"question"},
+		SelectedToolNames: []string{"web_search", "http_fetch"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "web_search", Output: `{"results":[{"title":"Israeli strikes kill over 30 in Gaza","url":"https://www.bbc.com/news/world/middle_east"}]}`},
+		},
+	}
+	content := "From https://www.bbc.com/news/world: the geopolitical picture today is dominated by the Middle East conflict — Israeli strikes in Gaza continued overnight while Iran-US nuclear talks resumed in Muscat, and NATO ministers met over the Ukraine war's spring escalation. The most acute flashpoints remain Gaza, the Strait of Hormuz, and eastern Ukraine."
+	result := g.CheckWithContext(content, ctx)
+	if !result.Passed {
+		t.Fatalf("synthesized answer with a source-citation prefix must pass, got reason %q", result.Reason)
+	}
+}
+
 func TestExecutionTruthGuard_AllowsHonestFinalLimitationWithoutPromissoryTail(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{
