@@ -274,7 +274,8 @@ CREATE TABLE IF NOT EXISTS cron_runs (
     status TEXT NOT NULL,
     duration_ms INTEGER DEFAULT 0,
     error_msg TEXT DEFAULT '',
-    timestamp TEXT NOT NULL DEFAULT (datetime('now'))
+    timestamp TEXT NOT NULL DEFAULT (datetime('now')),
+    output_text TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_cron_runs_job ON cron_runs(job_id, timestamp);
 
@@ -1008,6 +1009,9 @@ func (s *Store) ensureOptionalColumns() error {
 	if err := s.ensureExerciseResultsTable(); err != nil {
 		return err
 	}
+	if err := s.reconcileCronRunsColumns(); err != nil {
+		return err
+	}
 
 	// Columns with NOT NULL DEFAULT constraints.
 	columns := []optionalColumn{
@@ -1054,6 +1058,7 @@ func (s *Store) ensureOptionalColumns() error {
 
 	// Nullable columns (no NOT NULL constraint).
 	nullableColumns := []optionalNullableColumn{
+		{Table: "cron_runs", Column: "output_text", ColType: "TEXT"},
 		{Table: "session_messages", Column: "topic_tag", ColType: "TEXT"},
 		{Table: "session_messages", Column: "content_parts_json", ColType: "TEXT"},
 		{Table: "episodic_memory", Column: "owner_id", ColType: "TEXT"},
@@ -1187,6 +1192,38 @@ func (s *Store) ensureTaskEventsEventTypeConstraintRemoved() error {
 }
 
 // columnExists returns true if the given column exists on the table.
+// reconcileCronRunsColumns converges legacy cron_runs columns (error, created_at)
+// to the canonical names (error_msg, timestamp) that CronWorker.recordRun writes.
+// Idempotent: a no-op on fresh/already-converged installs. Runs every startup via
+// ensureOptionalColumns so a starved-then-revived scheduler records run history
+// instead of failing every insert as a swallowed warning.
+func (s *Store) reconcileCronRunsColumns() error {
+	renames := []struct{ from, to string }{
+		{from: "error", to: "error_msg"},
+		{from: "created_at", to: "timestamp"},
+	}
+	for _, r := range renames {
+		hasLegacy, err := s.columnExists("cron_runs", r.from)
+		if err != nil {
+			return core.WrapError(core.ErrDatabase, fmt.Sprintf("check cron_runs.%s", r.from), err)
+		}
+		hasCanonical, err := s.columnExists("cron_runs", r.to)
+		if err != nil {
+			return core.WrapError(core.ErrDatabase, fmt.Sprintf("check cron_runs.%s", r.to), err)
+		}
+		if !hasLegacy || hasCanonical {
+			continue // already canonical, or nothing to rename
+		}
+		if _, err := s.db.Exec(fmt.Sprintf(
+			"ALTER TABLE cron_runs RENAME COLUMN %s TO %s", r.from, r.to)); err != nil {
+			return core.WrapError(core.ErrDatabase,
+				fmt.Sprintf("rename cron_runs.%s to %s", r.from, r.to), err)
+		}
+		log.Info().Str("table", "cron_runs").Str("from", r.from).Str("to", r.to).Msg("converged legacy column")
+	}
+	return nil
+}
+
 func (s *Store) columnExists(table, column string) (bool, error) {
 	rows, err := s.db.Query(fmt.Sprintf("PRAGMA table_info(%s)", table))
 	if err != nil {
