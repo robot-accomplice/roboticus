@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -921,7 +922,36 @@ type extractedCodeArtifact struct {
 
 var fencedCodeRE = regexp.MustCompile("(?s)```([A-Za-z0-9_+-]*)\\s*\\n(.*?)```")
 
-const codeArtifactEvalTimeout = 10 * time.Second
+// codeArtifactEvalTimeout bounds each artifact subprocess (go vet / go test /
+// py_compile). 60s, not 10s: a COLD Go build cache costs ~4.3s of CPU for a
+// trivial `go vet .` (measured), and 2-core CI runners pay that serially —
+// the 10s budget made the evaluator measure runner speed instead of artifact
+// quality (scores collapsed to 0.52 on ubuntu/windows CI while fast M-series
+// hosts passed). The shared evaluator cache below makes warm runs sub-second;
+// the budget only has to absorb the one-time cold compile on slow hosts.
+const codeArtifactEvalTimeout = 60 * time.Second
+
+// codeArtifactSharedGoCache is a process-lifetime GOCACHE shared by all
+// artifact evaluations, so the Go standard library is compiled once per test
+// process instead of once per evaluation. The cache is content-addressed, so
+// sharing it across evaluated artifacts is safe; the rest of the subprocess
+// env (HOME, TMPDIR, GOENV) stays scrubbed per evaluation.
+var (
+	codeArtifactGoCacheOnce sync.Once
+	codeArtifactGoCacheDir  string
+)
+
+func sharedCodeArtifactGoCache(evalDir string) string {
+	codeArtifactGoCacheOnce.Do(func() {
+		if dir, err := os.MkdirTemp("", "roboticus-artifact-gocache-"); err == nil {
+			codeArtifactGoCacheDir = dir
+		}
+	})
+	if codeArtifactGoCacheDir != "" {
+		return codeArtifactGoCacheDir
+	}
+	return filepath.Join(evalDir, "go-build-cache")
+}
 
 func extractPrimaryCodeArtifact(content string) extractedCodeArtifact {
 	matches := fencedCodeRE.FindAllStringSubmatch(content, -1)
@@ -1387,7 +1417,7 @@ func codeArtifactCommandEnv(dir string) []string {
 		"TMPDIR=" + dir,
 		"TMP=" + dir,
 		"TEMP=" + dir,
-		"GOCACHE=" + filepath.Join(dir, "go-build-cache"),
+		"GOCACHE=" + sharedCodeArtifactGoCache(dir),
 		"GOENV=off",
 		"GOTOOLCHAIN=local",
 		"PYTHONNOUSERSITE=1",

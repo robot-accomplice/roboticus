@@ -336,9 +336,15 @@ const maxLoopDurationFallback = 300 * time.Second
 // It returns the final assistant response content and any error.
 func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 	loopDuration := l.config.MaxLoopDuration
-	if loopDuration <= 0 {
+	if loopDuration == 0 {
 		loopDuration = maxLoopDurationFallback
 	}
+	// A negative duration places the deadline in the past by construction, so
+	// the first deadline check fires deterministically on every platform. The
+	// tiny-positive alternative (1ns) races the OS monotonic-clock granularity:
+	// on Windows two adjacent time.Now() reads can be equal, skipping the
+	// deadline branch entirely. Production callers route through
+	// effectiveLoopDuration, which never yields a non-positive value.
 	deadline := time.Now().Add(loopDuration)
 	log.Debug().Str("session", session.ID).Int("max_turns", l.config.MaxTurns).Msg("ReAct loop started")
 

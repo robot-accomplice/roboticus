@@ -29,13 +29,21 @@ func (m *mockReloader) ApplyConfig(ctx context.Context, old, new *Config) error 
 }
 
 // writeTestConfig writes a minimal valid TOML config to the given path.
+// The write is atomic (temp file + rename) so one logical change produces
+// exactly ONE mtime transition at the destination. A direct os.WriteFile
+// (truncate, then write) produces two, and the mtime-poll watcher can
+// legitimately observe both under race/coverage slowdown — double-firing
+// reloaders and breaking exactly-once assertions. Real config writers land
+// changes atomically as well.
 func writeTestConfig(t *testing.T, path, name string) {
 	t.Helper()
 	content := `
 agent.name = "` + name + `"
 agent.id = "test-id"
 `
-	require.NoError(t, os.WriteFile(path, []byte(content), 0o644))
+	tmp := path + ".tmp"
+	require.NoError(t, os.WriteFile(tmp, []byte(content), 0o644))
+	require.NoError(t, os.Rename(tmp, path))
 }
 
 func TestAgentEmptyTableFailsValidation(t *testing.T) {

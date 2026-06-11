@@ -157,11 +157,13 @@ workspace = "~/.roboticus/workspace"
 		t.Fatalf("primary firmware path = %q; want expanded workspace %q — did LoadConfigFromFile skip NormalizePaths again?", paths[0], expectedWorkspace)
 	}
 
-	// Defense in depth: nothing in the candidate list should contain
-	// a literal tilde. If any does, ~ expansion regressed somewhere.
+	// Defense in depth: no candidate may still START with a literal "~" —
+	// that is the unexpanded-config signature this test defends against.
+	// Matching "~" anywhere over-fires on Windows, where legitimate 8.3 short
+	// names contain mid-segment tildes (e.g. C:\Users\RUNNER~1\...).
 	for _, p := range paths {
-		if strings.Contains(p, "~") {
-			t.Fatalf("candidate path contains literal tilde %q — ~ expansion regressed", p)
+		if strings.HasPrefix(p, "~") {
+			t.Fatalf("candidate path %q still starts with literal tilde — ~ expansion regressed", p)
 		}
 	}
 }

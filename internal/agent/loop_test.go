@@ -836,13 +836,16 @@ func TestLoop_DeadlineWithToolResultsSynthesizesInsteadOfEmpty(t *testing.T) {
 	// final answer must NOT collapse into an empty response: it synthesizes
 	// from the tool results, matching the StateDone path. (Operator directive:
 	// shape tool calls so there is never an empty response.)
-	cfg := LoopConfig{MaxLoopDuration: time.Nanosecond}
+	// Negative duration = deadline already expired by construction. A 1ns
+	// deadline races the OS monotonic-clock granularity: on Windows two
+	// adjacent time.Now() reads can be equal, so the deadline branch is
+	// skipped and the loop dies on the unset max-turns limit instead.
+	cfg := LoopConfig{MaxLoopDuration: -time.Second}
 	loop := NewLoop(cfg, LoopDeps{})
 	loop.turnCount = 2
 
 	sess := NewSession("sess-deadline-tools", "agent-1", "TestBot")
 	sess.AddToolResult("call-1", "recall_memory", "Your mentor is Dr. Priya Venkataraman", false)
-	time.Sleep(time.Millisecond) // ensure the nanosecond deadline has elapsed
 
 	content, err := loop.Run(context.Background(), sess)
 	if err != nil {
@@ -858,12 +861,11 @@ func TestLoop_GenuinelyEmptyResponseReportedAsFailure(t *testing.T) {
 	// failure rather than return an empty turn that the empty_response guard
 	// silently retries to exhaustion. (Operator directive: if there is an empty
 	// response, report it as a failure.)
-	cfg := LoopConfig{MaxLoopDuration: time.Nanosecond}
+	cfg := LoopConfig{MaxLoopDuration: -time.Second} // expired by construction (see test above)
 	loop := NewLoop(cfg, LoopDeps{})
 	loop.turnCount = 2
 
 	sess := NewSession("sess-deadline-empty", "agent-1", "TestBot")
-	time.Sleep(time.Millisecond)
 
 	content, err := loop.Run(context.Background(), sess)
 	if err == nil {
