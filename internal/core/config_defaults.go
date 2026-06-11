@@ -102,10 +102,6 @@ func DefaultConfig() Config {
 			LLMRerankerKeepTop:       5,
 		},
 		Cache: CacheConfig{
-			Enabled:                true,
-			TTLSeconds:             3600,
-			SimilarityThreshold:    0.95,
-			MaxEntries:             10000,
 			CompressionTargetRatio: 0.5,
 		},
 		Treasury: TreasuryConfig{

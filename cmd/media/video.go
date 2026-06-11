@@ -108,7 +108,6 @@ var videoDescribeCmd = &cobra.Command{
 			SenderID:      "local-cli",
 			ChatID:        "local-cli",
 			ModelOverride: modelOverride,
-			NoCache:       true,
 		})
 		if err != nil {
 			return err

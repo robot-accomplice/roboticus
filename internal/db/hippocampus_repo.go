@@ -444,8 +444,6 @@ func systemTableMetadata(tableName string) (string, string) {
 		return "Wallet transaction log", "internal"
 	case "inference_costs":
 		return "LLM inference cost tracking", "internal"
-	case "semantic_cache":
-		return "Semantic response cache", "internal"
 	case "identity":
 		return "Agent identity and credentials", "internal"
 	case "os_personality_history":

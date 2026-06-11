@@ -206,7 +206,6 @@ func TestMandate_StreamingAndStandardRemainPreInferenceEquivalent(t *testing.T) 
 	allowedDifferences := map[string][2]any{
 		"InferenceMode":      {InferenceStandard, InferenceStreaming},
 		"GuardSet":           {GuardSetFull, GuardSetStream},
-		"CacheGuardSet":      {GuardSetCached, GuardSetNone},
 		"NicknameRefinement": {true, false},
 		"ChannelLabel":       {"api", "streaming"},
 	}

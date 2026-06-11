@@ -87,11 +87,39 @@ func (d *Daemon) run(ctx context.Context) {
 
 	httpSrv := api.NewServer(ctx, srvCfg, d.appState)
 
+	// Bind synchronously and FAIL LOUD on error. A daemon that cannot expose
+	// its API must not keep running half-alive: channels and agency would stay
+	// up while clients silently reach whatever process owns the port — a
+	// split-brain with two live agents (recorded incident 2026-06-11: a stale
+	// dev server squatted the port; production logged one ERR and carried on
+	// serving channels portlessly).
+	ln, err := api.Listen(httpSrv)
+	if err != nil {
+		log.Error().Err(err).
+			Str("addr", httpSrv.Addr).
+			Msg("FATAL: cannot bind API address — another process owns it; stopping the daemon instead of running half-alive")
+		if d.errBus != nil {
+			d.errBus.ReportIfErr(err, "daemon", "api_bind", core.SevCritical)
+		}
+		if d.cancel != nil {
+			d.cancel()
+		}
+		return
+	}
+
 	d.wg.Add(1)
 	go func() {
 		defer d.wg.Done()
-		if err := api.ListenAndServe(ctx, httpSrv); err != nil {
-			log.Error().Err(err).Msg("API server error")
+		if err := api.Serve(ctx, httpSrv, ln); err != nil {
+			// The API server died after a successful bind. Same fail-loud
+			// contract: stop the daemon rather than continue without an API.
+			log.Error().Err(err).Msg("FATAL: API server terminated; stopping the daemon")
+			if d.errBus != nil {
+				d.errBus.ReportIfErr(err, "daemon", "api_serve", core.SevCritical)
+			}
+			if d.cancel != nil {
+				d.cancel()
+			}
 		}
 	}()
 

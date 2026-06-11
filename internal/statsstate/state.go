@@ -58,27 +58,13 @@ func ReadCosts(ctx context.Context, store *db.Store, limit int) (map[string]any,
 }
 
 func ReadCacheStats(ctx context.Context, store *db.Store) (map[string]any, error) {
-	if store == nil {
-		return map[string]any{"cached_entries": int64(0), "hit_rate": 0.0}, nil
-	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	count, total, cached, err := db.NewRouteQueries(store).CacheStats(ctx)
-	if err != nil {
-		if isMissingTableError(err) {
-			return map[string]any{"cached_entries": int64(0), "hit_rate": 0.0}, nil
-		}
-		return nil, err
-	}
-
-	hitRate := 0.0
-	if total > 0 {
-		hitRate = float64(cached) / float64(total)
-	}
-	return map[string]any{"cached_entries": count, "hit_rate": hitRate}, nil
+	// The semantic response cache was removed in v1.1.1 (answers are never
+	// replayed). The stats shape is kept for dashboard wire compatibility and
+	// truthfully reports zero; removing the panel + wire key is a frontend
+	// contract change deferred to the next minor (roboticus-site + web UI ship
+	// together).
+	return map[string]any{"cached_entries": int64(0), "hit_rate": 0.0}, nil
 }
-
 func ReadTimeseries(ctx context.Context, store *db.Store, days int) (map[string]any, error) {
 	if store == nil {
 		return emptyTimeseries(), nil

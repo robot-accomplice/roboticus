@@ -468,8 +468,3 @@ func FullGuardChain() *GuardChain {
 func StreamGuardChain() *GuardChain {
 	return NewDefaultGuardRegistry().Chain(GuardSetStream)
 }
-
-// CachedGuardChain returns the registry-authoritative cached preset.
-func CachedGuardChain() *GuardChain {
-	return NewDefaultGuardRegistry().Chain(GuardSetCached)
-}

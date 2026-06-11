@@ -180,15 +180,6 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 		return TaskResult{Success: false, Message: "no store configured"}
 	}
 
-	// Evict expired cache entries using the live TTL contract.
-	res, err := t.Store.ExecContext(ctx,
-		`DELETE FROM semantic_cache
-		 WHERE expires_at IS NOT NULL AND expires_at <= datetime('now')`)
-	evicted := int64(0)
-	if err == nil {
-		evicted, _ = res.RowsAffected()
-	}
-
 	// Clean up expired leases.
 	res2, err2 := t.Store.ExecContext(ctx,
 		`UPDATE cron_jobs SET lease_holder = NULL, lease_expires_at = NULL
@@ -199,7 +190,6 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 	}
 
 	log.Debug().
-		Int64("cache_evicted", evicted).
 		Int64("leases_cleared", leases).
 		Msg("maintenance loop: cleanup")
 
@@ -242,7 +232,7 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 
 	return TaskResult{
 		Success: true,
-		Message: fmt.Sprintf("evicted=%d leases_cleared=%d%s%s", evicted, leases, integrityMsg, backupMsg),
+		Message: fmt.Sprintf("leases_cleared=%d%s%s", leases, integrityMsg, backupMsg),
 	}
 }
 

@@ -46,16 +46,13 @@ func TestIntentMetadata(t *testing.T) {
 	if m.Priority != 9 {
 		t.Errorf("FinancialAction priority = %d, want 9", m.Priority)
 	}
-	if !m.BypassCache {
-		t.Error("FinancialAction should bypass cache")
-	}
 	if m.PreferredTier != core.ModelTierLarge {
 		t.Errorf("FinancialAction tier = %v, want Large", m.PreferredTier)
 	}
 
 	// Unknown intent returns zero-value.
 	m2 := GetIntentMetadata(Intent("nonexistent"))
-	if m2.Priority != 0 || m2.BypassCache || m2.PreferredTier != 0 {
+	if m2.Priority != 0 || m2.PreferredTier != 0 {
 		t.Error("unknown intent should return zero-value metadata")
 	}
 }
@@ -115,21 +112,6 @@ func TestRetryWithGuardsResume(t *testing.T) {
 		t.Errorf("expected no violations, got %v", result.Violations)
 	}
 }
-
-// --- #75 Cached Guard Chain Tests ---
-
-func TestCachedChainExcludesGuards(t *testing.T) {
-	registry := NewDefaultGuardRegistry()
-	cached := registry.Chain(GuardSetCached)
-	full := registry.Chain(GuardSetFull)
-
-	// Cached chain should have fewer guards than full.
-	if cached.Len() >= full.Len() {
-		t.Errorf("cached chain (%d) should have fewer guards than full (%d)", cached.Len(), full.Len())
-	}
-}
-
-// --- #76 ActionVerificationGuard Tests ---
 
 func TestActionVerificationGuard_SuccessClaimOnFailure(t *testing.T) {
 	g := &ActionVerificationGuard{}

@@ -38,7 +38,6 @@ func AgentMessageStream(p pipeline.Runner, llmSvc *llm.Service, agentName string
 			AgentID:      req.AgentID,
 			AgentName:    agentName,
 			Platform:     "api",
-			NoCache:      req.NoCache,
 			NoEscalate:   req.NoEscalate,
 		}
 

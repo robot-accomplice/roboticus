@@ -669,7 +669,7 @@
       "id": "llm-service",
       "type": "service",
       "name": "LLM service and model router",
-      "summary": "Provider abstraction, model routing, fallback, embeddings, streaming, cache, message sanitization, and benchmarking support.",
+      "summary": "Provider abstraction, model routing, fallback, embeddings, streaming, in-flight request dedup, message sanitization, and benchmarking support.",
       "responsibilities": [
         "Route model requests.",
         "Normalize provider message formats.",

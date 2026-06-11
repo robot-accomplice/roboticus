@@ -99,9 +99,6 @@ func TestExerciseModel_UsesPipelineOwnedPath(t *testing.T) {
 		t.Fatalf("pipeline calls = %d, want %d", got, want)
 	}
 	for _, in := range runner.inputs {
-		if !in.NoCache {
-			t.Fatalf("expected NoCache on every exercise request")
-		}
 		if !in.NoEscalate {
 			t.Fatalf("expected NoEscalate on every exercise request")
 		}

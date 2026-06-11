@@ -175,9 +175,6 @@ func TestAgentMessage_PreservesNoEscalate(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
 	}
-	if !runner.input.NoCache {
-		t.Fatal("expected NoCache to reach pipeline input")
-	}
 	if !runner.input.NoEscalate {
 		t.Fatal("expected NoEscalate to reach pipeline input")
 	}

@@ -43,7 +43,6 @@ func (e PipelineExecutor) Execute(ctx context.Context, candidate agency.Candidat
 		Platform:  "agency",
 		SenderID:  "agency",
 		ChatID:    "agency",
-		NoCache:   true,
 	})
 }
 

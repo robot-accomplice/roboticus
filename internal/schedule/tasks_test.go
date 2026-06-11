@@ -129,19 +129,16 @@ func TestMaintenanceLoopTask_Run_ExecutesCleanupQueries(t *testing.T) {
 	if !result.Success {
 		t.Fatalf("task should succeed: %+v", result)
 	}
-	if store.execCount != 2 {
-		t.Fatalf("exec count = %d, want 2", store.execCount)
+	if store.execCount != 1 {
+		t.Fatalf("exec count = %d, want 1", store.execCount)
 	}
-	if len(store.queries) != 2 {
-		t.Fatalf("query count = %d, want 2", len(store.queries))
+	if len(store.queries) != 1 {
+		t.Fatalf("query count = %d, want 1", len(store.queries))
 	}
-	if !strings.Contains(store.queries[0], "DELETE FROM semantic_cache") || !strings.Contains(store.queries[0], "expires_at") {
-		t.Fatalf("first query should evict by expires_at, got %q", store.queries[0])
+	if !strings.Contains(store.queries[0], "UPDATE cron_jobs SET lease_holder = NULL") {
+		t.Fatalf("query should clear expired leases, got %q", store.queries[0])
 	}
-	if !strings.Contains(store.queries[1], "UPDATE cron_jobs SET lease_holder = NULL") {
-		t.Fatalf("second query should clear expired leases, got %q", store.queries[1])
-	}
-	if result.Message != "evicted=1 leases_cleared=1" {
+	if result.Message != "leases_cleared=1" {
 		t.Fatalf("message = %q", result.Message)
 	}
 }

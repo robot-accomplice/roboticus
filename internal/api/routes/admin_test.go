@@ -55,17 +55,20 @@ func TestGetCosts(t *testing.T) {
 
 func TestGetCacheStats(t *testing.T) {
 	store := testutil.TempStore(t)
-	_, _ = store.ExecContext(bgCtx,
-		`INSERT INTO semantic_cache (id, prompt_hash, response, model) VALUES ('sc1', 'h1', 'resp', 'gpt-4')`)
 
+	// The semantic response cache was removed in v1.1.1; the endpoint keeps
+	// its wire shape and truthfully reports zero.
 	handler := GetCacheStats(store)
 	req := httptest.NewRequest("GET", "/api/stats/cache", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
 	body := jsonBody(t, rec)
-	if body["cached_entries"].(float64) != 1 {
-		t.Errorf("cached_entries = %v, want 1", body["cached_entries"])
+	if body["cached_entries"].(float64) != 0 {
+		t.Errorf("cached_entries = %v, want 0 (cache removed in v1.1.1)", body["cached_entries"])
+	}
+	if body["hit_rate"].(float64) != 0 {
+		t.Errorf("hit_rate = %v, want 0 (cache removed in v1.1.1)", body["hit_rate"])
 	}
 }
 

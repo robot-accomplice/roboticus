@@ -1,5 +1,5 @@
 {
-  "currentReleaseId": "v1-1-0",
+  "currentReleaseId": "v1-1-1",
   "releases": [
     {
       "id": "v1-0-0",
@@ -308,6 +308,27 @@
         "stretch": 0
       },
       "file": "v1-1-0.json"
+    },
+    {
+      "id": "v1-1-1",
+      "version": "1.1.1",
+      "name": "v1.1.1 hotfix",
+      "status": "implementing",
+      "posture": "release-candidate",
+      "targetWindow": "ASAP same-day hotfix ceremony per docs/testing/release-procedure.md",
+      "lastUpdated": "2026-06-11T12:40:00Z",
+      "summary": "Hotfix for two defects proven from recorded state during the v1.1.0 release-day live incident. H1: the daemon ran half-alive after an API bind failure (recorded 'address already in use' ERR at daemon_subsystems.go:94 while channels/agency kept running and clients reached a stale dev server squatting the port) — binding is now synchronous and bind/serve failures stop the daemon. H2: the semantic response cache is removed entirely (operator decision 2026-06-11) — a cached context-bound directive answered a greeting and contaminated session state; production evidence: zero stores since 2026-04-16, tokens_saved=0 lifetime, entirely pathological hit population (stale clock served 11x), and behavioral soaks always wiped it so certified behavior was already cache-off. Removal spans pipeline stage, llm two-tier cache, semantic_cache table (migration 065, verified against a copy of production data), eviction task, cached guard preset, and admin/stats surfaces (wire shapes retained, truthfully zero). In-flight request dedup retained. Completes the advisory-pipeline ADR's cache-removal mandate. Deferred (justified): dashboard cache-panel + wire-key removal is a frontend contract change shipping with the next roboticus-site/web-UI minor, not an ASAP hotfix.",
+      "counts": {
+        "features": 0,
+        "bugFixes": 1,
+        "workstreams": 1,
+        "blockers": 0,
+        "complete": 2,
+        "inProgress": 0,
+        "planned": 0,
+        "stretch": 0
+      },
+      "file": "v1-1-1.json"
     }
   ]
 }

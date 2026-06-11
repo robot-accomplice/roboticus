@@ -272,7 +272,7 @@ func (s *Store) TruncateAllData() error {
 		"procedural_memory", "relationship_memory", "knowledge_facts",
 		"tasks", "cron_runs", "cron_jobs",
 		"transactions", "service_requests", "revenue_opportunities", "revenue_feedback",
-		"inference_costs", "semantic_cache",
+		"inference_costs",
 		"identity", "os_personality_history", "metric_snapshots",
 		"discovered_agents", "paired_devices", "skills", "delivery_queue",
 		"approval_requests", "plugins", "embeddings", "sub_agents",

@@ -62,7 +62,6 @@ func (rq *RouteQueries) ListCostRows(ctx context.Context, limit int) (*sql.Rows,
 		 FROM inference_costs ORDER BY created_at DESC LIMIT ?`, limit)
 }
 
-// CacheStats returns cache entry count, total inference count, and cached inference count.
 func (rq *RouteQueries) CacheStats(ctx context.Context) (cacheCount, totalInferences, cachedInferences int64, err error) {
 	err = rq.q.QueryRowContext(ctx, `SELECT COUNT(*) FROM semantic_cache`).Scan(&cacheCount)
 	if err != nil {

@@ -172,11 +172,6 @@ func TestMetricsDBBackedCmds_DoNotUseStatsAPILoopback(t *testing.T) {
 func TestAdminStatsCmd_LocalStore(t *testing.T) {
 	withMetricsStore(t, func(store *db.Store) {
 		if _, err := store.ExecContext(context.Background(), `
-INSERT INTO semantic_cache (id, prompt_hash, response, model)
-VALUES ('sc1', 'h1', 'cached response', 'deepseek-v4-flash')`); err != nil {
-			t.Fatalf("seed semantic_cache: %v", err)
-		}
-		if _, err := store.ExecContext(context.Background(), `
 INSERT INTO inference_costs (id, model, provider, tokens_in, tokens_out, cost, cached, latency_ms, quality_score)
 VALUES ('c1', 'deepseek-v4-flash', 'deepseek', 100, 25, 0.01, 1, 1200, 0.9)`); err != nil {
 			t.Fatalf("seed inference_costs: %v", err)
@@ -193,7 +188,7 @@ VALUES ('c1', 'deepseek-v4-flash', 'deepseek', 100, 25, 0.01, 1, 1200, 0.9)`); e
 		"--- Cache ---",
 		"--- Efficiency ---",
 		`"model": "deepseek-v4-flash"`,
-		`"cached_entries": 1`,
+		`"cached_entries": 0`,
 		`"requests": 1`,
 		`"most_expensive_model": "deepseek/deepseek-v4-flash"`,
 	} {
@@ -225,11 +220,6 @@ VALUES ('c1', 'deepseek-v4-flash', 'deepseek', 100, 25, 0.01, 0, 1200)`); err !=
 func TestMetricsCacheCmd_LocalStore(t *testing.T) {
 	withMetricsStore(t, func(store *db.Store) {
 		if _, err := store.ExecContext(context.Background(), `
-INSERT INTO semantic_cache (id, prompt_hash, response, model)
-VALUES ('sc1', 'h1', 'cached response', 'deepseek-v4-flash')`); err != nil {
-			t.Fatalf("seed semantic_cache: %v", err)
-		}
-		if _, err := store.ExecContext(context.Background(), `
 INSERT INTO inference_costs (id, model, provider, tokens_in, tokens_out, cost, cached, latency_ms)
 VALUES ('c1', 'deepseek-v4-flash', 'deepseek', 100, 25, 0.01, 1, 1200)`); err != nil {
 			t.Fatalf("seed cached inference: %v", err)
@@ -241,7 +231,7 @@ VALUES ('c1', 'deepseek-v4-flash', 'deepseek', 100, 25, 0.01, 1, 1200)`); err !=
 			t.Fatalf("metrics cache local store: %v", err)
 		}
 	})
-	if !strings.Contains(out, `"cached_entries": 1`) || !strings.Contains(out, `"hit_rate": 1`) {
+	if !strings.Contains(out, `"cached_entries": 0`) || !strings.Contains(out, `"hit_rate": 0`) {
 		t.Fatalf("cache output missing local stats:\n%s", out)
 	}
 }
