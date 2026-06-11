@@ -20,15 +20,55 @@ If no file is found, sensible defaults are used.
 | `name` | string | `"roboticus"` | Agent display name. Used in prompts and responses. |
 | `id` | string | `""` | Unique agent identifier. Auto-generated if empty. |
 | `workspace` | string | `~/.roboticus/workspace` | Root directory for agent file operations. All tool paths are sandboxed to this directory. |
-| `autonomy_max_react_turns` | int | `25` | Maximum ReAct loop iterations before forcing a response. Prevents runaway tool loops. |
-| `autonomy_max_turn_duration_seconds` | int | `120` | Maximum wall-clock time for a single turn. |
+| `autonomy_max_react_turns` | int | `10` | Maximum ReAct loop iterations before forcing a response. Prevents runaway tool loops. |
+| `autonomy_max_turn_duration_seconds` | int | `90` | Base wall-clock time for a single turn. Focused authoring, focused analysis-authoring, source-code, and heavy turns are raised to a 300-second runtime floor when this value is lower, so local multi-step source-read/write work is not cut off mid-turn. |
 
 ```toml
 [agent]
 name = "roboticus"
 workspace = "~/.roboticus/workspace"
-autonomy_max_react_turns = 25
+autonomy_max_react_turns = 10
 ```
+
+---
+
+## `[agency]` — Agency And Autonomy Controls
+
+Agency controls how proactively the runtime searches for useful work. Autonomy
+controls how much confirmation the runtime requires before executing approved
+work. The scheduler, dashboard, and channels may trigger or display these
+settings, but agency business logic is owned by the runtime service and must
+execute through the canonical pipeline.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `enabled` | bool | `false` | Enables runtime-owned proactive work discovery. |
+| `agency_level` | string | `"disabled"` | Proactivity level: `disabled`, `conservative`, `balanced`, `proactive`, or `aggressive`. |
+| `autonomy_level` | string | `"always_ask"` | Confirmation level: `always_ask`, `ask_for_writes`, `ask_for_sensitive_actions`, `ask_only_on_policy_escalation`, or `never_ask_not_recommended`. |
+| `cadence_minutes` | int | `360` | Minutes between scheduled agency evaluations. |
+| `max_concurrent_tasks` | int | `1` | Maximum concurrent autonomous tasks. Must be 1-16. |
+| `allowed_scopes` | string[] | `["scheduler", "tasks", "memory"]` | Runtime state scopes the agency service may inspect. |
+| `allowed_action_classes` | string[] | `["observe", "summarize", "diagnose"]` | Action classes the agency policy may consider. |
+| `quiet_hours_start` | string | `""` | Optional local quiet-hours start time in `HH:MM`. |
+| `quiet_hours_end` | string | `""` | Optional local quiet-hours end time in `HH:MM`. |
+| `notification_policy` | string | `"summary_only"` | Reporting policy: `summary_only`, `every_action`, or `silent_audit`. |
+
+```toml
+[agency]
+enabled = false
+agency_level = "disabled"
+autonomy_level = "always_ask"
+cadence_minutes = 360
+max_concurrent_tasks = 1
+allowed_scopes = ["scheduler", "tasks", "memory"]
+allowed_action_classes = ["observe", "summarize", "diagnose"]
+notification_policy = "summary_only"
+```
+
+`never_ask_not_recommended` is an explicit footgun mode. Roboticus should warn
+and require explicit confirmation before applying dangerous or not-recommended
+settings, but a confirmed operator choice is still allowed where hard safety
+policy does not block the action class.
 
 ---
 
@@ -173,6 +213,7 @@ chat_path = "/chat/completions"
 
 [providers.deepseek.behavior]
 require_reasoning_content_for_tool_calls = true
+reject_image_content = true
 
 [providers.venice]
 url = "https://api.venice.ai/api/v1"
@@ -219,27 +260,67 @@ historical tool-call exchanges that lack it are downgraded into factual
 transcript text before dispatch so Roboticus does not send an invalid provider
 request.
 
+`reject_required_tool_choice = true` tells the request marshaller that the
+provider rejects provider-native required tool-choice controls even if it uses an
+OpenAI-compatible chat shape. Roboticus still records structured required action
+evidence and still requires successful evidence or exhausted selected evidence
+paths before finalization; this flag only prevents sending an unsupported wire
+field.
+
 ## Web Tools
 
-`web_search` is the default public-web discovery capability. It is read-only,
-uses the `[web_tools]` configuration seam, and should be the agent's first
-answer to ordinary "look this up" or "find public information" requests when no
-browser-specific interaction is required.
+`web_search` is a configured public-web discovery capability. It is read-only
+and uses the `[web_tools]` configuration seam, but it is advertised only when it
+points at a real JSON search API or operator-owned search gateway.
 
 ```toml
 [web_tools]
-web_search_enabled = true
-web_search_url = "https://html.duckduckgo.com/html/"
+web_search_enabled = false
+web_search_url = ""
 http_fetch_enabled = false
 ghola_enabled = false
 ```
 
 Operators may point `web_search_url` at a SearXNG-compatible JSON endpoint or
-another configured search gateway. Raw URL fetching (`http_fetch`), ghola, and
-Playwright/browser MCP tools remain distinct capabilities with broader network
-or browser behavior. They must not be used as a substitute for the canonical
-search surface unless the task specifically requires page rendering, raw fetch
-evidence, or the operator names that tool.
+another configured search API/gateway. Google, DuckDuckGo, and similar consumer
+search-result pages must not be used through browser automation or HTML
+scraping; if those providers are used, they must be reached through an API or
+operator-owned gateway. If no valid API/gateway is configured, `web_search` is
+not registered and the agent must use other selected web-read tools such as
+direct URL fetches, or report a concrete missing-search blocker.
+
+`web_search_api_key`, when present, is sent as `Authorization: Bearer <token>`.
+Use it only for gateways that expect bearer-token authentication. If the
+gateway uses a different credential shape, expose that shape through the
+operator-owned gateway rather than teaching the agent to scrape a consumer
+search page.
+
+Raw URL fetching (`http_fetch`), ghola, and Playwright/browser MCP tools remain
+distinct capabilities with broader network or browser behavior. They must not
+be used as a substitute for canonical search unless the task specifically
+requires page rendering, raw fetch evidence, a prompt-named source URL, or the
+operator names that tool.
+
+Executable-backed tools are advertised only when the runtime can resolve the
+configured executable in the running process environment. This is a generic
+tool-surface rule, not a ghola-specific exception: a model-visible tool is a
+capability claim, so optional binary-backed tools must prove availability before
+registration.
+
+If `ghola_enabled = true`, set `ghola_path` to the absolute executable path
+when the daemon's service environment may not inherit the operator shell
+`PATH`:
+
+```toml
+[web_tools]
+ghola_enabled = true
+ghola_path = "/Users/example/go/bin/ghola"
+```
+
+If the path is missing or not executable, Roboticus omits the affected
+executable-backed tool from the agent's callable tool surface instead of
+letting the model select a tool that cannot run. Other configured tools, such
+as `web_search` or `http_fetch`, remain available.
 
 The setup wizard supports the bundled cloud provider set directly: OpenAI,
 Anthropic, Google, Moonshot, OpenRouter, and DeepSeek. Local-host onboarding is
@@ -301,13 +382,53 @@ relationship_budget = 10.0
 
 ## `[channels]` — Channel Adapter Configuration
 
+Channel adapters use per-channel subsections such as `[channels.telegram]`,
+`[channels.email]`, and `[channels.signal]`. Secrets are stored in the
+Roboticus keystore, not as plaintext TOML values.
+
+## `[channels.email]` — Mail Adapter Configuration
+
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `telegram_token_env` | string | `""` | Environment variable for Telegram Bot API token. |
-| `whatsapp_token_env` | string | `""` | Environment variable for WhatsApp Cloud API token. |
-| `discord_token_env` | string | `""` | Environment variable for Discord bot token. |
-| `signal_account` | string | `""` | Signal phone number (E.164 format). |
-| `signal_daemon_url` | string | `""` | URL of the signal-cli JSON-RPC daemon. |
+| `enabled` | bool | `false` | Enable the email adapter/service. |
+| `imap_host` | string | `""` | IMAP host for receiving mail. Proton Bridge usually exposes a local host. |
+| `imap_port` | int | `993` | IMAP port. |
+| `imap_security` | string | `"auto"` | `auto`, `tls`, or `plain`. `auto` uses plain sockets for local bridge ports and TLS for conventional remote IMAP. |
+| `pop3_host` | string | `""` | POP3 host for receiving mail when IMAP is not used. |
+| `pop3_port` | int | `995` | POP3 port. |
+| `pop3_security` | string | `"auto"` | `auto`, `tls`, or `plain`. |
+| `smtp_host` | string | `""` | SMTP host for sending mail. |
+| `smtp_port` | int | `587` | SMTP port. |
+| `username` | string | `""` | Mail account or bridge username. |
+| `from_address` | string | `""` | Sender address used for outbound SMTP. |
+| `allowed_senders` | string[] | `[]` | Optional inbound sender allowlist. Empty allows all senders delivered to the configured mailbox. |
+| `poll_interval_seconds` | int | `30` | Mail poll interval for daemon receive loops. |
+| `oauth2_token_env` | string | `""` | Optional environment variable for an OAuth2 access token. Otherwise use `email_oauth2_token` in the keystore. |
+| `use_oauth2` | bool | `false` | Use OAuth2 token authentication where supported. |
+| `imap_idle_enabled` | bool | `false` | Reserved for future IMAP IDLE receive loops. |
+
+Store SMTP/IMAP/POP3 password-compatible credentials with:
+
+```sh
+roboticus keystore set email_password
+```
+
+Validate live mail access against an isolated config with:
+
+```sh
+roboticus channels mail-smoke --poll --protocol imap
+roboticus channels mail-smoke --poll --protocol imap --imap-search all --subject-filter "Roboticus Test"
+roboticus channels mail-smoke --poll --protocol pop3
+roboticus channels mail-smoke --send-to test-recipient@example.com
+```
+
+When using `roboticus config set`, array and table values may be supplied as
+TOML literals, for example:
+
+```sh
+roboticus config set channels.email.allowed_senders '[]'
+roboticus config set channels.email.allowed_senders '["jon@example.com"]'
+```
 
 ---
 
@@ -382,6 +503,28 @@ retention_days = 30
 max_count = 24
 database_snapshot_interval_minutes = 360
 integrity_check_interval_minutes = 60
+```
+
+---
+
+## `[mechanic]` — Repair And Quarantine
+
+Mechanic repair is the operator-facing recovery surface for local install,
+database-derived, and memory-lifecycle drift. It may disable or remove rows from
+runtime influence only through auditable repair primitives.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `quarantine_retention_days` | int | `30` | Days to retain mechanic-quarantined rows before they are eligible for permanent purge. |
+
+Rows copied to mechanic quarantine are still removed from active runtime query
+surfaces separately. Quarantine preserves the original row payload for review,
+restore attempts, diffing, and lifecycle forensics; it is not a runtime memory
+state by itself.
+
+```toml
+[mechanic]
+quarantine_retention_days = 30
 ```
 
 ---

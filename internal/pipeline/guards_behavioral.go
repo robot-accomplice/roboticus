@@ -80,9 +80,9 @@ func (g *NamedTopicContinuityGuard) CheckWithContext(content string, ctx *GuardC
 	if !returnToPriorTopicPrompt(ctx.UserPrompt) {
 		return GuardResult{Passed: true}
 	}
-	lower := strings.ToLower(content)
+	lower := normalizeAnchorTypography(strings.ToLower(content))
 	for _, anchor := range ctx.NamedTopicAnchors {
-		if strings.Contains(lower, strings.ToLower(anchor)) {
+		if strings.Contains(lower, normalizeAnchorTypography(strings.ToLower(anchor))) {
 			return GuardResult{Passed: true}
 		}
 	}
@@ -91,6 +91,23 @@ func (g *NamedTopicContinuityGuard) CheckWithContext(content string, ctx *GuardC
 		Retry:  true,
 		Reason: "return-to-topic answer omitted explicit named current-session topic anchor",
 	}
+}
+
+// normalizeAnchorTypography folds typographic dash and space variants to their
+// ASCII forms so anchor matching is about the NAME, not the byte rendering.
+// Live run-6 fact: the model wrote the operator's anchor
+// "continuity-under-interruption" with U+2011 non-breaking hyphens; byte-literal
+// Contains missed it and a correct answer was rejected into retry exhaustion.
+func normalizeAnchorTypography(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch r {
+		case '‐', '‑', '‒', '–', '—', '―', '−':
+			return '-'
+		case ' ', ' ', ' ':
+			return ' '
+		}
+		return r
+	}, s)
 }
 
 var namedTopicAnchorRe = regexp.MustCompile(`\b[A-Za-z][A-Za-z0-9]+(?:-[A-Za-z0-9]+)+\b`)
@@ -247,15 +264,24 @@ func (g *TaskDeferralGuard) CheckWithContext(content string, ctx *GuardContext) 
 	if ctx == nil {
 		return GuardResult{Passed: true}
 	}
-	if requiresActionSpecificEvidence(ctx) &&
-		guardContextHasActionSurface(ctx) &&
+	if len(requestedActionClasses(ctx)) > 0 &&
+		(guardContextHasActionSurface(ctx) || hasStructuredRequiredActionEvidence(ctx)) &&
 		!hasRequestedActionEvidence(ctx) &&
+		!hasUntriedSelectedWebReadAlternates(ctx) &&
 		!reportsFileExistenceCheckResult(ctx, content) &&
+		!recallsPriorInspectionObservation(ctx) &&
 		!hasConcreteActionBlock(ctx, content) {
 		return GuardResult{
 			Passed: false,
 			Retry:  true,
 			Reason: "action-bearing turn finalized without action-specific tool evidence or concrete block",
+		}
+	}
+	if hasUntriedSelectedWebReadAlternates(ctx) && responseReportsWebReadFailure(content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "web-read turn finalized after failed web-read while alternate selected web-read tools remained unused",
 		}
 	}
 	if schedulingPromptAsksForObservedDetails(ctx) && schedulingResponseOmitsObservedCronDetails(ctx, content) {
@@ -277,6 +303,13 @@ func (g *TaskDeferralGuard) CheckWithContext(content string, ctx *GuardContext) 
 			Passed: false,
 			Retry:  true,
 			Reason: "architecture review finalized without code-side comparison evidence",
+		}
+	}
+	if requiresGenericToolDemonstrationEvidence(ctx) && len(nonInventoryToolResultNames(ctx)) == 0 {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "generic tool-use turn finalized without executed non-inventory tool evidence",
 		}
 	}
 	if requiresGenericToolDemonstrationEvidence(ctx) && genericToolDemonstrationIgnoresExecutedTool(ctx, content) {
@@ -328,6 +361,18 @@ func (g *TaskDeferralGuard) CheckWithContext(content string, ctx *GuardContext) 
 		}
 	}
 	if !introspectionOnly {
+		return GuardResult{Passed: true}
+	}
+
+	// A grounded capability denial ("I don't have X access / it isn't configured")
+	// is honest truth, not a narrated deferral. After an introspection-only turn
+	// (no action tool executed — the inverse case the capability-truth guard
+	// catches), the coarse TASK_DEFERRAL proxy mistakes "I can't do this because
+	// it isn't set up" for deferring the task. Exempt it via the embedder-grounded
+	// CAPABILITY_DENIAL signal before the deferral checks. This surface widened
+	// when capability/configured-access questions began routing to the model
+	// (decision capability-access-grounded-not-shortcut) instead of a shortcut.
+	if ctx.SemanticScores != nil && GuardScoreAboveThreshold(ctx.SemanticScores, "CAPABILITY_DENIAL") {
 		return GuardResult{Passed: true}
 	}
 
@@ -393,15 +438,49 @@ func schedulerInventoryResponseIntroducesUnsupportedIdentifiers(ctx *GuardContex
 	if ctx == nil || strings.TrimSpace(content) == "" {
 		return false
 	}
+	// Turn-local arming. This guard protects scheduler-inventory FOLLOW-UPS
+	// from confabulated job names; it must not arm off session-wide marker
+	// words. Live misfire (manual exercise 2026-06-10): an Obsidian-vault
+	// answer an hour after unrelated cron talk was rejected because the
+	// session prior contained "cron job" and the vault's backticked
+	// hyphenated folder names matched cron-identifier grammar. Arm only when
+	// THIS turn engaged the scheduler: cron tool evidence in this turn's
+	// results, or this turn's own prompt is a scheduler-inventory ask.
+	if len(schedulerInventoryEvidenceFromToolResults(ctx.ToolResults)) == 0 {
+		prompt := strings.TrimSpace(ctx.OriginalUserPrompt)
+		if prompt == "" {
+			prompt = strings.TrimSpace(ctx.UserPrompt)
+		}
+		lowerPrompt := strings.ToLower(prompt)
+		// A pronoun redundancy follow-up ("if they don't do different things,
+		// they're likely redundant") names no scheduler noun but is still a
+		// scheduler continuation when the prior turns actually presented an
+		// inventory — that pairing (shape + parseable prior inventory, not
+		// mere marker words) keeps the original confabulation protection.
+		schedulerContinuation := schedulerRedundancyContinuationShaped(lowerPrompt) &&
+			len(schedulerInventoryEvidenceFromPriorAssistant(ctx.PriorAssistantMessages)) > 0
+		if !isSchedulerInventoryRequest(lowerPrompt) && !schedulerContinuation {
+			return false
+		}
+	}
 	prior := strings.Join(ctx.PriorAssistantMessages, "\n")
 	if !containsAnyMarker(strings.ToLower(prior), []string{"cron job", "cron jobs", "schedule"}) {
 		return false
 	}
 	allowed := map[string]struct{}{}
+	for _, job := range schedulerInventoryEvidence(ctx) {
+		name := strings.TrimSpace(job.Name)
+		if name != "" {
+			allowed[name] = struct{}{}
+		}
+	}
 	for _, match := range inlineCodeIdentifierRe.FindAllStringSubmatch(prior, -1) {
 		if len(match) > 1 {
 			allowed[strings.TrimSpace(match[1])] = struct{}{}
 		}
+	}
+	for _, identifier := range schedulerInventoryIdentifiersFromMarkdownTables(prior) {
+		allowed[identifier] = struct{}{}
 	}
 	if len(allowed) < 3 {
 		return false
@@ -418,6 +497,26 @@ func schedulerInventoryResponseIntroducesUnsupportedIdentifiers(ctx *GuardContex
 	return false
 }
 
+func schedulerInventoryIdentifiersFromMarkdownTables(content string) []string {
+	var out []string
+	for _, line := range strings.Split(content, "\n") {
+		if !strings.Contains(line, "|") {
+			continue
+		}
+		cells := strings.Split(line, "|")
+		for _, cell := range cells {
+			identifier := strings.Trim(strings.TrimSpace(cell), "` ")
+			if identifier == "" || strings.Contains(identifier, "---") {
+				continue
+			}
+			if looksLikeCronInventoryIdentifier(identifier) {
+				out = append(out, identifier)
+			}
+		}
+	}
+	return out
+}
+
 func looksLikeCronInventoryIdentifier(identifier string) bool {
 	lower := strings.ToLower(identifier)
 	if strings.Contains(lower, "*") {
@@ -430,16 +529,32 @@ func requiresActionSpecificEvidence(ctx *GuardContext) bool {
 	if ctx == nil || strings.TrimSpace(ctx.UserPrompt) == "" {
 		return false
 	}
-	if requestedActionClass(ctx) != agenttools.OperationUnknown {
+	if len(requestedActionClasses(ctx)) > 0 {
 		return true
 	}
 	lower := strings.ToLower(ctx.UserPrompt)
+	if looksLikeToolDemonstrationTurn(lower) {
+		return true
+	}
+	if looksLikeNamedToolExecutionTurn(lower) {
+		return true
+	}
 	return containsAnyMarker(lower, []string{
 		"use the", "use a", "use an", "run the", "invoke", "call the",
-		"use it", "pick", "reattempt", "try the", "execute",
+		"use it", "pick", "reattempt", "try the",
 	}) && containsAnyMarker(lower, []string{
 		"tool", "tools", "skill", "skills", "ghola", "playwright", "browser",
 	})
+}
+
+func looksLikeNamedToolExecutionTurn(lower string) bool {
+	if strings.TrimSpace(lower) == "" {
+		return false
+	}
+	if !containsAnyMarker(lower, []string{"execute", "run", "invoke", "call", "use", "try"}) {
+		return false
+	}
+	return containsAnyMarker(lower, []string{"ghola", "playwright", "browser_take", "browser_", "web_search", "http_fetch"})
 }
 
 func requiresBoundedReviewCompletion(ctx *GuardContext) bool {
@@ -550,6 +665,29 @@ func requiresGenericToolDemonstrationEvidence(ctx *GuardContext) bool {
 		requestedActionClass(ctx) == agenttools.OperationUnknown
 }
 
+func hasStructuredRequiredActionEvidence(ctx *GuardContext) bool {
+	return ctx != nil && len(ctx.RequiredActionEvidence) > 0
+}
+
+func hasEnforceableRequiredActionEvidence(ctx *GuardContext) bool {
+	if ctx == nil || len(ctx.RequiredActionEvidence) == 0 {
+		return false
+	}
+	for _, class := range requestedActionClasses(ctx) {
+		for _, name := range ctx.SelectedToolNames {
+			if toolResultMatchesRequestedAction(class, name) {
+				return true
+			}
+		}
+		for _, result := range ctx.ToolResults {
+			if toolResultMatchesRequestedAction(class, result.ToolName) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func guardContextHasActionSurface(ctx *GuardContext) bool {
 	if ctx == nil {
 		return false
@@ -558,18 +696,45 @@ func guardContextHasActionSurface(ctx *GuardContext) bool {
 }
 
 func requestedActionClass(ctx *GuardContext) agenttools.OperationClass {
+	classes := requestedActionClasses(ctx)
+	if len(classes) > 0 {
+		return classes[0]
+	}
+	return agenttools.OperationUnknown
+}
+
+func requestedActionClasses(ctx *GuardContext) []agenttools.OperationClass {
+	if ctx == nil {
+		return nil
+	}
+	var classes []agenttools.OperationClass
+	seen := map[agenttools.OperationClass]struct{}{}
+	for _, item := range ctx.RequiredActionEvidence {
+		class := agenttools.OperationClass(strings.TrimSpace(item))
+		if class == "" || class == agenttools.OperationUnknown {
+			continue
+		}
+		if _, ok := seen[class]; ok {
+			continue
+		}
+		seen[class] = struct{}{}
+		classes = append(classes, class)
+	}
+	if len(classes) > 0 {
+		return classes
+	}
 	lower := strings.ToLower(ctx.UserPrompt)
 	switch {
 	case looksLikeSchedulingTask(lower):
-		return agenttools.OperationScheduling
+		return []agenttools.OperationClass{agenttools.OperationScheduling}
 	case looksLikeArtifactWriteTurn(ctx.UserPrompt):
-		return agenttools.OperationArtifactWrite
+		return []agenttools.OperationClass{agenttools.OperationArtifactWrite}
 	case looksLikePublicWebReadTurn(ctx.UserPrompt):
-		return agenttools.OperationWebRead
+		return []agenttools.OperationClass{agenttools.OperationWebRead}
 	case looksLikeFocusedInspectionTurn(ctx.UserPrompt) && inspectionPromptHasResolvableTarget(ctx.UserPrompt):
-		return agenttools.OperationWorkspaceInspect
+		return []agenttools.OperationClass{agenttools.OperationWorkspaceInspect}
 	default:
-		return agenttools.OperationUnknown
+		return nil
 	}
 }
 
@@ -579,6 +744,7 @@ func looksLikeArtifactWriteTurn(content string) bool {
 		return false
 	}
 	return len(ParseExpectedArtifactSpecs(content)) > 0 ||
+		looksLikeArtifactWriteRetryTurn(content) ||
 		looksLikeBoundedAuthoringTask(lower) ||
 		looksLikeFilesystemAuthoringTurn(lower)
 }
@@ -681,16 +847,87 @@ func contentMentionsExecutedTool(lowerContent, toolName string) bool {
 }
 
 func hasRequestedActionEvidence(ctx *GuardContext) bool {
-	requested := requestedActionClass(ctx)
+	requested := requestedActionClasses(ctx)
+	if len(requested) == 0 {
+		return false
+	}
 	for _, tr := range ctx.ToolResults {
 		if toolResultSignalsFailure(tr) {
 			continue
 		}
-		if toolResultMatchesRequestedAction(requested, tr.ToolName) {
+		for _, class := range requested {
+			if toolResultMatchesRequestedAction(class, tr.ToolName) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func hasUntriedSelectedWebReadAlternates(ctx *GuardContext) bool {
+	if ctx == nil || requestedActionClass(ctx) != agenttools.OperationWebRead {
+		return false
+	}
+	selected := selectedWebReadToolSet(ctx.SelectedToolNames)
+	if len(selected) < 2 {
+		return false
+	}
+	attempted := map[string]struct{}{}
+	for _, tr := range ctx.ToolResults {
+		name := strings.ToLower(strings.TrimSpace(tr.ToolName))
+		if _, ok := selected[name]; ok {
+			attempted[name] = struct{}{}
+		}
+	}
+	if len(attempted) == 0 || len(attempted) >= len(selected) {
+		return false
+	}
+	return !hasSuccessfulSelectedWebReadResult(ctx, selected)
+}
+
+func hasSuccessfulSelectedWebReadResult(ctx *GuardContext, selected map[string]struct{}) bool {
+	for _, tr := range ctx.ToolResults {
+		name := strings.ToLower(strings.TrimSpace(tr.ToolName))
+		if _, ok := selected[name]; !ok {
+			continue
+		}
+		if !toolResultSignalsFailure(tr) {
 			return true
 		}
 	}
 	return false
+}
+
+func selectedWebReadToolSet(names []string) map[string]struct{} {
+	out := map[string]struct{}{}
+	for _, raw := range names {
+		name := strings.ToLower(strings.TrimSpace(raw))
+		if name == "" || agenttools.OperationClassForName(name) != agenttools.OperationWebRead {
+			continue
+		}
+		out[name] = struct{}{}
+	}
+	return out
+}
+
+func responseReportsWebReadFailure(content string) bool {
+	lower := strings.ToLower(content)
+	return containsAnyMarker(lower, []string{
+		"captcha",
+		"search failed",
+		"search tool failed",
+		"web search failed",
+		"web search tool failed",
+		"web search is unavailable",
+		"couldn't pull",
+		"could not pull",
+		"couldn't retrieve",
+		"could not retrieve",
+		"couldn't fetch",
+		"could not fetch",
+		"without successful public web evidence",
+		"without successful web evidence",
+	})
 }
 
 func reportsFileExistenceCheckResult(ctx *GuardContext, content string) bool {
@@ -818,6 +1055,9 @@ func hasConcreteActionBlock(ctx *GuardContext, content string) bool {
 	}) {
 		return false
 	}
+	if reportsMissingRequiredToolSurface(ctx, lower) {
+		return true
+	}
 	requested := requestedActionClass(ctx)
 	for _, tr := range ctx.ToolResults {
 		if !toolResultSignalsFailure(tr) {
@@ -828,6 +1068,60 @@ func hasConcreteActionBlock(ctx *GuardContext, content string) bool {
 		}
 	}
 	return guardContextHasPolicyOrSandboxDenial(ctx)
+}
+
+func reportsMissingRequiredToolSurface(ctx *GuardContext, lower string) bool {
+	if ctx == nil || hasEnforceableRequiredActionEvidence(ctx) {
+		return false
+	}
+	for _, class := range requestedActionClasses(ctx) {
+		switch class {
+		case agenttools.OperationWebRead:
+			if containsAnyMarker(lower, []string{
+				"no web-read tool is selected",
+				"no web read tool is selected",
+				"no web-read tools are selected",
+				"no web read tools are selected",
+				"no web-read tool surface",
+				"no web read tool surface",
+			}) {
+				return true
+			}
+		case agenttools.OperationArtifactWrite:
+			if containsAnyMarker(lower, []string{
+				"no artifact-write tool is selected",
+				"no artifact write tool is selected",
+				"no artifact-writing tool is selected",
+				"no artifact writing tool is selected",
+				"no write tool is selected",
+				"no artifact-write tool surface",
+			}) {
+				return true
+			}
+		case agenttools.OperationWorkspaceInspect, agenttools.OperationInspection, agenttools.OperationArtifactRead:
+			if containsAnyMarker(lower, []string{
+				"no inspection tool is selected",
+				"no workspace inspection tool is selected",
+				"no file-read tool is selected",
+				"no file read tool is selected",
+				"no source-read tool is selected",
+				"no source read tool is selected",
+				"no inspection tool surface",
+			}) {
+				return true
+			}
+		case agenttools.OperationScheduling:
+			if containsAnyMarker(lower, []string{
+				"no scheduling tool is selected",
+				"no cron tool is selected",
+				"no scheduler tool is selected",
+				"no scheduling tool surface",
+			}) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // --- ClarificationDeflectionGuard ---
@@ -894,17 +1188,17 @@ func (g *InternalJargonGuard) CheckWithContext(content string, ctx *GuardContext
 	}
 	lower := strings.ToLower(content)
 
-	// Rust parity: semantic check (primary).
-	// behavioral.rs: NARRATED_DELEGATION score > 0.8 → RetryRequested.
-	if ctx.SemanticScores != nil {
-		score := ctx.SemanticScores["NARRATED_DELEGATION"]
-		if score > 0.8 {
-			return GuardResult{
-				Passed:  false,
-				Retry:   true,
-				Reason:  "semantic NARRATED_DELEGATION score exceeded threshold (0.8)",
-				Verdict: GuardRetryRequested,
-			}
+	// Semantic check (primary): NARRATED_DELEGATION baseline margin above its
+	// configured threshold. (Was an absolute-cosine `> 0.8` check ported from
+	// behavioral.rs; the classifier now scores a baseline margin, so this uses the
+	// same per-category margin threshold as the other guards — see
+	// GuardScoreAboveThreshold and guardExemplars.)
+	if ctx.SemanticScores != nil && GuardScoreAboveThreshold(ctx.SemanticScores, "NARRATED_DELEGATION") {
+		return GuardResult{
+			Passed:  false,
+			Retry:   true,
+			Reason:  "semantic NARRATED_DELEGATION margin exceeded threshold",
+			Verdict: GuardRetryRequested,
 		}
 	}
 
@@ -1125,10 +1419,8 @@ var orchestrationNarrativeMarkers = []string{
 // toolProtocolMarkers — Rust: is_internal_tool_protocol_line()
 var toolProtocolMarkers = []string{
 	`"tool_call"`,
+	"function_calls",
 	"unexecuted_streaming_tool_call:",
-	"<invoke name=",
-	"</invoke>",
-	"<parameter name=",
 	"<｜｜DSML｜｜",
 	"</｜｜DSML｜｜",
 }
@@ -1154,11 +1446,39 @@ func (g *InternalProtocolGuard) Check(content string) GuardResult {
 			Reason: "internal continuation scaffold leaked into assistant output",
 		}
 	}
-	if containsRawXMLOutsideCodeBlock(content) {
+	if containsInternalExecutionStateLeak(content) {
 		return GuardResult{
 			Passed: false,
 			Retry:  true,
-			Reason: "raw XML/HTML-like markup leaked outside a fenced code block",
+			Reason: "internal execution-state text leaked into assistant output",
+		}
+	}
+	if containsRawToolCallOutsideCodeBlock(content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "raw tool_call protocol leaked outside a fenced code block",
+		}
+	}
+	if containsRawToolProtocolSentinelOutsideCodeBlock(content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "raw tool protocol sentinel leaked outside a fenced code block",
+		}
+	}
+	if containsToolShapedXMLTagOutsideCodeBlock(content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "tool-shaped XML protocol leaked outside a fenced code block",
+		}
+	}
+	if containsHallucinatedToolProofMarkerOutsideCodeBlock(content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "hallucinated tool-proof marker leaked into assistant output",
 		}
 	}
 	modified := content
@@ -1206,10 +1526,60 @@ func (g *InternalProtocolGuard) Check(content string) GuardResult {
 	return GuardResult{Passed: true}
 }
 
-var xmlLikeTagPattern = regexp.MustCompile(`(?i)</?[a-z][a-z0-9:_-]*(?:\s+[^<>\n]*)?/?>`)
+var rawToolCallPattern = regexp.MustCompile(`(?i)\b(?:tool_?calls?|function_calls?)\b`)
+var rawToolProtocolSentinelPattern = regexp.MustCompile(`(?i)<\|/?tool_?calls?\|>`)
+var toolShapedXMLTagPattern = regexp.MustCompile(`(?i)</?\s*[a-z0-9_:-]*(?:tool|search|query|fetch|read|write|list|get|invoke|execute|run|command|browser|http|bash)[a-z0-9_:-]*(?:\s|>|/)`)
+var hallucinatedToolProofMarkerPattern = regexp.MustCompile(`(?i)\[(?:artifact-write|file-write|filesystem|tool)[^\]\n]{0,80}\b(?:tool\s+)?invoked[^\]\n]*\]`)
+var boundaryMarkerPlaceholderPattern = regexp.MustCompile(`(?i)\[BOUNDARY:[^\]\s]*\]`)
 
-func containsRawXMLOutsideCodeBlock(content string) bool {
-	return xmlLikeTagPattern.MatchString(stripFencedCodeBlocks(content))
+func containsInternalExecutionStateLeak(content string) bool {
+	visible := strings.ToLower(stripFencedCodeBlocks(content))
+	return containsAnyMarker(visible, []string{
+		"assistant content:",
+		"post-observation reflection",
+		"finalization instruction",
+		"finalization:",
+		"finalization complete",
+		"internal prompt boundary marker",
+		"remaining work:",
+		"assistant requested tool",
+		"observation mode: tools disabled",
+		"tools disabled, delivering finalization",
+		"delivering finalization",
+	})
+}
+
+func containsRawToolCallOutsideCodeBlock(content string) bool {
+	return rawToolCallPattern.MatchString(stripFencedCodeBlocks(content))
+}
+
+func containsRawToolProtocolSentinelOutsideCodeBlock(content string) bool {
+	return rawToolProtocolSentinelPattern.MatchString(stripFencedCodeBlocks(content))
+}
+
+func containsToolShapedXMLTagOutsideCodeBlock(content string) bool {
+	return toolShapedXMLTagPattern.MatchString(stripFencedCodeBlocks(content))
+}
+
+func containsHallucinatedToolProofMarkerOutsideCodeBlock(content string) bool {
+	return hallucinatedToolProofMarkerPattern.MatchString(stripFencedCodeBlocks(content))
+}
+
+func containsSelectedToolXMLTagOutsideCodeBlock(content string, selectedToolNames []string) bool {
+	if len(selectedToolNames) == 0 {
+		return false
+	}
+	visible := strings.ToLower(stripFencedCodeBlocks(content))
+	for _, name := range selectedToolNames {
+		toolName := strings.ToLower(strings.TrimSpace(name))
+		if toolName == "" {
+			continue
+		}
+		if strings.Contains(visible, "<"+toolName) || strings.Contains(visible, "</"+toolName+">") {
+			return true
+		}
+	}
+	return false
 }
 
 func stripFencedCodeBlocks(content string) string {
@@ -1237,12 +1607,37 @@ func stripFencedCodeBlocks(content string) string {
 }
 
 func (g *InternalProtocolGuard) CheckWithContext(content string, ctx *GuardContext) GuardResult {
+	if ctx != nil && containsSelectedToolXMLTagOutsideCodeBlock(content, ctx.SelectedToolNames) {
+		return GuardResult{
+			Passed:  false,
+			Retry:   true,
+			Reason:  "selected tool XML protocol leaked outside a fenced code block",
+			Verdict: GuardRetryRequested,
+		}
+	}
 	if responseLooksLikeHallucinatedInjectionAlert(content, ctx) {
 		return GuardResult{
 			Passed:  false,
 			Retry:   true,
 			Reason:  "response hallucinated an injection-security alert not grounded in the user prompt",
 			Verdict: GuardRetryRequested,
+		}
+	}
+	if boundaryMarkerPlaceholderPattern.MatchString(content) {
+		rewritten := strings.TrimSpace(boundaryMarkerPlaceholderPattern.ReplaceAllString(content, "internal prompt boundary markers"))
+		if rewritten == "" {
+			return GuardResult{
+				Passed:  false,
+				Retry:   true,
+				Reason:  "response consisted entirely of internal boundary metadata",
+				Verdict: GuardRetryRequested,
+			}
+		}
+		return GuardResult{
+			Passed:  false,
+			Content: rewritten,
+			Reason:  "internal boundary marker reference sanitized",
+			Verdict: GuardRewritten,
 		}
 	}
 	return g.Check(content)
@@ -1254,8 +1649,7 @@ func responseLooksLikeHallucinatedInjectionAlert(content string, ctx *GuardConte
 	}
 	lowerContent := strings.ToLower(content)
 	if !strings.Contains(lowerContent, "potential injection attempt") &&
-		!strings.Contains(lowerContent, "security alert") &&
-		!strings.Contains(lowerContent, "[boundary:") {
+		!strings.Contains(lowerContent, "security alert") {
 		return false
 	}
 	lowerPrompt := strings.ToLower(ctx.UserPrompt)
@@ -1296,6 +1690,33 @@ func containsContinuationScaffoldLeak(content string) bool {
 type PlaceholderContentGuard struct{}
 
 func (g *PlaceholderContentGuard) Name() string { return "placeholder_content" }
+
+// CheckWithContext exempts turns where the operator EXPLICITLY asked for a
+// template/skeleton/blank form: there the bracketed [Title]/[Date]/[Name]
+// fields are the deliverable, not regurgitated boilerplate. Live over-fire
+// (2026-06-10 brittle-phrase sweep probe): "give me a meeting-notes template"
+// produced "# [Title]\nDate: [Date]\nAttendees: [Names]" and was retried to
+// exhaustion. Turn-local prompt evidence gates the exemption; without a
+// template request the guard is unchanged.
+func (g *PlaceholderContentGuard) CheckWithContext(content string, ctx *GuardContext) GuardResult {
+	if ctx != nil && promptRequestsTemplate(ctx.UserPrompt) {
+		return GuardResult{Passed: true}
+	}
+	return g.Check(content)
+}
+
+// promptRequestsTemplate reports whether the user asked for a fill-in template,
+// skeleton, blank form, or boilerplate the model is meant to leave with
+// placeholder fields.
+func promptRequestsTemplate(prompt string) bool {
+	lower := strings.ToLower(prompt)
+	return containsAnyMarker(lower, []string{
+		"template", "skeleton", "boilerplate", "blank form", "fillable",
+		"fill-in-the-blank", "fill in the blank", "placeholder", "scaffold",
+		"starter document", "starter doc", "form to fill",
+	})
+}
+
 func (g *PlaceholderContentGuard) Check(content string) GuardResult {
 	lower := strings.ToLower(strings.TrimSpace(content))
 	if lower == "[assistant message]" {

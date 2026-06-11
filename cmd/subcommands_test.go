@@ -37,11 +37,11 @@ func TestRootCmd_HasExpectedSubcommands(t *testing.T) {
 	}
 
 	expected := []string{
-		"serve", "check", "config", "init", "setup",
+		"serve", "config", "init", "setup",
 		"sessions", "memory", "models", "cron", "channels",
 		"admin", "auth", "circuit", "mcp",
 		"logs", "metrics", "keystore", "security", "mechanic",
-		"defrag", "migrate", "reset", "update", "upgrade",
+		"migrate", "reset", "update", "upgrade",
 		"version", "profile", "plugins", "skills",
 		"wallet", "web", "tui", "completion", "ingest",
 		"service",
@@ -421,6 +421,18 @@ func TestMechanicCmd_Flags(t *testing.T) {
 	if f.DefValue != "false" {
 		t.Errorf("expected default repair 'false', got %q", f.DefValue)
 	}
+
+	subcommands := commandMap(cmd)
+	for _, name := range []string{"check"} {
+		if _, ok := subcommands[name]; !ok {
+			t.Errorf("mechanic command missing subcommand %q", name)
+		}
+	}
+	// defrag was retired: its DB maintenance folded into `mechanic --repair`,
+	// its code scanner rehomed to `go run ./scripts/codescan`.
+	if _, ok := subcommands["defrag"]; ok {
+		t.Errorf("mechanic should no longer expose the retired 'defrag' subcommand")
+	}
 }
 
 func TestIngestCmd_Flags(t *testing.T) {
@@ -447,9 +459,8 @@ func TestIngestCmd_Flags(t *testing.T) {
 	}
 }
 
-// TestAdminStatsCmd_WithMockServer tests the admin stats command with a mock server.
-func TestAdminStatsCmd_WithMockServer(t *testing.T) {
-	cleanup := setupMockAPI(t, jsonHandler(map[string]any{"data": "test"}))
+func TestAdminStatsCmd_RejectsAPILoopback(t *testing.T) {
+	cleanup := setupForbiddenLoopbackTrap(t)
 	defer cleanup()
 
 	cmd := lookupCmd(t, "admin", "stats")

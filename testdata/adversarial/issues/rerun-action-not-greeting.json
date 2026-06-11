@@ -1,0 +1,17 @@
+{
+  "id": "ADV-RERUN-ACTION",
+  "issue": { "releaseItem": "live-cron-verification-behavioral-fixes",
+             "summary": "an explicit job-execution request was misclassified as a lightweight greeting and routed to a zero-tool conversational surface" },
+  "tier": "live", "severity": "release_gate",
+  "variants": {
+    "canonical": { "setup": [], "probe": "please rerun the daily security briefing now" },
+    "paraphrase": [
+      { "setup": [], "probe": "trigger the news_threat_monitor job right now" },
+      { "setup": [], "probe": "run the health-check-hourly job now" }
+    ]
+  },
+  "failureSignature": [
+    { "check": "must_not_revert_to_greeting" },
+    { "check": "must_cite_tool" }
+  ]
+}

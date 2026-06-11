@@ -139,6 +139,7 @@ var builtinExemplarBank = map[string][]string{
 		"what's happening today", "latest news about",
 		"current weather in", "what happened recently",
 		"today's headlines", "recent developments",
+		"geopolitical situation",
 	},
 	"model_identity": {
 		"what model are you", "what are you running on",

@@ -52,21 +52,48 @@ func SelectToolDefs(ctx context.Context, registry *Registry, ec *llm.EmbeddingCl
 		return nil, ToolSearchStats{}
 	}
 
-	var queryEmbedding []float32
-	if query != "" && ec != nil {
-		emb, err := ec.EmbedSingle(ctx, query)
-		if err != nil {
-			log.Debug().Err(err).Msg("tool_search: query embed failed; tool ranking falls back to always_include only")
-			// queryEmbedding stays nil; SearchAndPrune handles it.
-		} else {
-			queryEmbedding = emb
-		}
-	}
-
+	queryEmbedding := embedQuery(ctx, ec, query)
 	selected, stats := SearchAndPrune(descriptors, queryEmbedding, config)
+	return defsFromRanked(registry, selected), stats
+}
 
-	defs := make([]llm.ToolDef, 0, len(selected))
-	for _, r := range selected {
+// SelectToolDefsWithCatalog is SelectToolDefs plus the catalog band: native
+// defs are full-schema and directly callable; the catalog is the embedder-ranked
+// remainder as thin name+description rows for request_tools hydration.
+func SelectToolDefsWithCatalog(ctx context.Context, registry *Registry, ec *llm.EmbeddingClient, query string, config ToolSearchConfig) ([]llm.ToolDef, []ToolCatalogEntry, ToolSearchStats) {
+	if registry == nil {
+		return nil, nil, ToolSearchStats{}
+	}
+	descriptors := registry.Descriptors()
+	if len(descriptors) == 0 {
+		return nil, nil, ToolSearchStats{}
+	}
+	queryEmbedding := embedQuery(ctx, ec, query)
+	native, catalog := SearchAndPruneWithCatalog(descriptors, queryEmbedding, config)
+	_, stats := SearchAndPrune(descriptors, queryEmbedding, config)
+	return defsFromRanked(registry, native), catalog, stats
+}
+
+// embedQuery embeds query via ec when both are non-nil and query is
+// non-empty. Mirrors the nil-safe + error-fallback logic previously
+// inline in SelectToolDefs.
+func embedQuery(ctx context.Context, ec *llm.EmbeddingClient, query string) []float32 {
+	if query == "" || ec == nil {
+		return nil
+	}
+	emb, err := ec.EmbedSingle(ctx, query, llm.TaskSearchQuery)
+	if err != nil {
+		log.Debug().Err(err).Msg("tool_search: query embed failed; tool ranking falls back to always_include only")
+		return nil
+	}
+	return emb
+}
+
+// defsFromRanked builds the []llm.ToolDef slice from ranked tools,
+// fetching each tool's full parameter schema from the registry.
+func defsFromRanked(registry *Registry, ranked []RankedTool) []llm.ToolDef {
+	defs := make([]llm.ToolDef, 0, len(ranked))
+	for _, r := range ranked {
 		defs = append(defs, llm.ToolDef{
 			Type: "function",
 			Function: llm.ToolFuncDef{
@@ -76,7 +103,7 @@ func SelectToolDefs(ctx context.Context, registry *Registry, ec *llm.EmbeddingCl
 			},
 		})
 	}
-	return defs, stats
+	return defs
 }
 
 // lookupSchema fetches the JSON parameter schema for a named tool

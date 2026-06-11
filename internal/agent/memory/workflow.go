@@ -17,6 +17,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -419,7 +420,7 @@ func (mm *Manager) lookupProceduralID(ctx context.Context, name string) (string,
 	row := mm.store.QueryRowContext(ctx,
 		`SELECT id FROM procedural_memory WHERE name = ? LIMIT 1`, name)
 	if err := row.Scan(&id); err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return "", nil
 		}
 		return "", err

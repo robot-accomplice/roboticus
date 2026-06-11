@@ -113,6 +113,96 @@ func TestSynthesizeTaskState_TreatsWhatsNewAsConversational(t *testing.T) {
 	}
 }
 
+// A short imperative execution request (e.g. "rerun the daily briefing now") must
+// classify as a task, not fall through the <50-char default to "conversational" —
+// which routed it to social Conversation Mode with no tools and made the agent
+// unable to act. Regression for the live cron rerun-as-greeting misclassification.
+func TestSynthesizeTaskState_ExecutionRequestIsTask(t *testing.T) {
+	prompts := []string{
+		"please rerun the daily security briefing now",
+		"run the health check",
+		"execute the news_threat_monitor job",
+		"restart the cron worker",
+		"trigger the workspace cleanup",
+		"launch the briefing job",
+	}
+	for _, prompt := range prompts {
+		t.Run(prompt, func(t *testing.T) {
+			result := SynthesizeTaskState(prompt, 1, nil)
+			if result.Intent == "conversational" {
+				t.Fatalf("intent = %q for %q, want a non-conversational (action) intent", result.Intent, prompt)
+			}
+		})
+	}
+}
+
+// Semantic intent rescue: a decisive classifier margin upgrades the weak
+// fallthrough defaults (marker-less short imperative → task; marker-less
+// question → question), but never overrides a strong lexical result (an
+// explicit greeting stays conversational even with a forced action margin).
+// Margins are injected directly (deterministic); real separation is validated
+// by TestTurnIntentCalibrationSoak against the pinned embedder.
+func TestSynthesizeTaskStateClassified_IntentRescueFromFallthrough(t *testing.T) {
+	// Marker-less imperative: hits no taskMarkers verb, <50 chars → lexically
+	// conversational. Decisive action margin must rescue it to task.
+	imperative := "get the nightly report going again"
+	if got := SynthesizeTaskState(imperative, 1, nil).Intent; got != "conversational" {
+		t.Fatalf("precondition: %q must be lexically conversational, got %q", imperative, got)
+	}
+	cl := TurnClassification{Classified: true, IntentActionMargin: TurnIntentActionThreshold}
+	if got := SynthesizeTaskStateClassified(imperative, 1, nil, cl).Intent; got != "task" {
+		t.Fatalf("decisive action margin must rescue %q to task, got %q", imperative, got)
+	}
+
+	// Sub-threshold margin: fallthrough behavior preserved (advisory). The
+	// question margin is forced below its (negative) threshold — a real
+	// classification carries real margins, and an action-leaning turn scores
+	// question vs best-competitor negative.
+	cl = TurnClassification{Classified: true, IntentActionMargin: TurnIntentActionThreshold - 0.001, IntentQuestionMargin: TurnIntentQuestionThreshold - 0.001}
+	if got := SynthesizeTaskStateClassified(imperative, 1, nil, cl).Intent; got != "conversational" {
+		t.Fatalf("sub-threshold margins must not rescue, got %q", got)
+	}
+
+	// Unclassified zero value must never rescue: with a negative question
+	// threshold a zero margin would otherwise always pass (the bug this test
+	// caught on first run).
+	if got := SynthesizeTaskStateClassified(imperative, 1, nil, TurnClassification{}).Intent; got != "conversational" {
+		t.Fatalf("zero-value classification must not rescue, got %q", got)
+	}
+
+	// Question rescue: only after the action rescue declines.
+	cl = TurnClassification{Classified: true, IntentQuestionMargin: TurnIntentQuestionThreshold}
+	if got := SynthesizeTaskStateClassified(imperative, 1, nil, cl).Intent; got != "question" {
+		t.Fatalf("decisive question margin must rescue to question, got %q", got)
+	}
+
+	// Strong lexical social result is never overridden by margins.
+	greeting := "hey duncan, how's it going?"
+	cl = TurnClassification{Classified: true, IntentActionMargin: 1, IntentQuestionMargin: 1}
+	if got := SynthesizeTaskStateClassified(greeting, 1, nil, cl).Intent; got != "conversational" {
+		t.Fatalf("explicit greeting must stay conversational regardless of margins, got %q", got)
+	}
+}
+
+func TestSynthesizeTaskState_GreetingDoesNotMaskFreshExternalInfoRequest(t *testing.T) {
+	tests := []string{
+		"Hello Duncan, what can you tell me about the weather in Mayran, Switzerland?",
+		"Hey Duncan, what's the latest news about Acme?",
+		"Good morning Duncan, what is the current exchange rate for USD to CHF?",
+	}
+	for _, prompt := range tests {
+		t.Run(prompt, func(t *testing.T) {
+			result := SynthesizeTaskState(prompt, 1, nil)
+			if result.Intent != "question" {
+				t.Fatalf("intent = %q, want question", result.Intent)
+			}
+			if result.RetrievalNeeded {
+				t.Fatal("fresh external info request should use web evidence, not memory retrieval")
+			}
+		})
+	}
+}
+
 func TestSynthesizeTaskState_SimpleDirectTaskDoesNotRequireRetrieval(t *testing.T) {
 	result := SynthesizeTaskState("Create a new markdown document in the Obsidian vault for today's notes.", 2, nil)
 	if result.Intent != "task" {
@@ -175,6 +265,17 @@ func TestSynthesizeTaskState_OperationalCheckPromptIsTaskNotConversation(t *test
 	}
 	if result.PlannedAction != "execute_directly" {
 		t.Fatalf("planned action = %q, want execute_directly", result.PlannedAction)
+	}
+}
+
+func TestSynthesizeTaskState_MemoryBackedProactiveActionUsesRetrieval(t *testing.T) {
+	prompt := "Review your memories and see if there is some proactive action you can take without requiring substantial input from me."
+	result := SynthesizeTaskState(prompt, 1, nil)
+	if result.Intent != "task" {
+		t.Fatalf("intent = %q, want task", result.Intent)
+	}
+	if !result.RetrievalNeeded {
+		t.Fatalf("RetrievalNeeded = false, want true; reason=%q", result.RetrievalReason)
 	}
 }
 

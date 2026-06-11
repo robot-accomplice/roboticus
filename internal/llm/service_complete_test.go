@@ -2,6 +2,7 @@ package llm
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -343,6 +344,149 @@ func TestService_Complete_NoEscalateExplicitModelDoesNotFallback(t *testing.T) {
 	}
 	if len(moonshotHTTP.requests) != 0 {
 		t.Fatalf("moonshot requests = %d, want 0 fallback requests", len(moonshotHTTP.requests))
+	}
+}
+
+func TestService_Complete_AutoDescribesImagesBeforeTextOnlyRoute(t *testing.T) {
+	deepSeekHTTP := &recordingHTTP{
+		statusCode: http.StatusOK,
+		body:       `{"id":"deepseek-ok","model":"deepseek-v4-flash","choices":[{"message":{"content":"The image evidence describes a red mug on a desk."},"finish_reason":"stop"}],"usage":{}}`,
+	}
+	visionHTTP := &recordingHTTP{
+		statusCode: http.StatusOK,
+		body:       `{"id":"vision-ok","model":"gpt-4o-mini","choices":[{"message":{"content":"A red mug sits on a wooden desk."},"finish_reason":"stop"}],"usage":{}}`,
+	}
+	deepSeekClient, _ := NewClientWithHTTP(&Provider{
+		Name:   "deepseek",
+		URL:    "http://deepseek",
+		Format: FormatOpenAI,
+		Behavior: ProviderBehavior{
+			RejectImageContent: true,
+		},
+	}, deepSeekHTTP)
+	visionClient, _ := NewClientWithHTTP(&Provider{
+		Name: "vision", URL: "http://vision", Format: FormatOpenAI,
+	}, visionHTTP)
+
+	svc, _ := NewService(ServiceConfig{
+		Primary: "deepseek/deepseek-v4-flash",
+		Multimodal: core.MultimodalConfig{
+			VisionEnabled:      true,
+			AutoDescribeImages: true,
+			VisionModel:        "vision/gpt-4o-mini",
+		},
+	}, nil)
+	svc.providers["deepseek"] = deepSeekClient
+	svc.providers["vision"] = visionClient
+
+	resp, err := svc.Complete(context.Background(), &Request{
+		Messages: []Message{{
+			Role: "user",
+			ContentParts: []ContentPart{
+				TextPart("What is visible here?"),
+				ImageBase64Part(MediaTypeImageJPEG, "YWJj"),
+			},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("Complete() err = %v, want vision preprocessing then text-only answer", err)
+	}
+	if resp.Content != "The image evidence describes a red mug on a desk." {
+		t.Fatalf("response = %q", resp.Content)
+	}
+	if len(visionHTTP.bodies) != 1 {
+		t.Fatalf("vision requests = %d, want 1", len(visionHTTP.bodies))
+	}
+	if !strings.Contains(visionHTTP.bodies[0], `"image_url"`) {
+		t.Fatalf("vision request did not receive image evidence: %s", visionHTTP.bodies[0])
+	}
+	if len(deepSeekHTTP.bodies) != 1 {
+		t.Fatalf("deepseek requests = %d, want 1", len(deepSeekHTTP.bodies))
+	}
+	if strings.Contains(deepSeekHTTP.bodies[0], `"image_url"`) {
+		t.Fatalf("text-only downstream request still contains image payload: %s", deepSeekHTTP.bodies[0])
+	}
+	var downstream struct {
+		Messages []struct {
+			Content any `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal([]byte(deepSeekHTTP.bodies[0]), &downstream); err != nil {
+		t.Fatalf("downstream request JSON: %v", err)
+	}
+	encoded, _ := json.Marshal(downstream.Messages)
+	body := string(encoded)
+	for _, want := range []string{
+		"Runtime vision evidence",
+		"authoritative for this turn",
+		"Use this evidence as the visible content of the attached image",
+		"A red mug sits on a wooden desk.",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("downstream request missing %q in generated vision evidence: %s", want, deepSeekHTTP.bodies[0])
+		}
+	}
+	if strings.Contains(body, "no image was attached") {
+		t.Fatalf("downstream request missing generated vision evidence: %s", deepSeekHTTP.bodies[0])
+	}
+}
+
+func TestService_Complete_ReusesVisionEvidenceWithinSameTurn(t *testing.T) {
+	deepSeekHTTP := &recordingHTTP{
+		statusCode: http.StatusOK,
+		body:       `{"id":"deepseek-ok","model":"deepseek-v4-pro","choices":[{"message":{"content":"The image evidence describes kayakers between limestone cliffs."},"finish_reason":"stop"}],"usage":{}}`,
+	}
+	visionHTTP := &recordingHTTP{
+		statusCode: http.StatusOK,
+		body:       `{"id":"vision-ok","model":"gemma3:4b-it-qat","choices":[{"message":{"content":"Two adults paddle a kayak on green-blue water between misty limestone cliffs."},"finish_reason":"stop"}],"usage":{}}`,
+	}
+	deepSeekClient, _ := NewClientWithHTTP(&Provider{
+		Name:   "deepseek",
+		URL:    "http://deepseek",
+		Format: FormatOpenAI,
+		Behavior: ProviderBehavior{
+			RejectImageContent: true,
+		},
+	}, deepSeekHTTP)
+	visionClient, _ := NewClientWithHTTP(&Provider{
+		Name: "ollama", URL: "http://ollama", Format: FormatOpenAI,
+	}, visionHTTP)
+
+	svc, _ := NewService(ServiceConfig{
+		Primary: "deepseek/deepseek-v4-pro",
+		Multimodal: core.MultimodalConfig{
+			VisionEnabled:      true,
+			AutoDescribeImages: true,
+			VisionModel:        "ollama/gemma3:4b-it-qat",
+		},
+	}, nil)
+	svc.providers["deepseek"] = deepSeekClient
+	svc.providers["ollama"] = visionClient
+
+	ctx := core.WithTurnID(context.Background(), "turn-media-1")
+	image := ImageBase64Part(MediaTypeImageJPEG, "a2F5YWstcGhvdG8=")
+	for _, content := range []string{
+		"What is visible in this photo?",
+		"Verify the visible scene using the same photo.",
+	} {
+		resp, err := svc.Complete(ctx, &Request{
+			Messages: []Message{{
+				Role:         "user",
+				ContentParts: []ContentPart{TextPart(content), image},
+			}},
+		})
+		if err != nil {
+			t.Fatalf("Complete(%q) err = %v", content, err)
+		}
+		if resp.Content == "" {
+			t.Fatalf("Complete(%q) returned empty content", content)
+		}
+	}
+	if len(deepSeekHTTP.bodies) != 2 {
+		t.Fatalf("deepseek requests = %d, want 2 final route calls", len(deepSeekHTTP.bodies))
+	}
+	if len(visionHTTP.bodies) != 1 {
+		t.Fatalf("vision preprocessing requests = %d, want 1 turn-scoped image interpretation", len(visionHTTP.bodies))
 	}
 }
 

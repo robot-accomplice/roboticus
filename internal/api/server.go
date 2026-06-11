@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -25,27 +26,55 @@ import (
 
 // AppState holds all shared state for the API server.
 type AppState struct {
-	Store           *db.Store
-	Pipeline        pipeline.Runner          // connectors must depend on the interface, not *pipeline.Pipeline
-	StreamFinalizer pipeline.StreamFinalizer // post-stream work (Rule 7.2 parity)
-	LLM             *llm.Service
-	Embeddings      *llm.EmbeddingClient
-	Config          *core.Config
-	Keystore        *core.Keystore
-	EventBus        *EventBus
-	Approvals       routes.ApprovalService
-	Tools           *tools.Registry
-	MCP             *mcp.ConnectionManager
-	MCPGateway      *mcp.Gateway // serves the agent's tools to external MCP clients
-	Plugins         *plugin.Registry
-	Browser         *browser.Browser
-	TelegramWebhook routesWebhookBatchParser
-	WhatsAppWebhook routesWhatsAppWebhook
-	ReloadSkills    func(context.Context) error
+	Store                    *db.Store
+	Pipeline                 pipeline.Runner          // connectors must depend on the interface, not *pipeline.Pipeline
+	StreamFinalizer          pipeline.StreamFinalizer // post-stream work (Rule 7.2 parity)
+	LLM                      *llm.Service
+	Embeddings               *llm.EmbeddingClient
+	embeddingTier            atomic.Pointer[llm.EmbeddingTier] // honest post-probe tier; hot-swapped on reprovision
+	ReprovisionEmbedder      func(context.Context) (llm.EmbeddingTier, error)
+	Config                   *core.Config
+	ConfigPath               string
+	Keystore                 *core.Keystore
+	EventBus                 *EventBus
+	Approvals                routes.ApprovalService
+	Tools                    *tools.Registry
+	MCP                      *mcp.ConnectionManager
+	MCPGateway               *mcp.Gateway // serves the agent's tools to external MCP clients
+	Plugins                  *plugin.Registry
+	Browser                  *browser.Browser
+	TelegramWebhook          routesTelegramWebhook
+	WhatsAppWebhook          routesWhatsAppWebhook
+	InboundMessages          routesInboundMessageClaimer
+	ReloadSkills             func(context.Context) error
+	ApplyAgencyRuntimeConfig func(context.Context, core.AgencyConfig) (map[string]any, error)
+}
+
+// SetEmbeddingTier stores the post-probe embedding tier for the status surfaces.
+// Safe to call at runtime (e.g. after reprovisioning) concurrently with reads.
+func (s *AppState) SetEmbeddingTier(t llm.EmbeddingTier) { s.embeddingTier.Store(&t) }
+
+// CurrentEmbeddingTier returns the live embedding tier, or a zero (fallback)
+// value before one has been set. Callers must read it per-request, not capture
+// it at route registration, so a reprovision is reflected immediately.
+func (s *AppState) CurrentEmbeddingTier() llm.EmbeddingTier {
+	if p := s.embeddingTier.Load(); p != nil {
+		return *p
+	}
+	return llm.EmbeddingTier{}
 }
 
 type routesWebhookBatchParser interface {
 	ProcessWebhookBatch(data []byte) ([]channel.InboundMessage, error)
+}
+
+type routesTelegramWebhook interface {
+	routesWebhookBatchParser
+	ValidateWebhookSecret(secret string) bool
+}
+
+type routesInboundMessageClaimer interface {
+	ClaimInboundMessage(ctx context.Context, platform, chatID, messageID string) (bool, error)
 }
 
 type routesWhatsAppWebhook interface {
@@ -120,9 +149,9 @@ func NewServer(ctx context.Context, cfg ServerConfig, state *AppState) *http.Ser
 		r.Get("/.well-known/agent.json", routes.AgentCard())
 		r.Get("/openapi.yaml", OpenAPIHandler())
 		r.Get("/api/docs", DocsHandler())
-		r.Post("/api/webhooks/telegram", routes.WebhookTelegram(state.Pipeline, state.TelegramWebhook))
+		r.Post("/api/webhooks/telegram", routes.WebhookTelegram(state.Pipeline, state.TelegramWebhook, state.TelegramWebhook, state.InboundMessages))
 		r.Get("/api/webhooks/whatsapp", routes.WebhookWhatsAppVerify(state.WhatsAppWebhook))
-		r.Post("/api/webhooks/whatsapp", routes.WebhookWhatsApp(state.Pipeline, state.WhatsAppWebhook, state.WhatsAppWebhook))
+		r.Post("/api/webhooks/whatsapp", routes.WebhookWhatsApp(state.Pipeline, state.WhatsAppWebhook, state.WhatsAppWebhook, state.InboundMessages))
 
 		// MCP gateway — external MCP clients authenticate via their own mechanism.
 		if state.MCPGateway != nil {
@@ -159,7 +188,7 @@ func NewServer(ctx context.Context, cfg ServerConfig, state *AppState) *http.Ser
 		}
 		r.Post("/api/agent/message", routes.AgentMessage(state.Pipeline, agentName))
 		r.Post("/api/agent/message/stream", routes.AgentMessageStream(state.Pipeline, state.LLM, agentName, state.StreamFinalizer))
-		r.Get("/api/agent/status", routes.AgentStatus(state.LLM, state.Config))
+		r.Get("/api/agent/status", routes.AgentStatus(state.LLM, state.Config, state.CurrentEmbeddingTier))
 
 		// Sessions.
 		r.Get("/api/sessions", routes.ListSessions(state.Store))
@@ -267,11 +296,12 @@ func NewServer(ctx context.Context, cfg ServerConfig, state *AppState) *http.Ser
 		r.Delete("/api/models/policies", routes.DeleteModelPolicy(state.Store, state.Config, state.LLM))
 		r.Get("/api/models/routing-dataset", routes.GetRoutingDataset(state.Store))
 		r.Post("/api/models/reset", routes.ResetModelScores(state.LLM))
-		r.Post("/api/models/exercise", routes.ExerciseModel(state.Pipeline, state.Store, state.Config, agentName))
-		r.Post("/api/models/exercise/runs", routes.StartExerciseRun(state.Store, state.Config))
+		r.Post("/api/models/provision-embedder", routes.ProvisionEmbedder(state.ReprovisionEmbedder))
+		r.Post("/api/models/exercise", routes.ExerciseModel(state.Pipeline, state.Store, state.Config, agentName, state.EventBus))
+		r.Post("/api/models/exercise/runs", routes.StartExerciseRun(state.Store, state.Config, state.EventBus))
 		r.Get("/api/models/exercise/runs", routes.ListExerciseRuns(state.Store))
-		r.Post("/api/models/exercise/runs/{runID}/results", routes.AppendExerciseRunResult(state.Store))
-		r.Post("/api/models/exercise/runs/{runID}/complete", routes.CompleteExerciseRun(state.Store, state.Config))
+		r.Post("/api/models/exercise/runs/{runID}/results", routes.AppendExerciseRunResult(state.Store, state.EventBus))
+		r.Post("/api/models/exercise/runs/{runID}/complete", routes.CompleteExerciseRun(state.Store, state.Config, state.EventBus))
 		r.Get("/api/models/exercise/status", routes.GetExerciseStatus(state.Store))
 		r.Post("/api/models/exercise/rescore", routes.RescoreExerciseResults(state.Store))
 		r.Get("/api/models/exercise/scorecard", routes.GetExerciseScorecard(state.Store))
@@ -289,12 +319,12 @@ func NewServer(ctx context.Context, cfg ServerConfig, state *AppState) *http.Ser
 
 		// Config.
 		r.Get("/api/config", routes.GetConfig(state.Config, state.Keystore))
-		r.Put("/api/config", routes.UpdateConfig(state.Config, state.Store))
+		r.Put("/api/config", routes.UpdateConfig(state.Config, state.Store, state.ConfigPath))
 		r.Get("/api/config/capabilities", routes.GetCapabilities())
 		r.Get("/api/config/status", routes.GetConfigStatus())
 		r.Get("/api/config/schema", routes.GetConfigSchema(state.Config))
-		r.Get("/api/config/raw", routes.GetConfigRaw())
-		r.Put("/api/config/raw", routes.UpdateConfigRaw())
+		r.Get("/api/config/raw", routes.GetConfigRaw(state.ConfigPath))
+		r.Put("/api/config/raw", routes.UpdateConfigRaw(state.ConfigPath))
 
 		// Wallet.
 		r.Get("/api/wallet/balance", routes.GetWalletBalance(state.Store))
@@ -461,10 +491,25 @@ func NewServer(ctx context.Context, cfg ServerConfig, state *AppState) *http.Ser
 		// WebSocket.
 		wsTickets := NewTicketStore(ctx, 60*time.Second)
 		r.Get("/ws", HandleWebSocket(WSHandlerDeps{
-			Bus:       state.EventBus,
-			APIKey:    cfg.APIKey,
-			Tickets:   wsTickets,
-			Snapshots: BuildTopicSnapshots(state),
+			Bus:                      state.EventBus,
+			APIKey:                   cfg.APIKey,
+			Tickets:                  wsTickets,
+			Store:                    state.Store,
+			Config:                   state.Config,
+			ConfigPath:               state.ConfigPath,
+			Keystore:                 state.Keystore,
+			LLM:                      state.LLM,
+			Pipeline:                 state.Pipeline,
+			AgentName:                state.Config.Agent.Name,
+			Plugins:                  state.Plugins,
+			Tools:                    state.Tools,
+			Embeddings:               state.Embeddings,
+			ReprovisionEmbedder:      state.ReprovisionEmbedder,
+			MCP:                      state.MCP,
+			MCPSurface:               mcpToolSurface,
+			ReloadSkills:             state.ReloadSkills,
+			ApplyAgencyRuntimeConfig: state.ApplyAgencyRuntimeConfig,
+			Snapshots:                BuildTopicSnapshots(state),
 		}))
 		r.Post("/api/ws-ticket", routes.IssueWSTicket(wsTickets))
 	})

@@ -1,100 +1,79 @@
 package channels
 
 import (
-	"encoding/json"
 	"net/http"
-	"roboticus/cmd/internal/testhelp"
+	"path/filepath"
+	"strings"
 	"testing"
+
+	"roboticus/cmd/internal/testhelp"
+	"roboticus/internal/core"
+
+	"github.com/spf13/viper"
 )
 
-func TestMCPConnectCmd_WithMockServer(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			t.Errorf("expected POST, got %s", r.Method)
-		}
-		if r.URL.Path != "/api/mcp/connect" {
-			t.Errorf("unexpected path: %s", r.URL.Path)
-		}
-		var body map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		if body["name"] != "filesystem" {
-			t.Errorf("unexpected name: %v", body["name"])
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"connected": true, "tools": 3})
+func TestMCPControls_DoNotUseAPILoopback(t *testing.T) {
+	configureMCPTestServers(t)
+	apiCalls := 0
+	cleanup := testhelp.SetupForbiddenLoopbackTrap(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		apiCalls++
+		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer cleanup()
 
-	err := mcpConnectCmd.RunE(mcpConnectCmd, []string{"filesystem"})
-	if err != nil {
-		t.Fatalf("mcp connect: %v", err)
+	tests := []struct {
+		name string
+		run  func() error
+	}{
+		{name: "connect", run: func() error { return mcpConnectCmd.RunE(mcpConnectCmd, []string{"bad"}) }},
+		{name: "disconnect", run: func() error { return mcpDisconnectCmd.RunE(mcpDisconnectCmd, []string{"bad"}) }},
+		{name: "test", run: func() error { return mcpTestCmd.RunE(mcpTestCmd, []string{"bad"}) }},
+		{name: "validate-sse", run: func() error { return mcpValidateSSECmd.RunE(mcpValidateSSECmd, []string{"bad"}) }},
 	}
-}
-
-func TestMCPDisconnectCmd_WithMockServer(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			t.Errorf("expected POST, got %s", r.Method)
-		}
-		if r.URL.Path != "/api/mcp/disconnect/filesystem" {
-			t.Errorf("unexpected path: %s", r.URL.Path)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"disconnected": true})
-	}))
-	defer cleanup()
-
-	err := mcpDisconnectCmd.RunE(mcpDisconnectCmd, []string{"filesystem"})
-	if err != nil {
-		t.Fatalf("mcp disconnect: %v", err)
-	}
-}
-
-func TestMCPConnectCmd_ServerError(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusBadRequest)
-		_ = json.NewEncoder(w).Encode(map[string]any{"error": "invalid server name"})
-	}))
-	defer cleanup()
-
-	err := mcpConnectCmd.RunE(mcpConnectCmd, []string{"bad-server"})
-	if err == nil {
-		t.Fatal("expected error for bad server name")
-	}
-}
-
-func TestMCPListCmd_NonArrayConnections(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, testhelp.JSONHandler(map[string]any{
-		"status": "not available",
-	}))
-	defer cleanup()
-
-	err := mcpListCmd.RunE(mcpListCmd, nil)
-	if err != nil {
-		t.Fatalf("mcp list non-array: %v", err)
-	}
-}
-
-func TestMCPValidateSSECmd_WithMockServer(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			t.Errorf("expected POST, got %s", r.Method)
-		}
-		if r.URL.Path != "/api/mcp/servers/vendor-sse/validate-sse" {
-			t.Errorf("unexpected path: %s", r.URL.Path)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"ok": true,
-			"evidence": map[string]any{
-				"name":       "vendor-sse",
-				"tool_count": 1,
-			},
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.run()
+			if err != nil && strings.Contains(err.Error(), "non-REST") {
+				t.Fatalf("%s error = %v, want local MCP diagnostic behavior", tt.name, err)
+			}
 		})
-	}))
-	defer cleanup()
-
-	if err := mcpValidateSSECmd.RunE(mcpValidateSSECmd, []string{"vendor-sse"}); err != nil {
-		t.Fatalf("mcp validate-sse: %v", err)
 	}
+	if apiCalls != 0 {
+		t.Fatalf("MCP controls made %d API call(s), want 0", apiCalls)
+	}
+}
+
+func TestMCPListCmd_UsesSharedTableGrammar(t *testing.T) {
+	configureMCPTestServers(t)
+	restoreOutput := captureChannelsStdout(t)
+	configureChannelsHumanOutput(t)
+
+	if err := mcpListCmd.RunE(mcpListCmd, nil); err != nil {
+		t.Fatalf("mcp list: %v", err)
+	}
+	out := restoreOutput()
+	for _, required := range []string{"Server", "Enabled", "Transport", core.CLIRuleChar, "bad", "unsupported"} {
+		if !strings.Contains(out, required) {
+			t.Fatalf("mcp list output missing %q:\n%s", required, out)
+		}
+	}
+}
+
+func configureMCPTestServers(t *testing.T) {
+	t.Helper()
+	oldServers := viper.Get("mcp.servers")
+	oldPort := viper.GetInt("server.port")
+	oldDBPath := viper.GetString("database.path")
+	viper.Set("server.port", 18789)
+	viper.Set("database.path", filepath.Join(t.TempDir(), "mcp.db"))
+	viper.Set("mcp.servers", []map[string]any{{
+		"name":      "bad",
+		"enabled":   true,
+		"transport": "unsupported",
+	}})
+	t.Cleanup(func() {
+		viper.Set("mcp.servers", oldServers)
+		viper.Set("server.port", oldPort)
+		viper.Set("database.path", oldDBPath)
+	})
 }

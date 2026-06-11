@@ -31,6 +31,9 @@ func TestEmailAdapter_Defaults(t *testing.T) {
 	if adapter.cfg.PollInterval != DefaultPollIntervalSec {
 		t.Errorf("poll = %d, want %d", adapter.cfg.PollInterval, DefaultPollIntervalSec)
 	}
+	if adapter.cfg.IMAPSecurity != DefaultMailSecurity || adapter.cfg.POP3Security != DefaultMailSecurity {
+		t.Errorf("security = %q/%q, want %q/%q", adapter.cfg.IMAPSecurity, adapter.cfg.POP3Security, DefaultMailSecurity, DefaultMailSecurity)
+	}
 }
 
 func TestEmailAdapter_CustomPorts(t *testing.T) {

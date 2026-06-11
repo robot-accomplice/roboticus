@@ -43,7 +43,9 @@ This file follows the same C4 conventions used elsewhere in the repo:
   alternative; see `ARCHITECTURE.md` §0 and `architecture_rules.md` §4.0
 - shared low-level primitives such as hashing and ID/content normalization live
   at or below `internal/core`; `internal/db` is not allowed to depend upward on
-  `internal/agent/*` for generic helpers
+  behavior packages such as `internal/agent/*` or `internal/agency` for generic
+  helpers. Persistence DTOs used by `internal/db` must live in `core` or a
+  low-level evidence snapshot package with no behavior ownership.
 - planned helper wrappers and dormant subsystem methods are not acceptable
   architecture. If a path is not wired into live control flow or covered as a
   compatibility contract, delete it and reintroduce it with tests when the
@@ -417,6 +419,14 @@ This file follows the same C4 conventions used elsewhere in the repo:
   tool observations. This is a latency and reliability control, not a semantic
   shortcut; open-ended analysis, artifact authoring, and ambiguous planning
   must still use normal reflection.
+- bounded filesystem inspection confirmations, single-filename requests,
+  counts, listings, representative-entry reports, and evidence-limited
+  single-candidate relevance follow-ups are also proof-shaped post-tool
+  contracts. If a
+  successful inspection tool already produced typed current-turn evidence, the
+  loop should project the requested bounded answer directly from that evidence
+  instead of sending a reflection/verifier-repair prompt that can invent
+  follow-up tasks or overwrite observed entries with meta-prose.
 - action-bearing requests require capability-matched evidence. Generic ReAct
   activity, runtime-context lookup, memory recall, and skill inventory calls do
   not prove that filesystem, cron, browser, skill, or other requested actions
@@ -541,6 +551,10 @@ This file follows the same C4 conventions used elsewhere in the repo:
 - capability truth must converge before inference; DB skill inventory, runtime
   skill loading, tool registration, prompt guidance, and UI are not allowed to
   disagree about whether a capability is actually live
+- optional executable-backed tools must prove executable availability before
+  registration. A model-visible tool surface is a capability claim; the runtime
+  must not advertise a tool that will predictably fail because its configured
+  binary cannot be resolved in the daemon process environment
 - capability denials must be evidence-backed. The pipeline is not allowed to
   tell the operator a path, web/image surface, or filesystem action is
   unavailable unless that conclusion is derived from the active tool surface,
@@ -631,7 +645,7 @@ This file follows the same C4 conventions used elsewhere in the repo:
   a memory index for the current turn, that injected evidence is the first
   memory authority for the turn. Prompt guidance is not allowed to tell the
   model to re-search memory unconditionally “even if injected memories are
-  present”; follow-up `recall_memory` / `search_memories` calls are gap-filling
+  present”; follow-up `recall_memory` calls (by id or topic) are gap-filling
   hydration steps only when the injected evidence or index is insufficient for
   the task
 - the official execution architecture is `R-TEOR-R`:
@@ -793,6 +807,12 @@ This file follows the same C4 conventions used elsewhere in the repo:
   concrete entries must carry at least some observed entries into the final
   answer. Reflection is not allowed to replace authoritative inspection output
   with meta-claims that a list existed
+- read-only inspection turns that are asked only to confirm visibility of a
+  concrete tree or report a bounded set of observed entries should not spend an
+  additional reflection/model repair turn after successful inspection evidence;
+  the loop-owned deterministic finalization seam owns that projection so the
+  same current-turn evidence drives chat output, RCA, and behavior-soak
+  pressure gates.
 - recovered hard-guard failures remain RCA-visible. A final answer can be
   usable after retry while the turn remains diagnostically degraded, but the
   summary must expose a primary diagnosis such as recovered guard violation
@@ -874,7 +894,7 @@ This file follows the same C4 conventions used elsewhere in the repo:
   verifier has already identified a concrete missing evidence seam. Findings
   like `source_artifact_unread` must become structured corrective guidance,
   and that corrective path must prefer authoritative source reads over
-  `recall_memory` / `search_memories` churn until the missing source proof is
+  `recall_memory` churn until the missing source proof is
   satisfied
 - malformed or provider-skewed structured tool I/O is not allowed to leak
   straight into tool implementations or session history. One central
@@ -1001,6 +1021,10 @@ This file follows the same C4 conventions used elsewhere in the repo:
   tool follow-up, reflection, and continuation requests, before request logging
   and provider dispatch. The benchmark path is measuring the named target, not
   the first call before the ReAct loop resumes normal routing.
+- benchmark no-escalate is a routing/cache control only. It must not disable
+  response guards, verifier contracts, internal-protocol leak prevention, or
+  RCA evidence capture; `GuardSetNone` remains the only explicit guard-disable
+  contract.
 - benchmark request-shape repair may retry the same measured provider/model
   only when provider evidence proves the rejected part is an optional envelope,
   such as structured tools on a model that does not support tools. This is not
@@ -1272,7 +1296,7 @@ C4Container
 
     Person(user, "User / Operator", "Interacts through channels, API, dashboard, and CLI")
 
-    System_Boundary(runtime, "Goboticus") {
+    System_Boundary(runtime, "Roboticus") {
         Container(connectors, "Connector Layer", "Go", "Routes, streaming handlers, cron triggers, channel adapters, CLI adapters. Owns parse/call/format only.")
         Container(pipeline, "Unified Pipeline Factory", "Go", "Single behavioral authority for agent turns. Owns session, consent, task state, delegation, inference preparation, guards, ingest, trace, and parity.")
         Container(agent, "Agent Capabilities", "Go", "Tool execution, policy, orchestration, memory ingestion, runtime execution seams")
@@ -1305,7 +1329,7 @@ C4Component
         Component(ws, "WebSocket Transport", "Go", "Ticket auth, topic subscription, EventBus broadcast. No business logic.")
         Component(channels, "Channel Adapters", "Go", "Translate Telegram, Discord, Signal, WhatsApp, Email, Voice, A2A to pipeline input. Own canonical transport normalization for those protocols.")
         Component(cron, "Cron Connectors", "Go", "Translate scheduled execution into pipeline input. Manual 'run now' must reuse the durable worker lifecycle, not bypass it.")
-        Component(cli, "CLI / Admin Adapters", "Go", "Call API or runtime surfaces without owning shared business rules")
+        Component(cli, "CLI / TUI / Admin Adapters", "Go", "Call local application services or the pipeline directly without owning shared business rules")
     }
 
     Container_Ext(pipeline, "Unified Pipeline Factory", "Go", "Single behavioral authority")
@@ -1315,7 +1339,7 @@ C4Component
     Rel(ws, pipeline, "Subscribes to EventBus", "topic push")
     Rel(channels, pipeline, "Calls", "RunPipeline")
     Rel(cron, pipeline, "Calls", "RunPipeline")
-    Rel(cli, pipeline, "Calls shared behavior through canonical surfaces", "Go / HTTP")
+    Rel(cli, pipeline, "Calls shared behavior through canonical local surfaces", "Go")
 ```
 
 ## 4. C4 Level 3: Component Diagram — Unified Pipeline Factory
@@ -1507,8 +1531,8 @@ runs at one dispatch site. The agent loop never invents its own admission
 logic.
 
 Pin survival is not a backdoor around explicit turn-envelope exclusions. If a
-focused action envelope disables retrieval, globally pinned memory tools such
-as `recall_memory` and `search_memories` must still be removed from that turn
+focused action envelope disables retrieval, the globally pinned memory tool
+`recall_memory` must still be removed from that turn
 surface. The model should execute the action-specific tool first and use
 memory only when the task is genuinely continuity-shaped or the focused
 envelope explicitly permits retrieval.
@@ -1593,15 +1617,26 @@ attempt to access the web target, not a generic self-inventory answer.
 Dashboard webchannels are not public API aliases. `/api/**` denotes an
 externally addressable API/control/data surface with its own permission model
 and must be treated as an insecure integration surface unless the caller has
-been explicitly authenticated and authorized for that route. Local application
-surfaces such as the dashboard, TUI, mechanic, benchmarking, upgrade, and normal
-CLI commands must call in-process producers/services rather than loop back
-through `/api/**`. API loopback is allowed only when there is no secure
-in-process alternative, and that exception must be documented at the callsite
-with the threat model and removal path. Webchannels are dashboard-private state
-and event delivery lanes. When both surfaces need the same truth, they share a
-producer. The dashboard must not use direct API polling as its normal control
-path, and webchannels must not reimplement API route logic.
+been explicitly authenticated and authorized for that route. Local process
+surfaces such as TUI, mechanic, benchmarking, upgrade, and normal CLI commands
+must call in-process producers/services rather than loop back through
+`/api/**` or browser-only webchannel seams. API loopback is allowed only when
+there is no secure in-process alternative, and that exception must be
+documented at the callsite with the threat model and removal path. Webchannels
+are dashboard-private state and event delivery lanes. When both surfaces need
+the same truth, they share a producer. The browser dashboard must not use
+direct API polling as its normal control path, and webchannels must not
+reimplement API route logic.
+- agency/autonomy settings are authority-bearing configuration, not ordinary
+  preferences. Raising agency or autonomy, enabling agency, expanding scopes or
+  action classes, increasing concurrency, shortening cadence, or reducing
+  notification visibility must require explicit operator confirmation and audit
+  through a central config/policy seam. Ordinary API config-save routes and
+  dashboard-only state are not allowed to silently mutate this authority surface.
+  Dashboard writes use an explicit websocket/control-channel command that
+  delegates to the same central config/policy service; the webchannel decodes
+  the control envelope but does not own agency policy, ranking, confirmation
+  semantics, or execution behavior.
 
 Memory-index rows are derived recall handles, not independent truth. Index
 queries must verify source memory state before injecting entries into the model
@@ -1917,22 +1952,34 @@ flowchart LR
 
     subgraph Streaming["Streaming Delivery"]
         t1["Parse"]
-        t2["Typed Lifecycle Events\nstream_start / chunk / stream_end / error"]
+        t2["Typed Lifecycle Events\nstream_start / stream_end / error"]
+        t3["Guarded Assistant Chunks\nemitted only after finalization"]
     end
 
     shared["Shared Pre-Inference Pipeline Path"]
+    finalizer["Central Stream Finalization\nGuards + diagnostics + persistence"]
 
     s1 --> shared --> s2
-    t1 --> shared --> t2
+    t1 --> shared --> t2 --> finalizer --> t3
 ```
 
 Streaming delivery has an additional liveness contract: the client must receive
-a typed lifecycle event before model deltas can be rendered, and every terminal
-path must deliver either `stream_end` or `error`. A stream that emits raw,
-untyped provider deltas may be technically active while still being invisible to
-the web chat, which is equivalent to no user response. The route owns this
-protocol framing; dashboard code should not infer lifecycle state from provider
-wire fragments.
+a typed lifecycle event before inference work begins, and every terminal path
+must deliver either `stream_end` or `error`. Model-generated assistant text is
+not safe transport metadata: it must be buffered until central stream
+finalization accepts the assembled content through the guard, diagnostics,
+persistence, and post-turn path. A stream that emits raw, untyped provider
+deltas may be technically active while still being invisible to the web chat,
+which is equivalent to no user response. A stream that emits raw model deltas
+before finalization can leak hidden prompt scaffolding, history, or system text
+even if finalization later rejects the answer.
+
+The same scaffold rule applies to non-streamed answers. Reflection/finalization
+labels, synthetic assistant-content wrappers, internal prompt-boundary wording,
+and raw tool-call protocol text are central final-answer contract failures.
+Successful tool progress does not make those leaks acceptable connector output;
+the runtime must retry, project a grounded answer from typed evidence, or emit a
+typed framework-originated terminal failure.
 
 This contract is platform invariant. Windows browser sessions, local installs,
 and packaged release builds must not leave the user with only a thinking
@@ -1947,6 +1994,8 @@ Forbidden architectural moves:
 - ending a stream with only `[DONE]` when the UI contract expects `stream_end`
 - letting an error close the stream without a typed `error` payload that clears
   the thinking state and gives the operator a visible failure
+- emitting assistant text before the centralized stream finalizer accepts the
+  complete assembled content
 - treating WebSocket lifecycle notifications as a substitute for the direct SSE
   response stream consumed by web chat
 
@@ -2434,8 +2483,9 @@ SHOULD be treated as architecturally suspect until its ownership becomes clear.
 ## 15. Memory Retrieval Architecture (v1.0.1+)
 
 Two-stage pattern: direct injection for cheap/session-scoped data, index for
-everything else. The model uses tools (`recall_memory`, `search_memories`) to
-fetch full content on demand.
+everything else. The model uses the single polymorphic `recall_memory` verb
+(by id or by topic) to fetch content on demand; tiering is internal (ADR
+`memory-single-recall-verb`, rule `memory-tiering-internal`).
 
 ```mermaid
 sequenceDiagram
@@ -2445,7 +2495,7 @@ sequenceDiagram
     participant DB as SQLite
     participant CB as ContextBuilder
     participant M as Model (LLM)
-    participant T as search_memories / recall_memory
+    participant T as recall_memory (single verb)
 
     U->>P: "Do you remember example?"
     P->>R: RetrieveDirectOnly(session, query, budget)
@@ -2460,14 +2510,14 @@ sequenceDiagram
     DB-->>CB: [Memory Index] with Example entries in first 1/3
 
     CB->>M: System prompt + Working + Ambient + Index + History
-    M->>T: search_memories(query="example")
+    M->>T: recall_memory(query="example")
     T->>DB: FTS5 MATCH + LIKE fallback (all tiers)
     DB-->>T: 21 results
-    T-->>M: Matching memories with source IDs
-    M->>T: recall_memory(id="idx-obsidian-Projects/Pal")
-    T->>DB: SELECT full content from source tier
+    T-->>M: Ranked de-tiered preview list (each row has a recall id)
+    M->>T: recall_memory(memory_id="idx-obsidian-Projects/Pal")
+    T->>DB: SELECT full content from source tier (internal)
     DB-->>T: Full Example USD project details
-    T-->>M: Complete memory content
+    T-->>M: Complete de-tiered content (facts via Result.Metadata)
     M-->>U: Response with real Example memories
 ```
 
@@ -2482,7 +2532,7 @@ sequenceDiagram
 | Semantic facts | **Tool** (`recall_memory`) | `semantic_memory` by ID |
 | Procedural stats | **Tool** (`recall_memory`) | `procedural_memory` by ID |
 | Relationship data | **Tool** (`recall_memory`) | `relationship_memory` by ID |
-| Topic search | **Tool** (`search_memories`) | FTS5 + LIKE across all tiers |
+| Topic search | **Tool** (`recall_memory(query)`) | FTS5 + LIKE across all tiers, de-tiered preview list |
 
 ### Guard Evidence Precedence
 
@@ -3440,3 +3490,86 @@ Rules:
 4. A missing confirmation returns a controlled 409 response, not a validation
    failure or masked server error.
 5. Confirmed saves still validate all other config rules before writing.
+
+---
+
+## Proactive Proof-Obligation Guidance
+
+Guards and verifiers are enforcement backstops, not the primary way to steer
+agent behavior. When the pipeline can classify that a turn requires concrete
+proof before finalization, the proof obligation must be visible to the model
+before the first inference attempt.
+
+Rules:
+
+1. Proof-obligation guidance is runtime/pipeline-owned. Connectors, the Web UI,
+   the TUI, CLI commands, and individual channel adapters must not invent their
+   own completion criteria.
+2. The prompt guidance must be compact, turn-specific, and derived from selected
+   operation class/tool surface/session state. Do not add broad reminder prose
+   that erodes context space.
+3. Successful tool execution is not automatically final-answer proof. The final
+   response must use the observed result or report a concrete blocker.
+4. For live/current external information, the final answer must be grounded in a
+   successful web-read observation or a concrete exhausted-tool blocker. It must
+   not answer from memory, claim no browser/live-data capability, or stop after
+   one failed tool while selected alternatives remain available.
+5. For literal output-contract turns, the final answer must satisfy the requested
+   phrase/shape and must not include trust-boundary, system-prompt, or tool
+   protocol text.
+6. Guards and verifiers remain mandatory because they catch model variance, but
+   adding a guard without feeding the corresponding obligation to the model is a
+   release-gate design failure unless the obligation is unknowable before
+   inference.
+
+## RCA Evidence-Chain Preservation
+
+RCA and observability are part of the runtime contract, not optional debug
+output. Any new code that changes behavior control, proof obligations, retries,
+guarding, verification, tool execution, model routing, connector ingress/egress,
+scheduler work, proactive agency work, background work, or failure finalization
+must preserve a structured evidence chain.
+
+Rules:
+
+1. New runtime decisions must emit structured RCA/log evidence for the decision
+   input, selected path, and outcome. Free-form log text is not sufficient when
+   fields can be named.
+2. The evidence chain must cover every agent-involved activity, including
+   user-initiated turns, cron/scheduler-initiated work, agent-initiated
+   proactive work, autonomous candidate evaluation, recovery/follow-up work,
+   media ingress/egress, tool work, model/tool-assisted maintenance work,
+   delivery/notification work, and any future activity that enters the agent
+   pipeline, calls a model or tool on the agent's behalf, or causes the agent
+   to act.
+3. Connector or first-party surface chains must run from ingress to egress.
+   Scheduler, agency, maintenance, and background chains must run from durable
+   trigger/candidate decision to completion, failure, deferral, notification,
+   dead-letter state, or other durable terminal state.
+4. The central runtime must be able to reconstruct initiator identity,
+   trigger/run identity, normalized input, selected pipeline path, model route,
+   tool/media activity, required proof obligations, guard/verifier/retry/fallback
+   decisions, terminal blockers, delivery state, and user-visible output or
+   framework error.
+5. Required-operation enforcement must expose at least the required operation
+   class, selected tool names, proof-present state, blocker-present state,
+   continuation/finalization decision, and reason.
+6. Retry and continuation paths must distinguish corrective retry, same-turn
+   multi-step work, provider fallback, guard retry, verifier retry, and
+   framework continuation. A previous attempt alone is not evidence of a retry.
+7. Connector, Web UI, TUI, CLI, voice, video, scheduler, and agency changes must not
+   create RCA blind spots. They may adapt transport details, but the central
+   pipeline must still be able to reconstruct what happened from structured
+   trace/log data.
+8. If a code path blocks, degrades, or falls back, the evidence must identify
+   the blocking surface or dependency without requiring the operator to infer it
+   from generic errors.
+9. Tests for new behavior-control paths must assert that the RCA-observable
+   evidence exists when the path is exercised. A behavior fix without evidence
+   preservation is incomplete.
+10. Model-visible tool observations must preserve answer-relevant source facts
+    but redact hidden implementation artifacts before they enter model context.
+    Examples include temporary browser-console log file paths, sidecar scratch
+    paths, and connector-private implementation filenames. Diagnostics may
+    retain raw or redaction-aware evidence, but user-facing answers must not be
+    trained by those scaffolding details.

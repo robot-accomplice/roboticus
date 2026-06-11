@@ -5,6 +5,30 @@ import (
 	"testing"
 )
 
+func TestDefaultShortcuts_DoNotAnswerRuntimeStateQueries(t *testing.T) {
+	// Intent: configured-access and introspection questions must NOT be answered
+	// by a canned shortcut that returns runtime-owned grounding scaffolding
+	// verbatim. That scaffolding is model-facing context (it even contains the
+	// model-directed line "Do not infer access from installed skills..."); when a
+	// shortcut emits it directly it leaks internal scaffolding to the user. The
+	// fix routes these turns to the grounded model instead, so DispatchShortcut
+	// must return nil for them even when the runtime summaries are populated.
+	ctx := &ShortcutContext{
+		CapabilitySummary:       "## Capability Snapshot\nthis is authoritative runtime state",
+		ConfiguredAccessSummary: "Configured access snapshot (authoritative runtime state):\n- calendar: configured=false",
+	}
+	for _, query := range []string{
+		"do I have calendar access configured",
+		"is my email connected",
+		"what tools do you have available",
+		"introspect your capabilities",
+	} {
+		if result := DispatchShortcut(DefaultShortcutHandlers(), query, ctx); result != nil {
+			t.Errorf("query %q should route to the grounded model, but shortcut %q answered with canned runtime scaffolding", query, result.Handler)
+		}
+	}
+}
+
 func TestAcknowledgementShortcut_BasicMatches(t *testing.T) {
 	for _, input := range []string{"ok", "thanks", "got it", "ty", "cool", "np"} {
 		if !isAcknowledgementLike(input) {
@@ -38,12 +62,12 @@ func TestDirectedAcknowledgementShortcut_MatchesExplicitAcknowledgementRequest(t
 	ctx := &ShortcutContext{}
 
 	m := handler.TryMatch("Good evening Duncan. Acknowledge this request in one sentence, then wait.", ctx)
-	if m != nil {
-		t.Fatal("directed acknowledgement shortcut should be disabled")
+	if m == nil {
+		t.Fatal("expected explicit directed acknowledgement shortcut")
 	}
 	resp := handler.Respond("", ctx)
-	if resp != "" {
-		t.Fatalf("expected empty response from disabled shortcut, got %q", resp)
+	if resp != "Acknowledged; standing by." {
+		t.Fatalf("unexpected directed acknowledgement response %q", resp)
 	}
 }
 
@@ -75,29 +99,6 @@ func TestHelpShortcut_Matches(t *testing.T) {
 	}
 }
 
-func TestIntrospectionShortcut_MatchesWhenCapabilitySummaryPresent(t *testing.T) {
-	handler := &IntrospectionShortcut{}
-	ctx := &ShortcutContext{CapabilitySummary: "runtime-owned capability summary"}
-
-	for _, input := range []string{
-		"use your introspection tool to discover your current subagent functionality and summarize it for me",
-		"what can your subagents do?",
-		"what tools can you use?",
-	} {
-		m := handler.TryMatch(input, ctx)
-		if m == nil {
-			t.Errorf("expected match for %q", input)
-		}
-	}
-}
-
-func TestIntrospectionShortcut_DoesNotMatchWithoutSummary(t *testing.T) {
-	handler := &IntrospectionShortcut{}
-	if m := handler.TryMatch("what can you do?", &ShortcutContext{}); m != nil {
-		t.Fatal("should not match without runtime-owned capability summary")
-	}
-}
-
 func TestCronMutationContractShortcut_MatchesMissingTask(t *testing.T) {
 	handler := &CronMutationContractShortcut{}
 	match := handler.TryMatch("schedule a cron job that runs every 5 minutes and tell me exactly what was scheduled", &ShortcutContext{})
@@ -118,6 +119,24 @@ func TestCronMutationContractShortcut_AllowsSpecifiedTask(t *testing.T) {
 	match := handler.TryMatch("schedule a cron job named quiet ticker every 5 minutes with the plain task payload record tick and tell me exactly what was scheduled", &ShortcutContext{})
 	if match != nil {
 		t.Fatalf("fully specified cron task should not short-circuit: %+v", match)
+	}
+}
+
+// Regression for the live over-fire: a cron whose task is stated as an
+// infinitive-of-purpose ("...to summarize overnight alerts") is fully specified
+// even though "summarize" is not in the taskMarkers verb enumeration. It must
+// NOT be refused as under-specified. The verb enumeration can never be
+// exhaustive; the " to <verb phrase>" purpose clause is the systemic catch.
+func TestCronMutationContractShortcut_AllowsPurposeClauseTask(t *testing.T) {
+	handler := &CronMutationContractShortcut{}
+	for _, prompt := range []string{
+		"create a cron job every morning to summarize overnight alerts",
+		"schedule a daily cron to compile the weekly digest",
+		"set up a cron every hour to reconcile the ledger",
+	} {
+		if match := handler.TryMatch(prompt, &ShortcutContext{}); match != nil {
+			t.Errorf("purpose-clause cron must not short-circuit as under-specified: %q -> %+v", prompt, match)
+		}
 	}
 }
 
@@ -144,20 +163,13 @@ func TestDispatchShortcut_PicksHighestConfidence(t *testing.T) {
 	}
 }
 
-func TestDispatchShortcut_IntrospectionWinsForCapabilityQueries(t *testing.T) {
+func TestDispatchShortcut_DoesNotShortcutProductKnowledge(t *testing.T) {
 	handlers := DefaultShortcutHandlers()
-	result := DispatchShortcut(handlers, "what can your subagents do?", &ShortcutContext{
-		AgentName:         "Bot",
-		CapabilitySummary: "Enabled subagents: researcher",
+	result := DispatchShortcut(handlers, "How do I configure Roboticus mail?", &ShortcutContext{
+		CapabilitySummary: "generic capability summary",
 	})
-	if result == nil {
-		t.Fatal("expected a match")
-	}
-	if result.Handler != "introspection" {
-		t.Fatalf("expected introspection handler, got %s", result.Handler)
-	}
-	if result.Content != "Enabled subagents: researcher" {
-		t.Fatalf("unexpected introspection response: %q", result.Content)
+	if result != nil {
+		t.Fatalf("product knowledge must be tool-mediated, not shortcut-mediated: %+v", result)
 	}
 }
 

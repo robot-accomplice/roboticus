@@ -1,89 +1,76 @@
 package admin
 
 import (
-	"encoding/json"
-	"net/http"
-	"roboticus/cmd/internal/testhelp"
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/spf13/viper"
 )
 
-func TestLogsCmd_WithMockServer(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Verify query params.
-		if !strings.Contains(r.URL.String(), "lines=50") {
-			t.Errorf("expected default lines=50 in URL, got %s", r.URL.String())
+func TestLogsCmd_ReadsConfiguredLogDir(t *testing.T) {
+	logDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(logDir, "roboticus.log"), []byte(strings.Join([]string{
+		`{"level":"info","message":"boot"}`,
+		`{"level":"warn","message":"slow model"}`,
+		`{"level":"error","message":"pipeline failed"}`,
+	}, "\n")), 0o600); err != nil {
+		t.Fatalf("write log fixture: %v", err)
+	}
+	withLogDir(t, logDir)
+
+	var out bytes.Buffer
+	if err := runLogs(context.Background(), 2, "", false, &out); err != nil {
+		t.Fatalf("run logs: %v", err)
+	}
+	got := out.String()
+	if strings.Contains(got, "boot") {
+		t.Fatalf("logs should tail only last 2 matching lines:\n%s", got)
+	}
+	for _, want := range []string{"slow model", "pipeline failed"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("logs output missing %q:\n%s", want, got)
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"entries": []any{
-				"2026-04-06T12:00:00Z INFO  server started",
-				"2026-04-06T12:01:00Z DEBUG request received",
-			},
-		})
-	}))
-	defer cleanup()
-
-	err := logsCmd.RunE(logsCmd, nil)
-	if err != nil {
-		t.Fatalf("logs: %v", err)
 	}
 }
 
-func TestLogsCmd_StructuredEntries(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, testhelp.JSONHandler(map[string]any{
-		"entries": []any{
-			map[string]any{"time": "2026-04-06T12:00:00Z", "level": "info", "message": "started"},
-			map[string]any{"time": "2026-04-06T12:01:00Z", "level": "error", "message": "oops"},
-		},
-	}))
-	defer cleanup()
+func TestLogsCmd_LevelFilter(t *testing.T) {
+	logDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(logDir, "roboticus.log"), []byte(strings.Join([]string{
+		`{"level":"info","message":"boot"}`,
+		`{"level":"error","message":"pipeline failed"}`,
+	}, "\n")), 0o600); err != nil {
+		t.Fatalf("write log fixture: %v", err)
+	}
+	withLogDir(t, logDir)
 
-	err := logsCmd.RunE(logsCmd, nil)
-	if err != nil {
-		t.Fatalf("logs structured: %v", err)
+	var out bytes.Buffer
+	if err := runLogs(context.Background(), 10, "error", false, &out); err != nil {
+		t.Fatalf("run logs: %v", err)
+	}
+	got := out.String()
+	if strings.Contains(got, "boot") || !strings.Contains(got, "pipeline failed") {
+		t.Fatalf("level filter output mismatch:\n%s", got)
 	}
 }
 
-func TestLogsCmd_NonArrayEntries(t *testing.T) {
-	// When the response doesn't have an "entries" array, it should fall back to cmdutil.PrintJSON.
-	cleanup := testhelp.SetupMockAPI(t, testhelp.JSONHandler(map[string]any{
-		"log": "raw log data",
-	}))
-	defer cleanup()
-
-	err := logsCmd.RunE(logsCmd, nil)
-	if err != nil {
-		t.Fatalf("logs non-array: %v", err)
-	}
-}
-
-func TestLogsCmd_ServerError(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusServiceUnavailable)
-		_ = json.NewEncoder(w).Encode(map[string]any{"error": "shutting down"})
-	}))
-	defer cleanup()
-
-	err := logsCmd.RunE(logsCmd, nil)
-	if err == nil {
-		t.Fatal("expected error for 503 response")
-	}
-}
-
-func TestFollowLogs_ConnectionRefused(t *testing.T) {
-	// Point viper at a port that's guaranteed not listening.
-	orig := viper.GetInt("server.port")
-	viper.Set("server.port", 19999)
-	defer viper.Set("server.port", orig)
-
-	err := followLogs("/api/logs?lines=10")
-	if err == nil {
-		t.Fatal("expected connection error from followLogs")
-	}
-	if !strings.Contains(err.Error(), "connection failed") {
-		t.Errorf("expected 'connection failed' in error, got: %v", err)
-	}
+func withLogDir(t *testing.T, logDir string) {
+	t.Helper()
+	oldLogDir := viper.GetString("server.log_dir")
+	oldProvidersFile := viper.GetString("providers_file")
+	oldPrimary := viper.GetString("models.primary")
+	oldDB := viper.GetString("database.path")
+	viper.Set("server.log_dir", logDir)
+	viper.Set("providers_file", filepath.Join(t.TempDir(), "providers.toml"))
+	viper.Set("models.primary", "deepseek/deepseek-v4-flash")
+	viper.Set("database.path", filepath.Join(t.TempDir(), "roboticus.db"))
+	t.Cleanup(func() {
+		viper.Set("server.log_dir", oldLogDir)
+		viper.Set("providers_file", oldProvidersFile)
+		viper.Set("models.primary", oldPrimary)
+		viper.Set("database.path", oldDB)
+	})
 }

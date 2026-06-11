@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -17,6 +16,7 @@ import (
 	"roboticus/cmd/channels"
 	"roboticus/cmd/configcmd"
 	"roboticus/cmd/internal/cmdutil"
+	"roboticus/cmd/media"
 	"roboticus/cmd/models"
 	"roboticus/cmd/schedule"
 	"roboticus/cmd/servecmd"
@@ -73,6 +73,7 @@ func init() {
 	_ = viper.BindPFlag("server.port", rootCmd.PersistentFlags().Lookup("port"))
 	_ = viper.BindPFlag("server.bind", rootCmd.PersistentFlags().Lookup("bind"))
 	_ = viper.BindPFlag("gateway.url", rootCmd.PersistentFlags().Lookup("url"))
+	_ = viper.BindPFlag("config", rootCmd.PersistentFlags().Lookup("config"))
 	_ = viper.BindPFlag("profile", rootCmd.PersistentFlags().Lookup("profile"))
 	_ = viper.BindPFlag("color", rootCmd.PersistentFlags().Lookup("color"))
 	_ = viper.BindPFlag("quiet", rootCmd.PersistentFlags().Lookup("quiet"))
@@ -90,6 +91,7 @@ func registerSubpackageCommands() {
 	rootCmd.AddCommand(models.Commands()...)
 	rootCmd.AddCommand(channels.Commands()...)
 	rootCmd.AddCommand(configcmd.Commands()...)
+	rootCmd.AddCommand(media.Commands()...)
 	rootCmd.AddCommand(schedule.Commands()...)
 	rootCmd.AddCommand(wallet.Commands()...)
 	rootCmd.AddCommand(admin.Commands()...)
@@ -103,10 +105,10 @@ func configureRootCommandGroups() {
 	if !rootCommandGroupsAdded {
 		rootCmd.AddGroup(
 			&cobra.Group{ID: cliGroupRuntime, Title: "Runtime & Operations"},
-			&cobra.Group{ID: cliGroupConfig, Title: "Configuration & Security"},
-			&cobra.Group{ID: cliGroupIntelligence, Title: "Models, Agents & Memory"},
+			&cobra.Group{ID: cliGroupConfig, Title: "Configuration, Identity & Security"},
+			&cobra.Group{ID: cliGroupIntelligence, Title: "Agent Intelligence & Resources"},
 			&cobra.Group{ID: cliGroupAutomation, Title: "Automation & Channels"},
-			&cobra.Group{ID: cliGroupAdmin, Title: "Administration & Maintenance"},
+			&cobra.Group{ID: cliGroupAdmin, Title: "Administration"},
 			&cobra.Group{ID: cliGroupHelp, Title: "Help"},
 		)
 		rootCmd.SetHelpCommandGroupID(cliGroupHelp)
@@ -118,7 +120,6 @@ func configureRootCommandGroups() {
 		"serve":      cliGroupRuntime,
 		"status":     cliGroupRuntime,
 		"mechanic":   cliGroupRuntime,
-		"check":      cliGroupRuntime,
 		"logs":       cliGroupRuntime,
 		"daemon":     cliGroupRuntime,
 		"service":    cliGroupRuntime,
@@ -135,6 +136,7 @@ func configureRootCommandGroups() {
 		"models":     cliGroupIntelligence,
 		"circuit":    cliGroupIntelligence,
 		"agents":     cliGroupIntelligence,
+		"agency":     cliGroupIntelligence,
 		"sessions":   cliGroupIntelligence,
 		"memory":     cliGroupIntelligence,
 		"skills":     cliGroupIntelligence,
@@ -144,15 +146,17 @@ func configureRootCommandGroups() {
 		"schedule":   cliGroupAutomation,
 		"cron":       cliGroupAutomation,
 		"channels":   cliGroupAutomation,
+		"voice":      cliGroupAutomation,
+		"camera":     cliGroupAutomation,
+		"video":      cliGroupAutomation,
 		"admin":      cliGroupAdmin,
-		"metrics":    cliGroupAdmin,
-		"update":     cliGroupAdmin,
-		"upgrade":    cliGroupAdmin,
-		"version":    cliGroupAdmin,
-		"migrate":    cliGroupAdmin,
-		"defrag":     cliGroupAdmin,
-		"reset":      cliGroupAdmin,
-		"uninstall":  cliGroupAdmin,
+		"metrics":    cliGroupRuntime,
+		"update":     cliGroupRuntime,
+		"upgrade":    cliGroupRuntime,
+		"version":    cliGroupRuntime,
+		"migrate":    cliGroupRuntime,
+		"reset":      cliGroupRuntime,
+		"uninstall":  cliGroupRuntime,
 		"completion": cliGroupHelp,
 	}
 	for _, command := range rootCmd.Commands() {
@@ -204,7 +208,7 @@ func initConfig() {
 			// v1.0.5 rogue-DB report.
 			fmt.Fprintf(os.Stderr,
 				"warning: no roboticus config file found (%s); using built-in defaults — this is likely not what you want.\n"+
-					"  Run `roboticus config init` to create one, or pass --config / set ROBOTICUS_CONFIG to point at an existing file.\n",
+					"  Run `roboticus init` to create one, or pass --config / set ROBOTICUS_CONFIG to point at an existing file.\n",
 				searchSource)
 			// Also record on the system-warnings surface so the
 			// dashboard banner and bootStepWarn paths can pick it
@@ -215,7 +219,7 @@ func initConfig() {
 				Code:     core.WarningCodeConfigDefaultsUsed,
 				Title:    "No config file loaded — running on built-in defaults",
 				Detail:   "Searched: " + searchSource + ". Without a config file, the daemon will open the default database (~/.roboticus/roboticus.db) and run with the default agent identity, which is almost certainly not the runtime you intended.",
-				Remedy:   "Run `roboticus config init` to create a config, or pass --config / set ROBOTICUS_CONFIG to point at an existing file.",
+				Remedy:   "Run `roboticus init` to create a config, or pass --config / set ROBOTICUS_CONFIG to point at an existing file.",
 				Severity: core.SystemWarningSeverityHigh,
 			})
 		} else {
@@ -248,24 +252,7 @@ func initLogger() {
 	if level == "" {
 		level = "info"
 	}
-	zerolog.SetGlobalLevel(parseLogLevel(level))
-}
-
-func parseLogLevel(s string) zerolog.Level {
-	switch strings.ToLower(strings.TrimSpace(s)) {
-	case "trace":
-		return zerolog.TraceLevel
-	case "debug":
-		return zerolog.DebugLevel
-	case "warn", "warning":
-		return zerolog.WarnLevel
-	case "error":
-		return zerolog.ErrorLevel
-	case "fatal":
-		return zerolog.FatalLevel
-	default:
-		return zerolog.InfoLevel
-	}
+	zerolog.SetGlobalLevel(core.ParseLogLevel(level))
 }
 
 // ensureParentDir creates the parent directory for a file path.

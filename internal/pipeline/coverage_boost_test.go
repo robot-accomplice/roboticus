@@ -520,16 +520,41 @@ func (s stubCapabilitySummarizer) Summarize(_ context.Context, _ *Session, _ str
 	return s.summary
 }
 
-func TestTryShortcut_Introspection(t *testing.T) {
+type stubConfiguredAccessSummarizer struct {
+	summary string
+}
+
+func (s stubConfiguredAccessSummarizer) SummarizeConfiguredAccess(_ context.Context, _ *Session, _ string) string {
+	return s.summary
+}
+
+func TestTryShortcut_IntrospectionRoutesToModel(t *testing.T) {
+	// Intent: introspection/capability questions are no longer answered by a
+	// shortcut that dumps runtime-owned scaffolding verbatim. Even with a
+	// capability summarizer wired, tryShortcut must return nil so the turn is
+	// grounded in the model prompt and answered by the model in platform voice.
 	pipe := &Pipeline{capabilities: stubCapabilitySummarizer{summary: "Enabled subagents: researcher\nLive tool surface: introspection, get_subagent_status"}}
 	sess := NewSession("s1", "a1", "Bot")
 
 	result := pipe.tryShortcut(context.Background(), sess, "use your introspection tool to discover your current subagent functionality and summarize it for me", false, "test")
-	if result == nil {
-		t.Fatal("introspection shortcut should match")
+	if result != nil {
+		t.Fatalf("introspection query must route to the grounded model, got shortcut content: %q", result.Content)
 	}
-	if !strings.Contains(result.Content, "Enabled subagents: researcher") {
-		t.Fatalf("unexpected shortcut content: %q", result.Content)
+}
+
+func TestTryShortcut_ConfiguredAccessRoutesToModel(t *testing.T) {
+	// Intent: configured-access questions are grounded in the model prompt, not
+	// short-circuited with the verbatim authoritative-state snapshot (which is
+	// model-facing scaffolding and leaked to the user). tryShortcut returns nil.
+	pipe := &Pipeline{
+		capabilities:     stubCapabilitySummarizer{summary: "generic capability summary"},
+		configuredAccess: stubConfiguredAccessSummarizer{summary: "Configured access snapshot\n- email: configured=false"},
+	}
+	sess := NewSession("s1", "a1", "Bot")
+
+	result := pipe.tryShortcut(context.Background(), sess, "What access do you currently have to my calendar and email?", false, "test")
+	if result != nil {
+		t.Fatalf("configured-access query must route to the grounded model, got shortcut content: %q", result.Content)
 	}
 }
 
@@ -772,10 +797,10 @@ func TestRunStandardInference_ExecutorError(t *testing.T) {
 	}
 }
 
-func TestRunStandardInference_NoEscalateSkipsGuardRetries(t *testing.T) {
+func TestRunStandardInference_NoEscalatePreservesGuardRetries(t *testing.T) {
 	store := testutil.TempStore(t)
 	bgw := core.NewBackgroundWorker(4)
-	exec := &countingExec{response: "Ready."}
+	exec := &countingExec{response: `<tool_calls><tool_call name="list_files">{"path":"."}</tool_call></tool_calls>`}
 	pipe := &Pipeline{
 		store:    store,
 		executor: exec,
@@ -783,8 +808,7 @@ func TestRunStandardInference_NoEscalateSkipsGuardRetries(t *testing.T) {
 		bgWorker: bgw,
 	}
 	sess := NewSession("s1", "a1", "Bot")
-	sess.AddAssistantMessage("Ready.", nil)
-	sess.AddUserMessage("Reply with just: ready")
+	sess.AddUserMessage("Use available tools to inspect the workspace.")
 
 	outcome, err := pipe.runStandardInference(context.Background(), Config{
 		GuardSet:   GuardSetFull,
@@ -793,11 +817,11 @@ func TestRunStandardInference_NoEscalateSkipsGuardRetries(t *testing.T) {
 	if err != nil {
 		t.Fatalf("runStandardInference: %v", err)
 	}
-	if exec.calls != 1 {
-		t.Fatalf("executor calls = %d, want 1 when no-escalate disables guard retries", exec.calls)
+	if exec.calls < 2 {
+		t.Fatalf("executor calls = %d, want guard retry even when no-escalate disables routing fallback", exec.calls)
 	}
-	if outcome.Content != "Ready." {
-		t.Fatalf("content = %q, want raw response", outcome.Content)
+	if strings.Contains(outcome.Content, "<tool_calls") {
+		t.Fatalf("content = %q, no-escalate must not preserve raw guard-rejected response", outcome.Content)
 	}
 }
 

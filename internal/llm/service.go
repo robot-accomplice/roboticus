@@ -44,6 +44,8 @@ type Service struct {
 	errBus            *core.ErrorBus
 	toolBlocklist     []string // models that don't support tools (config override)
 	toolAllowlist     []string // force tool support (config override)
+	multimodal        core.MultimodalConfig
+	visionMemo        *visionEvidenceMemo
 }
 
 // ServiceConfig holds configuration for the LLM service.
@@ -61,6 +63,7 @@ type ServiceConfig struct {
 	ErrBus          *core.ErrorBus         // centralized error reporting
 	ToolBlocklist   []string               // models that don't support tools (config override)
 	ToolAllowlist   []string               // force tool support (config override)
+	Multimodal      core.MultimodalConfig  // runtime-owned media preprocessing settings
 }
 
 // RoleEligibility controls whether a model is eligible for orchestrator and/or
@@ -155,6 +158,8 @@ func NewService(cfg ServiceConfig, store *db.Store) (*Service, error) {
 		errBus:            cfg.ErrBus,
 		toolBlocklist:     cfg.ToolBlocklist,
 		toolAllowlist:     cfg.ToolAllowlist,
+		multimodal:        cfg.Multimodal,
+		visionMemo:        newVisionEvidenceMemo(),
 	}
 	svc.router.SetToolSupportPolicy(cfg.ToolAllowlist, cfg.ToolBlocklist)
 
@@ -431,14 +436,27 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 		cb := s.breakers.Get(pm.provider)
 		trackBreaker := !req.NoEscalate
 		if trackBreaker && !cb.Allow() {
+			reasonCode := "provider_circuit_open"
 			if cb.IsCreditTripped() {
 				lastErr = core.NewError(core.ErrCreditExhausted, fmt.Sprintf("provider %s circuit breaker open due to credit exhaustion", pm.provider))
+				reasonCode = "provider_credit_exhausted"
 			} else if cb.IsForcedOpen() {
 				lastErr = core.NewError(core.ErrLLM, fmt.Sprintf("provider %s circuit breaker force-opened", pm.provider))
 			} else {
 				lastErr = core.NewError(core.ErrLLM, fmt.Sprintf("provider %s circuit breaker open", pm.provider))
 			}
 			log.Warn().Str("provider", pm.provider).Msg("circuit breaker open, trying next")
+			// Record the skip as a fallback so terminal-failure presentation can name
+			// the real cause (a capable provider was unavailable) instead of a generic
+			// "couldn't get a confident answer". Without this, a breaker-open skip was
+			// invisible to the failure presenter.
+			if obs := inferenceObserverFromContext(ctx); obs != nil {
+				obs.RecordEvent("fallback_triggered", "error",
+					"fallback triggered: provider circuit breaker open",
+					"A model provider was skipped because its circuit breaker was open after recent failures, so the system tried another model.",
+					map[string]any{"provider": pm.provider, "model": pm.model, "reason_code": reasonCode},
+				)
+			}
 			continue
 		}
 
@@ -460,6 +478,28 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 		}
 		if inferReq.ModelCallTimeout <= 0 {
 			inferReq.ModelCallTimeout = core.ModelCallTimeoutFromCtx(ctx)
+		}
+		if err := s.preprocessImagesForTextOnlyRoute(ctx, &inferReq, client, pm); err != nil {
+			lastErr = err
+			if req.NoEscalate {
+				log.Warn().Err(err).Str("provider", pm.provider).Str("model", pm.model).Msg("measured provider image preprocessing failed")
+			} else {
+				log.Warn().Err(err).Str("provider", pm.provider).Str("model", pm.model).Msg("provider image preprocessing failed, trying next")
+			}
+			if obs := inferenceObserverFromContext(ctx); obs != nil {
+				reasonCode, pressure := classifyInferenceError(err)
+				obs.RecordEvent("fallback_triggered", "error",
+					"fallback triggered during vision preprocessing",
+					"The system could not convert image evidence for a text-only model route.",
+					map[string]any{
+						"provider":    pm.provider,
+						"model":       pm.model,
+						"reason_code": reasonCode,
+					},
+				)
+				obs.SetSummaryField("resource_pressure", pressure)
+			}
+			continue
 		}
 		prepared, err := client.prepareRequest(&inferReq, false)
 		if err != nil {
@@ -527,7 +567,7 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 			Msg("sending inference request")
 
 		start := time.Now()
-		resp, rawResponse, err := client.completePrepared(ctx, prepared, inferReq.ModelCallTimeout)
+		resp, rawResponse, err := client.completePrepared(ctx, prepared, inferReq.Model, inferReq.ModelCallTimeout)
 		if err != nil && req.NoEscalate && len(inferReq.Tools) > 0 && requestRejectedUnsupportedTools(err, rawResponse) {
 			log.Info().Str("provider", pm.provider).Str("model", pm.model).Int("tools", len(inferReq.Tools)).Msg("provider rejected structured tools during direct measurement; retrying same target without tools")
 			retryReq := inferReq
@@ -537,7 +577,7 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 				err = prepErr
 				rawResponse = nil
 			} else {
-				resp, rawResponse, err = client.completePrepared(ctx, retryPrepared, retryReq.ModelCallTimeout)
+				resp, rawResponse, err = client.completePrepared(ctx, retryPrepared, retryReq.Model, retryReq.ModelCallTimeout)
 				inferReq = retryReq
 			}
 		}
@@ -552,19 +592,19 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 			if trackBreaker {
 				if errors.Is(err, core.ErrCreditExhausted) {
 					cb.RecordCreditError()
-					log.Error().Str("provider", pm.provider).Msg("provider credit exhausted — circuit breaker tripped permanently")
+					log.Error().Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("provider credit exhausted — circuit breaker tripped permanently")
 				} else if errors.Is(err, core.ErrUnauthorized) {
 					cb.RecordFailure()
-					log.Warn().Str("provider", pm.provider).Msg("provider unauthorized — breaker recording failure (will auto-recover after cooldown)")
+					log.Warn().Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("provider unauthorized — breaker recording failure (will auto-recover after cooldown)")
 				} else {
 					cb.RecordFailure()
 				}
 			}
 			lastErr = err
 			if req.NoEscalate {
-				log.Warn().Err(err).Str("provider", pm.provider).Str("model", pm.model).Msg("measured provider failed")
+				log.Warn().Err(err).Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("measured provider failed")
 			} else {
-				log.Warn().Err(err).Str("provider", pm.provider).Str("model", pm.model).Msg("provider failed, trying next")
+				log.Warn().Err(err).Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("provider failed, trying next")
 			}
 			if obs != nil {
 				reasonCode, pressure := classifyInferenceError(err)
@@ -612,6 +652,26 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 
 		if trackBreaker {
 			cb.RecordSuccess()
+		}
+
+		// Honest tool-capability: this turn required a tool call (tool_choice=required,
+		// from a guard escalation or structured action evidence), the provider honors
+		// required (it was not downgraded to auto), yet the model returned NO tool
+		// calls — it accepted the forced-tool instruction and ignored it (observed
+		// live with AI21 Jamba). Its answer is a narration/fabrication for an action
+		// turn, so do not trust it: try the next model. If none honor required, the
+		// loop exits to the fail-loud terminal path instead of delivering it.
+		if req.ToolChoice == ToolChoiceRequired && clientHonorsRequiredToolChoice(client) && len(resp.ToolCalls) == 0 {
+			lastErr = core.NewError(core.ErrLLM, fmt.Sprintf("provider %s ignored tool_choice=required (returned no tool calls)", pm.provider))
+			log.Warn().Str("provider", pm.provider).Str("model", pm.model).Msg("model ignored tool_choice=required, trying next provider")
+			if obs != nil && !req.NoEscalate {
+				obs.RecordEvent("fallback_triggered", "error",
+					"fallback triggered: model ignored required tool choice",
+					"A model accepted the forced tool-call instruction but did not call a tool, so the system tried another model.",
+					map[string]any{"provider": pm.provider, "model": pm.model, "reason_code": "model_ignored_required_tool_choice"},
+				)
+			}
+			continue
 		}
 
 		// Tag response with provider metadata so the pipeline can make
@@ -864,19 +924,22 @@ func (s *Service) Stream(ctx context.Context, req *Request) (<-chan StreamChunk,
 		// Set the correct model for this provider.
 		streamReq := *req
 		streamReq.Model = pm.model
+		if streamReq.ModelCallTimeout <= 0 {
+			streamReq.ModelCallTimeout = core.ModelCallTimeoutFromCtx(ctx)
+		}
 		chunks, errs := client.Stream(ctx, &streamReq)
 
 		firstChunk, preChunkErr, ok := awaitFirstStreamResult(ctx, chunks, errs)
 		if preChunkErr != nil {
 			lastErr = preChunkErr
 			recordProviderAttemptFailure(cb, preChunkErr)
-			log.Warn().Err(preChunkErr).Str("provider", pm.provider).Str("model", pm.model).Msg("stream provider failed before content, trying next")
+			log.Warn().Err(preChunkErr).Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("stream provider failed before content, trying next")
 			continue
 		}
 		if !ok {
 			lastErr = core.NewError(core.ErrLLM, fmt.Sprintf("provider %s stream closed without content", pm.provider))
 			recordProviderAttemptFailure(cb, lastErr)
-			log.Warn().Err(lastErr).Str("provider", pm.provider).Str("model", pm.model).Msg("stream provider closed before content, trying next")
+			log.Warn().Err(lastErr).Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("stream provider closed before content, trying next")
 			continue
 		}
 
@@ -1451,6 +1514,26 @@ func (s *Service) Primary() string {
 	return s.primary
 }
 
+// ModelCallTimeout returns the effective per-inference-call timeout for a model,
+// resolved from its provider client (provider override → local 300s → cloud
+// 120s). It is the unit the ReAct loop budget is derived from so a slow local
+// model is not killed mid-call by a model-blind wall-clock deadline. Returns 0
+// when the model's provider is not configured, letting callers fall back to
+// their own default.
+func (s *Service) ModelCallTimeout(model string) time.Duration {
+	provider := model
+	if i := strings.Index(model, "/"); i >= 0 {
+		provider = model[:i]
+	}
+	if client, ok := s.providers[provider]; ok && client != nil {
+		if client.defaultTimeout > 0 {
+			return client.defaultTimeout
+		}
+		return defaultProviderTimeout(client.provider)
+	}
+	return 0
+}
+
 // Fallbacks returns the ordered fallback model list.
 func (s *Service) Fallbacks() []string {
 	return s.fallbacks
@@ -1487,6 +1570,17 @@ func modelSupportsTools(model string, allowlist, blocklist []string) bool {
 	}
 
 	return true
+}
+
+// clientHonorsRequiredToolChoice reports whether tool_choice=required is actually
+// sent to the provider rather than downgraded to auto. Mirrors the downgrade in
+// openAICompatibleToolChoice so the ignored-required detection only fires when the
+// model genuinely received (and disregarded) the forced-tool instruction.
+func clientHonorsRequiredToolChoice(client *Client) bool {
+	if client == nil || client.provider == nil {
+		return false
+	}
+	return client.provider.Format != FormatOllama && !client.provider.Behavior.RejectRequiredToolChoice
 }
 
 func requestRejectedUnsupportedTools(err error, rawResponse []byte) bool {

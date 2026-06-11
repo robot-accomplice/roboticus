@@ -492,6 +492,23 @@ func TestFitness_CacheRejectsAcknowledgements(t *testing.T) {
 	}
 }
 
+func TestFitness_CacheBypassesLiveCurrentInfoPrompts(t *testing.T) {
+	store := testutil.TempStore(t)
+	pipe := New(PipelineDeps{
+		Store:    store,
+		Executor: &stubExecutor{response: "unused"},
+		BGWorker: testutil.BGWorker(t, 4),
+	})
+
+	prompt := "I'm thinking about taking this trip on my motorcycle at some point today: https://maps.app.goo.gl/8jfsTisSnqoueth68. What do you think?"
+	cached := "This stale route answer is long enough to pass ordinary cache quality filters."
+	pipe.StoreInCache(context.Background(), prompt, cached, "cached-model")
+
+	if hit := pipe.CheckCache(context.Background(), prompt); hit != nil {
+		t.Fatalf("live/current-info prompt should bypass semantic cache, got %+v", hit)
+	}
+}
+
 func TestFitness_CacheRejectsExpiredEntries(t *testing.T) {
 	store := testutil.TempStore(t)
 	pipe := New(PipelineDeps{

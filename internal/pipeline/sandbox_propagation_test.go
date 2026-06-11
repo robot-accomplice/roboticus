@@ -55,6 +55,7 @@ import (
 	"testing"
 
 	"roboticus/internal/agent/tools"
+	"roboticus/testutil"
 )
 
 // TestSandboxPropagation_LessRestrictive verifies that adding paths
@@ -128,8 +129,9 @@ func TestSandboxPropagation_MoreRestrictive(t *testing.T) {
 	// Outside workspace → denied even though allowlist is empty
 	// (because empty allowlist means "no extension," not "no
 	// restriction").
-	if err := tools.ValidatePath("/etc/passwd", tmp, snap); err == nil {
-		t.Fatalf("expected /etc/passwd to be denied under workspace=%q + empty allowlist; got nil", tmp)
+	outsidePath := testutil.PathOutsideRoot(t, tmp, "etc", "passwd")
+	if err := tools.ValidatePath(outsidePath, tmp, snap); err == nil {
+		t.Fatalf("expected %s to be denied under workspace=%q + empty allowlist; got nil", outsidePath, tmp)
 	}
 }
 
@@ -259,9 +261,10 @@ func TestSandboxPropagation_UnwiredConfigFieldsAreDocumented(t *testing.T) {
 	// fields. If anyone adds ScriptAllowedPaths or InterpreterAllow
 	// to PipelineDeps (or any new wiring), this test should be
 	// updated to cover the new path.
+	tmp := t.TempDir()
 	deps := PipelineDeps{
-		Workspace:    "/tmp",
-		AllowedPaths: []string{"/tmp/a"},
+		Workspace:    tmp,
+		AllowedPaths: []string{filepath.Join(tmp, "a")},
 	}
 	_ = deps
 

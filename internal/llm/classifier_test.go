@@ -8,13 +8,13 @@ import (
 func makeTestCorpus() []ClassifierExample {
 	ec := NewEmbeddingClient(nil) // n-gram fallback
 	ctx := context.Background()
-	greetVec, _ := ec.EmbedSingle(ctx, "hello how are you")
-	helpVec, _ := ec.EmbedSingle(ctx, "I need help with a problem")
-	byeVec, _ := ec.EmbedSingle(ctx, "goodbye see you later")
+	greetVec, _ := ec.EmbedSingle(ctx, "hello how are you", TaskClassification)
+	helpVec, _ := ec.EmbedSingle(ctx, "I need help with a problem", TaskClassification)
+	byeVec, _ := ec.EmbedSingle(ctx, "goodbye see you later", TaskClassification)
 
 	return []ClassifierExample{
 		{Text: "hello how are you", Intent: "greeting", Vector: greetVec},
-		{Text: "hi there friend", Intent: "greeting", Vector: func() []float32 { v, _ := ec.EmbedSingle(ctx, "hi there friend"); return v }()},
+		{Text: "hi there friend", Intent: "greeting", Vector: func() []float32 { v, _ := ec.EmbedSingle(ctx, "hi there friend", TaskClassification); return v }()},
 		{Text: "I need help with a problem", Intent: "support", Vector: helpVec},
 		{Text: "goodbye see you later", Intent: "farewell", Vector: byeVec},
 	}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"roboticus/cmd/internal/cmdutil"
+	memorycore "roboticus/internal/agent/memory"
 	"roboticus/internal/db"
 	"roboticus/internal/memorystate"
 	"strings"
@@ -86,36 +87,33 @@ var memoryStatsCmd = &cobra.Command{
 			return err
 		}
 
-		fmt.Println("Memory Statistics:")
-		fmt.Println()
-
 		// Entry counts by tier.
 		if counts := memoryCountMap(data["entry_counts"]); counts != nil {
-			fmt.Println("  Tier           Entries")
-			fmt.Println("  ─────────────  ───────")
+			rows := make([][]string, 0, 5)
 			for _, tier := range []string{"working", "episodic", "semantic", "procedural", "relationship"} {
 				count := counts[tier]
-				fmt.Printf("  %-15s %d\n", tier, count)
+				rows = append(rows, []string{tier, fmt.Sprint(count)})
 			}
+			cmdutil.OutputTable([]string{"Tier", "Entries"}, rows)
 		}
 
 		fmt.Println()
 
 		// Retrieval stats.
 		if hits := int64Value(data["retrieval_hits"]); hits > 0 {
-			fmt.Printf("  Retrieval hits:     %d\n", hits)
+			printAgentField("Retrieval hits", fmt.Sprint(hits))
 		}
 		if rate, ok := float64Value(data["hit_rate"]); ok {
-			fmt.Printf("  Hit rate:           %.1f%%\n", rate*100)
+			printAgentField("Hit rate", fmt.Sprintf("%.1f%%", rate*100))
 		}
 		if roi, ok := float64Value(data["memory_roi"]); ok {
-			fmt.Printf("  Memory ROI:         %.2f\n", roi)
+			printAgentField("Memory ROI", fmt.Sprintf("%.2f", roi))
 		}
 		if util, ok := float64Value(data["avg_budget_utilization"]); ok {
-			fmt.Printf("  Budget utilization: %.1f%%\n", util*100)
+			printAgentField("Budget utilization", fmt.Sprintf("%.1f%%", util*100))
 		}
 		if turns := int64Value(data["total_turns"]); turns > 0 {
-			fmt.Printf("  Total turns:        %d\n", turns)
+			printAgentField("Total turns", fmt.Sprint(turns))
 		}
 
 		return nil
@@ -126,19 +124,11 @@ var memoryConsolidateCmd = &cobra.Command{
 	Use:   "consolidate",
 	Short: "Run memory curation (index hygiene, consolidation, governance)",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIPost("/api/memory/consolidate", nil)
+		data, err := runLocalMemoryConsolidation(commandContext(cmd))
 		if err != nil {
 			return err
 		}
-		report, _ := data["report"].(map[string]any)
-		if report == nil {
-			cmdutil.PrintJSON(data)
-			return nil
-		}
-		fmt.Printf("Memory curation complete:\n")
-		for k, v := range report {
-			fmt.Printf("  %-20s %v\n", k, v)
-		}
+		cmdutil.PrintJSON(data)
 		return nil
 	},
 }
@@ -147,7 +137,7 @@ var memoryReindexCmd = &cobra.Command{
 	Use:   "reindex",
 	Short: "Rebuild memory search index",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIPost("/api/memory/reindex", nil)
+		data, err := runLocalMemoryReindex(commandContext(cmd))
 		if err != nil {
 			return err
 		}
@@ -207,6 +197,50 @@ func readLocalMemoryStats(ctx context.Context, hours int) (map[string]any, error
 	}
 	defer closeStore()
 	return memorystate.Analytics(ctx, store, hours)
+}
+
+func runLocalMemoryConsolidation(ctx context.Context) (map[string]any, error) {
+	store, closeStore, err := openMemoryStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	pipe := memorycore.NewConsolidationPipeline()
+	pipe.MinInterval = 0
+	report := pipe.Run(ctx, store)
+	return map[string]any{
+		"source":              "local_memory_curation",
+		"indexed":             report.Indexed,
+		"embeddings_backfill": report.EmbeddingsBackfill,
+		"deduped":             report.Deduped,
+		"promoted":            report.Promoted,
+		"distilled":           report.Distilled,
+		"superseded":          report.Superseded,
+		"confidence_decayed":  report.ConfidenceDecayed,
+		"importance_decayed":  report.ImportanceDecayed,
+		"pruned":              report.Pruned,
+		"orphaned":            report.Orphaned,
+		"tier_synced":         report.TierSynced,
+		"skills_conf_synced":  report.SkillsConfSynced,
+	}, nil
+}
+
+func runLocalMemoryReindex(ctx context.Context) (map[string]any, error) {
+	store, closeStore, err := openMemoryStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	report, err := memorycore.ReindexMemorySearchIndex(ctx, store)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"source":         "local_memory_reindex",
+		"cleared":        report.Cleared,
+		"indexed":        report.Indexed,
+		"skipped_reason": report.SkippedReason,
+	}, nil
 }
 
 func openMemoryStore() (*db.Store, func(), error) {

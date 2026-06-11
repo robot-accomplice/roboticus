@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -61,7 +62,7 @@ func (p *Pipeline) previousSelectedModel(ctx context.Context, sessionID, current
 		  LIMIT 1`,
 		sessionID, currentTurnID,
 	).Scan(&previous)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
 	if err != nil || !previous.Valid {

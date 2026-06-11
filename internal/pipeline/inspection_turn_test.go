@@ -2,24 +2,35 @@ package pipeline
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
+func platformTestPath(parts ...string) string {
+	root := string(filepath.Separator)
+	if volume := filepath.VolumeName(os.TempDir()); volume != "" {
+		root = volume + string(filepath.Separator)
+	}
+	return filepath.Join(append([]string{root}, parts...)...)
+}
+
 func TestResolveInspectionTarget_DesktopVaultAlias(t *testing.T) {
+	workspace := platformTestPath("Users", "jmachen", ".roboticus", "workspace")
+	desktopVault := platformTestPath("Users", "jmachen", "Desktop", "My Vault")
 	resolution := ResolveInspectionTarget(
 		"Please give me the briefest summary you can of the contents of the vault on my Desktop",
-		"/Users/jmachen/.roboticus/workspace",
+		workspace,
 		[]string{
-			"/Users/jmachen/Desktop/My Vault",
-			"/Users/jmachen/.roboticus/workspace/Vault",
+			desktopVault,
+			filepath.Join(workspace, "Vault"),
 		},
 	)
 
 	if resolution.ClarificationRequired {
 		t.Fatal("desktop vault alias should resolve without clarification")
 	}
-	if len(resolution.ResolvedPaths) != 1 || resolution.ResolvedPaths[0] != "/Users/jmachen/Desktop/My Vault" {
+	if len(resolution.ResolvedPaths) != 1 || resolution.ResolvedPaths[0] != desktopVault {
 		t.Fatalf("resolved paths = %v, want Desktop vault", resolution.ResolvedPaths)
 	}
 	if resolution.PromptSummary == "" {
@@ -28,51 +39,56 @@ func TestResolveInspectionTarget_DesktopVaultAlias(t *testing.T) {
 }
 
 func TestResolveInspectionTarget_ExplicitAllowedPath(t *testing.T) {
+	workspace := platformTestPath("Users", "jmachen", ".roboticus", "workspace")
+	codeRoot := platformTestPath("Users", "jmachen", "code")
 	resolution := ResolveInspectionTarget(
-		"what about a list of the projects in /Users/jmachen/code ?",
-		"/Users/jmachen/.roboticus/workspace",
+		"what about a list of the projects in "+codeRoot+" ?",
+		workspace,
 		[]string{
-			"/Users/jmachen/Desktop/My Vault",
-			"/Users/jmachen/code",
+			platformTestPath("Users", "jmachen", "Desktop", "My Vault"),
+			codeRoot,
 		},
 	)
 
 	if resolution.ClarificationRequired {
 		t.Fatal("explicit allowed path should resolve without clarification")
 	}
-	if len(resolution.ResolvedPaths) != 1 || resolution.ResolvedPaths[0] != "/Users/jmachen/code" {
-		t.Fatalf("resolved paths = %v, want /Users/jmachen/code", resolution.ResolvedPaths)
+	if len(resolution.ResolvedPaths) != 1 || resolution.ResolvedPaths[0] != codeRoot {
+		t.Fatalf("resolved paths = %v, want %s", resolution.ResolvedPaths, codeRoot)
 	}
 }
 
 func TestResolveInspectionTarget_PathClarificationFollowup(t *testing.T) {
-	content := "are you sure about that? the vault in question is at /Users/jmachen/Desktop My Vault"
+	workspace := platformTestPath("Users", "jmachen", ".roboticus", "workspace")
+	desktopVault := platformTestPath("Users", "jmachen", "Desktop", "My Vault")
+	content := "are you sure about that? the vault in question is at " + strings.Replace(desktopVault, string(filepath.Separator)+"My Vault", " My Vault", 1)
 	if !looksLikeFocusedInspectionTurn(content) {
 		t.Fatal("path clarification follow-up should stay on focused inspection path")
 	}
 	resolution := ResolveInspectionTarget(
 		content,
-		"/Users/jmachen/.roboticus/workspace",
+		workspace,
 		[]string{
-			"/Users/jmachen/Desktop/My Vault",
-			"/Users/jmachen/.roboticus/workspace/Vault",
+			desktopVault,
+			filepath.Join(workspace, "Vault"),
 		},
 	)
 	if resolution.ClarificationRequired {
 		t.Fatal("path clarification follow-up should resolve without clarification")
 	}
-	if len(resolution.ResolvedPaths) != 1 || resolution.ResolvedPaths[0] != "/Users/jmachen/Desktop/My Vault" {
-		t.Fatalf("resolved paths = %v, want /Users/jmachen/Desktop/My Vault", resolution.ResolvedPaths)
+	if len(resolution.ResolvedPaths) != 1 || resolution.ResolvedPaths[0] != desktopVault {
+		t.Fatalf("resolved paths = %v, want %s", resolution.ResolvedPaths, desktopVault)
 	}
 }
 
 func TestResolveInspectionTarget_AmbiguousVaultRequestsClarification(t *testing.T) {
+	workspace := platformTestPath("Users", "jmachen", ".roboticus", "workspace")
 	resolution := ResolveInspectionTarget(
 		"what's in the vault?",
-		"/Users/jmachen/.roboticus/workspace",
+		workspace,
 		[]string{
-			"/Users/jmachen/Desktop/My Vault",
-			"/Users/jmachen/.roboticus/workspace/Vault",
+			platformTestPath("Users", "jmachen", "Desktop", "My Vault"),
+			filepath.Join(workspace, "Vault"),
 		},
 	)
 
@@ -85,23 +101,25 @@ func TestResolveInspectionTarget_AmbiguousVaultRequestsClarification(t *testing.
 }
 
 func TestResolveInspectionTarget_CodeFolderAlias(t *testing.T) {
+	workspace := platformTestPath("Users", "jmachen", ".roboticus", "workspace")
+	codeRoot := platformTestPath("Users", "jmachen", "code")
 	content := "Duncan, what are the ten most recently update projects in my code folder?"
 	if !looksLikeFocusedInspectionTurn(content) {
 		t.Fatal("code folder inventory question should stay on focused inspection path")
 	}
 	resolution := ResolveInspectionTarget(
 		content,
-		"/Users/jmachen/.roboticus/workspace",
+		workspace,
 		[]string{
-			"/Users/jmachen/Desktop/My Vault",
-			"/Users/jmachen/code",
+			platformTestPath("Users", "jmachen", "Desktop", "My Vault"),
+			codeRoot,
 		},
 	)
 	if resolution.ClarificationRequired {
 		t.Fatal("code folder alias should resolve without clarification")
 	}
-	if len(resolution.ResolvedPaths) != 1 || resolution.ResolvedPaths[0] != "/Users/jmachen/code" {
-		t.Fatalf("resolved paths = %v, want /Users/jmachen/code", resolution.ResolvedPaths)
+	if len(resolution.ResolvedPaths) != 1 || resolution.ResolvedPaths[0] != codeRoot {
+		t.Fatalf("resolved paths = %v, want %s", resolution.ResolvedPaths, codeRoot)
 	}
 }
 
@@ -116,10 +134,10 @@ func TestResolveInspectionTarget_TildeHomeAlias(t *testing.T) {
 	}
 	resolution := ResolveInspectionTarget(
 		content,
-		"/Users/jmachen/.roboticus/workspace",
+		platformTestPath("Users", "jmachen", ".roboticus", "workspace"),
 		[]string{
-			"/Users/jmachen/Desktop/My Vault",
-			"/Users/jmachen/code",
+			platformTestPath("Users", "jmachen", "Desktop", "My Vault"),
+			platformTestPath("Users", "jmachen", "code"),
 			home,
 		},
 	)
@@ -136,15 +154,15 @@ func TestResolveInspectionTarget_TildeProjectDoesNotSwallowTrailingProse(t *test
 	if err != nil || home == "" {
 		t.Fatalf("UserHomeDir() failed: %v", err)
 	}
-	want := home + "/code/roboticus"
+	want := filepath.Join(home, "code", "roboticus")
 	content := "Please review all of the subdirectories associated with the project at ~/code/roboticus and try to locate the architecture documentation."
 	if !looksLikeFocusedInspectionTurn(content) {
 		t.Fatal("repo architecture review should stay on focused inspection path")
 	}
 	resolution := ResolveInspectionTarget(
 		content,
-		"/Users/jmachen/.roboticus/workspace",
-		[]string{home + "/code"},
+		platformTestPath("Users", "jmachen", ".roboticus", "workspace"),
+		[]string{filepath.Join(home, "code")},
 	)
 	if resolution.ClarificationRequired {
 		t.Fatal("tilde project path should resolve without clarification")
@@ -158,16 +176,19 @@ func TestResolveInspectionTarget_TildeProjectDoesNotSwallowTrailingProse(t *test
 }
 
 func TestResolveInspectionTarget_ExplicitPathDoesNotSwallowTrailingReportProse(t *testing.T) {
-	content := "Pause that topic and count markdown files recursively in /Users/jmachen/code/roboticus/docs. Report the count and the tool-backed method."
+	workspace := platformTestPath("Users", "jmachen", ".roboticus", "workspace")
+	codeRoot := platformTestPath("Users", "jmachen", "code")
+	docsRoot := filepath.Join(codeRoot, "roboticus", "docs")
+	content := "Pause that topic and count markdown files recursively in " + docsRoot + ". Report the count and the tool-backed method."
 	resolution := ResolveInspectionTarget(
 		content,
-		"/Users/jmachen/.roboticus/workspace",
-		[]string{"/Users/jmachen/code"},
+		workspace,
+		[]string{codeRoot},
 	)
 	if resolution.ClarificationRequired {
 		t.Fatal("explicit docs path should resolve without clarification")
 	}
-	want := "/Users/jmachen/code/roboticus/docs"
+	want := docsRoot
 	if len(resolution.ResolvedPaths) != 1 || resolution.ResolvedPaths[0] != want {
 		t.Fatalf("resolved paths = %v, want %q", resolution.ResolvedPaths, want)
 	}
@@ -193,20 +214,22 @@ func TestLooksLikeFocusedInspectionTurn_ReturnToTopicUsesPriorToolFactsIsSynthes
 }
 
 func TestResolveFilesystemDestination_DesktopVaultAlias(t *testing.T) {
+	workspace := platformTestPath("Users", "jmachen", ".roboticus", "workspace")
+	desktopVault := platformTestPath("Users", "jmachen", "Desktop", "My Vault")
 	resolution := ResolveFilesystemDestination(
 		"write the report as a new document to my obsidian vault on my desktop",
-		"/Users/jmachen/.roboticus/workspace",
+		workspace,
 		[]string{
-			"/Users/jmachen/Desktop/My Vault",
-			"/Users/jmachen/code",
-			"/Users/jmachen/.roboticus/workspace/Vault",
+			desktopVault,
+			platformTestPath("Users", "jmachen", "code"),
+			filepath.Join(workspace, "Vault"),
 		},
-		"/Users/jmachen/.roboticus/workspace/Vault",
+		filepath.Join(workspace, "Vault"),
 	)
 	if resolution.ClarificationRequired {
 		t.Fatal("desktop vault destination should resolve without clarification")
 	}
-	if resolution.ResolvedRoot != "/Users/jmachen/Desktop/My Vault" {
+	if resolution.ResolvedRoot != desktopVault {
 		t.Fatalf("resolved root = %q, want Desktop vault", resolution.ResolvedRoot)
 	}
 	if resolution.UseConfiguredVault {
@@ -215,19 +238,21 @@ func TestResolveFilesystemDestination_DesktopVaultAlias(t *testing.T) {
 }
 
 func TestResolveFilesystemDestination_ConfiguredVaultDefault(t *testing.T) {
+	workspace := platformTestPath("Users", "jmachen", ".roboticus", "workspace")
+	desktopVault := platformTestPath("Users", "jmachen", "Desktop", "My Vault")
 	resolution := ResolveFilesystemDestination(
 		"Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault",
-		"/Users/jmachen/.roboticus/workspace",
+		workspace,
 		[]string{
-			"/Users/jmachen/Desktop/My Vault",
-			"/Users/jmachen/.roboticus/workspace/Vault",
+			desktopVault,
+			filepath.Join(workspace, "Vault"),
 		},
-		"/Users/jmachen/Desktop/My Vault",
+		desktopVault,
 	)
 	if resolution.ClarificationRequired {
 		t.Fatal("configured Obsidian vault destination should resolve without clarification")
 	}
-	if resolution.ResolvedRoot != "/Users/jmachen/Desktop/My Vault" {
+	if resolution.ResolvedRoot != desktopVault {
 		t.Fatalf("resolved root = %q, want configured Desktop vault", resolution.ResolvedRoot)
 	}
 	if !resolution.UseConfiguredVault {
@@ -236,18 +261,20 @@ func TestResolveFilesystemDestination_ConfiguredVaultDefault(t *testing.T) {
 }
 
 func TestResolveFilesystemDestination_ExplicitConfiguredVaultPathWinsBeforeDesktopAlias(t *testing.T) {
+	workspace := platformTestPath("Users", "jmachen", ".roboticus", "workspace")
+	desktopVault := platformTestPath("Users", "jmachen", "Desktop", "My Vault")
 	resolution := ResolveFilesystemDestination(
-		"Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault at /Users/jmachen/Desktop/My Vault",
-		"/Users/jmachen/.roboticus/workspace",
+		"Using only publicly available information, produce a detailed dossier of me and write it to my Obsidian vault at "+desktopVault,
+		workspace,
 		[]string{
-			"/Users/jmachen/.roboticus/workspace/Vault",
+			filepath.Join(workspace, "Vault"),
 		},
-		"/Users/jmachen/Desktop/My Vault",
+		desktopVault,
 	)
 	if resolution.ClarificationRequired {
 		t.Fatal("explicit configured vault path should resolve without clarification")
 	}
-	if resolution.ResolvedRoot != "/Users/jmachen/Desktop/My Vault" {
+	if resolution.ResolvedRoot != desktopVault {
 		t.Fatalf("resolved root = %q, want configured Desktop vault", resolution.ResolvedRoot)
 	}
 	if !resolution.UseConfiguredVault {
@@ -256,19 +283,21 @@ func TestResolveFilesystemDestination_ExplicitConfiguredVaultPathWinsBeforeDeskt
 }
 
 func TestResolveSourceCodeTarget_CurrentRepoRoot(t *testing.T) {
+	codeRoot := platformTestPath("Users", "jmachen", "code")
+	currentRoot := filepath.Join(codeRoot, "roboticus-v1.0.8-verifier")
 	content := "Refactor the configuration parser to support hot-reload with validation, rollback on failure, and emit structured change events."
 	if !looksLikeSourceBackedCodeTask(content) {
 		t.Fatal("source-backed refactor prompt should be detected")
 	}
 	resolution := ResolveSourceCodeTarget(
 		content,
-		"/Users/jmachen/code/roboticus-v1.0.8-verifier",
+		currentRoot,
 		[]string{
-			"/Users/jmachen/Desktop/My Vault",
-			"/Users/jmachen/code",
+			platformTestPath("Users", "jmachen", "Desktop", "My Vault"),
+			codeRoot,
 		},
 	)
-	if resolution.ResolvedRoot != "/Users/jmachen/code/roboticus-v1.0.8-verifier" {
+	if resolution.ResolvedRoot != currentRoot {
 		t.Fatalf("resolved root = %q", resolution.ResolvedRoot)
 	}
 	if resolution.PromptSummary == "" {

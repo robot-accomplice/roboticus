@@ -32,6 +32,14 @@ func stubResourceSamplerForTest(t *testing.T) {
 	t.Cleanup(restore)
 }
 
+type recordingTopicNotifier struct {
+	topics []string
+}
+
+func (r *recordingTopicNotifier) NotifyTopicChanged(topic string) {
+	r.topics = append(r.topics, topic)
+}
+
 func stubModelStateSamplerForTest(t *testing.T) {
 	t.Helper()
 	restore := modelstate.SetSamplerForTests(func(_ context.Context, _ *core.Config, model string) modelstate.Snapshot {
@@ -326,8 +334,9 @@ func TestExerciseRunLifecycleRoutes_PersistHistory(t *testing.T) {
 	stubResourceSamplerForTest(t)
 	stubModelStateSamplerForTest(t)
 	store := testutil.TempStore(t)
+	notifier := &recordingTopicNotifier{}
 
-	start := StartExerciseRun(store, &core.Config{Models: core.ModelsConfig{Policy: map[string]core.ModelPolicyConfig{}}})
+	start := StartExerciseRun(store, &core.Config{Models: core.ModelsConfig{Policy: map[string]core.ModelPolicyConfig{}}}, notifier)
 	req := httptest.NewRequest(http.MethodPost, "/api/models/exercise/runs", strings.NewReader(`{"initiator":"cli","models":["ollama/gemma4","ollama/phi4-mini:latest"],"iterations":2,"config_fingerprint":"abc","git_revision":"deadbeef"}`))
 	rec := httptest.NewRecorder()
 	start.ServeHTTP(rec, req)
@@ -340,7 +349,7 @@ func TestExerciseRunLifecycleRoutes_PersistHistory(t *testing.T) {
 		t.Fatal("missing run_id")
 	}
 
-	appendResult := AppendExerciseRunResult(store)
+	appendResult := AppendExerciseRunResult(store, notifier)
 	req = httptest.NewRequest(http.MethodPost, "/api/models/exercise/runs/"+runID+"/results", strings.NewReader(`{"turn_id":"turn-hello","model":"ollama/gemma4","intent_class":"CONVERSATION","complexity":"simple","prompt":"Say hello.","content":"hello","quality":0.9,"latency_ms":1234,"passed":true,"result_class":"clean_pass"}`))
 	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, func() *chi.Context {
 		routeCtx := chi.NewRouteContext()
@@ -366,7 +375,7 @@ func TestExerciseRunLifecycleRoutes_PersistHistory(t *testing.T) {
 
 	complete := CompleteExerciseRun(store, &core.Config{Providers: map[string]core.ProviderConfig{
 		"ollama": {URL: "http://localhost:11434", Format: "ollama", IsLocal: true},
-	}})
+	}}, notifier)
 	req = httptest.NewRequest(http.MethodPost, "/api/models/exercise/runs/"+runID+"/complete", strings.NewReader(`{"status":"completed","models":["ollama/gemma4","ollama/phi4-mini:latest"]}`))
 	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, func() *chi.Context {
 		routeCtx := chi.NewRouteContext()
@@ -401,6 +410,9 @@ func TestExerciseRunLifecycleRoutes_PersistHistory(t *testing.T) {
 	}
 	if results != 1 {
 		t.Fatalf("results = %d, want 1", results)
+	}
+	if got := strings.Join(notifier.topics, ","); got != "stats,stats,stats" {
+		t.Fatalf("notified topics = %q, want stats after start, append, and complete", got)
 	}
 }
 

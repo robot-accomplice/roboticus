@@ -1,5 +1,32 @@
 package core
 
+const (
+	DefaultVoiceSTTBackend    = "openai"
+	DefaultVoiceTTSBackend    = "openai"
+	DefaultVoiceSTTModel      = "whisper-large-v3"
+	DefaultVoiceTTSModel      = "tts-1"
+	DefaultVoiceTTSVoice      = "alloy"
+	DefaultVoiceAPIBaseURL    = "https://api.openai.com/v1"
+	DefaultVoiceSampleRate    = 16000
+	DefaultVoiceMinConfidence = 0.0
+
+	DefaultCameraProvider       = "runtime"
+	DefaultCameraRequireConsent = true
+	DefaultCameraMaxBytes       = 10 << 20
+	DefaultCameraRetention      = CameraRetentionEphemeral
+
+	CameraRetentionUnknown   = "unknown"
+	CameraRetentionEphemeral = "ephemeral"
+	CameraRetentionPersisted = "persisted"
+	CameraRetentionRedacted  = "redacted"
+
+	DefaultBrowserBackend = "native_cdp"
+
+	MailSecurityAuto  = "auto"
+	MailSecurityTLS   = "tls"
+	MailSecurityPlain = "plain"
+)
+
 // MultimodalConfig holds multimodal input settings.
 type MultimodalConfig struct {
 	VisionEnabled        bool   `json:"vision_enabled" toml:"vision_enabled" mapstructure:"vision_enabled"`
@@ -12,6 +39,18 @@ type MultimodalConfig struct {
 	TranscriptionModel   string `json:"transcription_model" toml:"transcription_model" mapstructure:"transcription_model"`
 	AutoTranscribeAudio  bool   `json:"auto_transcribe_audio" toml:"auto_transcribe_audio" mapstructure:"auto_transcribe_audio"`
 	AutoDescribeImages   bool   `json:"auto_describe_images" toml:"auto_describe_images" mapstructure:"auto_describe_images"`
+}
+
+// CameraConfig holds permissioned runtime camera capture settings.
+// Capture providers plug into the runtime camera service; connectors and
+// dashboards only transport consented frames or requests.
+type CameraConfig struct {
+	Enabled          bool   `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	DefaultProvider  string `json:"default_provider" toml:"default_provider" mapstructure:"default_provider"`
+	DefaultDeviceID  string `json:"default_device_id,omitempty" toml:"default_device_id" mapstructure:"default_device_id"`
+	RequireConsent   bool   `json:"require_consent" toml:"require_consent" mapstructure:"require_consent"`
+	MaxCaptureBytes  int64  `json:"max_capture_bytes" toml:"max_capture_bytes" mapstructure:"max_capture_bytes"`
+	DefaultRetention string `json:"default_retention" toml:"default_retention" mapstructure:"default_retention"`
 }
 
 // SkillsConfig holds skill discovery and sandbox settings.
@@ -100,15 +139,18 @@ type BrowserConfig struct {
 	TimeoutSeconds int    `json:"timeout_seconds" toml:"timeout_seconds" mapstructure:"timeout_seconds"`
 	ProfileDir     string `json:"profile_dir,omitempty" toml:"profile_dir" mapstructure:"profile_dir"`
 	ExecutablePath string `json:"executable_path,omitempty" toml:"executable_path" mapstructure:"executable_path"`
+	Backend        string `json:"backend" toml:"backend" mapstructure:"backend"`
+	CarbonylPath   string `json:"carbonyl_path,omitempty" toml:"carbonyl_path" mapstructure:"carbonyl_path"`
+	CarbonylArgs   string `json:"carbonyl_args,omitempty" toml:"carbonyl_args" mapstructure:"carbonyl_args"`
 	Headless       bool   `json:"headless" toml:"headless" mapstructure:"headless"`
 }
 
-const DefaultWebSearchURL = "https://html.duckduckgo.com/html/"
+const DefaultWebSearchURL = ""
 
 // WebToolsConfig holds settings for the web_search, http_fetch, and ghola
-// builtin tools. Public web discovery is enabled by default through
-// web_search; broader raw fetch/browser-like tools remain opt-in.
-// WebSearchURL may point at SearXNG-compatible JSON or an HTML search endpoint.
+// builtin tools. Public web discovery requires an explicitly configured JSON
+// search API/gateway; consumer search-result pages are not a stable tool
+// surface. Broader raw fetch/browser-like tools remain opt-in.
 //
 // GholaPath is the ghola binary name (looked up on PATH) or an absolute path;
 // empty means "ghola".
@@ -210,6 +252,11 @@ type BackupsConfig struct {
 	Directory                       string `json:"directory" toml:"directory" mapstructure:"directory"`
 	DatabaseSnapshotIntervalMinutes int    `json:"database_snapshot_interval_minutes" toml:"database_snapshot_interval_minutes" mapstructure:"database_snapshot_interval_minutes"`
 	IntegrityCheckIntervalMinutes   int    `json:"integrity_check_interval_minutes" toml:"integrity_check_interval_minutes" mapstructure:"integrity_check_interval_minutes"`
+}
+
+// MechanicConfig holds local repair and quarantine settings.
+type MechanicConfig struct {
+	QuarantineRetentionDays int `json:"quarantine_retention_days" toml:"quarantine_retention_days" mapstructure:"quarantine_retention_days"`
 }
 
 // ContextBudgetConfig holds per-layer context budget settings.

@@ -32,6 +32,8 @@ echo "2) Bounded fuzz targets (${FUZZ_SECONDS}s per target)"
 FUZZ_TARGETS=(
   "FuzzInjectionDetector_CheckInput:./internal/agent/"
   "FuzzInjectionDetector_Sanitize:./internal/agent/"
+  "FuzzWebSourceFingerprint:./internal/agent/tools/"
+  "FuzzWebEvidenceSummaryLineNeverLeaksMarkup:./internal/pipeline/"
   "FuzzTelegramFormatter:./internal/channel/"
   "FuzzSignalFormatter:./internal/channel/"
   "FuzzWhatsAppFormatter:./internal/channel/"

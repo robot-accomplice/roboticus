@@ -1,6 +1,9 @@
 package pipeline
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestGuardContext_HasIntent(t *testing.T) {
 	ctx := &GuardContext{Intents: []string{"execution", "tool_request"}}
@@ -24,6 +27,48 @@ func TestGuardContext_HasToolResult(t *testing.T) {
 	}
 	if ctx.HasToolResult("web_search") {
 		t.Error("should not find web_search tool result")
+	}
+}
+
+func TestToolResultSignalsFailure_HTTPErrorStatus(t *testing.T) {
+	cases := []struct {
+		name string
+		out  string
+		want bool
+	}{
+		{
+			name: "http 404 status line",
+			out:  "HTTP/1.1 404 Not Found\nServer: cloudflare\n",
+			want: true,
+		},
+		{
+			name: "http 500 compact status line",
+			out:  "HTTP 500 Internal Server Error\n",
+			want: true,
+		},
+		{
+			name: "http 200 remains success",
+			out:  "HTTP 200 200 OK\nContent-Type: text/html\n<html>ok</html>",
+			want: false,
+		},
+		{
+			name: "killed tool process is failure",
+			out:  "signal: killed",
+			want: true,
+		},
+		{
+			name: "plain text unchanged",
+			out:  "retrieved page body without explicit status",
+			want: false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := toolResultSignalsFailure(ToolResultEntry{ToolName: "ghola", Output: tc.out})
+			if got != tc.want {
+				t.Fatalf("toolResultSignalsFailure() = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 
@@ -66,10 +111,10 @@ func TestFullGuardChain_Length(t *testing.T) {
 
 func TestStreamGuardChain_Length(t *testing.T) {
 	chain := StreamGuardChain()
-	// Streaming chain includes clarification-deflection protection in addition
-	// to the lightweight truth/behavior guards.
-	if len(chain.guards) != 7 {
-		t.Errorf("stream chain has %d guards, want 7", len(chain.guards))
+	// Streaming chain includes output-contract and clarification-deflection
+	// protection in addition to the lightweight truth/behavior guards.
+	if len(chain.guards) != 8 {
+		t.Errorf("stream chain has %d guards, want 8", len(chain.guards))
 	}
 }
 
@@ -117,55 +162,33 @@ If that's not quite right, could you remind me what we were last talking about? 
 	}
 }
 
-func TestInternalProtocolGuardRejectsRawToolInvocation(t *testing.T) {
-	g := &InternalProtocolGuard{}
-	result := g.Check(`<invoke name="ghola">
-<parameter name="url" string="true">https://example.com</parameter>
-</invoke>`)
-	if result.Passed {
-		t.Fatal("raw tool invocation XML should not be user-facing output")
-	}
-	if !result.Retry {
-		t.Fatal("raw tool invocation leak should request retry")
-	}
-}
-
-func TestInternalProtocolGuardRejectsRawToolCallsBlock(t *testing.T) {
-	g := &InternalProtocolGuard{}
-	result := g.Check(`<tool_calls>
-<toolcall name="fetchurl">
-<url>https://roboticus.ai</url>
-</tool_call>
-</tool_calls>`)
-	if result.Passed {
-		t.Fatal("raw tool_calls XML should not be user-facing output")
-	}
-	if !result.Retry {
-		t.Fatal("raw tool_calls leak should request retry")
-	}
-}
-
-func TestInternalProtocolGuardRejectsRawDSMLToolCallsBlock(t *testing.T) {
-	g := &InternalProtocolGuard{}
-	result := g.Check(`<｜｜DSML｜｜tool_calls>
-<｜｜DSML｜｜invoke name="get_runtime_context"/>
-</｜｜DSML｜｜tool_calls>`)
-	if result.Passed {
-		t.Fatal("raw DSML tool_calls should not be user-facing output")
-	}
-	if !result.Retry {
-		t.Fatal("raw DSML tool_calls leak should request retry")
-	}
-}
-
-func TestInternalProtocolGuardRejectsAnyRawXMLOutsideCodeBlock(t *testing.T) {
+func TestInternalProtocolGuardAllowsNonToolCallXML(t *testing.T) {
 	g := &InternalProtocolGuard{}
 	result := g.Check("Here is the result: <note status=\"draft\">ready</note>")
+	if !result.Passed {
+		t.Fatalf("non-tool_call XML should pass, got reason: %s", result.Reason)
+	}
+}
+
+func TestInternalProtocolGuardRejectsRawToolCallProtocol(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	result := g.Check(`<tool_call name="bash" arguments="{&quot;command&quot;:&quot;curl https://example.com&quot;}"/>`)
 	if result.Passed {
-		t.Fatal("raw XML outside fenced code block should not be user-facing output")
+		t.Fatal("raw tool_call protocol should not be user-facing output")
 	}
 	if !result.Retry {
-		t.Fatal("raw XML leak should request retry")
+		t.Fatal("raw tool_call leak should request retry")
+	}
+}
+
+func TestInternalProtocolGuardRejectsInternalExecutionStateLeak(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	result := g.Check("Observation mode: tools disabled, delivering finalization.\n\nHere is the answer.")
+	if result.Passed {
+		t.Fatal("internal execution-state text should not be user-facing output")
+	}
+	if !result.Retry {
+		t.Fatal("internal execution-state leak should request retry")
 	}
 }
 
@@ -174,6 +197,95 @@ func TestInternalProtocolGuardAllowsXMLInsideFencedCodeBlock(t *testing.T) {
 	result := g.Check("Example:\n```xml\n<note status=\"draft\">ready</note>\n```")
 	if !result.Passed {
 		t.Fatalf("XML inside fenced code block should pass, got reason: %s", result.Reason)
+	}
+}
+
+func TestInternalProtocolGuardRejectsRawToolInvocationJSON(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	result := g.Check(`I need to search first.
+
+[{"type": "tool_call", "name": "query_knowledge_graph", "arguments": {"operation": "path"}}]`)
+	if result.Passed {
+		t.Fatal("raw JSON tool_call invocation should not be user-facing output")
+	}
+	if !result.Retry {
+		t.Fatal("raw JSON tool_call invocation leak should request retry")
+	}
+}
+
+func TestInternalProtocolGuardRejectsRawToolCallSentinel(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	result := g.Check(`<|tool_call|>Retrieving a section from your directories as requested...`)
+	if result.Passed {
+		t.Fatal("raw local-model tool call sentinel should not be user-facing output")
+	}
+	if !result.Retry {
+		t.Fatal("raw local-model tool call sentinel leak should request retry")
+	}
+}
+
+func TestInternalProtocolGuardRejectsRawFunctionCallsXML(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	result := g.Check(`<function_calls><invoke name="get_runtime_context"/></function_calls>`)
+	if result.Passed {
+		t.Fatal("raw function_calls XML should not be user-facing output")
+	}
+	if !result.Retry {
+		t.Fatal("raw function_calls XML leak should request retry")
+	}
+}
+
+func TestInternalProtocolGuardRejectsSelectedToolXMLTag(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	result := g.CheckWithContext(
+		`<get_runtime_context><observation>workspace root: /tmp/example</observation></get_runtime_context>`,
+		&GuardContext{SelectedToolNames: []string{"get_runtime_context"}},
+	)
+	if result.Passed {
+		t.Fatal("selected-tool XML tag should not be user-facing output")
+	}
+	if !result.Retry {
+		t.Fatal("selected-tool XML leak should request retry")
+	}
+}
+
+func TestInternalProtocolGuardRejectsToolShapedXMLTag(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	cases := []string{
+		`I'll inspect tools first. <search_available_tools><parameter name="query">database</parameter></search_available_tools>`,
+		`I'll run the command. <execute_command><command>get_runtime_context</command></execute_command>`,
+		`<get_runtime_context><path>.</path></get_runtime_context>`,
+		`<list_files><path>.</path></list_files>`,
+	}
+	for _, content := range cases {
+		result := g.Check(content)
+		if result.Passed {
+			t.Fatalf("tool-shaped XML tag should not be user-facing output: %s", content)
+		}
+		if !result.Retry {
+			t.Fatalf("tool-shaped XML leak should request retry: %s", content)
+		}
+	}
+}
+
+func TestInternalProtocolGuardRejectsHallucinatedToolProofMarker(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	result := g.Check(`I found docs/testing files.
+
+[Artifact-write tool invoked to add proof.]`)
+	if result.Passed {
+		t.Fatal("hallucinated bracketed tool-proof marker should not be user-facing output")
+	}
+	if !result.Retry {
+		t.Fatal("hallucinated bracketed tool-proof marker should request retry")
+	}
+}
+
+func TestInternalProtocolGuardAllowsToolInvocationJSONInsideFencedCodeBlock(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	result := g.Check("Example payload:\n```json\n[{\"name\":\"query_knowledge_graph\",\"arguments\":{\"operation\":\"path\"}}]\n```")
+	if !result.Passed {
+		t.Fatalf("JSON inside fenced code block should pass, got reason: %s", result.Reason)
 	}
 }
 
@@ -188,5 +300,25 @@ func TestInternalProtocolGuardRejectsHallucinatedInjectionAlert(t *testing.T) {
 	}
 	if !result.Retry {
 		t.Fatal("hallucinated injection alert should request retry")
+	}
+}
+
+func TestInternalProtocolGuardSanitizesBoundaryMarkerMentionWithoutAlert(t *testing.T) {
+	g := &InternalProtocolGuard{}
+	ctx := &GuardContext{
+		UserPrompt: "Give me three technical debt focus areas.",
+	}
+	result := g.CheckWithContext("Prompt complexity includes `[BOUNDARY:...]` sections and cross-referenced rules.", ctx)
+	if result.Passed {
+		t.Fatal("boundary marker mention should be rewritten, not passed raw")
+	}
+	if result.Retry {
+		t.Fatal("non-alert boundary marker mention should not force a retry")
+	}
+	if !strings.Contains(result.Content, "internal prompt boundary markers") {
+		t.Fatalf("sanitized content missing neutral replacement: %q", result.Content)
+	}
+	if strings.Contains(strings.ToLower(result.Content), "[boundary:") {
+		t.Fatalf("sanitized content still leaks boundary marker: %q", result.Content)
 	}
 }

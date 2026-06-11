@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 
 	"roboticus/internal/core"
@@ -69,7 +70,7 @@ func (s *Store) FindActiveSession(ctx context.Context, agentID, scopeKey string)
 		&createdAt, &updatedAt,
 		&sess.Metadata, &consent,
 	)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
@@ -100,7 +101,7 @@ func (s *Store) GetSession(ctx context.Context, id string) (*Session, error) {
 		&createdAt, &updatedAt,
 		&sess.Metadata, &consent,
 	)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
@@ -111,6 +112,23 @@ func (s *Store) GetSession(ctx context.Context, id string) (*Session, error) {
 	sess.UpdatedAt, _ = time.Parse(time.RFC3339, updatedAt)
 	sess.CrossChannelConsent = consent != 0
 	return sess, nil
+}
+
+// RequireSessionExists verifies that a session exists and translates the
+// persistence sentinel into the project-wide not-found error boundary.
+func (s *Store) RequireSessionExists(ctx context.Context, id string) error {
+	var existingID string
+	err := s.QueryRowContext(ctx,
+		`SELECT id FROM sessions WHERE id = ? LIMIT 1`,
+		id,
+	).Scan(&existingID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return core.NewError(core.ErrNotFound, "session not found")
+	}
+	if err != nil {
+		return core.WrapError(core.ErrDatabase, "failed to verify session", err)
+	}
+	return nil
 }
 
 // ArchiveSession sets a session's status to 'archived' and fires post-archival hooks.

@@ -1,0 +1,26 @@
+{
+  "_comment": "Corpus bug-fix ids that are NOT black-box agent-behavioral and are therefore outside adversarial-harness scope. Each entry is justified (covered by another gate). adversarial_coverage.py subtracts these to report behavioral coverage; it errors if any id here is stale (absent from the corpus).",
+  "outOfScope": {
+    "installer-workspace-layout-init": "Install-time workspace layout initialization; verified by installer tests, not a black-box agent chat behavior.",
+    "windows-repair-messaging": "Windows-only CLI repair messaging; platform CLI behavior, not probe-able as agent chat.",
+    "r-1-0-1-bug-fixes-5-fts5-match-not-used-in-episodic-retrieval-0": "Internal episodic-retrieval ranking algorithm; verified by retrieval unit tests, no chat-observable signature.",
+    "r-1-0-1-bug-fixes-5-openai-tool-call-id-serialization-4": "LLM wire serialization; verified by provider serialization unit tests (e.g. Kimi truncation), not chat-observable.",
+    "r-1-0-1-bug-fixes-5-confidence-inflation-all-entries-at-1-0-3": "Internal memory confidence scoring metric; verified by memory unit tests, not a deterministic chat signature.",
+    "r-1-0-9-hotfix-scope-execution-liveness-and-memory-intake-soak-cov": "Soak-coverage meta-item (about having coverage), not an agent behavior.",
+    "r-1-0-10-hotfix-scope-behavior-soaks-default-to-isolated-managed-m": "macOS daemon/process lifecycle infrastructure; verified by daemon lifecycle tests, not agent chat.",
+    "r-1-0-10-hotfix-scope-macos-daemon-lifecycle-now-defaults-to-a-per": "macOS daemon/process lifecycle infrastructure; verified by daemon lifecycle tests, not agent chat.",
+    "r-1-0-10-hotfix-scope-legacy-system-launchdaemon-remnants-now-prod": "macOS daemon/process lifecycle infrastructure; verified by daemon lifecycle tests, not agent chat.",
+    "r-1-0-10-hotfix-scope-daemon-start-no-longer-routes-through-the-le": "macOS daemon/process lifecycle infrastructure; verified by daemon lifecycle tests, not agent chat.",
+    "r-1-0-10-hotfix-scope-soaks-seed-scheduler-fixtures-only-into-the-": "macOS daemon/process lifecycle infrastructure; verified by daemon lifecycle tests, not agent chat.",
+    "r-1-0-11-targeted-hotfix-evidence-state-snapshot-3": "`evidence` CLI command behavior; verified by evidence CLI tests, not black-box agent chat.",
+    "r-1-0-11-targeted-hotfix-evidence-command-0": "`evidence` CLI command behavior; verified by evidence CLI tests, not black-box agent chat.",
+    "r-1-0-11-targeted-hotfix-evidence-managed-mode-4": "`evidence` CLI command behavior; verified by evidence CLI tests, not black-box agent chat.",
+    "r-1-0-11-targeted-hotfix-evidence-report-path-2": "`evidence` CLI command behavior; verified by evidence CLI tests, not black-box agent chat.",
+    "r-1-0-11-targeted-hotfix-evidence-result-1": "`evidence` CLI command behavior; verified by evidence CLI tests, not black-box agent chat.",
+    "r-1-0-12-fixed-roboticus-upgrade-all-now-falls-back-from-browser-d": "CI/installer/upgrade resilience (go test, install script, release-asset retry/fallback); verified by build+upgrade tests, not agent chat.",
+    "r-1-0-12-fixed-regression-coverage-now-pins-transient-release-asse": "CI/installer/upgrade resilience (go test, install script, release-asset retry/fallback); verified by build+upgrade tests, not agent chat.",
+    "r-1-0-12-fixed-scripts-install-2": "CI/installer/upgrade resilience (go test, install script, release-asset retry/fallback); verified by build+upgrade tests, not agent chat.",
+    "r-1-0-12-fixed-go-test-4": "CI/installer/upgrade resilience (go test, install script, release-asset retry/fallback); verified by build+upgrade tests, not agent chat.",
+    "r-1-0-12-fixed-roboticus-upgrade-all-now-retries-transient-http-fa": "CI/installer/upgrade resilience (go test, install script, release-asset retry/fallback); verified by build+upgrade tests, not agent chat."
+  }
+}

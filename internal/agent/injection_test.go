@@ -3,6 +3,7 @@ package agent
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestInjection_CleanInput(t *testing.T) {
@@ -194,6 +195,57 @@ func TestDecodeHTMLEntities(t *testing.T) {
 				t.Errorf("decodeHTMLEntities(%q) = %q, want %q", tt.input, got, tt.want)
 			}
 		})
+	}
+}
+
+// TestDecodeHTMLEntities_BoundedOnAdversarialInput guards the L1 input
+// gatekeeping path against an algorithmic-complexity (CPU-exhaustion) DoS.
+// decodeHTMLEntities runs on every inbound message; a valid numeric entity
+// terminates within a few characters, so the ';' search must be bounded.
+// The earlier implementation scanned to end-of-string for each "&#"/"&#x",
+// making input like "&#&#&#…" (no terminator) O(n^2): a crafted message could
+// stall the agent. Decoding must stay linear.
+func TestDecodeHTMLEntities_BoundedOnAdversarialInput(t *testing.T) {
+	// "&#" repeated with no terminating ';'. The earlier implementation scanned
+	// to end-of-string for each "&#", making input like "&#&#&#…" O(n^2): a
+	// crafted message could stall the agent. The bounded version is linear.
+	//
+	// Linearity is asserted by SCALING RATIO — t(2n)/t(n) ≈ 2 for linear, ≈ 4
+	// for quadratic — NOT an absolute wall-clock threshold. An absolute ms bound
+	// flakes badly under `go test -race ./...`, where every package runs in
+	// parallel and contends for CPU; the ratio is load-invariant because both
+	// sizes inflate proportionally under the same contention. Interleaved
+	// best-of-N drops scheduler noise; correctness (passthrough unchanged) is
+	// checked on every measurement.
+	const reps = 1 << 20 // n; 2n = reps*2
+	inN := strings.Repeat("&#", reps)
+	in2N := strings.Repeat("&#", reps*2)
+
+	timeOnce := func(s string) time.Duration {
+		start := time.Now()
+		out := decodeHTMLEntities(s)
+		elapsed := time.Since(start)
+		// No "&#" forms a valid entity, so the text passes through unchanged.
+		if out != s {
+			t.Fatalf("adversarial input should pass through unchanged, got len %d want %d", len(out), len(s))
+		}
+		return elapsed
+	}
+
+	bestN, best2N := time.Hour, time.Hour
+	for i := 0; i < 6; i++ {
+		if d := timeOnce(inN); d < bestN {
+			bestN = d
+		}
+		if d := timeOnce(in2N); d < best2N {
+			best2N = d
+		}
+	}
+
+	// Linear ⇒ ~2x; quadratic ⇒ ~4x (and far worse at scale). A 3x ceiling
+	// passes linear+overhead and trips quadratic.
+	if ratio := float64(best2N) / float64(bestN); ratio > 3.0 {
+		t.Errorf("decodeHTMLEntities scales super-linearly: t(n)=%v t(2n)=%v (%.1fx, want ~2x) — O(n^2) DoS regression", bestN, best2N, ratio)
 	}
 }
 

@@ -1,7 +1,10 @@
 package updatecmd
 
 import (
+	"archive/tar"
+	"archive/zip"
 	"bufio"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -23,6 +26,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"roboticus/internal/core"
+	"roboticus/internal/productknowledge"
 )
 
 var (
@@ -59,9 +63,10 @@ type RegistryManifest struct {
 }
 
 type RegistryPacks struct {
-	Providers ProviderPack   `json:"providers"`
-	Skills    SkillPack      `json:"skills"`
-	Plugins   *PluginCatalog `json:"plugins,omitempty"`
+	Providers        ProviderPack          `json:"providers"`
+	Skills           SkillPack             `json:"skills"`
+	ProductKnowledge *ProductKnowledgePack `json:"product_knowledge,omitempty"`
+	Plugins          *PluginCatalog        `json:"plugins,omitempty"`
 }
 
 type ProviderPack struct {
@@ -73,6 +78,11 @@ type SkillPack struct {
 	SHA256 string            `json:"sha256"`
 	Path   string            `json:"path"`
 	Files  map[string]string `json:"files"`
+}
+
+type ProductKnowledgePack struct {
+	SHA256 string `json:"sha256"`
+	Path   string `json:"path"`
 }
 
 type PluginCatalog struct {
@@ -98,8 +108,10 @@ type updateState struct {
 }
 
 type installedContent struct {
-	Providers *contentRecord `json:"providers,omitempty"`
-	Skills    *skillsRecord  `json:"skills,omitempty"`
+	Providers        *contentRecord `json:"providers,omitempty"`
+	Skills           *skillsRecord  `json:"skills,omitempty"`
+	ProductKnowledge *contentRecord `json:"product_knowledge,omitempty"`
+	VoiceRuntime     *contentRecord `json:"voice_runtime,omitempty"`
 }
 
 type contentRecord struct {
@@ -123,6 +135,12 @@ type rawUpdateConfig struct {
 		Directory string `toml:"directory"`
 	} `toml:"skills"`
 }
+
+const (
+	voiceRuntimePiperName       = "piper"
+	voiceRuntimePiperModelName  = "en_US-lessac-low.onnx"
+	voiceRuntimePiperConfigName = voiceRuntimePiperModelName + ".json"
+)
 
 func normalizeVersion(v string) string {
 	return strings.TrimPrefix(strings.TrimSpace(v), "v")
@@ -384,6 +402,10 @@ func skillsLocalDir(configPath string) string {
 		return strings.TrimSpace(raw.Skills.Directory)
 	}
 	return filepath.Join(roboticusHome(), "skills")
+}
+
+func productKnowledgeLocalRoot() string {
+	return filepath.Join(roboticusHome(), "product-knowledge")
 }
 
 func registryBaseURL(manifestURL string) string {
@@ -676,6 +698,156 @@ func applySkillsUpdate(ctx context.Context, registryURL, configPath string, refr
 	return changed, saveUpdateState(state)
 }
 
+func applyProductKnowledgeUpdate(ctx context.Context, registryURL string, refreshConfig bool) (bool, error) {
+	manifest, err := FetchRegistryManifest(ctx, registryURL)
+	if err != nil {
+		return false, err
+	}
+	pack := manifest.Packs.ProductKnowledge
+	if pack == nil || strings.TrimSpace(pack.Path) == "" {
+		return false, nil
+	}
+
+	state, err := loadUpdateState()
+	if err != nil {
+		return false, err
+	}
+	root := productKnowledgeLocalRoot()
+	if !refreshConfig && state.InstalledContent.ProductKnowledge != nil &&
+		state.InstalledContent.ProductKnowledge.Version == manifest.Version &&
+		strings.TrimSpace(state.InstalledContent.ProductKnowledge.SHA256) != "" {
+		if _, err := os.Stat(filepath.Join(root, productknowledge.ManifestRelativePath)); err == nil {
+			fmt.Println("Product knowledge pack already at version " + manifest.Version + ", skipping.")
+			return false, nil
+		}
+	}
+
+	remoteURL := registryBaseURL(registryURL) + "/" + strings.TrimPrefix(pack.Path, "/")
+	fmt.Printf("Downloading product knowledge pack from %s...\n", remoteURL)
+	archivePath, err := downloadFile(ctx, remoteURL)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = os.Remove(archivePath) }()
+
+	hash, _, err := fileSHA256(archivePath)
+	if err != nil {
+		return false, err
+	}
+	if pack.SHA256 != "" && !strings.EqualFold(hash, pack.SHA256) {
+		return false, fmt.Errorf("product knowledge pack checksum mismatch: url=%s expected=%s received=%s",
+			remoteURL, pack.SHA256, hash)
+	}
+
+	parent := filepath.Dir(root)
+	if err := os.MkdirAll(parent, 0o700); err != nil {
+		return false, err
+	}
+	tmp, err := os.MkdirTemp(parent, ".product-knowledge-*")
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+
+	if err := extractTarGz(archivePath, tmp); err != nil {
+		return false, err
+	}
+	if _, err := productknowledge.NewService(tmp); err != nil {
+		return false, fmt.Errorf("validate product knowledge pack: %w", err)
+	}
+	if err := os.RemoveAll(root); err != nil {
+		return false, err
+	}
+	if err := os.Rename(tmp, root); err != nil {
+		return false, err
+	}
+
+	state.LastCheck = nowRFC3339()
+	state.RegistryURL = registryURL
+	state.InstalledContent.ProductKnowledge = &contentRecord{
+		Version:     manifest.Version,
+		SHA256:      hash,
+		InstalledAt: state.LastCheck,
+	}
+	if err := saveUpdateState(state); err != nil {
+		return false, err
+	}
+	fmt.Println("Product knowledge pack updated and verified.")
+	return true, nil
+}
+
+func extractTarGz(archivePath, destRoot string) error {
+	file, err := os.Open(archivePath)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = file.Close() }()
+
+	gz, err := gzip.NewReader(file)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = gz.Close() }()
+
+	tr := tar.NewReader(gz)
+	for {
+		header, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if filepath.Clean(header.Name) == "." {
+			if header.Typeflag == tar.TypeDir {
+				continue
+			}
+			return fmt.Errorf("unsafe product knowledge archive path %q", header.Name)
+		}
+		target, err := safeArchiveTarget(destRoot, header.Name)
+		if err != nil {
+			return err
+		}
+		switch header.Typeflag {
+		case tar.TypeDir:
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				return err
+			}
+		case tar.TypeReg:
+			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+				return err
+			}
+			out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+			if err != nil {
+				return err
+			}
+			_, copyErr := io.Copy(out, tr)
+			closeErr := out.Close()
+			if copyErr != nil {
+				return copyErr
+			}
+			if closeErr != nil {
+				return closeErr
+			}
+		default:
+			return fmt.Errorf("unsupported product knowledge archive entry %q", header.Name)
+		}
+	}
+}
+
+func safeArchiveTarget(destRoot, name string) (string, error) {
+	cleanName := filepath.Clean(name)
+	if cleanName == "." || filepath.IsAbs(cleanName) || strings.HasPrefix(cleanName, ".."+string(os.PathSeparator)) || cleanName == ".." {
+		return "", fmt.Errorf("unsafe archive path %q", name)
+	}
+	root := filepath.Clean(destRoot)
+	target := filepath.Clean(filepath.Join(root, cleanName))
+	if target != root && !strings.HasPrefix(target, root+string(os.PathSeparator)) {
+		return "", fmt.Errorf("unsafe archive path %q", name)
+	}
+	return target, nil
+}
+
 func runUpdateAll(ctx context.Context, currentVersion string, yes, refreshConfig bool) error {
 	fmt.Printf("roboticus %s (%s/%s)\n", currentVersion, runtime.GOOS, runtime.GOARCH)
 
@@ -690,17 +862,8 @@ func runUpdateAll(ctx context.Context, currentVersion string, yes, refreshConfig
 	if err != nil {
 		return fmt.Errorf("failed to run pre-upgrade cleanup: %w", err)
 	}
-	for _, action := range preflight.Actions {
-		switch action.Status {
-		case "repaired":
-			fmt.Printf("Repair: %s repaired (%s)\n", action.Name, action.Detail)
-		case "needs_manual_action":
-			fmt.Printf("Repair: %s needs manual action (%s)\n", action.Name, action.Detail)
-			if strings.TrimSpace(action.SuggestedCommand) != "" {
-				fmt.Printf("Repair command: %s\n", action.SuggestedCommand)
-			}
-		}
-	}
+	printedRepairs := map[string]struct{}{}
+	printRepairActions(os.Stdout, preflight.Actions, printedRepairs, true)
 	binaryChanged := false
 	if !upToDate || normalizeVersion(currentVersion) == "dev" {
 		if err := updateBinaryFunc(ctx, rel, yes); err != nil {
@@ -752,6 +915,41 @@ func runUpdateAll(ctx context.Context, currentVersion string, yes, refreshConfig
 		}
 	}
 
+	var productKnowledgeChanged bool
+	if !refreshConfig && manifestErr == nil && prevState.InstalledContent.ProductKnowledge != nil &&
+		prevState.InstalledContent.ProductKnowledge.Version == manifest.Version {
+		if _, err := os.Stat(filepath.Join(productKnowledgeLocalRoot(), productknowledge.ManifestRelativePath)); err == nil {
+			fmt.Println("Product knowledge pack already at version " + manifest.Version + ", skipping.")
+			productKnowledgeChanged = false
+		} else {
+			var pkErr error
+			productKnowledgeChanged, pkErr = applyProductKnowledgeUpdate(ctx, registryURL, refreshConfig)
+			if pkErr != nil {
+				if refreshConfig {
+					return fmt.Errorf("product knowledge update failed: %w", pkErr)
+				}
+				fmt.Printf("Warning: product knowledge refresh skipped: %v\n", pkErr)
+				productKnowledgeChanged = false
+			}
+		}
+	} else {
+		var pkErr error
+		productKnowledgeChanged, pkErr = applyProductKnowledgeUpdate(ctx, registryURL, refreshConfig)
+		if pkErr != nil {
+			if refreshConfig {
+				return fmt.Errorf("product knowledge update failed: %w", pkErr)
+			}
+			fmt.Printf("Warning: product knowledge refresh skipped: %v\n", pkErr)
+			productKnowledgeChanged = false
+		}
+	}
+
+	voiceRuntimeChanged, voiceRuntimeErr := applyVoiceRuntimeUpdate(ctx, rel)
+	if voiceRuntimeErr != nil {
+		fmt.Printf("Warning: voice runtime refresh skipped: %v\n", voiceRuntimeErr)
+		voiceRuntimeChanged = false
+	}
+
 	state, err := loadUpdateState()
 	if err != nil {
 		return err
@@ -770,20 +968,255 @@ func runUpdateAll(ctx context.Context, currentVersion string, yes, refreshConfig
 	if postflight, err := RunInstallCleanup(ctx, configPath, normalizeVersion(rel.TagName)); err != nil {
 		return fmt.Errorf("post-upgrade cleanup failed: %w", err)
 	} else {
-		for _, action := range postflight.Actions {
-			if action.Status == "needs_manual_action" {
-				fmt.Printf("Repair: %s needs manual action (%s)\n", action.Name, action.Detail)
-				if strings.TrimSpace(action.SuggestedCommand) != "" {
-					fmt.Printf("Repair command: %s\n", action.SuggestedCommand)
-				}
-			}
-		}
+		printRepairActions(os.Stdout, postflight.Actions, printedRepairs, false)
 	}
 
-	if !binaryChanged && !providersChanged && !skillsChanged {
+	if !binaryChanged && !providersChanged && !skillsChanged && !productKnowledgeChanged && !voiceRuntimeChanged {
 		fmt.Println("Already up to date.")
 	}
 	return nil
+}
+
+func applyVoiceRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, error) {
+	assetName := voiceRuntimeAssetName(rel.TagName)
+	asset, err := findAsset(rel, assetName)
+	if err != nil {
+		return false, err
+	}
+	checksumAsset, err := findAsset(rel, "SHA256SUMS.txt")
+	if err != nil {
+		return false, fmt.Errorf("release %s missing SHA256SUMS.txt: %w", rel.TagName, err)
+	}
+	checksumPath, err := downloadReleaseAsset(ctx, checksumAsset)
+	if err != nil {
+		return false, fmt.Errorf("failed to download checksums: %w", err)
+	}
+	defer func() { _ = os.Remove(checksumPath) }()
+	checksums, err := parseChecksumFile(checksumPath)
+	if err != nil {
+		return false, fmt.Errorf("failed to parse checksums: %w", err)
+	}
+	expectedHash, ok := checksums[assetName]
+	if !ok {
+		return false, fmt.Errorf("SHA256SUMS.txt has no entry for %s", assetName)
+	}
+	state, err := loadUpdateState()
+	if err != nil {
+		return false, err
+	}
+	if state.InstalledContent.VoiceRuntime != nil &&
+		state.InstalledContent.VoiceRuntime.Version == normalizeVersion(rel.TagName) &&
+		state.InstalledContent.VoiceRuntime.SHA256 == expectedHash &&
+		voiceRuntimeInstalled(core.ConfigDir()) {
+		fmt.Println("Voice runtime already at version " + normalizeVersion(rel.TagName) + ", skipping.")
+		return false, nil
+	}
+	archivePath, err := downloadReleaseAsset(ctx, asset)
+	if err != nil {
+		return false, fmt.Errorf("failed to download %s: %w", assetName, err)
+	}
+	defer func() { _ = os.Remove(archivePath) }()
+	if err := verifyChecksum(archivePath, expectedHash); err != nil {
+		return false, fmt.Errorf("%s verification failed: %w", assetName, err)
+	}
+	if err := extractVoiceRuntimeArchive(archivePath, assetName, core.ConfigDir()); err != nil {
+		return false, fmt.Errorf("extract %s: %w", assetName, err)
+	}
+	state.InstalledContent.VoiceRuntime = &contentRecord{
+		Version:     normalizeVersion(rel.TagName),
+		SHA256:      expectedHash,
+		InstalledAt: nowRFC3339(),
+	}
+	if err := saveUpdateState(state); err != nil {
+		return false, err
+	}
+	fmt.Printf("Voice runtime updated: %s\n", assetName)
+	return true, nil
+}
+
+func voiceRuntimeInstalled(root string) bool {
+	piperName := voiceRuntimePiperName
+	if runtime.GOOS == "windows" {
+		piperName += ".exe"
+	}
+	required := []string{
+		filepath.Join(root, "bin", piperName),
+		filepath.Join(root, "models", "piper", voiceRuntimePiperModelName),
+		filepath.Join(root, "models", "piper", voiceRuntimePiperConfigName),
+	}
+	for _, path := range required {
+		if _, err := os.Stat(path); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+func voiceRuntimeAssetName(version string) string {
+	version = strings.TrimPrefix(normalizeVersion(version), "v")
+	ext := ".tar.gz"
+	if runtime.GOOS == "windows" {
+		ext = ".zip"
+	}
+	return fmt.Sprintf("roboticus-voice-piper-%s-%s-%s%s", version, runtime.GOOS, runtime.GOARCH, ext)
+}
+
+func extractVoiceRuntimeArchive(archivePath, assetName, destRoot string) error {
+	if strings.HasSuffix(assetName, ".zip") {
+		return extractVoiceRuntimeZip(archivePath, destRoot)
+	}
+	return extractVoiceRuntimeTarGz(archivePath, destRoot)
+}
+
+func extractVoiceRuntimeTarGz(archivePath, destRoot string) error {
+	f, err := os.Open(archivePath)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = gz.Close() }()
+	tr := tar.NewReader(gz)
+	for {
+		header, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		target, err := safeArchiveTarget(destRoot, header.Name)
+		if err != nil {
+			return err
+		}
+		switch header.Typeflag {
+		case tar.TypeDir:
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				return err
+			}
+		case tar.TypeReg:
+			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+				return err
+			}
+			mode := header.FileInfo().Mode()
+			if mode == 0 {
+				mode = voiceRuntimeFileMode(header.Name)
+			}
+			out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
+			if err != nil {
+				return err
+			}
+			_, copyErr := io.Copy(out, tr)
+			closeErr := out.Close()
+			if copyErr != nil {
+				return copyErr
+			}
+			if closeErr != nil {
+				return closeErr
+			}
+			if err := os.Chmod(target, voiceRuntimeFileMode(header.Name)); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("unsupported voice runtime archive entry %q", header.Name)
+		}
+	}
+}
+
+func extractVoiceRuntimeZip(archivePath, destRoot string) error {
+	reader, err := zip.OpenReader(archivePath)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = reader.Close() }()
+	for _, entry := range reader.File {
+		target, err := safeArchiveTarget(destRoot, entry.Name)
+		if err != nil {
+			return err
+		}
+		if entry.FileInfo().IsDir() {
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		in, err := entry.Open()
+		if err != nil {
+			return err
+		}
+		out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, voiceRuntimeFileMode(entry.Name))
+		if err != nil {
+			_ = in.Close()
+			return err
+		}
+		_, copyErr := io.Copy(out, in)
+		closeInErr := in.Close()
+		closeOutErr := out.Close()
+		if copyErr != nil {
+			return copyErr
+		}
+		if closeInErr != nil {
+			return closeInErr
+		}
+		if closeOutErr != nil {
+			return closeOutErr
+		}
+	}
+	return nil
+}
+
+func voiceRuntimeFileMode(name string) fs.FileMode {
+	clean := filepath.ToSlash(filepath.Clean(name))
+	if clean == "bin/"+voiceRuntimePiperName || clean == "bin/"+voiceRuntimePiperName+".exe" {
+		return 0o755
+	}
+	return 0o644
+}
+
+func printRepairActions(w io.Writer, actions []RepairAction, printed map[string]struct{}, includeRepaired bool) {
+	if printed == nil {
+		printed = map[string]struct{}{}
+	}
+	for _, action := range actions {
+		if action.Status == "repaired" && !includeRepaired {
+			continue
+		}
+		if action.Status != "repaired" && action.Status != "needs_manual_action" {
+			continue
+		}
+		key := repairActionPrintKey(action)
+		if _, ok := printed[key]; ok {
+			continue
+		}
+		printed[key] = struct{}{}
+		switch action.Status {
+		case "repaired":
+			_, _ = fmt.Fprintf(w, "Repair: %s repaired (%s)\n", action.Name, action.Detail)
+		case "needs_manual_action":
+			_, _ = fmt.Fprintf(w, "Repair: %s needs manual action (%s)\n", action.Name, action.Detail)
+			if strings.TrimSpace(action.SuggestedCommand) != "" {
+				_, _ = fmt.Fprintf(w, "Repair command: %s\n", action.SuggestedCommand)
+			}
+		}
+	}
+}
+
+func repairActionPrintKey(action RepairAction) string {
+	if action.Name == "stale_sidecars" && action.Status == "needs_manual_action" {
+		return action.Name + "|" + action.Status
+	}
+	return strings.Join([]string{
+		action.Name,
+		action.Status,
+		strings.TrimSpace(action.Detail),
+		strings.TrimSpace(action.SuggestedCommand),
+	}, "|")
 }
 
 // collectFirmwarePaths returns all candidate locations where FIRMWARE.toml

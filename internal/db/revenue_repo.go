@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strings"
 )
 
@@ -409,7 +410,7 @@ func scanOpportunity(row *sql.Row) (*RevenueOpportunityRow, error) {
 		&r.RetainedEarningsUSDC, &taxDest, &settledAt,
 		&r.CreatedAt, &r.UpdatedAt,
 	)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {

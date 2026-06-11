@@ -38,6 +38,22 @@ func TestPresetBenchmark(t *testing.T) {
 	}
 }
 
+func TestLocalFirstPartyPresetsOnlyDifferByChannelLabel(t *testing.T) {
+	cli := PresetCLI()
+	for name, cfg := range map[string]Config{
+		"tui":   PresetTUI(),
+		"voice": PresetVoice(),
+	} {
+		if cfg.ChannelLabel != name {
+			t.Fatalf("%s preset channel label = %q", name, cfg.ChannelLabel)
+		}
+		cfg.ChannelLabel = cli.ChannelLabel
+		if !reflect.DeepEqual(cfg, cli) {
+			t.Fatalf("%s preset should only differ from CLI preset by channel label", name)
+		}
+	}
+}
+
 func TestPresetStreaming(t *testing.T) {
 	cfg := PresetStreaming()
 	if cfg.InferenceMode != InferenceStreaming {

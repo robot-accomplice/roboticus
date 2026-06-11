@@ -2,6 +2,7 @@ package wallet
 
 import (
 	"bytes"
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/ecdsa"
@@ -15,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -42,9 +44,12 @@ type WalletConfig struct {
 
 // Wallet manages an Ethereum-compatible HD wallet.
 type Wallet struct {
-	cfg        WalletConfig
-	privateKey *ecdsa.PrivateKey
-	address    string
+	cfg               WalletConfig
+	privateKey        *ecdsa.PrivateKey
+	address           string
+	txMu              sync.Mutex
+	nextPendingNonce  uint64
+	pendingNonceReady bool
 }
 
 // NewWallet creates or loads a wallet.
@@ -237,11 +242,16 @@ func deriveKeyHKDF(passphrase string, salt []byte) ([]byte, error) {
 
 // GetBalance queries the native balance via JSON-RPC.
 func (w *Wallet) GetBalance() (*big.Int, error) {
+	return w.GetBalanceWithContext(context.Background())
+}
+
+// GetBalanceWithContext queries the native balance via JSON-RPC.
+func (w *Wallet) GetBalanceWithContext(ctx context.Context) (*big.Int, error) {
 	if w.cfg.RPCURL == "" {
 		return nil, fmt.Errorf("wallet: no RPC URL configured")
 	}
 
-	result, err := w.rpcCall("eth_getBalance", []any{w.address, "latest"})
+	result, err := w.rpcCallContext(ctx, "eth_getBalance", []any{w.address, "latest"})
 	if err != nil {
 		return nil, err
 	}
@@ -257,6 +267,10 @@ func (w *Wallet) GetBalance() (*big.Int, error) {
 }
 
 func (w *Wallet) rpcCall(method string, params []any) (any, error) {
+	return w.rpcCallContext(context.Background(), method, params)
+}
+
+func (w *Wallet) rpcCallContext(ctx context.Context, method string, params []any) (any, error) {
 	if w.cfg.RPCURL == "" {
 		return nil, fmt.Errorf("wallet: no RPC URL configured")
 	}
@@ -272,8 +286,14 @@ func (w *Wallet) rpcCall(method string, params []any) (any, error) {
 		return nil, fmt.Errorf("wallet: marshaling RPC request: %w", err)
 	}
 
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.cfg.RPCURL, bytes.NewReader(raw))
+	if err != nil {
+		return nil, fmt.Errorf("wallet: creating RPC request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
 	client := &http.Client{Timeout: 15 * time.Second}
-	resp, err := client.Post(w.cfg.RPCURL, "application/json", bytes.NewReader(raw))
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("wallet: RPC request to %s failed: %w", w.cfg.RPCURL, err)
 	}
@@ -303,6 +323,11 @@ func (w *Wallet) rpcCall(method string, params []any) (any, error) {
 
 // GetERC20Balance queries the balance of an ERC-20 token.
 func (w *Wallet) GetERC20Balance(tokenContract string) (*big.Int, error) {
+	return w.GetERC20BalanceWithContext(context.Background(), tokenContract)
+}
+
+// GetERC20BalanceWithContext queries the balance of an ERC-20 token.
+func (w *Wallet) GetERC20BalanceWithContext(ctx context.Context, tokenContract string) (*big.Int, error) {
 	if w.cfg.RPCURL == "" {
 		return nil, fmt.Errorf("wallet: no RPC URL configured")
 	}
@@ -311,7 +336,7 @@ func (w *Wallet) GetERC20Balance(tokenContract string) (*big.Int, error) {
 	addrPadded := fmt.Sprintf("000000000000000000000000%s", strings.TrimPrefix(w.address, "0x"))
 	callData := "0x70a08231" + addrPadded
 
-	result, err := w.rpcCall("eth_call", []any{
+	result, err := w.rpcCallContext(ctx, "eth_call", []any{
 		map[string]string{
 			"to":   tokenContract,
 			"data": callData,
@@ -334,7 +359,12 @@ func (w *Wallet) GetERC20Balance(tokenContract string) (*big.Int, error) {
 
 // GetChainID queries the current chain ID.
 func (w *Wallet) GetChainID() (uint64, error) {
-	result, err := w.rpcCall("eth_chainId", []any{})
+	return w.GetChainIDWithContext(context.Background())
+}
+
+// GetChainIDWithContext queries the current chain ID.
+func (w *Wallet) GetChainIDWithContext(ctx context.Context) (uint64, error) {
+	result, err := w.rpcCallContext(ctx, "eth_chainId", []any{})
 	if err != nil {
 		return 0, err
 	}
@@ -349,7 +379,26 @@ func (w *Wallet) GetChainID() (uint64, error) {
 
 // GetTransactionCount returns the nonce for the wallet address.
 func (w *Wallet) GetTransactionCount() (uint64, error) {
-	result, err := w.rpcCall("eth_getTransactionCount", []any{w.address, "latest"})
+	return w.GetTransactionCountWithContext(context.Background())
+}
+
+// GetTransactionCountWithContext returns the mined nonce for the wallet address.
+func (w *Wallet) GetTransactionCountWithContext(ctx context.Context) (uint64, error) {
+	return w.transactionCount(ctx, "latest")
+}
+
+// GetPendingTransactionCount returns the next nonce including pending mempool transactions.
+func (w *Wallet) GetPendingTransactionCount() (uint64, error) {
+	return w.GetPendingTransactionCountWithContext(context.Background())
+}
+
+// GetPendingTransactionCountWithContext returns the next nonce including pending mempool transactions.
+func (w *Wallet) GetPendingTransactionCountWithContext(ctx context.Context) (uint64, error) {
+	return w.transactionCount(ctx, "pending")
+}
+
+func (w *Wallet) transactionCount(ctx context.Context, tag string) (uint64, error) {
+	result, err := w.rpcCallContext(ctx, "eth_getTransactionCount", []any{w.address, tag})
 	if err != nil {
 		return 0, err
 	}
@@ -360,6 +409,24 @@ func (w *Wallet) GetTransactionCount() (uint64, error) {
 	nonce := new(big.Int)
 	nonce.SetString(strings.TrimPrefix(hexVal, "0x"), 16)
 	return nonce.Uint64(), nil
+}
+
+func (w *Wallet) allocatePendingNonceLocked() (uint64, error) {
+	return w.allocatePendingNonceLockedWithContext(context.Background())
+}
+
+func (w *Wallet) allocatePendingNonceLockedWithContext(ctx context.Context) (uint64, error) {
+	chainNonce, err := w.GetPendingTransactionCountWithContext(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if !w.pendingNonceReady || chainNonce > w.nextPendingNonce {
+		w.nextPendingNonce = chainNonce
+	}
+	nonce := w.nextPendingNonce
+	w.nextPendingNonce++
+	w.pendingNonceReady = true
+	return nonce, nil
 }
 
 // ValidateAddress checks that addr is a valid Ethereum address: "0x" prefix + 40 hex chars.
@@ -380,7 +447,12 @@ func ValidateAddress(addr string) error {
 
 // EthCall performs a read-only contract call and returns the hex result.
 func (w *Wallet) EthCall(to string, data string) (string, error) {
-	result, err := w.rpcCall("eth_call", []any{
+	return w.EthCallWithContext(context.Background(), to, data)
+}
+
+// EthCallWithContext performs a read-only contract call and returns the hex result.
+func (w *Wallet) EthCallWithContext(ctx context.Context, to string, data string) (string, error) {
+	result, err := w.rpcCallContext(ctx, "eth_call", []any{
 		map[string]string{"to": to, "data": data},
 		"latest",
 	})
@@ -408,30 +480,76 @@ func NonceVal(n uint64) *uint64 { return &n }
 
 // SendTransaction builds, signs, and broadcasts an EIP-1559 transaction.
 func (w *Wallet) SendTransaction(to string, value *big.Int, data []byte) (string, error) {
-	return w.SendTransactionWithParams(to, value, data, TxParams{})
+	return w.SendTransactionWithParamsContext(context.Background(), to, value, data, TxParams{})
 }
 
 // SendTransactionWithParams builds, signs, and broadcasts an EIP-1559 transaction
 // with explicit gas parameters.
 func (w *Wallet) SendTransactionWithParams(to string, value *big.Int, data []byte, params TxParams) (string, error) {
+	return w.SendTransactionWithParamsContext(context.Background(), to, value, data, params)
+}
+
+// SendTransactionWithParamsContext builds, signs, and broadcasts an EIP-1559 transaction
+// with explicit gas parameters.
+func (w *Wallet) SendTransactionWithParamsContext(ctx context.Context, to string, value *big.Int, data []byte, params TxParams) (string, error) {
 	if w.cfg.RPCURL == "" {
 		return "", fmt.Errorf("wallet: no RPC URL")
 	}
 
-	raw, err := w.BuildSignedTx(to, value, data, params)
+	w.txMu.Lock()
+	defer w.txMu.Unlock()
+
+	// allocatePendingNonce optimistically advances nextPendingNonce. If the tx
+	// is never broadcast (build/sign error or a transient send failure) that
+	// nonce is consumed by nobody, leaving the local counter one ahead of chain
+	// — and because the reset guard only re-syncs when chain is AHEAD of local,
+	// the gap is permanent and every later send signs a future nonce that never
+	// mines (wallet wedged until restart). txMu is held for the whole function,
+	// so nextPendingNonce is still exactly allocatedNonce+1 at any failure
+	// below: roll the reservation back unless the broadcast was accepted.
+	allocated := false
+	allocatedNonce := uint64(0)
+	broadcastAccepted := false
+	defer func() {
+		if allocated && !broadcastAccepted && w.nextPendingNonce == allocatedNonce+1 {
+			w.nextPendingNonce--
+		}
+	}()
+
+	nonceSource := "explicit"
+	if params.Nonce == nil {
+		nonce, err := w.allocatePendingNonceLockedWithContext(ctx)
+		if err != nil {
+			return "", fmt.Errorf("wallet: fetching pending nonce: %w", err)
+		}
+		params.Nonce = NonceVal(nonce)
+		nonceSource = "pending"
+		allocated = true
+		allocatedNonce = nonce
+	}
+
+	sendValue := value
+	if sendValue == nil {
+		sendValue = new(big.Int)
+	}
+
+	raw, err := w.BuildSignedTx(to, sendValue, data, params)
 	if err != nil {
 		return "", err
 	}
 
-	txHash, err := w.SendRawTransaction("0x" + hex.EncodeToString(raw))
+	txHash, err := w.SendRawTransactionWithContext(ctx, "0x"+hex.EncodeToString(raw))
 	if err != nil {
 		return "", fmt.Errorf("wallet: send failed: %w", err)
 	}
+	broadcastAccepted = true // the nonce is now in flight; keep the advance
 
 	log.Info().
 		Str("to", to).
-		Str("value", value.String()).
+		Str("value", sendValue.String()).
 		Int("data_len", len(data)).
+		Uint64("nonce", *params.Nonce).
+		Str("nonce_source", nonceSource).
 		Str("tx_hash", txHash).
 		Msg("wallet: EIP-1559 transaction sent")
 
@@ -439,7 +557,8 @@ func (w *Wallet) SendTransactionWithParams(to string, value *big.Int, data []byt
 }
 
 // BuildSignedTx constructs and signs an EIP-1559 (type 2) transaction,
-// returning the raw bytes ready for eth_sendRawTransaction.
+// returning the raw bytes ready for eth_sendRawTransaction. It does not reserve
+// a nonce; callers that intend to broadcast should use SendTransactionWithParams.
 func (w *Wallet) BuildSignedTx(to string, value *big.Int, data []byte, params TxParams) ([]byte, error) {
 	// Resolve defaults.
 	var nonce uint64
@@ -548,7 +667,12 @@ func hexToBytes(s string) ([]byte, error) {
 
 // SendRawTransaction broadcasts a signed transaction.
 func (w *Wallet) SendRawTransaction(signedTxHex string) (string, error) {
-	result, err := w.rpcCall("eth_sendRawTransaction", []any{signedTxHex})
+	return w.SendRawTransactionWithContext(context.Background(), signedTxHex)
+}
+
+// SendRawTransactionWithContext broadcasts a signed transaction.
+func (w *Wallet) SendRawTransactionWithContext(ctx context.Context, signedTxHex string) (string, error) {
+	result, err := w.rpcCallContext(ctx, "eth_sendRawTransaction", []any{signedTxHex})
 	if err != nil {
 		return "", err
 	}

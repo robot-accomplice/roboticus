@@ -11,6 +11,7 @@ import (
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
+	"roboticus/internal/modelbench"
 	"strings"
 	"testing"
 	"time"
@@ -87,13 +88,309 @@ func TestModelsListCmd_RendersLocalScorecardWithoutAPI(t *testing.T) {
 		"Model Comparison",
 		"openrouter/openai/gpt-4o-mini",
 		"EVID",
-		"MODEL AVG MS",
+		"GRADE",
+		"MODEL AVG TIME",
 		"1/7",
 		"12%",
+		"F",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("output missing %q:\n%s", want, out)
 		}
+	}
+}
+
+func TestRenderMediaBenchmarkReportShowsAllFamiliesAndEvidence(t *testing.T) {
+	oldColor := viper.GetString("color")
+	viper.Set("color", "never")
+	t.Cleanup(func() { viper.Set("color", oldColor) })
+
+	report, err := modelbench.RunFixtureMediaBenchmarks(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("RunFixtureMediaBenchmarks: %v", err)
+	}
+	var out bytes.Buffer
+	if err := renderMediaBenchmarkReport(&out, report); err != nil {
+		t.Fatalf("renderMediaBenchmarkReport: %v", err)
+	}
+	got := out.String()
+	for _, want := range []string{
+		"Media benchmark",
+		"FAMILY",
+		"MEDIA",
+		"stt",
+		"tts",
+		"vision_preprocessing",
+		"camera",
+		"video",
+		"end_to_end_media_turn",
+		"roboticus media benchmark fixture transcript",
+		"fixture/vision",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("media benchmark output missing %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestWrapExerciseField(t *testing.T) {
+	lines := wrapExerciseField("alpha beta gamma delta", 12)
+	want := []string{"alpha beta", "gamma delta"}
+	if fmt.Sprint(lines) != fmt.Sprint(want) {
+		t.Fatalf("wrapped lines = %#v, want %#v", lines, want)
+	}
+}
+
+func TestFormatPromptProgressPrefixAlignsScoreFields(t *testing.T) {
+	oldColor := viper.GetString("color")
+	viper.Set("color", "never")
+	t.Cleanup(func() { viper.Set("color", oldColor) })
+
+	quality := 0.84
+	passLatency := promptLatencyColumns{LLM: "1.2s", Roboticus: "0.0s", Total: "1.2s"}
+	failLatency := promptLatencyColumns{LLM: "30.0s", Roboticus: "0.0s", Total: "30.0s"}
+	pass := formatPromptProgressPrefix(benchmarkStatusPass, "", &quality, passLatency)
+	fail := formatPromptProgressPrefix(benchmarkStatusFail, "llm timeout", nil, failLatency)
+
+	for _, want := range []string{"PASS", "0.84", "B-", "1.2s", "0.0s"} {
+		if !strings.Contains(pass, want) {
+			t.Fatalf("pass prefix missing %q: %q", want, pass)
+		}
+	}
+	if strings.Contains(pass, "clean pass") {
+		t.Fatalf("clean pass detail should be suppressed as redundant: %q", pass)
+	}
+	if strings.Contains(pass, "unknown") {
+		t.Fatalf("blank pass detail should not render as unknown: %q", pass)
+	}
+	for _, want := range []string{"FAIL", "llm timeout", "--", "30.0s", "0.0s"} {
+		if !strings.Contains(fail, want) {
+			t.Fatalf("fail prefix missing %q: %q", want, fail)
+		}
+	}
+	if strings.Contains(pass, "Q=") || strings.Contains(pass, "G=") || strings.Contains(fail, "Q=") || strings.Contains(fail, "G=") {
+		t.Fatalf("progress rows should not repeat Q=/G= labels after headers:\n%q\n%q", pass, fail)
+	}
+	if len(pass) != len(fail) {
+		t.Fatalf("prefix widths not aligned:\n%q (%d)\n%q (%d)", pass, len(pass), fail, len(fail))
+	}
+}
+
+func TestRenderPromptProgressWrapsFailureDetails(t *testing.T) {
+	oldColor := viper.GetString("color")
+	viper.Set("color", "never")
+	t.Cleanup(func() { viper.Set("color", oldColor) })
+
+	out := captureStdout(t, func() {
+		renderPromptProgress(llm.PromptOutcome{
+			OutcomeClass: llm.ExerciseOutcomeInvalidRequest,
+			LatencyMs:    1200,
+			Err: errors.New(`llm error: all providers failed: provider test returned 400: ` +
+				strings.Repeat("invalid request detail ", 12)),
+		})
+	})
+
+	if !strings.Contains(out, "FAIL") || !strings.Contains(out, "invalid request detail") {
+		t.Fatalf("failure detail was not rendered:\n%s", out)
+	}
+	prefix := formatPromptProgressPrefix(benchmarkStatusFail, formatOutcomeClass(llm.ExerciseOutcomeInvalidRequest), nil, formatPromptLatency(llm.PromptOutcome{LatencyMs: 1200}))
+	wantContinuation := "\n" + strings.Repeat(" ", visibleStringWidth(prefix)+len(benchmarkResponseSeparator))
+	if !strings.Contains(out, wantContinuation) {
+		t.Fatalf("failure detail was not field-wrapped under the owning row:\n%s", out)
+	}
+	if strings.Contains(out, "all providers failed") {
+		t.Fatalf("failure detail leaked wrapper chain:\n%s", out)
+	}
+}
+
+func TestPrintPromptProgressWrapsResponseUnderResponseColumn(t *testing.T) {
+	oldColor := viper.GetString("color")
+	viper.Set("color", "never")
+	t.Cleanup(func() { viper.Set("color", oldColor) })
+
+	quality := 0.86
+	prefix := formatPromptProgressPrefix(benchmarkStatusPass, "", &quality, formatPromptLatency(llm.PromptOutcome{LatencyMs: 5900, ModelLatencyMs: 5900}))
+	rowPrefixWidth := 28
+	t.Setenv("COLUMNS", fmt.Sprintf("%d", rowPrefixWidth+visibleStringWidth(prefix)+len(benchmarkResponseSeparator)+32))
+	out := captureStdout(t, func() {
+		printPromptProgressWithResponse(rowPrefixWidth, prefix, strings.Repeat("wrapped response ", 20), "")
+	})
+	wantContinuation := "\n" + strings.Repeat(" ", rowPrefixWidth+visibleStringWidth(prefix)+len(benchmarkResponseSeparator))
+	if !strings.Contains(out, wantContinuation) {
+		t.Fatalf("response continuation did not align under response column:\n%s", out)
+	}
+}
+
+func TestPrintPromptProgressWrapsSuffixInsideResponseColumn(t *testing.T) {
+	oldColor := viper.GetString("color")
+	viper.Set("color", "never")
+	t.Cleanup(func() { viper.Set("color", oldColor) })
+
+	quality := 0.49
+	prefix := formatPromptProgressPrefix(benchmarkStatusFail, "quality fail", &quality, formatPromptLatency(llm.PromptOutcome{LatencyMs: 95600, ModelLatencyMs: 95300}))
+	rowPrefixWidth := 28
+	availableResponseWidth := 34
+	t.Setenv("COLUMNS", fmt.Sprintf("%d", rowPrefixWidth+visibleStringWidth(prefix)+len(benchmarkResponseSeparator)+availableResponseWidth))
+	out := captureStdout(t, func() {
+		printPromptProgressWithResponse(rowPrefixWidth, prefix, strings.Repeat("response text ", 12), "  [state: model missing]")
+	})
+	if !strings.Contains(out, "[state:") || !strings.Contains(out, "model missing]") {
+		t.Fatalf("suffix was not rendered:\n%s", out)
+	}
+	wantContinuation := strings.Repeat(" ", rowPrefixWidth+visibleStringWidth(prefix)+len(benchmarkResponseSeparator))
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	if len(lines) < 2 {
+		t.Fatalf("expected wrapped response lines:\n%s", out)
+	}
+	for _, line := range lines[1:] {
+		if !strings.HasPrefix(line, wantContinuation) {
+			t.Fatalf("response suffix/continuation escaped response column:\n%s", out)
+		}
+	}
+}
+
+func TestPrintPromptProgressRendersSuffixAsResponseWhenPreviewEmpty(t *testing.T) {
+	oldColor := viper.GetString("color")
+	viper.Set("color", "never")
+	t.Cleanup(func() { viper.Set("color", oldColor) })
+
+	prefix := formatPromptProgressPrefix(benchmarkStatusFail, "quality fail", nil, formatPromptLatency(llm.PromptOutcome{LatencyMs: 1200}))
+	out := captureStdout(t, func() {
+		printPromptProgressWithResponse(0, prefix, "", "  [state: model missing]")
+	})
+	if !strings.Contains(out, benchmarkResponseSeparator+"[state: model missing]") {
+		t.Fatalf("empty preview suffix should render as response-column content:\n%s", out)
+	}
+}
+
+func TestPrintPromptProgressHardWrapsLongResponseTokens(t *testing.T) {
+	oldColor := viper.GetString("color")
+	viper.Set("color", "never")
+	t.Cleanup(func() { viper.Set("color", oldColor) })
+
+	quality := 0.86
+	prefix := formatPromptProgressPrefix(benchmarkStatusPass, "", &quality, formatPromptLatency(llm.PromptOutcome{LatencyMs: 5900, ModelLatencyMs: 5900}))
+	rowPrefixWidth := 28
+	t.Setenv("COLUMNS", fmt.Sprintf("%d", rowPrefixWidth+visibleStringWidth(prefix)+len(benchmarkResponseSeparator)+30))
+	out := captureStdout(t, func() {
+		printPromptProgressWithResponse(rowPrefixWidth, prefix, strings.Repeat("x", 80), "")
+	})
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		if visibleStringWidth(line) > rowPrefixWidth+visibleStringWidth(prefix)+len(benchmarkResponseSeparator)+benchmarkMinResponseWidth {
+			t.Fatalf("response line escaped its column width:\n%s", out)
+		}
+	}
+}
+
+func TestFormatPromptLatencyBreaksOutFrameworkTime(t *testing.T) {
+	got := formatPromptLatency(llm.PromptOutcome{LatencyMs: 10900, ModelLatencyMs: 10800})
+	want := promptLatencyColumns{LLM: "10.8s", Roboticus: "0.1s", Total: "10.9s"}
+	if got != want {
+		t.Fatalf("latency columns = %#v, want %#v", got, want)
+	}
+}
+
+func TestRenderPromptProgressHeaderNamesLatencyAndResponseColumns(t *testing.T) {
+	oldColor := viper.GetString("color")
+	viper.Set("color", "never")
+	t.Cleanup(func() { viper.Set("color", oldColor) })
+
+	out := captureStdout(t, func() { renderPromptProgressHeader(135) })
+	for _, want := range []string{"ROW", "PROMPT", "STATE", "DETAIL", "LLM", "ROBOTICUS", "TOTAL", "RESPONSE"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("progress header missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestPrintBenchmarkSectionTitleSeparatesHeaderFromContent(t *testing.T) {
+	oldColor := viper.GetString("color")
+	viper.Set("color", "never")
+	t.Cleanup(func() { viper.Set("color", oldColor) })
+
+	var out bytes.Buffer
+	if err := printBenchmarkSectionTitle(&out, "Exercise plan"); err != nil {
+		t.Fatalf("printBenchmarkSectionTitle: %v", err)
+	}
+	if got := out.String(); got != "  ▌ Exercise plan\n\n" {
+		t.Fatalf("section title = %q, want header plus blank line", got)
+	}
+}
+
+func TestExerciseTimingSectionsUseSharedSectionStyle(t *testing.T) {
+	oldColor := viper.GetString("color")
+	viper.Set("color", "never")
+	t.Cleanup(func() { viper.Set("color", oldColor) })
+
+	latencyOut := captureStdout(t, func() {
+		printLatencyScorecard(map[string][]int64{"TOOL_USE": {95000}})
+	})
+	phaseOut := captureStdout(t, func() {
+		printPhaseLatencyScorecard(map[string][]int64{"MODEL_INFERENCE": {95000}})
+	})
+	for name, out := range map[string]string{
+		"latency": latencyOut,
+		"phase":   phaseOut,
+	} {
+		if strings.Contains(out, "    ▌") {
+			t.Fatalf("%s section used deeper bespoke indentation:\n%s", name, out)
+		}
+		if !strings.Contains(out, "  ▌ ") || !strings.Contains(out, "\n\n    Metric") {
+			t.Fatalf("%s section missing shared title style or blank line before table:\n%s", name, out)
+		}
+	}
+}
+
+func TestPrintModelComparisonRowsRendersQualitativeGrades(t *testing.T) {
+	rows := []comparisonRow{{
+		Model:           "openrouter/openai/gpt-4o-mini",
+		AvgQuality:      0.84,
+		Intent:          map[string]float64{"TOOL_USE": 0.84},
+		ObservedIntents: 1,
+		AvgLatencyMs:    1200,
+	}}
+	out := captureStdout(t, func() {
+		printModelComparisonRows("Model Comparison", rows, false)
+	})
+	for _, want := range []string{"GRADE", "B-", "1/7", "1.200s", "MODEL AVG TIME"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("output missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "Model Comparison:") {
+		t.Fatalf("comparison heading should use the shared section style, not a bespoke colon heading:\n%s", out)
+	}
+	if !strings.Contains(out, "▌ Model Comparison\n\n") {
+		t.Fatalf("comparison heading missing shared section style and blank line:\n%s", out)
+	}
+	headerIdx := strings.Index(out, "EVID")
+	evidenceIdx := strings.Index(out, "1/7")
+	if headerIdx < 0 || evidenceIdx < 0 || evidenceIdx < headerIdx {
+		t.Fatalf("evidence column was not rendered under its header:\n%s", out)
+	}
+}
+
+func TestPreviousBenchmarkEvidenceComputesWeightedAggregateAndIntentGrades(t *testing.T) {
+	oldColor := viper.GetString("color")
+	viper.Set("color", "never")
+	t.Cleanup(func() { viper.Set("color", oldColor) })
+
+	previous := buildPreviousBenchmarkEvidence([]db.ExerciseScorecardEntry{
+		{Model: "model-a", IntentClass: "TOOL_USE", AvgQuality: 0.90, Count: 3},
+		{Model: "model-a", IntentClass: "CODING", AvgQuality: 0.60, Count: 1},
+	})
+	got := previous["model-a"]
+	if got.Count != 4 {
+		t.Fatalf("previous count = %d, want 4", got.Count)
+	}
+	if got.AvgQuality < 0.82 || got.AvgQuality > 0.83 {
+		t.Fatalf("weighted avg = %.3f, want about 0.825", got.AvgQuality)
+	}
+	if got.Intent["TOOL_USE"] != 0.90 || got.Intent["CODING"] != 0.60 {
+		t.Fatalf("intent map = %#v", got.Intent)
+	}
+	if delta := formatQualitativeGradeChange(0.90, 0.84); delta != "A- -> B-" {
+		t.Fatalf("grade delta = %q, want A- -> B-", delta)
 	}
 }
 
@@ -420,6 +717,30 @@ func TestModelsScanSuggest_DoNotUseConfigAPILoopback(t *testing.T) {
 	}
 }
 
+func TestModelsSuggest_DoesNotDescribeUnpricedCloudProvidersAsFree(t *testing.T) {
+	data, err := os.ReadFile("models.go")
+	if err != nil {
+		t.Fatalf("read models.go: %v", err)
+	}
+	src := string(data)
+	for _, banned := range []string{
+		`costLabel := "Free"`,
+		`costLabel := "free"`,
+	} {
+		if strings.Contains(src, banned) {
+			t.Fatalf("models suggest can still label unpriced cloud providers as free via %q", banned)
+		}
+	}
+	for _, want := range []string{
+		`costLabel := "unpriced"`,
+		`costLabel = "free local"`,
+	} {
+		if !strings.Contains(src, want) {
+			t.Fatalf("models suggest missing conservative cost label marker %q", want)
+		}
+	}
+}
+
 func TestModelsReset_DoesNotUseModelsResetAPILoopback(t *testing.T) {
 	data, err := os.ReadFile("models.go")
 	if err != nil {
@@ -555,6 +876,12 @@ func TestConfirmBenchmarkQuiescedEnvironment_AssumeQuiesced(t *testing.T) {
 	if !strings.Contains(got, "Resource contention warning") {
 		t.Fatalf("missing contention warning: %q", got)
 	}
+	if !strings.Contains(got, "▌ Resource contention warning") {
+		t.Fatalf("missing benchmark section title styling: %q", got)
+	}
+	if !strings.Contains(got, "Local models") || !strings.Contains(got, "materially lower measured quality") {
+		t.Fatalf("missing local model contention warning: %q", got)
+	}
 	if !strings.Contains(got, "continuing without interactive confirmation") {
 		t.Fatalf("missing assume-quiesced continuation: %q", got)
 	}
@@ -608,19 +935,59 @@ func TestFormatExerciseModelPlanLineShowsBaseTimeout(t *testing.T) {
 	if !strings.Contains(line, "local") {
 		t.Fatalf("plan line = %q, want local provider label", line)
 	}
-	if !strings.Contains(line, "2 row(s)") {
+	if !strings.Contains(line, "     2") {
 		t.Fatalf("plan line = %q, want row count", line)
 	}
-	if !strings.Contains(line, "base timeout 5m0s") {
+	if !strings.Contains(line, "5m0s") {
 		t.Fatalf("plan line = %q, want resolved local base timeout", line)
+	}
+}
+
+func TestFormatExerciseModelPlanHeader(t *testing.T) {
+	header := formatExerciseModelPlanHeader()
+	for _, want := range []string{"MODEL", "ROUTE", "ROWS", "BASE TIMEOUT"} {
+		if !strings.Contains(header, want) {
+			t.Fatalf("plan header = %q, want %q", header, want)
+		}
+	}
+	separator := formatExerciseModelPlanSeparator()
+	if !strings.HasPrefix(separator, benchmarkFieldIndent+"──") {
+		t.Fatalf("plan separator = %q, want indented rule", separator)
+	}
+	cfg := testModelsConfig("openrouter/openai/gpt-4o-mini", nil)
+	cfg.Providers["openrouter"] = core.ProviderConfig{IsLocal: false}
+	line := formatExerciseModelPlanLine(&cfg, exerciseModelPlan{
+		Model:         "openrouter/openai/gpt-4o-mini",
+		PromptFilters: []string{"EXECUTION:C0"},
+	})
+	if strings.Index(header, "ROUTE") != strings.Index(line, "cloud") {
+		t.Fatalf("route column not aligned:\n%q\n%q", header, line)
+	}
+	if !strings.Contains(line, "     1  2m0s") {
+		t.Fatalf("row-count/base-timeout columns not rendered:\n%q", line)
 	}
 }
 
 func TestFormatExerciseTimeoutScaleExplainsWarmupAndComplexity(t *testing.T) {
 	got := formatExerciseTimeoutScale()
-	for _, want := range []string{"C0/C1 = base", "C2 = 1.5", "C3 = 2", "C4 = 2.5", "cold warm-up = 2", "warm-transition = base"} {
+	for _, want := range []string{"C0/C1 base", "C2 1.5", "C3 2", "C4 2.5", "cold warm-up 2", "warm-transition base"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("timeout scale = %q, want %q", got, want)
+		}
+	}
+}
+
+func TestFormatOutcomeClassUsesConciseOperatorLabels(t *testing.T) {
+	cases := map[llm.ExerciseOutcomeClass]string{
+		llm.ExerciseOutcomeProviderTimeout:       "llm timeout",
+		llm.ExerciseOutcomeQualityGateFailure:    "quality fail",
+		llm.ExerciseOutcomeInvalidRequest:        "bad request",
+		llm.ExerciseOutcomeAuthenticationFailure: "auth fail",
+		llm.ExerciseOutcomeCircuitOpen:           "circuit open",
+	}
+	for class, want := range cases {
+		if got := formatOutcomeClass(class); got != want {
+			t.Fatalf("formatOutcomeClass(%q) = %q, want %q", class, got, want)
 		}
 	}
 }
@@ -778,6 +1145,17 @@ func TestFormatExercisePreviewSingleLineSafe(t *testing.T) {
 	}
 	if len([]rune(preview)) > 83 {
 		t.Fatalf("preview was not bounded: %d runes in %q", len([]rune(preview)), preview)
+	}
+}
+
+func TestFormatExercisePreviewRendersChatRoleTokenAsLabel(t *testing.T) {
+	oldColor := viper.GetString("color")
+	viper.Set("color", "never")
+	t.Cleanup(func() { viper.Set("color", oldColor) })
+
+	preview := formatExercisePreview("<|assistant|>Hey there!", 80)
+	if preview != "assistant: Hey there!" {
+		t.Fatalf("preview = %q, want role label", preview)
 	}
 }
 
@@ -964,7 +1342,7 @@ func TestRenderExerciseReport_DistinguishesUnattemptedAndExcludedIntentSlices(t 
 	}
 
 	out := captureStdout(t, func() {
-		renderExerciseReport(report, nil, 0)
+		renderExerciseReport(report, nil, nil, 0)
 	})
 
 	if !strings.Contains(out, "EXECUTION") || !strings.Contains(out, "not exercised") {

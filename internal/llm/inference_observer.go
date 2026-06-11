@@ -2,8 +2,11 @@ package llm
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
+
+	"roboticus/internal/core"
 )
 
 type InferenceObserver interface {
@@ -44,6 +47,14 @@ func classifyInferenceError(err error) (string, string) {
 	}
 	msg := strings.ToLower(err.Error())
 	switch {
+	case errors.Is(err, core.ErrUnauthorized) ||
+		strings.Contains(msg, "unauthorized") ||
+		strings.Contains(msg, "authentication fails") ||
+		strings.Contains(msg, "authentication failed") ||
+		strings.Contains(msg, "invalid api key") ||
+		strings.Contains(msg, "invalid_api_key") ||
+		strings.Contains(msg, "permission denied"):
+		return "provider_authentication_failure", "high"
 	case strings.Contains(msg, "context deadline exceeded") ||
 		strings.Contains(msg, "timeout") ||
 		strings.Contains(msg, "client.timeout") ||
@@ -56,9 +67,11 @@ func classifyInferenceError(err error) (string, string) {
 	case strings.Contains(msg, "no providers available") ||
 		strings.Contains(msg, "no provider available") ||
 		strings.Contains(msg, "no eligible provider") ||
-		strings.Contains(msg, "no eligible model") ||
-		strings.Contains(msg, "circuit breaker open"):
+		strings.Contains(msg, "no eligible model"):
 		return "provider_selection_failure", "high"
+	case strings.Contains(msg, "circuit breaker open") ||
+		strings.Contains(msg, "circuit breaker force-opened"):
+		return "provider_circuit_open", "high"
 	case strings.Contains(msg, "connection refused") ||
 		strings.Contains(msg, "network is unreachable") ||
 		strings.Contains(msg, "no such host"):
@@ -109,6 +122,10 @@ func inferPrimaryDiagnosis(reasonCode string) string {
 		return "provider_selection_blocked"
 	case "provider_credit_exhausted":
 		return "provider_credit_exhausted"
+	case "provider_authentication_failure":
+		return "provider_access_rejected"
+	case "provider_circuit_open":
+		return "provider_circuit_breaker_open"
 	case "provider_unreachable", "model_unavailable":
 		return "provider_or_model_unavailable"
 	case "provider_server_error":

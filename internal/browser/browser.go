@@ -18,8 +18,14 @@ import (
 
 // Browser defaults.
 const (
-	DefaultCDPPort        = 9222
-	DefaultTimeoutSeconds = 30
+	DefaultCDPPort          = 9222
+	DefaultTimeoutSeconds   = 30
+	BackendNativeCDP        = core.DefaultBrowserBackend
+	BackendCarbonyl         = "carbonyl"
+	BackendAgentBrowser     = "agent_browser"
+	BackendAgentBrowserDash = "agent-browser"
+
+	browserUnavailable = "browser backend unavailable"
 )
 
 // BrowserConfig holds browser automation configuration.
@@ -28,7 +34,18 @@ type BrowserConfig struct {
 	Headless       bool   `mapstructure:"headless"`        // default true
 	CDPPort        int    `mapstructure:"cdp_port"`        // default 9222
 	ExecutablePath string `mapstructure:"executable_path"` // custom chromium binary
+	Backend        string `mapstructure:"backend"`
+	CarbonylPath   string `mapstructure:"carbonyl_path"`
+	CarbonylArgs   string `mapstructure:"carbonyl_args"`
 	TimeoutSeconds int    `mapstructure:"timeout_seconds"` // default 30
+}
+
+type BackendStatus struct {
+	Backend     string `json:"backend"`
+	Available   bool   `json:"available"`
+	Running     bool   `json:"running"`
+	CDPPort     int    `json:"cdp_port,omitempty"`
+	LastFailure string `json:"last_failure,omitempty"`
 }
 
 // ActionKind enumerates browser actions.
@@ -94,9 +111,11 @@ type Browser struct {
 	cfg     BrowserConfig
 	mu      sync.Mutex
 	process *exec.Cmd
+	backend Backend
 	client  core.HTTPDoer
 	running bool
 	session *CdpSession
+	lastErr string
 }
 
 // NewBrowser creates a browser automation instance.
@@ -106,6 +125,7 @@ func NewBrowser(cfg BrowserConfig) *Browser {
 
 // NewBrowserWithHTTP creates a browser with an injected HTTP client.
 func NewBrowserWithHTTP(cfg BrowserConfig, httpClient core.HTTPDoer) *Browser {
+	cfg.Backend = normalizeBackend(cfg.Backend)
 	if cfg.CDPPort == 0 {
 		cfg.CDPPort = DefaultCDPPort
 	}
@@ -117,9 +137,36 @@ func NewBrowserWithHTTP(cfg BrowserConfig, httpClient core.HTTPDoer) *Browser {
 			Timeout: time.Duration(cfg.TimeoutSeconds) * time.Second,
 		}
 	}
-	return &Browser{
+	b := &Browser{
 		cfg:    cfg,
 		client: httpClient,
+	}
+	switch cfg.Backend {
+	case BackendCarbonyl:
+		b.backend = NewCarbonylBackend(CarbonylConfig{
+			BinaryPath:     cfg.CarbonylPath,
+			ExtraArgs:      strings.Fields(cfg.CarbonylArgs),
+			TimeoutSeconds: cfg.TimeoutSeconds,
+		})
+	case BackendAgentBrowser:
+		b.backend = NewAgentBrowserBackend(AgentBrowserConfig{
+			BinaryPath:     cfg.ExecutablePath,
+			TimeoutSeconds: cfg.TimeoutSeconds,
+		})
+	}
+	return b
+}
+
+func normalizeBackend(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", BackendNativeCDP:
+		return BackendNativeCDP
+	case BackendCarbonyl:
+		return BackendCarbonyl
+	case BackendAgentBrowser, BackendAgentBrowserDash:
+		return BackendAgentBrowser
+	default:
+		return strings.ToLower(strings.TrimSpace(raw))
 	}
 }
 
@@ -138,6 +185,17 @@ func (b *Browser) Start() error {
 	defer b.mu.Unlock()
 
 	if b.running {
+		return nil
+	}
+	if b.cfg.Backend != BackendNativeCDP {
+		if b.backend == nil || !b.backend.IsAvailable() {
+			err := b.unsupportedBackendError()
+			b.lastErr = err.Error()
+			return err
+		}
+		b.running = true
+		b.lastErr = ""
+		log.Info().Str("backend", b.cfg.Backend).Msg("browser external backend ready")
 		return nil
 	}
 
@@ -206,6 +264,11 @@ func (b *Browser) Stop() error {
 	if !b.running {
 		return nil
 	}
+	if b.cfg.Backend != BackendNativeCDP {
+		b.running = false
+		log.Info().Str("backend", b.cfg.Backend).Msg("browser external backend stopped")
+		return nil
+	}
 
 	if b.session != nil {
 		b.session.Close()
@@ -232,12 +295,49 @@ func (b *Browser) CDPPort() int {
 	return b.cfg.CDPPort
 }
 
+func (b *Browser) BackendName() string {
+	return b.cfg.Backend
+}
+
+func (b *Browser) Status() BackendStatus {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	available := b.cfg.Backend == BackendNativeCDP || (b.backend != nil && b.backend.IsAvailable())
+	return BackendStatus{
+		Backend:     b.cfg.Backend,
+		Available:   available,
+		Running:     b.running,
+		CDPPort:     b.cfg.CDPPort,
+		LastFailure: b.lastErr,
+	}
+}
+
 // Execute performs a browser action via CDP.
 func (b *Browser) Execute(ctx context.Context, action *BrowserAction) ActionResult {
 	b.mu.Lock()
 	running := b.running
+	backend := b.backend
 	b.mu.Unlock()
 
+	if b.cfg.Backend != BackendNativeCDP {
+		if backend == nil || !backend.IsAvailable() {
+			err := b.unsupportedBackendError()
+			b.mu.Lock()
+			b.lastErr = err.Error()
+			b.mu.Unlock()
+			return ActionResult{Action: action.Kind, Success: false, Error: err.Error()}
+		}
+		if !running {
+			return ActionResult{Action: action.Kind, Success: false, Error: "browser not running"}
+		}
+		result := backend.Execute(ctx, action)
+		if !result.Success && result.Error != "" {
+			b.mu.Lock()
+			b.lastErr = result.Error
+			b.mu.Unlock()
+		}
+		return result
+	}
 	if !running {
 		return ActionResult{
 			Action:  action.Kind,
@@ -257,6 +357,17 @@ func (b *Browser) Execute(ctx context.Context, action *BrowserAction) ActionResu
 	}
 
 	return result
+}
+
+func (b *Browser) unsupportedBackendError() error {
+	switch b.cfg.Backend {
+	case BackendCarbonyl:
+		return fmt.Errorf("%s: carbonyl executable not available", browserUnavailable)
+	case BackendAgentBrowser:
+		return fmt.Errorf("%s: agent-browser adapter is not configured", browserUnavailable)
+	default:
+		return fmt.Errorf("%s: %s", browserUnavailable, b.cfg.Backend)
+	}
 }
 
 func (b *Browser) executeAction(ctx context.Context, action *BrowserAction) ActionResult {

@@ -1,0 +1,266 @@
+package voice
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+)
+
+type AudioFormat string
+
+const (
+	AudioWav  AudioFormat = "wav"
+	AudioOpus AudioFormat = "opus"
+	AudioMP3  AudioFormat = "mp3"
+	AudioOgg  AudioFormat = "ogg"
+	AudioPCM  AudioFormat = "pcm"
+	AudioAIFF AudioFormat = "aiff"
+	AudioWebM AudioFormat = "webm"
+)
+
+const (
+	BackendOpenAI     = "openai"
+	BackendWhisperCPP = "whisper.cpp"
+	BackendPiper      = "piper"
+	BackendMacOSSay   = "macos_say"
+	BackendAliasCloud = "cloud"
+
+	FailureDisabled      = "disabled"
+	FailureUnsupported   = "unsupported"
+	FailureUnavailable   = "unavailable"
+	FailureInvalidAudio  = "invalid_audio"
+	FailureLowConfidence = "low_confidence"
+	FailureBackendFailed = "backend_failed"
+
+	DefaultSTTModel       = core.DefaultVoiceSTTModel
+	DefaultTTSModel       = core.DefaultVoiceTTSModel
+	DefaultTTSVoice       = core.DefaultVoiceTTSVoice
+	DefaultAPIBaseURL     = core.DefaultVoiceAPIBaseURL
+	DefaultVoiceInputName = "voice-input"
+	DefaultSampleRate     = core.DefaultVoiceSampleRate
+	DefaultSourceChannel  = llm.SourceVoice
+	AudioMediaTypePrefix  = "audio/"
+	CurrentTurnStorageRef = llm.EphemeralVoiceStoragePrefix + "current-turn"
+
+	BackendAliasWhisperCPPBare = "whispercpp"
+	BackendAliasWhisperCPPDash = "whisper-cpp"
+	BackendAliasLocal          = "local"
+	BackendAliasLocalWhisper   = "local_whisper"
+	BackendAliasPiperTTS       = "piper_tts"
+	BackendAliasDarwinSay      = "darwin_say"
+	BackendAliasSay            = "say"
+)
+
+type Config struct {
+	Enabled bool
+
+	STTBackend string
+	TTSBackend string
+	STTModel   string
+	TTSModel   string
+	TTSVoice   string
+	TTSPath    string
+
+	WhisperPath      string
+	WhisperModelPath string
+	FFmpegPath       string
+	InputDeviceID    string
+	OutputDeviceID   string
+	RuntimeDir       string
+
+	SampleRate    int
+	MinConfidence float64
+	APIKey        string
+	APIBaseURL    string
+}
+
+func ConfigFromCore(cfg core.Config) Config {
+	return Config{
+		Enabled:          cfg.Voice.Enabled,
+		STTBackend:       cfg.Voice.STTBackend,
+		TTSBackend:       cfg.Voice.TTSBackend,
+		STTModel:         cfg.Voice.STTModel,
+		TTSModel:         cfg.Voice.TTSModel,
+		TTSVoice:         cfg.Voice.TTSVoice,
+		TTSPath:          cfg.Voice.TTSPath,
+		WhisperPath:      cfg.Voice.WhisperPath,
+		WhisperModelPath: cfg.Voice.WhisperModelPath,
+		FFmpegPath:       cfg.Voice.FFmpegPath,
+		InputDeviceID:    cfg.Voice.InputDeviceID,
+		OutputDeviceID:   cfg.Voice.OutputDeviceID,
+		RuntimeDir:       core.InstanceDir(&cfg),
+		SampleRate:       cfg.Voice.SampleRate,
+		MinConfidence:    cfg.Voice.MinConfidence,
+		APIKey:           "",
+		APIBaseURL:       cfg.Voice.APIBaseURL,
+	}
+}
+
+type TranscriptionRequest struct {
+	Audio         []byte
+	Format        AudioFormat
+	SourceChannel string
+	StorageRef    string
+	Filename      string
+	ContentType   string
+}
+
+type TranscriptionResult struct {
+	Text          string        `json:"text"`
+	Language      string        `json:"language,omitempty"`
+	Duration      float64       `json:"duration,omitempty"`
+	Confidence    float64       `json:"confidence"`
+	Backend       string        `json:"backend"`
+	Model         string        `json:"model,omitempty"`
+	Latency       time.Duration `json:"latency,omitempty"`
+	Format        AudioFormat   `json:"format,omitempty"`
+	SourceChannel string        `json:"source_channel,omitempty"`
+}
+
+type SynthesisRequest struct {
+	Text          string
+	Format        AudioFormat
+	Voice         string
+	SourceChannel string
+}
+
+type SynthesisResult struct {
+	Audio         []byte        `json:"-"`
+	Backend       string        `json:"backend"`
+	Model         string        `json:"model,omitempty"`
+	Voice         string        `json:"voice,omitempty"`
+	Latency       time.Duration `json:"latency,omitempty"`
+	Format        AudioFormat   `json:"format,omitempty"`
+	SourceChannel string        `json:"source_channel,omitempty"`
+}
+
+type RecordingRequest struct {
+	DeviceID string
+	Duration time.Duration
+	Format   AudioFormat
+	Filename string
+}
+
+type RecordingResult struct {
+	Audio    []byte        `json:"-"`
+	DeviceID string        `json:"device_id"`
+	Format   AudioFormat   `json:"format"`
+	Latency  time.Duration `json:"latency,omitempty"`
+	Filename string        `json:"filename,omitempty"`
+}
+
+type Error struct {
+	Class string
+	Err   error
+}
+
+func (e *Error) Error() string {
+	if e == nil {
+		return ""
+	}
+	if e.Err == nil {
+		return e.Class
+	}
+	return e.Class + ": " + e.Err.Error()
+}
+
+func (e *Error) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.Err
+}
+
+func classify(class string, err error) error {
+	return &Error{Class: class, Err: err}
+}
+
+type Transcriber interface {
+	Transcribe(ctx context.Context, req TranscriptionRequest) (*TranscriptionResult, error)
+}
+
+type Synthesizer interface {
+	Synthesize(ctx context.Context, req SynthesisRequest) (*SynthesisResult, error)
+}
+
+func NormalizeBackend(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", BackendOpenAI, BackendAliasCloud:
+		return BackendOpenAI
+	case BackendAliasWhisperCPPBare, BackendAliasWhisperCPPDash, BackendWhisperCPP, BackendAliasLocal, BackendAliasLocalWhisper:
+		return BackendWhisperCPP
+	case BackendPiper, BackendAliasPiperTTS:
+		return BackendPiper
+	case BackendMacOSSay, BackendAliasDarwinSay, BackendAliasSay:
+		return BackendMacOSSay
+	default:
+		return strings.ToLower(strings.TrimSpace(raw))
+	}
+}
+
+func DefaultConfig(cfg Config) Config {
+	cfg.STTBackend = NormalizeBackend(cfg.STTBackend)
+	cfg.TTSBackend = NormalizeBackend(cfg.TTSBackend)
+	if cfg.STTModel == "" {
+		cfg.STTModel = DefaultSTTModel
+	}
+	if cfg.TTSBackend == BackendPiper {
+		if cfg.TTSModel == DefaultTTSModel {
+			cfg.TTSModel = ""
+		}
+		if cfg.TTSVoice == DefaultTTSVoice {
+			cfg.TTSVoice = ""
+		}
+	} else if cfg.TTSModel == "" {
+		cfg.TTSModel = DefaultTTSModel
+	}
+	if cfg.TTSVoice == "" && cfg.TTSBackend != BackendPiper {
+		cfg.TTSVoice = DefaultTTSVoice
+	}
+	if cfg.SampleRate == 0 {
+		cfg.SampleRate = DefaultSampleRate
+	}
+	if cfg.APIBaseURL == "" {
+		cfg.APIBaseURL = DefaultAPIBaseURL
+	}
+	return cfg
+}
+
+func AudioContentPart(req TranscriptionRequest, result *TranscriptionResult) llm.ContentPart {
+	name := req.Filename
+	if name == "" {
+		name = DefaultVoiceInputName + "." + string(req.Format)
+	}
+	return llm.ContentPart{
+		Type:       llm.ContentPartAudioRef,
+		Name:       name,
+		MediaType:  firstNonEmpty(req.ContentType, AudioMediaTypePrefix+string(req.Format)),
+		SizeBytes:  int64(len(req.Audio)),
+		Source:     firstNonEmpty(req.SourceChannel, DefaultSourceChannel),
+		Provenance: llm.ProvenanceUserSupplied,
+		StorageRef: firstNonEmpty(req.StorageRef, CurrentTurnStorageRef),
+		Consent:    llm.ConsentGranted,
+		Retention:  llm.RetentionEphemeral,
+		Text:       transcriptSummary(result),
+	}
+}
+
+func transcriptSummary(result *TranscriptionResult) string {
+	if result == nil || strings.TrimSpace(result.Text) == "" {
+		return ""
+	}
+	return fmt.Sprintf("Audio transcript: %s", strings.TrimSpace(result.Text))
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
+}

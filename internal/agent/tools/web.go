@@ -4,18 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"html"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 )
-
-const defaultWebSearchURL = "https://html.duckduckgo.com/html/"
 
 // WebSearchTool performs web searches using a configurable search API.
 type WebSearchTool struct {
@@ -26,12 +22,9 @@ type WebSearchTool struct {
 
 // NewWebSearchTool creates a web search tool.
 func NewWebSearchTool(searchURL, apiKey string) *WebSearchTool {
-	if searchURL == "" {
-		searchURL = defaultWebSearchURL
-	}
 	return &WebSearchTool{
 		httpClient: &http.Client{Timeout: 15 * time.Second},
-		searchURL:  searchURL,
+		searchURL:  strings.TrimSpace(searchURL),
 		apiKey:     apiKey,
 	}
 }
@@ -69,6 +62,9 @@ func (t *WebSearchTool) Execute(ctx context.Context, params string, _ *Context) 
 	if err != nil {
 		return nil, fmt.Errorf("invalid search URL: %w", err)
 	}
+	if !isConfiguredSearchAPIURL(u) {
+		return nil, fmt.Errorf("search URL must be a configured JSON search API or gateway")
+	}
 	q := u.Query()
 	q.Set("q", p.Query)
 	q.Set("format", "json")
@@ -83,9 +79,6 @@ func (t *WebSearchTool) Execute(ctx context.Context, params string, _ *Context) 
 		req.Header.Set("Authorization", "Bearer "+t.apiKey)
 	}
 	req.Header.Set("Accept", "application/json")
-	if looksLikeHTMLSearchEndpoint(u) {
-		req.Header.Set("Accept", "text/html,application/xhtml+xml")
-	}
 	req.Header.Set("User-Agent", "Roboticus/1.0 (+https://roboticus.ai)")
 
 	resp, err := t.httpClient.Do(req)
@@ -102,6 +95,9 @@ func (t *WebSearchTool) Execute(ctx context.Context, params string, _ *Context) 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("search API returned %d: %s", resp.StatusCode, string(body))
 	}
+	if looksLikeSearchProviderChallenge(body) {
+		return nil, fmt.Errorf("search provider challenge returned instead of search results")
+	}
 
 	var result struct {
 		Results []struct {
@@ -111,7 +107,7 @@ func (t *WebSearchTool) Execute(ctx context.Context, params string, _ *Context) 
 		} `json:"results"`
 	}
 	if err := json.Unmarshal(body, &result); err != nil {
-		return &Result{Output: formatHTMLSearchResults(body, p.NumResults)}, nil
+		return nil, fmt.Errorf("search API returned non-JSON response: %w", err)
 	}
 
 	var sb strings.Builder
@@ -128,67 +124,35 @@ func (t *WebSearchTool) Execute(ctx context.Context, params string, _ *Context) 
 	return &Result{Output: sb.String()}, nil
 }
 
-func looksLikeHTMLSearchEndpoint(u *url.URL) bool {
-	path := strings.ToLower(u.Path)
-	return strings.Contains(path, "/html") || strings.Contains(strings.ToLower(u.Host), "duckduckgo")
+func isConfiguredSearchAPIURL(u *url.URL) bool {
+	if u == nil || u.Scheme == "" || u.Host == "" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	path := strings.ToLower(u.EscapedPath())
+	if strings.Contains(host, "duckduckgo.com") && host != "api.duckduckgo.com" {
+		return false
+	}
+	if (host == "google.com" || strings.HasSuffix(host, ".google.com")) && host != "www.googleapis.com" {
+		return false
+	}
+	if strings.Contains(path, "/html") {
+		return false
+	}
+	return true
 }
 
-var (
-	ddgResultRE = regexp.MustCompile(`(?is)<a[^>]+class="[^"]*\bresult__a\b[^"]*"[^>]+href="([^"]+)"[^>]*>(.*?)</a>`)
-	tagRE       = regexp.MustCompile(`(?is)<[^>]+>`)
-	spaceRE     = regexp.MustCompile(`\s+`)
-)
-
-func formatHTMLSearchResults(body []byte, limit int) string {
-	text := string(body)
-	matches := ddgResultRE.FindAllStringSubmatch(text, limit)
-	var sb strings.Builder
-	for i, match := range matches {
-		if len(match) < 3 {
-			continue
-		}
-		title := cleanHTMLText(match[2])
-		link := cleanSearchResultURL(match[1])
-		if title == "" && link == "" {
-			continue
-		}
-		fmt.Fprintf(&sb, "%d. %s\n   %s\n\n", i+1, title, link)
-	}
-	if sb.Len() > 0 {
-		return sb.String()
-	}
-	trimmed := strings.TrimSpace(text)
-	if len(trimmed) > 8192 {
-		trimmed = trimmed[:8192] + "\n...[truncated]"
-	}
-	if trimmed == "" {
-		return "No results found."
-	}
-	return trimmed
-}
-
-func cleanHTMLText(raw string) string {
-	noTags := tagRE.ReplaceAllString(raw, " ")
-	return strings.TrimSpace(spaceRE.ReplaceAllString(html.UnescapeString(noTags), " "))
-}
-
-func cleanSearchResultURL(raw string) string {
-	unescaped := html.UnescapeString(strings.TrimSpace(raw))
-	parsed, err := url.Parse(unescaped)
-	if err == nil {
-		if uddg := parsed.Query().Get("uddg"); uddg != "" {
-			if decoded, decErr := url.QueryUnescape(uddg); decErr == nil {
-				return decoded
-			}
-			return uddg
-		}
-	}
-	return unescaped
+func looksLikeSearchProviderChallenge(body []byte) bool {
+	text := strings.ToLower(string(body))
+	return strings.Contains(text, "bots use duckduckgo too") ||
+		strings.Contains(text, "captcha challenge") ||
+		strings.Contains(text, "captcha") && strings.Contains(text, "duckduckgo")
 }
 
 // HTTPFetchTool fetches content from a URL.
 type HTTPFetchTool struct {
 	httpClient *http.Client
+	resolver   hostResolver
 }
 
 // NewHTTPFetchTool creates an HTTP fetch tool.
@@ -203,7 +167,12 @@ func NewHTTPFetchTool() *HTTPFetchTool {
 				return nil
 			},
 		},
+		resolver: net.DefaultResolver,
 	}
+}
+
+type hostResolver interface {
+	LookupIPAddr(ctx context.Context, host string) ([]net.IPAddr, error)
 }
 
 func (t *HTTPFetchTool) Name() string        { return "http_fetch" }
@@ -240,9 +209,12 @@ func (t *HTTPFetchTool) Execute(ctx context.Context, params string, _ *Context) 
 		return nil, fmt.Errorf("only http and https URLs are supported")
 	}
 
-	host := parsed.Hostname()
-	if isPrivateHost(host) {
-		return nil, fmt.Errorf("fetching from private/localhost addresses is not allowed")
+	resolver := t.resolver
+	if resolver == nil {
+		resolver = net.DefaultResolver
+	}
+	if _, err := publicIPForHost(ctx, resolver, parsed.Hostname()); err != nil {
+		return nil, err
 	}
 
 	req, err := http.NewRequestWithContext(ctx, "GET", p.URL, nil)
@@ -254,7 +226,7 @@ func (t *HTTPFetchTool) Execute(ctx context.Context, params string, _ *Context) 
 		req.Header.Set(k, v)
 	}
 
-	resp, err := t.httpClient.Do(req)
+	resp, err := t.httpClientForFetch(resolver).Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("fetch failed: %w", err)
 	}
@@ -265,7 +237,8 @@ func (t *HTTPFetchTool) Execute(ctx context.Context, params string, _ *Context) 
 		return nil, fmt.Errorf("reading response: %w", err)
 	}
 
-	output := fmt.Sprintf("HTTP %d %s\nContent-Type: %s\nContent-Length: %d\n\n%s",
+	output := fmt.Sprintf("Source URL: %s\nHTTP %d %s\nContent-Type: %s\nContent-Length: %d\n\n%s",
+		resp.Request.URL.String(),
 		resp.StatusCode, resp.Status,
 		resp.Header.Get("Content-Type"),
 		len(body),
@@ -274,41 +247,87 @@ func (t *HTTPFetchTool) Execute(ctx context.Context, params string, _ *Context) 
 	return &Result{Output: output}, nil
 }
 
-func isPrivateHost(host string) bool {
-	lower := strings.ToLower(host)
-
-	// Loopback and special addresses.
-	if lower == "localhost" || lower == "0.0.0.0" {
-		return true
+func (t *HTTPFetchTool) httpClientForFetch(resolver hostResolver) *http.Client {
+	base := t.httpClient
+	if base == nil {
+		base = NewHTTPFetchTool().httpClient
 	}
+	transport, ok := base.Transport.(*http.Transport)
+	if base.Transport != nil && !ok {
+		return base
+	}
+	cloned := *base
+	if transport == nil {
+		transport = http.DefaultTransport.(*http.Transport)
+	}
+	pinnedTransport := transport.Clone()
+	pinnedTransport.Proxy = nil
+	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
+	pinnedTransport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(address)
+		if err != nil {
+			return nil, fmt.Errorf("invalid dial target: %w", err)
+		}
+		ip, err := publicIPForHost(ctx, resolver, host)
+		if err != nil {
+			return nil, err
+		}
+		return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+	}
+	cloned.Transport = pinnedTransport
+	return &cloned
+}
 
-	// Resolve to IP and check using net.IP methods for comprehensive coverage.
-	// This also handles IPv4-mapped IPv6 (::ffff:127.0.0.1), DNS rebinding defense
-	// is handled by resolving the hostname to IPs before the HTTP call.
-	ips, err := net.LookupHost(host)
+func publicIPForHost(ctx context.Context, resolver hostResolver, host string) (net.IP, error) {
+	lower := strings.ToLower(strings.TrimSpace(host))
+	if lower == "" {
+		return nil, fmt.Errorf("URL has no host")
+	}
+	if isPrivateHostString(lower) {
+		return nil, fmt.Errorf("fetching from private or reserved addresses is not allowed")
+	}
+	if resolver == nil {
+		resolver = net.DefaultResolver
+	}
+	ips, err := resolver.LookupIPAddr(ctx, lower)
 	if err != nil {
-		// If we can't resolve, check string patterns as fallback.
-		return isPrivateHostString(lower)
+		return nil, fmt.Errorf("resolving host: %w", err)
 	}
-
-	for _, ipStr := range ips {
-		ip := net.ParseIP(ipStr)
+	var selected net.IP
+	for _, ipAddr := range ips {
+		ip := ipAddr.IP
 		if ip == nil {
 			continue
 		}
-		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
-			return true
+		if isBlockedFetchIP(ip) {
+			return nil, fmt.Errorf("fetching from private or reserved addresses is not allowed")
 		}
-		// Cloud metadata endpoints (AWS, GCP, Azure).
-		if ip.Equal(net.ParseIP("169.254.169.254")) {
-			return true
-		}
-		// GCP metadata alternative.
-		if ip.Equal(net.ParseIP("metadata.google.internal")) {
-			return true
+		if selected == nil {
+			selected = ip
 		}
 	}
-	return false
+	if selected == nil {
+		return nil, fmt.Errorf("host resolved to no usable IP addresses")
+	}
+	return selected, nil
+}
+
+func isBlockedFetchIP(ip net.IP) bool {
+	if ip == nil {
+		return true
+	}
+	return ip.IsLoopback() ||
+		ip.IsPrivate() ||
+		ip.IsLinkLocalUnicast() ||
+		ip.IsLinkLocalMulticast() ||
+		ip.IsUnspecified() ||
+		ip.IsMulticast() ||
+		ip.Equal(net.ParseIP("169.254.169.254"))
+}
+
+func isPrivateHost(host string) bool {
+	_, err := publicIPForHost(context.Background(), net.DefaultResolver, host)
+	return err != nil
 }
 
 // isPrivateHostString is a fallback string-based check when DNS resolution fails.

@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -118,6 +119,59 @@ func TestGlobFilesTool_ExecuteRecursiveDoubleStar(t *testing.T) {
 	}
 	if proof.Count != 3 || proof.Empty {
 		t.Fatalf("proof count/empty = %+v", proof)
+	}
+}
+
+func TestGlobFilesTool_ExecuteRecursiveDoubleStarStopsAtLimit(t *testing.T) {
+	ws := t.TempDir()
+	for i := 0; i < 20; i++ {
+		dir := filepath.Join(ws, "tree", fmt.Sprintf("dir-%02d", i))
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", dir, err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "note.md"), []byte("md"), 0o644); err != nil {
+			t.Fatalf("seed %s: %v", dir, err)
+		}
+	}
+
+	tool := &GlobFilesTool{}
+	tctx := &Context{Workspace: ws}
+	result, err := tool.Execute(context.Background(), `{"path":"tree","pattern":"**/*.md","limit":2}`, tctx)
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if !strings.Contains(result.Output, "matched at least 2 files; showing first 2 due to limit") {
+		t.Fatalf("recursive glob should report bounded enumeration, got:\n%s", result.Output)
+	}
+	proof, ok := ParseInspectionProof(result.Metadata)
+	if !ok {
+		t.Fatal("expected inspection proof metadata")
+	}
+	if proof.Count != 2 || proof.Empty {
+		t.Fatalf("proof count/empty = %+v", proof)
+	}
+}
+
+func TestGlobFilesWithPatternBoundedStopsAtVisitedEntryLimit(t *testing.T) {
+	ws := t.TempDir()
+	for i := 0; i < 10; i++ {
+		if err := os.WriteFile(filepath.Join(ws, fmt.Sprintf("file-%02d.txt", i)), []byte("txt"), 0o644); err != nil {
+			t.Fatalf("seed txt %d: %v", i, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(ws, "late.md"), []byte("md"), 0o644); err != nil {
+		t.Fatalf("seed md: %v", err)
+	}
+
+	matches, bounded, err := globFilesWithPatternBounded(OSFileSystem{}, ws, "**/*.md", 50, 3)
+	if err != nil {
+		t.Fatalf("bounded glob: %v", err)
+	}
+	if !bounded {
+		t.Fatal("expected visited-entry limit to mark the result bounded")
+	}
+	if len(matches) != 0 {
+		t.Fatalf("matches = %v, want none before visited limit", matches)
 	}
 }
 

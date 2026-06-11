@@ -15,61 +15,12 @@ import (
 // ListCronJobs returns all cron jobs.
 func ListCronJobs(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		rows, err := db.NewRouteQueries(store).ListCronJobs(r.Context())
+		payload, err := cronstate.ReadJobsStrict(r.Context(), store)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to query cron jobs")
 			return
 		}
-		defer func() { _ = rows.Close() }()
-
-		var jobs []map[string]any
-		for rows.Next() {
-			var id, name, scheduleKind, agentID, payloadJSON string
-			var description, scheduleExpr, lastRunAt, lastStatus, nextRunAt *string
-			var scheduleEveryMs *int64
-			var enabled bool
-			var deliveryMode, deliveryChannel, deliveryRecipient string
-			if err := rows.Scan(&id, &name, &description, &enabled, &scheduleKind, &scheduleExpr,
-				&scheduleEveryMs, &agentID, &payloadJSON, &lastRunAt, &lastStatus, &nextRunAt,
-				&deliveryMode, &deliveryChannel, &deliveryRecipient); err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to read cron job row")
-				return
-			}
-			j := map[string]any{
-				"id":                 id,
-				"name":               name,
-				"enabled":            enabled,
-				"schedule_kind":      scheduleKind,
-				"agent_id":           agentID,
-				"payload":            payloadJSON,
-				"delivery_mode":      deliveryMode,
-				"delivery_channel":   deliveryChannel,
-				"delivery_recipient": deliveryRecipient,
-			}
-			if description != nil {
-				j["description"] = *description
-			}
-			if scheduleExpr != nil {
-				j["schedule_expr"] = *scheduleExpr
-			}
-			if scheduleEveryMs != nil {
-				j["schedule_every_ms"] = *scheduleEveryMs
-			}
-			if lastRunAt != nil {
-				j["last_run_at"] = *lastRunAt
-			}
-			if lastStatus != nil {
-				j["last_status"] = *lastStatus
-			}
-			if nextRunAt != nil {
-				j["next_run_at"] = *nextRunAt
-			}
-			jobs = append(jobs, j)
-		}
-		if jobs == nil {
-			jobs = []map[string]any{}
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"jobs": jobs})
+		writeJSON(w, http.StatusOK, payload)
 	}
 }
 
@@ -115,43 +66,12 @@ func CreateCronJob(store *db.Store) http.HandlerFunc {
 // ListCronRuns returns recent cron run history.
 func ListCronRuns(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		rows, err := db.NewRouteQueries(store).ListCronRuns(r.Context(), 50)
+		payload, err := cronstate.ReadRunsStrict(r.Context(), store, 50)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to query cron runs")
 			return
 		}
-		defer func() { _ = rows.Close() }()
-
-		var runs []map[string]any
-		for rows.Next() {
-			var id, jobID, status, createdAt string
-			var durationMs *int64
-			var errMsg, outputText *string
-			if err := rows.Scan(&id, &jobID, &status, &durationMs, &errMsg, &outputText, &createdAt); err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to read cron run row")
-				return
-			}
-			run := map[string]any{
-				"id":         id,
-				"job_id":     jobID,
-				"status":     status,
-				"created_at": createdAt,
-			}
-			if durationMs != nil {
-				run["duration_ms"] = *durationMs
-			}
-			if errMsg != nil {
-				run["error"] = *errMsg
-			}
-			if outputText != nil {
-				run["output_text"] = *outputText
-			}
-			runs = append(runs, run)
-		}
-		if runs == nil {
-			runs = []map[string]any{}
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"runs": runs})
+		writeJSON(w, http.StatusOK, payload)
 	}
 }
 
@@ -175,6 +95,7 @@ func GetCronJob(store *db.Store) http.HandlerFunc {
 		j := map[string]any{
 			"id": id, "name": name, "enabled": enabled,
 			"schedule_kind": scheduleKind, "agent_id": agentID, "payload": payloadJSON,
+			"payload_json":  payloadJSON,
 			"delivery_mode": deliveryMode, "delivery_channel": deliveryChannel, "delivery_recipient": deliveryRecipient,
 		}
 		if description != nil {

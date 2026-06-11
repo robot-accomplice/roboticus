@@ -3,6 +3,7 @@ package admin
 import (
 	"bufio"
 	"context"
+	_ "embed"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,6 +12,7 @@ import (
 	"roboticus/cmd/updatecmd"
 	"runtime"
 	"strings"
+	"time"
 
 	toml "github.com/pelletier/go-toml/v2"
 	"github.com/rs/zerolog"
@@ -21,7 +23,16 @@ import (
 	"roboticus/internal/db"
 )
 
+//go:embed mechanic_banner.txt
+var mechanicBannerArt string
+
 var MemoryTypes = []string{"sessions", "turns", "episodic_memory", "semantic_memory"}
+
+const (
+	mechanicQuarantineRetentionAction = "mechanic_quarantine_retention"
+
+	mechanicActionNameWidth = 30
+)
 
 type mechanicRepairAction struct {
 	Name             string `json:"name"`
@@ -31,9 +42,8 @@ type mechanicRepairAction struct {
 }
 
 var mechanicCmd = &cobra.Command{
-	Use:     "mechanic",
-	Aliases: []string{"doctor"},
-	Short:   "Agent install diagnostics and repair",
+	Use:   "mechanic",
+	Short: "Agent install diagnostics and repair",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		repair, _ := cmd.Flags().GetBool("repair")
 
@@ -51,8 +61,8 @@ var mechanicCmd = &cobra.Command{
 			"database_path": dbPath,
 			"repair":        repair,
 		}
-		if !jsonOut && repair {
-			fmt.Println("🛠️  Performing health checks and repairs...")
+		if !jsonOut {
+			printMechanicBanner(repair)
 		}
 
 		// Report disk usage.
@@ -136,105 +146,34 @@ var mechanicCmd = &cobra.Command{
 		}
 
 		if repair {
+			// Consolidated database maintenance (formerly the `defrag` command):
+			// snapshot-safe integrity check, FTS rebuild, stale-data prune, vacuum.
+			// Routes through the running daemon when it is up (avoids a
+			// second-process write path that is itself a corruption vector).
 			if !jsonOut {
 				printMechanicSection("Database maintenance")
-				fmt.Println("  🧹 Running VACUUM...")
 			}
-			if _, err := store.ExecContext(ctx, `VACUUM`); err != nil {
-				report["vacuum"] = map[string]string{"status": "failed", "detail": err.Error()}
-				if !jsonOut {
-					fmt.Printf("  %s VACUUM failed: %v\n", mechanicStatusIcon("failed"), err)
-				}
-			} else {
-				report["vacuum"] = map[string]string{"status": "repaired", "detail": "VACUUM complete"}
-				if !jsonOut {
-					fmt.Printf("  %s VACUUM complete.\n", mechanicStatusIcon("repaired"))
-				}
-			}
+			routedViaDaemon := runConsolidatedMaintenance(ctx, store, cfg, report, jsonOut)
 
 			if !jsonOut {
 				printMechanicSection("Database hygiene")
 			}
 
-			derivedStructureReport, derivedStructureErr := store.RepairDerivedStructures(ctx, true)
-			if derivedStructureErr != nil {
-				report["derived_structure_integrity"] = map[string]any{"status": "failed", "detail": derivedStructureErr.Error()}
+			// When the maintenance routed through the daemon, the hygiene ran on
+			// the daemon's own connection — skip local writes so mechanic never
+			// writes to the live database from a second process while it is up.
+			if routedViaDaemon {
+				report["hygiene"] = map[string]any{"status": "routed", "routed_via": "daemon"}
 				if !jsonOut {
-					printMechanicAction(mechanicRepairAction{Name: "derived_structure_integrity", Status: "failed", Detail: derivedStructureErr.Error()})
+					printMechanicAction(mechanicRepairAction{Name: "hygiene", Status: "healthy", Detail: "ran on the daemon (no second-process writes)"})
+				}
+			} else if hygiene, herr := store.RunHygiene(ctx, cfg.Mechanic.QuarantineRetentionDays, time.Now().UTC()); herr != nil {
+				report["hygiene"] = map[string]any{"status": "failed", "detail": herr.Error()}
+				if !jsonOut {
+					printMechanicAction(mechanicRepairAction{Name: "hygiene", Status: "failed", Detail: herr.Error()})
 				}
 			} else {
-				report["derived_structure_integrity"] = derivedStructureReport
-				if !jsonOut {
-					printMechanicAction(mechanicRepairAction{Name: "derived_structure_integrity", Status: derivedStructureReport.Status, Detail: derivedStructureReport.Detail})
-				}
-			}
-
-			orphaned, orphanErr := repairOrphanReactTraces(ctx, store)
-			if orphanErr != nil {
-				report["orphan_react_traces"] = map[string]any{"status": "failed", "detail": orphanErr.Error()}
-				if !jsonOut {
-					printMechanicAction(mechanicRepairAction{Name: "orphan_react_traces", Status: "failed", Detail: orphanErr.Error()})
-				}
-			} else if orphaned > 0 {
-				report["orphan_react_traces"] = map[string]any{"status": "repaired", "deleted": orphaned}
-				if !jsonOut {
-					printMechanicAction(mechanicRepairAction{Name: "orphan_react_traces", Status: "repaired", Detail: fmt.Sprintf("deleted %d orphan row(s)", orphaned)})
-				}
-			} else {
-				report["orphan_react_traces"] = map[string]any{"status": "healthy", "deleted": 0}
-				if !jsonOut {
-					printMechanicAction(mechanicRepairAction{Name: "orphan_react_traces", Status: "healthy", Detail: "no orphan rows found"})
-				}
-			}
-
-			staled, deletedFacts, denialErr := repairFalseCapabilityDenialMemories(ctx, store)
-			if denialErr != nil {
-				report["false_capability_denial_memories"] = map[string]any{"status": "failed", "detail": denialErr.Error()}
-				if !jsonOut {
-					printMechanicAction(mechanicRepairAction{Name: "false_capability_denial_memories", Status: "failed", Detail: denialErr.Error()})
-				}
-			} else if staled > 0 || deletedFacts > 0 {
-				report["false_capability_denial_memories"] = map[string]any{
-					"status":           "repaired",
-					"staled_rows":      staled,
-					"deleted_facts":    deletedFacts,
-					"repair_rationale": "false capability-denial memories are non-reinforcing audit artifacts",
-				}
-				if !jsonOut {
-					printMechanicAction(mechanicRepairAction{Name: "false_capability_denial_memories", Status: "repaired", Detail: fmt.Sprintf("staled %d memory row(s); deleted %d fact row(s)", staled, deletedFacts)})
-				}
-			} else {
-				report["false_capability_denial_memories"] = map[string]any{"status": "healthy", "staled_rows": 0, "deleted_facts": 0}
-				if !jsonOut {
-					printMechanicAction(mechanicRepairAction{Name: "false_capability_denial_memories", Status: "healthy", Detail: "no active false capability-denial rows found"})
-				}
-			}
-
-			indexRows, ftsRows, derivedErr := repairInactiveMemoryDerivedRows(ctx, store)
-			if derivedErr != nil {
-				report["derived_memory_hygiene"] = map[string]any{"status": "failed", "detail": derivedErr.Error()}
-				if !jsonOut {
-					printMechanicAction(mechanicRepairAction{Name: "derived_memory_hygiene", Status: "failed", Detail: derivedErr.Error()})
-				}
-			} else if indexRows > 0 || ftsRows > 0 {
-				report["derived_memory_hygiene"] = map[string]any{
-					"status":                    "repaired",
-					"deleted_memory_index_rows": indexRows,
-					"deleted_memory_fts_rows":   ftsRows,
-					"repair_rationale":          "derived memory rows must not outlive active source memory state",
-				}
-				if !jsonOut {
-					printMechanicAction(mechanicRepairAction{Name: "derived_memory_hygiene", Status: "repaired", Detail: fmt.Sprintf("deleted %d index row(s); deleted %d FTS row(s)", indexRows, ftsRows)})
-				}
-			} else {
-				report["derived_memory_hygiene"] = map[string]any{
-					"status":                    "healthy",
-					"deleted_memory_index_rows": 0,
-					"deleted_memory_fts_rows":   0,
-				}
-				if !jsonOut {
-					printMechanicAction(mechanicRepairAction{Name: "derived_memory_hygiene", Status: "healthy", Detail: "no stale derived memory rows found"})
-				}
+				renderHygieneReport(report, hygiene, cfg.Mechanic.QuarantineRetentionDays, jsonOut)
 			}
 
 			deadCount, oldest, deadErr := db.NewRouteQueries(store).DeadLetterSummary(ctx)
@@ -323,17 +262,54 @@ var mechanicCmd = &cobra.Command{
 
 func init() {
 	mechanicCmd.Flags().Bool("repair", false, "run VACUUM and integrity check")
+	mechanicCmd.AddCommand(newCheckCmd(false))
+}
+
+func printMechanicBanner(repair bool) {
+	theme := mechanicCLITheme()
+	fmt.Println()
+	printMechanicBannerArt(theme)
+	if repair {
+		fmt.Printf("  %s\n", theme.CLIMuted("Performing health checks and repairs..."))
+	}
+	fmt.Println()
+}
+
+func printMechanicBannerArt(theme *core.Theme) {
+	accent, reset := theme.Accent(), theme.Reset()
+	for _, line := range strings.Split(mechanicBannerArt, "\n") {
+		if line == "" {
+			fmt.Println()
+			continue
+		}
+		fmt.Println(accent + line + reset)
+	}
 }
 
 func printMechanicSection(title string) {
-	fmt.Printf("\n%s %s\n", mechanicColor("\x1b[1m", "▶"), mechanicColor("\x1b[1m", title))
+	fmt.Printf("\n  %s\n\n", mechanicCLITheme().CLISectionTitle(title))
 }
 
 func printMechanicAction(action mechanicRepairAction) {
 	status := mechanicDisplayStatus(action.Status, action.Detail)
-	fmt.Printf("  %s %-36s %-20s %s\n", mechanicStatusIcon(status), action.Name, mechanicColor(mechanicStatusColor(status), status), action.Detail)
+	theme := mechanicCLITheme()
+	icon := mechanicStatusIcon(status)
+	name := theme.CLIFieldLabel(mechanicActionDisplayName(action.Name), mechanicActionNameWidth)
+	value := mechanicStatusText(status) + " " + action.Detail
+	fmt.Printf("  %s%s %s\n", icon, name, value)
 	if action.SuggestedCommand != "" {
-		fmt.Printf("    suggested: %s\n", action.SuggestedCommand)
+		fmt.Println(theme.CLIFieldLine("    ", "Suggested", action.SuggestedCommand, 12))
+	}
+}
+
+func mechanicActionDisplayName(name string) string {
+	switch name {
+	case "false_capability_denial_memories":
+		return "capability_denials"
+	case mechanicQuarantineRetentionAction:
+		return "quarantine_retention"
+	default:
+		return name
 	}
 }
 
@@ -354,52 +330,42 @@ func mechanicDisplayStatus(status, detail string) string {
 }
 
 func mechanicStatusIcon(status string) string {
+	theme := mechanicCLITheme()
 	switch status {
 	case "healthy":
-		return "🟢"
+		return theme.IconOk()
 	case "repaired":
-		return "🛠️"
+		return theme.IconGear()
 	case "needs_manual_action":
-		return "🟡"
+		return core.StatusHalfOpen
 	case "failed":
-		return "🔴"
+		return core.StatusOpen
 	default:
-		return "⚪"
+		return core.StatusNeutral
 	}
 }
 
-func mechanicStatusColor(status string) string {
+func mechanicStatusText(status string) string {
+	theme := mechanicCLITheme()
 	switch status {
 	case "healthy":
-		return "\x1b[32m"
+		return theme.CLISuccess(status)
 	case "repaired":
-		return "\x1b[36m"
+		return theme.CLIAccent(status)
 	case "needs_manual_action":
-		return "\x1b[33m"
+		return theme.CLIWarn(status)
 	case "failed":
-		return "\x1b[31m"
+		return theme.CLIError(status)
 	default:
-		return "\x1b[2m"
+		return theme.CLIMuted(status)
 	}
 }
 
-func mechanicColor(code, text string) string {
-	if !mechanicColorEnabled() || code == "" {
-		return text
-	}
-	return code + text + "\x1b[0m"
-}
-
-func mechanicColorEnabled() bool {
-	color := strings.ToLower(strings.TrimSpace(viper.GetString("color")))
-	if color == "never" {
-		return false
-	}
-	if color == "always" {
-		return true
-	}
-	info, err := os.Stdout.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
+func mechanicCLITheme() *core.Theme {
+	return core.ResolveTheme(
+		core.ParseColorMode(viper.GetString("color")),
+		core.ParseThemeVariant(viper.GetString("theme")),
+	)
 }
 
 func suppressMechanicInfoLogs() func() {
@@ -426,10 +392,10 @@ func repairLocalInstallLayout(cfg core.Config, configPath string, repair bool) (
 	}{
 		{name: "config_dir", path: core.ConfigDir()},
 		{name: "workspace", path: cfg.Agent.Workspace},
-		{name: "skills_dir", path: filepath.Join(core.ConfigDir(), "skills")},
+		{name: "skills_dir", path: core.SkillsDir(&cfg)},
 		{name: "plugins", path: cfg.Plugins.Dir},
 		{name: "logs", path: cfg.Server.LogDir},
-		{name: "data_dir", path: filepath.Join(core.ConfigDir(), "data")},
+		{name: "data_dir", path: filepath.Join(core.InstanceDir(&cfg), "data")},
 	}
 	for _, required := range requiredDirs {
 		name := required.name
@@ -667,119 +633,4 @@ func platformGoInstallCommand() string {
 	default:
 		return "install Go from https://go.dev/dl/ or your OS package manager"
 	}
-}
-
-func repairOrphanReactTraces(ctx context.Context, store *db.Store) (int64, error) {
-	result, err := store.ExecContext(ctx,
-		`DELETE FROM react_traces
-		  WHERE pipeline_trace_id NOT IN (SELECT id FROM pipeline_traces)`)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-func repairFalseCapabilityDenialMemories(ctx context.Context, store *db.Store) (staledRows int64, deletedFacts int64, err error) {
-	pattern := `%capability%`
-	toolPattern := `%tool%`
-	browsePattern := `%browse%`
-	playwrightPattern := `%playwright%`
-
-	staleStatements := []string{
-		`UPDATE episodic_memory
-		    SET memory_state = 'stale',
-		        state_reason = 'false capability denial; non-reinforcing'
-		  WHERE memory_state = 'active'
-		    AND (lower(content) LIKE ? OR lower(content) LIKE ? OR lower(content) LIKE ? OR lower(content) LIKE ?)
-		    AND (lower(content) LIKE '%don''t have%' OR lower(content) LIKE '%do not have%' OR lower(content) LIKE '%cannot%' OR lower(content) LIKE '%can''t%' OR lower(content) LIKE '%not available%')`,
-		`UPDATE semantic_memory
-		    SET memory_state = 'stale',
-		        state_reason = 'false capability denial; non-reinforcing'
-		  WHERE memory_state = 'active'
-		    AND (lower(value) LIKE ? OR lower(key) LIKE ? OR lower(value) LIKE ? OR lower(value) LIKE ? OR lower(value) LIKE ?)
-		    AND (lower(value) LIKE '%don''t have%' OR lower(value) LIKE '%do not have%' OR lower(value) LIKE '%cannot%' OR lower(value) LIKE '%can''t%' OR lower(value) LIKE '%not available%')`,
-	}
-
-	res, err := store.ExecContext(ctx, staleStatements[0], pattern, toolPattern, browsePattern, playwrightPattern)
-	if err != nil {
-		return 0, 0, err
-	}
-	if n, countErr := res.RowsAffected(); countErr == nil {
-		staledRows += n
-	}
-
-	res, err = store.ExecContext(ctx, staleStatements[1], pattern, pattern, toolPattern, browsePattern, playwrightPattern)
-	if err != nil {
-		return staledRows, 0, err
-	}
-	if n, countErr := res.RowsAffected(); countErr == nil {
-		staledRows += n
-	}
-
-	res, err = store.ExecContext(ctx,
-		`DELETE FROM knowledge_facts
-		  WHERE (lower(subject) LIKE ? OR lower(object) LIKE ?)
-		    AND (lower(object) LIKE ? OR lower(object) LIKE ? OR lower(object) LIKE ?)
-		    AND (lower(subject) LIKE '%don''t have%' OR lower(subject) LIKE '%do not have%' OR lower(subject) LIKE '%cannot%' OR lower(subject) LIKE '%can''t%' OR lower(subject) LIKE '%not available%')`,
-		pattern, pattern, toolPattern, browsePattern, playwrightPattern)
-	if err != nil {
-		return staledRows, 0, err
-	}
-	if n, countErr := res.RowsAffected(); countErr == nil {
-		deletedFacts = n
-	}
-	return staledRows, deletedFacts, nil
-}
-
-func repairInactiveMemoryDerivedRows(ctx context.Context, store *db.Store) (indexRows int64, ftsRows int64, err error) {
-	indexResult, err := store.ExecContext(ctx,
-		`DELETE FROM memory_index
-		  WHERE (
-		      source_table IN ('semantic_memory', 'semantic')
-		      AND NOT EXISTS (
-		        SELECT 1 FROM semantic_memory sm
-		         WHERE sm.id = memory_index.source_id
-		           AND sm.memory_state = 'active'
-		      )
-		    )
-		    OR (
-		      source_table IN ('episodic_memory', 'episodic')
-		      AND NOT EXISTS (
-		        SELECT 1 FROM episodic_memory em
-		         WHERE em.id = memory_index.source_id
-		           AND em.memory_state IN ('active', 'promoted')
-		      )
-		    )`)
-	if err != nil {
-		return 0, 0, err
-	}
-	if n, countErr := indexResult.RowsAffected(); countErr == nil {
-		indexRows = n
-	}
-
-	ftsResult, err := store.ExecContext(ctx,
-		`DELETE FROM memory_fts
-		  WHERE (
-		      source_table IN ('semantic_memory', 'semantic')
-		      AND NOT EXISTS (
-		        SELECT 1 FROM semantic_memory sm
-		         WHERE sm.id = memory_fts.source_id
-		           AND sm.memory_state = 'active'
-		      )
-		    )
-		    OR (
-		      source_table IN ('episodic_memory', 'episodic')
-		      AND NOT EXISTS (
-		        SELECT 1 FROM episodic_memory em
-		         WHERE em.id = memory_fts.source_id
-		           AND em.memory_state IN ('active', 'promoted')
-		      )
-		    )`)
-	if err != nil {
-		return indexRows, 0, err
-	}
-	if n, countErr := ftsResult.RowsAffected(); countErr == nil {
-		ftsRows = n
-	}
-	return indexRows, ftsRows, nil
 }

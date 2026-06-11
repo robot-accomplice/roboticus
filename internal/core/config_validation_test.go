@@ -105,6 +105,181 @@ func TestConfig_Validate_DenyOnEmptyAllowlistFalseAllowed(t *testing.T) {
 	}
 }
 
+func TestConfig_Validate_AgencyAutonomyControls(t *testing.T) {
+	cfg := DefaultConfig()
+	if cfg.Agency.Enabled {
+		t.Fatal("agency should default disabled until the operator opts in")
+	}
+	if cfg.Agency.AgencyLevel != AgencyLevelDisabled {
+		t.Fatalf("agency_level = %q, want %q", cfg.Agency.AgencyLevel, AgencyLevelDisabled)
+	}
+	if cfg.Agency.AutonomyLevel != AutonomyLevelAlwaysAsk {
+		t.Fatalf("autonomy_level = %q, want %q", cfg.Agency.AutonomyLevel, AutonomyLevelAlwaysAsk)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("default agency config should validate: %v", err)
+	}
+
+	tests := []struct {
+		name        string
+		mutate      func(*Config)
+		errContains string
+	}{
+		{
+			"invalid agency level",
+			func(c *Config) { c.Agency.AgencyLevel = "reckless" },
+			"agency.agency_level",
+		},
+		{
+			"invalid autonomy level",
+			func(c *Config) { c.Agency.AutonomyLevel = "do_anything" },
+			"agency.autonomy_level",
+		},
+		{
+			"zero cadence",
+			func(c *Config) { c.Agency.CadenceMinutes = 0 },
+			"agency.cadence_minutes",
+		},
+		{
+			"too many concurrent tasks",
+			func(c *Config) { c.Agency.MaxConcurrentTasks = 17 },
+			"agency.max_concurrent_tasks",
+		},
+		{
+			"invalid notification policy",
+			func(c *Config) { c.Agency.NotificationPolicy = "spam" },
+			"agency.notification_policy",
+		},
+		{
+			"zero mechanic quarantine retention",
+			func(c *Config) { c.Mechanic.QuarantineRetentionDays = 0 },
+			"mechanic.quarantine_retention_days",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := DefaultConfig()
+			tt.mutate(&cfg)
+			err := cfg.Validate()
+			if err == nil {
+				t.Fatal("expected validation error")
+			}
+			if !strings.Contains(err.Error(), tt.errContains) {
+				t.Fatalf("expected error containing %q, got %v", tt.errContains, err)
+			}
+		})
+	}
+}
+
+func TestConfig_Validate_CameraPolicy(t *testing.T) {
+	tests := []struct {
+		name        string
+		mutate      func(*Config)
+		errContains string
+	}{
+		{
+			name:        "valid default",
+			mutate:      func(*Config) {},
+			errContains: "",
+		},
+		{
+			name:        "zero max capture",
+			mutate:      func(c *Config) { c.Camera.MaxCaptureBytes = 0 },
+			errContains: "camera.max_capture_bytes",
+		},
+		{
+			name:        "negative max capture",
+			mutate:      func(c *Config) { c.Camera.MaxCaptureBytes = -1 },
+			errContains: "camera.max_capture_bytes",
+		},
+		{
+			name:        "invalid retention",
+			mutate:      func(c *Config) { c.Camera.DefaultRetention = "forever" },
+			errContains: "camera.default_retention",
+		},
+		{
+			name:        "valid redacted retention",
+			mutate:      func(c *Config) { c.Camera.DefaultRetention = CameraRetentionRedacted },
+			errContains: "",
+		},
+		{
+			name:        "negative image size",
+			mutate:      func(c *Config) { c.Multimodal.MaxImageSizeBytes = -1 },
+			errContains: "multimodal.max_image_size_bytes",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := DefaultConfig()
+			tt.mutate(&cfg)
+			err := cfg.Validate()
+			if tt.errContains == "" {
+				if err != nil {
+					t.Fatalf("expected valid config, got %v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("expected validation error")
+			}
+			if !strings.Contains(err.Error(), tt.errContains) {
+				t.Fatalf("expected error containing %q, got %v", tt.errContains, err)
+			}
+		})
+	}
+}
+
+func TestConfig_Validate_MailSecurityPolicy(t *testing.T) {
+	tests := []struct {
+		name        string
+		email       *EmailConfig
+		errContains string
+	}{
+		{
+			name:        "unset is valid",
+			email:       &EmailConfig{Enabled: true},
+			errContains: "",
+		},
+		{
+			name:        "plain bridge endpoints are valid",
+			email:       &EmailConfig{Enabled: true, IMAPSecurity: MailSecurityPlain, POP3Security: MailSecurityPlain},
+			errContains: "",
+		},
+		{
+			name:        "invalid imap security",
+			email:       &EmailConfig{Enabled: true, IMAPSecurity: "starttls"},
+			errContains: "channels.email.imap_security",
+		},
+		{
+			name:        "invalid pop3 security",
+			email:       &EmailConfig{Enabled: true, POP3Security: "maybe"},
+			errContains: "channels.email.pop3_security",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := DefaultConfig()
+			cfg.Channels.Email = tt.email
+			err := cfg.Validate()
+			if tt.errContains == "" {
+				if err != nil {
+					t.Fatalf("expected valid config, got %v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("expected validation error")
+			}
+			if !strings.Contains(err.Error(), tt.errContains) {
+				t.Fatalf("expected error containing %q, got %v", tt.errContains, err)
+			}
+		})
+	}
+}
+
 func TestConfig_DefaultValues_NewFields(t *testing.T) {
 	cfg := DefaultConfig()
 
@@ -150,6 +325,18 @@ func TestConfig_DefaultValues_NewFields(t *testing.T) {
 	}
 	if cfg.Multimodal.MaxAudioSizeBytes != 25<<20 {
 		t.Errorf("expected MaxAudioSizeBytes=25MiB, got %d", cfg.Multimodal.MaxAudioSizeBytes)
+	}
+	if cfg.Voice.STTBackend != DefaultVoiceSTTBackend {
+		t.Errorf("expected Voice.STTBackend=openai, got %q", cfg.Voice.STTBackend)
+	}
+	if cfg.Voice.SampleRate != DefaultVoiceSampleRate {
+		t.Errorf("expected Voice.SampleRate=16000, got %d", cfg.Voice.SampleRate)
+	}
+	if cfg.Camera.RequireConsent != DefaultCameraRequireConsent {
+		t.Errorf("expected Camera.RequireConsent=true")
+	}
+	if cfg.Camera.DefaultRetention != DefaultCameraRetention {
+		t.Errorf("expected Camera.DefaultRetention=ephemeral, got %q", cfg.Camera.DefaultRetention)
 	}
 
 	// Heartbeat per-domain intervals

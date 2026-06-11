@@ -2,6 +2,8 @@ package core
 
 import "path/filepath"
 
+const DefaultMechanicQuarantineRetentionDays = 30
+
 // DefaultConfig returns a Config with sensible defaults.
 func DefaultConfig() Config {
 	home := homeDir()
@@ -26,6 +28,13 @@ func DefaultConfig() Config {
 			MaxOutputRetries:            2,          // Rust parity
 			RetirementSuccessThreshold:  0.7,        // Rust parity
 			RetirementMinDelegations:    10,         // Rust parity
+			GroundingJudgeEnabled:       true,
+			// 15s, not 6s: the judge is forgive-only and fail-closed, so a judge
+			// timeout converts a guard over-fire into a hard turn failure. Live
+			// soak fact (2026-06-10): two consecutive judge calls timed out at 6s
+			// while the same provider's main-turn calls measured 3-11s, so every
+			// adjudication the turn needed was lost to the deadline.
+			GroundingJudgeTimeoutMs: 15000,
 		},
 		Server: ServerConfig{
 			Port:                      DefaultServerPort,
@@ -66,14 +75,23 @@ func DefaultConfig() Config {
 		Providers:     make(map[string]ProviderConfig),
 		ProvidersFile: filepath.Join(dataDir, "providers.toml"),
 		Memory: MemoryConfig{
-			WorkingBudget:            30,
-			EpisodicBudget:           25,
-			SemanticBudget:           20,
-			ProceduralBudget:         15,
-			RelationshipBudget:       10,
-			HybridWeightOverride:     0, // 0 = adaptive (corpus-size based)
-			DecayHalfLifeDays:        7.0,
-			VectorIndexThreshold:     1000,
+			WorkingBudget:        30,
+			EpisodicBudget:       25,
+			SemanticBudget:       20,
+			ProceduralBudget:     15,
+			RelationshipBudget:   10,
+			HybridWeightOverride: 0, // 0 = adaptive (corpus-size based)
+			DecayHalfLifeDays:    7.0,
+			VectorIndexThreshold: 1000,
+			// Behavioral guard floors are calibrated against this ollama runtime
+			// (nomic-task-v1 prefix scheme). embedder-check + startup fail/warn
+			// loud if the live runtime differs (2026-06-06 RCA: a 0.24->0.30
+			// auto-update silently broke a calibrated floor). Floors were
+			// originally calibrated on 0.30.6; re-pinned to 0.30.7 on 2026-06-10
+			// after a host auto-update, having re-verified every calibration and
+			// guard soak holds with margin on 0.30.7 (B0c intent 12/12, the four
+			// canonical embedder soaks, the four turn-classifier soaks).
+			ExpectedEmbedderRuntime:  "0.30.7",
 			RerankerMinScore:         0.1,
 			RerankerAuthorityBoost:   1.5,
 			RerankerRecencyPenalty:   0.8,
@@ -147,6 +165,17 @@ func DefaultConfig() Config {
 		Approvals: ApprovalsConfig{
 			TimeoutSeconds: 300,
 		},
+		Agency: AgencyConfig{
+			Enabled:              false,
+			AgencyLevel:          AgencyLevelDisabled,
+			AutonomyLevel:        AutonomyLevelAlwaysAsk,
+			CadenceMinutes:       360,
+			MaxConcurrentTasks:   1,
+			CloudTokenDailyLimit: 0,
+			AllowedScopes:        []string{"scheduler", "tasks", "memory"},
+			AllowedActionClasses: []string{"observe", "summarize", "diagnose"},
+			NotificationPolicy:   AgencyNotificationSummaryOnly,
+		},
 		CircuitBreaker: CircuitBreakerConfig{
 			Threshold:          3,
 			WindowSeconds:      60,
@@ -185,10 +214,11 @@ func DefaultConfig() Config {
 		Browser: BrowserConfig{
 			CDPPort:        9222,
 			TimeoutSeconds: 30,
+			Backend:        DefaultBrowserBackend,
 			Headless:       true,
 		},
 		WebTools: WebToolsConfig{
-			WebSearchEnabled: true,
+			WebSearchEnabled: false,
 			WebSearchURL:     DefaultWebSearchURL,
 			HTTPFetchEnabled: false,
 			GholaEnabled:     false,
@@ -229,6 +259,24 @@ func DefaultConfig() Config {
 			MaxVideoSizeBytes:    50 << 20, // 50 MiB
 			MaxDocumentSizeBytes: 50 << 20, // 50 MiB
 		},
+		Voice: VoiceRuntimeConfig{
+			Enabled:       false,
+			STTBackend:    DefaultVoiceSTTBackend,
+			TTSBackend:    DefaultVoiceTTSBackend,
+			STTModel:      DefaultVoiceSTTModel,
+			TTSModel:      DefaultVoiceTTSModel,
+			TTSVoice:      DefaultVoiceTTSVoice,
+			APIBaseURL:    DefaultVoiceAPIBaseURL,
+			SampleRate:    DefaultVoiceSampleRate,
+			MinConfidence: DefaultVoiceMinConfidence,
+		},
+		Camera: CameraConfig{
+			Enabled:          false,
+			DefaultProvider:  DefaultCameraProvider,
+			RequireConsent:   DefaultCameraRequireConsent,
+			MaxCaptureBytes:  DefaultCameraMaxBytes,
+			DefaultRetention: DefaultCameraRetention,
+		},
 		Knowledge: KnowledgeConfig{
 			Enabled: false,
 		},
@@ -250,6 +298,9 @@ func DefaultConfig() Config {
 			MaxCount:                        24,
 			DatabaseSnapshotIntervalMinutes: 360,
 			IntegrityCheckIntervalMinutes:   60,
+		},
+		Mechanic: MechanicConfig{
+			QuarantineRetentionDays: DefaultMechanicQuarantineRetentionDays,
 		},
 		Heartbeat: HeartbeatConfig{
 			IntervalSeconds:            60,
@@ -275,24 +326,14 @@ func DefaultConfig() Config {
 		// (crates/roboticus-pipeline/src/core/tool_prune.rs). See System 02
 		// Intentional Deviations for the mapping rationale.
 		ToolSearch: ToolSearchConfig{
-			TopK:              15,
-			TokenBudget:       4000,
-			MCPLatencyPenalty: 0.05,
+			TopK:        9,
+			TokenBudget: 4000,
 			AlwaysInclude: []string{
+				"request_tools",
 				"recall_memory",
-				"search_memories",
 				"get_memory_stats",
-				"get_runtime_context",
-				"get_subagent_status",
 				"introspect",
-				"obsidian_write",
-				"list-subagent-roster",
-				"list-available-skills",
-				"compose-skill",
-				"compose-subagent",
-				"orchestrate-subagents",
-				"task-status",
-				"list-open-tasks",
+				"get_runtime_context",
 			},
 		},
 	}

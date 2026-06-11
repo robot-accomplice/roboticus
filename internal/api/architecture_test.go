@@ -284,6 +284,62 @@ func TestArchitecture_ChannelsDontImportPipeline(t *testing.T) {
 	}
 }
 
+// TestArchitecture_ChannelVoiceIsTransportOnly prevents the legacy voice
+// channel compatibility wrapper from executing STT/TTS business logic. Audio
+// adapters may carry bytes and capability metadata; runtime voice execution is
+// owned by internal/voice and the canonical pipeline path.
+func TestArchitecture_ChannelVoiceIsTransportOnly(t *testing.T) {
+	path := filepath.Join("..", "channel", "voice.go")
+	src := readRepoFile(t, path)
+	forbidden := map[string]string{
+		"voice.NewService(":       "channel voice code must not construct the runtime voice service",
+		".Transcribe(ctx,":        "channel voice code must not invoke STT execution",
+		".Synthesize(ctx,":        "channel voice code must not invoke TTS execution",
+		"*voice.Service":          "channel voice code must not retain the runtime voice service",
+		"voice.Config{":           "channel voice code must not translate policy config into runtime voice execution config",
+		"voice.BackendWhisper":    "channel voice code must not choose STT backend policy",
+		"voice.BackendOpenAI":     "channel voice code must not choose cloud voice backend policy",
+		"voice.BackendWhisperCPP": "channel voice code must not choose local voice backend policy",
+	}
+	for needle, reason := range forbidden {
+		if strings.Contains(src, needle) {
+			t.Errorf("%s contains %q — %s", path, needle, reason)
+		}
+	}
+}
+
+// TestArchitecture_BrowserRoutesUseRuntimeFacade keeps backend selection inside
+// internal/browser. Routes can expose management controls, but they must not
+// bind to the concrete native-CDP Browser implementation.
+func TestArchitecture_BrowserRoutesUseRuntimeFacade(t *testing.T) {
+	path := filepath.Join("routes", "browser.go")
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, path, nil, parser.AllErrors)
+	if err != nil {
+		t.Fatalf("parse %s: %v", path, err)
+	}
+	for _, decl := range f.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Type.Params == nil {
+			continue
+		}
+		for _, param := range fn.Type.Params.List {
+			star, ok := param.Type.(*ast.StarExpr)
+			if !ok {
+				continue
+			}
+			sel, ok := star.X.(*ast.SelectorExpr)
+			if !ok {
+				continue
+			}
+			ident, ok := sel.X.(*ast.Ident)
+			if ok && ident.Name == "browser" && sel.Sel.Name == "Browser" {
+				t.Errorf("%s: func %s accepts *browser.Browser — use browser.Runtime facade instead", path, fn.Name.Name)
+			}
+		}
+	}
+}
+
 // TestArchitecture_PipelineDoesNotDependOnAPI preserves the dependency DAG:
 // API may depend on pipeline, but pipeline must never depend on API.
 func TestArchitecture_PipelineDoesNotDependOnAPI(t *testing.T) {
@@ -340,36 +396,14 @@ func TestArchitecture_PipelineHasNoAppStateReferences(t *testing.T) {
 	}
 }
 
-// TestArchitecture_ApplicationAPIBoundaryInventoryStaysExplicit pins the
-// remaining intra-application API-loopback inventory. The audit document owns
-// the disposition for these paths; new consumers must update the audit or move
-// to a shared producer instead of silently treating /api/** as an app bus.
-func TestArchitecture_ApplicationAPIBoundaryInventoryStaysExplicit(t *testing.T) {
-	expected := map[string]bool{
-		"cmd/admin/logs.go":                  true,
-		"cmd/admin/metrics.go":               true,
-		"cmd/agent/agents.go":                true,
-		"cmd/agent/memory.go":                true,
-		"cmd/agent/sessions.go":              true,
-		"cmd/channels/channels.go":           true,
-		"cmd/channels/mcp_cmd.go":            true,
-		"cmd/client.go":                      true,
-		"cmd/models/circuit.go":              true,
-		"cmd/schedule/schedule.go":           true,
-		"cmd/skills/plugins.go":              true,
-		"cmd/skills/skills.go":               true,
-		"internal/api/dashboard_spa.html":    true,
-		"internal/api/ws_topics.go":          true,
-		"internal/tui/api_client.go":         true,
-		"internal/tui/app.go":                true,
-		"scripts/run-agent-behavior-soak.py": true,
-	}
-
-	actual := map[string]bool{}
+// TestArchitecture_ProductSurfacesDoNotUseInternalREST enforces the app
+// boundary: Roboticus-owned CLI and TUI code must not use /api/** as an
+// internal bus. API routes remain for external integration only.
+func TestArchitecture_ProductSurfacesDoNotUseInternalREST(t *testing.T) {
+	var violations []string
 	scanRoots := []string{
 		repoRootPath("cmd"),
 		repoRootPath("internal", "tui"),
-		repoRootPath("scripts"),
 	}
 	for _, root := range scanRoots {
 		err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
@@ -387,16 +421,16 @@ func TestArchitecture_ApplicationAPIBoundaryInventoryStaysExplicit(t *testing.T)
 				return nil
 			}
 			ext := filepath.Ext(path)
-			if ext != ".go" && ext != ".py" && ext != ".html" {
+			if ext != ".go" {
 				return nil
 			}
 			src := readRepoFile(t, path)
-			if hasApplicationAPIBoundaryUse(path, src) {
+			if hasProductRESTLoopbackUse(path, src) {
 				rel, relErr := filepath.Rel(repoRootPath(), path)
 				if relErr != nil {
 					return relErr
 				}
-				actual[filepath.ToSlash(rel)] = true
+				violations = append(violations, filepath.ToSlash(rel))
 			}
 			return nil
 		})
@@ -404,38 +438,15 @@ func TestArchitecture_ApplicationAPIBoundaryInventoryStaysExplicit(t *testing.T)
 			t.Fatalf("walk %s: %v", root, err)
 		}
 	}
-	for _, path := range []string{
-		repoRootPath("internal", "api", "dashboard_spa.html"),
-		repoRootPath("internal", "api", "ws_topics.go"),
-	} {
-		src := readRepoFile(t, path)
-		if hasApplicationAPIBoundaryUse(path, src) {
-			rel, err := filepath.Rel(repoRootPath(), path)
-			if err != nil {
-				t.Fatalf("relative path for %s: %v", path, err)
-			}
-			actual[filepath.ToSlash(rel)] = true
-		}
-	}
-
-	for path := range actual {
-		if !expected[path] {
-			t.Errorf("%s uses the Roboticus API boundary but is not listed in docs/testing/application-api-boundary-audit.md", path)
-		}
-	}
-	for path := range expected {
-		if !actual[path] {
-			t.Errorf("%s is listed as an API-boundary consumer but no longer appears to use that boundary; update the audit and this test", path)
-		}
+	if len(violations) > 0 {
+		t.Fatalf("Roboticus-owned product surfaces must not call internal /api/** seams: %s", strings.Join(violations, ", "))
 	}
 
 	audit := readRepoFile(t, repoRootPath("docs", "testing", "application-api-boundary-audit.md"))
 	for _, phrase := range []string{
-		"TUI",
-		"Dashboard SPA",
-		"Webchannel topic bridge",
-		"Live behavior soak script",
-		"CLI live daemon controls",
+		"API routes are external integration surfaces only",
+		"zero product-owned Web UI, TUI, or CLI internal API callers",
+		"non-REST local/control seams",
 	} {
 		if !strings.Contains(audit, phrase) {
 			t.Errorf("application API-boundary audit is missing surface %q", phrase)
@@ -443,19 +454,22 @@ func TestArchitecture_ApplicationAPIBoundaryInventoryStaysExplicit(t *testing.T)
 	}
 }
 
-func hasApplicationAPIBoundaryUse(path, src string) bool {
-	if strings.HasSuffix(path, filepath.Join("internal", "api", "ws_topics.go")) {
-		return strings.Contains(src, "httptest.NewRequest") || strings.Contains(src, "httptest.NewRecorder")
-	}
+func hasProductRESTLoopbackUse(_ string, src string) bool {
 	if strings.Contains(src, "cmdutil.APIGet(") ||
 		strings.Contains(src, "cmdutil.APIPost(") ||
 		strings.Contains(src, "cmdutil.APIDelete(") ||
+		strings.Contains(src, "cmdutil.APIPut(") ||
+		strings.Contains(src, "cmdutil.APIBaseURL(") ||
 		strings.Contains(src, "cmdutil.APIPostSlow(") ||
 		strings.Contains(src, "tuiAPIPost(") {
 		return true
 	}
 	for _, line := range strings.Split(src, "\n") {
-		if strings.Contains(line, `"/api/tags"`) || strings.Contains(line, `'/api/tags'`) {
+		// Ollama's management API (/api/tags, /api/pull) is an external provider
+		// surface used by `models` model discovery and embedder provisioning, not
+		// the roboticus internal REST bus this guard protects.
+		if strings.Contains(line, `"/api/tags"`) || strings.Contains(line, `'/api/tags'`) ||
+			strings.Contains(line, `"/api/pull"`) || strings.Contains(line, `'/api/pull'`) {
 			continue
 		}
 		if strings.Contains(line, `"/api/`) || strings.Contains(line, `'/api/`) {

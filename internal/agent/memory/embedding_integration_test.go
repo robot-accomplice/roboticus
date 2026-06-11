@@ -37,7 +37,7 @@ func TestIntegration_RealEmbeddingProvider(t *testing.T) {
 	ctx := context.Background()
 
 	// Test 1: Embedding dimensions should be real (not 128 n-gram).
-	vec, err := ec.EmbedSingle(ctx, "test embedding quality")
+	vec, err := ec.EmbedSingle(ctx, "test embedding quality", llm.TaskClustering)
 	if err != nil {
 		t.Fatalf("EmbedSingle failed: %v", err)
 	}
@@ -47,9 +47,9 @@ func TestIntegration_RealEmbeddingProvider(t *testing.T) {
 	t.Logf("✓ Embedding dimensions: %d", len(vec))
 
 	// Test 2: Semantic similarity should be meaningful.
-	vecA, _ := ec.EmbedSingle(ctx, "the server deployment failed with error")
-	vecB, _ := ec.EmbedSingle(ctx, "deploy error on production server")
-	vecC, _ := ec.EmbedSingle(ctx, "delicious breakfast recipe with eggs")
+	vecA, _ := ec.EmbedSingle(ctx, "the server deployment failed with error", llm.TaskClustering)
+	vecB, _ := ec.EmbedSingle(ctx, "deploy error on production server", llm.TaskClustering)
+	vecC, _ := ec.EmbedSingle(ctx, "delicious breakfast recipe with eggs", llm.TaskClustering)
 
 	simAB := llm.CosineSimilarity(vecA, vecB)
 	simAC := llm.CosineSimilarity(vecA, vecC)

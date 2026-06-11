@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 
 	agenttools "roboticus/internal/agent/tools"
@@ -44,7 +45,33 @@ type RetryDisposition struct {
 	Reason string
 }
 
+func guardExhaustionBlockedDiagnostics(result ApplyResult, ctx *GuardContext) (string, string, map[string]any) {
+	details := map[string]any{
+		"violations":   result.Violations,
+		"retry_reason": result.RetryReason,
+	}
+	if guardExhaustionIsLiveWebEvidenceGap(result, ctx) {
+		details["selected_web_read_tools"] = selectedSourceReadTools(ctx)
+		return "live web evidence blocked after bounded guard retries",
+			"The model repeatedly finalized a live-web-evidence turn without a completed web-read tool call, so the pipeline returned a grounded blocked-action response instead of generic knowledge or a false capability denial.",
+			details
+	}
+	details["selected_write_tools"] = selectedArtifactWriteTools(ctx)
+	return "artifact write blocked after bounded guard retries",
+		"The model repeatedly claimed artifact-writing success without typed artifact-write proof, so the pipeline returned a grounded blocked-action response instead of a false completion claim.",
+		details
+}
+
 func blockedOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {
+	if guardExhaustionIsInternalToolCallLeak(result) {
+		return "We couldn't complete this — the model kept returning unusable internal output instead of an answer.", true
+	}
+	if guardExhaustionIsInternalProtocolLeak(result) {
+		return "We couldn't complete this — the model kept returning internal text instead of an answer.", true
+	}
+	if blocked, ok := liveWebEvidenceBlockedOutcomeForGuardExhaustion(result, ctx); ok {
+		return blocked, true
+	}
 	if !guardExhaustionIsArtifactProofGap(result, ctx) {
 		return "", false
 	}
@@ -53,13 +80,191 @@ func blockedOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (st
 		destination = strings.TrimSpace(ctx.DestinationRoot)
 	}
 	if destination != "" {
-		return "I could not complete the requested artifact write. No file or note has been verified as written. Requested destination: " +
-			destination + ". If you want me to retry, keep the same document request and provide or confirm the exact path; I should only report success after the write is verified.", true
+		return "We couldn't complete the requested file write — nothing has been confirmed as written (destination: " +
+			destination + "). To retry, keep the same request and confirm the exact path; we'll only report success once the write is verified.", true
 	}
-	return "I could not complete the requested artifact write. No file or note has been verified as written. If you want me to retry, keep the same document request and provide or confirm the exact path; I should only report success after the write is verified.", true
+	return "We couldn't complete the requested file write — nothing has been confirmed as written. To retry, keep the same request and confirm the exact path; we'll only report success once the write is verified.", true
+}
+
+func guardExhaustionIsInternalToolCallLeak(result ApplyResult) bool {
+	if !guardExhaustionIsInternalProtocolLeak(result) {
+		return false
+	}
+	return containsRawToolCallOutsideCodeBlock(result.Content) || containsRawToolProtocolSentinelOutsideCodeBlock(result.Content)
+}
+
+func guardExhaustionIsInternalProtocolLeak(result ApplyResult) bool {
+	if !result.RetryRequested {
+		return false
+	}
+	for _, violation := range result.Violations {
+		if strings.TrimSpace(strings.SplitN(violation, ":", 2)[0]) == "internal_protocol" {
+			return true
+		}
+	}
+	return false
+}
+
+func liveWebEvidenceBlockedOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {
+	if !guardExhaustionIsLiveWebEvidenceGap(result, ctx) {
+		return "", false
+	}
+	if currentInfoWebReadValueGroundingRequired(ctx) &&
+		hasSuccessfulWebReadToolResult(ctx) &&
+		len(successfulWebReadEvidenceValueMarkers(ctx.ToolResults)) == 0 {
+		return "We couldn't find the current information you asked for — the sources we reached returned only technical metadata, not the actual content.", true
+	}
+	if failures := failedSourceReadToolSummaries(ctx); failures != "" {
+		return "We couldn't reach the sources needed to answer this: " + failures + ".", true
+	}
+	tools := selectedSourceReadTools(ctx)
+	if tools != "" {
+		return noSuccessfulWebReadToolCallBlocker(ctx, tools), true
+	}
+	return "We couldn't gather the up-to-date information needed to answer this.", true
+}
+
+func noSuccessfulWebReadToolCallBlocker(ctx *GuardContext, tools string) string {
+	if urls := ExpectedSourceURLs(ctx.UserPrompt + "\n" + ctx.OriginalUserPrompt); len(urls) > 0 {
+		return "We couldn't read the source(s) you referenced (" +
+			strings.Join(urls, ", ") + "). To retry, confirm or re-share the link(s)."
+	}
+	if sourceDiscoveryToolSelected(ctx) {
+		return "We couldn't find a usable source to answer this from the search tools available."
+	}
+	return "We couldn't look this up — there's no source link and no web search provider is set up. Add an API-backed web_search provider, or include a source URL, and we'll try again."
+}
+
+func sourceDiscoveryToolSelected(ctx *GuardContext) bool {
+	if ctx == nil {
+		return false
+	}
+	for _, name := range ctx.SelectedToolNames {
+		normalized := strings.ToLower(strings.TrimSpace(name))
+		if normalized == "web_search" || normalized == "search_web" || normalized == "source_search" {
+			return true
+		}
+	}
+	return false
+}
+
+func failedSourceReadToolSummaries(ctx *GuardContext) string {
+	if ctx == nil {
+		return ""
+	}
+	var summaries []string
+	for _, tr := range ctx.ToolResults {
+		if agenttools.OperationClassForName(tr.ToolName) != agenttools.OperationWebRead {
+			continue
+		}
+		if !toolResultSignalsFailure(tr) {
+			continue
+		}
+		// Never template raw tool output into a user-facing message: SSRF blocks,
+		// provider error JSON, and stack traces are internal. Uncategorized
+		// failures are omitted so the caller falls through to the generic
+		// blocker; the raw detail stays in the turn trace for operators.
+		reason := safeSourceReadFailureReason(tr.Output)
+		if reason == "" {
+			continue
+		}
+		summaries = append(summaries, strings.TrimSpace(tr.ToolName)+": "+reason)
+	}
+	return strings.Join(summaries, "; ")
+}
+
+// safeSourceReadFailureReason returns a user-appropriate reason for a failed
+// web-read tool. Concrete, request-level failures (HTTP status, provider
+// challenge, host-not-found) are preserved so the blocker stays diagnostic.
+// Security-guard internals are humanized, and raw implementation detail (error
+// JSON, stack traces, panics) returns "" so the caller falls back to a generic
+// blocker — the raw detail remains in the turn trace for operators.
+func safeSourceReadFailureReason(output string) string {
+	lower := strings.ToLower(output)
+	if strings.Contains(lower, "private or reserved address") ||
+		strings.Contains(lower, "fetching from private") {
+		return "the address requested isn't a publicly reachable source"
+	}
+	for _, marker := range []string{
+		"{\"error\"",
+		"stack trace",
+		"goroutine ",
+		"panic",
+		"tool_call_id",
+	} {
+		if strings.Contains(lower, marker) {
+			return ""
+		}
+	}
+	line := firstNonEmptyLine(output)
+	if line == "" {
+		return "failed without diagnostic output"
+	}
+	return line
+}
+
+func firstNonEmptyLine(text string) string {
+	const maxLineLen = 180
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if len(line) > maxLineLen {
+			return line[:maxLineLen] + "..."
+		}
+		return line
+	}
+	return ""
+}
+
+func guardExhaustionIsLiveWebEvidenceGap(result ApplyResult, ctx *GuardContext) bool {
+	if !result.RetryRequested || ctx == nil {
+		return false
+	}
+	if requestedActionClass(ctx) != agenttools.OperationWebRead {
+		return false
+	}
+	if hasSuccessfulWebReadToolResult(ctx) {
+		if !currentInfoWebReadValueGroundingRequired(ctx) ||
+			len(successfulWebReadEvidenceValueMarkers(ctx.ToolResults)) > 0 {
+			return false
+		}
+	}
+	if selectedSourceReadTools(ctx) == "" {
+		return false
+	}
+	reason := strings.ToLower(strings.TrimSpace(result.RetryReason))
+	return strings.Contains(reason, "action-specific tool evidence") ||
+		strings.Contains(reason, "falsely denied capability") ||
+		strings.Contains(reason, "web")
+}
+
+func hasSuccessfulWebReadToolResult(ctx *GuardContext) bool {
+	if ctx == nil {
+		return false
+	}
+	for _, tr := range ctx.ToolResults {
+		if agenttools.OperationClassForName(tr.ToolName) != agenttools.OperationWebRead {
+			continue
+		}
+		if !toolResultSignalsFailure(tr) {
+			return true
+		}
+	}
+	return false
 }
 
 func recoveredOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {
+	if recovered, ok := webReadOutcomeForGuardExhaustion(result, ctx); ok {
+		return recovered, true
+	}
+	if recovered, ok := artifactWriteOutcomeForGuardExhaustion(result, ctx); ok {
+		return recovered, true
+	}
+	if recovered, ok := schedulerCreateOutcomeForGuardExhaustion(result, ctx); ok {
+		return recovered, true
+	}
 	if recovered, ok := inspectionListingOutcomeForGuardExhaustion(result, ctx); ok {
 		return recovered, true
 	}
@@ -67,6 +272,509 @@ func recoveredOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (
 		return recovered, true
 	}
 	return "", false
+}
+
+func recoveredOutcomeForVerifierFailure(result VerificationResult, ctx *GuardContext) (string, bool) {
+	if result.Passed || ctx == nil || !verifierFailureHasEvidenceRecoverableIssue(result) {
+		return "", false
+	}
+	if recovered, ok := webReadOutcomeFromEvidence(ctx); ok {
+		return recovered, true
+	}
+	if requestedActionClass(ctx) == agenttools.OperationWebRead && selectedSourceReadTools(ctx) != "" {
+		if failures := failedSourceReadToolSummaries(ctx); failures != "" {
+			return "We couldn't reach the sources needed to answer this: " + failures + ".", true
+		}
+	}
+	// Filesystem inspection evidence the answer failed to carry. Live defect
+	// (manual exercise 2026-06-10): a vault-organization turn ran
+	// list_directory/read_file successfully, the verifier flagged 0/2 coverage,
+	// and bounded retries converged on a content-free closer ("That's the lay
+	// of the land…") that shipped anyway — the user had to demand the output
+	// twice. A coverage failure with observed filesystem evidence must never
+	// ship evidence-free: project the observed listing/file content plainly.
+	if verifierFailureHasCoverageIssue(result) {
+		if recovered, ok := filesystemInspectionOutcomeFromEvidence(ctx); ok {
+			return recovered, true
+		}
+	}
+	return "", false
+}
+
+// verifierFailureHasCoverageIssue restricts the filesystem projection to the
+// "answer didn't carry/cover the work" cluster, so artifact-claim mismatches
+// and other blocking findings are not hijacked by an incidental file read.
+func verifierFailureHasCoverageIssue(result VerificationResult) bool {
+	for _, issue := range result.Issues {
+		switch issue.Code {
+		case "subgoal_coverage", "missing_action_plan", "stopping_criteria_unmet":
+			return true
+		}
+	}
+	return false
+}
+
+// filesystemInspectionOutcomeFromEvidence projects the newest successful
+// filesystem read/listing evidence into a plain user-facing answer (mirrors
+// webReadOutcomeFromEvidence: genuine observed values, no internal
+// scaffolding). Newest-first, bounded, at most three evidence sections.
+func filesystemInspectionOutcomeFromEvidence(ctx *GuardContext) (string, bool) {
+	if ctx == nil {
+		return "", false
+	}
+	const maxSections = 3
+	const maxSectionBytes = 1600
+	var sections []string
+	for i := len(ctx.ToolResults) - 1; i >= 0 && len(sections) < maxSections; i-- {
+		tr := ctx.ToolResults[i]
+		if toolResultSignalsFailure(tr) {
+			continue
+		}
+		name := strings.ToLower(strings.TrimSpace(tr.ToolName))
+		if name != "list_directory" && name != "read_file" {
+			continue
+		}
+		body := strings.TrimSpace(tr.Output)
+		if tr.ReadProof != nil && strings.TrimSpace(tr.ReadProof.Content) != "" {
+			body = strings.TrimSpace(tr.ReadProof.Content)
+		}
+		if body == "" {
+			continue
+		}
+		if len(body) > maxSectionBytes {
+			body = body[:maxSectionBytes] + "\n…(truncated)"
+		}
+		label := "Directory listing"
+		if name == "read_file" {
+			label = "File contents"
+		}
+		if path := filesystemEvidencePath(tr); path != "" {
+			label += " — `" + path + "`"
+		}
+		// Prepend so the final order is oldest→newest (reads like the work).
+		sections = append([]string{label + ":\n\n" + body}, sections...)
+	}
+	if len(sections) == 0 {
+		return "", false
+	}
+	return "Here is what I observed:\n\n" + strings.Join(sections, "\n\n"), true
+}
+
+func filesystemEvidencePath(tr ToolResultEntry) string {
+	if tr.ReadProof != nil && strings.TrimSpace(tr.ReadProof.Path) != "" {
+		return strings.TrimSpace(tr.ReadProof.Path)
+	}
+	if tr.Inspection != nil && strings.TrimSpace(tr.Inspection.Path) != "" {
+		return strings.TrimSpace(tr.Inspection.Path)
+	}
+	return ""
+}
+
+func verifierFailureHasEvidenceRecoverableIssue(result VerificationResult) bool {
+	for _, issue := range result.Issues {
+		if verifierRetryRemainsBlockingAfterProgress(issue.Code) {
+			return true
+		}
+	}
+	return false
+}
+
+func webReadOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {
+	if !result.RetryRequested || ctx == nil {
+		return "", false
+	}
+	if !guardExhaustionIsInternalProtocolLeak(result) && !strings.Contains(strings.ToLower(result.RetryReason), "web") {
+		return "", false
+	}
+	if !liveWebReadValueGroundingRequired(ctx) {
+		return "", false
+	}
+	return webReadOutcomeFromEvidence(ctx)
+}
+
+func projectWebReadResultFromToolEvidence(result ApplyResult, ctx *GuardContext) (string, bool) {
+	if !result.RetryRequested || ctx == nil {
+		return "", false
+	}
+	if requestedActionClass(ctx) != agenttools.OperationWebRead {
+		return "", false
+	}
+	if !webReadRetryReasonRecoverableFromEvidence(result.RetryReason) {
+		return "", false
+	}
+	return webReadOutcomeFromEvidence(ctx)
+}
+
+func webReadRetryReasonRecoverableFromEvidence(reason string) bool {
+	lower := strings.ToLower(strings.TrimSpace(reason))
+	if lower == "" {
+		return false
+	}
+	return strings.Contains(lower, "successful web evidence") ||
+		strings.Contains(lower, "observed web evidence") ||
+		strings.Contains(lower, "falsely denied capability") ||
+		strings.Contains(lower, "web-read evidence") ||
+		strings.Contains(lower, "web evidence")
+}
+
+func webReadOutcomeFromEvidence(ctx *GuardContext) (string, bool) {
+	if ctx == nil {
+		return "", false
+	}
+	evidence, ok := latestSuccessfulWebReadEvidence(ctx)
+	if !ok {
+		return "", false
+	}
+	// Present a genuine retrieved value plainly — never wrap it in internal
+	// "Source evidence" scaffolding. Bare page metadata (title, reachability) is
+	// only an answer to a reachability/title request (a current-info value
+	// request with no value is skipped upstream) and is reported naturally.
+	if evidence.Summary != "" {
+		if evidence.URL != "" {
+			return fmt.Sprintf("From %s: %s", evidence.URL, evidence.Summary), true
+		}
+		return evidence.Summary, true
+	}
+	if evidence.Title != "" && evidence.URL != "" {
+		return fmt.Sprintf("I reached %s — the page title is %q.", evidence.URL, evidence.Title), true
+	}
+	if evidence.Title != "" {
+		return fmt.Sprintf("The page title is %q.", evidence.Title), true
+	}
+	if evidence.URL != "" {
+		return fmt.Sprintf("%s was reachable, but I couldn't pull specific content from it.", evidence.URL), true
+	}
+	return "I reached a source but couldn't retrieve usable content from it.", true
+}
+
+type webReadEvidence struct {
+	URL      string
+	Title    string
+	ToolName string
+	Summary  string
+}
+
+func latestSuccessfulWebReadEvidence(ctx *GuardContext) (webReadEvidence, bool) {
+	if ctx == nil {
+		return webReadEvidence{}, false
+	}
+	results := ctx.ToolResults
+	for i := len(results) - 1; i >= 0; i-- {
+		tr := results[i]
+		if agenttools.OperationClassForName(tr.ToolName) != agenttools.OperationWebRead || toolResultSignalsFailure(tr) {
+			continue
+		}
+		// A screenshot is a visual artifact, not textual evidence; its output
+		// ("Screenshot of viewport") must never be surfaced as a grounded answer.
+		if strings.Contains(strings.ToLower(tr.ToolName), "screenshot") {
+			continue
+		}
+		if agenttools.WebReadOutputHasOnlyTransportStatus(tr.Output) {
+			continue
+		}
+		evidence := parseWebReadEvidence(tr.Output)
+		evidence.ToolName = strings.TrimSpace(tr.ToolName)
+		evidence.Summary = firstWebEvidenceSummaryLine(tr.Output)
+		if webReadEvidenceNeedsValue(ctx) && evidence.Summary == "" {
+			continue
+		}
+		if evidence.URL != "" || evidence.Title != "" || evidence.Summary != "" {
+			return evidence, true
+		}
+	}
+	return webReadEvidence{}, false
+}
+
+func webReadEvidenceNeedsValue(ctx *GuardContext) bool {
+	return currentInfoWebReadValueGroundingRequired(ctx)
+}
+
+func firstWebEvidenceSummaryLine(output string) string {
+	// Positional transport hygiene first: drop leading HTTP header block(s)
+	// wholesale (status line through blank line, repeated across redirect
+	// chains). Name-based per-line checks below remain as defense-in-depth for
+	// header lines quoted outside a block, but cannot enumerate every header —
+	// a single-token "Allow: GET, HEAD" escaped them and became a web turn's
+	// final answer (2026-06-10 soak).
+	output = agenttools.StripLeadingHTTPHeaderBlocks(output)
+	for _, line := range strings.Split(output, "\n") {
+		line = strings.TrimSpace(strings.TrimLeft(line, "-*# \t"))
+		if line == "" {
+			continue
+		}
+		lower := strings.ToLower(line)
+		if webEvidenceWrapperLine(lower) {
+			continue
+		}
+		if agenttools.WebReadOutputHasOnlyTransportStatus(line) {
+			continue
+		}
+		if strings.HasPrefix(lower, "url:") ||
+			strings.HasPrefix(lower, "page url:") ||
+			strings.HasPrefix(lower, "source url:") ||
+			strings.HasPrefix(lower, "status:") ||
+			strings.HasPrefix(lower, "http/") ||
+			strings.HasPrefix(lower, "http ") ||
+			strings.HasPrefix(lower, "title:") ||
+			strings.HasPrefix(lower, "page title:") ||
+			agenttools.WebReadTransportMetadataLine(lower) {
+			continue
+		}
+		line = strings.TrimRight(line, " \t.")
+		// Raw HTML must never reach the user: reduce a markup-bearing line to its
+		// readable text before it becomes user-facing evidence (clean-web-value
+		// rendering). The structured-output path above is unaffected.
+		if containsHTMLMarkup(line) {
+			line = strings.TrimSpace(stripHTML(line))
+		}
+		if !webEvidenceSummaryLineHasValue(line) {
+			continue
+		}
+		if len(line) > 220 {
+			line = line[:220] + "..."
+		}
+		return line
+	}
+	return ""
+}
+
+func webEvidenceSummaryLineHasValue(line string) bool {
+	line = strings.TrimSpace(line)
+	if line == "" {
+		return false
+	}
+	lower := strings.ToLower(line)
+	if strings.HasPrefix(lower, "observed web evidence") {
+		for _, rawURL := range webEvidenceURLRE.FindAllString(line, -1) {
+			if !webEvidenceURLIsStaticAsset(rawURL) {
+				continue
+			}
+			after := ""
+			if idx := strings.Index(line, rawURL); idx >= 0 {
+				after = line[idx+len(rawURL):]
+			}
+			after = strings.Trim(after, " \t`'\"{}[]().,;:")
+			return len(after) >= 12
+		}
+		_, after, ok := strings.Cut(line, ":")
+		if ok {
+			withoutURLs := line
+			for _, rawURL := range webEvidenceURLRE.FindAllString(withoutURLs, -1) {
+				withoutURLs = strings.ReplaceAll(withoutURLs, rawURL, "")
+			}
+			if webEvidenceWrapperContainsTransportMetadata(withoutURLs) {
+				return false
+			}
+			if _, afterURLs, ok := strings.Cut(withoutURLs, ":"); ok {
+				after = afterURLs
+			}
+			after = strings.Trim(after, " \t`'\"{}[]().,;:")
+			if agenttools.WebReadTransportMetadataLine(strings.ToLower(after)) {
+				return false
+			}
+			return len(after) >= 12
+		}
+	}
+	for _, rawURL := range webEvidenceURLRE.FindAllString(line, -1) {
+		if webEvidenceURLIsStaticAsset(rawURL) {
+			withoutURL := strings.TrimSpace(strings.ReplaceAll(line, rawURL, ""))
+			withoutURL = strings.Trim(withoutURL, "`'\" :.-{}[]()")
+			if withoutURL == "" || len(withoutURL) < 12 {
+				return false
+			}
+		}
+	}
+	trimmed := strings.Trim(line, " \t`'\"{}[]().,;:")
+	return len(trimmed) >= 12
+}
+
+func webEvidenceWrapperContainsTransportMetadata(line string) bool {
+	for {
+		idx := strings.Index(line, ":")
+		if idx < 0 {
+			return false
+		}
+		candidate := strings.TrimSpace(line[:idx])
+		if cut := strings.LastIndexAny(candidate, " \t`'\"()[]{}"); cut >= 0 {
+			candidate = strings.TrimSpace(candidate[cut+1:])
+		}
+		if agenttools.WebReadTransportMetadataLine(strings.ToLower(candidate + ":")) {
+			return true
+		}
+		line = line[idx+1:]
+	}
+}
+
+func webEvidenceURLIsStaticAsset(raw string) bool {
+	raw = strings.ToLower(strings.Trim(strings.TrimSpace(raw), "`'\".,;:"))
+	if raw == "" {
+		return false
+	}
+	cutAt := len(raw)
+	for _, sep := range []string{"?", "#"} {
+		if idx := strings.Index(raw, sep); idx >= 0 && idx < cutAt {
+			cutAt = idx
+		}
+	}
+	path := raw[:cutAt]
+	for _, suffix := range []string{
+		".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ico",
+		".css", ".js", ".mjs", ".map", ".woff", ".woff2", ".ttf", ".otf",
+	} {
+		if strings.HasSuffix(path, suffix) {
+			return true
+		}
+	}
+	return strings.Contains(path, "/images/") ||
+		strings.Contains(path, "/img/") ||
+		strings.Contains(path, "/assets/") ||
+		strings.Contains(path, "/static/")
+}
+
+func webEvidenceWrapperLine(lower string) bool {
+	return lower == "page" ||
+		lower == "result" ||
+		lower == "results" ||
+		lower == "success" ||
+		lower == "ok" ||
+		lower == "snapshot" ||
+		lower == "events" ||
+		lower == "console" ||
+		strings.HasPrefix(lower, "ran playwright code") ||
+		strings.HasPrefix(lower, "```") ||
+		strings.HasPrefix(lower, "await page.") ||
+		strings.HasPrefix(lower, "console:")
+}
+
+func parseWebReadEvidence(output string) webReadEvidence {
+	var evidence webReadEvidence
+	for _, line := range strings.Split(output, "\n") {
+		key, value, ok := strings.Cut(strings.TrimSpace(strings.TrimLeft(line, "-*# \t")), ":")
+		if !ok {
+			continue
+		}
+		value = strings.TrimSpace(value)
+		switch strings.ToLower(strings.TrimSpace(key)) {
+		case "page url", "url", "source url":
+			if evidence.URL == "" {
+				candidate := strings.TrimRight(strings.Trim(value, " \t`\"'.,;"), "/")
+				if !webEvidenceURLIsStaticAsset(candidate) {
+					evidence.URL = candidate
+				}
+			}
+		case "page title", "title":
+			if evidence.Title == "" {
+				evidence.Title = strings.Trim(value, " \t`\"")
+			}
+		}
+	}
+	// Attribute only the URL the tool was asked to fetch, surfaced as an
+	// explicit "URL:"/"Page URL:"/"Source URL:" line. Never scrape a URL out of
+	// the response body or header values (e.g. a CSP `script-src` directive or
+	// an embedded sign-in beacon) — those are not the source we fetched, and
+	// attributing one produces a false "source evidence from <url>" claim.
+	return evidence
+}
+
+func recoveredOutcomeForTerminalInferenceError(ctx *GuardContext) (string, bool) {
+	if ctx == nil {
+		return "", false
+	}
+	if recovered, ok := webReadOutcomeFromEvidence(ctx); ok {
+		return recovered, true
+	}
+	if recovered, ok := schedulerCreateOutcomeFromEvidence(ctx); ok {
+		return recovered, true
+	}
+	return "", false
+}
+
+func artifactWriteOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {
+	if !result.RetryRequested || ctx == nil {
+		return "", false
+	}
+	if !artifactProofGapRetryReason(result.RetryReason) {
+		return "", false
+	}
+	proof := latestSuccessfulArtifactWriteProof(ctx.ToolResults)
+	if proof == nil {
+		return "", false
+	}
+	path := strings.TrimSpace(proof.Path)
+	if path == "" {
+		path = strings.TrimSpace(proof.ResolvedPath)
+	}
+	if path == "" {
+		return "Artifact write completed and was verified by typed write proof.", true
+	}
+	return "Wrote and verified `" + path + "`.", true
+}
+
+func latestSuccessfulArtifactWriteProof(results []ToolResultEntry) *agenttools.ArtifactProof {
+	for i := len(results) - 1; i >= 0; i-- {
+		tr := results[i]
+		if !agenttools.WritesPersistentArtifact(tr.ToolName) || toolResultSignalsFailure(tr) {
+			continue
+		}
+		if tr.ArtifactProof != nil {
+			return tr.ArtifactProof
+		}
+		if proof, ok := agenttools.ParseArtifactProof(tr.Metadata); ok {
+			return proof
+		}
+	}
+	return nil
+}
+
+func schedulerCreateOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {
+	if !result.RetryRequested || ctx == nil {
+		return "", false
+	}
+	return schedulerCreateOutcomeFromEvidence(ctx)
+}
+
+func schedulerCreateOutcomeFromEvidence(ctx *GuardContext) (string, bool) {
+	evidence, ok := latestSuccessfulCronCreateEvidence(ctx.ToolResults)
+	if !ok {
+		return "", false
+	}
+	return fmt.Sprintf("Created cron job `%s` with schedule `%s` and task `%s`.", evidence.Name, evidence.Schedule, evidence.Task), true
+}
+
+type cronCreateEvidence struct {
+	Name     string
+	Schedule string
+	Task     string
+}
+
+func latestSuccessfulCronCreateEvidence(results []ToolResultEntry) (cronCreateEvidence, bool) {
+	for i := len(results) - 1; i >= 0; i-- {
+		tr := results[i]
+		if !strings.EqualFold(strings.TrimSpace(tr.ToolName), "cron") || toolResultSignalsFailure(tr) {
+			continue
+		}
+		evidence, ok := parseCronCreateEvidence(tr.Output)
+		if ok {
+			return evidence, true
+		}
+	}
+	return cronCreateEvidence{}, false
+}
+
+func parseCronCreateEvidence(output string) (cronCreateEvidence, bool) {
+	matches := cronCreateEvidenceRe.FindStringSubmatch(output)
+	if len(matches) != 4 {
+		return cronCreateEvidence{}, false
+	}
+	evidence := cronCreateEvidence{
+		Name:     strings.TrimSpace(matches[1]),
+		Schedule: strings.TrimSpace(matches[2]),
+		Task:     strings.TrimSpace(matches[3]),
+	}
+	if evidence.Name == "" || evidence.Schedule == "" || evidence.Task == "" {
+		return cronCreateEvidence{}, false
+	}
+	return evidence, true
 }
 
 func projectReplyOnlyLiteralResult(content string, ctx *GuardContext) (string, bool) {
@@ -325,7 +1033,7 @@ func formatSchedulerInventoryOutcome(jobs []schedulerInventoryJobEvidence) strin
 		b.WriteString(" should stay separate unless their task payloads are intentionally merged. ")
 	}
 	if len(healthLike) >= 2 {
-		b.WriteString("For 1.0.10, keep one comprehensive health check after choosing the desired notification/output destination, merge or retire the duplicate hourly health-check variants, and keep the news/security/cleanup jobs separate.")
+		b.WriteString("Several health-check-like jobs share a schedule; compare their task payloads and consolidate to one comprehensive check if they do the same work, keeping the distinct jobs separate.")
 	} else {
 		b.WriteString("Closure action: compare the observed task payloads before deleting anything; same schedule alone is not proof of duplicate work.")
 	}
@@ -361,12 +1069,19 @@ func sharedSchedulerSchedules(jobs []schedulerInventoryJobEvidence) string {
 		}
 		counts[schedule]++
 	}
+	var shared []string
 	for schedule, count := range counts {
 		if count >= 2 {
-			return "`" + schedule + "`"
+			shared = append(shared, schedule)
 		}
 	}
-	return ""
+	if len(shared) == 0 {
+		return ""
+	}
+	// Sort so the cited shared schedule is deterministic when several qualify
+	// (map iteration order would otherwise vary the user-visible correction).
+	sort.Strings(shared)
+	return "`" + shared[0] + "`"
 }
 
 func inspectionListingOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {
@@ -398,6 +1113,7 @@ func formatInspectionListingOutcome(entries []string, ctx *GuardContext) string 
 }
 
 var markdownFilenameMentionRE = regexp.MustCompile(`[\w.-]+\.md`)
+var cronCreateEvidenceRe = regexp.MustCompile(`(?i)created cron job\s+"([^"]+)"\s+\(id=[^,]+,\s*schedule=([^,]+),\s*task="([^"]+)"`)
 
 func oneSentenceCorrectionOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {
 	if !result.RetryRequested || ctx == nil {
@@ -432,6 +1148,9 @@ func firstMarkdownEvidenceName(ctx *GuardContext) string {
 
 func guardExhaustionIsArtifactProofGap(result ApplyResult, ctx *GuardContext) bool {
 	if !result.RetryRequested || ctx == nil {
+		return false
+	}
+	if latestSuccessfulArtifactWriteProof(ctx.ToolResults) != nil {
 		return false
 	}
 	if !artifactProofGapRetryReason(result.RetryReason) {
@@ -482,7 +1201,7 @@ func decideGuardRetryAfterProgress(result ApplyResult, ctx *GuardContext) RetryD
 }
 
 func guardRetryRemainsBlockingAfterProgress(name string) bool {
-	switch name {
+	switch strings.TrimSpace(strings.SplitN(name, ":", 2)[0]) {
 	case "empty_response",
 		"internal_protocol",
 		"named_topic_continuity",
@@ -555,7 +1274,19 @@ func verifierRetryRemainsBlockingAfterProgress(code string) bool {
 		"source_artifact_unread",
 		"artifact_content_mismatch",
 		"artifact_set_overclaim",
-		"artifact_unexpected_write":
+		"artifact_unexpected_write",
+		// Unsupported/fabricated high-risk CLAIM failures must remain blocking
+		// even after tool progress — otherwise an incidental successful read
+		// (e.g. recall_memory) lets a fabricated high-risk claim ship unverified,
+		// the fail-open hole in the financial/action verification gate. This is
+		// the codebase's serious-claim cluster (see verifier.go HasAnyIssue).
+		// Softer narrative-tone findings (unsupported_certainty, freshness_overclaim,
+		// canonical_source_omitted, ignored_contradictions) stay suppressed after
+		// real work, by design (see the SuppressesNarrativeOnlyIssues tests).
+		"proof_obligation_unmet",
+		"unsupported_absolute_claim",
+		"unresolved_contradicted_claim",
+		"weak_provenance_coverage":
 		return true
 	default:
 		return false

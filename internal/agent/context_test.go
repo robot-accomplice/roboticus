@@ -281,6 +281,46 @@ func joinRequestMessages(messages []llm.Message) string {
 	return strings.Join(parts, "\n")
 }
 
+func TestBuildRequest_InjectsToolCatalogBlockAndRefreshesFromSession(t *testing.T) {
+	cb := NewContextBuilder(DefaultContextConfig())
+	cb.SetSystemPrompt("base system prompt")
+	cb.SetToolCatalog("Tool catalog (call request_tools to load):\n- calendar_read — read calendar events")
+	cb.SetTools([]llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "recall_memory"}}})
+
+	sess := NewSession("ctx-catalog-test", "agent-1", "TestBot")
+	sess.AddUserMessage("what is on my calendar?")
+	sess.SetSelectedToolDefs([]llm.ToolDef{
+		{Type: "function", Function: llm.ToolFuncDef{Name: "recall_memory"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "calendar_read"}},
+	})
+
+	req := cb.BuildRequest(sess)
+
+	// Catalog must appear as a system message in req.Messages.
+	catalogFound := false
+	for _, msg := range req.Messages {
+		if msg.Role == "system" && strings.Contains(msg.Content, "Tool catalog") && strings.Contains(msg.Content, "calendar_read — read calendar events") {
+			catalogFound = true
+			break
+		}
+	}
+	if !catalogFound {
+		t.Fatalf("tool catalog block not found in req.Messages; messages: %v", req.Messages)
+	}
+
+	// req.Tools must reflect the session's current selected set (recall_memory + calendar_read).
+	toolNames := make(map[string]bool)
+	for _, td := range req.Tools {
+		toolNames[td.Function.Name] = true
+	}
+	if !toolNames["calendar_read"] {
+		t.Fatalf("calendar_read not in req.Tools after session hydration; tools: %v", req.Tools)
+	}
+	if !toolNames["recall_memory"] {
+		t.Fatalf("recall_memory not in req.Tools; tools: %v", req.Tools)
+	}
+}
+
 func TestBuildRequest_TopicSummariesAreRelevanceCapped(t *testing.T) {
 	cfg := DefaultContextConfig()
 	cfg.MaxTokens = 4000

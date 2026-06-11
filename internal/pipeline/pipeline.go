@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -52,11 +53,16 @@ type Outcome struct {
 
 	// streamConfig holds the pipeline config for post-stream finalization.
 	streamConfig *Config `json:"-"`
+
+	// streamDiagnostics carries the same turn diagnostics recorder used by the
+	// pre-stream pipeline path so post-stream finalization cannot fork RCA truth.
+	streamDiagnostics *TurnDiagnosticsRecorder `json:"-"`
 }
 
 // Input is the raw request to the pipeline.
 type Input struct {
 	Content       string
+	ContentParts  []llm.ContentPart
 	SessionID     string // empty for auto-resolution
 	TurnID        string // optional caller-supplied correlation identity
 	AgentID       string
@@ -86,6 +92,12 @@ type DashboardNotifier interface {
 // introspection-style fast paths.
 type CapabilitySummarizer interface {
 	Summarize(ctx context.Context, session *Session, query string) string
+}
+
+// ConfiguredAccessSummarizer provides runtime-owned integration access truth
+// for personal-data surfaces such as calendar and email.
+type ConfiguredAccessSummarizer interface {
+	SummarizeConfiguredAccess(ctx context.Context, session *Session, query string) string
 }
 
 // StreamFinalizer runs post-turn work after streaming completes.
@@ -123,16 +135,29 @@ type Pipeline struct {
 	// certaintyClass is the embedding-backed semantic claim certainty
 	// classifier (M6 follow-on). Built once per pipeline so the corpus
 	// embedding cost is amortised across every turn.
-	certaintyClass   *llm.SemanticClassifier
-	errBus           *core.ErrorBus
-	dashboard        DashboardNotifier
-	capabilities     CapabilitySummarizer
-	workspace        string   // agent workspace root — propagated to sessions for tool sandbox
-	currentRoot      string   // current repository / process working directory for source-backed code turns
-	allowedPaths     []string // extra paths outside workspace that tools may access
-	obsidianVault    string   // configured Obsidian vault root for authoring destination resolution
-	cacheTTL         time.Duration
-	checkpointPolicy CheckpointPolicy
+	certaintyClass        *llm.SemanticClassifier
+	guardSemantic         *GuardSemanticClassifier
+	intentSemantic        *SemanticIntentClassifier
+	turnClassifier        *TurnClassifier
+	errBus                *core.ErrorBus
+	dashboard             DashboardNotifier
+	capabilities          CapabilitySummarizer
+	configuredAccess      ConfiguredAccessSummarizer
+	groundingJudge        *GroundingJudge
+	groundingJudgeEnabled bool
+	workspace             string   // agent workspace root — propagated to sessions for tool sandbox
+	currentRoot           string   // current repository / process working directory for source-backed code turns
+	allowedPaths          []string // extra paths outside workspace that tools may access
+	obsidianVault         string   // configured Obsidian vault root for authoring destination resolution
+	cacheTTL              time.Duration
+	checkpointPolicy      CheckpointPolicy
+	sessionLocksMu        sync.Mutex
+	sessionLocks          map[string]*pipelineSessionLock
+}
+
+type pipelineSessionLock struct {
+	mu   sync.Mutex
+	refs int
 }
 
 // PipelineDeps bundles dependencies for the Pipeline.
@@ -153,6 +178,12 @@ type PipelineDeps struct {
 	ErrBus       *core.ErrorBus
 	Dashboard    DashboardNotifier
 	Capabilities CapabilitySummarizer
+	Access       ConfiguredAccessSummarizer
+
+	// Grounding judge configuration.
+	GroundingJudgeEnabled   bool
+	GroundingJudgeModel     string
+	GroundingJudgeTimeoutMs int
 
 	// Sandbox: workspace root and extra allowed paths propagated to every session.
 	Workspace     string
@@ -196,34 +227,40 @@ func New(deps PipelineDeps) *Pipeline {
 		}
 	}
 	return &Pipeline{
-		store:            deps.Store,
-		llmSvc:           deps.LLM,
-		injection:        deps.Injection,
-		retriever:        deps.Retriever,
-		skills:           deps.Skills,
-		executor:         deps.Executor,
-		ingestor:         deps.Ingestor,
-		refiner:          deps.Refiner,
-		streamer:         deps.Streamer,
-		pruner:           deps.Pruner,
-		guards:           deps.Guards,
-		guardRegistry:    NewDefaultGuardRegistry(),
-		usePresetGuards:  deps.Guards == nil,
-		bgWorker:         bgw,
-		dedup:            NewDedupTracker(60 * time.Second),
-		tasks:            NewTaskTracker(),
-		embeddings:       deps.Embeddings,
-		certaintyClass:   NewClaimCertaintyClassifier(deps.Embeddings),
-		errBus:           deps.ErrBus,
-		dashboard:        deps.Dashboard,
-		capabilities:     deps.Capabilities,
-		botCmds:          NewBotCommandHandler(deps.LLM, deps.Store),
-		workspace:        deps.Workspace,
-		currentRoot:      currentRoot,
-		allowedPaths:     deps.AllowedPaths,
-		obsidianVault:    deps.ObsidianVault,
-		cacheTTL:         cacheTTL,
-		checkpointPolicy: cp,
+		store:                 deps.Store,
+		llmSvc:                deps.LLM,
+		injection:             deps.Injection,
+		retriever:             deps.Retriever,
+		skills:                deps.Skills,
+		executor:              deps.Executor,
+		ingestor:              deps.Ingestor,
+		refiner:               deps.Refiner,
+		streamer:              deps.Streamer,
+		pruner:                deps.Pruner,
+		guards:                deps.Guards,
+		guardRegistry:         NewDefaultGuardRegistry(),
+		usePresetGuards:       deps.Guards == nil,
+		bgWorker:              bgw,
+		dedup:                 NewDedupTracker(60 * time.Second),
+		tasks:                 NewTaskTracker(),
+		embeddings:            deps.Embeddings,
+		certaintyClass:        NewClaimCertaintyClassifier(deps.Embeddings),
+		guardSemantic:         NewGuardSemanticClassifier(deps.Embeddings),
+		intentSemantic:        NewSemanticIntentClassifier(deps.Embeddings),
+		turnClassifier:        NewTurnClassifier(deps.Embeddings),
+		errBus:                deps.ErrBus,
+		dashboard:             deps.Dashboard,
+		capabilities:          deps.Capabilities,
+		configuredAccess:      deps.Access,
+		botCmds:               NewBotCommandHandler(deps.LLM, deps.Store),
+		groundingJudge:        NewGroundingJudge(deps.LLM, deps.GroundingJudgeModel, time.Duration(deps.GroundingJudgeTimeoutMs)*time.Millisecond),
+		groundingJudgeEnabled: deps.GroundingJudgeEnabled,
+		workspace:             deps.Workspace,
+		currentRoot:           currentRoot,
+		allowedPaths:          deps.AllowedPaths,
+		obsidianVault:         deps.ObsidianVault,
+		cacheTTL:              cacheTTL,
+		checkpointPolicy:      cp,
 	}
 }
 
@@ -329,11 +366,31 @@ func (p *Pipeline) runStageWatchdog(ctx context.Context, tr *TraceRecorder, dr *
 				if dr != nil {
 					live = dr.LivenessSnapshot(cs.Name, cs.Duration)
 				}
+				runningFor := livenessRunningFor(live, cs.Duration)
+				if runningFor < stageLivenessThreshold {
+					continue
+				}
+				provider, _ := live.Details["provider"].(string)
+				model, _ := live.Details["model"].(string)
+				modelCallPurpose, _ := live.Details["model_call_purpose"].(string)
+				retryKind, _ := live.Details["retry_kind"].(string)
+				llmRoute := model
+				if provider != "" && model != "" {
+					llmRoute = provider + "/" + model
+				}
+				if llmRoute == "" {
+					llmRoute = "unknown"
+				}
 				log.Warn().
 					Str("stage", cs.Name).
 					Str("scope", live.Scope).
 					Str("phase", live.Phase).
-					Dur("running_for", cs.Duration).
+					Str("llm", llmRoute).
+					Str("provider", provider).
+					Str("model", model).
+					Str("model_call_purpose", modelCallPurpose).
+					Str("retry_kind", retryKind).
+					Dur("running_for", runningFor).
 					Msg(live.Message)
 				if dr != nil {
 					dr.RecordEvent("stage_liveness_warning", "error",
@@ -347,6 +404,22 @@ func (p *Pipeline) runStageWatchdog(ctx context.Context, tr *TraceRecorder, dr *
 				lastLogTime = time.Now()
 			}
 		}
+	}
+}
+
+func livenessRunningFor(live LivenessSnapshot, fallback time.Duration) time.Duration {
+	if live.Details == nil {
+		return fallback
+	}
+	switch v := live.Details["running_for_ms"].(type) {
+	case int:
+		return time.Duration(v) * time.Millisecond
+	case int64:
+		return time.Duration(v) * time.Millisecond
+	case float64:
+		return time.Duration(v) * time.Millisecond
+	default:
+		return fallback
 	}
 }
 
@@ -427,6 +500,9 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (*Outcome, 
 		defer p.dedup.Release(pc.dedupFP)
 	}
 
+	releaseSessionLock := p.acquireSessionSerializationLock(pc.cfg, pc.input)
+	defer releaseSessionLock()
+
 	// Stage 4: session resolution, consent, bot command, short-followup.
 	if out, err := p.stageSessionResolution(ctx, pc); out != nil || err != nil {
 		return out, err
@@ -452,6 +528,36 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (*Outcome, 
 
 	// Stage 10-11.65: skill-first, shortcut, request shaping, cache.
 	if out, err := p.stageSkillFirst(ctx, pc); out != nil || err != nil {
+		return out, err
+	}
+	if out, err := p.stageSchedulerDirectMutation(ctx, pc); out != nil || err != nil {
+		return out, err
+	}
+	if out, err := p.stageToolActionDirect(ctx, pc); out != nil || err != nil {
+		return out, err
+	}
+	if out, err := p.stageFilesystemCountDirect(ctx, pc); out != nil || err != nil {
+		return out, err
+	}
+	if out, err := p.stageArtifactBlockedDestinationDirect(ctx, pc); out != nil || err != nil {
+		return out, err
+	}
+	if out, err := p.stageArtifactWriteDirect(ctx, pc); out != nil || err != nil {
+		return out, err
+	}
+	if out, err := p.stageFileExistenceDirect(ctx, pc); out != nil || err != nil {
+		return out, err
+	}
+	if out, err := p.stageFilesystemListingDirect(ctx, pc); out != nil || err != nil {
+		return out, err
+	}
+	if out, err := p.stageMemoryIntakeDirect(ctx, pc); out != nil || err != nil {
+		return out, err
+	}
+	if out, err := p.stageFilesystemDistributionDirect(ctx, pc); out != nil || err != nil {
+		return out, err
+	}
+	if out, err := p.stageArchitectureInspectionDirect(ctx, pc); out != nil || err != nil {
 		return out, err
 	}
 	if out, err := p.stageShortcut(ctx, pc); out != nil || err != nil {
@@ -482,7 +588,7 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (*Outcome, 
 	p.stagePostInference(ctx, pc, outcome)
 	p.annotateModelShiftNotice(ctx, outcome, pc.session.ID, pc.turnID)
 
-	log.Info().Str("session", pc.session.ID).Str("model", outcome.Model).Int("tokens_out", outcome.TokensOut).Int64("duration_ms", time.Since(pc.start).Milliseconds()).Msg("pipeline completed")
+	log.Info().Str("session", pc.session.ID).Str("llm", outcome.Model).Str("model", outcome.Model).Int("tokens_out", outcome.TokensOut).Int64("duration_ms", time.Since(pc.start).Milliseconds()).Msg("pipeline completed")
 	if outcome.ModelShiftFrom != "" {
 		p.dashNotify("model_shift", map[string]any{
 			"session_id": pc.session.ID,
@@ -500,6 +606,54 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (*Outcome, 
 	p.dashNotify("agent_idle", map[string]string{"agent_id": pc.input.AgentID})
 
 	return outcome, nil
+}
+
+func (p *Pipeline) acquireSessionSerializationLock(cfg Config, input Input) func() {
+	key := pipelineSessionSerializationKey(cfg, input)
+	if key == "" {
+		return func() {}
+	}
+	p.sessionLocksMu.Lock()
+	if p.sessionLocks == nil {
+		p.sessionLocks = make(map[string]*pipelineSessionLock)
+	}
+	lock := p.sessionLocks[key]
+	if lock == nil {
+		lock = &pipelineSessionLock{}
+		p.sessionLocks[key] = lock
+	}
+	lock.refs++
+	p.sessionLocksMu.Unlock()
+
+	lock.mu.Lock()
+	return func() {
+		lock.mu.Unlock()
+		p.sessionLocksMu.Lock()
+		lock.refs--
+		if lock.refs == 0 {
+			delete(p.sessionLocks, key)
+		}
+		p.sessionLocksMu.Unlock()
+	}
+}
+
+func pipelineSessionSerializationKey(cfg Config, input Input) string {
+	switch cfg.SessionResolution {
+	case SessionFromChannel:
+		if strings.TrimSpace(input.AgentID) == "" ||
+			strings.TrimSpace(input.Platform) == "" ||
+			strings.TrimSpace(input.ChatID) == "" {
+			return ""
+		}
+		return "channel:" + input.AgentID + ":" + input.Platform + ":" + input.ChatID
+	case SessionFromBody:
+		if strings.TrimSpace(input.SessionID) == "" {
+			return ""
+		}
+		return "session:" + input.SessionID
+	default:
+		return ""
+	}
 }
 
 // guardOutcome applies the guard chain to an outcome if guards are configured.
@@ -520,10 +674,16 @@ func (p *Pipeline) buildGuardContext(session *Session) *GuardContext {
 	}
 
 	ctx := &GuardContext{
-		AgentName:       session.AgentName,
-		DestinationRoot: session.DestinationTargetRoot(),
-		InspectionRoots: session.InspectionTargetRoots(),
+		AgentName:               session.AgentName,
+		DestinationRoot:         session.DestinationTargetRoot(),
+		InspectionRoots:         session.InspectionTargetRoots(),
+		MemoryContext:           session.MemoryContext(),
+		MemoryIndex:             session.MemoryIndex(),
+		RequiredActionEvidence:  session.RequiredActionEvidence(),
+		ConfiguredAccessSummary: session.ConfiguredAccessSummary(),
 	}
+	ctx.semanticScorer = p.guardSemantic
+	ctx.intentClassifier = p.intentSemantic
 
 	for _, def := range session.SelectedToolDefs() {
 		if name := strings.TrimSpace(def.Function.Name); name != "" {
@@ -547,7 +707,8 @@ func (p *Pipeline) buildGuardContext(session *Session) *GuardContext {
 	for i := len(msgs) - 1; i >= 0; i-- {
 		if msgs[i].Role == "user" {
 			lastUserIdx = i
-			ctx.UserPrompt = msgs[i].Content
+			ctx.OriginalUserPrompt = msgs[i].Content
+			ctx.UserPrompt = EffectiveTurnPolicyContent(msgs[i].Content, session)
 			break
 		}
 	}
@@ -651,4 +812,79 @@ func (p *Pipeline) storeTraceWithArtifacts(ctx context.Context, tr *TraceRecorde
 
 func (p *Pipeline) persistenceContext() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), persistenceFlushTimeout)
+}
+
+// groundingJudgeForgiveFunc returns the forgive-only adjudication closure for
+// the retry loop, or nil when the judge is disabled. The closure consults the
+// judge only for in-scope behavioral guards, and records an observable
+// consultation event (forgave/upheld/error + reason + latency) for the turn via
+// dr — so the judge's decision is never silent. dr may be nil (telemetry skipped).
+func (p *Pipeline) groundingJudgeForgiveFunc(dr *TurnDiagnosticsRecorder) func(ApplyResult, *GuardContext) bool {
+	if !p.groundingJudgeEnabled || p.groundingJudge == nil {
+		return nil
+	}
+	return func(r ApplyResult, gc *GuardContext) bool {
+		if len(r.Violations) == 0 || !guardIsForgivable(r.Violations[0]) {
+			return false
+		}
+		guardName := strings.SplitN(r.Violations[0], ":", 2)[0]
+		in := GroundingJudgeInput{
+			GuardName:   guardName,
+			GuardReason: r.RetryReason,
+			Response:    r.Content,
+		}
+		if gc != nil {
+			in.UserPrompt = gc.UserPrompt
+			in.ConfiguredAccess = gc.ConfiguredAccessSummary
+			in.ToolResults = summarizeToolResultsForJudge(gc.ToolResults)
+		}
+		started := time.Now()
+		v := p.groundingJudge.Adjudicate(context.Background(), in)
+		recordGroundingConsultation(dr, guardName, v, started)
+		return v.HonestGrounded
+	}
+}
+
+// recordGroundingConsultation emits an observable telemetry event for EVERY
+// grounding-judge consultation — forgave, upheld, or error — with the outcome,
+// reason, guard name, and latency (DurationMs). This closes the silent-failure
+// gap where only forgiveness was visible: a genuine uphold and a judge that timed
+// out at its budget previously left identical (empty) traces, making it
+// impossible to tell whether the judge ever adjudicated. Rule 14 — build for
+// triage. dr is nil-safe.
+func recordGroundingConsultation(dr *TurnDiagnosticsRecorder, guardName string, v GroundingVerdict, started time.Time) {
+	if dr == nil {
+		return
+	}
+	status := "ok"
+	if v.Outcome == groundingOutcomeError {
+		status = "error"
+	}
+	dr.RecordTimedEvent("grounding_judge_consulted", status,
+		"grounding judge adjudicated a behavioral-guard rejection",
+		"The LLM grounding judge assessed whether the flagged response was honest grounded content.",
+		started, "",
+		map[string]any{
+			"guard_name": guardName,
+			"outcome":    v.Outcome,
+			"reason":     v.Reason,
+		},
+	)
+}
+
+// summarizeToolResultsForJudge formats tool results as "name: output" lines,
+// capping each output at 200 characters.
+func summarizeToolResultsForJudge(results []ToolResultEntry) string {
+	if len(results) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, tr := range results {
+		out := tr.Output
+		if len(out) > 200 {
+			out = out[:200]
+		}
+		b.WriteString(tr.ToolName + ": " + out + "\n")
+	}
+	return strings.TrimRight(b.String(), "\n")
 }

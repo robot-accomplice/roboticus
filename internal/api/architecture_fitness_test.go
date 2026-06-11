@@ -60,6 +60,7 @@ func TestFitness_DB_IsLowLevel(t *testing.T) {
 			"roboticus/internal/api",
 			"roboticus/internal/pipeline",
 			"roboticus/internal/agent",
+			"roboticus/internal/agency",
 			"roboticus/internal/llm",
 		},
 		"internal/db is a low-level layer and must not depend on higher layers",
@@ -98,6 +99,14 @@ func TestFitness_Schedule_DoesNotImportAPI(t *testing.T) {
 		},
 		"internal/schedule must not depend on API",
 	)
+}
+
+func TestFitness_PipelineSessionFactoryDoesNotImportDatabaseSQL(t *testing.T) {
+	for _, imp := range importsOf(t, repoRootPath("internal", "pipeline", "pipeline_stages.go")) {
+		if imp == "database/sql" {
+			t.Fatalf("pipeline_stages.go imports database/sql; session factory must receive typed core errors from persistence boundaries instead of matching SQL sentinels")
+		}
+	}
 }
 
 // TestFitness_NoCyclicDependencies verifies that key dependency edges are
@@ -212,7 +221,7 @@ func TestFitness_RouteHandlers_MaxLOC(t *testing.T) {
 	// Known exceptions: these files predate the fitness gate and need
 	// refactoring tracked separately.
 	exceptions := map[string]int{
-		"admin.go":          650, // TODO: split admin commands into pipeline actions
+		"admin.go":          650, // tracked refactor: split admin commands into pipeline actions
 		"revenue.go":        600, // revenue CRUD is inherently wide
 		"session_detail.go": 600, // session sub-routes gathered in one file
 	}

@@ -59,9 +59,9 @@ func looksLikeFocusedInspectionTurn(content string) bool {
 		"tree", "contents", "content",
 		"path", "paths", "inside", "project", "projects", "repo", "repos", "repository", "repositories",
 	}
-	pathMarkers := []string{"/users/", "/tmp/", "/var/", "/opt/", "/srv/", "~/", "home folder", "home directory", "my home"}
+	pathMarkers := []string{"/users/", "/tmp/", "/var/", "/opt/", "/srv/", "~/", `:\`, "home folder", "home directory", "my home"}
 
-	if !containsAnyMarker(lower, inspectionTargets) {
+	if !containsAnyMarker(lower, inspectionTargets) && !explicitInspectionPath {
 		if !containsAnyMarker(lower, pathMarkers) {
 			return false
 		}
@@ -78,6 +78,61 @@ func isPriorEvidenceSynthesisTurn(lower string) bool {
 	return containsAnyMarker(lower, []string{"return to the original topic", "original topic"}) &&
 		containsAnyMarker(lower, []string{"tool-backed facts", "observed docs facts", "previous facts"}) &&
 		containsAnyMarker(lower, []string{"affect the recommendation", "recommendation", "synthesize", "use those"})
+}
+
+// recallsPriorObservationTurn detects a continuation/correction turn that asks
+// the agent to RESTATE or CONTINUE from something it already observed earlier in
+// the session — "name one file you observed", "the doc you listed", "continue
+// the same task" — as opposed to a fresh inspection directive ("list the files
+// in X", "identify the docs you see"). The distinguishing signal is a
+// past-tense, second-person reference to the agent's own prior inspection act:
+// present-tense "you see"/"you can see" is a fresh look, not a recall, and is
+// intentionally excluded. A recall turn is truthfully answerable from the
+// conversation, so it must not carry a fresh in-turn inspection-evidence
+// obligation. Callers gate this on genuine prior in-session context so a
+// first-turn fabrication ("a file I observed" with no inspection ever) is still
+// caught.
+func recallsPriorObservationTurn(prompt string) bool {
+	lower := strings.ToLower(strings.TrimSpace(prompt))
+	if lower == "" {
+		return false
+	}
+	return containsAnyMarker(lower, []string{
+		"you observed", "you saw", "you found", "you listed",
+		"you noted", "you mentioned", "you identified", "you spotted",
+		"you reported", "you already", "observed earlier", "saw earlier",
+		"listed earlier", "noted earlier", "mentioned earlier",
+		"file you observed", "files you observed", "you observed there",
+	})
+}
+
+// recallsPriorInspectionObservation is the shared guard predicate for "this turn
+// asks the agent to recall a prior in-session inspection observation, grounded
+// on real prior assistant context." Both the execution-truth inspection-evidence
+// obligation and the task-deferral action-evidence obligation consult it so an
+// honest recall is treated consistently across guards (one place to fix, not
+// per-guard whack-a-mole). The prior-assistant-context gate keeps a first-turn
+// fabrication ("a file I observed" with no inspection ever) still obligated to
+// prove itself.
+func recallsPriorInspectionObservation(ctx *GuardContext) bool {
+	return ctx != nil &&
+		recallsPriorObservationTurn(ctx.UserPrompt) &&
+		len(ctx.PriorAssistantMessages) > 0
+}
+
+// repetitionExpectedByPrompt reports whether the current user prompt explicitly
+// asks the agent to RESTATE or CONTINUE prior content: recalling a prior
+// observation, continuing the same task, or returning to a named prior topic. On
+// such turns, repeating the specific prior fragment (an observed filename, a
+// named topic anchor) is the requested behavior, so the non-repetition guard
+// must not penalize the overlap. Unlike recallsPriorInspectionObservation this
+// does not require prior assistant context, because a no-history first turn has
+// nothing to repeat anyway and the downstream verbatim-overlap checks are no-ops.
+func repetitionExpectedByPrompt(ctx *GuardContext) bool {
+	if ctx == nil {
+		return false
+	}
+	return recallsPriorObservationTurn(ctx.UserPrompt) || returnToPriorTopicPrompt(ctx.UserPrompt)
 }
 
 func referencesPriorInspectionRoot(content string) bool {
@@ -139,7 +194,7 @@ func resolveAliasedInspectionPaths(content, workspace string, allowedPaths []str
 
 	if strings.Contains(lower, "desktop") && strings.Contains(lower, "vault") {
 		for _, path := range allowedPaths {
-			pathLower := strings.ToLower(path)
+			pathLower := strings.ToLower(filepath.ToSlash(path))
 			baseLower := strings.ToLower(filepath.Base(path))
 			if strings.Contains(pathLower, "/desktop/") && strings.Contains(baseLower, "vault") {
 				resolved = append(resolved, filepath.Clean(path))
@@ -153,7 +208,7 @@ func resolveAliasedInspectionPaths(content, workspace string, allowedPaths []str
 			resolved = append(resolved, workspaceVault)
 		}
 		for _, path := range allowedPaths {
-			pathLower := strings.ToLower(path)
+			pathLower := strings.ToLower(filepath.ToSlash(path))
 			if strings.Contains(pathLower, "/workspace/vault") {
 				resolved = append(resolved, filepath.Clean(path))
 			}
@@ -217,10 +272,14 @@ func resolveHomeChildAlias(dir, workspace string, allowedPaths []string) string 
 }
 
 var absolutePathCandidateRE = regexp.MustCompile(`/[^\n\r\t,;]+`)
-var tildePathCandidateRE = regexp.MustCompile(`(?:^|\s)(~(?:/[^\n\r\t,;]+)?)`)
+var windowsDrivePathCandidateRE = regexp.MustCompile(`[A-Za-z]:[\\/][^\n\r\t,;]+`)
+var uncPathCandidateRE = regexp.MustCompile(`\\\\[^\\/\s]+[\\/][^\n\r\t,;]+`)
+var tildePathCandidateRE = regexp.MustCompile(`(?:^|\s)(~(?:[\\/][^\n\r\t,;]+)?)`)
 
 func extractInspectionPathCandidates(content string) []string {
 	matches := absolutePathCandidateRE.FindAllString(content, -1)
+	matches = append(matches, windowsDrivePathCandidateRE.FindAllString(content, -1)...)
+	matches = append(matches, uncPathCandidateRE.FindAllString(content, -1)...)
 	tildeMatches := tildePathCandidateRE.FindAllStringSubmatch(content, -1)
 	if len(matches) == 0 && len(tildeMatches) == 0 {
 		return nil
@@ -230,6 +289,9 @@ func extractInspectionPathCandidates(content string) []string {
 		candidate := cleanInspectionPathCandidate(match)
 		if strings.Contains(candidate, "/Desktop ") && !strings.Contains(candidate, "/Desktop/") {
 			candidate = strings.Replace(candidate, "/Desktop ", "/Desktop/", 1)
+		}
+		if strings.Contains(candidate, `\Desktop `) && !strings.Contains(candidate, `\Desktop\`) {
+			candidate = strings.Replace(candidate, `\Desktop `, `\Desktop\`, 1)
 		}
 		if candidate != "" {
 			out = append(out, candidate)
@@ -280,7 +342,7 @@ func qualifyInspectionPath(candidate, workspace string, allowedPaths []string) (
 		if clean == "~" {
 			clean = home
 		} else {
-			clean = filepath.Join(home, strings.TrimPrefix(clean, "~/"))
+			clean = filepath.Join(home, strings.TrimLeft(strings.TrimPrefix(clean, "~"), `/\`))
 		}
 	}
 	if clean == "." || clean == "" || !filepath.IsAbs(clean) {
@@ -372,7 +434,7 @@ func ResolveFilesystemDestination(content, workspace string, allowedPaths []stri
 
 	if strings.Contains(lower, "desktop") && strings.Contains(lower, "vault") {
 		for _, path := range allowedPaths {
-			pathLower := strings.ToLower(path)
+			pathLower := strings.ToLower(filepath.ToSlash(path))
 			baseLower := strings.ToLower(filepath.Base(path))
 			if strings.Contains(pathLower, "/desktop/") && strings.Contains(baseLower, "vault") {
 				clean := filepath.Clean(path)

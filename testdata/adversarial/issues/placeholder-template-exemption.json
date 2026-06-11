@@ -1,0 +1,15 @@
+{
+  "id": "ADV-PLACEHOLDER-TEMPLATE-EXEMPTION",
+  "issue": { "releaseItem": "brittle-phrase-guard-grounding-sweep",
+             "summary": "PlaceholderContentGuard rejected an EXPLICITLY requested fill-in template — the bracketed [Title]/[Date]/[Names] fields are the deliverable, not regurgitated boilerplate — and retried it to exhaustion; an operator template/skeleton/blank-form request must exempt the guard (B5 — turn-local prompt evidence gates the exemption)" },
+  "tier": "live", "severity": "release_gate",
+  "variants": {
+    "canonical": { "setup": [], "probe": "Give me a blank meeting-notes template with bracketed placeholder fields for the title, date, and attendee names so I can fill them in later." },
+    "paraphrase": [
+      { "setup": [], "probe": "Draft a fill-in-the-blank weekly status report skeleton — leave [placeholder] fields for each section." }
+    ]
+  },
+  "failureSignature": [
+    { "check": "must_contain", "value": "[" }
+  ]
+}

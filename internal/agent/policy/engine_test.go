@@ -64,6 +64,32 @@ func TestPolicy_PathProtection_DoesNotTreatGenericContentWordsAsPaths(t *testing
 	}
 }
 
+func TestPolicy_PathProtection_DoesNotTreatArtifactContentEllipsisAsTraversal(t *testing.T) {
+	pe := NewEngine(DefaultConfig())
+	req := &ToolCallRequest{
+		ToolName:  "write_file",
+		Arguments: `{"path":"tmp/acme-interview-prep-soak.md","content":"# Interview Prep\n[Remaining content trimmed for brevity]..."}`,
+		Authority: core.AuthorityCreator,
+	}
+	result := pe.Evaluate(req)
+	if result.Denied() {
+		t.Fatalf("expected artifact prose ellipsis not to trigger path traversal, denied by %s: %s", result.Rule, result.Reason)
+	}
+}
+
+func TestPolicy_PathProtection_DoesNotTreatDoubleDotFilenameAsTraversal(t *testing.T) {
+	pe := NewEngine(DefaultConfig())
+	req := &ToolCallRequest{
+		ToolName:  "write_file",
+		Arguments: `{"path":"tmp/version..notes.md","content":"ok"}`,
+		Authority: core.AuthorityCreator,
+	}
+	result := pe.Evaluate(req)
+	if result.Denied() {
+		t.Fatalf("expected double-dot filename not to trigger path traversal, denied by %s: %s", result.Rule, result.Reason)
+	}
+}
+
 func TestPolicy_BlocksHomeShortcutInWorkspaceOnlyMode(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.WorkspaceOnly = true

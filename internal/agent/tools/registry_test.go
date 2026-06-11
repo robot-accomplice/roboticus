@@ -1,6 +1,10 @@
 package tools
 
-import "testing"
+import (
+	"context"
+	"encoding/json"
+	"testing"
+)
 
 func TestRegistry_RegisterAndGet(t *testing.T) {
 	reg := NewRegistry()
@@ -133,5 +137,96 @@ func TestRegistry_Get_IntrospectionAlias(t *testing.T) {
 	}
 	if canonical == tool {
 		t.Fatal("alias lookup should not replace canonical tool instance")
+	}
+}
+
+func TestMemoryRecallFloor_IsFirstClassRegardlessOfConfig(t *testing.T) {
+	floor := MemoryRecallFloor()
+	for _, want := range []string{"recall_memory", "get_memory_stats"} {
+		found := false
+		for _, n := range floor {
+			if n == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("%q must be in the memory-recall floor", want)
+		}
+	}
+}
+
+func TestRegistryDefFor_BuildsSchemaCarryingDef(t *testing.T) {
+	reg := NewRegistry()
+	reg.Register(&EchoTool{})
+
+	def := reg.DefFor("echo")
+	if def.Function.Name != "echo" {
+		t.Fatalf("DefFor name = %q, want %q", def.Function.Name, "echo")
+	}
+	if def.Function.Parameters == nil {
+		t.Fatal("DefFor parameters should not be nil")
+	}
+	if def.Type != "function" {
+		t.Fatalf("DefFor type = %q, want \"function\"", def.Type)
+	}
+}
+
+func TestRegistryDefFor_UnknownToolReturnsZeroValue(t *testing.T) {
+	reg := NewRegistry()
+
+	def := reg.DefFor("does_not_exist")
+	if def.Function.Name != "" {
+		t.Fatalf("DefFor unknown tool name = %q, want empty", def.Function.Name)
+	}
+}
+
+// namedStubTool is a minimal Tool with a configurable name for registry tests.
+type namedStubTool struct{ name string }
+
+func (s *namedStubTool) Name() string        { return s.name }
+func (s *namedStubTool) Description() string { return "stub" }
+func (s *namedStubTool) Risk() RiskLevel     { return RiskSafe }
+func (s *namedStubTool) ParameterSchema() json.RawMessage {
+	return json.RawMessage(`{"type":"object"}`)
+}
+func (s *namedStubTool) Execute(context.Context, string, *Context) (*Result, error) {
+	return &Result{Output: "ok"}, nil
+}
+
+// TestRegistryResolveName_BareMCPSuffix verifies registry name resolution maps a
+// bare name to the unique namespaced MCP tool (exact match wins; ambiguous and
+// unknown both resolve to empty so request_tools never hydrates the wrong tool).
+func TestRegistryResolveName_BareMCPSuffix(t *testing.T) {
+	reg := NewRegistry()
+	reg.Register(&namedStubTool{name: "mcp__playwright__browser_navigate"})
+	reg.Register(&namedStubTool{name: "http_fetch"})
+
+	if got := reg.ResolveName("browser_navigate"); got != "mcp__playwright__browser_navigate" {
+		t.Fatalf("bare MCP name should resolve to namespaced, got %q", got)
+	}
+	if got := reg.ResolveName("http_fetch"); got != "http_fetch" {
+		t.Fatalf("exact name must resolve to itself, got %q", got)
+	}
+	if got := reg.ResolveName("does_not_exist"); got != "" {
+		t.Fatalf("unknown must resolve to empty, got %q", got)
+	}
+	reg.Register(&namedStubTool{name: "mcp__other__browser_navigate"})
+	if got := reg.ResolveName("browser_navigate"); got != "" {
+		t.Fatalf("ambiguous bare name must resolve to empty (refuse to guess), got %q", got)
+	}
+}
+
+func TestMemoryRecallFloor_NoSearchMemories(t *testing.T) {
+	found := false
+	for _, n := range memoryRecallFloor {
+		if n == "search_memories" {
+			t.Fatalf("search_memories must be retired from the recall floor")
+		}
+		if n == "recall_memory" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("recall_memory must remain in the floor")
 	}
 }

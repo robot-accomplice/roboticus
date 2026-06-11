@@ -60,7 +60,20 @@ func (t *GholaTool) resolveExecutable() (string, error) {
 	if filepath.Base(exe) == exe {
 		return exec.LookPath(exe)
 	}
-	return exe, nil
+	return exec.LookPath(exe)
+}
+
+// ResolveExecutable returns the concrete ghola executable path that this tool
+// will run. Callers use it at registration boundaries so an optional external
+// binary is not advertised to the model unless the runtime can execute it.
+func (t *GholaTool) ResolveExecutable() (string, error) {
+	return t.resolveExecutable()
+}
+
+func (t *GholaTool) WithResolvedExecutable(path string) Tool {
+	clone := *t
+	clone.Executable = strings.TrimSpace(path)
+	return &clone
 }
 
 func gholaValidateTargetURL(raw string) (*url.URL, error) {

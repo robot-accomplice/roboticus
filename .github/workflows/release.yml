@@ -45,6 +45,7 @@ concurrency:
 
 permissions:
   contents: write
+  actions: read
 
 env:
   GO_VERSION_FILE: go.mod
@@ -79,7 +80,7 @@ jobs:
             --jq '.full_name' | grep -Fx 'robot-accomplice/roboticus-site'
 
   test:
-    name: Pre-release Tests
+    name: Pre-release Validation
     needs: [release_preflight]
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -88,6 +89,39 @@ jobs:
         uses: actions/checkout@v5
         with:
           ref: ${{ env.CHECKOUT_REF }}
+
+      - name: Check reusable CI evidence for exact release SHA
+        id: ci_reuse
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          RESOLVED_SHA="$(git rev-list -n 1 "${TAG_NAME}")"
+          echo "resolved_sha=${RESOLVED_SHA}" >> "$GITHUB_OUTPUT"
+          echo "Resolved release SHA: ${RESOLVED_SHA}"
+
+          CI_URL=""
+          if CI_OUTPUT="$(gh run list \
+            --workflow ci.yml \
+            --commit "${RESOLVED_SHA}" \
+            --json conclusion,status,headSha,url \
+            --jq ".[] | select(.headSha == \"${RESOLVED_SHA}\" and .status == \"completed\" and .conclusion == \"success\") | .url" \
+            2>/tmp/ci-reuse.err)"; then
+            CI_URL="$(printf '%s\n' "${CI_OUTPUT}" | head -n 1)"
+          else
+            echo "CI evidence lookup unavailable; release workflow will run full pre-release tests."
+            cat /tmp/ci-reuse.err || true
+          fi
+
+          if [ -n "${CI_URL}" ]; then
+            echo "reuse_ci=true" >> "$GITHUB_OUTPUT"
+            echo "ci_url=${CI_URL}" >> "$GITHUB_OUTPUT"
+            echo "Reusing successful CI evidence for ${RESOLVED_SHA}: ${CI_URL}"
+          else
+            echo "reuse_ci=false" >> "$GITHUB_OUTPUT"
+            echo "No successful CI evidence found for ${RESOLVED_SHA}; release workflow will run full pre-release tests."
+          fi
 
       - name: Validate release notes and changelog
         run: |
@@ -106,24 +140,35 @@ jobs:
           }
 
       - name: Set up Go
+        if: steps.ci_reuse.outputs.reuse_ci != 'true'
         uses: actions/setup-go@v6
         with:
           go-version-file: ${{ env.GO_VERSION_FILE }}
 
       - name: Run go vet
+        if: steps.ci_reuse.outputs.reuse_ci != 'true'
         run: go vet ./...
 
       - name: Run tests with race detector
+        if: steps.ci_reuse.outputs.reuse_ci != 'true'
         # Keep release race-test budget aligned with the Linux CI race+coverage
         # gate. Hosted Linux route/API tests create many full SQLite stores and
         # can exceed the macOS race-only budget without indicating a deadlock.
         run: go test -race -timeout 30m ./...
 
       - name: Run smoke test
+        if: steps.ci_reuse.outputs.reuse_ci != 'true'
         run: go test -v -run TestLiveSmokeTest -timeout 120s .
 
       - name: Run architecture tests
+        if: steps.ci_reuse.outputs.reuse_ci != 'true'
         run: go test -v -run TestArchitecture ./internal/api/
+
+      - name: Report reused CI evidence
+        if: steps.ci_reuse.outputs.reuse_ci == 'true'
+        run: |
+          echo "Release preflight reused successful CI evidence for ${{ steps.ci_reuse.outputs.resolved_sha }}"
+          echo "${{ steps.ci_reuse.outputs.ci_url }}"
 
   build:
     name: Build (${{ matrix.goos }}/${{ matrix.goarch }})
@@ -192,6 +237,86 @@ jobs:
 
           mkdir -p artifacts
           mv "${RAW_NAME}" "${ARCHIVE}" artifacts/
+
+      - name: Build bundled Piper voice runtime
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          BUILD_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+
+          PIPER_RELEASE_TAG="2023.11.14-2"
+          PIPER_BASE_URL="https://github.com/rhasspy/piper/releases/download/${PIPER_RELEASE_TAG}"
+          PIPER_MODEL_BASE_URL="https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/low"
+
+          case "${GOOS}/${GOARCH}" in
+            linux/amd64) PIPER_ASSET="piper_linux_x86_64.tar.gz" ;;
+            linux/arm64) PIPER_ASSET="piper_linux_aarch64.tar.gz" ;;
+            darwin/amd64) PIPER_ASSET="piper_macos_x64.tar.gz" ;;
+            darwin/arm64) PIPER_ASSET="piper_macos_aarch64.tar.gz" ;;
+            windows/amd64) PIPER_ASSET="piper_windows_amd64.zip" ;;
+            *)
+              echo "unsupported Piper voice runtime platform: ${GOOS}/${GOARCH}" >&2
+              exit 1
+              ;;
+          esac
+
+          WORK_DIR="$(mktemp -d)"
+          trap 'rm -rf "${WORK_DIR}"' EXIT
+          mkdir -p "${WORK_DIR}/extract" "${WORK_DIR}/runtime/bin" "${WORK_DIR}/runtime/models/piper"
+
+          curl -fsSL "${PIPER_BASE_URL}/${PIPER_ASSET}" -o "${WORK_DIR}/${PIPER_ASSET}"
+          if [[ "${PIPER_ASSET}" == *.zip ]]; then
+            unzip -q "${WORK_DIR}/${PIPER_ASSET}" -d "${WORK_DIR}/extract"
+          else
+            tar xzf "${WORK_DIR}/${PIPER_ASSET}" -C "${WORK_DIR}/extract"
+          fi
+
+          if [ -d "${WORK_DIR}/extract/piper" ]; then
+            cp -R "${WORK_DIR}/extract/piper/." "${WORK_DIR}/runtime/bin/"
+          else
+            cp -R "${WORK_DIR}/extract/." "${WORK_DIR}/runtime/bin/"
+          fi
+
+          # Upstream rhasspy/piper macOS tarballs ship the piper binary but omit
+          # its @rpath runtime dylibs (libespeak-ng/libpiper_phonemize/libonnxruntime),
+          # so vendor them from rhasspy/piper-phonemize. Both darwin assets carry an
+          # x86_64 piper binary, so the x64 dylibs serve both arches. roboticus points
+          # DYLD_LIBRARY_PATH at this bin dir at launch (internal/voice/piper.go), and
+          # the binary references its libs by leaf name via @rpath, so the dylibs are
+          # exposed under the exact leaf names it requests.
+          if [ "${GOOS}" = "darwin" ]; then
+            PIPER_PHONEMIZE_TAG="2023.11.14-4"
+            PHZ_URL="https://github.com/rhasspy/piper-phonemize/releases/download/${PIPER_PHONEMIZE_TAG}/piper-phonemize_macos_x64.tar.gz"
+            curl -fsSL "${PHZ_URL}" -o "${WORK_DIR}/piper-phonemize.tar.gz"
+            mkdir -p "${WORK_DIR}/phz"
+            tar xzf "${WORK_DIR}/piper-phonemize.tar.gz" -C "${WORK_DIR}/phz"
+            # Copy only real dylibs; never the .dSYM debug companion, which shares the
+            # libonnxruntime.1.14.1.dylib leaf name but is an unloadable mach-o file.
+            find "${WORK_DIR}/phz" -path '*.dSYM*' -prune -o -type f \
+              \( -name 'libespeak-ng*.dylib' -o -name 'libpiper_phonemize*.dylib' -o -name 'libonnxruntime.1.14.1.dylib' \) \
+              -exec cp {} "${WORK_DIR}/runtime/bin/" \;
+            (
+              cd "${WORK_DIR}/runtime/bin"
+              ln -sf libespeak-ng.1.52.0.1.dylib libespeak-ng.1.dylib
+              ln -sf libpiper_phonemize.1.2.0.dylib libpiper_phonemize.1.dylib
+            )
+          fi
+
+          curl -fsSL "${PIPER_MODEL_BASE_URL}/en_US-lessac-low.onnx" \
+            -o "${WORK_DIR}/runtime/models/piper/en_US-lessac-low.onnx"
+          curl -fsSL "${PIPER_MODEL_BASE_URL}/en_US-lessac-low.onnx.json" \
+            -o "${WORK_DIR}/runtime/models/piper/en_US-lessac-low.onnx.json"
+
+          OS_NAME="${GOOS}"
+          ARCH_NAME="${GOARCH}"
+          ARCHIVE_BASE="roboticus-voice-piper-${BUILD_VERSION}-${OS_NAME}-${ARCH_NAME}"
+          if [ "${GOOS}" = "windows" ]; then
+            (cd "${WORK_DIR}/runtime" && zip -qr "${GITHUB_WORKSPACE}/artifacts/${ARCHIVE_BASE}.zip" .)
+          else
+            tar czf "artifacts/${ARCHIVE_BASE}.tar.gz" -C "${WORK_DIR}/runtime" .
+          fi
 
       - name: Upload binary artifact
         uses: actions/upload-artifact@v7
@@ -332,7 +457,12 @@ jobs:
             "roboticus-${TAG_NAME#v}-linux-arm64.tar.gz" \
             "roboticus-${TAG_NAME#v}-darwin-amd64.tar.gz" \
             "roboticus-${TAG_NAME#v}-darwin-arm64.tar.gz" \
-            "roboticus-${TAG_NAME#v}-windows-amd64.zip"
+            "roboticus-${TAG_NAME#v}-windows-amd64.zip" \
+            "roboticus-voice-piper-${TAG_NAME#v}-linux-amd64.tar.gz" \
+            "roboticus-voice-piper-${TAG_NAME#v}-linux-arm64.tar.gz" \
+            "roboticus-voice-piper-${TAG_NAME#v}-darwin-amd64.tar.gz" \
+            "roboticus-voice-piper-${TAG_NAME#v}-darwin-arm64.tar.gz" \
+            "roboticus-voice-piper-${TAG_NAME#v}-windows-amd64.zip"
           do
             printf '%s\n' "$asset_names" | grep -Fx "$required" >/dev/null || {
               echo "missing published asset: $required" >&2

@@ -1,6 +1,8 @@
 package configcmd
 
 import (
+	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -158,4 +160,45 @@ func TestInitCmd_IsIdempotent(t *testing.T) {
 	if !strings.Contains(string(after), marker) {
 		t.Fatalf("second init overwrote operator edits; marker %q missing from post-init config", marker)
 	}
+}
+
+func TestInitCmd_UsesSharedOutputGrammar(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("see TestInitCmd_CreatesWorkspaceDir for platform rationale")
+	}
+	isolated := t.TempDir()
+	t.Setenv("HOME", isolated)
+	t.Setenv("XDG_CONFIG_HOME", "")
+
+	out := captureConfigStdout(t, func() {
+		if err := initCmd.RunE(initCmd, []string{}); err != nil {
+			t.Fatalf("init RunE: %v", err)
+		}
+	})
+
+	for _, required := range []string{"Created", "Config", "Workspace"} {
+		if !strings.Contains(out, required) {
+			t.Fatalf("init output missing %q:\n%s", required, out)
+		}
+	}
+}
+
+func captureConfigStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	old := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("pipe stdout: %v", err)
+	}
+	os.Stdout = w
+	fn()
+	if err := w.Close(); err != nil {
+		t.Fatalf("close stdout writer: %v", err)
+	}
+	os.Stdout = old
+	var buf bytes.Buffer
+	if _, err := io.Copy(&buf, r); err != nil {
+		t.Fatalf("read stdout: %v", err)
+	}
+	return buf.String()
 }

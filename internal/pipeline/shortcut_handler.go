@@ -16,15 +16,16 @@ import (
 // ShortcutContext carries pipeline state that shortcuts need for decisions.
 // Matches Rust's ShortcutContext with all fields for context-aware dispatch.
 type ShortcutContext struct {
-	CorrectionTurn         bool   // True if sarcasm/contradiction was detected
-	DelegationProvenance   bool   // True if this turn was delegated from another agent
-	HasConversationContext bool   // True if session has prior turns (turn > 0)
-	AgentName              string // Agent identity for identity shortcuts
-	CapabilitySummary      string // runtime-owned capability snapshot for introspection shortcuts
-	SessionTurnCount       int    // Number of turns in the session
-	PreviousAssistantText  string // Last assistant response for context
-	ChannelLabel           string // Channel this turn arrived on
-	PreparedModel          string // Model selected for inference
+	CorrectionTurn          bool   // True if sarcasm/contradiction was detected
+	DelegationProvenance    bool   // True if this turn was delegated from another agent
+	HasConversationContext  bool   // True if session has prior turns (turn > 0)
+	AgentName               string // Agent identity for identity shortcuts
+	CapabilitySummary       string // runtime-owned capability snapshot for introspection shortcuts
+	ConfiguredAccessSummary string // runtime-owned configured-access snapshot for integration access questions
+	SessionTurnCount        int    // Number of turns in the session
+	PreviousAssistantText   string // Last assistant response for context
+	ChannelLabel            string // Channel this turn arrived on
+	PreparedModel           string // Model selected for inference
 }
 
 // ShortcutResult holds a matched shortcut response with metadata.
@@ -75,11 +76,21 @@ func (a *AcknowledgementShortcut) Respond(_ string, _ *ShortcutContext) string {
 }
 
 func (a *DirectedAcknowledgementShortcut) TryMatch(content string, ctx *ShortcutContext) *ShortcutMatch {
-	return nil
+	if ctx != nil && (ctx.CorrectionTurn || ctx.DelegationProvenance) {
+		return nil
+	}
+	lower := strings.ToLower(strings.Join(strings.Fields(content), " "))
+	if !strings.Contains(lower, "acknowledge") {
+		return nil
+	}
+	if !shortcutContainsAny(lower, []string{"one sentence", "briefly acknowledge", "then wait", "wait for"}) {
+		return nil
+	}
+	return &ShortcutMatch{Confidence: 0.98, Handler: "directed_acknowledgement"}
 }
 
 func (a *DirectedAcknowledgementShortcut) Respond(_ string, _ *ShortcutContext) string {
-	return ""
+	return "Acknowledged; standing by."
 }
 
 // ── IdentityShortcut ──────────────────────────────────────────────────────
@@ -108,39 +119,15 @@ func (h *HelpShortcut) Respond(_ string, ctx *ShortcutContext) string {
 	return ""
 }
 
-// ── IntrospectionShortcut ────────────────────────────────────────────────
-// Matches capability/introspection questions and answers from runtime-owned
-// summary state instead of sending the model into an exploratory tool loop.
-
-type IntrospectionShortcut struct{}
-
-func (i *IntrospectionShortcut) TryMatch(content string, ctx *ShortcutContext) *ShortcutMatch {
-	if ctx == nil || strings.TrimSpace(ctx.CapabilitySummary) == "" {
-		return nil
-	}
-	lower := strings.TrimSpace(strings.ToLower(content))
-	markers := []string{
-		"introspect",
-		"introspection",
-		"current subagent functionality",
-		"what can you do",
-		"what tools",
-		"available tools",
-		"capabilities",
-		"subagent functionality",
-		"what can your subagents do",
-	}
-	for _, marker := range markers {
-		if strings.Contains(lower, marker) {
-			return &ShortcutMatch{Confidence: 0.98, Handler: "introspection"}
-		}
-	}
-	return nil
-}
-
-func (i *IntrospectionShortcut) Respond(_ string, ctx *ShortcutContext) string {
-	return ctx.CapabilitySummary
-}
+// Runtime-state introspection/configured-access questions are intentionally NOT
+// answered by a shortcut. Their runtime-owned snapshots are model-facing grounding
+// (they carry model-directed instructions like "Do not infer access from..."), so
+// emitting them verbatim leaks internal scaffolding to the user. These turns are
+// grounded by injecting the snapshot into the model prompt (see
+// agent.PromptConfig.CapabilitySummary / ConfiguredAccessSummary) and answered by
+// the model in platform voice, with the capability-truth guards preventing
+// confabulation. The former IntrospectionShortcut/ConfiguredAccessShortcut were
+// removed for this reason.
 
 // ── DefaultShortcutHandlers ───────────────────────────────────────────────
 
@@ -148,7 +135,7 @@ func (i *IntrospectionShortcut) Respond(_ string, ctx *ShortcutContext) string {
 func DefaultShortcutHandlers() []ShortcutHandler {
 	return []ShortcutHandler{
 		&CronMutationContractShortcut{},
-		&IntrospectionShortcut{},
+		&DirectedAcknowledgementShortcut{},
 	}
 }
 
@@ -190,7 +177,41 @@ func isUnderspecifiedCronCreate(content string) bool {
 		" post ", " hit ", " ping ", " run script", " run command", " execute ",
 		" task ", " payload ", " command ", " script ",
 	}
-	return !shortcutContainsAny(" "+lower+" ", taskMarkers)
+	if shortcutContainsAny(" "+lower+" ", taskMarkers) {
+		return false
+	}
+	// A purpose clause ("...to summarize alerts", "...that compiles the digest",
+	// "...which analyzes errors") fully specifies the task regardless of the verb.
+	// The taskMarkers enumeration can't list every verb (live over-fire: a cron
+	// "to summarize overnight alerts" was falsely refused as underspecified); a
+	// generic purpose-clause check is the systemic fix.
+	return !cronCreatePromptHasPurposeClause(lower)
+}
+
+// cronCreatePromptHasPurposeClause reports whether the prompt carries a task
+// purpose clause — an infinitive-of-purpose " to <content>" tail with at least
+// two words of substance — distinguishing a specified job ("...to summarize
+// overnight alerts") from a bare "create a cron job that runs every 5 minutes".
+//
+// Only the infinitive-of-purpose " to " is accepted. In English a cron task is
+// attached to its schedule as a purpose ("<schedule> to <verb phrase>"), whereas
+// " that "/" which " introduce a relative clause that almost always describes
+// the SCHEDULE, not the task ("a job that runs every 5 minutes"), and " for " / ":"
+// collide with times and durations ("at 8:00", "for an hour"). Accepting those
+// connectors made a genuinely under-specified cron read as specified
+// (TestPipeline_UnderspecifiedCronCreateClarifiesBeforeInference). The verb
+// enumeration in isUnderspecifiedCronCreate remains the primary signal; this
+// clause only rescues purpose-stated tasks whose verb the enumeration misses
+// (live over-fire: "to summarize overnight alerts" was wrongly refused).
+func cronCreatePromptHasPurposeClause(lower string) bool {
+	const connector = " to "
+	idx := strings.Index(lower, connector)
+	if idx < 0 {
+		return false
+	}
+	tail := strings.TrimSpace(lower[idx+len(connector):])
+	// Require real content after the connector, not a trailing schedule word.
+	return len(strings.Fields(tail)) >= 2
 }
 
 func isSchedulerInventoryRequest(lower string) bool {
@@ -200,8 +221,39 @@ func isSchedulerInventoryRequest(lower string) bool {
 	return shortcutContainsAny(" "+lower+" ", []string{
 		" inventory ", " list ", " existing ", " current ", " scheduled for today ",
 		" scheduled today ", " were scheduled ", " are scheduled ", " show ",
-		" inspect ", " investigate ", " audit ",
+		" inspect ", " investigate ", " audit ", " check ", " status ", " did ",
+		" ran ", " run ",
 	})
+}
+
+// schedulerRedundancyContinuationShaped reports whether a prompt has the
+// redundancy/overlap follow-up shape ("are they redundant?", "do they do
+// different things?"). Shape only — callers must pair it with real scheduler
+// context (session history here; parsed prior inventory in the
+// unsupported-identifier guard) before treating the turn as a scheduler
+// continuation.
+func schedulerRedundancyContinuationShaped(lower string) bool {
+	return shortcutContainsAny(" "+lower+" ", []string{
+		" redundant", " redundancy", " different things", " different thing",
+		" likely redundant", " overlap", " duplicate",
+	})
+}
+
+func isSchedulerInventoryContinuationRequest(lower string, sess *Session) bool {
+	if sess == nil {
+		return false
+	}
+	if !schedulerRedundancyContinuationShaped(lower) {
+		return false
+	}
+	for i := len(sess.Messages()) - 1; i >= 0; i-- {
+		msg := sess.Messages()[i]
+		text := strings.ToLower(msg.Content)
+		if isSchedulerInventoryRequest(text) || strings.Contains(text, "cron jobs:") || strings.Contains(text, "cron job") {
+			return true
+		}
+	}
+	return false
 }
 
 func shortcutContainsAny(text string, needles []string) bool {

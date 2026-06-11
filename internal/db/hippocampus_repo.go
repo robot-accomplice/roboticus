@@ -15,6 +15,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -150,7 +151,7 @@ func (h *HippocampusRegistry) DropAgentTable(ctx context.Context, store *Store, 
 		err := tx.QueryRowContext(ctx,
 			`SELECT agent_owned = 1 AND created_by = ? FROM hippocampus WHERE table_name = ?`,
 			agentID, tableName).Scan(&owned)
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("table %s not found in hippocampus", tableName)
 		}
 		if err != nil {
@@ -486,7 +487,7 @@ func scanSchemaEntry(row *sql.Row) (*SchemaEntry, error) {
 
 	err := row.Scan(&e.TableName, &e.Description, &columnsJSON, &e.CreatedBy,
 		&agentOwned, &e.CreatedAt, &e.UpdatedAt, &accessLevel, &rowCount)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {

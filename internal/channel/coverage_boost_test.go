@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -202,8 +203,13 @@ func TestEmailIsSenderAllowed(t *testing.T) {
 	}
 
 	e2 := NewEmailAdapter(EmailConfig{})
-	if e2.isSenderAllowed("anyone@anywhere.com") {
-		t.Error("empty allowlist with DenyOnEmpty should reject")
+	if !e2.isSenderAllowed("anyone@anywhere.com") {
+		t.Error("empty email sender allowlist should accept mailbox mail by default")
+	}
+
+	e3 := NewEmailAdapter(EmailConfig{DenyOnEmpty: true})
+	if e3.isSenderAllowed("anyone@anywhere.com") {
+		t.Error("explicit DenyOnEmpty should reject empty sender allowlist")
 	}
 }
 
@@ -440,76 +446,26 @@ func TestWhatsAppSend_InvalidE164(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// voice.go -- Transcribe, Synthesize, Stats
+// voice.go -- transport-only compatibility adapter
 // ---------------------------------------------------------------------------
 
-func TestVoiceAdapter_TranscribeSuccess(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"text":"hello world","language":"en","duration":1.5}`))
-	}))
-	defer srv.Close()
-
-	v := NewVoiceAdapter(VoiceConfig{APIBaseURL: srv.URL, APIKey: "test-key"})
-	result, err := v.Transcribe(context.Background(), []byte("fake-audio"), AudioWav)
-	if err != nil {
-		t.Fatalf("transcribe: %v", err)
-	}
-	if result.Text != "hello world" {
-		t.Errorf("text = %q", result.Text)
-	}
-	tc, sc := v.Stats()
-	if tc != 1 || sc != 0 {
-		t.Errorf("stats = %d, %d", tc, sc)
-	}
-}
-
-func TestVoiceAdapter_TranscribeError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusBadRequest)
-		_, _ = w.Write([]byte(`{"error":"bad audio"}`))
-	}))
-	defer srv.Close()
-
-	v := NewVoiceAdapter(VoiceConfig{APIBaseURL: srv.URL})
+func TestVoiceAdapter_TranscribeIsTransportOnly(t *testing.T) {
+	v := NewVoiceAdapter(VoiceConfig{APIBaseURL: "http://127.0.0.1", APIKey: "test-key"})
 	_, err := v.Transcribe(context.Background(), []byte("bad"), AudioWav)
-	if err == nil {
-		t.Fatal("expected error")
+	if !errors.Is(err, ErrVoiceAdapterTransportOnly) {
+		t.Fatalf("error = %v, want ErrVoiceAdapterTransportOnly", err)
 	}
 }
 
-func TestVoiceAdapter_SynthesizeSuccess(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "audio/mpeg")
-		_, _ = w.Write([]byte("fake-audio-data"))
-	}))
-	defer srv.Close()
-
-	v := NewVoiceAdapter(VoiceConfig{APIBaseURL: srv.URL, APIKey: "test-key"})
-	audio, err := v.Synthesize(context.Background(), "say hello")
-	if err != nil {
-		t.Fatalf("synthesize: %v", err)
-	}
-	if string(audio) != "fake-audio-data" {
-		t.Errorf("audio = %q", string(audio))
+func TestVoiceAdapter_SynthesizeIsTransportOnly(t *testing.T) {
+	v := NewVoiceAdapter(VoiceConfig{APIBaseURL: "http://127.0.0.1", APIKey: "test-key"})
+	_, err := v.Synthesize(context.Background(), "test")
+	if !errors.Is(err, ErrVoiceAdapterTransportOnly) {
+		t.Fatalf("error = %v, want ErrVoiceAdapterTransportOnly", err)
 	}
 	tc, sc := v.Stats()
-	if tc != 0 || sc != 1 {
+	if tc != 0 || sc != 0 {
 		t.Errorf("stats = %d, %d", tc, sc)
-	}
-}
-
-func TestVoiceAdapter_SynthesizeError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-		_, _ = w.Write([]byte(`error`))
-	}))
-	defer srv.Close()
-
-	v := NewVoiceAdapter(VoiceConfig{APIBaseURL: srv.URL})
-	_, err := v.Synthesize(context.Background(), "test")
-	if err == nil {
-		t.Fatal("expected error")
 	}
 }
 

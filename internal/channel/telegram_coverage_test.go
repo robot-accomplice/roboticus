@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -32,6 +33,19 @@ func TestNewTelegramAdapter_WithAllowedChats(t *testing.T) {
 	}
 	if a.cfg.DenyOnEmpty {
 		t.Fatal("DenyOnEmpty should remain false when AllowedChatIDs is provided")
+	}
+}
+
+func TestTelegramValidateWebhookSecret(t *testing.T) {
+	a := NewTelegramAdapter(TelegramConfig{WebhookSecret: "configured-secret"})
+	if !a.ValidateWebhookSecret("configured-secret") {
+		t.Fatal("expected configured Telegram webhook secret to validate")
+	}
+	if a.ValidateWebhookSecret("wrong") {
+		t.Fatal("wrong Telegram webhook secret must not validate")
+	}
+	if NewTelegramAdapter(TelegramConfig{}).ValidateWebhookSecret("anything") {
+		t.Fatal("empty configured Telegram webhook secret must fail closed")
 	}
 }
 
@@ -100,6 +114,114 @@ func TestTelegramProcessWebhook(t *testing.T) {
 				t.Fatalf("sender_username = %v, want bob", got)
 			}
 		})
+	}
+}
+
+func TestTelegramProcessWebhook_MediaMessageIsNotDropped(t *testing.T) {
+	mock := &telegramMockHTTP{
+		responses: []mockResponse{
+			{200, `{"ok":true,"result":{"file_path":"photos/scene.jpg"}}`},
+			{200, `image-bytes`},
+		},
+	}
+	a := NewTelegramAdapterWithHTTP(TelegramConfig{
+		Token:          "tok",
+		AllowedChatIDs: []int64{111},
+	}, mock)
+	msg, err := a.ProcessWebhook([]byte(`{
+		"update_id":5,
+		"message":{
+			"message_id":45,
+			"from":{"id":99,"username":"bob"},
+			"chat":{"id":111,"type":"private"},
+			"date":1700000000,
+			"caption":"What is this?",
+			"photo":[
+				{"file_id":"small","file_unique_id":"small-u","width":320,"height":180,"file_size":100},
+				{"file_id":"large","file_unique_id":"large-u","width":1920,"height":1080,"file_size":1000}
+			]
+		}
+	}`))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if msg == nil {
+		t.Fatal("expected media message, got nil")
+	}
+	if msg.Content != "What is this?" {
+		t.Fatalf("content = %q", msg.Content)
+	}
+	if len(msg.Media) != 1 {
+		t.Fatalf("media len = %d", len(msg.Media))
+	}
+	if msg.Media[0].Type != MediaImage || msg.Media[0].TransportID != "large" || msg.Media[0].SizeBytes != 1000 {
+		t.Fatalf("media = %#v", msg.Media[0])
+	}
+	if got := string(msg.Media[0].Data); got != "image-bytes" {
+		t.Fatalf("webhook media data = %q, want hydrated image bytes", got)
+	}
+}
+
+func TestTelegramSend_WithResponseAudioUsesSendVoice(t *testing.T) {
+	mock := &telegramMockHTTP{
+		responses: []mockResponse{
+			{200, `{"ok":true}`},
+			{200, `{"ok":true,"result":{"message_id":1}}`},
+		},
+	}
+	a := NewTelegramAdapterWithHTTP(TelegramConfig{Token: "tok"}, mock)
+	err := a.Send(context.Background(), OutboundMessage{
+		Content:     "Spoken response",
+		RecipientID: "123",
+		Media: []MediaAttachment{{
+			Type:        MediaAudio,
+			Filename:    "assistant-response.wav",
+			ContentType: "audio/wav",
+			Data:        []byte("audio-bytes"),
+		}},
+	})
+	if err != nil {
+		t.Fatalf("send audio response: %v", err)
+	}
+	voiceBody := ""
+	for i, path := range mock.paths {
+		if strings.Contains(path, "sendVoice") && i < len(mock.bodies) {
+			voiceBody = mock.bodies[i]
+			break
+		}
+	}
+	if voiceBody == "" {
+		t.Fatalf("paths = %#v, want a sendVoice call", mock.paths)
+	}
+	if !strings.Contains(voiceBody, "audio-bytes") || !strings.Contains(voiceBody, "Spoken response") {
+		t.Fatalf("sendVoice multipart body = %q", voiceBody)
+	}
+}
+
+func TestTelegramRecv_MediaMessageDownloadsFileBytes(t *testing.T) {
+	mock := &telegramMockHTTP{
+		responses: []mockResponse{
+			{200, `{"ok":true,"result":[{"update_id":5,"message":{"message_id":45,"from":{"id":99},"chat":{"id":111,"type":"private"},"date":1700000000,"caption":"What is this?","photo":[{"file_id":"large","file_unique_id":"large-u","width":1920,"height":1080,"file_size":1000}]}}]}`},
+			{200, `{"ok":true,"result":{"file_path":"photos/scene.jpg"}}`},
+			{200, `image-bytes`},
+		},
+	}
+	a := NewTelegramAdapterWithHTTP(TelegramConfig{
+		Token:          "tok",
+		AllowedChatIDs: []int64{111},
+	}, mock)
+	msg, err := a.Recv(context.Background())
+	if err != nil {
+		t.Fatalf("recv: %v", err)
+	}
+	if msg == nil || msg.Content != "What is this?" {
+		t.Fatalf("message = %#v", msg)
+	}
+	if len(msg.Media) != 1 {
+		t.Fatalf("media len = %d", len(msg.Media))
+	}
+	if got := string(msg.Media[0].Data); got != "image-bytes" {
+		t.Fatalf("downloaded data = %q", got)
 	}
 }
 

@@ -12,6 +12,18 @@ is_local = true
 cost_per_input_token = 0.0
 cost_per_output_token = 0.0
 
+# Local OpenAI-compatible inference servers (ollama, sglang, vllm,
+# docker-model-runner, llama-cpp) expose an OpenAI-shaped endpoint but do NOT
+# reliably honor tool_choice=required — they accept it and return no tool calls.
+# Without this flag the request sends tool_choice=required, the server returns a
+# plain answer, and the service mistakes it for a provider that honors required
+# but ignored it (the AI21-Jamba lie-detection path), hard-failing the whole turn
+# into a "no tool-capable model" degradation. Declaring reject_required_tool_choice
+# downgrades required->auto on the wire and lets the truthfulness guards (not a
+# hard fail) judge the model's answer. Mirrors [providers.deepseek.behavior].
+[providers.ollama.behavior]
+reject_required_tool_choice = true
+
 [providers.sglang]
 url = "http://localhost:30000"
 tier = "T1"
@@ -20,6 +32,9 @@ chat_path = "/v1/chat/completions"
 is_local = true
 cost_per_input_token = 0.0
 cost_per_output_token = 0.0
+
+[providers.sglang.behavior]
+reject_required_tool_choice = true
 
 [providers.vllm]
 url = "http://localhost:8000"
@@ -30,6 +45,9 @@ is_local = true
 cost_per_input_token = 0.0
 cost_per_output_token = 0.0
 
+[providers.vllm.behavior]
+reject_required_tool_choice = true
+
 [providers.docker-model-runner]
 url = "http://localhost:12434"
 tier = "T1"
@@ -38,6 +56,9 @@ chat_path = "/v1/chat/completions"
 is_local = true
 cost_per_input_token = 0.0
 cost_per_output_token = 0.0
+
+[providers.docker-model-runner.behavior]
+reject_required_tool_choice = true
 
 [providers.openai]
 url = "https://api.openai.com"
@@ -72,6 +93,7 @@ embedding_path = "/v1beta/models/{model}:embedContent"
 embedding_model = "text-embedding-004"
 embedding_dimensions = 768
 api_key_env = "GOOGLE_API_KEY"
+auth_header = "x-goog-api-key"
 cost_per_input_token = 0.0000025
 cost_per_output_token = 0.00001
 
@@ -105,6 +127,8 @@ cost_per_output_token = 0.0
 
 [providers.deepseek.behavior]
 require_reasoning_content_for_tool_calls = true
+reject_image_content = true
+reject_required_tool_choice = true
 
 [providers.venice]
 url = "https://api.venice.ai/api/v1"
@@ -124,3 +148,6 @@ chat_path = "/v1/chat/completions"
 is_local = true
 cost_per_input_token = 0.0
 cost_per_output_token = 0.0
+
+[providers.llama-cpp.behavior]
+reject_required_tool_choice = true

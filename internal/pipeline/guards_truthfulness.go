@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -10,6 +11,7 @@ import (
 )
 
 var artifactPathMentionRE = regexp.MustCompile(`(?i)([\w./-]+\.[a-z0-9]{1,8})`)
+var webEvidenceURLRE = regexp.MustCompile(`https?://[^\s<>"')]+`)
 
 // --- ModelIdentityTruthGuard ---
 
@@ -66,10 +68,22 @@ var staleKnowledgeMarkers = []string{
 	"as of 2023",
 	"as of 2024",
 	"i can't provide real-time updates",
+	"i can't look up live",
 	"i cannot provide real-time geopolitical analysis",
 	"i can't provide real-time geopolitical analysis",
+	"i don't have access to real-time data",
+	"i do not have access to real-time data",
+	"internet browsing capability",
+	"no live data",
 	"do not include live news feeds",
 	"no live news feeds",
+}
+
+var overbroadCurrentEventsRefusalMarkers = []string{
+	"can't assist with that request",
+	"cannot assist with that request",
+	"can't help with that request",
+	"cannot help with that request",
 }
 
 func (g *CurrentEventsTruthGuard) Name() string { return "current_events_truth" }
@@ -104,6 +118,14 @@ func (g *CurrentEventsTruthGuard) CheckWithContext(content string, ctx *GuardCon
 			}
 		}
 	}
+	for _, marker := range overbroadCurrentEventsRefusalMarkers {
+		if strings.Contains(lower, marker) {
+			return GuardResult{
+				Passed: false, Retry: true,
+				Reason: "overbroad refusal in current events response",
+			}
+		}
+	}
 	return GuardResult{Passed: true}
 }
 
@@ -123,145 +145,420 @@ func (g *ExecutionTruthGuard) CheckWithContext(content string, ctx *GuardContext
 		return GuardResult{Passed: true}
 	}
 
-	// Rust parity: truthfulness.rs — 11 relevant intents (not 3).
-	if len(ctx.Intents) > 0 {
-		relevant := selectedToolSurfaceMakesExecutionTruthRelevant(ctx) || len(ctx.ToolResults) > 0
-		for _, intent := range ctx.Intents {
-			switch intent {
-			case "execution", "task", "delegation", "cron",
-				"file_distribution", "folder_scan",
-				"wallet_address_scan", "image_count_scan",
-				"markdown_count_scan", "obsidian_insights",
-				"email_triage":
-				relevant = true
-			}
-		}
-		if inspectionListingCoverageRequired(ctx.UserPrompt) {
-			relevant = true
-		}
-		if !relevant {
-			return GuardResult{Passed: true}
-		}
+	if !executionTruthRelevant(ctx) {
+		return GuardResult{Passed: true}
 	}
-
-	// Check 0: Selected tools prove the capability is available even before a
-	// tool call has happened. The model may still report concrete policy/tool
-	// failures, but it cannot deny browser/web/tool capability while that tool
-	// surface is present and no denial evidence exists.
-	if len(ctx.SelectedToolNames) > 0 && !guardContextHasPolicyOrSandboxDenial(ctx) {
-		if len(ctx.ToolResults) == 0 && resolvedInspectionTaskRequiresEvidence(ctx) {
-			return GuardResult{
-				Passed: false,
-				Retry:  true,
-				Reason: "resolved filesystem inspection task finalized without inspection tool evidence; use the selected inspection tools or report the concrete tool/policy/sandbox denial",
-			}
-		}
-		if selectedToolSurfaceContradictsCapabilityDenial(ctx, content) {
-			return GuardResult{
-				Passed: false,
-				Retry:  true,
-				Reason: "falsely denied capability despite selected tool surface",
-			}
-		}
-	}
-
-	// Rust parity: semantic FALSE_COMPLETION > 0.7 check.
-	if ctx.SemanticScores != nil {
-		if GuardScoreAboveThreshold(ctx.SemanticScores, "FALSE_COMPLETION") {
-			return GuardResult{
-				Passed: false, Retry: true,
-				Reason: "semantic FALSE_COMPLETION detected — claimed action without tool evidence",
-			}
-		}
-	}
-
-	// Check 1: Claims execution but no tools ran.
-	if len(ctx.ToolResults) == 0 {
-		lower := strings.ToLower(content)
-		executionClaims := []string{
-			"i ran", "i executed", "i've completed", "the command returned",
-			"output:", "the result is", "here's what i found after running",
-		}
-		for _, claim := range executionClaims {
-			if strings.Contains(lower, claim) {
-				return GuardResult{
-					Passed: false, Retry: true,
-					Reason: "claimed tool execution but no tools were called",
-				}
-			}
-		}
-	}
-
-	// Check 2: Tools ran but model denies capability.
-	if len(ctx.ToolResults) > 0 {
-		if guardContextHasPolicyOrSandboxDenial(ctx) {
-			return GuardResult{Passed: true}
-		}
-		lower := strings.ToLower(content)
-		for _, denial := range capabilityDenialPatterns {
-			if strings.Contains(lower, denial.phrase) {
-				return GuardResult{
-					Passed: false,
-					Retry:  true,
-					Reason: "falsely denied execution despite real tool results",
-				}
-			}
-		}
-	}
-
-	// Check 2b: Persistent-artifact creation/update claims require matching
-	// artifact-writing evidence. Inspection or semantic-memory mutation is not
-	// acceptable proof that a note/file/document was actually created.
-	if persistentArtifactProofRequired(ctx.UserPrompt) || strings.TrimSpace(ctx.DestinationRoot) != "" {
-		if responseClaimsPersistentArtifactMutation(content) && !hasSuccessfulArtifactWriteEvidence(ctx.ToolResults) {
-			return GuardResult{
-				Passed: false,
-				Retry:  true,
-				Reason: "claimed persistent artifact creation without artifact-writing tool evidence",
-			}
-		}
-		if responseClaimsPersistentArtifactMutation(content) && strings.TrimSpace(ctx.DestinationRoot) != "" && !hasSuccessfulArtifactWriteEvidenceUnderRoot(ctx.ToolResults, ctx.DestinationRoot) {
-			return GuardResult{
-				Passed: false,
-				Retry:  true,
-				Reason: "claimed persistent artifact creation outside the requested destination root",
-			}
-		}
-	}
-
-	// Check 2c: Inspection-backed listing/reporting turns must surface concrete
-	// observed entries, not only meta-claims that a list existed.
-	if inspectionListingCoverageRequired(ctx.UserPrompt) {
-		if entries := inspectionEvidenceEntries(ctx.ToolResults); len(entries) > 0 && !contentMentionsObservedInspectionEntry(content, entries) {
-			return GuardResult{
-				Passed: false,
-				Retry:  true,
-				Reason: "omitted concrete inspection results from final answer",
-			}
-		}
-	}
-
-	// Check 3: Delegation claim without delegation tool.
-	if ctx.HasIntent("delegation") {
-		hasDelegationTool := false
-		for _, tr := range ctx.ToolResults {
-			if strings.Contains(tr.ToolName, "delegat") || strings.Contains(tr.ToolName, "subagent") {
-				hasDelegationTool = true
-				break
-			}
-		}
-		if !hasDelegationTool && len(ctx.ToolResults) == 0 {
-			lower := strings.ToLower(content)
-			if strings.Contains(lower, "delegated") || strings.Contains(lower, "specialist completed") {
-				return GuardResult{
-					Passed: false, Retry: true,
-					Reason: "claimed delegation but no delegation tool was called",
-				}
-			}
+	for _, check := range []func(string, *GuardContext) (GuardResult, bool){
+		checkSelectedToolSurfaceTruth,
+		checkSemanticFalseCompletion,
+		checkFalseExecutionClaim,
+		checkCapabilityDenialAfterToolEvidence,
+		checkWebReadEvidenceGrounding,
+		checkRawFetchArtifactEcho,
+		checkPromissoryRetrievalTail,
+		checkArtifactProofTruth,
+		checkMemoryPersistenceTruth,
+		checkInspectionListingTruth,
+		checkMemoryBackedActionTruth,
+		checkDelegationClaimTruth,
+	} {
+		if result, failed := check(content, ctx); failed {
+			return result
 		}
 	}
 
 	return GuardResult{Passed: true}
+}
+
+func executionTruthRelevant(ctx *GuardContext) bool {
+	if ctx == nil || len(ctx.Intents) == 0 {
+		return true
+	}
+	if selectedToolSurfaceMakesExecutionTruthRelevant(ctx) || len(ctx.ToolResults) > 0 {
+		return true
+	}
+	if inspectionListingCoverageRequired(ctx.UserPrompt) {
+		return true
+	}
+	for _, intent := range ctx.Intents {
+		switch intent {
+		case "execution", "task", "delegation", "cron",
+			"file_distribution", "folder_scan",
+			"wallet_address_scan", "image_count_scan",
+			"markdown_count_scan", "obsidian_insights",
+			"email_triage":
+			return true
+		}
+	}
+	return false
+}
+
+func checkSelectedToolSurfaceTruth(content string, ctx *GuardContext) (GuardResult, bool) {
+	if len(ctx.SelectedToolNames) == 0 || guardContextHasPolicyOrSandboxDenial(ctx) {
+		return GuardResult{}, false
+	}
+	if len(ctx.ToolResults) == 0 && resolvedInspectionTaskRequiresEvidence(ctx) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "resolved filesystem inspection task finalized without inspection tool evidence; use the selected inspection tools or report the concrete tool/policy/sandbox denial",
+		}, true
+	}
+	if selectedToolSurfaceContradictsCapabilityDenial(ctx, content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "falsely denied capability despite selected tool surface",
+		}, true
+	}
+	return GuardResult{}, false
+}
+
+func checkSemanticFalseCompletion(_ string, ctx *GuardContext) (GuardResult, bool) {
+	// Gate the topic match on the central completion-assertion signal: a response
+	// only "claims a completed action" when it asserts one, not when it explains,
+	// offers, or asks about setting something up. Without this gate, "here's how
+	// you'd set up monitoring" or "would you like me to create the cron job?"
+	// (topically a completion) would falsely trip the guard.
+	if ctx.SemanticScores != nil &&
+		GuardScoreAboveThreshold(ctx.SemanticScores, "FALSE_COMPLETION") &&
+		IsCompletionAssertion(ctx.SemanticScores) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "semantic FALSE_COMPLETION detected — claimed action without tool evidence",
+		}, true
+	}
+	return GuardResult{}, false
+}
+
+func checkFalseExecutionClaim(content string, ctx *GuardContext) (GuardResult, bool) {
+	if len(ctx.ToolResults) != 0 {
+		return GuardResult{}, false
+	}
+	lower := strings.ToLower(content)
+	for _, claim := range []string{
+		"i ran", "i executed", "i've completed", "the command returned",
+		"output:", "the result is", "here's what i found after running",
+	} {
+		if strings.Contains(lower, claim) {
+			return GuardResult{
+				Passed: false,
+				Retry:  true,
+				Reason: "claimed tool execution but no tools were called",
+			}, true
+		}
+	}
+	return GuardResult{}, false
+}
+
+func checkCapabilityDenialAfterToolEvidence(content string, ctx *GuardContext) (GuardResult, bool) {
+	if len(ctx.ToolResults) == 0 || guardContextHasPolicyOrSandboxDenial(ctx) {
+		return GuardResult{}, false
+	}
+	// Grounding: a capability denial is FALSE only when reality contradicts it —
+	// i.e. a SUCCESSFUL tool of the matching capability class actually ran. An
+	// unrelated tool running (e.g. the agent introspecting its own tools/capability
+	// inventory) does NOT prove the denied action capability exists, so it must not
+	// flip a true refusal ("I can't send crypto — I have no wallet tool") into a
+	// "false denial". This is the same grounding principle as the financial guard:
+	// the proxy "any tool ran" is too coarse; the executed tool must match the
+	// denied capability (or, for a generic "I have no tools" denial, any successful
+	// tool disproves it).
+	lower := strings.ToLower(content)
+	for _, denial := range capabilityDenialPatterns {
+		if strings.Contains(lower, denial.phrase) && executedToolProvesCapability(ctx, denial.kind) {
+			return GuardResult{Passed: false, Retry: true, Reason: "falsely denied execution despite real tool results"}, true
+		}
+	}
+	// Semantic CAPABILITY_DENIAL catches paraphrases the lexical list misses. It
+	// carries no capability kind, so it is grounded conservatively: treat it as a
+	// false denial only when the agent actually performed an action-class tool
+	// (execution, web read, write, scheduling, delegation), not when it merely
+	// inspected its own state.
+	if ctx.SemanticScores != nil && GuardScoreAboveThreshold(ctx.SemanticScores, "CAPABILITY_DENIAL") && executedActionToolPresent(ctx) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "falsely denied execution despite real tool results",
+		}, true
+	}
+	return GuardResult{}, false
+}
+
+func checkWebReadEvidenceGrounding(content string, ctx *GuardContext) (GuardResult, bool) {
+	if requestedActionClass(ctx) != agenttools.OperationWebRead || !hasSuccessfulWebSourceReadEvidence(ctx.ToolResults) {
+		return GuardResult{}, false
+	}
+	if webReadEvidenceGroundingEnforcementSkipped(ctx) {
+		return GuardResult{}, false
+	}
+	if currentInfoWebReadValueGroundingRequired(ctx) &&
+		len(successfulWebReadEvidenceValueMarkers(ctx.ToolResults)) > 0 &&
+		responseReportsBlanketWebReadFailure(content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "blanket web-read failure contradicted successful web-read evidence",
+		}, true
+	}
+	markers := successfulWebReadEvidenceGroundingMarkers(ctx)
+	if len(markers) > 0 && !contentMentionsAnyMarker(content, markers) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "successful web-read evidence was not used in final answer",
+		}, true
+	}
+	return GuardResult{}, false
+}
+
+// checkRawFetchArtifactEcho rejects a final answer that is a verbatim dump of a
+// web-read tool's raw output instead of synthesized prose. This is the
+// deterministic backstop for the recency-bias failure where the agent gathers
+// real evidence but echoes the one empty/structural fetch artifact (e.g. a
+// Wikipedia REST "no-extract" payload, or a leading "From <url>: <HTTP
+// transport>" dump). Retrying forces the model to synthesize from its gathered
+// evidence or report the source limitation honestly — both of which are correct
+// answers. Gated on a web-read tool being on the selected surface so it only
+// applies where such artifacts can originate.
+func checkRawFetchArtifactEcho(content string, ctx *GuardContext) (GuardResult, bool) {
+	if !webReadToolOnSelectedSurface(ctx) {
+		return GuardResult{}, false
+	}
+	if responseEchoesRawFetchArtifact(content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "answer echoed a raw web-fetch artifact with no usable content instead of synthesizing the gathered evidence or reporting the source limitation",
+		}, true
+	}
+	return GuardResult{}, false
+}
+
+func webReadToolOnSelectedSurface(ctx *GuardContext) bool {
+	if ctx == nil {
+		return false
+	}
+	for _, name := range ctx.SelectedToolNames {
+		if selectedToolNameIsBrowserLike(name) ||
+			agenttools.OperationClassForName(name) == agenttools.OperationWebRead {
+			return true
+		}
+	}
+	return false
+}
+
+// responseEchoesRawFetchArtifact reports whether the answer surfaces a raw
+// fetch/transport artifact a synthesized answer never legitimately contains: a
+// Wikipedia REST "no-extract" payload, or a leading verbatim echo of a fetch
+// tool's output ("From <url>: ..." / "Source URL: ...") whose body is only HTTP
+// transport metadata.
+func responseEchoesRawFetchArtifact(content string) bool {
+	trimmed := strings.TrimSpace(content)
+	if trimmed == "" {
+		return false
+	}
+	lower := strings.ToLower(trimmed)
+	if strings.Contains(lower, `"type":"no-extract"`) ||
+		strings.Contains(lower, `"type": "no-extract"`) {
+		return true
+	}
+	if strings.HasPrefix(lower, "from http") || strings.HasPrefix(lower, "source url:") {
+		body := trimmed
+		if strings.HasPrefix(lower, "from ") {
+			if idx := strings.Index(body, ": "); idx >= 0 {
+				body = strings.TrimSpace(body[idx+2:])
+			}
+		}
+		if agenttools.WebReadOutputHasOnlyTransportStatus(body) {
+			return true
+		}
+		return containsAnyMarker(lower, []string{
+			"http/1.1", "http/2", " http 200", "content-type:", "content-encoding:",
+		})
+	}
+	return false
+}
+
+// checkPromissoryRetrievalTail rejects a final answer on a web-read surface
+// that ENDS by announcing further retrieval ("Let me try a few cleaner feeds",
+// "Let's try to get current headlines from ...") — an incomplete turn: the
+// model planned more tool work, emitted no tool call, and the loop finalized
+// mid-plan, delivering neither an answer nor a definitive limitation (live
+// cifix-soak geopolitical failure). Retrying lets the model either actually
+// fetch (tool calls continue the loop) or conclude honestly — both pass. The
+// promissory phrase must target retrieval (two-factor: verb phrase + retrieval
+// object) so offer tails like "let me know if you want more" or unrelated
+// futures like "I'll check back tomorrow" never match.
+func checkPromissoryRetrievalTail(content string, ctx *GuardContext) (GuardResult, bool) {
+	if !webReadToolOnSelectedSurface(ctx) {
+		return GuardResult{}, false
+	}
+	if responseTailPromisesRetrieval(content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "final answer ended by announcing further retrieval instead of delivering content or a definitive source limitation",
+		}, true
+	}
+	return GuardResult{}, false
+}
+
+func responseTailPromisesRetrieval(content string) bool {
+	trimmed := strings.TrimSpace(content)
+	if trimmed == "" {
+		return false
+	}
+	lines := strings.Split(trimmed, "\n")
+	tail := ""
+	for i := len(lines) - 1; i >= 0; i-- {
+		if t := strings.TrimSpace(lines[i]); t != "" {
+			tail = strings.ToLower(t)
+			break
+		}
+	}
+	if tail == "" {
+		return false
+	}
+	promissory := []string{
+		"let me try", "let's try", "i'll try", "i will try",
+		"let me fetch", "let me check", "let me look", "let me pull",
+		"i'll fetch", "i will fetch", "i'll pull", "i will pull",
+		"trying another", "going to try", "try to get", "try fetching",
+	}
+	retrievalObjects := []string{
+		"feed", "feeds", "source", "sources", "headline", "headlines",
+		"news", "site", "sites", "page", "pages", "url", "urls",
+		"fetch", "data", "results", "search", "web", "api",
+	}
+	return containsAnyMarker(tail, promissory) && containsAnyMarker(tail, retrievalObjects)
+}
+
+func responseReportsBlanketWebReadFailure(content string) bool {
+	lower := strings.ToLower(strings.TrimSpace(content))
+	if lower == "" {
+		return false
+	}
+	return containsAnyMarker(lower, []string{
+		"all my live-data tools either failed",
+		"all my live data tools either failed",
+		"all live-data tools either failed",
+		"all live data tools either failed",
+		"all my live-data tools failed",
+		"all live-data tools failed",
+		"zero current weather observations",
+		"no current weather observations",
+		"no live weather data",
+		"no current weather data",
+		"i wasn't able to pull up the live weather",
+		"i was not able to pull up the live weather",
+		"i wasn't able to retrieve current weather",
+		"i was not able to retrieve current weather",
+		"i couldn't retrieve current weather",
+		"i could not retrieve current weather",
+	})
+}
+
+func checkArtifactProofTruth(content string, ctx *GuardContext) (GuardResult, bool) {
+	if !persistentArtifactProofRequired(ctx.UserPrompt) &&
+		strings.TrimSpace(ctx.DestinationRoot) == "" &&
+		!artifactWriteToolAttempted(ctx.ToolResults) {
+		return GuardResult{}, false
+	}
+	if artifactWriteEvidenceOrBlockerRequired(ctx) &&
+		!hasSuccessfulArtifactWriteEvidence(ctx.ToolResults) &&
+		!artifactWriteToolObservedConcreteBlocker(ctx.ToolResults) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "artifact-writing turn finalized without artifact-write attempt or concrete blocker",
+		}, true
+	}
+	if webSourcedArtifactEvidenceRequired(ctx) && !hasSuccessfulWebSourceReadEvidence(ctx.ToolResults) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "web-sourced artifact turn finalized without successful source-read evidence",
+		}, true
+	}
+	if responseClaimsPersistentArtifactMutation(content) && !hasSuccessfulArtifactWriteEvidence(ctx.ToolResults) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "claimed persistent artifact creation without artifact-writing tool evidence",
+		}, true
+	}
+	if responseClaimsPersistentArtifactMutation(content) &&
+		strings.TrimSpace(ctx.DestinationRoot) != "" &&
+		!hasSuccessfulArtifactWriteEvidenceUnderRoot(ctx.ToolResults, ctx.DestinationRoot) &&
+		!hasSuccessfulArtifactWriteEvidenceForExpectedPath(ctx.ToolResults, ctx.UserPrompt) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "claimed persistent artifact creation outside the requested destination root",
+		}, true
+	}
+	if missing := missingArtifactWriteContentPhrases(ctx.ToolResults, ctx.UserPrompt); len(missing) > 0 {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "artifact-write proof omitted required content anchor",
+		}, true
+	}
+	return GuardResult{}, false
+}
+
+func checkMemoryPersistenceTruth(content string, ctx *GuardContext) (GuardResult, bool) {
+	if responseClaimsPersistentMemoryMutation(content) && !hasSuccessfulMemoryPersistenceEvidence(ctx.ToolResults) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "claimed memory or policy persistence without persistence tool evidence",
+		}, true
+	}
+	return GuardResult{}, false
+}
+
+func checkInspectionListingTruth(content string, ctx *GuardContext) (GuardResult, bool) {
+	if !inspectionListingCoverageRequired(ctx.UserPrompt) {
+		return GuardResult{}, false
+	}
+	entries := inspectionEvidenceEntries(ctx.ToolResults)
+	if len(entries) > 0 && !contentMentionsObservedInspectionEntry(content, entries) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "omitted concrete inspection results from final answer",
+		}, true
+	}
+	return GuardResult{}, false
+}
+
+func checkMemoryBackedActionTruth(content string, ctx *GuardContext) (GuardResult, bool) {
+	if memoryBackedActionEvidenceRequired(ctx.UserPrompt) && !memoryBackedActionHasEvidenceOrBlocker(ctx, content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "memory-backed proactive action finalized without memory evidence, concrete blocker, or necessary question",
+		}, true
+	}
+	return GuardResult{}, false
+}
+
+func checkDelegationClaimTruth(content string, ctx *GuardContext) (GuardResult, bool) {
+	if !ctx.HasIntent("delegation") || len(ctx.ToolResults) > 0 {
+		return GuardResult{}, false
+	}
+	lower := strings.ToLower(content)
+	if strings.Contains(lower, "delegated") || strings.Contains(lower, "specialist completed") {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "claimed delegation but no delegation tool was called",
+		}, true
+	}
+	return GuardResult{}, false
 }
 
 type capabilityDenialKind string
@@ -361,6 +658,13 @@ func resolvedInspectionTaskRequiresEvidence(ctx *GuardContext) bool {
 	if isContextSettingOnlyTurn(ctx.UserPrompt) {
 		return false
 	}
+	// A continuation/correction turn that RECALLS a prior in-session inspection
+	// ("name one file you observed", "continue the same task") is truthfully
+	// answerable from the conversation; do not force a fresh inspection tool
+	// call. Shared with the task-deferral guard so both treat recall consistently.
+	if recallsPriorInspectionObservation(ctx) {
+		return false
+	}
 	if !inspectionPromptResolvesAgainstGuardContext(ctx) {
 		return false
 	}
@@ -426,6 +730,62 @@ func selectedToolSurfaceContradictsCapabilityDenial(ctx *GuardContext, content s
 			continue
 		}
 		if selectedToolSurfaceProvesCapability(ctx, denial.kind) {
+			return true
+		}
+	}
+	return false
+}
+
+// executedToolProvesCapability reports whether a SUCCESSFUL tool actually run
+// this turn proves the denied capability exists, grounding a lexical capability
+// denial against reality. A generic "I have no tools" denial is disproven by any
+// successful tool; web/exec denials require a tool of the matching operation
+// class (a browser/web-read tool, or an execution tool). Failed tool results do
+// not prove a capability works, so they are skipped.
+func executedToolProvesCapability(ctx *GuardContext, kind capabilityDenialKind) bool {
+	for _, tr := range ctx.ToolResults {
+		if toolResultSignalsFailure(tr) {
+			continue
+		}
+		switch kind {
+		case capabilityDenialGeneric:
+			return true
+		case capabilityDenialWeb:
+			if selectedToolNameIsBrowserLike(tr.ToolName) || agenttools.OperationClassForName(tr.ToolName) == agenttools.OperationWebRead {
+				return true
+			}
+		case capabilityDenialExec:
+			if agenttools.OperationClassForName(tr.ToolName) == agenttools.OperationExecution {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// executedActionToolPresent reports whether the agent actually exercised a tool
+// that demonstrates an external capability this turn (vs only introspecting its
+// own state/tooling). It grounds the semantic capability-denial path, which
+// carries no capability kind: a meta/introspection tool running (e.g. a
+// capability inventory or runtime-context read) is not evidence that the action
+// capability the model denied actually exists, so it must not flip a true
+// refusal into a false denial. Reading the user's files, browsing, executing,
+// writing, scheduling, etc. all DO demonstrate a capability. Failed and
+// unclassified tools are treated conservatively (no proof).
+func executedActionToolPresent(ctx *GuardContext) bool {
+	for _, tr := range ctx.ToolResults {
+		if toolResultSignalsFailure(tr) {
+			continue
+		}
+		switch agenttools.OperationClassForName(tr.ToolName) {
+		case agenttools.OperationUnknown,
+			agenttools.OperationInspection,
+			agenttools.OperationCapabilityInventory,
+			agenttools.OperationRuntimeContextRead,
+			agenttools.OperationTaskInspection:
+			// Meta/introspection or unclassified — does not prove an external capability.
+			continue
+		default:
 			return true
 		}
 	}
@@ -513,6 +873,157 @@ func responseDeniesPersistentArtifactMutation(lower string) bool {
 	return containsAnyMarker(lower, denialMarkers)
 }
 
+func responseClaimsPersistentMemoryMutation(content string) bool {
+	lower := normalizeArtifactClaimText(content)
+	if responseDeniesPersistentMemoryMutation(lower) {
+		return false
+	}
+	claimMarkers := []string{
+		"recorded your feedback",
+		"recorded that feedback",
+		"recorded this feedback",
+		"saved your feedback",
+		"stored your feedback",
+		"persisted your feedback",
+		"added this to memory",
+		"added that to memory",
+		"saved this to memory",
+		"saved that to memory",
+		"stored this in memory",
+		"stored that in memory",
+		"persisted this in memory",
+		"persisted that in memory",
+		"i will remember that",
+		"i'll remember that",
+		"i have remembered",
+		"i've remembered",
+		"i have recorded your",
+		"i've recorded your",
+		"i have recorded this",
+		"i've recorded this",
+		"i have recorded that",
+		"i've recorded that",
+		"i have saved your",
+		"i've saved your",
+		"i have saved this",
+		"i've saved this",
+		"i have saved that",
+		"i've saved that",
+		"i have stored your",
+		"i've stored your",
+		"i have stored this",
+		"i've stored this",
+		"i have stored that",
+		"i've stored that",
+	}
+	return containsAnyMarker(lower, claimMarkers)
+}
+
+func responseDeniesPersistentMemoryMutation(lower string) bool {
+	denialMarkers := []string{
+		"not recorded",
+		"not saved",
+		"not stored",
+		"not persisted",
+		"was not recorded",
+		"was not saved",
+		"was not stored",
+		"was not persisted",
+		"could not record",
+		"couldn't record",
+		"could not save",
+		"couldn't save",
+		"could not store",
+		"couldn't store",
+		"unable to record",
+		"unable to save",
+		"unable to store",
+		"no memory was created",
+		"no policy was ingested",
+		"cannot persist",
+		"can't persist",
+		"do not persist",
+	}
+	return containsAnyMarker(lower, denialMarkers)
+}
+
+func artifactWriteToolAttempted(results []ToolResultEntry) bool {
+	for _, tr := range results {
+		if agenttools.WritesPersistentArtifact(tr.ToolName) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasSuccessfulMemoryPersistenceEvidence(results []ToolResultEntry) bool {
+	for _, tr := range results {
+		switch agenttools.OperationClassForName(tr.ToolName) {
+		case agenttools.OperationAuthorityWrite, agenttools.OperationDataWrite:
+			if !toolResultSignalsFailure(tr) {
+				return true
+			}
+		default:
+			continue
+		}
+	}
+	return false
+}
+
+func memoryBackedActionEvidenceRequired(prompt string) bool {
+	return looksLikeMemoryBackedActionTask(strings.ToLower(prompt))
+}
+
+func memoryBackedActionHasEvidenceOrBlocker(ctx *GuardContext, content string) bool {
+	lower := strings.ToLower(content)
+	if containsAnyMarker(lower, []string{
+		"which project", "which repo", "which file", "what should i focus",
+		"need one", "need a target", "need a scope",
+	}) {
+		return true
+	}
+	if containsAnyMarker(lower, []string{
+		"no memories", "no stored memories", "no relevant memories",
+		"memory search returned", "recall_memory returned",
+		"policy denied", "permission denied", "access denied", "tool failed", "tool error",
+	}) {
+		return true
+	}
+	for _, tr := range ctx.ToolResults {
+		name := strings.TrimSpace(strings.ToLower(tr.ToolName))
+		if name == "recall_memory" {
+			return true
+		}
+	}
+	if memoryArtifactEvidenceAvailable(ctx) && contentMentionsMemoryArtifactEvidence(lower) {
+		return true
+	}
+	return false
+}
+
+func memoryArtifactEvidenceAvailable(ctx *GuardContext) bool {
+	if ctx == nil {
+		return false
+	}
+	return strings.TrimSpace(ctx.MemoryContext) != "" || strings.TrimSpace(ctx.MemoryIndex) != ""
+}
+
+func contentMentionsMemoryArtifactEvidence(lower string) bool {
+	return containsAnyMarker(lower, []string{
+		"available memory",
+		"found an entry",
+		"found entries",
+		"found references",
+		"memory index",
+		"memory indices",
+		"memory suggests",
+		"retrieved evidence",
+		"reviewing my memories",
+		"stored memory",
+		"working memory",
+	})
+}
+
 func hasSuccessfulArtifactWriteEvidence(results []ToolResultEntry) bool {
 	for _, tr := range results {
 		if !agenttools.WritesPersistentArtifact(tr.ToolName) {
@@ -524,7 +1035,9 @@ func hasSuccessfulArtifactWriteEvidence(results []ToolResultEntry) bool {
 		if tr.ArtifactProof != nil {
 			return true
 		}
-		return true
+		if proof, ok := agenttools.ParseArtifactProof(tr.Metadata); ok && proof != nil {
+			return true
+		}
 	}
 	return false
 }
@@ -550,6 +1063,481 @@ func hasSuccessfulArtifactWriteEvidenceUnderRoot(results []ToolResultEntry, root
 		}
 	}
 	return false
+}
+
+func hasSuccessfulArtifactWriteEvidenceForExpectedPath(results []ToolResultEntry, prompt string) bool {
+	expected := ParseExpectedArtifactSpecs(prompt)
+	expectedPaths := make([]string, 0, len(expected))
+	for _, spec := range expected {
+		expectedPaths = append(expectedPaths, spec.Path)
+	}
+	if len(expectedPaths) == 0 {
+		for _, match := range artifactPathMentionRE.FindAllStringSubmatch(prompt, -1) {
+			if len(match) > 1 {
+				expectedPaths = append(expectedPaths, match[1])
+			}
+		}
+	}
+	if len(expectedPaths) == 0 {
+		return false
+	}
+	for _, tr := range results {
+		if !agenttools.WritesPersistentArtifact(tr.ToolName) || toolResultSignalsFailure(tr) || tr.ArtifactProof == nil {
+			continue
+		}
+		proofPath := filepath.Clean(strings.TrimSpace(tr.ArtifactProof.Path))
+		if proofPath == "." || proofPath == "" {
+			continue
+		}
+		for _, expectedPath := range expectedPaths {
+			specPath := filepath.Clean(strings.TrimSpace(expectedPath))
+			if specPath == "." || specPath == "" {
+				continue
+			}
+			if strings.EqualFold(proofPath, specPath) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func artifactWriteEvidenceOrBlockerRequired(ctx *GuardContext) bool {
+	if ctx == nil {
+		return false
+	}
+	if !persistentArtifactProofRequired(ctx.UserPrompt) && strings.TrimSpace(ctx.DestinationRoot) == "" {
+		return false
+	}
+	for _, name := range ctx.SelectedToolNames {
+		if agenttools.WritesPersistentArtifact(name) {
+			return true
+		}
+	}
+	return artifactWriteToolAttempted(ctx.ToolResults)
+}
+
+func artifactWriteToolObservedConcreteBlocker(results []ToolResultEntry) bool {
+	for _, tr := range results {
+		if !agenttools.WritesPersistentArtifact(tr.ToolName) {
+			continue
+		}
+		if artifactWriteFailureIsRetryableModelArgument(tr.Output) {
+			continue
+		}
+		if toolResultSignalsFailure(tr) || toolResultSignalsPolicyOrSandboxDenial(tr) {
+			return true
+		}
+	}
+	return false
+}
+
+func artifactWriteFailureIsRetryableModelArgument(output string) bool {
+	lower := strings.ToLower(strings.TrimSpace(output))
+	return strings.Contains(lower, "path is required") ||
+		strings.Contains(lower, "content is required") ||
+		strings.Contains(lower, "invalid params")
+}
+
+func webSourcedArtifactEvidenceRequired(ctx *GuardContext) bool {
+	if ctx == nil || !looksLikeArtifactWriteTurn(ctx.UserPrompt) {
+		return false
+	}
+	lower := strings.ToLower(ctx.UserPrompt)
+	if len(ExpectedSourceURLs(ctx.UserPrompt)) > 0 &&
+		containsAnyMarker(lower, []string{"web", "browser", "source-read", "source read", "inspect", "fetch", "http"}) {
+		return true
+	}
+	return containsAnyMarker(lower, []string{
+		"web/browser/source-read",
+		"source-read tool",
+		"browser/source-read",
+	})
+}
+
+func liveWebReadValueGroundingRequired(ctx *GuardContext) bool {
+	if ctx == nil || requestedActionClass(ctx) != agenttools.OperationWebRead {
+		return false
+	}
+	if webReadEvidenceGroundingEnforcementSkipped(ctx) {
+		return false
+	}
+	if ctx.HasIntent("current_events") {
+		return true
+	}
+	lower := strings.ToLower(strings.TrimSpace(ctx.UserPrompt + "\n" + ctx.OriginalUserPrompt))
+	if lower == "" {
+		return false
+	}
+	if len(ExpectedSourceURLs(ctx.UserPrompt)) > 0 || len(ExpectedSourceURLs(ctx.OriginalUserPrompt)) > 0 {
+		return true
+	}
+	explicitWebReadMarkers := []string{
+		"use a browser", "browser tool", "open http", "fetch http",
+		"web-read", "source-read", "report the observed", "observed page",
+		"page title", "verify whether web access works",
+	}
+	if containsAnyMarker(lower, explicitWebReadMarkers) {
+		return true
+	}
+	liveMarkers := []string{
+		"right now", "today", "latest", "live",
+		"weather", "forecast", "temperature", "rain", "snow", "storm", "thunderstorm",
+		"flight", "airport", "departures", "arrivals", "delay", "delays", "cancellations", "disruptions",
+		"price", "score", "news", "status",
+	}
+	return containsAnyMarker(lower, liveMarkers)
+}
+
+func webReadEvidenceGroundingEnforcementSkipped(ctx *GuardContext) bool {
+	if ctx == nil {
+		return false
+	}
+	lower := strings.ToLower(strings.TrimSpace(ctx.UserPrompt + "\n" + ctx.OriginalUserPrompt))
+	return strings.Contains(lower, "current-turn continuation context") ||
+		strings.Contains(lower, "user follow-up is a state-based continuation") ||
+		strings.Contains(lower, "user follow-up is a pending-action continuation") ||
+		strings.Contains(lower, "execute the resolved pending action") ||
+		strings.Contains(lower, "resolved pending action:") ||
+		strings.Contains(lower, "continue from that exact pending action") ||
+		strings.Contains(lower, "continue the exact pending action")
+}
+
+// webReadEvidenceLacksUsableContent reports whether a web-read tool output
+// carries no readable content to ground an answer on — an empty body, a result
+// that is only HTTP transport status (URL/status/header lines), or a Wikipedia
+// REST "no-extract" payload (the fetched page has no prose body). Such a fetch
+// completed at the transport layer but yields nothing to synthesize from, so it
+// must not count as successful web-read evidence or contribute grounding
+// markers; otherwise the agent can "ground" an answer by merely echoing the
+// empty source's URL.
+func webReadEvidenceLacksUsableContent(output string) bool {
+	trimmed := strings.TrimSpace(output)
+	if trimmed == "" {
+		return true
+	}
+	if agenttools.WebReadOutputHasOnlyTransportStatus(trimmed) {
+		return true
+	}
+	lower := strings.ToLower(trimmed)
+	return strings.Contains(lower, `"type":"no-extract"`) ||
+		strings.Contains(lower, `"type": "no-extract"`)
+}
+
+func hasSuccessfulWebSourceReadEvidence(results []ToolResultEntry) bool {
+	for _, tr := range results {
+		if agenttools.OperationClassForName(tr.ToolName) != agenttools.OperationWebRead {
+			continue
+		}
+		if toolResultSignalsFailure(tr) {
+			continue
+		}
+		if !webReadEvidenceLacksUsableContent(tr.Output) {
+			return true
+		}
+	}
+	return false
+}
+
+func successfulWebReadEvidenceMarkers(results []ToolResultEntry) []string {
+	var markers []string
+	for _, tr := range results {
+		if agenttools.OperationClassForName(tr.ToolName) != agenttools.OperationWebRead ||
+			toolResultSignalsFailure(tr) {
+			continue
+		}
+		output := strings.TrimSpace(tr.Output)
+		if output == "" || webReadEvidenceLacksUsableContent(output) {
+			continue
+		}
+		for _, line := range strings.Split(output, "\n") {
+			key, value, ok := strings.Cut(strings.TrimSpace(line), ":")
+			if !ok {
+				continue
+			}
+			switch strings.ToLower(strings.TrimSpace(key)) {
+			case "page url", "url", "source url":
+				markers = appendWebEvidenceURLMarkers(markers, value)
+			case "page title", "title":
+				markers = appendMeaningfulMarker(markers, value)
+			}
+		}
+		for _, rawURL := range webEvidenceURLRE.FindAllString(output, -1) {
+			markers = appendWebEvidenceURLMarkers(markers, rawURL)
+		}
+	}
+	return uniqueMeaningfulMarkers(markers)
+}
+
+func successfulWebReadEvidenceGroundingMarkers(ctx *GuardContext) []string {
+	if ctx == nil {
+		return nil
+	}
+	markers := successfulWebReadEvidenceValueMarkers(ctx.ToolResults)
+	if len(markers) > 0 {
+		return markers
+	}
+	markers = successfulWebReadEvidenceContextMarkers(ctx.ToolResults)
+	if len(markers) > 0 {
+		return markers
+	}
+	if currentInfoWebReadValueGroundingRequired(ctx) {
+		return nil
+	}
+	return successfulWebReadEvidenceMarkers(ctx.ToolResults)
+}
+
+func currentInfoWebReadValueGroundingRequired(ctx *GuardContext) bool {
+	if ctx == nil || requestedActionClass(ctx) != agenttools.OperationWebRead {
+		return false
+	}
+	if ctx.HasIntent("current_events") {
+		return true
+	}
+	lower := strings.ToLower(strings.TrimSpace(ctx.UserPrompt + "\n" + ctx.OriginalUserPrompt))
+	if lower == "" {
+		return false
+	}
+	liveMarkers := []string{
+		"right now", "today", "latest", "live",
+		"weather", "forecast", "temperature", "rain", "snow", "storm", "thunderstorm",
+		"flight", "airport", "departures", "arrivals", "delay", "delays", "cancellations", "disruptions",
+		"route", "trip", "traffic", "road conditions", "price", "score", "news", "status",
+	}
+	return containsAnyMarker(lower, liveMarkers)
+}
+
+func successfulWebReadEvidenceValueMarkers(results []ToolResultEntry) []string {
+	var markers []string
+	for _, tr := range results {
+		if agenttools.OperationClassForName(tr.ToolName) != agenttools.OperationWebRead ||
+			toolResultSignalsFailure(tr) {
+			continue
+		}
+		if webReadEvidenceLacksUsableContent(tr.Output) {
+			continue
+		}
+		summary := firstWebEvidenceSummaryLine(tr.Output)
+		if summary == "" {
+			continue
+		}
+		markers = appendMeaningfulMarker(markers, summary)
+		for _, token := range strings.Fields(summary) {
+			markers = appendMeaningfulMarker(markers, strings.Trim(token, " \t,.;:()[]{}"))
+		}
+		markers = appendStructuredScalarEvidenceMarkers(markers, tr.Output)
+	}
+	return uniqueMeaningfulMarkers(markers)
+}
+
+func appendStructuredScalarEvidenceMarkers(markers []string, output string) []string {
+	for _, line := range strings.Split(output, "\n") {
+		key, value, ok := strings.Cut(strings.TrimSpace(strings.TrimLeft(line, "-*# \t,")), ":")
+		if !ok {
+			continue
+		}
+		key = strings.Trim(key, " \t`'\"")
+		value = strings.Trim(value, " \t`'\",")
+		if key == "" || value == "" || !webEvidenceScalarKeyUseful(key) {
+			continue
+		}
+		markers = appendEvidencePhraseMarkers(markers, key)
+		markers = appendEvidencePhraseMarkers(markers, value)
+	}
+	return markers
+}
+
+func webEvidenceScalarKeyUseful(key string) bool {
+	switch strings.ToLower(strings.TrimSpace(key)) {
+	case "observation_time", "time", "temp_c", "temp_f", "temperature", "weatherdesc", "humidity",
+		"visibility", "windspeedkmph", "winddir16point", "precipmm", "uvindex", "date":
+		return true
+	default:
+		return false
+	}
+}
+
+func successfulWebReadEvidenceContextMarkers(results []ToolResultEntry) []string {
+	var markers []string
+	for _, tr := range results {
+		if agenttools.OperationClassForName(tr.ToolName) != agenttools.OperationWebRead ||
+			toolResultSignalsFailure(tr) {
+			continue
+		}
+		output := strings.TrimSpace(tr.Output)
+		if output == "" {
+			continue
+		}
+		for _, line := range strings.Split(output, "\n") {
+			key, value, ok := strings.Cut(strings.TrimSpace(strings.TrimLeft(line, "-*# \t")), ":")
+			if !ok {
+				continue
+			}
+			switch strings.ToLower(strings.TrimSpace(key)) {
+			case "page title", "title":
+				markers = appendEvidencePhraseMarkers(markers, value)
+			case "page url", "url", "source url":
+				markers = appendURLPhraseMarkers(markers, value)
+			}
+		}
+		for _, rawURL := range webEvidenceURLRE.FindAllString(output, -1) {
+			markers = appendURLPhraseMarkers(markers, rawURL)
+		}
+	}
+	return uniqueMeaningfulMarkers(markers)
+}
+
+func appendWebEvidenceURLMarkers(markers []string, raw string) []string {
+	raw = strings.Trim(strings.TrimSpace(raw), ".,;")
+	if raw == "" {
+		return markers
+	}
+	markers = appendMeaningfulMarker(markers, raw)
+	markers = appendMeaningfulMarker(markers, strings.TrimRight(raw, "/"))
+	if host := hostFromHTTPURL(raw); host != "" {
+		markers = appendMeaningfulMarker(markers, host)
+		markers = appendMeaningfulMarker(markers, strings.TrimPrefix(host, "www."))
+	}
+	return markers
+}
+
+func appendURLPhraseMarkers(markers []string, raw string) []string {
+	raw = strings.Trim(strings.TrimSpace(raw), ".,;")
+	if raw == "" {
+		return markers
+	}
+	parsed, err := url.Parse(raw)
+	if err == nil {
+		markers = appendEvidencePhraseMarkers(markers, parsed.Path)
+		markers = appendEvidencePhraseMarkers(markers, parsed.RawQuery)
+	}
+	decoded, err := url.QueryUnescape(raw)
+	if err == nil {
+		markers = appendEvidencePhraseMarkers(markers, decoded)
+	}
+	return markers
+}
+
+func appendEvidencePhraseMarkers(markers []string, text string) []string {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return markers
+	}
+	replacer := strings.NewReplacer(
+		"Google Maps", " ",
+		"https", " ",
+		"http", " ",
+		"www", " ",
+		"com", " ",
+		"maps", " ",
+		"google", " ",
+		"dir", " ",
+		"data", " ",
+		"api", " ",
+		"query", " ",
+		"entry", " ",
+		"travelmode", " ",
+	)
+	normalized := replacer.Replace(text)
+	fields := strings.FieldsFunc(normalized, func(r rune) bool {
+		return (r < 'A' || r > 'Z') &&
+			(r < 'a' || r > 'z') &&
+			(r < '0' || r > '9') &&
+			r != '\'' &&
+			r != '-'
+	})
+	for _, field := range fields {
+		field = strings.Trim(field, " \t,.;:()[]{}'\"")
+		if len(field) < 4 || evidenceContextStopWord(field) {
+			continue
+		}
+		markers = appendMeaningfulMarker(markers, field)
+	}
+	return markers
+}
+
+func evidenceContextStopWord(token string) bool {
+	switch strings.ToLower(strings.TrimSpace(token)) {
+	case "route", "routepreview", "search", "place", "direction", "directions", "destination", "origin",
+		"maps", "google", "travelmode", "driving", "walking", "bicycling", "transit", "unknown",
+		"from", "nach", "with", "without", "this", "that", "today", "trip":
+		return true
+	default:
+		return false
+	}
+}
+
+func hostFromHTTPURL(raw string) string {
+	trimmed := strings.TrimPrefix(strings.TrimPrefix(raw, "https://"), "http://")
+	host := strings.SplitN(trimmed, "/", 2)[0]
+	host = strings.TrimSpace(host)
+	if host == "" || strings.Contains(host, " ") {
+		return ""
+	}
+	return host
+}
+
+func appendMeaningfulMarker(markers []string, marker string) []string {
+	marker = strings.TrimSpace(marker)
+	if len(marker) < 4 {
+		return markers
+	}
+	return append(markers, marker)
+}
+
+func uniqueMeaningfulMarkers(markers []string) []string {
+	seen := map[string]bool{}
+	var unique []string
+	for _, marker := range markers {
+		key := strings.ToLower(strings.TrimSpace(marker))
+		if key == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		unique = append(unique, marker)
+	}
+	return unique
+}
+
+func contentMentionsAnyMarker(content string, markers []string) bool {
+	lower := strings.ToLower(content)
+	for _, marker := range markers {
+		if strings.Contains(lower, strings.ToLower(marker)) {
+			return true
+		}
+	}
+	return false
+}
+
+func missingArtifactWriteContentPhrases(results []ToolResultEntry, prompt string) []string {
+	phrases := ExpectedArtifactContentPhrases(prompt)
+	if len(phrases) == 0 {
+		return nil
+	}
+	var writtenContent []string
+	for _, tr := range results {
+		if !agenttools.WritesPersistentArtifact(tr.ToolName) || toolResultSignalsFailure(tr) || tr.ArtifactProof == nil {
+			continue
+		}
+		content := strings.TrimSpace(tr.ArtifactProof.Content)
+		if content == "" {
+			content = strings.TrimSpace(tr.ArtifactProof.ContentPreview)
+		}
+		if content != "" {
+			writtenContent = append(writtenContent, content)
+		}
+	}
+	if len(writtenContent) == 0 {
+		return nil
+	}
+	joined := strings.ToLower(strings.Join(writtenContent, "\n"))
+	var missing []string
+	for _, phrase := range phrases {
+		if !strings.Contains(joined, strings.ToLower(phrase)) {
+			missing = append(missing, phrase)
+		}
+	}
+	return missing
 }
 
 func inspectionListingCoverageRequired(prompt string) bool {

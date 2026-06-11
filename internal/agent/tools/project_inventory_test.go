@@ -59,7 +59,11 @@ func TestProjectInventoryTool_Execute_EnumeratesProjectsSortedByLastEditDate(t *
 		Workspace:    root,
 		AllowedPaths: []string{root},
 	}
-	result, err := tool.Execute(context.Background(), `{"root":"`+root+`"}`, tctx)
+	params, err := json.Marshal(map[string]string{"root": root})
+	if err != nil {
+		t.Fatalf("marshal params: %v", err)
+	}
+	result, err := tool.Execute(context.Background(), string(params), tctx)
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
@@ -118,7 +122,11 @@ func TestProjectInventoryTool_Execute_ReportsGitRemoteDirection(t *testing.T) {
 		AllowedPaths: []string{root},
 		Runner:       runner,
 	}
-	result, err := tool.Execute(context.Background(), `{"root":"`+root+`"}`, tctx)
+	params, err := json.Marshal(map[string]string{"root": root})
+	if err != nil {
+		t.Fatalf("marshal params: %v", err)
+	}
+	result, err := tool.Execute(context.Background(), string(params), tctx)
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}

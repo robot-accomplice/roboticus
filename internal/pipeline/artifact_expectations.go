@@ -67,13 +67,18 @@ type artifactTargetMatch struct {
 	End   int
 }
 
-var artifactTargetPattern = regexp.MustCompile(`(?i)\b(?:[a-z0-9_][a-z0-9_.-]*/)*[a-z0-9_][a-z0-9_.-]*\.(?:md|markdown|txt|json|yaml|yml|toml)\b`)
-var artifactContainerDirPattern = regexp.MustCompile(`(?i)\b(?:in|under|within)\s+((?:[a-z0-9_][a-z0-9_.-]*/)+)`)
-var sourceArtifactRefPattern = regexp.MustCompile(`(?i)\b(?:read|inspect|open|parse|use|using|from)\s+((?:[a-z0-9_][a-z0-9_.-]*/)*[a-z0-9_][a-z0-9_.-]*\.(?:md|markdown|txt|json|yaml|yml|toml))\b`)
+const artifactPathPatternSource = `(?:(?:[a-z]:)?[\\/])?(?:[^\s<>"')\]]+[\\/])*[a-z0-9_][a-z0-9_.-]*\.(?:md|markdown|txt|json|yaml|yml|toml)`
 
-const artifactContentDirectivePattern = `(?:with\s+content|(?:should\s+)?contain(?:ing)?\s+exactly)`
+var artifactTargetPattern = regexp.MustCompile(`(?i)` + artifactPathPatternSource + `\b`)
+var artifactContainerDirPattern = regexp.MustCompile(`(?i)\b(?:in|under|within)\s+((?:(?:[a-z]:)?[\\/])?(?:[^\s<>"')\]]+[\\/])+[^\s<>"')\].,:;]*)`)
+var sourceArtifactRefPattern = regexp.MustCompile(`(?i)\b(?:read|inspect|open|parse|use|using|from)\s+(` + artifactPathPatternSource + `)\b`)
+var sourceURLPattern = regexp.MustCompile(`https?://[^\s<>"')\]]+`)
+var artifactAboutPhrasePattern = regexp.MustCompile(`(?i)\babout\s+([a-z0-9][a-z0-9 _-]{2,80}?)(?:[.;,]|$|\s+the\s+file\b|\s+do\s+not\b)`)
+var artifactHeadingContainingPattern = regexp.MustCompile(`(?i)\bheading\s+containing\s+([a-z0-9][a-z0-9 _-]{2,80}?)(?:[.;,]|$|\s+do\s+not\b)`)
 
-var inlineExactArtifactPattern = regexp.MustCompile(`(?is)(?:\bfile\s+\d+\s*:\s*)?\b((?:[a-z0-9_][a-z0-9_.-]*/)*[a-z0-9_][a-z0-9_.-]*\.(?:md|markdown|txt|json|yaml|yml|toml))\b(?:\s+(?:in|under|within|at)\s+([^\n\r\t:]{1,180}?))?\s+(?:that\s+)?` + artifactContentDirectivePattern + `\s*:?\s*`)
+const artifactContentDirectivePattern = `(?:with\s+content|(?:should\s+)?contain(?:ing)?\s+exactly(?:\s+the\s+line)?)`
+
+var inlineExactArtifactPattern = regexp.MustCompile(`(?is)(?:\bfile\s+\d+\s*:\s*)?(` + artifactPathPatternSource + `)\b(?:\s+(?:in|under|within|at)\s+([^\n\r\t:]{1,180}?))?\s+(?:that\s+)?` + artifactContentDirectivePattern + `\s*:?\s*`)
 var ordinalExactContentPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?is)\b(?:the\s+)?first\b.{0,120}?\b` + artifactContentDirectivePattern + `\s*:?\s*`),
 	regexp.MustCompile(`(?is)\b(?:the\s+)?second\b.{0,120}?\b` + artifactContentDirectivePattern + `\s*:?\s*`),
@@ -85,6 +90,106 @@ var intraArtifactConnectorPattern = regexp.MustCompile(`(?is)\s+(?:and|then)\s+(
 
 func ParseExpectedArtifactSpecs(prompt string) []ExpectedArtifactSpec {
 	return ParseArtifactPromptContract(prompt).ExpectedOutputs
+}
+
+func ExpectedArtifactPaths(prompt string) []string {
+	seen := map[string]struct{}{}
+	var paths []string
+	for _, spec := range ParseExpectedArtifactSpecs(prompt) {
+		path := strings.TrimSpace(spec.Path)
+		if path == "" {
+			continue
+		}
+		key := strings.ToLower(path)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		paths = append(paths, path)
+	}
+	for _, target := range orderedArtifactTargets(prompt) {
+		path := strings.TrimSpace(target.Path)
+		if path == "" {
+			continue
+		}
+		key := strings.ToLower(path)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		paths = append(paths, path)
+	}
+	return paths
+}
+
+func ExpectedArtifactContentPhrases(prompt string) []string {
+	seen := map[string]struct{}{}
+	var phrases []string
+	for _, re := range []*regexp.Regexp{artifactAboutPhrasePattern, artifactHeadingContainingPattern} {
+		for _, match := range re.FindAllStringSubmatch(prompt, -1) {
+			if len(match) < 2 {
+				continue
+			}
+			phrase := normalizeExpectedArtifactPhrase(match[1])
+			if phrase == "" {
+				continue
+			}
+			key := strings.ToLower(phrase)
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			seen[key] = struct{}{}
+			phrases = append(phrases, phrase)
+		}
+	}
+	return phrases
+}
+
+func ExpectedSourceURLs(prompt string) []string {
+	seen := map[string]struct{}{}
+	var urls []string
+	for _, match := range sourceURLPattern.FindAllString(prompt, -1) {
+		url := strings.TrimRight(strings.TrimSpace(match), ".,;:")
+		if url == "" {
+			continue
+		}
+		key := strings.ToLower(url)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		urls = append(urls, url)
+	}
+	return urls
+}
+
+func looksLikeArtifactWriteRetryTurn(content string) bool {
+	lower := strings.ToLower(strings.TrimSpace(content))
+	if lower == "" {
+		return false
+	}
+	if !containsAnyMarker(lower, []string{"retry", "try again"}) {
+		return false
+	}
+	if len(ExpectedArtifactPaths(content)) > 0 &&
+		containsAnyMarker(lower, []string{"explicit path", "destination", "artifact", "write", "document", "note", "markdown", "file"}) {
+		return true
+	}
+	return containsAnyMarker(lower, []string{
+		"requested artifact write",
+		"same document objective",
+		"operator-provided destination/path",
+	})
+}
+
+func normalizeExpectedArtifactPhrase(phrase string) string {
+	phrase = strings.TrimSpace(phrase)
+	phrase = strings.Trim(phrase, "`'\" \t\r\n")
+	phrase = strings.Join(strings.Fields(phrase), " ")
+	if len(phrase) < 3 {
+		return ""
+	}
+	return phrase
 }
 
 func ParseArtifactPromptContract(prompt string) ArtifactPromptContract {
@@ -176,15 +281,15 @@ func CompareArtifactConformance(expected []ExpectedArtifactSpec, proofs []agentt
 }
 
 func artifactProofForSpec(spec ExpectedArtifactSpec, proofs []agenttools.ArtifactProof) (agenttools.ArtifactProof, int, bool) {
-	if filepath.IsAbs(strings.TrimSpace(spec.Path)) {
-		expected := filepath.Clean(strings.TrimSpace(spec.Path))
+	if isRootedArtifactPath(spec.Path) {
+		expected := normalizeArtifactPathForExactMatch(spec.Path)
 		for i, proof := range proofs {
 			for _, candidate := range []string{proof.ResolvedPath, proof.Path} {
 				candidate = strings.TrimSpace(candidate)
-				if candidate == "" || !filepath.IsAbs(candidate) {
+				if candidate == "" || !isRootedArtifactPath(candidate) {
 					continue
 				}
-				if strings.EqualFold(filepath.Clean(candidate), expected) {
+				if strings.EqualFold(normalizeArtifactPathForExactMatch(candidate), expected) {
 					return proof, i, true
 				}
 			}
@@ -202,7 +307,7 @@ func artifactProofForSpec(spec ExpectedArtifactSpec, proofs []agenttools.Artifac
 
 func requiresAbsoluteArtifactMatch(expected []ExpectedArtifactSpec) bool {
 	for _, spec := range expected {
-		if filepath.IsAbs(strings.TrimSpace(spec.Path)) {
+		if isRootedArtifactPath(spec.Path) {
 			return true
 		}
 	}
@@ -482,16 +587,24 @@ func explicitArtifactContainerDir(prompt string) string {
 	if len(match) < 2 {
 		return ""
 	}
-	return strings.Trim(strings.TrimSpace(match[1]), "/")
+	dir := strings.TrimSpace(match[1])
+	dir = strings.Trim(dir, "`'\".,:;)")
+	if isRootedArtifactPath(dir) {
+		return strings.TrimRight(dir, `/\`)
+	}
+	return strings.Trim(dir, `/\`)
 }
 
 func resolveExpectedArtifactPath(path, baseDir string) string {
 	trimmed := strings.TrimSpace(path)
-	if trimmed == "" || baseDir == "" || strings.Contains(trimmed, "/") {
+	if trimmed == "" || baseDir == "" || containsPathSeparator(trimmed) || isRootedArtifactPath(trimmed) {
 		return trimmed
 	}
 	if filepath.IsAbs(baseDir) {
 		return filepath.Join(filepath.Clean(baseDir), trimmed)
+	}
+	if isRootedArtifactPath(baseDir) {
+		return strings.TrimRight(baseDir, `/\`) + string(preferredArtifactSeparator(baseDir)) + trimmed
 	}
 	return strings.Trim(baseDir, "/") + "/" + trimmed
 }
@@ -522,7 +635,17 @@ func trimExpectedArtifactContent(content string) string {
 }
 
 func normalizeArtifactPath(path string) string {
-	return strings.ToLower(strings.TrimSpace(path))
+	trimmed := strings.TrimSpace(path)
+	trimmed = strings.ReplaceAll(trimmed, `\`, `/`)
+	return strings.ToLower(trimmed)
+}
+
+func normalizeArtifactPathForExactMatch(path string) string {
+	trimmed := strings.TrimSpace(path)
+	if filepath.IsAbs(trimmed) {
+		trimmed = filepath.Clean(trimmed)
+	}
+	return normalizeArtifactPath(trimmed)
 }
 
 func artifactBaseName(path string) string {
@@ -530,10 +653,36 @@ func artifactBaseName(path string) string {
 	if trimmed == "" {
 		return ""
 	}
+	trimmed = strings.ReplaceAll(trimmed, `\`, `/`)
 	if idx := strings.LastIndex(trimmed, "/"); idx >= 0 && idx+1 < len(trimmed) {
 		return trimmed[idx+1:]
 	}
 	return trimmed
+}
+
+func containsPathSeparator(path string) bool {
+	return strings.Contains(path, "/") || strings.Contains(path, `\`)
+}
+
+func isRootedArtifactPath(path string) bool {
+	trimmed := strings.TrimSpace(path)
+	if trimmed == "" {
+		return false
+	}
+	if filepath.IsAbs(trimmed) || strings.HasPrefix(trimmed, "/") || strings.HasPrefix(trimmed, `\`) {
+		return true
+	}
+	if len(trimmed) >= 3 && trimmed[1] == ':' && (trimmed[2] == '\\' || trimmed[2] == '/') {
+		return true
+	}
+	return false
+}
+
+func preferredArtifactSeparator(path string) rune {
+	if strings.Contains(path, `\`) && !strings.Contains(path, "/") {
+		return '\\'
+	}
+	return '/'
 }
 
 func recordArtifactSupport(path string, supported, supportedBase map[string]struct{}) {

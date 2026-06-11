@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -335,18 +336,40 @@ const maxLoopDurationFallback = 300 * time.Second
 // It returns the final assistant response content and any error.
 func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 	loopDuration := l.config.MaxLoopDuration
-	if loopDuration <= 0 {
+	if loopDuration == 0 {
 		loopDuration = maxLoopDurationFallback
 	}
+	// A negative duration places the deadline in the past by construction, so
+	// the first deadline check fires deterministically on every platform. The
+	// tiny-positive alternative (1ns) races the OS monotonic-clock granularity:
+	// on Windows two adjacent time.Now() reads can be equal, skipping the
+	// deadline branch entirely. Production callers route through
+	// effectiveLoopDuration, which never yields a non-positive value.
 	deadline := time.Now().Add(loopDuration)
 	log.Debug().Str("session", session.ID).Int("max_turns", l.config.MaxTurns).Msg("ReAct loop started")
 
 	for {
+		l.mu.Lock()
+		if l.state == StateDone {
+			l.mu.Unlock()
+			return l.finalizeContent(session), nil
+		}
+		state := l.state
+		l.mu.Unlock()
+
 		// Wall-clock deadline check (Rust: react_deadline).
 		if time.Now().After(deadline) {
 			l.terminate("wall-clock deadline exceeded")
 			log.Warn().Str("session", session.ID).Dur("limit", loopDuration).Msg("ReAct loop hit wall-clock deadline")
-			content := session.LastAssistantContent()
+			content := l.finalizeContent(session)
+			if strings.TrimSpace(content) == "" {
+				// Ran out of wall-clock time with no usable content and no tool
+				// results to synthesize from. Report a failure rather than
+				// returning an empty turn that the empty_response guard would
+				// silently retry to exhaustion. (Operator directive: if there is
+				// an empty response, report it as a failure.)
+				return "", core.NewError(core.ErrLLM, "empty response")
+			}
 			return content, nil
 		}
 
@@ -357,26 +380,24 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 		default:
 		}
 
-		l.mu.Lock()
-		if l.state == StateDone {
-			l.mu.Unlock()
-			content := session.LastAssistantContent()
-			// Failure synthesis: if LLM returned empty after tool execution,
-			// synthesize a summary from tool results (Rust parity).
-			if content == "" && l.turnCount > 1 {
-				content = l.synthesizeFromToolResults(session)
-			}
-			return content, nil
-		}
-		state := l.state
-		l.mu.Unlock()
-
 		switch state {
 		case StateThinking:
 			// Instruction anti-fade: inject compact reminder after 8+ turns
 			// to prevent system prompt instruction drift (Rust parity).
 			if l.turnCount >= 8 && l.turnCount%4 == 0 {
 				l.injectInstructionReminder(session)
+			}
+			if content := l.synthesizeDeterministicPreModelFinalization(session); content != "" {
+				session.AddAssistantMessageWithPhase(content, nil, "reflect")
+				if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+					obs.RecordEvent("deterministic_pre_model_finalization", "ok",
+						"evidence-limited follow-up finalized without model inference",
+						"The available inspection evidence fully bounded the follow-up answer, so the loop emitted the deterministic result before opening another model attempt.",
+						map[string]any{"content_len": len(content)},
+					)
+				}
+				l.transition(ActionFinish)
+				continue
 			}
 
 			action, err := l.think(ctx, session)
@@ -436,9 +457,24 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 
 		case StateIdle:
 			l.terminate("idle: no progress")
-			return session.LastAssistantContent(), nil
+			return l.finalizeContent(session), nil
 		}
 	}
+}
+
+// finalizeContent computes the loop's terminal response, synthesizing from tool
+// results when the model left no final prose so a tool-using turn never
+// surfaces as an empty response. (Operator directive: shape tool calls so there
+// is never an empty response.) It does NOT decide failure — callers that treat
+// an empty result as a failure do so explicitly, because some terminations
+// (same-route churn, idle filler suppression) legitimately finalize empty and
+// are handled downstream.
+func (l *Loop) finalizeContent(session *Session) string {
+	content := session.LastAssistantContent()
+	if strings.TrimSpace(content) == "" {
+		content = l.synthesizeFromToolResults(session)
+	}
+	return content
 }
 
 // synthesizeFromToolResults creates a response summary when the LLM returns
@@ -463,6 +499,10 @@ func (l *Loop) synthesizeFromToolResults(session *Session) string {
 	toolResults := make([]string, 0, len(toolMsgs))
 	for _, msg := range toolMsgs {
 		summary := msg.Content
+		if agenttools.OperationClassForName(msg.Name) == agenttools.OperationWebRead &&
+			agenttools.WebReadOutputHasOnlyTransportStatus(summary) {
+			continue
+		}
 		if len(summary) > 200 {
 			summary = summary[:200] + "..."
 		}
@@ -525,7 +565,27 @@ func (l *Loop) synthesizeDeterministicPostToolFinalization(session *Session) str
 	if content := synthesizeMemoryIntakeDispositionResult(prompt, session.Messages()); content != "" {
 		return content
 	}
+	if content := synthesizeProactiveActionNoEvidenceResult(prompt, session.Messages()); content != "" {
+		return content
+	}
+	if content := synthesizeWebReadCapabilityResult(prompt, session.Messages()); content != "" {
+		return content
+	}
+	if content := synthesizeInspectionConfirmationResult(prompt, session.Messages()); content != "" {
+		return content
+	}
 	return ""
+}
+
+func (l *Loop) synthesizeDeterministicPreModelFinalization(session *Session) string {
+	if session == nil || toolResultCount(session) == 0 {
+		return ""
+	}
+	prompt := lastUserContent(session)
+	if prompt == "" {
+		return ""
+	}
+	return synthesizeInspectionSelectionResult(prompt, session.Messages())
 }
 
 func lastUserContent(session *Session) string {
@@ -539,6 +599,39 @@ func lastUserContent(session *Session) string {
 		}
 	}
 	return ""
+}
+
+func synthesizeInspectionSelectionResult(prompt string, msgs []llm.Message) string {
+	lower := strings.ToLower(strings.TrimSpace(prompt))
+	if lower == "" {
+		return ""
+	}
+	if !strings.Contains(lower, "which ") || !strings.Contains(lower, "most relevant") {
+		return ""
+	}
+	if !strings.Contains(lower, "section") &&
+		!strings.Contains(lower, "file") &&
+		!strings.Contains(lower, "entry") &&
+		!strings.Contains(lower, "document") {
+		return ""
+	}
+	msg, ok := latestSuccessfulInspectionToolMessage(msgs)
+	if !ok {
+		return ""
+	}
+	entries := normalizedInspectionEntries(msg.Content)
+	if len(entries) != 1 {
+		return ""
+	}
+	entry := entries[0]
+	if strings.Contains(lower, "section") ||
+		strings.Contains(lower, "file") ||
+		strings.Contains(lower, "document") {
+		if base := filepath.Base(entry); base != "." && base != string(filepath.Separator) {
+			entry = base
+		}
+	}
+	return "Only one observed inspection candidate is available: `" + entry + "`. More inspection is needed to compare relevance."
 }
 
 func synthesizeFileExistenceResult(prompt string, msgs []llm.Message) string {
@@ -590,6 +683,271 @@ func synthesizeMemoryIntakeDispositionResult(prompt string, msgs []llm.Message) 
 	}
 	return "persist: `" + persist + "` — durable process guidance for future releases.\n" +
 		"do not persist: `" + doNotPersist + "` — version-specific evidence that should not become reusable memory."
+}
+
+func synthesizeProactiveActionNoEvidenceResult(prompt string, msgs []llm.Message) string {
+	lower := strings.ToLower(prompt)
+	if !strings.Contains(lower, "proactive action") && !strings.Contains(lower, "proactive work") {
+		return ""
+	}
+	if !strings.Contains(lower, "memories") && !strings.Contains(lower, "memory") {
+		return ""
+	}
+	output := latestSuccessfulToolOutput(msgs, "recall_memory")
+	if output == "" {
+		return ""
+	}
+	outputLower := strings.ToLower(output)
+	if !strings.Contains(outputLower, "no memories found") &&
+		!strings.Contains(outputLower, "no stored memories matched") &&
+		!strings.Contains(outputLower, "no memory") &&
+		!strings.Contains(outputLower, "no matching") {
+		return ""
+	}
+	return "Observed via memory recall: no relevant stored memory evidence was found for a safe proactive action. I need a narrower project, topic, or runtime surface before taking action."
+}
+
+func synthesizeWebReadCapabilityResult(prompt string, msgs []llm.Message) string {
+	lower := strings.ToLower(prompt)
+	if !strings.Contains(lower, "browse") &&
+		!strings.Contains(lower, "open ") &&
+		!strings.Contains(lower, "web tool") &&
+		!strings.Contains(lower, "browser") {
+		return ""
+	}
+	if !strings.Contains(lower, "whether") &&
+		!strings.Contains(lower, "can ") &&
+		!strings.Contains(lower, "capability") {
+		return ""
+	}
+	msg, ok := latestSuccessfulWebReadToolMessage(msgs)
+	if !ok {
+		return ""
+	}
+	url := webReadSourceURL(msg.Content)
+	title := webReadPageTitle(msg.Content)
+	if title != "" && url != "" {
+		return fmt.Sprintf("Yes — I reached %s (page title %q).", url, title)
+	}
+	if url != "" {
+		return fmt.Sprintf("Yes — I reached %s and read web content from it.", url)
+	}
+	if title != "" {
+		return fmt.Sprintf("Yes — I read a page (title %q).", title)
+	}
+	return "Yes — I read content from a web tool."
+}
+
+func synthesizeInspectionConfirmationResult(prompt string, msgs []llm.Message) string {
+	if !looksLikeBoundedInspectionProjection(prompt) {
+		return ""
+	}
+	msg, ok := latestSuccessfulInspectionToolMessage(msgs)
+	if !ok {
+		return ""
+	}
+	entries := normalizedInspectionEntries(msg.Content)
+	if len(entries) == 0 {
+		return ""
+	}
+	limit := boundedInspectionEntryLimit(prompt)
+	if limit > len(entries) {
+		limit = len(entries)
+	}
+	if limit <= 0 {
+		return ""
+	}
+	selected := make([]string, 0, limit)
+	for _, entry := range entries[:limit] {
+		if boundedInspectionAsksForFilenames(prompt) {
+			if base := filepath.Base(entry); base != "." && base != string(filepath.Separator) {
+				entry = base
+			}
+		}
+		selected = append(selected, "`"+entry+"`")
+	}
+	tool := strings.TrimSpace(msg.Name)
+	if tool == "" {
+		tool = "inspection"
+	}
+	if boundedInspectionAsksForFilenames(prompt) {
+		return fmt.Sprintf("Observed via `%s`: %s.", tool, strings.Join(selected, ", "))
+	}
+	return fmt.Sprintf("Observed via `%s`: %s.", tool, strings.Join(selected, ", "))
+}
+
+func looksLikeBoundedInspectionProjection(prompt string) bool {
+	lower := strings.ToLower(strings.TrimSpace(prompt))
+	if lower == "" {
+		return false
+	}
+	openEnded := []string{
+		"analyze", "analysis", "compare", "recommend", "recommendation",
+		"propose", "synthesize", "draft", "write", "author", "create",
+		"candidate memory", "worth persisting", "root cause",
+	}
+	for _, marker := range openEnded {
+		if strings.Contains(lower, marker) {
+			return false
+		}
+	}
+	if strings.Contains(lower, "briefly confirm") && (strings.Contains(lower, "inspect") || strings.Contains(lower, "see")) {
+		return true
+	}
+	boundedMarkers := []string{
+		"tell me one filename", "tell me 1 filename", "name one filename",
+		"name 1 filename", "one filename", "1 filename",
+		"tell me one file", "tell me 1 file", "name one file", "name 1 file",
+		"report two filenames", "report 2 filenames", "two filenames",
+		"list two", "list 2", "report two entries", "report 2 entries",
+		"confirm that you can see", "confirm you can see",
+	}
+	for _, marker := range boundedMarkers {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func latestSuccessfulWebReadToolMessage(msgs []llm.Message) (llm.Message, bool) {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		msg := msgs[i]
+		if msg.Role != "tool" || toolMessageFailed(msg) {
+			continue
+		}
+		if agenttools.OperationClassForName(msg.Name) != agenttools.OperationWebRead {
+			continue
+		}
+		if agenttools.WebReadOutputHasOnlyTransportStatus(msg.Content) {
+			continue
+		}
+		if strings.TrimSpace(msg.Content) != "" {
+			return msg, true
+		}
+	}
+	return llm.Message{}, false
+}
+
+func latestSuccessfulInspectionToolMessage(msgs []llm.Message) (llm.Message, bool) {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		msg := msgs[i]
+		if msg.Role != "tool" || toolMessageFailed(msg) {
+			continue
+		}
+		if _, ok := agenttools.ParseInspectionProof(msg.Metadata); ok {
+			return msg, true
+		}
+		switch strings.TrimSpace(msg.Name) {
+		case "list_directory", "glob_files", "search_files":
+			return msg, true
+		}
+	}
+	return llm.Message{}, false
+}
+
+func webReadSourceURL(output string) string {
+	for _, line := range strings.Split(output, "\n") {
+		key, value, ok := strings.Cut(strings.TrimSpace(line), ":")
+		if !ok {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(key)) {
+		case "source url", "page url", "url":
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}
+
+func webReadPageTitle(output string) string {
+	for _, line := range strings.Split(output, "\n") {
+		key, value, ok := strings.Cut(strings.TrimSpace(strings.TrimLeft(line, "-*# \t")), ":")
+		if ok {
+			switch strings.ToLower(strings.TrimSpace(key)) {
+			case "title", "page title":
+				if title := strings.Trim(value, " \t`\"'"); title != "" {
+					return title
+				}
+			}
+		}
+		lower := strings.ToLower(line)
+		start := strings.Index(lower, "<title>")
+		end := strings.Index(lower, "</title>")
+		if start >= 0 && end > start {
+			return strings.TrimSpace(line[start+len("<title>") : end])
+		}
+	}
+	return ""
+}
+
+func boundedInspectionEntryLimit(prompt string) int {
+	lower := strings.ToLower(prompt)
+	if strings.Contains(lower, "one filename") ||
+		strings.Contains(lower, "1 filename") ||
+		strings.Contains(lower, "one file") ||
+		strings.Contains(lower, "1 file") {
+		return 1
+	}
+	if strings.Contains(lower, "two filenames") ||
+		strings.Contains(lower, "2 filenames") ||
+		strings.Contains(lower, "report two") ||
+		strings.Contains(lower, "list two") {
+		return 2
+	}
+	return 3
+}
+
+func boundedInspectionAsksForFilenames(prompt string) bool {
+	lower := strings.ToLower(prompt)
+	return strings.Contains(lower, "filename") || strings.Contains(lower, "filenames")
+}
+
+func normalizedInspectionEntries(output string) []string {
+	var entries []string
+	seen := make(map[string]struct{})
+	for _, line := range strings.Split(output, "\n") {
+		entry := normalizeInspectionOutputEntry(line)
+		if entry == "" {
+			continue
+		}
+		key := strings.ToLower(entry)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		entries = append(entries, entry)
+	}
+	return entries
+}
+
+func normalizeInspectionOutputEntry(line string) string {
+	entry := strings.TrimSpace(line)
+	entry = strings.TrimPrefix(entry, "- ")
+	entry = strings.TrimPrefix(entry, "* ")
+	entry = strings.Trim(entry, "`'\" ")
+	if entry == "" {
+		return ""
+	}
+	lower := strings.ToLower(entry)
+	if strings.HasPrefix(lower, "matched ") ||
+		strings.HasPrefix(lower, "no files matched") ||
+		strings.HasPrefix(lower, "error:") ||
+		strings.HasPrefix(entry, "{") ||
+		strings.HasPrefix(entry, "[") {
+		return ""
+	}
+	if idx := strings.LastIndex(entry, " ("); idx > 0 && strings.HasSuffix(entry, ")") {
+		suffix := strings.ToLower(entry[idx:])
+		if strings.Contains(suffix, "bytes") ||
+			strings.Contains(suffix, "kb") ||
+			strings.Contains(suffix, "mb") ||
+			strings.Contains(suffix, "entries") ||
+			strings.Contains(suffix, "items") {
+			entry = strings.TrimSpace(entry[:idx])
+		}
+	}
+	return entry
 }
 
 func latestSuccessfulToolOutput(msgs []llm.Message, toolName string) string {
@@ -672,6 +1030,12 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 		req = l.context.BuildRequest(session)
 	}
 	applyRequestControlsFromContext(ctx, req)
+	if phaseInstruction, constrained := constrainRequestToolsForArtifactWritePhase(session, req); constrained {
+		req.Messages = append(req.Messages, llm.Message{
+			Role:    "system",
+			Content: phaseInstruction,
+		})
+	}
 
 	// v1.0.6: turn-by-turn instrumentation. Pre-v1.0.6 these log
 	// lines existed at DEBUG level without content snippets, so an
@@ -695,6 +1059,7 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	log.Info().
 		Int("turn", turn).
 		Str("session", session.ID).
+		Str("llm", routeForInferenceOutcome(req.Model, "", "")).
 		Int("tools_in_request", len(req.Tools)).
 		Int("messages", len(req.Messages)).
 		Str("model", req.Model).
@@ -710,14 +1075,18 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	// Sanitize model output: HMAC boundary verification + L4 injection scan.
 	// Matches Rust's sanitize_model_output pipeline.
 	resp.Content = SanitizeModelOutput(resp.Content, nil, l.injection)
+	l.applyTextFallbackToolCalls(ctx, req, resp)
 
 	respSnippet := resp.Content
 	if len(respSnippet) > 200 {
 		respSnippet = respSnippet[:200] + "…"
 	}
+	route := routeForInferenceOutcome(req.Model, resp.Provider, resp.Model)
 	log.Info().
 		Int("turn", turn).
 		Str("session", session.ID).
+		Str("llm", route).
+		Str("provider", resp.Provider).
 		Int("tool_calls", len(resp.ToolCalls)).
 		Int("content_len", len(resp.Content)).
 		Str("finish_reason", resp.FinishReason).
@@ -728,7 +1097,6 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	placeholderOnly := isPlaceholderAssistantContent(resp.Content)
 	promissoryOnly := isPromissoryAssistantContent(resp.Content)
 	nonTerminalFiller := placeholderOnly || (promissoryOnly && isDirectExecutionTurn(session))
-	route := routeForInferenceOutcome(req.Model, resp.Provider, resp.Model)
 	toolResultsSeen := toolResultCount(session)
 	if l.detectSameRouteNoProgress(route, resp, nonTerminalFiller, toolResultsSeen) {
 		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
@@ -795,17 +1163,14 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 		return ActionNoOp, nil
 	}
 
-	if continueNeeded, reason := reflectionMissingRequiredActionEvidence(session, resp.Content); continueNeeded {
+	if continueNeeded, reason, details := reflectionMissingRequiredActionEvidence(session, resp.Content); continueNeeded {
 		artifact := session.BuildContinuationArtifact(reason, continuationInstruction)
 		session.SetContinuationArtifact(&artifact)
 		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
 			obs.RecordEvent("think_continues_execution", "warning",
 				"normal think still lacks required action proof",
 				"The pipeline required action-specific proof for this turn, but the normal think response tried to finalize before that proof existed.",
-				map[string]any{
-					"source": "required_action_evidence",
-					"reason": reason,
-				},
+				details,
 			)
 		}
 		return ActionThink, nil
@@ -823,6 +1188,232 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 
 	// No tool calls — this is a final response.
 	return ActionFinish, nil
+}
+
+type textFallbackToolCall struct {
+	Name     string
+	Argument string
+	Selected bool
+}
+
+type textFallbackToolCallEnvelope struct {
+	ToolCall *struct {
+		Name      string          `json:"name"`
+		Params    json.RawMessage `json:"params"`
+		Arguments json.RawMessage `json:"arguments"`
+	} `json:"tool_call"`
+	ToolCalls []struct {
+		Name      string          `json:"name"`
+		Params    json.RawMessage `json:"params"`
+		Arguments json.RawMessage `json:"arguments"`
+	} `json:"tool_calls"`
+}
+
+func (l *Loop) applyTextFallbackToolCalls(ctx context.Context, req *llm.Request, resp *llm.Response) {
+	if resp == nil || len(resp.ToolCalls) > 0 || req == nil || len(req.Tools) == 0 {
+		return
+	}
+	call, ok := parseTextFallbackToolCall(resp.Content, req.Tools)
+	if !ok {
+		return
+	}
+	resp.ToolCalls = []llm.ToolCall{{
+		ID:   fmt.Sprintf("text_fallback_tool_call_%d", l.TurnCount()),
+		Type: "function",
+		Function: llm.ToolCallFunc{
+			Name:      call.Name,
+			Arguments: call.Argument,
+		},
+	}}
+	resp.Content = ""
+	resp.FinishReason = "tool_calls"
+	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+		status := "info"
+		reason := "text fallback tool call parsed"
+		if !call.Selected {
+			status = "warning"
+			reason = "text fallback tool call was not on selected tool surface"
+		}
+		obs.RecordEvent("text_fallback_tool_call_parsed", status,
+			reason,
+			"The model emitted the documented JSON fallback tool-call format. The framework converted it into the canonical tool-call path so selected-surface policy, execution, evidence, and diagnostics remain centralized.",
+			map[string]any{
+				"tool_name": call.Name,
+				"selected":  call.Selected,
+			},
+		)
+	}
+	log.Debug().
+		Str("tool", call.Name).
+		Bool("selected", call.Selected).
+		Msg("parsed text fallback tool call into canonical tool-call path")
+}
+
+func parseTextFallbackToolCall(content string, selected []llm.ToolDef) (textFallbackToolCall, bool) {
+	for _, candidate := range fallbackJSONCandidates(content) {
+		call, ok := parseTextFallbackToolCallCandidate(candidate, selected)
+		if ok {
+			return call, true
+		}
+	}
+	return textFallbackToolCall{}, false
+}
+
+func parseTextFallbackToolCallCandidate(candidate string, selected []llm.ToolDef) (textFallbackToolCall, bool) {
+	candidate = strings.TrimSpace(candidate)
+	if candidate == "" || !strings.Contains(candidate, "tool_call") {
+		return textFallbackToolCall{}, false
+	}
+	var env textFallbackToolCallEnvelope
+	if err := json.Unmarshal([]byte(candidate), &env); err != nil {
+		return textFallbackToolCall{}, false
+	}
+	if env.ToolCall != nil {
+		if call, ok := buildTextFallbackToolCall(env.ToolCall.Name, env.ToolCall.Params, env.ToolCall.Arguments, selected); ok {
+			return call, true
+		}
+	}
+	for _, item := range env.ToolCalls {
+		if call, ok := buildTextFallbackToolCall(item.Name, item.Params, item.Arguments, selected); ok {
+			return call, true
+		}
+	}
+	return textFallbackToolCall{}, false
+}
+
+func buildTextFallbackToolCall(name string, params, arguments json.RawMessage, selected []llm.ToolDef) (textFallbackToolCall, bool) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return textFallbackToolCall{}, false
+	}
+	args := fallbackToolArguments(params, arguments)
+	return textFallbackToolCall{
+		Name:     name,
+		Argument: args,
+		Selected: fallbackToolNameSelected(name, selected),
+	}, true
+}
+
+func fallbackToolArguments(params, arguments json.RawMessage) string {
+	raw := params
+	if len(raw) == 0 {
+		raw = arguments
+	}
+	if len(raw) == 0 {
+		return "{}"
+	}
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return "{}"
+	}
+	if strings.HasPrefix(trimmed, "\"") {
+		var unquoted string
+		if err := json.Unmarshal(raw, &unquoted); err == nil && strings.TrimSpace(unquoted) != "" {
+			return unquoted
+		}
+	}
+	return trimmed
+}
+
+func fallbackToolNameSelected(name string, selected []llm.ToolDef) bool {
+	for _, def := range selected {
+		if strings.EqualFold(strings.TrimSpace(def.Function.Name), strings.TrimSpace(name)) {
+			return true
+		}
+	}
+	return false
+}
+
+func fallbackJSONCandidates(content string) []string {
+	trimmed := strings.TrimSpace(content)
+	if trimmed == "" {
+		return nil
+	}
+	var candidates []string
+	for _, block := range fencedCodeBlocks(trimmed) {
+		if strings.Contains(block, "tool_call") {
+			candidates = append(candidates, block)
+		}
+	}
+	if strings.Contains(trimmed, "tool_call") {
+		candidates = append(candidates, balancedJSONObjectCandidates(trimmed)...)
+		if strings.HasPrefix(trimmed, "{") {
+			candidates = append(candidates, trimmed)
+		}
+	}
+	return candidates
+}
+
+func fencedCodeBlocks(content string) []string {
+	var blocks []string
+	remaining := content
+	for {
+		start := strings.Index(remaining, "```")
+		if start < 0 {
+			return blocks
+		}
+		afterStart := remaining[start+3:]
+		if newline := strings.Index(afterStart, "\n"); newline >= 0 {
+			afterStart = afterStart[newline+1:]
+		}
+		end := strings.Index(afterStart, "```")
+		if end < 0 {
+			return blocks
+		}
+		blocks = append(blocks, strings.TrimSpace(afterStart[:end]))
+		remaining = afterStart[end+3:]
+	}
+}
+
+func balancedJSONObjectCandidates(content string) []string {
+	var candidates []string
+	for idx := 0; idx < len(content); idx++ {
+		if content[idx] != '{' {
+			continue
+		}
+		if end, ok := balancedJSONObjectEnd(content[idx:]); ok {
+			candidate := strings.TrimSpace(content[idx : idx+end])
+			if strings.Contains(candidate, "tool_call") {
+				candidates = append(candidates, candidate)
+			}
+			idx += end - 1
+		}
+	}
+	return candidates
+}
+
+func balancedJSONObjectEnd(content string) (int, bool) {
+	depth := 0
+	inString := false
+	escaped := false
+	for idx, r := range content {
+		if inString {
+			if escaped {
+				escaped = false
+				continue
+			}
+			if r == '\\' {
+				escaped = true
+				continue
+			}
+			if r == '"' {
+				inString = false
+			}
+			continue
+		}
+		switch r {
+		case '"':
+			inString = true
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return idx + 1, true
+			}
+		}
+	}
+	return 0, false
 }
 
 func (l *Loop) reflect(ctx context.Context, session *Session) (Action, error) {
@@ -864,6 +1455,7 @@ func (l *Loop) reflect(ctx context.Context, session *Session) (Action, error) {
 	log.Debug().
 		Int("turn", turn).
 		Str("session", session.ID).
+		Str("llm", routeForInferenceOutcome(req.Model, "", "")).
 		Int("messages", len(req.Messages)).
 		Int("totof_observations", len(totof.AuthoritativeObservedResult)).
 		Int("totof_open_issues", len(totof.OpenIssues)).
@@ -881,9 +1473,12 @@ func (l *Loop) reflect(ctx context.Context, session *Session) (Action, error) {
 	if len(respSnippet) > 200 {
 		respSnippet = respSnippet[:200] + "…"
 	}
+	route := routeForInferenceOutcome(req.Model, resp.Provider, resp.Model)
 	log.Info().
 		Int("turn", turn).
 		Str("session", session.ID).
+		Str("llm", route).
+		Str("provider", resp.Provider).
 		Int("tool_calls", len(resp.ToolCalls)).
 		Int("content_len", len(resp.Content)).
 		Str("finish_reason", resp.FinishReason).
@@ -975,17 +1570,14 @@ func (l *Loop) reflect(ctx context.Context, session *Session) (Action, error) {
 		return ActionThink, nil
 	}
 
-	if continueNeeded, reason := reflectionMissingRequiredActionEvidence(session, trimmed); continueNeeded {
+	if continueNeeded, reason, details := reflectionMissingRequiredActionEvidence(session, trimmed); continueNeeded {
 		artifact := session.BuildContinuationArtifact(reason, continuationInstruction)
 		session.SetContinuationArtifact(&artifact)
 		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
 			obs.RecordEvent("reflection_continues_execution", "warning",
 				"post-observation reflection still lacks required action proof",
 				"The pipeline required action-specific proof for this turn, but the reflection response tried to finalize before that proof existed.",
-				map[string]any{
-					"source": "required_action_evidence",
-					"reason": reason,
-				},
+				details,
 			)
 		}
 		return ActionThink, nil
@@ -1035,20 +1627,59 @@ func reflectionOpenIssueStillRequiresExecution(openIssues []string, session *Ses
 	return false, ""
 }
 
-func reflectionMissingRequiredActionEvidence(session *Session, content string) (bool, string) {
+func reflectionMissingRequiredActionEvidence(session *Session, content string) (bool, string, map[string]any) {
 	if session == nil {
-		return false, ""
+		return false, "", nil
 	}
 	for _, required := range session.RequiredActionEvidence() {
-		switch strings.TrimSpace(required) {
+		operation := strings.TrimSpace(required)
+		switch operation {
 		case string(agenttools.OperationArtifactWrite):
-			if sessionHasArtifactWriteEvidence(session) || reflectionReportsConcreteActionBlock(content, session) {
+			proofPresent := sessionHasArtifactWriteEvidence(session)
+			blockerPresent := reflectionReportsConcreteActionBlock(content, session)
+			if proofPresent || blockerPresent {
 				continue
 			}
-			return true, "artifact-writing turn still lacks artifact-write proof; call the artifact-writing tool or report the concrete tool, policy, sandbox, provider, or filesystem blocker"
+			reason := "artifact-writing turn still lacks artifact-write proof; call the artifact-writing tool or report the concrete tool, policy, sandbox, provider, or filesystem blocker"
+			return true, reason, requiredActionEvidenceDetails(session, operation, proofPresent, blockerPresent, true, reason)
+		case string(agenttools.OperationWebRead):
+			proofPresent := sessionHasWebReadEvidence(session)
+			blockerPresent := reflectionReportsConcreteWebReadBlock(content, session)
+			if proofPresent || blockerPresent {
+				continue
+			}
+			reason := "live external-information turn still lacks web-read proof; call a selected web-read tool or report the concrete tool, policy, network, provider, or source blocker"
+			return true, reason, requiredActionEvidenceDetails(session, operation, proofPresent, blockerPresent, true, reason)
 		}
 	}
-	return false, ""
+	return false, "", nil
+}
+
+func requiredActionEvidenceDetails(session *Session, operation string, proofPresent, blockerPresent, continueExecution bool, reason string) map[string]any {
+	return map[string]any{
+		"source":                "required_action_evidence",
+		"required_operation":    operation,
+		"selected_tool_names":   selectedToolNamesForOperation(session, operation),
+		"proof_present":         proofPresent,
+		"blocker_present":       blockerPresent,
+		"continuation_decision": continueExecution,
+		"reason":                reason,
+	}
+}
+
+func selectedToolNamesForOperation(session *Session, operation string) []string {
+	names := selectedToolNamesForTurnSurface(session)
+	selected := make([]string, 0, len(names))
+	for _, name := range names {
+		if strings.TrimSpace(operation) == string(agenttools.OperationArtifactWrite) && agenttools.WritesPersistentArtifact(name) {
+			selected = append(selected, name)
+			continue
+		}
+		if agenttools.OperationClassForName(name) == agenttools.OperationClass(operation) {
+			selected = append(selected, name)
+		}
+	}
+	return selected
 }
 
 func sessionHasArtifactWriteEvidence(session *Session) bool {
@@ -1085,6 +1716,45 @@ func reflectionReportsConcreteActionBlock(content string, session *Session) bool
 			continue
 		}
 		if strings.HasPrefix(strings.TrimSpace(msg.Content), "Error:") {
+			return true
+		}
+	}
+	return false
+}
+
+func sessionHasWebReadEvidence(session *Session) bool {
+	if session == nil {
+		return false
+	}
+	for _, msg := range session.Messages() {
+		if msg.Role != "tool" || agenttools.OperationClassForName(msg.Name) != agenttools.OperationWebRead {
+			continue
+		}
+		if toolMessageLooksFailed(msg.Content) || strings.TrimSpace(msg.Content) == "" {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+func reflectionReportsConcreteWebReadBlock(content string, session *Session) bool {
+	lower := strings.ToLower(strings.TrimSpace(content))
+	if !containsAnyLower(lower, []string{
+		"error", "failed", "denied", "blocked", "not allowed", "policy", "network",
+		"dns", "lookup", "timeout", "timed out", "unauthorized", "captcha",
+		"unavailable", "couldn't", "could not", "cannot", "can't",
+	}) {
+		return false
+	}
+	if session == nil {
+		return false
+	}
+	for _, msg := range session.Messages() {
+		if msg.Role != "tool" || agenttools.OperationClassForName(msg.Name) != agenttools.OperationWebRead {
+			continue
+		}
+		if toolMessageLooksFailed(msg.Content) || strings.TrimSpace(msg.Content) == "" {
 			return true
 		}
 	}
@@ -1152,56 +1822,35 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 			return ActionFinish, nil
 		}
 		if l.shouldTerminateReadOnlyExploration(session, tc.Function.Name) {
-			streak := l.currentReadOnlyExplorationStreak()
-			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-				obs.RecordEvent("loop_terminated", "error",
-					"terminated exploratory read-only tool churn",
-					"The framework stopped repeated read-only exploration because the turn was not making execution progress.",
-					map[string]any{
-						"reason_code":         "exploratory_tool_churn",
-						"tool_name":           tc.Function.Name,
-						"operation_class":     string(agenttools.OperationClassForName(tc.Function.Name)),
-						"exploration_streak":  streak,
-						"repeat_threshold":    max(1, l.config.MaxReadOnlyExploration),
-						"task_intent":         session.TaskIntent(),
-						"task_planned_action": session.TaskPlannedAction(),
-					},
-				)
-				obs.SetSummaryField("termination_cause", "exploratory_tool_churn")
-				obs.SetSummaryField("primary_diagnosis", "exploratory_tool_churn")
-			}
-			l.terminate("loop terminated: exploratory read-only tool churn")
-			session.AddAssistantMessage(
-				"I stopped because this direct execution turn kept gathering context without taking action. The framework treated that as exploratory churn instead of continuing to spend tool calls.",
-				nil,
-			)
+			l.terminateReadOnlyExploration(ctx, session, tc)
 			return ActionFinish, nil
 		}
 
 		// Error dedup: suppress duplicate failed tool calls (Rust: should_suppress_duplicate).
+		// request_tools is exempt — it is a legitimate repeatable observe step whose
+		// repeated invocations with different names are valid and must not be suppressed.
+		// Cross-turn failures are folded in via priorFailedSourceCount: the loop is
+		// rebuilt per turn, so a web source that already failed permanently in earlier
+		// turns is invisible to the in-turn failedCalls map without this seed.
 		callKey := tc.Function.Name + ":" + tc.Function.Arguments
-		l.mu.Lock()
-		failCount := l.failedCalls[callKey]
-		l.mu.Unlock()
-		if failCount >= 2 {
-			l.resetReadOnlyExploration()
-			output := fmt.Sprintf("[Tool %s suppressed]: This call was already attempted and failed %d times", tc.Function.Name, failCount)
-			session.AddToolResult(tc.ID, tc.Function.Name, output, true)
-			l.recordToolExecution(ctx, ToolExecutionRecord{
-				TurnID:     core.TurnIDFromCtx(ctx),
-				ToolCallID: tc.ID,
-				ToolName:   tc.Function.Name,
-				Input:      tc.Function.Arguments,
-				Output:     output,
-				Status:     "suppressed",
-			})
-			log.Warn().Str("tool", tc.Function.Name).Int("failures", failCount).Msg("suppressing duplicate failed tool call")
+		failCount := l.failedToolCallCount(callKey) + priorFailedSourceCount(session, tc.Function.Name, tc.Function.Arguments)
+		if failCount >= 2 && tc.Function.Name != "request_tools" {
+			l.suppressDuplicateFailedToolCall(ctx, session, tc, failCount)
 			continue
 		}
-		if !toolAllowedForTurnSurface(session, tc.Function.Name) {
+		execToolName := l.resolveExecutableToolName(ctx, session, tc)
+		if !toolAllowedForTurnSurface(session, execToolName) {
 			l.resetReadOnlyExploration()
-			output := fmt.Sprintf("[Tool %s rejected]: this tool was not on the selected tool surface for the current turn", tc.Function.Name)
-			session.AddToolResult(tc.ID, tc.Function.Name, output, true)
+			// Enumerate the on-surface tools so a weaker model pivots to an
+			// available equivalent instead of dead-ending. Manual exercise
+			// 2026-06-10: deepseek-v4-flash reached for `bash` to list a vault
+			// directory, got a bare "not on the surface" rejection, and gave up —
+			// while `list_directory` was pinned and ready. A bare rejection tells
+			// the model nothing to pivot to; listing the surface lets it recover.
+			output := fmt.Sprintf("[Tool %s rejected]: this tool is not on the selected tool surface for this turn.", tc.Function.Name)
+			if avail := selectedToolNamesForTurnSurface(session); len(avail) > 0 {
+				output += " Use one of the tools available this turn instead: " + strings.Join(avail, ", ") + "."
+			}
 			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
 				obs.RecordEvent("tool_call_blocked", "error",
 					"tool call blocked outside the selected tool surface",
@@ -1213,159 +1862,93 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 					},
 				)
 			}
-			l.recordToolExecution(ctx, ToolExecutionRecord{
-				TurnID:     core.TurnIDFromCtx(ctx),
-				ToolCallID: tc.ID,
-				ToolName:   tc.Function.Name,
-				Input:      tc.Function.Arguments,
-				Output:     output,
-				Status:     "out_of_surface",
-			})
+			l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, "out_of_surface", true, 0)
+			continue
+		}
+		if shouldBlockArtifactWriteBeforeSourceRead(session, execToolName) {
+			sourceTools := selectedWebReadToolNamesForTurnSurface(session)
+			if sourceTools == "" {
+				sourceTools = "the selected source-read tool"
+			}
+			output := fmt.Sprintf("[Tool %s rejected]: this web-sourced artifact-writing turn must collect successful source-read evidence first; continue by calling %s with the operator-provided source URL", execToolName, sourceTools)
+			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+				obs.RecordEvent("tool_call_blocked", "warning",
+					"artifact write blocked before source-read proof",
+					"The framework enforced source-read before artifact-write proof for a web-sourced artifact turn.",
+					map[string]any{
+						"tool_call_id": tc.ID,
+						"tool_name":    execToolName,
+						"source_tools": sourceTools,
+					},
+				)
+			}
+			l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, "blocked_source_read_required", true, 0)
+			continue
+		}
+		if shouldBlockRedundantSourceReadForArtifactWrite(session, execToolName) {
+			writeTools := selectedArtifactWriteToolNamesForTurnSurface(session)
+			if writeTools == "" {
+				writeTools = "the selected artifact-writing tool"
+			}
+			output := fmt.Sprintf("[Tool %s rejected]: source-read evidence has already been collected for this artifact-writing turn; continue by calling %s and finalize only from typed artifact-write proof", execToolName, writeTools)
+			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+				obs.RecordEvent("tool_call_blocked", "warning",
+					"duplicate source-read blocked before artifact write",
+					"The framework stopped repeated source-read churn after successful source evidence and directed the turn to the selected artifact-write tool.",
+					map[string]any{
+						"tool_call_id": tc.ID,
+						"tool_name":    execToolName,
+						"write_tools":  writeTools,
+					},
+				)
+			}
+			l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, "blocked_duplicate_source_read", true, 0)
 			continue
 		}
 		// Execute the tool.
-		tool := l.tools.Get(tc.Function.Name)
+		tool := l.tools.Get(execToolName)
 		if tool == nil {
 			l.resetReadOnlyExploration()
-			session.AddToolResult(tc.ID, tc.Function.Name, "unknown tool", true)
-			l.recordToolExecution(ctx, ToolExecutionRecord{
-				TurnID:     core.TurnIDFromCtx(ctx),
-				ToolCallID: tc.ID,
-				ToolName:   tc.Function.Name,
-				Input:      tc.Function.Arguments,
-				Output:     "unknown tool",
-				Status:     "unknown_tool",
-			})
+			l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, "unknown tool", "unknown_tool", true, 0)
 			continue
 		}
 
-		tctx := &ToolContext{
-			SessionID:              session.ID,
-			AgentID:                session.AgentID,
-			AgentName:              session.AgentName,
-			Workspace:              session.Workspace,
-			PathAnchor:             singleInspectionRoot(session),
-			DestinationRoot:        session.DestinationTargetRoot(),
-			AllowedPaths:           session.AllowedPaths,
-			ProtectedReadOnlyPaths: session.SourceArtifacts(),
-			Channel:                session.Channel,
-			RecipientID:            session.ReplyRecipient,
-			Store:                  l.store,
-		}
+		tctx := l.buildToolContext(session)
+		tctx.RequestTools = buildRequestToolsHook(ctx, session, l.tools, nil)
 
 		normFactory := l.normalizer
 		if normFactory == nil {
 			normFactory = agenttools.NewNormalizationFactory()
 		}
-		callNorm := normFactory.NormalizeToolCall(agenttools.ToolCallNormalizationInput{
-			ToolName:      tc.Function.Name,
-			RawArguments:  tc.Function.Arguments,
-			RequestModel:  "",
-			ResponseModel: "",
-			Provider:      "",
-		})
-		switch callNorm.Disposition {
-		case agenttools.NormalizationQualifiedTransform:
-			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-				obs.RecordEvent("tool_call_normalized", "warning",
-					"tool-call arguments normalized before execution",
-					"The framework repaired malformed tool-call arguments before executing the tool.",
-					map[string]any{
-						"tool_call_id":  tc.ID,
-						"tool_name":     tc.Function.Name,
-						"transformer":   callNorm.Transformer,
-						"fidelity":      string(callNorm.Fidelity),
-						"disposition":   string(callNorm.Disposition),
-						"original_args": tc.Function.Arguments,
-					},
-				)
-			}
-		case agenttools.NormalizationTransformFailed, agenttools.NormalizationNoQualifiedTransformer:
-			l.resetReadOnlyExploration()
-			output := "[Tool " + tc.Function.Name + " rejected]: malformed structured arguments could not be normalized before execution"
-			if callNorm.Reason != "" {
-				output += " (" + callNorm.Reason + ")"
-			}
-			session.AddToolResult(tc.ID, tc.Function.Name, output, true)
-			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-				obs.RecordEvent("tool_call_normalization_failed", "error",
-					"tool-call arguments were rejected before execution",
-					"The framework blocked a malformed tool call because it could not normalize the structured arguments safely.",
-					map[string]any{
-						"tool_call_id": tc.ID,
-						"tool_name":    tc.Function.Name,
-						"transformer":  callNorm.Transformer,
-						"fidelity":     string(callNorm.Fidelity),
-						"disposition":  string(callNorm.Disposition),
-						"reason":       callNorm.Reason,
-						"raw_args":     tc.Function.Arguments,
-					},
-				)
-			}
-			l.recordToolExecution(ctx, ToolExecutionRecord{
-				TurnID:     core.TurnIDFromCtx(ctx),
-				ToolCallID: tc.ID,
-				ToolName:   tc.Function.Name,
-				Input:      tc.Function.Arguments,
-				Output:     output,
-				Status:     "invalid_arguments",
-			})
+		execArgs, ok := l.normalizeToolExecutionArgs(ctx, session, tc, execToolName, tctx, normFactory)
+		if !ok {
 			continue
 		}
-
-		execArgs := callNorm.Arguments
-		if execArgs == "" {
-			execArgs = tc.Function.Arguments
-		}
-		if normalizedArgs, changed := tctx.NormalizeAllowedFilesystemPathAliases(tc.Function.Name, execArgs); changed {
-			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-				obs.RecordEvent("tool_call_path_alias_normalized", "info",
-					"filesystem path alias normalized before policy",
-					"The framework canonicalized an operator-facing filesystem path alias to an allowed absolute path before policy evaluation and tool execution.",
-					map[string]any{
-						"tool_call_id":  tc.ID,
-						"tool_name":     tc.Function.Name,
-						"original_args": execArgs,
-						"normalized":    normalizedArgs,
-					},
-				)
-			}
-			execArgs = normalizedArgs
-		}
-		if output, blocked := validateMutationToolContract(tc.Function.Name, execArgs, session); blocked {
+		if output, blocked := validateMutationToolContract(execToolName, execArgs, session); blocked {
 			l.resetReadOnlyExploration()
-			session.AddToolResult(tc.ID, tc.Function.Name, output, true)
 			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
 				obs.RecordEvent("tool_call_contract_blocked", "warning",
 					"state-changing tool call blocked by mutation contract",
 					"The framework rejected a state-changing tool call whose required payload was not grounded in the operator request or recent session context.",
 					map[string]any{
 						"tool_call_id": tc.ID,
-						"tool_name":    tc.Function.Name,
+						"tool_name":    execToolName,
 						"reason_code":  "ungrounded_mutation_payload",
 					},
 				)
 			}
-			l.recordToolExecution(ctx, ToolExecutionRecord{
-				TurnID:     core.TurnIDFromCtx(ctx),
-				ToolCallID: tc.ID,
-				ToolName:   tc.Function.Name,
-				Input:      execArgs,
-				Output:     output,
-				Status:     "invalid_arguments",
-			})
+			l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, "invalid_arguments", true, 0)
 			continue
 		}
-		replayFingerprint := agenttools.ReplayFingerprintForCall(tc.Function.Name, execArgs)
+		replayFingerprint := agenttools.ReplayFingerprintForCall(execToolName, execArgs)
 		l.mu.Lock()
 		successCount := l.successfulCalls[replayFingerprint.Key]
 		l.mu.Unlock()
-		if historyCount := successfulReplayCount(session, tc.Function.Name, replayFingerprint); historyCount > successCount {
+		if historyCount := successfulReplayCount(session, execToolName, replayFingerprint); historyCount > successCount {
 			successCount = historyCount
 		}
-		if successCount > 0 && agenttools.RequiresReplayProtection(tc.Function.Name) {
-			output := fmt.Sprintf("[Tool %s suppressed]: duplicate replay of a successful side-effecting call was blocked to avoid repeating non-idempotent work", tc.Function.Name)
-			session.AddToolResult(tc.ID, tc.Function.Name, output, false)
+		if successCount > 0 && agenttools.RequiresReplayProtection(execToolName) {
+			output := fmt.Sprintf("[Tool %s suppressed]: duplicate replay of a successful side-effecting call was blocked to avoid repeating non-idempotent work", execToolName)
 			replayReason := "a prior successful execution made the duplicate call replay-risky"
 			if replayFingerprint.Resource != "" {
 				replayReason = fmt.Sprintf("a prior successful execution already mutated %s in this turn", replayFingerprint.Resource)
@@ -1377,7 +1960,7 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 					"The framework blocked a repeated side-effecting tool call after an earlier success to avoid replaying non-idempotent work.",
 					map[string]any{
 						"tool_call_id":         tc.ID,
-						"tool_name":            tc.Function.Name,
+						"tool_name":            execToolName,
 						"prior_success_count":  successCount,
 						"requires_protection":  true,
 						"replay_policy_source": "tool_semantics",
@@ -1387,95 +1970,20 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 					},
 				)
 			}
-			l.recordToolExecution(ctx, ToolExecutionRecord{
-				TurnID:     core.TurnIDFromCtx(ctx),
-				ToolCallID: tc.ID,
-				ToolName:   tc.Function.Name,
-				Input:      execArgs,
-				Output:     output,
-				Status:     "suppressed_replay",
-			})
+			l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, "suppressed_replay", false, 0)
 			log.Warn().
-				Str("tool", tc.Function.Name).
+				Str("tool", execToolName).
 				Str("protected_resource", replayFingerprint.Resource).
 				Int("prior_successes", successCount).
 				Msg("suppressing duplicate successful side-effecting tool call")
 			continue
 		}
 
-		// Approval gating. Blocked tools are rejected outright; gated
-		// tools currently log a warning and proceed (the human-approval
-		// flow is owned by the API/UX layer in pipeline). This is the
-		// single authoritative call site for `policy.ApprovalManager.
-		// ClassifyTool` — the loop must consult the manager before the
-		// policy engine so blocked tools never reach the registry, and
-		// before recording a "denied" outcome that mixes blocked with
-		// policy-denied semantics.
-		if l.approvals != nil {
-			switch l.approvals.ClassifyTool(tc.Function.Name) {
-			case policy.ToolBlocked:
-				l.resetReadOnlyExploration()
-				output := policy.FormatBlockedToolResult(tc.Function.Name)
-				session.AddToolResult(tc.ID, tc.Function.Name, output, true)
-				if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-					obs.RecordEvent("tool_call_blocked_by_approval", "error",
-						"tool call blocked by approval policy",
-						"The framework rejected a tool call because the operator listed the tool under approvals.blocked_tools.",
-						map[string]any{
-							"tool_call_id": tc.ID,
-							"tool_name":    tc.Function.Name,
-							"reason_code":  "tool_blocked",
-						},
-					)
-				}
-				l.recordToolExecution(ctx, ToolExecutionRecord{
-					TurnID:     core.TurnIDFromCtx(ctx),
-					ToolCallID: tc.ID,
-					ToolName:   tc.Function.Name,
-					Input:      execArgs,
-					Output:     output,
-					Status:     "blocked",
-				})
-				log.Warn().Str("tool", tc.Function.Name).Str("session", session.ID).Msg("tool call blocked by approval classification")
-				continue
-			case policy.ToolGated:
-				if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-					obs.RecordEvent("tool_call_gated", "warning",
-						"gated tool executed without explicit approval",
-						"The framework executed a tool that was configured as gated. Until human-in-the-loop approvals are wired through the API layer, gated tools proceed with a warning so the operator sees the call in audit logs.",
-						map[string]any{
-							"tool_call_id": tc.ID,
-							"tool_name":    tc.Function.Name,
-							"reason_code":  "tool_gated",
-						},
-					)
-				}
-				log.Warn().Str("tool", tc.Function.Name).Str("session", session.ID).Msg("gated tool executed without explicit approval flow")
-			}
+		if l.enforceApprovalGate(ctx, session, tc, execToolName, execArgs) {
+			continue
 		}
-
-		// Policy check.
-		if l.policy != nil {
-			decision := l.policy.EvaluateWithTools(&policy.ToolCallRequest{
-				ToolName:  tc.Function.Name,
-				Arguments: execArgs,
-				Authority: session.Authority,
-			}, l.tools)
-			if decision.Denied() {
-				l.resetReadOnlyExploration()
-				result := policy.FormatDeniedToolResult(tc.Function.Name, decision, session.Authority, session.SecurityClaim)
-				session.AddToolResult(tc.ID, tc.Function.Name, result, true)
-				l.recordToolExecution(ctx, ToolExecutionRecord{
-					TurnID:     core.TurnIDFromCtx(ctx),
-					ToolCallID: tc.ID,
-					ToolName:   tc.Function.Name,
-					Input:      execArgs,
-					Output:     result,
-					Status:     "denied",
-				})
-				log.Warn().Str("tool", tc.Function.Name).Str("reason", decision.Reason).Str("session", session.ID).Msg("tool call denied by policy")
-				continue
-			}
+		if l.enforceToolPolicy(ctx, session, tc, execToolName, execArgs) {
+			continue
 		}
 
 		toolStart := time.Now()
@@ -1485,32 +1993,14 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		if err != nil {
 			l.resetReadOnlyExploration()
 			// Record failure for error dedup.
-			l.mu.Lock()
-			l.failedCalls[callKey]++
-			l.traceEntries = append(l.traceEntries, ReactTraceEntry{
-				ToolName:      tc.Function.Name,
-				DurationMs:    toolDuration,
-				Success:       false,
-				ResultSummary: truncate(err.Error(), 120),
-				Source:        "builtin",
-			})
-			l.mu.Unlock()
+			l.recordFailedToolTrace(callKey, execToolName, toolDuration, err)
 			output := fmt.Sprintf("error: %v", err)
-			session.AddToolResult(tc.ID, tc.Function.Name, output, true)
-			l.recordToolExecution(ctx, ToolExecutionRecord{
-				TurnID:     core.TurnIDFromCtx(ctx),
-				ToolCallID: tc.ID,
-				ToolName:   tc.Function.Name,
-				Input:      execArgs,
-				Output:     output,
-				Status:     "error",
-				DurationMs: toolDuration,
-			})
+			l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, "error", true, toolDuration)
 			continue
 		}
 
 		resultNorm := normFactory.NormalizeToolResult(agenttools.ToolResultNormalizationInput{
-			ToolName:      tc.Function.Name,
+			ToolName:      execToolName,
 			Result:        result,
 			RequestModel:  "",
 			ResponseModel: "",
@@ -1523,7 +2013,7 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 					"The framework normalized tool output before it was fed back into the model context.",
 					map[string]any{
 						"tool_call_id": tc.ID,
-						"tool_name":    tc.Function.Name,
+						"tool_name":    execToolName,
 						"transformer":  resultNorm.Transformer,
 						"fidelity":     string(resultNorm.Fidelity),
 						"disposition":  string(resultNorm.Disposition),
@@ -1539,25 +2029,16 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		if l.injection != nil {
 			score := l.injection.ScanOutput(result.Output)
 			if score.IsBlocked() {
-				log.Warn().Str("tool", tc.Function.Name).Float64("score", float64(score)).Msg("injection in tool output")
+				log.Warn().Str("tool", execToolName).Float64("score", float64(score)).Msg("injection in tool output")
 				result.Output = "[Tool output filtered: potential injection detected]"
 			}
 		}
 
-		// Record in flight recorder.
-		l.mu.Lock()
-		l.traceEntries = append(l.traceEntries, ReactTraceEntry{
-			ToolName:      tc.Function.Name,
-			DurationMs:    toolDuration,
-			Success:       true,
-			ResultSummary: truncate(result.Output, 120),
-			Source:        result.Source,
-		})
-		l.mu.Unlock()
+		l.recordSuccessfulToolTrace(execToolName, toolDuration, result)
 
-		session.AddToolResultWithMetadata(tc.ID, tc.Function.Name, result.Output, result.Metadata, false)
-		if agenttools.RequiresReplayProtection(tc.Function.Name) {
-			successFingerprint := agenttools.ReplayFingerprintForResult(tc.Function.Name, execArgs, result.Metadata)
+		session.AddToolResultWithMetadata(tc.ID, execToolName, result.Output, result.Metadata, false)
+		if agenttools.RequiresReplayProtection(execToolName) {
+			successFingerprint := agenttools.ReplayFingerprintForResult(execToolName, execArgs, result.Metadata)
 			key := successFingerprint.Key
 			if key == "" {
 				key = replayFingerprint.Key
@@ -1566,11 +2047,11 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 			l.successfulCalls[key]++
 			l.mu.Unlock()
 		}
-		l.noteToolOutcome(session, tc.Function.Name, result)
+		l.noteToolOutcome(session, execToolName, result)
 		l.recordToolExecution(ctx, ToolExecutionRecord{
 			TurnID:     core.TurnIDFromCtx(ctx),
 			ToolCallID: tc.ID,
-			ToolName:   tc.Function.Name,
+			ToolName:   execToolName,
 			Input:      execArgs,
 			Output:     result.Output,
 			Status:     "success",
@@ -1579,6 +2060,293 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 	}
 
 	return ActionObserve, nil
+}
+
+func (l *Loop) enforceApprovalGate(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string) bool {
+	if l.approvals == nil {
+		return false
+	}
+	// Blocked tools are rejected outright; gated tools currently log a warning
+	// and proceed until the API/UX human-approval flow is wired through.
+	switch l.approvals.ClassifyTool(execToolName) {
+	case policy.ToolBlocked:
+		l.resetReadOnlyExploration()
+		output := policy.FormatBlockedToolResult(execToolName)
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("tool_call_blocked_by_approval", "error",
+				"tool call blocked by approval policy",
+				"The framework rejected a tool call because the operator listed the tool under approvals.blocked_tools.",
+				map[string]any{
+					"tool_call_id": tc.ID,
+					"tool_name":    execToolName,
+					"reason_code":  "tool_blocked",
+				},
+			)
+		}
+		l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, "blocked", true, 0)
+		log.Warn().Str("tool", execToolName).Str("session", session.ID).Msg("tool call blocked by approval classification")
+		return true
+	case policy.ToolGated:
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("tool_call_gated", "warning",
+				"gated tool executed without explicit approval",
+				"The framework executed a tool that was configured as gated. Until human-in-the-loop approvals are wired through the API layer, gated tools proceed with a warning so the operator sees the call in audit logs.",
+				map[string]any{
+					"tool_call_id": tc.ID,
+					"tool_name":    execToolName,
+					"reason_code":  "tool_gated",
+				},
+			)
+		}
+		log.Warn().Str("tool", execToolName).Str("session", session.ID).Msg("gated tool executed without explicit approval flow")
+	}
+	return false
+}
+
+func (l *Loop) enforceToolPolicy(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string) bool {
+	if l.policy == nil {
+		return false
+	}
+	decision := l.policy.EvaluateWithTools(&policy.ToolCallRequest{
+		ToolName:  execToolName,
+		Arguments: execArgs,
+		Authority: session.Authority,
+	}, l.tools)
+	if !decision.Denied() {
+		return false
+	}
+	l.resetReadOnlyExploration()
+	result := policy.FormatDeniedToolResult(execToolName, decision, session.Authority, session.SecurityClaim)
+	l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, result, "denied", true, 0)
+	log.Warn().Str("tool", execToolName).Str("reason", decision.Reason).Str("session", session.ID).Msg("tool call denied by policy")
+	return true
+}
+
+func (l *Loop) recordFailedToolTrace(callKey, execToolName string, toolDuration int64, err error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.failedCalls[callKey]++
+	l.traceEntries = append(l.traceEntries, ReactTraceEntry{
+		ToolName:      execToolName,
+		DurationMs:    toolDuration,
+		Success:       false,
+		ResultSummary: truncate(err.Error(), 120),
+		Source:        "builtin",
+	})
+}
+
+func (l *Loop) recordSuccessfulToolTrace(execToolName string, toolDuration int64, result *ToolResult) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.traceEntries = append(l.traceEntries, ReactTraceEntry{
+		ToolName:      execToolName,
+		DurationMs:    toolDuration,
+		Success:       true,
+		ResultSummary: truncate(result.Output, 120),
+		Source:        result.Source,
+	})
+}
+
+func (l *Loop) resolveExecutableToolName(ctx context.Context, session *Session, tc llm.ToolCall) string {
+	execToolName := tc.Function.Name
+	if canonicalName, changed := agenttools.CanonicalToolNameForSelectedSurface(tc.Function.Name, selectedToolNamesForTurnSurface(session)); changed {
+		execToolName = canonicalName
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("tool_call_name_alias_normalized", "info",
+				"tool-call name alias normalized before execution",
+				"The framework mapped a model-facing tool alias to the selected canonical tool before selected-surface enforcement.",
+				map[string]any{
+					"tool_call_id": tc.ID,
+					"requested":    tc.Function.Name,
+					"canonical":    execToolName,
+				},
+			)
+		}
+	}
+	if canonicalName, changed := agenttools.CanonicalSourceReadToolForExpectedURL(execToolName, selectedToolNamesForTurnSurface(session), session.ExpectedSourceURLs()); changed {
+		previousToolName := execToolName
+		execToolName = canonicalName
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("tool_call_source_read_tool_normalized", "info",
+				"direct URL source-read routed to canonical fetch tool",
+				"The framework mapped a source-read search call to the selected URL-fetching tool because the operator supplied an explicit source URL.",
+				map[string]any{
+					"tool_call_id": tc.ID,
+					"requested":    previousToolName,
+					"canonical":    execToolName,
+				},
+			)
+		}
+	}
+	return execToolName
+}
+
+// buildRequestToolsHook returns the request_tools hydration closure for a turn.
+// It resolves names against the full registry, appends matching defs to the
+// session's selected set (dedup, no drop), and reports unknown names. The next
+// BuildRequest reflects the grown set (ContextBuilder refreshes from the session).
+func buildRequestToolsHook(_ context.Context, session *Session, reg *ToolRegistry, _ *llm.EmbeddingClient) func([]string) ([]string, []string) {
+	return func(names []string) (loaded, unknown []string) {
+		current := session.SelectedToolDefs()
+		have := make(map[string]struct{}, len(current))
+		for _, d := range current {
+			have[d.Function.Name] = struct{}{}
+		}
+		for _, name := range names {
+			name = strings.TrimSpace(name)
+			// Resolve bare names (e.g. browser_navigate) to the unique registered
+			// namespaced MCP tool (mcp__playwright__browser_navigate). Returns ""
+			// when unknown or ambiguous, so we never hydrate the wrong tool.
+			canonical := reg.ResolveName(name)
+			if canonical == "" {
+				unknown = append(unknown, name)
+				continue
+			}
+			if _, dup := have[canonical]; !dup {
+				current = append(current, reg.DefFor(canonical))
+				have[canonical] = struct{}{}
+			}
+			loaded = append(loaded, canonical)
+		}
+		session.SetSelectedToolDefs(current)
+		return loaded, unknown
+	}
+}
+
+func (l *Loop) buildToolContext(session *Session) *ToolContext {
+	return &ToolContext{
+		SessionID:              session.ID,
+		AgentID:                session.AgentID,
+		AgentName:              session.AgentName,
+		Workspace:              session.Workspace,
+		PathAnchor:             singleInspectionRoot(session),
+		DestinationRoot:        session.DestinationTargetRoot(),
+		ExpectedArtifactPaths:  session.ExpectedArtifactPaths(),
+		ExpectedSourceURLs:     session.ExpectedSourceURLs(),
+		AllowedPaths:           session.AllowedPaths,
+		ProtectedReadOnlyPaths: session.SourceArtifacts(),
+		Channel:                session.Channel,
+		RecipientID:            session.ReplyRecipient,
+		Store:                  l.store,
+	}
+}
+
+func (l *Loop) normalizeToolExecutionArgs(ctx context.Context, session *Session, tc llm.ToolCall, execToolName string, tctx *ToolContext, normFactory *agenttools.NormalizationFactory) (string, bool) {
+	callNorm := normFactory.NormalizeToolCall(agenttools.ToolCallNormalizationInput{
+		ToolName:      execToolName,
+		RawArguments:  tc.Function.Arguments,
+		RequestModel:  "",
+		ResponseModel: "",
+		Provider:      "",
+	})
+	switch callNorm.Disposition {
+	case agenttools.NormalizationQualifiedTransform:
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("tool_call_normalized", "warning",
+				"tool-call arguments normalized before execution",
+				"The framework repaired malformed tool-call arguments before executing the tool.",
+				map[string]any{
+					"tool_call_id":  tc.ID,
+					"tool_name":     execToolName,
+					"transformer":   callNorm.Transformer,
+					"fidelity":      string(callNorm.Fidelity),
+					"disposition":   string(callNorm.Disposition),
+					"original_args": tc.Function.Arguments,
+				},
+			)
+		}
+	case agenttools.NormalizationTransformFailed, agenttools.NormalizationNoQualifiedTransformer:
+		l.resetReadOnlyExploration()
+		output := "[Tool " + execToolName + " rejected]: malformed structured arguments could not be normalized before execution"
+		if callNorm.Reason != "" {
+			output += " (" + callNorm.Reason + ")"
+		}
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("tool_call_normalization_failed", "error",
+				"tool-call arguments were rejected before execution",
+				"The framework blocked a malformed tool call because it could not normalize the structured arguments safely.",
+				map[string]any{
+					"tool_call_id": tc.ID,
+					"tool_name":    execToolName,
+					"transformer":  callNorm.Transformer,
+					"fidelity":     string(callNorm.Fidelity),
+					"disposition":  string(callNorm.Disposition),
+					"reason":       callNorm.Reason,
+					"raw_args":     tc.Function.Arguments,
+				},
+			)
+		}
+		l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, "invalid_arguments", true, 0)
+		return "", false
+	}
+
+	execArgs := callNorm.Arguments
+	if execArgs == "" {
+		execArgs = tc.Function.Arguments
+	}
+	normalizers := []struct {
+		event           string
+		status          string
+		operatorSummary string
+		userSummary     string
+		normalize       func(string, string) (string, bool)
+	}{
+		{
+			event:           "tool_call_source_read_args_normalized",
+			status:          "info",
+			operatorSummary: "source-read tool arguments completed from operator URL",
+			userSummary:     "The framework filled a missing source-read target from the current turn's explicit operator-provided URL before policy evaluation and tool execution.",
+			normalize:       tctx.NormalizeSourceReadArguments,
+		},
+		{
+			event:           "tool_call_artifact_write_args_normalized",
+			status:          "warning",
+			operatorSummary: "artifact-write tool arguments normalized before execution",
+			userSummary:     "The framework repaired a malformed artifact-write argument shape using the current turn's operator-specified destination before policy evaluation and tool execution.",
+			normalize:       tctx.NormalizeArtifactWriteArguments,
+		},
+		{
+			event:           "tool_call_path_alias_normalized",
+			status:          "info",
+			operatorSummary: "filesystem path alias normalized before policy",
+			userSummary:     "The framework canonicalized an operator-facing filesystem path alias to an allowed absolute path before policy evaluation and tool execution.",
+			normalize:       tctx.NormalizeAllowedFilesystemPathAliases,
+		},
+		{
+			event:           "tool_call_memory_recall_args_normalized",
+			status:          "info",
+			operatorSummary: "memory-recall query completed from current turn",
+			userSummary:     "The framework filled a missing memory-recall query from the current user request before policy evaluation and tool execution.",
+			normalize: func(toolName, args string) (string, bool) {
+				return normalizeMemoryRecallArgsFromSession(toolName, args, session)
+			},
+		},
+		{
+			event:           "tool_call_cron_alias_normalized",
+			status:          "info",
+			operatorSummary: "cron create arguments normalized from session context",
+			userSummary:     "The framework filled missing cron create fields from an explicit recent user-defined alias before policy evaluation and tool execution.",
+			normalize: func(toolName, args string) (string, bool) {
+				return normalizeCronCreateArgsFromSession(toolName, args, session)
+			},
+		},
+	}
+	for _, stage := range normalizers {
+		normalizedArgs, changed := stage.normalize(execToolName, execArgs)
+		if !changed {
+			continue
+		}
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent(stage.event, stage.status, stage.operatorSummary, stage.userSummary, map[string]any{
+				"tool_call_id":  tc.ID,
+				"tool_name":     execToolName,
+				"original_args": execArgs,
+				"normalized":    normalizedArgs,
+			})
+		}
+		execArgs = normalizedArgs
+	}
+	return execArgs, true
 }
 
 func singleInspectionRoot(session *Session) string {
@@ -1590,6 +2358,65 @@ func singleInspectionRoot(session *Session) string {
 		return ""
 	}
 	return strings.TrimSpace(roots[0])
+}
+
+func (l *Loop) terminateReadOnlyExploration(ctx context.Context, session *Session, tc llm.ToolCall) {
+	streak := l.currentReadOnlyExplorationStreak()
+	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+		obs.RecordEvent("loop_terminated", "error",
+			"terminated exploratory read-only tool churn",
+			"The framework stopped repeated read-only exploration because the turn was not making execution progress.",
+			map[string]any{
+				"reason_code":         "exploratory_tool_churn",
+				"tool_name":           tc.Function.Name,
+				"operation_class":     string(agenttools.OperationClassForName(tc.Function.Name)),
+				"exploration_streak":  streak,
+				"repeat_threshold":    max(1, l.config.MaxReadOnlyExploration),
+				"task_intent":         session.TaskIntent(),
+				"task_planned_action": session.TaskPlannedAction(),
+			},
+		)
+		obs.SetSummaryField("termination_cause", "exploratory_tool_churn")
+		obs.SetSummaryField("primary_diagnosis", "exploratory_tool_churn")
+	}
+	l.terminate("loop terminated: exploratory read-only tool churn")
+	session.AddAssistantMessage(
+		"I stopped because this direct execution turn kept gathering context without taking action. The framework treated that as exploratory churn instead of continuing to spend tool calls.",
+		nil,
+	)
+}
+
+func (l *Loop) failedToolCallCount(callKey string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.failedCalls[callKey]
+}
+
+// priorFailedSourceCount returns how many times this web-read call's normalized
+// source already failed permanently in earlier turns of the session. The count
+// is DB-rehydrated by the pipeline at turn start (the per-turn loop cannot see
+// cross-turn repeats on its own). Returns 0 for non-web tools, calls with no
+// resolvable source, or sources with no prior permanent failures.
+func priorFailedSourceCount(session *Session, toolName, args string) int {
+	if session == nil {
+		return 0
+	}
+	prior := session.PriorFailedSources()
+	if len(prior) == 0 {
+		return 0
+	}
+	fingerprint, ok := agenttools.WebSourceFingerprint(toolName, args)
+	if !ok {
+		return 0
+	}
+	return prior[fingerprint]
+}
+
+func (l *Loop) suppressDuplicateFailedToolCall(ctx context.Context, session *Session, tc llm.ToolCall, failCount int) {
+	l.resetReadOnlyExploration()
+	output := fmt.Sprintf("[Tool %s suppressed]: This call was already attempted and failed %d times", tc.Function.Name, failCount)
+	l.addToolResultAndRecord(ctx, session, tc, tc.Function.Name, tc.Function.Arguments, output, "suppressed", true, 0)
+	log.Warn().Str("tool", tc.Function.Name).Int("failures", failCount).Msg("suppressing duplicate failed tool call")
 }
 
 func toolAllowedForTurnSurface(session *Session, toolName string) bool {
@@ -1610,6 +2437,138 @@ func toolAllowedForTurnSurface(session *Session, toolName string) bool {
 		}
 	}
 	return false
+}
+
+func selectedToolNamesForTurnSurface(session *Session) []string {
+	if session == nil {
+		return nil
+	}
+	selected := session.SelectedToolDefs()
+	names := make([]string, 0, len(selected))
+	for _, def := range selected {
+		if name := strings.TrimSpace(def.Function.Name); name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+func constrainRequestToolsForArtifactWritePhase(session *Session, req *llm.Request) (string, bool) {
+	if session == nil || req == nil {
+		return "", false
+	}
+	if len(session.ExpectedArtifactPaths()) == 0 || !sessionRequiresArtifactWriteEvidence(session) {
+		return "", false
+	}
+	sourceURLs := session.ExpectedSourceURLs()
+	sourceEvidenceComplete := len(sourceURLs) == 0 || hasSuccessfulWebReadToolMessage(session)
+	if !sourceEvidenceComplete || hasSuccessfulArtifactWriteToolMessage(session) {
+		return "", false
+	}
+	writeTools := make([]llm.ToolDef, 0, len(req.Tools))
+	for _, def := range req.Tools {
+		if agenttools.WritesPersistentArtifact(strings.TrimSpace(def.Function.Name)) {
+			writeTools = append(writeTools, def)
+		}
+	}
+	if len(writeTools) == 0 || len(writeTools) == len(req.Tools) {
+		return "", false
+	}
+	req.Tools = writeTools
+	if len(sourceURLs) > 0 {
+		return "Source-read evidence has already been collected for this web-sourced artifact turn. The next valid action is a selected artifact-write tool call that produces typed artifact_write proof; final prose alone does not close this turn.", true
+	}
+	return "This artifact-authoring turn has a known destination path. The next valid action is a selected artifact-write tool call that produces typed artifact_write proof; final prose alone does not close this turn.", true
+}
+
+func sessionRequiresArtifactWriteEvidence(session *Session) bool {
+	if session == nil {
+		return false
+	}
+	for _, required := range session.RequiredActionEvidence() {
+		if strings.TrimSpace(required) == string(agenttools.OperationArtifactWrite) {
+			return true
+		}
+	}
+	return false
+}
+
+func selectedArtifactWriteToolNamesForTurnSurface(session *Session) string {
+	names := selectedToolNamesForTurnSurface(session)
+	selected := make([]string, 0, len(names))
+	for _, name := range names {
+		if agenttools.WritesPersistentArtifact(name) {
+			selected = append(selected, name)
+		}
+	}
+	return strings.Join(selected, " or ")
+}
+
+func selectedWebReadToolNamesForTurnSurface(session *Session) string {
+	names := selectedToolNamesForTurnSurface(session)
+	selected := make([]string, 0, len(names))
+	for _, name := range names {
+		if agenttools.OperationClassForName(name) == agenttools.OperationWebRead {
+			selected = append(selected, name)
+		}
+	}
+	return strings.Join(selected, " or ")
+}
+
+func shouldBlockArtifactWriteBeforeSourceRead(session *Session, toolName string) bool {
+	if session == nil || !agenttools.WritesPersistentArtifact(toolName) {
+		return false
+	}
+	if len(session.ExpectedSourceURLs()) == 0 || len(session.ExpectedArtifactPaths()) == 0 {
+		return false
+	}
+	return !hasSuccessfulWebReadToolMessage(session)
+}
+
+func shouldBlockRedundantSourceReadForArtifactWrite(session *Session, toolName string) bool {
+	if session == nil || agenttools.OperationClassForName(toolName) != agenttools.OperationWebRead {
+		return false
+	}
+	if len(session.ExpectedSourceURLs()) == 0 || len(session.ExpectedArtifactPaths()) == 0 {
+		return false
+	}
+	if hasSuccessfulArtifactWriteToolMessage(session) {
+		return false
+	}
+	return hasSuccessfulWebReadToolMessage(session)
+}
+
+func hasSuccessfulWebReadToolMessage(session *Session) bool {
+	for _, msg := range session.Messages() {
+		if msg.Role != "tool" || agenttools.OperationClassForName(msg.Name) != agenttools.OperationWebRead {
+			continue
+		}
+		if !toolMessageLooksFailed(msg.Content) && strings.TrimSpace(msg.Content) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func hasSuccessfulArtifactWriteToolMessage(session *Session) bool {
+	for _, msg := range session.Messages() {
+		if msg.Role != "tool" || !agenttools.WritesPersistentArtifact(msg.Name) {
+			continue
+		}
+		if !toolMessageLooksFailed(msg.Content) && strings.Contains(msg.Content, `"proof_type":"artifact_write"`) {
+			return true
+		}
+	}
+	return false
+}
+
+func toolMessageLooksFailed(content string) bool {
+	lower := strings.ToLower(strings.TrimSpace(content))
+	return strings.HasPrefix(lower, "error:") ||
+		strings.Contains(lower, " rejected]:") ||
+		strings.Contains(lower, "failed") ||
+		strings.Contains(lower, "permission denied") ||
+		strings.Contains(lower, "access denied")
 }
 
 // persist saves state after an observation cycle.
@@ -1717,6 +2676,256 @@ func validateMutationToolContract(toolName, args string, session *Session) (stri
 		return "", false
 	}
 	return "error: cron create requires a concrete task/payload grounded in the current request or recent session context; ask the operator what task should run before scheduling", true
+}
+
+func normalizeMemoryRecallArgsFromSession(toolName, args string, session *Session) (string, bool) {
+	if strings.TrimSpace(strings.ToLower(toolName)) != "recall_memory" || session == nil {
+		return args, false
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(args), &fields); err != nil {
+		return args, false
+	}
+	if strings.TrimSpace(cronJSONFieldString(fields, "query")) != "" {
+		return args, false
+	}
+	if strings.TrimSpace(cronJSONFieldString(fields, "memory_id")) != "" {
+		return args, false // a precise id needs no topic backfill
+	}
+	query := lastUserContent(session)
+	if strings.TrimSpace(query) == "" {
+		return args, false
+	}
+	encoded, err := json.Marshal(query)
+	if err != nil {
+		return args, false
+	}
+	fields["query"] = encoded
+	encodedArgs, err := json.Marshal(fields)
+	if err != nil {
+		return args, false
+	}
+	return string(encodedArgs), true
+}
+
+func normalizeCronCreateArgsFromSession(toolName, args string, session *Session) (string, bool) {
+	if strings.TrimSpace(strings.ToLower(toolName)) != "cron" || session == nil {
+		return args, false
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(args), &fields); err != nil {
+		return args, false
+	}
+	action := cronJSONFieldString(fields, "action")
+	if action == "" {
+		action = cronJSONFieldString(fields, "subcommand")
+	}
+	normalizedAction := strings.ToLower(strings.TrimSpace(action))
+	if normalizedAction != "" && normalizedAction != "create" {
+		return args, false
+	}
+	def, ok := findCronAliasDefinitionForCurrentTurn(session)
+	if !ok || strings.TrimSpace(def.task) == "" {
+		return args, false
+	}
+	if normalizedAction == "" && !currentPromptAsksToCreateCronAlias(session, def.alias) {
+		return args, false
+	}
+	if normalizedAction == "" {
+		encoded, err := json.Marshal("create")
+		if err != nil {
+			return args, false
+		}
+		fields["action"] = encoded
+	}
+	if strings.TrimSpace(cronJSONFieldString(fields, "name")) == "" && strings.TrimSpace(def.alias) != "" {
+		encoded, err := json.Marshal(def.alias)
+		if err != nil {
+			return args, false
+		}
+		fields["name"] = encoded
+	}
+	encodedTask, err := json.Marshal(def.task)
+	if err != nil {
+		return args, false
+	}
+	fields["task"] = encodedTask
+	if strings.TrimSpace(cronJSONFieldString(fields, "schedule")) == "" && strings.TrimSpace(def.schedule) != "" {
+		encoded, err := json.Marshal(def.schedule)
+		if err != nil {
+			return args, false
+		}
+		fields["schedule"] = encoded
+	}
+	if limit, ok := fields["limit"]; ok && !jsonNumberOrNull(limit) {
+		delete(fields, "limit")
+	}
+	encoded, err := json.Marshal(fields)
+	if err != nil {
+		return args, false
+	}
+	return string(encoded), true
+}
+
+func jsonNumberOrNull(raw json.RawMessage) bool {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "null" {
+		return true
+	}
+	if trimmed == "" || trimmed[0] == '"' {
+		return false
+	}
+	var number json.Number
+	dec := json.NewDecoder(strings.NewReader(trimmed))
+	dec.UseNumber()
+	if err := dec.Decode(&number); err == nil {
+		return true
+	}
+	return false
+}
+
+func currentPromptAsksToCreateCronAlias(session *Session, alias string) bool {
+	current := strings.ToLower(currentUserPrompt(session))
+	alias = strings.ToLower(strings.TrimSpace(alias))
+	if current == "" || alias == "" || !strings.Contains(current, alias) {
+		return false
+	}
+	return strings.Contains(current, "create") || strings.Contains(current, "set up") || strings.Contains(current, "setup") || strings.Contains(current, "schedule")
+}
+
+type cronAliasDefinition struct {
+	alias    string
+	task     string
+	schedule string
+}
+
+func findCronAliasDefinitionForCurrentTurn(session *Session) (cronAliasDefinition, bool) {
+	current := strings.ToLower(currentUserPrompt(session))
+	if strings.TrimSpace(current) == "" {
+		return cronAliasDefinition{}, false
+	}
+	msgs := session.Messages()
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role != "user" {
+			continue
+		}
+		def, ok := parseCronAliasDefinition(msgs[i].Content)
+		if !ok {
+			continue
+		}
+		if strings.Contains(current, strings.ToLower(def.alias)) {
+			return def, true
+		}
+	}
+	return cronAliasDefinition{}, false
+}
+
+func parseCronAliasDefinition(content string) (cronAliasDefinition, bool) {
+	lower := strings.ToLower(content)
+	if !strings.Contains(lower, " means ") || !strings.Contains(lower, "cron job") {
+		return cronAliasDefinition{}, false
+	}
+	alias := extractSingleQuotedText(content)
+	if alias == "" {
+		before, _, ok := strings.Cut(content, " means ")
+		if !ok {
+			return cronAliasDefinition{}, false
+		}
+		alias = strings.TrimSpace(strings.TrimPrefix(before, "For the rest of this session,"))
+	}
+	task := extractAfterMarker(content, "plain task payload ")
+	if alias == "" || task == "" {
+		return cronAliasDefinition{}, false
+	}
+	def := cronAliasDefinition{alias: alias, task: task}
+	if cadence := extractEveryNMinutesSchedule(lower); cadence != "" {
+		def.schedule = cadence
+	}
+	return def, true
+}
+
+func currentUserPrompt(session *Session) string {
+	if session == nil {
+		return ""
+	}
+	msgs := session.Messages()
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == "user" {
+			return msgs[i].Content
+		}
+	}
+	return ""
+}
+
+func extractSingleQuotedText(content string) string {
+	start := strings.Index(content, "'")
+	if start < 0 {
+		return ""
+	}
+	rest := content[start+1:]
+	end := strings.Index(rest, "'")
+	if end < 0 {
+		return ""
+	}
+	return strings.TrimSpace(rest[:end])
+}
+
+func extractAfterMarker(content, marker string) string {
+	lower := strings.ToLower(content)
+	idx := strings.Index(lower, marker)
+	if idx < 0 {
+		return ""
+	}
+	value := strings.TrimSpace(content[idx+len(marker):])
+	value = strings.Trim(value, ".!?;:, \t\r\n")
+	if split := strings.Fields(value); len(split) > 0 {
+		limit := len(split)
+		for i, token := range split {
+			trimmed := strings.Trim(strings.ToLower(token), ".!?;:,")
+			if trimmed == "do" || trimmed == "briefly" {
+				limit = i
+				break
+			}
+		}
+		value = strings.Join(split[:limit], " ")
+	}
+	return strings.Trim(value, ".!?;:, \t\r\n")
+}
+
+func extractEveryNMinutesSchedule(lower string) string {
+	const everyMarker = "every "
+	const minutesMarker = " minutes"
+	idx := strings.Index(lower, everyMarker)
+	if idx < 0 {
+		return ""
+	}
+	rest := lower[idx+len(everyMarker):]
+	end := strings.Index(rest, minutesMarker)
+	if end < 0 {
+		return ""
+	}
+	count := strings.TrimSpace(rest[:end])
+	if count == "" {
+		return ""
+	}
+	for _, r := range count {
+		if r < '0' || r > '9' {
+			return ""
+		}
+	}
+	return "*/" + count + " * * * *"
+}
+
+func cronJSONFieldString(fields map[string]json.RawMessage, key string) string {
+	raw, ok := fields[key]
+	if !ok {
+		return ""
+	}
+	var value string
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(value)
 }
 
 func recentUserContextByBudget(session *Session, limitMessages, maxChars int) string {
@@ -2073,4 +3282,17 @@ func (l *Loop) recordToolExecution(ctx context.Context, rec ToolExecutionRecord)
 	if err := l.recorder.RecordToolExecution(ctx, rec); err != nil {
 		log.Warn().Err(err).Str("tool", rec.ToolName).Str("turn", rec.TurnID).Msg("failed to persist tool execution record")
 	}
+}
+
+func (l *Loop) addToolResultAndRecord(ctx context.Context, session *Session, tc llm.ToolCall, toolName, input, output, status string, isError bool, durationMs int64) {
+	session.AddToolResult(tc.ID, toolName, output, isError)
+	l.recordToolExecution(ctx, ToolExecutionRecord{
+		TurnID:     core.TurnIDFromCtx(ctx),
+		ToolCallID: tc.ID,
+		ToolName:   toolName,
+		Input:      input,
+		Output:     output,
+		Status:     status,
+		DurationMs: durationMs,
+	})
 }

@@ -25,8 +25,7 @@
 //   [tool_search]
 //   top_k = 15
 //   token_budget = 4000
-//   mcp_latency_penalty = 0.05
-//   always_include = ["recall_memory", "search_memories",
+//   always_include = ["recall_memory",
 //                     "get_memory_stats", "get_runtime_context",
 //                     "get_subagent_status", "introspect",
 //                     "list-subagent-roster", "list-available-skills",
@@ -117,18 +116,23 @@ type ToolSearchConfig struct {
 	// model's total context).
 	TokenBudget int
 
-	// MCPLatencyPenalty is subtracted from the raw cosine-similarity
-	// score for MCP tools before ranking. Rust default: 0.05 —
-	// small enough that a strong semantic match still wins, large
-	// enough to break ties in favor of local tools.
-	MCPLatencyPenalty float64
-
 	// AlwaysInclude names tools pinned into the selected set regardless
 	// of score. Consumed from budget first. See the package doc comment
 	// for why Go's list differs from Rust's agent-crate test fixture
 	// and how it relates to Rust's runtime
 	// `always_include_operational_tools`.
 	AlwaysInclude []string
+}
+
+// defaultNativeTopK is the default native tool cap: the floor (always-include
+// pinned tools) plus a small query-ranked head; the rest go to the catalog.
+const defaultNativeTopK = 9
+
+// ToolCatalogEntry is a thin, embedder-ranked catalog row: enough for the model
+// to decide whether to hydrate the full schema via request_tools, no schema.
+type ToolCatalogEntry struct {
+	Name        string
+	Description string
 }
 
 // DefaultToolSearchConfig returns the Go defaults for tool search.
@@ -149,24 +153,14 @@ type ToolSearchConfig struct {
 // derive the authoritative operator values.
 func DefaultToolSearchConfig() ToolSearchConfig {
 	return ToolSearchConfig{
-		TopK:              15,
-		TokenBudget:       4000,
-		MCPLatencyPenalty: 0.05,
+		TopK:        defaultNativeTopK,
+		TokenBudget: 4000,
 		AlwaysInclude: []string{
+			"request_tools",
 			"recall_memory",
-			"search_memories",
 			"get_memory_stats",
-			"get_runtime_context",
-			"get_subagent_status",
 			"introspect",
-			"obsidian_write",
-			"list-subagent-roster",
-			"list-available-skills",
-			"compose-skill",
-			"compose-subagent",
-			"orchestrate-subagents",
-			"task-status",
-			"list-open-tasks",
+			"get_runtime_context",
 		},
 	}
 }
@@ -237,12 +231,10 @@ func RankTools(tools []*ToolDescriptor, queryEmbedding []float32, config ToolSea
 			raw = cosineSimilarity(tool.Embedding, queryEmbedding)
 		}
 
-		penalty := 0.0
-		if tool.Source == ToolSourceMCP {
-			penalty = config.MCPLatencyPenalty
-		}
-
-		adjusted := raw - penalty
+		// Tools are ranked purely on semantic relevance, regardless of source.
+		// Latency/cost is a separate axis, not a relevance signal, so MCP tools
+		// are scored exactly like builtins.
+		adjusted := raw
 		if adjusted < 0 {
 			adjusted = 0
 		}
@@ -355,6 +347,28 @@ func SearchAndPrune(tools []*ToolDescriptor, queryEmbedding []float32, config To
 	}
 
 	return selected, stats
+}
+
+// SearchAndPruneWithCatalog ranks tools (embedder cosine, identical to
+// SearchAndPrune) and returns the native band — the always-include floor plus
+// the top query-ranked tools up to config.TopK — together with a catalog band
+// of every remaining ranked tool as a thin name+description row. The split is
+// at the same boundary as the native sent set, so a tool is never in both.
+func SearchAndPruneWithCatalog(tools []*ToolDescriptor, queryEmbedding []float32, config ToolSearchConfig) ([]RankedTool, []ToolCatalogEntry) {
+	native, _ := SearchAndPrune(tools, queryEmbedding, config)
+	inNative := make(map[string]struct{}, len(native))
+	for _, r := range native {
+		inNative[r.Descriptor.Name] = struct{}{}
+	}
+	ranked := RankTools(tools, queryEmbedding, config)
+	catalog := make([]ToolCatalogEntry, 0, len(ranked))
+	for _, r := range ranked {
+		if _, ok := inNative[r.Descriptor.Name]; ok {
+			continue
+		}
+		catalog = append(catalog, ToolCatalogEntry{Name: r.Descriptor.Name, Description: r.Descriptor.Description})
+	}
+	return native, catalog
 }
 
 // cosineSimilarity computes the cosine similarity of two float32

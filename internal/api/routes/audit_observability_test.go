@@ -215,7 +215,7 @@ func TestListObservabilityTraces_HappyPath(t *testing.T) {
 	_, _ = store.ExecContext(bgCtx, `INSERT INTO turns (id, session_id) VALUES ('t2', 's1')`)
 	_, _ = store.ExecContext(bgCtx,
 		`INSERT INTO pipeline_traces (id, turn_id, session_id, channel, total_ms, stages_json, created_at)
-		 VALUES ('pt1', 't1', 's1', 'api', 200, '[]', datetime('now'))`)
+		 VALUES ('pt1', 't1', 's1', 'api', 200, '[{"name":"task"},{"name":"inference"}]', datetime('now'))`)
 	_, _ = store.ExecContext(bgCtx,
 		`INSERT INTO pipeline_traces (id, turn_id, session_id, channel, total_ms, stages_json, created_at)
 		 VALUES ('pt2', 't2', 's1', 'discord', 350, '[]', datetime('now'))`)
@@ -261,6 +261,9 @@ func TestListObservabilityTraces_HappyPath(t *testing.T) {
 	}
 	if traceByTurn["t1"]["has_diagnostics"] != true {
 		t.Fatalf("t1 has_diagnostics = %v, want true", traceByTurn["t1"]["has_diagnostics"])
+	}
+	if traceByTurn["t1"]["stage_count"] != float64(2) {
+		t.Fatalf("t1 stage_count = %v, want 2", traceByTurn["t1"]["stage_count"])
 	}
 	if traceByTurn["t2"]["has_diagnostics"] != false {
 		t.Fatalf("t2 has_diagnostics = %v, want false", traceByTurn["t2"]["has_diagnostics"])

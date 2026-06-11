@@ -3,13 +3,14 @@ package routes
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
 
 	"roboticus/internal/core"
 	"roboticus/internal/mcp"
+	"roboticus/internal/mcpstate"
 )
 
 type MCPToolSurface interface {
@@ -79,33 +80,20 @@ func DisconnectMCPServer(mgr *mcp.ConnectionManager, surface MCPToolSurface) htt
 // DiscoverMCPTools triggers tool discovery on a connected MCP client by name.
 func DiscoverMCPTools(mgr *mcp.ConnectionManager, surface MCPToolSurface) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if mgr == nil {
+		result, err := mcpstate.RefreshTools(r.Context(), mgr, surface, chi.URLParam(r, "name"))
+		if errors.Is(err, mcpstate.ErrMCPUnavailable) {
 			writeError(w, http.StatusServiceUnavailable, "MCP not configured")
 			return
 		}
-		name := chi.URLParam(r, "name")
-		if _, ok := mgr.Connection(name); !ok {
-			writeError(w, http.StatusNotFound, fmt.Sprintf("MCP client %q not connected", name))
+		if errors.Is(err, mcpstate.ErrNotConnected) {
+			writeError(w, http.StatusNotFound, err.Error())
 			return
 		}
-		tools, err := mgr.RefreshTools(r.Context(), name)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, fmt.Sprintf("tool discovery failed: %v", err))
+			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		syncMCPToolSurface(r.Context(), surface, mgr)
-		toolRows := make([]map[string]any, 0, len(tools))
-		for _, t := range tools {
-			toolRows = append(toolRows, map[string]any{
-				"name":        t.Name,
-				"description": t.Description,
-			})
-		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"name":       name,
-			"tools":      toolRows,
-			"tool_count": len(toolRows),
-		})
+		writeJSON(w, http.StatusOK, result)
 	}
 }
 
@@ -129,55 +117,14 @@ func DisconnectMCPClient(mgr *mcp.ConnectionManager, surface MCPToolSurface) htt
 // GetMCPRuntime summarizes configured and active MCP runtime state.
 func GetMCPRuntime(cfg *core.Config, mgr *mcp.ConnectionManager) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		statuses := mcpStatusMap(mgr)
-		configured := 0
-		enabled := 0
-		for _, server := range cfg.MCP.Servers {
-			configured++
-			if server.Enabled {
-				enabled++
-			}
-		}
-		connected := 0
-		for _, status := range statuses {
-			if status.Connected {
-				connected++
-			}
-		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"configured_servers": configured,
-			"enabled_servers":    enabled,
-			"connected_servers":  connected,
-			"clients":            statuses,
-		})
+		writeJSON(w, http.StatusOK, mcpstate.ReadRuntime(cfg, mgr))
 	}
 }
 
 // ListMCPServers returns configured MCP servers enriched with live connection state.
 func ListMCPServers(cfg *core.Config, mgr *mcp.ConnectionManager) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		statuses := mcpStatusMap(mgr)
-		servers := make([]map[string]any, 0, len(cfg.MCP.Servers))
-		for _, server := range cfg.MCP.Servers {
-			entry := map[string]any{
-				"name":       server.Name,
-				"transport":  server.Transport,
-				"command":    server.Command,
-				"args":       server.Args,
-				"url":        server.URL,
-				"enabled":    server.Enabled,
-				"connected":  false,
-				"tool_count": 0,
-			}
-			if status, ok := statuses[server.Name]; ok {
-				entry["connected"] = status.Connected
-				entry["tool_count"] = status.ToolCount
-				entry["server_name"] = status.ServerName
-				entry["server_version"] = status.ServerVersion
-			}
-			servers = append(servers, entry)
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"servers": servers})
+		writeJSON(w, http.StatusOK, mcpstate.ReadServers(cfg, mgr))
 	}
 }
 
@@ -223,30 +170,16 @@ func GetMCPServer(cfg *core.Config, mgr *mcp.ConnectionManager) http.HandlerFunc
 // TestMCPServer performs a live connectivity test against a configured MCP server.
 func TestMCPServer(cfg *core.Config) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		name := chi.URLParam(r, "name")
-		server, ok := findMCPServerConfig(cfg, name)
-		if !ok {
+		result, err := mcpstate.TestServer(r.Context(), cfg, chi.URLParam(r, "name"))
+		if errors.Is(err, mcpstate.ErrServerNotFound) {
 			writeError(w, http.StatusNotFound, "MCP server not found")
 			return
 		}
-		status, err := testMCPServer(r.Context(), server)
 		if err != nil {
-			writeJSON(w, http.StatusOK, map[string]any{
-				"ok":        false,
-				"name":      server.Name,
-				"transport": server.Transport,
-				"error":     err.Error(),
-			})
+			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":             true,
-			"name":           server.Name,
-			"transport":      server.Transport,
-			"tool_count":     status.ToolCount,
-			"server_name":    status.ServerName,
-			"server_version": status.ServerVersion,
-		})
+		writeJSON(w, http.StatusOK, result)
 	}
 }
 
@@ -311,40 +244,4 @@ func syncMCPToolSurface(ctx context.Context, surface MCPToolSurface, mgr *mcp.Co
 		return
 	}
 	surface.SyncMCPToolSurface(ctx, mgr)
-}
-
-func testMCPServer(ctx context.Context, cfg mcp.McpServerConfig) (mcp.ServerStatus, error) {
-	switch cfg.Transport {
-	case "stdio":
-		conn, err := mcp.ConnectStdio(ctx, cfg.Name, cfg.Command, cfg.Args, cfg.Env)
-		if err != nil {
-			return mcp.ServerStatus{}, err
-		}
-		defer func() { _ = conn.Close() }()
-		return mcp.ServerStatus{
-			Name:          cfg.Name,
-			Connected:     true,
-			ToolCount:     len(conn.Tools),
-			ServerName:    conn.ServerName,
-			ServerVersion: conn.ServerVersion,
-		}, nil
-	case "sse":
-		if cfg.URL == "" {
-			return mcp.ServerStatus{}, fmt.Errorf("mcp: SSE transport requires a URL")
-		}
-		conn, err := mcp.ConnectSSEWithConfig(ctx, cfg)
-		if err != nil {
-			return mcp.ServerStatus{}, err
-		}
-		defer func() { _ = conn.Close() }()
-		return mcp.ServerStatus{
-			Name:          cfg.Name,
-			Connected:     true,
-			ToolCount:     len(conn.Tools),
-			ServerName:    conn.ServerName,
-			ServerVersion: conn.ServerVersion,
-		}, nil
-	default:
-		return mcp.ServerStatus{}, fmt.Errorf("mcp: unsupported transport %q", cfg.Transport)
-	}
 }

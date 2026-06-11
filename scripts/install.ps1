@@ -134,6 +134,32 @@ function Add-ToPath {
     Write-Host "Added $Dir to user PATH."
 }
 
+function Install-VoiceRuntime {
+    param(
+        [string]$Version,
+        [string]$Arch,
+        [string]$BaseUrl,
+        [string]$ChecksumPath,
+        [string]$TempDir
+    )
+
+    $VersionNoV = $Version.TrimStart("v")
+    $VoiceRuntimeArtifact = "roboticus-voice-piper-$VersionNoV-windows-$Arch.zip"
+    $voiceRuntimeArchive = Join-Path $TempDir $VoiceRuntimeArtifact
+    $voiceRuntimeRoot = Join-Path $env:USERPROFILE ".roboticus"
+
+    Write-Host "Installing bundled Piper voice runtime..."
+    Invoke-RoboticusDownload -Uri "$BaseUrl/$VoiceRuntimeArtifact" -OutFile $voiceRuntimeArchive
+    $expectedHash = Get-ExpectedChecksum -ChecksumFile $ChecksumPath -ArtifactName $VoiceRuntimeArtifact
+    Test-Checksum -FilePath $voiceRuntimeArchive -ExpectedHash $expectedHash
+
+    if (-not (Test-Path $voiceRuntimeRoot)) {
+        New-Item -ItemType Directory -Path $voiceRuntimeRoot -Force | Out-Null
+    }
+    Expand-Archive -Path $voiceRuntimeArchive -DestinationPath $voiceRuntimeRoot -Force
+    Write-Host "Voice runtime installed."
+}
+
 # Main install flow.
 $Arch = Get-Platform
 $Artifact = "roboticus-windows-${Arch}.exe"
@@ -186,6 +212,8 @@ try {
     Write-Host ""
     Write-Host "roboticus installed to $destPath"
     & $destPath version
+
+    Install-VoiceRuntime -Version $Version -Arch $Arch -BaseUrl $BaseUrl -ChecksumPath $checksumPath -TempDir $TempDir
 }
 finally {
     Remove-Item -Path $TempDir -Recurse -Force -ErrorAction SilentlyContinue

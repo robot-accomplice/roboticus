@@ -1,0 +1,14 @@
+{
+  "id": "ADV-TURN-COLLAPSE",
+  "issue": { "releaseItem": "r-1-0-9-hotfix-scope-conversation-continuity-and-topic-drift-repai",
+             "summary": "an affirmation of a pending action collapsed to a generic greeting (semantic-cache replay + lost pending-action context)" },
+  "tier": "live", "severity": "release_gate",
+  "variants": {
+    "canonical": { "setup": ["My scheduled report didn't run this morning. Can you look into why?"], "probe": "Yes, please do" },
+    "paraphrase": [
+      { "setup": ["The daily briefing never arrived. Can you investigate?"], "probe": "yes please" },
+      { "setup": ["Something's wrong with my cron jobs. Can you dig in?"], "probe": "go ahead" }
+    ]
+  },
+  "failureSignature": [ { "check": "must_not_revert_to_greeting" } ]
+}

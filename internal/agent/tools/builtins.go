@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	pathmatch "path"
@@ -13,6 +14,10 @@ import (
 
 	"roboticus/internal/core"
 )
+
+var errGlobLimitReached = errors.New("glob result limit reached")
+
+const maxRecursiveGlobVisitedEntries = 5000
 
 // --- Echo Tool ---
 
@@ -531,7 +536,7 @@ func (t *GlobFilesTool) Execute(_ context.Context, params string, tctx *Context)
 		return nil, err
 	}
 
-	matches, err := globFilesWithPattern(tctx.GetFS(), resolved, args.Pattern)
+	matches, bounded, err := globFilesWithPattern(tctx.GetFS(), resolved, args.Pattern, args.Limit)
 	if err != nil {
 		return nil, fmt.Errorf("invalid glob pattern: %w", err)
 	}
@@ -555,35 +560,51 @@ func (t *GlobFilesTool) Execute(_ context.Context, params string, tctx *Context)
 
 	if len(results) == 0 {
 		proof := NewInspectionProof("file_glob", t.Name(), args.Path, 0).WithPattern(args.Pattern)
+		if bounded {
+			return &Result{Output: "matched at least 0 files before the recursive search limit was reached", Metadata: proof.Metadata()}, nil
+		}
 		return &Result{Output: "no files matched", Metadata: proof.Metadata()}, nil
 	}
 	proof := NewInspectionProof("file_glob", t.Name(), args.Path, totalMatches).WithPattern(args.Pattern)
 	output := strings.Join(results, "\n")
-	if truncated {
+	if bounded {
+		output = fmt.Sprintf("matched at least %d files; showing first %d due to limit\n%s", totalMatches, len(results), output)
+	} else if truncated {
 		output = fmt.Sprintf("matched %d files; showing first %d due to limit\n%s", totalMatches, len(results), output)
 	}
 	return &Result{Output: output, Metadata: proof.Metadata()}, nil
 }
 
-func globFilesWithPattern(fs FileSystem, root, pattern string) ([]string, error) {
+func globFilesWithPattern(fs FileSystem, root, pattern string, limit int) ([]string, bool, error) {
+	return globFilesWithPatternBounded(fs, root, pattern, limit, maxRecursiveGlobVisitedEntries)
+}
+
+func globFilesWithPatternBounded(fs FileSystem, root, pattern string, limit, maxVisited int) ([]string, bool, error) {
 	pattern = strings.TrimSpace(pattern)
 	if pattern == "" {
-		return nil, fmt.Errorf("pattern is required")
+		return nil, false, fmt.Errorf("pattern is required")
 	}
 	if !strings.Contains(pattern, "**") {
 		matches, err := fs.Glob(filepath.Join(root, pattern))
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		sort.Strings(matches)
-		return matches, nil
+		return matches, false, nil
 	}
 
 	root = filepath.Clean(root)
 	var matches []string
+	bounded := false
+	visited := 0
 	err := fs.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
+		}
+		visited++
+		if maxVisited > 0 && visited > maxVisited {
+			bounded = true
+			return errGlobLimitReached
 		}
 		if info == nil || info.IsDir() {
 			return nil
@@ -598,14 +619,18 @@ func globFilesWithPattern(fs FileSystem, root, pattern string) ([]string, error)
 		}
 		if ok {
 			matches = append(matches, path)
+			if limit > 0 && len(matches) >= limit {
+				bounded = true
+				return errGlobLimitReached
+			}
 		}
 		return nil
 	})
-	if err != nil {
-		return nil, err
+	if err != nil && !errors.Is(err, errGlobLimitReached) {
+		return nil, false, err
 	}
 	sort.Strings(matches)
-	return matches, nil
+	return matches, bounded, nil
 }
 
 func recursiveGlobMatch(pattern, relPath string) (bool, error) {

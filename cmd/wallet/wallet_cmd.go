@@ -56,36 +56,40 @@ var walletShowCmd = &cobra.Command{
 		}
 
 		if address.Address != "" {
-			fmt.Printf("Wallet Address: %s\n", address.Address)
+			printWalletField("Wallet address", address.Address)
 		}
 
 		// Chain.
 		if balance.Network != "" || balance.ChainID != 0 {
-			fmt.Printf("Chain: %s (%d)\n", balance.Network, balance.ChainID)
+			printWalletField("Chain", fmt.Sprintf("%s (%d)", balance.Network, balance.ChainID))
 		}
 
 		// Balance.
-		fmt.Printf("Balance: %.2f %s\n", balance.Balance, balance.Currency)
+		printWalletField("Balance", fmt.Sprintf("%.2f %s", balance.Balance, balance.Currency))
 
 		fmt.Println()
-		fmt.Println("Treasury Policy:")
-		fmt.Printf("  Per-payment cap: $%.2f\n", treasury.PerPaymentCap)
-		fmt.Printf("  Daily budget: $%.2f\n", treasury.DailyCap)
-		fmt.Printf("  Minimum reserve: $%.2f\n", treasury.MinimumReserve)
+		printWalletField("Per-payment cap", fmt.Sprintf("$%.2f", treasury.PerPaymentCap))
+		printWalletField("Daily budget", fmt.Sprintf("$%.2f", treasury.DailyCap))
+		printWalletField("Minimum reserve", fmt.Sprintf("$%.2f", treasury.MinimumReserve))
 
 		// Tokens.
 		fmt.Println()
-		fmt.Println("Tokens:")
 		if len(balance.Tokens) == 0 {
-			fmt.Println("  (none cached)")
+			printWalletField("Tokens", "none cached")
 		} else {
+			rows := make([][]string, 0, len(balance.Tokens))
 			for _, token := range balance.Tokens {
-				fmt.Printf("  %s: %.2f\n", token.Symbol, token.Balance)
+				rows = append(rows, []string{token.Symbol, fmt.Sprintf("%.2f", token.Balance)})
 			}
+			cmdutil.OutputTable([]string{"Token", "Balance"}, rows)
 		}
 
 		return nil
 	},
+}
+
+func printWalletField(label, value string) {
+	fmt.Println(cmdutil.CLITheme().CLIFieldLine("", label, value, 16))
 }
 
 func readLocalWalletBalance(ctx context.Context) (walletstate.Balance, error) {

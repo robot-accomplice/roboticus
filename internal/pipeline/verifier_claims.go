@@ -261,7 +261,7 @@ func requiresPerClaimAnchoring(ctx VerificationContext) bool {
 	}
 	for _, intent := range ctx.Intents {
 		switch strings.ToLower(intent) {
-		case "financial_action", "financial_verification",
+		case "financial_action",
 			"security_audit", "security",
 			"compliance", "policy":
 			return true
@@ -326,7 +326,7 @@ func isHighRiskQuery(ctx VerificationContext) bool {
 	}
 	for _, intent := range ctx.Intents {
 		switch strings.ToLower(intent) {
-		case "financial_verification", "compliance", "security", "policy":
+		case "financial_action", "compliance", "security", "policy":
 			return true
 		}
 	}

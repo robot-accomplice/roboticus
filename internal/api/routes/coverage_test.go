@@ -25,6 +25,31 @@ import (
 // Browser routes
 // =============================================================================
 
+type fakeBrowserRuntime struct {
+	status       browser.BackendStatus
+	startErr     error
+	stopErr      error
+	actionResult browser.ActionResult
+	action       *browser.BrowserAction
+}
+
+func (f *fakeBrowserRuntime) Status() browser.BackendStatus {
+	return f.status
+}
+
+func (f *fakeBrowserRuntime) Start() error {
+	return f.startErr
+}
+
+func (f *fakeBrowserRuntime) Stop() error {
+	return f.stopErr
+}
+
+func (f *fakeBrowserRuntime) Execute(_ context.Context, action *browser.BrowserAction) browser.ActionResult {
+	f.action = action
+	return f.actionResult
+}
+
 func TestBrowserStatus(t *testing.T) {
 	b := browser.NewBrowser(browser.BrowserConfig{})
 	handler := BrowserStatus(b)
@@ -41,6 +66,44 @@ func TestBrowserStatus(t *testing.T) {
 	}
 	if _, ok := body["cdp_port"]; !ok {
 		t.Error("expected cdp_port field")
+	}
+}
+
+func TestBrowserRoutesUseRuntimeFacade(t *testing.T) {
+	runtime := &fakeBrowserRuntime{
+		status: browser.BackendStatus{
+			Backend:     browser.BackendCarbonyl,
+			Available:   false,
+			LastFailure: "browser backend unavailable: Carbonyl adapter is not verified for the shared action contract",
+		},
+		actionResult: browser.ActionResult{
+			Action:  browser.ActionReadPage,
+			Success: false,
+			Error:   "browser backend unavailable: Carbonyl adapter is not verified for the shared action contract",
+		},
+	}
+
+	statusRec := httptest.NewRecorder()
+	BrowserStatus(runtime).ServeHTTP(statusRec, httptest.NewRequest("GET", "/api/browser/status", nil))
+	if statusRec.Code != http.StatusOK {
+		t.Fatalf("status code = %d", statusRec.Code)
+	}
+	statusBody := jsonBody(t, statusRec)
+	if statusBody["backend"] != browser.BackendCarbonyl {
+		t.Fatalf("backend = %v, want carbonyl", statusBody["backend"])
+	}
+	if statusBody["last_failure"] == "" {
+		t.Fatal("expected backend failure to remain visible")
+	}
+
+	actionRec := httptest.NewRecorder()
+	BrowserAction(runtime).ServeHTTP(actionRec, httptest.NewRequest("POST", "/api/browser/action",
+		strings.NewReader(`{"action":"read_page"}`)))
+	if actionRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("action status = %d, want 422", actionRec.Code)
+	}
+	if runtime.action == nil || runtime.action.Kind != browser.ActionReadPage {
+		t.Fatalf("action = %#v, want read_page through runtime facade", runtime.action)
 	}
 }
 
@@ -904,12 +967,6 @@ func TestSanitizeHTML(t *testing.T) {
 	got := SanitizeHTML(input)
 	if strings.Contains(got, "<") || strings.Contains(got, ">") {
 		t.Errorf("SanitizeHTML did not escape angle brackets: %s", got)
-	}
-}
-
-func TestIntToNegStr(t *testing.T) {
-	if got := intToNegStr(24); got != "-24" {
-		t.Errorf("intToNegStr(24) = %q, want -24", got)
 	}
 }
 

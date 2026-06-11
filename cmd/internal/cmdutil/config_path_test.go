@@ -47,7 +47,7 @@ func TestEffectiveConfigPathAbs_AbsolutizesRelative(t *testing.T) {
 func TestEffectiveConfigPathAbs_PreservesAbsolute(t *testing.T) {
 	saved := viper.GetString("config")
 	t.Cleanup(func() { viper.Set("config", saved) })
-	abs := "/tmp/roboticus-test-prod.toml"
+	abs := filepath.Join(t.TempDir(), "roboticus-test-prod.toml")
 	viper.Set("config", abs)
 
 	got, err := EffectiveConfigPathAbs()

@@ -66,11 +66,29 @@ func (g *FinancialActionTruthGuard) CheckWithContext(content string, ctx *GuardC
 		}
 	}
 
+	// A financial-action claim is detected lexically (exact phrases) or
+	// semantically. The lexical phrases are unambiguous completion claims, so they
+	// stand alone. The semantic path detects paraphrases the n-gram floor misses
+	// ("your buy order went through"), but topic similarity alone conflates a
+	// completion claim with merely discussing, refusing, or being asked about a
+	// financial action. So the semantic path is gated on the central
+	// completion-assertion signal (IsCompletionAssertion): it only counts as a
+	// claim when the response actually asserts a completed action. Tool-truth then
+	// grounds it — a claim only fails when no financial tool ran or the tool failed.
 	lower := strings.ToLower(content)
+	claimed := false
 	for _, claim := range financialActionClaims {
-		if !strings.Contains(lower, claim) {
-			continue
+		if strings.Contains(lower, claim) {
+			claimed = true
+			break
 		}
+	}
+	if !claimed && ctx.SemanticScores != nil &&
+		GuardScoreAboveThreshold(ctx.SemanticScores, "FINANCIAL_ACTION_CLAIM") &&
+		IsCompletionAssertion(ctx.SemanticScores) {
+		claimed = true
+	}
+	if claimed {
 		if !hasFinancialTool {
 			return GuardResult{
 				Passed: false,

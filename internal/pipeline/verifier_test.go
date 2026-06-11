@@ -60,6 +60,36 @@ func TestVerifyResponse_FailsWhenContradictionsIgnored(t *testing.T) {
 	}
 }
 
+func TestVerifyResponse_AllowsNarrowSessionRecallWithIrrelevantContradictions(t *testing.T) {
+	ctx := VerificationContext{
+		UserPrompt:           "What release-drill codename did I ask you to remember?",
+		HasEvidence:          true,
+		HasCanonicalEvidence: true,
+		HasContradictions:    true,
+		EvidenceItems: []string{
+			"session history: Remember this release-drill fact: the codename is blue heron.",
+			"semantic memory: a prior unrelated deployment note mentioned red falcon.",
+		},
+		Contradictions: []session.ContradictionEvidence{
+			{
+				Kind:           "value_conflict",
+				Topic:          "deployment status",
+				Summary:        "deployment status evidence disagrees",
+				SharedKeywords: []string{"deployment", "status"},
+				EvidenceItems: []string{
+					"Deployment status was green.",
+					"Deployment status was blocked.",
+				},
+			},
+		},
+	}
+
+	result := VerifyResponse(`The release-drill codename you asked me to remember is "Blue Heron".`, ctx)
+	if !result.Passed {
+		t.Fatalf("expected irrelevant contradictions to stay neutral for directly supported session recall, got %+v", result.Issues)
+	}
+}
+
 func TestVerifyResponse_FailsWhenMultipartPromptUndercovered(t *testing.T) {
 	ctx := VerificationContext{
 		UserPrompt: "Explain the root cause and propose a remediation plan",
@@ -87,6 +117,49 @@ func TestVerifyResponse_PassesWhenMultipartPromptCovered(t *testing.T) {
 	result := VerifyResponse("The root cause was a stale cache entry in billing. For remediation, invalidate the cache on deploy and add a consistency check.", ctx)
 	if !result.Passed {
 		t.Fatalf("expected multipart response to pass verification, got %+v", result.Issues)
+	}
+}
+
+func TestVerifyResponse_PassesConstrainedRecallOfCodenameAndOutputRules(t *testing.T) {
+	ctx := VerificationContext{
+		UserPrompt:           "What codename and output rules did I tell you to remember? Reply on one line.",
+		HasEvidence:          true,
+		HasCanonicalEvidence: true,
+		Subgoals: []string{
+			"What codename",
+			"output rules did I tell you to remember",
+		},
+		EvidenceItems: []string{
+			"session history: Remember this exact project codename for later: basalt-orchid. Also remember these output rules for later replies: answer in lowercase, use semicolons, and mention the codename.",
+		},
+	}
+
+	result := VerifyResponse("basalt-orchid; answer in lowercase; use semicolons; mention the codename", ctx)
+	if !result.Passed {
+		t.Fatalf("expected compact continuity recall to pass verification, got %+v", result.Issues)
+	}
+	if result.HasIssue("subgoal_coverage") {
+		t.Fatalf("expected output rule terms to satisfy output-rules subgoal, got %+v", result.Issues)
+	}
+}
+
+func TestVerifyResponse_PassesCurrentSessionTopicRecallWithOutputShapeDirective(t *testing.T) {
+	ctx := VerificationContext{
+		UserPrompt:           "What trip were we discussing earlier in this session? Keep it to one sentence.",
+		HasEvidence:          true,
+		HasCanonicalEvidence: true,
+		Subgoals:             verificationSubgoals("What trip were we discussing earlier in this session? Keep it to one sentence."),
+		EvidenceItems: []string{
+			"session history: I am thinking about riding my motorcycle from Geneva to Chamonix today.",
+		},
+	}
+
+	result := VerifyResponse("We were discussing your motorcycle ride from Geneva to Chamonix today.", ctx)
+	if !result.Passed {
+		t.Fatalf("expected current-session topic recall to pass verification, got %+v", result.Issues)
+	}
+	if got := len(ctx.Subgoals); got != 1 {
+		t.Fatalf("expected output-shape directive to be stripped from semantic subgoals, got %d: %+v", got, ctx.Subgoals)
 	}
 }
 
@@ -168,6 +241,21 @@ func TestBuildVerificationContext_UsesSessionHistoryAsContinuityEvidence(t *test
 	}
 	if len(ctx.EvidenceItems) == 0 {
 		t.Fatal("expected continuity evidence items")
+	}
+}
+
+func TestBuildVerificationContext_UsesSessionHistoryForEarlierThisSessionPrompt(t *testing.T) {
+	sess := session.New("s-current-topic", "a1", "Bot")
+	sess.AddUserMessage("I am thinking about riding my motorcycle from Geneva to Chamonix today.")
+	sess.AddAssistantMessage("I can help check weather and route concerns for that ride.", nil)
+	sess.AddUserMessage("What trip were we discussing earlier in this session? Keep it to one sentence.")
+
+	ctx := BuildVerificationContext(sess)
+	if !ctx.HasCanonicalEvidence {
+		t.Fatal("expected current-session recall to promote recent session history to canonical evidence")
+	}
+	if len(ctx.EvidenceItems) == 0 {
+		t.Fatal("expected current-session history evidence items")
 	}
 }
 
@@ -432,6 +520,29 @@ func TestBuildVerifierRetryPlan_SourceArtifactUnreadPrefersSourceReadTools(t *te
 		if def.Function.Name == "recall_memory" {
 			t.Fatal("recall_memory should be removed from source-read corrective retry surface")
 		}
+	}
+}
+
+func TestBuildVerifierRetryPlan_GenericRetryClearsStructuredTools(t *testing.T) {
+	result := VerificationResult{
+		Passed: false,
+		Issues: []VerificationIssue{{
+			Code:   "multipart_undercovered",
+			Detail: "the response appears to cover 0/2 requested parts",
+		}},
+	}
+	selected := []llm.ToolDef{
+		{Type: "function", Function: llm.ToolFuncDef{Name: "search_memories"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "get_runtime_context"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "write_file"}},
+	}
+
+	plan := buildVerifierRetryPlan(result, VerificationContext{}, selected)
+	if len(plan.ToolDefs) != 0 {
+		t.Fatalf("generic verifier retry tool defs = %d, want 0", len(plan.ToolDefs))
+	}
+	if plan.CorrectionReason == "" {
+		t.Fatal("generic verifier retry should record why tools were cleared")
 	}
 }
 

@@ -206,9 +206,9 @@ func TestNewStdioTransport_InheritsParentEnvironment(t *testing.T) {
 	}
 	t.Setenv("MCP_PARENT_FIXTURE", "parent-value")
 
-	transport, err := NewStdioTransport("sleep", []string{"30"}, map[string]string{
-		"MCP_CHILD_FIXTURE": "child-value",
-	})
+	command, args, env := mcpHelperCommand(t, "clean-sleep")
+	env["MCP_CHILD_FIXTURE"] = "child-value"
+	transport, err := NewStdioTransport(command, args, env)
 	if err != nil {
 		t.Fatalf("NewStdioTransport: %v", err)
 	}

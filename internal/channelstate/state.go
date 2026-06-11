@@ -3,6 +3,8 @@ package channelstate
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"fmt"
 	"strings"
 
 	"roboticus/internal/core"
@@ -10,11 +12,15 @@ import (
 )
 
 type Channel struct {
-	Name      string `json:"name"`
-	Platform  string `json:"platform"`
-	Status    string `json:"status"`
-	Connected bool   `json:"connected"`
-	LastError string `json:"last_error,omitempty"`
+	Name       string `json:"name"`
+	Platform   string `json:"platform"`
+	Status     string `json:"status"`
+	Connected  bool   `json:"connected"`
+	Enabled    bool   `json:"enabled"`
+	Configured bool   `json:"configured"`
+	TokenRef   string `json:"token_ref,omitempty"`
+	LastError  string `json:"last_error,omitempty"`
+	Detail     string `json:"detail,omitempty"`
 }
 
 type DeadLetter struct {
@@ -36,32 +42,53 @@ type DeadLetterSummary struct {
 	OldestCreatedAt string       `json:"oldest_created_at"`
 }
 
-func Channels(cfg *core.Config) []Channel {
+func Channels(cfg *core.Config, ks *core.Keystore) []Channel {
 	if cfg == nil {
 		return nil
 	}
 	var channels []Channel
-	add := func(name string, configured bool, enabled bool) {
+	hasKey := func(keystoreName string) bool {
+		return strings.TrimSpace(keystoreName) != "" && ks != nil && ks.IsUnlocked() && ks.GetOrEmpty(keystoreName) != ""
+	}
+	add := func(name string, configured bool, enabled bool, tokenRef string, tokenRequired bool, connected bool) {
 		if !configured {
 			return
 		}
-		status := "configured_disabled"
-		if enabled {
-			status = "configured_enabled_live_unknown"
+		status := "disabled"
+		detail := "Configured but disabled."
+		if enabled && tokenRequired && strings.TrimSpace(tokenRef) == "" {
+			status = "missing_token_ref"
+			detail = "Enabled, but no token_ref is configured."
+		} else if enabled && tokenRequired && !connected {
+			status = "missing_secret"
+			detail = fmt.Sprintf("Enabled, but secret %q is not available from the unlocked keystore.", tokenRef)
+		} else if enabled {
+			status = "configured"
+			detail = "Configured and enabled. Live delivery is verified by channel activity, not this static health row."
 		}
 		channels = append(channels, Channel{
-			Name:      name,
-			Platform:  name,
-			Status:    status,
-			Connected: false,
+			Name:       name,
+			Platform:   name,
+			Status:     status,
+			Connected:  enabled && connected,
+			Enabled:    enabled,
+			Configured: configured,
+			TokenRef:   tokenRef,
+			Detail:     detail,
 		})
 	}
-	add("telegram", cfg.Channels.Telegram != nil, cfg.Channels.Telegram != nil && cfg.Channels.Telegram.Enabled)
-	add("whatsapp", cfg.Channels.WhatsApp != nil, cfg.Channels.WhatsApp != nil && cfg.Channels.WhatsApp.Enabled)
-	add("discord", cfg.Channels.Discord != nil, cfg.Channels.Discord != nil && cfg.Channels.Discord.Enabled)
-	add("signal", cfg.Channels.Signal != nil, cfg.Channels.Signal != nil && cfg.Channels.Signal.Enabled)
-	add("email", cfg.Channels.Email != nil, cfg.Channels.Email != nil && cfg.Channels.Email.Enabled)
-	add("matrix", cfg.Matrix.Enabled, cfg.Matrix.Enabled)
+	if cfg.Channels.Telegram != nil {
+		add("telegram", true, cfg.Channels.Telegram.Enabled, cfg.Channels.Telegram.TokenRef, true, hasKey(cfg.Channels.Telegram.TokenRef))
+	}
+	if cfg.Channels.WhatsApp != nil {
+		add("whatsapp", true, cfg.Channels.WhatsApp.Enabled, cfg.Channels.WhatsApp.TokenRef, true, hasKey(cfg.Channels.WhatsApp.TokenRef))
+	}
+	if cfg.Channels.Discord != nil {
+		add("discord", true, cfg.Channels.Discord.Enabled, cfg.Channels.Discord.TokenRef, true, hasKey(cfg.Channels.Discord.TokenRef))
+	}
+	add("signal", cfg.Channels.Signal != nil, cfg.Channels.Signal != nil && cfg.Channels.Signal.Enabled, "", false, true)
+	add("email", cfg.Channels.Email != nil, cfg.Channels.Email != nil && cfg.Channels.Email.Enabled, "", false, true)
+	add("matrix", cfg.Matrix.Enabled, cfg.Matrix.Enabled, "", false, true)
 	return channels
 }
 
@@ -123,6 +150,31 @@ func ReadDeadLetters(ctx context.Context, store *db.Store, limit int) (DeadLette
 	summary.Count = count
 	summary.OldestCreatedAt = oldest
 	return summary, nil
+}
+
+func ReplayDeadLetter(ctx context.Context, store *db.Store, id string) (map[string]any, error) {
+	if store == nil {
+		return nil, errors.New("channels database unavailable")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil, errors.New("dead-letter id is required")
+	}
+	replayed, err := db.NewDeliveryRepository(store).ReplayDeadLetter(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if replayed == 0 {
+		return nil, sql.ErrNoRows
+	}
+	return map[string]any{
+		"id":     id,
+		"status": "replayed",
+		"note":   "dead-letter entry reset to pending; delivery worker will retry it through the registered channel adapter",
+	}, nil
 }
 
 func isMissingSchemaError(err error) bool {

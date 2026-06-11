@@ -36,14 +36,18 @@ func BuildWorkspaceStatePayload(ctx context.Context, store *db.Store, cfg *core.
 // applyConfigPatch delegates to core.ApplyConfigPatch — the canonical config
 // mutation path. Route handlers call this thin wrapper; they do not implement
 // config persistence directly (architecture_rules.md §4.1, §4.2).
-func applyConfigPatch(ctx context.Context, store *db.Store, patch map[string]any, opts core.ConfigPatchOptions) (string, error) {
-	return core.ApplyConfigPatchWithOptions(ctx, store, patch, opts)
+func applyConfigPatch(ctx context.Context, store *db.Store, configPath string, patch map[string]any, opts core.ConfigPatchOptions) (string, error) {
+	return core.ApplyConfigPatchAtPathWithOptions(ctx, store, configPath, patch, opts)
 }
 
 // UpdateConfig applies a JSON config patch by loading the existing TOML config,
 // merging the patch via JSON round-trip into the Config struct, validating the
 // result, and writing valid TOML back to disk.
-func UpdateConfig(cfg *core.Config, store *db.Store) http.HandlerFunc {
+func UpdateConfig(cfg *core.Config, store *db.Store, configPaths ...string) http.HandlerFunc {
+	configPath := ""
+	if len(configPaths) > 0 {
+		configPath = configPaths[0]
+	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		var patch map[string]any
 		if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
@@ -55,10 +59,14 @@ func UpdateConfig(cfg *core.Config, store *db.Store) http.HandlerFunc {
 			return
 		}
 
-		path, err := applyConfigPatch(r.Context(), store, patch, core.ConfigPatchOptions{
+		path, err := applyConfigPatch(r.Context(), store, configPath, patch, core.ConfigPatchOptions{
 			ConfirmUnsafe: unsafeConfigConfirmed(r),
 		})
 		if err != nil {
+			if authorityErr, ok := core.IsAuthorityConfigChangeError(err); ok {
+				writeJSON(w, http.StatusForbidden, authorityConfigRejectedPayload(authorityErr.Warnings))
+				return
+			}
 			if unsafeErr, ok := core.IsUnsafeConfigChangeError(err); ok {
 				writeJSON(w, http.StatusConflict, unsafeConfigConfirmationPayload(unsafeErr.Warnings))
 				return
@@ -96,6 +104,15 @@ func unsafeConfigConfirmationPayload(warnings []string) map[string]any {
 		"confirmation_required": true,
 		"warnings":              warnings,
 		"detail":                "Unsafe configuration change requires explicit confirmation",
+	}
+}
+
+func authorityConfigRejectedPayload(warnings []string) map[string]any {
+	return map[string]any{
+		"status":   "authority_change_rejected",
+		"rejected": true,
+		"warnings": warnings,
+		"detail":   "Authority-bearing agency/autonomy configuration cannot be changed through this API surface",
 	}
 }
 

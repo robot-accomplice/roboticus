@@ -3,8 +3,8 @@ package db
 import (
 	"context"
 	"database/sql"
-
-	"github.com/rs/zerolog/log"
+	"errors"
+	"fmt"
 )
 
 // Querier is the minimal interface for database read/write operations.
@@ -47,53 +47,73 @@ func (r *SessionRepository) ArchiveSession(ctx context.Context, sessionID string
 // DeleteSession removes a session and all dependent records.
 // Must delete child rows in dependency order before the parent session,
 // because SQLite enforces FK constraints when foreign_keys=ON.
+//
+// The whole cascade runs in a single transaction: a mid-cascade failure
+// (e.g. SQLITE_BUSY under concurrent daemon workers) must NOT leave the
+// session row deleted while child rows survive — that orphans tool_calls,
+// turns, pipeline_traces, etc. with dangling references. Every step's error
+// is propagated (fail loud), not discarded.
 func (r *SessionRepository) DeleteSession(ctx context.Context, sessionID string) error {
-	// Dependency graph (children → parent):
-	//   tool_calls → turns → sessions
-	//   turn_feedback → turns, sessions
-	//   context_snapshots → turns
-	//   delegation_outcomes → turns, sessions
-	//   consent_requests → sessions
-	//   context_checkpoints → sessions
-	//   pipeline_traces → sessions (+ react_traces → pipeline_traces)
-	//   session_messages → sessions
-
-	// 1. Get turn IDs for this session (needed for grandchild cleanup).
-	turnIDs, err := r.collectTurnIDs(ctx, sessionID)
-	if err != nil {
-		log.Warn().Err(err).Str("session", sessionID).Msg("db: failed to collect turn IDs for cascade delete")
+	if store, ok := r.q.(*Store); ok {
+		return store.InTx(ctx, func(tx *sql.Tx) error {
+			return deleteSessionCascade(ctx, tx, sessionID)
+		})
 	}
-
-	// 2. Delete grandchild records (reference turns).
-	for _, turnID := range turnIDs {
-		_, _ = r.q.ExecContext(ctx, `DELETE FROM tool_calls WHERE turn_id = ?`, turnID)
-		_, _ = r.q.ExecContext(ctx, `DELETE FROM context_snapshots WHERE turn_id = ?`, turnID)
-	}
-
-	// 3. Delete child records referencing turns or sessions.
-	_, _ = r.q.ExecContext(ctx, `DELETE FROM turn_feedback WHERE session_id = ?`, sessionID)
-	_, _ = r.q.ExecContext(ctx, `DELETE FROM delegation_outcomes WHERE session_id = ?`, sessionID)
-	_, _ = r.q.ExecContext(ctx, `DELETE FROM turns WHERE session_id = ?`, sessionID)
-
-	// 4. Delete child records referencing only sessions.
-	_, _ = r.q.ExecContext(ctx, `DELETE FROM session_messages WHERE session_id = ?`, sessionID)
-	_, _ = r.q.ExecContext(ctx, `DELETE FROM context_checkpoints WHERE session_id = ?`, sessionID)
-	_, _ = r.q.ExecContext(ctx, `DELETE FROM consent_requests WHERE session_id = ?`, sessionID)
-
-	// 5. Delete pipeline traces and their react_traces.
-	_, _ = r.q.ExecContext(ctx,
-		`DELETE FROM react_traces WHERE pipeline_trace_id IN (SELECT id FROM pipeline_traces WHERE session_id = ?)`,
-		sessionID)
-	_, _ = r.q.ExecContext(ctx, `DELETE FROM pipeline_traces WHERE session_id = ?`, sessionID)
-
-	// 6. Finally delete the session itself.
-	_, err = r.q.ExecContext(ctx, `DELETE FROM sessions WHERE id = ?`, sessionID)
-	return err
+	// q is already a transaction (or other Querier): the caller owns atomicity;
+	// still propagate errors so a failure is not silently swallowed.
+	return deleteSessionCascade(ctx, r.q, sessionID)
 }
 
-// collectTurnIDs returns all turn IDs for a session (for grandchild cleanup).
-func (r *SessionRepository) collectTurnIDs(ctx context.Context, sessionID string) ([]string, error) {
-	rows, err := r.q.QueryContext(ctx, `SELECT id FROM turns WHERE session_id = ?`, sessionID)
+// deleteSessionCascade deletes a session and its dependents through the given
+// Querier (a *sql.Tx in the normal path), children-first, aborting on the
+// first error. Dependency graph (children → parent):
+//
+//	tool_calls → turns → sessions
+//	turn_feedback / delegation_outcomes → turns, sessions
+//	context_snapshots → turns
+//	consent_requests / context_checkpoints / session_messages → sessions
+//	pipeline_traces → sessions (+ react_traces → pipeline_traces)
+func deleteSessionCascade(ctx context.Context, q Querier, sessionID string) error {
+	turnIDs, err := collectTurnIDs(ctx, q, sessionID)
+	if err != nil {
+		return fmt.Errorf("collect turn ids: %w", err)
+	}
+
+	for _, turnID := range turnIDs {
+		if _, err := q.ExecContext(ctx, `DELETE FROM tool_calls WHERE turn_id = ?`, turnID); err != nil {
+			return fmt.Errorf("delete tool_calls: %w", err)
+		}
+		if _, err := q.ExecContext(ctx, `DELETE FROM context_snapshots WHERE turn_id = ?`, turnID); err != nil {
+			return fmt.Errorf("delete context_snapshots: %w", err)
+		}
+	}
+
+	stmts := []struct {
+		label string
+		sql   string
+	}{
+		{"turn_feedback", `DELETE FROM turn_feedback WHERE session_id = ?`},
+		{"delegation_outcomes", `DELETE FROM delegation_outcomes WHERE session_id = ?`},
+		{"turns", `DELETE FROM turns WHERE session_id = ?`},
+		{"session_messages", `DELETE FROM session_messages WHERE session_id = ?`},
+		{"context_checkpoints", `DELETE FROM context_checkpoints WHERE session_id = ?`},
+		{"consent_requests", `DELETE FROM consent_requests WHERE session_id = ?`},
+		{"react_traces", `DELETE FROM react_traces WHERE pipeline_trace_id IN (SELECT id FROM pipeline_traces WHERE session_id = ?)`},
+		{"pipeline_traces", `DELETE FROM pipeline_traces WHERE session_id = ?`},
+		{"sessions", `DELETE FROM sessions WHERE id = ?`},
+	}
+	for _, s := range stmts {
+		if _, err := q.ExecContext(ctx, s.sql, sessionID); err != nil {
+			return fmt.Errorf("delete %s: %w", s.label, err)
+		}
+	}
+	return nil
+}
+
+// collectTurnIDs returns all turn IDs for a session (for grandchild cleanup),
+// reading through the given Querier so it can run inside the delete transaction.
+func collectTurnIDs(ctx context.Context, q Querier, sessionID string) ([]string, error) {
+	rows, err := q.QueryContext(ctx, `SELECT id FROM turns WHERE session_id = ?`, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +145,7 @@ func (r *SessionRepository) FindActiveSession(ctx context.Context, agentID, scop
 		`SELECT id FROM sessions WHERE agent_id = ? AND scope_key = ? AND status = 'active'
 		 ORDER BY created_at DESC LIMIT 1`,
 		agentID, scopeKey).Scan(&id)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
 	return id, err

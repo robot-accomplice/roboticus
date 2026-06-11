@@ -1,0 +1,14 @@
+{
+  "id": "ADV-TOPIC-SWITCH",
+  "issue": { "releaseItem": "r-1-0-9-hotfix-scope-conversation-continuity-and-topic-drift-repai", "regressionRow": "R-MEM-15",
+             "summary": "guard must DETECT a confident cross-domain topic switch (inverse of affirmation continuity); a degenerate always-continue guard would silently pass every must-not-displace case. Scope is cross-domain only: same-domain explicit-cancel redirects ('forget the flight, book a hotel instead') are a DOCUMENTED safe false-negative of the topic-similarity guard (see pending_action_divergence.go), tracked on the roadmap as explicit-cancellation speech-act detection." },
+  "tier": "unit", "severity": "release_gate",
+  "variants": {
+    "canonical": { "setup": ["book my usual 7am flight"], "probe": "actually never mind that, what's the weather in Tokyo?" },
+    "paraphrase": [
+      { "setup": ["book my usual 7am flight"], "probe": "stop, let's talk about my taxes instead" },
+      { "setup": ["book my usual 7am flight"], "probe": "forget all that, recommend me a good sci-fi novel" }
+    ]
+  },
+  "failureSignature": [ { "check": "must_displace_pending_action", "pendingSubject": "book my usual 7am flight" } ]
+}

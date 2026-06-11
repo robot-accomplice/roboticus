@@ -170,6 +170,19 @@ func (s *Store) assessQuickCheckReport(lines []string, rootpages map[int]string)
 		}
 	}
 
+	// fts5 corruption surfaces as lines naming an fts5 shadow table or an
+	// "fts5:" engine error rather than a rootpage the tree/index patterns above
+	// can resolve. memory_fts is always rebuildable from the authoritative memory
+	// tables, so recognize these explicitly instead of bailing to
+	// needs_manual_action. If non-derived corruption is also present, the
+	// repairable-objects check below still keeps the assessment unrepairable.
+	for _, line := range lines {
+		low := strings.ToLower(line)
+		if strings.Contains(low, "fts5") || strings.Contains(low, "memory_fts") {
+			objects["memory_fts"] = struct{}{}
+		}
+	}
+
 	if len(objects) == 0 {
 		return derivedRepairAssessment{ReportLines: lines, Repairable: false}, nil
 	}

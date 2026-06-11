@@ -67,3 +67,37 @@ func TestExerciseTurnTimeout_HasFiniteBaselineCap(t *testing.T) {
 		t.Fatalf("ExerciseTurnTimeout() = %v, want cap %v", got, want)
 	}
 }
+
+func TestTurnBudgetForCallTimeout_ScalesCapsAndZero(t *testing.T) {
+	if got := TurnBudgetForCallTimeout(300 * time.Second); got != 900*time.Second {
+		t.Fatalf("TurnBudgetForCallTimeout(300s) = %v, want 900s (3x)", got)
+	}
+	if got := TurnBudgetForCallTimeout(10 * time.Minute); got != 15*time.Minute {
+		t.Fatalf("TurnBudgetForCallTimeout(10m) = %v, want 15m cap", got)
+	}
+	if got := TurnBudgetForCallTimeout(0); got != 0 {
+		t.Fatalf("TurnBudgetForCallTimeout(0) = %v, want 0 (no budget floor)", got)
+	}
+}
+
+func TestService_ModelCallTimeout_ResolvesPerProviderDefault(t *testing.T) {
+	local, err := NewClient(&Provider{Name: "ollama", IsLocal: true})
+	if err != nil {
+		t.Fatalf("NewClient(local): %v", err)
+	}
+	cloud, err := NewClient(&Provider{Name: "openai"})
+	if err != nil {
+		t.Fatalf("NewClient(cloud): %v", err)
+	}
+	svc := &Service{providers: map[string]*Client{"ollama": local, "openai": cloud}}
+
+	if got := svc.ModelCallTimeout("ollama/qwen3:14b"); got != 300*time.Second {
+		t.Fatalf("local model call timeout = %v, want 300s", got)
+	}
+	if got := svc.ModelCallTimeout("openai/gpt-5"); got != 120*time.Second {
+		t.Fatalf("cloud model call timeout = %v, want 120s", got)
+	}
+	if got := svc.ModelCallTimeout("unknown/model"); got != 0 {
+		t.Fatalf("unknown provider call timeout = %v, want 0 (caller default)", got)
+	}
+}

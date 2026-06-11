@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 )
 
 // ApprovalRow represents a row in the approval_requests table.
@@ -51,7 +52,7 @@ func (r *ApprovalsRepository) Get(ctx context.Context, id string) (*ApprovalRow,
 	var a ApprovalRow
 	err := row.Scan(&a.ID, &a.ToolName, &a.ToolInput, &a.SessionID, &a.Status,
 		&a.DecidedBy, &a.DecidedAt, &a.TimeoutAt, &a.CreatedAt)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {

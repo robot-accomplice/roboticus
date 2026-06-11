@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 )
 
 // PipelineTraceRow represents a stored pipeline trace.
@@ -63,7 +64,7 @@ func (r *TraceRepository) GetByTurnID(ctx context.Context, turnID string) (*Pipe
 	)
 	var tr PipelineTraceRow
 	err := row.Scan(&tr.ID, &tr.TurnID, &tr.SessionID, &tr.Channel, &tr.TotalMs, &tr.StagesJSON, &tr.CreatedAt)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {

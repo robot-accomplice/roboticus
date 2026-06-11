@@ -1,6 +1,7 @@
 package wallet
 
 import (
+	"context"
 	"encoding/hex"
 	"fmt"
 	"math/big"
@@ -67,6 +68,11 @@ func (y *YieldEngine) ShouldWithdraw(balance float64) bool {
 // Deposit supplies USDC to Aave V3 via the IPool.supply() function.
 // Builds real calldata: approve USDC spending, then call supply.
 func (y *YieldEngine) Deposit(amount float64, agentAddress string) (string, error) {
+	return y.DepositWithContext(context.Background(), amount, agentAddress)
+}
+
+// DepositWithContext supplies USDC to Aave V3 via the IPool.supply() function.
+func (y *YieldEngine) DepositWithContext(ctx context.Context, amount float64, agentAddress string) (string, error) {
 	if !y.cfg.Enabled {
 		return "", fmt.Errorf("yield: engine not enabled")
 	}
@@ -104,13 +110,13 @@ func (y *YieldEngine) Deposit(amount float64, agentAddress string) (string, erro
 	// If wallet is available, sign and broadcast. Otherwise return calldata.
 	if y.wallet != nil && y.wallet.cfg.RPCURL != "" {
 		// Send approve tx.
-		_, err := y.wallet.SendTransaction(y.cfg.USDCAddress, big.NewInt(0), approveData)
+		_, err := y.wallet.SendTransactionWithParamsContext(ctx, y.cfg.USDCAddress, big.NewInt(0), approveData, TxParams{})
 		if err != nil {
 			return "", fmt.Errorf("yield: approve failed: %w", err)
 		}
 
 		// Send supply tx.
-		txHash, err := y.wallet.SendTransaction(y.cfg.PoolAddress, big.NewInt(0), supplyData)
+		txHash, err := y.wallet.SendTransactionWithParamsContext(ctx, y.cfg.PoolAddress, big.NewInt(0), supplyData, TxParams{})
 		if err != nil {
 			return "", fmt.Errorf("yield: supply failed: %w", err)
 		}
@@ -123,6 +129,11 @@ func (y *YieldEngine) Deposit(amount float64, agentAddress string) (string, erro
 
 // Withdraw removes USDC from Aave V3 via IPool.withdraw().
 func (y *YieldEngine) Withdraw(amount float64, agentAddress string) (string, error) {
+	return y.WithdrawWithContext(context.Background(), amount, agentAddress)
+}
+
+// WithdrawWithContext removes USDC from Aave V3 via IPool.withdraw().
+func (y *YieldEngine) WithdrawWithContext(ctx context.Context, amount float64, agentAddress string) (string, error) {
 	if !y.cfg.Enabled {
 		return "", fmt.Errorf("yield: engine not enabled")
 	}
@@ -146,7 +157,7 @@ func (y *YieldEngine) Withdraw(amount float64, agentAddress string) (string, err
 	)
 
 	if y.wallet != nil && y.wallet.cfg.RPCURL != "" {
-		txHash, err := y.wallet.SendTransaction(y.cfg.PoolAddress, big.NewInt(0), withdrawData)
+		txHash, err := y.wallet.SendTransactionWithParamsContext(ctx, y.cfg.PoolAddress, big.NewInt(0), withdrawData, TxParams{})
 		if err != nil {
 			return "", fmt.Errorf("yield: withdraw failed: %w", err)
 		}
@@ -158,6 +169,11 @@ func (y *YieldEngine) Withdraw(amount float64, agentAddress string) (string, err
 
 // GetATokenBalance queries the aToken balance from Aave via balanceOf().
 func (y *YieldEngine) GetATokenBalance(agentAddress string) (float64, error) {
+	return y.GetATokenBalanceWithContext(context.Background(), agentAddress)
+}
+
+// GetATokenBalanceWithContext queries the aToken balance from Aave via balanceOf().
+func (y *YieldEngine) GetATokenBalanceWithContext(ctx context.Context, agentAddress string) (float64, error) {
 	if y.cfg.ChainRPCURL == "" {
 		return 0, fmt.Errorf("yield: no RPC URL configured")
 	}
@@ -169,7 +185,7 @@ func (y *YieldEngine) GetATokenBalance(agentAddress string) (float64, error) {
 	calldataHex := "0x" + hex.EncodeToString(calldata)
 
 	if y.wallet != nil {
-		result, err := y.wallet.EthCall(y.cfg.ATokenAddress, calldataHex)
+		result, err := y.wallet.EthCallWithContext(ctx, y.cfg.ATokenAddress, calldataHex)
 		if err != nil {
 			return 0, fmt.Errorf("yield: balanceOf failed: %w", err)
 		}

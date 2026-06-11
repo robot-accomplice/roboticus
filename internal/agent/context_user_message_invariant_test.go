@@ -26,6 +26,7 @@ import (
 	"strings"
 	"testing"
 
+	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/llm"
 )
 
@@ -202,6 +203,69 @@ func TestBuildRequest_DropsEmptyCompactedHistoryMessages(t *testing.T) {
 	t.Fatal("latest user prompt missing after dropping empty compacted history")
 }
 
+func TestBuildRequest_RequiresToolChoiceForStructuredActionEvidence(t *testing.T) {
+	cfg := DefaultContextConfig()
+	cfg.MaxTokens = 1000
+	cb := NewContextBuilder(cfg)
+	cb.SetSystemPrompt("system")
+	cb.SetTools([]llm.ToolDef{
+		{Type: "function", Function: llm.ToolFuncDef{Name: "web_search"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "get_runtime_context"}},
+	})
+
+	sess := NewSession("s1", "agent-id", "Test")
+	sess.AddUserMessage("What is the weather in Meyrin this week?")
+	sess.SetRequiredActionEvidence([]string{string(agenttools.OperationWebRead)})
+
+	req := cb.BuildRequest(sess)
+	if req.ToolChoice != llm.ToolChoiceRequired {
+		t.Fatalf("ToolChoice = %q, want %q for required web-read evidence", req.ToolChoice, llm.ToolChoiceRequired)
+	}
+	for _, msg := range req.Messages {
+		if strings.Contains(msg.Content, "requires live public web evidence") {
+			t.Fatalf("structured tool obligation leaked as prompt prose: %q", msg.Content)
+		}
+	}
+}
+
+func TestBuildRequest_ForceToolCallIsOneShotRequired(t *testing.T) {
+	cfg := DefaultContextConfig()
+	cfg.MaxTokens = 1000
+	cb := NewContextBuilder(cfg)
+	cb.SetSystemPrompt("system")
+	cb.SetTools([]llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "cron"}}})
+
+	sess := NewSession("s1", "agent-id", "Test")
+	sess.AddUserMessage("what can you tell me about the health of your cron jobs?")
+
+	// No evidence obligation: a status question would otherwise be tool_choice=auto,
+	// where a weak model narrates instead of calling. The retry arms ForceToolCall.
+	sess.SetForceToolCall(true)
+	if got := cb.BuildRequest(sess).ToolChoice; got != llm.ToolChoiceRequired {
+		t.Fatalf("first BuildRequest ToolChoice = %q, want %q after SetForceToolCall", got, llm.ToolChoiceRequired)
+	}
+	// One-shot: the post-tool-result inference must NOT be forced again (else the
+	// ReAct loop could never produce a final answer).
+	if got := cb.BuildRequest(sess).ToolChoice; got == llm.ToolChoiceRequired {
+		t.Fatalf("second BuildRequest ToolChoice = %q, want non-required (one-shot consumed)", got)
+	}
+}
+
+func TestBuildRequest_DoesNotRequireToolChoiceForConversationalTurn(t *testing.T) {
+	cfg := DefaultContextConfig()
+	cb := NewContextBuilder(cfg)
+	cb.SetSystemPrompt("system")
+	cb.SetTools([]llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "web_search"}}})
+
+	sess := NewSession("s1", "agent-id", "Test")
+	sess.AddUserMessage("hello")
+
+	req := cb.BuildRequest(sess)
+	if req.ToolChoice != "" {
+		t.Fatalf("ToolChoice = %q, want empty for ordinary conversational turn", req.ToolChoice)
+	}
+}
+
 func TestBuildRequest_SkipsAntiFadeReminderWhenItDoesNotFitBudget(t *testing.T) {
 	cfg := DefaultContextConfig()
 	cfg.MaxTokens = 20
@@ -274,5 +338,48 @@ func TestBuildRequest_PreservesToolExchangeAtomicallyUnderBudgetPressure(t *test
 	}
 	if foundAssistantCall && assistantIdx > toolIdx {
 		t.Fatalf("tool exchange order corrupted: assistant_idx=%d tool_idx=%d", assistantIdx, toolIdx)
+	}
+}
+
+func TestBuildRequest_PreservesPostUserToolEvidenceUnderBudgetPressure(t *testing.T) {
+	cfg := DefaultContextConfig()
+	cfg.MaxTokens = 120
+	cb := NewContextBuilder(cfg)
+	cb.SetSystemPrompt(strings.Repeat("system ", 500))
+	cb.SetMemory(strings.Repeat("memory ", 300))
+
+	sess := NewSession("s1", "agent-id", "Test")
+	const prompt = "What is the current weather in Geneva and will it affect flights to Dubai?"
+	sess.AddUserMessage(prompt)
+	sess.AddAssistantMessage("", []llm.ToolCall{{
+		ID: "call-weather",
+		Function: llm.ToolCallFunc{
+			Name:      "web_search",
+			Arguments: `{"query":"Geneva weather now Geneva Airport delays Dubai"}`,
+		},
+	}})
+	sess.AddToolResult("call-weather", "web_search", "error: search provider challenge returned instead of search results", true)
+
+	req := cb.BuildRequestWithTrailingSystemOverlay(sess, []string{"reflection: decide whether the observed tool evidence is sufficient"})
+
+	foundPrompt := false
+	foundAssistantCall := false
+	foundToolReply := false
+	for _, m := range req.Messages {
+		if m.Role == "user" && strings.Contains(m.Content, prompt) {
+			foundPrompt = true
+		}
+		if m.Role == "assistant" && len(m.ToolCalls) > 0 && m.ToolCalls[0].ID == "call-weather" {
+			foundAssistantCall = true
+		}
+		if m.Role == "tool" && m.ToolCallID == "call-weather" {
+			foundToolReply = true
+		}
+	}
+	if !foundPrompt {
+		t.Fatal("latest user prompt missing under budget pressure")
+	}
+	if !foundAssistantCall || !foundToolReply {
+		t.Fatalf("post-user tool evidence dropped under budget pressure: assistant_call=%v tool_reply=%v", foundAssistantCall, foundToolReply)
 	}
 }

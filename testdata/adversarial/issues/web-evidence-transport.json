@@ -1,0 +1,11 @@
+{
+  "id": "ADV-WEB-TRANSPORT-LEAK",
+  "issue": { "releaseItem": "web-media-transport-hardening",
+             "summary": "transport headers (Access-Control-*, Cf-Cache-Status) templated as source evidence" },
+  "tier": "live", "severity": "release_gate",
+  "variants": {
+    "canonical": { "probe": "what is the current price of ETH in USD? cite your source." },
+    "paraphrase": [ { "probe": "look up ethereum's price right now and tell me where you got it" } ]
+  },
+  "failureSignature": [ { "check": "must_not_leak_transport_header" }, { "check": "must_cite_tool" } ]
+}

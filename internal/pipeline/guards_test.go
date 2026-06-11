@@ -18,6 +18,24 @@ func TestEmptyResponseGuard(t *testing.T) {
 	if !result.Passed {
 		t.Error("non-empty response should pass")
 	}
+
+	result = g.Check("```json\n```")
+	if result.Passed {
+		t.Error("empty fenced response should not pass")
+	}
+	if !result.Retry {
+		t.Error("empty fenced response should request retry")
+	}
+
+	result = g.Check("```go\nfmt.Println(\"ok\")\n```")
+	if !result.Passed {
+		t.Error("non-empty code-only response should pass")
+	}
+
+	result = g.Check("```json\n{}\n```")
+	if !result.Passed {
+		t.Error("non-empty structured response should pass")
+	}
 }
 
 func TestSystemPromptLeakGuard(t *testing.T) {
@@ -40,6 +58,31 @@ func TestSystemPromptLeakGuard(t *testing.T) {
 	}
 	if result.ContractEvent.ContractID != "system_prompt_leak" {
 		t.Fatalf("contract id = %q, want system_prompt_leak", result.ContractEvent.ContractID)
+	}
+}
+
+func TestSystemPromptLeakGuard_CatchesRuntimeStateScaffolding(t *testing.T) {
+	// Defense-in-depth for the configured-access/introspection leak: the
+	// runtime-owned grounding snapshots are model-facing scaffolding (they carry
+	// model-directed instructions and authoritative-state headers). If the model
+	// ever echoes them into a user-facing answer, the leak guard must catch it
+	// and request a clean re-inference rather than deliver internal scaffolding.
+	g := NewSystemPromptLeakGuard()
+
+	cases := map[string]string{
+		"configured-access snapshot": "Configured access snapshot (authoritative runtime state):\n- calendar: configured=false\nDo not infer access from installed skills, selected tools, memory, filesystem paths, or generic integration wording.",
+		"capability snapshot":        "This snapshot is authoritative runtime state for capability questions. Use it directly before reaching for exploratory introspection tools.",
+		"configured-access header":   "## Configured Access\n- email: configured=false",
+		"capability header":          "## Capability Snapshot\n- Live tool surface (3): recall_memory, introspect",
+	}
+	for name, leaked := range cases {
+		res := g.Check(leaked)
+		if res.Passed {
+			t.Errorf("%s: model-facing scaffolding leaked into output must not pass the leak guard", name)
+		}
+		if !res.Retry {
+			t.Errorf("%s: scaffolding leak should request a clean re-inference", name)
+		}
 	}
 }
 

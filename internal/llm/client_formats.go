@@ -37,7 +37,7 @@ func (c *Client) marshalOpenAICompatibleWithMessages(req *Request, msgs []map[st
 			return nil, core.WrapError(core.ErrLLM, "provider tool schema normalization failed", err)
 		}
 		payload["tools"] = tools
-		payload["tool_choice"] = "auto"
+		payload["tool_choice"] = c.openAICompatibleToolChoice(req.ToolChoice)
 	}
 	if len(req.Stop) > 0 {
 		payload["stop"] = req.Stop
@@ -46,14 +46,24 @@ func (c *Client) marshalOpenAICompatibleWithMessages(req *Request, msgs []map[st
 }
 
 func (c *Client) marshalAnthropic(req *Request) ([]byte, error) {
+	meta := c.normalizeProviderMessages(req)
+	if meta.Disposition == ToolMessageTransformFailed || meta.Disposition == ToolMessageNoQualifiedTransformer {
+		return nil, core.NewError(core.ErrLLM, fmt.Sprintf("provider message normalization failed: %s", meta.Reason))
+	}
+	return c.marshalAnthropicWithMessages(req, meta.Messages)
+}
+
+func (c *Client) marshalAnthropicWithMessages(req *Request, msgs []map[string]any) ([]byte, error) {
 	var system string
 	var messages []map[string]any
-	for _, m := range req.Messages {
-		if m.Role == "system" {
-			system = m.Content
+	for _, m := range msgs {
+		role, _ := m["role"].(string)
+		content, _ := m["content"].(string)
+		if role == "system" {
+			system = content
 			continue
 		}
-		messages = append(messages, map[string]any{"role": m.Role, "content": m.Content})
+		messages = append(messages, map[string]any{"role": role, "content": content})
 	}
 
 	payload := map[string]any{
@@ -82,21 +92,22 @@ func (c *Client) marshalAnthropic(req *Request) ([]byte, error) {
 	return json.Marshal(payload)
 }
 
-func (c *Client) marshalGoogle(req *Request) ([]byte, error) {
+func (c *Client) marshalGoogleWithMessages(req *Request, msgs []map[string]any) ([]byte, error) {
 	var systemParts []string
 	var contents []map[string]any
-	for _, m := range req.Messages {
-		if m.Role == "system" {
-			systemParts = append(systemParts, m.Content)
+	for _, m := range msgs {
+		role, _ := m["role"].(string)
+		content, _ := m["content"].(string)
+		if role == "system" {
+			systemParts = append(systemParts, content)
 			continue
 		}
-		role := m.Role
 		if role == "assistant" {
 			role = "model"
 		}
 		contents = append(contents, map[string]any{
 			"role":  role,
-			"parts": []map[string]any{{"text": m.Content}},
+			"parts": []map[string]any{{"text": content}},
 		})
 	}
 	payload := map[string]any{"contents": contents}
@@ -311,9 +322,24 @@ func (c *Client) unmarshalStreamChunk(data []byte) (*StreamChunk, error) {
 	switch c.provider.Format {
 	case FormatAnthropic:
 		return c.unmarshalAnthropicChunk(data)
+	case FormatGoogle:
+		return c.unmarshalGoogleChunk(data)
 	default:
 		return c.unmarshalOpenAIChunk(data)
 	}
+}
+
+func (c *Client) unmarshalGoogleChunk(data []byte) (*StreamChunk, error) {
+	resp, err := c.unmarshalGoogleResponse(data)
+	if err != nil {
+		return nil, err
+	}
+	return &StreamChunk{
+		Delta:        resp.Content,
+		ToolCalls:    resp.ToolCalls,
+		FinishReason: resp.FinishReason,
+		Usage:        &resp.Usage,
+	}, nil
 }
 
 func (c *Client) unmarshalOpenAIChunk(data []byte) (*StreamChunk, error) {
@@ -382,7 +408,7 @@ func (c *Client) marshalOpenAIResponsesWithMessages(req *Request, msgs []map[str
 	for _, m := range msgs {
 		item := map[string]any{
 			"role":    m["role"],
-			"content": m["content"],
+			"content": openAIResponsesContent(m["content"]),
 		}
 		input = append(input, item)
 	}
@@ -403,12 +429,49 @@ func (c *Client) marshalOpenAIResponsesWithMessages(req *Request, msgs []map[str
 			return nil, core.WrapError(core.ErrLLM, "provider tool schema normalization failed", err)
 		}
 		payload["tools"] = tools
-		payload["tool_choice"] = "auto"
+		payload["tool_choice"] = c.openAICompatibleToolChoice(req.ToolChoice)
 	}
 	if req.Stream {
 		payload["stream"] = true
 	}
 	return json.Marshal(payload)
+}
+
+func (c *Client) openAICompatibleToolChoice(choice ToolChoice) string {
+	switch choice {
+	case ToolChoiceRequired:
+		if c.provider != nil && (c.provider.Format == FormatOllama || c.provider.Behavior.RejectRequiredToolChoice) {
+			return string(ToolChoiceAuto)
+		}
+		return string(ToolChoiceRequired)
+	default:
+		return string(ToolChoiceAuto)
+	}
+}
+
+func openAIResponsesContent(content any) any {
+	parts, ok := content.([]map[string]any)
+	if !ok {
+		return content
+	}
+	out := make([]map[string]any, 0, len(parts))
+	for _, part := range parts {
+		switch part["type"] {
+		case "text":
+			out = append(out, map[string]any{"type": "input_text", "text": part["text"]})
+		case "image_url":
+			if image, ok := part["image_url"].(map[string]any); ok {
+				item := map[string]any{"type": "input_image", "image_url": image["url"]}
+				if detail, ok := image["detail"].(string); ok && detail != "" {
+					item["detail"] = detail
+				}
+				out = append(out, item)
+			}
+		default:
+			out = append(out, part)
+		}
+	}
+	return out
 }
 
 // unmarshalOpenAIResponsesResponse parses an OpenAI Responses API response.
@@ -485,6 +548,18 @@ func (c *Client) parseErrorResponseBody(statusCode int, body []byte) error {
 		strings.Contains(bodyStr, "account_suspended") ||
 		strings.Contains(bodyStr, "billing")
 
+	// Context-window overflow: providers reject these (usually 400) with a
+	// distinctive body. Classify into ErrContextCapacity so the user-facing
+	// failure presenter can attribute the failure to its actual source rather
+	// than a generic LLM error.
+	lowerBody := strings.ToLower(bodyStr)
+	isContextCapacityError := strings.Contains(lowerBody, "context length") ||
+		strings.Contains(lowerBody, "context window") ||
+		strings.Contains(lowerBody, "context_length_exceeded") ||
+		strings.Contains(lowerBody, "maximum context") ||
+		strings.Contains(lowerBody, "too many tokens") ||
+		strings.Contains(lowerBody, "reduce the length")
+
 	switch {
 	case isBillingError:
 		return core.NewError(core.ErrCreditExhausted, msg)
@@ -492,6 +567,8 @@ func (c *Client) parseErrorResponseBody(statusCode int, body []byte) error {
 		return core.NewError(core.ErrRateLimited, msg)
 	case statusCode == 401 || statusCode == 403:
 		return core.NewError(core.ErrUnauthorized, msg)
+	case isContextCapacityError:
+		return core.NewError(core.ErrContextCapacity, msg)
 	default:
 		return core.NewError(core.ErrLLM,
 			fmt.Sprintf("provider %s returned %d: %s", c.provider.Name, statusCode, bodyStr))

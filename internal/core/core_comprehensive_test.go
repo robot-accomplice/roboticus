@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -278,7 +279,7 @@ func TestValidate_ScriptAllowedPathsMustBeAbsolute(t *testing.T) {
 
 func TestValidate_ScriptAllowedPathsAbsolute(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.Security.ScriptAllowedPaths = []string{"/absolute/path"}
+	cfg.Security.ScriptAllowedPaths = []string{t.TempDir()}
 	if err := cfg.Validate(); err != nil {
 		t.Errorf("absolute script_allowed_paths should be valid: %v", err)
 	}
@@ -641,6 +642,12 @@ func TestMergeBundledProviders(t *testing.T) {
 	if !deepseek.Behavior.RequiresReasoningContentForToolCalls() {
 		t.Error("deepseek should require reasoning_content for assistant tool-call replay")
 	}
+	if !deepseek.Behavior.RejectsImageContent() {
+		t.Error("deepseek should reject direct image content dispatch")
+	}
+	if !deepseek.Behavior.RejectsRequiredToolChoice() {
+		t.Error("deepseek should reject required tool-choice dispatch")
+	}
 
 	venice := cfg.Providers["venice"]
 	if venice.URL != "https://api.venice.ai/api/v1" {
@@ -690,6 +697,12 @@ func TestMergeBundledProviders_FillsMissingBehaviorButPreservesExplicitOverride(
 	if !cfg.Providers["deepseek"].Behavior.RequiresReasoningContentForToolCalls() {
 		t.Fatal("bundled behavior should fill missing operator provider behavior")
 	}
+	if !cfg.Providers["deepseek"].Behavior.RejectsImageContent() {
+		t.Fatal("bundled behavior should fill missing image-content capability behavior")
+	}
+	if !cfg.Providers["deepseek"].Behavior.RejectsRequiredToolChoice() {
+		t.Fatal("bundled behavior should fill missing required-tool-choice behavior")
+	}
 
 	disabled := false
 	cfg = DefaultConfig()
@@ -698,6 +711,8 @@ func TestMergeBundledProviders_FillsMissingBehaviorButPreservesExplicitOverride(
 			URL: "https://operator.deepseek.test",
 			Behavior: ProviderBehavior{
 				RequireReasoningContentForToolCalls: &disabled,
+				RejectImageContent:                  &disabled,
+				RejectRequiredToolChoice:            &disabled,
 			},
 		},
 	}
@@ -706,6 +721,12 @@ func TestMergeBundledProviders_FillsMissingBehaviorButPreservesExplicitOverride(
 
 	if cfg.Providers["deepseek"].Behavior.RequiresReasoningContentForToolCalls() {
 		t.Fatal("explicit operator provider behavior override should be preserved")
+	}
+	if cfg.Providers["deepseek"].Behavior.RejectsImageContent() {
+		t.Fatal("explicit operator image-content behavior override should be preserved")
+	}
+	if cfg.Providers["deepseek"].Behavior.RejectsRequiredToolChoice() {
+		t.Fatal("explicit operator required-tool-choice behavior override should be preserved")
 	}
 }
 
@@ -747,6 +768,9 @@ chat_path = "/v1/chat/completions"
 	}
 	if !cfg.Providers["deepseek"].Behavior.RequiresReasoningContentForToolCalls() {
 		t.Fatal("bundled behavior should fill missing provider-pack behavior fields")
+	}
+	if !cfg.Providers["deepseek"].Behavior.RejectsRequiredToolChoice() {
+		t.Fatal("bundled behavior should fill missing provider-pack required-tool-choice fields")
 	}
 	if cfg.Providers["example"].URL != "https://example.test" {
 		t.Fatal("provider pack should add providers absent from operator config")
@@ -1484,6 +1508,9 @@ func TestDefaultFirmwareConfig(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestLoadConfigFromFile_Unreadable(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows ACL semantics do not make chmod(0000) a reliable unreadable-file fixture")
+	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "unreadable.toml")
 	if err := os.WriteFile(path, []byte("[agent]\nname = \"test\"\n"), 0644); err != nil {

@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -40,6 +41,10 @@ func (i *skillInventory) Reload(ctx context.Context) ([]*skills.Skill, error) {
 
 	var loaded []*skills.Skill
 	for _, dir := range i.skillDirs() {
+		if err := ensureSkillDir(dir); err != nil {
+			log.Warn().Err(err).Str("dir", dir).Msg("skill inventory: failed to ensure skills directory")
+			continue
+		}
 		loaded = mergeLoadedSkills(loaded, i.loader.LoadFromDir(dir))
 	}
 	loaded = mergeLoadedSkills(loaded, i.loader.LoadFromPaths(pipeline.EnabledSkillSourcePathsFromDB(i.store)))
@@ -136,9 +141,17 @@ func (i *skillInventory) skillDirs() []string {
 	configured := strings.TrimSpace(i.cfg.Skills.Directory)
 	add(configured)
 	if configured == "" || sameCleanPath(configured, i.cfg.Agent.Workspace) {
-		add(filepath.Join(core.ConfigDir(), "skills"))
+		add(filepath.Join(core.InstanceDir(i.cfg), "skills"))
 	}
 	return dirs
+}
+
+func ensureSkillDir(dir string) error {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return nil
+	}
+	return os.MkdirAll(filepath.Clean(dir), 0o700)
 }
 
 func sameCleanPath(a, b string) bool {

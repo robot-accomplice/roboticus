@@ -37,7 +37,7 @@ func TestGetConfigSchema(t *testing.T) {
 	for _, f := range result.Fields {
 		sections[f.Section] = true
 	}
-	expectedSections := []string{"agent", "server", "models", "memory", "cache", "security", "wallet", "session"}
+	expectedSections := []string{"agent", "agency", "server", "models", "mechanic", "memory", "cache", "security", "wallet", "session"}
 	for _, s := range expectedSections {
 		if !sections[s] {
 			t.Errorf("expected section %q in schema fields", s)
@@ -78,6 +78,58 @@ func TestGetConfigSchema(t *testing.T) {
 	}
 	if len(logLevel.Enum) == 0 {
 		t.Error("expected agent.log_level to have enum values")
+	}
+
+	var autonomyLevel *SchemaField
+	for i, f := range result.Fields {
+		if f.Name == "agency.autonomy_level" {
+			autonomyLevel = &result.Fields[i]
+			break
+		}
+	}
+	if autonomyLevel == nil {
+		t.Fatal("expected agency.autonomy_level field in schema")
+	}
+	if autonomyLevel.Default != core.AutonomyLevelAlwaysAsk {
+		t.Errorf("agency.autonomy_level default = %v, want %q", autonomyLevel.Default, core.AutonomyLevelAlwaysAsk)
+	}
+	if len(autonomyLevel.Enum) == 0 {
+		t.Fatal("expected agency.autonomy_level to expose enum values")
+	}
+	if autonomyLevel.Description == "" {
+		t.Fatal("expected agency.autonomy_level to have a description")
+	}
+	var cloudTokenLimit *SchemaField
+	for i, f := range result.Fields {
+		if f.Name == "agency.cloud_token_daily_limit" {
+			cloudTokenLimit = &result.Fields[i]
+			break
+		}
+	}
+	if cloudTokenLimit == nil {
+		t.Fatal("expected agency.cloud_token_daily_limit field in schema")
+	}
+	if cloudTokenLimit.Default != float64(0) {
+		t.Errorf("agency.cloud_token_daily_limit default = %v, want 0", cloudTokenLimit.Default)
+	}
+	if cloudTokenLimit.Description == "" {
+		t.Fatal("expected agency.cloud_token_daily_limit to have a description")
+	}
+	var mechanicRetention *SchemaField
+	for i, f := range result.Fields {
+		if f.Name == "mechanic.quarantine_retention_days" {
+			mechanicRetention = &result.Fields[i]
+			break
+		}
+	}
+	if mechanicRetention == nil {
+		t.Fatal("expected mechanic.quarantine_retention_days field in schema")
+	}
+	if mechanicRetention.Default != float64(core.DefaultMechanicQuarantineRetentionDays) {
+		t.Errorf("mechanic.quarantine_retention_days default = %v, want %d", mechanicRetention.Default, core.DefaultMechanicQuarantineRetentionDays)
+	}
+	if mechanicRetention.Description == "" {
+		t.Fatal("expected mechanic.quarantine_retention_days to have a description")
 	}
 
 	// Verify immutable fields.

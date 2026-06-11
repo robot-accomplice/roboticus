@@ -18,6 +18,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"roboticus/internal/core"
 	"roboticus/internal/db"
 )
 
@@ -43,6 +44,10 @@ func (p *Pipeline) CheckCache(ctx context.Context, content string) *CacheHit {
 // scaffold that is available on the live pipeline path.
 func (p *Pipeline) CheckCacheForSession(ctx context.Context, sess *Session, cfg Config, content string) *CacheHit {
 	if p.store == nil {
+		return nil
+	}
+	if shouldBypassSemanticCacheForPrompt(content) {
+		log.Debug().Msg("cache bypassed: live/current-info prompt")
 		return nil
 	}
 
@@ -118,6 +123,9 @@ func (p *Pipeline) StoreInCacheForSession(ctx context.Context, sess *Session, cf
 	if p.store == nil {
 		return
 	}
+	if shouldBypassSemanticCacheForPrompt(content) {
+		return
+	}
 
 	// Don't cache very short responses.
 	if len(strings.TrimSpace(response)) < 20 {
@@ -142,6 +150,58 @@ func (p *Pipeline) StoreInCacheForSession(ctx context.Context, sess *Session, cf
 
 	fp := cacheFingerprint(sess, cfg, content)
 	p.storeInCacheByFingerprint(ctx, response, model, fp)
+}
+
+func shouldBypassSemanticCacheForPrompt(content string) bool {
+	lower := strings.ToLower(strings.TrimSpace(content))
+	if lower == "" {
+		return false
+	}
+	if len(ExpectedSourceURLs(content)) > 0 {
+		return true
+	}
+	// Context-dependent conversational turns must never be served from (or stored
+	// in) a content-keyed response cache: the correct answer depends on the
+	// conversation state (a pending action), not the words. Caching them replays a
+	// stale, context-free answer for a later affirmation — the "Yes, please do" ->
+	// "What's on your mind?" turn-collapse. This is the response cache going
+	// advisory-only: it keeps cost-free factual replay but never overrides a
+	// conversational turn.
+	if isContextDependentPrompt(lower) {
+		return true
+	}
+	currentInfoMarkers := []string{
+		"right now", "today", "latest", "live", "current",
+		"weather", "forecast", "temperature", "rain", "snow", "storm", "thunderstorm",
+		"flight", "airport", "departures", "arrivals", "delay", "delays", "cancellations", "disruptions",
+		"traffic", "road conditions", "price", "score", "news",
+	}
+	return containsAnyMarker(lower, currentInfoMarkers)
+}
+
+// isContextDependentPrompt reports whether an input's correct response depends on
+// the conversation state rather than the words themselves — affirmations,
+// acknowledgements, continuations, short references. These are never safe to
+// answer from a content-keyed response cache. `lower` must already be lowercased
+// and trimmed.
+//
+// The generic phrase/word-count detection lives in core.IsContextDependentPrompt
+// so the lower llm cache (which cannot import pipeline) gates on the same
+// predicate. This wrapper adds pipeline-only signals: the acknowledgement
+// classifier and the embedding affirmation exemplars used by the divergence guard.
+func isContextDependentPrompt(lower string) bool {
+	if core.IsContextDependentPrompt(lower) {
+		return true
+	}
+	if isAcknowledgementLike(lower) {
+		return true
+	}
+	for _, ex := range affirmationExemplars {
+		if lower == ex || strings.HasPrefix(lower, ex) {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *Pipeline) storeInCacheByFingerprint(ctx context.Context, response, model, fp string) {

@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -80,7 +81,7 @@ func (r *CheckpointRepository) LoadLatestRecord(ctx context.Context, sessionID s
 		&digest,
 		&rec.TurnCount,
 	)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
@@ -94,7 +95,7 @@ func (r *CheckpointRepository) LoadLatestRecord(ctx context.Context, sessionID s
 // LoadCheckpoint returns the latest checkpoint data (memory_summary) for a session.
 func (r *CheckpointRepository) LoadCheckpoint(ctx context.Context, sessionID string) (string, error) {
 	rec, err := r.LoadLatestRecord(ctx, sessionID)
-	if rec == nil || err == sql.ErrNoRows {
+	if rec == nil || errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
 	if err != nil {

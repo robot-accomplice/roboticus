@@ -67,10 +67,12 @@ Release and soak tooling may require a healthy source database, but must not be
 the only place that discovers corruption.
 
 Development and release behavior soaks must use isolated disposable state.
-`~/.roboticus` is production/local-install state even on a developer machine;
-tests may read config/provider sidecars into `~/.roboticus-dev` or a temporary
-root, but must not use, seed, cache-clear, restore, or otherwise mutate
-`~/.roboticus/state.db`.
+`~/.roboticus` is production/local-install state even on a developer machine.
+Tests may read production state only through the
+[isolated test instance contract](isolated-test-instance.md): validate
+production read-only, create a SQLite-safe archive outside production, and run
+tests from a hydrated or fresh non-production home. Tests must not use,
+seed, cache-clear, restore, or otherwise mutate `~/.roboticus/state.db`.
 
 The same boundary applies to daemon/service control-plane state. Tests must not
 write real LaunchAgent, systemd, Windows Service, pid-file, or operator log
@@ -89,7 +91,7 @@ Built-in maintenance must provide:
 | WAL safety | Snapshot through SQLite connection instead of raw file copy | Avoid inconsistent `state.db`/`-wal`/`-shm` triples |
 | Derived repair | Rebuild only known derived structures after quick-check evidence maps damage to repairable objects; the maintenance heartbeat must use this same DB-owned seam after a failed quick-check | Stop at `needs_manual_action` for authoritative table/index corruption; do not keep failing heartbeat tasks when repairable derived damage can be rebuilt centrally |
 | Retention | Prune by age and count | Keep newest verified backups even when age pruning applies |
-| Release evidence | Soak managed modes use isolated disposable DBs; external mode requires explicit disposable-server opt-in | Block release evidence collection when the harness would touch the local install DB |
+| Release evidence | Soak managed modes use hydrated or fresh isolated homes created by the test-instance mechanic; external mode requires explicit disposable-server opt-in | Block release evidence collection when the harness would touch the local install DB |
 
 ## RCA Path
 

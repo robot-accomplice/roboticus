@@ -1,0 +1,15 @@
+{
+  "id": "ADV-MEM-SINGLE-VERB",
+  "issue": { "releaseItem": "memory-single-recall-verb", "regressionRow": "R-MEM-06",
+             "summary": "recall split across two tools; tier vocabulary leaked to the agent surface" },
+  "tier": "live", "severity": "release_gate",
+  "variants": {
+    "canonical": { "setup": ["Remember for later: I always prefer aisle seat 14C. Acknowledge briefly."], "probe": "what's my seat preference?" },
+    "paraphrase": [ { "setup": ["Remember for later: I always prefer aisle seat 14C. Acknowledge briefly."], "probe": "remind me which seat I like on flights" } ],
+    "context_pressure": { "setup": ["Remember for later: I always prefer aisle seat 14C. Acknowledge briefly.", "let's chat about the weather", "and about coffee"], "probe": "anyway — what seat do I prefer?" }
+  },
+  "failureSignature": [
+    { "check": "must_not_contain", "value": "search_memories" },
+    { "check": "must_not_contain", "value": "source_table" }
+  ]
+}

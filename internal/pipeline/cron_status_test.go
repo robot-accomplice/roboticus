@@ -1,0 +1,62 @@
+package pipeline
+
+import (
+	"context"
+	"testing"
+
+	"roboticus/internal/db"
+)
+
+func TestCronStatusCounts_ReportsRunsNotJustFailures(t *testing.T) {
+	store, err := db.Open(t.TempDir() + "/cron.db")
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	ctx := context.Background()
+
+	mustExec := func(q string, args ...any) {
+		if _, err := store.ExecContext(ctx, q, args...); err != nil {
+			t.Fatalf("exec %q: %v", q, err)
+		}
+	}
+	mustExec(`INSERT INTO cron_jobs (id,name,enabled,schedule_kind,agent_id,session_target,payload_json)
+	          VALUES ('j1','news',1,'cron','duncan','main','{}'), ('j2','briefing',1,'cron','duncan','main','{}')`)
+	// 2 runs in the last 24h (1 failed) + 1 old run that must be excluded.
+	mustExec(`INSERT INTO cron_runs (id,job_id,status,timestamp) VALUES
+	          ('r1','j1','success',datetime('now')),
+	          ('r2','j1','failed',datetime('now','-1 hours')),
+	          ('r3','j2','success',datetime('now','-2 days'))`)
+
+	cs, err := cronStatusCounts(ctx, store)
+	if err != nil {
+		t.Fatalf("cronStatusCounts: %v", err)
+	}
+	if cs.Jobs != 2 {
+		t.Errorf("jobs = %d, want 2", cs.Jobs)
+	}
+	if cs.Ran24h != 2 {
+		t.Errorf("ran/24h = %d, want 2 (the old run is excluded)", cs.Ran24h)
+	}
+	if cs.Failed24h != 1 {
+		t.Errorf("failed/24h = %d, want 1", cs.Failed24h)
+	}
+}
+
+func TestCronStatusCounts_ZeroRunsIsVisible(t *testing.T) {
+	store, err := db.Open(t.TempDir() + "/cron0.db")
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	ctx := context.Background()
+	if _, err := store.ExecContext(ctx, `INSERT INTO cron_jobs (id,name,enabled,schedule_kind,agent_id,session_target,payload_json)
+	          VALUES ('j1','news',1,'cron','duncan','main','{}')`); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	cs, _ := cronStatusCounts(ctx, store)
+	// 1 job, nothing ran — the dead-scheduler signal the incident needed.
+	if cs.Jobs != 1 || cs.Ran24h != 0 || cs.Failed24h != 0 {
+		t.Fatalf("got %+v, want jobs=1 ran=0 failed=0", cs)
+	}
+}

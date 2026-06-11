@@ -29,6 +29,7 @@ type Config struct {
 	Approvals     ApprovalsConfig     `json:"approvals" toml:"approvals" mapstructure:"approvals"`
 	Abuse         AbuseConfig         `json:"abuse" toml:"abuse" mapstructure:"abuse"`
 	RateLimit     RateLimitConfig     `json:"rate_limit" toml:"rate_limit" mapstructure:"rate_limit"`
+	Agency        AgencyConfig        `json:"agency" toml:"agency" mapstructure:"agency"`
 	MCP           MCPConfig           `json:"mcp" toml:"mcp" mapstructure:"mcp"`
 	Matrix        MatrixChannelConfig `json:"matrix" toml:"matrix" mapstructure:"matrix"`
 	Sandbox       SandboxCfg          `json:"sandbox" toml:"sandbox" mapstructure:"sandbox"`
@@ -54,12 +55,15 @@ type Config struct {
 	Digest                   DigestConfig         `json:"digest" toml:"digest" mapstructure:"digest"`
 	Learning                 LearningConfig       `json:"learning" toml:"learning" mapstructure:"learning"`
 	Multimodal               MultimodalConfig     `json:"multimodal" toml:"multimodal" mapstructure:"multimodal"`
+	Voice                    VoiceRuntimeConfig   `json:"voice" toml:"voice" mapstructure:"voice"`
+	Camera                   CameraConfig         `json:"camera" toml:"camera" mapstructure:"camera"`
 	Knowledge                KnowledgeConfig      `json:"knowledge" toml:"knowledge" mapstructure:"knowledge"`
 	Workspace                WorkspaceCfg         `json:"workspace" toml:"workspace" mapstructure:"workspace"`
 	Devices                  DeviceConfig         `json:"devices" toml:"devices" mapstructure:"devices"`
 	Discovery                DiscoveryConfig      `json:"discovery" toml:"discovery" mapstructure:"discovery"`
 	Obsidian                 ObsidianConfig       `json:"obsidian" toml:"obsidian" mapstructure:"obsidian"`
 	Backups                  BackupsConfig        `json:"backups" toml:"backups" mapstructure:"backups"`
+	Mechanic                 MechanicConfig       `json:"mechanic" toml:"mechanic" mapstructure:"mechanic"`
 	ContextBudget            ContextBudgetConfig  `json:"context_budget" toml:"context_budget" mapstructure:"context_budget"`
 	ToolSearch               ToolSearchConfig     `json:"tool_search" toml:"tool_search" mapstructure:"tool_search"`
 	WebTools                 WebToolsConfig       `json:"web_tools" toml:"web_tools" mapstructure:"web_tools"`
@@ -85,12 +89,6 @@ type ToolSearchConfig struct {
 	// Rust default: 4000. Zero falls back to the default.
 	TokenBudget int `json:"token_budget" toml:"token_budget" mapstructure:"token_budget"`
 
-	// MCPLatencyPenalty is subtracted from the raw cosine-similarity
-	// score for MCP tools before ranking, breaking ties in favor of
-	// local tools. Rust default: 0.05. Zero is a valid explicit value;
-	// negative values are clamped to zero at consumption time.
-	MCPLatencyPenalty float64 `json:"mcp_latency_penalty" toml:"mcp_latency_penalty" mapstructure:"mcp_latency_penalty"`
-
 	// AlwaysInclude names tools pinned into the selected set regardless
 	// of score. Rust pins a 12-item operational-tools list at runtime
 	// (see crates/roboticus-pipeline/src/core/tool_prune.rs::always_include_operational_tools).
@@ -98,7 +96,7 @@ type ToolSearchConfig struct {
 	// that isn't registered is a silent no-op and hides the intent.
 	// Go's default list is the functional analogue: memory recall
 	// primitives plus operational introspection tools. Names beyond
-	// Rust's list that exist in Go (e.g. search_memories, get_subagent_status)
+	// Rust's list that exist in Go (e.g. get_subagent_status)
 	// are included because they serve the same purpose Rust's pinned
 	// tools serve — keeping memory + subagent/skill reach reachable at
 	// every turn regardless of the query.
@@ -169,6 +167,9 @@ type AgentConfig struct {
 	MaxOutputRetries            int     `json:"max_output_retries" toml:"max_output_retries" mapstructure:"max_output_retries"`                                  // Rust parity: 2 default
 	RetirementSuccessThreshold  float64 `json:"retirement_success_threshold" toml:"retirement_success_threshold" mapstructure:"retirement_success_threshold"`    // Rust parity: 0.7 default
 	RetirementMinDelegations    int     `json:"retirement_min_delegations" toml:"retirement_min_delegations" mapstructure:"retirement_min_delegations"`          // Rust parity: 10 default
+	GroundingJudgeEnabled       bool    `json:"grounding_judge_enabled" toml:"grounding_judge_enabled" mapstructure:"grounding_judge_enabled"`
+	GroundingJudgeModel         string  `json:"grounding_judge_model" toml:"grounding_judge_model" mapstructure:"grounding_judge_model"`
+	GroundingJudgeTimeoutMs     int     `json:"grounding_judge_timeout_ms" toml:"grounding_judge_timeout_ms" mapstructure:"grounding_judge_timeout_ms"`
 }
 
 // ServerConfig holds HTTP server settings.
@@ -298,12 +299,26 @@ type ProviderConfig struct {
 // hardcoded model/provider conditionals.
 type ProviderBehavior struct {
 	RequireReasoningContentForToolCalls *bool `json:"require_reasoning_content_for_tool_calls,omitempty" toml:"require_reasoning_content_for_tool_calls" mapstructure:"require_reasoning_content_for_tool_calls"`
+	RejectImageContent                  *bool `json:"reject_image_content,omitempty" toml:"reject_image_content" mapstructure:"reject_image_content"`
+	RejectRequiredToolChoice            *bool `json:"reject_required_tool_choice,omitempty" toml:"reject_required_tool_choice" mapstructure:"reject_required_tool_choice"`
 }
 
 // RequiresReasoningContentForToolCalls reports whether provider replay must
 // include the provider reasoning side-channel on assistant tool-call messages.
 func (b ProviderBehavior) RequiresReasoningContentForToolCalls() bool {
 	return b.RequireReasoningContentForToolCalls != nil && *b.RequireReasoningContentForToolCalls
+}
+
+// RejectsImageContent reports whether the provider rejects image content parts
+// even when it otherwise uses an OpenAI-compatible chat wire format.
+func (b ProviderBehavior) RejectsImageContent() bool {
+	return b.RejectImageContent != nil && *b.RejectImageContent
+}
+
+// RejectsRequiredToolChoice reports whether the provider rejects native
+// required tool-choice controls despite otherwise accepting tools.
+func (b ProviderBehavior) RejectsRequiredToolChoice() bool {
+	return b.RejectRequiredToolChoice != nil && *b.RejectRequiredToolChoice
 }
 
 // SessionConfig holds session scoping and timeout settings.
@@ -316,14 +331,21 @@ type SessionConfig struct {
 // MemoryConfig holds memory budget settings as percentages (must sum to 100).
 // WorkingBudgetPct is an alias for WorkingBudget for roboticus compatibility.
 type MemoryConfig struct {
-	WorkingBudget            float64 `json:"working_budget" toml:"working_budget" mapstructure:"working_budget"`
-	WorkingBudgetPct         float64 `json:"working_budget_pct,omitempty" toml:"working_budget_pct" mapstructure:"working_budget_pct"`
-	EpisodicBudget           float64 `json:"episodic_budget" toml:"episodic_budget" mapstructure:"episodic_budget"`
-	SemanticBudget           float64 `json:"semantic_budget" toml:"semantic_budget" mapstructure:"semantic_budget"`
-	ProceduralBudget         float64 `json:"procedural_budget" toml:"procedural_budget" mapstructure:"procedural_budget"`
-	RelationshipBudget       float64 `json:"relationship_budget" toml:"relationship_budget" mapstructure:"relationship_budget"`
-	EmbeddingProvider        string  `json:"embedding_provider,omitempty" toml:"embedding_provider" mapstructure:"embedding_provider"`
-	EmbeddingModel           string  `json:"embedding_model,omitempty" toml:"embedding_model" mapstructure:"embedding_model"`
+	WorkingBudget      float64 `json:"working_budget" toml:"working_budget" mapstructure:"working_budget"`
+	WorkingBudgetPct   float64 `json:"working_budget_pct,omitempty" toml:"working_budget_pct" mapstructure:"working_budget_pct"`
+	EpisodicBudget     float64 `json:"episodic_budget" toml:"episodic_budget" mapstructure:"episodic_budget"`
+	SemanticBudget     float64 `json:"semantic_budget" toml:"semantic_budget" mapstructure:"semantic_budget"`
+	ProceduralBudget   float64 `json:"procedural_budget" toml:"procedural_budget" mapstructure:"procedural_budget"`
+	RelationshipBudget float64 `json:"relationship_budget" toml:"relationship_budget" mapstructure:"relationship_budget"`
+	EmbeddingProvider  string  `json:"embedding_provider,omitempty" toml:"embedding_provider" mapstructure:"embedding_provider"`
+	EmbeddingModel     string  `json:"embedding_model,omitempty" toml:"embedding_model" mapstructure:"embedding_model"`
+	// ExpectedEmbedderRuntime pins the embedder runtime version the behavioral
+	// floors were calibrated against. The embedder-check gate and daemon startup
+	// fail/warn loud on mismatch so a silent runtime auto-update (which shifts
+	// nomic-embed-text output past calibrated floors — see the 2026-06-06
+	// 0.24->0.30 RCA) surfaces immediately instead of as a mystery regression.
+	// Empty disables the check.
+	ExpectedEmbedderRuntime  string  `json:"expected_embedder_runtime,omitempty" toml:"expected_embedder_runtime" mapstructure:"expected_embedder_runtime"`
 	HybridWeightOverride     float64 `json:"hybrid_weight_override" toml:"hybrid_weight_override" mapstructure:"hybrid_weight_override"` // 0 = adaptive (default); >0 = manual override
 	DecayHalfLifeDays        float64 `json:"decay_half_life_days" toml:"decay_half_life_days" mapstructure:"decay_half_life_days"`
 	SimilarityThreshold      float64 `json:"similarity_threshold" toml:"similarity_threshold" mapstructure:"similarity_threshold"`
@@ -434,14 +456,20 @@ type SignalConfig struct {
 	AllowedNumbers []string `json:"allowed_numbers,omitempty" toml:"allowed_numbers" mapstructure:"allowed_numbers"`
 }
 
-// EmailConfig holds email (IMAP/SMTP) adapter settings.
+// EmailConfig holds email (IMAP/POP3/SMTP) adapter settings.
 type EmailConfig struct {
 	Enabled  bool   `json:"enabled" toml:"enabled" mapstructure:"enabled"`
 	IMAPHost string `json:"imap_host" toml:"imap_host" mapstructure:"imap_host"`
 	IMAPPort int    `json:"imap_port" toml:"imap_port" mapstructure:"imap_port"`
-	SMTPHost string `json:"smtp_host" toml:"smtp_host" mapstructure:"smtp_host"`
-	SMTPPort int    `json:"smtp_port" toml:"smtp_port" mapstructure:"smtp_port"`
-	Username string `json:"username" toml:"username" mapstructure:"username"`
+	// Security modes: auto, tls, plain. Auto uses implicit TLS for conventional
+	// remote ports and plain sockets for local bridge-style endpoints.
+	IMAPSecurity string `json:"imap_security,omitempty" toml:"imap_security" mapstructure:"imap_security"`
+	POP3Host     string `json:"pop3_host,omitempty" toml:"pop3_host" mapstructure:"pop3_host"`
+	POP3Port     int    `json:"pop3_port,omitempty" toml:"pop3_port" mapstructure:"pop3_port"`
+	POP3Security string `json:"pop3_security,omitempty" toml:"pop3_security" mapstructure:"pop3_security"`
+	SMTPHost     string `json:"smtp_host" toml:"smtp_host" mapstructure:"smtp_host"`
+	SMTPPort     int    `json:"smtp_port" toml:"smtp_port" mapstructure:"smtp_port"`
+	Username     string `json:"username" toml:"username" mapstructure:"username"`
 	// PasswordEnv removed — passwords come from keystore.
 	FromAddress      string   `json:"from_address" toml:"from_address" mapstructure:"from_address"`
 	AllowedSenders   []string `json:"allowed_senders,omitempty" toml:"allowed_senders" mapstructure:"allowed_senders"`
@@ -451,12 +479,39 @@ type EmailConfig struct {
 	IMAPIdleEnabled  bool     `json:"imap_idle_enabled" toml:"imap_idle_enabled" mapstructure:"imap_idle_enabled"`
 }
 
-// VoiceConfig holds voice channel adapter settings.
+// VoiceRuntimeConfig holds centralized speech I/O runtime settings.
+// Channels may provide transport audio, but STT/TTS backend selection and
+// policy belong to the runtime voice service.
+type VoiceRuntimeConfig struct {
+	Enabled          bool    `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	STTBackend       string  `json:"stt_backend,omitempty" toml:"stt_backend" mapstructure:"stt_backend"`
+	TTSBackend       string  `json:"tts_backend,omitempty" toml:"tts_backend" mapstructure:"tts_backend"`
+	STTModel         string  `json:"stt_model,omitempty" toml:"stt_model" mapstructure:"stt_model"`
+	TTSModel         string  `json:"tts_model,omitempty" toml:"tts_model" mapstructure:"tts_model"`
+	TTSVoice         string  `json:"tts_voice,omitempty" toml:"tts_voice" mapstructure:"tts_voice"`
+	TTSPath          string  `json:"tts_path,omitempty" toml:"tts_path" mapstructure:"tts_path"`
+	APIBaseURL       string  `json:"api_base_url,omitempty" toml:"api_base_url" mapstructure:"api_base_url"`
+	WhisperPath      string  `json:"whisper_path,omitempty" toml:"whisper_path" mapstructure:"whisper_path"`
+	WhisperModelPath string  `json:"whisper_model_path,omitempty" toml:"whisper_model_path" mapstructure:"whisper_model_path"`
+	FFmpegPath       string  `json:"ffmpeg_path,omitempty" toml:"ffmpeg_path" mapstructure:"ffmpeg_path"`
+	InputDeviceID    string  `json:"input_device_id,omitempty" toml:"input_device_id" mapstructure:"input_device_id"`
+	OutputDeviceID   string  `json:"output_device_id,omitempty" toml:"output_device_id" mapstructure:"output_device_id"`
+	SampleRate       int     `json:"sample_rate,omitempty" toml:"sample_rate" mapstructure:"sample_rate"`
+	MinConfidence    float64 `json:"min_confidence,omitempty" toml:"min_confidence" mapstructure:"min_confidence"`
+}
+
+// VoiceConfig holds legacy voice channel adapter settings.
+// New speech policy should be configured through the top-level voice section.
 type VoiceConfig struct {
-	Enabled  bool   `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	STTModel string `json:"stt_model,omitempty" toml:"stt_model" mapstructure:"stt_model"`
-	TTSModel string `json:"tts_model,omitempty" toml:"tts_model" mapstructure:"tts_model"`
-	TTSVoice string `json:"tts_voice,omitempty" toml:"tts_voice" mapstructure:"tts_voice"`
+	Enabled          bool   `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	STTBackend       string `json:"stt_backend,omitempty" toml:"stt_backend" mapstructure:"stt_backend"`
+	TTSBackend       string `json:"tts_backend,omitempty" toml:"tts_backend" mapstructure:"tts_backend"`
+	STTModel         string `json:"stt_model,omitempty" toml:"stt_model" mapstructure:"stt_model"`
+	TTSModel         string `json:"tts_model,omitempty" toml:"tts_model" mapstructure:"tts_model"`
+	TTSVoice         string `json:"tts_voice,omitempty" toml:"tts_voice" mapstructure:"tts_voice"`
+	TTSPath          string `json:"tts_path,omitempty" toml:"tts_path" mapstructure:"tts_path"`
+	WhisperPath      string `json:"whisper_path,omitempty" toml:"whisper_path" mapstructure:"whisper_path"`
+	WhisperModelPath string `json:"whisper_model_path,omitempty" toml:"whisper_model_path" mapstructure:"whisper_model_path"`
 }
 
 // SecurityConfig holds filesystem and sandbox settings.
@@ -555,6 +610,30 @@ func ConfigDir() string {
 // ConfigFilePath returns the default config file path.
 func ConfigFilePath() string {
 	return filepath.Join(ConfigDir(), "roboticus.toml")
+}
+
+// InstanceDir returns the runtime home implied by a loaded config. It is used
+// for derived artifacts that must follow an explicit --config test instance
+// instead of falling back to the operator's default ~/.roboticus directory.
+func InstanceDir(cfg *Config) string {
+	if cfg != nil {
+		dbPath := strings.TrimSpace(cfg.Database.Path)
+		if dbPath != "" && filepath.IsAbs(dbPath) {
+			return filepath.Dir(filepath.Clean(dbPath))
+		}
+	}
+	return ConfigDir()
+}
+
+// SkillsDir returns the configured skills directory or the instance-local
+// default. Prefer this over ConfigDir when a loaded config is available.
+func SkillsDir(cfg *Config) string {
+	if cfg != nil {
+		if configured := strings.TrimSpace(cfg.Skills.Directory); configured != "" {
+			return configured
+		}
+	}
+	return filepath.Join(InstanceDir(cfg), "skills")
 }
 
 // expandTilde replaces a leading ~ with the user's home directory.

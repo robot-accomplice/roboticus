@@ -4,6 +4,185 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - TBD
+
+First minor release after the 1.0.x stabilization line. Theme: agent efficacy
+and reach — multimodal surfaces, cross-platform distribution, a hardened
+agency/autonomy execution path, and a strengthened memory + embedder
+foundation. See `docs/releases/v1.1.0-release-notes.md` for the full notes.
+(Ship date set at the release ceremony.)
+
+### Added
+
+- Agency/autonomy: runtime-owned policy and execution seams, discrete control
+  levels with conservative defaults, a daily cloud-token budget cap for
+  unattended proactive work, agency audit records, and a forgive-only grounding
+  judge that reduces guard over-firing without weakening hard-safety guards.
+- On-demand tool surface: a small always-native floor plus an embedder-ranked
+  catalog hydrated via a `request_tools` meta-tool (removes context-budget
+  pressure that previously squeezed out memory).
+- Multimodal and channels: cross-platform bundled TTS with an audible voice
+  proof, Carbonyl browser runtime backend, camera/bounded-video proof, mail
+  support, media device inventory/selection, and canonical multimodal message
+  storage.
+- Configured-access introspection so capability claims (calendar, mail, …) come
+  from runtime state, not installed-skill impressions.
+- Centralized CLI design language and benchmark/CLI readability improvements.
+
+### Changed
+
+- Collapsed the two memory tools into a single polymorphic
+  `recall_memory(memory_id?, query?)` verb: an id fetches full content, a topic
+  returns a ranked preview list, and an id-miss with a topic falls back to
+  search. Empty args backfill the query from the last user message. Memory
+  tiering is now fully internal — the source tier no longer appears in the tool
+  schema, the tool output, or the injected memory index. Recall facts reach the
+  verifier via a machine-only `Result.Metadata` envelope, keeping the
+  model-facing output de-tiered and legible.
+- Embedder foundation: `nomic-embed-text` is embedded with its required
+  task-instruction prefixes (in-distribution, stable margins); the ollama
+  runtime is pinned and asserted (`models embedder-check` + startup fail loud on
+  drift); stored vectors carry an `embedding_version` fingerprint and re-embed
+  themselves on a model/prefix/runtime change.
+- Internal/API boundary: Roboticus REST APIs are external-integration surfaces
+  only; CLI/TUI/internal flows use direct local services and the dashboard uses
+  the WebSocket control channel instead of API loopback.
+- Consolidated database maintenance into `mechanic --repair`, backed by a single
+  `Store.RunMaintenance` (snapshot-safe integrity check, FTS rebuild, stale-data
+  prune, vacuum) plus `Store.RunHygiene` (orphan react-traces, false
+  capability-denial quarantine, inactive derived-row pruning, quarantine
+  retention). When the daemon is running, `mechanic --repair` routes **all**
+  repair work through the daemon's own connection over the WS control seam
+  (`db.maintenance.run`, online-safe incremental vacuum) instead of opening the
+  live database from a second process — removing a cross-process write path that
+  was itself an FTS-corruption vector.
+- Semantic turn classifier: five embedding-centroid heads replace the brittle
+  phrase-list turn heuristics, each calibrated and soak-gated against the pinned
+  embedder. A tool-grounded turn proactively forces `tool_choice=required` so a
+  weak model calls the tool instead of narrating; a semantic topic shift breaks
+  live-info (web-read) inheritance beyond the lexical markers; marker-less short
+  imperatives are rescued from the conversational fallthrough; and
+  scheduling-vs-web routing ties resolve semantically (explicit URLs stay web).
+  Lexical signals remain the floor — the classifier only extends coverage.
+- Adversarial regression harness: permanent, deterministic gate cases distilled
+  from every live-surfaced behavioral defect (cron memory grounding,
+  execution-truth historical reporting, rerun-as-action, topic-switch routing,
+  turn-collapse, transport leaks), run against an isolated clone of a hydrated
+  instance with seeded scheduler and stale-memory fixtures.
+- Config hot-reload: the daemon watches `roboticus.toml`, validates, and applies
+  changes across registered component reloaders with batch rollback on failure,
+  emitting config lifecycle events to the dashboard. Reloads load with boot-path
+  parity (provider-pack + bundled merges) so merge-supplied behavior flags
+  survive a reload; log level is the first hot-applied setting.
+
+### Fixed
+
+- Embedder runtime drift no longer silently degrades behavioral guards (an
+  ollama 0.24→0.30 auto-update had shifted `nomic-embed-text` output past a
+  calibrated guard floor); resolved by the embedder foundation above plus
+  recalibrating the divergence floor against the pinned, prefixed baseline.
+- Grounding-loop tool-call turns no longer surface as empty responses, and the
+  ReAct loop deadline scales with the model's per-call timeout so slow local
+  models are not killed mid-call.
+- Normal-surface web evidence delivery: continuation/tool-surface defects,
+  transport-header evidence leaks, and source-URL mis-attribution.
+- Provider contract/metadata truth and context-capacity error attribution.
+- Windows stale-updater repair messaging; installer workspace layout
+  initialization; terminal failure presentation (plain voice, no canned jargon).
+- Recurring `memory_fts` "corruption" is auto-healed: real fts5 corruption now
+  rebuilds the index from the authoritative memory tables (instead of dead-ending
+  at `needs_manual_action`), while the heartbeat's snapshot-confirmed health gate
+  ignores the transient live-FTS/WAL read races that produced the false positives.
+- Cron observability/truth: `/status` reports cron executions (`ran/24h`) so a
+  dead scheduler is no longer hidden behind a vacuous "0 failed/24h"; the agent's
+  cron inventory now carries real per-job execution status (`last_run`/
+  `last_status`/`next_run`) and the agent is steered to report it rather than
+  claim jobs are "functioning as designed" without evidence; inert `action:"noop"`
+  cron jobs are rejected at the creation boundary.
+- Conversational turn-collapse ("Yes, please do" answered with a stale greeting):
+  both response-cache tiers now bypass context-dependent conversational turns
+  (acknowledgements, affirmations, continuations, short follow-ups) for lookup
+  and store, so a cached reply can never displace an answer that depends on the
+  prior turn.
+- Stale durable memory no longer overrides live tool evidence: volatile
+  tool-event outputs (one-time mutations, failures, transport noise) are kept
+  out of durable memory at formation; recalled context carries an explicit
+  live-evidence-precedence caveat; and `mechanic --repair` quarantines
+  pre-existing volatile rows including promoted ones, reaping every derived
+  projection (memory index, FTS, and the embeddings vector index) so quarantined
+  content cannot resurface through search.
+- Tool-grounded turns on local models: local OpenAI-compatible servers (ollama,
+  vllm, sglang, llama-cpp, docker-model-runner) don't honor
+  `tool_choice=required`; the bundled provider defaults now declare it so the
+  request degrades to `auto` instead of the service hard-failing every local
+  tool turn into a "no tool-capable model" message. A model that *accepts*
+  `required` and ignores it is still distrusted and failed loud.
+- `execution_truth` no longer rejects honest third-person/historical status
+  reporting; short imperatives ("rerun the daily briefing now") route as actions
+  rather than small talk; an explicit topic change no longer inherits the prior
+  turn's web-research tool routing.
+- Web-evidence summaries can no longer surface raw HTTP response headers:
+  leading header blocks are stripped positionally (redirect-chain aware), with
+  standard single-token header names (`Allow`, `Link`, …) filtered as
+  defense-in-depth.
+- Wallet liveness: a failed transaction build or broadcast now rolls back the
+  optimistically allocated nonce, so one transient RPC failure can no longer
+  wedge every subsequent transaction behind a phantom nonce gap until restart.
+- Session deletion is transactional: the cascade across turns, tool calls,
+  traces, and messages commits atomically and surfaces errors instead of
+  silently orphaning child rows under a deleted session.
+- Brittle-phrase sweep (operator-mandated, freeze-break): substring/keyword
+  heuristics on the behavioral path were replaced with semantic classification
+  or turn-local evidence grounding, after an empirical probe of each candidate
+  (sites that probed healthy were left untouched). Confirmed and fixed:
+  the keyword intent classifier mis-gating product questions ("what model of
+  laptop should I buy") into model-identity rewrites — superseded by an
+  embedding intent classifier with contrastive exemplars; the
+  scheduler-identifier guard arming off session-wide "cron"/"schedule" markers
+  and rejecting a later unrelated vault answer — now armed only by turn-local
+  scheduler evidence; the placeholder guard retrying explicitly requested
+  fill-in templates to exhaustion — exempted when the prompt asks for a
+  template/skeleton/blank form; under-specified-cron refusal of fully specified
+  purpose-clause jobs ("…to summarize overnight alerts"); and sarcasm coaching
+  firing on sincere one-word praise after successful replies — now grounded in
+  a prior reply that actually invites it.
+- Tool-surface routing no longer strands a turn without the tool it is required
+  to use: the fuzzy embedding scheduling-lean yields to explicit filesystem
+  obligations (it had preempted artifact-write and inspection routing, pruning
+  `write_file`/`read_file` off the surface so the loop rejected the model's
+  correct calls); artifact-write turns pin their write tool by operation class
+  and carry the write requirement regardless of classified intent; short
+  inspection continuations keep a tool surface instead of collapsing to the
+  lightweight envelope; and a verifier coverage failure on a
+  filesystem-inspection turn now delivers the gathered evidence instead of
+  asking the user to restate.
+- A reply-only output contract ("answer with only READY") no longer deadlocks
+  against the low-value-placeholder guard: the user's explicit contract
+  outranks the placeholder heuristic, so the demanded literal is delivered
+  instead of exhausting every attempt.
+- Embedder runtime re-pinned to ollama 0.30.7 after a host auto-update tripped
+  the release pin gate; every calibrated guard floor was re-verified against
+  0.30.7 (intent, turn-classifier, pending-action divergence, financial gates)
+  before the pin moved.
+- The behavior-soak log monitor's orphaned-tool_calls pattern requires
+  adjacency, so healthy model prose mentioning "orphaned tasks" on a line that
+  also carries the `tool_calls=` log field is no longer flagged as a
+  release-gate finding.
+
+### Removed
+
+- Retired the `search_memories` tool; all topic recall now flows through
+  `recall_memory(query)`.
+- Retired the `mechanic defrag` subcommand: its database maintenance is folded
+  into `mechanic --repair`, and its code-quality scanner moved to a dev/CI tool
+  (`go run ./scripts/codescan`).
+- Removed the canned scenario-fingerprint response stages (`continuity_direct`,
+  `source_backed_artifact_direct`) and the hardcoded artifact template: canned
+  prose was answering real conversational turns and letting behavioral soaks
+  pass against fixtures instead of the model. Those turns now run through real
+  inference, and the tool-surface gaps the canned paths had been masking were
+  fixed (see Fixed) rather than re-papered.
+
 ## [1.0.12] - 2026-05-08
 
 ### Fixed

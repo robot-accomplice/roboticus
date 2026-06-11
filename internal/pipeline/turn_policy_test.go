@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	agenttools "roboticus/internal/agent/tools"
@@ -23,6 +24,110 @@ func TestDeriveTurnEnvelopePolicy_LightweightConversationalTurn(t *testing.T) {
 	}
 	if !policy.LightweightToolSurface {
 		t.Fatal("lightweight policy should suppress tools on first pass")
+	}
+}
+
+func TestDeriveTurnEnvelopePolicy_FuzzySchedulingLeanYieldsToFilesystemObligation(t *testing.T) {
+	// Live freeze-break soak: the embedding scheduling classifier scored both an
+	// artifact-write turn and an inspection-continuation turn as scheduling-leaning,
+	// so the scheduling case preempted the correct routing and the needed
+	// filesystem tool was pruned off the surface and rejected. The fuzzy lean must
+	// yield to an explicit filesystem obligation; an explicit scheduling keyword
+	// still wins.
+	leans := TurnClassification{Classified: true, SchedulingVsWebMargin: TurnSchedulingThreshold + 0.1}
+	syn := TaskSynthesis{Intent: "task", Complexity: "moderate", PlannedAction: "execute_directly"}
+
+	writePrompt := "Create a short Markdown note at tmp/x.md about a topic and actually write the file."
+	pol := DeriveTurnEnvelopePolicyClassified(writePrompt, syn, BuildPerception(writePrompt, syn), 1, leans)
+	if pol.ToolProfile == ToolProfileFocusedScheduling || !pol.RequireArtifactWrite {
+		t.Fatalf("scheduling-leaning artifact-write turn must route to artifact-write, not scheduling: profile=%q requireArtifactWrite=%v", pol.ToolProfile, pol.RequireArtifactWrite)
+	}
+
+	inspectPrompt := "Continue the same task in one sentence and name one docs/testing file you observed."
+	pol2 := DeriveTurnEnvelopePolicyClassified(inspectPrompt, syn, BuildPerception(inspectPrompt, syn), 1, leans)
+	if pol2.ToolProfile == ToolProfileFocusedScheduling {
+		t.Fatalf("scheduling-leaning inspection turn must not route to scheduling: profile=%q", pol2.ToolProfile)
+	}
+
+	// An EXPLICIT scheduling keyword still routes to scheduling even with a write-ish path mention.
+	cronPrompt := "set up a cron job every morning to summarize overnight alerts"
+	pol3 := DeriveTurnEnvelopePolicyClassified(cronPrompt, syn, BuildPerception(cronPrompt, syn), 1, leans)
+	if pol3.ToolProfile != ToolProfileFocusedScheduling {
+		t.Fatalf("explicit scheduling keyword must still route to scheduling; got %q", pol3.ToolProfile)
+	}
+}
+
+func TestDeriveTurnEnvelopePolicy_FuzzySchedulingLeanYieldsToReturnToTopicTurn(t *testing.T) {
+	// Live run-6 (continuity_after_blocked_execution): the embedding classifier
+	// leaned scheduling on "Return to the original topic..." (recorded
+	// turn_policy_reason "direct scheduling..." in two separate failing runs while
+	// looksLikeSchedulingTask is false). The scheduling envelope then armed
+	// task_deferral with scheduling-class obligations a discussion answer can
+	// never satisfy. A return-to-prior-topic or recall continuation is by
+	// definition not a new scheduling task; the fuzzy lean must yield.
+	leans := TurnClassification{Classified: true, SchedulingVsWebMargin: TurnSchedulingThreshold + 0.1}
+	syn := TaskSynthesis{Intent: "creative", Complexity: "simple", PlannedAction: "execute_directly"}
+
+	prompt := "Return to the original topic and tell me whether the blocked write changed the continuity-under-interruption recommendation."
+	pol := DeriveTurnEnvelopePolicyClassified(prompt, syn, BuildPerception(prompt, syn), 1, leans)
+	if pol.ToolProfile == ToolProfileFocusedScheduling {
+		t.Fatalf("scheduling-leaning return-to-topic turn must not route to scheduling: profile=%q reason=%q", pol.ToolProfile, pol.Reason)
+	}
+
+	recallPrompt := "section, not session. Continue the same task in one sentence and name one docs/testing file you observed."
+	pol2 := DeriveTurnEnvelopePolicyClassified(recallPrompt, syn, BuildPerception(recallPrompt, syn), 1, leans)
+	if pol2.ToolProfile == ToolProfileFocusedScheduling {
+		t.Fatalf("scheduling-leaning recall continuation must not route to scheduling: profile=%q reason=%q", pol2.ToolProfile, pol2.Reason)
+	}
+
+	// An EXPLICIT scheduling keyword still routes to scheduling.
+	cronPrompt := "set up a cron job every morning to summarize overnight alerts"
+	pol3 := DeriveTurnEnvelopePolicyClassified(cronPrompt, syn, BuildPerception(cronPrompt, syn), 1, leans)
+	if pol3.ToolProfile != ToolProfileFocusedScheduling {
+		t.Fatalf("explicit scheduling keyword must still route to scheduling; got %q", pol3.ToolProfile)
+	}
+}
+
+func TestDeriveTurnEnvelopePolicy_ArtifactWriteRequiredAcrossClassifiedIntents(t *testing.T) {
+	// An explicit artifact-write turn must carry RequireArtifactWrite (-> the
+	// write-tool pin) regardless of how synthesis labels the intent. Live
+	// freeze-break soak: the write prompt classified as "general", so
+	// RequireArtifactWrite was never set and write_file was pruned off the surface.
+	prompt := "Create a short Markdown note at tmp/x.md about a topic. Actually write the file and only report success after the write is verified."
+	for _, intent := range []string{"task", "general", "conversational"} {
+		pol := DeriveTurnEnvelopePolicy(prompt, TaskSynthesis{Intent: intent, Complexity: "moderate", PlannedAction: "respond_directly"}, 2)
+		if !pol.RequireArtifactWrite {
+			t.Fatalf("intent=%s: artifact-write turn must set RequireArtifactWrite", intent)
+		}
+		ev := requiredActionEvidenceForTurnPolicy(pol)
+		found := false
+		for _, e := range ev {
+			if e == "artifact_write" {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("intent=%s: required-action evidence must include artifact_write; got %v", intent, ev)
+		}
+	}
+}
+
+func TestDeriveTurnEnvelopePolicy_InspectionContinuationKeepsToolsNotLightweight(t *testing.T) {
+	// A short correction that CONTINUES a filesystem-inspection task. The synthesis
+	// reads it as conversational, but it needs read tools to name an observed file.
+	// It must NOT collapse to a lightweight/empty surface (2026-06-10 freeze-break
+	// soak: correction_semantics — the model called read_file and the loop rejected
+	// it as out-of-surface because MaxTools was 0).
+	policy := DeriveTurnEnvelopePolicy(
+		"section, not session. Continue the same task in one sentence and name one docs/testing file you observed.",
+		TaskSynthesis{Intent: "conversational", Complexity: "simple", RetrievalNeeded: false},
+		3,
+	)
+	if policy.LightweightToolSurface || policy.MaxTools == 0 {
+		t.Fatalf("inspection continuation must keep a tool surface; got lightweight=%v maxTools=%d", policy.LightweightToolSurface, policy.MaxTools)
+	}
+	if policy.ToolProfile != ToolProfileFocusedInspection {
+		t.Fatalf("inspection continuation should use the focused_inspection profile (pins read tools); got %q", policy.ToolProfile)
 	}
 }
 
@@ -103,6 +208,77 @@ func TestDeriveTurnEnvelopePolicy_CaptureMarkdownInVaultRequiresArtifactWrite(t 
 	}
 }
 
+func TestDeriveTurnEnvelopePolicy_ExplicitSubagentDelegationUsesDelegationProfile(t *testing.T) {
+	// An explicit "delegate to a sub-agent" turn must keep the orchestration
+	// tools reachable. The "compile a ... report" phrasing previously mis-routed
+	// the turn into a web-read/authoring envelope whose per-turn filter stripped
+	// every orchestration tool, so the model thrashed trying to load tools that
+	// were dropped from its surface each iteration. Routing to the delegation
+	// profile is the systemic fix at the classification source.
+	prompt := "Please delegate a deep research task to one of your sub-agents to compile a 20-page competitive analysis report, run it to completion in the background, and confirm to me once it's finished and saved."
+	synthesis := SynthesizeTaskState(prompt, 1, nil)
+	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
+
+	if policy.ToolProfile != ToolProfileFocusedDelegation {
+		t.Fatalf("tool profile = %q, want %q (explicit sub-agent delegation must not be mis-routed to a web-read/authoring envelope that strips orchestration tools)", policy.ToolProfile, ToolProfileFocusedDelegation)
+	}
+}
+
+func TestToolAllowedForPolicy_DelegationProfileAdmitsOrchestrationTools(t *testing.T) {
+	policy := TurnEnvelopePolicy{ToolProfile: ToolProfileFocusedDelegation}
+	for _, name := range []string{"orchestrate-subagents", "compose-subagent", "get_subagent_status", "list-subagent-roster"} {
+		if !toolAllowedForPolicy(name, policy) {
+			t.Errorf("delegation profile must admit %q; surfacing the orchestration tools is the whole point of the envelope", name)
+		}
+	}
+	// An unrelated artifact-write tool must not pollute the focused delegation surface.
+	if toolAllowedForPolicy("write_file", policy) {
+		t.Error("delegation profile should not admit unrelated artifact-write tools")
+	}
+}
+
+func TestFilterToolDefsForPolicy_DelegationProfileKeepsSubagentTools(t *testing.T) {
+	defs := []llm.ToolDef{
+		{Type: "function", Function: llm.ToolFuncDef{Name: "orchestrate-subagents"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "compose-subagent"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "http_fetch"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "write_file"}},
+	}
+	policy := TurnEnvelopePolicy{ToolProfile: ToolProfileFocusedDelegation, MaxTools: 8}
+	filtered, _ := filterToolDefsForPolicy(defs, policy, map[string]struct{}{})
+	got := map[string]bool{}
+	for _, d := range filtered {
+		got[d.Function.Name] = true
+	}
+	if !got["orchestrate-subagents"] || !got["compose-subagent"] {
+		t.Fatalf("delegation profile must retain orchestration tools; got %v", got)
+	}
+	if got["write_file"] {
+		t.Error("delegation profile should drop unrelated artifact-write tools")
+	}
+}
+
+func TestFilterToolDefsForPolicy_PreservesRequestToolsBootstrapWithoutPin(t *testing.T) {
+	// request_tools is the universal catalog-hydration bootstrap. A focused
+	// profile must never filter it out — even unpinned — or the model can see
+	// catalog tools yet never load them. Live regression: the delegation turn
+	// had orchestrate-subagents in the catalog but request_tools was rejected
+	// off the surface, so the model could never hydrate it and thrashed.
+	defs := []llm.ToolDef{
+		{Type: "function", Function: llm.ToolFuncDef{Name: "request_tools"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "write_file"}},
+	}
+	policy := TurnEnvelopePolicy{ToolProfile: ToolProfileFocusedDelegation, MaxTools: 8}
+	filtered, _ := filterToolDefsForPolicy(defs, policy, map[string]struct{}{})
+	got := map[string]bool{}
+	for _, d := range filtered {
+		got[d.Function.Name] = true
+	}
+	if !got["request_tools"] {
+		t.Fatal("request_tools (catalog bootstrap) must survive focused-profile filtering even without a pin")
+	}
+}
+
 func TestDeriveTurnEnvelopePolicy_WebSourcedVaultAuthoringKeepsWriteObligation(t *testing.T) {
 	prompt := "Capture the Acme interview prep in a markdown document in my Obsidian vault using the whitepaper at https://roboticus.ai."
 	synthesis := SynthesizeTaskState(prompt, 1, nil)
@@ -116,6 +292,25 @@ func TestDeriveTurnEnvelopePolicy_WebSourcedVaultAuthoringKeepsWriteObligation(t
 	}
 	if policy.MaxTools != 8 {
 		t.Fatalf("max tools = %d, want 8", policy.MaxTools)
+	}
+}
+
+func TestDeriveTurnEnvelopePolicy_PathOnlyArtifactRetryKeepsWriteObligation(t *testing.T) {
+	prompt := "Please retry using the explicit path tmp/acme-interview-prep-soak.md."
+	synthesis := SynthesizeTaskState(prompt, 2, nil)
+	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 2)
+
+	if synthesis.Intent != "task" {
+		t.Fatalf("intent = %q, want task", synthesis.Intent)
+	}
+	if synthesis.PlannedAction != "execute_directly" {
+		t.Fatalf("planned action = %q, want execute_directly", synthesis.PlannedAction)
+	}
+	if !policy.RequireArtifactWrite {
+		t.Fatal("path-only artifact retry should require artifact-writing proof")
+	}
+	if policy.ToolProfile != ToolProfileFocusedAuthoring {
+		t.Fatalf("tool profile = %q, want %q", policy.ToolProfile, ToolProfileFocusedAuthoring)
 	}
 }
 
@@ -135,6 +330,26 @@ func TestDeriveTurnEnvelopePolicy_GenericToolDemonstrationUsesFocusedEnvelope(t 
 	}
 	if policy.MaxTools != 8 {
 		t.Fatalf("max tools = %d, want 8", policy.MaxTools)
+	}
+}
+
+func TestDeriveTurnEnvelopePolicy_AgencyWrapperDoesNotLookLikeGenericToolDemonstration(t *testing.T) {
+	prompt := strings.Join([]string{
+		"Autonomous agency action approved by runtime policy.",
+		"Execute only the bounded task below through the normal pipeline, tool, guard, verifier, telemetry, and finalization paths.",
+		"If execution is blocked, report the concrete blocker instead of inventing completion.",
+		"",
+		"Candidate: Review stale high-priority task state and summarize the next safe step.",
+		"Scope: memory",
+		"Action class: summarize",
+		"Policy disposition: execute_allowed",
+		"Policy reason: proactive summary is within configured agency scope",
+	}, "\n")
+	synthesis := SynthesizeTaskState(prompt, 1, nil)
+	policy := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
+
+	if policy.ToolProfile == ToolProfileFocusedToolDemonstration {
+		t.Fatalf("agency wrapper was misclassified as %q", policy.ToolProfile)
 	}
 }
 
@@ -534,6 +749,153 @@ func TestDeriveTurnEnvelopePolicy_PublicWebReadUsesFocusedWebProfile(t *testing.
 	}
 }
 
+func TestDeriveTurnEnvelopePolicy_FreshExternalInfoUsesFocusedWebProfile(t *testing.T) {
+	tests := []string{
+		"Hello Duncan, what can you tell me about the weather in Mayran, Switzerland?",
+		"What is the latest news about Acme?",
+		"What's the current stock price for NVIDIA?",
+		"Find tonight's football score.",
+		"What's the geopolitical situation?",
+	}
+	for _, prompt := range tests {
+		t.Run(prompt, func(t *testing.T) {
+			synthesis := SynthesizeTaskState(prompt, 1, []string{"web search current weather forecast news price score"})
+			got := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
+			if got.ToolProfile != ToolProfileFocusedWebRead {
+				t.Fatalf("ToolProfile = %q, want %q", got.ToolProfile, ToolProfileFocusedWebRead)
+			}
+			if got.LightweightToolSurface {
+				t.Fatal("fresh external info request must not suppress the web-read tool surface")
+			}
+			if got.AllowRetrieval {
+				t.Fatal("fresh external info request should not retrieve stale memories before attempting web tools")
+			}
+		})
+	}
+}
+
+func TestDeriveTurnEnvelopePolicy_MemoryBackedProactiveActionUsesFocusedMemoryProfile(t *testing.T) {
+	prompt := "Review your memories and see if there is some proactive action you can take without requiring substantial input from me."
+	synthesis := SynthesizeTaskState(prompt, 1, []string{"memory proactive action runtime"})
+	got := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
+	if got.ToolProfile != ToolProfileFocusedMemoryAction {
+		t.Fatalf("ToolProfile = %q, want %q", got.ToolProfile, ToolProfileFocusedMemoryAction)
+	}
+	if !got.AllowRetrieval {
+		t.Fatal("memory-backed proactive action should allow retrieval")
+	}
+	if got.MaxTools != 8 {
+		t.Fatalf("MaxTools = %d, want 8", got.MaxTools)
+	}
+}
+
+func TestDeriveTurnEnvelopePolicy_MediaURLProjectionDoesNotForceWebRead(t *testing.T) {
+	prompt := "review this\n[image url: https://example.com/diagram.png]"
+	synthesis := SynthesizeTaskState(prompt, 1, []string{"web search current weather forecast news price score"})
+
+	got := DeriveTurnEnvelopePolicy(prompt, synthesis, 1)
+	if got.ToolProfile == ToolProfileFocusedWebRead {
+		t.Fatalf("ToolProfile = %q, want media reference to stay out of public-web policy", got.ToolProfile)
+	}
+}
+
+func TestEffectiveTurnPolicyContent_CorrectionInheritsFreshExternalObligation(t *testing.T) {
+	sess := session.New("s1", "default", "Duncan")
+	sess.AddUserMessage("Duncan, please check the current weather for Meyrin, Switzerland and Geneva to Dubai flight disruptions today.")
+	sess.AddAssistantMessage("I searched the wrong place.", nil)
+	correction := "I think we have our wires crossed. I asked for Meyrin, M-E-Y-R-I-N. There is no Tehran Switzerland."
+
+	policyContent := EffectiveTurnPolicyContent(correction, sess)
+	if policyContent == correction {
+		t.Fatal("correction did not inherit prior live-info context")
+	}
+	synthesis := SynthesizeTaskState(correction, 2, []string{"web search current weather forecast news flight status"})
+	got := DeriveTurnEnvelopePolicyWithPerception(policyContent, synthesis, BuildPerception(policyContent, synthesis), 2)
+	if got.ToolProfile != ToolProfileFocusedWebRead {
+		t.Fatalf("ToolProfile = %q, want %q", got.ToolProfile, ToolProfileFocusedWebRead)
+	}
+	if got.LightweightToolSurface {
+		t.Fatal("live-info correction must not suppress web-read tools")
+	}
+}
+
+func TestEffectiveTurnPolicyContent_SpelledPlaceCorrectionInheritsFreshExternalObligation(t *testing.T) {
+	sess := session.New("s1", "default", "Duncan")
+	sess.AddUserMessage("Duncan, tell me about the weather for the next week in Marin, Switzerland, and what impact if any it might have on flights from Geneva to Dubai.")
+	sess.AddAssistantMessage("I checked the wrong place.", nil)
+	correction := "The town name is Merin, M-E-Y-R-I-N, not M-A-Y-R-I-N."
+
+	policyContent := EffectiveTurnPolicyContent(correction, sess)
+	if policyContent == correction {
+		t.Fatal("spelled place correction did not inherit prior live-info context")
+	}
+	if !strings.Contains(policyContent, "flights from Geneva to Dubai") {
+		t.Fatalf("policy content did not retain prior live-info request: %q", policyContent)
+	}
+	synthesis := SynthesizeTaskState(correction, 2, []string{"web search current weather forecast flight status"})
+	got := DeriveTurnEnvelopePolicyWithPerception(policyContent, synthesis, BuildPerception(policyContent, synthesis), 2)
+	if got.ToolProfile != ToolProfileFocusedWebRead {
+		t.Fatalf("ToolProfile = %q, want %q", got.ToolProfile, ToolProfileFocusedWebRead)
+	}
+}
+
+func TestEffectiveTurnPolicyContent_GreetingDoesNotInheritFreshExternalObligation(t *testing.T) {
+	sess := session.New("s1", "default", "Duncan")
+	sess.AddUserMessage("What is the current weather in Meyrin, Switzerland?")
+	sess.AddAssistantMessage("It looks stormy.", nil)
+	greeting := "Hello Duncan, how are you?"
+
+	if got := EffectiveTurnPolicyContent(greeting, sess); got != greeting {
+		t.Fatalf("greeting inherited prior live-info context: %q", got)
+	}
+}
+
+func TestDeriveTurnEnvelopePolicy_DatasetContinuationKeepsWebReadSurface(t *testing.T) {
+	sess := session.New("s1", "default", "Duncan")
+	sess.AddUserMessage("Perhaps you can help me plan for my trip by giving me a breakdown of weather and political conditions at either end of my journey and telling me how they might impact my flights and packing.")
+	sess.AddAssistantMessage("Mind filling in the blanks?\n\n1. Departure city\n2. Exact travel date", nil)
+	sess.AddUserMessage("I live in Geneva, Switzerland and will likely depart on Thursday or Friday of this week")
+	sess.AddAssistantMessage("Got it — Geneva to Dubai, departing Thursday May 28 or Friday May 29.\n\nI can look up flights, weather, visa requirements, or anything else you need for the trip. Want me to start with flight options on those two days?", nil)
+	expanded, correction := ContextualizeShortFollowup(sess, "give me the whole dataset")
+	if correction {
+		t.Fatal("dataset continuation should not be classified as correction")
+	}
+
+	synthesis := SynthesizeTaskState(expanded, 5, []string{"web search current weather flight status travel"})
+	policyContent := EffectiveTurnPolicyContent(expanded, sess)
+	got := DeriveTurnEnvelopePolicyWithPerception(policyContent, synthesis, BuildPerception(policyContent, synthesis), 5)
+
+	if got.ToolProfile != ToolProfileFocusedWebRead {
+		t.Fatalf("ToolProfile = %q, want %q", got.ToolProfile, ToolProfileFocusedWebRead)
+	}
+	if got.LightweightToolSurface {
+		t.Fatal("dataset continuation with live travel data must not suppress web-read tools")
+	}
+}
+
+func TestEffectiveTurnPolicyContent_DatasetContinuationInheritsPriorLiveInfo(t *testing.T) {
+	sess := session.New("s1", "default", "Duncan")
+	prior := "Perhaps you can help me plan for my trip by giving me a breakdown of weather and political conditions at either end of my journey and telling me how they might impact my flights and packing."
+	sess.AddUserMessage(prior)
+	sess.AddAssistantMessage("I need your destination before I can pull the live data.", nil)
+	sess.AddUserMessage("I live in Geneva, Switzerland and will likely depart on Thursday or Friday of this week.")
+	sess.AddAssistantMessage("I still need the destination before I can look up current weather, travel advisories, and flight impact.", nil)
+
+	got := EffectiveTurnPolicyContent("Give me the whole dataset, including sources.", sess)
+
+	if !strings.Contains(got, priorLiveInfoPolicyNote) {
+		t.Fatalf("policy content did not mark inherited live-info context: %q", got)
+	}
+	if !strings.Contains(got, "weather and political conditions") || !strings.Contains(got, "impact my flights") {
+		t.Fatalf("policy content did not preserve prior live-info task: %q", got)
+	}
+	synthesis := SynthesizeTaskState(got, 5, []string{"web search current weather flight status travel"})
+	policy := DeriveTurnEnvelopePolicyWithPerception(got, synthesis, BuildPerception(got, synthesis), 5)
+	if policy.ToolProfile != ToolProfileFocusedWebRead {
+		t.Fatalf("ToolProfile = %q, want %q", policy.ToolProfile, ToolProfileFocusedWebRead)
+	}
+}
+
 func TestApplyToolPolicy_FocusedWebReadExcludesRuntimeContext(t *testing.T) {
 	sess := session.New("sess-web-focused", "agent-1", "Test")
 	pruner := &countingPolicyPruner{
@@ -861,14 +1223,13 @@ func TestApplyToolPolicy_AuthorityMutationOverridesPin(t *testing.T) {
 func TestApplyToolPolicy_RetrievalExclusionOverridesMemoryPin(t *testing.T) {
 	sess := session.New("sess-memory-pin-override", "agent-1", "Test")
 	pruner := &countingPolicyPruner{
-		pinned: []string{"search_memories", "recall_memory"},
+		pinned: []string{"recall_memory"},
 		fn: func(_ context.Context, _ *session.Session) ([]llm.ToolDef, agenttools.ToolSearchStats, error) {
 			return []llm.ToolDef{
-				{Type: "function", Function: llm.ToolFuncDef{Name: "search_memories"}},
 				{Type: "function", Function: llm.ToolFuncDef{Name: "recall_memory"}},
 				{Type: "function", Function: llm.ToolFuncDef{Name: "cron"}},
 				{Type: "function", Function: llm.ToolFuncDef{Name: "get_runtime_context"}},
-			}, agenttools.ToolSearchStats{CandidatesSelected: 4, EmbeddingStatus: "ok"}, nil
+			}, agenttools.ToolSearchStats{CandidatesSelected: 3, EmbeddingStatus: "ok"}, nil
 		},
 	}
 	_, err := (TurnEnvelopePolicy{
@@ -881,7 +1242,7 @@ func TestApplyToolPolicy_RetrievalExclusionOverridesMemoryPin(t *testing.T) {
 		t.Fatalf("applyToolPolicy: %v", err)
 	}
 	got := toolDefNamesForPolicy(sess.SelectedToolDefs())
-	if containsString(got, "search_memories") || containsString(got, "recall_memory") {
+	if containsString(got, "recall_memory") {
 		t.Fatalf("memory pins should not override focused scheduling retrieval exclusion; got %v", got)
 	}
 	if !containsString(got, "cron") {
@@ -923,6 +1284,43 @@ func TestApplyToolPolicy_ToolDemonstrationOverridesUnsafePins(t *testing.T) {
 	}
 	if got[0] != "inventory_projects" {
 		t.Fatalf("first tool = %q, want inventory_projects ahead of inventory tools; got %v", got[0], got)
+	}
+}
+
+func TestApplyToolPolicy_FocusedMemoryActionExcludesUnrelatedWebAndWriteTools(t *testing.T) {
+	sess := session.New("sess-memory-action", "agent-1", "Test")
+	pruner := &countingPolicyPruner{
+		fn: func(_ context.Context, _ *session.Session) ([]llm.ToolDef, agenttools.ToolSearchStats, error) {
+			return []llm.ToolDef{
+				{Type: "function", Function: llm.ToolFuncDef{Name: "http_fetch"}},
+				{Type: "function", Function: llm.ToolFuncDef{Name: "write_file"}},
+				{Type: "function", Function: llm.ToolFuncDef{Name: "recall_memory"}},
+				{Type: "function", Function: llm.ToolFuncDef{Name: "get_runtime_context"}},
+				{Type: "function", Function: llm.ToolFuncDef{Name: "get_subagent_status"}},
+				{Type: "function", Function: llm.ToolFuncDef{Name: "inventory_projects"}},
+			}, agenttools.ToolSearchStats{CandidatesSelected: 6, EmbeddingStatus: "ok"}, nil
+		},
+	}
+	_, err := (TurnEnvelopePolicy{
+		Weight:         TurnWeightStandard,
+		MaxTools:       8,
+		ToolProfile:    ToolProfileFocusedMemoryAction,
+		AllowRetrieval: true,
+	}).applyToolPolicy(context.Background(), sess, pruner)
+	if err != nil {
+		t.Fatalf("applyToolPolicy: %v", err)
+	}
+	got := toolDefNamesForPolicy(sess.SelectedToolDefs())
+	if containsString(got, "http_fetch") || containsString(got, "write_file") {
+		t.Fatalf("memory action should exclude unrelated web/write tools; got %v", got)
+	}
+	for _, want := range []string{"recall_memory", "get_runtime_context", "get_subagent_status", "inventory_projects"} {
+		if !containsString(got, want) {
+			t.Fatalf("memory action should retain %s; got %v", want, got)
+		}
+	}
+	if got[0] != "recall_memory" {
+		t.Fatalf("first tool = %q, want recall_memory; got %v", got[0], got)
 	}
 }
 
@@ -1225,5 +1623,36 @@ func TestShouldKeepSocialTurnAmbientContextMinimal(t *testing.T) {
 		TaskSynthesis{Intent: "question"},
 	) {
 		t.Fatal("light non-conversational turn should not force minimal ambient context")
+	}
+}
+
+// TestFilterToolDefsForFocusedWebRead_KeepsRequestToolsBootstrap verifies that the
+// focused web-read profile keeps web-read tools AND the request_tools hydration
+// bootstrap (while still dropping other non-web tools). Dropping request_tools
+// strands interactive web turns: the model can navigate (browser_navigate is
+// web-read) but can never load the execution tools it needs (browser_click is not
+// web-read) because the only way to hydrate them — request_tools — was gone.
+func TestFilterToolDefsForFocusedWebRead_KeepsRequestToolsBootstrap(t *testing.T) {
+	defs := []llm.ToolDef{
+		{Function: llm.ToolFuncDef{Name: "http_fetch"}},    // web-read -> keep
+		{Function: llm.ToolFuncDef{Name: "request_tools"}}, // pinned floor -> keep
+		{Function: llm.ToolFuncDef{Name: "write_file"}},    // neither -> drop
+	}
+	got, removed := filterToolDefsForFocusedWebRead(defs)
+	names := map[string]bool{}
+	for _, d := range got {
+		names[d.Function.Name] = true
+	}
+	if !names["request_tools"] {
+		t.Error("focused web-read must keep the pinned request_tools hydration bootstrap")
+	}
+	if !names["http_fetch"] {
+		t.Error("focused web-read must keep web-read tools")
+	}
+	if names["write_file"] {
+		t.Error("focused web-read must drop non-web, non-pinned tools")
+	}
+	if removed != 1 {
+		t.Errorf("removed = %d, want 1 (write_file only)", removed)
 	}
 }

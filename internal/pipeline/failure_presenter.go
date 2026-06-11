@@ -1,0 +1,327 @@
+package pipeline
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"roboticus/internal/core"
+	"roboticus/internal/voice"
+)
+
+// FailurePresentationInput carries the diagnostic facts available when a
+// terminal pipeline failure has to be explained to the operator.
+type FailurePresentationInput struct {
+	Err     error
+	Summary *TurnDiagnosticSummary
+	Events  []TurnDiagnosticEvent
+}
+
+// TerminalFailure carries the terminal error plus the diagnostics captured for
+// the turn that failed. It keeps normal errors.Is / errors.As behavior through
+// Unwrap while preserving the RCA facts needed for user-facing synthesis.
+type TerminalFailure struct {
+	Err     error
+	Summary TurnDiagnosticSummary
+	Events  []TurnDiagnosticEvent
+}
+
+func NewTerminalFailure(err error, summary TurnDiagnosticSummary, events []TurnDiagnosticEvent) *TerminalFailure {
+	return &TerminalFailure{
+		Err:     err,
+		Summary: summary,
+		Events:  append([]TurnDiagnosticEvent(nil), events...),
+	}
+}
+
+func (e *TerminalFailure) Error() string {
+	if e == nil || e.Err == nil {
+		return ""
+	}
+	return e.Err.Error()
+}
+
+func (e *TerminalFailure) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.Err
+}
+
+// UserVisibleFailureMessage converts terminal pipeline failures into concise
+// operator-facing text. It intentionally omits raw provider/framework error
+// payloads; detailed RCA remains in logs and diagnostics. Keep this as the
+// single presentation seam so richer RCA telemetry can feed it without moving
+// failure interpretation into channel connectors.
+func UserVisibleFailureMessage(err error) string {
+	return PresentUserVisibleFailure(FailurePresentationInput{Err: err})
+}
+
+// PresentUserVisibleFailure synthesizes the terminal failure explanation for
+// user-facing channels from pipeline-owned failure facts.
+func PresentUserVisibleFailure(input FailurePresentationInput) string {
+	err := input.Err
+	if err == nil {
+		return ""
+	}
+	var terminal *TerminalFailure
+	if errors.As(err, &terminal) && terminal != nil {
+		err = terminal.Err
+		if input.Summary == nil {
+			input.Summary = &terminal.Summary
+		}
+		if len(input.Events) == 0 {
+			input.Events = terminal.Events
+		}
+	}
+	if narrative := sanitizedFailureNarrative(input.Summary); narrative != "" {
+		return appendFailureRecommendation(narrative, input.Summary)
+	}
+	var voiceErr *voice.Error
+	if errors.As(err, &voiceErr) && voiceErr != nil {
+		switch voiceErr.Class {
+		case voice.FailureDisabled:
+			return appendFailureRecommendation(voiceDisabledMessage(voiceErr), input.Summary)
+		case voice.FailureUnsupported:
+			return appendFailureRecommendation("We can't use the configured voice backend — it isn't supported. Update the voice backend configuration, then try again.", input.Summary)
+		case voice.FailureUnavailable:
+			return appendFailureRecommendation("We couldn't reach the configured voice service. Check the voice executable and model paths, then try again.", input.Summary)
+		case voice.FailureInvalidAudio:
+			return appendFailureRecommendation("We couldn't read or convert that audio. Send a supported audio file or voice note, then try again.", input.Summary)
+		case voice.FailureLowConfidence:
+			return appendFailureRecommendation("We weren't confident enough in the transcription to continue safely. Try again with clearer audio, or lower the configured confidence threshold.", input.Summary)
+		case voice.FailureBackendFailed:
+			return appendFailureRecommendation("The configured voice backend failed. Check its logs or configuration, then try again.", input.Summary)
+		}
+	}
+	lower := strings.ToLower(err.Error())
+	message := ""
+	switch {
+	case isNoModelConfiguredFailure(lower):
+		message = "We don't have a usable model configured yet. Open the Roboticus Settings page, or run `roboticus config set models.primary <provider/model>`."
+	case modelsIgnoredRequiredToolDuringTurn(input.Events) &&
+		(errors.Is(err, core.ErrGuardExhausted) || errors.Is(err, core.ErrLLM) || strings.Contains(lower, "empty response")):
+		// The turn needed a tool action, but the only reachable model(s) accepted the
+		// forced tool-call instruction and didn't call a tool. Say that honestly
+		// rather than narrate or fabricate the action.
+		message = "I couldn't do this safely — it needs a tool action, but the only model I could reach right now won't actually run tools (it describes them instead of calling them). My usual tool-capable model is unavailable; try again in a moment."
+	case providerDegradationDuringTurn(input.Events) &&
+		(errors.Is(err, core.ErrGuardExhausted) || errors.Is(err, core.ErrLLM) || strings.Contains(lower, "empty response")):
+		// Fail loud with the real cause: the capable model providers were
+		// unreachable this turn (network/credit/circuit), so inference fell back to
+		// a limited model that could not complete the request. Saying so is the
+		// honest alternative to a generic "couldn't get a confident answer" — which
+		// reads as the model's judgment — or to delivering a weak fallback's
+		// fabrication. This is a temporary provider condition, not the request.
+		message = "I couldn't get a reliable answer for this — my usual model providers were unreachable just now (network or credit limits), so I fell back to a limited model that couldn't complete it. This is a temporary provider issue, not your request; try again in a moment."
+	case errors.Is(err, core.ErrGuardExhausted):
+		message = framedAttempt(input.Summary, "couldn't get an answer we were confident enough to send.")
+	case errors.Is(err, core.ErrCreditExhausted):
+		message = "We couldn't run this because the selected model provider is out of credits. Add credits or switch to another provider, then try again."
+	case errors.Is(err, core.ErrRateLimited):
+		message = "The selected model provider is temporarily limiting our requests. Give it a moment, then try again."
+	case errors.Is(err, core.ErrUnauthorized):
+		message = "The selected provider rejected our access. Check the API key or credentials, then try again."
+	case strings.Contains(lower, "assistant message with") && strings.Contains(lower, "tool_calls"):
+		message = "We ran into a problem coordinating a tool and couldn't finish this request."
+	case strings.Contains(lower, "empty response"):
+		message = framedAttempt(input.Summary, "didn't get any response back from the model.")
+	case strings.Contains(lower, "does not support image content"):
+		message = "The selected model can't read images. Switch to a vision-capable model, or turn on image preprocessing, then try again."
+	case errors.Is(err, core.ErrContextCapacity):
+		// Attribute the failure to its actual source. This case must rank above
+		// the generic ErrLLM case, which the context-capacity error is wrapped
+		// in. We know the request overflowed the model's context window, so we
+		// say so instead of a generic failure.
+		message = "This request exceeded the selected model's context window — the system prompt, memory, tools, and conversation together were too large to fit. Trim the conversation or memory, or switch to a model with a larger context window, then try again."
+	case errors.Is(err, core.ErrLLM):
+		message = framedAttempt(input.Summary, "were unable to get a meaningful response from the model.")
+	default:
+		message = "Something went wrong and we couldn't complete this request."
+	}
+	return appendFailureRecommendation(message, input.Summary)
+}
+
+// providerUnavailabilityReasonCodes are fallback reason codes (from
+// classifyInferenceError) that mean a capable model provider was temporarily
+// unreachable — distinct from a quality/contract-driven fallback. Authentication
+// failures are excluded: those are a configuration problem with their own message,
+// not a transient "try again" condition.
+var providerUnavailabilityReasonCodes = map[string]struct{}{
+	"provider_unreachable":       {},
+	"provider_credit_exhausted":  {},
+	"provider_circuit_open":      {},
+	"provider_timeout":           {},
+	"provider_selection_failure": {},
+	"model_unavailable":          {},
+}
+
+// providerDegradationDuringTurn reports whether the turn fell back because a
+// capable model provider was unreachable. When true, a terminal guard-exhaustion
+// or empty-response failure is best explained as a temporary provider outage that
+// forced a limited fallback — not as the model's own inability to answer.
+// modelsIgnoredRequiredToolDuringTurn reports whether the turn fell back because a
+// model accepted tool_choice=required but returned no tool calls (ignored it). The
+// honest explanation is that no reachable model would perform the required tool
+// action — not that the request was unanswerable.
+func modelsIgnoredRequiredToolDuringTurn(events []TurnDiagnosticEvent) bool {
+	for _, ev := range events {
+		if ev.Type != "fallback_triggered" {
+			continue
+		}
+		if code, _ := ev.Details["reason_code"].(string); code == "model_ignored_required_tool_choice" {
+			return true
+		}
+	}
+	return false
+}
+
+func providerDegradationDuringTurn(events []TurnDiagnosticEvent) bool {
+	for _, ev := range events {
+		if ev.Type != "fallback_triggered" {
+			continue
+		}
+		code, _ := ev.Details["reason_code"].(string)
+		if _, degraded := providerUnavailabilityReasonCodes[code]; degraded {
+			return true
+		}
+	}
+	return false
+}
+
+// attemptCount returns how many model attempts this turn made, for honest
+// "after N attempts" framing. It prefers total inference attempts, falling
+// back to guard/verifier retry counts (+1 for the initial attempt).
+func attemptCount(summary *TurnDiagnosticSummary) int {
+	if summary == nil {
+		return 0
+	}
+	n := summary.InferenceAttempts
+	if c := summary.GuardRetryCount + 1; c > n {
+		n = c
+	}
+	if c := summary.VerifierRetryCount + 1; c > n {
+		n = c
+	}
+	return n
+}
+
+// framedAttempt builds a plain-language, platform-voice ("we") failure line.
+// It prefixes the honest attempt count only when the turn actually retried
+// (>= 2 attempts). rest continues the sentence after "we " — e.g.
+// "were unable to get a meaningful response from the model.".
+func framedAttempt(summary *TurnDiagnosticSummary, rest string) string {
+	if n := attemptCount(summary); n >= 2 {
+		return fmt.Sprintf("After %d attempts, we %s", n, rest)
+	}
+	return "We " + rest
+}
+
+func voiceDisabledMessage(err *voice.Error) string {
+	if err == nil || err.Err == nil {
+		return "Voice is turned off. Enable it in Roboticus settings or config before sending audio."
+	}
+	lower := strings.ToLower(err.Err.Error())
+	switch {
+	case strings.Contains(lower, "input"):
+		return "Voice input is turned off. Enable voice input in Roboticus settings or config before sending audio."
+	case strings.Contains(lower, "output"):
+		return "Voice output is turned off. Enable voice output in Roboticus settings or config before requesting audio responses."
+	default:
+		return "Voice is turned off. Enable it in Roboticus settings or config before using audio."
+	}
+}
+
+func appendFailureRecommendation(message string, summary *TurnDiagnosticSummary) string {
+	rec := sanitizedFailureRecommendation(summary)
+	if rec == "" {
+		return message
+	}
+	return strings.TrimSpace(message) + " Suggested next step: " + rec
+}
+
+func sanitizedFailureRecommendation(summary *TurnDiagnosticSummary) string {
+	if summary == nil || strings.TrimSpace(summary.RecommendationsJSON) == "" {
+		return ""
+	}
+	var recs []TurnRecommendation
+	if err := json.Unmarshal([]byte(summary.RecommendationsJSON), &recs); err != nil {
+		return ""
+	}
+	for _, rec := range recs {
+		text := strings.TrimSpace(rec.UserExplanation)
+		if text == "" {
+			text = strings.TrimSpace(rec.OperatorExplanation)
+		}
+		if sanitizedRecommendationText(text) != "" {
+			return sanitizedRecommendationText(text)
+		}
+	}
+	return ""
+}
+
+func sanitizedRecommendationText(text string) string {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return ""
+	}
+	lower := strings.ToLower(text)
+	for _, rawMarker := range []string{
+		"{\"error\"",
+		"tool_call_id",
+		"tool_call_ids",
+		"glob_files:",
+		"guard retries exhausted",
+		"provider returned",
+		"stack trace",
+	} {
+		if strings.Contains(lower, rawMarker) {
+			return ""
+		}
+	}
+	return text
+}
+
+func isNoModelConfiguredFailure(lower string) bool {
+	return strings.Contains(lower, "no providers available") ||
+		strings.Contains(lower, "no provider route available") ||
+		strings.Contains(lower, "zero models configured") ||
+		strings.Contains(lower, "no models configured") ||
+		strings.Contains(lower, "models.primary must be non-empty")
+}
+
+func sanitizedFailureNarrative(summary *TurnDiagnosticSummary) string {
+	if summary == nil {
+		return ""
+	}
+	narrative := strings.TrimSpace(summary.UserNarrative)
+	if narrative == "" || needsDerivedNarrative(narrative) {
+		return ""
+	}
+	lower := strings.ToLower(narrative)
+	for _, rawMarker := range []string{
+		"{\"error\"",
+		"tool_call_id",
+		"tool_call_ids",
+		"glob_files:",
+		"guard retries exhausted",
+		"provider returned",
+		"provider moonshot",
+		"provider openrouter",
+		"provider ollama",
+		"stack trace",
+	} {
+		if strings.Contains(lower, rawMarker) {
+			return ""
+		}
+	}
+	if strings.Contains(lower, "turn diagnostics active") {
+		return ""
+	}
+	if !strings.Contains(lower, "nothing further was completed") &&
+		!strings.Contains(lower, "no further action was completed") {
+		narrative += " Nothing further was completed."
+	}
+	return narrative
+}

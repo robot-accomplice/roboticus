@@ -1,11 +1,15 @@
 package schedule
 
 import (
-	"encoding/json"
+	"bytes"
+	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"roboticus/cmd/internal/testhelp"
+	"roboticus/internal/core"
 	"roboticus/internal/db"
+	"strings"
 	"testing"
 
 	"github.com/spf13/viper"
@@ -22,7 +26,7 @@ func TestCronCRUDCmds_DoNotUseCronAPILoopback(t *testing.T) {
 	})
 
 	apiCalls := 0
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	cleanup := testhelp.SetupForbiddenLoopbackTrap(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		apiCalls++
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
@@ -31,30 +35,17 @@ func TestCronCRUDCmds_DoNotUseCronAPILoopback(t *testing.T) {
 	if err := cronCreateCmd.RunE(cronCreateCmd, []string{"weekly-review", "0 9 * * 1"}); err != nil {
 		t.Fatalf("cron create: %v", err)
 	}
+	if err := cronRunCmd.RunE(cronRunCmd, []string{"daily-backup"}); err != nil {
+		t.Fatalf("cron run: %v", err)
+	}
+	if err := cronRecoverCmd.RunE(cronRecoverCmd, nil); err != nil {
+		t.Fatalf("cron recover: %v", err)
+	}
 	if err := cronDeleteCmd.RunE(cronDeleteCmd, []string{"cron-42"}); err != nil {
 		t.Fatalf("cron delete: %v", err)
 	}
 	if apiCalls != 0 {
 		t.Fatalf("cron CRUD commands made %d API call(s), want 0", apiCalls)
-	}
-}
-
-func TestCronRunCmd_WithMockServer(t *testing.T) {
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			t.Errorf("expected POST, got %s", r.Method)
-		}
-		if r.URL.Path != "/api/cron/jobs/cron-42/run" {
-			t.Errorf("unexpected path: %s", r.URL.Path)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"status": "triggered"})
-	}))
-	defer cleanup()
-
-	err := cronRunCmd.RunE(cronRunCmd, []string{"cron-42"})
-	if err != nil {
-		t.Fatalf("cron run: %v", err)
 	}
 }
 
@@ -69,7 +60,7 @@ func TestCronReadCmds_DoNotUseCronAPILoopback(t *testing.T) {
 	})
 
 	apiCalls := 0
-	cleanup := testhelp.SetupMockAPI(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	cleanup := testhelp.SetupForbiddenLoopbackTrap(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		apiCalls++
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
@@ -106,6 +97,29 @@ func TestCronListCmd_LocalStore(t *testing.T) {
 	}
 }
 
+func TestCronListCmd_UsesSharedTableGrammar(t *testing.T) {
+	configureCronTestDB(t, func(store *db.Store) {
+		_, err := store.ExecContext(t.Context(),
+			`INSERT INTO cron_jobs (id, name, enabled, schedule_kind, schedule_expr, agent_id, payload_json)
+			 VALUES ('job-active', 'active-job', 1, 'cron', '*/5 * * * *', 'default', '{}')`)
+		if err != nil {
+			t.Fatalf("insert cron job: %v", err)
+		}
+	})
+	restoreOutput := captureScheduleStdout(t)
+	configureScheduleHumanOutput(t)
+
+	if err := cronListCmd.RunE(cronListCmd, nil); err != nil {
+		t.Fatalf("cron list: %v", err)
+	}
+	out := restoreOutput()
+	for _, required := range []string{"Status", "Name", "Schedule", "Last Run", "Next Run", core.CLIRuleChar, "active-job"} {
+		if !strings.Contains(out, required) {
+			t.Fatalf("cron list output missing %q:\n%s", required, out)
+		}
+	}
+}
+
 func TestCronHistoryCmd_LocalStore(t *testing.T) {
 	configureCronTestDB(t, func(store *db.Store) {
 		_, err := store.ExecContext(t.Context(),
@@ -125,6 +139,47 @@ func TestCronHistoryCmd_LocalStore(t *testing.T) {
 	err := cronHistoryCmd.RunE(cronHistoryCmd, nil)
 	if err != nil {
 		t.Fatalf("cron history local store: %v", err)
+	}
+}
+
+func TestCronRunAndRecoverCmds_LocalStore(t *testing.T) {
+	configureCronTestDB(t, func(store *db.Store) {
+		_, err := store.ExecContext(t.Context(),
+			`INSERT INTO cron_jobs (id, name, enabled, schedule_kind, schedule_expr, agent_id, payload_json, last_status, consecutive_errors, last_error, lease_holder)
+			 VALUES
+			 ('job-run', 'run-job', 1, 'cron', '*/5 * * * *', 'default', '{}', NULL, 0, NULL, NULL),
+			 ('job-failed', 'failed-job', 0, 'cron', '0 * * * *', 'default', '{}', 'error', 3, 'boom', 'stale-worker')`)
+		if err != nil {
+			t.Fatalf("insert cron jobs: %v", err)
+		}
+	})
+
+	queued, err := queueLocalCronJobNow(t.Context(), "run-job")
+	if err != nil {
+		t.Fatalf("queue cron job: %v", err)
+	}
+	if queued["queued"] != true || queued["name"] != "run-job" {
+		t.Fatalf("unexpected queued result: %#v", queued)
+	}
+
+	recovered, err := recoverLocalCronJobs(t.Context())
+	if err != nil {
+		t.Fatalf("recover cron jobs: %v", err)
+	}
+	if recovered["recovered"] != int64(1) {
+		t.Fatalf("recovered = %#v, want 1", recovered)
+	}
+
+	jobs, err := readLocalCronJobs(t.Context())
+	if err != nil {
+		t.Fatalf("read cron jobs: %v", err)
+	}
+	rows, _ := jobs["jobs"].([]any)
+	for _, row := range rows {
+		job, _ := row.(map[string]any)
+		if job["id"] == "job-failed" && job["enabled"] != true {
+			t.Fatalf("failed job not re-enabled: %#v", job)
+		}
 	}
 }
 
@@ -258,5 +313,39 @@ func configureCronTestDB(t *testing.T, seed func(*db.Store)) {
 	}
 	if err := store.Close(); err != nil {
 		t.Fatalf("close cron db: %v", err)
+	}
+}
+
+func configureScheduleHumanOutput(t *testing.T) {
+	t.Helper()
+	oldJSON := viper.GetBool("json")
+	oldQuiet := viper.GetBool("quiet")
+	oldColor := viper.GetString("color")
+	viper.Set("json", false)
+	viper.Set("quiet", false)
+	viper.Set("color", "never")
+	t.Cleanup(func() {
+		viper.Set("json", oldJSON)
+		viper.Set("quiet", oldQuiet)
+		viper.Set("color", oldColor)
+	})
+}
+
+func captureScheduleStdout(t *testing.T) func() string {
+	t.Helper()
+	original := os.Stdout
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("pipe stdout: %v", err)
+	}
+	os.Stdout = writer
+	return func() string {
+		t.Helper()
+		_ = writer.Close()
+		os.Stdout = original
+		var buf bytes.Buffer
+		_, _ = io.Copy(&buf, reader)
+		_ = reader.Close()
+		return buf.String()
 	}
 }

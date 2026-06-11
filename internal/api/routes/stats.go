@@ -1,14 +1,12 @@
 package routes
 
 import (
-	"encoding/json"
 	"net/http"
-	"strconv"
-	"strings"
 
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
+	"roboticus/internal/routingstate"
 	"roboticus/internal/statsstate"
 )
 
@@ -55,40 +53,7 @@ func GetTransactions(store *db.Store) http.HandlerFunc {
 // derived from the circuit breaker state for each provider.
 func GetCapacity(llmSvc *llm.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		providers := make(map[string]any)
-		if llmSvc != nil {
-			for _, p := range llmSvc.Status() {
-				// Map circuit breaker state to dashboard-expected capacity fields.
-				sustainedHot := p.State == llm.CircuitOpen
-				nearCapacity := p.State == llm.CircuitHalfOpen
-				headroom := 1.0
-				if sustainedHot {
-					headroom = 0.0
-				} else if nearCapacity {
-					headroom = 0.25
-				}
-
-				var stateLabel string
-				switch p.State {
-				case llm.CircuitOpen:
-					stateLabel = "open"
-				case llm.CircuitHalfOpen:
-					stateLabel = "half-open"
-				default:
-					stateLabel = "closed"
-				}
-
-				providers[p.Name] = map[string]any{
-					"state":         stateLabel,
-					"format":        p.Format,
-					"is_local":      p.IsLocal,
-					"sustained_hot": sustainedHot,
-					"near_capacity": nearCapacity,
-					"headroom":      headroom,
-				}
-			}
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"providers": providers})
+		writeJSON(w, http.StatusOK, statsstate.ReadCapacity(llmSvc))
 	}
 }
 
@@ -108,170 +73,31 @@ func GetEfficiency(store *db.Store) http.HandlerFunc {
 func GetModelSelections(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		limit := parseIntParam(r, "limit", 50)
-		rows, err := db.NewRouteQueries(store).ListModelSelectionEvents(r.Context(), limit)
+		payload, err := statsstate.ReadModelSelections(r.Context(), store, limit)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to query model selections")
 			return
 		}
-		defer func() { _ = rows.Close() }()
-
-		events := make([]map[string]any, 0)
-		for rows.Next() {
-			var id, turnID, sessionID, model, strategy, createdAt string
-			var complexity, candidatesJSON *string
-			if err := rows.Scan(&id, &turnID, &sessionID, &model, &strategy, &complexity, &candidatesJSON, &createdAt); err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to read model selection row")
-				return
-			}
-			e := map[string]any{
-				"id": id, "turn_id": turnID, "session_id": sessionID,
-				"selected_model": model, "strategy": strategy, "created_at": createdAt,
-			}
-			if complexity != nil {
-				e["complexity"] = *complexity
-			}
-			if candidatesJSON != nil {
-				var candidates any
-				if json.Unmarshal([]byte(*candidatesJSON), &candidates) == nil {
-					e["candidates"] = candidates
-				}
-			}
-			events = append(events, e)
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"events": events})
+		writeJSON(w, http.StatusOK, payload)
 	}
 }
 
 // GetRoutingDiagnostics returns routing config for the efficiency page.
 func GetRoutingDiagnostics(store *db.Store, cfg *core.Config, llmSvc *llm.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		specs := make([]string, 0, 1+len(cfg.Models.Fallback))
-		if strings.TrimSpace(cfg.Models.Primary) != "" {
-			specs = append(specs, cfg.Models.Primary)
-		}
-		specs = append(specs, cfg.Models.Fallback...)
-		policies := effectiveModelPolicies(r.Context(), store, cfg)
-		overrides := make(map[string]llm.RoleEligibility, len(cfg.Models.RoleEligibility))
-		for model, eligibility := range cfg.Models.RoleEligibility {
-			overrides[model] = llm.RoleEligibility{
-				Orchestrator: eligibility.Orchestrator,
-				Subagent:     eligibility.Subagent,
-				Reason:       eligibility.Reason,
-			}
-		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"config": map[string]any{
-				"routing_mode":      cfg.Models.Routing.Mode,
-				"primary":           cfg.Models.Primary,
-				"fallbacks":         cfg.Models.Fallback,
-				"policy":            cfg.Models.Policy,
-				"persisted_policy":  db.ListModelPolicies(r.Context(), store),
-				"cost_aware":        cfg.Models.Routing.CostAware,
-				"cost_weight":       cfg.Models.Routing.CostWeight,
-				"role_eligibility":  cfg.Models.RoleEligibility,
-				"effective_policy":  llm.EffectiveModelPolicy(specs, policies),
-				"effective_targets": llm.EffectiveRoleEligibility(specs, overrides),
-			},
-		})
+		writeJSON(w, http.StatusOK, routingstate.ReadDiagnostics(r.Context(), store, cfg, llmSvc))
 	}
 }
 
 // GetRecommendations returns optimization recommendations.
 func GetRecommendations(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		hours := parsePeriodHours(r.URL.Query().Get("period"), 24)
-		ctx := r.Context()
-
-		requests, cachedCount, totalTokens, totalCost, avgLatency, err := db.NewRouteQueries(store).RecommendationMetrics(ctx, strconv.Itoa(-hours))
+		payload, err := statsstate.ReadRecommendations(r.Context(), store, r.URL.Query().Get("period"))
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to analyze recommendations")
 			return
 		}
-
-		recommendations := make([]map[string]any, 0)
-		cacheRate := 0.0
-		if requests > 0 {
-			cacheRate = float64(cachedCount) / float64(requests) * 100.0
-		}
-		if requests == 0 {
-			recommendations = append(recommendations, map[string]any{
-				"type":     "observability",
-				"priority": "low",
-				"message":  "No inference traffic recorded in the selected period; gather more traffic before tuning routing or cache settings.",
-				"action":   "Run representative inference traffic or a targeted model exercise before changing tuning controls.",
-			})
-		} else {
-			if cacheRate < 20 {
-				recommendations = append(recommendations, map[string]any{
-					"type":     "cache",
-					"priority": "medium",
-					"message":  "Cache hit rate is low; review prompt normalization and cache TTLs to improve reuse.",
-					"action":   "Enable semantic caching only if responses are safe to reuse, then re-check cache hit rate after new traffic.",
-					"value":    cacheRate,
-				})
-			}
-			if avgLatency > 1500 {
-				recommendations = append(recommendations, map[string]any{
-					"type":     "latency",
-					"priority": "high",
-					"message":  "Average latency is elevated; investigate provider health, fallback churn, and routing thresholds.",
-					"action":   "Inspect provider health and routing diagnostics before lowering model quality or tightening timeouts.",
-					"value":    avgLatency,
-				})
-			}
-			if requests > 0 && totalCost/float64(requests) > 0.02 {
-				recommendations = append(recommendations, map[string]any{
-					"type":     "cost",
-					"priority": "medium",
-					"message":  "Average cost per request is high; audit routed model choices and fallback usage.",
-					"action":   "Compare recent routed models against task complexity and move cheap models earlier only where quality remains acceptable.",
-					"value":    totalCost / float64(requests),
-				})
-			}
-			if requests > 0 && float64(totalTokens)/float64(requests) > 4000 {
-				recommendations = append(recommendations, map[string]any{
-					"type":     "context",
-					"priority": "medium",
-					"message":  "Average token volume is high; trim context windows or increase pruning for long-running sessions.",
-					"action":   "Review context-budget settings and memory retrieval volume for high-token turns before reducing model capability.",
-					"value":    float64(totalTokens) / float64(requests),
-				})
-			}
-		}
-
-		// Transform recommendations to match JS expected shape.
-		transformed := make([]map[string]any, 0, len(recommendations))
-		for _, rec := range recommendations {
-			priority := rec["priority"].(string)
-			// Capitalize priority: "high" -> "High", "medium" -> "Medium", "low" -> "Low"
-			if len(priority) > 0 {
-				priority = strings.ToUpper(priority[:1]) + priority[1:]
-			}
-			title := rec["message"].(string)
-			t := map[string]any{
-				"title":            title,
-				"category":         rec["type"],
-				"priority":         priority,
-				"explanation":      title,
-				"action":           rec["action"],
-				"estimated_impact": map[string]any{},
-			}
-			if v, ok := rec["value"]; ok {
-				t["value"] = v
-			}
-			transformed = append(transformed, t)
-		}
-
-		writeJSON(w, http.StatusOK, map[string]any{
-			"recommendations": transformed,
-			"count":           len(transformed),
-			"period":          r.URL.Query().Get("period"),
-			"profile": map[string]any{
-				"total_turns":    requests,
-				"total_cost":     totalCost,
-				"cache_hit_rate": cacheRate,
-			},
-		})
+		writeJSON(w, http.StatusOK, payload)
 	}
 }
 
@@ -279,45 +105,12 @@ func GetRecommendations(store *db.Store) http.HandlerFunc {
 func GetTimeseries(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		days := parseIntParam(r, "days", 7)
-		rows, err := db.NewRouteQueries(store).CostTimeseries(r.Context(), days)
+		payload, err := statsstate.ReadTimeseries(r.Context(), store, days)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to query timeseries")
 			return
 		}
-		defer func() { _ = rows.Close() }()
-
-		var buckets, requests, costs, tokens []any
-		for rows.Next() {
-			var bucket string
-			var reqCount, tokCount int64
-			var cost float64
-			if err := rows.Scan(&bucket, &reqCount, &cost, &tokCount); err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to read timeseries row")
-				return
-			}
-			buckets = append(buckets, bucket)
-			requests = append(requests, reqCount)
-			costs = append(costs, cost)
-			tokens = append(tokens, tokCount)
-		}
-		// Build empty placeholder arrays of the same length for fields we don't track yet.
-		n := len(buckets)
-		empty := make([]any, n)
-		for i := range empty {
-			empty[i] = 0
-		}
-
-		writeJSON(w, http.StatusOK, map[string]any{
-			"labels": buckets,
-			"series": map[string]any{
-				"cost_per_hour":     costs,
-				"tokens_per_hour":   tokens,
-				"requests_per_hour": requests,
-				"latency_p50_ms":    empty,
-				"sessions_per_hour": empty,
-				"cron_success_rate": empty,
-			},
-		})
+		writeJSON(w, http.StatusOK, payload)
 	}
 }
 

@@ -27,10 +27,11 @@ var version = buildversion.Version
 // BootOptions controls the terminal display behavior during startup.
 // Wired from CLI flags (--color, --theme, --nerdmode, --no-draw).
 type BootOptions struct {
-	ColorMode string // "auto", "always", "never"
-	Theme     string // "ai-purple", "crt-green", "crt-orange", "terminal"
-	NerdMode  bool   // ASCII-only icons, no typewrite animation
-	NoDraw    bool   // Explicitly disable typewrite animation
+	ColorMode  string // "auto", "always", "never"
+	Theme      string // "ai-purple", "crt-green", "crt-orange", "terminal"
+	NerdMode   bool   // ASCII-only icons, no typewrite animation
+	NoDraw     bool   // Explicitly disable typewrite animation
+	ConfigPath string // Effective runtime config path for first-party controls
 }
 
 // bootTheme is the active terminal theme for startup display.

@@ -102,14 +102,14 @@ func cleanupStaleSidecars(execPath string, summary *RepairSummary) {
 		summary.addWithCommand(
 			"stale_sidecars",
 			"needs_manual_action",
-			"removed some sidecars; blocked sidecars: "+strings.Join(blocked, "; "),
+			"removed some sidecars; blocked sidecars may be held by a running Roboticus daemon or another process. Stop Roboticus and rerun `roboticus upgrade all`; if still blocked, use the fallback command. Blocked sidecars: "+strings.Join(blocked, "; "),
 			staleSidecarCleanupCommand(blocked),
 		)
 	case len(blocked) > 0:
 		summary.addWithCommand(
 			"stale_sidecars",
 			"needs_manual_action",
-			"blocked sidecars: "+strings.Join(blocked, "; "),
+			"blocked sidecars may be held by a running Roboticus daemon or another process. Stop Roboticus and rerun `roboticus upgrade all`; if still blocked, use the fallback command. Blocked sidecars: "+strings.Join(blocked, "; "),
 			staleSidecarCleanupCommand(blocked),
 		)
 	default:

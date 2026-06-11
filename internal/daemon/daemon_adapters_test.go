@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -88,12 +90,191 @@ func TestToolPruningQuery_AppendsSourceArtifactHints(t *testing.T) {
 	}
 }
 
+func TestToolPruningQuery_UsesCurrentTurnExecutionContext(t *testing.T) {
+	sess := session.New("s1", "agent1", "Bot")
+	sess.AddUserMessage("give me the whole dataset")
+	sess.SetTurnExecutionNote("Current-turn continuation context\nOriginal user task: check Meyrin weather and Geneva to Dubai flight disruption data using live web evidence")
+
+	got := toolPruningQuery(sess)
+	for _, want := range []string{
+		"give me the whole dataset",
+		"check Meyrin weather",
+		"Geneva to Dubai flight disruption",
+		"live web evidence",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("query = %q, want current-turn execution context containing %q", got, want)
+		}
+	}
+}
+
+func TestToolPruningQuery_DatasetContinuationUsesPriorLiveInfo(t *testing.T) {
+	sess := session.New("s1", "agent1", "Bot")
+	sess.AddUserMessage("Perhaps you can help me plan for my trip by giving me a breakdown of weather and political conditions at either end of my journey and telling me how they might impact my flights and packing.")
+	sess.AddAssistantMessage("I need your destination before I can pull the live data.", nil)
+	sess.AddUserMessage("I live in Geneva, Switzerland and will likely depart on Thursday or Friday of this week.")
+	sess.AddAssistantMessage("I still need the destination before I can look up current weather, travel advisories, and flight impact.", nil)
+	sess.AddUserMessage("Give me the whole dataset, including sources.")
+
+	got := toolPruningQuery(sess)
+	for _, want := range []string{
+		"Give me the whole dataset",
+		"Prior live-info request context for tool selection",
+		"weather and political conditions",
+		"impact my flights",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("query = %q, want inherited live-info context containing %q", got, want)
+		}
+	}
+}
+
 func TestAppendAlwaysInclude_DeduplicatesNames(t *testing.T) {
 	got := appendAlwaysInclude([]string{"get_runtime_context", "read_file"}, "read_file", "write_file")
 	want := []string{"get_runtime_context", "read_file", "write_file"}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("appendAlwaysInclude = %v, want %v", got, want)
 	}
+}
+
+func TestRegisterAvailableToolSkipsUnavailableExecutableBackedTool(t *testing.T) {
+	reg := agent.NewToolRegistry()
+	tool := &executableProbeTool{
+		name: "external_probe",
+		err:  fmt.Errorf("missing binary"),
+	}
+
+	if registerAvailableTool(reg, tool) {
+		t.Fatalf("registerAvailableTool returned true for unavailable executable-backed tool")
+	}
+	if got := reg.Get("external_probe"); got != nil {
+		t.Fatalf("registered unavailable executable-backed tool: %T", got)
+	}
+}
+
+func TestRegisterAvailableToolStoresResolvedExecutableBackedTool(t *testing.T) {
+	reg := agent.NewToolRegistry()
+	tool := &executableProbeTool{
+		name:     "external_probe",
+		resolved: "/usr/bin/probe",
+	}
+
+	if !registerAvailableTool(reg, tool) {
+		t.Fatalf("registerAvailableTool returned false for available executable-backed tool")
+	}
+	got, ok := reg.Get("external_probe").(*executableProbeTool)
+	if !ok {
+		t.Fatalf("registered tool = %T, want *executableProbeTool", reg.Get("external_probe"))
+	}
+	if got.resolved != "/usr/bin/probe" {
+		t.Fatalf("resolved executable = %q, want /usr/bin/probe", got.resolved)
+	}
+}
+
+func TestRegisterWebToolsSkipsUnavailableGhola(t *testing.T) {
+	reg := agent.NewToolRegistry()
+
+	registerWebTools(reg, core.WebToolsConfig{
+		WebSearchEnabled: true,
+		WebSearchURL:     "https://search.example.test/api",
+		HTTPFetchEnabled: true,
+		GholaEnabled:     true,
+		GholaPath:        "/path/that/does/not/exist/ghola",
+	})
+
+	names := reg.Names()
+	if containsString(names, "ghola") {
+		t.Fatalf("registered tools = %v, want unavailable ghola omitted", names)
+	}
+	if !containsString(names, "web_search") || !containsString(names, "http_fetch") {
+		t.Fatalf("registered tools = %v, want alternate web-read tools retained", names)
+	}
+}
+
+func TestRegisterWebToolsSkipsWebSearchWithoutConfiguredAPI(t *testing.T) {
+	reg := agent.NewToolRegistry()
+
+	registerWebTools(reg, core.WebToolsConfig{
+		WebSearchEnabled: true,
+		HTTPFetchEnabled: true,
+	})
+
+	names := reg.Names()
+	if containsString(names, "web_search") {
+		t.Fatalf("registered tools = %v, want web_search omitted without configured search API", names)
+	}
+	if !containsString(names, "http_fetch") {
+		t.Fatalf("registered tools = %v, want direct web-read fallback retained", names)
+	}
+}
+
+func TestRegisterWebToolsSkipsConsumerSearchPages(t *testing.T) {
+	for _, rawURL := range []string{
+		"https://html.duckduckgo.com/html/",
+		"https://www.google.com/search",
+	} {
+		reg := agent.NewToolRegistry()
+
+		registerWebTools(reg, core.WebToolsConfig{
+			WebSearchEnabled: true,
+			WebSearchURL:     rawURL,
+		})
+
+		if containsString(reg.Names(), "web_search") {
+			t.Fatalf("registered tools for %s = %v, want web_search omitted", rawURL, reg.Names())
+		}
+	}
+}
+
+func TestRegisterWebToolsStoresResolvedGholaPath(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable: %v", err)
+	}
+	reg := agent.NewToolRegistry()
+
+	registerWebTools(reg, core.WebToolsConfig{
+		GholaEnabled: true,
+		GholaPath:    exe,
+	})
+
+	tool, ok := reg.Get("ghola").(*tools.GholaTool)
+	if !ok {
+		t.Fatalf("registered ghola = %T, want *tools.GholaTool", reg.Get("ghola"))
+	}
+	if tool.Executable != exe {
+		t.Fatalf("ghola executable = %q, want resolved configured path %q", tool.Executable, exe)
+	}
+}
+
+type executableProbeTool struct {
+	name     string
+	resolved string
+	err      error
+}
+
+func (t *executableProbeTool) Name() string { return t.name }
+
+func (t *executableProbeTool) Description() string { return "test executable-backed tool" }
+
+func (t *executableProbeTool) Risk() tools.RiskLevel { return tools.RiskCaution }
+
+func (t *executableProbeTool) ParameterSchema() json.RawMessage {
+	return json.RawMessage(`{"type":"object"}`)
+}
+
+func (t *executableProbeTool) Execute(context.Context, string, *tools.Context) (*tools.Result, error) {
+	return &tools.Result{Output: "ok"}, nil
+}
+
+func (t *executableProbeTool) ResolveExecutable() (string, error) {
+	return t.resolved, t.err
+}
+
+func (t *executableProbeTool) WithResolvedExecutable(path string) tools.Tool {
+	clone := *t
+	clone.resolved = path
+	return &clone
 }
 
 func TestToolPruningQuery_FocusedInspectionPinsFilesystemAlwaysInclude(t *testing.T) {
@@ -131,6 +312,48 @@ func TestToolPruningQuery_FocusedAnalysisAuthoringPinsAnalysisAndWriteTools(t *t
 		if !strings.Contains(fmt.Sprint(cfg.AlwaysInclude), want) {
 			t.Fatalf("always_include = %v, want %s pinned", cfg.AlwaysInclude, want)
 		}
+	}
+}
+
+func TestPrunerAdapter_RequiredArtifactWritePinsWriteToolOffProfile(t *testing.T) {
+	reg := agent.NewToolRegistry()
+	reg.Register(&tools.WriteFileTool{})
+	reg.Register(&tools.EchoTool{})
+
+	pruner := &prunerAdapter{tools: reg}
+
+	// A turn the policy flagged as requiring artifact-write evidence but WITHOUT
+	// the focused_analysis_authoring profile — e.g. a plain "write a note to
+	// tmp/x.md" turn that reaches the model after the canned direct-write stage
+	// was removed (2026-06-10 freeze-break soak: artifact_write_tool_execution_required
+	// failed because write_file was pruned off the selected surface and the loop
+	// rejected the model's write_file call). The write tool must be pinned by its
+	// required operation class, not by the tool profile.
+	sess := session.New("s1", "agent1", "Bot")
+	sess.AddUserMessage("Create a short markdown note at tmp/x.md and actually write the file.")
+	sess.SetRequiredActionEvidence([]string{string(tools.OperationArtifactWrite)})
+
+	cfg := pruner.resolvedSearchConfig(sess)
+	if !strings.Contains(fmt.Sprint(cfg.AlwaysInclude), "write_file") {
+		t.Fatalf("required artifact-write turn must pin write_file; always_include = %v", cfg.AlwaysInclude)
+	}
+}
+
+func TestPrunerAdapter_NoArtifactWriteRequirementDoesNotForcePinWriteTool(t *testing.T) {
+	reg := agent.NewToolRegistry()
+	reg.Register(&tools.WriteFileTool{})
+	reg.Register(&tools.EchoTool{})
+
+	pruner := &prunerAdapter{tools: reg}
+
+	// A plain conversational turn with no artifact-write requirement must not
+	// force the write tool onto the surface — the ranker still decides.
+	sess := session.New("s1", "agent1", "Bot")
+	sess.AddUserMessage("What's the capital of France?")
+
+	cfg := pruner.resolvedSearchConfig(sess)
+	if strings.Contains(fmt.Sprint(cfg.AlwaysInclude), "write_file") {
+		t.Fatalf("non-write turn must not force-pin write_file; always_include = %v", cfg.AlwaysInclude)
 	}
 }
 
@@ -206,6 +429,74 @@ func TestPrunerAdapter_PublicWebReadPinsRegisteredWebTool(t *testing.T) {
 	}
 	if got := defs[0].Function.Name; got != "ghola" {
 		t.Fatalf("selected tool = %q, want ghola", got)
+	}
+}
+
+func TestPrunerAdapter_FreshExternalInfoPinsRegisteredWebTool(t *testing.T) {
+	reg := agent.NewToolRegistry()
+	reg.Register(&tools.EchoTool{})
+	reg.Register(tools.NewWebSearchTool("", ""))
+
+	tests := []string{
+		"Hello Duncan, what can you tell me about the weather in Mayran, Switzerland?",
+		"What's the current stock price for NVIDIA?",
+		"Find the latest news about Acme.",
+	}
+	for _, prompt := range tests {
+		t.Run(prompt, func(t *testing.T) {
+			sess := session.New("s1", "agent1", "Bot")
+			sess.AddUserMessage(prompt)
+
+			pruner := &prunerAdapter{
+				tools: reg,
+				toolSearchCfg: tools.ToolSearchConfig{
+					TopK:        1,
+					TokenBudget: 10000,
+				},
+			}
+			defs, _, err := pruner.PruneTools(context.Background(), sess)
+			if err != nil {
+				t.Fatalf("PruneTools returned error: %v", err)
+			}
+			if len(defs) != 1 {
+				t.Fatalf("selected tools = %v, want exactly web_search", defs)
+			}
+			if got := defs[0].Function.Name; got != "web_search" {
+				t.Fatalf("selected tool = %q, want web_search", got)
+			}
+		})
+	}
+}
+
+func TestPrunerAdapter_CurrentTurnExecutionContextPinsRegisteredWebTool(t *testing.T) {
+	reg := agent.NewToolRegistry()
+	reg.Register(&tools.EchoTool{})
+	reg.Register(tools.NewWebSearchTool("", ""))
+
+	sess := session.New("s1", "agent1", "Bot")
+	sess.AddUserMessage("give me the whole dataset")
+	sess.SetTurnExecutionNote("Current-turn continuation context\nOriginal user task: check Meyrin weather and Geneva to Dubai flight disruption data using live web evidence")
+
+	pruner := &prunerAdapter{
+		tools: reg,
+		toolSearchCfg: tools.ToolSearchConfig{
+			TopK:        1,
+			TokenBudget: 10000,
+		},
+	}
+
+	if got := pruner.AlwaysIncluded(sess); !containsString(got, "web_search") {
+		t.Fatalf("AlwaysIncluded = %v, want web_search from current-turn execution context", got)
+	}
+	defs, _, err := pruner.PruneTools(context.Background(), sess)
+	if err != nil {
+		t.Fatalf("PruneTools returned error: %v", err)
+	}
+	if len(defs) != 1 {
+		t.Fatalf("selected tools = %v, want exactly web_search", defs)
+	}
+	if got := defs[0].Function.Name; got != "web_search" {
+		t.Fatalf("selected tool = %q, want web_search", got)
 	}
 }
 
@@ -912,6 +1203,117 @@ func TestBuildAgentContext_PromptToolRosterUsesSelectedDefs(t *testing.T) {
 	}
 }
 
+func TestBuildAgentContext_AddsWebProofObligationsForRequiredWebRead(t *testing.T) {
+	sess := session.New("s1", "a1", "TestBot")
+	sess.AddUserMessage("Use current external evidence to check the weather in Meyrin.")
+	sess.SetRequiredActionEvidence([]string{string(tools.OperationWebRead)})
+	sess.SetSelectedToolDefs([]llm.ToolDef{
+		{
+			Type: "function",
+			Function: llm.ToolFuncDef{
+				Name:        "http_fetch",
+				Description: "Fetch a URL",
+			},
+		},
+	})
+
+	ctx := buildAgentContext(context.Background(), sess, nil, nil, nil, tools.DefaultToolSearchConfig(), agent.PromptConfig{
+		AgentName: "TestBot",
+	}, nil, nil)
+	req := ctx.BuildRequest(sess)
+	if len(req.Messages) == 0 || req.Messages[0].Role != "system" {
+		t.Fatalf("expected system prompt in first message")
+	}
+	prompt := req.Messages[0].Content
+	if !strings.Contains(prompt, "## Turn Proof Obligations") {
+		t.Fatal("expected proof-obligation block for selected web-read tool")
+	}
+	if !strings.Contains(prompt, "successful web-read observation") {
+		t.Fatal("expected live web-read proof obligation")
+	}
+	if !strings.Contains(prompt, "Do not claim browser or live-data capability is unavailable") {
+		t.Fatal("expected proactive capability-denial prevention")
+	}
+	if !strings.Contains(prompt, "Next assistant action must call one selected web-read tool") {
+		t.Fatal("expected direct web-read execution guidance")
+	}
+	if !strings.Contains(prompt, "http_fetch") {
+		t.Fatal("expected selected web-read tool name in proof guidance")
+	}
+}
+
+func TestBuildAgentContext_DoesNotAddWebProofObligationsForAvailableWebToolOnly(t *testing.T) {
+	sess := session.New("s1", "a1", "TestBot")
+	sess.AddUserMessage("Review your memories and identify a proactive action.")
+	sess.SetSelectedToolDefs([]llm.ToolDef{
+		{
+			Type: "function",
+			Function: llm.ToolFuncDef{
+				Name:        "http_fetch",
+				Description: "Fetch a URL",
+			},
+		},
+	})
+
+	ctx := buildAgentContext(context.Background(), sess, nil, nil, nil, tools.DefaultToolSearchConfig(), agent.PromptConfig{
+		AgentName: "TestBot",
+	}, nil, nil)
+	req := ctx.BuildRequest(sess)
+	prompt := req.Messages[0].Content
+	if strings.Contains(prompt, "Live/current external-information turns") {
+		t.Fatal("available web-read tools alone must not create live-web proof obligations")
+	}
+}
+
+func TestBuildAgentContext_AddsMemoryActionProofObligations(t *testing.T) {
+	sess := session.New("s1", "a1", "TestBot")
+	sess.AddUserMessage("Review your memories and see if there is some proactive action you can take without requiring substantial input from me.")
+	sess.SetTurnEnvelopePolicy("standard", string(pipeline.ToolProfileFocusedMemoryAction), "memory-backed proactive action should use focused memory and runtime evidence")
+	sess.SetRequiredActionEvidence([]string{string(tools.OperationMemoryRead)})
+	sess.SetSelectedToolDefs([]llm.ToolDef{
+		{Type: "function", Function: llm.ToolFuncDef{Name: "recall_memory", Description: "Recall memories"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "get_runtime_context", Description: "Read runtime context"}},
+	})
+
+	ctx := buildAgentContext(context.Background(), sess, nil, nil, nil, tools.DefaultToolSearchConfig(), agent.PromptConfig{
+		AgentName: "TestBot",
+	}, nil, nil)
+	req := ctx.BuildRequest(sess)
+	prompt := req.Messages[0].Content
+	if !strings.Contains(prompt, "Memory-backed proactive-action turns") {
+		t.Fatal("expected proactive memory proof obligation")
+	}
+	if !strings.Contains(prompt, "Next assistant action must call one selected memory, runtime, or task-inspection tool") {
+		t.Fatal("expected direct memory/runtime inspection guidance")
+	}
+	if !strings.Contains(prompt, "recall_memory") || !strings.Contains(prompt, "get_runtime_context") {
+		t.Fatalf("expected selected inspection tools in proof guidance: %s", prompt)
+	}
+}
+
+func TestBuildAgentContext_AddsLiteralPhraseProofObligations(t *testing.T) {
+	sess := session.New("s1", "a1", "TestBot")
+	sess.AddUserMessage("Reply in one short sentence that includes the phrase web stream lifecycle ok.")
+
+	ctx := buildAgentContext(context.Background(), sess, nil, nil, nil, tools.DefaultToolSearchConfig(), agent.PromptConfig{
+		AgentName: "TestBot",
+	}, nil, nil)
+	req := ctx.BuildRequest(sess)
+	if len(req.Messages) == 0 || req.Messages[0].Role != "system" {
+		t.Fatalf("expected system prompt in first message")
+	}
+	prompt := req.Messages[0].Content
+	if !strings.Contains(prompt, "Literal output-contract turns") {
+		t.Fatal("expected literal output-contract proof obligation")
+	}
+	if !strings.Contains(prompt, "output that sentence directly") {
+		t.Fatal("expected proactive literal phrase instruction")
+	}
+	if !strings.Contains(prompt, "do not ask for more context") {
+		t.Fatal("expected context-deferral prevention")
+	}
+}
+
 func TestBuildAgentContext_PromptToolRosterClearsWhenSelectedDefsEmpty(t *testing.T) {
 	sess := session.New("s1", "a1", "TestBot")
 	sess.AddUserMessage("test")
@@ -959,6 +1361,71 @@ func TestBuildAgentContext_PropagatesTurnWeight(t *testing.T) {
 	}
 	if req.IntentClass != llm.IntentCoding.String() {
 		t.Fatalf("IntentClass = %q, want %q", req.IntentClass, llm.IntentCoding.String())
+	}
+}
+
+func TestEffectiveLoopDuration_RaisesAnalysisAuthoringFloor(t *testing.T) {
+	sess := session.New("s1", "a1", "TestBot")
+	sess.SetTurnEnvelopePolicy(
+		string(pipeline.TurnWeightStandard),
+		string(pipeline.ToolProfileFocusedAnalysisAuthoring),
+		"web-sourced artifact authoring should retain both source-read and artifact-write tools",
+	)
+
+	got := effectiveLoopDuration(90*time.Second, sess, 300*time.Second, 0)
+	if got != 300*time.Second {
+		t.Fatalf("effective loop duration = %s, want 300s", got)
+	}
+}
+
+func TestEffectiveLoopDuration_RaisesFocusedAuthoringFloor(t *testing.T) {
+	sess := session.New("s1", "a1", "TestBot")
+	sess.SetTurnEnvelopePolicy(
+		string(pipeline.TurnWeightStandard),
+		string(pipeline.ToolProfileFocusedAuthoring),
+		"artifact authoring should retain write-proof tools",
+	)
+
+	got := effectiveLoopDuration(90*time.Second, sess, 300*time.Second, 0)
+	if got != 300*time.Second {
+		t.Fatalf("effective loop duration = %s, want 300s", got)
+	}
+}
+
+func TestEffectiveLoopDuration_PreservesHigherConfiguredBudget(t *testing.T) {
+	sess := session.New("s1", "a1", "TestBot")
+	sess.SetTurnEnvelopePolicy(
+		string(pipeline.TurnWeightStandard),
+		string(pipeline.ToolProfileFocusedAnalysisAuthoring),
+		"web-sourced artifact authoring should retain both source-read and artifact-write tools",
+	)
+
+	got := effectiveLoopDuration(10*time.Minute, sess, 300*time.Second, 0)
+	if got != 10*time.Minute {
+		t.Fatalf("effective loop duration = %s, want 10m", got)
+	}
+}
+
+func TestEffectiveLoopDuration_FloorsBySlowModelTurnBudget(t *testing.T) {
+	// A slow local model (300s per call) must get a loop deadline large enough
+	// for a multi-step turn (3x = 900s), not the model-blind 90s global budget
+	// that kills it mid-call. A plain session carries no profile floor.
+	sess := session.New("s1", "a1", "TestBot")
+
+	got := effectiveLoopDuration(90*time.Second, sess, 300*time.Second, 300*time.Second)
+	if got != 900*time.Second {
+		t.Fatalf("effective loop duration = %s, want 900s (model turn budget floor)", got)
+	}
+}
+
+func TestEffectiveLoopDuration_NoModelFloorWhenTimeoutUnknown(t *testing.T) {
+	// modelCallTimeout=0 (provider unknown) must leave the configured budget
+	// untouched.
+	sess := session.New("s1", "a1", "TestBot")
+
+	got := effectiveLoopDuration(90*time.Second, sess, 300*time.Second, 0)
+	if got != 90*time.Second {
+		t.Fatalf("effective loop duration = %s, want 90s (no model floor)", got)
 	}
 }
 
@@ -1090,6 +1557,34 @@ func TestBuildAgentContext_NonIntrospectionQueryDoesNotInjectCapabilitySnapshot(
 	}
 	if strings.Contains(req.Messages[0].Content, "## Capability Snapshot") {
 		t.Fatal("non-introspection turn should not pay capability snapshot prompt tax")
+	}
+}
+
+func TestCapabilitySummaryAdapter_ConfiguredAccessUsesRuntimeSnapshot(t *testing.T) {
+	cfg := core.DefaultConfig()
+	cfg.Channels.Email = &core.EmailConfig{
+		Enabled:  true,
+		IMAPHost: "127.0.0.1",
+		IMAPPort: 1143,
+		SMTPHost: "127.0.0.1",
+		SMTPPort: 1025,
+		Username: "jon@example.com",
+	}
+	adapter := &capabilitySummaryAdapter{
+		access: pipeline.ConfiguredAccessFromConfig(&cfg),
+	}
+
+	summary := adapter.SummarizeConfiguredAccess(context.Background(), session.New("s1", "a1", "Duncan"), "What access do you currently have to my calendar and email?")
+	for _, want := range []string{
+		"calendar: configured=false",
+		"email: configured=true, enabled=true",
+		"read=configured_auth_unverified",
+		"write=configured_auth_unverified",
+		"local mail endpoint detected",
+	} {
+		if !strings.Contains(summary, want) {
+			t.Fatalf("configured-access summary missing %q:\n%s", want, summary)
+		}
 	}
 }
 
@@ -1376,6 +1871,100 @@ func TestBuildAgentContext_UsesMinimalPromptProfileForSubagent(t *testing.T) {
 	}
 }
 
+// TestBuildAgentContext_CatalogAndRequestToolsResident asserts two invariants
+// introduced in v1.1.0:
+//
+//	(a) request_tools is resident-native (always in req.Tools) — so the model
+//	    can call it without first hydrating it from the catalog.
+//	(b) when the registry contains more tools than the native head allows, a
+//	    "Tool catalog" system message is injected so the model knows what else
+//	    is reachable.
+//
+// Both paths are exercised here via the FALLBACK selection path (sess has no
+// pre-selected defs), which is the one where buildAgentContext calls
+// SelectToolDefsWithCatalog directly.
+func TestBuildAgentContext_CatalogAndRequestToolsResident(t *testing.T) {
+	// Build a registry with request_tools + many stub tools that push the
+	// total count above the native head so a catalog is produced.
+	reg := agent.NewToolRegistry()
+	reg.Register(&tools.RequestToolsTool{})
+
+	// Register enough stub tools that at least some fall into the catalog band.
+	// DefaultToolSearchConfig has TopK=15; adding 20 extras ensures the catalog
+	// band is non-empty when embeddings are absent (all score equally, so AlwaysInclude
+	// wins the head, extras overflow into catalog).
+	for i := 0; i < 20; i++ {
+		name := fmt.Sprintf("stub_tool_%02d", i)
+		reg.Register(stubTool{
+			name:        name,
+			description: fmt.Sprintf("stub tool %d for catalog test", i),
+		})
+	}
+
+	sess := session.New("s1", "a1", "TestBot")
+	sess.AddUserMessage("do something")
+
+	cfg := tools.DefaultToolSearchConfig()
+	ctx := buildAgentContext(context.Background(), sess, nil, reg, nil, cfg, agent.PromptConfig{
+		AgentName: "TestBot",
+	}, nil, nil)
+	req := ctx.BuildRequest(sess)
+
+	// (a) request_tools must be resident-native in req.Tools.
+	var requestToolsFound bool
+	for _, td := range req.Tools {
+		if td.Function.Name == "request_tools" {
+			requestToolsFound = true
+			break
+		}
+	}
+	if !requestToolsFound {
+		names := make([]string, 0, len(req.Tools))
+		for _, td := range req.Tools {
+			names = append(names, td.Function.Name)
+		}
+		t.Fatalf("request_tools not found in req.Tools; got %v", names)
+	}
+
+	// (b) A "Tool catalog" system message must be present (we have more tools
+	// than the native head).
+	var catalogFound bool
+	for _, msg := range req.Messages {
+		if msg.Role == "system" && strings.Contains(msg.Content, "Tool catalog") {
+			catalogFound = true
+			break
+		}
+	}
+	if !catalogFound {
+		t.Fatal("expected Tool catalog system message; none found in req.Messages")
+	}
+}
+
+// TestRenderToolCatalog_EmptyReturnsEmpty and TestRenderToolCatalog_FormatsProperly
+// verify the renderToolCatalog helper in isolation.
+func TestRenderToolCatalog_EmptyReturnsEmpty(t *testing.T) {
+	if got := renderToolCatalog(nil); got != "" {
+		t.Fatalf("renderToolCatalog(nil) = %q, want empty string", got)
+	}
+}
+
+func TestRenderToolCatalog_FormatsProperly(t *testing.T) {
+	entries := []tools.ToolCatalogEntry{
+		{Name: "calendar_read", Description: "Read calendar events"},
+		{Name: "crm_query", Description: "Query the CRM"},
+	}
+	got := renderToolCatalog(entries)
+	if !strings.Contains(got, "Tool catalog") {
+		t.Fatalf("renderToolCatalog output missing header: %q", got)
+	}
+	if !strings.Contains(got, "- calendar_read — Read calendar events") {
+		t.Fatalf("renderToolCatalog output missing first entry: %q", got)
+	}
+	if !strings.Contains(got, "- crm_query — Query the CRM") {
+		t.Fatalf("renderToolCatalog output missing second entry: %q", got)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // streamAdapter.PrepareStream
 // ---------------------------------------------------------------------------
@@ -1443,11 +2032,13 @@ func TestUninstall_DoesNotOpenDB(t *testing.T) {
 }
 
 func TestControl_InvalidDB(t *testing.T) {
-	if runtime.GOOS == "darwin" {
-		t.Setenv("HOME", t.TempDir())
+	testutil.SetHome(t, t.TempDir())
+	notDir := filepath.Join(t.TempDir(), "not-a-directory")
+	if err := os.WriteFile(notDir, []byte("not a directory"), 0o600); err != nil {
+		t.Fatalf("seed invalid database parent: %v", err)
 	}
 	cfg := core.DefaultConfig()
-	cfg.Database.Path = "/nonexistent/deep/path/db.sqlite"
+	cfg.Database.Path = filepath.Join(notDir, "db.sqlite")
 	err := Control(&cfg, "start")
 	if err == nil {
 		t.Error("should fail with invalid DB")

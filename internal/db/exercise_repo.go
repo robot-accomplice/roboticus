@@ -34,25 +34,26 @@ type BaselineRunRow struct {
 
 // ExerciseResultRow is a single persisted exercise prompt result.
 type ExerciseResultRow struct {
-	ID              string                  `json:"id"`
-	RunID           string                  `json:"run_id"`
-	TurnID          string                  `json:"turn_id,omitempty"`
-	Model           string                  `json:"model"`
-	IntentClass     string                  `json:"intent_class"`
-	Complexity      string                  `json:"complexity"`
-	Prompt          string                  `json:"prompt"`
-	Content         string                  `json:"content,omitempty"`
-	Quality         float64                 `json:"quality"`
-	LatencyMs       int64                   `json:"latency_ms"`
-	PhaseTimings    string                  `json:"phase_timings_json,omitempty"`
-	Passed          bool                    `json:"passed"`
-	ResultClass     string                  `json:"result_class,omitempty"`
-	ErrorMsg        string                  `json:"error_msg,omitempty"`
-	CreatedAt       string                  `json:"created_at"`
-	ResourceStart   *hostresources.Snapshot `json:"resource_start,omitempty"`
-	ResourceEnd     *hostresources.Snapshot `json:"resource_end,omitempty"`
-	ModelStateStart *modelstate.Snapshot    `json:"model_state_start,omitempty"`
-	ModelStateEnd   *modelstate.Snapshot    `json:"model_state_end,omitempty"`
+	ID               string                  `json:"id"`
+	RunID            string                  `json:"run_id"`
+	TurnID           string                  `json:"turn_id,omitempty"`
+	Model            string                  `json:"model"`
+	IntentClass      string                  `json:"intent_class"`
+	Complexity       string                  `json:"complexity"`
+	Prompt           string                  `json:"prompt"`
+	Content          string                  `json:"content,omitempty"`
+	Quality          float64                 `json:"quality"`
+	LatencyMs        int64                   `json:"latency_ms"`
+	PhaseTimings     string                  `json:"phase_timings_json,omitempty"`
+	ArtifactEvidence string                  `json:"artifact_evidence_json,omitempty"`
+	Passed           bool                    `json:"passed"`
+	ResultClass      string                  `json:"result_class,omitempty"`
+	ErrorMsg         string                  `json:"error_msg,omitempty"`
+	CreatedAt        string                  `json:"created_at"`
+	ResourceStart    *hostresources.Snapshot `json:"resource_start,omitempty"`
+	ResourceEnd      *hostresources.Snapshot `json:"resource_end,omitempty"`
+	ModelStateStart  *modelstate.Snapshot    `json:"model_state_start,omitempty"`
+	ModelStateEnd    *modelstate.Snapshot    `json:"model_state_end,omitempty"`
 }
 
 // InsertBaselineRun persists or updates the metadata record for a baseline run.
@@ -173,10 +174,10 @@ func InsertExerciseResult(ctx context.Context, store *Store, row ExerciseResultR
 	modelStateStartJSON := modelstate.Marshal(row.ModelStateStart)
 	modelStateEndJSON := modelstate.Marshal(row.ModelStateEnd)
 	_, err := store.ExecContext(ctx,
-		`INSERT INTO exercise_results (id, run_id, turn_id, model, intent_class, complexity, prompt, content, quality, latency_ms, phase_timings_json, passed, result_class, error_msg, resource_start_json, resource_end_json, model_state_start_json, model_state_end_json)
-		 VALUES (?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, NULLIF(?, ''), ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''))`,
+		`INSERT INTO exercise_results (id, run_id, turn_id, model, intent_class, complexity, prompt, content, quality, latency_ms, phase_timings_json, artifact_evidence_json, passed, result_class, error_msg, resource_start_json, resource_end_json, model_state_start_json, model_state_end_json)
+		 VALUES (?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, NULLIF(?, ''), ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''))`,
 		row.ID, row.RunID, row.TurnID, row.Model, row.IntentClass, row.Complexity,
-		row.Prompt, row.Content, row.Quality, row.LatencyMs, row.PhaseTimings, passed, row.ResultClass, row.ErrorMsg, resourceStartJSON, resourceEndJSON, modelStateStartJSON, modelStateEndJSON,
+		row.Prompt, row.Content, row.Quality, row.LatencyMs, row.PhaseTimings, row.ArtifactEvidence, passed, row.ResultClass, row.ErrorMsg, resourceStartJSON, resourceEndJSON, modelStateStartJSON, modelStateEndJSON,
 	)
 	if err != nil {
 		log.Warn().Err(err).Str("model", row.Model).Msg("exercise: failed to persist result")

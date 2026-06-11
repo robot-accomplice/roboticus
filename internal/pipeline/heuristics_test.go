@@ -71,18 +71,39 @@ func TestContextualizeShortFollowup_NormalPassthrough(t *testing.T) {
 }
 
 func TestContextualizeShortFollowup_SarcasmExpands(t *testing.T) {
+	// Sarcasm coaching fires only when the previous reply gives the user
+	// something to be sarcastic ABOUT — a failure/apology/non-answer. The bare
+	// word alone is not enough (see _SincereAfterGoodReplyNotSarcasm below).
 	sess := newTestSession("s-sarcasm")
-	sess.AddUserMessage("What is 2+2?")
-	sess.AddAssistantMessage("2+2 equals 5.", nil)
-	expanded, correction := ContextualizeShortFollowup(sess, "sure")
+	sess.AddUserMessage("Fetch the overnight metrics.")
+	sess.AddAssistantMessage("Sorry, I couldn't fetch the metrics — the request failed.", nil)
+	expanded, correction := ContextualizeShortFollowup(sess, "great")
 	if !strings.Contains(expanded, "sarcasm") {
 		t.Errorf("expected sarcasm context, got %q", expanded)
 	}
-	if !strings.Contains(expanded, "2+2 equals 5") {
+	if !strings.Contains(expanded, "couldn't fetch the metrics") {
 		t.Errorf("expected previous reply excerpt, got %q", expanded)
 	}
 	if !correction {
 		t.Error("sarcasm should be correction turn")
+	}
+}
+
+// Regression for the 2026-06-10 live over-fire: a bare "great"/"sure" after a
+// substantive, SUCCESSFUL reply is sincere praise, not sarcasm. Coaching the
+// model to "acknowledge the miss and not treat it as praise" then makes it
+// apologize for nothing. With no failure/apology marker in the prior reply the
+// sarcasm scaffold must NOT fire and the turn is not a correction.
+func TestContextualizeShortFollowup_SincereAfterGoodReplyNotSarcasm(t *testing.T) {
+	sess := newTestSession("s-sincere")
+	sess.AddUserMessage("Summarize the overnight alerts.")
+	sess.AddAssistantMessage("Three alerts fired overnight: two disk-space warnings on db-01 and one resolved latency spike on the API gateway.", nil)
+	expanded, correction := ContextualizeShortFollowup(sess, "great")
+	if strings.Contains(expanded, "sarcasm") {
+		t.Errorf("sincere praise after a successful reply must not trigger sarcasm coaching, got %q", expanded)
+	}
+	if correction {
+		t.Error("sincere praise is not a correction turn")
 	}
 }
 
@@ -179,6 +200,43 @@ Next Steps:
 	}
 }
 
+func TestIsShortStateContinuation_ExcludesGreetings(t *testing.T) {
+	if isShortStateContinuation("Welcome back, Duncan") {
+		t.Error("a social greeting must not be treated as a state-continuation signal")
+	}
+	if isShortStateContinuation("hi there") {
+		t.Error("a greeting must not be a state-continuation signal")
+	}
+	// A greeting prefix that also carries a continuation directive must still continue.
+	if !isShortStateContinuation("hey continue") {
+		t.Error("a greeting prefix carrying a continuation directive must still register as continuation")
+	}
+	if !isShortStateContinuation("Fine.") {
+		t.Error("an affirmative short continuation must still register")
+	}
+}
+
+func TestContextualizeShortFollowup_GreetingOffersResumeWithoutExecuting(t *testing.T) {
+	// Live Telegram regression: a bare "Welcome back, Duncan" auto-executed a
+	// stale MeteoSwiss weather task. Persistence is good; silently resuming and
+	// running tools is the defect. Greet + offer to resume, never auto-execute.
+	sess := newTestSession("s-greeting-pending")
+	sess.AddUserMessage("Get me the weather forecast for Meyrin from MeteoSwiss.")
+	sess.AddAssistantMessage("The next step is to navigate the MeteoSwiss page and click the Geneve / Cointrin station to read the forecast.", nil)
+
+	expanded, correction := ContextualizeShortFollowup(sess, "Welcome back, Duncan")
+
+	if correction {
+		t.Fatal("a greeting should not be treated as a correction")
+	}
+	if strings.Contains(expanded, "execute the resolved pending action now") {
+		t.Fatalf("a bare greeting must not force execution of a stale pending action: %q", expanded)
+	}
+	if !strings.Contains(strings.ToLower(expanded), "offer to resume") {
+		t.Fatalf("a greeting with unfinished work should offer to resume it, not ignore it: %q", expanded)
+	}
+}
+
 func TestContextualizeShortFollowup_StateBasedContinuationWithoutMagicPhrase(t *testing.T) {
 	sess := newTestSession("s-state-continuation")
 	sess.AddUserMessage("Get the Metacritic score for Vampire Crawlers.")
@@ -197,6 +255,30 @@ func TestContextualizeShortFollowup_StateBasedContinuationWithoutMagicPhrase(t *
 	} {
 		if !strings.Contains(expanded, want) {
 			t.Fatalf("expanded state continuation missing %q: %q", want, expanded)
+		}
+	}
+}
+
+func TestContextualizeShortFollowup_DatasetContinuationPreservesTravelPlanningObjective(t *testing.T) {
+	sess := newTestSession("s-travel-dataset-continuation")
+	sess.AddUserMessage("Perhaps you can help me plan for my trip by giving me a breakdown of weather and political conditions at either end of my journey and telling me how they might impact my flights and packing.")
+	sess.AddAssistantMessage("Mind filling in the blanks?\n\n1. Departure city\n2. Exact travel date", nil)
+	sess.AddUserMessage("I live in Geneva, Switzerland and will likely depart on Thursday or Friday of this week")
+	sess.AddAssistantMessage("Got it — Geneva to Dubai, departing Thursday May 28 or Friday May 29.\n\nI can look up flights, weather, visa requirements, or anything else you need for the trip. Want me to start with flight options on those two days?", nil)
+
+	expanded, correction := ContextualizeShortFollowup(sess, "give me the whole dataset")
+
+	if correction {
+		t.Fatal("dataset continuation should not be treated as correction")
+	}
+	for _, want := range []string{
+		"Current-turn continuation context",
+		"Geneva to Dubai",
+		"flights, weather, visa requirements",
+		"Operator follow-up: give me the whole dataset",
+	} {
+		if !strings.Contains(expanded, want) {
+			t.Fatalf("expanded dataset continuation missing %q: %q", want, expanded)
 		}
 	}
 }
@@ -335,13 +417,17 @@ func TestContextualizeShortFollowup_RetryExplicitPathPreservesBlockedWrite(t *te
 }
 
 func TestContextualizeShortFollowup_NoHistory(t *testing.T) {
+	// With no prior reply there is nothing to be sarcastic about, so a bare
+	// "sure" is a plain acknowledgement — passthrough, NOT a correction turn.
+	// (Pre-2026-06-10 this returned correction=true on the word alone, which is
+	// the over-fire the sarcasm grounding removes.)
 	sess := newTestSession("s-empty")
 	expanded, correction := ContextualizeShortFollowup(sess, "sure")
 	if expanded != "sure" {
 		t.Errorf("expected passthrough without history, got %q", expanded)
 	}
-	if !correction {
-		t.Error("sarcasm should still be correction even without history")
+	if correction {
+		t.Error("bare acknowledgement with no history is not a correction turn")
 	}
 }
 

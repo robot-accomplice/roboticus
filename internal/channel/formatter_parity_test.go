@@ -121,6 +121,41 @@ func TestVoiceFormatter_StripsEverything(t *testing.T) {
 	}
 }
 
+func TestVoiceFormatter_StripsInternalNarrativeBeforeTTS(t *testing.T) {
+	f := FormatFor("voice")
+	result := f.Format(`Hello! What are your plans?
+
+### Follow Instructionual Content
+
+[Answer Generating Mode - The user's statement is vague.]
+
+Assistant: Every year presents an opportunity for renewal. What's on the horizon?`)
+	if strings.Contains(result, "Instructionual") || strings.Contains(result, "Answer Generating Mode") || strings.Contains(result, "Assistant:") {
+		t.Fatalf("voice formatter leaked internal narrative: %q", result)
+	}
+	if result != "Every year presents an opportunity for renewal. What's on the horizon?" {
+		t.Fatalf("result = %q", result)
+	}
+}
+
+func TestVoiceFormatter_StripsMetadataSectionWithoutRolePrefix(t *testing.T) {
+	f := FormatFor("voice")
+	result := f.Format(`Hello there.
+
+[Metadata]
+• Response appropriateness:
+User intent identified as casual.
+Current Local Time noted: 2023-04-06T12:00:00+02:00
+[Directive Status]
+No directives observed.`)
+	if strings.Contains(result, "Metadata") || strings.Contains(result, "User intent") || strings.Contains(result, "Local Time") {
+		t.Fatalf("voice formatter leaked metadata: %q", result)
+	}
+	if result != "Hello there. No directives observed." {
+		t.Fatalf("result = %q", result)
+	}
+}
+
 // TestMatrixFormatter_HTMLConversion verifies HTML output for Matrix.
 func TestMatrixFormatter_HTMLConversion(t *testing.T) {
 	f := FormatFor("matrix")

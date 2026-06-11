@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
 	"roboticus/internal/cronstate"
 	"roboticus/internal/db"
 	"strings"
@@ -33,8 +34,7 @@ var cronListCmd = &cobra.Command{
 			return nil
 		}
 
-		fmt.Printf("%-8s %-20s %-10s %-20s %s\n", "STATUS", "NAME", "SCHEDULE", "LAST RUN", "NEXT RUN")
-		fmt.Println("──────── ──────────────────── ────────── ──────────────────── ────────────────────")
+		rows := make([][]string, 0, len(jobs))
 		for _, j := range jobs {
 			jm, _ := j.(map[string]any)
 			name, _ := jm["name"].(string)
@@ -56,7 +56,7 @@ var cronListCmd = &cobra.Command{
 				lastRun = "never"
 			}
 			if nextRun == "" {
-				nextRun = "—"
+				nextRun = core.CLIMissingMark
 			}
 
 			// Truncate timestamps.
@@ -67,11 +67,12 @@ var cronListCmd = &cobra.Command{
 				nextRun = nextRun[:19]
 			}
 
-			fmt.Printf("%-8s %-20s %-10s %-20s %s\n", status, name, expr, lastRun, nextRun)
+			rows = append(rows, []string{status, name, expr, lastRun, nextRun})
 			if lastErr != "" {
-				fmt.Printf("         └─ error: %s\n", lastErr)
+				rows = append(rows, []string{"", "", "", "", "error: " + lastErr})
 			}
 		}
+		cmdutil.OutputTable([]string{"Status", "Name", "Schedule", "Last Run", "Next Run"}, rows)
 		return nil
 	},
 }
@@ -131,11 +132,7 @@ var cronRunCmd = &cobra.Command{
 	Short: "Trigger a cron job immediately (accepts UUID or job name)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		id, err := resolveJobID(commandContext(cmd), args[0])
-		if err != nil {
-			return err
-		}
-		data, err := cmdutil.APIPost("/api/cron/jobs/"+id+"/run", nil)
+		data, err := queueLocalCronJobNow(commandContext(cmd), args[0])
 		if err != nil {
 			return err
 		}
@@ -161,24 +158,11 @@ var cronRecoverCmd = &cobra.Command{
 	Use:   "recover",
 	Short: "Recover paused or failed cron jobs",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := cmdutil.APIGet("/api/cron/jobs")
+		data, err := recoverLocalCronJobs(commandContext(cmd))
 		if err != nil {
 			return err
 		}
-		jobs, _ := data["jobs"].([]any)
-		recovered := 0
-		for _, j := range jobs {
-			jm, _ := j.(map[string]any)
-			enabled, _ := jm["enabled"].(bool)
-			id, _ := jm["id"].(string)
-			if !enabled && id != "" {
-				_, err := cmdutil.APIPost("/api/cron/jobs/"+id+"/run", nil)
-				if err == nil {
-					recovered++
-				}
-			}
-		}
-		fmt.Printf("Recovered %d paused/failed job(s)\n", recovered)
+		cmdutil.PrintJSON(data)
 		return nil
 	},
 }
@@ -196,12 +180,19 @@ var cronAuditDeliveryCmd = &cobra.Command{
 			fmt.Println("No undeliverable push cron jobs.")
 			return nil
 		}
-		fmt.Printf("%-36s %-24s %-10s %-12s %-20s %s\n", "ID", "NAME", "MODE", "CHANNEL", "RECIPIENT", "ISSUE")
+		rows := make([][]string, 0, len(jobs))
 		for _, row := range jobs {
 			job, _ := row.(map[string]any)
-			fmt.Printf("%-36v %-24v %-10v %-12v %-20v %v\n",
-				job["id"], job["name"], job["delivery_mode"], job["delivery_channel"], job["delivery_recipient"], job["issue"])
+			rows = append(rows, []string{
+				fmt.Sprint(job["id"]),
+				fmt.Sprint(job["name"]),
+				fmt.Sprint(job["delivery_mode"]),
+				fmt.Sprint(job["delivery_channel"]),
+				fmt.Sprint(job["delivery_recipient"]),
+				fmt.Sprint(job["issue"]),
+			})
 		}
+		cmdutil.OutputTable([]string{"ID", "Name", "Mode", "Channel", "Recipient", "Issue"}, rows)
 		return nil
 	},
 }
@@ -330,6 +321,24 @@ func deleteLocalCronJob(ctx context.Context, id string) error {
 	}
 	defer closeStore()
 	return cronstate.DeleteJob(ctx, store, id)
+}
+
+func queueLocalCronJobNow(ctx context.Context, idOrName string) (map[string]any, error) {
+	store, closeStore, err := openCronStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	return cronstate.QueueJobNow(ctx, store, idOrName)
+}
+
+func recoverLocalCronJobs(ctx context.Context) (map[string]any, error) {
+	store, closeStore, err := openCronStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	return cronstate.RecoverJobs(ctx, store)
 }
 
 func auditLocalCronDelivery(ctx context.Context) (map[string]any, error) {

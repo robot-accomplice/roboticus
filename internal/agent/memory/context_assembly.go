@@ -75,7 +75,13 @@ func (ac *AssembledContext) Format() string {
 	if len(sections) == 0 {
 		return ""
 	}
-	return "[Active Memory]\n\n" + strings.Join(sections, "\n\n")
+	// Recall-grounding precedence: these are recalled notes from earlier and may be
+	// stale. Live tool results and current-turn evidence supersede them when they
+	// conflict — especially for current or changeable state (scheduled jobs, task
+	// lists, balances, files, counts). This stops a stale recalled record from
+	// being trusted over what the agent just read this turn.
+	const recallGroundingCaveat = "[Active Memory] (recalled context — may be stale; live tool results and current-turn evidence take precedence when they conflict, especially for current/changeable state like jobs, tasks, balances, files, or counts)"
+	return recallGroundingCaveat + "\n\n" + strings.Join(sections, "\n\n")
 }
 
 // AssembleContext builds structured context from working memory + ranked

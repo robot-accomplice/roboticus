@@ -1,6 +1,10 @@
 package llm
 
-import "testing"
+import (
+	"os"
+	"strings"
+	"testing"
+)
 
 // TestExerciseMatrix_HasCodingPrompts pins the v1.0.6 CODING intent
 // class: five prompts, one per complexity level. If a future edit
@@ -191,5 +195,87 @@ func TestScoreCoding_ReverseStringPythonUsesBoundedInputOutputExecution(t *testi
 	}
 	if identityScore > 0.55 {
 		t.Fatalf("input/output-incorrect Python artifact scored %.2f; want <= 0.55", identityScore)
+	}
+}
+
+func TestScoreCodingResponseWithEvidenceRecordsRunnableGoArtifactProof(t *testing.T) {
+	prompt := ResolveExercisePrompt(
+		"Write a function in any language that reverses a string in-place and explain one edge case to watch for.",
+		IntentCoding,
+		ComplexitySimple,
+	)
+	valid := "```go\nfunc reverseString(s string) string {\n\trunes := []rune(s)\n\tfor i, j := 0, len(runes)-1; i < j; i, j = i+1, j-1 {\n\t\trunes[i], runes[j] = runes[j], runes[i]\n\t}\n\treturn string(runes)\n}\n```\nEdge case: combining marks."
+
+	score, evidence := ScoreExerciseResponseWithEvidence(prompt, valid)
+	if score < 0.90 {
+		t.Fatalf("input/output-correct Go artifact scored %.2f; want >= 0.90", score)
+	}
+	if evidence == nil {
+		t.Fatal("expected coding artifact evidence")
+	}
+	if !evidence.ArtifactFound || evidence.Language != "go" || !evidence.Fenced {
+		t.Fatalf("artifact extraction evidence incomplete: %+v", evidence)
+	}
+	for name, got := range map[string]string{
+		"syntax":  evidence.SyntaxCheck,
+		"type":    evidence.TypeCheck,
+		"vet":     evidence.VetCheck,
+		"runtime": evidence.RuntimeCheck,
+	} {
+		if got != ArtifactEvidencePassed {
+			t.Fatalf("%s check = %q, want %q (evidence=%+v)", name, got, ArtifactEvidencePassed, evidence)
+		}
+	}
+	if evidence.RuntimeCases < 5 || evidence.Evaluator != string(ArtifactEvaluatorReverseString) {
+		t.Fatalf("runtime evidence missing deterministic evaluator facts: %+v", evidence)
+	}
+}
+
+func TestScoreCodingResponseWithEvidenceRecordsBrokenArtifactProof(t *testing.T) {
+	prompt := ResolveExercisePrompt(
+		"Design a memory-bounded LRU cache in Go with O(1) Get and Put, eviction callbacks, and safe concurrent access. Describe the data structures you'd use and write the core Put method.",
+		IntentCoding,
+		ComplexityExpert,
+	)
+	broken := "```go\nfunc (c *Cache) Put(key string, value string) {\n\tif c.items[key] == nil {\n\t\tc.items[key] = value\n```\nUse a map and linked list."
+
+	score, evidence := ScoreExerciseResponseWithEvidence(prompt, broken)
+	if evidence == nil {
+		t.Fatal("expected coding artifact evidence")
+	}
+	if score >= 0.50 {
+		t.Fatalf("broken artifact scored %.2f; want < 0.50 (evidence=%+v)", score, evidence)
+	}
+	if evidence.SyntaxCheck != ArtifactEvidenceFailed {
+		t.Fatalf("syntax check = %q, want %q (evidence=%+v)", evidence.SyntaxCheck, ArtifactEvidenceFailed, evidence)
+	}
+}
+
+func TestCodeArtifactCommandEnvIsIsolated(t *testing.T) {
+	t.Setenv("ROBOTICUS_SECRET_SHOULD_NOT_LEAK", "do-not-inherit")
+
+	dir := t.TempDir()
+	env := codeArtifactCommandEnv(dir)
+	joined := "\n" + strings.Join(env, "\n") + "\n"
+	if strings.Contains(joined, "ROBOTICUS_SECRET_SHOULD_NOT_LEAK=") {
+		t.Fatalf("artifact runner inherited unrelated process environment: %q", joined)
+	}
+	for _, want := range []string{
+		"HOME=" + dir,
+		"USERPROFILE=" + dir,
+		"TMPDIR=" + dir,
+		"TMP=" + dir,
+		"TEMP=" + dir,
+		"GOENV=off",
+		"GOTOOLCHAIN=local",
+		"PYTHONNOUSERSITE=1",
+		"PYTHONSAFEPATH=1",
+	} {
+		if !strings.Contains(joined, "\n"+want+"\n") {
+			t.Fatalf("artifact runner env missing %q in %q", want, joined)
+		}
+	}
+	if _, ok := os.LookupEnv("PATH"); ok && !strings.Contains(joined, "\nPATH=") {
+		t.Fatalf("artifact runner env must preserve PATH only for executable lookup")
 	}
 }

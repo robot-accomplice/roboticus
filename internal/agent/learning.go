@@ -7,6 +7,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"roboticus/internal/core"
 	"roboticus/internal/db"
 )
 
@@ -136,7 +137,7 @@ func (le *LearningExtractor) DetectCandidateProcedures(calls []ToolCallRecord) [
 	// Count sequences of length minSeqLength.
 	seqCounts := make(map[string]int)
 	for i := 0; i <= len(successful)-le.minSeqLength; i++ {
-		key := strings.Join(successful[i:i+le.minSeqLength], "→")
+		key := strings.Join(successful[i:i+le.minSeqLength], core.GlyphArrow)
 		seqCounts[key]++
 	}
 
@@ -145,7 +146,7 @@ func (le *LearningExtractor) DetectCandidateProcedures(calls []ToolCallRecord) [
 	for key, count := range seqCounts {
 		if count >= 2 {
 			procedures = append(procedures, Procedure{
-				Steps: strings.Split(key, "→"),
+				Steps: strings.Split(key, core.GlyphArrow),
 				Count: count,
 			})
 		}
@@ -324,7 +325,7 @@ func windowKey(steps []ProcedureStep) string {
 	for i, s := range steps {
 		names[i] = s.ToolName
 	}
-	return strings.Join(names, "→")
+	return strings.Join(names, core.GlyphArrow)
 }
 
 func truncateForLearning(s string, max int) string {

@@ -62,6 +62,21 @@ Connectors contain **zero business logic**. If you find yourself writing an
 `if` statement in a connector that isn't about parsing or formatting, the
 logic belongs in the factory.
 
+Streaming delivery is still a connector. A streaming connector may emit
+transport lifecycle events such as `stream_start`, `stream_end`, or typed
+`error`, but it must not expose model-generated assistant text to the user until
+the central stream finalization path has accepted that text through the same
+guard, storage, diagnostics, and post-turn obligations as the non-streaming
+path. Liveness is not permission to leak unverified prompt scaffolding, hidden
+history, or system text.
+
+The same rule applies to non-streamed answers. Final user-visible content must
+not contain reflection/finalization labels, synthetic assistant-content
+wrappers, internal prompt-boundary wording, retry instructions, or raw tool-call
+protocol text. Tool success is not a reason to downgrade those leaks to
+cosmetic defects; the central pipeline must retry, project from typed evidence,
+or return a framework-originated terminal failure.
+
 ### API vs dashboard webchannels
 
 `/api/**` routes are externally addressable control and data surfaces. Even
@@ -76,6 +91,84 @@ normal interface state by direct API polling or by reconstructing state from
 API route-specific payloads. If the dashboard and an API route expose the same
 domain truth, both must call the same producer/composition seam; neither surface
 owns separate business logic.
+
+### Local first-party surfaces
+
+The CLI and TUI are local first-party process surfaces. They are allowed, and
+expected, to call shared application services, local repositories, and the
+unified pipeline directly. They MUST NOT route normal product behavior through
+Roboticus `/api/**` loopback calls or through browser-only webchannel seams.
+
+This is not an exemption from the connector-factory rule. It is the shortest
+approved path to the same factory. Local surfaces still must not duplicate
+business logic, fork session/message semantics, select models outside the
+pipeline, or implement connector-specific behavior that should be inherited by
+all entry points.
+
+Browser dashboard code is different: it cannot import local Go internals, so it
+uses dashboard websocket/webchannel topics and confirmed control commands backed
+by the same shared services. External clients use `/api/**`.
+
+### Evidence chain for all agent-involved activity
+
+Every activity that involves the agent, directly or indirectly, must preserve
+structured diagnostic evidence from initiation to terminal outcome. This
+includes, but is not limited to, user-initiated turns, cron/scheduler-initiated
+work, agent-initiated proactive work, autonomous candidate evaluation,
+recovery/follow-up work, media ingress/egress, tool work, model/tool-assisted
+maintenance work, delivery/notification work, and any future runtime activity
+that enters the agent pipeline, calls a model or tool on the agent's behalf, or
+causes the agent to act.
+
+For connector or first-party surface activity, the evidence chain starts when
+the surface accepts input and ends when the response is delivered back out
+through that surface. For scheduler, agency, maintenance, or background
+activity, the chain starts at the durable trigger/candidate decision and ends at
+completion, failure, deferral, notification, dead-letter state, or other durable
+terminal state. This is part of the connector-factory contract: connectors may
+translate transport shape, but they must not create evidence gaps around the
+pipeline.
+
+At minimum, the central runtime must be able to reconstruct:
+
+- ingress surface, channel, session, turn, and normalized input identity
+- initiator type, trigger identity, schedule/candidate/audit identity, and
+  durable run identity when the activity is not directly user-initiated
+- selected pipeline path, model route, tool surface, required action/proof
+  obligations, and policy decisions
+- tool, media, memory, guard, verifier, retry, fallback, and blocker outcomes
+- egress surface, delivery state, terminal failure state, and user-visible
+  response or framework-originated error
+
+Structured fields are required when the facts are knowable. A free-form log line
+or user-visible error string is not a substitute for diagnostic fields. New
+connectors, UI surfaces, CLI/TUI commands, media paths, scheduler paths, guards,
+verifiers, retries, and fallback paths are incomplete until their evidence chain
+is visible through logs/traces/RCA surfaces and covered by tests where practical.
+
+Model-visible tool observations are evidence, not raw debug dumps. The runtime
+must preserve source facts the model needs to answer, while redacting hidden
+tooling implementation artifacts such as temporary browser-console file paths or
+internal sidecar scratch paths before those observations enter model context.
+Raw or redaction-aware evidence must remain available to diagnostics so RCA can
+explain what was removed without training the model to mention internal runtime
+scaffolding to the user.
+
+### Authority-bearing configuration
+
+Agency and autonomy settings are **authority-bearing configuration**, not
+ordinary preferences. Raising agency, raising autonomy, enabling autonomous
+evaluation, expanding allowed scopes/action classes, increasing concurrent
+autonomous work, shortening cadence, or reducing notification visibility can
+materially change what the runtime is allowed to do without further prompting.
+
+Externally addressable API routes MUST NOT be the normal mutation path for
+authority-bearing configuration. Local CLI commands and dashboard
+websocket/control-channel flows may request such changes only through the
+central config/policy service, with explicit operator confirmation, audit
+evidence, and operator-visible explanation. A generic config save endpoint,
+route-specific helper, dashboard-only state mutation, or connector-local
+shortcut MUST NOT silently raise agency or autonomy.
 
 ### How to verify compliance
 
@@ -187,7 +280,7 @@ Primary import flow (see **Supplementary: Go package import graph** in `docs/arc
 cmd/ ──> daemon/ ──> api/ ──> pipeline/ ──> agent/ ──> llm/ ──> core/
                        │          │            │          │        ^
                        │          │            │          └────────┘
-                       │          │            ├──> db/ ──> core/
+                       │          │            ├──> db/ ──> core/ , evidence snapshots
                        │          │            │
                        │          │            ├──> session/ ──> llm/ , core/
                        │          │            │
@@ -207,7 +300,9 @@ daemon/ ──> agent/ , channel/ , schedule/ , session/ , mcp/   (composition r
 _Note: `internal/wallet/` is a standalone library (on-chain helpers); it is not yet imported by daemon or api. HTTP `/api/wallet/*` routes read wallet-related fields via `db/` today._
 
 **Rule: No circular imports.** `core` has zero internal deps. `db` depends
-only on `core`. Everything else forms a DAG.
+only on `core` and low-level evidence snapshot packages such as
+`hostresources`/`modelstate`; it must not import behavior layers such as
+`agent`, `agency`, `pipeline`, `api`, or `llm`. Everything else forms a DAG.
 
 ---
 

@@ -24,33 +24,48 @@ type Session struct {
 	ReplyRecipient string
 	ScopeKey       string // "platform:chatid" — used for cross-channel consent
 
-	messages          []llm.Message
-	pendingCalls      []llm.ToolCall
-	memoryContext     string // Pre-retrieved memory block for cognitive scaffold (ARCHITECTURE.md §4).
-	memoryIndex       string // Pre-built memory index block for recall/search tool guidance.
-	turnExecutionNote string // Transient current-turn scaffold; not persisted or mined as transcript.
-	taskIntent        string
-	taskComplexity    string
-	taskPlannedAction string
-	taskSubgoals      []string
-	requiredEvidence  []string
+	messages                []llm.Message
+	pendingCalls            []llm.ToolCall
+	memoryContext           string // Pre-retrieved memory block for cognitive scaffold (ARCHITECTURE.md §4).
+	memoryIndex             string // Pre-built memory index block for recall/search tool guidance.
+	configuredAccessSummary string // Pre-computed authoritative configured-access facts; model-facing grounding for integration-access turns.
+	turnExecutionNote       string // Transient current-turn scaffold; not persisted or mined as transcript.
+	taskIntent              string
+	taskComplexity          string
+	taskPlannedAction       string
+	taskSubgoals            []string
+	requiredEvidence        []string
 
 	// Perception artifact (Milestone 2): unified decision record produced
 	// after task synthesis. Later stages read these fields instead of
 	// re-classifying intent / risk / source-of-truth independently.
-	taskRisk          string
-	taskSourceOfTruth string
-	taskRequiredTiers []string
-	taskFreshness     bool
-	agentRole         string
-	turnWeight        string
-	turnToolProfile   string
-	turnPolicyReason  string
-	sourceArtifacts   []string
-	inspectionTarget  string
-	inspectionRoots   []string
-	destinationTarget string
-	destinationRoot   string
+	taskRisk           string
+	taskSourceOfTruth  string
+	taskRequiredTiers  []string
+	taskFreshness      bool
+	agentRole          string
+	turnWeight         string
+	turnToolProfile    string
+	turnPolicyReason   string
+	turnRequiresTool   float64
+	turnTopicShift     float64
+	sourceArtifacts    []string
+	expectedArtifacts  []string
+	expectedSourceURLs []string
+	inspectionTarget   string
+	inspectionRoots    []string
+	destinationTarget  string
+
+	// priorFailedSources maps a normalized web-source fingerprint (see
+	// agenttools.WebSourceFingerprint) to the number of times it permanently
+	// failed in earlier turns of this session. The ReAct loop is rebuilt per
+	// turn, so its in-turn failure dedup cannot see cross-turn repeats; this
+	// DB-rehydrated count (set by the pipeline at turn start) is how the loop
+	// recognizes a source that already proved futile. priorFailedSourcesSummary
+	// is the operator/model-facing hint listing those sources.
+	priorFailedSources        map[string]int
+	priorFailedSourcesSummary string
+	destinationRoot           string
 
 	// v1.0.6 typed evidence artifact (see verification_evidence.go).
 	// Populated by the pipeline after retrieval; consumed by the
@@ -78,6 +93,7 @@ type Session struct {
 	selectedToolDefs   []llm.ToolDef
 	lastAssistantPhase string
 	continuation       *ContinuationArtifact
+	forceToolCall      bool
 	pendingAction      *PendingActionArtifact
 
 	// v1.0.6 hippocampus table summary for the current turn.
@@ -95,6 +111,15 @@ type Session struct {
 	// (b) the registry is empty. Consumers MUST NOT inject an empty
 	// hippocampus message.
 	hippocampusSummary string
+
+	// v1.1.0 tool catalog string for the current turn.
+	// Populated by the pipeline's tool-pruning stage (via PruneTools) or the
+	// adapter's fallback path. Carries the thin catalog band (name+description
+	// rows) that buildAgentContext injects via ContextBuilder.SetToolCatalog so
+	// the model can call request_tools to hydrate catalog tools into the live
+	// surface. Empty when no catalog was produced (all tools fit in the native
+	// head) or when the pipeline stage did not run.
+	toolCatalog string
 }
 
 // New creates a session with the given identity.
@@ -128,6 +153,24 @@ func (s *Session) ConsumeContinuationArtifact() *ContinuationArtifact {
 	return artifact
 }
 
+// SetForceToolCall arms a one-shot signal that the NEXT inference for this turn
+// must use tool_choice=required. It is set when a guard retry detects the model
+// narrated an action instead of calling a tool (task_deferral / execution_truth):
+// re-prompting in text is ignored by weaker/non-thinking models on tool_choice=auto,
+// so we force the call. One-shot so it only forces the retry's opening inference,
+// not the post-tool-result step (which must be free to produce the final answer).
+func (s *Session) SetForceToolCall(force bool) {
+	s.forceToolCall = force
+}
+
+// ConsumeForceToolCall reports whether the next inference must force a tool call,
+// clearing the flag so it applies to a single inference only.
+func (s *Session) ConsumeForceToolCall() bool {
+	force := s.forceToolCall
+	s.forceToolCall = false
+	return force
+}
+
 // PendingActionArtifact returns typed assistant-proposed continuation state
 // for short operator confirmations such as "please do" or "continue".
 func (s *Session) PendingActionArtifact() *PendingActionArtifact {
@@ -148,6 +191,24 @@ func (s *Session) SetMessages(messages []llm.Message) {
 	s.messages = messages
 }
 
+// DiscardLatestAssistantMessageWithoutToolCalls removes an unsupported final
+// assistant prose message from live retry context while preserving observed
+// tool messages and tool-call correlation history. Guard-rejected final prose
+// must not become fresh prompt evidence for action-evidence retries.
+func (s *Session) DiscardLatestAssistantMessageWithoutToolCalls() bool {
+	if len(s.messages) == 0 {
+		return false
+	}
+	last := s.messages[len(s.messages)-1]
+	if last.Role != "assistant" || len(last.ToolCalls) > 0 {
+		return false
+	}
+	s.messages = s.messages[:len(s.messages)-1]
+	s.lastAssistantPhase = ""
+	s.pendingAction = nil
+	return true
+}
+
 // AddUserMessage appends a user message.
 func (s *Session) AddUserMessage(content string) {
 	s.AddUserMessageWithTopic(content, "")
@@ -155,7 +216,19 @@ func (s *Session) AddUserMessage(content string) {
 
 // AddUserMessageWithTopic appends a user message with its persisted topic tag.
 func (s *Session) AddUserMessageWithTopic(content, topicTag string) {
-	s.messages = append(s.messages, llm.Message{Role: "user", Content: content, TopicTag: topicTag})
+	s.AddUserMessageWithParts(content, nil, topicTag)
+}
+
+// AddUserMessageWithParts appends a user message with canonical multimodal
+// parts. The text projection stays in Content for compatibility; ContentParts
+// preserve the typed media contract for provider dispatch and future memory
+// intake.
+func (s *Session) AddUserMessageWithParts(content string, parts []llm.ContentPart, topicTag string) {
+	msg := llm.Message{Role: "user", Content: content, TopicTag: topicTag}
+	if len(parts) > 0 {
+		msg.ContentParts = append([]llm.ContentPart(nil), parts...)
+	}
+	s.messages = append(s.messages, msg)
 }
 
 // AddSystemMessage appends a system message.
@@ -180,11 +253,29 @@ func (s *Session) SetMemoryContext(block string) {
 // MemoryContext returns the pre-retrieved memory block, if any.
 func (s *Session) MemoryContext() string { return s.memoryContext }
 
+// SetConfiguredAccessSummary stores the authoritative configured-access facts
+// for the turn. This is model-facing grounding injected into the prompt so the
+// model answers integration-access questions truthfully; it is never delivered
+// to the user (the leak fix removed the shortcut that emitted it verbatim).
+func (s *Session) SetConfiguredAccessSummary(summary string) { s.configuredAccessSummary = summary }
+
+// ConfiguredAccessSummary returns the pre-computed configured-access facts, if any.
+func (s *Session) ConfiguredAccessSummary() string { return s.configuredAccessSummary }
+
 // SetMemoryIndex stores the pre-built memory index for prompt injection.
 func (s *Session) SetMemoryIndex(block string) { s.memoryIndex = block }
 
 // MemoryIndex returns the pre-built memory index block, if any.
 func (s *Session) MemoryIndex() string { return s.memoryIndex }
+
+// SetToolCatalog stores the rendered tool catalog for prompt injection.
+// Called by the pipeline's PruneTools path (or the adapter fallback) after
+// SelectToolDefsWithCatalog produces the catalog band; consumed by
+// buildAgentContext to feed ContextBuilder.SetToolCatalog.
+func (s *Session) SetToolCatalog(c string) { s.toolCatalog = c }
+
+// ToolCatalog returns the pipeline-computed tool catalog, if any.
+func (s *Session) ToolCatalog() string { return s.toolCatalog }
 
 // SetTurnExecutionNote stores execution-only current-turn context. This is
 // for framework-derived scaffolding such as short-followup expansion: it may
@@ -284,6 +375,22 @@ func (s *Session) SetTurnEnvelopePolicy(weight, toolProfile, reason string) {
 	s.turnPolicyReason = reason
 }
 
+// SetTurnClassificationMargins records the embedding turn-classifier margins
+// computed once at decomposition so later turn consumers (policy content
+// derivation, guard context assembly) reuse the same classification instead of
+// re-embedding. Stored as primitives because the TurnClassification type lives
+// in the pipeline package (which imports this one).
+func (s *Session) SetTurnClassificationMargins(requiresTool, topicShift float64) {
+	s.turnRequiresTool = requiresTool
+	s.turnTopicShift = topicShift
+}
+
+// TurnClassificationMargins returns the per-turn classifier margins recorded by
+// SetTurnClassificationMargins (zero values when no classifier ran).
+func (s *Session) TurnClassificationMargins() (requiresTool, topicShift float64) {
+	return s.turnRequiresTool, s.turnTopicShift
+}
+
 // TurnWeight returns the pipeline-selected turn weight for the active turn.
 func (s *Session) TurnWeight() string { return s.turnWeight }
 
@@ -303,6 +410,93 @@ func (s *Session) SetSourceArtifacts(paths []string) {
 // SourceArtifacts returns the prompt-declared source artifacts for the current
 // turn. Callers must treat the result as immutable.
 func (s *Session) SourceArtifacts() []string { return append([]string(nil), s.sourceArtifacts...) }
+
+// SetExpectedArtifactPaths records current-turn operator-specified artifact
+// destinations. Tool-call normalization consumes this as a narrow repair
+// boundary for model-added leading slashes; it does not grant new path
+// authority.
+func (s *Session) SetExpectedArtifactPaths(paths []string) {
+	seen := make(map[string]struct{}, len(paths))
+	s.expectedArtifacts = s.expectedArtifacts[:0]
+	for _, path := range paths {
+		trimmed := strings.TrimSpace(path)
+		if trimmed == "" {
+			continue
+		}
+		key := strings.ToLower(trimmed)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		s.expectedArtifacts = append(s.expectedArtifacts, trimmed)
+	}
+}
+
+// ExpectedArtifactPaths returns current-turn operator-specified artifact
+// destinations.
+func (s *Session) ExpectedArtifactPaths() []string {
+	return append([]string(nil), s.expectedArtifacts...)
+}
+
+// SetExpectedSourceURLs records operator-specified source URLs for the current
+// turn. These are used only to ground source-read tool arguments; they do not
+// grant network authority outside the selected tool surface.
+func (s *Session) SetExpectedSourceURLs(urls []string) {
+	seen := make(map[string]struct{}, len(urls))
+	s.expectedSourceURLs = s.expectedSourceURLs[:0]
+	for _, url := range urls {
+		trimmed := strings.TrimSpace(url)
+		if trimmed == "" {
+			continue
+		}
+		key := strings.ToLower(trimmed)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		s.expectedSourceURLs = append(s.expectedSourceURLs, trimmed)
+	}
+}
+
+// ExpectedSourceURLs returns a defensive copy of current-turn source URLs.
+func (s *Session) ExpectedSourceURLs() []string {
+	return append([]string(nil), s.expectedSourceURLs...)
+}
+
+// SetPriorFailedSources records the cross-turn permanent-failure counts for web
+// sources, keyed by normalized fingerprint. The session stores a defensive copy.
+func (s *Session) SetPriorFailedSources(counts map[string]int) {
+	if len(counts) == 0 {
+		s.priorFailedSources = nil
+		return
+	}
+	copied := make(map[string]int, len(counts))
+	for k, v := range counts {
+		copied[k] = v
+	}
+	s.priorFailedSources = copied
+}
+
+// PriorFailedSources returns a defensive copy of the cross-turn permanent-failure
+// counts for web sources. Returns nil when none were recorded for this turn.
+func (s *Session) PriorFailedSources() map[string]int {
+	if len(s.priorFailedSources) == 0 {
+		return nil
+	}
+	out := make(map[string]int, len(s.priorFailedSources))
+	for k, v := range s.priorFailedSources {
+		out[k] = v
+	}
+	return out
+}
+
+// SetPriorFailedSourcesSummary records the model-facing hint that lists web
+// sources which already failed permanently in earlier turns.
+func (s *Session) SetPriorFailedSourcesSummary(summary string) { s.priorFailedSourcesSummary = summary }
+
+// PriorFailedSourcesSummary returns the model-facing previously-failed-sources
+// hint for the current turn, if any.
+func (s *Session) PriorFailedSourcesSummary() string { return s.priorFailedSourcesSummary }
 
 // SetInspectionTargetSummary records the authoritative inspection-target hint
 // for the current turn. Empty string means no focused inspection target could

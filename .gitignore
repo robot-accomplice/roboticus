@@ -41,12 +41,23 @@ __pycache__/
 *.pyc
 *.pyo
 
+# Local Node/Architext tooling artifacts. The repository stores Architext data,
+# not vendored viewer/tool dependencies.
+node_modules/
+
 .serena/
 .cursor/
 .playwright-mcp/
 example_domain.png
 example-screenshot.png
+example_screenshot.png
 roboticus
+
+# Architext local dependency/build artifacts. Source files under docs/architext
+# are tracked intentionally; generated dependencies and builds are not.
+docs/architext/node_modules/
+docs/architext/dist/
+docs/architext/.architext-write.lock/
 
 # Ad-hoc ops/monitoring scripts (not part of the Go project)
 alert.sh
@@ -72,5 +83,6 @@ latest_health.json
 latest_health_summary.json
 monitor.py
 test_parse.py
+Delta-Air-Dubai-disruptions.txt
 # Private roadmap (not for public repo)
 .roadmap.priv

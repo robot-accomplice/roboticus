@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 )
 
 // DeliveryRow represents a row in the delivery_queue table.
@@ -91,7 +92,7 @@ func (r *DeliveryRepository) GetByID(ctx context.Context, id string) (*DeliveryR
 	var d DeliveryRow
 	err := row.Scan(&d.ID, &d.Channel, &d.RecipientID, &d.Content, &d.IdempotencyKey,
 		&d.Status, &d.Attempts, &d.MaxAttempts, &d.NextRetryAt, &d.LastError, &d.CreatedAt)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {

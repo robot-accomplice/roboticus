@@ -7,8 +7,8 @@
 //   - Narrow allowlist of tools whose output is structured enough to yield
 //     a reusable premise. Generic shell / procedural tools are excluded.
 //   - Per-source confidence, not a flat value:
-//       * recall_memory  — inherit stored confidence (capped at 0.9).
-//       * search_memories — 0.65 (inventory/discovery).
+//       * recall_memory  — 0.75 (facts arrive via the Result.Metadata envelope,
+//         which does not carry the underlying row confidence).
 //       * read_file      — 0.75 (authoritative structured read).
 //       * query_knowledge_graph — 0.75 (authoritative graph fact).
 //       * find_workflow  — 0.65 (inventory) or inherit workflow confidence
@@ -33,7 +33,6 @@ type ToolFactSource string
 
 const (
 	FactSourceMemoryRecall   ToolFactSource = "memory_recall"
-	FactSourceMemorySearch   ToolFactSource = "memory_search"
 	FactSourceFileRead       ToolFactSource = "file_read"
 	FactSourceGraphLookup    ToolFactSource = "graph_lookup"
 	FactSourceWorkflowLookup ToolFactSource = "workflow_lookup"
@@ -79,7 +78,7 @@ func ExtractToolFacts(session *Session) []ToolFact {
 		if len(body) > toolFactContentLimit {
 			continue
 		}
-		out = append(out, harvestToolResult(msg.Name, body)...)
+		out = append(out, harvestToolResult(msg.Name, body, msg.Metadata)...)
 	}
 	return out
 }
@@ -117,12 +116,12 @@ func FilterFactsReferencedByResponse(facts []ToolFact, response string) []ToolFa
 
 // harvestToolResult dispatches to the per-tool harvester. Tools not in the
 // allowlist return no facts — the harvester is intentionally conservative.
-func harvestToolResult(toolName, body string) []ToolFact {
+// metadata carries the machine-only fact side-channel (recall_memory) and is
+// ignored by harvesters that parse their output body.
+func harvestToolResult(toolName, body string, metadata json.RawMessage) []ToolFact {
 	switch toolName {
 	case "recall_memory":
-		return harvestRecallMemory(body)
-	case "search_memories":
-		return harvestSearchMemories(body)
+		return harvestRecallMemory(body, metadata)
 	case "read_file":
 		return harvestReadFile(body)
 	case "query_knowledge_graph":
@@ -134,100 +133,37 @@ func harvestToolResult(toolName, body string) []ToolFact {
 	}
 }
 
-// harvestRecallMemory extracts one fact from a recall_memory JSON payload,
-// inheriting the stored confidence of the underlying row (capped at 0.9 to
-// acknowledge the transformation from row → assumption).
-func harvestRecallMemory(body string) []ToolFact {
-	var data map[string]any
-	if err := json.Unmarshal([]byte(body), &data); err != nil {
+// harvestRecallMemory reads the machine-only fact envelope carried in
+// Result.Metadata. The model-facing recall output is de-tiered and legible, so
+// facts no longer come from the body; they travel in the envelope instead.
+// Recall facts get a flat 0.75 confidence (the envelope does not carry the
+// underlying row confidence).
+func harvestRecallMemory(_ string, metadata json.RawMessage) []ToolFact {
+	if len(metadata) == 0 {
 		return nil
 	}
-	sourceTable, _ := data["source_table"].(string)
-	inheritConfidence := func() float64 {
-		if c, ok := data["confidence"].(float64); ok && c > 0 {
-			if c > 0.9 {
-				return 0.9
-			}
-			return c
-		}
-		return 0.75
+	var env struct {
+		Facts []struct {
+			Subject string `json:"subject"`
+			Value   string `json:"value"`
+			Source  string `json:"source"`
+		} `json:"memory_facts"`
 	}
-	switch sourceTable {
-	case "semantic_memory":
-		key, _ := data["key"].(string)
-		value, _ := data["value"].(string)
-		if key == "" || value == "" {
-			return nil
-		}
-		return []ToolFact{{
-			Subject:    key,
-			Value:      value,
-			ToolName:   "recall_memory",
-			Source:     FactSourceMemoryRecall,
-			Confidence: inheritConfidence(),
-			Keywords:   extractToolFactKeywords(key, value),
-		}}
-	case "knowledge_facts":
-		subj, _ := data["subject"].(string)
-		rel, _ := data["relation"].(string)
-		obj, _ := data["object"].(string)
-		if subj == "" || rel == "" || obj == "" {
-			return nil
-		}
-		return []ToolFact{{
-			Subject:    subj,
-			Value:      fmt.Sprintf("%s %s %s", subj, rel, obj),
-			ToolName:   "recall_memory",
-			Source:     FactSourceMemoryRecall,
-			Confidence: inheritConfidence(),
-			Keywords:   extractToolFactKeywords(subj, rel, obj),
-		}}
-	}
-	return nil
-}
-
-// harvestSearchMemories extracts the subjects surfaced by a search as an
-// inventory of candidate premises. The output format is:
-//
-//	Found N memories matching 'QUERY':
-//	[{"source_table":..., "source_id":..., "content":...}, ...]
-//
-// We parse the JSON tail and treat each record as a 0.65-confidence fact.
-func harvestSearchMemories(body string) []ToolFact {
-	lbracket := strings.Index(body, "[")
-	if lbracket < 0 {
-		return nil
-	}
-	jsonPart := body[lbracket:]
-	var results []struct {
-		SourceTable string `json:"source_table"`
-		SourceID    string `json:"source_id"`
-		Content     string `json:"content"`
-		Category    string `json:"category,omitempty"`
-	}
-	if err := json.Unmarshal([]byte(jsonPart), &results); err != nil {
+	if err := json.Unmarshal(metadata, &env); err != nil || len(env.Facts) == 0 {
 		return nil
 	}
 	var out []ToolFact
-	for _, r := range results {
-		if strings.TrimSpace(r.Content) == "" {
+	for _, f := range env.Facts {
+		if strings.TrimSpace(f.Value) == "" {
 			continue
 		}
-		subj := r.Category
-		if subj == "" {
-			subj = r.SourceTable
-		}
-		value := r.Content
-		if len(value) > 240 {
-			value = value[:240]
-		}
 		out = append(out, ToolFact{
-			Subject:    subj,
-			Value:      value,
-			ToolName:   "search_memories",
-			Source:     FactSourceMemorySearch,
-			Confidence: 0.65,
-			Keywords:   extractToolFactKeywords(subj, value),
+			Subject:    f.Subject,
+			Value:      f.Value,
+			ToolName:   "recall_memory",
+			Source:     FactSourceMemoryRecall,
+			Confidence: 0.75,
+			Keywords:   extractToolFactKeywords(f.Subject, f.Value),
 		})
 		if len(out) >= 5 {
 			break

@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 )
 
 // ToolCallRow represents a row in the tool_calls table.
@@ -60,7 +61,7 @@ func (r *ToolsRepository) GetByID(ctx context.Context, id string) (*ToolCallRow,
 	var tc ToolCallRow
 	err := row.Scan(&tc.ID, &tc.TurnID, &tc.ToolName, &tc.Input, &tc.Output,
 		&tc.SkillID, &tc.SkillName, &tc.SkillHash, &tc.Status, &tc.DurationMs, &tc.CreatedAt)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {

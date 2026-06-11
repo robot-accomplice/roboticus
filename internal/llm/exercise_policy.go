@@ -81,12 +81,33 @@ func ExerciseTurnTimeout(modelCallTimeout time.Duration) time.Duration {
 	if modelCallTimeout <= 0 {
 		modelCallTimeout = exerciseCloudTimeout
 	}
-	turnTimeout := scaleDuration(modelCallTimeout, 3, 1)
-	const maxBaselineTurnTimeout = 15 * time.Minute
-	if turnTimeout > maxBaselineTurnTimeout {
-		return maxBaselineTurnTimeout
+	return TurnBudgetForCallTimeout(modelCallTimeout)
+}
+
+// turnBudgetMultiplier scales a single model-call timeout into a whole-turn
+// wall-clock budget: a turn may span several model calls (think→act→reflect,
+// guard retries) so the budget must allow more than one full-budget call.
+const turnBudgetMultiplier = 3
+
+// maxTurnBudget keeps the derived turn budget finite even for very large
+// per-call timeouts.
+const maxTurnBudget = 15 * time.Minute
+
+// TurnBudgetForCallTimeout derives a whole-turn wall-clock budget from a single
+// model-call timeout. It is the shared primitive behind both exploratory
+// exercise rows and the production ReAct loop deadline, so a slow local model
+// (large per-call timeout) is never killed mid-turn by a model-blind budget.
+// Returns 0 for a non-positive input so callers can treat "unknown" as "no
+// budget floor".
+func TurnBudgetForCallTimeout(callTimeout time.Duration) time.Duration {
+	if callTimeout <= 0 {
+		return 0
 	}
-	return turnTimeout
+	budget := scaleDuration(callTimeout, turnBudgetMultiplier, 1)
+	if budget > maxTurnBudget {
+		return maxTurnBudget
+	}
+	return budget
 }
 
 func scaleDuration(base time.Duration, num, denom int64) time.Duration {

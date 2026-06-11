@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -18,191 +17,8 @@ import (
 // skill breakdown, capabilities, and subagent metadata in the response envelope.
 func GetRoster(store *db.Store, cfg *core.Config) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		rq := db.NewRouteQueries(store)
-		ctx := r.Context()
-
-		// --- Load personality files (graceful defaults on missing) ---
-		workspaceDir := cfg.Agent.Workspace
-		if workspaceDir == "" {
-			workspaceDir = core.ConfigDir()
-		}
-
-		osConfig, _ := core.LoadOsConfig(workspaceDir, cfg.Personality.OSPath)
-		fwConfig, _ := core.LoadFirmwareConfig(workspaceDir, cfg.Personality.FirmwarePath)
-		dirConfig, _ := core.LoadDirectivesConfig(workspaceDir, "")
-
-		// --- Build skill lists and breakdown ---
-		var allSkillNames []string
-		skillBreakdown := map[string][]string{}
-		var totalSkills, enabledSkills int
-
-		skillRows, sErr := rq.ListSkillNamesAndKinds(ctx)
-		if sErr == nil {
-			defer func() { _ = skillRows.Close() }()
-			for skillRows.Next() {
-				var name, kind string
-				var enabled bool
-				if skillRows.Scan(&name, &kind, &enabled) == nil {
-					allSkillNames = append(allSkillNames, name)
-					skillBreakdown[kind] = append(skillBreakdown[kind], name)
-					totalSkills++
-					if enabled {
-						enabledSkills++
-					}
-				}
-			}
-		}
-
-		primaryName := primaryNameOrDefault(cfg)
-		subagentCards, subordinateNames, subTotal, subRunning, rosterErr := agentstate.BuildSubagentRosterCards(ctx, rq, allSkillNames, primaryName)
-		if rosterErr != nil {
-			subagentCards = []map[string]any{}
-			subordinateNames = []string{}
-			subTotal = 0
-			subRunning = 0
-		}
-
-		// --- Build voice object ---
-		voice := rosterVoice(osConfig)
-
-		// --- Build missions ---
-		missions := make([]map[string]string, 0, len(dirConfig.Missions))
-		for _, m := range dirConfig.Missions {
-			missions = append(missions, map[string]string{
-				"name":        m.Name,
-				"description": m.Description,
-				"priority":    m.Priority,
-				"timeframe":   m.Timeframe,
-			})
-		}
-
-		// --- Build firmware rules ---
-		fwRules := make([]string, 0, len(fwConfig.Rules))
-		for _, rule := range fwConfig.Rules {
-			prefix := ""
-			switch rule.RuleType {
-			case "must":
-				prefix = "MUST: "
-			case "must_not":
-				prefix = "MUST NOT: "
-			}
-			fwRules = append(fwRules, prefix+rule.Rule)
-		}
-
-		// --- Build description from OS prompt text ---
-		description := rosterDescription(osConfig)
-
-		// --- Primary agent capabilities ---
-		capabilities := []string{"orchestrate-subagents", "assign-tasks", "select-subagent-model"}
-		if cfg.Agent.DelegationEnabled {
-			capabilities = append(capabilities, "delegate-tasks")
-		}
-
-		// --- Primary agent card ---
-		primaryModel := cfg.Models.Primary
-		if primaryModel == "" {
-			primaryModel = "auto"
-		}
-		primaryState, primaryActivity := agentstate.PrimaryRuntimeState(ctx, rq)
-
-		primaryCard := map[string]any{
-			"id":              cfg.Agent.ID,
-			"name":            strings.ToLower(primaryName),
-			"display_name":    primaryName,
-			"role":            "orchestrator",
-			"model":           primaryModel,
-			"enabled":         true,
-			"state":           primaryState,
-			"status":          primaryState,
-			"activity":        primaryActivity,
-			"color":           "#6366f1",
-			"description":     description,
-			"voice":           voice,
-			"missions":        missions,
-			"firmware_rules":  fwRules,
-			"skills":          allSkillNames,
-			"skill_breakdown": skillBreakdown,
-			"capabilities":    capabilities,
-			"subordinates":    subordinateNames,
-			"fallback_models": cfg.Models.Fallback,
-			"stats": map[string]int{
-				"subordinate_count":    subTotal,
-				"running_subordinates": subRunning,
-				"total_skills":         totalSkills,
-				"enabled_skills":       enabledSkills,
-			},
-		}
-
-		// --- Combine roster ---
-		roster := append([]map[string]any{primaryCard}, subagentCards...)
-
-		// --- Model proxies (providers configured as local proxies) ---
-		modelProxies := []string{}
-		modelProxyCount := 0
-		for name, p := range cfg.Providers {
-			if p.IsLocal {
-				modelProxies = append(modelProxies, name)
-				modelProxyCount++
-			}
-		}
-
-		// --- Taskable subagent count (enabled subagents) ---
-		taskableCount := 0
-		for _, sa := range subagentCards {
-			if en, ok := sa["enabled"].(bool); ok && en {
-				taskableCount++
-			}
-		}
-
-		writeJSON(w, http.StatusOK, map[string]any{
-			"roster":                  roster,
-			"count":                   len(roster),
-			"taskable_subagent_count": taskableCount,
-			"model_proxy_count":       modelProxyCount,
-			"model_proxies":           modelProxies,
-		})
+		writeJSON(w, http.StatusOK, agentstate.ReadRoster(r.Context(), store, cfg))
 	}
-}
-
-// rosterVoice builds the voice parameters object with defaults for empty fields.
-func rosterVoice(osConfig core.OsConfig) map[string]string {
-	voice := map[string]string{
-		"formality":     osConfig.Voice.Formality,
-		"proactiveness": osConfig.Voice.Proactiveness,
-		"verbosity":     osConfig.Voice.Verbosity,
-		"humor":         osConfig.Voice.Humor,
-		"domain":        osConfig.Voice.Domain,
-	}
-	defaults := map[string]string{
-		"formality": "balanced", "proactiveness": "suggest",
-		"verbosity": "concise", "humor": "dry", "domain": "general",
-	}
-	for k, d := range defaults {
-		if voice[k] == "" {
-			voice[k] = d
-		}
-	}
-	return voice
-}
-
-// rosterDescription extracts the first line of the OS personality prompt text.
-func rosterDescription(osConfig core.OsConfig) string {
-	for _, src := range []string{osConfig.PromptText, osConfig.Voice.PromptText} {
-		if src != "" {
-			if first := strings.SplitN(src, "\n", 2)[0]; first != "" {
-				return first
-			}
-		}
-	}
-	return "Primary orchestrator agent"
-}
-
-// primaryNameOrDefault returns the configured agent name or "roboticus".
-func primaryNameOrDefault(cfg *core.Config) string {
-	if cfg.Agent.Name != "" {
-		return cfg.Agent.Name
-	}
-	return "roboticus"
 }
 
 // UpdateRosterModel updates an agent's model assignment.
@@ -233,35 +49,21 @@ func UpdateRosterModel(store *db.Store) http.HandlerFunc {
 func UpdateSubagent(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := chi.URLParam(r, "name")
-		var req struct {
-			Model       string `json:"model"`
-			Description string `json:"description"`
-		}
+		var req agentstate.SubagentMutationRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON")
 			return
 		}
-		repo := db.NewSubagentCompositionRepository(store)
-		existing, err := repo.GetByName(r.Context(), name)
+		result, err := agentstate.UpdateSubagent(r.Context(), store, name, req)
+		if errors.Is(err, db.ErrNoRowsAffected) {
+			writeError(w, http.StatusNotFound, "subagent not found")
+			return
+		}
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		if existing == nil {
-			writeError(w, http.StatusNotFound, "subagent not found")
-			return
-		}
-		if req.Model != "" {
-			existing.Model = req.Model
-		}
-		if req.Description != "" {
-			existing.Description = req.Description
-		}
-		if _, _, err := repo.Upsert(r.Context(), *existing); err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]string{"status": "updated"})
+		writeJSON(w, http.StatusOK, result)
 	}
 }
 
@@ -269,16 +71,16 @@ func UpdateSubagent(store *db.Store) http.HandlerFunc {
 func ToggleSubagent(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := chi.URLParam(r, "name")
-		repo := db.NewAgentsRepository(store)
-		if err := repo.ToggleEnabled(r.Context(), name); err != nil {
-			if errors.Is(err, db.ErrNoRowsAffected) {
-				writeError(w, http.StatusNotFound, "subagent not found")
-			} else {
-				writeError(w, http.StatusInternalServerError, err.Error())
-			}
+		result, err := agentstate.ToggleSubagent(r.Context(), store, name)
+		if errors.Is(err, db.ErrNoRowsAffected) {
+			writeError(w, http.StatusNotFound, "subagent not found")
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]string{"status": "toggled"})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, result)
 	}
 }
 
@@ -286,16 +88,15 @@ func ToggleSubagent(store *db.Store) http.HandlerFunc {
 func DeleteSubagent(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := chi.URLParam(r, "name")
-		repo := db.NewAgentsRepository(store)
-		affected, err := repo.DeleteByName(r.Context(), name)
+		result, err := agentstate.DeleteSubagent(r.Context(), store, name)
+		if errors.Is(err, db.ErrNoRowsAffected) {
+			writeError(w, http.StatusNotFound, "subagent not found")
+			return
+		}
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		if affected == 0 {
-			writeError(w, http.StatusNotFound, "subagent not found")
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+		writeJSON(w, http.StatusOK, result)
 	}
 }

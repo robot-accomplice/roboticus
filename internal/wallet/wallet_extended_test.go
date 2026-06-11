@@ -1,6 +1,7 @@
 package wallet
 
 import (
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -11,7 +12,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // ---------------------------------------------------------------------------
@@ -390,6 +394,28 @@ func TestWallet_GetTransactionCount_Success(t *testing.T) {
 	}
 }
 
+func TestWallet_GetPendingTransactionCount_UsesPendingTag(t *testing.T) {
+	srv := mockRPCServer(t, func(method string, params []any) (any, error) {
+		if method != "eth_getTransactionCount" {
+			return nil, fmt.Errorf("unexpected method: %s", method)
+		}
+		if len(params) != 2 || params[1] != "pending" {
+			return nil, fmt.Errorf("nonce lookup used params %v, want pending tag", params)
+		}
+		return "0x7", nil
+	})
+	defer srv.Close()
+
+	w, _ := NewWallet(WalletConfig{RPCURL: srv.URL})
+	nonce, err := w.GetPendingTransactionCount()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if nonce != 7 {
+		t.Errorf("nonce = %d, want 7", nonce)
+	}
+}
+
 func TestWallet_GetTransactionCount_BadType(t *testing.T) {
 	srv := mockRPCServer(t, func(_ string, _ []any) (any, error) {
 		return []string{"bad"}, nil
@@ -400,6 +426,140 @@ func TestWallet_GetTransactionCount_BadType(t *testing.T) {
 	_, err := w.GetTransactionCount()
 	if err == nil {
 		t.Fatal("expected error")
+	}
+}
+
+func TestWallet_AllocatePendingNonceLocked_AdvancesLocally(t *testing.T) {
+	lookups := 0
+	srv := mockRPCServer(t, func(method string, params []any) (any, error) {
+		if method != "eth_getTransactionCount" {
+			return nil, fmt.Errorf("unexpected method: %s", method)
+		}
+		if len(params) != 2 || params[1] != "pending" {
+			return nil, fmt.Errorf("nonce lookup used params %v, want pending tag", params)
+		}
+		lookups++
+		return "0x5", nil
+	})
+	defer srv.Close()
+
+	w, _ := NewWallet(WalletConfig{RPCURL: srv.URL})
+	w.txMu.Lock()
+	defer w.txMu.Unlock()
+	first, err := w.allocatePendingNonceLocked()
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := w.allocatePendingNonceLocked()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if first != 5 || second != 6 {
+		t.Fatalf("allocated nonces = %d, %d; want 5, 6", first, second)
+	}
+	if lookups != 2 {
+		t.Fatalf("pending nonce lookups = %d, want 2", lookups)
+	}
+}
+
+func TestWallet_SendTransactionWithParams_ImplicitNonceUsesPendingAllocator(t *testing.T) {
+	var nonceLookupTags []any
+	sendCount := 0
+	srv := mockRPCServer(t, func(method string, params []any) (any, error) {
+		switch method {
+		case "eth_getTransactionCount":
+			if len(params) != 2 {
+				return nil, fmt.Errorf("bad nonce params: %v", params)
+			}
+			nonceLookupTags = append(nonceLookupTags, params[1])
+			return "0x2", nil
+		case "eth_sendRawTransaction":
+			sendCount++
+			return fmt.Sprintf("0xtxhash%d", sendCount), nil
+		default:
+			return nil, fmt.Errorf("unexpected method: %s", method)
+		}
+	})
+	defer srv.Close()
+
+	w, _ := NewWallet(WalletConfig{RPCURL: srv.URL, ChainID: 1})
+	for i := 0; i < 2; i++ {
+		_, err := w.SendTransactionWithParams(
+			"0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+			big.NewInt(1000),
+			nil,
+			TxParams{GasLimit: 21000},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if sendCount != 2 {
+		t.Fatalf("send count = %d, want 2", sendCount)
+	}
+	for _, tag := range nonceLookupTags {
+		if tag != "pending" {
+			t.Fatalf("implicit send used nonce tag %v, want pending", tag)
+		}
+	}
+}
+
+func TestWallet_SendTransactionWithParams_SerializesConcurrentImplicitSends(t *testing.T) {
+	var activeSends atomic.Int32
+	var overlappingSends atomic.Bool
+	enteredSend := make(chan struct{}, 2)
+	releaseSend := make(chan struct{})
+	srv := mockRPCServer(t, func(method string, params []any) (any, error) {
+		switch method {
+		case "eth_getTransactionCount":
+			if len(params) != 2 || params[1] != "pending" {
+				return nil, fmt.Errorf("nonce lookup used params %v, want pending tag", params)
+			}
+			return "0x10", nil
+		case "eth_sendRawTransaction":
+			if activeSends.Add(1) > 1 {
+				overlappingSends.Store(true)
+			}
+			enteredSend <- struct{}{}
+			<-releaseSend
+			activeSends.Add(-1)
+			return "0xtxhash", nil
+		default:
+			return nil, fmt.Errorf("unexpected method: %s", method)
+		}
+	})
+	defer srv.Close()
+
+	w, _ := NewWallet(WalletConfig{RPCURL: srv.URL, ChainID: 1})
+	var wg sync.WaitGroup
+	errs := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := w.SendTransactionWithParams(
+				"0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+				big.NewInt(1000),
+				nil,
+				TxParams{GasLimit: 21000},
+			)
+			errs <- err
+		}()
+	}
+	<-enteredSend
+	close(releaseSend)
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if overlappingSends.Load() {
+		t.Fatal("concurrent implicit sends overlapped; wallet send seam must serialize nonce allocation through broadcast")
 	}
 }
 
@@ -522,6 +682,46 @@ func TestWallet_RpcCall_BadJSON(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "decoding RPC response") {
 		t.Errorf("error = %q", err)
+	}
+}
+
+func TestWallet_RpcCallContext_RespectsCancellation(t *testing.T) {
+	requestStarted := make(chan struct{})
+	releaseRequest := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(requestStarted)
+		select {
+		case <-r.Context().Done():
+		case <-releaseRequest:
+		}
+	}))
+	defer srv.Close()
+	defer close(releaseRequest)
+
+	w, _ := NewWallet(WalletConfig{RPCURL: srv.URL})
+	ctx, cancel := context.WithCancel(context.Background())
+	errCh := make(chan error, 1)
+	go func() {
+		_, err := w.rpcCallContext(ctx, "eth_blockNumber", []any{})
+		errCh <- err
+	}()
+
+	select {
+	case <-requestStarted:
+	case <-time.After(time.Second):
+		t.Fatal("RPC request did not reach server")
+	}
+	cancel()
+	select {
+	case err := <-errCh:
+		if err == nil {
+			t.Fatal("expected cancellation error")
+		}
+		if !strings.Contains(err.Error(), context.Canceled.Error()) {
+			t.Fatalf("error = %v, want context cancellation", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("RPC call did not return after context cancellation")
 	}
 }
 
@@ -1043,5 +1243,43 @@ func TestWallet_GenerateAndSave_UnwritablePath(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "wallet save") {
 		t.Errorf("error = %q, want 'wallet save'", err)
+	}
+}
+
+// TestSendTransaction_RollsBackNonceOnSendFailure guards the wallet-liveness fix
+// (code-audit M1): a broadcast failure must roll back the optimistically
+// allocated pending nonce, or the local counter drifts permanently ahead of
+// chain and every later tx signs a future nonce that never mines.
+func TestSendTransaction_RollsBackNonceOnSendFailure(t *testing.T) {
+	srv := mockRPCServer(t, func(method string, _ []any) (any, error) {
+		switch method {
+		case "eth_getTransactionCount":
+			return "0x5", nil // chain pending nonce = 5
+		case "eth_gasPrice", "eth_maxPriorityFeePerGas":
+			return "0x1", nil
+		case "eth_sendRawTransaction":
+			return nil, fmt.Errorf("simulated transient RPC failure")
+		}
+		return "0x1", nil
+	})
+	defer srv.Close()
+
+	w, _ := NewWallet(WalletConfig{RPCURL: srv.URL, ChainID: 1})
+	to := "0x000000000000000000000000000000000000dEaD"
+	params := TxParams{GasLimit: 21000, MaxFeePerGas: big.NewInt(2), MaxPriorityFeePerGas: big.NewInt(1)}
+
+	if _, err := w.SendTransactionWithParamsContext(context.Background(), to, big.NewInt(1), nil, params); err == nil {
+		t.Fatal("expected send to fail")
+	}
+	if w.nextPendingNonce != 5 {
+		t.Fatalf("nonce not rolled back: nextPendingNonce = %d, want 5 (the failed broadcast must not advance the counter)", w.nextPendingNonce)
+	}
+
+	// A second send must reuse nonce 5, not skip to 6 (the gap bug).
+	if _, err := w.SendTransactionWithParamsContext(context.Background(), to, big.NewInt(1), nil, params); err == nil {
+		t.Fatal("expected second send to fail")
+	}
+	if w.nextPendingNonce != 5 {
+		t.Fatalf("second failed send left a nonce gap: nextPendingNonce = %d, want 5", w.nextPendingNonce)
 	}
 }

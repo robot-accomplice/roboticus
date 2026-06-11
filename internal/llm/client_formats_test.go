@@ -32,6 +32,223 @@ func TestMarshalOpenAI(t *testing.T) {
 	}
 }
 
+func TestMarshalOpenAI_RequiredToolChoice(t *testing.T) {
+	c := &Client{provider: &Provider{Format: FormatOpenAI}}
+	req := &Request{
+		Model:      "gpt-4",
+		Messages:   []Message{{Role: "user", Content: "lookup"}},
+		ToolChoice: ToolChoiceRequired,
+		Tools: []ToolDef{{
+			Type: "function",
+			Function: ToolFuncDef{
+				Name:        "web_search",
+				Description: "Search the web",
+				Parameters:  []byte(`{"type":"object","properties":{}}`),
+			},
+		}},
+	}
+	data, err := c.marshalRequest(req)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if raw["tool_choice"] != string(ToolChoiceRequired) {
+		t.Fatalf("tool_choice = %v, want %q", raw["tool_choice"], ToolChoiceRequired)
+	}
+}
+
+func TestMarshalOllama_DegradesRequiredToolChoiceToAuto(t *testing.T) {
+	c := &Client{provider: &Provider{Format: FormatOllama}}
+	req := &Request{
+		Model:      "llama3",
+		Messages:   []Message{{Role: "user", Content: "lookup"}},
+		ToolChoice: ToolChoiceRequired,
+		Tools: []ToolDef{{
+			Type: "function",
+			Function: ToolFuncDef{
+				Name:        "web_search",
+				Description: "Search the web",
+				Parameters:  []byte(`{"type":"object","properties":{}}`),
+			},
+		}},
+	}
+	data, err := c.marshalRequest(req)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if raw["tool_choice"] != string(ToolChoiceAuto) {
+		t.Fatalf("tool_choice = %v, want %q for ollama compatibility", raw["tool_choice"], ToolChoiceAuto)
+	}
+}
+
+func TestMarshalOpenAI_DegradesRequiredToolChoiceWhenProviderRejectsIt(t *testing.T) {
+	c := &Client{provider: &Provider{
+		Format: FormatOpenAI,
+		Behavior: ProviderBehavior{
+			RejectRequiredToolChoice: true,
+		},
+	}}
+	req := &Request{
+		Model:      "deepseek-reasoner",
+		Messages:   []Message{{Role: "user", Content: "lookup"}},
+		ToolChoice: ToolChoiceRequired,
+		Tools: []ToolDef{{
+			Type: "function",
+			Function: ToolFuncDef{
+				Name:        "web_search",
+				Description: "Search the web",
+				Parameters:  []byte(`{"type":"object","properties":{}}`),
+			},
+		}},
+	}
+	data, err := c.marshalRequest(req)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if raw["tool_choice"] != string(ToolChoiceAuto) {
+		t.Fatalf("tool_choice = %v, want %q for provider compatibility", raw["tool_choice"], ToolChoiceAuto)
+	}
+}
+
+func TestMarshalOpenAI_PreservesCanonicalMultimodalParts(t *testing.T) {
+	c := &Client{provider: &Provider{Format: FormatOpenAI}}
+	req := &Request{
+		Model: "gpt-4o",
+		Messages: []Message{{
+			Role:    "user",
+			Content: "review this image",
+			ContentParts: []ContentPart{
+				TextPart("review this image"),
+				ImageURLPart("https://example.com/image.png"),
+			},
+		}},
+	}
+	data, err := c.marshalRequest(req)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var raw struct {
+		Messages []struct {
+			Content []struct {
+				Type     string `json:"type"`
+				Text     string `json:"text,omitempty"`
+				ImageURL *struct {
+					URL    string `json:"url"`
+					Detail string `json:"detail"`
+				} `json:"image_url,omitempty"`
+			} `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(raw.Messages) != 1 || len(raw.Messages[0].Content) != 2 {
+		t.Fatalf("content parts not preserved: %#v", raw.Messages)
+	}
+	if raw.Messages[0].Content[0].Type != "text" || raw.Messages[0].Content[0].Text != "review this image" {
+		t.Fatalf("text part mismatch: %#v", raw.Messages[0].Content[0])
+	}
+	if raw.Messages[0].Content[1].ImageURL == nil || raw.Messages[0].Content[1].ImageURL.URL != "https://example.com/image.png" {
+		t.Fatalf("image part mismatch: %#v", raw.Messages[0].Content[1])
+	}
+}
+
+func TestMarshalOpenAI_ProjectsCameraFrameDataAsImage(t *testing.T) {
+	c := &Client{provider: &Provider{Format: FormatOpenAI}}
+	req := &Request{
+		Model: "gpt-4o",
+		Messages: []Message{{
+			Role:    "user",
+			Content: "describe this camera frame",
+			ContentParts: []ContentPart{
+				TextPart("describe this camera frame"),
+				{
+					Type:      ContentPartCameraFrame,
+					MediaType: MediaTypeImageJPEG,
+					Data:      "YWJj",
+					Consent:   ConsentGranted,
+					Retention: RetentionEphemeral,
+					Detail:    "320x240",
+				},
+			},
+		}},
+	}
+	data, err := c.marshalRequest(req)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var raw struct {
+		Messages []struct {
+			Content []struct {
+				Type     string `json:"type"`
+				ImageURL *struct {
+					URL    string `json:"url"`
+					Detail string `json:"detail"`
+				} `json:"image_url,omitempty"`
+			} `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(raw.Messages) != 1 || len(raw.Messages[0].Content) != 2 {
+		t.Fatalf("content parts not preserved: %#v", raw.Messages)
+	}
+	image := raw.Messages[0].Content[1].ImageURL
+	if image == nil {
+		t.Fatalf("camera frame was not projected as provider image content: %#v", raw.Messages[0].Content[1])
+	}
+	if image.URL != "data:image/jpeg;base64,YWJj" {
+		t.Fatalf("image URL = %q, want camera frame data URL", image.URL)
+	}
+	if image.Detail != "320x240" {
+		t.Fatalf("image detail = %q, want dimensions", image.Detail)
+	}
+}
+
+func TestPrepareRequest_ProviderRejectsUnsupportedImageContentBeforeDispatch(t *testing.T) {
+	c := &Client{provider: &Provider{
+		Name:   "deepseek",
+		Format: FormatOpenAI,
+		Behavior: ProviderBehavior{
+			RejectImageContent: true,
+		},
+	}}
+	req := &Request{
+		Model: "deepseek-v4-flash",
+		Messages: []Message{{
+			Role: "user",
+			ContentParts: []ContentPart{
+				TextPart("describe this image"),
+				ImageBase64Part(MediaTypeImageJPEG, "YWJj"),
+			},
+		}},
+	}
+
+	_, err := c.prepareRequest(req, false)
+	if err == nil {
+		t.Fatal("expected unsupported image content to fail before provider dispatch")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "provider deepseek does not support image content") {
+		t.Fatalf("error = %q, want provider capability failure", msg)
+	}
+	if !strings.Contains(msg, "vision-capable route") {
+		t.Fatalf("error = %q, want actionable vision route guidance", msg)
+	}
+}
+
 func TestMarshalOpenAI_NormalizesTopLevelToolSchemaComposition(t *testing.T) {
 	c := &Client{provider: &Provider{Format: FormatOpenAI}}
 	req := &Request{
@@ -198,6 +415,10 @@ func TestMarshalOllama_UsesOllamaToolMessageContract(t *testing.T) {
 	temp := 0.7
 	req := &Request{
 		Model: "llama3",
+		Tools: []ToolDef{{
+			Type:     "function",
+			Function: ToolFuncDef{Name: "search", Parameters: json.RawMessage(`{"type":"object"}`)},
+		}},
 		Messages: []Message{
 			{Role: "user", Content: "hello"},
 			{Role: "assistant", ToolCalls: []ToolCall{{
@@ -334,6 +555,42 @@ func TestMarshalGoogle_FunctionDeclarations(t *testing.T) {
 	}
 	if decl["parameters"] == nil {
 		t.Error("parameters should be present")
+	}
+}
+
+func TestPrepareRequest_TextOnlyProviderFormatsDowngradeMalformedToolHistory(t *testing.T) {
+	formats := []APIFormat{FormatAnthropic, FormatGoogle}
+	for _, format := range formats {
+		t.Run(string(format), func(t *testing.T) {
+			c := &Client{provider: &Provider{Format: format}}
+			data, err := c.marshalRequest(&Request{
+				Model: "test-model",
+				Messages: []Message{
+					{Role: "user", Content: "continue"},
+					{Role: "assistant", ToolCalls: []ToolCall{{
+						ID:       "glob_files:2",
+						Type:     "function",
+						Function: ToolCallFunc{Name: "glob_files", Arguments: `{"pattern":"**/*.md"}`},
+					}}},
+					{Role: "tool", ToolCallID: "glob_files:6", Name: "glob_files", Content: "orphaned late result"},
+				},
+			})
+			if err != nil {
+				t.Fatalf("marshalRequest: %v", err)
+			}
+			body := string(data)
+			for _, forbidden := range []string{"tool_call_id", "tool_calls", `"role":"tool"`, "glob_files:2", "glob_files:6"} {
+				if strings.Contains(body, forbidden) {
+					t.Fatalf("provider payload leaked %q for %s: %s", forbidden, format, body)
+				}
+			}
+			if !strings.Contains(body, "Assistant requested tool glob_files") {
+				t.Fatalf("provider payload missing transcript repair for %s: %s", format, body)
+			}
+			if !strings.Contains(body, "Tool result from glob_files") {
+				t.Fatalf("provider payload missing orphaned tool transcript for %s: %s", format, body)
+			}
+		})
 	}
 }
 
@@ -545,6 +802,10 @@ func TestMarshalOpenAI_AssistantToolCallsContentPresent(t *testing.T) {
 	c := &Client{provider: &Provider{Format: FormatOpenAI}}
 	req := &Request{
 		Model: "gpt-4",
+		Tools: []ToolDef{{
+			Type:     "function",
+			Function: ToolFuncDef{Name: "search_memories", Parameters: json.RawMessage(`{"type":"object"}`)},
+		}},
 		Messages: []Message{
 			{Role: "user", Content: "search for example"},
 			{Role: "assistant", Content: "", ToolCalls: []ToolCall{
@@ -595,6 +856,10 @@ func TestMarshalOpenAI_AssistantToolCallsPreservesReasoningContent(t *testing.T)
 	c := &Client{provider: &Provider{Format: FormatOpenAI}}
 	req := &Request{
 		Model: "deepseek-v4-pro",
+		Tools: []ToolDef{{
+			Type:     "function",
+			Function: ToolFuncDef{Name: "search", Parameters: json.RawMessage(`{"type":"object"}`)},
+		}},
 		Messages: []Message{
 			{Role: "user", Content: "look this up"},
 			{
@@ -625,6 +890,52 @@ func TestMarshalOpenAI_AssistantToolCallsPreservesReasoningContent(t *testing.T)
 	}
 	if assistantMsg["content"] != "" {
 		t.Fatalf("assistant content = %v, want empty string", assistantMsg["content"])
+	}
+}
+
+func TestPrepareRequest_OpenAICompatibleDowngradesStructuredToolHistoryWhenNoToolsSelected(t *testing.T) {
+	c := &Client{provider: &Provider{Format: FormatOpenAI}}
+	req := &Request{
+		Model: "deepseek-v4-flash",
+		Messages: []Message{
+			{Role: "user", Content: "review the repository"},
+			{
+				Role:    "assistant",
+				Content: "",
+				ToolCalls: []ToolCall{{
+					ID: "call_1", Type: "function",
+					Function: ToolCallFunc{Name: "list_directory", Arguments: `{"path":"."}`},
+				}},
+			},
+			{Role: "tool", ToolCallID: "call_1", Name: "list_directory", Content: "ARCHITECTURE.md"},
+			{Role: "system", Content: "Your previous response was rejected by the empty_response guard: empty response. Please revise."},
+		},
+	}
+
+	prepared, err := c.prepareRequest(req, false)
+	if err != nil {
+		t.Fatalf("prepareRequest: %v", err)
+	}
+	if prepared.messageNormalization.Fidelity != ToolMessageRepaired {
+		t.Fatalf("normalization fidelity = %q, want repaired", prepared.messageNormalization.Fidelity)
+	}
+	body := string(prepared.body)
+	if strings.Contains(body, `"tool_calls"`) {
+		t.Fatalf("tool_calls reached no-tool provider payload: %s", body)
+	}
+	if strings.Contains(body, `"tool_call_id"`) {
+		t.Fatalf("tool_call_id reached no-tool provider payload: %s", body)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(prepared.body, &raw); err != nil {
+		t.Fatalf("unmarshal payload: %v", err)
+	}
+	msgs := raw["messages"].([]any)
+	if msgs[1].(map[string]any)["role"] != "assistant" {
+		t.Fatalf("tool-call span should be assistant transcript: %v", msgs[1])
+	}
+	if msgs[2].(map[string]any)["role"] != "assistant" {
+		t.Fatalf("tool result should be assistant transcript: %v", msgs[2])
 	}
 }
 
@@ -736,6 +1047,58 @@ func TestPrepareRequest_ProviderProfileDowngradesMissingReasoningContentBeforeDi
 		if _, hasReasoning := msg["reasoning_content"]; hasReasoning {
 			t.Fatalf("downgraded transcript should not synthesize reasoning_content: %v", msg)
 		}
+	}
+}
+
+func TestPrepareRequest_OpenAICompatibleDowngradesExactGlobFilesOrphanSpanBeforeDispatch(t *testing.T) {
+	c := &Client{provider: &Provider{Format: FormatOpenAI}}
+	req := &Request{
+		Model: "kimi-k2.6",
+		Messages: []Message{
+			{Role: "user", Content: "review your memories and take a proactive action"},
+			{
+				Role: "assistant",
+				ToolCalls: []ToolCall{
+					{ID: "glob_files:2", Type: "function", Function: ToolCallFunc{Name: "glob_files", Arguments: `{"pattern":"Vault/**/*.md"}`}},
+					{ID: "glob_files:3", Type: "function", Function: ToolCallFunc{Name: "glob_files", Arguments: `{"pattern":"Projects/**/*.md"}`}},
+					{ID: "glob_files:4", Type: "function", Function: ToolCallFunc{Name: "glob_files", Arguments: `{"pattern":"Research/**/*.md"}`}},
+					{ID: "glob_files:5", Type: "function", Function: ToolCallFunc{Name: "glob_files", Arguments: `{"pattern":"Reports/**/*.md"}`}},
+					{ID: "glob_files:6", Type: "function", Function: ToolCallFunc{Name: "glob_files", Arguments: `{"pattern":"Content/**/*.md"}`}},
+				},
+			},
+			{Role: "assistant", Content: "I have filenames but not contents."},
+		},
+	}
+
+	prepared, err := c.prepareRequest(req, false)
+	if err != nil {
+		t.Fatalf("prepareRequest: %v", err)
+	}
+	if prepared.messageNormalization.Fidelity != ToolMessageRepaired {
+		t.Fatalf("normalization fidelity = %q, want repaired", prepared.messageNormalization.Fidelity)
+	}
+
+	var raw map[string]any
+	if err := json.Unmarshal(prepared.body, &raw); err != nil {
+		t.Fatalf("unmarshal payload: %v", err)
+	}
+	body := string(prepared.body)
+	if strings.Contains(body, `"tool_calls"`) {
+		t.Fatalf("orphaned glob_files tool_calls reached provider payload: %s", body)
+	}
+	if strings.Contains(body, `"tool_call_id"`) {
+		t.Fatalf("orphaned glob_files tool_call_id reached provider payload: %s", body)
+	}
+	msgs := raw["messages"].([]any)
+	orphanSpan := msgs[1].(map[string]any)
+	if orphanSpan["role"] != "assistant" {
+		t.Fatalf("orphan span role = %v, want assistant transcript", orphanSpan["role"])
+	}
+	if got := orphanSpan["content"].(string); !strings.Contains(got, "Assistant requested tool glob_files") {
+		t.Fatalf("orphan span content = %q", got)
+	}
+	if got := strings.Count(orphanSpan["content"].(string), "Assistant requested tool glob_files"); got != 5 {
+		t.Fatalf("downgraded transcript tool request count = %d, want 5: %q", got, orphanSpan["content"])
 	}
 }
 

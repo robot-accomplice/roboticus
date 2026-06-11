@@ -114,7 +114,7 @@ func TestEmbedAndStore_BlobRoundTrip(t *testing.T) {
 	}
 
 	// Generate the expected embedding directly and compare.
-	expected, err := ngramEmbedClient().EmbedSingle(ctx, content)
+	expected, err := ngramEmbedClient().EmbedSingle(ctx, content, llm.TaskClustering)
 	if err != nil {
 		t.Fatalf("embed expected: %v", err)
 	}
@@ -163,7 +163,7 @@ func TestRetrieveEpisodic_UsesPrecomputedEmbeddings(t *testing.T) {
 	}
 
 	// Generate and store the embedding.
-	vec, err := ec.EmbedSingle(ctx, content)
+	vec, err := ec.EmbedSingle(ctx, content, llm.TaskClustering)
 	if err != nil {
 		t.Fatalf("embed: %v", err)
 	}
@@ -181,7 +181,7 @@ func TestRetrieveEpisodic_UsesPrecomputedEmbeddings(t *testing.T) {
 	retriever.SetEmbeddingClient(ec)
 
 	// Retrieve with a semantically related query.
-	queryVec, _ := ec.EmbedSingle(ctx, "production deployment error")
+	queryVec, _ := ec.EmbedSingle(ctx, "production deployment error", llm.TaskClustering)
 	result := retriever.retrieveEpisodic(ctx, "production deployment error", queryVec, 500, 0)
 
 	if result == "" {
@@ -247,7 +247,7 @@ func TestLoadStoredEmbeddings_BulkLoad(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		ids[i] = db.NewID()
 		content := "test content number " + string(rune('A'+i))
-		vec, _ := ec.EmbedSingle(ctx, content)
+		vec, _ := ec.EmbedSingle(ctx, content, llm.TaskClustering)
 		blob := db.EmbeddingToBlob(vec)
 		_, _ = store.ExecContext(ctx,
 			`INSERT INTO embeddings (id, source_table, source_id, content_preview, embedding_blob, dimensions)
@@ -275,7 +275,7 @@ func TestLoadStoredEmbeddings_MissingSomeIDs(t *testing.T) {
 
 	// Seed only 1 of 3 IDs.
 	realID := db.NewID()
-	vec, _ := ec.EmbedSingle(ctx, "real content")
+	vec, _ := ec.EmbedSingle(ctx, "real content", llm.TaskClustering)
 	blob := db.EmbeddingToBlob(vec)
 	_, _ = store.ExecContext(ctx,
 		`INSERT INTO embeddings (id, source_table, source_id, content_preview, embedding_blob, dimensions)
@@ -301,4 +301,41 @@ func containsSubstr(s, substr string) bool {
 		}
 	}
 	return false
+}
+
+// Regression (review Finding 1): the primary embedAndStore write path must tag
+// the vector with the current embedding_version, so the version-gated backfill
+// does NOT treat freshly-ingested vectors as stale and re-embed/clobber them.
+func TestEmbedAndStore_TagsCurrentVersionAndBackfillSkips(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	ec := ngramEmbedClient()
+	mgr := NewManager(DefaultConfig(), store)
+	mgr.SetEmbeddingClient(ec)
+
+	// Seed an episodic row so the backfill SELECT can see the entry, then store
+	// its vector via the primary path.
+	_, _ = store.ExecContext(ctx,
+		`INSERT INTO episodic_memory (id, classification, content, importance, memory_state)
+		 VALUES ('ep-x', 'fact', 'the sky is blue', 5, 'active')`)
+	mgr.embedAndStore(ctx, "episodic_memory", "ep-x", "the sky is blue")
+
+	want := ec.CurrentEmbeddingVersion()
+	var ver string
+	if err := store.QueryRowContext(ctx,
+		`SELECT embedding_version FROM embeddings WHERE source_table='episodic_memory' AND source_id='ep-x'`).Scan(&ver); err != nil {
+		t.Fatalf("scan version: %v", err)
+	}
+	if ver != want {
+		t.Fatalf("embedAndStore wrote version %q, want %q", ver, want)
+	}
+
+	// A consolidation backfill must NOT re-embed it (already current version).
+	pipe := NewConsolidationPipeline()
+	pipe.MinInterval = 0
+	pipe.EmbedClient = ec
+	r := pipe.Run(ctx, store)
+	if r.EmbeddingsBackfill != 0 {
+		t.Fatalf("current-version vector was needlessly re-embedded: backfilled=%d", r.EmbeddingsBackfill)
+	}
 }

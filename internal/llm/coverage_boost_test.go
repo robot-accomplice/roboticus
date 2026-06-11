@@ -412,18 +412,15 @@ func TestEmbeddingClient_EmbedOpenAI(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	ec := &EmbeddingClient{
-		httpClient: ts.Client(),
-		provider: &Provider{
-			Name:           "test-openai-embed",
-			URL:            ts.URL,
-			Format:         FormatOpenAI,
-			EmbeddingPath:  "/v1/embeddings",
-			EmbeddingModel: "text-embedding-3-small",
-		},
-	}
+	ec := testEmbeddingClient(ts.Client(), &Provider{
+		Name:           "test-openai-embed",
+		URL:            ts.URL,
+		Format:         FormatOpenAI,
+		EmbeddingPath:  "/v1/embeddings",
+		EmbeddingModel: "text-embedding-3-small",
+	})
 
-	results, err := ec.Embed(context.Background(), []string{"hello", "world"})
+	results, err := ec.Embed(context.Background(), []string{"hello", "world"}, TaskClustering)
 	if err != nil {
 		t.Fatalf("Embed: %v", err)
 	}
@@ -441,14 +438,11 @@ func TestEmbeddingClient_EmbedOpenAI_ServerError(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	ec := &EmbeddingClient{
-		httpClient: ts.Client(),
-		provider: &Provider{
-			URL: ts.URL, Format: FormatOpenAI,
-			EmbeddingPath: "/v1/embeddings", EmbeddingModel: "m",
-		},
-	}
-	results, err := ec.Embed(context.Background(), []string{"test"})
+	ec := testEmbeddingClient(ts.Client(), &Provider{
+		URL: ts.URL, Format: FormatOpenAI,
+		EmbeddingPath: "/v1/embeddings", EmbeddingModel: "m",
+	})
+	results, err := ec.Embed(context.Background(), []string{"test"}, TaskClustering)
 	if err != nil {
 		t.Fatalf("should fallback, not error: %v", err)
 	}
@@ -472,18 +466,15 @@ func TestEmbeddingClient_EmbedGoogle(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	ec := &EmbeddingClient{
-		httpClient: ts.Client(),
-		provider: &Provider{
-			Name:           "test-google-embed",
-			URL:            ts.URL,
-			Format:         FormatGoogle,
-			EmbeddingPath:  "/v1/embeddings",
-			EmbeddingModel: "text-embedding-004",
-		},
-	}
+	ec := testEmbeddingClient(ts.Client(), &Provider{
+		Name:           "test-google-embed",
+		URL:            ts.URL,
+		Format:         FormatGoogle,
+		EmbeddingPath:  "/v1/embeddings",
+		EmbeddingModel: "text-embedding-004",
+	})
 
-	results, err := ec.embedGoogle(context.Background(), []string{"test"})
+	results, err := ec.embedGoogle(context.Background(), ec.provider.Load(), []string{"test"})
 	if err != nil {
 		t.Fatalf("embedGoogle: %v", err)
 	}
@@ -498,14 +489,11 @@ func TestEmbeddingClient_EmbedGoogle_ServerError(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	ec := &EmbeddingClient{
-		httpClient: ts.Client(),
-		provider: &Provider{
-			URL: ts.URL, Format: FormatGoogle,
-			EmbeddingPath: "/v1/embeddings", EmbeddingModel: "m",
-		},
-	}
-	results, err := ec.embedGoogle(context.Background(), []string{"test"})
+	ec := testEmbeddingClient(ts.Client(), &Provider{
+		URL: ts.URL, Format: FormatGoogle,
+		EmbeddingPath: "/v1/embeddings", EmbeddingModel: "m",
+	})
+	results, err := ec.embedGoogle(context.Background(), ec.provider.Load(), []string{"test"})
 	if err != nil {
 		t.Fatalf("should fallback: %v", err)
 	}
@@ -516,9 +504,9 @@ func TestEmbeddingClient_EmbedGoogle_ServerError(t *testing.T) {
 
 func TestEmbeddingClient_SetAuth(t *testing.T) {
 	// With nil provider.
-	ec := &EmbeddingClient{provider: nil}
+	ec := NewEmbeddingClient(nil)
 	req, _ := http.NewRequest("GET", "http://test", nil)
-	ec.setAuth(req) // should not panic
+	ec.setAuth(req, ec.provider.Load()) // should not panic
 
 	// With bearer default via keystore.
 	origResolver := KeyResolver
@@ -529,13 +517,13 @@ func TestEmbeddingClient_SetAuth(t *testing.T) {
 		}
 		return ""
 	}
-	ec = &EmbeddingClient{provider: &Provider{
+	ec = NewEmbeddingClient(&Provider{
 		Name:         "test-embed",
 		ExtraHeaders: map[string]string{"X-Custom": "val"},
-	}}
+	})
 
 	req, _ = http.NewRequest("GET", "http://test", nil)
-	ec.setAuth(req)
+	ec.setAuth(req, ec.provider.Load())
 	if req.Header.Get("Authorization") != "Bearer testkey123" {
 		t.Errorf("auth = %s", req.Header.Get("Authorization"))
 	}
@@ -544,21 +532,21 @@ func TestEmbeddingClient_SetAuth(t *testing.T) {
 	}
 
 	// With custom auth header.
-	ec = &EmbeddingClient{provider: &Provider{
+	ec = NewEmbeddingClient(&Provider{
 		Name:       "test-embed",
 		AuthHeader: "x-api-key",
-	}}
+	})
 	req, _ = http.NewRequest("GET", "http://test", nil)
-	ec.setAuth(req)
+	ec.setAuth(req, ec.provider.Load())
 	if req.Header.Get("x-api-key") != "testkey123" {
 		t.Errorf("custom auth = %s", req.Header.Get("x-api-key"))
 	}
 }
 
 func TestEmbeddingClient_SetAuth_NoKey(t *testing.T) {
-	ec := &EmbeddingClient{provider: &Provider{Name: "test-embed"}}
+	ec := NewEmbeddingClient(&Provider{Name: "test-embed"})
 	req, _ := http.NewRequest("GET", "http://test", nil)
-	ec.setAuth(req)
+	ec.setAuth(req, ec.provider.Load())
 	if req.Header.Get("Authorization") != "" {
 		t.Error("should not set auth with empty key")
 	}
@@ -573,7 +561,7 @@ func TestEmbeddingClient_Embed_AnthropicFallback(t *testing.T) {
 		Format:        FormatAnthropic,
 		EmbeddingPath: "/v1/embeddings",
 	})
-	results, err := ec.Embed(context.Background(), []string{"test"})
+	results, err := ec.Embed(context.Background(), []string{"test"}, TaskClustering)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -584,7 +572,7 @@ func TestEmbeddingClient_Embed_AnthropicFallback(t *testing.T) {
 
 func TestEmbeddingClient_Embed_NilProvider(t *testing.T) {
 	ec := NewEmbeddingClient(nil)
-	results, err := ec.Embed(context.Background(), []string{"test"})
+	results, err := ec.Embed(context.Background(), []string{"test"}, TaskClustering)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -704,11 +692,11 @@ func TestService_Stream_CacheHit(t *testing.T) {
 
 	// Pre-populate cache. Stream sets req.Stream=true before Get, but hashRequest
 	// does not include the Stream field, so the hash matches.
-	req := &Request{Model: "gpt-4", Messages: []Message{{Role: "user", Content: "cache-stream-test"}}}
+	req := &Request{Model: "gpt-4", Messages: []Message{{Role: "user", Content: "Explain how cached responses are streamed back to the caller"}}}
 	svc.cache.Put(context.Background(), req, &Response{Content: "cached-stream"})
 
 	chunks, errs := svc.Stream(context.Background(), &Request{
-		Model: "gpt-4", Messages: []Message{{Role: "user", Content: "cache-stream-test"}},
+		Model: "gpt-4", Messages: []Message{{Role: "user", Content: "Explain how cached responses are streamed back to the caller"}},
 	})
 
 	var content strings.Builder
@@ -1055,9 +1043,11 @@ func TestCache_PutEviction(t *testing.T) {
 	c := NewCache(CacheConfig{Enabled: true, MaxEntries: 2, TTL: time.Hour}, nil, nil)
 	ctx := context.Background()
 
-	r1 := &Request{Model: "m", Messages: []Message{{Role: "user", Content: "one"}}}
-	r2 := &Request{Model: "m", Messages: []Message{{Role: "user", Content: "two"}}}
-	r3 := &Request{Model: "m", Messages: []Message{{Role: "user", Content: "three"}}}
+	// Distinct topics so the L1 n-gram semantic fallback cannot match an evicted
+	// entry against a surviving sibling (which would mask the LFU assertion).
+	r1 := &Request{Model: "m", Messages: []Message{{Role: "user", Content: "Explain how TCP congestion control avoids network collapse"}}}
+	r2 := &Request{Model: "m", Messages: []Message{{Role: "user", Content: "Describe the lifecycle of a butterfly during springtime"}}}
+	r3 := &Request{Model: "m", Messages: []Message{{Role: "user", Content: "Summarize the plot of a classic detective mystery novel"}}}
 
 	c.Put(ctx, r1, &Response{Content: "resp1"})
 	c.Put(ctx, r2, &Response{Content: "resp2"})
@@ -1089,7 +1079,7 @@ func TestCache_ToolAwareTTL(t *testing.T) {
 	// Request with tools should have TTL/4 = 100ms.
 	req := &Request{
 		Model:    "m",
-		Messages: []Message{{Role: "user", Content: "tool test"}},
+		Messages: []Message{{Role: "user", Content: "Describe how tool-aware TTL expires cached entries early"}},
 		Tools:    []ToolDef{{Type: "function", Function: ToolFuncDef{Name: "t"}}},
 	}
 	c.Put(ctx, req, &Response{Content: "tool-response"})

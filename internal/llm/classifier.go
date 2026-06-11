@@ -163,7 +163,7 @@ func (sc *SemanticClassifier) embedText(ctx context.Context, text string) ([]flo
 		return sc.queryEmbedFn(text), TrustNeural, nil
 	}
 	if sc.embedder != nil {
-		vec, err := sc.embedder.EmbedSingle(ctx, text)
+		vec, err := sc.embedder.EmbedSingle(ctx, text, TaskClassification)
 		if err == nil {
 			return vec, TrustNeural, nil
 		}

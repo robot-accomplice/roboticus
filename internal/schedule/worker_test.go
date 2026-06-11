@@ -156,6 +156,75 @@ func TestLease_ExpiryAllowsReacquisition(t *testing.T) {
 	}
 }
 
+func TestClaimJobExecutionAdvancesNextRunAtBeforeExecutor(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	insertTestJob(t, store, "claim-advance-1")
+
+	now := time.Now()
+	job := &CronJob{ID: "claim-advance-1", Name: "claim", Kind: ScheduleInterval, IntervalMs: 60000}
+	w := NewCronWorker(store, "claimer", time.Second, nopExecutor(), nil)
+
+	if !w.claimJobExecution(ctx, job, now) {
+		t.Fatal("claimJobExecution should acquire due job")
+	}
+
+	var nextRun string
+	row := store.QueryRowContext(ctx, `SELECT COALESCE(next_run_at, '') FROM cron_jobs WHERE id = 'claim-advance-1'`)
+	if err := row.Scan(&nextRun); err != nil {
+		t.Fatalf("scan next_run_at: %v", err)
+	}
+	if nextRun == "" {
+		t.Fatal("next_run_at should be advanced at claim time")
+	}
+	parsed, err := time.Parse(time.RFC3339, nextRun)
+	if err != nil {
+		t.Fatalf("parse next_run_at %q: %v", nextRun, err)
+	}
+	if !parsed.After(now) {
+		t.Fatalf("next_run_at = %s, want after claim time %s", parsed, now)
+	}
+}
+
+func TestExecuteJobRenewsLeaseWhileRunning(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	insertTestJob(t, store, "lease-renew-1")
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	w := NewCronWorker(store, "runner", time.Second, CronExecutorFunc(func(ctx context.Context, job *CronJob) error {
+		close(started)
+		<-release
+		return nil
+	}), nil)
+	w.leaseDuration = time.Second
+	w.leaseRenewEvery = 100 * time.Millisecond
+
+	if !w.acquireLease(ctx, "lease-renew-1") {
+		t.Fatal("runner should acquire lease")
+	}
+	done := make(chan struct{})
+	go func() {
+		_ = w.executeJob(ctx, &CronJob{ID: "lease-renew-1", Name: "renew"}, time.Now())
+		close(done)
+	}()
+	<-started
+	time.Sleep(1500 * time.Millisecond)
+
+	contender := NewCronWorker(store, "contender", time.Second, nopExecutor(), nil)
+	if contender.acquireLease(ctx, "lease-renew-1") {
+		t.Fatal("contender acquired lease while original execution was still running")
+	}
+
+	close(release)
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("executeJob did not finish")
+	}
+}
+
 func TestLease_Contention_ExactlyOneWinner(t *testing.T) {
 	store := testutil.TempStore(t)
 	insertTestJob(t, store, "lease-3")

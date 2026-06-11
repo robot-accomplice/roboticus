@@ -31,6 +31,118 @@ type DatabaseBackupReport struct {
 	QuickCheck []string
 }
 
+// MaintenanceOptions controls the optional steps of RunMaintenance. The
+// integrity check + FTS rebuild always run; pruning and vacuum are opt-in.
+type MaintenanceOptions struct {
+	// Prune clears expired cron leases and old abuse events.
+	Prune bool
+	// Vacuum runs PRAGMA incremental_vacuum — online-safe, used when the repair
+	// is routed through the running daemon's own connection.
+	Vacuum bool
+	// FullVacuum runs a full VACUUM (rewrites the file, needs an exclusive lock).
+	// Only the offline/local path (no running daemon) sets this. Takes precedence
+	// over Vacuum.
+	FullVacuum bool
+}
+
+// MaintenanceReport summarizes a RunMaintenance pass.
+type MaintenanceReport struct {
+	Healthy           bool     `json:"healthy"`
+	QuickCheck        []string `json:"quick_check"`
+	FTSRebuilt        bool     `json:"fts_rebuilt"`
+	LeasesCleared     int64    `json:"leases_cleared"`
+	AbuseEventsPruned int64    `json:"abuse_events_pruned"`
+	Vacuumed          bool     `json:"vacuumed"`
+	PageCount         int      `json:"page_count"`
+	SizeMB            float64  `json:"size_mb"`
+	Detail            string   `json:"detail,omitempty"`
+}
+
+// RunMaintenance is the single database-maintenance pipeline: snapshot-safe
+// integrity check, FTS index rebuild (or derived-structure repair when the DB
+// is unhealthy), optional stale-data pruning, and optional vacuum. It is the
+// consolidated home for what used to live in the separate `defrag` command;
+// `mechanic --repair` and the daemon maintenance endpoint both call it.
+//
+// It fails loud: any step error is returned (never silently swallowed), and an
+// unhealthy database that cannot be repaired is surfaced in Healthy/Detail.
+func (s *Store) RunMaintenance(ctx context.Context, opts MaintenanceOptions) (MaintenanceReport, error) {
+	var rep MaintenanceReport
+
+	// 1. Snapshot-safe integrity check (disambiguates transient live FTS/WAL
+	// read races from real corruption — see DatabaseIntegrityReport).
+	ir, err := s.DatabaseIntegrityReport(ctx)
+	if err != nil {
+		return rep, fmt.Errorf("integrity check: %w", err)
+	}
+	rep.Healthy = ir.Healthy
+	rep.QuickCheck = ir.QuickCheck
+
+	// 2. FTS: rebuild the index on a healthy DB; repair derived structures when
+	// unhealthy. (Unconditional auto-rebuild-from-source for unparseable fts5
+	// corruption is a deferred follow-up; today such cases surface in Detail.)
+	if rep.Healthy {
+		if _, err := s.ExecContext(ctx, "INSERT INTO memory_fts(memory_fts) VALUES ('rebuild')"); err != nil {
+			return rep, fmt.Errorf("fts rebuild: %w", err)
+		}
+		rep.FTSRebuilt = true
+	} else {
+		drr, err := s.RepairDerivedStructures(ctx, true)
+		if err != nil {
+			return rep, fmt.Errorf("derived repair: %w", err)
+		}
+		rep.FTSRebuilt = drr.Status == "repaired"
+		rep.Detail = "integrity " + drr.Status + ": " + drr.Detail
+		if drr.Status == "repaired" {
+			if ir2, e := s.DatabaseIntegrityReport(ctx); e == nil {
+				rep.Healthy = ir2.Healthy
+				rep.QuickCheck = ir2.QuickCheck
+			}
+		}
+	}
+
+	// 3. Optional pruning of stale operational rows.
+	if opts.Prune {
+		res, err := s.ExecContext(ctx,
+			`UPDATE cron_jobs SET lease_holder = NULL, lease_expires_at = NULL
+			 WHERE lease_expires_at IS NOT NULL AND lease_expires_at < datetime('now')`)
+		if err != nil {
+			return rep, fmt.Errorf("prune expired leases: %w", err)
+		}
+		rep.LeasesCleared, _ = res.RowsAffected()
+
+		res, err = s.ExecContext(ctx,
+			`DELETE FROM abuse_events WHERE created_at < datetime('now', '-30 days')`)
+		if err != nil {
+			return rep, fmt.Errorf("prune abuse events: %w", err)
+		}
+		rep.AbuseEventsPruned, _ = res.RowsAffected()
+	}
+
+	// 4. Optional vacuum. Full VACUUM only on the offline/local path; the
+	// daemon-routed path uses online-safe incremental_vacuum.
+	switch {
+	case opts.FullVacuum:
+		if _, err := s.ExecContext(ctx, "VACUUM"); err != nil {
+			return rep, fmt.Errorf("vacuum: %w", err)
+		}
+		rep.Vacuumed = true
+	case opts.Vacuum:
+		if _, err := s.ExecContext(ctx, "PRAGMA incremental_vacuum"); err != nil {
+			return rep, fmt.Errorf("incremental_vacuum: %w", err)
+		}
+		rep.Vacuumed = true
+	}
+
+	// 5. Size report.
+	var pageSize int
+	_ = s.QueryRowContext(ctx, "PRAGMA page_count").Scan(&rep.PageCount)
+	_ = s.QueryRowContext(ctx, "PRAGMA page_size").Scan(&pageSize)
+	rep.SizeMB = float64(rep.PageCount*pageSize) / (1024 * 1024)
+
+	return rep, nil
+}
+
 func (s *Store) CheckDatabaseIntegrity(ctx context.Context) (bool, []string, error) {
 	report, err := s.DatabaseIntegrityReport(ctx)
 	if err != nil {
@@ -44,10 +156,44 @@ func (s *Store) DatabaseIntegrityReport(ctx context.Context) (DatabaseIntegrityR
 	if err != nil {
 		return DatabaseIntegrityReport{}, err
 	}
+	if !quickCheckOK(lines) {
+		snapshotLines, snapshotErr := s.quickCheckConsistentSnapshot(ctx)
+		if snapshotErr == nil && quickCheckOK(snapshotLines) {
+			log.Warn().
+				Strs("live_quick_check", lines).
+				Msg("database live quick_check failed but consistent snapshot verified; treating as transient live FTS/WAL check")
+			lines = snapshotLines
+		} else if snapshotErr != nil {
+			log.Debug().
+				Err(snapshotErr).
+				Strs("live_quick_check", lines).
+				Msg("database snapshot quick_check confirmation failed; preserving live quick_check result")
+		}
+	}
 	return DatabaseIntegrityReport{
 		Healthy:    quickCheckOK(lines),
 		QuickCheck: lines,
 	}, nil
+}
+
+func (s *Store) quickCheckConsistentSnapshot(ctx context.Context) ([]string, error) {
+	if s.dbPath == "" || s.dbPath == ":memory:" || s.dbPath == "file::memory:" {
+		return nil, fmt.Errorf("consistent snapshot unavailable for in-memory database")
+	}
+	tmpDir, err := os.MkdirTemp("", "roboticus-integrity-snapshot-*")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(tmpDir) }()
+
+	snapshotPath := filepath.Join(tmpDir, "state.db")
+	if _, err := s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(PASSIVE)`); err != nil {
+		log.Debug().Err(err).Msg("database integrity snapshot: passive WAL checkpoint skipped")
+	}
+	if _, err := s.db.ExecContext(ctx, `VACUUM INTO `+sqliteStringLiteral(snapshotPath)); err != nil {
+		return nil, fmt.Errorf("create integrity snapshot: %w", err)
+	}
+	return quickCheckDatabaseFile(ctx, snapshotPath)
 }
 
 func (s *Store) CreateVerifiedDatabaseBackup(

@@ -128,9 +128,14 @@ func TestKeystore_SaveWithRollback_Success(t *testing.T) {
 }
 
 func TestKeystore_SaveWithRollback_FailureRollsBack(t *testing.T) {
-	// Use a path that will fail to write (directory doesn't allow creation)
+	blockingFile := filepath.Join(t.TempDir(), "not-a-directory")
+	if err := os.WriteFile(blockingFile, []byte("blocks mkdir"), 0o600); err != nil {
+		t.Fatalf("write blocking file: %v", err)
+	}
+
+	// Use a path whose parent is a file so creation fails on every platform.
 	ks := &Keystore{
-		path:       "/nonexistent-root-dir/impossible/keystore.enc",
+		path:       filepath.Join(blockingFile, "keystore.enc"),
 		passphrase: "test-passphrase",
 		secrets:    map[string]string{"key1": "value1"},
 		dirty:      true,
