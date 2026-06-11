@@ -214,6 +214,22 @@
         "production state.db agency_decisions 2026-06-09: queue_scheduler_job disposition=blocked every ~5 min, no operator notification despite notification_policy=every_action",
         "internal/daemon/daemon_subsystems.go publishAgencyOutcome (notification seam; parked path already notifies once, blocked path does not)"
       ]
+    },
+    {
+      "id": "db-contention-audit-rw-pool-split",
+      "title": "DB contention audit: dedicated serialized writer pool + concurrent read pool",
+      "summary": "state.db is permanently contended and has already corrupted in production (state.db.corrupt.20260422-* + a state.precover snapshot). Audit method: enumerated every explicit transaction (only 3, all tx.* only — no pool-write-within-tx), every VACUUM/checkpoint, per-row write loops, and the pool/WAL config, cross-referenced against the recorded incident. Findings, ranked: (1) the acute lock-storm — O(n^2) hygiene dedup holding the WAL writer ~90s — already fixed (maintenance-lock-storm-inbound-message-loss). (2) MAIN LEVER, now DONE: a single shared 4-conn pool let reads compete with writes. Split Store into writeDB (MaxOpenConns=1, serialized: all writes/DDL/transactions/WAL checkpoint) + readDB (concurrent WAL readers, hot-path Store.QueryContext/QueryRowContext); in-memory shares one handle since a second pool to a :memory: DSN is a separate database. Verified no connection-affinity hazards (no last_insert_rowid/changes/RETURNING/temp tables; sql.Result is connection-correct) so cross-pool routing is safe; read-your-writes holds for committed writes. (3) backup VACUUM INTO (468MB) moved onto the read pool so it never holds the writer; the checkpoint stays on the writer. ACCEPTED LOW-RISK, not changed (justified): full VACUUM exists (maintenance.go) but FullVacuum is wired nowhere on the online path — a latent footgun, not a live risk, and touching dead code is gratuitous; the per-row session-delete DELETE loop (repository.go) is session-scoped, bounded, and tx-wrapped, not a contention source. CODE COMPLETE on c/v1.1.2-hotfix: full module suite green (60 ok / 0 fail) + db race detector clean (323s).",
+      "kind": "architecture",
+      "status": "in-progress",
+      "priority": "high",
+      "section": "Scheduler reliability",
+      "dateAdded": "2026-06-11T00:00:00.000Z",
+      "evidence": [
+        "internal/db/store.go (writeDB MaxOpenConns=1 / readDB pool; isInMemoryPath single-handle; pingPools; reads route to readDB)",
+        "internal/db/maintenance.go (VACUUM INTO -> readDB; wal_checkpoint stays on writeDB)",
+        "internal/db/store_rwsplit_test.go (pool-config, read-your-writes, concurrent-writer-serialization, in-memory single-handle)",
+        "production corruption history: state.db.corrupt.20260422-174042/174137/174227 + state.precover.20260422-174407.db"
+      ]
     }
   ]
 }
