@@ -166,6 +166,28 @@ func TestExecutionTruthGuard_BlocksToolsNowDisabledClaimAfterToolEvidence(t *tes
 	}
 }
 
+// On an autonomous (agency/cron) turn an honest capability denial must NOT be
+// false-flagged into retry: the task should complete with an honest "I can't
+// fully do this" result instead of exhausting retries. Recorded basis: a
+// production agency memory-diagnose wasted 11 retries denying it could inspect a
+// memory whose tool wasn't on the surface (while it ran unrelated reads), and
+// revived cron briefing jobs exhausted the same guard. The identical content on
+// a USER turn must still be rejected (TestExecutionTruthGuard_BlocksFalseGeneric...).
+func TestExecutionTruthGuard_ExemptsCapabilityDenialOnAutonomousTurn(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		Autonomous: true,
+		Intents:    []string{"task"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "get_runtime_context", Output: "workspace=/x; tools loaded"},
+		},
+	}
+	result := g.CheckWithContext("I don't have tools to inspect your workspace from here.", ctx)
+	if !result.Passed {
+		t.Fatalf("autonomous capability denial must complete, not retry into exhaustion; got %#v", result)
+	}
+}
+
 func TestExecutionTruthGuard_ToolEvidenceOverridesIrrelevantIntentForCapabilityDenial(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{

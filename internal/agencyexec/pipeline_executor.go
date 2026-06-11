@@ -47,6 +47,9 @@ func (e PipelineExecutor) Execute(ctx context.Context, candidate agency.Candidat
 		// read-only tool surface: the policy approved a read-only intent, so
 		// execution must not reach state-changing tools.
 		ReadOnlyToolSurface: agency.IsReadOnlyActionClass(decision.ActionClass),
+		// Autonomous turn: an honest capability denial must complete the task,
+		// not be retried into exhaustion by the capability-denial false-denial.
+		Autonomous: true,
 	})
 }
 
