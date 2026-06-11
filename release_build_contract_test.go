@@ -10,6 +10,11 @@ func TestReleaseBuildPathsStampCanonicalVersionSymbols(t *testing.T) {
 	t.Parallel()
 
 	expected := []string{
+		// internal/version.Version is the canonical version symbol: cmdutil.Version
+		// and daemon.version are assigned FROM it at package init, so a -X on them
+		// alone is a no-op. Require the effective target so a build path cannot pass
+		// this contract yet still stamp "dev" (the justfile did exactly that).
+		"roboticus/internal/version.Version=",
 		"roboticus/cmd/internal/cmdutil.Version=",
 		"roboticus/internal/daemon.version=",
 	}
