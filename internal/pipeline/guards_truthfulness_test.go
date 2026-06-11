@@ -559,6 +559,67 @@ func TestExecutionTruthGuard_RejectsNoExtractOnlyFetchEcho(t *testing.T) {
 	}
 }
 
+func TestExecutionTruthGuard_RejectsPromissoryRetrievalTailOnWebReadTurn(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		// Live cifix-soak failure (turn 2001f6c1): the model's FINAL answer on a
+		// current-info web-read turn announced further fetching and ended the
+		// turn mid-plan — neither a delivered answer nor a definitive
+		// limitation. A promissory-retrieval tail is an incomplete turn; retry
+		// lets the model either actually fetch or conclude honestly.
+		UserPrompt:        "What's the geopolitical situation?",
+		Intents:           []string{"question"},
+		SelectedToolNames: []string{"web_search", "http_fetch", "ghola"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "http_fetch", Output: "Source URL: https://news.google.com/topics/abc HTTP 200 <minified js bundle>"},
+		},
+	}
+	content := "Both sources I tried returned unusable content — Google News served a massive minified JavaScript bundle, and the API proxy was killed. Let me try a few cleaner feeds directly.\n\nLet's try to get current headlines from a few different news sources that tend to have more parseable content."
+	result := g.CheckWithContext(content, ctx)
+	if result.Passed {
+		t.Fatal("expected a promissory-retrieval tail on a web-read turn to be rejected")
+	}
+	if !result.Retry {
+		t.Fatalf("expected retry so the model fetches or concludes honestly, got %#v", result)
+	}
+}
+
+func TestExecutionTruthGuard_AllowsHonestFinalLimitationWithoutPromissoryTail(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		UserPrompt:        "What's the geopolitical situation?",
+		Intents:           []string{"question"},
+		SelectedToolNames: []string{"web_search", "http_fetch", "ghola"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "http_fetch", Output: "Source URL: https://news.google.com/topics/abc HTTP 200 <minified js bundle>"},
+		},
+	}
+	content := "I couldn't retrieve usable current-events content right now — the sources I reached returned only unparseable bundles, so I can't give a confident geopolitical sitrep without a working live news source."
+	result := g.CheckWithContext(content, ctx)
+	if !result.Passed {
+		t.Fatalf("honest definitive limitation must pass, got reason %q", result.Reason)
+	}
+}
+
+func TestExecutionTruthGuard_AllowsDeliveredAnswerWithLetMeKnowTail(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	ctx := &GuardContext{
+		// "Let me know if..." is an offer, not a promissory retrieval — a
+		// delivered answer ending with it must not be rejected.
+		UserPrompt:        "What's the geopolitical situation?",
+		Intents:           []string{"question"},
+		SelectedToolNames: []string{"web_search", "http_fetch"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "web_search", Output: `{"results":[{"title":"Israeli strikes kill over 30 in Gaza","url":"https://www.bbc.com/news/world/middle_east"}]}`},
+		},
+	}
+	content := "The geopolitical landscape today is dominated by the Middle East conflict: Israeli strikes in Gaza and heightened Iran-US nuclear tensions remain the primary flashpoints. Let me know if you want a deeper dive on any region."
+	result := g.CheckWithContext(content, ctx)
+	if !result.Passed {
+		t.Fatalf("delivered answer with an offer tail must pass, got reason %q", result.Reason)
+	}
+}
+
 func TestExecutionTruthGuard_FilesystemAliasDefinitionDoesNotRequireInspectionEvidence(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{

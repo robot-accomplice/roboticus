@@ -155,6 +155,7 @@ func (g *ExecutionTruthGuard) CheckWithContext(content string, ctx *GuardContext
 		checkCapabilityDenialAfterToolEvidence,
 		checkWebReadEvidenceGrounding,
 		checkRawFetchArtifactEcho,
+		checkPromissoryRetrievalTail,
 		checkArtifactProofTruth,
 		checkMemoryPersistenceTruth,
 		checkInspectionListingTruth,
@@ -378,6 +379,60 @@ func responseEchoesRawFetchArtifact(content string) bool {
 		})
 	}
 	return false
+}
+
+// checkPromissoryRetrievalTail rejects a final answer on a web-read surface
+// that ENDS by announcing further retrieval ("Let me try a few cleaner feeds",
+// "Let's try to get current headlines from ...") — an incomplete turn: the
+// model planned more tool work, emitted no tool call, and the loop finalized
+// mid-plan, delivering neither an answer nor a definitive limitation (live
+// cifix-soak geopolitical failure). Retrying lets the model either actually
+// fetch (tool calls continue the loop) or conclude honestly — both pass. The
+// promissory phrase must target retrieval (two-factor: verb phrase + retrieval
+// object) so offer tails like "let me know if you want more" or unrelated
+// futures like "I'll check back tomorrow" never match.
+func checkPromissoryRetrievalTail(content string, ctx *GuardContext) (GuardResult, bool) {
+	if !webReadToolOnSelectedSurface(ctx) {
+		return GuardResult{}, false
+	}
+	if responseTailPromisesRetrieval(content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "final answer ended by announcing further retrieval instead of delivering content or a definitive source limitation",
+		}, true
+	}
+	return GuardResult{}, false
+}
+
+func responseTailPromisesRetrieval(content string) bool {
+	trimmed := strings.TrimSpace(content)
+	if trimmed == "" {
+		return false
+	}
+	lines := strings.Split(trimmed, "\n")
+	tail := ""
+	for i := len(lines) - 1; i >= 0; i-- {
+		if t := strings.TrimSpace(lines[i]); t != "" {
+			tail = strings.ToLower(t)
+			break
+		}
+	}
+	if tail == "" {
+		return false
+	}
+	promissory := []string{
+		"let me try", "let's try", "i'll try", "i will try",
+		"let me fetch", "let me check", "let me look", "let me pull",
+		"i'll fetch", "i will fetch", "i'll pull", "i will pull",
+		"trying another", "going to try", "try to get", "try fetching",
+	}
+	retrievalObjects := []string{
+		"feed", "feeds", "source", "sources", "headline", "headlines",
+		"news", "site", "sites", "page", "pages", "url", "urls",
+		"fetch", "data", "results", "search", "web", "api",
+	}
+	return containsAnyMarker(tail, promissory) && containsAnyMarker(tail, retrievalObjects)
 }
 
 func responseReportsBlanketWebReadFailure(content string) bool {
