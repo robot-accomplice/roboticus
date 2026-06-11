@@ -32,13 +32,7 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 		Str("chat", msg.ChatID).
 		Msg("processing inbound message")
 
-	claimed, err := d.claimInboundForProcessing(ctx, msg)
-	if err != nil {
-		log.Error().Err(err).Str("platform", msg.Platform).Str("chat", msg.ChatID).Str("message_id", msg.ID).Msg("inbound dedup claim failed")
-		d.sendPipelineFailureReply(ctx, msg, err)
-		return
-	}
-	if !claimed {
+	if !d.claimInboundForProcessing(ctx, msg) {
 		log.Info().Str("platform", msg.Platform).Str("chat", msg.ChatID).Str("message_id", msg.ID).Msg("duplicate inbound message skipped")
 		return
 	}
@@ -120,11 +114,24 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 	}
 }
 
-func (d *Daemon) claimInboundForProcessing(ctx context.Context, msg channel.InboundMessage) (bool, error) {
+func (d *Daemon) claimInboundForProcessing(ctx context.Context, msg channel.InboundMessage) bool {
 	if d.inboundDeduper == nil || msg.ID == "" {
-		return true, nil
+		return true
 	}
-	return d.inboundDeduper.ClaimInboundMessage(ctx, msg.Platform, msg.ChatID, msg.ID)
+	claimed, err := d.inboundDeduper.ClaimInboundMessage(ctx, msg.Platform, msg.ChatID, msg.ID)
+	if err != nil {
+		// Fail open: the dedup claim is a best-effort idempotency guard, not an
+		// intake gate. A claim that cannot be RECORDED (e.g. SQLITE_BUSY when a
+		// maintenance lock storm holds the single WAL writer) must not drop the
+		// user's message — process it and surface the failure loudly. A rare
+		// double-process is acceptable; a silently lost message is not.
+		log.Warn().Err(err).Str("platform", msg.Platform).Str("chat", msg.ChatID).Str("message_id", msg.ID).Msg("inbound dedup claim failed; processing anyway (fail-open)")
+		if d.errBus != nil {
+			d.errBus.ReportIfErr(err, "daemon", "inbound_dedup_claim", core.SevWarning)
+		}
+		return true
+	}
+	return claimed
 }
 
 func (d *Daemon) sendPipelineReply(ctx context.Context, msg channel.InboundMessage, content string, cfg core.Config) {
