@@ -1,5 +1,5 @@
 {
-  "currentReleaseId": "v1-1-1",
+  "currentReleaseId": "v1-1-2",
   "releases": [
     {
       "id": "v1-0-0",
@@ -330,6 +330,27 @@
         "stretch": 0
       },
       "file": "v1-1-1.json"
+    },
+    {
+      "id": "v1-1-2",
+      "version": "1.1.2",
+      "name": "v1.1.2 reliability + channels",
+      "status": "implementing",
+      "posture": "release-candidate",
+      "targetWindow": "Formal cut after audit of PR #94 per docs/testing/release-procedure.md",
+      "lastUpdated": "2026-06-11T18:30:00Z",
+      "summary": "Reliability hotfix + agency confinement + DB writer/read pool split + email STARTTLS. Every fix was proven from recorded state (production daemon log + state.db), TDD'd (RED->GREEN), with the full module suite green (60 ok / 0 fail) and the db race detector clean. BEHAVIORAL CORRECTNESS: the inbound dedup claim now fails open (a transient SQLITE_BUSY on the idempotency INSERT was silently dropping user messages — two Telegram messages eaten during a maintenance lock storm, RCA 2026-06-11); read-only agency action classes (observe/summarize/diagnose) are confined to read-only tools at execution (the action-class policy gated the decision but not the tool surface, so a 'summarize' approval spawned three self-funding workflows via orchestrate-subagents/retry-task on 2026-06-09). SCHEDULER: the cron worker dropped every cron-expression job for ~2 months because a non-nullable scan of NULL schedule_every_ms silently failed; fixed with a nullable scan + fail-loud, and legacy cron_runs columns are converged (error->error_msg, created_at->timestamp, output_text canonicalized) so the revived worker records run history. DB CONTENTION (corruption-window fix): state.db has corrupted in production; the single shared pool is split into a dedicated 1-connection serialized writer + a concurrent read pool, the O(n^2) correlated hygiene dedup that held the WAL writer ~90s is rewritten set-based, the backup VACUUM INTO moved off the writer, and SQLITE_BUSY is surfaced honestly. CHANNELS: STARTTLS is a real mail security mode end to end (IMAP + SMTP, configurable SMTP security), enabling a local Proton Bridge. LIVE VALIDATION (operator instance, binary 1.1.2-dev.06be37e8): clean startup on the 468MB production DB, cron_runs converged in place, the scheduler revived (workspace cleanup ran for the first time since 2026-04-06 and recorded to the converged schema), agency confinement active, and the email channel validated both directions over STARTTLS (IMAP auth + allowed_senders filtering, SMTP send). FORMAL SHIP PENDING: merged to develop (PR #94, merge ad367826); the formal tag + release workflow + published assets have NOT yet run. DEFERRED (justified, tracked in roadmap.json): agency blocked-proposal notification (its recorded trigger is mooted by the cron revival), cron-job creation validation (the briefings still carry delivery_mode='none'), and 'service stop' respawn under launchd KeepAlive (service-management behavior with its own test surface).",
+      "counts": {
+        "features": 2,
+        "bugFixes": 4,
+        "workstreams": 2,
+        "blockers": 0,
+        "complete": 5,
+        "inProgress": 0,
+        "planned": 0,
+        "stretch": 0
+      },
+      "file": "v1-1-2.json"
     }
   ]
 }

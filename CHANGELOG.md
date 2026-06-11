@@ -4,6 +4,54 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.2] - 2026-06-11
+
+Reliability hotfix, agency confinement, a DB writer/read pool split, and email
+STARTTLS. Every fix was proven from recorded state (production daemon log +
+state.db) and TDD'd; the full module suite is green and the DB race detector is
+clean. Built and validated live on the operator instance before the formal cut.
+
+### Fixed
+
+- Inbound messages are no longer dropped on transient DB contention. The inbound
+  dedup claim is an idempotency guard, but a claim error (a SQLITE_BUSY while a
+  maintenance hygiene run held the single WAL writer) was treated as fatal and
+  silently ate the user's message. It now FAILS OPEN — process the message and
+  surface the failure — for every channel and every transient cause.
+- The cron scheduler runs again. A non-nullable scan of `NULL schedule_every_ms`
+  silently dropped every cron-expression job on every tick; production cron had
+  not run since 2026-04-06. The scan is nullable and fails loud; legacy
+  `cron_runs` columns are converged so the revived worker records run history.
+- The maintenance lock-storm root cause is removed: an O(n^2) correlated-subquery
+  hygiene dedup over un-indexed `working_memory` content held the WAL writer ~90s.
+  It is now a single-scan window function.
+- SQLITE_BUSY is surfaced as honest transient contention instead of a generic
+  "something went wrong".
+
+### Added
+
+- Email channel STARTTLS support for IMAP and SMTP, with configurable SMTP
+  transport security (`smtp_security`). Enables a local mail bridge (e.g. Proton
+  Bridge on 127.0.0.1) that advertises STARTTLS.
+
+### Changed
+
+- `state.db` now uses a dedicated single-connection serialized writer pool plus
+  a concurrent read pool, instead of one shared pool. Writes serialize on one
+  connection (minimal lock-hold, smaller corruption window) while WAL readers run
+  concurrently; the backup `VACUUM INTO` moved off the writer. In-memory
+  databases keep a single shared handle.
+- Read-only agency action classes (observe/summarize/diagnose) are confined to
+  read-only tools at execution. The action-class policy previously gated the
+  decision but not the tool surface, so a `summarize` approval could (and did)
+  call `orchestrate-subagents`/`retry-task` and spawn workflows.
+
+### Security
+
+- A loopback mail bridge's self-signed certificate is verified with skip-verify
+  for loopback hosts only (it cannot be MITM'd over the network); every remote
+  mail host stays fully certificate-verified.
+
 ## [1.1.1] - 2026-06-11
 
 Hotfix release. Both fixes were diagnosed from recorded state during a live
