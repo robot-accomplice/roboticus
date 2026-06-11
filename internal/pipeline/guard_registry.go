@@ -62,15 +62,6 @@ func (r *GuardRegistry) Get(name string) (Guard, bool) {
 	return g, ok
 }
 
-// guardsExcludedFromCache lists guards that should not run on cached responses.
-// Rust cached chain excludes only: PerspectiveGuard, DeclaredActionGuard, UserEchoGuard.
-// ActionVerificationGuard IS included in the Rust cached chain and must remain here.
-var guardsExcludedFromCache = map[string]bool{
-	"perspective":     true,
-	"declared_action": true,
-	"user_echo":       true,
-}
-
 // Chain materializes a guard chain for the given preset.
 // Guard ordering matches the Rust reference chain. Go-only guards are appended
 // after the Rust-aligned set so they're additive.
@@ -90,20 +81,6 @@ func (r *GuardRegistry) Chain(preset GuardSetPreset) *GuardChain {
 			"internal_marker", "execution_block", "delegation_metadata",
 			"filesystem_denial", "config_protection", "financial_action_truth",
 		)
-	case GuardSetCached:
-		// Rust cached chain: full chain minus PerspectiveGuard, DeclaredActionGuard, UserEchoGuard.
-		return r.chainExcluding(guardsExcludedFromCache,
-			// Rust-aligned order.
-			"empty_response", "code_audit_evidence_order", "named_topic_continuity", "subagent_claim", "execution_truth",
-			"action_verification", "task_deferral", "clarification_deflection", "output_contract",
-			"model_identity_truth", "current_events_truth", "literary_quote_retry",
-			"personality_integrity", "internal_jargon", "non_repetition_v2",
-			"low_value_parroting", "internal_protocol",
-			// Go-only guards (additive).
-			"placeholder_content", "content_classification", "repetition", "system_prompt_leak",
-			"internal_marker", "execution_block", "delegation_metadata",
-			"filesystem_denial", "config_protection", "financial_action_truth",
-		)
 	case GuardSetStream:
 		// Rust streaming chain plus output-contract finalization parity.
 		return r.chainFromNames(
@@ -114,20 +91,6 @@ func (r *GuardRegistry) Chain(preset GuardSetPreset) *GuardChain {
 		return NewGuardChain()
 	}
 	return NewGuardChain()
-}
-
-// chainExcluding builds a chain from names, skipping any in the exclusion set.
-func (r *GuardRegistry) chainExcluding(exclude map[string]bool, names ...string) *GuardChain {
-	var guards []Guard
-	for _, name := range names {
-		if exclude[name] {
-			continue
-		}
-		if g, ok := r.guards[name]; ok {
-			guards = append(guards, g)
-		}
-	}
-	return NewGuardChain(guards...)
 }
 
 func (r *GuardRegistry) chainFromNames(names ...string) *GuardChain {

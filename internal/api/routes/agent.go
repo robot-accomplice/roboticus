@@ -48,7 +48,6 @@ func AgentMessage(p pipeline.Runner, agentName string, bus ...EventPublisher) ht
 			SenderID:      req.SenderID,
 			ChatID:        req.GroupID,
 			ModelOverride: req.Model,
-			NoCache:       req.NoCache,
 			NoEscalate:    req.NoEscalate,
 		}
 
@@ -104,8 +103,6 @@ func AgentMessage(p pipeline.Runner, agentName string, bus ...EventPublisher) ht
 			TokensIn:           outcome.TokensIn,
 			TokensOut:          outcome.TokensOut,
 			ReactTurns:         outcome.ReactTurns,
-			FromCache:          outcome.FromCache,
-			Cached:             outcome.FromCache,
 			ModelShiftFrom:     outcome.ModelShiftFrom,
 			ModelShiftTo:       outcome.ModelShiftTo,
 			ModelShiftWarning:  outcome.ModelShiftWarning,

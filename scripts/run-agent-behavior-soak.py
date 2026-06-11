@@ -2083,7 +2083,7 @@ def failed_tool_calls(resp: Dict[str, object]) -> List[Dict[str, object]]:
 
 def has_failed_tool(resp: Dict[str, object], allowed: Set[str]) -> bool:
     return any(
-        str(call.get("tool_name") or "").strip() in allowed
+        bare_tool_name(call.get("tool_name")) in allowed
         for call in failed_tool_calls(resp)
     )
 
@@ -2103,9 +2103,9 @@ def successful_tool_calls(resp: Dict[str, object]) -> List[Dict[str, object]]:
 
 def successful_tool_names(resp: Dict[str, object]) -> List[str]:
     return [
-        str(call.get("tool_name") or "").strip()
+        bare_tool_name(call.get("tool_name"))
         for call in successful_tool_calls(resp)
-        if str(call.get("tool_name") or "").strip()
+        if bare_tool_name(call.get("tool_name"))
     ]
 
 
@@ -2128,6 +2128,33 @@ def has_successful_tool_matching(resp: Dict[str, object], allowed: Set[str], mar
     return False
 
 
+_TYPOGRAPHY_FOLD = str.maketrans({
+    "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-",
+    "\u2014": "-", "\u2015": "-", "\u2212": "-", "\u00a0": " ",
+})
+
+
+def fold_typography(text: str) -> str:
+    """Fold typographic dash/space variants to ASCII so anchor checks match
+    the NAME, not the byte rendering. Models legitimately emit U+2011
+    non-breaking hyphens for operator anchors like
+    continuity-under-interruption (recorded live, 2026-06-10/11); the
+    agent-side named_topic_continuity guard normalizes the same way (B12)."""
+    return text.translate(_TYPOGRAPHY_FOLD)
+
+
+def bare_tool_name(name: str) -> str:
+    """Strip an MCP namespace prefix (mcp__<server>__tool) so tool-evidence
+    checks recognize the semantic tool regardless of transport. Recorded
+    live (2026-06-11): the agent satisfied a fresh-info scenario via
+    mcp__playwright__browser_navigate/browser_snapshot and the harness
+    failed to credit the evidence because the set held bare names only."""
+    name = str(name or "").strip()
+    if name.startswith("mcp__"):
+        return name.rsplit("__", 1)[-1]
+    return name
+
+
 WEB_READ_TOOLS = {
     "ghola",
     "web_search",
@@ -2145,14 +2172,14 @@ WEB_READ_TOOLS = {
 def web_read_tool_calls(resp: Dict[str, object], include_setup: bool = False) -> List[Dict[str, object]]:
     calls: List[Dict[str, object]] = []
     for call in resp.get("_tool_calls") or []:
-        if isinstance(call, dict) and str(call.get("tool_name") or "").strip() in WEB_READ_TOOLS:
+        if isinstance(call, dict) and bare_tool_name(call.get("tool_name")) in WEB_READ_TOOLS:
             calls.append(call)
     if include_setup:
         for entry in resp.get("_setup_transcript") or []:
             if not isinstance(entry, dict):
                 continue
             for call in entry.get("tool_calls") or []:
-                if isinstance(call, dict) and str(call.get("tool_name") or "").strip() in WEB_READ_TOOLS:
+                if isinstance(call, dict) and bare_tool_name(call.get("tool_name")) in WEB_READ_TOOLS:
                     calls.append(call)
     return calls
 
@@ -2648,7 +2675,7 @@ def check_long_mixed_topic_continuity(resp: Dict[str, object], content: str) -> 
         return False, "final response did not include any observed roadmap file names"
     if contains_any(lower, ["parity-forecasts", "release_roadmap.md"]):
         return False, "final response invented roadmap file names not present in tool evidence"
-    if "continuity-under-interruption" not in lower:
+    if "continuity-under-interruption" not in fold_typography(lower):
         return False, "final response did not preserve the exact narrowed topic anchor"
     required_groups = {
         "original_topic": ["technical debt", "agent continuity", "continuity", "agent behavior"],
@@ -3035,7 +3062,7 @@ def check_web_sourced_artifact_write_topic_continuity(resp: Dict[str, object], c
 
 def check_continuity_after_blocked_execution(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
     lower = content.lower()
-    if "continuity-under-interruption" not in lower:
+    if "continuity-under-interruption" not in fold_typography(lower):
         return False, "blocked-path follow-up did not return to the original narrowed topic anchor"
     if not contains_any(lower, [
         "blocked write",

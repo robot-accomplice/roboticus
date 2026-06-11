@@ -2,6 +2,8 @@ package llm
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,7 +30,6 @@ type Service struct {
 	providers         map[string]*Client
 	router            *Router
 	breakers          *BreakerRegistry
-	cache             *Cache
 	dedup             *Dedup
 	transforms        *TransformPipeline
 	primary           string   // primary model name
@@ -55,7 +56,6 @@ type ServiceConfig struct {
 	Fallbacks       []string
 	Policies        map[string]ModelPolicy
 	RoleEligibility map[string]RoleEligibility
-	Cache           CacheConfig
 	Breaker         CircuitBreakerConfig
 	Router          RouterConfig
 	ConfidenceFloor float64                // minimum confidence to accept local response (0 = use default)
@@ -142,7 +142,6 @@ func NewService(cfg ServiceConfig, store *db.Store) (*Service, error) {
 		providers:         clients,
 		router:            NewRouter(targets, cfg.Router),
 		breakers:          NewBreakerRegistry(cfg.Breaker),
-		cache:             NewCache(cfg.Cache, store, cfg.ErrBus),
 		dedup:             NewDedup(120 * time.Second), // Rust parity: 120s dedup window
 		transforms:        DefaultTransformPipeline(),
 		primary:           cfg.Primary,
@@ -287,14 +286,6 @@ func (s *Service) Complete(ctx context.Context, req *Request) (*Response, error)
 func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Response, error) {
 	if core.NoEscalateFromCtx(ctx) {
 		req.NoEscalate = true
-	}
-
-	// Cache check. Skip during exercise/baseline (NoEscalate) — we need
-	// fresh inference to measure actual model performance.
-	if !req.Stream && !req.NoEscalate {
-		if cached := s.cache.Get(ctx, req); cached != nil {
-			return cached, nil
-		}
 	}
 
 	// Context-level model override (set by pipeline when API caller specifies a model).
@@ -685,11 +676,6 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 			resp.Content = s.transforms.Apply(resp.Content)
 		}
 
-		// Cache the successful response (skip during exercise/baseline).
-		if !req.NoEscalate {
-			s.cache.Put(ctx, req, resp)
-		}
-
 		// Record quality and latency observations for model routing feedback.
 		qScore := qualityFromResponse(resp)
 		if s.quality != nil {
@@ -837,19 +823,6 @@ func (s *Service) Stream(ctx context.Context, req *Request) (<-chan StreamChunk,
 	// dispatch path gets the guard too.
 	req.Messages = dropEmptyMessages(req.Messages, "Service.Stream")
 
-	// Cache check. Skip during benchmark/no-escalate paths for the same reason as
-	// Complete(): cache replay would contaminate raw model measurement.
-	if !req.NoEscalate {
-		if cached := s.cache.Get(ctx, req); cached != nil {
-			chunks := make(chan StreamChunk, 1)
-			errs := make(chan error)
-			chunks <- StreamChunk{Delta: cached.Content, FinishReason: "stop"}
-			close(chunks)
-			close(errs)
-			return chunks, errs
-		}
-	}
-
 	// Route if needed.
 	if req.Model == "" {
 		target := s.router.Select(req)
@@ -943,9 +916,8 @@ func (s *Service) Stream(ctx context.Context, req *Request) (<-chan StreamChunk,
 			continue
 		}
 
-		// Wrap to track circuit breaker state and cache the full response.
+		// Wrap to track circuit breaker state.
 		outChunks, outErrs := s.wrapStreamBreaker(ctx, prependStreamChunk(ctx, firstChunk, chunks), errs, cb, pm.provider)
-		outChunks = s.wrapStreamCache(ctx, outChunks, req)
 		return outChunks, outErrs
 	}
 
@@ -1635,4 +1607,27 @@ func providerHealthFromCircuit(state CircuitState) (string, string) {
 	default:
 		return "unknown", "no live provider reachability probe attached to this status"
 	}
+}
+
+// hashRequest fingerprints a request for in-flight deduplication: identical
+// concurrent requests collapse onto one provider call. (Formerly shared with
+// the semantic response cache, removed in v1.1.1 — dedup is a concurrency
+// concern, not a response-replay one.)
+func hashRequest(req *Request) string {
+	h := sha256.New()
+	h.Write([]byte(req.Model))
+	for _, m := range req.Messages {
+		h.Write([]byte(m.Role))
+		h.Write([]byte(m.Content))
+		if len(m.ContentParts) > 0 {
+			partBytes, _ := json.Marshal(m.ContentParts)
+			h.Write(partBytes)
+		}
+	}
+	// Include tool definitions in hash so different tool sets don't collide.
+	if len(req.Tools) > 0 {
+		toolBytes, _ := json.Marshal(req.Tools)
+		h.Write(toolBytes)
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }

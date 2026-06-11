@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/rs/zerolog/log"
 
@@ -986,88 +985,6 @@ func schedulerPayloadTask(payload string) string {
 	return strings.TrimSpace(payload)
 }
 
-// ── Stage 11.5: Cache check ────────────────────────────────────────────
-
-func (p *Pipeline) stageCacheCheck(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
-	if pc.cfg.CacheEnabled && !pc.input.NoCache && !pc.cfg.NoEscalate && len(pc.input.ContentParts) == 0 {
-		if shouldBypassSemanticCacheForPrompt(pc.content) {
-			return nil, nil
-		}
-		if pc.cacheFingerprint == "" {
-			pc.cacheFingerprint = cacheFingerprint(pc.session, pc.cfg, pc.content)
-		}
-		pc.tr.BeginSpan("cache_check")
-		if hit := p.checkCacheByFingerprint(ctx, pc.content, pc.cacheFingerprint); hit != nil {
-			pc.tr.Annotate("cache_hit", true)
-			pc.tr.Annotate("cache_model", hit.Model)
-			pc.tr.EndSpan("ok")
-
-			cacheOutcome := &Outcome{
-				SessionID: pc.session.ID,
-				MessageID: pc.msgID,
-				Content:   hit.Content,
-				Model:     hit.Model,
-				FromCache: true,
-				inferenceParams: &InferenceParams{
-					FromCache:   true,
-					ModelActual: hit.Model,
-				},
-			}
-			if cacheGuards := p.guardsForPreset(pc.cfg.CacheGuardSet); cacheGuards != nil {
-				pc.tr.BeginSpan("cache_guard")
-				cacheGuardStart := time.Now()
-				cacheGuardCtx := p.buildGuardContext(pc.session)
-				if cacheGuardCtx != nil && cacheOutcome.Model != "" {
-					cacheGuardCtx.ResolvedModel = cacheOutcome.Model
-				}
-				cacheGuardResult := cacheGuards.ApplyFullWithContext(cacheOutcome.Content, cacheGuardCtx)
-				cacheOutcome.Content = cacheGuardResult.Content
-				cacheGuardDur := time.Since(cacheGuardStart).Milliseconds()
-				cacheGuardEntries := make(map[string]GuardTraceEntry)
-				for _, v := range cacheGuardResult.Violations {
-					parts := strings.SplitN(v, ":", 2)
-					name := strings.TrimSpace(parts[0])
-					reason := ""
-					if len(parts) > 1 {
-						reason = strings.TrimSpace(parts[1])
-					}
-					cacheGuardEntries[name] = GuardTraceEntry{Outcome: "fail", Reason: reason}
-				}
-				AnnotateGuardTrace(pc.tr, cacheGuardEntries, "cached", cacheGuardDur)
-				pc.tr.EndSpan("ok")
-			}
-
-			// Persist cached assistant response to session_messages.
-			assistantMsgID := db.NewID()
-			topicTag := p.deriveTopicTag(pc.session, cacheOutcome.Content)
-			_, cacheStoreErr := p.store.ExecContext(ctx,
-				`INSERT INTO session_messages (id, session_id, role, content, topic_tag)
-				 VALUES (?, ?, 'assistant', ?, ?)`,
-				assistantMsgID, pc.session.ID, cacheOutcome.Content, topicTag,
-			)
-			if cacheStoreErr != nil {
-				log.Error().Err(cacheStoreErr).Str("session", pc.session.ID).Msg("failed to store cached assistant message")
-			}
-			pc.session.AddAssistantMessageWithTopic(cacheOutcome.Content, nil, topicTag)
-
-			p.storeTraceWithArtifacts(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel, cacheOutcome)
-			pc.dr.SetSummaryField("session_id", pc.session.ID)
-			pc.dr.SetSummaryField("turn_id", pc.turnID)
-			pc.dr.SetSummaryField("status", "ok")
-			pc.dr.RecordEvent("cache_hit", "ok",
-				"response served from cache",
-				"The system reused a cached answer for this turn.",
-				map[string]any{"model": hit.Model},
-			)
-			p.storeTurnDiagnostics(ctx, pc.dr)
-			p.tasks.Complete(pc.taskID)
-			return cacheOutcome, nil
-		}
-		pc.tr.EndSpan("miss")
-	}
-	return nil, nil
-}
-
 // ── Stage 11.6: Tool pruning ───────────────────────────────────────────
 //
 // Runs after cache-miss and before prepare-inference so early-exit paths
@@ -1441,16 +1358,6 @@ func (p *Pipeline) persistTerminalFailureMessage(ctx context.Context, pc *pipeli
 // ── Stage 12.5: Post-inference ─────────────────────────────────────────
 
 func (p *Pipeline) stagePostInference(ctx context.Context, pc *pipelineContext, outcome *Outcome) {
-	// Cache store (Rust: store_in_cache).
-	if pc.cfg.CacheEnabled && !pc.input.NoCache && !pc.cfg.NoEscalate && len(pc.input.ContentParts) == 0 && !shouldBypassSemanticCacheForPrompt(pc.content) && outcome != nil && !outcome.Stream && outcome.Content != "" {
-		if pc.cacheFingerprint == "" {
-			pc.cacheFingerprint = cacheFingerprint(pc.session, pc.cfg, pc.content)
-		}
-		p.bgWorker.Submit("storeCache", func(bgCtx context.Context) {
-			p.storeInCacheByFingerprint(bgCtx, outcome.Content, outcome.Model, pc.cacheFingerprint)
-		})
-	}
-
 	// Empty response guard.
 	if outcome != nil && strings.TrimSpace(outcome.Content) == "" {
 		log.Warn().Str("session", pc.session.ID).Msg("pipeline produced empty content")

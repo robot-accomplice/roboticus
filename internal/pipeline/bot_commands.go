@@ -178,19 +178,6 @@ func (h *BotCommandHandler) cmdStatus(ctx context.Context, _ string, s *Session)
 			fmt.Fprintf(&b, "Cron: %d jobs (%d ran/24h, %d failed/24h)\n", cs.Jobs, cs.Ran24h, cs.Failed24h)
 		}
 
-		// Cache hit rate.
-		var hits, misses int64
-		if err := h.store.QueryRowContext(ctx,
-			`SELECT COALESCE(SUM(hit_count), 0) FROM semantic_cache`).Scan(&hits); err == nil {
-			_ = h.store.QueryRowContext(ctx,
-				`SELECT COUNT(*) FROM semantic_cache`).Scan(&misses)
-			total := hits + misses
-			if total > 0 {
-				rate := float64(hits) / float64(total) * 100
-				fmt.Fprintf(&b, "Cache: %.1f%% hit rate (%d entries)\n", rate, misses)
-			}
-		}
-
 		// Wallet balance.
 		var balance string
 		if err := h.store.QueryRowContext(ctx,

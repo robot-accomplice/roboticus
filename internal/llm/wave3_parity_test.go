@@ -1,7 +1,6 @@
 package llm
 
 import (
-	"context"
 	"math"
 	"testing"
 	"time"
@@ -70,63 +69,6 @@ func TestSelectByMetascoreWeighted_Empty(t *testing.T) {
 		t.Errorf("expected nil for empty profiles, got %v", winner)
 	}
 }
-
-// ─── 2. Semantic cache lookup ───
-
-func TestGetSemantic_HitAboveThreshold(t *testing.T) {
-	cfg := DefaultCacheConfig()
-	c := NewCache(cfg, nil, nil)
-
-	resp := &Response{Content: "cached answer", Model: "test"}
-	embedding := []float64{1.0, 0.0, 0.0}
-
-	c.PutWithEmbedding(context.Background(), &Request{Model: "test", Messages: []Message{{Role: "user", Content: "q"}}}, resp, embedding)
-
-	// Same embedding should hit.
-	got, ok := c.GetSemantic(context.Background(), []float64{1.0, 0.0, 0.0}, 0.9)
-	if !ok || got == nil {
-		t.Fatal("expected semantic hit")
-	}
-	if got.Content != "cached answer" {
-		t.Errorf("got %q, want 'cached answer'", got.Content)
-	}
-}
-
-func TestGetSemantic_MissBelowThreshold(t *testing.T) {
-	cfg := DefaultCacheConfig()
-	c := NewCache(cfg, nil, nil)
-
-	resp := &Response{Content: "cached", Model: "test"}
-	c.PutWithEmbedding(context.Background(), &Request{Model: "test", Messages: []Message{{Role: "user", Content: "q"}}}, resp, []float64{1.0, 0.0, 0.0})
-
-	// Orthogonal embedding should miss.
-	_, ok := c.GetSemantic(context.Background(), []float64{0.0, 1.0, 0.0}, 0.9)
-	if ok {
-		t.Error("expected semantic miss for orthogonal vector")
-	}
-}
-
-func TestCosineSimilarity(t *testing.T) {
-	// Identical vectors.
-	sim := cosineSimilarity([]float64{1, 0}, []float64{1, 0})
-	if math.Abs(sim-1.0) > 1e-9 {
-		t.Errorf("identical vectors: got %f, want 1.0", sim)
-	}
-
-	// Orthogonal vectors.
-	sim = cosineSimilarity([]float64{1, 0}, []float64{0, 1})
-	if math.Abs(sim) > 1e-9 {
-		t.Errorf("orthogonal vectors: got %f, want 0.0", sim)
-	}
-
-	// Different lengths.
-	sim = cosineSimilarity([]float64{1, 0}, []float64{1, 0, 0})
-	if sim != 0 {
-		t.Errorf("different dimensions: got %f, want 0.0", sim)
-	}
-}
-
-// ─── 3. Intent-class quality tracking ───
 
 func TestIntentQualityTracker_RecordAndEstimate(t *testing.T) {
 	iq := NewIntentQualityTracker(10)

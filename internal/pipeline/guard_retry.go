@@ -231,7 +231,7 @@ func retryWithGuardsDetailed(
 			return run, core.NewError(core.ErrPolicy, guardResult.BlockReason)
 		}
 		if projected, ok := projectCountOnlyResultFromToolEvidence(guardResult.Content, guardCtx); ok {
-			projectedResult := applyGuardChainWithOptionalContext(guards, projected, guardCtx)
+			projectedResult := applyGuardChainWithOptionalContext(guards, projected, evidenceProjectionContext(guardCtx))
 			run.Content = projectedResult.Content
 			run.FinalGuardResult = projectedResult
 			if attempt == 0 {
@@ -246,7 +246,7 @@ func retryWithGuardsDetailed(
 			guardResult = projectedResult
 		}
 		if projected, ok := projectWebReadResultFromToolEvidence(guardResult, guardCtx); ok {
-			projectedResult := applyGuardChainWithOptionalContext(guards, projected, guardCtx)
+			projectedResult := applyGuardChainWithOptionalContext(guards, projected, evidenceProjectionContext(guardCtx))
 			run.Content = projectedResult.Content
 			run.FinalGuardResult = projectedResult
 			if attempt == 0 {
@@ -615,4 +615,16 @@ func applyGuardChainWithOptionalContext(guards *GuardChain, content string, guar
 		return guards.ApplyFullWithContext(content, guardCtx)
 	}
 	return guards.ApplyFull(content)
+}
+
+// evidenceProjectionContext clones a guard context for re-validating
+// framework-projected evidence content, so provenance-sensitive guards (the
+// raw-echo check) can distinguish projected evidence from model output.
+func evidenceProjectionContext(ctx *GuardContext) *GuardContext {
+	if ctx == nil {
+		return nil
+	}
+	clone := *ctx
+	clone.EvidenceProjectionPass = true
+	return &clone
 }

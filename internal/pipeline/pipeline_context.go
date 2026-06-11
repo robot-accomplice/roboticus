@@ -34,6 +34,5 @@ type pipelineContext struct {
 	policy           TurnEnvelopePolicy
 	memoryBlock      string
 	delegationResult string
-	cacheFingerprint string
 	secClaim         core.SecurityClaim
 }

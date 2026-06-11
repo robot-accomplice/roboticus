@@ -24,7 +24,6 @@ type GuardSetPreset int
 
 const (
 	GuardSetFull   GuardSetPreset = iota // All guards (10)
-	GuardSetCached                       // Guards for cache hits
 	GuardSetStream                       // Reduced set for SSE (6)
 	GuardSetNone                         // No guards
 )
@@ -61,8 +60,6 @@ type Config struct {
 	// Inference.
 	InferenceMode InferenceMode
 	GuardSet      GuardSetPreset // Guard set for fresh inference
-	CacheGuardSet GuardSetPreset // Guard set for cached responses
-	CacheEnabled  bool
 
 	// Authority.
 	AuthorityMode AuthorityMode
@@ -117,8 +114,6 @@ func PresetAPI() Config {
 		ShortFollowupExpansion: true,
 		InferenceMode:          InferenceStandard,
 		GuardSet:               GuardSetFull,
-		CacheGuardSet:          GuardSetCached,
-		CacheEnabled:           true,
 		AuthorityMode:          AuthorityAPIKey,
 		BudgetTier:             1, // L1: standard
 		PostTurnIngest:         true,
@@ -192,8 +187,6 @@ func PresetStreaming() Config {
 		ShortFollowupExpansion: true,
 		InferenceMode:          InferenceStreaming,
 		GuardSet:               GuardSetStream,
-		CacheGuardSet:          GuardSetNone,
-		CacheEnabled:           true,
 		AuthorityMode:          AuthorityAPIKey,
 		BudgetTier:             1, // L1: standard
 		PostTurnIngest:         true,
@@ -224,8 +217,6 @@ func PresetChannel(platform string) Config {
 		ShortFollowupExpansion: true,
 		InferenceMode:          InferenceStandard,
 		GuardSet:               GuardSetFull,
-		CacheGuardSet:          GuardSetCached,
-		CacheEnabled:           true,
 		AuthorityMode:          AuthorityChannel,
 		BudgetTier:             1,    // L1: channel minimum
 		BotCommandDispatch:     true, // Channels support /help, /status, /tools, /whoami
@@ -261,8 +252,6 @@ func PresetCron() Config {
 		ShortFollowupExpansion: false,
 		InferenceMode:          InferenceStandard,
 		GuardSet:               GuardSetFull,
-		CacheGuardSet:          GuardSetCached,
-		CacheEnabled:           true,
 		AuthorityMode:          AuthoritySelfGen,
 		BudgetTier:             0, // L0: minimal (cron tasks are self-contained)
 		PostTurnIngest:         true,

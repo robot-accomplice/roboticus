@@ -373,19 +373,6 @@ CREATE TABLE IF NOT EXISTS inference_costs (
 );
 CREATE INDEX IF NOT EXISTS idx_inference_costs_time ON inference_costs(created_at DESC);
 
-CREATE TABLE IF NOT EXISTS semantic_cache (
-    id TEXT PRIMARY KEY,
-    prompt_hash TEXT NOT NULL,
-    embedding BLOB,
-    response TEXT NOT NULL,
-    model TEXT NOT NULL,
-    tokens_saved INTEGER NOT NULL DEFAULT 0,
-    hit_count INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    expires_at TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_cache_hash ON semantic_cache(prompt_hash);
-
 CREATE TABLE IF NOT EXISTS identity (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL

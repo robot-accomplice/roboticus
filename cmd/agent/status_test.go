@@ -50,8 +50,8 @@ func TestStatusCmd_LocalSnapshot(t *testing.T) {
 	if snapshot.CronJobs != 2 || snapshot.CronFailed != 1 {
 		t.Fatalf("cron = %d/%d failed, want 2/1", snapshot.CronJobs, snapshot.CronFailed)
 	}
-	if snapshot.CacheHitRatePct != 50 {
-		t.Fatalf("cache hit rate = %.1f, want 50.0", snapshot.CacheHitRatePct)
+	if snapshot.CacheHitRatePct != 0 {
+		t.Fatalf("cache hit rate = %.1f, want 0 (semantic cache removed in v1.1.1)", snapshot.CacheHitRatePct)
 	}
 	if snapshot.WalletBalance != 12.5 {
 		t.Fatalf("wallet balance = %.2f, want 12.50", snapshot.WalletBalance)

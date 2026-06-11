@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 )
 
 // ---------------------------------------------------------------------------
@@ -683,83 +682,6 @@ func TestService_Stream_WithMockProvider(t *testing.T) {
 	}
 }
 
-func TestService_Stream_CacheHit(t *testing.T) {
-	svc, _ := NewService(ServiceConfig{
-		Providers: []Provider{{Name: "dummy", URL: "http://dummy", Format: FormatOpenAI, IsLocal: true}},
-		Primary:   "dummy",
-		Cache:     CacheConfig{Enabled: true, MaxEntries: 100, TTL: time.Hour},
-	}, nil)
-
-	// Pre-populate cache. Stream sets req.Stream=true before Get, but hashRequest
-	// does not include the Stream field, so the hash matches.
-	req := &Request{Model: "gpt-4", Messages: []Message{{Role: "user", Content: "Explain how cached responses are streamed back to the caller"}}}
-	svc.cache.Put(context.Background(), req, &Response{Content: "cached-stream"})
-
-	chunks, errs := svc.Stream(context.Background(), &Request{
-		Model: "gpt-4", Messages: []Message{{Role: "user", Content: "Explain how cached responses are streamed back to the caller"}},
-	})
-
-	var content strings.Builder
-	for chunk := range chunks {
-		content.WriteString(chunk.Delta)
-	}
-	select {
-	case err := <-errs:
-		if err != nil {
-			t.Errorf("error: %v", err)
-		}
-	default:
-	}
-	if content.String() != "cached-stream" {
-		t.Errorf("cached stream = %q", content.String())
-	}
-}
-
-func TestService_Stream_NoEscalateSkipsCache(t *testing.T) {
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.WriteHeader(200)
-		_, _ = fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"fresh-stream\"}}]}\n\n")
-		_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
-	}))
-	defer ts.Close()
-
-	client, _ := NewClientWithHTTP(&Provider{
-		Name: "stream-nocache", URL: ts.URL, Format: FormatOpenAI,
-	}, ts.Client())
-
-	svc, _ := NewService(ServiceConfig{
-		Providers: []Provider{{Name: "stream-nocache", URL: ts.URL, Format: FormatOpenAI}},
-		Primary:   "stream-nocache",
-		Cache:     CacheConfig{Enabled: true, MaxEntries: 100, TTL: time.Hour},
-	}, nil)
-	svc.providers["stream-nocache"] = client
-
-	req := &Request{Model: "gpt-4", Messages: []Message{{Role: "user", Content: "stream-no-cache"}}}
-	svc.cache.Put(context.Background(), req, &Response{Content: "cached-stream"})
-
-	chunks, errs := svc.Stream(context.Background(), &Request{
-		Model:      "gpt-4",
-		Messages:   []Message{{Role: "user", Content: "stream-no-cache"}},
-		NoEscalate: true,
-	})
-
-	var content strings.Builder
-	for chunk := range chunks {
-		content.WriteString(chunk.Delta)
-	}
-	select {
-	case err := <-errs:
-		if err != nil {
-			t.Fatalf("stream error: %v", err)
-		}
-	default:
-	}
-	if content.String() != "fresh-stream" {
-		t.Fatalf("content = %q, want fresh-stream", content.String())
-	}
-}
-
 func TestService_Stream_NoProviders(t *testing.T) {
 	svc, _ := NewService(ServiceConfig{}, nil)
 
@@ -1037,67 +959,6 @@ func TestClassifier_EmbedText_NilEmbedder(t *testing.T) {
 
 // ---------------------------------------------------------------------------
 // Cache: eviction, tool-aware TTL (cache.go:127,156,65)
-// ---------------------------------------------------------------------------
-
-func TestCache_PutEviction(t *testing.T) {
-	c := NewCache(CacheConfig{Enabled: true, MaxEntries: 2, TTL: time.Hour}, nil, nil)
-	ctx := context.Background()
-
-	// Distinct topics so the L1 n-gram semantic fallback cannot match an evicted
-	// entry against a surviving sibling (which would mask the LFU assertion).
-	r1 := &Request{Model: "m", Messages: []Message{{Role: "user", Content: "Explain how TCP congestion control avoids network collapse"}}}
-	r2 := &Request{Model: "m", Messages: []Message{{Role: "user", Content: "Describe the lifecycle of a butterfly during springtime"}}}
-	r3 := &Request{Model: "m", Messages: []Message{{Role: "user", Content: "Summarize the plot of a classic detective mystery novel"}}}
-
-	c.Put(ctx, r1, &Response{Content: "resp1"})
-	c.Put(ctx, r2, &Response{Content: "resp2"})
-
-	// Access r1 multiple times to increase its hit count.
-	c.Get(ctx, r1)
-	c.Get(ctx, r1)
-
-	// r2 has 0 hits, r1 has 2 hits. Adding r3 should evict r2 (LFU).
-	c.Put(ctx, r3, &Response{Content: "resp3"})
-
-	// r1 should survive (high hits).
-	if c.Get(ctx, r1) == nil {
-		t.Error("r1 should survive eviction (high hit count)")
-	}
-	// r2 should be evicted (0 hits, lowest).
-	if c.Get(ctx, r2) != nil {
-		t.Error("r2 should have been evicted (LFU)")
-	}
-	// After adding r3 (hits=0) and evicting r2, we have r1 + r3 = 2 entries.
-	// But r3 also has 0 hits and might have been evicted instead of r2.
-	// The eviction picks the first LFU entry in order, which is r2 (added before r3).
-}
-
-func TestCache_ToolAwareTTL(t *testing.T) {
-	c := NewCache(CacheConfig{MaxEntries: 100, TTL: 400 * time.Millisecond}, nil, nil)
-	ctx := context.Background()
-
-	// Request with tools should have TTL/4 = 100ms.
-	req := &Request{
-		Model:    "m",
-		Messages: []Message{{Role: "user", Content: "Describe how tool-aware TTL expires cached entries early"}},
-		Tools:    []ToolDef{{Type: "function", Function: ToolFuncDef{Name: "t"}}},
-	}
-	c.Put(ctx, req, &Response{Content: "tool-response"})
-
-	// Immediately should hit.
-	if c.Get(ctx, req) == nil {
-		t.Error("should hit immediately")
-	}
-
-	// Wait for tool TTL to expire (TTL/4 = 100ms).
-	time.Sleep(150 * time.Millisecond)
-	if c.Get(ctx, req) != nil {
-		t.Error("tool cache should have expired")
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Service.Complete with local provider escalation path
 // ---------------------------------------------------------------------------
 
 func TestService_Complete_LocalEscalation(t *testing.T) {

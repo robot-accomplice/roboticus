@@ -262,7 +262,6 @@ func (h *HippocampusRegistry) SyncBuiltinTables(ctx context.Context) error {
 		{"cron_jobs", "Scheduled jobs", `["id","name","description","enabled","schedule_kind","schedule_expr","schedule_every_ms","schedule_tz","agent_id","session_target","payload_json","delivery_mode","delivery_channel","delivery_recipient","last_run_at","last_status","next_run_at"]`, false},
 		{"cron_runs", "Job execution history", `["id","job_id","status","duration_ms","error_msg","timestamp"]`, false},
 		{"inference_costs", "LLM inference cost tracking", `["id","model","provider","tokens_in","tokens_out","cost","tier","cached","created_at"]`, false},
-		{"semantic_cache", "LLM response cache", `["id","prompt_hash","embedding","response","model","tokens_saved","hit_count","created_at","updated_at"]`, false},
 		{"delivery_queue", "Outbound message delivery", `["id","channel","recipient_id","content","idempotency_key","status","attempts","max_attempts","next_retry_at","last_error","created_at"]`, false},
 		{"sub_agents", "Registered sub-agents", `["id","name","display_name","model","fallback_models_json","role","description","skills_json","enabled","created_at"]`, false},
 		{"embeddings", "Vector embeddings", `["id","source_table","source_id","content_preview","embedding_blob","dimensions","created_at"]`, false},

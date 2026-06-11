@@ -10,7 +10,6 @@ func TestGuardRegistry_Chain(t *testing.T) {
 	}{
 		{"full set", GuardSetFull, 30},
 		{"stream set", GuardSetStream, 8},
-		{"cached set", GuardSetCached, 27}, // Includes Go-only additive guards such as placeholder_content
 		{"none set", GuardSetNone, 0},
 	}
 	for _, tt := range tests {
@@ -54,17 +53,13 @@ func TestPipeline_GuardsForPreset_UsesRegistryWhenNoCustomGuards(t *testing.T) {
 	pipe := New(PipelineDeps{})
 
 	full := pipe.guardsForPreset(GuardSetFull)
-	cached := pipe.guardsForPreset(GuardSetCached)
 	stream := pipe.guardsForPreset(GuardSetStream)
 
-	if full == nil || cached == nil || stream == nil {
+	if full == nil || stream == nil {
 		t.Fatal("expected preset guard chains to resolve from registry")
 	}
 	if full.Len() != NewDefaultGuardRegistry().Chain(GuardSetFull).Len() {
 		t.Fatalf("full preset len = %d, want registry len %d", full.Len(), NewDefaultGuardRegistry().Chain(GuardSetFull).Len())
-	}
-	if cached.Len() != NewDefaultGuardRegistry().Chain(GuardSetCached).Len() {
-		t.Fatalf("cached preset len = %d, want registry len %d", cached.Len(), NewDefaultGuardRegistry().Chain(GuardSetCached).Len())
 	}
 	if stream.Len() != NewDefaultGuardRegistry().Chain(GuardSetStream).Len() {
 		t.Fatalf("stream preset len = %d, want registry len %d", stream.Len(), NewDefaultGuardRegistry().Chain(GuardSetStream).Len())
@@ -81,7 +76,7 @@ func TestPipeline_GuardsForPreset_PreservesCustomGuardChains(t *testing.T) {
 	if got := pipe.guardsForPreset(GuardSetFull); got != custom {
 		t.Fatal("custom guard chain should be preserved for explicit pipeline deps")
 	}
-	if got := pipe.guardsForPreset(GuardSetCached); got != custom {
+	if got := pipe.guardsForPreset(GuardSetStream); got != custom {
 		t.Fatal("custom guard chain should be preserved across presets for explicit pipeline deps")
 	}
 	if got := pipe.guardsForPreset(GuardSetNone); got != nil {

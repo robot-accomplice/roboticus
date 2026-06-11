@@ -37,7 +37,7 @@ func TestPipelinePromptSender_UsesBenchmarkPreset(t *testing.T) {
 	if runner.input.ModelOverride != "provider/model" {
 		t.Fatalf("model override = %q, want provider/model", runner.input.ModelOverride)
 	}
-	if !runner.input.NoCache || !runner.input.NoEscalate {
-		t.Fatalf("benchmark sender must disable cache and escalation: %#v", runner.input)
+	if !runner.input.NoEscalate {
+		t.Fatalf("benchmark sender must disable escalation: %#v", runner.input)
 	}
 }

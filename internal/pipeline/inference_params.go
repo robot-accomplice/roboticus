@@ -22,8 +22,7 @@ type InferenceParams struct {
 	TokensOut int `json:"tokens_out,omitempty"`
 
 	// ReAct loop metadata.
-	ReactTurns int  `json:"react_turns,omitempty"` // Number of ReAct loop iterations
-	FromCache  bool `json:"from_cache,omitempty"`  // Response came from semantic cache
+	ReactTurns int `json:"react_turns,omitempty"` // Number of ReAct loop iterations
 
 	// Guard chain results.
 	GuardViolations []string `json:"guard_violations,omitempty"` // Guards that flagged the response

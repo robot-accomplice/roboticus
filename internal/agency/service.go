@@ -3,6 +3,9 @@ package agency
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
+	"time"
 
 	"roboticus/internal/core"
 )
@@ -23,6 +26,36 @@ type EvaluationAuditStore interface {
 	RecordEvaluation(ctx context.Context, evaluation EvaluationRecord, cfg core.AgencyConfig) (string, error)
 }
 
+// DecisionHistoryStore lets the service consult prior decisions for a
+// candidate so evaluation has memory: a candidate is not re-decided inside the
+// cooldown window, and one that has burned its executed-attempt budget without
+// resolution is PARKED instead of being re-investigated forever. Timestamps
+// are exchanged as stored datetime strings (SQLite format or RFC3339).
+type DecisionHistoryStore interface {
+	DecisionCount(ctx context.Context, candidateID string, since string) (int, error)
+	ExecutedAttemptCount(ctx context.Context, candidateID string, since string) (int, error)
+	LastParkedAt(ctx context.Context, candidateID string) (string, bool, error)
+}
+
+// OutcomeParked marks a decision recorded when the attempt budget parks a
+// candidate. The daemon notifies the operator once per parking event; parked
+// candidates are skipped silently until the retry horizon passes.
+const OutcomeParked = "parked"
+
+const storedTimeLayout = "2006-01-02 15:04:05"
+
+func formatStoredTime(t time.Time) string { return t.UTC().Format(storedTimeLayout) }
+
+func parseStoredTime(value string) (time.Time, bool) {
+	value = strings.TrimSpace(value)
+	for _, layout := range []string{storedTimeLayout, time.RFC3339, "2006-01-02T15:04:05.999-07:00"} {
+		if t, err := time.Parse(layout, value); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
+}
+
 type EvaluationResult struct {
 	Decision Decision `json:"decision"`
 	AuditID  string   `json:"audit_id"`
@@ -38,6 +71,7 @@ type Service struct {
 	providers []CandidateProvider
 	audit     AuditStore
 	policy    Policy
+	now       func() time.Time
 }
 
 func NewService(cfg core.AgencyConfig, audit AuditStore, providers ...CandidateProvider) *Service {
@@ -46,6 +80,7 @@ func NewService(cfg core.AgencyConfig, audit AuditStore, providers ...CandidateP
 		providers: providers,
 		audit:     audit,
 		policy:    NewPolicy(cfg),
+		now:       time.Now,
 	}
 }
 
@@ -85,6 +120,12 @@ func (s *Service) EvaluateDetailed(ctx context.Context) (EvaluationSummary, erro
 			if !agencyLevelAllows(s.cfg.AgencyLevel, candidate.MinimumAgencyLevel) {
 				providerEval.SkippedByAgencyLevel++
 				continue
+			}
+			switch s.candidateBudgetGate(ctx, candidate, &providerEval, &summary) {
+			case gateSkip:
+				continue
+			case gateError:
+				return summary, errors.New("agency decision history lookup failed")
 			}
 			decision := s.policy.Classify(candidate)
 			outcome := outcomeForDisposition(decision.Disposition)
@@ -184,4 +225,92 @@ func (s *Service) recordEvaluation(ctx context.Context, summary *EvaluationSumma
 	}
 	summary.AuditID = id
 	return nil
+}
+
+type budgetGateOutcome int
+
+const (
+	gateProceed budgetGateOutcome = iota
+	gateSkip
+	gateError
+)
+
+// candidateBudgetGate gives evaluation memory of prior decisions. Order:
+// parked-window skip (silent), cooldown skip (silent, stops per-cycle audit
+// bloat), attempt-budget parking (records ONE parked decision and emits one
+// parked result for operator notification). History errors fail the
+// evaluation loudly rather than silently re-opening the runaway-loop class.
+func (s *Service) candidateBudgetGate(ctx context.Context, candidate CandidateAction, providerEval *ProviderEvaluation, summary *EvaluationSummary) budgetGateOutcome {
+	history, ok := s.audit.(DecisionHistoryStore)
+	if !ok {
+		return gateProceed
+	}
+	now := s.now()
+
+	if s.cfg.ParkRetryAfterHours > 0 {
+		parkedAt, parked, err := history.LastParkedAt(ctx, candidate.ID)
+		if err != nil {
+			return gateError
+		}
+		if parked {
+			if at, ok := parseStoredTime(parkedAt); ok &&
+				now.Before(at.Add(time.Duration(s.cfg.ParkRetryAfterHours)*time.Hour)) {
+				providerEval.SkippedParked++
+				return gateSkip
+			}
+		}
+	}
+
+	if s.cfg.DecisionCooldownMinutes > 0 {
+		since := formatStoredTime(now.Add(-time.Duration(s.cfg.DecisionCooldownMinutes) * time.Minute))
+		count, err := history.DecisionCount(ctx, candidate.ID, since)
+		if err != nil {
+			return gateError
+		}
+		if count > 0 {
+			providerEval.SkippedCooldown++
+			return gateSkip
+		}
+	}
+
+	if s.cfg.MaxCandidateAttempts > 0 {
+		windowHours := s.cfg.AttemptWindowHours
+		if windowHours <= 0 {
+			windowHours = 24
+		}
+		since := formatStoredTime(now.Add(-time.Duration(windowHours) * time.Hour))
+		attempts, err := history.ExecutedAttemptCount(ctx, candidate.ID, since)
+		if err != nil {
+			return gateError
+		}
+		if attempts >= s.cfg.MaxCandidateAttempts {
+			decision := Decision{
+				CandidateID: strings.TrimSpace(candidate.ID),
+				Summary:     strings.TrimSpace(candidate.Summary),
+				Scope:       strings.TrimSpace(candidate.Scope),
+				ActionClass: strings.TrimSpace(candidate.ActionClass),
+				Disposition: DispositionObserveOnly,
+				Reason: fmt.Sprintf(
+					"parked after %d executed attempts within %dh without resolution; will not retry before %dh pass — address or dismiss the underlying item to revive it",
+					attempts, windowHours, s.cfg.ParkRetryAfterHours),
+				EvidenceRefs: append([]string(nil), candidate.EvidenceRefs...),
+			}
+			auditID := ""
+			if s.audit != nil {
+				id, err := s.audit.RecordDecision(ctx, decision, s.cfg, OutcomeParked)
+				if err != nil {
+					return gateError
+				}
+				auditID = id
+			}
+			providerEval.Parked++
+			summary.Results = append(summary.Results, EvaluationResult{
+				Decision: decision,
+				AuditID:  auditID,
+				Outcome:  OutcomeParked,
+			})
+			return gateSkip
+		}
+	}
+	return gateProceed
 }

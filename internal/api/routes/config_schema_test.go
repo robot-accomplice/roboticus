@@ -204,16 +204,16 @@ func TestGetConfigSchema(t *testing.T) {
 	// Verify boolean type.
 	var cacheEnabled *SchemaField
 	for i, f := range result.Fields {
-		if f.Name == "cache.enabled" {
+		if f.Name == "cache.prompt_compression" {
 			cacheEnabled = &result.Fields[i]
 			break
 		}
 	}
 	if cacheEnabled == nil {
-		t.Fatal("expected cache.enabled field in schema")
+		t.Fatal("expected cache.prompt_compression field in schema")
 	}
 	if cacheEnabled.Type != "boolean" {
-		t.Errorf("cache.enabled type = %q, want boolean", cacheEnabled.Type)
+		t.Errorf("cache.prompt_compression type = %q, want boolean", cacheEnabled.Type)
 	}
 
 	// Verify float type.

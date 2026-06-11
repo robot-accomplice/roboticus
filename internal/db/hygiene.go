@@ -48,6 +48,10 @@ type HygieneReport struct {
 
 	VolatileToolEventStaled      int64 `json:"volatile_tool_event_staled"`
 	VolatileToolEventQuarantined int64 `json:"volatile_tool_event_quarantined"`
+
+	AgencyAccretionPruned       int64 `json:"agency_accretion_pruned"`
+	AgencyChurnQuestionsRemoved int64 `json:"agency_churn_questions_removed"`
+	AgencyDecisionsPruned       int64 `json:"agency_decisions_pruned"`
 }
 
 // RunHygiene runs the operator-grade memory/state hygiene repairs as a single
@@ -74,7 +78,82 @@ func (s *Store) RunHygiene(ctx context.Context, retentionDays int, now time.Time
 	if r.PurgedQuarantine, err = s.PurgeExpiredMechanicQuarantine(ctx, now); err != nil {
 		return r, err
 	}
+	if r.AgencyAccretionPruned, r.AgencyChurnQuestionsRemoved, r.AgencyDecisionsPruned, err = s.repairAgencyChurnArtifacts(ctx, retentionDays, now); err != nil {
+		return r, err
+	}
 	return r, nil
+}
+
+// repairAgencyChurnArtifacts heals the agency runaway-loop damage class
+// (recorded 2026-06-11: one junk unresolved_question drove an investigation
+// every cadence tick, accreting duplicate 'tool-fact:' working-memory rows and
+// 23k audit decisions). Three repairs, signature-based rather than
+// content-specific:
+//  1. duplicate 'tool-fact:' working-memory accretions collapse to the newest
+//     row per (content);
+//  2. unresolved_question rows whose agency candidate has exhausted the
+//     executed-attempt budget are removed together with their remaining
+//     derivative accretion;
+//  3. agency_decisions audit rows past retention are pruned, except 'parked'
+//     markers, which the evaluation gate still consults.
+func (s *Store) repairAgencyChurnArtifacts(ctx context.Context, retentionDays int, now time.Time) (accretionPruned, questionsRemoved, decisionsPruned int64, err error) {
+	if retentionDays <= 0 {
+		retentionDays = core.DefaultMechanicQuarantineRetentionDays
+	}
+
+	res, err := s.ExecContext(ctx, `
+		DELETE FROM working_memory
+		 WHERE content LIKE 'tool-fact: %'
+		   AND id NOT IN (
+		     SELECT id FROM working_memory wm
+		      WHERE wm.content LIKE 'tool-fact: %'
+		        AND wm.created_at = (
+		          SELECT MAX(created_at) FROM working_memory dup WHERE dup.content = wm.content
+		        )
+		      GROUP BY wm.content
+		   )`)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	accretionPruned, _ = res.RowsAffected()
+
+	const exhaustedQuestions = `
+		SELECT q.id FROM working_memory q
+		 WHERE q.entry_type = 'unresolved_question'
+		   AND (
+		     SELECT COUNT(*) FROM agency_decisions d
+		      WHERE d.candidate_id = 'memory-diagnose-' || q.id
+		        AND d.outcome = 'executed'
+		   ) >= ?`
+
+	res, err = s.ExecContext(ctx, `
+		DELETE FROM working_memory
+		 WHERE content IN (
+		   SELECT 'tool-fact: ' || q.content FROM working_memory q WHERE q.id IN (`+exhaustedQuestions+`)
+		 )`, core.DefaultAgencyMaxCandidateAttempts)
+	if err != nil {
+		return accretionPruned, 0, 0, err
+	}
+	linked, _ := res.RowsAffected()
+	accretionPruned += linked
+
+	res, err = s.ExecContext(ctx,
+		`DELETE FROM working_memory WHERE id IN (`+exhaustedQuestions+`)`,
+		core.DefaultAgencyMaxCandidateAttempts)
+	if err != nil {
+		return accretionPruned, 0, 0, err
+	}
+	questionsRemoved, _ = res.RowsAffected()
+
+	cutoff := now.AddDate(0, 0, -retentionDays).UTC().Format("2006-01-02 15:04:05")
+	res, err = s.ExecContext(ctx, `
+		DELETE FROM agency_decisions
+		 WHERE created_at < ? AND outcome != 'parked'`, cutoff)
+	if err != nil {
+		return accretionPruned, questionsRemoved, 0, err
+	}
+	decisionsPruned, _ = res.RowsAffected()
+	return accretionPruned, questionsRemoved, decisionsPruned, nil
 }
 
 func (s *Store) repairOrphanReactTraces(ctx context.Context) (int64, error) {

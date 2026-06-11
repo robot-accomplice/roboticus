@@ -4,6 +4,52 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1] - 2026-06-11
+
+Hotfix release. Both fixes were diagnosed from recorded state during a live
+incident on release day (a stale dev-server process squatting the API port plus
+a cache-replayed stale directive answering a greeting).
+
+### Fixed
+
+- The daemon now FAILS LOUD when its API address cannot bind (or the API
+  server later terminates): previously it logged one error and kept running
+  half-alive — channels and agency up while clients silently reached whatever
+  process owned the port (a split-brain with two live agents).
+
+### Added
+
+- Agency candidate attempt budget and parking: evaluation now has memory of
+  prior decisions. A candidate is not re-decided inside a cooldown window
+  (stops per-cycle audit bloat — production had accreted 23,015 decisions for
+  one junk candidate and 1,226 per stuck scheduler candidate), and one that
+  has burned its executed-attempt budget without resolution is PARKED with a
+  single operator notification instead of being re-investigated every cadence
+  tick forever. Config: `decision_cooldown_minutes`, `max_candidate_attempts`,
+  `attempt_window_hours`, `park_retry_after_hours` (zero disables).
+- A new hygiene repair class heals the accumulated churn damage on every
+  install: duplicate `tool-fact:` working-memory accretions collapse, junk
+  unresolved-questions whose candidate exhausted its budget are removed, and
+  aged agency audit rows are pruned (parked markers survive).
+- `RunHygiene` now also runs on a daily cadence inside the maintenance
+  heartbeat, so all shipped repair classes reach every install automatically —
+  previously hygiene only ran when an operator invoked `mechanic --repair` by
+  hand.
+
+### Removed
+
+- The semantic response cache is removed entirely: the pipeline cache stage,
+  the llm-layer two-tier cache, the `semantic_cache` table (migration 065),
+  the maintenance eviction task, and the cached guard preset. Production data
+  showed it was harmful and valueless: zero entries stored since 2026-04-16,
+  `tokens_saved = 0` lifetime, and an entirely pathological replay population
+  (greeting/ack replays, a stale clock reading served 11 times, and the
+  incident's stale-directive-to-a-greeting replay). Behavioral soaks always
+  wiped the cache, so all certified behavior was already cache-off. The
+  `no_cache` request field is accepted and ignored for wire compatibility;
+  cache stats surfaces keep their shape and truthfully report zero. In-flight
+  request deduplication (a concurrency concern) is retained.
+
 ## [1.1.0] - 2026-06-11
 
 First minor release after the 1.0.x stabilization line. Theme: agent efficacy

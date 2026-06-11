@@ -32,8 +32,8 @@ func TestDefaultConfig_Memory(t *testing.T) {
 
 func TestDefaultConfig_Cache(t *testing.T) {
 	cfg := DefaultConfig()
-	if cfg.Cache.TTLSeconds <= 0 {
-		t.Error("cache TTL should be positive")
+	if cfg.Cache.CompressionTargetRatio <= 0 {
+		t.Error("compression target ratio should be positive")
 	}
 }
 

@@ -329,9 +329,7 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 			}
 			// Determine chain type based on guard set config.
 			chainType := "full"
-			if cfg.GuardSet == GuardSetCached {
-				chainType = "cached"
-			} else if cfg.InferenceMode == InferenceStreaming {
+			if cfg.InferenceMode == InferenceStreaming {
 				chainType = "stream"
 			}
 			AnnotateGuardTrace(tr, guardResults, chainType, guardDur)
