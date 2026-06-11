@@ -19,7 +19,7 @@ var migrationsFS embed.FS
 // than the current schema version.
 func (s *Store) runMigrations() error {
 	var currentVersion int
-	err := s.db.QueryRow("SELECT MAX(version) FROM schema_version").Scan(&currentVersion)
+	err := s.writeDB.QueryRow("SELECT MAX(version) FROM schema_version").Scan(&currentVersion)
 	if err != nil {
 		return core.WrapError(core.ErrDatabase, "failed to read schema version", err)
 	}
@@ -60,12 +60,12 @@ func (s *Store) runMigrations() error {
 		}
 
 		sql := string(data)
-		_, err = s.db.Exec(sql)
+		_, err = s.writeDB.Exec(sql)
 		if err != nil {
 			return core.WrapError(core.ErrDatabase, fmt.Sprintf("migration %s failed", name), err)
 		}
 
-		_, err = s.db.Exec("INSERT INTO schema_version (version) VALUES (?)", ver)
+		_, err = s.writeDB.Exec("INSERT INTO schema_version (version) VALUES (?)", ver)
 		if err != nil {
 			return core.WrapError(core.ErrDatabase, fmt.Sprintf("failed to record migration %d", ver), err)
 		}

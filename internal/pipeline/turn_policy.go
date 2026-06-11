@@ -403,6 +403,13 @@ func (p TurnEnvelopePolicy) applyToolPolicy(ctx context.Context, session *Sessio
 		}
 		stats.CandidatesSelected = len(defs)
 	}
+	if session.ReadOnlyToolSurface() {
+		var dropped int
+		if defs, dropped = filterReadOnlyToolDefs(defs); dropped > 0 {
+			stats.CandidatesPruned += dropped
+			stats.CandidatesSelected = len(defs)
+		}
+	}
 	session.SetSelectedToolDefs(defs)
 	return stats, nil
 }

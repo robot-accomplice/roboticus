@@ -468,6 +468,9 @@ type EmailConfig struct {
 	POP3Security string `json:"pop3_security,omitempty" toml:"pop3_security" mapstructure:"pop3_security"`
 	SMTPHost     string `json:"smtp_host" toml:"smtp_host" mapstructure:"smtp_host"`
 	SMTPPort     int    `json:"smtp_port" toml:"smtp_port" mapstructure:"smtp_port"`
+	// SMTPSecurity selects the send-path transport security (auto, tls, plain,
+	// starttls). Local bridges (e.g. Proton Bridge on 127.0.0.1) use starttls.
+	SMTPSecurity string `json:"smtp_security,omitempty" toml:"smtp_security" mapstructure:"smtp_security"`
 	Username     string `json:"username" toml:"username" mapstructure:"username"`
 	// PasswordEnv removed — passwords come from keystore.
 	FromAddress      string   `json:"from_address" toml:"from_address" mapstructure:"from_address"`

@@ -138,7 +138,7 @@ func (pi *PartitionedIndex) EntryCount() int {
 
 // BuildFromStore loads embeddings and routes them to partitions.
 func (pi *PartitionedIndex) BuildFromStore(store *Store) error {
-	rows, err := store.db.Query(
+	rows, err := store.readDB.Query(
 		`SELECT source_table, source_id, content_preview, embedding_blob
 		 FROM embeddings WHERE embedding_blob IS NOT NULL`)
 	if err != nil {

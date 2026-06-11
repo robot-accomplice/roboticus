@@ -3,6 +3,7 @@ package mail
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"fmt"
 	"strings"
 	"time"
@@ -102,7 +103,28 @@ func imapDial(host string, port int, security string) (*imapConn, error) {
 	if scanner.Scan() {
 		log.Trace().Str("greeting", scanner.Text()).Msg("imap")
 	}
-	return &imapConn{conn: conn, scanner: scanner, writer: writer}, nil
+	c := &imapConn{conn: conn, scanner: scanner, writer: writer}
+
+	// STARTTLS: upgrade the plain connection in-protocol. The server sends
+	// nothing between the tagged STARTTLS OK and the client's TLS handshake, so
+	// the buffered scanner does not over-read past the OK line.
+	if wantsStartTLS(security) {
+		if err := imapCommand(c, "STARTTLS"); err != nil {
+			_ = conn.Close()
+			return nil, fmt.Errorf("imap: STARTTLS failed: %w", err)
+		}
+		tlsConn := tls.Client(conn, mailTLSConfig(host))
+		if err := tlsConn.Handshake(); err != nil {
+			_ = conn.Close()
+			return nil, fmt.Errorf("imap: TLS handshake after STARTTLS failed: %w", err)
+		}
+		tlsScanner := bufio.NewScanner(tlsConn)
+		tlsScanner.Buffer(make([]byte, 4096), MaxIMAPLineBytes)
+		c.conn = tlsConn
+		c.scanner = tlsScanner
+		c.writer = bufio.NewWriter(tlsConn)
+	}
+	return c, nil
 }
 
 func (c *imapConn) Close() error {

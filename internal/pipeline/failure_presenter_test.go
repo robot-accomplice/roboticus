@@ -33,6 +33,29 @@ func TestUserVisibleFailureMessage_GuardExhaustedIsPlainAndSanitized(t *testing.
 	}
 }
 
+// A transient SQLite write-lock (SQLITE_BUSY, e.g. a maintenance hygiene run
+// holding the single WAL writer) is infrastructure contention, not a failure of
+// the request. The generic default message reads as "your request failed" and
+// hides the real, transient cause (Rule 13/17). It must be classified honestly
+// and invite a resend, without leaking raw driver detail.
+func TestUserVisibleFailureMessage_DatabaseBusyIsHonestTransient(t *testing.T) {
+	err := core.WrapError(core.ErrLLM, "inference failed",
+		errors.New("database is locked (5) (SQLITE_BUSY)"))
+
+	msg := UserVisibleFailureMessage(err)
+	if !strings.Contains(strings.ToLower(msg), "busy") {
+		t.Fatalf("message = %q, want honest transient-busy explanation", msg)
+	}
+	if strings.Contains(msg, "Something went wrong and we couldn't complete this request.") {
+		t.Fatalf("transient database-busy was masked as a generic request failure: %q", msg)
+	}
+	for _, leaked := range []string{"SQLITE_BUSY", "database is locked"} {
+		if strings.Contains(msg, leaked) {
+			t.Fatalf("message leaked raw driver detail %q: %q", leaked, msg)
+		}
+	}
+}
+
 func TestUserVisibleFailureMessage_GuardExhaustedFramesAttemptCount(t *testing.T) {
 	termErr := NewTerminalFailure(
 		core.WrapError(core.ErrLLM, "inference failed",

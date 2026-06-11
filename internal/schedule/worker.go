@@ -122,11 +122,16 @@ func (w *CronWorker) listEnabledJobs(ctx context.Context) ([]*CronJob, error) {
 	for rows.Next() {
 		var job CronJob
 		var lastRun, nextRun *string
+		var intervalMs *int64
 		if err := rows.Scan(&job.ID, &job.Name, &job.AgentID, &job.Kind, &job.Expression,
-			&job.IntervalMs, &job.PayloadJSON, &job.Enabled, &lastRun, &nextRun,
+			&intervalMs, &job.PayloadJSON, &job.Enabled, &lastRun, &nextRun,
 			&job.RetryCount, &job.MaxRetries, &job.RetryDelayMs,
 			&job.DeliveryMode, &job.DeliveryChannel, &job.DeliveryRecipient); err != nil {
+			w.reportSchedulerErr(err, "list_jobs_scan")
 			continue
+		}
+		if intervalMs != nil {
+			job.IntervalMs = *intervalMs
 		}
 		if lastRun != nil {
 			t, _ := time.Parse(time.RFC3339, *lastRun)

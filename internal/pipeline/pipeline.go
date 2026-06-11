@@ -71,7 +71,13 @@ type Input struct {
 	ChatID        string // channel chat identifier
 	ModelOverride string // force a specific model, bypassing router
 	NoEscalate    bool   // disable routing escalation/fallback contamination for benchmark paths
-	Claim         *ChannelClaimContext
+	// ReadOnlyToolSurface confines the turn's tools to read-only operations.
+	// Set for autonomous agency actions whose approved action class is read-only
+	// (observe/summarize/diagnose) so a summarize/diagnose run cannot reach
+	// state-changing tools (RCA 2026-06-09: a summarize approval spawned
+	// self-funding workflows via orchestrate-subagents/retry-task).
+	ReadOnlyToolSurface bool
+	Claim               *ChannelClaimContext
 }
 
 // Runner is the interface for executing the pipeline.

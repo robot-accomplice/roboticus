@@ -10,6 +10,7 @@ type EmailConfig struct {
 	FromAddress    string   `mapstructure:"from_address"`
 	SMTPHost       string   `mapstructure:"smtp_host"`
 	SMTPPort       int      `mapstructure:"smtp_port"`
+	SMTPSecurity   string   `mapstructure:"smtp_security"`
 	IMAPHost       string   `mapstructure:"imap_host"`
 	IMAPPort       int      `mapstructure:"imap_port"`
 	IMAPSecurity   string   `mapstructure:"imap_security"`
@@ -44,6 +45,7 @@ func NewEmailAdapter(cfg EmailConfig) *EmailAdapter {
 	cfg.SMTPPort = effective.SMTPPort
 	cfg.IMAPPort = effective.IMAPPort
 	cfg.POP3Port = effective.POP3Port
+	cfg.SMTPSecurity = effective.SMTPSecurity
 	cfg.IMAPSecurity = effective.IMAPSecurity
 	cfg.POP3Security = effective.POP3Security
 	cfg.PollInterval = effective.PollInterval
@@ -123,6 +125,7 @@ func mailConfig(cfg EmailConfig) mail.Config {
 		FromAddress:    cfg.FromAddress,
 		SMTPHost:       cfg.SMTPHost,
 		SMTPPort:       cfg.SMTPPort,
+		SMTPSecurity:   cfg.SMTPSecurity,
 		IMAPHost:       cfg.IMAPHost,
 		IMAPPort:       cfg.IMAPPort,
 		IMAPSecurity:   cfg.IMAPSecurity,
@@ -143,6 +146,7 @@ func emailConfig(cfg mail.Config) EmailConfig {
 		FromAddress:    cfg.FromAddress,
 		SMTPHost:       cfg.SMTPHost,
 		SMTPPort:       cfg.SMTPPort,
+		SMTPSecurity:   cfg.SMTPSecurity,
 		IMAPHost:       cfg.IMAPHost,
 		IMAPPort:       cfg.IMAPPort,
 		IMAPSecurity:   cfg.IMAPSecurity,

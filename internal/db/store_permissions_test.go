@@ -122,10 +122,10 @@ func TestOpen_TightensWALSidecarFiles(t *testing.T) {
 	// Force a write so WAL sidecars are actually created. Without a
 	// write, SQLite may not flush a -wal file at all, and the test
 	// would silently skip a meaningful assertion.
-	if _, err := store.db.Exec(`CREATE TABLE IF NOT EXISTS perms_test (id INTEGER PRIMARY KEY)`); err != nil {
+	if _, err := store.writeDB.Exec(`CREATE TABLE IF NOT EXISTS perms_test (id INTEGER PRIMARY KEY)`); err != nil {
 		t.Fatalf("write to force WAL flush: %v", err)
 	}
-	if _, err := store.db.Exec(`INSERT INTO perms_test DEFAULT VALUES`); err != nil {
+	if _, err := store.writeDB.Exec(`INSERT INTO perms_test DEFAULT VALUES`); err != nil {
 		t.Fatalf("insert to force WAL flush: %v", err)
 	}
 

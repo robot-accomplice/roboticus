@@ -187,10 +187,10 @@ func (s *Store) quickCheckConsistentSnapshot(ctx context.Context) ([]string, err
 	defer func() { _ = os.RemoveAll(tmpDir) }()
 
 	snapshotPath := filepath.Join(tmpDir, "state.db")
-	if _, err := s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(PASSIVE)`); err != nil {
+	if _, err := s.writeDB.ExecContext(ctx, `PRAGMA wal_checkpoint(PASSIVE)`); err != nil {
 		log.Debug().Err(err).Msg("database integrity snapshot: passive WAL checkpoint skipped")
 	}
-	if _, err := s.db.ExecContext(ctx, `VACUUM INTO `+sqliteStringLiteral(snapshotPath)); err != nil {
+	if _, err := s.readDB.ExecContext(ctx, `VACUUM INTO `+sqliteStringLiteral(snapshotPath)); err != nil {
 		return nil, fmt.Errorf("create integrity snapshot: %w", err)
 	}
 	return quickCheckDatabaseFile(ctx, snapshotPath)
@@ -237,10 +237,10 @@ func (s *Store) CreateVerifiedBackup(ctx context.Context, opts DatabaseBackupOpt
 	base := filepath.Base(s.dbPath)
 	backupPath := filepath.Join(backupDir, fmt.Sprintf("%s.backup.%s.db", base, stamp))
 
-	if _, err := s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(PASSIVE)`); err != nil {
+	if _, err := s.writeDB.ExecContext(ctx, `PRAGMA wal_checkpoint(PASSIVE)`); err != nil {
 		log.Debug().Err(err).Msg("database backup: passive WAL checkpoint skipped")
 	}
-	if _, err := s.db.ExecContext(ctx, `VACUUM INTO `+sqliteStringLiteral(backupPath)); err != nil {
+	if _, err := s.readDB.ExecContext(ctx, `VACUUM INTO `+sqliteStringLiteral(backupPath)); err != nil {
 		_ = os.Remove(backupPath)
 		return DatabaseBackupReport{}, fmt.Errorf("create database snapshot: %w", err)
 	}

@@ -78,14 +78,58 @@ func (s *Service) Send(_ context.Context, msg OutboundMessage) error {
 	headers.WriteString("Content-Type: text/plain; charset=UTF-8\r\n")
 	headers.WriteString("\r\n")
 
-	addr := fmt.Sprintf("%s:%d", s.cfg.SMTPHost, s.cfg.SMTPPort)
-	auth := smtp.PlainAuth("", s.cfg.Username, s.cfg.Password, s.cfg.SMTPHost)
-	if err := smtp.SendMail(addr, auth, s.cfg.FromAddress, []string{msg.To}, []byte(headers.String()+msg.Body)); err != nil {
+	if err := s.smtpSend(msg.To, headers.String()+msg.Body); err != nil {
 		return fmt.Errorf("email smtp send: %w", err)
 	}
 
 	log.Debug().Str("to", msg.To).Msg("email sent")
 	return nil
+}
+
+// smtpSend delivers one message over a connection dialed with the configured
+// SMTP transport security. STARTTLS (a local bridge such as Proton Bridge)
+// connects plain and upgrades in-protocol; implicit-TLS and plain are dialed
+// directly by dialMailTransport. Authentication runs only over a secured
+// connection (after the STARTTLS upgrade or on an implicit-TLS dial).
+func (s *Service) smtpSend(to, payload string) error {
+	conn, err := dialMailTransport(s.cfg.SMTPHost, s.cfg.SMTPPort, s.cfg.SMTPSecurity)
+	if err != nil {
+		return fmt.Errorf("dial: %w", err)
+	}
+	client, err := smtp.NewClient(conn, s.cfg.SMTPHost)
+	if err != nil {
+		_ = conn.Close()
+		return fmt.Errorf("client: %w", err)
+	}
+	defer func() { _ = client.Close() }()
+
+	if wantsStartTLS(s.cfg.SMTPSecurity) {
+		if err := client.StartTLS(mailTLSConfig(s.cfg.SMTPHost)); err != nil {
+			return fmt.Errorf("starttls: %w", err)
+		}
+	}
+	if s.cfg.Username != "" {
+		if err := client.Auth(smtp.PlainAuth("", s.cfg.Username, s.cfg.Password, s.cfg.SMTPHost)); err != nil {
+			return fmt.Errorf("auth: %w", err)
+		}
+	}
+	if err := client.Mail(s.cfg.FromAddress); err != nil {
+		return fmt.Errorf("mail from: %w", err)
+	}
+	if err := client.Rcpt(to); err != nil {
+		return fmt.Errorf("rcpt to: %w", err)
+	}
+	w, err := client.Data()
+	if err != nil {
+		return fmt.Errorf("data: %w", err)
+	}
+	if _, err := w.Write([]byte(payload)); err != nil {
+		return fmt.Errorf("write body: %w", err)
+	}
+	if err := w.Close(); err != nil {
+		return fmt.Errorf("close body: %w", err)
+	}
+	return client.Quit()
 }
 
 func (s *Service) StartPoller(ctx context.Context) error {

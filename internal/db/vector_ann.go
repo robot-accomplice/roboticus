@@ -356,7 +356,7 @@ func (h *HNSWGraph) Search(query []float32, k int) []VectorSearchResult {
 // BuildFromStore loads all embeddings from the database and batch-inserts them.
 // Holds the write lock once for the entire batch — avoids N lock/unlock cycles.
 func (h *HNSWGraph) BuildFromStore(store *Store) error {
-	rows, err := store.db.Query(
+	rows, err := store.readDB.Query(
 		`SELECT source_table, source_id, content_preview, embedding_blob
 		 FROM embeddings WHERE embedding_blob IS NOT NULL`)
 	if err != nil {
