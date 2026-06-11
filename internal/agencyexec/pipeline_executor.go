@@ -43,6 +43,10 @@ func (e PipelineExecutor) Execute(ctx context.Context, candidate agency.Candidat
 		Platform:  "agency",
 		SenderID:  "agency",
 		ChatID:    "agency",
+		// Confine read-only action classes (observe/summarize/diagnose) to a
+		// read-only tool surface: the policy approved a read-only intent, so
+		// execution must not reach state-changing tools.
+		ReadOnlyToolSurface: agency.IsReadOnlyActionClass(decision.ActionClass),
 	})
 }
 

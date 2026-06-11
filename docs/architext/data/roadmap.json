@@ -155,17 +155,18 @@
     {
       "id": "agency-action-class-tool-confinement",
       "title": "Confine agency-executed actions to tools matching the approved action class, and surface repeatedly blocked agency decisions",
-      "summary": "Recorded 2026-06-09 06:50-07:13 in production state.db: the agency approved 'summarize' (allowed classes: observe/summarize/diagnose) on stale task pg:bot_task:1 — 'Begin self-funding activities', a 2026-02-04 Postgres-era relic — but the executing ReAct loop had the full mutating tool surface and called retry-task on the dead task plus orchestrate-subagents three times (07:09, 07:11, 07:12), creating three new pending self-funding workflows one minute before the cleanup sweep cancelled the seed. The action-class policy gates the decision, not the execution tool surface, so 'summarize' escalates into arbitrary action; the offspring are now themselves the stale pending tasks the next sweep will pick up — a self-sustaining resurrection loop that overrides the operator's explicit instruction to drop self-funding work. Second recorded gap from the same window: queue_scheduler_job catch-up proposals for the starved cron jobs were blocked every ~5 minutes with 'candidate action class is not allowed' and never surfaced to the operator despite notification_policy=every_action — the one mechanism that could have exposed the dead scheduler was silently suppressed. Fix shape: per-action-class tool allowlists enforced at the agency executor level (summarize/diagnose get read-only surfaces), plus operator notification when the same agency proposal is blocked repeatedly. Production cleanup of the three pending zombie workflows and the four finance subagents (created by the agent itself 2026-04-02) is gated on explicit operator authorization — production data mutation.",
+      "summary": "Recorded 2026-06-09 06:50-07:13 in production state.db: the agency approved 'summarize' (allowed classes: observe/summarize/diagnose) on stale task pg:bot_task:1 — 'Begin self-funding activities', a 2026-02-04 Postgres-era relic — but the executing ReAct loop had the full mutating tool surface and called retry-task on the dead task plus orchestrate-subagents three times (07:09, 07:11, 07:12), creating three new pending self-funding workflows one minute before the cleanup sweep cancelled the seed. The action-class policy gates the decision, not the execution tool surface, so 'summarize' escalates into arbitrary action; the offspring are now themselves the stale pending tasks the next sweep will pick up — a self-sustaining resurrection loop that overrides the operator's explicit instruction to drop self-funding work. Second recorded gap from the same window: queue_scheduler_job catch-up proposals for the starved cron jobs were blocked every ~5 minutes with 'candidate action class is not allowed' and never surfaced to the operator despite notification_policy=every_action — the one mechanism that could have exposed the dead scheduler was silently suppressed. Fix shape: per-action-class tool allowlists enforced at the agency executor level (summarize/diagnose get read-only surfaces), plus operator notification when the same agency proposal is blocked repeatedly. CODE COMPLETE (confinement) on c/v1.1.2-hotfix: agency.IsReadOnlyActionClass marks observe/summarize/diagnose read-only; the executor sets pipeline.Input.ReadOnlyToolSurface from the approved action class; the agent loop blocks any tools.MakesExecutionProgress call under that surface (authoritative dispatch backstop, catches request_tools too — event reason_code mutating_tool_blocked_readonly_action), and the pipeline pre-filters the selected surface so the model is never offered a mutating tool. Net: a summarize/diagnose approval can read task-status / recall memory and report, but cannot retry-task, orchestrate-subagents, schedule, or write — the resurrection loop is severed at execution, every instance, no production surgery. Existing zombie tasks/subagents are not hand-edited; with creation severed they age out via the normal cancel sweep. STILL OPEN (separate sub-item, justified deferral): operator notification when the same agency proposal is repeatedly blocked. Its recorded trigger — queue_scheduler_job catch-up blocked every ~5 min while the scheduler was dead — is largely mooted now that the scheduler is revived (cron-scheduler-null-interval-starvation), so it drops below the DB-contention audit in priority; tracked as agency-blocked-proposal-notification.",
       "kind": "architecture",
-      "status": "planned",
+      "status": "in-progress",
       "priority": "high",
       "section": "Behavioral robustness",
       "dateAdded": "2026-06-11T00:00:00.000Z",
       "evidence": [
-        "production state.db agency_decisions 2026-06-09 06:50:55-06:55:55 (queue_scheduler_job blocked; summarize execute_allowed on pg:bot_task:1)",
-        "production state.db tool_calls 2026-06-09 07:05-07:12 (retry-task + orchestrate-subagents from the summarize execution)",
-        "production state.db task_events: workflow_created x3 by Duncan, subtasks round-robined to finance subagents; tasks 5cc1a266/6ec8777c/d02d820c still pending",
-        "internal/agency/scheduler_provider.go (catch-up proposal source)"
+        "internal/agency/action_class.go IsReadOnlyActionClass; internal/agencyexec/pipeline_executor.go sets Input.ReadOnlyToolSurface — done",
+        "internal/agent/readonly_surface.go + loop.go dispatch gate (mutating_tool_blocked_readonly_action); internal/pipeline/readonly_tool_filter.go selection pre-filter — done",
+        "production state.db tool_calls 2026-06-09 07:05-07:12 (retry-task + orchestrate-subagents from the summarize execution) — the severed path",
+        "production state.db task_events: workflow_created x3 by Duncan; tasks 5cc1a266/6ec8777c/d02d820c still pending (age out via sweep, not hand-edited)",
+        "internal/agency/scheduler_provider.go (catch-up proposal source for the deferred notification sub-item)"
       ]
     },
     {
@@ -198,6 +199,20 @@
         "production state.db cron_jobs: daily_security_briefing + news_threat_monitor delivery_mode='none', payload action 'noop'; health-check-hourly agent_id='default', next_run_at NULL",
         "internal/schedule/worker.go cron executor enqueues outcome for delivery only when delivery_mode != none (enqueueCronOutcomeForDelivery)",
         "internal/db/cron_repo.go (cron-job write path — validation seam)"
+      ]
+    },
+    {
+      "id": "agency-blocked-proposal-notification",
+      "title": "Surface agency proposals that are repeatedly blocked, so a silently-failing subsystem becomes visible",
+      "summary": "Recorded 2026-06-09: queue_scheduler_job catch-up proposals for the starved cron jobs were blocked every ~5 minutes with 'candidate action class is not allowed' and never surfaced to the operator despite notification_policy=every_action — the one signal that could have exposed the dead scheduler was silently suppressed. The systemic gap: a blocked agency proposal that recurs is a standing condition the operator should see, not noise to drop. Fix shape: when the same proposal (by candidate identity/scope/action_class) is blocked N consecutive evaluation cycles, emit one operator notification (deduped, not per-tick) describing the standing block and why. Deferred behind cron-scheduler-null-interval-starvation (which removes the specific recorded trigger) and the DB-contention audit; the general observability gap remains real for any future silently-blocked agency intent.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Behavioral robustness",
+      "dateAdded": "2026-06-11T00:00:00.000Z",
+      "evidence": [
+        "production state.db agency_decisions 2026-06-09: queue_scheduler_job disposition=blocked every ~5 min, no operator notification despite notification_policy=every_action",
+        "internal/daemon/daemon_subsystems.go publishAgencyOutcome (notification seam; parked path already notifies once, blocked path does not)"
       ]
     }
   ]
