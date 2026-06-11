@@ -791,9 +791,11 @@ func TestCosineSimilarity(t *testing.T) {
 
 func TestStore_Stats(t *testing.T) {
 	store := openTestStore(t)
+	// Stats reports the writer pool, pinned to a single serialized connection for
+	// file-backed databases (read concurrency lives on the separate read pool).
 	stats := store.Stats()
-	if stats.MaxOpenConnections != 4 {
-		t.Errorf("MaxOpenConnections = %d, want 4", stats.MaxOpenConnections)
+	if stats.MaxOpenConnections != 1 {
+		t.Errorf("writer-pool MaxOpenConnections = %d, want 1", stats.MaxOpenConnections)
 	}
 }
 

@@ -298,7 +298,7 @@ func TestCheckDatabaseIntegrity_ReportsHealthy(t *testing.T) {
 
 func mustExecDB(t *testing.T, store *Store, query string, args ...any) {
 	t.Helper()
-	if _, err := store.db.ExecContext(context.Background(), query, args...); err != nil {
+	if _, err := store.writeDB.ExecContext(context.Background(), query, args...); err != nil {
 		t.Fatalf("exec %q: %v", query, err)
 	}
 }

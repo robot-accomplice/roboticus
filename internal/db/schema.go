@@ -1050,7 +1050,7 @@ func (s *Store) ensureOptionalColumns() error {
 		}
 		alter := fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s NOT NULL DEFAULT %s",
 			col.Table, col.Column, col.ColType, col.Default)
-		if _, err := s.db.Exec(alter); err != nil {
+		if _, err := s.writeDB.Exec(alter); err != nil {
 			return core.WrapError(core.ErrDatabase, fmt.Sprintf("failed to add column %s.%s", col.Table, col.Column), err)
 		}
 		log.Info().Str("table", col.Table).Str("column", col.Column).Msg("added optional column")
@@ -1098,7 +1098,7 @@ func (s *Store) ensureOptionalColumns() error {
 		}
 		alter := fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s",
 			col.Table, col.Column, col.ColType)
-		if _, err := s.db.Exec(alter); err != nil {
+		if _, err := s.writeDB.Exec(alter); err != nil {
 			return core.WrapError(core.ErrDatabase, fmt.Sprintf("failed to add column %s.%s", col.Table, col.Column), err)
 		}
 		log.Info().Str("table", col.Table).Str("column", col.Column).Msg("added optional column")
@@ -1112,7 +1112,7 @@ func (s *Store) ensureOptionalColumns() error {
 }
 
 func (s *Store) ensureExerciseResultsTable() error {
-	_, err := s.db.Exec(`
+	_, err := s.writeDB.Exec(`
 CREATE TABLE IF NOT EXISTS exercise_results (
     id TEXT PRIMARY KEY,
     run_id TEXT NOT NULL,
@@ -1138,7 +1138,7 @@ CREATE INDEX IF NOT EXISTS idx_exercise_results_run ON exercise_results(run_id);
 
 func (s *Store) ensureTaskEventsEventTypeConstraintRemoved() error {
 	var ddl string
-	err := s.db.QueryRow(`SELECT COALESCE(sql, '') FROM sqlite_master WHERE type = 'table' AND name = 'task_events'`).Scan(&ddl)
+	err := s.writeDB.QueryRow(`SELECT COALESCE(sql, '') FROM sqlite_master WHERE type = 'table' AND name = 'task_events'`).Scan(&ddl)
 	if err != nil {
 		return err
 	}
@@ -1147,7 +1147,7 @@ func (s *Store) ensureTaskEventsEventTypeConstraintRemoved() error {
 		return nil
 	}
 
-	tx, err := s.db.Begin()
+	tx, err := s.writeDB.Begin()
 	if err != nil {
 		return err
 	}
@@ -1214,7 +1214,7 @@ func (s *Store) reconcileCronRunsColumns() error {
 		if !hasLegacy || hasCanonical {
 			continue // already canonical, or nothing to rename
 		}
-		if _, err := s.db.Exec(fmt.Sprintf(
+		if _, err := s.writeDB.Exec(fmt.Sprintf(
 			"ALTER TABLE cron_runs RENAME COLUMN %s TO %s", r.from, r.to)); err != nil {
 			return core.WrapError(core.ErrDatabase,
 				fmt.Sprintf("rename cron_runs.%s to %s", r.from, r.to), err)
@@ -1225,7 +1225,7 @@ func (s *Store) reconcileCronRunsColumns() error {
 }
 
 func (s *Store) columnExists(table, column string) (bool, error) {
-	rows, err := s.db.Query(fmt.Sprintf("PRAGMA table_info(%s)", table))
+	rows, err := s.writeDB.Query(fmt.Sprintf("PRAGMA table_info(%s)", table))
 	if err != nil {
 		return false, err
 	}
@@ -1249,19 +1249,19 @@ func (s *Store) columnExists(table, column string) (bool, error) {
 
 // initSchema creates the base schema and seeds the version if this is a fresh database.
 func (s *Store) initSchema() error {
-	_, err := s.db.Exec(schemaDDL)
+	_, err := s.writeDB.Exec(schemaDDL)
 	if err != nil {
 		return core.WrapError(core.ErrDatabase, "schema init failed", err)
 	}
 
 	var count int
-	err = s.db.QueryRow("SELECT COUNT(*) FROM schema_version").Scan(&count)
+	err = s.writeDB.QueryRow("SELECT COUNT(*) FROM schema_version").Scan(&count)
 	if err != nil {
 		return core.WrapError(core.ErrDatabase, "failed to check schema_version", err)
 	}
 
 	if count == 0 {
-		_, err = s.db.Exec("INSERT INTO schema_version (version) VALUES (?)", embeddedSchemaVersion)
+		_, err = s.writeDB.Exec("INSERT INTO schema_version (version) VALUES (?)", embeddedSchemaVersion)
 		if err != nil {
 			return core.WrapError(core.ErrDatabase, "failed to seed schema_version", err)
 		}

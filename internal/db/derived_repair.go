@@ -208,7 +208,7 @@ func (s *Store) quickCheckLines(ctx context.Context) ([]string, error) {
 }
 
 func (s *Store) integrityPragmaLines(ctx context.Context, pragma string) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, pragma)
+	rows, err := s.writeDB.QueryContext(ctx, pragma)
 	if err != nil {
 		return nil, err
 	}
@@ -237,7 +237,7 @@ func (s *Store) integrityPragmaLines(ctx context.Context, pragma string) ([]stri
 }
 
 func (s *Store) rootpageNames(ctx context.Context) (map[int]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT rootpage, name FROM sqlite_master WHERE rootpage > 0`)
+	rows, err := s.writeDB.QueryContext(ctx, `SELECT rootpage, name FROM sqlite_master WHERE rootpage > 0`)
 	if err != nil {
 		return nil, err
 	}
@@ -292,19 +292,19 @@ func copyFile(src, dst string) error {
 }
 
 func (s *Store) rebuildDerivedStructures(ctx context.Context) error {
-	if _, err := s.db.ExecContext(ctx, `DROP TABLE IF EXISTS react_traces`); err != nil {
+	if _, err := s.writeDB.ExecContext(ctx, `DROP TABLE IF EXISTS react_traces`); err != nil {
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx, `DROP TABLE IF EXISTS pipeline_traces`); err != nil {
+	if _, err := s.writeDB.ExecContext(ctx, `DROP TABLE IF EXISTS pipeline_traces`); err != nil {
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx, `DROP TABLE IF EXISTS turn_diagnostic_events`); err != nil {
+	if _, err := s.writeDB.ExecContext(ctx, `DROP TABLE IF EXISTS turn_diagnostic_events`); err != nil {
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx, `DROP TABLE IF EXISTS exercise_results`); err != nil {
+	if _, err := s.writeDB.ExecContext(ctx, `DROP TABLE IF EXISTS exercise_results`); err != nil {
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx, `DROP TABLE IF EXISTS memory_fts`); err != nil {
+	if _, err := s.writeDB.ExecContext(ctx, `DROP TABLE IF EXISTS memory_fts`); err != nil {
 		return err
 	}
 	if err := s.initSchema(); err != nil {
@@ -319,7 +319,7 @@ func (s *Store) rebuildDerivedStructures(ctx context.Context) error {
 	if err := s.rebuildMemoryFTS(ctx); err != nil {
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx, `REINDEX semantic_memory`); err != nil {
+	if _, err := s.writeDB.ExecContext(ctx, `REINDEX semantic_memory`); err != nil {
 		return err
 	}
 	lines, err := s.quickCheckLines(ctx)
@@ -355,7 +355,7 @@ func (s *Store) rebuildMemoryFTS(ctx context.Context) error {
 		   FROM knowledge_facts`,
 	}
 	for _, stmt := range statements {
-		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+		if _, err := s.writeDB.ExecContext(ctx, stmt); err != nil {
 			return err
 		}
 	}
@@ -364,14 +364,14 @@ func (s *Store) rebuildMemoryFTS(ctx context.Context) error {
 
 func (s *Store) ensureMemoryFTSBackfilled(ctx context.Context) error {
 	var ftsRows int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_fts`).Scan(&ftsRows); err != nil {
+	if err := s.writeDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_fts`).Scan(&ftsRows); err != nil {
 		return err
 	}
 	if ftsRows > 0 {
 		return nil
 	}
 	var sourceRows int
-	err := s.db.QueryRowContext(ctx, `
+	err := s.writeDB.QueryRowContext(ctx, `
 		SELECT
 			(SELECT COUNT(*) FROM episodic_memory) +
 			(SELECT COUNT(*) FROM semantic_memory) +
