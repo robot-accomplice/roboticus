@@ -222,6 +222,20 @@
         "internal/agent/hmac_boundary.go SanitizeModelOutput returns \"\" on blocked output; internal/agent/loop.go ~2058 replaces result.Output on IsBlocked",
         "go-security-reviewer 2026-06-12: classified as production-quality fail-loud issue, roadmap not blocker"
       ]
+    },
+    {
+      "id": "promotion-control-tolerate-in-progress-develop-ci",
+      "title": "Promotion Control gate should tolerate an in-progress develop CI run instead of hard-failing",
+      "summary": "The ci.yml promotion-control job (develop->main PR gate) requires a COMPLETED + successful develop push CI run for the exact promotion head SHA, and hard-fails with 'No completed successful develop push CI run exists' otherwise. Hit during the v1.1.3 promotion (2026-06-12): the develop->main PR was opened immediately after the artifacts merged to develop, so the develop push CI for that SHA was still in_progress (it ran 19:25->19:49) when promotion-control ran at 19:25 — the gate failed even though the run later went green and was reused by the release preflight. The documented procedure (wait for develop CI green before opening the promotion PR) avoids it, but the gate punishes a benign ordering with a red PR that needs a manual re-run. Fix shape: when a develop push CI run for the head SHA exists but is in_progress/queued, the gate should WAIT for it (poll to completion) or report pending and re-evaluate, rather than treating 'not yet completed' as 'missing evidence'. Distinguish 'no run exists' (real failure) from 'run exists, not finished' (wait).",
+      "kind": "chore",
+      "status": "planned",
+      "priority": "low",
+      "section": "Release reliability",
+      "dateAdded": "2026-06-12T00:00:00.000Z",
+      "evidence": [
+        ".github/workflows/ci.yml promotion-control: 'No completed successful develop push CI run exists for ${PROMOTION_HEAD_SHA}'",
+        "v1.1.3 PR #105: Promotion Control failed at 19:25 while develop push CI for 653a0139 ran 19:25->19:49; passed on re-run; release preflight then reused that run by tree"
+      ]
     }
   ]
 }
