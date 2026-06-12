@@ -1477,6 +1477,7 @@ func (p *Pipeline) applyRuntimeSessionContext(sess *Session, input Input) {
 	sess.Workspace = p.workspace
 	sess.AllowedPaths = append([]string(nil), p.allowedPaths...)
 	sess.SetReadOnlyToolSurface(input.ReadOnlyToolSurface)
+	sess.SetAutonomous(input.Autonomous)
 }
 
 // expandShortFollowup detects short reactions and prepends prior context.

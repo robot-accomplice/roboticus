@@ -136,57 +136,6 @@
       ]
     },
     {
-      "id": "cron-scheduler-null-interval-starvation",
-      "title": "Ship the cron scheduler revival: NULL schedule_every_ms starved the worker; converge legacy cron_runs columns so run history records",
-      "summary": "RCA proven from recorded state (2026-06-11): CronWorker.listEnabledJobs scanned schedule_every_ms — NULL for every cron-expression job — into a plain int64; database/sql errors on NULL and the loop's silent continue dropped every enabled job on every tick. Production state.db shows zero cron_runs since 2026-04-06 11:30:49, the deploy day of cb3fd706 which introduced the scan, with consecutive_errors=0 and no last_error (fully silent starvation). Reproduced RED through the real code path by TestCronWorkerTick_CronJobWithNullIntervalMs_Executes, fixed with a nullable scan mirroring loadEnabledJob plus errBus reporting on scan failure; fix is on develop pending review/release. Companion defect that must ship with the revival (RCA-instrumentation rule): recordRun INSERTs error_msg/timestamp, but legacy production cron_runs has error/created_at — the 2026-04-12 compatibility fix (c6136454) covered only the read path (route_queries_observability.go dual query), so once the worker revives, every run-history insert fails as a swallowed warning. CODE COMPLETE on c/v1.1.2-hotfix (pending review/merge): (1) the NULL-scan fix lists cron jobs again and reports scan failures to the error bus; (2) cron_runs schema convergence is done systemically — reconcileCronRunsColumns renames legacy error->error_msg and created_at->timestamp via PRAGMA-guarded idempotent ALTER on every startup through ensureOptionalColumns, output_text is canonicalized (CREATE TABLE + optional nullable column on every install), and the dual-read fallback in ListCronRuns is removed (dead once convergence runs, not left bypassed). STILL OPEN (separate, distinct from the write-path revival): cron-job creation validation — production briefing jobs carry delivery_mode='none' (output is produced but never pushed to a channel) and payload action 'noop'; health-check-hourly has agent_id 'default' and null next_run_at. Per no-surgery, these existing rows are not hand-edited; the systemic fix is creation-time validation that rejects a delivery-less briefing job and normalizes agent_id, plus letting existing malformed rows be corrected through the normal config path. Tracked as cron-job-creation-validation.",
-      "kind": "bug-fix",
-      "status": "in-progress",
-      "priority": "high",
-      "section": "Scheduler reliability",
-      "dateAdded": "2026-06-11T00:00:00.000Z",
-      "evidence": [
-        "internal/schedule/worker.go listEnabledJobs (nullable scan + fail-loud) — done",
-        "internal/db/schema.go reconcileCronRunsColumns + output_text canonicalization; internal/db/route_queries_observability.go ListCronRuns fallback removed — done",
-        "internal/schedule/worker_nullinterval_test.go, internal/db/cron_runs_reconcile_test.go (RED reproductions, now regression tests)",
-        "production state.db recorded state: cron_jobs next_run_at stale since 2026-04-06/2026-05-11, cron_runs last row 2026-04-06 11:30:49, all four jobs schedule_every_ms IS NULL",
-        "commit cb3fd706 (2026-04-06) introduced the non-nullable scan; commit c6136454 (2026-04-12) fixed only the read path"
-      ]
-    },
-    {
-      "id": "agency-action-class-tool-confinement",
-      "title": "Confine agency-executed actions to tools matching the approved action class, and surface repeatedly blocked agency decisions",
-      "summary": "Recorded 2026-06-09 06:50-07:13 in production state.db: the agency approved 'summarize' (allowed classes: observe/summarize/diagnose) on stale task pg:bot_task:1 — 'Begin self-funding activities', a 2026-02-04 Postgres-era relic — but the executing ReAct loop had the full mutating tool surface and called retry-task on the dead task plus orchestrate-subagents three times (07:09, 07:11, 07:12), creating three new pending self-funding workflows one minute before the cleanup sweep cancelled the seed. The action-class policy gates the decision, not the execution tool surface, so 'summarize' escalates into arbitrary action; the offspring are now themselves the stale pending tasks the next sweep will pick up — a self-sustaining resurrection loop that overrides the operator's explicit instruction to drop self-funding work. Second recorded gap from the same window: queue_scheduler_job catch-up proposals for the starved cron jobs were blocked every ~5 minutes with 'candidate action class is not allowed' and never surfaced to the operator despite notification_policy=every_action — the one mechanism that could have exposed the dead scheduler was silently suppressed. Fix shape: per-action-class tool allowlists enforced at the agency executor level (summarize/diagnose get read-only surfaces), plus operator notification when the same agency proposal is blocked repeatedly. CODE COMPLETE (confinement) on c/v1.1.2-hotfix: agency.IsReadOnlyActionClass marks observe/summarize/diagnose read-only; the executor sets pipeline.Input.ReadOnlyToolSurface from the approved action class; the agent loop blocks any tools.MakesExecutionProgress call under that surface (authoritative dispatch backstop, catches request_tools too — event reason_code mutating_tool_blocked_readonly_action), and the pipeline pre-filters the selected surface so the model is never offered a mutating tool. Net: a summarize/diagnose approval can read task-status / recall memory and report, but cannot retry-task, orchestrate-subagents, schedule, or write — the resurrection loop is severed at execution, every instance, no production surgery. Existing zombie tasks/subagents are not hand-edited; with creation severed they age out via the normal cancel sweep. STILL OPEN (separate sub-item, justified deferral): operator notification when the same agency proposal is repeatedly blocked. Its recorded trigger — queue_scheduler_job catch-up blocked every ~5 min while the scheduler was dead — is largely mooted now that the scheduler is revived (cron-scheduler-null-interval-starvation), so it drops below the DB-contention audit in priority; tracked as agency-blocked-proposal-notification.",
-      "kind": "architecture",
-      "status": "in-progress",
-      "priority": "high",
-      "section": "Behavioral robustness",
-      "dateAdded": "2026-06-11T00:00:00.000Z",
-      "evidence": [
-        "internal/agency/action_class.go IsReadOnlyActionClass; internal/agencyexec/pipeline_executor.go sets Input.ReadOnlyToolSurface — done",
-        "internal/agent/readonly_surface.go + loop.go dispatch gate (mutating_tool_blocked_readonly_action); internal/pipeline/readonly_tool_filter.go selection pre-filter — done",
-        "production state.db tool_calls 2026-06-09 07:05-07:12 (retry-task + orchestrate-subagents from the summarize execution) — the severed path",
-        "production state.db task_events: workflow_created x3 by Duncan; tasks 5cc1a266/6ec8777c/d02d820c still pending (age out via sweep, not hand-edited)",
-        "internal/agency/scheduler_provider.go (catch-up proposal source for the deferred notification sub-item)"
-      ]
-    },
-    {
-      "id": "maintenance-lock-storm-inbound-message-loss",
-      "title": "Stop the first-post-upgrade hygiene lock storm from silently eating inbound user messages",
-      "summary": "RCA fully proven from recorded state (daemon launchd.err.log + state.db, 2026-06-11 18:57-19:01), no live-instance probing needed. Chain: (1) the v1.1.1 daemon restarted 18:57:08; the memory-curation and maintenance/hygiene heartbeats BOTH started 18:57:45 at the identical 60s cadence, so they tick in lockstep and pile two heavy writers onto SQLite's single WAL writer (SetMaxOpenConns=4, busy_timeout=30s, state.db is 468MB). (2) The first post-upgrade hygiene tick ran the intended one-time agency-churn self-heal — repairAgencyChurnArtifacts pruned 1128 accretion rows + 1 churn question (report logged 19:00:55). Its first DELETE (internal/db/hygiene.go:104) is an O(n^2) correlated subquery: for each 'tool-fact: %' candidate it runs SELECT MAX(created_at) ... WHERE dup.content = wm.content against working_memory, which has 5599 rows and NO index on content — a full TEXT scan per candidate. As a single autocommit statement (RunHygiene does not wrap a transaction; each repair is autocommit) this held the WAL writer well past 30s. (3) Every other writer in 18:59:27-19:00:55 failed 'database is locked (5) (SQLITE_BUSY)': wallet upsert, agency evaluation, and critically the inbound Telegram dedup-claim INSERTs for messages 11911 and 11913 (confirmed absent from inbound_message_receipts). (4) handleInbound (internal/daemon/daemon_handlers.go:35) treats a claim ERROR as fatal -> sendPipelineFailureReply -> failure_presenter default case -> 'Something went wrong and we couldn't complete this request'; both user messages were permanently dropped (NOT a keyword/abuse trigger — zero abuse_events today). The lock cleared at 19:00:55 when hygiene completed; later messages flowed. Three systemic fixes, none a band-aid: (A) MESSAGE LOSS — the inbound dedup claim is an idempotency guard, so a transient write failure (SQLITE_BUSY / deadline) must FAIL OPEN (process the message; a rare double-process is far better than silently eating user input) instead of fail-closed drop; ClaimInboundMessage/claimInboundForProcessing return (false, err) today and the caller drops. (B) LOCK STORM — add an index on working_memory(content) and/or rewrite the dedup DELETE to a window-function form so the self-heal is not O(n^2); phase-offset the two maintenance heartbeats so curation and hygiene do not tick in lockstep; consider chunking large first-run prunes. (C) HONEST FAILURE TEXT — classify SQLITE_BUSY/lock in failure_presenter so transient infra contention is never masked as a generic request failure (Rule 13/17 family); largely mooted once (A) lands. The self-heal itself worked as designed (it is the documented first-post-upgrade agency-churn heal); the defect is that its one-time heavy prune starved the message-intake path and the intake path failed closed. CODE COMPLETE on c/v1.1.2-hotfix (pending review/merge): (A) claimInboundForProcessing now returns a single shouldProcess bool and FAILS OPEN on a claim error (process + surface via error bus); (C) failure_presenter classifies SQLITE_BUSY/'database is locked' as honest transient contention ahead of the generic default. (B) the lock-storm root cause is fixed by the set-based window-function rewrite of the dedup (no correlated per-row scan; const dedupToolFactAccretionSQL guarded by TestDedupToolFactAccretion_PlanHasNoCorrelatedSubquery) — the heartbeat phase-offset and a content index were deliberately NOT added: once the single statement is cheap, lockstep ticking is benign, so they would be speculative mitigation (Simplicity/optimize-last). Fast writes + fail-open intake together close the message-loss surface.",
-      "kind": "bug-fix",
-      "status": "in-progress",
-      "priority": "high",
-      "section": "Scheduler reliability",
-      "dateAdded": "2026-06-11T00:00:00.000Z",
-      "evidence": [
-        "launchd.err.log 2026-06-11: SQLITE_BUSY at 18:59:27 (msg 11911) and 18:59:57 (msg 11913); wallet+agency busy 18:59:46-19:00:55; 'maintenance loop: hygiene complete report=accretion_pruned=1128 churn_questions_removed=1' at 19:00:55 ends the window",
-        "internal/db/hygiene.go:104 repairAgencyChurnArtifacts (correlated MAX(created_at) subquery); working_memory has 5599 rows and no content index (state.db schema)",
-        "internal/daemon/daemon_handlers.go:35 fatal-drop on claim error; internal/db/inbound_receipts.go ClaimInboundMessage returns (false, err) on SQLITE_BUSY",
-        "internal/db/store.go busy_timeout=30000 + SetMaxOpenConns(4); state.db 468MB; curation+maintenance heartbeats both started 18:57:45 at 60s cadence (daemon_subsystems.go:399/423)",
-        "internal/pipeline/failure_presenter.go default case renders the generic message; no SQLITE_BUSY classification"
-      ]
-    },
-    {
       "id": "cron-job-creation-validation",
       "title": "Validate cron jobs at creation: reject delivery-less briefings, normalize agent_id, forbid noop briefing payloads",
       "summary": "Recorded in production state.db: the two briefing jobs (daily_security_briefing, news_threat_monitor) carry delivery_mode='none' and payload action 'noop', so even once the revived scheduler runs them they produce output that is never pushed to any channel — the operator's missing-reports complaint. health-check-hourly carries agent_id 'default' (not 'duncan') and a null next_run_at. Per no-surgery, the existing malformed rows are NOT hand-edited; the systemic fix is creation-time validation in the cron-job write path that rejects a job whose payload generates user-facing output with delivery_mode='none' (or warns and defaults a delivery channel), forbids a 'noop' action on a briefing job, and normalizes/validates agent_id against the registered agents. Existing malformed rows are then corrected through the normal config/job-edit path, not sqlite. Separated from the scheduler-revival write-path fix (cron-scheduler-null-interval-starvation) because it is input validation, not the starvation defect.",
@@ -213,37 +162,6 @@
       "evidence": [
         "production state.db agency_decisions 2026-06-09: queue_scheduler_job disposition=blocked every ~5 min, no operator notification despite notification_policy=every_action",
         "internal/daemon/daemon_subsystems.go publishAgencyOutcome (notification seam; parked path already notifies once, blocked path does not)"
-      ]
-    },
-    {
-      "id": "db-contention-audit-rw-pool-split",
-      "title": "DB contention audit: dedicated serialized writer pool + concurrent read pool",
-      "summary": "state.db is permanently contended and has already corrupted in production (state.db.corrupt.20260422-* + a state.precover snapshot). Audit method: enumerated every explicit transaction (only 3, all tx.* only — no pool-write-within-tx), every VACUUM/checkpoint, per-row write loops, and the pool/WAL config, cross-referenced against the recorded incident. Findings, ranked: (1) the acute lock-storm — O(n^2) hygiene dedup holding the WAL writer ~90s — already fixed (maintenance-lock-storm-inbound-message-loss). (2) MAIN LEVER, now DONE: a single shared 4-conn pool let reads compete with writes. Split Store into writeDB (MaxOpenConns=1, serialized: all writes/DDL/transactions/WAL checkpoint) + readDB (concurrent WAL readers, hot-path Store.QueryContext/QueryRowContext); in-memory shares one handle since a second pool to a :memory: DSN is a separate database. Verified no connection-affinity hazards (no last_insert_rowid/changes/RETURNING/temp tables; sql.Result is connection-correct) so cross-pool routing is safe; read-your-writes holds for committed writes. (3) backup VACUUM INTO (468MB) moved onto the read pool so it never holds the writer; the checkpoint stays on the writer. ACCEPTED LOW-RISK, not changed (justified): full VACUUM exists (maintenance.go) but FullVacuum is wired nowhere on the online path — a latent footgun, not a live risk, and touching dead code is gratuitous; the per-row session-delete DELETE loop (repository.go) is session-scoped, bounded, and tx-wrapped, not a contention source. CODE COMPLETE on c/v1.1.2-hotfix: full module suite green (60 ok / 0 fail) + db race detector clean (323s).",
-      "kind": "architecture",
-      "status": "in-progress",
-      "priority": "high",
-      "section": "Scheduler reliability",
-      "dateAdded": "2026-06-11T00:00:00.000Z",
-      "evidence": [
-        "internal/db/store.go (writeDB MaxOpenConns=1 / readDB pool; isInMemoryPath single-handle; pingPools; reads route to readDB)",
-        "internal/db/maintenance.go (VACUUM INTO -> readDB; wal_checkpoint stays on writeDB)",
-        "internal/db/store_rwsplit_test.go (pool-config, read-your-writes, concurrent-writer-serialization, in-memory single-handle)",
-        "production corruption history: state.db.corrupt.20260422-174042/174137/174227 + state.precover.20260422-174407.db"
-      ]
-    },
-    {
-      "id": "email-channel-starttls",
-      "title": "Email channel STARTTLS support (local-bridge capable) + configurable SMTP security",
-      "summary": "The mail transport only did implicit-TLS or plain, so a STARTTLS endpoint — what a local Proton Bridge advertises on 127.0.0.1 (IMAP 1143, SMTP 1025) — could not connect; the email channel therefore could not be wired to the operator's bridge. CODE COMPLETE on c/v1.1.2-hotfix: 'starttls' is a real security mode end to end (mail + core constants, config validation); SMTP security is now configurable (SMTPSecurity / smtp_security) like IMAP/POP3, having been implicit before; IMAP connects plain and upgrades in-protocol (STARTTLS + handshake) before login; SMTP replaced smtp.SendMail with an explicit dial->STARTTLS->auth->send client so the send path drives STARTTLS with a controlled TLS config and authenticates only over the secured connection. mailTLSConfig skip-verifies a loopback bridge's self-signed cert (loopback cannot be MITM'd) while fully verifying every remote host. PRODUCTION ACTIVATION IS GATED ON THE v1.1.2 DEPLOY (proven 2026-06-11): the operator stored email_password in the keystore, but applying a [channels.email] block with security=starttls to the running v1.1.1 daemon was correctly rejected by config validation ('imap_security must be one of auto, tls, plain') and rolled back (no production impact); the starttls code lives only on this unmerged branch. So the channel can only go live after the v1.1.2 binary is built and deployed. Operator-specified config to apply post-deploy: [channels.email] imap/smtp 127.0.0.1:1143/1025, *_security=starttls, username/from robot@accomplice.ch, allowed_senders=['robot@accomplice.ch'] (operator-set security boundary), enabled=true. Then validate with 'roboticus channels mail-smoke'.",
-      "kind": "feature",
-      "status": "in-progress",
-      "priority": "medium",
-      "section": "Channels",
-      "dateAdded": "2026-06-11T00:00:00.000Z",
-      "evidence": [
-        "internal/mail/transport.go (wantsStartTLS, mailTLSConfig loopback-only skip-verify); internal/mail/imap.go (STARTTLS upgrade); internal/mail/service.go (explicit SMTP STARTTLS client)",
-        "internal/core/config.go EmailConfig.SMTPSecurity + config_validation.go (starttls accepted, smtp_security validated); internal/channel/email.go threading",
-        "internal/mail/transport_starttls_test.go (RED reproductions); operator Proton Bridge screenshot 2026-06-11 (STARTTLS on 127.0.0.1:1143/1025)"
       ]
     },
     {

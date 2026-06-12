@@ -256,6 +256,14 @@ func checkCapabilityDenialAfterToolEvidence(content string, ctx *GuardContext) (
 	if len(ctx.ToolResults) == 0 || guardContextHasPolicyOrSandboxDenial(ctx) {
 		return GuardResult{}, false
 	}
+	// Autonomous (agency/cron) turns: an honest capability denial must complete
+	// the task with an honest result, not be retried into exhaustion. The
+	// coarse capability-denial false-denial over-fires on this path (recorded:
+	// 11 wasted retries on an agency memory-diagnose; revived cron briefings
+	// exhausted). User-facing turns still enforce it (see ctx.Autonomous).
+	if ctx.Autonomous {
+		return GuardResult{}, false
+	}
 	// Grounding: a capability denial is FALSE only when reality contradicts it —
 	// i.e. a SUCCESSFUL tool of the matching capability class actually ran. An
 	// unrelated tool running (e.g. the agent introspecting its own tools/capability

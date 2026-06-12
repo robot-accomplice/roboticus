@@ -153,6 +153,10 @@ func (d *Daemon) run(ctx context.Context) {
 				input := pipeline.Input{
 					Content: job.PayloadJSON,
 					AgentID: job.AgentID,
+					// Autonomous turn: an honest capability denial (a cron task
+					// asking for more than the agent can do) must complete the job
+					// with an honest result, not be retried into guard exhaustion.
+					Autonomous: true,
 				}
 				if input.Content == "" {
 					input.Content = fmt.Sprintf("Execute scheduled job: %s", job.Name)
