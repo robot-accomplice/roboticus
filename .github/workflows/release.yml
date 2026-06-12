@@ -90,7 +90,7 @@ jobs:
         with:
           ref: ${{ env.CHECKOUT_REF }}
 
-      - name: Check reusable CI evidence for exact release SHA
+      - name: Check reusable CI evidence for exact release tree
         id: ci_reuse
         env:
           GH_TOKEN: ${{ github.token }}
@@ -98,29 +98,45 @@ jobs:
           set -euo pipefail
 
           RESOLVED_SHA="$(git rev-list -n 1 "${TAG_NAME}")"
+          RESOLVED_TREE="$(git rev-parse "${RESOLVED_SHA}^{tree}")"
           echo "resolved_sha=${RESOLVED_SHA}" >> "$GITHUB_OUTPUT"
-          echo "Resolved release SHA: ${RESOLVED_SHA}"
+          echo "Resolved release SHA: ${RESOLVED_SHA} (tree ${RESOLVED_TREE})"
 
-          CI_URL=""
-          if CI_OUTPUT="$(gh run list \
+          # Reuse green CI evidence keyed on the commit git-TREE, not the commit
+          # SHA. A develop->main promotion merge commit (and a release-notes-only
+          # delta that already rode develop CI) gets a new SHA but the SAME tree
+          # as the already-green commit, so SHA-keyed reuse re-ran the full race
+          # for no gain. Gather recent successful ci.yml push runs, pair each
+          # run's commit tree with its URL, and reuse the first whose tree is
+          # byte-identical to the release tree. A real code change yields a
+          # different tree, so the matrix still runs — no false skip is possible.
+          CANDIDATES="$(mktemp)"
+          if gh run list \
             --workflow ci.yml \
-            --commit "${RESOLVED_SHA}" \
-            --json conclusion,status,headSha,url \
-            --jq ".[] | select(.headSha == \"${RESOLVED_SHA}\" and .status == \"completed\" and .conclusion == \"success\") | .url" \
-            2>/tmp/ci-reuse.err)"; then
-            CI_URL="$(printf '%s\n' "${CI_OUTPUT}" | head -n 1)"
+            --status success \
+            --json headSha,event,url,status,conclusion \
+            --limit 60 \
+            --jq '.[] | select(.event == "push" and .status == "completed" and .conclusion == "success") | [.headSha, .url] | @tsv' \
+            > /tmp/ci-runs.tsv 2>/tmp/ci-reuse.err; then
+            while IFS=$'\t' read -r sha url || [ -n "${sha}" ]; do
+              [ -n "${sha}" ] || continue
+              tree="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${sha}" --jq '.commit.tree.sha' 2>/dev/null || true)"
+              [ -n "${tree}" ] && printf '%s\t%s\n' "${tree}" "${url}" >> "${CANDIDATES}"
+            done < /tmp/ci-runs.tsv
           else
             echo "CI evidence lookup unavailable; release workflow will run full pre-release tests."
             cat /tmp/ci-reuse.err || true
           fi
 
+          CI_URL="$(bash scripts/ci-reuse-match.sh "${RESOLVED_TREE}" < "${CANDIDATES}" || true)"
+
           if [ -n "${CI_URL}" ]; then
             echo "reuse_ci=true" >> "$GITHUB_OUTPUT"
             echo "ci_url=${CI_URL}" >> "$GITHUB_OUTPUT"
-            echo "Reusing successful CI evidence for ${RESOLVED_SHA}: ${CI_URL}"
+            echo "Reusing successful CI evidence for tree ${RESOLVED_TREE}: ${CI_URL}"
           else
             echo "reuse_ci=false" >> "$GITHUB_OUTPUT"
-            echo "No successful CI evidence found for ${RESOLVED_SHA}; release workflow will run full pre-release tests."
+            echo "No successful CI evidence found for tree ${RESOLVED_TREE}; release workflow will run full pre-release tests."
           fi
 
       - name: Validate release notes and changelog
