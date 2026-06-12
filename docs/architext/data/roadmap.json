@@ -193,6 +193,20 @@
         ".github/workflows/release.yml ci_reuse step now matches on .commit.tree.sha via scripts/ci-reuse-match.sh (the release-side half of this work, shipped)",
         "v1.1.2 release run 27388817289: ~20m Pre-release Validation re-ran go test -race on a tree already green on develop"
       ]
+    },
+    {
+      "id": "split-oversized-updatecmd-file",
+      "title": "Split cmd/updatecmd/update.go by responsibility (500-line cap)",
+      "summary": "cmd/updatecmd/update.go is ~1975 lines, far over the ~500-line repo cap (the go-package-conventions hook flags it on every edit). It mixes several responsibilities that split cleanly: release resolution/version comparison (checkForUpdate, fetchReleaseFromURL, fetchReleaseByTag, resolveTargetRelease, compareVersions), binary download/replace (performUpdate, replaceRunningBinary, retry), pack/voice/product-knowledge updates, install cleanup/repair, and the cobra command wiring. Pre-existing debt (the file was already ~1887 lines before the prerelease-ordering and specific-version work); not split inline to keep those changes surgical. Split into focused files (e.g. update_release.go, update_binary.go, update_packs.go, update_cmd.go) with no behavior change, guarded by the existing update package tests.",
+      "kind": "chore",
+      "status": "planned",
+      "priority": "low",
+      "section": "Structural debt",
+      "dateAdded": "2026-06-12T00:00:00.000Z",
+      "evidence": [
+        "cmd/updatecmd/update.go ~1975 lines vs ~500 cap; go-package-conventions hook flags it repeatedly",
+        "distinct responsibilities already separable: release resolution, binary replace, pack/voice updates, install cleanup, cobra wiring"
+      ]
     }
   ]
 }
