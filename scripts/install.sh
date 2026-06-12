@@ -288,6 +288,25 @@ main() {
 
     echo "Detected platform: ${OS}/${ARCH}"
 
+    # Agree with the in-app self-updater (`roboticus upgrade all`), which
+    # replaces the binary IN PLACE wherever it already lives (os.Executable).
+    # If a roboticus binary is already on PATH, install over it instead of the
+    # default INSTALL_DIR, so the script and `upgrade all` never land binaries
+    # in two different locations (which would shadow each other on PATH).
+    existing_roboticus="$(command -v roboticus 2>/dev/null || true)"
+    if [ -n "$existing_roboticus" ]; then
+        # Follow an absolute symlink to the real binary so we update the target,
+        # matching the self-updater's EvalSymlinks (portable: plain readlink).
+        if [ -L "$existing_roboticus" ]; then
+            link_target="$(readlink "$existing_roboticus")"
+            case "$link_target" in
+                /*) existing_roboticus="$link_target" ;;
+            esac
+        fi
+        INSTALL_DIR="$(dirname "$existing_roboticus")"
+        echo "Found existing roboticus; updating in place at ${INSTALL_DIR} (matches 'roboticus upgrade all')."
+    fi
+
     # Determine version.
     if [ -n "$PINNED_VERSION" ]; then
         VERSION="$PINNED_VERSION"

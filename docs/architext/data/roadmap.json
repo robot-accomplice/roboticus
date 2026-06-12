@@ -195,6 +195,20 @@
       ]
     },
     {
+      "id": "split-oversized-updatecmd-file",
+      "title": "Split cmd/updatecmd/update.go by responsibility (500-line cap)",
+      "summary": "cmd/updatecmd/update.go is ~1975 lines, far over the ~500-line repo cap (the go-package-conventions hook flags it on every edit). It mixes several responsibilities that split cleanly: release resolution/version comparison (checkForUpdate, fetchReleaseFromURL, fetchReleaseByTag, resolveTargetRelease, compareVersions), binary download/replace (performUpdate, replaceRunningBinary, retry), pack/voice/product-knowledge updates, install cleanup/repair, and the cobra command wiring. Pre-existing debt (the file was already ~1887 lines before the prerelease-ordering and specific-version work); not split inline to keep those changes surgical. Split into focused files (e.g. update_release.go, update_binary.go, update_packs.go, update_cmd.go) with no behavior change, guarded by the existing update package tests.",
+      "kind": "chore",
+      "status": "planned",
+      "priority": "low",
+      "section": "Structural debt",
+      "dateAdded": "2026-06-12T00:00:00.000Z",
+      "evidence": [
+        "cmd/updatecmd/update.go ~1975 lines vs ~500 cap; go-package-conventions hook flags it repeatedly",
+        "distinct responsibilities already separable: release resolution, binary replace, pack/voice updates, install cleanup, cobra wiring"
+      ]
+    },
+    {
       "id": "injection-output-cap-fail-loud",
       "title": "Make oversized injection-output handling fail loud, not silently drop",
       "summary": "The injection-detector DoS fix caps ScanOutput input at maxInjectionScanBytes (256KB) and returns a maximal ThreatScore for oversized output, treating it as a threat. Security review (2026-06-12) noted the output-path consequence: a large but LEGITIMATE LLM/tool output above the cap (e.g. a 300KB code-generation response, or a big http_fetch/file tool result) is now scored as blocked, and the blocked-output callers (internal/agent/loop.go ~2058 replaces result.Output; internal/agent/hmac_boundary.go ~89 SanitizeModelOutput returns \"\") can deliver an empty/placeholder result with no explanation — a silent failure that violates the fail-loud rule. The block-on-threat caller behavior is pre-existing (any blocked output is dropped), but the size cap makes it reachable on non-malicious large output. Fix shape: either (a) use a higher/separate cap for the output path (tool/model output is bounded by max-tokens / LimitReader and is lower DoS risk than raw inbound input), and/or (b) make blocked/oversized output surface a distinct, user-visible event/error ('output withheld: oversized/flagged') instead of a silent empty string. Keep the inbound CheckInput/Sanitize cap (that is the real DoS surface the fuzzer found).",

@@ -83,6 +83,70 @@ func TestCheckForUpdate(t *testing.T) {
 	}
 }
 
+// TestResolveTargetRelease_PinnedVersionAlwaysInstalls verifies that an
+// explicit --version is a deliberate "install this": even when the pinned
+// version is OLDER than the running build, resolveTargetRelease reports
+// not-up-to-date so the binary is installed (downgrade/reinstall), matching
+// install.sh --version. It also confirms the by-tag endpoint is used.
+func TestResolveTargetRelease_PinnedVersionAlwaysInstalls(t *testing.T) {
+	var gotPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"tag_name":"v1.1.0","html_url":"https://example.com/release/v1.1.0"}`))
+	}))
+	defer server.Close()
+
+	origFmt := updateReleaseTagURLFormat
+	updateReleaseTagURLFormat = server.URL + "/releases/tags/%s"
+	defer func() { updateReleaseTagURLFormat = origFmt }()
+
+	rel, upToDate, err := resolveTargetRelease(context.Background(), "1.1.2", "1.1.0")
+	if err != nil {
+		t.Fatalf("resolveTargetRelease: %v", err)
+	}
+	if rel.TagName != "v1.1.0" {
+		t.Fatalf("tag = %q, want v1.1.0", rel.TagName)
+	}
+	if upToDate {
+		t.Fatal("a pinned --version must report not-up-to-date so it installs (reinstall/downgrade)")
+	}
+	if !strings.HasSuffix(gotPath, "/releases/tags/v1.1.0") {
+		t.Fatalf("by-tag endpoint not used / leading v not added: requested %q", gotPath)
+	}
+}
+
+// TestResolveTargetRelease_NoPinUsesLatest verifies the default path is
+// unchanged: with no pinned version it resolves the latest release and the
+// normal up-to-date comparison applies.
+func TestResolveTargetRelease_NoPinUsesLatest(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"tag_name":"v1.1.2","html_url":"https://example.com/latest"}`))
+	}))
+	defer server.Close()
+
+	origURL := updateCheckURL
+	origClient := UpdateHTTPClient
+	updateCheckURL = server.URL
+	UpdateHTTPClient = server.Client()
+	defer func() {
+		updateCheckURL = origURL
+		UpdateHTTPClient = origClient
+	}()
+
+	rel, upToDate, err := resolveTargetRelease(context.Background(), "1.1.2", "")
+	if err != nil {
+		t.Fatalf("resolveTargetRelease: %v", err)
+	}
+	if rel.TagName != "v1.1.2" {
+		t.Fatalf("tag = %q, want v1.1.2", rel.TagName)
+	}
+	if !upToDate {
+		t.Fatal("no pin with current == latest should report up to date")
+	}
+}
+
 func TestCheckForUpdate_DevBuildNeverClaimsUpToDate(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
