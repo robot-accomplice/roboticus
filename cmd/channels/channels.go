@@ -164,10 +164,16 @@ pop3_port = 995
 pop3_security = "auto"
 smtp_host = "smtp.example.com"
 smtp_port = 587
+smtp_security = "auto"
 username = "bot@example.com"
 from_address = "bot@example.com"
 allowed_senders = ["operator@example.com"]
 
+# Security modes: auto, tls, plain, starttls. A local bridge (e.g. Proton
+# Bridge on 127.0.0.1) uses starttls, e.g.:
+#   imap_host = "127.0.0.1", imap_port = 1143, imap_security = "starttls"
+#   smtp_host = "127.0.0.1", smtp_port = 1025, smtp_security = "starttls"
+#
 # Store your email or Proton Bridge password in the local keystore:
 #   roboticus keystore set email_password
 #

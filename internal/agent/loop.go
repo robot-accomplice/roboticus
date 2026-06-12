@@ -1865,6 +1865,33 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 			l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, "out_of_surface", true, 0)
 			continue
 		}
+		if mutatingToolBlockedUnderReadOnlySurface(session, execToolName) {
+			l.resetReadOnlyExploration()
+			// This turn is an approved read-only agency action (observe/
+			// summarize/diagnose). Block any state-changing tool authoritatively —
+			// the policy approved a read-only intent, not arbitrary action. RCA
+			// 2026-06-09: a 'summarize' approval reached orchestrate-subagents and
+			// retry-task and spawned three self-funding workflows. This is the
+			// execution-layer backstop; even a tool loaded via request_tools is
+			// caught here.
+			output := fmt.Sprintf("[Tool %s rejected]: this autonomous action is approved only for read-only work (observe/summarize/diagnose). It must not call tools that change state. Complete the task using read-only tools and report your findings; do not create tasks, delegate, schedule, or write.", execToolName)
+			if avail := selectedToolNamesForTurnSurface(session); len(avail) > 0 {
+				output += " Read-only tools available this turn: " + strings.Join(avail, ", ") + "."
+			}
+			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+				obs.RecordEvent("tool_call_blocked", "error",
+					"state-changing tool blocked under read-only agency action",
+					"The framework blocked a tool that makes execution progress because the turn runs under a read-only agency action class (observe/summarize/diagnose).",
+					map[string]any{
+						"tool_call_id": tc.ID,
+						"tool_name":    execToolName,
+						"reason_code":  "mutating_tool_blocked_readonly_action",
+					},
+				)
+			}
+			l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, "blocked_readonly_action", true, 0)
+			continue
+		}
 		if shouldBlockArtifactWriteBeforeSourceRead(session, execToolName) {
 			sourceTools := selectedWebReadToolNamesForTurnSurface(session)
 			if sourceTools == "" {

@@ -22,9 +22,10 @@ const (
 
 	DefaultBrowserBackend = "native_cdp"
 
-	MailSecurityAuto  = "auto"
-	MailSecurityTLS   = "tls"
-	MailSecurityPlain = "plain"
+	MailSecurityAuto     = "auto"
+	MailSecurityTLS      = "tls"
+	MailSecurityPlain    = "plain"
+	MailSecurityStartTLS = "starttls"
 )
 
 // MultimodalConfig holds multimodal input settings.

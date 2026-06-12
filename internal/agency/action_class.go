@@ -1,0 +1,23 @@
+package agency
+
+import "strings"
+
+// IsReadOnlyActionClass reports whether an agency action class must be confined
+// to read-only tools at execution. observe/summarize/diagnose are the executing
+// classes (the configured AllowedActionClasses) and all three are read-only
+// intents: they inspect, summarize, or diagnose state and must never mutate it.
+// Any other class (e.g. queue_scheduler_job) is not read-only and is gated
+// separately by AllowedActionClasses policy.
+//
+// This exists because the action-class policy gates the DECISION but not the
+// execution tool surface: recorded 2026-06-09, a 'summarize' approval on a stale
+// task called orchestrate-subagents and retry-task, spawning three self-funding
+// workflows. Execution under a read-only class must not reach mutating tools.
+func IsReadOnlyActionClass(class string) bool {
+	switch strings.ToLower(strings.TrimSpace(class)) {
+	case "observe", "summarize", "diagnose":
+		return true
+	default:
+		return false
+	}
+}

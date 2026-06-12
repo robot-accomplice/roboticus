@@ -71,7 +71,18 @@ type Input struct {
 	ChatID        string // channel chat identifier
 	ModelOverride string // force a specific model, bypassing router
 	NoEscalate    bool   // disable routing escalation/fallback contamination for benchmark paths
-	Claim         *ChannelClaimContext
+	// ReadOnlyToolSurface confines the turn's tools to read-only operations.
+	// Set for autonomous agency actions whose approved action class is read-only
+	// (observe/summarize/diagnose) so a summarize/diagnose run cannot reach
+	// state-changing tools (RCA 2026-06-09: a summarize approval spawned
+	// self-funding workflows via orchestrate-subagents/retry-task).
+	ReadOnlyToolSurface bool
+	// Autonomous marks an agency/cron-executed turn (not a user message). Guards
+	// that exist to protect a human conversation (the capability-denial
+	// false-denial) are exempted so an honest "I can't fully do this autonomous
+	// task" completes instead of being retried into exhaustion.
+	Autonomous bool
+	Claim      *ChannelClaimContext
 }
 
 // Runner is the interface for executing the pipeline.
@@ -661,6 +672,7 @@ func (p *Pipeline) buildGuardContext(session *Session) *GuardContext {
 
 	ctx := &GuardContext{
 		AgentName:               session.AgentName,
+		Autonomous:              session.Autonomous(),
 		DestinationRoot:         session.DestinationTargetRoot(),
 		InspectionRoots:         session.InspectionTargetRoots(),
 		MemoryContext:           session.MemoryContext(),

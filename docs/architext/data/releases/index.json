@@ -1,5 +1,5 @@
 {
-  "currentReleaseId": "v1-1-1",
+  "currentReleaseId": "v1-1-2",
   "releases": [
     {
       "id": "v1-0-0",
@@ -313,11 +313,12 @@
       "id": "v1-1-1",
       "version": "1.1.1",
       "name": "v1.1.1 hotfix",
-      "status": "implementing",
-      "posture": "release-candidate",
+      "status": "completed",
+      "posture": "shipped",
       "targetWindow": "ASAP same-day hotfix ceremony per docs/testing/release-procedure.md",
-      "lastUpdated": "2026-06-11T14:30:00Z",
-      "summary": "Hotfix for two defects proven from recorded state during the v1.1.0 release-day live incident. H1: the daemon ran half-alive after an API bind failure (recorded 'address already in use' ERR at daemon_subsystems.go:94 while channels/agency kept running and clients reached a stale dev server squatting the port) — binding is now synchronous and bind/serve failures stop the daemon. H2: the semantic response cache is removed entirely (operator decision 2026-06-11) — a cached context-bound directive answered a greeting and contaminated session state; production evidence: zero stores since 2026-04-16, tokens_saved=0 lifetime, entirely pathological hit population (stale clock served 11x), and behavioral soaks always wiped it so certified behavior was already cache-off. Removal spans pipeline stage, llm two-tier cache, semantic_cache table (migration 065, verified against a copy of production data), eviction task, cached guard preset, and admin/stats surfaces (wire shapes retained, truthfully zero). In-flight request dedup retained. Completes the advisory-pipeline ADR's cache-removal mandate. Deferred (justified): dashboard cache-panel + wire-key removal is a frontend contract change shipping with the next roboticus-site/web-UI minor, not an ASAP hotfix. SOAK COMPLETE (2026-06-11): first full-suite run after the harness ruler fixes (typographic-hyphen folding in anchor checks; MCP-namespaced tool recognition — both proven by replaying recorded failing turns) is 38/38, all 23 families grade A, 0 release-gate findings. OPEN OPERATOR DECISION: the production 'unresolved: hello' working-memory junk (1 unresolved_question + 131 derivative rows driving a 60s agency loop) has NO product repair surface — mechanic --repair does not cover working_memory classes; cleanup requires an explicitly authorized surgical DB repair (backup prepared) or waits for the agent-self-repair roadmap feature, which now lists this as repair class #3. SCOPE EXPANDED (operator decision 2026-06-11): the v1.1.2 systemic agency fix folded into v1.1.1 — ad-hoc production surgery rejected in favor of a shipped fix that heals the entire user base; the open operator decision on manual cleanup is CLOSED (production self-heals via the same path). FINAL EVIDENCE (2026-06-11): 38/38 all-A on 4eb8da5e — the HEAD carrying H1 (bind fail-loud), H2 (cache removal), H3 (systemic agency fix), harness ruler fixes, and B15 (substance-based echo detection with B4-projection provenance exemption; two more recorded echo variants locked verbatim: title-only and markdown-reference-only). geopolitical_sitrep 6/6 isolated post-B15.",
+      "releasedAt": "2026-06-11T11:22:00Z",
+      "lastUpdated": "2026-06-11T11:30:00Z",
+      "summary": "Hotfix for two defects proven from recorded state during the v1.1.0 release-day live incident. H1: the daemon ran half-alive after an API bind failure (recorded 'address already in use' ERR at daemon_subsystems.go:94 while channels/agency kept running and clients reached a stale dev server squatting the port) — binding is now synchronous and bind/serve failures stop the daemon. H2: the semantic response cache is removed entirely (operator decision 2026-06-11) — a cached context-bound directive answered a greeting and contaminated session state; production evidence: zero stores since 2026-04-16, tokens_saved=0 lifetime, entirely pathological hit population (stale clock served 11x), and behavioral soaks always wiped it so certified behavior was already cache-off. Removal spans pipeline stage, llm two-tier cache, semantic_cache table (migration 065, verified against a copy of production data), eviction task, cached guard preset, and admin/stats surfaces (wire shapes retained, truthfully zero). In-flight request dedup retained. Completes the advisory-pipeline ADR's cache-removal mandate. Deferred (justified): dashboard cache-panel + wire-key removal is a frontend contract change shipping with the next roboticus-site/web-UI minor, not an ASAP hotfix. SOAK COMPLETE (2026-06-11): first full-suite run after the harness ruler fixes (typographic-hyphen folding in anchor checks; MCP-namespaced tool recognition — both proven by replaying recorded failing turns) is 38/38, all 23 families grade A, 0 release-gate findings. OPEN OPERATOR DECISION: the production 'unresolved: hello' working-memory junk (1 unresolved_question + 131 derivative rows driving a 60s agency loop) has NO product repair surface — mechanic --repair does not cover working_memory classes; cleanup requires an explicitly authorized surgical DB repair (backup prepared) or waits for the agent-self-repair roadmap feature, which now lists this as repair class #3. SCOPE EXPANDED (operator decision 2026-06-11): the v1.1.2 systemic agency fix folded into v1.1.1 — ad-hoc production surgery rejected in favor of a shipped fix that heals the entire user base; the open operator decision on manual cleanup is CLOSED (production self-heals via the same path). FINAL EVIDENCE (2026-06-11): 38/38 all-A on 4eb8da5e — the HEAD carrying H1 (bind fail-loud), H2 (cache removal), H3 (systemic agency fix), harness ruler fixes, and B15 (substance-based echo detection with B4-projection provenance exemption; two more recorded echo variants locked verbatim: title-only and markdown-reference-only). geopolitical_sitrep 6/6 isolated post-B15. SHIPPED (2026-06-11): tag v1.1.1 on 244150d0; release workflow green first run (all 5 platforms, publish, self-evaluation); verified live — 18 assets, checksum spot-verified, binary reports 1.1.1 on go1.26.4, /releases/latest resolves v1.1.1; site release-sync succeeded.",
       "counts": {
         "features": 1,
         "bugFixes": 1,
@@ -329,6 +330,27 @@
         "stretch": 0
       },
       "file": "v1-1-1.json"
+    },
+    {
+      "id": "v1-1-2",
+      "version": "1.1.2",
+      "name": "v1.1.2 reliability + channels",
+      "status": "implementing",
+      "posture": "release-candidate",
+      "targetWindow": "Formal cut after audit of PR #94 per docs/testing/release-procedure.md",
+      "lastUpdated": "2026-06-11T18:30:00Z",
+      "summary": "Reliability hotfix + agency confinement + DB writer/read pool split + email STARTTLS. Every fix was proven from recorded state (production daemon log + state.db), TDD'd (RED->GREEN), with the full module suite green (60 ok / 0 fail) and the db race detector clean. BEHAVIORAL CORRECTNESS: the inbound dedup claim now fails open (a transient SQLITE_BUSY on the idempotency INSERT was silently dropping user messages — two Telegram messages eaten during a maintenance lock storm, RCA 2026-06-11); read-only agency action classes (observe/summarize/diagnose) are confined to read-only tools at execution (the action-class policy gated the decision but not the tool surface, so a 'summarize' approval spawned three self-funding workflows via orchestrate-subagents/retry-task on 2026-06-09). SCHEDULER: the cron worker dropped every cron-expression job for ~2 months because a non-nullable scan of NULL schedule_every_ms silently failed; fixed with a nullable scan + fail-loud, and legacy cron_runs columns are converged (error->error_msg, created_at->timestamp, output_text canonicalized) so the revived worker records run history. DB CONTENTION (corruption-window fix): state.db has corrupted in production; the single shared pool is split into a dedicated 1-connection serialized writer + a concurrent read pool, the O(n^2) correlated hygiene dedup that held the WAL writer ~90s is rewritten set-based, the backup VACUUM INTO moved off the writer, and SQLITE_BUSY is surfaced honestly. CHANNELS: STARTTLS is a real mail security mode end to end (IMAP + SMTP, configurable SMTP security), enabling a local Proton Bridge. LIVE VALIDATION (operator instance, binary 1.1.2-dev.06be37e8): clean startup on the 468MB production DB, cron_runs converged in place, the scheduler revived (workspace cleanup ran for the first time since 2026-04-06 and recorded to the converged schema), agency confinement active, and the email channel validated both directions over STARTTLS (IMAP auth + allowed_senders filtering, SMTP send). PRE-SHIP SOAK (2026-06-11, cloud route, production quiesced): the v1.1.2 cron guard-exhaustion regression is FIXED — 0 release-gate log findings (the first soak had 9; the autonomous capability-denial exemption eliminated them), 22/23 families grade A (capability_denial_specificity and execution_truth stay A, so user-facing false-denial detection is intact). The single rotating non-A is current_events_truth (fresh_external_info), grounded as a soak-isolation artifact: the isolated instance sandbox-killed the external ghola fetch at 20s ('signal: killed') while host ghola AND curl fetch the same Open-Meteo URL in under 1s — not a network, tool, model, or v1.1.2-code fault. continuity_topic_anchor is a verifier-sensitivity on a reply-only literal that passes on re-run. Full module suite green (60 ok / 0 fail) + db race detector clean. The two residual rotating failures do not trace to any v1.1.2 change (the changes touch autonomous turns, DB plumbing, inbound handling, and email — not the user-facing turn path these scenarios exercise). FORMAL TAG/PUBLISH PENDING. DEFERRED (justified, tracked in roadmap.json): agency blocked-proposal notification (its recorded trigger is mooted by the cron revival), cron-job creation validation (the briefings still carry delivery_mode='none'), and 'service stop' respawn under launchd KeepAlive (service-management behavior with its own test surface).",
+      "counts": {
+        "features": 2,
+        "bugFixes": 5,
+        "workstreams": 2,
+        "blockers": 0,
+        "complete": 6,
+        "inProgress": 0,
+        "planned": 0,
+        "stretch": 0
+      },
+      "file": "v1-1-2.json"
     }
   ]
 }

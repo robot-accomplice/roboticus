@@ -274,7 +274,8 @@ CREATE TABLE IF NOT EXISTS cron_runs (
     status TEXT NOT NULL,
     duration_ms INTEGER DEFAULT 0,
     error_msg TEXT DEFAULT '',
-    timestamp TEXT NOT NULL DEFAULT (datetime('now'))
+    timestamp TEXT NOT NULL DEFAULT (datetime('now')),
+    output_text TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_cron_runs_job ON cron_runs(job_id, timestamp);
 
@@ -1008,6 +1009,9 @@ func (s *Store) ensureOptionalColumns() error {
 	if err := s.ensureExerciseResultsTable(); err != nil {
 		return err
 	}
+	if err := s.reconcileCronRunsColumns(); err != nil {
+		return err
+	}
 
 	// Columns with NOT NULL DEFAULT constraints.
 	columns := []optionalColumn{
@@ -1046,7 +1050,7 @@ func (s *Store) ensureOptionalColumns() error {
 		}
 		alter := fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s NOT NULL DEFAULT %s",
 			col.Table, col.Column, col.ColType, col.Default)
-		if _, err := s.db.Exec(alter); err != nil {
+		if _, err := s.writeDB.Exec(alter); err != nil {
 			return core.WrapError(core.ErrDatabase, fmt.Sprintf("failed to add column %s.%s", col.Table, col.Column), err)
 		}
 		log.Info().Str("table", col.Table).Str("column", col.Column).Msg("added optional column")
@@ -1054,6 +1058,7 @@ func (s *Store) ensureOptionalColumns() error {
 
 	// Nullable columns (no NOT NULL constraint).
 	nullableColumns := []optionalNullableColumn{
+		{Table: "cron_runs", Column: "output_text", ColType: "TEXT"},
 		{Table: "session_messages", Column: "topic_tag", ColType: "TEXT"},
 		{Table: "session_messages", Column: "content_parts_json", ColType: "TEXT"},
 		{Table: "episodic_memory", Column: "owner_id", ColType: "TEXT"},
@@ -1093,7 +1098,7 @@ func (s *Store) ensureOptionalColumns() error {
 		}
 		alter := fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s",
 			col.Table, col.Column, col.ColType)
-		if _, err := s.db.Exec(alter); err != nil {
+		if _, err := s.writeDB.Exec(alter); err != nil {
 			return core.WrapError(core.ErrDatabase, fmt.Sprintf("failed to add column %s.%s", col.Table, col.Column), err)
 		}
 		log.Info().Str("table", col.Table).Str("column", col.Column).Msg("added optional column")
@@ -1107,7 +1112,7 @@ func (s *Store) ensureOptionalColumns() error {
 }
 
 func (s *Store) ensureExerciseResultsTable() error {
-	_, err := s.db.Exec(`
+	_, err := s.writeDB.Exec(`
 CREATE TABLE IF NOT EXISTS exercise_results (
     id TEXT PRIMARY KEY,
     run_id TEXT NOT NULL,
@@ -1133,7 +1138,7 @@ CREATE INDEX IF NOT EXISTS idx_exercise_results_run ON exercise_results(run_id);
 
 func (s *Store) ensureTaskEventsEventTypeConstraintRemoved() error {
 	var ddl string
-	err := s.db.QueryRow(`SELECT COALESCE(sql, '') FROM sqlite_master WHERE type = 'table' AND name = 'task_events'`).Scan(&ddl)
+	err := s.writeDB.QueryRow(`SELECT COALESCE(sql, '') FROM sqlite_master WHERE type = 'table' AND name = 'task_events'`).Scan(&ddl)
 	if err != nil {
 		return err
 	}
@@ -1142,7 +1147,7 @@ func (s *Store) ensureTaskEventsEventTypeConstraintRemoved() error {
 		return nil
 	}
 
-	tx, err := s.db.Begin()
+	tx, err := s.writeDB.Begin()
 	if err != nil {
 		return err
 	}
@@ -1187,8 +1192,40 @@ func (s *Store) ensureTaskEventsEventTypeConstraintRemoved() error {
 }
 
 // columnExists returns true if the given column exists on the table.
+// reconcileCronRunsColumns converges legacy cron_runs columns (error, created_at)
+// to the canonical names (error_msg, timestamp) that CronWorker.recordRun writes.
+// Idempotent: a no-op on fresh/already-converged installs. Runs every startup via
+// ensureOptionalColumns so a starved-then-revived scheduler records run history
+// instead of failing every insert as a swallowed warning.
+func (s *Store) reconcileCronRunsColumns() error {
+	renames := []struct{ from, to string }{
+		{from: "error", to: "error_msg"},
+		{from: "created_at", to: "timestamp"},
+	}
+	for _, r := range renames {
+		hasLegacy, err := s.columnExists("cron_runs", r.from)
+		if err != nil {
+			return core.WrapError(core.ErrDatabase, fmt.Sprintf("check cron_runs.%s", r.from), err)
+		}
+		hasCanonical, err := s.columnExists("cron_runs", r.to)
+		if err != nil {
+			return core.WrapError(core.ErrDatabase, fmt.Sprintf("check cron_runs.%s", r.to), err)
+		}
+		if !hasLegacy || hasCanonical {
+			continue // already canonical, or nothing to rename
+		}
+		if _, err := s.writeDB.Exec(fmt.Sprintf(
+			"ALTER TABLE cron_runs RENAME COLUMN %s TO %s", r.from, r.to)); err != nil {
+			return core.WrapError(core.ErrDatabase,
+				fmt.Sprintf("rename cron_runs.%s to %s", r.from, r.to), err)
+		}
+		log.Info().Str("table", "cron_runs").Str("from", r.from).Str("to", r.to).Msg("converged legacy column")
+	}
+	return nil
+}
+
 func (s *Store) columnExists(table, column string) (bool, error) {
-	rows, err := s.db.Query(fmt.Sprintf("PRAGMA table_info(%s)", table))
+	rows, err := s.writeDB.Query(fmt.Sprintf("PRAGMA table_info(%s)", table))
 	if err != nil {
 		return false, err
 	}
@@ -1212,19 +1249,19 @@ func (s *Store) columnExists(table, column string) (bool, error) {
 
 // initSchema creates the base schema and seeds the version if this is a fresh database.
 func (s *Store) initSchema() error {
-	_, err := s.db.Exec(schemaDDL)
+	_, err := s.writeDB.Exec(schemaDDL)
 	if err != nil {
 		return core.WrapError(core.ErrDatabase, "schema init failed", err)
 	}
 
 	var count int
-	err = s.db.QueryRow("SELECT COUNT(*) FROM schema_version").Scan(&count)
+	err = s.writeDB.QueryRow("SELECT COUNT(*) FROM schema_version").Scan(&count)
 	if err != nil {
 		return core.WrapError(core.ErrDatabase, "failed to check schema_version", err)
 	}
 
 	if count == 0 {
-		_, err = s.db.Exec("INSERT INTO schema_version (version) VALUES (?)", embeddedSchemaVersion)
+		_, err = s.writeDB.Exec("INSERT INTO schema_version (version) VALUES (?)", embeddedSchemaVersion)
 		if err != nil {
 			return core.WrapError(core.ErrDatabase, "failed to seed schema_version", err)
 		}

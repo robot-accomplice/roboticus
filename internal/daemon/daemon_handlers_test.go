@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -155,20 +156,34 @@ func TestClaimInboundForProcessing_DeduplicatesStableChannelMessage(t *testing.T
 	d := &Daemon{inboundDeduper: &daemonStubDeduper{}}
 	msg := channel.InboundMessage{ID: "msg-1", Platform: "telegram", ChatID: "chat-1"}
 
-	first, err := d.claimInboundForProcessing(context.Background(), msg)
-	if err != nil {
-		t.Fatalf("first claim: %v", err)
-	}
-	if !first {
+	if !d.claimInboundForProcessing(context.Background(), msg) {
 		t.Fatal("first claim should be processable")
 	}
-
-	second, err := d.claimInboundForProcessing(context.Background(), msg)
-	if err != nil {
-		t.Fatalf("second claim: %v", err)
+	if d.claimInboundForProcessing(context.Background(), msg) {
+		t.Fatal("second claim should be a skipped duplicate")
 	}
-	if second {
-		t.Fatal("second claim should be duplicate")
+}
+
+// erroringDeduper models a dedup claim that cannot be RECORDED — e.g. the
+// inbound INSERT loses the single WAL writer to a maintenance lock storm and
+// fails with SQLITE_BUSY (recorded 2026-06-11: Telegram messages 11911/11913
+// were both eaten this way).
+type erroringDeduper struct{ err error }
+
+func (e *erroringDeduper) ClaimInboundMessage(_ context.Context, _, _, _ string) (bool, error) {
+	return false, e.err
+}
+
+// A claim that fails to record must FAIL OPEN — process the message rather than
+// drop the user's input. The dedup guard exists to suppress genuine duplicates,
+// not to gate intake on a transient DB write succeeding. A rare double-process
+// is acceptable; a silently lost user message is not.
+func TestClaimInboundForProcessing_FailsOpenWhenClaimCannotBeRecorded(t *testing.T) {
+	d := &Daemon{inboundDeduper: &erroringDeduper{err: errors.New("database is locked (5) (SQLITE_BUSY)")}}
+	msg := channel.InboundMessage{ID: "msg-11911", Platform: "telegram", ChatID: "chat-1"}
+
+	if !d.claimInboundForProcessing(context.Background(), msg) {
+		t.Fatal("a claim that cannot be recorded must fail open (process), not drop the message")
 	}
 }
 

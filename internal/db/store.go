@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/rs/zerolog/log"
@@ -19,7 +20,14 @@ import (
 // Arc<Mutex<Connection>>, Go's *sql.DB is already safe for concurrent use
 // and manages a connection pool internally.
 type Store struct {
-	db                *sql.DB
+	// writeDB is the serialized writer pool (MaxOpenConns=1 for file-backed
+	// databases): every write, DDL, transaction, and WAL checkpoint goes here so
+	// writes never contend with each other into SQLITE_BUSY and the corruption
+	// window stays minimal. readDB is the concurrent read pool (WAL readers).
+	// For in-memory databases both fields point at one shared handle — a second
+	// pool to a :memory: DSN would be a separate database.
+	writeDB           *sql.DB
+	readDB            *sql.DB
 	dbPath            string
 	onSessionArchived []func(ctx context.Context, sessionID string)
 	repairMu          sync.Mutex
@@ -69,49 +77,66 @@ func Open(dbPath string) (*Store, error) {
 		return nil, core.WrapError(core.ErrDatabase, "failed to open database", err)
 	}
 
-	// SQLite performs best with a single writer. WAL mode allows concurrent
-	// readers alongside the single writer.
-	db.SetMaxOpenConns(4)
+	// Dedicated serialized writer: pin the writer pool to a single connection so
+	// writes never contend with each other (SQLite already serializes writers
+	// under WAL; making it explicit keeps the lock-hold window minimal and the
+	// corruption window small). Reads are served from a separate concurrent pool.
+	db.SetMaxOpenConns(1)
+	writeDB := db
 
-	s := &Store{db: db, dbPath: dbPath}
-	if err := db.Ping(); err != nil {
+	// A second pool to a :memory: DSN would be a SEPARATE in-memory database
+	// (each :memory: connection is isolated), so in-memory shares one handle and
+	// the split applies only to file-backed databases.
+	readDB := writeDB
+	if !isInMemoryPath(dbPath) {
+		rdb, rerr := sql.Open("sqlite", dsn)
+		if rerr != nil {
+			_ = db.Close()
+			return nil, core.WrapError(core.ErrDatabase, "failed to open read pool", rerr)
+		}
+		rdb.SetMaxOpenConns(4)
+		readDB = rdb
+	}
+
+	s := &Store{writeDB: writeDB, readDB: readDB, dbPath: dbPath}
+	if err := s.pingPools(); err != nil {
 		repaired, repairErr := s.maybeRepairDerivedCorruption(context.Background(), err)
 		if repairErr != nil {
-			_ = db.Close()
+			_ = s.Close()
 			return nil, core.WrapError(core.ErrDatabase, "failed to ping database", repairErr)
 		}
 		if !repaired {
-			_ = db.Close()
+			_ = s.Close()
 			return nil, core.WrapError(core.ErrDatabase, "failed to ping database", err)
 		}
-		if err := db.Ping(); err != nil {
-			_ = db.Close()
+		if err := s.pingPools(); err != nil {
+			_ = s.Close()
 			return nil, core.WrapError(core.ErrDatabase, "failed to ping database after derived repair", err)
 		}
 	}
 
 	if err := s.runStartupStepWithDerivedRepair(context.Background(), s.initSchema); err != nil {
-		_ = db.Close()
+		_ = s.Close()
 		return nil, err
 	}
 
 	if err := s.runStartupStepWithDerivedRepair(context.Background(), s.runMigrations); err != nil {
-		_ = db.Close()
+		_ = s.Close()
 		return nil, err
 	}
 
 	if err := s.runStartupStepWithDerivedRepair(context.Background(), s.ensureOptionalColumns); err != nil {
-		_ = db.Close()
+		_ = s.Close()
 		return nil, err
 	}
 	if err := s.runStartupStepWithDerivedRepair(context.Background(), func() error {
 		return s.ensureMemoryFTSBackfilled(context.Background())
 	}); err != nil {
-		_ = db.Close()
+		_ = s.Close()
 		return nil, err
 	}
 	if _, err := s.maybeRepairDerivedCorruption(context.Background(), fmt.Errorf("database disk image is malformed")); err != nil {
-		_ = db.Close()
+		_ = s.Close()
 		return nil, err
 	}
 
@@ -208,19 +233,46 @@ func tightenDatabasePermissions(dbPath string) {
 	}
 }
 
-// Close closes the underlying database connection.
+// Close closes both connection pools. For an in-memory store the read and write
+// handles are the same; close it once.
 func (s *Store) Close() error {
-	return s.db.Close()
+	werr := s.writeDB.Close()
+	if s.readDB != nil && s.readDB != s.writeDB {
+		if rerr := s.readDB.Close(); rerr != nil && werr == nil {
+			werr = rerr
+		}
+	}
+	return werr
 }
 
-// Stats returns database connection pool statistics.
+// Stats returns writer-pool connection statistics (the contention-relevant pool).
 func (s *Store) Stats() sql.DBStats {
-	return s.db.Stats()
+	return s.writeDB.Stats()
+}
+
+// pingPools verifies connectivity on both pools (one ping for in-memory, where
+// the handles are shared).
+func (s *Store) pingPools() error {
+	if err := s.writeDB.Ping(); err != nil {
+		return err
+	}
+	if s.readDB != nil && s.readDB != s.writeDB {
+		return s.readDB.Ping()
+	}
+	return nil
+}
+
+// isInMemoryPath reports whether dbPath denotes an in-memory database, for which
+// the read and write pools must share a single handle (a second connection to a
+// :memory: DSN would be a separate database).
+func isInMemoryPath(dbPath string) bool {
+	return dbPath == "" || dbPath == ":memory:" || dbPath == "file::memory:" ||
+		strings.Contains(dbPath, "mode=memory")
 }
 
 // ExecContext executes a query without returning rows.
 func (s *Store) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
-	res, err := s.db.ExecContext(ctx, query, args...)
+	res, err := s.writeDB.ExecContext(ctx, query, args...)
 	if err == nil {
 		return res, nil
 	}
@@ -231,7 +283,7 @@ func (s *Store) ExecContext(ctx context.Context, query string, args ...any) (sql
 	if !repaired {
 		return nil, err
 	}
-	return s.db.ExecContext(ctx, query, args...)
+	return s.writeDB.ExecContext(ctx, query, args...)
 }
 
 func (s *Store) runStartupStepWithDerivedRepair(ctx context.Context, step func() error) error {
@@ -249,19 +301,23 @@ func (s *Store) runStartupStepWithDerivedRepair(ctx context.Context, step func()
 	return step()
 }
 
-// QueryContext executes a query that returns rows.
+// QueryContext executes a read on the concurrent read pool. Committed writes are
+// visible: a fresh WAL read transaction sees the latest commit. Reads that must
+// observe a transaction's UNCOMMITTED writes use the *sql.Tx handle directly, not
+// this method.
 func (s *Store) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	return s.db.QueryContext(ctx, query, args...)
+	return s.readDB.QueryContext(ctx, query, args...)
 }
 
-// QueryRowContext executes a query that returns at most one row.
+// QueryRowContext executes a single-row read on the concurrent read pool. See
+// QueryContext on read-your-writes visibility.
 func (s *Store) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
-	return s.db.QueryRowContext(ctx, query, args...)
+	return s.readDB.QueryRowContext(ctx, query, args...)
 }
 
-// Ping verifies the database connection is alive.
+// Ping verifies both connection pools are alive.
 func (s *Store) Ping() error {
-	return s.db.Ping()
+	return s.pingPools()
 }
 
 // TruncateAllData deletes all rows from every data table, preserving schema_version.
@@ -305,7 +361,7 @@ func (s *Store) TruncateAllData() error {
 // InTx executes fn within a transaction. If fn returns an error, the
 // transaction is rolled back; otherwise it is committed.
 func (s *Store) InTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return core.WrapError(core.ErrDatabase, "failed to begin transaction", err)
 	}

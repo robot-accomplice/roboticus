@@ -21,6 +21,36 @@ func (r *fakePipelineRunner) Run(ctx context.Context, cfg pipeline.Config, input
 	return &pipeline.Outcome{Content: "done"}, nil
 }
 
+// A read-only action class (observe/summarize/diagnose) must execute under a
+// read-only tool surface so it cannot reach state-changing tools. RCA
+// 2026-06-09: a 'summarize' approval spawned self-funding workflows via
+// orchestrate-subagents/retry-task because execution kept the full tool surface.
+func TestPipelineExecutor_ConfinesReadOnlyActionClassToReadOnlySurface(t *testing.T) {
+	cases := []struct {
+		actionClass  string
+		wantReadOnly bool
+	}{
+		{"summarize", true},
+		{"diagnose", true},
+		{"observe", true},
+		{"queue_scheduler_job", false},
+	}
+	for _, c := range cases {
+		runner := &fakePipelineRunner{}
+		executor := PipelineExecutor{Runner: runner, AgentID: "agency", AgentName: "Duncan"}
+		_, err := executor.Execute(context.Background(),
+			agency.CandidateAction{ID: "c1", Summary: "s", Scope: "tasks", ActionClass: c.actionClass},
+			agency.Decision{CandidateID: "c1", Disposition: agency.DispositionExecuteAllowed, ActionClass: c.actionClass, Reason: "r"})
+		if err != nil {
+			t.Fatalf("Execute(%q): %v", c.actionClass, err)
+		}
+		if runner.input.ReadOnlyToolSurface != c.wantReadOnly {
+			t.Errorf("action class %q: ReadOnlyToolSurface = %v, want %v",
+				c.actionClass, runner.input.ReadOnlyToolSurface, c.wantReadOnly)
+		}
+	}
+}
+
 func TestPipelineExecutor_UsesCanonicalAgencyPipelinePreset(t *testing.T) {
 	runner := &fakePipelineRunner{}
 	executor := PipelineExecutor{

@@ -58,20 +58,14 @@ func (rq *RouteQueries) GetCronJobPayload(ctx context.Context, id string) *sql.R
 		`SELECT payload_json FROM cron_jobs WHERE id = ? AND enabled = 1`, id)
 }
 
-// ListCronRuns returns recent cron runs.
-// Handles both old schema (error, created_at) and new schema (error_msg, timestamp).
+// ListCronRuns returns recent cron runs. Legacy installs (error, created_at) are
+// converged to the canonical columns at startup by reconcileCronRunsColumns, and
+// output_text is ensured on every install by ensureOptionalColumns, so this reads
+// the canonical schema directly — no legacy fallback.
 func (rq *RouteQueries) ListCronRuns(ctx context.Context, limit int) (*sql.Rows, error) {
-	// Try new schema first (error_msg, timestamp).
-	rows, err := rq.q.QueryContext(ctx,
-		`SELECT id, job_id, status, duration_ms, error_msg, '', timestamp
+	return rq.q.QueryContext(ctx,
+		`SELECT id, job_id, status, duration_ms, error_msg, COALESCE(output_text, ''), timestamp
 		 FROM cron_runs ORDER BY timestamp DESC LIMIT ?`, limit)
-	if err != nil {
-		// Fall back to old schema (error, created_at).
-		return rq.q.QueryContext(ctx,
-			`SELECT id, job_id, status, duration_ms, error, COALESCE(output_text, ''), created_at
-			 FROM cron_runs ORDER BY created_at DESC LIMIT ?`, limit)
-	}
-	return rows, nil
 }
 
 // --- Delegation Outcomes ---

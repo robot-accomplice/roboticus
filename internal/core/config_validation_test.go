@@ -248,8 +248,13 @@ func TestConfig_Validate_MailSecurityPolicy(t *testing.T) {
 			errContains: "",
 		},
 		{
+			name:        "starttls bridge endpoints are valid",
+			email:       &EmailConfig{Enabled: true, IMAPSecurity: MailSecurityStartTLS, SMTPSecurity: MailSecurityStartTLS},
+			errContains: "",
+		},
+		{
 			name:        "invalid imap security",
-			email:       &EmailConfig{Enabled: true, IMAPSecurity: "starttls"},
+			email:       &EmailConfig{Enabled: true, IMAPSecurity: "ssl"},
 			errContains: "channels.email.imap_security",
 		},
 		{

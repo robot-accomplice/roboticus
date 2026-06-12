@@ -134,6 +134,50 @@
         "cmd/admin/mechanic.go (CLI surface: 'Agent install diagnostics and repair')",
         "recorded incident 2026-06-11: production agency loop churning on junk unresolved item; operator-side mechanic run was the remediation path"
       ]
+    },
+    {
+      "id": "cron-job-creation-validation",
+      "title": "Validate cron jobs at creation: reject delivery-less briefings, normalize agent_id, forbid noop briefing payloads",
+      "summary": "Recorded in production state.db: the two briefing jobs (daily_security_briefing, news_threat_monitor) carry delivery_mode='none' and payload action 'noop', so even once the revived scheduler runs them they produce output that is never pushed to any channel — the operator's missing-reports complaint. health-check-hourly carries agent_id 'default' (not 'duncan') and a null next_run_at. Per no-surgery, the existing malformed rows are NOT hand-edited; the systemic fix is creation-time validation in the cron-job write path that rejects a job whose payload generates user-facing output with delivery_mode='none' (or warns and defaults a delivery channel), forbids a 'noop' action on a briefing job, and normalizes/validates agent_id against the registered agents. Existing malformed rows are then corrected through the normal config/job-edit path, not sqlite. Separated from the scheduler-revival write-path fix (cron-scheduler-null-interval-starvation) because it is input validation, not the starvation defect.",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Scheduler reliability",
+      "dateAdded": "2026-06-11T00:00:00.000Z",
+      "evidence": [
+        "production state.db cron_jobs: daily_security_briefing + news_threat_monitor delivery_mode='none', payload action 'noop'; health-check-hourly agent_id='default', next_run_at NULL",
+        "internal/schedule/worker.go cron executor enqueues outcome for delivery only when delivery_mode != none (enqueueCronOutcomeForDelivery)",
+        "internal/db/cron_repo.go (cron-job write path — validation seam)"
+      ]
+    },
+    {
+      "id": "agency-blocked-proposal-notification",
+      "title": "Surface agency proposals that are repeatedly blocked, so a silently-failing subsystem becomes visible",
+      "summary": "Recorded 2026-06-09: queue_scheduler_job catch-up proposals for the starved cron jobs were blocked every ~5 minutes with 'candidate action class is not allowed' and never surfaced to the operator despite notification_policy=every_action — the one signal that could have exposed the dead scheduler was silently suppressed. The systemic gap: a blocked agency proposal that recurs is a standing condition the operator should see, not noise to drop. Fix shape: when the same proposal (by candidate identity/scope/action_class) is blocked N consecutive evaluation cycles, emit one operator notification (deduped, not per-tick) describing the standing block and why. Deferred behind cron-scheduler-null-interval-starvation (which removes the specific recorded trigger) and the DB-contention audit; the general observability gap remains real for any future silently-blocked agency intent.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Behavioral robustness",
+      "dateAdded": "2026-06-11T00:00:00.000Z",
+      "evidence": [
+        "production state.db agency_decisions 2026-06-09: queue_scheduler_job disposition=blocked every ~5 min, no operator notification despite notification_policy=every_action",
+        "internal/daemon/daemon_subsystems.go publishAgencyOutcome (notification seam; parked path already notifies once, blocked path does not)"
+      ]
+    },
+    {
+      "id": "service-stop-respawn-keepalive",
+      "title": "Make 'roboticus service stop' actually stay stopped under launchd KeepAlive",
+      "summary": "Confirmed from recorded state 2026-06-11: the launchd agent plist (~/Library/LaunchAgents/roboticus.plist) sets KeepAlive=true (unconditional), and 'service stop' (stopByPID in internal/daemon/control.go) only sends SIGTERM and removes the pid file — it never tells launchd to stop managing the job. So launchd sees the clean exit and immediately respawns the daemon (observed: stop SIGTERM'd pid 29716 at 21:36:00, launchd respawned pid 31028 within seconds). An operator-initiated stop should stay stopped. Fix options: (a) plist KeepAlive={ SuccessfulExit=false } so a clean operator SIGTERM (exit 0) does not respawn while crashes still auto-restart — the most elegant, one knob in the install/plist generator; or (b) 'service stop' launchctl bootout/disable the agent and 'service start' bootstrap/enable it. Either way add a test asserting the daemon stays down after 'service stop'. Surfaced while deploying v1.1.2 (swap-then-restart works around it, but the operator flagged the underlying behavior). Out of scope for the v1.1.2 three-item batch; it is service-management/install behavior with its own test surface.",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Scheduler reliability",
+      "dateAdded": "2026-06-11T00:00:00.000Z",
+      "evidence": [
+        "~/Library/LaunchAgents/roboticus.plist: KeepAlive=true, RunAtLoad=false",
+        "internal/daemon/control.go stopByPID (SIGTERM + RemovePIDFile only; no launchctl bootout); cmd/admin/service.go stop path",
+        "recorded 2026-06-11 21:36: service stop SIGTERM'd pid 29716, launchd respawned pid 31028 within seconds"
+      ]
     }
   ]
 }

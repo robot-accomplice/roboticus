@@ -3,9 +3,41 @@ package db
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
+
+// The 'tool-fact:' accretion dedup runs every maintenance tick over the whole
+// working_memory table (no index on content). A correlated per-row MAX subquery
+// is O(n^2) and held the single WAL writer past the busy_timeout on the first
+// post-upgrade run, starving message intake (RCA 2026-06-11). Pin the actual
+// defect — the query plan must not contain a correlated scalar subquery — so a
+// regression to the per-row form fails here, not in production.
+func TestDedupToolFactAccretion_PlanHasNoCorrelatedSubquery(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+
+	rows, err := store.QueryContext(ctx, "EXPLAIN QUERY PLAN "+dedupToolFactAccretionSQL)
+	if err != nil {
+		t.Fatalf("explain query plan: %v", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var plan strings.Builder
+	for rows.Next() {
+		var id, parent, notUsed int
+		var detail string
+		if err := rows.Scan(&id, &parent, &notUsed, &detail); err != nil {
+			t.Fatalf("scan plan row: %v", err)
+		}
+		plan.WriteString(detail)
+		plan.WriteByte('\n')
+	}
+	if strings.Contains(plan.String(), "CORRELATED") {
+		t.Fatalf("dedup plan still uses a correlated subquery (O(n^2) per-row scan):\n%s", plan.String())
+	}
+}
 
 func TestRunHygiene_RepairOrphanReactTracesDeletesOnlyOrphans(t *testing.T) {
 	store := openTestStore(t)

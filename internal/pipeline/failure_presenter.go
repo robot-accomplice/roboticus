@@ -100,6 +100,12 @@ func PresentUserVisibleFailure(input FailurePresentationInput) string {
 	switch {
 	case isNoModelConfiguredFailure(lower):
 		message = "We don't have a usable model configured yet. Open the Roboticus Settings page, or run `roboticus config set models.primary <provider/model>`."
+	case strings.Contains(lower, "sqlite_busy") || strings.Contains(lower, "database is locked"):
+		// Transient single-writer contention (e.g. a maintenance hygiene run
+		// holding the WAL writer), not a failure of the request. Name the real,
+		// temporary cause and invite a resend instead of the generic message,
+		// which reads as the request itself failing.
+		message = "The system was briefly busy writing to its local store and couldn't process this just now — please resend in a moment. This is temporary contention, not your request."
 	case modelsIgnoredRequiredToolDuringTurn(input.Events) &&
 		(errors.Is(err, core.ErrGuardExhausted) || errors.Is(err, core.ErrLLM) || strings.Contains(lower, "empty response")):
 		// The turn needed a tool action, but the only reachable model(s) accepted the

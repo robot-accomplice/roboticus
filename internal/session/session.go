@@ -96,6 +96,16 @@ type Session struct {
 	forceToolCall      bool
 	pendingAction      *PendingActionArtifact
 
+	// readOnlyToolSurface confines this turn to read-only tools. Set for
+	// autonomous agency actions whose approved action class is read-only
+	// (observe/summarize/diagnose); the agent loop blocks any tool that makes
+	// execution progress while it is set.
+	readOnlyToolSurface bool
+
+	// autonomous marks an agency/cron-executed turn (not a user message); guards
+	// that protect a human conversation are relaxed accordingly.
+	autonomous bool
+
 	// v1.0.6 hippocampus table summary for the current turn.
 	// Populated by the pipeline's hippocampus stage (see
 	// internal/pipeline/pipeline_run_stages.go::stageHippocampusSummary).
@@ -548,6 +558,19 @@ func (s *Session) SetSelectedToolDefs(defs []llm.ToolDef) { s.selectedToolDefs =
 // reference — callers must not mutate. Consumers that need to append
 // should copy first.
 func (s *Session) SelectedToolDefs() []llm.ToolDef { return s.selectedToolDefs }
+
+// SetReadOnlyToolSurface confines this turn to read-only tools (set for
+// read-only agency action classes). See readOnlyToolSurface.
+func (s *Session) SetReadOnlyToolSurface(v bool) { s.readOnlyToolSurface = v }
+
+// ReadOnlyToolSurface reports whether this turn is confined to read-only tools.
+func (s *Session) ReadOnlyToolSurface() bool { return s.readOnlyToolSurface }
+
+// SetAutonomous marks this turn as agency/cron-executed (not a user message).
+func (s *Session) SetAutonomous(v bool) { s.autonomous = v }
+
+// Autonomous reports whether this turn was executed by the agency/cron path.
+func (s *Session) Autonomous() bool { return s.autonomous }
 
 // SetHippocampusSummary records the ambient database/table summary
 // produced by the pipeline's hippocampus stage. Empty string is valid

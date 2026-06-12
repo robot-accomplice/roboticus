@@ -73,7 +73,7 @@ func (s *Store) QuarantineRows(ctx context.Context, opts MechanicQuarantineOptio
 
 	expiresAt := time.Now().UTC().AddDate(0, 0, opts.RetentionDays).Format(mechanicQuarantineTimestampFormat)
 	records := make([]MechanicQuarantineRecord, 0, len(opts.SourceIDs))
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +126,7 @@ func (s *Store) RestoreQuarantinedRow(ctx context.Context, quarantineID string) 
 		return "", err
 	}
 	var existing int
-	if err := s.db.QueryRowContext(ctx, fmt.Sprintf(`SELECT COUNT(*) FROM %s WHERE id = ?`, table), record.SourceID).Scan(&existing); err != nil {
+	if err := s.writeDB.QueryRowContext(ctx, fmt.Sprintf(`SELECT COUNT(*) FROM %s WHERE id = ?`, table), record.SourceID).Scan(&existing); err != nil {
 		return "", err
 	}
 	if existing > 0 {
@@ -134,7 +134,7 @@ func (s *Store) RestoreQuarantinedRow(ctx context.Context, quarantineID string) 
 		return result, s.markQuarantineRestoreResult(ctx, record.ID, result)
 	}
 
-	currentColumns, err := tableColumns(ctx, s.db, table)
+	currentColumns, err := tableColumns(ctx, s.readDB, table)
 	if err != nil {
 		return "", err
 	}
@@ -159,7 +159,7 @@ func (s *Store) RestoreQuarantinedRow(ctx context.Context, quarantineID string) 
 	}
 	placeholders := strings.TrimRight(strings.Repeat("?,", len(columns)), ",")
 	query := fmt.Sprintf(`INSERT INTO %s (%s) VALUES (%s)`, table, strings.Join(columns, ","), placeholders)
-	if _, err := s.db.ExecContext(ctx, query, args...); err != nil {
+	if _, err := s.writeDB.ExecContext(ctx, query, args...); err != nil {
 		return "", err
 	}
 	return MechanicQuarantineStatusRestored, s.markQuarantineRestoreResult(ctx, record.ID, MechanicQuarantineStatusRestored)
@@ -167,7 +167,7 @@ func (s *Store) RestoreQuarantinedRow(ctx context.Context, quarantineID string) 
 
 func (s *Store) GetMechanicQuarantineRecord(ctx context.Context, id string) (MechanicQuarantineRecord, error) {
 	var record MechanicQuarantineRecord
-	err := s.db.QueryRowContext(ctx,
+	err := s.writeDB.QueryRowContext(ctx,
 		`SELECT id, removed_at, expires_at, source_table, COALESCE(source_id, ''),
 		        reason, diagnosis, COALESCE(repair_run_id, ''), row_payload_json, row_hash,
 		        restored_at, restore_result
@@ -183,7 +183,7 @@ func (s *Store) GetMechanicQuarantineRecord(ctx context.Context, id string) (Mec
 }
 
 func (s *Store) ListMechanicQuarantine(ctx context.Context) ([]MechanicQuarantineRecord, error) {
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.writeDB.QueryContext(ctx,
 		`SELECT id, removed_at, expires_at, source_table, COALESCE(source_id, ''),
 		        reason, diagnosis, COALESCE(repair_run_id, ''), row_payload_json, row_hash,
 		        restored_at, restore_result
@@ -209,7 +209,7 @@ func (s *Store) ListMechanicQuarantine(ctx context.Context) ([]MechanicQuarantin
 }
 
 func (s *Store) PurgeExpiredMechanicQuarantine(ctx context.Context, now time.Time) (int64, error) {
-	res, err := s.db.ExecContext(ctx,
+	res, err := s.writeDB.ExecContext(ctx,
 		`DELETE FROM mechanic_quarantine
 		  WHERE restored_at IS NULL
 		    AND expires_at <= ?`,
@@ -223,7 +223,7 @@ func (s *Store) PurgeExpiredMechanicQuarantine(ctx context.Context, now time.Tim
 
 func (s *Store) markQuarantineRestoreResult(ctx context.Context, id, result string) error {
 	if result != MechanicQuarantineStatusRestored {
-		_, err := s.db.ExecContext(ctx,
+		_, err := s.writeDB.ExecContext(ctx,
 			`UPDATE mechanic_quarantine
 			    SET restore_result = ?
 			  WHERE id = ?`,
@@ -231,7 +231,7 @@ func (s *Store) markQuarantineRestoreResult(ctx context.Context, id, result stri
 		)
 		return err
 	}
-	_, err := s.db.ExecContext(ctx,
+	_, err := s.writeDB.ExecContext(ctx,
 		`UPDATE mechanic_quarantine
 		    SET restored_at = datetime('now'),
 		        restore_result = ?

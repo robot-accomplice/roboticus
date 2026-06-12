@@ -54,7 +54,7 @@ func NewBruteForceIndex(cfg VectorIndexConfig) *BruteForceIndex {
 // BuildFromStore loads all embeddings from the database and builds the index.
 // Rust parity: reads embedding_blob (4-byte LE IEEE 754 BLOB), not JSON text.
 func (h *BruteForceIndex) BuildFromStore(store *Store) error {
-	rows, err := store.db.Query(
+	rows, err := store.readDB.Query(
 		`SELECT source_table, source_id, content_preview, embedding_blob
 		 FROM embeddings WHERE embedding_blob IS NOT NULL`)
 	if err != nil {
