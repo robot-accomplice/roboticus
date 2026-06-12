@@ -166,6 +166,10 @@ func (d *InjectionDetector) Sanitize(text string) string {
 	if len(text) > maxInjectionScanBytes {
 		return "[REDACTED]"
 	}
+	// Decode HTML/percent entities before matching, mirroring CheckInput.
+	// Otherwise an entity-encoded injection that CheckInput flags survives
+	// sanitization unredacted and reaches the model (which renders entities).
+	text = decodeHTMLEntities(text)
 	normalized := normalize(text)
 	for _, pattern := range sanitizePatterns {
 		normalized = pattern.ReplaceAllString(normalized, "[REDACTED]")
