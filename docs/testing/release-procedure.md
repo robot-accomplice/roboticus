@@ -67,11 +67,25 @@ race+coverage gate, because route/API packages create many full temporary
 SQLite stores and can exceed the macOS race-only budget under hosted Linux race
 instrumentation without indicating a behavioral failure.
 
-The release workflow may reuse full CI evidence only when the resolved release
-tag commit has a successful `CI` workflow run for that exact commit SHA. This is
-not a branch-level or tag-name assumption. If exact-SHA proof is missing,
-ambiguous, or unavailable, release preflight must run the full vet, race, smoke,
-and architecture checks locally in the release workflow.
+The release workflow may reuse full CI evidence only when a successful `CI`
+workflow push run exists whose commit git-**tree** is byte-identical to the
+resolved release tag commit's tree. Tree equality — not commit SHA — is the
+reuse key: a `develop -> main` promotion merge commit (and a release-notes-only
+delta that already rode `develop` CI) carries a new commit SHA but the same
+tree, so the prior SHA-keyed policy re-ran the full race for no gain on
+code-identical content. A real code change yields a different tree and runs the
+full matrix, so no false skip is possible. The match is made by the single
+`scripts/ci-reuse-match.sh` decision (shared with CI) so the release path and CI
+path cannot drift. If no tree-matched successful `CI` proof exists, release
+preflight must run the full vet, race, smoke, and architecture checks locally in
+the release workflow.
+
+For this reuse to land, every release artifact that ships in the tagged tree —
+the `docs/releases/v{X.Y.Z}-release-notes.md`, the `CHANGELOG.md` entry, Release
+Truth, and the regression matrix — must be committed in the **release-branch PR
+into `develop`** (step 1 below), so they are part of the tree that `develop` CI
+validates. Adding any of them after `develop` CI (for example at tag time on
+`main`) changes the tree, so reuse correctly misses and the full race re-runs.
 
 ## Required Order
 

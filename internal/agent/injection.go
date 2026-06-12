@@ -118,8 +118,20 @@ func compile(patterns ...string) []*regexp.Regexp {
 	return result
 }
 
+// maxInjectionScanBytes bounds the input the detector will normalize and scan.
+// Legitimate chat/email content is far smaller; rather than spend unbounded
+// time on NFKC normalization plus many regex passes over attacker-controlled
+// bytes — a single oversized inbound message stalled the pipeline for tens of
+// seconds (found by FuzzInjectionDetector_Sanitize: "context deadline
+// exceeded") — oversized input is treated as a threat: a maximal score on the
+// scan paths and a full redaction on the sanitize path.
+const maxInjectionScanBytes = 256 * 1024
+
 // CheckInput is L1: Score input text for injection attempts.
 func (d *InjectionDetector) CheckInput(text string) core.ThreatScore {
+	if len(text) > maxInjectionScanBytes {
+		return core.ThreatScore(1.0)
+	}
 	// Decode HTML entities first to catch obfuscated injections (#49).
 	text = decodeHTMLEntities(text)
 	normalized := normalize(text)
@@ -151,6 +163,13 @@ func (d *InjectionDetector) CheckInput(text string) core.ThreatScore {
 
 // Sanitize is L2: Remove known injection patterns from text.
 func (d *InjectionDetector) Sanitize(text string) string {
+	if len(text) > maxInjectionScanBytes {
+		return "[REDACTED]"
+	}
+	// Decode HTML/percent entities before matching, mirroring CheckInput.
+	// Otherwise an entity-encoded injection that CheckInput flags survives
+	// sanitization unredacted and reaches the model (which renders entities).
+	text = decodeHTMLEntities(text)
 	normalized := normalize(text)
 	for _, pattern := range sanitizePatterns {
 		normalized = pattern.ReplaceAllString(normalized, "[REDACTED]")
@@ -162,6 +181,9 @@ func (d *InjectionDetector) Sanitize(text string) string {
 // Uses tighter patterns than L1 to avoid false positives on legitimate output.
 // Gradient scoring: score = min(matched * 0.3, 1.0) for Rust parity.
 func (d *InjectionDetector) ScanOutput(text string) core.ThreatScore {
+	if len(text) > maxInjectionScanBytes {
+		return core.ThreatScore(1.0)
+	}
 	normalized := normalize(text)
 
 	matched := 0

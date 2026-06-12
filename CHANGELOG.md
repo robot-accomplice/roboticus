@@ -4,6 +4,37 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.3] - 2026-06-12
+
+Security + reliability: an unauthenticated DoS in the prompt-injection detector
+(found by fuzz, proven real) and a second injection bypass found in review;
+`upgrade` now self-heals a `-dev` build to its release; the installer and
+self-updater agree on version and location; the release pipeline reuses CI
+evidence by git tree; and brittle non-deterministic tests were removed.
+
+### Fixed
+
+- Injection-detector unbounded-scan DoS: input over a 256 KB cap is treated as a
+  threat and short-circuited before NFKC normalize + regex, instead of stalling
+  the pipeline ~25s on a single oversized inbound message.
+- Injection `Sanitize` HTML/percent-entity decode bypass: entity-encoded
+  injections that `CheckInput` flags no longer survive sanitization unredacted.
+- `upgrade` no longer treats a `-dev` build as already current: the version
+  comparator orders a prerelease below its same-base release, so a dev build
+  upgrades to the real release.
+- `ghola` SSRF pre-flight no longer flakes CI on live DNS (bounded, injectable,
+  fail-closed resolver); markdown-prose-asserting unit tests removed (their
+  behavior assertions kept).
+
+### Changed
+
+- In-app `update all` / `upgrade all` gained `--version` to install, reinstall,
+  or downgrade a specific release, matching `install.sh --version`.
+- `install.sh` installs in place over an existing `roboticus` on PATH instead of
+  hardcoding `/usr/local/bin`, so it can never shadow the self-updated binary.
+- Release preflight reuses CI evidence keyed on the commit git-tree, not the
+  commit SHA, eliminating a redundant full race re-run on code-identical content.
+
 ## [1.1.2] - 2026-06-11
 
 Reliability hotfix, agency confinement, a DB writer/read pool split, and email

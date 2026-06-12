@@ -31,6 +31,7 @@ import (
 
 var (
 	updateCheckURL             = "https://api.github.com/repos/robot-accomplice/roboticus/releases/latest"
+	updateReleaseTagURLFormat  = "https://api.github.com/repos/robot-accomplice/roboticus/releases/tags/%s"
 	UpdateHTTPClient           = &http.Client{Timeout: 30 * time.Second}
 	updateReleasesURL          = "https://github.com/robot-accomplice/roboticus/releases"
 	UpdateRegistryURL          = "https://roboticus.ai/registry/manifest.json"
@@ -153,6 +154,41 @@ func compareVersions(a, b string) int {
 		return 0
 	}
 
+	// Split the SemVer base (major.minor.patch) from any prerelease suffix
+	// ("1.1.2-dev.<sha>" -> base "1.1.2", prerelease "dev.<sha>"). Base segments
+	// dominate the ordering; the prerelease suffix only breaks ties on an equal
+	// base.
+	aBase, aPre, aHasPre := strings.Cut(a, "-")
+	bBase, bPre, bHasPre := strings.Cut(b, "-")
+
+	if c := compareDottedParts(aBase, bBase); c != 0 {
+		return c
+	}
+
+	// Equal base versions. Per SemVer a prerelease precedes its release:
+	// "1.1.2-dev" < "1.1.2". A build carrying a "-..." suffix (a local/dev build)
+	// is therefore OLDER than the bare release of the same base, so `upgrade`
+	// will replace a dev build with the real release instead of treating it as
+	// already up to date.
+	switch {
+	case !aHasPre && !bHasPre:
+		return 0
+	case !aHasPre:
+		return 1
+	case !bHasPre:
+		return -1
+	default:
+		return compareDottedParts(aPre, bPre)
+	}
+}
+
+// compareDottedParts compares two dot-separated version segments, comparing each
+// part numerically when both sides are integers and lexically otherwise, with
+// missing trailing parts treated as "0" so "1.0" == "1.0.0".
+func compareDottedParts(a, b string) int {
+	if a == b {
+		return 0
+	}
 	aParts := strings.Split(a, ".")
 	bParts := strings.Split(b, ".")
 	maxLen := len(aParts)
@@ -848,12 +884,12 @@ func safeArchiveTarget(destRoot, name string) (string, error) {
 	return target, nil
 }
 
-func runUpdateAll(ctx context.Context, currentVersion string, yes, refreshConfig bool) error {
+func runUpdateAll(ctx context.Context, currentVersion, pinnedVersion string, yes, refreshConfig bool) error {
 	fmt.Printf("roboticus %s (%s/%s)\n", currentVersion, runtime.GOOS, runtime.GOARCH)
 
-	rel, upToDate, err := checkForUpdate(ctx, currentVersion)
+	rel, upToDate, err := resolveTargetRelease(ctx, currentVersion, pinnedVersion)
 	if err != nil {
-		return fmt.Errorf("failed to check for updates: %w", err)
+		return fmt.Errorf("failed to resolve target release: %w", err)
 	}
 
 	configPath := cmdutil.EffectiveConfigPath()
@@ -1393,35 +1429,78 @@ func applySecurityConfigMigration(configPath string) error {
 }
 
 func checkForUpdate(ctx context.Context, currentVersion string) (LatestRelease, bool, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, updateCheckURL, nil)
+	rel, err := fetchReleaseFromURL(ctx, updateCheckURL)
 	if err != nil {
 		return LatestRelease{}, false, err
+	}
+	normalizedCurrent := normalizeVersion(currentVersion)
+	normalizedLatest := normalizeVersion(rel.TagName)
+	upToDate := normalizedCurrent != "dev" && compareVersions(normalizedCurrent, normalizedLatest) >= 0
+	return rel, upToDate, nil
+}
+
+// fetchReleaseFromURL fetches and decodes a single GitHub release object from a
+// release API URL (the "latest" endpoint or a by-tag endpoint), applying the
+// HTMLURL/tag_name normalization both callers rely on.
+func fetchReleaseFromURL(ctx context.Context, releaseURL string) (LatestRelease, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, releaseURL, nil)
+	if err != nil {
+		return LatestRelease{}, err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	resp, err := UpdateHTTPClient.Do(req)
 	if err != nil {
-		return LatestRelease{}, false, err
+		return LatestRelease{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return LatestRelease{}, false, fmt.Errorf("release lookup failed at %s: %s", updateCheckURL, resp.Status)
+		return LatestRelease{}, fmt.Errorf("release lookup failed at %s: %s", releaseURL, resp.Status)
 	}
-
 	var rel LatestRelease
 	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
-		return LatestRelease{}, false, err
+		return LatestRelease{}, err
 	}
 	if rel.HTMLURL == "" {
 		rel.HTMLURL = updateReleasesURL
 	}
 	if rel.TagName == "" {
-		return LatestRelease{}, false, fmt.Errorf("latest release response missing tag_name")
+		return LatestRelease{}, fmt.Errorf("release response missing tag_name")
 	}
+	return rel, nil
+}
 
-	normalizedCurrent := normalizeVersion(currentVersion)
-	normalizedLatest := normalizeVersion(rel.TagName)
-	upToDate := normalizedCurrent != "dev" && compareVersions(normalizedCurrent, normalizedLatest) >= 0
-	return rel, upToDate, nil
+// fetchReleaseByTag resolves a specific release by version tag. The version may
+// be supplied with or without a leading "v".
+func fetchReleaseByTag(ctx context.Context, version string) (LatestRelease, error) {
+	tag := strings.TrimSpace(version)
+	if tag == "" {
+		return LatestRelease{}, fmt.Errorf("version is required")
+	}
+	if !strings.HasPrefix(tag, "v") {
+		tag = "v" + tag
+	}
+	rel, err := fetchReleaseFromURL(ctx, fmt.Sprintf(updateReleaseTagURLFormat, tag))
+	if err != nil {
+		return LatestRelease{}, fmt.Errorf("resolving release %s: %w", tag, err)
+	}
+	return rel, nil
+}
+
+// resolveTargetRelease returns the release to install. With an empty pinned
+// version it resolves the latest release and whether the running build is
+// already at or beyond it. With an explicit pinned version it resolves that
+// exact tag and always reports not-up-to-date: an explicit --version is a
+// deliberate "install this", including a reinstall of the same version or a
+// downgrade — matching install.sh --version.
+func resolveTargetRelease(ctx context.Context, currentVersion, pinnedVersion string) (LatestRelease, bool, error) {
+	if strings.TrimSpace(pinnedVersion) == "" {
+		return checkForUpdate(ctx, currentVersion)
+	}
+	rel, err := fetchReleaseByTag(ctx, pinnedVersion)
+	if err != nil {
+		return LatestRelease{}, false, err
+	}
+	return rel, false, nil
 }
 
 // binaryName returns the expected release artifact name for the current platform.
@@ -1791,11 +1870,17 @@ is updated, and only the binary's checksum is verified.
 
 Pass --refresh-config to also overwrite providers.toml and skills/*.md
 with the registry-published versions (this DOES verify their checksums
-and WILL clobber any local edits to those files).`,
+and WILL clobber any local edits to those files).
+
+Pass --version to install a specific release (e.g. --version v1.1.2)
+instead of the latest. An explicit version is installed even if it equals
+or is older than the running build (reinstall or downgrade), matching the
+install.sh --version flag.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		yes, _ := cmd.Flags().GetBool("yes")
 		refreshConfig, _ := cmd.Flags().GetBool("refresh-config")
-		return runUpdateAll(cmd.Context(), cmdutil.Version, yes, refreshConfig)
+		pinnedVersion, _ := cmd.Flags().GetString("version")
+		return runUpdateAll(cmd.Context(), cmdutil.Version, pinnedVersion, yes, refreshConfig)
 	},
 }
 
@@ -1877,9 +1962,13 @@ func init() {
 	updateAllCmd.Flags().Bool("yes", false, "Skip confirmation prompt")
 	updateAllCmd.Flags().Bool("refresh-config", false,
 		"Also overwrite providers.toml and skills/*.md with the registry-published versions (clobbers local edits)")
+	updateAllCmd.Flags().String("version", "",
+		"Install a specific release version (e.g. v1.1.2) instead of the latest; reinstalls or downgrades as needed")
 	upgradeAllCmd.Flags().Bool("yes", false, "Skip confirmation prompt")
 	upgradeAllCmd.Flags().Bool("refresh-config", false,
 		"Also overwrite providers.toml and skills/*.md with the registry-published versions (clobbers local edits)")
+	upgradeAllCmd.Flags().String("version", "",
+		"Install a specific release version (e.g. v1.1.2) instead of the latest; reinstalls or downgrades as needed")
 
 	updateCmd.AddCommand(updateCheckCmd, updateAllCmd, updateBinaryCmd, updateProvidersCmd, updateSkillsCmd)
 	upgradeCmd.AddCommand(upgradeAllCmd)

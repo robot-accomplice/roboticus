@@ -77,28 +77,6 @@ func TestTUIUsesDirectLocalSeamNotBrowserTransport(t *testing.T) {
 	}
 }
 
-func TestFirstPartyUIFunctionalityAuditCoversCLIAndTUI(t *testing.T) {
-	raw, err := os.ReadFile("../docs/testing/first-party-ui-functionality-audit.md")
-	if err != nil {
-		t.Fatalf("read first-party UI functionality audit: %v", err)
-	}
-	audit := string(raw)
-	for _, required := range []string{
-		"| CLI |",
-		"| TUI |",
-		"isolated profile",
-		"isolated config path",
-		"isolated database",
-		"TUI production code must not contain Roboticus `/api/**` loopback markers",
-		"CLI commands do not use Roboticus HTTP API loopback",
-		"TUI works through an approved direct local application/pipeline seam",
-	} {
-		if !strings.Contains(audit, required) {
-			t.Fatalf("first-party UI functionality audit missing CLI/TUI release-gate text %q", required)
-		}
-	}
-}
-
 func roboticusAPILoopbackMarkers() []string {
 	return []string{
 		`"/api/agent`,

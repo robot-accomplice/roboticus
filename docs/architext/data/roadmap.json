@@ -178,6 +178,50 @@
         "internal/daemon/control.go stopByPID (SIGTERM + RemovePIDFile only; no launchctl bootout); cmd/admin/service.go stop path",
         "recorded 2026-06-11 21:36: service stop SIGTERM'd pid 29716, launchd respawned pid 31028 within seconds"
       ]
+    },
+    {
+      "id": "ci-main-push-tree-reuse-gate",
+      "title": "Skip the redundant main-push CI matrix when the pushed tree already has green CI",
+      "summary": "Follow-up to the release-preflight tree-reuse fix (shipped): the release workflow now reuses green CI evidence keyed on the commit git-tree instead of the commit SHA, so the tag no longer re-runs the full race on a develop->main promotion merge commit. The remaining redundancy is the CI workflow's own push-to-main run: after the develop->main PR merges, the merge commit (identical tree to the already-green develop tip) triggers ci.yml on the main push, and the heavy matrix runs again because the skip guard excludes only develop->main PRs, not the subsequent main push. Fix shape: a cheap ci-gate job computes whether HEAD's tree already has a green ci.yml push run (reusing scripts/ci-reuse-match.sh) and the heavy jobs gate on its output. Deferred from the tree-reuse PR for two reasons: (1) it benefits runner-minutes, not release latency — the operator-felt 20-minute release-time race is already removed by the preflight fix; (2) it requires solving an honest-evidence subtlety — a main-push run that SKIPS its matrix records as a 'success' run with skipped jobs, so the candidate filter (in both the gate and the release preflight) must count only runs whose heavy jobs genuinely ran, or the reused ci_url would cite a run that tested nothing. That filter plus restructuring all 8 heavy-job gates is its own verified change, riskier than the release-side fix and not worth bundling.",
+      "kind": "chore",
+      "status": "planned",
+      "priority": "low",
+      "section": "Release reliability",
+      "dateAdded": "2026-06-12T00:00:00.000Z",
+      "evidence": [
+        ".github/workflows/ci.yml: push trigger [develop, main]; heavy-job skip guard 'if: github.event_name != pull_request || base_ref != main || head_ref != develop' excludes only develop->main PRs, so a main push runs the full matrix",
+        ".github/workflows/release.yml ci_reuse step now matches on .commit.tree.sha via scripts/ci-reuse-match.sh (the release-side half of this work, shipped)",
+        "v1.1.2 release run 27388817289: ~20m Pre-release Validation re-ran go test -race on a tree already green on develop"
+      ]
+    },
+    {
+      "id": "split-oversized-updatecmd-file",
+      "title": "Split cmd/updatecmd/update.go by responsibility (500-line cap)",
+      "summary": "cmd/updatecmd/update.go is ~1975 lines, far over the ~500-line repo cap (the go-package-conventions hook flags it on every edit). It mixes several responsibilities that split cleanly: release resolution/version comparison (checkForUpdate, fetchReleaseFromURL, fetchReleaseByTag, resolveTargetRelease, compareVersions), binary download/replace (performUpdate, replaceRunningBinary, retry), pack/voice/product-knowledge updates, install cleanup/repair, and the cobra command wiring. Pre-existing debt (the file was already ~1887 lines before the prerelease-ordering and specific-version work); not split inline to keep those changes surgical. Split into focused files (e.g. update_release.go, update_binary.go, update_packs.go, update_cmd.go) with no behavior change, guarded by the existing update package tests.",
+      "kind": "chore",
+      "status": "planned",
+      "priority": "low",
+      "section": "Structural debt",
+      "dateAdded": "2026-06-12T00:00:00.000Z",
+      "evidence": [
+        "cmd/updatecmd/update.go ~1975 lines vs ~500 cap; go-package-conventions hook flags it repeatedly",
+        "distinct responsibilities already separable: release resolution, binary replace, pack/voice updates, install cleanup, cobra wiring"
+      ]
+    },
+    {
+      "id": "injection-output-cap-fail-loud",
+      "title": "Make oversized injection-output handling fail loud, not silently drop",
+      "summary": "The injection-detector DoS fix caps ScanOutput input at maxInjectionScanBytes (256KB) and returns a maximal ThreatScore for oversized output, treating it as a threat. Security review (2026-06-12) noted the output-path consequence: a large but LEGITIMATE LLM/tool output above the cap (e.g. a 300KB code-generation response, or a big http_fetch/file tool result) is now scored as blocked, and the blocked-output callers (internal/agent/loop.go ~2058 replaces result.Output; internal/agent/hmac_boundary.go ~89 SanitizeModelOutput returns \"\") can deliver an empty/placeholder result with no explanation — a silent failure that violates the fail-loud rule. The block-on-threat caller behavior is pre-existing (any blocked output is dropped), but the size cap makes it reachable on non-malicious large output. Fix shape: either (a) use a higher/separate cap for the output path (tool/model output is bounded by max-tokens / LimitReader and is lower DoS risk than raw inbound input), and/or (b) make blocked/oversized output surface a distinct, user-visible event/error ('output withheld: oversized/flagged') instead of a silent empty string. Keep the inbound CheckInput/Sanitize cap (that is the real DoS surface the fuzzer found).",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Behavioral robustness",
+      "dateAdded": "2026-06-12T00:00:00.000Z",
+      "evidence": [
+        "internal/agent/injection.go ScanOutput: oversized input -> ThreatScore(1.0)",
+        "internal/agent/hmac_boundary.go SanitizeModelOutput returns \"\" on blocked output; internal/agent/loop.go ~2058 replaces result.Output on IsBlocked",
+        "go-security-reviewer 2026-06-12: classified as production-quality fail-loud issue, roadmap not blocker"
+      ]
     }
   ]
 }

@@ -141,14 +141,6 @@ func TestDashboard_NonStreamingSessionSendUsesThinkingBadge(t *testing.T) {
 	if strings.Contains(block, ">streaming</span>") {
 		t.Fatal("non-streaming agent.message.send placeholder must not claim streaming mode")
 	}
-
-	doc, err := os.ReadFile("../../docs/testing/first-party-ui-functionality-audit.md")
-	if err != nil {
-		t.Fatalf("read first-party UI audit: %v", err)
-	}
-	if !strings.Contains(string(doc), "final-only sends must show thinking rather than a streaming badge") {
-		t.Fatal("first-party UI audit must document the non-streaming session placeholder contract")
-	}
 }
 
 func TestDashboard_SessionDraftAndThinkingSurviveSnapshotRefresh(t *testing.T) {
@@ -182,72 +174,6 @@ func TestDashboard_SessionDraftAndThinkingSurviveSnapshotRefresh(t *testing.T) {
 	} {
 		if !strings.Contains(sendBlock, needle) {
 			t.Fatalf("session send block must preserve draft/in-flight state; missing %q", needle)
-		}
-	}
-
-	doc, err := os.ReadFile("../../docs/testing/first-party-ui-functionality-audit.md")
-	if err != nil {
-		t.Fatalf("read first-party UI audit: %v", err)
-	}
-	for _, needle := range []string{
-		"Unsent active-session drafts are browser presentation state",
-		"topic refreshes while a send is in flight must not destroy the optimistic user bubble or thinking state",
-	} {
-		if !strings.Contains(string(doc), needle) {
-			t.Fatalf("first-party UI audit missing session draft preservation rule %q", needle)
-		}
-	}
-}
-
-func TestFirstPartyUIFunctionalityAuditCoversDashboardPages(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
-	pagesStart := strings.Index(content, "var pages = [")
-	if pagesStart < 0 {
-		t.Fatal("pages array not found in dashboard_spa.html")
-	}
-	pagesEnd := strings.Index(content[pagesStart:], "]")
-	if pagesEnd < 0 {
-		t.Fatal("pages array not closed")
-	}
-	pages := extractQuotedStrings(content[pagesStart : pagesStart+pagesEnd+1])
-
-	auditRaw, err := os.ReadFile("../../docs/testing/first-party-ui-functionality-audit.md")
-	if err != nil {
-		t.Fatalf("read first-party UI functionality audit: %v", err)
-	}
-	audit := string(auditRaw)
-	for _, required := range []string{
-		"Production state is out of scope",
-		"isolated profile",
-		"isolated config path",
-		"isolated database",
-		"Web UI",
-		"CLI",
-		"TUI",
-		"`v1.1.0` Release Gate",
-	} {
-		if !strings.Contains(audit, required) {
-			t.Fatalf("first-party UI functionality audit missing required gate text %q", required)
-		}
-	}
-	for _, page := range pages {
-		label := map[string]string{
-			"efficiency":      "Prompt performance",
-			"recommendations": "Recommendations",
-			"metrics":         "Observability",
-		}[page]
-		if label == "" {
-			label = page
-			if len(label) > 0 {
-				label = strings.ToUpper(label[:1]) + label[1:]
-			}
-		}
-		if !strings.Contains(audit, "| Web UI | "+label) {
-			t.Fatalf("first-party UI functionality audit does not account for dashboard page %q", page)
 		}
 	}
 }
@@ -367,19 +293,10 @@ func TestDashboard_SettingsModelOrderUsesModelSnapshot(t *testing.T) {
 		"self._wsSubscribe(self._wsTopicsForPage ? self._wsTopicsForPage('settings') : ['config', 'models', 'media.devices']);",
 		"discoveredModels: self._cachedModels || []",
 		"if (App.page === 'settings' && App._settingsMode === 'models') App.navigate('settings');",
-		"Settings hard-refresh path re-requests the same full topic set as page navigation",
 		"Configured order is the active preference list.",
 		"Detected and catalog models remain available through the Add model field.",
 	} {
-		source := content
-		if strings.Contains(needle, "hard-refresh") {
-			doc, err := os.ReadFile("../../docs/testing/first-party-ui-functionality-audit.md")
-			if err != nil {
-				t.Fatalf("read first-party UI audit: %v", err)
-			}
-			source = strings.ReplaceAll(string(doc), "\r\n", "\n")
-		}
-		if !strings.Contains(source, needle) {
+		if !strings.Contains(content, needle) {
 			t.Fatalf("settings model-order page does not use model snapshot evidence %q", needle)
 		}
 	}
@@ -469,21 +386,6 @@ func TestDashboard_SettingsChannelsRenderFullDefaultFieldShapes(t *testing.T) {
 	} {
 		if strings.Contains(content, forbidden) {
 			t.Fatalf("settings channels must not regress to one-button legacy placeholder path containing %q", forbidden)
-		}
-	}
-
-	docRaw, err := os.ReadFile("../../docs/testing/first-party-ui-functionality-audit.md")
-	if err != nil {
-		t.Fatalf("read first-party UI audit: %v", err)
-	}
-	doc := string(docRaw)
-	for _, needle := range []string{
-		"The form renderer seeds absent editable channel sections before grouping",
-		"Channel settings render every known channel subsection with its full editable field shape",
-		"Telegram and similar integrations cannot collapse into a one-button placeholder",
-	} {
-		if !strings.Contains(doc, needle) {
-			t.Fatalf("first-party UI audit missing channel settings release-gate contract %q", needle)
 		}
 	}
 }
@@ -580,20 +482,6 @@ func TestDashboard_HelpIsModalNotRoutedPage(t *testing.T) {
 	if strings.Contains(pages, `"help"`) || strings.Contains(pages, `'help'`) {
 		t.Fatal("Help must remain a modal trigger, not a routed dashboard page")
 	}
-
-	doc, err := os.ReadFile("../../docs/testing/first-party-ui-functionality-audit.md")
-	if err != nil {
-		t.Fatalf("read first-party UI audit: %v", err)
-	}
-	for _, needle := range []string{
-		"| Web UI | Help modal |",
-		"Help is a modal trigger, not a routed page.",
-		"/tmp/roboticus-v1.1-web-ui-current-audit.json",
-	} {
-		if !strings.Contains(string(doc), needle) {
-			t.Fatalf("first-party UI audit missing help modal evidence %q", needle)
-		}
-	}
 }
 
 func TestDashboard_HintPreferencePromptDoesNotBlockPageControls(t *testing.T) {
@@ -627,14 +515,6 @@ func TestDashboard_HintPreferencePromptDoesNotBlockPageControls(t *testing.T) {
 	if strings.Contains(block, "overlay.className = 'hint-pref-overlay';") {
 		t.Fatal("startup hint preference prompt must be non-modal so it cannot block page controls")
 	}
-
-	doc, err := os.ReadFile("../../docs/testing/first-party-ui-functionality-audit.md")
-	if err != nil {
-		t.Fatalf("read first-party UI audit: %v", err)
-	}
-	if !strings.Contains(string(doc), "startup hint preference prompt is non-modal") {
-		t.Fatal("first-party UI audit must record the non-blocking startup hint prompt rule")
-	}
 }
 
 func TestDashboard_TraceDetailUsesSnapshotData(t *testing.T) {
@@ -654,20 +534,11 @@ func TestDashboard_TraceDetailUsesSnapshotData(t *testing.T) {
 		"var trace = traceSnapshotByTurn(turnId) || {};",
 		"var label = sessionTraceLabel(s);",
 		"_wsControlRequest('turn.detail'",
-		"prefers the snapshot projection with parsed stage detail",
 		"Trace stage details are missing from this dashboard snapshot.",
 		"The runtime persisted this trace with zero stages.",
 	}
 	for _, needle := range required {
-		source := content
-		if strings.Contains(needle, "snapshot projection") {
-			doc, err := os.ReadFile("../../docs/testing/first-party-ui-functionality-audit.md")
-			if err != nil {
-				t.Fatalf("read first-party UI audit: %v", err)
-			}
-			source = string(doc)
-		}
-		if !strings.Contains(source, needle) {
+		if !strings.Contains(content, needle) {
 			t.Fatalf("dashboard missing snapshot-backed trace contract %q", needle)
 		}
 	}
@@ -807,13 +678,6 @@ func TestDashboard_InternalMutationsUseWebSocketControlNotREST(t *testing.T) {
 	}
 	if strings.Contains(content, "if (!channels.length) return '<h3>Integrations</h3>") {
 		t.Fatal("dashboard integrations must render dead-letter management even when no channels are configured")
-	}
-	doc, err := os.ReadFile("../../docs/testing/first-party-ui-functionality-audit.md")
-	if err != nil {
-		t.Fatalf("read first-party UI audit: %v", err)
-	}
-	if !strings.Contains(string(doc), "dead-letter management must render even when no channel adapter is currently configured") {
-		t.Fatal("first-party UI audit must document dead-letter visibility without configured channels")
 	}
 	for _, needle := range []string{
 		"firstPartyControlUnavailable('MCP server test')",
@@ -1158,19 +1022,9 @@ func TestDashboard_AgentsListLayoutKeepsDescriptionsReadable(t *testing.T) {
 	required := []string{
 		"grid-template-columns:repeat(auto-fit,minmax(11rem,1fr))",
 		"max-width:72ch;white-space:normal;overflow-wrap:anywhere",
-		"Roster/list render from shared `agentstate` snapshots",
-		"long descriptions remain readable",
 	}
 	for _, needle := range required {
-		source := content
-		if strings.Contains(needle, "`agentstate`") || strings.Contains(needle, "long descriptions remain readable") {
-			doc, err := os.ReadFile("../../docs/testing/first-party-ui-functionality-audit.md")
-			if err != nil {
-				t.Fatalf("read first-party UI audit: %v", err)
-			}
-			source = string(doc)
-		}
-		if !strings.Contains(source, needle) {
+		if !strings.Contains(content, needle) {
 			t.Fatalf("dashboard agents list layout contract missing %q", needle)
 		}
 	}
@@ -1197,14 +1051,6 @@ func TestDashboard_SubagentModalSurvivesTopicRefresh(t *testing.T) {
 		if !strings.Contains(content, needle) {
 			t.Fatalf("dashboard subagent modal refresh guard missing %q", needle)
 		}
-	}
-
-	doc, err := os.ReadFile("../../docs/testing/first-party-ui-functionality-audit.md")
-	if err != nil {
-		t.Fatalf("read first-party UI audit: %v", err)
-	}
-	if !strings.Contains(string(doc), "Subagent mutation modals must not be destroyed by topic refreshes") {
-		t.Fatal("first-party UI audit must document the subagent modal refresh contract")
 	}
 }
 
