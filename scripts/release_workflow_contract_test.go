@@ -44,7 +44,7 @@ func TestReleaseWorkflowPreflightsSiteDispatchSecret(t *testing.T) {
 	}
 }
 
-func TestReleaseWorkflowReusesOnlyExactSuccessfulCIEvidence(t *testing.T) {
+func TestReleaseWorkflowReusesOnlyExactTreeMatchedCIEvidence(t *testing.T) {
 	testDir, err := os.Getwd()
 	if err != nil {
 		t.Fatalf("cwd: %v", err)
@@ -56,14 +56,21 @@ func TestReleaseWorkflowReusesOnlyExactSuccessfulCIEvidence(t *testing.T) {
 	}
 	workflow := string(raw)
 
+	// Reuse must be keyed on the commit git-TREE, not the commit SHA: a
+	// develop->main promotion merge commit (and a release-notes-only delta that
+	// already rode develop CI) carries a new SHA but the same tree, so SHA-keyed
+	// reuse re-ran the full race for no gain. The match itself goes through the
+	// single tested decision script so the release path and the CI path cannot
+	// drift apart.
 	required := []string{
 		"actions: read",
-		"name: Check reusable CI evidence for exact release SHA",
+		"name: Check reusable CI evidence for exact release tree",
 		"id: ci_reuse",
 		`RESOLVED_SHA="$(git rev-list -n 1 "${TAG_NAME}")"`,
+		`RESOLVED_TREE="$(git rev-parse "${RESOLVED_SHA}^{tree}")"`,
 		"--workflow ci.yml",
-		`--commit "${RESOLVED_SHA}"`,
-		".headSha == \\\"${RESOLVED_SHA}\\\"",
+		`.commit.tree.sha`,
+		"scripts/ci-reuse-match.sh",
 		`CI evidence lookup unavailable; release workflow will run full pre-release tests.`,
 		"reuse_ci=true",
 		"steps.ci_reuse.outputs.reuse_ci != 'true'",
@@ -71,7 +78,19 @@ func TestReleaseWorkflowReusesOnlyExactSuccessfulCIEvidence(t *testing.T) {
 	}
 	for _, marker := range required {
 		if !strings.Contains(workflow, marker) {
-			t.Fatalf("release workflow missing exact-SHA CI reuse marker %q", marker)
+			t.Fatalf("release workflow missing exact-tree CI reuse marker %q", marker)
+		}
+	}
+
+	// The old commit-SHA-keyed reuse must be gone: keying on the exact commit SHA
+	// is precisely what defeated reuse across promotion merge commits.
+	for _, forbidden := range []string{
+		"name: Check reusable CI evidence for exact release SHA",
+		`--commit "${RESOLVED_SHA}"`,
+		".headSha == \\\"${RESOLVED_SHA}\\\"",
+	} {
+		if strings.Contains(workflow, forbidden) {
+			t.Fatalf("release workflow still carries stale commit-SHA reuse marker %q", forbidden)
 		}
 	}
 

@@ -178,6 +178,21 @@
         "internal/daemon/control.go stopByPID (SIGTERM + RemovePIDFile only; no launchctl bootout); cmd/admin/service.go stop path",
         "recorded 2026-06-11 21:36: service stop SIGTERM'd pid 29716, launchd respawned pid 31028 within seconds"
       ]
+    },
+    {
+      "id": "ci-main-push-tree-reuse-gate",
+      "title": "Skip the redundant main-push CI matrix when the pushed tree already has green CI",
+      "summary": "Follow-up to the release-preflight tree-reuse fix (shipped): the release workflow now reuses green CI evidence keyed on the commit git-tree instead of the commit SHA, so the tag no longer re-runs the full race on a develop->main promotion merge commit. The remaining redundancy is the CI workflow's own push-to-main run: after the develop->main PR merges, the merge commit (identical tree to the already-green develop tip) triggers ci.yml on the main push, and the heavy matrix runs again because the skip guard excludes only develop->main PRs, not the subsequent main push. Fix shape: a cheap ci-gate job computes whether HEAD's tree already has a green ci.yml push run (reusing scripts/ci-reuse-match.sh) and the heavy jobs gate on its output. Deferred from the tree-reuse PR for two reasons: (1) it benefits runner-minutes, not release latency — the operator-felt 20-minute release-time race is already removed by the preflight fix; (2) it requires solving an honest-evidence subtlety — a main-push run that SKIPS its matrix records as a 'success' run with skipped jobs, so the candidate filter (in both the gate and the release preflight) must count only runs whose heavy jobs genuinely ran, or the reused ci_url would cite a run that tested nothing. That filter plus restructuring all 8 heavy-job gates is its own verified change, riskier than the release-side fix and not worth bundling.",
+      "kind": "chore",
+      "status": "planned",
+      "priority": "low",
+      "section": "Release reliability",
+      "dateAdded": "2026-06-12T00:00:00.000Z",
+      "evidence": [
+        ".github/workflows/ci.yml: push trigger [develop, main]; heavy-job skip guard 'if: github.event_name != pull_request || base_ref != main || head_ref != develop' excludes only develop->main PRs, so a main push runs the full matrix",
+        ".github/workflows/release.yml ci_reuse step now matches on .commit.tree.sha via scripts/ci-reuse-match.sh (the release-side half of this work, shipped)",
+        "v1.1.2 release run 27388817289: ~20m Pre-release Validation re-ran go test -race on a tree already green on develop"
+      ]
     }
   ]
 }
