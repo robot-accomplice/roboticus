@@ -325,8 +325,23 @@ func isBlockedFetchIP(ip net.IP) bool {
 		ip.Equal(net.ParseIP("169.254.169.254"))
 }
 
+// privateHostResolver is the DNS resolver isPrivateHost uses for its SSRF
+// pre-flight check. It is a package var so tests can inject a deterministic
+// resolver — a unit test must not depend on live DNS. (An unresolvable host on
+// a restricted CI runner made gholaValidateTargetURL hang the full lookup
+// timeout and flake the macOS race job.)
+var privateHostResolver hostResolver = net.DefaultResolver
+
+// privateHostLookupTimeout bounds the SSRF pre-flight DNS lookup so a slow or
+// unreachable resolver fails fast instead of hanging on the system default
+// resolver timeout. On lookup failure isPrivateHost stays fail-closed (treats
+// the host as private and blocks the fetch).
+const privateHostLookupTimeout = 5 * time.Second
+
 func isPrivateHost(host string) bool {
-	_, err := publicIPForHost(context.Background(), net.DefaultResolver, host)
+	ctx, cancel := context.WithTimeout(context.Background(), privateHostLookupTimeout)
+	defer cancel()
+	_, err := publicIPForHost(ctx, privateHostResolver, host)
 	return err != nil
 }
 
