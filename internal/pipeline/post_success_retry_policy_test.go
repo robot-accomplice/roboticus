@@ -135,6 +135,37 @@ func TestBlockedOutcomeForGuardExhaustion_InternalToolCallLeak(t *testing.T) {
 	}
 }
 
+// TestBlockedOutcomeForGuardExhaustion_IntrospectionOnlyTaskDeferral pins the
+// honest-blocker escape valve (RCA: production turn 696abbc9). When the agent is
+// asked to propose action on an introspection-only turn (no action tools), it
+// narrates future actions it cannot execute, the task_deferral guard rejects
+// every attempt, and the turn used to exhaust into the canned "couldn't get a
+// confident answer" fallback. Instead, exhaustion on the introspection-only
+// task_deferral reason must yield an honest limitation answer (framework voice,
+// not first person) that names the missing action surface.
+func TestBlockedOutcomeForGuardExhaustion_IntrospectionOnlyTaskDeferral(t *testing.T) {
+	result := ApplyResult{
+		Content:        "Let me check the cron jobs and then I'll propose what to do next.",
+		RetryRequested: true,
+		RetryReason:    "introspection-only turn narrated deferred action (semantic TASK_DEFERRAL)",
+	}
+
+	blocked, ok := blockedOutcomeForGuardExhaustion(result, &GuardContext{})
+	if !ok {
+		t.Fatal("expected an honest limitation outcome instead of the canned guard-exhaustion error")
+	}
+	low := strings.ToLower(blocked)
+	if !strings.Contains(low, "introspection") {
+		t.Fatalf("blocked outcome should name the introspection-only limitation: %q", blocked)
+	}
+	if strings.Contains(low, "i ") {
+		t.Fatalf("framework blocker should not use first person: %q", blocked)
+	}
+	if strings.Contains(low, "couldn't get an answer") {
+		t.Fatalf("should be an honest limitation, not the canned fallback: %q", blocked)
+	}
+}
+
 func TestBlockedOutcomeForGuardExhaustion_InternalExecutionStateLeak(t *testing.T) {
 	result := ApplyResult{
 		Content:        "Observation mode: tools disabled, delivering finalization.",
