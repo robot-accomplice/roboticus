@@ -228,6 +228,12 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 				guardRun.Content = blocked
 				guardExhaustedBlocked = true
 				if dr != nil {
+					// A guard-exhaustion-blocked turn is a diagnosable outcome, but
+					// primary_diagnosis is otherwise derived only from retry counters
+					// (guard/verifier/replay). The RCA turn 696abbc9 had guard_retry_count=0,
+					// so it derived to an empty diagnosis. Set an explicit diagnosis here so
+					// every blocked-exhaustion turn is greppable regardless of the counters.
+					dr.SetSummaryField("primary_diagnosis", "guard_exhaustion_blocked")
 					blockedSummary, blockedNarrative, blockedDetails := guardExhaustionBlockedDiagnostics(finalGuardResult, guardCtx)
 					dr.RecordEvent("guard_exhaustion_blocked_outcome", "error",
 						blockedSummary,
