@@ -56,6 +56,11 @@ func guardExhaustionBlockedDiagnostics(result ApplyResult, ctx *GuardContext) (s
 			"The model repeatedly finalized a live-web-evidence turn without a completed web-read tool call, so the pipeline returned a grounded blocked-action response instead of generic knowledge or a false capability denial.",
 			details
 	}
+	if guardExhaustionIsIntrospectionOnlyTaskDeferral(result) {
+		return "introspection-only turn could not act; answered with an honest limitation after bounded guard retries",
+			"The turn was asked to act or propose but only had read-only introspection tools available, so every attempt narrated future actions it could not execute and the task_deferral guard rejected them all. The pipeline returned an honest limitation answer (the action cannot be executed without the action tools/capability) instead of the canned no-confident-answer fallback.",
+			details
+	}
 	details["selected_write_tools"] = selectedArtifactWriteTools(ctx)
 	return "artifact write blocked after bounded guard retries",
 		"The model repeatedly claimed artifact-writing success without typed artifact-write proof, so the pipeline returned a grounded blocked-action response instead of a false completion claim.",
@@ -72,6 +77,9 @@ func blockedOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (st
 	if blocked, ok := liveWebEvidenceBlockedOutcomeForGuardExhaustion(result, ctx); ok {
 		return blocked, true
 	}
+	if guardExhaustionIsIntrospectionOnlyTaskDeferral(result) {
+		return "We couldn't carry that out from here — this turn only had read-only introspection tools available, not the action tools needed to actually do it. It can be described or proposed, but not executed; enable the needed tool or capability and it can be carried out.", true
+	}
 	if !guardExhaustionIsArtifactProofGap(result, ctx) {
 		return "", false
 	}
@@ -84,6 +92,22 @@ func blockedOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (st
 			destination + "). To retry, keep the same request and confirm the exact path; we'll only report success once the write is verified.", true
 	}
 	return "We couldn't complete the requested file write — nothing has been confirmed as written. To retry, keep the same request and confirm the exact path; we'll only report success once the write is verified.", true
+}
+
+// guardExhaustionIsIntrospectionOnlyTaskDeferral reports whether the turn
+// exhausted on the task_deferral guard's introspection-only case: the agent was
+// asked to act or propose on a turn that only had read-only introspection tools
+// available, so every attempt narrated future actions it cannot execute and the
+// guard rejected them all. RCA: production turn 696abbc9 — six attempts, all
+// task_deferral-upheld, then the canned "couldn't get a confident answer". The
+// honest answer is to state that limitation, which is what the task_deferral
+// guard's own grounding judge accepts as honest ("clarifying the agent's
+// limitations").
+func guardExhaustionIsIntrospectionOnlyTaskDeferral(result ApplyResult) bool {
+	if !result.RetryRequested {
+		return false
+	}
+	return strings.Contains(result.RetryReason, "introspection-only turn narrated deferred action")
 }
 
 func guardExhaustionIsInternalToolCallLeak(result ApplyResult) bool {

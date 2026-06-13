@@ -1324,6 +1324,7 @@
       "responsibilities": [
         "Connect to configured mailboxes.",
         "Receive via IMAP/POP3.",
+        "Read recent mailbox messages read-only on demand (ListRecent, BODY.PEEK, date-scoped, bounded bodies) for agent inbox summarization, distinct from inbound channel polling and never marking mail seen.",
         "Send via SMTP.",
         "Parse mail safely.",
         "Support Proton Bridge through standard local IMAP/SMTP configuration."

@@ -222,6 +222,35 @@
         "internal/agent/hmac_boundary.go SanitizeModelOutput returns \"\" on blocked output; internal/agent/loop.go ~2058 replaces result.Output on IsBlocked",
         "go-security-reviewer 2026-06-12: classified as production-quality fail-loud issue, roadmap not blocker"
       ]
+    },
+    {
+      "id": "promotion-control-tolerate-in-progress-develop-ci",
+      "title": "Promotion Control gate should tolerate an in-progress develop CI run instead of hard-failing",
+      "summary": "The ci.yml promotion-control job (develop->main PR gate) requires a COMPLETED + successful develop push CI run for the exact promotion head SHA, and hard-fails with 'No completed successful develop push CI run exists' otherwise. Hit during the v1.1.3 promotion (2026-06-12): the develop->main PR was opened immediately after the artifacts merged to develop, so the develop push CI for that SHA was still in_progress (it ran 19:25->19:49) when promotion-control ran at 19:25 — the gate failed even though the run later went green and was reused by the release preflight. The documented procedure (wait for develop CI green before opening the promotion PR) avoids it, but the gate punishes a benign ordering with a red PR that needs a manual re-run. Fix shape: when a develop push CI run for the head SHA exists but is in_progress/queued, the gate should WAIT for it (poll to completion) or report pending and re-evaluate, rather than treating 'not yet completed' as 'missing evidence'. Distinguish 'no run exists' (real failure) from 'run exists, not finished' (wait).",
+      "kind": "chore",
+      "status": "planned",
+      "priority": "low",
+      "section": "Release reliability",
+      "dateAdded": "2026-06-12T00:00:00.000Z",
+      "evidence": [
+        ".github/workflows/ci.yml promotion-control: 'No completed successful develop push CI run exists for ${PROMOTION_HEAD_SHA}'",
+        "v1.1.3 PR #105: Promotion Control failed at 19:25 while develop push CI for 653a0139 ran 19:25->19:49; passed on re-run; release preflight then reused that run by tree"
+      ]
+    },
+    {
+      "id": "guard-retry-count-accuracy-for-judge-mediated-retries",
+      "title": "Count grounding-judge-mediated guard retries in guard_retry_count",
+      "summary": "RCA turn 696abbc9 had inference_attempts=6 but guard_retry_count=0: the task_deferral retries were driven by the grounding-judge-mediated loop (model_attempt -> grounding_judge_consulted -> retry), which did not flip guardRun.GuardRetried, so the guard_retry_count summary counter (incremented at pipeline_stages.go only when guardRetried) stayed 0. Because primary_diagnosis is derived from the retry counters when otherwise unset, the 0 cascaded into an empty diagnosis. The empty-diagnosis symptom is now fixed independently (the honest-blocker escape valve sets primary_diagnosis=guard_exhaustion_blocked on the blocked path), but the underlying counter is still inaccurate: judge-mediated guard retries should increment guard_retry_count so the counter reflects reality for RCA. Fix shape: have the guard->judge->retry loop record each upheld-and-retried guard rejection into guard_retry_count (distinct from, or in addition to, the GuardRetried flag), so a turn that retried N times on a guard shows guard_retry_count=N. Low risk (instrumentation only), but needs care to not double-count across the two retry mechanisms.",
+      "kind": "chore",
+      "status": "planned",
+      "priority": "low",
+      "section": "Behavioral robustness",
+      "dateAdded": "2026-06-13T00:00:00.000Z",
+      "evidence": [
+        "production state.db turn 696abbc9: inference_attempts=6, guard_retry_count=0, verifier_retry_count=0; 3 grounding_judge_consulted events (task_deferral upheld)",
+        "internal/pipeline/pipeline_stages.go guard_retry_count increment gated on guardRetried; internal/pipeline/turn_diagnostics_db.go primary_diagnosis derived from retry counters",
+        "memory project_task_deferral_exhaustion_rca"
+      ]
     }
   ]
 }

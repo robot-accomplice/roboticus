@@ -1048,6 +1048,22 @@
           "data": ["mail-content", "secrets", "telemetry"]
         },
         {
+          "id": "read-inbox-on-demand",
+          "from": "tool-evidence-engine",
+          "to": "mail-service",
+          "action": "read recent inbox (read-only)",
+          "summary": "The agent's read_inbox tool calls ListRecent to fetch recent messages (last N days, BODY.PEEK so mail is never marked seen, bounded bodies) for summarization. This is a direct read of the configured mailbox, not inbound channel intake, and does not apply the sender allowlist.",
+          "data": ["mail-content", "secrets", "telemetry"]
+        },
+        {
+          "id": "read-inbox-returned",
+          "from": "mail-service",
+          "to": "tool-evidence-engine",
+          "action": "return recent messages",
+          "summary": "Returns from/subject/date and bounded full bodies for the agent to summarize; verified live against a Proton Bridge.",
+          "data": ["mail-content", "telemetry"]
+        },
+        {
           "id": "send-mail",
           "from": "mail-service",
           "to": "operator",

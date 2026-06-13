@@ -228,7 +228,20 @@ func imapFetch(c *imapConn, uid int) (from, subject, body string, err error) {
 	if err := c.writer.Flush(); err != nil {
 		return "", "", "", fmt.Errorf("imap: flush failed: %w", err)
 	}
+	header, rawBody, err := readFetchResponse(c, tag)
+	if err != nil {
+		return "", "", "", err
+	}
+	from, subject = parseHeaderFields(header)
+	return from, subject, truncateBody(strings.TrimSpace(rawBody)), nil
+}
 
+// readFetchResponse consumes a FETCH response after its command has been
+// written, returning the concatenated HEADER.FIELDS block and BODY[TEXT] block.
+// Shared by the inbound poll fetch (imapFetch) and the read-only inbox-read
+// fetch (imapFetchPeek): the server echoes BODY[...] for both BODY and
+// BODY.PEEK requests, so the same response markers drive both.
+func readFetchResponse(c *imapConn, tag string) (header, body string, err error) {
 	var inHeader, inBody bool
 	var headerBuf, bodyBuf strings.Builder
 	for c.scanner.Scan() {
@@ -237,7 +250,7 @@ func imapFetch(c *imapConn, uid int) (from, subject, body string, err error) {
 			break
 		}
 		if strings.HasPrefix(text, tag+" NO") || strings.HasPrefix(text, tag+" BAD") {
-			return "", "", "", fmt.Errorf("imap fetch: %s", text)
+			return "", "", fmt.Errorf("imap fetch: %s", text)
 		}
 		if strings.Contains(text, "HEADER.FIELDS") {
 			inHeader, inBody = true, false
@@ -258,7 +271,5 @@ func imapFetch(c *imapConn, uid int) (from, subject, body string, err error) {
 			bodyBuf.WriteString(text + "\n")
 		}
 	}
-
-	from, subject = parseHeaderFields(headerBuf.String())
-	return from, subject, truncateBody(strings.TrimSpace(bodyBuf.String())), nil
+	return headerBuf.String(), bodyBuf.String(), nil
 }
