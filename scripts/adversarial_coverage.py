@@ -14,20 +14,25 @@ import json, glob, pathlib
 from typing import Dict, List, Optional
 
 def bugfix_ids(releases_glob: str) -> List[str]:
-    ids: List[str] = []
+    """Shipped bug-fix ids across all release files. An id counts only when at
+    least one occurrence has status 'complete': a bug-fix that is only ever
+    deferred/planned has no shipped behavior to probe, so it is not a coverage
+    gap. It re-enters the corpus automatically when it ships (status flips to
+    complete). Unshipped work is tracked in roadmap.json, not hidden here."""
+    complete = set()
     for f in glob.glob(releases_glob):
         d = json.loads(pathlib.Path(f).read_text())
         def walk(o):
             if isinstance(o, dict):
-                if o.get("kind") == "bug-fix" and o.get("id"):
-                    ids.append(o["id"])
+                if o.get("kind") == "bug-fix" and o.get("id") and o.get("status") == "complete":
+                    complete.add(o["id"])
                 for v in o.values():
                     walk(v)
             elif isinstance(o, list):
                 for v in o:
                     walk(v)
         walk(d)
-    return sorted(set(ids))
+    return sorted(complete)
 
 def load_out_of_scope(path) -> Dict[str, str]:
     p = pathlib.Path(path)

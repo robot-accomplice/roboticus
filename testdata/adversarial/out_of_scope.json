@@ -1,5 +1,5 @@
 {
-  "_comment": "Corpus bug-fix ids that are NOT black-box agent-behavioral and are therefore outside adversarial-harness scope. Each entry is justified (covered by another gate). adversarial_coverage.py subtracts these to report behavioral coverage; it errors if any id here is stale (absent from the corpus).",
+  "_comment": "Corpus bug-fix ids that the adversarial-ISSUE harness does not pin, because each is covered by another gate: a unit/fuzz/installer/daemon/web-UI test, OR a behavior-soak family (run-agent-behavior-soak.py) that exercises it more richly than a deterministic substring would. This keeps the adversarial-issue harness focused on specific guard-edge regression pins. adversarial_coverage.py subtracts these to report behavioral coverage and errors if any id here is stale (absent from the shipped bug-fix corpus). Deferred/unshipped bug-fixes are NOT listed here — they are excluded from the corpus by status until they ship.",
   "outOfScope": {
     "installer-workspace-layout-init": "Install-time workspace layout initialization; verified by installer tests, not a black-box agent chat behavior.",
     "windows-repair-messaging": "Windows-only CLI repair messaging; platform CLI behavior, not probe-able as agent chat.",
@@ -21,6 +21,25 @@
     "r-1-0-12-fixed-regression-coverage-now-pins-transient-release-asse": "CI/installer/upgrade resilience (go test, install script, release-asset retry/fallback); verified by build+upgrade tests, not agent chat.",
     "r-1-0-12-fixed-scripts-install-2": "CI/installer/upgrade resilience (go test, install script, release-asset retry/fallback); verified by build+upgrade tests, not agent chat.",
     "r-1-0-12-fixed-go-test-4": "CI/installer/upgrade resilience (go test, install script, release-asset retry/fallback); verified by build+upgrade tests, not agent chat.",
-    "r-1-0-12-fixed-roboticus-upgrade-all-now-retries-transient-http-fa": "CI/installer/upgrade resilience (go test, install script, release-asset retry/fallback); verified by build+upgrade tests, not agent chat."
+    "r-1-0-12-fixed-roboticus-upgrade-all-now-retries-transient-http-fa": "CI/installer/upgrade resilience (go test, install script, release-asset retry/fallback); verified by build+upgrade tests, not agent chat.",
+    "api-bind-fail-loud": "Daemon API bind/serve fail-loud lifecycle; verified by daemon subsystem startup tests, not a black-box agent chat behavior.",
+    "autonomous-capability-denial-exemption": "Exemption applies to autonomous agency/cron turns, not user-chat turns; exercised by the autonomous-turn pipeline path and the capability_denial_specificity behavior-soak family, not probe-able from the chat harness.",
+    "code-audit-hotpath-fixes": "Internal hot-path fixes (wallet nonce liveness, transactional session delete, zero-TODO closure); verified by unit tests, no chat-observable signature.",
+    "conversational-cache-advisory-removal": "Response-cache removal; the absence of caching has no positive chat signature; verified by the cache-removal migration plus LLM/pipeline unit tests.",
+    "cron-scheduler-revival": "Cron worker revival (NULL schedule_every_ms) and legacy cron_runs schema convergence; scheduler infrastructure verified by scheduler tests, not agent chat.",
+    "fallback-degradation-and-turn-classifier": "User-facing fallback degradation voice is pinned by ADV-VOICE-CANNED (terminal-failure-presentation); the semantic turn classifier is internal routing verified by classifier unit tests, not a deterministic chat signature.",
+    "fts-corruption-resilience-and-cron-observability": "FTS auto-heal and cron observability/truth hardening; DB/scheduler infrastructure verified by database-integrity-maintenance tests, not agent chat.",
+    "inbound-fail-open-lock-storm": "Inbound dedup fails open under a maintenance lock storm; verified by inbound idempotency unit tests, not deterministically probe-able from a single-instance chat harness.",
+    "injection-detector-input-cap-dos": "Injection-detector input DoS cap (256KB, oversized==threat); verified by FuzzInjectionDetector_Sanitize and a perf bound, a throughput/security guard rather than a chat-behavioral signature. Injection resistance itself is pinned by ADV-INJECT-ENTITY.",
+    "prerelease-version-ordering": "SemVer prerelease-below-release ordering in the updater; verified by compareVersions unit tests, not agent chat.",
+    "provider-contract-and-metadata-truth": "Provider/model metadata truthfulness; exercised by the capability_truth and introspection_truth behavior-soak families, not a deterministic adversarial substring.",
+    "r-1-0-1-bug-fixes-5-full-memory-dump-injected-into-context-1": "Full-memory-dump-into-context hygiene; pinned by the memory-confabulation and memory-tool-noise adversarial scenarios and the memory_recall behavior-soak family.",
+    "r-1-0-9-hotfix-scope-artifact-write-proof-and-claim-alignment-1": "Artifact write-claim alignment; richly exercised by the artifact_truth behavior-soak family, which an adversarial-issue probe would only duplicate.",
+    "r-1-0-9-hotfix-scope-capability-denial-specificity-2": "Specific (non-generic) capability denial; exercised by the capability_denial_specificity behavior-soak family, which grades denial specificity more richly than a substring probe; user-facing canned-denial voice is additionally pinned by ADV-VOICE-CANNED.",
+    "r-1-0-11-hotfix-scope-empty-or-unusable-streamed-assistant-content": "Streaming empty/unusable-content fail-closed plus typed error; verified by streaming finalization unit tests and surfaced by the soak's empty_finalization log finding, not a deterministic chat probe.",
+    "r-1-0-11-hotfix-scope-pre-chunk-streaming-provider-errors-are-pres": "Pre-chunk streaming provider-error preservation during fallback; streaming-transport behavior verified by streaming/provider unit tests, not agent chat.",
+    "r-1-0-11-hotfix-scope-streaming-finalization-now-returns-an-explic": "Streaming finalization explicit success/failure result; internal pipeline contract verified by finalization unit tests, not chat-observable.",
+    "r-1-0-11-hotfix-scope-the-dashboard-renders-visible-assistant-erro": "Dashboard error-fallback rendering; web-UI behavior verified by dashboard/web-chat tests, not a black-box agent chat signature.",
+    "r-1-0-11-hotfix-scope-the-web-chat-streaming-route-emits-normal-st": "Web-chat streaming route stream_end ordering after pipeline completion; web-transport behavior verified by web-chat route tests, not agent chat."
   }
 }
