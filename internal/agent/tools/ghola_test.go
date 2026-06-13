@@ -1,7 +1,10 @@
 package tools
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"net"
 	"testing"
 )
 
@@ -18,6 +21,15 @@ func TestGholaValidateTargetURL_RejectsPrivateHost(t *testing.T) {
 }
 
 func TestGholaValidateTargetURL_AcceptsHTTPS(t *testing.T) {
+	// Validation must not depend on live DNS. example.com is not a literal
+	// private address, so it falls through to a real lookup, which hung the full
+	// timeout and flaked the macOS race job on a restricted CI runner. Inject a
+	// deterministic public-IP resolver so the SSRF pre-flight is exercised
+	// without touching the network.
+	orig := privateHostResolver
+	privateHostResolver = &sequenceResolver{answers: [][]net.IPAddr{{{IP: net.ParseIP("93.184.216.34")}}}}
+	defer func() { privateHostResolver = orig }()
+
 	u, err := gholaValidateTargetURL("https://example.com/path")
 	if err != nil {
 		t.Fatal(err)
@@ -25,6 +37,26 @@ func TestGholaValidateTargetURL_AcceptsHTTPS(t *testing.T) {
 	if u.Hostname() != "example.com" {
 		t.Fatalf("host = %q", u.Hostname())
 	}
+}
+
+// TestGholaValidateTargetURL_DNSFailureFailsClosed pins the SSRF posture: a
+// public-looking host whose DNS resolution fails must be BLOCKED, not allowed
+// through. The bounded-timeout lookup returning an error keeps the guard
+// fail-closed instead of hanging.
+func TestGholaValidateTargetURL_DNSFailureFailsClosed(t *testing.T) {
+	orig := privateHostResolver
+	privateHostResolver = errResolver{}
+	defer func() { privateHostResolver = orig }()
+
+	if _, err := gholaValidateTargetURL("https://example.com/path"); err == nil {
+		t.Fatal("expected validation to fail closed when DNS resolution fails")
+	}
+}
+
+type errResolver struct{}
+
+func (errResolver) LookupIPAddr(context.Context, string) ([]net.IPAddr, error) {
+	return nil, errors.New("dns lookup failed")
 }
 
 func TestGholaArgv_URLLast(t *testing.T) {

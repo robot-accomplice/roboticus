@@ -236,6 +236,52 @@ func TestInstallersInstallBundledVoiceRuntime(t *testing.T) {
 	}
 }
 
+// TestInstallSurfacesAgreeOnVersionAndInPlaceUpdate pins the agreement between
+// the curl-piped installer (install.sh) and the in-app self-updater
+// (`roboticus upgrade all`): both can install a SPECIFIC version, and install.sh
+// updates an existing binary IN PLACE wherever it already lives instead of
+// always writing to the default dir. The in-app updater replaces the binary at
+// os.Executable(); if install.sh wrote elsewhere, the two binaries would shadow
+// each other on PATH (the exact failure mode that left a dev binary stuck in
+// ~/.local/bin while a release would have gone to /usr/local/bin).
+func TestInstallSurfacesAgreeOnVersionAndInPlaceUpdate(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+
+	sh, err := os.ReadFile(filepath.Join(testDir, "install.sh"))
+	if err != nil {
+		t.Fatalf("read install.sh: %v", err)
+	}
+	shText := string(sh)
+	for _, needle := range []string{
+		"--version",            // pinned-version flag
+		"command -v roboticus", // detect an existing install
+		`INSTALL_DIR="$(dirname "$existing_roboticus")"`, // install over it in place
+	} {
+		if !strings.Contains(shText, needle) {
+			t.Fatalf("install.sh missing version/in-place agreement marker %q", needle)
+		}
+	}
+
+	goUpd, err := os.ReadFile(filepath.Join(testDir, "..", "cmd", "updatecmd", "update.go"))
+	if err != nil {
+		t.Fatalf("read update.go: %v", err)
+	}
+	goText := string(goUpd)
+	for _, needle := range []string{
+		`updateAllCmd.Flags().String("version"`, // in-app pinned-version flag
+		`upgradeAllCmd.Flags().String("version"`,
+		"func fetchReleaseByTag",    // by-tag release resolution
+		"func resolveTargetRelease", // pinned -> always install
+	} {
+		if !strings.Contains(goText, needle) {
+			t.Fatalf("update.go missing in-app specific-version marker %q", needle)
+		}
+	}
+}
+
 // looksLikeOrgSlug returns true if s looks like <org>/<repo> pair with
 // a single slash. A path like "roboticus/internal/foo" (which the regex
 // might match at the head) is multi-slash and should be skipped.
