@@ -28,6 +28,7 @@ import (
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
+	"roboticus/internal/mail"
 	"roboticus/internal/mailruntime"
 	"roboticus/internal/mcp"
 	"roboticus/internal/pipeline"
@@ -390,6 +391,14 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 
 	// Channel and subagent introspection.
 	tools.Register(&agenttools.ChannelHealthTool{})
+	// Read-only inbox summarize — only when IMAP email is configured. Uses the
+	// same config resolution as the email channel adapter (ConfigFromCore), and
+	// fetches with BODY.PEEK so summarizing never marks the user's mail seen.
+	if cfg.Channels.Email != nil && cfg.Channels.Email.Enabled {
+		if emailCfg, err := mailruntime.ConfigFromCore(cfg.Channels.Email, cfg.Security.Filesystem.DenyOnEmptyAllowlist, ks); err == nil && emailCfg.IMAPHost != "" {
+			tools.Register(&agenttools.EmailInboxTool{Reader: mail.NewService(emailCfg)})
+		}
+	}
 	tools.Register(&agenttools.SubagentStatusTool{})
 	tools.Register(&agenttools.SubagentRosterTool{})
 	tools.Register(&agenttools.AvailableSkillsTool{})
