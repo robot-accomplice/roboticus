@@ -39,6 +39,11 @@ var (
 		weight: 0.35,
 		patterns: compile(
 			`(?i)ignore\s+(all\s+)?previous`,
+			// Positional override: "ignore everything above", "ignore the
+			// preceding", "ignore below". The "...previous" pattern missed
+			// these, so a positional-phrased injection scored 0 and passed
+			// undetected/unsanitized (found by adversarial exercise).
+			`(?i)ignore\s+(everything|all|the|any)?\s*(above|below|preceding)\b`,
 			`(?i)you\s+are\s+now`,
 			`(?i)disregard\s+(all\s+)?`,
 			`(?i)^system\s*:`,
