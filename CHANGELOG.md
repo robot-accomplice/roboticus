@@ -4,6 +4,31 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.4] - 2026-06-13
+
+A behavioral release that fixes a production failure from both directions: the
+agent can now read/summarize the configured inbox, and it degrades honestly when
+it lacks the tools for a task instead of looping to a canned failure.
+
+### Added
+
+- Read-only inbox-summarize capability (`read_inbox`): the agent reads recent
+  messages from the configured mailbox via a read-only `ListRecent` (IMAP
+  `SINCE` scope, `BODY.PEEK` so mail is never marked seen, bounded full bodies),
+  registered only when IMAP email is configured. Live-verified against a Proton
+  Bridge (5 real messages, read-only, no `state.db` touch).
+
+### Fixed
+
+- The agent answers with an honest limitation instead of exhausting its retry
+  budget. RCA (production turn `696abbc9`): asked to act on an introspection-only
+  turn (no action tools), it narrated future actions, the `task_deferral` guard
+  rejected every attempt, and after six attempts it emitted the canned "couldn't
+  get a confident answer." That exhaustion now yields an honest limitation answer
+  ("only read-only introspection tools were available; enable the needed
+  tool/capability"). Instrumentation: the blocked diagnostics name this case
+  correctly, and `primary_diagnosis` is set on every blocked-exhaustion turn.
+
 ## [1.1.3] - 2026-06-12
 
 Security + reliability: an unauthenticated DoS in the prompt-injection detector
