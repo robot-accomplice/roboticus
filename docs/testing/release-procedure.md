@@ -25,7 +25,10 @@ release branch:
 6. unit, integration, e2e, smoke, soak, and behavioral soak gates are green
 7. code audit is complete
 8. deployment / upgrade audit is complete
-9. release notes, architecture docs, regression matrix, and site changelog are updated
+9. release notes, architecture docs, regression matrix, site changelog, and the
+   product-knowledge pack (`docs/product-knowledge/manifest.json` + its
+   source-backed wiki/docs) are updated — the pack's `release` marker and any new
+   user-facing capability/behavior must reflect this release
 10. the release notes include the final successful full behavioral-soak
    scorecard, copied from the authoritative soak report rather than summarized
    from memory

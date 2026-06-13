@@ -111,6 +111,7 @@ Complete **all** of these before the release PR merges:
 4. **Regression test matrix**: `docs/regression-test-matrix.md` — add rows for every new regression test
 5. **Site changelog**: `roboticus-site/src/lib/changelog-updates.ts` — release entry with geek + layman text
 6. **Spec docs**: Update affected specs (e.g. `docs/memory-architecture-spec.md`)
+7. **Product-knowledge pack**: `docs/product-knowledge/manifest.json` and its source-backed docs — bump the `release` marker, point time-anchored sources (e.g. release-notes) at this release, and document any new user-facing capability/behavior in the referenced wiki/doc (the manifest stores no derivable content; the source docs are authority). Internal-only behavior needs no pack surface. Verify manifest source paths resolve and the productknowledge/manifest tests pass.
 
 Skipping any item is a release defect.
 
