@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/kardianos/service"
@@ -34,6 +35,7 @@ import (
 	"roboticus/internal/pipeline"
 	"roboticus/internal/plugin"
 	"roboticus/internal/pluginstate"
+	"roboticus/internal/proc"
 	"roboticus/internal/productknowledge"
 	"roboticus/internal/update"
 )
@@ -42,23 +44,24 @@ import (
 // Implements kardianos/service.Interface for cross-platform service management
 // (systemd on Linux, launchd on macOS, SCM on Windows).
 type Daemon struct {
-	cfg            *core.Config
-	configPath     string
-	store          *db.Store
-	llm            *llm.Service
-	pipe           pipeline.Runner
-	router         *channel.Router
-	appState       *api.AppState
-	eventBus       *api.EventBus
-	bgWorker       *core.BackgroundWorker
-	errBus         *core.ErrorBus
-	inboundDeduper inboundMessageClaimer
-	embedClient    *llm.EmbeddingClient
-	memMgr         *memory.Manager
-	skillInv       *skillInventory
-	agencySvc      *agency.Service
-	agencyRunner   pipeline.Runner
-	configWatcher  *core.ConfigWatcher
+	cfg             *core.Config
+	configPath      string
+	store           *db.Store
+	llm             *llm.Service
+	pipe            pipeline.Runner
+	router          *channel.Router
+	appState        *api.AppState
+	eventBus        *api.EventBus
+	bgWorker        *core.BackgroundWorker
+	errBus          *core.ErrorBus
+	inboundDeduper  inboundMessageClaimer
+	embedClient     *llm.EmbeddingClient
+	embedderSidecar atomic.Pointer[proc.Supervisor]
+	memMgr          *memory.Manager
+	skillInv        *skillInventory
+	agencySvc       *agency.Service
+	agencyRunner    pipeline.Runner
+	configWatcher   *core.ConfigWatcher
 
 	startupStart     time.Time
 	runtimeCtx       context.Context

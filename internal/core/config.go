@@ -339,6 +339,13 @@ type MemoryConfig struct {
 	RelationshipBudget float64 `json:"relationship_budget" toml:"relationship_budget" mapstructure:"relationship_budget"`
 	EmbeddingProvider  string  `json:"embedding_provider,omitempty" toml:"embedding_provider" mapstructure:"embedding_provider"`
 	EmbeddingModel     string  `json:"embedding_model,omitempty" toml:"embedding_model" mapstructure:"embedding_model"`
+	// EmbeddingEngine selects the embedder backend. "bundled" runs the
+	// roboticus-managed llama-server sidecar over the pinned nomic GGUF; "" keeps
+	// the legacy config-resolved behavior (local-first provider selection / n-gram
+	// floor). Workstream 3b makes "bundled" the standing default with an upgrade
+	// migration; until the sidecar binary ships it stays opt-in so existing
+	// installs are unaffected.
+	EmbeddingEngine string `json:"embedding_engine,omitempty" toml:"embedding_engine" mapstructure:"embedding_engine"`
 	// ExpectedEmbedderRuntime pins the embedder runtime version the behavioral
 	// floors were calibrated against. The embedder-check gate and daemon startup
 	// fail/warn loud on mismatch so a silent runtime auto-update (which shifts

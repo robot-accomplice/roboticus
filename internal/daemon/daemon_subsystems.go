@@ -235,6 +235,10 @@ func (d *Daemon) run(ctx context.Context) {
 		}()
 	}
 
+	// Bundled embedder sidecar — no-op unless the engine is selected and the
+	// llama-server binary is provisioned; manages its own WaitGroup entry.
+	d.startEmbedderSidecar(ctx)
+
 	log.Info().Msg("all subsystems started")
 }
 
