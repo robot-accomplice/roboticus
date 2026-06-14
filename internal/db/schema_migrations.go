@@ -59,19 +59,35 @@ func (s *Store) runMigrations() error {
 			return core.WrapError(core.ErrDatabase, fmt.Sprintf("failed to read migration %s", name), err)
 		}
 
-		sql := string(data)
-		_, err = s.writeDB.Exec(sql)
-		if err != nil {
-			return core.WrapError(core.ErrDatabase, fmt.Sprintf("migration %s failed", name), err)
-		}
-
-		_, err = s.writeDB.Exec("INSERT INTO schema_version (version) VALUES (?)", ver)
-		if err != nil {
-			return core.WrapError(core.ErrDatabase, fmt.Sprintf("failed to record migration %d", ver), err)
+		if err := s.applyMigration(name, ver, string(data)); err != nil {
+			return err
 		}
 
 		log.Info().Str("file", name).Int("version", ver).Msg("applied migration")
 	}
 
+	return nil
+}
+
+// applyMigration runs one migration's SQL and records its version in a single
+// transaction, so a crash between the two can never leave a migration applied
+// but unrecorded (which would re-run it on the next start — unsafe for any
+// non-idempotent migration).
+func (s *Store) applyMigration(name string, ver int, sql string) error {
+	tx, err := s.writeDB.Begin()
+	if err != nil {
+		return core.WrapError(core.ErrDatabase, fmt.Sprintf("migration %s: begin tx", name), err)
+	}
+	defer func() { _ = tx.Rollback() }() // no-op after a successful Commit
+
+	if _, err := tx.Exec(sql); err != nil {
+		return core.WrapError(core.ErrDatabase, fmt.Sprintf("migration %s failed", name), err)
+	}
+	if _, err := tx.Exec("INSERT INTO schema_version (version) VALUES (?)", ver); err != nil {
+		return core.WrapError(core.ErrDatabase, fmt.Sprintf("failed to record migration %d", ver), err)
+	}
+	if err := tx.Commit(); err != nil {
+		return core.WrapError(core.ErrDatabase, fmt.Sprintf("migration %s: commit", name), err)
+	}
 	return nil
 }
