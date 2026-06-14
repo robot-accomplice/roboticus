@@ -564,6 +564,13 @@ func (d *Daemon) startAgencyEvaluationLoop(ctx context.Context) {
 }
 
 func (d *Daemon) startAgencyEvaluationLoopLocked(ctx context.Context) {
+	// Refuse to register a new worker once shutdown has begun: Stop() has (or is
+	// about to) call wg.Wait(), and a wg.Add after Wait panics. Checked under
+	// agencyLoopMu (held by callers); Stop sets stopping then takes an
+	// agencyLoopMu barrier before Wait, so this load can't miss the store.
+	if d.stopping.Load() {
+		return
+	}
 	if !d.agencyEvaluationEnabled() {
 		return
 	}

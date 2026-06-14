@@ -72,6 +72,12 @@ type Daemon struct {
 	agencyLoopMu     sync.Mutex
 	agencyLoopCancel context.CancelFunc
 	agencyLoopID     int64
+	// stopping is set true at the very start of Stop(), before wg.Wait(). The
+	// agency evaluation loop can be (re)started at any time by a WebSocket
+	// control message (applyAgencyRuntimeConfig -> wg.Add), so the Add site
+	// checks this under agencyLoopMu and Stop takes an agencyLoopMu barrier after
+	// setting it — together preventing a wg.Add after wg.Wait (which panics).
+	stopping atomic.Bool
 
 	// pidFilePath is the resolved location for the v1.0.6 PID file.
 	// Set in New() from cfg.Daemon.PIDFile (or the default path
@@ -1061,6 +1067,11 @@ func (d *Daemon) Start(s service.Service) error {
 func (d *Daemon) Stop(s service.Service) error {
 	log.Info().Msg("roboticus stopping")
 
+	// Mark shutdown BEFORE anything else so late wg.Add sites (the agency
+	// evaluation loop, restartable via WS control) refuse to register new
+	// workers once we head toward wg.Wait().
+	d.stopping.Store(true)
+
 	// Persist working memory before shutdown — like going to sleep.
 	// Must happen before context cancellation.
 	if d.memMgr != nil {
@@ -1077,6 +1088,13 @@ func (d *Daemon) Stop(s service.Service) error {
 	// registration path completes before waiting on the worker group; sync.WaitGroup
 	// requires Add calls to finish before Wait begins.
 	d.waitForStartupRegistration()
+
+	// Barrier against the agency loop's wg.Add: after this, any in-flight
+	// applyAgencyRuntimeConfig has finished its (tracked) Add, and any later one
+	// observes stopping==true and skips Add — so wg.Wait below can't race a new
+	// Add. Pairs with the stopping check in startAgencyEvaluationLoopLocked.
+	d.agencyLoopMu.Lock()
+	d.agencyLoopMu.Unlock() //nolint:staticcheck // intentional lock/unlock barrier
 
 	// Wait for goroutines with timeout.
 	done := make(chan struct{})
