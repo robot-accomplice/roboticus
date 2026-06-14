@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"roboticus/internal/proc"
 )
 
 const defaultCarbonylBinary = "carbonyl"
@@ -119,15 +121,25 @@ func (b *CarbonylBackend) render(ctx context.Context, rawURL string) (PageConten
 	args = append(args, rawURL)
 	execCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.Command(b.cfg.BinaryPath, args...)
-	configureCarbonylCommand(cmd)
 	var out bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &out
-	err := runCarbonylCommand(execCtx, cmd)
+	// One-shot render via the shared process seam: combined stdout+stderr into
+	// out, process-group kill so carbonyl's chromium grandchildren are reaped,
+	// and lifetime bound to execCtx (timeout -> group kill). Done() fires once
+	// the child is reaped, by which point cmd.Wait has flushed out.
+	p, err := proc.Start(execCtx, proc.Options{
+		Command:        b.cfg.BinaryPath,
+		Args:           args,
+		CombinedOutput: &out,
+		ProcessGroup:   true,
+	})
+	if err != nil {
+		return PageContent{}, fmt.Errorf("carbonyl execution failed: %w", err)
+	}
+	<-p.Done()
+	runErr := p.ExitErr()
 	rendered := strings.TrimSpace(stripTerminalControls(out.String()))
-	if err != nil && execCtx.Err() == nil {
-		return PageContent{}, fmt.Errorf("carbonyl execution failed: %w: %s", err, strings.TrimSpace(stripTerminalControls(out.String())))
+	if runErr != nil && execCtx.Err() == nil {
+		return PageContent{}, fmt.Errorf("carbonyl execution failed: %w: %s", runErr, strings.TrimSpace(stripTerminalControls(out.String())))
 	}
 	if execCtx.Err() != nil && rendered == "" {
 		return PageContent{}, fmt.Errorf("carbonyl execution timed out after %s", timeout)

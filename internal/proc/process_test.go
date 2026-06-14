@@ -2,10 +2,12 @@ package proc_test
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -38,6 +40,15 @@ func TestHelperProcess(t *testing.T) {
 		os.Exit(1)
 	case "echo-env": // report resolved env (inherited parent var | override) to stdout
 		fmt.Fprintf(os.Stdout, "%s|%s\n", os.Getenv("PROC_PARENT_FIXTURE"), os.Getenv("PROC_CHILD_FIXTURE"))
+	case "out-and-err": // write to stdout and stderr (interleaved capture), then exit
+		fmt.Fprint(os.Stdout, "OUT-MARKER\n")
+		fmt.Fprint(os.Stderr, "ERR-MARKER\n")
+	case "spawn-grandchild": // spawn a long-lived grandchild in our group, report its pid, stay alive
+		gc := exec.Command(os.Args[0], "-test.run=^TestHelperProcess$")
+		gc.Env = append(os.Environ(), "GO_PROC_HELPER=sleep")
+		_ = gc.Start()
+		fmt.Fprintf(os.Stdout, "%d\n", gc.Process.Pid)
+		time.Sleep(time.Hour)
 	}
 	os.Exit(0)
 }
@@ -159,6 +170,37 @@ func TestProcess_EnvMergedOverParent(t *testing.T) {
 	// child — opts.Env merges over os.Environ(), it does not replace it.
 	if got := strings.TrimSpace(line); got != "from-parent|from-opts" {
 		t.Fatalf("env = %q, want from-parent|from-opts", got)
+	}
+}
+
+func TestProcess_CombinedOutputCapture(t *testing.T) {
+	var out bytes.Buffer
+	opts := helper("out-and-err")
+	opts.CombinedOutput = &out
+	p, err := proc.Start(context.Background(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-p.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("child did not exit")
+	}
+	// cmd.Wait (in watchExit) flushes the copy goroutines, so both streams are
+	// fully captured into the single writer once the child is reaped.
+	got := out.String()
+	if !strings.Contains(got, "OUT-MARKER") || !strings.Contains(got, "ERR-MARKER") {
+		t.Fatalf("combined output missing a stream: %q", got)
+	}
+}
+
+func TestProcess_CombinedOutputRejectsPipeMode(t *testing.T) {
+	var out bytes.Buffer
+	opts := helper("out-and-err")
+	opts.CombinedOutput = &out
+	opts.Stdout = true // illegal: capture mode and pipe mode are mutually exclusive
+	if _, err := proc.Start(context.Background(), opts); err == nil {
+		t.Fatal("expected Start to reject CombinedOutput combined with Stdout")
 	}
 }
 

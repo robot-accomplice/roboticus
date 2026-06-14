@@ -43,11 +43,27 @@ type Options struct {
 	// Env is merged over os.Environ() as KEY=VALUE entries.
 	Env map[string]string
 	Dir string
-	// Stdin/Stdout request the corresponding pipe; accessors return nil otherwise.
-	Stdin  bool
-	Stdout bool
-	// StderrLimit bounds the captured stderr ring; <=0 uses DefaultStderrLimit.
+
+	// Pipe mode (streaming children, e.g. MCP stdio): Stdin/Stdout request the
+	// corresponding pipe, read/written via Stdin()/Stdout(); accessors return
+	// nil otherwise. Stderr is captured into a bounded ring (StderrLimit, <=0 =>
+	// DefaultStderrLimit) surfaced by Diagnostic().
+	Stdin       bool
+	Stdout      bool
 	StderrLimit int
+
+	// Capture mode (one-shot full output, e.g. the Carbonyl browser): when
+	// CombinedOutput is set, the child's stdout AND stderr are written to it and
+	// no pipes or stderr ring are created. Mutually exclusive with
+	// Stdin/Stdout/StderrLimit — the child either streams over pipes or dumps a
+	// full transcript, not both.
+	CombinedOutput io.Writer
+
+	// ProcessGroup runs the child in its own process group and directs kills at
+	// the whole group, so grandchildren (e.g. a browser's renderer processes)
+	// are reaped too instead of being orphaned.
+	ProcessGroup bool
+
 	// Sandbox, when set, is applied to the *exec.Cmd before Start (uid/gid,
 	// no-new-privs, Landlock, etc.). It is the one place child confinement is
 	// wired, so every supervised child is confined consistently.
@@ -59,6 +75,8 @@ type Process struct {
 	cmd    *exec.Cmd
 	stdin  io.WriteCloser
 	stdout *bufio.Reader
+
+	processGroup bool
 
 	stderrLimit int
 	stderrMu    sync.Mutex
@@ -81,9 +99,8 @@ func Start(ctx context.Context, opts Options) (*Process, error) {
 	if opts.Command == "" {
 		return nil, fmt.Errorf("proc: empty command")
 	}
-	limit := opts.StderrLimit
-	if limit <= 0 {
-		limit = DefaultStderrLimit
+	if opts.CombinedOutput != nil && (opts.Stdin || opts.Stdout || opts.StderrLimit != 0) {
+		return nil, fmt.Errorf("proc: CombinedOutput is mutually exclusive with Stdin/Stdout/StderrLimit")
 	}
 
 	cmd := exec.Command(opts.Command, opts.Args...)
@@ -92,16 +109,63 @@ func Start(ctx context.Context, opts Options) (*Process, error) {
 	for k, v := range opts.Env {
 		cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%s", k, v))
 	}
+	if opts.ProcessGroup {
+		configureProcessGroup(cmd)
+	}
 	if opts.Sandbox != nil {
 		opts.Sandbox(cmd)
 	}
 
 	p := &Process{
-		cmd:         cmd,
-		stderrLimit: limit,
-		stderrDone:  make(chan struct{}),
-		waitDone:    make(chan struct{}),
+		cmd:          cmd,
+		processGroup: opts.ProcessGroup,
+		stderrDone:   make(chan struct{}),
+		waitDone:     make(chan struct{}),
 	}
+
+	collectStderr, err := p.wireIO(cmd, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := cmd.Start(); err != nil {
+		if collectStderr != nil {
+			collectStderr() // closes the unused pipe ends and stderrDone
+		} else {
+			close(p.stderrDone)
+		}
+		return nil, fmt.Errorf("proc: start %q: %w", opts.Command, err)
+	}
+
+	if collectStderr != nil {
+		go collectStderr()
+	}
+	go p.watchExit()
+	go p.killOnCancel(ctx)
+
+	return p, nil
+}
+
+// wireIO configures the child's stdio per the selected mode and returns the
+// stderr-collection func to run (nil in capture mode, where exec.Cmd copies the
+// combined output and cmd.Wait flushes it). On a setup error nothing has been
+// started yet.
+func (p *Process) wireIO(cmd *exec.Cmd, opts Options) (func(), error) {
+	if opts.CombinedOutput != nil {
+		// Capture mode: stdout+stderr to the caller's writer. exec.Cmd copies
+		// via its own goroutines and cmd.Wait waits for them, so the transcript
+		// is complete once the child is reaped. No ring to drain.
+		cmd.Stdout = opts.CombinedOutput
+		cmd.Stderr = opts.CombinedOutput
+		close(p.stderrDone)
+		return nil, nil
+	}
+
+	limit := opts.StderrLimit
+	if limit <= 0 {
+		limit = DefaultStderrLimit
+	}
+	p.stderrLimit = limit
 
 	if opts.Stdin {
 		w, err := cmd.StdinPipe()
@@ -127,22 +191,14 @@ func Start(ctx context.Context, opts Options) (*Process, error) {
 		return nil, fmt.Errorf("proc: stderr pipe: %w", err)
 	}
 	cmd.Stderr = stderrW
-
-	if err := cmd.Start(); err != nil {
-		_ = stderrR.Close()
-		_ = stderrW.Close()
-		return nil, fmt.Errorf("proc: start %q: %w", opts.Command, err)
-	}
-	// The child holds the write end now; close our copy so the reader sees EOF
-	// when the child exits.
-	_ = stderrW.Close()
 	p.stderrR = stderrR
-
-	go p.collectStderr(stderrR)
-	go p.watchExit()
-	go p.killOnCancel(ctx)
-
-	return p, nil
+	return func() {
+		// The child holds the write end once started; close our copy so the
+		// reader sees EOF on child exit. (Also runs on the start-failure path to
+		// release both ends.)
+		_ = stderrW.Close()
+		p.collectStderr(stderrR)
+	}, nil
 }
 
 // Stdin returns the child's stdin writer, or nil if Options.Stdin was false.
@@ -210,18 +266,20 @@ func (p *Process) Close() error {
 		if p.stdin != nil {
 			_ = p.stdin.Close()
 		}
-		if p.cmd.Process != nil {
-			if err := p.cmd.Process.Kill(); err != nil && !p.Exited() {
-				killErr = err
-			}
+		if err := p.kill(); err != nil && !p.Exited() {
+			killErr = err
 		}
 		<-p.waitDone // reaped (bounded: SIGKILL cannot be ignored)
 		// Drain stderr so Diagnostic() is complete, but force-close the read
-		// end if a grandchild kept the pipe open past the grace period.
+		// end if a grandchild kept the pipe open past the grace period. In
+		// capture mode stderrDone is already closed (no ring), so this returns
+		// immediately and stderrR is never touched.
 		select {
 		case <-p.stderrDone:
 		case <-time.After(stderrDrainGrace):
-			_ = p.stderrR.Close()
+			if p.stderrR != nil {
+				_ = p.stderrR.Close()
+			}
 			<-p.stderrDone
 		}
 	})
@@ -269,9 +327,19 @@ func (p *Process) watchExit() {
 func (p *Process) killOnCancel(ctx context.Context) {
 	select {
 	case <-ctx.Done():
-		if p.cmd.Process != nil {
-			_ = p.cmd.Process.Kill()
-		}
+		_ = p.kill()
 	case <-p.waitDone:
 	}
+}
+
+// kill terminates the child — the whole process group when ProcessGroup was set
+// (so grandchildren are reaped too), otherwise just the child.
+func (p *Process) kill() error {
+	if p.cmd.Process == nil {
+		return nil
+	}
+	if p.processGroup {
+		return killProcessGroup(p.cmd.Process)
+	}
+	return p.cmd.Process.Kill()
 }
