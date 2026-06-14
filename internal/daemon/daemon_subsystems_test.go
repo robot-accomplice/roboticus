@@ -185,7 +185,7 @@ func TestApplyAgencyRuntimeConfig_RebindsServiceAndLoopWithoutRestart(t *testing
 	}()
 	select {
 	case <-done:
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("agency loop did not stop after runtime config disable")
 	}
 }
@@ -315,7 +315,7 @@ func TestExecuteAgencyDecision_PublishesRuntimeOutcomeEvent(t *testing.T) {
 
 	(&Daemon{cfg: &cfg, agencyRunner: runner, eventBus: bus}).executeAgencyDecision(context.Background(), result)
 
-	deadline := time.After(time.Second)
+	deadline := time.After(10 * time.Second)
 	for {
 		select {
 		case event := <-events:

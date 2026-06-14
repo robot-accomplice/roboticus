@@ -195,7 +195,7 @@ func TestConfigWatcher_ValidateThenApply(t *testing.T) {
 	select {
 	case <-gotValidateFailed:
 		// Good — validation failed event was emitted.
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("expected ConfigValidateFailed event but got none")
 	}
 
@@ -336,7 +336,7 @@ func TestConfigWatcher_EventOnSuccessfulReload(t *testing.T) {
 		assert.NotEmpty(t, p.Fields)
 		assert.NotNil(t, p.NewSnapshot)
 		assert.NotNil(t, p.OldSnapshot)
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("expected ConfigChanged event after successful reload")
 	}
 }

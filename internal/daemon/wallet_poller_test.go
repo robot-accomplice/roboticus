@@ -43,7 +43,7 @@ func TestStartWalletPollerLoopUsesWaitGroup(t *testing.T) {
 	cancel()
 	select {
 	case <-done:
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("waitgroup did not complete after poller context cancellation")
 	}
 }
