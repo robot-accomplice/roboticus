@@ -4,6 +4,21 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.6] - 2026-06-14
+
+Hotfix: the voice runtime now refreshes on upgrade.
+
+### Fixed
+
+- `upgrade`/`update all` no longer skips the voice-runtime refresh with
+  `Warning: ... unsafe archive path "./"`. The voice-piper archive carries a `./`
+  root entry (as most tar tools emit); the voice extract loops passed it straight
+  into the shared `safeArchiveTarget`, which rejected `.` as unsafe — so the voice
+  runtime never refreshed on any upgrade since v1.1.0. Root-entry handling now
+  lives once in `safeArchiveTarget` (it reports the harmless archive root as a
+  skip), so all three extract loops (skills, product-knowledge, voice tar/zip)
+  treat it consistently; path-traversal rejection is unchanged.
+
 ## [1.1.5] - 2026-06-14
 
 Security + reliability patch: closes two prompt-injection-defense deferrals,
