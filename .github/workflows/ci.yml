@@ -123,6 +123,9 @@ jobs:
       - name: Run go vet
         run: go vet ./...
 
+      - name: Flaky-test guard (no new test sleeps)
+        run: bash scripts/check-test-sleeps.sh
+
       - name: Run golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:

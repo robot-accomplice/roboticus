@@ -23,6 +23,7 @@ ci-plus: ci-test parity-audit
 
 lint:
     go vet ./...
+    bash scripts/check-test-sleeps.sh
     golangci-lint run ./...
 
 test:
