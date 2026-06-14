@@ -1,0 +1,169 @@
+package llm
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+
+	"roboticus/internal/core"
+)
+
+// GGUFSpec pins a single GGUF model file to an immutable HuggingFace revision
+// and its content hash. Pinning the revision (a commit SHA, not a branch) plus
+// the SHA256 makes the bundled embedder reproducible and tamper-evident: this is
+// the one new external trust boundary the sidecar introduces, and the hash is
+// its control. A mismatch is fatal, never silently accepted.
+type GGUFSpec struct {
+	Repo     string // HuggingFace repo id, e.g. "nomic-ai/nomic-embed-text-v1.5-GGUF"
+	Revision string // immutable commit SHA (NOT a branch name)
+	File     string // file name within the repo
+	SHA256   string // lowercase hex SHA256 of the file content (the Git-LFS oid)
+	Size     int64  // expected byte size (fast pre-hash sanity check)
+}
+
+// BundledNomicGGUF is the embedder the sidecar bundles: nomic-embed-text-v1.5 in
+// F16, matching the precision Ollama's default nomic-embed-text serves so the
+// vector space stays compatible with already-persisted embeddings. Values are
+// the real pinned HuggingFace metadata (revision + Git-LFS content SHA256).
+var BundledNomicGGUF = GGUFSpec{
+	Repo:     "nomic-ai/nomic-embed-text-v1.5-GGUF",
+	Revision: "0188c9bf409793f810680a5a431e7b899c46104c",
+	File:     "nomic-embed-text-v1.5.f16.gguf",
+	SHA256:   "f7af6f66802f4df86eda10fe9bbcfc75c39562bed48ef6ace719a251cf1c2fdb",
+	Size:     274290560,
+}
+
+// DownloadURL builds the pinned-revision HuggingFace resolve URL. Using the
+// commit SHA (not /main) guarantees the bytes can't change under us.
+func (s GGUFSpec) DownloadURL() string {
+	return fmt.Sprintf("https://huggingface.co/%s/resolve/%s/%s", s.Repo, s.Revision, s.File)
+}
+
+// BundledGGUFPath is where a provisioned GGUF lives for a given config. It is
+// instance-local (via InstanceDir) so a --config test instance never reads or
+// writes the operator's production embedder.
+func BundledGGUFPath(cfg *core.Config, spec GGUFSpec) string {
+	return filepath.Join(core.InstanceDir(cfg), "embedder", spec.File)
+}
+
+// ProvisionGGUF ensures destPath holds the exact pinned GGUF, downloading it
+// from HuggingFace if missing or content-mismatched. It is idempotent and
+// self-healing: an existing file is accepted only if its SHA256 matches the
+// pin, so a truncated or corrupt prior download is re-fetched rather than
+// trusted. The download streams to a temp file, is verified by size then
+// SHA256, and is atomically renamed into place only on success — a failed or
+// mismatched download never leaves a usable-looking file (fail-closed).
+//
+// client must be timeout-free for the body read: a 274MB fetch can take minutes
+// and a fixed http.Client.Timeout would abort it mid-stream; cancellation rides
+// on ctx instead (same contract as the Ollama pull path).
+func ProvisionGGUF(ctx context.Context, spec GGUFSpec, destPath string, client *http.Client, onStatus func(string)) error {
+	if existing, err := fileSHA256(destPath); err == nil {
+		if existing == spec.SHA256 {
+			emitStatus(onStatus, "already provisioned")
+			return nil
+		}
+		emitStatus(onStatus, "existing embedder file failed hash check; re-downloading")
+	}
+
+	if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
+		return fmt.Errorf("create embedder dir: %w", err)
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(destPath), spec.File+".part-*")
+	if err != nil {
+		return fmt.Errorf("create temp file: %w", err)
+	}
+	tmpPath := tmp.Name()
+	// On any failure below, never leave a partial file behind.
+	defer func() {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+	}()
+
+	emitStatus(onStatus, fmt.Sprintf("downloading %s (%d MB)", spec.File, spec.Size/(1024*1024)))
+	if err := downloadGGUF(ctx, spec, tmp, client, onStatus); err != nil {
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("flush embedder download: %w", err)
+	}
+	if err := os.Rename(tmpPath, destPath); err != nil {
+		return fmt.Errorf("place embedder file: %w", err)
+	}
+	emitStatus(onStatus, "provisioned and verified")
+	return nil
+}
+
+// downloadGGUF streams the body into w, hashing as it goes, and fails closed if
+// the size or SHA256 does not match the pin.
+func downloadGGUF(ctx context.Context, spec GGUFSpec, w io.Writer, client *http.Client, onStatus func(string)) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, spec.DownloadURL(), nil)
+	if err != nil {
+		return err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("fetch %s: %w", spec.File, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("fetch %s: status %d", spec.File, resp.StatusCode)
+	}
+
+	hasher := sha256.New()
+	progress := &progressWriter{total: spec.Size, onStatus: onStatus}
+	n, err := io.Copy(io.MultiWriter(w, hasher, progress), resp.Body)
+	if err != nil {
+		return fmt.Errorf("download %s: %w", spec.File, err)
+	}
+	if spec.Size > 0 && n != spec.Size {
+		return fmt.Errorf("download %s: size mismatch: got %d bytes, want %d", spec.File, n, spec.Size)
+	}
+	got := hex.EncodeToString(hasher.Sum(nil))
+	if got != spec.SHA256 {
+		return fmt.Errorf("download %s: hash mismatch: got %s, want %s", spec.File, got, spec.SHA256)
+	}
+	return nil
+}
+
+// fileSHA256 returns the lowercase-hex SHA256 of a file, or an error if it
+// cannot be read.
+func fileSHA256(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// progressWriter reports download progress in coarse percentage steps so a
+// minutes-long fetch isn't silent, without flooding the status channel.
+type progressWriter struct {
+	total    int64
+	written  int64
+	lastPct  int
+	onStatus func(string)
+}
+
+func (p *progressWriter) Write(b []byte) (int, error) {
+	n := len(b)
+	p.written += int64(n)
+	if p.total > 0 && p.onStatus != nil {
+		pct := int(p.written * 100 / p.total)
+		if pct >= p.lastPct+10 {
+			p.lastPct = pct - pct%10
+			p.onStatus(fmt.Sprintf("downloading… %d%%", p.lastPct))
+		}
+	}
+	return n, nil
+}
