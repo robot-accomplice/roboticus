@@ -28,22 +28,28 @@ func (m *mockReloader) ApplyConfig(ctx context.Context, old, new *Config) error 
 	return nil
 }
 
-// writeTestConfig writes a minimal valid TOML config to the given path.
-// The write is atomic (temp file + rename) so one logical change produces
-// exactly ONE mtime transition at the destination. A direct os.WriteFile
-// (truncate, then write) produces two, and the mtime-poll watcher can
-// legitimately observe both under race/coverage slowdown — double-firing
-// reloaders and breaking exactly-once assertions. Real config writers land
-// changes atomically as well.
-func writeTestConfig(t *testing.T, path, name string) {
+// writeConfigAtomic writes content to a WATCHED config path atomically (temp
+// file + rename) so one logical change produces exactly ONE mtime transition at
+// the destination. A direct os.WriteFile (truncate, then write) produces two,
+// and the mtime-poll watcher can legitimately observe both — or read the file
+// mid-write — under race/coverage slowdown on a loaded CI runner, double-firing
+// reloaders and breaking exactly-once / skip-invalid assertions. Real config
+// writers land changes atomically as well. Every write to a path the watcher is
+// polling must go through this helper.
+func writeConfigAtomic(t *testing.T, path, content string) {
 	t.Helper()
-	content := `
-agent.name = "` + name + `"
-agent.id = "test-id"
-`
 	tmp := path + ".tmp"
 	require.NoError(t, os.WriteFile(tmp, []byte(content), 0o644))
 	require.NoError(t, os.Rename(tmp, path))
+}
+
+// writeTestConfig writes a minimal valid TOML config to the given path.
+func writeTestConfig(t *testing.T, path, name string) {
+	t.Helper()
+	writeConfigAtomic(t, path, `
+agent.name = "`+name+`"
+agent.id = "test-id"
+`)
 }
 
 func TestAgentEmptyTableFailsValidation(t *testing.T) {
@@ -143,9 +149,9 @@ func TestConfigWatcher_ValidationFailureSkipsReloaders(t *testing.T) {
 
 	time.Sleep(200 * time.Millisecond)
 
-	// Write invalid config: clear required agent identity fields.
-	badContent := []byte("agent.id = \"\"\nagent.name = \"\"\n")
-	require.NoError(t, os.WriteFile(cfgPath, badContent, 0o644))
+	// Write invalid config (atomically — it is a watched path): clear required
+	// agent identity fields.
+	writeConfigAtomic(t, cfgPath, "agent.id = \"\"\nagent.name = \"\"\n")
 
 	time.Sleep(400 * time.Millisecond)
 
@@ -183,9 +189,9 @@ func TestConfigWatcher_ValidateThenApply(t *testing.T) {
 
 	time.Sleep(200 * time.Millisecond)
 
-	// Write invalid config: clear required agent identity fields.
-	badContent := []byte("agent.id = \"\"\nagent.name = \"\"\n")
-	require.NoError(t, os.WriteFile(cfgPath, badContent, 0o644))
+	// Write invalid config (atomically — it is a watched path): clear required
+	// agent identity fields.
+	writeConfigAtomic(t, cfgPath, "agent.id = \"\"\nagent.name = \"\"\n")
 
 	select {
 	case <-gotValidateFailed:

@@ -141,7 +141,12 @@ func TestPipelineDoesNotSerializeDifferentChannelScopes(t *testing.T) {
 			}
 		}(chatID)
 	}
-	concurrent := exec.waitForMaxConcurrent(2, time.Second)
+	// Generous budget: both goroutines block in the executor on <-gate, so they
+	// accumulate to 2 concurrent given enough wall-clock; a tight 1s budget
+	// flaked on loaded/Windows CI runners where both hadn't yet reached the gate.
+	// A longer deadline does not weaken the assertion (the gate stays closed
+	// until after this returns) — it only tolerates slow ramp-up.
+	concurrent := exec.waitForMaxConcurrent(2, 10*time.Second)
 	close(gate)
 	wg.Wait()
 
