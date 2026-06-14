@@ -613,10 +613,7 @@ func TestSSETransport_EndpointEventOverridesPostURL(t *testing.T) {
 	// Wait until the endpoint event has been parsed and the POST URL has been
 	// rewritten to /messages, rather than sleeping a fixed duration.
 	deadline := time.Now().Add(3 * time.Second)
-	for {
-		if strings.HasSuffix(transport.MessageURL(), "/messages") {
-			break
-		}
+	for !strings.HasSuffix(transport.MessageURL(), "/messages") {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for endpoint event to rewrite POST URL; message url = %q", transport.MessageURL())
 		}
