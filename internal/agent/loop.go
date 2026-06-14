@@ -2052,11 +2052,28 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 			result = resultNorm.Result
 		}
 
-		// Scan tool output for injection (L4).
+		// Scan tool output for injection (L4). Output is legitimately larger than
+		// inbound input, so oversized output is scanned by a bounded prefix, not
+		// dropped as a threat. When it exceeds that bound, record that only a
+		// prefix was scanned so the partial coverage is visible, not silent.
 		if l.injection != nil {
+			if total := len(result.Output); total > maxOutputScanBytes {
+				if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+					obs.RecordEvent("tool_output_scan_truncated", "warning",
+						"tool output exceeded the injection-scan bound",
+						fmt.Sprintf("Only the first %d of %d bytes of %s output were scanned for injection; the remainder was passed through unscanned.",
+							maxOutputScanBytes, total, execToolName),
+						map[string]any{
+							"tool_name":     execToolName,
+							"scanned_bytes": maxOutputScanBytes,
+							"total_bytes":   total,
+						},
+					)
+				}
+			}
 			score := l.injection.ScanOutput(result.Output)
 			if score.IsBlocked() {
-				log.Warn().Str("tool", execToolName).Float64("score", float64(score)).Msg("injection in tool output")
+				log.Warn().Str("tool", execToolName).Float64("score", float64(score)).Int("bytes", len(result.Output)).Msg("injection in tool output")
 				result.Output = "[Tool output filtered: potential injection detected]"
 			}
 		}

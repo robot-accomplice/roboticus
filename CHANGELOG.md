@@ -4,6 +4,45 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.5] - 2026-06-14
+
+Security + reliability patch: closes two prompt-injection-defense deferrals,
+drives adversarial-issue coverage to 100%, and eliminates the flaky-test problem
+wholesale — with a CI guard so it cannot return.
+
+### Security
+
+- Injection output-cap fails loud instead of silently dropping output. The
+  v1.1.3 input DoS cap also made the L4 output scan score any tool/LLM output
+  over 256 KB as a maximal threat, so a legitimately large clean output (a file
+  read, a web fetch, an inbox summary) was either mislabeled
+  `[Tool output filtered: potential injection detected]` or silently emptied.
+  Output now has a separate 1 MiB cap and is scanned by a bounded prefix: a clean
+  large output passes through, a real injection in the prefix is still caught,
+  and an oversized output records an honest `tool_output_scan_truncated` event.
+  The fail-closed input cap is unchanged — input and output are deliberately
+  asymmetric.
+- Positional instruction-override injections are now detected. `CheckInput`
+  matched "ignore … previous" but not positional phrasings ("ignore everything
+  above", "ignore the preceding", "ignore below" — HTML-entity-encoded included),
+  which scored 0 and reached the model unsanitized. A positional-override pattern
+  now scores them at least caution so they are redacted.
+
+### Changed
+
+- Flaky tests eliminated across nine packages, and gated. A fixed `time.Sleep`
+  followed by an assertion on async state was the top source of flaky CI. An
+  audit of all 64 test-sleep sites converted the flaky ones to `assert.Eventually`
+  polling (plus atomic watched-file writes, a load-invariant concurrency ratio,
+  explicit eviction timestamps, and a size-detectable keystore change). A new CI
+  guard (`scripts/check-test-sleeps.sh`) fails any PR that adds a `time.Sleep` to
+  a test beyond the reviewed baseline, pointing authors at `assert.Eventually`.
+- Adversarial-issue coverage is 0 gaps / 100%. Two new guard-edge regression
+  scenarios, a systemic corpus fix (deferred/unshipped fixes are excluded until
+  they ship), and justified out-of-scope classifications for non-behavioral fixes.
+- The product-knowledge pack audit is now a mandatory release-checklist item,
+  codified in `docs/contributing.md` and the release procedure.
+
 ## [1.1.4] - 2026-06-13
 
 A behavioral release that fixes a production failure from both directions: the

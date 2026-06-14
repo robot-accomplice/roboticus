@@ -66,6 +66,18 @@ Always check for existing implementations before writing new code. The plugin sy
 - `testutil.MockLLMServer(t, handler)` creates a mock LLM endpoint for integration tests.
 - Session creation may return 201 (not 200)—use flexible status assertions.
 
+#### No `time.Sleep`-then-assert (flaky-test guard)
+
+A fixed `time.Sleep` followed by an assertion on async/background state is the #1
+source of flaky CI (it broke #114/#115). To wait for async work, **poll the
+observable condition** with `assert.Eventually(cond, 10*time.Second, 20*time.Millisecond)`;
+for a watched file, write atomically (temp + `os.Rename`). A `time.Sleep` is only
+appropriate when the duration itself is the behavior under test (TTL / timeout /
+debounce / rate-limit). CI runs `scripts/check-test-sleeps.sh`, which fails if any
+`*_test.go` gains a `time.Sleep` beyond the reviewed baseline
+(`scripts/test-sleeps-baseline.txt`). If a new sleep is genuinely warranted, run
+`scripts/check-test-sleeps.sh --update` and commit the baseline change in the same PR.
+
 ### Config changes
 
 New config sections must be added to `internal/core/config.go` in the `Config` struct **and** given defaults in `DefaultConfig()`.
@@ -111,6 +123,7 @@ Complete **all** of these before the release PR merges:
 4. **Regression test matrix**: `docs/regression-test-matrix.md` — add rows for every new regression test
 5. **Site changelog**: `roboticus-site/src/lib/changelog-updates.ts` — release entry with geek + layman text
 6. **Spec docs**: Update affected specs (e.g. `docs/memory-architecture-spec.md`)
+7. **Product-knowledge pack**: `docs/product-knowledge/manifest.json` and its source-backed docs — bump the `release` marker, point time-anchored sources (e.g. release-notes) at this release, and document any new user-facing capability/behavior in the referenced wiki/doc (the manifest stores no derivable content; the source docs are authority). Internal-only behavior needs no pack surface. Verify manifest source paths resolve and the productknowledge/manifest tests pass.
 
 Skipping any item is a release defect.
 

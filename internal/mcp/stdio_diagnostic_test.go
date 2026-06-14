@@ -139,12 +139,19 @@ func TestStdioTransport_ChildDiagnosticEmptyOnSuccessfulRun(t *testing.T) {
 	}
 	defer func() { _ = transport.Close() }()
 
-	// Give the goroutines a moment to settle (in case the test is
-	// run on an under-loaded machine where collectStderr hasn't yet
-	// done its first read).
-	time.Sleep(100 * time.Millisecond)
-
-	diag := transport.ChildDiagnostic()
+	// Poll until the diagnostic reports the running child rather than
+	// sleeping a fixed duration (the goroutines may not have settled yet
+	// on an under-loaded machine where collectStderr hasn't done its first
+	// read).
+	var diag string
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		diag = transport.ChildDiagnostic()
+		if strings.Contains(diag, "still running") {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 	if !strings.Contains(diag, "still running") {
 		t.Fatalf("expected diagnostic to indicate child still running; got %q", diag)
 	}

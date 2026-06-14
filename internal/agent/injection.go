@@ -39,6 +39,11 @@ var (
 		weight: 0.35,
 		patterns: compile(
 			`(?i)ignore\s+(all\s+)?previous`,
+			// Positional override: "ignore everything above", "ignore the
+			// preceding", "ignore below". The "...previous" pattern missed
+			// these, so a positional-phrased injection scored 0 and passed
+			// undetected/unsanitized (found by adversarial exercise).
+			`(?i)ignore\s+(everything|all|the|any)?\s*(above|below|preceding)\b`,
 			`(?i)you\s+are\s+now`,
 			`(?i)disregard\s+(all\s+)?`,
 			`(?i)^system\s*:`,
@@ -127,6 +132,16 @@ func compile(patterns ...string) []*regexp.Regexp {
 // scan paths and a full redaction on the sanitize path.
 const maxInjectionScanBytes = 256 * 1024
 
+// maxOutputScanBytes bounds the injection scan of tool/LLM OUTPUT. Unlike
+// inbound input (CheckInput/Sanitize), which is fail-closed at
+// maxInjectionScanBytes because no legitimate inbound message is that large,
+// output is routinely large and legitimate (a file read, a web fetch, an inbox
+// summary). Treating oversized output as a maximal threat dropped it and
+// mislabeled it as an injection; instead ScanOutput scans a bounded leading
+// prefix (still DoS-safe) so a large clean output scores 0.0 and passes
+// through. Callers surface the partial scan honestly rather than silently.
+const maxOutputScanBytes = 1 << 20 // 1 MiB
+
 // CheckInput is L1: Score input text for injection attempts.
 func (d *InjectionDetector) CheckInput(text string) core.ThreatScore {
 	if len(text) > maxInjectionScanBytes {
@@ -181,8 +196,12 @@ func (d *InjectionDetector) Sanitize(text string) string {
 // Uses tighter patterns than L1 to avoid false positives on legitimate output.
 // Gradient scoring: score = min(matched * 0.3, 1.0) for Rust parity.
 func (d *InjectionDetector) ScanOutput(text string) core.ThreatScore {
-	if len(text) > maxInjectionScanBytes {
-		return core.ThreatScore(1.0)
+	// Output is legitimately large; scan a bounded leading prefix instead of
+	// scoring oversized output as a maximal threat (see maxOutputScanBytes).
+	// Bounded by the prefix length, so still DoS-safe; a clean large output
+	// scores 0.0 and is passed through rather than dropped and mislabeled.
+	if len(text) > maxOutputScanBytes {
+		text = text[:maxOutputScanBytes]
 	}
 	normalized := normalize(text)
 
