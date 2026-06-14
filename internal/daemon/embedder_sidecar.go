@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"time"
 
@@ -59,6 +61,7 @@ func (d *Daemon) runEmbedderSidecar(ctx context.Context, binPath string) {
 		proc.Options{
 			Command:     binPath,
 			Args:        llamaServerArgs(ggufPath, port),
+			Env:         sidecarLibraryEnv(binPath),
 			StderrLimit: proc.DefaultStderrLimit, // capture llama-server logs for diagnostics
 		},
 		proc.SupervisorConfig{
@@ -88,6 +91,22 @@ func (d *Daemon) EmbedderSidecarState() string {
 		return sup.State().String()
 	}
 	return ""
+}
+
+// sidecarLibraryEnv points the dynamic linker at the directory holding
+// llama-server, where its shared libs (libllama / libggml*) sit side by side in
+// the bundled artifact. Without this the linker can't resolve them at exec.
+// Windows needs nothing — it searches the executable's own directory first.
+func sidecarLibraryEnv(binPath string) map[string]string {
+	binDir := filepath.Dir(binPath)
+	switch runtime.GOOS {
+	case "darwin":
+		return map[string]string{"DYLD_LIBRARY_PATH": binDir}
+	case "windows":
+		return nil
+	default:
+		return map[string]string{"LD_LIBRARY_PATH": binDir}
+	}
 }
 
 // llamaServerArgs builds the embedding-server invocation: load the GGUF, serve

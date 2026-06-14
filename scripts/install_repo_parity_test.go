@@ -236,6 +236,39 @@ func TestInstallersInstallBundledVoiceRuntime(t *testing.T) {
 	}
 }
 
+func TestInstallersInstallBundledEmbedderRuntime(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	checks := map[string][]string{
+		"install.sh": {
+			"EMBEDDER_ARTIFACT",
+			"roboticus-embedder-${VERSION_NO_V}-${OS}-${ARCH}.tar.gz",
+			"Installing bundled embedder sidecar runtime",
+			"Embedder runtime installed.",
+		},
+		"install.ps1": {
+			"$EmbedderArtifact",
+			"roboticus-embedder-$VersionNoV-windows-$Arch.zip",
+			"Installing bundled embedder sidecar runtime",
+			"Embedder runtime installed.",
+		},
+	}
+	for rel, needles := range checks {
+		data, err := os.ReadFile(filepath.Join(testDir, rel))
+		if err != nil {
+			t.Fatalf("read %s: %v", rel, err)
+		}
+		text := string(data)
+		for _, needle := range needles {
+			if !strings.Contains(text, needle) {
+				t.Fatalf("%s missing bundled embedder runtime marker %q", rel, needle)
+			}
+		}
+	}
+}
+
 // TestInstallSurfacesAgreeOnVersionAndInPlaceUpdate pins the agreement between
 // the curl-piped installer (install.sh) and the in-app self-updater
 // (`roboticus upgrade all`): both can install a SPECIFIC version, and install.sh

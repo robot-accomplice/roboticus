@@ -160,6 +160,34 @@ function Install-VoiceRuntime {
     Write-Host "Voice runtime installed."
 }
 
+function Install-EmbedderRuntime {
+    param(
+        [string]$Version,
+        [string]$Arch,
+        [string]$BaseUrl,
+        [string]$ChecksumPath,
+        [string]$TempDir
+    )
+
+    $VersionNoV = $Version.TrimStart("v")
+    $EmbedderArtifact = "roboticus-embedder-$VersionNoV-windows-$Arch.zip"
+    $embedderArchive = Join-Path $TempDir $EmbedderArtifact
+    # The archive's bin/ must land at ~\.roboticus\embedder\bin (matches
+    # internal/llm.SidecarBinaryPath), so extract into the embedder subdir.
+    $embedderRoot = Join-Path $env:USERPROFILE ".roboticus\embedder"
+
+    Write-Host "Installing bundled embedder sidecar runtime..."
+    Invoke-RoboticusDownload -Uri "$BaseUrl/$EmbedderArtifact" -OutFile $embedderArchive
+    $expectedHash = Get-ExpectedChecksum -ChecksumFile $ChecksumPath -ArtifactName $EmbedderArtifact
+    Test-Checksum -FilePath $embedderArchive -ExpectedHash $expectedHash
+
+    if (-not (Test-Path $embedderRoot)) {
+        New-Item -ItemType Directory -Path $embedderRoot -Force | Out-Null
+    }
+    Expand-Archive -Path $embedderArchive -DestinationPath $embedderRoot -Force
+    Write-Host "Embedder runtime installed."
+}
+
 # Main install flow.
 $Arch = Get-Platform
 $Artifact = "roboticus-windows-${Arch}.exe"
@@ -214,6 +242,7 @@ try {
     & $destPath version
 
     Install-VoiceRuntime -Version $Version -Arch $Arch -BaseUrl $BaseUrl -ChecksumPath $checksumPath -TempDir $TempDir
+    Install-EmbedderRuntime -Version $Version -Arch $Arch -BaseUrl $BaseUrl -ChecksumPath $checksumPath -TempDir $TempDir
 }
 finally {
     Remove-Item -Path $TempDir -Recurse -Force -ErrorAction SilentlyContinue

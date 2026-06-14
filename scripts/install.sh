@@ -280,6 +280,36 @@ install_voice_runtime() {
     echo "Voice runtime installed."
 }
 
+install_embedder_runtime() {
+    version="$1"
+    OS="$2"
+    ARCH="$3"
+    base_url="$4"
+    checksum_file="$5"
+    temp_dir="$6"
+
+    VERSION_NO_V=${version#v}
+    EMBEDDER_ARTIFACT="roboticus-embedder-${VERSION_NO_V}-${OS}-${ARCH}.tar.gz"
+    # The archive's bin/ must land at ~/.roboticus/embedder/bin (matches
+    # internal/llm.SidecarBinaryPath), so extract into the embedder subdir.
+    EMBEDDER_ROOT="${HOME}/.roboticus/embedder"
+    EMBEDDER_ARCHIVE="${temp_dir}/${EMBEDDER_ARTIFACT}"
+
+    echo "Installing bundled embedder sidecar runtime..."
+    download "${base_url}/${EMBEDDER_ARTIFACT}" "${EMBEDDER_ARCHIVE}"
+
+    expected_hash=$(grep "${EMBEDDER_ARTIFACT}" "${checksum_file}" | awk '{print $1}')
+    if [ -z "$expected_hash" ]; then
+        echo "No checksum found for ${EMBEDDER_ARTIFACT} in SHA256SUMS.txt" >&2
+        exit 1
+    fi
+    verify_checksum "${EMBEDDER_ARCHIVE}" "$expected_hash"
+
+    mkdir -p "${EMBEDDER_ROOT}"
+    tar xzf "${EMBEDDER_ARCHIVE}" -C "${EMBEDDER_ROOT}"
+    echo "Embedder runtime installed."
+}
+
 # Main install flow.
 main() {
     OS=$(detect_os)
@@ -359,6 +389,7 @@ main() {
     "${INSTALL_DIR}/${BINARY_NAME}" version
 
     install_voice_runtime "$VERSION" "$OS" "$ARCH" "$BASE_URL" "${TMPDIR}/SHA256SUMS.txt" "$TMPDIR"
+    install_embedder_runtime "$VERSION" "$OS" "$ARCH" "$BASE_URL" "${TMPDIR}/SHA256SUMS.txt" "$TMPDIR"
 
     echo ""
     echo "Initializing user workspace layout..."

@@ -139,6 +139,39 @@ func TestReleaseWorkflowPublishesBundledPiperVoiceRuntime(t *testing.T) {
 	}
 }
 
+// TestReleaseWorkflowBundlesEmbedderRuntime pins the bundled embedder sidecar
+// artifact: the release must repackage llama.cpp's CPU llama-server per platform
+// into roboticus-embedder-<ver>-<os>-<arch> so the updater/installer can fetch
+// it. The llama.cpp build tag is pinned (a bump is a deliberate, tested change
+// because it can shift the bundled embedder's vector output).
+func TestReleaseWorkflowBundlesEmbedderRuntime(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	workflowPath := filepath.Join(testDir, "..", ".github", "workflows", "release.yml")
+	raw, err := os.ReadFile(workflowPath)
+	if err != nil {
+		t.Fatalf("read release workflow: %v", err)
+	}
+	workflow := string(raw)
+
+	required := []string{
+		"Build bundled embedder sidecar runtime",
+		"LLAMA_TAG=\"b9632\"",
+		"llama-${LLAMA_TAG}-bin-macos-arm64.tar.gz",
+		"llama-${LLAMA_TAG}-bin-ubuntu-x64.tar.gz",
+		"llama-${LLAMA_TAG}-bin-win-cpu-x64.zip",
+		"roboticus-embedder-${BUILD_VERSION}-${GOOS}-${GOARCH}",
+		"llama-server", // the embedding server binary the artifact must contain
+	}
+	for _, marker := range required {
+		if !strings.Contains(workflow, marker) {
+			t.Fatalf("release workflow missing bundled embedder runtime marker %q", marker)
+		}
+	}
+}
+
 // TestReleaseWorkflowVendorsMacOSPiperDylibs pins the macOS repair: upstream
 // rhasspy/piper macOS tarballs ship the piper binary but omit the runtime
 // dylibs (libespeak-ng/libpiper_phonemize/libonnxruntime), so the bundle must

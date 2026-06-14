@@ -254,6 +254,25 @@ func TestVoiceRuntimeAssetNameUsesCurrentPlatform(t *testing.T) {
 	}
 }
 
+func TestEmbedderRuntimeAssetNameUsesCurrentPlatform(t *testing.T) {
+	// Must match release.yml's roboticus-embedder-<ver>-<os>-<arch> and the
+	// installers, or upgrade/install can't find the asset.
+	name := embedderRuntimeAssetName("v1.2.0")
+	if !strings.HasPrefix(name, "roboticus-embedder-1.2.0-") {
+		t.Fatalf("embedder runtime asset name = %q, want versioned embedder artifact", name)
+	}
+	if !strings.Contains(name, runtime.GOOS+"-"+runtime.GOARCH) {
+		t.Fatalf("embedder runtime asset name = %q, missing current platform %s/%s", name, runtime.GOOS, runtime.GOARCH)
+	}
+	wantExt := ".tar.gz"
+	if runtime.GOOS == "windows" {
+		wantExt = ".zip"
+	}
+	if !strings.HasSuffix(name, wantExt) {
+		t.Fatalf("embedder runtime asset = %q, want suffix %q", name, wantExt)
+	}
+}
+
 func TestExtractVoiceRuntimeTarGzInstallsExecutableAndModel(t *testing.T) {
 	archive := writeVoiceRuntimeTarGz(t, map[string]tarEntry{
 		"bin/piper": {

@@ -113,6 +113,7 @@ type installedContent struct {
 	Skills           *skillsRecord  `json:"skills,omitempty"`
 	ProductKnowledge *contentRecord `json:"product_knowledge,omitempty"`
 	VoiceRuntime     *contentRecord `json:"voice_runtime,omitempty"`
+	EmbedderRuntime  *contentRecord `json:"embedder_runtime,omitempty"`
 }
 
 type contentRecord struct {
@@ -141,6 +142,12 @@ const (
 	voiceRuntimePiperName       = "piper"
 	voiceRuntimePiperModelName  = "en_US-lessac-low.onnx"
 	voiceRuntimePiperConfigName = voiceRuntimePiperModelName + ".json"
+
+	// embedderRuntimeSubdir is the install root for the bundled embedder sidecar
+	// (under ConfigDir), and embedderRuntimeServerName the llama-server binary it
+	// must contain — both matching internal/llm.SidecarBinaryPath.
+	embedderRuntimeSubdir     = "embedder"
+	embedderRuntimeServerName = "llama-server"
 )
 
 func normalizeVersion(v string) string {
@@ -992,6 +999,12 @@ func runUpdateAll(ctx context.Context, currentVersion, pinnedVersion string, yes
 		voiceRuntimeChanged = false
 	}
 
+	embedderRuntimeChanged, embedderRuntimeErr := applyEmbedderRuntimeUpdate(ctx, rel)
+	if embedderRuntimeErr != nil {
+		fmt.Printf("Warning: embedder runtime refresh skipped: %v\n", embedderRuntimeErr)
+		embedderRuntimeChanged = false
+	}
+
 	state, err := loadUpdateState()
 	if err != nil {
 		return err
@@ -1013,7 +1026,7 @@ func runUpdateAll(ctx context.Context, currentVersion, pinnedVersion string, yes
 		printRepairActions(os.Stdout, postflight.Actions, printedRepairs, false)
 	}
 
-	if !binaryChanged && !providersChanged && !skillsChanged && !productKnowledgeChanged && !voiceRuntimeChanged {
+	if !binaryChanged && !providersChanged && !skillsChanged && !productKnowledgeChanged && !voiceRuntimeChanged && !embedderRuntimeChanged {
 		fmt.Println("Already up to date.")
 	}
 	return nil
@@ -1074,6 +1087,92 @@ func applyVoiceRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, erro
 	}
 	fmt.Printf("Voice runtime updated: %s\n", assetName)
 	return true, nil
+}
+
+// applyEmbedderRuntimeUpdate fetches and installs the bundled embedder sidecar
+// (llama-server + libs) for this platform, mirroring applyVoiceRuntimeUpdate:
+// SHA256-verified against the release SHA256SUMS.txt, skipped when the recorded
+// version/hash already matches an installed runtime. Like the voice runtime it
+// is fetched unconditionally on upgrade so the binary is in place when the
+// bundled embedder engine is active; the model GGUF is fetched separately at
+// runtime (it is far too large to bundle per platform).
+func applyEmbedderRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, error) {
+	assetName := embedderRuntimeAssetName(rel.TagName)
+	asset, err := findAsset(rel, assetName)
+	if err != nil {
+		return false, err
+	}
+	checksumAsset, err := findAsset(rel, "SHA256SUMS.txt")
+	if err != nil {
+		return false, fmt.Errorf("release %s missing SHA256SUMS.txt: %w", rel.TagName, err)
+	}
+	checksumPath, err := downloadReleaseAsset(ctx, checksumAsset)
+	if err != nil {
+		return false, fmt.Errorf("failed to download checksums: %w", err)
+	}
+	defer func() { _ = os.Remove(checksumPath) }()
+	checksums, err := parseChecksumFile(checksumPath)
+	if err != nil {
+		return false, fmt.Errorf("failed to parse checksums: %w", err)
+	}
+	expectedHash, ok := checksums[assetName]
+	if !ok {
+		return false, fmt.Errorf("SHA256SUMS.txt has no entry for %s", assetName)
+	}
+	state, err := loadUpdateState()
+	if err != nil {
+		return false, err
+	}
+	if state.InstalledContent.EmbedderRuntime != nil &&
+		state.InstalledContent.EmbedderRuntime.Version == normalizeVersion(rel.TagName) &&
+		state.InstalledContent.EmbedderRuntime.SHA256 == expectedHash &&
+		embedderRuntimeInstalled(core.ConfigDir()) {
+		fmt.Println("Embedder runtime already at version " + normalizeVersion(rel.TagName) + ", skipping.")
+		return false, nil
+	}
+	archivePath, err := downloadReleaseAsset(ctx, asset)
+	if err != nil {
+		return false, fmt.Errorf("failed to download %s: %w", assetName, err)
+	}
+	defer func() { _ = os.Remove(archivePath) }()
+	if err := verifyChecksum(archivePath, expectedHash); err != nil {
+		return false, fmt.Errorf("%s verification failed: %w", assetName, err)
+	}
+	// Reuse the generic, traversal-safe archive extractor (shared with the voice
+	// runtime pending the tracked internal/update unification). Destination is
+	// <ConfigDir>/embedder, so the archive's bin/ lands at embedder/bin/.
+	destRoot := filepath.Join(core.ConfigDir(), embedderRuntimeSubdir)
+	if err := extractVoiceRuntimeArchive(archivePath, assetName, destRoot); err != nil {
+		return false, fmt.Errorf("extract %s: %w", assetName, err)
+	}
+	state.InstalledContent.EmbedderRuntime = &contentRecord{
+		Version:     normalizeVersion(rel.TagName),
+		SHA256:      expectedHash,
+		InstalledAt: nowRFC3339(),
+	}
+	if err := saveUpdateState(state); err != nil {
+		return false, err
+	}
+	fmt.Printf("Embedder runtime updated: %s\n", assetName)
+	return true, nil
+}
+
+func embedderRuntimeAssetName(version string) string {
+	version = strings.TrimPrefix(normalizeVersion(version), "v")
+	ext := ".tar.gz"
+	if runtime.GOOS == "windows" {
+		ext = ".zip"
+	}
+	return fmt.Sprintf("roboticus-embedder-%s-%s-%s%s", version, runtime.GOOS, runtime.GOARCH, ext)
+}
+
+func embedderRuntimeInstalled(root string) bool {
+	server := embedderRuntimeServerName
+	if runtime.GOOS == "windows" {
+		server += ".exe"
+	}
+	_, err := os.Stat(filepath.Join(root, embedderRuntimeSubdir, "bin", server))
+	return err == nil
 }
 
 func voiceRuntimeInstalled(root string) bool {
