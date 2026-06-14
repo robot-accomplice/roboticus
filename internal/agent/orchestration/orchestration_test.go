@@ -806,9 +806,12 @@ func TestSubagentManager_SlotReleasedOnStop(t *testing.T) {
 		t.Errorf("AvailableSlots after stop = %d, want 1", mgr.AvailableSlots())
 	}
 
-	// Now a second agent should be able to start
+	// Now a second agent should be able to start. A slot is free, so this is the
+	// SUCCESS path — give it a generous deadline so slot acquisition / goroutine
+	// scheduling on a loaded runner can't flake it. (The short-deadline behavior
+	// is exercised by the slot-EXHAUSTION test, which legitimately needs it.)
 	_ = mgr.Register("b", AgentInstanceConfig{Name: "b"})
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := mgr.StartWithContext(ctx, "b"); err != nil {
 		t.Fatalf("Start after slot freed: %v", err)
