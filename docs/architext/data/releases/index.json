@@ -1,5 +1,5 @@
 {
-  "currentReleaseId": "v1-1-4",
+  "currentReleaseId": "v1-1-5",
   "releases": [
     {
       "id": "v1-0-0",
@@ -395,6 +395,27 @@
         "stretch": 0
       },
       "file": "v1-1-4.json"
+    },
+    {
+      "id": "v1-1-5",
+      "version": "1.1.5",
+      "name": "v1.1.5 injection-defense completeness + flaky-test elimination",
+      "status": "implementing",
+      "posture": "release-candidate",
+      "targetWindow": "Patch release; formal cut after pre-ship behavioral soak per docs/testing/release-procedure.md",
+      "lastUpdated": "2026-06-14T11:30:00Z",
+      "summary": "Security + reliability PATCH on the behavioral-correctness line. SECURITY: closes two prompt-injection-defense deferrals. (1) injection-output-cap-fail-loud (#113): the v1.1.3 input DoS cap (256KB) also governed the L4 output scan, so a legitimately large clean tool/LLM OUTPUT was scored as a maximal threat and either mislabeled '[Tool output filtered: potential injection detected]' or silently emptied; output now has a separate 1MiB cap and a bounded-prefix scan (clean large output passes, prefix injection still caught, oversized emits an honest tool_output_scan_truncated event), input stays fail-closed (deliberately asymmetric). (2) injection-positional-override-detection (#115): CheckInput matched 'ignore...previous' but not positional overrides ('ignore everything above', entity-encoded included), which scored 0 and reached the model unsanitized; a positional pattern now scores them caution so they are redacted (found by the adversarial exercise, root-caused deterministically). RELIABILITY: the flaky-test problem is eliminated wholesale and gated — an audit of all 64 test-sleep sites converted the flaky ones across nine packages to assert.Eventually polling (+ atomic watched-file writes, a load-invariant concurrency ratio, explicit eviction timestamps, a size-detectable keystore change), and a CI guard (scripts/check-test-sleeps.sh) blocks new time.Sleep-then-assert beyond the reviewed baseline (#116-#119). COVERAGE/PROCESS: adversarial-issue coverage to 0 gaps / 100% (#114), and the product-knowledge pack audit made a mandatory release-checklist item (#110). No new user-facing feature surface (that is v1.2.0, the packaged embedder). FORMAL TAG/PUBLISH PENDING the pre-ship behavioral soak.",
+      "counts": {
+        "features": 0,
+        "bugFixes": 3,
+        "workstreams": 1,
+        "blockers": 0,
+        "complete": 5,
+        "inProgress": 0,
+        "planned": 0,
+        "stretch": 0
+      },
+      "file": "v1-1-5.json"
     }
   ]
 }
