@@ -1090,6 +1090,15 @@ func (d *Daemon) Stop(s service.Service) error {
 		d.bgWorker.Drain(5 * time.Second)
 	}
 
+	// Close MCP server connections so their subprocess children are killed and
+	// reaped. StdioTransport binds child lifetime to an explicit Close (not the
+	// daemon context), so without this the children outlive the daemon. Done
+	// after the worker pool drains so no in-flight turn is still using a
+	// connection; each Close blocks until its child is reaped and drained.
+	if d.appState != nil && d.appState.MCP != nil {
+		d.appState.MCP.CloseAll()
+	}
+
 	// Drain error bus last — it processes events from all other subsystems,
 	// so it must be the last to shut down.
 	if d.errBus != nil {
