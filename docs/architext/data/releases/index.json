@@ -1,5 +1,5 @@
 {
-  "currentReleaseId": "v1-1-5",
+  "currentReleaseId": "v1-1-6",
   "releases": [
     {
       "id": "v1-0-0",
@@ -417,6 +417,27 @@
       },
       "file": "v1-1-5.json",
       "releasedAt": "2026-06-14T13:13:00Z"
+    },
+    {
+      "id": "v1-1-6",
+      "version": "1.1.6",
+      "name": "v1.1.6 voice-runtime upgrade hotfix",
+      "status": "implementing",
+      "posture": "release-candidate",
+      "targetWindow": "ASAP hotfix ceremony per docs/testing/release-procedure.md",
+      "lastUpdated": "2026-06-14T14:10:00Z",
+      "summary": "Patch hotfix for a single upgrade-path defect: voice runtime silently failed to refresh on upgrade/update all with 'Warning: ... unsafe archive path \"./\"' — latent on every upgrade since v1.1.0, surfaced by an operator on the 1.1.4->1.1.5 upgrade. The voice-piper archive carries a './' root entry (the conventional first tar record); extractTarGz pre-skipped it but the two voice extractors (extractVoiceRuntimeTarGz, extractVoiceRuntimeZip) passed it into the shared safeArchiveTarget, which rejected '.' as unsafe — one extract loop diverged. SYSTEMIC FIX: the archive-root rule now lives once in safeArchiveTarget (reports the harmless root entry as skip; still rejects absolute/'..'/prefix-escape); all three extract loops consume the single rule and extractTarGz's divergent special-case is removed, so the inconsistency that caused the bug cannot recur. TDD RED (TestExtractVoiceRuntimeTarGz_RootEntry failed with the exact production error) -> GREEN; traversal-rejection tests unchanged; cmd/updatecmd green under -race; build green. No agent-runtime surface touched (cmd/updatecmd CLI only), so no behavioral soak is applicable (justified). The self-update domain unification into a testable internal/update.Updater (merging the extract loops) remains tracked for v1.2.0. FORMAL TAG/PUBLISH PENDING.",
+      "counts": {
+        "features": 0,
+        "bugFixes": 1,
+        "workstreams": 1,
+        "blockers": 0,
+        "complete": 1,
+        "inProgress": 0,
+        "planned": 0,
+        "stretch": 0
+      },
+      "file": "v1-1-6.json"
     }
   ]
 }
