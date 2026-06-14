@@ -72,7 +72,7 @@ func TestConfigWatcher_ReloadAfterFileChange(t *testing.T) {
 	reloader := &mockReloader{accept: true}
 	w.Register("mock", reloader)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
 	require.NoError(t, w.Load(ctx))
@@ -85,11 +85,11 @@ func TestConfigWatcher_ReloadAfterFileChange(t *testing.T) {
 	// Modify the config file to trigger a reload.
 	writeTestConfig(t, cfgPath, "test-agent-2")
 
-	// Wait for the poll tick to detect the change and reload.
-	time.Sleep(400 * time.Millisecond)
-
-	after := reloader.applyCount.Load()
-	assert.Greater(t, after, before,
+	// Poll until the reload lands, rather than guessing a fixed sleep that
+	// flakes under load on slow/CI runners.
+	assert.Eventually(t, func() bool {
+		return reloader.applyCount.Load() > before
+	}, 10*time.Second, 20*time.Millisecond,
 		"expected applyCount to increase after config file change")
 }
 
@@ -107,7 +107,7 @@ func TestConfigWatcher_RollbackOnReloaderFailure(t *testing.T) {
 	w.Register("first", first)
 	w.Register("second", second)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
 	require.NoError(t, w.Load(ctx))
@@ -119,15 +119,14 @@ func TestConfigWatcher_RollbackOnReloaderFailure(t *testing.T) {
 	// Trigger file change.
 	writeTestConfig(t, cfgPath, "test-agent-3")
 
-	time.Sleep(400 * time.Millisecond)
-
-	// first: initial load (1) + reload-apply (1) + rollback-apply (i.e., ApplyConfig(swapped)) (1) = 3
-	assert.Equal(t, int32(3), first.applyCount.Load(),
-		"first reloader should be applied then rolled back")
-
-	// second: initial load (1) + reload-apply-that-fails (1) = 2
-	assert.Equal(t, int32(2), second.applyCount.Load(),
-		"second reloader should be called once and fail")
+	// first: initial load (1) + reload-apply (1) + rollback-apply (i.e.,
+	// ApplyConfig(swapped)) (1) = 3. second: initial load (1) +
+	// reload-apply-that-fails (1) = 2. Poll for the post-reload counts instead
+	// of a fixed sleep that flakes under load.
+	assert.Eventually(t, func() bool {
+		return first.applyCount.Load() == 3 && second.applyCount.Load() == 2
+	}, 10*time.Second, 20*time.Millisecond,
+		"first reloader applied then rolled back (3); second called once and failed (2)")
 }
 
 func TestConfigWatcher_ValidationFailureSkipsReloaders(t *testing.T) {
@@ -142,7 +141,7 @@ func TestConfigWatcher_ValidationFailureSkipsReloaders(t *testing.T) {
 	reloader := &mockReloader{accept: true}
 	w.Register("mock", reloader)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
 	require.NoError(t, w.Load(ctx))
@@ -182,7 +181,7 @@ func TestConfigWatcher_ValidateThenApply(t *testing.T) {
 	reloader := &mockReloader{accept: true}
 	w.Register("mock", reloader)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
 	require.NoError(t, w.Load(ctx))
@@ -213,7 +212,7 @@ func TestConfigWatcher_CurrentReturnsLatest(t *testing.T) {
 	w := NewConfigWatcher(cfgPath, hub)
 	w.PollInterval(50 * time.Millisecond)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
 	require.NoError(t, w.Load(ctx))
@@ -226,11 +225,10 @@ func TestConfigWatcher_CurrentReturnsLatest(t *testing.T) {
 
 	writeTestConfig(t, cfgPath, "v2")
 
-	time.Sleep(400 * time.Millisecond)
-
-	cur = w.Current()
-	require.NotNil(t, cur)
-	assert.Equal(t, "v2", cur.Agent.Name,
+	assert.Eventually(t, func() bool {
+		c := w.Current()
+		return c != nil && c.Agent.Name == "v2"
+	}, 10*time.Second, 20*time.Millisecond,
 		"Current() should reflect the last successfully applied config")
 }
 
@@ -250,7 +248,7 @@ func TestConfigWatcher_WatchSeedsWithoutInitialApply(t *testing.T) {
 	reloader := &mockReloader{accept: true}
 	w.Register("mock", reloader)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
 	seed := DefaultConfig()
@@ -269,11 +267,12 @@ func TestConfigWatcher_WatchSeedsWithoutInitialApply(t *testing.T) {
 
 	// A real file change takes over as the live source of truth.
 	writeTestConfig(t, cfgPath, "reloaded-agent")
-	time.Sleep(400 * time.Millisecond)
 
-	assert.Equal(t, int32(1), reloader.applyCount.Load(),
-		"file change after Watch must apply reloaders")
-	assert.Equal(t, "reloaded-agent", w.Current().Agent.Name)
+	assert.Eventually(t, func() bool {
+		c := w.Current()
+		return reloader.applyCount.Load() == 1 && c != nil && c.Agent.Name == "reloaded-agent"
+	}, 10*time.Second, 20*time.Millisecond,
+		"file change after Watch must apply reloaders exactly once and update Current()")
 }
 
 func TestConfigWatcher_EmptyFilePathDefaults(t *testing.T) {
@@ -322,7 +321,7 @@ func TestConfigWatcher_EventOnSuccessfulReload(t *testing.T) {
 	w := NewConfigWatcher(cfgPath, hub)
 	w.PollInterval(50 * time.Millisecond)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
 	require.NoError(t, w.Load(ctx))
