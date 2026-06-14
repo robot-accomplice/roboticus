@@ -33,6 +33,9 @@ func TestHelperProcess(t *testing.T) {
 		os.Exit(3)
 	case "sleep": // block until killed
 		time.Sleep(time.Hour)
+	case "brief": // stay alive briefly (healthy window) then exit on its own (crash)
+		time.Sleep(150 * time.Millisecond)
+		os.Exit(0)
 	case "spew-stderr": // write more than the ring limit, then exit
 		for i := 0; i < 5000; i++ {
 			fmt.Fprintf(os.Stderr, "noise-line-%05d-padding\n", i)
