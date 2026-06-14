@@ -166,7 +166,11 @@ func NewBenchmarkRuntime(ctx context.Context, cfg *core.Config, store *db.Store)
 		return nil, fmt.Errorf("benchmark runtime: skill inventory reload: %w", err)
 	}
 
-	basePromptCfg := benchmarkPromptConfig(cfg, tools, loadedSkills)
+	basePromptCfg, err := benchmarkPromptConfig(cfg, tools, loadedSkills)
+	if err != nil {
+		cancel()
+		return nil, fmt.Errorf("benchmark runtime: boundary secret: %w", err)
+	}
 	toolSearchCfg := resolveToolSearchConfig(cfg.ToolSearch)
 	pipe := pipeline.New(pipeline.PipelineDeps{
 		Store:     store,
@@ -354,7 +358,11 @@ func benchmarkEmbeddingClient(cfg *core.Config) *llm.EmbeddingClient {
 	return llm.NewEmbeddingClient(nil)
 }
 
-func benchmarkPromptConfig(cfg *core.Config, tools *agent.ToolRegistry, loadedSkills []*skills.Skill) agent.PromptConfig {
+func benchmarkPromptConfig(cfg *core.Config, tools *agent.ToolRegistry, loadedSkills []*skills.Skill) (agent.PromptConfig, error) {
+	boundaryKey, err := newBoundarySecret()
+	if err != nil {
+		return agent.PromptConfig{}, err
+	}
 	osCfg, err := core.LoadOsConfig(cfg.Agent.Workspace, "OS.toml")
 	if err != nil {
 		osCfg = core.DefaultOsConfig()
@@ -386,6 +394,6 @@ func benchmarkPromptConfig(cfg *core.Config, tools *agent.ToolRegistry, loadedSk
 		Model:       cfg.Models.Primary,
 		ToolNames:   tools.Names(),
 		ToolDescs:   tools.NamesWithDescriptions(),
-		BoundaryKey: deriveBoundaryKey(cfg.Agent.Name, cfg.Agent.Workspace),
-	}
+		BoundaryKey: boundaryKey,
+	}, nil
 }

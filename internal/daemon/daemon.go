@@ -506,9 +506,13 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	for _, s := range loadedSkills {
 		skillNames = append(skillNames, s.Name())
 	}
-	// Generate stable HMAC boundary key from agent identity (Rust parity).
-	// Key is deterministic so verification works across restarts.
-	boundaryKey := deriveBoundaryKey(cfg.Agent.Name, cfg.Agent.Workspace)
+	// Per-process random HMAC trust-boundary secret. Wrapped and verified within
+	// the same run, so it needs no cross-restart stability — and randomness keeps
+	// it unforgeable (the old identity-derived key was attacker-recomputable).
+	boundaryKey, err := newBoundarySecret()
+	if err != nil {
+		return nil, err
+	}
 
 	basePromptCfg := agent.PromptConfig{
 		AgentName:   cfg.Agent.Name,

@@ -1084,6 +1084,10 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 
 	loopCfg := agent.DefaultLoopConfig()
 	loopCfg.MaxLoopDuration = effectiveLoopDuration(a.maxTurnDuration, sess, loopCfg.MaxLoopDuration, a.llmSvc.ModelCallTimeout(a.llmSvc.Primary()))
+	// Output trust-boundary verification must use the SAME key that tagged the
+	// system prompt (promptCfg.BoundaryKey), or model output can't be checked
+	// against forged boundaries.
+	loopCfg.BoundarySecret = promptCfg.BoundaryKey
 	loop := agent.NewLoop(loopCfg, agent.LoopDeps{
 		LLM:       a.llmSvc,
 		Tools:     a.tools,

@@ -161,6 +161,10 @@ type LoopConfig struct {
 	MaxSameRouteNoProgress int           // Same-route repeated no-progress completions before termination
 	MaxReadOnlyExploration int           // Successful read-only exploration steps on execute_directly turns before termination
 	MaxLoopDuration        time.Duration // Wall-clock deadline for entire ReAct loop
+	// BoundarySecret is the HMAC key for output trust-boundary verification. It
+	// MUST match the key used to tag the system prompt; a nil/empty key makes
+	// boundary tags forgeable, defeating injection-boundary detection.
+	BoundarySecret []byte
 }
 
 // DefaultLoopConfig returns sensible defaults.
@@ -1074,7 +1078,7 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 
 	// Sanitize model output: HMAC boundary verification + L4 injection scan.
 	// Matches Rust's sanitize_model_output pipeline.
-	resp.Content = SanitizeModelOutput(resp.Content, nil, l.injection)
+	resp.Content = SanitizeModelOutput(resp.Content, l.config.BoundarySecret, l.injection)
 	l.applyTextFallbackToolCalls(ctx, req, resp)
 
 	respSnippet := resp.Content
@@ -1468,7 +1472,7 @@ func (l *Loop) reflect(ctx context.Context, session *Session) (Action, error) {
 		return ActionFinish, core.WrapError(core.ErrLLM, "reflection failed", err)
 	}
 
-	resp.Content = SanitizeModelOutput(resp.Content, nil, l.injection)
+	resp.Content = SanitizeModelOutput(resp.Content, l.config.BoundarySecret, l.injection)
 	respSnippet := resp.Content
 	if len(respSnippet) > 200 {
 		respSnippet = respSnippet[:200] + "…"

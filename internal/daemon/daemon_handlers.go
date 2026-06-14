@@ -2,7 +2,7 @@ package daemon
 
 import (
 	"context"
-	"crypto/sha256"
+	"crypto/rand"
 	"fmt"
 	"net"
 	"os"
@@ -181,11 +181,26 @@ func (d *Daemon) sendPipelineFailureReply(ctx context.Context, msg channel.Inbou
 	}
 }
 
-// deriveBoundaryKey generates a stable HMAC key from agent identity.
-// Deterministic: same agent+workspace always produces the same key.
-func deriveBoundaryKey(agentName, workspace string) []byte {
-	h := sha256.Sum256([]byte("roboticus-boundary:" + agentName + ":" + workspace))
-	return h[:]
+// boundarySecretLen is the HMAC trust-boundary secret size; 32 bytes (256-bit)
+// matches the SHA-256 block/output and is well above the minimum.
+const boundarySecretLen = 32
+
+// newBoundarySecret returns a fresh random HMAC key for trust-boundary signing.
+//
+// It MUST be unpredictable: the boundary HMAC is what lets output verification
+// distinguish agent-authored content from injected forgeries. The previous
+// derivation hashed only public agent identity (name + workspace), so an
+// attacker who knew those could recompute the key and forge valid boundaries —
+// and the loop's output-sanitization passed a nil key on top of that, making
+// forgery trivial. A per-process random secret closes both: boundaries are
+// wrapped and verified within the same run, so persistence across restarts is
+// unnecessary, and randomness makes the key unguessable.
+func newBoundarySecret() ([]byte, error) {
+	secret := make([]byte, boundarySecretLen)
+	if _, err := rand.Read(secret); err != nil {
+		return nil, fmt.Errorf("generate boundary secret: %w", err)
+	}
+	return secret, nil
 }
 
 // isSenderAllowed checks whether a channel message sender is trusted.
