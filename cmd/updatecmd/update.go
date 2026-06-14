@@ -834,15 +834,12 @@ func extractTarGz(archivePath, destRoot string) error {
 		if err != nil {
 			return err
 		}
-		if filepath.Clean(header.Name) == "." {
-			if header.Typeflag == tar.TypeDir {
-				continue
-			}
-			return fmt.Errorf("unsafe product knowledge archive path %q", header.Name)
-		}
-		target, err := safeArchiveTarget(destRoot, header.Name)
+		target, skip, err := safeArchiveTarget(destRoot, header.Name)
 		if err != nil {
 			return err
+		}
+		if skip {
+			continue
 		}
 		switch header.Typeflag {
 		case tar.TypeDir:
@@ -871,17 +868,26 @@ func extractTarGz(archivePath, destRoot string) error {
 	}
 }
 
-func safeArchiveTarget(destRoot, name string) (string, error) {
+// safeArchiveTarget resolves a tar/zip entry name to an absolute path inside
+// destRoot. It returns skip==true for the harmless archive ROOT entry ("." or
+// "./") — which maps to destRoot and carries nothing to extract — and an error
+// for any entry that escapes destRoot (absolute, "..", or prefix-escape). All
+// three extract loops share this one rule; previously only extractTarGz
+// pre-skipped the root entry, so the voice extractors rejected "./" as unsafe.
+func safeArchiveTarget(destRoot, name string) (target string, skip bool, err error) {
 	cleanName := filepath.Clean(name)
-	if cleanName == "." || filepath.IsAbs(cleanName) || strings.HasPrefix(cleanName, ".."+string(os.PathSeparator)) || cleanName == ".." {
-		return "", fmt.Errorf("unsafe archive path %q", name)
+	if cleanName == "." {
+		return "", true, nil
+	}
+	if filepath.IsAbs(cleanName) || strings.HasPrefix(cleanName, ".."+string(os.PathSeparator)) || cleanName == ".." {
+		return "", false, fmt.Errorf("unsafe archive path %q", name)
 	}
 	root := filepath.Clean(destRoot)
-	target := filepath.Clean(filepath.Join(root, cleanName))
+	target = filepath.Clean(filepath.Join(root, cleanName))
 	if target != root && !strings.HasPrefix(target, root+string(os.PathSeparator)) {
-		return "", fmt.Errorf("unsafe archive path %q", name)
+		return "", false, fmt.Errorf("unsafe archive path %q", name)
 	}
-	return target, nil
+	return target, false, nil
 }
 
 func runUpdateAll(ctx context.Context, currentVersion, pinnedVersion string, yes, refreshConfig bool) error {
@@ -1124,9 +1130,12 @@ func extractVoiceRuntimeTarGz(archivePath, destRoot string) error {
 		if err != nil {
 			return err
 		}
-		target, err := safeArchiveTarget(destRoot, header.Name)
+		target, skip, err := safeArchiveTarget(destRoot, header.Name)
 		if err != nil {
 			return err
+		}
+		if skip {
+			continue
 		}
 		switch header.Typeflag {
 		case tar.TypeDir:
@@ -1169,9 +1178,12 @@ func extractVoiceRuntimeZip(archivePath, destRoot string) error {
 	}
 	defer func() { _ = reader.Close() }()
 	for _, entry := range reader.File {
-		target, err := safeArchiveTarget(destRoot, entry.Name)
+		target, skip, err := safeArchiveTarget(destRoot, entry.Name)
 		if err != nil {
 			return err
+		}
+		if skip {
+			continue
 		}
 		if entry.FileInfo().IsDir() {
 			if err := os.MkdirAll(target, 0o755); err != nil {

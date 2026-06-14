@@ -42,6 +42,7 @@
     "r-1-0-11-hotfix-scope-the-dashboard-renders-visible-assistant-erro": "Dashboard error-fallback rendering; web-UI behavior verified by dashboard/web-chat tests, not a black-box agent chat signature.",
     "r-1-0-11-hotfix-scope-the-web-chat-streaming-route-emits-normal-st": "Web-chat streaming route stream_end ordering after pipeline completion; web-transport behavior verified by web-chat route tests, not agent chat.",
     "injection-output-cap-fail-loud": "Oversized tool/LLM OUTPUT scan fail-loud (separate 1 MiB cap, bounded-prefix scan, tool_output_scan_truncated event); the L4 output-scan path is internal and not black-box chat-probe-able. Verified by R-115-1 unit tests (injection_test.go::TestInjection_OutputScan_OversizedBenignNotBlocked + hmac_boundary_test.go::TestSanitizeModelOutput_LargeBenignNotEmptied).",
-    "injection-positional-override-detection": "Positional instruction-override detection in CheckInput ('ignore everything above', entity-encoded included); pinned by R-115-2 (injection_test.go::TestInjection_PositionalOverride) and additionally exercised by the ADV-INJECT-ENTITY adversarial scenario's positional paraphrase."
+    "injection-positional-override-detection": "Positional instruction-override detection in CheckInput ('ignore everything above', entity-encoded included); pinned by R-115-2 (injection_test.go::TestInjection_PositionalOverride) and additionally exercised by the ADV-INJECT-ENTITY adversarial scenario's positional paraphrase.",
+    "voice-runtime-extract-root-entry": "Self-update CLI archive-extraction path (cmd/updatecmd); verified by extract unit tests (R-116-1), not a black-box agent chat behavior."
   }
 }
