@@ -16,6 +16,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
 )
 
 // ---------------------------------------------------------------------------
@@ -122,10 +124,13 @@ func TestDeliveryWorker_DrainSuccess(t *testing.T) {
 		t.Fatal("worker should not be nil")
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	go dw.Run(ctx)
-	time.Sleep(200 * time.Millisecond)
+
+	assert.Eventually(t, func() bool {
+		return len(adapter.sentMessages()) > 0
+	}, 10*time.Second, 20*time.Millisecond, "worker should have sent the message")
 	cancel()
 
 	msgs := adapter.sentMessages()
@@ -142,15 +147,14 @@ func TestDeliveryWorker_UnknownChannel(t *testing.T) {
 	dq.Enqueue("nonexistent", "user1", "hi")
 
 	dw := NewDeliveryWorker(dq, map[string]Adapter{}, 50*time.Millisecond)
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	go dw.Run(ctx)
-	time.Sleep(150 * time.Millisecond)
-	cancel()
 
-	if dq.PendingCount() == 0 && len(dq.DeadLetters()) == 0 {
-		t.Fatal("item should be requeued or dead-lettered for unknown channel")
-	}
+	assert.Eventually(t, func() bool {
+		return dq.PendingCount() > 0 || len(dq.DeadLetters()) > 0
+	}, 10*time.Second, 20*time.Millisecond, "item should be requeued or dead-lettered for unknown channel")
+	cancel()
 }
 
 func TestDeliveryWorker_SendError(t *testing.T) {
@@ -159,15 +163,14 @@ func TestDeliveryWorker_SendError(t *testing.T) {
 
 	adapter := &fakeAdapter{platform: "test", sendErr: fmt.Errorf("connection timeout")}
 	dw := NewDeliveryWorker(dq, map[string]Adapter{"test": adapter}, 50*time.Millisecond)
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	go dw.Run(ctx)
-	time.Sleep(150 * time.Millisecond)
-	cancel()
 
-	if dq.PendingCount() == 0 {
-		t.Fatal("transient error should requeue")
-	}
+	assert.Eventually(t, func() bool {
+		return dq.PendingCount() > 0
+	}, 10*time.Second, 20*time.Millisecond, "transient error should requeue")
+	cancel()
 }
 
 func TestReplayDeadLetter_NotFound(t *testing.T) {
@@ -688,9 +691,16 @@ func TestA2AAdapter_EvictOldestSession(t *testing.T) {
 	peer3, _ := NewA2AAdapter(A2AConfig{})
 
 	_ = a.EstablishSession("p1", peer1.PublicKeyHex(), "n1")
-	time.Sleep(5 * time.Millisecond)
 	_ = a.EstablishSession("p2", peer2.PublicKeyHex(), "n2")
-	time.Sleep(5 * time.Millisecond)
+	// Set lastActive explicitly to clearly-ordered timestamps so LRU eviction is
+	// deterministic — relying on wall-clock spacing ties under coarse timer
+	// resolution (e.g. ~15ms on Windows) and makes eviction nondeterministic.
+	now := time.Now()
+	a.mu.Lock()
+	a.sessions["p1"].lastActive = now.Add(-2 * time.Second)
+	a.sessions["p2"].lastActive = now.Add(-1 * time.Second)
+	a.mu.Unlock()
+
 	_ = a.EstablishSession("p3", peer3.PublicKeyHex(), "n3")
 
 	a.mu.Lock()

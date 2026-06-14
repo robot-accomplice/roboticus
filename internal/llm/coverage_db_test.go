@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+
 	"roboticus/internal/db"
 )
 
@@ -232,16 +234,13 @@ func TestService_Complete_WithStore(t *testing.T) {
 		t.Errorf("content = %q", resp.Content)
 	}
 
-	// Give background worker time to record cost.
-	time.Sleep(100 * time.Millisecond)
-
-	// Verify cost was recorded.
-	var costCount int
-	_ = store.QueryRowContext(context.Background(),
-		`SELECT COUNT(*) FROM inference_costs`).Scan(&costCount)
-	if costCount != 1 {
-		t.Errorf("expected 1 cost record, got %d", costCount)
-	}
+	// Poll until the async background worker has recorded the cost row.
+	assert.Eventually(t, func() bool {
+		var costCount int
+		_ = store.QueryRowContext(context.Background(),
+			`SELECT COUNT(*) FROM inference_costs`).Scan(&costCount)
+		return costCount == 1
+	}, 10*time.Second, 20*time.Millisecond, "expected 1 cost record")
 }
 
 // ---------------------------------------------------------------------------

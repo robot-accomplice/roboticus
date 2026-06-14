@@ -17,7 +17,12 @@ func TestKeystore_RefreshIfChanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = ks1.Set("key1", "original")
+	// Use replacement values of DIFFERENT byte length below so the change is
+	// detectable via the fingerprint's `size` component (keystore_migration.go
+	// fingerprints {modTime, size}). Equal-length values would make detection
+	// depend entirely on mtime, which has up-to-1s granularity on some
+	// filesystems and made this test flaky.
+	_ = ks1.Set("key1", "original-value")
 	if err := ks1.Save(); err != nil {
 		t.Fatal(err)
 	}
@@ -32,13 +37,15 @@ func TestKeystore_RefreshIfChanged(t *testing.T) {
 	ks2.updateFingerprint()
 	ks2.mu.Unlock()
 
-	// Modify through the first handle
-	_ = ks1.Set("key1", "modified")
+	// Modify through the first handle to a value of a DIFFERENT byte length so
+	// the encrypted file size changes — detection no longer depends on mtime.
+	_ = ks1.Set("key1", "x")
 	if err := ks1.Save(); err != nil {
 		t.Fatal(err)
 	}
 
-	// Ensure mtime differs (some filesystems have 1s granularity)
+	// Small sleep is harmless but correctness does not depend on it: the size
+	// delta alone makes RefreshIfChanged() return true.
 	time.Sleep(10 * time.Millisecond)
 
 	// Second handle should detect the change
@@ -52,8 +59,8 @@ func TestKeystore_RefreshIfChanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if val != "modified" {
-		t.Errorf("expected 'modified', got %q", val)
+	if val != "x" {
+		t.Errorf("expected 'x', got %q", val)
 	}
 }
 

@@ -16,8 +16,9 @@ import (
 func TestSSETransport_SendAndReceive(t *testing.T) {
 	// Create a server that accepts POST for sends and GET for SSE stream.
 	var (
-		mu       sync.Mutex
-		received []json.RawMessage
+		mu          sync.Mutex
+		received    []json.RawMessage
+		getReceived bool
 	)
 
 	mux := http.NewServeMux()
@@ -36,6 +37,9 @@ func TestSSETransport_SendAndReceive(t *testing.T) {
 				http.Error(w, "no flusher", http.StatusInternalServerError)
 				return
 			}
+			mu.Lock()
+			getReceived = true
+			mu.Unlock()
 			w.Header().Set("Content-Type", "text/event-stream")
 			w.WriteHeader(http.StatusOK)
 
@@ -60,8 +64,21 @@ func TestSSETransport_SendAndReceive(t *testing.T) {
 	}
 	defer func() { _ = transport.Close() }()
 
-	// Give the SSE listener goroutine a moment to connect.
-	time.Sleep(100 * time.Millisecond)
+	// Wait until the server has actually received the SSE GET, i.e. the
+	// listener goroutine is connected, rather than sleeping a fixed duration.
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		mu.Lock()
+		connected := getReceived
+		mu.Unlock()
+		if connected {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for SSE GET to reach server")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 
 	// Test Send.
 	msg := json.RawMessage(`{"jsonrpc":"2.0","id":1,"method":"test"}`)
@@ -593,7 +610,18 @@ func TestSSETransport_EndpointEventOverridesPostURL(t *testing.T) {
 	}
 	defer func() { _ = transport.Close() }()
 
-	time.Sleep(100 * time.Millisecond)
+	// Wait until the endpoint event has been parsed and the POST URL has been
+	// rewritten to /messages, rather than sleeping a fixed duration.
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		if strings.HasSuffix(transport.MessageURL(), "/messages") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for endpoint event to rewrite POST URL; message url = %q", transport.MessageURL())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 	if err := transport.Send(ctx, json.RawMessage(`{"jsonrpc":"2.0","id":1}`)); err != nil {
 		t.Fatalf("Send: %v", err)
 	}

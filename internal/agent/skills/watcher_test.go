@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
 )
 
 // ---------------------------------------------------------------------------
@@ -55,20 +57,16 @@ func TestWatcher_InitialLoad(t *testing.T) {
 	// Run in background.
 	go w.Run(ctx)
 
-	// Wait for initial load to complete.
-	time.Sleep(200 * time.Millisecond)
-	cancel()
-
-	skills := w.Skills()
-	if len(skills) != 2 {
-		t.Fatalf("expected 2 skills after initial load, got %d", len(skills))
-	}
-
-	mu.Lock()
-	if len(callbackSkills) != 2 {
-		t.Errorf("callback should have received 2 skills, got %d", len(callbackSkills))
-	}
-	mu.Unlock()
+	// Poll until the initial load is visible: 2 skills cached and the callback
+	// has received 2 skills.
+	assert.Eventually(t, func() bool {
+		if len(w.Skills()) != 2 {
+			return false
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		return len(callbackSkills) == 2
+	}, 10*time.Second, 20*time.Millisecond, "expected 2 skills loaded and delivered to callback")
 }
 
 func TestWatcher_Skills_ReturnsCopy(t *testing.T) {
@@ -211,30 +209,33 @@ func TestWatcher_DetectsChangeAndReloads(t *testing.T) {
 
 	go w.Run(ctx)
 
-	// Wait for initial load.
-	time.Sleep(200 * time.Millisecond)
+	// Wait for the initial load to become visible.
+	assert.Eventually(t, func() bool {
+		return len(w.Skills()) == 1
+	}, 10*time.Second, 20*time.Millisecond, "expected initial load of 1 skill")
 
-	// Modify the file to trigger a change detection.
-	_ = os.WriteFile(filepath.Join(dir, "s.md"), []byte("---\nname: updated\n---\nnew body"), 0644)
-
-	// Wait for the watcher tick and reload.
-	time.Sleep(1500 * time.Millisecond)
-	cancel()
-
-	mu.Lock()
-	// At least 2 reloads: initial + change-triggered.
-	if reloadCount < 2 {
-		t.Errorf("expected at least 2 reloads, got %d", reloadCount)
+	// Modify the file to trigger a change detection. The watcher polls this
+	// path, so write atomically (tmp + rename) to avoid a half-written read.
+	tmp := filepath.Join(dir, "s.md.tmp")
+	if err := os.WriteFile(tmp, []byte("---\nname: updated\n---\nnew body"), 0644); err != nil {
+		t.Fatalf("write tmp: %v", err)
 	}
-	mu.Unlock()
+	if err := os.Rename(tmp, filepath.Join(dir, "s.md")); err != nil {
+		t.Fatalf("rename: %v", err)
+	}
 
-	skills := w.Skills()
-	if len(skills) != 1 {
-		t.Fatalf("expected 1 skill, got %d", len(skills))
-	}
-	if skills[0].Name() != "updated" {
-		t.Errorf("expected updated name, got %q", skills[0].Name())
-	}
+	// Poll until the change-triggered reload is visible: at least 2 reloads
+	// (initial + change) and the cached skill reflects the updated name.
+	assert.Eventually(t, func() bool {
+		mu.Lock()
+		count := reloadCount
+		mu.Unlock()
+		if count < 2 {
+			return false
+		}
+		skills := w.Skills()
+		return len(skills) == 1 && skills[0].Name() == "updated"
+	}, 10*time.Second, 20*time.Millisecond, "expected reload after change with updated skill name")
 }
 
 func TestWatcher_ContextCancellation(t *testing.T) {

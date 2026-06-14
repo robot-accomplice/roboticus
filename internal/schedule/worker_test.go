@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+
 	"roboticus/internal/db"
 	"roboticus/testutil"
 )
@@ -198,20 +200,46 @@ func TestExecuteJobRenewsLeaseWhileRunning(t *testing.T) {
 		<-release
 		return nil
 	}), nil)
-	w.leaseDuration = time.Second
-	w.leaseRenewEvery = 100 * time.Millisecond
+	// Lease is long relative to the renew interval so whole-second rounding in
+	// SQLite's datetime('now') can never shrink the margin to zero, and renewal
+	// fires many times before the lease would expire. The old test bet on a
+	// single fixed 1.5s window (lease 1s / renew 100ms), which flaked when the
+	// renewal goroutine didn't land inside (1.0s, 1.5s) under load.
+	w.leaseDuration = 3 * time.Second
+	w.leaseRenewEvery = 50 * time.Millisecond
 
 	if !w.acquireLease(ctx, "lease-renew-1") {
 		t.Fatal("runner should acquire lease")
 	}
+
+	readExpiry := func() string {
+		var expiry string
+		row := store.QueryRowContext(ctx, `SELECT lease_expires_at FROM cron_jobs WHERE id = 'lease-renew-1'`)
+		if err := row.Scan(&expiry); err != nil {
+			t.Fatalf("read lease_expires_at: %v", err)
+		}
+		return expiry
+	}
+	originalExpiry := readExpiry()
+
 	done := make(chan struct{})
 	go func() {
 		_ = w.executeJob(ctx, &CronJob{ID: "lease-renew-1", Name: "renew"}, time.Now())
 		close(done)
 	}()
 	<-started
-	time.Sleep(1500 * time.Millisecond)
 
+	// Prove renewal actually happened: poll until lease_expires_at advances past
+	// the value observed at acquire time. Because expiry is rounded to whole
+	// seconds, a strictly-later string is unambiguous evidence the renewal
+	// goroutine extended the lease while the job is still running. Generous
+	// budget so a slow/contended runner can't flake it; the job stays blocked on
+	// <-release the whole time.
+	assert.Eventually(t, func() bool {
+		return readExpiry() > originalExpiry
+	}, 3*time.Second, 25*time.Millisecond, "lease was not renewed while the job was running")
+
+	// With the lease held and renewed, a contender must be blocked mid-run.
 	contender := NewCronWorker(store, "contender", time.Second, nopExecutor(), nil)
 	if contender.acquireLease(ctx, "lease-renew-1") {
 		t.Fatal("contender acquired lease while original execution was still running")
