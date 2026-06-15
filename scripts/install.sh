@@ -25,7 +25,10 @@ if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != "dumb" ]; then
 else
     C_ACCENT=''; C_OK=''; C_WARN=''; C_RESET=''
 fi
-section() { printf '\n%s▌ %s%s\n' "$C_ACCENT" "$1" "$C_RESET"; }
+# Section headings get a blank line before and after, and a 2-space indent on
+# the ▌ rule so they line up with the status glyphs below — the whitespace is
+# part of the design language, not decoration.
+section() { printf '\n  %s▌ %s%s\n\n' "$C_ACCENT" "$1" "$C_RESET"; }
 step()    { printf '  %s→%s %s\n' "$C_ACCENT" "$C_RESET" "$1"; }
 ok()      { printf '  %s✓ %s%s\n' "$C_OK" "$1" "$C_RESET"; }
 warn()    { printf '  %s⚠ %s%s\n' "$C_WARN" "$1" "$C_RESET"; }

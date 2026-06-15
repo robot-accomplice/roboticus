@@ -20,10 +20,12 @@ func upgradeTheme() *core.Theme {
 	)
 }
 
-// printUpgradeSection prints a "▌ Title" section heading, the same separator the
-// mechanic and status surfaces use.
+// printUpgradeSection prints a "▌ Title" section heading with the same
+// whitespace the mechanic uses — a blank line before, a 2-space indent on the
+// rule, and a blank line after — so sections breathe instead of crowding the
+// status lines beneath them.
 func printUpgradeSection(title string) {
-	fmt.Printf("\n%s\n", upgradeTheme().CLISectionTitle(title))
+	fmt.Printf("\n  %s\n\n", upgradeTheme().CLISectionTitle(title))
 }
 
 // printUpgradeStep marks an in-progress action (download/fetch) with the action

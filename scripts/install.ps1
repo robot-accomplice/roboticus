@@ -25,7 +25,7 @@ if (-not $InstallDir) {
 # Mirrors the Roboticus theme: ▌ section rule, ✓/⚠/→ status glyphs, cyan accent /
 # green ok / yellow warn. Honors NO_COLOR.
 $UseColor = -not $env:NO_COLOR
-function Write-Section($t) { Write-Host ""; if ($UseColor) { Write-Host "▌ $t" -ForegroundColor Cyan } else { Write-Host "▌ $t" } }
+function Write-Section($t) { Write-Host ""; if ($UseColor) { Write-Host "  ▌ $t" -ForegroundColor Cyan } else { Write-Host "  ▌ $t" }; Write-Host "" }
 function Write-Step($t)    { if ($UseColor) { Write-Host "  → " -ForegroundColor Cyan -NoNewline; Write-Host $t } else { Write-Host "  → $t" } }
 function Write-Ok($t)      { if ($UseColor) { Write-Host "  ✓ $t" -ForegroundColor Green } else { Write-Host "  ✓ $t" } }
 function Write-WarnLine($t){ if ($UseColor) { Write-Host "  ⚠ $t" -ForegroundColor Yellow } else { Write-Host "  ⚠ $t" } }
