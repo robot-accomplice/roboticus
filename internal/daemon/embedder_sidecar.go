@@ -109,13 +109,38 @@ func sidecarLibraryEnv(binPath string) map[string]string {
 	}
 }
 
+// Resource bounds for the embedding sidecar. llama-server's defaults are tuned
+// for chat generation (large context, many parallel slots, big batches) and
+// over-allocate badly for embeddings — left unbounded it consumed ~70% of host
+// RAM for a 274MB model. Embedding short texts needs none of that.
+const (
+	// sidecarCtxSize caps the context window (and thus the context/compute
+	// buffer) to nomic-embed-text-v1.5's training length. Our inputs (memory
+	// entries, queries, tool descriptions) are far shorter, so this never
+	// truncates while keeping the buffer small.
+	sidecarCtxSize = 2048
+	// sidecarUbatchSize is the physical batch — the dominant compute-buffer
+	// memory driver. A modest value keeps RSS small at negligible throughput
+	// cost for our short inputs.
+	sidecarUbatchSize = 512
+	// sidecarThreads caps CPU threads so a background embedder doesn't saturate
+	// every core during the consolidation backfill sweep.
+	sidecarThreads = 4
+)
+
 // llamaServerArgs builds the embedding-server invocation: load the GGUF, serve
-// the OpenAI-compatible embeddings API on loopback, mean-pool (nomic's pooling).
+// the OpenAI-compatible embeddings API on loopback, mean-pool (nomic's pooling),
+// and bound memory/CPU to embedding-appropriate sizes (see the constants).
 func llamaServerArgs(ggufPath string, port int) []string {
 	return []string{
 		"--model", ggufPath,
 		"--embedding",
 		"--pooling", "mean",
+		"--ctx-size", strconv.Itoa(sidecarCtxSize),
+		"--batch-size", strconv.Itoa(sidecarCtxSize),
+		"--ubatch-size", strconv.Itoa(sidecarUbatchSize),
+		"--parallel", "1",
+		"--threads", strconv.Itoa(sidecarThreads),
 		"--host", llm.SidecarHost,
 		"--port", strconv.Itoa(port),
 	}

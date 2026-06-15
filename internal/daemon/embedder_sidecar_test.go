@@ -53,7 +53,14 @@ func TestStartEmbedderSidecar_NoopWhenBinaryMissing(t *testing.T) {
 func TestLlamaServerArgs(t *testing.T) {
 	args := llamaServerArgs("/models/nomic.gguf", 11435)
 	joined := strings.Join(args, " ")
-	for _, want := range []string{"--model /models/nomic.gguf", "--embedding", "--pooling mean", "--host 127.0.0.1", "--port 11435"} {
+	// Functional flags + the memory/CPU bounds that keep an embedding server from
+	// over-allocating (the unbounded defaults consumed ~70% of host RAM).
+	for _, want := range []string{
+		"--model /models/nomic.gguf", "--embedding", "--pooling mean",
+		"--ctx-size 2048", "--batch-size 2048", "--ubatch-size 512",
+		"--parallel 1", "--threads 4",
+		"--host 127.0.0.1", "--port 11435",
+	} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("args missing %q: %v", want, args)
 		}
