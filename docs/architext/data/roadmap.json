@@ -237,6 +237,21 @@
         "internal/pipeline/pipeline_stages.go guard_retry_count increment gated on guardRetried; internal/pipeline/turn_diagnostics_db.go primary_diagnosis derived from retry counters",
         "memory project_task_deferral_exhaustion_rca"
       ]
+    },
+    {
+      "id": "post-v1-2-0-wholesale-benchmark-rerun",
+      "title": "Re-run the full model benchmark suite against the shipped v1.2.0 build",
+      "summary": "v1.2.0 moved the behavioral surface materially: the weak-model-floor honest-blocker guard, guard-retry-count instrumentation, the grounding-judge/verifier retry paths, and the force-delivery cron write seam all change how a given model scores on the behavioral and routing benchmarks. The per-model baselines that select the preferred local model and drive in-session routing predate those changes, so they are now stale and must be re-measured wholesale. Deferred to post-release (not done mid-ceremony) on purpose: benchmarks must be taken against the final tagged, release-built binary, and running them before the tag would only have to be redone after it. Scope: every installed model on the full benchmark suite, re-deriving the preferred-local-model selection (benchmark-determined top scorer, not a fixed model). The in-cycle phi4-mini weak-model-floor calibration is a single slice of this, not a substitute.",
+      "kind": "test",
+      "status": "planned",
+      "priority": "high",
+      "section": "Model routing & benchmarks",
+      "dateAdded": "2026-06-15T00:00:00.000Z",
+      "evidence": [
+        "CHANGELOG.md ([1.2.0] behavioral surface: weak-model-floor guard, force-delivery cron, guard_retry_count)",
+        "per-model benchmark baselines drive preferred-local-model selection (roboticus models suggest)",
+        "internal/pipeline/guards_weak_model_floor.go"
+      ]
     }
   ]
 }
