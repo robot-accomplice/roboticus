@@ -24,6 +24,38 @@ const (
 	DeliveryDeadLetter
 )
 
+// dbValue maps a status to the string the delivery_queue.status CHECK
+// constraint accepts. The column is TEXT ('pending'/'in_flight'/'delivered'/
+// 'dead_letter'); persisting the raw int violated the CHECK, so every persist
+// silently failed and the queue was never actually durable. DeliveryFailed is a
+// transient pre-retry state and persists as 'pending'.
+func (s DeliveryStatus) dbValue() string {
+	switch s {
+	case DeliveryInFlight:
+		return "in_flight"
+	case DeliveryDelivered:
+		return "delivered"
+	case DeliveryDeadLetter:
+		return "dead_letter"
+	default:
+		return "pending"
+	}
+}
+
+// parseDeliveryStatus is the inverse of dbValue for recovery.
+func parseDeliveryStatus(s string) DeliveryStatus {
+	switch s {
+	case "in_flight":
+		return DeliveryInFlight
+	case "delivered":
+		return DeliveryDelivered
+	case "dead_letter":
+		return DeliveryDeadLetter
+	default:
+		return DeliveryPending
+	}
+}
+
 // DeliveryItem represents a message in the delivery queue.
 type DeliveryItem struct {
 	ID             string         `json:"id"`
@@ -175,6 +207,10 @@ func (dq *DeliveryQueue) DrainReady() []*DeliveryItem {
 		}
 		item := heap.Pop(&dq.pending).(*DeliveryItem)
 		item.Status = DeliveryInFlight
+		// Persist the in-flight transition BEFORE the caller sends, so a crash
+		// mid-send leaves the row as in-flight (not pending) in the DB rather
+		// than silently reverting to a fresh pending send on recovery.
+		dq.persistItem(item)
 		ready = append(ready, item)
 	}
 	return ready
@@ -250,7 +286,7 @@ func (dq *DeliveryQueue) ReplayDeadLetter(id string) bool {
 func (dq *DeliveryQueue) replayDeadLetterFromStore(id string) bool {
 	row := dq.store.QueryRowContext(context.Background(),
 		`SELECT id, channel, recipient_id, content, max_attempts FROM delivery_queue
-		 WHERE id = ? AND status = ?`, id, DeliveryDeadLetter)
+		 WHERE id = ? AND status = ?`, id, DeliveryDeadLetter.dbValue())
 
 	var item DeliveryItem
 	if err := row.Scan(&item.ID, &item.Channel, &item.RecipientID, &item.Content, &item.MaxAttempts); err != nil {
@@ -276,7 +312,7 @@ func (dq *DeliveryQueue) DeadLettersFromStore() []*DeliveryItem {
 	rows, err := dq.store.QueryContext(context.Background(),
 		`SELECT id, channel, recipient_id, content, attempts, max_attempts, last_error, created_at
 		 FROM delivery_queue WHERE status = ? ORDER BY created_at DESC LIMIT 100`,
-		DeliveryDeadLetter)
+		DeliveryDeadLetter.dbValue())
 	if err != nil {
 		return dq.DeadLetters()
 	}
@@ -314,10 +350,10 @@ func (dq *DeliveryQueue) persistItem(item *DeliveryItem) {
 		return
 	}
 	if _, err := dq.store.ExecContext(context.Background(),
-		`INSERT OR REPLACE INTO delivery_queue (id, channel, recipient_id, content, status, attempts, max_attempts, next_retry_at, created_at, last_error)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		item.ID, item.Channel, item.RecipientID, item.Content,
-		item.Status, item.Attempts, item.MaxAttempts,
+		`INSERT OR REPLACE INTO delivery_queue (id, channel, recipient_id, content, idempotency_key, status, attempts, max_attempts, next_retry_at, created_at, last_error)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		item.ID, item.Channel, item.RecipientID, item.Content, item.IdempotencyKey,
+		item.Status.dbValue(), item.Attempts, item.MaxAttempts,
 		item.NextRetryAt.UTC().Format(time.RFC3339),
 		item.CreatedAt.UTC().Format(time.RFC3339),
 		item.LastError,
@@ -333,7 +369,7 @@ func (dq *DeliveryQueue) updateItemStatus(item *DeliveryItem) {
 	}
 	if _, err := dq.store.ExecContext(context.Background(),
 		`UPDATE delivery_queue SET status = ?, attempts = ?, next_retry_at = ?, last_error = ? WHERE id = ?`,
-		item.Status, item.Attempts,
+		item.Status.dbValue(), item.Attempts,
 		item.NextRetryAt.UTC().Format(time.RFC3339),
 		item.LastError, item.ID,
 	); err != nil {
@@ -344,9 +380,9 @@ func (dq *DeliveryQueue) updateItemStatus(item *DeliveryItem) {
 // recoverFromStore reloads pending/in-flight items on startup.
 func (dq *DeliveryQueue) recoverFromStore() {
 	rows, err := dq.store.QueryContext(context.Background(),
-		`SELECT id, channel, recipient_id, content, status, attempts, max_attempts, next_retry_at, created_at, last_error
+		`SELECT id, channel, recipient_id, content, idempotency_key, status, attempts, max_attempts, next_retry_at, created_at, last_error
 		 FROM delivery_queue WHERE status IN (?, ?) LIMIT 2000`,
-		DeliveryPending, DeliveryInFlight,
+		DeliveryPending.dbValue(), DeliveryInFlight.dbValue(),
 	)
 	if err != nil {
 		log.Warn().Err(err).Msg("delivery queue recovery failed")
@@ -357,10 +393,10 @@ func (dq *DeliveryQueue) recoverFromStore() {
 	count := 0
 	for rows.Next() {
 		var item DeliveryItem
-		var nextRetry, created string
+		var nextRetry, created, statusStr string
 		var lastError *string
-		if err := rows.Scan(&item.ID, &item.Channel, &item.RecipientID, &item.Content,
-			&item.Status, &item.Attempts, &item.MaxAttempts,
+		if err := rows.Scan(&item.ID, &item.Channel, &item.RecipientID, &item.Content, &item.IdempotencyKey,
+			&statusStr, &item.Attempts, &item.MaxAttempts,
 			&nextRetry, &created, &lastError); err != nil {
 			continue
 		}
@@ -368,6 +404,13 @@ func (dq *DeliveryQueue) recoverFromStore() {
 		item.CreatedAt, _ = time.Parse(time.RFC3339, created)
 		if lastError != nil {
 			item.LastError = *lastError
+		}
+		// An item recovered as in-flight was sent but its completion wasn't
+		// confirmed before the crash. Count that as a consumed attempt so a
+		// repeatedly-crashing send dead-letters instead of resending forever,
+		// then re-queue it for one more at-least-once attempt.
+		if parseDeliveryStatus(statusStr) == DeliveryInFlight {
+			item.Attempts++
 		}
 		item.Status = DeliveryPending
 		heap.Push(&dq.pending, &item)
