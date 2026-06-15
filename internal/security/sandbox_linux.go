@@ -106,7 +106,7 @@ func ApplyLandlock(workspace string, allowedPaths []string) error {
 	// Step 1: PR_SET_NO_NEW_PRIVS (required before Landlock).
 	_, _, errno := syscall.Syscall6(syscall.SYS_PRCTL, 38, 1, 0, 0, 0, 0) // PR_SET_NO_NEW_PRIVS=38
 	if errno != 0 {
-		return fmt.Errorf("landlock: prctl(NO_NEW_PRIVS): %v", errno)
+		return fmt.Errorf("landlock: prctl(NO_NEW_PRIVS): %w", errno)
 	}
 
 	// Step 2: Create ruleset.
@@ -114,7 +114,7 @@ func ApplyLandlock(workspace string, allowedPaths []string) error {
 	fd, _, errno := syscall.Syscall(sysLandlockCreateRuleset,
 		uintptr(unsafe.Pointer(&attr)), unsafe.Sizeof(attr), 0)
 	if errno != 0 {
-		return fmt.Errorf("landlock: create_ruleset: %v", errno)
+		return fmt.Errorf("landlock: create_ruleset: %w", errno)
 	}
 	rulesetFd := int(fd)
 	defer func() { _ = syscall.Close(rulesetFd) }()
@@ -147,7 +147,7 @@ func ApplyLandlock(workspace string, allowedPaths []string) error {
 	// Step 4: Restrict self.
 	_, _, errno = syscall.Syscall(sysLandlockRestrictSelf, uintptr(rulesetFd), 0, 0)
 	if errno != 0 {
-		return fmt.Errorf("landlock: restrict_self: %v", errno)
+		return fmt.Errorf("landlock: restrict_self: %w", errno)
 	}
 
 	return nil
@@ -168,7 +168,7 @@ func addPathRule(rulesetFd int, path string, access uint64) error {
 		uintptr(rulesetFd), landlockRulePathBeneath,
 		uintptr(unsafe.Pointer(&rule)), 0, 0, 0)
 	if errno != 0 {
-		return fmt.Errorf("add_rule %s: %v", path, errno)
+		return fmt.Errorf("add_rule %s: %w", path, errno)
 	}
 	return nil
 }
