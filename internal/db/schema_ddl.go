@@ -163,7 +163,12 @@ CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
     content,
     category,
     source_table,
-    source_id
+    source_id,
+    -- Porter stemming so recall matches morphological variants: a fact stored as
+    -- "preferred airplane seat" stays retrievable when the agent reformulates the
+    -- query as "airplane seat preference" (both stem to "prefer"). Existing DBs are
+    -- migrated by 069_memory_fts_porter_stemming.sql.
+    tokenize = 'porter unicode61'
 );
 
 -- Episodic FTS triggers (uses full table names for consistency with memory_index).
