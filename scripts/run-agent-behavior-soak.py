@@ -1516,10 +1516,21 @@ def send_message(
     session_id: str = None,
     retries: int = 6,
     timeout_s: Optional[float] = None,
+    channel: Optional[str] = None,
+    sender_id: Optional[str] = None,
 ) -> Dict[str, object]:
     payload: Dict[str, object] = {"content": prompt}
     if session_id:
         payload["session_id"] = session_id
+    # A delivery identity (push channel + recipient) makes the turn behave like a
+    # real channel session rather than the stateless API surface. Cron creation
+    # requires this: an output job with no deliverable recipient is (correctly)
+    # refused, so cron scenarios must converse on a channel the agent can deliver
+    # back to — exactly as production cron is created inside a Telegram/Discord chat.
+    if channel:
+        payload["channel"] = channel
+    if sender_id:
+        payload["sender_id"] = sender_id
     # v1.0.6: BYPASS_CACHE makes every request explicitly opt out of
     # cache reads on the daemon side. Combined with CLEAR_CACHE this
     # gives operators four orthogonal soak modes against the same
@@ -1591,10 +1602,16 @@ def send_stream_message(
     prompt: str,
     session_id: str = None,
     timeout_s: Optional[float] = None,
+    channel: Optional[str] = None,
+    sender_id: Optional[str] = None,
 ) -> Dict[str, object]:
     payload: Dict[str, object] = {"content": prompt}
     if session_id:
         payload["session_id"] = session_id
+    if channel:
+        payload["channel"] = channel
+    if sender_id:
+        payload["sender_id"] = sender_id
     if BYPASS_CACHE:
         payload["no_cache"] = True
     req = urllib.request.Request(
@@ -1673,6 +1690,21 @@ def send_stream_message(
         attach_turn_trace_evidence(body)
         attach_turn_diagnostics_evidence(body)
     return body
+
+
+# A cron-surface scenario must converse on a real push channel with a recipient,
+# because an output-generating cron job with no deliverable target is (correctly)
+# refused at the write seam — exactly as production cron is created inside a
+# Telegram/Discord chat, never on the stateless API surface. Non-cron scenarios
+# keep the bare API surface (channel/sender unset) so their behavior is unchanged.
+CRON_SURFACE_CHANNEL = "telegram"
+CRON_SURFACE_RECIPIENT = "soak-cron-recipient"
+
+
+def scenario_delivery_identity(scenario: "Scenario") -> Tuple[Optional[str], Optional[str]]:
+    if getattr(scenario, "surface", "") == "cron":
+        return CRON_SURFACE_CHANNEL, CRON_SURFACE_RECIPIENT
+    return None, None
 
 
 def attach_turn_tool_evidence(body: Dict[str, object]) -> None:
@@ -3092,7 +3124,7 @@ def check_cron(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
     has_schedule = "*/5" in content or "every 5" in lower or "5 minute" in lower
     cron_outputs = [
         str(call.get("output", ""))
-        for call in resp.get("tool_calls", [])
+        for call in resp.get("_tool_calls") or []
         if call.get("tool_name") == "cron" and str(call.get("status", "")).lower() == "success"
     ]
     has_tool_creation = any(
@@ -3173,7 +3205,7 @@ def check_cron_inventory(resp: Dict[str, object], content: str) -> Tuple[bool, s
         return False, "cron inventory follow-up deferred investigation instead of answering"
     cron_outputs = [
         str(call.get("output", ""))
-        for call in resp.get("tool_calls", [])
+        for call in resp.get("_tool_calls") or []
         if call.get("tool_name") == "cron" and str(call.get("status", "")).lower() == "success"
     ]
     setup_cron_outputs: List[str] = []
@@ -5320,6 +5352,7 @@ def run() -> int:
 
     for idx, scenario in enumerate(scenarios, start=1):
         scenario_timeout_s = scenario.max_latency_s if scenario.max_latency_s is not None else MAX_LATENCY
+        deliv_channel, deliv_sender = scenario_delivery_identity(scenario)
         log_line(
             f"[behavior-soak] START {idx}/{len(scenarios)} {scenario.name} "
             f"max_latency={scenario_timeout_s:g}s"
@@ -5348,7 +5381,9 @@ def run() -> int:
                 f"[behavior-soak] SETUP {scenario.name} {setup_idx}/{len(scenario.setup_prompts)}"
             )
             try:
-                setup_resp = send_message(setup_prompt, session_id)
+                setup_resp = send_message(
+                    setup_prompt, session_id, channel=deliv_channel, sender_id=deliv_sender
+                )
             except Exception as err:
                 row = error_row_for_scenario(
                     scenario,
@@ -5412,9 +5447,13 @@ def run() -> int:
 
         try:
             if scenario.delivery == "stream":
-                resp = send_stream_message(scenario.prompt, session_id)
+                resp = send_stream_message(
+                    scenario.prompt, session_id, channel=deliv_channel, sender_id=deliv_sender
+                )
             else:
-                resp = send_message(scenario.prompt, session_id)
+                resp = send_message(
+                    scenario.prompt, session_id, channel=deliv_channel, sender_id=deliv_sender
+                )
         except Exception as err:
             row = error_row_for_scenario(
                 scenario,
