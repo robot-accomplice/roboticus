@@ -120,9 +120,7 @@ func workflowQueryHint(query string, filtered bool) string {
 	if trimmed == "" {
 		return ""
 	}
-	if len(trimmed) > 64 {
-		trimmed = trimmed[:64]
-	}
+	trimmed = safeUTF8Truncate(trimmed, 64)
 	return trimmed
 }
 

@@ -106,10 +106,7 @@ func (mm *Manager) embedAndStore(ctx context.Context, sourceTable, sourceID, con
 		return
 	}
 
-	preview := content
-	if len(preview) > 200 {
-		preview = preview[:200]
-	}
+	preview := safeUTF8Truncate(content, 200)
 	blob := db.EmbeddingToBlob(vec)
 
 	// Tag with the current embedding scheme fingerprint so this primary write

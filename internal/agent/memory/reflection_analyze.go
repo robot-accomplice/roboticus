@@ -318,9 +318,7 @@ func extractFailedHypotheses(answer string) []string {
 		if clause == "" {
 			continue
 		}
-		if len(clause) > 200 {
-			clause = clause[:200]
-		}
+		clause = safeUTF8Truncate(clause, 200)
 		out = append(out, clause)
 	}
 	return dedupeStrings(out)
@@ -337,7 +335,7 @@ func evidencePreviews(items []string, max int) []string {
 			continue
 		}
 		if len(trimmed) > 120 {
-			trimmed = trimmed[:120] + "…"
+			trimmed = safeUTF8Truncate(trimmed, 120) + "…"
 		}
 		out = append(out, trimmed)
 		if len(out) >= max {
@@ -424,7 +422,7 @@ func extractGoal(content string) string {
 		if (r == '.' || r == '!' || r == '?') && i > 10 {
 			goal := strings.TrimSpace(content[:i+1])
 			if len(goal) > 200 {
-				return goal[:200] + "..."
+				return safeUTF8Truncate(goal, 200) + "..."
 			}
 			return goal
 		}
@@ -432,7 +430,7 @@ func extractGoal(content string) string {
 
 	// No sentence terminator — take first 200 chars.
 	if len(content) > 200 {
-		return content[:200] + "..."
+		return safeUTF8Truncate(content, 200) + "..."
 	}
 	return content
 }

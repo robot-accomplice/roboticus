@@ -212,7 +212,7 @@ func truncate(s string, maxLen int) string {
 	if len(s) <= maxLen {
 		return s
 	}
-	return s[:maxLen] + "..."
+	return safeUTF8Truncate(s, maxLen) + "..."
 }
 
 // extractFirstSentence returns the first sentence.
@@ -224,11 +224,11 @@ func extractFirstSentence(s string) string {
 			}
 		}
 		if i > 100 {
-			return s[:100]
+			return safeUTF8Truncate(s, 100)
 		}
 	}
 	if len(s) > 100 {
-		return s[:100]
+		return safeUTF8Truncate(s, 100)
 	}
 	return s
 }

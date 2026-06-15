@@ -255,7 +255,7 @@ func llmCandidateSource(ev Evidence) string {
 func compactEvidenceContent(content string) string {
 	content = strings.Join(strings.Fields(strings.TrimSpace(content)), " ")
 	if len(content) > 280 {
-		return content[:277] + "..."
+		return safeUTF8Truncate(content, 277) + "..."
 	}
 	return content
 }

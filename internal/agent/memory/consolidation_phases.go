@@ -72,10 +72,7 @@ func (p *ConsolidationPipeline) backfillTierEmbeddings(ctx context.Context, stor
 		if len(vec) == 0 {
 			continue
 		}
-		preview := pr.content
-		if len(preview) > 200 {
-			preview = preview[:200]
-		}
+		preview := safeUTF8Truncate(pr.content, 200)
 		blob := db.EmbeddingToBlob(vec)
 		// Replace any prior (possibly stale-version) vector for this entry so a
 		// prefix/runtime change re-embeds in place rather than duplicating.
@@ -184,10 +181,10 @@ func (p *ConsolidationPipeline) indexRows(ctx context.Context, store *db.Store, 
 		if rows.Scan(&id, &content) != nil {
 			continue
 		}
-		summary := content
-		if len(summary) > 200 {
-			summary = summary[:200]
-		}
+		// memory_index.summary must be valid UTF-8: a byte-slice truncation that
+		// split a multi-byte rune corrupted this column and broke the Python MCP
+		// sqlite reader and the memory-grounding persistence query.
+		summary := safeUTF8Truncate(content, 200)
 		_, err := store.ExecContext(ctx,
 			`INSERT OR IGNORE INTO memory_index (id, source_table, source_id, summary)
 			 VALUES (?, ?, ?, ?)`,

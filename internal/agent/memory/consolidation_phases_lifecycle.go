@@ -86,10 +86,7 @@ func (p *ConsolidationPipeline) phaseEpisodicPromotion(ctx context.Context, stor
 		}
 
 		// Create semantic entry.
-		key := best.content
-		if len(key) > 80 {
-			key = key[:80]
-		}
+		key := safeUTF8Truncate(best.content, 80)
 		_, err := store.ExecContext(ctx,
 			`INSERT INTO semantic_memory (id, category, key, value, confidence, memory_state, state_reason)
 			 VALUES (?, ?, ?, ?, 0.7, 'active', 'promoted from episodic')

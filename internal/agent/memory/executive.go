@@ -187,9 +187,7 @@ func (mm *Manager) HasExecutiveEntry(ctx context.Context, sessionID, taskID, ent
 	if prefix == "" {
 		return false, nil
 	}
-	if len(prefix) > 80 {
-		prefix = prefix[:80]
-	}
+	prefix = safeUTF8Truncate(prefix, 80)
 	like := prefix + "%"
 	var count int
 	row := mm.store.QueryRowContext(ctx,
