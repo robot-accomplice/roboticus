@@ -161,3 +161,40 @@ func TestValidateSidecarEmbeddings_RejectsBadSemanticOrder(t *testing.T) {
 		t.Fatal("non-semantically-ordered embeddings must fail validation")
 	}
 }
+
+// TestEmbedOpenAI_NoNomicPrefixForCloudModels pins the AD-8 correctness fix: a
+// non-nomic embedding model (OpenAI/Voyage/Mistral/…) must receive the RAW text,
+// not the nomic "search_document:" prefix, which would corrupt its embeddings.
+func TestEmbedOpenAI_NoNomicPrefixForCloudModels(t *testing.T) {
+	var gotInput string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var req struct {
+			Input []string `json:"input"`
+		}
+		_ = json.Unmarshal(body, &req)
+		if len(req.Input) > 0 {
+			gotInput = req.Input[0]
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{{"embedding": vec768(0, 1.0)}}})
+	}))
+	t.Cleanup(srv.Close)
+	port := serverPort(t, srv)
+
+	ec := NewEmbeddingClient(&Provider{
+		Name:           "openai",
+		URL:            SidecarBaseURL(port),
+		Format:         FormatOpenAI,
+		EmbeddingPath:  "/v1/embeddings",
+		EmbeddingModel: "text-embedding-3-small",
+	})
+	if _, err := ec.Embed(context.Background(), []string{"hello world"}, TaskSearchDocument); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(gotInput, "search_document:") {
+		t.Fatalf("cloud embedding model must not get the nomic task prefix; got %q", gotInput)
+	}
+	if gotInput != "hello world" {
+		t.Fatalf("cloud model should receive raw text, got %q", gotInput)
+	}
+}
