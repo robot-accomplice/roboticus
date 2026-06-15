@@ -67,24 +67,22 @@ func TestCreateJobRecord_RejectsOutputWithoutDelivery(t *testing.T) {
 		PayloadJSON:       `{"task":"Generate the daily security briefing"}`,
 		DeliveryMode:      "none",
 		ConfiguredAgentID: "duncan",
-		RequireDelivery:   true, // explicit operator schedule
 	})
 	if err == nil {
-		t.Fatal("operator-scheduled output job with delivery_mode='none' must be rejected")
+		t.Fatal("output job with delivery_mode='none' must be rejected (delivery is required on every surface)")
 	}
 }
 
-// TestCreateJobRecord_AgentPathAllowsOutputWithoutDelivery pins the surface-
-// conditional fix: the same output-generating job created WITHOUT RequireDelivery
-// (the agent tool / pipeline-scheduler path) is allowed, not rejected — a
-// conversational recurring task need not name a delivery channel, and the prior
-// hard reject crashed legitimate side-effect jobs (the v1.2.0 behavioral soak's
-// compression_history_cron_alias 500).
-func TestCreateJobRecord_AgentPathAllowsOutputWithoutDelivery(t *testing.T) {
+// TestCreateJobRecord_RejectsOutputWithoutDelivery_EveryPath pins that the
+// delivery requirement is enforced unconditionally — there is no lenient
+// "agent path" that may persist an undeliverable output job. A delivery-less
+// output job is rejected regardless of caller; the agent/pipeline callers surface
+// that rejection honestly rather than crashing the turn.
+func TestCreateJobRecord_RejectsOutputWithoutDelivery_EveryPath(t *testing.T) {
 	store := newValidationStore(t)
 	ctx := context.Background()
 
-	id, err := CreateJobRecord(ctx, store, JobCreate{
+	_, err := CreateJobRecord(ctx, store, JobCreate{
 		Name:              "quiet_ticker",
 		ScheduleKind:      "cron",
 		ScheduleExpr:      "*/5 * * * *",
@@ -92,10 +90,25 @@ func TestCreateJobRecord_AgentPathAllowsOutputWithoutDelivery(t *testing.T) {
 		PayloadJSON:       `{"task":"record tick"}`,
 		DeliveryMode:      "none",
 		ConfiguredAgentID: "duncan",
-		// RequireDelivery left false (agent/pipeline path).
+	})
+	if err == nil {
+		t.Fatal("a channel-less output job must be rejected on every path (no silent drop)")
+	}
+
+	// The same job WITH a delivery channel is accepted.
+	id, err := CreateJobRecord(ctx, store, JobCreate{
+		Name:              "quiet_ticker",
+		ScheduleKind:      "cron",
+		ScheduleExpr:      "*/5 * * * *",
+		AgentID:           "duncan",
+		PayloadJSON:       `{"task":"record tick"}`,
+		DeliveryMode:      "push",
+		DeliveryChannel:   "discord",
+		DeliveryRecipient: "ops",
+		ConfiguredAgentID: "duncan",
 	})
 	if err != nil {
-		t.Fatalf("agent-created channel-less recurring task must be allowed, got %v", err)
+		t.Fatalf("output job WITH a delivery channel must be accepted, got %v", err)
 	}
 	if id == "" {
 		t.Fatal("expected a created job id")

@@ -157,23 +157,25 @@ func TestCronTool_CreateDerivesNameFromTask(t *testing.T) {
 	}
 }
 
-// TestCronTool_CreateChannelLessJobIsLenient pins the surface-conditional design:
-// the agent tool creates a recurring task on explicit user request even with no
-// session delivery channel (an autonomous/agency turn). The hard delivery
-// requirement is reserved for the explicit operator-scheduling surfaces
-// (REST/WS/CLI); making the agent path reject was over-broad — it rejected
-// legitimate side-effect jobs and crashed the turn (the v1.2.0 behavioral soak's
-// compression_history_cron_alias 500). The noop and agent_id invariants still
-// apply on every path.
-func TestCronTool_CreateChannelLessJobIsLenient(t *testing.T) {
+// TestCronTool_CreateChannelLessJobReportsBlocker pins that the agent tool does
+// NOT silently persist an undeliverable output job: with no session channel (an
+// autonomous turn) the create is rejected, the tool returns that error (which the
+// agent loop surfaces as an honest "I need a delivery channel" answer), and
+// nothing is written. When the agent IS in a channel conversation, delivery
+// defaults to that channel and the create succeeds — so this only changes the
+// no-channel case from silent-drop to honest blocker.
+func TestCronTool_CreateChannelLessJobReportsBlocker(t *testing.T) {
 	store := testutil.TempStore(t)
 	tool := &CronTool{}
 	tctx := &Context{Store: store, AgentID: "agent1"} // no Channel/RecipientID
 
 	_, err := tool.Execute(context.Background(),
 		`{"action":"create","name":"daily-check","schedule":"0 9 * * *","task":"run health check"}`, tctx)
-	if err != nil {
-		t.Fatalf("agent-created channel-less recurring task must be allowed, got: %v", err)
+	if err == nil {
+		t.Fatal("expected an undeliverable output job to be rejected, got nil")
+	}
+	if !strings.Contains(err.Error(), "delivery") {
+		t.Fatalf("error should explain the missing delivery channel, got: %v", err)
 	}
 
 	var count int
@@ -181,8 +183,8 @@ func TestCronTool_CreateChannelLessJobIsLenient(t *testing.T) {
 		`SELECT COUNT(*) FROM cron_jobs WHERE name = 'daily-check'`).Scan(&count); err != nil {
 		t.Fatalf("count cron jobs: %v", err)
 	}
-	if count != 1 {
-		t.Fatalf("expected the channel-less job to be created, found %d row(s)", count)
+	if count != 0 {
+		t.Fatalf("undeliverable job must not be persisted, found %d row(s)", count)
 	}
 }
 

@@ -40,15 +40,15 @@ func TestValidateCronJobWriteInput_Noop(t *testing.T) {
 	}
 }
 
-// TestValidateCronJobWriteInput_DeliveryIsSurfaceConditional pins that the shared
+// TestValidateCronJobWriteInput_DbFloorIsDeliveryAgnostic pins that the shared
 // db write floor is delivery-AGNOSTIC: an output-generating job with no delivery
-// is NOT rejected here (the delivery requirement is surface-conditional and lives
-// in cronstate.CreateJobRecord, gated on JobCreate.RequireDelivery). This is the
-// fix for the over-broad reject that crashed agent/pipeline-created side-effect
-// jobs. The noop invariant (TestValidateCronJobWriteInput_Noop) remains here.
-func TestValidateCronJobWriteInput_DeliveryIsSurfaceConditional(t *testing.T) {
+// is NOT rejected here. The delivery requirement is enforced unconditionally one
+// layer up, in cronstate.CreateJobRecord (so the agent/pipeline callers can
+// surface the rejection honestly instead of the db floor crashing the turn). The
+// no-op invariant (TestValidateCronJobWriteInput_Noop) remains here.
+func TestValidateCronJobWriteInput_DbFloorIsDeliveryAgnostic(t *testing.T) {
 	if err := validateCronJobWriteInput(`{"task":"Generate the daily security briefing"}`); err != nil {
-		t.Fatalf("the db floor must not reject a delivery-less output job (delivery is surface-conditional), got %v", err)
+		t.Fatalf("the db floor must not reject a delivery-less output job (delivery is enforced at cronstate), got %v", err)
 	}
 	if !CronPayloadGeneratesOutput(`{"task":"x"}`) {
 		t.Fatal("a non-empty task generates output")

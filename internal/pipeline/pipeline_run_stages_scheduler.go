@@ -4,6 +4,7 @@ package pipeline
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"roboticus/internal/core"
 	"roboticus/internal/cronstate"
@@ -130,6 +131,24 @@ func (p *Pipeline) stageSchedulerDirectMutation(ctx context.Context, pc *pipelin
 		DeliveryRecipient: deliveryRecipient,
 	})
 	if err != nil {
+		// A creation-time validation rejection (an output job with no delivery
+		// channel, or a no-op briefing) is the user's to resolve, not a server
+		// crash. Surface it honestly as the turn's answer (graceful 200) instead
+		// of letting it propagate to a 500, and persist nothing undeliverable.
+		if errors.Is(err, cronstate.ErrInvalidDeliveryTarget) || errors.Is(err, db.ErrInvalidCronJob) {
+			pc.tr.EndSpan("blocked")
+			p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
+			p.storeTurnDiagnostics(ctx, pc.dr)
+			p.tasks.Complete(pc.taskID)
+			blocked := fmt.Sprintf("I couldn't schedule `%s` — it produces output but has no delivery channel, so its report would be silently dropped. Tell me which channel and recipient to deliver it to and I'll set it up.", intent.Name)
+			return p.guardOutcome(pc.cfg, pc.session, &Outcome{
+				SessionID: pc.session.ID,
+				MessageID: pc.msgID,
+				TurnID:    pc.turnID,
+				Content:   blocked,
+				Model:     "runtime/scheduler",
+			}), nil
+		}
 		pc.tr.EndSpan("error")
 		return nil, err
 	}

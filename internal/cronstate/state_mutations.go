@@ -63,14 +63,17 @@ func CreateJobRecord(ctx context.Context, store db.Querier, input JobCreate) (st
 	if strings.TrimSpace(input.DeliveryMode) == "" {
 		input.DeliveryMode = "none"
 	}
-	// Surface-conditional delivery requirement: an explicit operator schedule for
-	// an output-generating job must name a delivery channel, or its report is
-	// silently dropped (the recorded missing-reports defect). Agent/pipeline
-	// creation leaves RequireDelivery false — a conversational recurring task need
-	// not deliver anywhere.
-	if input.RequireDelivery && db.CronPayloadGeneratesOutput(input.PayloadJSON) &&
+	// Delivery is required for an output-generating job on EVERY surface: a job
+	// that produces output but names no delivery channel would have its report
+	// silently dropped (the recorded missing-reports defect). There is no upside
+	// to leaving it to chance — the agent already defaults delivery to the live
+	// session channel when present, so this only changes the no-channel/autonomous
+	// case from "silently create something undeliverable" to "fail honestly". The
+	// agent/pipeline callers surface this gracefully (an honest blocker, not a
+	// 500); the operator surfaces return it as a 400.
+	if db.CronPayloadGeneratesOutput(input.PayloadJSON) &&
 		strings.EqualFold(strings.TrimSpace(input.DeliveryMode), "none") {
-		return "", fmt.Errorf("%w: generates user-facing output but has no delivery channel; set one so its report is not silently dropped", ErrInvalidDeliveryTarget)
+		return "", fmt.Errorf("%w: this job produces output but has no delivery channel, so its report would be silently dropped; give it a delivery channel and recipient", ErrInvalidDeliveryTarget)
 	}
 	if issue := ValidateDeliveryTarget(input.DeliveryMode, input.DeliveryChannel, input.DeliveryRecipient); issue != "" {
 		return "", fmt.Errorf("%w: %s", ErrInvalidDeliveryTarget, issue)

@@ -55,8 +55,6 @@ func CreateCronJob(store *db.Store, configuredAgentID string) http.HandlerFunc {
 			DeliveryChannel:   req.DeliveryChannel,
 			DeliveryRecipient: req.DeliveryRecipient,
 			ConfiguredAgentID: configuredAgentID,
-			// Explicit operator schedule: an output job must name a delivery channel.
-			RequireDelivery: true,
 		})
 		if err != nil {
 			writeCronStateError(w, err)
