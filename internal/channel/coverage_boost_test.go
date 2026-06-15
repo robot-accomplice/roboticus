@@ -296,9 +296,15 @@ func TestWhatsAppValidateWebhookSignature(t *testing.T) {
 		t.Fatal("invalid signature should fail")
 	}
 
+	// v1.2.0 audit: no configured secret now FAILS CLOSED (was fail-open), unless
+	// the explicit insecure dev opt-out is set.
 	a2 := NewWhatsAppAdapter(WhatsAppConfig{})
-	if !a2.ValidateWebhookSignature(body, "anything") {
-		t.Fatal("no secret should always pass")
+	if a2.ValidateWebhookSignature(body, "anything") {
+		t.Fatal("no secret must fail closed (reject), not accept unsigned webhooks")
+	}
+	a3 := NewWhatsAppAdapter(WhatsAppConfig{AllowUnsignedWebhooks: true})
+	if !a3.ValidateWebhookSignature(body, "anything") {
+		t.Fatal("explicit allow_unsigned_webhooks should accept (dev opt-out)")
 	}
 }
 
