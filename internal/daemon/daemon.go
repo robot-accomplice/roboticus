@@ -611,12 +611,13 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	}
 	if cfg.Channels.WhatsApp != nil && cfg.Channels.WhatsApp.Enabled {
 		waCfg := channel.WhatsAppConfig{
-			Token:          resolveChannelToken("", "whatsapp_api_token", ks),
-			PhoneNumberID:  cfg.Channels.WhatsApp.PhoneNumberID,
-			VerifyToken:    cfg.Channels.WhatsApp.VerifyToken,
-			AppSecret:      cfg.Channels.WhatsApp.AppSecret,
-			AllowedNumbers: cfg.Channels.WhatsApp.AllowedNumbers,
-			DenyOnEmpty:    cfg.Security.Filesystem.DenyOnEmptyAllowlist,
+			Token:                 resolveChannelToken("", "whatsapp_api_token", ks),
+			PhoneNumberID:         cfg.Channels.WhatsApp.PhoneNumberID,
+			VerifyToken:           cfg.Channels.WhatsApp.VerifyToken,
+			AppSecret:             cfg.Channels.WhatsApp.AppSecret,
+			AllowedNumbers:        cfg.Channels.WhatsApp.AllowedNumbers,
+			DenyOnEmpty:           cfg.Security.Filesystem.DenyOnEmptyAllowlist,
+			AllowUnsignedWebhooks: cfg.Channels.WhatsApp.AllowUnsignedWebhooks,
 		}
 		whatsAppWebhook = channel.NewWhatsAppAdapter(waCfg)
 	}

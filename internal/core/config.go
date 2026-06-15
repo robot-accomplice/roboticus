@@ -443,6 +443,9 @@ type WhatsAppConfig struct {
 	VerifyToken    string   `json:"verify_token" toml:"verify_token" mapstructure:"verify_token"`
 	AllowedNumbers []string `json:"allowed_numbers,omitempty" toml:"allowed_numbers" mapstructure:"allowed_numbers"`
 	AppSecret      string   `json:"app_secret,omitempty" toml:"app_secret" mapstructure:"app_secret"`
+	// AllowUnsignedWebhooks is an explicit INSECURE dev opt-out: accept webhooks
+	// when no app_secret is set. Default false — validation fails closed.
+	AllowUnsignedWebhooks bool `json:"allow_unsigned_webhooks,omitempty" toml:"allow_unsigned_webhooks" mapstructure:"allow_unsigned_webhooks"`
 }
 
 // DiscordConfig holds Discord bot adapter settings.
