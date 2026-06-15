@@ -9,12 +9,10 @@ import (
 )
 
 func (p *ConsolidationPipeline) Phase0_MarkDerivableStale(ctx context.Context, store *db.Store) int {
-	// derivableTools maps tool names whose output is ephemeral.
-	derivableToolNames := []string{
-		"list_directory", "list-subagents", "get_wallet_balance",
-		"read_file", "list_skills", "get_session", "get_config",
-		"list_sessions", "list_tools", "search_web",
-	}
+	// Single source of truth shared with ingestion-time skipping, so existing
+	// ephemeral-tool memories are marked stale using the same list that prevents
+	// new ones (no drift between the two paths).
+	derivableToolNames := DerivableToolNames()
 
 	marked := 0
 	for _, toolName := range derivableToolNames {

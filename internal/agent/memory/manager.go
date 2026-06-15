@@ -184,6 +184,25 @@ var derivableTools = map[string]bool{
 	"list_sessions":      true,
 	"list_tools":         true,
 	"search_web":         true,
+	// Ephemeral filesystem scan ({root, project_count, projects}): persisting it
+	// let its "project" tokens match fact queries like "project codename" and the
+	// agent grounded on the scan instead of the real fact (memory-grounding RCA).
+	"inventory_projects": true,
+	// Meta-recall output ("recall_memory: Found N memories matching ..."):
+	// persisting a recall result as a memory creates recursive recall noise that
+	// matches later fact queries (observed polluting product-launch-date recall).
+	"recall_memory": true,
+}
+
+// DerivableToolNames returns the canonical list of tools whose output is
+// ephemeral. It is the single source for both ingestion-time skipping and the
+// consolidation stale-marking phase, so the two never drift apart.
+func DerivableToolNames() []string {
+	names := make([]string, 0, len(derivableTools))
+	for name := range derivableTools {
+		names = append(names, name)
+	}
+	return names
 }
 
 // IngestTurn processes a completed turn and stores relevant memories.

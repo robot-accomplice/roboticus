@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/rs/zerolog/log"
 
@@ -23,6 +24,18 @@ type memResult struct {
 }
 
 const memoryPreviewCap = 300 // ceiling for a single preview line
+
+// truncateRunesSafe truncates s to at most maxBytes, walking back to a UTF-8
+// rune boundary so a multi-byte rune is never split into invalid UTF-8.
+func truncateRunesSafe(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	for maxBytes > 0 && !utf8.RuneStart(s[maxBytes]) {
+		maxBytes--
+	}
+	return s[:maxBytes]
+}
 
 // searchMemories runs the FTS5 + LIKE retrieval used by recall-by-topic. It is
 // the single search implementation; recall_memory's id-miss fallback and its
@@ -80,9 +93,10 @@ func appendFTSMemoryMatches(ctx context.Context, store *db.Store, query string, 
 			continue
 		}
 		seen[key] = struct{}{}
-		// Truncate content preview.
+		// Truncate content preview rune-safely: a byte-slice cut that split a
+		// multi-byte rune wrote invalid UTF-8 into a model-facing preview.
 		if len(r.Content) > memoryPreviewCap {
-			r.Content = r.Content[:memoryPreviewCap] + "..."
+			r.Content = truncateRunesSafe(r.Content, memoryPreviewCap) + "..."
 		}
 		results = append(results, r)
 		if len(results) >= limit {
