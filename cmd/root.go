@@ -243,16 +243,37 @@ func initLogger() {
 		zerolog.ConsoleWriter{Out: os.Stderr, TimeFormat: time.RFC3339},
 	).With().Timestamp().Caller().Logger()
 
-	// Log level priority: env var > config file > default.
-	// Env var takes precedence so operators can override without editing config.
+	// Log level priority: ROBOTICUS_LOG_LEVEL env var (any command) > the rule
+	// below. Structured logs are NOT the CLI's output channel — interactive
+	// commands render their own themed output — so only the long-running daemon
+	// (`serve`) logs at the configured level. Every other command runs quiet, so
+	// daemon internals (migrations, store warnings, shutdown noise) don't vomit
+	// raw JSON log lines into command output.
 	level := os.Getenv("ROBOTICUS_LOG_LEVEL")
 	if level == "" {
-		level = viper.GetString("agent.log_level")
-	}
-	if level == "" {
-		level = "info"
+		if isDaemonInvocation() {
+			level = viper.GetString("agent.log_level")
+			if level == "" {
+				level = "info"
+			}
+		} else {
+			level = "error"
+		}
 	}
 	zerolog.SetGlobalLevel(core.ParseLogLevel(level))
+}
+
+// isDaemonInvocation reports whether this process is the long-running daemon
+// (`roboticus serve`, which is also what the installed service runs) versus an
+// interactive CLI command. The daemon logs at the configured level; CLI commands
+// run quiet.
+func isDaemonInvocation() bool {
+	for _, a := range os.Args[1:] {
+		if a == "serve" {
+			return true
+		}
+	}
+	return false
 }
 
 // ensureParentDir creates the parent directory for a file path.
