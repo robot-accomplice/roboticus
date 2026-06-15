@@ -1,5 +1,5 @@
 {
-  "currentReleaseId": "v1-1-6",
+  "currentReleaseId": "v1-2-0",
   "releases": [
     {
       "id": "v1-0-0",
@@ -439,6 +439,27 @@
       },
       "file": "v1-1-6.json",
       "releasedAt": "2026-06-14T15:10:42Z"
+    },
+    {
+      "id": "v1-2-0",
+      "version": "1.2.0",
+      "name": "v1.2.0 bundled embedder sidecar + audit remediation",
+      "status": "implementing",
+      "posture": "release-candidate",
+      "lastUpdated": "2026-06-15T00:00:00Z",
+      "summary": "Headline: bundle a nomic embedder as a roboticus-owned, daemon-supervised llama.cpp sidecar (removes the Ollama embedding dependency; GGUF content-hash-pinned; Go binary stays CGO_ENABLED=0). Operator-confirmed scope (2026-06-14) folds in: the cycle-opening triple-lens audit remediation batch, the 3 CRITICALs (proven RED->GREEN, no separate hotfix), the financial-scaffolding wiring (TreasuryPolicy + EVMSubmitter with float->Money + revert-status), and the contradiction-detection cosine-threshold recalibration inside the embedder's workstream-4 sweep. In-cycle additions: an install/upgrade CLI-design-language facelift, a logging-centralization + controlled-output sweep (daemon log-vomit fix, daemon-control before/after status output), and the go-facade-template logging adoption (context-propagated correlation IDs + console/JSON format selection + ProblemError). NOT YET SHIPPED: two live-verification blockers (sidecar RAM bound, daemon-stop-stays-stopped) plus the remaining sidecar workstreams, financial wiring, and architecture remediation are open.",
+      "counts": {
+        "features": 10,
+        "bugFixes": 3,
+        "workstreams": 13,
+        "blockers": 5,
+        "complete": 17,
+        "inProgress": 0,
+        "planned": 0,
+        "stretch": 0
+      },
+      "file": "v1-2-0.json",
+      "targetWindow": "Pre-ship; gated on the two live-verification blockers + remaining sidecar/financial/remediation scope. Full embedder soak before promote."
     }
   ]
 }

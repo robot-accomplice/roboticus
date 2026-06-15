@@ -641,6 +641,66 @@
       ],
       "relatedNodes": [],
       "relatedFlows": []
+    },
+    {
+      "id": "contextual-logging-correlation",
+      "status": "accepted",
+      "title": "Logs carry context-propagated correlation IDs and select console/JSON encoding",
+      "context": "Correlation IDs already existed in the runtime — turn_id and session_id on the pipeline context (core.WithTurnID/WithSessionID), and chi's per-request ID on the HTTP gateway — but they never reached the log lines: the request logger emitted method/path only, pipeline code repeated .Str(\"turn_id\", …) by hand at each call site, and core.ConfigureLogger hard-coded the human-readable console encoding, so a service-installed daemon could not emit machine-parseable logs. A review of the operator's reference Go project (~/code/go-facade-template) surfaced its ctx-first Logger wrapper (Info(ctx,msg) with WithContext auto-extracting request_id/user_id/trace_id) and its console-vs-JSON format flag as the candidate patterns to adopt.",
+      "decision": "Adopt context-propagated correlation the zerolog-native way, not via a wrapper struct. Add core.LogCtx(ctx) *zerolog.Logger, which binds request_id/session_id/turn_id from the existing core context keys onto the logger; the HTTP gateway bridges chi's request ID into the core context (core.WithRequestID) at the request boundary so request_id flows through LogCtx without core importing chi. Add console/JSON selection to the single logger-construction seam core.ConfigureLogger(out, format), driven by agent.log_format / ROBOTICUS_LOG_FORMAT (console default; json for aggregation). Field-name spellings are centralized constants in internal/core/logging.go. REJECTED: the full ctx-first Logger wrapper from the template (~240 LOC re-wrapping zerolog's fluent API plus 10 NoCtx variants) — disproportionate, it kills zerolog's zero-alloc event chaining and forces a repo-wide migration off log.Info(); the seam delivers the same forensic benefit with no call-site rewrite. SKIPPED: trace_id (no OpenTelemetry in the single binary) and X-Request-ID downstream propagation (not a multi-service mesh).",
+      "consequences": [
+        "A request or turn can be traced end-to-end by grepping a single correlation ID (grep turn_id=… / request_id=…), satisfying the RCA-instrumentation requirement without per-call-site plumbing.",
+        "A service-installed daemon can emit structured JSON for jq/aggregators while interactive use stays human-readable console; one ConfigureLogger seam owns the choice.",
+        "Adoption is incremental: the LogCtx seam exists and the HTTP request logger uses it, but the wholesale conversion of existing manual .Str(\"turn_id\", …) sites is intentionally deferred (justified: avoid a large mechanical churn with no behavior change; convert opportunistically on hot paths as they are touched).",
+        "Logging stays centralized — one logger construction, one level seam, one correlation seam, all in internal/core/logging.go."
+      ],
+      "relatedNodes": [
+        "observability-system",
+        "api-server"
+      ],
+      "relatedFlows": []
+    },
+    {
+      "id": "activate-autonomous-x402-payments",
+      "status": "accepted",
+      "title": "Activate autonomous x402 micropayments, treasury-gated, self-custody-capable",
+      "context": "The x402 payment scaffolding (handler, TreasuryPolicy, EVMSubmitter) was inert: SetPaymentHandler was never wired in production, so the agent could not autonomously satisfy a 402, and there was no record of outgoing spend (the x402 path only SIGNS an EIP-3009 authorization; settlement is server-side). A single hard-coded $1.00 MaxPaymentAmount rail was the only would-be gate; TreasuryPolicy used float64 and was dead.",
+      "decision": "Activate autonomous x402 payments (operator-authorized 2026-06-15). (1) TreasuryPolicy converted to Money (int64 cents); config stays float at the TOML edge. (2) Replace the hard $1 rail with the config per-payment cap (default $100 Rust-parity, operator choice). (3) Spend ledger x402_payments (migration 067) — the only record of outgoing spend and the RCA trail; counted at AUTHORIZATION (conservative: a budget cannot be exceeded by racing unsettled authorizations). (4) Every payment gated fail-closed: per-payment cap + hourly/daily (ledger sums) + minimum-reserve (USDC balance via wallet.usdc_address; reserve disabled+warned if unset). (5) Daemon wires the treasury-gated handler onto the LLM service (Service.SetPaymentHandler fan-out) only when a wallet+RPC+passphrase are present. (6) BYO/self-custody: `wallet import` lets a user supply their OWN private key (read from --key-file/stdin, never the command line; refuses to overwrite an existing key); the agent signs from whatever wallet is at wallet.path.",
+      "consequences": [
+        "The agent can autonomously pay 402 micropayments, bounded by configurable per-payment/hourly/daily/reserve limits enforced in Money (no float drift).",
+        "Every authorized payment is recorded (amount, recipient, ts) — the RCA trail for autonomous money movement (Rule 14).",
+        "Self-custody is explicit: a user can bring their own key, so roboticus is not perceived as custodying funds; the active address is surfaced (wallet show + import confirmation + activation log).",
+        "Removing the hard $1 rail raises the default autonomous ceiling to $100/payment; the gate is fail-closed (no policy => no payment) and the reserve gate is skipped-with-warning when wallet.usdc_address is unset.",
+        "Counting at authorization can over-count if a server never settles; accepted as the conservative direction for a safety budget."
+      ],
+      "relatedNodes": [
+        "wallet-service",
+        "llm-service",
+        "observability-system"
+      ],
+      "relatedFlows": []
+    },
+    {
+      "id": "supervised-process-confinement",
+      "status": "accepted",
+      "title": "Confine supervised child processes via Linux Landlock re-exec shim",
+      "context": "The security package gained Landlock enforcement (sandbox_linux.go: HandleLandlockReexec, the Apply re-exec shim, ApplyLandlock with ABI detection and ENOSYS degradation) but nothing called it — confinement was dead code. roboticus spawns three kinds of child process through the internal/proc seam (MCP stdio servers, the Carbonyl browser, and the embedder sidecar / llama-server) and all ran unconfined.",
+      "decision": "Activate confinement end to end. (1) cmd.Execute calls security.HandleLandlockReexec as its first statement so a process launched as the re-exec shim applies Landlock and execs the real target instead of re-running roboticus; it is a no-op for normal invocations and on non-Linux. (2) core.Config.SandboxConfig maps operator config onto security.SandboxConfig — the roboticus data dir (InstanceDir) is the writable workspace root and sandbox.allowed_paths the additional allow-list — and core.Config.SandboxApplier returns the proc.Options.Sandbox hook (nil when sandboxing is disabled). (3) security.Applier adapts a Sandbox to that hook (whose func(*exec.Cmd) signature has no error return), logging Apply failures and running the child UNCONFINED rather than dropping it. (4) The three spawn sites pass the applier: the MCP ConnectionManager via WithSandbox (wired from the daemon, the mcpstate test path, and the CLI), the embedder sidecar via proc.Options.Sandbox, and the Carbonyl browser via CarbonylConfig.Sandbox.",
+      "consequences": [
+        "On Linux >= 5.13 every supervised child runs with the filesystem read+execute only except /tmp, the data dir, and the operator allow-list — the agent's external subprocesses can no longer write outside their sanctioned roots.",
+        "Confinement is fail-open: an Apply error or an unsupported kernel logs a warning and the child runs UNCONFINED, matching the existing non-Linux posture, so enabling the sandbox never bricks a host.",
+        "The config->sandbox mapping is centralized in core.Config.SandboxApplier; the three spawn sites share one construction point instead of duplicating it.",
+        "The re-exec shim depends on being the first thing cmd.Execute does; moving it after cobra parsing would let a confined child re-run roboticus instead of its target."
+      ],
+      "relatedNodes": [
+        "security-sandbox",
+        "supervised-process-seam",
+        "mcp-system",
+        "daemon-runtime"
+      ],
+      "relatedFlows": [
+        "tool-execution"
+      ]
     }
   ]
 }

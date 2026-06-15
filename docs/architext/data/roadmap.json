@@ -58,21 +58,6 @@
       ]
     },
     {
-      "id": "split-oversized-daemon-files",
-      "title": "Split internal/daemon/daemon.go and daemon_subsystems.go by responsibility (500-line cap)",
-      "summary": "internal/daemon/daemon.go (~1356 lines) and internal/daemon/daemon_subsystems.go (~809 lines) both exceed the project's ~500-line file cap. daemon.go mixes the Daemon struct/lifecycle (New/Start/Stop/RunInteractive), the 12-step subsystem construction sequence, service-manager integration (kardianos), and PID-file handling; daemon_subsystems.go mixes run()'s subsystem startup orchestration with heartbeat builders (treasury/consolidation/maintenance) and cron delivery helpers. Split by responsibility (construction vs lifecycle vs service integration vs heartbeats) following the existing pattern of focused files (config_reload.go, banner.go, pidfile.go). Deferred from the v1.1.0 cycle deliberately: it is a large mechanical refactor touching the daemon boot path mid-release-stabilization, where regression risk outweighs the structural benefit; sequenced after v1.1.0 ships. Surfaced by the file-size convention hook during the 2026-06-10 config hot-reload wiring (which already placed its new logic in a separate file rather than growing the oversized ones).",
-      "kind": "architecture",
-      "status": "planned",
-      "priority": "low",
-      "section": "Architecture debt",
-      "dateAdded": "2026-06-10T00:00:00.000Z",
-      "evidence": [
-        "internal/daemon/daemon.go (~1356 lines vs ~500 cap)",
-        "internal/daemon/daemon_subsystems.go (~809 lines vs ~500 cap)",
-        "go-package-conventions file-size hook findings during commit e110e7b3"
-      ]
-    },
-    {
       "id": "full-codebase-triple-lens-audit",
       "title": "Open the next release with a full triple-lens code audit (architectural mandates + clean-code + clean-architecture)",
       "summary": "Operator-directed (2026-06-10): the comprehensive code audit is parked as a dedicated post-v1.1.0 activity and becomes the FIRST work item of the next release cycle, before any feature scope. The 2026-06-10 partial audit (run mid-release, then deliberately parked) established the baseline: macro-architecture healthy — the Clean-Architecture dependency rule holds and all nine critical mandates (pipeline owns behavior, connectors parse/call/format only, single money seam, authenticated/deduped ingress, no off-pipeline inference, ...) verified compliant with only two LOW documentation nits (the ws.go handleTurnAnalyzeControl entry missing from the off-pipeline exemption registry; a misleading 'APPROVED OFF-PIPELINE' comment on the pipeline-invoked nicknameAdapter). It also surfaced and FIXED two real hot-path bugs (1946890a: wallet nonce-gap liveness on failed broadcast; non-transactional session cascade delete) and removed the last TODO-token false positive (9dc3e29c). The full audit still owed: complete /code-audit protocol over ALL dimensions (documentation accuracy audit, test-coverage quality audit, idempotency sweep beyond ingress/cron/wallet, resource-efficiency, ad-hoc-implementation detection) over the whole tree rather than the hot paths; a full-branch /code-review (CodeRabbit CLI was not installed — decide install + auth, noting diffs are sent to an external API, or substitute the in-repo review agents); and closure of the two LOW exemption-registry doc nits. Remediation of already-known structural findings is tracked separately in split-oversized-daemon-files and decompose-behavioral-core-god-files — this item is the AUDIT itself, which feeds the next release's scope the way the 2026-06-10 partial fed v1.1.0's final fixes. Deferred (not dropped) because mid-release-stabilization is the wrong time for a tree-wide sweep: findings would either churn the frozen release or pile up as unactioned debt; opening the next cycle with it means findings land where they can be scheduled.",
@@ -155,13 +140,14 @@
       "title": "Surface agency proposals that are repeatedly blocked, so a silently-failing subsystem becomes visible",
       "summary": "Recorded 2026-06-09: queue_scheduler_job catch-up proposals for the starved cron jobs were blocked every ~5 minutes with 'candidate action class is not allowed' and never surfaced to the operator despite notification_policy=every_action — the one signal that could have exposed the dead scheduler was silently suppressed. The systemic gap: a blocked agency proposal that recurs is a standing condition the operator should see, not noise to drop. Fix shape: when the same proposal (by candidate identity/scope/action_class) is blocked N consecutive evaluation cycles, emit one operator notification (deduped, not per-tick) describing the standing block and why. Deferred behind cron-scheduler-null-interval-starvation (which removes the specific recorded trigger) and the DB-contention audit; the general observability gap remains real for any future silently-blocked agency intent.",
       "kind": "feature",
-      "status": "planned",
+      "status": "in-progress",
       "priority": "medium",
       "section": "Behavioral robustness",
       "dateAdded": "2026-06-11T00:00:00.000Z",
       "evidence": [
         "production state.db agency_decisions 2026-06-09: queue_scheduler_job disposition=blocked every ~5 min, no operator notification despite notification_policy=every_action",
-        "internal/daemon/daemon_subsystems.go publishAgencyOutcome (notification seam; parked path already notifies once, blocked path does not)"
+        "internal/daemon/daemon_subsystems.go publishAgencyOutcome (notification seam; parked path already notifies once, blocked path does not)",
+        "implemented 2026-06-15: internal/daemon/agency_standing_block.go (in-memory consecutive-block streak tracker keyed by candidate/scope/action_class, threshold=3 cycles, deduped once per episode); internal/daemon/daemon_subsystems.go surfaceStandingBlocks wires it into runAgencyEvaluation and emits one agency.outcome standing_block notification via the existing publishAgencyOutcome seam; tests in internal/daemon/agency_standing_block_test.go"
       ]
     },
     {
