@@ -1,0 +1,306 @@
+// Code organization: part of package daemon, split from daemon_adapters.go (~500-line cap).
+package daemon
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/rs/zerolog/log"
+
+	"roboticus/internal/agent"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/session"
+)
+
+func applyPromptProfileForSession(ctx context.Context, store *db.Store, sess *session.Session, cfg agent.PromptConfig) (agent.PromptConfig, string) {
+	if sess == nil {
+		return cfg, "orchestrator"
+	}
+	sess.SetAgentRole("orchestrator")
+	if sess.AgentName != "" && sess.AgentName != "default" {
+		cfg.AgentName = sess.AgentName
+	}
+	isSubagent, err := db.IsSubagentName(ctx, db.QuerierOrNil(store), sess.AgentID)
+	if err != nil {
+		log.Warn().Err(err).Str("agent_id", sess.AgentID).Msg("subagent role lookup failed, falling back to orchestrator prompt profile")
+		return cfg, "orchestrator"
+	}
+	if !isSubagent {
+		return cfg, "orchestrator"
+	}
+	sess.SetAgentRole("subagent")
+	cfg.IsSubagent = true
+	cfg.Personality = ""
+	cfg.Operator = ""
+	cfg.Directives = ""
+	return cfg, "subagent_minimal"
+}
+
+// buildAgentContext assembles a ContextBuilder with system prompt, PRUNED
+// tool defs, and pipeline-prepared memory. Shared by executorAdapter and
+// streamAdapter.
+//
+// v1.0.6: retriever and store are no longer parameters — see the memory
+// injection block below for why. The pipeline's Stage 8.5 is the single
+// authority for memory preparation; this adapter just reads what the
+// pipeline already wrote to the session.
+//
+// v1.0.6 Rust-parity (tool_search port): the tool set injected into the
+// LLM request is SEMANTICALLY PRUNED against the current user query,
+// not bulk-injected. Matches Rust's roboticus-agent/src/tool_search.rs.
+// Pruning is done ONCE per user request and cached on the
+// ContextBuilder; the ReAct loop reuses the same pruned set for every
+// iteration of that user request.
+//
+// Callers pass embedClient (for query embedding) and toolSearchCfg
+// (pruning knobs: top_k, token_budget, always_include).
+// If embedClient is nil or the embedding call fails, pruning falls
+// back to always_include + the tool set sorted by registration order
+// within budget — callers still get a bounded tool surface, just
+// without query-relevance ranking.
+func buildAgentContext(ctx context.Context, sess *session.Session, store *db.Store, tools *agent.ToolRegistry, embedClient *llm.EmbeddingClient, toolSearchCfg agenttools.ToolSearchConfig, promptCfg agent.PromptConfig, budgetCfg *core.ContextBudgetConfig, cacheCfg *core.CacheConfig) *agent.ContextBuilder {
+	ccfg := agent.DefaultContextConfig()
+	if budgetCfg != nil {
+		ccfg.BudgetConfig = budgetCfg
+	}
+	// Prompt compression gate (SYS-01-005). This remains benchmark-only
+	// on the current runtime: the config wire still exists so controlled
+	// comparison soaks can exercise the live request path, but the
+	// feature is disabled by default and is not recommended for normal
+	// operator-facing use.
+	if cacheCfg != nil {
+		ccfg.PromptCompression = cacheCfg.PromptCompression
+		ccfg.CompressionTargetRatio = cacheCfg.CompressionTargetRatio
+	}
+	ctxBuilder := agent.NewContextBuilder(ccfg)
+
+	selectedDefs, searchStats, searchSource, selectedSet := selectContextTools(ctx, sess, tools, embedClient, toolSearchCfg, ctxBuilder)
+
+	cfg, promptProfile, systemPrompt := buildContextSystemPrompt(ctx, store, sess, promptCfg, selectedDefs, selectedSet)
+	ctxBuilder.SetSystemPrompt(systemPrompt)
+
+	log.Info().
+		Str("agent_name", cfg.AgentName).
+		Str("prompt_profile", promptProfile).
+		Int("personality_len", len(cfg.Personality)).
+		Int("firmware_len", len(cfg.Firmware)).
+		Int("prompt_len", len(systemPrompt)).
+		Int("selected_tool_count", len(selectedDefs)).
+		Str("tool_search_source", searchSource).
+		Int("fallback_tool_defs_before", searchStats.CandidatesConsidered).
+		Int("fallback_tool_defs_after", searchStats.CandidatesSelected).
+		Int("fallback_tool_token_savings", searchStats.TokenSavings).
+		Str("fallback_tool_search_status", searchStats.EmbeddingStatus).
+		Int("tool_names_in_prompt", len(cfg.ToolNames)).
+		Int("tool_catalog_size", len(sess.ToolCatalog())).
+		Bool("memory_ctx_present", sess.MemoryContext() != "").
+		Bool("memory_idx_present", sess.MemoryIndex() != "").
+		Msg("context built for inference")
+
+	injectSessionMemory(ctxBuilder, sess)
+	appendCheckpointRestoreNote(ctx, ctxBuilder, store, sess)
+
+	return ctxBuilder
+}
+
+// selectContextTools resolves the bounded tool surface for the turn and wires
+// it onto ctxBuilder. Primary owner is the pipeline's stageToolPruning
+// (internal/pipeline/pipeline_run_stages.go). When the pipeline ran,
+// `sess.SelectedToolDefs()` is non-nil and carries exactly the set the pipeline
+// chose, annotated on the trace under `tool_search.*`.
+//
+// When a caller bypasses the pipeline (tests that drive the executor adapter
+// directly, or ad-hoc tooling), the session will not have a pruned set. In that
+// case this runs the same ranker inline as a defensive fallback so the tool
+// surface is still bounded — the only thing lost is the pipeline-trace
+// annotation, which is fine for non-pipeline callers.
+//
+// See internal/agent/tools/tool_search.go for the algorithm and config defaults
+// (TopK=15, TokenBudget=4000, MCPPenalty=0.05). Pre-v1.0.6 this path did
+// `tools.ToolDefs()` — bulk injection of all 46 tools (~5886 tokens). Every
+// production turn carried ~47% more context overhead than Rust's pipeline.
+// Closing that regression here; the ownership move to the pipeline stage is
+// tracked in docs/parity-forensics/systems/02-tool-exposure-pruning-and-execution-loop.md.
+func selectContextTools(ctx context.Context, sess *session.Session, tools *agent.ToolRegistry, embedClient *llm.EmbeddingClient, toolSearchCfg agenttools.ToolSearchConfig, ctxBuilder *agent.ContextBuilder) (selectedDefs []llm.ToolDef, searchStats agenttools.ToolSearchStats, searchSource string, selectedSet bool) {
+	if pruned := sess.SelectedToolDefs(); pruned != nil {
+		selectedDefs = pruned
+		searchSource = "pipeline"
+		selectedSet = true
+		ctxBuilder.SetTools(selectedDefs)
+		ctxBuilder.SetToolCatalog(sess.ToolCatalog())
+	} else if tools != nil {
+		query := toolPruningQuery(sess)
+		cfg := toolSearchCfg
+		if len(sess.SourceArtifacts()) > 0 {
+			cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude, "read_file")
+		}
+		var catalog []agenttools.ToolCatalogEntry
+		selectedDefs, catalog, searchStats = agenttools.SelectToolDefsWithCatalog(ctx, tools, embedClient, query, cfg)
+		searchSource = "fallback"
+		selectedSet = true
+		ctxBuilder.SetTools(selectedDefs)
+		ctxBuilder.SetToolCatalog(renderToolCatalog(catalog))
+	}
+	return selectedDefs, searchStats, searchSource, selectedSet
+}
+
+// buildContextSystemPrompt resolves the prompt profile for the session, aligns
+// the prompt-layer tool roster with the structured surface, injects
+// pipeline-owned grounding facts, and assembles the HMAC-boundary-tagged system
+// prompt. Returns the resolved config, the profile name, and the final prompt.
+func buildContextSystemPrompt(ctx context.Context, store *db.Store, sess *session.Session, promptCfg agent.PromptConfig, selectedDefs []llm.ToolDef, selectedSet bool) (agent.PromptConfig, string, string) {
+	cfg, promptProfile := applyPromptProfileForSession(ctx, store, sess, promptCfg)
+	// Keep the prompt-layer roster aligned with the structured tool surface
+	// sent in llm.Request.Tools. Pre-v1.0.6 this block kept the daemon boot's
+	// full registry roster in PromptConfig while the request carried a pruned
+	// set, which told the model about tools it could not actually call.
+	if selectedSet {
+		cfg.ToolNames, cfg.ToolDescs = promptToolSurface(selectedDefs)
+	}
+	cfg.CapabilitySummary = buildCapabilitySummary(
+		ctx,
+		store,
+		cfg,
+		selectedDefs,
+		latestUserMessageContent(sess),
+	)
+	// Configured-access facts are pipeline-owned (stagePrepareInference) and
+	// carried on the session; the prompt injects them as model-facing grounding
+	// for integration-access turns. They are never the user-facing answer.
+	cfg.ConfiguredAccessSummary = sess.ConfiguredAccessSummary()
+	cfg.InspectionTarget = sess.InspectionTargetSummary()
+	cfg.FailedSources = sess.PriorFailedSourcesSummary()
+	cfg.DestinationTarget = sess.DestinationTargetSummary()
+	cfg.ToolProfile = sess.TurnToolProfile()
+	cfg.ProofObligations = buildTurnProofObligations(sess, selectedDefs)
+	systemPrompt := agent.BuildSystemPrompt(cfg)
+
+	// HMAC trust boundary: wrap system prompt so model output verification
+	// can detect forged prompt injections (Rust parity).
+	if len(cfg.BoundaryKey) > 0 {
+		systemPrompt = agent.TagContent(systemPrompt, cfg.BoundaryKey)
+		// Sanity check: verify immediately after injection (matches Rust).
+		if _, ok := agent.VerifyHMACBoundary(systemPrompt, cfg.BoundaryKey); !ok {
+			log.Error().Msg("HMAC boundary verification failed immediately after injection")
+		}
+	}
+	return cfg, promptProfile, systemPrompt
+}
+
+// injectSessionMemory serves the pipeline-prepared memory context, memory
+// index, and hippocampus summary onto ctxBuilder.
+//
+// Memory injection is pipeline-owned. The pipeline's Stage 8.5
+// (internal/pipeline/pipeline_run_stages.go, stageMemoryRetrieval) is the
+// single authority for preparing memory context + memory index on the session.
+// By the time this runs (inside the pipeline's inference stage), Stage 8.5 has
+// already:
+//
+//   - populated MemoryIndex unconditionally (the recall handle that the
+//     model uses for on-demand lookups; always present, even when no
+//     retrieval was run, so the model can call recall_memory(id))
+//   - populated MemoryContext IFF retrieval strategy != "none" (working
+//     memory + ambient + filtered tiered evidence); empty means the
+//     strategy decided no retrieval was useful for this turn
+//
+// Pre-v1.0.6 this had a FALLBACK path that reconstructed both if the session
+// fields were empty (RetrieveDirectOnly + BuildMemoryIndex inline). The v1.0.6
+// architecture audit flagged that fallback as a "pipeline is single behavioral
+// authority" violation — when Stage 8.5 decided "no retrieval needed" for an
+// early-turn simple request, the fallback ignored that decision and retrieved
+// anyway. That's split-brain: two code paths producing memory, one outside the
+// pipeline. The fix is to trust the pipeline's output verbatim and serve
+// whatever it prepared (including empty).
+//
+// Rust architecture (retrieval.rs lines 235-258):
+//
+//	"Memory = index, not storage. Only working memory and recent activity
+//	are injected directly (cheap, session-scoped, always relevant).
+//	All other tiers are index-only — the model calls recall_memory(id)
+//	to fetch full content on demand."
+//
+// CRITICAL: Do NOT inject full episodic/semantic/procedural/relationship
+// content. If the model sees a blob of "memories" it assumes that's everything
+// and never calls recall_memory — leading to confabulation when the topic isn't
+// in the injected block.
+//
+// Hippocampus summary: pipeline-owned (stageHippocampusSummary). When present,
+// it joins the assembled system-prompt stream as an additional ambient note so
+// the model knows which agent-owned tables, knowledge sources, and system
+// tables are available without having to call get_memory_stats or a registry
+// tool every turn. Matches Rust parity (context_builder.rs:356-369). Consumers
+// that bypass the pipeline (non-pipeline test paths) will see an empty summary
+// here; injection is gated on non-empty so there's no risk of an empty system
+// message reaching the model.
+func injectSessionMemory(ctxBuilder *agent.ContextBuilder, sess *session.Session) {
+	if memCtx := sess.MemoryContext(); memCtx != "" {
+		ctxBuilder.SetMemory(memCtx)
+	}
+	if memIdx := sess.MemoryIndex(); memIdx != "" {
+		ctxBuilder.SetMemoryIndex(memIdx)
+	}
+	if hippo := sess.HippocampusSummary(); hippo != "" {
+		ctxBuilder.AppendSystemNote(hippo)
+	}
+}
+
+func appendCheckpointRestoreNote(ctx context.Context, ctxBuilder *agent.ContextBuilder, store *db.Store, sess *session.Session) {
+	if store == nil || sess == nil || strings.TrimSpace(sess.ID) == "" {
+		return
+	}
+	rec, err := db.NewCheckpointRepository(store).LoadLatestRecord(ctx, sess.ID)
+	if err != nil || rec == nil {
+		return
+	}
+	note := formatCheckpointRestoreNote(*rec)
+	if note == "" {
+		return
+	}
+	ctxBuilder.AppendSystemNote(note)
+}
+
+func formatCheckpointRestoreNote(rec db.CheckpointRecord) string {
+	const summaryCap = 1200
+	const tasksCap = 400
+	const digestCap = 400
+
+	summary := strings.TrimSpace(rec.MemorySummary)
+	digest := strings.TrimSpace(rec.ConversationDigest)
+	tasks := strings.TrimSpace(rec.ActiveTasks)
+	if summary == "" && digest == "" && tasks == "" {
+		return ""
+	}
+
+	var parts []string
+	if summary != "" {
+		header := "Session checkpoint restore"
+		if rec.TurnCount > 0 {
+			header = fmt.Sprintf("Session checkpoint restore (turn_count=%d)", rec.TurnCount)
+		}
+		parts = append(parts, header+": "+truncateForNote(summary, summaryCap))
+	} else if rec.TurnCount > 0 {
+		parts = append(parts, fmt.Sprintf("Session checkpoint restore (turn_count=%d)", rec.TurnCount))
+	}
+	if tasks != "" {
+		parts = append(parts, "Active tasks: "+truncateForNote(tasks, tasksCap))
+	}
+	if digest != "" {
+		parts = append(parts, "Conversation digest: "+truncateForNote(digest, digestCap))
+	}
+	return "[Checkpoint Restore]\n" + strings.Join(parts, "\n")
+}
+
+func truncateForNote(s string, max int) string {
+	s = strings.Join(strings.Fields(strings.TrimSpace(s)), " ")
+	if max <= 0 || len(s) <= max {
+		return s
+	}
+	if max <= 3 {
+		return s[:max]
+	}
+	return s[:max-3] + "..."
+}

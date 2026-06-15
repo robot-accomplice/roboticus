@@ -1,0 +1,86 @@
+package api
+
+import (
+	"context"
+	"sync/atomic"
+
+	"roboticus/internal/agent/tools"
+	"roboticus/internal/api/routes"
+	"roboticus/internal/browser"
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/mcp"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/plugin"
+)
+
+// AppState holds all shared state for the API server.
+type AppState struct {
+	Store                    *db.Store
+	Pipeline                 pipeline.Runner          // connectors must depend on the interface, not *pipeline.Pipeline
+	StreamFinalizer          pipeline.StreamFinalizer // post-stream work (Rule 7.2 parity)
+	LLM                      *llm.Service
+	Embeddings               *llm.EmbeddingClient
+	embeddingTier            atomic.Pointer[llm.EmbeddingTier] // honest post-probe tier; hot-swapped on reprovision
+	ReprovisionEmbedder      func(context.Context) (llm.EmbeddingTier, error)
+	Config                   *core.Config
+	ConfigPath               string
+	Keystore                 *core.Keystore
+	EventBus                 *EventBus
+	Approvals                routes.ApprovalService
+	Tools                    *tools.Registry
+	MCP                      *mcp.ConnectionManager
+	MCPGateway               *mcp.Gateway // serves the agent's tools to external MCP clients
+	Plugins                  *plugin.Registry
+	Browser                  *browser.Browser
+	TelegramWebhook          routesTelegramWebhook
+	WhatsAppWebhook          routesWhatsAppWebhook
+	InboundMessages          routesInboundMessageClaimer
+	ReloadSkills             func(context.Context) error
+	ApplyAgencyRuntimeConfig func(context.Context, core.AgencyConfig) (map[string]any, error)
+}
+
+// SetEmbeddingTier stores the post-probe embedding tier for the status surfaces.
+// Safe to call at runtime (e.g. after reprovisioning) concurrently with reads.
+func (s *AppState) SetEmbeddingTier(t llm.EmbeddingTier) { s.embeddingTier.Store(&t) }
+
+// CurrentEmbeddingTier returns the live embedding tier, or a zero (fallback)
+// value before one has been set. Callers must read it per-request, not capture
+// it at route registration, so a reprovision is reflected immediately.
+func (s *AppState) CurrentEmbeddingTier() llm.EmbeddingTier {
+	if p := s.embeddingTier.Load(); p != nil {
+		return *p
+	}
+	return llm.EmbeddingTier{}
+}
+
+type routesWebhookBatchParser interface {
+	ProcessWebhookBatch(data []byte) ([]channel.InboundMessage, error)
+}
+
+type routesTelegramWebhook interface {
+	routesWebhookBatchParser
+	ValidateWebhookSecret(secret string) bool
+}
+
+type routesInboundMessageClaimer interface {
+	ClaimInboundMessage(ctx context.Context, platform, chatID, messageID string) (bool, error)
+}
+
+type routesWhatsAppWebhook interface {
+	routesWebhookBatchParser
+	VerifyWebhook(mode, token, challenge string) (string, bool)
+	ValidateWebhookSignature(body []byte, signature string) bool
+}
+
+// configuredAgentID returns the agent id the instance is configured as, used to
+// normalize cron-job agent_id at creation time. Empty when config is absent
+// (the normalization then leaves the supplied agent_id untouched).
+func configuredAgentID(state *AppState) string {
+	if state == nil || state.Config == nil {
+		return ""
+	}
+	return state.Config.Agent.ID
+}

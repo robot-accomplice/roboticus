@@ -1,0 +1,313 @@
+package daemon
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/rs/zerolog/log"
+
+	"roboticus/internal/agency"
+	"roboticus/internal/agent"
+	"roboticus/internal/agent/memory"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/agent/skills"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/api"
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/mcp"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/plugin"
+	"roboticus/internal/update"
+)
+
+// bootSteps is the total number of boot phases reported through bootStep —
+// the denominator in the "[startup N/12]" progress sequence. Package-level so
+// the phase builders (daemon_phases.go / daemon_build.go) report against the
+// same total.
+const bootSteps = 12
+
+// telegramWebhookProcessor / whatsAppWebhookProcessor are the webhook surfaces
+// the channel adapters expose to api.AppState. They are interfaces (not the
+// concrete adapters) so that an absent adapter stays a nil interface — which is
+// what the webhook routes check for — rather than a non-nil interface wrapping
+// a nil pointer.
+type telegramWebhookProcessor interface {
+	ProcessWebhookBatch(data []byte) ([]channel.InboundMessage, error)
+	ValidateWebhookSecret(secret string) bool
+}
+
+type whatsAppWebhookProcessor interface {
+	ProcessWebhookBatch(data []byte) ([]channel.InboundMessage, error)
+	VerifyWebhook(mode, token, challenge string) (string, bool)
+	ValidateWebhookSignature(body []byte, signature string) bool
+}
+
+// daemonBuilder accumulates the subsystems constructed during New()'s 12-step
+// boot sequence. Each phase* method populates fields that later phases consume;
+// New() drives them in order and finish() assembles the *Daemon. Holding the
+// in-progress state here (rather than as New() locals) keeps every phase small
+// and lets the AppState closures capture the builder so they can reach the
+// daemonRef and appState that are only finalized at the end of boot.
+type daemonBuilder struct {
+	cfg  *core.Config
+	opts BootOptions
+
+	startupStart time.Time
+	ready        bool
+
+	store         *db.Store
+	bgWorker      *core.BackgroundWorker
+	errBus        *core.ErrorBus
+	errBusCancel  context.CancelFunc
+	ks            *core.Keystore
+	llmSvc        *llm.Service
+	injection     *agent.InjectionDetector
+	tools         *agent.ToolRegistry
+	policyEngine  *policy.Engine
+	memMgr        *memory.Manager
+	retriever     *memory.Retriever
+	skillInv      *skillInventory
+	skillMatcher  *skills.Matcher
+	basePromptCfg agent.PromptConfig
+
+	router          *channel.Router
+	telegramWebhook telegramWebhookProcessor
+	whatsAppWebhook whatsAppWebhookProcessor
+
+	embedClient *llm.EmbeddingClient
+	embedTier   llm.EmbeddingTier
+
+	toolSearchCfg  agenttools.ToolSearchConfig
+	approvalMgr    *policy.ApprovalManager
+	eventBus       *api.EventBus
+	pipe           *pipeline.Pipeline
+	mcpMgr         *mcp.ConnectionManager
+	pluginRegistry *plugin.Registry
+	inboundDeduper *db.InboundReceiptRepository
+
+	appState  *api.AppState
+	agencySvc *agency.Service
+	daemonRef *Daemon
+}
+
+// New creates a daemon with all subsystems wired together.
+// Initialization follows Rust's 12-step bootstrap sequence with structured
+// phase logging for each major subsystem. The work is decomposed onto
+// daemonBuilder phase methods; New() is the ordered orchestrator.
+func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
+	b := &daemonBuilder{cfg: cfg, opts: opts, startupStart: time.Now()}
+
+	// Initialize theme from CLI flags before any output.
+	initBootTheme(opts)
+
+	// Suppress structured logging during boot so the styled boot steps are not
+	// interleaved with JSON/console log lines (Rust parity: enable_stderr_logging
+	// is called only after "Ready"). Restored when boot returns.
+	defer core.SuppressLogging()()
+
+	printBanner()
+
+	b.phaseConfig()
+	if err := b.phaseDatabase(); err != nil {
+		return nil, err
+	}
+	if err := b.phaseWallet(); err != nil {
+		return nil, err
+	}
+	b.phaseInfra()
+	// Once the error bus and store exist, any early return must cancel the bus
+	// context and close the store unless boot completes (ready=true). Installed
+	// here — after phaseInfra — so b.errBusCancel/b.store are non-nil.
+	defer func() {
+		if b.ready {
+			return
+		}
+		b.errBusCancel()
+		_ = b.store.Close()
+	}()
+
+	if err := b.phaseLLM(); err != nil {
+		return nil, err
+	}
+	b.activateX402()
+	b.phaseTools()
+	b.phasePolicyMemory()
+	if err := b.phaseSkills(); err != nil {
+		return nil, err
+	}
+	b.phaseChannels()
+	b.phaseEmbeddings()
+	b.phasePipeline()
+	if err := b.phaseSupport(); err != nil {
+		return nil, err
+	}
+	b.phaseVetMemory()
+	return b.finish()
+}
+
+// ── Phase 1: Configuration ──────────────────────────────────────────────────
+func (b *daemonBuilder) phaseConfig() {
+	bootStep(1, bootSteps, "Loading configuration")
+	bootDetail("agent", b.cfg.Agent.Name)
+	bootDetail("workspace", b.cfg.Agent.Workspace)
+}
+
+// ── Phase 2: Database ───────────────────────────────────────────────────────
+func (b *daemonBuilder) phaseDatabase() error {
+	store, err := db.Open(b.cfg.Database.Path)
+	if err != nil {
+		return fmt.Errorf("daemon: open database: %w", err)
+	}
+	b.store = store
+	bootStep(2, bootSteps, "Database initialized")
+	if b.cfg.Database.Path == ":memory:" {
+		bootDetail("mode", "in-memory (ephemeral)")
+	} else {
+		bootDetail("path", b.cfg.Database.Path)
+		bootDetail("mode", "WAL (persistent)")
+	}
+	log.Info().Str("path", b.cfg.Database.Path).Msg("[startup 2/12] database initialized")
+	return nil
+}
+
+// ── Phase 3: Wallet verification (Rust parity) ──────────────────────────────
+func (b *daemonBuilder) phaseWallet() error {
+	if err := verifyWalletConnectivity(context.Background(), b.cfg); err != nil {
+		// The ready-guard defer is not installed until phaseInfra, so close the
+		// store directly on this early-return path.
+		_ = b.store.Close()
+		return fmt.Errorf("daemon: wallet verification: %w", err)
+	}
+	bootStep(3, bootSteps, "Wallet service ready")
+	bootDetail("chain", fmt.Sprintf("chain_id=%d", b.cfg.Wallet.ChainID))
+	bootDetail("rpc", b.cfg.Wallet.RPCURL)
+	log.Info().Str("endpoint", b.cfg.Wallet.RPCURL).Msg("[startup 3/12] wallet service verified")
+	return nil
+}
+
+// phaseInfra builds the shared background worker, the centralized error bus
+// (whose cancel funds the ready-guard defer in New), and opens the keystore so
+// LLM providers can resolve API keys from it. (Boot phase 4 infrastructure.)
+func (b *daemonBuilder) phaseInfra() {
+	b.bgWorker = core.NewBackgroundWorker(32)
+
+	// Centralized error bus — all subsystems report errors here instead of
+	// silently discarding them. Subscribers log, count, and surface errors.
+	errBusCtx, errBusCancel := context.WithCancel(context.Background())
+	logSub := &core.LogSubscriber{}
+	metricSub := core.NewMetricSubscriber()
+	ringBufSub := core.NewRingBufferSubscriber(1000)
+	b.errBus = core.NewErrorBus(errBusCtx, 256, logSub, metricSub, ringBufSub)
+	// errBusCancel stored in Daemon struct for shutdown ordering.
+	b.errBusCancel = errBusCancel
+
+	// Open keystore early so LLM providers can resolve API keys from it.
+	ks, ksErr := core.OpenKeystoreMachineForConfig(b.cfg)
+	if ksErr != nil {
+		log.Warn().Err(ksErr).Msg("keystore: failed to open, provider key management unavailable")
+	}
+	b.ks = ks
+}
+
+// ── Phase 4: LLM service ────────────────────────────────────────────────────
+func (b *daemonBuilder) phaseLLM() error {
+	llmSvc, err := buildLLMService(b.cfg, b.store, b.ks, b.bgWorker, b.errBus)
+	if err != nil {
+		return err
+	}
+	b.llmSvc = llmSvc
+	return nil
+}
+
+// activateX402 activates autonomous x402 micropayments when a wallet + RPC are
+// configured. The agent signs from whatever wallet is at wallet.path — a
+// user-imported (self-custody) key or the managed one — gated by the
+// TreasuryPolicy and recorded to the spend ledger.
+func (b *daemonBuilder) activateX402() {
+	activateX402Payments(b.cfg, b.ks, b.store, b.llmSvc)
+}
+
+// ── Phase 5: Identity + Tools ───────────────────────────────────────────────
+func (b *daemonBuilder) phaseTools() {
+	b.injection = agent.NewInjectionDetector()
+	b.tools = agent.NewToolRegistry()
+	registerBuiltinTools(b.tools, b.cfg, b.store, b.ks)
+}
+
+// ── Phase 6: Policy + Memory ────────────────────────────────────────────────
+func (b *daemonBuilder) phasePolicyMemory() {
+	b.policyEngine, b.memMgr, b.retriever = buildPolicyAndMemory(b.cfg, b.store)
+}
+
+// ── Phase 7: Skills ─────────────────────────────────────────────────────────
+func (b *daemonBuilder) phaseSkills() error {
+	skillInv, skillMatcher, basePromptCfg, err := buildSkillsAndPrompt(b.cfg, b.store, b.tools)
+	if err != nil {
+		return err
+	}
+	b.skillInv, b.skillMatcher, b.basePromptCfg = skillInv, skillMatcher, basePromptCfg
+	return nil
+}
+
+// ── Phase 9: Embeddings ─────────────────────────────────────────────────────
+func (b *daemonBuilder) phaseEmbeddings() {
+	b.embedClient, b.embedTier = buildEmbeddings(b.cfg, b.store, b.llmSvc, b.memMgr, b.retriever)
+}
+
+// ── Phase 11.5: Working Memory Vet ──────────────────────────────────────────
+// Vet persisted working memory — discard stale/low-value entries, retain goals
+// and active decisions. Like waking up after sleep.
+func (b *daemonBuilder) phaseVetMemory() {
+	vetCtx, vetCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	vetResult := b.memMgr.VetWorkingMemory(vetCtx, memory.DefaultVetConfig())
+	vetCancel()
+	if vetResult.Retained > 0 || vetResult.Discarded > 0 {
+		log.Info().Int("retained", vetResult.Retained).Int("discarded", vetResult.Discarded).
+			Msg("working memory vetted on startup")
+	}
+
+	// v1.0.6 self-audit P1-J: best-effort sweep of stale
+	// <roboticus>.old* sidecars left behind by Windows self-updates
+	// whose MoveFileExW delete-on-reboot failed (privilege revoked,
+	// reboot never happened). Runs once per boot. The 24h minimum
+	// age discipline protects in-flight rollback windows. Unix
+	// doesn't produce these sidecars so this is a no-op there.
+	update.SweepStaleUpdateSidecarsAuto()
+}
+
+// ── Phase 12: Complete ──────────────────────────────────────────────────────
+// finish marks boot ready (disarming the cleanup defer) and assembles the
+// *Daemon from the constructed subsystems.
+func (b *daemonBuilder) finish() (*Daemon, error) {
+	log.Info().Int64("startup_ms", time.Since(b.startupStart).Milliseconds()).Msg("[startup 12/12] daemon initialization complete")
+
+	b.ready = true
+	b.daemonRef = &Daemon{
+		cfg:                b.cfg,
+		configPath:         b.opts.ConfigPath,
+		store:              b.store,
+		llm:                b.llmSvc,
+		pipe:               b.pipe,
+		router:             b.router,
+		appState:           b.appState,
+		eventBus:           b.eventBus,
+		inboundDeduper:     b.inboundDeduper,
+		bgWorker:           b.bgWorker,
+		errBus:             b.errBus,
+		embedClient:        b.embedClient,
+		memMgr:             b.memMgr,
+		skillInv:           b.skillInv,
+		agencySvc:          b.agencySvc,
+		standingBlockState: newStandingBlockTracker(),
+		agencyRunner:       b.pipe,
+		configWatcher:      newDaemonConfigWatcher(b.opts.ConfigPath, b.eventBus),
+		startupStart:       b.startupStart,
+		errBusCancel:       b.errBusCancel,
+		pidFilePath:        PIDFilePath(b.cfg),
+	}
+	return b.daemonRef, nil
+}

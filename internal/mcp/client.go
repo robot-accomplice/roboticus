@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os/exec"
 	"sync"
 	"sync/atomic"
 
@@ -90,8 +91,10 @@ type StdioTransport struct {
 
 // NewStdioTransport spawns a subprocess and connects via JSON-RPC over stdio.
 // The child's env is the parent environment merged with env overrides, and its
-// stderr is captured into a bounded ring — both owned by proc.Start.
-func NewStdioTransport(command string, args []string, env map[string]string) (*StdioTransport, error) {
+// stderr is captured into a bounded ring — both owned by proc.Start. sandbox,
+// when non-nil, confines the child before it starts (built from config via
+// core.Config.SandboxApplier); a nil sandbox leaves the child unconfined.
+func NewStdioTransport(command string, args []string, env map[string]string, sandbox func(*exec.Cmd)) (*StdioTransport, error) {
 	p, err := proc.Start(context.Background(), proc.Options{
 		Command:     command,
 		Args:        args,
@@ -99,6 +102,7 @@ func NewStdioTransport(command string, args []string, env map[string]string) (*S
 		Stdin:       true,
 		Stdout:      true,
 		StderrLimit: stderrBufferLimit,
+		Sandbox:     sandbox,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("mcp stdio: %w", err)
@@ -168,8 +172,8 @@ func newConnection(name string, transport Transport) *Connection {
 // to re-run the child manually under strace / dtruss to see what
 // actually went wrong. With the diagnostic appended, a missing
 // dependency or version mismatch is visible in the original error.
-func ConnectStdio(ctx context.Context, name, command string, args []string, env map[string]string) (*Connection, error) {
-	transport, err := NewStdioTransport(command, args, env)
+func ConnectStdio(ctx context.Context, name, command string, args []string, env map[string]string, sandbox func(*exec.Cmd)) (*Connection, error) {
+	transport, err := NewStdioTransport(command, args, env, sandbox)
 	if err != nil {
 		return nil, err
 	}

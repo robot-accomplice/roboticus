@@ -20,3 +20,9 @@ func newPlatformSandbox(cfg SandboxConfig) Sandbox {
 	})
 	return &noopSandbox{}
 }
+
+// HandleLandlockReexec is the Landlock re-exec shim entry point. Landlock is a
+// Linux-only LSM, so on other platforms there is no shim and this is a no-op —
+// it exists for cross-platform call sites that invoke it unconditionally at
+// process start.
+func HandleLandlockReexec() {}

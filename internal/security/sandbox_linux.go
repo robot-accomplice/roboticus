@@ -3,57 +3,99 @@
 package security
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"os/exec"
-	"syscall"
+	"strings"
 	"unsafe"
 
 	"github.com/rs/zerolog/log"
+	"golang.org/x/sys/unix"
 )
 
-// oPath is O_PATH (0x200000), needed for Landlock path-beneath rules.
-// Not exported by Go's syscall package; defined in Linux kernel since 2.6.39.
-const oPath = 0x200000
+// Landlock enforcement on Linux.
+//
+// Landlock filesystem restrictions can only be installed on the *current*
+// thread/process and are then inherited across execve. Go's exec.Cmd gives no
+// hook that runs in the child between fork and exec, so a process cannot confine
+// the children it spawns directly. The portable pattern is a re-exec shim: the
+// child is launched as `/proc/self/exe <sentinel> -- <realcmd> <args...>`, that
+// short-lived re-exec applies Landlock to itself, then execs the real target,
+// which inherits the confinement. HandleLandlockReexec implements the shim side
+// and must be invoked at process start before any command parsing.
 
-// Landlock syscall numbers (ABI v1, kernel 5.13+).
+// reexecSentinel is the first argument that marks a process as a Landlock
+// re-exec shim. It is intentionally unlikely to collide with a real subcommand.
+const reexecSentinel = "__roboticus_landlock_exec"
+
+// Env keys carrying the policy from the parent to the re-exec shim. The shim
+// reads these (not flags) so the policy never appears in the target's argv.
 const (
-	sysLandlockCreateRuleset = 444
-	sysLandlockAddRule       = 445
-	sysLandlockRestrictSelf  = 446
-	landlockRulePathBeneath  = 1
+	envSandboxWorkspace = "ROBOTICUS_SANDBOX_WORKSPACE"
+	envSandboxAllowed   = "ROBOTICUS_SANDBOX_ALLOWED" // newline-separated paths
 )
 
-// Landlock filesystem access flags.
-const (
-	accessFSExecute    uint64 = 1 << 0
-	accessFSWriteFile  uint64 = 1 << 1
-	accessFSReadFile   uint64 = 1 << 2
-	accessFSReadDir    uint64 = 1 << 3
-	accessFSRemoveDir  uint64 = 1 << 4
-	accessFSRemoveFile uint64 = 1 << 5
-	accessFSMakeChar   uint64 = 1 << 6
-	accessFSMakeDir    uint64 = 1 << 7
-	accessFSMakeReg    uint64 = 1 << 8
-	accessFSMakeSock   uint64 = 1 << 9
-	accessFSMakeFifo   uint64 = 1 << 10
-	accessFSMakeBlock  uint64 = 1 << 11
-	accessFSMakeSym    uint64 = 1 << 12
+// pathSep separates allowed paths in envSandboxAllowed. Newline cannot appear in
+// a filesystem path component, so it is a safe in-band separator.
+const pathSep = "\n"
 
-	allReadAccess  = accessFSExecute | accessFSReadFile | accessFSReadDir
-	allWriteAccess = accessFSWriteFile | accessFSRemoveDir | accessFSRemoveFile |
-		accessFSMakeChar | accessFSMakeDir | accessFSMakeReg |
-		accessFSMakeSock | accessFSMakeFifo | accessFSMakeBlock | accessFSMakeSym
-	allAccess = allReadAccess | allWriteAccess
-)
+// prSetNoNewPrivs is PR_SET_NO_NEW_PRIVS; required before landlock_restrict_self
+// for an unprivileged process. Not exported by x/sys/unix as a prctl helper here.
+const prSetNoNewPrivs = 38
 
-type landlockRulesetAttr struct {
-	handledAccessFS  uint64
-	handledAccessNet uint64
+// landlockABIVersion queries the kernel for the highest supported Landlock ABI
+// version via landlock_create_ruleset(NULL, 0, LANDLOCK_CREATE_RULESET_VERSION).
+// Returns (version, nil) on success, or a wrapped errno — notably ENOSYS when
+// the syscall is absent (kernel < 5.13 or Landlock not compiled in).
+func landlockABIVersion() (int, error) {
+	ret, _, errno := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET,
+		0, 0, unix.LANDLOCK_CREATE_RULESET_VERSION)
+	if errno != 0 {
+		return 0, fmt.Errorf("landlock: query ABI version: %w", errno)
+	}
+	return int(ret), nil
 }
 
-type landlockPathBeneathAttr struct {
-	allowedAccess uint64
-	parentFd      int32
+// accessByABI returns the filesystem access-rights mask the kernel actually
+// understands at the given ABI version. Requesting an access bit the running
+// kernel does not support makes landlock_add_rule fail with EINVAL, so the mask
+// must be clamped to the detected ABI. New bits were added in later ABIs:
+//
+//	ABI 1: base rights (execute, read/write file, read dir, make/remove ...)
+//	ABI 2: + REFER
+//	ABI 3: + TRUNCATE
+//	ABI 4: + IOCTL_DEV (net rights also appear but we restrict files only)
+//
+// We never *handle* an access we cannot enforce, and we never *allow* an access
+// we did not handle, so clamping keeps both the ruleset and the per-path rules
+// consistent at whatever ABI is present.
+func accessByABI(abi int) (read, write uint64) {
+	read = unix.LANDLOCK_ACCESS_FS_EXECUTE |
+		unix.LANDLOCK_ACCESS_FS_READ_FILE |
+		unix.LANDLOCK_ACCESS_FS_READ_DIR
+
+	write = unix.LANDLOCK_ACCESS_FS_WRITE_FILE |
+		unix.LANDLOCK_ACCESS_FS_REMOVE_DIR |
+		unix.LANDLOCK_ACCESS_FS_REMOVE_FILE |
+		unix.LANDLOCK_ACCESS_FS_MAKE_CHAR |
+		unix.LANDLOCK_ACCESS_FS_MAKE_DIR |
+		unix.LANDLOCK_ACCESS_FS_MAKE_REG |
+		unix.LANDLOCK_ACCESS_FS_MAKE_SOCK |
+		unix.LANDLOCK_ACCESS_FS_MAKE_FIFO |
+		unix.LANDLOCK_ACCESS_FS_MAKE_BLOCK |
+		unix.LANDLOCK_ACCESS_FS_MAKE_SYM
+
+	if abi >= 2 {
+		write |= unix.LANDLOCK_ACCESS_FS_REFER
+	}
+	if abi >= 3 {
+		write |= unix.LANDLOCK_ACCESS_FS_TRUNCATE
+	}
+	if abi >= 4 {
+		read |= unix.LANDLOCK_ACCESS_FS_IOCTL_DEV
+	}
+	return read, write
 }
 
 type linuxSandbox struct {
@@ -64,110 +106,177 @@ func newPlatformSandbox(cfg SandboxConfig) Sandbox {
 	return &linuxSandbox{cfg: cfg}
 }
 
+// Available reports whether the running kernel supports Landlock at all.
 func (s *linuxSandbox) Available() bool {
-	// Test if Landlock is available by attempting to create a ruleset.
-	attr := landlockRulesetAttr{handledAccessFS: allAccess}
-	fd, _, errno := syscall.Syscall(sysLandlockCreateRuleset,
-		uintptr(unsafe.Pointer(&attr)), unsafe.Sizeof(attr), 0)
-	if errno != 0 {
-		return false
-	}
-	_ = syscall.Close(int(fd))
-	return true
+	v, err := landlockABIVersion()
+	return err == nil && v > 0
 }
 
+// Apply rewrites cmd to run under the Landlock re-exec shim: the same roboticus
+// binary is launched with the sentinel argument and the real command appended
+// after "--"; the policy travels in the environment. The shim (HandleLandlockReexec)
+// applies Landlock to itself and execs the real target, which inherits the
+// confinement. On a kernel without Landlock the shim degrades to a plain exec,
+// so wrapping is always safe.
 func (s *linuxSandbox) Apply(cmd *exec.Cmd) error {
-	// Landlock must be applied in the child process via SysProcAttr.
-	// We use the pre-exec hook to set up confinement.
-	cmd.SysProcAttr = &syscall.SysProcAttr{}
+	self, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("sandbox: resolve self executable: %w", err)
+	}
 
-	workspace := s.cfg.WorkspaceDir
-	allowedPaths := s.cfg.AllowedPaths
+	// Resolve the target command to an absolute path now, while the parent is
+	// still unconfined, so the shim execs an explicit binary rather than
+	// re-running a PATH lookup under restrictions.
+	target := cmd.Path
+	if target == "" {
+		target = cmd.Args[0]
+	}
 
-	// The actual Landlock setup runs in the child before exec.
-	origEnv := cmd.Env
-	cmd.Env = append(origEnv,
-		"ROBOTICUS_SANDBOX=landlock",
-		fmt.Sprintf("ROBOTICUS_SANDBOX_WORKSPACE=%s", workspace),
+	// New argv: <self> <sentinel> -- <target> <original args...>.
+	// cmd.Args[0] is the target's own argv[0]; preserve it for the child.
+	rewritten := append([]string{self, reexecSentinel, "--", target}, cmd.Args[1:]...)
+	cmd.Path = self
+	cmd.Args = rewritten
+
+	allowed := strings.Join(s.cfg.AllowedPaths, pathSep)
+	base := cmd.Env
+	if base == nil {
+		base = os.Environ()
+	}
+	cmd.Env = append(base,
+		envSandboxWorkspace+"="+s.cfg.WorkspaceDir,
+		envSandboxAllowed+"="+allowed,
 	)
 
 	log.Debug().
-		Str("workspace", workspace).
-		Int("allowed_paths", len(allowedPaths)).
-		Msg("Landlock sandbox configured for child process")
-
+		Str("workspace", s.cfg.WorkspaceDir).
+		Int("allowed_paths", len(s.cfg.AllowedPaths)).
+		Msg("Landlock re-exec shim configured for child process")
 	return nil
 }
 
-// ApplyLandlock applies Landlock filesystem restrictions in the current process.
-// This is called from the child process pre-exec context.
-// Policy: read-only root, full access to /tmp, workspace, and allowed paths.
+// HandleLandlockReexec is the shim entry point. If the current process was
+// launched as a Landlock re-exec child (argv[1] == sentinel), it applies the
+// inherited policy to itself and execs the real target — this call never
+// returns on success. Otherwise it returns immediately and is a no-op, so it is
+// safe to invoke unconditionally at the very start of main().
+func HandleLandlockReexec() {
+	if len(os.Args) < 2 || os.Args[1] != reexecSentinel {
+		return
+	}
+	// Layout: <self> <sentinel> -- <target> <args...>
+	if len(os.Args) < 4 || os.Args[2] != "--" {
+		fmt.Fprintln(os.Stderr, "landlock shim: malformed re-exec invocation")
+		os.Exit(127)
+	}
+	target := os.Args[3]
+	argv := os.Args[3:] // argv[0] = target's own argv[0]
+
+	workspace := os.Getenv(envSandboxWorkspace)
+	var allowed []string
+	if raw := os.Getenv(envSandboxAllowed); raw != "" {
+		allowed = strings.Split(raw, pathSep)
+	}
+
+	if err := ApplyLandlock(workspace, allowed); err != nil {
+		// ENOSYS / unsupported ABI: the kernel cannot enforce Landlock. Degrade
+		// to an unconfined exec rather than failing the child outright, matching
+		// the warn-UNCONFINED posture on platforms without a sandbox. Any other
+		// error is a real enforcement failure and must abort — running the target
+		// unconfined when confinement was demanded would be a silent security
+		// downgrade.
+		if errors.Is(err, unix.ENOSYS) {
+			log.Warn().Err(err).Msg("Landlock unsupported on this kernel — child runs UNCONFINED")
+		} else {
+			fmt.Fprintf(os.Stderr, "landlock shim: %v\n", err)
+			os.Exit(126)
+		}
+	}
+
+	// Confinement (if applied) is inherited across execve.
+	if err := unix.Exec(target, argv, os.Environ()); err != nil {
+		fmt.Fprintf(os.Stderr, "landlock shim: exec %s: %v\n", target, err)
+		os.Exit(127)
+	}
+}
+
+// ApplyLandlock installs Landlock filesystem restrictions on the current process.
+// Policy: the whole filesystem is read+execute only; /tmp, the workspace, and
+// each configured allowed path get read+write. Restrictions are inherited across
+// execve, so the caller typically execs the real target immediately afterward.
+//
+// On a kernel without Landlock the create_ruleset / restrict_self syscalls
+// return ENOSYS; that errno is wrapped with %w so callers can errors.Is it and
+// degrade gracefully instead of treating "kernel too old" as a hard failure.
 func ApplyLandlock(workspace string, allowedPaths []string) error {
-	// Step 1: PR_SET_NO_NEW_PRIVS (required before Landlock).
-	_, _, errno := syscall.Syscall6(syscall.SYS_PRCTL, 38, 1, 0, 0, 0, 0) // PR_SET_NO_NEW_PRIVS=38
-	if errno != 0 {
+	abi, err := landlockABIVersion()
+	if err != nil {
+		return err // wrapped; ENOSYS distinguishable via errors.Is
+	}
+	if abi < 1 {
+		return fmt.Errorf("landlock: unusable ABI version %d: %w", abi, unix.ENOSYS)
+	}
+	readAccess, writeAccess := accessByABI(abi)
+	allAccess := readAccess | writeAccess
+
+	// PR_SET_NO_NEW_PRIVS is required before restrict_self for an unprivileged
+	// process; without it landlock_restrict_self fails with EPERM.
+	if errno := unix.Prctl(prSetNoNewPrivs, 1, 0, 0, 0); errno != nil {
 		return fmt.Errorf("landlock: prctl(NO_NEW_PRIVS): %w", errno)
 	}
 
-	// Step 2: Create ruleset.
-	attr := landlockRulesetAttr{handledAccessFS: allAccess}
-	fd, _, errno := syscall.Syscall(sysLandlockCreateRuleset,
+	attr := unix.LandlockRulesetAttr{Access_fs: allAccess}
+	fd, _, errno := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET,
 		uintptr(unsafe.Pointer(&attr)), unsafe.Sizeof(attr), 0)
 	if errno != 0 {
 		return fmt.Errorf("landlock: create_ruleset: %w", errno)
 	}
 	rulesetFd := int(fd)
-	defer func() { _ = syscall.Close(rulesetFd) }()
+	defer func() { _ = unix.Close(rulesetFd) }()
 
-	// Step 3: Add rules.
-	// Root: read-only.
-	if err := addPathRule(rulesetFd, "/", allReadAccess); err != nil {
+	// Whole filesystem: read + execute only.
+	if err := addPathRule(rulesetFd, "/", readAccess); err != nil {
 		log.Warn().Err(err).Msg("landlock: failed to add root read rule, continuing")
 	}
-
-	// /tmp: full access.
-	if err := addPathRule(rulesetFd, "/tmp", allAccess); err != nil {
-		log.Warn().Err(err).Msg("landlock: failed to add /tmp rule, continuing")
-	}
-
-	// Workspace: full access.
+	// Writable roots: /tmp, workspace, and configured allow-list.
+	writable := append([]string{"/tmp"}, allowedPaths...)
 	if workspace != "" {
-		if err := addPathRule(rulesetFd, workspace, allAccess); err != nil {
-			log.Warn().Err(err).Str("path", workspace).Msg("landlock: failed to add workspace rule")
-		}
+		writable = append(writable, workspace)
 	}
-
-	// Additional allowed paths: full access.
-	for _, p := range allowedPaths {
+	for _, p := range writable {
+		if p == "" {
+			continue
+		}
 		if err := addPathRule(rulesetFd, p, allAccess); err != nil {
-			log.Warn().Err(err).Str("path", p).Msg("landlock: failed to add allowed path rule")
+			// A missing writable root is not fatal: the path may not exist on this
+			// host. Log and continue so confinement still applies to the rest.
+			log.Warn().Err(err).Str("path", p).Msg("landlock: failed to add writable path rule, continuing")
 		}
 	}
 
-	// Step 4: Restrict self.
-	_, _, errno = syscall.Syscall(sysLandlockRestrictSelf, uintptr(rulesetFd), 0, 0)
-	if errno != 0 {
+	if _, _, errno := unix.Syscall(unix.SYS_LANDLOCK_RESTRICT_SELF,
+		uintptr(rulesetFd), 0, 0); errno != 0 {
 		return fmt.Errorf("landlock: restrict_self: %w", errno)
 	}
-
 	return nil
 }
 
+// addPathRule grants the given access rights beneath path by opening it O_PATH
+// and registering a LANDLOCK_RULE_PATH_BENEATH rule.
 func addPathRule(rulesetFd int, path string, access uint64) error {
-	fd, err := syscall.Open(path, oPath|syscall.O_CLOEXEC, 0)
+	fd, err := unix.Open(path, unix.O_PATH|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return fmt.Errorf("open %s: %w", path, err)
 	}
-	defer func() { _ = syscall.Close(fd) }()
+	defer func() { _ = unix.Close(fd) }()
 
-	rule := landlockPathBeneathAttr{
-		allowedAccess: access,
-		parentFd:      int32(fd),
+	rule := unix.LandlockPathBeneathAttr{
+		Allowed_access: access,
+		Parent_fd:      int32(fd),
 	}
-	_, _, errno := syscall.Syscall6(sysLandlockAddRule,
-		uintptr(rulesetFd), landlockRulePathBeneath,
-		uintptr(unsafe.Pointer(&rule)), 0, 0, 0)
-	if errno != 0 {
+	if _, _, errno := unix.Syscall6(unix.SYS_LANDLOCK_ADD_RULE,
+		uintptr(rulesetFd), unix.LANDLOCK_RULE_PATH_BENEATH,
+		uintptr(unsafe.Pointer(&rule)), 0, 0, 0); errno != 0 {
 		return fmt.Errorf("add_rule %s: %w", path, errno)
 	}
 	return nil

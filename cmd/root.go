@@ -22,6 +22,7 @@ import (
 	"roboticus/cmd/updatecmd"
 	"roboticus/cmd/wallet"
 	"roboticus/internal/core"
+	"roboticus/internal/security"
 )
 
 var cfgFile string
@@ -46,6 +47,15 @@ var rootCommandGroupsAdded bool
 
 // Execute adds all child commands to the root command and sets flags.
 func Execute() {
+	// Landlock re-exec shim entry point. When this process was launched as a
+	// confined child (argv[1] == the sandbox sentinel), this applies the
+	// inherited Landlock policy to the current process and execs the real
+	// target — it never returns on that path. For a normal CLI invocation, and
+	// on every non-Linux platform, it is a no-op. It MUST run before cobra
+	// parses/dispatches so a confined child peels off into its target instead of
+	// re-running roboticus. See internal/security.HandleLandlockReexec.
+	security.HandleLandlockReexec()
+
 	configureRootCommandGroups()
 	if err := rootCmd.Execute(); err != nil {
 		os.Exit(1)
@@ -76,6 +86,15 @@ func init() {
 	_ = viper.BindPFlag("quiet", rootCmd.PersistentFlags().Lookup("quiet"))
 	_ = viper.BindPFlag("json", rootCmd.PersistentFlags().Lookup("json"))
 	_ = viper.BindEnv("config", "ROBOTICUS_CONFIG")
+
+	// CLI design language: always leave exactly one trailing newline before
+	// returning to the shell prompt, so command output never butts directly
+	// against the prompt. This is the single systemic enforcement point — every
+	// command inherits it. cobra skips PersistentPostRun when RunE errors, which
+	// is correct: error text goes to stderr and shouldn't get a trailing blank.
+	rootCmd.PersistentPostRun = func(cmd *cobra.Command, args []string) {
+		_, _ = fmt.Fprintln(os.Stdout)
+	}
 
 	// Register commands from domain subpackages.
 	registerSubpackageCommands()
@@ -236,7 +255,7 @@ func loadConfig() (core.Config, error) {
 }
 
 func initLogger() {
-	core.ConfigureLogger(nil)
+	core.ConfigureLogger(nil, resolveLogFormat())
 
 	// Log level priority: ROBOTICUS_LOG_LEVEL env var (any command) > the rule
 	// below. Structured logs are NOT the CLI's output channel — interactive
@@ -256,6 +275,19 @@ func initLogger() {
 		}
 	}
 	core.SetLogLevel(level)
+}
+
+// resolveLogFormat selects the log encoding: ROBOTICUS_LOG_FORMAT env var >
+// agent.log_format config > console default. A service-installed daemon can set
+// json so its logs are aggregator/jq-friendly; interactive use stays console.
+func resolveLogFormat() string {
+	if f := os.Getenv("ROBOTICUS_LOG_FORMAT"); f != "" {
+		return f
+	}
+	if f := viper.GetString("agent.log_format"); f != "" {
+		return f
+	}
+	return core.LogFormatConsole
 }
 
 // isDaemonInvocation reports whether this process is the long-running daemon

@@ -67,6 +67,7 @@ func (d *Daemon) runEmbedderSidecar(ctx context.Context, binPath string) {
 			Args:        llamaServerArgs(ggufPath, port),
 			Env:         sidecarLibraryEnv(binPath),
 			StderrLimit: proc.DefaultStderrLimit, // capture llama-server logs for diagnostics
+			Sandbox:     d.cfg.SandboxApplier(),  // confine the supervised llama-server (no-op when disabled)
 		},
 		proc.SupervisorConfig{
 			Health: func(hctx context.Context) error { return probeEmbedderHealth(hctx, port) },

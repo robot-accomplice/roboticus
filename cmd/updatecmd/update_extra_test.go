@@ -7,6 +7,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"roboticus/internal/update"
 )
 
 func TestCheckForUpdate_NonOKStatus(t *testing.T) {
@@ -160,7 +162,7 @@ func TestParseChecksumFile_EmptyLines(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	checksums, err := parseChecksumFile(path)
+	checksums, err := update.ParseChecksumFile(path)
 	if err != nil {
 		t.Fatalf("parseChecksumFile: %v", err)
 	}
@@ -170,14 +172,14 @@ func TestParseChecksumFile_EmptyLines(t *testing.T) {
 }
 
 func TestParseChecksumFile_NonExistent(t *testing.T) {
-	_, err := parseChecksumFile("/nonexistent/path/SHA256SUMS.txt")
+	_, err := update.ParseChecksumFile("/nonexistent/path/SHA256SUMS.txt")
 	if err == nil {
 		t.Fatal("expected error for nonexistent file")
 	}
 }
 
 func TestVerifyChecksum_NonExistentFile(t *testing.T) {
-	err := verifyChecksum("/nonexistent/path/binary", "abc123")
+	err := update.VerifyChecksum("/nonexistent/path/binary", "abc123")
 	if err == nil {
 		t.Fatal("expected error for nonexistent file")
 	}

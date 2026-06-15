@@ -124,7 +124,7 @@ func TestCIWorkflowRunsUnitTestsOnAllSupportedOSFamilies(t *testing.T) {
 	}
 }
 
-func TestCIWorkflowFullJobsSkipOnlyDevelopToMainPromotionPR(t *testing.T) {
+func TestCIWorkflowFullJobsSkipOnPromotionPROrConfirmedTreeReuse(t *testing.T) {
 	testDir, err := os.Getwd()
 	if err != nil {
 		t.Fatalf("cwd: %v", err)
@@ -136,10 +136,38 @@ func TestCIWorkflowFullJobsSkipOnlyDevelopToMainPromotionPR(t *testing.T) {
 	}
 	workflow := string(raw)
 
-	promotionSkip := "if: github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop'"
-	if got, want := strings.Count(workflow, promotionSkip), 8; got != want {
-		t.Fatalf("promotion-only skip guard count = %d, want %d", got, want)
+	// The original promotion-only line still appears on each guard, but the 8
+	// heavy jobs now ALSO skip on a confirmed main-push tree-reuse (the gate's
+	// `reuse` output). The exact combined guard each heavy job carries is the
+	// promotion-only condition AND the not-reuse condition, on two lines under a
+	// YAML block scalar (`if: |`).
+	heavyGuard := "if: |\n" +
+		"      (github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop') &&\n" +
+		"      needs.tree-reuse-gate.outputs.reuse != 'true'"
+	if got, want := strings.Count(workflow, heavyGuard), 8; got != want {
+		t.Fatalf("combined promotion+tree-reuse skip guard count = %d, want %d", got, want)
 	}
+
+	// The tree-reuse gate job itself must exist, only run on the same
+	// promotion-PR-excluding condition, and expose a `reuse` output the heavy
+	// jobs gate on. Without these the combined guard above would reference an
+	// undefined need and the gate could never skip the matrix.
+	gateMarkers := []string{
+		"tree-reuse-gate:",
+		"name: Tree-Reuse Gate",
+		"reuse: ${{ steps.gate.outputs.reuse }}",
+		`TARGET_TREE="$(git rev-parse HEAD^{tree})"`,
+		"bash scripts/ci-genuine-run.sh",
+		"bash scripts/ci-reuse-match.sh",
+		`echo "reuse=true" >> "$GITHUB_OUTPUT"`,
+		`echo "reuse=false" >> "$GITHUB_OUTPUT"`,
+	}
+	for _, marker := range gateMarkers {
+		if !strings.Contains(workflow, marker) {
+			t.Fatalf("CI workflow missing tree-reuse-gate marker %q", marker)
+		}
+	}
+
 	for _, job := range []string{
 		"lint:",
 		"test:",
@@ -159,8 +187,13 @@ func TestCIWorkflowFullJobsSkipOnlyDevelopToMainPromotionPR(t *testing.T) {
 		if nextJobIndex >= 0 {
 			jobBlock = workflow[jobIndex : jobIndex+1+nextJobIndex]
 		}
-		if !strings.Contains(jobBlock, promotionSkip) {
-			t.Fatalf("CI job %s does not carry exact promotion-only skip guard", job)
+		if !strings.Contains(jobBlock, heavyGuard) {
+			t.Fatalf("CI job %s does not carry exact combined promotion+tree-reuse skip guard", job)
+		}
+		// Each heavy job must directly need the gate so it can reference its
+		// `reuse` output (a transitive need is not addressable in `needs.*`).
+		if !strings.Contains(jobBlock, "needs: [tree-reuse-gate") {
+			t.Fatalf("CI job %s does not directly need tree-reuse-gate", job)
 		}
 	}
 }

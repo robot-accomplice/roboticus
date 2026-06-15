@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -41,127 +42,128 @@ func searchMemories(ctx context.Context, store *db.Store, query string, limit in
 	seen := make(map[string]struct{})
 
 	// Leg 1: FTS5 MATCH on memory_fts.
-	ftsQuery := db.SanitizeFTSQuery(query)
-	if ftsQuery != "" {
-		rows, err := store.QueryContext(ctx,
-			`SELECT content, source_table, source_id, category
-			 FROM memory_fts WHERE memory_fts MATCH ? LIMIT ?`,
-			ftsQuery, limit*2)
-		if err == nil {
-			for rows.Next() {
-				var r memResult
-				if rows.Scan(&r.Content, &r.SourceTable, &r.SourceID, &r.Category) != nil {
-					continue
-				}
-				key := r.SourceTable + "|" + r.SourceID
-				if _, dup := seen[key]; dup {
-					continue
-				}
-				seen[key] = struct{}{}
-				// Truncate content preview.
-				if len(r.Content) > memoryPreviewCap {
-					r.Content = r.Content[:memoryPreviewCap] + "..."
-				}
-				results = append(results, r)
-				if len(results) >= limit {
-					break
-				}
-			}
-			_ = rows.Close()
-		} else {
-			log.Debug().Err(err).Str("query", ftsQuery).Msg("searchMemories: FTS5 failed")
-		}
-	}
+	results = appendFTSMemoryMatches(ctx, store, query, limit, seen, results)
 
 	// Leg 2: LIKE fallback for tiers not surfaced strongly enough via FTS
 	// and as backup if FTS returned few results.
 	if len(results) < limit {
-		remaining := limit - len(results)
-		likePattern := "%" + query + "%"
-
-		rows, err := store.QueryContext(ctx,
-			`SELECT 'knowledge_facts', id,
-			   subject || ' ' || relation || ' ' || object,
-			   'graph'
-			 FROM knowledge_facts
-			 WHERE subject LIKE ? OR relation LIKE ? OR object LIKE ?
-			 LIMIT ?`, likePattern, likePattern, likePattern, remaining)
-		if err == nil {
-			for rows.Next() {
-				var r memResult
-				if rows.Scan(&r.SourceTable, &r.SourceID, &r.Content, &r.Category) != nil {
-					continue
-				}
-				key := r.SourceTable + "|" + r.SourceID
-				if _, dup := seen[key]; dup {
-					continue
-				}
-				seen[key] = struct{}{}
-				results = append(results, r)
-			}
-			_ = rows.Close()
-		}
-
-		// Relationship memory (not in FTS).
-		remaining = limit - len(results)
-		rows, err = store.QueryContext(ctx,
-			`SELECT 'relationship_memory', id,
-			   entity_name || ' (trust=' || CAST(trust_score AS TEXT) || ', interactions=' || CAST(interaction_count AS TEXT) || '): ' || COALESCE(interaction_summary, ''),
-			   ''
-			 FROM relationship_memory
-			 WHERE entity_name LIKE ? OR interaction_summary LIKE ?
-			 LIMIT ?`, likePattern, likePattern, remaining)
-		if err == nil {
-			for rows.Next() {
-				var r memResult
-				if rows.Scan(&r.SourceTable, &r.SourceID, &r.Content, &r.Category) != nil {
-					continue
-				}
-				key := r.SourceTable + "|" + r.SourceID
-				if _, dup := seen[key]; dup {
-					continue
-				}
-				seen[key] = struct{}{}
-				results = append(results, r)
-			}
-			_ = rows.Close()
-		}
-
-		// Procedural memory (not in FTS).
-		if len(results) < limit {
-			remaining = limit - len(results)
-			rows, err = store.QueryContext(ctx,
-				`SELECT 'procedural_memory', id,
-				   name || ' (' || CAST(success_count AS TEXT) || ' success, ' || CAST(failure_count AS TEXT) || ' fail)',
-				   ''
-				 FROM procedural_memory WHERE name LIKE ? OR steps LIKE ?
-				 LIMIT ?`, likePattern, likePattern, remaining)
-			if err == nil {
-				for rows.Next() {
-					var r memResult
-					if rows.Scan(&r.SourceTable, &r.SourceID, &r.Content, &r.Category) != nil {
-						continue
-					}
-					key := r.SourceTable + "|" + r.SourceID
-					if _, dup := seen[key]; dup {
-						continue
-					}
-					seen[key] = struct{}{}
-					results = append(results, r)
-				}
-				_ = rows.Close()
-			}
-		}
+		results = appendLikeMemoryMatches(ctx, store, query, limit, seen, results)
 	}
 
-	// Reinforce confidence on matched entries (active recall prevents decay).
+	reinforceMemoryConfidence(ctx, store, results)
+
+	return results
+}
+
+// appendFTSMemoryMatches runs the FTS5 MATCH leg, deduplicating against seen and
+// capping at limit.
+func appendFTSMemoryMatches(ctx context.Context, store *db.Store, query string, limit int, seen map[string]struct{}, results []memResult) []memResult {
+	ftsQuery := db.SanitizeFTSQuery(query)
+	if ftsQuery == "" {
+		return results
+	}
+	rows, err := store.QueryContext(ctx,
+		`SELECT content, source_table, source_id, category
+		 FROM memory_fts WHERE memory_fts MATCH ? LIMIT ?`,
+		ftsQuery, limit*2)
+	if err != nil {
+		log.Debug().Err(err).Str("query", ftsQuery).Msg("searchMemories: FTS5 failed")
+		return results
+	}
+	for rows.Next() {
+		var r memResult
+		if rows.Scan(&r.Content, &r.SourceTable, &r.SourceID, &r.Category) != nil {
+			continue
+		}
+		key := r.SourceTable + "|" + r.SourceID
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		// Truncate content preview.
+		if len(r.Content) > memoryPreviewCap {
+			r.Content = r.Content[:memoryPreviewCap] + "..."
+		}
+		results = append(results, r)
+		if len(results) >= limit {
+			break
+		}
+	}
+	_ = rows.Close()
+	return results
+}
+
+// appendLikeMemoryMatches runs the LIKE fallback across tiers not strongly
+// surfaced by FTS (knowledge_facts, relationship_memory, procedural_memory),
+// deduplicating against seen.
+func appendLikeMemoryMatches(ctx context.Context, store *db.Store, query string, limit int, seen map[string]struct{}, results []memResult) []memResult {
+	likePattern := "%" + query + "%"
+
+	collect := func(rows *sql.Rows) {
+		for rows.Next() {
+			var r memResult
+			if rows.Scan(&r.SourceTable, &r.SourceID, &r.Content, &r.Category) != nil {
+				continue
+			}
+			key := r.SourceTable + "|" + r.SourceID
+			if _, dup := seen[key]; dup {
+				continue
+			}
+			seen[key] = struct{}{}
+			results = append(results, r)
+		}
+		_ = rows.Close()
+	}
+
+	remaining := limit - len(results)
+	rows, err := store.QueryContext(ctx,
+		`SELECT 'knowledge_facts', id,
+		   subject || ' ' || relation || ' ' || object,
+		   'graph'
+		 FROM knowledge_facts
+		 WHERE subject LIKE ? OR relation LIKE ? OR object LIKE ?
+		 LIMIT ?`, likePattern, likePattern, likePattern, remaining)
+	if err == nil {
+		collect(rows)
+	}
+
+	// Relationship memory (not in FTS).
+	remaining = limit - len(results)
+	rows, err = store.QueryContext(ctx,
+		`SELECT 'relationship_memory', id,
+		   entity_name || ' (trust=' || CAST(trust_score AS TEXT) || ', interactions=' || CAST(interaction_count AS TEXT) || '): ' || COALESCE(interaction_summary, ''),
+		   ''
+		 FROM relationship_memory
+		 WHERE entity_name LIKE ? OR interaction_summary LIKE ?
+		 LIMIT ?`, likePattern, likePattern, remaining)
+	if err == nil {
+		collect(rows)
+	}
+
+	// Procedural memory (not in FTS).
+	if len(results) < limit {
+		remaining = limit - len(results)
+		rows, err = store.QueryContext(ctx,
+			`SELECT 'procedural_memory', id,
+			   name || ' (' || CAST(success_count AS TEXT) || ' success, ' || CAST(failure_count AS TEXT) || ' fail)',
+			   ''
+			 FROM procedural_memory WHERE name LIKE ? OR steps LIKE ?
+			 LIMIT ?`, likePattern, likePattern, remaining)
+		if err == nil {
+			collect(rows)
+		}
+	}
+	return results
+}
+
+// reinforceMemoryConfidence bumps index confidence on matched entries so active
+// recall prevents decay.
+func reinforceMemoryConfidence(ctx context.Context, store *db.Store, results []memResult) {
 	for _, r := range results {
 		_, _ = store.ExecContext(ctx,
 			`UPDATE memory_index SET confidence = MIN(1.0, confidence + 0.1), last_verified = datetime('now')
 			 WHERE source_table = ? AND source_id = ?`, r.SourceTable, r.SourceID)
 	}
-
-	return results
 }
 
 // renderMemoryResults turns candidates into a legible, de-tiered, ranked list.

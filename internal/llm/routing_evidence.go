@@ -43,6 +43,29 @@ type RoutingFeatureSet struct {
 	IgnoredForEvidenceSuggestion string           `json:"ignored_for_evidence_suggestion,omitempty"`
 }
 
+// buildIgnoredEvidenceSuggestion renders the operator-facing explanation for
+// models excluded from routing due to missing runtime/intent capability
+// evidence. Behavior-preserving extraction from routingAssessment.
+func buildIgnoredEvidenceSuggestion(unexercisedForEvidence, unprovenForIntent []string, intentClass string) string {
+	switch {
+	case len(unexercisedForEvidence) > 0 && len(unprovenForIntent) > 0 && intentClass != "":
+		return "The following models are currently being ignored because they have no runtime evidence yet: " +
+			strings.Join(unexercisedForEvidence, ", ") +
+			". The following models have runtime history but have not yet been exercised for " + intentClass + ": " +
+			strings.Join(unprovenForIntent, ", ")
+	case len(unexercisedForEvidence) > 0:
+		if intentClass != "" {
+			return "The following models are currently being ignored because they have no runtime evidence yet for " + intentClass + ": " + strings.Join(unexercisedForEvidence, ", ")
+		}
+		return "The following models are currently being ignored because they have no runtime evidence yet: " + strings.Join(unexercisedForEvidence, ", ")
+	case len(unprovenForIntent) > 0 && intentClass != "":
+		return "The following models are currently being ignored because they have runtime history but have not yet been exercised for " + intentClass + ": " + strings.Join(unprovenForIntent, ", ")
+	case len(unprovenForIntent) > 0:
+		return "The following models are currently being ignored because they do not yet have intent-specific capability evidence: " + strings.Join(unprovenForIntent, ", ")
+	}
+	return ""
+}
+
 func (s *Service) routingAssessment(req *Request, selectedModel string) ([]RoutingScoreRow, RoutingFeatureSet) {
 	if s == nil || s.router == nil || req == nil {
 		return nil, RoutingFeatureSet{}
@@ -132,24 +155,7 @@ func (s *Service) routingAssessment(req *Request, selectedModel string) ([]Routi
 		})
 	}
 
-	ignoredSuggestion := ""
-	switch {
-	case len(unexercisedForEvidence) > 0 && len(unprovenForIntent) > 0 && intentClass != "":
-		ignoredSuggestion = "The following models are currently being ignored because they have no runtime evidence yet: " +
-			strings.Join(unexercisedForEvidence, ", ") +
-			". The following models have runtime history but have not yet been exercised for " + intentClass + ": " +
-			strings.Join(unprovenForIntent, ", ")
-	case len(unexercisedForEvidence) > 0:
-		if intentClass != "" {
-			ignoredSuggestion = "The following models are currently being ignored because they have no runtime evidence yet for " + intentClass + ": " + strings.Join(unexercisedForEvidence, ", ")
-		} else {
-			ignoredSuggestion = "The following models are currently being ignored because they have no runtime evidence yet: " + strings.Join(unexercisedForEvidence, ", ")
-		}
-	case len(unprovenForIntent) > 0 && intentClass != "":
-		ignoredSuggestion = "The following models are currently being ignored because they have runtime history but have not yet been exercised for " + intentClass + ": " + strings.Join(unprovenForIntent, ", ")
-	case len(unprovenForIntent) > 0:
-		ignoredSuggestion = "The following models are currently being ignored because they do not yet have intent-specific capability evidence: " + strings.Join(unprovenForIntent, ", ")
-	}
+	ignoredSuggestion := buildIgnoredEvidenceSuggestion(unexercisedForEvidence, unprovenForIntent, intentClass)
 
 	return rows, RoutingFeatureSet{
 		AgentRole:                    normalizeAgentRole(req.AgentRole),

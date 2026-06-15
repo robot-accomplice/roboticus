@@ -17,51 +17,68 @@ import (
 // 1. HybridSearch (BM25 + vector, deduplicated) for query-relevant results
 // 2. Recency results (recent, any content)
 // Re-ranked with temporal decay + adaptive hybrid weight.
+type episodicCandidate struct {
+	id      string
+	content string
+	ageDays float64
+	ftsHit  bool // true if this came from FTS/hybrid match
+}
+
 func (mr *Retriever) retrieveEpisodic(ctx context.Context, query string, queryEmbed []float32, budgetTokens int, corpusSize int) string {
 	maxChars := budgetTokens * mr.charsPerToken
 
 	// Effective hybrid weight: config override takes precedence over adaptive.
-	effectiveWeight := func() float64 {
-		if mr.config.HybridWeight > 0 {
-			return mr.config.HybridWeight // manual override from config
-		}
-		return AdaptiveHybridWeight(corpusSize)
+	hybridWeight := mr.effectiveHybridWeight(corpusSize)
+
+	candidates := mr.gatherEpisodicCandidates(ctx, query, queryEmbed, hybridWeight)
+	if len(candidates) == 0 {
+		return ""
 	}
 
-	type candidate struct {
-		id      string
-		content string
-		ageDays float64
-		ftsHit  bool // true if this came from FTS/hybrid match
+	return mr.rankAndRenderEpisodic(ctx, candidates, queryEmbed, hybridWeight, maxChars)
+}
+
+// effectiveHybridWeight resolves the BM25/vector blend: a positive config
+// override takes precedence over the corpus-size-adaptive default.
+func (mr *Retriever) effectiveHybridWeight(corpusSize int) float64 {
+	if mr.config.HybridWeight > 0 {
+		return mr.config.HybridWeight // manual override from config
 	}
+	return AdaptiveHybridWeight(corpusSize)
+}
+
+// gatherEpisodicCandidates collects query-relevant (hybrid/FTS) and recent
+// episodic memories, deduplicated by id.
+func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string, queryEmbed []float32, hybridWeight float64) []episodicCandidate {
 	seen := make(map[string]struct{})
-	var candidates []candidate
+	var candidates []episodicCandidate
 
 	// Leg 1: HybridSearch — BM25 + vector, deduplicated, query-relevant.
 	if query != "" {
-		hybridWeight := effectiveWeight()
-
 		hybridResults := db.HybridSearch(ctx, mr.store, query, queryEmbed, 20, hybridWeight, mr.vectorIndex)
 		if len(hybridResults) > 0 {
-			// Look up age for each result.
+			// Batch the content+age lookup into one IN-list query instead of one
+			// QueryRow per hybrid result (was an N+1 of up to 20 round-trips/turn).
+			episodicIDs := make([]string, 0, len(hybridResults))
+			for _, hr := range hybridResults {
+				if hr.SourceTable == "episodic_memory" {
+					episodicIDs = append(episodicIDs, hr.SourceID)
+				}
+			}
+			rows := mr.loadEpisodicContentAges(ctx, episodicIDs)
 			for _, hr := range hybridResults {
 				if hr.SourceTable != "episodic_memory" {
 					continue
 				}
-				var ageDays float64
-				var content string
-				err := mr.store.QueryRowContext(ctx,
-					`SELECT content, julianday('now') - julianday(created_at)
-					 FROM episodic_memory WHERE id = ? AND memory_state = 'active'`,
-					hr.SourceID).Scan(&content, &ageDays)
-				if err != nil {
-					continue
+				row, ok := rows[hr.SourceID]
+				if !ok {
+					continue // inactive or not found
 				}
 				seen[hr.SourceID] = struct{}{}
-				candidates = append(candidates, candidate{
+				candidates = append(candidates, episodicCandidate{
 					id:      hr.SourceID,
-					content: content,
-					ageDays: ageDays,
+					content: row.content,
+					ageDays: row.ageDays,
 					ftsHit:  true,
 				})
 			}
@@ -84,7 +101,7 @@ func (mr *Retriever) retrieveEpisodic(ctx context.Context, query string, queryEm
 					log.Debug().Err(err).Str("fts_query", ftsQuery).Msg("episodic FTS fallback failed")
 				} else {
 					for rows.Next() {
-						var c candidate
+						var c episodicCandidate
 						if rows.Scan(&c.id, &c.content, &c.ageDays) != nil {
 							continue
 						}
@@ -106,7 +123,7 @@ func (mr *Retriever) retrieveEpisodic(ctx context.Context, query string, queryEm
 			 ORDER BY created_at DESC LIMIT 20`)
 		if err == nil {
 			for rows.Next() {
-				var c candidate
+				var c episodicCandidate
 				if rows.Scan(&c.id, &c.content, &c.ageDays) != nil {
 					continue
 				}
@@ -120,10 +137,13 @@ func (mr *Retriever) retrieveEpisodic(ctx context.Context, query string, queryEm
 		}
 	}
 
-	if len(candidates) == 0 {
-		return ""
-	}
+	return candidates
+}
 
+// rankAndRenderEpisodic scores candidates by blending temporal decay, FTS
+// relevance, and precomputed embedding similarity, then renders the
+// budget-bounded result.
+func (mr *Retriever) rankAndRenderEpisodic(ctx context.Context, candidates []episodicCandidate, queryEmbed []float32, hybridWeight float64, maxChars int) string {
 	// Pre-load stored embeddings for re-ranking (single bulk query).
 	storedEmbeds := make(map[string][]float32)
 	if queryEmbed != nil && mr.store != nil {
@@ -133,9 +153,6 @@ func (mr *Retriever) retrieveEpisodic(ctx context.Context, query string, queryEm
 		}
 		storedEmbeds = mr.loadStoredEmbeddings(ctx, "episodic_memory", ids)
 	}
-
-	// Score and rank: blend temporal decay, FTS relevance, and embedding similarity.
-	hybridWeight := effectiveWeight()
 
 	type scored struct {
 		content string
@@ -192,6 +209,53 @@ func scoreEpisodicCandidate(ageDays float64, ftsHit bool, cfg RetrievalConfig) f
 
 // loadStoredEmbeddings bulk-loads precomputed embeddings from the embeddings table
 // for the given source IDs. Returns a map of sourceID → embedding vector.
+// episodicContentAge holds the batch-loaded content + age (in days) for an
+// episodic row.
+type episodicContentAge struct {
+	content string
+	ageDays float64
+}
+
+// loadEpisodicContentAges batch-loads content + age-in-days for active episodic
+// rows by id, replacing a per-result QueryRow (an N+1 of up to 20 round-trips
+// per turn) with a single IN-list query. Inactive/absent ids are simply missing
+// from the returned map.
+func (mr *Retriever) loadEpisodicContentAges(ctx context.Context, ids []string) map[string]episodicContentAge {
+	result := make(map[string]episodicContentAge, len(ids))
+	if len(ids) == 0 || mr.store == nil {
+		return result
+	}
+
+	placeholders := make([]string, len(ids))
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		placeholders[i] = "?"
+		args[i] = id
+	}
+
+	q := fmt.Sprintf(
+		`SELECT id, content, julianday('now') - julianday(created_at)
+		 FROM episodic_memory WHERE id IN (%s) AND memory_state = 'active'`,
+		strings.Join(placeholders, ","))
+
+	rows, err := mr.store.QueryContext(ctx, q, args...)
+	if err != nil {
+		log.Debug().Err(err).Msg("loadEpisodicContentAges: query failed")
+		return result
+	}
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		var id, content string
+		var ageDays float64
+		if rows.Scan(&id, &content, &ageDays) != nil {
+			continue
+		}
+		result[id] = episodicContentAge{content: content, ageDays: ageDays}
+	}
+	return result
+}
+
 func (mr *Retriever) loadStoredEmbeddings(ctx context.Context, sourceTable string, ids []string) map[string][]float32 {
 	result := make(map[string][]float32, len(ids))
 	if len(ids) == 0 || mr.store == nil {

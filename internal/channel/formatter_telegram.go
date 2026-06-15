@@ -1,0 +1,315 @@
+// Code organization: part of package channel, split from formatter.go (~500-line cap).
+package channel
+
+import "strings"
+
+// --- Telegram Formatter ---
+
+// TelegramFormatter converts Markdown to Telegram MarkdownV2.
+// It parses inline formatting (bold, italic, strikethrough, code, links,
+// blockquotes) character-by-character, converting Markdown constructs to
+// their MarkdownV2 equivalents while escaping all other special characters.
+type TelegramFormatter struct{}
+
+func (f *TelegramFormatter) Platform() string { return "telegram" }
+
+// telegramSpecialChars contains all characters that must be escaped in
+// Telegram MarkdownV2 text segments (outside of formatting delimiters).
+const telegramSpecialChars = `_*[]()~` + "`>#+-.=|{}!"
+
+func telegramEscapeText(text string) string {
+	var b strings.Builder
+	b.Grow(len(text) * 2)
+	for _, ch := range text {
+		if strings.ContainsRune(telegramSpecialChars, ch) {
+			b.WriteByte('\\')
+		}
+		b.WriteRune(ch)
+	}
+	return b.String()
+}
+
+func (f *TelegramFormatter) Format(content string) string {
+	content = preprocess(content)
+
+	var out []string
+	inFence := false
+
+	for _, line := range strings.Split(content, "\n") {
+		trimmed := strings.TrimSpace(line)
+
+		// Code fence boundaries.
+		if strings.HasPrefix(trimmed, "```") {
+			if inFence {
+				out = append(out, "```")
+				inFence = false
+			} else {
+				// Preserve language hint.
+				out = append(out, trimmed)
+				inFence = true
+			}
+			continue
+		}
+		if inFence {
+			// Inside code block — no escaping, no conversion.
+			out = append(out, line)
+			continue
+		}
+
+		out = append(out, telegramConvertLine(trimmed))
+	}
+
+	// Close unclosed fence.
+	if inFence {
+		out = append(out, "```")
+	}
+
+	return strings.TrimSpace(strings.Join(out, "\n"))
+}
+
+// telegramConvertLine converts a single line of Markdown to Telegram MarkdownV2.
+// Handles: **bold** → *bold*, *italic* → _italic_, ~~strike~~ → ~strike~,
+// `code` → `code`, [text](url) → [text](url), > blockquotes, # headers → bold.
+func telegramConvertLine(line string) string {
+	// Headers → bold.
+	if rest, ok := strings.CutPrefix(line, "### "); ok {
+		return "*" + telegramEscapeText(strings.TrimSpace(rest)) + "*"
+	}
+	if rest, ok := strings.CutPrefix(line, "## "); ok {
+		return "*" + telegramEscapeText(strings.TrimSpace(rest)) + "*"
+	}
+	if rest, ok := strings.CutPrefix(line, "# "); ok {
+		return "*" + telegramEscapeText(strings.TrimSpace(rest)) + "*"
+	}
+
+	// Blockquote: > text → >text (Telegram MarkdownV2 blockquote).
+	if rest, ok := strings.CutPrefix(line, "> "); ok {
+		return ">" + telegramConvertInline(rest)
+	}
+	if line == ">" {
+		return ">"
+	}
+
+	return telegramConvertInline(line)
+}
+
+// telegramConvertInline parses inline Markdown formatting and converts to
+// Telegram MarkdownV2, escaping plain text segments. This is a character-
+// level parser that handles nested/overlapping formatting correctly.
+func telegramConvertInline(text string) string {
+	chars := []rune(text)
+	n := len(chars)
+	var b strings.Builder
+	b.Grow(n * 2)
+	i := 0
+
+	for i < n {
+		// Inline code: `code`
+		if chars[i] == '`' && i+1 < n {
+			if end, ok := findClosing(chars, i+1, '`'); ok {
+				b.WriteByte('`')
+				b.WriteString(string(chars[i+1 : end])) // no escaping inside code
+				b.WriteByte('`')
+				i = end + 1
+				continue
+			}
+		}
+
+		// Bold: **text** → *text*
+		if i+1 < n && chars[i] == '*' && chars[i+1] == '*' {
+			if end, ok := findDoubleClosing(chars, i+2, '*'); ok {
+				inner := string(chars[i+2 : end])
+				b.WriteByte('*')
+				b.WriteString(telegramEscapeText(inner))
+				b.WriteByte('*')
+				i = end + 2
+				continue
+			}
+		}
+
+		// Strikethrough: ~~text~~ → ~text~
+		if i+1 < n && chars[i] == '~' && chars[i+1] == '~' {
+			if end, ok := findDoubleClosing(chars, i+2, '~'); ok {
+				inner := string(chars[i+2 : end])
+				b.WriteByte('~')
+				b.WriteString(telegramEscapeText(inner))
+				b.WriteByte('~')
+				i = end + 2
+				continue
+			}
+		}
+
+		// Single-tilde strikethrough: ~text~ (some LLMs emit this).
+		if chars[i] == '~' && (i == 0 || chars[i-1] != '~') && i+1 < n && chars[i+1] != '~' {
+			if end, ok := findClosingNotDoubled(chars, i+1, '~'); ok {
+				inner := string(chars[i+1 : end])
+				b.WriteByte('~')
+				b.WriteString(telegramEscapeText(inner))
+				b.WriteByte('~')
+				i = end + 1
+				continue
+			}
+		}
+
+		// Italic: *text* (single asterisk) → _text_
+		if chars[i] == '*' && (i == 0 || chars[i-1] != '*') && i+1 < n && chars[i+1] != '*' {
+			if end, ok := findClosingNotDoubled(chars, i+1, '*'); ok {
+				inner := string(chars[i+1 : end])
+				b.WriteByte('_')
+				b.WriteString(telegramEscapeText(inner))
+				b.WriteByte('_')
+				i = end + 1
+				continue
+			}
+		}
+
+		// Italic: __text__ → _text_
+		if i+1 < n && chars[i] == '_' && chars[i+1] == '_' {
+			if end, ok := findDoubleClosing(chars, i+2, '_'); ok {
+				inner := string(chars[i+2 : end])
+				b.WriteByte('_')
+				b.WriteString(telegramEscapeText(inner))
+				b.WriteByte('_')
+				i = end + 2
+				continue
+			}
+		}
+
+		// Italic: _text_ (single underscores).
+		if chars[i] == '_' && (i == 0 || chars[i-1] != '_') && i+1 < n && chars[i+1] != '_' {
+			if end, ok := findClosingNotDoubled(chars, i+1, '_'); ok {
+				inner := string(chars[i+1 : end])
+				b.WriteByte('_')
+				b.WriteString(telegramEscapeText(inner))
+				b.WriteByte('_')
+				i = end + 1
+				continue
+			}
+		}
+
+		// Markdown link: [text](url) → [text](url)
+		if chars[i] == '[' {
+			if linkText, url, endPos, ok := parseMarkdownLink(chars, i); ok {
+				b.WriteByte('[')
+				b.WriteString(telegramEscapeText(linkText))
+				b.WriteString("](")
+				b.WriteString(url) // URLs don't get escaped
+				b.WriteByte(')')
+				i = endPos
+				continue
+			}
+		}
+
+		// Regular character — escape if special.
+		if strings.ContainsRune(telegramSpecialChars, chars[i]) {
+			b.WriteByte('\\')
+		}
+		b.WriteRune(chars[i])
+		i++
+	}
+
+	return b.String()
+}
+
+// findClosing finds the next occurrence of delim starting at start,
+// skipping backslash-escaped characters.
+func findClosing(chars []rune, start int, delim rune) (int, bool) {
+	i := start
+	for i < len(chars) {
+		if chars[i] == '\\' {
+			i += 2
+			continue
+		}
+		if chars[i] == delim {
+			return i, true
+		}
+		i++
+	}
+	return 0, false
+}
+
+// findDoubleClosing finds the next occurrence of two consecutive delim
+// characters starting at start.
+func findDoubleClosing(chars []rune, start int, delim rune) (int, bool) {
+	i := start
+	for i+1 < len(chars) {
+		if chars[i] == '\\' {
+			i += 2
+			continue
+		}
+		if chars[i] == delim && chars[i+1] == delim {
+			return i, true
+		}
+		i++
+	}
+	return 0, false
+}
+
+// findClosingNotDoubled finds the next single occurrence of delim that is
+// NOT immediately followed by another delim (to distinguish * from **).
+func findClosingNotDoubled(chars []rune, start int, delim rune) (int, bool) {
+	i := start
+	for i < len(chars) {
+		if chars[i] == '\\' {
+			i += 2
+			continue
+		}
+		if chars[i] == delim {
+			if i+1 < len(chars) && chars[i+1] == delim {
+				i += 2 // skip doubled
+				continue
+			}
+			return i, true
+		}
+		i++
+	}
+	return 0, false
+}
+
+// parseMarkdownLink parses [text](url) starting at chars[start].
+// Returns (linkText, url, endPosition, ok).
+func parseMarkdownLink(chars []rune, start int) (string, string, int, bool) {
+	if start >= len(chars) || chars[start] != '[' {
+		return "", "", 0, false
+	}
+	i := start + 1
+	depth := 1
+	for i < len(chars) && depth > 0 {
+		if chars[i] == '[' {
+			depth++
+		}
+		if chars[i] == ']' {
+			depth--
+		}
+		if depth > 0 {
+			i++
+		}
+	}
+	if depth != 0 || i >= len(chars) {
+		return "", "", 0, false
+	}
+	linkText := string(chars[start+1 : i])
+	i++ // skip ]
+	if i >= len(chars) || chars[i] != '(' {
+		return "", "", 0, false
+	}
+	i++ // skip (
+	urlStart := i
+	parenDepth := 1
+	for i < len(chars) && parenDepth > 0 {
+		if chars[i] == '(' {
+			parenDepth++
+		}
+		if chars[i] == ')' {
+			parenDepth--
+		}
+		if parenDepth > 0 {
+			i++
+		}
+	}
+	if parenDepth != 0 {
+		return "", "", 0, false
+	}
+	url := string(chars[urlStart:i])
+	return linkText, url, i + 1, true
+}

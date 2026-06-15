@@ -7,6 +7,7 @@ import (
 
 	"roboticus/internal/agency"
 	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 // The runaway re-discovery loop: a high-priority pending task was re-selected on
@@ -47,7 +48,7 @@ func TestTaskProvider_BacksOffRecentlyDelegatedAndOverChurnedTasks(t *testing.T)
 	cfg := core.DefaultConfig().Agency
 	cfg.Enabled = true
 	cfg.AgencyLevel = core.AgencyLevelBalanced
-	candidates, err := agency.NewTaskProvider(store).Candidates(ctx, cfg)
+	candidates, err := agency.NewTaskProvider(db.NewAgencyCandidateRepository(store)).Candidates(ctx, cfg)
 	if err != nil {
 		t.Fatalf("Candidates: %v", err)
 	}

@@ -30,6 +30,11 @@ func newPlatformSandbox(cfg SandboxConfig) Sandbox {
 
 func (s *windowsSandbox) Available() bool { return true }
 
+// HandleLandlockReexec is the Landlock re-exec shim entry point. Landlock is a
+// Linux-only LSM, so on Windows there is no shim and this is a no-op — it exists
+// for cross-platform call sites that invoke it unconditionally at process start.
+func HandleLandlockReexec() {}
+
 func (s *windowsSandbox) Apply(cmd *exec.Cmd) error {
 	// Job object is created after the process starts, then assigned.
 	// We use cmd.SysProcAttr to create the process suspended, assign,

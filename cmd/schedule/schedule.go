@@ -301,7 +301,7 @@ func readLocalCronRuns(ctx context.Context, limit int) (map[string]any, error) {
 		return nil, err
 	}
 	defer closeStore()
-	return cronstate.ReadRuns(ctx, store, limit)
+	return cronstate.ReadRuns(ctx, db.QuerierOrNil(store), limit)
 }
 
 func createLocalCronJob(ctx context.Context, name, expr string) (map[string]any, error) {
@@ -310,7 +310,11 @@ func createLocalCronJob(ctx context.Context, name, expr string) (map[string]any,
 		return nil, err
 	}
 	defer closeStore()
-	return cronstate.CreateJob(ctx, store, name, expr)
+	var configuredAgentID string
+	if cfg, err := cmdutil.LoadConfig(); err == nil {
+		configuredAgentID = cfg.Agent.ID
+	}
+	return cronstate.CreateJob(ctx, store, name, expr, configuredAgentID)
 }
 
 func deleteLocalCronJob(ctx context.Context, id string) error {
@@ -328,7 +332,7 @@ func queueLocalCronJobNow(ctx context.Context, idOrName string) (map[string]any,
 		return nil, err
 	}
 	defer closeStore()
-	return cronstate.QueueJobNow(ctx, store, idOrName)
+	return cronstate.QueueJobNow(ctx, db.QuerierOrNil(store), idOrName)
 }
 
 func recoverLocalCronJobs(ctx context.Context) (map[string]any, error) {

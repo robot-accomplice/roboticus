@@ -23,7 +23,7 @@ func (si *Installer) Install(ctx context.Context, name, content string) (string,
 	if name == "" || content == "" {
 		return "", fmt.Errorf("name and content are required")
 	}
-	repo := NewSkillCompositionRepository(si.store, si.skillsDir)
+	repo := NewSkillCompositionRepository(QuerierOrNil(si.store), si.skillsDir)
 	_, spec, err := repo.Upsert(ctx, SkillCompositionSpec{
 		Name:           name,
 		Kind:           "instruction",

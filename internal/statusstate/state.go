@@ -240,9 +240,5 @@ func cronCounts(data map[string]any) (total int, failed int) {
 }
 
 func isMissingSchemaError(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "no such table") || strings.Contains(msg, "no such column")
+	return db.IsMissingRelation(err)
 }

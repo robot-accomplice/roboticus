@@ -19,6 +19,18 @@ type Querier interface {
 // Ensure *Store satisfies Querier at compile time.
 var _ Querier = (*Store)(nil)
 
+// QuerierOrNil returns s as a Querier, or a genuinely-nil Querier when s is nil.
+// It exists to avoid the typed-nil-interface trap: assigning a nil *Store
+// directly to a Querier field yields a NON-nil interface (wrapping a nil
+// pointer), so callers that nil-check the field would proceed and panic. Use
+// this when narrowing a possibly-nil *Store to a Querier field that is nil-checked.
+func QuerierOrNil(s *Store) Querier {
+	if s == nil {
+		return nil
+	}
+	return s
+}
+
 // SessionRepository handles session and message persistence.
 type SessionRepository struct {
 	q Querier

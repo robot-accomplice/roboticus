@@ -1,0 +1,169 @@
+// Code organization: part of package models, split from models.go by responsibility (~500-line cap).
+
+package models
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os/exec"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/hostresources"
+	"roboticus/internal/llm"
+	"roboticus/internal/modelbench"
+	"roboticus/internal/modelstate"
+	"strings"
+)
+
+func exerciseConfigFingerprint(config map[string]any) string {
+	b, err := json.Marshal(config)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+func currentGitRevision() string {
+	out, err := exec.Command("git", "rev-parse", "HEAD").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func startExerciseRun(ctx context.Context, store *db.Store, cfg core.Config, models []string, iterations int, config map[string]any, intentClass, promptFilter, warmupMode string) (string, error) {
+	if store == nil {
+		return "", fmt.Errorf("exercise store is required")
+	}
+	notes := ""
+	if strings.TrimSpace(intentClass) != "" {
+		notes = "intent filter: " + intentClass
+	}
+	if strings.TrimSpace(promptFilter) != "" {
+		notes = strings.TrimSpace(fmt.Sprintf("%s prompt filter: %s", notes, promptFilter))
+	}
+	if strings.TrimSpace(warmupMode) != "" && warmupMode != string(llm.ExerciseWarmupAuto) {
+		notes = strings.TrimSpace(fmt.Sprintf("%s warmup: %s", notes, warmupMode))
+	}
+	runID := db.NewID()
+	if err := db.InsertBaselineRun(ctx, store, db.BaselineRunRow{
+		RunID:             runID,
+		Initiator:         "cli",
+		Status:            "running",
+		ModelCount:        len(models),
+		Models:            models,
+		Iterations:        iterations,
+		ConfigFingerprint: exerciseConfigFingerprint(config),
+		GitRevision:       currentGitRevision(),
+		Notes:             notes,
+		StartResources:    snapshotPtr(hostresources.Sample(ctx)),
+		StartModelStates:  modelstate.SampleMany(ctx, &cfg, models),
+	}); err != nil {
+		return "", err
+	}
+	return runID, nil
+}
+
+func appendExerciseRunResult(ctx context.Context, store *db.Store, runID string, o llm.PromptOutcome) error {
+	if store == nil {
+		return fmt.Errorf("exercise store is required")
+	}
+	errMsg := ""
+	if o.Err != nil {
+		errMsg = o.Err.Error()
+	}
+	artifactEvidence := ""
+	if o.ArtifactEvidence != nil {
+		if raw, err := json.Marshal(o.ArtifactEvidence); err == nil {
+			artifactEvidence = string(raw)
+		}
+	}
+	return db.InsertExerciseResult(ctx, store, db.ExerciseResultRow{
+		ID:               db.NewID(),
+		RunID:            runID,
+		TurnID:           o.TurnID,
+		Model:            o.Model,
+		IntentClass:      o.Prompt.Intent.String(),
+		Complexity:       o.Prompt.Complexity.String(),
+		Prompt:           o.Prompt.Prompt,
+		Content:          o.Content,
+		Quality:          o.Quality,
+		LatencyMs:        o.LatencyMs,
+		PhaseTimings:     modelbench.MarshalExercisePhaseTimings(o.PhaseTimings),
+		ArtifactEvidence: artifactEvidence,
+		Passed:           o.Passed,
+		ResultClass:      string(o.OutcomeClass),
+		ErrorMsg:         errMsg,
+		ResourceStart:    o.ResourceStart,
+		ResourceEnd:      o.ResourceEnd,
+		ModelStateStart:  o.ModelStateStart,
+		ModelStateEnd:    o.ModelStateEnd,
+	})
+}
+
+func completeExerciseRun(ctx context.Context, store *db.Store, cfg core.Config, runID, status, notes string, models []string) error {
+	if store == nil {
+		return fmt.Errorf("exercise store is required")
+	}
+	return db.CompleteBaselineRun(ctx, store, runID, status, notes, snapshotPtr(hostresources.Sample(ctx)), modelstate.SampleMany(ctx, &cfg, models))
+}
+
+func flushExerciseScorecard(ctx context.Context, store *db.Store) error {
+	if store == nil {
+		return fmt.Errorf("exercise store is required")
+	}
+	if _, err := store.ExecContext(ctx, `DELETE FROM exercise_results`); err != nil {
+		return err
+	}
+	_, err := store.ExecContext(ctx, `DELETE FROM baseline_runs`)
+	return err
+}
+
+func resetExerciseScorecard(ctx context.Context, store *db.Store, model string) (int64, error) {
+	if store == nil {
+		return 0, fmt.Errorf("exercise store is required")
+	}
+	model = strings.TrimSpace(model)
+	if model == "" {
+		res, err := store.ExecContext(ctx, `DELETE FROM exercise_results`)
+		if err != nil {
+			return 0, err
+		}
+		cleared, _ := res.RowsAffected()
+		if _, err := store.ExecContext(ctx, `DELETE FROM baseline_runs`); err != nil {
+			return cleared, err
+		}
+		return cleared, nil
+	}
+	res, err := store.ExecContext(ctx, `DELETE FROM exercise_results WHERE model = ?`, model)
+	if err != nil {
+		return 0, err
+	}
+	cleared, _ := res.RowsAffected()
+	_, err = store.ExecContext(ctx, `
+DELETE FROM baseline_runs
+WHERE NOT EXISTS (
+	SELECT 1 FROM exercise_results e WHERE e.run_id = baseline_runs.run_id
+)`)
+	return cleared, err
+}
+
+func exerciseConfigMap(cfg core.Config) map[string]any {
+	var out map[string]any
+	b, err := json.Marshal(cfg)
+	if err != nil {
+		return map[string]any{}
+	}
+	if err := json.Unmarshal(b, &out); err != nil {
+		return map[string]any{}
+	}
+	return out
+}
+
+func snapshotPtr(s hostresources.Snapshot) *hostresources.Snapshot {
+	return &s
+}

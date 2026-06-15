@@ -18,6 +18,7 @@ import (
 	"strings"
 	"testing"
 
+	"roboticus/internal/update"
 	"roboticus/testutil"
 )
 
@@ -65,7 +66,7 @@ func TestParseChecksumFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	checksums, err := parseChecksumFile(tmp)
+	checksums, err := update.ParseChecksumFile(tmp)
 	if err != nil {
 		t.Fatalf("parseChecksumFile: %v", err)
 	}
@@ -87,7 +88,7 @@ func TestVerifyChecksum_Match(t *testing.T) {
 	h := sha256.Sum256(data)
 	expected := hex.EncodeToString(h[:])
 
-	if err := verifyChecksum(tmp, expected); err != nil {
+	if err := update.VerifyChecksum(tmp, expected); err != nil {
 		t.Fatalf("verifyChecksum should pass: %v", err)
 	}
 }
@@ -99,7 +100,7 @@ func TestVerifyChecksum_Mismatch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := verifyChecksum(tmp, "0000000000000000000000000000000000000000000000000000000000000000")
+	err := update.VerifyChecksum(tmp, "0000000000000000000000000000000000000000000000000000000000000000")
 	if err == nil {
 		t.Fatal("expected checksum mismatch error")
 	}
@@ -480,7 +481,7 @@ func TestPerformUpdate_ChecksumMismatch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := verifyChecksum(tmp, wrongHash)
+	err := update.VerifyChecksum(tmp, wrongHash)
 	if err == nil {
 		t.Fatal("expected checksum mismatch")
 	}

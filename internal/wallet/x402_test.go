@@ -1,10 +1,29 @@
 package wallet
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 )
+
+// fakeLedger is a test SpendLedger: SumSince returns a fixed total; RecordPayment
+// captures what was recorded so tests can assert a rejected payment is NOT
+// recorded and a successful one IS.
+type fakeLedger struct {
+	sumCents int64
+	recorded []int64
+}
+
+func (f *fakeLedger) RecordPayment(_ context.Context, amountCents int64, _ string) error {
+	f.recorded = append(f.recorded, amountCents)
+	return nil
+}
+
+func (f *fakeLedger) SumSince(_ context.Context, _ time.Time) (int64, error) {
+	return f.sumCents, nil
+}
 
 func TestParsePaymentRequirements_Valid(t *testing.T) {
 	body, _ := json.Marshal(PaymentRequirements{
@@ -109,17 +128,17 @@ func TestHandlePayment_ExceedsMaxAmount(t *testing.T) {
 		t.Fatal(err)
 	}
 	body, _ := json.Marshal(PaymentRequirements{
-		Amount:    5.00, // exceeds $1.00 limit
+		Amount:    5.00, // exceeds the default $1.00 per-payment cap
 		Recipient: "0x1234567890abcdef1234567890abcdef12345678",
 		ChainID:   8453,
 	})
 	h := NewX402HandlerWithWallet(w)
 	_, err = h.HandlePayment(body)
 	if err == nil {
-		t.Fatal("expected error for amount exceeding safety limit")
+		t.Fatal("expected error for amount exceeding the per-payment cap")
 	}
-	if !strings.Contains(err.Error(), "safety limit") {
-		t.Errorf("error = %q, want safety limit message", err)
+	if !strings.Contains(err.Error(), "exceeds cap") {
+		t.Errorf("error = %q, want per-payment cap message", err)
 	}
 }
 
@@ -230,5 +249,64 @@ func TestEIP712DomainSeparator_Deterministic(t *testing.T) {
 		if d1[i] != d2[i] {
 			t.Fatal("domain separator not deterministic")
 		}
+	}
+}
+
+// TestHandlePayment_Gated_HourlyBudgetRejects verifies the hourly budget gate
+// uses the spend ledger and rejects (and does NOT record) a payment that would
+// breach the trailing-hour limit, even though it's under the per-payment cap.
+func TestHandlePayment_Gated_HourlyBudgetRejects(t *testing.T) {
+	w, err := NewWallet(WalletConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := NewTreasuryPolicy(TreasuryConfig{PerPaymentCap: 100, HourlyTransferLimit: 5.0})
+	ledger := &fakeLedger{sumCents: 499} // $4.99 already spent this hour
+	h := NewX402HandlerGated(w, policy, ledger, nil)
+	body, _ := json.Marshal(PaymentRequirements{Amount: 0.50, Recipient: "0xabc", ChainID: 8453})
+	_, err = h.HandlePayment(body)
+	if err == nil || !strings.Contains(err.Error(), "hourly limit") {
+		t.Fatalf("expected hourly-limit rejection, got %v", err)
+	}
+	if len(ledger.recorded) != 0 {
+		t.Errorf("a rejected payment must not be recorded, got %v", ledger.recorded)
+	}
+}
+
+// TestHandlePayment_Gated_RecordsAuthorizedSpend verifies a successful payment is
+// recorded to the ledger at authorization (conservative accounting), in cents.
+func TestHandlePayment_Gated_RecordsAuthorizedSpend(t *testing.T) {
+	w, err := NewWallet(WalletConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := NewTreasuryPolicy(TreasuryConfig{PerPaymentCap: 100, HourlyTransferLimit: 100})
+	ledger := &fakeLedger{sumCents: 0}
+	h := NewX402HandlerGated(w, policy, ledger, nil)
+	body, _ := json.Marshal(PaymentRequirements{Amount: 0.50, Recipient: "0xabc", ChainID: 8453})
+	if _, err := h.HandlePayment(body); err != nil {
+		t.Fatalf("HandlePayment: %v", err)
+	}
+	if len(ledger.recorded) != 1 || ledger.recorded[0] != 50 {
+		t.Errorf("expected 50 cents recorded at authorization, got %v", ledger.recorded)
+	}
+}
+
+// TestHandlePayment_Gated_ReserveFloor verifies the minimum-reserve gate uses the
+// balance accessor and rejects a payment that would drop the balance below the
+// floor.
+func TestHandlePayment_Gated_ReserveFloor(t *testing.T) {
+	w, err := NewWallet(WalletConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := NewTreasuryPolicy(TreasuryConfig{PerPaymentCap: 100, MinimumReserve: 10.0})
+	// Balance $10.20, payment $0.50 → post-balance $9.70 < $10 reserve → reject.
+	bal := func(_ context.Context) (Money, error) { return MoneyFromCents(1020), nil }
+	h := NewX402HandlerGated(w, policy, nil, bal)
+	body, _ := json.Marshal(PaymentRequirements{Amount: 0.50, Recipient: "0xabc", ChainID: 8453})
+	_, err = h.HandlePayment(body)
+	if err == nil || !strings.Contains(err.Error(), "reserve") {
+		t.Fatalf("expected reserve-floor rejection, got %v", err)
 	}
 }

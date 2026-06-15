@@ -1,0 +1,250 @@
+// Code organization: part of package pipeline, split from pipeline.go (~500-line cap).
+package pipeline
+
+import (
+	"context"
+	"roboticus/internal/core"
+	"strings"
+	"time"
+
+	"github.com/rs/zerolog/log"
+)
+
+// Run executes the full pipeline with the given config and input.
+//
+// Stage order (matching Rust pipeline):
+//
+//  1. Input validation (addressability, bot command, delegation wrap, size)
+//  2. Injection defense (L1 score, L2 sanitize)
+//  3. Dedup tracking (reject concurrent identical requests)
+//  4. Session resolution (find/create, consent, short-followup expansion)
+//  5. User message storage (with topic tag derivation)
+//  6. Turn creation (pre-create turn record in DB)
+//  7. Decomposition gate (classify + potentially delegate)
+//  8. Authority resolution (threat-aware RBAC)
+//  9. Delegated execution (orchestrate-subagents if delegation decided)
+//  10. Skill-first fulfillment (Creator-only, channel-only)
+//  11. Shortcut dispatch (acknowledgements, identity, /help)
+//  12. Inference (standard ReAct or streaming)
+//  13. Guard chain → Post-turn ingest → Response
+func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (*Outcome, error) {
+	if p.store == nil {
+		return nil, core.NewError(core.ErrConfig, "pipeline requires a database store")
+	}
+
+	pc := &pipelineContext{
+		cfg:   cfg,
+		input: input,
+		start: time.Now(),
+		tr:    NewTraceRecorder(),
+		dr:    NewTurnDiagnosticsRecorder("", "", cfg.ChannelLabel),
+	}
+	log.Info().Str("channel", pc.cfg.ChannelLabel).Str("agent", pc.input.AgentID).Msg("pipeline started")
+	p.dashNotify("agent_working", map[string]string{
+		"agent_id": pc.input.AgentID, "workstation": "llm", "skill": "inference",
+	})
+
+	// v1.0.6: per-stage liveness watchdog. If any single stage runs
+	// longer than stageLivenessThreshold, a goroutine logs which
+	// stage is in-flight and how long it's been running. This turns
+	// the cold-start hang reported in the v1.0.5 fresh-state soak
+	// (where the first turn started but never completed and the
+	// operator had no signal about which stage was stalling) into
+	// an actionable log line: operators can now identify the stuck
+	// stage from the daemon's running output rather than having to
+	// kill -QUIT and parse a goroutine dump.
+	//
+	// The watchdog runs at stageLivenessProbeInterval and re-checks
+	// the in-flight span; if it's the SAME span as the previous
+	// probe AND it's exceeded the threshold, log it. Polls are
+	// cheap (one RWMutex.RLock + tiny snapshot copy) so the
+	// instrumentation has no measurable steady-state cost.
+	watchdogDone := make(chan struct{})
+	go p.runStageWatchdog(ctx, pc.tr, pc.dr, watchdogDone)
+	defer close(watchdogDone)
+
+	// Stages 1-2: validation + injection defense.
+	if err := p.stageValidation(ctx, pc); err != nil {
+		return nil, err
+	}
+	if err := p.stageInjectionDefense(ctx, pc); err != nil {
+		return nil, err
+	}
+
+	// Stage 3: dedup + task creation. Dedup release is deferred here in Run()
+	// because stage methods must not defer across the call boundary.
+	if err := p.stageDedup(ctx, pc); err != nil {
+		return nil, err
+	}
+	if pc.dedupFP != "" {
+		defer p.dedup.Release(pc.dedupFP)
+	}
+
+	releaseSessionLock := p.acquireSessionSerializationLock(pc.cfg, pc.input)
+	defer releaseSessionLock()
+
+	// Stage 4: session resolution, consent, bot command, short-followup.
+	if out, err := p.stageSessionResolution(ctx, pc); out != nil || err != nil {
+		return out, err
+	}
+
+	// Stage 5-6: message storage + turn creation.
+	if err := p.stageMessageStorage(ctx, pc); err != nil {
+		return nil, err
+	}
+	p.stageTurnCreation(ctx, pc)
+
+	// Stage 7 + 7.5: decomposition gate + task synthesis.
+	p.stageDecomposition(ctx, pc)
+
+	// Stage 8 + 8.5: authority + memory retrieval.
+	p.stageAuthority(ctx, pc)
+	p.stageMemoryRetrieval(ctx, pc)
+
+	// Stage 9: delegated execution (may return early).
+	if out, err := p.stageDelegation(ctx, pc); out != nil || err != nil {
+		return out, err
+	}
+
+	// Stage 10-11.5: skill-first, scheduler/tool/filesystem direct mutations,
+	// shortcut — any of which may finalize the turn early.
+	if out, err, done := p.runDirectStages(ctx, pc); done {
+		return out, err
+	}
+
+	// Stage 11.6: tool pruning (query-time semantic ranking + budget).
+	p.stageToolPruning(ctx, pc)
+
+	// Stage 11.65: hippocampus summary (database surface ambient note).
+	p.stageHippocampusSummary(ctx, pc)
+
+	// Stage 11.75: prepare inference context.
+	p.stagePrepareInference(ctx, pc)
+
+	// Stage 12: inference.
+	outcome, err := p.stageInference(ctx, pc)
+	if err != nil {
+		return nil, err
+	}
+
+	// Stage 12.5: post-inference (cache store, empty guard, trace, task complete).
+	p.stagePostInference(ctx, pc, outcome)
+	p.annotateModelShiftNotice(ctx, outcome, pc.session.ID, pc.turnID)
+
+	p.notifyPipelineCompletion(pc, outcome)
+	return outcome, nil
+}
+
+// runDirectStages runs the skill-first and direct-mutation stages plus the
+// shortcut stage, any of which may finalize the turn early. done=true means the
+// caller should return (out, err) immediately. Extracted verbatim from Run
+// (~120-line function cap).
+func (p *Pipeline) runDirectStages(ctx context.Context, pc *pipelineContext) (*Outcome, error, bool) {
+	if out, err := p.stageSkillFirst(ctx, pc); out != nil || err != nil {
+		return out, err, true
+	}
+	if out, err := p.stageSchedulerDirectMutation(ctx, pc); out != nil || err != nil {
+		return out, err, true
+	}
+	if out, err := p.stageToolActionDirect(ctx, pc); out != nil || err != nil {
+		return out, err, true
+	}
+	if out, err := p.stageFilesystemCountDirect(ctx, pc); out != nil || err != nil {
+		return out, err, true
+	}
+	if out, err := p.stageArtifactBlockedDestinationDirect(ctx, pc); out != nil || err != nil {
+		return out, err, true
+	}
+	if out, err := p.stageArtifactWriteDirect(ctx, pc); out != nil || err != nil {
+		return out, err, true
+	}
+	if out, err := p.stageFileExistenceDirect(ctx, pc); out != nil || err != nil {
+		return out, err, true
+	}
+	if out, err := p.stageFilesystemListingDirect(ctx, pc); out != nil || err != nil {
+		return out, err, true
+	}
+	if out, err := p.stageMemoryIntakeDirect(ctx, pc); out != nil || err != nil {
+		return out, err, true
+	}
+	if out, err := p.stageFilesystemDistributionDirect(ctx, pc); out != nil || err != nil {
+		return out, err, true
+	}
+	if out, err := p.stageArchitectureInspectionDirect(ctx, pc); out != nil || err != nil {
+		return out, err, true
+	}
+	if out, err := p.stageShortcut(ctx, pc); out != nil || err != nil {
+		return out, err, true
+	}
+	return nil, nil, false
+}
+
+// notifyPipelineCompletion logs the completion line and emits the
+// model-shift/stream-end/agent-idle dashboard notifications. Extracted verbatim
+// from Run (~120-line function cap).
+func (p *Pipeline) notifyPipelineCompletion(pc *pipelineContext, outcome *Outcome) {
+	log.Info().Str("session", pc.session.ID).Str("llm", outcome.Model).Str("model", outcome.Model).Int("tokens_out", outcome.TokensOut).Int64("duration_ms", time.Since(pc.start).Milliseconds()).Msg("pipeline completed")
+	if outcome.ModelShiftFrom != "" {
+		p.dashNotify("model_shift", map[string]any{
+			"session_id": pc.session.ID,
+			"turn_id":    pc.turnID,
+			"from":       outcome.ModelShiftFrom,
+			"to":         outcome.ModelShiftTo,
+			"degraded":   outcome.ModelShiftDegraded,
+			"warning":    outcome.ModelShiftWarning,
+		})
+	}
+	p.dashNotify("stream_end", map[string]any{
+		"session_id": pc.session.ID, "model": outcome.Model,
+		"tokens_in": outcome.TokensIn, "tokens_out": outcome.TokensOut,
+	})
+	p.dashNotify("agent_idle", map[string]string{"agent_id": pc.input.AgentID})
+}
+
+func (p *Pipeline) acquireSessionSerializationLock(cfg Config, input Input) func() {
+	key := pipelineSessionSerializationKey(cfg, input)
+	if key == "" {
+		return func() {}
+	}
+	p.sessionLocksMu.Lock()
+	if p.sessionLocks == nil {
+		p.sessionLocks = make(map[string]*pipelineSessionLock)
+	}
+	lock := p.sessionLocks[key]
+	if lock == nil {
+		lock = &pipelineSessionLock{}
+		p.sessionLocks[key] = lock
+	}
+	lock.refs++
+	p.sessionLocksMu.Unlock()
+
+	lock.mu.Lock()
+	return func() {
+		lock.mu.Unlock()
+		p.sessionLocksMu.Lock()
+		lock.refs--
+		if lock.refs == 0 {
+			delete(p.sessionLocks, key)
+		}
+		p.sessionLocksMu.Unlock()
+	}
+}
+
+func pipelineSessionSerializationKey(cfg Config, input Input) string {
+	switch cfg.SessionResolution {
+	case SessionFromChannel:
+		if strings.TrimSpace(input.AgentID) == "" ||
+			strings.TrimSpace(input.Platform) == "" ||
+			strings.TrimSpace(input.ChatID) == "" {
+			return ""
+		}
+		return "channel:" + input.AgentID + ":" + input.Platform + ":" + input.ChatID
+	case SessionFromBody:
+		if strings.TrimSpace(input.SessionID) == "" {
+			return ""
+		}
+		return "session:" + input.SessionID
+	default:
+		return ""
+	}
+}

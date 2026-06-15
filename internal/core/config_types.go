@@ -148,12 +148,13 @@ type MemoryConfig struct {
 	// migration; until the sidecar binary ships it stays opt-in so existing
 	// installs are unaffected.
 	EmbeddingEngine string `json:"embedding_engine,omitempty" toml:"embedding_engine" mapstructure:"embedding_engine"`
-	// ExpectedEmbedderRuntime pins the embedder runtime version the behavioral
-	// floors were calibrated against. The embedder-check gate and daemon startup
-	// fail/warn loud on mismatch so a silent runtime auto-update (which shifts
-	// nomic-embed-text output past calibrated floors — see the 2026-06-06
-	// 0.24->0.30 RCA) surfaces immediately instead of as a mystery regression.
-	// Empty disables the check.
+	// ExpectedEmbedderRuntime is the legacy Ollama runtime-version pin. It is
+	// DECOMMISSIONED as a default in v1.2.0: the bundled embedder sidecar owns
+	// its runtime and is pinned by GGUF content hash (see internal/llm
+	// embedder_gguf.go), which supersedes the version-string drift guard the pin
+	// provided for the old Ollama path. The field is retained (empty by default,
+	// disabling the check) so an operator running their OWN Ollama embedder can
+	// still opt into version pinning; the bundled default no longer needs it.
 	ExpectedEmbedderRuntime  string  `json:"expected_embedder_runtime,omitempty" toml:"expected_embedder_runtime" mapstructure:"expected_embedder_runtime"`
 	HybridWeightOverride     float64 `json:"hybrid_weight_override" toml:"hybrid_weight_override" mapstructure:"hybrid_weight_override"` // 0 = adaptive (default); >0 = manual override
 	DecayHalfLifeDays        float64 `json:"decay_half_life_days" toml:"decay_half_life_days" mapstructure:"decay_half_life_days"`
@@ -196,6 +197,11 @@ type WalletConfig struct {
 	ChainID            uint64 `json:"chain_id" toml:"chain_id" mapstructure:"chain_id"`
 	RPCURL             string `json:"rpc_url" toml:"rpc_url" mapstructure:"rpc_url"`
 	BalancePollSeconds int    `json:"balance_poll_seconds" toml:"balance_poll_seconds" mapstructure:"balance_poll_seconds"` // 0 = disabled, default 60
+	// USDCAddress is the USDC ERC-20 contract for this chain, used by the x402
+	// autonomous-payment minimum-reserve gate to read the spendable balance. When
+	// empty, the reserve gate is disabled (per-payment + hourly/daily still
+	// enforce) and the daemon warns at activation.
+	USDCAddress string `json:"usdc_address,omitempty" toml:"usdc_address" mapstructure:"usdc_address"`
 }
 
 // PluginsConfig holds plugin discovery settings.

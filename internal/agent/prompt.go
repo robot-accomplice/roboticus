@@ -124,6 +124,29 @@ func BuildSystemPrompt(cfg PromptConfig) string {
 		sections = append(sections, "## Capability Snapshot\n"+cfg.CapabilitySummary+"\n")
 	}
 
+	sections = append(sections, buildTargetedSections(cfg, isSubagent)...)
+
+	// 9. Operational introspection — tiered (Rust parity).
+	sections = append(sections, buildOperationalIntrospection(cfg))
+
+	// 10. Runtime metadata — enriched (Rust parity).
+	sections = append(sections, buildRuntimeMetadataBlock(cfg))
+
+	// 11. Obsidian directive (#52).
+	if obsBlock := buildObsidianDirective(cfg); obsBlock != "" {
+		sections = append(sections, obsBlock)
+	}
+
+	return joinPromptSections(sections, cfg.BoundaryKey)
+}
+
+// buildTargetedSections returns the turn-targeted prompt sections (sections
+// 6a-bis through 8): configured access, inspection/source targets, focused
+// tool-profile blocks, safety, trust boundaries, and the subagent orchestration
+// block. Order matches the monolithic builder.
+func buildTargetedSections(cfg PromptConfig, isSubagent bool) []string {
+	var sections []string
+
 	// 6a-bis. Authoritative configured-access facts for integration-access turns.
 	// These ground the model so it answers access questions truthfully in its
 	// own voice; they are model-facing context, never the user-facing answer
@@ -183,27 +206,20 @@ func BuildSystemPrompt(cfg PromptConfig) string {
 				"Do not narrate intended work as finished, and do not attempt to manage the overall workflow.\n")
 	}
 
-	// 9. Operational introspection — tiered (Rust parity).
-	sections = append(sections, buildOperationalIntrospection(cfg))
+	return sections
+}
 
-	// 10. Runtime metadata — enriched (Rust parity).
-	sections = append(sections, buildRuntimeMetadataBlock(cfg))
-
-	// 11. Obsidian directive (#52).
-	if obsBlock := buildObsidianDirective(cfg); obsBlock != "" {
-		sections = append(sections, obsBlock)
-	}
-
-	// Join sections, inserting HMAC boundaries if key is provided.
-	// The boundary marker signs exactly the section text. Separators are
-	// placed between boundary-terminated blocks so that verification can
-	// extract sections by splitting on boundary markers.
-	signing := len(cfg.BoundaryKey) > 0
+// joinPromptSections joins prompt sections, inserting HMAC boundaries when a
+// signing key is provided. The boundary marker signs exactly the section text.
+// Separators are placed between boundary-terminated blocks so that verification
+// can extract sections by splitting on boundary markers.
+func joinPromptSections(sections []string, boundaryKey []byte) string {
+	signing := len(boundaryKey) > 0
 	var b strings.Builder
 	for i, section := range sections {
 		if signing {
 			b.WriteString(section)
-			b.WriteString(signBoundary(cfg.BoundaryKey, section))
+			b.WriteString(signBoundary(boundaryKey, section))
 			if i < len(sections)-1 {
 				b.WriteString("\n\n")
 			}

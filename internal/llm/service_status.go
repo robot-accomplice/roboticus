@@ -1,0 +1,206 @@
+// Code organization: part of package llm, split from service.go (~500-line cap).
+
+package llm
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+)
+
+type ProviderStatus struct {
+	Name        string       `json:"name"`
+	State       CircuitState `json:"state"`
+	Format      APIFormat    `json:"format"`
+	IsLocal     bool         `json:"is_local"`
+	HealthState string       `json:"health_state"`
+	Evidence    string       `json:"evidence"`
+	Reason      string       `json:"reason,omitempty"`
+}
+
+// ResetBreaker resets the circuit breaker for a named provider.
+// Returns an error if the provider does not exist.
+func (s *Service) ResetBreaker(providerName string) error {
+	if _, ok := s.providers[providerName]; !ok {
+		return fmt.Errorf("unknown provider: %s", providerName)
+	}
+	s.breakers.Get(providerName).Reset()
+	return nil
+}
+
+// ForceOpenBreaker force-opens the circuit breaker for a named provider.
+// Unlike normal open, this is only cleared by an explicit Reset call.
+func (s *Service) ForceOpenBreaker(providerName string) error {
+	if _, ok := s.providers[providerName]; !ok {
+		return fmt.Errorf("unknown provider: %s", providerName)
+	}
+	s.breakers.Get(providerName).ForceOpen()
+	return nil
+}
+
+// Router returns the service's model router for external use (e.g., routing eval).
+func (s *Service) Router() *Router {
+	return s.router
+}
+
+// ApplyModelPolicies refreshes lifecycle-state policy on the live router.
+func (s *Service) ApplyModelPolicies(policies map[string]ModelPolicy) {
+	if s == nil || s.router == nil {
+		return
+	}
+	s.router.ApplyModelPolicies(policies)
+}
+
+// Primary returns the configured primary model name.
+func (s *Service) Primary() string {
+	return s.primary
+}
+
+// ModelCallTimeout returns the effective per-inference-call timeout for a model,
+// resolved from its provider client (provider override → local 300s → cloud
+// 120s). It is the unit the ReAct loop budget is derived from so a slow local
+// model is not killed mid-call by a model-blind wall-clock deadline. Returns 0
+// when the model's provider is not configured, letting callers fall back to
+// their own default.
+func (s *Service) ModelCallTimeout(model string) time.Duration {
+	provider := model
+	if i := strings.Index(model, "/"); i >= 0 {
+		provider = model[:i]
+	}
+	if client, ok := s.providers[provider]; ok && client != nil {
+		if client.defaultTimeout > 0 {
+			return client.defaultTimeout
+		}
+		return defaultProviderTimeout(client.provider)
+	}
+	return 0
+}
+
+// Fallbacks returns the ordered fallback model list.
+func (s *Service) Fallbacks() []string {
+	return s.fallbacks
+}
+
+// Breakers returns the circuit breaker registry for metascore routing.
+func (s *Service) Breakers() *BreakerRegistry {
+	return s.breakers
+}
+
+// CapacityTracker returns nil — capacity is tracked per-provider in the router, not the service.
+// Metascore routing works without capacity data (headroom defaults to 1.0).
+func (s *Service) CapacityTracker() *CapacityTracker {
+	return nil
+}
+
+// modelSupportsTools uses configured/provider metadata only.
+// Unknown models default to tool-capable so routing truth is driven by
+// configuration and measured behavior, not hidden binary model-name opinions.
+func modelSupportsTools(model string, allowlist, blocklist []string) bool {
+	lower := strings.ToLower(model)
+
+	// Config allowlist takes precedence over blocklist.
+	for _, a := range allowlist {
+		if strings.Contains(lower, strings.ToLower(a)) {
+			return true
+		}
+	}
+
+	for _, b := range blocklist {
+		if strings.Contains(lower, strings.ToLower(b)) {
+			return false
+		}
+	}
+
+	return true
+}
+
+// clientHonorsRequiredToolChoice reports whether tool_choice=required is actually
+// sent to the provider rather than downgraded to auto. Mirrors the downgrade in
+// openAICompatibleToolChoice so the ignored-required detection only fires when the
+// model genuinely received (and disregarded) the forced-tool instruction.
+func clientHonorsRequiredToolChoice(client *Client) bool {
+	if client == nil || client.provider == nil {
+		return false
+	}
+	return client.provider.Format != FormatOllama && !client.provider.Behavior.RejectRequiredToolChoice
+}
+
+func requestRejectedUnsupportedTools(err error, rawResponse []byte) bool {
+	msg := strings.ToLower(strings.TrimSpace(errStringWithRaw(err, rawResponse)))
+	if msg == "" {
+		return false
+	}
+	return strings.Contains(msg, "support tools") ||
+		strings.Contains(msg, "tools are not supported") ||
+		strings.Contains(msg, "does not support tools") ||
+		strings.Contains(msg, "tool use is not supported")
+}
+
+func errStringWithRaw(err error, rawResponse []byte) string {
+	var parts []string
+	if err != nil {
+		parts = append(parts, err.Error())
+	}
+	if len(rawResponse) > 0 {
+		parts = append(parts, string(rawResponse))
+	}
+	return strings.Join(parts, " ")
+}
+
+// Status returns the health of all providers (for /api/health).
+// providers is write-once (set only in NewService), so concurrent reads are safe.
+func (s *Service) Status() []ProviderStatus {
+	var statuses []ProviderStatus
+
+	for name, client := range s.providers {
+		cb := s.breakers.Get(name)
+		healthState, reason := providerHealthFromCircuit(cb.State())
+		statuses = append(statuses, ProviderStatus{
+			Name:        name,
+			State:       cb.State(),
+			Format:      client.provider.Format,
+			IsLocal:     client.provider.IsLocal,
+			HealthState: healthState,
+			Evidence:    "circuit_breaker_only",
+			Reason:      reason,
+		})
+	}
+	return statuses
+}
+
+func providerHealthFromCircuit(state CircuitState) (string, string) {
+	switch state {
+	case CircuitOpen:
+		return "unavailable", "circuit breaker is open"
+	case CircuitHalfOpen:
+		return "degraded", "circuit breaker is half-open"
+	default:
+		return "unknown", "no live provider reachability probe attached to this status"
+	}
+}
+
+// hashRequest fingerprints a request for in-flight deduplication: identical
+// concurrent requests collapse onto one provider call. (Formerly shared with
+// the semantic response cache, removed in v1.1.1 — dedup is a concurrency
+// concern, not a response-replay one.)
+func hashRequest(req *Request) string {
+	h := sha256.New()
+	h.Write([]byte(req.Model))
+	for _, m := range req.Messages {
+		h.Write([]byte(m.Role))
+		h.Write([]byte(m.Content))
+		if len(m.ContentParts) > 0 {
+			partBytes, _ := json.Marshal(m.ContentParts)
+			h.Write(partBytes)
+		}
+	}
+	// Include tool definitions in hash so different tool sets don't collide.
+	if len(req.Tools) > 0 {
+		toolBytes, _ := json.Marshal(req.Tools)
+		h.Write(toolBytes)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}

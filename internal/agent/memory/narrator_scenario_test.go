@@ -29,6 +29,19 @@ func TestNarratorScenario_RealisticBackfill(t *testing.T) {
 	store := testutil.TempStore(t)
 	ctx := context.Background()
 	ec := llm.NewEmbeddingClient(nil)
+
+	narratorSeedProductionData(t, ctx, store, ec)
+	narratorRunConsolidation(t, ctx, store, ec)
+	narratorVerifyFinalState(t, ctx, store)
+	narratorVerifyRetrieval(t, ctx, store, ec)
+	t.Log("✓ Narrator scenario: production-scale data processed successfully")
+}
+
+// narratorSeedProductionData seeds episodic/semantic/procedural/turn-embedding
+// rows matching the narrator production database's distribution, then asserts the
+// pre-consolidation invariant: no memory-tier embeddings or memory_index exist yet.
+func narratorSeedProductionData(t *testing.T, ctx context.Context, store *db.Store, ec *llm.EmbeddingClient) {
+	t.Helper()
 	rng := rand.New(rand.NewSource(42))
 
 	// Seed episodic entries matching narrator's distribution.
@@ -102,9 +115,13 @@ func TestNarratorScenario_RealisticBackfill(t *testing.T) {
 	}
 	t.Logf("Initial state: %d episodic, %d semantic (111 active), %d turn embeddings, %d memory_index",
 		486, 211, 50, indexCount)
+}
 
-	// === Run consolidation pipeline (simulates first startup with new code) ===
-
+// narratorRunConsolidation runs the consolidation pipeline once (asserting the
+// first-run backfill made progress) then iterates to complete the backfill,
+// simulating first startup with the new code over existing production data.
+func narratorRunConsolidation(t *testing.T, ctx context.Context, store *db.Store, ec *llm.EmbeddingClient) {
+	t.Helper()
 	pipe := NewConsolidationPipeline()
 	pipe.MinInterval = 0
 	pipe.EmbedClient = ec
@@ -131,9 +148,13 @@ func TestNarratorScenario_RealisticBackfill(t *testing.T) {
 		pipe.MinInterval = 0
 		pipe.Run(ctx, store)
 	}
+}
 
-	// === Verify final state ===
-
+// narratorVerifyFinalState asserts post-consolidation invariants: turn embeddings
+// untouched, memory-tier embeddings and memory_index populated, dedup applied, FTS
+// triggers present, and stale entries not over-embedded.
+func narratorVerifyFinalState(t *testing.T, ctx context.Context, store *db.Store) {
+	t.Helper()
 	var finalMemEmbeds, finalIndex int
 	_ = store.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM embeddings WHERE source_table IN ('episodic_memory', 'semantic_memory')`).Scan(&finalMemEmbeds)
@@ -210,8 +231,12 @@ func TestNarratorScenario_RealisticBackfill(t *testing.T) {
 		t.Log("✓ No stale entries have embeddings")
 	}
 
-	// === Retrieval validation ===
+}
 
+// narratorVerifyRetrieval runs a retrieval against the consolidated store and
+// asserts results, populated mode, and procedural-tier presence (tool stats).
+func narratorVerifyRetrieval(t *testing.T, ctx context.Context, store *db.Store, ec *llm.EmbeddingClient) {
+	t.Helper()
 	sessionID := db.NewID()
 	_, _ = store.ExecContext(ctx,
 		`INSERT INTO sessions (id, agent_id, status) VALUES (?, 'narrator', 'active')`, sessionID)
@@ -236,5 +261,4 @@ func TestNarratorScenario_RealisticBackfill(t *testing.T) {
 	}
 
 	_ = result
-	t.Log("✓ Narrator scenario: production-scale data processed successfully")
 }

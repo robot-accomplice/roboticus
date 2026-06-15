@@ -11,6 +11,7 @@ import (
 	"roboticus/internal/core"
 	"roboticus/internal/daemoncontrol"
 	"roboticus/internal/db"
+	"roboticus/internal/mechanic"
 )
 
 // mechanicDaemonEndpoint resolves the running daemon's gateway URL the same way
@@ -40,8 +41,12 @@ func mechanicDaemonEndpoint(cfg core.Config) string {
 //
 // Returns routedViaDaemon=true when the maintenance ran through the daemon, so
 // the caller skips local hygiene writes (the daemon ran them on its own
-// connection) and avoids any second-process write while the daemon is up.
-func runConsolidatedMaintenance(ctx context.Context, store *db.Store, cfg core.Config, report map[string]any, jsonOut bool) (routedViaDaemon bool) {
+// connection) and avoids any second-process write while the daemon is up. When
+// it ran locally, localRepair carries the shared-routine RepairReport so the
+// caller can render hygiene, dead-letters, and the integrity recheck from it
+// instead of re-running those steps — the same repair routine the agent
+// self-repair tool invokes.
+func runConsolidatedMaintenance(ctx context.Context, store *db.Store, cfg core.Config, report map[string]any, jsonOut bool) (routedViaDaemon bool, localRepair *mechanic.RepairReport) {
 	endpoint := mechanicDaemonEndpoint(cfg)
 	client := daemoncontrol.Client{Endpoint: endpoint, Timeout: 60 * time.Second}
 	pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
@@ -57,23 +62,30 @@ func runConsolidatedMaintenance(ctx context.Context, store *db.Store, cfg core.C
 			if !jsonOut {
 				printMechanicAction(mechanicRepairAction{Name: "maintenance", Status: "failed", Detail: err.Error()})
 			}
-			return true
+			return true, nil
 		}
 		report["maintenance"] = map[string]any{"status": "repaired", "routed_via": "daemon", "report": data["report"]}
 		if !jsonOut {
 			printMechanicAction(mechanicRepairAction{Name: "maintenance", Status: "repaired", Detail: "ran via daemon (fts rebuild, prune, incremental vacuum)"})
 		}
-		return true
+		return true, nil
 	}
 
-	rep, err := store.RunMaintenance(ctx, db.MaintenanceOptions{Prune: true, FullVacuum: true})
+	// No daemon up: run the shared local repair routine (maintenance + hygiene +
+	// dead-letter summary + integrity recheck) on this process's own connection.
+	repair, err := mechanic.RunDatabaseRepair(ctx, store, mechanic.RepairOptions{
+		Prune:                   true,
+		FullVacuum:              true,
+		QuarantineRetentionDays: cfg.Mechanic.QuarantineRetentionDays,
+	})
 	if err != nil {
 		report["maintenance"] = map[string]any{"status": "failed", "routed_via": "local", "detail": err.Error()}
 		if !jsonOut {
 			printMechanicAction(mechanicRepairAction{Name: "maintenance", Status: "failed", Detail: err.Error()})
 		}
-		return false
+		return false, nil
 	}
+	rep := repair.Maintenance
 	report["maintenance"] = map[string]any{"status": "repaired", "routed_via": "local", "report": rep}
 	if !jsonOut {
 		printMechanicAction(mechanicRepairAction{
@@ -83,7 +95,28 @@ func runConsolidatedMaintenance(ctx context.Context, store *db.Store, cfg core.C
 				rep.FTSRebuilt, rep.LeasesCleared, rep.AbuseEventsPruned, rep.Vacuumed, rep.SizeMB),
 		})
 	}
-	return false
+	return false, &repair
+}
+
+// renderDeadLetterStatus projects the dead-letter queue summary into the
+// mechanic --repair report map and console output, preserving the original
+// three-way status (failed/needs_manual_action/healthy).
+func renderDeadLetterStatus(report map[string]any, status mechanic.DeadLetterStatus, jsonOut bool) {
+	if status.Count > 0 {
+		detail := fmt.Sprintf("%d dead-letter item(s)", status.Count)
+		if status.OldestCreatedAt != "" {
+			detail += "; oldest " + status.OldestCreatedAt
+		}
+		report["dead_letters"] = map[string]any{"status": "needs_manual_action", "count": status.Count, "oldest_created_at": status.OldestCreatedAt}
+		if !jsonOut {
+			printMechanicAction(mechanicRepairAction{Name: "dead_letters", Status: "needs_manual_action", Detail: detail})
+		}
+		return
+	}
+	report["dead_letters"] = map[string]any{"status": "healthy", "count": status.Count, "oldest_created_at": status.OldestCreatedAt}
+	if !jsonOut {
+		printMechanicAction(mechanicRepairAction{Name: "dead_letters", Status: "healthy", Detail: "queue is empty"})
+	}
 }
 
 // renderHygieneReport projects a db.HygieneReport into the mechanic --repair

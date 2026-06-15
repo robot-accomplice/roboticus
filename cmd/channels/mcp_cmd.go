@@ -118,7 +118,11 @@ func connectLocalMCP(cmd *cobra.Command, name string) error {
 	if err != nil {
 		return err
 	}
-	manager := mcp.NewConnectionManager()
+	cfg, err := cmdutil.LoadConfig()
+	if err != nil {
+		return err
+	}
+	manager := mcp.NewConnectionManager(mcp.WithSandbox(cfg.SandboxApplier()))
 	if err := manager.Connect(cmd.Context(), mcp.ConfigFromCoreEntry(server)); err != nil {
 		return err
 	}

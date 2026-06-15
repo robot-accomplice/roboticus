@@ -1,0 +1,303 @@
+// Code organization: part of package api, split from ws.go by responsibility to honor the ~500-line cap.
+package api
+
+import (
+	"context"
+	"errors"
+	"roboticus/internal/core"
+	"roboticus/internal/pluginstate"
+	"strings"
+	"time"
+)
+
+func handlePluginInstallControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	name, _ := cmd.Patch["name"].(string)
+	sourcePath, _ := cmd.Patch["source_path"].(string)
+	sourceURL, _ := cmd.Patch["source_url"].(string)
+	sourceSubdir, _ := cmd.Patch["source_subdir"].(string)
+	content, _ := cmd.Patch["content"].(string)
+	var (
+		result pluginstate.InstallResult
+		err    error
+	)
+	if strings.TrimSpace(sourcePath) != "" || strings.TrimSpace(sourceURL) != "" || strings.TrimSpace(content) != "" {
+		result, err = pluginstate.InstallPlugin(ctx, deps.Config, deps.Plugins, deps.Tools, deps.Embeddings, pluginstate.InstallRequest{
+			Name:         name,
+			Content:      content,
+			SourcePath:   sourcePath,
+			SourceURL:    sourceURL,
+			SourceSubdir: sourceSubdir,
+		})
+	} else {
+		result, err = pluginstate.InstallCatalogPlugin(ctx, deps.Config, deps.Plugins, deps.Tools, deps.Embeddings, name)
+	}
+	if err != nil {
+		return controlErrorWithRequest("plugin.install.error", "install_failed", err.Error(), nil, requestID)
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicPlugins)
+		deps.Bus.NotifyTopicChanged(TopicSkills)
+	}
+	data := map[string]any{
+		"request_id": requestID,
+		"status":     result.Status,
+		"name":       result.Name,
+		"path":       result.Path,
+	}
+	return ServerMessage{
+		Type:      "plugin.install.updated",
+		Data:      data,
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handleAgencyConfigControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	if len(cmd.Patch) == 0 {
+		return controlError("agency.config.error", "empty_patch", "agency control patch is empty", nil)
+	}
+	if _, ok := cmd.Patch["agency"]; !ok {
+		return controlError("agency.config.error", "invalid_patch", "agency control patch must contain the agency section", nil)
+	}
+	confirmed := cmd.ConfirmAuthority && strings.TrimSpace(cmd.ConfirmationText) == authorityConfirmation
+	var store core.DBExecer
+	if deps.Store != nil {
+		store = deps.Store
+	}
+	path, err := core.ApplyConfigPatchAtPathWithOptions(ctx, store, effectiveWSConfigPath(deps), cmd.Patch, core.ConfigPatchOptions{
+		ConfirmUnsafe:          cmd.ConfirmUnsafe,
+		AllowAuthorityMutation: confirmed,
+	})
+	if err != nil {
+		if authorityErr, ok := core.IsAuthorityConfigChangeError(err); ok {
+			return controlError("agency.config.confirmation_required", "authority_confirmation_required", "authority-bearing agency/autonomy change requires explicit confirmation", authorityErr.Warnings)
+		}
+		if unsafeErr, ok := core.IsUnsafeConfigChangeError(err); ok {
+			return controlError("agency.config.confirmation_required", "unsafe_confirmation_required", "unsafe configuration change requires explicit confirmation", unsafeErr.Warnings)
+		}
+		var validationErr *core.ConfigValidationError
+		if errors.As(err, &validationErr) {
+			return controlError("agency.config.error", "validation_failed", validationErr.Error(), nil)
+		}
+		return controlError("agency.config.error", "apply_failed", err.Error(), nil)
+	}
+	runtimeStatus := map[string]any{
+		"status":           "not_applied",
+		"restart_required": true,
+	}
+	if deps.Config != nil {
+		if loaded, loadErr := core.LoadConfigFromFile(path); loadErr == nil {
+			*deps.Config = loaded
+			if deps.ApplyAgencyRuntimeConfig != nil {
+				runtimeStatus, err = deps.ApplyAgencyRuntimeConfig(ctx, loaded.Agency)
+				if err != nil {
+					return controlError("agency.config.error", "runtime_apply_failed", err.Error(), nil)
+				}
+			}
+		}
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicConfig)
+		deps.Bus.NotifyTopicChanged(TopicAgency)
+	}
+	return ServerMessage{
+		Type: "agency.config.updated",
+		Data: map[string]any{
+			"status":  "patched",
+			"path":    path,
+			"runtime": runtimeStatus,
+		},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handleConfigPatchControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	var store core.DBExecer
+	if deps.Store != nil {
+		store = deps.Store
+	}
+	path, err := core.ApplyConfigPatchAtPathWithOptions(ctx, store, effectiveWSConfigPath(deps), cmd.Patch, core.ConfigPatchOptions{
+		ConfirmUnsafe:          cmd.ConfirmUnsafe,
+		AllowAuthorityMutation: false,
+	})
+	if err != nil {
+		if unsafeErr, ok := core.IsUnsafeConfigChangeError(err); ok {
+			return controlErrorWithRequest("config.patch.confirmation_required", "unsafe_confirmation_required", "unsafe configuration change requires explicit confirmation", unsafeErr.Warnings, requestID)
+		}
+		if authorityErr, ok := core.IsAuthorityConfigChangeError(err); ok {
+			return controlErrorWithRequest("config.patch.error", "authority_surface_required", authorityErr.Error(), authorityErr.Warnings, requestID)
+		}
+		var validationErr *core.ConfigValidationError
+		if errors.As(err, &validationErr) {
+			return controlErrorWithRequest("config.patch.error", "validation_failed", validationErr.Error(), nil, requestID)
+		}
+		return controlErrorWithRequest("config.patch.error", "apply_failed", err.Error(), nil, requestID)
+	}
+	if deps.Config != nil {
+		if loaded, loadErr := core.LoadConfigFromFile(path); loadErr == nil {
+			*deps.Config = loaded
+		}
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicConfig)
+		deps.Bus.NotifyTopicChanged(TopicRouting)
+		deps.Bus.NotifyTopicChanged(TopicMCP)
+		deps.Bus.NotifyTopicChanged(TopicChannels)
+	}
+	return ServerMessage{
+		Type:      "config.patch.updated",
+		Data:      map[string]any{"request_id": requestID, "status": "patched", "path": path, "restart_required": true},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handleConfigRawUpdateControl(deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	raw, _ := cmd.Patch["raw"].(string)
+	path, err := core.WriteConfigRawToPathWithOptions(effectiveWSConfigPath(deps), []byte(raw), core.ConfigPatchOptions{
+		ConfirmUnsafe:          cmd.ConfirmUnsafe,
+		AllowAuthorityMutation: false,
+	})
+	if err != nil {
+		if unsafeErr, ok := core.IsUnsafeConfigChangeError(err); ok {
+			return controlErrorWithRequest("config.raw.confirmation_required", "unsafe_confirmation_required", "unsafe configuration change requires explicit confirmation", unsafeErr.Warnings, requestID)
+		}
+		if authorityErr, ok := core.IsAuthorityConfigChangeError(err); ok {
+			return controlErrorWithRequest("config.raw.error", "authority_surface_required", authorityErr.Error(), authorityErr.Warnings, requestID)
+		}
+		return controlErrorWithRequest("config.raw.error", "apply_failed", err.Error(), nil, requestID)
+	}
+	if deps.Config != nil {
+		if loaded, loadErr := core.LoadConfigFromFile(path); loadErr == nil {
+			*deps.Config = loaded
+		}
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicConfig)
+	}
+	return ServerMessage{
+		Type:      "config.raw.updated",
+		Data:      map[string]any{"request_id": requestID, "status": "patched", "path": path, "restart_required": true},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handleKeystoreUnlockControl(cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	return ServerMessage{
+		Type:      "keystore.unlock.response",
+		Data:      map[string]any{"request_id": requestID, "unlocked": true, "action": "already_unlocked"},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handleProviderKeySetControl(deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	provider := stringFromPatch(cmd.Patch, "provider")
+	key := strings.TrimSpace(stringFromPatch(cmd.Patch, "key"))
+	if deps.Keystore == nil {
+		return controlErrorWithRequest("provider.key.error", "keystore_unavailable", "keystore not initialized", nil, requestID)
+	}
+	if strings.TrimSpace(provider) == "" || key == "" {
+		return controlErrorWithRequest("provider.key.error", "invalid_request", "provider and key are required", nil, requestID)
+	}
+	secretName := core.CanonicalProviderKeystoreName(provider)
+	if err := deps.Keystore.Set(secretName, key); err != nil {
+		return controlErrorWithRequest("provider.key.error", "save_failed", err.Error(), nil, requestID)
+	}
+	if err := deps.Keystore.Save(); err != nil {
+		return controlErrorWithRequest("provider.key.error", "persist_failed", err.Error(), nil, requestID)
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicConfig)
+		deps.Bus.NotifyTopicChanged(TopicChannels)
+	}
+	return ServerMessage{
+		Type:      "provider.key.updated",
+		Data:      map[string]any{"request_id": requestID, "status": "saved", "provider": provider, "key_ref": secretName},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handleProviderKeyDeleteControl(deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	provider := stringFromPatch(cmd.Patch, "provider")
+	if deps.Keystore == nil {
+		return controlErrorWithRequest("provider.key.error", "keystore_unavailable", "keystore not initialized", nil, requestID)
+	}
+	removed := false
+	for _, name := range core.ProviderKeystoreNames(provider) {
+		if err := deps.Keystore.Delete(name); err == nil {
+			removed = true
+		}
+	}
+	if !removed {
+		return controlErrorWithRequest("provider.key.error", "not_found", "provider key not found", nil, requestID)
+	}
+	if err := deps.Keystore.Save(); err != nil {
+		return controlErrorWithRequest("provider.key.error", "persist_failed", err.Error(), nil, requestID)
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicConfig)
+		deps.Bus.NotifyTopicChanged(TopicChannels)
+	}
+	return ServerMessage{
+		Type:      "provider.key.updated",
+		Data:      map[string]any{"request_id": requestID, "status": "removed", "provider": provider},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func handleBreakerResetControl(deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	provider := strings.TrimSpace(stringFromPatch(cmd.Patch, "provider"))
+	if deps.LLM == nil || deps.LLM.Breakers() == nil {
+		return controlErrorWithRequest("routing.breaker.error", "llm_unavailable", "LLM breaker registry is unavailable", nil, requestID)
+	}
+	if provider == "" {
+		count := deps.LLM.Breakers().ResetAll()
+		if deps.Bus != nil {
+			deps.Bus.NotifyTopicChanged(TopicRouting)
+			deps.Bus.NotifyTopicChanged(TopicBreakers)
+		}
+		return ServerMessage{
+			Type:      "routing.breaker.updated",
+			Data:      map[string]any{"request_id": requestID, "status": "reset", "count": count},
+			Timestamp: time.Now().UTC().Format(time.RFC3339),
+		}
+	}
+	if !deps.LLM.Breakers().ResetProvider(provider) {
+		return controlErrorWithRequest("routing.breaker.error", "not_found", "provider breaker not found: "+provider, nil, requestID)
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicRouting)
+		deps.Bus.NotifyTopicChanged(TopicBreakers)
+	}
+	return ServerMessage{
+		Type:      "routing.breaker.updated",
+		Data:      map[string]any{"request_id": requestID, "status": "reset", "provider": provider},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func controlError(messageType, code, detail string, warnings []string) ServerMessage {
+	return controlErrorWithRequest(messageType, code, detail, warnings, "")
+}
+
+func controlErrorWithRequest(messageType, code, detail string, warnings []string, requestID string) ServerMessage {
+	data := map[string]any{
+		"status":   "error",
+		"code":     code,
+		"detail":   detail,
+		"warnings": warnings,
+	}
+	if strings.TrimSpace(requestID) != "" {
+		data["request_id"] = requestID
+	}
+	return ServerMessage{
+		Type:      messageType,
+		Data:      data,
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}

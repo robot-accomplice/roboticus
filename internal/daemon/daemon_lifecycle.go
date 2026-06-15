@@ -1,0 +1,165 @@
+package daemon
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/kardianos/service"
+	"github.com/rs/zerolog/log"
+
+	"roboticus/internal/core"
+)
+
+// Start implements service.Interface. Called by the OS service manager.
+func (d *Daemon) Start(s service.Service) error {
+	// Final boot step: HTTP server starting (Rust parity: serve.rs step 12).
+	bootStep(12, 12, "HTTP server starting")
+	bindAddr := fmt.Sprintf("localhost:%d", d.cfg.Server.Port)
+	bootDetail("bind", bindAddr)
+	bootDetail("dashboard", fmt.Sprintf("http://localhost:%d", d.cfg.Server.Port))
+
+	// v1.0.6: surface any system warnings (config-defaults-used,
+	// ambient DB creation, etc.) right before "Ready" so the
+	// foreground operator sees them at the moment they're most
+	// likely to act on them. The warnings are also persisted in
+	// the system-warnings collector for the dashboard banner.
+	if rawWarnings := core.SystemWarningsSnapshot(); len(rawWarnings) > 0 {
+		views := make([]SystemWarningView, len(rawWarnings))
+		for i, w := range rawWarnings {
+			views[i] = SystemWarningView{Title: w.Title, Detail: w.Detail, Remedy: w.Remedy}
+		}
+		bootSystemWarningsBanner(views)
+	}
+
+	bootReady(time.Since(d.startupStart))
+
+	// v1.0.6: write the PID file so `roboticus daemon stop` can find
+	// us via SIGTERM without reaching for launchctl/systemctl. Failure
+	// to write is logged but does not block startup — the daemon can
+	// still serve requests, the operator just won't be able to use
+	// the PID-file path of `daemon stop` (they can still kill -9 or
+	// use the OS service manager). Surfacing the failure rather than
+	// burying it is what makes operator triage tractable.
+	if err := WritePIDFile(d.pidFilePath); err != nil {
+		log.Warn().
+			Err(err).
+			Str("path", d.pidFilePath).
+			Msg("could not write pid file; `roboticus daemon stop` will fall back to OS service manager (which may not work for foreground/serve invocations)")
+	} else {
+		log.Info().Str("path", d.pidFilePath).Int("pid", os.Getpid()).Msg("pid file written")
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	d.cancel = cancel
+	d.runtimeCtx = ctx
+
+	log.Info().Str("agent", d.cfg.Agent.Name).Str("platform", service.Platform()).Int("port", d.cfg.Server.Port).Msg("roboticus starting")
+	d.lifecycleMu.Lock()
+	d.wg.Add(1)
+	go func() {
+		defer d.wg.Done()
+		defer d.lifecycleMu.Unlock()
+		d.run(ctx)
+	}()
+	return nil
+}
+
+// Stop implements service.Interface. Called by the OS service manager on shutdown.
+func (d *Daemon) Stop(s service.Service) error {
+	log.Info().Msg("roboticus stopping")
+
+	// Mark shutdown BEFORE anything else so late wg.Add sites (the agency
+	// evaluation loop, restartable via WS control) refuse to register new
+	// workers once we head toward wg.Wait().
+	d.stopping.Store(true)
+
+	// Persist working memory before shutdown — like going to sleep.
+	// Must happen before context cancellation.
+	if d.memMgr != nil {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		d.memMgr.PersistWorkingMemory(shutdownCtx)
+		cancel()
+	}
+
+	if d.cancel != nil {
+		d.cancel()
+	}
+
+	// Startup registers subsystem goroutines asynchronously. Wait until that
+	// registration path completes before waiting on the worker group; sync.WaitGroup
+	// requires Add calls to finish before Wait begins.
+	d.waitForStartupRegistration()
+
+	// Barrier against the agency loop's wg.Add: after this, any in-flight
+	// applyAgencyRuntimeConfig has finished its (tracked) Add, and any later one
+	// observes stopping==true and skips Add — so wg.Wait below can't race a new
+	// Add. Pairs with the stopping check in startAgencyEvaluationLoopLocked.
+	d.agencyLoopMu.Lock()
+	d.agencyLoopMu.Unlock() //nolint:staticcheck // intentional lock/unlock barrier
+
+	// Wait for goroutines with timeout.
+	done := make(chan struct{})
+	go func() {
+		d.wg.Wait()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+		log.Info().Msg("graceful shutdown complete")
+	case <-time.After(15 * time.Second):
+		log.Warn().Msg("shutdown timed out")
+	}
+
+	// Drain background worker pool.
+	if d.bgWorker != nil {
+		d.bgWorker.Drain(5 * time.Second)
+	}
+
+	// Close MCP server connections so their subprocess children are killed and
+	// reaped. StdioTransport binds child lifetime to an explicit Close (not the
+	// daemon context), so without this the children outlive the daemon. Done
+	// after the worker pool drains so no in-flight turn is still using a
+	// connection; each Close blocks until its child is reaped and drained.
+	if d.appState != nil && d.appState.MCP != nil {
+		d.appState.MCP.CloseAll()
+	}
+
+	// Drain error bus last — it processes events from all other subsystems,
+	// so it must be the last to shut down.
+	if d.errBus != nil {
+		d.errBus.Drain(3 * time.Second)
+	}
+
+	_ = d.store.Close()
+
+	// v1.0.6: remove PID file as the FINAL cleanup step so `roboticus
+	// daemon stop` (which polls liveness via the PID file) sees a
+	// clean state immediately after we exit. RemovePIDFile is
+	// idempotent — missing-file is not an error — so a kill -9 that
+	// bypassed Stop entirely won't cause the next graceful shutdown
+	// to fail at this step.
+	if d.pidFilePath != "" {
+		if err := RemovePIDFile(d.pidFilePath); err != nil {
+			log.Warn().Err(err).Str("path", d.pidFilePath).Msg("failed to remove pid file on shutdown; next start may report stale-pid warning")
+		}
+	}
+	return nil
+}
+
+func (d *Daemon) waitForStartupRegistration() {
+	d.lifecycleMu.Lock()
+	defer d.lifecycleMu.Unlock()
+}
+
+// RunInteractive runs the daemon in the foreground (not as a service).
+// Used for development or when --foreground is passed.
+func (d *Daemon) RunInteractive() error {
+	svc, err := service.New(d, ServiceConfig())
+	if err != nil {
+		return fmt.Errorf("daemon: create service: %w", err)
+	}
+	return svc.Run()
+}

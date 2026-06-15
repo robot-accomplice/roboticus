@@ -799,6 +799,16 @@
     .routing-slider-row { margin-bottom: 0.75rem; }
     .routing-slider-row label { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--muted); margin-bottom: 0.25rem; text-transform: uppercase; letter-spacing: 0.06em; }
     .routing-slider-row input[type="range"] { width: 100%; accent-color: var(--accent); }
+    /* Discrete agency/autonomy slider: the thumb geometry is pinned (16px, 8px
+       radius) so the slider can be inset by exactly half a column minus the
+       thumb radius, which makes thumb value i land at (i+0.5)/N — the center of
+       the column where its dot and label sit together. */
+    .agency-discrete-slider { width: 100%; margin: 0.25rem 0 0; -webkit-appearance: none; appearance: none; height: 16px; background: transparent; cursor: pointer; }
+    .agency-discrete-slider:focus { outline: none; }
+    .agency-discrete-slider::-webkit-slider-runnable-track { height: 4px; border-radius: 9999px; background: var(--border); }
+    .agency-discrete-slider::-moz-range-track { height: 4px; border-radius: 9999px; background: var(--border); }
+    .agency-discrete-slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 9999px; background: var(--accent); cursor: pointer; }
+    .agency-discrete-slider::-moz-range-thumb { width: 16px; height: 16px; border: none; border-radius: 9999px; background: var(--accent); cursor: pointer; }
     .routing-profile-actions { display: flex; gap: 0.5rem; margin-top: 0.85rem; flex-wrap: wrap; }
     .model-graph-wrap { position: relative; height: 320px; border: 1px solid var(--border-ghost); border-radius: var(--radius-xl); background: linear-gradient(180deg, rgba(193,128,255,0.06), rgba(193,128,255,0.01)); overflow: hidden; }
     .model-graph-svg { width: 100%; height: 100%; display: block; }
@@ -9485,10 +9495,20 @@
       agency = this._agencyDraft;
       function renderDiscreteSlider(title, field, value, stops, help) {
         var selected = stopIndex(stops, value);
+        var lastIdx = stops.length - 1;
+        // Inset the slider so the thumb lands at each column's CENTER, where the
+        // dot+label sit together. A column is 1/N of the width, centered at
+        // (i+0.5)/N, so the thumb travel must start half a column in — minus the
+        // 8px thumb radius. With this, thumb value i resolves to exactly
+        // (i+0.5)/N of the full width = the dot above its label.
+        var insetPct = (0.5 / stops.length) * 100;
+        // Equal contiguous columns (no flex gap, so centers are exactly
+        // (i+0.5)/N); padding gives the labels breathing room without moving the
+        // center. The dot sits centered above its label.
         var markers = stops.map(function(stop, idx) {
           var active = idx === selected;
-          return '<div class="agency-stop' + (active ? ' active' : '') + '" style="flex:1;min-width:7rem;text-align:center">'
-            + '<div style="height:0.55rem;width:0.55rem;border-radius:9999px;margin:0 auto 0.35rem;background:' + (active ? 'var(--accent)' : 'var(--border)') + ';box-shadow:' + (active ? '0 0 0 4px rgba(193,128,255,0.14)' : 'none') + '"></div>'
+          return '<div class="agency-stop' + (active ? ' active' : '') + '" style="flex:1;min-width:6rem;padding:0 0.4rem;text-align:center">'
+            + '<div style="height:0.55rem;width:0.55rem;border-radius:9999px;margin:0 auto 0.4rem;background:' + (active ? 'var(--accent)' : 'var(--border)') + ';box-shadow:' + (active ? '0 0 0 4px rgba(193,128,255,0.14)' : 'none') + '"></div>'
             + '<div style="font-family:var(--font-headline);font-size:0.58rem;letter-spacing:0.12em;text-transform:uppercase;color:' + (active ? 'var(--accent)' : 'var(--muted)') + '">' + esc(stop[1]) + '</div>'
             + '<div style="font-size:0.67rem;color:var(--muted);line-height:1.35;margin-top:0.25rem">' + esc(stop[2]) + '</div>'
             + '</div>';
@@ -9496,8 +9516,10 @@
         return '<div class="settings-section agency-control-panel" data-agency-authority-panel="1">'
           + '<div class="settings-section-title">' + esc(title) + '</div>'
           + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.85rem">' + esc(help) + '</div>'
-          + '<input class="agency-discrete-slider" data-agency-slider="' + esc(field) + '" data-agency-values="' + esc(stops.map(function(stop) { return stop[0]; }).join('|')) + '" type="range" min="0" max="' + (stops.length - 1) + '" step="1" value="' + selected + '" aria-label="' + esc(title) + ' level" style="width:100%;max-width:none">'
-          + '<div style="display:flex;gap:0.75rem;align-items:flex-start;justify-content:space-between;margin-top:0.75rem">' + markers + '</div>'
+          + '<div style="padding:0 calc(' + insetPct + '% - 8px)">'
+          +   '<input class="agency-discrete-slider" data-agency-slider="' + esc(field) + '" data-agency-values="' + esc(stops.map(function(stop) { return stop[0]; }).join('|')) + '" type="range" min="0" max="' + lastIdx + '" step="1" value="' + selected + '" aria-label="' + esc(title) + ' level">'
+          + '</div>'
+          + '<div style="display:flex;align-items:flex-start;margin-top:0.6rem">' + markers + '</div>'
           + '</div>';
       }
       function listValue(values) {

@@ -1,0 +1,187 @@
+// Code organization: part of package pipeline, split from pipeline_stages.go (~500-line cap).
+package pipeline
+
+import (
+	"context"
+	"fmt"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"strconv"
+	"strings"
+)
+
+func (p *Pipeline) loadSessionByID(ctx context.Context, sessionID string, input Input) (*Session, error) {
+	input.SessionID = sessionID
+	return p.loadSession(ctx, input)
+}
+
+func (p *Pipeline) createSession(ctx context.Context, input Input) (*Session, error) {
+	// Use a unique scope per session (platform + session ID) to avoid
+	// UNIQUE constraint on (agent_id, scope_key) for active sessions.
+	id := db.NewID()
+	scopeKey := input.Platform + ":" + id
+	return p.createSessionWithID(ctx, input, id, scopeKey)
+}
+
+func (p *Pipeline) createSessionWithScope(ctx context.Context, input Input, scopeKey string) (*Session, error) {
+	return p.createSessionWithID(ctx, input, db.NewID(), scopeKey)
+}
+
+func (p *Pipeline) createSessionWithID(ctx context.Context, input Input, id, scopeKey string) (*Session, error) {
+	_, err := p.store.ExecContext(ctx,
+		`INSERT INTO sessions (id, agent_id, scope_key) VALUES (?, ?, ?)`,
+		id, input.AgentID, scopeKey,
+	)
+	if err != nil {
+		return nil, err
+	}
+	sess := NewSession(id, input.AgentID, input.AgentName)
+	p.applyRuntimeSessionContext(sess, input)
+	return sess, nil
+}
+
+func (p *Pipeline) applyRuntimeSessionContext(sess *Session, input Input) {
+	sess.Channel = input.Platform
+	sess.ReplyRecipient = input.ChatID
+	sess.Workspace = p.workspace
+	sess.AllowedPaths = append([]string(nil), p.allowedPaths...)
+	sess.SetReadOnlyToolSurface(input.ReadOnlyToolSurface)
+	sess.SetAutonomous(input.Autonomous)
+}
+
+// expandShortFollowup detects short reactions and prepends prior context.
+func (p *Pipeline) expandShortFollowup(session *Session, content string) string {
+	if len(content) < 20 && session.TurnCount() > 0 {
+		prior := session.LastAssistantContent()
+		if prior != "" {
+			prefix := prior
+			if len(prefix) > 200 {
+				prefix = prefix[:200] + "..."
+			}
+			return fmt.Sprintf("[Regarding your previous response: %q]\n\n%s", prefix, content)
+		}
+	}
+	return content
+}
+
+// tryShortcut dispatches shortcuts via the ShortcutHandler system.
+// trySkillFirst attempts to match user input against registered skill triggers.
+// Skills are only dispatched if skill-first is enabled, authority is Creator,
+// and the skill matcher is wired. Mirrors Rust's try_skill_first() in inference.rs.
+func (p *Pipeline) trySkillFirst(ctx context.Context, cfg Config, authority core.AuthorityLevel, session *Session, content string) *Outcome {
+	if !cfg.SkillFirstEnabled || authority != core.AuthorityCreator || p.skills == nil {
+		return nil
+	}
+	return p.skills.TryMatch(ctx, session, content)
+}
+
+// tryShortcut evaluates the shortcut handler system against user input.
+// Uses DispatchShortcut with rich context (correction_turn, delegation_provenance)
+// so handlers can make context-aware decisions about whether to match.
+func (p *Pipeline) tryShortcut(ctx context.Context, session *Session, content string, correctionTurn bool, channelLabel string) *Outcome {
+	sctx := &ShortcutContext{
+		CorrectionTurn:          correctionTurn,
+		DelegationProvenance:    false, // Set by caller when applicable
+		HasConversationContext:  session.TurnCount() > 0,
+		AgentName:               session.AgentName,
+		CapabilitySummary:       "",
+		ConfiguredAccessSummary: "",
+		SessionTurnCount:        session.TurnCount(),
+		PreviousAssistantText:   session.LastAssistantContent(),
+		ChannelLabel:            channelLabel,
+	}
+	// Capability / configured-access summaries are no longer consumed by any
+	// shortcut: those runtime-state questions are grounded in the model prompt
+	// (agent.PromptConfig.CapabilitySummary / ConfiguredAccessSummary) and
+	// answered by the model, not short-circuited with verbatim scaffolding.
+
+	result := DispatchShortcut(DefaultShortcutHandlers(), content, sctx)
+	if result == nil {
+		return nil
+	}
+
+	return &Outcome{
+		SessionID: session.ID,
+		Content:   result.Content,
+	}
+}
+
+func synthesizePipelineResultFromToolObservations(session *Session) string {
+	if session == nil {
+		return ""
+	}
+	msgs := session.Messages()
+	var toolResults []string
+	for i := len(msgs) - 1; i >= 0 && len(toolResults) < 5; i-- {
+		if msgs[i].Role != "tool" {
+			continue
+		}
+		content := strings.TrimSpace(msgs[i].Content)
+		if content == "" {
+			continue
+		}
+		if agenttools.OperationClassForName(msgs[i].Name) == agenttools.OperationWebRead &&
+			agenttools.WebReadOutputHasOnlyTransportStatus(content) {
+			continue
+		}
+		if len(content) > 200 {
+			content = content[:200] + "..."
+		}
+		toolResults = append(toolResults, content)
+	}
+	if len(toolResults) == 0 {
+		return ""
+	}
+	var sb strings.Builder
+	for _, result := range toolResults {
+		if sb.Len() > 0 {
+			sb.WriteString("\n")
+		}
+		sb.WriteString(result)
+	}
+	return sb.String()
+}
+
+func projectCountOnlyResultFromToolEvidence(content string, ctx *GuardContext) (string, bool) {
+	if ctx == nil || !countOnlyContractRe.MatchString(ctx.UserPrompt) || isFutureScopedOutputContract(ctx.UserPrompt) {
+		return content, false
+	}
+	if bareDigitsRe.MatchString(strings.TrimSpace(content)) {
+		return content, false
+	}
+	for i := len(ctx.ToolResults) - 1; i >= 0; i-- {
+		tr := ctx.ToolResults[i]
+		if toolResultSignalsFailure(tr) {
+			continue
+		}
+		if numeric, ok := exactNumericToolOutput(tr.Output); ok {
+			return numeric, true
+		}
+	}
+	for i := len(ctx.ToolResults) - 1; i >= 0; i-- {
+		tr := ctx.ToolResults[i]
+		if toolResultSignalsFailure(tr) || tr.Inspection == nil {
+			continue
+		}
+		return strconv.Itoa(tr.Inspection.Count), true
+	}
+	return content, false
+}
+
+func exactNumericToolOutput(output string) (string, bool) {
+	fields := strings.Fields(strings.TrimSpace(output))
+	if len(fields) == 0 {
+		return "", false
+	}
+	first := fields[0]
+	if !bareDigitsRe.MatchString(first) {
+		return "", false
+	}
+	for _, field := range fields[1:] {
+		if field != first || !bareDigitsRe.MatchString(field) {
+			return "", false
+		}
+	}
+	return first, true
+}

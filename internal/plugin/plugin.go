@@ -2,8 +2,6 @@ package plugin
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -12,92 +10,8 @@ import (
 	"strings"
 	"sync"
 
-	toml "github.com/pelletier/go-toml/v2"
 	"github.com/rs/zerolog/log"
-	"gopkg.in/yaml.v3"
 )
-
-// PluginStatus tracks a plugin's lifecycle state.
-type PluginStatus string
-
-const (
-	StatusLoaded   PluginStatus = "loaded"
-	StatusActive   PluginStatus = "active"
-	StatusDisabled PluginStatus = "disabled"
-	StatusError    PluginStatus = "error"
-)
-
-// RiskLevel constants matching Rust's enum.
-const (
-	RiskLevelSafe    = "safe"
-	RiskLevelCaution = "caution"
-	RiskLevelHigh    = "high"
-)
-
-// ValidRiskLevels is the set of accepted risk level values.
-var ValidRiskLevels = map[string]bool{
-	RiskLevelSafe:    true,
-	RiskLevelCaution: true,
-	RiskLevelHigh:    true,
-}
-
-// ToolDef describes a tool provided by a plugin.
-type ToolDef struct {
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	Parameters  json.RawMessage `json:"parameters"`
-	RiskLevel   string          `json:"risk_level"`
-	PairedSkill string          `json:"paired_skill,omitempty"`
-	Permissions []string        `json:"permissions,omitempty"`
-}
-
-// ToolResult is the outcome of a tool execution.
-type ToolResult struct {
-	Success  bool            `json:"success"`
-	Output   string          `json:"output"`
-	Metadata json.RawMessage `json:"metadata,omitempty"`
-}
-
-// Plugin is the interface every plugin must implement.
-type Plugin interface {
-	Name() string
-	Version() string
-	Tools() []ToolDef
-	Init() error
-	ExecuteTool(ctx context.Context, toolName string, input json.RawMessage) (*ToolResult, error)
-	Shutdown() error
-}
-
-// Manifest describes a plugin's metadata (loaded from TOML/YAML).
-type Manifest struct {
-	Name            string         `json:"name" yaml:"name"`
-	Version         string         `json:"version" yaml:"version"`
-	Description     string         `json:"description" yaml:"description"`
-	Author          string         `json:"author" yaml:"author"`
-	Permissions     []string       `json:"permissions" yaml:"permissions"`
-	TimeoutSeconds  int            `json:"timeout_seconds" yaml:"timeout_seconds"`
-	Requirements    []Requirement  `json:"requirements" yaml:"requirements"`
-	CompanionSkills []string       `json:"companion_skills" yaml:"companion_skills"`
-	Tools           []ManifestTool `json:"tools" yaml:"tools"`
-}
-
-// Requirement is an external dependency check.
-type Requirement struct {
-	Name        string `json:"name" yaml:"name"`
-	Command     string `json:"command" yaml:"command"` // checked via which/where
-	InstallHint string `json:"install_hint" yaml:"install_hint"`
-	Optional    bool   `json:"optional" yaml:"optional"`
-}
-
-// ManifestTool defines a tool in the manifest.
-type ManifestTool struct {
-	Name             string   `json:"name" yaml:"name"`
-	Description      string   `json:"description" yaml:"description"`
-	Dangerous        bool     `json:"dangerous" yaml:"dangerous"`
-	Permissions      []string `json:"permissions" yaml:"permissions"`
-	ParametersSchema string   `json:"parameters_schema" yaml:"parameters_schema"` // JSON string
-	PairedSkill      string   `json:"paired_skill" yaml:"paired_skill"`
-}
 
 // --- Plugin Registry ---
 
@@ -442,72 +356,4 @@ func (r *Registry) ScanDirectory(dir string) (int, error) {
 	})
 
 	return count, err
-}
-
-func loadManifestFile(path string) (*Manifest, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-
-	var manifest Manifest
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".yaml", ".yml":
-		if err := yaml.Unmarshal(data, &manifest); err != nil {
-			return nil, fmt.Errorf("yaml decode: %w", err)
-		}
-	default:
-		if err := toml.Unmarshal(data, &manifest); err != nil {
-			return nil, fmt.Errorf("toml decode: %w", err)
-		}
-	}
-
-	if err := ValidateManifest(&manifest); err != nil {
-		return nil, err
-	}
-	return &manifest, nil
-}
-
-// LoadManifestDir loads a manifest from a plugin directory, accepting toml/yaml/yml.
-func LoadManifestDir(dir string) (*Manifest, error) {
-	for _, name := range []string{"manifest.toml", "manifest.yaml", "manifest.yml"} {
-		path := filepath.Join(dir, name)
-		if _, err := os.Stat(path); err == nil {
-			return loadManifestFile(path)
-		}
-	}
-	return nil, fmt.Errorf("plugin directory %q must contain manifest.toml or manifest.yaml", dir)
-}
-
-// --- File hash for hot-reload ---
-
-// FileHash returns the SHA-256 hex digest of a file.
-func FileHash(path string) (string, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return "", err
-	}
-	h := sha256.Sum256(data)
-	return hex.EncodeToString(h[:]), nil
-}
-
-// DirHash returns a combined hash of all files in a directory.
-func DirHash(dir string) (string, error) {
-	h := sha256.New()
-	err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() {
-			return err
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		h.Write([]byte(path))
-		h.Write(data)
-		return nil
-	})
-	if err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
 }

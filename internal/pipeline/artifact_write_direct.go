@@ -8,6 +8,7 @@ import (
 
 	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 type directArtifactWriteIntent struct {
@@ -96,7 +97,7 @@ func (p *Pipeline) stageArtifactWriteDirect(ctx context.Context, pc *pipelineCon
 		DestinationRoot:       pc.session.DestinationTargetRoot(),
 		ExpectedArtifactPaths: pc.session.ExpectedArtifactPaths(),
 		AllowedPaths:          pc.session.AllowedPaths,
-		Store:                 p.store,
+		Store:                 db.QuerierOrNil(p.store),
 	}
 	input := mustJSON(map[string]string{"path": intent.Path, "content": content})
 	start := time.Now()

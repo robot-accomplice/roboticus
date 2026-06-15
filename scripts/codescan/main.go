@@ -24,10 +24,31 @@ func main() {
 	}
 }
 
+// scanResult holds the gathered findings from a code-quality scan.
+type scanResult struct {
+	legacyHits     []string
+	deprecatedHits []string
+	todoCount      int
+	fixmeCount     int
+	hackCount      int
+	filesScanned   int
+}
+
 func run(root string) error {
 	fmt.Println("Code quality scan")
 	fmt.Println()
 
+	res, err := scanTree(root)
+	if err != nil {
+		return err
+	}
+	printScanReport(res)
+	return nil
+}
+
+// scanTree walks the Go source tree under root, gathering legacy-naming,
+// deprecated-usage, and annotation findings. Extracted from run (~120-line cap).
+func scanTree(root string) (scanResult, error) {
 	legacyPatterns := []struct {
 		name    string
 		pattern *regexp.Regexp
@@ -112,37 +133,48 @@ func run(root string) error {
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("walk failed: %w", err)
+		return scanResult{}, fmt.Errorf("walk failed: %w", err)
 	}
 
-	fmt.Printf("Scanned %d .go files\n\n", filesScanned)
+	return scanResult{
+		legacyHits:     legacyHits,
+		deprecatedHits: deprecatedHits,
+		todoCount:      todoCount,
+		fixmeCount:     fixmeCount,
+		hackCount:      hackCount,
+		filesScanned:   filesScanned,
+	}, nil
+}
 
-	fmt.Printf("Legacy naming patterns: %d\n", len(legacyHits))
-	for _, h := range legacyHits {
+// printScanReport renders the gathered findings to stdout. Extracted from run
+// (~120-line cap).
+func printScanReport(res scanResult) {
+	fmt.Printf("Scanned %d .go files\n\n", res.filesScanned)
+
+	fmt.Printf("Legacy naming patterns: %d\n", len(res.legacyHits))
+	for _, h := range res.legacyHits {
 		fmt.Println(h)
 	}
-	if len(legacyHits) > 0 {
+	if len(res.legacyHits) > 0 {
 		fmt.Println()
 	}
 
-	fmt.Printf("Deprecated function usage: %d\n", len(deprecatedHits))
-	for _, h := range deprecatedHits {
+	fmt.Printf("Deprecated function usage: %d\n", len(res.deprecatedHits))
+	for _, h := range res.deprecatedHits {
 		fmt.Println(h)
 	}
-	if len(deprecatedHits) > 0 {
+	if len(res.deprecatedHits) > 0 {
 		fmt.Println()
 	}
 
-	total := todoCount + fixmeCount + hackCount
+	total := res.todoCount + res.fixmeCount + res.hackCount
 	fmt.Printf("Annotations: %d total (TODO=%d, FIXME=%d, HACK/XXX=%d)\n",
-		total, todoCount, fixmeCount, hackCount)
+		total, res.todoCount, res.fixmeCount, res.hackCount)
 
 	fmt.Println()
-	if len(legacyHits) == 0 && len(deprecatedHits) == 0 && total == 0 {
+	if len(res.legacyHits) == 0 && len(res.deprecatedHits) == 0 && total == 0 {
 		fmt.Println("Codebase is clean.")
 	} else {
-		fmt.Printf("Found %d issues to address.\n", len(legacyHits)+len(deprecatedHits)+total)
+		fmt.Printf("Found %d issues to address.\n", len(res.legacyHits)+len(res.deprecatedHits)+total)
 	}
-
-	return nil
 }

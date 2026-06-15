@@ -1,0 +1,289 @@
+// Code organization: part of package agent, split from loop_act.go by responsibility to honor the ~500-line cap.
+package agent
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/rs/zerolog/log"
+
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+)
+
+// blockToolNotOnSurface rejects a tool call when the resolved tool is not on
+// the selected tool surface for this turn, enumerating the available tools so a
+// weaker model can pivot. Returns true when the call was handled (skip it).
+//
+// Enumerate the on-surface tools so a weaker model pivots to an available
+// equivalent instead of dead-ending. Manual exercise 2026-06-10:
+// deepseek-v4-flash reached for `bash` to list a vault directory, got a bare
+// "not on the surface" rejection, and gave up — while `list_directory` was
+// pinned and ready. A bare rejection tells the model nothing to pivot to;
+// listing the surface lets it recover.
+func (l *Loop) blockToolNotOnSurface(ctx context.Context, session *Session, tc llm.ToolCall, execToolName string) bool {
+	if toolAllowedForTurnSurface(session, execToolName) {
+		return false
+	}
+	l.resetReadOnlyExploration()
+	output := fmt.Sprintf("[Tool %s rejected]: this tool is not on the selected tool surface for this turn.", tc.Function.Name)
+	if avail := selectedToolNamesForTurnSurface(session); len(avail) > 0 {
+		output += " Use one of the tools available this turn instead: " + strings.Join(avail, ", ") + "."
+	}
+	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+		obs.RecordEvent("tool_call_blocked", "error",
+			"tool call blocked outside the selected tool surface",
+			"The framework rejected a tool call because the model asked for a tool that was not on the selected tool surface for this turn.",
+			map[string]any{
+				"tool_call_id": tc.ID,
+				"tool_name":    tc.Function.Name,
+				"reason_code":  "tool_not_selected",
+			},
+		)
+	}
+	l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, "out_of_surface", true, 0)
+	return true
+}
+
+// blockMutatingToolUnderReadOnly blocks any state-changing tool when the turn
+// runs under an approved read-only agency action. Returns true when handled.
+//
+// This turn is an approved read-only agency action (observe/summarize/
+// diagnose). Block any state-changing tool authoritatively — the policy
+// approved a read-only intent, not arbitrary action. RCA 2026-06-09: a
+// 'summarize' approval reached orchestrate-subagents and retry-task and spawned
+// three self-funding workflows. This is the execution-layer backstop; even a
+// tool loaded via request_tools is caught here.
+func (l *Loop) blockMutatingToolUnderReadOnly(ctx context.Context, session *Session, tc llm.ToolCall, execToolName string) bool {
+	if !mutatingToolBlockedUnderReadOnlySurface(session, execToolName) {
+		return false
+	}
+	l.resetReadOnlyExploration()
+	output := fmt.Sprintf("[Tool %s rejected]: this autonomous action is approved only for read-only work (observe/summarize/diagnose). It must not call tools that change state. Complete the task using read-only tools and report your findings; do not create tasks, delegate, schedule, or write.", execToolName)
+	if avail := selectedToolNamesForTurnSurface(session); len(avail) > 0 {
+		output += " Read-only tools available this turn: " + strings.Join(avail, ", ") + "."
+	}
+	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+		obs.RecordEvent("tool_call_blocked", "error",
+			"state-changing tool blocked under read-only agency action",
+			"The framework blocked a tool that makes execution progress because the turn runs under a read-only agency action class (observe/summarize/diagnose).",
+			map[string]any{
+				"tool_call_id": tc.ID,
+				"tool_name":    execToolName,
+				"reason_code":  "mutating_tool_blocked_readonly_action",
+			},
+		)
+	}
+	l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, "blocked_readonly_action", true, 0)
+	return true
+}
+
+// blockArtifactWriteBeforeSourceRead enforces that a web-sourced artifact-write
+// turn collects source-read evidence first. Returns true when handled.
+func (l *Loop) blockArtifactWriteBeforeSourceRead(ctx context.Context, session *Session, tc llm.ToolCall, execToolName string) bool {
+	if !shouldBlockArtifactWriteBeforeSourceRead(session, execToolName) {
+		return false
+	}
+	sourceTools := selectedWebReadToolNamesForTurnSurface(session)
+	if sourceTools == "" {
+		sourceTools = "the selected source-read tool"
+	}
+	output := fmt.Sprintf("[Tool %s rejected]: this web-sourced artifact-writing turn must collect successful source-read evidence first; continue by calling %s with the operator-provided source URL", execToolName, sourceTools)
+	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+		obs.RecordEvent("tool_call_blocked", "warning",
+			"artifact write blocked before source-read proof",
+			"The framework enforced source-read before artifact-write proof for a web-sourced artifact turn.",
+			map[string]any{
+				"tool_call_id": tc.ID,
+				"tool_name":    execToolName,
+				"source_tools": sourceTools,
+			},
+		)
+	}
+	l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, "blocked_source_read_required", true, 0)
+	return true
+}
+
+// blockRedundantSourceReadForArtifactWrite stops repeated source-read churn
+// after source evidence exists, directing the turn to the artifact-write tool.
+// Returns true when handled.
+func (l *Loop) blockRedundantSourceReadForArtifactWrite(ctx context.Context, session *Session, tc llm.ToolCall, execToolName string) bool {
+	if !shouldBlockRedundantSourceReadForArtifactWrite(session, execToolName) {
+		return false
+	}
+	writeTools := selectedArtifactWriteToolNamesForTurnSurface(session)
+	if writeTools == "" {
+		writeTools = "the selected artifact-writing tool"
+	}
+	output := fmt.Sprintf("[Tool %s rejected]: source-read evidence has already been collected for this artifact-writing turn; continue by calling %s and finalize only from typed artifact-write proof", execToolName, writeTools)
+	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+		obs.RecordEvent("tool_call_blocked", "warning",
+			"duplicate source-read blocked before artifact write",
+			"The framework stopped repeated source-read churn after successful source evidence and directed the turn to the selected artifact-write tool.",
+			map[string]any{
+				"tool_call_id": tc.ID,
+				"tool_name":    execToolName,
+				"write_tools":  writeTools,
+			},
+		)
+	}
+	l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, "blocked_duplicate_source_read", true, 0)
+	return true
+}
+
+// blockMutationContract rejects a state-changing tool call whose required
+// payload is not grounded in the operator request or recent session context.
+// Returns true when handled.
+func (l *Loop) blockMutationContract(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string) bool {
+	output, blocked := validateMutationToolContract(execToolName, execArgs, session)
+	if !blocked {
+		return false
+	}
+	l.resetReadOnlyExploration()
+	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+		obs.RecordEvent("tool_call_contract_blocked", "warning",
+			"state-changing tool call blocked by mutation contract",
+			"The framework rejected a state-changing tool call whose required payload was not grounded in the operator request or recent session context.",
+			map[string]any{
+				"tool_call_id": tc.ID,
+				"tool_name":    execToolName,
+				"reason_code":  "ungrounded_mutation_payload",
+			},
+		)
+	}
+	l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, "invalid_arguments", true, 0)
+	return true
+}
+
+// suppressDuplicateReplay blocks a repeated side-effecting tool call after an
+// earlier success to avoid replaying non-idempotent work. Returns true when the
+// call was suppressed.
+func (l *Loop) suppressDuplicateReplay(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string, replayFingerprint agenttools.ReplayFingerprint) bool {
+	l.mu.Lock()
+	successCount := l.successfulCalls[replayFingerprint.Key]
+	l.mu.Unlock()
+	if historyCount := successfulReplayCount(session, execToolName, replayFingerprint); historyCount > successCount {
+		successCount = historyCount
+	}
+	if successCount == 0 || !agenttools.RequiresReplayProtection(execToolName) {
+		return false
+	}
+	output := fmt.Sprintf("[Tool %s suppressed]: duplicate replay of a successful side-effecting call was blocked to avoid repeating non-idempotent work", execToolName)
+	replayReason := "a prior successful execution made the duplicate call replay-risky"
+	if replayFingerprint.Resource != "" {
+		replayReason = fmt.Sprintf("a prior successful execution already mutated %s in this turn", replayFingerprint.Resource)
+	}
+	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+		obs.IncrementSummaryCounter("replay_suppression_count", 1)
+		obs.RecordEvent("tool_call_replay_suppressed", "warning",
+			"duplicate side-effecting tool replay suppressed",
+			"The framework blocked a repeated side-effecting tool call after an earlier success to avoid replaying non-idempotent work.",
+			map[string]any{
+				"tool_call_id":         tc.ID,
+				"tool_name":            execToolName,
+				"prior_success_count":  successCount,
+				"requires_protection":  true,
+				"replay_policy_source": "tool_semantics",
+				"protected_resource":   replayFingerprint.Resource,
+				"replay_fingerprint":   replayFingerprint.Key,
+				"reason":               replayReason,
+			},
+		)
+	}
+	l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, "suppressed_replay", false, 0)
+	log.Warn().
+		Str("tool", execToolName).
+		Str("protected_resource", replayFingerprint.Resource).
+		Int("prior_successes", successCount).
+		Msg("suppressing duplicate successful side-effecting tool call")
+	return true
+}
+
+// normalizeAndScanToolResult normalizes a successful tool result before
+// observation and scans its output for injection (L4), returning the result to
+// feed back into the model context.
+func (l *Loop) normalizeAndScanToolResult(ctx context.Context, tc llm.ToolCall, execToolName string, result *agenttools.Result, normFactory *agenttools.NormalizationFactory) *agenttools.Result {
+	resultNorm := normFactory.NormalizeToolResult(agenttools.ToolResultNormalizationInput{
+		ToolName:      execToolName,
+		Result:        result,
+		RequestModel:  "",
+		ResponseModel: "",
+		Provider:      "",
+	})
+	if resultNorm.Disposition == agenttools.NormalizationQualifiedTransform {
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("tool_result_normalized", "warning",
+				"tool result normalized before observation",
+				"The framework normalized tool output before it was fed back into the model context.",
+				map[string]any{
+					"tool_call_id": tc.ID,
+					"tool_name":    execToolName,
+					"transformer":  resultNorm.Transformer,
+					"fidelity":     string(resultNorm.Fidelity),
+					"disposition":  string(resultNorm.Disposition),
+				},
+			)
+		}
+	}
+	if resultNorm.Result != nil {
+		result = resultNorm.Result
+	}
+
+	// Scan tool output for injection (L4). Output is legitimately larger than
+	// inbound input, so oversized output is scanned by a bounded prefix, not
+	// dropped as a threat. When it exceeds that bound, record that only a
+	// prefix was scanned so the partial coverage is visible, not silent.
+	if l.injection != nil {
+		if total := len(result.Output); total > maxOutputScanBytes {
+			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+				obs.RecordEvent("tool_output_scan_truncated", "warning",
+					"tool output exceeded the injection-scan bound",
+					fmt.Sprintf("Only the first %d of %d bytes of %s output were scanned for injection; the remainder was passed through unscanned.",
+						maxOutputScanBytes, total, execToolName),
+					map[string]any{
+						"tool_name":     execToolName,
+						"scanned_bytes": maxOutputScanBytes,
+						"total_bytes":   total,
+					},
+				)
+			}
+		}
+		score := l.injection.ScanOutput(result.Output)
+		if score.IsBlocked() {
+			log.Warn().Str("tool", execToolName).Float64("score", float64(score)).Int("bytes", len(result.Output)).Msg("injection in tool output")
+			result.Output = "[Tool output filtered: potential injection detected]"
+		}
+	}
+	return result
+}
+
+// recordToolSuccess records the successful tool trace, persists the result to
+// session history, updates replay-protection bookkeeping, and writes the tool
+// execution record.
+func (l *Loop) recordToolSuccess(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string, result *agenttools.Result, replayFingerprint agenttools.ReplayFingerprint, toolDuration int64) {
+	l.recordSuccessfulToolTrace(execToolName, toolDuration, result)
+
+	session.AddToolResultWithMetadata(tc.ID, execToolName, result.Output, result.Metadata, false)
+	if agenttools.RequiresReplayProtection(execToolName) {
+		successFingerprint := agenttools.ReplayFingerprintForResult(execToolName, execArgs, result.Metadata)
+		key := successFingerprint.Key
+		if key == "" {
+			key = replayFingerprint.Key
+		}
+		l.mu.Lock()
+		l.successfulCalls[key]++
+		l.mu.Unlock()
+	}
+	l.noteToolOutcome(session, execToolName, result)
+	l.recordToolExecution(ctx, ToolExecutionRecord{
+		TurnID:     core.TurnIDFromCtx(ctx),
+		ToolCallID: tc.ID,
+		ToolName:   execToolName,
+		Input:      execArgs,
+		Output:     result.Output,
+		Status:     "success",
+		DurationMs: toolDuration,
+	})
+}

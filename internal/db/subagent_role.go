@@ -10,7 +10,7 @@ import (
 // IsSubagentName reports whether agentID resolves to a registered subagent role.
 // This is the authoritative runtime discriminator for prompt/profile policy and
 // should be preferred over agent-id heuristics.
-func IsSubagentName(ctx context.Context, store *Store, agentID string) (bool, error) {
+func IsSubagentName(ctx context.Context, store Querier, agentID string) (bool, error) {
 	if store == nil || strings.TrimSpace(agentID) == "" {
 		return false, nil
 	}

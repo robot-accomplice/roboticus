@@ -1,0 +1,337 @@
+// Code organization: part of package llm, split from service.go (~500-line cap).
+
+package llm
+
+import (
+	"context"
+	"fmt"
+	"roboticus/internal/core"
+	"time"
+
+	"github.com/rs/zerolog/log"
+)
+
+func (s *Service) Complete(ctx context.Context, req *Request) (*Response, error) {
+	// Empty-message drop (SYS-01-008 message-history analogue). Any
+	// system/user/assistant message with blank content that does NOT
+	// carry tool calls is a drafting bug — some upstream compactor
+	// produced an empty string we should not dispatch. Providers
+	// either reject these outright or (worse) accept them and drift
+	// the context. Scrub + log loudly so the regression is visible
+	// in operator logs.
+	req.Messages = dropEmptyMessages(req.Messages, "Service.Complete")
+
+	// Dedup: collapse concurrent identical requests.
+	dedupKey := hashRequest(req)
+	return s.dedup.Do(ctx, dedupKey, func() (*Response, error) {
+		return s.completeWithFallback(ctx, req)
+	})
+}
+
+// SetPaymentHandler installs an x402 payment handler on every provider client,
+// enabling autonomous 402 micropayment retry across the whole service. Passing
+// nil disables it. The handler is expected to be treasury-gated (see
+// wallet.NewX402HandlerGated) — the Service does not itself enforce spend limits.
+func (s *Service) SetPaymentHandler(h PaymentHandler) {
+	for _, c := range s.providers {
+		c.SetPaymentHandler(h)
+	}
+}
+
+// buildProviderChain constructs the ordered (provider, model) attempt chain for
+// a request whose Model has already been resolved: primary first, then each
+// fallback with its own provider/model name, deduplicated, then filtered for the
+// interactive surface. Each entry pairs a provider with the exact model name to
+// send it.
+//
+// Matching Rust behavior: primary and fallbacks are expected in "provider/model"
+// format (e.g. "openai/gpt-4o"). A bare name (no slash) is handled gracefully: a
+// known provider name is used with the current model; otherwise it's treated as
+// a bare model name and tried on all registered providers. NoEscalate requests
+// (benchmarks / direct measurement) collapse to the single requested route and
+// never fan out; the only error returned is when such an explicit model has no
+// available route.
+func (s *Service) buildProviderChain(req *Request) ([]providerModel, error) {
+	var chain []providerModel
+	var primaryModel string
+
+	// Primary: parse "provider/model" from req.Model.
+	primaryProvider, primaryModelParsed := splitModelSpec(req.Model)
+	if primaryModelParsed != "" {
+		// Explicit "provider/model" format — use as-is.
+		primaryModel = primaryModelParsed
+		chain = append(chain, providerModel{primaryProvider, primaryModel})
+	} else if _, ok := s.providers[primaryProvider]; ok {
+		// Known provider — use it with its own name as model (unusual case).
+		primaryModel = primaryProvider
+		chain = append(chain, providerModel{primaryProvider, primaryModel})
+	} else if s.primary != "" {
+		// Bare model name — route it through the configured primary provider.
+		primaryModel = req.Model
+		chain = append(chain, providerModel{s.primary, primaryModel})
+	} else {
+		// No configured primary — last-resort fanout across providers.
+		primaryModel = req.Model
+		if !req.NoEscalate {
+			for name := range s.providers {
+				chain = append(chain, providerModel{name, primaryModel})
+			}
+		}
+	}
+
+	// Exercise/baseline (NoEscalate) requests must measure the requested model,
+	// not the configured fallback chain.
+	if !req.NoEscalate {
+		for _, fb := range s.fallbacks {
+			fbProvider, fbModel := splitModelSpec(fb)
+			if fbModel == "" {
+				// Bare name — if it's a known provider, use the primary model.
+				if _, ok := s.providers[fbProvider]; ok {
+					fbModel = primaryModel
+				} else {
+					continue // unknown provider, no model
+				}
+			}
+			// Deduplicate: skip if already in chain.
+			dup := false
+			for _, existing := range chain {
+				if existing.provider == fbProvider && existing.model == fbModel {
+					dup = true
+					break
+				}
+			}
+			if !dup {
+				chain = append(chain, providerModel{fbProvider, fbModel})
+			}
+		}
+	}
+	chain = s.filterInteractiveFallbackChain(req, chain)
+
+	// NoEscalate must never fan out across providers or silently test fallbacks.
+	if req.NoEscalate {
+		if len(chain) == 0 {
+			return nil, core.NewError(core.ErrLLM, fmt.Sprintf("no provider route available for explicit model %q", req.Model))
+		}
+		return chain[:1], nil
+	}
+
+	// If chain is still empty, try all providers with the original model name.
+	if len(chain) == 0 {
+		for name := range s.providers {
+			chain = append(chain, providerModel{name, req.Model})
+		}
+	}
+
+	return chain, nil
+}
+
+// resolveRequestModel resolves req.Model in place before chain construction:
+// it honors the no-escalate context flag, applies a context-level model
+// override, runs session-aware escalation, falls back to router selection, and
+// finally to the configured primary. Behavior-preserving extraction from
+// completeWithFallback.
+func (s *Service) resolveRequestModel(ctx context.Context, req *Request) {
+	if core.NoEscalateFromCtx(ctx) {
+		req.NoEscalate = true
+	}
+
+	// Context-level model override (set by pipeline when API caller specifies a model).
+	if override := core.ModelOverrideFromCtx(ctx); override != "" && req.Model == "" {
+		req.Model = override
+	}
+
+	// Session-aware escalation: if this session has degraded quality, override
+	// the model with a higher-capability one from the fallback chain.
+	if req.Model == "" && !req.NoEscalate && s.SessionEscalation != nil {
+		if sid := core.SessionIDFromCtx(ctx); sid != "" {
+			if shouldEsc, suggested := s.SessionEscalation.ShouldEscalate(sid); shouldEsc && suggested != "" {
+				req.Model = suggested
+				log.Debug().Str("session", sid).Str("model", suggested).Msg("session escalation triggered")
+			}
+		}
+	}
+
+	// Route: select model if not explicitly set.
+	if req.Model == "" {
+		target := s.router.Select(req)
+		annotateRoutingDecision(ctx, s, req, target)
+		req.Model = ModelSpecForTarget(target)
+		s.recordModelSelectionFromRequest(ctx, req, req.Model, "routed")
+	}
+	// Fall back to configured primary if routing didn't produce a model.
+	if req.Model == "" && s.primary != "" {
+		req.Model = s.primary
+	}
+}
+
+func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Response, error) {
+	s.resolveRequestModel(ctx, req)
+
+	chain, err := s.buildProviderChain(req)
+	if err != nil {
+		return nil, err
+	}
+
+	var lastErr error
+
+	log.Debug().Int("chain_len", len(chain)).Str("model", req.Model).Msg("inference chain built")
+	if obs := inferenceObserverFromContext(ctx); obs != nil {
+		candidates := make([]string, 0, len(chain))
+		for _, pm := range chain {
+			candidates = append(candidates, pm.provider+"/"+pm.model)
+		}
+		obs.RecordEvent("routing_chain_built", "ok",
+			"inference chain built",
+			"The system assembled a model/provider fallback chain for this turn.",
+			s.routingChainEventDetails(req, candidates),
+		)
+	}
+
+	for _, pm := range chain {
+		client, ok := s.providers[pm.provider]
+		if !ok {
+			continue
+		}
+
+		cb := s.breakers.Get(pm.provider)
+		trackBreaker := !req.NoEscalate
+		if trackBreaker {
+			if err := breakerSkipError(ctx, cb, pm); err != nil {
+				lastErr = err
+				continue
+			}
+		}
+
+		prepared, inferReq, perr, skip := s.prepareInferenceAttempt(ctx, req, client, pm)
+		if skip {
+			if perr != nil {
+				lastErr = perr
+			}
+			continue
+		}
+		obs := inferenceObserverFromContext(ctx)
+		parentEventID := recordAttemptStarted(ctx, obs, pm, inferReq, prepared)
+
+		log.Trace().
+			Str("provider", pm.provider).
+			Str("model", pm.model).
+			Int("tools", len(inferReq.Tools)).
+			Str("format", string(client.provider.Format)).
+			Msg("sending inference request")
+
+		start := time.Now()
+		resp, rawResponse, err := completePreparedWithToolRetry(ctx, client, req, pm, inferReq, prepared)
+		latencyMs := time.Since(start).Milliseconds()
+		if err != nil {
+			recordFailedAttempt(ctx, req, err, pm, cb, trackBreaker, obs, start, parentEventID, rawResponse)
+			lastErr = err
+			continue
+		}
+
+		if trackBreaker {
+			cb.RecordSuccess()
+		}
+
+		// Honest tool-capability: this turn required a tool call (tool_choice=required,
+		// from a guard escalation or structured action evidence), the provider honors
+		// required (it was not downgraded to auto), yet the model returned NO tool
+		// calls — it accepted the forced-tool instruction and ignored it (observed
+		// live with AI21 Jamba). Its answer is a narration/fabrication for an action
+		// turn, so do not trust it: try the next model. If none honor required, the
+		// loop exits to the fail-loud terminal path instead of delivering it.
+		if req.ToolChoice == ToolChoiceRequired && clientHonorsRequiredToolChoice(client) && len(resp.ToolCalls) == 0 {
+			lastErr = core.NewError(core.ErrLLM, fmt.Sprintf("provider %s ignored tool_choice=required (returned no tool calls)", pm.provider))
+			log.Warn().Str("provider", pm.provider).Str("model", pm.model).Msg("model ignored tool_choice=required, trying next provider")
+			if obs != nil && !req.NoEscalate {
+				obs.RecordEvent("fallback_triggered", "error",
+					"fallback triggered: model ignored required tool choice",
+					"A model accepted the forced tool-call instruction but did not call a tool, so the system tried another model.",
+					map[string]any{"provider": pm.provider, "model": pm.model, "reason_code": "model_ignored_required_tool_choice"},
+				)
+			}
+			continue
+		}
+
+		s.finalizeSuccessfulAttempt(ctx, req, resp, pm, client, latencyMs, obs, start, parentEventID, rawResponse)
+		return resp, nil
+	}
+
+	if lastErr != nil {
+		if req != nil && req.NoEscalate {
+			log.Error().Err(lastErr).Msg("measured LLM provider failed")
+			return nil, lastErr
+		}
+		log.Error().Err(lastErr).Msg("all LLM providers failed")
+		return nil, core.WrapError(core.ErrLLM, "all providers failed", lastErr)
+	}
+	return nil, core.NewError(core.ErrLLM, "no providers available")
+}
+
+func (s *Service) filterInteractiveFallbackChain(req *Request, chain []providerModel) []providerModel {
+	if s == nil || s.router == nil || len(chain) <= 1 || req == nil || req.NoEscalate {
+		return chain
+	}
+	if normalizeAgentRole(req.AgentRole) != "orchestrator" {
+		return chain
+	}
+	switch requestTurnWeightOrStandard(req) {
+	case "light", "standard":
+	default:
+		return chain
+	}
+
+	targets := s.router.Targets()
+	assessments := assessTargetsForRequest(targets, req, s.toolAllowlist, s.toolBlocklist)
+	requestEligibility := make(map[string]bool, len(assessments)*3)
+	for _, assessment := range assessments {
+		keys := []string{
+			assessment.Target.Provider + "/" + assessment.Target.Model,
+			ModelSpecForTarget(assessment.Target),
+			assessment.Target.Model,
+			assessment.Model,
+		}
+		for _, key := range keys {
+			if key = canonicalModelKey(key); key != "" {
+				requestEligibility[key] = assessment.RequestEligible
+			}
+		}
+	}
+
+	allLatencyNonviable := true
+	for _, pm := range chain {
+		if !providerModelHasReasonCode(pm, targets, "latency_nonviable") {
+			allLatencyNonviable = false
+			break
+		}
+	}
+	if allLatencyNonviable {
+		return chain
+	}
+
+	filtered := make([]providerModel, 0, len(chain))
+	for i, pm := range chain {
+		if i > 0 {
+			key := canonicalModelKey(pm.provider + "/" + pm.model)
+			if eligible, ok := requestEligibility[key]; ok && !eligible {
+				continue
+			}
+			if providerModelHasReasonCode(pm, targets, "latency_nonviable") {
+				continue
+			}
+		}
+		filtered = append(filtered, pm)
+	}
+	if len(filtered) == 0 {
+		return chain
+	}
+	return filtered
+}
+
+func providerModelHasReasonCode(pm providerModel, targets []RouteTarget, code string) bool {
+	for _, target := range targets {
+		if target.Provider == pm.provider && target.Model == pm.model {
+			return modelHasReasonCode(ModelProfile{ReasonCodes: target.ReasonCodes}, code)
+		}
+	}
+	return false
+}

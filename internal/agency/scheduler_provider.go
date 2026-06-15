@@ -2,25 +2,26 @@ package agency
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"strings"
 
 	"roboticus/internal/core"
 )
 
-type schedulerQuerier interface {
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+// schedulerSource is the narrow, consumer-declared port the scheduler provider
+// depends on: it receives typed rows, never *sql.Rows or raw SQL.
+type schedulerSource interface {
+	AttentionScheduler(ctx context.Context) ([]core.AgencySchedulerRow, error)
 }
 
 // SchedulerProvider turns scheduler state into agency candidates. It only
 // observes durable cron state; queueing or executing jobs remains a separate
 // policy-gated pipeline action.
 type SchedulerProvider struct {
-	q schedulerQuerier
+	q schedulerSource
 }
 
-func NewSchedulerProvider(q schedulerQuerier) *SchedulerProvider {
+func NewSchedulerProvider(q schedulerSource) *SchedulerProvider {
 	return &SchedulerProvider{q: q}
 }
 
@@ -33,31 +34,15 @@ func (p *SchedulerProvider) Candidates(ctx context.Context, cfg core.AgencyConfi
 		return nil, nil
 	}
 
-	rows, err := p.q.QueryContext(ctx, `
-SELECT id, name, COALESCE(last_status, ''), COALESCE(next_run_at, ''), consecutive_errors, COALESCE(last_error, '')
-FROM cron_jobs
-WHERE enabled = 1
-  AND (
-    next_run_at <= datetime('now')
-    OR consecutive_errors > 0
-    OR COALESCE(last_status, '') IN ('failed', 'error')
-  )
-ORDER BY
-  CASE WHEN consecutive_errors > 0 OR COALESCE(last_status, '') IN ('failed', 'error') THEN 0 ELSE 1 END,
-  COALESCE(next_run_at, '') ASC
-LIMIT 20`)
+	jobs, err := p.q.AttentionScheduler(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
 
 	var candidates []CandidateAction
-	for rows.Next() {
-		var id, name, lastStatus, nextRunAt, lastError string
-		var consecutiveErrors int
-		if err := rows.Scan(&id, &name, &lastStatus, &nextRunAt, &consecutiveErrors, &lastError); err != nil {
-			return nil, err
-		}
+	for _, job := range jobs {
+		id, name, lastStatus, nextRunAt, lastError := job.ID, job.Name, job.LastStatus, job.NextRunAt, job.LastError
+		consecutiveErrors := job.ConsecutiveErrors
 		if consecutiveErrors > 0 || lastStatus == "failed" || lastStatus == "error" {
 			candidates = append(candidates, CandidateAction{
 				ID:                 "scheduler-diagnose-" + id,
@@ -81,9 +66,6 @@ LIMIT 20`)
 			RequiresWrite:      true,
 			ExternalEffect:     true,
 		})
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
 	}
 	return candidates, nil
 }

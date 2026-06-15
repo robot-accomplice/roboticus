@@ -98,6 +98,7 @@ func TestConnectStdio_FailureSurfacesChildStderr(t *testing.T) {
 		command,
 		args,
 		env,
+		nil,
 	)
 	if err == nil {
 		t.Fatalf("expected ConnectStdio to fail; got nil")
@@ -139,7 +140,7 @@ func TestStdioTransport_ChildDiagnosticEmptyOnSuccessfulRun(t *testing.T) {
 	// Use `sleep 30` as a stand-in for a well-behaved child: alive
 	// for the duration of the test, no stderr.
 	command, args, env := mcpHelperCommand(t, "clean-sleep")
-	transport, err := NewStdioTransport(command, args, env)
+	transport, err := NewStdioTransport(command, args, env, nil)
 	if err != nil {
 		t.Fatalf("NewStdioTransport: %v", err)
 	}
@@ -181,7 +182,7 @@ func TestStdioTransport_ChildDiagnosticHandlesLargeStderr(t *testing.T) {
 	// truncation. The prologue ('A' bytes) MUST be dropped.
 	const tailMarker = "TAIL_MARKER_OF_STDERR_FLOOD"
 	command, args, env := mcpHelperCommand(t, "stderr-flood-exit1")
-	transport, err := NewStdioTransport(command, args, env)
+	transport, err := NewStdioTransport(command, args, env, nil)
 	if err != nil {
 		t.Fatalf("NewStdioTransport: %v", err)
 	}
@@ -217,7 +218,7 @@ func TestNewStdioTransport_InheritsParentEnvironment(t *testing.T) {
 
 	command, args, env := mcpHelperCommand(t, "echo-env")
 	env["MCP_CHILD_FIXTURE"] = "child-value"
-	transport, err := NewStdioTransport(command, args, env)
+	transport, err := NewStdioTransport(command, args, env, nil)
 	if err != nil {
 		t.Fatalf("NewStdioTransport: %v", err)
 	}
@@ -248,7 +249,7 @@ func TestConnectStdio_ContextDeadlineCancelsHungInitialize(t *testing.T) {
 
 	start := time.Now()
 	command, args, env := mcpHelperCommand(t, "hung-initialize")
-	_, err := ConnectStdio(ctx, "test-hung-stdio", command, args, env)
+	_, err := ConnectStdio(ctx, "test-hung-stdio", command, args, env, nil)
 	if err == nil {
 		t.Fatal("expected ConnectStdio to fail on context deadline")
 	}

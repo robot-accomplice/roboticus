@@ -1,0 +1,178 @@
+// Code organization: part of package admin, split from mechanic.go (~500-line cap).
+package admin
+
+import (
+	"context"
+	"fmt"
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/cmd/updatecmd"
+
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/mechanic"
+)
+
+// runMechanicDiagnostics records the schema version, table row counts, and the
+// initial integrity check into report. Read-only. Extracted from runMechanic
+// (~120-line cap).
+func runMechanicDiagnostics(ctx context.Context, store *db.Store, report map[string]any, jsonOut bool) {
+	// Schema version.
+	var version int
+	if err := store.QueryRowContext(ctx, `SELECT MAX(version) FROM schema_version`).Scan(&version); err == nil {
+		report["schema_version"] = version
+		if !jsonOut {
+			printMechanicAction(mechanicRepairAction{Name: "schema_version", Status: "healthy", Detail: fmt.Sprintf("%d", version)})
+		}
+	}
+
+	// Table row counts.
+	if !jsonOut {
+		printMechanicSection("Table row counts")
+	}
+	rowCounts := map[string]any{}
+	for _, t := range MemoryTypes {
+		var count int
+		query := fmt.Sprintf(`SELECT COUNT(*) FROM %s`, t) //nolint:gosec // table names are static constants
+		if err := store.QueryRowContext(ctx, query).Scan(&count); err == nil {
+			rowCounts[t] = count
+			if !jsonOut {
+				printMechanicAction(mechanicRepairAction{Name: t, Status: "healthy", Detail: fmt.Sprintf("%d row(s)", count)})
+			}
+		} else {
+			rowCounts[t] = map[string]string{"error": err.Error()}
+			if !jsonOut {
+				printMechanicAction(mechanicRepairAction{Name: t, Status: "failed", Detail: err.Error()})
+			}
+		}
+	}
+	report["table_counts"] = rowCounts
+
+	// Always run integrity check.
+	if !jsonOut {
+		printMechanicSection("Integrity check")
+	}
+	var integrityResult string
+	if err := store.QueryRowContext(ctx, `PRAGMA integrity_check`).Scan(&integrityResult); err != nil {
+		report["integrity_check"] = map[string]string{"status": "failed", "detail": err.Error()}
+		if !jsonOut {
+			printMechanicAction(mechanicRepairAction{Name: "database_integrity", Status: "failed", Detail: err.Error()})
+		}
+	} else {
+		report["integrity_check"] = map[string]string{"status": integrityResult}
+		if !jsonOut {
+			printMechanicAction(mechanicRepairAction{Name: "database_integrity", Status: "healthy", Detail: integrityResult})
+		}
+	}
+}
+
+// runMechanicRepairPhase executes the repair-only side effects: consolidated
+// database maintenance, hygiene, dead-letter status, integrity recheck, local
+// install layout, toolchain helpers, and install cleanup. Extracted from
+// runMechanic (~120-line cap).
+func runMechanicRepairPhase(ctx context.Context, store *db.Store, cfg core.Config, report map[string]any, jsonOut bool) {
+	// Consolidated database maintenance (formerly the `defrag` command):
+	// snapshot-safe integrity check, FTS rebuild, stale-data prune, vacuum.
+	// Routes through the running daemon when it is up (avoids a
+	// second-process write path that is itself a corruption vector).
+	if !jsonOut {
+		printMechanicSection("Database maintenance")
+	}
+	routedViaDaemon, localRepair := runConsolidatedMaintenance(ctx, store, cfg, report, jsonOut)
+
+	if !jsonOut {
+		printMechanicSection("Database hygiene")
+	}
+
+	// When the maintenance routed through the daemon, the hygiene ran on
+	// the daemon's own connection — skip local writes so mechanic never
+	// writes to the live database from a second process while it is up.
+	// When it ran locally, localRepair carries the shared-routine results
+	// (hygiene, dead-letters, integrity recheck already executed there).
+	if routedViaDaemon {
+		report["hygiene"] = map[string]any{"status": "routed", "routed_via": "daemon"}
+		if !jsonOut {
+			printMechanicAction(mechanicRepairAction{Name: "hygiene", Status: "healthy", Detail: "ran on the daemon (no second-process writes)"})
+		}
+	} else if localRepair != nil {
+		renderHygieneReport(report, localRepair.Hygiene, cfg.Mechanic.QuarantineRetentionDays, jsonOut)
+	}
+
+	// Dead-letter summary and the post-repair integrity recheck are
+	// read-only, so they run regardless of routing. In the local path the
+	// shared repair routine already computed them; in the daemon-routed
+	// path they are direct reads (no second-process write).
+	if localRepair != nil {
+		renderDeadLetterStatus(report, localRepair.DeadLetters, jsonOut)
+	} else {
+		deadCount, oldest, deadErr := db.NewRouteQueries(store).DeadLetterSummary(ctx)
+		if deadErr != nil {
+			report["dead_letters"] = map[string]any{"status": "failed", "detail": deadErr.Error()}
+			if !jsonOut {
+				printMechanicAction(mechanicRepairAction{Name: "dead_letters", Status: "failed", Detail: deadErr.Error()})
+			}
+		} else {
+			renderDeadLetterStatus(report, mechanic.DeadLetterStatus{Count: deadCount, OldestCreatedAt: oldest}, jsonOut)
+		}
+	}
+
+	// Re-check after repair.
+	if !jsonOut {
+		printMechanicSection("Integrity recheck")
+	}
+	if localRepair != nil {
+		report["integrity_recheck"] = map[string]string{"status": localRepair.IntegrityRecheck}
+		if !jsonOut {
+			printMechanicAction(mechanicRepairAction{Name: "database_integrity", Status: "healthy", Detail: localRepair.IntegrityRecheck})
+		}
+	} else {
+		var result string
+		if err := store.QueryRowContext(ctx, `PRAGMA integrity_check`).Scan(&result); err != nil {
+			report["integrity_recheck"] = map[string]string{"status": "failed", "detail": err.Error()}
+			if !jsonOut {
+				printMechanicAction(mechanicRepairAction{Name: "database_integrity", Status: "failed", Detail: err.Error()})
+			}
+		} else {
+			report["integrity_recheck"] = map[string]string{"status": result}
+			if !jsonOut {
+				printMechanicAction(mechanicRepairAction{Name: "database_integrity", Status: "healthy", Detail: result})
+			}
+		}
+	}
+
+	localActions, localErr := repairLocalInstallLayout(cfg, cmdutil.EffectiveConfigPath(), true)
+	report["local_install_layout"] = localActions
+	if localErr != nil {
+		report["local_install_layout_error"] = localErr.Error()
+	}
+	if !jsonOut {
+		printMechanicSection("Local install layout")
+		for _, action := range localActions {
+			printMechanicAction(action)
+		}
+	}
+
+	toolchainActions := repairToolchainHelpers(ctx, !jsonOut && isInteractiveStdin())
+	report["toolchain_helpers"] = toolchainActions
+	if !jsonOut {
+		printMechanicSection("Toolchain helpers")
+		for _, action := range toolchainActions {
+			printMechanicAction(action)
+		}
+	}
+
+	repairSummary, cleanupErr := updatecmd.RunInstallCleanup(ctx, cmdutil.EffectiveConfigPath(), cmdutil.Version)
+	report["install_cleanup"] = repairSummary
+	if cleanupErr != nil {
+		report["install_cleanup_error"] = cleanupErr.Error()
+	}
+	if !jsonOut {
+		printMechanicSection("Install cleanup")
+		for _, action := range repairSummary.Actions {
+			printMechanicAction(mechanicRepairAction{
+				Name:   action.Name,
+				Status: mechanicDisplayStatus(action.Status, action.Detail),
+				Detail: action.Detail,
+			})
+		}
+	}
+}

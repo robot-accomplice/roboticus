@@ -22,6 +22,10 @@ type CarbonylConfig struct {
 	BinaryPath     string
 	ExtraArgs      []string
 	TimeoutSeconds int
+	// Sandbox confines the carbonyl child (and its chromium grandchildren)
+	// before it starts. Nil leaves it unconfined (sandboxing disabled). Sourced
+	// from core.Config.SandboxApplier via BrowserConfig.
+	Sandbox func(*exec.Cmd)
 }
 
 type CarbonylBackend struct {
@@ -131,6 +135,7 @@ func (b *CarbonylBackend) render(ctx context.Context, rawURL string) (PageConten
 		Args:           args,
 		CombinedOutput: &out,
 		ProcessGroup:   true,
+		Sandbox:        b.cfg.Sandbox,
 	})
 	if err != nil {
 		return PageContent{}, fmt.Errorf("carbonyl execution failed: %w", err)

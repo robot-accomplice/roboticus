@@ -11,50 +11,11 @@ import (
 
 func TestGetConfigSchema(t *testing.T) {
 	cfg := core.DefaultConfig()
-	handler := GetConfigSchema(&cfg)
+	fields := fetchConfigSchemaFields(t, &cfg)
 
-	req := httptest.NewRequest(http.MethodGet, "/api/config/schema", nil)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
+	sections := assertSchemaSections(t, fields)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
-	}
-
-	var result struct {
-		Fields []SchemaField `json:"fields"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
-		t.Fatalf("failed to unmarshal response: %v", err)
-	}
-
-	if len(result.Fields) == 0 {
-		t.Fatal("expected non-empty fields list")
-	}
-
-	// Verify we have fields from multiple sections.
-	sections := map[string]bool{}
-	for _, f := range result.Fields {
-		sections[f.Section] = true
-	}
-	expectedSections := []string{"agent", "agency", "server", "models", "mechanic", "memory", "cache", "security", "wallet", "session"}
-	for _, s := range expectedSections {
-		if !sections[s] {
-			t.Errorf("expected section %q in schema fields", s)
-		}
-	}
-
-	// Verify a specific field has correct metadata.
-	var agentName *SchemaField
-	for i, f := range result.Fields {
-		if f.Name == "agent.name" {
-			agentName = &result.Fields[i]
-			break
-		}
-	}
-	if agentName == nil {
-		t.Fatal("expected agent.name field in schema")
-	}
+	agentName := requireSchemaField(t, fields, "agent.name")
 	if agentName.Type != "string" {
 		t.Errorf("agent.name type = %q, want string", agentName.Type)
 	}
@@ -66,30 +27,12 @@ func TestGetConfigSchema(t *testing.T) {
 	}
 
 	// Verify enum fields.
-	var logLevel *SchemaField
-	for i, f := range result.Fields {
-		if f.Name == "agent.log_level" {
-			logLevel = &result.Fields[i]
-			break
-		}
-	}
-	if logLevel == nil {
-		t.Fatal("expected agent.log_level field in schema")
-	}
+	logLevel := requireSchemaField(t, fields, "agent.log_level")
 	if len(logLevel.Enum) == 0 {
 		t.Error("expected agent.log_level to have enum values")
 	}
 
-	var autonomyLevel *SchemaField
-	for i, f := range result.Fields {
-		if f.Name == "agency.autonomy_level" {
-			autonomyLevel = &result.Fields[i]
-			break
-		}
-	}
-	if autonomyLevel == nil {
-		t.Fatal("expected agency.autonomy_level field in schema")
-	}
+	autonomyLevel := requireSchemaField(t, fields, "agency.autonomy_level")
 	if autonomyLevel.Default != core.AutonomyLevelAlwaysAsk {
 		t.Errorf("agency.autonomy_level default = %v, want %q", autonomyLevel.Default, core.AutonomyLevelAlwaysAsk)
 	}
@@ -99,32 +42,14 @@ func TestGetConfigSchema(t *testing.T) {
 	if autonomyLevel.Description == "" {
 		t.Fatal("expected agency.autonomy_level to have a description")
 	}
-	var cloudTokenLimit *SchemaField
-	for i, f := range result.Fields {
-		if f.Name == "agency.cloud_token_daily_limit" {
-			cloudTokenLimit = &result.Fields[i]
-			break
-		}
-	}
-	if cloudTokenLimit == nil {
-		t.Fatal("expected agency.cloud_token_daily_limit field in schema")
-	}
+	cloudTokenLimit := requireSchemaField(t, fields, "agency.cloud_token_daily_limit")
 	if cloudTokenLimit.Default != float64(0) {
 		t.Errorf("agency.cloud_token_daily_limit default = %v, want 0", cloudTokenLimit.Default)
 	}
 	if cloudTokenLimit.Description == "" {
 		t.Fatal("expected agency.cloud_token_daily_limit to have a description")
 	}
-	var mechanicRetention *SchemaField
-	for i, f := range result.Fields {
-		if f.Name == "mechanic.quarantine_retention_days" {
-			mechanicRetention = &result.Fields[i]
-			break
-		}
-	}
-	if mechanicRetention == nil {
-		t.Fatal("expected mechanic.quarantine_retention_days field in schema")
-	}
+	mechanicRetention := requireSchemaField(t, fields, "mechanic.quarantine_retention_days")
 	if mechanicRetention.Default != float64(core.DefaultMechanicQuarantineRetentionDays) {
 		t.Errorf("mechanic.quarantine_retention_days default = %v, want %d", mechanicRetention.Default, core.DefaultMechanicQuarantineRetentionDays)
 	}
@@ -133,16 +58,7 @@ func TestGetConfigSchema(t *testing.T) {
 	}
 
 	// Verify immutable fields.
-	var serverPort *SchemaField
-	for i, f := range result.Fields {
-		if f.Name == "server.port" {
-			serverPort = &result.Fields[i]
-			break
-		}
-	}
-	if serverPort == nil {
-		t.Fatal("expected server.port field in schema")
-	}
+	serverPort := requireSchemaField(t, fields, "server.port")
 	if !serverPort.Immutable {
 		t.Error("expected server.port to be immutable")
 	}
@@ -151,16 +67,7 @@ func TestGetConfigSchema(t *testing.T) {
 	}
 
 	// Verify nested struct fields use dot notation.
-	var routingMode *SchemaField
-	for i, f := range result.Fields {
-		if f.Name == "models.routing.mode" {
-			routingMode = &result.Fields[i]
-			break
-		}
-	}
-	if routingMode == nil {
-		t.Fatal("expected models.routing.mode field in schema")
-	}
+	routingMode := requireSchemaField(t, fields, "models.routing.mode")
 	if routingMode.Section != "models" {
 		t.Errorf("models.routing.mode section = %q, want models", routingMode.Section)
 	}
@@ -173,16 +80,7 @@ func TestGetConfigSchema(t *testing.T) {
 		}
 	}
 
-	var modelPolicy *SchemaField
-	for i, f := range result.Fields {
-		if f.Name == "models.policy" {
-			modelPolicy = &result.Fields[i]
-			break
-		}
-	}
-	if modelPolicy == nil {
-		t.Fatal("expected models.policy object field in schema")
-	}
+	modelPolicy := requireSchemaField(t, fields, "models.policy")
 	if len(modelPolicy.Properties["state"].Enum) == 0 {
 		t.Fatal("expected models.policy.state to expose enum metadata")
 	}
@@ -202,31 +100,13 @@ func TestGetConfigSchema(t *testing.T) {
 	}
 
 	// Verify boolean type.
-	var cacheEnabled *SchemaField
-	for i, f := range result.Fields {
-		if f.Name == "cache.prompt_compression" {
-			cacheEnabled = &result.Fields[i]
-			break
-		}
-	}
-	if cacheEnabled == nil {
-		t.Fatal("expected cache.prompt_compression field in schema")
-	}
+	cacheEnabled := requireSchemaField(t, fields, "cache.prompt_compression")
 	if cacheEnabled.Type != "boolean" {
 		t.Errorf("cache.prompt_compression type = %q, want boolean", cacheEnabled.Type)
 	}
 
 	// Verify float type.
-	var hybridWeight *SchemaField
-	for i, f := range result.Fields {
-		if f.Name == "memory.hybrid_weight_override" {
-			hybridWeight = &result.Fields[i]
-			break
-		}
-	}
-	if hybridWeight == nil {
-		t.Fatal("expected memory.hybrid_weight_override field in schema")
-	}
+	hybridWeight := requireSchemaField(t, fields, "memory.hybrid_weight_override")
 	if hybridWeight.Type != "float" {
 		t.Errorf("memory.hybrid_weight_override type = %q, want float", hybridWeight.Type)
 	}
@@ -236,7 +116,63 @@ func TestGetConfigSchema(t *testing.T) {
 		t.Error("expected agent.name to have a description")
 	}
 
-	t.Logf("schema returned %d fields across %d sections", len(result.Fields), len(sections))
+	t.Logf("schema returned %d fields across %d sections", len(fields), len(sections))
+}
+
+// fetchConfigSchemaFields issues GET /api/config/schema against the handler for
+// cfg and returns the decoded, non-empty field list.
+func fetchConfigSchemaFields(t *testing.T, cfg *core.Config) []SchemaField {
+	t.Helper()
+	handler := GetConfigSchema(cfg)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/config/schema", nil)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var result struct {
+		Fields []SchemaField `json:"fields"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+		t.Fatalf("failed to unmarshal response: %v", err)
+	}
+	if len(result.Fields) == 0 {
+		t.Fatal("expected non-empty fields list")
+	}
+	return result.Fields
+}
+
+// assertSchemaSections verifies the schema spans the expected config sections and
+// returns the set of sections seen.
+func assertSchemaSections(t *testing.T, fields []SchemaField) map[string]bool {
+	t.Helper()
+	sections := map[string]bool{}
+	for _, f := range fields {
+		sections[f.Section] = true
+	}
+	expectedSections := []string{"agent", "agency", "server", "models", "mechanic", "memory", "cache", "security", "wallet", "session"}
+	for _, s := range expectedSections {
+		if !sections[s] {
+			t.Errorf("expected section %q in schema fields", s)
+		}
+	}
+	return sections
+}
+
+// requireSchemaField returns the schema field with the given dotted name, failing
+// the test if it is absent.
+func requireSchemaField(t *testing.T, fields []SchemaField, name string) *SchemaField {
+	t.Helper()
+	for i := range fields {
+		if fields[i].Name == name {
+			return &fields[i]
+		}
+	}
+	t.Fatalf("expected %s field in schema", name)
+	return nil
 }
 
 func TestGetConfigSchema_CurrentDiffersFromDefault(t *testing.T) {

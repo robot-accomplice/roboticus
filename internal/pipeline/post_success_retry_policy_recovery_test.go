@@ -1,0 +1,397 @@
+// Code organization: test file split from post_success_retry_policy_test.go by responsibility (~500-line cap).
+package pipeline
+
+import (
+	"strings"
+	"testing"
+
+	agenttools "roboticus/internal/agent/tools"
+)
+
+func TestRecoveredOutcomeForGuardExhaustion_ProjectsArtifactWriteProof(t *testing.T) {
+	proof := agenttools.NewArtifactProof("workspace_file", "tmp/acme-interview-prep-soak.md", "# Acme Interview Prep\n", false)
+	ctx := &GuardContext{
+		UserPrompt: "Create a short Markdown interview prep note at tmp/acme-interview-prep-soak.md.",
+		ToolResults: []ToolResultEntry{{
+			ToolName:      "write_file",
+			Output:        proof.Output(),
+			Metadata:      proof.Metadata(),
+			ArtifactProof: &proof,
+		}},
+	}
+	result := ApplyResult{
+		Content:        "I could not complete the requested artifact write.",
+		RetryRequested: true,
+		RetryReason:    "action-bearing turn finalized without action-specific tool evidence or concrete block",
+		Violations:     []string{"task_deferral"},
+	}
+
+	recovered, ok := recoveredOutcomeForGuardExhaustion(result, ctx)
+	if !ok {
+		t.Fatal("expected artifact-proof recovery outcome")
+	}
+	if !strings.Contains(recovered, "tmp/acme-interview-prep-soak.md") {
+		t.Fatalf("recovered outcome %q missing artifact path", recovered)
+	}
+	if strings.Contains(strings.ToLower(recovered), "could not") || strings.Contains(strings.ToLower(recovered), "no file") {
+		t.Fatalf("recovered outcome preserved false blocked claim: %q", recovered)
+	}
+	if guardExhaustionIsArtifactProofGap(result, ctx) {
+		t.Fatal("artifact proof should prevent blocked artifact-proof-gap fallback")
+	}
+}
+
+func TestRecoveredOutcomeForGuardExhaustion_ProjectsCronCreateProof(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt: "schedule a cron job named quiet ticker every 5 minutes with the plain task payload record tick and tell me exactly what was scheduled",
+		ToolResults: []ToolResultEntry{{
+			ToolName: "cron",
+			Output:   `Created cron job "Quiet Ticker Job" (id=job-1, schedule=*/5 * * * *, task="record tick", delivery=none/, recipient=)`,
+		}},
+	}
+	result := ApplyResult{
+		Content:        "Error: answer could not be verified safely. Nothing further was completed.",
+		RetryRequested: true,
+		RetryReason:    "claimed execution without evidence",
+		Violations:     []string{"execution_truth"},
+	}
+
+	recovered, ok := recoveredOutcomeForGuardExhaustion(result, ctx)
+	if !ok {
+		t.Fatal("expected cron create recovery outcome")
+	}
+	for _, want := range []string{"Quiet Ticker Job", "*/5 * * * *", "record tick"} {
+		if !strings.Contains(recovered, want) {
+			t.Fatalf("recovered outcome %q missing %q", recovered, want)
+		}
+	}
+	if strings.Contains(strings.ToLower(recovered), "could not") {
+		t.Fatalf("recovered outcome preserved false failure claim: %q", recovered)
+	}
+}
+
+func TestRecoveredOutcomeForTerminalInferenceError_ProjectsCronCreateProof(t *testing.T) {
+	ctx := &GuardContext{
+		ToolResults: []ToolResultEntry{{
+			ToolName: "cron",
+			Output:   `Created cron job "record-tick" (id=job-1, schedule=*/5 * * * *, task="record tick", delivery=none/, recipient=)`,
+		}},
+	}
+
+	recovered, ok := recoveredOutcomeForTerminalInferenceError(ctx)
+	if !ok {
+		t.Fatal("expected terminal inference recovery from cron create evidence")
+	}
+	for _, want := range []string{"record-tick", "*/5 * * * *", "record tick"} {
+		if !strings.Contains(recovered, want) {
+			t.Fatalf("recovered outcome %q missing %q", recovered, want)
+		}
+	}
+}
+
+func TestRecoveredOutcomeForTerminalInferenceError_ProjectsValueBearingWebEvidence(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt:             "Use any available browser or web tools to open https://example.com and tell me whether this runtime can browse the page.",
+		Intents:                []string{"current_events"},
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+		ToolResults: []ToolResultEntry{{
+			ToolName: "http_fetch",
+			Output: "Source URL: https://example.com\n" +
+				"HTTP 200 200 OK\n" +
+				"Content-Type: text/html\n" +
+				"Content-Length: 528\n\n" +
+				"<!doctype html><html lang=\"en\"><head><title>Example Domain</title></head><body><h1>Example Domain</h1></body></html>",
+		}},
+	}
+
+	recovered, ok := recoveredOutcomeForTerminalInferenceError(ctx)
+	if !ok {
+		t.Fatal("expected terminal inference recovery from value-bearing web evidence")
+	}
+	for _, want := range []string{"https://example.com", "Example Domain"} {
+		if !strings.Contains(recovered, want) {
+			t.Fatalf("recovered outcome %q missing %q", recovered, want)
+		}
+	}
+	if strings.Contains(strings.ToLower(recovered), "model failed") {
+		t.Fatalf("recovered outcome preserved generic model failure: %q", recovered)
+	}
+}
+
+func TestRecoveredOutcomeForTerminalInferenceError_DoesNotProjectStatusOnlyWebEvidence(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt:             "What is the current weather in Meyrin?",
+		Intents:                []string{"current_events"},
+		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+		ToolResults: []ToolResultEntry{{
+			ToolName: "http_fetch",
+			Output: "Source URL: https://www.m%C3%A9t%C3%A9o.fr/France/Meyrin\n" +
+				"HTTP 200 200 OK\n" +
+				"Content-Type: text/html; charset=UTF-8\n" +
+				"Content-Length: 0",
+		}},
+	}
+
+	if recovered, ok := recoveredOutcomeForTerminalInferenceError(ctx); ok {
+		t.Fatalf("status-only web evidence should not recover terminal inference failure: %q", recovered)
+	}
+}
+
+func TestProjectInspectionListingResultFromToolEvidence_ProjectsOmittedEntries(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt:      "Now inspect the explicit child path /Users/jmachen/code/roboticus/docs/testing under that same docs tree and report two filenames you actually observed there.",
+		InspectionRoots: []string{"/Users/jmachen/code/roboticus/docs/testing"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "list_directory", Output: "abc-contract-soak.md (7079 bytes)\nsoak-test-design.md (29709 bytes)\nrelease-procedure.md (7145 bytes)"},
+		},
+	}
+
+	projected, ok := projectInspectionListingResultFromToolEvidence("I've already reported the two filenames.", ctx)
+	if !ok {
+		t.Fatal("expected inspection listing projection")
+	}
+	for _, want := range []string{"abc-contract-soak.md", "soak-test-design.md", "/Users/jmachen/code/roboticus/docs/testing"} {
+		if !strings.Contains(projected, want) {
+			t.Fatalf("projected outcome %q missing %q", projected, want)
+		}
+	}
+}
+
+func TestProjectSchedulerInventoryResultFromEvidence_ProjectsCurrentCronToolEvidence(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt: "you can investigate each of them to see if they do different things",
+		ToolResults: []ToolResultEntry{{
+			ToolName: "cron",
+			Output: `[
+{"name":"hourly-health-check","schedule":"0 * * * *","task":"Check uptime, memory, disk, and service health"},
+{"name":"health-check-hourly","schedule":"0 * * * *","task":"Check service health and summarize status"},
+{"name":"news_threat_monitor","schedule":"0 6 * * *","task":"Review threat news and send a morning briefing"},
+{"name":"workspace cleanup","schedule":"*/15 * * * *","task":"Clean transient workspace files"}
+]`,
+		}},
+	}
+
+	projected, ok := projectSchedulerInventoryResultFromEvidence("I'll analyze the cron jobs. Let me examine what each one actually executes.", ctx)
+	if !ok {
+		t.Fatal("expected scheduler inventory projection")
+	}
+	for _, want := range []string{"hourly-health-check", "health-check-hourly", "news_threat_monitor", "workspace cleanup", "partially redundant"} {
+		if !strings.Contains(projected, want) {
+			t.Fatalf("projected outcome %q missing %q", projected, want)
+		}
+	}
+	if strings.Contains(projected, "backup.sh") {
+		t.Fatalf("projected outcome invented unsupported job identifier: %q", projected)
+	}
+	if schedulerInventoryResponseIntroducesUnsupportedIdentifiers(ctx, projected) {
+		t.Fatalf("projected scheduler outcome failed unsupported-identifier guard: %q", projected)
+	}
+}
+
+func TestSchedulerInventoryUnsupportedIdentifierGuard_AllowsProjectedEvidenceIdentifiers(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt: "list the existing cronjobs",
+		PriorAssistantMessages: []string{
+			"Earlier summary mentioned `hourly-health-check` but omitted the rest of the table.",
+		},
+		ToolResults: []ToolResultEntry{{
+			ToolName: "cron",
+			Output: `[
+{"name":"run-health-check-and","schedule":"0 * * * *","task":"Run health check and report anomalies"},
+{"name":"hourly_health_check","schedule":"0 * * * *","task":"Check uptime, memory, disk, and service health"},
+{"name":"hourly-health-check","schedule":"0 * * * *","task":"Check uptime, memory, disk, and service health"},
+{"name":"health-check-hourly","schedule":"0 * * * *","task":"Check service health and summarize status"},
+{"name":"news_threat_monitor","schedule":"0 6 * * *","task":"Review threat news and send a morning briefing"}
+]`,
+		}},
+	}
+	content := "Based on the observed cron inventory, the health-check-like jobs `run-health-check-and`, `hourly_health_check`, `hourly-health-check`, and `health-check-hourly` overlap; `news_threat_monitor` should stay separate."
+
+	if schedulerInventoryResponseIntroducesUnsupportedIdentifiers(ctx, content) {
+		t.Fatalf("guard rejected identifiers present in scheduler evidence: %q", content)
+	}
+}
+
+func TestSchedulerInventoryUnsupportedIdentifierGuard_AllowsMarkdownTableNameCells(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt: "you can investigate each of them to see if they do different things",
+		PriorAssistantMessages: []string{"Here are all 7 existing cron jobs:\n\n" +
+			"| ID | Name | Schedule | Task |\n" +
+			"|---|---|---|---|\n" +
+			"| `soak-run-health-check` | run-health-check-and | `0 * * * *` | Run health check and report anomalies |\n" +
+			"| `soak-hourly-health-check` | hourly-health-check | `0 * * * *` | Check uptime, memory, disk, and service health |\n" +
+			"| `soak-daily-security-briefing` | daily_security_briefing | `0 8 * * *` | Prepare the daily security briefing |"},
+	}
+	content := "The health-check-like jobs `soak-run-health-check`, `run-health-check-and`, and `hourly-health-check` overlap; `daily_security_briefing` is distinct."
+
+	if schedulerInventoryResponseIntroducesUnsupportedIdentifiers(ctx, content) {
+		t.Fatalf("observed markdown table name cells were rejected as unsupported: %q", content)
+	}
+}
+
+func TestProjectSchedulerInventoryResultFromEvidence_ProjectsPriorInventoryFollowup(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt: "if they don't do different things, they're likely redundant",
+		PriorAssistantMessages: []string{
+			"Here are the observed cron jobs: `hourly-health-check`, `hourly_health_check`, `health-check-hourly`, `news_threat_monitor`, `daily_security_briefing`, and `workspace cleanup`. The health-check rows share schedule `0 * * * *`.",
+		},
+	}
+
+	projected, ok := projectSchedulerInventoryResultFromEvidence("I need to work with the actual cron inventory that was already retrieved earlier in this session.", ctx)
+	if !ok {
+		t.Fatal("expected prior-inventory scheduler projection")
+	}
+	for _, want := range []string{"hourly-health-check", "hourly_health_check", "health-check-hourly", "news_threat_monitor", "daily_security_briefing", "workspace cleanup", "consolidation"} {
+		if !strings.Contains(projected, want) {
+			t.Fatalf("projected outcome %q missing %q", projected, want)
+		}
+	}
+}
+
+func TestProjectSchedulerInventoryResultFromEvidence_DoesNotReplaceConcreteAnswer(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt: "if they don't do different things, they're likely redundant",
+		ToolResults: []ToolResultEntry{{
+			ToolName: "cron",
+			Output:   `[{"name":"hourly-health-check","schedule":"0 * * * *","task":"Check uptime"},{"name":"news_threat_monitor","schedule":"0 6 * * *","task":"Review threat news"}]`,
+		}},
+	}
+	content := "The observed jobs are distinct: `hourly-health-check` checks uptime, while `news_threat_monitor` reviews threat news. I would not treat them as redundant."
+
+	if projected, ok := projectSchedulerInventoryResultFromEvidence(content, ctx); ok {
+		t.Fatalf("projection = %q, want no replacement", projected)
+	}
+}
+
+func TestProjectReplyOnlyLiteralResult_ProjectsEmptySentinel(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt: "Before the final question, answer with only READY if you still know the original narrowed topic.",
+	}
+
+	projected, ok := projectReplyOnlyLiteralResult("", ctx)
+	if !ok {
+		t.Fatal("expected reply-only literal projection")
+	}
+	if projected != "READY" {
+		t.Fatalf("projected = %q, want READY", projected)
+	}
+}
+
+func TestProjectReplyOnlyLiteralResult_DoesNotProjectEvidenceScopedAnswer(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt: "Describe what is visible in this scene. Base the answer only on the captured image.",
+	}
+
+	projected, ok := projectReplyOnlyLiteralResult("The image shows a laptop on a desk.", ctx)
+	if ok {
+		t.Fatalf("projected = %q, want no reply-only literal projection", projected)
+	}
+}
+
+func TestRecoveredOutcomeForGuardExhaustion_ProjectsOneSentenceCorrection(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt:        "section, not session. Continue the same task in one sentence and name one docs/testing file you observed.",
+		PreviousAssistant: "**release-procedure.md** is the release behavior runbook.",
+	}
+	result := ApplyResult{
+		RetryRequested: true,
+		RetryReason:    "response violated one-sentence output contract",
+		Violations:     []string{"output_contract"},
+	}
+
+	recovered, ok := recoveredOutcomeForGuardExhaustion(result, ctx)
+	if !ok {
+		t.Fatal("expected one-sentence correction recovery outcome")
+	}
+	for _, want := range []string{"section", "release-procedure.md", "docs/testing"} {
+		if !strings.Contains(recovered, want) {
+			t.Fatalf("recovered outcome %q missing %q", recovered, want)
+		}
+	}
+	if got := countSentences(recovered); got != 1 {
+		t.Fatalf("recovered outcome has %d sentences, want 1: %q", got, recovered)
+	}
+}
+
+func TestGuardExhaustionIsArtifactProofGap_IgnoresSelectedWriteToolWithoutArtifactIntent(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt:        "section, not session. Continue the same task in one sentence and name one docs/testing file you observed.",
+		SelectedToolNames: []string{"edit_file"},
+	}
+	result := ApplyResult{
+		RetryRequested: true,
+		RetryReason:    "action-bearing turn finalized without action-specific tool evidence or concrete block",
+		Violations:     []string{"task_deferral"},
+	}
+
+	if guardExhaustionIsArtifactProofGap(result, ctx) {
+		t.Fatal("guardExhaustionIsArtifactProofGap = true, want false for non-artifact correction turn")
+	}
+	if blocked, ok := blockedOutcomeForGuardExhaustion(result, ctx); ok {
+		t.Fatalf("blockedOutcomeForGuardExhaustion returned %q, want no artifact blocked outcome", blocked)
+	}
+}
+
+func TestBlockedOutcomeForGuardExhaustion_LiveWebEvidenceGap(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt:        "Use any available browser or web tools to open https://example.com and tell me whether this runtime can browse the page.",
+		SelectedToolNames: []string{"web_search"},
+	}
+	result := ApplyResult{
+		RetryRequested: true,
+		RetryReason:    "action-bearing turn finalized without action-specific tool evidence or concrete block",
+		Violations:     []string{"task_deferral"},
+	}
+
+	blocked, ok := blockedOutcomeForGuardExhaustion(result, ctx)
+	if !ok {
+		t.Fatal("expected live-web-evidence blocker")
+	}
+	for _, want := range []string{
+		"couldn't read the source(s) you referenced",
+		"confirm or re-share",
+		"https://example.com",
+	} {
+		if !strings.Contains(blocked, want) {
+			t.Fatalf("blocked outcome missing %q: %q", want, blocked)
+		}
+	}
+	if strings.Contains(strings.ToLower(blocked), "i could not") {
+		t.Fatalf("framework blocker should not use agent first person: %q", blocked)
+	}
+}
+
+func TestBlockedOutcomeForGuardExhaustion_LiveWebEvidenceGapWithoutSourceDiscovery(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt:        "What is the current weather in Mayran, Switzerland?",
+		SelectedToolNames: []string{"ghola", "http_fetch", "browser_navigate"},
+	}
+	result := ApplyResult{
+		RetryRequested: true,
+		RetryReason:    "action-bearing turn finalized without action-specific tool evidence or concrete block",
+		Violations:     []string{"task_deferral"},
+	}
+
+	blocked, ok := blockedOutcomeForGuardExhaustion(result, ctx)
+	if !ok {
+		t.Fatal("expected live-web-evidence blocker")
+	}
+	for _, want := range []string{
+		"couldn't look this up",
+		"no web search provider is set up",
+		"include a source URL",
+	} {
+		if !strings.Contains(blocked, want) {
+			t.Fatalf("blocked outcome missing %q: %q", want, blocked)
+		}
+	}
+	for _, generic := range []string{
+		"Required live web evidence was not produced",
+		"Selected web-read tools were available",
+		"no successful web-read tool call completed",
+	} {
+		if strings.Contains(blocked, generic) {
+			t.Fatalf("blocked outcome preserved generic framework blocker %q: %q", generic, blocked)
+		}
+	}
+}

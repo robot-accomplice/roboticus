@@ -30,10 +30,62 @@ func TestLiveValidation_FullPipeline(t *testing.T) {
 	ctx := context.Background()
 	ec := llm.NewEmbeddingClient(nil) // n-gram fallback (deterministic, offline)
 
+	sessionID := liveValidationIngestTurns(t, ctx, store, ec)
+	episodicEmbedCount, semanticEmbedCount := liveValidationVerifyIngestEmbeddings(t, ctx, store)
+	metrics := liveValidationVerifyRetrieval(t, ctx, store, ec, sessionID)
+	entityCount := liveValidationVerifyEntities(t, ctx, store)
+	triggerCount := liveValidationRunCuration(t, ctx, store, ec, sessionID)
+	working := liveValidationVerifyCrossSession(t, ctx, store, ec, sessionID)
+	liveValidationVerifyTierCounts(t, ctx, store)
+
 	// ═══════════════════════════════════════════════════════════════════
-	// PHASE 1: Ingestion — simulate a multi-turn conversation
+	// FINAL: Quantifiable success criteria verification
 	// ═══════════════════════════════════════════════════════════════════
 
+	t.Log("\n═══ Quantifiable Success Criteria ═══")
+
+	// CRITICAL-1: Embeddings at ingest
+	if episodicEmbedCount+semanticEmbedCount > 0 {
+		t.Log("✓ CRITICAL-1: Embeddings generated at ingestion time")
+	} else {
+		t.Error("✗ CRITICAL-1: FAILED — no embeddings at ingest")
+	}
+
+	// HIGH-2: Entity extraction beyond @-mentions
+	if entityCount > 1 { // @devops + proper nouns
+		t.Logf("✓ HIGH-2: %d entities extracted (beyond @-mentions)", entityCount)
+	} else {
+		t.Logf("⚠ HIGH-2: only %d entity — proper noun detection may need more data", entityCount)
+	}
+
+	// HIGH-4: FTS UPDATE triggers
+	if triggerCount >= 2 {
+		t.Log("✓ HIGH-4: FTS UPDATE triggers present")
+	} else {
+		t.Error("✗ HIGH-4: FAILED — FTS UPDATE triggers missing")
+	}
+
+	// MEDIUM-3: RetrievalStrategy wired
+	if metrics.RetrievalMode != "" {
+		t.Logf("✓ MEDIUM-3: RetrievalStrategy active (mode=%s)", metrics.RetrievalMode)
+	} else {
+		t.Error("✗ MEDIUM-3: FAILED — retrieval mode empty")
+	}
+
+	// MEDIUM-4: Cross-session continuity
+	if strings.Contains(working, "Previously:") {
+		t.Log("✓ MEDIUM-4: Cross-session continuity working")
+	} else {
+		t.Error("✗ MEDIUM-4: FAILED — no cross-session injection")
+	}
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// PHASE 1: Ingestion — simulate a multi-turn conversation
+// ═══════════════════════════════════════════════════════════════════
+
+func liveValidationIngestTurns(t *testing.T, ctx context.Context, store *db.Store, ec *llm.EmbeddingClient) string {
+	t.Helper()
 	mgr := NewManager(DefaultConfig(), store)
 	mgr.SetEmbeddingClient(ec)
 
@@ -71,12 +123,15 @@ func TestLiveValidation_FullPipeline(t *testing.T) {
 	mgr.IngestTurn(ctx, sess4)
 
 	t.Log("✓ Ingestion: 4 turns ingested")
+	return sessionID
+}
 
-	// ═══════════════════════════════════════════════════════════════════
-	// PHASE 2: Verify embeddings were generated at ingestion time
-	// ═══════════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════════
+// PHASE 2: Verify embeddings were generated at ingestion time
+// ═══════════════════════════════════════════════════════════════════
 
-	var episodicEmbedCount, semanticEmbedCount int
+func liveValidationVerifyIngestEmbeddings(t *testing.T, ctx context.Context, store *db.Store) (episodicEmbedCount, semanticEmbedCount int) {
+	t.Helper()
 	_ = store.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM embeddings WHERE source_table = 'episodic_memory'`).Scan(&episodicEmbedCount)
 	_ = store.QueryRowContext(ctx,
@@ -101,11 +156,15 @@ func TestLiveValidation_FullPipeline(t *testing.T) {
 	} else {
 		t.Logf("✓ Blob integrity: %d-dimensional vector round-trips correctly", len(decoded))
 	}
+	return episodicEmbedCount, semanticEmbedCount
+}
 
-	// ═══════════════════════════════════════════════════════════════════
-	// PHASE 3: Retrieval — verify precomputed embeddings are used
-	// ═══════════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════════
+// PHASE 3: Retrieval — verify precomputed embeddings are used
+// ═══════════════════════════════════════════════════════════════════
 
+func liveValidationVerifyRetrieval(t *testing.T, ctx context.Context, store *db.Store, ec *llm.EmbeddingClient, sessionID string) RetrievalMetrics {
+	t.Helper()
 	retriever := NewRetriever(DefaultRetrievalConfig(), DefaultTierBudget(), store)
 	retriever.SetEmbeddingClient(ec)
 
@@ -142,11 +201,15 @@ func TestLiveValidation_FullPipeline(t *testing.T) {
 		}
 		t.Logf("✓ Precomputed reranking: %d stored embeddings available, cosine computable", len(storedEmbeds))
 	}
+	return metrics
+}
 
-	// ═══════════════════════════════════════════════════════════════════
-	// PHASE 4: Entity extraction — verify proper nouns detected
-	// ═══════════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════════
+// PHASE 4: Entity extraction — verify proper nouns detected
+// ═══════════════════════════════════════════════════════════════════
 
+func liveValidationVerifyEntities(t *testing.T, ctx context.Context, store *db.Store) int {
+	t.Helper()
 	var entityCount int
 	_ = store.QueryRowContext(ctx,
 		`SELECT COUNT(DISTINCT entity_name) FROM relationship_memory`).Scan(&entityCount)
@@ -176,10 +239,17 @@ func TestLiveValidation_FullPipeline(t *testing.T) {
 	} else {
 		t.Log("  ✓ @devops detected via @-mention extraction")
 	}
+	return entityCount
+}
 
-	// ═══════════════════════════════════════════════════════════════════
-	// PHASE 5: Memory Curation — full pipeline execution
-	// ═══════════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════════
+// PHASE 5: Memory Curation — full pipeline execution
+// ═══════════════════════════════════════════════════════════════════
+
+func liveValidationRunCuration(t *testing.T, ctx context.Context, store *db.Store, ec *llm.EmbeddingClient, sessionID string) int {
+	t.Helper()
+	mgr := NewManager(DefaultConfig(), store)
+	mgr.SetEmbeddingClient(ec)
 
 	// Add some data to exercise consolidation phases.
 	// Seed similar episodic entries for dedup testing.
@@ -240,13 +310,20 @@ func TestLiveValidation_FullPipeline(t *testing.T) {
 	} else {
 		t.Logf("  ✓ FTS UPDATE triggers: %d present", triggerCount)
 	}
+	return triggerCount
+}
 
-	// ═══════════════════════════════════════════════════════════════════
-	// PHASE 6: Cross-session continuity
-	// ═══════════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════════
+// PHASE 6 & 7: Cross-session continuity + adaptive budget
+// ═══════════════════════════════════════════════════════════════════
+
+func liveValidationVerifyCrossSession(t *testing.T, ctx context.Context, store *db.Store, ec *llm.EmbeddingClient, sessionID string) string {
+	t.Helper()
+	retriever := NewRetriever(DefaultRetrievalConfig(), DefaultTierBudget(), store)
+	retriever.SetEmbeddingClient(ec)
 
 	var summaryValue string
-	err = store.QueryRowContext(ctx,
+	err := store.QueryRowContext(ctx,
 		`SELECT value FROM semantic_memory WHERE category = 'session_summary' AND key = ?`, sessionID).Scan(&summaryValue)
 	if err != nil {
 		t.Error("MEDIUM-4 REGRESSION: session summary not promoted")
@@ -266,21 +343,21 @@ func TestLiveValidation_FullPipeline(t *testing.T) {
 		t.Log("✓ Cross-session: new session receives 'Previously:' context")
 	}
 
-	// ═══════════════════════════════════════════════════════════════════
-	// PHASE 7: Adaptive budget — verify surplus redistribution
-	// ═══════════════════════════════════════════════════════════════════
-
-	// Retrieve with empty procedural + relationship tiers (common scenario).
+	// PHASE 7: Adaptive budget — retrieve with empty procedural + relationship tiers.
 	_, adaptiveMetrics := retriever.RetrieveWithMetrics(ctx, newSessionID, "deployment", 2048)
 	if adaptiveMetrics.ProceduralCount == 0 && adaptiveMetrics.RelationCount == 0 {
 		// Good — these tiers are likely empty, which means surplus should flow to other tiers.
 		t.Log("✓ Adaptive budgets: empty tiers detected, surplus available for redistribution")
 	}
+	return working
+}
 
-	// ═══════════════════════════════════════════════════════════════════
-	// PHASE 8: Memory tier counts — verify all tiers populated
-	// ═══════════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════════
+// PHASE 8: Memory tier counts — verify all tiers populated
+// ═══════════════════════════════════════════════════════════════════
 
+func liveValidationVerifyTierCounts(t *testing.T, ctx context.Context, store *db.Store) {
+	t.Helper()
 	tierCounts := map[string]int{}
 	for _, table := range []string{"working_memory", "episodic_memory", "semantic_memory", "procedural_memory", "relationship_memory"} {
 		var count int
@@ -304,47 +381,6 @@ func TestLiveValidation_FullPipeline(t *testing.T) {
 	var totalIndex int
 	_ = store.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_index`).Scan(&totalIndex)
 	t.Logf("  memory_index: %d entries", totalIndex)
-
-	// ═══════════════════════════════════════════════════════════════════
-	// FINAL: Quantifiable success criteria verification
-	// ═══════════════════════════════════════════════════════════════════
-
-	t.Log("\n═══ Quantifiable Success Criteria ═══")
-
-	// CRITICAL-1: Embeddings at ingest
-	if episodicEmbedCount+semanticEmbedCount > 0 {
-		t.Log("✓ CRITICAL-1: Embeddings generated at ingestion time")
-	} else {
-		t.Error("✗ CRITICAL-1: FAILED — no embeddings at ingest")
-	}
-
-	// HIGH-2: Entity extraction beyond @-mentions
-	if entityCount > 1 { // @devops + proper nouns
-		t.Logf("✓ HIGH-2: %d entities extracted (beyond @-mentions)", entityCount)
-	} else {
-		t.Logf("⚠ HIGH-2: only %d entity — proper noun detection may need more data", entityCount)
-	}
-
-	// HIGH-4: FTS UPDATE triggers
-	if triggerCount >= 2 {
-		t.Log("✓ HIGH-4: FTS UPDATE triggers present")
-	} else {
-		t.Error("✗ HIGH-4: FAILED — FTS UPDATE triggers missing")
-	}
-
-	// MEDIUM-3: RetrievalStrategy wired
-	if metrics.RetrievalMode != "" {
-		t.Logf("✓ MEDIUM-3: RetrievalStrategy active (mode=%s)", metrics.RetrievalMode)
-	} else {
-		t.Error("✗ MEDIUM-3: FAILED — retrieval mode empty")
-	}
-
-	// MEDIUM-4: Cross-session continuity
-	if strings.Contains(working, "Previously:") {
-		t.Log("✓ MEDIUM-4: Cross-session continuity working")
-	} else {
-		t.Error("✗ MEDIUM-4: FAILED — no cross-session injection")
-	}
 }
 
 // getAllEpisodicIDs returns all episodic memory IDs for testing.

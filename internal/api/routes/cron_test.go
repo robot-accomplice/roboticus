@@ -42,7 +42,7 @@ func TestListCronJobs(t *testing.T) {
 
 func TestCreateCronJob(t *testing.T) {
 	store := testutil.TempStore(t)
-	handler := CreateCronJob(store)
+	handler := CreateCronJob(store, "")
 	body := `{"name":"new-job","schedule_kind":"cron","schedule_expr":"0 9 * * *","agent_id":"a1","payload_json":"{}"}`
 	req := httptest.NewRequest("POST", "/api/cron/jobs", strings.NewReader(body))
 	rec := httptest.NewRecorder()
@@ -55,7 +55,7 @@ func TestCreateCronJob(t *testing.T) {
 
 func TestCreateCronJobRejectsPushDeliveryWithoutRecipient(t *testing.T) {
 	store := testutil.TempStore(t)
-	handler := CreateCronJob(store)
+	handler := CreateCronJob(store, "")
 	body := `{"name":"new-job","schedule_kind":"cron","schedule_expr":"0 9 * * *","agent_id":"a1","payload_json":"{}","delivery_mode":"push","delivery_channel":"telegram"}`
 	req := httptest.NewRequest("POST", "/api/cron/jobs", strings.NewReader(body))
 	rec := httptest.NewRecorder()
