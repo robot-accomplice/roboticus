@@ -46,6 +46,15 @@ type JobCreate struct {
 	// unregistered or sentinel "default" agent_id is normalized to it; when empty
 	// (callers without config access, e.g. some tests) the agent_id is left as-is.
 	ConfiguredAgentID string
+
+	// RequireDelivery makes an output-generating job WITHOUT a delivery channel a
+	// rejection (its report would be silently dropped). Set true by the explicit
+	// operator-creation surfaces (REST/WS/CLI), where a human is scheduling and
+	// should name where the report goes. Left false by the agent tool and pipeline
+	// scheduler, which create recurring tasks conversationally — they default
+	// delivery to the session channel when present, and a channel-less side-effect
+	// task (e.g. "record tick") is legitimate without delivery.
+	RequireDelivery bool
 }
 
 type JobUpdate struct {

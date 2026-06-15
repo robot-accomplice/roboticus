@@ -39,6 +39,9 @@ func handleCronCreateControl(ctx context.Context, deps WSHandlerDeps, cmd Contro
 		DeliveryMode:      stringFromPatch(cmd.Patch, "delivery_mode"),
 		DeliveryChannel:   stringFromPatch(cmd.Patch, "delivery_channel"),
 		DeliveryRecipient: stringFromPatch(cmd.Patch, "delivery_recipient"),
+		// Explicit operator schedule (dashboard control): an output job must name
+		// a delivery channel.
+		RequireDelivery: true,
 	}
 	if deps.Config != nil {
 		input.ConfiguredAgentID = deps.Config.Agent.ID

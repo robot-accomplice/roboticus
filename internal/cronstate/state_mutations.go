@@ -63,6 +63,15 @@ func CreateJobRecord(ctx context.Context, store db.Querier, input JobCreate) (st
 	if strings.TrimSpace(input.DeliveryMode) == "" {
 		input.DeliveryMode = "none"
 	}
+	// Surface-conditional delivery requirement: an explicit operator schedule for
+	// an output-generating job must name a delivery channel, or its report is
+	// silently dropped (the recorded missing-reports defect). Agent/pipeline
+	// creation leaves RequireDelivery false — a conversational recurring task need
+	// not deliver anywhere.
+	if input.RequireDelivery && db.CronPayloadGeneratesOutput(input.PayloadJSON) &&
+		strings.EqualFold(strings.TrimSpace(input.DeliveryMode), "none") {
+		return "", fmt.Errorf("%w: generates user-facing output but has no delivery channel; set one so its report is not silently dropped", ErrInvalidDeliveryTarget)
+	}
 	if issue := ValidateDeliveryTarget(input.DeliveryMode, input.DeliveryChannel, input.DeliveryRecipient); issue != "" {
 		return "", fmt.Errorf("%w: %s", ErrInvalidDeliveryTarget, issue)
 	}

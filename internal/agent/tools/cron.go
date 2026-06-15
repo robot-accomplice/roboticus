@@ -233,12 +233,14 @@ func (t *CronTool) create(ctx context.Context, name, schedule, task string, tctx
 		deliveryRecipient = strings.TrimSpace(tctx.RecipientID)
 	}
 
-	// Route through the shared cron write seam (the same path the REST/WS create
-	// uses) so this output-generating job is validated identically: an
-	// undeliverable job (non-empty task with delivery_mode='none', which happens
-	// on an autonomous turn with no session channel) is rejected here rather than
-	// persisted to be silently dropped. The raw INSERT this replaced bypassed
-	// that validation.
+	// Route through the shared cron write seam (the same path REST/WS use) so the
+	// no-op-action and agent_id invariants are enforced identically. Delivery is
+	// defaulted to the live session channel above when present; RequireDelivery is
+	// deliberately left false (lenient) — the agent creates recurring tasks
+	// conversationally on explicit user request, and a channel-less side-effect
+	// task (e.g. "record tick") is legitimate, so it is created rather than
+	// rejected. The hard delivery requirement is reserved for the explicit
+	// operator-scheduling surfaces (REST/WS/CLI).
 	id, err := cronstate.CreateJobRecord(ctx, tctx.Store, cronstate.JobCreate{
 		Name:              name,
 		ScheduleKind:      "cron",

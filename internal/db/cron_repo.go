@@ -39,31 +39,47 @@ type cronPayloadShape struct {
 //   - Rule 2: a noop action on such a job is forbidden — it runs on schedule but
 //     performs no work and produces no report.
 //
-// ErrInvalidCronJob marks a creation-time cron-job validation failure (bad
-// payload/delivery shape). It is a CLIENT error: callers (the REST/WS route's
-// writeCronStateError) map it to 400, not 500.
+// ErrInvalidCronJob marks a creation-time cron-job validation failure (a no-op
+// action on an output-generating job). It is a CLIENT error: callers map it to
+// 400, not 500.
 var ErrInvalidCronJob = errors.New("invalid cron job")
 
-func validateCronJobWriteInput(payloadJSON, deliveryMode string) error {
+// validateCronJobWriteInput enforces the surface-INDEPENDENT cron invariant that
+// holds for every write path: an output-generating job may not carry a no-op
+// action (it would run forever producing nothing — the recorded production
+// briefing-job defect). The delivery-channel requirement is surface-CONDITIONAL
+// (an explicit operator schedule must name a delivery target, but an agent
+// creating a recurring task conversationally need not — a side-effect task like
+// "record tick" has no report to deliver), so it lives in
+// cronstate.CreateJobRecord gated on JobCreate.RequireDelivery, not here.
+func validateCronJobWriteInput(payloadJSON string) error {
 	trimmed := strings.TrimSpace(payloadJSON)
 	if trimmed == "" {
 		return nil
 	}
 	var p cronPayloadShape
 	if err := json.Unmarshal([]byte(trimmed), &p); err != nil {
-		// JSON shape is validated elsewhere; the shape guards only act on a
+		// JSON shape is validated elsewhere; the shape guard only acts on a
 		// well-formed payload that explicitly declares its action/task.
 		return nil
 	}
-	generatesOutput := payloadGeneratesOutput(p)
-	if generatesOutput && strings.EqualFold(strings.TrimSpace(p.Action), "noop") {
+	if payloadGeneratesOutput(p) && strings.EqualFold(strings.TrimSpace(p.Action), "noop") {
 		return fmt.Errorf("%w: payload action %q performs no work; specify a real task action so the briefing job is not inert", ErrInvalidCronJob, "noop")
 	}
-	mode := strings.TrimSpace(strings.ToLower(deliveryMode))
-	if generatesOutput && (mode == "" || mode == "none") {
-		return fmt.Errorf("%w: generates user-facing output but has delivery_mode=%q; set a delivery channel so its report is not silently dropped", ErrInvalidCronJob, deliveryMode)
-	}
 	return nil
+}
+
+// CronPayloadGeneratesOutput reports whether a cron payload's task instructs the
+// agent to produce output (a non-empty task). Exported so the cronstate layer can
+// apply the surface-conditional delivery requirement (the operator-facing surfaces
+// require a delivery channel for an output-generating job; agent/pipeline creation
+// does not).
+func CronPayloadGeneratesOutput(payloadJSON string) bool {
+	var p cronPayloadShape
+	if err := json.Unmarshal([]byte(strings.TrimSpace(payloadJSON)), &p); err != nil {
+		return false
+	}
+	return payloadGeneratesOutput(p)
 }
 
 // CronRepository handles cron job persistence.
@@ -100,7 +116,7 @@ func (r *CronRepository) FindEquivalentJob(ctx context.Context, name, kind, expr
 
 // CreateJob inserts a new cron job.
 func (r *CronRepository) CreateJob(ctx context.Context, id, name, description, kind, expr string, intervalMs any, agentID, payloadJSON, deliveryMode, deliveryChannel, deliveryRecipient string) error {
-	if err := validateCronJobWriteInput(payloadJSON, deliveryMode); err != nil {
+	if err := validateCronJobWriteInput(payloadJSON); err != nil {
 		return err
 	}
 	_, err := r.q.ExecContext(ctx,

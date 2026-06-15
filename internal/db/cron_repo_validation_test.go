@@ -24,42 +24,36 @@ func TestCreateJob_RejectsInertNoopPayload(t *testing.T) {
 }
 
 func TestValidateCronJobWriteInput_Noop(t *testing.T) {
-	if err := validateCronJobWriteInput(`{"action":"noop","task":"x"}`, "push"); err == nil {
+	if err := validateCronJobWriteInput(`{"action":"noop","task":"x"}`); err == nil {
 		t.Fatal("noop must be rejected")
 	}
-	if err := validateCronJobWriteInput(`{"action":"NoOp","task":"x"}`, "push"); err == nil {
+	if err := validateCronJobWriteInput(`{"action":"NoOp","task":"x"}`); err == nil {
 		t.Fatal("noop is case-insensitive")
 	}
 	for _, ok := range []string{``, `{"task":"x"}`, `{"action":"agent_task","task":"x"}`} {
-		if err := validateCronJobWriteInput(ok, "push"); err != nil {
-			t.Fatalf("payload %q should pass with a delivery channel, got %v", ok, err)
+		if err := validateCronJobWriteInput(ok); err != nil {
+			t.Fatalf("payload %q should pass, got %v", ok, err)
 		}
 	}
-	if err := validateCronJobWriteInput(`not json`, "push"); err != nil {
+	if err := validateCronJobWriteInput(`not json`); err != nil {
 		t.Fatalf("non-JSON payload should pass shape guards, got %v", err)
 	}
 }
 
-// TestValidateCronJobWriteInput_OutputWithoutDelivery covers rule 1: a job whose
-// payload generates user-facing output (a non-empty task fed to the agent
-// pipeline, producing deliverable content) must not be created with
-// delivery_mode='none', or its report is silently dropped — the production
-// missing-reports defect (daily_security_briefing / news_threat_monitor carried
-// delivery_mode='none').
-func TestValidateCronJobWriteInput_OutputWithoutDelivery(t *testing.T) {
-	for _, mode := range []string{"none", ""} {
-		err := validateCronJobWriteInput(`{"task":"Generate the daily security briefing"}`, mode)
-		if err == nil {
-			t.Fatalf("output-generating job with delivery_mode=%q must be rejected", mode)
-		}
+// TestValidateCronJobWriteInput_DeliveryIsSurfaceConditional pins that the shared
+// db write floor is delivery-AGNOSTIC: an output-generating job with no delivery
+// is NOT rejected here (the delivery requirement is surface-conditional and lives
+// in cronstate.CreateJobRecord, gated on JobCreate.RequireDelivery). This is the
+// fix for the over-broad reject that crashed agent/pipeline-created side-effect
+// jobs. The noop invariant (TestValidateCronJobWriteInput_Noop) remains here.
+func TestValidateCronJobWriteInput_DeliveryIsSurfaceConditional(t *testing.T) {
+	if err := validateCronJobWriteInput(`{"task":"Generate the daily security briefing"}`); err != nil {
+		t.Fatalf("the db floor must not reject a delivery-less output job (delivery is surface-conditional), got %v", err)
 	}
-	// A job that produces no user-facing output (no task) is allowed to have no
-	// delivery target — it is a side-effect-only job.
-	if err := validateCronJobWriteInput(`{}`, "none"); err != nil {
-		t.Fatalf("side-effect-only job with no delivery should pass, got %v", err)
+	if !CronPayloadGeneratesOutput(`{"task":"x"}`) {
+		t.Fatal("a non-empty task generates output")
 	}
-	// The same output-generating job WITH a push delivery target passes.
-	if err := validateCronJobWriteInput(`{"task":"Generate the daily security briefing"}`, "push"); err != nil {
-		t.Fatalf("output-generating job with delivery should pass, got %v", err)
+	if CronPayloadGeneratesOutput(`{}`) {
+		t.Fatal("an empty payload (side-effect-only) generates no output")
 	}
 }

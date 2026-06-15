@@ -67,9 +67,38 @@ func TestCreateJobRecord_RejectsOutputWithoutDelivery(t *testing.T) {
 		PayloadJSON:       `{"task":"Generate the daily security briefing"}`,
 		DeliveryMode:      "none",
 		ConfiguredAgentID: "duncan",
+		RequireDelivery:   true, // explicit operator schedule
 	})
 	if err == nil {
-		t.Fatal("output-generating briefing job with delivery_mode='none' must be rejected")
+		t.Fatal("operator-scheduled output job with delivery_mode='none' must be rejected")
+	}
+}
+
+// TestCreateJobRecord_AgentPathAllowsOutputWithoutDelivery pins the surface-
+// conditional fix: the same output-generating job created WITHOUT RequireDelivery
+// (the agent tool / pipeline-scheduler path) is allowed, not rejected — a
+// conversational recurring task need not name a delivery channel, and the prior
+// hard reject crashed legitimate side-effect jobs (the v1.2.0 behavioral soak's
+// compression_history_cron_alias 500).
+func TestCreateJobRecord_AgentPathAllowsOutputWithoutDelivery(t *testing.T) {
+	store := newValidationStore(t)
+	ctx := context.Background()
+
+	id, err := CreateJobRecord(ctx, store, JobCreate{
+		Name:              "quiet_ticker",
+		ScheduleKind:      "cron",
+		ScheduleExpr:      "*/5 * * * *",
+		AgentID:           "duncan",
+		PayloadJSON:       `{"task":"record tick"}`,
+		DeliveryMode:      "none",
+		ConfiguredAgentID: "duncan",
+		// RequireDelivery left false (agent/pipeline path).
+	})
+	if err != nil {
+		t.Fatalf("agent-created channel-less recurring task must be allowed, got %v", err)
+	}
+	if id == "" {
+		t.Fatal("expected a created job id")
 	}
 }
 
