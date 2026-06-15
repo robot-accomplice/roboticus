@@ -18,7 +18,6 @@ import (
 	"roboticus/internal/skillstate"
 	"strings"
 
-	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
 )
 
@@ -526,22 +525,11 @@ func openSkillsStore() (*db.Store, func(), error) {
 		}
 		return nil, func() {}, fmt.Errorf("read skills database: %w", err)
 	}
-	restoreLogLevel := suppressSkillsInfoLogs()
 	store, err := db.Open(dbPath)
-	restoreLogLevel()
 	if err != nil {
 		return nil, func() {}, fmt.Errorf("open skills database: %w", err)
 	}
 	return store, func() { _ = store.Close() }, nil
-}
-
-func suppressSkillsInfoLogs() func() {
-	previous := zerolog.GlobalLevel()
-	if previous <= zerolog.InfoLevel {
-		zerolog.SetGlobalLevel(zerolog.WarnLevel)
-		return func() { zerolog.SetGlobalLevel(previous) }
-	}
-	return func() {}
 }
 
 func commandContext(cmd *cobra.Command) context.Context {

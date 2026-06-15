@@ -4,10 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"time"
 
-	"github.com/rs/zerolog"
-	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
@@ -239,9 +236,7 @@ func loadConfig() (core.Config, error) {
 }
 
 func initLogger() {
-	log.Logger = zerolog.New(
-		zerolog.ConsoleWriter{Out: os.Stderr, TimeFormat: time.RFC3339},
-	).With().Timestamp().Caller().Logger()
+	core.ConfigureLogger(nil)
 
 	// Log level priority: ROBOTICUS_LOG_LEVEL env var (any command) > the rule
 	// below. Structured logs are NOT the CLI's output channel — interactive
@@ -260,7 +255,7 @@ func initLogger() {
 			level = "error"
 		}
 	}
-	zerolog.SetGlobalLevel(core.ParseLogLevel(level))
+	core.SetLogLevel(level)
 }
 
 // isDaemonInvocation reports whether this process is the long-running daemon

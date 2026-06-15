@@ -11,7 +11,6 @@ import (
 	"roboticus/internal/db"
 	"strings"
 
-	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
 )
 
@@ -374,22 +373,11 @@ func openCronStore() (*db.Store, func(), error) {
 		}
 		return nil, func() {}, fmt.Errorf("read cron database: %w", err)
 	}
-	restoreLogLevel := suppressCronInfoLogs()
 	store, err := db.Open(dbPath)
-	restoreLogLevel()
 	if err != nil {
 		return nil, func() {}, fmt.Errorf("open cron database: %w", err)
 	}
 	return store, func() { _ = store.Close() }, nil
-}
-
-func suppressCronInfoLogs() func() {
-	previous := zerolog.GlobalLevel()
-	if previous <= zerolog.InfoLevel {
-		zerolog.SetGlobalLevel(zerolog.WarnLevel)
-		return func() { zerolog.SetGlobalLevel(previous) }
-	}
-	return func() {}
 }
 
 func commandContext(cmd *cobra.Command) context.Context {

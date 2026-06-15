@@ -98,9 +98,7 @@ func openAgencyStore(requireStore bool) (core.Config, *db.Store, func(), error) 
 		}
 		return cfg, nil, func() {}, fmt.Errorf("read agency database: %w", err)
 	}
-	restoreLogLevel := suppressSessionInfoLogs()
 	store, err := db.Open(dbPath)
-	restoreLogLevel()
 	if err != nil {
 		return cfg, nil, func() {}, fmt.Errorf("open agency database: %w", err)
 	}

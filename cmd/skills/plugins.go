@@ -507,9 +507,7 @@ func readLocalPluginData() (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	restoreLogLevel := suppressSkillsInfoLogs()
 	data, err := pluginstate.ListInstalled(&cfg)
-	restoreLogLevel()
 	if err != nil {
 		return nil, err
 	}

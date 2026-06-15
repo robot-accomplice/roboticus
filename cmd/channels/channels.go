@@ -15,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
 )
 
@@ -546,22 +545,11 @@ func openChannelsStore() (*db.Store, func(), error) {
 		}
 		return nil, func() {}, fmt.Errorf("read channels database: %w", err)
 	}
-	restoreLogLevel := suppressChannelsInfoLogs()
 	store, err := db.Open(dbPath)
-	restoreLogLevel()
 	if err != nil {
 		return nil, func() {}, fmt.Errorf("open channels database: %w", err)
 	}
 	return store, func() { _ = store.Close() }, nil
-}
-
-func suppressChannelsInfoLogs() func() {
-	previous := zerolog.GlobalLevel()
-	if previous <= zerolog.InfoLevel {
-		zerolog.SetGlobalLevel(zerolog.WarnLevel)
-		return func() { zerolog.SetGlobalLevel(previous) }
-	}
-	return func() {}
 }
 
 func commandContext(cmd *cobra.Command) context.Context {

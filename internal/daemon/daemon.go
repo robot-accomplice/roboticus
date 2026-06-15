@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/kardianos/service"
-	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/agency"
@@ -216,12 +215,10 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	// Initialize theme from CLI flags before any output.
 	initBootTheme(opts)
 
-	// Suppress structured logging during boot so the styled boot steps
-	// are not interleaved with JSON/console log lines (Rust parity:
-	// enable_stderr_logging() is called only after "Ready").
-	prevLevel := zerolog.GlobalLevel()
-	zerolog.SetGlobalLevel(zerolog.Disabled)
-	defer zerolog.SetGlobalLevel(prevLevel)
+	// Suppress structured logging during boot so the styled boot steps are not
+	// interleaved with JSON/console log lines (Rust parity: enable_stderr_logging
+	// is called only after "Ready"). Restored when boot returns.
+	defer core.SuppressLogging()()
 
 	printBanner()
 

@@ -16,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 )
@@ -799,47 +798,6 @@ func TestResetExerciseScorecardClearsModelRows(t *testing.T) {
 	}
 }
 
-func TestSuppressBenchmarkLogsDisablesFrameworkLogs(t *testing.T) {
-	previous := zerolog.GlobalLevel()
-	zerolog.SetGlobalLevel(zerolog.InfoLevel)
-	restore := suppressBenchmarkFrameworkLogs()
-	if got := zerolog.GlobalLevel(); got != zerolog.Disabled {
-		restore()
-		zerolog.SetGlobalLevel(previous)
-		t.Fatalf("global log level = %s, want disabled", got)
-	}
-	restore()
-	if got := zerolog.GlobalLevel(); got != zerolog.InfoLevel {
-		zerolog.SetGlobalLevel(previous)
-		t.Fatalf("restored log level = %s, want info", got)
-	}
-	zerolog.SetGlobalLevel(previous)
-}
-
-func TestModelsExerciseSuppressesLogsBeforeConfigLoad(t *testing.T) {
-	source, err := os.ReadFile("models.go")
-	if err != nil {
-		t.Fatalf("read models.go: %v", err)
-	}
-	src := string(source)
-	cmdIdx := strings.Index(src, "var modelsExerciseCmd = &cobra.Command")
-	if cmdIdx < 0 {
-		t.Fatal("models.go missing modelsExerciseCmd")
-	}
-	cmdSource := src[cmdIdx:]
-	suppressIdx := strings.Index(cmdSource, "restoreLogLevel := suppressBenchmarkFrameworkLogs()")
-	loadIdx := strings.Index(cmdSource, "cfg, err := cmdutil.LoadConfig()")
-	if suppressIdx < 0 {
-		t.Fatal("models exercise missing benchmark log suppression")
-	}
-	if loadIdx < 0 {
-		t.Fatal("models exercise missing config load")
-	}
-	if suppressIdx > loadIdx {
-		t.Fatalf("benchmark log suppression starts after config load: suppress=%d load=%d", suppressIdx, loadIdx)
-	}
-}
-
 func TestModelsExerciseRequiresQuiescencePromptBeforeConfigLoad(t *testing.T) {
 	source, err := os.ReadFile("models.go")
 	if err != nil {
@@ -884,30 +842,6 @@ func TestConfirmBenchmarkQuiescedEnvironment_AssumeQuiesced(t *testing.T) {
 	}
 	if !strings.Contains(got, "continuing without interactive confirmation") {
 		t.Fatalf("missing assume-quiesced continuation: %q", got)
-	}
-}
-
-func TestModelsListSuppressesLogsBeforeConfigLoad(t *testing.T) {
-	source, err := os.ReadFile("models.go")
-	if err != nil {
-		t.Fatalf("read models.go: %v", err)
-	}
-	src := string(source)
-	cmdIdx := strings.Index(src, "var modelsListCmd = &cobra.Command")
-	if cmdIdx < 0 {
-		t.Fatal("models.go missing modelsListCmd")
-	}
-	cmdSource := src[cmdIdx:]
-	suppressIdx := strings.Index(cmdSource, "restoreLogLevel := suppressBenchmarkFrameworkLogs()")
-	loadIdx := strings.Index(cmdSource, "cfg, err := cmdutil.LoadConfig()")
-	if suppressIdx < 0 {
-		t.Fatal("models list missing scorecard log suppression")
-	}
-	if loadIdx < 0 {
-		t.Fatal("models list missing config load")
-	}
-	if suppressIdx > loadIdx {
-		t.Fatalf("models list log suppression starts after config load: suppress=%d load=%d", suppressIdx, loadIdx)
 	}
 }
 

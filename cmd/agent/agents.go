@@ -108,9 +108,7 @@ func openAgentStore() (*db.Store, *core.Config, func(), error) {
 		}
 		return nil, nil, func() {}, fmt.Errorf("read agent registry database: %w", err)
 	}
-	restoreLogLevel := suppressSessionInfoLogs()
 	store, err := db.Open(dbPath)
-	restoreLogLevel()
 	if err != nil {
 		return nil, nil, func() {}, fmt.Errorf("open agent registry database: %w", err)
 	}

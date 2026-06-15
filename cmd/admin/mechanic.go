@@ -15,7 +15,6 @@ import (
 	"time"
 
 	toml "github.com/pelletier/go-toml/v2"
-	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
@@ -86,10 +85,7 @@ var mechanicCmd = &cobra.Command{
 			}
 			return nil
 		}
-
-		restoreLogLevel := suppressMechanicInfoLogs()
 		store, err := db.Open(dbPath)
-		restoreLogLevel()
 		if err != nil {
 			return fmt.Errorf("failed to open database: %w", err)
 		}
@@ -366,15 +362,6 @@ func mechanicCLITheme() *core.Theme {
 		core.ParseColorMode(viper.GetString("color")),
 		core.ParseThemeVariant(viper.GetString("theme")),
 	)
-}
-
-func suppressMechanicInfoLogs() func() {
-	previous := zerolog.GlobalLevel()
-	if previous <= zerolog.InfoLevel {
-		zerolog.SetGlobalLevel(zerolog.WarnLevel)
-		return func() { zerolog.SetGlobalLevel(previous) }
-	}
-	return func() {}
 }
 
 func repairLocalInstallLayout(cfg core.Config, configPath string, repair bool) ([]mechanicRepairAction, error) {

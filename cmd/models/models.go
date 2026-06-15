@@ -18,7 +18,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
@@ -216,15 +215,6 @@ func snapshotPtr(s hostresources.Snapshot) *hostresources.Snapshot {
 	return &s
 }
 
-func suppressBenchmarkFrameworkLogs() func() {
-	previous := zerolog.GlobalLevel()
-	if previous != zerolog.Disabled {
-		zerolog.SetGlobalLevel(zerolog.Disabled)
-		return func() { zerolog.SetGlobalLevel(previous) }
-	}
-	return func() {}
-}
-
 func confirmBenchmarkQuiescedEnvironment(cmd *cobra.Command, assumeQuiesced bool) error {
 	out := cmd.OutOrStdout()
 	if err := printBenchmarkPreflight(out); err != nil {
@@ -310,8 +300,6 @@ var modelsListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List model scorecards and routing strategy",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		restoreLogLevel := suppressBenchmarkFrameworkLogs()
-		defer restoreLogLevel()
 
 		cfg, err := cmdutil.LoadConfig()
 		if err != nil {
@@ -694,9 +682,6 @@ scored latency averages. Cloud models skip warm-up.`,
 		if err := confirmBenchmarkQuiescedEnvironment(cmd, assumeQuiesced); err != nil {
 			return err
 		}
-
-		restoreLogLevel := suppressBenchmarkFrameworkLogs()
-		defer restoreLogLevel()
 
 		cfg, err := cmdutil.LoadConfig()
 		if err != nil {
