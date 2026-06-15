@@ -210,10 +210,17 @@ func fetchPluginSource(ctx context.Context, sourceURL, sourceSubdir string) (str
 		cleanup()
 		return "", func() {}, err
 	}
-	if _, err := io.Copy(out, resp.Body); err != nil {
+	// Cap the download so a malicious or runaway source can't exhaust disk.
+	n, err := io.Copy(out, io.LimitReader(resp.Body, maxPluginDownloadBytes+1))
+	if err != nil {
 		_ = out.Close()
 		cleanup()
 		return "", func() {}, err
+	}
+	if n > maxPluginDownloadBytes {
+		_ = out.Close()
+		cleanup()
+		return "", func() {}, fmt.Errorf("plugin source exceeds %d-byte download cap", maxPluginDownloadBytes)
 	}
 	if err := out.Close(); err != nil {
 		cleanup()
@@ -292,6 +299,26 @@ func hasPluginManifest(dir string) bool {
 	return false
 }
 
+const (
+	// maxPluginDownloadBytes caps the compressed plugin source download.
+	maxPluginDownloadBytes = 100 << 20 // 100 MiB
+	// maxPluginExtractBytes caps total DECOMPRESSED output across all entries —
+	// the zip/tar-bomb guard (a tiny archive can inflate to gigabytes).
+	maxPluginExtractBytes = 500 << 20 // 500 MiB
+)
+
+// copyEntryWithinBudget copies one archive entry, debiting *budget. It fails
+// closed if the running decompressed total would exceed the cap, so an inflating
+// archive can't fill the disk.
+func copyEntryWithinBudget(dst io.Writer, src io.Reader, budget *int64) error {
+	n, err := io.Copy(dst, io.LimitReader(src, *budget+1))
+	*budget -= n
+	if *budget < 0 {
+		return fmt.Errorf("plugin archive exceeds %d-byte extract cap (possible zip bomb)", int64(maxPluginExtractBytes))
+	}
+	return err
+}
+
 func extractTarGz(archive, dest string) error {
 	f, err := os.Open(archive)
 	if err != nil {
@@ -304,6 +331,7 @@ func extractTarGz(archive, dest string) error {
 	}
 	defer func() { _ = gr.Close() }()
 	tr := tar.NewReader(gr)
+	budget := int64(maxPluginExtractBytes)
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
@@ -329,7 +357,7 @@ func extractTarGz(archive, dest string) error {
 			if err != nil {
 				return err
 			}
-			if _, err := io.Copy(out, tr); err != nil {
+			if err := copyEntryWithinBudget(out, tr, &budget); err != nil {
 				_ = out.Close()
 				return err
 			}
@@ -344,6 +372,7 @@ func extractZip(archive, dest string) error {
 		return err
 	}
 	defer func() { _ = r.Close() }()
+	budget := int64(maxPluginExtractBytes)
 	for _, f := range r.File {
 		target, err := safeArchiveTarget(dest, f.Name)
 		if err != nil {
@@ -367,7 +396,7 @@ func extractZip(archive, dest string) error {
 			_ = rc.Close()
 			return err
 		}
-		if _, err := io.Copy(out, rc); err != nil {
+		if err := copyEntryWithinBudget(out, rc, &budget); err != nil {
 			_ = out.Close()
 			_ = rc.Close()
 			return err
