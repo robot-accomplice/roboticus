@@ -219,6 +219,11 @@ func truncate(s string, maxLen int) string {
 func extractFirstSentence(s string) string {
 	for i, r := range s {
 		if r == '.' || r == '?' || r == '!' || r == '\n' {
+			// A period inside a title ("Dr.", "Prof.") is not a sentence end —
+			// do not truncate "...is Dr. Priya Venkataraman" to "...is Dr".
+			if r == '.' && endsWithTitleAbbreviation(s[:i]) {
+				continue
+			}
 			if i > 0 {
 				return s[:i]
 			}

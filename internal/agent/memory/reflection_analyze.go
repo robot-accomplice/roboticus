@@ -420,6 +420,13 @@ func extractGoal(content string) string {
 	// Take first sentence.
 	for i, r := range content {
 		if (r == '.' || r == '!' || r == '?') && i > 10 {
+			// A period inside a title/honorific ("Dr.", "Prof.") is not a
+			// sentence terminator: treating it as one truncated facts like
+			// "...is Dr. Priya Venkataraman" to "...is Dr.", which recall then
+			// surfaced as an uncompletable fragment (memory-grounding RCA).
+			if r == '.' && endsWithTitleAbbreviation(content[:i]) {
+				continue
+			}
 			goal := strings.TrimSpace(content[:i+1])
 			if len(goal) > 200 {
 				return safeUTF8Truncate(goal, 200) + "..."
