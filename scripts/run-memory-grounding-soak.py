@@ -52,6 +52,12 @@ os.environ.setdefault("SOAK_AGENT_ID", "duncan")
 os.environ.setdefault("SOAK_ASSUME_QUIESCED", "1")  # non-interactive bootstrap
 os.environ.setdefault("SOAK_CLEAR_CACHE", "1")      # don't let cached replies mask recall
 os.environ.setdefault("SOAK_CLEAR_MEMORY", "1")     # measure recall of fresh seeds, not prior runs' residue
+# Retain the clone state.db so a recall failure can be RCA'd from recorded state
+# instead of blind (Rule 14). Beside the report when set, else a stable /tmp path.
+os.environ.setdefault(
+    "SOAK_DB_SNAPSHOT_PATH",
+    os.environ.get("MEM_SOAK_REPORT_PATH", "/tmp/roboticus-memgrounding-latest.json") + ".state.db",
+)
 
 _HARNESS_PATH = Path(__file__).resolve().parent / "run-agent-behavior-soak.py"
 _spec = importlib.util.spec_from_file_location("agent_behavior_soak", _HARNESS_PATH)

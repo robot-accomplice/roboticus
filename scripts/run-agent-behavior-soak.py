@@ -1273,6 +1273,16 @@ def cleanup_managed_server(managed: ManagedServer) -> None:
     if managed.log_handle is not None:
         managed.log_handle.close()
         managed.log_handle = None
+    # Retain a state.db snapshot before the isolated home is removed, so a soak
+    # that drives the server directly (e.g. the memory-grounding runner, which
+    # never reaches behavior-soak main()) still leaves recorded state to RCA from.
+    # Without this the next failure is diagnosed blind (Rule 14). Opt-in via
+    # SOAK_DB_SNAPSHOT_PATH; the server is already stopped so the copy is consistent.
+    if DB_SNAPSHOT_PATH:
+        try:
+            copy_sqlite_snapshot(managed.db_path, Path(DB_SNAPSHOT_PATH).expanduser())
+        except Exception as e:
+            log_line(f"[behavior-soak] WARN could not retain state.db snapshot: {e}", file=sys.stderr)
     managed.restored_paths = verify_or_restore(managed)
     if not KEEP_ISOLATED_ROOT:
         shutil.rmtree(managed.isolated_root.parent if managed.mode == "clone" else managed.isolated_root.parent, ignore_errors=True)
