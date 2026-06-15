@@ -26,7 +26,7 @@ func TestHelperProcess(t *testing.T) {
 	switch mode {
 	case "echo-line": // echo one stdin line to stdout, then stay alive until killed
 		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
-		fmt.Fprint(os.Stdout, line)
+		_, _ = fmt.Fprint(os.Stdout, line)
 		time.Sleep(time.Hour)
 	case "stderr-exit": // write to stderr, exit non-zero
 		fmt.Fprint(os.Stderr, "boom: dependency missing")
@@ -42,15 +42,15 @@ func TestHelperProcess(t *testing.T) {
 		}
 		os.Exit(1)
 	case "echo-env": // report resolved env (inherited parent var | override) to stdout
-		fmt.Fprintf(os.Stdout, "%s|%s\n", os.Getenv("PROC_PARENT_FIXTURE"), os.Getenv("PROC_CHILD_FIXTURE"))
+		_, _ = fmt.Fprintf(os.Stdout, "%s|%s\n", os.Getenv("PROC_PARENT_FIXTURE"), os.Getenv("PROC_CHILD_FIXTURE"))
 	case "out-and-err": // write to stdout and stderr (interleaved capture), then exit
-		fmt.Fprint(os.Stdout, "OUT-MARKER\n")
+		_, _ = fmt.Fprint(os.Stdout, "OUT-MARKER\n")
 		fmt.Fprint(os.Stderr, "ERR-MARKER\n")
 	case "spawn-grandchild": // spawn a long-lived grandchild in our group, report its pid, stay alive
 		gc := exec.Command(os.Args[0], "-test.run=^TestHelperProcess$")
 		gc.Env = append(os.Environ(), "GO_PROC_HELPER=sleep")
 		_ = gc.Start()
-		fmt.Fprintf(os.Stdout, "%d\n", gc.Process.Pid)
+		_, _ = fmt.Fprintf(os.Stdout, "%d\n", gc.Process.Pid)
 		time.Sleep(time.Hour)
 	}
 	os.Exit(0)
