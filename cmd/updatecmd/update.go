@@ -561,7 +561,7 @@ func applyProvidersUpdate(ctx context.Context, registryURL, configPath string, r
 	// "Checksum verified." line reads as if the same verification flipped
 	// outcome — they are actually two separate verifications against two
 	// separate sources of truth.
-	fmt.Printf("Downloading provider pack from %s...\n", remoteURL)
+	printUpgradeStep("Downloading provider pack from %s", remoteURL)
 	content, err := fetchText(ctx, remoteURL)
 	if err != nil {
 		return false, err
@@ -726,9 +726,9 @@ func applySkillsUpdate(ctx context.Context, registryURL, configPath string, refr
 	case downloaded == 0:
 		fmt.Printf("Skill pack already current (%d files cached).\n", cached)
 	case cached == 0 && preserved == 0:
-		fmt.Printf("Skill pack updated: %d file(s) downloaded and verified.\n", downloaded)
+		printUpgradeOK("Skill pack updated: %d file(s) downloaded and verified", downloaded)
 	default:
-		fmt.Printf("Skill pack updated: %d downloaded, %d cached, %d preserved.\n", downloaded, cached, preserved)
+		printUpgradeOK("Skill pack updated: %d downloaded, %d cached, %d preserved", downloaded, cached, preserved)
 	}
 
 	state.LastCheck = nowRFC3339()
@@ -760,13 +760,13 @@ func applyProductKnowledgeUpdate(ctx context.Context, registryURL string, refres
 		state.InstalledContent.ProductKnowledge.Version == manifest.Version &&
 		strings.TrimSpace(state.InstalledContent.ProductKnowledge.SHA256) != "" {
 		if _, err := os.Stat(filepath.Join(root, productknowledge.ManifestRelativePath)); err == nil {
-			fmt.Println("Product knowledge pack already at version " + manifest.Version + ", skipping.")
+			printUpgradeSkip("Product knowledge pack already at version %s", manifest.Version)
 			return false, nil
 		}
 	}
 
 	remoteURL := registryBaseURL(registryURL) + "/" + strings.TrimPrefix(pack.Path, "/")
-	fmt.Printf("Downloading product knowledge pack from %s...\n", remoteURL)
+	printUpgradeStep("Downloading product knowledge pack from %s", remoteURL)
 	archivePath, err := downloadFile(ctx, remoteURL)
 	if err != nil {
 		return false, err
@@ -898,7 +898,8 @@ func safeArchiveTarget(destRoot, name string) (target string, skip bool, err err
 }
 
 func runUpdateAll(ctx context.Context, currentVersion, pinnedVersion string, yes, refreshConfig bool) error {
-	fmt.Printf("roboticus %s (%s/%s)\n", currentVersion, runtime.GOOS, runtime.GOARCH)
+	printUpgradeSection("Roboticus Upgrade")
+	printUpgradeStep("roboticus %s (%s/%s)", currentVersion, runtime.GOOS, runtime.GOARCH)
 
 	rel, upToDate, err := resolveTargetRelease(ctx, currentVersion, pinnedVersion)
 	if err != nil {
@@ -933,7 +934,7 @@ func runUpdateAll(ctx context.Context, currentVersion, pinnedVersion string, yes
 	var providersChanged bool
 	if !refreshConfig && manifestErr == nil && prevState.InstalledContent.Providers != nil &&
 		prevState.InstalledContent.Providers.Version == manifest.Version {
-		fmt.Println("Provider pack already at version " + manifest.Version + ", skipping.")
+		printUpgradeSkip("Provider pack already at version %s", manifest.Version)
 		providersChanged = false
 	} else {
 		var pErr error
@@ -942,7 +943,7 @@ func runUpdateAll(ctx context.Context, currentVersion, pinnedVersion string, yes
 			if refreshConfig {
 				return fmt.Errorf("provider update failed: %w", pErr)
 			}
-			fmt.Printf("Warning: provider pack refresh skipped: %v\n", pErr)
+			printUpgradeWarn("provider pack refresh skipped: %v", pErr)
 			providersChanged = false
 		}
 	}
@@ -950,7 +951,7 @@ func runUpdateAll(ctx context.Context, currentVersion, pinnedVersion string, yes
 	var skillsChanged bool
 	if !refreshConfig && manifestErr == nil && prevState.InstalledContent.Skills != nil &&
 		prevState.InstalledContent.Skills.Version == manifest.Version {
-		fmt.Println("Skills pack already at version " + manifest.Version + ", skipping.")
+		printUpgradeSkip("Skills pack already at version %s", manifest.Version)
 		skillsChanged = false
 	} else {
 		var sErr error
@@ -959,7 +960,7 @@ func runUpdateAll(ctx context.Context, currentVersion, pinnedVersion string, yes
 			if refreshConfig {
 				return fmt.Errorf("skills update failed: %w", sErr)
 			}
-			fmt.Printf("Warning: skills refresh skipped: %v\n", sErr)
+			printUpgradeWarn("skills refresh skipped: %v", sErr)
 			skillsChanged = false
 		}
 	}
@@ -968,7 +969,7 @@ func runUpdateAll(ctx context.Context, currentVersion, pinnedVersion string, yes
 	if !refreshConfig && manifestErr == nil && prevState.InstalledContent.ProductKnowledge != nil &&
 		prevState.InstalledContent.ProductKnowledge.Version == manifest.Version {
 		if _, err := os.Stat(filepath.Join(productKnowledgeLocalRoot(), productknowledge.ManifestRelativePath)); err == nil {
-			fmt.Println("Product knowledge pack already at version " + manifest.Version + ", skipping.")
+			printUpgradeSkip("Product knowledge pack already at version %s", manifest.Version)
 			productKnowledgeChanged = false
 		} else {
 			var pkErr error
@@ -977,7 +978,7 @@ func runUpdateAll(ctx context.Context, currentVersion, pinnedVersion string, yes
 				if refreshConfig {
 					return fmt.Errorf("product knowledge update failed: %w", pkErr)
 				}
-				fmt.Printf("Warning: product knowledge refresh skipped: %v\n", pkErr)
+				printUpgradeWarn("product knowledge refresh skipped: %v", pkErr)
 				productKnowledgeChanged = false
 			}
 		}
@@ -988,20 +989,20 @@ func runUpdateAll(ctx context.Context, currentVersion, pinnedVersion string, yes
 			if refreshConfig {
 				return fmt.Errorf("product knowledge update failed: %w", pkErr)
 			}
-			fmt.Printf("Warning: product knowledge refresh skipped: %v\n", pkErr)
+			printUpgradeWarn("product knowledge refresh skipped: %v", pkErr)
 			productKnowledgeChanged = false
 		}
 	}
 
 	voiceRuntimeChanged, voiceRuntimeErr := applyVoiceRuntimeUpdate(ctx, rel)
 	if voiceRuntimeErr != nil {
-		fmt.Printf("Warning: voice runtime refresh skipped: %v\n", voiceRuntimeErr)
+		printUpgradeWarn("voice runtime refresh skipped: %v", voiceRuntimeErr)
 		voiceRuntimeChanged = false
 	}
 
 	embedderRuntimeChanged, embedderRuntimeErr := applyEmbedderRuntimeUpdate(ctx, rel)
 	if embedderRuntimeErr != nil {
-		fmt.Printf("Warning: embedder runtime refresh skipped: %v\n", embedderRuntimeErr)
+		printUpgradeWarn("embedder runtime refresh skipped: %v", embedderRuntimeErr)
 		embedderRuntimeChanged = false
 	}
 
@@ -1027,7 +1028,7 @@ func runUpdateAll(ctx context.Context, currentVersion, pinnedVersion string, yes
 	}
 
 	if !binaryChanged && !providersChanged && !skillsChanged && !productKnowledgeChanged && !voiceRuntimeChanged && !embedderRuntimeChanged {
-		fmt.Println("Already up to date.")
+		printUpgradeOK("Already up to date")
 	}
 	return nil
 }
@@ -1063,7 +1064,7 @@ func applyVoiceRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, erro
 		state.InstalledContent.VoiceRuntime.Version == normalizeVersion(rel.TagName) &&
 		state.InstalledContent.VoiceRuntime.SHA256 == expectedHash &&
 		voiceRuntimeInstalled(core.ConfigDir()) {
-		fmt.Println("Voice runtime already at version " + normalizeVersion(rel.TagName) + ", skipping.")
+		printUpgradeSkip("Voice runtime already at version %s", normalizeVersion(rel.TagName))
 		return false, nil
 	}
 	archivePath, err := downloadReleaseAsset(ctx, asset)
@@ -1085,7 +1086,7 @@ func applyVoiceRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, erro
 	if err := saveUpdateState(state); err != nil {
 		return false, err
 	}
-	fmt.Printf("Voice runtime updated: %s\n", assetName)
+	printUpgradeOK("Voice runtime updated: %s", assetName)
 	return true, nil
 }
 
@@ -1127,7 +1128,7 @@ func applyEmbedderRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, e
 		state.InstalledContent.EmbedderRuntime.Version == normalizeVersion(rel.TagName) &&
 		state.InstalledContent.EmbedderRuntime.SHA256 == expectedHash &&
 		embedderRuntimeInstalled(core.ConfigDir()) {
-		fmt.Println("Embedder runtime already at version " + normalizeVersion(rel.TagName) + ", skipping.")
+		printUpgradeSkip("Embedder runtime already at version %s", normalizeVersion(rel.TagName))
 		return false, nil
 	}
 	archivePath, err := downloadReleaseAsset(ctx, asset)
@@ -1153,7 +1154,7 @@ func applyEmbedderRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, e
 	if err := saveUpdateState(state); err != nil {
 		return false, err
 	}
-	fmt.Printf("Embedder runtime updated: %s\n", assetName)
+	printUpgradeOK("Embedder runtime updated: %s", assetName)
 	return true, nil
 }
 
@@ -1838,7 +1839,7 @@ func performUpdate(ctx context.Context, rel LatestRelease, skipConfirm bool) err
 	}
 
 	// Download checksum file.
-	fmt.Printf("Downloading checksums...\n")
+	printUpgradeStep("Downloading checksums")
 	checksumPath, err := downloadReleaseAsset(ctx, checksumAsset)
 	if err != nil {
 		return fmt.Errorf("failed to download checksums: %w", err)
@@ -1855,7 +1856,7 @@ func performUpdate(ctx context.Context, rel LatestRelease, skipConfirm bool) err
 	}
 
 	// Download binary.
-	fmt.Printf("Downloading %s...\n", name)
+	printUpgradeStep("Downloading %s", name)
 	binaryPath, err := downloadReleaseAsset(ctx, binaryAsset)
 	if err != nil {
 		return fmt.Errorf("failed to download binary: %w", err)

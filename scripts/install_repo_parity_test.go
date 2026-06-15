@@ -195,7 +195,7 @@ func TestShellInstallerInitializesUserWorkspace(t *testing.T) {
 	for _, needle := range []string{
 		"Initializing user workspace layout",
 		`"${INSTALL_DIR}/${BINARY_NAME}" init`,
-		"Workspace initialized.",
+		"Workspace initialized",
 	} {
 		if !strings.Contains(text, needle) {
 			t.Fatalf("install.sh missing user workspace initialization marker %q", needle)
@@ -213,13 +213,13 @@ func TestInstallersInstallBundledVoiceRuntime(t *testing.T) {
 			"VOICE_RUNTIME_ARTIFACT",
 			"roboticus-voice-piper-${VERSION_NO_V}-${OS}-${ARCH}.tar.gz",
 			"Installing bundled Piper voice runtime",
-			"Voice runtime installed.",
+			"Voice runtime installed",
 		},
 		"install.ps1": {
 			"$VoiceRuntimeArtifact",
 			"roboticus-voice-piper-$VersionNoV-windows-$Arch.zip",
 			"Installing bundled Piper voice runtime",
-			"Voice runtime installed.",
+			"Voice runtime installed",
 		},
 	}
 	for rel, needles := range checks {
@@ -246,13 +246,13 @@ func TestInstallersInstallBundledEmbedderRuntime(t *testing.T) {
 			"EMBEDDER_ARTIFACT",
 			"roboticus-embedder-${VERSION_NO_V}-${OS}-${ARCH}.tar.gz",
 			"Installing bundled embedder sidecar runtime",
-			"Embedder runtime installed.",
+			"Embedder runtime installed",
 		},
 		"install.ps1": {
 			"$EmbedderArtifact",
 			"roboticus-embedder-$VersionNoV-windows-$Arch.zip",
 			"Installing bundled embedder sidecar runtime",
-			"Embedder runtime installed.",
+			"Embedder runtime installed",
 		},
 	}
 	for rel, needles := range checks {
