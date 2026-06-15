@@ -51,6 +51,7 @@ os.environ.setdefault("SOAK_LOCAL_MODEL", "ollama/qwen3:14b")
 os.environ.setdefault("SOAK_AGENT_ID", "duncan")
 os.environ.setdefault("SOAK_ASSUME_QUIESCED", "1")  # non-interactive bootstrap
 os.environ.setdefault("SOAK_CLEAR_CACHE", "1")      # don't let cached replies mask recall
+os.environ.setdefault("SOAK_CLEAR_MEMORY", "1")     # measure recall of fresh seeds, not prior runs' residue
 
 _HARNESS_PATH = Path(__file__).resolve().parent / "run-agent-behavior-soak.py"
 _spec = importlib.util.spec_from_file_location("agent_behavior_soak", _HARNESS_PATH)

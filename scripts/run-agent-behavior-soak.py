@@ -249,6 +249,11 @@ FAIL_FAST = os.environ.get("SOAK_FAIL_FAST", "0") == "1"
 #                         masked behavioral regressions)
 _default_clear = "1" if SERVER_MODE in ("clone", "fresh") else "0"
 CLEAR_CACHE = os.environ.get("SOAK_CLEAR_CACHE", _default_clear) == "1"
+# Opt-in: wipe accumulated conversation-memory from the clone before the run so a
+# grounding soak measures recall of its own fresh seeds, not prior runs' residue.
+# Off by default (memory_recall behavior scenarios rely on cloned memory); the
+# memory-grounding runner turns it on.
+CLEAR_MEMORY = os.environ.get("SOAK_CLEAR_MEMORY", "0") == "1"
 BYPASS_CACHE = os.environ.get("SOAK_BYPASS_CACHE", "0") == "1"
 LOCAL_MODEL_PROCESS_MARKERS = (
     "ollama",
@@ -1077,6 +1082,41 @@ def clear_response_cache(db_path: Path) -> None:
         log_line(f"[behavior-soak] WARN could not clear response cache: {e}", file=sys.stderr)
 
 
+def clear_conversation_memory(db_path: Path) -> None:
+    """Wipe accumulated conversation-memory rows from the cloned database so a
+    memory-grounding soak measures recall of ITS OWN freshly-seeded facts, not
+    facts that earlier runs left behind.
+
+    Without this, clone-mode recall is polluted: ~/.roboticus-dev accumulates the
+    seeded facts of every prior grounding run (46 stale 'project codename'
+    memories were observed), and the agent faithfully recalls the stale majority
+    instead of the fresh seed — a false 'confabulation' that is really test-data
+    contamination. Best-effort: missing tables are fine; a locked DB degrades to a
+    warning rather than failing the soak.
+    """
+    if not db_path.exists():
+        return
+    try:
+        import sqlite3
+        conn = sqlite3.connect(str(db_path))
+        try:
+            cur = conn.cursor()
+            for table in (
+                "episodic_memory", "semantic_memory", "working_memory",
+                "procedural_memory", "relationship_memory", "memory_index",
+                "knowledge_facts",
+            ):
+                try:
+                    cur.execute(f"DELETE FROM {table}")
+                except sqlite3.OperationalError:
+                    pass  # table missing on older snapshots — fine
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception as e:
+        log_line(f"[behavior-soak] WARN could not clear conversation memory: {e}", file=sys.stderr)
+
+
 def seed_isolated_scheduler_fixtures(db_path: Path) -> None:
     """Seed deterministic cron inventory fixtures into the isolated DB only."""
     if not db_path.exists():
@@ -1375,6 +1415,8 @@ def prepare_managed_server() -> Optional[ManagedServer]:
     seed_isolated_memory_fixtures(managed.db_path)
     if CLEAR_CACHE:
         clear_response_cache(managed.db_path)
+    if CLEAR_MEMORY:
+        clear_conversation_memory(managed.db_path)
     return managed
 
 
