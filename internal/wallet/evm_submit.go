@@ -80,6 +80,13 @@ func (s *EVMSubmitter) WaitForReceipt(ctx context.Context, txHash string, timeou
 			if err != nil {
 				continue // receipt not yet available
 			}
+			// A receipt with status 0 means the transaction was mined but
+			// REVERTED on-chain (the payment/transfer did not happen). Surface
+			// that as an error so callers never treat a reverted tx as success;
+			// return the receipt too so they can inspect gas/block.
+			if receipt.Status == 0 {
+				return receipt, fmt.Errorf("evm_submit: transaction %s reverted on-chain (status 0)", txHash)
+			}
 			return receipt, nil
 		}
 	}
