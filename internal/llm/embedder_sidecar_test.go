@@ -98,3 +98,66 @@ func serverPort(t *testing.T, srv *httptest.Server) int {
 	}
 	return p
 }
+
+// vec768 builds a 768-d vector with `val` at index `idx`, zero elsewhere.
+func vec768(idx int, val float64) []float64 {
+	v := make([]float64, nomicEmbedDim)
+	v[idx] = val
+	return v
+}
+
+// validationServer serves the three probe vectors (in order) at /v1/embeddings.
+func validationServer(t *testing.T, vecs [][]float64) int {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data := make([]map[string]any, len(vecs))
+		for i, v := range vecs {
+			data[i] = map[string]any{"embedding": v}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+	}))
+	t.Cleanup(srv.Close)
+	return serverPort(t, srv)
+}
+
+func TestValidateSidecarEmbeddings_AcceptsWellFormed(t *testing.T) {
+	// anchor=e0, near≈e0 (high cosine), far=e1 (orthogonal) -> near > far.
+	near := make([]float64, nomicEmbedDim)
+	near[0], near[1] = 0.9, 0.1
+	port := validationServer(t, [][]float64{vec768(0, 1.0), near, vec768(1, 1.0)})
+
+	ec := NewEmbeddingClient(SidecarProvider(port))
+	if err := ValidateSidecarEmbeddings(context.Background(), ec); err != nil {
+		t.Fatalf("well-formed sidecar embeddings should validate: %v", err)
+	}
+}
+
+func TestValidateSidecarEmbeddings_RejectsWrongDimension(t *testing.T) {
+	// 128-d vectors mimic the n-gram floor / a wrong model.
+	small := func(idx int) []float64 { v := make([]float64, 128); v[idx] = 1; return v }
+	port := validationServer(t, [][]float64{small(0), small(0), small(1)})
+	ec := NewEmbeddingClient(SidecarProvider(port))
+	if err := ValidateSidecarEmbeddings(context.Background(), ec); err == nil {
+		t.Fatal("wrong-dimension vectors must fail validation (n-gram fallback / wrong model)")
+	}
+}
+
+func TestValidateSidecarEmbeddings_RejectsDegenerate(t *testing.T) {
+	zero := make([]float64, nomicEmbedDim)
+	port := validationServer(t, [][]float64{zero, zero, zero})
+	ec := NewEmbeddingClient(SidecarProvider(port))
+	if err := ValidateSidecarEmbeddings(context.Background(), ec); err == nil {
+		t.Fatal("zero-norm vectors must fail validation")
+	}
+}
+
+func TestValidateSidecarEmbeddings_RejectsBadSemanticOrder(t *testing.T) {
+	// near is orthogonal to anchor, far is close to anchor -> ordering violated.
+	farClose := make([]float64, nomicEmbedDim)
+	farClose[0], farClose[1] = 0.9, 0.1
+	port := validationServer(t, [][]float64{vec768(0, 1.0), vec768(1, 1.0), farClose})
+	ec := NewEmbeddingClient(SidecarProvider(port))
+	if err := ValidateSidecarEmbeddings(context.Background(), ec); err == nil {
+		t.Fatal("non-semantically-ordered embeddings must fail validation")
+	}
+}

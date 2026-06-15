@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"runtime"
@@ -88,6 +89,55 @@ func SidecarProvider(port int) *Provider {
 		EmbeddingModel: sidecarModelName,
 		IsLocal:        true,
 	}
+}
+
+// nomicEmbedDim is nomic-embed-text-v1.5's output dimensionality. A validated
+// sidecar must return vectors of exactly this size — anything else (notably the
+// 128-dim n-gram floor) means the sidecar didn't actually serve the embedding.
+const nomicEmbedDim = 768
+
+// validation probe texts. The near pair is clearly more related to the anchor
+// than the far one, so a model producing MEANINGFUL embeddings must rank
+// cos(anchor,near) above cos(anchor,far). Generic enough to be model-robust.
+var (
+	sidecarProbeAnchor = "a dog ran across the green park"
+	sidecarProbeNear   = "the puppy sprinted through the open field"
+	sidecarProbeFar    = "quarterly corporate tax accounting spreadsheet"
+)
+
+// ValidateSidecarEmbeddings is the fail-closed gate run before binding the
+// embedder to a freshly-healthy sidecar. /health only says the process is up;
+// this confirms it actually produces well-formed, meaningful nomic vectors —
+// because Embed silently falls back to the n-gram floor on error, an unchecked
+// broken sidecar would quietly poison the persisted vector space. It checks:
+// correct dimensionality (not the 128-d floor / a wrong model), non-degenerate
+// vectors, and that semantic ordering holds (near pair more similar than far).
+func ValidateSidecarEmbeddings(ctx context.Context, ec *EmbeddingClient) error {
+	vecs, err := ec.Embed(ctx, []string{sidecarProbeAnchor, sidecarProbeNear, sidecarProbeFar}, TaskSearchDocument)
+	if err != nil {
+		return fmt.Errorf("sidecar embed probe failed: %w", err)
+	}
+	if len(vecs) != 3 {
+		return fmt.Errorf("sidecar returned %d vectors, want 3", len(vecs))
+	}
+	for i, v := range vecs {
+		if len(v) != nomicEmbedDim {
+			return fmt.Errorf("sidecar vector %d has dimension %d, want %d (n-gram fallback or wrong model)", i, len(v), nomicEmbedDim)
+		}
+		var norm float64
+		for _, f := range v {
+			norm += float64(f) * float64(f)
+		}
+		if norm == 0 {
+			return fmt.Errorf("sidecar vector %d is degenerate (zero norm)", i)
+		}
+	}
+	near := CosineSimilarity(vecs[0], vecs[1])
+	far := CosineSimilarity(vecs[0], vecs[2])
+	if !(near > far) {
+		return fmt.Errorf("sidecar embeddings are not semantically ordered: cos(anchor,near)=%.4f not > cos(anchor,far)=%.4f", near, far)
+	}
+	return nil
 }
 
 // SidecarRuntimeToken is the embedder runtime identifier folded into the

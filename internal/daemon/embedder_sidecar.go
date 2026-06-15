@@ -19,6 +19,10 @@ import (
 // can't stall the supervisor's health poll.
 const embedderSidecarHealthTimeout = 3 * time.Second
 
+// embedderSidecarValidateTimeout bounds the one-shot embedding validation run
+// when the sidecar first reports healthy.
+const embedderSidecarValidateTimeout = 15 * time.Second
+
 // startEmbedderSidecar launches the bundled embedder sidecar when the engine is
 // selected AND its binary has been provisioned. It is intentionally a no-op
 // otherwise so existing installs (engine unset, or binary not yet shipped) keep
@@ -67,8 +71,21 @@ func (d *Daemon) runEmbedderSidecar(ctx context.Context, binPath string) {
 		proc.SupervisorConfig{
 			Health: func(hctx context.Context) error { return probeEmbedderHealth(hctx, port) },
 			OnHealthy: func() {
-				d.embedClient.BindProvider(llm.SidecarProvider(port), llm.SidecarRuntimeToken(spec))
-				log.Info().Int("port", port).Msg("bundled embedder sidecar healthy; bound semantic tier")
+				// /health only proves the process is up. Validate it produces
+				// well-formed, meaningful nomic vectors BEFORE binding the shared
+				// client — Embed silently falls back to the n-gram floor on error,
+				// so binding a broken sidecar would quietly poison persisted
+				// vectors. Validate against a throwaway client; bind only if valid.
+				sidecarProvider := llm.SidecarProvider(port)
+				probeCtx, cancel := context.WithTimeout(ctx, embedderSidecarValidateTimeout)
+				err := llm.ValidateSidecarEmbeddings(probeCtx, llm.NewEmbeddingClient(sidecarProvider))
+				cancel()
+				if err != nil {
+					log.Error().Err(err).Msg("bundled embedder sidecar is up but failed embedding validation; NOT binding — staying on fallback embedder")
+					return
+				}
+				d.embedClient.BindProvider(sidecarProvider, llm.SidecarRuntimeToken(spec))
+				log.Info().Int("port", port).Msg("bundled embedder sidecar validated; bound semantic tier")
 			},
 			OnUnavailable: func() {
 				// Re-resolve from config: a configured Ollama embedder, else the
