@@ -110,16 +110,25 @@ jobs:
           # run's commit tree with its URL, and reuse the first whose tree is
           # byte-identical to the release tree. A real code change yields a
           # different tree, so the matrix still runs — no false skip is possible.
+          # Pair each green push run with its commit tree, but ONLY count runs
+          # whose heavy jobs GENUINELY RAN. A main-push CI run can conclude
+          # success while skipping its matrix (the tree-reuse gate in ci.yml), so
+          # a naive success filter could reuse a run that tested nothing — a
+          # false green. scripts/ci-genuine-run.sh is the shared rule the ci.yml
+          # gate uses too (DRY), so the honest-evidence definition cannot drift.
           CANDIDATES="$(mktemp)"
           if gh run list \
             --workflow ci.yml \
             --status success \
-            --json headSha,event,url,status,conclusion \
+            --json databaseId,headSha,event,url,status,conclusion \
             --limit 60 \
-            --jq '.[] | select(.event == "push" and .status == "completed" and .conclusion == "success") | [.headSha, .url] | @tsv' \
+            --jq '.[] | select(.event == "push" and .status == "completed" and .conclusion == "success") | [.databaseId, .headSha, .url] | @tsv' \
             > /tmp/ci-runs.tsv 2>/tmp/ci-reuse.err; then
-            while IFS=$'\t' read -r sha url || [ -n "${sha}" ]; do
-              [ -n "${sha}" ] || continue
+            while IFS=$'\t' read -r run_id sha url || [ -n "${run_id}" ]; do
+              [ -n "${run_id}" ] && [ -n "${sha}" ] || continue
+              jobs_json="$(gh run view "${run_id}" --json jobs 2>/dev/null || true)"
+              [ -n "${jobs_json}" ] || continue
+              printf '%s' "${jobs_json}" | bash scripts/ci-genuine-run.sh || continue
               tree="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${sha}" --jq '.commit.tree.sha' 2>/dev/null || true)"
               [ -n "${tree}" ] && printf '%s\t%s\n' "${tree}" "${url}" >> "${CANDIDATES}"
             done < /tmp/ci-runs.tsv

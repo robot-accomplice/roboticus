@@ -54,17 +54,49 @@ jobs:
           set -euo pipefail
 
           echo "Promotion PR head SHA: ${PROMOTION_HEAD_SHA}"
-          RUN_ID="$(gh run list \
+
+          # Locate the develop push CI run for the EXACT promotion head SHA,
+          # regardless of its current state, so we can classify it ourselves.
+          # We deliberately do NOT filter on status/conclusion in this lookup:
+          # a run that exists but has not finished must be told apart from a run
+          # that does not exist at all (see the tolerance branch below).
+          RUN_JSON="$(gh run list \
             --workflow ci.yml \
             --branch develop \
             --commit "${PROMOTION_HEAD_SHA}" \
             --event push \
             --json databaseId,conclusion,headSha,status,url \
-            --jq ".[] | select(.headSha == \"${PROMOTION_HEAD_SHA}\" and .status == \"completed\" and .conclusion == \"success\") | .databaseId" \
-            | head -n 1)"
+            --jq "[.[] | select(.headSha == \"${PROMOTION_HEAD_SHA}\")] | first // empty")"
 
-          if [ -z "${RUN_ID}" ]; then
-            echo "::error title=Missing develop CI evidence::No completed successful develop push CI run exists for ${PROMOTION_HEAD_SHA}." >&2
+          if [ -z "${RUN_JSON}" ]; then
+            echo "::error title=Missing develop CI evidence::No develop push CI run exists for ${PROMOTION_HEAD_SHA}." >&2
+            exit 1
+          fi
+
+          RUN_ID="$(printf '%s' "${RUN_JSON}" | jq -r '.databaseId')"
+          RUN_STATUS="$(printf '%s' "${RUN_JSON}" | jq -r '.status')"
+          RUN_CONCLUSION="$(printf '%s' "${RUN_JSON}" | jq -r '.conclusion // ""')"
+          echo "Develop push CI run ${RUN_ID}: status=${RUN_STATUS} conclusion=${RUN_CONCLUSION}."
+
+          # Tolerate an in-progress / queued develop CI run rather than hard-failing.
+          # WHY (Rule 16 — justify the tolerance): a develop->main promotion PR is
+          # commonly opened immediately after the artifacts merge to develop, so the
+          # develop push CI for that exact SHA can still be running when this gate
+          # evaluates (observed v1.1.3: gate ran while develop CI was 24 min from
+          # done, failed, then passed on a manual re-run for a run that went green).
+          # "Not yet finished" is not the same failure mode as "no evidence" or
+          # "evidence failed": the release workflow's own preflight independently
+          # re-verifies green CI for the promoted tree before any release is cut, so
+          # a still-running develop CI here is a benign ordering, not a safety gap.
+          # We therefore tolerate (pass) in_progress/queued, still fail a CONCLUDED
+          # failure, and only run the per-job assertion when the run concluded green.
+          if [ "${RUN_STATUS}" != "completed" ]; then
+            echo "::notice title=Develop CI in progress::Develop push CI run ${RUN_ID} for ${PROMOTION_HEAD_SHA} is ${RUN_STATUS}; tolerating (the release preflight re-verifies green CI by tree before release)."
+            exit 0
+          fi
+
+          if [ "${RUN_CONCLUSION}" != "success" ]; then
+            echo "::error title=Develop CI failed::Develop push CI run ${RUN_ID} for ${PROMOTION_HEAD_SHA} concluded ${RUN_CONCLUSION}." >&2
             exit 1
           fi
 
@@ -103,12 +135,100 @@ jobs:
           grep -Fq "SHA256SUMS.txt" .github/workflows/release.yml
 
   # --------------------------------------------------------------------------
+  # Tree-Reuse Gate
+  # A develop->main promotion PR merges a commit whose tree is byte-identical to
+  # the already-green develop tip, then that merge commit triggers ci.yml AGAIN
+  # on the main push — re-running the full heavy matrix for a tree CI already
+  # proved green. This cheap gate computes HEAD's git-tree and asks whether a
+  # prior ci.yml PUSH run for that exact tree concluded success WITH its heavy
+  # jobs genuinely run (not a matrix-skipping run, which would test nothing).
+  # The heavy jobs gate on `reuse` and skip when it is confirmed true.
+  #
+  # Fail-safe: this gate only ever evaluates on main pushes, and emits
+  # reuse=true ONLY for a confirmed prior green run of the identical tree whose
+  # heavy jobs genuinely ran. Any uncertainty (lookup error, no candidate, an
+  # unresolved tree, a skipped-matrix run) yields reuse=false, so the full
+  # matrix runs. A real code change yields a different tree and never matches.
+  # --------------------------------------------------------------------------
+  tree-reuse-gate:
+    name: Tree-Reuse Gate
+    if: github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      reuse: ${{ steps.gate.outputs.reuse }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Decide tree reuse
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          # Only a push to main can be a redundant re-run of an already-green
+          # tree (develop pushes ARE the authoritative run; PRs are handled by
+          # promotion-control). Anything else always runs the full matrix.
+          if [ "${GITHUB_EVENT_NAME}" != "push" ] || [ "${GITHUB_REF_NAME}" != "main" ]; then
+            echo "reuse=false" >> "$GITHUB_OUTPUT"
+            echo "Not a main push (${GITHUB_EVENT_NAME}/${GITHUB_REF_NAME}); running full matrix."
+            exit 0
+          fi
+
+          TARGET_TREE="$(git rev-parse HEAD^{tree})"
+          echo "HEAD tree: ${TARGET_TREE}"
+
+          # Build candidate "tree<TAB>url" lines from recent green ci.yml PUSH
+          # runs whose heavy jobs GENUINELY RAN (ci-genuine-run.sh), then defer
+          # the match decision to the shared ci-reuse-match.sh. Both filters used
+          # here are the same scripts the release preflight uses (DRY).
+          CANDIDATES="$(mktemp)"
+          if gh run list \
+            --workflow ci.yml \
+            --status success \
+            --json databaseId,headSha,event,url,status,conclusion \
+            --limit 60 \
+            --jq '.[] | select(.event == "push" and .status == "completed" and .conclusion == "success") | [.databaseId, .headSha, .url] | @tsv' \
+            > /tmp/ci-runs.tsv 2>/tmp/ci-gate.err; then
+            while IFS=$'\t' read -r run_id sha url || [ -n "${run_id}" ]; do
+              [ -n "${run_id}" ] && [ -n "${sha}" ] || continue
+              # Skip the run we are evaluating from inside, if it appears.
+              [ "${run_id}" = "${GITHUB_RUN_ID}" ] && continue
+              jobs_json="$(gh run view "${run_id}" --json jobs 2>/dev/null || true)"
+              [ -n "${jobs_json}" ] || continue
+              printf '%s' "${jobs_json}" | bash scripts/ci-genuine-run.sh || continue
+              tree="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${sha}" --jq '.commit.tree.sha' 2>/dev/null || true)"
+              [ -n "${tree}" ] && printf '%s\t%s\n' "${tree}" "${url}" >> "${CANDIDATES}"
+            done < /tmp/ci-runs.tsv
+          else
+            echo "CI evidence lookup unavailable; running full matrix."
+            cat /tmp/ci-gate.err || true
+          fi
+
+          CI_URL="$(bash scripts/ci-reuse-match.sh "${TARGET_TREE}" < "${CANDIDATES}" || true)"
+
+          if [ -n "${CI_URL}" ]; then
+            echo "reuse=true" >> "$GITHUB_OUTPUT"
+            echo "Tree ${TARGET_TREE} already has a genuine green CI run: ${CI_URL}; skipping heavy matrix."
+          else
+            echo "reuse=false" >> "$GITHUB_OUTPUT"
+            echo "No genuine green CI run for tree ${TARGET_TREE}; running full matrix."
+          fi
+
+  # --------------------------------------------------------------------------
   # Stage 1: Lint
   # Runs go vet and golangci-lint. All subsequent jobs depend on this.
   # --------------------------------------------------------------------------
   lint:
     name: Lint
-    if: github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop'
+    needs: [tree-reuse-gate]
+    if: |
+      (github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop') &&
+      needs.tree-reuse-gate.outputs.reuse != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -138,8 +258,10 @@ jobs:
   # --------------------------------------------------------------------------
   test:
     name: Test (${{ matrix.os }})
-    if: github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop'
-    needs: [lint]
+    needs: [tree-reuse-gate, lint]
+    if: |
+      (github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop') &&
+      needs.tree-reuse-gate.outputs.reuse != 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -189,8 +311,10 @@ jobs:
   # --------------------------------------------------------------------------
   test-integration:
     name: Integration (Smoke)
-    if: github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop'
-    needs: [lint]
+    needs: [tree-reuse-gate, lint]
+    if: |
+      (github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop') &&
+      needs.tree-reuse-gate.outputs.reuse != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -211,8 +335,10 @@ jobs:
   # --------------------------------------------------------------------------
   fuzz:
     name: Fuzz
-    if: github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop'
-    needs: [lint]
+    needs: [tree-reuse-gate, lint]
+    if: |
+      (github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop') &&
+      needs.tree-reuse-gate.outputs.reuse != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -254,8 +380,10 @@ jobs:
   # --------------------------------------------------------------------------
   soak-fuzz:
     name: Soak/Fuzz
-    if: github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop'
-    needs: [lint]
+    needs: [tree-reuse-gate, lint]
+    if: |
+      (github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop') &&
+      needs.tree-reuse-gate.outputs.reuse != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -279,8 +407,10 @@ jobs:
   # --------------------------------------------------------------------------
   architecture:
     name: Architecture
-    if: github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop'
-    needs: [lint]
+    needs: [tree-reuse-gate, lint]
+    if: |
+      (github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop') &&
+      needs.tree-reuse-gate.outputs.reuse != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -302,8 +432,10 @@ jobs:
   # --------------------------------------------------------------------------
   build:
     name: Build
-    if: github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop'
-    needs: [test, test-integration, fuzz, soak-fuzz, architecture]
+    needs: [tree-reuse-gate, test, test-integration, fuzz, soak-fuzz, architecture]
+    if: |
+      (github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop') &&
+      needs.tree-reuse-gate.outputs.reuse != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -362,8 +494,10 @@ jobs:
   # --------------------------------------------------------------------------
   security:
     name: Security (govulncheck)
-    if: github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop'
-    needs: [lint]
+    needs: [tree-reuse-gate, lint]
+    if: |
+      (github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop') &&
+      needs.tree-reuse-gate.outputs.reuse != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
