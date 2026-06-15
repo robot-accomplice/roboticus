@@ -2,6 +2,62 @@ package tools
 
 import "strings"
 
+// SanitizeWebReadOutput removes HTTP transport headers from a web-read tool's
+// output so they never enter the model's context as "source evidence". It is the
+// single enforcement point every web-read tool must route its output through: a
+// raw response header (Content-Type, Server, Access-Control-*, Strict-Transport-
+// Security, ...) is transport metadata, not the content the user asked for, and a
+// model fed the raw header block will sometimes template a header verbatim into
+// its cited answer — ADV-WEB-TRANSPORT-LEAK. Grounding (the "Source URL:" / "HTTP
+// <status>" lines) and the response body are preserved; stripping stops at the
+// first body line so source content that happens to read like "Label: value" is
+// never removed.
+func SanitizeWebReadOutput(output string) string {
+	// 1. Drop raw leading HTTP header blocks wholesale (ghola -i, redirect
+	//    chains): status line through the blank-line body terminator.
+	output = StripLeadingHTTPHeaderBlocks(output)
+	// 2. Drop transport-header lines remaining in the leading metadata region
+	//    (e.g. http_fetch's templated Content-Type/Content-Length), keeping
+	//    grounding lines and stopping at the body.
+	lines := strings.Split(output, "\n")
+	kept := make([]string, 0, len(lines))
+	inBody := false
+	for _, line := range lines {
+		if inBody {
+			kept = append(kept, line)
+			continue
+		}
+		trimmed := strings.TrimSpace(strings.TrimLeft(line, "-*# \t"))
+		if trimmed == "" {
+			kept = append(kept, line)
+			continue
+		}
+		lower := strings.ToLower(trimmed)
+		if WebReadTransportMetadataLine(lower) {
+			continue // drop the transport header
+		}
+		if webReadGroundingLine(lower) {
+			kept = append(kept, line) // keep URL / status grounding
+			continue
+		}
+		inBody = true // first real content line: the body follows
+		kept = append(kept, line)
+	}
+	return strings.Join(kept, "\n")
+}
+
+// webReadGroundingLine reports whether a line is legitimate web-read grounding
+// (the fetched URL or the HTTP status) that should be preserved while transport
+// headers around it are stripped.
+func webReadGroundingLine(lower string) bool {
+	return strings.HasPrefix(lower, "url:") ||
+		strings.HasPrefix(lower, "page url:") ||
+		strings.HasPrefix(lower, "source url:") ||
+		strings.HasPrefix(lower, "status:") ||
+		strings.HasPrefix(lower, "http/") ||
+		strings.HasPrefix(lower, "http ")
+}
+
 // StripLeadingHTTPHeaderBlocks removes contiguous HTTP response-header blocks
 // from the start of a web-read tool output: a status line ("HTTP/1.1 200 OK")
 // followed by header lines, terminated by the first blank line. Redirect

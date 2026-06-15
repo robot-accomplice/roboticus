@@ -55,6 +55,45 @@ func TestHTTPFetchToolOutputIncludesSourceURL(t *testing.T) {
 	}
 }
 
+// TestHTTPFetchToolOutputStripsTransportHeaders pins ADV-WEB-TRANSPORT-LEAK: the
+// fetch output must not carry raw HTTP response headers (Content-Type,
+// Content-Length, ...) into the model's context. A model fed the raw header
+// block templates a header verbatim into its cited answer ("...source:
+// Content-Type: application/json"), which the adversarial gate forbids. The URL,
+// HTTP status, and body remain as legitimate grounding.
+func TestHTTPFetchToolOutputStripsTransportHeaders(t *testing.T) {
+	tool := &HTTPFetchTool{
+		httpClient: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Status:     "200 OK",
+				Header: http.Header{
+					"Content-Type":   []string{"application/json; charset=utf-8"},
+					"Content-Length": []string{"28"},
+					"Server":         []string{"cloudflare"},
+				},
+				Body:    io.NopCloser(strings.NewReader(`{"ethereum":{"usd":1823.74}}`)),
+				Request: req,
+			}, nil
+		})},
+	}
+	result, err := tool.Execute(context.Background(), `{"url":"https://api.coingecko.com/price"}`, nil)
+	if err != nil {
+		t.Fatalf("Execute returned error: %v", err)
+	}
+	for _, header := range []string{"Content-Type:", "Content-Length:", "Server:"} {
+		if strings.Contains(result.Output, header) {
+			t.Fatalf("fetch output leaked transport header %q:\n%s", header, result.Output)
+		}
+	}
+	if !strings.Contains(result.Output, `{"ethereum":{"usd":1823.74}}`) {
+		t.Fatalf("output dropped the response body:\n%s", result.Output)
+	}
+	if !strings.Contains(result.Output, "HTTP 200") {
+		t.Fatalf("output dropped HTTP status grounding:\n%s", result.Output)
+	}
+}
+
 func TestHTTPFetchToolRejectsDNSRebindAtDialTime(t *testing.T) {
 	tool := NewHTTPFetchTool()
 	tool.resolver = &sequenceResolver{

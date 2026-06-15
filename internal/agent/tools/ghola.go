@@ -186,7 +186,11 @@ func (t *GholaTool) Execute(ctx context.Context, params string, _ *Context) (*Re
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	runErr := cmd.Run()
-	out := stdout.String()
+	// ghola is invoked with -i (include response headers) for GET/HEAD, so its
+	// stdout carries the raw HTTP header block. Strip it here — the single
+	// web-read sanitizer invariant — so transport headers never reach the model
+	// and get templated into a cited answer (ADV-WEB-TRANSPORT-LEAK).
+	out := SanitizeWebReadOutput(stdout.String())
 	if stderr.Len() > 0 {
 		if out != "" {
 			out += "\n"
