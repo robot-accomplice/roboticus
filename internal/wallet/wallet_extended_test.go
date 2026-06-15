@@ -802,13 +802,10 @@ func TestEIP3009_NonceHex_Empty(t *testing.T) {
 		ValidBefore: 9999999999,
 		ChainID:     1,
 	}
-	hexStr, err := auth.NonceHex()
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Should be 32 zero bytes.
-	if hexStr != strings.Repeat("00", 32) {
-		t.Errorf("empty nonce hex = %q, want 64 zeros", hexStr)
+	// An empty nonce must be REJECTED, not defaulted to zeros: a zero nonce
+	// defeats EIP-3009 replay protection (security fix).
+	if _, err := auth.NonceHex(); err == nil {
+		t.Fatal("empty nonce must error, not normalize to zeros")
 	}
 }
 

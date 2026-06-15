@@ -3,12 +3,15 @@ package wallet
 import (
 	"crypto/ecdsa"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"hash"
+	"math"
 	"math/big"
+	"strings"
 	"time"
 
 	"golang.org/x/crypto/sha3"
@@ -104,17 +107,14 @@ func (h *X402Handler) Handle402(body []byte, w *Wallet) (string, error) {
 		deadline = time.Now().Add(5 * time.Minute).Unix()
 	}
 
-	// Convert amount to token base units (assume 6 decimals for USDC).
+	// Convert amount to token base units (6 decimals for USDC). Round rather than
+	// truncate so float representation error can't silently drop sub-unit value.
 	amountWei := new(big.Int)
-	amountWei.SetInt64(int64(reqs.Amount * 1e6))
+	amountWei.SetInt64(int64(math.Round(reqs.Amount * 1e6)))
 
-	// Generate a nonce for the transferWithAuthorization payload.
-	nonce := make([]byte, 32)
-	if reqs.Nonce != "" {
-		decoded, _ := hex.DecodeString(reqs.Nonce)
-		if len(decoded) == 32 {
-			copy(nonce, decoded)
-		}
+	nonce, err := resolveX402Nonce(reqs.Nonce)
+	if err != nil {
+		return "", err
 	}
 
 	auth := EIP3009Authorization{
@@ -138,6 +138,28 @@ func (h *X402Handler) Handle402(body []byte, w *Wallet) (string, error) {
 }
 
 // BuildPaymentHeader formats the x402 payment header.
+// resolveX402Nonce returns the 32-byte EIP-3009 authorization nonce. The nonce
+// is the replay-protection primitive: a fixed/zero nonce makes every
+// authorization collide (the second on-chain use reverts) and is predictable.
+// A server-provided nonce is used only if it is a valid 32-byte hex value; a
+// malformed one is rejected (never silently zeroed); an absent one yields a
+// fresh random nonce.
+func resolveX402Nonce(provided string) ([]byte, error) {
+	nonce := make([]byte, 32)
+	if provided != "" {
+		decoded, err := hex.DecodeString(strings.TrimPrefix(provided, "0x"))
+		if err != nil || len(decoded) != 32 {
+			return nil, fmt.Errorf("x402: server nonce must be 32 hex-encoded bytes, got %q", provided)
+		}
+		copy(nonce, decoded)
+		return nonce, nil
+	}
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, fmt.Errorf("x402: generate authorization nonce: %w", err)
+	}
+	return nonce, nil
+}
+
 func (h *X402Handler) BuildPaymentHeader(amount float64, recipient, auth string) string {
 	return fmt.Sprintf("x402 amount=%.6f recipient=%s auth=%s", amount, recipient, auth)
 }
