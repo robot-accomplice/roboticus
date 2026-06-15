@@ -28,11 +28,14 @@ func cfgWithInstanceDir(dir, engine string) *core.Config {
 // existing install (engine unset) or one where the sidecar binary hasn't shipped
 // yet must NOT spawn anything and must leave the embedder untouched.
 
-func TestStartEmbedderSidecar_NoopWhenEngineUnset(t *testing.T) {
-	d := &Daemon{cfg: cfgWithInstanceDir(t.TempDir(), "")}
+func TestStartEmbedderSidecar_NoopWhenEngineNotBundled(t *testing.T) {
+	// An explicit non-bundled engine must never start the sidecar (unset would
+	// now resolve to bundled — the standing default — so use an explicit choice
+	// to exercise the engine gate itself).
+	d := &Daemon{cfg: cfgWithInstanceDir(t.TempDir(), "ollama")}
 	d.startEmbedderSidecar(context.Background())
 	if got := d.EmbedderSidecarState(); got != "" {
-		t.Fatalf("no sidecar should run with engine unset; state=%q", got)
+		t.Fatalf("no sidecar should run for a non-bundled engine; state=%q", got)
 	}
 	// No goroutine should have been registered.
 	waitWithTimeout(t, &d.wg)

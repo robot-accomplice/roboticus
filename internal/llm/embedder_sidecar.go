@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"roboticus/internal/core"
 )
@@ -27,6 +28,43 @@ const (
 	sidecarEmbeddingsPath = "/v1/embeddings"
 	sidecarHealthPath     = "/health"
 )
+
+// EngineKind is the resolved embedder backend a config selects.
+type EngineKind string
+
+const (
+	// EngineBundled: the roboticus-managed llama-server sidecar over the pinned
+	// nomic GGUF.
+	EngineBundled EngineKind = "bundled"
+	// EngineProvider: a config-resolved provider (local Ollama or a cloud
+	// embedder) via the legacy local-first selection.
+	EngineProvider EngineKind = "provider"
+)
+
+// EffectiveEmbeddingEngine resolves which embedder backend cfg selects, applying
+// the v1.2.0 standing-default + explicit-override migration:
+//   - an explicit memory.embedding_engine wins (so "ollama"/a provider/"custom"
+//     all resolve to the provider path; only "bundled" selects the sidecar);
+//   - else an explicit memory.embedding_provider is a preserved legacy choice;
+//   - else bundled is the STANDING DEFAULT — implicit installs adopt it.
+//
+// Unset stays unset in config; the default is resolved here, never written back,
+// so "explicitly chose a provider" and "never chose" remain distinguishable.
+func EffectiveEmbeddingEngine(cfg *core.Config) EngineKind {
+	if cfg == nil {
+		return EngineBundled
+	}
+	if e := EngineKind(strings.TrimSpace(cfg.Memory.EmbeddingEngine)); e != "" {
+		if e == EngineBundled {
+			return EngineBundled
+		}
+		return EngineProvider
+	}
+	if strings.TrimSpace(cfg.Memory.EmbeddingProvider) != "" {
+		return EngineProvider
+	}
+	return EngineBundled
+}
 
 // SidecarBaseURL is the loopback base URL for a sidecar on the given port.
 func SidecarBaseURL(port int) string {

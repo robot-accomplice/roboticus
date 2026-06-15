@@ -26,7 +26,7 @@ const embedderSidecarHealthTimeout = 3 * time.Second
 // supervised llama-server run on the daemon's runtime context under its
 // WaitGroup, so shutdown reaps them.
 func (d *Daemon) startEmbedderSidecar(ctx context.Context) {
-	if d.cfg.Memory.EmbeddingEngine != "bundled" {
+	if llm.EffectiveEmbeddingEngine(d.cfg) != llm.EngineBundled {
 		return
 	}
 	binPath := llm.SidecarBinaryPath(d.cfg)
