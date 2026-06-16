@@ -41,6 +41,10 @@ func (d *Daemon) run(ctx context.Context) {
 	d.loadSubAgents(ctx)
 	d.startAgencyEvaluationLoop(ctx)
 
+	// Funding-aware routing: surface credit-exhaustion transitions to the
+	// operator (paused → how to restore; restored → back in rotation).
+	d.wireFundingNotifications()
+
 	// API server. Fail-loud on bind failure aborts the rest of startup.
 	if !d.startAPIServer(ctx) {
 		return

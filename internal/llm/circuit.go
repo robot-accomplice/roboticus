@@ -281,6 +281,15 @@ func (cb *CircuitBreaker) IsCreditTripped() bool {
 	return cb.creditTripped
 }
 
+// IsCreditProbing returns true if a credit-recovery probe is currently in flight
+// (the recheck interval elapsed and one request is being allowed through to test
+// for a top-up).
+func (cb *CircuitBreaker) IsCreditProbing() bool {
+	cb.mu.Lock()
+	defer cb.mu.Unlock()
+	return cb.creditProbing
+}
+
 // IsForcedOpen returns true if the breaker was force-opened by an operator.
 func (cb *CircuitBreaker) IsForcedOpen() bool {
 	cb.mu.Lock()

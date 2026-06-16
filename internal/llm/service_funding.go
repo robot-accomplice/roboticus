@@ -28,6 +28,23 @@ import (
 // credit-exhausted providers to their trip timestamps.
 const fundingStateSettingKey = "provider_funding_state"
 
+// SetFundingObserver registers a callback notified on credit-exhaustion
+// transitions: paused=true when a provider is newly credit-exhausted, paused=
+// false when it recovers (a top-up probe succeeded or an operator reset it). The
+// daemon wires this to the operator-notification path so the user is told their
+// provider was paused and how to restore it, and told when it is back. The
+// observer fires only on genuine transitions and never for startup-restored
+// state, so it does not spam on boot or on repeated skipped attempts.
+func (s *Service) SetFundingObserver(fn func(provider string, paused bool)) {
+	s.fundingObserver = fn
+}
+
+func (s *Service) fireFundingObserver(provider string, paused bool) {
+	if s != nil && s.fundingObserver != nil {
+		s.fundingObserver(provider, paused)
+	}
+}
+
 // loadFundingState reads the persisted provider→trip-time map. A missing key is
 // not an error (no provider has ever been credit-exhausted); it returns an empty
 // map. The caller must hold fundingMu when doing a read-modify-write.
@@ -107,6 +124,7 @@ func (s *Service) persistFundingTrip(provider string) {
 		s.saveFundingState(ctx, state)
 		log.Warn().Str("provider", provider).
 			Msg("funding-state: persisted credit-exhausted provider — routing will avoid it across restarts until topped up")
+		s.fireFundingObserver(provider, true)
 	})
 }
 
@@ -127,5 +145,6 @@ func (s *Service) clearFundingTrip(provider string) {
 		s.saveFundingState(ctx, state)
 		log.Info().Str("provider", provider).
 			Msg("funding-state: cleared — provider funded again, routing restored")
+		s.fireFundingObserver(provider, false)
 	})
 }

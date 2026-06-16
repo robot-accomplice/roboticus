@@ -43,7 +43,8 @@ type Service struct {
 	toolAllowlist     []string // force tool support (config override)
 	multimodal        core.MultimodalConfig
 	visionMemo        *visionEvidenceMemo
-	fundingMu         sync.Mutex // serializes durable funding-state read-modify-write
+	fundingMu         sync.Mutex                         // serializes durable funding-state read-modify-write
+	fundingObserver   func(provider string, paused bool) // notified on credit-exhaustion transitions (daemon delivers the user journey)
 }
 
 // ServiceConfig holds configuration for the LLM service.

@@ -12,13 +12,15 @@ import (
 )
 
 type ProviderStatus struct {
-	Name        string       `json:"name"`
-	State       CircuitState `json:"state"`
-	Format      APIFormat    `json:"format"`
-	IsLocal     bool         `json:"is_local"`
-	HealthState string       `json:"health_state"`
-	Evidence    string       `json:"evidence"`
-	Reason      string       `json:"reason,omitempty"`
+	Name          string       `json:"name"`
+	State         CircuitState `json:"state"`
+	Format        APIFormat    `json:"format"`
+	IsLocal       bool         `json:"is_local"`
+	HealthState   string       `json:"health_state"`
+	Evidence      string       `json:"evidence"`
+	Reason        string       `json:"reason,omitempty"`
+	CreditTripped bool         `json:"credit_tripped"` // paused after a 402; routing avoids it until topped up
+	CreditProbing bool         `json:"credit_probing"` // a recovery probe is in flight to detect a top-up
 }
 
 // ResetBreaker resets the circuit breaker for a named provider.
@@ -162,13 +164,15 @@ func (s *Service) Status() []ProviderStatus {
 		cb := s.breakers.Get(name)
 		healthState, reason := providerHealthFromCircuit(cb.State())
 		statuses = append(statuses, ProviderStatus{
-			Name:        name,
-			State:       cb.State(),
-			Format:      client.provider.Format,
-			IsLocal:     client.provider.IsLocal,
-			HealthState: healthState,
-			Evidence:    "circuit_breaker_only",
-			Reason:      reason,
+			Name:          name,
+			State:         cb.State(),
+			Format:        client.provider.Format,
+			IsLocal:       client.provider.IsLocal,
+			HealthState:   healthState,
+			Evidence:      "circuit_breaker_only",
+			Reason:        reason,
+			CreditTripped: cb.IsCreditTripped(),
+			CreditProbing: cb.IsCreditProbing(),
 		})
 	}
 	return statuses
