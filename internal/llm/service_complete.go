@@ -223,13 +223,27 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 		resp, rawResponse, requestBody, err := completePreparedWithToolRetry(ctx, client, req, pm, inferReq, prepared)
 		latencyMs := time.Since(start).Milliseconds()
 		if err != nil {
+			wasCreditTripped := trackBreaker && cb.IsCreditTripped()
 			recordFailedAttempt(ctx, req, err, pm, cb, trackBreaker, obs, start, parentEventID, rawResponse, requestBody)
+			// Persist funding state on the transition INTO credit-exhaustion so
+			// routing keeps avoiding this provider across restarts (anchored to the
+			// first trip, not refreshed each skipped attempt).
+			if trackBreaker && !wasCreditTripped && cb.IsCreditTripped() {
+				s.persistFundingTrip(pm.provider)
+			}
 			lastErr = err
 			continue
 		}
 
 		if trackBreaker {
+			// Detect a successful credit-recovery probe: the provider was credit-
+			// exhausted and a probe just succeeded (top-up). Clear durable funding
+			// state so routing fully restores it.
+			wasCreditTripped := cb.IsCreditTripped()
 			cb.RecordSuccess()
+			if wasCreditTripped && !cb.IsCreditTripped() {
+				s.clearFundingTrip(pm.provider)
+			}
 		}
 
 		// Honest tool-capability: this turn required a tool call (tool_choice=required,

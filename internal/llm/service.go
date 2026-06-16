@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -42,6 +43,7 @@ type Service struct {
 	toolAllowlist     []string // force tool support (config override)
 	multimodal        core.MultimodalConfig
 	visionMemo        *visionEvidenceMemo
+	fundingMu         sync.Mutex // serializes durable funding-state read-modify-write
 }
 
 // ServiceConfig holds configuration for the LLM service.
@@ -167,6 +169,10 @@ func NewService(cfg ServiceConfig, store *db.Store) (*Service, error) {
 	// Load persisted routing weights so spider-graph settings survive restarts.
 	if store != nil {
 		svc.loadPersistedRoutingWeights(store)
+		// Restore durable funding state so routing keeps avoiding credit-exhausted
+		// providers across restarts instead of re-discovering them one wasted call
+		// at a time.
+		svc.restoreFundingState()
 	}
 
 	return svc, nil

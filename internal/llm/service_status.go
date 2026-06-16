@@ -28,6 +28,9 @@ func (s *Service) ResetBreaker(providerName string) error {
 		return fmt.Errorf("unknown provider: %s", providerName)
 	}
 	s.breakers.Get(providerName).Reset()
+	// An operator reset is the manual "I've topped this up" signal — drop the
+	// durable funding record so it does not re-exclude the provider on restart.
+	s.clearFundingTrip(providerName)
 	return nil
 }
 
