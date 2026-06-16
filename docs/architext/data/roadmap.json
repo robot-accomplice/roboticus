@@ -316,7 +316,7 @@
   {
    "id": "obsidian-vault-knowledge-graph",
    "title": "Agent-owned Obsidian vault as the knowledge graph (in the .roboticus workspace)",
-   "summary": "The agent's knowledge graph IS a dedicated, AGENT-OWNED Obsidian vault living in the .roboticus agent workspace (cfg.Agent.Workspace) — not the user's vault. Notes = nodes, [[wikilinks]] = edges, tags + frontmatter = typed metadata; roboticus persists its extracted/learned facts as markdown via the existing obsidian_write tool. Because it is agent-owned and separate, there is no risk of clobbering the user's notes, and the graph becomes a portable, human-inspectable, git-versionable artifact: point Obsidian at the workspace vault to browse the agent's knowledge in the native graph view, and (optionally) hand-edit it back. Open design question (ties to knowledge-graph-substrate): is the markdown vault the source of truth, a projection of the knowledge_facts SQLite tier, or bidirectionally synced? Lean toward the vault as the durable human-facing PROJECTION of the substrate, with the SQLite tier as the fast query index, kept in sync. Ingesting a SEPARATE user-owned vault is a distinct, secondary extractor (treat under filesystem/external sources), kept apart from the agent's own graph vault.",
+   "summary": "The agent's knowledge graph IS a dedicated, AGENT-OWNED Obsidian vault living in the .roboticus agent workspace (cfg.Agent.Workspace) — not the user's vault. Notes = nodes, [[wikilinks]] = edges, tags + frontmatter = typed metadata; roboticus persists its extracted/learned facts as markdown via the existing obsidian_write tool. Because it is agent-owned and separate, there is no risk of clobbering the user's notes, and the graph becomes a portable, human-inspectable, git-versionable artifact: point Obsidian at the workspace vault to browse the agent's knowledge in the native graph view, and (optionally) hand-edit it back. Open design question (ties to knowledge-graph-substrate): is the markdown vault the source of truth, a projection of the knowledge_facts SQLite tier, or bidirectionally synced? Lean toward the vault as the durable human-facing PROJECTION of the substrate, with the SQLite tier as the fast query index, kept in sync. Ingesting a SEPARATE user-owned vault is a distinct, secondary extractor (treat under filesystem/external sources), kept apart from the agent's own graph vault. UI PERUSAL: because the vault is plain markdown in the workspace, surface it in the dashboard so the user can browse the agent's knowledge — a new knowledge-graph panel/topic (alongside the existing WS topics, e.g. memory) that lists/renders the notes, draws the wikilink graph (Obsidian-style node view), and deep-links each note. Offer an obsidian:// deep link to open the vault in the user's own Obsidian too. This turns the agent's memory from an opaque store into something the user can click into and audit.",
    "kind": "feature",
    "status": "planned",
    "priority": "medium",
@@ -326,7 +326,8 @@
     "internal/agent/obsidian.go (existing vault indexer — reuse for the agent-owned vault)",
     "obsidian_write tool (existing note create/update surface — the authoring path)",
     "cfg.Agent.Workspace / ~/.roboticus workspace (agent-owned location for the vault)",
-    "internal/agent/memory/retrieval_tiers_graph.go + knowledge_facts (substrate the vault projects/syncs with)"
+    "internal/agent/memory/retrieval_tiers_graph.go + knowledge_facts (substrate the vault projects/syncs with)",
+    "internal/api ws topics + dashboard viewer (surface to add a knowledge-graph browse panel/topic)"
    ]
   }
  ]
