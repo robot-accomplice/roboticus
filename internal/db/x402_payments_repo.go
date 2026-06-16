@@ -25,7 +25,11 @@ func NewX402PaymentsRepository(q Querier) *X402PaymentsRepository {
 // a single short INSERT to keep the lock hold on the contended state.db minimal.
 func (r *X402PaymentsRepository) RecordPayment(ctx context.Context, amountCents int64, recipient string) error {
 	now := time.Now().UTC()
-	id := fmt.Sprintf("x402-%d", now.UnixNano())
+	// Collision-proof random ID. A time-based id (UnixNano) duplicates when two
+	// payments are recorded within one clock tick — real on coarse-resolution
+	// clocks (Windows), where it tripped the UNIQUE(id) constraint. created_at
+	// below carries the time for the window query.
+	id := fmt.Sprintf("x402-%s", NewID())
 	_, err := r.q.ExecContext(ctx,
 		`INSERT INTO x402_payments (id, amount_cents, recipient, created_at) VALUES (?, ?, ?, ?)`,
 		id, amountCents, recipient, now.Format(time.RFC3339Nano),

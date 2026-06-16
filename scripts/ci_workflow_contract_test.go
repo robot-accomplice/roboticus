@@ -134,7 +134,11 @@ func TestCIWorkflowFullJobsSkipOnPromotionPROrConfirmedTreeReuse(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read CI workflow: %v", err)
 	}
-	workflow := string(raw)
+	// Normalize CRLF -> LF: this guard is matched as a multi-line pattern with
+	// "\n", and on a Windows checkout (core.autocrlf) the YAML arrives with "\r\n",
+	// which made the count drop to 0. Line endings are a checkout artifact, not
+	// part of the workflow contract under test.
+	workflow := strings.ReplaceAll(string(raw), "\r\n", "\n")
 
 	// The original promotion-only line still appears on each guard, but the 8
 	// heavy jobs now ALSO skip on a confirmed main-push tree-reuse (the gate's
