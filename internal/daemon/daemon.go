@@ -52,6 +52,7 @@ type Daemon struct {
 	agencyLoopCancel   context.CancelFunc
 	agencyLoopID       int64
 	standingBlockState *standingBlockTracker
+	fundingNotifier    *fundingNotificationLatch
 	// stopping is set true at the very start of Stop(), before wg.Wait(). The
 	// agency evaluation loop can be (re)started at any time by a WebSocket
 	// control message (applyAgencyRuntimeConfig -> wg.Add), so the Add site
