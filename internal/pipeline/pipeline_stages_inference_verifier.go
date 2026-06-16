@@ -210,6 +210,33 @@ func (p *Pipeline) recoverVerifierFromEvidence(ctx context.Context, session *Ses
 	guardCtx := p.buildGuardContext(session)
 	recovered, ok := recoveredOutcomeForVerifierFailure(verifyResult, guardCtx)
 	if !ok {
+		// RCA (Rule 14): when evidence recovery declines, record WHAT it had to
+		// work with. The ADV-VAULT-EVIDENCE-DELIVERY canned-exhaustion turned out
+		// to be the recovery finding zero usable filesystem evidence at recovery
+		// time even though list_directory ran — invisible to the post-turn
+		// snapshot. This trail makes "why didn't the grounded answer get
+		// delivered?" answerable from recorded state instead of inference.
+		if dr != nil {
+			fsTools, names := 0, make([]string, 0, len(guardCtx.ToolResults))
+			for _, tr := range guardCtx.ToolResults {
+				n := strings.ToLower(strings.TrimSpace(tr.ToolName))
+				names = append(names, n)
+				if (n == "list_directory" || n == "read_file") && !toolResultSignalsFailure(tr) {
+					fsTools++
+				}
+			}
+			dr.RecordEvent("verifier_evidence_recovery_declined", "warning",
+				"verifier evidence recovery found no projectable typed evidence",
+				"The verifier flagged a coverage/proof gap, but the runtime had no usable typed evidence to project a grounded answer from, so the turn continued toward retry/terminal handling.",
+				map[string]any{
+					"issue_codes":            verifySummary.IssueCodes,
+					"tool_result_count":      len(guardCtx.ToolResults),
+					"fs_inspection_evidence": fsTools,
+					"tool_names":             names,
+				},
+			)
+			p.storeTurnDiagnostics(ctx, dr)
+		}
 		return result, finalGuardResult, false, verifyRetryDisposition, nil, false
 	}
 	result = recovered
