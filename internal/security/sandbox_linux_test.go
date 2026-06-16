@@ -8,10 +8,37 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/unix"
 )
+
+// outsidePolicyDir returns a temp directory guaranteed to live OUTSIDE the
+// writable roots Landlock always grants. ApplyLandlock unconditionally allows
+// /tmp (so temp files keep working), so an out-of-policy path created under
+// t.TempDir() is spuriously writable whenever TMPDIR is /tmp — as it is on the
+// GitHub ubuntu-latest runner, where it made the "blocked" write succeed and the
+// enforcement test fail. Anchor the out-of-policy path under the working
+// directory (the checked-out package, never /tmp on a runner) instead; skip
+// honestly if even that resolves under /tmp.
+func outsidePolicyDir(t *testing.T) string {
+	t.Helper()
+	base, err := os.Getwd()
+	if err != nil || base == "/tmp" || strings.HasPrefix(base, "/tmp/") {
+		home, herr := os.UserHomeDir()
+		if herr != nil || home == "/tmp" || strings.HasPrefix(home, "/tmp/") {
+			t.Skip("no writable directory outside /tmp available for an out-of-policy Landlock path")
+		}
+		base = home
+	}
+	dir, err := os.MkdirTemp(base, "landlock-outside-")
+	if err != nil {
+		t.Fatalf("create out-of-policy dir: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
+}
 
 // These tests prove that Landlock enforcement actually restricts filesystem
 // access on Linux. Because landlock_restrict_self is irreversible for the life
@@ -87,7 +114,7 @@ func TestLandlockEnforces(t *testing.T) {
 	// Two sibling temp dirs: one is the sole allowed (workspace) root, the
 	// other is outside policy and must become unwritable under Landlock.
 	allowedDir := t.TempDir()
-	outsideDir := t.TempDir()
+	outsideDir := outsidePolicyDir(t)
 	writePath := filepath.Join(allowedDir, "in-policy.txt")
 	blockedPath := filepath.Join(outsideDir, "out-of-policy.txt")
 
@@ -135,7 +162,7 @@ func TestApplyReexecShim(t *testing.T) {
 	landlockAvailableForTest(t)
 
 	allowedDir := t.TempDir()
-	outsideDir := t.TempDir()
+	outsideDir := outsidePolicyDir(t)
 	blockedPath := filepath.Join(outsideDir, "blocked.txt")
 
 	// The target the shim will exec is /bin/sh trying to write outside policy.
