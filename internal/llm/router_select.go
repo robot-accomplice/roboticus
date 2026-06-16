@@ -167,7 +167,6 @@ func assessTargetsForRequest(targets []RouteTarget, req *Request, allowlist, blo
 	}
 	requireTools := req != nil && len(req.Tools) > 0
 	assessments := make([]RouteTargetAssessment, 0, len(targets))
-	roleEligibleToolCapableExists := false
 
 	for _, target := range targets {
 		model := ModelSpecForTarget(target)
@@ -193,9 +192,6 @@ func assessTargetsForRequest(targets []RouteTarget, req *Request, allowlist, blo
 		if roleEligible && requireTools && !toolCapable {
 			reasons = append(reasons, "missing_tool_capability")
 		}
-		if roleEligible && (!requireTools || toolCapable) {
-			roleEligibleToolCapableExists = true
-		}
 		assessments = append(assessments, RouteTargetAssessment{
 			Target:           target,
 			Model:            model,
@@ -207,11 +203,16 @@ func assessTargetsForRequest(targets []RouteTarget, req *Request, allowlist, blo
 
 	for i := range assessments {
 		requestEligible := assessments[i].RoleEligible
-		if requireTools && roleEligibleToolCapableExists {
+		// Always exclude non-tool models from a tool-use turn — even when NO
+		// tool-capable model is role-eligible. Routing tools to a non-tool model
+		// guarantees a "does not support tools" 400 that the framework then
+		// cascades down the chain; failing honestly ("no tool-capable model
+		// available") is strictly better than a guaranteed-400 attempt.
+		if requireTools {
 			requestEligible = requestEligible && assessments[i].ToolCapable
 		}
 		assessments[i].RequestEligible = requestEligible
-		if requireTools && roleEligibleToolCapableExists && assessments[i].RoleEligible && !assessments[i].ToolCapable {
+		if requireTools && assessments[i].RoleEligible && !assessments[i].ToolCapable {
 			assessments[i].ExclusionReasons = appendIfMissing(assessments[i].ExclusionReasons, "missing_tool_capability")
 		}
 	}
