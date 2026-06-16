@@ -220,10 +220,10 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 			Msg("sending inference request")
 
 		start := time.Now()
-		resp, rawResponse, err := completePreparedWithToolRetry(ctx, client, req, pm, inferReq, prepared)
+		resp, rawResponse, requestBody, err := completePreparedWithToolRetry(ctx, client, req, pm, inferReq, prepared)
 		latencyMs := time.Since(start).Milliseconds()
 		if err != nil {
-			recordFailedAttempt(ctx, req, err, pm, cb, trackBreaker, obs, start, parentEventID, rawResponse)
+			recordFailedAttempt(ctx, req, err, pm, cb, trackBreaker, obs, start, parentEventID, rawResponse, requestBody)
 			lastErr = err
 			continue
 		}

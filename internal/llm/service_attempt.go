@@ -121,7 +121,7 @@ func breakerActionForError(err error) breakerAction {
 	}
 }
 
-func recordFailedAttempt(ctx context.Context, req *Request, err error, pm providerModel, cb *CircuitBreaker, trackBreaker bool, obs InferenceObserver, start time.Time, parentEventID string, rawResponse []byte) {
+func recordFailedAttempt(ctx context.Context, req *Request, err error, pm providerModel, cb *CircuitBreaker, trackBreaker bool, obs InferenceObserver, start time.Time, parentEventID string, rawResponse, requestBody []byte) {
 	attemptEndResources := hostresources.Sample(ctx)
 	// Distinguish permanent errors from transient failures.
 	// Credit exhaustion permanently trips the breaker — 402 means
@@ -165,6 +165,16 @@ func recordFailedAttempt(ctx context.Context, req *Request, err error, pm provid
 		if responseJSON != "" {
 			details["provider_response_json"] = responseJSON
 			details["provider_response_truncated"] = responseTruncated
+		}
+		// Attach the EXACT request bytes that failed so the failure record is
+		// self-contained for RCA (Rule 14): a framework-built invalid request
+		// (orphaned tool_calls, an un-normalized tool schema, an incompatible
+		// tool_choice) is provable from this one event without joining back to the
+		// model_attempt_started event — which, after a no-tools retry, holds the
+		// original request rather than the re-prepared one that actually failed.
+		if requestJSON, requestTruncated := traceEnvelopeValue(requestBody); requestJSON != "" {
+			details["provider_request_json"] = requestJSON
+			details["provider_request_truncated"] = requestTruncated
 		}
 		eventDescription := "One model attempt failed, so the system will try another option."
 		if req.NoEscalate {
@@ -270,8 +280,12 @@ func recordAttemptStarted(ctx context.Context, obs InferenceObserver, pm provide
 // no-escalate (direct measurement) requests that the provider rejects due to
 // unsupported structured tools, retries the same target once without tools so
 // the benchmark measures the model instead of a pre-call eligibility failure.
+// It returns the request body that produced the returned result so a failed
+// attempt's diagnostic record carries the EXACT bytes the provider rejected —
+// in the no-tools retry case that is the re-prepared body, not the original.
 // Behavior-preserving extraction from completeWithFallback.
-func completePreparedWithToolRetry(ctx context.Context, client *Client, req *Request, pm providerModel, inferReq Request, prepared *preparedRequest) (*Response, []byte, error) {
+func completePreparedWithToolRetry(ctx context.Context, client *Client, req *Request, pm providerModel, inferReq Request, prepared *preparedRequest) (*Response, []byte, []byte, error) {
+	requestBody := prepared.body
 	resp, rawResponse, err := client.completePrepared(ctx, prepared, inferReq.Model, inferReq.ModelCallTimeout)
 	if err != nil && req.NoEscalate && len(inferReq.Tools) > 0 && requestRejectedUnsupportedTools(err, rawResponse) {
 		log.Info().Str("provider", pm.provider).Str("model", pm.model).Int("tools", len(inferReq.Tools)).Msg("provider rejected structured tools during direct measurement; retrying same target without tools")
@@ -279,11 +293,12 @@ func completePreparedWithToolRetry(ctx context.Context, client *Client, req *Req
 		retryReq.Tools = nil
 		retryPrepared, prepErr := client.prepareRequest(&retryReq, false)
 		if prepErr != nil {
-			return resp, nil, prepErr
+			return resp, nil, requestBody, prepErr
 		}
+		requestBody = retryPrepared.body
 		resp, rawResponse, err = client.completePrepared(ctx, retryPrepared, retryReq.Model, retryReq.ModelCallTimeout)
 	}
-	return resp, rawResponse, err
+	return resp, rawResponse, requestBody, err
 }
 
 // prepareInferenceAttempt builds the per-provider inference request, applies
