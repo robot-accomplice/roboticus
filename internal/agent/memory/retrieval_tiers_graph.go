@@ -219,22 +219,39 @@ func detectGraphTraversalIntent(query string) graphTraversalIntent {
 func graphMatchedEntities(query string, facts []graphFactRow) []string {
 	lower := strings.ToLower(query)
 	seen := make(map[string]struct{})
-	var entities []string
+	type matchedEntity struct {
+		name string
+		pos  int // index where the entity name appears in the query
+	}
+	var matches []matchedEntity
 	for _, fact := range facts {
 		for _, entity := range []string{fact.Subject, fact.Object} {
 			if entity == "" {
 				continue
 			}
 			entityLower := strings.ToLower(entity)
-			if !strings.Contains(lower, entityLower) {
+			pos := strings.Index(lower, entityLower)
+			if pos < 0 {
 				continue
 			}
 			if _, ok := seen[entityLower]; ok {
 				continue
 			}
 			seen[entityLower] = struct{}{}
-			entities = append(entities, entity)
+			matches = append(matches, matchedEntity{name: entity, pos: pos})
 		}
+	}
+	// Order endpoints by where they appear in the QUERY, not by the facts' DB
+	// order. Facts arrive ordered by updated_at (SQLite second precision); when
+	// seed/ingest writes straddle a one-second boundary their order flips, which
+	// reversed the synthesized path direction non-deterministically across hosts
+	// (a Windows CI runner produced "Postgres --uses--> ... --> Billing Service"
+	// where macOS/Linux produced the forward path). Query order is stable and
+	// matches the user's phrasing ("path between A and B" travels A -> B).
+	sort.SliceStable(matches, func(i, j int) bool { return matches[i].pos < matches[j].pos })
+	entities := make([]string, len(matches))
+	for i, m := range matches {
+		entities[i] = m.name
 	}
 	return entities
 }

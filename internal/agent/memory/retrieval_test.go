@@ -307,6 +307,27 @@ func TestRetrieveKnowledgeFactEvidence_GraphPathBetweenEntities(t *testing.T) {
 	}
 }
 
+// TestGraphMatchedEntities_OrdersByQueryNotFactsOrder pins the fix for a path-
+// direction flake: the synthesized graph path must follow the entities' order in
+// the QUERY, not the facts' DB order. Facts arrive ordered by updated_at (SQLite
+// second precision), so when seed/ingest writes straddle a one-second boundary
+// the fact order flips and the path reversed non-deterministically (a Windows CI
+// runner produced "Postgres -> ... -> Billing Service" where macOS/Linux produced
+// the forward path). Here the Postgres-bearing fact is deliberately FIRST — the
+// reversed order — and the endpoints must still come out in query order.
+func TestGraphMatchedEntities_OrdersByQueryNotFactsOrder(t *testing.T) {
+	query := "what path connects Billing Service and Postgres?"
+	facts := []graphFactRow{
+		{Subject: "Ledger Service", Relation: "uses", Object: "Postgres"},
+		{Subject: "Billing Service", Relation: "depends_on", Object: "Ledger Service"},
+	}
+	got := graphMatchedEntities(query, facts)
+	want := []string{"Billing Service", "Postgres"}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("graphMatchedEntities = %v, want %v (must follow query order, not facts order)", got, want)
+	}
+}
+
 func TestRetrieveKnowledgeFactEvidence_GraphImpactTraversesReverseDependencies(t *testing.T) {
 	store := testutil.TempStore(t)
 	ctx := context.Background()
