@@ -37,7 +37,7 @@ func (c *Client) marshalOpenAIResponsesWithMessages(req *Request, msgs []map[str
 			return nil, core.WrapError(core.ErrLLM, "provider tool schema normalization failed", err)
 		}
 		payload["tools"] = tools
-		payload["tool_choice"] = c.openAICompatibleToolChoice(req.ToolChoice)
+		payload["tool_choice"] = c.openAICompatibleToolChoice(req.ToolChoice, req.Model)
 	}
 	if req.Stream {
 		payload["stream"] = true
@@ -45,16 +45,36 @@ func (c *Client) marshalOpenAIResponsesWithMessages(req *Request, msgs []map[str
 	return json.Marshal(payload)
 }
 
-func (c *Client) openAICompatibleToolChoice(choice ToolChoice) string {
+func (c *Client) openAICompatibleToolChoice(choice ToolChoice, model string) string {
 	switch choice {
 	case ToolChoiceRequired:
-		if c.provider != nil && (c.provider.Format == FormatOllama || c.provider.Behavior.RejectRequiredToolChoice) {
+		providerRejects := c.provider != nil && (c.provider.Format == FormatOllama || c.provider.Behavior.RejectRequiredToolChoice)
+		if providerRejects || modelRejectsRequiredToolChoice(model) {
 			return string(ToolChoiceAuto)
 		}
 		return string(ToolChoiceRequired)
 	default:
 		return string(ToolChoiceAuto)
 	}
+}
+
+// modelRejectsRequiredToolChoice reports whether a model rejects
+// tool_choice=required. Reasoner/"thinking" models (deepseek-reasoner, *-r1, the
+// OpenAI o1/o3 family) reject it at the API boundary ("does not support this
+// tool_choice") — sending it is a framework-built invalid request. Downgrade to
+// auto for them: they can still call tools, just not under a forced choice. This
+// models a real, stable model-class capability, parallel to modelSupportsTools.
+func modelRejectsRequiredToolChoice(model string) bool {
+	m := strings.ToLower(strings.TrimSpace(model))
+	if strings.Contains(m, "reasoner") || strings.Contains(m, "-r1") {
+		return true
+	}
+	base := m
+	if i := strings.LastIndex(base, "/"); i >= 0 {
+		base = base[i+1:]
+	}
+	return base == "o1" || base == "o3" ||
+		strings.HasPrefix(base, "o1-") || strings.HasPrefix(base, "o3-")
 }
 
 func openAIResponsesContent(content any) any {

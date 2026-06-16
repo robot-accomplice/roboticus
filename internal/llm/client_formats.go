@@ -35,7 +35,7 @@ func (c *Client) marshalOpenAICompatibleWithMessages(req *Request, msgs []map[st
 			return nil, core.WrapError(core.ErrLLM, "provider tool schema normalization failed", err)
 		}
 		payload["tools"] = tools
-		payload["tool_choice"] = c.openAICompatibleToolChoice(req.ToolChoice)
+		payload["tool_choice"] = c.openAICompatibleToolChoice(req.ToolChoice, req.Model)
 	}
 	if len(req.Stop) > 0 {
 		payload["stop"] = req.Stop
