@@ -140,9 +140,10 @@ func recordFailedAttempt(ctx context.Context, req *Request, err error, pm provid
 			// loud as a framework bug instead.
 			log.Error().Err(err).Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("framework contract error (invalid request the framework built) — provider is healthy; breaker NOT tripped, fix the request shape")
 		default:
-			if errors.Is(err, core.ErrUnauthorized) {
-				log.Warn().Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("provider unauthorized — breaker recording failure (will auto-recover after cooldown)")
-			}
+			// Transient/auth/5xx/network: count against provider health. Auth (401)
+			// auto-recovers via cooldown; its cause is recorded by the observer's
+			// classifyInferenceError (provider_authentication_failure), so no special
+			// branch is needed here just to log the same RecordFailure outcome.
 			cb.RecordFailure()
 		}
 	}
