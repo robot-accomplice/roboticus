@@ -88,6 +88,39 @@ func (s *Service) finalizeSuccessfulAttempt(ctx context.Context, req *Request, r
 // permanent credit exhaustion from transient/auth failures. Behavior-preserving
 // extraction from completeWithFallback's error path; the caller still owns
 // lastErr assignment and the loop continue.
+// breakerAction is how a failed inference attempt should affect the provider's
+// circuit breaker.
+type breakerAction int
+
+const (
+	breakerRecordFailure      breakerAction = iota // counts against provider health (transient/auth/5xx/network)
+	breakerRecordCreditError                       // permanent trip — 402: the account genuinely can't pay
+	breakerSkipFrameworkError                      // our malformed request; the provider is healthy
+)
+
+// breakerActionForError decides whether a failed attempt counts against the
+// provider's circuit breaker. A framework contract violation — an invalid_request
+// the framework itself built (tool_calls pairing, tool schema, tool_choice, a
+// tool-use turn routed to a non-tool model, oversized context) — must NOT trip the
+// breaker: the provider is healthy and correctly rejected OUR request. Penalizing
+// it sidelines a healthy, funded provider and cascades the identical guaranteed-400
+// request down the fallback chain (RCA: a continuity answer was lost to a moonshot
+// 400 after deepseek's breaker tripped on framework-authored 400s). Such errors
+// must be surfaced loud as framework bugs, not counted as provider unhealth.
+func breakerActionForError(err error) breakerAction {
+	if err == nil {
+		return breakerRecordFailure
+	}
+	switch {
+	case errors.Is(err, core.ErrCreditExhausted):
+		return breakerRecordCreditError
+	case ProviderContractErrorSignature(err.Error()):
+		return breakerSkipFrameworkError
+	default:
+		return breakerRecordFailure
+	}
+}
+
 func recordFailedAttempt(ctx context.Context, req *Request, err error, pm providerModel, cb *CircuitBreaker, trackBreaker bool, obs InferenceObserver, start time.Time, parentEventID string, rawResponse []byte) {
 	attemptEndResources := hostresources.Sample(ctx)
 	// Distinguish permanent errors from transient failures.
@@ -96,13 +129,20 @@ func recordFailedAttempt(ctx context.Context, req *Request, err error, pm provid
 	// Auth errors (401) use normal failure recording — API keys can
 	// be added or rotated, so these should auto-recover via cooldown.
 	if trackBreaker {
-		if errors.Is(err, core.ErrCreditExhausted) {
+		switch breakerActionForError(err) {
+		case breakerRecordCreditError:
 			cb.RecordCreditError()
 			log.Error().Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("provider credit exhausted — circuit breaker tripped permanently")
-		} else if errors.Is(err, core.ErrUnauthorized) {
-			cb.RecordFailure()
-			log.Warn().Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("provider unauthorized — breaker recording failure (will auto-recover after cooldown)")
-		} else {
+		case breakerSkipFrameworkError:
+			// WE built a malformed request; the provider correctly rejected it. Do
+			// not penalize a healthy provider's breaker (that sidelines a funded
+			// provider and cascades the same guaranteed-400 down the chain). Fail
+			// loud as a framework bug instead.
+			log.Error().Err(err).Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("framework contract error (invalid request the framework built) — provider is healthy; breaker NOT tripped, fix the request shape")
+		default:
+			if errors.Is(err, core.ErrUnauthorized) {
+				log.Warn().Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("provider unauthorized — breaker recording failure (will auto-recover after cooldown)")
+			}
 			cb.RecordFailure()
 		}
 	}

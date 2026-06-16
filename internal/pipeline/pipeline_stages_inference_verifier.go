@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"roboticus/internal/core"
+	"roboticus/internal/llm"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -115,7 +116,16 @@ func (p *Pipeline) executeVerifierRetry(ctx context.Context, cfg Config, session
 	session.AddSystemMessage(retryPlan.Message)
 	retryContent, retryTurns, retryErr := p.executor.RunLoop(ctx, session)
 	if retryErr != nil {
-		log.Debug().Err(retryErr).Msg("verifier retry inference failed, using pre-verifier result")
+		// Fail loud, not a debug-swallow: this retry error frequently carries a
+		// framework defect (an invalid_request the framework itself built, or a
+		// routing miss) that must be visible, not buried at debug. Preserve the
+		// pre-retry answer below (canned prose is worse), but surface the cause at
+		// warn and distinguish a framework contract error from a real provider fault.
+		if llm.ProviderContractErrorSignature(retryErr.Error()) {
+			log.Warn().Err(retryErr).Str("session", session.ID).Msg("verifier retry failed on a FRAMEWORK contract error (a malformed request the framework built) — preserving the pre-retry answer; fix the request shape, do not blame the model or provider")
+		} else {
+			log.Warn().Err(retryErr).Str("session", session.ID).Msg("verifier retry inference failed (provider/runtime error) — preserving the pre-retry answer")
+		}
 		if dr != nil {
 			dr.RecordEvent("verifier_retry_failed", "error",
 				"verifier retry failed before a valid final answer was produced",
