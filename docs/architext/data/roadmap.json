@@ -271,17 +271,18 @@
   },
   {
    "id": "codebase-knowledge-graph-tree-sitter",
-   "title": "Tree-sitter code knowledge graph for structural codebase navigation",
-   "summary": "Investigate a persistent, tree-sitter-parsed knowledge graph of the agent's working codebase — functions, classes, call chains, imports, HTTP routes, cross-module links — stored in SQLite and queried structurally instead of grep/read. Prior art the team flagged: arXiv 2603.27277 'Codebase-Memory: Tree-Sitter-Based Knowledge Graphs for LLM Code Exploration via MCP' (DeusData/codebase-memory-mcp, 158 languages, single static binary, ~10x fewer tokens / 2.1x fewer tool calls at 83% vs 92% answer quality) and a similar GitHub project (e.g. Phoenixrr2113/codebase-graph: tree-sitter + vector/reranker retrieval + bitemporal knowledge). STRONG FIT FOR ROBOTICUS: the graph-retrieval seam already exists (internal/agent/memory/retrieval_tiers_graph.go — knowledge_facts with path-between-entities + impact-chain traversal over SQLite), MCP is already integrated, and Architext is an adjacent hand-authored architecture graph this could auto-populate at code level. Scope a spike: a tree-sitter extractor that lands code symbols/edges into the existing knowledge-graph tier, exposed as agent tools (and/or an MCP server), so roboticus coding turns navigate by structural query rather than file-by-file reads — cutting token + tool-call cost on large repos. Decide build-vs-adopt (wrap an existing MCP server vs. native extractor) in the spike.",
+   "title": "Code knowledge graph for structural codebase navigation (evaluate adopting Gortex)",
+   "summary": "Investigate a persistent, tree-sitter-parsed knowledge graph of the agent's working codebase — symbols, call chains, blast-radius/impact, imports, API contracts (HTTP/gRPC/GraphQL/Kafka) — queried structurally instead of grep/read, cutting token + tool-call cost on large repos. The team flagged arXiv:2603.27277 'Codebase-Memory' and, as the corresponding project, github.com/zzet/gortex — which is a strong ADOPT candidate, not just prior art: Gortex is written in Go (matching roboticus), ships an MCP server with 100+ tools (symbol lookup, call chains, blast radius, cross-repo resolution), supports 257 languages, indexes the Linux kernel (1.6M nodes) in ~3 min, claims up to 50x fewer tokens, embeds GloVe-50d semantic search, and is Apache-2.0. Because roboticus is already an MCP CLIENT, the low-effort path is to wire Gortex as an MCP server and expose its code-graph tools to coding turns; a deeper path reuses its Go graph engine or lands its symbol/edge extraction into roboticus's existing knowledge-graph tier (internal/agent/memory/retrieval_tiers_graph.go: path-between-entities + impact chains over SQLite) and could auto-populate Architext at code level. Scope a build-vs-adopt spike: evaluate Gortex-as-MCP-server first (licensing, footprint, daemon/security fit with the sidecar-supervisor model), then decide whether to adopt, wrap, or build native.",
    "kind": "feature",
    "status": "planned",
    "priority": "medium",
    "section": "Code intelligence",
    "dateAdded": "2026-06-16T00:00:00Z",
    "evidence": [
-    "internal/agent/memory/retrieval_tiers_graph.go (existing knowledge-graph tier: path-between-entities, impact chains — natural insertion point)",
+    "github.com/zzet/gortex (Go, tree-sitter, MCP server 100+ tools, 257 langs, Apache-2.0 — adopt candidate)",
     "arXiv:2603.27277 — Codebase-Memory: Tree-Sitter knowledge graphs for LLM code exploration via MCP",
-    "github.com/DeusData/codebase-memory-mcp ; github.com/Phoenixrr2113/codebase-graph (prior-art impls)"
+    "internal/agent/memory/retrieval_tiers_graph.go (existing knowledge-graph tier — deeper-integration insertion point)",
+    "internal/mcp (roboticus is already an MCP client — Gortex-as-MCP-server is the low-effort path)"
    ]
   }
  ]
