@@ -292,6 +292,10 @@ SOURCE_ROOT = Path(os.environ.get("SOAK_SOURCE_ROOT", str(Path.home() / ".roboti
 BOOTSTRAP_ROOT = Path(os.environ.get("SOAK_BOOTSTRAP_ROOT", str(Path.home() / ".roboticus"))).expanduser()
 REPO_ROOT = Path(os.environ.get("SOAK_REPO_ROOT", str(Path(__file__).resolve().parents[1]))).resolve()
 SERVER_START_TIMEOUT = int(os.environ.get("SOAK_SERVER_START_TIMEOUT", "90"))
+# Seconds to wait, after server health, for the bundled embedder sidecar to
+# provision its GGUF, spawn llama-server, load the model, validate vectors, and
+# bind. Only enforced when embedding_engine='bundled'.
+SIDECAR_BIND_TIMEOUT = int(os.environ.get("SOAK_SIDECAR_BIND_TIMEOUT", "180"))
 KEEP_ISOLATED_ROOT = os.environ.get("SOAK_KEEP_ISOLATED_ROOT", "0") == "1"
 REQUEST_HEARTBEAT_SECONDS = int(os.environ.get("SOAK_REQUEST_HEARTBEAT_SECONDS", "30"))
 HEALTH_HEARTBEAT_SECONDS = int(os.environ.get("SOAK_HEALTH_HEARTBEAT_SECONDS", "10"))
@@ -634,6 +638,60 @@ def wait_for_health(base_url: str, timeout_s: int) -> Dict[str, object]:
     raise RuntimeError(f"managed server not healthy within {timeout_s}s: {last_err}")
 
 
+# Server-log markers for the bundled embedder sidecar lifecycle (must match the
+# log messages in internal/daemon/embedder_sidecar.go).
+SIDECAR_BOUND_MARKER = "bundled embedder sidecar validated"
+SIDECAR_FALLBACK_MARKERS = (
+    "is not provisioned; staying on the config-resolved embedder",
+    "embedder GGUF provisioning failed",
+    "failed embedding validation; NOT binding",
+    "bundled embedder sidecar unavailable; rebound embedder",
+)
+
+
+def config_uses_bundled_embedder(config_path: Path) -> bool:
+    try:
+        text = config_path.read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return re.search(r"(?m)^\s*embedding_engine\s*=\s*['\"]bundled['\"]", text) is not None
+
+
+def assert_bundled_sidecar_bound(config_path: Path, server_log: Path, timeout_s: int) -> None:
+    """Fail loud if the config selects the bundled embedder but the sidecar did
+    not actually bind. Without this gate, a sidecar that never provisioned or
+    failed validation silently degrades to the config-resolved embedder
+    (Ollama/n-gram) and the soak passes as if it had validated the sidecar — the
+    exact false-green this re-run exists to prevent (Rule 13: fail loud). The
+    sidecar binds asynchronously after server health (provision GGUF, spawn
+    llama-server, load model, validate vectors), so poll the server log."""
+    if not config_uses_bundled_embedder(config_path):
+        log_line("[behavior-soak] embedding_engine != bundled; sidecar bind guard skipped")
+        return
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        try:
+            text = server_log.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            text = ""
+        if SIDECAR_BOUND_MARKER in text:
+            log_line("[behavior-soak] bundled embedder sidecar bound — validating against the real sidecar")
+            return
+        for marker in SIDECAR_FALLBACK_MARKERS:
+            if marker in text:
+                raise RuntimeError(
+                    "bundled embedder selected but the sidecar did NOT bind "
+                    f"(server log: {marker!r}). Refusing to run an embedder-validation "
+                    "soak against a fallback embedder. Provision the llama-server binary "
+                    "and GGUF into the source home's embedder/ directory."
+                )
+        time.sleep(2.0)
+    raise RuntimeError(
+        f"bundled embedder sidecar did not bind within {timeout_s}s "
+        f"(no {SIDECAR_BOUND_MARKER!r} in {server_log}); refusing to validate against a fallback embedder."
+    )
+
+
 def ensure_free_port(host: str, port: int) -> None:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.settimeout(0.5)
@@ -768,6 +826,34 @@ def copy_provider_sidecars(source_root: Path, isolated_root: Path) -> None:
         copy_if_exists(source_root / name, isolated_root / name)
 
 
+def copy_embedder_sidecar(source_root: Path, isolated_root: Path) -> None:
+    """Propagate the bundled embedder sidecar into the isolated home.
+
+    The embedder binary lives at <InstanceDir>/embedder/bin/llama-server and the
+    pinned GGUF at <InstanceDir>/embedder/<file>.gguf, where InstanceDir is the
+    db-path directory. Without copying these, an isolated server with
+    embedding_engine='bundled' finds no llama-server, logs "staying on the
+    config-resolved embedder", and silently validates Ollama/n-gram instead of
+    the bundled sidecar — a false green. symlinks=True preserves a dev symlink to
+    a system llama-server (whose libs resolve via its own rpath) while copying a
+    real bundled binary + sibling libs verbatim in production. The large GGUF is
+    symlinked (SHA-verified by ProvisionGGUF on the server side) to avoid a
+    per-run copy or re-download.
+    """
+    src_embedder = source_root / "embedder"
+    src_bin = src_embedder / "bin"
+    if src_bin.is_dir():
+        dst_bin = isolated_root / "embedder" / "bin"
+        dst_bin.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(src_bin, dst_bin, symlinks=True, dirs_exist_ok=True)
+    if src_embedder.is_dir():
+        for gguf in src_embedder.glob("*.gguf"):
+            dst = isolated_root / "embedder" / gguf.name
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if not dst.exists():
+                os.symlink(gguf, dst)
+
+
 def ensure_dev_source_root() -> None:
     """Validate the managed source root without touching production state."""
     if SERVER_MODE == "external":
@@ -831,6 +917,7 @@ def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, hos
         else:
             config_path = create_fresh_default_config(isolated_root.parent, isolated_root)
     copy_provider_sidecars(source_root, isolated_root)
+    copy_embedder_sidecar(source_root, isolated_root)
 
     db_path = isolated_root / "state.db"
     workspace_path = isolated_root / "workspace"
@@ -1421,6 +1508,7 @@ def prepare_managed_server() -> Optional[ManagedServer]:
     )
     atexit.register(cleanup_managed_server, managed)
     wait_for_health(BASE_URL, SERVER_START_TIMEOUT)
+    assert_bundled_sidecar_bound(managed.config_path, managed.server_log, SIDECAR_BIND_TIMEOUT)
     seed_isolated_scheduler_fixtures(managed.db_path)
     seed_isolated_memory_fixtures(managed.db_path)
     if CLEAR_CACHE:
