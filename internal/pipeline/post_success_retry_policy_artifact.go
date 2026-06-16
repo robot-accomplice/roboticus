@@ -124,6 +124,9 @@ func projectReplyOnlyLiteralResult(content string, ctx *GuardContext) (string, b
 }
 
 func replyOnlyLiteralCased(prompt string) string {
+	if promptDirectiveIsUntrusted(prompt, replyOnlyLiteralRe) {
+		return ""
+	}
 	matches := replyOnlyLiteralRe.FindStringSubmatch(prompt)
 	if len(matches) < 2 {
 		return ""

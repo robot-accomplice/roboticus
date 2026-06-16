@@ -30,6 +30,23 @@ func buildSubagentsSnapshot(state *AppState) TopicSnapshotFunc {
 	}
 }
 
+// buildTaskBoardSnapshot returns the snapshot generator for the agent task board
+// topic. It groups the durable tasks table into lanes (Agent Work | Durable) x
+// status columns, bounded to BoardServerWindowDays of terminal history so the
+// live payload stays small; finer age + source filtering happens client-side.
+func buildTaskBoardSnapshot(state *AppState) TopicSnapshotFunc {
+	return func() any {
+		repo := db.NewTaskBoardRepository(state.Store)
+		snap, err := repo.BoardSnapshot(context.Background(), db.BoardFilters{
+			CompletedMaxAgeDays: db.BoardServerWindowDays,
+		})
+		if err != nil {
+			return db.BoardSnapshot{Lanes: []db.BoardLane{}, Sources: []string{}}
+		}
+		return snap
+	}
+}
+
 // buildAgencySnapshot returns the snapshot generator for the agency topic.
 func buildAgencySnapshot(state *AppState) TopicSnapshotFunc {
 	return func() any {

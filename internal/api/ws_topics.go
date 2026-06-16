@@ -43,6 +43,8 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 
 	snapshots[TopicAgency] = buildAgencySnapshot(state)
 
+	snapshots[TopicTaskBoard] = buildTaskBoardSnapshot(state)
+
 	snapshots[TopicWorkspace] = buildWorkspaceSnapshot(state)
 
 	snapshots[TopicSessions] = buildSessionsSnapshot(state)

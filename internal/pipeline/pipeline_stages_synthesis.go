@@ -144,7 +144,7 @@ func synthesizePipelineResultFromToolObservations(session *Session) string {
 }
 
 func projectCountOnlyResultFromToolEvidence(content string, ctx *GuardContext) (string, bool) {
-	if ctx == nil || !countOnlyContractRe.MatchString(ctx.UserPrompt) || isFutureScopedOutputContract(ctx.UserPrompt) {
+	if ctx == nil || !countOnlyContractRequested(ctx.UserPrompt) || isFutureScopedOutputContract(ctx.UserPrompt) {
 		return content, false
 	}
 	if bareDigitsRe.MatchString(strings.TrimSpace(content)) {

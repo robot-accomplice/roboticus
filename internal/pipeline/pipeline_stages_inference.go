@@ -165,6 +165,17 @@ func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, ses
 	// Post-turn embedding ingest + context checkpoint (background).
 	p.PostTurnIngest(ctx, session, turnID, result)
 
+	// Post-turn work-output task capture (background): if this turn produced a
+	// work product (artifact/state-change/outbound action, by OperationClass),
+	// record it on the Agent Task Tracking Board as terminal Done/Failed with the
+	// turn duration. Observational only — never affects the turn outcome.
+	// Shortcut/cache turns never reach this path.
+	turnStart := time.Now()
+	if tr != nil {
+		turnStart = tr.start
+	}
+	p.maybeCaptureWorkOutputTask(session, result, turnStart)
+
 	// Nickname refinement (background, tracked by worker pool).
 	if cfg.NicknameRefinement && session.TurnCount() >= 4 && p.refiner != nil {
 		sess := session

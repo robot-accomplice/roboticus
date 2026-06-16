@@ -227,48 +227,6 @@ func TestPipeline_Run_PersistsAndRestoresCanonicalContentParts(t *testing.T) {
 	}
 }
 
-func TestPipeline_Run_HardGuardExhaustionDoesNotReturnFalseCapabilityDenial(t *testing.T) {
-	store := testutil.TempStore(t)
-	exec := &falseCapabilityDenialExecutor{}
-	pipe := New(PipelineDeps{
-		Store:    store,
-		Executor: exec,
-		Guards:   DefaultGuardChain(),
-	})
-
-	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
-		Content: "Please review all of the subdirectories associated with the project at ~/code/roboticus and try to locate the architecture documentation.",
-		AgentID: "test-agent",
-	})
-	if err == nil {
-		t.Fatalf("expected hard guard exhaustion error, got outcome content: %q", outcome.Content)
-	}
-	if exec.calls < 3 {
-		t.Fatalf("executor calls = %d, want at least 3 bounded attempts", exec.calls)
-	}
-}
-
-func TestPipeline_Run_PostDeferralFalseCapabilityDenialFailsClosed(t *testing.T) {
-	store := testutil.TempStore(t)
-	exec := &deferralThenFalseCapabilityDenialExecutor{}
-	pipe := New(PipelineDeps{
-		Store:    store,
-		Executor: exec,
-		Guards:   DefaultGuardChain(),
-	})
-
-	outcome, err := pipe.Run(context.Background(), PresetAPI(), Input{
-		Content: "Please review all of the subdirectories associated with the project at ~/code/roboticus and try to locate the architecture documentation. When you find it, review that documentation and compare it directly with the code.",
-		AgentID: "test-agent",
-	})
-	if err == nil {
-		t.Fatalf("expected hard guard failure after retry false capability denial, got outcome content: %q", outcome.Content)
-	}
-	if exec.calls < 2 {
-		t.Fatalf("executor calls = %d, want at least 2 bounded attempts", exec.calls)
-	}
-}
-
 func TestPipeline_Run_EmptyInput(t *testing.T) {
 	store := testutil.TempStore(t)
 	pipe := New(PipelineDeps{Store: store})

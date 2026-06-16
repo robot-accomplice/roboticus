@@ -327,8 +327,14 @@ func TestGuardExhaustionIsArtifactProofGap_IgnoresSelectedWriteToolWithoutArtifa
 	if guardExhaustionIsArtifactProofGap(result, ctx) {
 		t.Fatal("guardExhaustionIsArtifactProofGap = true, want false for non-artifact correction turn")
 	}
-	if blocked, ok := blockedOutcomeForGuardExhaustion(result, ctx); ok {
-		t.Fatalf("blockedOutcomeForGuardExhaustion returned %q, want no artifact blocked outcome", blocked)
+	// This turn must not be presented as a failed FILE WRITE — it is a correction
+	// continuation that the recovery path handles before blocked-outcome is ever
+	// reached in the real pipeline. blockedOutcomeForGuardExhaustion is the total
+	// fail-closed last resort (task_deferral is fail-closed), so it may return an
+	// honest contract blocker here when called in isolation; it must never be the
+	// artifact file-write message.
+	if blocked, _ := blockedOutcomeForGuardExhaustion(result, ctx); strings.Contains(blocked, "file write") {
+		t.Fatalf("blockedOutcomeForGuardExhaustion returned the artifact file-write blocker %q for a non-artifact turn", blocked)
 	}
 }
 

@@ -26,7 +26,7 @@ func (p *Pipeline) runVerifierPass(ctx context.Context, cfg Config, session *Ses
 	if !verifyResult.Passed && guardExhaustedBlocked {
 		verifyRetryDisposition = RetryDisposition{
 			Allow:  false,
-			Reason: "turn already reached a truthful artifact-proof blocker after bounded guard retries",
+			Reason: "turn already reached a truthful hard-contract blocker after bounded guard retries",
 		}
 	}
 	if !verifyResult.Passed && session.LastAssistantPhase() == "reflect" {
@@ -225,6 +225,21 @@ func (p *Pipeline) recoverVerifierFromEvidence(ctx context.Context, session *Ses
 					fsTools++
 				}
 			}
+			// Session role sequence + the last-user boundary: pins WHETHER any
+			// role="tool" evidence reached the session the recovery reads, and where
+			// currentTurnToolResults starts scanning.
+			msgs := session.Messages()
+			roles := make([]string, 0, len(msgs))
+			lastUser, toolMsgs := -1, 0
+			for i, m := range msgs {
+				roles = append(roles, m.Role)
+				if m.Role == "user" {
+					lastUser = i
+				}
+				if m.Role == "tool" {
+					toolMsgs++
+				}
+			}
 			dr.RecordEvent("verifier_evidence_recovery_declined", "warning",
 				"verifier evidence recovery found no projectable typed evidence",
 				"The verifier flagged a coverage/proof gap, but the runtime had no usable typed evidence to project a grounded answer from, so the turn continued toward retry/terminal handling.",
@@ -233,6 +248,10 @@ func (p *Pipeline) recoverVerifierFromEvidence(ctx context.Context, session *Ses
 					"tool_result_count":      len(guardCtx.ToolResults),
 					"fs_inspection_evidence": fsTools,
 					"tool_names":             names,
+					"session_roles":          roles,
+					"session_tool_msgs":      toolMsgs,
+					"last_user_index":        lastUser,
+					"session_msg_count":      len(msgs),
 				},
 			)
 			p.storeTurnDiagnostics(ctx, dr)

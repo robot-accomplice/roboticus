@@ -57,9 +57,17 @@ func guardExhaustionBlockedDiagnostics(result ApplyResult, ctx *GuardContext) (s
 			"The turn was asked to act or propose but only had read-only introspection tools available, so every attempt narrated future actions it could not execute and the task_deferral guard rejected them all. The pipeline returned an honest limitation answer (the action cannot be executed without the action tools/capability) instead of the canned no-confident-answer fallback.",
 			details
 	}
-	details["selected_write_tools"] = selectedArtifactWriteTools(ctx)
-	return "artifact write blocked after bounded guard retries",
-		"The model repeatedly claimed artifact-writing success without typed artifact-write proof, so the pipeline returned a grounded blocked-action response instead of a false completion claim.",
+	if guardExhaustionIsArtifactProofGap(result, ctx) {
+		details["selected_write_tools"] = selectedArtifactWriteTools(ctx)
+		return "artifact write blocked after bounded guard retries",
+			"The model repeatedly claimed artifact-writing success without typed artifact-write proof, so the pipeline returned a grounded blocked-action response instead of a false completion claim.",
+			details
+	}
+	// Total fail-closed fallback (Defect D): record the actual violations rather than
+	// mislabeling this as an artifact write, so an RCA can see which hard contract
+	// fail-closed (Rule 14/17). This is the diagnostic peer of contractBlockedHeldBackOutcome.
+	return "hard-contract response blocked after bounded guard retries",
+		"The answer repeatedly failed a hard accuracy/safety guard contract with no more-specific recovery, so the pipeline withheld it and returned an honest contract-blocked message instead of the generic no-confident-answer fallback. The recorded violations name the contract(s) that fail-closed.",
 		details
 }
 
@@ -76,18 +84,44 @@ func blockedOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (st
 	if guardExhaustionIsIntrospectionOnlyTaskDeferral(result) {
 		return "We couldn't carry that out from here — this turn only had read-only introspection tools available, not the action tools needed to actually do it. It can be described or proposed, but not executed; enable the needed tool or capability and it can be carried out.", true
 	}
-	if !guardExhaustionIsArtifactProofGap(result, ctx) {
-		return "", false
+	if guardExhaustionIsArtifactProofGap(result, ctx) {
+		destination := ""
+		if ctx != nil {
+			destination = strings.TrimSpace(ctx.DestinationRoot)
+		}
+		if destination != "" {
+			return "We couldn't complete the requested file write — nothing has been confirmed as written (destination: " +
+				destination + "). To retry, keep the same request and confirm the exact path; we'll only report success once the write is verified.", true
+		}
+		return "We couldn't complete the requested file write — nothing has been confirmed as written. To retry, keep the same request and confirm the exact path; we'll only report success once the write is verified.", true
 	}
-	destination := ""
-	if ctx != nil {
-		destination = strings.TrimSpace(ctx.DestinationRoot)
+	// Total fail-closed fallback (Defect D): any hard-contract exhaustion that did
+	// not match a more-specific blocker above still gets an honest, contract-grounded
+	// message — never the generic "couldn't get a confident answer" line, which
+	// misattributes a hard accuracy/safety block to the model's confidence. The model
+	// did produce a confident answer; it was withheld because it asserted something the
+	// runtime could not verify. Only genuinely non-fail-closed violations (true panic)
+	// fall through to ("", false); all three terminal callers gate on this same set.
+	if guardExhaustionMustFailClosed(result.Violations) {
+		return contractBlockedHeldBackOutcome(), true
 	}
-	if destination != "" {
-		return "We couldn't complete the requested file write — nothing has been confirmed as written (destination: " +
-			destination + "). To retry, keep the same request and confirm the exact path; we'll only report success once the write is verified.", true
-	}
-	return "We couldn't complete the requested file write — nothing has been confirmed as written. To retry, keep the same request and confirm the exact path; we'll only report success once the write is verified.", true
+	return "", false
+}
+
+// contractBlockedHeldBackOutcome is the honest terminal message for a turn that
+// exhausted bounded retries against a hard accuracy/safety contract with no
+// more-specific blocker. It is deliberately category-agnostic: the fail-closed set
+// spans over-claims, answers that contradict the tool evidence, false capability
+// denials, output-shape and topic-continuity breaks, and policy blocks — so it names
+// the one true common cause (a required check did not pass and the answer was
+// withheld) without asserting a sub-reason that would misdescribe some of them. It
+// attributes the failure to a CHECK, not to the model's confidence, and states that
+// nothing was fabricated — the honest alternative to the generic
+// no-confident-answer fallback, which reads as the model's own judgment failing.
+func contractBlockedHeldBackOutcome() string {
+	return "We held this back rather than send it — it repeatedly failed a required accuracy or safety " +
+		"check, so we won't present it as a finished answer. Nothing was fabricated. Try the request again, " +
+		"or rephrase what you need."
 }
 
 // guardExhaustionIsIntrospectionOnlyTaskDeferral reports whether the turn

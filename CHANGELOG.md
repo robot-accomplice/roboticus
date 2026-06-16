@@ -4,6 +4,22 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Agent Task Tracking Board** — a dashboard board under **Agents → Tasks** surfacing
+  the durable `tasks` table (cron / revenue / agency) plus new conversational
+  *work-output* tasks the agent produces, in three views: **kanban** (Agent Work |
+  Durable lanes × status columns), **list**, and **timeline**. A post-turn pipeline hook
+  records a work-output task when the turn executed a work-product operation — an
+  artifact write, state change, or outbound action, classified by `OperationClass`, not
+  by effort or step count — deduped per originating session and run off the response
+  path (shortcut/cache turns never reach it). Migration 070 adds `tasks.origin_session_id`;
+  a `tasks` WebSocket topic + grouped snapshot feed the UI; source and completed-age
+  filters apply client-side. Built per `docs/plans/2026-06-09-agent-task-tracking-board.md`.
+  *Pending behavioral-soak validation of the new post-turn surface; release sequencing TBD.*
+
 ## [1.2.0] - 2026-06-15
 
 Bundled embedder + autonomous x402 activation, an operator-directed behavioral

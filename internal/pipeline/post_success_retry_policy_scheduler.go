@@ -282,7 +282,7 @@ func inspectionListingOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardCo
 	if strings.TrimSpace(result.RetryReason) != "omitted concrete inspection results from final answer" {
 		return "", false
 	}
-	if countOnlyContractRe.MatchString(ctx.UserPrompt) || replyOnlyLiteral(ctx.UserPrompt) != "" {
+	if countOnlyContractRequested(ctx.UserPrompt) || replyOnlyLiteral(ctx.UserPrompt) != "" {
 		return "", false
 	}
 	entries := inspectionEvidenceEntries(ctx.ToolResults)
