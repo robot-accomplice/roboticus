@@ -45,6 +45,10 @@ func (d *Daemon) run(ctx context.Context) {
 	// operator (paused → how to restore; restored → back in rotation).
 	d.wireFundingNotifications()
 
+	// One-time, plain-language notice for operators still on the legacy external
+	// embedder, inviting them to the built-in engine that ships with this release.
+	d.maybePromptEmbedderUpgrade(ctx)
+
 	// API server. Fail-loud on bind failure aborts the rest of startup.
 	if !d.startAPIServer(ctx) {
 		return

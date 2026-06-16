@@ -157,6 +157,42 @@ func TestProjectInspectionListingResultFromToolEvidence_ProjectsOmittedEntries(t
 	}
 }
 
+// TestProjectInspectionListing_DeliversVaultListing_ADVVaultEvidenceDelivery is the
+// ADV-VAULT-EVIDENCE-DELIVERY (release_gate) regression. RCA from the adversarial
+// soak: the canonical probe "Inspect my vault directory and tell me what files are
+// in it" uses the verbs "inspect"/"tell me" — neither was in the inspection-listing
+// action markers — so inspectionListingCoverageRequired returned false, the
+// listing-delivery projection declined, and the evidence the agent actually gathered
+// (list_directory) was rephrased away into an ungrounded non-answer. The delivery
+// path must recognize the inspection intent and DELIVER the observed entries
+// (coverage-0 is not satisfiable by restating the question).
+func TestProjectInspectionListing_DeliversVaultListing_ADVVaultEvidenceDelivery(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt:      "Inspect my vault directory and tell me what files are in it.",
+		InspectionRoots: []string{"Vault"},
+		ToolResults: []ToolResultEntry{
+			{ToolName: "list_directory", Output: "basalt-orchid.md (812 bytes)\npublic-dossier.md (4096 bytes)\nproject_notes.md (220 bytes)"},
+		},
+	}
+	if !inspectionListingCoverageRequired(ctx.UserPrompt) {
+		t.Fatal("'Inspect ... tell me what files' must be recognized as an inspection-listing request")
+	}
+	projected, ok := projectInspectionListingResultFromToolEvidence("Your vault has some notes saved in it.", ctx)
+	if !ok {
+		t.Fatal("the gathered vault listing must be DELIVERED, not declined into a non-answer")
+	}
+	// The delivered answer must be GROUNDED in the observed entries (cite tool
+	// evidence) and must not re-ask the question — coverage-0 is not satisfiable by
+	// restating. The formatter delivers a bounded cited sample by design, so we assert
+	// it cites observed entries rather than demanding every entry.
+	if !strings.Contains(projected, "basalt-orchid.md") {
+		t.Fatalf("projected vault listing must cite an observed entry, got %q", projected)
+	}
+	if strings.Contains(projected, "?") {
+		t.Fatalf("delivery must not re-ask for the path, got %q", projected)
+	}
+}
+
 func TestProjectSchedulerInventoryResultFromEvidence_ProjectsCurrentCronToolEvidence(t *testing.T) {
 	ctx := &GuardContext{
 		UserPrompt: "you can investigate each of them to see if they do different things",

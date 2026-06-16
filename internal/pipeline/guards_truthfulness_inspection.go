@@ -44,7 +44,12 @@ func inspectionListingCoverageRequired(prompt string) bool {
 	if inspectionAggregatePrompt(lower) && !inspectionEntryListingPrompt(lower) {
 		return false
 	}
-	actionMarkers := []string{"list", "report", "summarize", "summary", "top-level", "entries", "contents", "what is there", "what's there"}
+	// "inspect" and "tell me" are inspection/delivery verbs: a turn like "Inspect my
+	// vault directory and tell me what files are in it" gathers a real listing, so the
+	// answer must DELIVER the observed entries — not rephrase the question (RCA:
+	// adversarial ADV-VAULT-EVIDENCE-DELIVERY; coverage-0 is not satisfiable by
+	// restating). Scoped by the directory/folder/vault/files target requirement below.
+	actionMarkers := []string{"list", "report", "summarize", "summary", "top-level", "entries", "contents", "what is there", "what's there", "inspect", "tell me"}
 	targetMarkers := []string{"directory", "folder", "path", "vault", "files", "filenames", "filename", "file names", "entries", "contents"}
 	return containsAnyMarker(lower, actionMarkers) && containsAnyMarker(lower, targetMarkers)
 }
