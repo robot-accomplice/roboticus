@@ -34,7 +34,7 @@ func TestSplitSentences(t *testing.T) {
 func TestSemanticCompress_ShortContent(t *testing.T) {
 	// Content with ≤2 sentences should be returned as-is.
 	content := "Short response."
-	got := semanticCompress(content)
+	got := extractSalientSentences(content)
 	if got != content {
 		t.Errorf("short content: got %q, want %q", got, content)
 	}
@@ -53,7 +53,7 @@ func TestSemanticCompress_ReducesLength(t *testing.T) {
 		"The guard chain validates all output before delivery.",
 	}
 	content := strings.Join(sentences, " ")
-	got := semanticCompress(content)
+	got := extractSalientSentences(content)
 	if len(got) >= len(content) {
 		t.Errorf("compressed length %d >= original %d", len(got), len(content))
 	}
@@ -67,7 +67,7 @@ func TestSemanticCompress_PreservesFirstSentence(t *testing.T) {
 		"Some filler content here. More filler. " +
 		"Even more filler text. And yet more filler. " +
 		"Additional padding. Extra content. The end."
-	got := semanticCompress(content)
+	got := extractSalientSentences(content)
 	// First sentence should be preserved (positional bonus).
 	if !strings.Contains(got, "main conclusion") {
 		t.Errorf("first sentence not preserved: %q", got)

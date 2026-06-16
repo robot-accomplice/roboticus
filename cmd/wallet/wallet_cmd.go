@@ -11,7 +11,6 @@ import (
 	"roboticus/internal/walletstate"
 	"strings"
 
-	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
 )
 
@@ -143,22 +142,11 @@ func openWalletStore() (*db.Store, func(), error) {
 		}
 		return nil, func() {}, fmt.Errorf("read wallet state database: %w", err)
 	}
-	restoreLogLevel := suppressWalletInfoLogs()
 	store, err := db.Open(dbPath)
-	restoreLogLevel()
 	if err != nil {
 		return nil, func() {}, fmt.Errorf("open wallet state database: %w", err)
 	}
 	return store, func() { _ = store.Close() }, nil
-}
-
-func suppressWalletInfoLogs() func() {
-	previous := zerolog.GlobalLevel()
-	if previous <= zerolog.InfoLevel {
-		zerolog.SetGlobalLevel(zerolog.WarnLevel)
-		return func() { zerolog.SetGlobalLevel(previous) }
-	}
-	return func() {}
 }
 
 func init() {

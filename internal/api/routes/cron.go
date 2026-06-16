@@ -25,7 +25,7 @@ func ListCronJobs(store *db.Store) http.HandlerFunc {
 }
 
 // CreateCronJob creates a new cron job.
-func CreateCronJob(store *db.Store) http.HandlerFunc {
+func CreateCronJob(store *db.Store, configuredAgentID string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Name              string `json:"name"`
@@ -54,6 +54,7 @@ func CreateCronJob(store *db.Store) http.HandlerFunc {
 			DeliveryMode:      req.DeliveryMode,
 			DeliveryChannel:   req.DeliveryChannel,
 			DeliveryRecipient: req.DeliveryRecipient,
+			ConfiguredAgentID: configuredAgentID,
 		})
 		if err != nil {
 			writeCronStateError(w, err)
@@ -66,7 +67,7 @@ func CreateCronJob(store *db.Store) http.HandlerFunc {
 // ListCronRuns returns recent cron run history.
 func ListCronRuns(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		payload, err := cronstate.ReadRunsStrict(r.Context(), store, 50)
+		payload, err := cronstate.ReadRunsStrict(r.Context(), db.QuerierOrNil(store), 50)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to query cron runs")
 			return
@@ -169,7 +170,7 @@ func writeCronStateError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, sql.ErrNoRows), errors.Is(err, cronstate.ErrNotFound):
 		writeError(w, http.StatusNotFound, "cron job not found")
-	case errors.Is(err, cronstate.ErrInvalidJob), errors.Is(err, cronstate.ErrInvalidDeliveryTarget):
+	case errors.Is(err, cronstate.ErrInvalidJob), errors.Is(err, cronstate.ErrInvalidDeliveryTarget), errors.Is(err, db.ErrInvalidCronJob):
 		writeError(w, http.StatusBadRequest, err.Error())
 	default:
 		writeError(w, http.StatusInternalServerError, err.Error())

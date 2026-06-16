@@ -2,25 +2,26 @@ package agency
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"strings"
 
 	"roboticus/internal/core"
 )
 
-type memoryQuerier interface {
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+// memorySource is the narrow, consumer-declared port the memory provider depends
+// on: it receives typed rows, never *sql.Rows or raw SQL.
+type memorySource interface {
+	ProactiveMemory(ctx context.Context) ([]core.AgencyMemoryRow, error)
 }
 
 // MemoryProvider turns durable executive and high-importance memory state into
 // safe proactive candidates. It observes memory only; execution remains
 // policy-gated and pipeline-owned.
 type MemoryProvider struct {
-	q memoryQuerier
+	q memorySource
 }
 
-func NewMemoryProvider(q memoryQuerier) *MemoryProvider {
+func NewMemoryProvider(q memorySource) *MemoryProvider {
 	return &MemoryProvider{q: q}
 }
 
@@ -33,37 +34,14 @@ func (p *MemoryProvider) Candidates(ctx context.Context, cfg core.AgencyConfig) 
 		return nil, nil
 	}
 
-	rows, err := p.q.QueryContext(ctx, `
-SELECT id, session_id, entry_type, content, importance, COALESCE(task_id, ''), created_at
-FROM working_memory
-WHERE entry_type IN ('unresolved_question', 'plan', 'stopping_criteria')
-   OR (importance >= 8 AND created_at <= datetime('now', '-1 day'))
-ORDER BY
-  CASE entry_type
-    WHEN 'unresolved_question' THEN 0
-    WHEN 'plan' THEN 1
-    WHEN 'stopping_criteria' THEN 2
-    ELSE 3
-  END,
-  importance DESC,
-  created_at ASC
-LIMIT 20`)
+	entries, err := p.q.ProactiveMemory(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
 
 	var candidates []CandidateAction
-	for rows.Next() {
-		var id, sessionID, entryType, content, taskID, createdAt string
-		var importance int
-		if err := rows.Scan(&id, &sessionID, &entryType, &content, &importance, &taskID, &createdAt); err != nil {
-			return nil, err
-		}
-		candidates = append(candidates, memoryCandidate(id, sessionID, entryType, content, taskID, importance, createdAt))
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
+	for _, m := range entries {
+		candidates = append(candidates, memoryCandidate(m.ID, m.SessionID, m.EntryType, m.Content, m.TaskID, m.Importance, m.CreatedAt))
 	}
 	return candidates, nil
 }

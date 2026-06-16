@@ -1,5 +1,5 @@
 {
-  "currentReleaseId": "v1-1-6",
+  "currentReleaseId": "v1-2-0",
   "releases": [
     {
       "id": "v1-0-0",
@@ -332,6 +332,94 @@
       "file": "v1-1-1.json"
     },
     {
+      "id": "v1-1-3",
+      "version": "1.1.3",
+      "name": "v1.1.3 injection-security + update/install + CI reuse",
+      "status": "completed",
+      "posture": "shipped",
+      "targetWindow": "Point release; formal cut after pre-ship soak per docs/testing/release-procedure.md",
+      "releasedAt": "2026-06-12T20:18:43Z",
+      "lastUpdated": "2026-06-12T20:25:00Z",
+      "summary": "Security + reliability release centered on the prompt-injection detector, the update/install path, and the CI/release machinery that ships them. SECURITY: FuzzInjectionDetector_Sanitize surfaced an unauthenticated DoS — falsified-not-dismissed (a single input froze Sanitize ~25s); root cause was unbounded NFKC normalization + many regex passes over untrusted input, and Sanitize runs on every inbound message (internal/pipeline/pipeline_run_stages.go), so one oversized message stalled the pipeline. Fixed by capping scanned input at 256KB and treating oversized input as a threat (maximal score / full redaction) before any normalize/regex. Security review of that fix found a second pre-existing bypass: Sanitize did not decode HTML/percent entities before matching (CheckInput did), so entity-encoded injections survived sanitization unredacted and reached the model — fixed by decoding first. UPDATE: compareVersions sorted a prerelease (1.1.2-dev.<sha>) ABOVE its release, so `upgrade all` on a dev build reported up-to-date and never installed the real release (the operator hit exactly this — production stuck on 1.1.2-dev.06be37e8); the comparator is now SemVer-correct so a dev build upgrades. INSTALL: the in-app updater gained --version (install/reinstall/downgrade a specific release) to match install.sh, and install.sh now installs IN PLACE over an existing roboticus on PATH instead of hardcoding /usr/local/bin (which would shadow the self-updated binary). CI/RELEASE: the release preflight reuses CI evidence keyed on the commit git-TREE instead of the commit SHA, so a develop->main promotion merge commit (or a docs-only release artifact) no longer re-runs the full race on code-identical content — this release is the first to exercise it. TEST TRUST: a network-dependent ghola SSRF unit test (unbounded live DNS) was made bounded + injectable + fail-closed, and a class of brittle unit tests that asserted the prose of a docs markdown file was removed (behavior assertions kept; no unit test reads the doc). Every fix proven from recorded state or a reproducer and TDD'd; full module suite green + race detector clean. FORMAL TAG/PUBLISH PENDING the pre-ship behavioral soak. DEFERRED (justified, in roadmap.json): injection-output-cap-fail-loud (oversized model/tool OUTPUT can be scored as blocked and dropped silently — harden the output path separately), and the email inbox-read capability + honest-blocker escape valve (held for v1.1.4: live verification against the Proton bridge + arch docs pending).",
+      "counts": {
+        "features": 2,
+        "bugFixes": 5,
+        "workstreams": 3,
+        "blockers": 0,
+        "complete": 6,
+        "inProgress": 0,
+        "planned": 0,
+        "stretch": 0
+      },
+      "file": "v1-1-3.json"
+    },
+    {
+      "id": "v1-1-4",
+      "version": "1.1.4",
+      "name": "v1.1.4 email inbox-read + honest degradation",
+      "status": "completed",
+      "posture": "shipped",
+      "targetWindow": "Behavioral point release; formal cut after pre-ship soak per docs/testing/release-procedure.md",
+      "releasedAt": "2026-06-13T16:46:49Z",
+      "lastUpdated": "2026-06-13T16:50:00Z",
+      "summary": "Behavioral release that fixes a real production failure from both directions: a turn where the agent, asked to help with a task it lacked the tools for, looped to a canned 'After 6 attempts, we couldn't get an answer we were confident enough to send' instead of being useful. CAPABILITY: Roboticus had email only as a send/receive channel (inbound polling) with no way for the agent to read or summarize a mailbox, so 'summarize my last 10 days of email' was impossible regardless of tool surface. The new read_inbox tool calls a read-only mail.Service.ListRecent (IMAP SINCE date scope, BODY.PEEK so mail is never marked seen, bounded full bodies), registered only when IMAP email is configured; LIVE-VERIFIED end to end against a Proton Bridge (the real config+keystore path read 5 real messages with full bodies, read-only, no state.db touch). HONEST DEGRADATION: RCA from production turn 696abbc9 (turn_diagnostics/turn_diagnostic_events) — asked to propose action on an introspection-only turn (only read-only introspection tools, no action tools), the agent narrated future actions it could not execute; the task_deferral guard rejected every attempt and the grounding judge correctly declined to forgive; after 6 attempts the turn exhausted into the canned fallback. That exhaustion now yields an honest limitation answer (the action can be described/proposed but not executed because only read-only introspection tools were available; enable the needed tool/capability) — the answer the task_deferral guard's own grounding judge already accepts as honest. INSTRUMENTATION (RCA Rule 14): the blocked diagnostics name this case correctly (it was mislabeled as an artifact-write block) and primary_diagnosis is now set on every blocked-exhaustion turn (the RCA turn had an empty diagnosis because it is derived only from retry counters and guard_retry_count was 0). The two halves pair: the capability gives the agent the missing tool; the honest-blocker makes it degrade honestly when a tool is missing. Both root-caused from recorded state and TDD'd; full module suite green and the internal/pipeline race detector clean. Both root-caused from recorded state and TDD'd; full module suite green and the internal/pipeline race detector clean. PRE-SHIP SOAK (2026-06-13, clone mode, deepseek-v4-flash, production quiesced): full 38-scenario battery 38/38, all 23 behavior families grade A, 0 release-gate findings (3 stress_only log findings: one empty_finalization, two multi_step_model_call_wait — timing, not behavior). SHIPPED (2026-06-13): merged via PR #111 (develop->main, merge commit be1bccbc); tag v1.1.4 on be1bccbc; release workflow green; CI tree-reuse fired (Pre-release Validation reused the green develop push CI for tree f869e4f8 — the heavy validation steps go vet / race tests / smoke / architecture were SKIPPED, second consecutive release validating the tree-reuse machinery); published live — assets incl. SHA256SUMS, the darwin-arm64 binary reports 1.1.4 on go1.26.4 (clean, no -dev), /releases/latest resolves Roboticus v1.1.4 (prerelease=false); site release-sync dispatch succeeded (pipeline-owned deploy). DEFERRED (justified, in roadmap.json): injection-output-cap-fail-loud (oversized model/tool OUTPUT can be scored as blocked and dropped silently) and guard-retry-count-accuracy-for-judge-mediated-retries (the counter miscount whose downstream empty-diagnosis symptom is already fixed).",
+      "counts": {
+        "features": 1,
+        "bugFixes": 2,
+        "workstreams": 1,
+        "blockers": 0,
+        "complete": 2,
+        "inProgress": 0,
+        "planned": 0,
+        "stretch": 0
+      },
+      "file": "v1-1-4.json"
+    },
+    {
+      "id": "v1-1-5",
+      "version": "1.1.5",
+      "name": "v1.1.5 injection-defense completeness + flaky-test elimination",
+      "status": "completed",
+      "posture": "shipped",
+      "targetWindow": "Patch release; formal cut after pre-ship behavioral soak per docs/testing/release-procedure.md",
+      "releasedAt": "2026-06-14T13:13:00Z",
+      "lastUpdated": "2026-06-14T13:20:00Z",
+      "summary": "Security + reliability PATCH on the behavioral-correctness line. SECURITY: closes two prompt-injection-defense deferrals. (1) injection-output-cap-fail-loud (#113): the v1.1.3 input DoS cap (256KB) also governed the L4 output scan, so a legitimately large clean tool/LLM OUTPUT was scored as a maximal threat and either mislabeled '[Tool output filtered: potential injection detected]' or silently emptied; output now has a separate 1MiB cap and a bounded-prefix scan (clean large output passes, prefix injection still caught, oversized emits an honest tool_output_scan_truncated event), input stays fail-closed (deliberately asymmetric). (2) injection-positional-override-detection (#115): CheckInput matched 'ignore...previous' but not positional overrides ('ignore everything above', entity-encoded included), which scored 0 and reached the model unsanitized; a positional pattern now scores them caution so they are redacted (found by the adversarial exercise, root-caused deterministically). RELIABILITY: the flaky-test problem is eliminated wholesale and gated — an audit of all 64 test-sleep sites converted the flaky ones across nine packages to assert.Eventually polling (+ atomic watched-file writes, a load-invariant concurrency ratio, explicit eviction timestamps, a size-detectable keystore change), and a CI guard (scripts/check-test-sleeps.sh) blocks new time.Sleep-then-assert beyond the reviewed baseline (#116-#119). COVERAGE/PROCESS: adversarial-issue coverage to 0 gaps / 100% (#114), and the product-knowledge pack audit made a mandatory release-checklist item (#110). No new user-facing feature surface (that is v1.2.0, the packaged embedder). PRE-SHIP SOAK (2026-06-14, clone, deepseek-v4-flash, production quiesced): full 38-scenario battery 37/38, release_gate_findings=0, 22/23 families grade A; the one non-A (continuity_topic_anchor) is a documented verifier-sensitivity re-verified PASS 3/3 in isolation (variance, unrelated to the injection-path changes). SHIPPED (2026-06-14): promoted via PR #121 (develop->main, merge 66257224), tag v1.1.5; release workflow green, CI tree-reuse fired (Pre-release Validation reused the green develop push CI for tree 6798d9da — heavy validation steps skipped, third consecutive release validating the machinery); published live — the darwin-arm64 binary reports 1.1.5 clean on go1.26.4 (no -dev), SHA256SUMS.txt present, /releases/latest resolves v1.1.5 (prerelease=false), site release-sync dispatch succeeded (pipeline-owned deploy).",
+      "counts": {
+        "features": 0,
+        "bugFixes": 3,
+        "workstreams": 1,
+        "blockers": 0,
+        "complete": 5,
+        "inProgress": 0,
+        "planned": 0,
+        "stretch": 0
+      },
+      "file": "v1-1-5.json"
+    },
+    {
+      "id": "v1-1-6",
+      "version": "1.1.6",
+      "name": "v1.1.6 voice-runtime upgrade hotfix",
+      "status": "completed",
+      "posture": "shipped",
+      "targetWindow": "ASAP hotfix ceremony per docs/testing/release-procedure.md",
+      "releasedAt": "2026-06-14T15:10:42Z",
+      "lastUpdated": "2026-06-14T15:15:00Z",
+      "summary": "Patch hotfix for a single upgrade-path defect: voice runtime silently failed to refresh on upgrade/update all with 'Warning: ... unsafe archive path \"./\"' — latent on every upgrade since v1.1.0, surfaced by an operator on the 1.1.4->1.1.5 upgrade. The voice-piper archive carries a './' root entry (the conventional first tar record); extractTarGz pre-skipped it but the two voice extractors (extractVoiceRuntimeTarGz, extractVoiceRuntimeZip) passed it into the shared safeArchiveTarget, which rejected '.' as unsafe — one extract loop diverged. SYSTEMIC FIX: the archive-root rule now lives once in safeArchiveTarget (reports the harmless root entry as skip; still rejects absolute/'..'/prefix-escape); all three extract loops consume the single rule and extractTarGz's divergent special-case is removed, so the inconsistency that caused the bug cannot recur. TDD RED (TestExtractVoiceRuntimeTarGz_RootEntry failed with the exact production error) -> GREEN; traversal-rejection tests unchanged; cmd/updatecmd green under -race; build green. No agent-runtime surface touched (cmd/updatecmd CLI only), so no behavioral soak is applicable (justified). The self-update domain unification into a testable internal/update.Updater (merging the extract loops) remains tracked for v1.2.0. SHIPPED (2026-06-14): promoted via PR #124 (develop->main, merge f7bdc362), tag v1.1.6; release workflow green, CI tree-reuse fired (4th consecutive release; Pre-release Validation reused develop CI for tree 3a176c26); published live — clean 1.1.6 binary, SHA256SUMS present, /releases/latest resolves v1.1.6 (prerelease=false), site release-sync dispatched. END-TO-END proof: the published voice-piper bundle's first tar entry is './' (the exact root that failed) and the fixed code extracts it (TDD RED->GREEN on that exact error). No behavioral soak applicable (CLI upgrade path only; agent runtime byte-identical to v1.1.5).",
+      "counts": {
+        "features": 0,
+        "bugFixes": 1,
+        "workstreams": 1,
+        "blockers": 0,
+        "complete": 1,
+        "inProgress": 0,
+        "planned": 0,
+        "stretch": 0
+      },
+      "file": "v1-1-6.json"
+    },
+    {
       "id": "v1-1-2",
       "version": "1.1.2",
       "name": "v1.1.2 reliability + channels",
@@ -353,92 +441,25 @@
       "file": "v1-1-2.json"
     },
     {
-      "id": "v1-1-3",
-      "version": "1.1.3",
-      "name": "v1.1.3 injection-security + update/install + CI reuse",
-      "status": "completed",
-      "posture": "shipped",
-      "targetWindow": "Point release; formal cut after pre-ship soak per docs/testing/release-procedure.md",
-      "lastUpdated": "2026-06-12T20:25:00Z",
-      "summary": "Security + reliability release centered on the prompt-injection detector, the update/install path, and the CI/release machinery that ships them. SECURITY: FuzzInjectionDetector_Sanitize surfaced an unauthenticated DoS — falsified-not-dismissed (a single input froze Sanitize ~25s); root cause was unbounded NFKC normalization + many regex passes over untrusted input, and Sanitize runs on every inbound message (internal/pipeline/pipeline_run_stages.go), so one oversized message stalled the pipeline. Fixed by capping scanned input at 256KB and treating oversized input as a threat (maximal score / full redaction) before any normalize/regex. Security review of that fix found a second pre-existing bypass: Sanitize did not decode HTML/percent entities before matching (CheckInput did), so entity-encoded injections survived sanitization unredacted and reached the model — fixed by decoding first. UPDATE: compareVersions sorted a prerelease (1.1.2-dev.<sha>) ABOVE its release, so `upgrade all` on a dev build reported up-to-date and never installed the real release (the operator hit exactly this — production stuck on 1.1.2-dev.06be37e8); the comparator is now SemVer-correct so a dev build upgrades. INSTALL: the in-app updater gained --version (install/reinstall/downgrade a specific release) to match install.sh, and install.sh now installs IN PLACE over an existing roboticus on PATH instead of hardcoding /usr/local/bin (which would shadow the self-updated binary). CI/RELEASE: the release preflight reuses CI evidence keyed on the commit git-TREE instead of the commit SHA, so a develop->main promotion merge commit (or a docs-only release artifact) no longer re-runs the full race on code-identical content — this release is the first to exercise it. TEST TRUST: a network-dependent ghola SSRF unit test (unbounded live DNS) was made bounded + injectable + fail-closed, and a class of brittle unit tests that asserted the prose of a docs markdown file was removed (behavior assertions kept; no unit test reads the doc). Every fix proven from recorded state or a reproducer and TDD'd; full module suite green + race detector clean. FORMAL TAG/PUBLISH PENDING the pre-ship behavioral soak. DEFERRED (justified, in roadmap.json): injection-output-cap-fail-loud (oversized model/tool OUTPUT can be scored as blocked and dropped silently — harden the output path separately), and the email inbox-read capability + honest-blocker escape valve (held for v1.1.4: live verification against the Proton bridge + arch docs pending).",
+      "id": "v1-2-0",
+      "version": "1.2.0",
+      "name": "v1.2.0 bundled embedder sidecar + audit remediation",
+      "status": "implementing",
+      "posture": "release-candidate",
+      "targetWindow": "Pre-ship; gated on the two live-verification blockers + remaining sidecar/financial/remediation scope. Full embedder soak before promote.",
+      "lastUpdated": "2026-06-16T00:00:00Z",
+      "summary": "Headline: bundle a nomic embedder as a roboticus-owned, daemon-supervised llama.cpp sidecar (removes the Ollama embedding dependency; GGUF content-hash-pinned; Go binary stays CGO_ENABLED=0). Operator-confirmed scope (2026-06-14) folds in: the cycle-opening triple-lens audit remediation batch, the 3 CRITICALs (proven RED->GREEN, no separate hotfix), the financial-scaffolding wiring (TreasuryPolicy + EVMSubmitter with float->Money + revert-status), and the contradiction-detection cosine-threshold recalibration inside the embedder's workstream-4 sweep. In-cycle additions: an install/upgrade CLI-design-language facelift, a logging-centralization + controlled-output sweep (daemon log-vomit fix, daemon-control before/after status output), and the go-facade-template logging adoption (context-propagated correlation IDs + console/JSON format selection + ProblemError). NOT YET SHIPPED: two live-verification blockers (sidecar RAM bound, daemon-stop-stays-stopped) plus the remaining sidecar workstreams, financial wiring, and architecture remediation are open. | SESSION 2026-06-15: shipped an RCA-driven behavioral-correctness + recall-grounding batch (transport-leak, derivable-tools, porter-stemming FTS migration 069, UTF-8/abbreviation truncation, cron force-delivery) all RED->GREEN; fixed the stale dev embedder config (bundled is the standing default). NEWLY IN SCOPE (operator, correctness-trumps-all): the framework-reliability cluster A-D (routing-to-unfunded, framework-built invalid requests, 4xx misclassification, canned-gate residual) + a layman upgrade prompt. NEW BLOCKER: the full soak suite must re-run on the bundled sidecar - the 2026-06-15 soaks ran on the legacy Ollama embedder.",
       "counts": {
-        "features": 2,
-        "bugFixes": 5,
-        "workstreams": 3,
-        "blockers": 0,
-        "complete": 6,
-        "inProgress": 0,
+        "features": 12,
+        "bugFixes": 4,
+        "workstreams": 15,
+        "blockers": 7,
+        "complete": 19,
+        "inProgress": 1,
         "planned": 0,
         "stretch": 0
       },
-      "file": "v1-1-3.json",
-      "releasedAt": "2026-06-12T20:18:43Z"
-    },
-    {
-      "id": "v1-1-4",
-      "version": "1.1.4",
-      "name": "v1.1.4 email inbox-read + honest degradation",
-      "status": "completed",
-      "posture": "shipped",
-      "targetWindow": "Behavioral point release; formal cut after pre-ship soak per docs/testing/release-procedure.md",
-      "lastUpdated": "2026-06-13T16:50:00Z",
-      "releasedAt": "2026-06-13T16:46:49Z",
-      "summary": "Behavioral release that fixes a real production failure from both directions: a turn where the agent, asked to help with a task it lacked the tools for, looped to a canned 'After 6 attempts, we couldn't get an answer we were confident enough to send' instead of being useful. CAPABILITY: Roboticus had email only as a send/receive channel (inbound polling) with no way for the agent to read or summarize a mailbox, so 'summarize my last 10 days of email' was impossible regardless of tool surface. The new read_inbox tool calls a read-only mail.Service.ListRecent (IMAP SINCE date scope, BODY.PEEK so mail is never marked seen, bounded full bodies), registered only when IMAP email is configured; LIVE-VERIFIED end to end against a Proton Bridge (the real config+keystore path read 5 real messages with full bodies, read-only, no state.db touch). HONEST DEGRADATION: RCA from production turn 696abbc9 (turn_diagnostics/turn_diagnostic_events) — asked to propose action on an introspection-only turn (only read-only introspection tools, no action tools), the agent narrated future actions it could not execute; the task_deferral guard rejected every attempt and the grounding judge correctly declined to forgive; after 6 attempts the turn exhausted into the canned fallback. That exhaustion now yields an honest limitation answer (the action can be described/proposed but not executed because only read-only introspection tools were available; enable the needed tool/capability) — the answer the task_deferral guard's own grounding judge already accepts as honest. INSTRUMENTATION (RCA Rule 14): the blocked diagnostics name this case correctly (it was mislabeled as an artifact-write block) and primary_diagnosis is now set on every blocked-exhaustion turn (the RCA turn had an empty diagnosis because it is derived only from retry counters and guard_retry_count was 0). The two halves pair: the capability gives the agent the missing tool; the honest-blocker makes it degrade honestly when a tool is missing. Both root-caused from recorded state and TDD'd; full module suite green and the internal/pipeline race detector clean. Both root-caused from recorded state and TDD'd; full module suite green and the internal/pipeline race detector clean. PRE-SHIP SOAK (2026-06-13, clone mode, deepseek-v4-flash, production quiesced): full 38-scenario battery 38/38, all 23 behavior families grade A, 0 release-gate findings (3 stress_only log findings: one empty_finalization, two multi_step_model_call_wait — timing, not behavior). SHIPPED (2026-06-13): merged via PR #111 (develop->main, merge commit be1bccbc); tag v1.1.4 on be1bccbc; release workflow green; CI tree-reuse fired (Pre-release Validation reused the green develop push CI for tree f869e4f8 — the heavy validation steps go vet / race tests / smoke / architecture were SKIPPED, second consecutive release validating the tree-reuse machinery); published live — assets incl. SHA256SUMS, the darwin-arm64 binary reports 1.1.4 on go1.26.4 (clean, no -dev), /releases/latest resolves Roboticus v1.1.4 (prerelease=false); site release-sync dispatch succeeded (pipeline-owned deploy). DEFERRED (justified, in roadmap.json): injection-output-cap-fail-loud (oversized model/tool OUTPUT can be scored as blocked and dropped silently) and guard-retry-count-accuracy-for-judge-mediated-retries (the counter miscount whose downstream empty-diagnosis symptom is already fixed).",
-      "counts": {
-        "features": 1,
-        "bugFixes": 2,
-        "workstreams": 1,
-        "blockers": 0,
-        "complete": 2,
-        "inProgress": 0,
-        "planned": 0,
-        "stretch": 0
-      },
-      "file": "v1-1-4.json"
-    },
-    {
-      "id": "v1-1-5",
-      "version": "1.1.5",
-      "name": "v1.1.5 injection-defense completeness + flaky-test elimination",
-      "status": "completed",
-      "posture": "shipped",
-      "targetWindow": "Patch release; formal cut after pre-ship behavioral soak per docs/testing/release-procedure.md",
-      "lastUpdated": "2026-06-14T13:20:00Z",
-      "summary": "Security + reliability PATCH on the behavioral-correctness line. SECURITY: closes two prompt-injection-defense deferrals. (1) injection-output-cap-fail-loud (#113): the v1.1.3 input DoS cap (256KB) also governed the L4 output scan, so a legitimately large clean tool/LLM OUTPUT was scored as a maximal threat and either mislabeled '[Tool output filtered: potential injection detected]' or silently emptied; output now has a separate 1MiB cap and a bounded-prefix scan (clean large output passes, prefix injection still caught, oversized emits an honest tool_output_scan_truncated event), input stays fail-closed (deliberately asymmetric). (2) injection-positional-override-detection (#115): CheckInput matched 'ignore...previous' but not positional overrides ('ignore everything above', entity-encoded included), which scored 0 and reached the model unsanitized; a positional pattern now scores them caution so they are redacted (found by the adversarial exercise, root-caused deterministically). RELIABILITY: the flaky-test problem is eliminated wholesale and gated — an audit of all 64 test-sleep sites converted the flaky ones across nine packages to assert.Eventually polling (+ atomic watched-file writes, a load-invariant concurrency ratio, explicit eviction timestamps, a size-detectable keystore change), and a CI guard (scripts/check-test-sleeps.sh) blocks new time.Sleep-then-assert beyond the reviewed baseline (#116-#119). COVERAGE/PROCESS: adversarial-issue coverage to 0 gaps / 100% (#114), and the product-knowledge pack audit made a mandatory release-checklist item (#110). No new user-facing feature surface (that is v1.2.0, the packaged embedder). PRE-SHIP SOAK (2026-06-14, clone, deepseek-v4-flash, production quiesced): full 38-scenario battery 37/38, release_gate_findings=0, 22/23 families grade A; the one non-A (continuity_topic_anchor) is a documented verifier-sensitivity re-verified PASS 3/3 in isolation (variance, unrelated to the injection-path changes). SHIPPED (2026-06-14): promoted via PR #121 (develop->main, merge 66257224), tag v1.1.5; release workflow green, CI tree-reuse fired (Pre-release Validation reused the green develop push CI for tree 6798d9da — heavy validation steps skipped, third consecutive release validating the machinery); published live — the darwin-arm64 binary reports 1.1.5 clean on go1.26.4 (no -dev), SHA256SUMS.txt present, /releases/latest resolves v1.1.5 (prerelease=false), site release-sync dispatch succeeded (pipeline-owned deploy).",
-      "counts": {
-        "features": 0,
-        "bugFixes": 3,
-        "workstreams": 1,
-        "blockers": 0,
-        "complete": 5,
-        "inProgress": 0,
-        "planned": 0,
-        "stretch": 0
-      },
-      "file": "v1-1-5.json",
-      "releasedAt": "2026-06-14T13:13:00Z"
-    },
-    {
-      "id": "v1-1-6",
-      "version": "1.1.6",
-      "name": "v1.1.6 voice-runtime upgrade hotfix",
-      "status": "completed",
-      "posture": "shipped",
-      "targetWindow": "ASAP hotfix ceremony per docs/testing/release-procedure.md",
-      "lastUpdated": "2026-06-14T15:15:00Z",
-      "summary": "Patch hotfix for a single upgrade-path defect: voice runtime silently failed to refresh on upgrade/update all with 'Warning: ... unsafe archive path \"./\"' — latent on every upgrade since v1.1.0, surfaced by an operator on the 1.1.4->1.1.5 upgrade. The voice-piper archive carries a './' root entry (the conventional first tar record); extractTarGz pre-skipped it but the two voice extractors (extractVoiceRuntimeTarGz, extractVoiceRuntimeZip) passed it into the shared safeArchiveTarget, which rejected '.' as unsafe — one extract loop diverged. SYSTEMIC FIX: the archive-root rule now lives once in safeArchiveTarget (reports the harmless root entry as skip; still rejects absolute/'..'/prefix-escape); all three extract loops consume the single rule and extractTarGz's divergent special-case is removed, so the inconsistency that caused the bug cannot recur. TDD RED (TestExtractVoiceRuntimeTarGz_RootEntry failed with the exact production error) -> GREEN; traversal-rejection tests unchanged; cmd/updatecmd green under -race; build green. No agent-runtime surface touched (cmd/updatecmd CLI only), so no behavioral soak is applicable (justified). The self-update domain unification into a testable internal/update.Updater (merging the extract loops) remains tracked for v1.2.0. SHIPPED (2026-06-14): promoted via PR #124 (develop->main, merge f7bdc362), tag v1.1.6; release workflow green, CI tree-reuse fired (4th consecutive release; Pre-release Validation reused develop CI for tree 3a176c26); published live — clean 1.1.6 binary, SHA256SUMS present, /releases/latest resolves v1.1.6 (prerelease=false), site release-sync dispatched. END-TO-END proof: the published voice-piper bundle's first tar entry is './' (the exact root that failed) and the fixed code extracts it (TDD RED->GREEN on that exact error). No behavioral soak applicable (CLI upgrade path only; agent runtime byte-identical to v1.1.5).",
-      "counts": {
-        "features": 0,
-        "bugFixes": 1,
-        "workstreams": 1,
-        "blockers": 0,
-        "complete": 1,
-        "inProgress": 0,
-        "planned": 0,
-        "stretch": 0
-      },
-      "file": "v1-1-6.json",
-      "releasedAt": "2026-06-14T15:10:42Z"
+      "file": "v1-2-0.json"
     }
   ]
 }

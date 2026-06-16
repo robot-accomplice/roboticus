@@ -25,7 +25,7 @@ VALUES
 	cfg := core.DefaultConfig().Agency
 	cfg.Enabled = true
 	cfg.AgencyLevel = core.AgencyLevelBalanced
-	candidates, err := agency.NewTaskProvider(store).Candidates(ctx, cfg)
+	candidates, err := agency.NewTaskProvider(db.NewAgencyCandidateRepository(store)).Candidates(ctx, cfg)
 	if err != nil {
 		t.Fatalf("Candidates: %v", err)
 	}
@@ -58,7 +58,7 @@ func TestTaskProvider_DisabledWhenTaskScopeNotAllowed(t *testing.T) {
 	cfg.AgencyLevel = core.AgencyLevelBalanced
 	cfg.AllowedScopes = []string{"scheduler"}
 
-	candidates, err := agency.NewTaskProvider(store).Candidates(context.Background(), cfg)
+	candidates, err := agency.NewTaskProvider(db.NewAgencyCandidateRepository(store)).Candidates(context.Background(), cfg)
 	if err != nil {
 		t.Fatalf("Candidates: %v", err)
 	}

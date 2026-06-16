@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os/exec"
 	"strings"
 	"time"
 
@@ -114,7 +115,7 @@ func TestServer(ctx context.Context, cfg *core.Config, name string) (map[string]
 	if !ok {
 		return nil, ErrServerNotFound
 	}
-	status, err := testServer(ctx, server)
+	status, err := testServer(ctx, server, cfg.SandboxApplier())
 	if err != nil {
 		return map[string]any{
 			"ok":        false,
@@ -268,10 +269,10 @@ func findServerConfig(cfg *core.Config, name string) (mcp.McpServerConfig, bool)
 	return mcp.McpServerConfig{}, false
 }
 
-func testServer(ctx context.Context, cfg mcp.McpServerConfig) (mcp.ServerStatus, error) {
+func testServer(ctx context.Context, cfg mcp.McpServerConfig, sandbox func(*exec.Cmd)) (mcp.ServerStatus, error) {
 	switch cfg.Transport {
 	case "stdio":
-		conn, err := mcp.ConnectStdio(ctx, cfg.Name, cfg.Command, cfg.Args, cfg.Env)
+		conn, err := mcp.ConnectStdio(ctx, cfg.Name, cfg.Command, cfg.Args, cfg.Env, sandbox)
 		if err != nil {
 			return mcp.ServerStatus{}, err
 		}

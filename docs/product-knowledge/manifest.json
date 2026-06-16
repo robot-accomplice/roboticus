@@ -1,6 +1,6 @@
 {
   "schema_version": "0.1.0",
-  "release": "v1.1.6",
+  "release": "v1.2.0",
   "authority": "source_backed",
   "rules": [
     "do_not_store_derivable_content",
@@ -138,10 +138,10 @@
     },
     {
       "id": "release-notes",
-      "path": "docs/releases/v1.1.6-release-notes.md",
+      "path": "docs/releases/v1.2.0-release-notes.md",
       "audience": "operator",
       "surfaces": ["release"],
-      "categories": ["release_gates", "agency_autonomy", "voice", "camera", "mail", "web-ui", "cli", "tui"]
+      "categories": ["release_gates", "memory", "models", "wallet", "configuration", "architecture", "cli", "web-ui"]
     }
   ],
   "derivations": [

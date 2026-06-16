@@ -15,8 +15,7 @@ package memory
 
 import (
 	"context"
-	"crypto/sha1"
-	"encoding/hex"
+	"database/sql"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -56,6 +55,26 @@ const distilledRelationConfidenceCap = 0.9
 // paths uniformly; this label exists for provenance / debugging only.
 const distilledRelationSourceTable = "episodic_distillation"
 
+// distillationTallies accumulates the per-pattern observation counts and
+// exemplars gathered from the episode_summary rows in one pass so the
+// promotion phases can apply their support thresholds.
+type distillationTallies struct {
+	episodes               []episodeFields
+	fixPatternCount        map[string]int
+	evidenceCount          map[string]int
+	learningCount          map[string]int
+	outcomePatternCount    map[string]int
+	outcomePatternExemplar map[string]EpisodeOutcomePattern
+	// relationCount keys on the lowercased canonical signature
+	// "subject|relation|object" so two episodes that mention the same
+	// triple in different cases or whitespace count as one observation.
+	relationCount map[string]int
+	// relationExemplar preserves the original-cased triple for the first
+	// episode that mentioned it so the promoted knowledge_facts row keeps
+	// human-readable casing rather than the lowercased tally key.
+	relationExemplar map[string]EpisodeRelation
+}
+
 // phaseEpisodeDistillation inspects recent episode_summary entries, extracts
 // the enriched structured fields, and promotes recurring patterns into
 // semantic_memory. The phase is idempotent: semantic_memory uses UPSERT on
@@ -77,48 +96,71 @@ func (p *ConsolidationPipeline) phaseEpisodeDistillation(ctx context.Context, st
 	}
 	defer func() { _ = rows.Close() }()
 
-	fixPatternCount := make(map[string]int)
-	evidenceCount := make(map[string]int)
-	learningCount := make(map[string]int)
-	outcomePatternCount := make(map[string]int)
-	outcomePatternExemplar := make(map[string]EpisodeOutcomePattern)
-	// relationCount keys on the lowercased canonical signature
-	// "subject|relation|object" so two episodes that mention the same
-	// triple in different cases or whitespace count as one observation.
-	relationCount := make(map[string]int)
-	// relationExemplar preserves the original-cased triple for the first
-	// episode that mentioned it so the promoted knowledge_facts row keeps
-	// human-readable casing rather than the lowercased tally key.
-	relationExemplar := make(map[string]EpisodeRelation)
-	var episodes []episodeFields
+	t := tallyEpisodeDistillation(rows)
+
+	promoted := 0
+	promoted += p.promoteDistilledStrings(ctx, store, t.learningCount, t.episodes, MinDistillSupport, "episode_learning", "episode_learning:", func(f episodeFields) []string { return f.Learnings })
+	promoted += p.promoteDistilledStrings(ctx, store, t.fixPatternCount, t.episodes, MinFixPatternSupport, "fix_pattern", "fix_pattern:", func(f episodeFields) []string { return f.FixPatterns })
+	promoted += p.promoteDistilledStrings(ctx, store, t.evidenceCount, t.episodes, MinDistillSupport, "learned_fact", "learned_fact:", func(f episodeFields) []string { return f.EvidenceRefs })
+	promoted += p.promoteOutcomePatterns(ctx, store, t.outcomePatternCount, t.outcomePatternExemplar)
+
+	relationsPromoted := p.promoteDistilledRelations(ctx, store, t.relationCount, t.relationExemplar)
+	promoted += relationsPromoted
+
+	if promoted > 0 {
+		log.Info().
+			Int("promoted", promoted).
+			Int("learnings", len(t.learningCount)).
+			Int("fix_patterns", len(t.fixPatternCount)).
+			Int("evidence_refs", len(t.evidenceCount)).
+			Int("relations_distilled", relationsPromoted).
+			Int("episodes", len(t.episodes)).
+			Str("category", "consolidation_distillation").
+			Msg("consolidation: distilled patterns into semantic memory and knowledge_facts")
+	}
+	return promoted
+}
+
+// tallyEpisodeDistillation scans the episode_summary rows and accumulates the
+// per-pattern observation counts and exemplars used by the promotion phases.
+func tallyEpisodeDistillation(rows *sql.Rows) distillationTallies {
+	t := distillationTallies{
+		fixPatternCount:        make(map[string]int),
+		evidenceCount:          make(map[string]int),
+		learningCount:          make(map[string]int),
+		outcomePatternCount:    make(map[string]int),
+		outcomePatternExemplar: make(map[string]EpisodeOutcomePattern),
+		relationCount:          make(map[string]int),
+		relationExemplar:       make(map[string]EpisodeRelation),
+	}
 	for rows.Next() {
 		var content, contentJSON string
 		if err := rows.Scan(&content, &contentJSON); err != nil {
 			continue
 		}
 		fields := parseEpisodeSummaryStructured(content, contentJSON)
-		episodes = append(episodes, fields)
+		t.episodes = append(t.episodes, fields)
 		if fields.HighQuality {
 			for _, learning := range fields.Learnings {
 				key := strings.ToLower(strings.TrimSpace(learning))
 				if key == "" {
 					continue
 				}
-				learningCount[key]++
+				t.learningCount[key]++
 			}
 			for _, pattern := range fields.FixPatterns {
 				key := strings.ToLower(strings.TrimSpace(pattern))
 				if key == "" {
 					continue
 				}
-				fixPatternCount[key]++
+				t.fixPatternCount[key]++
 			}
 			for _, evidence := range fields.EvidenceRefs {
 				key := strings.ToLower(strings.TrimSpace(evidence))
 				if key == "" {
 					continue
 				}
-				evidenceCount[key]++
+				t.evidenceCount[key]++
 			}
 			// Tally relations once per episode; a single chatty episode that
 			// mentions the same triple twice still counts as one observation
@@ -143,9 +185,9 @@ func (p *ConsolidationPipeline) phaseEpisodeDistillation(ctx context.Context, st
 					continue
 				}
 				seenInEpisode[signature] = struct{}{}
-				relationCount[signature]++
-				if _, ok := relationExemplar[signature]; !ok {
-					relationExemplar[signature] = EpisodeRelation{
+				t.relationCount[signature]++
+				if _, ok := t.relationExemplar[signature]; !ok {
+					t.relationExemplar[signature] = EpisodeRelation{
 						Subject:  subj,
 						Relation: relType,
 						Object:   obj,
@@ -161,9 +203,9 @@ func (p *ConsolidationPipeline) phaseEpisodeDistillation(ctx context.Context, st
 				continue
 			}
 			signature := outcome + "|" + kind + "|" + value
-			outcomePatternCount[signature]++
-			if _, ok := outcomePatternExemplar[signature]; !ok {
-				outcomePatternExemplar[signature] = EpisodeOutcomePattern{
+			t.outcomePatternCount[signature]++
+			if _, ok := t.outcomePatternExemplar[signature]; !ok {
+				t.outcomePatternExemplar[signature] = EpisodeOutcomePattern{
 					Outcome: strings.TrimSpace(pat.Outcome),
 					Kind:    strings.TrimSpace(pat.Kind),
 					Value:   strings.TrimSpace(pat.Value),
@@ -171,71 +213,43 @@ func (p *ConsolidationPipeline) phaseEpisodeDistillation(ctx context.Context, st
 			}
 		}
 	}
+	return t
+}
 
+// promoteDistilledStrings promotes free-text patterns (learnings, fix
+// patterns, evidence refs) that recurred at least minSupport times into
+// semantic_memory under the given category/key prefix. selector picks the
+// matching slice from an episode for exemplar lookup.
+func (p *ConsolidationPipeline) promoteDistilledStrings(ctx context.Context, store *db.Store, counts map[string]int, episodes []episodeFields, minSupport int, category, keyPrefix string, selector func(episodeFields) []string) int {
 	promoted := 0
-	// Promote repeated learnings distilled by the reflection layer. These are
-	// stronger than ad hoc free-text snippets because AnalyzeEpisode curates
-	// them from tool outcomes and structured turn artifacts (for example,
-	// guard-triggered revision or multi-step react usage). Keeping them in
-	// semantic_memory preserves the learned behavior pattern without flattening
-	// the richer procedural/workflow tier into generic text.
-	for rawKey, count := range learningCount {
-		if count < MinDistillSupport {
+	for rawKey, count := range counts {
+		if count < minSupport {
 			continue
 		}
-		key := "episode_learning:" + shortHash(rawKey)
-		value := firstMatchingPattern(episodes, rawKey, func(f episodeFields) []string { return f.Learnings })
+		key := keyPrefix + shortHash(rawKey)
+		value := firstMatchingPattern(episodes, rawKey, selector)
 		if value == "" {
 			continue
 		}
-		if p.upsertDistilledFact(ctx, store, "episode_learning", key, value, count) {
+		if p.upsertDistilledFact(ctx, store, category, key, value, count) {
 			promoted++
 		}
 	}
+	return promoted
+}
 
-	// Promote fix patterns that have cleared the retry-success bar at least
-	// MinFixPatternSupport times. These become semantic facts of the form
-	// "tool X recovers from failure on retry — applied in N episodes".
-	for rawKey, count := range fixPatternCount {
-		if count < MinFixPatternSupport {
-			continue
-		}
-		key := "fix_pattern:" + shortHash(rawKey)
-		value := firstMatchingPattern(episodes, rawKey, func(f episodeFields) []string { return f.FixPatterns })
-		if value == "" {
-			continue
-		}
-		if p.upsertDistilledFact(ctx, store, "fix_pattern", key, value, count) {
-			promoted++
-		}
-	}
-
-	// Promote evidence previews that recurred across enough successful
-	// episodes to count as learned facts.
-	for rawKey, count := range evidenceCount {
+// promoteOutcomePatterns promotes recurring procedural outcome patterns from
+// structured episode summaries. This is the reuse-oriented surface for both
+// positive and negative experience: repeated successes, failures, and mixed
+// outcomes become queryable procedural knowledge instead of being flattened
+// into only positive learnings or discarded as anecdotal failures.
+func (p *ConsolidationPipeline) promoteOutcomePatterns(ctx context.Context, store *db.Store, counts map[string]int, exemplars map[string]EpisodeOutcomePattern) int {
+	promoted := 0
+	for signature, count := range counts {
 		if count < MinDistillSupport {
 			continue
 		}
-		key := "learned_fact:" + shortHash(rawKey)
-		value := firstMatchingPattern(episodes, rawKey, func(f episodeFields) []string { return f.EvidenceRefs })
-		if value == "" {
-			continue
-		}
-		if p.upsertDistilledFact(ctx, store, "learned_fact", key, value, count) {
-			promoted++
-		}
-	}
-
-	// Promote recurring procedural outcome patterns from structured episode
-	// summaries. This is the reuse-oriented surface for both positive and
-	// negative experience: repeated successes, failures, and mixed outcomes
-	// become queryable procedural knowledge instead of being flattened into
-	// only positive learnings or discarded as anecdotal failures.
-	for signature, count := range outcomePatternCount {
-		if count < MinDistillSupport {
-			continue
-		}
-		exemplar, ok := outcomePatternExemplar[signature]
+		exemplar, ok := exemplars[signature]
 		if !ok {
 			continue
 		}
@@ -246,20 +260,22 @@ func (p *ConsolidationPipeline) phaseEpisodeDistillation(ctx context.Context, st
 			promoted++
 		}
 	}
+	return promoted
+}
 
-	// M8 relational distillation: promote (subject, relation, object)
-	// triples that recurred across enough high-quality episodes to count
-	// as learned graph relations. Reuses the canonical-relation write
-	// gate via db.MemoryRepository.StoreKnowledgeFact, so the same
-	// vocabulary and validation rules apply to distilled and per-document
-	// extractions alike.
+// promoteDistilledRelations performs M8 relational distillation: promote
+// (subject, relation, object) triples that recurred across enough high-quality
+// episodes to count as learned graph relations. Reuses the canonical-relation
+// write gate via db.MemoryRepository.StoreKnowledgeFact, so the same vocabulary
+// and validation rules apply to distilled and per-document extractions alike.
+func (p *ConsolidationPipeline) promoteDistilledRelations(ctx context.Context, store *db.Store, counts map[string]int, exemplars map[string]EpisodeRelation) int {
 	relationsPromoted := 0
 	repo := db.NewMemoryRepository(store)
-	for signature, count := range relationCount {
+	for signature, count := range counts {
 		if count < MinRelationDistillSupport {
 			continue
 		}
-		exemplar, ok := relationExemplar[signature]
+		exemplar, ok := exemplars[signature]
 		if !ok {
 			continue
 		}
@@ -292,20 +308,7 @@ func (p *ConsolidationPipeline) phaseEpisodeDistillation(ctx context.Context, st
 		}
 		relationsPromoted++
 	}
-	promoted += relationsPromoted
-
-	if promoted > 0 {
-		log.Info().
-			Int("promoted", promoted).
-			Int("learnings", len(learningCount)).
-			Int("fix_patterns", len(fixPatternCount)).
-			Int("evidence_refs", len(evidenceCount)).
-			Int("relations_distilled", relationsPromoted).
-			Int("episodes", len(episodes)).
-			Str("category", "consolidation_distillation").
-			Msg("consolidation: distilled patterns into semantic memory and knowledge_facts")
-	}
-	return promoted
+	return relationsPromoted
 }
 
 // distilledRelationFactID is the stable knowledge_facts id used for a
@@ -349,189 +352,3 @@ func (p *ConsolidationPipeline) upsertDistilledFact(ctx context.Context, store *
 // episodeFields is the parsed shape of an EpisodeSummary.FormatForStorage
 // output. Keep the field list minimal — only what the distillation phase
 // uses — so the parser can remain a plain string splitter.
-type episodeFields struct {
-	Outcome         string
-	Learnings       []string
-	FixPatterns     []string
-	EvidenceRefs    []string
-	QualityLabel    string
-	HighQuality     bool
-	OutcomePatterns []EpisodeOutcomePattern
-
-	// Relations is the M8 surface: the (subject, relation, object) triples
-	// extracted from the episode at AnalyzeEpisode time, persisted via
-	// FormatForStorage's "Relations: ..." segment, and tallied across
-	// high-quality episodes by phaseEpisodeDistillation for promotion into
-	// knowledge_facts.
-	Relations []EpisodeRelation
-}
-
-// parseEpisodeSummary pulls the enriched fields out of the pipe-delimited
-// storage format written by EpisodeSummary.FormatForStorage. Fields the
-// format omits become empty slices.
-func parseEpisodeSummary(content string) episodeFields {
-	fields := episodeFields{}
-	if content == "" {
-		return fields
-	}
-	for _, segment := range strings.Split(content, " | ") {
-		segment = strings.TrimSpace(segment)
-		if segment == "" {
-			continue
-		}
-		switch {
-		case strings.HasPrefix(segment, "Outcome: "):
-			fields.Outcome = strings.TrimSpace(strings.TrimPrefix(segment, "Outcome: "))
-		case strings.HasPrefix(segment, "Learnings: "):
-			fields.Learnings = splitSemicolonList(strings.TrimPrefix(segment, "Learnings: "))
-		case strings.HasPrefix(segment, "FixPatterns: "):
-			fields.FixPatterns = splitSemicolonList(strings.TrimPrefix(segment, "FixPatterns: "))
-		case strings.HasPrefix(segment, "EvidenceRefs: "):
-			fields.EvidenceRefs = splitPipeList(strings.TrimPrefix(segment, "EvidenceRefs: "))
-		case strings.HasPrefix(segment, "Quality: "):
-			fields.QualityLabel = strings.TrimSpace(strings.TrimPrefix(segment, "Quality: "))
-		case strings.HasPrefix(segment, "Relations: "):
-			fields.Relations = parseRelationsList(strings.TrimPrefix(segment, "Relations: "))
-		case strings.HasPrefix(segment, "OutcomePatterns: "):
-			fields.OutcomePatterns = parseOutcomePatternList(strings.TrimPrefix(segment, "OutcomePatterns: "))
-		}
-	}
-	// Only episodes we are confident about contribute to distillation so
-	// failures and low-quality partials cannot drag patterns into semantic
-	// memory.
-	fields.HighQuality = fields.Outcome == "success" || fields.QualityLabel == "high" || fields.QualityLabel == "medium"
-	return fields
-}
-
-func parseEpisodeSummaryStructured(content, contentJSON string) episodeFields {
-	if summary, err := ParseEpisodeSummaryJSON(contentJSON); err == nil && summary != nil {
-		return episodeFieldsFromSummary(summary)
-	}
-	return parseEpisodeSummary(content)
-}
-
-func episodeFieldsFromSummary(summary *EpisodeSummary) episodeFields {
-	if summary == nil {
-		return episodeFields{}
-	}
-	fields := episodeFields{
-		Outcome:         strings.TrimSpace(summary.Outcome),
-		Learnings:       append([]string(nil), summary.Learnings...),
-		FixPatterns:     append([]string(nil), summary.FixPatterns...),
-		EvidenceRefs:    append([]string(nil), summary.EvidenceRefs...),
-		Relations:       append([]EpisodeRelation(nil), summary.Relations...),
-		OutcomePatterns: append([]EpisodeOutcomePattern(nil), summary.OutcomePatterns...),
-	}
-	switch {
-	case summary.ResultQuality >= 0.85:
-		fields.QualityLabel = "high"
-	case summary.ResultQuality >= 0.65:
-		fields.QualityLabel = "medium"
-	case summary.ResultQuality > 0:
-		fields.QualityLabel = "low"
-	}
-	fields.HighQuality = fields.Outcome == "success" || fields.QualityLabel == "high" || fields.QualityLabel == "medium"
-	return fields
-}
-
-// parseRelationsList decodes the "Relations: subj||rel||obj; subj||rel||obj"
-// segment written by EpisodeSummary.FormatForStorage. Triples that don't
-// match the three-part shape are silently dropped — the persisted format is
-// well-defined and any malformed entry is more likely a corrupted row than
-// a real signal worth chasing into the graph.
-func parseRelationsList(s string) []EpisodeRelation {
-	var out []EpisodeRelation
-	for _, raw := range strings.Split(s, ";") {
-		trimmed := strings.TrimSpace(raw)
-		if trimmed == "" {
-			continue
-		}
-		parts := strings.Split(trimmed, "||")
-		if len(parts) != 3 {
-			continue
-		}
-		subj := strings.TrimSpace(parts[0])
-		rel := strings.TrimSpace(parts[1])
-		obj := strings.TrimSpace(parts[2])
-		if subj == "" || rel == "" || obj == "" {
-			continue
-		}
-		out = append(out, EpisodeRelation{Subject: subj, Relation: rel, Object: obj})
-	}
-	return out
-}
-
-func parseOutcomePatternList(s string) []EpisodeOutcomePattern {
-	var out []EpisodeOutcomePattern
-	for _, raw := range strings.Split(s, ";") {
-		trimmed := strings.TrimSpace(raw)
-		if trimmed == "" {
-			continue
-		}
-		parts := strings.Split(trimmed, "||")
-		if len(parts) != 3 {
-			continue
-		}
-		outcome := strings.TrimSpace(parts[0])
-		kind := strings.TrimSpace(parts[1])
-		value := strings.TrimSpace(parts[2])
-		if outcome == "" || kind == "" || value == "" {
-			continue
-		}
-		out = append(out, EpisodeOutcomePattern{
-			Outcome: outcome,
-			Kind:    kind,
-			Value:   value,
-		})
-	}
-	return out
-}
-
-func splitSemicolonList(s string) []string {
-	var out []string
-	for _, part := range strings.Split(s, ";") {
-		trimmed := strings.TrimSpace(part)
-		if trimmed != "" {
-			out = append(out, trimmed)
-		}
-	}
-	return out
-}
-
-func splitPipeList(s string) []string {
-	var out []string
-	for _, part := range strings.Split(s, " | ") {
-		trimmed := strings.TrimSpace(part)
-		if trimmed != "" {
-			out = append(out, trimmed)
-		}
-	}
-	return out
-}
-
-func firstMatchingPattern(episodes []episodeFields, target string, pick func(episodeFields) []string) string {
-	target = strings.ToLower(strings.TrimSpace(target))
-	for _, ep := range episodes {
-		for _, item := range pick(ep) {
-			if strings.ToLower(strings.TrimSpace(item)) == target {
-				return item
-			}
-		}
-	}
-	return ""
-}
-
-func shortHash(value string) string {
-	sum := sha1.Sum([]byte(strings.ToLower(strings.TrimSpace(value))))
-	return hex.EncodeToString(sum[:8])
-}
-
-func formatProceduralOutcomePattern(p EpisodeOutcomePattern) string {
-	outcome := strings.TrimSpace(p.Outcome)
-	kind := strings.TrimSpace(p.Kind)
-	value := strings.TrimSpace(p.Value)
-	if outcome == "" || kind == "" {
-		return value
-	}
-	return outcome + "/" + kind + ": " + value
-}

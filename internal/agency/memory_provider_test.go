@@ -6,6 +6,7 @@ import (
 
 	"roboticus/internal/agency"
 	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 func TestMemoryProvider_CandidatesFromExecutiveAndHighImportanceMemory(t *testing.T) {
@@ -24,7 +25,7 @@ VALUES
 	cfg := core.DefaultConfig().Agency
 	cfg.Enabled = true
 	cfg.AgencyLevel = core.AgencyLevelAggressive
-	candidates, err := agency.NewMemoryProvider(store).Candidates(ctx, cfg)
+	candidates, err := agency.NewMemoryProvider(db.NewAgencyCandidateRepository(store)).Candidates(ctx, cfg)
 	if err != nil {
 		t.Fatalf("Candidates: %v", err)
 	}
@@ -52,7 +53,7 @@ func TestMemoryProvider_DisabledWhenMemoryScopeNotAllowed(t *testing.T) {
 	cfg.AgencyLevel = core.AgencyLevelAggressive
 	cfg.AllowedScopes = []string{"scheduler", "tasks"}
 
-	candidates, err := agency.NewMemoryProvider(store).Candidates(context.Background(), cfg)
+	candidates, err := agency.NewMemoryProvider(db.NewAgencyCandidateRepository(store)).Candidates(context.Background(), cfg)
 	if err != nil {
 		t.Fatalf("Candidates: %v", err)
 	}

@@ -91,8 +91,44 @@ func scoreWithFeedback(input *RevenueScoreInput, signal *RevenueFeedbackSignal) 
 		}
 	}
 
+	confidence, effort, risk, feedbackCount, avgGrade := calibrateScores(
+		input, signal, strategy, source, revenue, hasScopeMarker, multiRepo)
+
+	// Priority formula (Rust parity: revenue_scoring.rs:148-153).
+	revenueWeight := clampF64(revenue/1000.0, 0.0, 1.0)
+	priority := ((confidence * 0.45) +
+		((1.0 - risk) * 0.25) +
+		((1.0 - effort) * 0.15) +
+		(revenueWeight * 0.15)) * 100.0
+
+	// Recommendation gate (Rust parity: revenue_scoring.rs:154).
+	recommended := confidence >= 0.55 && risk <= 0.60 && effort <= 0.70
+
+	reason := buildScoreReason(signal, strategy, source, confidence, risk, effort,
+		hasScopeMarker, multiRepo, payloadParseFailed, feedbackCount, avgGrade)
+
+	return RevenueScore{
+		ConfidenceScore:     confidence,
+		EffortScore:         effort,
+		RiskScore:           risk,
+		PriorityScore:       priority,
+		RecommendedApproved: recommended,
+		ScoreReason:         reason,
+	}
+}
+
+// calibrateScores derives clamped confidence/effort/risk from the strategy base
+// calibration, scope/source/revenue adjustments, and the feedback signal. It also
+// returns the feedback count and average grade used in the score reason.
+// Rust parity: revenue_scoring.rs:86-146.
+func calibrateScores(
+	input *RevenueScoreInput,
+	signal *RevenueFeedbackSignal,
+	strategy, source string,
+	revenue float64,
+	hasScopeMarker, multiRepo bool,
+) (confidence, effort, risk float64, feedbackCount int, avgGrade float64) {
 	// Strategy calibrations (Rust parity: exact values from revenue_scoring.rs:86-109).
-	var confidence, effort, risk float64
 	switch strategy {
 	case "oracle_feed":
 		confidence, effort, risk = 0.65, 0.35, 0.20
@@ -134,8 +170,6 @@ func scoreWithFeedback(input *RevenueScoreInput, signal *RevenueFeedbackSignal) 
 	}
 
 	// Feedback signal adjustment (Rust parity: revenue_scoring.rs:134-143).
-	feedbackCount := 0
-	avgGrade := 0.0
 	if signal != nil {
 		feedbackCount = signal.FeedbackCount
 		avgGrade = signal.AvgGrade
@@ -154,18 +188,18 @@ func scoreWithFeedback(input *RevenueScoreInput, signal *RevenueFeedbackSignal) 
 	confidence = clampF64(confidence, 0.0, 1.0)
 	effort = clampF64(effort, 0.0, 1.0)
 	risk = clampF64(risk, 0.0, 1.0)
+	return confidence, effort, risk, feedbackCount, avgGrade
+}
 
-	// Priority formula (Rust parity: revenue_scoring.rs:148-153).
-	revenueWeight := clampF64(revenue/1000.0, 0.0, 1.0)
-	priority := ((confidence * 0.45) +
-		((1.0 - risk) * 0.25) +
-		((1.0 - effort) * 0.15) +
-		(revenueWeight * 0.15)) * 100.0
-
-	// Recommendation gate (Rust parity: revenue_scoring.rs:154).
-	recommended := confidence >= 0.55 && risk <= 0.60 && effort <= 0.70
-
-	// Score reason string.
+// buildScoreReason renders the human-readable score-reason string.
+func buildScoreReason(
+	signal *RevenueFeedbackSignal,
+	strategy, source string,
+	confidence, risk, effort float64,
+	hasScopeMarker, multiRepo, payloadParseFailed bool,
+	feedbackCount int,
+	avgGrade float64,
+) string {
 	scopeStr := "no"
 	if hasScopeMarker {
 		scopeStr = "yes"
@@ -185,15 +219,7 @@ func scoreWithFeedback(input *RevenueScoreInput, signal *RevenueFeedbackSignal) 
 	if payloadParseFailed {
 		reason += "; WARNING: payload_json was unparseable"
 	}
-
-	return RevenueScore{
-		ConfidenceScore:     confidence,
-		EffortScore:         effort,
-		RiskScore:           risk,
-		PriorityScore:       priority,
-		RecommendedApproved: recommended,
-		ScoreReason:         reason,
-	}
+	return reason
 }
 
 func clampF64(v, lo, hi float64) float64 {

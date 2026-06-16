@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"roboticus/internal/db"
-	scheduler "roboticus/internal/schedule"
 )
 
 var ErrNotFound = errors.New("cron job not found")
@@ -42,6 +41,11 @@ type JobCreate struct {
 	DeliveryMode      string
 	DeliveryChannel   string
 	DeliveryRecipient string
+	// ConfiguredAgentID is the agent the running instance is configured as
+	// (core.Config.Agent.ID). Cron jobs run as the primary agent, so an
+	// unregistered or sentinel "default" agent_id is normalized to it; when empty
+	// (callers without config access, e.g. some tests) the agent_id is left as-is.
+	ConfiguredAgentID string
 }
 
 type JobUpdate struct {
@@ -130,15 +134,15 @@ func readJobs(ctx context.Context, store *db.Store, tolerateMissingSchema bool) 
 	return map[string]any{"jobs": jobs}, nil
 }
 
-func ReadRuns(ctx context.Context, store *db.Store, limit int) (map[string]any, error) {
+func ReadRuns(ctx context.Context, store db.Querier, limit int) (map[string]any, error) {
 	return readRuns(ctx, store, limit, true)
 }
 
-func ReadRunsStrict(ctx context.Context, store *db.Store, limit int) (map[string]any, error) {
+func ReadRunsStrict(ctx context.Context, store db.Querier, limit int) (map[string]any, error) {
 	return readRuns(ctx, store, limit, false)
 }
 
-func readRuns(ctx context.Context, store *db.Store, limit int, tolerateMissingSchema bool) (map[string]any, error) {
+func readRuns(ctx context.Context, store db.Querier, limit int, tolerateMissingSchema bool) (map[string]any, error) {
 	if store == nil {
 		return map[string]any{"runs": []any{}}, nil
 	}
@@ -188,7 +192,7 @@ func readRuns(ctx context.Context, store *db.Store, limit int, tolerateMissingSc
 	return map[string]any{"runs": runs}, nil
 }
 
-func QueueJobNow(ctx context.Context, store *db.Store, idOrName string) (map[string]any, error) {
+func QueueJobNow(ctx context.Context, store db.Querier, idOrName string) (map[string]any, error) {
 	if store == nil {
 		return nil, errors.New("cron database unavailable")
 	}
@@ -258,156 +262,6 @@ func RecoverJobs(ctx context.Context, store *db.Store) (map[string]any, error) {
 		"next_run_at": now,
 		"note":        "matching paused or failed jobs were reset for scheduler pickup; verify completion with cron history",
 	}, nil
-}
-
-func CreateJob(ctx context.Context, store *db.Store, name, expr string) (map[string]any, error) {
-	if store == nil {
-		return nil, errors.New("cron database unavailable")
-	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	name = strings.TrimSpace(name)
-	expr = strings.TrimSpace(expr)
-	if name == "" {
-		return nil, errors.New("cron job name is required")
-	}
-	if !scheduler.IsValidCronExpression(expr) {
-		return nil, errors.New("invalid cron expression")
-	}
-	id := db.NewID()
-	if err := db.NewCronRepository(store).CreateJob(ctx, id, name, "", "cron", expr, nil, "default", "{}", "none", "", ""); err != nil {
-		return nil, err
-	}
-	return map[string]any{
-		"id":            id,
-		"name":          name,
-		"schedule_kind": "cron",
-		"schedule_expr": expr,
-		"agent_id":      "default",
-		"payload_json":  "{}",
-	}, nil
-}
-
-func CreateJobRecord(ctx context.Context, store *db.Store, input JobCreate) (string, error) {
-	if store == nil {
-		return "", errors.New("cron database unavailable")
-	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	if strings.TrimSpace(input.Name) == "" || strings.TrimSpace(input.ScheduleKind) == "" {
-		return "", fmt.Errorf("%w: name and schedule_kind are required", ErrInvalidJob)
-	}
-	if strings.TrimSpace(input.AgentID) == "" {
-		input.AgentID = "default"
-	}
-	if strings.TrimSpace(input.PayloadJSON) == "" {
-		input.PayloadJSON = "{}"
-	}
-	if strings.TrimSpace(input.DeliveryMode) == "" {
-		input.DeliveryMode = "none"
-	}
-	if issue := ValidateDeliveryTarget(input.DeliveryMode, input.DeliveryChannel, input.DeliveryRecipient); issue != "" {
-		return "", fmt.Errorf("%w: %s", ErrInvalidDeliveryTarget, issue)
-	}
-	id := db.NewID()
-	if err := db.NewCronRepository(store).CreateJob(ctx, id,
-		input.Name,
-		input.Description,
-		input.ScheduleKind,
-		input.ScheduleExpr,
-		input.ScheduleEveryMs,
-		input.AgentID,
-		input.PayloadJSON,
-		input.DeliveryMode,
-		input.DeliveryChannel,
-		input.DeliveryRecipient,
-	); err != nil {
-		return "", err
-	}
-	return id, nil
-}
-
-func UpdateJobRecord(ctx context.Context, store *db.Store, id string, input JobUpdate) error {
-	if store == nil {
-		return errors.New("cron database unavailable")
-	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	var setClauses []string
-	var args []any
-	if input.Name != nil {
-		setClauses = append(setClauses, "name = ?")
-		args = append(args, *input.Name)
-	}
-	if input.Description != nil {
-		setClauses = append(setClauses, "description = ?")
-		args = append(args, *input.Description)
-	}
-	if input.ScheduleKind != nil {
-		setClauses = append(setClauses, "schedule_kind = ?")
-		args = append(args, *input.ScheduleKind)
-	}
-	if input.ScheduleExpr != nil {
-		setClauses = append(setClauses, "schedule_expr = ?")
-		args = append(args, *input.ScheduleExpr)
-	}
-	if input.Enabled != nil {
-		setClauses = append(setClauses, "enabled = ?")
-		args = append(args, *input.Enabled)
-	}
-	if input.PayloadJSON != nil {
-		setClauses = append(setClauses, "payload_json = ?")
-		args = append(args, *input.PayloadJSON)
-	}
-	if input.DeliveryMode != nil || input.DeliveryChannel != nil || input.DeliveryRecipient != nil {
-		if err := ValidateJobDeliveryUpdate(ctx, store, id, DeliveryUpdate{
-			Mode:      input.DeliveryMode,
-			Channel:   input.DeliveryChannel,
-			Recipient: input.DeliveryRecipient,
-		}); err != nil {
-			return err
-		}
-	}
-	if input.DeliveryMode != nil {
-		setClauses = append(setClauses, "delivery_mode = ?")
-		args = append(args, *input.DeliveryMode)
-	}
-	if input.DeliveryChannel != nil {
-		setClauses = append(setClauses, "delivery_channel = ?")
-		args = append(args, *input.DeliveryChannel)
-	}
-	if input.DeliveryRecipient != nil {
-		setClauses = append(setClauses, "delivery_recipient = ?")
-		args = append(args, *input.DeliveryRecipient)
-	}
-	if len(setClauses) == 0 {
-		return ErrNoChanges
-	}
-	return db.NewCronRepository(store).UpdateJob(ctx, strings.TrimSpace(id), setClauses, args)
-}
-
-func DeleteJob(ctx context.Context, store *db.Store, id string) error {
-	if store == nil {
-		return ErrNotFound
-	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	id = strings.TrimSpace(id)
-	if id == "" {
-		return ErrNotFound
-	}
-	deleted, err := db.NewCronRepository(store).DeleteJob(ctx, id)
-	if err != nil {
-		return err
-	}
-	if deleted == 0 {
-		return ErrNotFound
-	}
-	return nil
 }
 
 func AuditUndeliverablePushJobs(ctx context.Context, store *db.Store) (map[string]any, error) {
@@ -484,67 +338,6 @@ func RepairJobDelivery(ctx context.Context, store *db.Store, id, mode, channel, 
 	}
 }
 
-func ValidateDeliveryTarget(mode, channel, recipient string) string {
-	mode = strings.TrimSpace(strings.ToLower(mode))
-	channel = strings.TrimSpace(channel)
-	recipient = strings.TrimSpace(recipient)
-	if mode == "" || mode == "none" {
-		return ""
-	}
-	if mode != "push" {
-		return "unsupported delivery_mode; use push or none"
-	}
-	return undeliverablePushIssue(mode, channel, recipient)
-}
-
-func ValidateJobDeliveryUpdate(ctx context.Context, store *db.Store, id string, update DeliveryUpdate) error {
-	if store == nil {
-		return errors.New("cron database unavailable")
-	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	var mode, channel, recipient string
-	if err := store.QueryRowContext(ctx,
-		`SELECT COALESCE(delivery_mode, 'none'), COALESCE(delivery_channel, ''), COALESCE(delivery_recipient, '')
-		   FROM cron_jobs WHERE id = ?`, strings.TrimSpace(id)).Scan(&mode, &channel, &recipient); err != nil {
-		return err
-	}
-	if update.Mode != nil {
-		mode = *update.Mode
-	}
-	if update.Channel != nil {
-		channel = *update.Channel
-	}
-	if update.Recipient != nil {
-		recipient = *update.Recipient
-	}
-	if issue := ValidateDeliveryTarget(mode, channel, recipient); issue != "" {
-		return fmt.Errorf("%w: %s", ErrInvalidDeliveryTarget, issue)
-	}
-	return nil
-}
-
-func undeliverablePushIssue(mode, channel, recipient string) string {
-	if strings.EqualFold(strings.TrimSpace(mode), "none") || strings.TrimSpace(mode) == "" {
-		return ""
-	}
-	if strings.TrimSpace(channel) == "" {
-		return "missing delivery_channel"
-	}
-	if strings.EqualFold(strings.TrimSpace(channel), "api") {
-		return "delivery_channel=api is not an outbound push channel"
-	}
-	if strings.TrimSpace(recipient) == "" {
-		return "missing delivery_recipient"
-	}
-	return ""
-}
-
 func isMissingSchemaError(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "no such table") || strings.Contains(msg, "no such column")
+	return db.IsMissingRelation(err)
 }

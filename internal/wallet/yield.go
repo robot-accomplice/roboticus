@@ -220,8 +220,16 @@ func padAddress(addr string) []byte {
 	if len(addr) >= 2 && addr[:2] == "0x" {
 		addr = addr[2:]
 	}
-	b, _ := hex.DecodeString(addr)
 	padded := make([]byte, 32)
+	b, err := hex.DecodeString(addr)
+	if err != nil || len(b) > 32 {
+		// Malformed or oversized address. Returning zero padding is defense in
+		// depth (callers validate addresses upstream): it avoids both the panic
+		// from a negative slice index when len(b) > 32 and silently splicing a
+		// truncated/garbage address into calldata. Surface it rather than swallow.
+		log.Warn().Str("address", addr).Msg("wallet: invalid address for calldata padding; using zero address")
+		return padded
+	}
 	copy(padded[32-len(b):], b)
 	return padded
 }

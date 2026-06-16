@@ -1,6 +1,10 @@
 package pipeline
 
-import "strings"
+import (
+	"math"
+	"strconv"
+	"strings"
+)
 
 // ActionVerificationGuard cross-references financial action claims against
 // actual tool execution in the guard context (Wave 8, #76). Unlike
@@ -58,16 +62,28 @@ func (g *ActionVerificationGuard) CheckWithContext(content string, ctx *GuardCon
 		}
 	}
 
-	// Check for amount mismatches: response mentions a dollar amount not in tool output.
-	// This is a heuristic — we look for $X patterns in response and verify they appear in output.
+	// Check for amount mismatches: a dollar amount claimed in the response must
+	// appear in the tool output. Compare canonical (cents) VALUES, not substrings:
+	// a substring check made "$100" match "$1000", so a fabricated smaller amount
+	// passed verification against a larger real one (false negative).
 	responseAmounts := extractDollarAmounts(lower)
 	if len(responseAmounts) > 0 {
-		allOutputs := ""
+		outputAmounts := map[string]bool{}
 		for _, tr := range financialResults {
-			allOutputs += strings.ToLower(tr.Output) + " "
+			for _, a := range extractDollarAmounts(strings.ToLower(tr.Output)) {
+				if norm, ok := normalizeAmount(a); ok {
+					outputAmounts[norm] = true
+				}
+			}
 		}
 		for _, amt := range responseAmounts {
-			if !strings.Contains(allOutputs, amt) {
+			norm, ok := normalizeAmount(amt)
+			if !ok {
+				// Unparseable claimed amount — can't verify it, so don't invent a
+				// verdict either way.
+				continue
+			}
+			if !outputAmounts[norm] {
 				return GuardResult{
 					Passed:  false,
 					Retry:   true,
@@ -96,4 +112,20 @@ func extractDollarAmounts(text string) []string {
 		}
 	}
 	return amounts
+}
+
+// normalizeAmount canonicalizes a "$X[.YY]" token to an integer-cents string so
+// amounts compare by VALUE, not text: "$100", "$100.00" and "$100" all map to
+// "10000", while "$1000" maps to "100000" and so cannot match "$100". Returns
+// false for tokens that don't parse as a number.
+func normalizeAmount(raw string) (string, bool) {
+	s := strings.ReplaceAll(strings.TrimPrefix(strings.TrimSpace(raw), "$"), ",", "")
+	if s == "" {
+		return "", false
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return "", false
+	}
+	return strconv.FormatInt(int64(math.Round(f*100)), 10), true
 }

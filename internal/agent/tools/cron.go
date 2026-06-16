@@ -8,7 +8,6 @@ import (
 	"unicode"
 
 	"roboticus/internal/cronstate"
-	"roboticus/internal/db"
 	scheduler "roboticus/internal/schedule"
 )
 
@@ -219,7 +218,6 @@ func (t *CronTool) create(ctx context.Context, name, schedule, task string, tctx
 		return nil, fmt.Errorf("task is required for create")
 	}
 
-	id := db.NewID()
 	payload, err := json.Marshal(map[string]string{"task": task})
 	if err != nil {
 		return nil, fmt.Errorf("marshal payload: %w", err)
@@ -235,12 +233,25 @@ func (t *CronTool) create(ctx context.Context, name, schedule, task string, tctx
 		deliveryRecipient = strings.TrimSpace(tctx.RecipientID)
 	}
 
-	_, err = tctx.Store.ExecContext(ctx,
-		`INSERT INTO cron_jobs (id, name, schedule_kind, schedule_expr, agent_id, payload_json, delivery_mode, delivery_channel, delivery_recipient)
-		 VALUES (?, ?, 'cron', ?, ?, ?, ?, ?, ?)`,
-		id, name, schedule, tctx.AgentID, string(payload), deliveryMode, deliveryChannel, deliveryRecipient)
+	// Route through the shared cron write seam (the same path REST/WS use) so the
+	// no-op-action, agent_id, and delivery invariants are enforced identically.
+	// Delivery is defaulted to the live session channel above when present; when
+	// there is no channel (an autonomous turn), an output-generating job is
+	// rejected here. The tool returns that error, which the agent loop surfaces as
+	// an honest tool failure ("I couldn't schedule that without a delivery
+	// channel") rather than silently persisting an undeliverable job.
+	id, err := cronstate.CreateJobRecord(ctx, tctx.Store, cronstate.JobCreate{
+		Name:              name,
+		ScheduleKind:      "cron",
+		ScheduleExpr:      schedule,
+		AgentID:           tctx.AgentID,
+		PayloadJSON:       string(payload),
+		DeliveryMode:      deliveryMode,
+		DeliveryChannel:   deliveryChannel,
+		DeliveryRecipient: deliveryRecipient,
+	})
 	if err != nil {
-		return nil, fmt.Errorf("insert cron_job: %w", err)
+		return nil, fmt.Errorf("create cron job: %w", err)
 	}
 
 	return &Result{Output: fmt.Sprintf("Created cron job %q (id=%s, schedule=%s, task=%q, delivery=%s/%s, recipient=%s)", name, id, schedule, task, deliveryMode, deliveryChannel, deliveryRecipient)}, nil

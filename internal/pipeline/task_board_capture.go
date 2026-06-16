@@ -1,0 +1,223 @@
+package pipeline
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"time"
+
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+)
+
+// taskBoardChangedEvent is the WS change-notification published when a
+// work-output task is captured. Its first dotted segment ("tasks") must match
+// the api-layer TopicTaskBoard subscription topic so subscribed dashboards are
+// notified and re-pull the board snapshot.
+const taskBoardChangedEvent = "tasks.changed"
+
+// task_board_capture.go records a "work-output" task for the Agent Task Tracking
+// Board (spec: docs/plans/2026-06-09-agent-task-tracking-board.md §2/§7) whenever
+// a conversation turn produced a work product — an artifact written, a state
+// change, or an outbound third-party action — as opposed to a message/answer to
+// the operator. The gate is the OUTPUT, not effort or step count: it keys off the
+// shared agenttools.OperationClass taxonomy, not a parallel heuristic.
+//
+// The hook fires from finalizeStandardResponse, the normal-inference finalize
+// path. Shortcut- and cache-served turns short-circuit before that point, so
+// they are excluded structurally (no servedBy* flags needed). Greetings and
+// acknowledgements execute no work-product tool op and so are skipped by the gate.
+
+// workProductOperationClasses are the OperationClasses whose execution means the
+// turn did something beyond replying to the operator. Read-only classes
+// (inspection, *_read, task_inspection, capability_inventory) are excluded by
+// omission — a lookup reported back is just a message to the operator.
+var workProductOperationClasses = map[agenttools.OperationClass]bool{
+	agenttools.OperationArtifactWrite:  true,
+	agenttools.OperationAuthorityWrite: true,
+	agenttools.OperationScheduling:     true,
+	agenttools.OperationExecution:      true,
+	agenttools.OperationDataWrite:      true,
+	agenttools.OperationDelegation:     true,
+}
+
+// workProductOutcome describes what the turn did with respect to a work product.
+// It drives the board status: a task the agent has ceased working on is terminal
+// — Done (delivered, with light proof) or Failed (attempted, not delivered).
+type workProductOutcome struct {
+	attempted bool   // ≥1 work-product tool op ran (success OR error)
+	delivered bool   // ≥1 work-product tool op SUCCEEDED
+	proof     string // light proof from the successful op's output (path, send confirmation, timestamp)
+	toolName  string // the delivering tool, for proof attribution
+}
+
+// turnWorkProductOutcome inspects the CURRENT turn (walked from the end back to
+// the last user message — the turn boundary, so an earlier turn's op doesn't leak)
+// and reports its work-product outcome. A tool result whose content is prefixed
+// "Error:" (AddToolResultWithMetadata's error convention) is a failed op; an
+// un-prefixed work-product op is a successful delivery whose output is the proof.
+func turnWorkProductOutcome(session *Session) workProductOutcome {
+	var out workProductOutcome
+	if session == nil {
+		return out
+	}
+	msgs := session.Messages()
+	for i := len(msgs) - 1; i >= 0; i-- {
+		role := msgs[i].Role
+		if role == "user" {
+			break // reached the start of the current turn
+		}
+		if role != "tool" {
+			continue
+		}
+		if !workProductOperationClasses[agenttools.OperationClassForName(msgs[i].Name)] {
+			continue
+		}
+		out.attempted = true
+		content := strings.TrimSpace(msgs[i].Content)
+		if !strings.HasPrefix(content, "Error:") {
+			out.delivered = true
+			if out.proof == "" {
+				out.proof = content
+				out.toolName = msgs[i].Name
+			}
+		}
+	}
+	return out
+}
+
+const (
+	workOutputTitleMaxLen = 80
+	workOutputDescMaxLen  = 1000
+	workOutputProofMaxLen = 200
+
+	taskStatusDone   = "done"
+	taskStatusFailed = "failed"
+)
+
+// withDeliveryProof appends a light proof of completion (the delivering tool's
+// output — a file path, a send confirmation, a timestamp) to a Done task's
+// description, so a Done item always carries evidence the work actually happened.
+func withDeliveryProof(description, toolName, proof string) string {
+	proof = strings.TrimSpace(proof)
+	if proof == "" {
+		return description
+	}
+	line := "✓ delivered via " + toolName + ": " + truncateRunes(proof, workOutputProofMaxLen)
+	if strings.TrimSpace(description) == "" {
+		return line
+	}
+	return description + "\n\n" + line
+}
+
+// deriveTaskTitleAndDescription produces the board title + description WITHOUT an
+// LLM call on the hot path. The TITLE is the task — derived from the turn's user
+// REQUEST — and is stable regardless of outcome: Done/Failed is carried by the
+// status, and the result + proof by the description. The title must never be the
+// assistant's response (the outcome), only the work that was asked for.
+func deriveTaskTitleAndDescription(session *Session, result string) (title, description string) {
+	title = truncateRunes(taskRequestTitle(session), workOutputTitleMaxLen)
+	if title == "" {
+		title = "Agent task"
+	}
+	return title, truncateRunes(strings.TrimSpace(result), workOutputDescMaxLen)
+}
+
+// taskRequestTitle extracts a stable task title from the turn's user request
+// (the last user message). It does not depend on the outcome.
+func taskRequestTitle(session *Session) string {
+	if session == nil {
+		return ""
+	}
+	msgs := session.Messages()
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == "user" {
+			return cleanRequestText(msgs[i].Content)
+		}
+	}
+	return ""
+}
+
+// cleanRequestText unwraps structured/JSON-wrapped prompts (e.g. the soak's
+// {"task":"..."}) to the human ask, then takes its first line.
+func cleanRequestText(s string) string {
+	s = strings.TrimSpace(s)
+	if strings.HasPrefix(s, "{") {
+		var m map[string]any
+		if err := json.Unmarshal([]byte(s), &m); err == nil {
+			for _, k := range []string{"task", "content", "prompt", "message", "text"} {
+				if v, ok := m[k].(string); ok && strings.TrimSpace(v) != "" {
+					s = strings.TrimSpace(v)
+					break
+				}
+			}
+		}
+	}
+	return firstLine(s)
+}
+
+func firstLine(s string) string {
+	s = strings.TrimSpace(s)
+	if idx := strings.IndexByte(s, '\n'); idx >= 0 {
+		return strings.TrimSpace(s[:idx])
+	}
+	return s
+}
+
+// truncateRunes trims to at most max runes (not bytes), appending an ellipsis
+// when it cut, so multi-byte content is never split mid-rune.
+func truncateRunes(s string, max int) string {
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	if max <= 1 {
+		return string(r[:max])
+	}
+	return string(r[:max-1]) + "…"
+}
+
+// maybeCaptureWorkOutputTask records/updates the session's work-output task when
+// the turn produced a work product. It is dispatched onto the background worker
+// (off the response path); the only synchronous work is the cheap in-memory
+// gate. Capture failures are swallowed to a log — the board is observational and
+// must never affect the turn's outcome.
+func (p *Pipeline) maybeCaptureWorkOutputTask(session *Session, result string, startedAt time.Time) {
+	if p.store == nil || session == nil {
+		return
+	}
+	outcome := turnWorkProductOutcome(session)
+	if !outcome.attempted {
+		return // no work-product op this turn — an answer/read-only turn, not a task
+	}
+	durSec := 0
+	if !startedAt.IsZero() {
+		if d := int(time.Since(startedAt).Seconds()); d > 0 {
+			durSec = d
+		}
+	}
+	// A captured work-output is terminal: the agent has ceased this turn's work.
+	// Delivered (a work-product op succeeded) -> Done with the op's output as light
+	// proof; attempted-but-not-delivered (e.g. the honest "couldn't write the
+	// file") -> Failed. The title is the task (the user's request) and does not
+	// change with the outcome.
+	status := taskStatusFailed
+	title, description := deriveTaskTitleAndDescription(session, result)
+	if outcome.delivered {
+		status = taskStatusDone
+		description = withDeliveryProof(description, outcome.toolName, outcome.proof)
+	}
+	sessionID := session.ID
+
+	p.bgWorker.Submit("captureWorkOutputTask", func(bgCtx context.Context) {
+		repo := db.NewTaskBoardRepository(p.store)
+		if _, err := repo.RecordWorkOutputTask(bgCtx, sessionID, title, description, status, durSec); err != nil {
+			p.errBus.ReportIfErr(err, "pipeline", "capture_work_output_task", core.SevWarning)
+			return
+		}
+		if p.dashboard != nil {
+			p.dashboard.PublishEvent(taskBoardChangedEvent, nil)
+		}
+	})
+}

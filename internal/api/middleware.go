@@ -8,7 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rs/zerolog/log"
+	chimw "github.com/go-chi/chi/v5/middleware"
+
+	"roboticus/internal/core"
 )
 
 // CORSMiddleware handles cross-origin requests. If allowedOrigins is empty,
@@ -133,16 +135,25 @@ func NewRequestLogger() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
+
+			// Bridge chi's per-request ID into the core context so the
+			// request log line — and any downstream LogCtx call on this
+			// request's context — carries request_id for end-to-end
+			// forensics. chi's own ID lives under a private key, so this
+			// is the one place it crosses into the core correlation seam.
+			ctx := core.WithRequestID(r.Context(), chimw.GetReqID(r.Context()))
+			r = r.WithContext(ctx)
+
 			ww := &responseWriter{ResponseWriter: w, status: http.StatusOK}
 			next.ServeHTTP(ww, r)
 			duration := time.Since(start)
 
-			ev := log.Debug()
+			ev := core.LogCtx(ctx).Debug()
 			switch {
 			case ww.status >= 500:
-				ev = log.Warn()
+				ev = core.LogCtx(ctx).Warn()
 			case ww.status >= 400:
-				ev = log.Info()
+				ev = core.LogCtx(ctx).Info()
 			}
 			ev.Str("method", r.Method).
 				Str("path", r.URL.Path).

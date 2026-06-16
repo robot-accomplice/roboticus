@@ -24,7 +24,7 @@ VALUES
 	cfg := core.DefaultConfig().Agency
 	cfg.Enabled = true
 	cfg.AgencyLevel = core.AgencyLevelBalanced
-	candidates, err := agency.NewSchedulerProvider(store).Candidates(ctx, cfg)
+	candidates, err := agency.NewSchedulerProvider(db.NewAgencyCandidateRepository(store)).Candidates(ctx, cfg)
 	if err != nil {
 		t.Fatalf("Candidates: %v", err)
 	}
@@ -56,7 +56,7 @@ func TestSchedulerProvider_DisabledWhenSchedulerScopeNotAllowed(t *testing.T) {
 	cfg.AgencyLevel = core.AgencyLevelBalanced
 	cfg.AllowedScopes = []string{"memory"}
 
-	candidates, err := agency.NewSchedulerProvider(store).Candidates(context.Background(), cfg)
+	candidates, err := agency.NewSchedulerProvider(db.NewAgencyCandidateRepository(store)).Candidates(context.Background(), cfg)
 	if err != nil {
 		t.Fatalf("Candidates: %v", err)
 	}

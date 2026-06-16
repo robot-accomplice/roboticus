@@ -1,0 +1,250 @@
+// Code organization: part of package agent, split from context.go (~500-line cap).
+package agent
+
+import (
+	"fmt"
+	"strings"
+
+	"roboticus/internal/llm"
+)
+
+// compact applies the compaction stage to a message.
+func (cb *ContextBuilder) compact(m llm.Message, stage CompactionStage) string {
+	switch stage {
+	case StageVerbatim:
+		return m.Content
+
+	case StageSelectiveTrim:
+		// Drop pure social filler (short, no substance).
+		if isSocialFiller(m.Content) && m.Role != "system" {
+			return ""
+		}
+		return m.Content
+
+	case StageSemanticCompress:
+		if m.Role == "system" || len(m.Content) < 100 {
+			return m.Content
+		}
+		return extractSalientSentences(m.Content)
+
+	case StageTopicExtract:
+		if m.Role == "system" {
+			return m.Content
+		}
+		return extractTopic(m.Content)
+
+	case StageSkeleton:
+		if m.Role == "system" {
+			return m.Content
+		}
+		return fmt.Sprintf("[%s message]", m.Role)
+	}
+	return m.Content
+}
+
+// estimateTokens gives a rough token count based on character length.
+func (cb *ContextBuilder) estimateTokens(text string) int {
+	cpt := cb.config.CharsPerToken
+	if cpt <= 0 {
+		cpt = 4
+	}
+	return (len(text) + cpt - 1) / cpt
+}
+
+// isSocialFiller returns true for short, non-substantive messages.
+func isSocialFiller(content string) bool {
+	if len(content) >= 40 {
+		return false
+	}
+	lower := strings.ToLower(strings.TrimSpace(content))
+	fillers := []string{"hello", "hi", "hey", "thanks", "thank you", "ok", "okay", "got it", "sure", "yes", "no", "ack", "np"}
+	for _, f := range fillers {
+		if lower == f {
+			return true
+		}
+	}
+	return false
+}
+
+// extractTopic returns the first sentence, capped at 120 chars.
+func extractTopic(content string) string {
+	// Find first sentence end.
+	for i, r := range content {
+		if i > 120 {
+			return content[:120] + "..."
+		}
+		if r == '.' || r == '!' || r == '?' {
+			if i+1 < len(content) && content[i+1] == ' ' {
+				return content[:i+1]
+			}
+		}
+	}
+	if len(content) > 120 {
+		return content[:120] + "..."
+	}
+	return content
+}
+
+// countNonSystem counts messages that aren't system messages.
+func countNonSystem(msgs []llm.Message) int {
+	count := 0
+	for _, m := range msgs {
+		if m.Role != "system" {
+			count++
+		}
+	}
+	return count
+}
+
+func chunkContainsLatestUser(chunk conversationChunk) bool {
+	for _, msg := range chunk.Messages {
+		if msg.Role == "user" {
+			return true
+		}
+	}
+	return false
+}
+
+// extractSalientSentences preserves the most informative sentences while reducing content length.
+// Uses an entropy-inspired scoring approach: sentences with more unique/rare words score higher.
+func extractSalientSentences(content string) string {
+	sentences := splitSentences(content)
+	if len(sentences) <= 2 {
+		return content
+	}
+
+	// Target 50% of original length.
+	targetLen := len(content) / 2
+
+	// Score each sentence by information density.
+	type scored struct {
+		text  string
+		score float64
+		index int
+	}
+
+	// Build word frequency map across all sentences.
+	wordFreq := make(map[string]int)
+	for _, s := range sentences {
+		words := strings.Fields(strings.ToLower(s))
+		for _, w := range words {
+			wordFreq[w]++
+		}
+	}
+	totalWords := 0
+	for _, c := range wordFreq {
+		totalWords += c
+	}
+
+	var ranked []scored
+	for i, s := range sentences {
+		words := strings.Fields(strings.ToLower(s))
+		if len(words) == 0 {
+			continue
+		}
+
+		// Score = average per-word rarity (inverse term frequency within this
+		// text — there is no corpus, so this is NOT true IDF).
+		var raritySum float64
+		for _, w := range words {
+			freq := float64(wordFreq[w]) / float64(totalWords)
+			if freq > 0 {
+				raritySum += 1.0 / freq
+			}
+		}
+		avgRarity := raritySum / float64(len(words))
+
+		// Bonus for first and last sentences (context framing).
+		positionalBonus := 1.0
+		if i == 0 {
+			positionalBonus = 1.5
+		} else if i == len(sentences)-1 {
+			positionalBonus = 1.3
+		}
+
+		// Bonus for sentences with code, numbers, or structured content.
+		if strings.ContainsAny(s, "(){}[]`=<>") || containsNumber(s) {
+			positionalBonus *= 1.2
+		}
+
+		ranked = append(ranked, scored{
+			text:  s,
+			score: avgRarity * positionalBonus,
+			index: i,
+		})
+	}
+
+	// Sort by score descending.
+	for i := 0; i < len(ranked); i++ {
+		for j := i + 1; j < len(ranked); j++ {
+			if ranked[j].score > ranked[i].score {
+				ranked[i], ranked[j] = ranked[j], ranked[i]
+			}
+		}
+	}
+
+	// Select top-scoring sentences until we hit the target length.
+	var selected []scored
+	currentLen := 0
+	for _, s := range ranked {
+		if currentLen+len(s.text) > targetLen && len(selected) > 0 {
+			break
+		}
+		selected = append(selected, s)
+		currentLen += len(s.text)
+	}
+
+	// Restore original order.
+	for i := 0; i < len(selected); i++ {
+		for j := i + 1; j < len(selected); j++ {
+			if selected[j].index < selected[i].index {
+				selected[i], selected[j] = selected[j], selected[i]
+			}
+		}
+	}
+
+	var b strings.Builder
+	for i, s := range selected {
+		b.WriteString(s.text)
+		if i < len(selected)-1 {
+			b.WriteString(" ")
+		}
+	}
+	return b.String()
+}
+
+// splitSentences splits text into sentences at period/question/exclamation boundaries.
+func splitSentences(text string) []string {
+	var sentences []string
+	start := 0
+	for i := 0; i < len(text); i++ {
+		if text[i] == '.' || text[i] == '!' || text[i] == '?' {
+			// Check for sentence boundary (followed by space or end).
+			if i+1 >= len(text) || text[i+1] == ' ' || text[i+1] == '\n' {
+				sentence := strings.TrimSpace(text[start : i+1])
+				if sentence != "" {
+					sentences = append(sentences, sentence)
+				}
+				start = i + 1
+			}
+		}
+	}
+	// Remaining text.
+	if start < len(text) {
+		remaining := strings.TrimSpace(text[start:])
+		if remaining != "" {
+			sentences = append(sentences, remaining)
+		}
+	}
+	return sentences
+}
+
+// containsNumber checks if a string contains any digit.
+func containsNumber(s string) bool {
+	for _, r := range s {
+		if r >= '0' && r <= '9' {
+			return true
+		}
+	}
+	return false
+}

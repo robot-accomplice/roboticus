@@ -214,79 +214,20 @@ func ListExerciseRuns(store *db.Store) http.HandlerFunc {
 func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentName string, notifiers ...topicNotifier) http.HandlerFunc {
 	notifier := firstTopicNotifier(notifiers)
 	return func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			Model       string `json:"model"`
-			RunID       string `json:"run_id,omitempty"`
-			Iterations  int    `json:"iterations,omitempty"`
-			IntentClass string `json:"intent_class,omitempty"`
-			PromptRow   string `json:"prompt_row,omitempty"`
-			WarmupMode  string `json:"warmup_mode,omitempty"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON body")
+		params, ok := parseExerciseModelRequest(w, r)
+		if !ok {
 			return
-		}
-		if req.Model == "" {
-			writeError(w, http.StatusBadRequest, "model is required")
-			return
-		}
-		runID := req.RunID
-		if runID == "" {
-			runID = db.NewID()
-		}
-		if req.Iterations < 1 {
-			req.Iterations = 1
-		}
-		req.PromptRow = strings.ToUpper(strings.TrimSpace(req.PromptRow))
-		warmupMode := llm.ExerciseWarmupMode(strings.ToLower(strings.TrimSpace(req.WarmupMode)))
-		if warmupMode == "" {
-			warmupMode = llm.ExerciseWarmupAuto
-		}
-		if warmupMode != llm.ExerciseWarmupAuto && warmupMode != llm.ExerciseWarmupSkip && warmupMode != llm.ExerciseWarmupForce {
-			writeError(w, http.StatusBadRequest, "invalid warmup_mode (want auto, skip, or force)")
-			return
-		}
-		var intentFilter *llm.IntentClass
-		if strings.TrimSpace(req.IntentClass) != "" {
-			intent, err := llm.ParseIntentClassStrict(req.IntentClass)
-			if err != nil {
-				writeError(w, http.StatusBadRequest, err.Error())
-				return
-			}
-			intentFilter = &intent
-			req.IntentClass = intent.String()
-		}
-		if req.PromptRow != "" {
-			rowIntent, _, err := llm.ParseExerciseRowSelector(req.PromptRow)
-			if err != nil {
-				writeError(w, http.StatusBadRequest, err.Error())
-				return
-			}
-			if intentFilter != nil && rowIntent != *intentFilter {
-				writeError(w, http.StatusBadRequest, "prompt_row conflicts with intent_class")
-				return
-			}
-		}
-		notes := ""
-		if req.IntentClass != "" {
-			notes = "intent filter: " + req.IntentClass
-		}
-		if req.PromptRow != "" {
-			notes = strings.TrimSpace(notes + " prompt filter: " + req.PromptRow)
-		}
-		if warmupMode != llm.ExerciseWarmupAuto {
-			notes = strings.TrimSpace(notes + " warmup: " + string(warmupMode))
 		}
 		if err := db.InsertBaselineRun(r.Context(), store, db.BaselineRunRow{
-			RunID:            runID,
+			RunID:            params.RunID,
 			Initiator:        "api",
 			Status:           "running",
 			ModelCount:       1,
-			Models:           []string{req.Model},
-			Iterations:       req.Iterations,
-			Notes:            notes,
+			Models:           []string{params.Model},
+			Iterations:       params.Iterations,
+			Notes:            params.Notes,
 			StartResources:   snapshotPtr(hostresources.Sample(r.Context())),
-			StartModelStates: modelstate.SampleMany(r.Context(), cfg, []string{req.Model}),
+			StartModelStates: modelstate.SampleMany(r.Context(), cfg, []string{params.Model}),
 		}); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to start exercise run")
 			return
@@ -301,102 +242,23 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 				status = "canceled"
 				notes = r.Context().Err().Error()
 			}
-			if err := db.CompleteBaselineRun(context.Background(), store, runID, status, notes, snapshotPtr(hostresources.Sample(context.Background())), modelstate.SampleMany(context.Background(), cfg, []string{req.Model})); err != nil {
-				log.Warn().Err(err).Str("run_id", runID).Msg("exercise: failed to finalize API exercise run")
+			if err := db.CompleteBaselineRun(context.Background(), store, params.RunID, status, notes, snapshotPtr(hostresources.Sample(context.Background())), modelstate.SampleMany(context.Background(), cfg, []string{params.Model})); err != nil {
+				log.Warn().Err(err).Str("run_id", params.RunID).Msg("exercise: failed to finalize API exercise run")
 			} else {
 				notifyStatsChanged(notifier)
 			}
 		}()
 
-		type promptResult struct {
-			Intent       string                    `json:"intent"`
-			Complexity   string                    `json:"complexity"`
-			Prompt       string                    `json:"prompt"`
-			Content      string                    `json:"content,omitempty"`
-			Quality      float64                   `json:"quality"`
-			LatencyMs    int64                     `json:"latency_ms"`
-			TurnID       string                    `json:"turn_id,omitempty"`
-			PhaseTimings *llm.ExercisePhaseTimings `json:"phase_timings,omitempty"`
-			Passed       bool                      `json:"passed"`
-			ResultClass  string                    `json:"result_class,omitempty"`
-			Error        string                    `json:"error,omitempty"`
-		}
-		promptCapacity := len(llm.ExerciseMatrix)
-		if intentFilter != nil {
-			promptCapacity = 0
-			for _, prompt := range llm.ExerciseMatrix {
-				if prompt.Intent == *intentFilter {
-					promptCapacity++
-				}
-			}
-		}
-		if req.PromptRow != "" {
-			promptCapacity = 1
-		}
-		promptResults := make([]promptResult, 0, promptCapacity*req.Iterations)
-		var persistErr error
-
-		onPrompt := func(o llm.PromptOutcome) {
-			pr := promptResult{
-				Intent:       o.Prompt.Intent.String(),
-				Complexity:   o.Prompt.Complexity.String(),
-				Prompt:       o.Prompt.Prompt,
-				Content:      o.Content,
-				Quality:      o.Quality,
-				LatencyMs:    o.LatencyMs,
-				TurnID:       o.TurnID,
-				PhaseTimings: o.PhaseTimings,
-				Passed:       o.Passed,
-				ResultClass:  string(o.OutcomeClass),
-			}
-			if o.Err != nil {
-				pr.Error = o.Err.Error()
-			}
-			promptResults = append(promptResults, pr)
-			if store == nil {
-				return
-			}
-			if persistErr != nil {
-				return
-			}
-			errMsg := ""
-			if o.Err != nil {
-				errMsg = o.Err.Error()
-			}
-			if err := db.InsertExerciseResult(context.Background(), store, db.ExerciseResultRow{
-				ID:              db.NewID(),
-				RunID:           runID,
-				TurnID:          o.TurnID,
-				Model:           req.Model,
-				IntentClass:     o.Prompt.Intent.String(),
-				Complexity:      o.Prompt.Complexity.String(),
-				Prompt:          o.Prompt.Prompt,
-				Content:         o.Content,
-				Quality:         o.Quality,
-				LatencyMs:       o.LatencyMs,
-				PhaseTimings:    modelbench.MarshalExercisePhaseTimings(o.PhaseTimings),
-				Passed:          o.Passed,
-				ResultClass:     string(o.OutcomeClass),
-				ErrorMsg:        errMsg,
-				ResourceStart:   o.ResourceStart,
-				ResourceEnd:     o.ResourceEnd,
-				ModelStateStart: o.ModelStateStart,
-				ModelStateEnd:   o.ModelStateEnd,
-			}); err != nil {
-				persistErr = err
-				return
-			}
-			notifyStatsChanged(notifier)
-		}
+		collector := newExerciseResultCollector(store, params, notifier)
 
 		report, err := llm.ExerciseModels(r.Context(), llm.ExerciseRequest{
-			Models:       []string{req.Model},
-			IntentFilter: intentFilter,
-			PromptFilter: req.PromptRow,
-			Iterations:   req.Iterations,
+			Models:       []string{params.Model},
+			IntentFilter: params.IntentFilter,
+			PromptFilter: params.PromptRow,
+			Iterations:   params.Iterations,
 			SendPrompt:   modelbench.PipelinePromptSender(p, store, agentName),
 			SendWarmup:   modelbench.PipelineWarmupSender(p, store, agentName),
-			OnPrompt:     onPrompt,
+			OnPrompt:     collector.onPrompt,
 			SampleModelState: func(ctx context.Context, model string) *modelstate.Snapshot {
 				snapshot := modelstate.Sample(ctx, cfg, model)
 				if snapshot.Empty() {
@@ -404,7 +266,7 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 				}
 				return &snapshot
 			},
-			WarmupMode:   warmupMode,
+			WarmupMode:   params.WarmupMode,
 			IsLocal:      func(model string) bool { return llm.ExerciseModelIsLocal(cfg, model) },
 			ModelTimeout: func(model string) time.Duration { return llm.ExerciseModelTimeout(cfg, model) },
 		})
@@ -416,28 +278,28 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 			writeError(w, status, err.Error())
 			return
 		}
-		if persistErr != nil {
+		if collector.Err != nil {
 			runStatus = "failed"
-			runNotes = persistErr.Error()
+			runNotes = collector.Err.Error()
 			writeError(w, http.StatusInternalServerError, "failed to persist exercise result")
 			return
 		}
 		modelResult := report.Models[0]
 
 		writeJSON(w, http.StatusOK, map[string]any{
-			"model":          req.Model,
-			"run_id":         runID,
-			"iterations":     req.Iterations,
-			"intent_class":   req.IntentClass,
-			"prompt_row":     req.PromptRow,
-			"warmup_mode":    string(warmupMode),
-			"total":          len(promptResults),
+			"model":          params.Model,
+			"run_id":         params.RunID,
+			"iterations":     params.Iterations,
+			"intent_class":   params.IntentClass,
+			"prompt_row":     params.PromptRow,
+			"warmup_mode":    string(params.WarmupMode),
+			"total":          len(collector.Results),
 			"pass":           modelResult.Pass,
 			"fail":           modelResult.Fail,
 			"avg_quality":    modelResult.AvgQuality,
 			"intent_quality": modelResult.IntentQuality,
 			"warmup":         modelResult.Warmup,
-			"results":        promptResults,
+			"results":        collector.Results,
 		})
 	}
 }

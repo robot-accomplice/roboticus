@@ -1,0 +1,396 @@
+// Code organization: part of package models, split from models.go by responsibility (~500-line cap).
+
+package models
+
+import (
+	"fmt"
+	"os"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/modelbench"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/spf13/viper"
+)
+
+// renderPromptPrefix is the OnBeforePromptFn callback. Prints the
+// "[N/M] INTENT:Cx ... " prefix line (no newline) and starts a
+// renderPromptProgress is the OnPromptFn callback that streams a
+// result trailer (PASS/FAIL + quality + latency) onto the prefix
+// line the orchestrator already printed. The orchestrator emits
+// "[N/M] INTENT:Cx ... " with a spinner before the call; this
+// callback closes out that line with the result and a newline.
+//
+// Per the v1.0.6 "no silent blocking calls" rule: prefix + spinner
+// are emitted from inside the business logic (ExerciseModels uses
+// core.RunWithSpinner) so every code path gets the same feedback
+// uniformly — not just the CLI path.
+func renderPromptProgress(o llm.PromptOutcome) {
+	latency := formatPromptLatency(o)
+	switch {
+	case o.Err != nil:
+		printPromptProgressWithResponse(
+			o.PromptPrefixWidth,
+			formatPromptProgressPrefix(benchmarkStatusFail, formatOutcomeClass(o.OutcomeClass), nil, latency),
+			formatExerciseFailureDetail(o),
+			"",
+		)
+	case !o.Passed && strings.TrimSpace(o.Content) == "":
+		printPromptProgressWithResponse(
+			o.PromptPrefixWidth,
+			formatPromptProgressPrefix(benchmarkStatusFail, formatOutcomeClass(o.OutcomeClass), nil, latency),
+			"",
+			formatModelStateSummary(o.ModelStateEnd),
+		)
+	case !o.Passed:
+		preview := formatExercisePreview(o.Content, benchmarkPromptPreviewRunes)
+		printPromptProgressWithResponse(
+			o.PromptPrefixWidth,
+			formatPromptProgressPrefix(benchmarkStatusFail, formatOutcomeClass(o.OutcomeClass), &o.Quality, latency),
+			preview,
+			formatModelStateSummary(o.ModelStateEnd),
+		)
+	default:
+		preview := formatExercisePreview(o.Content, benchmarkPromptPreviewRunes)
+		outcome := formatOutcomeClass(o.OutcomeClass)
+		switch o.OutcomeClass {
+		case llm.ExerciseOutcomeCleanPass:
+			outcome = ""
+		case llm.ExerciseOutcomeSlowPass:
+			outcome = "slow"
+		}
+		printPromptProgressWithResponse(
+			o.PromptPrefixWidth,
+			formatPromptProgressPrefix(benchmarkStatusPass, outcome, &o.Quality, latency),
+			preview,
+			"",
+		)
+	}
+}
+
+func renderPromptProgressHeader(totalPrompts int) {
+	theme := benchmarkCLITheme()
+	indexWidth := benchmarkProgressIndexWidth(totalPrompts)
+	header := fmt.Sprintf(
+		"%s%-*s  %-*s  %-*s  %-*s  %*s  %*s  %*s  %*s  %*s  %s",
+		benchmarkFieldIndent,
+		indexWidth,
+		"ROW",
+		benchmarkProgressPromptWidth,
+		"PROMPT",
+		benchmarkProgressStatusWidth,
+		"STATE",
+		benchmarkProgressOutcomeWidth,
+		"DETAIL",
+		benchmarkProgressQualityWidth,
+		"Q",
+		benchmarkProgressGradeWidth,
+		"G",
+		benchmarkProgressLLMWidth,
+		"LLM",
+		benchmarkProgressRuntimeWidth,
+		"ROBOTICUS",
+		benchmarkProgressTotalWidth,
+		"TOTAL",
+		"RESPONSE",
+	)
+	fmt.Println(theme.CLIMuted(header))
+	fmt.Println(benchmarkFieldIndent + theme.CLIRule(visibleStringWidth(strings.TrimPrefix(header, benchmarkFieldIndent))))
+}
+
+func benchmarkProgressIndexWidth(totalPrompts int) int {
+	totalDigits := len(fmt.Sprintf("%d", totalPrompts))
+	if totalDigits < 2 {
+		totalDigits = 2
+	}
+	return (2 * totalDigits) + 3
+}
+
+func exerciseStatus(status string) string {
+	theme := benchmarkCLITheme()
+	padded := fmt.Sprintf("%-*s", benchmarkProgressStatusWidth, status)
+	switch status {
+	case benchmarkStatusPass:
+		return theme.CLISuccess(padded)
+	case benchmarkStatusFail:
+		return theme.CLIError(padded)
+	default:
+		return padded
+	}
+}
+
+func formatPromptProgressPrefix(status, outcome string, quality *float64, latency promptLatencyColumns) string {
+	outcome = strings.TrimSpace(outcome)
+	if outcome != "" {
+		outcome = formatOutcomeClass(llm.ExerciseOutcomeClass(outcome))
+	}
+	outcome = truncateBenchmarkField(outcome, benchmarkProgressOutcomeWidth)
+	if strings.TrimSpace(outcome) == "" && status != benchmarkStatusPass {
+		outcome = "failure"
+	}
+	qualityLabel := "--"
+	gradeLabel := fmt.Sprintf("%*s", benchmarkProgressGradeWidth, "--")
+	if quality != nil {
+		qualityLabel = fmt.Sprintf("%.2f", *quality)
+		gradeLabel = formatQualitativeGrade(modelbench.QualitativeGradeFromFraction(*quality))
+	}
+	return fmt.Sprintf(
+		"%s  %-*s  %*s  %*s  %*s  %*s  %*s",
+		exerciseStatus(status),
+		benchmarkProgressOutcomeWidth,
+		outcome,
+		benchmarkProgressQualityWidth,
+		qualityLabel,
+		benchmarkProgressGradeWidth,
+		gradeLabel,
+		benchmarkProgressLLMWidth,
+		latency.LLM,
+		benchmarkProgressRuntimeWidth,
+		latency.Roboticus,
+		benchmarkProgressTotalWidth,
+		latency.Total,
+	)
+}
+
+func benchmarkCLITheme() *core.Theme {
+	return core.ResolveTheme(
+		core.ParseColorMode(viper.GetString("color")),
+		core.ParseThemeVariant(viper.GetString("theme")),
+	)
+}
+
+func printPromptProgressWithResponse(rowPrefixWidth int, prefix, preview, suffix string) {
+	response := strings.TrimSpace(preview)
+	suffix = strings.TrimSpace(suffix)
+	if suffix != "" {
+		if response != "" {
+			response += " "
+		}
+		response += suffix
+	}
+	lines := wrapExerciseField(response, benchmarkResponseWidth(rowPrefixWidth, prefix))
+	if len(lines) == 0 {
+		fmt.Printf("%s\n", prefix)
+		return
+	}
+	fmt.Printf("%s%s%s\n", prefix, benchmarkResponseSeparator, lines[0])
+	continuationPrefix := strings.Repeat(" ", rowPrefixWidth+visibleStringWidth(prefix)+len(benchmarkResponseSeparator))
+	for _, line := range lines[1:] {
+		fmt.Printf("%s%s\n", continuationPrefix, line)
+	}
+}
+
+func benchmarkResponseWidth(rowPrefixWidth int, prefix string) int {
+	columns := benchmarkTerminalColumns()
+	width := columns - rowPrefixWidth - visibleStringWidth(prefix) - len(benchmarkResponseSeparator)
+	if width < benchmarkMinResponseWidth {
+		return benchmarkMinResponseWidth
+	}
+	if width > benchmarkMaxResponseWidth {
+		return benchmarkMaxResponseWidth
+	}
+	return width
+}
+
+func benchmarkTerminalColumns() int {
+	raw := strings.TrimSpace(os.Getenv("COLUMNS"))
+	if raw == "" {
+		return benchmarkDefaultTerminalWidth
+	}
+	columns, err := strconv.Atoi(raw)
+	if err != nil || columns <= 0 {
+		return benchmarkDefaultTerminalWidth
+	}
+	return columns
+}
+
+func visibleStringWidth(content string) int {
+	return core.CLIVisibleWidth(content)
+}
+
+func formatExerciseFailureDetail(o llm.PromptOutcome) string {
+	switch o.OutcomeClass {
+	case llm.ExerciseOutcomeProviderTimeout:
+		if o.PromptTimeoutMs > 0 {
+			return "timeout after " + formatDurationMs(o.PromptTimeoutMs)
+		}
+		return "model call exceeded configured per-call timeout"
+	case llm.ExerciseOutcomeProviderUnreachable:
+		if summary := strings.TrimSpace(formatModelStateSummary(o.ModelStateEnd)); summary != "" {
+			return summary
+		}
+		return "provider reachability failed"
+	case llm.ExerciseOutcomeCreditExhausted:
+		if o.Err != nil {
+			return formatExercisePreview(o.Err.Error(), 160)
+		}
+		return "provider quota or credit exhausted"
+	case llm.ExerciseOutcomeProviderSelection:
+		if summary := strings.TrimSpace(formatModelStateSummary(o.ModelStateEnd)); summary != "" {
+			return "no eligible measured target before provider call" + summary
+		}
+		return "no eligible measured target before provider call; check model policy or provider configuration"
+	case llm.ExerciseOutcomeInvalidRequest,
+		llm.ExerciseOutcomeProviderServerError,
+		llm.ExerciseOutcomeModelUnavailable,
+		llm.ExerciseOutcomeRunnerFailure,
+		llm.ExerciseOutcomeTransportError:
+		if o.Err != nil {
+			return formatExercisePreview(compactBenchmarkError(o.Err.Error()), 260)
+		}
+	}
+	if o.Err != nil {
+		return formatExercisePreview(compactBenchmarkError(o.Err.Error()), 120)
+	}
+	return ""
+}
+
+func compactBenchmarkError(raw string) string {
+	return llm.CompactProviderError(raw)
+}
+
+func formatDurationMs(ms int64) string {
+	if ms <= 0 {
+		return "0s"
+	}
+	return (time.Duration(ms) * time.Millisecond).String()
+}
+
+func formatExercisePreview(content string, maxRunes int) string {
+	preview := strings.TrimSpace(stripANSIEscapeSequences(content))
+	if preview == "" {
+		return ""
+	}
+	var b strings.Builder
+	for _, r := range preview {
+		switch {
+		case r == '\n' || r == '\r' || r == '\t':
+			b.WriteByte(' ')
+		case r == '`':
+			b.WriteByte('\'')
+		case unicode.IsControl(r):
+			b.WriteByte(' ')
+		default:
+			b.WriteRune(r)
+		}
+	}
+	role, body := splitBenchmarkPreviewRole(strings.Join(strings.Fields(b.String()), " "))
+	preview = body
+	if preview == "" || maxRunes <= 0 {
+		return formatBenchmarkPreviewRole(role) + preview
+	}
+	count := 0
+	for idx := range preview {
+		if count == maxRunes {
+			return formatBenchmarkPreviewRole(role) + strings.TrimSpace(preview[:idx]) + benchmarkEllipsis
+		}
+		count++
+	}
+	return formatBenchmarkPreviewRole(role) + preview
+}
+
+func splitBenchmarkPreviewRole(content string) (string, string) {
+	content = strings.TrimSpace(content)
+	for _, role := range []string{"assistant", "user", "system", "tool"} {
+		for _, token := range []string{
+			"<|" + role + "|>",
+			"<" + role + ">",
+			role + ":",
+			strings.ToUpper(role) + ":",
+		} {
+			if rest, ok := strings.CutPrefix(content, token); ok {
+				return role, strings.TrimSpace(rest)
+			}
+		}
+	}
+	return "", content
+}
+
+func formatBenchmarkPreviewRole(role string) string {
+	if role == "" {
+		return ""
+	}
+	return benchmarkCLITheme().CLIRoleLabel(role)
+}
+
+func wrapExerciseField(content string, width int) []string {
+	return core.CLIWrapField(content, width)
+}
+
+func stripANSIEscapeSequences(content string) string {
+	return core.CLIStripANSI(content)
+}
+
+func formatOutcomeClass(class llm.ExerciseOutcomeClass) string {
+	switch class {
+	case "":
+		return ""
+	case llm.ExerciseOutcomeProviderTimeout:
+		return "llm timeout"
+	case llm.ExerciseOutcomeQualityGateFailure:
+		return "quality fail"
+	case llm.ExerciseOutcomeSlowPass:
+		return "slow"
+	case llm.ExerciseOutcomeCleanPass:
+		return ""
+	case llm.ExerciseOutcomeProviderServerError:
+		return "llm error"
+	case llm.ExerciseOutcomeProviderUnreachable:
+		return "unreachable"
+	case llm.ExerciseOutcomeCreditExhausted:
+		return "no credits"
+	case llm.ExerciseOutcomeAuthenticationFailure:
+		return "auth fail"
+	case llm.ExerciseOutcomeCircuitOpen:
+		return "circuit open"
+	case llm.ExerciseOutcomeProviderSelection:
+		return "route fail"
+	case llm.ExerciseOutcomeModelUnavailable:
+		return "unavailable"
+	case llm.ExerciseOutcomeTransportError:
+		return "transport"
+	case llm.ExerciseOutcomeValidityAmbiguous:
+		return "ambiguous"
+	case llm.ExerciseOutcomeEmptyResponse:
+		return "empty"
+	case llm.ExerciseOutcomeInvalidRequest:
+		return "bad request"
+	case llm.ExerciseOutcomeRunnerFailure:
+		return "runner fail"
+	default:
+		return strings.ReplaceAll(string(class), "_", " ")
+	}
+}
+
+type promptLatencyColumns struct {
+	LLM       string
+	Roboticus string
+	Total     string
+}
+
+func formatPromptLatency(o llm.PromptOutcome) promptLatencyColumns {
+	totalMs := o.LatencyMs
+	llmMs := o.ModelLatencyMs
+	if totalMs <= 0 && llmMs > 0 {
+		totalMs = llmMs
+	}
+	if llmMs <= 0 && totalMs > 0 {
+		llmMs = totalMs
+	}
+	roboticusMs := totalMs - llmMs
+	if roboticusMs < 0 {
+		roboticusMs = 0
+	}
+	return promptLatencyColumns{
+		LLM:       formatBenchmarkSeconds(llmMs),
+		Roboticus: formatBenchmarkSeconds(roboticusMs),
+		Total:     formatBenchmarkSeconds(totalMs),
+	}
+}
+
+func formatBenchmarkSeconds(ms int64) string {
+	return fmt.Sprintf("%.1fs", float64(ms)/1000.0)
+}

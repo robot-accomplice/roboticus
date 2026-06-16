@@ -1,0 +1,378 @@
+// Code organization: part of package llm, split from service_complete.go (~500-line cap).
+
+package llm
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"roboticus/internal/core"
+	"roboticus/internal/hostresources"
+	"strings"
+	"time"
+
+	"github.com/rs/zerolog/log"
+)
+
+// finalizeSuccessfulAttempt tags the response with provider metadata, applies
+// response transforms, records quality/latency/cost observations, and emits the
+// observer success event for a completed inference attempt. Behavior-preserving
+// extraction from completeWithFallback's success path.
+func (s *Service) finalizeSuccessfulAttempt(ctx context.Context, req *Request, resp *Response, pm providerModel, client *Client, latencyMs int64, obs InferenceObserver, start time.Time, parentEventID string, rawResponse []byte) {
+	// Tag response with provider metadata so the pipeline can make
+	// routing decisions (confidence evaluation, escalation) at its layer.
+	resp.Provider = pm.provider
+	resp.IsLocal = client.provider.IsLocal
+	resp.LatencyMs = latencyMs
+
+	// Apply response transforms (strip <think> blocks, injection markers, etc.).
+	if s.transforms != nil {
+		resp.Content = s.transforms.Apply(resp.Content)
+	}
+
+	// Record quality and latency observations for model routing feedback.
+	qScore := qualityFromResponse(resp)
+	if s.quality != nil {
+		s.quality.Record(resp.Model, qScore)
+	}
+	// Also record with intent context for per-(model, intent) quality cells.
+	if s.intentQuality != nil && req.IntentClass != "" {
+		s.intentQuality.RecordWithIntent(resp.Model, req.IntentClass, qScore)
+	}
+	if s.latency != nil {
+		s.latency.Record(resp.Model, latencyMs)
+	}
+
+	// Record cost asynchronously via tracked worker pool.
+	// Pass quality score and latency through CostMetadata so they're
+	// persisted to inference_costs (previously always empty).
+	pName := pm.provider
+	costMeta := CostMetadata{
+		Latency: latencyMs,
+		Quality: qScore,
+	}
+	s.bgWorker.Submit("recordCost", func(ctx context.Context) {
+		s.recordCostWithMeta(ctx, pName, resp, costMeta)
+	})
+
+	log.Debug().Str("provider", pm.provider).Str("model", resp.Model).Int("tokens_in", resp.Usage.InputTokens).Int("tokens_out", resp.Usage.OutputTokens).Int64("latency_ms", latencyMs).Msg("inference completed")
+	if obs != nil {
+		attemptEndResources := hostresources.Sample(ctx)
+		responseJSON, responseTruncated := traceEnvelopeValue(rawResponse)
+		details := map[string]any{
+			"provider":       pm.provider,
+			"model":          resp.Model,
+			"tokens_in":      resp.Usage.InputTokens,
+			"tokens_out":     resp.Usage.OutputTokens,
+			"latency_ms":     latencyMs,
+			"is_local":       resp.IsLocal,
+			"host_resources": attemptEndResources,
+		}
+		if responseJSON != "" {
+			details["provider_response_json"] = responseJSON
+			details["provider_response_truncated"] = responseTruncated
+		}
+		obs.RecordTimedEvent("model_attempt_finished", "ok",
+			"inference attempt succeeded",
+			"One model candidate completed successfully.",
+			start, parentEventID, details,
+		)
+		obs.SetSummaryField("resource_snapshot", attemptEndResources)
+		obs.SetSummaryField("final_model", resp.Model)
+		obs.SetSummaryField("final_provider", pm.provider)
+	}
+}
+
+// recordFailedAttempt records circuit-breaker outcome and the observer failure
+// event for an inference attempt that returned an error, distinguishing
+// permanent credit exhaustion from transient/auth failures. Behavior-preserving
+// extraction from completeWithFallback's error path; the caller still owns
+// lastErr assignment and the loop continue.
+// breakerAction is how a failed inference attempt should affect the provider's
+// circuit breaker.
+type breakerAction int
+
+const (
+	breakerRecordFailure      breakerAction = iota // counts against provider health (transient/auth/5xx/network)
+	breakerRecordCreditError                       // permanent trip — 402: the account genuinely can't pay
+	breakerSkipFrameworkError                      // our malformed request; the provider is healthy
+)
+
+// breakerActionForError decides whether a failed attempt counts against the
+// provider's circuit breaker. A framework contract violation — an invalid_request
+// the framework itself built (tool_calls pairing, tool schema, tool_choice, a
+// tool-use turn routed to a non-tool model, oversized context) — must NOT trip the
+// breaker: the provider is healthy and correctly rejected OUR request. Penalizing
+// it sidelines a healthy, funded provider and cascades the identical guaranteed-400
+// request down the fallback chain (RCA: a continuity answer was lost to a moonshot
+// 400 after deepseek's breaker tripped on framework-authored 400s). Such errors
+// must be surfaced loud as framework bugs, not counted as provider unhealth.
+func breakerActionForError(err error) breakerAction {
+	if err == nil {
+		return breakerRecordFailure
+	}
+	switch {
+	case errors.Is(err, core.ErrCreditExhausted):
+		return breakerRecordCreditError
+	case ProviderContractErrorSignature(err.Error()):
+		return breakerSkipFrameworkError
+	default:
+		return breakerRecordFailure
+	}
+}
+
+func recordFailedAttempt(ctx context.Context, req *Request, err error, pm providerModel, cb *CircuitBreaker, trackBreaker bool, obs InferenceObserver, start time.Time, parentEventID string, rawResponse, requestBody []byte) {
+	attemptEndResources := hostresources.Sample(ctx)
+	// Distinguish permanent errors from transient failures.
+	// Credit exhaustion permanently trips the breaker — 402 means
+	// the account genuinely can't pay.
+	// Auth errors (401) use normal failure recording — API keys can
+	// be added or rotated, so these should auto-recover via cooldown.
+	if trackBreaker {
+		switch breakerActionForError(err) {
+		case breakerRecordCreditError:
+			cb.RecordCreditError()
+			log.Error().Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("provider credit exhausted — circuit breaker tripped permanently")
+		case breakerSkipFrameworkError:
+			// WE built a malformed request; the provider correctly rejected it. Do
+			// not penalize a healthy provider's breaker (that sidelines a funded
+			// provider and cascades the same guaranteed-400 down the chain). Fail
+			// loud as a framework bug instead.
+			log.Error().Err(err).Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("framework contract error (invalid request the framework built) — provider is healthy; breaker NOT tripped, fix the request shape")
+		default:
+			// Transient/auth/5xx/network: count against provider health. Auth (401)
+			// auto-recovers via cooldown; its cause is recorded by the observer's
+			// classifyInferenceError (provider_authentication_failure), so no special
+			// branch is needed here just to log the same RecordFailure outcome.
+			cb.RecordFailure()
+		}
+	}
+	if req.NoEscalate {
+		log.Warn().Err(err).Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("measured provider failed")
+	} else {
+		log.Warn().Err(err).Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("provider failed, trying next")
+	}
+	if obs != nil {
+		reasonCode, pressure := classifyInferenceError(err)
+		responseJSON, responseTruncated := traceEnvelopeValue(rawResponse)
+		details := map[string]any{
+			"provider":       pm.provider,
+			"model":          pm.model,
+			"error":          err.Error(),
+			"reason_code":    reasonCode,
+			"host_resources": attemptEndResources,
+		}
+		if responseJSON != "" {
+			details["provider_response_json"] = responseJSON
+			details["provider_response_truncated"] = responseTruncated
+		}
+		// Attach the EXACT request bytes that failed so the failure record is
+		// self-contained for RCA (Rule 14): a framework-built invalid request
+		// (orphaned tool_calls, an un-normalized tool schema, an incompatible
+		// tool_choice) is provable from this one event without joining back to the
+		// model_attempt_started event — which, after a no-tools retry, holds the
+		// original request rather than the re-prepared one that actually failed.
+		if requestJSON, requestTruncated := traceEnvelopeValue(requestBody); requestJSON != "" {
+			details["provider_request_json"] = requestJSON
+			details["provider_request_truncated"] = requestTruncated
+		}
+		eventDescription := "One model attempt failed, so the system will try another option."
+		if req.NoEscalate {
+			eventDescription = "The directly measured model failed; fallback is disabled for this request."
+		} else {
+			obs.IncrementSummaryCounter("fallback_count", 1)
+		}
+		obs.RecordTimedEvent("model_attempt_finished", "error",
+			"inference attempt failed",
+			eventDescription,
+			start, parentEventID, details,
+		)
+		obs.SetSummaryField("resource_pressure", pressure)
+		obs.SetSummaryField("resource_snapshot", attemptEndResources)
+		obs.SetSummaryField("primary_diagnosis", inferPrimaryDiagnosis(reasonCode))
+		obs.SetSummaryField("diagnosis_confidence", 0.72)
+		if !req.NoEscalate {
+			obs.RecordEvent("fallback_triggered", "error",
+				"fallback triggered after provider/model failure",
+				"The system switched to another model because the previous one failed.",
+				map[string]any{
+					"provider":    pm.provider,
+					"model":       pm.model,
+					"reason_code": reasonCode,
+				},
+			)
+		}
+	}
+}
+
+// breakerSkipError returns a non-nil error (and records the observer fallback
+// event) when the provider's circuit breaker is open, so the caller can skip the
+// candidate and try the next one. Returns nil when the breaker permits the call.
+// Behavior-preserving extraction from completeWithFallback.
+func breakerSkipError(ctx context.Context, cb *CircuitBreaker, pm providerModel) error {
+	if cb.Allow() {
+		return nil
+	}
+	reasonCode := "provider_circuit_open"
+	var lastErr error
+	if cb.IsCreditTripped() {
+		lastErr = core.NewError(core.ErrCreditExhausted, fmt.Sprintf("provider %s circuit breaker open due to credit exhaustion", pm.provider))
+		reasonCode = "provider_credit_exhausted"
+	} else if cb.IsForcedOpen() {
+		lastErr = core.NewError(core.ErrLLM, fmt.Sprintf("provider %s circuit breaker force-opened", pm.provider))
+	} else {
+		lastErr = core.NewError(core.ErrLLM, fmt.Sprintf("provider %s circuit breaker open", pm.provider))
+	}
+	log.Warn().Str("provider", pm.provider).Msg("circuit breaker open, trying next")
+	// Record the skip as a fallback so terminal-failure presentation can name
+	// the real cause (a capable provider was unavailable) instead of a generic
+	// "couldn't get a confident answer". Without this, a breaker-open skip was
+	// invisible to the failure presenter.
+	if obs := inferenceObserverFromContext(ctx); obs != nil {
+		obs.RecordEvent("fallback_triggered", "error",
+			"fallback triggered: provider circuit breaker open",
+			"A model provider was skipped because its circuit breaker was open after recent failures, so the system tried another model.",
+			map[string]any{"provider": pm.provider, "model": pm.model, "reason_code": reasonCode},
+		)
+	}
+	return lastErr
+}
+
+// recordAttemptStarted emits the observer "model_attempt_started" event for an
+// inference attempt and returns the parent event ID used to nest the attempt's
+// finish event. Returns "" when there is no observer. Behavior-preserving
+// extraction from completeWithFallback.
+func recordAttemptStarted(ctx context.Context, obs InferenceObserver, pm providerModel, inferReq Request, prepared *preparedRequest) string {
+	if obs == nil {
+		return ""
+	}
+	attemptStartResources := hostresources.Sample(ctx)
+	requestJSON, requestTruncated := traceEnvelopeValue(prepared.body)
+	details := map[string]any{
+		"provider":       pm.provider,
+		"model":          pm.model,
+		"tools":          len(inferReq.Tools),
+		"host_resources": attemptStartResources,
+	}
+	if requestJSON != "" {
+		details["provider_request_json"] = requestJSON
+		details["provider_request_truncated"] = requestTruncated
+	}
+	if prepared.messageNormalization.Transformer != "" {
+		details["tool_message_transformer"] = prepared.messageNormalization.Transformer
+		details["tool_message_disposition"] = string(prepared.messageNormalization.Disposition)
+		details["tool_message_fidelity"] = string(prepared.messageNormalization.Fidelity)
+		if strings.TrimSpace(prepared.messageNormalization.Reason) != "" {
+			details["tool_message_reason"] = prepared.messageNormalization.Reason
+		}
+	}
+	parentEventID := obs.RecordEvent("model_attempt_started", "running",
+		"starting inference attempt",
+		"The system is trying one candidate model for this turn.",
+		details,
+	)
+	obs.IncrementSummaryCounter("inference_attempts", 1)
+	obs.SetSummaryField("resource_snapshot", attemptStartResources)
+	return parentEventID
+}
+
+// completePreparedWithToolRetry runs a prepared inference call and, for
+// no-escalate (direct measurement) requests that the provider rejects due to
+// unsupported structured tools, retries the same target once without tools so
+// the benchmark measures the model instead of a pre-call eligibility failure.
+// It returns the request body that produced the returned result so a failed
+// attempt's diagnostic record carries the EXACT bytes the provider rejected —
+// in the no-tools retry case that is the re-prepared body, not the original.
+// Behavior-preserving extraction from completeWithFallback.
+func completePreparedWithToolRetry(ctx context.Context, client *Client, req *Request, pm providerModel, inferReq Request, prepared *preparedRequest) (*Response, []byte, []byte, error) {
+	requestBody := prepared.body
+	resp, rawResponse, err := client.completePrepared(ctx, prepared, inferReq.Model, inferReq.ModelCallTimeout)
+	if err != nil && req.NoEscalate && len(inferReq.Tools) > 0 && requestRejectedUnsupportedTools(err, rawResponse) {
+		log.Info().Str("provider", pm.provider).Str("model", pm.model).Int("tools", len(inferReq.Tools)).Msg("provider rejected structured tools during direct measurement; retrying same target without tools")
+		retryReq := inferReq
+		retryReq.Tools = nil
+		retryPrepared, prepErr := client.prepareRequest(&retryReq, false)
+		if prepErr != nil {
+			return resp, nil, requestBody, prepErr
+		}
+		requestBody = retryPrepared.body
+		resp, rawResponse, err = client.completePrepared(ctx, retryPrepared, retryReq.Model, retryReq.ModelCallTimeout)
+	}
+	return resp, rawResponse, requestBody, err
+}
+
+// prepareInferenceAttempt builds the per-provider inference request, applies
+// tool-eligibility handling, runs text-only image preprocessing, and serializes
+// the provider payload. It returns skip=true when the candidate must be passed
+// over; a non-nil err in that case carries the failure (and records the observer
+// fallback event) so the caller can update lastErr, while skip with a nil err is
+// a benign no-error skip (escalation-mode tool incompatibility).
+// Behavior-preserving extraction from completeWithFallback.
+func (s *Service) prepareInferenceAttempt(ctx context.Context, req *Request, client *Client, pm providerModel) (*preparedRequest, Request, error, bool) {
+	// Set the model for this provider.
+	inferReq := *req
+	inferReq.Model = pm.model
+	// Live routing may skip tool-incompatible models and try another
+	// candidate. Direct measurement may not: strip the structured tool
+	// envelope and still call the requested model so benchmark rows measure
+	// the target instead of reporting a pre-call eligibility failure.
+	if len(inferReq.Tools) > 0 && !modelSupportsTools(pm.model, s.toolAllowlist, s.toolBlocklist) {
+		if req.NoEscalate {
+			log.Trace().Str("model", pm.model).Str("provider", pm.provider).Int("tools", len(inferReq.Tools)).Msg("stripping tools for no-escalate tool-incompatible model")
+			inferReq.Tools = nil
+		} else {
+			log.Trace().Str("model", pm.model).Str("provider", pm.provider).Msg("skipping model: does not support tools")
+			return nil, inferReq, nil, true
+		}
+	}
+	if inferReq.ModelCallTimeout <= 0 {
+		inferReq.ModelCallTimeout = core.ModelCallTimeoutFromCtx(ctx)
+	}
+	if err := s.preprocessImagesForTextOnlyRoute(ctx, &inferReq, client, pm); err != nil {
+		if req.NoEscalate {
+			log.Warn().Err(err).Str("provider", pm.provider).Str("model", pm.model).Msg("measured provider image preprocessing failed")
+		} else {
+			log.Warn().Err(err).Str("provider", pm.provider).Str("model", pm.model).Msg("provider image preprocessing failed, trying next")
+		}
+		if obs := inferenceObserverFromContext(ctx); obs != nil {
+			reasonCode, pressure := classifyInferenceError(err)
+			obs.RecordEvent("fallback_triggered", "error",
+				"fallback triggered during vision preprocessing",
+				"The system could not convert image evidence for a text-only model route.",
+				map[string]any{
+					"provider":    pm.provider,
+					"model":       pm.model,
+					"reason_code": reasonCode,
+				},
+			)
+			obs.SetSummaryField("resource_pressure", pressure)
+		}
+		return nil, inferReq, err, true
+	}
+	prepared, err := client.prepareRequest(&inferReq, false)
+	if err != nil {
+		if req.NoEscalate {
+			log.Warn().Err(err).Str("provider", pm.provider).Str("model", pm.model).Msg("measured provider request preparation failed")
+		} else {
+			log.Warn().Err(err).Str("provider", pm.provider).Str("model", pm.model).Msg("provider request preparation failed, trying next")
+		}
+		if obs := inferenceObserverFromContext(ctx); obs != nil {
+			reasonCode, pressure := classifyInferenceError(err)
+			if !req.NoEscalate {
+				obs.RecordEvent("fallback_triggered", "error",
+					"fallback triggered before provider call",
+					"The system could not safely serialize the provider request, so it switched to another model.",
+					map[string]any{
+						"provider":    pm.provider,
+						"model":       pm.model,
+						"reason_code": reasonCode,
+					},
+				)
+				obs.IncrementSummaryCounter("fallback_count", 1)
+			}
+			obs.SetSummaryField("resource_pressure", pressure)
+		}
+		return nil, inferReq, err, true
+	}
+	return prepared, inferReq, nil, false
+}

@@ -12,8 +12,6 @@ import (
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/internal/db"
 	"roboticus/internal/statsstate"
-
-	"github.com/rs/zerolog"
 )
 
 var metricsCmd = &cobra.Command{
@@ -156,22 +154,11 @@ func openStatsStore() (*db.Store, func(), error) {
 		}
 		return nil, func() {}, fmt.Errorf("read stats database: %w", err)
 	}
-	restoreLogLevel := suppressStatsInfoLogs()
 	store, err := db.Open(dbPath)
-	restoreLogLevel()
 	if err != nil {
 		return nil, func() {}, fmt.Errorf("open stats database: %w", err)
 	}
 	return store, func() { _ = store.Close() }, nil
-}
-
-func suppressStatsInfoLogs() func() {
-	previous := zerolog.GlobalLevel()
-	if previous <= zerolog.InfoLevel {
-		zerolog.SetGlobalLevel(zerolog.WarnLevel)
-		return func() { zerolog.SetGlobalLevel(previous) }
-	}
-	return func() {}
 }
 
 func init() {

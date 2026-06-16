@@ -134,3 +134,25 @@ func TestRootCmd_Name(t *testing.T) {
 		t.Errorf("expected root command name 'roboticus', got %q", rootCmd.Name())
 	}
 }
+
+func TestIsDaemonInvocation(t *testing.T) {
+	saved := os.Args
+	defer func() { os.Args = saved }()
+
+	cases := []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"roboticus", "serve"}, true},
+		{[]string{"roboticus", "serve", "--config", "/x.toml"}, true},
+		{[]string{"roboticus", "daemon", "status"}, false},
+		{[]string{"roboticus", "models", "list"}, false},
+		{[]string{"roboticus"}, false},
+	}
+	for _, tc := range cases {
+		os.Args = tc.args
+		if got := isDaemonInvocation(); got != tc.want {
+			t.Errorf("isDaemonInvocation(%v) = %v, want %v", tc.args, got, tc.want)
+		}
+	}
+}

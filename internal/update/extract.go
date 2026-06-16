@@ -1,0 +1,153 @@
+package update
+
+import (
+	"archive/tar"
+	"archive/zip"
+	"compress/gzip"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// FileModeFunc returns the final mode an extracted regular file should have,
+// keyed by its archive entry name. Extractor chmods each written file to this
+// exact mode (not subject to umask) so executable bits survive a restrictive
+// umask on the install host.
+type FileModeFunc func(name string) fs.FileMode
+
+// Extractor unpacks a release archive into a destination root, applying a
+// caller-supplied per-file mode policy. It is the testable core of the
+// self-update extract layer; callers inject the archive label (for error
+// messages) and the mode policy (constant for data packs, executable-aware for
+// the voice runtime).
+type Extractor struct {
+	// Kind labels the archive in unsupported-entry errors, e.g. "voice runtime".
+	Kind string
+	// Mode decides each regular file's final mode by entry name.
+	Mode FileModeFunc
+}
+
+// SafeArchiveTarget resolves a tar/zip entry name to an absolute path inside
+// destRoot. It returns skip==true for the harmless archive ROOT entry ("." or
+// "./") — which maps to destRoot and carries nothing to extract — and an error
+// for any entry that escapes destRoot (absolute, "..", or prefix-escape). Every
+// extract loop shares this one rule.
+func SafeArchiveTarget(destRoot, name string) (target string, skip bool, err error) {
+	cleanName := filepath.Clean(name)
+	if cleanName == "." {
+		return "", true, nil
+	}
+	if filepath.IsAbs(cleanName) || strings.HasPrefix(cleanName, ".."+string(os.PathSeparator)) || cleanName == ".." {
+		return "", false, fmt.Errorf("unsafe archive path %q", name)
+	}
+	root := filepath.Clean(destRoot)
+	target = filepath.Clean(filepath.Join(root, cleanName))
+	if target != root && !strings.HasPrefix(target, root+string(os.PathSeparator)) {
+		return "", false, fmt.Errorf("unsafe archive path %q", name)
+	}
+	return target, false, nil
+}
+
+// TarGz extracts a gzip-compressed tar archive into destRoot.
+func (e Extractor) TarGz(archivePath, destRoot string) error {
+	file, err := os.Open(archivePath)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = file.Close() }()
+	gz, err := gzip.NewReader(file)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = gz.Close() }()
+
+	tr := tar.NewReader(gz)
+	for {
+		header, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		target, skip, err := SafeArchiveTarget(destRoot, header.Name)
+		if err != nil {
+			return err
+		}
+		if skip {
+			continue
+		}
+		switch header.Typeflag {
+		case tar.TypeDir:
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				return err
+			}
+		case tar.TypeReg:
+			if err := e.writeReg(target, tr, header.Name); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("unsupported %s archive entry %q", e.Kind, header.Name)
+		}
+	}
+}
+
+// Zip extracts a zip archive into destRoot.
+func (e Extractor) Zip(archivePath, destRoot string) error {
+	reader, err := zip.OpenReader(archivePath)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = reader.Close() }()
+	for _, entry := range reader.File {
+		target, skip, err := SafeArchiveTarget(destRoot, entry.Name)
+		if err != nil {
+			return err
+		}
+		if skip {
+			continue
+		}
+		if entry.FileInfo().IsDir() {
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				return err
+			}
+			continue
+		}
+		in, err := entry.Open()
+		if err != nil {
+			return err
+		}
+		err = e.writeReg(target, in, entry.Name)
+		_ = in.Close()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// writeReg writes one regular file at target from r, then chmods it to the
+// caller's exact mode policy so executable bits survive a restrictive umask.
+func (e Extractor) writeReg(target string, r io.Reader, name string) error {
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return err
+	}
+	mode := e.Mode(name)
+	out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(out, r)
+	closeErr := out.Close()
+	if copyErr != nil {
+		return copyErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Chmod(target, mode)
+}

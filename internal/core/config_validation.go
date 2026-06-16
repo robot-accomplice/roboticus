@@ -13,15 +13,44 @@ import (
 
 // Validate checks the config for required fields and constraint violations.
 func (c *Config) Validate() error {
-	// Required fields.
+	for _, validate := range []func() error{
+		c.validateRequired,
+		c.validateServer,
+		c.validateAgent,
+		c.validateMultimodalCamera,
+		c.validateAgency,
+		c.validateSession,
+		c.validateMemory,
+		c.validateTreasury,
+		c.validateSecurityPaths,
+		c.validateRouting,
+		c.validateSecurityCeiling,
+		c.validateHeartbeat,
+		c.validateRevenue,
+	} {
+		if err := validate(); err != nil {
+			return err
+		}
+	}
+
+	// Legacy E.164 validation removed — signal_account field is gone.
+
+	return nil
+}
+
+// validateRequired checks required top-level fields.
+func (c *Config) validateRequired() error {
 	if c.Models.Primary == "" {
 		return fmt.Errorf("%w: models.primary is required", ErrConfig)
 	}
 	if c.Database.Path == "" {
 		return fmt.Errorf("%w: database.path is required", ErrConfig)
 	}
+	return nil
+}
 
-	// Server constraints.
+// validateServer checks server constraints.
+func (c *Config) validateServer() error {
 	if c.Server.Port < 1 || c.Server.Port > 65535 {
 		return fmt.Errorf("%w: server.port must be 1-65535, got %d", ErrConfig, c.Server.Port)
 	}
@@ -33,8 +62,11 @@ func (c *Config) Validate() error {
 	if c.Server.CronMaxConcurrency < 1 || c.Server.CronMaxConcurrency > 16 {
 		return fmt.Errorf("%w: server.cron_max_concurrency must be 1-16, got %d", ErrConfig, c.Server.CronMaxConcurrency)
 	}
+	return nil
+}
 
-	// Agent constraints.
+// validateAgent checks agent constraints.
+func (c *Config) validateAgent() error {
 	if c.Agent.ID == "" {
 		return fmt.Errorf("%w: agent.id is required", ErrConfig)
 	}
@@ -47,8 +79,11 @@ func (c *Config) Validate() error {
 	if c.Agent.AutonomyMaxTurnDurationSecs == 0 {
 		return fmt.Errorf("%w: agent.autonomy_max_turn_duration_seconds must be > 0", ErrConfig)
 	}
+	return nil
+}
 
-	// Multimodal/camera constraints.
+// validateMultimodalCamera checks multimodal and camera constraints.
+func (c *Config) validateMultimodalCamera() error {
 	if c.Multimodal.MaxImageSizeBytes < 0 {
 		return fmt.Errorf("%w: multimodal.max_image_size_bytes must be >= 0, got %d", ErrConfig, c.Multimodal.MaxImageSizeBytes)
 	}
@@ -67,8 +102,11 @@ func (c *Config) Validate() error {
 	if !validCameraRetention(c.Camera.DefaultRetention) {
 		return fmt.Errorf("%w: camera.default_retention must be one of unknown, ephemeral, persisted, redacted, got %q", ErrConfig, c.Camera.DefaultRetention)
 	}
+	return nil
+}
 
-	// Agency/autonomy controls.
+// validateAgency checks agency/autonomy controls, mechanic, and email security.
+func (c *Config) validateAgency() error {
 	if !validAgencyLevel(c.Agency.AgencyLevel) {
 		return fmt.Errorf("%w: agency.agency_level must be one of disabled, conservative, balanced, proactive, aggressive, got %q", ErrConfig, c.Agency.AgencyLevel)
 	}
@@ -101,23 +139,32 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("%w: channels.email.pop3_security must be one of auto, tls, plain, starttls, got %q", ErrConfig, c.Channels.Email.POP3Security)
 		}
 	}
+	return nil
+}
 
-	// Session scope mode.
+// validateSession checks the session scope mode.
+func (c *Config) validateSession() error {
 	switch c.Session.ScopeMode {
 	case "agent", "peer", "group":
 		// valid
 	default:
 		return fmt.Errorf("%w: session.scope_mode must be 'agent', 'peer', or 'group', got %q", ErrConfig, c.Session.ScopeMode)
 	}
+	return nil
+}
 
-	// Memory budgets must sum to 100 (±0.01).
+// validateMemory checks that memory budgets sum to 100 (±0.01).
+func (c *Config) validateMemory() error {
 	budgetSum := c.Memory.WorkingBudget + c.Memory.EpisodicBudget +
 		c.Memory.SemanticBudget + c.Memory.ProceduralBudget + c.Memory.RelationshipBudget
 	if math.Abs(budgetSum-100.0) > 0.01 {
 		return fmt.Errorf("%w: memory budgets must sum to 100, got %.2f", ErrConfig, budgetSum)
 	}
+	return nil
+}
 
-	// Treasury constraints — all limits must be non-negative.
+// validateTreasury checks treasury limits are non-negative.
+func (c *Config) validateTreasury() error {
 	if c.Treasury.DailyCap < 0 {
 		return fmt.Errorf("%w: treasury.daily_cap must be >= 0, got %.2f", ErrConfig, c.Treasury.DailyCap)
 	}
@@ -130,15 +177,21 @@ func (c *Config) Validate() error {
 	if c.Treasury.MinimumReserve < 0 {
 		return fmt.Errorf("%w: treasury.minimum_reserve must be >= 0", ErrConfig)
 	}
+	return nil
+}
 
-	// Security.
+// validateSecurityPaths checks that script_allowed_paths entries are absolute.
+func (c *Config) validateSecurityPaths() error {
 	for _, p := range c.Security.ScriptAllowedPaths {
 		if !filepath.IsAbs(p) {
 			return fmt.Errorf("%w: security.script_allowed_paths entries must be absolute, got %q", ErrConfig, p)
 		}
 	}
+	return nil
+}
 
-	// Routing constraints.
+// validateRouting checks model routing constraints.
+func (c *Config) validateRouting() error {
 	r := c.Models.Routing
 	switch r.Mode {
 	case "primary", "fallback", "auto", "routed", "metascore", "":
@@ -187,33 +240,43 @@ func (c *Config) Validate() error {
 	if r.EstimatedOutputTokens > 0 && r.EstimatedOutputTokens < 1 {
 		return fmt.Errorf("%w: models.routing.estimated_output_tokens must be >= 1 if set", ErrConfig)
 	}
+	return nil
+}
 
-	// Security: threat_caution_ceiling must be below Creator authority if set.
-	if c.Security.ThreatCautionCeiling != "" {
-		validCeilings := map[string]int{
-			"Safe":      0,
-			"Caution":   1,
-			"Dangerous": 2,
-			"External":  3,
-			"Creator":   4,
-		}
-		level, ok := validCeilings[c.Security.ThreatCautionCeiling]
-		if !ok {
-			return fmt.Errorf("%w: security.threat_caution_ceiling must be one of Safe, Caution, Dangerous, External, Creator; got %q",
-				ErrConfig, c.Security.ThreatCautionCeiling)
-		}
-		if level >= validCeilings["Creator"] {
-			return fmt.Errorf("%w: security.threat_caution_ceiling must be below Creator authority", ErrConfig)
-		}
-		_ = level
+// validateSecurityCeiling checks the threat_caution_ceiling is below Creator authority.
+func (c *Config) validateSecurityCeiling() error {
+	if c.Security.ThreatCautionCeiling == "" {
+		return nil
 	}
+	validCeilings := map[string]int{
+		"Safe":      0,
+		"Caution":   1,
+		"Dangerous": 2,
+		"External":  3,
+		"Creator":   4,
+	}
+	level, ok := validCeilings[c.Security.ThreatCautionCeiling]
+	if !ok {
+		return fmt.Errorf("%w: security.threat_caution_ceiling must be one of Safe, Caution, Dangerous, External, Creator; got %q",
+			ErrConfig, c.Security.ThreatCautionCeiling)
+	}
+	if level >= validCeilings["Creator"] {
+		return fmt.Errorf("%w: security.threat_caution_ceiling must be below Creator authority", ErrConfig)
+	}
+	_ = level
+	return nil
+}
 
-	// Heartbeat interval.
+// validateHeartbeat checks the heartbeat interval.
+func (c *Config) validateHeartbeat() error {
 	if c.Heartbeat.IntervalSeconds > 0 && c.Heartbeat.IntervalSeconds < 30 {
 		return fmt.Errorf("%w: heartbeat.interval_seconds must be >= 30 if set, got %d", ErrConfig, c.Heartbeat.IntervalSeconds)
 	}
+	return nil
+}
 
-	// Revenue config.
+// validateRevenue checks revenue config when enabled.
+func (c *Config) validateRevenue() error {
 	if c.Revenue.Enabled {
 		if c.Revenue.TaxRate < 0 || c.Revenue.TaxRate > 1 {
 			return fmt.Errorf("%w: revenue.tax_rate must be in [0,1], got %f", ErrConfig, c.Revenue.TaxRate)
@@ -222,9 +285,6 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("%w: revenue.destination_wallet is required when revenue is enabled", ErrConfig)
 		}
 	}
-
-	// Legacy E.164 validation removed — signal_account field is gone.
-
 	return nil
 }
 

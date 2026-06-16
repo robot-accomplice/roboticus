@@ -1,0 +1,219 @@
+// Code organization: part of package pipeline, split from pipeline_stages.go (~500-line cap).
+package pipeline
+
+import (
+	"context"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"strings"
+	"time"
+
+	"github.com/rs/zerolog/log"
+)
+
+// runStandardInference executes the full ReAct loop via the ToolExecutor interface.
+func (p *Pipeline) runStandardInference(ctx context.Context, cfg Config, session *Session, msgID, turnID string) (*Outcome, error) {
+	return p.runStandardInferenceWithTrace(ctx, cfg, session, msgID, turnID, nil)
+}
+
+// runStandardInferenceWithTrace is the trace-aware variant of runStandardInference.
+// When tr is non-nil, guard evaluation results are annotated to the trace.
+func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config, session *Session, msgID, turnID string, tr *TraceRecorder) (*Outcome, error) {
+	if p.executor == nil {
+		return nil, core.NewError(core.ErrConfig, "no tool executor configured")
+	}
+
+	ctx = core.WithSessionID(ctx, session.ID)
+	ctx = core.WithTurnID(ctx, turnID)
+	ctx = core.WithChannelLabel(ctx, cfg.ChannelLabel)
+	dr := concreteDiagnosticsRecorderFromContext(ctx)
+	policy := turnEnvelopePolicyFromContext(ctx)
+
+	// Request assembly owns compaction. The pipeline records pressure here, but
+	// must not rewrite session history before the agent context builder can use
+	// topic tags and current-session evidence for relevance-ranked selection.
+	ctx = p.recordPreInferenceDiagnostics(ctx, session, cfg, policy, turnID, dr)
+	annotateSelectedToolSurfaceForRCA(tr, session)
+
+	// Thread model override into context for the LLM service to read.
+	if cfg.ModelOverride != "" {
+		ctx = core.WithModelOverride(ctx, cfg.ModelOverride)
+	}
+	if cfg.NoEscalate {
+		ctx = core.WithNoEscalate(ctx)
+	}
+
+	var result string
+	var turns int
+
+	finalGuardResult := ApplyResult{}
+	guardRetried := false
+	guardExhaustedBlocked := false
+	activeGuards := p.guardsForPreset(cfg.GuardSet)
+
+	// Guard chain with full context and retry support. The helper owns the live
+	// guard-triggered retry path even when no guards are configured, so there is
+	// one authoritative inference+guard implementation.
+	{
+		guardStart := time.Now()
+		liveRetryPolicy := DefaultRetryPolicy()
+		liveRetryPolicy.MaxRetries = 2
+		liveRetryPolicy.ErrorOnExhaust = false
+		guardRun, guardErr := retryWithGuardsDetailed(ctx, p.executor, session, activeGuards, liveRetryPolicy, func() *GuardContext {
+			return p.buildGuardContext(session)
+		}, decideGuardRetryAfterProgress, p.groundingJudgeForgiveFunc(dr))
+		if guardErr != nil {
+			var initErr error
+			var initDone bool
+			result, turns, guardRetried, finalGuardResult, initErr, initDone = p.handleInitialGuardError(ctx, session, &guardRun, guardErr, dr)
+			if initDone {
+				return nil, initErr
+			}
+		} else {
+			finalGuardResult = guardRun.FinalGuardResult
+			result = guardRun.Content
+			turns = guardRun.Turns
+			guardRetried = guardRun.GuardRetried
+		}
+		guardResult := guardRun.InitialGuardResult
+		p.applyAllToolEvidenceProjections(ctx, session, activeGuards, &guardRun, &result, &finalGuardResult, dr)
+		if guardRetried && finalGuardResult.RetryRequested && guardExhaustionMustFailClosed(finalGuardResult.Violations) {
+			var exhErr error
+			var exhDone bool
+			result, guardExhaustedBlocked, exhErr, exhDone = p.handleGuardExhaustion(ctx, session, &guardRun, result, finalGuardResult, guardExhaustedBlocked, dr)
+			if exhDone {
+				return nil, exhErr
+			}
+		}
+		p.recordGuardOutcomeDiagnostics(ctx, session, cfg, tr, dr, guardRun, guardResult, guardRetried, activeGuards, guardStart)
+	}
+	annotateSelectedToolSurfaceForRCA(tr, session)
+
+	// Lightweight verifier pass: if the answer ignores clear evidence gaps,
+	// contradictions, or multi-part coverage, request one revision before we
+	// persist the assistant message.
+	var verifierOutcome *Outcome
+	var verifierErr error
+	var verifierDone bool
+	result, finalGuardResult, turns, verifierOutcome, verifierErr, verifierDone = p.runVerifierPass(ctx, cfg, session, policy, result, msgID, turnID, turns, guardRetried, guardExhaustedBlocked, finalGuardResult, activeGuards, tr, dr)
+	if verifierDone {
+		return verifierOutcome, verifierErr
+	}
+
+	if strings.TrimSpace(result) == "" {
+		if observed := synthesizePipelineResultFromToolObservations(session); observed != "" {
+			result = observed
+			if dr != nil {
+				dr.RecordEvent("response_synthesized_from_observation", "warning",
+					"blank final response replaced with observed tool evidence",
+					"The model produced no final prose after tool-backed execution, so the pipeline preserved the authoritative observed tool output instead of storing an empty assistant message.",
+					map[string]any{"content_len": len(result)},
+				)
+				p.storeTurnDiagnostics(ctx, dr)
+			}
+		}
+	}
+	if strings.TrimSpace(result) == "" {
+		if dr != nil {
+			dr.RecordEvent("turn_failed", "error",
+				"standard inference produced empty assistant content",
+				"The model and guard loop ended without a usable answer or authoritative tool observation.",
+				map[string]any{"failure_class": "empty_standard_finalization"},
+			)
+			p.storeTurnDiagnostics(ctx, dr)
+		}
+		return nil, core.NewError(core.ErrGuardExhausted, "standard inference rejected empty assistant content")
+	}
+
+	return p.finalizeStandardResponse(ctx, cfg, session, result, msgID, turnID, turns, guardRetried, finalGuardResult, tr, dr)
+}
+
+// finalizeStandardResponse persists the assistant message, updates turn
+// metadata, schedules post-turn background work, and builds the Outcome.
+// Extracted verbatim from runStandardInferenceWithTrace's finalize tail; the
+// former `goto finalizeResponse` sites now call this directly (~500-line cap,
+// ~120-line function cap).
+func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, session *Session, result, msgID, turnID string, turns int, guardRetried bool, finalGuardResult ApplyResult, tr *TraceRecorder, dr *TurnDiagnosticsRecorder) (*Outcome, error) {
+	// Store assistant response with topic tag (matching Rust: append_message_with_topic).
+	assistantMsgID := db.NewID()
+	topicTag := p.deriveTopicTag(session, result)
+	_, storeErr := p.store.ExecContext(ctx,
+		`INSERT INTO session_messages (id, session_id, role, content, topic_tag)
+		 VALUES (?, ?, 'assistant', ?, ?)`,
+		assistantMsgID, session.ID, result, topicTag,
+	)
+	if storeErr != nil {
+		log.Error().Err(storeErr).Str("session", session.ID).Msg("failed to store assistant message")
+	}
+
+	// Update turn record with inference metadata.
+	if _, err := p.store.ExecContext(ctx,
+		`UPDATE turns SET tokens_in = ?, tokens_out = ?, model = ? WHERE id = ?`,
+		0, 0, "", turnID, // tokens are tracked in inference_costs
+	); err != nil {
+		p.errBus.ReportIfErr(err, "pipeline", "update_turn_metadata", core.SevWarning)
+	}
+
+	// Post-turn ingest (background, tracked by worker pool).
+	if cfg.PostTurnIngest && p.ingestor != nil {
+		sess := session
+		p.bgWorker.Submit("ingestTurn", func(bgCtx context.Context) {
+			p.ingestor.IngestTurn(bgCtx, sess)
+		})
+	}
+
+	// Post-turn embedding ingest + context checkpoint (background).
+	p.PostTurnIngest(ctx, session, turnID, result)
+
+	// Post-turn work-output task capture (background): if this turn produced a
+	// work product (artifact/state-change/outbound action, by OperationClass),
+	// record it on the Agent Task Tracking Board as terminal Done/Failed with the
+	// turn duration. Observational only — never affects the turn outcome.
+	// Shortcut/cache turns never reach this path.
+	turnStart := time.Now()
+	if tr != nil {
+		turnStart = tr.start
+	}
+	p.maybeCaptureWorkOutputTask(session, result, turnStart)
+
+	// Nickname refinement (background, tracked by worker pool).
+	if cfg.NicknameRefinement && session.TurnCount() >= 4 && p.refiner != nil {
+		sess := session
+		p.bgWorker.Submit("refineNickname", func(bgCtx context.Context) {
+			p.refiner.Refine(bgCtx, sess)
+		})
+	}
+
+	// Build inference params for trace persistence (Rust parity).
+	actualModel := modelIdentityFromInferenceTrace(tr, cfg.ModelOverride)
+	params := &InferenceParams{
+		ModelRequested: cfg.ModelOverride,
+		ModelActual:    actualModel,
+		ReactTurns:     turns,
+	}
+	params.GuardRetried = guardRetried
+	if len(finalGuardResult.Violations) > 0 {
+		params.GuardViolations = append([]string(nil), finalGuardResult.Violations...)
+	}
+	if dr != nil {
+		dr.RecordEvent("response_finalized", "ok",
+			"final response selected for the turn",
+			"The system finalized an answer for this turn.",
+			map[string]any{
+				"react_turns":      turns,
+				"guard_violations": params.GuardViolations,
+			},
+		)
+		p.storeTurnDiagnostics(ctx, dr)
+	}
+
+	return &Outcome{
+		SessionID:       session.ID,
+		MessageID:       msgID,
+		TurnID:          turnID,
+		Content:         result,
+		Model:           actualModel,
+		ReactTurns:      turns,
+		inferenceParams: params,
+	}, nil
+}

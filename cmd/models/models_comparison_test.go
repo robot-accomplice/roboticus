@@ -1,0 +1,280 @@
+package models
+
+// Code organization: test file split by responsibility (~500-line cap).
+
+import (
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"strings"
+	"testing"
+
+	"github.com/spf13/viper"
+)
+
+func TestPrintModelComparisonRowsRendersQualitativeGrades(t *testing.T) {
+	rows := []comparisonRow{{
+		Model:           "openrouter/openai/gpt-4o-mini",
+		AvgQuality:      0.84,
+		Intent:          map[string]float64{"TOOL_USE": 0.84},
+		ObservedIntents: 1,
+		AvgLatencyMs:    1200,
+	}}
+	out := captureStdout(t, func() {
+		printModelComparisonRows("Model Comparison", rows, false)
+	})
+	for _, want := range []string{"GRADE", "B-", "1/7", "1.200s", "MODEL AVG TIME"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("output missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "Model Comparison:") {
+		t.Fatalf("comparison heading should use the shared section style, not a bespoke colon heading:\n%s", out)
+	}
+	if !strings.Contains(out, "▌ Model Comparison\n\n") {
+		t.Fatalf("comparison heading missing shared section style and blank line:\n%s", out)
+	}
+	headerIdx := strings.Index(out, "EVID")
+	evidenceIdx := strings.Index(out, "1/7")
+	if headerIdx < 0 || evidenceIdx < 0 || evidenceIdx < headerIdx {
+		t.Fatalf("evidence column was not rendered under its header:\n%s", out)
+	}
+}
+
+func TestPreviousBenchmarkEvidenceComputesWeightedAggregateAndIntentGrades(t *testing.T) {
+	oldColor := viper.GetString("color")
+	viper.Set("color", "never")
+	t.Cleanup(func() { viper.Set("color", oldColor) })
+
+	previous := buildPreviousBenchmarkEvidence([]db.ExerciseScorecardEntry{
+		{Model: "model-a", IntentClass: "TOOL_USE", AvgQuality: 0.90, Count: 3},
+		{Model: "model-a", IntentClass: "CODING", AvgQuality: 0.60, Count: 1},
+	})
+	got := previous["model-a"]
+	if got.Count != 4 {
+		t.Fatalf("previous count = %d, want 4", got.Count)
+	}
+	if got.AvgQuality < 0.82 || got.AvgQuality > 0.83 {
+		t.Fatalf("weighted avg = %.3f, want about 0.825", got.AvgQuality)
+	}
+	if got.Intent["TOOL_USE"] != 0.90 || got.Intent["CODING"] != 0.60 {
+		t.Fatalf("intent map = %#v", got.Intent)
+	}
+	if delta := formatQualitativeGradeChange(0.90, 0.84); delta != "A- -> B-" {
+		t.Fatalf("grade delta = %q, want A- -> B-", delta)
+	}
+}
+
+func TestPrintModelComparisonRows_ExplainsIntentClasses(t *testing.T) {
+	cases := map[string]string{
+		"EXECUTION":     "direct task completion",
+		"DELEGATION":    "orchestration and handoff",
+		"INTROSPECTION": "self-assessment and limits",
+		"CONVERSATION":  "natural dialogue",
+		"MEMORY_RECALL": "continuity and memory use",
+		"TOOL_USE":      "tool selection and results",
+		"CODING":        "code reasoning and artifacts",
+	}
+	for intent, want := range cases {
+		got := formatIntentClassLabel(intent)
+		if !strings.Contains(got, want) {
+			t.Fatalf("formatIntentClassLabel(%q) = %q, want description %q", intent, got, want)
+		}
+	}
+}
+
+func TestBuildComparisonRows_MergesHistoricalScorecardEntriesWithFreshResults(t *testing.T) {
+	report := llm.ExerciseReport{
+		Models: []llm.ModelExerciseResult{
+			{
+				Model: "moonshot/kimi-k2.6",
+				IntentQuality: map[string]float64{
+					"CONVERSATION": 0.84,
+				},
+				Latencies: map[string][]int64{
+					"CONVERSATION": {2800, 8500},
+				},
+			},
+		},
+	}
+
+	rows := buildComparisonRows(report, []db.ExerciseScorecardEntry{
+		{Model: "moonshot/kimi-k2.6", IntentClass: "CONVERSATION", AvgQuality: 0.72, AvgLatencyMs: 20000, Count: 5},
+		{Model: "moonshot/kimi-k2.6", IntentClass: "CODING", AvgQuality: 0.65, AvgLatencyMs: 30000, Count: 5},
+		{Model: "anthropic/claude-opus-4.1", IntentClass: "CONVERSATION", AvgQuality: 0.91, AvgLatencyMs: 12000, Count: 5},
+		{Model: "anthropic/claude-opus-4.1", IntentClass: "CODING", AvgQuality: 0.89, AvgLatencyMs: 8000, Count: 5},
+	})
+	if len(rows) != 2 {
+		t.Fatalf("comparison rows = %d, want 2", len(rows))
+	}
+
+	var sawFresh bool
+	var sawHistorical bool
+	for _, row := range rows {
+		switch row.Model {
+		case "moonshot/kimi-k2.6":
+			sawFresh = true
+			if !row.Exercised {
+				t.Fatalf("fresh row should be marked exercised")
+			}
+			if !row.FreshEfficacyEvidence {
+				t.Fatalf("fresh row should be marked as fresh efficacy evidence")
+			}
+			if row.Intent["CONVERSATION"] != 0.84 {
+				t.Fatalf("fresh conversation quality = %.2f, want 0.84", row.Intent["CONVERSATION"])
+			}
+			if row.Intent["CODING"] != 0.65 {
+				t.Fatalf("historical coding quality was not preserved: %.2f, want 0.65", row.Intent["CODING"])
+			}
+			if row.AvgQuality != 0.21285714285714286 {
+				t.Fatalf("merged avg quality = %.4f, want seven-intent aggregate 0.2129", row.AvgQuality)
+			}
+			if row.AvgLatencyMs != 23042 {
+				t.Fatalf("merged avg latency = %d, want 23042", row.AvgLatencyMs)
+			}
+			if row.ObservedIntents != 2 {
+				t.Fatalf("merged evidence coverage = %d, want 2", row.ObservedIntents)
+			}
+		case "anthropic/claude-opus-4.1":
+			sawHistorical = true
+			if row.Exercised {
+				t.Fatalf("historical row must not be marked exercised")
+			}
+			if row.Intent["CONVERSATION"] != 0.91 {
+				t.Fatalf("historical conversation quality = %.2f, want 0.91", row.Intent["CONVERSATION"])
+			}
+			if row.Intent["CODING"] != 0.89 {
+				t.Fatalf("historical coding quality = %.2f, want 0.89", row.Intent["CODING"])
+			}
+			if row.AvgLatencyMs != 10000 {
+				t.Fatalf("historical avg latency = %d, want 10000", row.AvgLatencyMs)
+			}
+			if row.ObservedIntents != 2 {
+				t.Fatalf("historical evidence coverage = %d, want 2", row.ObservedIntents)
+			}
+		}
+	}
+	if !sawFresh || !sawHistorical {
+		t.Fatalf("expected both fresh and historical models, sawFresh=%v sawHistorical=%v", sawFresh, sawHistorical)
+	}
+}
+
+func TestBuildComparisonRows_AggregateQualityCountsMissingCanonicalIntentSlicesAsZero(t *testing.T) {
+	rows := buildComparisonRows(llm.ExerciseReport{}, []db.ExerciseScorecardEntry{
+		{Model: "ollama/qwen2.5-coder:14b", IntentClass: "TOOL_USE", AvgQuality: 0.86, AvgLatencyMs: 52000, Count: 5},
+	})
+	if len(rows) != 1 {
+		t.Fatalf("comparison rows = %d, want 1", len(rows))
+	}
+	row := rows[0]
+	if row.ObservedIntents != 1 {
+		t.Fatalf("observed intents = %d, want 1", row.ObservedIntents)
+	}
+	want := 0.86 / float64(len(canonicalExerciseIntents))
+	if row.AvgQuality != want {
+		t.Fatalf("avg quality = %.4f, want %.4f", row.AvgQuality, want)
+	}
+}
+
+func TestBuildComparisonRows_DoesNotOverwriteHistoricalEvidenceWithValidityOnlyFreshRun(t *testing.T) {
+	report := llm.ExerciseReport{
+		Models: []llm.ModelExerciseResult{
+			{
+				Model:         "ollama/phi4-mini:latest",
+				IntentQuality: map[string]float64{},
+				Latencies: map[string][]int64{
+					"TOOL_USE": {12, 13, 14, 15, 16},
+				},
+			},
+		},
+	}
+
+	rows := buildComparisonRows(report, []db.ExerciseScorecardEntry{
+		{Model: "ollama/phi4-mini:latest", IntentClass: "TOOL_USE", AvgQuality: 0.83, AvgLatencyMs: 1200, Count: 5},
+	})
+	if len(rows) != 1 {
+		t.Fatalf("comparison rows = %d, want 1", len(rows))
+	}
+	row := rows[0]
+	if !row.Exercised {
+		t.Fatal("fresh validity-only run should still be marked exercised")
+	}
+	if row.FreshEfficacyEvidence {
+		t.Fatal("validity-only run must not be marked as fresh efficacy evidence")
+	}
+	if row.Intent["TOOL_USE"] != 0.83 {
+		t.Fatalf("tool-use quality = %.2f, want historical evidence preserved", row.Intent["TOOL_USE"])
+	}
+	if row.ObservedIntents != 1 {
+		t.Fatalf("observed intents = %d, want historical 1", row.ObservedIntents)
+	}
+	if row.AvgLatencyMs != 1200 {
+		t.Fatalf("avg latency = %d, want historical latency preserved", row.AvgLatencyMs)
+	}
+}
+
+func TestBuildComparisonRows_FreshValidityOnlyRunDoesNotCreateEvidenceCoverage(t *testing.T) {
+	report := llm.ExerciseReport{
+		Models: []llm.ModelExerciseResult{
+			{
+				Model:         "ollama/qwen32b-tq",
+				IntentQuality: map[string]float64{},
+				Latencies: map[string][]int64{
+					"TOOL_USE": {6100},
+				},
+			},
+		},
+	}
+
+	rows := buildComparisonRows(report, nil)
+	if len(rows) != 1 {
+		t.Fatalf("comparison rows = %d, want exercised validity-only row", len(rows))
+	}
+	row := rows[0]
+	if !row.Exercised {
+		t.Fatal("fresh validity-only row should still be marked exercised")
+	}
+	if row.FreshEfficacyEvidence {
+		t.Fatal("validity-only row must not be marked as fresh efficacy evidence")
+	}
+	if row.ObservedIntents != 0 {
+		t.Fatalf("observed intents = %d, want 0 for validity-only run", row.ObservedIntents)
+	}
+	if row.AvgQuality != 0 {
+		t.Fatalf("avg quality = %.2f, want 0 with no efficacy evidence", row.AvgQuality)
+	}
+	if len(row.Intent) != 0 {
+		t.Fatalf("intent evidence = %#v, want none", row.Intent)
+	}
+}
+
+func TestRenderExerciseReport_DistinguishesUnattemptedAndExcludedIntentSlices(t *testing.T) {
+	report := llm.ExerciseReport{
+		Models: []llm.ModelExerciseResult{
+			{
+				Model:                "deepseek/deepseek-v4-flash",
+				Pass:                 1,
+				Fail:                 1,
+				AvgQuality:           0.86,
+				IntentQuality:        map[string]float64{"TOOL_USE": 0.86},
+				IntentAttempts:       map[string]int{"TOOL_USE": 1, "MEMORY_RECALL": 1},
+				IntentEfficacyCounts: map[string]int{"TOOL_USE": 1},
+				Latencies:            map[string][]int64{"TOOL_USE": {1800}},
+				PhaseLatencies:       map[string][]int64{"model": {1800}},
+			},
+		},
+	}
+
+	out := captureStdout(t, func() {
+		renderExerciseReport(report, nil, nil, 0)
+	})
+
+	if !strings.Contains(out, "EXECUTION") || !strings.Contains(out, "not exercised") {
+		t.Fatalf("unattempted intent was not labelled as not exercised:\n%s", out)
+	}
+	if !strings.Contains(out, "MEMORY_RECALL") || !strings.Contains(out, "excluded from efficacy") {
+		t.Fatalf("validity-only intent was not labelled as excluded from efficacy:\n%s", out)
+	}
+	if !strings.Contains(out, "TOOL_USE") || !strings.Contains(out, "0.86") {
+		t.Fatalf("evaluable intent quality was not rendered:\n%s", out)
+	}
+}

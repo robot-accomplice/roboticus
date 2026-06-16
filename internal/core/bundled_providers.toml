@@ -151,3 +151,87 @@ cost_per_output_token = 0.0
 
 [providers.llama-cpp.behavior]
 reject_required_tool_choice = true
+
+# ── v1.2.0 broadened cloud menu (AD-8) ───────────────────────────────────────
+# OpenAI-compatible cloud providers (chat and/or embeddings), added as registry
+# rows that ride the existing format="openai" adapters. Capability is gated by
+# which paths are set: embedding pickers show providers with embedding_path,
+# chat pickers those with chat_path. Bedrock (SigV4) and Azure (deployment-name
+# URLs) need bespoke adapters and are intentionally omitted.
+
+# Voyage AI — dedicated embeddings provider (no chat).
+[providers.voyage]
+url = "https://api.voyageai.com"
+tier = "T3"
+format = "openai"
+embedding_path = "/v1/embeddings"
+embedding_model = "voyage-3"
+embedding_dimensions = 1024
+api_key_ref = "voyage_api_key"
+
+# Jina AI — dedicated embeddings provider (no chat).
+[providers.jina]
+url = "https://api.jina.ai"
+tier = "T3"
+format = "openai"
+embedding_path = "/v1/embeddings"
+embedding_model = "jina-embeddings-v3"
+embedding_dimensions = 1024
+api_key_ref = "jina_api_key"
+
+# Mistral — chat + embeddings.
+[providers.mistral]
+url = "https://api.mistral.ai"
+tier = "T3"
+format = "openai"
+chat_path = "/v1/chat/completions"
+embedding_path = "/v1/embeddings"
+embedding_model = "mistral-embed"
+embedding_dimensions = 1024
+api_key_ref = "mistral_api_key"
+
+# Together AI — chat + embeddings.
+[providers.together]
+url = "https://api.together.xyz"
+tier = "T3"
+format = "openai"
+chat_path = "/v1/chat/completions"
+embedding_path = "/v1/embeddings"
+embedding_model = "BAAI/bge-large-en-v1.5"
+embedding_dimensions = 1024
+api_key_ref = "together_api_key"
+
+# Fireworks AI — chat + embeddings.
+[providers.fireworks]
+url = "https://api.fireworks.ai/inference"
+tier = "T3"
+format = "openai"
+chat_path = "/v1/chat/completions"
+embedding_path = "/v1/embeddings"
+embedding_model = "nomic-ai/nomic-embed-text-v1.5"
+embedding_dimensions = 768
+api_key_ref = "fireworks_api_key"
+
+# Groq — chat only (no embeddings endpoint).
+[providers.groq]
+url = "https://api.groq.com/openai"
+tier = "T3"
+format = "openai"
+chat_path = "/v1/chat/completions"
+api_key_ref = "groq_api_key"
+
+# xAI (Grok) — chat only.
+[providers.xai]
+url = "https://api.x.ai"
+tier = "T3"
+format = "openai"
+chat_path = "/v1/chat/completions"
+api_key_ref = "xai_api_key"
+
+# Cerebras — chat only.
+[providers.cerebras]
+url = "https://api.cerebras.ai"
+tier = "T3"
+format = "openai"
+chat_path = "/v1/chat/completions"
+api_key_ref = "cerebras_api_key"

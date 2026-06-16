@@ -2,11 +2,11 @@ package pipeline
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
+
+	"roboticus/internal/db"
 )
 
 const modelShiftDegradationMargin = 0.05
@@ -49,46 +49,38 @@ func (p *Pipeline) annotateModelShiftNotice(ctx context.Context, outcome *Outcom
 	outcome.ModelShiftWarning = fmt.Sprintf("Model switched from %s to %s.", previous, current)
 }
 
+// modelSelectionHistory is the narrow data-access port the model-shift logic
+// depends on, so the pipeline reads the model_selection_events ledger through an
+// interface (implemented by db.ModelSelectionRepository) rather than embedding
+// raw SQL. The routing-score interpretation below stays in the pipeline.
+type modelSelectionHistory interface {
+	PreviousSelectedModel(ctx context.Context, sessionID, currentTurnID string) (string, error)
+	TurnMetascoreJSON(ctx context.Context, turnID string) (string, bool)
+}
+
+// modelSelectionRepo returns the injected model-selection port, falling back to
+// one built from the store when the pipeline was constructed as a literal
+// (e.g. in tests) without wiring modelHistory. annotateModelShiftNotice already
+// guards p.store == nil, so the fallback always has a non-nil store.
+func (p *Pipeline) modelSelectionRepo() modelSelectionHistory {
+	if p.modelHistory != nil {
+		return p.modelHistory
+	}
+	return db.NewModelSelectionRepository(p.store)
+}
+
 func (p *Pipeline) previousSelectedModel(ctx context.Context, sessionID, currentTurnID string) (string, error) {
-	var previous sql.NullString
-	err := p.store.QueryRowContext(ctx,
-		`SELECT selected_model
-		   FROM model_selection_events
-		  WHERE session_id = ?
-		    AND turn_id <> ?
-		    AND selected_model IS NOT NULL
-		    AND TRIM(selected_model) <> ''
-		  ORDER BY created_at DESC, rowid DESC
-		  LIMIT 1`,
-		sessionID, currentTurnID,
-	).Scan(&previous)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	if err != nil || !previous.Valid {
-		return "", err
-	}
-	return strings.TrimSpace(previous.String), nil
+	return p.modelSelectionRepo().PreviousSelectedModel(ctx, sessionID, currentTurnID)
 }
 
 func (p *Pipeline) currentTurnRoutingScores(ctx context.Context, turnID, previousModel, currentModel string) (float64, float64, bool) {
-	var raw sql.NullString
-	err := p.store.QueryRowContext(ctx,
-		`SELECT metascore_json
-		   FROM model_selection_events
-		  WHERE turn_id = ?
-		    AND metascore_json IS NOT NULL
-		    AND TRIM(metascore_json) <> ''
-		  ORDER BY created_at DESC, rowid DESC
-		  LIMIT 1`,
-		turnID,
-	).Scan(&raw)
-	if err != nil || !raw.Valid {
+	raw, ok := p.modelSelectionRepo().TurnMetascoreJSON(ctx, turnID)
+	if !ok {
 		return 0, 0, false
 	}
 
 	var rows []routingScoreEvidence
-	if err := json.Unmarshal([]byte(raw.String), &rows); err != nil {
+	if err := json.Unmarshal([]byte(raw), &rows); err != nil {
 		return 0, 0, false
 	}
 	scoreByModel := make(map[string]float64, len(rows)*2)

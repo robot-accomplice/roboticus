@@ -1,14 +1,18 @@
 package wallet
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"hash"
+	"math"
 	"math/big"
+	"strings"
 	"time"
 
 	"golang.org/x/crypto/sha3"
@@ -29,46 +33,128 @@ type PaymentRequirements struct {
 	Deadline  int64   `json:"deadline,omitempty"` // unix timestamp
 }
 
-// MaxPaymentAmount is the safety rail for automatic micropayments. Any payment
-// request exceeding this amount (in token units, e.g. USD) is rejected.
-const MaxPaymentAmount = 1.00
-
-// X402Handler manages the x402 payment protocol (EIP-3009 transferWithAuthorization).
-type X402Handler struct {
-	wallet *Wallet
+// SpendLedger records authorized x402 payments and sums recent spend for the
+// treasury budget gates. Implemented by db.X402PaymentsRepository. Declared here
+// (consumer-side) so the wallet package does not depend on internal/db.
+type SpendLedger interface {
+	RecordPayment(ctx context.Context, amountCents int64, recipient string) error
+	SumSince(ctx context.Context, since time.Time) (int64, error)
 }
 
-// NewX402Handler creates an x402 payment handler.
+// X402Handler manages the x402 payment protocol (EIP-3009 transferWithAuthorization).
+// Autonomous payments are gated by a TreasuryPolicy (fail-closed): a handler with
+// no policy refuses to pay. The optional ledger feeds the hourly/daily budget
+// gates and records each authorized payment (the RCA trail for money movement);
+// the optional balanceFn feeds the minimum-reserve gate.
+type X402Handler struct {
+	wallet    *Wallet
+	policy    *TreasuryPolicy
+	ledger    SpendLedger
+	balanceFn func(ctx context.Context) (Money, error)
+}
+
+// NewX402Handler creates an unbound x402 payment handler (no wallet). It cannot
+// pay; used for parse-only paths and tests.
 func NewX402Handler() *X402Handler {
 	return &X402Handler{}
 }
 
-// NewX402HandlerWithWallet creates an x402 payment handler bound to a wallet,
-// enabling it to satisfy the PaymentHandler interface for automatic 402 retry.
+// NewX402HandlerWithWallet creates a wallet-bound handler gated by the historical
+// $1.00 per-payment rail. It exists so a handler is NEVER ungated; production
+// wiring uses NewX402HandlerGated with the operator's configured policy, spend
+// ledger, and balance accessor.
 func NewX402HandlerWithWallet(w *Wallet) *X402Handler {
-	return &X402Handler{wallet: w}
+	return &X402Handler{
+		wallet: w,
+		policy: NewTreasuryPolicy(TreasuryConfig{PerPaymentCap: 1.00}),
+	}
+}
+
+// NewX402HandlerGated creates the production handler: wallet-bound and gated by
+// the configured TreasuryPolicy, with a spend ledger (hourly/daily budgets + the
+// payment record) and a balance accessor (minimum-reserve floor).
+func NewX402HandlerGated(w *Wallet, policy *TreasuryPolicy, ledger SpendLedger, balanceFn func(ctx context.Context) (Money, error)) *X402Handler {
+	return &X402Handler{wallet: w, policy: policy, ledger: ledger, balanceFn: balanceFn}
 }
 
 // HandlePayment satisfies the llm.PaymentHandler interface. It parses payment
-// requirements from a 402 response body, validates the amount against the
-// safety rail (max $1.00), signs the EIP-3009 authorization, and returns the
-// X-Payment header value.
+// requirements, enforces the treasury gates (fail-closed), signs the EIP-3009
+// authorization, records the authorized spend, and returns the X-Payment header.
 func (h *X402Handler) HandlePayment(body []byte) (string, error) {
 	reqs, err := h.ParsePaymentRequirements(body)
 	if err != nil {
 		return "", err
 	}
-
-	// Safety rail: reject payments exceeding the maximum allowed amount.
-	if reqs.Amount > MaxPaymentAmount {
-		return "", fmt.Errorf("x402: payment amount $%.2f exceeds safety limit $%.2f", reqs.Amount, MaxPaymentAmount)
-	}
-
 	if h.wallet == nil {
 		return "", fmt.Errorf("x402: no wallet configured for payment handler")
 	}
+	// Fail-closed: never authorize an autonomous payment without a spend policy.
+	if h.policy == nil {
+		return "", fmt.Errorf("x402: no treasury policy configured — refusing autonomous payment")
+	}
 
-	return h.Handle402(body, h.wallet)
+	amount, err := MoneyFromDollars(reqs.Amount)
+	if err != nil {
+		return "", fmt.Errorf("x402: invalid payment amount: %w", err)
+	}
+
+	// The PaymentHandler interface carries no context; the gate queries (ledger
+	// sum, balance RPC) are short and individually bounded (the balance RPC has
+	// its own timeout), so a background context is acceptable here.
+	ctx := context.Background()
+	if err := h.checkBudget(ctx, amount); err != nil {
+		return "", err
+	}
+
+	header, err := h.Handle402(body, h.wallet)
+	if err != nil {
+		return "", err
+	}
+
+	// Record at authorization (conservative budget accounting). A ledger write
+	// failure fails the payment: untracked spend would blind the budget gate.
+	if h.ledger != nil {
+		if err := h.ledger.RecordPayment(ctx, amount.Cents(), reqs.Recipient); err != nil {
+			return "", fmt.Errorf("x402: failed to record authorized payment in spend ledger: %w", err)
+		}
+	}
+	return header, nil
+}
+
+// checkBudget runs the treasury gates in order: per-payment cap (always), then
+// hourly and daily budgets (when a ledger is present), then the minimum-reserve
+// floor (when a balance accessor is present). Any failure rejects the payment.
+func (h *X402Handler) checkBudget(ctx context.Context, amount Money) error {
+	if err := h.policy.CheckPerPayment(amount); err != nil {
+		return err
+	}
+	if h.ledger != nil {
+		now := time.Now()
+		hourCents, err := h.ledger.SumSince(ctx, now.Add(-time.Hour))
+		if err != nil {
+			return fmt.Errorf("x402: spend-ledger hourly query failed: %w", err)
+		}
+		if err := h.policy.CheckHourlyLimit(MoneyFromCents(hourCents), amount); err != nil {
+			return err
+		}
+		dayCents, err := h.ledger.SumSince(ctx, now.Add(-24*time.Hour))
+		if err != nil {
+			return fmt.Errorf("x402: spend-ledger daily query failed: %w", err)
+		}
+		if err := h.policy.CheckDailyLimit(MoneyFromCents(dayCents), amount); err != nil {
+			return err
+		}
+	}
+	if h.balanceFn != nil {
+		balance, err := h.balanceFn(ctx)
+		if err != nil {
+			return fmt.Errorf("x402: balance check failed: %w", err)
+		}
+		if err := h.policy.CheckMinimumReserve(balance.Sub(amount)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ParsePaymentRequirements extracts payment requirements from a 402 response body.
@@ -104,17 +190,14 @@ func (h *X402Handler) Handle402(body []byte, w *Wallet) (string, error) {
 		deadline = time.Now().Add(5 * time.Minute).Unix()
 	}
 
-	// Convert amount to token base units (assume 6 decimals for USDC).
+	// Convert amount to token base units (6 decimals for USDC). Round rather than
+	// truncate so float representation error can't silently drop sub-unit value.
 	amountWei := new(big.Int)
-	amountWei.SetInt64(int64(reqs.Amount * 1e6))
+	amountWei.SetInt64(int64(math.Round(reqs.Amount * 1e6)))
 
-	// Generate a nonce for the transferWithAuthorization payload.
-	nonce := make([]byte, 32)
-	if reqs.Nonce != "" {
-		decoded, _ := hex.DecodeString(reqs.Nonce)
-		if len(decoded) == 32 {
-			copy(nonce, decoded)
-		}
+	nonce, err := resolveX402Nonce(reqs.Nonce)
+	if err != nil {
+		return "", err
 	}
 
 	auth := EIP3009Authorization{
@@ -138,6 +221,28 @@ func (h *X402Handler) Handle402(body []byte, w *Wallet) (string, error) {
 }
 
 // BuildPaymentHeader formats the x402 payment header.
+// resolveX402Nonce returns the 32-byte EIP-3009 authorization nonce. The nonce
+// is the replay-protection primitive: a fixed/zero nonce makes every
+// authorization collide (the second on-chain use reverts) and is predictable.
+// A server-provided nonce is used only if it is a valid 32-byte hex value; a
+// malformed one is rejected (never silently zeroed); an absent one yields a
+// fresh random nonce.
+func resolveX402Nonce(provided string) ([]byte, error) {
+	nonce := make([]byte, 32)
+	if provided != "" {
+		decoded, err := hex.DecodeString(strings.TrimPrefix(provided, "0x"))
+		if err != nil || len(decoded) != 32 {
+			return nil, fmt.Errorf("x402: server nonce must be 32 hex-encoded bytes, got %q", provided)
+		}
+		copy(nonce, decoded)
+		return nonce, nil
+	}
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, fmt.Errorf("x402: generate authorization nonce: %w", err)
+	}
+	return nonce, nil
+}
+
 func (h *X402Handler) BuildPaymentHeader(amount float64, recipient, auth string) string {
 	return fmt.Sprintf("x402 amount=%.6f recipient=%s auth=%s", amount, recipient, auth)
 }

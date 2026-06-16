@@ -7,9 +7,9 @@ import (
 )
 
 func TestPipelineCompletionLogCarriesStableLLMField(t *testing.T) {
-	src, err := os.ReadFile("pipeline.go")
+	src, err := os.ReadFile("pipeline_run.go")
 	if err != nil {
-		t.Fatalf("read pipeline.go: %v", err)
+		t.Fatalf("read pipeline_run.go: %v", err)
 	}
 	text := string(src)
 	for _, marker := range []string{
@@ -24,9 +24,9 @@ func TestPipelineCompletionLogCarriesStableLLMField(t *testing.T) {
 }
 
 func TestPipelineLivenessLogCarriesNonEmptyStableLLMField(t *testing.T) {
-	src, err := os.ReadFile("pipeline.go")
+	src, err := os.ReadFile("pipeline_watchdog.go")
 	if err != nil {
-		t.Fatalf("read pipeline.go: %v", err)
+		t.Fatalf("read pipeline_watchdog.go: %v", err)
 	}
 	text := string(src)
 	for _, marker := range []string{

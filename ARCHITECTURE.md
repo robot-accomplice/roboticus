@@ -187,23 +187,54 @@ The approved off-pipeline API flows are:
 - `/api/interview/finish`
 
 These routes implement a bounded configuration interview workflow rather than
-agent inference. They may maintain local interview state and format interview
-responses directly, but they must not become a second agent runtime. If the
-interview flow ever needs LLM inference, memory, delegation, or tool execution,
-that behavior must move behind `pipeline.RunPipeline()`.
+agent inference. They may maintain local interview state and call
+`llm.Service.Complete()` directly to generate the interview's conversational
+prompts (each with a deterministic non-LLM fallback), but they must not become a
+second agent runtime. The interview's LLM use is conversational config-gathering,
+NOT an agent turn — it has no tools, memory, or delegation, and must never gain
+them. If the interview flow ever needs tool execution, memory retrieval, or
+delegation, that behavior must move behind `pipeline.RunPipeline()`.
 
-**Diagnostic analysis** — post-hoc observability endpoints that call
+**Diagnostic analysis** — post-hoc observability surfaces that call
 `llm.Service.Complete()` directly for remediation analysis of historical
 turns/sessions. These are NOT agent-turn behavior — they analyze completed data,
 not execute turns. They still honor pipeline-aligned heuristics via
-`pipeline.ContextAnalyzer`:
+`pipeline.ContextAnalyzer` and always produce a heuristic result even with no
+model available (the direct LLM call only upgrades it to prose):
 
-- `AnalyzeSession` (`sessions.go`) — LLM-enhanced session analysis
-- `AnalyzeTurn` (`turn_detail.go`) — LLM-enhanced turn analysis
+- `AnalyzeSession` (`routes/sessions.go`) — LLM-enhanced session analysis
+- `AnalyzeTurn` (`routes/turn_detail.go`) — LLM-enhanced turn analysis (REST)
+- `turnstate.Analyze` (`turnstate/state.go`) — the shared turn-analysis core,
+  reached by the REST route above and by the WebSocket `turn.analyze` control
+  (`handleTurnAnalyzeControl` in `api/ws.go`)
 
-These endpoints MUST NOT evolve into agent-turn execution paths. If they ever
-need tool execution, memory retrieval, or delegation, that behavior must move
-behind `pipeline.RunPipeline()`.
+**Cosmetic decoration** — non-API, daemon-side direct LLM callers that produce
+display-only text with no behavioral effect:
+
+- `nicknameAdapter.Refine` (`daemon/daemon_adapters.go`) — generates a short
+  session title from the first user message. It is registered as a
+  `pipeline.NicknameRefiner`, but its LLM call bypasses the guarded inference
+  path, so it is listed here as an approved exemption.
+
+**Memory maintenance & retrieval** — consolidation and retrieval-quality stages
+over already-recorded data, off the behavioral guard chain:
+
+- `ServiceDistiller.Distill` (`agent/memory/distiller.go`) — distills a group of
+  related episodic memories into a single semantic fact. Maintenance over
+  captured history, not an agent turn.
+- `LLMReranker.Rerank` (`agent/memory/llm_reranker.go`) — an optional,
+  config-gated stage that reranks already-retrieved evidence candidates by
+  relevance. It refines what context the agent sees but emits no agent output.
+
+The one direct `llm.Complete` caller that is NOT an exemption is the agent
+executor itself (`agent/loop.go`) — that IS the guarded inference path the
+pipeline drives, so it carries no marker.
+
+Every direct off-pipeline `llm.Complete` caller above carries an
+`APPROVED OFF-PIPELINE LLM CALLER` marker comment at its call site, greppable as
+the registry's source-side counterpart. None of these surfaces may evolve into
+agent-turn execution paths. If any ever needs tool execution, memory retrieval,
+or delegation, that behavior must move behind `pipeline.RunPipeline()`.
 
 ---
 

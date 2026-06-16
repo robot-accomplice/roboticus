@@ -1,14 +1,10 @@
 package wallet
 
 import (
-	"bytes"
 	"context"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
-	"io"
 	"math/big"
-	"net/http"
 	"strings"
 	"time"
 )
@@ -80,6 +76,13 @@ func (s *EVMSubmitter) WaitForReceipt(ctx context.Context, txHash string, timeou
 			if err != nil {
 				continue // receipt not yet available
 			}
+			// A receipt with status 0 means the transaction was mined but
+			// REVERTED on-chain (the payment/transfer did not happen). Surface
+			// that as an error so callers never treat a reverted tx as success;
+			// return the receipt too so they can inspect gas/block.
+			if receipt.Status == 0 {
+				return receipt, fmt.Errorf("evm_submit: transaction %s reverted on-chain (status 0)", txHash)
+			}
 			return receipt, nil
 		}
 	}
@@ -125,48 +128,9 @@ func (s *EVMSubmitter) getReceipt(ctx context.Context, txHash string) (*TxReceip
 }
 
 func (s *EVMSubmitter) rpcCall(ctx context.Context, method string, params []any) (any, error) {
-	reqBody := map[string]any{
-		"jsonrpc": "2.0",
-		"id":      1,
-		"method":  method,
-		"params":  params,
-	}
-	raw, err := json.Marshal(reqBody)
+	result, err := ethRPCCall(ctx, s.rpcURL, method, params)
 	if err != nil {
-		return nil, fmt.Errorf("marshaling RPC request: %w", err)
+		return nil, fmt.Errorf("evm_submit: %w", err)
 	}
-
-	req, err := http.NewRequestWithContext(ctx, "POST", s.rpcURL, bytes.NewReader(raw))
-	if err != nil {
-		return nil, fmt.Errorf("creating request: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	client := &http.Client{Timeout: 15 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("RPC request failed: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
-	if err != nil {
-		return nil, fmt.Errorf("reading RPC response: %w", err)
-	}
-
-	var rpcResp struct {
-		Result any `json:"result"`
-		Error  *struct {
-			Code    int    `json:"code"`
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	if err := json.Unmarshal(body, &rpcResp); err != nil {
-		return nil, fmt.Errorf("decoding RPC response: %w", err)
-	}
-	if rpcResp.Error != nil {
-		return nil, fmt.Errorf("RPC error %d: %s", rpcResp.Error.Code, rpcResp.Error.Message)
-	}
-
-	return rpcResp.Result, nil
+	return result, nil
 }

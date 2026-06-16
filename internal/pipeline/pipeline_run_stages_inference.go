@@ -1,0 +1,241 @@
+// Code organization: part of package pipeline, split from pipeline_run_stages.go (~500-line cap).
+package pipeline
+
+import (
+	"context"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"strings"
+
+	"github.com/rs/zerolog/log"
+)
+
+// ── Stage 11.65: Hippocampus summary ───────────────────────────────────
+//
+// Produces a compact summary of the database surface (agent-owned
+// tables, knowledge sources, system-table count) and writes it onto the
+// session so buildAgentContext can append it as a system message after
+// the memory block. Matches Rust's
+// crates/roboticus-pipeline/src/core/context_builder.rs:356-369 which
+// calls roboticus_db::hippocampus::compact_summary at the same position
+// in request assembly.
+//
+// No-op when the store is missing (test contexts that skip registry
+// wiring) or when CompactSummary errors. Errors are logged at warn
+// level and annotated on the stage span so operators can see the
+// degradation; they do not fail the turn.
+
+func (p *Pipeline) stageHippocampusSummary(ctx context.Context, pc *pipelineContext) {
+	if p.store == nil {
+		return
+	}
+	pc.tr.BeginSpan("hippocampus_summary")
+	registry := db.NewHippocampusRegistry(p.store)
+	summary, err := registry.CompactSummary(ctx)
+	if err != nil {
+		log.Warn().Err(err).Str("session", pc.session.ID).
+			Msg("hippocampus summary failed; skipping injection")
+		pc.tr.Annotate("hippocampus.error", err.Error())
+		pc.tr.EndSpan("error")
+		return
+	}
+	// Empty summary is the normal "no registered tables" signal. The
+	// stage still closes with outcome=ok; the bytes annotation is the
+	// honest signal for operators (bytes>0 means the model got an
+	// ambient note; bytes==0 means it did not). This keeps the trace
+	// outcome vocabulary aligned with the behavioral fitness test's
+	// allowlist (ok|skipped|error|rejected|fallthrough|miss).
+	pc.tr.Annotate("hippocampus.bytes", len(summary))
+	if summary != "" {
+		pc.session.SetHippocampusSummary(summary)
+	}
+	pc.tr.EndSpan("ok")
+}
+
+// ── Stage 11.75: Prepare for inference ─────────────────────────────────
+
+func (p *Pipeline) stagePrepareInference(ctx context.Context, pc *pipelineContext) {
+	pc.tr.BeginSpan("prepare_inference")
+
+	// Configured-access grounding: when the turn asks about integration access,
+	// inject the authoritative runtime facts into the model prompt so the model
+	// answers truthfully in its own voice. The former ConfiguredAccessShortcut
+	// emitted this snapshot verbatim, leaking model-facing scaffolding to the
+	// user; the grounding now lives in the prompt and the model produces the
+	// user-facing answer (capability-truth guards prevent confabulation).
+	if p.configuredAccess != nil {
+		if summary := strings.TrimSpace(p.configuredAccess.SummarizeConfiguredAccess(ctx, pc.session, pc.content)); summary != "" {
+			pc.session.SetConfiguredAccessSummary(summary)
+			pc.tr.Annotate("configured_access.grounding_injected", true)
+		}
+	}
+
+	p.PrepareForInference(ctx, pc.session, pc.memoryBlock, pc.cfg.BudgetTier, pc.policy)
+
+	// Annotate context budget allocation so the dashboard shows where tokens go.
+	{
+		budget := pc.policy.ContextBudget
+		if budget <= 0 {
+			budget = defaultTokenBudget
+			switch pc.cfg.BudgetTier {
+			case 0:
+				budget = 4096
+			case 2:
+				budget = 16384
+			case 3:
+				budget = 32768
+			}
+		}
+		var sysToks, memToks, histToks int
+		for _, m := range pc.session.Messages() {
+			msgTokens := llm.EstimateTokens(m.Content)
+			switch m.Role {
+			case "system":
+				sysToks += msgTokens
+			case "user", "assistant":
+				histToks += msgTokens
+			}
+		}
+		if pc.memoryBlock != "" {
+			memToks = llm.EstimateTokens(pc.memoryBlock)
+		}
+		AnnotateContextBudgetTrace(pc.tr, budget, sysToks, 0, memToks, histToks)
+	}
+
+	// Annotate stable routing config. The actual routing winner/candidates
+	// are emitted later at the real selection site inside llm.Service
+	// using the final llm.Request, not a synthetic user-only request.
+	{
+		if pc.cfg.ModelOverride != "" {
+			AnnotateRoutingTrace(pc.tr, nil, pc.cfg.ModelOverride, 0.0, "override")
+			pc.tr.Annotate(TraceNSInference+".routing.trace_source", "model_override")
+		}
+
+		if p.llmSvc != nil && p.llmSvc.Router() != nil {
+			w := p.llmSvc.Router().GetRoutingWeights()
+			AnnotateRoutingWeightsTrace(pc.tr, map[string]float64{
+				"efficacy":     w.Efficacy,
+				"cost":         w.Cost,
+				"availability": w.Availability,
+				"locality":     w.Locality,
+				"confidence":   w.Confidence,
+				"speed":        w.Speed,
+			})
+		}
+	}
+	pc.tr.EndSpan("ok")
+
+	// Thread delegation result into inference context (Rust parity H8).
+	if pc.delegationResult != "" {
+		pc.session.AddSystemMessage(buildDelegationReportingContract(pc.delegationResult))
+		pc.tr.Annotate("delegation_reporting_contract", true)
+		pc.dr.RecordEvent("delegation_reporting_contract_applied", "ok",
+			"delegated work was threaded into inference with evidence-reporting requirements",
+			"The system instructed the final answer to report delegated results with evidence and gaps, not as unsupported claims.",
+			map[string]any{
+				"delegation_result_len":   len(pc.delegationResult),
+				"requires_evidence":       true,
+				"requires_gap_report":     true,
+				"operator_reports_final":  true,
+				"subagent_direct_to_user": false,
+			},
+		)
+	}
+}
+
+// ── Stage 12: Inference ────────────────────────────────────────────────
+
+func (p *Pipeline) stageInference(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
+	pc.tr.BeginSpan("inference")
+	ctx = llm.WithRoutingTracer(ctx, pc.tr)
+	ctx = WithDiagnosticsRecorder(ctx, pc.dr)
+	ctx = WithTurnEnvelopePolicy(ctx, pc.policy)
+	p.dashNotify("stream_start", map[string]string{
+		"session_id": pc.session.ID, "agent_id": pc.input.AgentID,
+	})
+	// Milestone 1: record the exact retrieval artifact reaching the model so
+	// standard and streaming runs can be compared trace-to-trace.
+	AnnotateRetrievalArtifact(pc.tr,
+		BuildRetrievalArtifact(pc.session.MemoryContext(), pc.session.MemoryIndex()),
+	)
+	var outcome *Outcome
+	var err error
+	switch pc.cfg.InferenceMode {
+	case InferenceStandard:
+		outcome, err = p.runStandardInferenceWithTrace(ctx, pc.cfg, pc.session, pc.msgID, pc.turnID, pc.tr)
+	case InferenceStreaming:
+		outcome, err = p.prepareStreamInference(ctx, pc.cfg, pc.session, pc.msgID)
+	default:
+		pc.tr.EndSpan("error")
+		return nil, core.NewError(core.ErrConfig, "unknown inference mode")
+	}
+	if err != nil {
+		pc.tr.EndSpan("error")
+		pc.dr.SetSummaryField("session_id", pc.session.ID)
+		pc.dr.SetSummaryField("turn_id", pc.turnID)
+		pc.dr.SetSummaryField("status", "degraded")
+		pc.dr.RecordEvent("turn_failed", "error",
+			"inference stage failed",
+			"The system could not complete this turn cleanly.",
+			map[string]any{"error": err.Error()},
+		)
+		preSummary := pc.dr.SummarySnapshot()
+		for _, rec := range TerminalFailureRecommendations(err, preSummary) {
+			pc.dr.AddRecommendation(rec)
+		}
+		summary, events := pc.dr.Finish("degraded")
+		p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
+		p.storeTurnDiagnostics(ctx, pc.dr)
+		terminal := NewTerminalFailure(err, summary, events)
+		p.persistTerminalFailureMessage(ctx, pc, terminal)
+		return nil, terminal
+	}
+	if outcome != nil && outcome.TurnID == "" {
+		outcome.TurnID = pc.turnID
+	}
+	if outcome != nil && outcome.Stream {
+		outcome.streamDiagnostics = pc.dr
+	}
+	pc.tr.EndSpan("ok")
+	return outcome, nil
+}
+
+func (p *Pipeline) persistTerminalFailureMessage(ctx context.Context, pc *pipelineContext, err error) {
+	if p == nil || p.store == nil || pc == nil || pc.session == nil || err == nil {
+		return
+	}
+	content := strings.TrimSpace(UserVisibleFailureMessage(err))
+	if content == "" {
+		return
+	}
+	topicTag := p.deriveTopicTag(pc.session, content)
+	_, storeErr := p.store.ExecContext(ctx,
+		`INSERT INTO session_messages (id, session_id, role, content, topic_tag)
+		 VALUES (?, ?, 'assistant', ?, ?)`,
+		db.NewID(), pc.session.ID, content, topicTag,
+	)
+	if storeErr != nil {
+		log.Error().Err(storeErr).Str("session", pc.session.ID).Msg("failed to store terminal failure message")
+		return
+	}
+	pc.session.AddAssistantMessageWithTopic(content, nil, topicTag)
+}
+
+// ── Stage 12.5: Post-inference ─────────────────────────────────────────
+
+func (p *Pipeline) stagePostInference(ctx context.Context, pc *pipelineContext, outcome *Outcome) {
+	// Empty response guard.
+	if outcome != nil && strings.TrimSpace(outcome.Content) == "" {
+		log.Warn().Str("session", pc.session.ID).Msg("pipeline produced empty content")
+	}
+
+	p.storeTraceWithArtifacts(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel, outcome)
+	pc.dr.SetSummaryField("session_id", pc.session.ID)
+	pc.dr.SetSummaryField("turn_id", pc.turnID)
+	pc.dr.SetSummaryField("channel", pc.cfg.ChannelLabel)
+	p.storeTurnDiagnostics(ctx, pc.dr)
+
+	// Mark task completed.
+	p.tasks.Complete(pc.taskID)
+}

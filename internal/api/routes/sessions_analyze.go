@@ -1,0 +1,148 @@
+package routes
+
+import (
+	"context"
+
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline"
+)
+
+// loadSessionTurnsForAnalysis loads each turn for a session together with its
+// context snapshot and tool-call counts, shaped for context analysis.
+func loadSessionTurnsForAnalysis(ctx context.Context, store *db.Store, sessionID string) ([]pipeline.TurnData, error) {
+	turnRows, err := db.NewRouteQueries(store).ListTurnsForAnalysis(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = turnRows.Close() }()
+
+	var turns []pipeline.TurnData
+	for turnRows.Next() {
+		var turnID, model string
+		var tokIn, tokOut int64
+		var cost float64
+		var cached int
+		if err := turnRows.Scan(&turnID, &model, &tokIn, &tokOut, &cost, &cached); err != nil {
+			continue
+		}
+
+		td := pipeline.TurnData{
+			TurnID:    turnID,
+			Model:     model,
+			TokensIn:  tokIn,
+			TokensOut: tokOut,
+			Cost:      cost,
+			Cached:    cached == 1,
+		}
+
+		// Load context snapshot for this turn.
+		snapRow := db.NewRouteQueries(store).ContextSnapshotForTurn(ctx, turnID)
+		_ = snapRow.Scan(&td.TokenBudget, &td.SystemPromptTokens, &td.MemoryTokens, &td.HistoryTokens, &td.HistoryDepth)
+
+		// Count tool calls.
+		_ = db.NewRouteQueries(store).ToolCallCountsForTurn(ctx, turnID).
+			Scan(&td.ToolCallCount, &td.ToolFailureCount)
+
+		turns = append(turns, td)
+	}
+	return turns, nil
+}
+
+// loadSessionGrades loads feedback grades for a session. Missing or
+// unreadable grade rows yield a nil slice rather than an error: grades are an
+// optional input to analysis.
+func loadSessionGrades(ctx context.Context, store *db.Store, sessionID string) []pipeline.SessionGrade {
+	gradeRows, err := db.NewRouteQueries(store).SessionFeedbackGrades(ctx, sessionID)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = gradeRows.Close() }()
+
+	var grades []pipeline.SessionGrade
+	for gradeRows.Next() {
+		var turnID string
+		var grade int
+		if gradeRows.Scan(&turnID, &grade) == nil {
+			grades = append(grades, pipeline.SessionGrade{TurnID: turnID, Grade: grade})
+		}
+	}
+	return grades
+}
+
+// analyzeSessionTips runs session- and per-turn context analysis, then
+// deduplicates the resulting tips by rule name keeping the highest severity.
+// It also returns the critical and warning counts over the deduped set.
+func analyzeSessionTips(sessionID string, turns []pipeline.TurnData, grades []pipeline.SessionGrade) (deduped []pipeline.Tip, critCount, warnCount int) {
+	sd := &pipeline.SessionData{
+		SessionID: sessionID,
+		Turns:     turns,
+		Grades:    grades,
+	}
+	analyzer := pipeline.NewContextAnalyzer()
+	tips := analyzer.AnalyzeSession(sd)
+
+	// Also run per-turn tips for aggregation.
+	for i := range turns {
+		turnTips := analyzer.AnalyzeTurn(&turns[i])
+		tips = append(tips, turnTips...)
+	}
+
+	// Deduplicate by rule name, keeping highest severity.
+	seen := make(map[string]pipeline.Tip)
+	severityOrder := map[string]int{"critical": 3, "warning": 2, "info": 1}
+	for _, tip := range tips {
+		if existing, ok := seen[tip.RuleName]; !ok || severityOrder[tip.Severity] > severityOrder[existing.Severity] {
+			seen[tip.RuleName] = tip
+		}
+	}
+	for _, tip := range seen {
+		deduped = append(deduped, tip)
+	}
+
+	for _, tip := range deduped {
+		switch tip.Severity {
+		case "critical":
+			critCount++
+		case "warning":
+			warnCount++
+		}
+	}
+	return deduped, critCount, warnCount
+}
+
+// sessionAnalysisResult carries the prose summary and its accounting.
+type sessionAnalysisResult struct {
+	Text      string
+	Model     string
+	TokensIn  int64
+	TokensOut int64
+	Cost      float64
+}
+
+// buildSessionAnalysisText produces a prose analysis from the heuristic tips,
+// upgrading to an LLM summary when a service is available and the direct call
+// succeeds. A heuristic result is always produced.
+//
+// APPROVED OFF-PIPELINE LLM CALLER: post-hoc session analysis is a read-only
+// diagnostic over completed turns (see the off-pipeline LLM caller registry in
+// ARCHITECTURE.md). The direct call only upgrades the summary to prose.
+func buildSessionAnalysisText(ctx context.Context, llmSvc *llm.Service, sessionID string, turns []pipeline.TurnData, dedupedTips []pipeline.Tip, grades []pipeline.SessionGrade) sessionAnalysisResult {
+	prompt := pipeline.BuildSessionAnalysisPrompt(sessionID, turns, dedupedTips, grades)
+	if llmSvc == nil {
+		return sessionAnalysisResult{Text: pipeline.BuildHeuristicSummary(dedupedTips)}
+	}
+	resp, err := llmSvc.Complete(ctx, &llm.Request{
+		Messages:  []llm.Message{{Role: "user", Content: prompt}},
+		MaxTokens: 1800,
+	})
+	if err != nil {
+		return sessionAnalysisResult{Text: pipeline.BuildHeuristicSummary(dedupedTips)}
+	}
+	return sessionAnalysisResult{
+		Text:      resp.Content,
+		Model:     resp.Model,
+		TokensIn:  int64(resp.Usage.InputTokens),
+		TokensOut: int64(resp.Usage.OutputTokens),
+	}
+}

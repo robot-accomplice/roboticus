@@ -21,6 +21,15 @@ if (-not $InstallDir) {
     $InstallDir = Join-Path $env:LOCALAPPDATA "roboticus"
 }
 
+# ── CLI design language ──────────────────────────────────────────────────────
+# Mirrors the Roboticus theme: ▌ section rule, ✓/⚠/→ status glyphs, cyan accent /
+# green ok / yellow warn. Honors NO_COLOR.
+$UseColor = -not $env:NO_COLOR
+function Write-Section($t) { Write-Host ""; if ($UseColor) { Write-Host "  ▌ $t" -ForegroundColor Cyan } else { Write-Host "  ▌ $t" }; Write-Host "" }
+function Write-Step($t)    { if ($UseColor) { Write-Host "  → " -ForegroundColor Cyan -NoNewline; Write-Host $t } else { Write-Host "  → $t" } }
+function Write-Ok($t)      { if ($UseColor) { Write-Host "  ✓ $t" -ForegroundColor Green } else { Write-Host "  ✓ $t" } }
+function Write-WarnLine($t){ if ($UseColor) { Write-Host "  ⚠ $t" -ForegroundColor Yellow } else { Write-Host "  ⚠ $t" } }
+
 function Get-Platform {
     $arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture
     switch ($arch) {
@@ -148,7 +157,7 @@ function Install-VoiceRuntime {
     $voiceRuntimeArchive = Join-Path $TempDir $VoiceRuntimeArtifact
     $voiceRuntimeRoot = Join-Path $env:USERPROFILE ".roboticus"
 
-    Write-Host "Installing bundled Piper voice runtime..."
+    Write-Step "Installing bundled Piper voice runtime"
     Invoke-RoboticusDownload -Uri "$BaseUrl/$VoiceRuntimeArtifact" -OutFile $voiceRuntimeArchive
     $expectedHash = Get-ExpectedChecksum -ChecksumFile $ChecksumPath -ArtifactName $VoiceRuntimeArtifact
     Test-Checksum -FilePath $voiceRuntimeArchive -ExpectedHash $expectedHash
@@ -157,18 +166,46 @@ function Install-VoiceRuntime {
         New-Item -ItemType Directory -Path $voiceRuntimeRoot -Force | Out-Null
     }
     Expand-Archive -Path $voiceRuntimeArchive -DestinationPath $voiceRuntimeRoot -Force
-    Write-Host "Voice runtime installed."
+    Write-Ok "Voice runtime installed"
+}
+
+function Install-EmbedderRuntime {
+    param(
+        [string]$Version,
+        [string]$Arch,
+        [string]$BaseUrl,
+        [string]$ChecksumPath,
+        [string]$TempDir
+    )
+
+    $VersionNoV = $Version.TrimStart("v")
+    $EmbedderArtifact = "roboticus-embedder-$VersionNoV-windows-$Arch.zip"
+    $embedderArchive = Join-Path $TempDir $EmbedderArtifact
+    # The archive's bin/ must land at ~\.roboticus\embedder\bin (matches
+    # internal/llm.SidecarBinaryPath), so extract into the embedder subdir.
+    $embedderRoot = Join-Path $env:USERPROFILE ".roboticus\embedder"
+
+    Write-Step "Installing bundled embedder sidecar runtime"
+    Invoke-RoboticusDownload -Uri "$BaseUrl/$EmbedderArtifact" -OutFile $embedderArchive
+    $expectedHash = Get-ExpectedChecksum -ChecksumFile $ChecksumPath -ArtifactName $EmbedderArtifact
+    Test-Checksum -FilePath $embedderArchive -ExpectedHash $expectedHash
+
+    if (-not (Test-Path $embedderRoot)) {
+        New-Item -ItemType Directory -Path $embedderRoot -Force | Out-Null
+    }
+    Expand-Archive -Path $embedderArchive -DestinationPath $embedderRoot -Force
+    Write-Ok "Embedder runtime installed"
 }
 
 # Main install flow.
 $Arch = Get-Platform
 $Artifact = "roboticus-windows-${Arch}.exe"
 
-Write-Host "Detected platform: windows/$Arch"
+Write-Step "Detected platform: windows/$Arch"
 
 # Determine version.
 if (-not $Version) {
-    Write-Host "Fetching latest version..."
+    Write-Step "Fetching latest version"
     $Version = Get-LatestVersion
 }
 
@@ -176,7 +213,7 @@ if (-not $Version) {
     Write-Error "Failed to determine version."
     exit 1
 }
-Write-Host "Installing roboticus $Version..."
+Write-Section "Installing roboticus $Version"
 
 $BaseUrl = "https://github.com/$Repo/releases/download/$Version"
 $TempDir = Join-Path ([System.IO.Path]::GetTempPath()) "roboticus-install-$(Get-Random)"
@@ -184,20 +221,20 @@ New-Item -ItemType Directory -Path $TempDir -Force | Out-Null
 
 try {
     # Download binary.
-    Write-Host "Downloading $Artifact..."
+    Write-Step "Downloading $Artifact"
     $binaryPath = Join-Path $TempDir $Artifact
     Invoke-RoboticusDownload -Uri "$BaseUrl/$Artifact" -OutFile $binaryPath
 
     # Download checksums.
-    Write-Host "Downloading SHA256SUMS.txt..."
+    Write-Step "Downloading SHA256SUMS.txt"
     $checksumPath = Join-Path $TempDir "SHA256SUMS.txt"
     Invoke-RoboticusDownload -Uri "$BaseUrl/SHA256SUMS.txt" -OutFile $checksumPath
 
     # Verify checksum.
     $expectedHash = Get-ExpectedChecksum -ChecksumFile $checksumPath -ArtifactName $Artifact
-    Write-Host "Verifying checksum..."
+    Write-Step "Verifying checksum"
     Test-Checksum -FilePath $binaryPath -ExpectedHash $expectedHash
-    Write-Host "Checksum verified."
+    Write-Ok "Checksum verified"
 
     # Install.
     if (-not (Test-Path $InstallDir)) {
@@ -210,10 +247,11 @@ try {
     Add-ToPath -Dir $InstallDir
 
     Write-Host ""
-    Write-Host "roboticus installed to $destPath"
+    Write-Ok "roboticus installed to $destPath"
     & $destPath version
 
     Install-VoiceRuntime -Version $Version -Arch $Arch -BaseUrl $BaseUrl -ChecksumPath $checksumPath -TempDir $TempDir
+    Install-EmbedderRuntime -Version $Version -Arch $Arch -BaseUrl $BaseUrl -ChecksumPath $checksumPath -TempDir $TempDir
 }
 finally {
     Remove-Item -Path $TempDir -Recurse -Force -ErrorAction SilentlyContinue

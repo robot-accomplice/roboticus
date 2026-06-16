@@ -343,6 +343,18 @@ func contextualizeShortFollowup(session *Session, content string, topicDiverges 
 		), false
 	}
 
+	return buildFollowupContextMessage(session, content, previousAssistant, pending,
+		isSarcasm, isContradiction, isExplicitCorrection, isRetryClarification,
+		isReferentialExecution, isStructuralActionReference, isStateContinuation)
+}
+
+// buildFollowupContextMessage formats the context-prefixed prompt for a
+// classified short follow-up (sarcasm/contradiction/correction/retry/
+// continuation/quote-back). Extracted verbatim from contextualizeShortFollowup
+// (~120-line function cap).
+func buildFollowupContextMessage(sess *Session, content, previousAssistant string, pending *session.PendingActionArtifact,
+	isSarcasm, isContradiction, isExplicitCorrection, isRetryClarification,
+	isReferentialExecution, isStructuralActionReference, isStateContinuation bool) (string, bool) {
 	correction := isSarcasm || isContradiction || isExplicitCorrection || isRetryClarification
 
 	if isSarcasm {
@@ -367,7 +379,7 @@ func contextualizeShortFollowup(session *Session, content string, topicDiverges 
 
 	if isExplicitCorrection {
 		excerpt := truncateChars(previousAssistant, 300)
-		originalTask := lastUserBeforeLastAssistant(session.Messages())
+		originalTask := lastUserBeforeLastAssistant(sess.Messages())
 		return fmt.Sprintf(
 			"User issued a short correction to your immediately previous interpretation or wording. "+
 				"Apply the correction and continue the same task instead of restarting or broadening the scope. "+
@@ -380,7 +392,7 @@ func contextualizeShortFollowup(session *Session, content string, topicDiverges 
 
 	if isRetryClarification {
 		excerpt := truncateChars(previousAssistant, 360)
-		originalTask := lastUserBeforeLastAssistant(session.Messages())
+		originalTask := lastUserBeforeLastAssistant(sess.Messages())
 		pendingInstruction := ""
 		if pending != nil {
 			pendingInstruction = "\n\nResolved pending action:\n" + pending.Render()
@@ -397,7 +409,7 @@ func contextualizeShortFollowup(session *Session, content string, topicDiverges 
 
 	if isReferentialExecution || isStructuralActionReference || isStateContinuation {
 		if pending != nil {
-			originalTask := lastUserBeforeLastAssistant(session.Messages())
+			originalTask := lastUserBeforeLastAssistant(sess.Messages())
 			return fmt.Sprintf(
 				"Current-turn continuation context\n"+
 					"Resolved pending action: %s\n"+

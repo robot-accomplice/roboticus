@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"mime/multipart"
 	"net/http"
 	"strconv"
 	"strings"
@@ -208,54 +207,13 @@ func (t *TelegramAdapter) Recv(ctx context.Context) (*InboundMessage, error) {
 		}
 		t.mu.Unlock()
 
-		msg := update.Message
-		if msg == nil || msg.Chat == nil {
-			continue
+		inbound, err := t.inboundFromUpdate(ctx, update.Message)
+		if err != nil {
+			return nil, err
 		}
-		media := telegramMediaAttachments(msg)
-		if len(media) > 0 {
-			var err error
-			media, err = t.hydrateTelegramMedia(ctx, media)
-			if err != nil {
-				return nil, err
-			}
+		if inbound != nil {
+			messages = append(messages, *inbound)
 		}
-		content := telegramMessageContent(msg)
-		if content == "" && len(media) == 0 {
-			continue
-		}
-
-		chatID := strconv.FormatInt(msg.Chat.ID, 10)
-		if !t.isChatAllowed(msg.Chat.ID) {
-			log.Debug().Str("chat_id", chatID).Msg("telegram: chat not in allowlist")
-			continue
-		}
-
-		senderID := ""
-		if msg.From != nil {
-			senderID = strconv.FormatInt(msg.From.ID, 10)
-		}
-
-		metadata := map[string]any{
-			"is_group": telegramChatIsGroup(msg.Chat.Type, msg.Chat.ID),
-		}
-		if msg.Chat.Type != "" {
-			metadata["chat_type"] = msg.Chat.Type
-		}
-		if msg.From != nil && msg.From.Username != "" {
-			metadata["sender_username"] = msg.From.Username
-		}
-
-		messages = append(messages, InboundMessage{
-			ID:        strconv.FormatInt(msg.MessageID, 10),
-			Platform:  "telegram",
-			SenderID:  senderID,
-			ChatID:    chatID,
-			Content:   content,
-			Timestamp: time.Unix(msg.Date, 0),
-			Media:     media,
-			Metadata:  metadata,
-		})
 	}
 
 	if len(messages) == 0 {
@@ -268,6 +226,59 @@ func (t *TelegramAdapter) Recv(ctx context.Context) (*InboundMessage, error) {
 	return &messages[0], nil
 }
 
+// inboundFromUpdate converts a single Telegram update message into a canonical
+// InboundMessage, hydrating media and enforcing the chat allowlist. Returns
+// (nil, nil) when the update should be skipped (empty, no chat, or not allowed).
+func (t *TelegramAdapter) inboundFromUpdate(ctx context.Context, msg *telegramMessagePayload) (*InboundMessage, error) {
+	if msg == nil || msg.Chat == nil {
+		return nil, nil
+	}
+	media := telegramMediaAttachments(msg)
+	if len(media) > 0 {
+		var err error
+		media, err = t.hydrateTelegramMedia(ctx, media)
+		if err != nil {
+			return nil, err
+		}
+	}
+	content := telegramMessageContent(msg)
+	if content == "" && len(media) == 0 {
+		return nil, nil
+	}
+
+	chatID := strconv.FormatInt(msg.Chat.ID, 10)
+	if !t.isChatAllowed(msg.Chat.ID) {
+		log.Debug().Str("chat_id", chatID).Msg("telegram: chat not in allowlist")
+		return nil, nil
+	}
+
+	senderID := ""
+	if msg.From != nil {
+		senderID = strconv.FormatInt(msg.From.ID, 10)
+	}
+
+	metadata := map[string]any{
+		"is_group": telegramChatIsGroup(msg.Chat.Type, msg.Chat.ID),
+	}
+	if msg.Chat.Type != "" {
+		metadata["chat_type"] = msg.Chat.Type
+	}
+	if msg.From != nil && msg.From.Username != "" {
+		metadata["sender_username"] = msg.From.Username
+	}
+
+	return &InboundMessage{
+		ID:        strconv.FormatInt(msg.MessageID, 10),
+		Platform:  "telegram",
+		SenderID:  senderID,
+		ChatID:    chatID,
+		Content:   content,
+		Timestamp: time.Unix(msg.Date, 0),
+		Media:     media,
+		Metadata:  metadata,
+	}, nil
+}
+
 func (t *TelegramAdapter) isChatAllowed(chatID int64) bool {
 	if len(t.cfg.AllowedChatIDs) == 0 {
 		return !t.cfg.DenyOnEmpty
@@ -278,202 +289,6 @@ func (t *TelegramAdapter) isChatAllowed(chatID int64) bool {
 		}
 	}
 	return false
-}
-
-// Send sends a message through the Telegram Bot API.
-// Sends typing indicator first, chunks at 4096 chars,
-// tries MarkdownV2 with fallback to plain text.
-func (t *TelegramAdapter) Send(ctx context.Context, msg OutboundMessage) error {
-	if strings.TrimSpace(msg.Content) == "" {
-		if !t.sendFirstAudio(ctx, msg) {
-			return nil // Telegram rejects empty messages (400 Bad Request)
-		}
-		return nil
-	}
-
-	// Best-effort typing indicator.
-	t.sendChatAction(ctx, msg.RecipientID, "typing")
-	if t.sendFirstAudio(ctx, msg) {
-		return nil
-	}
-
-	if raw, ok := rawOutboundContent(msg); ok {
-		for _, rawChunk := range chunkText(raw, 4096) {
-			formattedChunk := FormatFor("telegram").Format(rawChunk)
-			if err := t.sendMessage(ctx, msg.RecipientID, formattedChunk, rawChunk); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-
-	chunks := chunkText(msg.Content, 4096)
-	for _, chunk := range chunks {
-		if err := t.sendMessage(ctx, msg.RecipientID, chunk, telegramUnescapeMarkdownV2(chunk)); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (t *TelegramAdapter) sendFirstAudio(ctx context.Context, msg OutboundMessage) bool {
-	for _, media := range msg.Media {
-		if media.Type != MediaAudio || len(media.Data) == 0 {
-			continue
-		}
-		t.sendChatAction(ctx, msg.RecipientID, "upload_voice")
-		if err := t.sendVoice(ctx, msg.RecipientID, msg.Content, media); err != nil {
-			log.Warn().Err(err).Str("channel", "telegram").Msg("telegram response audio send failed; falling back to text")
-			return false
-		}
-		return true
-	}
-	return false
-}
-
-func (t *TelegramAdapter) sendVoice(ctx context.Context, chatID, caption string, media MediaAttachment) error {
-	var body bytes.Buffer
-	writer := multipart.NewWriter(&body)
-	if err := writer.WriteField("chat_id", chatID); err != nil {
-		return err
-	}
-	if trimmed := strings.TrimSpace(caption); trimmed != "" {
-		if len(trimmed) > 1024 {
-			trimmed = trimmed[:1024]
-		}
-		if err := writer.WriteField("caption", trimmed); err != nil {
-			return err
-		}
-	}
-	filename := firstNonEmpty(media.Filename, "assistant-response.ogg")
-	part, err := writer.CreateFormFile("voice", filename)
-	if err != nil {
-		return err
-	}
-	if _, err := part.Write(media.Data); err != nil {
-		return err
-	}
-	if err := writer.Close(); err != nil {
-		return err
-	}
-
-	req, err := http.NewRequestWithContext(ctx, "POST", t.apiURL("sendVoice"), &body)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", writer.FormDataContentType())
-	resp, err := t.client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	respBody, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode >= 300 {
-		return fmt.Errorf("telegram sendVoice %d: %s", resp.StatusCode, string(respBody))
-	}
-	var result struct {
-		OK          bool   `json:"ok"`
-		Description string `json:"description"`
-	}
-	if err := json.Unmarshal(respBody, &result); err == nil && !result.OK {
-		return fmt.Errorf("telegram sendVoice failed: %s", result.Description)
-	}
-	return nil
-}
-
-func rawOutboundContent(msg OutboundMessage) (string, bool) {
-	if msg.Metadata == nil {
-		return "", false
-	}
-	raw, ok := msg.Metadata["raw_content"].(string)
-	if !ok || strings.TrimSpace(raw) == "" {
-		return "", false
-	}
-	return raw, true
-}
-
-func telegramUnescapeMarkdownV2(text string) string {
-	var b strings.Builder
-	b.Grow(len(text))
-	escaped := false
-	for _, r := range text {
-		if escaped {
-			b.WriteRune(r)
-			escaped = false
-			continue
-		}
-		if r == '\\' {
-			escaped = true
-			continue
-		}
-		b.WriteRune(r)
-	}
-	if escaped {
-		b.WriteRune('\\')
-	}
-	return b.String()
-}
-
-func (t *TelegramAdapter) sendMessage(ctx context.Context, chatID, text, plainFallback string) error {
-	// Try MarkdownV2 first.
-	err := t.postMessage(ctx, chatID, text, "MarkdownV2")
-	if err != nil {
-		// Fallback to plain text.
-		return t.postMessage(ctx, chatID, plainFallback, "")
-	}
-	return nil
-}
-
-func (t *TelegramAdapter) postMessage(ctx context.Context, chatID, text, parseMode string) error {
-	payload := map[string]any{
-		"chat_id": chatID,
-		"text":    text,
-	}
-	if parseMode != "" {
-		payload["parse_mode"] = parseMode
-	}
-	body, _ := json.Marshal(payload)
-
-	req, err := http.NewRequestWithContext(ctx, "POST", t.apiURL("sendMessage"), bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := t.client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		respBody, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("telegram sendMessage %d: %s", resp.StatusCode, string(respBody))
-	}
-	return nil
-}
-
-// SendTyping sends a "typing" chat action indicator.
-// Implements the TypingIndicator interface.
-func (t *TelegramAdapter) SendTyping(ctx context.Context, chatID string) {
-	t.sendChatAction(ctx, chatID, "typing")
-}
-
-func (t *TelegramAdapter) sendChatAction(ctx context.Context, chatID, action string) {
-	payload := map[string]any{
-		"chat_id": chatID,
-		"action":  action,
-	}
-	body, _ := json.Marshal(payload)
-	req, _ := http.NewRequestWithContext(ctx, "POST", t.apiURL("sendChatAction"), bytes.NewReader(body))
-	if req == nil {
-		return
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := t.client.Do(req)
-	if err == nil {
-		_ = resp.Body.Close()
-	}
 }
 
 // ProcessWebhook handles an incoming Telegram webhook payload.
@@ -545,146 +360,6 @@ func (t *TelegramAdapter) ProcessWebhookBatch(data []byte) ([]InboundMessage, er
 	}
 	SanitizeInbound(&inbound)
 	return []InboundMessage{inbound}, nil
-}
-
-func telegramMessageContent(msg *telegramMessagePayload) string {
-	if msg == nil {
-		return ""
-	}
-	if strings.TrimSpace(msg.Text) != "" {
-		return strings.TrimSpace(msg.Text)
-	}
-	return strings.TrimSpace(msg.Caption)
-}
-
-func telegramMediaAttachments(msg *telegramMessagePayload) []MediaAttachment {
-	if msg == nil {
-		return nil
-	}
-	var media []MediaAttachment
-	if photo, ok := largestTelegramPhoto(msg.Photo); ok {
-		media = append(media, MediaAttachment{
-			Type:        MediaImage,
-			TransportID: photo.FileID,
-			Filename:    photo.FileUniqueID + ".jpg",
-			ContentType: "image/jpeg",
-			SizeBytes:   photo.FileSize,
-			Caption:     msg.Caption,
-		})
-	}
-	if msg.Voice != nil {
-		media = append(media, telegramFileAttachment(MediaAudio, *msg.Voice, "voice.ogg", msg.Caption))
-	}
-	if msg.Audio != nil {
-		media = append(media, telegramFileAttachment(MediaAudio, *msg.Audio, "audio", msg.Caption))
-	}
-	if msg.Video != nil {
-		media = append(media, telegramFileAttachment(MediaVideo, *msg.Video, "video", msg.Caption))
-	}
-	if msg.Document != nil {
-		media = append(media, telegramFileAttachment(MediaDocument, *msg.Document, "document", msg.Caption))
-	}
-	return media
-}
-
-func (t *TelegramAdapter) hydrateTelegramMedia(ctx context.Context, media []MediaAttachment) ([]MediaAttachment, error) {
-	out := make([]MediaAttachment, 0, len(media))
-	for _, item := range media {
-		if strings.TrimSpace(item.TransportID) == "" || len(item.Data) > 0 {
-			out = append(out, item)
-			continue
-		}
-		data, filename, err := t.downloadTelegramFile(ctx, item.TransportID)
-		if err != nil {
-			return nil, err
-		}
-		item.Data = data
-		if item.Filename == "" {
-			item.Filename = filename
-		}
-		if item.SizeBytes == 0 {
-			item.SizeBytes = int64(len(data))
-		}
-		out = append(out, item)
-	}
-	return out, nil
-}
-
-func (t *TelegramAdapter) downloadTelegramFile(ctx context.Context, fileID string) ([]byte, string, error) {
-	body, _ := json.Marshal(map[string]string{"file_id": fileID})
-	req, err := http.NewRequestWithContext(ctx, "POST", t.apiURL("getFile"), bytes.NewReader(body))
-	if err != nil {
-		return nil, "", err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := t.client.Do(req)
-	if err != nil {
-		return nil, "", err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		errBody, _ := io.ReadAll(resp.Body)
-		return nil, "", fmt.Errorf("telegram getFile %d: %s", resp.StatusCode, string(errBody))
-	}
-	var result struct {
-		OK     bool `json:"ok"`
-		Result struct {
-			FilePath string `json:"file_path"`
-		} `json:"result"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, "", fmt.Errorf("telegram getFile decode: %w", err)
-	}
-	if !result.OK || strings.TrimSpace(result.Result.FilePath) == "" {
-		return nil, "", fmt.Errorf("telegram getFile returned no file path")
-	}
-	downloadURL := fmt.Sprintf("https://api.telegram.org/file/bot%s/%s", t.cfg.Token, result.Result.FilePath)
-	downloadReq, err := http.NewRequestWithContext(ctx, "GET", downloadURL, nil)
-	if err != nil {
-		return nil, "", err
-	}
-	downloadResp, err := t.client.Do(downloadReq)
-	if err != nil {
-		return nil, "", err
-	}
-	defer func() { _ = downloadResp.Body.Close() }()
-	if downloadResp.StatusCode != http.StatusOK {
-		errBody, _ := io.ReadAll(downloadResp.Body)
-		return nil, "", fmt.Errorf("telegram file download %d: %s", downloadResp.StatusCode, string(errBody))
-	}
-	const maxTelegramFileBytes = 20 << 20 // Telegram Bot API caps downloadable files at 20 MiB
-	data, err := io.ReadAll(io.LimitReader(downloadResp.Body, maxTelegramFileBytes+1))
-	if err != nil {
-		return nil, "", err
-	}
-	if len(data) > maxTelegramFileBytes {
-		return nil, "", fmt.Errorf("telegram file exceeds %d byte limit", maxTelegramFileBytes)
-	}
-	return data, result.Result.FilePath, nil
-}
-
-func telegramFileAttachment(kind MediaType, file telegramFile, fallbackName, caption string) MediaAttachment {
-	return MediaAttachment{
-		Type:        kind,
-		TransportID: file.FileID,
-		Filename:    firstNonEmpty(file.FileName, fallbackName),
-		ContentType: file.MimeType,
-		SizeBytes:   file.FileSize,
-		Caption:     caption,
-	}
-}
-
-func largestTelegramPhoto(photos []telegramPhoto) (telegramPhoto, bool) {
-	if len(photos) == 0 {
-		return telegramPhoto{}, false
-	}
-	best := photos[0]
-	for _, photo := range photos[1:] {
-		if photo.FileSize > best.FileSize || (photo.FileSize == best.FileSize && photo.Width*photo.Height > best.Width*best.Height) {
-			best = photo
-		}
-	}
-	return best, true
 }
 
 func firstNonEmpty(values ...string) string {

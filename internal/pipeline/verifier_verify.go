@@ -1,0 +1,349 @@
+// Code organization: part of package pipeline, split from verifier.go (~500-line cap).
+package pipeline
+
+import (
+	"fmt"
+	"strings"
+
+	sessionpkg "roboticus/internal/session"
+)
+
+func VerifyResponse(content string, ctx VerificationContext) VerificationResult {
+	result := VerificationResult{Passed: true}
+	lowerContent := strings.ToLower(content)
+	claims := ExtractClaims(content)
+	artifactProofPrimary := contradictionChecksSuppressedByArtifactProof(ctx, content)
+	artifactClaims := CompareArtifactClaims(content, ctx.ExpectedArtifacts, ctx.SourceArtifacts, ctx.ArtifactProofs, ctx.InspectionProofs, ctx.UserPrompt)
+	allowsArtifactBackedCompletion := verificationAllowsArtifactBackedCompletion(ctx)
+
+	if verificationIsSocialTurn(ctx.UserPrompt, ctx.Intent) && verificationLooksOperationalStatus(lowerContent) {
+		result.Passed = false
+		result.Issues = append(result.Issues, VerificationIssue{
+			Code:   "off_topic_social_turn",
+			Detail: "the user made a lightweight social or colloquial greeting, but the response pivoted into operational status instead of acknowledging the greeting",
+		})
+	}
+
+	if verificationRequiresGapAwareUncertainty(ctx) && !artifactProofPrimary && !containsAny(lowerContent,
+		"don't know", "do not know", "unclear", "not enough", "insufficient",
+		"need more", "based on the available", "from the available", "available evidence",
+		"i'm not certain", "needs verification", "requires verification",
+	) {
+		if !verificationAcknowledgesUncertainty(lowerContent) {
+			result.Passed = false
+			result.Issues = append(result.Issues, VerificationIssue{
+				Code:   "unsupported_certainty",
+				Detail: "the evidence contains explicit gaps, but the response sounds fully certain",
+			})
+		}
+	}
+
+	if verificationRequiresContradictionAcknowledgement(ctx, claims) && !artifactProofPrimary && !containsAny(lowerContent,
+		"conflict", "contradict", "inconsistent", "unclear", "mixed evidence", "however",
+		"sources disagree", "depending on", "disagree", "differs", "differ ",
+	) {
+		result.Passed = false
+		result.Issues = append(result.Issues, VerificationIssue{
+			Code:   "ignored_contradictions",
+			Detail: "the evidence contains contradictions, but the response does not acknowledge them",
+		})
+	}
+
+	verifyArtifactConformance(ctx, artifactClaims, &result)
+
+	verifyCoverageAndPolicy(ctx, lowerContent, allowsArtifactBackedCompletion, &result)
+
+	// Claim-level verification: parse the response into individual claims with
+	// certainty metadata and check each absolute claim for evidence support,
+	// contradiction reconciliation, and canonical anchoring on high-risk queries.
+	upgradeClaimCertaintyWithClassifier(claims, ctx.CertaintyClassifier)
+	verifyClaimLevel(content, ctx, claims, &result)
+	verifyExecutiveState(lowerContent, ctx, &result)
+
+	return result
+}
+
+func verificationRequiresContradictionAcknowledgement(ctx VerificationContext, claims []VerifiedClaim) bool {
+	if !ctx.HasContradictions {
+		return false
+	}
+	if len(ctx.Contradictions) == 0 {
+		// Legacy callers can only provide a coarse contradiction flag, so keep
+		// the old conservative behavior when there is no structured evidence
+		// available to prove relevance.
+		return true
+	}
+	if len(claims) == 0 {
+		return true
+	}
+	for _, claim := range claims {
+		if len(claimContradictions(claim, ctx.Contradictions)) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func verificationRequiresGapAwareUncertainty(ctx VerificationContext) bool {
+	if !ctx.HasGaps {
+		return false
+	}
+	switch ctx.MemoryGapKind {
+	case sessionpkg.MemoryGapMissingTiers:
+		return false
+	case sessionpkg.MemoryGapNoEvidence:
+		return !verificationPromptIsDerivable(ctx)
+	case sessionpkg.MemoryGapLegacy:
+		return true
+	default:
+		return !verificationPromptIsDerivable(ctx)
+	}
+}
+
+func verificationPromptIsDerivable(ctx VerificationContext) bool {
+	if strings.TrimSpace(ctx.PlannedAction) != "" && ctx.PlannedAction != "execute_directly" {
+		return false
+	}
+	if ctx.Intent == "code" {
+		return true
+	}
+	lower := strings.ToLower(ctx.UserPrompt)
+	if verificationLooksTimeQuestion(lower) {
+		return true
+	}
+	if verificationLooksSimpleArithmetic(lower) {
+		return true
+	}
+	if verificationLooksLanguageRuntimeFact(lower) {
+		return true
+	}
+	return false
+}
+
+func verificationLooksTimeQuestion(lower string) bool {
+	return looksLikeTimeQuestion(lower)
+}
+
+func verificationLooksSimpleArithmetic(lower string) bool {
+	return looksLikeSimpleArithmeticQuestion(lower)
+}
+
+func verificationLooksLanguageRuntimeFact(lower string) bool {
+	return looksLikeLanguageRuntimeFactQuestion(lower)
+}
+
+func verificationAllowsArtifactBackedCompletion(ctx VerificationContext) bool {
+	if len(ctx.ArtifactProofs) == 0 {
+		return false
+	}
+	if len(ctx.ExpectedArtifacts) > 0 && ctx.ArtifactConformance.HasUnsatisfied() {
+		return false
+	}
+	if ctx.SourceConformance.HasUnread() {
+		return false
+	}
+	if strings.TrimSpace(ctx.PlannedAction) != "" && ctx.PlannedAction != "execute_directly" {
+		return false
+	}
+	if !verificationIsArtifactAuthoringPrompt(ctx.UserPrompt) {
+		return false
+	}
+	if !verificationSubgoalsAreArtifactInternal(ctx.Subgoals) {
+		return false
+	}
+	return true
+}
+
+func verificationIsArtifactAuthoringPrompt(prompt string) bool {
+	lower := strings.ToLower(prompt)
+	if !containsAny(lower, "write", "create", "save", "generate", "draft", "capture", "capturing") {
+		return false
+	}
+	return containsAny(lower,
+		"report",
+		"document",
+		"note",
+		"file",
+		"markdown",
+		"md",
+		"vault",
+	)
+}
+
+func verificationSubgoalsAreArtifactInternal(subgoals []string) bool {
+	if len(subgoals) == 0 {
+		return true
+	}
+	for _, goal := range subgoals {
+		lower := strings.TrimSpace(strings.ToLower(goal))
+		if lower == "" {
+			return false
+		}
+		if containsAny(lower,
+			"summarize", "summary", "explain", "describe", "recommend", "next step",
+			"tell me", "in chat", "here", "why ", "how ",
+			"top ", "compare", "analyze", "analysis",
+		) {
+			return false
+		}
+		if containsAny(lower,
+			"project path", "project name", "project language", "first edit date",
+			"last edit date", "remote", "origin repo", "direction", "status",
+			"field", "column", "order", "sort", "descending", "ascending",
+		) {
+			continue
+		}
+		// Noun-phrase field labels like "path" or "name" are acceptable on their own.
+		if !strings.Contains(lower, " ") && containsAny(lower,
+			"path", "name", "language", "date", "status", "direction", "repo", "field",
+		) {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// verifyArtifactConformance records artifact-write/source-read/placeholder/
+// topic-drift/overclaim issues. Extracted verbatim from VerifyResponse
+// (~120-line function cap).
+func verifyArtifactConformance(ctx VerificationContext, artifactClaims ArtifactClaimConformance, result *VerificationResult) {
+	if len(ctx.ExpectedArtifacts) > 0 && ctx.ArtifactConformance.HasUnsatisfied() {
+		result.Passed = false
+		if len(ctx.ArtifactConformance.Unexpected) > 0 {
+			result.Issues = append(result.Issues, VerificationIssue{
+				Code:   "artifact_unexpected_write",
+				Detail: "unexpected artifacts were written outside the requested exact set: " + strings.Join(ctx.ArtifactConformance.Unexpected, ", "),
+			})
+		}
+		if len(ctx.ArtifactConformance.Missing) > 0 {
+			var paths []string
+			for _, spec := range ctx.ArtifactConformance.Missing {
+				paths = append(paths, spec.Path)
+			}
+			result.Issues = append(result.Issues, VerificationIssue{
+				Code:   "artifact_content_mismatch",
+				Detail: "exact artifact content could not be proven for: " + strings.Join(paths, ", "),
+			})
+		} else if len(ctx.ArtifactConformance.Mismatched) > 0 {
+			var paths []string
+			for _, mismatch := range ctx.ArtifactConformance.Mismatched {
+				paths = append(paths, mismatch.Path)
+			}
+			result.Issues = append(result.Issues, VerificationIssue{
+				Code:   "artifact_content_mismatch",
+				Detail: "written artifact content did not match the requested exact content for: " + strings.Join(paths, ", "),
+			})
+		}
+	}
+
+	if ctx.SourceConformance.HasUnread() {
+		result.Passed = false
+		result.Issues = append(result.Issues, VerificationIssue{
+			Code:   "source_artifact_unread",
+			Detail: "the response depends on source artifacts that were referenced in the prompt but not read through authoritative tool-backed evidence: " + strings.Join(ctx.SourceConformance.Unread, ", "),
+		})
+	}
+
+	if verificationRequiresPublicDossierArtifact(ctx.UserPrompt) {
+		if paths := placeholderHeavyArtifactPaths(ctx.ArtifactProofs); len(paths) > 0 {
+			result.Passed = false
+			result.Issues = append(result.Issues, VerificationIssue{
+				Code:   "artifact_placeholder_content",
+				Detail: "the written public-information artifact still contains placeholder scaffolding instead of researched facts: " + strings.Join(paths, ", "),
+			})
+		}
+	}
+
+	if paths := artifactTopicDriftPaths(ctx); len(paths) > 0 {
+		result.Passed = false
+		result.Issues = append(result.Issues, VerificationIssue{
+			Code:   "artifact_topic_drift",
+			Detail: "written artifact topic appears unrelated to the active requested objective: " + strings.Join(paths, ", "),
+		})
+	}
+
+	if artifactClaims.HasUnsupported() {
+		result.Passed = false
+		result.Issues = append(result.Issues, VerificationIssue{
+			Code:   "artifact_set_overclaim",
+			Detail: "the response claimed artifacts that were neither requested nor proven by write evidence: " + strings.Join(artifactClaims.UnsupportedClaim, ", "),
+		})
+	}
+}
+
+// verifyCoverageAndPolicy records freshness/subgoal-coverage/unsupported-subgoal/
+// action-plan/canonical-source issues. Extracted verbatim from VerifyResponse
+// (~120-line function cap).
+func verifyCoverageAndPolicy(ctx VerificationContext, lowerContent string, allowsArtifactBackedCompletion bool, result *VerificationResult) {
+	if ctx.RequiresFreshness && ctx.HasFreshnessRisk && !containsAny(lowerContent,
+		"current", "latest", "as of", "may be outdated", "might be stale",
+		"verify", "need a fresher", "need current", "available evidence",
+		"not certain", "unclear",
+	) {
+		result.Passed = false
+		result.Issues = append(result.Issues, VerificationIssue{
+			Code:   "freshness_overclaim",
+			Detail: "the request depends on current information, but the supporting evidence is stale and the response does not acknowledge that risk",
+		})
+	}
+
+	if len(ctx.Subgoals) >= 2 && !allowsArtifactBackedCompletion {
+		covered := 0
+		for _, goal := range ctx.Subgoals {
+			if verificationGoalCovered(goal, lowerContent) {
+				covered++
+			}
+		}
+		if covered < len(ctx.Subgoals) {
+			result.Passed = false
+			result.Issues = append(result.Issues, VerificationIssue{
+				Code:   "subgoal_coverage",
+				Detail: fmt.Sprintf("the response appears to cover %d/%d requested parts", covered, len(ctx.Subgoals)),
+			})
+		}
+	}
+
+	if len(ctx.Subgoals) > 0 && len(ctx.EvidenceItems) > 0 {
+		var unsupported []string
+		for _, goal := range ctx.Subgoals {
+			if !verificationGoalCovered(goal, lowerContent) {
+				continue
+			}
+			if verificationGoalEvidenceIsOptional(goal, ctx) {
+				continue
+			}
+			if verificationGoalAllowsPlanInference(goal) {
+				continue
+			}
+			if !verificationGoalSupportedByEvidence(goal, lowerContent, ctx.EvidenceItems) {
+				unsupported = append(unsupported, goal)
+			}
+		}
+		if len(unsupported) > 0 {
+			result.Passed = false
+			result.Issues = append(result.Issues, VerificationIssue{
+				Code:   "unsupported_subgoal",
+				Detail: "the response answers requested parts that are not supported by the retrieved evidence: " + strings.Join(unsupported, "; "),
+			})
+		}
+	}
+
+	if ctx.RequiresActionPlan && !verificationHasActionPlan(lowerContent) {
+		result.Passed = false
+		result.Issues = append(result.Issues, VerificationIssue{
+			Code:   "missing_action_plan",
+			Detail: "the request asked for remediation, recommendations, or next steps, but the response does not offer a concrete action plan",
+		})
+	}
+
+	if ctx.PolicySensitive && ctx.HasCanonicalEvidence &&
+		containsAny(lowerContent, "definitely", "always", "never", "guaranteed", "certainly") &&
+		!verificationMentionsCanonical(lowerContent) {
+		result.Passed = false
+		result.Issues = append(result.Issues, VerificationIssue{
+			Code:   "canonical_source_omitted",
+			Detail: "the response sounds absolute on a policy-sensitive question without anchoring itself to the canonical source",
+		})
+	}
+}

@@ -110,16 +110,25 @@ jobs:
           # run's commit tree with its URL, and reuse the first whose tree is
           # byte-identical to the release tree. A real code change yields a
           # different tree, so the matrix still runs — no false skip is possible.
+          # Pair each green push run with its commit tree, but ONLY count runs
+          # whose heavy jobs GENUINELY RAN. A main-push CI run can conclude
+          # success while skipping its matrix (the tree-reuse gate in ci.yml), so
+          # a naive success filter could reuse a run that tested nothing — a
+          # false green. scripts/ci-genuine-run.sh is the shared rule the ci.yml
+          # gate uses too (DRY), so the honest-evidence definition cannot drift.
           CANDIDATES="$(mktemp)"
           if gh run list \
             --workflow ci.yml \
             --status success \
-            --json headSha,event,url,status,conclusion \
+            --json databaseId,headSha,event,url,status,conclusion \
             --limit 60 \
-            --jq '.[] | select(.event == "push" and .status == "completed" and .conclusion == "success") | [.headSha, .url] | @tsv' \
+            --jq '.[] | select(.event == "push" and .status == "completed" and .conclusion == "success") | [.databaseId, .headSha, .url] | @tsv' \
             > /tmp/ci-runs.tsv 2>/tmp/ci-reuse.err; then
-            while IFS=$'\t' read -r sha url || [ -n "${sha}" ]; do
-              [ -n "${sha}" ] || continue
+            while IFS=$'\t' read -r run_id sha url || [ -n "${run_id}" ]; do
+              [ -n "${run_id}" ] && [ -n "${sha}" ] || continue
+              jobs_json="$(gh run view "${run_id}" --json jobs 2>/dev/null || true)"
+              [ -n "${jobs_json}" ] || continue
+              printf '%s' "${jobs_json}" | bash scripts/ci-genuine-run.sh || continue
               tree="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${sha}" --jq '.commit.tree.sha' 2>/dev/null || true)"
               [ -n "${tree}" ] && printf '%s\t%s\n' "${tree}" "${url}" >> "${CANDIDATES}"
             done < /tmp/ci-runs.tsv
@@ -328,6 +337,69 @@ jobs:
           OS_NAME="${GOOS}"
           ARCH_NAME="${GOARCH}"
           ARCHIVE_BASE="roboticus-voice-piper-${BUILD_VERSION}-${OS_NAME}-${ARCH_NAME}"
+          if [ "${GOOS}" = "windows" ]; then
+            (cd "${WORK_DIR}/runtime" && zip -qr "${GITHUB_WORKSPACE}/artifacts/${ARCHIVE_BASE}.zip" .)
+          else
+            tar czf "artifacts/${ARCHIVE_BASE}.tar.gz" -C "${WORK_DIR}/runtime" .
+          fi
+
+      - name: Build bundled embedder sidecar runtime
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          BUILD_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+
+          # Pinned llama.cpp build tag. Bumping it is a deliberate, tested change
+          # (the bundled embedder's vector output must stay calibrated), never a
+          # float — same discipline as the Piper tag above.
+          LLAMA_TAG="b9632"
+          LLAMA_BASE_URL="https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_TAG}"
+
+          # CPU builds only: embedding a 274MB model is CPU-bound work; the GPU
+          # variants are large and irrelevant here.
+          case "${GOOS}/${GOARCH}" in
+            linux/amd64)   LLAMA_ASSET="llama-${LLAMA_TAG}-bin-ubuntu-x64.tar.gz" ;;
+            linux/arm64)   LLAMA_ASSET="llama-${LLAMA_TAG}-bin-ubuntu-arm64.tar.gz" ;;
+            darwin/amd64)  LLAMA_ASSET="llama-${LLAMA_TAG}-bin-macos-x64.tar.gz" ;;
+            darwin/arm64)  LLAMA_ASSET="llama-${LLAMA_TAG}-bin-macos-arm64.tar.gz" ;;
+            windows/amd64) LLAMA_ASSET="llama-${LLAMA_TAG}-bin-win-cpu-x64.zip" ;;
+            *)
+              echo "unsupported embedder sidecar platform: ${GOOS}/${GOARCH}" >&2
+              exit 1
+              ;;
+          esac
+
+          WORK_DIR="$(mktemp -d)"
+          trap 'rm -rf "${WORK_DIR}"' EXIT
+          mkdir -p "${WORK_DIR}/extract" "${WORK_DIR}/runtime/bin"
+
+          curl -fsSL "${LLAMA_BASE_URL}/${LLAMA_ASSET}" -o "${WORK_DIR}/${LLAMA_ASSET}"
+          if [[ "${LLAMA_ASSET}" == *.zip ]]; then
+            unzip -q "${WORK_DIR}/${LLAMA_ASSET}" -d "${WORK_DIR}/extract"
+          else
+            tar xzf "${WORK_DIR}/${LLAMA_ASSET}" -C "${WORK_DIR}/extract"
+          fi
+
+          # The macOS/Linux tarballs nest everything under a single llama-<tag>/
+          # dir; the Windows zip extracts flat. llama-server and its shared libs
+          # sit side by side either way — roboticus points the sidecar's library
+          # path at this bin dir at launch (internal/daemon/embedder_sidecar.go).
+          if [ -d "${WORK_DIR}/extract/llama-${LLAMA_TAG}" ]; then
+            cp -R "${WORK_DIR}/extract/llama-${LLAMA_TAG}/." "${WORK_DIR}/runtime/bin/"
+          else
+            cp -R "${WORK_DIR}/extract/." "${WORK_DIR}/runtime/bin/"
+          fi
+
+          SERVER="llama-server"
+          [ "${GOOS}" = "windows" ] && SERVER="llama-server.exe"
+          if [ ! -f "${WORK_DIR}/runtime/bin/${SERVER}" ]; then
+            echo "FATAL: ${SERVER} missing from ${LLAMA_ASSET}" >&2
+            exit 1
+          fi
+
+          ARCHIVE_BASE="roboticus-embedder-${BUILD_VERSION}-${GOOS}-${GOARCH}"
           if [ "${GOOS}" = "windows" ]; then
             (cd "${WORK_DIR}/runtime" && zip -qr "${GITHUB_WORKSPACE}/artifacts/${ARCHIVE_BASE}.zip" .)
           else

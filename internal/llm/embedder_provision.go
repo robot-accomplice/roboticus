@@ -7,11 +7,32 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
+	"time"
 
 	"roboticus/internal/core"
 )
+
+const (
+	// pullDialTimeout bounds TCP connection setup to the pull endpoint.
+	pullDialTimeout = 10 * time.Second
+	// pullResponseHeaderTimeout bounds the wait for the response headers so a
+	// dead/hung endpoint can't block forever. It deliberately does NOT bound the
+	// streaming body — a model pull legitimately streams for minutes and is
+	// cancelled via ctx, not a deadline.
+	pullResponseHeaderTimeout = 30 * time.Second
+)
+
+// pullHTTPClient streams /api/pull with connection- and header-level timeouts
+// but no overall request timeout (see pullResponseHeaderTimeout).
+var pullHTTPClient = &http.Client{
+	Transport: &http.Transport{
+		DialContext:           (&net.Dialer{Timeout: pullDialTimeout}).DialContext,
+		ResponseHeaderTimeout: pullResponseHeaderTimeout,
+	},
+}
 
 // EnsureEmbeddingModel resolves the configured local embedding provider and makes
 // sure its model is pulled, pulling it via Ollama's /api/pull when missing. The
@@ -94,9 +115,10 @@ func ollamaHasModel(ctx context.Context, baseURL, model string) bool {
 	return false
 }
 
-// ollamaPullModel streams POST /api/pull and reports status transitions. No
-// client timeout is set because a pull can take minutes; cancellation rides on
-// ctx instead.
+// ollamaPullModel streams POST /api/pull and reports status transitions. The
+// client bounds connection setup and the wait for response headers (so a dead
+// endpoint can't hang forever) but NOT the streaming body — a pull can take
+// minutes, and that long stream is cancelled via ctx instead.
 func ollamaPullModel(ctx context.Context, baseURL, model string, onStatus func(string)) error {
 	body, _ := json.Marshal(map[string]any{"name": model})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/api/pull", bytes.NewReader(body))
@@ -104,7 +126,7 @@ func ollamaPullModel(ctx context.Context, baseURL, model string, onStatus func(s
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := (&http.Client{}).Do(req)
+	resp, err := pullHTTPClient.Do(req)
 	if err != nil {
 		return err
 	}

@@ -1,0 +1,198 @@
+package daemon
+
+import (
+	"context"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"time"
+
+	"github.com/rs/zerolog/log"
+
+	"roboticus/internal/llm"
+	"roboticus/internal/proc"
+)
+
+// embedderSidecarHealthTimeout bounds a single health probe so a hung llama-server
+// can't stall the supervisor's health poll.
+const embedderSidecarHealthTimeout = 3 * time.Second
+
+// embedderSidecarValidateTimeout bounds the one-shot embedding validation run
+// when the sidecar first reports healthy.
+const embedderSidecarValidateTimeout = 15 * time.Second
+
+// startEmbedderSidecar launches the bundled embedder sidecar when the engine is
+// selected AND its binary has been provisioned. It is intentionally a no-op
+// otherwise so existing installs (engine unset, or binary not yet shipped) keep
+// the config-resolved embedder — degrade-not-regress. The GGUF download and the
+// supervised llama-server run on the daemon's runtime context under its
+// WaitGroup, so shutdown reaps them.
+func (d *Daemon) startEmbedderSidecar(ctx context.Context) {
+	if llm.EffectiveEmbeddingEngine(d.cfg) != llm.EngineBundled {
+		return
+	}
+	binPath := llm.SidecarBinaryPath(d.cfg)
+	if _, err := os.Stat(binPath); err != nil {
+		log.Warn().Str("path", binPath).
+			Msg("bundled embedder selected but llama-server is not provisioned; staying on the config-resolved embedder")
+		return
+	}
+	d.wg.Add(1)
+	go func() {
+		defer d.wg.Done()
+		d.runEmbedderSidecar(ctx, binPath)
+	}()
+}
+
+// runEmbedderSidecar provisions the pinned GGUF, then supervises llama-server,
+// binding the shared EmbeddingClient to the sidecar while it is healthy and
+// honestly degrading back to the config-resolved embedder when it is not. Blocks
+// until ctx is cancelled.
+func (d *Daemon) runEmbedderSidecar(ctx context.Context, binPath string) {
+	spec := llm.BundledNomicGGUF
+	ggufPath := llm.BundledGGUFPath(d.cfg, spec)
+	if err := llm.ProvisionGGUF(ctx, spec, ggufPath, provisionHTTPClient(), func(msg string) {
+		log.Info().Str("embedder", "provision").Msg(msg)
+	}); err != nil {
+		log.Error().Err(err).Msg("embedder GGUF provisioning failed; staying on the config-resolved embedder")
+		return
+	}
+
+	port := llm.DefaultSidecarPort
+	sup := proc.NewSupervisor(
+		proc.Options{
+			Command:     binPath,
+			Args:        llamaServerArgs(ggufPath, port),
+			Env:         sidecarLibraryEnv(binPath),
+			StderrLimit: proc.DefaultStderrLimit, // capture llama-server logs for diagnostics
+			Sandbox:     d.cfg.SandboxApplier(),  // confine the supervised llama-server (no-op when disabled)
+		},
+		proc.SupervisorConfig{
+			Health: func(hctx context.Context) error { return probeEmbedderHealth(hctx, port) },
+			OnHealthy: func() {
+				// /health only proves the process is up. Validate it produces
+				// well-formed, meaningful nomic vectors BEFORE binding the shared
+				// client — Embed silently falls back to the n-gram floor on error,
+				// so binding a broken sidecar would quietly poison persisted
+				// vectors. Validate against a throwaway client; bind only if valid.
+				sidecarProvider := llm.SidecarProvider(port)
+				probeCtx, cancel := context.WithTimeout(ctx, embedderSidecarValidateTimeout)
+				err := llm.ValidateSidecarEmbeddings(probeCtx, llm.NewEmbeddingClient(sidecarProvider))
+				cancel()
+				if err != nil {
+					log.Error().Err(err).Msg("bundled embedder sidecar is up but failed embedding validation; NOT binding — staying on fallback embedder")
+					return
+				}
+				d.embedClient.BindProvider(sidecarProvider, llm.SidecarRuntimeToken(spec))
+				log.Info().Int("port", port).Msg("bundled embedder sidecar validated; bound semantic tier")
+			},
+			OnUnavailable: func() {
+				// Re-resolve from config: a configured Ollama embedder, else the
+				// n-gram floor. Honest degrade, never a stale binding to the dead
+				// sidecar.
+				tier := d.embedClient.Rebind(ctx, d.cfg, 30*time.Second)
+				log.Warn().Str("fell_back_to", tier.Mode).Msg("bundled embedder sidecar unavailable; rebound embedder")
+			},
+		},
+	)
+	d.embedderSidecar.Store(sup)
+	sup.Run(ctx)
+}
+
+// EmbedderSidecarState reports the sidecar supervisor's state for status
+// surfaces, or "" when no sidecar is running. Read concurrently with the
+// supervisor goroutine's Store, so the field is an atomic pointer.
+func (d *Daemon) EmbedderSidecarState() string {
+	if sup := d.embedderSidecar.Load(); sup != nil {
+		return sup.State().String()
+	}
+	return ""
+}
+
+// sidecarLibraryEnv points the dynamic linker at the directory holding
+// llama-server, where its shared libs (libllama / libggml*) sit side by side in
+// the bundled artifact. Without this the linker can't resolve them at exec.
+// Windows needs nothing — it searches the executable's own directory first.
+func sidecarLibraryEnv(binPath string) map[string]string {
+	binDir := filepath.Dir(binPath)
+	switch runtime.GOOS {
+	case "darwin":
+		return map[string]string{"DYLD_LIBRARY_PATH": binDir}
+	case "windows":
+		return nil
+	default:
+		return map[string]string{"LD_LIBRARY_PATH": binDir}
+	}
+}
+
+// Resource bounds for the embedding sidecar. llama-server's defaults are tuned
+// for chat generation (large context, many parallel slots, big batches) and
+// over-allocate badly for embeddings — left unbounded it consumed ~70% of host
+// RAM for a 274MB model. Embedding short texts needs none of that.
+const (
+	// sidecarCtxSize caps the context window (and thus the context/compute
+	// buffer) to nomic-embed-text-v1.5's training length. Our inputs (memory
+	// entries, queries, tool descriptions) are far shorter, so this never
+	// truncates while keeping the buffer small.
+	sidecarCtxSize = 2048
+	// sidecarUbatchSize is the physical batch — the dominant compute-buffer
+	// memory driver. A modest value keeps RSS small at negligible throughput
+	// cost for our short inputs.
+	sidecarUbatchSize = 512
+	// sidecarThreads caps CPU threads so a background embedder doesn't saturate
+	// every core during the consolidation backfill sweep.
+	sidecarThreads = 4
+)
+
+// llamaServerArgs builds the embedding-server invocation: load the GGUF, serve
+// the OpenAI-compatible embeddings API on loopback, mean-pool (nomic's pooling),
+// and bound memory/CPU to embedding-appropriate sizes (see the constants).
+func llamaServerArgs(ggufPath string, port int) []string {
+	return []string{
+		"--model", ggufPath,
+		"--embedding",
+		"--pooling", "mean",
+		"--ctx-size", strconv.Itoa(sidecarCtxSize),
+		"--batch-size", strconv.Itoa(sidecarCtxSize),
+		"--ubatch-size", strconv.Itoa(sidecarUbatchSize),
+		"--parallel", "1",
+		"--threads", strconv.Itoa(sidecarThreads),
+		"--host", llm.SidecarHost,
+		"--port", strconv.Itoa(port),
+	}
+}
+
+// provisionHTTPClient returns a client with NO overall timeout: the 274MB GGUF
+// fetch can take minutes, so cancellation rides on the request context (same
+// contract as the Ollama pull path), not a fixed deadline.
+func provisionHTTPClient() *http.Client {
+	return &http.Client{}
+}
+
+// probeEmbedderHealth is the supervisor health probe: a bounded GET of
+// llama-server's /health. A non-200 or transport error is unhealthy.
+func probeEmbedderHealth(ctx context.Context, port int) error {
+	hctx, cancel := context.WithTimeout(ctx, embedderSidecarHealthTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(hctx, http.MethodGet, llm.SidecarHealthURL(port), nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return &healthStatusError{status: resp.StatusCode}
+	}
+	return nil
+}
+
+type healthStatusError struct{ status int }
+
+func (e *healthStatusError) Error() string {
+	return "embedder health returned status " + strconv.Itoa(e.status)
+}

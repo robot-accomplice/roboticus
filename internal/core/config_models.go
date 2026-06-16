@@ -1,0 +1,139 @@
+package core
+
+// ModelsConfig holds LLM provider and model settings.
+type ModelsConfig struct {
+	Primary         string                       `json:"primary" toml:"primary" mapstructure:"primary"`
+	Fallback        []string                     `json:"fallbacks,omitempty" toml:"fallbacks" mapstructure:"fallbacks"`
+	Policy          map[string]ModelPolicyConfig `json:"policy,omitempty" toml:"policy" mapstructure:"policy"`
+	Routing         RoutingConfig                `json:"routing" toml:"routing" mapstructure:"routing"`
+	RoleEligibility map[string]ModelRoleConfig   `json:"role_eligibility,omitempty" toml:"role_eligibility" mapstructure:"role_eligibility"`
+	ModelOverrides  map[string]ModelOverride     `json:"model_overrides,omitempty" toml:"model_overrides" mapstructure:"model_overrides"`
+	StreamByDefault bool                         `json:"stream_by_default" toml:"stream_by_default" mapstructure:"stream_by_default"`
+	TieredInference TieredInferenceConfig        `json:"tiered_inference" toml:"tiered_inference" mapstructure:"tiered_inference"`
+	Timeouts        map[string]int               `json:"timeouts,omitempty" toml:"timeouts" mapstructure:"timeouts"`
+	ToolBlocklist   []string                     `json:"tool_blocklist,omitempty" toml:"tool_blocklist" mapstructure:"tool_blocklist"`
+	ToolAllowlist   []string                     `json:"tool_allowlist,omitempty" toml:"tool_allowlist" mapstructure:"tool_allowlist"`
+}
+
+// ModelRoleConfig controls whether a configured model is eligible for the
+// operator-facing orchestrator, bounded subagents, or both.
+type ModelRoleConfig struct {
+	Orchestrator bool   `json:"orchestrator" toml:"orchestrator" mapstructure:"orchestrator"`
+	Subagent     bool   `json:"subagent" toml:"subagent" mapstructure:"subagent"`
+	Reason       string `json:"reason,omitempty" toml:"reason" mapstructure:"reason"`
+}
+
+// ModelPolicyConfig controls lifecycle state for a routed model together with
+// the reason and evidence behind that state.
+type ModelPolicyConfig struct {
+	State             string   `json:"state" toml:"state" mapstructure:"state"`
+	PrimaryReasonCode string   `json:"primary_reason_code,omitempty" toml:"primary_reason_code" mapstructure:"primary_reason_code"`
+	ReasonCodes       []string `json:"reason_codes,omitempty" toml:"reason_codes" mapstructure:"reason_codes"`
+	HumanReason       string   `json:"human_reason,omitempty" toml:"human_reason" mapstructure:"human_reason"`
+	EvidenceRefs      []string `json:"evidence_refs,omitempty" toml:"evidence_refs" mapstructure:"evidence_refs"`
+	Source            string   `json:"source,omitempty" toml:"source" mapstructure:"source"`
+}
+
+// ResolveModelTimeout returns the timeout for a specific model.
+// Priority: per-model Timeouts map → local provider default (300s) → global default (120s).
+func (mc ModelsConfig) ResolveModelTimeout(model string) int {
+	if mc.Timeouts != nil {
+		if t, ok := mc.Timeouts[model]; ok && t > 0 {
+			return t
+		}
+	}
+	// Default: 120s for cloud, 300s for local (caller determines based on provider).
+	return 0 // 0 means "use caller default"
+}
+
+// RoutingConfig holds model routing parameters.
+type RoutingConfig struct {
+	Mode                   string              `json:"mode" toml:"mode" mapstructure:"mode"`
+	ConfidenceThreshold    float64             `json:"confidence_threshold" toml:"confidence_threshold" mapstructure:"confidence_threshold"`
+	EstimatedOutputTokens  int                 `json:"estimated_output_tokens" toml:"estimated_output_tokens" mapstructure:"estimated_output_tokens"`
+	AccuracyFloor          float64             `json:"accuracy_floor" toml:"accuracy_floor" mapstructure:"accuracy_floor"`
+	AccuracyMinObs         int                 `json:"accuracy_min_obs" toml:"accuracy_min_obs" mapstructure:"accuracy_min_obs"`
+	LatencyBudgetFraction  float64             `json:"latency_budget_fraction" toml:"latency_budget_fraction" mapstructure:"latency_budget_fraction"`
+	CostWeight             *float64            `json:"cost_weight,omitempty" toml:"cost_weight" mapstructure:"cost_weight"`
+	CostAware              bool                `json:"cost_aware" toml:"cost_aware" mapstructure:"cost_aware"`
+	CanaryFraction         float64             `json:"canary_fraction" toml:"canary_fraction" mapstructure:"canary_fraction"`
+	CanaryModel            string              `json:"canary_model" toml:"canary_model" mapstructure:"canary_model"`
+	BlockedModels          []string            `json:"blocked_models" toml:"blocked_models" mapstructure:"blocked_models"`
+	PerProviderTimeoutSecs int                 `json:"per_provider_timeout_seconds" toml:"per_provider_timeout_seconds" mapstructure:"per_provider_timeout_seconds"`
+	MaxTotalInferenceSecs  int                 `json:"max_total_inference_seconds" toml:"max_total_inference_seconds" mapstructure:"max_total_inference_seconds"`
+	MaxFallbackAttempts    int                 `json:"max_fallback_attempts" toml:"max_fallback_attempts" mapstructure:"max_fallback_attempts"`
+	LocalFirst             bool                `json:"local_first" toml:"local_first" mapstructure:"local_first"`
+	Profile                *RoutingProfileData `json:"profile,omitempty" toml:"profile" mapstructure:"profile"` // persisted 6-axis profile (lossless)
+}
+
+// RoutingProfileData holds the 6-axis metascore profile for direct persistence.
+// Avoids lossy round-trip through derived config fields.
+type RoutingProfileData struct {
+	Efficacy     float64 `json:"efficacy" toml:"efficacy" mapstructure:"efficacy"`
+	Cost         float64 `json:"cost" toml:"cost" mapstructure:"cost"`
+	Availability float64 `json:"availability" toml:"availability" mapstructure:"availability"`
+	Locality     float64 `json:"locality" toml:"locality" mapstructure:"locality"`
+	Confidence   float64 `json:"confidence" toml:"confidence" mapstructure:"confidence"`
+	Speed        float64 `json:"speed" toml:"speed" mapstructure:"speed"`
+}
+
+// ProviderConfig describes a single LLM provider endpoint.
+type ProviderConfig struct {
+	URL    string `json:"url" toml:"url" mapstructure:"url"`
+	Tier   string `json:"tier" toml:"tier" mapstructure:"tier"`
+	Format string `json:"format,omitempty" toml:"format" mapstructure:"format"`
+	// APIKeyEnv removed — keys must come from the keystore, not environment variables.
+	ChatPath            string            `json:"chat_path,omitempty" toml:"chat_path" mapstructure:"chat_path"`
+	EmbeddingPath       string            `json:"embedding_path,omitempty" toml:"embedding_path" mapstructure:"embedding_path"`
+	EmbeddingModel      string            `json:"embedding_model,omitempty" toml:"embedding_model" mapstructure:"embedding_model"`
+	EmbeddingDimensions int               `json:"embedding_dimensions,omitempty" toml:"embedding_dimensions" mapstructure:"embedding_dimensions"`
+	IsLocal             bool              `json:"is_local,omitempty" toml:"is_local" mapstructure:"is_local"`
+	CostPerInputToken   float64           `json:"cost_per_input_token,omitempty" toml:"cost_per_input_token" mapstructure:"cost_per_input_token"`
+	CostPerOutputToken  float64           `json:"cost_per_output_token,omitempty" toml:"cost_per_output_token" mapstructure:"cost_per_output_token"`
+	AuthHeader          string            `json:"auth_header,omitempty" toml:"auth_header" mapstructure:"auth_header"`
+	ExtraHeaders        map[string]string `json:"extra_headers,omitempty" toml:"extra_headers" mapstructure:"extra_headers"`
+	TPMLimit            uint64            `json:"tpm_limit,omitempty" toml:"tpm_limit" mapstructure:"tpm_limit"`
+	RPMLimit            uint64            `json:"rpm_limit,omitempty" toml:"rpm_limit" mapstructure:"rpm_limit"`
+	AuthMode            string            `json:"auth_mode,omitempty" toml:"auth_mode" mapstructure:"auth_mode"`
+	OAuthClientID       string            `json:"oauth_client_id,omitempty" toml:"oauth_client_id" mapstructure:"oauth_client_id"`
+	OAuthRedirectURI    string            `json:"oauth_redirect_uri,omitempty" toml:"oauth_redirect_uri" mapstructure:"oauth_redirect_uri"`
+	APIKeyRef           string            `json:"api_key_ref,omitempty" toml:"api_key_ref" mapstructure:"api_key_ref"`
+	TimeoutSecs         int               `json:"timeout_seconds,omitempty" toml:"timeout_seconds" mapstructure:"timeout_seconds"`
+	Behavior            ProviderBehavior  `json:"behavior,omitempty" toml:"behavior" mapstructure:"behavior"`
+}
+
+// ProviderBehavior describes provider-specific deviations from a shared wire
+// format. It is configuration-owned so provider drift does not require
+// hardcoded model/provider conditionals.
+type ProviderBehavior struct {
+	RequireReasoningContentForToolCalls *bool `json:"require_reasoning_content_for_tool_calls,omitempty" toml:"require_reasoning_content_for_tool_calls" mapstructure:"require_reasoning_content_for_tool_calls"`
+	RejectImageContent                  *bool `json:"reject_image_content,omitempty" toml:"reject_image_content" mapstructure:"reject_image_content"`
+	RejectRequiredToolChoice            *bool `json:"reject_required_tool_choice,omitempty" toml:"reject_required_tool_choice" mapstructure:"reject_required_tool_choice"`
+}
+
+// RequiresReasoningContentForToolCalls reports whether provider replay must
+// include the provider reasoning side-channel on assistant tool-call messages.
+func (b ProviderBehavior) RequiresReasoningContentForToolCalls() bool {
+	return b.RequireReasoningContentForToolCalls != nil && *b.RequireReasoningContentForToolCalls
+}
+
+// RejectsImageContent reports whether the provider rejects image content parts
+// even when it otherwise uses an OpenAI-compatible chat wire format.
+func (b ProviderBehavior) RejectsImageContent() bool {
+	return b.RejectImageContent != nil && *b.RejectImageContent
+}
+
+// RejectsRequiredToolChoice reports whether the provider rejects native
+// required tool-choice controls despite otherwise accepting tools.
+func (b ProviderBehavior) RejectsRequiredToolChoice() bool {
+	return b.RejectRequiredToolChoice != nil && *b.RejectRequiredToolChoice
+}
+
+// ModelOverride holds per-model override settings.
+type ModelOverride struct {
+	MaxTokens   int     `json:"max_tokens,omitempty" toml:"max_tokens" mapstructure:"max_tokens"`
+	Temperature float64 `json:"temperature,omitempty" toml:"temperature" mapstructure:"temperature"`
+	TopP        float64 `json:"top_p,omitempty" toml:"top_p" mapstructure:"top_p"`
+	Provider    string  `json:"provider,omitempty" toml:"provider" mapstructure:"provider"`
+	TimeoutSecs int     `json:"timeout_seconds,omitempty" toml:"timeout_seconds" mapstructure:"timeout_seconds"`
+}

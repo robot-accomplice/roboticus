@@ -1,0 +1,78 @@
+// Code organization: part of package browser, split from browser.go (~500-line cap).
+package browser
+
+import (
+	"fmt"
+	"os/exec"
+	"runtime"
+	"strings"
+	"time"
+)
+
+func (b *Browser) waitForCDP(timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		resp, err := b.httpGet(b.cdpURL("/json/version"))
+		if err == nil {
+			_ = resp.Body.Close()
+			return nil
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	return fmt.Errorf("timeout waiting for CDP")
+}
+
+func (b *Browser) recover() error {
+	_ = b.Stop()
+	return b.Start()
+}
+
+// isRecoverable checks if the error indicates a session disconnect that
+// warrants a recovery attempt. Rust parity: 6 error patterns.
+func isRecoverable(errMsg string) bool {
+	if errMsg == "" {
+		return false
+	}
+	lower := strings.ToLower(errMsg)
+	// Don't attempt recovery for "not started" — that's a precondition, not a disconnect.
+	if strings.Contains(lower, "not started") || strings.Contains(lower, "not running") {
+		return false
+	}
+	return strings.Contains(lower, "websocket") ||
+		strings.Contains(lower, "closed") ||
+		strings.Contains(lower, "connection reset") ||
+		strings.Contains(lower, "broken pipe") ||
+		strings.Contains(lower, "cdp read error") ||
+		strings.Contains(lower, "cdp send failed") ||
+		strings.Contains(lower, "connection refused")
+}
+
+func isIdempotent(kind ActionKind) bool {
+	switch kind {
+	case ActionNavigate, ActionScreenshot, ActionPDF, ActionEvaluate,
+		ActionGetCookies, ActionReadPage, ActionGoBack, ActionGoForward, ActionReload:
+		return true
+	default:
+		return false
+	}
+}
+
+// detectChromium finds Chromium/Chrome on the system.
+func detectChromium() string {
+	candidates := []string{"chromium", "chromium-browser", "google-chrome", "google-chrome-stable"}
+	if runtime.GOOS == "darwin" {
+		candidates = append(candidates, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+	}
+	if runtime.GOOS == "windows" {
+		candidates = append(candidates,
+			`C:\Program Files\Google\Chrome\Application\chrome.exe`,
+			`C:\Program Files (x86)\Google\Chrome\Application\chrome.exe`,
+		)
+	}
+	for _, c := range candidates {
+		if path, err := exec.LookPath(c); err == nil {
+			return path
+		}
+	}
+	return ""
+}

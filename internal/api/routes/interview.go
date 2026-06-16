@@ -93,6 +93,13 @@ func InterviewStart(mgr *InterviewManager) http.HandlerFunc {
 		}
 
 		// Generate the opening message from the LLM.
+		//
+		// APPROVED OFF-PIPELINE LLM CALLER: the configuration interview is a
+		// bounded config-gathering conversation, not agent inference. Routing it
+		// through pipeline.RunPipeline() would (wrongly) grant it tools, memory,
+		// and delegation. Each LLM call here has a deterministic non-LLM fallback
+		// and never executes an agent turn. See the off-pipeline LLM caller
+		// registry in ARCHITECTURE.md.
 		var openingMessage string
 		if mgr.llmSvc != nil {
 			sysPrompt := core.InterviewSystemPrompt()
