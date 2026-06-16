@@ -268,6 +268,21 @@
     ".github/workflows/release.yml (LLAMA_TAG=b9632 packaged llama-server + libs)",
     "scripts/run-agent-behavior-soak.py (assert_bundled_sidecar_bound fail-loud sidecar guard)"
    ]
+  },
+  {
+   "id": "codebase-knowledge-graph-tree-sitter",
+   "title": "Tree-sitter code knowledge graph for structural codebase navigation",
+   "summary": "Investigate a persistent, tree-sitter-parsed knowledge graph of the agent's working codebase — functions, classes, call chains, imports, HTTP routes, cross-module links — stored in SQLite and queried structurally instead of grep/read. Prior art the team flagged: arXiv 2603.27277 'Codebase-Memory: Tree-Sitter-Based Knowledge Graphs for LLM Code Exploration via MCP' (DeusData/codebase-memory-mcp, 158 languages, single static binary, ~10x fewer tokens / 2.1x fewer tool calls at 83% vs 92% answer quality) and a similar GitHub project (e.g. Phoenixrr2113/codebase-graph: tree-sitter + vector/reranker retrieval + bitemporal knowledge). STRONG FIT FOR ROBOTICUS: the graph-retrieval seam already exists (internal/agent/memory/retrieval_tiers_graph.go — knowledge_facts with path-between-entities + impact-chain traversal over SQLite), MCP is already integrated, and Architext is an adjacent hand-authored architecture graph this could auto-populate at code level. Scope a spike: a tree-sitter extractor that lands code symbols/edges into the existing knowledge-graph tier, exposed as agent tools (and/or an MCP server), so roboticus coding turns navigate by structural query rather than file-by-file reads — cutting token + tool-call cost on large repos. Decide build-vs-adopt (wrap an existing MCP server vs. native extractor) in the spike.",
+   "kind": "feature",
+   "status": "planned",
+   "priority": "medium",
+   "section": "Code intelligence",
+   "dateAdded": "2026-06-16T00:00:00Z",
+   "evidence": [
+    "internal/agent/memory/retrieval_tiers_graph.go (existing knowledge-graph tier: path-between-entities, impact chains — natural insertion point)",
+    "arXiv:2603.27277 — Codebase-Memory: Tree-Sitter knowledge graphs for LLM code exploration via MCP",
+    "github.com/DeusData/codebase-memory-mcp ; github.com/Phoenixrr2113/codebase-graph (prior-art impls)"
+   ]
   }
  ]
 }
