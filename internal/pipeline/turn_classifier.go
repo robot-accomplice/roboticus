@@ -5,6 +5,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/rs/zerolog/log"
+
 	"roboticus/internal/llm"
 )
 
@@ -363,6 +365,7 @@ func (c *TurnClassifier) Classify(ctx context.Context, userText string) TurnClas
 	}
 	vec, err := c.ec.EmbedSingle(ctx, userText, llm.TaskClassification)
 	if err != nil {
+		log.Debug().Err(err).Msg("turn classifier: embed failed; skipping margin classification")
 		return out
 	}
 	out.Classified = true
