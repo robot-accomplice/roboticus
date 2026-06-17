@@ -109,6 +109,14 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (*Outcome, 
 	// Stage 10-11.5: skill-first, scheduler/tool/filesystem direct mutations,
 	// shortcut — any of which may finalize the turn early.
 	if out, err, done := p.runDirectStages(ctx, pc); done {
+		// Durable-history guarantee (single seam): a direct stage that finalizes the
+		// turn early bypasses finalizeStandardResponse, so the assistant reply must
+		// be persisted here. Without this, a reply shown to the user (e.g. a direct
+		// filesystem count) is dropped from session_messages, leaving a hole in
+		// conversation history that later turns reconstruct from incorrectly. This
+		// invariant was previously duplicated across a few direct stages and silently
+		// missing from the rest.
+		p.persistDirectStageReply(ctx, pc, out, err)
 		return out, err
 	}
 
@@ -133,6 +141,24 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (*Outcome, 
 
 	p.notifyPipelineCompletion(pc, outcome)
 	return outcome, nil
+}
+
+// persistDirectStageReply records a direct-stage assistant reply in durable
+// history. Direct stages return early (before finalizeStandardResponse), so this
+// is the single seam that guarantees every user-visible direct reply is written
+// to session_messages. A stage that errored has no reply to record; routing of
+// terminal failures is handled separately. persistDirectAssistantMessage already
+// no-ops on empty content.
+func (p *Pipeline) persistDirectStageReply(ctx context.Context, pc *pipelineContext, out *Outcome, err error) {
+	if err != nil || out == nil || strings.TrimSpace(out.Content) == "" {
+		return
+	}
+	topicTag := p.deriveTopicTag(pc.session, out.Content)
+	if _, perr := p.persistAssistantMessage(ctx, pc.session, out.Content, topicTag); perr != nil {
+		p.recordAssistantPersistFailed(ctx, pc.dr, pc.session, out.Content, perr)
+		return
+	}
+	pc.session.AddAssistantMessageWithTopic(out.Content, nil, topicTag)
 }
 
 // runDirectStages runs the skill-first and direct-mutation stages plus the

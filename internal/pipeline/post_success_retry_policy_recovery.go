@@ -71,7 +71,9 @@ func filesystemInspectionOutcomeFromEvidence(ctx *GuardContext) (string, bool) {
 		if tr.ReadProof != nil && strings.TrimSpace(tr.ReadProof.Content) != "" {
 			body = strings.TrimSpace(tr.ReadProof.Content)
 		}
-		if body == "" {
+		if body == "" || agenttools.ToolOutputLacksReadableContent(body) {
+			// Skip machine noise (transport status, browser snapshots, [ref=eN]):
+			// this recovery once shipped raw bytes as the answer (audit Group B5).
 			continue
 		}
 		if len(body) > maxSectionBytes {

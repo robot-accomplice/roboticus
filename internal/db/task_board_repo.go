@@ -38,7 +38,7 @@ const (
 // boardColumnOrder is the canonical left-to-right status column order. Statuses
 // not listed here are appended after, in first-seen order, so an unexpected
 // status is still surfaced rather than dropped.
-var boardColumnOrder = []string{"pending", "in_progress", "done", "failed", "cancelled", "dismissed"}
+var boardColumnOrder = []string{"pending", "in_progress", "done", "failed"}
 
 // statusDisplayAliases folds the codebase's historically inconsistent status
 // spellings onto the canonical column they belong to (display grouping only;
@@ -47,7 +47,12 @@ var statusDisplayAliases = map[string]string{
 	"completed": "done",
 	"finished":  "done",
 	"error":     "failed",
-	"canceled":  "cancelled",
+	// The board shows four lifecycle columns: pending → in_progress → done → failed.
+	// Cancelled/dismissed fold into failed (non-success terminal) for now; a dedicated
+	// "Cancelled" column may be split out later. Each task keeps its raw status.
+	"cancelled": "failed",
+	"canceled":  "failed",
+	"dismissed": "failed",
 }
 
 // terminalStatuses are the statuses the completed-age filter may hide. Listed in

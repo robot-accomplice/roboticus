@@ -22,19 +22,22 @@ func (cb *ContextBuilder) compact(m llm.Message, stage CompactionStage) string {
 		return m.Content
 
 	case StageSemanticCompress:
-		if m.Role == "system" || len(m.Content) < 100 {
+		// Tool outputs are observed evidence, not elastic prose: a role:"tool"
+		// message carrying "160 markdown files" must not be skeletonized into a
+		// first-sentence fragment that drops the count. Treat tool like system.
+		if m.Role == "system" || m.Role == "tool" || len(m.Content) < 100 {
 			return m.Content
 		}
 		return extractSalientSentences(m.Content)
 
 	case StageTopicExtract:
-		if m.Role == "system" {
+		if m.Role == "system" || m.Role == "tool" {
 			return m.Content
 		}
 		return extractTopic(m.Content)
 
 	case StageSkeleton:
-		if m.Role == "system" {
+		if m.Role == "system" || m.Role == "tool" {
 			return m.Content
 		}
 		return fmt.Sprintf("[%s message]", m.Role)
@@ -66,23 +69,32 @@ func isSocialFiller(content string) bool {
 	return false
 }
 
-// extractTopic returns the first sentence, capped at 120 chars.
+// topicExtractCap is the rune cap applied when reducing a message to its topic.
+const topicExtractCap = 120
+
+// extractTopic returns the first sentence, capped at topicExtractCap runes.
+// Truncation is rune-safe (no multi-byte UTF-8 split). If the content carries a
+// quantitative fact (count / ID / path), the whole content is preserved verbatim
+// rather than reduced to a sentence that could drop the scalar.
 func extractTopic(content string) string {
-	// Find first sentence end.
+	if llm.ContainsQuantitativeFact(content) {
+		return content
+	}
+	// Find first sentence end within the rune cap (byte index i is a rune
+	// boundary at '.'/'!'/'?'). Past the cap we stop and rune-safe truncate.
+	runes := 0
 	for i, r := range content {
-		if i > 120 {
-			return content[:120] + "..."
+		if runes >= topicExtractCap {
+			break
 		}
+		runes++
 		if r == '.' || r == '!' || r == '?' {
 			if i+1 < len(content) && content[i+1] == ' ' {
 				return content[:i+1]
 			}
 		}
 	}
-	if len(content) > 120 {
-		return content[:120] + "..."
-	}
-	return content
+	return truncateRunes(content, topicExtractCap, "...")
 }
 
 // countNonSystem counts messages that aren't system messages.
@@ -183,10 +195,26 @@ func extractSalientSentences(content string) string {
 		}
 	}
 
-	// Select top-scoring sentences until we hit the target length.
+	// HARD KEEP any sentence carrying a quantitative fact (count / ID / path):
+	// dropping "found 160 markdown files" leaves the model to confabulate the
+	// number. These are selected unconditionally — the *1.2 score bonus above is
+	// not enough, because a tight target length can still evict a number sentence
+	// while a higher-scored prose sentence survives. Non-fact sentences then fill
+	// the residual budget by score.
 	var selected []scored
 	currentLen := 0
+	seen := make(map[int]bool, len(ranked))
 	for _, s := range ranked {
+		if llm.ContainsQuantitativeFact(s.text) {
+			selected = append(selected, s)
+			currentLen += len(s.text)
+			seen[s.index] = true
+		}
+	}
+	for _, s := range ranked {
+		if seen[s.index] {
+			continue
+		}
 		if currentLen+len(s.text) > targetLen && len(selected) > 0 {
 			break
 		}

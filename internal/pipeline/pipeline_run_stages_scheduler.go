@@ -27,12 +27,32 @@ func (p *Pipeline) stageDelegation(ctx context.Context, pc *pipelineContext) (*O
 				pc.tr.EndSpan("ok")
 				p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
 				p.tasks.Complete(pc.taskID)
-				return &Outcome{
+				// The delegation-complete answer is a terminal reply that returns
+				// before runDirectStages/finalizeStandardResponse — so it must
+				// persist + guard + instrument here, or a correct delegated answer
+				// is dropped from durable history (audit Group A/E, 2026-06-17).
+				out := p.guardOutcome(pc.cfg, pc.session, &Outcome{
 					SessionID:  pc.session.ID,
 					MessageID:  pc.msgID,
 					Content:    delegOutcome.Content,
 					ReactTurns: delegOutcome.Turns,
-				}, nil
+				})
+				p.persistDirectStageReply(ctx, pc, out, nil)
+				if pc.dr != nil {
+					pc.dr.SetSummaryField("session_id", pc.session.ID)
+					pc.dr.SetSummaryField("turn_id", pc.turnID)
+					pc.dr.RecordEvent("delegation_complete_selected", "ok",
+						"delegated execution finalized the turn",
+						"The decomposition gate delegated the turn to subtask execution, which completed and produced the final answer.",
+						map[string]any{
+							"content_head": diagSnippet(out.Content, 200),
+							"content_len":  len(out.Content),
+							"subtasks":     len(pc.decomp.Subtasks),
+							"react_turns":  delegOutcome.Turns,
+						})
+					p.storeTurnDiagnostics(ctx, pc.dr)
+				}
+				return out, nil
 			}
 			pc.delegationResult = delegOutcome.Content
 			pc.tr.Annotate("delegation_complete", false)

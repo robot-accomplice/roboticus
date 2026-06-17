@@ -7,7 +7,6 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/core"
-	"roboticus/internal/db"
 	"roboticus/internal/llm"
 )
 
@@ -44,17 +43,17 @@ func (p *Pipeline) FinalizeStream(ctx context.Context, outcome *Outcome, assembl
 	}
 	outcome.Content = assembledContent
 
-	// Store assistant response with topic tag.
-	assistantMsgID := db.NewID()
+	// Store assistant response with topic tag. The streamed deltas have already
+	// reached the user, so the request context is often cancelled (tab closed)
+	// the instant FinalizeStream runs — persistAssistantMessage writes on a
+	// non-cancellable context so the delivered answer cannot be dropped from
+	// durable history by that disconnect (audit Group A, 2026-06-17).
 	topicTag := p.deriveTopicTag(session, assembledContent)
-	_, storeErr := p.store.ExecContext(ctx,
-		`INSERT INTO session_messages (id, session_id, role, content, topic_tag)
-		 VALUES (?, ?, 'assistant', ?, ?)`,
-		assistantMsgID, session.ID, assembledContent, topicTag,
-	)
-	if storeErr != nil {
-		log.Error().Err(storeErr).Str("session", session.ID).Msg("failed to store streaming assistant message")
-		return core.WrapError(core.ErrDatabase, "failed to store streaming assistant message", storeErr)
+	if _, storeErr := p.persistAssistantMessage(ctx, session, assembledContent, topicTag); storeErr != nil {
+		// The streamed deltas already reached the user; record the persist failure
+		// loudly (assistant_persist_failed) but continue post-turn work rather than
+		// failing — the answer is delivered, not discarded (audit Group A).
+		p.recordAssistantPersistFailed(ctx, outcome.streamDiagnostics, session, assembledContent, storeErr)
 	}
 
 	// Post-turn ingest (background, tracked by worker pool).
@@ -82,7 +81,8 @@ func (p *Pipeline) FinalizeStream(ctx context.Context, outcome *Outcome, assembl
 			"streaming final response selected for the turn",
 			"The system finalized a streamed answer for this turn.",
 			map[string]any{
-				"content_len": len(assembledContent),
+				"content_len":   len(assembledContent),
+				"selected_head": diagSnippet(assembledContent, 200),
 			},
 		)
 		p.storeTurnDiagnostics(ctx, dr)

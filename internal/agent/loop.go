@@ -352,14 +352,16 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 		l.mu.Lock()
 		if l.state == StateDone {
 			l.mu.Unlock()
-			return l.finalizeContent(session), nil
+			final := l.finalizeContent(session)
+			l.recordTerminalSelection(ctx, session, final, "state_done.finalizeContent")
+			return final, nil
 		}
 		state := l.state
 		l.mu.Unlock()
 
 		// Wall-clock deadline check (Rust: react_deadline).
 		if time.Now().After(deadline) {
-			return l.finalizeOnDeadline(session, loopDuration)
+			return l.finalizeOnDeadline(ctx, session, loopDuration)
 		}
 
 		select {
@@ -397,7 +399,8 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 			if err != nil {
 				if errors.Is(err, ErrMaxTurns) {
 					l.terminate("max turns exceeded")
-					content := session.LastAssistantContent()
+					content := l.finalizeContent(session)
+					l.recordTerminalSelection(ctx, session, content, "max_turns.finalizeContent")
 					return content, err
 				}
 				l.terminate(fmt.Sprintf("reflection error: %v", err))
@@ -407,7 +410,9 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 
 		case StateIdle:
 			l.terminate("idle: no progress")
-			return l.finalizeContent(session), nil
+			final := l.finalizeContent(session)
+			l.recordTerminalSelection(ctx, session, final, "idle.finalizeContent")
+			return final, nil
 		}
 	}
 }

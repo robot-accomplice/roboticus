@@ -210,13 +210,8 @@ func (p *Pipeline) persistTerminalFailureMessage(ctx context.Context, pc *pipeli
 		return
 	}
 	topicTag := p.deriveTopicTag(pc.session, content)
-	_, storeErr := p.store.ExecContext(ctx,
-		`INSERT INTO session_messages (id, session_id, role, content, topic_tag)
-		 VALUES (?, ?, 'assistant', ?, ?)`,
-		db.NewID(), pc.session.ID, content, topicTag,
-	)
-	if storeErr != nil {
-		log.Error().Err(storeErr).Str("session", pc.session.ID).Msg("failed to store terminal failure message")
+	if _, storeErr := p.persistAssistantMessage(ctx, pc.session, content, topicTag); storeErr != nil {
+		p.recordAssistantPersistFailed(ctx, pc.dr, pc.session, content, storeErr)
 		return
 	}
 	pc.session.AddAssistantMessageWithTopic(content, nil, topicTag)

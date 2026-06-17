@@ -146,6 +146,14 @@ func sessionHasWebReadEvidence(session *Session) bool {
 		if toolMessageLooksFailed(msg.Content) || strings.TrimSpace(msg.Content) == "" {
 			continue
 		}
+		// NOTE (audit Group C, C3 — intentionally NOT tightened): this stays lenient
+		// (any non-empty non-failed web-read result counts) on purpose. The loop
+		// deliberately lets a SUBSTANTIVE reflect answer finalize even on
+		// status-only/weak evidence rather than spin forever demanding more (see
+		// TestLoop_TEORReflectAnswerWinsOverToolCallPreludeAndStatusOnlyWebEvidence).
+		// The "finalize on NOISE" failure mode the audit flagged is handled at the
+		// answer level by finalizeContent's degenerate-rejection, not by forcing
+		// continuation here.
 		return true
 	}
 	return false

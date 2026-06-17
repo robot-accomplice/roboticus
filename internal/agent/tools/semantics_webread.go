@@ -2,7 +2,58 @@
 
 package tools
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
+
+// browserAccessibilityRefRE matches Playwright accessibility-snapshot element
+// refs (e.g. `[ref=e2]`). Such output is a machine accessibility tree, not prose.
+var browserAccessibilityRefRE = regexp.MustCompile(`(?i)\[ref=e\d+\]`)
+
+// ContainsBrowserAccessibilityRef reports whether s contains a Playwright
+// accessibility-snapshot element ref. It is the single source of truth for that
+// pattern: the synthesis-suitability predicate matches the raw string, while the
+// pipeline's prose-leak guard matches it after stripping fenced code blocks — the
+// fence behavior lives in the caller, the pattern lives here (DRY).
+func ContainsBrowserAccessibilityRef(s string) bool {
+	return browserAccessibilityRefRE.MatchString(s)
+}
+
+// ToolOutputLacksReadableContent reports whether a tool result is non-prose
+// machine noise unsuitable for synthesis into a user-facing answer: HTTP/browser
+// transport status, Playwright code/snapshot echoes, accessibility-tree refs, or
+// a trivial control echo. Finalization fallbacks must SKIP such output rather
+// than dump it verbatim as the turn's answer — the empty-reflect fallback once
+// shipped a raw `### Ran Playwright code … [ref=e2]` snapshot as a geopolitical
+// sitrep (geopolitical_sitrep RCA, 2026-06-17).
+func ToolOutputLacksReadableContent(output string) bool {
+	trimmed := strings.TrimSpace(output)
+	if trimmed == "" {
+		return true
+	}
+	lower := strings.ToLower(trimmed)
+	if strings.HasPrefix(lower, "### ran playwright code") ||
+		strings.HasPrefix(lower, "waited for ") {
+		return true
+	}
+	if browserAccessibilityRefRE.MatchString(trimmed) {
+		return true
+	}
+	// `From <url>: <thin>` echo — a tool-step narration with no synthesized
+	// content (e.g. `From https://…/world: Waited for 3`). Bounded body, few
+	// words: the absence of synthesis measured by substance.
+	if strings.HasPrefix(lower, "from http") && len(trimmed) < 200 {
+		body := trimmed
+		if idx := strings.Index(body, ": "); idx >= 0 {
+			body = strings.TrimSpace(body[idx+2:])
+		}
+		if len(strings.Fields(body)) < 8 {
+			return true
+		}
+	}
+	return WebReadOutputHasOnlyTransportStatus(trimmed)
+}
 
 // WebReadOutputHasOnlyTransportStatus reports whether a web-read tool result
 // contains only transport metadata such as URL/status lines. Such output proves

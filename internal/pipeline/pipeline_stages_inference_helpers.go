@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
 
@@ -19,6 +20,7 @@ import (
 // four projection call sites in runStandardInferenceWithTrace collapse to one
 // shared implementation (verbatim behavior; ~120-line function cap).
 func (p *Pipeline) applyToolEvidenceProjection(ctx context.Context, session *Session, activeGuards *GuardChain, guardRun *GuardRetryRun, result *string, finalGuardResult *ApplyResult, dr *TurnDiagnosticsRecorder, projected, event, summary, narrative string) {
+	previous := *result
 	*result = projected
 	guardRun.Content = projected
 	if activeGuards != nil {
@@ -26,7 +28,15 @@ func (p *Pipeline) applyToolEvidenceProjection(ctx context.Context, session *Ses
 		guardRun.FinalGuardResult = *finalGuardResult
 	}
 	if dr != nil {
-		dr.RecordEvent(event, "ok", summary, narrative, map[string]any{"content": *result})
+		// Record the BEFORE and AFTER, not just the after: a projection replaces the
+		// model's answer, so a "wrong projection fired / shouldn't have" RCA needs to
+		// see what was discarded and whether it diverged (audit Group E4, 2026-06-17).
+		dr.RecordEvent(event, "ok", summary, narrative, map[string]any{
+			"selected_head":      diagSnippet(projected, 200),
+			"selected_len":       len(projected),
+			"previous_head":      diagSnippet(previous, 200),
+			"selection_diverged": strings.TrimSpace(projected) != strings.TrimSpace(previous),
+		})
 		p.storeTurnDiagnostics(ctx, dr)
 	}
 }
@@ -183,7 +193,12 @@ func (p *Pipeline) recordGuardOutcomeDiagnostics(ctx context.Context, session *S
 // (~120-line function cap).
 func (p *Pipeline) handleGuardExhaustion(ctx context.Context, session *Session, guardRun *GuardRetryRun, result string, finalGuardResult ApplyResult, guardExhaustedBlocked bool, dr *TurnDiagnosticsRecorder) (string, bool, error, bool) {
 	guardCtx := p.buildGuardContext(session)
-	if recovered, ok := recoveredOutcomeForGuardExhaustion(finalGuardResult, guardCtx); ok {
+	previous := result
+	// A recovery must not ship machine noise: if the projected recovery is raw
+	// tool output (browser snapshot, transport, [ref=eN]), decline it and fall
+	// through to the honest blocked path rather than shipping a degenerate answer
+	// over the withheld one (audit Group C, 2026-06-17).
+	if recovered, ok := recoveredOutcomeForGuardExhaustion(finalGuardResult, guardCtx); ok && !agenttools.ToolOutputLacksReadableContent(recovered) {
 		result = recovered
 		guardRun.Content = recovered
 		if dr != nil {
@@ -191,9 +206,13 @@ func (p *Pipeline) handleGuardExhaustion(ctx context.Context, session *Session, 
 				"inspection/reporting answer recovered after bounded guard retries",
 				"The model exhausted retries on the final reporting shape, but the runtime already had concrete inspection evidence and emitted a grounded recovery answer instead of surfacing an internal error.",
 				map[string]any{
-					"violations":       finalGuardResult.Violations,
-					"retry_reason":     finalGuardResult.RetryReason,
-					"inspection_roots": guardCtx.InspectionRoots,
+					"violations":         finalGuardResult.Violations,
+					"retry_reason":       finalGuardResult.RetryReason,
+					"inspection_roots":   guardCtx.InspectionRoots,
+					"recovered_head":     diagSnippet(recovered, 200),
+					"recovered_len":      len(recovered),
+					"previous_head":      diagSnippet(previous, 200),
+					"selection_diverged": strings.TrimSpace(recovered) != strings.TrimSpace(previous),
 				},
 			)
 			p.storeTurnDiagnostics(ctx, dr)
@@ -210,6 +229,11 @@ func (p *Pipeline) handleGuardExhaustion(ctx context.Context, session *Session, 
 			// every blocked-exhaustion turn is greppable regardless of the counters.
 			dr.SetSummaryField("primary_diagnosis", "guard_exhaustion_blocked")
 			blockedSummary, blockedNarrative, blockedDetails := guardExhaustionBlockedDiagnostics(finalGuardResult, guardCtx)
+			// Record the blocked replacement AND the withheld model content, so a
+			// "wrongly blocked a correct answer" RCA can see what was suppressed
+			// (audit Group E6, 2026-06-17).
+			blockedDetails["blocked_head"] = diagSnippet(blocked, 200)
+			blockedDetails["withheld_head"] = diagSnippet(previous, 200)
 			dr.RecordEvent("guard_exhaustion_blocked_outcome", "error",
 				blockedSummary,
 				blockedNarrative,

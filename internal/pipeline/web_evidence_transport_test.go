@@ -43,6 +43,25 @@ func TestFirstWebEvidenceSummaryLine_HeaderBlockNeverSurfaces(t *testing.T) {
 	}
 }
 
+// TestFirstWebEvidenceSummaryLine_BareURLNeverSurfaces is the deterministic
+// repro for the geopolitical_sitrep mode-A failure (2026-06-17): an http_fetch
+// of an RSS feed surfaced a bare URL as the "evidence summary," which became a
+// false-positive grounding marker (a synthesized sitrep paraphrases, never
+// quoting a raw URL) AND the `From <url>: <url>` recovery that overwrote a good
+// 3285-char sitrep. A bare URL is a link, not synthesizable evidence content.
+func TestFirstWebEvidenceSummaryLine_BareURLNeverSurfaces(t *testing.T) {
+	output := "Source URL: https://feeds.bbci.co.uk/news/world/rss.xml\nHTTP 200 OK\n" +
+		"https://www.bbc.co.uk/news/world\n" +
+		"Israel and Hezbollah trade fire across the Lebanon border as a fragile truce frays."
+	line := firstWebEvidenceSummaryLine(output)
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(line)), "http") && len(strings.Fields(line)) == 1 {
+		t.Fatalf("bare URL surfaced as evidence summary: %q", line)
+	}
+	if !strings.Contains(line, "Israel") {
+		t.Fatalf("expected the real headline content as summary, got %q", line)
+	}
+}
+
 func TestStripLeadingHTTPHeaderBlocks(t *testing.T) {
 	// Redirect chain: two consecutive header blocks, then content.
 	chained := "HTTP/1.1 301 Moved Permanently\nLocation: https://example.com/\n\n" +

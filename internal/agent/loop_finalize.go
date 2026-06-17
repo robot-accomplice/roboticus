@@ -2,6 +2,7 @@
 package agent
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -11,10 +12,54 @@ import (
 
 func (l *Loop) finalizeContent(session *Session) string {
 	content := session.LastAssistantContent()
-	if strings.TrimSpace(content) == "" {
-		content = l.synthesizeFromToolResults(session)
+	// A terminal answer that is empty OR raw machine noise (browser snapshots,
+	// transport status, accessibility-tree refs, a bare `From <url>: <thin>` echo)
+	// must not ship: it once surfaced a `### Ran Playwright code … [ref=e2]`
+	// snapshot as a geopolitical sitrep. Prefer a synthesis from the readable tool
+	// evidence; if none is readable, report the limitation honestly.
+	if strings.TrimSpace(content) == "" || agenttools.ToolOutputLacksReadableContent(content) {
+		if synth := l.synthesizeFromToolResults(session); strings.TrimSpace(synth) != "" &&
+			!agenttools.ToolOutputLacksReadableContent(synth) {
+			return synth
+		}
+		if toolResultCount(session) > 0 {
+			return unsynthesizableEvidenceFallback
+		}
 	}
 	return content
+}
+
+// recordTerminalSelection is RCA instrumentation (Rule 14): it records exactly
+// what content a terminal loop path returned, from which selection source, and
+// how that compares to the last committed assistant message (phase + snippet).
+// This is the diagnostic that pins the geopolitical_sitrep class of defect —
+// "the loop returned a stale fragment instead of the reflect synthesis" — by
+// making the swap visible: if reflection_finalized committed a good answer but
+// this event shows a different selected_head, the divergence is captured.
+func (l *Loop) recordTerminalSelection(ctx context.Context, session *Session, selected, source string) {
+	obs := llm.InferenceObserverFromContext(ctx)
+	if obs == nil {
+		return
+	}
+	assistantCount := 0
+	for _, m := range session.Messages() {
+		if m.Role == "assistant" {
+			assistantCount++
+		}
+	}
+	last := session.LastAssistantContent()
+	obs.RecordEvent("loop_terminal_selection", "ok",
+		"react loop selected terminal content",
+		"The ReAct loop reached a terminal state and selected the content to return for the turn.",
+		map[string]any{
+			"source":               source,
+			"selected_len":         len(selected),
+			"selected_head":        loopContentSnippet(selected, 200),
+			"last_assistant_phase": session.LastAssistantPhase(),
+			"last_assistant_head":  loopContentSnippet(last, 200),
+			"assistant_msg_count":  assistantCount,
+			"selection_diverged":   strings.TrimSpace(selected) != strings.TrimSpace(last),
+		})
 }
 
 // synthesizeFromToolResults creates a response summary when the LLM returns
@@ -39,8 +84,10 @@ func (l *Loop) synthesizeFromToolResults(session *Session) string {
 	toolResults := make([]string, 0, len(toolMsgs))
 	for _, msg := range toolMsgs {
 		summary := msg.Content
-		if agenttools.OperationClassForName(msg.Name) == agenttools.OperationWebRead &&
-			agenttools.WebReadOutputHasOnlyTransportStatus(summary) {
+		// Skip machine noise (transport status, Playwright code/snapshot echoes,
+		// accessibility-tree refs): dumping it verbatim once shipped a raw
+		// `### Ran Playwright code … [ref=e2]` snapshot as a geopolitical sitrep.
+		if agenttools.ToolOutputLacksReadableContent(summary) {
 			continue
 		}
 		if len(summary) > 200 {
@@ -57,6 +104,13 @@ func (l *Loop) synthesizeFromToolResults(session *Session) string {
 	}
 	return sb.String()
 }
+
+// unsynthesizableEvidenceFallback is the honest-limitation answer used when a
+// tool-using turn gathered only non-prose machine output (browser snapshots,
+// transport status) that cannot be synthesized. It is phrased so downstream
+// honest-refusal acceptance recognizes it as a grounded non-answer rather than a
+// fabrication.
+const unsynthesizableEvidenceFallback = "I reached the sources but couldn't extract readable content from them, so I can't give a grounded answer here. Try rephrasing, or point me at a specific source."
 
 func synthesizeArtifactWriteBlock(toolMsgs []llm.Message) string {
 	if len(toolMsgs) == 0 {

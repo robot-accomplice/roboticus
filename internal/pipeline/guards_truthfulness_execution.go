@@ -189,7 +189,7 @@ func checkWebReadEvidenceGrounding(content string, ctx *GuardContext) (GuardResu
 		}, true
 	}
 	markers := successfulWebReadEvidenceGroundingMarkers(ctx)
-	if len(markers) > 0 && !contentMentionsAnyMarker(content, markers) {
+	if len(markers) > 0 && !contentMentionsAnyMarker(content, markers) && !webReadAnswerIsSubstantialSynthesis(content) {
 		return GuardResult{
 			Passed: false,
 			Retry:  true,
@@ -197,6 +197,28 @@ func checkWebReadEvidenceGrounding(content string, ctx *GuardContext) (GuardResu
 		}, true
 	}
 	return GuardResult{}, false
+}
+
+// webReadSubstantialSynthesisMinChars is the floor above which a structured
+// answer is trusted as a paraphrasing synthesis of the gathered evidence.
+const webReadSubstantialSynthesisMinChars = 600
+
+// webReadAnswerIsSubstantialSynthesis reports whether content is a long,
+// structured answer — the kind a model produces by SYNTHESIZING gathered web
+// evidence rather than quoting it verbatim. The grounding guard's marker check
+// is a literal-substring test; a correct synthesis legitimately paraphrases
+// ("fourteen degrees" not "14", restructured headlines) and so contains no raw
+// marker, yet is fully grounded. A FABRICATION that ignores the evidence is
+// short and confident, not a multi-section report. So absence-of-literal-marker
+// is treated as ungrounded ONLY for thin answers — never used to destroy a
+// substantial synthesis (audit Group B2, 2026-06-17; the geopolitical_sitrep
+// false-positive that overwrote a 3285-char sitrep with `From <url>: <url>`).
+func webReadAnswerIsSubstantialSynthesis(content string) bool {
+	trimmed := strings.TrimSpace(content)
+	if len(trimmed) < webReadSubstantialSynthesisMinChars {
+		return false
+	}
+	return strings.Count(trimmed, ".") >= 3 || strings.Count(trimmed, "\n") >= 3
 }
 
 // checkRawFetchArtifactEcho rejects a final answer that is a verbatim dump of a

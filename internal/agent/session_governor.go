@@ -124,6 +124,7 @@ func (sg *SessionGovernor) CompactBeforeArchive(ctx context.Context, sessionID s
 	}
 
 	const preserveRecent = 4
+	const archiveSnippetCap = 120
 	if len(messages) <= preserveRecent {
 		// Nothing to compact — too few messages.
 		return nil
@@ -144,10 +145,9 @@ func (sg *SessionGovernor) CompactBeforeArchive(ctx context.Context, sessionID s
 	// Build a summary from the compacted messages.
 	var summaryParts []string
 	for _, m := range toCompact {
-		snippet := m.content
-		if len(snippet) > 120 {
-			snippet = snippet[:120] + "..."
-		}
+		// Rune-safe truncation: byte slicing m.content[:120] can split a
+		// multi-byte UTF-8 rune and corrupt the archived summary.
+		snippet := truncateRunes(m.content, archiveSnippetCap, "...")
 		summaryParts = append(summaryParts, fmt.Sprintf("[%s] %s", m.role, snippet))
 	}
 	summary := fmt.Sprintf("[compacted %d messages]\n%s",

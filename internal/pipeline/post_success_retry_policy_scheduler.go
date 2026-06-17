@@ -193,41 +193,20 @@ func contentMentionsSchedulerEvidence(content string, jobs []schedulerInventoryJ
 }
 
 func formatSchedulerInventoryOutcome(jobs []schedulerInventoryJobEvidence) string {
-	healthLike := make([]schedulerInventoryJobEvidence, 0, len(jobs))
-	distinct := make([]schedulerInventoryJobEvidence, 0, len(jobs))
-	for _, job := range jobs {
-		lower := strings.ToLower(job.Name + " " + job.Task)
-		if containsAnyMarker(lower, []string{"health", "check", "uptime", "memory", "disk", "service"}) {
-			healthLike = append(healthLike, job)
-		} else {
-			distinct = append(distinct, job)
-		}
-	}
-
+	// Surface the OBSERVED inventory only — do NOT assert a redundancy verdict.
+	// The prior version classified jobs by keyword-matching their NAMES against
+	// {"health","check",…} and concluded "partially redundant / consolidation
+	// candidates" from the names rather than the task payloads — manufacturing an
+	// analytic conclusion (the model's judgment-call domain, project Rule 5) that
+	// could override a correct model comparison. This recovery now reports the
+	// facts and leaves the verdict to the model (audit Group B4, 2026-06-17).
 	var b strings.Builder
-	if len(healthLike) >= 2 {
-		b.WriteString("Based on the observed cron inventory, the jobs are partially redundant, not identical. ")
-		b.WriteString("The health-check-like jobs ")
-		b.WriteString(formatSchedulerJobList(healthLike, 5))
-		b.WriteString(" overlap enough to be consolidation candidates")
-		if shared := sharedSchedulerSchedules(healthLike); shared != "" {
-			b.WriteString(" because they share schedule ")
-			b.WriteString(shared)
-		}
-		b.WriteString(". ")
-	} else {
-		b.WriteString("Based on the observed cron inventory, I do not see enough duplicated health-check evidence to call the whole set redundant. ")
+	b.WriteString("Observed cron inventory: ")
+	b.WriteString(formatSchedulerJobList(jobs, len(jobs)))
+	if shared := sharedSchedulerSchedules(jobs); shared != "" {
+		b.WriteString(fmt.Sprintf(". Some share schedule %s", shared))
 	}
-	if len(distinct) > 0 {
-		b.WriteString("The distinct jobs ")
-		b.WriteString(formatSchedulerJobList(distinct, 6))
-		b.WriteString(" should stay separate unless their task payloads are intentionally merged. ")
-	}
-	if len(healthLike) >= 2 {
-		b.WriteString("Several health-check-like jobs share a schedule; compare their task payloads and consolidate to one comprehensive check if they do the same work, keeping the distinct jobs separate.")
-	} else {
-		b.WriteString("Closure action: compare the observed task payloads before deleting anything; same schedule alone is not proof of duplicate work.")
-	}
+	b.WriteString(". Compare the task payloads above to decide whether any overlap; a shared schedule alone is not proof of duplicate work.")
 	return b.String()
 }
 
@@ -300,5 +279,14 @@ func formatInspectionListingOutcome(entries []string, ctx *GuardContext) string 
 	if len(entries) == 1 {
 		return fmt.Sprintf("I observed `%s` in %s.", entries[0], target)
 	}
-	return fmt.Sprintf("I observed `%s` and `%s` in %s.", entries[0], entries[1], target)
+	// Emit ALL observed entries, not just the first two: this recovery once
+	// replaced a fuller listing with a 2-item sentence, dropping information the
+	// model had correctly reported (audit Group B3). entries is already bounded by
+	// the evidence collector's cap.
+	quoted := make([]string, len(entries))
+	for i, e := range entries {
+		quoted[i] = "`" + e + "`"
+	}
+	return fmt.Sprintf("I observed %s and %s in %s.",
+		strings.Join(quoted[:len(quoted)-1], ", "), quoted[len(quoted)-1], target)
 }

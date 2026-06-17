@@ -61,14 +61,24 @@ Runners (all under `scripts/`):
 
 Model selection:
 
-- Release behavior soaks enforce an **intentional local model route**
-  (`SOAK_LOCAL_MODEL=ollama/<model>`); the harness refuses to inherit a cloud
-  primary. The model is the **benchmark-determined top local scorer**, not a
-  fixed pick — resolve it with `roboticus models suggest` (its recommended
-  primary) rather than defaulting.
-- The **weak-model-floor** calibration (a v1.2.0+ gate) additionally runs the
-  relevant scenarios on the weak local model (`ollama/phi4-mini`) to confirm the
-  floor lifts the weak model without regressing a strong model.
+- The **release behavior battery** (`run-agent-behavior-soak.py`, the
+  precondition-10 scorecard) runs on the **cloud strong model — DeepSeek**
+  (`deepseek/deepseek-v4-pro`), via `--allow-nonlocal-model --model
+  deepseek/deepseek-v4-pro` (env: `SOAK_ALLOW_NONLOCAL_MODEL=1` +
+  `SOAK_LOCAL_MODEL=deepseek/...`). This is the canonical release evidence route.
+  Do NOT force the battery onto a local model: a dense local model (e.g.
+  `qwen2.5:32b`) loses to the 300s inference deadline under host contention and
+  times out into honest fallbacks — a pure environment artifact, not a framework
+  result. The memory-grounding, prompt-compression, and adversarial runners use
+  the same DeepSeek route.
+  - Historical note: the harness code and an earlier version of this section
+    labeled cloud routes "diagnostic only" and enforced a local route. That was
+    corrected 2026-06-16 — DeepSeek IS the release behavioral evidence.
+- The **embedder** soak runs against the real semantic embedder (the bundled
+  sidecar; `nomic-embed-text` reachable), and the **weak-model-floor** calibration
+  is the one gate that intentionally runs the *weak local* model
+  (`ollama/phi4-mini`) to confirm the floor lifts it without regressing a strong
+  model.
 
 Closure obligations:
 

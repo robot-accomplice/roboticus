@@ -121,8 +121,11 @@ func synthesizePipelineResultFromToolObservations(session *Session) string {
 		if content == "" {
 			continue
 		}
-		if agenttools.OperationClassForName(msgs[i].Name) == agenttools.OperationWebRead &&
-			agenttools.WebReadOutputHasOnlyTransportStatus(content) {
+		// Skip non-prose machine noise (transport status, browser snapshots,
+		// Playwright echoes, accessibility refs): the same filter the loop's
+		// synthesizeFromToolResults uses, so neither synthesis layer fabricates an
+		// answer out of raw tool output (geopolitical_sitrep RCA, 2026-06-17).
+		if agenttools.ToolOutputLacksReadableContent(content) {
 			continue
 		}
 		if len(content) > 200 {

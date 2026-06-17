@@ -5640,7 +5640,7 @@
       this.navigate('tasks');
     },
 
-    _taskColumnLabels: { pending: 'Pending', in_progress: 'In Progress', done: 'Done', failed: 'Failed', cancelled: 'Cancelled', dismissed: 'Dismissed' },
+    _taskColumnLabels: { pending: 'Pending', in_progress: 'In Progress', done: 'Done', failed: 'Failed' },
     _taskTerminalStatuses: { done: 1, completed: 1, finished: 1, failed: 1, error: 1, cancelled: 1, canceled: 1, dismissed: 1 },
 
     _taskColLabel: function(status) { return this._taskColumnLabels[status] || (status ? status.charAt(0).toUpperCase() + status.slice(1).replace(/_/g, ' ') : 'Unknown'); },
@@ -5745,7 +5745,7 @@
         + '<div class="task-view-toggle">' + viewBtns + '</div>'
         + '<div class="task-toolbar-spacer"></div>'
         + srcSection
-        + '<div class="task-filter-group"><span class="task-filter-label">Completed</span>' + ageBtns + '</div>'
+        + '<div class="task-filter-group"><span class="task-filter-label">Show Done/Failed:</span>' + ageBtns + '</div>'
         + '<div class="task-count">' + shownCount + ' of ' + totalCount + '</div>'
         + '</div>';
     },
@@ -5764,7 +5764,8 @@
       var c = (status || 'unknown').toLowerCase();
       if (c === 'completed' || c === 'finished') c = 'done';
       if (c === 'error') c = 'failed';
-      if (c === 'canceled') c = 'cancelled';
+      // Four lifecycle columns only: cancelled/dismissed fold into Failed for now.
+      if (c === 'canceled' || c === 'cancelled' || c === 'dismissed') c = 'failed';
       return c;
     },
 
@@ -5793,21 +5794,11 @@
 
     _renderTasksKanban: function(tasks) {
       var self = this;
-      if (!tasks.length) return self._tasksEmpty();
-      // Core lifecycle columns are ALWAYS shown (even empty) so the board shape is
-      // stable. Terminal-exception columns (failed/cancelled/dismissed) and any
-      // unknown status appear only when present somewhere — but then in EVERY lane,
-      // so columns never appear/disappear between the two lanes.
-      var coreCols = ['pending', 'in_progress', 'done', 'failed'];
-      var extraOrder = ['cancelled', 'dismissed'];
-      var present = {};
-      tasks.forEach(function(t) {
-        var c = self._normTaskCol(t.status);
-        if (coreCols.indexOf(c) < 0) present[c] = true;
-      });
-      var columns = coreCols.slice();
-      extraOrder.forEach(function(c) { if (present[c]) columns.push(c); });
-      Object.keys(present).forEach(function(c) { if (columns.indexOf(c) < 0) columns.push(c); });
+      // Four fixed lifecycle columns, ALWAYS shown — even with zero tasks — so the
+      // board shape is stable and the lifecycle frame never disappears. _normTaskCol
+      // folds every status into one of these four (cancelled/dismissed → failed for
+      // now), so no task falls outside a column.
+      var columns = ['pending', 'in_progress', 'done', 'failed'];
 
       var lanes = [['agent_work', 'Agent Work'], ['durable', 'Durable']];
       var html = lanes.map(function(lane) {
@@ -5835,7 +5826,8 @@
         var body = minimized ? '' : '<div class="task-lane-cols">' + cols + '</div>';
         return '<div class="task-lane task-lane-' + lane[0] + ' task-lane-' + state + '">' + head + body + '</div>';
       }).join('');
-      return '<div class="task-kanban">' + html + '</div>';
+      var hint = tasks.length ? '' : '<div style="text-align:center;color:var(--muted);font-size:0.8rem;padding:1rem 0 0.25rem">No tasks yet — durable tasks (cron, revenue, agency) and the agent\'s work-output tasks land in these columns as they are created.</div>';
+      return '<div class="task-kanban">' + html + '</div>' + hint;
     },
 
     _renderTasksList: function(tasks) {
@@ -5848,7 +5840,7 @@
         return '<tr><td class="task-list-title">' + esc(t.title || '(untitled)') + '</td>'
           + '<td>' + esc(actor) + '</td>'
           + '<td class="task-list-summary">' + esc(summary) + '</td>'
-          + '<td><span class="task-status-pill task-status-' + esc((t.status || '').toLowerCase()) + '">' + esc(self._taskColLabel((t.status || '').toLowerCase())) + '</span></td>'
+          + '<td><span class="task-status-pill task-status-' + esc(self._normTaskCol(t.status)) + '">' + esc(self._taskColLabel(self._normTaskCol(t.status))) + '</span></td>'
           + '<td class="task-num">' + (t.priority || 0) + '</td>'
           + '<td>' + esc(self._taskTimeAgo(t.updated_at)) + '</td></tr>';
       }).join('');

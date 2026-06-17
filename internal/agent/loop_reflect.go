@@ -89,11 +89,44 @@ func (l *Loop) reflect(ctx context.Context, session *Session) (Action, error) {
 				session.AddAssistantMessageWithPhase(content, nil, "reflect")
 			}
 		}
+		recordReflectFinalized(ctx, "empty_synthesized_from_tools", session.LastAssistantContent())
 		return ActionFinish, nil
 	}
 
-	session.AddAssistantMessageWithPhase(scrubControlSentinels(resp.Content), nil, "reflect")
+	finalized := scrubControlSentinels(resp.Content)
+	session.AddAssistantMessageWithPhase(finalized, nil, "reflect")
+	recordReflectFinalized(ctx, "model_synthesis", finalized)
 	return ActionFinish, nil
+}
+
+// recordReflectFinalized is RCA instrumentation (Rule 14): it records that a
+// reflect phase committed a finalizable answer to the session, and a snippet of
+// it, so a later terminal-selection event can be compared against what reflect
+// actually produced. This is the diagnostic that distinguishes "the model's good
+// synthesis was committed but the loop returned something else" from "the
+// synthesis was never committed."
+func recordReflectFinalized(ctx context.Context, path, content string) {
+	obs := llm.InferenceObserverFromContext(ctx)
+	if obs == nil {
+		return
+	}
+	obs.RecordEvent("reflection_finalized", "ok",
+		"reflection committed a finalizable answer",
+		"The post-observation reflection phase produced a finalizable answer and committed it to the session as the turn's candidate final content.",
+		map[string]any{
+			"path":         path,
+			"content_len":  len(content),
+			"content_head": loopContentSnippet(content, 200),
+		})
+}
+
+// loopContentSnippet returns a bounded, single-line snippet for diagnostics.
+func loopContentSnippet(content string, max int) string {
+	s := strings.Join(strings.Fields(content), " ")
+	if len(s) > max {
+		return s[:max] + "…"
+	}
+	return s
 }
 
 // continueReflectionExecution records a structured continuation artifact and

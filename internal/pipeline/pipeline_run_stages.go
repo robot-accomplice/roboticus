@@ -236,4 +236,16 @@ func (p *Pipeline) stageTurnCreation(ctx context.Context, pc *pipelineContext) {
 	if turnErr != nil {
 		log.Warn().Err(turnErr).Str("turn", pc.turnID).Msg("turn creation failed, continuing")
 	}
+	// Key the diagnostics recorder to this turn as soon as the turn id exists, so
+	// EVERY flush path persists its trail. storeTurnDiagnostics drops the whole
+	// summary when turn_id is unset; direct stages (filesystem count, artifact,
+	// architecture inspection, …) flush without going through stagePostInference,
+	// so without this their diagnostic trail was silently discarded — which left
+	// the direct-count turn trail-less and made the durable-history-drop RCA
+	// harder. The normal path re-sets these idempotently.
+	if pc.dr != nil {
+		pc.dr.SetSummaryField("session_id", pc.session.ID)
+		pc.dr.SetSummaryField("turn_id", pc.turnID)
+		pc.dr.SetSummaryField("channel", pc.cfg.ChannelLabel)
+	}
 }

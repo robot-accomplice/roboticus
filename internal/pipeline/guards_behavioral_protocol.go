@@ -4,6 +4,8 @@ package pipeline
 import (
 	"regexp"
 	"strings"
+
+	agenttools "roboticus/internal/agent/tools"
 )
 
 // --- PerspectiveGuard (Wave 8, #78) ---
@@ -146,6 +148,13 @@ func (g *InternalProtocolGuard) Check(content string) GuardResult {
 			Reason: "hallucinated tool-proof marker leaked into assistant output",
 		}
 	}
+	if containsBrowserAccessibilitySnapshotLeak(content) {
+		return GuardResult{
+			Passed: false,
+			Retry:  true,
+			Reason: "raw browser accessibility-snapshot ref leaked outside a fenced code block",
+		}
+	}
 	modified := content
 	for _, marker := range internalProtocolMarkers {
 		if strings.Contains(modified, marker) {
@@ -195,6 +204,7 @@ var rawToolCallPattern = regexp.MustCompile(`(?i)\b(?:tool_?calls?|function_call
 var rawToolProtocolSentinelPattern = regexp.MustCompile(`(?i)<\|/?tool_?calls?\|>`)
 var toolShapedXMLTagPattern = regexp.MustCompile(`(?i)</?\s*[a-z0-9_:-]*(?:tool|search|query|fetch|read|write|list|get|invoke|execute|run|command|browser|http|bash)[a-z0-9_:-]*(?:\s|>|/)`)
 var hallucinatedToolProofMarkerPattern = regexp.MustCompile(`(?i)\[(?:artifact-write|file-write|filesystem|tool)[^\]\n]{0,80}\b(?:tool\s+)?invoked[^\]\n]*\]`)
+
 var boundaryMarkerPlaceholderPattern = regexp.MustCompile(`(?i)\[BOUNDARY:[^\]\s]*\]`)
 
 func containsInternalExecutionStateLeak(content string) bool {
@@ -228,6 +238,16 @@ func containsToolShapedXMLTagOutsideCodeBlock(content string) bool {
 
 func containsHallucinatedToolProofMarkerOutsideCodeBlock(content string) bool {
 	return hallucinatedToolProofMarkerPattern.MatchString(stripFencedCodeBlocks(content))
+}
+
+// containsBrowserAccessibilitySnapshotLeak reports whether a Playwright
+// accessibility-snapshot ref (`[ref=eN]`) leaks into user-facing PROSE (refs the
+// model legitimately quotes inside a fenced block are allowed). The ref pattern
+// is the single agenttools predicate; the fence-stripping is this guard's job.
+// RCA: v1.2.0 geopolitical_sitrep — the model echoed "generic [ref=e2]" from a
+// raw browser snapshot into the final answer.
+func containsBrowserAccessibilitySnapshotLeak(content string) bool {
+	return agenttools.ContainsBrowserAccessibilityRef(stripFencedCodeBlocks(content))
 }
 
 func containsSelectedToolXMLTagOutsideCodeBlock(content string, selectedToolNames []string) bool {

@@ -23,7 +23,13 @@ func oneSentenceCorrectionOutcomeForGuardExhaustion(result ApplyResult, ctx *Gua
 	if file == "" {
 		return "", false
 	}
-	return "The corrected section framing points to the release-procedure release behavior section as most relevant, and I observed `" + file + "` in docs/testing.", true
+	// Report only what was OBSERVED — the prior version asserted an editorial
+	// verdict ("the release-procedure release behavior section as most relevant")
+	// that is not derived from the turn's evidence, a canned claim presented as
+	// the model's. Surface the observed file in one sentence; if that does not
+	// satisfy the correction, the turn falls through to the honest blocker rather
+	// than shipping a fabricated verdict (audit Group B6, 2026-06-17).
+	return "I observed `" + file + "` in docs/testing.", true
 }
 
 func firstMarkdownEvidenceName(ctx *GuardContext) string {

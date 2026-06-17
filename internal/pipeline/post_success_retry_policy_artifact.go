@@ -116,8 +116,11 @@ func projectReplyOnlyLiteralResult(content string, ctx *GuardContext) (string, b
 	if literal == "" {
 		return "", false
 	}
-	trimmed := strings.Trim(strings.TrimSpace(content), " \t\r\n.!,;:\"'`")
-	if strings.EqualFold(trimmed, literal) && !strings.Contains(strings.TrimSpace(content), "\n") {
+	// A reply-only-literal contract must ship EXACTLY the literal. Only an already-exact
+	// answer needs no projection; any recognizable drift (trailing punctuation like
+	// "READY.", case like "ready", surrounding whitespace, or extra prose) is projected
+	// to the exact literal so downstream exact-match consumers see the bare token.
+	if strings.TrimSpace(content) == literal {
 		return "", false
 	}
 	return literal, true

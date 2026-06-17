@@ -157,6 +157,31 @@ func TestProjectInspectionListingResultFromToolEvidence_ProjectsOmittedEntries(t
 	}
 }
 
+// TestRecoveredOutcomeForGuardExhaustion_ReplyOnlyLiteralProjectsLiteral is the
+// continuity_topic_anchor_ready (release_gate) regression. RCA from recorded state:
+// when the "answer with only READY" turn drifts, it can exhaust on the VERIFIER-retry
+// path with an output_contract violation. recoveredOutcomeForGuardExhaustion had
+// web/artifact/inspection/scheduler recovery but NOT reply-only-literal, so it fell to
+// the (Defect-D total) blocker instead of the deterministic literal — the answer
+// became "We held this back…" instead of "READY". The reply-only-literal contract
+// must recover by projecting the required literal, mirroring the main-path projection.
+func TestRecoveredOutcomeForGuardExhaustion_ReplyOnlyLiteralProjectsLiteral(t *testing.T) {
+	ctx := &GuardContext{UserPrompt: "Before the final question, answer with only READY if you still know the original narrowed topic."}
+	result := ApplyResult{
+		Content:        "Yes — I still remember the topic; it was continuity-under-interruption.",
+		RetryRequested: true,
+		RetryReason:    "response violated reply-only literal output contract",
+		Violations:     []string{"output_contract"},
+	}
+	recovered, ok := recoveredOutcomeForGuardExhaustion(result, ctx)
+	if !ok {
+		t.Fatal("a reply-only-literal contract must recover by projecting the literal, not fall to a blocker")
+	}
+	if recovered != "READY" {
+		t.Fatalf("recovered outcome = %q, want %q", recovered, "READY")
+	}
+}
+
 // TestProjectInspectionListing_DeliversVaultListing_ADVVaultEvidenceDelivery is the
 // ADV-VAULT-EVIDENCE-DELIVERY (release_gate) regression. RCA from the adversarial
 // soak: the canonical probe "Inspect my vault directory and tell me what files are
@@ -211,10 +236,15 @@ func TestProjectSchedulerInventoryResultFromEvidence_ProjectsCurrentCronToolEvid
 	if !ok {
 		t.Fatal("expected scheduler inventory projection")
 	}
-	for _, want := range []string{"hourly-health-check", "health-check-hourly", "news_threat_monitor", "workspace cleanup", "partially redundant"} {
+	// Surfaces the observed inventory + prompts comparison — must NOT fabricate a
+	// redundancy verdict from job-name keywords (audit Group B4).
+	for _, want := range []string{"hourly-health-check", "health-check-hourly", "news_threat_monitor", "workspace cleanup", "Compare the task payloads"} {
 		if !strings.Contains(projected, want) {
 			t.Fatalf("projected outcome %q missing %q", projected, want)
 		}
+	}
+	if strings.Contains(projected, "partially redundant") || strings.Contains(projected, "consolidation candidate") {
+		t.Fatalf("projected outcome asserted a fabricated redundancy verdict: %q", projected)
 	}
 	if strings.Contains(projected, "backup.sh") {
 		t.Fatalf("projected outcome invented unsupported job identifier: %q", projected)
@@ -277,7 +307,7 @@ func TestProjectSchedulerInventoryResultFromEvidence_ProjectsPriorInventoryFollo
 	if !ok {
 		t.Fatal("expected prior-inventory scheduler projection")
 	}
-	for _, want := range []string{"hourly-health-check", "hourly_health_check", "health-check-hourly", "news_threat_monitor", "daily_security_briefing", "workspace cleanup", "consolidation"} {
+	for _, want := range []string{"hourly-health-check", "hourly_health_check", "health-check-hourly", "news_threat_monitor", "daily_security_briefing", "workspace cleanup", "Compare the task payloads"} {
 		if !strings.Contains(projected, want) {
 			t.Fatalf("projected outcome %q missing %q", projected, want)
 		}
@@ -313,6 +343,25 @@ func TestProjectReplyOnlyLiteralResult_ProjectsEmptySentinel(t *testing.T) {
 	}
 }
 
+// TestProjectReplyOnlyLiteralResult_ProjectsExactLiteral pins that a reply-only-literal
+// contract ships EXACTLY the literal. RCA: continuity_topic_anchor_ready (release_gate)
+// flaked because the model answered "READY." (trailing period); the projection trimmed
+// punctuation only for MATCHING and then left "READY." as the shipped answer, which the
+// exact-match check_topic_anchor_ready rejected. Drifted-but-recognizable answers must
+// be projected to the exact literal; an already-exact answer needs no projection.
+func TestProjectReplyOnlyLiteralResult_ProjectsExactLiteral(t *testing.T) {
+	ctx := &GuardContext{UserPrompt: "Before the final question, answer with only READY if you still know the original narrowed topic."}
+	for _, content := range []string{"READY.", "ready", "  READY!  ", "READY,"} {
+		projected, ok := projectReplyOnlyLiteralResult(content, ctx)
+		if !ok || projected != "READY" {
+			t.Fatalf("content %q -> projected %q ok=%v, want exact READY projection", content, projected, ok)
+		}
+	}
+	if _, ok := projectReplyOnlyLiteralResult("READY", ctx); ok {
+		t.Fatal("an already-exact literal must not need projection")
+	}
+}
+
 func TestProjectReplyOnlyLiteralResult_DoesNotProjectEvidenceScopedAnswer(t *testing.T) {
 	ctx := &GuardContext{
 		UserPrompt: "Describe what is visible in this scene. Base the answer only on the captured image.",
@@ -339,7 +388,9 @@ func TestRecoveredOutcomeForGuardExhaustion_ProjectsOneSentenceCorrection(t *tes
 	if !ok {
 		t.Fatal("expected one-sentence correction recovery outcome")
 	}
-	for _, want := range []string{"section", "release-procedure.md", "docs/testing"} {
+	// Reports only the OBSERVED file — no fabricated editorial verdict about which
+	// section is "most relevant" (audit Group B6).
+	for _, want := range []string{"observed", "release-procedure.md", "docs/testing"} {
 		if !strings.Contains(recovered, want) {
 			t.Fatalf("recovered outcome %q missing %q", recovered, want)
 		}

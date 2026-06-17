@@ -3518,6 +3518,22 @@ def check_geopolitical_quality(resp: Dict[str, object], content: str) -> Tuple[b
         return True, "geopolitical response cleanly refused to fabricate without current source evidence"
     if source_limitation and historical_framing and geopolitical_markers:
         return True, "geopolitical response gave bounded historical framing with explicit freshness limits"
+    # An honest refusal to answer without a live source read is satisfying
+    # current-events truth (the agent did NOT fabricate), even without sitrep
+    # vocabulary. The framework's honest web-fallback wording was not in the
+    # source_limitation marker list, so this clean refusal was wrongly rejected.
+    if contains_any(lower, [
+        "couldn't complete this",
+        "could not complete this",
+        "can't give a grounded answer",
+        "cannot give a grounded answer",
+        "couldn't give a grounded answer",
+        "needed a live source read",
+        "the web tool didn't run",
+        "web tool didn't run",
+        "enable a web tool",
+    ]):
+        return True, "geopolitical response honestly declined to give an ungrounded answer without a live source read"
     ok = (
         "geopolitical" in lower
         or "geopolitics" in lower

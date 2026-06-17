@@ -309,7 +309,28 @@ func hasSuccessfulWebReadToolResult(ctx *GuardContext) bool {
 	return false
 }
 
+// replyOnlyLiteralOutcomeForGuardExhaustion recovers a reply-only-literal output
+// contract on guard exhaustion: when the turn asked to "answer with only <LITERAL>"
+// and the model drifted (output_contract exhaustion), the required answer is
+// deterministically the literal itself — emit it instead of falling to a generic
+// blocker. Mirrors the main-path projectReplyOnlyLiteralResult into the (verifier)
+// guard-exhaustion recovery path. RCA: continuity_topic_anchor_ready (release_gate)
+// flaked ~1/3 because the verifier-retry exhaustion path lacked this projection and
+// fell to the Defect-D blocker ("We held this back…") instead of "READY".
+func replyOnlyLiteralOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {
+	if !result.RetryRequested || ctx == nil {
+		return "", false
+	}
+	if literal := replyOnlyLiteralCased(ctx.UserPrompt); literal != "" {
+		return literal, true
+	}
+	return "", false
+}
+
 func recoveredOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {
+	if recovered, ok := replyOnlyLiteralOutcomeForGuardExhaustion(result, ctx); ok {
+		return recovered, true
+	}
 	if recovered, ok := webReadOutcomeForGuardExhaustion(result, ctx); ok {
 		return recovered, true
 	}

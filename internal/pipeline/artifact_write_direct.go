@@ -126,7 +126,7 @@ func (p *Pipeline) stageArtifactWriteDirect(ctx context.Context, pc *pipelineCon
 	out := fmt.Sprintf("Created `%s` with the exact content you specified (typed artifact-write proof recorded).", intent.Path)
 	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
 	p.storeTurnDiagnostics(ctx, pc.dr)
-	p.persistDirectAssistantMessage(ctx, pc.session, out)
+	// Assistant reply is persisted centrally in Run via persistDirectStageReply.
 	p.tasks.Complete(pc.taskID)
 	return p.guardOutcome(pc.cfg, pc.session, &Outcome{
 		SessionID: pc.session.ID,

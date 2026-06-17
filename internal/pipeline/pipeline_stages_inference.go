@@ -4,11 +4,8 @@ package pipeline
 import (
 	"context"
 	"roboticus/internal/core"
-	"roboticus/internal/db"
 	"strings"
 	"time"
-
-	"github.com/rs/zerolog/log"
 )
 
 // runStandardInference executes the full ReAct loop via the ToolExecutor interface.
@@ -135,15 +132,16 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 // ~120-line function cap).
 func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, session *Session, result, msgID, turnID string, turns int, guardRetried bool, finalGuardResult ApplyResult, tr *TraceRecorder, dr *TurnDiagnosticsRecorder) (*Outcome, error) {
 	// Store assistant response with topic tag (matching Rust: append_message_with_topic).
-	assistantMsgID := db.NewID()
+	// Route through the single persist seam (non-cancellable ctx so a disconnect
+	// can't drop it). On failure, RECORD LOUDLY (assistant_persist_failed
+	// diagnostic) but still DELIVER the answer — failing the turn here would
+	// discard a correct answer the user is owed, the opposite of answer fidelity.
+	// The user-message INSERT aborts the turn pre-work; this is post-work, so the
+	// failure is surfaced in the trail, not used to throw the answer away
+	// (audit Group A, 2026-06-17; replaces the prior silent log-and-continue).
 	topicTag := p.deriveTopicTag(session, result)
-	_, storeErr := p.store.ExecContext(ctx,
-		`INSERT INTO session_messages (id, session_id, role, content, topic_tag)
-		 VALUES (?, ?, 'assistant', ?, ?)`,
-		assistantMsgID, session.ID, result, topicTag,
-	)
-	if storeErr != nil {
-		log.Error().Err(storeErr).Str("session", session.ID).Msg("failed to store assistant message")
+	if _, storeErr := p.persistAssistantMessage(ctx, session, result, topicTag); storeErr != nil {
+		p.recordAssistantPersistFailed(ctx, dr, session, result, storeErr)
 	}
 
 	// Update turn record with inference metadata.
@@ -202,6 +200,8 @@ func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, ses
 			map[string]any{
 				"react_turns":      turns,
 				"guard_violations": params.GuardViolations,
+				"selected_head":    diagSnippet(result, 200),
+				"selected_len":     len(result),
 			},
 		)
 		p.storeTurnDiagnostics(ctx, dr)

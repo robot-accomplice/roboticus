@@ -4,9 +4,11 @@ package pipeline
 import (
 	"context"
 	"fmt"
+	"strings"
+
+	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
-	"strings"
 
 	"github.com/rs/zerolog/log"
 )
@@ -113,7 +115,7 @@ func (p *Pipeline) executeVerifierRetry(ctx context.Context, cfg Config, session
 		Str("session", session.ID).
 		Str("issues", verifyResult.RetryMessage()).
 		Msg("verifier requested retry")
-	session.AddSystemMessage(retryPlan.Message)
+	session.AddSystemMessage(anchorVerifierRetryToCurrentRequest(verifyCtx.UserPrompt, retryPlan.Message))
 	retryContent, retryTurns, retryErr := p.executor.RunLoop(ctx, session)
 	if retryErr != nil {
 		// Fail loud, not a debug-swallow: this retry error frequently carries a
@@ -283,9 +285,11 @@ func (p *Pipeline) recoverVerifierFromEvidence(ctx context.Context, session *Ses
 			"verifier retry replaced by typed evidence recovery",
 			"The verifier identified a proof gap, but the runtime already had typed evidence that could deterministically satisfy or fail-close the obligation, so the pipeline avoided another model repair attempt.",
 			map[string]any{
-				"issues":      verifyResult.RetryMessage(),
-				"issue_codes": verifySummary.IssueCodes,
-				"reason":      verifyRetryDisposition.Reason,
+				"issues":        verifyResult.RetryMessage(),
+				"issue_codes":   verifySummary.IssueCodes,
+				"reason":        verifyRetryDisposition.Reason,
+				"selected_head": diagSnippet(result, 200),
+				"selected_len":  len(result),
 			},
 		)
 		p.storeTurnDiagnostics(ctx, dr)
@@ -299,15 +303,22 @@ func (p *Pipeline) recoverVerifierFromEvidence(ctx context.Context, session *Ses
 // returning the chosen result plus the finalized outcome/err. Extracted
 // verbatim from executeVerifierRetry (~120-line function cap).
 func (p *Pipeline) handleVerifierRetryGuardExhaustion(ctx context.Context, cfg Config, session *Session, result, msgID, turnID string, turns int, guardRetried bool, finalGuardResult ApplyResult, guardCtx *GuardContext, tr *TraceRecorder, dr *TurnDiagnosticsRecorder) (string, *Outcome, error) {
-	if recovered, ok := recoveredOutcomeForGuardExhaustion(finalGuardResult, guardCtx); ok {
+	previous := result
+	// Decline a recovery that is raw machine noise — ship the honest blocker
+	// instead of a degenerate answer over the withheld one (audit Group C).
+	if recovered, ok := recoveredOutcomeForGuardExhaustion(finalGuardResult, guardCtx); ok && !agenttools.ToolOutputLacksReadableContent(recovered) {
 		result = recovered
 		if dr != nil {
 			dr.RecordEvent("verifier_retry_guard_recovered_outcome", "ok",
 				"verifier retry guard exhaustion recovered from typed evidence",
 				"The verifier-requested retry still violated a hard guard contract, but the runtime had concrete typed evidence and emitted a grounded recovery answer instead of a generic terminal failure.",
 				map[string]any{
-					"violations":   finalGuardResult.Violations,
-					"retry_reason": finalGuardResult.RetryReason,
+					"violations":         finalGuardResult.Violations,
+					"retry_reason":       finalGuardResult.RetryReason,
+					"recovered_head":     diagSnippet(recovered, 200),
+					"recovered_len":      len(recovered),
+					"previous_head":      diagSnippet(previous, 200),
+					"selection_diverged": strings.TrimSpace(recovered) != strings.TrimSpace(previous),
 				},
 			)
 			p.storeTurnDiagnostics(ctx, dr)

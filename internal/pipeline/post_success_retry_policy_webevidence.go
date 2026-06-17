@@ -80,6 +80,23 @@ func firstWebEvidenceSummaryLine(output string) string {
 			agenttools.WebReadTransportMetadataLine(lower) {
 			continue
 		}
+		// A bare URL is a link, not evidence content. Treating it as the evidence
+		// summary made the grounding guard demand the answer quote a raw URL — which
+		// a synthesized sitrep paraphrases away — and made the recovery ship a
+		// degenerate `From <url>: <url>` answer over a good 3285-char synthesis
+		// (geopolitical_sitrep RCA, 2026-06-17). Fall through to the next line.
+		if isBareURLLine(line, lower) {
+			continue
+		}
+		// Machine noise (browser accessibility refs [ref=eN], Playwright echoes,
+		// transport status, "Waited for N") is never a usable evidence summary;
+		// selecting it once shipped `From <url>: generic [ref=e2]` as the answer.
+		// This is the single filter applied at every web-read recovery sink, so the
+		// projector itself is clean rather than relying on a downstream re-guard
+		// (audit Group C, 2026-06-17).
+		if agenttools.ToolOutputLacksReadableContent(line) {
+			continue
+		}
 		line = strings.TrimRight(line, " \t.")
 		// Raw HTML must never reach the user: reduce a markup-bearing line to its
 		// readable text before it becomes user-facing evidence (clean-web-value
@@ -96,6 +113,16 @@ func firstWebEvidenceSummaryLine(output string) string {
 		return line
 	}
 	return ""
+}
+
+// isBareURLLine reports whether a line is just a URL (a single token beginning
+// with http:// or https://), with no surrounding prose. Such a line is a link,
+// not synthesizable evidence content.
+func isBareURLLine(line, lower string) bool {
+	if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
+		return false
+	}
+	return len(strings.Fields(line)) == 1
 }
 
 func webEvidenceSummaryLineHasValue(line string) bool {
