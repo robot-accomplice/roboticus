@@ -94,8 +94,8 @@ func requireAuthority(s *Session, required core.AuthorityLevel) *Outcome {
 	}
 	var levelName string
 	switch required {
-	case core.AuthorityCreator:
-		levelName = "creator"
+	case core.AuthorityOperator:
+		levelName = "operator"
 	case core.AuthorityPeer:
 		levelName = "peer"
 	default:
@@ -243,9 +243,9 @@ func (h *BotCommandHandler) cmdModel(_ context.Context, args string, s *Session)
 		}, nil
 	}
 
-	// Set or reset: requires Creator authority (checked before llmSvc nil check
+	// Set or reset: requires Operator authority (checked before llmSvc nil check
 	// so authority denial is always surfaced, even in tests without a service).
-	if denial := requireAuthority(s, core.AuthorityCreator); denial != nil {
+	if denial := requireAuthority(s, core.AuthorityOperator); denial != nil {
 		return denial, nil
 	}
 

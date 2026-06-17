@@ -37,3 +37,37 @@ func TestBuildSchema_MarksEmbeddingFieldsCritical(t *testing.T) {
 		t.Fatal("agent.name should not be Critical")
 	}
 }
+
+// The top human authority was renamed Creator -> Operator. Existing
+// roboticus.toml files still carry the legacy "Creator" value, so the schema
+// must keep "Creator" as an accepted enum alias alongside the canonical
+// "Operator". This test fails if either value is dropped from any authority
+// config field, which would break backward-compat for an old config.
+func TestKnownEnums_AuthorityKeepsCreatorAliasAndOperatorCanonical(t *testing.T) {
+	authorityFields := []string{
+		"security.allowlist_authority",
+		"security.trusted_authority",
+		"security.api_authority",
+	}
+	for _, path := range authorityFields {
+		enums, ok := knownEnums[path]
+		if !ok {
+			t.Fatalf("knownEnums missing authority field %q", path)
+		}
+		hasOperator, hasCreator := false, false
+		for _, v := range enums {
+			switch v {
+			case "Operator":
+				hasOperator = true
+			case "Creator":
+				hasCreator = true
+			}
+		}
+		if !hasOperator {
+			t.Errorf("%q must accept canonical \"Operator\"; got %v", path, enums)
+		}
+		if !hasCreator {
+			t.Errorf("%q must keep \"Creator\" as a backward-compat alias; got %v", path, enums)
+		}
+	}
+}

@@ -228,7 +228,7 @@ type SecurityConfig struct {
 	APIAuthority         string   `json:"api_authority,omitempty" toml:"api_authority" mapstructure:"api_authority"`
 	SandboxRequired      bool     `json:"sandbox_required" toml:"sandbox_required" mapstructure:"sandbox_required"`
 	ScriptFsConfinement  bool     `json:"script_fs_confinement" toml:"script_fs_confinement" mapstructure:"script_fs_confinement"` // Confine scripts to workspace directory
-	// TrustedSenderIDs lists sender/chat IDs that receive Creator authority via
+	// TrustedSenderIDs lists sender/chat IDs that receive Operator authority via
 	// the SecurityClaim resolver's TrustedAuthority grant. Matches Rust's
 	// channels.trusted_sender_ids configuration.
 	TrustedSenderIDs []string `json:"trusted_sender_ids,omitempty" toml:"trusted_sender_ids" mapstructure:"trusted_sender_ids"`

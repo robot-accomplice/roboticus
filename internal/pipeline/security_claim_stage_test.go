@@ -31,8 +31,8 @@ func TestStageAuthority_AttachesResolvedSecurityClaimToSessionAndTrace(t *testin
 	if pc.session.SecurityClaim == nil {
 		t.Fatal("expected security claim on session")
 	}
-	if got := pc.session.SecurityClaim.Authority; got != core.AuthorityCreator {
-		t.Fatalf("authority = %s, want %s", got, core.AuthorityCreator)
+	if got := pc.session.SecurityClaim.Authority; got != core.AuthorityOperator {
+		t.Fatalf("authority = %s, want %s", got, core.AuthorityOperator)
 	}
 	if got := pc.session.SecurityClaim.Channel; got != "telegram" {
 		t.Fatalf("channel = %q, want telegram", got)
@@ -40,8 +40,8 @@ func TestStageAuthority_AttachesResolvedSecurityClaimToSessionAndTrace(t *testin
 	if got := pc.session.SecurityClaim.SenderID; got != "sender-1" {
 		t.Fatalf("sender id = %q, want sender-1", got)
 	}
-	if pc.session.Authority != core.AuthorityCreator {
-		t.Fatalf("session authority = %s, want %s", pc.session.Authority, core.AuthorityCreator)
+	if pc.session.Authority != core.AuthorityOperator {
+		t.Fatalf("session authority = %s, want %s", pc.session.Authority, core.AuthorityOperator)
 	}
 
 	trace := pc.tr.Finish("turn-1", "channel")
@@ -51,8 +51,8 @@ func TestStageAuthority_AttachesResolvedSecurityClaimToSessionAndTrace(t *testin
 			continue
 		}
 		authSpanFound = true
-		if got := span.Metadata["authority"]; got != core.AuthorityCreator.String() {
-			t.Fatalf("trace authority annotation = %v, want %s", got, core.AuthorityCreator)
+		if got := span.Metadata["authority"]; got != core.AuthorityOperator.String() {
+			t.Fatalf("trace authority annotation = %v, want %s", got, core.AuthorityOperator)
 		}
 		rawSources, _ := span.Metadata["claim_sources"].(string)
 		if !strings.Contains(rawSources, core.ClaimSourceChannelAllowList.String()) {
@@ -67,7 +67,7 @@ func TestStageAuthority_AttachesResolvedSecurityClaimToSessionAndTrace(t *testin
 	}
 }
 
-func TestStageAuthority_ThreatCautionDowngradesCreatorClaim(t *testing.T) {
+func TestStageAuthority_ThreatCautionDowngradesOperatorClaim(t *testing.T) {
 	pipe := New(PipelineDeps{})
 	pc := &pipelineContext{
 		cfg:           PresetAPI(),

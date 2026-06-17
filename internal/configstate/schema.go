@@ -51,12 +51,15 @@ var knownEnums = map[string][]string{
 	"models.routing.mode":             {"primary", "fallback", "auto", "routed", "metascore"},
 	"session.scope_mode":              {"agent", "peer", "group"},
 	"security.threat_caution_ceiling": {"low", "medium", "high", "critical"},
-	"security.allowlist_authority":    {"None", "Peer", "Operator", "Creator"},
-	"security.trusted_authority":      {"None", "Peer", "Operator", "Creator"},
-	"security.api_authority":          {"None", "Peer", "Operator", "Creator"},
-	"context_budget.channel_minimum":  {"L0", "L1", "L2", "L3"},
-	"yield.protocol":                  {"aave", "compound"},
-	"yield.chain":                     {"base", "ethereum", "polygon"},
+	// "Operator" is the canonical top human-authority value. "Creator" is
+	// retained as a backward-compat alias for existing roboticus.toml files
+	// written before the Creator->Operator rename; do not remove it.
+	"security.allowlist_authority":   {"None", "Peer", "Operator", "Creator"},
+	"security.trusted_authority":     {"None", "Peer", "Operator", "Creator"},
+	"security.api_authority":         {"None", "Peer", "Operator", "Creator"},
+	"context_budget.channel_minimum": {"L0", "L1", "L2", "L3"},
+	"yield.protocol":                 {"aave", "compound"},
+	"yield.chain":                    {"base", "ethereum", "polygon"},
 }
 
 var modelPolicyReasonCodes = []string{

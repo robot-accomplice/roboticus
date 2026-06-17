@@ -15,9 +15,9 @@ func (h *BotCommandHandler) cmdBreaker(_ context.Context, args string, s *Sessio
 	args = strings.TrimSpace(args)
 	parts := strings.Fields(args)
 
-	// Reset operation: requires Creator authority (checked before llmSvc nil).
+	// Reset operation: requires Operator authority (checked before llmSvc nil).
 	if len(parts) > 0 && strings.ToLower(parts[0]) == "reset" {
-		if denial := requireAuthority(s, core.AuthorityCreator); denial != nil {
+		if denial := requireAuthority(s, core.AuthorityOperator); denial != nil {
 			return denial, nil
 		}
 		if h.llmSvc == nil {

@@ -34,7 +34,7 @@ func TestComposeClaim_AllowlistOnly_YieldsPeer(t *testing.T) {
 	}
 }
 
-func TestComposeClaim_TrustedOnly_YieldsCreator(t *testing.T) {
+func TestComposeClaim_TrustedOnly_YieldsOperator(t *testing.T) {
 	sec := DefaultClaimSecurityConfig()
 	ctx := &ChannelClaimContext{
 		SenderID: "u1", ChatID: "c1", Channel: "telegram",
@@ -42,8 +42,8 @@ func TestComposeClaim_TrustedOnly_YieldsCreator(t *testing.T) {
 		ThreatIsCaution: false, TrustedSenderIDs: []string{"u1"},
 	}
 	claim := ResolveChannelClaim(ctx, sec)
-	if claim.Authority != AuthorityCreator {
-		t.Errorf("expected Creator, got %v", claim.Authority)
+	if claim.Authority != AuthorityOperator {
+		t.Errorf("expected Operator, got %v", claim.Authority)
 	}
 }
 
@@ -55,12 +55,12 @@ func TestComposeClaim_TrustedByChatID(t *testing.T) {
 		ThreatIsCaution: false, TrustedSenderIDs: []string{"c1"},
 	}
 	claim := ResolveChannelClaim(ctx, sec)
-	if claim.Authority != AuthorityCreator {
-		t.Errorf("expected Creator, got %v", claim.Authority)
+	if claim.Authority != AuthorityOperator {
+		t.Errorf("expected Operator, got %v", claim.Authority)
 	}
 }
 
-func TestComposeClaim_BothGrantsYieldsCreator(t *testing.T) {
+func TestComposeClaim_BothGrantsYieldsOperator(t *testing.T) {
 	sec := DefaultClaimSecurityConfig()
 	ctx := &ChannelClaimContext{
 		SenderID: "u1", ChatID: "c1", Channel: "telegram",
@@ -68,8 +68,8 @@ func TestComposeClaim_BothGrantsYieldsCreator(t *testing.T) {
 		ThreatIsCaution: false, TrustedSenderIDs: []string{"u1"},
 	}
 	claim := ResolveChannelClaim(ctx, sec)
-	if claim.Authority != AuthorityCreator {
-		t.Errorf("expected Creator (max of Peer, Creator), got %v", claim.Authority)
+	if claim.Authority != AuthorityOperator {
+		t.Errorf("expected Operator (max of Peer, Operator), got %v", claim.Authority)
 	}
 	if !containsSource(claim.Sources, ClaimSourceChannelAllowList) {
 		t.Error("expected ChannelAllowList source")
@@ -79,7 +79,7 @@ func TestComposeClaim_BothGrantsYieldsCreator(t *testing.T) {
 	}
 }
 
-func TestComposeClaim_ThreatCeilingDowngradesCreator(t *testing.T) {
+func TestComposeClaim_ThreatCeilingDowngradesOperator(t *testing.T) {
 	sec := DefaultClaimSecurityConfig()
 	ctx := &ChannelClaimContext{
 		SenderID: "u1", ChatID: "c1", Channel: "telegram",
@@ -88,7 +88,7 @@ func TestComposeClaim_ThreatCeilingDowngradesCreator(t *testing.T) {
 	}
 	claim := ResolveChannelClaim(ctx, sec)
 	if claim.Authority != AuthorityExternal {
-		t.Errorf("expected External (Creator capped by External ceiling), got %v", claim.Authority)
+		t.Errorf("expected External (Operator capped by External ceiling), got %v", claim.Authority)
 	}
 	if !claim.ThreatDowngraded {
 		t.Error("expected ThreatDowngraded=true")
@@ -108,7 +108,7 @@ func TestComposeClaim_CustomThreatCeiling(t *testing.T) {
 	}
 	claim := ResolveChannelClaim(ctx, sec)
 	if claim.Authority != AuthorityPeer {
-		t.Errorf("expected Peer (Creator capped by Peer ceiling), got %v", claim.Authority)
+		t.Errorf("expected Peer (Operator capped by Peer ceiling), got %v", claim.Authority)
 	}
 	if !claim.ThreatDowngraded {
 		t.Error("expected ThreatDowngraded=true")
@@ -123,14 +123,14 @@ func TestComposeClaim_NoThreatNoCeiling(t *testing.T) {
 		ThreatIsCaution: false, TrustedSenderIDs: []string{"u1"},
 	}
 	claim := ResolveChannelClaim(ctx, sec)
-	if claim.Authority != AuthorityCreator {
-		t.Errorf("expected Creator, got %v", claim.Authority)
+	if claim.Authority != AuthorityOperator {
+		t.Errorf("expected Operator, got %v", claim.Authority)
 	}
 	if claim.ThreatDowngraded {
 		t.Error("expected ThreatDowngraded=false")
 	}
-	if claim.Ceiling != AuthorityCreator {
-		t.Errorf("expected ceiling Creator (no restrictions), got %v", claim.Ceiling)
+	if claim.Ceiling != AuthorityOperator {
+		t.Errorf("expected ceiling Operator (no restrictions), got %v", claim.Ceiling)
 	}
 }
 
@@ -150,11 +150,11 @@ func TestComposeClaim_EmptyAllowlist_RejectsToExternal(t *testing.T) {
 	}
 }
 
-func TestResolveAPIClaim_DefaultCreator(t *testing.T) {
+func TestResolveAPIClaim_DefaultOperator(t *testing.T) {
 	sec := DefaultClaimSecurityConfig()
 	claim := ResolveAPIClaim(false, "api", sec)
-	if claim.Authority != AuthorityCreator {
-		t.Errorf("expected Creator, got %v", claim.Authority)
+	if claim.Authority != AuthorityOperator {
+		t.Errorf("expected Operator, got %v", claim.Authority)
 	}
 	if !containsSource(claim.Sources, ClaimSourceAPIKey) {
 		t.Error("expected APIKey source")
@@ -261,15 +261,15 @@ func TestComposeClaim_Monotonicity_AddingCeilingNeverIncreases(t *testing.T) {
 
 func TestComposeClaim_CustomAllowlistAuthority(t *testing.T) {
 	sec := DefaultClaimSecurityConfig()
-	sec.AllowlistAuthority = AuthorityCreator
+	sec.AllowlistAuthority = AuthorityOperator
 	ctx := &ChannelClaimContext{
 		SenderID: "u1", ChatID: "c1", Channel: "telegram",
 		SenderInAllowlist: true, AllowlistConfigured: true,
 		ThreatIsCaution: false, TrustedSenderIDs: nil,
 	}
 	claim := ResolveChannelClaim(ctx, sec)
-	if claim.Authority != AuthorityCreator {
-		t.Errorf("expected Creator, got %v", claim.Authority)
+	if claim.Authority != AuthorityOperator {
+		t.Errorf("expected Operator, got %v", claim.Authority)
 	}
 }
 

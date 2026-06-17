@@ -19,7 +19,7 @@ import (
 func (p *Pipeline) stageAuthority(_ context.Context, pc *pipelineContext) {
 	pc.tr.BeginSpan("authority_resolution")
 	pc.secClaim = ResolveSecurityClaim(pc.cfg.AuthorityMode, pc.input.Claim)
-	if pc.threatCaution && pc.secClaim.Authority == core.AuthorityCreator {
+	if pc.threatCaution && pc.secClaim.Authority == core.AuthorityOperator {
 		pc.secClaim.Authority = core.AuthorityPeer
 		pc.secClaim.ThreatDowngraded = true
 		log.Warn().Str("session", pc.session.ID).Msg("authority reduced due to injection caution")

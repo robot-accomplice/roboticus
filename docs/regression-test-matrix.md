@@ -220,7 +220,7 @@ Blocking commands for feature-complete releases:
 | ID | Regression Class | Required Coverage | Layer |
 | --- | --- | --- | --- |
 | R-BOT-01 | All 11 bot commands match and return expected content | `internal/pipeline/bot_commands_test.go` | L1 |
-| R-BOT-02 | /model set and /breaker reset require Creator authority | `internal/pipeline/bot_commands_test.go` | L1 |
+| R-BOT-02 | /model set and /breaker reset require Operator authority | `internal/pipeline/bot_commands_test.go` | L1 |
 | R-BOT-03 | @bot_name stripping works for Telegram-style mentions | `internal/pipeline/bot_commands_test.go` | L1 |
 | R-BOT-04 | /retry replays last assistant message or reports no history | `internal/pipeline/bot_commands_test.go` | L1 |
 | R-BOT-05 | /help lists all registered commands | `internal/pipeline/bot_commands_test.go` | L1 |

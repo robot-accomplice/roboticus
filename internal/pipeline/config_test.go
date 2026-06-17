@@ -98,14 +98,14 @@ func TestPresetCron(t *testing.T) {
 
 func TestResolveAuthority_APIKey(t *testing.T) {
 	auth := ResolveAuthority(AuthorityAPIKey, nil)
-	if auth != core.AuthorityCreator {
-		t.Errorf("API key should resolve to Creator, got %v", auth)
+	if auth != core.AuthorityOperator {
+		t.Errorf("API key should resolve to Operator, got %v", auth)
 	}
 }
 
 func TestResolveAuthority_Channel_Allowlisted(t *testing.T) {
 	// Allowlisted sender gets Peer (DefaultClaimSecurityConfig.AllowlistAuthority).
-	// Rust default: allowlist → Peer, trusted → Creator.
+	// Rust default: allowlist → Peer, trusted → Operator.
 	claim := &ChannelClaimContext{
 		SenderID:            "user123",
 		SenderInAllowlist:   true,
@@ -118,14 +118,14 @@ func TestResolveAuthority_Channel_Allowlisted(t *testing.T) {
 }
 
 func TestResolveAuthority_Channel_Trusted(t *testing.T) {
-	// Trusted sender gets Creator (DefaultClaimSecurityConfig.TrustedAuthority).
+	// Trusted sender gets Operator (DefaultClaimSecurityConfig.TrustedAuthority).
 	claim := &ChannelClaimContext{
 		SenderID:         "user456",
 		TrustedSenderIDs: []string{"user456", "user789"},
 	}
 	auth := ResolveAuthority(AuthorityChannel, claim)
-	if auth != core.AuthorityCreator {
-		t.Errorf("trusted sender should be Creator, got %v", auth)
+	if auth != core.AuthorityOperator {
+		t.Errorf("trusted sender should be Operator, got %v", auth)
 	}
 }
 

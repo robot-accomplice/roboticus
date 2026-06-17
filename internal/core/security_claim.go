@@ -41,7 +41,7 @@ const (
 	ClaimSourceAnonymous
 	// ClaimSourceOperatorIdentity means the sender matched the configured
 	// operator identity (security.operator_sender_ids) — the agent's own
-	// operator/owner. Granted Creator authority, distinct from the manual
+	// operator/owner. Granted Operator authority, distinct from the manual
 	// trusted_sender_ids escape hatch and from the allowlist (peers stay Peer).
 	ClaimSourceOperatorIdentity
 )
@@ -79,7 +79,7 @@ type ChannelClaimContext struct {
 	TrustedSenderIDs    []string
 	// OperatorSenderIDs are the configured operator identity's sender/chat IDs
 	// (security.operator_sender_ids, captured at onboarding). A match grants
-	// Creator authority via ClaimSourceOperatorIdentity — the operator's own
+	// Operator authority via ClaimSourceOperatorIdentity — the operator's own
 	// channel is recognized as the owner without manual trusted_sender_ids wiring.
 	OperatorSenderIDs []string
 }
@@ -92,20 +92,20 @@ type ClaimSecurityConfig struct {
 	APIAuthority         AuthorityLevel
 	ThreatCautionCeiling AuthorityLevel
 	// OperatorAuthority is granted when a sender matches the configured operator
-	// identity. The operator == the owner, so this is Creator by default.
+	// identity. The operator == the owner, so this is Operator by default.
 	OperatorAuthority AuthorityLevel
 }
 
 // DefaultClaimSecurityConfig returns the default claim security configuration.
-// Allowlist grants Peer, trusted grants Creator, API grants Creator, threat
+// Allowlist grants Peer, trusted grants Operator, API grants Operator, threat
 // ceiling downgrades to External.
 func DefaultClaimSecurityConfig() ClaimSecurityConfig {
 	return ClaimSecurityConfig{
 		AllowlistAuthority:   AuthorityPeer,
-		TrustedAuthority:     AuthorityCreator,
-		APIAuthority:         AuthorityCreator,
+		TrustedAuthority:     AuthorityOperator,
+		APIAuthority:         AuthorityOperator,
 		ThreatCautionCeiling: AuthorityExternal,
-		OperatorAuthority:    AuthorityCreator,
+		OperatorAuthority:    AuthorityOperator,
 	}
 }
 
@@ -137,7 +137,7 @@ func ResolveChannelClaim(ctx *ChannelClaimContext, sec ClaimSecurityConfig) Secu
 	}
 
 	// Layer 3: operator identity — the agent's own operator/owner, captured at
-	// onboarding. A match grants Creator (OR-composed), so the operator's own
+	// onboarding. A match grants Operator (OR-composed), so the operator's own
 	// channel is recognized without manual trusted_sender_ids wiring. A
 	// non-operator allowlisted peer is unaffected and stays Peer.
 	if len(ctx.OperatorSenderIDs) > 0 {
@@ -172,7 +172,7 @@ func ResolveAPIClaim(threatIsCaution bool, channel string, sec ClaimSecurityConf
 }
 
 // ResolveA2AClaim resolves a SecurityClaim for an A2A (agent-to-agent) session.
-// A2A peers receive Peer authority — never Creator.
+// A2A peers receive Peer authority — never Operator.
 func ResolveA2AClaim(threatIsCaution bool, senderID string, sec ClaimSecurityConfig) SecurityClaim {
 	grants := []AuthorityLevel{AuthorityPeer}
 	sources := []ClaimSource{ClaimSourceA2ASession}
@@ -202,7 +202,7 @@ func composeClaim(
 	}
 
 	// Strictest ceiling (AND — all must allow)
-	effectiveCeiling := AuthorityCreator // no restrictions by default
+	effectiveCeiling := AuthorityOperator // no restrictions by default
 	if len(ceilings) > 0 {
 		effectiveCeiling = minAuthority(ceilings...)
 	}
@@ -221,7 +221,7 @@ func composeClaim(
 }
 
 // maxAuthority returns the highest AuthorityLevel from the given values.
-// Uses the iota ordering: External(0) < Peer(1) < SelfGenerated(2) < Creator(3).
+// Uses the iota ordering: External(0) < Peer(1) < SelfGenerated(2) < Operator(3).
 func maxAuthority(levels ...AuthorityLevel) AuthorityLevel {
 	best := levels[0]
 	for _, l := range levels[1:] {

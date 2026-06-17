@@ -93,7 +93,7 @@ type Config struct {
 }
 
 // PresetAPI returns the standard API preset (full pipeline, standard inference).
-// PresetAPI returns the standard HTTP API preset (full pipeline, creator authority).
+// PresetAPI returns the standard HTTP API preset (full pipeline, operator authority).
 //
 // Stage rationale for non-default values:
 //
@@ -304,7 +304,7 @@ func ResolveSecurityClaim(mode AuthorityMode, claim *ChannelClaimContext) core.S
 		return core.SecurityClaim{
 			Authority: core.AuthoritySelfGenerated,
 			Sources:   []core.ClaimSource{},
-			Ceiling:   core.AuthorityCreator,
+			Ceiling:   core.AuthorityOperator,
 			SenderID:  "cron",
 			Channel:   "cron",
 		}
@@ -313,7 +313,7 @@ func ResolveSecurityClaim(mode AuthorityMode, claim *ChannelClaimContext) core.S
 			return core.SecurityClaim{
 				Authority: core.AuthorityExternal,
 				Sources:   []core.ClaimSource{core.ClaimSourceAnonymous},
-				Ceiling:   core.AuthorityCreator,
+				Ceiling:   core.AuthorityOperator,
 				Channel:   "unknown",
 			}
 		}
@@ -330,7 +330,7 @@ func ResolveSecurityClaim(mode AuthorityMode, claim *ChannelClaimContext) core.S
 	return core.SecurityClaim{
 		Authority: core.AuthorityExternal,
 		Sources:   []core.ClaimSource{core.ClaimSourceAnonymous},
-		Ceiling:   core.AuthorityCreator,
+		Ceiling:   core.AuthorityOperator,
 	}
 }
 

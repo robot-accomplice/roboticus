@@ -8516,7 +8516,7 @@
 
         if (mode === 'access') {
           var sec = draft.security || {};
-          var authLevels = [['External','External \u2014 safe tools only'],['Peer','Peer \u2014 safe + caution'],['SelfGenerated','SelfGenerated \u2014 safe + caution + dangerous'],['Creator','Creator \u2014 full access']];
+          var authLevels = [['External','External \u2014 safe tools only'],['Peer','Peer \u2014 safe + caution'],['SelfGenerated','SelfGenerated \u2014 safe + caution + dangerous'],['Operator','Operator \u2014 full access']];
           var ceilLevels = [['External','External \u2014 safe tools only'],['Peer','Peer \u2014 safe + caution'],['SelfGenerated','SelfGenerated \u2014 safe + caution + dangerous']];
           var mkOpts = function(levels, cur) { return levels.map(function(l) { return '<option value="' + l[0] + '"' + (cur === l[0] ? ' selected' : '') + '>' + l[1] + '</option>'; }).join(''); };
           var accHtml = '';
@@ -8525,7 +8525,7 @@
             + '<table style="width:100%;font-size:0.72rem;border-collapse:collapse">'
             + '<thead><tr style="border-bottom:1px solid var(--border)"><th style="text-align:left;padding:0.35rem 0.5rem">Level</th><th style="text-align:center;padding:0.35rem">Safe</th><th style="text-align:center;padding:0.35rem">Caution</th><th style="text-align:center;padding:0.35rem">Dangerous</th><th style="text-align:center;padding:0.35rem">Forbidden</th></tr></thead>'
             + '<tbody>'
-            + '<tr style="border-bottom:1px solid var(--border)"><td style="padding:0.35rem 0.5rem"><strong>Creator</strong></td><td style="text-align:center">\u2705</td><td style="text-align:center">\u2705</td><td style="text-align:center">\u2705</td><td style="text-align:center">\u274c</td></tr>'
+            + '<tr style="border-bottom:1px solid var(--border)"><td style="padding:0.35rem 0.5rem"><strong>Operator</strong></td><td style="text-align:center">\u2705</td><td style="text-align:center">\u2705</td><td style="text-align:center">\u2705</td><td style="text-align:center">\u274c</td></tr>'
             + '<tr style="border-bottom:1px solid var(--border)"><td style="padding:0.35rem 0.5rem"><strong>SelfGenerated</strong></td><td style="text-align:center">\u2705</td><td style="text-align:center">\u2705</td><td style="text-align:center">\u2705</td><td style="text-align:center">\u274c</td></tr>'
             + '<tr style="border-bottom:1px solid var(--border)"><td style="padding:0.35rem 0.5rem"><strong>Peer</strong></td><td style="text-align:center">\u2705</td><td style="text-align:center">\u2705</td><td style="text-align:center">\u274c</td><td style="text-align:center">\u274c</td></tr>'
             + '<tr><td style="padding:0.35rem 0.5rem"><strong>External</strong></td><td style="text-align:center">\u2705</td><td style="text-align:center">\u274c</td><td style="text-align:center">\u274c</td><td style="text-align:center">\u274c</td></tr>'
@@ -8558,14 +8558,14 @@
             + '<div style="font-size:0.68rem;color:var(--muted);margin:-0.25rem 0 0.6rem 0;padding-left:0.5rem">'
             + 'Authority granted to senders who pass a channel\u2019s allow-list check.'
             + '</div>';
-          var trAuth = sec.trusted_authority || 'Creator';
+          var trAuth = sec.trusted_authority || 'Operator';
           accHtml += '<div class="settings-row"><div class="settings-label">Trusted sender authority</div>'
             + '<select class="settings-input" data-settings-path="security.trusted_authority" style="max-width:280px">'
             + mkOpts(authLevels, trAuth) + '</select></div>'
             + '<div style="font-size:0.68rem;color:var(--muted);margin:-0.25rem 0 0.6rem 0;padding-left:0.5rem">'
             + 'Authority granted to senders listed in channels.trusted_sender_ids.'
             + '</div>';
-          var apiAuth = sec.api_authority || 'Creator';
+          var apiAuth = sec.api_authority || 'Operator';
           accHtml += '<div class="settings-row"><div class="settings-label">API authority</div>'
             + '<select class="settings-input" data-settings-path="security.api_authority" style="max-width:280px">'
             + mkOpts(authLevels, apiAuth) + '</select></div>'
@@ -8577,7 +8577,7 @@
             + '<select class="settings-input" data-settings-path="security.threat_caution_ceiling" style="max-width:280px">'
             + mkOpts(ceilLevels, threatCeil) + '</select></div>'
             + '<div style="font-size:0.68rem;color:var(--muted);margin:-0.25rem 0 0.6rem 0;padding-left:0.5rem">'
-            + 'Maximum authority when the threat scanner flags input as Caution. Must be below Creator.'
+            + 'Maximum authority when the threat scanner flags input as Caution. Must be below Operator.'
             + '</div>';
           accHtml += '</div>';
 

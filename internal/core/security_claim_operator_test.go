@@ -2,13 +2,13 @@ package core
 
 import "testing"
 
-// TestComposeClaim_OperatorIdentity_YieldsCreator proves the operator's own
-// channel identity resolves to Creator authority (the operator == the owner;
-// there is no separate Operator enum level), via the dedicated
-// ClaimSourceOperatorIdentity grant — independent of the allowlist/trusted
-// layers. This is the fix for the operator-channel-authority-recognition bug:
-// before it, a Telegram operator topped out at Peer (allowlist grant only).
-func TestComposeClaim_OperatorIdentity_YieldsCreator(t *testing.T) {
+// TestComposeClaim_OperatorIdentity_YieldsOperator proves the operator's own
+// channel identity resolves to AuthorityOperator (the top human authority, == the
+// owner), via the dedicated ClaimSourceOperatorIdentity grant — independent of the
+// allowlist/trusted layers. This is the fix for the
+// operator-channel-authority-recognition bug: before it, a Telegram operator
+// topped out at Peer (allowlist grant only).
+func TestComposeClaim_OperatorIdentity_YieldsOperator(t *testing.T) {
 	sec := DefaultClaimSecurityConfig()
 	ctx := &ChannelClaimContext{
 		SenderID: "8086033392", ChatID: "8086033392", Channel: "telegram",
@@ -16,8 +16,8 @@ func TestComposeClaim_OperatorIdentity_YieldsCreator(t *testing.T) {
 		OperatorSenderIDs: []string{"8086033392"},
 	}
 	claim := ResolveChannelClaim(ctx, sec)
-	if claim.Authority != AuthorityCreator {
-		t.Errorf("operator identity should resolve to Creator, got %v", claim.Authority)
+	if claim.Authority != AuthorityOperator {
+		t.Errorf("operator identity should resolve to Operator, got %v", claim.Authority)
 	}
 	if !containsSource(claim.Sources, ClaimSourceOperatorIdentity) {
 		t.Error("expected OperatorIdentity source")
@@ -34,8 +34,8 @@ func TestComposeClaim_OperatorIdentityByChatID(t *testing.T) {
 		OperatorSenderIDs: []string{"c1"},
 	}
 	claim := ResolveChannelClaim(ctx, sec)
-	if claim.Authority != AuthorityCreator {
-		t.Errorf("operator-by-chatID should resolve to Creator, got %v", claim.Authority)
+	if claim.Authority != AuthorityOperator {
+		t.Errorf("operator-by-chatID should resolve to Operator, got %v", claim.Authority)
 	}
 }
 

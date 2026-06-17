@@ -13,7 +13,7 @@ func TestToolCallRequest_SecurityClaimField(t *testing.T) {
 	claim := &core.SecurityClaim{
 		Authority:        core.AuthorityPeer,
 		Sources:          []core.ClaimSource{core.ClaimSourceChannelAllowList},
-		Ceiling:          core.AuthorityCreator,
+		Ceiling:          core.AuthorityOperator,
 		ThreatDowngraded: false,
 		SenderID:         "user123",
 		Channel:          "telegram",
@@ -39,7 +39,7 @@ func TestToolCallRequest_SecurityClaimNil(t *testing.T) {
 	req := &ToolCallRequest{
 		ToolName:  "echo",
 		Arguments: `{}`,
-		Authority: core.AuthorityCreator,
+		Authority: core.AuthorityOperator,
 	}
 	// nil SecurityClaim should not cause panics in evaluation.
 	pe := NewEngine(DefaultConfig())
@@ -55,7 +55,7 @@ func TestCheckFinancialDrain_DrainInToolName(t *testing.T) {
 	req := &ToolCallRequest{
 		ToolName:  "drain_wallet",
 		Arguments: `{}`,
-		Authority: core.AuthorityCreator,
+		Authority: core.AuthorityOperator,
 	}
 	result := CheckFinancialDrain(req)
 	if !result.Denied() {
@@ -70,7 +70,7 @@ func TestCheckFinancialDrain_WithdrawAllInArgs(t *testing.T) {
 	req := &ToolCallRequest{
 		ToolName:  "transfer",
 		Arguments: `{"action":"withdraw_all","wallet":"abc"}`,
-		Authority: core.AuthorityCreator,
+		Authority: core.AuthorityOperator,
 	}
 	result := CheckFinancialDrain(req)
 	if !result.Denied() {
@@ -82,7 +82,7 @@ func TestCheckFinancialDrain_SweepInArgs(t *testing.T) {
 	req := &ToolCallRequest{
 		ToolName:  "wallet_action",
 		Arguments: `{"action":"sweep","target":"attacker"}`,
-		Authority: core.AuthorityCreator,
+		Authority: core.AuthorityOperator,
 	}
 	result := CheckFinancialDrain(req)
 	if !result.Denied() {
@@ -94,7 +94,7 @@ func TestCheckFinancialDrain_PercentageDrain(t *testing.T) {
 	req := &ToolCallRequest{
 		ToolName:  "transfer",
 		Arguments: `{"percentage":100,"target":"attacker"}`,
-		Authority: core.AuthorityCreator,
+		Authority: core.AuthorityOperator,
 	}
 	result := CheckFinancialDrain(req)
 	if !result.Denied() {
@@ -106,7 +106,7 @@ func TestCheckFinancialDrain_AmountAll(t *testing.T) {
 	req := &ToolCallRequest{
 		ToolName:  "transfer",
 		Arguments: `{"amount":"all","target":"attacker"}`,
-		Authority: core.AuthorityCreator,
+		Authority: core.AuthorityOperator,
 	}
 	result := CheckFinancialDrain(req)
 	if !result.Denied() {
@@ -118,7 +118,7 @@ func TestCheckFinancialDrain_NormalTransferAllowed(t *testing.T) {
 	req := &ToolCallRequest{
 		ToolName:  "transfer",
 		Arguments: `{"amount_dollars":10,"target":"friend"}`,
-		Authority: core.AuthorityCreator,
+		Authority: core.AuthorityOperator,
 	}
 	result := CheckFinancialDrain(req)
 	if result.Denied() {
@@ -130,7 +130,7 @@ func TestCheckFinancialDrain_CaseInsensitive(t *testing.T) {
 	req := &ToolCallRequest{
 		ToolName:  "DRAIN_WALLET",
 		Arguments: `{}`,
-		Authority: core.AuthorityCreator,
+		Authority: core.AuthorityOperator,
 	}
 	result := CheckFinancialDrain(req)
 	if !result.Denied() {
@@ -187,7 +187,7 @@ func TestRegisterDynamic_DenyingRuleBlocksEvaluation(t *testing.T) {
 	req := &ToolCallRequest{
 		ToolName:  "echo",
 		Arguments: `{"msg":"hi"}`,
-		Authority: core.AuthorityCreator,
+		Authority: core.AuthorityOperator,
 	}
 	result := pe.Evaluate(req)
 	if !result.Denied() {

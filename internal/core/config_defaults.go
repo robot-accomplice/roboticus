@@ -201,8 +201,8 @@ func defaultPluginsConfig(dataDir string) PluginsConfig {
 func defaultSecurityConfig() SecurityConfig {
 	return SecurityConfig{
 		AllowlistAuthority: "Peer",
-		TrustedAuthority:   "Creator",
-		APIAuthority:       "Creator",
+		TrustedAuthority:   "Operator",
+		APIAuthority:       "Operator",
 		Filesystem: FilesystemSecurityConfig{
 			WorkspaceOnly:        true,
 			DenyOnEmptyAllowlist: true,

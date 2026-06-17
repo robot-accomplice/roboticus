@@ -140,7 +140,7 @@ var policyOrSandboxDenialMarkers = []string{
 	"policy denied:",
 	"not allowed",
 	"classified as forbidden",
-	"requires creator authority",
+	"requires operator authority",
 	"requires self-generated or higher authority",
 	"requires peer or higher authority",
 	"approval denied",

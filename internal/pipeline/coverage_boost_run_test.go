@@ -179,13 +179,13 @@ func TestResolveAuthority_WithClaim_Allowlisted(t *testing.T) {
 }
 
 func TestResolveAuthority_WithClaim_TrustedSender(t *testing.T) {
-	// Trusted sender → Creator (DefaultClaimSecurityConfig.TrustedAuthority)
+	// Trusted sender → Operator (DefaultClaimSecurityConfig.TrustedAuthority)
 	claim := &ChannelClaimContext{
 		SenderID:         "user456",
 		TrustedSenderIDs: []string{"user456"},
 	}
 	got := ResolveAuthority(AuthorityChannel, claim)
-	if got != core.AuthorityCreator {
+	if got != core.AuthorityOperator {
 		t.Errorf("trusted sender = %v, want creator", got)
 	}
 }
