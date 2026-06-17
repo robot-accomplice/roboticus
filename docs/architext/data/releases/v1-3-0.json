@@ -228,6 +228,36 @@
      "internal/agent/policy/engine.go",
      "state.db turn_diagnostic_events"
     ]
+   },
+   {
+    "id": "aligned-letter-grade-rendering",
+    "title": "Letter grades: dedicated +/- channel that never shifts letter alignment",
+    "kind": "bug-fix",
+    "status": "planned",
+    "summary": "Centralized grade formatter (modelbench.SplitGrade/FormatGradeAligned): letter in a fixed column, +/- in a dedicated adjacent channel one cell over, so letters always line up. Apply across all letter-grade displays (Go model commands + the Python behavioral soak). Keep grade coloring.",
+    "source": "roadmap",
+    "priority": "medium",
+    "workstreamId": "v130-benchmarking",
+    "dependsOn": [],
+    "evidence": [
+     "cmd/models/models_comparison.go:217",
+     "scripts/run-agent-behavior-soak.py:4354"
+    ]
+   },
+   {
+    "id": "operator-authority-terminology",
+    "title": "Use 'Operator' ubiquitously for the top human authority (rename from 'Creator')",
+    "kind": "chore",
+    "status": "planned",
+    "summary": "Rename top human authority Creator->Operator ubiquitously (too biblical + creator!=operator). NOT a blind replace: config already has Operator AND Creator strings distinct from the runtime enum (External<Peer<SelfGenerated<Creator). Trace the full config<->enum vocabulary, rename enum/String/config-defaults/schema/docs/UI, with backward-compat for existing 'Creator' configs. Reconciles the operator-identity grant (currently AuthorityCreator).",
+    "source": "roadmap",
+    "priority": "medium",
+    "workstreamId": "v130-authority-correctness",
+    "dependsOn": [],
+    "evidence": [
+     "internal/core/types.go",
+     "internal/configstate/schema.go:54-56"
+    ]
    }
   ],
   "planned": [],

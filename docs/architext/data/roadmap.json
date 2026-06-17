@@ -657,6 +657,39 @@
     "state.db turn_diagnostic_events (authority-denial records to pull)",
     "roadmap: operator-channel-authority-recognition (suspected root cause)"
    ]
+  },
+  {
+   "id": "aligned-letter-grade-rendering",
+   "title": "Letter grades: dedicated +/- channel that never shifts letter alignment",
+   "summary": "BUG/polish (operator-reported 2026-06-17): letter grades misalign because the modifier is part of the same field. The Go progress/soak renderer (cmd/models/models_comparison.go formatQualitativeGrade) RIGHT-aligns with %*s, so 'A' -> ' A' (letter col1) while 'C-' stays 'C-' (letter col0) -> letters do not line up; the Python behavioral soak (scripts/run-agent-behavior-soak.py grade render) has the same issue (the screenshot). FIX: a CENTRALIZED grade formatter (modelbench.SplitGrade/FormatGradeAligned) rendering the LETTER in a fixed column and the +/- (future +) in a dedicated adjacent channel one cell over, so letters always line up. Apply to ALL letter-grade displays: models_comparison, models_progress, models_report, media_helpers, and the Python soak. Keep the red->green grade coloring. Ties to CLI design-language consistency.",
+   "kind": "bug-fix",
+   "status": "planned",
+   "priority": "medium",
+   "section": "Design",
+   "targetReleaseId": "v1-3-0",
+   "dateAdded": "2026-06-17T00:00:00.000Z",
+   "evidence": [
+    "cmd/models/models_comparison.go:217 (formatQualitativeGrade right-aligns -> letter shift)",
+    "internal/modelbench/grade.go (grade vocabulary A/A-/B/B-/C/C-/D/D-/F)",
+    "scripts/run-agent-behavior-soak.py:4354 (python soak grade render — screenshot source)"
+   ]
+  },
+  {
+   "id": "operator-authority-terminology",
+   "title": "Use 'Operator' ubiquitously for the top human authority (rename from 'Creator')",
+   "summary": "TERMINOLOGY (operator-directed 2026-06-17): 'Creator' is too biblical AND potentially inaccurate (the person who CREATES the agent may not be its OPERATOR). Use 'Operator' ubiquitously for the top human authority level. NUANCE (must trace before executing — NOT a blind find/replace): the config-grant vocabulary already lists BOTH 'Operator' AND 'Creator' as distinct strings (configstate/schema.go allowlist/trusted/api_authority {None,Peer,Operator,Creator}), while the RUNTIME enum is External<Peer<SelfGenerated<Creator (no 'Operator', and a 'SelfGenerated' that config does not name). threat_caution_ceiling has its OWN Creator-topped vocabulary. So this is a terminology-model reconciliation: trace the full config<->enum authority mapping, rename AuthorityCreator->AuthorityOperator (enum + String 'creator'->'operator'), config defaults (trusted/api_authority 'Creator'->'Operator'), schema enums, docs/prompts/UI, with BACKWARD-COMPAT for existing roboticus.toml carrying 'Creator' (accept as alias -> Operator; migration). Reconciles the WS-AUTHORITY operator-identity work (currently grants AuthorityCreator).",
+   "kind": "chore",
+   "status": "planned",
+   "priority": "medium",
+   "section": "Security",
+   "targetReleaseId": "v1-3-0",
+   "dateAdded": "2026-06-17T00:00:00.000Z",
+   "evidence": [
+    "internal/core/types.go (AuthorityCreator enum + String 'creator')",
+    "internal/configstate/schema.go:54-56 (config strings already include Operator AND Creator)",
+    "internal/core/config_defaults.go:204-205 (TrustedAuthority/APIAuthority 'Creator')",
+    "internal/core/security_claim.go (8 files reference AuthorityCreator)"
+   ]
   }
  ]
 }
