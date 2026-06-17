@@ -1,0 +1,308 @@
+{
+ "id": "v1-3-0",
+ "version": "1.3.0",
+ "name": "v1.3.0 local LLM hosting + Models page, compaction engine, audit + soak infra",
+ "status": "planned",
+ "posture": "on-track",
+ "targetWindow": "Planning crystallized 2026-06-17 from the approved brainstorm sketch; work not yet started. Audit-first, dependency-ordered (Phase 0 open -> Phase 3 validate/close). No firm target date set.",
+ "lastUpdated": "2026-06-17T00:00:00Z",
+ "updateSource": "Crystallized from the parked v1.3.0 brainstorm sketch (/tmp/v1.3.0-sketch.md) after v1.2.0 shipped; operator-approved scope 2026-06-17. No theme: chunky-and-complete, selected by priority + readiness.",
+ "summary": "Feature-tier release (minor, not a patch): promote the v1.2.0 bundled llama.cpp sidecar from embeddings-only to a first-class local LLM host, and stand up a dedicated Models page (model config decomposed out of monolithic Settings, local-host management UI, HuggingFace discover/compat/download/SHA-pin/install/activate flow, BYO-GGUF-URL path) that manages embedded AND external local backends as first-class peers (additive: external llama.cpp/Ollama support is NOT removed). Alongside: an intelligent parallel compaction engine (wheat/chaff off the critical path -> persistence + runtime context reduction), the long-planned execution-grounded real coding benchmark, a post-v1.2.0 wholesale benchmark re-run (now also exercising the local-host route), per-use-case model recommendations turning benchmark scores into a decision (up to 3 local + 3 cloud for coding/general-assistant/chatbot, deterministic over quant/qual/latency, additive and routing-neutral), a fresh cycle-opening triple-lens code audit, soak infrastructure (orchestration harness + gate-on-resolution + the answer-fidelity correct-answer-survival inverse-soak), two contained correctness fixes (per-turn retry-cost ceiling, verifier evidence recovery on TOTOF-collapse), and a full-scale product-knowledge pack refresh (all versions, source-backed, current).",
+ "scope": {
+  "required": [
+   {
+    "id": "full-codebase-triple-lens-audit-v130",
+    "title": "Cycle-opening fresh triple-lens audit (architectural mandates + clean-code + clean-architecture)",
+    "kind": "architecture",
+    "status": "planned",
+    "summary": "Phase 0 opener. The v1.2.0 triple-lens audit is complete/consumed, so this is a NEW pass (not a reopen) that produces a remediation batch (R) folded into Phase 1. Repeats the cycle-opening audit discipline.",
+    "source": "roadmap",
+    "priority": "high",
+    "workstreamId": "v130-triple-lens-audit",
+    "dependsOn": [],
+    "evidence": [
+     "roadmap: full-codebase-triple-lens-audit (v1.2.0, complete)"
+    ]
+   },
+   {
+    "id": "release-soak-orchestration-harness",
+    "title": "Release-soak orchestration harness (runs/serializes/routes/gates/scorecards the suite)",
+    "kind": "feature",
+    "status": "planned",
+    "summary": "Phase 0 validation substrate. One command runs the whole behavioral soak suite. Built to host the answer-fidelity correct-answer-survival inverse-soak as a registered suite, not a one-off.",
+    "source": "roadmap",
+    "priority": "high",
+    "workstreamId": "v130-soak-infrastructure",
+    "dependsOn": [],
+    "evidence": [
+     "scripts/run-agent-behavior-soak.py"
+    ]
+   },
+   {
+    "id": "soak-gate-on-resolution-not-severity-tier",
+    "title": "Gate on resolution of every soak failure, not the severity tier",
+    "kind": "test",
+    "status": "planned",
+    "summary": "Phase 0. Release gates on RCA-to-resolution of EVERY behavioral soak failure; the attribution_only/stress_only tier routes priority, not permission to ship.",
+    "source": "roadmap",
+    "priority": "high",
+    "workstreamId": "v130-soak-infrastructure",
+    "dependsOn": [
+     "release-soak-orchestration-harness"
+    ],
+    "evidence": []
+   },
+   {
+    "id": "answer-fidelity-audit-v121",
+    "title": "Answer-fidelity correct-answer-survival adversarial inverse-soak (v1.3.0 remainder)",
+    "kind": "test",
+    "status": "planned",
+    "summary": "Only the regression-guard remainder: the audit + ~20 fixes shipped in v1.2.0 (commit b92792af, 38/38). This adds the inverse-soak (feed conditions where the model produces a CORRECT answer a guard/recovery/finalize might wrongly degrade, assert it survives) + leftover direct-stage content_head instrumentation. Hosted by the soak harness.",
+    "source": "roadmap",
+    "priority": "high",
+    "workstreamId": "v130-soak-infrastructure",
+    "dependsOn": [
+     "release-soak-orchestration-harness"
+    ],
+    "evidence": [
+     "v1.2.0 commit b92792af (audit + fixes shipped)"
+    ]
+   },
+   {
+    "id": "per-turn-retry-cost-ceiling",
+    "title": "Per-turn retry-cost ceiling: bound guard/verifier/react retry token spend, fail-closed",
+    "kind": "feature",
+    "status": "planned",
+    "summary": "Phase 1 contained fix. Bounds the token spend of retry cycles per turn and fails closed on breach (Rule 7 / cost sensitivity).",
+    "source": "roadmap",
+    "priority": "high",
+    "workstreamId": "v130-contained-fixes",
+    "dependsOn": [],
+    "evidence": []
+   },
+   {
+    "id": "verifier-evidence-recovery-totof-collapse",
+    "title": "Deliver gathered tool evidence on verifier coverage failure (TOTOF-collapse)",
+    "kind": "bug-fix",
+    "status": "planned",
+    "summary": "Phase 1 contained fix. When verifier coverage fails, the TOTOF-collapse currently blinds the recovery; deliver the already-gathered tool evidence instead of discarding it.",
+    "source": "roadmap",
+    "priority": "high",
+    "workstreamId": "v130-contained-fixes",
+    "dependsOn": [],
+    "evidence": []
+   },
+   {
+    "id": "embedded-llamacpp-local-llm-host",
+    "title": "Promote the bundled llama.cpp sidecar to a first-class local LLM host",
+    "kind": "feature",
+    "status": "planned",
+    "summary": "Phase 1 backend. Extend the v1.2.0 embeddings-only sidecar to serve chat generation as a first-class local router provider; extend supervisor health/validation for generation. Reuses proc.Supervisor + SHA-pin + OnHealthy-bind substrate.",
+    "source": "roadmap",
+    "priority": "high",
+    "workstreamId": "v130-local-llm-hosting",
+    "dependsOn": [],
+    "evidence": [
+     "internal/daemon/embedder_sidecar.go",
+     "internal/llm/embedder_sidecar.go"
+    ]
+   },
+   {
+    "id": "models-management-page",
+    "title": "Dedicated Models page: local execution UI + HuggingFace access + Settings decomposition",
+    "kind": "feature",
+    "status": "planned",
+    "summary": "Phase 2 surface. Model config moves OUT of monolithic Settings into a focused Models page (struct-driven invariant preserved); local-host management UI; HuggingFace discover->compat-gate->download->SHA-pin->install->activate flow + BYO-GGUF-URL. ADDITIVE: external local backends (external llama.cpp, Ollama) stay first-class peers. Gets its own UI/UX design pass.",
+    "source": "roadmap",
+    "priority": "high",
+    "workstreamId": "v130-local-llm-hosting",
+    "dependsOn": [
+     "embedded-llamacpp-local-llm-host"
+    ],
+    "evidence": [
+     "internal/api ws topics + dashboard SPA Settings page"
+    ]
+   },
+   {
+    "id": "intelligent-parallel-compaction-engine",
+    "title": "Intelligent parallel compaction engine (off-critical-path wheat/chaff sift)",
+    "kind": "architecture",
+    "status": "planned",
+    "summary": "Phase 2. Sift chaff from wheat OFF the critical path, routing the wheat to long-term persistence AND runtime context reduction. Correctness-critical (compression = correctness); validated via the soak harness.",
+    "source": "roadmap",
+    "priority": "high",
+    "workstreamId": "v130-compaction-engine",
+    "dependsOn": [
+     "release-soak-orchestration-harness"
+    ],
+    "evidence": []
+   },
+   {
+    "id": "real-coding-benchmark-execution-grounded",
+    "title": "Execution-grounded real coding capability benchmark",
+    "kind": "feature",
+    "status": "planned",
+    "summary": "Phase 1 (parallel). Build the long-planned execution-grounded coding benchmark. Feeds the coding use-case of the model-recommendations feature.",
+    "source": "roadmap",
+    "priority": "high",
+    "workstreamId": "v130-benchmarking",
+    "dependsOn": [],
+    "evidence": []
+   },
+   {
+    "id": "post-v1-2-0-wholesale-benchmark-rerun",
+    "title": "Wholesale model benchmark re-run on the shipped build (incl. local-host route)",
+    "kind": "test",
+    "status": "planned",
+    "summary": "Phase 3. Re-run the full model benchmark suite against the final v1.3.0 build; now also exercises the bundled local-host route and HuggingFace-installed models.",
+    "source": "roadmap",
+    "priority": "high",
+    "workstreamId": "v130-benchmarking",
+    "dependsOn": [
+     "embedded-llamacpp-local-llm-host"
+    ],
+    "evidence": []
+   },
+   {
+    "id": "model-recommendations-by-usecase",
+    "title": "Per-use-case model recommendations (up to 3 local + 3 cloud) from benchmark quant/qual/latency",
+    "kind": "feature",
+    "status": "planned",
+    "summary": "Turns benchmark output into a decision: up to 3 local + 3 cloud recs per use-case (coding / general-assistant / chatbot), via a deterministic ranking over existing per-(model,intent) AvgQuality + qualitative grade + AvgLatencyMs aggregates (Rule 6: code answers, not the model). ADDITIVE and routing-neutral (the dynamic router is unchanged); honest 'up to three' via a min-evidence threshold. Surfaces both terminal (CLI/scorecard) and the Models page. Precursor: confirm quantitative vs qualitative are independent signals before combining.",
+    "source": "roadmap",
+    "priority": "medium",
+    "workstreamId": "v130-benchmarking",
+    "dependsOn": [
+     "post-v1-2-0-wholesale-benchmark-rerun",
+     "real-coding-benchmark-execution-grounded"
+    ],
+    "evidence": [
+     "internal/db/exercise_repo.go",
+     "internal/modelbench/grade.go",
+     "cmd/models/models_scorecard.go"
+    ]
+   },
+   {
+    "id": "product-knowledge-pack-full-refresh",
+    "title": "Full-scale product-knowledge pack refresh (all versions, source-backed, current)",
+    "kind": "documentation",
+    "status": "planned",
+    "summary": "Ground-up refresh of docs/product-knowledge (manifest + source docs): all versions, all surfaces, current to v1.3.0. Proven necessary — the pack has been an afterthought until now, so there are likely sizeable coverage gaps; the refresh AUDITS coverage against the full product surface to surface gaps, then fills them (not a touch-up). Distinct from the per-release incremental checklist update. Preserves source_backed authority.",
+    "source": "roadmap",
+    "priority": "high",
+    "workstreamId": "v130-knowledge-pack-refresh",
+    "dependsOn": [],
+    "evidence": [
+     "docs/product-knowledge/manifest.json"
+    ]
+   }
+  ],
+  "planned": [],
+  "stretch": [],
+  "deferred": [],
+  "outOfScope": []
+ },
+ "workstreams": [
+  {
+   "id": "v130-triple-lens-audit",
+   "name": "Cycle-opening triple-lens audit + remediation",
+   "owner": "maintainer",
+   "status": "planned",
+   "posture": "on-track",
+   "summary": "Phase 0 fresh audit producing the remediation batch R folded into Phase 1.",
+   "progress": 0,
+   "itemIds": [
+    "full-codebase-triple-lens-audit-v130"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "v130-soak-infrastructure",
+   "name": "Soak infrastructure (harness + gate + answer-fidelity inverse-soak)",
+   "owner": "maintainer",
+   "status": "planned",
+   "posture": "on-track",
+   "summary": "Phase 0/1 validation substrate everything downstream is checked against.",
+   "progress": 0,
+   "itemIds": [
+    "release-soak-orchestration-harness",
+    "soak-gate-on-resolution-not-severity-tier",
+    "answer-fidelity-audit-v121"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "v130-contained-fixes",
+   "name": "Contained correctness fixes",
+   "owner": "maintainer",
+   "status": "planned",
+   "posture": "on-track",
+   "summary": "Phase 1 contained fixes: per-turn retry-cost ceiling + verifier evidence recovery.",
+   "progress": 0,
+   "itemIds": [
+    "per-turn-retry-cost-ceiling",
+    "verifier-evidence-recovery-totof-collapse"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "v130-local-llm-hosting",
+   "name": "Local LLM hosting + Models page",
+   "owner": "maintainer",
+   "status": "planned",
+   "posture": "on-track",
+   "summary": "Phase 1 host backend then Phase 2 Models page (additive; external backends stay peers; own visual pass).",
+   "progress": 0,
+   "itemIds": [
+    "embedded-llamacpp-local-llm-host",
+    "models-management-page"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "v130-compaction-engine",
+   "name": "Intelligent parallel compaction engine",
+   "owner": "maintainer",
+   "status": "planned",
+   "posture": "on-track",
+   "summary": "Phase 2 correctness-critical compaction (persistence + runtime context reduction).",
+   "progress": 0,
+   "itemIds": [
+    "intelligent-parallel-compaction-engine"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "v130-benchmarking",
+   "name": "Benchmarking + model recommendations",
+   "owner": "maintainer",
+   "status": "planned",
+   "posture": "on-track",
+   "summary": "Real coding benchmark + wholesale re-run on the final build + per-use-case recommendations.",
+   "progress": 0,
+   "itemIds": [
+    "real-coding-benchmark-execution-grounded",
+    "post-v1-2-0-wholesale-benchmark-rerun",
+    "model-recommendations-by-usecase"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "v130-knowledge-pack-refresh",
+   "name": "Full product-knowledge pack refresh",
+   "owner": "maintainer",
+   "status": "planned",
+   "posture": "on-track",
+   "summary": "All-versions, source-backed, no-stone-unturned refresh of the product-knowledge pack.",
+   "progress": 0,
+   "itemIds": [
+    "product-knowledge-pack-full-refresh"
+   ],
+   "evidence": []
+  }
+ ],
+ "blockers": [],
+ "milestones": [],
+ "dependencies": [],
+ "evidence": []
+}

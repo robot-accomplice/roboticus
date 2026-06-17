@@ -251,7 +251,8 @@
     "CHANGELOG.md ([1.2.0] behavioral surface: weak-model-floor guard, force-delivery cron, guard_retry_count)",
     "per-model benchmark baselines drive preferred-local-model selection (roboticus models suggest)",
     "internal/pipeline/guards_weak_model_floor.go"
-   ]
+   ],
+   "targetReleaseId": "v1-3-0"
   },
   {
    "id": "embedded-llamacpp-local-llm-host",
@@ -267,7 +268,8 @@
     "internal/llm/embedder_sidecar.go (SidecarProvider, ValidateSidecarEmbeddings, BundledNomicGGUF)",
     ".github/workflows/release.yml (LLAMA_TAG=b9632 packaged llama-server + libs)",
     "scripts/run-agent-behavior-soak.py (assert_bundled_sidecar_bound fail-loud sidecar guard)"
-   ]
+   ],
+   "targetReleaseId": "v1-3-0"
   },
   {
    "id": "codebase-knowledge-graph-tree-sitter",
@@ -344,7 +346,8 @@
     "internal/pipeline/post_success_retry_policy_recovery.go (filesystemInspectionOutcomeFromEvidence, currentTurnToolResults)",
     "internal/session/reflection_artifact.go (TOTOF collapse: AuthoritativeObservedResult/ToolOutcomes)",
     "internal/pipeline/pipeline_stages_inference_verifier.go (verifier_evidence_recovery_declined diagnostic, committed ed8e6d16)"
-   ]
+   ],
+   "targetReleaseId": "v1-3-0"
   },
   {
    "id": "real-coding-benchmark-execution-grounded",
@@ -359,7 +362,8 @@
     "post-v1-2-0-wholesale-benchmark-rerun (this coding benchmark sequences after the wholesale rerun, onto refreshed baselines)",
     "preferred-local-model selection is benchmark-determined but has no coding-capability dimension (roboticus models suggest / baseline)",
     "long-standing plan, repeatedly deprioritized behind behavioral-correctness work, not previously executed (operator note 2026-06-16)"
-   ]
+   ],
+   "targetReleaseId": "v1-3-0"
   },
   {
    "id": "realtime-av-ingestion",
@@ -429,7 +433,8 @@
     "BYO/self-custody stance (parallel BYO-GGUF-URL install path for models not on the HF Hub)",
     "operator product vision 2026-06-17: dedicated Models page delivering three default-absent capabilities — local execution framework + its missing UI + HuggingFace model access — with a UI/UX redesign baked in",
     "operator constraint 2026-06-17: embedded host is additive — do NOT remove support for external/non-embedded local frameworks (external llama.cpp, Ollama, etc.); the page manages embedded and external local backends as first-class peers"
-   ]
+   ],
+   "targetReleaseId": "v1-3-0"
   },
   {
    "id": "per-turn-retry-cost-ceiling",
@@ -446,7 +451,8 @@
     "guardExhaustionMustFailClosed / blockedOutcomeForGuardExhaustion (existing fail-closed honest-blocker path the ceiling reuses as a new exhaustion trigger)",
     "CLAUDE.md Rule 7: token budgets are not advisory — surface the breach, do not silently overrun",
     "operator cost directive 2026-06-17: $7/day DeepSeek is high; fruitless retry cycles burn tokens at an alarming rate; correctness fixes reduce retry burn (same lever)"
-   ]
+   ],
+   "targetReleaseId": "v1-3-0"
   },
   {
    "id": "answer-fidelity-audit-v121",
@@ -466,7 +472,8 @@
     "folds in pending browser accessibility-snapshot [ref=eN] leak item (same raw-tool-output-leakage root)",
     "operator directive 2026-06-17: plan a comprehensive audit for this class for v1.2.1; aligns with preemptive-shaping thesis (a guard firing wrongly destroys correct output) and the cost lens (wrong recoveries bill paid retries)",
     "operator 2026-06-17: CRITICAL priority — release-push-eligible, carried in the v1.2.1 release push rather than deferred/delayed (the class actively ships wrong answers to users)"
-   ]
+   ],
+   "targetReleaseId": "v1-3-0"
   },
   {
    "id": "investigate-hipporag-associative-memory-retrieval",
@@ -500,7 +507,8 @@
     "Rule 17 / feedback_diagnose_from_recorded_state: never attribute a failure to variance/external without recorded-state evidence — the tier does this by default",
     "stability criterion (green on re-run / N-of-M) for genuinely stochastic scenarios replaces label-based exemption; externality must be evidenced (captured bytes), not assumed",
     "operator directive 2026-06-17: 'why should I undervalue attribution_only … perhaps we should be gating on attribution' — see feedback_no_severity_tier_excuses"
-   ]
+   ],
+   "targetReleaseId": "v1-3-0"
   },
   {
    "id": "intelligent-parallel-compaction-engine",
@@ -521,7 +529,8 @@
     "operator vision 2026-06-17: intelligent + methodical compaction running in parallel to the pipeline, extracting wheat from textual chaff for either long-term persistence or runtime overhead reduction",
     "the DREAM MECHANISM = the project's name for the periodic idle-time memory-hygiene job (the off-path ConsolidationPipeline, internal/agent/memory/consolidation_phases.go, already runs phaseWithinTierDedup); its value is chiefly the PERSISTENCE layer — don't redundantly store a tokenized 'fact' that is really an instance of an existing learning; REINFORCE the existing learning (strengthen/merge) instead of duplicating it (associative reinforcement, richer than exact dedup; supersession per prefer-latest-value)",
     "two-speed consolidation: fast per-turn distillation (lossy, fact-floored) feeds the slow dream pass (LOSSLESS IN RELEVANT CONTENT — preserves every learning, drops only redundant/irrelevant storage; 'lossless' scoped to relevance, not bytes) — separates the two reduction kinds so each has the right safety bar"
-   ]
+   ],
+   "targetReleaseId": "v1-3-0"
   },
   {
    "id": "shape-complete-introspection-summary",
@@ -553,6 +562,66 @@
     "precondition-10 scorecard is currently hand-copied from one runner's JSON into the release notes; the harness should aggregate all runners into one scorecard artifact",
     "v1.2.0 ceremony evidence: the 38/38 battery first ran git_dirty:True and had to be re-run on a clean commit - provenance stamping + a dirty-tree guard would have caught it automatically",
     "gate-on-resolution + tier distinctness (feedback_no_severity_tier_excuses); production-safety rails (feedback_protect_production_instance); cost reuse (feedback_release_notes_artifact_and_ci_reuse)"
+   ],
+   "targetReleaseId": "v1-3-0"
+  },
+  {
+   "id": "full-codebase-triple-lens-audit-v130",
+   "title": "Cycle-opening v1.3.0 triple-lens code audit (architectural mandates + clean-code + clean-architecture)",
+   "summary": "Fresh cycle-opener for v1.3.0. The v1.2.0 audit item (full-codebase-triple-lens-audit) is complete/consumed, so this is a NEW pass, not a reopen — the same discipline of opening the cycle with a full triple-lens audit before feature scope. Produces a severity-ranked remediation batch folded into v1.3.0 Phase 1. Operator-approved 2026-06-17; release session concurred the audit drop + fresh item.",
+   "kind": "architecture",
+   "status": "planned",
+   "priority": "high",
+   "section": "Code quality",
+   "targetReleaseId": "v1-3-0",
+   "dateAdded": "2026-06-17T00:00:00.000Z",
+   "evidence": [
+    "roadmap: full-codebase-triple-lens-audit (shipped v1.2.0, complete)"
+   ]
+  },
+  {
+   "id": "model-recommendations-by-usecase",
+   "title": "Per-use-case model recommendations (up to 3 local + 3 cloud) from benchmark quant/qual/latency",
+   "summary": "Turn benchmark output into a decision instead of leaving users to interpret raw scores: up to 3 LOCAL + 3 CLOUD recommendations per use-case — coding / general-purpose assistant / chat bot — via a deterministic ranking layer over already-recorded per-(model,intent_class) aggregates (AvgQuality quantitative + qualitative grade + AvgLatencyMs), with fixed documented use-case->intent weight maps. Rule 6: code answers, no model-in-the-loop for the ranking. ADDITIVE and routing-neutral — the dynamic router keeps using these numbers per-request; this is the static human-facing projection for users who want to LOCK to a model. Honest 'up to three' via a min-evidence threshold; fail-loud on thin data. Surfaces BOTH terminal (CLI/scorecard) and the E2 Models page. Precursor to verify at build: quantitative vs qualitative must be independent signals (grade currently derived from AvgQuality) before combining, else double-counting. Operator request 2026-06-17.",
+   "kind": "feature",
+   "status": "planned",
+   "priority": "medium",
+   "section": "Benchmarking",
+   "targetReleaseId": "v1-3-0",
+   "dateAdded": "2026-06-17T00:00:00.000Z",
+   "evidence": [
+    "internal/db/exercise_repo.go (per-(model,intent) AvgQuality + AvgLatencyMs + Count)",
+    "internal/modelbench/grade.go (QualitativeGradeFromFraction)",
+    "cmd/models/models_scorecard.go (per-intent latency scorecard)",
+    "internal/llm/exercise_intent.go (intent taxonomy: Coding/Conversation/Execution/ToolUse/MemoryRecall/Delegation/Introspection)"
+   ]
+  },
+  {
+   "id": "product-knowledge-pack-full-refresh",
+   "title": "Full-scale product-knowledge pack refresh (all versions, source-backed, current)",
+   "summary": "Ground-up, no-stone-unturned refresh of the product-knowledge pack (docs/product-knowledge/manifest.json + source docs): all versions included, all surfaces covered, current to v1.3.0. RATIONALE (operator 2026-06-17): the pack has been treated as an AFTERTHOUGHT until now, so there are likely SIZEABLE coverage gaps — this is proven necessary. The refresh first AUDITS current coverage against the full product surface (all versions/features/surfaces) to surface those gaps, then fills them; it is NOT a light touch-up. Distinct from the standing per-release incremental checklist update (which never closes accumulated gaps). Preserves source_backed authority (source docs are the authority; do not store derivable content).",
+   "kind": "documentation",
+   "status": "planned",
+   "priority": "high",
+   "section": "Documentation",
+   "targetReleaseId": "v1-3-0",
+   "dateAdded": "2026-06-17T00:00:00.000Z",
+   "evidence": [
+    "docs/product-knowledge/manifest.json (schema_version 0.1.0, release v1.2.0, authority source_backed)"
+   ]
+  },
+  {
+   "id": "local-asr-nemotron",
+   "title": "Local ASR backend: NVIDIA Nemotron-3.5-ASR (whisper.cpp-alternative STT engine)",
+   "summary": "Backlog candidate (NOT v1.3.0 scope). A new STT engine behind the EXISTING voice.STTBackend seam (current default BackendWhisperCPP = whisper.cpp), hostable via the v1.2.0 sidecar substrate (proc.SupervisedProcess + SHA-pin) like the embedder / local LLM host — a new backend implementation, not a new capability. RELAYED VENDOR CLAIMS (UNVERIFIED, treat as claims not facts per Rule 17): 0.6B params, 40+ languages, real-time streaming, CPU-only/no-GPU, 2.5x faster than the official Nemo runtime with identical results, offline-capable. Verify at pickup: license/commercial-use terms, independent benchmark vs whisper.cpp (quant AND qual), model format + runtime fit, real CPU footprint, Go/streaming integration path. Value: improves the existing voice transcribe/converse commands immediately AND is an enabler for realtime-av-ingestion + the open-source voice-phone-channel. Operator surfaced 2026-06-17.",
+   "kind": "feature",
+   "status": "planned",
+   "priority": "medium",
+   "section": "Channels",
+   "dateAdded": "2026-06-17T00:00:00.000Z",
+   "evidence": [
+    "cmd/media/voice.go (voice.STTBackend, BackendWhisperCPP, TranscriptionRequest)",
+    "roadmap: realtime-av-ingestion, voice-phone-channel-elevenlabs (enabled by this)"
    ]
   }
  ]
