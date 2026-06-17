@@ -126,6 +126,18 @@ type BaselineQualityInfo struct {
 	WorstIntent string             // intent class with lowest quality
 }
 
+// bareModelName strips the provider prefix from a model spec, returning the
+// model after the LAST '/' (e.g. "ollama/gemma3:13b" -> "gemma3:13b",
+// "openrouter/anthropic/claude" -> "claude"). Shared by every baseline lookup so
+// they agree: LookupBaselineQuality previously used strings.Index (first '/') and
+// disagreed with the LastIndex-based lookups on a provider/org/model spec.
+func bareModelName(model string) string {
+	if idx := strings.LastIndex(model, "/"); idx >= 0 {
+		return model[idx+1:]
+	}
+	return model
+}
+
 // LookupBaselineQuality returns aggregated quality info for a model from
 // CommonIntentBaselines. Tries exact match first, then bare model name
 // (without provider prefix). Returns Known=false if no baseline data exists.
@@ -136,18 +148,11 @@ func LookupBaselineQuality(model string) BaselineQualityInfo {
 			byIntent[b.IntentClass] = b.Quality
 		}
 	}
-	// Fallback: try bare model name (strip provider/).
+	// Fallback: try bare model name (strip provider prefix).
 	if len(byIntent) == 0 {
-		bare := model
-		if idx := strings.Index(model, "/"); idx >= 0 {
-			bare = model[idx+1:]
-		}
+		bare := bareModelName(model)
 		for _, b := range CommonIntentBaselines {
-			bBare := b.Model
-			if idx := strings.Index(b.Model, "/"); idx >= 0 {
-				bBare = b.Model[idx+1:]
-			}
-			if bBare == bare {
+			if bareModelName(b.Model) == bare {
 				byIntent[b.IntentClass] = b.Quality
 			}
 		}
