@@ -79,41 +79,51 @@ func (s *Service) buildProviderChain(req *Request) ([]providerModel, error) {
 		}
 	}
 
-	// Exercise/baseline (NoEscalate) requests must measure the requested model,
-	// not the configured fallback chain.
-	if !req.NoEscalate {
-		for _, fb := range s.fallbacks {
-			fbProvider, fbModel := splitModelSpec(fb)
-			if fbModel == "" {
-				// Bare name — if it's a known provider, use the primary model.
-				if _, ok := s.providers[fbProvider]; ok {
-					fbModel = primaryModel
-				} else {
-					continue // unknown provider, no model
-				}
-			}
-			// Deduplicate: skip if already in chain.
-			dup := false
-			for _, existing := range chain {
-				if existing.provider == fbProvider && existing.model == fbModel {
-					dup = true
-					break
-				}
-			}
-			if !dup {
-				chain = append(chain, providerModel{fbProvider, fbModel})
-			}
-		}
-	}
-	chain = s.filterInteractiveFallbackChain(req, chain)
-
-	// NoEscalate must never fan out across providers or silently test fallbacks.
+	// NoEscalate must never fan out across providers or silently test fallbacks:
+	// collapse to the single requested route (filtered) without appending the
+	// configured fallback chain.
 	if req.NoEscalate {
+		chain = s.filterInteractiveFallbackChain(req, chain)
 		if len(chain) == 0 {
 			return nil, core.NewError(core.ErrLLM, fmt.Sprintf("no provider route available for explicit model %q", req.Model))
 		}
 		return chain[:1], nil
 	}
+
+	// Escalating requests append the configured fallback chain, filter for the
+	// interactive surface, and fan out if still empty.
+	return s.appendFallbackChain(req, chain, primaryModel), nil
+}
+
+// appendFallbackChain appends the configured fallback routes (deduplicated)
+// to an already-seeded primary chain, applies the interactive-latency filter,
+// and falls back to a fanout across all providers if the result is empty. It is
+// the cascade tail shared by buildProviderChain (escalating path) and
+// buildStreamChain. Behavior-preserving extraction of the duplicated logic.
+func (s *Service) appendFallbackChain(req *Request, chain []providerModel, primaryModel string) []providerModel {
+	for _, fb := range s.fallbacks {
+		fbProvider, fbModel := splitModelSpec(fb)
+		if fbModel == "" {
+			// Bare name — if it's a known provider, use the primary model.
+			if _, ok := s.providers[fbProvider]; ok {
+				fbModel = primaryModel
+			} else {
+				continue // unknown provider, no model
+			}
+		}
+		// Deduplicate: skip if already in chain.
+		dup := false
+		for _, existing := range chain {
+			if existing.provider == fbProvider && existing.model == fbModel {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			chain = append(chain, providerModel{fbProvider, fbModel})
+		}
+	}
+	chain = s.filterInteractiveFallbackChain(req, chain)
 
 	// If chain is still empty, try all providers with the original model name.
 	if len(chain) == 0 {
@@ -122,7 +132,7 @@ func (s *Service) buildProviderChain(req *Request) ([]providerModel, error) {
 		}
 	}
 
-	return chain, nil
+	return chain
 }
 
 // resolveRequestModel resolves req.Model in place before chain construction:
@@ -272,7 +282,12 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 
 	if lastErr != nil {
 		if req != nil && req.NoEscalate {
-			log.Error().Err(lastErr).Msg("measured LLM provider failed")
+			// Expected, already-returned outcome for a measured (NoEscalate)
+			// call — e.g. a provider timeout during a soak measurement. The
+			// caller gets lastErr and decides how to surface it; logging at
+			// ERROR here spams the operator's console (global logger → stderr)
+			// and corrupts progress UIs.
+			log.Debug().Err(lastErr).Msg("measured LLM provider failed")
 			return nil, lastErr
 		}
 		log.Error().Err(lastErr).Msg("all LLM providers failed")

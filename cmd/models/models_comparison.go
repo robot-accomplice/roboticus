@@ -214,9 +214,16 @@ func formatQualitativeGrade(grade string) string {
 	if grade == "" {
 		grade = modelbench.QualitativeGradeUnrated
 	}
-	padded := fmt.Sprintf("%*s", benchmarkProgressGradeWidth, grade)
+	// Left-align the letter in cell 0 with the +/- modifier in cell 1 so
+	// letters stack in a column ("A " vs "C-"); color on the base grade.
+	aligned := modelbench.FormatGradeAligned(grade)
 	theme := benchmarkCLITheme()
-	return theme.Colorize(theme.CLIGradeColor(grade), padded)
+	colored := theme.Colorize(theme.CLIGradeColor(grade), aligned)
+	padding := benchmarkProgressGradeWidth - visibleStringWidth(colored)
+	if padding > 0 {
+		colored += strings.Repeat(" ", padding)
+	}
+	return colored
 }
 
 func formatComparisonGrade(grade string) string {
@@ -224,11 +231,9 @@ func formatComparisonGrade(grade string) string {
 	if grade == "" {
 		grade = modelbench.QualitativeGradeUnrated
 	}
-	if len([]rune(grade)) == 1 {
-		grade += " "
-	}
+	aligned := modelbench.FormatGradeAligned(grade)
 	theme := benchmarkCLITheme()
-	colored := theme.Colorize(theme.CLIGradeColor(grade), grade)
+	colored := theme.Colorize(theme.CLIGradeColor(grade), aligned)
 	padding := benchmarkComparisonGradeWidth - visibleStringWidth(colored)
 	if padding > 0 {
 		colored += strings.Repeat(" ", padding)

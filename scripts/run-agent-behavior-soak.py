@@ -3921,6 +3921,19 @@ def qualitative_grade(score: Optional[float]) -> str:
     return "D-" if score < 65.0 else "D"
 
 
+def format_grade_aligned(grade: str) -> str:
+    """Render a grade in a fixed two-cell form: the base letter in column 0 and
+    the +/- modifier (or a padding space) in column 1, so letters line up across
+    rows ("A"->"A ", "C-"->"C-", "B+"->"B+", "F"->"F "). Mirrors the Go
+    modelbench.FormatGradeAligned helper. Non-letter labels (e.g. "unrated") are
+    returned as-is so they do not crash alignment."""
+    if len(grade) == 2 and grade[1] in ("-", "+"):
+        return grade
+    if len(grade) == 1:
+        return grade + " "
+    return grade
+
+
 def qualitative_note(label: str, top_diagnoses: List[Dict[str, object]]) -> str:
     primary = top_diagnoses[0]["name"] if top_diagnoses else "none"
     if label == "strong":
@@ -4351,7 +4364,7 @@ def log_scorecard(scorecards: Dict[str, object]) -> None:
         total = card.get("total")
         pass_rate = card.get("pass_rate")
         q_score = card.get("qualitative_score")
-        grade = str(card.get("qualitative_grade") or "unrated")
+        grade = format_grade_aligned(str(card.get("qualitative_grade") or "unrated"))
         label = str(card.get("qualitative_label") or "unrated")
         note = str(card.get("qualitative_note") or "").strip()
         diagnoses = ", ".join(
@@ -5854,7 +5867,7 @@ def run() -> int:
                 "[behavior-soak] failed_quality_slice="
                 f"{failure.get('slice')}:{failure.get('value')} "
                 f"score={failure.get('qualitative_score')} floor={failure.get('qualitative_floor')} "
-                f"grade={failure.get('qualitative_grade')} label={failure.get('qualitative_label')}",
+                f"grade={format_grade_aligned(str(failure.get('qualitative_grade') or 'unrated'))} label={failure.get('qualitative_label')}",
                 file=sys.stderr,
             )
         exit_code = 1

@@ -34,33 +34,7 @@ func (s *Service) buildStreamChain(req *Request) []providerModel {
 			}
 		}
 	}
-	for _, fb := range s.fallbacks {
-		fbProv, fbModel := splitModelSpec(fb)
-		if fbModel == "" {
-			if _, ok := s.providers[fbProv]; ok {
-				fbModel = streamPrimaryModel
-			} else {
-				continue
-			}
-		}
-		dup := false
-		for _, ex := range streamChain {
-			if ex.provider == fbProv && ex.model == fbModel {
-				dup = true
-				break
-			}
-		}
-		if !dup {
-			streamChain = append(streamChain, providerModel{fbProv, fbModel})
-		}
-	}
-	streamChain = s.filterInteractiveFallbackChain(req, streamChain)
-	if len(streamChain) == 0 {
-		for name := range s.providers {
-			streamChain = append(streamChain, providerModel{name, req.Model})
-		}
-	}
-	return streamChain
+	return s.appendFallbackChain(req, streamChain, streamPrimaryModel)
 }
 
 // Stream sends a streaming request through the pipeline. Returns chunk and
