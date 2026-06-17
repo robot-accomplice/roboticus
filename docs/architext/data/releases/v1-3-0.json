@@ -277,7 +277,7 @@
     "title": "WASM Execute fabricates success / subsystem unwired (C1) — wire or remove",
     "summary": "AUDIT C1 (fail-loud/no-fabrication; DECISION NEEDED): internal/agent/wasm.go Execute discards the instantiated module and returns hardcoded 'WASM execution completed'; NewWasmRuntime has zero production callers (dead). Decide: wire to invoke the export, or remove the subsystem (explicit not-implemented interim). Also M2 dropped marshal err, L3 page-size literal.",
     "kind": "bug-fix",
-    "status": "planned",
+    "status": "complete",
     "priority": "high",
     "dependsOn": [],
     "evidence": [
