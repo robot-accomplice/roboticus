@@ -373,6 +373,11 @@ external setup requires no action — the notice does not repeat until the next 
 
 ## `[treasury]` — Financial Policy
 
+Gates the agent's autonomous pay-per-use (x402 / HTTP 402) payments. Dormant
+until a wallet, RPC endpoint, and passphrase are configured; see Autonomous
+Payments in the Agency-And-Autonomy guide. Every payment must pass all of the
+limits below or it is rejected before signing.
+
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `daily_cap` | float | `5.0` | Maximum daily spend in USD. |
