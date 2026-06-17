@@ -39,6 +39,11 @@ const (
 	ClaimSourceA2ASession
 	// ClaimSourceAnonymous means no authentication source — anonymous/default.
 	ClaimSourceAnonymous
+	// ClaimSourceOperatorIdentity means the sender matched the configured
+	// operator identity (security.operator_sender_ids) — the agent's own
+	// operator/owner. Granted Creator authority, distinct from the manual
+	// trusted_sender_ids escape hatch and from the allowlist (peers stay Peer).
+	ClaimSourceOperatorIdentity
 )
 
 func (c ClaimSource) String() string {
@@ -55,6 +60,8 @@ func (c ClaimSource) String() string {
 		return "a2a_session"
 	case ClaimSourceAnonymous:
 		return "anonymous"
+	case ClaimSourceOperatorIdentity:
+		return "operator_identity"
 	default:
 		return "unknown"
 	}
@@ -70,6 +77,11 @@ type ChannelClaimContext struct {
 	AllowlistConfigured bool
 	ThreatIsCaution     bool
 	TrustedSenderIDs    []string
+	// OperatorSenderIDs are the configured operator identity's sender/chat IDs
+	// (security.operator_sender_ids, captured at onboarding). A match grants
+	// Creator authority via ClaimSourceOperatorIdentity — the operator's own
+	// channel is recognized as the owner without manual trusted_sender_ids wiring.
+	OperatorSenderIDs []string
 }
 
 // ClaimSecurityConfig holds the configurable authority levels used by claim
@@ -79,6 +91,9 @@ type ClaimSecurityConfig struct {
 	TrustedAuthority     AuthorityLevel
 	APIAuthority         AuthorityLevel
 	ThreatCautionCeiling AuthorityLevel
+	// OperatorAuthority is granted when a sender matches the configured operator
+	// identity. The operator == the owner, so this is Creator by default.
+	OperatorAuthority AuthorityLevel
 }
 
 // DefaultClaimSecurityConfig returns the default claim security configuration.
@@ -90,6 +105,7 @@ func DefaultClaimSecurityConfig() ClaimSecurityConfig {
 		TrustedAuthority:     AuthorityCreator,
 		APIAuthority:         AuthorityCreator,
 		ThreatCautionCeiling: AuthorityExternal,
+		OperatorAuthority:    AuthorityCreator,
 	}
 }
 
@@ -115,6 +131,20 @@ func ResolveChannelClaim(ctx *ChannelClaimContext, sec ClaimSecurityConfig) Secu
 			if id == ctx.ChatID || id == ctx.SenderID {
 				grants = append(grants, sec.TrustedAuthority)
 				sources = append(sources, ClaimSourceTrustedSenderID)
+				break
+			}
+		}
+	}
+
+	// Layer 3: operator identity — the agent's own operator/owner, captured at
+	// onboarding. A match grants Creator (OR-composed), so the operator's own
+	// channel is recognized without manual trusted_sender_ids wiring. A
+	// non-operator allowlisted peer is unaffected and stays Peer.
+	if len(ctx.OperatorSenderIDs) > 0 {
+		for _, id := range ctx.OperatorSenderIDs {
+			if id == ctx.ChatID || id == ctx.SenderID {
+				grants = append(grants, sec.OperatorAuthority)
+				sources = append(sources, ClaimSourceOperatorIdentity)
 				break
 			}
 		}
