@@ -259,7 +259,7 @@
    "title": "Promote the bundled llama.cpp sidecar from embeddings-only to a first-class local LLM host",
    "summary": "v1.2.0 ships a supervised, health-validated llama.cpp sidecar (proc.Supervisor + ValidateSidecarEmbeddings + honest-degrade rebind) but restricts it to nomic embeddings. The same provisioning foundation — release-pinned llama-server (b9632) + bundled libs, SHA-pinned GGUF, DYLD/LD_LIBRARY_PATH wiring, sidecar lifecycle, and the fail-loud bind guard — is ready to serve real local LLM generation: provision a chat-capable GGUF, expose the sidecar's OpenAI-compatible chat endpoint as a first-class local provider in the router (a genuine self-contained local route that needs no Ollama), and extend the supervisor health/validation for generation. DEFERRED: gated on v1.2.0 shipping AND production-proving the embedder sidecar in the field first — do not widen the surface until the narrow embeddings use is proven (risk/sequencing). Note: a new capability is a minor release, not a patch, despite the casual 'patch' framing.",
    "kind": "feature",
-   "status": "planned",
+   "status": "complete",
    "priority": "medium",
    "section": "Embedder foundation",
    "dateAdded": "2026-06-16T00:00:00Z",

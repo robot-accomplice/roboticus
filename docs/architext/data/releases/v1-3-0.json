@@ -96,7 +96,7 @@
     "id": "embedded-llamacpp-local-llm-host",
     "title": "Promote the bundled llama.cpp sidecar to a first-class local LLM host",
     "kind": "feature",
-    "status": "planned",
+    "status": "complete",
     "summary": "Phase 1 backend. Extend the v1.2.0 embeddings-only sidecar to serve chat generation as a first-class local router provider; extend supervisor health/validation for generation. Reuses proc.Supervisor + SHA-pin + OnHealthy-bind substrate.",
     "source": "roadmap",
     "priority": "high",
@@ -412,7 +412,7 @@
    "status": "planned",
    "posture": "on-track",
    "summary": "Phase 1 host backend then Phase 2 Models page (additive; external backends stay peers; own visual pass).",
-   "progress": 0,
+   "progress": 50,
    "itemIds": [
     "embedded-llamacpp-local-llm-host",
     "models-management-page"
