@@ -86,3 +86,6 @@ test_parse.py
 Delta-Air-Dubai-disruptions.txt
 # Private roadmap (not for public repo)
 .roadmap.priv
+
+# Working planning docs are never tracked (durable scope lives in docs/architext Release Truth/roadmap)
+docs/plans/
