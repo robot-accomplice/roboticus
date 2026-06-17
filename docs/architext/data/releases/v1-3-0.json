@@ -112,7 +112,7 @@
     "title": "Dedicated Models page: local execution UI + HuggingFace access + Settings decomposition",
     "kind": "feature",
     "status": "planned",
-    "summary": "Phase 2 surface. Model config moves OUT of monolithic Settings into a focused Models page (struct-driven invariant preserved); local-host management UI; HuggingFace discover->compat-gate->download->SHA-pin->install->activate flow + BYO-GGUF-URL. ADDITIVE: external local backends (external llama.cpp, Ollama) stay first-class peers. Gets its own UI/UX design pass.",
+    "summary": "Phase 2 surface. Model config moves OUT of monolithic Settings into a focused Models page (struct-driven invariant preserved); local-host management UI; HuggingFace discover->compat-gate->download->SHA-pin->install->activate flow + BYO-GGUF-URL. ADDITIVE: external local backends (external llama.cpp, Ollama) stay first-class peers. Gets its own UI/UX design pass. STALE-CARD FIX folded in (2026-06-17): the live Settings embedding card still shows Ollama framing + no sidecar state despite the bundled sidecar being the live engine (EffectiveEmbeddingEngine=bundled; EmbedderSidecarState available) — rework the card to show effective engine + live sidecar state, drop Ollama copy.",
     "source": "roadmap",
     "priority": "high",
     "workstreamId": "v130-local-llm-hosting",
@@ -194,6 +194,39 @@
     "dependsOn": [],
     "evidence": [
      "docs/product-knowledge/manifest.json"
+    ]
+   },
+   {
+    "id": "operator-channel-authority-recognition",
+    "title": "Recognize the operator's own channel as operator/creator authority (not Peer)",
+    "kind": "bug-fix",
+    "status": "planned",
+    "summary": "Behavioral now-item (operator-reported 2026-06-17). Over Telegram the agent treats the operator as PEER, hobbling authority-gated tool use. RCA: trusted_sender_ids=[] + no automatic operator-channel recognition -> session falls to default Peer authority. Fix: recognize the operator's own configured channel/identity as operator/creator-level by design (ties to RBAC), not a manual trusted_sender_ids footgun.",
+    "source": "roadmap",
+    "priority": "high",
+    "workstreamId": "v130-authority-correctness",
+    "dependsOn": [],
+    "evidence": [
+     "internal/agent/loop_dispatch.go",
+     "internal/core/security_claim.go",
+     "internal/channel/telegram.go"
+    ]
+   },
+   {
+    "id": "agent-tool-use-consistency-rca",
+    "title": "Confirm + close out agent tool-use inconsistency (suspected downstream of operator authority)",
+    "kind": "bug-fix",
+    "status": "planned",
+    "summary": "Confirm from recorded state (turn_diagnostic_events authority denials, Rule 17) that the reported tool-use inconsistency is the Peer-authority chain, not the embedder (#1 is UI-only). If confirmed, resolves with operator-channel-authority-recognition + a regression assertion; else separate RCA.",
+    "source": "roadmap",
+    "priority": "high",
+    "workstreamId": "v130-authority-correctness",
+    "dependsOn": [
+     "operator-channel-authority-recognition"
+    ],
+    "evidence": [
+     "internal/agent/policy/engine.go",
+     "state.db turn_diagnostic_events"
     ]
    }
   ],
@@ -297,6 +330,20 @@
    "progress": 0,
    "itemIds": [
     "product-knowledge-pack-full-refresh"
+   ],
+   "evidence": []
+  },
+  {
+   "id": "v130-authority-correctness",
+   "name": "Operator authority recognition + tool-use consistency",
+   "owner": "maintainer",
+   "status": "planned",
+   "posture": "on-track",
+   "summary": "Folded-in bug collection: recognize the operator's own channel as operator-level (fixes Peer-authority hobbling over Telegram) and confirm/close the downstream tool-use inconsistency from recorded state.",
+   "progress": 0,
+   "itemIds": [
+    "operator-channel-authority-recognition",
+    "agent-tool-use-consistency-rca"
    ],
    "evidence": []
   }
