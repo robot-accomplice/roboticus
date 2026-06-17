@@ -200,7 +200,7 @@
     "id": "operator-channel-authority-recognition",
     "title": "Recognize the operator's own channel as operator/creator authority (not Peer)",
     "kind": "bug-fix",
-    "status": "planned",
+    "status": "complete",
     "summary": "Behavioral now-item (operator-reported 2026-06-17). Over Telegram the agent treats the operator as PEER, hobbling authority-gated tool use. RCA: trusted_sender_ids=[] + no automatic operator-channel recognition -> session falls to default Peer authority. Fix: recognize the operator's own configured channel/identity as operator/creator-level by design (ties to RBAC), not a manual trusted_sender_ids footgun.",
     "source": "roadmap",
     "priority": "high",
@@ -315,7 +315,7 @@
    {
     "id": "audit-rem-architecture-moves",
     "title": "Audit architecture remediation (layer/boundary moves + dead-planner decision)",
-    "summary": "AUDIT architecture findings (operator: ALL this cycle). DONE: H1 dead-planner removed; CA3 modelstate split (live sampler -> internal/modelsampler; modelstate now 0 net/http). REMAINING: CA1 turnstate orchestration->pipeline; CA2 CLI->db decoupling across 11 cmd pkgs + central store lifecycle; CA4 *state presentation pkgs (breaker/provider/stats/routing/status) relocate/rename off live llm.Service; CA5 api/daemon god-package containment; A1 grounding-judge off-pipeline marker. NEW (surfaced by CA3): internal/db's full net/http cone is still 8 via internal/core (httpdoer/oauth/theme_assets) -- a separate core-decoupling captured as decouple-core-from-nethttp.",
+    "summary": "AUDIT architecture findings (operator: ALL this cycle). DONE: H1 dead-planner removed; CA3 modelstate split; A1 grounding-judge off-pipeline marker + registry + fitness test. REMAINING: CA1 turnstate orchestration->pipeline; CA2 CLI->db decoupling (11 cmd pkgs); CA4 *state presentation relocation; CA5 api/daemon god-package containment; decouple-core-from-nethttp (separate item). All large refactors.",
     "kind": "architecture",
     "status": "planned",
     "priority": "medium",
@@ -467,7 +467,7 @@
    "status": "planned",
    "posture": "on-track",
    "summary": "Folded-in bug collection: recognize the operator's own channel as operator-level (fixes Peer-authority hobbling over Telegram) and confirm/close the downstream tool-use inconsistency from recorded state.",
-   "progress": 0,
+   "progress": 50,
    "itemIds": [
     "operator-channel-authority-recognition",
     "agent-tool-use-consistency-rca"

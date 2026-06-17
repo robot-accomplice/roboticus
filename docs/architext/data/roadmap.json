@@ -629,7 +629,7 @@
    "title": "Recognize the operator's own channel as operator/creator authority (not Peer)",
    "summary": "BUG (operator-reported 2026-06-17, counter-to-intent, hobbles the agent): over Telegram the agent treats its chat with the operator as PEER-level, not operator/creator. RCA from recorded state (production roboticus.toml): [security] allowlist_authority='Peer', trusted_authority='Creator', trusted_sender_ids=[] (empty), and [channels.telegram] allowed_chat_ids=[] — so the operator's own sender is in NEITHER trust layer and the session falls to the default Peer authority (session.Authority -> policy engine gates authority-bound tools). TrustedSenderIDs grants Creator but is unset. Two layers: (a) config gap — the operator's sender id is not trusted; (b) DESIGN gap (the counter-to-intent part) — the system requires manual trusted_sender_ids wiring and has no automatic 'the operator's own configured channel is operator-level' recognition. Systemic fix: recognize the operator's configured channel/identity as operator(or creator)-level by design (ties to multi-user-rbac-operator-delegated-roles), not a manual footgun. Behavioral-correctness now-item (paramount).",
    "kind": "bug-fix",
-   "status": "planned",
+   "status": "complete",
    "priority": "high",
    "section": "Security",
    "targetReleaseId": "v1-3-0",
@@ -747,7 +747,7 @@
   {
    "id": "audit-rem-architecture-moves",
    "title": "Audit architecture remediation (layer/boundary moves + dead-planner decision)",
-   "summary": "AUDIT architecture findings (operator: ALL this cycle). DONE: H1 dead-planner removed; CA3 modelstate split (live sampler -> internal/modelsampler; modelstate now 0 net/http). REMAINING: CA1 turnstate orchestration->pipeline; CA2 CLI->db decoupling across 11 cmd pkgs + central store lifecycle; CA4 *state presentation pkgs (breaker/provider/stats/routing/status) relocate/rename off live llm.Service; CA5 api/daemon god-package containment; A1 grounding-judge off-pipeline marker. NEW (surfaced by CA3): internal/db's full net/http cone is still 8 via internal/core (httpdoer/oauth/theme_assets) -- a separate core-decoupling captured as decouple-core-from-nethttp.",
+   "summary": "AUDIT architecture findings (operator: ALL this cycle). DONE: H1 dead-planner removed; CA3 modelstate split; A1 grounding-judge off-pipeline marker + registry + fitness test. REMAINING: CA1 turnstate orchestration->pipeline; CA2 CLI->db decoupling (11 cmd pkgs); CA4 *state presentation relocation; CA5 api/daemon god-package containment; decouple-core-from-nethttp (separate item). All large refactors.",
    "kind": "architecture",
    "status": "planned",
    "priority": "medium",
