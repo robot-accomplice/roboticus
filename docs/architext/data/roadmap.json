@@ -568,9 +568,9 @@
   {
    "id": "full-codebase-triple-lens-audit-v130",
    "title": "Cycle-opening v1.3.0 triple-lens code audit (architectural mandates + clean-code + clean-architecture)",
-   "summary": "Fresh cycle-opener for v1.3.0. The v1.2.0 audit item (full-codebase-triple-lens-audit) is complete/consumed, so this is a NEW pass, not a reopen — the same discipline of opening the cycle with a full triple-lens audit before feature scope. Produces a severity-ranked remediation batch folded into v1.3.0 Phase 1. Operator-approved 2026-06-17; release session concurred the audit drop + fresh item.",
+   "summary": "SHIPPED v1.3.0 cycle-opening triple-lens audit (architectural mandates + clean-architecture + clean-code), 3 parallel lens agents 2026-06-17. Findings in docs/plans/v1.3.0-audit-findings.md; remediation batch R promoted as the v130-audit-remediation workstream. Architecture broadly well-honored; 2 CRITICAL + architecture/clean-code findings captured.",
    "kind": "architecture",
-   "status": "planned",
+   "status": "complete",
    "priority": "high",
    "section": "Code quality",
    "targetReleaseId": "v1-3-0",
@@ -689,6 +689,77 @@
     "internal/configstate/schema.go:54-56 (config strings already include Operator AND Creator)",
     "internal/core/config_defaults.go:204-205 (TrustedAuthority/APIAuthority 'Creator')",
     "internal/core/security_claim.go (8 files reference AuthorityCreator)"
+   ]
+  },
+  {
+   "id": "audit-rem-keystore-machine-id",
+   "title": "Keystore machine-ID: fail loud on RNG error + propagate write errors (C2, security)",
+   "summary": "AUDIT C2 (security now-item, decision-free): internal/core/keystore.go createMachineID returns an all-zero machine ID on RNG failure (predictable keystore passphrase) and silently drops MkdirAll/WriteFile errors (a dropped write loses all stored secrets next run). Fail loud on RNG error; propagate write errors.",
+   "kind": "bug-fix",
+   "status": "planned",
+   "priority": "high",
+   "section": "Security",
+   "targetReleaseId": "v1-3-0",
+   "dependsOn": [],
+   "evidence": [
+    "internal/core/keystore.go:170,174,176"
+   ]
+  },
+  {
+   "id": "audit-rem-wasm-fabrication",
+   "title": "WASM Execute fabricates success / subsystem unwired (C1) — wire or remove",
+   "summary": "AUDIT C1 (fail-loud/no-fabrication; DECISION NEEDED): internal/agent/wasm.go Execute discards the instantiated module and returns hardcoded 'WASM execution completed'; NewWasmRuntime has zero production callers (dead). Decide: wire to invoke the export, or remove the subsystem (explicit not-implemented interim). Also M2 dropped marshal err, L3 page-size literal.",
+   "kind": "bug-fix",
+   "status": "planned",
+   "priority": "high",
+   "section": "Security",
+   "targetReleaseId": "v1-3-0",
+   "dependsOn": [],
+   "evidence": [
+    "internal/agent/wasm.go:180-185,157,147"
+   ]
+  },
+  {
+   "id": "audit-rem-offpipeline-grounding-judge",
+   "title": "Document/marker the grounding-judge off-pipeline inference caller (A1)",
+   "summary": "AUDIT A1 (mandate): pipeline/grounding_judge.go:134 is a default-on, behavior-affecting direct llm.Complete NOT in the off-pipeline exemption registry and lacking the APPROVED OFF-PIPELINE LLM CALLER marker. Add to ARCHITECTURE.md + architecture_rules.md registry + marker (defensible forgive-only adjudicator), or reconsider. Same class: re-verify turnstate's off-pipeline caller (CA1).",
+   "kind": "architecture",
+   "status": "planned",
+   "priority": "high",
+   "section": "Architecture",
+   "targetReleaseId": "v1-3-0",
+   "dependsOn": [],
+   "evidence": [
+    "internal/pipeline/grounding_judge.go:134",
+    "ARCHITECTURE.md off-pipeline registry"
+   ]
+  },
+  {
+   "id": "audit-rem-cleancode-batch",
+   "title": "Audit clean-code remediation batch (silent errors, dup, magic literals, voice)",
+   "summary": "AUDIT decision-free clean-code batch (fix-all-findings): H2 daemon_handlers.go:167 silent SendReply error; H3 baseline-lookup Index-vs-LastIndex latent bug (exercise_baselines.go); H4-H8 duplication (inbound pollers, heartbeat loop, config/personality loaders, metascore argmax) + per-provider timeout literals (client.go:130/136/138); Finding-2 failure_presenter.go:114,123 first-person 'I'->platform 'we'; M1/M3 swallowed errors; M4-M10 dup + magic literals; L1-L5. Full list in docs/plans/v1.3.0-audit-findings.md.",
+   "kind": "chore",
+   "status": "planned",
+   "priority": "medium",
+   "section": "Development",
+   "targetReleaseId": "v1-3-0",
+   "dependsOn": [],
+   "evidence": [
+    "docs/plans/v1.3.0-audit-findings.md"
+   ]
+  },
+  {
+   "id": "audit-rem-architecture-moves",
+   "title": "Audit architecture remediation (layer/boundary moves + dead-planner decision)",
+   "summary": "AUDIT architecture findings: CA1 turnstate does orchestration+LLM (move to pipeline); CA2 CLI binds directly to internal/db across 11 cmd pkgs (route via domain APIs, central store lifecycle); CA3 db transitively imports net/http via modelstate (split value-type from live sampler); CA4 *state pkgs (breaker/provider/stats/routing/status) do API presentation over live llm.Service (relocate/rename); CA5 api/daemon god-packages (contain). H1 DECISION: confirm + delete the dead agent action-planning cluster (planner/action_planner/recommendations/operating_state) or keep as scaffolding.",
+   "kind": "architecture",
+   "status": "planned",
+   "priority": "medium",
+   "section": "Architecture",
+   "targetReleaseId": "v1-3-0",
+   "dependsOn": [],
+   "evidence": [
+    "docs/plans/v1.3.0-audit-findings.md"
    ]
   }
  ]
