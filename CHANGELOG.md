@@ -6,6 +6,13 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **`mechanic` braille spinner on work-bearing steps** — the per-table row
+  counts, both integrity checks, and the maintenance VACUUM now run under a
+  braille spinner so a slow step shows activity instead of a frozen-looking
+  terminal. The spinner is a no-op on non-TTY/`--json` output.
+
 ## [1.2.0] - 2026-06-17
 
 Bundled embedder + autonomous x402 activation, an operator-directed behavioral

@@ -56,45 +56,50 @@ func runConsolidatedMaintenance(ctx context.Context, store *db.Store, cfg core.C
 		if !jsonOut {
 			fmt.Println("  " + core.MaintenanceRoutedPrefix + "Routing maintenance through the running daemon (avoids second-process writes)...")
 		}
-		data, err := client.RunMaintenance(ctx, true)
-		if err != nil {
-			report["maintenance"] = map[string]any{"status": "failed", "routed_via": "daemon", "detail": err.Error()}
-			if !jsonOut {
-				printMechanicAction(mechanicRepairAction{Name: "maintenance", Status: "failed", Detail: err.Error()})
+		var data map[string]any
+		var rmErr error
+		mechanicStep(jsonOut, "maintenance", func() mechanicRepairAction {
+			data, rmErr = client.RunMaintenance(ctx, true)
+			if rmErr != nil {
+				return mechanicRepairAction{Name: "maintenance", Status: "failed", Detail: rmErr.Error()}
 			}
+			return mechanicRepairAction{Name: "maintenance", Status: "repaired", Detail: "ran via daemon (fts rebuild, prune, incremental vacuum)"}
+		})
+		if rmErr != nil {
+			report["maintenance"] = map[string]any{"status": "failed", "routed_via": "daemon", "detail": rmErr.Error()}
 			return true, nil
 		}
 		report["maintenance"] = map[string]any{"status": "repaired", "routed_via": "daemon", "report": data["report"]}
-		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "maintenance", Status: "repaired", Detail: "ran via daemon (fts rebuild, prune, incremental vacuum)"})
-		}
 		return true, nil
 	}
 
 	// No daemon up: run the shared local repair routine (maintenance + hygiene +
 	// dead-letter summary + integrity recheck) on this process's own connection.
-	repair, err := mechanic.RunDatabaseRepair(ctx, store, mechanic.RepairOptions{
-		Prune:                   true,
-		FullVacuum:              true,
-		QuarantineRetentionDays: cfg.Mechanic.QuarantineRetentionDays,
-	})
-	if err != nil {
-		report["maintenance"] = map[string]any{"status": "failed", "routed_via": "local", "detail": err.Error()}
-		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "maintenance", Status: "failed", Detail: err.Error()})
+	// The full VACUUM here is the slowest mechanic step, so it spins.
+	var repair mechanic.RepairReport
+	var repairErr error
+	mechanicStep(jsonOut, "maintenance", func() mechanicRepairAction {
+		repair, repairErr = mechanic.RunDatabaseRepair(ctx, store, mechanic.RepairOptions{
+			Prune:                   true,
+			FullVacuum:              true,
+			QuarantineRetentionDays: cfg.Mechanic.QuarantineRetentionDays,
+		})
+		if repairErr != nil {
+			return mechanicRepairAction{Name: "maintenance", Status: "failed", Detail: repairErr.Error()}
 		}
-		return false, nil
-	}
-	rep := repair.Maintenance
-	report["maintenance"] = map[string]any{"status": "repaired", "routed_via": "local", "report": rep}
-	if !jsonOut {
-		printMechanicAction(mechanicRepairAction{
+		rep := repair.Maintenance
+		return mechanicRepairAction{
 			Name:   "maintenance",
 			Status: "repaired",
 			Detail: fmt.Sprintf("fts_rebuilt=%v leases_cleared=%d abuse_pruned=%d vacuumed=%v %.2f MB",
 				rep.FTSRebuilt, rep.LeasesCleared, rep.AbuseEventsPruned, rep.Vacuumed, rep.SizeMB),
-		})
+		}
+	})
+	if repairErr != nil {
+		report["maintenance"] = map[string]any{"status": "failed", "routed_via": "local", "detail": repairErr.Error()}
+		return false, nil
 	}
+	report["maintenance"] = map[string]any{"status": "repaired", "routed_via": "local", "report": repair.Maintenance}
 	return false, &repair
 }
 

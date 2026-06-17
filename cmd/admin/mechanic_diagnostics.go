@@ -31,38 +31,35 @@ func runMechanicDiagnostics(ctx context.Context, store *db.Store, report map[str
 	}
 	rowCounts := map[string]any{}
 	for _, t := range MemoryTypes {
-		var count int
-		query := fmt.Sprintf(`SELECT COUNT(*) FROM %s`, t) //nolint:gosec // table names are static constants
-		if err := store.QueryRowContext(ctx, query).Scan(&count); err == nil {
+		// Each COUNT(*) can block on a large table, so render it under a
+		// spinner. work() runs regardless of jsonOut to populate rowCounts.
+		mechanicStep(jsonOut, t, func() mechanicRepairAction {
+			var count int
+			query := fmt.Sprintf(`SELECT COUNT(*) FROM %s`, t) //nolint:gosec // table names are static constants
+			if err := store.QueryRowContext(ctx, query).Scan(&count); err != nil {
+				rowCounts[t] = map[string]string{"error": err.Error()}
+				return mechanicRepairAction{Name: t, Status: "failed", Detail: err.Error()}
+			}
 			rowCounts[t] = count
-			if !jsonOut {
-				printMechanicAction(mechanicRepairAction{Name: t, Status: "healthy", Detail: fmt.Sprintf("%d row(s)", count)})
-			}
-		} else {
-			rowCounts[t] = map[string]string{"error": err.Error()}
-			if !jsonOut {
-				printMechanicAction(mechanicRepairAction{Name: t, Status: "failed", Detail: err.Error()})
-			}
-		}
+			return mechanicRepairAction{Name: t, Status: "healthy", Detail: fmt.Sprintf("%d row(s)", count)}
+		})
 	}
 	report["table_counts"] = rowCounts
 
-	// Always run integrity check.
+	// Always run integrity check. PRAGMA integrity_check scans the whole
+	// database, so it spins.
 	if !jsonOut {
 		printMechanicSection("Integrity check")
 	}
-	var integrityResult string
-	if err := store.QueryRowContext(ctx, `PRAGMA integrity_check`).Scan(&integrityResult); err != nil {
-		report["integrity_check"] = map[string]string{"status": "failed", "detail": err.Error()}
-		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "database_integrity", Status: "failed", Detail: err.Error()})
+	mechanicStep(jsonOut, "database_integrity", func() mechanicRepairAction {
+		var integrityResult string
+		if err := store.QueryRowContext(ctx, `PRAGMA integrity_check`).Scan(&integrityResult); err != nil {
+			report["integrity_check"] = map[string]string{"status": "failed", "detail": err.Error()}
+			return mechanicRepairAction{Name: "database_integrity", Status: "failed", Detail: err.Error()}
 		}
-	} else {
 		report["integrity_check"] = map[string]string{"status": integrityResult}
-		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "database_integrity", Status: "healthy", Detail: integrityResult})
-		}
-	}
+		return mechanicRepairAction{Name: "database_integrity", Status: "healthy", Detail: integrityResult}
+	})
 }
 
 // runMechanicRepairPhase executes the repair-only side effects: consolidated
@@ -125,18 +122,17 @@ func runMechanicRepairPhase(ctx context.Context, store *db.Store, cfg core.Confi
 			printMechanicAction(mechanicRepairAction{Name: "database_integrity", Status: "healthy", Detail: localRepair.IntegrityRecheck})
 		}
 	} else {
-		var result string
-		if err := store.QueryRowContext(ctx, `PRAGMA integrity_check`).Scan(&result); err != nil {
-			report["integrity_recheck"] = map[string]string{"status": "failed", "detail": err.Error()}
-			if !jsonOut {
-				printMechanicAction(mechanicRepairAction{Name: "database_integrity", Status: "failed", Detail: err.Error()})
+		// No precomputed recheck: run PRAGMA integrity_check live (whole-DB
+		// scan), so it spins.
+		mechanicStep(jsonOut, "database_integrity", func() mechanicRepairAction {
+			var result string
+			if err := store.QueryRowContext(ctx, `PRAGMA integrity_check`).Scan(&result); err != nil {
+				report["integrity_recheck"] = map[string]string{"status": "failed", "detail": err.Error()}
+				return mechanicRepairAction{Name: "database_integrity", Status: "failed", Detail: err.Error()}
 			}
-		} else {
 			report["integrity_recheck"] = map[string]string{"status": result}
-			if !jsonOut {
-				printMechanicAction(mechanicRepairAction{Name: "database_integrity", Status: "healthy", Detail: result})
-			}
-		}
+			return mechanicRepairAction{Name: "database_integrity", Status: "healthy", Detail: result}
+		})
 	}
 
 	localActions, localErr := repairLocalInstallLayout(cfg, cmdutil.EffectiveConfigPath(), true)
