@@ -12,6 +12,39 @@ import (
 	"roboticus/internal/schedule"
 )
 
+// heartbeatStartupDelay lets the system settle after startup before the first
+// distributed heartbeat tick fires.
+const heartbeatStartupDelay = 30 * time.Second
+
+// stableTickContext builds the per-tick context shared by every heartbeat loop:
+// a stable survival tier stamped at the current time.
+func stableTickContext() *schedule.TickContext {
+	return &schedule.TickContext{
+		SurvivalTier: core.SurvivalTierStable,
+		Timestamp:    time.Now(),
+	}
+}
+
+// runHeartbeatLoop applies the common startup-delay → build → log → run shape
+// shared by every heartbeat. The build closure supplies the heartbeat's
+// distinct daemon, intervals, and tick-context factory; logFn emits the
+// heartbeat's distinct start log from the resolved intervals.
+func (d *Daemon) runHeartbeatLoop(
+	ctx context.Context,
+	build func() (*schedule.HeartbeatDaemon, schedule.DomainIntervals, func() *schedule.TickContext),
+	logFn func(intervals schedule.DomainIntervals),
+) {
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(heartbeatStartupDelay):
+	}
+
+	daemon, intervals, tickCtxFn := build()
+	logFn(intervals)
+	daemon.RunDistributed(ctx, intervals, tickCtxFn)
+}
+
 func (d *Daemon) consolidationHeartbeatInterval() time.Duration {
 	if secs := d.cfg.Heartbeat.MemoryIntervalSeconds; secs > 0 {
 		return time.Duration(secs) * time.Second
@@ -39,12 +72,7 @@ func (d *Daemon) newTreasuryRefresh() (*schedule.HeartbeatDaemon, schedule.Domai
 	daemon := schedule.NewHeartbeatDaemon(interval, []schedule.HeartbeatTask{task})
 	intervals := schedule.DefaultDomainIntervals()
 	intervals.Financial = interval
-	return daemon, intervals, func() *schedule.TickContext {
-		return &schedule.TickContext{
-			SurvivalTier: core.SurvivalTierStable,
-			Timestamp:    time.Now(),
-		}
-	}
+	return daemon, intervals, stableTickContext
 }
 
 func (d *Daemon) newConsolidationHeartbeat() (*schedule.HeartbeatDaemon, schedule.DomainIntervals, func() *schedule.TickContext) {
@@ -71,12 +99,7 @@ func (d *Daemon) newConsolidationHeartbeat() (*schedule.HeartbeatDaemon, schedul
 	daemon := schedule.NewHeartbeatDaemon(interval, []schedule.HeartbeatTask{task})
 	intervals := schedule.DefaultDomainIntervals()
 	intervals.Memory = interval
-	return daemon, intervals, func() *schedule.TickContext {
-		return &schedule.TickContext{
-			SurvivalTier: core.SurvivalTierStable,
-			Timestamp:    time.Now(),
-		}
-	}
+	return daemon, intervals, stableTickContext
 }
 
 func (d *Daemon) maintenanceHeartbeatEnabled() bool {
@@ -127,49 +150,25 @@ func (d *Daemon) newMaintenanceHeartbeat() (*schedule.HeartbeatDaemon, schedule.
 	daemon := schedule.NewHeartbeatDaemon(interval, []schedule.HeartbeatTask{task})
 	intervals := schedule.DefaultDomainIntervals()
 	intervals.Memory = interval
-	return daemon, intervals, func() *schedule.TickContext {
-		return &schedule.TickContext{
-			SurvivalTier: core.SurvivalTierStable,
-			Timestamp:    time.Now(),
-		}
-	}
+	return daemon, intervals, stableTickContext
 }
 
 // runConsolidationHeartbeat runs memory curation on a periodic schedule.
 // Matches Rust's heartbeat-triggered MemoryPrune signal.
 func (d *Daemon) runConsolidationHeartbeat(ctx context.Context) {
-	// Initial delay to let the system settle after startup.
-	select {
-	case <-ctx.Done():
-		return
-	case <-time.After(30 * time.Second):
-	}
-
-	daemon, intervals, tickCtxFn := d.newConsolidationHeartbeat()
-	log.Info().Dur("interval", intervals.Memory).Msg("memory curation heartbeat started")
-	daemon.RunDistributed(ctx, intervals, tickCtxFn)
+	d.runHeartbeatLoop(ctx, d.newConsolidationHeartbeat, func(intervals schedule.DomainIntervals) {
+		log.Info().Dur("interval", intervals.Memory).Msg("memory curation heartbeat started")
+	})
 }
 
 func (d *Daemon) runTreasuryRefresh(ctx context.Context) {
-	select {
-	case <-ctx.Done():
-		return
-	case <-time.After(30 * time.Second):
-	}
-
-	daemon, intervals, tickCtxFn := d.newTreasuryRefresh()
-	log.Info().Dur("interval", intervals.Financial).Msg("treasury refresh loop started")
-	daemon.RunDistributed(ctx, intervals, tickCtxFn)
+	d.runHeartbeatLoop(ctx, d.newTreasuryRefresh, func(intervals schedule.DomainIntervals) {
+		log.Info().Dur("interval", intervals.Financial).Msg("treasury refresh loop started")
+	})
 }
 
 func (d *Daemon) runMaintenanceHeartbeat(ctx context.Context) {
-	select {
-	case <-ctx.Done():
-		return
-	case <-time.After(30 * time.Second):
-	}
-
-	daemon, intervals, tickCtxFn := d.newMaintenanceHeartbeat()
-	log.Info().Dur("interval", intervals.Memory).Msg("maintenance heartbeat started")
-	daemon.RunDistributed(ctx, intervals, tickCtxFn)
+	d.runHeartbeatLoop(ctx, d.newMaintenanceHeartbeat, func(intervals schedule.DomainIntervals) {
+		log.Info().Dur("interval", intervals.Memory).Msg("maintenance heartbeat started")
+	})
 }

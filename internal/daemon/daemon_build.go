@@ -29,10 +29,10 @@ func (b *daemonBuilder) phaseChannels() {
 
 	// Recover stranded in-flight deliveries from previous unclean shutdown.
 	if recovered, err := b.store.ExecContext(context.Background(),
-		`UPDATE delivery_queue SET status = 'pending', next_retry_at = datetime('now', '+30 seconds') WHERE status = 'in_flight'`); err == nil {
-		if n, _ := recovered.RowsAffected(); n > 0 {
-			log.Warn().Int64("recovered", n).Msg("delivery queue: recovered stranded in-flight messages")
-		}
+		`UPDATE delivery_queue SET status = 'pending', next_retry_at = datetime('now', '+30 seconds') WHERE status = 'in_flight'`); err != nil {
+		log.Warn().Err(err).Msg("delivery queue: failed to recover stranded in-flight messages")
+	} else if n, _ := recovered.RowsAffected(); n > 0 {
+		log.Warn().Int64("recovered", n).Msg("delivery queue: recovered stranded in-flight messages")
 	}
 
 	b.router = channel.NewRouter(dq)

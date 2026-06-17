@@ -341,15 +341,11 @@ func (ks *Keystore) Rekey(newPassphrase string) error {
 	return nil
 }
 
-// encrypt produces: salt(16) || nonce(12) || AES-256-GCM(ciphertext + tag).
-// This matches the Rust roboticus keystore file format exactly.
-func (ks *Keystore) encrypt(plaintext []byte) ([]byte, error) {
-	// Fresh random salt each save.
-	salt := make([]byte, saltLen)
-	if _, err := io.ReadFull(rand.Reader, salt); err != nil {
-		return nil, fmt.Errorf("keystore: salt generation: %w", err)
-	}
-
+// gcmForSalt derives the AES-256 key from the keystore passphrase and the
+// given salt (Argon2id, matching deriveKey), then wraps it in an AES-GCM AEAD.
+// The derived key is zeroized before returning; the AEAD retains its own
+// copy of the key schedule.
+func (ks *Keystore) gcmForSalt(salt []byte) (cipher.AEAD, error) {
 	key := deriveKey(ks.passphrase, salt)
 	defer zeroize(key)
 
@@ -361,6 +357,22 @@ func (ks *Keystore) encrypt(plaintext []byte) ([]byte, error) {
 	gcm, err := cipher.NewGCM(block)
 	if err != nil {
 		return nil, fmt.Errorf("keystore: GCM init: %w", err)
+	}
+	return gcm, nil
+}
+
+// encrypt produces: salt(16) || nonce(12) || AES-256-GCM(ciphertext + tag).
+// This matches the Rust roboticus keystore file format exactly.
+func (ks *Keystore) encrypt(plaintext []byte) ([]byte, error) {
+	// Fresh random salt each save.
+	salt := make([]byte, saltLen)
+	if _, err := io.ReadFull(rand.Reader, salt); err != nil {
+		return nil, fmt.Errorf("keystore: salt generation: %w", err)
+	}
+
+	gcm, err := ks.gcmForSalt(salt)
+	if err != nil {
+		return nil, err
 	}
 
 	nonce := make([]byte, nonceLen)
@@ -393,15 +405,7 @@ func (ks *Keystore) decrypt(data []byte) error {
 	nonce := data[saltLen : saltLen+nonceLen]
 	ciphertext := data[saltLen+nonceLen:]
 
-	key := deriveKey(ks.passphrase, salt)
-	defer zeroize(key)
-
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return err
-	}
-
-	gcm, err := cipher.NewGCM(block)
+	gcm, err := ks.gcmForSalt(salt)
 	if err != nil {
 		return err
 	}

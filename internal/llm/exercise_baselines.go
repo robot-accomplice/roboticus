@@ -197,20 +197,13 @@ func LookupBaseline(model string) (*ModelBaseline, bool) {
 	}
 
 	// Strip provider prefix for suffix matching (e.g., "ollama/gemma3:13b" → "gemma3:13b").
-	bare := model
-	if idx := strings.LastIndex(model, "/"); idx >= 0 {
-		bare = model[idx+1:]
-	}
+	bare := bareModelName(model)
 	for i := range baselines {
 		if baselines[i].Model == bare {
 			return &baselines[i], true
 		}
 		// Also try stripping provider from the baseline model.
-		baselineBare := baselines[i].Model
-		if idx := strings.LastIndex(baselineBare, "/"); idx >= 0 {
-			baselineBare = baselineBare[idx+1:]
-		}
-		if baselineBare == bare {
+		if bareModelName(baselines[i].Model) == bare {
 			return &baselines[i], true
 		}
 	}
@@ -221,10 +214,7 @@ func LookupBaseline(model string) (*ModelBaseline, bool) {
 // LookupIntentBaselines returns all per-intent baselines for a model.
 // Uses fuzzy matching consistent with LookupBaseline.
 func LookupIntentBaselines(model string) []IntentBaseline {
-	bare := model
-	if idx := strings.LastIndex(model, "/"); idx >= 0 {
-		bare = model[idx+1:]
-	}
+	bare := bareModelName(model)
 
 	var result []IntentBaseline
 	for _, ib := range CommonIntentBaselines {
@@ -232,11 +222,7 @@ func LookupIntentBaselines(model string) []IntentBaseline {
 			result = append(result, ib)
 			continue
 		}
-		ibBare := ib.Model
-		if idx := strings.LastIndex(ib.Model, "/"); idx >= 0 {
-			ibBare = ib.Model[idx+1:]
-		}
-		if ibBare == bare {
+		if bareModelName(ib.Model) == bare {
 			result = append(result, ib)
 		}
 	}
@@ -329,10 +315,7 @@ func buildLegacyBaselines() []ModelBaseline {
 		}
 
 		// Strip provider for the Model field to match legacy behavior.
-		bare := model
-		if idx := strings.LastIndex(model, "/"); idx >= 0 {
-			bare = model[idx+1:]
-		}
+		bare := bareModelName(model)
 
 		result = append(result, ModelBaseline{
 			Model:        bare,

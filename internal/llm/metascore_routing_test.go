@@ -51,6 +51,43 @@ func TestRouter_MetascoreSkipsBreakerBlockedWinner(t *testing.T) {
 	}
 }
 
+func TestSelectBestProfile_AppliesScoreFnAndSkips(t *testing.T) {
+	profiles := []ModelProfile{
+		{Model: "unavailable", Provider: "p-unavail", Quality: 0.99, Availability: 0.0},
+		{Model: "breaker-blocked", Provider: "p-blocked", Quality: 0.95, Availability: 1.0},
+		{Model: "winner", Provider: "p-ok", Quality: 0.80, Availability: 1.0},
+		{Model: "runner-up", Provider: "p-ok", Quality: 0.70, Availability: 1.0},
+	}
+
+	breakers := NewBreakerRegistry(DefaultCircuitBreakerConfig())
+	breakers.Get("p-blocked").ForceOpen()
+
+	// scoreFn ranks purely by Quality so the highest-quality survivor must win.
+	best := selectBestProfile(profiles, breakers, func(p *ModelProfile) float64 {
+		return p.Quality
+	})
+	if best == nil {
+		t.Fatal("expected a surviving profile")
+	}
+	// "unavailable" (Availability<=0) and "breaker-blocked" (open breaker) are
+	// both skipped even though they have higher Quality, so "winner" wins.
+	if best.Model != "winner" {
+		t.Fatalf("selectBestProfile should skip unavailable and breaker-blocked candidates, got %q", best.Model)
+	}
+}
+
+func TestSelectBestProfile_AllSkippedReturnsNil(t *testing.T) {
+	profiles := []ModelProfile{
+		{Model: "unavailable", Provider: "p", Quality: 0.9, Availability: 0.0},
+	}
+	best := selectBestProfile(profiles, nil, func(p *ModelProfile) float64 {
+		return p.Quality
+	})
+	if best != nil {
+		t.Fatalf("expected nil when every candidate is skipped, got %q", best.Model)
+	}
+}
+
 func TestSelectByMetascore_CurrentWeightsDriveTradeoff(t *testing.T) {
 	profiles := []ModelProfile{
 		{

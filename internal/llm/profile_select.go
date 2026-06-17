@@ -4,21 +4,20 @@ package llm
 
 import "strings"
 
-// SelectByMetascore picks the highest-metascore model, skipping blocked ones.
-// Models with Availability <= 0 are always excluded (matching Rust's filter).
-func SelectByMetascore(profiles []ModelProfile, breakers *BreakerRegistry) *ModelProfile {
+// selectBestProfile picks the highest-scoring available model. It skips models
+// with Availability <= 0 (Rust: .filter(|p| p.availability > 0.0)) and providers
+// blocked by an open circuit breaker, then returns the profile maximizing scoreFn.
+// scoreFn is evaluated once per surviving candidate.
+func selectBestProfile(profiles []ModelProfile, breakers *BreakerRegistry, scoreFn func(*ModelProfile) float64) *ModelProfile {
 	var best *ModelProfile
 	var bestScore float64
 
 	for i := range profiles {
 		p := &profiles[i]
 
-		// Skip unavailable models (Rust: .filter(|p| p.availability > 0.0)).
 		if p.Availability <= 0 {
 			continue
 		}
-
-		// Skip blocked providers via circuit breaker.
 		if breakers != nil {
 			cb := breakers.Get(p.Provider)
 			if !cb.Allow() {
@@ -26,7 +25,7 @@ func SelectByMetascore(profiles []ModelProfile, breakers *BreakerRegistry) *Mode
 			}
 		}
 
-		score := p.Metascore()
+		score := scoreFn(p)
 		if best == nil || score > bestScore {
 			best = p
 			bestScore = score
@@ -35,30 +34,20 @@ func SelectByMetascore(profiles []ModelProfile, breakers *BreakerRegistry) *Mode
 	return best
 }
 
+// SelectByMetascore picks the highest-metascore model, skipping blocked ones.
+// Models with Availability <= 0 are always excluded (matching Rust's filter).
+func SelectByMetascore(profiles []ModelProfile, breakers *BreakerRegistry) *ModelProfile {
+	return selectBestProfile(profiles, breakers, func(p *ModelProfile) float64 {
+		return p.Metascore()
+	})
+}
+
 // selectByMetascoreWeightedWithBreakers picks the highest-scoring model using
 // custom weights while also consulting circuit breakers and availability.
 func selectByMetascoreWeightedWithBreakers(profiles []ModelProfile, weights RoutingWeights, breakers *BreakerRegistry) *ModelProfile {
-	var best *ModelProfile
-	var bestScore float64
-
-	for i := range profiles {
-		p := &profiles[i]
-		if p.Availability <= 0 {
-			continue
-		}
-		if breakers != nil {
-			cb := breakers.Get(p.Provider)
-			if !cb.Allow() {
-				continue
-			}
-		}
-		score := p.MetascoreWith(weights)
-		if best == nil || score > bestScore {
-			best = p
-			bestScore = score
-		}
-	}
-	return best
+	return selectBestProfile(profiles, breakers, func(p *ModelProfile) float64 {
+		return p.MetascoreWith(weights)
+	})
 }
 
 func selectByMetascoreForRequest(profiles []ModelProfile, weights RoutingWeights, breakers *BreakerRegistry, req *Request) *ModelProfile {
@@ -66,31 +55,14 @@ func selectByMetascoreForRequest(profiles []ModelProfile, weights RoutingWeights
 		return selectByMetascoreWeightedWithBreakers(profiles, weights, breakers)
 	}
 
-	var best *ModelProfile
-	var bestScore float64
 	complexity := requestRoutingComplexity(req)
 	requestWeights := routingWeightsForRequest(weights, req.TurnWeight, requestRoutingIntent(req), req.TaskComplexity)
 
-	for i := range profiles {
-		p := &profiles[i]
-		if p.Availability <= 0 {
-			continue
-		}
-		if breakers != nil {
-			cb := breakers.Get(p.Provider)
-			if !cb.Allow() {
-				continue
-			}
-		}
-
+	return selectBestProfile(profiles, breakers, func(p *ModelProfile) float64 {
 		score := p.BreakdownWithComplexity(complexity, false, requestWeights).FinalScore
 		score *= routingFitnessModifier(*p, req, complexity)
-		if best == nil || score > bestScore {
-			best = p
-			bestScore = score
-		}
-	}
-	return best
+		return score
+	})
 }
 
 func routingWeightsForRequest(base RoutingWeights, turnWeight, taskIntent, taskComplexity string) RoutingWeights {

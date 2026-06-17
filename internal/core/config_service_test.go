@@ -210,3 +210,32 @@ func writeDefaultConfigForServiceTest(t *testing.T) {
 func ptr[T any](v T) *T {
 	return &v
 }
+
+func TestSplitConfigArrayString(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want []string
+	}{
+		{"trims and drops empties", "  a \n\n b \n", []string{"a", "b"}},
+		{"all whitespace yields empty slice", "  \n  \n", []string{}},
+		{"single entry", "only", []string{"only"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := splitConfigArrayString(tc.in)
+			// Must be non-nil so the dashboard receives [] not null.
+			if got == nil {
+				t.Fatalf("splitConfigArrayString(%q) = nil, want non-nil slice", tc.in)
+			}
+			if len(got) != len(tc.want) {
+				t.Fatalf("splitConfigArrayString(%q) = %v, want %v", tc.in, got, tc.want)
+			}
+			for i := range tc.want {
+				if got[i] != tc.want[i] {
+					t.Fatalf("splitConfigArrayString(%q)[%d] = %q, want %q", tc.in, i, got[i], tc.want[i])
+				}
+			}
+		})
+	}
+}
