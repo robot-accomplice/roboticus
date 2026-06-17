@@ -42,6 +42,7 @@ func TestArchitecture_DocsStaySynchronizedOnOffPipelineExemptions(t *testing.T) 
 		"/api/interview/finish",
 		"AnalyzeSession",
 		"AnalyzeTurn",
+		"GroundingJudge.Adjudicate",
 	}
 
 	for _, phrase := range requiredMentions {
@@ -196,5 +197,23 @@ func TestArchitecture_DirectLLMCallersAreMarked(t *testing.T) {
 				"document it in the ARCHITECTURE.md off-pipeline LLM caller registry or move it behind pipeline.RunPipeline()",
 				filepath.ToSlash(rel), offPipelineMarker)
 		}
+	}
+}
+
+// TestArchitecture_GroundingJudgeIsMarkedOffPipeline asserts the grounding judge
+// carries the off-pipeline marker. The grounding judge lives under
+// internal/pipeline (which TestArchitecture_DirectLLMCallersAreMarked skips
+// wholesale, because that package IS the guarded path), but the judge is a
+// forgive-only, default-on, behavior-affecting direct llm.Complete caller —
+// exactly the off-pipeline class. Without this targeted check it would silently
+// escape the registry the way the v1.2.0 audit found (finding A1).
+func TestArchitecture_GroundingJudgeIsMarkedOffPipeline(t *testing.T) {
+	src := readRepoFile(t, repoRootPath("internal", "pipeline", "grounding_judge.go"))
+	if !strings.Contains(src, ".Complete(") {
+		t.Fatal("grounding_judge.go no longer calls llm.Complete — update this test to match")
+	}
+	if !strings.Contains(src, offPipelineMarker) {
+		t.Errorf("grounding_judge.go calls llm.Complete directly but is missing the %q marker — "+
+			"document it in the ARCHITECTURE.md off-pipeline LLM caller registry", offPipelineMarker)
 	}
 }

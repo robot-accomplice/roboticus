@@ -226,6 +226,16 @@ over already-recorded data, off the behavioral guard chain:
   config-gated stage that reranks already-retrieved evidence candidates by
   relevance. It refines what context the agent sees but emits no agent output.
 
+**Guard adjudication** — a forgive-only judge over already-completed responses,
+co-located in `internal/pipeline` but off the guarded inference path:
+
+- `GroundingJudge.Adjudicate` (`pipeline/grounding_judge.go`) — a default-on,
+  forgive-only adjudicator that may override a behavioral-guard rejection to
+  PASS. It calls `llm.Complete` directly over an already-generated response,
+  never feeds new agent output, and fails to the standing guard verdict on any
+  error/timeout. It is behavior-affecting (it can suppress a guard false
+  positive), so it is registered here rather than left implicit.
+
 The one direct `llm.Complete` caller that is NOT an exemption is the agent
 executor itself (`agent/loop.go`) — that IS the guarded inference path the
 pipeline drives, so it carries no marker.
