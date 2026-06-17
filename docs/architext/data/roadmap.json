@@ -696,7 +696,7 @@
    "title": "Keystore machine-ID: fail loud on RNG error + propagate write errors (C2, security)",
    "summary": "AUDIT C2 (security now-item, decision-free): internal/core/keystore.go createMachineID returns an all-zero machine ID on RNG failure (predictable keystore passphrase) and silently drops MkdirAll/WriteFile errors (a dropped write loses all stored secrets next run). Fail loud on RNG error; propagate write errors.",
    "kind": "bug-fix",
-   "status": "planned",
+   "status": "complete",
    "priority": "high",
    "section": "Security",
    "targetReleaseId": "v1-3-0",
