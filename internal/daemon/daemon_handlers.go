@@ -164,7 +164,9 @@ func (d *Daemon) sendPipelineReply(ctx context.Context, msg channel.InboundMessa
 			}
 		}
 	}
-	_ = d.router.SendReply(ctx, msg.Platform, msg.ChatID, content)
+	if sendErr := d.router.SendReply(ctx, msg.Platform, msg.ChatID, content); sendErr != nil {
+		log.Error().Err(sendErr).Str("platform", msg.Platform).Msg("failed to deliver agent reply")
+	}
 }
 
 func inboundHasAudio(media []channel.MediaAttachment) bool {
