@@ -144,6 +144,10 @@ func (d *Daemon) run(ctx context.Context) {
 	// llama-server binary is provisioned; manages its own WaitGroup entry.
 	d.startEmbedderSidecar(ctx)
 
+	// Bundled chat host sidecar — no-op unless enabled, a chat GGUF is configured,
+	// and the llama-server binary is provisioned; manages its own WaitGroup entry.
+	d.startChatSidecar(ctx)
+
 	log.Info().Msg("all subsystems started")
 }
 

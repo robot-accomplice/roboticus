@@ -49,6 +49,20 @@ func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWor
 			},
 		})
 	}
+	// Register the bundled chat host as a first-class LOCAL routing candidate when
+	// it is enabled and a chat GGUF is configured. The router is built once here
+	// and is immutable afterwards, so the provider must be present at build time
+	// and its model appended to the fallback chain to be routable. The supervised
+	// process starts later (subsystems); until it is healthy the loopback calls
+	// fail and the circuit breaker skips the route — an unavailable local route,
+	// never a fabricated response. Disabled-by-default: no-op for existing installs.
+	fallbacks := cfg.Models.Fallback
+	if _, enabled := llm.EffectiveChatHost(cfg); enabled {
+		providers = append(providers, *llm.SidecarChatProvider(llm.DefaultChatSidecarPort))
+		fallbacks = append(append([]string(nil), fallbacks...), llm.SidecarChatRoutingSpec())
+		log.Info().Str("provider", llm.SidecarChatProviderName).Msg("bundled chat host registered as a local routing candidate")
+	}
+
 	// Wire keystore into LLM key resolution.
 	// NewClient handles the resolution cascade (explicit ref → conventional
 	// name → env var); this closure is just the keystore lookup layer.
@@ -61,7 +75,7 @@ func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWor
 	llmSvc, err := llm.NewService(llm.ServiceConfig{
 		Providers: providers,
 		Primary:   cfg.Models.Primary,
-		Fallbacks: cfg.Models.Fallback,
+		Fallbacks: fallbacks,
 		Policies:  llm.EffectiveModelPolicies(context.Background(), store, cfg.Models.Policy),
 		Router: llm.RouterConfig{
 			CostAware:             cfg.Models.Routing.CostAware,
