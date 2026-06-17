@@ -324,6 +324,21 @@
      "docs/plans/v1.3.0-audit-findings.md"
     ],
     "source": "roadmap"
+   },
+   {
+    "id": "capture-operational-logs-not-terminal",
+    "title": "Capture operational logs instead of barfing them onto the user terminal",
+    "kind": "bug-fix",
+    "status": "planned",
+    "summary": "Handled/operational logs (e.g. service_complete.go:275 measured-provider-failure, already returned to caller) are ERROR-logged to os.Stderr ConsoleWriter and corrupt the user terminal + progress UIs. Downgrade/capture redundant handled-error logs + route operational logs to a file/sink; terminal shows only intentional output. Extends the v1.2.0 logging sweep.",
+    "source": "roadmap",
+    "priority": "medium",
+    "workstreamId": "v130-output-hygiene",
+    "dependsOn": [],
+    "evidence": [
+     "internal/llm/service_complete.go:275",
+     "internal/core/logging.go"
+    ]
    }
   ],
   "planned": [],
@@ -461,6 +476,19 @@
    "evidence": [
     "docs/plans/v1.3.0-audit-findings.md"
    ]
+  },
+  {
+   "id": "v130-output-hygiene",
+   "name": "Output hygiene (capture logs, don't pollute the terminal)",
+   "owner": "maintainer",
+   "status": "planned",
+   "posture": "on-track",
+   "summary": "User-facing output discipline: operational/handled logs are captured to a sink, not barfed onto the terminal where they corrupt progress UIs and confuse users.",
+   "progress": 0,
+   "itemIds": [
+    "capture-operational-logs-not-terminal"
+   ],
+   "evidence": []
   }
  ],
  "blockers": [],

@@ -756,6 +756,21 @@
    "evidence": [
     "docs/plans/v1.3.0-audit-findings.md"
    ]
+  },
+  {
+   "id": "capture-operational-logs-not-terminal",
+   "title": "Capture operational logs instead of barfing them onto the user terminal",
+   "summary": "BUG (operator-reported 2026-06-17, 'ugly and cannot stand'): handled/operational logs are written to the user-facing terminal and corrupt intentional output (the soak progress spinner line shown bleeding into a zerolog ERR row). ROOT: the global logger writes to os.Stderr via ConsoleWriter (internal/core/logging.go:42-48), and handled conditions log at ERROR -- e.g. service_complete.go:275 logs 'measured LLM provider failed' at Error even though the error is ALREADY returned to the caller (req.NoEscalate measured call; a provider timeout is an expected measurement outcome, not a system error). FIX: (1) downgrade/capture redundant handled-error logs (measured-provider-failure is returned, shouldn't also ERROR to console); (2) route operational/runtime logs to a file/structured sink so the terminal shows only intentional user-facing output (progress UIs, agent replies) -- capture, don't barf. Extends the v1.2.0 logging-centralization sweep (residual log-vomit). Note: the WS-SOAK harness already tees child output to per-runner logs, so the in-harness path is mitigated; this fixes the app-level root for interactive runtime + direct runs.",
+   "kind": "bug-fix",
+   "status": "planned",
+   "priority": "medium",
+   "section": "Observability",
+   "targetReleaseId": "v1-3-0",
+   "dateAdded": "2026-06-17T00:00:00.000Z",
+   "evidence": [
+    "internal/llm/service_complete.go:275",
+    "internal/core/logging.go:42-48"
+   ]
   }
  ]
 }
