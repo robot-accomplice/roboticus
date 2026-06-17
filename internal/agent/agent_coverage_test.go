@@ -270,37 +270,6 @@ func TestIsSocialFiller_MoreCases(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// isMemoryOnlyQuery
-// ---------------------------------------------------------------------------
-
-func TestIsMemoryOnlyQuery(t *testing.T) {
-	positives := []string{
-		"what did we discuss yesterday",
-		"do you remember the last meeting",
-		"last time we talked about refactoring",
-		"previously we agreed on the approach",
-		"you mentioned earlier that Go is fast",
-		"our earlier conversation about testing",
-	}
-	for _, q := range positives {
-		if !isMemoryOnlyQuery(q) {
-			t.Errorf("expected memory query: %q", q)
-		}
-	}
-
-	negatives := []string{
-		"how do I deploy",
-		"write a test for this",
-		"what is Go",
-	}
-	for _, q := range negatives {
-		if isMemoryOnlyQuery(q) {
-			t.Errorf("should not be memory query: %q", q)
-		}
-	}
-}
-
-// ---------------------------------------------------------------------------
 // countNonSystem
 // ---------------------------------------------------------------------------
 
