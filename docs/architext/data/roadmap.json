@@ -679,7 +679,7 @@
    "title": "Use 'Operator' ubiquitously for the top human authority (rename from 'Creator')",
    "summary": "TERMINOLOGY (operator-directed 2026-06-17): 'Creator' is too biblical AND potentially inaccurate (the person who CREATES the agent may not be its OPERATOR). Use 'Operator' ubiquitously for the top human authority level. NUANCE (must trace before executing — NOT a blind find/replace): the config-grant vocabulary already lists BOTH 'Operator' AND 'Creator' as distinct strings (configstate/schema.go allowlist/trusted/api_authority {None,Peer,Operator,Creator}), while the RUNTIME enum is External<Peer<SelfGenerated<Creator (no 'Operator', and a 'SelfGenerated' that config does not name). threat_caution_ceiling has its OWN Creator-topped vocabulary. So this is a terminology-model reconciliation: trace the full config<->enum authority mapping, rename AuthorityCreator->AuthorityOperator (enum + String 'creator'->'operator'), config defaults (trusted/api_authority 'Creator'->'Operator'), schema enums, docs/prompts/UI, with BACKWARD-COMPAT for existing roboticus.toml carrying 'Creator' (accept as alias -> Operator; migration). Reconciles the WS-AUTHORITY operator-identity work (currently grants AuthorityCreator).",
    "kind": "chore",
-   "status": "planned",
+   "status": "complete",
    "priority": "medium",
    "section": "Security",
    "targetReleaseId": "v1-3-0",

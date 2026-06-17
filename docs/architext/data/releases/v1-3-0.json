@@ -248,7 +248,7 @@
     "id": "operator-authority-terminology",
     "title": "Use 'Operator' ubiquitously for the top human authority (rename from 'Creator')",
     "kind": "chore",
-    "status": "planned",
+    "status": "complete",
     "summary": "Rename top human authority Creator->Operator ubiquitously (too biblical + creator!=operator). NOT a blind replace: config already has Operator AND Creator strings distinct from the runtime enum (External<Peer<SelfGenerated<Creator). Trace the full config<->enum vocabulary, rename enum/String/config-defaults/schema/docs/UI, with backward-compat for existing 'Creator' configs. Reconciles the operator-identity grant (currently AuthorityCreator).",
     "source": "roadmap",
     "priority": "medium",
