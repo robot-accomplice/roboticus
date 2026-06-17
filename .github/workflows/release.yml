@@ -79,6 +79,26 @@ jobs:
             repos/robot-accomplice/roboticus-site \
             --jq '.full_name' | grep -Fx 'robot-accomplice/roboticus-site'
 
+      - name: Checkout for pack validation
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+
+      - name: Validate product-knowledge pack release marker
+        # Indelible release-ceremony gate: the product-knowledge pack
+        # (docs/product-knowledge/manifest.json) must declare the version being
+        # released, so a release cannot ship with a stale pack. Documented as
+        # release-procedure precondition 9; enforced here so it cannot be skipped.
+        run: |
+          set -euo pipefail
+          want="${TAG_NAME#v}"; want="${want%-rc*}"
+          got="$(jq -r '.release' docs/product-knowledge/manifest.json)"; got="${got#v}"
+          if [ "$got" != "$want" ]; then
+            echo "::error title=Stale product-knowledge pack::docs/product-knowledge/manifest.json release marker is '$got' but the release tag is '${TAG_NAME}' (expected '$want'). Bump the pack release marker and refresh its source-backed docs before tagging (release-procedure precondition 9)." >&2
+            exit 1
+          fi
+          echo "product-knowledge pack release marker '$got' matches tag '${TAG_NAME}'."
+
   test:
     name: Pre-release Validation
     needs: [release_preflight]
