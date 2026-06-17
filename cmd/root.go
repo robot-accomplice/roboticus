@@ -15,6 +15,7 @@ import (
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/cmd/media"
 	"roboticus/cmd/models"
+	"roboticus/cmd/operatorcmd"
 	"roboticus/cmd/schedule"
 	"roboticus/cmd/servecmd"
 	"roboticus/cmd/skills"
@@ -110,6 +111,7 @@ func registerSubpackageCommands() {
 	rootCmd.AddCommand(media.Commands()...)
 	rootCmd.AddCommand(schedule.Commands()...)
 	rootCmd.AddCommand(wallet.Commands()...)
+	rootCmd.AddCommand(operatorcmd.Commands()...)
 	rootCmd.AddCommand(admin.Commands()...)
 	rootCmd.AddCommand(skills.Commands()...)
 	rootCmd.AddCommand(tuicmd.Commands()...)

@@ -7,9 +7,44 @@
 package operator
 
 import (
+	"context"
+	"database/sql"
 	"sort"
 	"strings"
 )
+
+// sessionQuerier is the minimal slice of *db.Store that DetectCandidates needs,
+// kept as an interface so detection is testable without a full store.
+type sessionQuerier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+// DetectCandidates queries session history for the agent and returns the ranked
+// operator channel-identity candidates. Thin glue over RankCandidates (the
+// ranking/parsing logic is unit-tested separately).
+func DetectCandidates(ctx context.Context, q sessionQuerier, agentID string) ([]Candidate, error) {
+	rows, err := q.QueryContext(ctx,
+		`SELECT scope_key, COUNT(*) AS sessions, COALESCE(MAX(updated_at), '') AS last_active
+		 FROM sessions WHERE agent_id = ? GROUP BY scope_key`,
+		agentID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var activity []ScopeKeyActivity
+	for rows.Next() {
+		var a ScopeKeyActivity
+		if err := rows.Scan(&a.ScopeKey, &a.Sessions, &a.LastActive); err != nil {
+			continue
+		}
+		activity = append(activity, a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return RankCandidates(activity), nil
+}
 
 // channelPlatforms are the human messaging channels whose scope keys identify a
 // real operator/sender. Non-channel scopes (agency, api, a2a, bare agent) are
