@@ -165,15 +165,28 @@ func machineIDPath() string {
 }
 
 func createMachineID(path string) string {
-	var bytes [32]byte
-	if _, err := io.ReadFull(rand.Reader, bytes[:]); err != nil {
-		return hex.EncodeToString(bytes[:]) // fallback: zero bytes
+	var b [32]byte
+	if _, err := io.ReadFull(rand.Reader, b[:]); err != nil {
+		// crypto/rand failure is catastrophic: returning the zeroed buffer would
+		// derive a PREDICTABLE keystore passphrase. Fail loud — never degrade to
+		// a guessable machine ID.
+		panic(fmt.Sprintf("keystore: cannot generate machine ID (no secure randomness): %v", err))
 	}
-	id := hex.EncodeToString(bytes[:])
+	id := hex.EncodeToString(b[:])
+	// Persistence failures are NOT swallowed: if the machine ID does not persist,
+	// the next run derives a DIFFERENT passphrase and all stored secrets become
+	// unreadable. Surface loudly (the in-memory id still serves this process).
 	if dir := filepath.Dir(path); dir != "" {
-		_ = os.MkdirAll(dir, 0o700)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			log.Error().Err(err).Str("path", path).
+				Msg("keystore: failed to create machine-id dir; passphrase will not persist — stored secrets may be unreadable on the next run")
+			return id
+		}
 	}
-	_ = os.WriteFile(path, []byte(id), 0o600)
+	if err := os.WriteFile(path, []byte(id), 0o600); err != nil {
+		log.Error().Err(err).Str("path", path).
+			Msg("keystore: failed to persist machine-id; passphrase will not persist — stored secrets may be unreadable on the next run")
+	}
 	return id
 }
 
