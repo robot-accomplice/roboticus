@@ -135,6 +135,7 @@ func TestCLI_CommandGroups(t *testing.T) {
 		"daemon":     cliGroupRuntime,
 		"config":     cliGroupConfig,
 		"keystore":   cliGroupConfig,
+		"operator":   cliGroupConfig,
 		"models":     cliGroupIntelligence,
 		"memory":     cliGroupIntelligence,
 		"agency":     cliGroupIntelligence,
