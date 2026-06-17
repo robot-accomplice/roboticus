@@ -204,7 +204,7 @@ func formatSchedulerInventoryOutcome(jobs []schedulerInventoryJobEvidence) strin
 	b.WriteString("Observed cron inventory: ")
 	b.WriteString(formatSchedulerJobList(jobs, len(jobs)))
 	if shared := sharedSchedulerSchedules(jobs); shared != "" {
-		b.WriteString(fmt.Sprintf(". Some share schedule %s", shared))
+		fmt.Fprintf(&b, ". Some share schedule %s", shared)
 	}
 	b.WriteString(". Compare the task payloads above to decide whether any overlap; a shared schedule alone is not proof of duplicate work.")
 	return b.String()
