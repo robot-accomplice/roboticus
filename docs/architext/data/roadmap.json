@@ -700,7 +700,6 @@
    "priority": "high",
    "section": "Security",
    "targetReleaseId": "v1-3-0",
-   "dependsOn": [],
    "evidence": [
     "internal/core/keystore.go:170,174,176"
    ]
@@ -714,7 +713,6 @@
    "priority": "high",
    "section": "Security",
    "targetReleaseId": "v1-3-0",
-   "dependsOn": [],
    "evidence": [
     "internal/agent/wasm.go:180-185,157,147"
    ]
@@ -728,7 +726,6 @@
    "priority": "high",
    "section": "Architecture",
    "targetReleaseId": "v1-3-0",
-   "dependsOn": [],
    "evidence": [
     "internal/pipeline/grounding_judge.go:134",
     "ARCHITECTURE.md off-pipeline registry"
@@ -743,7 +740,6 @@
    "priority": "medium",
    "section": "Development",
    "targetReleaseId": "v1-3-0",
-   "dependsOn": [],
    "evidence": [
     "docs/plans/v1.3.0-audit-findings.md"
    ]
@@ -757,7 +753,6 @@
    "priority": "medium",
    "section": "Architecture",
    "targetReleaseId": "v1-3-0",
-   "dependsOn": [],
    "evidence": [
     "docs/plans/v1.3.0-audit-findings.md"
    ]
