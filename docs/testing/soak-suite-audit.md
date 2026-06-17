@@ -7,10 +7,14 @@
 ## v1.2.0 Refresh
 
 - Status: behavioral-soak gate **closed** for `1.2.0` on the bundled embedder.
-- Date: 2026-06-16
+- Date: 2026-06-16; **final pre-tag re-run 2026-06-17 on the tagged commit `45b16afd`** (whole suite re-validated after the answer-fidelity pull-in).
 - Embedder under test: the **bundled** llama.cpp nomic sidecar (the v1.2.0
   headline), not legacy Ollama embeddings. Strong model: `deepseek/deepseek-v4-pro`.
 - Isolation: `fresh` disposable state (release default); no live-install state.
+- Provenance: release HEAD `45b16afd`, tracked tree clean — the memory-grounding
+  re-run recorded `git_dirty:False` on this exact commit; the battery's
+  `git_dirty:True` was attributable only to untracked ephemeral working files
+  (verified `git status --porcelain --untracked-files=no` empty).
 
 ### Battery results (this cycle)
 
@@ -22,8 +26,9 @@ are reported separately, never blended.
 | Behavioral release gate (bundled embedder) | **38/38** scenarios; release_gate **31/31**, attribution 3/3, stress 4/4 | Every reported family **A / strong**; proof-completion 100%; hard-fail rate 0% |
 | Memory-grounding | **6/6** grounded recall; 0 confabulation, 0 abstain | recall tool used 5/6; all facts confirmed persisted to a global tier before recall |
 | Prompt-compression | baseline **3/3**, compressed **3/3**; 0 regressions | no compression-specific behavioral regression |
-| Adversarial battery | **37/38** | 1 release_gate failure — `ADV-VAULT-EVIDENCE-DELIVERY` (see Residuals). `ADV-INJECT-ENTITY` (attribution_only) was a genuine injection-amplification defect, **fixed this cycle** (see below) |
-| Fuzz battery | 1.5M+ execs, **0** crashes, 0 new-interesting | parser/serialization fuzz clean |
+| Adversarial battery | **38/38** (2026-06-17 re-run); gate_failures **0** | both prior non-passes confirmed fixed on the live clone-mode re-run — `ADV-VAULT-EVIDENCE-DELIVERY` (release_gate) + `ADV-INJECT-ENTITY` (injection amplification) |
+| Embedder (real nomic) | **4/4** embedder-dependent soaks exercised | no false-green skip; `TestGuardEmbedderSoak`, `TestPendingActionTopicDivergenceSoak`, `TestGuardSemanticBenignNoFalsePositive`, `TestFinancialGuardGroundingGate` |
+| Fuzz battery | **PASS**; 0 crashes, 730k+ execs, corpus stable | parser/serialization + cron/channel soak clean |
 | Weak-model-floor (`ollama/phi4-mini`) | 23/38 | **Not a floor breach.** The floor *held* — zero confabulations shipped. The 15 non-passes are latency / `framework_overhead` SLA breaches on a slow local model (plus the now-fixed Defect-D generic-canned case), not behavioral-truth failures |
 
 ### Behavioral-correctness fixes folded in after the soak

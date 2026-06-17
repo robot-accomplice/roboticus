@@ -420,6 +420,28 @@
       "file": "v1-1-6.json"
     },
     {
+      "id": "v1-2-0",
+      "version": "1.2.0",
+      "name": "v1.2.0 bundled embedder sidecar + audit remediation",
+      "status": "completed",
+      "posture": "shipped",
+      "targetWindow": "Shipping 2026-06-17. All release-gate blockers complete; full behavioral soak suite GREEN on the tagged commit 45b16afd (battery 38/38 incl. release_gate 31/31, adversarial 38/38 / 0 gate-failures, memory-grounding 6/6, prompt-compression 3/3+3/3, embedder 4/4, fuzz 0-crash). The two live-verification items (x402 on-chain clear, Landlock Linux runtime) are operator-accepted POST-SHIP live gates — their hard ship-blocking risk is retired in code; residuals need real funds / a Linux host and run out-of-band.",
+      "releasedAt": "2026-06-17T00:00:00Z",
+      "lastUpdated": "2026-06-17T00:00:00Z",
+      "summary": "Headline: bundle a nomic embedder as a roboticus-owned, daemon-supervised llama.cpp sidecar (removes the Ollama embedding dependency; GGUF content-hash-pinned; Go binary stays CGO_ENABLED=0). Operator-confirmed scope (2026-06-14) folds in: the cycle-opening triple-lens audit remediation batch, the 3 CRITICALs (proven RED->GREEN, no separate hotfix), the financial-scaffolding wiring (TreasuryPolicy + EVMSubmitter with float->Money + revert-status), and the contradiction-detection cosine-threshold recalibration inside the embedder's workstream-4 sweep. In-cycle additions: an install/upgrade CLI-design-language facelift, a logging-centralization + controlled-output sweep (daemon log-vomit fix, daemon-control before/after status output), and the go-facade-template logging adoption (context-propagated correlation IDs + console/JSON format selection + ProblemError). NOT YET SHIPPED: two live-verification blockers (sidecar RAM bound, daemon-stop-stays-stopped) plus the remaining sidecar workstreams, financial wiring, and architecture remediation are open. | SESSION 2026-06-15: shipped an RCA-driven behavioral-correctness + recall-grounding batch (transport-leak, derivable-tools, porter-stemming FTS migration 069, UTF-8/abbreviation truncation, cron force-delivery) all RED->GREEN; fixed the stale dev embedder config (bundled is the standing default). NEWLY IN SCOPE (operator, correctness-trumps-all): the framework-reliability cluster A-D (routing-to-unfunded, framework-built invalid requests, 4xx misclassification, canned-gate residual) + a layman upgrade prompt. NEW BLOCKER: the full soak suite must re-run on the bundled sidecar - the 2026-06-15 soaks ran on the legacy Ollama embedder.",
+      "counts": {
+        "features": 12,
+        "bugFixes": 4,
+        "workstreams": 15,
+        "blockers": 7,
+        "complete": 20,
+        "inProgress": 0,
+        "planned": 0,
+        "stretch": 0
+      },
+      "file": "v1-2-0.json"
+    },
+    {
       "id": "v1-1-2",
       "version": "1.1.2",
       "name": "v1.1.2 reliability + channels",
@@ -439,27 +461,6 @@
         "stretch": 0
       },
       "file": "v1-1-2.json"
-    },
-    {
-      "id": "v1-2-0",
-      "version": "1.2.0",
-      "name": "v1.2.0 bundled embedder sidecar + audit remediation",
-      "status": "implementing",
-      "posture": "release-candidate",
-      "targetWindow": "Pre-ship; gated on the two live-verification blockers + remaining sidecar/financial/remediation scope. Full embedder soak before promote.",
-      "lastUpdated": "2026-06-16T00:00:00Z",
-      "summary": "Headline: bundle a nomic embedder as a roboticus-owned, daemon-supervised llama.cpp sidecar (removes the Ollama embedding dependency; GGUF content-hash-pinned; Go binary stays CGO_ENABLED=0). Operator-confirmed scope (2026-06-14) folds in: the cycle-opening triple-lens audit remediation batch, the 3 CRITICALs (proven RED->GREEN, no separate hotfix), the financial-scaffolding wiring (TreasuryPolicy + EVMSubmitter with float->Money + revert-status), and the contradiction-detection cosine-threshold recalibration inside the embedder's workstream-4 sweep. In-cycle additions: an install/upgrade CLI-design-language facelift, a logging-centralization + controlled-output sweep (daemon log-vomit fix, daemon-control before/after status output), and the go-facade-template logging adoption (context-propagated correlation IDs + console/JSON format selection + ProblemError). NOT YET SHIPPED: two live-verification blockers (sidecar RAM bound, daemon-stop-stays-stopped) plus the remaining sidecar workstreams, financial wiring, and architecture remediation are open. | SESSION 2026-06-15: shipped an RCA-driven behavioral-correctness + recall-grounding batch (transport-leak, derivable-tools, porter-stemming FTS migration 069, UTF-8/abbreviation truncation, cron force-delivery) all RED->GREEN; fixed the stale dev embedder config (bundled is the standing default). NEWLY IN SCOPE (operator, correctness-trumps-all): the framework-reliability cluster A-D (routing-to-unfunded, framework-built invalid requests, 4xx misclassification, canned-gate residual) + a layman upgrade prompt. NEW BLOCKER: the full soak suite must re-run on the bundled sidecar - the 2026-06-15 soaks ran on the legacy Ollama embedder.",
-      "counts": {
-        "features": 12,
-        "bugFixes": 4,
-        "workstreams": 15,
-        "blockers": 7,
-        "complete": 19,
-        "inProgress": 1,
-        "planned": 0,
-        "stretch": 0
-      },
-      "file": "v1-2-0.json"
     }
   ]
 }
