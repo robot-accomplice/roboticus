@@ -42,7 +42,7 @@ func deriveDiagnosticSignals(summary TurnDiagnosticSummary, events []TurnDiagnos
 	}
 	return diagnosticDerivation{
 		attempts:                attempts,
-		firstAttemptSucceeded:   len(attempts) > 0 && attempts[0].Status == "ok",
+		firstAttemptSucceeded:   len(attempts) > 0 && attempts[0].Status == diagStatusOK,
 		distinctRoutes:          diagnosticDistinctRoutes(attempts),
 		guardRetry:              guardRetry,
 		verifierRetry:           verifierRetry,
@@ -165,7 +165,7 @@ func deriveUserNarrative(summary TurnDiagnosticSummary, d diagnosticDerivation) 
 			userNarrative = fmt.Sprintf("The first attempt succeeded, but %s%s. %s %s", guardClause, reasonClause, routeClause, outcomeClause)
 		case summary.FallbackCount > 0 || distinctRoutes > 1:
 			userNarrative = fmt.Sprintf("The initial route was not enough, so the system widened to fallback and finished %s on %s.", nonEmpty(summary.Status, "unknown"), finalRoute)
-		case strings.EqualFold(summary.Status, "ok") && len(attempts) <= 1:
+		case strings.EqualFold(summary.Status, diagStatusOK) && len(attempts) <= 1:
 			userNarrative = fmt.Sprintf("The turn completed cleanly on %s with no recovery path triggered.", finalRoute)
 		default:
 			userNarrative = fmt.Sprintf("The turn finished %s on %s after %d attempt(s).%s", nonEmpty(summary.Status, "unknown"), finalRoute, maxDiagnosticInt(len(attempts), summary.InferenceAttempts), hostClause)

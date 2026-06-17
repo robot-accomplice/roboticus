@@ -60,3 +60,29 @@ func TestCronStatusCounts_ZeroRunsIsVisible(t *testing.T) {
 		t.Fatalf("got %+v, want jobs=1 ran=0 failed=0", cs)
 	}
 }
+
+// A failing runs query must surface as an error, not as a silent count of 0.
+// Otherwise a real DB fault is indistinguishable from an idle scheduler
+// ("0 ran/24h"), masking the failure the /status surface exists to reveal.
+func TestCronStatusCounts_RunsQueryErrorIsReturned(t *testing.T) {
+	store, err := db.Open(t.TempDir() + "/cronerr.db")
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	ctx := context.Background()
+
+	// Jobs query must still succeed; only the runs query should fault.
+	if _, err := store.ExecContext(ctx, `INSERT INTO cron_jobs (id,name,enabled,schedule_kind,agent_id,session_target,payload_json)
+	          VALUES ('j1','news',1,'cron','duncan','main','{}')`); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	// Remove cron_runs so the run-count queries error at execution time.
+	if _, err := store.ExecContext(ctx, `DROP TABLE cron_runs`); err != nil {
+		t.Fatalf("drop cron_runs: %v", err)
+	}
+
+	if _, err := cronStatusCounts(ctx, store); err == nil {
+		t.Fatal("expected an error when the runs query fails, got nil (a fault would read as an idle scheduler)")
+	}
+}

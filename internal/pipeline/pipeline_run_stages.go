@@ -126,8 +126,7 @@ func (p *Pipeline) stageDedup(_ context.Context, pc *pipelineContext) error {
 
 	// Create task for lifecycle tracking.
 	pc.taskID = db.NewID()
-	task := p.tasks.Create(pc.taskID, pc.input.SessionID, pc.input.Content)
-	_ = task
+	p.tasks.Create(pc.taskID, pc.input.SessionID, pc.input.Content)
 	return nil
 }
 

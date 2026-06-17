@@ -243,7 +243,7 @@ func New(deps PipelineDeps) *Pipeline {
 		guardRegistry:         NewDefaultGuardRegistry(),
 		usePresetGuards:       deps.Guards == nil,
 		bgWorker:              bgw,
-		dedup:                 NewDedupTracker(60 * time.Second),
+		dedup:                 NewDedupTracker(defaultDedupTTL),
 		tasks:                 NewTaskTracker(),
 		embeddings:            deps.Embeddings,
 		certaintyClass:        NewClaimCertaintyClassifier(deps.Embeddings),

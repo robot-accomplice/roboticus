@@ -5,6 +5,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/rs/zerolog/log"
+
 	"roboticus/internal/llm"
 )
 
@@ -216,6 +218,7 @@ func (c *SemanticIntentClassifier) Classify(ctx context.Context, prompt string) 
 	}
 	vec, err := c.ec.EmbedSingle(ctx, trimmed, llm.TaskClassification)
 	if err != nil {
+		log.Debug().Err(err).Msg("semantic intent classification embed failed; falling back to chat intent")
 		return IntentChat, 0
 	}
 	var topIntent Intent

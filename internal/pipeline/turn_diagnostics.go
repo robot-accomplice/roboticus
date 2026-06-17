@@ -97,7 +97,7 @@ func NewTurnDiagnosticsRecorder(sessionID, turnID, channel string) *TurnDiagnost
 			TurnID:    turnID,
 			SessionID: sessionID,
 			Channel:   channel,
-			Status:    "running",
+			Status:    diagStatusRunning,
 		},
 		dirty: true,
 	}
@@ -296,7 +296,7 @@ func (r *TurnDiagnosticsRecorder) SnapshotForFlush(finalStatus string) (TurnDiag
 		}
 	}
 	derivedStatus := diagnosticsStatusFromEvents(r.events)
-	if summary.Status == "" || summary.Status == "running" || summary.Status == "ok" || (summary.Status == "degraded" && derivedStatus == "ok") {
+	if summary.Status == "" || summary.Status == diagStatusRunning || summary.Status == diagStatusOK || (summary.Status == diagStatusDegraded && derivedStatus == diagStatusOK) {
 		summary.Status = derivedStatus
 	}
 	newEvents := make([]TurnDiagnosticEvent, len(r.events[r.flushedEvents:]))
@@ -410,7 +410,7 @@ func (r *TurnDiagnosticsRecorder) applyLifecycleEvent(eventType, status string, 
 			r.activeAttempt = nil
 		}
 		r.completedAttempts++
-		if status == "ok" {
+		if status == diagStatusOK {
 			r.lastRetryKind = ""
 		}
 	case "guard_retry_scheduled":
