@@ -1,4 +1,9 @@
-package modelstate
+// Package modelsampler performs live runtime-state probing of model providers
+// (currently Ollama), producing modelstate.Snapshot values that capture
+// model/provider execution preconditions. It is kept separate from the pure
+// modelstate value type so that persistence-layer packages can serialize and
+// deserialize snapshots without taking on a net/http dependency.
+package modelsampler
 
 import (
 	"context"
@@ -11,93 +16,15 @@ import (
 	"time"
 
 	"roboticus/internal/core"
+	"roboticus/internal/modelstate"
 )
-
-// Snapshot captures model/provider execution preconditions that make a
-// benchmark result interpretable. Host-resource state tells us whether the
-// machine was underwater; model state tells us whether the specific model was
-// actually installed, loaded, and reachable.
-type Snapshot struct {
-	CollectedAt        string   `json:"collected_at"`
-	Model              string   `json:"model,omitempty"`
-	Provider           string   `json:"provider,omitempty"`
-	IsLocal            bool     `json:"is_local,omitempty"`
-	ProviderConfigured bool     `json:"provider_configured,omitempty"`
-	ProviderReachable  bool     `json:"provider_reachable,omitempty"`
-	ModelAvailable     bool     `json:"model_available,omitempty"`
-	ModelLoaded        bool     `json:"model_loaded,omitempty"`
-	StateClass         string   `json:"state_class,omitempty"`
-	ProviderHTTPStatus int      `json:"provider_http_status,omitempty"`
-	OllamaSizeBytes    uint64   `json:"ollama_size_bytes,omitempty"`
-	OllamaVRAMBytes    uint64   `json:"ollama_vram_bytes,omitempty"`
-	Errors             []string `json:"errors,omitempty"`
-}
-
-func (s Snapshot) Empty() bool {
-	return s.Model == "" &&
-		s.Provider == "" &&
-		!s.IsLocal &&
-		!s.ProviderConfigured &&
-		!s.ProviderReachable &&
-		!s.ModelAvailable &&
-		!s.ModelLoaded &&
-		s.StateClass == "" &&
-		s.ProviderHTTPStatus == 0 &&
-		s.OllamaSizeBytes == 0 &&
-		s.OllamaVRAMBytes == 0 &&
-		len(s.Errors) == 0
-}
-
-func Marshal(snapshot *Snapshot) string {
-	if snapshot == nil {
-		return ""
-	}
-	buf, err := json.Marshal(snapshot)
-	if err != nil {
-		return ""
-	}
-	return string(buf)
-}
-
-func FromJSON(raw string) *Snapshot {
-	if strings.TrimSpace(raw) == "" {
-		return nil
-	}
-	var snapshot Snapshot
-	if err := json.Unmarshal([]byte(raw), &snapshot); err != nil {
-		return nil
-	}
-	return &snapshot
-}
-
-func MarshalList(snapshots []Snapshot) string {
-	if len(snapshots) == 0 {
-		return ""
-	}
-	buf, err := json.Marshal(snapshots)
-	if err != nil {
-		return ""
-	}
-	return string(buf)
-}
-
-func ListFromJSON(raw string) []Snapshot {
-	if strings.TrimSpace(raw) == "" {
-		return nil
-	}
-	var snapshots []Snapshot
-	if err := json.Unmarshal([]byte(raw), &snapshots); err != nil {
-		return nil
-	}
-	return snapshots
-}
 
 var (
 	samplerMu sync.RWMutex
 	samplerFn = sampleLive
 )
 
-func SetSamplerForTests(fn func(context.Context, *core.Config, string) Snapshot) func() {
+func SetSamplerForTests(fn func(context.Context, *core.Config, string) modelstate.Snapshot) func() {
 	samplerMu.Lock()
 	prev := samplerFn
 	samplerFn = fn
@@ -109,21 +36,21 @@ func SetSamplerForTests(fn func(context.Context, *core.Config, string) Snapshot)
 	}
 }
 
-func Sample(ctx context.Context, cfg *core.Config, model string) Snapshot {
+func Sample(ctx context.Context, cfg *core.Config, model string) modelstate.Snapshot {
 	samplerMu.RLock()
 	fn := samplerFn
 	samplerMu.RUnlock()
 	if fn == nil {
-		return Snapshot{CollectedAt: time.Now().UTC().Format(time.RFC3339), Model: model}
+		return modelstate.Snapshot{CollectedAt: time.Now().UTC().Format(time.RFC3339), Model: model}
 	}
 	return fn(ctx, cfg, model)
 }
 
-func SampleMany(ctx context.Context, cfg *core.Config, models []string) []Snapshot {
+func SampleMany(ctx context.Context, cfg *core.Config, models []string) []modelstate.Snapshot {
 	if len(models) == 0 {
 		return nil
 	}
-	out := make([]Snapshot, 0, len(models))
+	out := make([]modelstate.Snapshot, 0, len(models))
 	for _, model := range models {
 		if strings.TrimSpace(model) == "" {
 			continue
@@ -133,8 +60,8 @@ func SampleMany(ctx context.Context, cfg *core.Config, models []string) []Snapsh
 	return out
 }
 
-func sampleLive(ctx context.Context, cfg *core.Config, model string) Snapshot {
-	s := Snapshot{
+func sampleLive(ctx context.Context, cfg *core.Config, model string) modelstate.Snapshot {
+	s := modelstate.Snapshot{
 		CollectedAt: time.Now().UTC().Format(time.RFC3339),
 		Model:       model,
 	}
@@ -165,7 +92,7 @@ func sampleLive(ctx context.Context, cfg *core.Config, model string) Snapshot {
 	return s
 }
 
-func sampleOllama(ctx context.Context, baseURL, model string, snapshot Snapshot) Snapshot {
+func sampleOllama(ctx context.Context, baseURL, model string, snapshot modelstate.Snapshot) modelstate.Snapshot {
 	sampleCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
 	if deadline, ok := ctx.Deadline(); ok {

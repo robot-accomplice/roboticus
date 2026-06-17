@@ -12,6 +12,7 @@ import (
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
 	"roboticus/internal/modelbench"
+	"roboticus/internal/modelsampler"
 	"roboticus/internal/modelstate"
 	"strings"
 	"time"
@@ -203,7 +204,7 @@ scored latency averages. Cloud models skip warm-up.`,
 				},
 				Progress: os.Stdout,
 				SampleModelState: func(ctx context.Context, model string) *modelstate.Snapshot {
-					snapshot := modelstate.Sample(ctx, exerciseCfg, model)
+					snapshot := modelsampler.Sample(ctx, exerciseCfg, model)
 					if snapshot.Empty() {
 						return nil
 					}

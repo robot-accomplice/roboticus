@@ -1,4 +1,4 @@
-package modelstate
+package modelsampler
 
 import (
 	"context"

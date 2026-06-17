@@ -17,6 +17,7 @@ import (
 	"roboticus/internal/hostresources"
 	"roboticus/internal/llm"
 	"roboticus/internal/modelbench"
+	"roboticus/internal/modelsampler"
 	"roboticus/internal/modelstate"
 	"roboticus/internal/pipeline"
 	"roboticus/internal/statsstate"
@@ -107,7 +108,7 @@ func StartExerciseRun(store *db.Store, cfg *core.Config, notifiers ...topicNotif
 			GitRevision:       req.GitRevision,
 			Notes:             req.Notes,
 			StartResources:    snapshotPtr(hostresources.Sample(r.Context())),
-			StartModelStates:  modelstate.SampleMany(r.Context(), cfg, req.Models),
+			StartModelStates:  modelsampler.SampleMany(r.Context(), cfg, req.Models),
 		}); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to start exercise run")
 			return
@@ -186,7 +187,7 @@ func CompleteExerciseRun(store *db.Store, cfg *core.Config, notifiers ...topicNo
 			writeError(w, http.StatusBadRequest, "status must be completed, failed, or canceled")
 			return
 		}
-		if err := db.CompleteBaselineRun(r.Context(), store, runID, req.Status, req.Notes, snapshotPtr(hostresources.Sample(r.Context())), modelstate.SampleMany(r.Context(), cfg, req.Models)); err != nil {
+		if err := db.CompleteBaselineRun(r.Context(), store, runID, req.Status, req.Notes, snapshotPtr(hostresources.Sample(r.Context())), modelsampler.SampleMany(r.Context(), cfg, req.Models)); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to finalize exercise run")
 			return
 		}
@@ -227,7 +228,7 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 			Iterations:       params.Iterations,
 			Notes:            params.Notes,
 			StartResources:   snapshotPtr(hostresources.Sample(r.Context())),
-			StartModelStates: modelstate.SampleMany(r.Context(), cfg, []string{params.Model}),
+			StartModelStates: modelsampler.SampleMany(r.Context(), cfg, []string{params.Model}),
 		}); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to start exercise run")
 			return
@@ -242,7 +243,7 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 				status = "canceled"
 				notes = r.Context().Err().Error()
 			}
-			if err := db.CompleteBaselineRun(context.Background(), store, params.RunID, status, notes, snapshotPtr(hostresources.Sample(context.Background())), modelstate.SampleMany(context.Background(), cfg, []string{params.Model})); err != nil {
+			if err := db.CompleteBaselineRun(context.Background(), store, params.RunID, status, notes, snapshotPtr(hostresources.Sample(context.Background())), modelsampler.SampleMany(context.Background(), cfg, []string{params.Model})); err != nil {
 				log.Warn().Err(err).Str("run_id", params.RunID).Msg("exercise: failed to finalize API exercise run")
 			} else {
 				notifyStatsChanged(notifier)
@@ -260,7 +261,7 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 			SendWarmup:   modelbench.PipelineWarmupSender(p, store, agentName),
 			OnPrompt:     collector.onPrompt,
 			SampleModelState: func(ctx context.Context, model string) *modelstate.Snapshot {
-				snapshot := modelstate.Sample(ctx, cfg, model)
+				snapshot := modelsampler.Sample(ctx, cfg, model)
 				if snapshot.Empty() {
 					return nil
 				}
