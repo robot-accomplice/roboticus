@@ -270,6 +270,10 @@ type ChannelClaimContext struct {
 	SenderInAllowlist   bool
 	AllowlistConfigured bool
 	TrustedSenderIDs    []string
+	// OperatorSenderIDs are the configured operator identity's sender/chat IDs
+	// (security.operator_sender_ids). A match grants the operator (owner) the top
+	// human authority via ClaimSourceOperatorIdentity.
+	OperatorSenderIDs []string
 }
 
 // ResolveSecurityClaim resolves a full SecurityClaim using the core resolvers.
@@ -320,6 +324,7 @@ func ResolveSecurityClaim(mode AuthorityMode, claim *ChannelClaimContext) core.S
 			SenderInAllowlist:   claim.SenderInAllowlist,
 			AllowlistConfigured: claim.AllowlistConfigured,
 			TrustedSenderIDs:    claim.TrustedSenderIDs,
+			OperatorSenderIDs:   claim.OperatorSenderIDs,
 		}, sec)
 	}
 	return core.SecurityClaim{

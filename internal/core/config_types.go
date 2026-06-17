@@ -232,6 +232,13 @@ type SecurityConfig struct {
 	// the SecurityClaim resolver's TrustedAuthority grant. Matches Rust's
 	// channels.trusted_sender_ids configuration.
 	TrustedSenderIDs []string `json:"trusted_sender_ids,omitempty" toml:"trusted_sender_ids" mapstructure:"trusted_sender_ids"`
+	// OperatorSenderIDs lists the sender/chat IDs that ARE the operator (the
+	// agent's owner), captured at onboarding. A match grants the top human
+	// authority via the SecurityClaim resolver's operator-identity grant —
+	// distinct from the manual trusted_sender_ids escape hatch and from the
+	// allowlist (non-operator allowlisted peers stay Peer). This makes the
+	// operator's own channel operator-level without manual wiring.
+	OperatorSenderIDs []string `json:"operator_sender_ids,omitempty" toml:"operator_sender_ids" mapstructure:"operator_sender_ids"`
 	// Filesystem is a nested security section for fine-grained filesystem access control.
 	// Mirrors Rust's security.filesystem configuration.
 	Filesystem FilesystemSecurityConfig `json:"filesystem" toml:"filesystem" mapstructure:"filesystem"`
