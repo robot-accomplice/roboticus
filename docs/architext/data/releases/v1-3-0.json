@@ -217,7 +217,7 @@
     "title": "Confirm + close out agent tool-use inconsistency (suspected downstream of operator authority)",
     "kind": "bug-fix",
     "status": "planned",
-    "summary": "Confirm from recorded state (turn_diagnostic_events authority denials, Rule 17) that the reported tool-use inconsistency is the Peer-authority chain, not the embedder (#1 is UI-only). If confirmed, resolves with operator-channel-authority-recognition + a regression assertion; else separate RCA.",
+    "summary": "RCA from recorded state (prod turn_diagnostic_events) DISPROVED the authority hypothesis: all 881 blocks are reason_code=tool_not_selected (tool-surface selection), zero authority denials. NOT downstream of #3, NOT closed by the operator fix. Real cause: the per-turn selected tool surface excludes tools the model legitimately calls (e.g. list_directory). Needs its own RCA of the tool-surface selector; decoupled from WS-AUTHORITY.",
     "source": "roadmap",
     "priority": "high",
     "workstreamId": "v130-authority-correctness",
