@@ -663,7 +663,7 @@
    "title": "Letter grades: dedicated +/- channel that never shifts letter alignment",
    "summary": "BUG/polish (operator-reported 2026-06-17): letter grades misalign because the modifier is part of the same field. The Go progress/soak renderer (cmd/models/models_comparison.go formatQualitativeGrade) RIGHT-aligns with %*s, so 'A' -> ' A' (letter col1) while 'C-' stays 'C-' (letter col0) -> letters do not line up; the Python behavioral soak (scripts/run-agent-behavior-soak.py grade render) has the same issue (the screenshot). FIX: a CENTRALIZED grade formatter (modelbench.SplitGrade/FormatGradeAligned) rendering the LETTER in a fixed column and the +/- (future +) in a dedicated adjacent channel one cell over, so letters always line up. Apply to ALL letter-grade displays: models_comparison, models_progress, models_report, media_helpers, and the Python soak. Keep the red->green grade coloring. Ties to CLI design-language consistency.",
    "kind": "bug-fix",
-   "status": "planned",
+   "status": "complete",
    "priority": "medium",
    "section": "Design",
    "targetReleaseId": "v1-3-0",
@@ -736,7 +736,7 @@
    "title": "Audit clean-code remediation batch (silent errors, dup, magic literals, voice)",
    "summary": "AUDIT decision-free clean-code batch (fix-all-findings): H2 daemon_handlers.go:167 silent SendReply error; H3 baseline-lookup Index-vs-LastIndex latent bug (exercise_baselines.go); H4-H8 duplication (inbound pollers, heartbeat loop, config/personality loaders, metascore argmax) + per-provider timeout literals (client.go:130/136/138); Finding-2 failure_presenter.go:114,123 first-person 'I'->platform 'we'; M1/M3 swallowed errors; M4-M10 dup + magic literals; L1-L5. Full list in docs/plans/v1.3.0-audit-findings.md.",
    "kind": "chore",
-   "status": "planned",
+   "status": "complete",
    "priority": "medium",
    "section": "Development",
    "targetReleaseId": "v1-3-0",
@@ -747,7 +747,7 @@
   {
    "id": "audit-rem-architecture-moves",
    "title": "Audit architecture remediation (layer/boundary moves + dead-planner decision)",
-   "summary": "AUDIT architecture findings: CA1 turnstate does orchestration+LLM (move to pipeline); CA2 CLI binds directly to internal/db across 11 cmd pkgs (route via domain APIs, central store lifecycle); CA3 db transitively imports net/http via modelstate (split value-type from live sampler); CA4 *state pkgs (breaker/provider/stats/routing/status) do API presentation over live llm.Service (relocate/rename); CA5 api/daemon god-packages (contain). H1 DECISION: confirm + delete the dead agent action-planning cluster (planner/action_planner/recommendations/operating_state) or keep as scaffolding.",
+   "summary": "AUDIT architecture findings (operator: ALL this cycle). DONE: H1 dead-planner removed; CA3 modelstate split (live sampler -> internal/modelsampler; modelstate now 0 net/http). REMAINING: CA1 turnstate orchestration->pipeline; CA2 CLI->db decoupling across 11 cmd pkgs + central store lifecycle; CA4 *state presentation pkgs (breaker/provider/stats/routing/status) relocate/rename off live llm.Service; CA5 api/daemon god-package containment; A1 grounding-judge off-pipeline marker. NEW (surfaced by CA3): internal/db's full net/http cone is still 8 via internal/core (httpdoer/oauth/theme_assets) -- a separate core-decoupling captured as decouple-core-from-nethttp.",
    "kind": "architecture",
    "status": "planned",
    "priority": "medium",
@@ -760,9 +760,9 @@
   {
    "id": "capture-operational-logs-not-terminal",
    "title": "Capture operational logs instead of barfing them onto the user terminal",
-   "summary": "BUG (operator-reported 2026-06-17, 'ugly and cannot stand'): handled/operational logs are written to the user-facing terminal and corrupt intentional output (the soak progress spinner line shown bleeding into a zerolog ERR row). ROOT: the global logger writes to os.Stderr via ConsoleWriter (internal/core/logging.go:42-48), and handled conditions log at ERROR -- e.g. service_complete.go:275 logs 'measured LLM provider failed' at Error even though the error is ALREADY returned to the caller (req.NoEscalate measured call; a provider timeout is an expected measurement outcome, not a system error). FIX: (1) downgrade/capture redundant handled-error logs (measured-provider-failure is returned, shouldn't also ERROR to console); (2) route operational/runtime logs to a file/structured sink so the terminal shows only intentional user-facing output (progress UIs, agent replies) -- capture, don't barf. Extends the v1.2.0 logging-centralization sweep (residual log-vomit). Note: the WS-SOAK harness already tees child output to per-runner logs, so the in-harness path is mitigated; this fixes the app-level root for interactive runtime + direct runs.",
+   "summary": "Handled/operational logs corrupt the user terminal + progress UIs. PARTIAL DONE: downgraded the NoEscalate measured-provider-failure ERROR->Debug (service_complete.go) -- it's returned to the caller, was spamming stderr/progress. REMAINING: route operational/runtime logs to a file/sink so the terminal shows only intentional output (logging.go writes to os.Stderr ConsoleWriter); audit other handled-error ERROR/console sites.",
    "kind": "bug-fix",
-   "status": "planned",
+   "status": "in-progress",
    "priority": "medium",
    "section": "Observability",
    "targetReleaseId": "v1-3-0",
@@ -770,6 +770,23 @@
    "evidence": [
     "internal/llm/service_complete.go:275",
     "internal/core/logging.go:42-48"
+   ]
+  },
+  {
+   "id": "decouple-core-from-nethttp",
+   "title": "Decouple internal/core from net/http so db stops transitively importing it (CA3 follow-up)",
+   "summary": "AUDIT CA3 follow-up (surfaced 2026-06-17): after the modelstate split, internal/db still pulls net/http (cone=8) via internal/core -- core/httpdoer.go (HTTPDoer iface), core/oauth.go (OAuth callback server + token exchange), core/theme_assets.go (http.Get textures). Hoist those into a non-core package db does not transitively need, closing db net/http cone -> 0. Part of the all-CA-this-cycle scope.",
+   "kind": "architecture",
+   "status": "planned",
+   "priority": "medium",
+   "section": "Architecture",
+   "targetReleaseId": "v1-3-0",
+   "dateAdded": "2026-06-17T00:00:00.000Z",
+   "evidence": [
+    "internal/core/httpdoer.go",
+    "internal/core/oauth.go",
+    "internal/core/theme_assets.go",
+    "go list -deps ./internal/db | grep net/http"
    ]
   }
  ]

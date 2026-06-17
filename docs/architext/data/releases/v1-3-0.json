@@ -233,7 +233,7 @@
     "id": "aligned-letter-grade-rendering",
     "title": "Letter grades: dedicated +/- channel that never shifts letter alignment",
     "kind": "bug-fix",
-    "status": "planned",
+    "status": "complete",
     "summary": "Centralized grade formatter (modelbench.SplitGrade/FormatGradeAligned): letter in a fixed column, +/- in a dedicated adjacent channel one cell over, so letters always line up. Apply across all letter-grade displays (Go model commands + the Python behavioral soak). Keep grade coloring.",
     "source": "roadmap",
     "priority": "medium",
@@ -304,7 +304,7 @@
     "title": "Audit clean-code remediation batch (silent errors, dup, magic literals, voice)",
     "summary": "AUDIT decision-free clean-code batch (fix-all-findings): H2 daemon_handlers.go:167 silent SendReply error; H3 baseline-lookup Index-vs-LastIndex latent bug (exercise_baselines.go); H4-H8 duplication (inbound pollers, heartbeat loop, config/personality loaders, metascore argmax) + per-provider timeout literals (client.go:130/136/138); Finding-2 failure_presenter.go:114,123 first-person 'I'->platform 'we'; M1/M3 swallowed errors; M4-M10 dup + magic literals; L1-L5. Full list in docs/plans/v1.3.0-audit-findings.md.",
     "kind": "chore",
-    "status": "planned",
+    "status": "complete",
     "priority": "medium",
     "dependsOn": [],
     "evidence": [
@@ -315,7 +315,7 @@
    {
     "id": "audit-rem-architecture-moves",
     "title": "Audit architecture remediation (layer/boundary moves + dead-planner decision)",
-    "summary": "AUDIT architecture findings: CA1 turnstate does orchestration+LLM (move to pipeline); CA2 CLI binds directly to internal/db across 11 cmd pkgs (route via domain APIs, central store lifecycle); CA3 db transitively imports net/http via modelstate (split value-type from live sampler); CA4 *state pkgs (breaker/provider/stats/routing/status) do API presentation over live llm.Service (relocate/rename); CA5 api/daemon god-packages (contain). H1 DECISION: confirm + delete the dead agent action-planning cluster (planner/action_planner/recommendations/operating_state) or keep as scaffolding.",
+    "summary": "AUDIT architecture findings (operator: ALL this cycle). DONE: H1 dead-planner removed; CA3 modelstate split (live sampler -> internal/modelsampler; modelstate now 0 net/http). REMAINING: CA1 turnstate orchestration->pipeline; CA2 CLI->db decoupling across 11 cmd pkgs + central store lifecycle; CA4 *state presentation pkgs (breaker/provider/stats/routing/status) relocate/rename off live llm.Service; CA5 api/daemon god-package containment; A1 grounding-judge off-pipeline marker. NEW (surfaced by CA3): internal/db's full net/http cone is still 8 via internal/core (httpdoer/oauth/theme_assets) -- a separate core-decoupling captured as decouple-core-from-nethttp.",
     "kind": "architecture",
     "status": "planned",
     "priority": "medium",
@@ -329,8 +329,8 @@
     "id": "capture-operational-logs-not-terminal",
     "title": "Capture operational logs instead of barfing them onto the user terminal",
     "kind": "bug-fix",
-    "status": "planned",
-    "summary": "Handled/operational logs (e.g. service_complete.go:275 measured-provider-failure, already returned to caller) are ERROR-logged to os.Stderr ConsoleWriter and corrupt the user terminal + progress UIs. Downgrade/capture redundant handled-error logs + route operational logs to a file/sink; terminal shows only intentional output. Extends the v1.2.0 logging sweep.",
+    "status": "in-progress",
+    "summary": "Handled/operational logs corrupt the user terminal + progress UIs. PARTIAL DONE: downgraded the NoEscalate measured-provider-failure ERROR->Debug (service_complete.go) -- it's returned to the caller, was spamming stderr/progress. REMAINING: route operational/runtime logs to a file/sink so the terminal shows only intentional output (logging.go writes to os.Stderr ConsoleWriter); audit other handled-error ERROR/console sites.",
     "source": "roadmap",
     "priority": "medium",
     "workstreamId": "v130-output-hygiene",
@@ -338,6 +338,22 @@
     "evidence": [
      "internal/llm/service_complete.go:275",
      "internal/core/logging.go"
+    ]
+   },
+   {
+    "id": "decouple-core-from-nethttp",
+    "title": "Decouple internal/core from net/http (CA3 follow-up)",
+    "kind": "architecture",
+    "status": "planned",
+    "summary": "db still imports net/http via core (httpdoer/oauth/theme_assets) after the modelstate split; hoist those out so db net/http cone -> 0.",
+    "source": "roadmap",
+    "priority": "medium",
+    "workstreamId": "v130-audit-remediation",
+    "dependsOn": [],
+    "evidence": [
+     "internal/core/httpdoer.go",
+     "internal/core/oauth.go",
+     "internal/core/theme_assets.go"
     ]
    }
   ],
@@ -465,13 +481,14 @@
    "status": "in-progress",
    "posture": "on-track",
    "summary": "Remediation batch R from the v1.3.0 cycle-opening triple-lens audit (findings in docs/plans/v1.3.0-audit-findings.md): 2 CRITICAL (keystore security, WASM fabrication), architecture moves (off-pipeline grounding judge, turnstate, CLI->db coupling, *state presentation, god-packages), and a decision-free clean-code batch.",
-   "progress": 0,
+   "progress": 40,
    "itemIds": [
     "audit-rem-keystore-machine-id",
     "audit-rem-wasm-fabrication",
     "audit-rem-offpipeline-grounding-judge",
     "audit-rem-cleancode-batch",
-    "audit-rem-architecture-moves"
+    "audit-rem-architecture-moves",
+    "decouple-core-from-nethttp"
    ],
    "evidence": [
     "docs/plans/v1.3.0-audit-findings.md"
