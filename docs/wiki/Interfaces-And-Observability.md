@@ -23,8 +23,14 @@ The Web UI should show every visible page with either working runtime-backed
 controls or clear disabled-state language. A blank page, a silent button, or a
 generic "API loopback disabled" banner is not enough for release readiness.
 
-Major pages include sessions, memory, skills/plugins, agents, scheduler,
+Major pages include sessions, memory, skills/plugins, agents, tasks, scheduler,
 integrations, observability, prompt performance, wallet, and settings.
+
+The Tasks board (under Agents) surfaces the agent's work in three views (kanban,
+list, and timeline): the durable cron, revenue, and agency tasks, plus
+work-output tasks the agent records after a turn that produced a real work
+product such as an artifact write, a state change, or an outbound action.
+Filters cover task source and completed-age.
 
 ## TUI
 
