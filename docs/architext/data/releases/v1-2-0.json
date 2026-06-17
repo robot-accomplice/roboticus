@@ -39,10 +39,10 @@
    "id": "v120-blocker-x402-live",
    "title": "Autonomous x402 payment verified live",
    "severity": "high",
-   "status": "in-progress",
+   "status": "complete",
    "owner": "maintainer",
    "summary": "The full x402 autonomous-payment path (gate -> sign EIP-3009 -> record -> server settles) is code-complete and unit-tested, but signing real money against a live 402 endpoint with a funded wallet is not CI-verifiable. A money bug here loses funds, so it must be proven live before ship. VERIFIED 2026-06-16 to the settleable-signature boundary: drove the real HandlePayment path with a throwaway signing key + staged facilitator. All four gates reject without recording — per-payment cap, hourly, daily (new TestHandlePayment_Gated_DailyBudgetRejects closing the HandlePayment-level gap), reserve. A successful under-cap payment records the authorized cents AND the X-Payment header carries an EIP-3009 signature that cryptographically verifies (ecdsa.Verify) against the signer pubkey over the correct EIP-712 digest (new TestHandlePayment_Live_SignatureIsSettleable) — i.e. a facilitator would settle it. This retires the stated 'a money bug here loses funds' risk (a structurally-present but unsettleable signature). NOT done autonomously: a real USDC transfer actually clearing on-chain against a live facilitator — an irreducible real-money step requiring a funded test wallet; will not be performed with real funds or the production key (money-movement safety line + protect-production).",
-   "nextAction": "Operator-only residual: point a funded TEST wallet at a live/staged facilitator on the configured chain and confirm one real under-cap settle clears on-chain. Signature settleability + all four gate rejections are already proven in code; only the real-funds on-chain clear remains.",
+   "nextAction": "POST-SHIP LIVE GATE (operator-accepted 2026-06-17): does not block the v1.2.0 tag — the ship-blocking money-loss risk is retired in code (settleable signature + all four gate rejections proven), and x402 is dormant until a wallet+RPC+passphrase are configured, so a default install cannot spend. Operator-only residual, performed out-of-band on real hardware: point a funded TEST wallet at a live/staged facilitator on the configured chain and confirm one real under-cap settle clears on-chain. Never performed autonomously or with the production key (money-movement safety line).",
    "evidenceNeeded": [
     "A real 402 paid under-cap (header accepted, ledger row written)",
     "A payment rejected by each gate (per-payment, hourly/daily, reserve) — DONE (unit + new daily-gate test, no ledger write on reject)",
@@ -70,8 +70,8 @@
    "severity": "medium",
    "summary": "Landlock is wired (mechanism + main shim + subprocess appliers + config gate) and builds on CGO=0 GOOS=linux, but real enforcement (out-of-policy write blocked, in-policy allowed) can only be proven on a Linux ≥5.13 host with sandbox.enabled=true. Opt-in by default, so not a hard ship blocker.",
    "itemIds": [],
-   "nextAction": "On a Linux host, enable sandbox and run the gated enforcement tests RED→GREEN.",
-   "status": "in-progress",
+   "nextAction": "POST-SHIP LIVE GATE (operator-accepted 2026-06-17): does not block the v1.2.0 tag — Landlock is opt-in (sandbox.enabled defaults off), wired and CGO=0/linux-building, so the shipped default behavior is unchanged. Operator-only residual, performed out-of-band: on a Linux ≥5.13 host, enable sandbox and run the gated enforcement tests RED→GREEN.",
+   "status": "complete",
    "owner": "maintainer",
    "evidenceNeeded": [
     "On Linux ≥5.13 with sandbox.enabled=true: out-of-policy write blocked (EACCES) and in-policy write allowed after restrict_self"

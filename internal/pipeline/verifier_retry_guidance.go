@@ -28,8 +28,8 @@ func anchorVerifierRetryToCurrentRequest(userPrompt, retryMessage string) string
 	if q == "" {
 		return retryMessage
 	}
-	if len(q) > 300 {
-		q = q[:300] + "…"
+	if r := []rune(q); len(r) > 300 {
+		q = string(r[:300]) + "…"
 	}
 	return "Revise your answer to the user's CURRENT request — answer THIS exact request, not any earlier question in the conversation: \"" + q + "\"\n\n" + retryMessage
 }

@@ -537,6 +537,23 @@
     "the introspection tool surface + the summary instruction (shape toward enumerating each returned aspect rather than a subset)",
     "preemptive-shaping thesis (feedback_preemptive_shaping_over_guards) + don't-excuse-variance (feedback_no_severity_tier_excuses): a variance failure is a shaping opportunity"
    ]
+  },
+  {
+   "id": "release-soak-orchestration-harness",
+   "title": "Collective release-soak orchestration harness — one command runs, serializes, routes, gates, and scorecards the whole behavioral suite",
+   "summary": "Operator observation 2026-06-17: the 6 release soak runners (run-agent-behavior-soak.py, run-adversarial-soak.py, run-memory-grounding-soak.py, run-prompt-compression-soak.py, run-embedder-soak.sh, run-soak-fuzz.sh) can be run INDIVIDUALLY, which is great, but there is no COLLECTIVE harness to run them as one suite — so the full release gate is currently hand-choreographed by the release driver each cycle (this v1.2.0 ceremony is the live proof: all six were sequenced by hand, each with bespoke per-runner env, serialized on the shared :18790, and pass counts hand-aggregated into the precondition-10 scorecard). Build a single orchestrator (e.g. scripts/run-release-soak-suite.sh + a `just release-soak` recipe) that encodes, in CODE rather than as tribal knowledge in release-procedure.md, the whole suite: (1) RUN ORDER + SERIALIZATION — runners share the managed server port, so the harness sequences them (or parameterizes ports) and never runs two managed servers at once; (2) PER-RUNNER ROUTE POLICY — behavior-battery + adversarial + memory-grounding + prompt-compression on the DeepSeek release route (SOAK_ALLOW_NONLOCAL_MODEL=1 + deepseek/deepseek-v4-pro), the embedder soak against the real bundled sidecar, weak-model-floor calibration on phi4-mini, fuzz model-independent — currently documented prose, should be the harness's own table; (3) GATE-ON-RESOLUTION — the suite fails if ANY release_gate scenario fails and surfaces attribution_only/stress_only findings DISTINCTLY without auto-passing on the label (feedback_no_severity_tier_excuses); (4) ONE AGGREGATE SCORECARD — emit the single release scorecard the release notes / Release Truth / soak-suite-audit consume, so it is a build output, not hand-copied (feedback_quantitative_and_qualitative: keep machine pass counts and qualitative grades distinct); (5) PROVENANCE — stamp git commit + dirty state and refuse-or-loudly-flag a dirty tree for release evidence (the v1.2.0 ceremony had to re-run the battery on a clean commit precisely because the prior 38/38 ran git_dirty:True); (6) PRODUCTION SAFETY — never target :18789 / ~/.roboticus, always a ~/.roboticus-dev clone/fresh (feedback_protect_production_instance); (7) COST AWARENESS — reuse CI/soak evidence on tree-identical commits and scope re-runs to what actually changed (per-turn-retry-cost-ceiling + feedback_release_notes_artifact_and_ci_reuse). Net: the release ceremony invokes one gated command instead of orchestrating six by hand, and the scorecard artifact is generated rather than transcribed.",
+   "kind": "feature",
+   "status": "planned",
+   "priority": "high",
+   "section": "Release engineering",
+   "dateAdded": "2026-06-17T00:00:00Z",
+   "evidence": [
+    "no collective orchestrator exists today: justfile has only `soak-fuzz` (fuzz runner alone) and `ci-test` (which chains soak-fuzz, not the behavioral suite); the 6 release runners are invoked one-by-one with bespoke env",
+    "the per-runner model-route policy (DeepSeek for 4, real embedder + phi4-mini floor, model-independent fuzz) lives as prose in docs/testing/release-procedure.md - encode it in the harness so it cannot drift from the docs",
+    "precondition-10 scorecard is currently hand-copied from one runner's JSON into the release notes; the harness should aggregate all runners into one scorecard artifact",
+    "v1.2.0 ceremony evidence: the 38/38 battery first ran git_dirty:True and had to be re-run on a clean commit - provenance stamping + a dirty-tree guard would have caught it automatically",
+    "gate-on-resolution + tier distinctness (feedback_no_severity_tier_excuses); production-safety rails (feedback_protect_production_instance); cost reuse (feedback_release_notes_artifact_and_ci_reuse)"
+   ]
   }
  ]
 }

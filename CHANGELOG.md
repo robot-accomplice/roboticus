@@ -6,21 +6,7 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Added
-
-- **Agent Task Tracking Board** — a dashboard board under **Agents → Tasks** surfacing
-  the durable `tasks` table (cron / revenue / agency) plus new conversational
-  *work-output* tasks the agent produces, in three views: **kanban** (Agent Work |
-  Durable lanes × status columns), **list**, and **timeline**. A post-turn pipeline hook
-  records a work-output task when the turn executed a work-product operation — an
-  artifact write, state change, or outbound action, classified by `OperationClass`, not
-  by effort or step count — deduped per originating session and run off the response
-  path (shortcut/cache turns never reach it). Migration 070 adds `tasks.origin_session_id`;
-  a `tasks` WebSocket topic + grouped snapshot feed the UI; source and completed-age
-  filters apply client-side. Built per `docs/plans/2026-06-09-agent-task-tracking-board.md`.
-  *Pending behavioral-soak validation of the new post-turn surface; release sequencing TBD.*
-
-## [1.2.0] - 2026-06-15
+## [1.2.0] - 2026-06-17
 
 Bundled embedder + autonomous x402 activation, an operator-directed behavioral
 and backlog batch, and a repo-wide file/function size-cap remediation.
@@ -42,6 +28,16 @@ and backlog batch, and a repo-wide file/function size-cap remediation.
 - **Agent self-repair** — an agent-invocable `mechanic_repair` tool plus
   `mechanic --fix` (alias of `--repair`) and bare `fix`/`repair` subcommands, all
   sharing one `internal/mechanic.RunDatabaseRepair` core.
+- **Agent Task Tracking Board** — a dashboard board under **Agents → Tasks** surfacing
+  the durable `tasks` table (cron / revenue / agency) plus new conversational
+  *work-output* tasks the agent produces, in three views: **kanban** (Agent Work |
+  Durable lanes × status columns), **list**, and **timeline**. A post-turn pipeline hook
+  records a work-output task when the turn executed a work-product operation — an
+  artifact write, state change, or outbound action, classified by `OperationClass`, not
+  by effort or step count — deduped per originating session and run off the response
+  path (shortcut/cache turns never reach it). Migration 070 adds `tasks.origin_session_id`;
+  a `tasks` WebSocket topic + grouped snapshot feed the UI; source and completed-age
+  filters apply client-side.
 - **Agency blocked-proposal notification** — one deduped operator notification when
   the same proposal is blocked N consecutive evaluation cycles.
 - **Linux Landlock sandbox enforcement** — real `x/sys/unix` Landlock (ABI-clamped,
@@ -73,6 +69,18 @@ and backlog batch, and a repo-wide file/function size-cap remediation.
 - x402/EIP-3009 zero-nonce replay closed (fresh `crypto/rand` nonce, reject
   non-32-byte); `WaitForReceipt` treats a reverted tx (status 0) as failure;
   eth JSON-RPC unified into one `ethRPCCall` seam with a monotonic id.
+- **Answer-fidelity defect class** — the framework no longer discards, corrupts,
+  or degrades a correct model answer between generation and delivery. A single
+  `persistAssistantMessage` seam (non-cancellable context, deliver-but-flag,
+  `assistant_persist_failed` diagnostic) closes a durable-history drop
+  (`long_mixed`); a shared `agenttools.ToolOutputLacksReadableContent` filter stops
+  raw Playwright/`[ref=eN]` tool noise being shipped as the answer; a
+  substantial-synthesis exemption stops a grounding-guard false-positive from
+  overwriting a synthesized sitrep; verifier retries are re-anchored to the
+  current request so a retry can't answer a stale adjacent question; and
+  compression hard-keeps load-bearing/quantitative tokens with rune-safe
+  truncation. Adds `reflection_finalized`/`loop_terminal_selection` Rule-14
+  instrumentation. See the release notes for the full per-defect RCA.
 
 ### Security
 

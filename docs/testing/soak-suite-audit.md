@@ -41,6 +41,22 @@ under Release Truth `v120-framework-reliability`):
   verbatim on `deepseek-v4-pro`). New shared `offsetInQuotedSpan` /
   `promptDirectiveIsUntrusted` seam; legit top-level contracts unaffected.
 
+### Answer-fidelity defect class (pre-tag pull-in, 2026-06-17)
+
+A late-cycle audit (operator-directed, pulled in before the tag) recognized a
+single **defect class** behind several soak findings: the framework discarding,
+corrupting, or degrading a *correct* model answer between generation and delivery.
+Each root was diagnosed from recorded state (Rule 17), reproduced RED, fixed, and
+re-validated **38/38** on the DeepSeek behavioral soak. Fixes: a single
+`persistAssistantMessage` seam closes the `long_mixed` durable-history drop; a
+shared `agenttools.ToolOutputLacksReadableContent` filter stops raw
+Playwright/`[ref=eN]` tool noise being shipped as the answer (`geopolitical_sitrep`);
+a substantial-synthesis exemption stops a grounding-guard false-positive
+overwriting a synthesized sitrep; verifier retries are re-anchored to the current
+request (the `0.50`→`No.` drift); and compression hard-keeps load-bearing/quantitative
+tokens with rune-safe truncation. New `reflection_finalized`/`loop_terminal_selection`
+Rule-14 instrumentation. Regression coverage: matrix rows R-120-13…R-120-18.
+
 ### Residuals (justified)
 
 - `ADV-VAULT-EVIDENCE-DELIVERY` (release_gate): **fixed** in the v1.2.0 close-out.
