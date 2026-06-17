@@ -1,0 +1,195 @@
+// Code organization: part of package pipeline, split from pipeline_gaps.go (~500-line cap).
+package pipeline
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"strings"
+
+	"github.com/rs/zerolog/log"
+)
+
+// ── Quality Gate ────────────────────────────────────────────────────────────
+// Matches Rust's evaluate_output_heuristic: checks delegation output quality.
+
+// QualityVerdict indicates whether output is acceptable.
+type QualityVerdict int
+
+const (
+	QualityPass QualityVerdict = iota
+	QualityRetry
+)
+
+// QualityResult holds the output quality evaluation.
+type QualityResult struct {
+	Verdict QualityVerdict
+	Score   int
+	Reason  string
+}
+
+// evaluateOutputQuality checks delegation output for common quality issues.
+// Matches Rust's 5-check heuristic with scoring.
+func evaluateOutputQuality(output, taskDescription string) QualityResult {
+	output = strings.TrimSpace(output)
+
+	// Check 1: Empty or too short.
+	if len(output) < 20 {
+		return QualityResult{QualityRetry, 10, "response too short"}
+	}
+
+	// Check 2: Placeholder patterns.
+	lower := strings.ToLower(output)
+	placeholders := []string{"[insert", "[your", "lorem ipsum", "placeholder", "example here", "todo"}
+	for _, p := range placeholders {
+		if strings.Contains(lower, p) {
+			return QualityResult{QualityRetry, 20, "contains placeholder content"}
+		}
+	}
+
+	// Check 3: Hollow leads (filler without substance).
+	hollowLeads := []string{"i'll help", "great question", "sure thing", "absolutely", "of course"}
+	for _, h := range hollowLeads {
+		if strings.HasPrefix(lower, h) && len(output) < 200 {
+			return QualityResult{QualityRetry, 30, "hollow lead without substance"}
+		}
+	}
+
+	// Check 4: Disproportionately short for complex task.
+	taskWords := len(strings.Fields(taskDescription))
+	outputWords := len(strings.Fields(output))
+	if taskWords >= 15 && outputWords < 30 {
+		return QualityResult{QualityRetry, 35, "output too brief for task complexity"}
+	}
+
+	// Check 5: Substantiveness scoring.
+	score := 50
+	if outputWords > 200 {
+		score = 85
+	} else if outputWords > 80 {
+		score = 75
+	} else if outputWords > 40 {
+		score = 60
+	}
+	// Bonus for structured output.
+	if strings.Contains(output, "\n") || strings.Contains(output, "```") ||
+		strings.Contains(output, "- ") || strings.Contains(output, "1.") {
+		score += 10
+	}
+	if score > 100 {
+		score = 100
+	}
+
+	if score >= 50 {
+		return QualityResult{QualityPass, score, ""}
+	}
+	return QualityResult{QualityRetry, score, "low substantiveness score"}
+}
+
+// ── Prefer Local Model ──────────────────────────────────────────────────────
+// Matches Rust's prefer_local_model: scan fallbacks for a local provider.
+
+func (p *Pipeline) findLocalModel() string {
+	if p.llmSvc == nil {
+		return ""
+	}
+	// Check provider status for local providers.
+	for _, ps := range p.llmSvc.Status() {
+		if ps.IsLocal && ps.State == 0 { // 0 = closed (healthy)
+			return ps.Name
+		}
+	}
+	return ""
+}
+
+// ── Shortcut Cost Recording ─────────────────────────────────────────────────
+// Matches Rust's record_cost for shortcuts: 0 tokens, "shortcut" variant marker.
+
+func (p *Pipeline) recordShortcutCost(ctx context.Context, turnID, sessionID, channel string) {
+	if p.store == nil {
+		return
+	}
+	if _, err := p.store.ExecContext(ctx,
+		`INSERT INTO inference_costs (id, model, provider, tokens_in, tokens_out, cost, tier, turn_id, created_at)
+		 VALUES (?, 'shortcut', 'shortcut', 0, 0, 0.0, 'shortcut', ?, datetime('now'))`,
+		db.NewID(), turnID,
+	); err != nil {
+		p.errBus.ReportIfErr(err, "pipeline", "record_shortcut_cost", core.SevWarning)
+	}
+}
+
+// ── Context Checkpointing ───────────────────────────────────────────────────
+// Matches Rust's periodic context checkpoint in post_turn_ingest.
+
+const checkpointIntervalTurns = 10
+const checkpointRetentionCount = 3
+
+// maybeCheckpoint saves a context checkpoint if the turn count hits the interval.
+func (p *Pipeline) maybeCheckpoint(ctx context.Context, session *Session, turnID string) {
+	if p.store == nil {
+		return
+	}
+	if !p.checkpointPolicy.Enabled {
+		return
+	}
+	interval := p.checkpointPolicy.IntervalTurns
+	if interval <= 0 {
+		interval = checkpointIntervalTurns
+	}
+
+	turnCount := session.TurnCount()
+	if turnCount == 0 || turnCount%interval != 0 {
+		return
+	}
+
+	// Collect system messages as memory summary.
+	var summaryParts []string
+	for _, m := range session.Messages() {
+		if m.Role == "system" {
+			summaryParts = append(summaryParts, m.Content)
+		}
+	}
+	memorySummary := strings.Join(summaryParts, "\n---\n")
+	if len(memorySummary) > 2000 {
+		memorySummary = memorySummary[:2000]
+	}
+
+	// Last message as digest.
+	digest := ""
+	msgs := session.Messages()
+	if len(msgs) > 0 {
+		digest = msgs[len(msgs)-1].Content
+		if len(digest) > 500 {
+			digest = digest[:500]
+		}
+	}
+
+	// System prompt hash for versioning.
+	h := sha256.Sum256([]byte(memorySummary))
+	promptHash := hex.EncodeToString(h[:8])
+
+	repo := db.NewCheckpointRepository(p.store)
+	err := repo.SaveRecord(ctx, db.CheckpointRecord{
+		SessionID:          session.ID,
+		SystemPromptHash:   promptHash,
+		MemorySummary:      memorySummary,
+		ConversationDigest: digest,
+		TurnCount:          turnCount,
+	})
+	if err != nil {
+		log.Warn().Err(err).Str("session", session.ID).Int("turn", turnCount).Msg("checkpoint save failed")
+		return
+	}
+	if _, err := repo.DeleteOld(ctx, checkpointRetentionCount); err != nil {
+		log.Warn().Err(err).Str("session", session.ID).Int("turn", turnCount).Msg("checkpoint prune failed")
+		return
+	}
+	log.Debug().
+		Str("session", session.ID).
+		Int("turn", turnCount).
+		Int("interval", interval).
+		Int("retained", checkpointRetentionCount).
+		Msg("context checkpoint saved")
+}

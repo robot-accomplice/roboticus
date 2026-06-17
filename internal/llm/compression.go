@@ -198,11 +198,32 @@ func SmartCompress(text string, targetRatio float64) string {
 		}
 	}
 
-	// Sort by score descending; keep top-N.
-	sort.SliceStable(scored, func(a, b int) bool {
-		return scored[a].score > scored[b].score
+	// HARD KEEP load-bearing tokens (digits / IDs / paths) regardless of
+	// targetRatio. A scoring bonus alone (containsDigit was only +1.5) can still
+	// drop a bare scalar like "160" at a tight ratio while the noun it quantifies
+	// survives, producing a plausible-but-wrong answer. We pull those tokens out
+	// first, then fill the remaining budget from the scored pool. Hard keeps may
+	// exceed keepCount — fidelity of observed scalars outranks the ratio target.
+	kept := make([]scoredToken, 0, keepCount)
+	pool := make([]scoredToken, 0, len(scored))
+	for _, st := range scored {
+		if IsLoadBearingToken(st.token) {
+			kept = append(kept, st)
+		} else {
+			pool = append(pool, st)
+		}
+	}
+
+	// Sort the remaining pool by score descending; fill the residual budget.
+	sort.SliceStable(pool, func(a, b int) bool {
+		return pool[a].score > pool[b].score
 	})
-	kept := scored[:keepCount]
+	if residual := keepCount - len(kept); residual > 0 {
+		if residual > len(pool) {
+			residual = len(pool)
+		}
+		kept = append(kept, pool[:residual]...)
+	}
 
 	// Restore original order.
 	sort.SliceStable(kept, func(a, b int) bool {

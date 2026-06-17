@@ -1,0 +1,311 @@
+package daemon
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/rs/zerolog/log"
+
+	"roboticus/internal/agent/policy"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/api"
+	"roboticus/internal/api/routes"
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/mailruntime"
+	"roboticus/internal/mcp"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/productknowledge"
+)
+
+// ── Phase 8: Channel adapters ───────────────────────────────────────────────
+func (b *daemonBuilder) phaseChannels() {
+	dq := channel.NewDeliveryQueue(b.store)
+
+	// Recover stranded in-flight deliveries from previous unclean shutdown.
+	if recovered, err := b.store.ExecContext(context.Background(),
+		`UPDATE delivery_queue SET status = 'pending', next_retry_at = datetime('now', '+30 seconds') WHERE status = 'in_flight'`); err == nil {
+		if n, _ := recovered.RowsAffected(); n > 0 {
+			log.Warn().Int64("recovered", n).Msg("delivery queue: recovered stranded in-flight messages")
+		}
+	}
+
+	b.router = channel.NewRouter(dq)
+
+	// Register channel adapters from config + keystore.
+	// All tokens come from keystore — no env var fallback.
+	telegramToken := resolveChannelToken("", "telegram_bot_token", b.ks)
+	if telegramToken != "" {
+		// Discover allowed chat IDs from existing Telegram sessions in the DB,
+		// augmented with any explicitly configured in rich config.
+		allowedChatIDs := discoverTelegramChatIDs(b.store)
+		pollTimeout := 5
+		if b.cfg.Channels.Telegram != nil {
+			allowedChatIDs = append(allowedChatIDs, b.cfg.Channels.Telegram.AllowedChatIDs...)
+			if b.cfg.Channels.Telegram.PollTimeoutSeconds > 0 {
+				pollTimeout = b.cfg.Channels.Telegram.PollTimeoutSeconds
+			}
+		}
+		webhookSecret := ""
+		if b.cfg.Channels.Telegram != nil {
+			webhookSecret = b.cfg.Channels.Telegram.WebhookSecret
+		}
+		tgCfg := channel.TelegramConfig{
+			Token:          telegramToken,
+			PollTimeout:    pollTimeout,
+			AllowedChatIDs: allowedChatIDs,
+			DenyOnEmpty:    b.cfg.Security.Filesystem.DenyOnEmptyAllowlist,
+			WebhookSecret:  webhookSecret,
+		}
+		tgAdapter := channel.NewTelegramAdapter(tgCfg)
+		b.telegramWebhook = tgAdapter
+		// Clear any stale webhook so getUpdates polling works.
+		if err := tgAdapter.DeleteWebhook(context.Background()); err != nil {
+			log.Warn().Err(err).Msg("telegram: failed to delete webhook")
+		}
+		b.router.Register(tgAdapter)
+		log.Info().Msg("telegram adapter registered (polling mode)")
+	}
+	if b.cfg.Channels.WhatsApp != nil && b.cfg.Channels.WhatsApp.Enabled {
+		waCfg := channel.WhatsAppConfig{
+			Token:                 resolveChannelToken("", "whatsapp_api_token", b.ks),
+			PhoneNumberID:         b.cfg.Channels.WhatsApp.PhoneNumberID,
+			VerifyToken:           b.cfg.Channels.WhatsApp.VerifyToken,
+			AppSecret:             b.cfg.Channels.WhatsApp.AppSecret,
+			AllowedNumbers:        b.cfg.Channels.WhatsApp.AllowedNumbers,
+			DenyOnEmpty:           b.cfg.Security.Filesystem.DenyOnEmptyAllowlist,
+			AllowUnsignedWebhooks: b.cfg.Channels.WhatsApp.AllowUnsignedWebhooks,
+		}
+		b.whatsAppWebhook = channel.NewWhatsAppAdapter(waCfg)
+	}
+	if b.cfg.Channels.Email != nil && b.cfg.Channels.Email.Enabled {
+		emailCfg, err := mailruntime.ConfigFromCore(b.cfg.Channels.Email, b.cfg.Security.Filesystem.DenyOnEmptyAllowlist, b.ks)
+		if err != nil {
+			log.Warn().Err(err).Msg("email adapter skipped")
+		} else {
+			b.router.Register(channel.NewEmailAdapterFromMailConfig(emailCfg))
+			log.Info().Msg("email adapter registered")
+		}
+	}
+
+	// Build channel list for display (Rust parity: serve.rs channels vec).
+	activeChannels := []string{"web"}
+	if telegramToken != "" {
+		activeChannels = append(activeChannels, "telegram")
+	}
+	if b.cfg.Channels.WhatsApp != nil && b.cfg.Channels.WhatsApp.Enabled {
+		activeChannels = append(activeChannels, "whatsapp")
+	}
+	if b.cfg.Channels.Discord != nil && b.cfg.Channels.Discord.Enabled {
+		activeChannels = append(activeChannels, "discord")
+	}
+	if b.cfg.Channels.Signal != nil && b.cfg.Channels.Signal.Enabled {
+		activeChannels = append(activeChannels, "signal")
+	}
+	if b.cfg.Matrix.Enabled {
+		activeChannels = append(activeChannels, "matrix")
+	}
+	if b.cfg.Channels.Email != nil && b.cfg.Channels.Email.Enabled {
+		activeChannels = append(activeChannels, "email")
+	}
+	if b.cfg.A2A.Enabled {
+		activeChannels = append(activeChannels, "a2a")
+	}
+	bootStep(8, bootSteps, "Channel adapters ready")
+	bootDetail("active", strings.Join(activeChannels, ", "))
+	log.Info().Int("adapters", len(b.router.Adapters())).Msg("[startup 8/12] channel adapters registered")
+}
+
+// ── Phase 10: Pipeline assembly ─────────────────────────────────────────────
+func (b *daemonBuilder) phasePipeline() {
+	// Resolve the operator-configured tool-search knobs into the agent-
+	// local struct once, so the executor, streamer, and pruner adapters
+	// all see the same bindings. Zero-valued fields in core.ToolSearch
+	// fall back to the Rust-parity defaults.
+	b.toolSearchCfg = resolveToolSearchConfig(b.cfg.ToolSearch)
+
+	// The approval manager must be constructed before the pipeline so
+	// the executor adapter can pass it into agent.LoopDeps. Previously
+	// this was instantiated in Phase 11 — too late for the loop to
+	// consult `ClassifyTool`, which is why blocked/gated tool lists were
+	// architectural dead code (closed in v1.0.8).
+	b.approvalMgr = policy.NewApprovalManager(policy.ApprovalsConfig{
+		Enabled:        b.cfg.Approvals.Enabled,
+		GatedTools:     b.cfg.Approvals.GatedTools,
+		BlockedTools:   b.cfg.Approvals.BlockedTools,
+		TimeoutSeconds: b.cfg.Approvals.TimeoutSeconds,
+	})
+
+	b.eventBus = api.NewEventBus(256)
+	productKnowledgeSvc, productKnowledgeErr := productknowledge.NewServiceFromCandidates(
+		productknowledge.CandidateRoots(filepath.Join(core.ConfigDir(), "product-knowledge")),
+	)
+	if productKnowledgeErr != nil {
+		log.Warn().Err(productKnowledgeErr).Msg("product knowledge source unavailable")
+	} else {
+		log.Info().Str("root", productKnowledgeSvc.Root()).Msg("product knowledge source loaded")
+		b.tools.Register(agenttools.NewProductKnowledgeTool(productKnowledgeSvc))
+	}
+
+	b.pipe = pipeline.New(pipeline.PipelineDeps{
+		Store:     b.store,
+		LLM:       b.llmSvc,
+		Injection: &injectionAdapter{det: b.injection},
+		Retriever: &retrieverAdapter{r: b.retriever},
+		Skills:    &skillAdapter{matcher: b.skillMatcher, tools: b.tools, store: b.store},
+		Executor: &executorAdapter{
+			llmSvc:          b.llmSvc,
+			store:           b.store,
+			tools:           b.tools,
+			policy:          b.policyEngine,
+			approvals:       b.approvalMgr,
+			injection:       b.injection,
+			memMgr:          b.memMgr,
+			embedClient:     b.embedClient,
+			toolSearchCfg:   b.toolSearchCfg,
+			promptConfig:    b.basePromptCfg,
+			budgetCfg:       &b.cfg.ContextBudget,
+			cacheCfg:        &b.cfg.Cache,
+			maxTurnDuration: time.Duration(b.cfg.Agent.AutonomyMaxTurnDurationSecs) * time.Second,
+			toolRecorder:    &toolCallRecorderAdapter{store: b.store},
+			skillNames:      b.skillInv.Names,
+		},
+		Ingestor: &ingestorAdapter{m: b.memMgr},
+		Refiner:  &nicknameAdapter{llm: b.llmSvc, store: b.store},
+		Streamer: &streamAdapter{
+			llmSvc:        b.llmSvc,
+			store:         b.store,
+			tools:         b.tools,
+			embedClient:   b.embedClient,
+			toolSearchCfg: b.toolSearchCfg,
+			promptConfig:  b.basePromptCfg,
+			budgetCfg:     &b.cfg.ContextBudget,
+			cacheCfg:      &b.cfg.Cache,
+			skillNames:    b.skillInv.Names,
+		},
+		Pruner: &prunerAdapter{
+			tools:         b.tools,
+			embedClient:   b.embedClient,
+			toolSearchCfg: b.toolSearchCfg,
+		},
+		Capabilities: &capabilitySummaryAdapter{
+			store:      b.store,
+			tools:      b.tools,
+			promptBase: b.basePromptCfg,
+			skillNames: b.skillInv.Names,
+			access:     pipeline.ConfiguredAccessFromConfig(b.cfg),
+		},
+		Access: &capabilitySummaryAdapter{
+			access: pipeline.ConfiguredAccessFromConfig(b.cfg),
+		},
+		BGWorker:      b.bgWorker,
+		Embeddings:    b.embedClient,
+		ErrBus:        b.errBus,
+		Dashboard:     b.eventBus,
+		Workspace:     b.cfg.Agent.Workspace,
+		AllowedPaths:  b.cfg.Security.AllowedPaths,
+		ObsidianVault: b.cfg.Obsidian.VaultPath,
+		CheckpointPolicy: &pipeline.CheckpointPolicy{
+			Enabled:       b.cfg.Context.CheckpointEnabled,
+			IntervalTurns: b.cfg.Context.CheckpointIntervalTurns,
+		},
+		GroundingJudgeEnabled:   b.cfg.Agent.GroundingJudgeEnabled,
+		GroundingJudgeModel:     b.cfg.Agent.GroundingJudgeModel,
+		GroundingJudgeTimeoutMs: b.cfg.Agent.GroundingJudgeTimeoutMs,
+	})
+
+	bootStep(10, bootSteps, "Pipeline assembled")
+	log.Info().Msg("[startup 10/12] pipeline assembled")
+}
+
+// ── Phase 11: Hippocampus + support services ────────────────────────────────
+func (b *daemonBuilder) phaseSupport() error {
+	// Sync hippocampus schema registry.
+	hippo := db.NewHippocampusRegistry(b.store)
+	if err := hippo.SyncBuiltinTables(context.Background()); err != nil {
+		log.Warn().Err(err).Msg("hippocampus sync failed")
+	}
+
+	// approvalMgr is constructed in Phase 10 above so the executor
+	// adapter can inject it into the agent loop. It is also exported via
+	// /api/approvals here for the UI; both consumers share one instance.
+
+	// Log ring buffer: captures structured logs for /api/logs endpoint.
+	logBuf := api.NewLogRingBuffer(5000)
+	routes.SetLogBuffer(func(n int, level string) []any {
+		entries := logBuf.Tail(n, level)
+		result := make([]any, len(entries))
+		for i, e := range entries {
+			result[i] = e
+		}
+		return result
+	})
+
+	// MCP connection manager. Spawned stdio servers are confined per the
+	// configured sandbox policy (no-op when sandboxing is disabled).
+	b.mcpMgr = mcp.NewConnectionManager(mcp.WithSandbox(b.cfg.SandboxApplier()))
+	pluginRegistry, err := buildPluginRegistry(b.cfg)
+	if err != nil {
+		return err
+	}
+	b.pluginRegistry = pluginRegistry
+	if b.pluginRegistry != nil {
+		agenttools.RegisterPluginTools(b.tools, b.pluginRegistry)
+	}
+
+	b.inboundDeduper = db.NewInboundReceiptRepository(b.store)
+	b.appState = &api.AppState{
+		Store:           b.store,
+		Pipeline:        b.pipe,
+		StreamFinalizer: b.pipe, // *Pipeline satisfies both Runner and StreamFinalizer
+		LLM:             b.llmSvc,
+		Embeddings:      b.embedClient,
+		Config:          b.cfg,
+		ConfigPath:      b.opts.ConfigPath,
+		Keystore:        b.ks,
+		EventBus:        b.eventBus,
+		Approvals:       b.approvalMgr,
+		Tools:           b.tools,
+		MCP:             b.mcpMgr,
+		Plugins:         b.pluginRegistry,
+		TelegramWebhook: b.telegramWebhook,
+		WhatsAppWebhook: b.whatsAppWebhook,
+		InboundMessages: b.inboundDeduper,
+		ReloadSkills: func(ctx context.Context) error {
+			_, err := b.skillInv.Reload(ctx)
+			return err
+		},
+		ApplyAgencyRuntimeConfig: func(ctx context.Context, agencyCfg core.AgencyConfig) (map[string]any, error) {
+			if b.daemonRef == nil {
+				return nil, errors.New("daemon runtime unavailable")
+			}
+			return b.daemonRef.applyAgencyRuntimeConfig(ctx, agencyCfg)
+		},
+	}
+	b.appState.SetEmbeddingTier(b.embedTier)
+	// Reprovision: pull the local model if missing, then rebind the one shared
+	// embedClient in place. Every consumer — memory ingestion/retrieval, the
+	// pipeline behavioral guards, and the plugin/tool routes — holds this same
+	// *EmbeddingClient, so a single Rebind activates the semantic tier everywhere
+	// from the dashboard without a daemon restart and without re-pointing any
+	// holder. The reported tier is updated from the same resolution so it cannot
+	// drift from what the client actually runs.
+	b.appState.ReprovisionEmbedder = func(ctx context.Context) (llm.EmbeddingTier, error) {
+		if _, _, err := llm.EnsureEmbeddingModel(ctx, b.cfg, nil); err != nil {
+			return b.appState.CurrentEmbeddingTier(), err
+		}
+		tier := b.embedClient.Rebind(ctx, b.cfg, 30*time.Second)
+		b.appState.SetEmbeddingTier(tier)
+		return tier, nil
+	}
+	b.agencySvc = newAgencyService(b.cfg.Agency, b.store)
+
+	bootStep(11, bootSteps, "Hippocampus, approvals, events ready")
+	log.Info().Msg("[startup 11/12] hippocampus, approvals, events ready")
+	return nil
+}

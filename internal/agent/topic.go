@@ -167,12 +167,13 @@ func SummarizeTopicBlock(block TopicBlock) string {
 		block.Tag, len(block.Messages), request, outcome)
 }
 
+// topicSnippetCap is the rune cap for request/outcome snippets in a topic-block
+// summary.
+const topicSnippetCap = 120
+
 func topicSnippet(content string) string {
 	snippet := strings.Join(strings.Fields(content), " ")
-	if len(snippet) > 120 {
-		snippet = snippet[:120]
-	}
-	return snippet
+	return truncateRunes(snippet, topicSnippetCap, "")
 }
 
 func chunkConversationMessages(messages []llm.Message) []conversationChunk {

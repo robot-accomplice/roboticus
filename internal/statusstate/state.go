@@ -153,6 +153,10 @@ func ReadAgentStatus(llmSvc *llm.Service, cfg *core.Config, startedAt time.Time,
 		"cache_hit_rate_pct":     0.0,
 		"providers":              providers,
 		"embedding":              tier,
+		// Which embedder backend the config selects (bundled sidecar vs a
+		// config-resolved provider) — so status shows whether the bundled
+		// embedder is the active engine, distinct from the live tier/mode.
+		"embedding_engine": string(llm.EffectiveEmbeddingEngine(cfg)),
 	}
 }
 
@@ -236,9 +240,5 @@ func cronCounts(data map[string]any) (total int, failed int) {
 }
 
 func isMissingSchemaError(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "no such table") || strings.Contains(msg, "no such column")
+	return db.IsMissingRelation(err)
 }

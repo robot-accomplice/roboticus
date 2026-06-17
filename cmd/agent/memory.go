@@ -258,9 +258,7 @@ func openMemoryStore() (*db.Store, func(), error) {
 		}
 		return nil, func() {}, fmt.Errorf("read memory database: %w", err)
 	}
-	restoreLogLevel := suppressSessionInfoLogs()
 	store, err := db.Open(dbPath)
-	restoreLogLevel()
 	if err != nil {
 		return nil, func() {}, fmt.Errorf("open memory database: %w", err)
 	}

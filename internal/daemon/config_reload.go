@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 
-	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 
 	"roboticus/engine/events"
@@ -76,7 +75,7 @@ func (logLevelReloader) ApplyConfig(_ context.Context, old, new *core.Config) er
 	if old != nil && old.Agent.LogLevel == new.Agent.LogLevel {
 		return nil
 	}
-	zerolog.SetGlobalLevel(core.ParseLogLevel(new.Agent.LogLevel))
+	core.SetLogLevel(new.Agent.LogLevel)
 	log.Info().Str("log_level", new.Agent.LogLevel).Msg("log level applied from config reload")
 	return nil
 }

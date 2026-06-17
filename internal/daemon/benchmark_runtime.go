@@ -48,31 +48,7 @@ func NewBenchmarkRuntime(ctx context.Context, cfg *core.Config, store *db.Store)
 		return nil, fmt.Errorf("benchmark runtime: store is required")
 	}
 
-	providers := make([]llm.Provider, 0, len(cfg.Providers))
-	for name, pc := range cfg.Providers {
-		providers = append(providers, llm.Provider{
-			Name:             name,
-			URL:              pc.URL,
-			Format:           llm.APIFormat(pc.Format),
-			APIKeyRef:        pc.APIKeyRef,
-			ChatPath:         pc.ChatPath,
-			EmbeddingPath:    pc.EmbeddingPath,
-			EmbeddingModel:   pc.EmbeddingModel,
-			IsLocal:          pc.IsLocal,
-			CostPerInputTok:  pc.CostPerInputToken,
-			CostPerOutputTok: pc.CostPerOutputToken,
-			AuthHeader:       pc.AuthHeader,
-			ExtraHeaders:     pc.ExtraHeaders,
-			TPMLimit:         pc.TPMLimit,
-			RPMLimit:         pc.RPMLimit,
-			TimeoutSecs:      pc.TimeoutSecs,
-			Behavior: llm.ProviderBehavior{
-				RequireReasoningContentForToolCalls: pc.Behavior.RequiresReasoningContentForToolCalls(),
-				RejectImageContent:                  pc.Behavior.RejectsImageContent(),
-				RejectRequiredToolChoice:            pc.Behavior.RejectsRequiredToolChoice(),
-			},
-		})
-	}
+	providers := benchmarkProviders(cfg)
 
 	ks, ksErr := core.OpenKeystoreMachineForConfig(cfg)
 	if ksErr != nil {
@@ -88,39 +64,10 @@ func NewBenchmarkRuntime(ctx context.Context, cfg *core.Config, store *db.Store)
 	errBusCtx, cancel := context.WithCancel(ctx)
 	errBus := core.NewErrorBus(errBusCtx, 256, &core.LogSubscriber{}, core.NewMetricSubscriber(), core.NewRingBufferSubscriber(1000))
 
-	llmSvc, err := llm.NewService(llm.ServiceConfig{
-		Providers: providers,
-		Primary:   cfg.Models.Primary,
-		Fallbacks: cfg.Models.Fallback,
-		Policies:  llm.EffectiveModelPolicies(ctx, store, cfg.Models.Policy),
-		Router: llm.RouterConfig{
-			CostAware:             cfg.Models.Routing.CostAware,
-			LocalFirst:            cfg.Models.Routing.LocalFirst,
-			AccuracyFloor:         cfg.Models.Routing.AccuracyFloor,
-			AccuracyMinObs:        cfg.Models.Routing.AccuracyMinObs,
-			PerProviderTimeoutSec: cfg.Models.Routing.PerProviderTimeoutSecs,
-			LatencyBudgetFraction: cfg.Models.Routing.LatencyBudgetFraction,
-		},
-		RoleEligibility: func() map[string]llm.RoleEligibility {
-			out := make(map[string]llm.RoleEligibility, len(cfg.Models.RoleEligibility))
-			for model, eligibility := range cfg.Models.RoleEligibility {
-				out[model] = llm.RoleEligibility{
-					Orchestrator: eligibility.Orchestrator,
-					Subagent:     eligibility.Subagent,
-					Reason:       eligibility.Reason,
-				}
-			}
-			return out
-		}(),
-		BGWorker:      bgWorker,
-		ErrBus:        errBus,
-		ToolBlocklist: cfg.Models.ToolBlocklist,
-		ToolAllowlist: cfg.Models.ToolAllowlist,
-		Multimodal:    cfg.Multimodal,
-	}, store)
+	llmSvc, err := newBenchmarkLLMService(ctx, cfg, store, providers, bgWorker, errBus)
 	if err != nil {
 		cancel()
-		return nil, fmt.Errorf("benchmark runtime: init LLM: %w", err)
+		return nil, err
 	}
 	llmSvc.SeedStartup(ctx, store)
 
@@ -166,69 +113,27 @@ func NewBenchmarkRuntime(ctx context.Context, cfg *core.Config, store *db.Store)
 		return nil, fmt.Errorf("benchmark runtime: skill inventory reload: %w", err)
 	}
 
-	basePromptCfg := benchmarkPromptConfig(cfg, tools, loadedSkills)
-	toolSearchCfg := resolveToolSearchConfig(cfg.ToolSearch)
-	pipe := pipeline.New(pipeline.PipelineDeps{
-		Store:     store,
-		LLM:       llmSvc,
-		Injection: &injectionAdapter{det: injection},
-		Retriever: &retrieverAdapter{r: retriever},
-		Skills:    &skillAdapter{matcher: skillMatcher, tools: tools, store: store},
-		Executor: &executorAdapter{
-			llmSvc:          llmSvc,
-			store:           store,
-			tools:           tools,
-			policy:          policyEngine,
-			approvals:       approvalMgr,
-			injection:       injection,
-			memMgr:          memMgr,
-			embedClient:     embedClient,
-			toolSearchCfg:   toolSearchCfg,
-			promptConfig:    basePromptCfg,
-			budgetCfg:       &cfg.ContextBudget,
-			cacheCfg:        &cfg.Cache,
-			maxTurnDuration: time.Duration(cfg.Agent.AutonomyMaxTurnDurationSecs) * time.Second,
-			toolRecorder:    &toolCallRecorderAdapter{store: store},
-			skillNames:      skillInv.Names,
-		},
-		Ingestor: &ingestorAdapter{m: memMgr},
-		Refiner:  &nicknameAdapter{llm: llmSvc, store: store},
-		Streamer: &streamAdapter{
-			llmSvc:        llmSvc,
-			store:         store,
-			tools:         tools,
-			embedClient:   embedClient,
-			toolSearchCfg: toolSearchCfg,
-			promptConfig:  basePromptCfg,
-			budgetCfg:     &cfg.ContextBudget,
-			cacheCfg:      &cfg.Cache,
-			skillNames:    skillInv.Names,
-		},
-		Pruner: &prunerAdapter{
-			tools:         tools,
-			embedClient:   embedClient,
-			toolSearchCfg: toolSearchCfg,
-		},
-		Capabilities: &capabilitySummaryAdapter{
-			store:      store,
-			tools:      tools,
-			promptBase: basePromptCfg,
-			skillNames: skillInv.Names,
-			access:     pipeline.ConfiguredAccessFromConfig(cfg),
-		},
-		Access: &capabilitySummaryAdapter{
-			access: pipeline.ConfiguredAccessFromConfig(cfg),
-		},
-		BGWorker:      bgWorker,
-		Embeddings:    embedClient,
-		ErrBus:        errBus,
-		Workspace:     cfg.Agent.Workspace,
-		AllowedPaths:  cfg.Security.AllowedPaths,
-		ObsidianVault: cfg.Obsidian.VaultPath,
-		CheckpointPolicy: &pipeline.CheckpointPolicy{
-			Enabled:       cfg.Context.CheckpointEnabled,
-			IntervalTurns: cfg.Context.CheckpointIntervalTurns,
-		},
+	basePromptCfg, err := benchmarkPromptConfig(cfg, tools, loadedSkills)
+	if err != nil {
+		cancel()
+		return nil, fmt.Errorf("benchmark runtime: boundary secret: %w", err)
+	}
+	pipe := newBenchmarkPipeline(benchmarkPipelineParams{
+		cfg:           cfg,
+		store:         store,
+		llmSvc:        llmSvc,
+		tools:         tools,
+		injection:     injection,
+		policyEngine:  policyEngine,
+		approvalMgr:   approvalMgr,
+		memMgr:        memMgr,
+		retriever:     retriever,
+		embedClient:   embedClient,
+		skillMatcher:  skillMatcher,
+		skillInv:      skillInv,
+		basePromptCfg: basePromptCfg,
+		bgWorker:      bgWorker,
+		errBus:        errBus,
 	})
 
 	return &BenchmarkRuntime{
@@ -255,6 +160,165 @@ func (r *BenchmarkRuntime) Close() {
 	}
 }
 
+// newBenchmarkLLMService constructs the LLM service for the benchmark runtime
+// from the resolved provider list and routing config.
+func newBenchmarkLLMService(ctx context.Context, cfg *core.Config, store *db.Store, providers []llm.Provider, bgWorker *core.BackgroundWorker, errBus *core.ErrorBus) (*llm.Service, error) {
+	llmSvc, err := llm.NewService(llm.ServiceConfig{
+		Providers: providers,
+		Primary:   cfg.Models.Primary,
+		Fallbacks: cfg.Models.Fallback,
+		Policies:  llm.EffectiveModelPolicies(ctx, store, cfg.Models.Policy),
+		Router: llm.RouterConfig{
+			CostAware:             cfg.Models.Routing.CostAware,
+			LocalFirst:            cfg.Models.Routing.LocalFirst,
+			AccuracyFloor:         cfg.Models.Routing.AccuracyFloor,
+			AccuracyMinObs:        cfg.Models.Routing.AccuracyMinObs,
+			PerProviderTimeoutSec: cfg.Models.Routing.PerProviderTimeoutSecs,
+			LatencyBudgetFraction: cfg.Models.Routing.LatencyBudgetFraction,
+		},
+		RoleEligibility: func() map[string]llm.RoleEligibility {
+			out := make(map[string]llm.RoleEligibility, len(cfg.Models.RoleEligibility))
+			for model, eligibility := range cfg.Models.RoleEligibility {
+				out[model] = llm.RoleEligibility{
+					Orchestrator: eligibility.Orchestrator,
+					Subagent:     eligibility.Subagent,
+					Reason:       eligibility.Reason,
+				}
+			}
+			return out
+		}(),
+		BGWorker:      bgWorker,
+		ErrBus:        errBus,
+		ToolBlocklist: cfg.Models.ToolBlocklist,
+		ToolAllowlist: cfg.Models.ToolAllowlist,
+		Multimodal:    cfg.Multimodal,
+	}, store)
+	if err != nil {
+		return nil, fmt.Errorf("benchmark runtime: init LLM: %w", err)
+	}
+	return llmSvc, nil
+}
+
+// benchmarkProviders translates the operator config provider map into the
+// llm.Provider slice the LLM service expects.
+func benchmarkProviders(cfg *core.Config) []llm.Provider {
+	providers := make([]llm.Provider, 0, len(cfg.Providers))
+	for name, pc := range cfg.Providers {
+		providers = append(providers, llm.Provider{
+			Name:             name,
+			URL:              pc.URL,
+			Format:           llm.APIFormat(pc.Format),
+			APIKeyRef:        pc.APIKeyRef,
+			ChatPath:         pc.ChatPath,
+			EmbeddingPath:    pc.EmbeddingPath,
+			EmbeddingModel:   pc.EmbeddingModel,
+			IsLocal:          pc.IsLocal,
+			CostPerInputTok:  pc.CostPerInputToken,
+			CostPerOutputTok: pc.CostPerOutputToken,
+			AuthHeader:       pc.AuthHeader,
+			ExtraHeaders:     pc.ExtraHeaders,
+			TPMLimit:         pc.TPMLimit,
+			RPMLimit:         pc.RPMLimit,
+			TimeoutSecs:      pc.TimeoutSecs,
+			Behavior: llm.ProviderBehavior{
+				RequireReasoningContentForToolCalls: pc.Behavior.RequiresReasoningContentForToolCalls(),
+				RejectImageContent:                  pc.Behavior.RejectsImageContent(),
+				RejectRequiredToolChoice:            pc.Behavior.RejectsRequiredToolChoice(),
+			},
+		})
+	}
+	return providers
+}
+
+// benchmarkPipelineParams carries the constructed runtime dependencies into
+// newBenchmarkPipeline so the pipeline wiring lives apart from NewBenchmarkRuntime.
+type benchmarkPipelineParams struct {
+	cfg           *core.Config
+	store         *db.Store
+	llmSvc        *llm.Service
+	tools         *agent.ToolRegistry
+	injection     *agent.InjectionDetector
+	policyEngine  *policy.Engine
+	approvalMgr   *policy.ApprovalManager
+	memMgr        *memory.Manager
+	retriever     *memory.Retriever
+	embedClient   *llm.EmbeddingClient
+	skillMatcher  *skills.Matcher
+	skillInv      *skillInventory
+	basePromptCfg agent.PromptConfig
+	bgWorker      *core.BackgroundWorker
+	errBus        *core.ErrorBus
+}
+
+// newBenchmarkPipeline assembles the benchmark pipeline from already-constructed
+// dependencies, wiring the same adapter set the daemon uses at boot.
+func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
+	cfg := p.cfg
+	toolSearchCfg := resolveToolSearchConfig(cfg.ToolSearch)
+	return pipeline.New(pipeline.PipelineDeps{
+		Store:     p.store,
+		LLM:       p.llmSvc,
+		Injection: &injectionAdapter{det: p.injection},
+		Retriever: &retrieverAdapter{r: p.retriever},
+		Skills:    &skillAdapter{matcher: p.skillMatcher, tools: p.tools, store: p.store},
+		Executor: &executorAdapter{
+			llmSvc:          p.llmSvc,
+			store:           p.store,
+			tools:           p.tools,
+			policy:          p.policyEngine,
+			approvals:       p.approvalMgr,
+			injection:       p.injection,
+			memMgr:          p.memMgr,
+			embedClient:     p.embedClient,
+			toolSearchCfg:   toolSearchCfg,
+			promptConfig:    p.basePromptCfg,
+			budgetCfg:       &cfg.ContextBudget,
+			cacheCfg:        &cfg.Cache,
+			maxTurnDuration: time.Duration(cfg.Agent.AutonomyMaxTurnDurationSecs) * time.Second,
+			toolRecorder:    &toolCallRecorderAdapter{store: p.store},
+			skillNames:      p.skillInv.Names,
+		},
+		Ingestor: &ingestorAdapter{m: p.memMgr},
+		Refiner:  &nicknameAdapter{llm: p.llmSvc, store: p.store},
+		Streamer: &streamAdapter{
+			llmSvc:        p.llmSvc,
+			store:         p.store,
+			tools:         p.tools,
+			embedClient:   p.embedClient,
+			toolSearchCfg: toolSearchCfg,
+			promptConfig:  p.basePromptCfg,
+			budgetCfg:     &cfg.ContextBudget,
+			cacheCfg:      &cfg.Cache,
+			skillNames:    p.skillInv.Names,
+		},
+		Pruner: &prunerAdapter{
+			tools:         p.tools,
+			embedClient:   p.embedClient,
+			toolSearchCfg: toolSearchCfg,
+		},
+		Capabilities: &capabilitySummaryAdapter{
+			store:      p.store,
+			tools:      p.tools,
+			promptBase: p.basePromptCfg,
+			skillNames: p.skillInv.Names,
+			access:     pipeline.ConfiguredAccessFromConfig(cfg),
+		},
+		Access: &capabilitySummaryAdapter{
+			access: pipeline.ConfiguredAccessFromConfig(cfg),
+		},
+		BGWorker:      p.bgWorker,
+		Embeddings:    p.embedClient,
+		ErrBus:        p.errBus,
+		Workspace:     cfg.Agent.Workspace,
+		AllowedPaths:  cfg.Security.AllowedPaths,
+		ObsidianVault: cfg.Obsidian.VaultPath,
+		CheckpointPolicy: &pipeline.CheckpointPolicy{
+			Enabled:       cfg.Context.CheckpointEnabled,
+			IntervalTurns: cfg.Context.CheckpointIntervalTurns,
+		},
+	})
+}
+
 func benchmarkToolRegistry(cfg *core.Config, store *db.Store) *agent.ToolRegistry {
 	tools := agent.NewToolRegistry()
 	tools.Register(&agenttools.EchoTool{})
@@ -276,6 +340,7 @@ func benchmarkToolRegistry(cfg *core.Config, store *db.Store) *agent.ToolRegistr
 	tools.Register(introspection)
 	tools.Register(agenttools.NewIntrospectionAliasTool("introspection", introspection))
 	tools.Register(&agenttools.RequestToolsTool{})
+	tools.Register(agenttools.NewMechanicRepairTool(store, cfg.Mechanic.QuarantineRetentionDays))
 	tools.Register(agenttools.NewMemoryRecallTool(store))
 	tools.Register(agenttools.NewGraphQueryTool(store))
 	tools.Register(agenttools.NewWorkflowSearchTool(store))
@@ -354,7 +419,11 @@ func benchmarkEmbeddingClient(cfg *core.Config) *llm.EmbeddingClient {
 	return llm.NewEmbeddingClient(nil)
 }
 
-func benchmarkPromptConfig(cfg *core.Config, tools *agent.ToolRegistry, loadedSkills []*skills.Skill) agent.PromptConfig {
+func benchmarkPromptConfig(cfg *core.Config, tools *agent.ToolRegistry, loadedSkills []*skills.Skill) (agent.PromptConfig, error) {
+	boundaryKey, err := newBoundarySecret()
+	if err != nil {
+		return agent.PromptConfig{}, err
+	}
 	osCfg, err := core.LoadOsConfig(cfg.Agent.Workspace, "OS.toml")
 	if err != nil {
 		osCfg = core.DefaultOsConfig()
@@ -386,6 +455,6 @@ func benchmarkPromptConfig(cfg *core.Config, tools *agent.ToolRegistry, loadedSk
 		Model:       cfg.Models.Primary,
 		ToolNames:   tools.Names(),
 		ToolDescs:   tools.NamesWithDescriptions(),
-		BoundaryKey: deriveBoundaryKey(cfg.Agent.Name, cfg.Agent.Workspace),
-	}
+		BoundaryKey: boundaryKey,
+	}, nil
 }

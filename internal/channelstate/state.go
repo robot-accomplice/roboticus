@@ -178,9 +178,5 @@ func ReplayDeadLetter(ctx context.Context, store *db.Store, id string) (map[stri
 }
 
 func isMissingSchemaError(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "no such table") || strings.Contains(msg, "no such column")
+	return db.IsMissingRelation(err)
 }

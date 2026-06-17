@@ -15,6 +15,27 @@ The agent should not rely on copied documentation chunks in semantic memory as
 authoritative product knowledge. Product knowledge comes from source-backed
 documentation snapshots and runtime evidence.
 
+## Built-in Text-Understanding (Embedding) Engine
+
+Recall and semantic search depend on turning text into comparison vectors. Since
+v1.2.0 roboticus ships its **own built-in engine** for this — a local process it
+manages itself, running privately on your machine with nothing extra to install
+and no external service. This is the default for new installs.
+
+If you upgraded from an older install that still uses an external embedder (for
+example Ollama), roboticus shows a one-time, plain-language notice on start
+inviting you to switch. To switch, run:
+
+```sh
+roboticus config set memory.embedding_engine bundled
+```
+
+then restart roboticus. To keep your current external setup, do nothing. The
+configuration field is `memory.embedding_engine` (`bundled`, or an external
+provider such as `ollama` / `custom`); see
+[configuration.md](../configuration.md). Keep one engine consistently so recall
+comparisons stay in the same vector space.
+
 ## Ingestion
 
 Ingestion turns files or content into searchable knowledge. It should preserve

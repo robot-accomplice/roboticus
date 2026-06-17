@@ -161,11 +161,6 @@ func TestInstallSurfacesRetryTransientDownloads(t *testing.T) {
 			"function Invoke-RoboticusDownload",
 			"Download failed for $Uri; retrying",
 		},
-		"../cmd/updatecmd/update.go": {
-			"updateDownloadRetryDelays",
-			"downloadReleaseAsset",
-			"application/octet-stream",
-		},
 	}
 
 	for rel, needles := range checks {
@@ -180,6 +175,44 @@ func TestInstallSurfacesRetryTransientDownloads(t *testing.T) {
 			}
 		}
 	}
+
+	// The in-app update package was split by responsibility (~500-line cap), so
+	// scan the whole package rather than a single file for the retry markers.
+	updatecmd := readUpdatecmdPackage(t, testDir)
+	for _, needle := range []string{
+		"updateDownloadRetryDelays",
+		"downloadReleaseAsset",
+		"application/octet-stream",
+	} {
+		if !strings.Contains(updatecmd, needle) {
+			t.Fatalf("cmd/updatecmd missing transient download recovery marker %q", needle)
+		}
+	}
+}
+
+// readUpdatecmdPackage concatenates the non-test Go sources of the cmd/updatecmd
+// package so parity assertions survive the file split done for the ~500-line cap.
+func readUpdatecmdPackage(t *testing.T, testDir string) string {
+	t.Helper()
+	dir := filepath.Join(testDir, "..", "cmd", "updatecmd")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read cmd/updatecmd: %v", err)
+	}
+	var b strings.Builder
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		b.Write(data)
+		b.WriteByte('\n')
+	}
+	return b.String()
 }
 
 func TestShellInstallerInitializesUserWorkspace(t *testing.T) {
@@ -195,7 +228,7 @@ func TestShellInstallerInitializesUserWorkspace(t *testing.T) {
 	for _, needle := range []string{
 		"Initializing user workspace layout",
 		`"${INSTALL_DIR}/${BINARY_NAME}" init`,
-		"Workspace initialized.",
+		"Workspace initialized",
 	} {
 		if !strings.Contains(text, needle) {
 			t.Fatalf("install.sh missing user workspace initialization marker %q", needle)
@@ -213,13 +246,13 @@ func TestInstallersInstallBundledVoiceRuntime(t *testing.T) {
 			"VOICE_RUNTIME_ARTIFACT",
 			"roboticus-voice-piper-${VERSION_NO_V}-${OS}-${ARCH}.tar.gz",
 			"Installing bundled Piper voice runtime",
-			"Voice runtime installed.",
+			"Voice runtime installed",
 		},
 		"install.ps1": {
 			"$VoiceRuntimeArtifact",
 			"roboticus-voice-piper-$VersionNoV-windows-$Arch.zip",
 			"Installing bundled Piper voice runtime",
-			"Voice runtime installed.",
+			"Voice runtime installed",
 		},
 	}
 	for rel, needles := range checks {
@@ -231,6 +264,39 @@ func TestInstallersInstallBundledVoiceRuntime(t *testing.T) {
 		for _, needle := range needles {
 			if !strings.Contains(text, needle) {
 				t.Fatalf("%s missing bundled voice runtime marker %q", rel, needle)
+			}
+		}
+	}
+}
+
+func TestInstallersInstallBundledEmbedderRuntime(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	checks := map[string][]string{
+		"install.sh": {
+			"EMBEDDER_ARTIFACT",
+			"roboticus-embedder-${VERSION_NO_V}-${OS}-${ARCH}.tar.gz",
+			"Installing bundled embedder sidecar runtime",
+			"Embedder runtime installed",
+		},
+		"install.ps1": {
+			"$EmbedderArtifact",
+			"roboticus-embedder-$VersionNoV-windows-$Arch.zip",
+			"Installing bundled embedder sidecar runtime",
+			"Embedder runtime installed",
+		},
+	}
+	for rel, needles := range checks {
+		data, err := os.ReadFile(filepath.Join(testDir, rel))
+		if err != nil {
+			t.Fatalf("read %s: %v", rel, err)
+		}
+		text := string(data)
+		for _, needle := range needles {
+			if !strings.Contains(text, needle) {
+				t.Fatalf("%s missing bundled embedder runtime marker %q", rel, needle)
 			}
 		}
 	}
@@ -265,11 +331,9 @@ func TestInstallSurfacesAgreeOnVersionAndInPlaceUpdate(t *testing.T) {
 		}
 	}
 
-	goUpd, err := os.ReadFile(filepath.Join(testDir, "..", "cmd", "updatecmd", "update.go"))
-	if err != nil {
-		t.Fatalf("read update.go: %v", err)
-	}
-	goText := string(goUpd)
+	// Scan the whole cmd/updatecmd package: the markers live across the
+	// responsibility-split sibling files (update.go, update_registry.go, …).
+	goText := readUpdatecmdPackage(t, testDir)
 	for _, needle := range []string{
 		`updateAllCmd.Flags().String("version"`, // in-app pinned-version flag
 		`upgradeAllCmd.Flags().String("version"`,
@@ -277,7 +341,7 @@ func TestInstallSurfacesAgreeOnVersionAndInPlaceUpdate(t *testing.T) {
 		"func resolveTargetRelease", // pinned -> always install
 	} {
 		if !strings.Contains(goText, needle) {
-			t.Fatalf("update.go missing in-app specific-version marker %q", needle)
+			t.Fatalf("cmd/updatecmd missing in-app specific-version marker %q", needle)
 		}
 	}
 }

@@ -52,25 +52,25 @@ func TestTreasuryPolicy(t *testing.T) {
 	})
 
 	// Within cap.
-	if err := p.CheckPerPayment(50.0); err != nil {
+	if err := p.CheckPerPayment(MoneyFromCents(5000)); err != nil {
 		t.Errorf("should allow: %v", err)
 	}
 
 	// Exceeds cap.
-	if err := p.CheckPerPayment(150.0); err == nil {
+	if err := p.CheckPerPayment(MoneyFromCents(15000)); err == nil {
 		t.Error("should reject payment above cap")
 	}
 
 	// Hourly limit.
-	if err := p.CheckHourlyLimit(400.0, 150.0); err == nil {
+	if err := p.CheckHourlyLimit(MoneyFromCents(40000), MoneyFromCents(15000)); err == nil {
 		t.Error("should reject hourly limit breach")
 	}
 
 	// Reserve check.
-	if err := p.CheckMinimumReserve(30.0); err == nil {
+	if err := p.CheckMinimumReserve(MoneyFromCents(3000)); err == nil {
 		t.Error("should reject below minimum reserve")
 	}
-	if err := p.CheckMinimumReserve(100.0); err != nil {
+	if err := p.CheckMinimumReserve(MoneyFromCents(10000)); err != nil {
 		t.Errorf("should allow above reserve: %v", err)
 	}
 }

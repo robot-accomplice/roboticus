@@ -67,12 +67,13 @@ func runLocalAgencyEvaluation(ctx context.Context) ([]agencycore.EvaluationResul
 		return nil, err
 	}
 	defer closeStore()
+	candidates := db.NewAgencyCandidateRepository(store)
 	service := agencycore.NewService(
 		cfg.Agency,
 		db.NewAgencyRepository(store),
-		agencycore.NewSchedulerProvider(store),
-		agencycore.NewTaskProvider(store),
-		agencycore.NewMemoryProvider(store),
+		agencycore.NewSchedulerProvider(candidates),
+		agencycore.NewTaskProvider(candidates),
+		agencycore.NewMemoryProvider(candidates),
 	)
 	return service.Evaluate(ctx)
 }
@@ -98,9 +99,7 @@ func openAgencyStore(requireStore bool) (core.Config, *db.Store, func(), error) 
 		}
 		return cfg, nil, func() {}, fmt.Errorf("read agency database: %w", err)
 	}
-	restoreLogLevel := suppressSessionInfoLogs()
 	store, err := db.Open(dbPath)
-	restoreLogLevel()
 	if err != nil {
 		return cfg, nil, func() {}, fmt.Errorf("open agency database: %w", err)
 	}

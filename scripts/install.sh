@@ -15,6 +15,24 @@ INSTALL_DIR="/usr/local/bin"
 BINARY_NAME="roboticus"
 PINNED_VERSION=""
 
+# ── CLI design language ──────────────────────────────────────────────────────
+# Mirrors the Roboticus theme (internal/core decorations: ▌ section rule, ✓/⚠/→
+# status glyphs, cyan accent / green ok / yellow warn). Colors only on a TTY and
+# when not suppressed (NO_COLOR / TERM=dumb), so piped/CI output stays clean.
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != "dumb" ]; then
+    C_ACCENT=$(printf '\033[36m'); C_OK=$(printf '\033[32m')
+    C_WARN=$(printf '\033[33m'); C_RESET=$(printf '\033[0m')
+else
+    C_ACCENT=''; C_OK=''; C_WARN=''; C_RESET=''
+fi
+# Section headings get a blank line before and after, and a 2-space indent on
+# the ▌ rule so they line up with the status glyphs below — the whitespace is
+# part of the design language, not decoration.
+section() { printf '\n  %s▌ %s%s\n\n' "$C_ACCENT" "$1" "$C_RESET"; }
+step()    { printf '  %s→%s %s\n' "$C_ACCENT" "$C_RESET" "$1"; }
+ok()      { printf '  %s✓ %s%s\n' "$C_OK" "$1" "$C_RESET"; }
+warn()    { printf '  %s⚠ %s%s\n' "$C_WARN" "$1" "$C_RESET"; }
+
 # Parse arguments.
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -265,7 +283,7 @@ install_voice_runtime() {
     VOICE_RUNTIME_ROOT="${HOME}/.roboticus"
     VOICE_RUNTIME_ARCHIVE="${temp_dir}/${VOICE_RUNTIME_ARTIFACT}"
 
-    echo "Installing bundled Piper voice runtime..."
+    step "Installing bundled Piper voice runtime"
     download "${base_url}/${VOICE_RUNTIME_ARTIFACT}" "${VOICE_RUNTIME_ARCHIVE}"
 
     expected_hash=$(grep "${VOICE_RUNTIME_ARTIFACT}" "${checksum_file}" | awk '{print $1}')
@@ -277,7 +295,37 @@ install_voice_runtime() {
 
     mkdir -p "${VOICE_RUNTIME_ROOT}"
     tar xzf "${VOICE_RUNTIME_ARCHIVE}" -C "${VOICE_RUNTIME_ROOT}"
-    echo "Voice runtime installed."
+    ok "Voice runtime installed"
+}
+
+install_embedder_runtime() {
+    version="$1"
+    OS="$2"
+    ARCH="$3"
+    base_url="$4"
+    checksum_file="$5"
+    temp_dir="$6"
+
+    VERSION_NO_V=${version#v}
+    EMBEDDER_ARTIFACT="roboticus-embedder-${VERSION_NO_V}-${OS}-${ARCH}.tar.gz"
+    # The archive's bin/ must land at ~/.roboticus/embedder/bin (matches
+    # internal/llm.SidecarBinaryPath), so extract into the embedder subdir.
+    EMBEDDER_ROOT="${HOME}/.roboticus/embedder"
+    EMBEDDER_ARCHIVE="${temp_dir}/${EMBEDDER_ARTIFACT}"
+
+    step "Installing bundled embedder sidecar runtime"
+    download "${base_url}/${EMBEDDER_ARTIFACT}" "${EMBEDDER_ARCHIVE}"
+
+    expected_hash=$(grep "${EMBEDDER_ARTIFACT}" "${checksum_file}" | awk '{print $1}')
+    if [ -z "$expected_hash" ]; then
+        echo "No checksum found for ${EMBEDDER_ARTIFACT} in SHA256SUMS.txt" >&2
+        exit 1
+    fi
+    verify_checksum "${EMBEDDER_ARCHIVE}" "$expected_hash"
+
+    mkdir -p "${EMBEDDER_ROOT}"
+    tar xzf "${EMBEDDER_ARCHIVE}" -C "${EMBEDDER_ROOT}"
+    ok "Embedder runtime installed"
 }
 
 # Main install flow.
@@ -286,7 +334,7 @@ main() {
     ARCH=$(detect_arch)
     ARTIFACT="${BINARY_NAME}-${OS}-${ARCH}"
 
-    echo "Detected platform: ${OS}/${ARCH}"
+    step "Detected platform: ${OS}/${ARCH}"
 
     # Agree with the in-app self-updater (`roboticus upgrade all`), which
     # replaces the binary IN PLACE wherever it already lives (os.Executable).
@@ -311,7 +359,7 @@ main() {
     if [ -n "$PINNED_VERSION" ]; then
         VERSION="$PINNED_VERSION"
     else
-        echo "Fetching latest version..."
+        step "Fetching latest version"
         VERSION=$(fetch_latest_version)
     fi
 
@@ -319,17 +367,17 @@ main() {
         echo "Failed to determine version." >&2
         exit 1
     fi
-    echo "Installing roboticus ${VERSION}..."
+    section "Installing roboticus ${VERSION}"
 
     # Download binary and checksums.
     BASE_URL="https://github.com/${REPO}/releases/download/${VERSION}"
     TMPDIR=$(mktemp -d)
     trap 'rm -rf "$TMPDIR"' EXIT
 
-    echo "Downloading ${ARTIFACT}..."
+    step "Downloading ${ARTIFACT}"
     download "${BASE_URL}/${ARTIFACT}" "${TMPDIR}/${ARTIFACT}"
 
-    echo "Downloading SHA256SUMS.txt..."
+    step "Downloading SHA256SUMS.txt"
     download "${BASE_URL}/SHA256SUMS.txt" "${TMPDIR}/SHA256SUMS.txt"
 
     # Extract expected checksum for this artifact.
@@ -340,9 +388,9 @@ main() {
     fi
 
     # Verify.
-    echo "Verifying checksum..."
+    step "Verifying checksum"
     verify_checksum "${TMPDIR}/${ARTIFACT}" "$EXPECTED_HASH"
-    echo "Checksum verified."
+    ok "Checksum verified"
 
     # Install.
     chmod +x "${TMPDIR}/${ARTIFACT}"
@@ -355,18 +403,21 @@ main() {
     fi
 
     echo ""
-    echo "roboticus installed to ${INSTALL_DIR}/${BINARY_NAME}"
+    ok "roboticus installed to ${INSTALL_DIR}/${BINARY_NAME}"
     "${INSTALL_DIR}/${BINARY_NAME}" version
 
     install_voice_runtime "$VERSION" "$OS" "$ARCH" "$BASE_URL" "${TMPDIR}/SHA256SUMS.txt" "$TMPDIR"
+    install_embedder_runtime "$VERSION" "$OS" "$ARCH" "$BASE_URL" "${TMPDIR}/SHA256SUMS.txt" "$TMPDIR"
 
-    echo ""
-    echo "Initializing user workspace layout..."
+    section "Workspace"
+    step "Initializing user workspace layout"
     if "${INSTALL_DIR}/${BINARY_NAME}" init; then
-        echo "Workspace initialized."
+        ok "Workspace initialized"
     else
         echo "WARNING: workspace initialization failed. Run 'roboticus init' manually before starting the daemon." >&2
     fi
+    section "Done"
+    ok "roboticus is installed — run 'roboticus' to begin"
 }
 
 main

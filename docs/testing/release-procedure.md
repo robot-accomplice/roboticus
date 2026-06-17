@@ -35,6 +35,59 @@ release branch:
 
 If any of those are still open, stop. The ceremony has not started yet.
 
+## Behavioral Soak Suite (release gate)
+
+Preconditions 4, 6, and 10 above are satisfied by the **full** behavioral soak
+suite, not a single runner. Every release runs the complete set below to green on
+the dedicated dev/test instance (`~/.roboticus-dev`), **never** production
+(`~/.roboticus`). These are local-only gates (CI has no Ollama), so they do not
+appear in CI and must be run by hand before the ceremony.
+
+Runners (all under `scripts/`):
+
+1. `run-embedder-soak.sh` — embedder-dependent behavioral guards under a real
+   semantic embedder; a SKIP is treated as a FAILURE so a lost embedder cannot
+   pass silently. Also exercises the contradiction-detection / pending-action
+   divergence margins (the WS5 cosine-threshold calibration).
+2. `run-agent-behavior-soak.py` — the primary live behavior battery (real prompts
+   to a running isolated server, validated against quality gates). Its final
+   scorecard is the precondition-10 artifact copied into the release notes.
+3. `run-adversarial-soak.py` — adversarial regression over the `tier:"live"`
+   registry cases.
+4. `run-memory-grounding-soak.py` — memory grounding / recall behavior.
+5. `run-prompt-compression-soak.py` — prompt-compression behavior under load.
+6. `run-soak-fuzz.sh` — deterministic soak loop + bounded native fuzzing on
+   security-critical inputs (the one runner CI also exercises as `Soak/Fuzz`).
+
+Model selection:
+
+- The **release behavior battery** (`run-agent-behavior-soak.py`, the
+  precondition-10 scorecard) runs on the **cloud strong model — DeepSeek**
+  (`deepseek/deepseek-v4-pro`), via `--allow-nonlocal-model --model
+  deepseek/deepseek-v4-pro` (env: `SOAK_ALLOW_NONLOCAL_MODEL=1` +
+  `SOAK_LOCAL_MODEL=deepseek/...`). This is the canonical release evidence route.
+  Do NOT force the battery onto a local model: a dense local model (e.g.
+  `qwen2.5:32b`) loses to the 300s inference deadline under host contention and
+  times out into honest fallbacks — a pure environment artifact, not a framework
+  result. The memory-grounding, prompt-compression, and adversarial runners use
+  the same DeepSeek route.
+  - Historical note: the harness code and an earlier version of this section
+    labeled cloud routes "diagnostic only" and enforced a local route. That was
+    corrected 2026-06-16 — DeepSeek IS the release behavioral evidence.
+- The **embedder** soak runs against the real semantic embedder (the bundled
+  sidecar; `nomic-embed-text` reachable), and the **weak-model-floor** calibration
+  is the one gate that intentionally runs the *weak local* model
+  (`ollama/phi4-mini`) to confirm the floor lifts it without regressing a strong
+  model.
+
+Closure obligations:
+
+- Every runner must pass; record the authoritative report path for each.
+- Refresh `docs/testing/soak-suite-audit.md` for the release (precondition 4) —
+  the stale prior-release audit does not satisfy "current".
+- Copy the real `run-agent-behavior-soak.py` scorecard into the release notes
+  (precondition 10) — never summarize from memory.
+
 ## Preflight Rules
 
 Before pushing any release-branch change, release-blocker fix, or promotion-fix

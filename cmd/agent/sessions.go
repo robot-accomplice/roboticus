@@ -10,7 +10,6 @@ import (
 	"roboticus/internal/sessionstate"
 	"strings"
 
-	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
 )
 
@@ -233,20 +232,9 @@ func openSessionStore() (*db.Store, func(), error) {
 		}
 		return nil, func() {}, fmt.Errorf("read sessions database: %w", err)
 	}
-	restoreLogLevel := suppressSessionInfoLogs()
 	store, err := db.Open(dbPath)
-	restoreLogLevel()
 	if err != nil {
 		return nil, func() {}, fmt.Errorf("open sessions database: %w", err)
 	}
 	return store, func() { _ = store.Close() }, nil
-}
-
-func suppressSessionInfoLogs() func() {
-	previous := zerolog.GlobalLevel()
-	if previous <= zerolog.InfoLevel {
-		zerolog.SetGlobalLevel(zerolog.WarnLevel)
-		return func() { zerolog.SetGlobalLevel(previous) }
-	}
-	return func() {}
 }

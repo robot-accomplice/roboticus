@@ -1,0 +1,349 @@
+// Code organization: part of package pipeline, split from pipeline_run_stages.go (~500-line cap).
+package pipeline
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	agentmemory "roboticus/internal/agent/memory"
+
+	"github.com/rs/zerolog/log"
+)
+
+// ── Stage 7: Decomposition gate + 7.5 task synthesis ──────────────────
+
+func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) {
+	pc.tr.BeginSpan("decomposition_gate")
+	p.tasks.Start(pc.taskID, pc.msgID)
+	var verificationSubgoalsHint []string
+	if pc.cfg.DecompositionGate {
+		d := EvaluateDecomposition(pc.content, len(pc.session.Messages()))
+		pc.decomp = &d
+		verificationSubgoalsHint = append(verificationSubgoalsHint, d.Subtasks...)
+		p.tasks.Classify(pc.taskID, TaskClassification(pc.decomp.Decision))
+		pc.tr.Annotate("decision", pc.decomp.Decision.String())
+		if pc.decomp.Decision == DecompDelegated && len(pc.decomp.Subtasks) > 0 {
+			pc.tr.Annotate("subtask_count", len(pc.decomp.Subtasks))
+			p.tasks.Delegate(pc.taskID, pc.input.AgentID, nil)
+			log.Debug().
+				Str("task", pc.taskID).
+				Str("session", pc.session.ID).
+				Str("agent", pc.input.AgentID).
+				Int("subtasks", len(pc.decomp.Subtasks)).
+				Msg("task delegated via decomposition gate")
+		}
+	} else {
+		pc.decomp = &DecompositionResult{Decision: DecompCentralized}
+	}
+	pc.tr.EndSpan("ok")
+
+	// Stage 7.5: Task state synthesis (Rust: synthesize_task_state + plan).
+	//
+	// Turn-envelope policy is safety/control-plane routing, not optional
+	// product polish. It must run even when the experimental task operating
+	// state feature flag is disabled, otherwise context-setting turns can be
+	// exposed to mutating tools before guards ever get a chance to classify the
+	// speech act.
+	pc.tr.BeginSpan("task_synthesis")
+	// Populate capability-bearing enabled skill lexicon from the same
+	// authoritative inventory the operator sees. Capability fit must not
+	// rely on whitespace-splitting raw skill names alone.
+	var agentSkills []string
+	if p.store != nil {
+		agentSkills = SkillCapabilityLexiconFromDB(p.store)
+	}
+	agentSkills = append(agentSkills, RuntimeCapabilityLexiconFromPruner(p.pruner)...)
+	// Classify the turn once (single embed) and record the margins on the
+	// session: intent synthesis (fallthrough rescue), policy-content derivation
+	// (semantic topic-shift breaking live-info inheritance), and the
+	// force-tool-call decision below all consume the same classification.
+	turnCl := p.turnClassifier.Classify(ctx, pc.content)
+	pc.session.SetTurnClassificationMargins(turnCl.RequiresToolMargin, turnCl.TopicShiftMargin)
+	pc.synthesis = SynthesizeTaskStateClassified(pc.content, pc.session.TurnCount(), agentSkills, turnCl)
+	policyContent := EffectiveTurnPolicyContent(pc.content, pc.session)
+	perception := BuildPerception(policyContent, pc.synthesis)
+	pc.policy = DeriveTurnEnvelopePolicyClassified(policyContent, pc.synthesis, perception, pc.session.TurnCount(), turnCl)
+	pc.session.SetTurnEnvelopePolicy(string(pc.policy.Weight), string(pc.policy.ToolProfile), pc.policy.Reason)
+	AnnotateTaskStateTrace(pc.tr, pc.synthesis)
+	pc.tr.Annotate("turn_weight", string(pc.policy.Weight))
+	pc.tr.Annotate("turn_policy_reason", pc.policy.Reason)
+	pc.tr.EndSpan("ok")
+
+	if pc.cfg.TaskOperatingState != "" || pc.cfg.DecompositionGate {
+		gateDecision := MapPlannedAction(pc.synthesis, pc.decomp)
+		switch gateDecision {
+		case ActionGateDelegate:
+			if pc.decomp.Decision == DecompCentralized {
+				pc.decomp.Decision = DecompDelegated
+				log.Debug().Str("session", pc.session.ID).Msg("planner upgraded decision to delegation")
+			}
+		case ActionGateSpecialistPropose:
+			if pc.decomp.Decision == DecompCentralized {
+				pc.decomp.Decision = DecompSpecialistProposal
+				log.Debug().Str("session", pc.session.ID).Msg("planner upgraded decision to specialist proposal")
+			}
+		}
+	}
+
+	if len(verificationSubgoalsHint) == 0 {
+		verificationSubgoalsHint = verificationSubgoals(pc.content)
+	}
+	if pc.session != nil {
+		verificationSubgoalsHint = p.populateSessionVerificationHints(pc, perception, turnCl, verificationSubgoalsHint)
+	}
+	AnnotatePerceptionTrace(pc.tr, perception)
+	p.recordTaskSynthesisDiagnostics(pc, perception)
+
+	// Persist the synthesis as a plan entry in working memory so later turns
+	// and the verifier can see the current task's executive state. Record only
+	// when we have real subgoals so we do not spam the table with trivial plans.
+	if len(verificationSubgoalsHint) > 0 && pc.session != nil && p.store != nil {
+		p.recordTaskSynthesisPlan(ctx, pc, verificationSubgoalsHint)
+	}
+}
+
+// recordTaskSynthesisPlan persists the synthesized plan into working memory
+// so that context assembly, the verifier, and subsequent turns can consume
+// structured executive state. When the new plan differs from a prior plan
+// for the same task, a decision_checkpoint is also recorded capturing the
+// subgoal diff so operators can audit every plan revision.
+func (p *Pipeline) recordTaskSynthesisPlan(ctx context.Context, pc *pipelineContext, subgoals []string) {
+	mm := agentmemory.NewManager(agentmemory.DefaultConfig(), p.store)
+	payload := agentmemory.PlanPayload{
+		Subgoals:   append([]string(nil), subgoals...),
+		Intent:     pc.synthesis.Intent,
+		Complexity: pc.synthesis.Complexity,
+	}
+	if pc.decomp != nil && len(pc.decomp.Subtasks) > 0 {
+		steps := make([]string, 0, len(pc.decomp.Subtasks))
+		for _, sub := range pc.decomp.Subtasks {
+			trimmed := strings.TrimSpace(sub)
+			if trimmed != "" {
+				steps = append(steps, trimmed)
+			}
+		}
+		payload.Steps = steps
+	}
+
+	content := strings.TrimSpace(pc.content)
+	if content == "" {
+		content = "task plan"
+	}
+	if len(content) > 200 {
+		content = content[:200]
+	}
+
+	// Before replacing the plan, detect a meaningful change vs any prior plan
+	// for this task so a decision_checkpoint can capture the revision.
+	var addedSubgoals, removedSubgoals []string
+	priorState, _ := mm.LoadExecutiveState(ctx, pc.session.ID, pc.taskID)
+	if priorState != nil && len(priorState.Plans) > 0 {
+		prior := priorState.Plans[0]
+		priorSubgoals := extractPlanSubgoals(prior)
+		addedSubgoals, removedSubgoals = diffPlanSubgoals(priorSubgoals, subgoals)
+		if len(addedSubgoals) > 0 || len(removedSubgoals) > 0 {
+			checkpointContent := summarizePlanChange(addedSubgoals, removedSubgoals)
+			checkpointPayload := agentmemory.DecisionCheckpointPayload{
+				Chosen:     strings.Join(subgoals, " ; "),
+				Considered: priorSubgoals,
+				Rationale:  "task synthesis revised plan subgoals",
+			}
+			if err := mm.RecordDecisionCheckpoint(ctx, pc.session.ID, pc.taskID, checkpointContent, checkpointPayload); err != nil {
+				log.Debug().Err(err).Msg("executive: record decision checkpoint failed")
+			}
+		}
+	}
+
+	if err := mm.RecordPlan(ctx, pc.session.ID, pc.taskID, content, payload); err != nil {
+		log.Debug().Err(err).Msg("executive: record plan failed")
+		return
+	}
+	AnnotateExecutivePlanWrite(pc.tr, pc.taskID, subgoals, addedSubgoals, removedSubgoals)
+	log.Debug().
+		Str("session", pc.session.ID).
+		Str("task", pc.taskID).
+		Int("subgoal_count", len(subgoals)).
+		Int("added", len(addedSubgoals)).
+		Int("removed", len(removedSubgoals)).
+		Str("category", "executive_write").
+		Msg("executive plan recorded")
+}
+
+// extractPlanSubgoals pulls the subgoals slice out of a plan entry's payload,
+// returning nil if the payload is missing or malformed.
+func extractPlanSubgoals(entry agentmemory.ExecutiveEntry) []string {
+	if entry.Payload == nil {
+		return nil
+	}
+	raw, ok := entry.Payload["subgoals"].([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		if s, ok := item.(string); ok && strings.TrimSpace(s) != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// diffPlanSubgoals returns the subgoals added and removed between two
+// plan revisions. Comparison is case-insensitive and whitespace-normalized.
+func diffPlanSubgoals(before, after []string) (added, removed []string) {
+	normalize := func(items []string) map[string]string {
+		out := make(map[string]string, len(items))
+		for _, item := range items {
+			key := strings.TrimSpace(strings.ToLower(item))
+			if key != "" {
+				out[key] = item
+			}
+		}
+		return out
+	}
+	beforeSet := normalize(before)
+	afterSet := normalize(after)
+	for key, original := range afterSet {
+		if _, ok := beforeSet[key]; !ok {
+			added = append(added, original)
+		}
+	}
+	for key, original := range beforeSet {
+		if _, ok := afterSet[key]; !ok {
+			removed = append(removed, original)
+		}
+	}
+	return added, removed
+}
+
+// summarizePlanChange builds a short human-readable content string for a
+// decision_checkpoint entry.
+func summarizePlanChange(added, removed []string) string {
+	var parts []string
+	if len(added) > 0 {
+		parts = append(parts, "added: "+strings.Join(added, ", "))
+	}
+	if len(removed) > 0 {
+		parts = append(parts, "removed: "+strings.Join(removed, ", "))
+	}
+	if len(parts) == 0 {
+		return "plan revised"
+	}
+	summary := "plan revised: " + strings.Join(parts, "; ")
+	if len(summary) > 200 {
+		summary = summary[:200]
+	}
+	return summary
+}
+
+// populateSessionVerificationHints resolves artifact/inspection/destination
+// targets and writes the per-turn verification hints, force-tool-call flag, and
+// perception artifact onto the session. Returns the normalized subgoal hints.
+// Extracted verbatim from stageDecomposition (~120-line function cap).
+func (p *Pipeline) populateSessionVerificationHints(pc *pipelineContext, perception PerceptionArtifact, turnCl TurnClassification, verificationSubgoalsHint []string) []string {
+	artifactContract := ParseArtifactPromptContract(pc.content)
+	previousInspectionRoots := pc.session.InspectionTargetRoots()
+	inspectionTarget := ResolveInspectionTarget(pc.content, p.workspace, p.allowedPaths)
+	sourceCodeTarget := ResolveSourceCodeTarget(pc.content, p.currentRoot, p.allowedPaths)
+	destinationTarget := ResolveFilesystemDestination(pc.content, p.workspace, p.allowedPaths, p.obsidianVault)
+	verificationSubgoalsHint = normalizeSemanticSubgoals(verificationSubgoalsHint)
+	pc.session.SetTaskVerificationHints(
+		pc.synthesis.Intent,
+		pc.synthesis.Complexity,
+		pc.synthesis.PlannedAction,
+		verificationSubgoalsHint,
+	)
+	pc.session.SetRequiredActionEvidence(requiredActionEvidenceForTurnPolicy(pc.policy))
+	// Proactive tool grounding (embedding turn classifier). When no structured
+	// action evidence already forces a tool call and the turn's truthful
+	// answer/action needs one (current/mutable/external state — scheduled jobs,
+	// tasks, files, balances, live web), arm the one-shot force flag so the
+	// opening inference uses tool_choice=required. This makes a weak/non-thinking
+	// model call the tool instead of narrating, without depending on a guard
+	// catching the narration after the fact, and generalizes across tools rather
+	// than keyword-matching. Skipped on light/conversational turns.
+	if pc.policy.Weight != TurnWeightLight &&
+		len(pc.session.RequiredActionEvidence()) == 0 &&
+		turnCl.RequiresToolGrounding() {
+		pc.session.SetForceToolCall(true)
+	}
+	pc.session.SetSourceArtifacts(artifactContract.SourceInputs)
+	pc.session.SetExpectedArtifactPaths(ExpectedArtifactPaths(pc.content))
+	pc.session.SetExpectedSourceURLs(ExpectedSourceURLs(pc.content))
+	inspectionSummary := inspectionTarget.PromptSummary
+	if strings.TrimSpace(inspectionSummary) == "" {
+		inspectionSummary = sourceCodeTarget.PromptSummary
+	}
+	pc.session.SetInspectionTargetSummary(inspectionSummary)
+	inspectionRoots := inspectionTarget.ResolvedPaths
+	if len(inspectionRoots) == 0 && strings.TrimSpace(sourceCodeTarget.ResolvedRoot) != "" {
+		inspectionRoots = []string{sourceCodeTarget.ResolvedRoot}
+	}
+	if len(inspectionRoots) == 0 && len(previousInspectionRoots) == 1 && referencesPriorInspectionRoot(pc.content) {
+		inspectionRoots = previousInspectionRoots
+		inspectionSummary = fmt.Sprintf("This turn continues the prior filesystem inspection root: %s. Inspect this target directly with list_directory, glob_files, or read_file before answering. Do not claim inability unless a tool call against this target fails.", previousInspectionRoots[0])
+		pc.session.SetInspectionTargetSummary(inspectionSummary)
+	}
+	pc.session.SetInspectionTargetRoots(inspectionRoots)
+	pc.session.SetDestinationTargetSummary(destinationTarget.PromptSummary)
+	pc.session.SetDestinationTargetRoot(destinationTarget.ResolvedRoot)
+
+	// Build and stash the unified perception artifact (Milestone 2)
+	// so downstream stages consume a single classifier output.
+	pc.session.SetPerception(
+		string(perception.Risk),
+		string(perception.SourceOfTruth),
+		perception.RequiredMemoryTiers,
+		perception.FreshnessRequired,
+	)
+	return verificationSubgoalsHint
+}
+
+// recordTaskSynthesisDiagnostics emits the task_synthesis_completed event and,
+// on procedural uncertainty, the applied_learning_retrieval_planned event.
+// Extracted verbatim from stageDecomposition (~120-line function cap).
+func (p *Pipeline) recordTaskSynthesisDiagnostics(pc *pipelineContext, perception PerceptionArtifact) {
+	if pc.dr != nil && pc.session != nil {
+		pc.dr.RecordEvent("task_synthesis_completed", "ok",
+			"task synthesis classified the turn before routing",
+			"The system classified the task and selected an initial turn envelope.",
+			map[string]any{
+				"intent":                 pc.synthesis.Intent,
+				"complexity":             pc.synthesis.Complexity,
+				"planned_action":         pc.synthesis.PlannedAction,
+				"retrieval_needed":       pc.synthesis.RetrievalNeeded,
+				"retrieval_reason":       pc.synthesis.RetrievalReason,
+				"procedural_uncertainty": pc.synthesis.ProceduralUncertainty,
+				"capability_fit":         pc.synthesis.CapabilityFit,
+				"missing_skills":         append([]string(nil), pc.synthesis.MissingSkills...),
+				"turn_weight":            string(pc.policy.Weight),
+				"turn_policy_reason":     pc.policy.Reason,
+			},
+		)
+		if pc.synthesis.ProceduralUncertainty {
+			retrievalDecision := "used"
+			status := "ok"
+			userSummary := "The framework looked for prior experience before trying this task."
+			operatorSummary := "applied-learning retrieval planned before inference"
+			if !pc.synthesis.RetrievalNeeded {
+				retrievalDecision = "skipped"
+				status = "warning"
+				userSummary = "The framework detected procedural uncertainty but skipped prior-experience retrieval."
+				operatorSummary = "applied-learning retrieval skipped despite procedural uncertainty"
+			}
+			pc.dr.RecordEvent("applied_learning_retrieval_planned", status,
+				operatorSummary,
+				userSummary,
+				map[string]any{
+					"retrieval_decision":     retrievalDecision,
+					"retrieval_reason":       pc.synthesis.RetrievalReason,
+					"source_of_truth":        string(perception.SourceOfTruth),
+					"required_memory_tiers":  append([]string(nil), perception.RequiredMemoryTiers...),
+					"outcome_scope":          []string{"success", "failure", "partial"},
+					"procedural_uncertainty": true,
+				},
+			)
+		}
+	}
+}

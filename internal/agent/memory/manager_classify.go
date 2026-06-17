@@ -212,23 +212,28 @@ func truncate(s string, maxLen int) string {
 	if len(s) <= maxLen {
 		return s
 	}
-	return s[:maxLen] + "..."
+	return safeUTF8Truncate(s, maxLen) + "..."
 }
 
 // extractFirstSentence returns the first sentence.
 func extractFirstSentence(s string) string {
 	for i, r := range s {
 		if r == '.' || r == '?' || r == '!' || r == '\n' {
+			// A period inside a title ("Dr.", "Prof.") is not a sentence end —
+			// do not truncate "...is Dr. Priya Venkataraman" to "...is Dr".
+			if r == '.' && endsWithTitleAbbreviation(s[:i]) {
+				continue
+			}
 			if i > 0 {
 				return s[:i]
 			}
 		}
 		if i > 100 {
-			return s[:100]
+			return safeUTF8Truncate(s, 100)
 		}
 	}
 	if len(s) > 100 {
-		return s[:100]
+		return safeUTF8Truncate(s, 100)
 	}
 	return s
 }

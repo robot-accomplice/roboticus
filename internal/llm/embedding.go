@@ -139,6 +139,13 @@ func (ec *EmbeddingClient) Embed(ctx context.Context, texts []string, task Embed
 	}
 }
 
+// isNomicEmbedModel reports whether the embedding model is a nomic-embed-text
+// model, which requires the task-instruction prefixes. The bundled sidecar and
+// the Ollama "nomic-embed-text" model match; cloud embedders do not.
+func isNomicEmbedModel(model string) bool {
+	return strings.Contains(strings.ToLower(model), "nomic-embed")
+}
+
 // embeddingVersionFingerprint identifies the scheme that produced a vector:
 // model + task-prefix scheme + ollama runtime version. Any change yields a new
 // fingerprint so stored vectors are recognized as stale and re-embedded.
@@ -188,8 +195,16 @@ func (ec *EmbeddingClient) Dimensions() int {
 // embedOpenAI calls the OpenAI-compatible /v1/embeddings endpoint using the
 // provider snapshot taken by Embed.
 func (ec *EmbeddingClient) embedOpenAI(ctx context.Context, p *Provider, texts []string, task EmbedTask) ([][]float32, error) {
+	// The task prefixes ("search_document: " …) are a nomic-embed-text training
+	// convention; prepending them to non-nomic models (OpenAI, Voyage, Mistral,
+	// Jina, …) is out-of-distribution and corrupts their embeddings. Apply them
+	// only for nomic models.
+	input := texts
+	if isNomicEmbedModel(p.EmbeddingModel) {
+		input = applyTaskPrefix(task, texts)
+	}
 	body := map[string]any{
-		"input": applyTaskPrefix(task, texts),
+		"input": input,
 		"model": p.EmbeddingModel,
 	}
 	rawBody, _ := json.Marshal(body)

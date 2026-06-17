@@ -30,6 +30,10 @@ func (d *ServiceDistiller) Distill(ctx context.Context, entries []string) (strin
 		fmt.Fprintf(&prompt, "%d. %s\n", i+1, e)
 	}
 
+	// APPROVED OFF-PIPELINE LLM CALLER: memory consolidation distills recorded
+	// history into a one-sentence fact for storage. It is maintenance over
+	// already-captured data, not agent-turn inference, and has no guard-chain
+	// requirements. See the off-pipeline LLM caller registry in ARCHITECTURE.md.
 	resp, err := d.LLMSvc.Complete(ctx, &llm.Request{
 		Messages:  []llm.Message{{Role: "user", Content: prompt.String()}},
 		MaxTokens: 100,

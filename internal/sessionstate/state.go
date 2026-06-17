@@ -290,11 +290,7 @@ func DeleteSession(ctx context.Context, store *db.Store, sessionID string) error
 }
 
 func isMissingSchemaError(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "no such table") || strings.Contains(msg, "no such column")
+	return db.IsMissingRelation(err)
 }
 
 func backfillNicknameFromFirstMessage(firstMsg *string) string {

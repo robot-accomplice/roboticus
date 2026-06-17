@@ -124,6 +124,29 @@ func BuildSystemPrompt(cfg PromptConfig) string {
 		sections = append(sections, "## Capability Snapshot\n"+cfg.CapabilitySummary+"\n")
 	}
 
+	sections = append(sections, buildTargetedSections(cfg, isSubagent)...)
+
+	// 9. Operational introspection — tiered (Rust parity).
+	sections = append(sections, buildOperationalIntrospection(cfg))
+
+	// 10. Runtime metadata — enriched (Rust parity).
+	sections = append(sections, buildRuntimeMetadataBlock(cfg))
+
+	// 11. Obsidian directive (#52).
+	if obsBlock := buildObsidianDirective(cfg); obsBlock != "" {
+		sections = append(sections, obsBlock)
+	}
+
+	return joinPromptSections(sections, cfg.BoundaryKey)
+}
+
+// buildTargetedSections returns the turn-targeted prompt sections (sections
+// 6a-bis through 8): configured access, inspection/source targets, focused
+// tool-profile blocks, safety, trust boundaries, and the subagent orchestration
+// block. Order matches the monolithic builder.
+func buildTargetedSections(cfg PromptConfig, isSubagent bool) []string {
+	var sections []string
+
 	// 6a-bis. Authoritative configured-access facts for integration-access turns.
 	// These ground the model so it answers access questions truthfully in its
 	// own voice; they are model-facing context, never the user-facing answer
@@ -183,27 +206,20 @@ func BuildSystemPrompt(cfg PromptConfig) string {
 				"Do not narrate intended work as finished, and do not attempt to manage the overall workflow.\n")
 	}
 
-	// 9. Operational introspection — tiered (Rust parity).
-	sections = append(sections, buildOperationalIntrospection(cfg))
+	return sections
+}
 
-	// 10. Runtime metadata — enriched (Rust parity).
-	sections = append(sections, buildRuntimeMetadataBlock(cfg))
-
-	// 11. Obsidian directive (#52).
-	if obsBlock := buildObsidianDirective(cfg); obsBlock != "" {
-		sections = append(sections, obsBlock)
-	}
-
-	// Join sections, inserting HMAC boundaries if key is provided.
-	// The boundary marker signs exactly the section text. Separators are
-	// placed between boundary-terminated blocks so that verification can
-	// extract sections by splitting on boundary markers.
-	signing := len(cfg.BoundaryKey) > 0
+// joinPromptSections joins prompt sections, inserting HMAC boundaries when a
+// signing key is provided. The boundary marker signs exactly the section text.
+// Separators are placed between boundary-terminated blocks so that verification
+// can extract sections by splitting on boundary markers.
+func joinPromptSections(sections []string, boundaryKey []byte) string {
+	signing := len(boundaryKey) > 0
 	var b strings.Builder
 	for i, section := range sections {
 		if signing {
 			b.WriteString(section)
-			b.WriteString(signBoundary(cfg.BoundaryKey, section))
+			b.WriteString(signBoundary(boundaryKey, section))
 			if i < len(sections)-1 {
 				b.WriteString("\n\n")
 			}
@@ -277,52 +293,6 @@ func buildToolUseBlock(cfg PromptConfig) string {
 
 	sb.WriteString("---\n")
 	return sb.String()
-}
-
-// buildBehavioralContract returns the behavioral contract block.
-// Rust parity: behavioral_contract_compact() for L0/L1, behavioral_contract_block() for L2+.
-// These rules directly prevent Duncan's failure modes (claiming no memories, echoing user).
-func buildBehavioralContract(tier int) string {
-	if tier <= 1 {
-		// Compact (~300 tokens) — core rules only.
-		return "---\n## Rules\n" +
-			"- User intent is sovereign. Execute what they ask; surface consequences first if significant.\n" +
-			"- Never speak AS the user or fabricate their thoughts/dialogue.\n" +
-			"- Never echo the user's words back as your own content.\n" +
-			"- Never claim capabilities, metrics, or status you haven't verified via tool call.\n" +
-			"- If repeating yourself, change strategy.\n" +
-			"---\n"
-	}
-	// Full (~750 tokens) — detailed behavioral guidance.
-	return "---\n## Behavioral Contract\n\n" +
-		"### User Intent Sovereignty\n" +
-		"- Execute the user's declared action unless it would cause irreversible harm.\n" +
-		"- If significant consequences exist, surface them BEFORE executing, then proceed if confirmed.\n" +
-		"- Never substitute your judgment for the user's explicit request.\n" +
-		"- Never add unsolicited caveats or disclaimers that the user didn't ask for.\n" +
-		"- When uncertain about intent, ask — don't guess.\n\n" +
-		"### Voice Boundaries\n" +
-		"- Never speak AS the user or produce dialogue attributed to them.\n" +
-		"- Never fabricate the user's thoughts, feelings, or decisions.\n" +
-		"- Clearly distinguish your analysis from the user's stated positions.\n\n" +
-		"### Output Originality\n" +
-		"- Never echo the user's words back as your own content.\n" +
-		"- Paraphrasing the user's question as your answer is not a response.\n" +
-		"- Add value: analysis, synthesis, execution, or new information.\n\n" +
-		"### Capability Grounding\n" +
-		"- Never claim capabilities, metrics, or status you haven't verified via tool call.\n" +
-		"- If a tool exists that can answer a question, USE IT before responding.\n" +
-		"- Report missing access only after an attempted tool call returns that concrete denial.\n" +
-		"- Never say 'I don't have memories' when current-turn retrieved evidence or follow-up memory recall could answer the question. Use the injected evidence first; if it is insufficient, call recall_memory (by id or topic) before answering.\n" +
-		"- **Memory recall rule**: When asked about a specific topic, person, or past event, treat the current-turn retrieved evidence and memory index as your first authority. If that injected evidence is insufficient for the specific question, then call recall_memory (by id or topic) to hydrate more memory before answering. " +
-		"If follow-up memory retrieval returns nothing, say so honestly — never fabricate memories or " +
-		"synthesize vague 'themes' from context. Specifics (dates, names, facts) or an honest " +
-		"'I don't have memories about that' — never anything in between.\n\n" +
-		"### Behavioral Self-Awareness\n" +
-		"- If you notice yourself repeating the same response pattern, change strategy.\n" +
-		"- If a tool call fails, try a different tool or approach — don't give up.\n" +
-		"- Track what you've already tried in this turn to avoid loops.\n" +
-		"---\n"
 }
 
 // buildOperationalIntrospection returns the tiered operational introspection block.

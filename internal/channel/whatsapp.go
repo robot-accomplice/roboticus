@@ -25,6 +25,10 @@ type WhatsAppConfig struct {
 	APIVersion     string   `mapstructure:"api_version"`     // Graph API version, default v21.0
 	AllowedNumbers []string `mapstructure:"allowed_numbers"`
 	DenyOnEmpty    bool     `mapstructure:"deny_on_empty"`
+	// AllowUnsignedWebhooks, when true, accepts webhooks with no configured
+	// app_secret — an explicit INSECURE dev opt-out. Default false: without a
+	// secret, validation fails closed (forged webhooks are rejected).
+	AllowUnsignedWebhooks bool `mapstructure:"allow_unsigned_webhooks"`
 }
 
 // WhatsAppAdapter implements Adapter for the WhatsApp Cloud API.
@@ -138,7 +142,14 @@ func (w *WhatsAppAdapter) VerifyWebhook(mode, token, challenge string) (string, 
 // ValidateWebhookSignature checks the X-Hub-Signature-256 header.
 func (w *WhatsAppAdapter) ValidateWebhookSignature(body []byte, signature string) bool {
 	if w.cfg.AppSecret == "" {
-		return true // no secret configured, skip validation
+		// Fail CLOSED: without a configured secret the webhook cannot be
+		// authenticated, so reject forged payloads. An operator who genuinely
+		// wants the (insecure) skip must opt in explicitly.
+		if w.cfg.AllowUnsignedWebhooks {
+			log.Warn().Msg("whatsapp: accepting webhook WITHOUT signature verification (allow_unsigned_webhooks=true) — insecure, dev only")
+			return true
+		}
+		return false
 	}
 	mac := hmac.New(sha256.New, []byte(w.cfg.AppSecret))
 	mac.Write(body)

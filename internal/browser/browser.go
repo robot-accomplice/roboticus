@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"os/exec"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -38,6 +37,11 @@ type BrowserConfig struct {
 	CarbonylPath   string `mapstructure:"carbonyl_path"`
 	CarbonylArgs   string `mapstructure:"carbonyl_args"`
 	TimeoutSeconds int    `mapstructure:"timeout_seconds"` // default 30
+	// Sandbox confines spawned browser child processes before they start. Nil
+	// leaves them unconfined (sandboxing disabled). Set from
+	// core.Config.SandboxApplier where this config is built. Not a mapstructure
+	// field — it is a runtime hook, not operator-set config.
+	Sandbox func(*exec.Cmd) `mapstructure:"-"`
 }
 
 type BackendStatus struct {
@@ -147,6 +151,7 @@ func NewBrowserWithHTTP(cfg BrowserConfig, httpClient core.HTTPDoer) *Browser {
 			BinaryPath:     cfg.CarbonylPath,
 			ExtraArgs:      strings.Fields(cfg.CarbonylArgs),
 			TimeoutSeconds: cfg.TimeoutSeconds,
+			Sandbox:        cfg.Sandbox,
 		})
 	case BackendAgentBrowser:
 		b.backend = NewAgentBrowserBackend(AgentBrowserConfig{
@@ -400,165 +405,4 @@ func (b *Browser) executeAction(ctx context.Context, action *BrowserAction) Acti
 	default:
 		return ActionResult{Action: action.Kind, Error: "unknown action"}
 	}
-}
-
-func (b *Browser) cdpURL(path string) string {
-	return fmt.Sprintf("http://127.0.0.1:%d%s", b.cfg.CDPPort, path)
-}
-
-func (b *Browser) cdpNavigate(ctx context.Context, url string) ActionResult {
-	if b.session == nil {
-		return ActionResult{Action: ActionNavigate, Error: "no CDP session"}
-	}
-	result, err := b.session.SendCommand(ctx, "Page.navigate", map[string]string{"url": url})
-	if err != nil {
-		return ActionResult{Action: ActionNavigate, Error: err.Error()}
-	}
-	return ActionResult{Action: ActionNavigate, Success: true, Data: result}
-}
-
-func (b *Browser) cdpEvaluate(ctx context.Context, script string) ActionResult {
-	if b.session == nil {
-		return ActionResult{Action: ActionEvaluate, Error: "no CDP session"}
-	}
-	result, err := b.session.SendCommand(ctx, "Runtime.evaluate", map[string]any{
-		"expression":    script,
-		"returnByValue": true,
-	})
-	if err != nil {
-		return ActionResult{Action: ActionEvaluate, Error: err.Error()}
-	}
-	return ActionResult{Action: ActionEvaluate, Success: true, Data: result}
-}
-
-func (b *Browser) cdpScreenshot(ctx context.Context) ActionResult {
-	if b.session == nil {
-		return ActionResult{Action: ActionScreenshot, Error: "no CDP session"}
-	}
-	result, err := b.session.SendCommand(ctx, "Page.captureScreenshot", map[string]string{"format": "png"})
-	if err != nil {
-		return ActionResult{Action: ActionScreenshot, Error: err.Error()}
-	}
-	return ActionResult{Action: ActionScreenshot, Success: true, Data: result}
-}
-
-func (b *Browser) cdpReadPage(ctx context.Context) ActionResult {
-	return b.cdpEvaluate(ctx, `({url: document.URL, title: document.title, text: document.body.innerText, htmlLength: document.documentElement.outerHTML.length})`)
-}
-
-func (b *Browser) cdpGetCookies(ctx context.Context) ActionResult {
-	if b.session == nil {
-		return ActionResult{Action: ActionGetCookies, Error: "no CDP session"}
-	}
-	result, err := b.session.SendCommand(ctx, "Network.getCookies", nil)
-	if err != nil {
-		return ActionResult{Action: ActionGetCookies, Error: err.Error()}
-	}
-	return ActionResult{Action: ActionGetCookies, Success: true, Data: result}
-}
-
-func (b *Browser) cdpSimpleCommand(ctx context.Context, method string, kind ActionKind) ActionResult {
-	if b.session == nil {
-		return ActionResult{Action: kind, Error: "no CDP session"}
-	}
-	_, err := b.session.SendCommand(ctx, method, nil)
-	if err != nil {
-		return ActionResult{Action: kind, Error: err.Error()}
-	}
-	return ActionResult{Action: kind, Success: true}
-}
-
-// ListTargets returns all CDP targets (tabs).
-func (b *Browser) ListTargets() ([]PageInfo, error) {
-	resp, err := b.httpGet(b.cdpURL("/json/list"))
-	if err != nil {
-		return nil, fmt.Errorf("browser: list targets: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	var targets []struct {
-		ID    string `json:"id"`
-		URL   string `json:"url"`
-		Title string `json:"title"`
-		Type  string `json:"type"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&targets); err != nil {
-		return nil, err
-	}
-
-	var pages []PageInfo
-	for _, t := range targets {
-		if t.Type == "page" {
-			pages = append(pages, PageInfo{ID: t.ID, URL: t.URL, Title: t.Title})
-		}
-	}
-	return pages, nil
-}
-
-func (b *Browser) waitForCDP(timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		resp, err := b.httpGet(b.cdpURL("/json/version"))
-		if err == nil {
-			_ = resp.Body.Close()
-			return nil
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
-	return fmt.Errorf("timeout waiting for CDP")
-}
-
-func (b *Browser) recover() error {
-	_ = b.Stop()
-	return b.Start()
-}
-
-// isRecoverable checks if the error indicates a session disconnect that
-// warrants a recovery attempt. Rust parity: 6 error patterns.
-func isRecoverable(errMsg string) bool {
-	if errMsg == "" {
-		return false
-	}
-	lower := strings.ToLower(errMsg)
-	// Don't attempt recovery for "not started" — that's a precondition, not a disconnect.
-	if strings.Contains(lower, "not started") || strings.Contains(lower, "not running") {
-		return false
-	}
-	return strings.Contains(lower, "websocket") ||
-		strings.Contains(lower, "closed") ||
-		strings.Contains(lower, "connection reset") ||
-		strings.Contains(lower, "broken pipe") ||
-		strings.Contains(lower, "cdp read error") ||
-		strings.Contains(lower, "cdp send failed") ||
-		strings.Contains(lower, "connection refused")
-}
-
-func isIdempotent(kind ActionKind) bool {
-	switch kind {
-	case ActionNavigate, ActionScreenshot, ActionPDF, ActionEvaluate,
-		ActionGetCookies, ActionReadPage, ActionGoBack, ActionGoForward, ActionReload:
-		return true
-	default:
-		return false
-	}
-}
-
-// detectChromium finds Chromium/Chrome on the system.
-func detectChromium() string {
-	candidates := []string{"chromium", "chromium-browser", "google-chrome", "google-chrome-stable"}
-	if runtime.GOOS == "darwin" {
-		candidates = append(candidates, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
-	}
-	if runtime.GOOS == "windows" {
-		candidates = append(candidates,
-			`C:\Program Files\Google\Chrome\Application\chrome.exe`,
-			`C:\Program Files (x86)\Google\Chrome\Application\chrome.exe`,
-		)
-	}
-	for _, c := range candidates {
-		if path, err := exec.LookPath(c); err == nil {
-			return path
-		}
-	}
-	return ""
 }

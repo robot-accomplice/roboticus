@@ -77,6 +77,11 @@ func (lr *LLMReranker) Rerank(ctx context.Context, query string, candidates []Ev
 		return nil, false
 	}
 
+	// APPROVED OFF-PIPELINE LLM CALLER: this is an optional, config-gated
+	// memory-retrieval quality stage that reranks already-retrieved evidence
+	// candidates by relevance. It refines what context the agent sees but
+	// produces no agent output and runs off the behavioral guard chain. See the
+	// off-pipeline LLM caller registry in ARCHITECTURE.md.
 	req := lr.buildRequest(query, selected)
 	model = req.Model
 	llmCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
@@ -250,7 +255,7 @@ func llmCandidateSource(ev Evidence) string {
 func compactEvidenceContent(content string) string {
 	content = strings.Join(strings.Fields(strings.TrimSpace(content)), " ")
 	if len(content) > 280 {
-		return content[:277] + "..."
+		return safeUTF8Truncate(content, 277) + "..."
 	}
 	return content
 }

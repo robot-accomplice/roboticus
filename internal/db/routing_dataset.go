@@ -89,6 +89,28 @@ func NewRoutingDatasetRepo(q Querier) *RoutingDatasetRepo {
 // ExtractRoutingDataset joins model selection events with inference costs into
 // a flat, exportable dataset for offline replay and operator inspection.
 func (r *RoutingDatasetRepo) ExtractRoutingDataset(ctx context.Context, filter DatasetFilter) ([]RoutingDatasetRow, error) {
+	query, args := buildRoutingDatasetQuery(filter)
+
+	rows, err := r.q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make([]RoutingDatasetRow, 0)
+	for rows.Next() {
+		row, err := scanRoutingDatasetRow(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}
+
+// buildRoutingDatasetQuery assembles the dataset extraction SQL and bind args
+// from the supplied filter, applying the default and maximum row limits.
+func buildRoutingDatasetQuery(filter DatasetFilter) (string, []any) {
 	clauses := make([]string, 0, 3)
 	args := make([]any, 0, 4)
 	if filter.Since != "" {
@@ -152,73 +174,69 @@ func (r *RoutingDatasetRepo) ExtractRoutingDataset(ctx context.Context, filter D
 		ORDER BY mse.created_at ASC
 		LIMIT ?`, where)
 
-	rows, err := r.q.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
+	return query, args
+}
 
-	out := make([]RoutingDatasetRow, 0)
-	for rows.Next() {
-		var row RoutingDatasetRow
-		var overrideModel, complexity, attribution, metascoreJSON, featuresJSON sql.NullString
-		var avgLatencyMS, avgQualityScore sql.NullFloat64
-		var anyCached, anyEscalation int
-		if err := rows.Scan(
-			&row.EventID,
-			&row.TurnID,
-			&row.SessionID,
-			&row.AgentID,
-			&row.Channel,
-			&row.SelectedModel,
-			&row.Strategy,
-			&row.PrimaryModel,
-			&overrideModel,
-			&complexity,
-			&row.UserExcerpt,
-			&row.CandidatesJSON,
-			&attribution,
-			&metascoreJSON,
-			&featuresJSON,
-			&row.SchemaVersion,
-			&row.DecisionAt,
-			&row.TotalTokensIn,
-			&row.TotalTokensOut,
-			&row.TotalCost,
-			&row.InferenceCount,
-			&anyCached,
-			&avgLatencyMS,
-			&avgQualityScore,
-			&anyEscalation,
-		); err != nil {
-			return nil, err
-		}
-		if overrideModel.Valid {
-			row.OverrideModel = &overrideModel.String
-		}
-		if complexity.Valid {
-			row.Complexity = &complexity.String
-		}
-		if attribution.Valid {
-			row.Attribution = &attribution.String
-		}
-		if metascoreJSON.Valid {
-			row.MetascoreJSON = &metascoreJSON.String
-		}
-		if featuresJSON.Valid {
-			row.FeaturesJSON = &featuresJSON.String
-		}
-		if avgLatencyMS.Valid {
-			row.AvgLatencyMS = &avgLatencyMS.Float64
-		}
-		if avgQualityScore.Valid {
-			row.AvgQualityScore = &avgQualityScore.Float64
-		}
-		row.AnyCached = anyCached != 0
-		row.AnyEscalation = anyEscalation != 0
-		out = append(out, row)
+// scanRoutingDatasetRow scans a single joined dataset row, mapping nullable
+// columns onto their optional fields.
+func scanRoutingDatasetRow(rows *sql.Rows) (RoutingDatasetRow, error) {
+	var row RoutingDatasetRow
+	var overrideModel, complexity, attribution, metascoreJSON, featuresJSON sql.NullString
+	var avgLatencyMS, avgQualityScore sql.NullFloat64
+	var anyCached, anyEscalation int
+	if err := rows.Scan(
+		&row.EventID,
+		&row.TurnID,
+		&row.SessionID,
+		&row.AgentID,
+		&row.Channel,
+		&row.SelectedModel,
+		&row.Strategy,
+		&row.PrimaryModel,
+		&overrideModel,
+		&complexity,
+		&row.UserExcerpt,
+		&row.CandidatesJSON,
+		&attribution,
+		&metascoreJSON,
+		&featuresJSON,
+		&row.SchemaVersion,
+		&row.DecisionAt,
+		&row.TotalTokensIn,
+		&row.TotalTokensOut,
+		&row.TotalCost,
+		&row.InferenceCount,
+		&anyCached,
+		&avgLatencyMS,
+		&avgQualityScore,
+		&anyEscalation,
+	); err != nil {
+		return RoutingDatasetRow{}, err
 	}
-	return out, rows.Err()
+	if overrideModel.Valid {
+		row.OverrideModel = &overrideModel.String
+	}
+	if complexity.Valid {
+		row.Complexity = &complexity.String
+	}
+	if attribution.Valid {
+		row.Attribution = &attribution.String
+	}
+	if metascoreJSON.Valid {
+		row.MetascoreJSON = &metascoreJSON.String
+	}
+	if featuresJSON.Valid {
+		row.FeaturesJSON = &featuresJSON.String
+	}
+	if avgLatencyMS.Valid {
+		row.AvgLatencyMS = &avgLatencyMS.Float64
+	}
+	if avgQualityScore.Valid {
+		row.AvgQualityScore = &avgQualityScore.Float64
+	}
+	row.AnyCached = anyCached != 0
+	row.AnyEscalation = anyEscalation != 0
+	return row, nil
 }
 
 // SummarizeRoutingDataset computes summary statistics for the extracted dataset.

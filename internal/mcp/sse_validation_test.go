@@ -67,134 +67,7 @@ func TestSSEReleaseChecklist_FullValidation(t *testing.T) {
 		toolDesc       = "Echo back the input string. Fixture-only — no side effects."
 	)
 
-	// nextID is the JSON-RPC id the fixture echoes back; we use the
-	// same id field so initialize/list/call responses match
-	// requests deterministically.
-	var (
-		eventsMu      sync.Mutex
-		writeEvent    func([]byte)
-		eventQueue    [][]byte // events buffered until a GET subscriber arrives
-		subscriberSet bool
-	)
-
-	// queueOrSendEvent: if a subscriber is connected, write
-	// directly; otherwise buffer for the next subscriber.
-	queueOrSendEvent := func(b []byte) {
-		eventsMu.Lock()
-		defer eventsMu.Unlock()
-		if subscriberSet && writeEvent != nil {
-			writeEvent(b)
-			return
-		}
-		eventQueue = append(eventQueue, b)
-	}
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodPost:
-			body, _ := io.ReadAll(r.Body)
-			var req map[string]any
-			if err := json.Unmarshal(body, &req); err != nil {
-				http.Error(w, "bad json", http.StatusBadRequest)
-				return
-			}
-			method, _ := req["method"].(string)
-			id := req["id"]
-
-			// Notifications (e.g., notifications/initialized) get a
-			// 200/empty reply per MCP spec.
-			if method == "notifications/initialized" {
-				w.WriteHeader(http.StatusOK)
-				return
-			}
-
-			var result any
-			switch method {
-			case "initialize":
-				result = map[string]any{
-					"protocolVersion": "2024-11-05",
-					"serverInfo": map[string]string{
-						"name":    fixtureName,
-						"version": fixtureVersion,
-					},
-				}
-			case "tools/list":
-				result = map[string]any{
-					"tools": []map[string]any{
-						{
-							"name":        toolName,
-							"description": toolDesc,
-							"inputSchema": map[string]any{
-								"type": "object",
-								"properties": map[string]any{
-									"text": map[string]any{"type": "string"},
-								},
-								"required": []string{"text"},
-							},
-						},
-					},
-				}
-			case "tools/call":
-				params, _ := req["params"].(map[string]any)
-				args, _ := params["arguments"].(map[string]any)
-				text, _ := args["text"].(string)
-				result = map[string]any{
-					"content": []map[string]any{
-						{"type": "text", "text": "echoed: " + text},
-					},
-					"isError": false,
-				}
-			default:
-				result = map[string]any{}
-			}
-
-			respBytes, _ := json.Marshal(map[string]any{
-				"jsonrpc": "2.0",
-				"id":      id,
-				"result":  result,
-			})
-
-			// Acknowledge the POST; deliver the response on the SSE
-			// stream (which is what SSETransport.Receive listens to).
-			w.WriteHeader(http.StatusOK)
-			queueOrSendEvent(respBytes)
-
-		case http.MethodGet:
-			// SSE stream. Set up the writeEvent closure so POST
-			// handlers can push responses onto this stream.
-			flusher, ok := w.(http.Flusher)
-			if !ok {
-				http.Error(w, "no flusher", http.StatusInternalServerError)
-				return
-			}
-			w.Header().Set("Content-Type", "text/event-stream")
-			w.Header().Set("Cache-Control", "no-cache")
-			w.WriteHeader(http.StatusOK)
-			flusher.Flush()
-
-			eventsMu.Lock()
-			subscriberSet = true
-			writeEvent = func(b []byte) {
-				_, _ = w.Write([]byte("data: "))
-				_, _ = w.Write(b)
-				_, _ = w.Write([]byte("\n\n"))
-				flusher.Flush()
-			}
-			// Drain any events that arrived before the subscriber.
-			for _, b := range eventQueue {
-				writeEvent(b)
-			}
-			eventQueue = nil
-			eventsMu.Unlock()
-
-			<-r.Context().Done()
-
-			eventsMu.Lock()
-			subscriberSet = false
-			writeEvent = nil
-			eventsMu.Unlock()
-		}
-	}))
+	srv := newReleaseChecklistSSEFixture(fixtureName, fixtureVersion, toolName, toolDesc)
 	defer srv.Close()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -253,6 +126,146 @@ func TestSSEReleaseChecklist_FullValidation(t *testing.T) {
 		"  tools/call:    %s({\"text\":%q}) → %q\n"+
 		"  verdict:       PASS (in-tree SSE fixture; no blessed third-party target this release)\n",
 		srv.URL, conn.ServerName, conn.ServerVersion, len(conn.Tools), toolName, echoText, callResult.Content)
+}
+
+// releaseChecklistRPCResult builds the JSON-RPC `result` for the fixture's
+// initialize/tools-list/tools-call methods (the canned MCP responses the
+// end-to-end checklist test asserts against).
+func releaseChecklistRPCResult(method string, req map[string]any, fixtureName, fixtureVersion, toolName, toolDesc string) any {
+	switch method {
+	case "initialize":
+		return map[string]any{
+			"protocolVersion": "2024-11-05",
+			"serverInfo": map[string]string{
+				"name":    fixtureName,
+				"version": fixtureVersion,
+			},
+		}
+	case "tools/list":
+		return map[string]any{
+			"tools": []map[string]any{
+				{
+					"name":        toolName,
+					"description": toolDesc,
+					"inputSchema": map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"text": map[string]any{"type": "string"},
+						},
+						"required": []string{"text"},
+					},
+				},
+			},
+		}
+	case "tools/call":
+		params, _ := req["params"].(map[string]any)
+		args, _ := params["arguments"].(map[string]any)
+		text, _ := args["text"].(string)
+		return map[string]any{
+			"content": []map[string]any{
+				{"type": "text", "text": "echoed: " + text},
+			},
+			"isError": false,
+		}
+	default:
+		return map[string]any{}
+	}
+}
+
+// newReleaseChecklistSSEFixture stands up a hermetic SSE MCP server that answers
+// initialize/tools/list/tools/call. Responses are delivered on the GET SSE stream
+// (which SSETransport.Receive listens to), buffered until a subscriber connects so
+// no response is lost to a race between the POST reply and the SSE subscription.
+func newReleaseChecklistSSEFixture(fixtureName, fixtureVersion, toolName, toolDesc string) *httptest.Server {
+	// JSON-RPC ids are echoed back so initialize/list/call responses match
+	// requests deterministically.
+	var (
+		eventsMu      sync.Mutex
+		writeEvent    func([]byte)
+		eventQueue    [][]byte // events buffered until a GET subscriber arrives
+		subscriberSet bool
+	)
+
+	// queueOrSendEvent: if a subscriber is connected, write
+	// directly; otherwise buffer for the next subscriber.
+	queueOrSendEvent := func(b []byte) {
+		eventsMu.Lock()
+		defer eventsMu.Unlock()
+		if subscriberSet && writeEvent != nil {
+			writeEvent(b)
+			return
+		}
+		eventQueue = append(eventQueue, b)
+	}
+
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost:
+			body, _ := io.ReadAll(r.Body)
+			var req map[string]any
+			if err := json.Unmarshal(body, &req); err != nil {
+				http.Error(w, "bad json", http.StatusBadRequest)
+				return
+			}
+			method, _ := req["method"].(string)
+			id := req["id"]
+
+			// Notifications (e.g., notifications/initialized) get a
+			// 200/empty reply per MCP spec.
+			if method == "notifications/initialized" {
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+
+			result := releaseChecklistRPCResult(method, req, fixtureName, fixtureVersion, toolName, toolDesc)
+
+			respBytes, _ := json.Marshal(map[string]any{
+				"jsonrpc": "2.0",
+				"id":      id,
+				"result":  result,
+			})
+
+			// Acknowledge the POST; deliver the response on the SSE
+			// stream (which is what SSETransport.Receive listens to).
+			w.WriteHeader(http.StatusOK)
+			queueOrSendEvent(respBytes)
+
+		case http.MethodGet:
+			// SSE stream. Set up the writeEvent closure so POST
+			// handlers can push responses onto this stream.
+			flusher, ok := w.(http.Flusher)
+			if !ok {
+				http.Error(w, "no flusher", http.StatusInternalServerError)
+				return
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.Header().Set("Cache-Control", "no-cache")
+			w.WriteHeader(http.StatusOK)
+			flusher.Flush()
+
+			eventsMu.Lock()
+			subscriberSet = true
+			writeEvent = func(b []byte) {
+				_, _ = w.Write([]byte("data: "))
+				_, _ = w.Write(b)
+				_, _ = w.Write([]byte("\n\n"))
+				flusher.Flush()
+			}
+			// Drain any events that arrived before the subscriber.
+			for _, b := range eventQueue {
+				writeEvent(b)
+			}
+			eventQueue = nil
+			eventsMu.Unlock()
+
+			<-r.Context().Done()
+
+			eventsMu.Lock()
+			subscriberSet = false
+			writeEvent = nil
+			eventsMu.Unlock()
+		}
+	}))
 }
 
 func TestValidateSSETarget_ProducesStructuredEvidence(t *testing.T) {

@@ -42,12 +42,12 @@ type SkillCompositionSpec struct {
 }
 
 type SkillCompositionRepository struct {
-	store     *Store
+	store     Querier
 	skillsDir string
 	skills    *SkillsRepository
 }
 
-func NewSkillCompositionRepository(store *Store, skillsDir string) *SkillCompositionRepository {
+func NewSkillCompositionRepository(store Querier, skillsDir string) *SkillCompositionRepository {
 	if strings.TrimSpace(skillsDir) == "" {
 		skillsDir = filepath.Join(core.ConfigDir(), "skills")
 	}

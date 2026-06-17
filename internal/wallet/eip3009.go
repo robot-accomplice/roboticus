@@ -20,11 +20,11 @@ type EIP3009Authorization struct {
 
 // NormalizedNonce returns the authorization nonce as a 32-byte value.
 func (a EIP3009Authorization) NormalizedNonce() ([]byte, error) {
-	if len(a.Nonce) == 0 {
-		return make([]byte, 32), nil
-	}
+	// An empty nonce is rejected, not defaulted to zeros: a zero nonce defeats
+	// EIP-3009 replay protection (every authorization collides) — callers must
+	// supply a real (ideally random) 32-byte nonce.
 	if len(a.Nonce) != 32 {
-		return nil, fmt.Errorf("eip3009: nonce must be 32 bytes, got %d", len(a.Nonce))
+		return nil, fmt.Errorf("eip3009: nonce must be 32 bytes, got %d (a zero/empty nonce defeats replay protection)", len(a.Nonce))
 	}
 	nonce := make([]byte, 32)
 	copy(nonce, a.Nonce)

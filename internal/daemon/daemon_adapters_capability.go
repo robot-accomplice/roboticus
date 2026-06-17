@@ -1,0 +1,242 @@
+// Code organization: part of package daemon, split from daemon_adapters.go (~500-line cap).
+package daemon
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"roboticus/internal/agent"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/session"
+)
+
+type capabilitySubagent struct {
+	Name        string
+	DisplayName string
+	Model       string
+	Role        string
+	Description string
+	Enabled     bool
+}
+
+func loadCapabilitySubagents(ctx context.Context, store *db.Store) []capabilitySubagent {
+	if store == nil {
+		return nil
+	}
+	rows, err := db.NewRouteQueries(store).ListSubAgentRoster(ctx)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []capabilitySubagent
+	for rows.Next() {
+		var (
+			name, displayName, model, role, description string
+			enabled                                     bool
+		)
+		if err := rows.Scan(&name, &displayName, &model, &enabled, &role, &description); err != nil {
+			return out
+		}
+		out = append(out, capabilitySubagent{
+			Name:        name,
+			DisplayName: displayName,
+			Model:       model,
+			Role:        role,
+			Description: description,
+			Enabled:     enabled,
+		})
+	}
+	return out
+}
+
+func buildCapabilitySummary(
+	ctx context.Context,
+	store *db.Store,
+	cfg agent.PromptConfig,
+	selectedDefs []llm.ToolDef,
+	query string,
+) string {
+	if !isIntrospectionQuery(query) {
+		return ""
+	}
+
+	var sb strings.Builder
+	sb.WriteString("This snapshot is authoritative runtime state for capability questions. ")
+	sb.WriteString("Use it directly before reaching for exploratory introspection tools.\n")
+
+	if len(cfg.Skills) > 0 {
+		limit := min(len(cfg.Skills), 8)
+		_, _ = fmt.Fprintf(&sb, "- Active skills (%d): %s\n", len(cfg.Skills), strings.Join(cfg.Skills[:limit], ", "))
+		if len(cfg.Skills) > limit {
+			_, _ = fmt.Fprintf(&sb, "- Additional skills not listed here: %d\n", len(cfg.Skills)-limit)
+		}
+	}
+
+	toolNames := make([]string, 0, len(selectedDefs))
+	for _, def := range selectedDefs {
+		name := strings.TrimSpace(def.Function.Name)
+		if name != "" {
+			toolNames = append(toolNames, name)
+		}
+	}
+	if len(toolNames) == 0 {
+		toolNames = append(toolNames, cfg.ToolNames...)
+	}
+	if len(toolNames) > 0 {
+		limit := min(len(toolNames), 12)
+		_, _ = fmt.Fprintf(&sb, "- Live tool surface (%d): %s\n", len(toolNames), strings.Join(toolNames[:limit], ", "))
+		if len(toolNames) > limit {
+			_, _ = fmt.Fprintf(&sb, "- Additional tools not listed here: %d\n", len(toolNames)-limit)
+		}
+	}
+
+	subagents := loadCapabilitySubagents(ctx, store)
+	if len(subagents) > 0 {
+		enabled := 0
+		for _, sa := range subagents {
+			if sa.Enabled {
+				enabled++
+			}
+		}
+		_, _ = fmt.Fprintf(&sb, "- Configured subagents: %d total, %d enabled\n", len(subagents), enabled)
+		limit := min(len(subagents), 6)
+		for _, sa := range subagents[:limit] {
+			label := sa.Name
+			if strings.TrimSpace(sa.DisplayName) != "" && sa.DisplayName != sa.Name {
+				label = sa.DisplayName + " (" + sa.Name + ")"
+			}
+			status := "disabled"
+			if sa.Enabled {
+				status = "enabled"
+			}
+			line := fmt.Sprintf("  - %s: role=%s, model=%s, status=%s", label, sa.Role, sa.Model, status)
+			if desc := strings.TrimSpace(sa.Description); desc != "" {
+				line += ", purpose=" + desc
+			}
+			sb.WriteString(line + "\n")
+		}
+		if len(subagents) > limit {
+			_, _ = fmt.Fprintf(&sb, "- Additional subagents not listed here: %d\n", len(subagents)-limit)
+		}
+	}
+
+	return strings.TrimSpace(sb.String())
+}
+
+func promptToolSurface(defs []llm.ToolDef) ([]string, [][2]string) {
+	if len(defs) == 0 {
+		return nil, nil
+	}
+	names := make([]string, 0, len(defs))
+	descs := make([][2]string, 0, len(defs))
+	for _, def := range defs {
+		name := strings.TrimSpace(def.Function.Name)
+		if name == "" {
+			continue
+		}
+		names = append(names, name)
+		descs = append(descs, [2]string{name, strings.TrimSpace(def.Function.Description)})
+	}
+	return names, descs
+}
+
+// renderToolCatalog converts the embedder-ranked catalog band into the
+// system-message text injected by ContextBuilder.SetToolCatalog. Returns
+// empty string when entries is empty (no catalog message is injected).
+func renderToolCatalog(entries []agenttools.ToolCatalogEntry) string {
+	if len(entries) == 0 {
+		return ""
+	}
+	var sb strings.Builder
+	sb.WriteString("Tool catalog — additional tools you can load with request_tools(names):\n")
+	for _, e := range entries {
+		sb.WriteString("- ")
+		sb.WriteString(e.Name)
+		sb.WriteString(" — ")
+		sb.WriteString(e.Description)
+		sb.WriteByte('\n')
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func buildTurnProofObligations(sess *session.Session, defs []llm.ToolDef) string {
+	if sess == nil {
+		return ""
+	}
+	var obligations []string
+	latestUser := strings.ToLower(latestUserMessageContent(sess))
+	requiresWebRead := hasRequiredOperation(sess, agenttools.OperationWebRead)
+	if requiresWebRead {
+		webReadTools := selectedOperationNames(defs, agenttools.OperationWebRead)
+		obligations = append(obligations,
+			"- Live/current external-information turns must finalize from a successful web-read observation or a concrete exhausted-tool blocker.",
+			"- Next assistant action must call one selected web-read tool when no same-turn web-read observation or blocker exists.",
+			"- Do not answer live/current external-information requests from memory or generic knowledge.",
+			"- Do not claim browser or live-data capability is unavailable until the selected web-read tools have actually failed or been denied.",
+			"- Successful tool execution is not enough by itself; the final answer must use the observed source result or report the observed blocker.",
+		)
+		if len(webReadTools) > 0 {
+			obligations = append(obligations, "- Selected web-read tool(s): "+strings.Join(webReadTools, " or ")+".")
+		}
+	}
+	if hasRequiredOperation(sess, agenttools.OperationMemoryRead) && sess.TurnToolProfile() == string(pipeline.ToolProfileFocusedMemoryAction) {
+		inspectionTools := selectedOperationNames(defs, agenttools.OperationMemoryRead)
+		inspectionTools = append(inspectionTools, selectedOperationNames(defs, agenttools.OperationRuntimeContextRead)...)
+		inspectionTools = append(inspectionTools, selectedOperationNames(defs, agenttools.OperationTaskInspection)...)
+		obligations = append(obligations,
+			"- Memory-backed proactive-action turns must finalize from observed memory/runtime evidence, a concrete evidence-access blocker, or a necessary narrowing question.",
+			"- Next assistant action must call one selected memory, runtime, or task-inspection tool when no same-turn observation or blocker exists.",
+			"- If native tool calling is unavailable, the next response must be only the JSON fallback tool_call block for the selected tool; do not narrate the intended tool use.",
+			"- Do not answer by listing possible tools, generic proactive ideas, or future plans without observed evidence.",
+		)
+		if len(inspectionTools) > 0 {
+			obligations = append(obligations, "- Selected memory/runtime inspection tool(s): "+strings.Join(inspectionTools, " or ")+".")
+		}
+	}
+	if strings.Contains(latestUser, "includes the phrase") || strings.Contains(latestUser, "include the phrase") {
+		obligations = append(obligations,
+			"- Literal output-contract turns must include the requested phrase or shape exactly as requested.",
+			"- If the user asks for a short sentence containing a phrase, output that sentence directly; do not ask for more context or reinterpret it as a research task.",
+			"- Do not include trust-boundary markers, system-prompt text, or tool protocol text in the final answer.",
+		)
+	}
+	if len(obligations) == 0 {
+		return ""
+	}
+	return strings.Join(obligations, "\n")
+}
+
+func selectedOperationNames(defs []llm.ToolDef, op agenttools.OperationClass) []string {
+	seen := make(map[string]struct{}, len(defs))
+	names := make([]string, 0, len(defs))
+	for _, def := range defs {
+		name := strings.TrimSpace(def.Function.Name)
+		if name == "" || agenttools.OperationClassForName(name) != op {
+			continue
+		}
+		key := strings.ToLower(name)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		names = append(names, name)
+	}
+	return names
+}
+
+func hasRequiredOperation(sess *session.Session, op agenttools.OperationClass) bool {
+	if sess == nil {
+		return false
+	}
+	for _, item := range sess.RequiredActionEvidence() {
+		if agenttools.OperationClass(strings.TrimSpace(item)) == op {
+			return true
+		}
+	}
+	return false
+}

@@ -409,12 +409,15 @@
         "Own subsystem lifecycle.",
         "Manage OS service integration.",
         "Propagate cancellation and graceful shutdown.",
-        "Compose shared services."
+        "Compose shared services.",
+        "Wire sandbox confinement (SandboxApplier) onto the MCP manager, embedder sidecar, and browser children."
       ],
       "owner": "internal/daemon",
       "sourcePaths": [
         "internal/daemon/daemon.go",
-        "internal/daemon/control.go"
+        "internal/daemon/control.go",
+        "internal/daemon/embedder_sidecar.go",
+        "internal/core/config_sandbox.go"
       ],
       "runtime": "Go daemon/service",
       "interfaces": [
@@ -431,7 +434,9 @@
         "api-server",
         "scheduler",
         "memory-system",
-        "agency-service"
+        "agency-service",
+        "supervised-process-seam",
+        "security-sandbox"
       ],
       "dataHandled": [
         "runtime-config",
@@ -441,7 +446,8 @@
         "memory-records"
       ],
       "security": [
-        "Service install captures explicit config path, PATH, HOME, and ROBOTICUS_* env to avoid wrong-home startup."
+        "Service install captures explicit config path, PATH, HOME, and ROBOTICUS_* env to avoid wrong-home startup.",
+        "Supervised children (MCP stdio, embedder sidecar, browser) are confined by the Landlock applier on Linux; confinement is fail-open with a logged warning."
       ],
       "observability": [
         "Structured logs, startup phases, status snapshots, pipeline traces.",
@@ -455,7 +461,8 @@
       ],
       "relatedDecisions": [
         "centralized-pipeline",
-        "isolated-test-state"
+        "isolated-test-state",
+        "supervised-process-confinement"
       ],
       "knownRisks": [
         "production-state-corruption",
@@ -1204,7 +1211,8 @@
       "owner": "internal/mcp and internal/mcpstate",
       "sourcePaths": [
         "internal/mcp/",
-        "internal/mcpstate/"
+        "internal/mcpstate/",
+        "internal/proc/"
       ],
       "runtime": "Go service with subprocess/network integrations",
       "interfaces": [
@@ -1215,7 +1223,8 @@
       "dependencies": [
         "config-keystore",
         "sqlite-store",
-        "unified-pipeline"
+        "unified-pipeline",
+        "supervised-process-seam"
       ],
       "dataHandled": [
         "runtime-config",
@@ -1224,7 +1233,8 @@
         "telemetry"
       ],
       "security": [
-        "MCP subprocesses and remote servers require strict configuration and diagnostic boundaries."
+        "MCP subprocesses and remote servers require strict configuration and diagnostic boundaries.",
+        "MCP stdio children are confined on Linux via proc.Options.Sandbox (workspace = roboticus data dir, operator allow-list); confinement degrades to a logged warn-UNCONFINED on Apply failure or non-Linux platforms."
       ],
       "observability": [
         "MCP server test results, tool refresh state, gateway diagnostics."
@@ -1235,7 +1245,8 @@
         "interactive-turn"
       ],
       "relatedDecisions": [
-        "centralized-pipeline"
+        "centralized-pipeline",
+        "supervised-process-confinement"
       ],
       "knownRisks": [
         "tool-surface-drift",
@@ -1379,12 +1390,15 @@
         "Expose wallet status.",
         "Preserve financial safety boundaries.",
         "Avoid unconfirmed spend actions.",
-        "Own service-task status transitions and payment/failure evidence persistence."
+        "Own service-task status transitions and payment/failure evidence persistence.",
+        "Gate and record autonomous x402 micropayments (treasury policy + spend ledger), and support self-custody key import."
       ],
       "owner": "internal/wallet and internal/walletstate",
       "sourcePaths": [
         "internal/wallet/",
-        "internal/walletstate/"
+        "internal/walletstate/",
+        "internal/db/x402_payments_repo.go",
+        "cmd/wallet/"
       ],
       "runtime": "Go library/service",
       "interfaces": [
@@ -1412,7 +1426,8 @@
         "first-party-local-control"
       ],
       "relatedDecisions": [
-        "authority-config-central-policy"
+        "authority-config-central-policy",
+        "activate-autonomous-x402-payments"
       ],
       "knownRisks": [
         "authority-escalation",
@@ -1439,7 +1454,8 @@
         "internal/tracestate/",
         "internal/pipeline/trace.go",
         "internal/api/routes/traces.go",
-        "internal/api/logbuffer.go"
+        "internal/api/logbuffer.go",
+        "internal/core/logging.go"
       ],
       "runtime": "Go services backed by SQLite/log buffers",
       "interfaces": [
@@ -1472,7 +1488,8 @@
       ],
       "relatedDecisions": [
         "benchmark-scorecards",
-        "user-visible-failure-rca"
+        "user-visible-failure-rca",
+        "contextual-logging-correlation"
       ],
       "knownRisks": [
         "silent-turn-failure",
@@ -2873,18 +2890,23 @@
       "name": "Daemon service control",
       "summary": "Installs, starts, stops, and validates platform service lifecycle without losing runtime context.",
       "responsibilities": [
-        "Installs, starts, stops, and validates platform service lifecycle without losing runtime context."
+        "Installs, starts, stops, and validates platform service lifecycle without losing runtime context.",
+        "Emits daemon status before and after each control action as themed controlled output (not logs), so the operator sees the prior state, the resulting state, and any no-op reason."
       ],
       "sourcePaths": [
         "internal/daemon/control.go",
-        "cmd/admin/daemon.go"
+        "cmd/admin/servicecontrol.go",
+        "cmd/admin/daemon.go",
+        "cmd/admin/service.go"
       ],
       "dependencies": [],
       "dataHandled": [],
       "security": [],
       "observability": [],
       "relatedFlows": [],
-      "relatedDecisions": [],
+      "relatedDecisions": [
+        "cli-design-language"
+      ],
       "knownRisks": [],
       "verification": [],
       "interfaces": [],
@@ -3148,6 +3170,107 @@
       "interfaces": [],
       "owner": "internal/observability",
       "runtime": "Go observability module"
+    },
+    {
+      "id": "supervised-process-seam",
+      "type": "service",
+      "name": "Supervised process seam",
+      "summary": "Single lifecycle owner for roboticus-spawned child processes (MCP stdio servers, Carbonyl browser, embedder sidecar): merged-env spawn, bounded stderr capture, context-bound kill/reap, deterministic Close, restart/health Supervisor, and the Sandbox confinement hook.",
+      "responsibilities": [
+        "Spawn and reap supervised child processes with bounded stderr diagnostics.",
+        "Bind child lifetime to the caller's context and kill the process group on cancel.",
+        "Apply the configured Sandbox hook to every child before start.",
+        "Restart and health-gate the embedder sidecar via Supervisor."
+      ],
+      "owner": "internal/proc",
+      "sourcePaths": [
+        "internal/proc/process.go",
+        "internal/proc/supervisor.go"
+      ],
+      "runtime": "Daemon process",
+      "interfaces": [
+        "proc.Start",
+        "proc.Options.Sandbox hook",
+        "proc.Supervisor"
+      ],
+      "dependencies": [
+        "security-sandbox"
+      ],
+      "dataHandled": [
+        "telemetry"
+      ],
+      "security": [
+        "Every supervised child is confined through proc.Options.Sandbox (security.Applier); a nil hook (sandboxing disabled) leaves the child unconfined by operator choice.",
+        "Process-group kill reaps grandchildren (e.g. chromium renderers) so confined subtrees do not orphan."
+      ],
+      "observability": [
+        "Bounded stderr ring and exit status via Process.Diagnostic; Supervisor state transitions for the embedder sidecar."
+      ],
+      "relatedFlows": [
+        "tool-execution",
+        "model-inference"
+      ],
+      "relatedDecisions": [
+        "supervised-process-confinement"
+      ],
+      "knownRisks": [
+        "authority-escalation"
+      ],
+      "verification": [
+        "proc package tests",
+        "Embedder sidecar supervisor tests"
+      ]
+    },
+    {
+      "id": "security-sandbox",
+      "type": "service",
+      "name": "Security sandbox",
+      "summary": "OS-level process confinement: Linux Landlock filesystem enforcement applied to supervised children via a re-exec shim, with graceful warn-UNCONFINED degradation on unsupported kernels and non-Linux platforms.",
+      "responsibilities": [
+        "Apply Landlock path-access restrictions on Linux through a re-exec shim that confines itself then execs the real target.",
+        "Map operator sandbox config onto the writable workspace (roboticus data dir) and allow-list.",
+        "Adapt confinement to the proc.Options.Sandbox hook and degrade loudly to UNCONFINED on failure."
+      ],
+      "owner": "internal/security",
+      "sourcePaths": [
+        "internal/security/sandbox.go",
+        "internal/security/sandbox_linux.go",
+        "internal/core/config_sandbox.go"
+      ],
+      "runtime": "In-process Linux LSM (no-op on other platforms)",
+      "interfaces": [
+        "security.NewSandbox",
+        "security.Applier",
+        "security.HandleLandlockReexec",
+        "core.Config.SandboxApplier"
+      ],
+      "dependencies": [
+        "config-keystore"
+      ],
+      "dataHandled": [
+        "runtime-config"
+      ],
+      "security": [
+        "Landlock makes the whole filesystem read+execute and grants write only to /tmp, the roboticus data dir, and the operator allow-list.",
+        "Confinement is fail-open: an Apply error or unsupported kernel logs a warning and the child runs UNCONFINED rather than being dropped.",
+        "The re-exec shim must run as the first statement of cmd.Execute so a confined child execs its target instead of re-running roboticus."
+      ],
+      "observability": [
+        "Landlock ABI detection and re-exec configuration logged at debug; warn-UNCONFINED on degradation."
+      ],
+      "relatedFlows": [
+        "tool-execution"
+      ],
+      "relatedDecisions": [
+        "supervised-process-confinement"
+      ],
+      "knownRisks": [
+        "authority-escalation"
+      ],
+      "verification": [
+        "internal/security Landlock tests (Linux >= 5.13)",
+        "core SandboxConfig/SandboxApplier mapping tests"
+      ]
     }
   ]
 }

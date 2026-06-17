@@ -14,7 +14,24 @@ const (
 	ctxKeyChannelLabel
 	ctxKeyNoEscalate
 	ctxKeyModelCallTimeout
+	ctxKeyRequestID
 )
+
+// WithRequestID attaches a request/correlation ID to the context. The HTTP
+// gateway bridges chi's per-request ID into this key (chi's own ID lives under
+// a private key only chi middleware can read) so the whole stack — and
+// LogCtx — can stamp request_id on log lines without importing chi.
+func WithRequestID(ctx context.Context, requestID string) context.Context {
+	return context.WithValue(ctx, ctxKeyRequestID, requestID)
+}
+
+// RequestIDFromCtx extracts the request/correlation ID from the context (if set).
+func RequestIDFromCtx(ctx context.Context) string {
+	if v, ok := ctx.Value(ctxKeyRequestID).(string); ok {
+		return v
+	}
+	return ""
+}
 
 // WithModelOverride attaches a model override to the context.
 // The LLM service reads this to force a specific model, bypassing the router.

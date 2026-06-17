@@ -14,6 +14,26 @@ type verifierRetryPlan struct {
 	CorrectionReason string
 }
 
+// anchorVerifierRetryToCurrentRequest prepends the user's CURRENT request to the
+// retry correction message so the revision re-answers THAT question. The retry
+// re-runs the loop over the full session; without this anchor the model can drift
+// to a confusable adjacent earlier question and overwrite a correct answer with a
+// non-responsive one (RCA: continuity_benchmark_threshold_recall — a retry of a
+// correct "0.50" answered a prior "by the way" question with "No." instead of the
+// current one). This is additive — it constrains the retry's TARGET, never
+// rejects an answer, so it cannot itself degrade a correct response (answer
+// fidelity / north star).
+func anchorVerifierRetryToCurrentRequest(userPrompt, retryMessage string) string {
+	q := strings.TrimSpace(userPrompt)
+	if q == "" {
+		return retryMessage
+	}
+	if r := []rune(q); len(r) > 300 {
+		q = string(r[:300]) + "…"
+	}
+	return "Revise your answer to the user's CURRENT request — answer THIS exact request, not any earlier question in the conversation: \"" + q + "\"\n\n" + retryMessage
+}
+
 func buildVerifierRetryPlan(result VerificationResult, ctx VerificationContext, selected []llm.ToolDef) verifierRetryPlan {
 	plan := verifierRetryPlan{
 		Message:          result.RetryMessage(),

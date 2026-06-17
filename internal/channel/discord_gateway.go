@@ -250,7 +250,13 @@ func (a *DiscordAdapter) handleGatewayMessage(msg *gatewayMessage, state *gatewa
 		seq := state.sequence
 		state.mu.Unlock()
 		hb := buildHeartbeat(seq)
-		_ = conn.Write(ctx, websocket.MessageText, hb)
+		if err := conn.Write(ctx, websocket.MessageText, hb); err != nil {
+			// A failed heartbeat write means the socket is dead. Swallowing it
+			// here would leave the gateway silently disconnected with no
+			// reconnect; surface it as a resume so the connection is rebuilt.
+			action := gatewayResume
+			return &action, fmt.Errorf("discord gateway: heartbeat write failed: %w", err)
+		}
 		return nil, nil
 	case opReconnect:
 		action := gatewayResume

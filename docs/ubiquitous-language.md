@@ -187,6 +187,8 @@ create compatibility churn. New prose should still use the terms below.
 | **Agents: List** | Tabular subagent management view from the single registry. | Do not omit taskable agents shown in Workspace. |
 | **Agents: Workspace** | Visual agent/system map inside the Agents section. | Do not make it a separate top-level registry. |
 | **Prompt Performance: Tuning** | Dedicated controls tab for prompt-performance actions/settings. | Do not mix controls into long informational tabs. |
+| **Task Board: Lifecycle Column** | One of the four fixed kanban status columns — **To-do**, **In Progress**, **Done**, **Failed** — always visible (an empty column renders "—"). Maps task status (`pending`→To-do, `in_progress`, `done`, `failed`); `cancelled`/`dismissed` fold into Failed for now. A dedicated **Cancelled** is the only sanctioned future fifth. Synonyms: lifecycle states/columns. | Do not call these "swimlanes" or "categories"; do not add/remove columns based on which statuses happen to be present. |
+| **Task Board: Swimlane** | A horizontal grouping of the board (**Agent Work** = work-output tasks; **Durable** = everything else), each containing the full set of lifecycle columns. | Do not conflate with lifecycle columns; do not give a status its own swimlane. |
 | **Unknown** | Insufficient evidence to classify. | Do not render unknown as healthy, zero cost, or success. |
 | **Unavailable** | Current evidence shows the surface cannot be used. | Do not render as configured/healthy. |
 

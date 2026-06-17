@@ -21,17 +21,17 @@ func TestTreasuryPolicy_PerPaymentCap(t *testing.T) {
 	policy := wallet.NewTreasuryPolicy(cfg)
 
 	// Under cap: allowed.
-	if err := policy.CheckPerPayment(24.99); err != nil {
+	if err := policy.CheckPerPayment(wallet.MoneyFromCents(2499)); err != nil {
 		t.Errorf("payment under cap should succeed: %v", err)
 	}
 
 	// At cap: allowed.
-	if err := policy.CheckPerPayment(25.0); err != nil {
+	if err := policy.CheckPerPayment(wallet.MoneyFromCents(2500)); err != nil {
 		t.Errorf("payment at cap should succeed: %v", err)
 	}
 
 	// Over cap: rejected.
-	if err := policy.CheckPerPayment(25.01); err == nil {
+	if err := policy.CheckPerPayment(wallet.MoneyFromCents(2501)); err == nil {
 		t.Error("payment over cap should be rejected")
 	}
 

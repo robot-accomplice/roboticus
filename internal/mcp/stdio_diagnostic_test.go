@@ -45,6 +45,12 @@ func TestMCPHelperProcess(t *testing.T) {
 		payload := append(bytes.Repeat([]byte("A"), 32768), []byte("TAIL_MARKER_OF_STDERR_FLOOD")...)
 		_ = writeAll(os.Stderr, payload)
 		os.Exit(1)
+	case "echo-env":
+		// Report the child's actual resolved environment over stdout so the
+		// parent can verify env inheritance behaviorally, then stay alive.
+		_ = writeAll(os.Stdout, []byte(os.Getenv("MCP_PARENT_FIXTURE")+"|"+os.Getenv("MCP_CHILD_FIXTURE")+"\n"))
+		time.Sleep(30 * time.Second)
+		os.Exit(0)
 	case "clean-sleep", "hung-initialize":
 		time.Sleep(30 * time.Second)
 		os.Exit(0)
@@ -92,6 +98,7 @@ func TestConnectStdio_FailureSurfacesChildStderr(t *testing.T) {
 		command,
 		args,
 		env,
+		nil,
 	)
 	if err == nil {
 		t.Fatalf("expected ConnectStdio to fail; got nil")
@@ -133,7 +140,7 @@ func TestStdioTransport_ChildDiagnosticEmptyOnSuccessfulRun(t *testing.T) {
 	// Use `sleep 30` as a stand-in for a well-behaved child: alive
 	// for the duration of the test, no stderr.
 	command, args, env := mcpHelperCommand(t, "clean-sleep")
-	transport, err := NewStdioTransport(command, args, env)
+	transport, err := NewStdioTransport(command, args, env, nil)
 	if err != nil {
 		t.Fatalf("NewStdioTransport: %v", err)
 	}
@@ -175,25 +182,21 @@ func TestStdioTransport_ChildDiagnosticHandlesLargeStderr(t *testing.T) {
 	// truncation. The prologue ('A' bytes) MUST be dropped.
 	const tailMarker = "TAIL_MARKER_OF_STDERR_FLOOD"
 	command, args, env := mcpHelperCommand(t, "stderr-flood-exit1")
-	transport, err := NewStdioTransport(command, args, env)
+	transport, err := NewStdioTransport(command, args, env, nil)
 	if err != nil {
 		t.Fatalf("NewStdioTransport: %v", err)
 	}
-	// Wait for the child to exit and the collector to drain.
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		transport.waitMu.RLock()
-		exited := transport.exited
-		transport.waitMu.RUnlock()
-		if exited {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
+	// Let the child flood stderr and exit on its own (Done), then Close() to
+	// drain — kill is a no-op on the already-reaped child, and Close blocks
+	// until the stderr collector sees EOF, so the diagnostic is complete with
+	// no timing heuristic.
+	select {
+	case <-transport.proc.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("child did not exit on its own")
 	}
-	waitForStderrDrain(transport, 500*time.Millisecond)
-
-	diag := transport.ChildDiagnostic()
 	_ = transport.Close()
+	diag := transport.ChildDiagnostic()
 
 	if !strings.Contains(diag, tailMarker) {
 		t.Fatalf("expected tail marker %q to survive truncation; got %q", tailMarker, diag)
@@ -213,20 +216,24 @@ func TestNewStdioTransport_InheritsParentEnvironment(t *testing.T) {
 	}
 	t.Setenv("MCP_PARENT_FIXTURE", "parent-value")
 
-	command, args, env := mcpHelperCommand(t, "clean-sleep")
+	command, args, env := mcpHelperCommand(t, "echo-env")
 	env["MCP_CHILD_FIXTURE"] = "child-value"
-	transport, err := NewStdioTransport(command, args, env)
+	transport, err := NewStdioTransport(command, args, env, nil)
 	if err != nil {
 		t.Fatalf("NewStdioTransport: %v", err)
 	}
 	defer func() { _ = transport.Close() }()
 
-	envJoined := strings.Join(transport.cmd.Env, "\n")
-	if !strings.Contains(envJoined, "MCP_PARENT_FIXTURE=parent-value") {
-		t.Fatalf("expected parent environment to be preserved, got %q", envJoined)
+	// The child reports its resolved environment over stdout. Both the
+	// inherited parent var and the override must be present — pre-fix, setting
+	// any override replaced the entire child environment.
+	line, err := transport.Receive(context.Background())
+	if err != nil {
+		t.Fatalf("Receive child env: %v", err)
 	}
-	if !strings.Contains(envJoined, "MCP_CHILD_FIXTURE=child-value") {
-		t.Fatalf("expected override environment to be appended, got %q", envJoined)
+	got := strings.TrimSpace(string(line))
+	if got != "parent-value|child-value" {
+		t.Fatalf("expected child env %q, got %q", "parent-value|child-value", got)
 	}
 }
 
@@ -242,7 +249,7 @@ func TestConnectStdio_ContextDeadlineCancelsHungInitialize(t *testing.T) {
 
 	start := time.Now()
 	command, args, env := mcpHelperCommand(t, "hung-initialize")
-	_, err := ConnectStdio(ctx, "test-hung-stdio", command, args, env)
+	_, err := ConnectStdio(ctx, "test-hung-stdio", command, args, env, nil)
 	if err == nil {
 		t.Fatal("expected ConnectStdio to fail on context deadline")
 	}

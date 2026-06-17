@@ -54,9 +54,17 @@ func startWalletPoller(ctx context.Context, cfg *core.Config, store *db.Store, k
 	// Step 1: If migration just happened, store passphrase in keystore.
 	if result != nil && result.Migrated {
 		passphrase = result.Passphrase
+		// Capture the store+persist errors: if either fails the passphrase is
+		// memory-only and the wallet is UNRECOVERABLE next start, so the banner
+		// must tell the truth rather than claim success.
+		storedInKeystore := false
 		if ks != nil && ks.IsUnlocked() {
-			if err := ks.Set("wallet_passphrase", passphrase); err == nil {
-				_ = ks.Save()
+			if err := ks.Set("wallet_passphrase", passphrase); err != nil {
+				log.Error().Err(err).Msg("failed to store wallet passphrase in keystore — record it manually")
+			} else if err := ks.Save(); err != nil {
+				log.Error().Err(err).Msg("failed to persist keystore — wallet passphrase is NOT saved; record it manually")
+			} else {
+				storedInKeystore = true
 				log.Info().Msg("wallet passphrase stored in keystore")
 			}
 		}
@@ -66,7 +74,12 @@ func startWalletPoller(ctx context.Context, cfg *core.Config, store *db.Store, k
 		fmt.Printf("║  %s    ║\n", passphrase)
 		fmt.Printf("║  Address: %-56s   ║\n", result.Address)
 		fmt.Println("║                                                                      ║")
-		fmt.Println("║  The passphrase is stored in the encrypted keystore.                ║")
+		if storedInKeystore {
+			fmt.Println("║  The passphrase is stored in the encrypted keystore.                ║")
+		} else {
+			fmt.Println("║  WARNING: it could NOT be saved — record it now or the wallet is    ║")
+			fmt.Println("║  unrecoverable on the next start.                                    ║")
+		}
 		fmt.Println("╚══════════════════════════════════════════════════════════════════════╝")
 		fmt.Println()
 	}
@@ -81,13 +94,24 @@ func startWalletPoller(ctx context.Context, cfg *core.Config, store *db.Store, k
 		if envPass := os.Getenv("ROBOTICUS_WALLET_PASSPHRASE"); envPass != "" {
 			log.Warn().Msg("ROBOTICUS_WALLET_PASSPHRASE env var is deprecated — migrating to keystore")
 			passphrase = envPass
+			migrated := false
 			if ks != nil && ks.IsUnlocked() {
-				if err := ks.Set("wallet_passphrase", passphrase); err == nil {
-					_ = ks.Save()
+				if err := ks.Set("wallet_passphrase", passphrase); err != nil {
+					log.Error().Err(err).Msg("failed to store wallet passphrase in keystore during env migration")
+				} else if err := ks.Save(); err != nil {
+					log.Error().Err(err).Msg("failed to persist keystore during env migration — passphrase not saved")
+				} else {
+					migrated = true
 					log.Info().Msg("wallet passphrase migrated from env var to keystore")
 				}
 			}
-			_ = os.Unsetenv("ROBOTICUS_WALLET_PASSPHRASE") // Best-effort env cleanup after keystore migration.
+			// Only clear the env source once the keystore copy is durably saved,
+			// or we'd destroy the sole copy of the passphrase.
+			if migrated {
+				_ = os.Unsetenv("ROBOTICUS_WALLET_PASSPHRASE")
+			} else {
+				log.Warn().Msg("keeping ROBOTICUS_WALLET_PASSPHRASE env var — keystore migration did not persist")
+			}
 		}
 	}
 

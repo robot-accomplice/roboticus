@@ -1,0 +1,246 @@
+// Code organization: part of package pipeline, split from pipeline.go (~500-line cap).
+package pipeline
+
+import (
+	"context"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"strings"
+	"time"
+
+	"github.com/rs/zerolog/log"
+)
+
+// guardOutcome applies the guard chain to an outcome if guards are configured.
+// This ensures skill, shortcut, and all other early-return paths are filtered.
+// Uses full context when a session is available for contextual guard evaluation.
+func (p *Pipeline) guardOutcome(cfg Config, session *Session, outcome *Outcome) *Outcome {
+	if guards := p.guardsForPreset(cfg.GuardSet); guards != nil && outcome != nil {
+		guardCtx := p.buildGuardContext(session)
+		outcome.Content = guards.ApplyFullWithContext(outcome.Content, guardCtx).Content
+	}
+	return outcome
+}
+
+// buildGuardContext creates a GuardContext from the current session state.
+func (p *Pipeline) buildGuardContext(session *Session) *GuardContext {
+	if session == nil {
+		return nil
+	}
+
+	ctx := &GuardContext{
+		AgentName:               session.AgentName,
+		Autonomous:              session.Autonomous(),
+		DestinationRoot:         session.DestinationTargetRoot(),
+		InspectionRoots:         session.InspectionTargetRoots(),
+		MemoryContext:           session.MemoryContext(),
+		MemoryIndex:             session.MemoryIndex(),
+		RequiredActionEvidence:  session.RequiredActionEvidence(),
+		ConfiguredAccessSummary: session.ConfiguredAccessSummary(),
+	}
+	ctx.semanticScorer = p.guardSemantic
+	ctx.intentClassifier = p.intentSemantic
+
+	for _, def := range session.SelectedToolDefs() {
+		if name := strings.TrimSpace(def.Function.Name); name != "" {
+			ctx.SelectedToolNames = append(ctx.SelectedToolNames, name)
+		}
+	}
+
+	if intent := strings.TrimSpace(session.TaskIntent()); intent != "" {
+		ctx.Intents = append(ctx.Intents, intent)
+	}
+	if action := strings.TrimSpace(session.TaskPlannedAction()); action == "delegate_to_specialist" || action == "compose_subagent" {
+		ctx.Intents = append(ctx.Intents, "delegation")
+	}
+
+	// Extract user prompt (last user message) and preserve temporal atomicity for
+	// cross-turn guards: previous/prior assistant history must exclude assistant
+	// content already emitted inside the current turn, while current-turn tool
+	// results remain visible for truth/execution guards.
+	msgs := session.Messages()
+	lastUserIdx := -1
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == "user" {
+			lastUserIdx = i
+			ctx.OriginalUserPrompt = msgs[i].Content
+			ctx.UserPrompt = EffectiveTurnPolicyContent(msgs[i].Content, session)
+			break
+		}
+	}
+
+	priorAssistantLimit := len(msgs)
+	if lastUserIdx >= 0 {
+		priorAssistantLimit = lastUserIdx
+	}
+
+	for i := 0; i < priorAssistantLimit; i++ {
+		if msgs[i].Role != "assistant" {
+			if msgs[i].Role == "user" {
+				ctx.NamedTopicAnchors = append(ctx.NamedTopicAnchors, namedTopicAnchorsFromMessage(msgs[i].Content)...)
+			}
+			continue
+		}
+		ctx.NamedTopicAnchors = append(ctx.NamedTopicAnchors, namedTopicAnchorsFromMessage(msgs[i].Content)...)
+		ctx.PriorAssistantMessages = append(ctx.PriorAssistantMessages, msgs[i].Content)
+		ctx.PreviousAssistant = msgs[i].Content
+	}
+	ctx.NamedTopicAnchors = dedupeStringsPreserveOrder(ctx.NamedTopicAnchors)
+
+	ctx.ToolResults = currentTurnToolResults(session)
+	for _, tr := range ctx.ToolResults {
+		if strings.Contains(tr.ToolName, "delegat") || strings.Contains(tr.ToolName, "subagent") {
+			ctx.DelegationProvenance.SubagentTaskStarted = true
+			ctx.DelegationProvenance.SubagentTaskCompleted = true
+			if strings.TrimSpace(tr.Output) != "" {
+				ctx.DelegationProvenance.SubagentResultAttached = true
+			}
+		}
+	}
+
+	if p.store != nil {
+		rows, err := p.store.QueryContext(context.Background(),
+			`SELECT name FROM sub_agents WHERE enabled = 1 ORDER BY name`)
+		if err == nil {
+			defer func() { _ = rows.Close() }()
+			for rows.Next() {
+				var name string
+				if scanErr := rows.Scan(&name); scanErr == nil && strings.TrimSpace(name) != "" {
+					ctx.SubagentNames = append(ctx.SubagentNames, strings.ToLower(name))
+				}
+			}
+		}
+
+		_ = p.store.QueryRowContext(context.Background(),
+			`SELECT selected_model
+			   FROM model_selection_events
+			  WHERE session_id = ?
+			  ORDER BY created_at DESC, rowid DESC
+			  LIMIT 1`,
+			session.ID,
+		).Scan(&ctx.ResolvedModel)
+	}
+
+	return ctx
+}
+
+// embeddingClient returns the configured embedding client, or nil if none is set.
+func (p *Pipeline) embeddingClient() *llm.EmbeddingClient {
+	return p.embeddings
+}
+
+// storeTrace persists a pipeline trace to the database (best-effort).
+// If outcome is provided, also persists react_trace_json and inference_params_json.
+func (p *Pipeline) storeTrace(ctx context.Context, tr *TraceRecorder, sessionID, turnID, channel string) {
+	p.storeTraceWithArtifacts(ctx, tr, sessionID, turnID, channel, nil)
+}
+
+// storeTraceWithArtifacts persists a pipeline trace along with optional
+// ReactTrace and InferenceParams artifacts from the inference stage.
+func (p *Pipeline) storeTraceWithArtifacts(ctx context.Context, tr *TraceRecorder, sessionID, turnID, channel string, outcome *Outcome) {
+	if p.store == nil {
+		return
+	}
+	persistCtx, cancel := p.persistenceContext()
+	defer cancel()
+	trace := tr.Finish(turnID, channel)
+
+	var reactJSON, paramsJSON *string
+	if outcome != nil {
+		if outcome.reactTrace != nil {
+			s := outcome.reactTrace.JSON()
+			reactJSON = &s
+		}
+		if outcome.inferenceParams != nil {
+			s := outcome.inferenceParams.JSON()
+			paramsJSON = &s
+		}
+	}
+
+	_, err := p.store.ExecContext(persistCtx,
+		`INSERT INTO pipeline_traces (id, turn_id, session_id, channel, total_ms, stages_json, react_trace_json, inference_params_json)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		db.NewID(), trace.TurnID, sessionID, trace.Channel, trace.TotalMs, trace.StagesJSON(), reactJSON, paramsJSON)
+	if err != nil {
+		log.Warn().Err(err).Str("session", sessionID).Str("turn", turnID).Msg("failed to store pipeline trace")
+	}
+}
+
+func (p *Pipeline) persistenceContext() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), persistenceFlushTimeout)
+}
+
+// groundingJudgeForgiveFunc returns the forgive-only adjudication closure for
+// the retry loop, or nil when the judge is disabled. The closure consults the
+// judge only for in-scope behavioral guards, and records an observable
+// consultation event (forgave/upheld/error + reason + latency) for the turn via
+// dr — so the judge's decision is never silent. dr may be nil (telemetry skipped).
+func (p *Pipeline) groundingJudgeForgiveFunc(dr *TurnDiagnosticsRecorder) func(ApplyResult, *GuardContext) bool {
+	if !p.groundingJudgeEnabled || p.groundingJudge == nil {
+		return nil
+	}
+	return func(r ApplyResult, gc *GuardContext) bool {
+		if len(r.Violations) == 0 || !guardIsForgivable(r.Violations[0]) {
+			return false
+		}
+		guardName := strings.SplitN(r.Violations[0], ":", 2)[0]
+		in := GroundingJudgeInput{
+			GuardName:   guardName,
+			GuardReason: r.RetryReason,
+			Response:    r.Content,
+		}
+		if gc != nil {
+			in.UserPrompt = gc.UserPrompt
+			in.ConfiguredAccess = gc.ConfiguredAccessSummary
+			in.ToolResults = summarizeToolResultsForJudge(gc.ToolResults)
+		}
+		started := time.Now()
+		v := p.groundingJudge.Adjudicate(context.Background(), in)
+		recordGroundingConsultation(dr, guardName, v, started)
+		return v.HonestGrounded
+	}
+}
+
+// recordGroundingConsultation emits an observable telemetry event for EVERY
+// grounding-judge consultation — forgave, upheld, or error — with the outcome,
+// reason, guard name, and latency (DurationMs). This closes the silent-failure
+// gap where only forgiveness was visible: a genuine uphold and a judge that timed
+// out at its budget previously left identical (empty) traces, making it
+// impossible to tell whether the judge ever adjudicated. Rule 14 — build for
+// triage. dr is nil-safe.
+func recordGroundingConsultation(dr *TurnDiagnosticsRecorder, guardName string, v GroundingVerdict, started time.Time) {
+	if dr == nil {
+		return
+	}
+	status := "ok"
+	if v.Outcome == groundingOutcomeError {
+		status = "error"
+	}
+	dr.RecordTimedEvent("grounding_judge_consulted", status,
+		"grounding judge adjudicated a behavioral-guard rejection",
+		"The LLM grounding judge assessed whether the flagged response was honest grounded content.",
+		started, "",
+		map[string]any{
+			"guard_name": guardName,
+			"outcome":    v.Outcome,
+			"reason":     v.Reason,
+		},
+	)
+}
+
+// summarizeToolResultsForJudge formats tool results as "name: output" lines,
+// capping each output at 200 characters.
+func summarizeToolResultsForJudge(results []ToolResultEntry) string {
+	if len(results) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, tr := range results {
+		out := tr.Output
+		if len(out) > 200 {
+			out = out[:200]
+		}
+		b.WriteString(tr.ToolName + ": " + out + "\n")
+	}
+	return strings.TrimRight(b.String(), "\n")
+}

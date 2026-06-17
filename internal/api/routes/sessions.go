@@ -162,130 +162,25 @@ func AnalyzeSession(store *db.Store, llmSvc *llm.Service) http.HandlerFunc {
 			return
 		}
 
-		// Load all turns for this session.
-		turnRows, err := db.NewRouteQueries(store).ListTurnsForAnalysis(ctx, id)
+		turns, err := loadSessionTurnsForAnalysis(ctx, store, id)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to query turns")
 			return
 		}
-		defer func() { _ = turnRows.Close() }()
+		grades := loadSessionGrades(ctx, store, id)
 
-		var turns []pipeline.TurnData
-		for turnRows.Next() {
-			var turnID, model string
-			var tokIn, tokOut int64
-			var cost float64
-			var cached int
-			if err := turnRows.Scan(&turnID, &model, &tokIn, &tokOut, &cost, &cached); err != nil {
-				continue
-			}
-
-			td := pipeline.TurnData{
-				TurnID:    turnID,
-				Model:     model,
-				TokensIn:  tokIn,
-				TokensOut: tokOut,
-				Cost:      cost,
-				Cached:    cached == 1,
-			}
-
-			// Load context snapshot for this turn.
-			snapRow := db.NewRouteQueries(store).ContextSnapshotForTurn(ctx, turnID)
-			_ = snapRow.Scan(&td.TokenBudget, &td.SystemPromptTokens, &td.MemoryTokens, &td.HistoryTokens, &td.HistoryDepth)
-
-			// Count tool calls.
-			_ = db.NewRouteQueries(store).ToolCallCountsForTurn(ctx, turnID).
-				Scan(&td.ToolCallCount, &td.ToolFailureCount)
-
-			turns = append(turns, td)
-		}
-
-		// Load feedback grades.
-		gradeRows, err := db.NewRouteQueries(store).SessionFeedbackGrades(ctx, id)
-		var grades []pipeline.SessionGrade
-		if err == nil {
-			defer func() { _ = gradeRows.Close() }()
-			for gradeRows.Next() {
-				var turnID string
-				var grade int
-				if gradeRows.Scan(&turnID, &grade) == nil {
-					grades = append(grades, pipeline.SessionGrade{TurnID: turnID, Grade: grade})
-				}
-			}
-		}
-
-		// Run session analysis.
-		sd := &pipeline.SessionData{
-			SessionID: id,
-			Turns:     turns,
-			Grades:    grades,
-		}
-		analyzer := pipeline.NewContextAnalyzer()
-		tips := analyzer.AnalyzeSession(sd)
-
-		// Also run per-turn tips for aggregation.
-		for i := range turns {
-			turnTips := analyzer.AnalyzeTurn(&turns[i])
-			tips = append(tips, turnTips...)
-		}
-
-		// Deduplicate by rule name, keeping highest severity.
-		seen := make(map[string]pipeline.Tip)
-		severityOrder := map[string]int{"critical": 3, "warning": 2, "info": 1}
-		for _, tip := range tips {
-			if existing, ok := seen[tip.RuleName]; !ok || severityOrder[tip.Severity] > severityOrder[existing.Severity] {
-				seen[tip.RuleName] = tip
-			}
-		}
-		var dedupedTips []pipeline.Tip
-		for _, tip := range seen {
-			dedupedTips = append(dedupedTips, tip)
-		}
-
-		var critCount, warnCount int
-		for _, tip := range dedupedTips {
-			switch tip.Severity {
-			case "critical":
-				critCount++
-			case "warning":
-				warnCount++
-			}
-		}
-
-		// Build LLM analysis prompt from heuristic tips.
-		var analysisText string
-		var analysisModel string
-		var analysisTokIn, analysisTokOut int64
-		var analysisCost float64
-
-		prompt := pipeline.BuildSessionAnalysisPrompt(id, turns, dedupedTips, grades)
-		if llmSvc != nil {
-			resp, err := llmSvc.Complete(ctx, &llm.Request{
-				Messages:  []llm.Message{{Role: "user", Content: prompt}},
-				MaxTokens: 1800,
-			})
-			if err == nil {
-				analysisText = resp.Content
-				analysisModel = resp.Model
-				analysisTokIn = int64(resp.Usage.InputTokens)
-				analysisTokOut = int64(resp.Usage.OutputTokens)
-				_ = analysisCost // cost tracked by LLM service internally
-			} else {
-				analysisText = pipeline.BuildHeuristicSummary(dedupedTips)
-			}
-		} else {
-			analysisText = pipeline.BuildHeuristicSummary(dedupedTips)
-		}
+		dedupedTips, _, _ := analyzeSessionTips(id, turns, grades)
+		analysis := buildSessionAnalysisText(ctx, llmSvc, id, turns, dedupedTips, grades)
 
 		writeJSON(w, http.StatusOK, map[string]any{
 			"session_id":         id,
 			"status":             "complete",
 			"heuristic_insights": dedupedTips,
-			"analysis":           analysisText,
-			"analysis_model":     analysisModel,
-			"tokens_in":          analysisTokIn,
-			"tokens_out":         analysisTokOut,
-			"cost":               analysisCost,
+			"analysis":           analysis.Text,
+			"analysis_model":     analysis.Model,
+			"tokens_in":          analysis.TokensIn,
+			"tokens_out":         analysis.TokensOut,
+			"cost":               analysis.Cost,
 		})
 	}
 }

@@ -4,6 +4,90 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [1.2.0] - 2026-06-17
+
+Bundled embedder + autonomous x402 activation, an operator-directed behavioral
+and backlog batch, and a repo-wide file/function size-cap remediation.
+
+### Added
+
+- **Bundled nomic embedder sidecar** — a daemon-supervised, GGUF-content-hash-pinned
+  `llama.cpp` process serving `nomic-embed-text` on loopback, removing the external
+  Ollama embedding dependency while keeping the main binary `CGO_ENABLED=0` static.
+  It is the standing default for implicit installs.
+- **Autonomous x402 micropayments** — wired on and gated fail-closed by a
+  Money-typed `TreasuryPolicy` (per-payment cap + hourly/daily budgets via a spend
+  ledger + minimum reserve). Dormant until a wallet + RPC + passphrase are
+  configured. Self-custody `roboticus wallet import` signs from a user-supplied key.
+- **Weak-model-floor honest-blocker guard** — when a turn required a tool but
+  produced no successful tool evidence and is neither a clarifying question nor a
+  runtime-grounded blocker, it is converted into an honest blocker instead of a
+  confabulation. Never fires when a tool succeeded.
+- **Agent self-repair** — an agent-invocable `mechanic_repair` tool plus
+  `mechanic --fix` (alias of `--repair`) and bare `fix`/`repair` subcommands, all
+  sharing one `internal/mechanic.RunDatabaseRepair` core.
+- **Agent Task Tracking Board** — a dashboard board under **Agents → Tasks** surfacing
+  the durable `tasks` table (cron / revenue / agency) plus new conversational
+  *work-output* tasks the agent produces, in three views: **kanban** (Agent Work |
+  Durable lanes × status columns), **list**, and **timeline**. A post-turn pipeline hook
+  records a work-output task when the turn executed a work-product operation — an
+  artifact write, state change, or outbound action, classified by `OperationClass`, not
+  by effort or step count — deduped per originating session and run off the response
+  path (shortcut/cache turns never reach it). Migration 070 adds `tasks.origin_session_id`;
+  a `tasks` WebSocket topic + grouped snapshot feed the UI; source and completed-age
+  filters apply client-side.
+- **Agency blocked-proposal notification** — one deduped operator notification when
+  the same proposal is blocked N consecutive evaluation cycles.
+- **Linux Landlock sandbox enforcement** — real `x/sys/unix` Landlock (ABI-clamped,
+  re-exec shim, ENOSYS graceful degradation), opt-in via `sandbox.enabled`.
+
+### Changed
+
+- Centralized logging (`internal/core/logging.go`) with context-propagated
+  correlation IDs and console/JSON format selection; the daemon no longer emits raw
+  JSON logs into interactive command output. CLI install/upgrade/daemon-control
+  surfaces adopt the design language.
+- `guard_retry_count` now counts the actual number of guard-triggered re-inferences,
+  including grounding-judge-mediated ones (was a flat 0/1).
+- CI: main-push tree-reuse gate (skips the redundant heavy matrix when the pushed
+  tree already has genuinely-green CI; matrix-skipping runs are rejected so reuse
+  never cites a run that tested nothing) and promotion-control tolerance of an
+  in-progress develop CI run.
+- Repo-wide ~500-line file / ~120-line function cap remediation: the behavioral core
+  (`loop.go`, `ws.go`, `internal/pipeline`), `internal/daemon`, and the rest of the
+  tree decomposed by responsibility (pure relocation + behavior-preserving helper
+  extraction); audited to zero source god functions.
+
+### Fixed
+
+- **Cron creation-time validation** at every write path (REST/WS/CLI and the agent
+  `cron` tool): rejects a task-bearing job with `delivery_mode=none`
+  (`db.ErrInvalidCronJob` → HTTP 400), forbids a `noop` briefing action, and
+  normalizes `agent_id` to the configured agent.
+- x402/EIP-3009 zero-nonce replay closed (fresh `crypto/rand` nonce, reject
+  non-32-byte); `WaitForReceipt` treats a reverted tx (status 0) as failure;
+  eth JSON-RPC unified into one `ethRPCCall` seam with a monotonic id.
+- **Answer-fidelity defect class** — the framework no longer discards, corrupts,
+  or degrades a correct model answer between generation and delivery. A single
+  `persistAssistantMessage` seam (non-cancellable context, deliver-but-flag,
+  `assistant_persist_failed` diagnostic) closes a durable-history drop
+  (`long_mixed`); a shared `agenttools.ToolOutputLacksReadableContent` filter stops
+  raw Playwright/`[ref=eN]` tool noise being shipped as the answer; a
+  substantial-synthesis exemption stops a grounding-guard false-positive from
+  overwriting a synthesized sitrep; verifier retries are re-anchored to the
+  current request so a retry can't answer a stale adjacent question; and
+  compression hard-keeps load-bearing/quantitative tokens with rune-safe
+  truncation. Adds `reflection_finalized`/`loop_terminal_selection` Rule-14
+  instrumentation. See the release notes for the full per-defect RCA.
+
+### Security
+
+- WhatsApp webhook fails closed (explicit dev opt-out); plugin download/extract
+  budget caps; macOS sandbox no-op warns UNCONFINED; `ActionVerificationGuard`
+  canonical-cents compare; wallet passphrase data-loss fix.
+
 ## [1.1.6] - 2026-06-14
 
 Hotfix: the voice runtime now refreshes on upgrade.

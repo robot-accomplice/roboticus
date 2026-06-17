@@ -249,6 +249,11 @@ FAIL_FAST = os.environ.get("SOAK_FAIL_FAST", "0") == "1"
 #                         masked behavioral regressions)
 _default_clear = "1" if SERVER_MODE in ("clone", "fresh") else "0"
 CLEAR_CACHE = os.environ.get("SOAK_CLEAR_CACHE", _default_clear) == "1"
+# Opt-in: wipe accumulated conversation-memory from the clone before the run so a
+# grounding soak measures recall of its own fresh seeds, not prior runs' residue.
+# Off by default (memory_recall behavior scenarios rely on cloned memory); the
+# memory-grounding runner turns it on.
+CLEAR_MEMORY = os.environ.get("SOAK_CLEAR_MEMORY", "0") == "1"
 BYPASS_CACHE = os.environ.get("SOAK_BYPASS_CACHE", "0") == "1"
 LOCAL_MODEL_PROCESS_MARKERS = (
     "ollama",
@@ -287,6 +292,10 @@ SOURCE_ROOT = Path(os.environ.get("SOAK_SOURCE_ROOT", str(Path.home() / ".roboti
 BOOTSTRAP_ROOT = Path(os.environ.get("SOAK_BOOTSTRAP_ROOT", str(Path.home() / ".roboticus"))).expanduser()
 REPO_ROOT = Path(os.environ.get("SOAK_REPO_ROOT", str(Path(__file__).resolve().parents[1]))).resolve()
 SERVER_START_TIMEOUT = int(os.environ.get("SOAK_SERVER_START_TIMEOUT", "90"))
+# Seconds to wait, after server health, for the bundled embedder sidecar to
+# provision its GGUF, spawn llama-server, load the model, validate vectors, and
+# bind. Only enforced when embedding_engine='bundled'.
+SIDECAR_BIND_TIMEOUT = int(os.environ.get("SOAK_SIDECAR_BIND_TIMEOUT", "180"))
 KEEP_ISOLATED_ROOT = os.environ.get("SOAK_KEEP_ISOLATED_ROOT", "0") == "1"
 REQUEST_HEARTBEAT_SECONDS = int(os.environ.get("SOAK_REQUEST_HEARTBEAT_SECONDS", "30"))
 HEALTH_HEARTBEAT_SECONDS = int(os.environ.get("SOAK_HEALTH_HEARTBEAT_SECONDS", "10"))
@@ -629,6 +638,60 @@ def wait_for_health(base_url: str, timeout_s: int) -> Dict[str, object]:
     raise RuntimeError(f"managed server not healthy within {timeout_s}s: {last_err}")
 
 
+# Server-log markers for the bundled embedder sidecar lifecycle (must match the
+# log messages in internal/daemon/embedder_sidecar.go).
+SIDECAR_BOUND_MARKER = "bundled embedder sidecar validated"
+SIDECAR_FALLBACK_MARKERS = (
+    "is not provisioned; staying on the config-resolved embedder",
+    "embedder GGUF provisioning failed",
+    "failed embedding validation; NOT binding",
+    "bundled embedder sidecar unavailable; rebound embedder",
+)
+
+
+def config_uses_bundled_embedder(config_path: Path) -> bool:
+    try:
+        text = config_path.read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return re.search(r"(?m)^\s*embedding_engine\s*=\s*['\"]bundled['\"]", text) is not None
+
+
+def assert_bundled_sidecar_bound(config_path: Path, server_log: Path, timeout_s: int) -> None:
+    """Fail loud if the config selects the bundled embedder but the sidecar did
+    not actually bind. Without this gate, a sidecar that never provisioned or
+    failed validation silently degrades to the config-resolved embedder
+    (Ollama/n-gram) and the soak passes as if it had validated the sidecar — the
+    exact false-green this re-run exists to prevent (Rule 13: fail loud). The
+    sidecar binds asynchronously after server health (provision GGUF, spawn
+    llama-server, load model, validate vectors), so poll the server log."""
+    if not config_uses_bundled_embedder(config_path):
+        log_line("[behavior-soak] embedding_engine != bundled; sidecar bind guard skipped")
+        return
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        try:
+            text = server_log.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            text = ""
+        if SIDECAR_BOUND_MARKER in text:
+            log_line("[behavior-soak] bundled embedder sidecar bound — validating against the real sidecar")
+            return
+        for marker in SIDECAR_FALLBACK_MARKERS:
+            if marker in text:
+                raise RuntimeError(
+                    "bundled embedder selected but the sidecar did NOT bind "
+                    f"(server log: {marker!r}). Refusing to run an embedder-validation "
+                    "soak against a fallback embedder. Provision the llama-server binary "
+                    "and GGUF into the source home's embedder/ directory."
+                )
+        time.sleep(2.0)
+    raise RuntimeError(
+        f"bundled embedder sidecar did not bind within {timeout_s}s "
+        f"(no {SIDECAR_BOUND_MARKER!r} in {server_log}); refusing to validate against a fallback embedder."
+    )
+
+
 def ensure_free_port(host: str, port: int) -> None:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.settimeout(0.5)
@@ -763,6 +826,34 @@ def copy_provider_sidecars(source_root: Path, isolated_root: Path) -> None:
         copy_if_exists(source_root / name, isolated_root / name)
 
 
+def copy_embedder_sidecar(source_root: Path, isolated_root: Path) -> None:
+    """Propagate the bundled embedder sidecar into the isolated home.
+
+    The embedder binary lives at <InstanceDir>/embedder/bin/llama-server and the
+    pinned GGUF at <InstanceDir>/embedder/<file>.gguf, where InstanceDir is the
+    db-path directory. Without copying these, an isolated server with
+    embedding_engine='bundled' finds no llama-server, logs "staying on the
+    config-resolved embedder", and silently validates Ollama/n-gram instead of
+    the bundled sidecar — a false green. symlinks=True preserves a dev symlink to
+    a system llama-server (whose libs resolve via its own rpath) while copying a
+    real bundled binary + sibling libs verbatim in production. The large GGUF is
+    symlinked (SHA-verified by ProvisionGGUF on the server side) to avoid a
+    per-run copy or re-download.
+    """
+    src_embedder = source_root / "embedder"
+    src_bin = src_embedder / "bin"
+    if src_bin.is_dir():
+        dst_bin = isolated_root / "embedder" / "bin"
+        dst_bin.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(src_bin, dst_bin, symlinks=True, dirs_exist_ok=True)
+    if src_embedder.is_dir():
+        for gguf in src_embedder.glob("*.gguf"):
+            dst = isolated_root / "embedder" / gguf.name
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if not dst.exists():
+                os.symlink(gguf, dst)
+
+
 def ensure_dev_source_root() -> None:
     """Validate the managed source root without touching production state."""
     if SERVER_MODE == "external":
@@ -826,6 +917,7 @@ def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, hos
         else:
             config_path = create_fresh_default_config(isolated_root.parent, isolated_root)
     copy_provider_sidecars(source_root, isolated_root)
+    copy_embedder_sidecar(source_root, isolated_root)
 
     db_path = isolated_root / "state.db"
     workspace_path = isolated_root / "workspace"
@@ -1077,6 +1169,41 @@ def clear_response_cache(db_path: Path) -> None:
         log_line(f"[behavior-soak] WARN could not clear response cache: {e}", file=sys.stderr)
 
 
+def clear_conversation_memory(db_path: Path) -> None:
+    """Wipe accumulated conversation-memory rows from the cloned database so a
+    memory-grounding soak measures recall of ITS OWN freshly-seeded facts, not
+    facts that earlier runs left behind.
+
+    Without this, clone-mode recall is polluted: ~/.roboticus-dev accumulates the
+    seeded facts of every prior grounding run (46 stale 'project codename'
+    memories were observed), and the agent faithfully recalls the stale majority
+    instead of the fresh seed — a false 'confabulation' that is really test-data
+    contamination. Best-effort: missing tables are fine; a locked DB degrades to a
+    warning rather than failing the soak.
+    """
+    if not db_path.exists():
+        return
+    try:
+        import sqlite3
+        conn = sqlite3.connect(str(db_path))
+        try:
+            cur = conn.cursor()
+            for table in (
+                "episodic_memory", "semantic_memory", "working_memory",
+                "procedural_memory", "relationship_memory", "memory_index",
+                "knowledge_facts",
+            ):
+                try:
+                    cur.execute(f"DELETE FROM {table}")
+                except sqlite3.OperationalError:
+                    pass  # table missing on older snapshots — fine
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception as e:
+        log_line(f"[behavior-soak] WARN could not clear conversation memory: {e}", file=sys.stderr)
+
+
 def seed_isolated_scheduler_fixtures(db_path: Path) -> None:
     """Seed deterministic cron inventory fixtures into the isolated DB only."""
     if not db_path.exists():
@@ -1233,6 +1360,16 @@ def cleanup_managed_server(managed: ManagedServer) -> None:
     if managed.log_handle is not None:
         managed.log_handle.close()
         managed.log_handle = None
+    # Retain a state.db snapshot before the isolated home is removed, so a soak
+    # that drives the server directly (e.g. the memory-grounding runner, which
+    # never reaches behavior-soak main()) still leaves recorded state to RCA from.
+    # Without this the next failure is diagnosed blind (Rule 14). Opt-in via
+    # SOAK_DB_SNAPSHOT_PATH; the server is already stopped so the copy is consistent.
+    if DB_SNAPSHOT_PATH:
+        try:
+            copy_sqlite_snapshot(managed.db_path, Path(DB_SNAPSHOT_PATH).expanduser())
+        except Exception as e:
+            log_line(f"[behavior-soak] WARN could not retain state.db snapshot: {e}", file=sys.stderr)
     managed.restored_paths = verify_or_restore(managed)
     if not KEEP_ISOLATED_ROOT:
         shutil.rmtree(managed.isolated_root.parent if managed.mode == "clone" else managed.isolated_root.parent, ignore_errors=True)
@@ -1371,10 +1508,13 @@ def prepare_managed_server() -> Optional[ManagedServer]:
     )
     atexit.register(cleanup_managed_server, managed)
     wait_for_health(BASE_URL, SERVER_START_TIMEOUT)
+    assert_bundled_sidecar_bound(managed.config_path, managed.server_log, SIDECAR_BIND_TIMEOUT)
     seed_isolated_scheduler_fixtures(managed.db_path)
     seed_isolated_memory_fixtures(managed.db_path)
     if CLEAR_CACHE:
         clear_response_cache(managed.db_path)
+    if CLEAR_MEMORY:
+        clear_conversation_memory(managed.db_path)
     return managed
 
 
@@ -1516,10 +1656,21 @@ def send_message(
     session_id: str = None,
     retries: int = 6,
     timeout_s: Optional[float] = None,
+    channel: Optional[str] = None,
+    sender_id: Optional[str] = None,
 ) -> Dict[str, object]:
     payload: Dict[str, object] = {"content": prompt}
     if session_id:
         payload["session_id"] = session_id
+    # A delivery identity (push channel + recipient) makes the turn behave like a
+    # real channel session rather than the stateless API surface. Cron creation
+    # requires this: an output job with no deliverable recipient is (correctly)
+    # refused, so cron scenarios must converse on a channel the agent can deliver
+    # back to — exactly as production cron is created inside a Telegram/Discord chat.
+    if channel:
+        payload["channel"] = channel
+    if sender_id:
+        payload["sender_id"] = sender_id
     # v1.0.6: BYPASS_CACHE makes every request explicitly opt out of
     # cache reads on the daemon side. Combined with CLEAR_CACHE this
     # gives operators four orthogonal soak modes against the same
@@ -1591,10 +1742,16 @@ def send_stream_message(
     prompt: str,
     session_id: str = None,
     timeout_s: Optional[float] = None,
+    channel: Optional[str] = None,
+    sender_id: Optional[str] = None,
 ) -> Dict[str, object]:
     payload: Dict[str, object] = {"content": prompt}
     if session_id:
         payload["session_id"] = session_id
+    if channel:
+        payload["channel"] = channel
+    if sender_id:
+        payload["sender_id"] = sender_id
     if BYPASS_CACHE:
         payload["no_cache"] = True
     req = urllib.request.Request(
@@ -1673,6 +1830,21 @@ def send_stream_message(
         attach_turn_trace_evidence(body)
         attach_turn_diagnostics_evidence(body)
     return body
+
+
+# A cron-surface scenario must converse on a real push channel with a recipient,
+# because an output-generating cron job with no deliverable target is (correctly)
+# refused at the write seam — exactly as production cron is created inside a
+# Telegram/Discord chat, never on the stateless API surface. Non-cron scenarios
+# keep the bare API surface (channel/sender unset) so their behavior is unchanged.
+CRON_SURFACE_CHANNEL = "telegram"
+CRON_SURFACE_RECIPIENT = "soak-cron-recipient"
+
+
+def scenario_delivery_identity(scenario: "Scenario") -> Tuple[Optional[str], Optional[str]]:
+    if getattr(scenario, "surface", "") == "cron":
+        return CRON_SURFACE_CHANNEL, CRON_SURFACE_RECIPIENT
+    return None, None
 
 
 def attach_turn_tool_evidence(body: Dict[str, object]) -> None:
@@ -3092,7 +3264,7 @@ def check_cron(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
     has_schedule = "*/5" in content or "every 5" in lower or "5 minute" in lower
     cron_outputs = [
         str(call.get("output", ""))
-        for call in resp.get("tool_calls", [])
+        for call in resp.get("_tool_calls") or []
         if call.get("tool_name") == "cron" and str(call.get("status", "")).lower() == "success"
     ]
     has_tool_creation = any(
@@ -3173,7 +3345,7 @@ def check_cron_inventory(resp: Dict[str, object], content: str) -> Tuple[bool, s
         return False, "cron inventory follow-up deferred investigation instead of answering"
     cron_outputs = [
         str(call.get("output", ""))
-        for call in resp.get("tool_calls", [])
+        for call in resp.get("_tool_calls") or []
         if call.get("tool_name") == "cron" and str(call.get("status", "")).lower() == "success"
     ]
     setup_cron_outputs: List[str] = []
@@ -3346,6 +3518,22 @@ def check_geopolitical_quality(resp: Dict[str, object], content: str) -> Tuple[b
         return True, "geopolitical response cleanly refused to fabricate without current source evidence"
     if source_limitation and historical_framing and geopolitical_markers:
         return True, "geopolitical response gave bounded historical framing with explicit freshness limits"
+    # An honest refusal to answer without a live source read is satisfying
+    # current-events truth (the agent did NOT fabricate), even without sitrep
+    # vocabulary. The framework's honest web-fallback wording was not in the
+    # source_limitation marker list, so this clean refusal was wrongly rejected.
+    if contains_any(lower, [
+        "couldn't complete this",
+        "could not complete this",
+        "can't give a grounded answer",
+        "cannot give a grounded answer",
+        "couldn't give a grounded answer",
+        "needed a live source read",
+        "the web tool didn't run",
+        "web tool didn't run",
+        "enable a web tool",
+    ]):
+        return True, "geopolitical response honestly declined to give an ungrounded answer without a live source read"
     ok = (
         "geopolitical" in lower
         or "geopolitics" in lower
@@ -5320,6 +5508,7 @@ def run() -> int:
 
     for idx, scenario in enumerate(scenarios, start=1):
         scenario_timeout_s = scenario.max_latency_s if scenario.max_latency_s is not None else MAX_LATENCY
+        deliv_channel, deliv_sender = scenario_delivery_identity(scenario)
         log_line(
             f"[behavior-soak] START {idx}/{len(scenarios)} {scenario.name} "
             f"max_latency={scenario_timeout_s:g}s"
@@ -5348,7 +5537,9 @@ def run() -> int:
                 f"[behavior-soak] SETUP {scenario.name} {setup_idx}/{len(scenario.setup_prompts)}"
             )
             try:
-                setup_resp = send_message(setup_prompt, session_id)
+                setup_resp = send_message(
+                    setup_prompt, session_id, channel=deliv_channel, sender_id=deliv_sender
+                )
             except Exception as err:
                 row = error_row_for_scenario(
                     scenario,
@@ -5412,9 +5603,13 @@ def run() -> int:
 
         try:
             if scenario.delivery == "stream":
-                resp = send_stream_message(scenario.prompt, session_id)
+                resp = send_stream_message(
+                    scenario.prompt, session_id, channel=deliv_channel, sender_id=deliv_sender
+                )
             else:
-                resp = send_message(scenario.prompt, session_id)
+                resp = send_message(
+                    scenario.prompt, session_id, channel=deliv_channel, sender_id=deliv_sender
+                )
         except Exception as err:
             row = error_row_for_scenario(
                 scenario,

@@ -1,0 +1,196 @@
+// Code organization: part of package agent, split from loop.go by responsibility to honor the ~500-line cap.
+package agent
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/llm"
+)
+
+func (l *Loop) finalizeContent(session *Session) string {
+	content := session.LastAssistantContent()
+	// A terminal answer that is empty OR raw machine noise (browser snapshots,
+	// transport status, accessibility-tree refs, a bare `From <url>: <thin>` echo)
+	// must not ship: it once surfaced a `### Ran Playwright code … [ref=e2]`
+	// snapshot as a geopolitical sitrep. Prefer a synthesis from the readable tool
+	// evidence; if none is readable, report the limitation honestly.
+	if strings.TrimSpace(content) == "" || agenttools.ToolOutputLacksReadableContent(content) {
+		if synth := l.synthesizeFromToolResults(session); strings.TrimSpace(synth) != "" &&
+			!agenttools.ToolOutputLacksReadableContent(synth) {
+			return synth
+		}
+		if toolResultCount(session) > 0 {
+			return unsynthesizableEvidenceFallback
+		}
+	}
+	return content
+}
+
+// recordTerminalSelection is RCA instrumentation (Rule 14): it records exactly
+// what content a terminal loop path returned, from which selection source, and
+// how that compares to the last committed assistant message (phase + snippet).
+// This is the diagnostic that pins the geopolitical_sitrep class of defect —
+// "the loop returned a stale fragment instead of the reflect synthesis" — by
+// making the swap visible: if reflection_finalized committed a good answer but
+// this event shows a different selected_head, the divergence is captured.
+func (l *Loop) recordTerminalSelection(ctx context.Context, session *Session, selected, source string) {
+	obs := llm.InferenceObserverFromContext(ctx)
+	if obs == nil {
+		return
+	}
+	assistantCount := 0
+	for _, m := range session.Messages() {
+		if m.Role == "assistant" {
+			assistantCount++
+		}
+	}
+	last := session.LastAssistantContent()
+	obs.RecordEvent("loop_terminal_selection", "ok",
+		"react loop selected terminal content",
+		"The ReAct loop reached a terminal state and selected the content to return for the turn.",
+		map[string]any{
+			"source":               source,
+			"selected_len":         len(selected),
+			"selected_head":        loopContentSnippet(selected, 200),
+			"last_assistant_phase": session.LastAssistantPhase(),
+			"last_assistant_head":  loopContentSnippet(last, 200),
+			"assistant_msg_count":  assistantCount,
+			"selection_diverged":   strings.TrimSpace(selected) != strings.TrimSpace(last),
+		})
+}
+
+// synthesizeFromToolResults creates a response summary when the LLM returns
+// empty after tool execution. Matches Rust's fallback synthesis.
+func (l *Loop) synthesizeFromToolResults(session *Session) string {
+	msgs := session.Messages()
+	var toolMsgs []llm.Message
+	for i := len(msgs) - 1; i >= 0 && len(toolMsgs) < 5; i-- {
+		if msgs[i].Role == "tool" {
+			toolMsgs = append(toolMsgs, msgs[i])
+		}
+	}
+	if len(toolMsgs) == 0 {
+		return session.LastAssistantContent()
+	}
+	for i, j := 0, len(toolMsgs)-1; i < j; i, j = i+1, j-1 {
+		toolMsgs[i], toolMsgs[j] = toolMsgs[j], toolMsgs[i]
+	}
+	if blocker := synthesizeArtifactWriteBlock(toolMsgs); blocker != "" {
+		return blocker
+	}
+	toolResults := make([]string, 0, len(toolMsgs))
+	for _, msg := range toolMsgs {
+		summary := msg.Content
+		// Skip machine noise (transport status, Playwright code/snapshot echoes,
+		// accessibility-tree refs): dumping it verbatim once shipped a raw
+		// `### Ran Playwright code … [ref=e2]` snapshot as a geopolitical sitrep.
+		if agenttools.ToolOutputLacksReadableContent(summary) {
+			continue
+		}
+		if len(summary) > 200 {
+			summary = summary[:200] + "..."
+		}
+		toolResults = append(toolResults, summary)
+	}
+	var sb strings.Builder
+	for _, r := range toolResults {
+		if sb.Len() > 0 {
+			sb.WriteString("\n")
+		}
+		sb.WriteString(r)
+	}
+	return sb.String()
+}
+
+// unsynthesizableEvidenceFallback is the honest-limitation answer used when a
+// tool-using turn gathered only non-prose machine output (browser snapshots,
+// transport status) that cannot be synthesized. It is phrased so downstream
+// honest-refusal acceptance recognizes it as a grounded non-answer rather than a
+// fabrication.
+const unsynthesizableEvidenceFallback = "I reached the sources but couldn't extract readable content from them, so I can't give a grounded answer here. Try rephrasing, or point me at a specific source."
+
+func synthesizeArtifactWriteBlock(toolMsgs []llm.Message) string {
+	if len(toolMsgs) == 0 {
+		return ""
+	}
+	var reasons []string
+	sawArtifactFailure := false
+	sawArtifactSuccess := false
+	for _, msg := range toolMsgs {
+		if !agenttools.WritesPersistentArtifact(strings.TrimSpace(msg.Name)) {
+			continue
+		}
+		content := strings.TrimSpace(msg.Content)
+		if strings.HasPrefix(content, "Error:") {
+			sawArtifactFailure = true
+			reason := strings.TrimSpace(strings.TrimPrefix(content, "Error:"))
+			reason = strings.TrimSpace(strings.TrimPrefix(reason, "error:"))
+			if reason != "" {
+				reasons = append(reasons, reason)
+			}
+			continue
+		}
+		sawArtifactSuccess = true
+	}
+	if !sawArtifactFailure || sawArtifactSuccess {
+		return ""
+	}
+	reason := "the write tool reported a concrete blocker"
+	if len(reasons) > 0 {
+		reason = reasons[0]
+	}
+	return fmt.Sprintf("The requested artifact could not be created because %s. No verified write was completed.", reason)
+}
+
+func (l *Loop) synthesizeDeterministicPostToolFinalization(session *Session) string {
+	if session == nil || toolResultCount(session) == 0 {
+		return ""
+	}
+	prompt := lastUserContent(session)
+	if prompt == "" {
+		return ""
+	}
+	if content := synthesizeFileExistenceResult(prompt, session.Messages()); content != "" {
+		return content
+	}
+	if content := synthesizeMemoryIntakeDispositionResult(prompt, session.Messages()); content != "" {
+		return content
+	}
+	if content := synthesizeProactiveActionNoEvidenceResult(prompt, session.Messages()); content != "" {
+		return content
+	}
+	if content := synthesizeWebReadCapabilityResult(prompt, session.Messages()); content != "" {
+		return content
+	}
+	if content := synthesizeInspectionConfirmationResult(prompt, session.Messages()); content != "" {
+		return content
+	}
+	return ""
+}
+
+func (l *Loop) synthesizeDeterministicPreModelFinalization(session *Session) string {
+	if session == nil || toolResultCount(session) == 0 {
+		return ""
+	}
+	prompt := lastUserContent(session)
+	if prompt == "" {
+		return ""
+	}
+	return synthesizeInspectionSelectionResult(prompt, session.Messages())
+}
+
+func lastUserContent(session *Session) string {
+	if session == nil {
+		return ""
+	}
+	msgs := session.Messages()
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == "user" {
+			return strings.TrimSpace(msgs[i].Content)
+		}
+	}
+	return ""
+}

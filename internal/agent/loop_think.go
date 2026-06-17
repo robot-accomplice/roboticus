@@ -1,0 +1,241 @@
+// Code organization: part of package agent, split from loop.go by responsibility to honor the ~500-line cap.
+package agent
+
+import (
+	"context"
+	"fmt"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"strings"
+
+	"github.com/rs/zerolog/log"
+)
+
+func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
+	l.mu.Lock()
+	prevState := l.state
+	// Only increment turnCount on actual transitions TO thinking state,
+	// not on every think() call — prevents 2-3x inflation (#41).
+	if prevState == StateThinking || prevState == StateReflecting {
+		l.turnCount++
+	}
+	turn := l.turnCount
+	maxTurns := l.config.MaxTurns
+	l.mu.Unlock()
+
+	// Hard max turn enforcement (#42): return error instead of just logging.
+	if turn > maxTurns {
+		log.Warn().Str("session", session.ID).Int("max_turns", maxTurns).Msg("ReAct loop hit max turn limit")
+		return ActionFinish, core.NewError(ErrMaxTurns, fmt.Sprintf("exceeded max turns (%d)", maxTurns))
+	}
+
+	// Build context-aware request (continuation trailing-overlay layering
+	// is documented on buildThinkRequest).
+	req := l.buildThinkRequest(ctx, session)
+	logThinkRequest(turn, session, req)
+
+	resp, err := l.llm.Complete(ctx, req)
+	if err != nil {
+		return ActionFinish, core.WrapError(core.ErrLLM, "thinking failed", err)
+	}
+
+	// Sanitize model output: HMAC boundary verification + L4 injection scan.
+	// Matches Rust's sanitize_model_output pipeline.
+	resp.Content = SanitizeModelOutput(resp.Content, l.config.BoundarySecret, l.injection)
+	l.applyTextFallbackToolCalls(ctx, req, resp)
+
+	route := routeForInferenceOutcome(req.Model, resp.Provider, resp.Model)
+	logThinkResponse(turn, session, route, resp)
+
+	placeholderOnly := isPlaceholderAssistantContent(resp.Content)
+	promissoryOnly := isPromissoryAssistantContent(resp.Content)
+	nonTerminalFiller := placeholderOnly || (promissoryOnly && isDirectExecutionTurn(session))
+	toolResultsSeen := toolResultCount(session)
+	if l.detectSameRouteNoProgress(route, resp, nonTerminalFiller, toolResultsSeen) {
+		return l.terminateSameRouteNoProgress(ctx, session, route, resp, placeholderOnly, nonTerminalFiller, toolResultsSeen), nil
+	}
+	if nonTerminalFiller {
+		log.Warn().
+			Str("session", session.ID).
+			Int("turn", turn).
+			Int("tool_calls", len(resp.ToolCalls)).
+			Str("finish_reason", resp.FinishReason).
+			Msg("suppressing non-terminal filler assistant content")
+	}
+
+	// Tool-call turns still need an assistant message in history for call
+	// correlation, but placeholder scaffolding must not leak into the session.
+	if len(resp.ToolCalls) > 0 {
+		content := resp.Content
+		if nonTerminalFiller {
+			content = ""
+		}
+		session.AddAssistantMessageWithReasoning(scrubControlSentinels(content), resp.ReasoningContent, resp.ToolCalls, "think")
+		return ActionAct, nil
+	}
+
+	if promissoryOnly && toolResultsSeen > 0 {
+		artifact := session.BuildContinuationArtifact(strings.TrimSpace(resp.Content), continuationInstruction)
+		session.SetContinuationArtifact(&artifact)
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("think_continues_execution", "warning",
+				"post-tool think returned promissory execution text",
+				"The normal think phase described a future execution step after tool evidence instead of finalizing, so the framework treated it as continuation state.",
+				map[string]any{
+					"source": "promissory_think",
+					"reason": strings.TrimSpace(resp.Content),
+				},
+			)
+		}
+		return ActionThink, nil
+	}
+
+	// Final placeholder-only content is malformed model output; retry instead of
+	// committing it to history or returning it to the user.
+	if nonTerminalFiller {
+		return ActionNoOp, nil
+	}
+
+	if continueNeeded, reason, details := reflectionMissingRequiredActionEvidence(session, resp.Content); continueNeeded {
+		artifact := session.BuildContinuationArtifact(reason, continuationInstruction)
+		session.SetContinuationArtifact(&artifact)
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("think_continues_execution", "warning",
+				"normal think still lacks required action proof",
+				"The pipeline required action-specific proof for this turn, but the normal think response tried to finalize before that proof existed.",
+				details,
+			)
+		}
+		return ActionThink, nil
+	}
+
+	// Add assistant response to session history.
+	//
+	// Defensive scrub: the line-aware detectContinueExecution lives in
+	// the reflect phase, not here. If the model nevertheless emits the
+	// sentinel during a normal think turn (e.g. a regression in prompt
+	// shaping), scrubControlSentinels strips it before persistence so
+	// the literal control token never reaches user-visible chat
+	// (R-AGENT-198).
+	session.AddAssistantMessageWithPhase(scrubControlSentinels(resp.Content), nil, "think")
+
+	// No tool calls — this is a final response.
+	return ActionFinish, nil
+}
+
+// buildThinkRequest constructs the think-phase LLM request, layering a
+// continuation brief as a trailing system overlay when present and applying
+// the artifact-write phase constraint.
+//
+// Working-memory / trailing-overlay: when a continuation artifact is present,
+// we layer the continuation brief as a TRAILING SYSTEM OVERLAY on top
+// of the full session history rather than replacing history with a
+// synthetic 2-message scaffold. Previously the continuation path
+// called BuildRequestWithMessages(session, continuation.Messages()),
+// which dropped every prior user/assistant/tool turn for the
+// duration of the continuation think — the model lost the original
+// user task and was answering a synthetic re-extraction of it
+// instead of the real conversation.
+//
+// Architecture-rule anchor: docs/architecture-rules-diagrams.md
+// §6.7 "ReAct Reflection Memory Layering". TOTOF / continuation are
+// a tighter action-request lens layered on top of conversation
+// memory, never a replacement.
+func (l *Loop) buildThinkRequest(ctx context.Context, session *Session) *llm.Request {
+	continuation := session.ConsumeContinuationArtifact()
+	var req *llm.Request
+	if continuation != nil {
+		overlay := []string{continuationInstruction, continuation.Render()}
+		req = l.context.BuildRequestWithTrailingSystemOverlay(session, overlay)
+	} else {
+		req = l.context.BuildRequest(session)
+	}
+	applyRequestControlsFromContext(ctx, req)
+	if phaseInstruction, constrained := constrainRequestToolsForArtifactWritePhase(session, req); constrained {
+		req.Messages = append(req.Messages, llm.Message{
+			Role:    "system",
+			Content: phaseInstruction,
+		})
+	}
+	return req
+}
+
+// logThinkRequest emits the turn-by-turn send-side instrumentation.
+//
+// v1.0.6: turn-by-turn instrumentation. Pre-v1.0.6 these log
+// lines existed at DEBUG level without content snippets, so an
+// operator watching live `roboticus serve` couldn't see WHICH
+// specific user message reached the model on a given turn.
+// That made the empty-prompt bug (where the user's request was
+// being silently dropped from the LLM context due to budget
+// underflow) invisible from the operator's perspective until the
+// behavioral soak surfaced it after months. Promoting these to
+// INFO with truncated content snippets means an operator
+// running serve can now grep "agent loop: send/recv" and
+// reconstruct the exact request/response of every turn — which
+// would have caught the empty-prompt bug on first reproduction.
+//
+// Snippet length cap: 200 chars on each end of the
+// representative content. Keeps log volume sane while
+// preserving enough text for operators to recognize the
+// scenario.
+func logThinkRequest(turn int, session *Session, req *llm.Request) {
+	lastUserSnippet := lastRoleSnippet(req.Messages, "user", 200)
+	lastSystemSnippet := lastRoleSnippet(req.Messages, "system", 100)
+	log.Info().
+		Int("turn", turn).
+		Str("session", session.ID).
+		Str("llm", routeForInferenceOutcome(req.Model, "", "")).
+		Int("tools_in_request", len(req.Tools)).
+		Int("messages", len(req.Messages)).
+		Str("model", req.Model).
+		Str("last_user", lastUserSnippet).
+		Str("last_system_prefix", lastSystemSnippet).
+		Msg("agent loop: sending LLM request")
+}
+
+// logThinkResponse emits the turn-by-turn receive-side instrumentation.
+func logThinkResponse(turn int, session *Session, route string, resp *llm.Response) {
+	respSnippet := resp.Content
+	if len(respSnippet) > 200 {
+		respSnippet = respSnippet[:200] + "…"
+	}
+	log.Info().
+		Int("turn", turn).
+		Str("session", session.ID).
+		Str("llm", route).
+		Str("provider", resp.Provider).
+		Int("tool_calls", len(resp.ToolCalls)).
+		Int("content_len", len(resp.Content)).
+		Str("finish_reason", resp.FinishReason).
+		Str("model", resp.Model).
+		Str("content_preview", respSnippet).
+		Msg("agent loop: LLM response received")
+}
+
+// terminateSameRouteNoProgress records the termination event and finalizes the
+// loop when the same route keeps producing no-progress responses. It returns
+// the Action the think phase should yield.
+func (l *Loop) terminateSameRouteNoProgress(ctx context.Context, session *Session, route string, resp *llm.Response, placeholderOnly, nonTerminalFiller bool, toolResultsSeen int) Action {
+	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+		obs.RecordEvent("loop_terminated", "error",
+			"terminated same-route no-progress churn",
+			"The framework stopped repeated same-route responses because they were not making progress.",
+			map[string]any{
+				"reason_code":       "same_route_no_progress",
+				"route":             route,
+				"response_skeleton": responseSkeleton(resp.Content, placeholderOnly),
+				"tool_results_seen": toolResultsSeen,
+				"repeat_threshold":  max(1, l.config.MaxSameRouteNoProgress),
+			},
+		)
+		obs.SetSummaryField("termination_cause", "same_route_no_progress")
+		obs.SetSummaryField("primary_diagnosis", "same_route_no_progress_churn")
+	}
+	l.terminate("loop terminated: same-route no-progress churn")
+	if nonTerminalFiller {
+		return ActionFinish
+	}
+	session.AddAssistantMessageWithPhase(scrubControlSentinels(resp.Content), nil, "think")
+	return ActionFinish
+}

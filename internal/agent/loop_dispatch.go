@@ -1,0 +1,301 @@
+// Code organization: part of package agent, split from loop.go by responsibility to honor the ~500-line cap.
+package agent
+
+import (
+	"context"
+	"strings"
+
+	"github.com/rs/zerolog/log"
+
+	"roboticus/internal/agent/policy"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+)
+
+func (l *Loop) enforceApprovalGate(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string) bool {
+	if l.approvals == nil {
+		return false
+	}
+	// Blocked tools are rejected outright; gated tools currently log a warning
+	// and proceed until the API/UX human-approval flow is wired through.
+	switch l.approvals.ClassifyTool(execToolName) {
+	case policy.ToolBlocked:
+		l.resetReadOnlyExploration()
+		output := policy.FormatBlockedToolResult(execToolName)
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("tool_call_blocked_by_approval", "error",
+				"tool call blocked by approval policy",
+				"The framework rejected a tool call because the operator listed the tool under approvals.blocked_tools.",
+				map[string]any{
+					"tool_call_id": tc.ID,
+					"tool_name":    execToolName,
+					"reason_code":  "tool_blocked",
+				},
+			)
+		}
+		l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, "blocked", true, 0)
+		log.Warn().Str("tool", execToolName).Str("session", session.ID).Msg("tool call blocked by approval classification")
+		return true
+	case policy.ToolGated:
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("tool_call_gated", "warning",
+				"gated tool executed without explicit approval",
+				"The framework executed a tool that was configured as gated. Until human-in-the-loop approvals are wired through the API layer, gated tools proceed with a warning so the operator sees the call in audit logs.",
+				map[string]any{
+					"tool_call_id": tc.ID,
+					"tool_name":    execToolName,
+					"reason_code":  "tool_gated",
+				},
+			)
+		}
+		log.Warn().Str("tool", execToolName).Str("session", session.ID).Msg("gated tool executed without explicit approval flow")
+	}
+	return false
+}
+
+func (l *Loop) enforceToolPolicy(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string) bool {
+	if l.policy == nil {
+		return false
+	}
+	decision := l.policy.EvaluateWithTools(&policy.ToolCallRequest{
+		ToolName:  execToolName,
+		Arguments: execArgs,
+		Authority: session.Authority,
+	}, l.tools)
+	if !decision.Denied() {
+		return false
+	}
+	l.resetReadOnlyExploration()
+	result := policy.FormatDeniedToolResult(execToolName, decision, session.Authority, session.SecurityClaim)
+	l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, result, "denied", true, 0)
+	log.Warn().Str("tool", execToolName).Str("reason", decision.Reason).Str("session", session.ID).Msg("tool call denied by policy")
+	return true
+}
+
+func (l *Loop) recordFailedToolTrace(callKey, execToolName string, toolDuration int64, err error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.failedCalls[callKey]++
+	l.traceEntries = append(l.traceEntries, ReactTraceEntry{
+		ToolName:      execToolName,
+		DurationMs:    toolDuration,
+		Success:       false,
+		ResultSummary: truncate(err.Error(), 120),
+		Source:        "builtin",
+	})
+}
+
+func (l *Loop) recordSuccessfulToolTrace(execToolName string, toolDuration int64, result *ToolResult) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.traceEntries = append(l.traceEntries, ReactTraceEntry{
+		ToolName:      execToolName,
+		DurationMs:    toolDuration,
+		Success:       true,
+		ResultSummary: truncate(result.Output, 120),
+		Source:        result.Source,
+	})
+}
+
+func (l *Loop) resolveExecutableToolName(ctx context.Context, session *Session, tc llm.ToolCall) string {
+	execToolName := tc.Function.Name
+	if canonicalName, changed := agenttools.CanonicalToolNameForSelectedSurface(tc.Function.Name, selectedToolNamesForTurnSurface(session)); changed {
+		execToolName = canonicalName
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("tool_call_name_alias_normalized", "info",
+				"tool-call name alias normalized before execution",
+				"The framework mapped a model-facing tool alias to the selected canonical tool before selected-surface enforcement.",
+				map[string]any{
+					"tool_call_id": tc.ID,
+					"requested":    tc.Function.Name,
+					"canonical":    execToolName,
+				},
+			)
+		}
+	}
+	if canonicalName, changed := agenttools.CanonicalSourceReadToolForExpectedURL(execToolName, selectedToolNamesForTurnSurface(session), session.ExpectedSourceURLs()); changed {
+		previousToolName := execToolName
+		execToolName = canonicalName
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("tool_call_source_read_tool_normalized", "info",
+				"direct URL source-read routed to canonical fetch tool",
+				"The framework mapped a source-read search call to the selected URL-fetching tool because the operator supplied an explicit source URL.",
+				map[string]any{
+					"tool_call_id": tc.ID,
+					"requested":    previousToolName,
+					"canonical":    execToolName,
+				},
+			)
+		}
+	}
+	return execToolName
+}
+
+// buildRequestToolsHook returns the request_tools hydration closure for a turn.
+// It resolves names against the full registry, appends matching defs to the
+// session's selected set (dedup, no drop), and reports unknown names. The next
+// BuildRequest reflects the grown set (ContextBuilder refreshes from the session).
+func buildRequestToolsHook(_ context.Context, session *Session, reg *ToolRegistry, _ *llm.EmbeddingClient) func([]string) ([]string, []string) {
+	return func(names []string) (loaded, unknown []string) {
+		current := session.SelectedToolDefs()
+		have := make(map[string]struct{}, len(current))
+		for _, d := range current {
+			have[d.Function.Name] = struct{}{}
+		}
+		for _, name := range names {
+			name = strings.TrimSpace(name)
+			// Resolve bare names (e.g. browser_navigate) to the unique registered
+			// namespaced MCP tool (mcp__playwright__browser_navigate). Returns ""
+			// when unknown or ambiguous, so we never hydrate the wrong tool.
+			canonical := reg.ResolveName(name)
+			if canonical == "" {
+				unknown = append(unknown, name)
+				continue
+			}
+			if _, dup := have[canonical]; !dup {
+				current = append(current, reg.DefFor(canonical))
+				have[canonical] = struct{}{}
+			}
+			loaded = append(loaded, canonical)
+		}
+		session.SetSelectedToolDefs(current)
+		return loaded, unknown
+	}
+}
+
+func (l *Loop) buildToolContext(session *Session) *ToolContext {
+	return &ToolContext{
+		SessionID:              session.ID,
+		AgentID:                session.AgentID,
+		AgentName:              session.AgentName,
+		Workspace:              session.Workspace,
+		PathAnchor:             singleInspectionRoot(session),
+		DestinationRoot:        session.DestinationTargetRoot(),
+		ExpectedArtifactPaths:  session.ExpectedArtifactPaths(),
+		ExpectedSourceURLs:     session.ExpectedSourceURLs(),
+		AllowedPaths:           session.AllowedPaths,
+		ProtectedReadOnlyPaths: session.SourceArtifacts(),
+		Channel:                session.Channel,
+		RecipientID:            session.ReplyRecipient,
+		Store:                  db.QuerierOrNil(l.store),
+	}
+}
+
+func (l *Loop) normalizeToolExecutionArgs(ctx context.Context, session *Session, tc llm.ToolCall, execToolName string, tctx *ToolContext, normFactory *agenttools.NormalizationFactory) (string, bool) {
+	callNorm := normFactory.NormalizeToolCall(agenttools.ToolCallNormalizationInput{
+		ToolName:      execToolName,
+		RawArguments:  tc.Function.Arguments,
+		RequestModel:  "",
+		ResponseModel: "",
+		Provider:      "",
+	})
+	switch callNorm.Disposition {
+	case agenttools.NormalizationQualifiedTransform:
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("tool_call_normalized", "warning",
+				"tool-call arguments normalized before execution",
+				"The framework repaired malformed tool-call arguments before executing the tool.",
+				map[string]any{
+					"tool_call_id":  tc.ID,
+					"tool_name":     execToolName,
+					"transformer":   callNorm.Transformer,
+					"fidelity":      string(callNorm.Fidelity),
+					"disposition":   string(callNorm.Disposition),
+					"original_args": tc.Function.Arguments,
+				},
+			)
+		}
+	case agenttools.NormalizationTransformFailed, agenttools.NormalizationNoQualifiedTransformer:
+		l.resetReadOnlyExploration()
+		output := "[Tool " + execToolName + " rejected]: malformed structured arguments could not be normalized before execution"
+		if callNorm.Reason != "" {
+			output += " (" + callNorm.Reason + ")"
+		}
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("tool_call_normalization_failed", "error",
+				"tool-call arguments were rejected before execution",
+				"The framework blocked a malformed tool call because it could not normalize the structured arguments safely.",
+				map[string]any{
+					"tool_call_id": tc.ID,
+					"tool_name":    execToolName,
+					"transformer":  callNorm.Transformer,
+					"fidelity":     string(callNorm.Fidelity),
+					"disposition":  string(callNorm.Disposition),
+					"reason":       callNorm.Reason,
+					"raw_args":     tc.Function.Arguments,
+				},
+			)
+		}
+		l.addToolResultAndRecord(ctx, session, tc, execToolName, tc.Function.Arguments, output, "invalid_arguments", true, 0)
+		return "", false
+	}
+
+	execArgs := callNorm.Arguments
+	if execArgs == "" {
+		execArgs = tc.Function.Arguments
+	}
+	normalizers := []struct {
+		event           string
+		status          string
+		operatorSummary string
+		userSummary     string
+		normalize       func(string, string) (string, bool)
+	}{
+		{
+			event:           "tool_call_source_read_args_normalized",
+			status:          "info",
+			operatorSummary: "source-read tool arguments completed from operator URL",
+			userSummary:     "The framework filled a missing source-read target from the current turn's explicit operator-provided URL before policy evaluation and tool execution.",
+			normalize:       tctx.NormalizeSourceReadArguments,
+		},
+		{
+			event:           "tool_call_artifact_write_args_normalized",
+			status:          "warning",
+			operatorSummary: "artifact-write tool arguments normalized before execution",
+			userSummary:     "The framework repaired a malformed artifact-write argument shape using the current turn's operator-specified destination before policy evaluation and tool execution.",
+			normalize:       tctx.NormalizeArtifactWriteArguments,
+		},
+		{
+			event:           "tool_call_path_alias_normalized",
+			status:          "info",
+			operatorSummary: "filesystem path alias normalized before policy",
+			userSummary:     "The framework canonicalized an operator-facing filesystem path alias to an allowed absolute path before policy evaluation and tool execution.",
+			normalize:       tctx.NormalizeAllowedFilesystemPathAliases,
+		},
+		{
+			event:           "tool_call_memory_recall_args_normalized",
+			status:          "info",
+			operatorSummary: "memory-recall query completed from current turn",
+			userSummary:     "The framework filled a missing memory-recall query from the current user request before policy evaluation and tool execution.",
+			normalize: func(toolName, args string) (string, bool) {
+				return normalizeMemoryRecallArgsFromSession(toolName, args, session)
+			},
+		},
+		{
+			event:           "tool_call_cron_alias_normalized",
+			status:          "info",
+			operatorSummary: "cron create arguments normalized from session context",
+			userSummary:     "The framework filled missing cron create fields from an explicit recent user-defined alias before policy evaluation and tool execution.",
+			normalize: func(toolName, args string) (string, bool) {
+				return normalizeCronCreateArgsFromSession(toolName, args, session)
+			},
+		},
+	}
+	for _, stage := range normalizers {
+		normalizedArgs, changed := stage.normalize(execToolName, execArgs)
+		if !changed {
+			continue
+		}
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent(stage.event, stage.status, stage.operatorSummary, stage.userSummary, map[string]any{
+				"tool_call_id":  tc.ID,
+				"tool_name":     execToolName,
+				"original_args": execArgs,
+				"normalized":    normalizedArgs,
+			})
+		}
+		execArgs = normalizedArgs
+	}
+	return execArgs, true
+}

@@ -71,7 +71,42 @@ const stopForceKillTimeout = 5 * time.Second
 //
 //  3. Idempotent fallback: if neither (1) nor (2) found a running
 //     daemon, return nil and log "not running."
+//
+// launchAgentInstalled reports whether a macOS user LaunchAgent plist for the
+// roboticus service is installed. Only meaningful on darwin; false elsewhere.
+func launchAgentInstalled() bool {
+	if runtime.GOOS != "darwin" {
+		return false
+	}
+	path, err := macOSUserLaunchAgentPath(ServiceConfig().Name)
+	if err != nil {
+		return false
+	}
+	_, statErr := os.Stat(path)
+	return statErr == nil
+}
+
 func controlStop(cfg *core.Config) error {
+	// A macOS LaunchAgent is installed with KeepAlive=true, so launchd relaunches
+	// the daemon (new PID) the instant a SIGTERM-induced exit happens — the
+	// PID-based signal path below can NEVER stop it. Bootout (unload the job)
+	// instead: that stops the daemon AND removes the KeepAlive relaunch. launchctl
+	// bootout terminates the job synchronously, so after it returns we just
+	// confirm the process is gone (a still-alive PID — e.g. a foreground `serve`
+	// running alongside the agent — gets a direct signal, now safe since launchd
+	// can no longer relaunch it).
+	if launchAgentInstalled() {
+		pidPath := PIDFilePath(cfg)
+		if err := stopViaServiceManager(cfg); err != nil {
+			return err
+		}
+		if pid, found, perr := ReadPIDFile(pidPath); perr == nil && found && pid > 0 && ProcessIsAlive(pid) {
+			return stopByPID(pid, pidPath)
+		}
+		_ = RemovePIDFile(pidPath)
+		return nil
+	}
+
 	pidPath := PIDFilePath(cfg)
 	pid, found, err := ReadPIDFile(pidPath)
 	if err != nil && found {

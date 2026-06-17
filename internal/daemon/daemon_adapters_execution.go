@@ -1,0 +1,345 @@
+// Code organization: part of package daemon, split from daemon_adapters.go (~500-line cap).
+package daemon
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/rs/zerolog/log"
+
+	"roboticus/internal/agent"
+	"roboticus/internal/agent/memory"
+	"roboticus/internal/agent/policy"
+	"roboticus/internal/agent/skills"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+	"roboticus/internal/pipeline"
+	"roboticus/internal/session"
+)
+
+// executorAdapter wraps the full agent loop deps → pipeline.ToolExecutor.
+//
+// v1.0.6: retriever and store were removed. Memory preparation is the
+// pipeline's responsibility (Stage 8.5); the executor just reads what
+// the pipeline wrote to the session. See buildAgentContext for details.
+//
+// v1.0.6 Rust-parity (tool_search port): embedClient + toolSearchCfg
+// added so buildAgentContext can do query-time tool pruning via
+// agenttools.SelectToolDefs instead of bulk-injecting the full
+// registry.
+type executorAdapter struct {
+	llmSvc          *llm.Service
+	store           *db.Store
+	tools           *agent.ToolRegistry
+	policy          *policy.Engine
+	approvals       *policy.ApprovalManager
+	injection       *agent.InjectionDetector
+	memMgr          *memory.Manager
+	embedClient     *llm.EmbeddingClient
+	toolSearchCfg   agenttools.ToolSearchConfig
+	promptConfig    agent.PromptConfig
+	budgetCfg       *core.ContextBudgetConfig
+	cacheCfg        *core.CacheConfig
+	maxTurnDuration time.Duration
+	toolRecorder    agent.ToolCallRecorder
+	skillNames      func() []string
+}
+
+func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (string, int, error) {
+	promptCfg := a.promptConfig
+	if a.skillNames != nil {
+		promptCfg.Skills = a.skillNames()
+	}
+	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg)
+	ctxBuilder.SetModelContextWindow(llm.ContextWindowForModel(a.llmSvc.Primary()))
+
+	loopCfg := agent.DefaultLoopConfig()
+	loopCfg.MaxLoopDuration = effectiveLoopDuration(a.maxTurnDuration, sess, loopCfg.MaxLoopDuration, a.llmSvc.ModelCallTimeout(a.llmSvc.Primary()))
+	// Output trust-boundary verification must use the SAME key that tagged the
+	// system prompt (promptCfg.BoundaryKey), or model output can't be checked
+	// against forged boundaries.
+	loopCfg.BoundarySecret = promptCfg.BoundaryKey
+	loop := agent.NewLoop(loopCfg, agent.LoopDeps{
+		LLM:       a.llmSvc,
+		Tools:     a.tools,
+		Recorder:  a.toolRecorder,
+		Policy:    a.policy,
+		Approvals: a.approvals,
+		Injection: a.injection,
+		Memory:    a.memMgr,
+		Context:   ctxBuilder,
+		Store:     a.store,
+	})
+
+	content, err := loop.Run(ctx, sess)
+	return content, loop.TurnCount(), err
+}
+
+func effectiveLoopDuration(configured time.Duration, sess *session.Session, fallback time.Duration, modelCallTimeout time.Duration) time.Duration {
+	duration := configured
+	if duration <= 0 {
+		duration = fallback
+	}
+	if duration <= 0 {
+		duration = 300 * time.Second
+	}
+	if minimum := minimumLoopDurationForTurn(sess); minimum > duration {
+		duration = minimum
+	}
+	// Floor the deadline by the model's own turn budget so a slow local model is
+	// not killed mid-call by a model-blind global budget (a single qwen3:14b
+	// inference can exceed the 90s AutonomyMaxTurnDurationSecs default). 0 means
+	// the model's provider is unknown — leave the configured budget alone.
+	if modelFloor := llm.TurnBudgetForCallTimeout(modelCallTimeout); modelFloor > duration {
+		duration = modelFloor
+	}
+	return duration
+}
+
+func minimumLoopDurationForTurn(sess *session.Session) time.Duration {
+	if sess == nil {
+		return 0
+	}
+	switch sess.TurnWeight() {
+	case string(pipeline.TurnWeightHeavy):
+		return 300 * time.Second
+	}
+	switch sess.TurnToolProfile() {
+	case string(pipeline.ToolProfileFocusedAuthoring),
+		string(pipeline.ToolProfileFocusedAnalysisAuthoring),
+		string(pipeline.ToolProfileFocusedSourceCode):
+		return 300 * time.Second
+	default:
+		return 0
+	}
+}
+
+type toolCallRecorderAdapter struct {
+	store *db.Store
+}
+
+func (a *toolCallRecorderAdapter) RecordToolExecution(ctx context.Context, rec agent.ToolExecutionRecord) error {
+	if a == nil || a.store == nil || rec.TurnID == "" {
+		return nil
+	}
+	repo := db.NewToolsRepository(a.store)
+	return repo.Record(ctx, db.ToolCallRow{
+		ID:         rec.TurnID + ":" + rec.ToolCallID,
+		TurnID:     rec.TurnID,
+		ToolName:   rec.ToolName,
+		Input:      rec.Input,
+		Output:     rec.Output,
+		Status:     rec.Status,
+		DurationMs: rec.DurationMs,
+	})
+}
+
+// nicknameAdapter wraps *llm.Service + *db.Store → pipeline.NicknameRefiner.
+//
+// APPROVED OFF-PIPELINE LLM CALLER: although this adapter is registered as a
+// pipeline refiner, its Refine call reaches llm.Complete DIRECTLY, bypassing
+// the guarded inference path — hence the exemption. Nickname refinement is a
+// cosmetic post-turn decoration (a short session title from the first user
+// message): not agent inference, no behavioral effect, no policy or guard-chain
+// requirements, and the direct call avoids guard overhead for a trivial
+// 20-token generation. See the off-pipeline LLM caller registry in ARCHITECTURE.md.
+type nicknameAdapter struct {
+	llm   *llm.Service
+	store *db.Store
+}
+
+func (a *nicknameAdapter) Refine(ctx context.Context, session *session.Session) {
+	// Find first user message to use as basis for title generation.
+	var firstUserMsg string
+	for _, m := range session.Messages() {
+		if m.Role == "user" {
+			firstUserMsg = m.Content
+			break
+		}
+	}
+	if firstUserMsg == "" {
+		return
+	}
+
+	// Truncate long messages for the prompt.
+	snippet := firstUserMsg
+	if len(snippet) > 200 {
+		snippet = snippet[:200]
+	}
+
+	req := &llm.Request{
+		Messages: []llm.Message{
+			{Role: "system", Content: "Generate a concise 2-4 word title for a conversation that starts with the following message. Respond with ONLY the title, no quotes or punctuation."},
+			{Role: "user", Content: snippet},
+		},
+		MaxTokens: 20,
+	}
+
+	resp, err := a.llm.Complete(ctx, req)
+	if err != nil {
+		log.Warn().Err(err).Str("session", session.ID).Msg("nickname refinement LLM call failed")
+		return
+	}
+
+	title := strings.TrimSpace(resp.Content)
+	if title == "" || len(title) > 60 {
+		return
+	}
+
+	_, err = a.store.ExecContext(ctx,
+		`UPDATE sessions SET nickname = ? WHERE id = ?`,
+		title, session.ID,
+	)
+	if err != nil {
+		log.Warn().Err(err).Str("session", session.ID).Msg("failed to update session nickname")
+	}
+}
+
+// skillAdapter bridges skills.Matcher → pipeline.SkillMatcher.
+type skillAdapter struct {
+	matcher *skills.Matcher
+	tools   *agent.ToolRegistry
+	store   *db.Store
+}
+
+func (a *skillAdapter) TryMatch(ctx context.Context, session *session.Session, content string) *pipeline.Outcome {
+	skill := a.matcher.Match(content)
+	if skill == nil {
+		return nil
+	}
+
+	switch skill.Type {
+	case skills.Instruction:
+		a.touchSkillUsage(ctx, skill.Name())
+		// Instruction skills return their body directly as the response.
+		return &pipeline.Outcome{
+			SessionID: session.ID,
+			Content:   skill.Body,
+		}
+	case skills.Structured:
+		return a.executeToolChain(ctx, session, skill, content)
+	}
+	return nil
+}
+
+// executeToolChain runs each step in a structured skill's tool chain sequentially,
+// passing the previous step's output as context to the next step via a params
+// substitution variable. Returns nil to fall through to inference if the skill
+// has no tool chain or the tool registry is unavailable.
+func (a *skillAdapter) executeToolChain(ctx context.Context, sess *session.Session, skill *skills.Skill, userInput string) *pipeline.Outcome {
+	chain := skill.Manifest.ToolChain
+	if len(chain) == 0 || a.tools == nil {
+		log.Debug().Str("skill", skill.Name()).Msg("structured skill has no tool chain or no tool registry; falling through to inference")
+		return nil
+	}
+
+	tctx := &agent.ToolContext{
+		SessionID: sess.ID,
+		AgentName: sess.AgentName,
+	}
+
+	var lastOutput string
+	for i, step := range chain {
+		tool := a.tools.Get(step.ToolName)
+		if tool == nil {
+			log.Warn().Str("tool", step.ToolName).Int("step", i).Str("skill", skill.Name()).Msg("tool not found in registry; aborting skill chain")
+			return &pipeline.Outcome{
+				SessionID: sess.ID,
+				Content:   fmt.Sprintf("Skill %q failed: tool %q not found (step %d)", skill.Name(), step.ToolName, i+1),
+			}
+		}
+
+		// Build params JSON: merge default params with dynamic substitutions.
+		params := a.buildParams(step.Params, userInput, lastOutput)
+
+		result, err := tool.Execute(ctx, params, tctx)
+		if err != nil {
+			log.Warn().Err(err).Str("tool", step.ToolName).Int("step", i).Str("skill", skill.Name()).Msg("tool chain step failed")
+			return &pipeline.Outcome{
+				SessionID: sess.ID,
+				Content:   fmt.Sprintf("Skill %q failed at step %d (%s): %v", skill.Name(), i+1, step.ToolName, err),
+			}
+		}
+
+		if result != nil {
+			lastOutput = result.Output
+		}
+	}
+
+	if lastOutput == "" {
+		lastOutput = fmt.Sprintf("Skill %q completed successfully.", skill.Name())
+	}
+	a.touchSkillUsage(ctx, skill.Name())
+
+	return &pipeline.Outcome{
+		SessionID: sess.ID,
+		Content:   lastOutput,
+	}
+}
+
+func (a *skillAdapter) touchSkillUsage(ctx context.Context, name string) {
+	if a == nil || a.store == nil || strings.TrimSpace(name) == "" {
+		return
+	}
+	if err := db.NewSkillsRepository(a.store).TouchSkillUsage(ctx, name); err != nil && !errors.Is(err, db.ErrNoRowsAffected) {
+		log.Debug().Err(err).Str("skill", name).Msg("skill usage touch failed")
+	}
+}
+
+// buildParams constructs a JSON params string for a tool invocation.
+// It substitutes {{input}} with the user's message and {{previous}} with the
+// output of the previous tool chain step.
+func (a *skillAdapter) buildParams(defaults map[string]string, userInput, previousOutput string) string {
+	if len(defaults) == 0 {
+		// No explicit params — pass the user input directly.
+		return userInput
+	}
+
+	resolved := make(map[string]string, len(defaults))
+	for k, v := range defaults {
+		v = strings.ReplaceAll(v, "{{input}}", userInput)
+		v = strings.ReplaceAll(v, "{{previous}}", previousOutput)
+		resolved[k] = v
+	}
+
+	data, err := json.Marshal(resolved)
+	if err != nil {
+		return userInput
+	}
+	return string(data)
+}
+
+// streamAdapter wraps agent context builder deps → pipeline.StreamPreparer.
+//
+// v1.0.6: retriever and store were removed. See executorAdapter note.
+// Also carries embedClient + toolSearchCfg for query-time tool
+// pruning (Rust parity: tool_search.rs).
+type streamAdapter struct {
+	llmSvc        *llm.Service
+	store         *db.Store
+	tools         *agent.ToolRegistry
+	embedClient   *llm.EmbeddingClient
+	toolSearchCfg agenttools.ToolSearchConfig
+	promptConfig  agent.PromptConfig
+	budgetCfg     *core.ContextBudgetConfig
+	cacheCfg      *core.CacheConfig
+	skillNames    func() []string
+}
+
+func (a *streamAdapter) PrepareStream(ctx context.Context, sess *session.Session) (*llm.Request, error) {
+	promptCfg := a.promptConfig
+	if a.skillNames != nil {
+		promptCfg.Skills = a.skillNames()
+	}
+	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg)
+	ctxBuilder.SetModelContextWindow(llm.ContextWindowForModel(a.llmSvc.Primary()))
+	req := ctxBuilder.BuildRequest(sess)
+	req.Stream = true
+	return req, nil
+}

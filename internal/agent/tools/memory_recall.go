@@ -241,19 +241,21 @@ func scanToMap(row *sql.Row, columns []string) (map[string]any, error) {
 // injected first (up to limit/3), then the remaining slots are filled with the
 // tier-priority top-N. This ensures the model sees relevant entries for the
 // current query, not just a static global top-N.
+// memoryIndexEntry is one row of the injected memory index.
+type memoryIndexEntry struct {
+	id       string
+	table    string
+	summary  string
+	category string
+}
+
 func BuildMemoryIndex(ctx context.Context, store *db.Store, limit int, query ...string) string {
 	if store == nil || limit <= 0 {
 		return ""
 	}
 
-	type indexEntry struct {
-		id       string
-		table    string
-		summary  string
-		category string
-	}
 	seen := make(map[string]struct{})
-	var entries []indexEntry
+	var entries []memoryIndexEntry
 
 	// Query-aware injection: if we have a query, FTS-match entries go first.
 	q := ""
@@ -261,111 +263,131 @@ func BuildMemoryIndex(ctx context.Context, store *db.Store, limit int, query ...
 		q = query[0]
 	}
 	if q != "" {
-		querySlots := limit / 3
-		if querySlots < 3 {
-			querySlots = 3
-		}
-
-		// Strategy 1: Search memory_index summaries directly (catches obsidian,
-		// semantic, and any tier regardless of FTS coverage).
-		likePattern := "%" + q + "%"
-		rows, err := store.QueryContext(ctx,
-			`SELECT id, source_table, summary, COALESCE(category, '')
-			 FROM memory_index
-			 WHERE confidence > 0.1
-			   AND source_table != 'system'
-			   `+activeMemoryIndexSourceFilter("memory_index")+`
-			   AND summary LIKE ?`+toolNoiseFilter()+`
-			 ORDER BY confidence DESC, created_at DESC
-			 LIMIT ?`, likePattern, querySlots)
-		if err == nil {
-			for rows.Next() {
-				var e indexEntry
-				if rows.Scan(&e.id, &e.table, &e.summary, &e.category) != nil {
-					continue
-				}
-				if _, dup := seen[e.id]; !dup {
-					seen[e.id] = struct{}{}
-					entries = append(entries, e)
-				}
-			}
-			_ = rows.Close()
-		}
-
-		// Strategy 2: FTS5 MATCH on memory_fts -> JOIN to memory_index
-		// (catches content matches not visible in the summary).
-		if len(entries) < querySlots {
-			ftsQuery := db.SanitizeFTSQuery(q)
-			if ftsQuery != "" {
-				remaining := querySlots - len(entries)
-				// After migration 037, memory_fts uses full table names matching memory_index.
-				rows, err = store.QueryContext(ctx,
-					`SELECT DISTINCT mi.id, mi.source_table, mi.summary, COALESCE(mi.category, '')
-					 FROM memory_fts fts
-					 JOIN memory_index mi ON mi.source_table = fts.source_table AND mi.source_id = fts.source_id
-					 WHERE memory_fts MATCH ?
-					   AND mi.confidence > 0.1
-					   AND mi.source_table != 'system'
-					   `+activeMemoryIndexSourceFilter("mi")+toolNoiseFilter()+`
-					 LIMIT ?`, ftsQuery, remaining)
-				if err == nil {
-					for rows.Next() {
-						var e indexEntry
-						if rows.Scan(&e.id, &e.table, &e.summary, &e.category) != nil {
-							continue
-						}
-						if _, dup := seen[e.id]; !dup {
-							seen[e.id] = struct{}{}
-							entries = append(entries, e)
-						}
-					}
-					_ = rows.Close()
-				}
-			}
-		}
+		entries = appendQueryMatchedIndexEntries(ctx, store, q, limit, seen, entries)
 	}
 
 	// Fill remaining slots with tier-priority top-N (Rust parity: top_entries).
-	remaining := limit - len(entries)
-	if remaining > 0 {
-		rows, err := store.QueryContext(ctx,
-			`SELECT id, source_table, summary, COALESCE(category, '') FROM memory_index
-			 WHERE confidence > 0.1
-			   AND source_table != 'system'
-			   `+activeMemoryIndexSourceFilter("memory_index")+toolNoiseFilter()+`
-			 ORDER BY
-			   CASE source_table
-			     WHEN 'semantic_memory' THEN 1
-			     WHEN 'semantic' THEN 1
-			     WHEN 'knowledge_facts' THEN 2
-			     WHEN 'learned_skills' THEN 3
-			     WHEN 'relationship_memory' THEN 4
-			     WHEN 'procedural_memory' THEN 5
-			     WHEN 'obsidian' THEN 6
-			     WHEN 'episodic_memory' THEN 7
-			     WHEN 'episodic' THEN 7
-			     ELSE 8
-			   END,
-			   confidence DESC, created_at DESC
-			 LIMIT ?`, remaining+10) // fetch extra to account for dedup
-		if err == nil {
-			for rows.Next() {
-				var e indexEntry
-				if rows.Scan(&e.id, &e.table, &e.summary, &e.category) != nil {
-					continue
-				}
-				if _, dup := seen[e.id]; !dup {
-					seen[e.id] = struct{}{}
-					entries = append(entries, e)
-					if len(entries) >= limit {
-						break
-					}
-				}
-			}
-			_ = rows.Close()
-		}
+	entries = appendTierPriorityIndexEntries(ctx, store, limit, seen, entries)
+
+	return renderMemoryIndex(entries)
+}
+
+// appendQueryMatchedIndexEntries adds query-aware FTS/summary matches ahead of
+// the tier-priority fill, deduplicating against seen.
+func appendQueryMatchedIndexEntries(ctx context.Context, store *db.Store, q string, limit int, seen map[string]struct{}, entries []memoryIndexEntry) []memoryIndexEntry {
+	querySlots := limit / 3
+	if querySlots < 3 {
+		querySlots = 3
 	}
 
+	// Strategy 1: Search memory_index summaries directly (catches obsidian,
+	// semantic, and any tier regardless of FTS coverage).
+	likePattern := "%" + q + "%"
+	rows, err := store.QueryContext(ctx,
+		`SELECT id, source_table, summary, COALESCE(category, '')
+		 FROM memory_index
+		 WHERE confidence > 0.1
+		   AND source_table != 'system'
+		   `+activeMemoryIndexSourceFilter("memory_index")+`
+		   AND summary LIKE ?`+toolNoiseFilter()+`
+		 ORDER BY confidence DESC, created_at DESC
+		 LIMIT ?`, likePattern, querySlots)
+	if err == nil {
+		for rows.Next() {
+			var e memoryIndexEntry
+			if rows.Scan(&e.id, &e.table, &e.summary, &e.category) != nil {
+				continue
+			}
+			if _, dup := seen[e.id]; !dup {
+				seen[e.id] = struct{}{}
+				entries = append(entries, e)
+			}
+		}
+		_ = rows.Close()
+	}
+
+	// Strategy 2: FTS5 MATCH on memory_fts -> JOIN to memory_index
+	// (catches content matches not visible in the summary).
+	if len(entries) < querySlots {
+		ftsQuery := db.SanitizeFTSQuery(q)
+		if ftsQuery != "" {
+			remaining := querySlots - len(entries)
+			// After migration 037, memory_fts uses full table names matching memory_index.
+			rows, err = store.QueryContext(ctx,
+				`SELECT DISTINCT mi.id, mi.source_table, mi.summary, COALESCE(mi.category, '')
+				 FROM memory_fts fts
+				 JOIN memory_index mi ON mi.source_table = fts.source_table AND mi.source_id = fts.source_id
+				 WHERE memory_fts MATCH ?
+				   AND mi.confidence > 0.1
+				   AND mi.source_table != 'system'
+				   `+activeMemoryIndexSourceFilter("mi")+toolNoiseFilter()+`
+				 LIMIT ?`, ftsQuery, remaining)
+			if err == nil {
+				for rows.Next() {
+					var e memoryIndexEntry
+					if rows.Scan(&e.id, &e.table, &e.summary, &e.category) != nil {
+						continue
+					}
+					if _, dup := seen[e.id]; !dup {
+						seen[e.id] = struct{}{}
+						entries = append(entries, e)
+					}
+				}
+				_ = rows.Close()
+			}
+		}
+	}
+	return entries
+}
+
+// appendTierPriorityIndexEntries fills remaining slots with tier-priority top-N
+// (Rust parity: top_entries), deduplicating against seen and capping at limit.
+func appendTierPriorityIndexEntries(ctx context.Context, store *db.Store, limit int, seen map[string]struct{}, entries []memoryIndexEntry) []memoryIndexEntry {
+	remaining := limit - len(entries)
+	if remaining <= 0 {
+		return entries
+	}
+	rows, err := store.QueryContext(ctx,
+		`SELECT id, source_table, summary, COALESCE(category, '') FROM memory_index
+		 WHERE confidence > 0.1
+		   AND source_table != 'system'
+		   `+activeMemoryIndexSourceFilter("memory_index")+toolNoiseFilter()+`
+		 ORDER BY
+		   CASE source_table
+		     WHEN 'semantic_memory' THEN 1
+		     WHEN 'semantic' THEN 1
+		     WHEN 'knowledge_facts' THEN 2
+		     WHEN 'learned_skills' THEN 3
+		     WHEN 'relationship_memory' THEN 4
+		     WHEN 'procedural_memory' THEN 5
+		     WHEN 'obsidian' THEN 6
+		     WHEN 'episodic_memory' THEN 7
+		     WHEN 'episodic' THEN 7
+		     ELSE 8
+		   END,
+		   confidence DESC, created_at DESC
+		 LIMIT ?`, remaining+10) // fetch extra to account for dedup
+	if err == nil {
+		for rows.Next() {
+			var e memoryIndexEntry
+			if rows.Scan(&e.id, &e.table, &e.summary, &e.category) != nil {
+				continue
+			}
+			if _, dup := seen[e.id]; !dup {
+				seen[e.id] = struct{}{}
+				entries = append(entries, e)
+				if len(entries) >= limit {
+					break
+				}
+			}
+		}
+		_ = rows.Close()
+	}
+	return entries
+}
+
+// renderMemoryIndex formats the collected entries into the injected index block.
+func renderMemoryIndex(entries []memoryIndexEntry) string {
 	if len(entries) == 0 {
 		return ""
 	}

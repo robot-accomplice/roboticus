@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"os/exec"
 	"sort"
 	"sync"
 
@@ -13,13 +14,31 @@ import (
 type ConnectionManager struct {
 	mu          sync.RWMutex
 	connections map[string]*Connection
+	// sandbox confines stdio child processes before they start. Nil leaves
+	// children unconfined (sandboxing disabled, or a test manager). Set via
+	// WithSandbox from core.Config.SandboxApplier at construction.
+	sandbox func(*exec.Cmd)
+}
+
+// ManagerOption configures a ConnectionManager at construction.
+type ManagerOption func(*ConnectionManager)
+
+// WithSandbox sets the confinement applier used for spawned stdio MCP servers.
+// Pass core.Config.SandboxApplier(); a nil applier (sandboxing disabled) is a
+// no-op, so callers need not branch on it.
+func WithSandbox(sandbox func(*exec.Cmd)) ManagerOption {
+	return func(m *ConnectionManager) { m.sandbox = sandbox }
 }
 
 // NewConnectionManager creates a new connection manager.
-func NewConnectionManager() *ConnectionManager {
-	return &ConnectionManager{
+func NewConnectionManager(opts ...ManagerOption) *ConnectionManager {
+	m := &ConnectionManager{
 		connections: make(map[string]*Connection),
 	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
 }
 
 // Connect establishes a connection to an MCP server based on config.
@@ -38,7 +57,7 @@ func (m *ConnectionManager) Connect(ctx context.Context, cfg McpServerConfig) er
 
 	switch cfg.Transport {
 	case "stdio":
-		conn, err = ConnectStdio(ctx, cfg.Name, cfg.Command, cfg.Args, cfg.Env)
+		conn, err = ConnectStdio(ctx, cfg.Name, cfg.Command, cfg.Args, cfg.Env, m.sandbox)
 	case "sse":
 		if cfg.URL == "" {
 			return fmt.Errorf("mcp: SSE transport requires a URL")

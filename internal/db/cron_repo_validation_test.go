@@ -23,16 +23,37 @@ func TestCreateJob_RejectsInertNoopPayload(t *testing.T) {
 	}
 }
 
-func TestValidateCronJobPayload(t *testing.T) {
-	if err := validateCronJobPayload(`{"action":"noop","task":"x"}`); err == nil {
+func TestValidateCronJobWriteInput_Noop(t *testing.T) {
+	if err := validateCronJobWriteInput(`{"action":"noop","task":"x"}`); err == nil {
 		t.Fatal("noop must be rejected")
 	}
-	if err := validateCronJobPayload(`{"action":"NoOp"}`); err == nil {
+	if err := validateCronJobWriteInput(`{"action":"NoOp","task":"x"}`); err == nil {
 		t.Fatal("noop is case-insensitive")
 	}
-	for _, ok := range []string{``, `{"task":"x"}`, `{"action":"agent_task","task":"x"}`, `not json`} {
-		if err := validateCronJobPayload(ok); err != nil {
+	for _, ok := range []string{``, `{"task":"x"}`, `{"action":"agent_task","task":"x"}`} {
+		if err := validateCronJobWriteInput(ok); err != nil {
 			t.Fatalf("payload %q should pass, got %v", ok, err)
 		}
+	}
+	if err := validateCronJobWriteInput(`not json`); err != nil {
+		t.Fatalf("non-JSON payload should pass shape guards, got %v", err)
+	}
+}
+
+// TestValidateCronJobWriteInput_DbFloorIsDeliveryAgnostic pins that the shared
+// db write floor is delivery-AGNOSTIC: an output-generating job with no delivery
+// is NOT rejected here. The delivery requirement is enforced unconditionally one
+// layer up, in cronstate.CreateJobRecord (so the agent/pipeline callers can
+// surface the rejection honestly instead of the db floor crashing the turn). The
+// no-op invariant (TestValidateCronJobWriteInput_Noop) remains here.
+func TestValidateCronJobWriteInput_DbFloorIsDeliveryAgnostic(t *testing.T) {
+	if err := validateCronJobWriteInput(`{"task":"Generate the daily security briefing"}`); err != nil {
+		t.Fatalf("the db floor must not reject a delivery-less output job (delivery is enforced at cronstate), got %v", err)
+	}
+	if !CronPayloadGeneratesOutput(`{"task":"x"}`) {
+		t.Fatal("a non-empty task generates output")
+	}
+	if CronPayloadGeneratesOutput(`{}`) {
+		t.Fatal("an empty payload (side-effect-only) generates no output")
 	}
 }

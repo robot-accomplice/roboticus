@@ -9,13 +9,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"roboticus/cmd/internal/cmdutil"
-	"roboticus/cmd/updatecmd"
 	"runtime"
 	"strings"
-	"time"
 
 	toml "github.com/pelletier/go-toml/v2"
-	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
@@ -45,8 +42,20 @@ var mechanicCmd = &cobra.Command{
 	Use:   "mechanic",
 	Short: "Agent install diagnostics and repair",
 	RunE: func(cmd *cobra.Command, args []string) error {
+		// --fix is an accepted synonym for --repair; either flag enables repair.
 		repair, _ := cmd.Flags().GetBool("repair")
+		if fix, _ := cmd.Flags().GetBool("fix"); fix {
+			repair = true
+		}
+		return runMechanic(repair)
+	},
+}
 
+// runMechanic runs the install diagnostics, performing repair side effects when
+// repair is true. The bare `fix`/`repair` subcommands call it with repair=true,
+// and the root command derives repair from its --repair/--fix flags.
+func runMechanic(repair bool) error {
+	{
 		cfg, err := cmdutil.LoadConfig()
 		if err != nil {
 			return err
@@ -86,10 +95,7 @@ var mechanicCmd = &cobra.Command{
 			}
 			return nil
 		}
-
-		restoreLogLevel := suppressMechanicInfoLogs()
 		store, err := db.Open(dbPath)
-		restoreLogLevel()
 		if err != nil {
 			return fmt.Errorf("failed to open database: %w", err)
 		}
@@ -97,284 +103,37 @@ var mechanicCmd = &cobra.Command{
 
 		ctx := context.Background()
 
-		// Schema version.
-		var version int
-		if err := store.QueryRowContext(ctx, `SELECT MAX(version) FROM schema_version`).Scan(&version); err == nil {
-			report["schema_version"] = version
-			if !jsonOut {
-				printMechanicAction(mechanicRepairAction{Name: "schema_version", Status: "healthy", Detail: fmt.Sprintf("%d", version)})
-			}
-		}
-
-		// Table row counts.
-		if !jsonOut {
-			printMechanicSection("Table row counts")
-		}
-		rowCounts := map[string]any{}
-		for _, t := range MemoryTypes {
-			var count int
-			query := fmt.Sprintf(`SELECT COUNT(*) FROM %s`, t) //nolint:gosec // table names are static constants
-			if err := store.QueryRowContext(ctx, query).Scan(&count); err == nil {
-				rowCounts[t] = count
-				if !jsonOut {
-					printMechanicAction(mechanicRepairAction{Name: t, Status: "healthy", Detail: fmt.Sprintf("%d row(s)", count)})
-				}
-			} else {
-				rowCounts[t] = map[string]string{"error": err.Error()}
-				if !jsonOut {
-					printMechanicAction(mechanicRepairAction{Name: t, Status: "failed", Detail: err.Error()})
-				}
-			}
-		}
-		report["table_counts"] = rowCounts
-
-		// Always run integrity check.
-		if !jsonOut {
-			printMechanicSection("Integrity check")
-		}
-		var integrityResult string
-		if err := store.QueryRowContext(ctx, `PRAGMA integrity_check`).Scan(&integrityResult); err != nil {
-			report["integrity_check"] = map[string]string{"status": "failed", "detail": err.Error()}
-			if !jsonOut {
-				printMechanicAction(mechanicRepairAction{Name: "database_integrity", Status: "failed", Detail: err.Error()})
-			}
-		} else {
-			report["integrity_check"] = map[string]string{"status": integrityResult}
-			if !jsonOut {
-				printMechanicAction(mechanicRepairAction{Name: "database_integrity", Status: "healthy", Detail: integrityResult})
-			}
-		}
+		runMechanicDiagnostics(ctx, store, report, jsonOut)
 
 		if repair {
-			// Consolidated database maintenance (formerly the `defrag` command):
-			// snapshot-safe integrity check, FTS rebuild, stale-data prune, vacuum.
-			// Routes through the running daemon when it is up (avoids a
-			// second-process write path that is itself a corruption vector).
-			if !jsonOut {
-				printMechanicSection("Database maintenance")
-			}
-			routedViaDaemon := runConsolidatedMaintenance(ctx, store, cfg, report, jsonOut)
-
-			if !jsonOut {
-				printMechanicSection("Database hygiene")
-			}
-
-			// When the maintenance routed through the daemon, the hygiene ran on
-			// the daemon's own connection — skip local writes so mechanic never
-			// writes to the live database from a second process while it is up.
-			if routedViaDaemon {
-				report["hygiene"] = map[string]any{"status": "routed", "routed_via": "daemon"}
-				if !jsonOut {
-					printMechanicAction(mechanicRepairAction{Name: "hygiene", Status: "healthy", Detail: "ran on the daemon (no second-process writes)"})
-				}
-			} else if hygiene, herr := store.RunHygiene(ctx, cfg.Mechanic.QuarantineRetentionDays, time.Now().UTC()); herr != nil {
-				report["hygiene"] = map[string]any{"status": "failed", "detail": herr.Error()}
-				if !jsonOut {
-					printMechanicAction(mechanicRepairAction{Name: "hygiene", Status: "failed", Detail: herr.Error()})
-				}
-			} else {
-				renderHygieneReport(report, hygiene, cfg.Mechanic.QuarantineRetentionDays, jsonOut)
-			}
-
-			deadCount, oldest, deadErr := db.NewRouteQueries(store).DeadLetterSummary(ctx)
-			if deadErr != nil {
-				report["dead_letters"] = map[string]any{"status": "failed", "detail": deadErr.Error()}
-				if !jsonOut {
-					printMechanicAction(mechanicRepairAction{Name: "dead_letters", Status: "failed", Detail: deadErr.Error()})
-				}
-			} else if deadCount > 0 {
-				detail := fmt.Sprintf("%d dead-letter item(s)", deadCount)
-				if oldest != "" {
-					detail += "; oldest " + oldest
-				}
-				report["dead_letters"] = map[string]any{"status": "needs_manual_action", "count": deadCount, "oldest_created_at": oldest}
-				if !jsonOut {
-					printMechanicAction(mechanicRepairAction{Name: "dead_letters", Status: "needs_manual_action", Detail: detail})
-				}
-			} else {
-				report["dead_letters"] = map[string]any{"status": "healthy", "count": deadCount, "oldest_created_at": oldest}
-				if !jsonOut {
-					printMechanicAction(mechanicRepairAction{Name: "dead_letters", Status: "healthy", Detail: "queue is empty"})
-				}
-			}
-
-			// Re-check after repair.
-			if !jsonOut {
-				printMechanicSection("Integrity recheck")
-			}
-			var result string
-			if err := store.QueryRowContext(ctx, `PRAGMA integrity_check`).Scan(&result); err != nil {
-				report["integrity_recheck"] = map[string]string{"status": "failed", "detail": err.Error()}
-				if !jsonOut {
-					printMechanicAction(mechanicRepairAction{Name: "database_integrity", Status: "failed", Detail: err.Error()})
-				}
-			} else {
-				report["integrity_recheck"] = map[string]string{"status": result}
-				if !jsonOut {
-					printMechanicAction(mechanicRepairAction{Name: "database_integrity", Status: "healthy", Detail: result})
-				}
-			}
-
-			localActions, localErr := repairLocalInstallLayout(cfg, cmdutil.EffectiveConfigPath(), true)
-			report["local_install_layout"] = localActions
-			if localErr != nil {
-				report["local_install_layout_error"] = localErr.Error()
-			}
-			if !jsonOut {
-				printMechanicSection("Local install layout")
-				for _, action := range localActions {
-					printMechanicAction(action)
-				}
-			}
-
-			toolchainActions := repairToolchainHelpers(ctx, !jsonOut && isInteractiveStdin())
-			report["toolchain_helpers"] = toolchainActions
-			if !jsonOut {
-				printMechanicSection("Toolchain helpers")
-				for _, action := range toolchainActions {
-					printMechanicAction(action)
-				}
-			}
-
-			repairSummary, cleanupErr := updatecmd.RunInstallCleanup(ctx, cmdutil.EffectiveConfigPath(), cmdutil.Version)
-			report["install_cleanup"] = repairSummary
-			if cleanupErr != nil {
-				report["install_cleanup_error"] = cleanupErr.Error()
-			}
-			if !jsonOut {
-				printMechanicSection("Install cleanup")
-				for _, action := range repairSummary.Actions {
-					printMechanicAction(mechanicRepairAction{
-						Name:   action.Name,
-						Status: mechanicDisplayStatus(action.Status, action.Detail),
-						Detail: action.Detail,
-					})
-				}
-			}
+			runMechanicRepairPhase(ctx, store, cfg, report, jsonOut)
 		}
 
 		if jsonOut {
 			cmdutil.PrintJSON(report)
 		}
 		return nil
-	},
+	}
+}
+
+// newMechanicRepairCmd builds a bare subcommand (for example `mechanic fix` or
+// `mechanic repair`) that runs the same repair path as `mechanic --repair`.
+func newMechanicRepairCmd(use string) *cobra.Command {
+	return &cobra.Command{
+		Use:   use,
+		Short: "Run install diagnostics and repairs",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runMechanic(true)
+		},
+	}
 }
 
 func init() {
 	mechanicCmd.Flags().Bool("repair", false, "run VACUUM and integrity check")
+	mechanicCmd.Flags().Bool("fix", false, "alias for --repair")
 	mechanicCmd.AddCommand(newCheckCmd(false))
-}
-
-func printMechanicBanner(repair bool) {
-	theme := mechanicCLITheme()
-	fmt.Println()
-	printMechanicBannerArt(theme)
-	if repair {
-		fmt.Printf("  %s\n", theme.CLIMuted("Performing health checks and repairs..."))
-	}
-	fmt.Println()
-}
-
-func printMechanicBannerArt(theme *core.Theme) {
-	accent, reset := theme.Accent(), theme.Reset()
-	for _, line := range strings.Split(mechanicBannerArt, "\n") {
-		if line == "" {
-			fmt.Println()
-			continue
-		}
-		fmt.Println(accent + line + reset)
-	}
-}
-
-func printMechanicSection(title string) {
-	fmt.Printf("\n  %s\n\n", mechanicCLITheme().CLISectionTitle(title))
-}
-
-func printMechanicAction(action mechanicRepairAction) {
-	status := mechanicDisplayStatus(action.Status, action.Detail)
-	theme := mechanicCLITheme()
-	icon := mechanicStatusIcon(status)
-	name := theme.CLIFieldLabel(mechanicActionDisplayName(action.Name), mechanicActionNameWidth)
-	value := mechanicStatusText(status) + " " + action.Detail
-	fmt.Printf("  %s%s %s\n", icon, name, value)
-	if action.SuggestedCommand != "" {
-		fmt.Println(theme.CLIFieldLine("    ", "Suggested", action.SuggestedCommand, 12))
-	}
-}
-
-func mechanicActionDisplayName(name string) string {
-	switch name {
-	case "false_capability_denial_memories":
-		return "capability_denials"
-	case mechanicQuarantineRetentionAction:
-		return "quarantine_retention"
-	default:
-		return name
-	}
-}
-
-func mechanicDisplayStatus(status, detail string) string {
-	if status != "skipped" {
-		return status
-	}
-	lower := strings.ToLower(detail)
-	if strings.Contains(lower, "exists") ||
-		strings.Contains(lower, "already") ||
-		strings.Contains(lower, "no stale") ||
-		strings.Contains(lower, "no sensitive") ||
-		strings.Contains(lower, "permissions already tight") ||
-		strings.Contains(lower, "found ") {
-		return "healthy"
-	}
-	return status
-}
-
-func mechanicStatusIcon(status string) string {
-	theme := mechanicCLITheme()
-	switch status {
-	case "healthy":
-		return theme.IconOk()
-	case "repaired":
-		return theme.IconGear()
-	case "needs_manual_action":
-		return core.StatusHalfOpen
-	case "failed":
-		return core.StatusOpen
-	default:
-		return core.StatusNeutral
-	}
-}
-
-func mechanicStatusText(status string) string {
-	theme := mechanicCLITheme()
-	switch status {
-	case "healthy":
-		return theme.CLISuccess(status)
-	case "repaired":
-		return theme.CLIAccent(status)
-	case "needs_manual_action":
-		return theme.CLIWarn(status)
-	case "failed":
-		return theme.CLIError(status)
-	default:
-		return theme.CLIMuted(status)
-	}
-}
-
-func mechanicCLITheme() *core.Theme {
-	return core.ResolveTheme(
-		core.ParseColorMode(viper.GetString("color")),
-		core.ParseThemeVariant(viper.GetString("theme")),
-	)
-}
-
-func suppressMechanicInfoLogs() func() {
-	previous := zerolog.GlobalLevel()
-	if previous <= zerolog.InfoLevel {
-		zerolog.SetGlobalLevel(zerolog.WarnLevel)
-		return func() { zerolog.SetGlobalLevel(previous) }
-	}
-	return func() {}
+	mechanicCmd.AddCommand(newMechanicRepairCmd("repair"))
+	mechanicCmd.AddCommand(newMechanicRepairCmd("fix"))
 }
 
 func repairLocalInstallLayout(cfg core.Config, configPath string, repair bool) ([]mechanicRepairAction, error) {

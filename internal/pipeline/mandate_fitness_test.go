@@ -59,13 +59,15 @@ func TestMandate_ConnectorsDoNotContainPipelineLogic(t *testing.T) {
 	}
 }
 
-// readPipelineRunFiles reads and concatenates pipeline.go and pipeline_run_stages.go.
-// Run() delegates to stage methods in pipeline_run_stages.go, so architecture checks
-// must cover both files to see all stage BeginSpan calls.
+// readPipelineRunFiles reads and concatenates every non-test pipeline source
+// file. Run() delegates to stage methods that are split across pipeline.go,
+// pipeline_run.go, and the pipeline_run_stages*.go siblings (~500-line cap), so
+// architecture checks must cover the whole package to see all stage BeginSpan
+// calls and pipeline-owned logic regardless of which sibling holds them.
 func readPipelineRunFiles(t *testing.T) string {
 	t.Helper()
 	var combined strings.Builder
-	for _, name := range []string{"pipeline.go", "pipeline_run_stages.go"} {
+	for _, name := range pipelineFiles() {
 		data, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatalf("read %s: %v", name, err)

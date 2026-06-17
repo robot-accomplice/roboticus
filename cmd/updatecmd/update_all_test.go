@@ -18,6 +18,7 @@ import (
 	"strings"
 	"testing"
 
+	"roboticus/internal/update"
 	"roboticus/testutil"
 )
 
@@ -65,7 +66,7 @@ func TestParseChecksumFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	checksums, err := parseChecksumFile(tmp)
+	checksums, err := update.ParseChecksumFile(tmp)
 	if err != nil {
 		t.Fatalf("parseChecksumFile: %v", err)
 	}
@@ -87,7 +88,7 @@ func TestVerifyChecksum_Match(t *testing.T) {
 	h := sha256.Sum256(data)
 	expected := hex.EncodeToString(h[:])
 
-	if err := verifyChecksum(tmp, expected); err != nil {
+	if err := update.VerifyChecksum(tmp, expected); err != nil {
 		t.Fatalf("verifyChecksum should pass: %v", err)
 	}
 }
@@ -99,7 +100,7 @@ func TestVerifyChecksum_Mismatch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := verifyChecksum(tmp, "0000000000000000000000000000000000000000000000000000000000000000")
+	err := update.VerifyChecksum(tmp, "0000000000000000000000000000000000000000000000000000000000000000")
 	if err == nil {
 		t.Fatal("expected checksum mismatch error")
 	}
@@ -251,6 +252,25 @@ func TestVoiceRuntimeAssetNameUsesCurrentPlatform(t *testing.T) {
 	}
 	if !strings.HasSuffix(name, ".tar.gz") {
 		t.Fatalf("voice runtime asset = %q, want .tar.gz", name)
+	}
+}
+
+func TestEmbedderRuntimeAssetNameUsesCurrentPlatform(t *testing.T) {
+	// Must match release.yml's roboticus-embedder-<ver>-<os>-<arch> and the
+	// installers, or upgrade/install can't find the asset.
+	name := embedderRuntimeAssetName("v1.2.0")
+	if !strings.HasPrefix(name, "roboticus-embedder-1.2.0-") {
+		t.Fatalf("embedder runtime asset name = %q, want versioned embedder artifact", name)
+	}
+	if !strings.Contains(name, runtime.GOOS+"-"+runtime.GOARCH) {
+		t.Fatalf("embedder runtime asset name = %q, missing current platform %s/%s", name, runtime.GOOS, runtime.GOARCH)
+	}
+	wantExt := ".tar.gz"
+	if runtime.GOOS == "windows" {
+		wantExt = ".zip"
+	}
+	if !strings.HasSuffix(name, wantExt) {
+		t.Fatalf("embedder runtime asset = %q, want suffix %q", name, wantExt)
 	}
 }
 
@@ -461,7 +481,7 @@ func TestPerformUpdate_ChecksumMismatch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := verifyChecksum(tmp, wrongHash)
+	err := update.VerifyChecksum(tmp, wrongHash)
 	if err == nil {
 		t.Fatal("expected checksum mismatch")
 	}

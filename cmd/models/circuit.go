@@ -89,26 +89,40 @@ func printBreakerStatus(data any) {
 		cmdutil.PrintJSON(data)
 		return
 	}
-	breakers, ok := payload["breakers"].(map[string]any)
+	// BreakerStatus serializes "breakers" as an array of provider status objects
+	// (llm.ProviderStatus), not a map.
+	breakers, ok := payload["breakers"].([]any)
 	if !ok {
 		cmdutil.PrintJSON(data)
 		return
 	}
 	rows := make([][]string, 0, len(breakers))
-	for provider, raw := range breakers {
-		state := "unknown"
-		failures := ""
-		if entry, ok := raw.(map[string]any); ok {
-			if value, ok := entry["state"].(string); ok && value != "" {
-				state = value
-			}
-			if value, ok := entry["failures"].(float64); ok {
-				failures = fmt.Sprintf("%.0f", value)
+	anyUnfunded := false
+	for _, raw := range breakers {
+		entry, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		provider, _ := entry["name"].(string)
+		health, _ := entry["health_state"].(string)
+		if health == "" {
+			health = "unknown"
+		}
+		funding := "ok"
+		if tripped, _ := entry["credit_tripped"].(bool); tripped {
+			anyUnfunded = true
+			funding = "unfunded — paused"
+			if probing, _ := entry["credit_probing"].(bool); probing {
+				funding = "unfunded — retrying"
 			}
 		}
-		rows = append(rows, []string{provider, state, failures})
+		rows = append(rows, []string{provider, health, funding})
 	}
-	cmdutil.OutputTable([]string{"provider", "state", "failures"}, rows)
+	cmdutil.OutputTable([]string{"provider", "health", "funding"}, rows)
+	if anyUnfunded {
+		fmt.Println("\nA provider is out of credits and has been paused; other models are handling requests. " +
+			"Top up its account and roboticus retries it within ~1h, or run `roboticus circuit reset <provider>` to restore it immediately.")
+	}
 }
 
 func commandContext(cmd *cobra.Command) context.Context {

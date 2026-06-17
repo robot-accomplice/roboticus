@@ -51,7 +51,7 @@ func Decompose(query string) []Subgoal {
 		log.Debug().Int("subgoals", len(subgoals)).Str("query", query).
 			Msg("decomposer: compound query split into subgoals")
 	} else {
-		log.Debug().Int("subgoals", len(subgoals)).Str("query", query[:80]+"...").
+		log.Debug().Int("subgoals", len(subgoals)).Str("query", safeUTF8Truncate(query, 80)+"...").
 			Msg("decomposer: compound query split into subgoals")
 	}
 

@@ -340,6 +340,7 @@ Budget percentages control how much of the context window is allocated to each m
 | `semantic_budget` | float | `15.0` | % allocated to semantic memory (structured knowledge). |
 | `procedural_budget` | float | `10.0` | % allocated to procedural memory (tool statistics). |
 | `relationship_budget` | float | `10.0` | % allocated to relationship memory (entity tracking). |
+| `embedding_engine` | string | `bundled` | Which backend computes the embedding vectors used for memory recall and semantic search. `bundled` runs roboticus's own built-in local engine (a daemon-supervised `llama.cpp` process serving `nomic-embed-text` on loopback — no external dependency, runs offline). Any other value (`ollama`, `custom`, or an explicit `embedding_provider`) routes to that provider instead. New installs adopt `bundled`; an explicit selection always wins. |
 
 ```toml
 [memory]
@@ -348,7 +349,16 @@ episodic_budget = 25.0
 semantic_budget = 15.0
 procedural_budget = 10.0
 relationship_budget = 10.0
+# Built-in local embedder (default). Switch to an external provider with e.g.
+#   embedding_engine = "ollama"   (and configure it under [providers]).
+embedding_engine = "bundled"
 ```
+
+Since v1.2.0 the **bundled engine is the default**. Operators upgrading from an
+older install that still uses an external embedder get a one-time, plain-language
+notice on daemon start inviting them to switch; to do so, run
+`roboticus config set memory.embedding_engine bundled` and restart. Keeping the
+external setup requires no action — the notice does not repeat until the next update.
 
 ---
 

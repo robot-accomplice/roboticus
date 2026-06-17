@@ -237,14 +237,16 @@ func (t *HTTPFetchTool) Execute(ctx context.Context, params string, _ *Context) 
 		return nil, fmt.Errorf("reading response: %w", err)
 	}
 
-	output := fmt.Sprintf("Source URL: %s\nHTTP %d %s\nContent-Type: %s\nContent-Length: %d\n\n%s",
+	// Emit only grounding (URL + HTTP status) and the body — never raw transport
+	// headers, which a model fed them will template into its cited answer
+	// (ADV-WEB-TRANSPORT-LEAK). SanitizeWebReadOutput is the enforced invariant
+	// for every web-read tool; applied here as defense-in-depth too.
+	output := fmt.Sprintf("Source URL: %s\nHTTP %d %s\n\n%s",
 		resp.Request.URL.String(),
 		resp.StatusCode, resp.Status,
-		resp.Header.Get("Content-Type"),
-		len(body),
 		string(body),
 	)
-	return &Result{Output: output}, nil
+	return &Result{Output: SanitizeWebReadOutput(output)}, nil
 }
 
 func (t *HTTPFetchTool) httpClientForFetch(resolver hostResolver) *http.Client {

@@ -264,10 +264,14 @@ func readFetchResponse(c *imapConn, tag string) (header, body string, err error)
 			inHeader, inBody = false, false
 			continue
 		}
-		if inHeader {
+		// Cap accumulation: a huge (or malicious) message must not grow these
+		// buffers without bound before truncateBody runs. Once a buffer reaches
+		// the cap we stop appending but keep scanning, so the FETCH response is
+		// fully drained and the connection stays in sync for the next command.
+		if inHeader && headerBuf.Len() < MaxBodyBytes {
 			headerBuf.WriteString(text + "\n")
 		}
-		if inBody {
+		if inBody && bodyBuf.Len() < MaxBodyBytes {
 			bodyBuf.WriteString(text + "\n")
 		}
 	}

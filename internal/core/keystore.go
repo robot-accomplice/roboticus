@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/rs/zerolog/log"
 	"golang.org/x/crypto/argon2"
 )
 
@@ -46,6 +47,10 @@ type Keystore struct {
 	dirty       bool
 	audit       *auditLog           // audit trail (nil until first event)
 	fingerprint keystoreFingerprint // file fingerprint for change detection
+	// envWarned tracks secret names already warned about resolving from the
+	// environment instead of the encrypted keystore, so the warning fires once
+	// per name rather than on every Get. Lock-free, independent of mu.
+	envWarned sync.Map
 }
 
 // KeystoreConfig holds keystore initialization options.
@@ -182,8 +187,13 @@ func (ks *Keystore) Get(name string) (string, error) {
 		return val, nil
 	}
 
-	// Fallback to environment variable.
+	// Fallback to environment variable. This is a weaker path than the encrypted
+	// keystore (env vars leak to child processes and process listings), so make
+	// it visible — once per name to avoid log spam.
 	if val := os.Getenv(name); val != "" {
+		if _, warned := ks.envWarned.LoadOrStore(name, true); !warned {
+			log.Warn().Str("secret", name).Msg("keystore: resolved secret from environment variable, not the encrypted keystore — store it with `roboticus keystore set` for stronger protection")
+		}
 		return val, nil
 	}
 

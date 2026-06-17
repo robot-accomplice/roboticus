@@ -56,6 +56,13 @@ func TestKeystore_EnvFallback(t *testing.T) {
 	if val != "from-env" {
 		t.Errorf("got %q, want %q", val, "from-env")
 	}
+
+	// v1.2.0 audit M-4: the env fallback is a weaker path than the encrypted
+	// keystore, so it must be surfaced (once per name) instead of silent.
+	_, _ = ks.Get("TEST_ROBOTICUS_KEY") // second read must not re-warn
+	if _, warned := ks.envWarned.Load("TEST_ROBOTICUS_KEY"); !warned {
+		t.Error("env-fallback should record a one-time warning for the secret name")
+	}
 }
 
 func TestKeystore_SaveAndLoad(t *testing.T) {

@@ -1,0 +1,152 @@
+// Code organization: part of package pipeline, split from pipeline_run_stages.go (~500-line cap).
+package pipeline
+
+import (
+	"context"
+	"strings"
+
+	agentmemory "roboticus/internal/agent/memory"
+	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/llm"
+
+	"github.com/rs/zerolog/log"
+)
+
+// ── Stage 8: Authority resolution ──────────────────────────────────────
+
+func (p *Pipeline) stageAuthority(_ context.Context, pc *pipelineContext) {
+	pc.tr.BeginSpan("authority_resolution")
+	pc.secClaim = ResolveSecurityClaim(pc.cfg.AuthorityMode, pc.input.Claim)
+	if pc.threatCaution && pc.secClaim.Authority == core.AuthorityCreator {
+		pc.secClaim.Authority = core.AuthorityPeer
+		pc.secClaim.ThreatDowngraded = true
+		log.Warn().Str("session", pc.session.ID).Msg("authority reduced due to injection caution")
+	}
+	pc.session.Authority = pc.secClaim.Authority
+	pc.session.SecurityClaim = &pc.secClaim
+	pc.tr.Annotate("authority", pc.secClaim.Authority.String())
+	if len(pc.secClaim.Sources) > 0 {
+		sourceStrs := make([]string, len(pc.secClaim.Sources))
+		for i, s := range pc.secClaim.Sources {
+			sourceStrs[i] = s.String()
+		}
+		pc.tr.Annotate("claim_sources", strings.Join(sourceStrs, ","))
+	}
+	pc.tr.EndSpan("ok")
+}
+
+// ── Stage 8.5: Memory retrieval ────────────────────────────────────────
+
+func (p *Pipeline) stageMemoryRetrieval(ctx context.Context, pc *pipelineContext) {
+	retrievalStrat := DecideRetrievalStrategy(pc.synthesis, pc.session.TurnCount(), 2048)
+	if !pc.policy.AllowRetrieval {
+		retrievalStrat = RetrievalStrategy{
+			Strategy: "none",
+			Budget:   0,
+			Reason:   "turn envelope policy selected a lightweight first pass",
+		}
+	}
+
+	// Memory INDEX is the lightweight recall handle for retrieval-enabled turns.
+	// When the turn envelope explicitly disables retrieval, long-term memory
+	// handles must stay out of the prompt; otherwise stale prior episodes can
+	// steer a focused action surface away from the current request.
+	if pc.policy.AllowRetrieval && p.store != nil && !shouldKeepSocialTurnAmbientContextMinimal(pc.policy, pc.synthesis) {
+		index := agenttools.BuildMemoryIndex(ctx, p.store, 20, pc.content)
+		if index == "" {
+			index = "[Memory Index: No memories stored yet. " +
+				"Memories will accumulate as conversations continue. " +
+				"If the current turn still needs prior knowledge and no retrieved evidence answers it, " +
+				"use recall_memory(query) to check; otherwise be honest that you don't have stored memories about it yet.]"
+		}
+		pc.session.SetMemoryIndex(index)
+	}
+
+	if pc.policy.AllowRetrieval && p.retriever != nil {
+		if activeContext := retrieveActiveMemoryContext(ctx, p.retriever, pc.session.ID, 512); activeContext != "" {
+			pc.session.SetMemoryContext(activeContext)
+			pc.tr.Annotate(TraceNSRetrieval+".active_context", true)
+		}
+	}
+
+	if p.retriever != nil && retrievalStrat.Strategy != "none" {
+		pc.tr.BeginSpan("memory_retrieval")
+		// M3.2: attach the active trace recorder to ctx so memory tier
+		// methods can emit per-tier "retrieval.path.<tier>" annotations.
+		// TraceRecorder satisfies memory.RetrievalTracer structurally.
+		ctx = agentmemory.WithRetrievalTracer(ctx, pc.tr)
+		// v1.0.6 P2-C: attach a typed-evidence sink so the retriever
+		// hands back a structured view of the assembly. The verifier
+		// stage reads this instead of parsing the rendered memory text
+		// for "[Retrieved Evidence]", "[Gaps]", etc. markers. Nil-safe
+		// in every direction: retriever drops on empty assembly, verifier
+		// falls back to string parsing if no typed artifact landed.
+		evidenceSink := &agentmemory.EvidenceSink{}
+		ctx = agentmemory.WithEvidenceSink(ctx, evidenceSink)
+		pc.memoryBlock = p.retriever.Retrieve(ctx, pc.session.ID, pc.content, retrievalStrat.Budget)
+		if pc.memoryBlock != "" {
+			pc.session.SetMemoryContext(pc.memoryBlock)
+		}
+		if evidenceSink.Evidence != nil {
+			pc.session.SetVerificationEvidence(evidenceSink.Evidence)
+		}
+		fragmentCount := 0
+		if pc.memoryBlock != "" {
+			fragmentCount = strings.Count(pc.memoryBlock, "---") + 1
+		}
+
+		isSubagent, err := db.IsSubagentName(ctx, db.QuerierOrNil(p.store), pc.session.AgentID)
+		if err != nil {
+			log.Warn().Err(err).Str("agent_id", pc.session.AgentID).Msg("subagent role lookup failed during personality reinforcement check")
+		}
+
+		// Personality reinforcement on early turns (Rust parity) is reserved for
+		// the operator-facing orchestrator. Subagents are execution workers and
+		// should not receive persona reinforcement.
+		if pc.memoryBlock == "" && pc.session.TurnCount() <= 3 && !isSubagent {
+			personalityBoost := "[Identity Reinforcement] This is an early turn in the conversation. " +
+				"Your personality, voice, and behavioral directives from the system prompt are " +
+				"your PRIMARY guide for tone, style, and approach. Embody them fully — do not " +
+				"fall back to generic AI assistant behavior. Respond as the character defined in " +
+				"your system prompt, not as a generic helpful assistant."
+			pc.session.AddSystemMessage(personalityBoost)
+			pc.tr.Annotate("personality_boost", true)
+		}
+
+		AnnotateRetrievalStrategy(pc.tr, retrievalStrat.Strategy, retrievalStrat.Budget, fragmentCount)
+
+		// Enriched memory trace: tier breakdown and budget consumption.
+		tiersQueried := []string{retrievalStrat.Strategy}
+		hitsPerTier := map[string]int{retrievalStrat.Strategy: fragmentCount}
+		budgetConsumed := 0
+		if pc.memoryBlock != "" {
+			budgetConsumed = llm.EstimateTokens(pc.memoryBlock)
+			for _, tier := range []string{"episodic", "semantic", "working", "procedural"} {
+				count := strings.Count(pc.memoryBlock, "["+tier+"]")
+				if count > 0 {
+					if _, exists := hitsPerTier[tier]; !exists {
+						tiersQueried = append(tiersQueried, tier)
+					}
+					hitsPerTier[tier] = count
+				}
+			}
+		}
+		AnnotateMemoryTrace(pc.tr, tiersQueried, hitsPerTier, budgetConsumed)
+		pc.tr.Annotate(TraceNSRetrieval+".reason", retrievalStrat.Reason)
+		pc.tr.EndSpan("ok")
+	}
+}
+
+type activeMemoryRetriever interface {
+	RetrieveActiveContext(ctx context.Context, sessionID string, budget int) string
+}
+
+func retrieveActiveMemoryContext(ctx context.Context, retriever MemoryRetriever, sessionID string, budget int) string {
+	active, ok := retriever.(activeMemoryRetriever)
+	if !ok {
+		return ""
+	}
+	return active.RetrieveActiveContext(ctx, sessionID, budget)
+}

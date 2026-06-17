@@ -10,129 +10,6 @@ import (
 	"math"
 )
 
-// ── Structs ─────────────────────────────────────────────────────────────
-
-// AttributionDetail breaks down cost by component.
-type AttributionDetail struct {
-	Tokens int64   `json:"tokens"`
-	Cost   float64 `json:"cost"`
-	Pct    float64 `json:"pct"`
-}
-
-// CostAttribution attributes cost to system prompt, memories, and history.
-type CostAttribution struct {
-	SystemPrompt AttributionDetail `json:"system_prompt"`
-	Memories     AttributionDetail `json:"memories"`
-	History      AttributionDetail `json:"history"`
-}
-
-// CostMetrics captures cost breakdown for a model.
-type CostMetrics struct {
-	Total            float64         `json:"total"`
-	PerOutputToken   float64         `json:"per_output_token"`
-	EffectivePerTurn float64         `json:"effective_per_turn"`
-	CacheSavings     float64         `json:"cache_savings"`
-	CumulativeTrend  string          `json:"cumulative_trend"`
-	Attribution      CostAttribution `json:"attribution"`
-	WastedBudgetCost float64         `json:"wasted_budget_cost"`
-}
-
-// TrendMetrics tracks trend direction for key metrics.
-type TrendMetrics struct {
-	OutputDensity string `json:"output_density"`
-	CostPerTurn   string `json:"cost_per_turn"`
-	CacheHitRate  string `json:"cache_hit_rate"`
-}
-
-// MemoryImpact compares quality with and without memory.
-type MemoryImpact struct {
-	WithMemory    float64 `json:"with_memory"`
-	WithoutMemory float64 `json:"without_memory"`
-}
-
-// QualityMetrics captures quality assessment for a model.
-type QualityMetrics struct {
-	AvgGrade            float64            `json:"avg_grade"`
-	GradeCount          int64              `json:"grade_count"`
-	GradeCoverage       float64            `json:"grade_coverage"`
-	CostPerQualityPoint float64            `json:"cost_per_quality_point"`
-	ByComplexity        map[string]float64 `json:"by_complexity"`
-	MemoryImpact        MemoryImpact       `json:"memory_impact"`
-	Trend               string             `json:"trend"`
-}
-
-// ModelEfficiency aggregates efficiency metrics for a single model.
-type ModelEfficiency struct {
-	Model                string          `json:"model"`
-	TotalTurns           int64           `json:"total_turns"`
-	LastInvokedAt        string          `json:"last_invoked_at,omitempty"`
-	SuccessCount         int64           `json:"success_count"`
-	ErrorCount           int64           `json:"error_count"`
-	AvgOutputDensity     float64         `json:"avg_output_density"`
-	AvgBudgetUtilization float64         `json:"avg_budget_utilization"`
-	AvgMemoryROI         float64         `json:"avg_memory_roi"`
-	AvgSystemPromptWt    float64         `json:"avg_system_prompt_weight"`
-	CacheHitRate         float64         `json:"cache_hit_rate"`
-	ContextPressureRate  float64         `json:"context_pressure_rate"`
-	Cost                 CostMetrics     `json:"cost"`
-	Trend                TrendMetrics    `json:"trend"`
-	Quality              *QualityMetrics `json:"quality,omitempty"`
-}
-
-// TimeSeriesPoint is a single data point in the efficiency time series.
-type TimeSeriesPoint struct {
-	Bucket            string  `json:"bucket"`
-	Model             string  `json:"model"`
-	OutputDensity     float64 `json:"output_density"`
-	Cost              float64 `json:"cost"`
-	Turns             int64   `json:"turns"`
-	BudgetUtilization float64 `json:"budget_utilization"`
-	CachedCount       int64   `json:"cached_count"`
-}
-
-// EfficiencyTotals aggregates across all models.
-type EfficiencyTotals struct {
-	TotalCost          float64 `json:"total_cost"`
-	TotalCacheSavings  float64 `json:"total_cache_savings"`
-	TotalTurns         int64   `json:"total_turns"`
-	MostExpensiveModel string  `json:"most_expensive_model,omitempty"`
-	MostEfficientModel string  `json:"most_efficient_model,omitempty"`
-	BiggestCostDriver  string  `json:"biggest_cost_driver"`
-}
-
-// EfficiencyReport is the full efficiency analysis result.
-type EfficiencyReport struct {
-	Period     string                     `json:"period"`
-	Models     map[string]ModelEfficiency `json:"models"`
-	TimeSeries []TimeSeriesPoint          `json:"time_series"`
-	Totals     EfficiencyTotals           `json:"totals"`
-}
-
-// RecommendationModelStats captures per-model stats for user profile.
-type RecommendationModelStats struct {
-	Turns            int64    `json:"turns"`
-	AvgCost          float64  `json:"avg_cost"`
-	AvgQuality       *float64 `json:"avg_quality,omitempty"`
-	CacheHitRate     float64  `json:"cache_hit_rate"`
-	AvgOutputDensity float64  `json:"avg_output_density"`
-}
-
-// RecommendationUserProfile aggregates user behavior across sessions.
-type RecommendationUserProfile struct {
-	TotalSessions       int64                               `json:"total_sessions"`
-	TotalTurns          int64                               `json:"total_turns"`
-	TotalCost           float64                             `json:"total_cost"`
-	AvgQuality          *float64                            `json:"avg_quality,omitempty"`
-	GradeCoverage       float64                             `json:"grade_coverage"`
-	ModelsUsed          []string                            `json:"models_used"`
-	ModelStats          map[string]RecommendationModelStats `json:"model_stats"`
-	AvgSessionLength    float64                             `json:"avg_session_length"`
-	AvgTokensPerTurn    float64                             `json:"avg_tokens_per_turn"`
-	ToolSuccessRate     float64                             `json:"tool_success_rate"`
-	CacheHitRate        float64                             `json:"cache_hit_rate"`
-	MemoryRetrievalRate float64                             `json:"memory_retrieval_rate"`
-}
-
 // EfficiencyRepository computes efficiency analytics.
 type EfficiencyRepository struct {
 	q Querier
@@ -210,90 +87,13 @@ func (r *EfficiencyRepository) ComputeEfficiency(
 		modelArgs = append(modelArgs, modelFilter)
 	}
 
-	// Per-model aggregates.
-	// Normalize model names: combine "qwen3.5:35b" and "ollama/qwen3.5:35b" into one row.
-	mainSQL := `SELECT
-		CASE WHEN model NOT LIKE '%/%' AND provider != '' THEN provider || '/' || model ELSE model END AS norm_model,
-		COUNT(*) AS total_turns,
-		MAX(created_at) AS last_invoked_at,
-		AVG(CAST(tokens_out AS REAL) / NULLIF(tokens_in, 0)) AS avg_output_density,
-		SUM(cost) AS total_cost,
-		SUM(tokens_out) AS total_tokens_out,
-		SUM(tokens_in) AS total_tokens_in,
-		SUM(CASE WHEN cached = 1 THEN 1 ELSE 0 END) AS cached_count,
-		AVG(cost) AS avg_cost_per_turn
-	FROM inference_costs
-	WHERE created_at >= ` + cutoff + modelClause + `
-	GROUP BY norm_model
-	ORDER BY total_cost DESC`
-
-	args := make([]any, len(modelArgs))
-	copy(args, modelArgs)
-
-	rows, err := r.q.QueryContext(ctx, mainSQL, args...)
+	rawRows, err := r.queryModelRows(ctx, cutoff, modelClause, modelArgs)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
 
-	var rawRows []rawModelRow
-	for rows.Next() {
-		var rm rawModelRow
-		var avgOD, totalCost sql.NullFloat64
-		var tokOut, tokIn, cached sql.NullInt64
-		var avgCPT sql.NullFloat64
-		if err := rows.Scan(&rm.model, &rm.totalTurns, &rm.lastInvokedAt,
-			&avgOD, &totalCost, &tokOut, &tokIn, &cached, &avgCPT); err != nil {
-			return nil, err
-		}
-		rm.avgOutputDens = avgOD.Float64
-		rm.totalCost = totalCost.Float64
-		rm.totalTokensOut = tokOut.Int64
-		rm.totalTokensIn = tokIn.Int64
-		rm.cachedCount = cached.Int64
-		rm.avgCostPerTurn = avgCPT.Float64
-		rawRows = append(rawRows, rm)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	// Time-series (daily buckets).
-	tsSQL := `SELECT
-		strftime('%Y-%m-%d', created_at) AS bucket,
-		model,
-		AVG(CAST(tokens_out AS REAL) / NULLIF(tokens_in, 0)) AS output_density,
-		SUM(cost) AS cost,
-		COUNT(*) AS turns,
-		SUM(CASE WHEN cached = 1 THEN 1 ELSE 0 END) AS cached_count
-	FROM inference_costs
-	WHERE created_at >= ` + cutoff + modelClause + `
-	GROUP BY bucket, model
-	ORDER BY bucket`
-
-	tsArgs := make([]any, len(modelArgs))
-	copy(tsArgs, modelArgs)
-
-	tsRows, err := r.q.QueryContext(ctx, tsSQL, tsArgs...)
+	timeSeries, err := r.queryTimeSeries(ctx, cutoff, modelClause, modelArgs)
 	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = tsRows.Close() }()
-
-	var timeSeries []TimeSeriesPoint
-	for tsRows.Next() {
-		var pt TimeSeriesPoint
-		var od, cost sql.NullFloat64
-		var cached sql.NullInt64
-		if err := tsRows.Scan(&pt.Bucket, &pt.Model, &od, &cost, &pt.Turns, &cached); err != nil {
-			return nil, err
-		}
-		pt.OutputDensity = od.Float64
-		pt.Cost = cost.Float64
-		pt.CachedCount = cached.Int64
-		timeSeries = append(timeSeries, pt)
-	}
-	if err := tsRows.Err(); err != nil {
 		return nil, err
 	}
 
@@ -317,100 +117,7 @@ func (r *EfficiencyRepository) ComputeEfficiency(
 	}
 
 	for _, rm := range rawRows {
-		cacheHitRate := 0.0
-		if rm.totalTurns > 0 {
-			cacheHitRate = float64(rm.cachedCount) / float64(rm.totalTurns)
-		}
-		perOutputToken := 0.0
-		if rm.totalTokensOut > 0 {
-			perOutputToken = rm.totalCost / float64(rm.totalTokensOut)
-		}
-
-		inputFraction := 0.5
-		if rm.totalTokensIn+rm.totalTokensOut > 0 {
-			inputFraction = float64(rm.totalTokensIn) / float64(rm.totalTokensIn+rm.totalTokensOut)
-		}
-		cacheSavings := float64(rm.cachedCount) * rm.avgCostPerTurn * inputFraction
-
-		// Trends from time-series split.
-		pts := modelTS[rm.model]
-		trend := TrendMetrics{OutputDensity: "stable", CostPerTurn: "stable", CacheHitRate: "stable"}
-		if len(pts) >= 2 {
-			mid := len(pts) / 2
-			first, second := pts[:mid], pts[mid:]
-
-			avgSlice := func(slice []TimeSeriesPoint, f func(TimeSeriesPoint) float64) float64 {
-				if len(slice) == 0 {
-					return 0
-				}
-				sum := 0.0
-				for _, p := range slice {
-					sum += f(p)
-				}
-				return sum / float64(len(slice))
-			}
-
-			trend.OutputDensity = trendLabel(
-				avgSlice(first, func(p TimeSeriesPoint) float64 { return p.OutputDensity }),
-				avgSlice(second, func(p TimeSeriesPoint) float64 { return p.OutputDensity }))
-			trend.CostPerTurn = trendLabel(
-				avgSlice(first, func(p TimeSeriesPoint) float64 {
-					if p.Turns > 0 {
-						return p.Cost / float64(p.Turns)
-					}
-					return 0
-				}),
-				avgSlice(second, func(p TimeSeriesPoint) float64 {
-					if p.Turns > 0 {
-						return p.Cost / float64(p.Turns)
-					}
-					return 0
-				}))
-			trend.CacheHitRate = trendLabel(
-				avgSlice(first, func(p TimeSeriesPoint) float64 {
-					if p.Turns > 0 {
-						return float64(p.CachedCount) / float64(p.Turns)
-					}
-					return 0
-				}),
-				avgSlice(second, func(p TimeSeriesPoint) float64 {
-					if p.Turns > 0 {
-						return float64(p.CachedCount) / float64(p.Turns)
-					}
-					return 0
-				}))
-		}
-
-		// Attribution: without context_snapshots, attribute all input to history.
-		attribution := CostAttribution{
-			History: AttributionDetail{
-				Tokens: rm.totalTokensIn,
-				Cost:   rm.totalCost * inputFraction,
-				Pct:    100.0,
-			},
-		}
-
-		// Quality metrics from turn_feedback.
-		quality := r.computeQualityForModel(ctx, rm.model, cutoff, rm.totalTurns)
-
-		eff := ModelEfficiency{
-			Model:            rm.model,
-			TotalTurns:       rm.totalTurns,
-			LastInvokedAt:    rm.lastInvokedAt.String,
-			SuccessCount:     rm.totalTurns,
-			AvgOutputDensity: rm.avgOutputDens,
-			CacheHitRate:     cacheHitRate,
-			Cost: CostMetrics{
-				Total:            round6(rm.totalCost),
-				PerOutputToken:   round6(perOutputToken),
-				EffectivePerTurn: round6(rm.avgCostPerTurn),
-				CacheSavings:     round6(cacheSavings),
-				CumulativeTrend:  trend.CostPerTurn,
-				Attribution:      attribution,
-			},
-			Trend:   trend,
-			Quality: quality,
-		}
+		eff := r.buildModelEfficiency(ctx, rm, modelTS[rm.model], cutoff)
 
 		grandTotalCost += rm.totalCost
 		grandTotalTurns += rm.totalTurns
@@ -460,6 +167,219 @@ func (r *EfficiencyRepository) ComputeEfficiency(
 			BiggestCostDriver:  biggestCostDriver,
 		},
 	}, nil
+}
+
+// buildModelEfficiency assembles the ModelEfficiency record for a single raw
+// per-model aggregate row, including trend, attribution, and quality metrics.
+func (r *EfficiencyRepository) buildModelEfficiency(
+	ctx context.Context,
+	rm rawModelRow,
+	pts []TimeSeriesPoint,
+	cutoff string,
+) ModelEfficiency {
+	cacheHitRate := 0.0
+	if rm.totalTurns > 0 {
+		cacheHitRate = float64(rm.cachedCount) / float64(rm.totalTurns)
+	}
+	perOutputToken := 0.0
+	if rm.totalTokensOut > 0 {
+		perOutputToken = rm.totalCost / float64(rm.totalTokensOut)
+	}
+
+	inputFraction := 0.5
+	if rm.totalTokensIn+rm.totalTokensOut > 0 {
+		inputFraction = float64(rm.totalTokensIn) / float64(rm.totalTokensIn+rm.totalTokensOut)
+	}
+	cacheSavings := float64(rm.cachedCount) * rm.avgCostPerTurn * inputFraction
+
+	// Trends from time-series split.
+	trend := computeModelTrend(pts)
+
+	// Attribution: without context_snapshots, attribute all input to history.
+	attribution := CostAttribution{
+		History: AttributionDetail{
+			Tokens: rm.totalTokensIn,
+			Cost:   rm.totalCost * inputFraction,
+			Pct:    100.0,
+		},
+	}
+
+	// Quality metrics from turn_feedback.
+	quality := r.computeQualityForModel(ctx, rm.model, cutoff, rm.totalTurns)
+
+	return ModelEfficiency{
+		Model:            rm.model,
+		TotalTurns:       rm.totalTurns,
+		LastInvokedAt:    rm.lastInvokedAt.String,
+		SuccessCount:     rm.totalTurns,
+		AvgOutputDensity: rm.avgOutputDens,
+		CacheHitRate:     cacheHitRate,
+		Cost: CostMetrics{
+			Total:            round6(rm.totalCost),
+			PerOutputToken:   round6(perOutputToken),
+			EffectivePerTurn: round6(rm.avgCostPerTurn),
+			CacheSavings:     round6(cacheSavings),
+			CumulativeTrend:  trend.CostPerTurn,
+			Attribution:      attribution,
+		},
+		Trend:   trend,
+		Quality: quality,
+	}
+}
+
+// queryModelRows loads the per-model aggregate rows for the efficiency report.
+// Normalizes model names: combine "qwen3.5:35b" and "ollama/qwen3.5:35b" into one row.
+func (r *EfficiencyRepository) queryModelRows(
+	ctx context.Context,
+	cutoff, modelClause string,
+	modelArgs []any,
+) ([]rawModelRow, error) {
+	mainSQL := `SELECT
+		CASE WHEN model NOT LIKE '%/%' AND provider != '' THEN provider || '/' || model ELSE model END AS norm_model,
+		COUNT(*) AS total_turns,
+		MAX(created_at) AS last_invoked_at,
+		AVG(CAST(tokens_out AS REAL) / NULLIF(tokens_in, 0)) AS avg_output_density,
+		SUM(cost) AS total_cost,
+		SUM(tokens_out) AS total_tokens_out,
+		SUM(tokens_in) AS total_tokens_in,
+		SUM(CASE WHEN cached = 1 THEN 1 ELSE 0 END) AS cached_count,
+		AVG(cost) AS avg_cost_per_turn
+	FROM inference_costs
+	WHERE created_at >= ` + cutoff + modelClause + `
+	GROUP BY norm_model
+	ORDER BY total_cost DESC`
+
+	args := make([]any, len(modelArgs))
+	copy(args, modelArgs)
+
+	rows, err := r.q.QueryContext(ctx, mainSQL, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var rawRows []rawModelRow
+	for rows.Next() {
+		var rm rawModelRow
+		var avgOD, totalCost sql.NullFloat64
+		var tokOut, tokIn, cached sql.NullInt64
+		var avgCPT sql.NullFloat64
+		if err := rows.Scan(&rm.model, &rm.totalTurns, &rm.lastInvokedAt,
+			&avgOD, &totalCost, &tokOut, &tokIn, &cached, &avgCPT); err != nil {
+			return nil, err
+		}
+		rm.avgOutputDens = avgOD.Float64
+		rm.totalCost = totalCost.Float64
+		rm.totalTokensOut = tokOut.Int64
+		rm.totalTokensIn = tokIn.Int64
+		rm.cachedCount = cached.Int64
+		rm.avgCostPerTurn = avgCPT.Float64
+		rawRows = append(rawRows, rm)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return rawRows, nil
+}
+
+// queryTimeSeries loads daily-bucket time-series points for the efficiency report.
+func (r *EfficiencyRepository) queryTimeSeries(
+	ctx context.Context,
+	cutoff, modelClause string,
+	modelArgs []any,
+) ([]TimeSeriesPoint, error) {
+	tsSQL := `SELECT
+		strftime('%Y-%m-%d', created_at) AS bucket,
+		model,
+		AVG(CAST(tokens_out AS REAL) / NULLIF(tokens_in, 0)) AS output_density,
+		SUM(cost) AS cost,
+		COUNT(*) AS turns,
+		SUM(CASE WHEN cached = 1 THEN 1 ELSE 0 END) AS cached_count
+	FROM inference_costs
+	WHERE created_at >= ` + cutoff + modelClause + `
+	GROUP BY bucket, model
+	ORDER BY bucket`
+
+	tsArgs := make([]any, len(modelArgs))
+	copy(tsArgs, modelArgs)
+
+	tsRows, err := r.q.QueryContext(ctx, tsSQL, tsArgs...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tsRows.Close() }()
+
+	var timeSeries []TimeSeriesPoint
+	for tsRows.Next() {
+		var pt TimeSeriesPoint
+		var od, cost sql.NullFloat64
+		var cached sql.NullInt64
+		if err := tsRows.Scan(&pt.Bucket, &pt.Model, &od, &cost, &pt.Turns, &cached); err != nil {
+			return nil, err
+		}
+		pt.OutputDensity = od.Float64
+		pt.Cost = cost.Float64
+		pt.CachedCount = cached.Int64
+		timeSeries = append(timeSeries, pt)
+	}
+	if err := tsRows.Err(); err != nil {
+		return nil, err
+	}
+	return timeSeries, nil
+}
+
+// computeModelTrend derives output-density, cost-per-turn, and cache-hit-rate
+// trend labels by splitting a model's time-series points into halves.
+func computeModelTrend(pts []TimeSeriesPoint) TrendMetrics {
+	trend := TrendMetrics{OutputDensity: "stable", CostPerTurn: "stable", CacheHitRate: "stable"}
+	if len(pts) < 2 {
+		return trend
+	}
+
+	mid := len(pts) / 2
+	first, second := pts[:mid], pts[mid:]
+
+	avgSlice := func(slice []TimeSeriesPoint, f func(TimeSeriesPoint) float64) float64 {
+		if len(slice) == 0 {
+			return 0
+		}
+		sum := 0.0
+		for _, p := range slice {
+			sum += f(p)
+		}
+		return sum / float64(len(slice))
+	}
+
+	trend.OutputDensity = trendLabel(
+		avgSlice(first, func(p TimeSeriesPoint) float64 { return p.OutputDensity }),
+		avgSlice(second, func(p TimeSeriesPoint) float64 { return p.OutputDensity }))
+	trend.CostPerTurn = trendLabel(
+		avgSlice(first, func(p TimeSeriesPoint) float64 {
+			if p.Turns > 0 {
+				return p.Cost / float64(p.Turns)
+			}
+			return 0
+		}),
+		avgSlice(second, func(p TimeSeriesPoint) float64 {
+			if p.Turns > 0 {
+				return p.Cost / float64(p.Turns)
+			}
+			return 0
+		}))
+	trend.CacheHitRate = trendLabel(
+		avgSlice(first, func(p TimeSeriesPoint) float64 {
+			if p.Turns > 0 {
+				return float64(p.CachedCount) / float64(p.Turns)
+			}
+			return 0
+		}),
+		avgSlice(second, func(p TimeSeriesPoint) float64 {
+			if p.Turns > 0 {
+				return float64(p.CachedCount) / float64(p.Turns)
+			}
+			return 0
+		}))
+	return trend
 }
 
 // computeQualityForModel queries turn_feedback for quality metrics.
@@ -541,129 +461,4 @@ func (r *EfficiencyRepository) computeQualityForModel(
 		MemoryImpact:        MemoryImpact{},
 		Trend:               trend,
 	}
-}
-
-// ── BuildUserProfile ────────────────────────────────────────────────────
-
-// BuildUserProfile aggregates user behavior for recommendation engine.
-func (r *EfficiencyRepository) BuildUserProfile(
-	ctx context.Context,
-	period string,
-) (*RecommendationUserProfile, error) {
-	cutoff := cutoffExpr(period)
-
-	// Session stats.
-	var totalSessions int64
-	var avgSessionLength float64
-	_ = r.q.QueryRowContext(ctx,
-		`SELECT COUNT(*), COALESCE(AVG(msg_count), 0) FROM (
-		   SELECT s.id, COUNT(m.id) AS msg_count
-		   FROM sessions s
-		   LEFT JOIN session_messages m ON m.session_id = s.id
-		   WHERE s.created_at >= `+cutoff+`
-		   GROUP BY s.id
-		 )`).Scan(&totalSessions, &avgSessionLength)
-
-	// Inference cost stats.
-	var totalTurns int64
-	var totalCost, avgTokensPerTurn, cacheHitRate float64
-	_ = r.q.QueryRowContext(ctx,
-		`SELECT
-		   COUNT(*),
-		   COALESCE(SUM(cost), 0),
-		   COALESCE(AVG(tokens_in + tokens_out), 0),
-		   CASE WHEN COUNT(*) > 0
-		     THEN CAST(SUM(CASE WHEN cached = 1 THEN 1 ELSE 0 END) AS REAL) / COUNT(*)
-		     ELSE 0.0 END
-		 FROM inference_costs
-		 WHERE created_at >= `+cutoff).Scan(&totalTurns, &totalCost, &avgTokensPerTurn, &cacheHitRate)
-
-	// Per-model stats.
-	modelRows, err := r.q.QueryContext(ctx,
-		`SELECT
-		   CASE WHEN model NOT LIKE '%/%' AND provider != '' THEN provider || '/' || model ELSE model END AS model,
-		   COUNT(*) AS turns,
-		   AVG(cost) AS avg_cost,
-		   CASE WHEN COUNT(*) > 0
-		     THEN CAST(SUM(CASE WHEN cached = 1 THEN 1 ELSE 0 END) AS REAL) / COUNT(*)
-		     ELSE 0.0 END AS cache_rate,
-		   AVG(CAST(tokens_out AS REAL) / NULLIF(tokens_in, 0)) AS avg_density
-		 FROM inference_costs
-		 WHERE created_at >= `+cutoff+`
-		 GROUP BY 1
-		 ORDER BY turns DESC`)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = modelRows.Close() }()
-
-	var modelsUsed []string
-	modelStats := make(map[string]RecommendationModelStats)
-	for modelRows.Next() {
-		var model string
-		var turns int64
-		var avgCost, cacheRate float64
-		var avgDensity sql.NullFloat64
-		if err := modelRows.Scan(&model, &turns, &avgCost, &cacheRate, &avgDensity); err != nil {
-			continue
-		}
-		modelsUsed = append(modelsUsed, model)
-		modelStats[model] = RecommendationModelStats{
-			Turns:            turns,
-			AvgCost:          avgCost,
-			CacheHitRate:     cacheRate,
-			AvgOutputDensity: avgDensity.Float64,
-		}
-	}
-
-	// Tool success rate.
-	var toolSuccessRate float64
-	_ = r.q.QueryRowContext(ctx,
-		`SELECT CASE WHEN COUNT(*) > 0
-		   THEN CAST(SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) AS REAL) / COUNT(*)
-		   ELSE 1.0 END
-		 FROM tool_calls WHERE created_at >= `+cutoff).Scan(&toolSuccessRate)
-
-	// Quality from turn_feedback.
-	var gradedTurns int64
-	var avgQuality sql.NullFloat64
-	_ = r.q.QueryRowContext(ctx,
-		`SELECT COUNT(*), AVG(CAST(tf.grade AS REAL))
-		 FROM turn_feedback tf
-		 JOIN turns t ON t.id = tf.turn_id
-		 JOIN sessions s ON s.id = t.session_id
-		 WHERE s.created_at >= `+cutoff).Scan(&gradedTurns, &avgQuality)
-
-	gradeCoverage := 0.0
-	if totalTurns > 0 {
-		gradeCoverage = float64(gradedTurns) / float64(totalTurns)
-	}
-
-	// Memory retrieval rate.
-	memoryRetrievalRate := 0.5
-	_ = r.q.QueryRowContext(ctx,
-		`SELECT CASE WHEN COUNT(*) > 0
-		   THEN CAST(SUM(CASE WHEN memory_tokens > 0 THEN 1 ELSE 0 END) AS REAL) / COUNT(*)
-		   ELSE 0.5 END
-		 FROM context_snapshots WHERE created_at >= `+cutoff).Scan(&memoryRetrievalRate)
-
-	var qualityPtr *float64
-	if avgQuality.Valid {
-		qualityPtr = &avgQuality.Float64
-	}
-
-	return &RecommendationUserProfile{
-		TotalSessions:       totalSessions,
-		TotalTurns:          totalTurns,
-		TotalCost:           totalCost,
-		AvgQuality:          qualityPtr,
-		GradeCoverage:       gradeCoverage,
-		ModelsUsed:          modelsUsed,
-		ModelStats:          modelStats,
-		AvgSessionLength:    avgSessionLength,
-		AvgTokensPerTurn:    avgTokensPerTurn,
-		ToolSuccessRate:     toolSuccessRate,
-		CacheHitRate:        cacheHitRate,
-		MemoryRetrievalRate: memoryRetrievalRate,
-	}, nil
 }

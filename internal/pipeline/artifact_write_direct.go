@@ -8,6 +8,7 @@ import (
 
 	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/core"
+	"roboticus/internal/db"
 )
 
 type directArtifactWriteIntent struct {
@@ -96,7 +97,7 @@ func (p *Pipeline) stageArtifactWriteDirect(ctx context.Context, pc *pipelineCon
 		DestinationRoot:       pc.session.DestinationTargetRoot(),
 		ExpectedArtifactPaths: pc.session.ExpectedArtifactPaths(),
 		AllowedPaths:          pc.session.AllowedPaths,
-		Store:                 p.store,
+		Store:                 db.QuerierOrNil(p.store),
 	}
 	input := mustJSON(map[string]string{"path": intent.Path, "content": content})
 	start := time.Now()
@@ -125,7 +126,7 @@ func (p *Pipeline) stageArtifactWriteDirect(ctx context.Context, pc *pipelineCon
 	out := fmt.Sprintf("Created `%s` with the exact content you specified (typed artifact-write proof recorded).", intent.Path)
 	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
 	p.storeTurnDiagnostics(ctx, pc.dr)
-	p.persistDirectAssistantMessage(ctx, pc.session, out)
+	// Assistant reply is persisted centrally in Run via persistDirectStageReply.
 	p.tasks.Complete(pc.taskID)
 	return p.guardOutcome(pc.cfg, pc.session, &Outcome{
 		SessionID: pc.session.ID,
