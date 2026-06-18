@@ -70,6 +70,30 @@ func skillEnabledFlag(t *testing.T, store *db.Store, name string) int {
 	return enabled
 }
 
+// insertLearnedSkill inserts a learned_skills row directly for the test.
+func insertLearnedSkill(t *testing.T, store *db.Store, id, name string, priority, successCount int, memoryState string) {
+	t.Helper()
+	_, err := store.ExecContext(context.Background(),
+		`INSERT INTO learned_skills (id, name, priority, success_count, memory_state)
+		 VALUES (?, ?, ?, ?, ?)`,
+		id, name, priority, successCount, memoryState)
+	if err != nil {
+		t.Fatalf("insert learned skill %s: %v", name, err)
+	}
+}
+
+// learnedSkillState reads the memory_state for a learned skill by name.
+func learnedSkillState(t *testing.T, store *db.Store, name string) string {
+	t.Helper()
+	row := store.QueryRowContext(context.Background(),
+		`SELECT memory_state FROM learned_skills WHERE name = ?`, name)
+	var state string
+	if err := row.Scan(&state); err != nil {
+		t.Fatalf("read memory_state for %s: %v", name, err)
+	}
+	return state
+}
+
 // proposalMentions reports whether any action summary contains the substring.
 func proposalMentions(actions []Action, substr string) bool {
 	return actionMentions(actions, substr)
@@ -178,5 +202,120 @@ func TestPluginsSkillsDomain_HealthyProposesNothing(t *testing.T) {
 	}
 	if len(rep.Proposed) != 0 {
 		t.Fatalf("healthy install must propose nothing, got %+v", rep.Proposed)
+	}
+}
+
+// TestPluginsSkillsDomain_DeadLearnedSkill_ProposeAndApply seeds a dead learned
+// skill (priority below DeadSkillPriorityThreshold, still active) alongside a
+// healthy high-priority one. Propose (apply=false) must flag the dead one only
+// and mutate nothing; Apply (confirmed) must soft-retire it reversibly
+// (memory_state='pruned') and leave the healthy one active.
+func TestPluginsSkillsDomain_DeadLearnedSkill_ProposeAndApply(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	pluginsDir := t.TempDir()
+
+	threshold := 10
+	// Dead: priority below threshold, still active (recallable). Healthy: high
+	// priority, well above the threshold.
+	insertLearnedSkill(t, store, "ls-dead", "dead-learned", threshold-5, 3, "active")
+	insertLearnedSkill(t, store, "ls-healthy", "healthy-learned", threshold+40, 12, "active")
+
+	cfg := &core.Config{}
+	cfg.Plugins.Dir = pluginsDir
+	cfg.Learning.StaleProceduralDays = 0 // disable stale-skill detection; isolate learned-skill path
+	cfg.Learning.DeadSkillPriorityThreshold = threshold
+
+	d := pluginsSkillsDomain{store: store, cfg: cfg}
+
+	// PROPOSE: dead learned skill flagged, healthy not, nothing mutated.
+	prop, err := d.Repair(ctx, false)
+	if err != nil {
+		t.Fatalf("propose Repair: %v", err)
+	}
+	if len(prop.Applied) != 0 {
+		t.Fatalf("propose must apply nothing, got %+v", prop.Applied)
+	}
+	if !proposalMentions(prop.Proposed, "dead-learned") {
+		t.Fatalf("expected dead learned skill proposal, got %+v", prop.Proposed)
+	}
+	if proposalMentions(prop.Proposed, "healthy-learned") {
+		t.Fatalf("healthy learned skill must not be flagged, got %+v", prop.Proposed)
+	}
+	if got := learnedSkillState(t, store, "dead-learned"); got != "active" {
+		t.Fatalf("propose must not mutate; dead-learned state=%q, want active", got)
+	}
+
+	// APPLY (confirmed): dead learned skill pruned reversibly, healthy untouched.
+	appl, err := d.Repair(ctx, true)
+	if err != nil {
+		t.Fatalf("apply Repair: %v", err)
+	}
+	if !actionMentions(appl.Applied, "dead-learned") {
+		t.Fatalf("expected dead-learned retirement applied, got %+v", appl.Applied)
+	}
+	if got := learnedSkillState(t, store, "dead-learned"); got != "pruned" {
+		t.Fatalf("apply must prune dead-learned: state=%q, want pruned", got)
+	}
+	if got := learnedSkillState(t, store, "healthy-learned"); got != "active" {
+		t.Fatalf("apply must not touch healthy-learned: state=%q, want active", got)
+	}
+	for _, a := range appl.Applied {
+		if a.Reversal == "" {
+			t.Fatalf("applied action %q missing reversal", a.Summary)
+		}
+	}
+}
+
+// TestPluginsSkillsDomain_DeadLearnedSkill_ThresholdBoundary proves a learned
+// skill exactly at the threshold (priority == DeadSkillPriorityThreshold) is NOT
+// retired: the predicate is strictly-below.
+func TestPluginsSkillsDomain_DeadLearnedSkill_ThresholdBoundary(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+
+	threshold := 10
+	insertLearnedSkill(t, store, "ls-at", "at-threshold", threshold, 3, "active")
+
+	cfg := &core.Config{}
+	cfg.Plugins.Dir = t.TempDir()
+	cfg.Learning.StaleProceduralDays = 0
+	cfg.Learning.DeadSkillPriorityThreshold = threshold
+
+	d := pluginsSkillsDomain{store: store, cfg: cfg}
+	rep, err := d.Repair(ctx, false)
+	if err != nil {
+		t.Fatalf("propose Repair: %v", err)
+	}
+	if proposalMentions(rep.Proposed, "at-threshold") {
+		t.Fatalf("skill exactly at threshold must NOT be flagged, got %+v", rep.Proposed)
+	}
+}
+
+// TestPluginsSkillsDomain_DeadLearnedSkill_DisabledByZeroThreshold proves the
+// default threshold of 0 disables learned-skill retirement entirely (mirrors the
+// StaleProceduralDays<=0 disable).
+func TestPluginsSkillsDomain_DeadLearnedSkill_DisabledByZeroThreshold(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+
+	insertLearnedSkill(t, store, "ls-low", "very-low", 1, 3, "active")
+
+	cfg := &core.Config{}
+	cfg.Plugins.Dir = t.TempDir()
+	cfg.Learning.StaleProceduralDays = 0
+	cfg.Learning.DeadSkillPriorityThreshold = 0 // default: disabled
+
+	d := pluginsSkillsDomain{store: store, cfg: cfg}
+	rep, err := d.Repair(ctx, false)
+	if err != nil {
+		t.Fatalf("propose Repair: %v", err)
+	}
+	if len(rep.Proposed) != 0 {
+		t.Fatalf("zero threshold must disable learned-skill retirement, got %+v", rep.Proposed)
+	}
+	// Apply=false also never retires.
+	if got := learnedSkillState(t, store, "very-low"); got != "active" {
+		t.Fatalf("disabled threshold must not mutate; very-low state=%q, want active", got)
 	}
 }

@@ -17,6 +17,11 @@
 //     thresholds (Learning.StaleProceduralDays) decide staleness. Retirement is
 //     the same enabled=0 toggle db.Installer uses, applied here in propose-only
 //     form.
+//   - Learned skills: the `learned_skills` DB table (priority + memory_state).
+//     A still-active row whose priority fell below
+//     Learning.DeadSkillPriorityThreshold is dead-by-priority and a retirement
+//     candidate. Retirement reuses the session governor's reversible soft-marker
+//     (memory_state='pruned'), which procedural recall already excludes.
 
 package mechanic
 
@@ -41,6 +46,12 @@ const (
 	pluginQuarantineSubdir = "mechanic-quarantine"
 	// skillTimeLayout matches the skills table's text timestamp format.
 	skillTimeLayout = "2006-01-02T15:04:05Z"
+	// learnedSkillActiveState / learnedSkillPrunedState are the learned_skills
+	// memory_state values. A retired learned skill is soft-marked 'pruned' (the
+	// established reversible convention used by the session governor and excluded
+	// by procedural recall), never hard-deleted. Reversal restores 'active'.
+	learnedSkillActiveState = "active"
+	learnedSkillPrunedState = "pruned"
 )
 
 // pluginsSkillsDomain reconciles plugins and skills. cfg supplies the plugins
@@ -68,11 +79,21 @@ type SkillFinding struct {
 	Reason   string `json:"reason"`
 }
 
-// PluginsSkillsReport is the typed Detail of a pass: the plugin and skill
-// findings (proposed or, on apply, the ones acted upon).
+// LearnedSkillFinding is one learned_skills row flagged for retirement: dead by
+// priority (priority < Learning.DeadSkillPriorityThreshold) while still active.
+type LearnedSkillFinding struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Priority int    `json:"priority"`
+	Reason   string `json:"reason"`
+}
+
+// PluginsSkillsReport is the typed Detail of a pass: the plugin, catalog-skill,
+// and learned-skill findings (proposed or, on apply, the ones acted upon).
 type PluginsSkillsReport struct {
-	Plugins []PluginFinding `json:"plugins,omitempty"`
-	Skills  []SkillFinding  `json:"skills,omitempty"`
+	Plugins       []PluginFinding       `json:"plugins,omitempty"`
+	Skills        []SkillFinding        `json:"skills,omitempty"`
+	LearnedSkills []LearnedSkillFinding `json:"learned_skills,omitempty"`
 }
 
 // Repair detects dead plugins + stale skills. apply=false proposes only and
@@ -91,19 +112,24 @@ func (d pluginsSkillsDomain) Repair(ctx context.Context, apply bool) (DomainRepo
 		report.Err = err
 		return report, err
 	}
+	deadLearned, err := d.findDeadLearnedSkills(ctx)
+	if err != nil {
+		report.Err = err
+		return report, err
+	}
 
 	if !apply {
-		report.Proposed = proposePluginsSkills(deadPlugins, staleSkills)
-		report.Detail = PluginsSkillsReport{Plugins: deadPlugins, Skills: staleSkills}
+		report.Proposed = proposePluginsSkills(deadPlugins, staleSkills, deadLearned)
+		report.Detail = PluginsSkillsReport{Plugins: deadPlugins, Skills: staleSkills, LearnedSkills: deadLearned}
 		return report, nil
 	}
 
 	// apply=true reaches here ONLY after the runner verified operator
 	// confirmation. Reconcile reversibly: quarantine dead plugin dirs, disable
-	// stale skills.
-	applied, reconciledPlugins, retiredSkills, err := d.reconcile(ctx, deadPlugins, staleSkills)
+	// stale catalog skills, and prune dead-by-priority learned skills.
+	applied, reconciledPlugins, retiredSkills, retiredLearned, err := d.reconcile(ctx, deadPlugins, staleSkills, deadLearned)
 	report.Applied = applied
-	report.Detail = PluginsSkillsReport{Plugins: reconciledPlugins, Skills: retiredSkills}
+	report.Detail = PluginsSkillsReport{Plugins: reconciledPlugins, Skills: retiredSkills, LearnedSkills: retiredLearned}
 	if err != nil {
 		report.Err = err
 		return report, err
@@ -213,25 +239,76 @@ func (d pluginsSkillsDomain) findStaleSkills(ctx context.Context) ([]SkillFindin
 	return out, nil
 }
 
+// findDeadLearnedSkills returns learned_skills rows that are DEAD by priority:
+// still active (memory_state='active', i.e. recallable) but with priority below
+// Learning.DeadSkillPriorityThreshold. The session governor demotes a skill's
+// priority on repeated failure, so a sub-threshold-but-still-active row is a
+// procedure the agent kept attempting and that kept underperforming — a
+// retirement candidate. The predicate is strictly-below (a skill exactly at the
+// threshold survives). A non-positive threshold disables detection entirely
+// (mirrors findStaleSkills), which is the configured default.
+func (d pluginsSkillsDomain) findDeadLearnedSkills(ctx context.Context) ([]LearnedSkillFinding, error) {
+	if d.store == nil || d.cfg == nil {
+		return nil, nil
+	}
+	threshold := d.cfg.Learning.DeadSkillPriorityThreshold
+	if threshold <= 0 {
+		return nil, nil
+	}
+
+	rows, err := d.store.QueryContext(ctx,
+		`SELECT id, name, priority
+		   FROM learned_skills
+		  WHERE memory_state = ?
+		    AND priority < ?
+		  ORDER BY priority, name`, learnedSkillActiveState, threshold)
+	if err != nil {
+		return nil, fmt.Errorf("plugins/skills domain: query dead learned skills: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []LearnedSkillFinding
+	for rows.Next() {
+		var id, name string
+		var priority int
+		if err := rows.Scan(&id, &name, &priority); err != nil {
+			return nil, fmt.Errorf("plugins/skills domain: scan dead learned skill: %w", err)
+		}
+		out = append(out, LearnedSkillFinding{
+			ID:       id,
+			Name:     name,
+			Priority: priority,
+			Reason:   fmt.Sprintf("priority %d below dead threshold %d", priority, threshold),
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("plugins/skills domain: iterate dead learned skills: %w", err)
+	}
+	return out, nil
+}
+
 // reconcile applies the proposed actions reversibly. It quarantines each dead
-// plugin dir (MOVE, never delete) and disables each stale skill (enabled=0). It
-// is fail-loud: the first error returns what was already applied.
-func (d pluginsSkillsDomain) reconcile(ctx context.Context, deadPlugins []PluginFinding, staleSkills []SkillFinding) ([]Action, []PluginFinding, []SkillFinding, error) {
+// plugin dir (MOVE, never delete), disables each stale catalog skill
+// (enabled=0), and soft-retires each dead-by-priority learned skill
+// (memory_state='pruned'). It is fail-loud: the first error returns what was
+// already applied.
+func (d pluginsSkillsDomain) reconcile(ctx context.Context, deadPlugins []PluginFinding, staleSkills []SkillFinding, deadLearned []LearnedSkillFinding) ([]Action, []PluginFinding, []SkillFinding, []LearnedSkillFinding, error) {
 	var applied []Action
 	var reconciledPlugins []PluginFinding
 	var retiredSkills []SkillFinding
+	var retiredLearned []LearnedSkillFinding
 
 	if len(deadPlugins) > 0 {
 		dir := strings.TrimSpace(d.cfg.Plugins.Dir)
 		quarantineDir := filepath.Join(dir, pluginQuarantineSubdir)
 		if err := os.MkdirAll(quarantineDir, 0o700); err != nil {
-			return applied, reconciledPlugins, retiredSkills,
+			return applied, reconciledPlugins, retiredSkills, retiredLearned,
 				fmt.Errorf("plugins/skills domain: create plugin quarantine %q: %w", quarantineDir, err)
 		}
 		for _, p := range deadPlugins {
 			dst := filepath.Join(quarantineDir, p.Name)
 			if err := os.Rename(p.Dir, dst); err != nil {
-				return applied, reconciledPlugins, retiredSkills,
+				return applied, reconciledPlugins, retiredSkills, retiredLearned,
 					fmt.Errorf("plugins/skills domain: quarantine plugin %q: %w", p.Name, err)
 			}
 			applied = append(applied, Action{
@@ -245,7 +322,7 @@ func (d pluginsSkillsDomain) reconcile(ctx context.Context, deadPlugins []Plugin
 	for _, s := range staleSkills {
 		if _, err := d.store.ExecContext(ctx,
 			`UPDATE skills SET enabled = 0 WHERE id = ?`, s.ID); err != nil {
-			return applied, reconciledPlugins, retiredSkills,
+			return applied, reconciledPlugins, retiredSkills, retiredLearned,
 				fmt.Errorf("plugins/skills domain: retire skill %q: %w", s.Name, err)
 		}
 		applied = append(applied, Action{
@@ -254,12 +331,42 @@ func (d pluginsSkillsDomain) reconcile(ctx context.Context, deadPlugins []Plugin
 		})
 		retiredSkills = append(retiredSkills, s)
 	}
-	return applied, reconciledPlugins, retiredSkills, nil
+
+	if len(deadLearned) > 0 {
+		ids := make([]string, len(deadLearned))
+		for i, ls := range deadLearned {
+			ids[i] = ls.ID
+		}
+		// Set-based, short tx: one UPDATE marks every dead learned skill pruned.
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+		args := make([]any, 0, len(ids)+2)
+		args = append(args, learnedSkillPrunedState, learnedSkillActiveState)
+		for _, id := range ids {
+			args = append(args, id)
+		}
+		if _, err := d.store.ExecContext(ctx,
+			fmt.Sprintf(`UPDATE learned_skills SET memory_state = ?
+			              WHERE memory_state = ? AND id IN (%s)`, placeholders), args...); err != nil {
+			return applied, reconciledPlugins, retiredSkills, retiredLearned,
+				fmt.Errorf("plugins/skills domain: prune dead learned skills: %w", err)
+		}
+		for _, ls := range deadLearned {
+			applied = append(applied, Action{
+				Summary: fmt.Sprintf("learned skill %s: retired (memory_state=%s; %s)",
+					ls.Name, learnedSkillPrunedState, ls.Reason),
+				Reversal: fmt.Sprintf("re-activate: UPDATE learned_skills SET memory_state = %q WHERE id = %q",
+					learnedSkillActiveState, ls.ID),
+			})
+			retiredLearned = append(retiredLearned, ls)
+		}
+	}
+	return applied, reconciledPlugins, retiredSkills, retiredLearned, nil
 }
 
-// proposePluginsSkills renders dead plugins + stale skills as propose Actions.
-func proposePluginsSkills(deadPlugins []PluginFinding, staleSkills []SkillFinding) []Action {
-	out := make([]Action, 0, len(deadPlugins)+len(staleSkills))
+// proposePluginsSkills renders dead plugins + stale catalog skills + dead-by-
+// priority learned skills as propose Actions.
+func proposePluginsSkills(deadPlugins []PluginFinding, staleSkills []SkillFinding, deadLearned []LearnedSkillFinding) []Action {
+	out := make([]Action, 0, len(deadPlugins)+len(staleSkills)+len(deadLearned))
 	for _, p := range deadPlugins {
 		out = append(out, Action{
 			Summary:  fmt.Sprintf("plugin %s: installed but not loadable (orphaned in %s)", p.Name, p.Dir),
@@ -270,6 +377,13 @@ func proposePluginsSkills(deadPlugins []PluginFinding, staleSkills []SkillFindin
 		out = append(out, Action{
 			Summary:  fmt.Sprintf("skill %s: stale (%s); propose retire (enabled=0)", s.Name, s.Reason),
 			Reversal: "decline the proposal; nothing is disabled until confirmed",
+		})
+	}
+	for _, ls := range deadLearned {
+		out = append(out, Action{
+			Summary: fmt.Sprintf("learned skill %s: dead (%s); propose retire (memory_state=%s)",
+				ls.Name, ls.Reason, learnedSkillPrunedState),
+			Reversal: "decline the proposal; nothing is retired until confirmed",
 		})
 	}
 	return out
