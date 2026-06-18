@@ -301,12 +301,14 @@
     "title": "Document/marker the grounding-judge off-pipeline inference caller (A1)",
     "summary": "AUDIT A1 (mandate): pipeline/grounding_judge.go:134 is a default-on, behavior-affecting direct llm.Complete NOT in the off-pipeline exemption registry and lacking the APPROVED OFF-PIPELINE LLM CALLER marker. Add to ARCHITECTURE.md + architecture_rules.md registry + marker (defensible forgive-only adjudicator), or reconsider. Same class: re-verify turnstate's off-pipeline caller (CA1).",
     "kind": "architecture",
-    "status": "planned",
+    "status": "complete",
     "priority": "high",
     "dependsOn": [],
     "evidence": [
-     "internal/pipeline/grounding_judge.go:134",
-     "ARCHITECTURE.md off-pipeline registry"
+     "internal/pipeline/grounding_judge.go:134 (APPROVED OFF-PIPELINE LLM CALLER marker on the single j.llm.Complete call at line 139)",
+     "ARCHITECTURE.md:232 + architecture_rules.md:723 (GroundingJudge.Adjudicate registered under Guard adjudication: default-on, forgive-only, behavior-affecting)",
+     "internal/api/architecture_boundaries_test.go (TestArchitecture_DirectLLMCallersAreMarked enforces the call-site marker; TestArchitecture_DocsStaySynchronizedOnOffPipelineExemptions requires GroundingJudge.Adjudicate in BOTH docs)",
+     "VERIFIED 2026-06-18: already remediated in commit ca10f7a3 (grounding-judge off-pipeline marker A1); reconciled to complete after confirming both enforcing tests pass and exactly one marked caller exists. CA1 re-verify: turnstate.Analyze is registered (ARCHITECTURE.md Diagnostic analysis) + marked (turnstate/state.go:214) and covered by the same whole-internal/ scan, so no unmarked off-pipeline caller remains."
     ],
     "source": "roadmap"
    },
