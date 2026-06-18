@@ -1,0 +1,151 @@
+package mechanic
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+)
+
+// DomainDatabase and DomainConfig are the stable domain names used by the
+// Options.Domains filter, the report, and every caller. Centralized so the CLI,
+// heartbeat, and agent tool cannot drift on a literal.
+const (
+	DomainDatabase = "database"
+	DomainConfig   = "config"
+)
+
+// databaseDomain is the TierAutoApply repair domain wrapping the existing
+// consolidated database-repair pass (RunDatabaseRepair). It is low-risk and
+// idempotent — maintenance + hygiene + dead-letter summary + integrity recheck
+// against the store's own connection — so it applies on the heartbeat with no
+// confirmation. Behavior is identical to calling RunDatabaseRepair directly; the
+// domain only wraps it and summarizes the result into Applied actions.
+type databaseDomain struct {
+	store *db.Store
+	opts  RepairOptions
+}
+
+func (d databaseDomain) Name() string   { return DomainDatabase }
+func (d databaseDomain) Tier() RiskTier { return TierAutoApply }
+
+// Repair runs the shared database-repair pass. apply is ignored: an auto-apply
+// domain always applies (the runner asserts apply=true for this tier).
+func (d databaseDomain) Repair(ctx context.Context, _ bool) (DomainReport, error) {
+	report := DomainReport{Domain: d.Name(), Tier: d.Tier()}
+	rep, err := RunDatabaseRepair(ctx, d.store, d.opts)
+	if err != nil {
+		report.Err = err
+		return report, err
+	}
+	report.Detail = rep
+	report.Applied = databaseActions(rep)
+	return report, nil
+}
+
+// databaseActions summarizes a RepairReport into the unified Action list. The
+// database repair is the auto-applied work, so every step is an Applied action
+// with a reversal note (Rule 14). The reversal for hygiene/maintenance is the
+// nightly database snapshot — the same backup the maintenance loop already
+// keeps — since these are in-place SQLite mutations.
+func databaseActions(rep RepairReport) []Action {
+	const reversal = "restore from the most recent database snapshot (backups/)"
+	m := rep.Maintenance
+	actions := []Action{{
+		Summary: fmt.Sprintf("database maintenance: fts_rebuilt=%v leases_cleared=%d abuse_pruned=%d vacuumed=%v (%.2f MB), integrity=%s",
+			m.FTSRebuilt, m.LeasesCleared, m.AbuseEventsPruned, m.Vacuumed, m.SizeMB, rep.IntegrityRecheck),
+		Reversal: reversal,
+	}}
+
+	h := rep.Hygiene
+	staled := h.StaledMemories + h.VolatileToolEventStaled
+	quarantined := h.QuarantinedRows + h.VolatileToolEventQuarantined
+	actions = append(actions, Action{
+		Summary: fmt.Sprintf("state hygiene: staled=%d quarantined=%d derived_pruned=%d schema_reconciled=%d",
+			staled, quarantined,
+			h.InactiveIndexRows+h.InactiveFTSRows+h.InactiveEmbeddingRows,
+			h.SchemaTablesRegistered+h.SchemaRowCountsFixed+h.SchemaStaleEntries),
+		Reversal: reversal,
+	})
+	return actions
+}
+
+// configDomain is the TierProposeOnly repair domain wrapping the existing
+// prompt-first config heal (core.ProposedConfigRepairs / core.ApplyConfigRepairs).
+// It is sensitive: it rewrites the operator's persisted TOML, so it NEVER
+// auto-applies. apply=false populates Proposed only (pure detection, no write);
+// apply=true rewrites (backup + heal) and is invoked by the runner only after
+// operator confirmation. Behavior is identical to today's config-repair flow.
+type configDomain struct {
+	path string
+}
+
+func (d configDomain) Name() string   { return DomainConfig }
+func (d configDomain) Tier() RiskTier { return TierProposeOnly }
+
+func (d configDomain) Repair(_ context.Context, apply bool) (DomainReport, error) {
+	report := DomainReport{Domain: d.Name(), Tier: d.Tier()}
+
+	if !apply {
+		repairs, err := core.ProposedConfigRepairs(d.path)
+		if err != nil {
+			report.Err = err
+			return report, err
+		}
+		report.Detail = repairs
+		report.Proposed = configActions(repairs, false)
+		return report, nil
+	}
+
+	// apply=true reaches here ONLY after the runner has verified operator
+	// confirmation. ApplyConfigRepairs(confirmed=true) backs up then rewrites.
+	applied, backupPath, err := core.ApplyConfigRepairs(d.path, true)
+	if err != nil {
+		report.Err = err
+		return report, err
+	}
+	report.Detail = ConfigApplyResult{Repairs: applied, BackupPath: backupPath}
+	report.Applied = configActions(applied, true, backupPath)
+	return report, nil
+}
+
+// ConfigApplyResult is the typed Detail of a config domain APPLY: the repairs
+// that were written plus the backup path of the original TOML, so callers can
+// render the same "backed up to <path>" output the dedicated CLI flow produced.
+type ConfigApplyResult struct {
+	Repairs    []core.ConfigRepair `json:"repairs"`
+	BackupPath string              `json:"backup_path"`
+}
+
+// configActions renders config repairs as unified Actions. Applied actions carry
+// the backup path as their reversal (restore the .bak); proposals describe the
+// would-be apply as the reversal path.
+func configActions(repairs []core.ConfigRepair, applied bool, backupPath ...string) []Action {
+	out := make([]Action, 0, len(repairs))
+	for _, r := range repairs {
+		summary := fmt.Sprintf("%s: %s -> %s", r.Field, quote(r.Current), quote(r.Proposed))
+		reversal := "decline the proposal; nothing is written until confirmed"
+		if applied {
+			bak := ""
+			if len(backupPath) > 0 {
+				bak = strings.TrimSpace(backupPath[0])
+			}
+			if bak != "" {
+				reversal = "restore the backed-up config: " + bak
+			} else {
+				reversal = "restore the previous config from backups/"
+			}
+		}
+		out = append(out, Action{Summary: summary, Reversal: reversal})
+	}
+	return out
+}
+
+func quote(v string) string {
+	if v == "" {
+		return "(empty)"
+	}
+	return fmt.Sprintf("%q", v)
+}

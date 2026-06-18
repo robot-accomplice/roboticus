@@ -1,0 +1,80 @@
+package mechanic
+
+import (
+	"context"
+)
+
+// RunMechanic is the mechanic shell entry point: it runs the selected repair
+// domains and aggregates their typed sub-reports into one MechanicReport. It is
+// framework code running with SYSTEM authority by construction — no subagent
+// delegation, no peer-trust gate.
+//
+// Risk-tiered safety is enforced here, once, for every domain:
+//   - TierAutoApply domains ALWAYS run and apply (the heartbeat and on-demand
+//     paths both want the low-risk database heal applied with no confirmation).
+//   - TierProposeOnly domains run in PROPOSE mode unless opts.Apply &&
+//     opts.Confirmed (and the domain is selected). This is the single choke
+//     point that guarantees a sensitive domain is never auto-written.
+//
+// It is fail-loud per domain: a domain error is captured in its DomainReport.Err
+// and surfaced via MechanicReport.Errors(); the pass continues so one broken
+// domain never hides the others. RunMechanic itself returns a non-nil error only
+// for a setup problem that prevents the pass from running at all.
+func RunMechanic(ctx context.Context, deps Deps, opts Options) (MechanicReport, error) {
+	domains := selectDomains(deps, opts.Domains)
+
+	var report MechanicReport
+	for _, d := range domains {
+		apply := shouldApply(d.Tier(), opts)
+		domainReport, _ := d.Repair(ctx, apply)
+		// Repair already records its error in domainReport.Err; we keep iterating.
+		report.Domains = append(report.Domains, domainReport)
+	}
+	return report, nil
+}
+
+// shouldApply is the centralized tier-safety decision. Auto-apply domains always
+// apply; propose-only domains apply only when the operator both requested apply
+// and confirmed it.
+func shouldApply(tier RiskTier, opts Options) bool {
+	if tier == TierAutoApply {
+		return true
+	}
+	return opts.Apply && opts.Confirmed
+}
+
+// selectDomains builds the enabled domain set from deps, filtered by the
+// requested names (empty filter = all). The registry of known domains lives here
+// so adding a future domain is one append. A domain whose dependency is absent
+// (e.g. no config path) is skipped rather than added with a guaranteed error.
+func selectDomains(deps Deps, filter []string) []DomainRepairer {
+	var all []DomainRepairer
+	if deps.Store != nil {
+		all = append(all, databaseDomain{
+			store: deps.Store,
+			opts: RepairOptions{
+				Prune:                   true,
+				FullVacuum:              false,
+				QuarantineRetentionDays: deps.QuarantineRetentionDays,
+			},
+		})
+	}
+	if deps.ConfigPath != "" {
+		all = append(all, configDomain{path: deps.ConfigPath})
+	}
+
+	if len(filter) == 0 {
+		return all
+	}
+	want := make(map[string]struct{}, len(filter))
+	for _, name := range filter {
+		want[name] = struct{}{}
+	}
+	var selected []DomainRepairer
+	for _, d := range all {
+		if _, ok := want[d.Name()]; ok {
+			selected = append(selected, d)
+		}
+	}
+	return selected
+}

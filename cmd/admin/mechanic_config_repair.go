@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/spf13/cobra"
@@ -8,6 +9,7 @@ import (
 
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/internal/core"
+	"roboticus/internal/mechanic"
 )
 
 // configRepairActionName is the mechanic step label for config repairs, kept as
@@ -40,11 +42,18 @@ func runMechanicConfigRepair() error {
 		path = core.ConfigFilePath()
 	}
 	jsonOut := viper.GetBool("json")
+	ctx := context.Background()
 
-	repairs, err := core.ProposedConfigRepairs(path)
+	// Detection routes through the mechanic shell's config domain (propose mode):
+	// Apply=false runs the single-source detector without writing.
+	proposeRep, err := mechanic.RunMechanic(ctx, mechanic.Deps{ConfigPath: path}, mechanic.Options{
+		Domains: []string{mechanic.DomainConfig},
+		Apply:   false,
+	})
 	if err != nil {
 		return fmt.Errorf("inspect config for repairs: %w", err)
 	}
+	repairs := configDomainRepairs(proposeRep)
 
 	if !jsonOut {
 		printMechanicSection("Config repair")
@@ -83,21 +92,31 @@ func runMechanicConfigRepair() error {
 		)
 	}
 
-	applied, backupPath, err := core.ApplyConfigRepairs(path, confirmed)
-	if err != nil {
-		return fmt.Errorf("apply config repairs: %w", err)
-	}
-
 	if !confirmed {
 		if jsonOut {
 			cmdutil.PrintJSON(map[string]any{
-				configRepairActionName: map[string]any{"status": "needs_manual_action", "config_path": path, "repairs": applied, "written": false},
+				configRepairActionName: map[string]any{"status": "needs_manual_action", "config_path": path, "repairs": repairs, "written": false},
 			})
 		} else {
 			printMechanicAction(mechanicRepairAction{Name: configRepairActionName, Status: "needs_manual_action", Detail: "declined; config left unchanged"})
 		}
 		return nil
 	}
+
+	// Confirmed: route the apply through the shell (Apply+Confirmed) so the same
+	// risk-tiered choke point that protects the heartbeat governs the write.
+	applyRep, err := mechanic.RunMechanic(ctx, mechanic.Deps{ConfigPath: path}, mechanic.Options{
+		Domains:   []string{mechanic.DomainConfig},
+		Apply:     true,
+		Confirmed: true,
+	})
+	if err != nil {
+		return fmt.Errorf("apply config repairs: %w", err)
+	}
+	if errs := applyRep.Errors(); len(errs) > 0 {
+		return fmt.Errorf("apply config repairs: %w", errs[0])
+	}
+	applied, backupPath := configDomainApplied(applyRep)
 
 	if jsonOut {
 		cmdutil.PrintJSON(map[string]any{
@@ -111,6 +130,32 @@ func runMechanicConfigRepair() error {
 		})
 	}
 	return nil
+}
+
+// configDomainRepairs extracts the proposed []core.ConfigRepair from the config
+// domain's propose-mode Detail in a mechanic report.
+func configDomainRepairs(rep mechanic.MechanicReport) []core.ConfigRepair {
+	for _, d := range rep.Domains {
+		if d.Domain == mechanic.DomainConfig {
+			if repairs, ok := d.Detail.([]core.ConfigRepair); ok {
+				return repairs
+			}
+		}
+	}
+	return nil
+}
+
+// configDomainApplied extracts the applied repairs and backup path from the
+// config domain's apply-mode Detail in a mechanic report.
+func configDomainApplied(rep mechanic.MechanicReport) ([]core.ConfigRepair, string) {
+	for _, d := range rep.Domains {
+		if d.Domain == mechanic.DomainConfig {
+			if res, ok := d.Detail.(mechanic.ConfigApplyResult); ok {
+				return res.Repairs, res.BackupPath
+			}
+		}
+	}
+	return nil, ""
 }
 
 // printMechanicConfigRepairProposal prints one proposed repair as an indented

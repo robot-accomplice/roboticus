@@ -9,6 +9,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/core"
+	"roboticus/internal/mechanic"
 	"roboticus/internal/pipeline"
 	"roboticus/internal/schedule"
 )
@@ -179,14 +180,34 @@ func (d *Daemon) runTreasuryRefresh(ctx context.Context) {
 // from rewriting the operator's config, so this never writes — it logs a nudge
 // and returns a count/field summary for the maintenance task message. An empty
 // config path (embedded/test boot) or a clean config returns "".
-func (d *Daemon) reportConfigRepairsAvailable(_ context.Context) string {
+func (d *Daemon) reportConfigRepairsAvailable(ctx context.Context) string {
 	if strings.TrimSpace(d.configPath) == "" {
 		return ""
 	}
-	repairs, err := core.ProposedConfigRepairs(d.configPath)
+	// Route through the mechanic shell in PROPOSE mode (Apply=false): the
+	// propose-tier config domain detects without writing, so the heartbeat
+	// surfaces the proposal but never auto-rewrites the operator's config
+	// (prompt-first preserved). The risk-tiered choke point in RunMechanic is
+	// what guarantees this domain is not applied here.
+	rep, err := mechanic.RunMechanic(ctx, mechanic.Deps{ConfigPath: d.configPath}, mechanic.Options{
+		Domains: []string{mechanic.DomainConfig},
+		Apply:   false,
+	})
 	if err != nil {
 		log.Warn().Err(err).Str("path", d.configPath).Msg("config_repair: heartbeat detection failed")
 		return ""
+	}
+	if errs := rep.Errors(); len(errs) > 0 {
+		log.Warn().Err(errs[0]).Str("path", d.configPath).Msg("config_repair: heartbeat detection failed")
+		return ""
+	}
+	var repairs []core.ConfigRepair
+	for _, dom := range rep.Domains {
+		if dom.Domain == mechanic.DomainConfig {
+			if r, ok := dom.Detail.([]core.ConfigRepair); ok {
+				repairs = r
+			}
+		}
 	}
 	if len(repairs) == 0 {
 		return ""
