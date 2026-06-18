@@ -141,13 +141,15 @@
     "id": "real-coding-benchmark-execution-grounded",
     "title": "Execution-grounded real coding capability benchmark",
     "kind": "feature",
-    "status": "planned",
+    "status": "in-progress",
     "summary": "Phase 1 (parallel). Build the long-planned execution-grounded coding benchmark. Feeds the coding use-case of the model-recommendations feature.",
     "source": "roadmap",
     "priority": "high",
     "workstreamId": "v130-benchmarking",
     "dependsOn": [],
-    "evidence": []
+    "evidence": [
+     "BUILT + LIVE 2026-06-18: execution-grounded coding benchmark — 3 toolchain-decided axes (compile gate + randomized property/fuzz oracle vs in-process reference over N=200 seeded inputs + gofmt/vet), NO LLM-judge/self-report, sandboxed. All 5 CODING matrix rows wired to assignments (legacy reverse_string heuristic retired -> one scoring path); score flows matrix->RunCodingBenchmark->scorecard->UseCaseCoding recommendation. Headline: randomized unicode oracle catches a byte-reversal that passes fixed ASCII cases. The benchmark OVERHAUL gating the wholesale re-run. Follow-on: multi-language (Go-only now), F4 multi-turn coverage."
+    ]
    },
    {
     "id": "post-v1-2-0-wholesale-benchmark-rerun",
