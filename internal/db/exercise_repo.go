@@ -288,9 +288,38 @@ type ExerciseScorecardEntry struct {
 // latest run that exercised each specific model+intent slice. A partial
 // intent rerun updates that intent without erasing historical evidence for
 // the model's other intents.
+//
+// Single-revision soundness (F2): a recommendation must never compose a model's
+// CODING row from an OLD binary with its TOOL_USE row from a NEW one — a profile
+// that never existed on one code version. So the scorecard is pinned to a single
+// git_revision: the one recorded on the most-recently-started baseline_run that
+// carries a non-empty git_revision. Only exercise_results whose run belongs to
+// that revision are eligible; rows from other revisions are excluded. When NO
+// run has a recorded git_revision (legacy data predating capture), the pin is a
+// no-op and all rows remain eligible, preserving historical evidence.
 func ExerciseScorecard(ctx context.Context, store *Store) []ExerciseScorecardEntry {
 	rows, err := store.QueryContext(ctx,
-		`WITH latest_intent_runs AS (
+		`WITH target_revision AS (
+		   SELECT git_revision AS rev
+		   FROM baseline_runs
+		   WHERE COALESCE(TRIM(git_revision), '') <> ''
+		   ORDER BY started_at DESC, rowid DESC
+		   LIMIT 1
+		 ),
+		 revision_runs AS (
+		   -- Eligible exercise-result runs (F2 single-revision pin). A run's
+		   -- effective revision is its baseline_runs.git_revision, or '' when
+		   -- unknown (no baseline_runs row, or empty git_revision). A run is
+		   -- eligible when its revision matches the target revision OR is unknown.
+		   -- When NO run anywhere records a revision the target is empty and the
+		   -- pin is a no-op, preserving legacy evidence.
+		   SELECT DISTINCT e.run_id
+		   FROM exercise_results e
+		   LEFT JOIN baseline_runs br ON br.run_id = e.run_id
+		   WHERE COALESCE(TRIM(br.git_revision), '') = COALESCE((SELECT rev FROM target_revision), '')
+		      OR COALESCE(TRIM(br.git_revision), '') = ''
+		 ),
+		 latest_intent_runs AS (
 		   SELECT model, intent_class, run_id
 		   FROM (
 		     SELECT model, intent_class, run_id,
@@ -299,7 +328,8 @@ func ExerciseScorecard(ctx context.Context, store *Store) []ExerciseScorecardEnt
 		              ORDER BY created_at DESC, rowid DESC
 		            ) AS rn
 		     FROM exercise_results
-		     WHERE NOT (
+		     WHERE run_id IN (SELECT run_id FROM revision_runs)
+		       AND NOT (
 		       COALESCE(result_class, '') IN ('transport_error', 'provider_timeout', 'provider_unreachable', 'model_unavailable', 'invalid_request', 'provider_server_error', 'provider_selection_failure', 'runner_failure', 'validity_ambiguous')
 		       OR (COALESCE(result_class, '') = '' AND TRIM(COALESCE(error_msg, '')) <> '')
 		       OR (

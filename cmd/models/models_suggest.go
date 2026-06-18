@@ -154,7 +154,7 @@ directly to your config, merge it with existing fallbacks, or copy a TOML snippe
 
 			qualityLabel := "No baseline"
 			if m.quality.Known {
-				qualityLabel = fmt.Sprintf("%.2f", m.quality.AvgQuality)
+				qualityLabel = fmt.Sprintf("%.2f (%s)", m.quality.AvgQuality, llm.BaselinePriorLabel)
 			}
 
 			rationale := fmt.Sprintf("%s; %s; quality %s", locality, costLabel, qualityLabel)

@@ -1,10 +1,5 @@
 package llm
 
-import (
-	"context"
-	"time"
-)
-
 // ExercisePrompt is a single synthetic prompt in the exercise matrix.
 type ExercisePrompt struct {
 	Prompt          string
@@ -187,70 +182,3 @@ type ExerciseResult struct {
 	Passed    bool
 	Error     string
 }
-
-// ExerciseCallback is called after each prompt completes, enabling per-prompt
-// persistence for interrupt resilience. May be nil.
-type ExerciseCallback func(index int, result ExerciseResult)
-
-// RunExercise executes the exercise matrix against a completer and returns results.
-// If onResult is non-nil, it's called after each prompt completes (for persistence).
-func RunExercise(ctx context.Context, completer Completer, model string, prompts []ExercisePrompt, onResult ...ExerciseCallback) []ExerciseResult {
-	var cb ExerciseCallback
-	if len(onResult) > 0 {
-		cb = onResult[0]
-	}
-
-	results := make([]ExerciseResult, 0, len(prompts))
-
-	for i, p := range prompts {
-		// Check for context cancellation between prompts.
-		if ctx.Err() != nil {
-			result := ExerciseResult{Prompt: p, Error: "context cancelled"}
-			results = append(results, result)
-			if cb != nil {
-				cb(i, result)
-			}
-			continue
-		}
-
-		start := time.Now()
-		req := &Request{
-			Messages:   []Message{{Role: "user", Content: p.Prompt}},
-			MaxTokens:  1024,
-			Model:      model,
-			NoEscalate: true, // Measure this model's raw capability, no fallback.
-		}
-
-		resp, err := completer.Complete(ctx, req)
-		latencyMs := time.Since(start).Milliseconds()
-
-		result := ExerciseResult{
-			Prompt:    p,
-			LatencyMs: latencyMs,
-		}
-
-		if err != nil {
-			result.Error = err.Error()
-			results = append(results, result)
-			if cb != nil {
-				cb(i, result)
-			}
-			continue
-		}
-
-		result.Content = resp.Content
-		result.Quality = ScoreExerciseResponse(p, resp.Content)
-		result.Passed = result.Quality >= DefaultExercisePassQualityFloor && result.Error == ""
-		results = append(results, result)
-		if cb != nil {
-			cb(i, result)
-		}
-	}
-
-	return results
-}
-
-// ScoreExerciseResponse computes a quality score for an exercise response.
-// If a prompt carries an explicit scoring contract, contract satisfaction is
-// the primary signal and generic intent/style heuristics are secondary.
-// Otherwise the legacy generic heuristic remains the fallback.

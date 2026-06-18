@@ -2,7 +2,21 @@
 
 package llm
 
-import "strings"
+import (
+	"strings"
+
+	"roboticus/internal/db"
+)
+
+// BaselinePriorLabel marks any surfaced CommonIntentBaselines/CommonModelBaselines
+// value as an UNCALIBRATED cold-start prior, not measured through-framework
+// performance (F1). The numbers in CommonIntentBaselines are hand-guessed
+// estimates (some CODING priors are admitted folklore); they seed the router's
+// cold start and the `models baseline` display, so every display surface must
+// flag them as guesses. Real measured quality comes only from the
+// ExerciseScorecard after a through-framework run. Operators regenerate priors
+// from that recorded evidence via DeriveIntentBaselinesFromScorecard.
+const BaselinePriorLabel = "uncalibrated cold-start prior"
 
 // ModelBaseline holds pre-computed scores for a common model across all 6
 // metascore axes. Retained for display purposes (e.g., `models baseline` output).
@@ -275,6 +289,46 @@ func (iq *IntentQualityTracker) SeedIntentBaselines(baselines []IntentBaseline) 
 		seeded++
 	}
 	return seeded
+}
+
+// DeriveIntentBaselinesFromScorecard snapshots the real through-framework
+// ExerciseScorecard into the IntentBaseline shape used for cold-start seeding
+// (F1 re-derive seam). After a trustworthy wholesale re-run, the operator can
+// regenerate the cold-start priors from MEASURED per-(model, intent) averages
+// instead of the hardcoded hand-guesses in CommonIntentBaselines.
+//
+// This intentionally does NOT mutate CommonIntentBaselines: it returns the
+// derived slice so the operator reviews and applies it deliberately (no silent
+// in-place edit of the seeding numbers). Rows with no evidence (Count <= 0),
+// blank models, or non-canonical intent labels are skipped, and quality is
+// clamped to [0,1] so a corrupt aggregate cannot poison a regenerated prior.
+func DeriveIntentBaselinesFromScorecard(entries []db.ExerciseScorecardEntry) []IntentBaseline {
+	out := make([]IntentBaseline, 0, len(entries))
+	for _, e := range entries {
+		model := strings.TrimSpace(e.Model)
+		if model == "" || e.Count <= 0 {
+			continue
+		}
+		// Only canonical intent classes seed the tracker; a silent fallback
+		// would mislabel evidence.
+		intent := ParseIntentClass(e.IntentClass)
+		if !IsValidIntentClass(intent) || !strings.EqualFold(intent.String(), strings.TrimSpace(e.IntentClass)) {
+			continue
+		}
+		quality := e.AvgQuality
+		if quality < 0 {
+			quality = 0
+		}
+		if quality > 1 {
+			quality = 1
+		}
+		out = append(out, IntentBaseline{
+			Model:       model,
+			IntentClass: intent.String(),
+			Quality:     quality,
+		})
+	}
+	return out
 }
 
 // buildLegacyBaselines derives 6-axis ModelBaseline entries from CommonIntentBaselines
