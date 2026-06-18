@@ -11,6 +11,8 @@ import (
 	"database/sql"
 	"sort"
 	"strings"
+
+	"roboticus/internal/core"
 )
 
 // sessionQuerier is the minimal slice of *db.Store that DetectCandidates needs,
@@ -55,8 +57,16 @@ var channelPlatforms = map[string]bool{
 }
 
 // scopeModes are the optional leading scope-mode segments a scope key may carry
-// before the platform (session.scope_mode: agent|peer|group).
-var scopeModes = map[string]bool{"agent": true, "peer": true, "group": true}
+// before the platform (session.scope_mode). Built from the single source
+// core.ValidSessionScopeModes() so this set, the config validator, and the UI
+// schema (configstate knownEnums) cannot drift.
+var scopeModes = func() map[string]bool {
+	m := make(map[string]bool, len(core.ValidSessionScopeModes()))
+	for _, mode := range core.ValidSessionScopeModes() {
+		m[mode] = true
+	}
+	return m
+}()
 
 // ParseChannelScopeKey extracts (platform, senderID) from a session scope key,
 // reporting ok=false for non-channel scopes. Scope keys are built as

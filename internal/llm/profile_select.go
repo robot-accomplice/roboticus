@@ -154,10 +154,10 @@ func routingFitnessModifier(profile ModelProfile, req *Request, complexity float
 	}
 
 	if agentRole == "orchestrator" {
-		if modelHasReasonCode(profile, "under_scrutiny") {
+		if modelHasReasonCode(profile, ReasonCodeUnderScrutiny) {
 			modifier *= 0.75
 		}
-		if modelHasReasonCode(profile, "latency_heavy") || modelHasReasonCode(profile, "latency_nonviable") {
+		if modelHasReasonCode(profile, ReasonCodeLatencyHeavy) || modelHasReasonCode(profile, ReasonCodeLatencyNonviable) {
 			switch turnWeight {
 			case "light":
 				modifier *= 0.35
@@ -165,7 +165,7 @@ func routingFitnessModifier(profile ModelProfile, req *Request, complexity float
 				modifier *= 0.60
 			}
 		}
-		if modelHasReasonCode(profile, "provider_instability") || modelHasReasonCode(profile, "hardware_mismatch") {
+		if modelHasReasonCode(profile, ReasonCodeProviderInstability) || modelHasReasonCode(profile, ReasonCodeHardwareMismatch) {
 			switch turnWeight {
 			case "light":
 				modifier *= 0.30

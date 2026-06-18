@@ -74,6 +74,19 @@ func isSettableThreatCeiling(v string) bool {
 	return ok && level < AuthorityOperator
 }
 
+// IsSettableThreatCautionCeiling is the exported predicate matching exactly what
+// validateSecurityCeiling accepts (a known authority name strictly below Operator).
+// Consumed by the configstate config-enum registry/coherency test.
+func IsSettableThreatCautionCeiling(v string) bool { return isSettableThreatCeiling(v) }
+
+// IsValidAuthorityName is the exported predicate matching exactly what
+// validateSecurityAuthorities accepts (any name ParseAuthorityLevel recognizes).
+// Consumed by the configstate config-enum registry/coherency test.
+func IsValidAuthorityName(v string) bool {
+	_, ok := ParseAuthorityLevel(v)
+	return ok
+}
+
 // NormalizeThreatCautionCeiling maps any value to a valid settable ceiling. An
 // already-valid settable value (External/Peer/SelfGenerated) passes through
 // unchanged. Anything else — legacy UI values (low/medium/high/critical), the

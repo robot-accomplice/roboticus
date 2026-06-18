@@ -328,7 +328,7 @@ func (s *Service) filterInteractiveFallbackChain(req *Request, chain []providerM
 
 	allLatencyNonviable := true
 	for _, pm := range chain {
-		if !providerModelHasReasonCode(pm, targets, "latency_nonviable") {
+		if !providerModelHasReasonCode(pm, targets, ReasonCodeLatencyNonviable) {
 			allLatencyNonviable = false
 			break
 		}
@@ -344,7 +344,7 @@ func (s *Service) filterInteractiveFallbackChain(req *Request, chain []providerM
 			if eligible, ok := requestEligibility[key]; ok && !eligible {
 				continue
 			}
-			if providerModelHasReasonCode(pm, targets, "latency_nonviable") {
+			if providerModelHasReasonCode(pm, targets, ReasonCodeLatencyNonviable) {
 				continue
 			}
 		}

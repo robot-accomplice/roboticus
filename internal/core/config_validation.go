@@ -20,6 +20,7 @@ func (c *Config) Validate() error {
 		c.validateMultimodalCamera,
 		c.validateAgency,
 		c.validateSession,
+		c.validateContextBudget,
 		c.validateMemory,
 		c.validateTreasury,
 		c.validateSecurityPaths,
@@ -80,6 +81,36 @@ func (c *Config) validateAgent() error {
 	if c.Agent.AutonomyMaxTurnDurationSecs == 0 {
 		return fmt.Errorf("%w: agent.autonomy_max_turn_duration_seconds must be > 0", ErrConfig)
 	}
+	// Enum fields validate against their single-source sets (config_enums.go), the
+	// same sets knownEnums offers in the UI. Empty is allowed: an omitted field
+	// resolves to its DefaultConfig value, so a non-bricking unset passes here
+	// while a non-empty typo fails loud (these had no validator before — adding a
+	// strict empty-reject would newly brick a TOML that left them blank).
+	if c.Agent.CompositionPolicy != "" && !ValidCompositionPolicy(c.Agent.CompositionPolicy) {
+		return fmt.Errorf("%w: agent.composition_policy must be one of %s; got %q",
+			ErrConfig, strings.Join(ValidCompositionPolicies(), ", "), c.Agent.CompositionPolicy)
+	}
+	if c.Agent.SkillCreationRigor != "" && !ValidSkillCreationRigor(c.Agent.SkillCreationRigor) {
+		return fmt.Errorf("%w: agent.skill_creation_rigor must be one of %s; got %q",
+			ErrConfig, strings.Join(ValidSkillCreationRigors(), ", "), c.Agent.SkillCreationRigor)
+	}
+	if c.Agent.OutputValidationPolicy != "" && !ValidOutputValidationPolicy(c.Agent.OutputValidationPolicy) {
+		return fmt.Errorf("%w: agent.output_validation_policy must be one of %s; got %q",
+			ErrConfig, strings.Join(ValidOutputValidationPolicies(), ", "), c.Agent.OutputValidationPolicy)
+	}
+	return nil
+}
+
+// validateContextBudget checks the channel-minimum tier names a known layer. Empty
+// is allowed (resolves to the DefaultConfig value). Settable values come from the
+// single source ValidChannelMinimums(), mirrored by a SQL CHECK and guarded by a
+// configstate DB-CHECK coherency test.
+func (c *Config) validateContextBudget() error {
+	v := c.ContextBudget.ChannelMinimum
+	if v != "" && !ValidChannelMinimum(v) {
+		return fmt.Errorf("%w: context_budget.channel_minimum must be one of %s; got %q",
+			ErrConfig, strings.Join(ValidChannelMinimums(), ", "), v)
+	}
 	return nil
 }
 
@@ -108,10 +139,10 @@ func (c *Config) validateMultimodalCamera() error {
 
 // validateAgency checks agency/autonomy controls, mechanic, and email security.
 func (c *Config) validateAgency() error {
-	if !validAgencyLevel(c.Agency.AgencyLevel) {
+	if !ValidAgencyLevel(c.Agency.AgencyLevel) {
 		return fmt.Errorf("%w: agency.agency_level must be one of disabled, conservative, balanced, proactive, aggressive, got %q", ErrConfig, c.Agency.AgencyLevel)
 	}
-	if !validAutonomyLevel(c.Agency.AutonomyLevel) {
+	if !ValidAutonomyLevel(c.Agency.AutonomyLevel) {
 		return fmt.Errorf("%w: agency.autonomy_level must be one of always_ask, ask_for_writes, ask_for_sensitive_actions, ask_only_on_policy_escalation, never_ask_not_recommended, got %q", ErrConfig, c.Agency.AutonomyLevel)
 	}
 	if c.Agency.CadenceMinutes < 1 {
@@ -123,7 +154,7 @@ func (c *Config) validateAgency() error {
 	if c.Agency.CloudTokenDailyLimit < 0 {
 		return fmt.Errorf("%w: agency.cloud_token_daily_limit must be >= 0, got %d", ErrConfig, c.Agency.CloudTokenDailyLimit)
 	}
-	if !validAgencyNotificationPolicy(c.Agency.NotificationPolicy) {
+	if !ValidAgencyNotificationPolicy(c.Agency.NotificationPolicy) {
 		return fmt.Errorf("%w: agency.notification_policy must be one of summary_only, every_action, silent_audit, got %q", ErrConfig, c.Agency.NotificationPolicy)
 	}
 	for _, scope := range c.Agency.AllowedScopes {
@@ -153,13 +184,12 @@ func (c *Config) validateAgency() error {
 	return nil
 }
 
-// validateSession checks the session scope mode.
+// validateSession checks the session scope mode against the single source
+// ValidSessionScopeModes() (the same set knownEnums and operator.scopeModes use).
 func (c *Config) validateSession() error {
-	switch c.Session.ScopeMode {
-	case "agent", "peer", "group":
-		// valid
-	default:
-		return fmt.Errorf("%w: session.scope_mode must be 'agent', 'peer', or 'group', got %q", ErrConfig, c.Session.ScopeMode)
+	if !ValidSessionScopeMode(c.Session.ScopeMode) {
+		return fmt.Errorf("%w: session.scope_mode must be one of %s; got %q",
+			ErrConfig, strings.Join(ValidSessionScopeModes(), ", "), c.Session.ScopeMode)
 	}
 	return nil
 }
@@ -204,11 +234,12 @@ func (c *Config) validateSecurityPaths() error {
 // validateRouting checks model routing constraints.
 func (c *Config) validateRouting() error {
 	r := c.Models.Routing
-	switch r.Mode {
-	case "primary", "fallback", "auto", "routed", "metascore", "":
-		// valid
-	default:
-		return fmt.Errorf("%w: models.routing.mode must be one of 'primary', 'fallback', 'auto', 'routed', 'metascore', got %q", ErrConfig, r.Mode)
+	// Empty is tolerated (unset -> default strategy); a non-empty mode must name a
+	// known strategy from the single source ValidRoutingModes() (the same set
+	// knownEnums offers in the UI).
+	if r.Mode != "" && !ValidRoutingMode(r.Mode) {
+		return fmt.Errorf("%w: models.routing.mode must be one of %s; got %q",
+			ErrConfig, strings.Join(ValidRoutingModes(), ", "), r.Mode)
 	}
 	if r.ConfidenceThreshold < 0 || r.ConfidenceThreshold > 1 {
 		return fmt.Errorf("%w: models.routing.confidence_threshold must be [0,1]", ErrConfig)
