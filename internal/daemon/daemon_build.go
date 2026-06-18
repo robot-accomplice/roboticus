@@ -152,6 +152,14 @@ func (b *daemonBuilder) phasePipeline() {
 		b.tools.Register(agenttools.NewProductKnowledgeTool(productKnowledgeSvc))
 	}
 
+	// Upgrade skill activation from lexical-only to embedding-semantic: the
+	// matcher was built in phase 7 before the embedder existed (phase 9), so the
+	// embedder is injected here, where both are ready. A nil embedClient leaves
+	// the matcher on its lexical-only path (graceful degradation).
+	if b.skillMatcher != nil && b.embedClient != nil {
+		b.skillMatcher.SetEmbedder(&skillRelevanceEmbedder{ec: b.embedClient})
+	}
+
 	b.pipe = pipeline.New(pipeline.PipelineDeps{
 		Store:     b.store,
 		LLM:       b.llmSvc,

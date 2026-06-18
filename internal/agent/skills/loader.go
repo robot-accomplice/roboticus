@@ -1,6 +1,7 @@
 package skills
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"os"
@@ -237,18 +238,48 @@ func LoadRecursive(dirs ...string) []*Skill {
 }
 
 // Matcher matches user input against loaded skill triggers.
+//
+// Activation is two-layered: a cheap LEXICAL pre-filter (skillRelevant) narrows
+// to genuinely keyword-relevant candidates, and — when an embedder is injected —
+// a SEMANTIC confirmation gate (semanticallyRelevant) requires the turn to be
+// topically about the candidate's description above a calibrated cosine
+// threshold. With no embedder the semantic layer is skipped and behavior is the
+// pure lexical result (graceful degradation for embedder-less contexts/tests).
 type Matcher struct {
-	skills []*Skill
+	skills   []*Skill
+	embedder RelevanceEmbedder
+	// descVecs caches each skill description's embedding (static text) so only
+	// the per-turn embedding is computed on the hot path. Guarded by the
+	// single-goroutine match path; not concurrency-shared.
+	descVecs map[string][]float32
 }
 
-// NewMatcher creates a matcher from pre-loaded skills.
+// NewMatcher creates a matcher from pre-loaded skills with no embedder; it
+// activates on the lexical gate alone (used by tests and embedder-less paths).
 func NewMatcher(skills []*Skill) *Matcher {
 	return &Matcher{skills: skills}
 }
 
-// SetSkills replaces the loaded skill set (used by hot-reload).
+// NewSemanticMatcher creates a matcher whose activation is gated by both the
+// lexical pre-filter and embedding-semantic confirmation. A nil embedder is
+// allowed and degrades to lexical-only.
+func NewSemanticMatcher(skills []*Skill, embedder RelevanceEmbedder) *Matcher {
+	return &Matcher{skills: skills, embedder: embedder}
+}
+
+// SetSkills replaces the loaded skill set (used by hot-reload). The
+// description-embedding cache is dropped because the skill set (and thus its
+// descriptions) changed.
 func (sm *Matcher) SetSkills(skills []*Skill) {
 	sm.skills = skills
+	sm.descVecs = nil
+}
+
+// SetEmbedder injects (or clears) the semantic relevance embedder. Wiring it
+// after construction lets the daemon activate the semantic tier once the
+// embedding client is ready (mirroring the late embedder binding elsewhere).
+func (sm *Matcher) SetEmbedder(embedder RelevanceEmbedder) {
+	sm.embedder = embedder
 }
 
 // minDistinctTriggerHits is the number of distinct trigger keywords a turn must
@@ -290,11 +321,35 @@ var commonTriggerWords = map[string]struct{}{
 //
 // A lone common-word trigger is insufficient.
 func (sm *Matcher) Match(content string) *Skill {
+	return sm.MatchContext(context.Background(), content)
+}
+
+// MatchContext is Match with a caller context for the semantic gate's embedding
+// calls. It applies the lexical pre-filter first, then — for each lexically
+// qualified candidate, in priority order — the semantic confirmation gate, and
+// returns the highest-priority candidate that activates.
+//
+// Layering (semantic is ADDED to, not a replacement of, the lexical floor):
+//   - skillRelevant must pass first (cheap; only then is anything embedded).
+//   - If an embedder is wired AND the semantic gate can run for the candidate,
+//     the candidate activates only when cosine(turn, description) clears
+//     SkillActivationSimilarityThreshold. This both catches paraphrases the
+//     lexical gate would pass and rejects incidental keyword hits that are not
+//     topically about the skill.
+//   - If the semantic gate cannot run (nil embedder, blank description/turn, or
+//     an embedding error), the candidate keeps its lexical pass — graceful
+//     degradation to the prior behavior.
+func (sm *Matcher) MatchContext(ctx context.Context, content string) *Skill {
 	words := tokenizeWords(content)
 
 	var best *Skill
 	for _, skill := range sm.skills {
 		if !skillRelevant(skill, words) {
+			continue
+		}
+		if decided, activate := sm.semanticallyRelevant(ctx, skill, content); decided && !activate {
+			// Semantic gate ran and rejected: a lexically-incidental hit that is
+			// not topically about this skill. Do not activate it.
 			continue
 		}
 		if best == nil || skill.Manifest.Priority > best.Manifest.Priority {

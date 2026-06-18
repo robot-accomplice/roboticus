@@ -201,6 +201,21 @@ func (a *nicknameAdapter) Refine(ctx context.Context, session *session.Session) 
 	}
 }
 
+// skillRelevanceEmbedder adapts *llm.EmbeddingClient to skills.RelevanceEmbedder
+// so the skills package can run its semantic activation gate without importing
+// internal/llm (which would risk an import cycle). It embeds with
+// TaskClassification — the same task the guard semantic classifier uses — so the
+// turn↔description comparison is symmetric and in-distribution for the pinned,
+// task-prefixed embedder (see internal/pipeline/semantic_classifier.go and
+// decisions.json "Embed nomic-embed-text in-distribution").
+type skillRelevanceEmbedder struct {
+	ec *llm.EmbeddingClient
+}
+
+func (e *skillRelevanceEmbedder) Embed(ctx context.Context, text string) ([]float32, error) {
+	return e.ec.EmbedSingle(ctx, text, llm.TaskClassification)
+}
+
 // skillAdapter bridges skills.Matcher → pipeline.SkillMatcher.
 type skillAdapter struct {
 	matcher *skills.Matcher
@@ -209,7 +224,7 @@ type skillAdapter struct {
 }
 
 func (a *skillAdapter) TryMatch(ctx context.Context, session *session.Session, content string) *pipeline.SkillDispatch {
-	skill := a.matcher.Match(content)
+	skill := a.matcher.MatchContext(ctx, content)
 	if skill == nil {
 		return nil
 	}
