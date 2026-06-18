@@ -350,7 +350,7 @@
     "id": "decouple-core-from-nethttp",
     "title": "Decouple internal/core from net/http (CA3 follow-up)",
     "kind": "architecture",
-    "status": "planned",
+    "status": "in-progress",
     "summary": "db still imports net/http via core (httpdoer/oauth/theme_assets) after the modelstate split; hoist those out so db net/http cone -> 0.",
     "source": "roadmap",
     "priority": "medium",
@@ -359,7 +359,8 @@
     "evidence": [
      "internal/core/httpdoer.go",
      "internal/core/oauth.go",
-     "internal/core/theme_assets.go"
+     "internal/core/theme_assets.go",
+     "DONE 2026-06-18: HTTPDoer->internal/httpx, OAuth PKCE->internal/oauth, theme http.Get->themestate (core takes injected URLFetcher); core net/http cone 0, db net/http cone 0 (was 205/262); forcing-function arch tests TestArchitecture_CoreDoesNotDependOnNetHTTP + DBNetHTTPConeIsEmpty. Pure relocation, full suite green."
     ]
    },
    {
