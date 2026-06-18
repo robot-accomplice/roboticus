@@ -2,6 +2,7 @@ package configcmd
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"roboticus/internal/core"
+	"roboticus/internal/hostresources"
 	"roboticus/internal/llm"
 )
 
@@ -57,8 +59,8 @@ var setupCmd = &cobra.Command{
 			}
 		}
 
-		// 4. Suggest the bundled local chat model and enable it on acceptance.
-		enableLocalChat := promptEnableLocalChatHost(scanner)
+		// 4. Suggest a hardware-appropriate local chat model and enable it on acceptance.
+		chatChoice := promptLocalChatModel(cmd.Context(), scanner)
 
 		// Write config.
 		configDir := core.ConfigDir()
@@ -67,7 +69,7 @@ var setupCmd = &cobra.Command{
 		}
 
 		configPath := filepath.Join(configDir, "roboticus.toml")
-		content := buildConfigTOML(agentName, provider, apiKey) + localChatHostTOML(enableLocalChat)
+		content := buildConfigTOML(agentName, provider, apiKey) + localChatHostTOML(chatChoice)
 
 		if err := os.WriteFile(configPath, []byte(content), 0o600); err != nil {
 			return fmt.Errorf("failed to write config: %w", err)
@@ -85,49 +87,63 @@ var setupCmd = &cobra.Command{
 
 		fmt.Printf("\nConfiguration written to %s\n", configPath)
 		fmt.Printf("Agent: %s | Provider: %s\n", agentName, provider)
-		if enableLocalChat {
-			fmt.Printf("Local chat model: %s (downloads on first start)\n", llm.BundledChatGGUF.File)
+		if chatChoice != nil {
+			fmt.Printf("Local chat model: %s (downloads on first start)\n", chatChoice.File)
 		}
 		fmt.Println("Run 'roboticus serve' to start.")
 		return nil
 	},
 }
 
-// promptEnableLocalChatHost suggests the bundled, SHA-pinned local chat model and
-// returns whether the operator accepted. It only offers the suggestion when a real
-// bundled default is packaged; with no packaged default there is nothing to enable,
-// so it stays silent rather than offering a dead route. Defaults to yes (Enter or
-// y) — the suggestion is the recommended path to a working local chat model with no
-// Ollama and no API key.
-func promptEnableLocalChatHost(scanner *bufio.Scanner) bool {
-	spec := llm.BundledChatGGUF
-	if !spec.IsConfigured() {
-		return false
+// promptLocalChatModel detects the machine's RAM, selects the largest catalog chat
+// model that comfortably fits, suggests it, and returns the chosen spec when the
+// operator accepts (nil when declined). The suggestion is HARDWARE-AWARE, not a
+// single arbitrary default. Defaults to yes (Enter or y) — it is the recommended
+// path to a working local chat model with no Ollama and no API key.
+func promptLocalChatModel(ctx context.Context, scanner *bufio.Scanner) *llm.GGUFSpec {
+	snap := hostresources.Sample(ctx)
+	choice := llm.SelectChatModel(snap.MemoryTotalBytes)
+	sizeGB := float64(choice.GGUF.Size) / (1 << 30)
+	if snap.MemoryTotalBytes > 0 {
+		fmt.Printf("\nDetected ~%.1fGB RAM. Suggested local chat model: %s (~%.1fGB).\n",
+			float64(snap.MemoryTotalBytes)/(1<<30), choice.Label, sizeGB)
+	} else {
+		fmt.Printf("\nCould not detect system RAM; suggesting the safe floor model: %s (~%.1fGB).\n",
+			choice.Label, sizeGB)
 	}
-	sizeGB := float64(spec.Size) / (1 << 30)
-	fmt.Printf("\nEnable a bundled local chat model (%s, ~%.1fGB, MIT-licensed)?\n", spec.File, sizeGB)
 	fmt.Println("It runs locally with no Ollama and no API key, and downloads on first start.")
-	fmt.Print("Enable local chat model [Y/n]: ")
+	fmt.Print("Enable this local chat model [Y/n]: ")
 	if !scanner.Scan() {
-		return true
+		gguf := choice.GGUF
+		return &gguf
 	}
 	switch strings.ToLower(strings.TrimSpace(scanner.Text())) {
 	case "", "y", "yes":
-		return true
+		gguf := choice.GGUF
+		return &gguf
 	default:
-		return false
+		return nil
 	}
 }
 
 // localChatHostTOML returns the [models.local_chat_host] block that turns on the
-// bundled local chat host, or an empty string when declined. Enabling needs only
-// this flag: EffectiveChatHost falls back to the SHA-pinned BundledChatGGUF default
-// (which auto-provisions on first serve), so no GGUF needs to be written here.
-func localChatHostTOML(enable bool) string {
-	if !enable {
+// bundled local chat host and pins the hardware-selected model, or an empty string
+// when declined. The full GGUF spec is written so the choice is explicit, recorded,
+// and reproducible; the model auto-provisions (SHA-verified) on first serve. A
+// config-pinned spec takes precedence over the package floor default.
+func localChatHostTOML(spec *llm.GGUFSpec) string {
+	if spec == nil {
 		return ""
 	}
-	return "\n[models.local_chat_host]\nenable = true\n"
+	var sb strings.Builder
+	sb.WriteString("\n[models.local_chat_host]\nenable = true\n")
+	sb.WriteString("\n[models.local_chat_host.gguf]\n")
+	fmt.Fprintf(&sb, "repo = %q\n", spec.Repo)
+	fmt.Fprintf(&sb, "revision = %q\n", spec.Revision)
+	fmt.Fprintf(&sb, "file = %q\n", spec.File)
+	fmt.Fprintf(&sb, "sha256 = %q\n", spec.SHA256)
+	fmt.Fprintf(&sb, "size = %d\n", spec.Size)
+	return sb.String()
 }
 
 func buildConfigTOML(name, provider, apiKey string) string {

@@ -30,20 +30,21 @@ roboticus models embedder-check
 ```
 
 The chat host extends the same sidecar substrate to also serve generation: a
-roboticus-managed `llama-server` process serving a pinned chat GGUF, registered
-as a local provider (`bundled-chat`) the router can route to. It ships with a
-SHA-pinned default chat model (Phi-3.5-mini-instruct, Q4_K_M, MIT-licensed, about
-2.4GB) so it works with no Ollama and no API key. The model downloads and is
-SHA-verified on first start.
+roboticus-managed `llama-server` process serving a SHA-pinned chat GGUF, registered
+as a local provider (`bundled-chat`) the router can route to. It runs with no Ollama
+and no API key. The model downloads and is SHA-verified on first start.
 
-`roboticus setup` suggests this local chat model and, when you accept, enables it
-(`[models.local_chat_host] enable = true`). Enabling needs only that flag: the
-bundled default backs it, so there is nothing else to configure. The host is off
-until enabled, so existing installs are unaffected until you opt in. You can pin a
-different model via the config GGUF spec (repo, revision, file, SHA256, size)
-without rebuilding, which takes precedence over the default. If a build ever ships
-without a packaged default and you supply no model, the host honestly resolves to
-disabled rather than inventing a route.
+`roboticus setup` makes a HARDWARE-AWARE suggestion rather than a single arbitrary
+default: it detects the machine's RAM and suggests the largest model from a curated
+catalog that comfortably fits, then enables it when you accept (writing
+`[models.local_chat_host]` with the chosen pin). The catalog spans clean-license
+(Apache-2.0 / MIT) instruct models in Q4_K_M, from a ~1GB floor for low-RAM machines
+up through larger models for workstations. The host is off until enabled, so existing
+installs are unaffected until you opt in. You can pin a different model via the config
+GGUF spec (repo, revision, file, SHA256, size) without rebuilding, which takes
+precedence over the suggestion. If you enable the host without a configured model, it
+falls back to the safe floor model; if no model is resolvable at all, it honestly
+resolves to disabled rather than inventing a route.
 
 ## External Backends Are First-Class Peers
 
