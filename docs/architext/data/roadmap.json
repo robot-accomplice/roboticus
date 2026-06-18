@@ -807,6 +807,97 @@
     "internal/pipeline/turn_policy.go:130,186-196,212-223 (Defect C classifier + Expanded() valve)",
     "state.db session 8faa17de turn 97f03864 turn_diagnostic_events (2026-06-18 05:07)"
    ]
+  },
+  {
+   "id": "mechanic-framework-native-charter",
+   "title": "Mechanic = framework-native deterministic maintenance subsystem (NOT subagent delegation)",
+   "summary": "ARCHITECTURE (operator 2026-06-18, SUPERSEDES the 'mechanic orchestrates via subagent delegation' framing). THESIS: fundamental maintenance must be framework-native deterministic Go, not LLM-driven/authority-gated/refusable delegation. Model: internal/db/hygiene.go RunHygiene on the maintenance heartbeat — generalize to every domain. WHY NOT DELEGATION (explicit non-goal): authority-gated (blocked at peer trust — the false-incapacity authority over-generalization), non-deterministic (can refuse/confabulate/stall), costly (inference on rule-based work), demonstrably failed (agent spawned 125 dead 'workspace-cleanup' pending tasks trying to delegate ONE cleanup it couldn't authorize). The mechanic NEVER routes fundamental upkeep through delegation. ARCH: one subsystem, deterministic per-domain repairers (pure Go, idempotent, typed sub-report) aggregated into one MaintenanceReport (extends HygieneReport); runs on the maintenance loop AND on-demand (full/single-domain) + report/dry-run mode; runs with SYSTEM authority BY CONSTRUCTION (framework code, not a user-channel action) — DECOUPLES the mechanic from the subagent-spawn-authority defect (that fix is still needed for user-facing delegation but is NO LONGER a prerequisite for maintenance). JUDGMENT ESCALATION (bounded/rare): most maintenance is rule-based + needs no LLM; ONLY genuinely-ambiguous cases (is this file a user's working file or detritus?) may make a NARROW grounding-judge-style call that PROPOSES/quarantines only, never auto-destructive, never a subagent. SAFETY: risk-tiered defaults (low-risk DB/index may auto-apply; WORKSPACE/CONFIG/PLUGINS/SKILLS/SECURITY default report-only/propose until enabled); destructive=quarantine-first/reversible (extend mechanic_quarantine; files move-to-quarantine; DB backup-then-mutate + integrity check; single-writer/quiesced — state.db corrupted once under contention); Rule-14 what/why/reversal; report distinguishes auto-applied vs proposed. ACCEPTANCE: single framework entry point runs all enabled deterministic domain repairers -> one MaintenanceReport (DB+workspace+config+plugins+skills+security), NO dependency on subagent spawning or LLM for rule-based passes; each repairer RED-first + typed counters + quarantine/reversal + report-only default for sensitive domains; any LLM judgment is bounded/propose-only/off the rule-decidable critical path.",
+   "kind": "architecture",
+   "status": "planned",
+   "priority": "high",
+   "section": "Architecture",
+   "targetReleaseId": "v1-3-0",
+   "dateAdded": "2026-06-18T00:00:00.000Z",
+   "evidence": [
+    "internal/db/hygiene.go (RunHygiene proof model)",
+    "internal/daemon/daemon_heartbeats.go",
+    "supersedes: agent-self-repair-tool delegation framing (v1.2.0)"
+   ]
+  },
+  {
+   "id": "mechanic-db-hygiene-coverage-gaps",
+   "title": "Mechanic DB hygiene: 5 coverage gaps + 3 recurring sources (registry, recovery tables, pg residue, misclassified financial, garbage knowledge_facts)",
+   "summary": "DATABASE domain (the proof model; absorbs the prior coverage-gap statement). 5 gaps RunHygiene misses (origin: test/coding-exercise sessions run against prod + migration from prior Postgres 'mentat'). SEQUENCING 5->1->2,3,4. GAP 5 (DO FIRST, trust anchor): reconcileSchemaRegistry — ~21 real tables absent from the hippocampus registry (agency_decisions, turn_diagnostics*, wallet_balances, x402_payments, mechanic_quarantine, lost_and_found...); cached row_count wrong (episodic_memory says 2533 vs actual 10218); register every sqlite_master table missing (mark system-owned), refresh all counts, flag neither-system-nor-agent-owned tables for gap-1. GAP 1: repairRecoveryArtifactTables — lost_and_found/_0/_1 (~4.5MB/8400 rows) match the `sqlite3 .recover` signature (rootpgno,pgno,nfield,id,c0..c25) from the Apr/May 2026 corruption recovery; EXPORT-to-quarantine-artifact then DROP; DDL = NEW risk class -> gate behind SIGNATURE match (not 'unregistered'), export-first, dry-run/report mode; NEVER drop legit-unregistered tables (gap-5 registers those first). GAP 2: purgeForeignIdentityResidue — 26 dead 'pg:*' identity keys from the prior Postgres (16 'pg:schema:*' describing tables that DON'T EXIST: memories, audit_findings, exploit_patterns...; one says 'check this first on session start'; a 'Test User'; stale 'pg:kv:financial_status'); HIGH/answer-fidelity (instructs the agent it has tables/data it doesn't — active hallucination source, same family as basalt-orchid); quarantine-then-delete, confirm no live reader of 'pg:*'. GAP 3: repairMisclassifiedFinancialMemories — 45 ACTIVE episodic rows classification='financial_event' with non-financial content (coding answers, capability blurbs, guard-rejection notes); detect missing financial markers, quarantine/re-tag (don't silently delete); SOURCE FIX REQUIRED: fix the memory classifier that mislabels financial_event (not just mop-up). GAP 4: repairLowQualityKnowledgeFacts — all 38 knowledge_facts are fragment triples (truncated subjects, relation almost always 'uses', chunked objects, default 0.75 confidence) from coding-exercise extraction; detect/quarantine fragment/default/dangling-source triples; SOURCE FIX REQUIRED: tighten the knowledge-fact extractor (require entity-shaped subjects / raise confidence bar). Plus 3 RECURRING SOURCES: entity-extraction validation, session-deletion referential integrity, task idempotency/lifecycle. CROSS-CUTTING: quarantine-first (extend normalizeMechanicQuarantineTable allowlist for new targets), typed HygieneReport counters, RED-first test per pass (seed real artifact shape, assert it removes ONLY it), idempotent + bounded + SHORT write tx (contended; corrupted once under long writes), dry-run for the DDL pass. GUARDRAIL (2026-06-18 lesson): match artifact SIGNATURES not NAMES — the basalt-orchid cleanup over-matched the persona name 'Duncan' (an operator persona) and had to be narrowed to the fixture PAYLOAD; never touch operator/agent persona memory, real unregistered tables (register never drop), or old-but-valid memory. Rule-14: each pass records what/why to hygiene_log.",
+   "kind": "bug-fix",
+   "status": "planned",
+   "priority": "high",
+   "section": "Observability",
+   "targetReleaseId": "v1-3-0",
+   "dateAdded": "2026-06-18T00:00:00.000Z",
+   "evidence": [
+    "internal/db/hygiene.go:44,62",
+    "internal/db/hygiene_test.go (pass-test style)",
+    "internal/db/mechanic_quarantine.go (QuarantineRows, normalizeMechanicQuarantineTable)",
+    "prod state.db 2026-06-18 audit: lost_and_found*, pg:* identity keys, 45 misclassified financial_event, 38 fragment knowledge_facts"
+   ]
+  },
+  {
+   "id": "mechanic-workspace-repairer",
+   "title": "Mechanic WORKSPACE repairer (new deterministic Go, NOT subagent dispatch)",
+   "summary": "WORKSPACE domain (NEW framework code modeled on RunHygiene; verified no existing cron/script handles it — cron_jobs empty, no workspace-hygiene.py, maintenance path is DB-only). The agent spawned 125 dead 'workspace-cleanup' delegated tasks trying to do this — the mechanic does it deterministically instead. Detect + MOVE-TO-QUARANTINE (not delete) stray scratch files, build artifacts, abandoned test fixtures, orphaned vault notes. Default report-only/propose until an action class is enabled; ambiguous file (user working file vs detritus) may use a NARROW propose-only grounding-judge call, never auto-destructive. RED-first on a seeded fixture; typed sub-report; reversible.",
+   "kind": "feature",
+   "status": "planned",
+   "priority": "high",
+   "section": "Observability",
+   "targetReleaseId": "v1-3-0",
+   "dateAdded": "2026-06-18T00:00:00.000Z",
+   "evidence": [
+    "operator: 125 dead workspace-cleanup pending tasks",
+    "internal/db/hygiene.go (model)"
+   ]
+  },
+  {
+   "id": "mechanic-config-repairer",
+   "title": "Mechanic CONFIGURATION repairer (drift + foreign residue + dead refs)",
+   "summary": "CONFIGURATION domain: detect/repair config drift vs the Config struct, foreign/stale identity residue (the pg:* 'mentat' keys — overlaps DB gap-2), dead references (paths/providers/models). Reuse existing config validation. Report-only/propose default. Quarantine/reversible. RED-first + typed sub-report.",
+   "kind": "feature",
+   "status": "planned",
+   "priority": "medium",
+   "section": "Observability",
+   "targetReleaseId": "v1-3-0",
+   "dateAdded": "2026-06-18T00:00:00.000Z",
+   "evidence": [
+    "internal/core config validation",
+    "DB gap-2 pg:* residue overlap"
+   ]
+  },
+  {
+   "id": "mechanic-plugins-skills-repairer",
+   "title": "Mechanic PLUGINS + SKILLS repairers (validate, retire stale, reconcile registry)",
+   "summary": "PLUGINS: validate installed plugins (manifest/permissions/dead), reconcile registry vs installed (reuse existing plugin validators). SKILLS: validate skills (loadable/well-formed/non-conflicting), retire dead/stale learned skills (enforce config learning.stale_procedural_days / dead_skill thresholds), reconcile catalog vs installed (reuse existing skill validators). Report-only/propose default; reversible; RED-first + typed sub-reports.",
+   "kind": "feature",
+   "status": "planned",
+   "priority": "medium",
+   "section": "Observability",
+   "targetReleaseId": "v1-3-0",
+   "dateAdded": "2026-06-18T00:00:00.000Z",
+   "evidence": [
+    "existing plugin + skill validators"
+   ]
+  },
+  {
+   "id": "mechanic-security-repairer",
+   "title": "Mechanic SECURITY repairer (report-and-propose only)",
+   "summary": "SECURITY domain: surface posture issues for repair/approval — allowlist/authority inconsistencies, protected-path drift, keystore/secret health, sandbox config. REPORT-AND-PROPOSE ONLY; never silently mutate security. RED-first + typed sub-report; the unified report flags these as proposed (needs approval).",
+   "kind": "feature",
+   "status": "planned",
+   "priority": "medium",
+   "section": "Security",
+   "targetReleaseId": "v1-3-0",
+   "dateAdded": "2026-06-18T00:00:00.000Z",
+   "evidence": [
+    "internal/security; keystore; sandbox config"
+   ]
   }
  ]
 }
