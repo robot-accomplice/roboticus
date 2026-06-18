@@ -1173,6 +1173,22 @@
     "internal/llm/profile_select.go (C2 reason codes), internal/llm/model_policy.go:96,108 (C3 source)",
     "internal/llm/client_formats_unmarshal.go (B3 finish reasons)"
    ]
+  },
+  {
+   "id": "dynamic-huggingface-model-catalog",
+   "title": "Dynamic HuggingFace-sourced local model catalog (live monitoring + presented options)",
+   "summary": "Today the local chat-model catalog (internal/llm/chat_catalog.go) is a STATIC, hand-curated list of clean-license (Apache-2.0/MIT) Q4_K_M instruct GGUFs with real pinned revisions+SHA256, selected by detected RAM and offered/applied via setup + the recommend_local_model/set_local_model concierge tools. This is correct and safe but fixed: new and better models age the list, and it only spans the tiers we pre-picked. This item tracks evolving it into a DYNAMIC catalog: actively monitor HuggingFace (e.g. trending/updated instruct GGUF repos), resolve real pins at discovery time via the validated HF-metadata method (lfs.oid == content SHA256, the same method that reproduces the known-good nomic embedder pin), and present the operator a richer catalog of options the concierge can recommend from and switch to. Deferred deliberately (operator framed it as future, 2026-06-18): it adds a real curation/trust surface that needs design before build -- license vetting at scale, quant/size selection policy, quality signal (the existing modelbench could rank discovered candidates), staleness/refresh cadence, and keeping the pin-resolution tamper-evident for repos we did not hand-vet. The static catalog stays the safe floor until that design lands. Builds on: embedded-llamacpp-local-llm-host (shipped), model-recommendations-by-usecase.",
+   "kind": "feature",
+   "status": "planned",
+   "priority": "low",
+   "section": "Model routing & benchmarks",
+   "dateAdded": "2026-06-18T00:00:00.000Z",
+   "evidence": [
+    "internal/llm/chat_catalog.go (static curated catalog + SelectChatModel; the surface to make dynamic)",
+    "internal/llm/embedder_gguf.go (GGUFSpec + ProvisionGGUF SHA-verify; HF lfs.oid pin-resolution method)",
+    "internal/agent/tools/local_model_advisor.go (recommend_local_model/set_local_model would source from the dynamic catalog)",
+    "internal/modelbench (potential quality ranking of discovered candidates)"
+   ]
   }
  ]
 }
