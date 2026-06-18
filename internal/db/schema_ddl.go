@@ -708,6 +708,7 @@ CREATE TABLE IF NOT EXISTS turn_diagnostics (
     guard_retry_count INTEGER NOT NULL DEFAULT 0,
     verifier_retry_count INTEGER NOT NULL DEFAULT 0,
     request_messages INTEGER NOT NULL DEFAULT 0,
+    request_messages_json TEXT,
     request_tools INTEGER NOT NULL DEFAULT 0,
     request_approx_tokens INTEGER NOT NULL DEFAULT 0,
     context_pressure TEXT,

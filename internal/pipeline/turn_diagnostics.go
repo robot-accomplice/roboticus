@@ -23,6 +23,7 @@ type TurnDiagnosticSummary struct {
 	VerifierRetryCount     int     `json:"verifier_retry_count"`
 	ReplaySuppressionCount int     `json:"replay_suppression_count"`
 	RequestMessages        int     `json:"request_messages"`
+	RequestMessagesJSON    string  `json:"request_messages_json,omitempty"`
 	RequestTools           int     `json:"request_tools"`
 	RequestApproxTokens    int     `json:"request_approx_tokens"`
 	ContextPressure        string  `json:"context_pressure,omitempty"`
@@ -206,6 +207,8 @@ func (r *TurnDiagnosticsRecorder) SetSummaryField(key string, value any) {
 		r.summary.DiagnosisConfidence = diagnosticToFloat64(value)
 	case "request_messages":
 		r.summary.RequestMessages = diagnosticToInt(value)
+	case "request_messages_json":
+		r.summary.RequestMessagesJSON = diagnosticToString(value)
 	case "request_tools":
 		r.summary.RequestTools = diagnosticToInt(value)
 	case "request_approx_tokens":
