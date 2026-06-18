@@ -361,11 +361,18 @@ func (d *Daemon) updateAgencyDecisionOutcome(ctx context.Context, auditID, outco
 }
 
 func agencyCandidateFromDecision(decision agency.Decision) agency.CandidateAction {
+	flags := decision.Basis.Flags
 	return agency.CandidateAction{
-		ID:           decision.CandidateID,
-		Summary:      decision.Summary,
-		Scope:        decision.Scope,
-		ActionClass:  decision.ActionClass,
-		EvidenceRefs: append([]string(nil), decision.EvidenceRefs...),
+		ID:                  decision.CandidateID,
+		Summary:             decision.Summary,
+		Scope:               decision.Scope,
+		ActionClass:         decision.ActionClass,
+		EvidenceRefs:        append([]string(nil), decision.EvidenceRefs...),
+		RequiresWrite:       flags.RequiresWrite,
+		ExternalEffect:      flags.ExternalEffect,
+		Destructive:         flags.Destructive,
+		CredentialSensitive: flags.CredentialSensitive,
+		Financial:           flags.Financial,
+		PrivacySensitive:    flags.PrivacySensitive,
 	}
 }

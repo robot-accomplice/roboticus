@@ -50,6 +50,18 @@ func (p Policy) Classify(candidate CandidateAction) Decision {
 		Scope:        strings.TrimSpace(candidate.Scope),
 		ActionClass:  strings.TrimSpace(candidate.ActionClass),
 		EvidenceRefs: append([]string(nil), candidate.EvidenceRefs...),
+		Basis: core.AgencyDecisionBasis{
+			Flags: core.AgencyRiskFlags{
+				RequiresWrite:       candidate.RequiresWrite,
+				ExternalEffect:      candidate.ExternalEffect,
+				Destructive:         candidate.Destructive,
+				CredentialSensitive: candidate.CredentialSensitive,
+				Financial:           candidate.Financial,
+				PrivacySensitive:    candidate.PrivacySensitive,
+			},
+			AutonomyLevel: p.cfg.AutonomyLevel,
+			AgencyLevel:   p.cfg.AgencyLevel,
+		},
 	}
 
 	switch {

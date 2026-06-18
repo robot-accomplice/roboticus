@@ -916,6 +916,7 @@ CREATE TABLE IF NOT EXISTS agency_decisions (
     reason TEXT NOT NULL,
     evidence_json TEXT NOT NULL DEFAULT '[]',
     config_json TEXT NOT NULL DEFAULT '{}',
+    basis_json TEXT NOT NULL DEFAULT '{}',
     outcome TEXT NOT NULL DEFAULT 'pending',
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );

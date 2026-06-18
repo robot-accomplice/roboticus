@@ -20,6 +20,7 @@ type AgencyDecisionRecord struct {
 	Reason       string
 	EvidenceJSON string
 	ConfigJSON   string
+	BasisJSON    string
 	Outcome      string
 	CreatedAt    string
 }
@@ -61,8 +62,8 @@ func (r *AgencyRepository) RecordDecision(ctx context.Context, decision core.Age
 		return "", err
 	}
 	_, err = r.q.ExecContext(ctx,
-		`INSERT INTO agency_decisions (id, candidate_id, summary, scope, action_class, disposition, reason, evidence_json, config_json, outcome)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO agency_decisions (id, candidate_id, summary, scope, action_class, disposition, reason, evidence_json, config_json, basis_json, outcome)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id,
 		decision.CandidateID,
 		decision.Summary,
@@ -72,6 +73,7 @@ func (r *AgencyRepository) RecordDecision(ctx context.Context, decision core.Age
 		decision.Reason,
 		decision.EvidenceJSON(),
 		string(configJSON),
+		decision.BasisJSON(),
 		outcome,
 	)
 	if err != nil {
@@ -159,7 +161,7 @@ func (r *AgencyRepository) ListRecentDecisions(ctx context.Context, limit int) (
 		limit = 50
 	}
 	rows, err := r.q.QueryContext(ctx,
-		`SELECT id, candidate_id, summary, scope, action_class, disposition, reason, evidence_json, config_json, outcome, created_at
+		`SELECT id, candidate_id, summary, scope, action_class, disposition, reason, evidence_json, config_json, COALESCE(basis_json, '{}'), outcome, created_at
 		 FROM agency_decisions ORDER BY created_at DESC LIMIT ?`,
 		limit,
 	)
@@ -181,6 +183,7 @@ func (r *AgencyRepository) ListRecentDecisions(ctx context.Context, limit int) (
 			&record.Reason,
 			&record.EvidenceJSON,
 			&record.ConfigJSON,
+			&record.BasisJSON,
 			&record.Outcome,
 			&record.CreatedAt,
 		); err != nil {
