@@ -144,6 +144,48 @@ func (p *Pipeline) maybeExpandTurnEnvelope(ctx context.Context, session *Session
 	return expanded
 }
 
+// widenEnvelopeForCapabilityRetryFunc returns a per-attempt retry-preparation
+// hook for the guard-retry loop (Defect C). When a guard-allowed retry is for a
+// capability/authority falsehood AND the turn is on a per-turn lightweight
+// envelope eligible for expansion, it widens the envelope (Expanded()) and
+// re-applies the tool policy onto the session so the NEXT RunLoop attempt runs on
+// the full surface instead of hitting the same 4-tool wall and refusing again.
+// This is the DESIGN's widening valve (AllowRetryExpansion), not a blanket
+// bypass. Records a Rule-14 event with the contract class and whether the
+// envelope widened, so the next RCA can see why the retry path widened vs not.
+// Returns nil when the turn is not a light, expandable envelope — non-light turns
+// keep their surface unchanged and the hook is a no-op.
+func (p *Pipeline) widenEnvelopeForCapabilityRetryFunc(ctx context.Context, session *Session, policy TurnEnvelopePolicy, dr *TurnDiagnosticsRecorder) func(ApplyResult, *GuardContext) {
+	if !policy.AllowRetryExpansion || policy.Weight != TurnWeightLight {
+		return nil
+	}
+	widened := false
+	return func(result ApplyResult, _ *GuardContext) {
+		if widened || !retryReasonIsCapabilityOrAuthorityFalsehood(result) {
+			return
+		}
+		expanded := policy.Expanded()
+		if _, err := expanded.applyToolPolicy(ctx, session, p.pruner); err != nil {
+			log.Debug().Err(err).Str("session", session.ID).Msg("capability-retry envelope expansion tool policy failed")
+		}
+		widened = true
+		if dr != nil {
+			dr.RecordEvent("turn_envelope_widened_for_capability_retry", "ok",
+				"turn envelope widened before a capability-denial retry",
+				"A capability/authority refusal on a per-turn lightweight tool surface was retried on the full tool surface, because the lightweight band is a per-turn budget, not a capability boundary.",
+				map[string]any{
+					"contract_class":   "capability_or_authority_falsehood",
+					"retry_reason":     result.RetryReason,
+					"from_weight":      string(policy.Weight),
+					"to_weight":        string(expanded.Weight),
+					"envelope_widened": true,
+				},
+			)
+			p.storeTurnDiagnostics(ctx, dr)
+		}
+	}
+}
+
 func latestUserMessageContentForPipeline(session *Session) string {
 	if session == nil {
 		return ""

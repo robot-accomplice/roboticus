@@ -47,6 +47,19 @@ func (p *Pipeline) buildGuardContext(session *Session) *GuardContext {
 		}
 	}
 
+	// FullToolNames is the FULL reachable surface this turn: the selected band
+	// plus the catalog tools the model can load on demand via request_tools. It
+	// grounds capability/authority-denial truth against the agent's real
+	// capability, so a per-turn lightweight band is never reported as a permanent
+	// boundary (Defect B).
+	ctx.FullToolNames = append(ctx.FullToolNames, ctx.SelectedToolNames...)
+	for _, name := range session.CatalogToolNames() {
+		if trimmed := strings.TrimSpace(name); trimmed != "" {
+			ctx.FullToolNames = append(ctx.FullToolNames, trimmed)
+		}
+	}
+	ctx.FullToolNames = dedupeStringsPreserveOrder(ctx.FullToolNames)
+
 	if intent := strings.TrimSpace(session.TaskIntent()); intent != "" {
 		ctx.Intents = append(ctx.Intents, intent)
 	}

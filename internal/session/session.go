@@ -127,6 +127,14 @@ type Session struct {
 	// surface. Empty when no catalog was produced (all tools fit in the native
 	// head) or when the pipeline stage did not run.
 	toolCatalog string
+
+	// catalogToolNames holds the tool NAMES of the catalog band (the on-demand
+	// surface loadable via request_tools), structurally rather than parsed from
+	// the rendered catalog text. Set alongside toolCatalog by the pruning stage.
+	// Selected defs + catalog names = the FULL reachable tool surface this turn,
+	// which capability-denial grounding uses to reject a denial that falsely
+	// claims a PERMANENT capability/authority boundary the agent does not have.
+	catalogToolNames []string
 }
 
 // New creates a session with the given identity.
@@ -283,6 +291,17 @@ func (s *Session) SetToolCatalog(c string) { s.toolCatalog = c }
 
 // ToolCatalog returns the pipeline-computed tool catalog, if any.
 func (s *Session) ToolCatalog() string { return s.toolCatalog }
+
+// SetCatalogToolNames records the catalog-band tool names (the on-demand surface
+// loadable via request_tools) structurally. Set by the pruning stage alongside
+// SetToolCatalog. Stores a copy so later mutations don't leak through a shared
+// backing array.
+func (s *Session) SetCatalogToolNames(names []string) {
+	s.catalogToolNames = append([]string(nil), names...)
+}
+
+// CatalogToolNames returns the catalog-band tool names for the current turn.
+func (s *Session) CatalogToolNames() []string { return s.catalogToolNames }
 
 // Per-turn pipeline context accessors (execution note, task verification hints,
 // required action evidence, perception, agent role, turn envelope/classification,

@@ -94,10 +94,41 @@ func decideGuardRetryAfterProgress(result ApplyResult, ctx *GuardContext) RetryD
 		}
 	}
 
+	// A HARD contract whose SEMANTICS are a capability/authority/delegation
+	// FALSEHOOD is a correctness verdict, never narrative-only — it must never be
+	// suppressed by execution progress (Defect A). The live denial (session
+	// 8faa17de) ran one successful tool, then the internal_jargon guard fired with
+	// the semantic NARRATED_DELEGATION reason; the after-progress decision classed
+	// that "narrative-only" because internal_jargon is normally a style/stripping
+	// guard, and shipped a false permanent capability/authority refusal. Gating on
+	// the violation CLASS (the reason text, not just the bare guard name) keeps
+	// plain jargon-stripping suppressible while never suppressing a false
+	// capability/authority verdict.
+	if retryReasonIsCapabilityOrAuthorityFalsehood(result) {
+		return RetryDisposition{Allow: true}
+	}
+
 	return RetryDisposition{
 		Allow:  false,
 		Reason: "turn already made substantive execution progress and the guard finding is narrative-only",
 	}
+}
+
+// retryReasonIsCapabilityOrAuthorityFalsehood reports whether the guard
+// rejection is a capability/authority/delegation falsehood by its CLASS — the
+// reason carried on the violation — rather than its guard name. This is the
+// distinguisher between a style finding (jargon stripping, narrative-only) and a
+// correctness finding (the narration IS a false capability/authority verdict).
+// It matches the semantic NARRATED_DELEGATION/CAPABILITY_DENIAL reasons and the
+// full-surface capability-denial grounding reason (Defect B), all of which
+// indicate the answer asserted something the runtime contradicts.
+func retryReasonIsCapabilityOrAuthorityFalsehood(result ApplyResult) bool {
+	reason := strings.ToLower(result.RetryReason)
+	return strings.Contains(reason, "narrated_delegation") ||
+		strings.Contains(reason, "capability_denial") ||
+		strings.Contains(reason, "falsely denied capability") ||
+		strings.Contains(reason, "falsely denied execution") ||
+		strings.Contains(reason, "permanent boundary that the full tool surface supports")
 }
 
 func guardRetryRemainsBlockingAfterProgress(name string) bool {

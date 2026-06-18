@@ -5,7 +5,7 @@
  "status": "planned",
  "posture": "on-track",
  "targetWindow": "Planning crystallized 2026-06-17 from the approved brainstorm sketch; work not yet started. Audit-first, dependency-ordered (Phase 0 open -> Phase 3 validate/close). No firm target date set.",
- "lastUpdated": "2026-06-17T00:00:00Z",
+ "lastUpdated": "2026-06-18T00:00:00Z",
  "updateSource": "Crystallized from the parked v1.3.0 brainstorm sketch (/tmp/v1.3.0-sketch.md) after v1.2.0 shipped; operator-approved scope 2026-06-17. No theme: chunky-and-complete, selected by priority + readiness.",
  "summary": "Feature-tier release (minor, not a patch): promote the v1.2.0 bundled llama.cpp sidecar from embeddings-only to a first-class local LLM host, and stand up a dedicated Models page (model config decomposed out of monolithic Settings, local-host management UI, HuggingFace discover/compat/download/SHA-pin/install/activate flow, BYO-GGUF-URL path) that manages embedded AND external local backends as first-class peers (additive: external llama.cpp/Ollama support is NOT removed). Alongside: an intelligent parallel compaction engine (wheat/chaff off the critical path -> persistence + runtime context reduction), the long-planned execution-grounded real coding benchmark, a post-v1.2.0 wholesale benchmark re-run (now also exercising the local-host route), per-use-case model recommendations turning benchmark scores into a decision (up to 3 local + 3 cloud for coding/general-assistant/chatbot, deterministic over quant/qual/latency, additive and routing-neutral), a fresh cycle-opening triple-lens code audit, soak infrastructure (orchestration harness + gate-on-resolution + the answer-fidelity correct-answer-survival inverse-soak), two contained correctness fixes (per-turn retry-cost ceiling, verifier evidence recovery on TOTOF-collapse), and a full-scale product-knowledge pack refresh (all versions, source-backed, current).",
  "scope": {
@@ -360,17 +360,23 @@
     "id": "false-capability-denial-guard-suppression",
     "title": "False capability-denial ships (HARD guard retry suppressed + widening valve jammed)",
     "kind": "bug-fix",
-    "status": "planned",
+    "status": "in-progress",
     "summary": "Answer-fidelity/false-incapacity defect (operator 2026-06-18, code-confirmed). 'clean up the workspace' got a FALSE permanent-authority refusal on a 4-tool lightweight surface; next turn had 15 tools + self-corrected. Chain: DEFECT C turn_policy down-classifies the short substantive request to a 4-tool surface (turn_policy.go:130) -> list-open-tasks blocked tool_not_selected -> the built-in Expanded() widening valve (turn_policy.go:212) would fix it -> DEFECT A suppresses that HARD NARRATED_DELEGATION guard's corrective retry because successful_tools>=1 + 'narrative-only' (post_success_retry_policy.go/guard_retry.go) -> starved surface -> false refusal -> DEFECT B the lexical capability-denial guard (guards_truthfulness_capability.go) can't match the novel phrasing. FIX: (A) gate suppression-after-progress on violation CLASS — never suppress HARD capability/authority/delegation falsehoods; (B) ground capability denials vs the ACTUAL+FULL surface via the semantic signal, never report a per-turn light surface as a permanent boundary; (C) tool_not_selected on a needed tool triggers Expanded()/escalation; don't down-classify short substantive tasks. RED-first repro mandatory; Rule-14 records retry-vs-suppress reason. OUT OF SCOPE: honest verified 'I paused for your call' deferrals stay allowed. SOAK-GATED (hot-path behavioral; sequences with the behavioral cluster).",
     "source": "roadmap",
     "priority": "high",
     "workstreamId": "v130-authority-correctness",
     "dependsOn": [],
     "evidence": [
-     "internal/pipeline/post_success_retry_policy.go",
-     "internal/pipeline/turn_policy.go:130,212-223",
-     "internal/pipeline/guards_truthfulness_capability.go",
-     "state.db session 8faa17de turn 97f03864"
+     "internal/pipeline/post_success_retry_policy_decision.go (Defect A: decideGuardRetryAfterProgress never suppresses capability/authority/delegation-falsehood class; retryReasonIsCapabilityOrAuthorityFalsehood)",
+     "internal/pipeline/guards_truthfulness_capability.go (Defect B: checkCapabilityDenialAgainstFullSurface grounds vs full surface, driven by semantic NARRATED_DELEGATION/CAPABILITY_DENIAL; honest verified pause exempt)",
+     "internal/pipeline/guards_truthfulness_execution.go (wires the new full-surface capability check into ExecutionTruthGuard)",
+     "internal/pipeline/guard_context.go + pipeline_guard_context.go (GuardContext.FullToolNames = selected band + catalog names)",
+     "internal/session/session.go + internal/daemon/daemon_adapters_toolpruning.go + daemon_adapters_capability.go (catalogToolNames carried structurally for full-surface grounding)",
+     "internal/pipeline/pipeline_stages_envelope.go (Defect C: widenEnvelopeForCapabilityRetryFunc widens light envelope via Expanded() before retry; Rule-14 turn_envelope_widened_for_capability_retry event)",
+     "internal/pipeline/guard_retry.go (prepareRetry hook on the guard-retry loop) + pipeline_stages_inference.go + post_success_retry_policy.go (capability-falsehood class added to guard-exhaustion fail-closed wiring)",
+     "internal/pipeline/false_capability_denial_test.go (RED-first repro at the suppression-decision seam + Defect B/C + honest-verified-pause out-of-scope guard)",
+     "state.db session 8faa17de turn 97f03864",
+     "soak-gated: code-complete; release gate is behavioral-soak resolution"
     ]
    }
   ],

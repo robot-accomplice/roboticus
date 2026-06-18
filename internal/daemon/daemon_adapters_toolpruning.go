@@ -80,6 +80,7 @@ func (a *prunerAdapter) PruneTools(ctx context.Context, sess *session.Session) (
 	// filtering and MaxTools enforcement operate on the native set.
 	defs, catalog, stats := agenttools.SelectToolDefsWithCatalog(ctx, a.tools, a.embedClient, query, cfg)
 	sess.SetToolCatalog(renderToolCatalog(catalog))
+	sess.SetCatalogToolNames(catalogToolNames(catalog))
 	return defs, stats, nil
 }
 
