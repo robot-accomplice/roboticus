@@ -962,6 +962,22 @@
    "evidence": [
     "operator 2026-06-18: integration TEST buttons are no-ops"
    ]
+  },
+  {
+   "id": "proactive-episodic-recall",
+   "title": "Proactive episodic recall — memory surfaces relevant past events unprompted (life-lieutenant shoulder-tap)",
+   "summary": "PROPOSAL (relayed from the Roboticus agent persona 'Duncan' via operator 2026-06-18; NOT approved scope). Today recall is REACTIVE (memory_recall on query). Ask: surface relevant past events on the agent's own initiative (e.g. 'you schedule international calls during your dinner window'; 'a contact you haven't messaged in 8 months has a birthday next week'). Fits the life-lieutenant vision + memory-as-a-brain north-star; the introspection is grounded (the layered memory episodic/semantic/working/knowledge_facts/hippocampus exists; recall is reactive-only). ARCHITECTURAL TENSION (surfaced by the dev session, must gate): proactive recall IS unsolicited injection of content into turns — the exact surface behind the two answer-fidelity defects just fixed (Symptom A monolith history-bleed; Symptom B instruction-skill body injected every turn) and the agency-churn history (125 dead delegated tasks, 23k audit rows, runaway loops from one junk question). Building proactive injection on a path just proven leaky, in a cost-sensitive runtime, is the risk. DEPENDENCY-GATED ON: (1) injection-surface defects RESOLVED + soak-proven (Symptom A scoping/session-hygiene; instruction-skill steer+semantic validated); (2) a hard RELEVANCE + TIMING gate (reuse the semantic-relevance + grounding-judge discipline — only high-signal, time-pertinent items, never noise); (3) an ANSWER-FIDELITY guard: surface as a DISCRETE shoulder-tap, never derail/replace the model's response to the user's actual turn; (4) COST bounds (runs work every turn; operator cost-sensitive); (5) frequency/dedup so it does not nag (agency-churn lesson). Evaluated on merits + safeguards, not on the 'demo of initiative' framing; grant/sequence is the operator's product call.",
+   "kind": "feature",
+   "status": "planned",
+   "priority": "medium",
+   "section": "Behavioral robustness",
+   "dateAdded": "2026-06-18T00:00:00.000Z",
+   "evidence": [
+    "relayed from Roboticus agent persona 'Duncan' (operator 2026-06-18)",
+    "gated on: roboticus-monolith-session-history-bleed + instruction-skill-body-returned-as-response (injection-surface resolution)",
+    "agency-churn history: internal/db/hygiene_agency.go repairAgencyChurnArtifacts",
+    "reactive recall today: memory_recall tool path"
+   ]
   }
  ]
 }
