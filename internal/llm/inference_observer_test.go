@@ -285,9 +285,18 @@ func TestServiceComplete_ObserverCapturesProviderEnvelopesAndNormalization(t *te
 	assistant := msgs[1].(map[string]any)
 	toolCalls := assistant["tool_calls"].([]any)
 	function := toolCalls[0].(map[string]any)["function"].(map[string]any)
-	args, ok := function["arguments"].(map[string]any)
-	if !ok || args["path"] != "note.md" || args["content"] != "# Note" {
-		t.Fatalf("provider_request_json missing structured ollama arguments object: %s", reqJSON)
+	// FormatOllama targets the OpenAI-compatible /v1/chat/completions endpoint
+	// (client_url.go), which requires function.arguments as a JSON STRING.
+	args, ok := function["arguments"].(string)
+	if !ok {
+		t.Fatalf("ollama arguments = %T, want string: %s", function["arguments"], reqJSON)
+	}
+	var parsedArgs map[string]any
+	if err := json.Unmarshal([]byte(args), &parsedArgs); err != nil {
+		t.Fatalf("ollama arguments string did not parse as JSON object: %v (%q)", err, args)
+	}
+	if parsedArgs["path"] != "note.md" || parsedArgs["content"] != "# Note" {
+		t.Fatalf("provider_request_json ollama arguments payload = %q", args)
 	}
 	respJSON, _ := finishEvent.details["provider_response_json"].(string)
 	if !strings.Contains(respJSON, `"model":"gemma4"`) {

@@ -186,6 +186,13 @@ func openAICompatibleToolCalls(toolCalls []ToolCall) []map[string]any {
 	return out
 }
 
+// ollamaToolCalls serializes replayed assistant tool_calls for FormatOllama.
+// FormatOllama is sent to the OpenAI-compatible /v1/chat/completions endpoint
+// (see client_url.go), whose schema requires function.arguments to be a JSON
+// STRING; emitting a JSON object (native ollama /api/chat shape) produces an
+// HTTP 400 ("cannot unmarshal object into ... arguments of type string"). We
+// keep the ollama-specific validation that arguments are well-formed JSON, then
+// emit them as a normalized string.
 func ollamaToolCalls(toolCalls []ToolCall) ([]map[string]any, bool, error) {
 	out := make([]map[string]any, 0, len(toolCalls))
 	transformed := false
@@ -213,16 +220,23 @@ func ollamaToolCalls(toolCalls []ToolCall) ([]map[string]any, bool, error) {
 	return out, transformed, nil
 }
 
-func ollamaArgumentsPayload(raw string) (any, error) {
+// ollamaArgumentsPayload validates that the stored arguments are well-formed
+// JSON, then returns them as a compact JSON STRING for the OpenAI-compatible
+// endpoint. Empty arguments normalize to "{}".
+func ollamaArgumentsPayload(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return map[string]any{}, nil
+		return "{}", nil
 	}
 	var payload any
 	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
-		return nil, err
+		return "", err
 	}
-	return payload, nil
+	compact, err := json.Marshal(payload)
+	if err != nil {
+		return "", err
+	}
+	return string(compact), nil
 }
 
 func defaultToolCallType(raw string) string {

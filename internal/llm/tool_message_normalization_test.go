@@ -371,8 +371,14 @@ func TestToolMessageNormalizationFactory_Ollama_RewritesToolMessages(t *testing.
 		}
 	}
 	function := toolCalls[0]["function"].(map[string]any)
-	if _, ok := function["arguments"].(map[string]any); !ok {
-		t.Fatalf("ollama arguments = %T, want object", function["arguments"])
+	// FormatOllama targets the OpenAI-compatible /v1/chat/completions endpoint
+	// (client_url.go), which requires function.arguments as a JSON STRING.
+	args, ok := function["arguments"].(string)
+	if !ok {
+		t.Fatalf("ollama arguments = %T, want string", function["arguments"])
+	}
+	if !strings.Contains(args, `"path"`) || !strings.Contains(args, "note.md") {
+		t.Fatalf("ollama arguments string = %q, want serialized object payload", args)
 	}
 	tool := result.Messages[2]
 	if tool["tool_name"] != "obsidian_write" {
